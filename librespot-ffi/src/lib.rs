@@ -1,0 +1,165 @@
+//! librespot-ffi — C-ABI wrapper around the librespot crate (MIT) for use
+//! from Aria.fm's Go side via purego. The cdylib is the only intended
+//! consumer; everything exported here is `extern "C"`.
+//!
+//! License notes:
+//! - This crate is authored fresh against librespot's MIT source and the
+//!   public Spotify protocol surface only.
+//! - Reading go-librespot (GPL-3.0) while authoring or modifying this
+//!   crate is forbidden — it would taint Aria's license chain.
+//!
+//! Design (path C, locked):
+//! - Single-session, single-process. State lives in a few `OnceLock`s and
+//!   a `Mutex` for the user-supplied event callback.
+//! - All async work runs on a private multi-thread Tokio runtime.
+//! - Events cross to Go as `(event_type: i32, payload: *const c_char)`
+//!   where payload is JSON. Keeping the ABI string-shaped lets us extend
+//!   the surface without re-defining C structs every time.
+
+#![deny(unsafe_op_in_unsafe_fn)]
+
+mod events;
+mod file_sink;
+mod playback;
+
+use std::ffi::{CStr, c_char, c_int};
+use std::sync::{Mutex, OnceLock};
+
+use librespot_core::config::SessionConfig;
+use tokio::runtime::Runtime;
+
+use crate::events::{
+    EVENT_CB, EventCb, LRS_EVENT_INITIALIZED, LRS_EVENT_ZEROCONF_STARTED, emit, emit_error,
+    json_str,
+};
+
+const FFI_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "\0");
+
+// Re-export event codes so they're visible to symbol-listers/tools that
+// dump the cdylib; the Go side hardcodes them too.
+pub use crate::events::{
+    LRS_EVENT_CREDENTIALS_RECEIVED, LRS_EVENT_ERROR, LRS_EVENT_PLAYBACK_ENDED,
+    LRS_EVENT_PLAYBACK_STARTED, LRS_EVENT_SESSION_CONNECTED, LRS_EVENT_ZEROCONF_STOPPED,
+};
+
+// === Return codes ===
+
+pub const LRS_OK: c_int = 0;
+pub const LRS_ERR_NOT_INITIALIZED: c_int = 1;
+pub const LRS_ERR_INVALID_ARG: c_int = 2;
+pub const LRS_ERR_INTERNAL: c_int = 3;
+pub const LRS_ERR_ALREADY_RUNNING: c_int = 4;
+
+// === Globals ===
+
+static RUNTIME: OnceLock<Runtime> = OnceLock::new();
+static SESSION_CONFIG: OnceLock<SessionConfig> = OnceLock::new();
+static DISCOVERY_RUNNING: Mutex<bool> = Mutex::new(false);
+
+// Default PCM dump path. Overridable later via a new lrs_set_pcm_path call
+// or by encoding it in the zeroconf-start name; for C.5 the hardcoded
+// /tmp/aria.raw is fine.
+const DEFAULT_PCM_PATH: &str = "/tmp/aria.raw";
+
+// === Public ABI ===
+
+/// Build-time version string (NUL-terminated, static, do not free).
+#[unsafe(no_mangle)]
+pub extern "C" fn lrs_version() -> *const c_char {
+    FFI_VERSION.as_ptr() as *const c_char
+}
+
+/// Initialize the library. Must be called before any other lrs_* fn
+/// except lrs_version. Idempotent — subsequent calls return LRS_OK.
+#[unsafe(no_mangle)]
+pub extern "C" fn lrs_init() -> c_int {
+    if RUNTIME.get().is_some() {
+        return LRS_OK;
+    }
+
+    let _ = env_logger::try_init();
+
+    let rt = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("lrs-tokio")
+        .build()
+    {
+        Ok(r) => r,
+        Err(e) => {
+            log::error!("lrs_init: tokio runtime build failed: {e}");
+            return LRS_ERR_INTERNAL;
+        }
+    };
+    let _ = RUNTIME.set(rt);
+
+    let cfg = SessionConfig::default();
+    let _ = SESSION_CONFIG.set(cfg);
+
+    emit(LRS_EVENT_INITIALIZED, "{}");
+    LRS_OK
+}
+
+/// Register (or clear) the event callback.
+#[unsafe(no_mangle)]
+pub extern "C" fn lrs_register_event_callback(cb: Option<EventCb>) {
+    *EVENT_CB.lock().unwrap() = cb;
+}
+
+/// Start the Spotify Connect zeroconf advertiser. The given `name` is
+/// what shows up in the phone's Connect device picker. After the first
+/// pairing the playback chain (Session + Player + Spirc) comes up
+/// automatically — PCM frames write to /tmp/aria.raw (C.5 validation).
+///
+/// Non-blocking. Events drive the rest.
+///
+/// Safety: `name` must be a valid NUL-terminated UTF-8 string for the
+/// duration of this call. Rust copies it before returning.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lrs_zeroconf_start(name: *const c_char) -> c_int {
+    let runtime = match RUNTIME.get() {
+        Some(r) => r,
+        None => return LRS_ERR_NOT_INITIALIZED,
+    };
+
+    if name.is_null() {
+        return LRS_ERR_INVALID_ARG;
+    }
+    let name_str = match unsafe { CStr::from_ptr(name) }.to_str() {
+        Ok(s) => s.to_owned(),
+        Err(_) => return LRS_ERR_INVALID_ARG,
+    };
+
+    {
+        let mut running = DISCOVERY_RUNNING.lock().unwrap();
+        if *running {
+            return LRS_ERR_ALREADY_RUNNING;
+        }
+        *running = true;
+    }
+
+    let cfg = match SESSION_CONFIG.get() {
+        Some(c) => c.clone(),
+        None => return LRS_ERR_NOT_INITIALIZED,
+    };
+
+    let name_for_task = name_str.clone();
+    runtime.spawn(async move {
+        let result = playback::run_discovery_and_playback(
+            name_for_task,
+            cfg,
+            DEFAULT_PCM_PATH.to_string(),
+        )
+        .await;
+        *DISCOVERY_RUNNING.lock().unwrap() = false;
+        if let Err(e) = result {
+            log::error!("playback chain: {e}");
+            emit_error(format!("{e}"));
+        }
+    });
+
+    emit(
+        LRS_EVENT_ZEROCONF_STARTED,
+        &json_str(&[("name", &name_str), ("pcm_path", DEFAULT_PCM_PATH)]),
+    );
+    LRS_OK
+}
