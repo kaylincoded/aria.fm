@@ -1,9 +1,17 @@
 // Mirrors pkg/types/spotify.go. Keep field names + JSON tags in sync.
 
+export interface Followers {
+  total: number;
+}
+
 export interface Artist {
   id: string;
   name: string;
   uri: string;
+  images?: Image[];
+  genres?: string[];
+  popularity?: number;
+  followers?: Followers;
 }
 
 export interface Image {
@@ -16,7 +24,11 @@ export interface Album {
   id: string;
   name: string;
   uri: string;
-  images: Image[];
+  images?: Image[];
+  artists?: Artist[];
+  release_date?: string;
+  album_type?: string;
+  total_tracks?: number;
 }
 
 export interface Track {
@@ -29,6 +41,32 @@ export interface Track {
   album: Album;
   preview_url?: string;
   track_number: number;
+}
+
+export interface SavedTrack {
+  added_at: string;
+  track: Track;
+}
+
+export interface UserRef {
+  id: string;
+  display_name?: string;
+  uri: string;
+}
+
+export interface TracksRef {
+  total: number;
+}
+
+export interface Playlist {
+  id: string;
+  name: string;
+  uri: string;
+  description: string;
+  images?: Image[];
+  owner: UserRef;
+  public: boolean;
+  tracks?: TracksRef;
 }
 
 export interface Device {
@@ -49,3 +87,78 @@ export interface PlaybackState {
   progress_ms: number;
   item: Track | null;
 }
+
+export interface Queue {
+  currently_playing: Track | null;
+  queue: Track[];
+}
+
+// Page envelopes. Per-item-type wrappers (rather than a generic Page<T>)
+// so the Wails reflection bridge sees concrete types end-to-end.
+
+export interface SavedTracksPage {
+  items: SavedTrack[];
+  limit: number;
+  offset: number;
+  total: number;
+  next?: string;
+  previous?: string;
+}
+
+export interface PlaylistsPage {
+  items: Playlist[];
+  limit: number;
+  offset: number;
+  total: number;
+  next?: string;
+  previous?: string;
+}
+
+export interface TracksPage {
+  items: Track[];
+  limit: number;
+  offset: number;
+  total: number;
+  next?: string;
+  previous?: string;
+}
+
+export interface AlbumsPage {
+  items: Album[];
+  limit: number;
+  offset: number;
+  total: number;
+  next?: string;
+  previous?: string;
+}
+
+export interface ArtistsPage {
+  items: Artist[];
+  limit: number;
+  offset: number;
+  total: number;
+  next?: string;
+  previous?: string;
+}
+
+export interface SearchResults {
+  tracks?: TracksPage;
+  albums?: AlbumsPage;
+  artists?: ArtistsPage;
+  playlists?: PlaylistsPage;
+}
+
+export type SearchKind = "track" | "album" | "artist" | "playlist";
+
+// Frontend-facing input DTO for backend.Play. Mirrors types.PlayRequest
+// on the Go side. Set context_uri OR uris (not both). Leaving both unset
+// resumes the current context.
+export interface PlayRequest {
+  context_uri?: string;
+  uris?: string[];
+  offset_uri?: string;
+  offset_position?: number;
+  position_ms?: number;
+}
+
+export type RepeatState = "track" | "context" | "off";

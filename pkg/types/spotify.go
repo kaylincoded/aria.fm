@@ -2,26 +2,44 @@
 // must be kept in sync with frontend/src/types/.
 package types
 
-// Artist is a minimal Spotify artist projection used in track listings.
+// Artist is the cross-boundary artist projection. The lightweight fields
+// (ID/Name/URI) are always set; the detail fields are populated when the
+// payload came from /v1/artists/* or /v1/search?type=artist and absent
+// when the artist is just an embedded reference inside a Track.
 type Artist struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	URI  string `json:"uri"`
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	URI        string     `json:"uri"`
+	Images     []Image    `json:"images,omitempty"`
+	Genres     []string   `json:"genres,omitempty"`
+	Popularity int        `json:"popularity,omitempty"`
+	Followers  *Followers `json:"followers,omitempty"`
 }
 
-// Image is a Spotify album/playlist cover art URL with its declared size.
+// Followers is Spotify's wrapper around a follower count.
+type Followers struct {
+	Total int `json:"total"`
+}
+
+// Image is a Spotify album/playlist/artist cover with its declared size.
 type Image struct {
 	URL    string `json:"url"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 }
 
-// Album is the minimal album projection embedded in a Track.
+// Album spans both the lightweight embed (inside Track) and the detail
+// projection (search results, /v1/albums/*). Detail fields use omitempty
+// so the JSON stays compact in the embedded case.
 type Album struct {
-	ID     string  `json:"id"`
-	Name   string  `json:"name"`
-	URI    string  `json:"uri"`
-	Images []Image `json:"images"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	URI         string   `json:"uri"`
+	Images      []Image  `json:"images,omitempty"`
+	Artists     []Artist `json:"artists,omitempty"`
+	ReleaseDate string   `json:"release_date,omitempty"`
+	AlbumType   string   `json:"album_type,omitempty"`
+	TotalTracks int      `json:"total_tracks,omitempty"`
 }
 
 // Track is the cross-boundary track shape — what the frontend renders.
@@ -35,6 +53,39 @@ type Track struct {
 	Album       Album    `json:"album"`
 	PreviewURL  string   `json:"preview_url,omitempty"`
 	TrackNumber int      `json:"track_number"`
+}
+
+// SavedTrack pairs a track with the timestamp the user saved it.
+type SavedTrack struct {
+	AddedAt string `json:"added_at"`
+	Track   Track  `json:"track"`
+}
+
+// UserRef is the trimmed user projection used as a playlist owner.
+type UserRef struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name,omitempty"`
+	URI         string `json:"uri"`
+}
+
+// TracksRef is Spotify's lightweight track-collection reference used on
+// playlist list endpoints — just the total, no items.
+type TracksRef struct {
+	Total int `json:"total"`
+}
+
+// Playlist is the cross-boundary playlist projection. On list endpoints
+// Tracks holds only the total; on detail endpoints (not used in M1) the
+// shape is richer.
+type Playlist struct {
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	URI         string     `json:"uri"`
+	Description string     `json:"description"`
+	Images      []Image    `json:"images,omitempty"`
+	Owner       UserRef    `json:"owner"`
+	Public      bool       `json:"public"`
+	Tracks      *TracksRef `json:"tracks,omitempty"`
 }
 
 // Device represents a Spotify Connect device (phone, desktop, librespot).
@@ -56,4 +107,89 @@ type PlaybackState struct {
 	IsPlaying    bool   `json:"is_playing"`
 	ProgressMs   int    `json:"progress_ms"`
 	Item         *Track `json:"item"`
+}
+
+// Queue is the response shape of /v1/me/player/queue: the now-playing
+// track plus the upcoming queue (in order).
+type Queue struct {
+	CurrentlyPlaying *Track  `json:"currently_playing"`
+	Queue            []Track `json:"queue"`
+}
+
+// page envelope shared by every paginated endpoint. We expose explicit
+// per-item-type page wrappers below so the Wails reflection bridge sees
+// concrete types (generics are erased at the reflect.Type layer; concrete
+// instantiations are safest across the boundary).
+
+// SavedTracksPage is the paginated response of /v1/me/tracks.
+type SavedTracksPage struct {
+	Items    []SavedTrack `json:"items"`
+	Limit    int          `json:"limit"`
+	Offset   int          `json:"offset"`
+	Total    int          `json:"total"`
+	Next     string       `json:"next,omitempty"`
+	Previous string       `json:"previous,omitempty"`
+}
+
+// PlaylistsPage is the paginated response of /v1/me/playlists and of the
+// "playlists" sub-page in /v1/search.
+type PlaylistsPage struct {
+	Items    []Playlist `json:"items"`
+	Limit    int        `json:"limit"`
+	Offset   int        `json:"offset"`
+	Total    int        `json:"total"`
+	Next     string     `json:"next,omitempty"`
+	Previous string     `json:"previous,omitempty"`
+}
+
+// TracksPage is the "tracks" sub-page in /v1/search.
+type TracksPage struct {
+	Items    []Track `json:"items"`
+	Limit    int     `json:"limit"`
+	Offset   int     `json:"offset"`
+	Total    int     `json:"total"`
+	Next     string  `json:"next,omitempty"`
+	Previous string  `json:"previous,omitempty"`
+}
+
+// AlbumsPage is the "albums" sub-page in /v1/search.
+type AlbumsPage struct {
+	Items    []Album `json:"items"`
+	Limit    int     `json:"limit"`
+	Offset   int     `json:"offset"`
+	Total    int     `json:"total"`
+	Next     string  `json:"next,omitempty"`
+	Previous string  `json:"previous,omitempty"`
+}
+
+// ArtistsPage is the "artists" sub-page in /v1/search.
+type ArtistsPage struct {
+	Items    []Artist `json:"items"`
+	Limit    int      `json:"limit"`
+	Offset   int      `json:"offset"`
+	Total    int      `json:"total"`
+	Next     string   `json:"next,omitempty"`
+	Previous string   `json:"previous,omitempty"`
+}
+
+// SearchResults is the top-level /v1/search response. Each sub-page is
+// only populated when the corresponding "type" was requested.
+type SearchResults struct {
+	Tracks    *TracksPage    `json:"tracks,omitempty"`
+	Albums    *AlbumsPage    `json:"albums,omitempty"`
+	Artists   *ArtistsPage   `json:"artists,omitempty"`
+	Playlists *PlaylistsPage `json:"playlists,omitempty"`
+}
+
+// PlayRequest is the frontend-facing input DTO for app.App.Play.
+//
+// Set ContextURI for album/playlist/artist playback (with optional
+// OffsetURI or OffsetPosition). Set URIs for an explicit track list.
+// Leaving both empty resumes the current context.
+type PlayRequest struct {
+	ContextURI     string   `json:"context_uri,omitempty"`
+	URIs           []string `json:"uris,omitempty"`
+	OffsetURI      string   `json:"offset_uri,omitempty"`
+	OffsetPosition int      `json:"offset_position,omitempty"`
+	PositionMs     int      `json:"position_ms,omitempty"`
 }

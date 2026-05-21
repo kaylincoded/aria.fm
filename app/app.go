@@ -39,8 +39,9 @@ type App struct {
 	librespot *librespot.Session
 	audio     *audio.Player
 
-	mu        sync.RWMutex
-	lastState *types.PlaybackState
+	mu           sync.RWMutex
+	lastState    *types.PlaybackState
+	lastTrackURI string
 }
 
 func New(
@@ -141,10 +142,91 @@ func (a *App) Pause() error {
 	return a.api.Pause(a.ctx, "")
 }
 
-// Resume resumes playback on the active device. Empty URI keeps the
-// current context.
+// Resume resumes playback on the active device. Equivalent to Play with
+// an empty PlayRequest — kept as a convenience for the now-playing bar's
+// resume button.
 func (a *App) Resume() error {
-	return a.api.Play(a.ctx, "", "")
+	return a.api.Play(a.ctx, webapi.PlayOptions{})
+}
+
+// Play starts playback. See types.PlayRequest for the body shape.
+//
+//   - req.ContextURI set: play an album/playlist/artist. OffsetURI or
+//     OffsetPosition selects the starting track.
+//   - req.URIs set: play an explicit list of tracks.
+//   - Both empty: resume the current context.
+func (a *App) Play(req types.PlayRequest) error {
+	opts := webapi.PlayOptions{
+		ContextURI: req.ContextURI,
+		URIs:       req.URIs,
+		PositionMs: req.PositionMs,
+	}
+	if req.OffsetURI != "" {
+		opts.Offset = &webapi.PlayOffset{URI: req.OffsetURI}
+	} else if req.OffsetPosition > 0 {
+		opts.Offset = &webapi.PlayOffset{Position: req.OffsetPosition}
+	}
+	return a.api.Play(a.ctx, opts)
+}
+
+// Seek jumps to positionMs within the currently-playing track.
+func (a *App) Seek(positionMs int) error {
+	return a.api.Seek(a.ctx, positionMs, "")
+}
+
+// SetVolume sets the active device's volume in [0,100]. Out-of-range
+// values are clamped.
+func (a *App) SetVolume(percent int) error {
+	return a.api.SetVolume(a.ctx, percent, "")
+}
+
+// Next skips to the next track in the queue/context.
+func (a *App) Next() error {
+	return a.api.Next(a.ctx, "")
+}
+
+// Previous skips back. If the track has been playing for more than a few
+// seconds Spotify restarts it; otherwise it goes to the previous track.
+func (a *App) Previous() error {
+	return a.api.Previous(a.ctx, "")
+}
+
+// SetRepeat sets the repeat mode. state is "track", "context", or "off".
+func (a *App) SetRepeat(state string) error {
+	return a.api.SetRepeat(a.ctx, state, "")
+}
+
+// SetShuffle toggles shuffle mode on the active device.
+func (a *App) SetShuffle(on bool) error {
+	return a.api.SetShuffle(a.ctx, on, "")
+}
+
+// GetSavedTracks returns one page of the user's Liked Songs.
+func (a *App) GetSavedTracks(limit, offset int) (*types.SavedTracksPage, error) {
+	return a.api.GetSavedTracks(a.ctx, limit, offset)
+}
+
+// GetMyPlaylists returns one page of the user's playlists.
+func (a *App) GetMyPlaylists(limit, offset int) (*types.PlaylistsPage, error) {
+	return a.api.GetMyPlaylists(a.ctx, limit, offset)
+}
+
+// Search queries Spotify's catalog. kinds is a subset of
+// {"track","album","artist","playlist"}; empty means all four.
+func (a *App) Search(query string, kinds []string, limit, offset int) (*types.SearchResults, error) {
+	return a.api.Search(a.ctx, query, kinds, limit, offset)
+}
+
+// GetQueue returns the now-playing track plus the upcoming queue, or nil
+// if there is no active playback context.
+func (a *App) GetQueue() (*types.Queue, error) {
+	return a.api.GetQueue(a.ctx)
+}
+
+// AddToQueue appends a track URI to the user's queue. URI shape:
+// "spotify:track:<id>" or "spotify:episode:<id>".
+func (a *App) AddToQueue(uri string) error {
+	return a.api.AddToQueue(a.ctx, uri, "")
 }
 
 // === emitLoop + helpers ===
@@ -187,9 +269,18 @@ func (a *App) pollPlayback() {
 	if !a.stateChanged(ps) {
 		return
 	}
+
+	var newURI string
+	if ps != nil && ps.Item != nil {
+		newURI = ps.Item.URI
+	}
+
 	a.mu.Lock()
+	prevURI := a.lastTrackURI
 	a.lastState = ps
+	a.lastTrackURI = newURI
 	a.mu.Unlock()
+
 	a.wailsApp.Event.Emit("playback:state", ps)
 
 	if ps != nil && ps.Item != nil {
@@ -197,6 +288,26 @@ func (a *App) pollPlayback() {
 	} else {
 		log.Println("emitLoop: emit playback:state (no active device)")
 	}
+
+	// Track changed → refresh queue out-of-band. Progress ticks don't
+	// trigger this, which keeps the queue endpoint from being hammered.
+	if newURI != prevURI {
+		go a.refreshQueue()
+	}
+}
+
+// refreshQueue fetches the live queue and emits queue:state. Silent on
+// the not-signed-in / no-active-device paths since those are normal idle
+// states, not errors.
+func (a *App) refreshQueue() {
+	q, err := a.api.GetQueue(a.ctx)
+	if err != nil {
+		if !errors.Is(err, webapi.ErrNoActiveDevice) && !errors.Is(err, auth.ErrNotSignedIn) {
+			log.Printf("refreshQueue: %v", err)
+		}
+		return
+	}
+	a.wailsApp.Event.Emit("queue:state", q)
 }
 
 // stateChanged compares the new snapshot to the cached one using a coarse

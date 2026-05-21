@@ -1,5 +1,15 @@
 import { Call } from "@wailsio/runtime";
-import type { PlaybackState, Track } from "../types/spotify";
+import type {
+  PlaybackState,
+  PlayRequest,
+  PlaylistsPage,
+  Queue,
+  RepeatState,
+  SavedTracksPage,
+  SearchKind,
+  SearchResults,
+  Track,
+} from "../types/spotify";
 
 // Typed wrappers around Call.ByName for every aria.fm/app.App method.
 // Mirrors wbit's pattern: this module is the ONLY place that calls
@@ -41,4 +51,63 @@ export async function Pause(): Promise<void> {
 
 export async function Resume(): Promise<void> {
   return Call.ByName(`${APP}.Resume`);
+}
+
+export async function Play(req: PlayRequest): Promise<void> {
+  return Call.ByName(`${APP}.Play`, req);
+}
+
+export async function Seek(positionMs: number): Promise<void> {
+  return Call.ByName(`${APP}.Seek`, positionMs);
+}
+
+export async function SetVolume(percent: number): Promise<void> {
+  return Call.ByName(`${APP}.SetVolume`, percent);
+}
+
+export async function Next(): Promise<void> {
+  return Call.ByName(`${APP}.Next`);
+}
+
+export async function Previous(): Promise<void> {
+  return Call.ByName(`${APP}.Previous`);
+}
+
+export async function SetRepeat(state: RepeatState): Promise<void> {
+  return Call.ByName(`${APP}.SetRepeat`, state);
+}
+
+export async function SetShuffle(on: boolean): Promise<void> {
+  return Call.ByName(`${APP}.SetShuffle`, on);
+}
+
+export async function GetSavedTracks(
+  limit: number,
+  offset: number,
+): Promise<SavedTracksPage> {
+  return Call.ByName(`${APP}.GetSavedTracks`, limit, offset);
+}
+
+export async function GetMyPlaylists(
+  limit: number,
+  offset: number,
+): Promise<PlaylistsPage> {
+  return Call.ByName(`${APP}.GetMyPlaylists`, limit, offset);
+}
+
+export async function Search(
+  query: string,
+  kinds: SearchKind[],
+  limit: number,
+  offset: number,
+): Promise<SearchResults> {
+  return Call.ByName(`${APP}.Search`, query, kinds, limit, offset);
+}
+
+export async function GetQueue(): Promise<Queue | null> {
+  return Call.ByName(`${APP}.GetQueue`);
+}
+
+export async function AddToQueue(uri: string): Promise<void> {
+  return Call.ByName(`${APP}.AddToQueue`, uri);
 }

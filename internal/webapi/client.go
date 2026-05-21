@@ -14,6 +14,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"aria.fm/pkg/types"
@@ -98,18 +100,56 @@ func (c *Client) GetCurrentlyPlaying(ctx context.Context) (*types.Track, error) 
 	return resp.Item, nil
 }
 
-// Play starts (or resumes) playback. If uri is non-empty it must be a
-// Spotify track/album/playlist URI; an empty uri resumes the current
-// context. deviceID is optional; empty targets the active device.
-func (c *Client) Play(ctx context.Context, uri, deviceID string) error {
+// PlayOffset is where within a context to start playback. Set exactly one
+// of URI (jump to that track) or Position (zero-based index into the
+// context). URI takes precedence if both are set.
+type PlayOffset struct {
+	URI      string
+	Position int
+}
+
+// PlayOptions configures a /v1/me/player/play call.
+//
+// Set ContextURI for album/playlist/artist playback (with optional
+// Offset). Set URIs for an explicit list of tracks. Leaving both empty
+// resumes the current context — equivalent to a "resume" button.
+type PlayOptions struct {
+	ContextURI string      // spotify:album:... | spotify:playlist:... | spotify:artist:...
+	URIs       []string    // explicit track URIs, mutually exclusive with ContextURI
+	Offset     *PlayOffset // where to start within ContextURI
+	PositionMs int         // ms into the chosen track; <=0 means start at 0
+	DeviceID   string
+}
+
+// Play starts (or resumes) playback. See PlayOptions for the body shape.
+// An empty PlayOptions resumes the current context.
+func (c *Client) Play(ctx context.Context, opts PlayOptions) error {
 	path := "/v1/me/player/play"
-	if deviceID != "" {
-		path += "?device_id=" + url.QueryEscape(deviceID)
+	if opts.DeviceID != "" {
+		path += "?device_id=" + url.QueryEscape(opts.DeviceID)
 	}
 
-	var body any
-	if uri != "" {
-		body = map[string]any{"uris": []string{uri}}
+	body := map[string]any{}
+	switch {
+	case opts.ContextURI != "":
+		body["context_uri"] = opts.ContextURI
+	case len(opts.URIs) > 0:
+		body["uris"] = opts.URIs
+	}
+	if opts.Offset != nil {
+		if opts.Offset.URI != "" {
+			body["offset"] = map[string]any{"uri": opts.Offset.URI}
+		} else if opts.Offset.Position >= 0 {
+			body["offset"] = map[string]any{"position": opts.Offset.Position}
+		}
+	}
+	if opts.PositionMs > 0 {
+		body["position_ms"] = opts.PositionMs
+	}
+
+	// Spotify rejects an empty JSON object on resume — send no body.
+	if len(body) == 0 {
+		return c.do(ctx, http.MethodPut, path, nil, nil)
 	}
 	return c.do(ctx, http.MethodPut, path, body, nil)
 }
@@ -121,6 +161,195 @@ func (c *Client) Pause(ctx context.Context, deviceID string) error {
 		path += "?device_id=" + url.QueryEscape(deviceID)
 	}
 	return c.do(ctx, http.MethodPut, path, nil, nil)
+}
+
+// Seek jumps to positionMs within the currently-playing track. Negative
+// values are clamped to 0. Past-end-of-track values surface as a Spotify
+// 403 (no special handling here).
+func (c *Client) Seek(ctx context.Context, positionMs int, deviceID string) error {
+	if positionMs < 0 {
+		positionMs = 0
+	}
+	qs := url.Values{}
+	qs.Set("position_ms", strconv.Itoa(positionMs))
+	if deviceID != "" {
+		qs.Set("device_id", deviceID)
+	}
+	return c.do(ctx, http.MethodPut, "/v1/me/player/seek?"+qs.Encode(), nil, nil)
+}
+
+// SetVolume sets the active device's volume in [0,100]. Out-of-range
+// values are clamped.
+func (c *Client) SetVolume(ctx context.Context, percent int, deviceID string) error {
+	switch {
+	case percent < 0:
+		percent = 0
+	case percent > 100:
+		percent = 100
+	}
+	qs := url.Values{}
+	qs.Set("volume_percent", strconv.Itoa(percent))
+	if deviceID != "" {
+		qs.Set("device_id", deviceID)
+	}
+	return c.do(ctx, http.MethodPut, "/v1/me/player/volume?"+qs.Encode(), nil, nil)
+}
+
+// Next skips to the next track in the current queue/context.
+func (c *Client) Next(ctx context.Context, deviceID string) error {
+	path := "/v1/me/player/next"
+	if deviceID != "" {
+		path += "?device_id=" + url.QueryEscape(deviceID)
+	}
+	return c.do(ctx, http.MethodPost, path, nil, nil)
+}
+
+// Previous skips back. Spotify's behavior: if the track has been playing
+// for more than a few seconds it restarts the current track; otherwise it
+// goes to the previous track in the queue/context.
+func (c *Client) Previous(ctx context.Context, deviceID string) error {
+	path := "/v1/me/player/previous"
+	if deviceID != "" {
+		path += "?device_id=" + url.QueryEscape(deviceID)
+	}
+	return c.do(ctx, http.MethodPost, path, nil, nil)
+}
+
+// validRepeatStates is the set of "state" values /me/player/repeat accepts.
+var validRepeatStates = map[string]struct{}{
+	"track": {}, "context": {}, "off": {},
+}
+
+// SetRepeat sets the repeat mode. state must be "track", "context", or
+// "off".
+func (c *Client) SetRepeat(ctx context.Context, state, deviceID string) error {
+	if _, ok := validRepeatStates[state]; !ok {
+		return fmt.Errorf("webapi: invalid repeat state %q", state)
+	}
+	qs := url.Values{}
+	qs.Set("state", state)
+	if deviceID != "" {
+		qs.Set("device_id", deviceID)
+	}
+	return c.do(ctx, http.MethodPut, "/v1/me/player/repeat?"+qs.Encode(), nil, nil)
+}
+
+// SetShuffle toggles shuffle mode on the active device.
+func (c *Client) SetShuffle(ctx context.Context, on bool, deviceID string) error {
+	qs := url.Values{}
+	qs.Set("state", strconv.FormatBool(on))
+	if deviceID != "" {
+		qs.Set("device_id", deviceID)
+	}
+	return c.do(ctx, http.MethodPut, "/v1/me/player/shuffle?"+qs.Encode(), nil, nil)
+}
+
+// GetSavedTracks fetches the signed-in user's "Liked Songs", paginated.
+// limit is clamped to [1,50]; negative offset is treated as 0.
+func (c *Client) GetSavedTracks(ctx context.Context, limit, offset int) (*types.SavedTracksPage, error) {
+	path := fmt.Sprintf("/v1/me/tracks?limit=%d&offset=%d", clampLimit(limit), clampOffset(offset))
+	var p types.SavedTracksPage
+	if err := c.do(ctx, http.MethodGet, path, nil, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// GetMyPlaylists fetches the signed-in user's playlists (owned + followed),
+// paginated. limit is clamped to [1,50]; negative offset is treated as 0.
+func (c *Client) GetMyPlaylists(ctx context.Context, limit, offset int) (*types.PlaylistsPage, error) {
+	path := fmt.Sprintf("/v1/me/playlists?limit=%d&offset=%d", clampLimit(limit), clampOffset(offset))
+	var p types.PlaylistsPage
+	if err := c.do(ctx, http.MethodGet, path, nil, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// validSearchKinds is the set of "type" values /v1/search accepts. We
+// validate so a typo in the frontend surfaces locally rather than as an
+// opaque 400 from Spotify.
+var validSearchKinds = map[string]struct{}{
+	"track": {}, "album": {}, "artist": {}, "playlist": {},
+	"show": {}, "episode": {}, "audiobook": {},
+}
+
+// Search queries Spotify's catalog. kinds is the list of "type" values
+// (track, album, artist, playlist). Empty kinds defaults to all four.
+// Returns sub-pages only for the kinds requested.
+func (c *Client) Search(ctx context.Context, query string, kinds []string, limit, offset int) (*types.SearchResults, error) {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return nil, errors.New("webapi: empty search query")
+	}
+	if len(kinds) == 0 {
+		kinds = []string{"track", "album", "artist", "playlist"}
+	}
+	for _, k := range kinds {
+		if _, ok := validSearchKinds[k]; !ok {
+			return nil, fmt.Errorf("webapi: invalid search kind %q", k)
+		}
+	}
+
+	qs := url.Values{}
+	qs.Set("q", q)
+	qs.Set("type", strings.Join(kinds, ","))
+	qs.Set("limit", strconv.Itoa(clampLimit(limit)))
+	qs.Set("offset", strconv.Itoa(clampOffset(offset)))
+
+	var sr types.SearchResults
+	if err := c.do(ctx, http.MethodGet, "/v1/search?"+qs.Encode(), nil, &sr); err != nil {
+		return nil, err
+	}
+	return &sr, nil
+}
+
+// GetQueue returns the now-playing track plus the upcoming queue. Returns
+// (nil, nil) when there is no active playback context.
+func (c *Client) GetQueue(ctx context.Context) (*types.Queue, error) {
+	var q types.Queue
+	status, err := c.doRaw(ctx, http.MethodGet, "/v1/me/player/queue", nil, &q)
+	if err != nil {
+		return nil, err
+	}
+	if status == http.StatusNoContent {
+		return nil, nil
+	}
+	return &q, nil
+}
+
+// AddToQueue appends a track or episode to the user's queue. uri must be
+// a Spotify URI (track or episode); empty uri is rejected locally.
+func (c *Client) AddToQueue(ctx context.Context, uri, deviceID string) error {
+	if uri == "" {
+		return errors.New("webapi: empty uri")
+	}
+	qs := url.Values{}
+	qs.Set("uri", uri)
+	if deviceID != "" {
+		qs.Set("device_id", deviceID)
+	}
+	return c.do(ctx, http.MethodPost, "/v1/me/player/queue?"+qs.Encode(), nil, nil)
+}
+
+// clampLimit constrains a page-size argument to Spotify's [1,50] window.
+// Zero or negative inputs default to 20 (Spotify's documented default).
+func clampLimit(l int) int {
+	switch {
+	case l <= 0:
+		return 20
+	case l > 50:
+		return 50
+	default:
+		return l
+	}
+}
+
+func clampOffset(o int) int {
+	if o < 0 {
+		return 0
+	}
+	return o
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
