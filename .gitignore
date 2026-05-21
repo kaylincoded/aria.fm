@@ -3,3 +3,34 @@
 .dolt/
 *.db
 .beads-credential-key
+
+# Go build output
+/aria
+/aria.exe
+/dist/
+/build/
+*.test
+*.out
+
+# Wails build output
+/frontend/dist/
+/frontend/node_modules/
+/build/bin/
+/build/darwin/
+/build/linux/
+/build/windows/
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Secrets / local config
+.env
+.env.local
+/config.local.*
