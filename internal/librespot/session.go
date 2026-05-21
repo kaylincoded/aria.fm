@@ -1,0 +1,148 @@
+package librespot
+
+import (
+	"fmt"
+	"sync"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+)
+
+// EventHandler is the Go-side receiver for Rust events. Type indicates
+// which kind (see EventInitialized, EventCredentialsReceived, ...), and
+// Payload is JSON whose shape depends on Type.
+//
+// Implementations must return quickly — the callback runs on a Rust
+// Tokio worker thread crossed into Go via purego. Hand off any heavy
+// work to a goroutine + channel.
+type EventHandler func(eventType int, payload string)
+
+// Session is the Go-facing handle to the loaded cdylib. One per process
+// — the Rust side is single-session by design (memory
+// aria-playback-architecture-path-c).
+type Session struct {
+	libPath   string
+	libHandle uintptr
+	r         *raw
+
+	mu      sync.Mutex
+	handler EventHandler
+}
+
+// global is used so the C trampoline (which has no closure state) can
+// route events back to the active Session. There's only ever one
+// Session per process; if Open is called twice the second wins.
+var (
+	globalMu sync.RWMutex
+	global   *Session
+)
+
+// Open locates the cdylib, dlopens it, and binds the FFI surface.
+// Does not call lrs_init — caller must call Init separately so they
+// can wire RegisterEventHandler first (and see EventInitialized).
+func Open() (*Session, error) {
+	path, err := Locate()
+	if err != nil {
+		return nil, err
+	}
+	handle, err := dlopen(path)
+	if err != nil {
+		return nil, err
+	}
+	s := &Session{
+		libPath:   path,
+		libHandle: handle,
+		r:         bind(handle),
+	}
+
+	globalMu.Lock()
+	global = s
+	globalMu.Unlock()
+	return s, nil
+}
+
+// Path returns the resolved cdylib path. Useful for diagnostics.
+func (s *Session) Path() string { return s.libPath }
+
+// Version returns the FFI crate version string (CARGO_PKG_VERSION of
+// librespot-ffi).
+func (s *Session) Version() string {
+	p := s.r.version()
+	return cString(p)
+}
+
+// RegisterEventHandler installs the Go callback for FFI events. Replaces
+// any prior handler. Pass nil to unregister.
+//
+// Internally wires a purego.NewCallback trampoline once per Session.
+func (s *Session) RegisterEventHandler(fn EventHandler) {
+	s.mu.Lock()
+	s.handler = fn
+	s.mu.Unlock()
+
+	cb := purego.NewCallback(eventTrampoline)
+	s.r.registerEventCallback(cb)
+}
+
+// Init initializes the FFI runtime (Tokio + Session config). Idempotent.
+func (s *Session) Init() error {
+	if code := s.r.init(); code != ffiOK {
+		return fmt.Errorf("librespot.Init: %s", ffiErrorString(code))
+	}
+	return nil
+}
+
+// StartZeroconf launches the Spotify Connect mDNS advertiser. Non-blocking
+// — credentials arrive via the registered event handler.
+func (s *Session) StartZeroconf(name string) error {
+	if code := s.r.zeroconfStart(name); code != ffiOK {
+		return fmt.Errorf("librespot.StartZeroconf(%q): %s", name, ffiErrorString(code))
+	}
+	return nil
+}
+
+// eventTrampoline is the C-ABI shim purego registers. It dispatches to
+// the active Session's handler. Must not block.
+func eventTrampoline(eventType int32, payloadPtr uintptr) uintptr {
+	globalMu.RLock()
+	s := global
+	globalMu.RUnlock()
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	handler := s.handler
+	s.mu.Unlock()
+	if handler == nil {
+		return 0
+	}
+	payload := cString(payloadPtr)
+	handler(int(eventType), payload)
+	return 0
+}
+
+// cString converts a NUL-terminated C string pointer to a Go string by
+// copy. Returns "" for a nil pointer.
+//
+// We control both sides of the boundary and bound payloads with serde
+// JSON output, so no length cap is enforced here.
+func cString(p uintptr) string {
+	if p == 0 {
+		return ""
+	}
+	var n int
+	for {
+		b := *(*byte)(unsafe.Pointer(p + uintptr(n)))
+		if b == 0 {
+			break
+		}
+		n++
+	}
+	if n == 0 {
+		return ""
+	}
+	buf := make([]byte, n)
+	src := unsafe.Slice((*byte)(unsafe.Pointer(p)), n)
+	copy(buf, src)
+	return string(buf)
+}

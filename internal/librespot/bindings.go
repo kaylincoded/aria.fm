@@ -1,0 +1,62 @@
+package librespot
+
+import (
+	"github.com/ebitengine/purego"
+)
+
+// Event-type tags. Must match the LRS_EVENT_* constants in
+// librespot-ffi/src/events.rs — keep these two lists in sync.
+const (
+	EventInitialized         = 1
+	EventZeroconfStarted     = 2
+	EventCredentialsReceived = 3
+	EventZeroconfStopped     = 4
+	EventSessionConnected    = 5
+	EventPlaybackStarted     = 6
+	EventPlaybackEnded       = 7
+	EventError               = 99
+)
+
+// FFI return codes. Match LRS_OK + LRS_ERR_* on the Rust side.
+const (
+	ffiOK                 = 0
+	ffiErrNotInitialized  = 1
+	ffiErrInvalidArg      = 2
+	ffiErrInternal        = 3
+	ffiErrAlreadyRunning  = 4
+)
+
+// raw holds the resolved fn pointers from the cdylib. Populated once at
+// open(); all higher-level calls dispatch through these.
+type raw struct {
+	version               func() uintptr
+	init                  func() int32
+	registerEventCallback func(uintptr)
+	zeroconfStart         func(name string) int32
+}
+
+func bind(handle uintptr) *raw {
+	r := &raw{}
+	purego.RegisterLibFunc(&r.version, handle, "lrs_version")
+	purego.RegisterLibFunc(&r.init, handle, "lrs_init")
+	purego.RegisterLibFunc(&r.registerEventCallback, handle, "lrs_register_event_callback")
+	purego.RegisterLibFunc(&r.zeroconfStart, handle, "lrs_zeroconf_start")
+	return r
+}
+
+func ffiErrorString(code int32) string {
+	switch code {
+	case ffiOK:
+		return "ok"
+	case ffiErrNotInitialized:
+		return "ffi: not initialized"
+	case ffiErrInvalidArg:
+		return "ffi: invalid argument"
+	case ffiErrInternal:
+		return "ffi: internal error"
+	case ffiErrAlreadyRunning:
+		return "ffi: already running"
+	default:
+		return "ffi: unknown error code"
+	}
+}
