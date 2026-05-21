@@ -18,8 +18,8 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+mod callback_sink;
 mod events;
-mod file_sink;
 mod playback;
 
 use std::ffi::{CStr, c_char, c_int};
@@ -28,6 +28,7 @@ use std::sync::{Mutex, OnceLock};
 use librespot_core::config::SessionConfig;
 use tokio::runtime::Runtime;
 
+use crate::callback_sink::{PCM_CB, PcmCb};
 use crate::events::{
     EVENT_CB, EventCb, LRS_EVENT_INITIALIZED, LRS_EVENT_ZEROCONF_STARTED, emit, emit_error,
     json_str,
@@ -55,11 +56,6 @@ pub const LRS_ERR_ALREADY_RUNNING: c_int = 4;
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static SESSION_CONFIG: OnceLock<SessionConfig> = OnceLock::new();
 static DISCOVERY_RUNNING: Mutex<bool> = Mutex::new(false);
-
-// Default PCM dump path. Overridable later via a new lrs_set_pcm_path call
-// or by encoding it in the zeroconf-start name; for C.5 the hardcoded
-// /tmp/aria.raw is fine.
-const DEFAULT_PCM_PATH: &str = "/tmp/aria.raw";
 
 // === Public ABI ===
 
@@ -105,10 +101,24 @@ pub extern "C" fn lrs_register_event_callback(cb: Option<EventCb>) {
     *EVENT_CB.lock().unwrap() = cb;
 }
 
+/// Register (or clear) the PCM consumer callback. The callback is invoked
+/// per-packet with s16le interleaved stereo @ 44.1 kHz; see CallbackSink
+/// for the contract. Pass NULL to clear.
+///
+/// May be called before or after lrs_zeroconf_start; the sink picks up
+/// the current callback at write time.
+#[unsafe(no_mangle)]
+pub extern "C" fn lrs_register_pcm_callback(cb: Option<PcmCb>) {
+    *PCM_CB.lock().unwrap() = cb;
+}
+
 /// Start the Spotify Connect zeroconf advertiser. The given `name` is
 /// what shows up in the phone's Connect device picker. After the first
 /// pairing the playback chain (Session + Player + Spirc) comes up
-/// automatically — PCM frames write to /tmp/aria.raw (C.5 validation).
+/// automatically; PCM frames are delivered to the callback registered
+/// via lrs_register_pcm_callback. If no PCM callback is registered the
+/// sink still paces librespot to wall-clock rate (so Spotify Connect
+/// doesn't track-skip) but the audio is discarded.
 ///
 /// Non-blocking. Events drive the rest.
 ///
@@ -144,12 +154,7 @@ pub unsafe extern "C" fn lrs_zeroconf_start(name: *const c_char) -> c_int {
 
     let name_for_task = name_str.clone();
     runtime.spawn(async move {
-        let result = playback::run_discovery_and_playback(
-            name_for_task,
-            cfg,
-            DEFAULT_PCM_PATH.to_string(),
-        )
-        .await;
+        let result = playback::run_discovery_and_playback(name_for_task, cfg).await;
         *DISCOVERY_RUNNING.lock().unwrap() = false;
         if let Err(e) = result {
             log::error!("playback chain: {e}");
@@ -159,7 +164,7 @@ pub unsafe extern "C" fn lrs_zeroconf_start(name: *const c_char) -> c_int {
 
     emit(
         LRS_EVENT_ZEROCONF_STARTED,
-        &json_str(&[("name", &name_str), ("pcm_path", DEFAULT_PCM_PATH)]),
+        &json_str(&[("name", &name_str)]),
     );
     LRS_OK
 }

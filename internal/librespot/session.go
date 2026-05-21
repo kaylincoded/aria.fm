@@ -25,8 +25,9 @@ type Session struct {
 	libHandle uintptr
 	r         *raw
 
-	mu      sync.Mutex
-	handler EventHandler
+	mu         sync.Mutex
+	handler    EventHandler
+	pcmHandler PCMHandler
 }
 
 // global is used so the C trampoline (which has no closure state) can

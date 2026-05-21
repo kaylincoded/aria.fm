@@ -17,11 +17,11 @@ use librespot_playback::config::{AudioFormat, PlayerConfig};
 use librespot_playback::mixer::{Mixer, MixerConfig, softmixer::SoftMixer};
 use librespot_playback::player::Player;
 
+use crate::callback_sink::CallbackSink;
 use crate::events::{
     self, LRS_EVENT_CREDENTIALS_RECEIVED, LRS_EVENT_PLAYBACK_ENDED, LRS_EVENT_PLAYBACK_STARTED,
     LRS_EVENT_SESSION_CONNECTED, LRS_EVENT_ZEROCONF_STOPPED,
 };
-use crate::file_sink::FileSink;
 
 pub type DynErr = Box<dyn std::error::Error + Send + Sync>;
 
@@ -30,7 +30,6 @@ pub type DynErr = Box<dyn std::error::Error + Send + Sync>;
 pub async fn run_discovery_and_playback(
     name: String,
     cfg: SessionConfig,
-    pcm_path: String,
 ) -> Result<(), DynErr> {
     let mut discovery = Discovery::builder(cfg.device_id.clone(), cfg.client_id.clone())
         .name(name.clone())
@@ -56,14 +55,13 @@ pub async fn run_discovery_and_playback(
     discovery.shutdown().await;
     events::emit(LRS_EVENT_ZEROCONF_STOPPED, "{}");
 
-    run_playback(name, cfg, creds, pcm_path).await
+    run_playback(name, cfg, creds).await
 }
 
 async fn run_playback(
     name: String,
     cfg: SessionConfig,
     creds: librespot_discovery::Credentials,
-    pcm_path: String,
 ) -> Result<(), DynErr> {
     // Per librespot's main.rs: do NOT call session.connect() up-front —
     // Spirc::new(..., creds, ...) drives the AP authentication itself.
@@ -76,9 +74,8 @@ async fn run_playback(
 
     let player_cfg = PlayerConfig::default();
     let format = AudioFormat::S16;
-    let pcm_path_for_sink = pcm_path.clone();
     let player = Player::new(player_cfg, session.clone(), mixer.get_soft_volume(), move || {
-        Box::new(FileSink::open(Some(pcm_path_for_sink.clone()), format))
+        Box::new(CallbackSink::open(None, format))
     });
 
     let connect_cfg = ConnectConfig {
@@ -93,7 +90,7 @@ async fn run_playback(
     events::emit(LRS_EVENT_SESSION_CONNECTED, "{}");
     events::emit(
         LRS_EVENT_PLAYBACK_STARTED,
-        &events::json_str(&[("pcm_path", &pcm_path), ("format", "s16le_44k1_stereo")]),
+        &events::json_str(&[("format", "s16le_44k1_stereo")]),
     );
 
     spirc_task.await;

@@ -6,6 +6,10 @@ import (
 	"time"
 
 	"aria.fm/app"
+	"aria.fm/internal/audio"
+	"aria.fm/internal/auth"
+	"aria.fm/internal/librespot"
+	"aria.fm/internal/webapi"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -38,12 +42,44 @@ func main() {
 	})
 	mainWindow.Center()
 
-	appInstance := app.New(wailsApp, mainWindow)
+	// Auth + Web API are always available (no native deps).
+	authMgr, err := auth.New(auth.Config{
+		ClientID:    auth.DefaultClientID,
+		RedirectURI: auth.DefaultRedirectURI,
+		Scopes:      auth.DefaultScopes,
+	})
+	if err != nil {
+		log.Fatalf("aria: auth.New: %v", err)
+	}
+	apiClient := webapi.New(authMgr)
+
+	// Librespot + audio degrade gracefully: missing cdylib or no PulseAudio
+	// shouldn't prevent the UI from coming up so dev iteration on the
+	// sign-in flow can happen even without the Rust side built. App.App
+	// surfaces a nil-check on each call that needs them.
+	var lrs *librespot.Session
+	if s, err := librespot.Open(); err != nil {
+		log.Printf("aria: librespot.Open: %v — Connect device will be unavailable", err)
+	} else {
+		lrs = s
+	}
+
+	var audioPlayer *audio.Player
+	if p, err := audio.New(); err != nil {
+		log.Printf("aria: audio.New: %v — playback will be silent", err)
+	} else {
+		audioPlayer = p
+	}
+
+	appInstance := app.New(wailsApp, mainWindow, authMgr, apiClient, lrs, audioPlayer)
 
 	wailsApp.RegisterService(application.NewService(appInstance))
 
 	wailsApp.OnShutdown(func() {
 		appInstance.Shutdown()
+		if audioPlayer != nil {
+			_ = audioPlayer.Close()
+		}
 	})
 
 	go func() {

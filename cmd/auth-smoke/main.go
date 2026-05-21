@@ -22,28 +22,14 @@ import (
 	"aria.fm/internal/auth"
 )
 
-const clientID = "1c4416e8bb8a4a09979dd5d7638c83a6"
-
-var scopes = []string{
-	"user-read-playback-state",
-	"user-modify-playback-state",
-	"user-read-currently-playing",
-	"streaming",
-	"user-library-read",
-	"playlist-read-private",
-	"playlist-read-collaborative",
-	"user-read-private",
-	"user-read-email",
-}
-
 func main() {
 	logout := flag.Bool("logout", false, "clear persisted token and exit")
 	flag.Parse()
 
 	m, err := auth.New(auth.Config{
-		ClientID:    clientID,
-		RedirectURI: "http://127.0.0.1:8888/callback",
-		Scopes:      scopes,
+		ClientID:    auth.DefaultClientID,
+		RedirectURI: auth.DefaultRedirectURI,
+		Scopes:      auth.DefaultScopes,
 	})
 	if err != nil {
 		log.Fatalf("auth.New: %v", err)

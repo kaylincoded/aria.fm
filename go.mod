@@ -3,6 +3,7 @@ module aria.fm
 go 1.26.3
 
 require (
+	github.com/ebitengine/oto/v3 v3.4.0
 	github.com/ebitengine/purego v0.9.1
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
 	github.com/wailsapp/wails/v3 v3.0.0-alpha.95

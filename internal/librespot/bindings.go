@@ -32,6 +32,7 @@ type raw struct {
 	version               func() uintptr
 	init                  func() int32
 	registerEventCallback func(uintptr)
+	registerPCMCallback   func(uintptr)
 	zeroconfStart         func(name string) int32
 }
 
@@ -40,6 +41,7 @@ func bind(handle uintptr) *raw {
 	purego.RegisterLibFunc(&r.version, handle, "lrs_version")
 	purego.RegisterLibFunc(&r.init, handle, "lrs_init")
 	purego.RegisterLibFunc(&r.registerEventCallback, handle, "lrs_register_event_callback")
+	purego.RegisterLibFunc(&r.registerPCMCallback, handle, "lrs_register_pcm_callback")
 	purego.RegisterLibFunc(&r.zeroconfStart, handle, "lrs_zeroconf_start")
 	return r
 }

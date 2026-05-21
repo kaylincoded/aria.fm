@@ -1,0 +1,131 @@
+// Package audio is Aria's local audio output. It wraps github.com/
+// ebitengine/oto/v3 (pure-Go PulseAudio on Linux, CoreAudio on macOS)
+// and exposes a byte-pipe interface: callers Write s16le interleaved
+// stereo @ 44.1 kHz packets, oto consumes from the pipe at hardware
+// rate, and Write blocks when the pipe is full. That blocking is the
+// backpressure path that throttles upstream producers — specifically
+// librespot's Player thread via the CallbackSink → purego trampoline.
+//
+// One oto.Context per process: NewContext can only be called once
+// across the lifetime of the binary. We enforce that with a sync.Once
+// and surface the same Context to every Player.
+package audio
+
+import (
+	"errors"
+	"io"
+	"sync"
+
+	"github.com/ebitengine/oto/v3"
+)
+
+// Format constants for the only audio shape Aria's playback path emits.
+// Match the Rust CallbackSink output (see librespot-ffi/src/callback_sink.rs).
+const (
+	SampleRate   = 44100
+	ChannelCount = 2
+	BytesPerSec  = SampleRate * ChannelCount * 2 // s16 = 2 B/sample
+)
+
+var (
+	ctxOnce sync.Once
+	ctxRef  *oto.Context
+	ctxErr  error
+)
+
+// initContext lazily opens the process-wide oto.Context and waits for it
+// to be ready. Subsequent calls return the cached handle.
+func initContext() (*oto.Context, error) {
+	ctxOnce.Do(func() {
+		ctx, ready, err := oto.NewContext(&oto.NewContextOptions{
+			SampleRate:   SampleRate,
+			ChannelCount: ChannelCount,
+			Format:       oto.FormatSignedInt16LE,
+		})
+		if err != nil {
+			ctxErr = err
+			return
+		}
+		<-ready
+		ctxRef = ctx
+	})
+	return ctxRef, ctxErr
+}
+
+// Player streams s16le stereo @ 44.1 kHz to the system audio output.
+// Write blocks when the internal pipe is full — that's the backpressure
+// path. Pause/Resume route to oto.Player without affecting the pipe.
+type Player struct {
+	player *oto.Player
+	pipeW  *io.PipeWriter
+
+	mu     sync.Mutex
+	closed bool
+}
+
+// New creates a Player tied to the process-wide oto.Context, opens the
+// internal pipe, and starts oto consuming from it. Returns ready to
+// accept Write calls.
+func New() (*Player, error) {
+	ctx, err := initContext()
+	if err != nil {
+		return nil, err
+	}
+	r, w := io.Pipe()
+	op := ctx.NewPlayer(r)
+	op.Play()
+	return &Player{
+		player: op,
+		pipeW:  w,
+	}, nil
+}
+
+// Write pushes PCM bytes into the pipe oto reads from. Blocks until oto's
+// internal loop drains enough space. Returns io.ErrClosedPipe after Close.
+//
+// Safe to call from any goroutine (io.Pipe is concurrency-safe).
+func (p *Player) Write(b []byte) (int, error) {
+	return p.pipeW.Write(b)
+}
+
+// Pause halts playback without closing the pipe. Resume picks up at the
+// next available byte.
+func (p *Player) Pause() {
+	p.player.Pause()
+}
+
+// Resume restarts a paused player. No-op if already playing.
+func (p *Player) Resume() {
+	p.player.Play()
+}
+
+// IsPlaying reports whether oto is currently pulling from the pipe.
+func (p *Player) IsPlaying() bool {
+	return p.player.IsPlaying()
+}
+
+// Close shuts down the pipe (oto's read side gets EOF and stops consuming)
+// and pauses the underlying oto.Player. The oto.Context is process-scoped
+// and stays alive — re-Create a Player to resume output.
+func (p *Player) Close() error {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return nil
+	}
+	p.closed = true
+	p.mu.Unlock()
+
+	closeErr := p.pipeW.Close()
+	p.player.Pause()
+	if closeErr != nil && !errors.Is(closeErr, io.ErrClosedPipe) {
+		return closeErr
+	}
+	return nil
+}
+
+// Err returns any error oto encountered on its read goroutine. Use this
+// to surface backend failures (e.g. audio device disappearing).
+func (p *Player) Err() error {
+	return p.player.Err()
+}
