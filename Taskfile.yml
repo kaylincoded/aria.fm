@@ -1,0 +1,71 @@
+version: "3"
+
+tasks:
+  dev:
+    desc: Run in development mode (hot-reload Go + frontend)
+    cmds:
+      - wails3 dev
+
+  build:
+    desc: Build production binary for current OS
+    cmds:
+      - task: "{{OS}}:build"
+
+  linux:build:
+    desc: Build for Linux
+    cmds:
+      - task: frontend:build
+      - go build -tags production -ldflags="-s -w" -o build/bin/aria .
+
+  darwin:build:
+    desc: Build for macOS
+    cmds:
+      - task: frontend:build
+      - go build -tags production -ldflags="-s -w" -o build/bin/aria .
+
+  windows:build:
+    desc: Build for Windows
+    cmds:
+      - task: frontend:build
+      - go build -tags production -ldflags="-s -w" -o build/bin/aria.exe .
+
+  test:
+    desc: Run Go tests
+    cmds:
+      - go test ./...
+
+  lint:
+    desc: Run linters
+    cmds:
+      - golangci-lint run ./...
+
+  frontend:install:
+    desc: Install frontend dependencies
+    dir: frontend
+    cmds:
+      - bun install
+
+  frontend:dev:
+    desc: Run frontend dev server
+    dir: frontend
+    cmds:
+      - bun run dev
+
+  frontend:build:
+    desc: Build frontend
+    dir: frontend
+    cmds:
+      - bun run build
+
+  frontend:lint:
+    desc: Lint frontend
+    dir: frontend
+    cmds:
+      - bun run lint
+
+  clean:
+    desc: Clean build artifacts
+    cmds:
+      - rm -rf build/bin/
+      - rm -rf frontend/dist/
+      - rm -rf frontend/node_modules/

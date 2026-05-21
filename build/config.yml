@@ -1,0 +1,30 @@
+dev_mode:
+  root_path: .
+  log_level: warn
+  debounce: 1000
+  ignore:
+    dir:
+      - .git
+      - .beads
+      - node_modules
+      - frontend
+      - build/bin
+      - docs
+    file:
+      - .DS_Store
+      - .gitignore
+      - .gitkeep
+  watched_extension:
+    - "*.go"
+  git_ignore: true
+  executes:
+    - cmd: wails3 task frontend:install
+      type: once
+    - cmd: wails3 task frontend:dev
+      type: background
+    - cmd: go mod tidy
+      type: blocking
+    - cmd: wails3 task linux:build
+      type: blocking
+    - cmd: ./build/bin/aria
+      type: primary

@@ -8,17 +8,14 @@
 /aria
 /aria.exe
 /dist/
-/build/
 *.test
 *.out
 
-# Wails build output
+# Wails build output — ignore everything under build/ except dev config
+/build/*
+!/build/config.yml
 /frontend/dist/
 /frontend/node_modules/
-/build/bin/
-/build/darwin/
-/build/linux/
-/build/windows/
 
 # IDE / editor
 .idea/
