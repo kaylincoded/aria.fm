@@ -196,8 +196,8 @@ type PlayRequest struct {
 
 // CacheStats reports the librespot audio-cache footprint. Surfaced to the
 // frontend by app.App.GetCacheStats and rendered in the sidebar footer.
-// LimitBytes is the configured cap (currently hardcoded; M6 will surface
-// it as a preference). Enabled is false when the cache root couldn't be
+// LimitBytes is the user-configured cap from settings.CacheSettings
+// (0 = unlimited). Enabled is false when the cache root couldn't be
 // resolved at startup — the readout hides itself in that case.
 type CacheStats struct {
 	Enabled     bool   `json:"enabled"`

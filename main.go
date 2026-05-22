@@ -10,6 +10,7 @@ import (
 	"aria.fm/internal/auth"
 	"aria.fm/internal/cache"
 	"aria.fm/internal/librespot"
+	"aria.fm/internal/settings"
 	"aria.fm/internal/webapi"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -78,7 +79,17 @@ func main() {
 		cacheRoot = ""
 	}
 
-	appInstance := app.New(wailsApp, mainWindow, authMgr, apiClient, lrs, audioPlayer, cacheRoot)
+	// Settings persist user-configurable preferences (cache cap, future
+	// M6 knobs) under $XDG_CONFIG_HOME/aria.fm/settings.json. On
+	// systems with HOME unset we degrade to an in-memory Store backed
+	// by defaults — the app still boots, just can't persist changes.
+	settingsStore, err := settings.NewStore("")
+	if err != nil {
+		log.Printf("aria: settings.NewStore: %v — preferences will not persist", err)
+		settingsStore = nil
+	}
+
+	appInstance := app.New(wailsApp, mainWindow, authMgr, apiClient, lrs, audioPlayer, cacheRoot, settingsStore)
 
 	wailsApp.RegisterService(application.NewService(appInstance))
 

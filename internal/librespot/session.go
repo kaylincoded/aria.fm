@@ -108,10 +108,14 @@ func (s *Session) Init() error {
 // at that path. Empty string disables caching (every track re-streams from
 // Spotify). Caller is responsible for ensuring the directory exists.
 //
+// audioCacheLimitBytes caps the LRU-evicted audio cache. 0 means unlimited
+// (librespot keeps everything until the disk fills); ignored when
+// cacheDir is empty.
+//
 // Returns ErrAlreadyRunning when a session is already active — callers
 // should treat that as benign rather than triggering a reconnect.
-func (s *Session) StartWithToken(name, accessToken, cacheDir string) error {
-	code := s.r.startWithToken(name, accessToken, cacheDir)
+func (s *Session) StartWithToken(name, accessToken, cacheDir string, audioCacheLimitBytes uint64) error {
+	code := s.r.startWithToken(name, accessToken, cacheDir, audioCacheLimitBytes)
 	switch code {
 	case ffiOK:
 		return nil
@@ -120,6 +124,23 @@ func (s *Session) StartWithToken(name, accessToken, cacheDir string) error {
 	default:
 		return fmt.Errorf("librespot.StartWithToken(%q): %s", name, ffiErrorString(code))
 	}
+}
+
+// Stop signals the live Spirc session to shut down gracefully. Returns
+// immediately; the spirc_task on the Rust side completes asynchronously
+// and fires EventPlaybackEnded once done. Safe to call when no session
+// is running (no-op on the Rust side).
+//
+// Used by the Preferences "Apply" path to restart the session under a
+// new cache cap. Callers must wait for EventPlaybackEnded before
+// invoking StartWithToken again — otherwise ErrAlreadyRunning will
+// briefly fire while the previous session winds down.
+func (s *Session) Stop() error {
+	code := s.r.stop()
+	if code != ffiOK {
+		return fmt.Errorf("librespot.Stop: %s", ffiErrorString(code))
+	}
+	return nil
 }
 
 // eventTrampoline is the C-ABI shim purego registers. It dispatches to

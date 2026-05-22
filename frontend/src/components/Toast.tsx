@@ -66,10 +66,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto px-3 py-2 rounded-md shadow-2xl text-xs border backdrop-blur ${
+            className={`pointer-events-auto px-3 py-2 rounded-md shadow-2xl text-xs border ${
               t.kind === "error"
-                ? "bg-destructive/15 border-destructive/40 text-destructive"
-                : "bg-card/90 border-border text-foreground"
+                ? "bg-card border-destructive/60 text-destructive"
+                : "bg-card border-border text-foreground"
             }`}
           >
             <div className="flex items-start gap-2">

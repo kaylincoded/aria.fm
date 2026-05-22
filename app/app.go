@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"sync"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"aria.fm/internal/auth"
 	"aria.fm/internal/cache"
 	"aria.fm/internal/librespot"
+	"aria.fm/internal/settings"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
 
@@ -78,6 +80,7 @@ type App struct {
 	librespot *librespot.Session
 	audio     *audio.Player
 	cacheRoot string
+	settings  *settings.Store
 
 	mu           sync.RWMutex
 	lastState    *types.PlaybackState
@@ -92,6 +95,16 @@ type App struct {
 	reconnectGen   uint64
 	reconnectAttempt int
 	signingOut     bool
+
+	// pendingApplyRestart is set when a user-initiated session restart is
+	// in flight (Preferences "Apply" or "Clear Cache"). The next
+	// EventPlaybackEnded routes through fastRestart instead of the
+	// reconnect backoff so the UX feels like a quick blink rather than a
+	// network-drop recovery. pendingClearAudio extends this — when set
+	// alongside pendingApplyRestart, the audio dir is wiped + recreated
+	// between Stop and the next Start.
+	pendingApplyRestart   bool
+	pendingClearAudio     bool
 }
 
 func New(
@@ -102,6 +115,7 @@ func New(
 	lrs *librespot.Session,
 	audioPlayer *audio.Player,
 	cacheRoot string,
+	settingsStore *settings.Store,
 ) *App {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &App{
@@ -114,8 +128,20 @@ func New(
 		librespot:    lrs,
 		audio:        audioPlayer,
 		cacheRoot:    cacheRoot,
+		settings:     settingsStore,
 		sessionState: SessionIdle,
 	}
+}
+
+// audioCacheLimit returns the user-configured LRU cap (or
+// settings.DefaultAudioLimitBytes when the Store is unavailable for any
+// reason). Centralized so every caller — StartWithToken, GetCacheStats,
+// PreferencesModal — reads the same source of truth.
+func (a *App) audioCacheLimit() uint64 {
+	if a.settings == nil {
+		return settings.DefaultAudioLimitBytes
+	}
+	return a.settings.Get().Cache.AudioLimitBytes
 }
 
 func (a *App) Startup() {
@@ -185,7 +211,7 @@ func (a *App) startSessionAsync() {
 		a.scheduleReconnect()
 		return
 	}
-	if err := a.librespot.StartWithToken("Aria", token, a.cacheRoot); err != nil {
+	if err := a.librespot.StartWithToken("Aria", token, a.cacheRoot, a.audioCacheLimit()); err != nil {
 		log.Printf("aria: startSession: %v", err)
 		if errors.Is(err, librespot.ErrAlreadyRunning) {
 			// Existing session continues; nothing to do. State will sync
@@ -244,11 +270,13 @@ func (a *App) IsSignedIn() bool {
 
 // GetCacheStats returns a snapshot of the librespot audio cache footprint
 // for the sidebar readout. Walks the cache audio dir on every call —
-// cheap at the M3.2 cap. Enabled=false when no cache root was resolved at
-// startup (e.g. UserCacheDir failed); the frontend hides the readout.
+// cheap at typical caps. Enabled=false when no cache root was resolved
+// at startup (e.g. UserCacheDir failed); the frontend hides the
+// readout.
 func (a *App) GetCacheStats() types.CacheStats {
+	limit := a.audioCacheLimit()
 	if a.cacheRoot == "" {
-		return types.CacheStats{Enabled: false, LimitBytes: cache.AudioLimitBytes}
+		return types.CacheStats{Enabled: false, LimitBytes: limit}
 	}
 	audioDir := cache.AudioDir(a.cacheRoot)
 	bytes, count, err := cache.Usage(audioDir)
@@ -259,8 +287,109 @@ func (a *App) GetCacheStats() types.CacheStats {
 		Enabled:    true,
 		UsedBytes:  bytes,
 		FileCount:  count,
-		LimitBytes: cache.AudioLimitBytes,
+		LimitBytes: limit,
 		Path:       a.cacheRoot,
+	}
+}
+
+// GetSettings returns the current Settings snapshot. Frontend calls
+// this on PreferencesModal mount.
+func (a *App) GetSettings() settings.Settings {
+	if a.settings == nil {
+		return settings.Defaults()
+	}
+	return a.settings.Get()
+}
+
+// SettingsPath returns the absolute path of settings.json. Surfaced in
+// the Preferences modal footer for "settings stored at …".
+func (a *App) SettingsPath() string {
+	if a.settings == nil {
+		return ""
+	}
+	return a.settings.Path()
+}
+
+// UpdateCacheLimit persists a new audio-cache cap (in bytes; 0 =
+// unlimited) and, if a librespot session is currently live, signals it
+// to shut down so the next session comes up under the new cap. The
+// pending-restart sentinel routes the eventual PLAYBACK_ENDED through
+// fastRestart instead of the reconnect backoff.
+//
+// When no session is running (signed out, or already disconnected) the
+// new cap is just persisted; it takes effect on the next sign-in.
+func (a *App) UpdateCacheLimit(bytes uint64) error {
+	if a.settings == nil {
+		return errors.New("settings store unavailable")
+	}
+	if err := a.settings.Update(func(s *settings.Settings) {
+		s.Cache.AudioLimitBytes = bytes
+	}); err != nil {
+		return err
+	}
+	a.requestSessionRestart(false)
+	return nil
+}
+
+// ClearCache removes Aria's audio cache dir. If a session is running it
+// is stopped first (so file handles release), the audio dir wiped +
+// recreated, and the session restarted. When no session is running the
+// cache is wiped synchronously and the call returns.
+func (a *App) ClearCache() error {
+	if a.cacheRoot == "" {
+		return errors.New("cache unavailable")
+	}
+	if !a.hasLiveSession() {
+		audioDir := cache.AudioDir(a.cacheRoot)
+		if err := os.RemoveAll(audioDir); err != nil {
+			return fmt.Errorf("remove audio dir: %w", err)
+		}
+		if _, err := cache.Resolve(); err != nil {
+			return fmt.Errorf("recreate cache dirs: %w", err)
+		}
+		return nil
+	}
+	a.requestSessionRestart(true)
+	return nil
+}
+
+// hasLiveSession reports whether a librespot session is currently
+// connecting or connected. Reconnecting/disconnected/idle don't count —
+// the FFI side has already torn down spirc_task in those states.
+func (a *App) hasLiveSession() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.sessionState == SessionConnecting || a.sessionState == SessionConnected
+}
+
+// requestSessionRestart arms the pending-apply sentinel and asks the
+// FFI to stop the live Spirc. The session-ended event handler then
+// transitions through fastRestart (skipping the reconnect backoff). If
+// no session is live this is a no-op.
+//
+// withClear=true additionally wipes the audio dir between Stop and the
+// next Start.
+func (a *App) requestSessionRestart(withClear bool) {
+	if a.librespot == nil {
+		return
+	}
+	if !a.hasLiveSession() {
+		// Nothing to restart; the new cap (or cleared cache) takes
+		// effect on the next sign-in / RetryConnect.
+		return
+	}
+	a.mu.Lock()
+	a.pendingApplyRestart = true
+	if withClear {
+		a.pendingClearAudio = true
+	}
+	a.mu.Unlock()
+	if err := a.librespot.Stop(); err != nil {
+		log.Printf("aria: requestSessionRestart: librespot.Stop: %v", err)
+		a.mu.Lock()
+		a.pendingApplyRestart = false
+		a.pendingClearAudio = false
+		a.mu.Unlock()
 	}
 }
 
@@ -544,7 +673,17 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		name = "connect:playing"
 	case librespot.EventPlaybackEnded:
 		name = "connect:ended"
-		a.scheduleReconnect()
+		a.mu.Lock()
+		pendingRestart := a.pendingApplyRestart
+		clearAudio := a.pendingClearAudio
+		a.pendingApplyRestart = false
+		a.pendingClearAudio = false
+		a.mu.Unlock()
+		if pendingRestart {
+			go a.fastRestart(clearAudio)
+		} else {
+			a.scheduleReconnect()
+		}
 	case librespot.EventError:
 		name = "connect:error"
 		a.scheduleReconnect()
@@ -570,6 +709,31 @@ func (a *App) setSessionState(state SessionLifecycle, attempt int, nextRetryInMs
 		MaxAttempts:   len(reconnectBackoff),
 		NextRetryInMs: nextRetryInMs,
 	})
+}
+
+// fastRestart is the user-initiated counterpart to scheduleReconnect.
+// Runs after a Preferences-driven librespot.Stop has flushed through
+// EventPlaybackEnded. Optionally wipes + recreates the audio cache dir
+// before re-establishing the Connect session. No backoff: the
+// ConnectionBanner blinks through "connecting" → "ready" once.
+func (a *App) fastRestart(clearAudio bool) {
+	if clearAudio && a.cacheRoot != "" {
+		audioDir := cache.AudioDir(a.cacheRoot)
+		if err := os.RemoveAll(audioDir); err != nil {
+			log.Printf("aria: fastRestart: remove %q: %v", audioDir, err)
+		}
+		if _, err := cache.Resolve(); err != nil {
+			log.Printf("aria: fastRestart: recreate cache dirs: %v", err)
+		}
+	}
+	if !a.auth.IsSignedIn() {
+		// Sign-out raced the apply path. Settle into idle and let the
+		// next sign-in pick up the new cap naturally.
+		a.setSessionState(SessionIdle, 0, 0)
+		return
+	}
+	a.resetReconnect()
+	a.startSessionAsync()
 }
 
 // resetReconnect bumps the reconnect generation (so any in-flight backoff

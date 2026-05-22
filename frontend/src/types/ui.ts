@@ -32,3 +32,15 @@ export interface CacheStats {
   limit_bytes: number;
   path: string;
 }
+
+// CacheSettings mirrors internal/settings.CacheSettings.
+//   audio_limit_bytes: 0 = unlimited, otherwise the LRU cap.
+export interface CacheSettings {
+  audio_limit_bytes: number;
+}
+
+// Settings mirrors internal/settings.Settings. New sections (general,
+// playback, account, ...) will land here as M6 fills the tabs in.
+export interface Settings {
+  cache: CacheSettings;
+}

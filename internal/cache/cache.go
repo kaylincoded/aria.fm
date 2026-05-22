@@ -1,8 +1,8 @@
 // Package cache resolves the on-disk root for librespot's encrypted audio
 // + soft-mixer volume caches and reports usage stats for the sidebar
 // readout. The cache itself is owned by librespot (LRU-evicted by its
-// FsSizeLimiter against the hardcoded M3.2 cap); this package only
-// computes the path and walks the audio dir for the UI.
+// FsSizeLimiter at the cap configured via settings.CacheSettings); this
+// package only computes the path and walks the audio dir for the UI.
 package cache
 
 import (
@@ -11,11 +11,6 @@ import (
 	"os"
 	"path/filepath"
 )
-
-// AudioLimitBytes is Aria's hardcoded cache cap for M3.2 — kept in sync
-// with the AUDIO_CACHE_LIMIT_BYTES constant in librespot-ffi/src/playback.rs.
-// M6 turns this into a user preference.
-const AudioLimitBytes uint64 = 8 * 1024 * 1024 * 1024
 
 // dirName is the subdir under os.UserCacheDir() that holds Aria's caches.
 const dirName = "aria.fm"

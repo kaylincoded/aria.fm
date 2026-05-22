@@ -33,7 +33,8 @@ type raw struct {
 	init                  func() int32
 	registerEventCallback func(uintptr)
 	registerPCMCallback   func(uintptr)
-	startWithToken        func(name string, accessToken string, cacheDir string) int32
+	startWithToken        func(name string, accessToken string, cacheDir string, audioCacheLimitBytes uint64) int32
+	stop                  func() int32
 }
 
 func bind(handle uintptr) *raw {
@@ -43,6 +44,7 @@ func bind(handle uintptr) *raw {
 	purego.RegisterLibFunc(&r.registerEventCallback, handle, "lrs_register_event_callback")
 	purego.RegisterLibFunc(&r.registerPCMCallback, handle, "lrs_register_pcm_callback")
 	purego.RegisterLibFunc(&r.startWithToken, handle, "lrs_start_with_token")
+	purego.RegisterLibFunc(&r.stop, handle, "lrs_stop")
 	return r
 }
 

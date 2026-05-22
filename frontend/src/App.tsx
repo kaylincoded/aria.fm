@@ -4,6 +4,7 @@ import { LogIn, Music } from "lucide-react";
 import * as backend from "./lib/backend";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { NowPlayingBar } from "./components/NowPlayingBar";
+import { PreferencesModal } from "./components/PreferencesModal";
 import { QueuePanel } from "./components/QueuePanel";
 import { Sidebar } from "./components/Sidebar";
 import { EmptyState } from "./components/EmptyState";
@@ -20,6 +21,7 @@ export default function App() {
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [busy, setBusy] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState<Page>("library");
   const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
@@ -168,6 +170,12 @@ export default function App() {
           t.isContentEditable)
       )
         return;
+      // Cmd/Ctrl+, opens Preferences — Spotify/macOS standard.
+      if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+        e.preventDefault();
+        setPreferencesOpen((v) => !v);
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       const pb = playbackRef.current;
@@ -226,6 +234,7 @@ export default function App() {
           busy={busy}
           onSignIn={handleSignIn}
           onSignOut={handleSignOut}
+          onOpenPreferences={() => setPreferencesOpen(true)}
         />
 
         <div className="flex-1 min-w-0 flex flex-col">
@@ -270,6 +279,16 @@ export default function App() {
         onSetShuffle={handleSetShuffle}
         onSetRepeat={handleSetRepeat}
         onToggleQueue={() => setQueueOpen((v) => !v)}
+      />
+
+      <PreferencesModal
+        open={preferencesOpen}
+        onClose={() => {
+          setPreferencesOpen(false);
+          // Re-fetch the sidebar denominator after the modal closes —
+          // covers both Apply and Clear Cache exits.
+          backend.GetCacheStats().then(setCacheStats).catch(() => {});
+        }}
       />
     </div>
   );

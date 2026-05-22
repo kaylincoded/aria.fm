@@ -25,6 +25,7 @@ mod playback;
 use std::ffi::{CStr, c_char, c_int};
 use std::sync::{Mutex, OnceLock};
 
+use librespot_connect::Spirc;
 use librespot_core::config::SessionConfig;
 use tokio::runtime::Runtime;
 
@@ -54,6 +55,14 @@ pub const LRS_ERR_ALREADY_RUNNING: c_int = 4;
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static SESSION_CONFIG: OnceLock<SessionConfig> = OnceLock::new();
 static SESSION_RUNNING: Mutex<bool> = Mutex::new(false);
+
+// Live Spirc handle for the currently-running session, so lrs_stop can
+// trigger a graceful shutdown without waiting for Spotify to drop the
+// WebSocket. Populated by run_playback once Spirc::new succeeds; cleared
+// when spirc_task completes (either from a network drop or this Stop
+// path). Outside callers should not assume Some() means the session is
+// fully connected — use the SESSION_CONNECTED event for that.
+pub(crate) static SPIRC_HANDLE: Mutex<Option<Spirc>> = Mutex::new(None);
 
 // === Public ABI ===
 
@@ -120,9 +129,14 @@ pub extern "C" fn lrs_register_pcm_callback(cb: Option<PcmCb>) {
 ///
 /// `cache_dir`: NUL-terminated UTF-8 path to the cache root, or NULL/empty
 /// to run uncached. When set, librespot stores encrypted audio chunks under
-/// `<cache_dir>/audio` (LRU-evicted at the M3.2 hard cap) and soft-mixer
-/// volume under `<cache_dir>/volume`. Credentials slot is intentionally
-/// skipped — Aria's Go side persists OAuth tokens via the OS keyring.
+/// `<cache_dir>/audio` (LRU-evicted at `audio_cache_limit_bytes`) and
+/// soft-mixer volume under `<cache_dir>/volume`. Credentials slot is
+/// intentionally skipped — Aria's Go side persists OAuth tokens via the
+/// OS keyring.
+///
+/// `audio_cache_limit_bytes`: LRU cap for the audio cache. `0` means
+/// unlimited (no FsSizeLimiter — librespot keeps everything until the
+/// disk fills). Ignored when `cache_dir` is empty.
 ///
 /// Non-blocking. Events drive the rest:
 ///   CREDENTIALS_RECEIVED → SESSION_CONNECTED → PLAYBACK_STARTED →
@@ -141,6 +155,7 @@ pub unsafe extern "C" fn lrs_start_with_token(
     name: *const c_char,
     access_token: *const c_char,
     cache_dir: *const c_char,
+    audio_cache_limit_bytes: u64,
 ) -> c_int {
     let runtime = match RUNTIME.get() {
         Some(r) => r,
@@ -182,7 +197,14 @@ pub unsafe extern "C" fn lrs_start_with_token(
     };
 
     runtime.spawn(async move {
-        let result = playback::run_with_token(name_str, cfg, token_str, cache_root).await;
+        let result = playback::run_with_token(
+            name_str,
+            cfg,
+            token_str,
+            cache_root,
+            audio_cache_limit_bytes,
+        )
+        .await;
         *SESSION_RUNNING.lock().unwrap() = false;
         if let Err(e) = result {
             log::error!("playback chain: {e}");
@@ -190,5 +212,23 @@ pub unsafe extern "C" fn lrs_start_with_token(
         }
     });
 
+    LRS_OK
+}
+
+/// Gracefully shut down the live Spirc session, if any. Returns LRS_OK
+/// whether or not a session was running — caller treats this as
+/// fire-and-forget. The PLAYBACK_ENDED event fires once spirc_task
+/// completes; only then is it safe to call lrs_start_with_token again.
+///
+/// Used by the Preferences "Apply" path to restart the session under a
+/// new cache cap without waiting for Spotify to drop the WebSocket.
+#[unsafe(no_mangle)]
+pub extern "C" fn lrs_stop() -> c_int {
+    let handle = SPIRC_HANDLE.lock().unwrap().take();
+    if let Some(spirc) = handle {
+        if let Err(e) = spirc.shutdown() {
+            log::warn!("lrs_stop: spirc shutdown: {e}");
+        }
+    }
     LRS_OK
 }

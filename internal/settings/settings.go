@@ -1,0 +1,181 @@
+// Package settings persists Aria's user-configurable preferences as JSON
+// under the OS config dir. Mirrors the wbit settings.Store pattern: a
+// single Store owns the live Settings value, Update(func(*Settings))
+// applies an atomic edit + write, Get returns a copy.
+//
+// For M3.3 the only persisted knob is Cache.AudioLimitBytes (the
+// librespot audio-cache LRU cap). M6 will fan the schema out into
+// General/Playback/Account/etc. — keeping the JSON shape namespaced
+// per-section now means M6 just adds sibling fields without touching
+// existing settings.json files.
+package settings
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
+)
+
+// DefaultAudioLimitBytes is the audio-cache cap applied when no
+// settings.json exists yet (or the user hasn't set the value). 8 GiB
+// preserves the pre-M3.3 hardcoded behavior so users on disk don't see
+// a sudden LRU eviction on upgrade.
+const DefaultAudioLimitBytes uint64 = 8 * 1024 * 1024 * 1024
+
+// dirName is the subdir under os.UserConfigDir() that holds Aria's
+// settings file. Distinct from the cache dir (under UserCacheDir).
+const dirName = "aria.fm"
+
+// Settings is the top-level persisted shape. New sections (General,
+// Playback, Account, ...) get added as sibling structs; the JSON tag
+// becomes a stable section namespace.
+type Settings struct {
+	Cache CacheSettings `json:"cache"`
+}
+
+// CacheSettings holds librespot audio-cache preferences.
+//
+//   - AudioLimitBytes: LRU cap in bytes for librespot's encrypted audio
+//     chunk cache. 0 means unlimited (librespot relies on disk space as
+//     the only backstop).
+type CacheSettings struct {
+	AudioLimitBytes uint64 `json:"audio_limit_bytes"`
+}
+
+// Defaults returns the Settings used when no settings.json exists yet.
+func Defaults() Settings {
+	return Settings{
+		Cache: CacheSettings{
+			AudioLimitBytes: DefaultAudioLimitBytes,
+		},
+	}
+}
+
+// Store owns the live Settings value and serializes mutations.
+type Store struct {
+	mu       sync.RWMutex
+	settings Settings
+	path     string
+}
+
+// NewStore loads settings from configDir/settings.json (creating the
+// file with defaults if missing). When configDir is empty,
+// os.UserConfigDir() + "/aria.fm" is used.
+//
+// Returns an error only on filesystem failures other than ENOENT —
+// users running with HOME unset still get an in-memory Store backed by
+// defaults so the app can come up.
+func NewStore(configDir string) (*Store, error) {
+	if configDir == "" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return nil, fmt.Errorf("settings: resolve config dir: %w", err)
+		}
+		configDir = filepath.Join(base, dirName)
+	}
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		return nil, fmt.Errorf("settings: create config dir %q: %w", configDir, err)
+	}
+
+	s := &Store{
+		settings: Defaults(),
+		path:     filepath.Join(configDir, "settings.json"),
+	}
+	if err := s.load(); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("settings: load %q: %w", s.path, err)
+		}
+		if err := s.save(); err != nil {
+			return nil, fmt.Errorf("settings: write defaults %q: %w", s.path, err)
+		}
+	}
+	return s, nil
+}
+
+// Get returns the current Settings by value (callers cannot mutate).
+func (s *Store) Get() Settings {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.settings
+}
+
+// Update applies fn under the write lock and persists the result. fn is
+// passed a pointer to the live Settings struct; mutations are atomic
+// from the caller's perspective.
+func (s *Store) Update(fn func(*Settings)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fn(&s.settings)
+	return s.save()
+}
+
+// Path returns the absolute path of the settings file. Used for the
+// Preferences UI footer "settings stored at …".
+func (s *Store) Path() string {
+	return s.path
+}
+
+func (s *Store) load() error {
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		return err
+	}
+	// Load into a copy so a partial decode doesn't clobber defaults.
+	var next Settings
+	if err := json.Unmarshal(data, &next); err != nil {
+		return fmt.Errorf("decode: %w", err)
+	}
+	// Coalesce missing fields against defaults so older settings.json
+	// files (from before a new field was added) still come up sane.
+	if next.Cache.AudioLimitBytes == 0 {
+		// A persisted 0 is *intentional* (= unlimited per FFI contract).
+		// Distinguish "field absent" from "field set to 0" by checking
+		// the raw JSON — if the cache key was never written we assume
+		// the user hasn't customized and apply the default.
+		if !hasJSONKey(data, "cache", "audio_limit_bytes") {
+			next.Cache.AudioLimitBytes = DefaultAudioLimitBytes
+		}
+	}
+	s.settings = next
+	return nil
+}
+
+// hasJSONKey reports whether the given dotted key path is present in
+// the raw JSON document. Cheap re-parse; only called from load().
+func hasJSONKey(data []byte, section, key string) bool {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return false
+	}
+	raw, ok := top[section]
+	if !ok {
+		return false
+	}
+	var inner map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &inner); err != nil {
+		return false
+	}
+	_, ok = inner[key]
+	return ok
+}
+
+func (s *Store) save() error {
+	data, err := json.MarshalIndent(s.settings, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode: %w", err)
+	}
+	// Write to a sibling tempfile then rename so a crash mid-write
+	// doesn't truncate the user's settings.
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return fmt.Errorf("write %q: %w", tmp, err)
+	}
+	if err := os.Rename(tmp, s.path); err != nil {
+		return fmt.Errorf("rename %q -> %q: %w", tmp, s.path, err)
+	}
+	return nil
+}

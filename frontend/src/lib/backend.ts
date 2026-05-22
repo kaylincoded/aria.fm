@@ -10,7 +10,7 @@ import type {
   SearchResults,
   Track,
 } from "../types/spotify";
-import type { CacheStats, SessionStatePayload } from "../types/ui";
+import type { CacheStats, SessionStatePayload, Settings } from "../types/ui";
 
 // Typed wrappers around Call.ByName for every aria.fm/app.App method.
 // Mirrors wbit's pattern: this module is the ONLY place that calls
@@ -44,6 +44,22 @@ export async function RetryConnect(): Promise<void> {
 
 export async function GetCacheStats(): Promise<CacheStats> {
   return Call.ByName(`${APP}.GetCacheStats`);
+}
+
+export async function GetSettings(): Promise<Settings> {
+  return Call.ByName(`${APP}.GetSettings`);
+}
+
+export async function SettingsPath(): Promise<string> {
+  return Call.ByName(`${APP}.SettingsPath`);
+}
+
+export async function UpdateCacheLimit(bytes: number): Promise<void> {
+  return Call.ByName(`${APP}.UpdateCacheLimit`, bytes);
+}
+
+export async function ClearCache(): Promise<void> {
+  return Call.ByName(`${APP}.ClearCache`);
 }
 
 export async function GetCurrentTrack(): Promise<Track | null> {

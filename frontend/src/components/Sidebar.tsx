@@ -1,4 +1,4 @@
-import { Library, ListMusic, LogIn, LogOut, Search } from "lucide-react";
+import { Library, ListMusic, LogIn, LogOut, Search, Settings } from "lucide-react";
 import type { CacheStats, Page, SessionLifecycle } from "../types/ui";
 
 interface Props {
@@ -13,6 +13,7 @@ interface Props {
   busy: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
+  onOpenPreferences: () => void;
 }
 
 export function Sidebar({
@@ -27,6 +28,7 @@ export function Sidebar({
   busy,
   onSignIn,
   onSignOut,
+  onOpenPreferences,
 }: Props) {
   return (
     <aside className="w-56 flex-shrink-0 bg-card border-r border-border flex flex-col">
@@ -73,14 +75,24 @@ export function Sidebar({
           </div>
         ) : null}
         {signedIn ? (
-          <button
-            onClick={onSignOut}
-            disabled={busy}
-            className="flex items-center gap-1.5 text-xs text-muted-foreground/80 hover:text-foreground/90 disabled:opacity-40 transition"
-          >
-            <LogOut size={12} />
-            sign out
-          </button>
+          <div className="flex items-center justify-between">
+            <button
+              onClick={onSignOut}
+              disabled={busy}
+              className="flex items-center gap-1.5 text-xs text-muted-foreground/80 hover:text-foreground/90 disabled:opacity-40 transition"
+            >
+              <LogOut size={12} />
+              sign out
+            </button>
+            <button
+              onClick={onOpenPreferences}
+              className="p-1 text-muted-foreground/70 hover:text-foreground/90 transition"
+              aria-label="Preferences"
+              title="Preferences (Ctrl+,)"
+            >
+              <Settings size={13} />
+            </button>
+          </div>
         ) : (
           <button
             onClick={onSignIn}
