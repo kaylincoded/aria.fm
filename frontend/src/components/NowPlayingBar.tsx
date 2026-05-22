@@ -10,6 +10,7 @@ import {
   SkipForward,
   Volume2,
 } from "lucide-react";
+import { fmtTime } from "../lib/format";
 import { useTrackArt } from "../lib/imageCache";
 import type { PlaybackState, RepeatState } from "../types/spotify";
 
@@ -239,9 +240,3 @@ export function NowPlayingBar({
   );
 }
 
-function fmtTime(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}

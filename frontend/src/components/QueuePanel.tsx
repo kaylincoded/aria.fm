@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { ListMusic, X } from "lucide-react";
 import * as backend from "../lib/backend";
-import { useTrackArt } from "../lib/imageCache";
-import type { Queue, Track } from "../types/spotify";
+import type { Queue } from "../types/spotify";
+import { TrackRow } from "./TrackRow";
 
 interface Props {
   open: boolean;
@@ -75,7 +75,7 @@ export function QueuePanel({ open, onClose }: Props) {
                 <h3 className="text-[10px] uppercase tracking-widest text-neutral-500 mb-2">
                   Now playing
                 </h3>
-                <QueueRow track={queue.currently_playing} active />
+                <TrackRow track={queue.currently_playing} isPlaying dense />
               </section>
             )}
 
@@ -86,10 +86,10 @@ export function QueuePanel({ open, onClose }: Props) {
               {queue.queue.length === 0 ? (
                 <p className="text-xs text-neutral-600 italic">Queue is empty.</p>
               ) : (
-                <ul className="space-y-1">
+                <ul className="space-y-0.5">
                   {queue.queue.map((t, i) => (
                     <li key={`${t.uri}-${i}`}>
-                      <QueueRow track={t} />
+                      <TrackRow track={t} dense />
                     </li>
                   ))}
                 </ul>
@@ -99,38 +99,5 @@ export function QueuePanel({ open, onClose }: Props) {
         )}
       </div>
     </aside>
-  );
-}
-
-function QueueRow({ track, active }: { track: Track; active?: boolean }) {
-  const images = track.album.images;
-  const coverURL = images?.[images.length - 1]?.url;
-  const cover = useTrackArt(coverURL);
-  return (
-    <div
-      className={`flex items-center gap-2 px-2 py-1.5 rounded ${
-        active ? "bg-neutral-800/60" : "hover:bg-neutral-800/40"
-      }`}
-    >
-      {cover ? (
-        <img
-          src={cover}
-          alt=""
-          className="w-8 h-8 rounded-sm flex-shrink-0"
-        />
-      ) : (
-        <div className="w-8 h-8 rounded-sm bg-neutral-800 flex-shrink-0" />
-      )}
-      <div className="min-w-0 flex-1">
-        <div
-          className={`truncate ${active ? "text-white" : "text-neutral-200"}`}
-        >
-          {track.name}
-        </div>
-        <div className="truncate text-xs text-neutral-500">
-          {track.artists.map((a) => a.name).join(", ")}
-        </div>
-      </div>
-    </div>
   );
 }
