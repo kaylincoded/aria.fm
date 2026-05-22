@@ -63,21 +63,15 @@ export function buildAlbumMenu(
   items.push({ kind: "separator" });
 
   items.push({
-    label: "Share",
-    trailing: "submenu",
-    submenu: [
-      {
-        label: "Copy link to album",
-        trailing: "external",
-        onSelect: async () => {
-          const ok = await copyToClipboard(albumURL(album.id));
-          cb.toast(
-            ok ? "Link copied to clipboard" : "Could not copy link",
-            ok ? "info" : "error",
-          );
-        },
-      },
-    ],
+    label: "Copy link to album",
+    trailing: "external",
+    onSelect: async () => {
+      const ok = await copyToClipboard(albumURL(album.id));
+      cb.toast(
+        ok ? "Link copied to clipboard" : "Could not copy link",
+        ok ? "info" : "error",
+      );
+    },
   });
 
   if (saved === undefined) {

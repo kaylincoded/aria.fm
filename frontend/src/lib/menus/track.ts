@@ -85,21 +85,15 @@ export function buildTrackMenu(
   items.push({ kind: "separator" });
 
   items.push({
-    label: "Share",
-    trailing: "submenu",
-    submenu: [
-      {
-        label: "Copy link to song",
-        trailing: "external",
-        onSelect: async () => {
-          const ok = await copyToClipboard(trackURL(track.id));
-          cb.toast(
-            ok ? "Link copied to clipboard" : "Could not copy link",
-            ok ? "info" : "error",
-          );
-        },
-      },
-    ],
+    label: "Copy link to song",
+    trailing: "external",
+    onSelect: async () => {
+      const ok = await copyToClipboard(trackURL(track.id));
+      cb.toast(
+        ok ? "Link copied to clipboard" : "Could not copy link",
+        ok ? "info" : "error",
+      );
+    },
   });
 
   if (saved === undefined) {

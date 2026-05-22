@@ -52,21 +52,15 @@ export function buildPlaylistMenu(
   }
 
   items.push({
-    label: "Share",
-    trailing: "submenu",
-    submenu: [
-      {
-        label: "Copy link to playlist",
-        trailing: "external",
-        onSelect: async () => {
-          const ok = await copyToClipboard(playlistURL(playlist.id));
-          cb.toast(
-            ok ? "Link copied to clipboard" : "Could not copy link",
-            ok ? "info" : "error",
-          );
-        },
-      },
-    ],
+    label: "Copy link to playlist",
+    trailing: "external",
+    onSelect: async () => {
+      const ok = await copyToClipboard(playlistURL(playlist.id));
+      cb.toast(
+        ok ? "Link copied to clipboard" : "Could not copy link",
+        ok ? "info" : "error",
+      );
+    },
   });
 
   if (!isOwn && saved === undefined) {

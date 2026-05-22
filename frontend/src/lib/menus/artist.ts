@@ -36,21 +36,15 @@ export function buildArtistMenu(
     },
     { kind: "separator" },
     {
-      label: "Share",
-      trailing: "submenu",
-      submenu: [
-        {
-          label: "Copy link to artist",
-          trailing: "external",
-          onSelect: async () => {
-            const ok = await copyToClipboard(artistURL(artist.id));
-            cb.toast(
-              ok ? "Link copied to clipboard" : "Could not copy link",
-              ok ? "info" : "error",
-            );
-          },
-        },
-      ],
+      label: "Copy link to artist",
+      trailing: "external",
+      onSelect: async () => {
+        const ok = await copyToClipboard(artistURL(artist.id));
+        cb.toast(
+          ok ? "Link copied to clipboard" : "Could not copy link",
+          ok ? "info" : "error",
+        );
+      },
     },
   ];
 
