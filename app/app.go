@@ -924,6 +924,20 @@ func (a *App) GetMyPlaylists(limit, offset int) (*types.PlaylistsPage, error) {
 	return a.api.GetMyPlaylists(a.ctx, limit, offset)
 }
 
+// GetPlaylist returns full playlist metadata + the first page of tracks.
+// Spotify inlines up to ~100; longer playlists need GetPlaylistTracks
+// calls for the rest.
+func (a *App) GetPlaylist(id string) (*types.Playlist, error) {
+	return a.api.GetPlaylist(a.ctx, id)
+}
+
+// GetPlaylistTracks pages through a playlist's tracks beyond the inline
+// first page from GetPlaylist. The /v1/playlists/{id}/tracks endpoint
+// caps each call at 100 items.
+func (a *App) GetPlaylistTracks(id string, limit, offset int) (*types.PlaylistTracksPage, error) {
+	return a.api.GetPlaylistTracks(a.ctx, id, limit, offset)
+}
+
 // === Library / saved-state mutations (M2.X right-click context menus) ===
 //
 // Each CheckSavedX returns a parallel []bool aligned to the input ids.

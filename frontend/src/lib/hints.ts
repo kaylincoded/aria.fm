@@ -1,4 +1,4 @@
-import type { Album, Artist } from "../types/spotify";
+import type { Album, Artist, Playlist } from "../types/spotify";
 
 // Hint cache — partial entity projections handed off from one page to
 // the next at nav time. Separate from entityCache (which holds *full*
@@ -14,9 +14,11 @@ import type { Album, Artist } from "../types/spotify";
 
 const albumHints = new Map<string, Album>();
 const artistHints = new Map<string, Artist>();
+const playlistHints = new Map<string, Playlist>();
 
 const ALBUM_CAP = 100;
 const ARTIST_CAP = 100;
+const PLAYLIST_CAP = 60;
 
 function trim<T>(map: Map<string, T>, cap: number) {
   while (map.size > cap) {
@@ -40,10 +42,19 @@ export function hintArtist(artist: Artist): void {
   trim(artistHints, ARTIST_CAP);
 }
 
+export function hintPlaylist(playlist: Playlist): void {
+  playlistHints.set(playlist.id, playlist);
+  trim(playlistHints, PLAYLIST_CAP);
+}
+
 export function peekAlbumHint(id: string): Album | undefined {
   return albumHints.get(id);
 }
 
 export function peekArtistHint(id: string): Artist | undefined {
   return artistHints.get(id);
+}
+
+export function peekPlaylistHint(id: string): Playlist | undefined {
+  return playlistHints.get(id);
 }

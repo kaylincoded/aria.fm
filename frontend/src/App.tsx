@@ -15,6 +15,7 @@ import { AlbumPage } from "./pages/AlbumPage";
 import { ArtistPage } from "./pages/ArtistPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { LyricsPage } from "./pages/LyricsPage";
+import { PlaylistPage } from "./pages/PlaylistPage";
 import { SearchPage } from "./pages/SearchPage";
 import type { PlaybackState, RepeatState } from "./types/spotify";
 import type { CacheStats, SessionStatePayload } from "./types/ui";
@@ -497,8 +498,19 @@ function AppContent({
                     onAddToQueue={handleAddToQueue}
                   />
                 )}
-                {(nav.current.kind === "playlist" ||
-                  nav.current.kind === "show" ||
+                {nav.current.kind === "playlist" && (
+                  <PlaylistPage
+                    key={nav.current.id}
+                    id={nav.current.id}
+                    currentTrackUri={playback?.item?.uri}
+                    isCurrentTrackPlaying={playback?.is_playing ?? false}
+                    pendingPlayUri={pendingPlayUri}
+                    onPlayInContext={handlePlayInContext}
+                    onTogglePlayback={handleTogglePlayback}
+                    onAddToQueue={handleAddToQueue}
+                  />
+                )}
+                {(nav.current.kind === "show" ||
                   nav.current.kind === "episode") && (
                   <DetailPlaceholder
                     kind={nav.current.kind}

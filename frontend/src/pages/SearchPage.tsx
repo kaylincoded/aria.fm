@@ -5,7 +5,7 @@ import { EmptyState } from "../components/EmptyState";
 import { SkeletonGrid, SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
-import { hintAlbum, hintArtist } from "../lib/hints";
+import { hintAlbum, hintArtist, hintPlaylist } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
 import { useNav } from "../lib/nav";
 import type {
@@ -240,7 +240,10 @@ function SearchTab({
         <PlaylistCard
           key={p.id}
           playlist={p}
-          onClick={() => nav.navigate({ kind: "playlist", id: p.id })}
+          onClick={() => {
+            hintPlaylist(p);
+            nav.navigate({ kind: "playlist", id: p.id });
+          }}
         />
       ))}
     </Grid>

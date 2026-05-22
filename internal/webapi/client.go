@@ -451,6 +451,47 @@ func (c *Client) GetMyPlaylists(ctx context.Context, limit, offset int) (*types.
 	return &p, nil
 }
 
+// GetPlaylist returns full playlist metadata + the first page of tracks
+// (Spotify inlines up to ~100). Playlist.Tracks.Total tells the caller
+// whether GetPlaylistTracks pagination is needed for the rest.
+func (c *Client) GetPlaylist(ctx context.Context, id string) (*types.Playlist, error) {
+	var p types.Playlist
+	if err := c.do(ctx, http.MethodGet, "/v1/playlists/"+url.PathEscape(id), nil, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// GetPlaylistTracks returns one page of /v1/playlists/{id}/tracks. Used
+// for playlists longer than the inline first page from GetPlaylist.
+// Spotify caps this endpoint at 100 items per call (higher than the
+// 50 most library endpoints accept).
+func (c *Client) GetPlaylistTracks(ctx context.Context, id string, limit, offset int) (*types.PlaylistTracksPage, error) {
+	q := url.Values{}
+	q.Set("limit", strconv.Itoa(clampPlaylistLimit(limit)))
+	q.Set("offset", strconv.Itoa(clampOffset(offset)))
+	path := "/v1/playlists/" + url.PathEscape(id) + "/tracks?" + q.Encode()
+	var page types.PlaylistTracksPage
+	if err := c.do(ctx, http.MethodGet, path, nil, &page); err != nil {
+		return nil, err
+	}
+	return &page, nil
+}
+
+// clampPlaylistLimit honours the 100-per-call window /v1/playlists/{id}/
+// tracks accepts (vs the 50 most other endpoints use). Zero or negative
+// inputs default to 100.
+func clampPlaylistLimit(l int) int {
+	switch {
+	case l <= 0:
+		return 100
+	case l > 100:
+		return 100
+	default:
+		return l
+	}
+}
+
 // validSearchKinds is the set of "type" values /v1/search accepts. We
 // validate so a typo in the frontend surfaces locally rather than as an
 // opaque 400 from Spotify.

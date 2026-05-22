@@ -57,10 +57,6 @@ export interface UserRef {
   uri: string;
 }
 
-export interface TracksRef {
-  total: number;
-}
-
 export interface Playlist {
   id: string;
   name: string;
@@ -69,7 +65,28 @@ export interface Playlist {
   images?: Image[];
   owner: UserRef;
   public: boolean;
-  tracks?: TracksRef;
+  // Carries only `total` on list/search endpoints (items absent in
+  // payload → undefined on the TS side). Detail endpoint returns the
+  // first inline page of items + next/offset for pagination.
+  tracks?: PlaylistTracksPage;
+}
+
+export interface PlaylistTrack {
+  added_at?: string;
+  added_by: UserRef;
+  is_local: boolean;
+  // Null when the original track was removed from Spotify's catalog
+  // or the owning user was deleted. Callers must guard before deref.
+  track: Track | null;
+}
+
+export interface PlaylistTracksPage {
+  items: PlaylistTrack[];
+  limit: number;
+  offset: number;
+  total: number;
+  next?: string;
+  previous?: string;
 }
 
 export interface Device {

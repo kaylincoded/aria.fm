@@ -7,7 +7,9 @@ import type {
   Lyrics,
   PlaybackState,
   PlayRequest,
+  Playlist,
   PlaylistsPage,
+  PlaylistTracksPage,
   Queue,
   RepeatState,
   SavedTracksPage,
@@ -127,6 +129,20 @@ export async function GetMyPlaylists(
   offset: number,
 ): Promise<PlaylistsPage> {
   return Call.ByName(`${APP}.GetMyPlaylists`, limit, offset);
+}
+
+export async function GetPlaylist(id: string): Promise<Playlist> {
+  return Call.ByName(`${APP}.GetPlaylist`, id);
+}
+
+// Page through a playlist beyond the inline first page. Spotify caps
+// /v1/playlists/{id}/tracks at 100 items per call.
+export async function GetPlaylistTracks(
+  id: string,
+  limit: number,
+  offset: number,
+): Promise<PlaylistTracksPage> {
+  return Call.ByName(`${APP}.GetPlaylistTracks`, id, limit, offset);
 }
 
 export async function GetAlbum(id: string): Promise<Album> {

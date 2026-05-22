@@ -72,24 +72,46 @@ type UserRef struct {
 	URI         string `json:"uri"`
 }
 
-// TracksRef is Spotify's lightweight track-collection reference used on
-// playlist list endpoints — just the total, no items.
-type TracksRef struct {
-	Total int `json:"total"`
+// Playlist is the cross-boundary playlist projection. On list endpoints
+// (/v1/me/playlists, /v1/search) Tracks carries only the total — items
+// is absent in Spotify's payload and decodes to an empty slice. On
+// detail endpoints (/v1/playlists/{id}) Tracks holds the first page of
+// items and `next` flags whether GetPlaylistTracks pagination is needed.
+type Playlist struct {
+	ID          string              `json:"id"`
+	Name        string              `json:"name"`
+	URI         string              `json:"uri"`
+	Description string              `json:"description"`
+	Images      []Image             `json:"images,omitempty"`
+	Owner       UserRef             `json:"owner"`
+	Public      bool                `json:"public"`
+	Tracks      *PlaylistTracksPage `json:"tracks,omitempty"`
 }
 
-// Playlist is the cross-boundary playlist projection. On list endpoints
-// Tracks holds only the total; on detail endpoints (not used in M1) the
-// shape is richer.
-type Playlist struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	URI         string     `json:"uri"`
-	Description string     `json:"description"`
-	Images      []Image    `json:"images,omitempty"`
-	Owner       UserRef    `json:"owner"`
-	Public      bool       `json:"public"`
-	Tracks      *TracksRef `json:"tracks,omitempty"`
+// PlaylistTrack wraps a Track with the playlist-specific metadata
+// (when it was added and by whom). is_local marks tracks the owner
+// uploaded from their own machine — Spotify can't stream those, so
+// the frontend grays them out.
+type PlaylistTrack struct {
+	AddedAt string  `json:"added_at,omitempty"`
+	AddedBy UserRef `json:"added_by"`
+	IsLocal bool    `json:"is_local"`
+	// Track can be null when the owning user has been removed or the
+	// track has been pulled from Spotify's catalog. Callers must
+	// guard before dereferencing.
+	Track *Track `json:"track"`
+}
+
+// PlaylistTracksPage is the paginated track list of a playlist
+// (GET /v1/playlists/{id}/tracks). Also the shape of the inline
+// `tracks` field on a detail Playlist response.
+type PlaylistTracksPage struct {
+	Items    []PlaylistTrack `json:"items"`
+	Limit    int             `json:"limit"`
+	Offset   int             `json:"offset"`
+	Total    int             `json:"total"`
+	Next     string          `json:"next,omitempty"`
+	Previous string          `json:"previous,omitempty"`
 }
 
 // Device represents a Spotify Connect device (phone, desktop, librespot).

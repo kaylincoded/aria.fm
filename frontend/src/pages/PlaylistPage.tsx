@@ -1,0 +1,261 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Loader2, ListMusic, Play } from "lucide-react";
+import * as backend from "../lib/backend";
+import { getPlaylistCached, peekPlaylist } from "../lib/entityCache";
+import { peekPlaylistHint } from "../lib/hints";
+import { useTrackArt } from "../lib/imageCache";
+import { EmptyState } from "../components/EmptyState";
+import { SkeletonRows } from "../components/Skeleton";
+import { TrackRow } from "../components/TrackRow";
+import { useToast } from "../components/Toast";
+import type { Playlist, PlaylistTrack, Track } from "../types/spotify";
+
+interface Props {
+  id: string;
+  currentTrackUri?: string;
+  isCurrentTrackPlaying?: boolean;
+  pendingPlayUri?: string | null;
+  onPlayInContext: (contextUri: string, trackUri?: string) => void;
+  onTogglePlayback?: () => void;
+  onAddToQueue: (uri: string) => void;
+}
+
+const PAGE_SIZE = 100;
+
+export function PlaylistPage({
+  id,
+  currentTrackUri,
+  isCurrentTrackPlaying,
+  pendingPlayUri,
+  onPlayInContext,
+  onTogglePlayback,
+  onAddToQueue,
+}: Props) {
+  const toast = useToast();
+
+  // Lazy init prefers the resolved entity, falls back to a hint stashed
+  // by the previous page (search card click). Mirrors AlbumPage so the
+  // hero name + cover paint instantly on first frame instead of flashing
+  // a skeleton.
+  const [playlist, setPlaylist] = useState<Playlist | null>(
+    () => peekPlaylist(id) ?? peekPlaylistHint(id) ?? null,
+  );
+  const [items, setItems] = useState<PlaylistTrack[]>(
+    () => peekPlaylist(id)?.tracks?.items ?? [],
+  );
+  const [loading, setLoading] = useState(true);
+  const [paging, setPaging] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Initial fetch — GetPlaylist returns metadata + inline first 100
+  // items. tracks.total tells us whether GetPlaylistTracks pagination
+  // is needed for the rest. Routed through entityCache for back-button
+  // / re-visit free of round-trip.
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setItems([]);
+    setError(null);
+    getPlaylistCached(id)
+      .then((p) => {
+        if (cancelled) return;
+        setPlaylist(p);
+        setItems(p.tracks?.items ?? []);
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  const loadMore = useCallback(async () => {
+    if (!playlist?.tracks) return;
+    const loaded = items.length;
+    if (loaded >= playlist.tracks.total) return;
+    if (paging) return;
+    setPaging(true);
+    try {
+      const page = await backend.GetPlaylistTracks(id, PAGE_SIZE, loaded);
+      setItems((prev) => [...prev, ...page.items]);
+    } catch (e) {
+      toast.push(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPaging(false);
+    }
+  }, [playlist?.tracks, items.length, paging, id, toast]);
+
+  // Playlists can be much longer than albums (1k+ items is common), so
+  // eagerly chain pages until done. PlaylistPage doesn't use an
+  // IntersectionObserver — pulling 100 per call is fine and keeps the
+  // UI consistent (no flickering load-more sentinel).
+  useEffect(() => {
+    if (!playlist?.tracks) return;
+    if (items.length < playlist.tracks.total) {
+      loadMore();
+    }
+  }, [playlist?.tracks, items.length, loadMore]);
+
+  const cover = useTrackArt(playlist?.images?.[0]?.url);
+
+  // Strip Spotify's HTML-flavoured description into plain text. The
+  // API hands back &amp; etc + occasional <a> tags; rendering raw is
+  // an XSS risk and we want a single-line truncate-on-overflow anyway.
+  // Memoized so re-renders don't reparse on every paint.
+  const description = useMemo(
+    () => decodePlaylistDescription(playlist?.description),
+    [playlist?.description],
+  );
+
+  // Drop items where Spotify returned track=null (removed by uploader,
+  // pulled from catalog, etc). Compute totals against the surviving
+  // tracks so the duration matches what we'll actually render.
+  const visible = useMemo(
+    () => items.filter((it): it is PlaylistTrackWithTrack => it.track != null),
+    [items],
+  );
+  const totalMs = visible.reduce(
+    (acc, it) => acc + (it.track.duration_ms ?? 0),
+    0,
+  );
+
+  if (!playlist) {
+    if (loading) {
+      return (
+        <div className="px-6 py-6">
+          <div className="flex gap-6 mb-8">
+            <div className="w-48 h-48 rounded bg-secondary animate-pulse flex-shrink-0" />
+            <div className="flex flex-col justify-end gap-3 flex-1 min-w-0">
+              <div className="h-3 w-20 bg-secondary/60 rounded animate-pulse" />
+              <div className="h-8 w-2/3 bg-secondary rounded animate-pulse" />
+              <div className="h-3 w-1/3 bg-secondary/60 rounded animate-pulse" />
+            </div>
+          </div>
+          <SkeletonRows count={10} />
+        </div>
+      );
+    }
+    return (
+      <div className="px-6 py-6">
+        <EmptyState
+          title="Couldn't load playlist"
+          hint={error ?? "Unknown error"}
+        />
+      </div>
+    );
+  }
+
+  const totalTracks = playlist.tracks?.total ?? visible.length;
+  const ownerName = playlist.owner?.display_name || playlist.owner?.id || "—";
+
+  return (
+    <div className="px-6 py-6">
+      <header className="flex gap-6 mb-8">
+        <div className="w-48 h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary flex items-center justify-center">
+          {cover ? (
+            <img src={cover} alt="" className="w-full h-full object-cover" />
+          ) : (
+            <ListMusic
+              size={48}
+              strokeWidth={1.25}
+              className="text-muted-foreground/40"
+            />
+          )}
+        </div>
+        <div className="flex flex-col justify-end gap-2 min-w-0 flex-1">
+          <p className="text-[10px] uppercase tracking-widest text-muted-foreground/70">
+            {playlist.public ? "playlist" : "private playlist"}
+          </p>
+          <h1 className="text-4xl font-light leading-tight truncate">
+            {playlist.name}
+          </h1>
+          {description && (
+            <p className="text-sm text-muted-foreground/80 line-clamp-2">
+              {description}
+            </p>
+          )}
+          <div className="text-xs text-muted-foreground/70 tabular-nums">
+            {[
+              `by ${ownerName}`,
+              `${totalTracks.toLocaleString()} tracks`,
+              fmtPlaylistDuration(totalMs),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
+          <div className="mt-3 flex items-center gap-2">
+            <button
+              onClick={() => onPlayInContext(playlist.uri)}
+              className="flex items-center gap-2 px-4 py-2 text-sm bg-primary hover:bg-primary/90 text-primary-foreground rounded-full transition"
+            >
+              {pendingPlayUri === playlist.uri ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Play size={14} fill="currentColor" />
+              )}
+              Play
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex flex-col gap-0.5">
+        {visible.length === 0 && loading && <SkeletonRows count={8} />}
+        {visible.map((it, i) => (
+          <TrackRow
+            key={`${it.track.uri}-${i}`}
+            track={it.track}
+            isCurrent={currentTrackUri === it.track.uri}
+            isPlaying={
+              currentTrackUri === it.track.uri && !!isCurrentTrackPlaying
+            }
+            isPending={pendingPlayUri === it.track.uri}
+            onPlay={() => onPlayInContext(playlist.uri, it.track.uri)}
+            onTogglePlayback={onTogglePlayback}
+            onAddToQueue={onAddToQueue}
+          />
+        ))}
+        {paging && (
+          <p className="text-xs text-muted-foreground/80 text-center py-3">
+            Loading…
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Narrowed PlaylistTrack where .track is guaranteed non-null. Used after
+// the visible[] filter so downstream code doesn't need to keep null-
+// guarding every reference.
+type PlaylistTrackWithTrack = Omit<PlaylistTrack, "track"> & { track: Track };
+
+// Spotify playlist descriptions are HTML-flavoured (entities + the
+// occasional anchor tag). Parse and pull out plain text rather than
+// trust the source enough to render — descriptions show up in a
+// limited single-line slot anyway, so anchor links would be lost
+// regardless.
+function decodePlaylistDescription(raw: string | undefined): string {
+  if (!raw) return "";
+  if (typeof document === "undefined") return raw;
+  const el = document.createElement("div");
+  el.innerHTML = raw;
+  return (el.textContent || "").trim();
+}
+
+// Playlist total length: "1h 23m" / "42m" / "0:48" forms. Mirrors
+// AlbumPage's fmtAlbumDuration so detail pages format alike.
+function fmtPlaylistDuration(ms: number): string {
+  const total = Math.floor(ms / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s.toString().padStart(2, "0")}s`;
+  return `${s}s`;
+}

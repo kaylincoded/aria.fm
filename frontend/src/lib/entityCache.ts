@@ -1,6 +1,6 @@
 import * as backend from "./backend";
 import { prefetchAlbumCovers, prefetchArtistImages } from "./imageCache";
-import type { Album, Artist } from "../types/spotify";
+import type { Album, Artist, Playlist } from "../types/spotify";
 
 // Session-scoped cache for entity-detail fetches. Two maps per type:
 //
@@ -17,11 +17,14 @@ import type { Album, Artist } from "../types/spotify";
 
 const ALBUM_CAP = 80;
 const ARTIST_CAP = 80;
+const PLAYLIST_CAP = 40;
 
 const albumValues = new Map<string, Album>();
 const albumPending = new Map<string, Promise<Album>>();
 const artistValues = new Map<string, Artist>();
 const artistPending = new Map<string, Promise<Artist>>();
+const playlistValues = new Map<string, Playlist>();
+const playlistPending = new Map<string, Promise<Playlist>>();
 
 function promoteAndTrim<T>(map: Map<string, T>, key: string, cap: number) {
   const v = map.get(key);
@@ -42,6 +45,10 @@ export function peekAlbum(id: string): Album | undefined {
 
 export function peekArtist(id: string): Artist | undefined {
   return artistValues.get(id);
+}
+
+export function peekPlaylist(id: string): Playlist | undefined {
+  return playlistValues.get(id);
 }
 
 export function getAlbumCached(id: string): Promise<Album> {
@@ -84,6 +91,32 @@ export function getArtistCached(id: string): Promise<Artist> {
   artistPending.set(id, p);
   p.catch(() => {
     if (artistPending.get(id) === p) artistPending.delete(id);
+  });
+  return p;
+}
+
+// Playlists aren't warm-prefetched (no equivalent of TrackRow hover for
+// playlists yet — they live behind SearchPage tiles + an eventual
+// "Your Library / Playlists" tab) so this cache only gets populated on
+// PlaylistPage mount + cached for back-button revisits within the same
+// session.
+export function getPlaylistCached(id: string): Promise<Playlist> {
+  const cached = playlistValues.get(id);
+  if (cached) {
+    promoteAndTrim(playlistValues, id, PLAYLIST_CAP);
+    return Promise.resolve(cached);
+  }
+  const pending = playlistPending.get(id);
+  if (pending) return pending;
+  const p = backend.GetPlaylist(id).then((pl) => {
+    playlistValues.set(pl.id, pl);
+    promoteAndTrim(playlistValues, pl.id, PLAYLIST_CAP);
+    playlistPending.delete(id);
+    return pl;
+  });
+  playlistPending.set(id, p);
+  p.catch(() => {
+    if (playlistPending.get(id) === p) playlistPending.delete(id);
   });
   return p;
 }
