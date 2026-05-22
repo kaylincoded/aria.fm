@@ -644,14 +644,30 @@ func (a *App) GetPlaybackState() (*types.PlaybackState, error) {
 	return a.api.GetPlaybackState(a.ctx)
 }
 
-// Pause pauses playback on Aria's librespot device.
+// Pause pauses playback. Prefers the local Spirc path (sub-50ms) when
+// Aria is the active Connect device; falls back to the Web API otherwise.
 func (a *App) Pause() error {
+	if a.localActive() && a.librespot != nil {
+		if err := a.librespot.Pause(); err == nil {
+			return nil
+		} else if !errors.Is(err, librespot.ErrSessionNotReady) {
+			log.Printf("app: local Pause failed, falling back to Web API: %v", err)
+		}
+	}
 	return a.api.Pause(a.ctx, a.deviceID())
 }
 
-// Resume resumes playback on Aria. Equivalent to Play with an empty
-// PlayRequest — kept as a convenience for the now-playing bar.
+// Resume resumes playback. Prefers the local Spirc path when Aria is the
+// active Connect device; falls back to Web API Play (which also handles
+// the "no active device, transfer first" case via playWithRetry).
 func (a *App) Resume() error {
+	if a.localActive() && a.librespot != nil {
+		if err := a.librespot.Play(); err == nil {
+			return nil
+		} else if !errors.Is(err, librespot.ErrSessionNotReady) {
+			log.Printf("app: local Resume failed, falling back to Web API: %v", err)
+		}
+	}
 	id := a.waitForDevice(2 * time.Second)
 	if id == "" {
 		return webapi.ErrNoActiveDevice
@@ -726,8 +742,16 @@ func (a *App) Play(req types.PlayRequest) error {
 	return a.playWithRetry(opts)
 }
 
-// Seek jumps to positionMs within the currently-playing track.
+// Seek jumps to positionMs within the currently-playing track. Local
+// Spirc when Aria is the active device; Web API fallback otherwise.
 func (a *App) Seek(positionMs int) error {
+	if a.localActive() && a.librespot != nil {
+		if err := a.librespot.Seek(positionMs); err == nil {
+			return nil
+		} else if !errors.Is(err, librespot.ErrSessionNotReady) {
+			log.Printf("app: local Seek failed, falling back to Web API: %v", err)
+		}
+	}
 	return a.api.Seek(a.ctx, positionMs, a.deviceID())
 }
 
@@ -796,14 +820,30 @@ func (a *App) pinSpotifyVolume() {
 	}
 }
 
-// Next skips to the next track.
+// Next skips to the next track. Local Spirc when Aria is the active
+// device; Web API fallback otherwise.
 func (a *App) Next() error {
+	if a.localActive() && a.librespot != nil {
+		if err := a.librespot.Next(); err == nil {
+			return nil
+		} else if !errors.Is(err, librespot.ErrSessionNotReady) {
+			log.Printf("app: local Next failed, falling back to Web API: %v", err)
+		}
+	}
 	return a.api.Next(a.ctx, a.deviceID())
 }
 
 // Previous skips back. If the track has been playing for more than a few
 // seconds Spotify restarts it; otherwise it goes to the previous track.
+// Local Spirc when Aria is the active device; Web API fallback otherwise.
 func (a *App) Previous() error {
+	if a.localActive() && a.librespot != nil {
+		if err := a.librespot.Prev(); err == nil {
+			return nil
+		} else if !errors.Is(err, librespot.ErrSessionNotReady) {
+			log.Printf("app: local Previous failed, falling back to Web API: %v", err)
+		}
+	}
 	return a.api.Previous(a.ctx, a.deviceID())
 }
 
@@ -1050,6 +1090,30 @@ func (a *App) deviceID() string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.ariaDeviceID
+}
+
+// localActive reports whether Aria's librespot session is the current
+// active Connect device — i.e. whether local Spirc transport calls will
+// actually do anything. Used to gate the FFI-first / Web-API-fallback
+// branch in Pause/Resume/Seek/Next/Previous.
+//
+// The signal is derived from the most recent Web API GetPlaybackState
+// snapshot (lastState). When emitLoop hasn't yet seen a state — fresh
+// boot, before first 2s poll — localActive returns false and we route
+// through the Web API, which is conservative and correct.
+//
+// When the user transfers playback to another device (phone, web player),
+// emitLoop picks up the device-ID change within 2s and subsequent
+// transport calls naturally route to Web API. The 2s window is tolerable
+// — the Spirc call would silently no-op anyway, and the Web API call
+// would already have been the only option in the old code path.
+func (a *App) localActive() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.lastState == nil || a.ariaDeviceID == "" {
+		return false
+	}
+	return a.lastState.Device.ID == a.ariaDeviceID
 }
 
 // handleLibrespotEvent forwards FFI events from the Rust side to the

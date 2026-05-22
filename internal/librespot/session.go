@@ -198,6 +198,73 @@ func (s *Session) SetVolume(percent int) error {
 	return nil
 }
 
+// Pause issues a local Spirc pause. Returns ErrSessionNotReady when no
+// session is running; caller should fall back to the Web API. Fire-and-
+// forget — Spirc silently drops the command if this device isn't the
+// active Connect device. App-side gates on the cached active-device ID.
+func (s *Session) Pause() error {
+	code := s.r.pause()
+	if code == ffiErrNotInitialized {
+		return ErrSessionNotReady
+	}
+	if code != ffiOK {
+		return fmt.Errorf("librespot.Pause: %s", ffiErrorString(code))
+	}
+	return nil
+}
+
+// Play issues a local Spirc play. See Pause for semantics.
+func (s *Session) Play() error {
+	code := s.r.play()
+	if code == ffiErrNotInitialized {
+		return ErrSessionNotReady
+	}
+	if code != ffiOK {
+		return fmt.Errorf("librespot.Play: %s", ffiErrorString(code))
+	}
+	return nil
+}
+
+// Next skips to the next track via local Spirc. See Pause for semantics.
+func (s *Session) Next() error {
+	code := s.r.next()
+	if code == ffiErrNotInitialized {
+		return ErrSessionNotReady
+	}
+	if code != ffiOK {
+		return fmt.Errorf("librespot.Next: %s", ffiErrorString(code))
+	}
+	return nil
+}
+
+// Prev skips to the previous track via local Spirc. See Pause for semantics.
+func (s *Session) Prev() error {
+	code := s.r.prev()
+	if code == ffiErrNotInitialized {
+		return ErrSessionNotReady
+	}
+	if code != ffiOK {
+		return fmt.Errorf("librespot.Prev: %s", ffiErrorString(code))
+	}
+	return nil
+}
+
+// Seek seeks within the currently-playing track via local Spirc. positionMs
+// is absolute. Negative values are clamped to 0. See Pause for semantics.
+func (s *Session) Seek(positionMs int) error {
+	if positionMs < 0 {
+		positionMs = 0
+	}
+	code := s.r.seekMs(uint32(positionMs))
+	if code == ffiErrNotInitialized {
+		return ErrSessionNotReady
+	}
+	if code != ffiOK {
+		return fmt.Errorf("librespot.Seek(%d): %s", positionMs, ffiErrorString(code))
+	}
+	return nil
+}
+
 // Stop signals the live Spirc session to shut down gracefully. Returns
 // immediately; the spirc_task on the Rust side completes asynchronously
 // and fires EventPlaybackEnded once done. Safe to call when no session

@@ -41,6 +41,11 @@ type raw struct {
 	startWithToken        func(name string, accessToken string, cacheDir string, audioCacheLimitBytes uint64) int32
 	stop                  func() int32
 	setVolume             func(volume uint16) int32
+	pause                 func() int32
+	play                  func() int32
+	next                  func() int32
+	prev                  func() int32
+	seekMs                func(positionMs uint32) int32
 	getLyrics             func(trackIDB62 string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 }
 
@@ -53,6 +58,11 @@ func bind(handle uintptr) *raw {
 	purego.RegisterLibFunc(&r.startWithToken, handle, "lrs_start_with_token")
 	purego.RegisterLibFunc(&r.stop, handle, "lrs_stop")
 	purego.RegisterLibFunc(&r.setVolume, handle, "lrs_set_volume")
+	purego.RegisterLibFunc(&r.pause, handle, "lrs_pause")
+	purego.RegisterLibFunc(&r.play, handle, "lrs_play")
+	purego.RegisterLibFunc(&r.next, handle, "lrs_next")
+	purego.RegisterLibFunc(&r.prev, handle, "lrs_prev")
+	purego.RegisterLibFunc(&r.seekMs, handle, "lrs_seek_ms")
 	purego.RegisterLibFunc(&r.getLyrics, handle, "lrs_get_lyrics")
 	return r
 }

@@ -339,6 +339,78 @@ pub extern "C" fn lrs_set_volume(volume: u16) -> c_int {
     LRS_OK
 }
 
+/// Pause playback on the live Spirc session. Returns LRS_ERR_NOT_INITIALIZED
+/// when no session is running; LRS_OK otherwise. Fire-and-forget from the
+/// caller's perspective — Spirc may silently drop the command if this device
+/// isn't the active Connect device. Go-side gates on lastState.Device.ID
+/// to avoid that case.
+#[unsafe(no_mangle)]
+pub extern "C" fn lrs_pause() -> c_int {
+    let handle = SPIRC_HANDLE.lock().unwrap();
+    let Some(ref spirc) = *handle else {
+        return LRS_ERR_NOT_INITIALIZED;
+    };
+    if let Err(e) = spirc.pause() {
+        log::warn!("lrs_pause: spirc pause: {e}");
+    }
+    LRS_OK
+}
+
+/// Resume playback on the live Spirc session. See lrs_pause for semantics.
+#[unsafe(no_mangle)]
+pub extern "C" fn lrs_play() -> c_int {
+    let handle = SPIRC_HANDLE.lock().unwrap();
+    let Some(ref spirc) = *handle else {
+        return LRS_ERR_NOT_INITIALIZED;
+    };
+    if let Err(e) = spirc.play() {
+        log::warn!("lrs_play: spirc play: {e}");
+    }
+    LRS_OK
+}
+
+/// Skip to the next track in the Spirc session's queue/context. See
+/// lrs_pause for semantics.
+#[unsafe(no_mangle)]
+pub extern "C" fn lrs_next() -> c_int {
+    let handle = SPIRC_HANDLE.lock().unwrap();
+    let Some(ref spirc) = *handle else {
+        return LRS_ERR_NOT_INITIALIZED;
+    };
+    if let Err(e) = spirc.next() {
+        log::warn!("lrs_next: spirc next: {e}");
+    }
+    LRS_OK
+}
+
+/// Skip to the previous track (or restart current, per Spirc's own
+/// elapsed-time threshold). See lrs_pause for semantics.
+#[unsafe(no_mangle)]
+pub extern "C" fn lrs_prev() -> c_int {
+    let handle = SPIRC_HANDLE.lock().unwrap();
+    let Some(ref spirc) = *handle else {
+        return LRS_ERR_NOT_INITIALIZED;
+    };
+    if let Err(e) = spirc.prev() {
+        log::warn!("lrs_prev: spirc prev: {e}");
+    }
+    LRS_OK
+}
+
+/// Seek within the currently-playing track. `position_ms` is absolute, not
+/// a delta. See lrs_pause for semantics.
+#[unsafe(no_mangle)]
+pub extern "C" fn lrs_seek_ms(position_ms: u32) -> c_int {
+    let handle = SPIRC_HANDLE.lock().unwrap();
+    let Some(ref spirc) = *handle else {
+        return LRS_ERR_NOT_INITIALIZED;
+    };
+    if let Err(e) = spirc.set_position_ms(position_ms) {
+        log::warn!("lrs_seek_ms: spirc set_position_ms: {e}");
+    }
+    LRS_OK
+}
+
 /// Gracefully shut down the live Spirc session, if any. Returns LRS_OK
 /// whether or not a session was running — caller treats this as
 /// fire-and-forget. The PLAYBACK_ENDED event fires once spirc_task
