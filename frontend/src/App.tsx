@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { LogIn, Music } from "lucide-react";
 import * as backend from "./lib/backend";
+import { NavProvider, useNav } from "./lib/nav";
+import { BackBar } from "./components/BackBar";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { NowPlayingBar } from "./components/NowPlayingBar";
 import { PreferencesModal } from "./components/PreferencesModal";
@@ -9,13 +11,32 @@ import { QueuePanel } from "./components/QueuePanel";
 import { Sidebar } from "./components/Sidebar";
 import { EmptyState } from "./components/EmptyState";
 import { useToast } from "./components/Toast";
+import { AlbumPage } from "./pages/AlbumPage";
+import { ArtistPage } from "./pages/ArtistPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { LyricsPage } from "./pages/LyricsPage";
 import { SearchPage } from "./pages/SearchPage";
 import type { PlaybackState, RepeatState } from "./types/spotify";
-import type { CacheStats, Page, SessionStatePayload } from "./types/ui";
+import type { CacheStats, SessionStatePayload } from "./types/ui";
 
 export default function App() {
+  // mainRef is created at the top-level shell so NavProvider can wire its
+  // scroll-restore listeners to the same <main> that AppContent renders
+  // into. AppContent owns every other piece of state.
+  const mainRef = useRef<HTMLElement>(null);
+  return (
+    <NavProvider scrollRoot={mainRef}>
+      <AppContent mainRef={mainRef} />
+    </NavProvider>
+  );
+}
+
+function AppContent({
+  mainRef,
+}: {
+  mainRef: React.RefObject<HTMLElement>;
+}) {
+  const nav = useNav();
   const [version, setVersion] = useState<string>("…");
   const [signedIn, setSignedIn] = useState(false);
   const [session, setSession] = useState<SessionStatePayload | null>(null);
@@ -24,9 +45,7 @@ export default function App() {
   const [queueOpen, setQueueOpen] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
-  const [currentPage, setCurrentPage] = useState<Page>("library");
   const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
-  const mainRef = useRef<HTMLElement | null>(null);
   const toast = useToast();
   const sessionRef = useRef<SessionStatePayload | null>(null);
   sessionRef.current = session;
@@ -195,14 +214,25 @@ export default function App() {
     runQuiet(() => backend.PlayFromLibrary(uri));
   const handlePlayContext = (uri: string) =>
     runQuiet(() => backend.Play({ context_uri: uri }));
+  // Used by detail pages where row click should start at THIS track but
+  // keep the album/playlist context so Next advances through it.
+  const handlePlayInContext = (contextUri: string, trackUri?: string) =>
+    runQuiet(() =>
+      backend.Play({ context_uri: contextUri, offset_uri: trackUri }),
+    );
   const handleAddToQueue = (uri: string) =>
     runQuiet(() => backend.AddToQueue(uri));
 
-  // Keyboard shortcuts. Reads latest playback via ref so the listener
-  // doesn't need to re-bind on every progress tick. Skips when focus is
-  // in an editable element so search input typing isn't hijacked.
+  // Keyboard shortcuts. Reads latest playback / nav state via ref so the
+  // listener doesn't need to re-bind on every progress tick or nav push.
+  // Skips when focus is in an editable element so search input typing
+  // isn't hijacked.
   const playbackRef = useRef(playback);
   playbackRef.current = playback;
+  const navRef = useRef(nav);
+  navRef.current = nav;
+  const overlayRef = useRef({ preferencesOpen, lyricsOpen, queueOpen });
+  overlayRef.current = { preferencesOpen, lyricsOpen, queueOpen };
 
   useEffect(() => {
     if (!signedIn) return;
@@ -221,7 +251,30 @@ export default function App() {
         setPreferencesOpen((v) => !v);
         return;
       }
+      // Alt+Left goes back in the nav stack (browser-style). Gated on
+      // canBack so a press on a primary route doesn't swallow the combo.
+      if (e.altKey && e.key === "ArrowLeft" && navRef.current.canBack) {
+        e.preventDefault();
+        navRef.current.back();
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      // ESC pops the nav stack when no modal/overlay is consuming it.
+      // PreferencesModal has its own close path; the lyrics overlay and
+      // queue panel are toggles, not stack entries.
+      const ov = overlayRef.current;
+      if (
+        e.key === "Escape" &&
+        navRef.current.canBack &&
+        !ov.preferencesOpen &&
+        !ov.lyricsOpen &&
+        !ov.queueOpen
+      ) {
+        e.preventDefault();
+        navRef.current.back();
+        return;
+      }
 
       const pb = playbackRef.current;
       switch (e.key) {
@@ -269,8 +322,8 @@ export default function App() {
       <div className="flex-1 flex min-h-0">
         <Sidebar
           version={version}
-          currentPage={currentPage}
-          onNavigate={setCurrentPage}
+          primary={nav.primary}
+          onNavigate={nav.reset}
           onToggleQueue={() => setQueueOpen((v) => !v)}
           queueOpen={queueOpen}
           signedIn={signedIn}
@@ -290,9 +343,13 @@ export default function App() {
               busy={busy}
             />
           )}
-          {/* Main page stays mounted always so toggling the lyrics overlay
-              preserves scroll position + loaded pages. display:none keeps
-              the inner scrollTop intact in WebKit/Chromium. */}
+          {signedIn && <BackBar />}
+          {/* Primary pages (Library, Search) stay mounted always so that
+              toggling between them — or popping back from a detail route —
+              preserves scroll position, loaded data, and observers. The
+              lyrics overlay hides this whole <main> via display:none for
+              the same reason. Detail routes (album/artist/playlist/...)
+              are ephemeral: mounted on push, unmounted on back. */}
           <main
             ref={mainRef}
             className="flex-1 min-h-0 overflow-y-auto"
@@ -300,20 +357,61 @@ export default function App() {
           >
             {!signedIn ? (
               <SignInPrompt onSignIn={handleSignIn} busy={busy} />
-            ) : currentPage === "library" ? (
-              <LibraryPage
-                scrollRoot={mainRef}
-                currentTrackUri={playback?.item?.uri}
-                onPlay={handlePlayFromLibrary}
-                onAddToQueue={handleAddToQueue}
-              />
             ) : (
-              <SearchPage
-                currentTrackUri={playback?.item?.uri}
-                onPlayTrack={handlePlayTrack}
-                onPlayContext={handlePlayContext}
-                onAddToQueue={handleAddToQueue}
-              />
+              <>
+                <div
+                  style={{
+                    display: nav.current.kind === "library" ? "block" : "none",
+                  }}
+                >
+                  <LibraryPage
+                    scrollRoot={mainRef}
+                    currentTrackUri={playback?.item?.uri}
+                    onPlay={handlePlayFromLibrary}
+                    onAddToQueue={handleAddToQueue}
+                  />
+                </div>
+                <div
+                  style={{
+                    display: nav.current.kind === "search" ? "block" : "none",
+                  }}
+                >
+                  <SearchPage
+                    currentTrackUri={playback?.item?.uri}
+                    onPlayTrack={handlePlayTrack}
+                    onPlayContext={handlePlayContext}
+                    onAddToQueue={handleAddToQueue}
+                  />
+                </div>
+                {/* Detail routes mount fresh on push, unmount on back. */}
+                {nav.current.kind === "album" && (
+                  <AlbumPage
+                    key={nav.current.id}
+                    id={nav.current.id}
+                    currentTrackUri={playback?.item?.uri}
+                    onPlayInContext={handlePlayInContext}
+                    onAddToQueue={handleAddToQueue}
+                  />
+                )}
+                {nav.current.kind === "artist" && (
+                  <ArtistPage
+                    key={nav.current.id}
+                    id={nav.current.id}
+                    currentTrackUri={playback?.item?.uri}
+                    onPlayTrack={handlePlayTrack}
+                    onPlayInContext={handlePlayInContext}
+                    onAddToQueue={handleAddToQueue}
+                  />
+                )}
+                {(nav.current.kind === "playlist" ||
+                  nav.current.kind === "show" ||
+                  nav.current.kind === "episode") && (
+                  <DetailPlaceholder
+                    kind={nav.current.kind}
+                    id={nav.current.id}
+                  />
+                )}
+              </>
             )}
           </main>
           {lyricsOpen && signedIn && (
@@ -353,6 +451,7 @@ export default function App() {
           backend.GetCacheStats().then(setCacheStats).catch(() => {});
         }}
       />
+
     </div>
   );
 }
@@ -381,6 +480,29 @@ function SignInPrompt({
           </button>
         }
       />
+    </div>
+  );
+}
+
+// Stub for detail routes (album, artist, playlist, show, episode) until
+// M2.2+ ships the real pages. Renders the route's kind+id so manual
+// testing of the nav stack (push, back, scroll restore) has something
+// visible to confirm against.
+function DetailPlaceholder({ kind, id }: { kind: string; id: string }) {
+  return (
+    <div className="px-6 py-6">
+      <header className="mb-6">
+        <p className="text-[10px] uppercase tracking-widest text-muted-foreground/60">
+          {kind}
+        </p>
+        <h1 className="text-2xl font-light mt-1">Coming soon</h1>
+        <p className="text-xs text-muted-foreground/80 mt-1 font-mono">
+          id: {id}
+        </p>
+      </header>
+      <p className="text-sm text-muted-foreground">
+        This {kind} page lands in a follow-up. Press Esc or Alt+← to go back.
+      </p>
     </div>
   );
 }

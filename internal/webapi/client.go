@@ -61,10 +61,12 @@ func New(tokens TokenSource) *Client {
 	}
 }
 
-// CurrentUser is the minimal /v1/me response — Aria only needs the ID
-// to construct the per-user collection context URI for Library playback.
+// CurrentUser is the trimmed /v1/me response. ID anchors the per-user
+// Liked Songs context URI; Country supplies the ISO 3166-1 alpha-2
+// market code required by /v1/artists/{id}/top-tracks.
 type CurrentUser struct {
-	ID string `json:"id"`
+	ID      string `json:"id"`
+	Country string `json:"country"`
 }
 
 // GetCurrentUser fetches the signed-in user's profile (just the ID).
@@ -83,6 +85,98 @@ func (c *Client) GetTrack(ctx context.Context, id string) (*types.Track, error) 
 		return nil, err
 	}
 	return &t, nil
+}
+
+// GetAlbum returns the full /v1/albums/{id} response. Spotify inlines the
+// first ~50 tracks as SimplifiedTrack objects (no Album field); we
+// hydrate Album on each so the frontend can render via the standard
+// TrackRow. Albums longer than that need GetAlbumTracks pagination —
+// the inline payload sets Tracks.Next when more remain.
+func (c *Client) GetAlbum(ctx context.Context, id string) (*types.Album, error) {
+	var a types.Album
+	if err := c.do(ctx, http.MethodGet, "/v1/albums/"+url.PathEscape(id), nil, &a); err != nil {
+		return nil, err
+	}
+	if a.Tracks != nil {
+		hydrateAlbumTracks(a.Tracks.Items, &a)
+	}
+	return &a, nil
+}
+
+// GetAlbumTracks returns one page of /v1/albums/{id}/tracks. Used when an
+// album's inline track list (from GetAlbum) is truncated. parent is the
+// owning album used to hydrate the Album field on each returned Track —
+// pass the same Album you got from GetAlbum.
+func (c *Client) GetAlbumTracks(ctx context.Context, id string, parent *types.Album, limit, offset int) (*types.AlbumTracksPage, error) {
+	q := url.Values{}
+	q.Set("limit", strconv.Itoa(clampLimit(limit)))
+	q.Set("offset", strconv.Itoa(clampOffset(offset)))
+	var page types.AlbumTracksPage
+	path := "/v1/albums/" + url.PathEscape(id) + "/tracks?" + q.Encode()
+	if err := c.do(ctx, http.MethodGet, path, nil, &page); err != nil {
+		return nil, err
+	}
+	if parent != nil {
+		hydrateAlbumTracks(page.Items, parent)
+	}
+	return &page, nil
+}
+
+// GetArtist returns the full /v1/artists/{id} projection (images,
+// followers, genres, popularity).
+func (c *Client) GetArtist(ctx context.Context, id string) (*types.Artist, error) {
+	var a types.Artist
+	if err := c.do(ctx, http.MethodGet, "/v1/artists/"+url.PathEscape(id), nil, &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// GetArtistTopTracks returns the artist's top ~10 tracks. market is the
+// ISO 3166-1 alpha-2 country code — required by the endpoint; the caller
+// should pass the signed-in user's country from /v1/me.
+func (c *Client) GetArtistTopTracks(ctx context.Context, id, market string) ([]types.Track, error) {
+	q := url.Values{}
+	q.Set("market", market)
+	var resp struct {
+		Tracks []types.Track `json:"tracks"`
+	}
+	path := "/v1/artists/" + url.PathEscape(id) + "/top-tracks?" + q.Encode()
+	if err := c.do(ctx, http.MethodGet, path, nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Tracks, nil
+}
+
+// GetArtistAlbums returns one page of the artist's releases. includeGroups
+// is any comma-separated subset of {album,single,appears_on,compilation};
+// empty means all four (Spotify default).
+func (c *Client) GetArtistAlbums(ctx context.Context, id, includeGroups string, limit, offset int) (*types.AlbumsPage, error) {
+	q := url.Values{}
+	if includeGroups != "" {
+		q.Set("include_groups", includeGroups)
+	}
+	q.Set("limit", strconv.Itoa(clampLimit(limit)))
+	q.Set("offset", strconv.Itoa(clampOffset(offset)))
+	var page types.AlbumsPage
+	path := "/v1/artists/" + url.PathEscape(id) + "/albums?" + q.Encode()
+	if err := c.do(ctx, http.MethodGet, path, nil, &page); err != nil {
+		return nil, err
+	}
+	return &page, nil
+}
+
+// hydrateAlbumTracks back-fills the Album field on tracks returned from
+// /v1/albums/{id} and /v1/albums/{id}/tracks (Spotify omits it because
+// it's redundant in that context). We attach a trimmed-but-complete album
+// projection — the Tracks pointer is cleared on the embedded copy to
+// avoid a self-referential JSON cycle.
+func hydrateAlbumTracks(items []types.Track, parent *types.Album) {
+	embed := *parent
+	embed.Tracks = nil
+	for i := range items {
+		items[i].Album = embed
+	}
 }
 
 // GetPlaybackState returns the current player snapshot, or (nil, nil) if

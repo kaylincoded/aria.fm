@@ -30,16 +30,20 @@ type Image struct {
 
 // Album spans both the lightweight embed (inside Track) and the detail
 // projection (search results, /v1/albums/*). Detail fields use omitempty
-// so the JSON stays compact in the embedded case.
+// so the JSON stays compact in the embedded case. Tracks is populated
+// only by GetAlbum's detail fetch — list/search responses leave it nil.
 type Album struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	URI         string   `json:"uri"`
-	Images      []Image  `json:"images,omitempty"`
-	Artists     []Artist `json:"artists,omitempty"`
-	ReleaseDate string   `json:"release_date,omitempty"`
-	AlbumType   string   `json:"album_type,omitempty"`
-	TotalTracks int      `json:"total_tracks,omitempty"`
+	ID          string           `json:"id"`
+	Name        string           `json:"name"`
+	URI         string           `json:"uri"`
+	Images      []Image          `json:"images,omitempty"`
+	Artists     []Artist         `json:"artists,omitempty"`
+	ReleaseDate string           `json:"release_date,omitempty"`
+	AlbumType   string           `json:"album_type,omitempty"`
+	TotalTracks int              `json:"total_tracks,omitempty"`
+	Genres      []string         `json:"genres,omitempty"`
+	Label       string           `json:"label,omitempty"`
+	Tracks      *AlbumTracksPage `json:"tracks,omitempty"`
 }
 
 // Track is the cross-boundary track shape — what the frontend renders.
@@ -155,6 +159,21 @@ type TracksPage struct {
 // AlbumsPage is the "albums" sub-page in /v1/search.
 type AlbumsPage struct {
 	Items    []Album `json:"items"`
+	Limit    int     `json:"limit"`
+	Offset   int     `json:"offset"`
+	Total    int     `json:"total"`
+	Next     string  `json:"next,omitempty"`
+	Previous string  `json:"previous,omitempty"`
+}
+
+// AlbumTracksPage is the paginated track list of an album
+// (GET /v1/albums/{id}/tracks). Spotify returns SimplifiedTrack here
+// without an Album field; webapi.GetAlbum hydrates each item's Album
+// from the parent so frontends can reuse the standard Track shape +
+// TrackRow component. The repeated album metadata gzips to near-zero
+// at the wire level.
+type AlbumTracksPage struct {
+	Items    []Track `json:"items"`
 	Limit    int     `json:"limit"`
 	Offset   int     `json:"offset"`
 	Total    int     `json:"total"`

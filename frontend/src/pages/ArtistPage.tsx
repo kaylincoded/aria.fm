@@ -1,0 +1,332 @@
+import { useEffect, useState } from "react";
+import { Play } from "lucide-react";
+import * as backend from "../lib/backend";
+import { useNav } from "../lib/nav";
+import { useTrackArt } from "../lib/imageCache";
+import { EmptyState } from "../components/EmptyState";
+import { SkeletonRows } from "../components/Skeleton";
+import { TrackRow } from "../components/TrackRow";
+import { useToast } from "../components/Toast";
+import type { Album, Artist, Track } from "../types/spotify";
+
+interface Props {
+  id: string;
+  currentTrackUri?: string;
+  onPlayTrack: (uri: string) => void;
+  onPlayInContext: (contextUri: string, trackUri?: string) => void;
+  onAddToQueue: (uri: string) => void;
+}
+
+const ALBUM_PAGE_SIZE = 50;
+const TOP_TRACKS_VISIBLE = 5;
+
+export function ArtistPage({
+  id,
+  currentTrackUri,
+  onPlayTrack,
+  onPlayInContext,
+  onAddToQueue,
+}: Props) {
+  const nav = useNav();
+  const toast = useToast();
+  const [artist, setArtist] = useState<Artist | null>(null);
+  const [topTracks, setTopTracks] = useState<Track[]>([]);
+  const [albums, setAlbums] = useState<Album[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [showAllTopTracks, setShowAllTopTracks] = useState(false);
+
+  // Parallel-load the three independent surfaces. Failures on top tracks
+  // or albums don't kill the whole page — the artist header alone is
+  // enough to confirm the route landed.
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setArtist(null);
+    setTopTracks([]);
+    setAlbums([]);
+    setError(null);
+
+    Promise.all([
+      backend.GetArtist(id),
+      backend.GetArtistTopTracks(id).catch((e) => {
+        toast.push(`Top tracks: ${e instanceof Error ? e.message : String(e)}`);
+        return [] as Track[];
+      }),
+      backend
+        .GetArtistAlbums(id, "album,single,compilation", ALBUM_PAGE_SIZE, 0)
+        .catch((e) => {
+          toast.push(`Albums: ${e instanceof Error ? e.message : String(e)}`);
+          return { items: [] as Album[], limit: 0, offset: 0, total: 0 };
+        }),
+    ])
+      .then(([a, tracks, albumsPage]) => {
+        if (cancelled) return;
+        setArtist(a);
+        setTopTracks(tracks);
+        setAlbums(dedupeAlbums(albumsPage.items));
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id, toast]);
+
+  const hero = useTrackArt(artist?.images?.[0]?.url);
+
+  if (loading) {
+    return (
+      <div>
+        <div className="h-64 bg-secondary animate-pulse" />
+        <div className="px-6 py-6">
+          <div className="h-3 w-32 bg-secondary/60 rounded animate-pulse mb-3" />
+          <div className="h-6 w-48 bg-secondary rounded animate-pulse mb-6" />
+          <SkeletonRows count={5} />
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !artist) {
+    return (
+      <div className="px-6 py-6">
+        <EmptyState
+          title="Couldn't load artist"
+          hint={error ?? "Unknown error"}
+        />
+      </div>
+    );
+  }
+
+  const followerCount = artist.followers?.total ?? 0;
+  const topTracksToShow = showAllTopTracks
+    ? topTracks
+    : topTracks.slice(0, TOP_TRACKS_VISIBLE);
+  const groups = groupAlbums(albums);
+  const playTopTracks = () => {
+    if (topTracks.length === 0) return;
+    // Top tracks have no shared context (they span albums) so we play
+    // the explicit URI list. Spotify's player will auto-stop after the
+    // last one — fine since the user clicked Play on a finite set.
+    onPlayTrack(topTracks[0].uri);
+  };
+
+  return (
+    <div>
+      <header className="relative h-80 overflow-hidden">
+        {hero && (
+          <img
+            src={hero}
+            alt=""
+            className="absolute inset-0 w-full h-full object-cover"
+            style={{ objectPosition: "center 15%" }}
+          />
+        )}
+        {/* Single linear gradient from solid bg at the bottom (anchoring
+            the title block) to transparent at the top. A `via-` middle
+            stop is what produced the visible band in the previous pass —
+            CSS interpolates color+alpha, and `bg/60` reads as an elbow.
+            Two-stop linear gives a smooth fade. */}
+        <div className="absolute inset-0 bg-gradient-to-t from-background to-transparent pointer-events-none" />
+        <div className="absolute inset-0 flex items-end px-6 pb-5">
+          <div>
+            <p className="text-[10px] uppercase tracking-widest text-muted-foreground/80">
+              artist
+            </p>
+            <h1 className="text-5xl font-light leading-tight tracking-tight mt-1">
+              {artist.name}
+            </h1>
+            <p className="text-xs text-muted-foreground/80 mt-2 tabular-nums">
+              {fmtFollowers(followerCount)} followers
+              {artist.genres && artist.genres.length > 0 && (
+                <> · {artist.genres.slice(0, 3).join(", ")}</>
+              )}
+            </p>
+          </div>
+        </div>
+      </header>
+
+      <div className="px-6 py-6 space-y-10">
+        {topTracks.length > 0 && (
+          <section>
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-light">Popular</h2>
+              <button
+                onClick={playTopTracks}
+                className="flex items-center gap-2 px-4 py-1.5 text-xs bg-primary hover:bg-primary/90 text-primary-foreground rounded-full transition"
+              >
+                <Play size={12} fill="currentColor" />
+                Play
+              </button>
+            </div>
+            <div className="flex flex-col gap-0.5">
+              {topTracksToShow.map((t, i) => (
+                <TrackRow
+                  key={t.uri}
+                  track={t}
+                  trackNumber={i + 1}
+                  hideArtists
+                  isPlaying={currentTrackUri === t.uri}
+                  onPlay={() => onPlayTrack(t.uri)}
+                  onAddToQueue={onAddToQueue}
+                />
+              ))}
+            </div>
+            {topTracks.length > TOP_TRACKS_VISIBLE && (
+              <button
+                onClick={() => setShowAllTopTracks((v) => !v)}
+                className="mt-3 text-xs text-muted-foreground hover:text-foreground transition"
+              >
+                {showAllTopTracks ? "Show less" : `Show all ${topTracks.length}`}
+              </button>
+            )}
+          </section>
+        )}
+
+        {groups.albums.length > 0 && (
+          <AlbumSection
+            title="Albums"
+            albums={groups.albums}
+            onClick={(albumId) => nav.navigate({ kind: "album", id: albumId })}
+            onPlay={(albumUri) => onPlayInContext(albumUri)}
+          />
+        )}
+        {groups.singles.length > 0 && (
+          <AlbumSection
+            title="Singles & EPs"
+            albums={groups.singles}
+            onClick={(albumId) => nav.navigate({ kind: "album", id: albumId })}
+            onPlay={(albumUri) => onPlayInContext(albumUri)}
+          />
+        )}
+        {groups.compilations.length > 0 && (
+          <AlbumSection
+            title="Compilations"
+            albums={groups.compilations}
+            onClick={(albumId) => nav.navigate({ kind: "album", id: albumId })}
+            onPlay={(albumUri) => onPlayInContext(albumUri)}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AlbumSection({
+  title,
+  albums,
+  onClick,
+  onPlay,
+}: {
+  title: string;
+  albums: Album[];
+  onClick: (id: string) => void;
+  onPlay: (uri: string) => void;
+}) {
+  return (
+    <section>
+      <h2 className="text-lg font-light mb-4">{title}</h2>
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+        {albums.map((a) => (
+          <AlbumCard
+            key={a.id}
+            album={a}
+            onClick={() => onClick(a.id)}
+            onPlay={() => onPlay(a.uri)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function AlbumCard({
+  album,
+  onClick,
+  onPlay,
+}: {
+  album: Album;
+  onClick: () => void;
+  onPlay: () => void;
+}) {
+  const cover = useTrackArt(album.images?.[1]?.url ?? album.images?.[0]?.url);
+  const year = album.release_date?.slice(0, 4);
+  return (
+    <div
+      onClick={onClick}
+      className="group cursor-pointer p-2 rounded hover:bg-secondary/40 transition"
+    >
+      <div className="relative aspect-square mb-2 rounded shadow-lg overflow-hidden bg-secondary">
+        {cover && (
+          <img src={cover} alt="" className="w-full h-full object-cover" />
+        )}
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onPlay();
+          }}
+          className="absolute bottom-2 right-2 w-9 h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition shadow-xl"
+          aria-label={`Play ${album.name}`}
+        >
+          <Play size={14} fill="currentColor" />
+        </button>
+      </div>
+      <div className="text-sm truncate">{album.name}</div>
+      <div className="text-xs text-muted-foreground/80 truncate">
+        {year}
+        {album.album_type === "single" && " · Single"}
+        {album.album_type === "compilation" && " · Compilation"}
+      </div>
+    </div>
+  );
+}
+
+interface Groups {
+  albums: Album[];
+  singles: Album[];
+  compilations: Album[];
+}
+
+function groupAlbums(items: Album[]): Groups {
+  const g: Groups = { albums: [], singles: [], compilations: [] };
+  for (const a of items) {
+    if (a.album_type === "single") g.singles.push(a);
+    else if (a.album_type === "compilation") g.compilations.push(a);
+    else g.albums.push(a);
+  }
+  return g;
+}
+
+// Spotify returns duplicate releases for albums available in multiple
+// markets (same name, slightly different IDs). Collapse by lowercase
+// name keeping the earliest release date.
+function dedupeAlbums(items: Album[]): Album[] {
+  const byName = new Map<string, Album>();
+  for (const a of items) {
+    const key = a.name.toLowerCase();
+    const existing = byName.get(key);
+    if (!existing) {
+      byName.set(key, a);
+      continue;
+    }
+    if ((a.release_date ?? "") < (existing.release_date ?? "")) {
+      byName.set(key, a);
+    }
+  }
+  return [...byName.values()].sort(
+    (a, b) => (b.release_date ?? "").localeCompare(a.release_date ?? ""),
+  );
+}
+
+function fmtFollowers(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return n.toLocaleString();
+}

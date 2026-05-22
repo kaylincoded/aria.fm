@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { Events } from "@wailsio/runtime";
+import * as backend from "../lib/backend";
 import {
   ListMusic,
   Mic2,
@@ -13,6 +15,7 @@ import {
 } from "lucide-react";
 import { fmtTime } from "../lib/format";
 import { useTrackArt } from "../lib/imageCache";
+import { useNav } from "../lib/nav";
 import type { PlaybackState, RepeatState } from "../types/spotify";
 
 interface Props {
@@ -47,6 +50,7 @@ export function NowPlayingBar({
   onToggleLyrics,
   lyricsOpen,
 }: Props) {
+  const nav = useNav();
   const track = playback?.item ?? null;
   const coverURL = track?.album.images?.[track.album.images.length - 1]?.url;
   const cover = useTrackArt(coverURL);
@@ -74,15 +78,28 @@ export function NowPlayingBar({
     return () => window.clearInterval(id);
   }, [playback?.is_playing, scrubbing, playback?.item?.duration_ms]);
 
-  const [localVolume, setLocalVolume] = useState(playback?.device.volume_percent ?? 50);
+  // Volume is sourced from the local persisted setting — NOT
+  // playback.device.volume_percent, which is the Spotify-cloud-side
+  // volume that Aria pins to 100% per session (see app.pinSpotifyVolume
+  // + aria-fm-volume-model memory). Reading the Web API value here would
+  // make the slider snap to 100 every poll.
+  //
+  // Fetch once on mount, then listen for "volume:local" events so
+  // MPRIS/media-key/programmatic changes propagate. Self-echo from the
+  // slider's own onVolume is debounced via volumeInteractRef.
+  const [localVolume, setLocalVolume] = useState(100);
   const volumeInteractRef = useRef(0);
 
-  // Sync volume from server unless the user touched the slider in the last
-  // second — avoids snapping back to a stale value mid-drag/scroll.
   useEffect(() => {
-    if (Date.now() - volumeInteractRef.current < 1000) return;
-    setLocalVolume(playback?.device.volume_percent ?? 50);
-  }, [playback?.device.volume_percent]);
+    backend.GetLocalVolume().then(setLocalVolume).catch(() => {});
+    const off = Events.On("volume:local", (ev) => {
+      if (Date.now() - volumeInteractRef.current < 1000) return;
+      const v = typeof ev.data === "number" ? ev.data : Number(ev.data);
+      if (!Number.isFinite(v)) return;
+      setLocalVolume(v);
+    });
+    return () => off();
+  }, []);
 
   const seekWheelTimer = useRef<number | null>(null);
 
@@ -143,18 +160,35 @@ export function NowPlayingBar({
     <footer className="h-24 flex-shrink-0 bg-card border-t border-border flex items-center px-4 gap-4">
       <div className="flex items-center gap-3 min-w-0 w-72">
         {cover ? (
-          <img
-            src={cover}
-            alt={track.album.name}
-            className="w-14 h-14 rounded-sm flex-shrink-0 shadow-lg"
-          />
+          <button
+            onClick={() => nav.navigate({ kind: "album", id: track.album.id })}
+            className="flex-shrink-0 rounded-sm overflow-hidden focus:outline-none focus:ring-2 focus:ring-primary/50"
+            aria-label={`Go to album ${track.album.name}`}
+            title={track.album.name}
+          >
+            <img
+              src={cover}
+              alt={track.album.name}
+              className="w-14 h-14 shadow-lg"
+            />
+          </button>
         ) : (
           <div className="w-14 h-14 rounded-sm bg-secondary flex-shrink-0" />
         )}
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm text-foreground">{track.name}</div>
           <div className="truncate text-xs text-muted-foreground/80">
-            {track.artists.map((a) => a.name).join(", ")}
+            {track.artists.map((a, i) => (
+              <span key={a.id}>
+                {i > 0 && ", "}
+                <button
+                  onClick={() => nav.navigate({ kind: "artist", id: a.id })}
+                  className="hover:text-foreground hover:underline transition"
+                >
+                  {a.name}
+                </button>
+              </span>
+            ))}
           </div>
         </div>
       </div>

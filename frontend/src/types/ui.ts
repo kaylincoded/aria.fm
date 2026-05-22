@@ -1,4 +1,29 @@
-export type Page = "library" | "search";
+// Route is the discriminated union backing the in-app nav stack. Primary
+// routes (library, search) are sidebar entry points; detail routes carry
+// the Spotify ID they're rendering. Adding a new content surface = add a
+// variant here, render it in App.tsx, and call useNav().navigate({...}).
+export type Route =
+  | { kind: "library" }
+  | { kind: "search" }
+  | { kind: "album"; id: string }
+  | { kind: "artist"; id: string }
+  | { kind: "playlist"; id: string }
+  | { kind: "show"; id: string }
+  | { kind: "episode"; id: string };
+
+export type PrimaryRouteKind = "library" | "search";
+
+export function isPrimaryRoute(
+  r: Route,
+): r is Extract<Route, { kind: PrimaryRouteKind }> {
+  return r.kind === "library" || r.kind === "search";
+}
+
+// routeKey is the stable identifier for a route used as the scroll-restore
+// map key and for React render keys on detail pages.
+export function routeKey(r: Route): string {
+  return isPrimaryRoute(r) ? r.kind : `${r.kind}:${r.id}`;
+}
 
 // SessionLifecycle is the high-level state of Aria's controller-mode
 // librespot session. Drives the connection banner + sidebar pill.

@@ -91,6 +91,10 @@ type App struct {
 	// auto-advances through the rest of the library instead of stopping
 	// after one track. Lazy-fetched + memoised on first use.
 	spotifyUserID string
+	// Cached ISO 3166-1 alpha-2 country code from /v1/me. Required by
+	// /v1/artists/{id}/top-tracks (artist pages). Filled by the same
+	// /v1/me fetch that populates spotifyUserID.
+	spotifyUserCountry string
 
 	// Trailing-edge throttle for persisting the slider's volume to
 	// settings.json — a 60Hz drag would otherwise hammer the disk.
@@ -462,6 +466,7 @@ func (a *App) SignOut() error {
 	a.mu.Lock()
 	a.signingOut = false
 	a.spotifyUserID = "" // forget the cached ID so a different user signing in re-fetches
+	a.spotifyUserCountry = ""
 	a.mu.Unlock()
 	return err
 }
@@ -707,14 +712,41 @@ func (a *App) getSpotifyUserID() (string, error) {
 	if id != "" {
 		return id, nil
 	}
+	if err := a.fetchAndCacheUser(); err != nil {
+		return "", err
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.spotifyUserID, nil
+}
+
+// getSpotifyUserCountry returns the cached ISO 3166-1 alpha-2 market
+// code, fetching /v1/me on first call. Required by GetArtistTopTracks.
+func (a *App) getSpotifyUserCountry() (string, error) {
+	a.mu.RLock()
+	c := a.spotifyUserCountry
+	a.mu.RUnlock()
+	if c != "" {
+		return c, nil
+	}
+	if err := a.fetchAndCacheUser(); err != nil {
+		return "", err
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.spotifyUserCountry, nil
+}
+
+func (a *App) fetchAndCacheUser() error {
 	user, err := a.api.GetCurrentUser(a.ctx)
 	if err != nil {
-		return "", fmt.Errorf("app: fetch user id: %w", err)
+		return fmt.Errorf("app: fetch user profile: %w", err)
 	}
 	a.mu.Lock()
 	a.spotifyUserID = user.ID
+	a.spotifyUserCountry = user.Country
 	a.mu.Unlock()
-	return user.ID, nil
+	return nil
 }
 
 // Play starts playback on Aria. See types.PlayRequest for the body shape.
@@ -776,7 +808,25 @@ func (a *App) SetVolume(percent int) error {
 		a.audio.SetVolume(float64(percent) / 100.0)
 	}
 	a.scheduleVolumePersist(percent)
+	// Echo to the UI so MPRIS-driven, media-key-driven, and future
+	// programmatic SetVolume calls keep the slider in sync. The slider
+	// debounces self-echo via volumeInteractRef so its own click->set
+	// round-trip doesn't fight the user's drag.
+	if a.wailsApp != nil {
+		a.wailsApp.Event.Emit("volume:local", percent)
+	}
 	return nil
+}
+
+// GetLocalVolume returns the persisted local playback volume in [0,100].
+// This is the value the slider should reflect — NOT
+// PlaybackState.Device.VolumePercent, which is the Spotify-cloud-side
+// volume that Aria pins to 100% per session.
+func (a *App) GetLocalVolume() int {
+	if a.settings == nil {
+		return settings.DefaultVolumePercent
+	}
+	return a.settings.Get().Audio.VolumePercent
 }
 
 // scheduleVolumePersist writes the latest volume to settings.json on a
@@ -865,6 +915,47 @@ func (a *App) GetSavedTracks(limit, offset int) (*types.SavedTracksPage, error) 
 // GetMyPlaylists returns one page of the user's playlists.
 func (a *App) GetMyPlaylists(limit, offset int) (*types.PlaylistsPage, error) {
 	return a.api.GetMyPlaylists(a.ctx, limit, offset)
+}
+
+// GetAlbum returns full album metadata + the first page of tracks. Spotify
+// inlines up to ~50; longer albums need GetAlbumTracks calls for the rest.
+func (a *App) GetAlbum(id string) (*types.Album, error) {
+	return a.api.GetAlbum(a.ctx, id)
+}
+
+// GetAlbumTracks pages through an album's tracks beyond the inline first
+// page from GetAlbum. parentID is the same album id; the call hydrates
+// each track's Album field server-side using a fresh GetAlbum lookup so
+// the caller doesn't need to re-pass the parent metadata.
+func (a *App) GetAlbumTracks(id string, limit, offset int) (*types.AlbumTracksPage, error) {
+	parent, err := a.api.GetAlbum(a.ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return a.api.GetAlbumTracks(a.ctx, id, parent, limit, offset)
+}
+
+// GetArtist returns full artist metadata (images, followers, genres,
+// popularity).
+func (a *App) GetArtist(id string) (*types.Artist, error) {
+	return a.api.GetArtist(a.ctx, id)
+}
+
+// GetArtistTopTracks returns the artist's top ~10 tracks in the
+// signed-in user's market. Country is looked up lazily on first call.
+func (a *App) GetArtistTopTracks(id string) ([]types.Track, error) {
+	market, err := a.getSpotifyUserCountry()
+	if err != nil {
+		return nil, err
+	}
+	return a.api.GetArtistTopTracks(a.ctx, id, market)
+}
+
+// GetArtistAlbums returns one page of the artist's releases. includeGroups
+// is a comma-separated subset of {album,single,appears_on,compilation};
+// empty means all four.
+func (a *App) GetArtistAlbums(id, includeGroups string, limit, offset int) (*types.AlbumsPage, error) {
+	return a.api.GetArtistAlbums(a.ctx, id, includeGroups, limit, offset)
 }
 
 // Search queries Spotify's catalog. kinds is a subset of

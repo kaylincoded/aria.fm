@@ -8,7 +8,7 @@ import { useToast } from "../components/Toast";
 import type { SavedTrack } from "../types/spotify";
 
 interface Props {
-  scrollRoot: React.RefObject<HTMLElement | null>;
+  scrollRoot: React.RefObject<HTMLElement>;
   currentTrackUri?: string;
   onPlay: (uri: string) => void;
   onAddToQueue: (uri: string) => void;

@@ -29,6 +29,9 @@ export interface Album {
   release_date?: string;
   album_type?: string;
   total_tracks?: number;
+  genres?: string[];
+  label?: string;
+  tracks?: AlbumTracksPage;
 }
 
 export interface Track {
@@ -125,6 +128,15 @@ export interface TracksPage {
 
 export interface AlbumsPage {
   items: Album[];
+  limit: number;
+  offset: number;
+  total: number;
+  next?: string;
+  previous?: string;
+}
+
+export interface AlbumTracksPage {
+  items: Track[];
   limit: number;
   offset: number;
   total: number;

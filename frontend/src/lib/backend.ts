@@ -1,5 +1,9 @@
 import { Call } from "@wailsio/runtime";
 import type {
+  Album,
+  AlbumsPage,
+  AlbumTracksPage,
+  Artist,
   Lyrics,
   PlaybackState,
   PlayRequest,
@@ -123,6 +127,49 @@ export async function GetMyPlaylists(
   offset: number,
 ): Promise<PlaylistsPage> {
   return Call.ByName(`${APP}.GetMyPlaylists`, limit, offset);
+}
+
+export async function GetAlbum(id: string): Promise<Album> {
+  return Call.ByName(`${APP}.GetAlbum`, id);
+}
+
+export async function GetAlbumTracks(
+  id: string,
+  limit: number,
+  offset: number,
+): Promise<AlbumTracksPage> {
+  return Call.ByName(`${APP}.GetAlbumTracks`, id, limit, offset);
+}
+
+export async function GetArtist(id: string): Promise<Artist> {
+  return Call.ByName(`${APP}.GetArtist`, id);
+}
+
+export async function GetArtistTopTracks(id: string): Promise<Track[]> {
+  return Call.ByName(`${APP}.GetArtistTopTracks`, id);
+}
+
+// GetLocalVolume returns the persisted local-playback volume (0-100).
+// Use this — not PlaybackState.Device.VolumePercent — to drive the
+// volume slider. The Web API value is the Spotify-cloud-side volume,
+// which Aria pins to 100% per session so PCM arrives at full level.
+export async function GetLocalVolume(): Promise<number> {
+  return Call.ByName(`${APP}.GetLocalVolume`);
+}
+
+export async function GetArtistAlbums(
+  id: string,
+  includeGroups: string,
+  limit: number,
+  offset: number,
+): Promise<AlbumsPage> {
+  return Call.ByName(
+    `${APP}.GetArtistAlbums`,
+    id,
+    includeGroups,
+    limit,
+    offset,
+  );
 }
 
 export async function Search(

@@ -1,10 +1,10 @@
 import { Library, ListMusic, LogIn, LogOut, Search, Settings } from "lucide-react";
-import type { CacheStats, Page, SessionLifecycle } from "../types/ui";
+import type { CacheStats, PrimaryRouteKind, SessionLifecycle } from "../types/ui";
 
 interface Props {
   version: string;
-  currentPage: Page;
-  onNavigate: (page: Page) => void;
+  primary: PrimaryRouteKind;
+  onNavigate: (page: PrimaryRouteKind) => void;
   onToggleQueue: () => void;
   queueOpen: boolean;
   signedIn: boolean;
@@ -18,7 +18,7 @@ interface Props {
 
 export function Sidebar({
   version,
-  currentPage,
+  primary,
   onNavigate,
   onToggleQueue,
   queueOpen,
@@ -43,14 +43,14 @@ export function Sidebar({
         <NavButton
           icon={<Library size={16} />}
           label="Library"
-          active={currentPage === "library"}
+          active={primary === "library"}
           disabled={!signedIn}
           onClick={() => onNavigate("library")}
         />
         <NavButton
           icon={<Search size={16} />}
           label="Search"
-          active={currentPage === "search"}
+          active={primary === "search"}
           disabled={!signedIn}
           onClick={() => onNavigate("search")}
         />
