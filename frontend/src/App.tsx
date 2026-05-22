@@ -403,7 +403,22 @@ function AppContent({
     // auxclick is still wired as a redundant signal for the cases
     // where the full event sequence does fire, deduped on the same
     // tick via lastBackAt.
+    //
+    // Right-clicks under WebKitGTK *also* match button=0,buttons=0 —
+    // there's no way to distinguish them from a side-button press at
+    // the mousedown level. To keep the right-click context menus from
+    // accidentally navigating, the back-nav fire is deferred by a few
+    // ticks and cancelled if a `contextmenu` event arrives in that
+    // window. Side-buttons don't trigger contextmenu in any sane
+    // configuration, so the signal is robust.
     let lastBackAt = 0;
+    let pendingBackTimer: number | null = null;
+    const cancelPendingBack = () => {
+      if (pendingBackTimer != null) {
+        window.clearTimeout(pendingBackTimer);
+        pendingBackTimer = null;
+      }
+    };
     const fireBack = () => {
       const now = Date.now();
       if (now - lastBackAt < 250) return;
@@ -421,19 +436,32 @@ function AppContent({
     const onMouseDown = (e: MouseEvent) => {
       if (e.button === 0 && e.buttons === 0) {
         e.preventDefault();
-        fireBack();
+        cancelPendingBack();
+        pendingBackTimer = window.setTimeout(() => {
+          pendingBackTimer = null;
+          fireBack();
+        }, 40);
       }
+    };
+    const onContextMenu = () => {
+      // Right-click — cancel the pending back-nav scheduled by the
+      // preceding mousedown.
+      cancelPendingBack();
     };
     const onAuxClick = (e: MouseEvent) => {
       e.preventDefault();
+      cancelPendingBack();
       fireBack();
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("contextmenu", onContextMenu, true);
     window.addEventListener("auxclick", onAuxClick);
     return () => {
+      cancelPendingBack();
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("contextmenu", onContextMenu, true);
       window.removeEventListener("auxclick", onAuxClick);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
