@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ListPlus, Play, Volume2 } from "lucide-react";
+import { ListPlus, Loader2, Play, Volume2 } from "lucide-react";
 import { fmtTime } from "../lib/format";
 import { warmAlbum, warmArtist } from "../lib/entityCache";
 import { hintAlbum, hintArtist } from "../lib/hints";
@@ -10,6 +10,10 @@ import type { Album, Artist, Track } from "../types/spotify";
 interface Props {
   track: Track;
   isPlaying?: boolean;
+  // Marks this row as the one whose play was just initiated but hasn't
+  // started yet — show a spinner where the play-button overlay would
+  // be. Cleared by App when is_playing transitions true.
+  isPending?: boolean;
   dense?: boolean;
   // When provided, replaces the cover-art slot with a fixed-width number
   // column. Used by AlbumPage so every row has the same square gutter as
@@ -31,6 +35,7 @@ interface Props {
 export function TrackRow({
   track,
   isPlaying,
+  isPending,
   dense,
   trackNumber,
   hideArtists,
@@ -92,10 +97,11 @@ export function TrackRow({
         {trackNumber !== undefined ? (
           // Number column for album rows. Hidden when isPlaying — the
           // animated volume glyph takes its slot — and on hover, where the
-          // play button overlays.
+          // play button overlays. Also hidden while pending so the
+          // spinner has the gutter to itself.
           <div
             className={`${size} flex items-center justify-center text-xs tabular-nums font-mono text-muted-foreground/70 ${
-              isPlaying ? "opacity-0" : "group-hover:opacity-0"
+              isPlaying || isPending ? "opacity-0" : "group-hover:opacity-0"
             } transition`}
           >
             {trackNumber}
@@ -105,7 +111,14 @@ export function TrackRow({
         ) : (
           <div className={`${size} rounded-sm bg-secondary`} />
         )}
-        {isPlaying ? (
+        {isPending ? (
+          // Spinner overrides every other overlay — bridges the gap
+          // between click and the first is_playing=true event so the
+          // user sees immediate acknowledgement of their action.
+          <div className={`absolute inset-0 flex items-center justify-center rounded-sm ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
+            <Loader2 size={14} className="text-primary animate-spin" />
+          </div>
+        ) : isPlaying ? (
           <div className={`absolute inset-0 flex items-center justify-center rounded-sm ${trackNumber !== undefined ? "" : "bg-black/50"}`}>
             <Volume2 size={14} className="text-primary" />
           </div>

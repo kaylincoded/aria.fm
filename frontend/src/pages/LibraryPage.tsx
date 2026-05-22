@@ -10,13 +10,14 @@ import type { SavedTrack } from "../types/spotify";
 interface Props {
   scrollRoot: React.RefObject<HTMLElement>;
   currentTrackUri?: string;
+  pendingPlayUri?: string | null;
   onPlay: (uri: string) => void;
   onAddToQueue: (uri: string) => void;
 }
 
 const PAGE_SIZE = 50;
 
-export function LibraryPage({ scrollRoot, currentTrackUri, onPlay, onAddToQueue }: Props) {
+export function LibraryPage({ scrollRoot, currentTrackUri, pendingPlayUri, onPlay, onAddToQueue }: Props) {
   const [items, setItems] = useState<SavedTrack[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -100,6 +101,7 @@ export function LibraryPage({ scrollRoot, currentTrackUri, onPlay, onAddToQueue 
               key={`${it.track.uri}-${i}`}
               track={it.track}
               isPlaying={currentTrackUri === it.track.uri}
+              isPending={pendingPlayUri === it.track.uri}
               onPlay={onPlay}
               onAddToQueue={onAddToQueue}
             />

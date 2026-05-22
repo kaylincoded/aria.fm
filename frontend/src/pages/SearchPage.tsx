@@ -16,6 +16,7 @@ import type {
 
 interface Props {
   currentTrackUri?: string;
+  pendingPlayUri?: string | null;
   onPlayTrack: (uri: string) => void;
   onPlayContext: (uri: string) => void;
   onAddToQueue: (uri: string) => void;
@@ -33,6 +34,7 @@ const PAGE_SIZE = 20;
 
 export function SearchPage({
   currentTrackUri,
+  pendingPlayUri,
   onPlayTrack,
   onPlayContext,
   onAddToQueue,
@@ -134,6 +136,7 @@ export function SearchPage({
           query={trimmed}
           results={results}
           currentTrackUri={currentTrackUri}
+          pendingPlayUri={pendingPlayUri}
           onPlayTrack={onPlayTrack}
           onPlayContext={onPlayContext}
           onAddToQueue={onAddToQueue}
@@ -148,6 +151,7 @@ function SearchTab({
   query,
   results,
   currentTrackUri,
+  pendingPlayUri,
   onPlayTrack,
   onPlayContext,
   onAddToQueue,
@@ -156,6 +160,7 @@ function SearchTab({
   query: string;
   results: SearchResults;
   currentTrackUri?: string;
+  pendingPlayUri?: string | null;
   onPlayTrack: (uri: string) => void;
   onPlayContext: (uri: string) => void;
   onAddToQueue: (uri: string) => void;
@@ -170,6 +175,7 @@ function SearchTab({
             key={`${t.uri}-${i}`}
             track={t}
             isPlaying={currentTrackUri === t.uri}
+            isPending={pendingPlayUri === t.uri}
             onPlay={onPlayTrack}
             onAddToQueue={onAddToQueue}
           />

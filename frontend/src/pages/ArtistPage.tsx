@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Play } from "lucide-react";
+import { Loader2, Play } from "lucide-react";
 import * as backend from "../lib/backend";
 import {
   getArtistCached,
@@ -18,6 +18,7 @@ import type { Album, Artist, Track } from "../types/spotify";
 interface Props {
   id: string;
   currentTrackUri?: string;
+  pendingPlayUri?: string | null;
   // Top tracks span multiple albums — no single context URI works, so
   // we send the explicit URI list with offset. Spotify treats the list
   // as the context, so Next advances through the rest of the popular
@@ -33,6 +34,7 @@ const TOP_TRACKS_VISIBLE = 5;
 export function ArtistPage({
   id,
   currentTrackUri,
+  pendingPlayUri,
   onPlayTrackList,
   onPlayInContext,
   onAddToQueue,
@@ -191,7 +193,13 @@ export function ArtistPage({
                 onClick={playTopTracks}
                 className="flex items-center gap-2 px-4 py-1.5 text-xs bg-primary hover:bg-primary/90 text-primary-foreground rounded-full transition"
               >
-                <Play size={12} fill="currentColor" />
+                {/* handlePlayTrackList keys pending on uris[0] when no
+                    offset is passed — match that here. */}
+                {pendingPlayUri && pendingPlayUri === topTrackUris[0] ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <Play size={12} fill="currentColor" />
+                )}
                 Play
               </button>
             </div>
@@ -203,6 +211,7 @@ export function ArtistPage({
                   trackNumber={i + 1}
                   hideArtists
                   isPlaying={currentTrackUri === t.uri}
+                  isPending={pendingPlayUri === t.uri}
                   onPlay={() => onPlayTrackList(topTrackUris, t.uri)}
                   onAddToQueue={onAddToQueue}
                 />
@@ -228,6 +237,7 @@ export function ArtistPage({
               nav.navigate({ kind: "album", id: a.id });
             }}
             onPlay={(albumUri) => onPlayInContext(albumUri)}
+            pendingPlayUri={pendingPlayUri}
           />
         )}
         {groups.singles.length > 0 && (
@@ -239,6 +249,7 @@ export function ArtistPage({
               nav.navigate({ kind: "album", id: a.id });
             }}
             onPlay={(albumUri) => onPlayInContext(albumUri)}
+            pendingPlayUri={pendingPlayUri}
           />
         )}
         {groups.compilations.length > 0 && (
@@ -250,6 +261,7 @@ export function ArtistPage({
               nav.navigate({ kind: "album", id: a.id });
             }}
             onPlay={(albumUri) => onPlayInContext(albumUri)}
+            pendingPlayUri={pendingPlayUri}
           />
         )}
       </div>
@@ -262,11 +274,13 @@ function AlbumSection({
   albums,
   onAlbumClick,
   onPlay,
+  pendingPlayUri,
 }: {
   title: string;
   albums: Album[];
   onAlbumClick: (album: Album) => void;
   onPlay: (uri: string) => void;
+  pendingPlayUri?: string | null;
 }) {
   return (
     <section>
@@ -278,6 +292,7 @@ function AlbumSection({
             album={a}
             onClick={() => onAlbumClick(a)}
             onPlay={() => onPlay(a.uri)}
+            isPending={pendingPlayUri === a.uri}
           />
         ))}
       </div>
@@ -289,10 +304,12 @@ function AlbumCard({
   album,
   onClick,
   onPlay,
+  isPending,
 }: {
   album: Album;
   onClick: () => void;
   onPlay: () => void;
+  isPending?: boolean;
 }) {
   const cover = useTrackArt(album.images?.[1]?.url ?? album.images?.[0]?.url);
   const year = album.release_date?.slice(0, 4);
@@ -318,10 +335,16 @@ function AlbumCard({
             e.stopPropagation();
             onPlay();
           }}
-          className="absolute bottom-2 right-2 w-9 h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition shadow-xl"
+          className={`absolute bottom-2 right-2 w-9 h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center transition shadow-xl ${
+            isPending ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+          }`}
           aria-label={`Play ${album.name}`}
         >
-          <Play size={14} fill="currentColor" />
+          {isPending ? (
+            <Loader2 size={14} className="animate-spin" />
+          ) : (
+            <Play size={14} fill="currentColor" />
+          )}
         </button>
       </div>
       <div className="text-sm truncate">{album.name}</div>

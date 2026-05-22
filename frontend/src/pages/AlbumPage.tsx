@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Play } from "lucide-react";
+import { Loader2, Play } from "lucide-react";
 import * as backend from "../lib/backend";
 import { getAlbumCached, peekAlbum, warmArtist } from "../lib/entityCache";
 import { hintArtist, peekAlbumHint } from "../lib/hints";
@@ -14,13 +14,14 @@ import type { Album, Track } from "../types/spotify";
 interface Props {
   id: string;
   currentTrackUri?: string;
+  pendingPlayUri?: string | null;
   onPlayInContext: (contextUri: string, trackUri?: string) => void;
   onAddToQueue: (uri: string) => void;
 }
 
 const PAGE_SIZE = 50;
 
-export function AlbumPage({ id, currentTrackUri, onPlayInContext, onAddToQueue }: Props) {
+export function AlbumPage({ id, currentTrackUri, pendingPlayUri, onPlayInContext, onAddToQueue }: Props) {
   const nav = useNav();
   const toast = useToast();
   // Lazy init prefers the fully-resolved entity (warmed eagerly on
@@ -171,7 +172,11 @@ export function AlbumPage({ id, currentTrackUri, onPlayInContext, onAddToQueue }
               onClick={() => onPlayInContext(album.uri)}
               className="flex items-center gap-2 px-4 py-2 text-sm bg-primary hover:bg-primary/90 text-primary-foreground rounded-full transition"
             >
-              <Play size={14} fill="currentColor" />
+              {pendingPlayUri === album.uri ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Play size={14} fill="currentColor" />
+              )}
               Play
             </button>
           </div>
@@ -188,6 +193,7 @@ export function AlbumPage({ id, currentTrackUri, onPlayInContext, onAddToQueue }
             hideArtists={isSingleArtistAlbum(album, t)}
             hideAlbum
             isPlaying={currentTrackUri === t.uri}
+            isPending={pendingPlayUri === t.uri}
             onPlay={() => onPlayInContext(album.uri, t.uri)}
             onAddToQueue={onAddToQueue}
           />

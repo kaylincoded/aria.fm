@@ -209,28 +209,82 @@ function AppContent({
     runQuiet(() => backend.SetRepeat(state));
   };
 
-  const handlePlayTrack = (uri: string) =>
-    runQuiet(() => backend.Play({ uris: [uri] }));
+  // pendingPlayUri marks the URI the user just initiated playback on so
+  // visible row / Play-button surfaces can render a spinner during the
+  // gap between click and the first playback-transition event
+  // (~150-400ms, longer on cold network). Cleared by the effect below;
+  // a 3s safety timer evicts a stuck value if the play never lands.
+  const [pendingPlayUri, setPendingPlayUri] = useState<string | null>(null);
+  // Snapshot of playback.item.uri at the moment pendingPlayUri was set.
+  // The clear effect compares against this so it can detect a real
+  // transition — necessary because is_playing may already be true if
+  // a different track was playing when the user clicked, which would
+  // otherwise clear the spinner immediately.
+  const pendingSnapshotRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingPlayUri) return;
+    const cur = playback?.item?.uri ?? null;
+    // Clear when EITHER the expected track is now playing (direct
+    // track click) OR the playing item changed since pending was set
+    // (context plays — Spotify reports the album's first track URI on
+    // transition, never the album URI itself).
+    const transitioned = cur !== null && cur !== pendingSnapshotRef.current;
+    const matched = cur === pendingPlayUri && playback?.is_playing;
+    if (matched || transitioned) {
+      setPendingPlayUri(null);
+      return;
+    }
+    const t = window.setTimeout(() => setPendingPlayUri(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [pendingPlayUri, playback?.item?.uri, playback?.is_playing]);
+
+  // markPending captures the current playback item before flipping the
+  // pending state so the clear effect has the right reference point.
+  // Reading from playbackRef (kept in sync above) so we get the latest
+  // value even when this helper is called inside a closure with stale
+  // playback prop bindings.
+  const markPending = (uri: string) => {
+    pendingSnapshotRef.current = playbackRef.current?.item?.uri ?? null;
+    setPendingPlayUri(uri);
+  };
+
+  // Each play helper sets pendingPlayUri to the surface the user just
+  // clicked. For context plays without a track offset (e.g. album/
+  // playlist Play button) we use the context URI as the key so that
+  // header-level button can render its own spinner; track-row clicks
+  // use the specific track URI.
+  const handlePlayTrack = (uri: string) => {
+    markPending(uri);
+    return runQuiet(() => backend.Play({ uris: [uri] }));
+  };
   // Library plays use the Liked Songs context so Next/Previous auto-advance
   // through the user's library after the clicked track finishes. Search
   // results stay on the single-URI path — no context to advance through.
-  const handlePlayFromLibrary = (uri: string) =>
-    runQuiet(() => backend.PlayFromLibrary(uri));
-  const handlePlayContext = (uri: string) =>
-    runQuiet(() => backend.Play({ context_uri: uri }));
+  const handlePlayFromLibrary = (uri: string) => {
+    markPending(uri);
+    return runQuiet(() => backend.PlayFromLibrary(uri));
+  };
+  const handlePlayContext = (uri: string) => {
+    markPending(uri);
+    return runQuiet(() => backend.Play({ context_uri: uri }));
+  };
   // Used by detail pages where row click should start at THIS track but
   // keep the album/playlist context so Next advances through it.
-  const handlePlayInContext = (contextUri: string, trackUri?: string) =>
-    runQuiet(() =>
+  const handlePlayInContext = (contextUri: string, trackUri?: string) => {
+    markPending(trackUri ?? contextUri);
+    return runQuiet(() =>
       backend.Play({ context_uri: contextUri, offset_uri: trackUri }),
     );
+  };
   // For finite track lists with no natural context URI — e.g. an artist's
   // top tracks, which span multiple albums. Spotify treats the URI list
   // as the playback context so Next advances through the rest. Without
   // this, clicking a single top-track sends only that one URI; the track
   // ends with no successor and Spotify enters a stuck state.
-  const handlePlayTrackList = (uris: string[], offsetUri?: string) =>
-    runQuiet(() => backend.Play({ uris, offset_uri: offsetUri }));
+  const handlePlayTrackList = (uris: string[], offsetUri?: string) => {
+    markPending(offsetUri ?? uris[0]);
+    return runQuiet(() => backend.Play({ uris, offset_uri: offsetUri }));
+  };
   const handleAddToQueue = (uri: string) =>
     runQuiet(() => backend.AddToQueue(uri));
 
@@ -424,6 +478,7 @@ function AppContent({
                   <LibraryPage
                     scrollRoot={mainRef}
                     currentTrackUri={playback?.item?.uri}
+                    pendingPlayUri={pendingPlayUri}
                     onPlay={handlePlayFromLibrary}
                     onAddToQueue={handleAddToQueue}
                   />
@@ -435,6 +490,7 @@ function AppContent({
                 >
                   <SearchPage
                     currentTrackUri={playback?.item?.uri}
+                    pendingPlayUri={pendingPlayUri}
                     onPlayTrack={handlePlayTrack}
                     onPlayContext={handlePlayContext}
                     onAddToQueue={handleAddToQueue}
@@ -446,6 +502,7 @@ function AppContent({
                     key={nav.current.id}
                     id={nav.current.id}
                     currentTrackUri={playback?.item?.uri}
+                    pendingPlayUri={pendingPlayUri}
                     onPlayInContext={handlePlayInContext}
                     onAddToQueue={handleAddToQueue}
                   />
@@ -455,6 +512,7 @@ function AppContent({
                     key={nav.current.id}
                     id={nav.current.id}
                     currentTrackUri={playback?.item?.uri}
+                    pendingPlayUri={pendingPlayUri}
                     onPlayTrackList={handlePlayTrackList}
                     onPlayInContext={handlePlayInContext}
                     onAddToQueue={handleAddToQueue}
