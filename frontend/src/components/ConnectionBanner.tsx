@@ -12,14 +12,20 @@ interface Props {
 // librespot session isn't healthy. Three visible states:
 //   reconnecting — backoff retry in flight, with a countdown
 //   disconnected — backoff exhausted, manual retry only
-//   connecting   — initial bring-up (only shown if it lingers > 2s so the
-//                  common fast path doesn't flash)
+//   connecting   — initial bring-up (only shown if it lingers past the
+//                  fast-path budget; tuned so a clean cold start never
+//                  flashes the spinner).
 //
 // idle/connected render nothing.
+//
+// Threshold note: observed cold-start connecting windows are ~2s
+// (FFI bring-up + token fetch + session:state propagation). Set the
+// reveal floor above that so the typical path stays silent; genuinely
+// slow connects still surface after the threshold.
 export function ConnectionBanner({ session, onRetry, busy }: Props) {
   const showConnecting = useDelayedFlag(
     session?.state === "connecting",
-    1500,
+    3000,
   );
 
   if (!session) return null;
