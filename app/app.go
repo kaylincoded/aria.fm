@@ -40,9 +40,10 @@ type App struct {
 	librespot *librespot.Session
 	audio     *audio.Player
 
-	mu           sync.RWMutex
-	lastState    *types.PlaybackState
-	lastTrackURI string
+	mu             sync.RWMutex
+	lastState      *types.PlaybackState
+	lastTrackURI   string
+	ariaDeviceID   string
 }
 
 func New(
@@ -155,20 +156,18 @@ func (a *App) GetPlaybackState() (*types.PlaybackState, error) {
 	return a.api.GetPlaybackState(a.ctx)
 }
 
-// Pause pauses playback on the active Connect device (which is us, once
-// the user has tapped "Aria" in the picker).
+// Pause pauses playback on Aria's librespot device.
 func (a *App) Pause() error {
-	return a.api.Pause(a.ctx, "")
+	return a.api.Pause(a.ctx, a.deviceID())
 }
 
-// Resume resumes playback on the active device. Equivalent to Play with
-// an empty PlayRequest — kept as a convenience for the now-playing bar's
-// resume button.
+// Resume resumes playback on Aria. Equivalent to Play with an empty
+// PlayRequest — kept as a convenience for the now-playing bar.
 func (a *App) Resume() error {
-	return a.api.Play(a.ctx, webapi.PlayOptions{})
+	return a.api.Play(a.ctx, webapi.PlayOptions{DeviceID: a.deviceID()})
 }
 
-// Play starts playback. See types.PlayRequest for the body shape.
+// Play starts playback on Aria. See types.PlayRequest for the body shape.
 //
 //   - req.ContextURI set: play an album/playlist/artist. OffsetURI or
 //     OffsetPosition selects the starting track.
@@ -179,6 +178,7 @@ func (a *App) Play(req types.PlayRequest) error {
 		ContextURI: req.ContextURI,
 		URIs:       req.URIs,
 		PositionMs: req.PositionMs,
+		DeviceID:   a.deviceID(),
 	}
 	if req.OffsetURI != "" {
 		opts.Offset = &webapi.PlayOffset{URI: req.OffsetURI}
@@ -190,34 +190,33 @@ func (a *App) Play(req types.PlayRequest) error {
 
 // Seek jumps to positionMs within the currently-playing track.
 func (a *App) Seek(positionMs int) error {
-	return a.api.Seek(a.ctx, positionMs, "")
+	return a.api.Seek(a.ctx, positionMs, a.deviceID())
 }
 
-// SetVolume sets the active device's volume in [0,100]. Out-of-range
-// values are clamped.
+// SetVolume sets Aria's volume in [0,100]. Out-of-range values are clamped.
 func (a *App) SetVolume(percent int) error {
-	return a.api.SetVolume(a.ctx, percent, "")
+	return a.api.SetVolume(a.ctx, percent, a.deviceID())
 }
 
-// Next skips to the next track in the queue/context.
+// Next skips to the next track.
 func (a *App) Next() error {
-	return a.api.Next(a.ctx, "")
+	return a.api.Next(a.ctx, a.deviceID())
 }
 
 // Previous skips back. If the track has been playing for more than a few
 // seconds Spotify restarts it; otherwise it goes to the previous track.
 func (a *App) Previous() error {
-	return a.api.Previous(a.ctx, "")
+	return a.api.Previous(a.ctx, a.deviceID())
 }
 
 // SetRepeat sets the repeat mode. state is "track", "context", or "off".
 func (a *App) SetRepeat(state string) error {
-	return a.api.SetRepeat(a.ctx, state, "")
+	return a.api.SetRepeat(a.ctx, state, a.deviceID())
 }
 
-// SetShuffle toggles shuffle mode on the active device.
+// SetShuffle toggles shuffle mode on Aria.
 func (a *App) SetShuffle(on bool) error {
-	return a.api.SetShuffle(a.ctx, on, "")
+	return a.api.SetShuffle(a.ctx, on, a.deviceID())
 }
 
 // GetSavedTracks returns one page of the user's Liked Songs.
@@ -242,10 +241,10 @@ func (a *App) GetQueue() (*types.Queue, error) {
 	return a.api.GetQueue(a.ctx)
 }
 
-// AddToQueue appends a track URI to the user's queue. URI shape:
+// AddToQueue appends a track URI to Aria's queue. URI shape:
 // "spotify:track:<id>" or "spotify:episode:<id>".
 func (a *App) AddToQueue(uri string) error {
-	return a.api.AddToQueue(a.ctx, uri, "")
+	return a.api.AddToQueue(a.ctx, uri, a.deviceID())
 }
 
 // === emitLoop + helpers ===
@@ -344,15 +343,13 @@ func (a *App) stateChanged(next *types.PlaybackState) bool {
 	return string(pb) != string(nb)
 }
 
-// transferPlaybackToAria finds Aria's librespot device on the user's
-// account and transfers active playback to it. librespot registers the
-// device with the Spotify AP shortly after SESSION_CONNECTED, but it can
-// take a moment to appear in /v1/me/player/devices — retry briefly.
-//
-// Once transfer succeeds Aria is the active device for the user's account
-// and subsequent Play/Pause/etc. without an explicit device_id flow to
-// the librespot session.
-func (a *App) transferPlaybackToAria() {
+// resolveAriaDeviceID polls /v1/me/player/devices after librespot
+// connects, finds the device named "Aria", and caches its ID. Subsequent
+// Play / Pause / etc. calls target that ID explicitly — the first Play
+// implicitly transfers playback to Aria, so no pre-emptive transfer call
+// (which would generate a spurious 400 inside librespot::spirc when the
+// transfer arrives without a playing context).
+func (a *App) resolveAriaDeviceID() {
 	const (
 		attempts = 10
 		delay    = 300 * time.Millisecond
@@ -361,21 +358,26 @@ func (a *App) transferPlaybackToAria() {
 		time.Sleep(delay)
 		devices, err := a.api.GetDevices(a.ctx)
 		if err != nil {
-			log.Printf("transferPlaybackToAria: GetDevices: %v", err)
+			log.Printf("resolveAriaDeviceID: GetDevices: %v", err)
 			continue
 		}
 		for _, d := range devices {
 			if d.Name == "Aria" {
-				if err := a.api.TransferPlayback(a.ctx, d.ID, false); err != nil {
-					log.Printf("transferPlaybackToAria: TransferPlayback: %v", err)
-					return
-				}
-				log.Printf("transferPlaybackToAria: active device set to %q (%s)", d.Name, d.ID)
+				a.mu.Lock()
+				a.ariaDeviceID = d.ID
+				a.mu.Unlock()
+				log.Printf("resolveAriaDeviceID: cached %q (%s)", d.Name, d.ID)
 				return
 			}
 		}
 	}
-	log.Printf("transferPlaybackToAria: Aria device not found after %d attempts", attempts)
+	log.Printf("resolveAriaDeviceID: Aria device not found after %d attempts", attempts)
+}
+
+func (a *App) deviceID() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.ariaDeviceID
 }
 
 // handleLibrespotEvent forwards FFI events from the Rust side to the
@@ -388,11 +390,12 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		name = "connect:initialized"
 	case librespot.EventSessionConnected:
 		name = "connect:connected"
-		// Spotify Web API treats a connected librespot session as
-		// registered-but-not-active until something explicitly targets it.
-		// Auto-transfer playback to Aria so the user's first Play click
-		// doesn't hit ErrNoActiveDevice.
-		go a.transferPlaybackToAria()
+		// Cache Aria's device_id so control endpoints can target it
+		// explicitly. The first Play with device_id implicitly transfers
+		// playback to Aria — no pre-emptive PUT /v1/me/player needed (and
+		// avoids the spurious 400 librespot::spirc would emit when handed
+		// a transfer-without-context).
+		go a.resolveAriaDeviceID()
 	case librespot.EventCredentialsReceived:
 		name = "connect:credentials"
 	case librespot.EventPlaybackStarted:
