@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="aria.fm screenshot" width="800" />
+  <img src="docs/screenshot.png" alt="aria.fm screenshot" width="700" />
 </p>
 
 ---
