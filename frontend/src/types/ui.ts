@@ -1,13 +1,23 @@
 export type Page = "library" | "search";
 
-// ConnectState tracks the controller-mode librespot session lifecycle.
-// 'idle' covers signed-out / pre-session; 'credentials' fires the moment
-// Aria hands the OAuth token to librespot; 'connected' fires once Spirc
-// authenticates; 'playing' is set when audio actually starts.
-export type ConnectState =
+// SessionLifecycle is the high-level state of Aria's controller-mode
+// librespot session. Drives the connection banner + sidebar pill.
+//
+//   idle           signed out / pre-session
+//   connecting     StartWithToken running, awaiting SESSION_CONNECTED
+//   connected      Aria is the active Spotify device
+//   reconnecting   session dropped; backoff retry in flight
+//   disconnected   backoff exhausted; user must trigger manual retry
+export type SessionLifecycle =
   | "idle"
-  | "credentials"
+  | "connecting"
   | "connected"
-  | "playing"
-  | "ended"
-  | "error";
+  | "reconnecting"
+  | "disconnected";
+
+export interface SessionStatePayload {
+  state: SessionLifecycle;
+  attempt: number;
+  max_attempts: number;
+  next_retry_in_ms: number;
+}

@@ -1,12 +1,18 @@
 package librespot
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
 )
+
+// ErrAlreadyRunning signals that a librespot session is already active.
+// The Rust side rejects re-entry; the caller should treat this as benign
+// (existing session continues; no need to schedule a reconnect).
+var ErrAlreadyRunning = errors.New("librespot: session already running")
 
 // EventHandler is the Go-side receiver for Rust events. Type indicates
 // which kind (see EventInitialized, EventCredentialsReceived, ...), and
@@ -97,11 +103,19 @@ func (s *Session) Init() error {
 // using the user's OAuth access token. Aria registers under `name` and
 // becomes the active playback device on the account — no Zeroconf, no
 // device-picker handshake. Non-blocking; events drive the rest.
+//
+// Returns ErrAlreadyRunning when a session is already active — callers
+// should treat that as benign rather than triggering a reconnect.
 func (s *Session) StartWithToken(name, accessToken string) error {
-	if code := s.r.startWithToken(name, accessToken); code != ffiOK {
+	code := s.r.startWithToken(name, accessToken)
+	switch code {
+	case ffiOK:
+		return nil
+	case ffiErrAlreadyRunning:
+		return ErrAlreadyRunning
+	default:
 		return fmt.Errorf("librespot.StartWithToken(%q): %s", name, ffiErrorString(code))
 	}
-	return nil
 }
 
 // eventTrampoline is the C-ABI shim purego registers. It dispatches to

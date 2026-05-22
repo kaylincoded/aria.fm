@@ -1,5 +1,5 @@
 import { Library, ListMusic, LogIn, LogOut, Search } from "lucide-react";
-import type { ConnectState, Page } from "../types/ui";
+import type { Page, SessionLifecycle } from "../types/ui";
 
 interface Props {
   version: string;
@@ -8,7 +8,7 @@ interface Props {
   onToggleQueue: () => void;
   queueOpen: boolean;
   signedIn: boolean;
-  connectState: ConnectState;
+  sessionState: SessionLifecycle;
   busy: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -21,7 +21,7 @@ export function Sidebar({
   onToggleQueue,
   queueOpen,
   signedIn,
-  connectState,
+  sessionState,
   busy,
   onSignIn,
   onSignOut,
@@ -63,7 +63,7 @@ export function Sidebar({
         <div className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-muted-foreground/80 font-mono">
           <span>auth:{signedIn ? "ok" : "—"}</span>
           <span>·</span>
-          <span className="truncate">{connectLabel(connectState)}</span>
+          <span className="truncate">{sessionLabel(sessionState)}</span>
         </div>
         {signedIn ? (
           <button
@@ -89,20 +89,18 @@ export function Sidebar({
   );
 }
 
-function connectLabel(state: ConnectState): string {
+function sessionLabel(state: SessionLifecycle): string {
   switch (state) {
     case "idle":
       return "off";
-    case "credentials":
-      return "starting";
+    case "connecting":
+      return "connecting";
     case "connected":
       return "ready";
-    case "playing":
-      return "active";
-    case "ended":
-      return "stopped";
-    case "error":
-      return "error";
+    case "reconnecting":
+      return "reconnecting";
+    case "disconnected":
+      return "disconnected";
   }
 }
 

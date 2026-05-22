@@ -18,6 +18,43 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+// SessionLifecycle is the high-level state of Aria's controller-mode
+// librespot session. Drives the connection banner + sidebar pill.
+//
+//	idle           signed out / pre-session
+//	connecting     StartWithToken running, awaiting SESSION_CONNECTED
+//	connected      Aria is the active Spotify device
+//	reconnecting   session dropped; backoff retry in flight
+//	disconnected   backoff exhausted; user must trigger manual retry
+type SessionLifecycle string
+
+const (
+	SessionIdle         SessionLifecycle = "idle"
+	SessionConnecting   SessionLifecycle = "connecting"
+	SessionConnected    SessionLifecycle = "connected"
+	SessionReconnecting SessionLifecycle = "reconnecting"
+	SessionDisconnected SessionLifecycle = "disconnected"
+)
+
+// reconnectBackoff is the schedule (one entry per attempt). After the last
+// entry, sessionState transitions to disconnected and waits for a manual
+// RetryConnect. Picked from memory aria-session-drop-reconnect-precondition.
+var reconnectBackoff = []time.Duration{
+	2 * time.Second,
+	5 * time.Second,
+	15 * time.Second,
+	60 * time.Second,
+}
+
+// SessionStatePayload is the event payload emitted on every session:state
+// transition. Frontend uses it to render the connection banner.
+type SessionStatePayload struct {
+	State          SessionLifecycle `json:"state"`
+	Attempt        int              `json:"attempt"`         // 1-based on reconnecting; 0 otherwise
+	MaxAttempts    int              `json:"max_attempts"`    // len(reconnectBackoff)
+	NextRetryInMs  int64            `json:"next_retry_in_ms"` // ms until next attempt; 0 when not scheduled
+}
+
 // App is the Wails service layer. Frontend-callable methods are exposed
 // via Call.ByName("aria.fm/app.App.Method", args). All subsystems are
 // injected from main.go so the boundaries stay testable.
@@ -40,10 +77,19 @@ type App struct {
 	librespot *librespot.Session
 	audio     *audio.Player
 
-	mu             sync.RWMutex
-	lastState      *types.PlaybackState
-	lastTrackURI   string
-	ariaDeviceID   string
+	mu           sync.RWMutex
+	lastState    *types.PlaybackState
+	lastTrackURI string
+	ariaDeviceID string
+
+	// session lifecycle bookkeeping. reconnectGen is bumped any time the
+	// reconnect intent changes (user retry, sign-in, sign-out, successful
+	// connect) so any in-flight backoff goroutine can detect it's stale
+	// by comparing against the current value and bail out without acting.
+	sessionState   SessionLifecycle
+	reconnectGen   uint64
+	reconnectAttempt int
+	signingOut     bool
 }
 
 func New(
@@ -56,14 +102,15 @@ func New(
 ) *App {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &App{
-		ctx:        ctx,
-		cancel:     cancel,
-		wailsApp:   wailsApp,
-		mainWindow: mainWindow,
-		auth:       authMgr,
-		api:        api,
-		librespot:  lrs,
-		audio:      audioPlayer,
+		ctx:          ctx,
+		cancel:       cancel,
+		wailsApp:     wailsApp,
+		mainWindow:   mainWindow,
+		auth:         authMgr,
+		api:          api,
+		librespot:    lrs,
+		audio:        audioPlayer,
+		sessionState: SessionIdle,
 	}
 }
 
@@ -111,38 +158,99 @@ func (a *App) SignIn() error {
 		return err
 	}
 	if a.librespot != nil {
+		// Fresh sign-in resets reconnect bookkeeping so any in-flight
+		// backoff from a previous session can't fire stale.
+		a.resetReconnect()
 		go a.startSessionAsync()
 	}
 	return nil
 }
 
 // startSessionAsync grabs the OAuth access token and brings up the
-// controller-mode librespot session. Errors surface as connect:error
-// events via the FFI event handler. Safe to call multiple times — the
-// Rust side rejects re-entry with LRS_ERR_ALREADY_RUNNING which we log
-// and ignore.
+// controller-mode librespot session. Drives the session lifecycle:
+// transitions to connecting before calling into the FFI; on a StartWithToken
+// error (auth refresh failure, FFI already-running, etc.) hands off to the
+// reconnect scheduler. Safe to call multiple times — the Rust side rejects
+// re-entry with LRS_ERR_ALREADY_RUNNING which we treat as benign.
 func (a *App) startSessionAsync() {
+	a.setSessionState(SessionConnecting, 0, 0)
 	token, err := a.auth.GetAccessToken(a.ctx)
 	if err != nil {
 		log.Printf("aria: startSession: get access token: %v", err)
 		a.wailsApp.Event.Emit("connect:error", fmt.Sprintf("auth: %v", err))
+		a.scheduleReconnect()
 		return
 	}
 	if err := a.librespot.StartWithToken("Aria", token); err != nil {
 		log.Printf("aria: startSession: %v", err)
+		if errors.Is(err, librespot.ErrAlreadyRunning) {
+			// Existing session continues; nothing to do. State will sync
+			// when the live spirc emits SESSION_CONNECTED again or, if it's
+			// genuinely stuck, when it eventually ends and the natural
+			// PLAYBACK_ENDED reconnect path takes over.
+			return
+		}
 		a.wailsApp.Event.Emit("connect:error", err.Error())
+		a.scheduleReconnect()
 	}
 }
 
-// SignOut clears the persisted refresh token from the OS keyring.
+// SignOut clears the persisted refresh token from the OS keyring. Sets the
+// signingOut sentinel so the next EventPlaybackEnded (which fires when the
+// librespot session winds down) doesn't kick a reconnect.
 func (a *App) SignOut() error {
-	return a.auth.SignOut()
+	a.mu.Lock()
+	a.signingOut = true
+	a.mu.Unlock()
+	err := a.auth.SignOut()
+	a.resetReconnect()
+	a.setSessionState(SessionIdle, 0, 0)
+	a.mu.Lock()
+	a.signingOut = false
+	a.mu.Unlock()
+	return err
+}
+
+// RetryConnect is the frontend escape hatch for the disconnected state.
+// Resets backoff and re-runs startSessionAsync. No-op if not signed in or
+// already connecting/connected.
+func (a *App) RetryConnect() error {
+	if !a.auth.IsSignedIn() {
+		return errors.New("not signed in")
+	}
+	if a.librespot == nil {
+		return errors.New("librespot unavailable")
+	}
+	a.mu.RLock()
+	st := a.sessionState
+	a.mu.RUnlock()
+	if st == SessionConnecting || st == SessionConnected {
+		return nil
+	}
+	a.resetReconnect()
+	go a.startSessionAsync()
+	return nil
 }
 
 // IsSignedIn reports whether a refresh token is loaded. Cheap; safe to
 // poll from the UI.
 func (a *App) IsSignedIn() bool {
 	return a.auth.IsSignedIn()
+}
+
+// GetSessionState returns a snapshot of the current session lifecycle.
+// Frontend uses this on mount to sync state — session:state events emitted
+// during Startup would otherwise be lost before the listener attaches.
+func (a *App) GetSessionState() SessionStatePayload {
+	a.mu.RLock()
+	st := a.sessionState
+	attempt := a.reconnectAttempt
+	a.mu.RUnlock()
+	return SessionStatePayload{
+		State:       st,
+		Attempt:     attempt,
+		MaxAttempts: len(reconnectBackoff),
+	}
 }
 
 // GetCurrentTrack returns the currently-playing track, or nil if nothing
@@ -381,8 +489,14 @@ func (a *App) deviceID() string {
 }
 
 // handleLibrespotEvent forwards FFI events from the Rust side to the
-// frontend on the connect:* channel. Payload is the JSON string the Rust
-// emitter built — frontend parses by event name.
+// frontend on the connect:* channel and drives the session lifecycle
+// state machine. Payload is the JSON string the Rust emitter built —
+// frontend parses by event name.
+//
+// PLAYBACK_ENDED fires when spirc_task completes — the canonical "session
+// dropped" signal (Spotify periodically closes the librespot WebSocket and
+// librespot 0.8 doesn't auto-reconnect). When signed in and not in a
+// user-initiated signout, we schedule a backoff-driven reconnect.
 func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	var name string
 	switch eventType {
@@ -396,18 +510,89 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// avoids the spurious 400 librespot::spirc would emit when handed
 		// a transfer-without-context).
 		go a.resolveAriaDeviceID()
+		a.resetReconnect()
+		a.setSessionState(SessionConnected, 0, 0)
 	case librespot.EventCredentialsReceived:
 		name = "connect:credentials"
 	case librespot.EventPlaybackStarted:
 		name = "connect:playing"
 	case librespot.EventPlaybackEnded:
 		name = "connect:ended"
+		a.scheduleReconnect()
 	case librespot.EventError:
 		name = "connect:error"
+		a.scheduleReconnect()
 	default:
 		log.Printf("aria: unknown librespot event type=%d payload=%s", eventType, payload)
 		return
 	}
 	log.Printf("librespot event: %s payload=%s", name, payload)
 	a.wailsApp.Event.Emit(name, payload)
+}
+
+// === session lifecycle helpers ===
+
+// setSessionState mutates sessionState and broadcasts session:state to
+// the frontend. attempt + nextRetryInMs are populated for reconnecting.
+func (a *App) setSessionState(state SessionLifecycle, attempt int, nextRetryInMs int64) {
+	a.mu.Lock()
+	a.sessionState = state
+	a.mu.Unlock()
+	a.wailsApp.Event.Emit("session:state", SessionStatePayload{
+		State:         state,
+		Attempt:       attempt,
+		MaxAttempts:   len(reconnectBackoff),
+		NextRetryInMs: nextRetryInMs,
+	})
+}
+
+// resetReconnect bumps the reconnect generation (so any in-flight backoff
+// goroutine no-ops) and clears the attempt counter.
+func (a *App) resetReconnect() {
+	a.mu.Lock()
+	a.reconnectGen++
+	a.reconnectAttempt = 0
+	a.mu.Unlock()
+}
+
+// scheduleReconnect handles a session-drop signal. No-op if signing out or
+// signed out. Otherwise transitions to reconnecting and arms a timer for
+// the next backoff slot; falls through to disconnected once the schedule
+// is exhausted.
+func (a *App) scheduleReconnect() {
+	if a.librespot == nil {
+		return
+	}
+	a.mu.Lock()
+	if a.signingOut || !a.auth.IsSignedIn() {
+		a.mu.Unlock()
+		return
+	}
+	attempt := a.reconnectAttempt
+	a.reconnectAttempt++
+	gen := a.reconnectGen
+	a.mu.Unlock()
+
+	if attempt >= len(reconnectBackoff) {
+		a.setSessionState(SessionDisconnected, attempt, 0)
+		return
+	}
+	delay := reconnectBackoff[attempt]
+	a.setSessionState(SessionReconnecting, attempt+1, delay.Milliseconds())
+	log.Printf("aria: reconnect attempt %d/%d in %s", attempt+1, len(reconnectBackoff), delay)
+
+	go func() {
+		select {
+		case <-a.ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		a.mu.RLock()
+		stale := a.reconnectGen != gen || a.signingOut || !a.auth.IsSignedIn()
+		a.mu.RUnlock()
+		if stale {
+			return
+		}
+		a.startSessionAsync()
+	}()
 }

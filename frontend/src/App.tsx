@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { LogIn, Music } from "lucide-react";
 import * as backend from "./lib/backend";
+import { ConnectionBanner } from "./components/ConnectionBanner";
 import { NowPlayingBar } from "./components/NowPlayingBar";
 import { QueuePanel } from "./components/QueuePanel";
 import { Sidebar } from "./components/Sidebar";
@@ -10,33 +11,38 @@ import { useToast } from "./components/Toast";
 import { LibraryPage } from "./pages/LibraryPage";
 import { SearchPage } from "./pages/SearchPage";
 import type { PlaybackState, RepeatState } from "./types/spotify";
-import type { ConnectState, Page } from "./types/ui";
+import type { Page, SessionStatePayload } from "./types/ui";
 
 export default function App() {
   const [version, setVersion] = useState<string>("…");
   const [signedIn, setSignedIn] = useState(false);
-  const [connectState, setConnectState] = useState<ConnectState>("idle");
+  const [session, setSession] = useState<SessionStatePayload | null>(null);
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [busy, setBusy] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState<Page>("library");
   const mainRef = useRef<HTMLElement | null>(null);
   const toast = useToast();
+  const sessionRef = useRef<SessionStatePayload | null>(null);
+  sessionRef.current = session;
 
   useEffect(() => {
     backend.GetVersion().then(setVersion).catch(() => setVersion("?"));
     backend.IsSignedIn().then(setSignedIn).catch(() => {});
+    backend.GetSessionState().then(setSession).catch(() => {});
 
     const handlers: Array<() => void> = [
       Events.On("playback:state", (ev) => {
         setPlayback(ev.data as PlaybackState | null);
       }),
-      Events.On("connect:credentials", () => setConnectState("credentials")),
-      Events.On("connect:connected", () => setConnectState("connected")),
-      Events.On("connect:playing", () => setConnectState("playing")),
-      Events.On("connect:ended", () => setConnectState("ended")),
+      Events.On("session:state", (ev) => {
+        setSession(ev.data as SessionStatePayload);
+      }),
       Events.On("connect:error", (ev) => {
-        setConnectState("error");
+        // Surface auth/startup errors once. Backoff retries themselves are
+        // expressed via the banner, not toasts (would spam during outage).
+        const cur = sessionRef.current?.state;
+        if (cur === "reconnecting" || cur === "disconnected") return;
         toast.push(String(ev.data ?? "connect error"));
       }),
     ];
@@ -68,6 +74,10 @@ export default function App() {
       // toggle clicks). The next emitLoop tick reconciles the UI —
       // suppress the toast.
       if (msg.includes("403") && msg.includes("Restriction violated")) return;
+      // Session unhealthy: the banner already tells the user the device
+      // isn't reachable. Transport errors during that window are noise.
+      const sess = sessionRef.current?.state;
+      if (sess === "reconnecting" || sess === "disconnected") return;
       toast.push(msg);
     }
   };
@@ -82,8 +92,12 @@ export default function App() {
     run(async () => {
       await backend.SignOut();
       setSignedIn(false);
-      setConnectState("idle");
       setPlayback(null);
+    });
+
+  const handleRetryConnect = () =>
+    run(async () => {
+      await backend.RetryConnect();
     });
 
   // Transport actions optimistically mutate local playback state so the UI
@@ -188,31 +202,40 @@ export default function App() {
           onToggleQueue={() => setQueueOpen((v) => !v)}
           queueOpen={queueOpen}
           signedIn={signedIn}
-          connectState={connectState}
+          sessionState={session?.state ?? "idle"}
           busy={busy}
           onSignIn={handleSignIn}
           onSignOut={handleSignOut}
         />
 
-        <main ref={mainRef} className="flex-1 min-w-0 overflow-y-auto">
-          {!signedIn ? (
-            <SignInPrompt onSignIn={handleSignIn} busy={busy} />
-          ) : currentPage === "library" ? (
-            <LibraryPage
-              scrollRoot={mainRef}
-              currentTrackUri={playback?.item?.uri}
-              onPlay={handlePlayTrack}
-              onAddToQueue={handleAddToQueue}
-            />
-          ) : (
-            <SearchPage
-              currentTrackUri={playback?.item?.uri}
-              onPlayTrack={handlePlayTrack}
-              onPlayContext={handlePlayContext}
-              onAddToQueue={handleAddToQueue}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {signedIn && (
+            <ConnectionBanner
+              session={session}
+              onRetry={handleRetryConnect}
+              busy={busy}
             />
           )}
-        </main>
+          <main ref={mainRef} className="flex-1 min-h-0 overflow-y-auto">
+            {!signedIn ? (
+              <SignInPrompt onSignIn={handleSignIn} busy={busy} />
+            ) : currentPage === "library" ? (
+              <LibraryPage
+                scrollRoot={mainRef}
+                currentTrackUri={playback?.item?.uri}
+                onPlay={handlePlayTrack}
+                onAddToQueue={handleAddToQueue}
+              />
+            ) : (
+              <SearchPage
+                currentTrackUri={playback?.item?.uri}
+                onPlayTrack={handlePlayTrack}
+                onPlayContext={handlePlayContext}
+                onAddToQueue={handleAddToQueue}
+              />
+            )}
+          </main>
+        </div>
 
         <QueuePanel open={queueOpen} onClose={() => setQueueOpen(false)} />
       </div>
