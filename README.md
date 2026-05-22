@@ -23,6 +23,10 @@
 - **FFI-first transport.** Pause, play, seek, next, previous, and volume go straight to librespot's Spirc command channel through a Rust FFI shim. The Spotify Web API is a fallback for when Aria isn't the active Connect device.
 - **Instant volume.** Local oto gain is applied *post-buffer*, so a slider drag is audible inside one frame. The Spotify-cloud volume stays pinned at 100% and only the local attenuation moves. librespot's SoftMixer normally leaves ~500ms of pre-buffered PCM playing at the old level; aria skips that.
 - **Synced lyrics.** Pulled from Spotify's `color-lyrics` spclient endpoint (the same source the official client uses) through librespot's client-token, then auto-scrolled in time with playback.
+
+  <p align="center">
+    <img src="docs/lyrics-demo.gif" alt="Lyrics overlay auto-scrolling in time with playback" width="700" />
+  </p>
 - **Right-click context menus.** Track rows get a full menu: Save / Remove from Liked Songs with a live ✓ checkmark, Add to queue, Go to artist (with a submenu when there are multiple), Go to album, Copy link to song. Album, artist, and playlist menus carry the same surface for follow toggles and share. Saved-state lives in a reactive `librarySet` cache, so labels flip the moment `/v1/me/tracks/contains` resolves instead of waiting for the user to close the menu and reopen it.
 - **Offline cache.** librespot's encrypted-audio chunk cache, with a configurable LRU cap exposed in Preferences and a size readout in the sidebar.
 - **Linux system integration.** An MPRIS service so media keys, the lockscreen, and the GNOME/KDE volume sliders all route into the same FFI transport path the in-app controls use.
