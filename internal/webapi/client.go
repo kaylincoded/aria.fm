@@ -132,6 +132,58 @@ func (c *Client) GetArtist(ctx context.Context, id string) (*types.Artist, error
 	return &a, nil
 }
 
+// GetArtists returns up to 50 artists in a single Web API call. The
+// batched form is what the frontend warm-queue funnels into to stay
+// under Spotify's per-app rate limit when eagerly prefetching every
+// artist referenced by visible tracks. ids longer than 50 returns an
+// error so callers must chunk upstream.
+func (c *Client) GetArtists(ctx context.Context, ids []string) ([]types.Artist, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if len(ids) > 50 {
+		return nil, fmt.Errorf("webapi: GetArtists: %d ids exceeds batch cap of 50", len(ids))
+	}
+	q := url.Values{}
+	q.Set("ids", strings.Join(ids, ","))
+	var resp struct {
+		Artists []types.Artist `json:"artists"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/artists?"+q.Encode(), nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Artists, nil
+}
+
+// GetAlbums returns up to 20 albums in a single Web API call. Spotify
+// caps this endpoint at 20 ids (lower than artists' 50 — albums have
+// inline track lists that bloat the response). The frontend warm-queue
+// chunks accordingly.
+func (c *Client) GetAlbums(ctx context.Context, ids []string) ([]types.Album, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if len(ids) > 20 {
+		return nil, fmt.Errorf("webapi: GetAlbums: %d ids exceeds batch cap of 20", len(ids))
+	}
+	q := url.Values{}
+	q.Set("ids", strings.Join(ids, ","))
+	var resp struct {
+		Albums []types.Album `json:"albums"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/albums?"+q.Encode(), nil, &resp); err != nil {
+		return nil, err
+	}
+	// Hydrate the embedded tracks on each album so the frontend doesn't
+	// re-derive Track.Album from the parent on the JS side.
+	for i := range resp.Albums {
+		if resp.Albums[i].Tracks != nil {
+			hydrateAlbumTracks(resp.Albums[i].Tracks.Items, &resp.Albums[i])
+		}
+	}
+	return resp.Albums, nil
+}
+
 // GetArtistTopTracks returns the artist's top ~10 tracks. market is the
 // ISO 3166-1 alpha-2 country code — required by the endpoint; the caller
 // should pass the signed-in user's country from /v1/me.

@@ -1,9 +1,11 @@
 import { useEffect } from "react";
 import { ListPlus, Play, Volume2 } from "lucide-react";
 import { fmtTime } from "../lib/format";
-import { prefetchAlbumCovers, useTrackArt } from "../lib/imageCache";
+import { warmAlbum, warmArtist } from "../lib/entityCache";
+import { hintAlbum, hintArtist } from "../lib/hints";
+import { useTrackArt } from "../lib/imageCache";
 import { useNav } from "../lib/nav";
-import type { Track } from "../types/spotify";
+import type { Album, Artist, Track } from "../types/spotify";
 
 interface Props {
   track: Track;
@@ -40,13 +42,21 @@ export function TrackRow({
   const images = track.album.images;
   const coverURL = images?.[images.length - 1]?.url;
   const cover = useTrackArt(coverURL);
-  // The row renders the smallest variant. AlbumPage hero uses the
-  // largest. Warm the high-res in the background so clicking the album
-  // link lands on the page with the cover already cached. Idle-deferred
-  // inside the helper.
+  // Eager prefetch on mount — any artist or album referenced from a
+  // visible row gets its full detail warmed into entityCache before the
+  // user can click. warmArtist also chains into imageCache so the hero
+  // blob exists by the time ArtistPage mounts (Track.artists carries no
+  // images field, so this is the only path that gets artist heroes
+  // cached without a direct ArtistPage visit). warmAlbum chains into
+  // the cover-variant prefetch.
+  //
+  // entityCache dedups by id, so 50 rows naming 20 unique artists +
+  // 30 unique albums = ~50 GetX calls total — paced naturally by HTTP/2
+  // multiplexing.
   useEffect(() => {
-    prefetchAlbumCovers(track.album);
-  }, [track.album]);
+    warmAlbum(track.album.id);
+    for (const a of track.artists) warmArtist(a.id);
+  }, [track.album.id, track.artists]);
 
   const size = dense ? "w-9 h-9" : "w-10 h-10";
   const titleColor = isPlaying ? "text-primary" : "text-foreground";
@@ -57,13 +67,17 @@ export function TrackRow({
     onAddToQueue?.(track.uri);
   };
   // stopPropagation keeps the row's onClick (play) from firing when the
-  // user is targeting an inline link instead of the row body.
-  const goArtist = (id: string) => (e: React.MouseEvent) => {
+  // user is targeting an inline link instead of the row body. hintX
+  // stashes the partial projection so the detail page's first paint
+  // shows real name/cover instead of skeleton.
+  const goArtist = (a: Artist) => (e: React.MouseEvent) => {
     e.stopPropagation();
-    nav.navigate({ kind: "artist", id });
+    hintArtist(a);
+    nav.navigate({ kind: "artist", id: a.id });
   };
   const goAlbum = (e: React.MouseEvent) => {
     e.stopPropagation();
+    hintAlbum(track.album as Album);
     nav.navigate({ kind: "album", id: track.album.id });
   };
 
@@ -110,7 +124,8 @@ export function TrackRow({
               <span key={a.id}>
                 {i > 0 && ", "}
                 <button
-                  onClick={goArtist(a.id)}
+                  onClick={goArtist(a)}
+                  onMouseEnter={() => warmArtist(a.id)}
                   className="hover:text-foreground hover:underline transition"
                 >
                   {a.name}
@@ -125,6 +140,7 @@ export function TrackRow({
         <div className="hidden md:block min-w-0 flex-1 truncate text-xs text-muted-foreground/80">
           <button
             onClick={goAlbum}
+            onMouseEnter={() => warmAlbum(track.album.id)}
             className="hover:text-foreground hover:underline transition truncate text-left max-w-full"
           >
             {track.album.name}

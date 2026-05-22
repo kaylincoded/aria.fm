@@ -1,0 +1,49 @@
+import type { Album, Artist } from "../types/spotify";
+
+// Hint cache — partial entity projections handed off from one page to
+// the next at nav time. Separate from entityCache (which holds *full*
+// detail-endpoint payloads) so we don't accidentally serve a partial
+// when the real shape is needed: cover art + name from a track embed is
+// enough to render the AlbumPage header, but tracks/genres/label have
+// to come from the real GetAlbum.
+//
+// Detail pages read peekX() during their useState lazy initializer,
+// then kick off the real fetch — by the time it resolves the hint has
+// been overwritten with the full entity. The user sees a populated
+// header on the first paint instead of a skeleton.
+
+const albumHints = new Map<string, Album>();
+const artistHints = new Map<string, Artist>();
+
+const ALBUM_CAP = 100;
+const ARTIST_CAP = 100;
+
+function trim<T>(map: Map<string, T>, cap: number) {
+  while (map.size > cap) {
+    const first = map.keys().next().value;
+    if (!first) break;
+    map.delete(first);
+  }
+}
+
+// hintAlbum stashes a partial Album projection (id + name + images +
+// artists at minimum) for the next AlbumPage mount. Callers should
+// invoke this synchronously *before* nav.navigate so the new page's
+// useState init can read it on the very first render.
+export function hintAlbum(album: Album): void {
+  albumHints.set(album.id, album);
+  trim(albumHints, ALBUM_CAP);
+}
+
+export function hintArtist(artist: Artist): void {
+  artistHints.set(artist.id, artist);
+  trim(artistHints, ARTIST_CAP);
+}
+
+export function peekAlbumHint(id: string): Album | undefined {
+  return albumHints.get(id);
+}
+
+export function peekArtistHint(id: string): Artist | undefined {
+  return artistHints.get(id);
+}

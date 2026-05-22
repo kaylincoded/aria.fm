@@ -145,6 +145,19 @@ export async function GetArtist(id: string): Promise<Artist> {
   return Call.ByName(`${APP}.GetArtist`, id);
 }
 
+// Batch up to 50 artist ids in one Spotify call. Used by the warm queue
+// to keep eager prefetching under the per-app rate limit. Returns a
+// parallel array (one Artist per id, in the same order).
+export async function GetArtists(ids: string[]): Promise<Artist[]> {
+  return Call.ByName(`${APP}.GetArtists`, ids);
+}
+
+// Batch up to 20 album ids. Cap is lower than artists' 50 because the
+// /v1/albums endpoint inlines the track list for each album.
+export async function GetAlbums(ids: string[]): Promise<Album[]> {
+  return Call.ByName(`${APP}.GetAlbums`, ids);
+}
+
 export async function GetArtistTopTracks(id: string): Promise<Track[]> {
   return Call.ByName(`${APP}.GetArtistTopTracks`, id);
 }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Play } from "lucide-react";
 import * as backend from "../lib/backend";
-import { getAlbumCached } from "../lib/entityCache";
+import { getAlbumCached, peekAlbum, warmArtist } from "../lib/entityCache";
+import { hintArtist, peekAlbumHint } from "../lib/hints";
 import { useNav } from "../lib/nav";
 import { useTrackArt } from "../lib/imageCache";
 import { EmptyState } from "../components/EmptyState";
@@ -22,8 +23,18 @@ const PAGE_SIZE = 50;
 export function AlbumPage({ id, currentTrackUri, onPlayInContext, onAddToQueue }: Props) {
   const nav = useNav();
   const toast = useToast();
-  const [album, setAlbum] = useState<Album | null>(null);
-  const [tracks, setTracks] = useState<Track[]>([]);
+  // Lazy init prefers the fully-resolved entity (warmed eagerly on
+  // TrackRow mount, usually already there before any click). Falls back
+  // to the partial hint stashed by the calling page, then to null.
+  const [album, setAlbum] = useState<Album | null>(
+    () => peekAlbum(id) ?? peekAlbumHint(id) ?? null,
+  );
+  // Tracks live in album.tracks.items once the value is resolved. Lazy
+  // init also pulls them from the peeked entity so the body lights up
+  // on first paint when the warm path is hot.
+  const [tracks, setTracks] = useState<Track[]>(
+    () => peekAlbum(id)?.tracks?.items ?? [],
+  );
   const [loading, setLoading] = useState(true);
   const [paging, setPaging] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +46,6 @@ export function AlbumPage({ id, currentTrackUri, onPlayInContext, onAddToQueue }
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    setAlbum(null);
     setTracks([]);
     setError(null);
     getAlbumCached(id)
@@ -84,23 +94,24 @@ export function AlbumPage({ id, currentTrackUri, onPlayInContext, onAddToQueue }
 
   const cover = useTrackArt(album?.images?.[0]?.url);
 
-  if (loading) {
-    return (
-      <div className="px-6 py-6">
-        <div className="flex gap-6 mb-8">
-          <div className="w-48 h-48 rounded bg-secondary animate-pulse flex-shrink-0" />
-          <div className="flex flex-col justify-end gap-3 flex-1 min-w-0">
-            <div className="h-3 w-20 bg-secondary/60 rounded animate-pulse" />
-            <div className="h-8 w-2/3 bg-secondary rounded animate-pulse" />
-            <div className="h-3 w-1/3 bg-secondary/60 rounded animate-pulse" />
+  // Only show full skeleton when we have zero data — hint cache or
+  // entityCache should usually populate `album` on the first render.
+  if (!album) {
+    if (loading) {
+      return (
+        <div className="px-6 py-6">
+          <div className="flex gap-6 mb-8">
+            <div className="w-48 h-48 rounded bg-secondary animate-pulse flex-shrink-0" />
+            <div className="flex flex-col justify-end gap-3 flex-1 min-w-0">
+              <div className="h-3 w-20 bg-secondary/60 rounded animate-pulse" />
+              <div className="h-8 w-2/3 bg-secondary rounded animate-pulse" />
+              <div className="h-3 w-1/3 bg-secondary/60 rounded animate-pulse" />
+            </div>
           </div>
+          <SkeletonRows count={10} />
         </div>
-        <SkeletonRows count={10} />
-      </div>
-    );
-  }
-
-  if (error || !album) {
+      );
+    }
     return (
       <div className="px-6 py-6">
         <EmptyState
@@ -134,7 +145,11 @@ export function AlbumPage({ id, currentTrackUri, onPlayInContext, onAddToQueue }
               <span key={a.id}>
                 {i > 0 && ", "}
                 <button
-                  onClick={() => nav.navigate({ kind: "artist", id: a.id })}
+                  onClick={() => {
+                    hintArtist(a);
+                    nav.navigate({ kind: "artist", id: a.id });
+                  }}
+                  onMouseEnter={() => warmArtist(a.id)}
                   className="hover:text-foreground hover:underline transition"
                 >
                   {a.name}
@@ -164,6 +179,7 @@ export function AlbumPage({ id, currentTrackUri, onPlayInContext, onAddToQueue }
       </header>
 
       <div className="flex flex-col gap-0.5">
+        {tracks.length === 0 && loading && <SkeletonRows count={8} />}
         {tracks.map((t, i) => (
           <TrackRow
             key={`${t.uri}-${i}`}

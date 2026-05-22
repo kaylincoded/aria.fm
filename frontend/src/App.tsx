@@ -323,8 +323,54 @@ function AppContent({
           break;
       }
     };
+    // Mouse side-button (Mouse4 / back) → nav.back.
+    //
+    // WebKitGTK in this Wails3 build doesn't expose the real button
+    // code on non-primary presses (everything reports button=0), and
+    // it intermittently swallows the mouseup / auxclick half of the
+    // sequence — only mousedown reliably fires. The signature for a
+    // side-button press is:
+    //
+    //   mousedown event with button=0 AND buttons=0
+    //
+    // Normal left clicks have buttons=1 (left held) on mousedown. So
+    // buttons=0 on mousedown uniquely identifies a non-primary press.
+    // auxclick is still wired as a redundant signal for the cases
+    // where the full event sequence does fire, deduped on the same
+    // tick via lastBackAt.
+    let lastBackAt = 0;
+    const fireBack = () => {
+      const now = Date.now();
+      if (now - lastBackAt < 250) return;
+      const ov = overlayRef.current;
+      if (
+        !navRef.current.canBack ||
+        ov.preferencesOpen ||
+        ov.lyricsOpen ||
+        ov.queueOpen
+      )
+        return;
+      lastBackAt = now;
+      navRef.current.back();
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button === 0 && e.buttons === 0) {
+        e.preventDefault();
+        fireBack();
+      }
+    };
+    const onAuxClick = (e: MouseEvent) => {
+      e.preventDefault();
+      fireBack();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("auxclick", onAuxClick);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("auxclick", onAuxClick);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signedIn]);
 

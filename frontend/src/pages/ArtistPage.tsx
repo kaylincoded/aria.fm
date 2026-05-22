@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import { Play } from "lucide-react";
 import * as backend from "../lib/backend";
-import { getArtistCached } from "../lib/entityCache";
+import {
+  getArtistCached,
+  peekArtist,
+  warmAlbum,
+} from "../lib/entityCache";
+import { hintAlbum, peekArtistHint } from "../lib/hints";
 import { useNav } from "../lib/nav";
 import { prefetchAlbumCovers, useTrackArt } from "../lib/imageCache";
 import { EmptyState } from "../components/EmptyState";
@@ -34,7 +39,13 @@ export function ArtistPage({
 }: Props) {
   const nav = useNav();
   const toast = useToast();
-  const [artist, setArtist] = useState<Artist | null>(null);
+  // Lazy init prefers the fully-resolved entity (warmed on TrackRow
+  // mount, so it's usually already there before any click). Falls back
+  // to the partial hint stashed by the calling page, then to null
+  // (which shows skeleton).
+  const [artist, setArtist] = useState<Artist | null>(
+    () => peekArtist(id) ?? peekArtistHint(id) ?? null,
+  );
   const [topTracks, setTopTracks] = useState<Track[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,7 +58,6 @@ export function ArtistPage({
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    setArtist(null);
     setTopTracks([]);
     setAlbums([]);
     setError(null);
@@ -86,20 +96,19 @@ export function ArtistPage({
 
   const hero = useTrackArt(artist?.images?.[0]?.url);
 
-  if (loading) {
-    return (
-      <div>
-        <div className="h-64 bg-secondary animate-pulse" />
-        <div className="px-6 py-6">
-          <div className="h-3 w-32 bg-secondary/60 rounded animate-pulse mb-3" />
-          <div className="h-6 w-48 bg-secondary rounded animate-pulse mb-6" />
-          <SkeletonRows count={5} />
+  if (!artist) {
+    if (loading) {
+      return (
+        <div>
+          <div className="h-64 bg-secondary animate-pulse" />
+          <div className="px-6 py-6">
+            <div className="h-3 w-32 bg-secondary/60 rounded animate-pulse mb-3" />
+            <div className="h-6 w-48 bg-secondary rounded animate-pulse mb-6" />
+            <SkeletonRows count={5} />
+          </div>
         </div>
-      </div>
-    );
-  }
-
-  if (error || !artist) {
+      );
+    }
     return (
       <div className="px-6 py-6">
         <EmptyState
@@ -124,6 +133,11 @@ export function ArtistPage({
   return (
     <div>
       <header className="relative h-80 overflow-hidden">
+        {/* Pulsing backdrop while the hero loads — covers the gap when
+            only the hint Artist (no images) populated the header. */}
+        {!hero && (
+          <div className="absolute inset-0 bg-secondary/40 animate-pulse" />
+        )}
         {hero && (
           <img
             src={hero}
@@ -146,7 +160,19 @@ export function ArtistPage({
             <h1 className="text-5xl font-light leading-tight tracking-tight mt-1">
               {artist.name}
             </h1>
-            <p className="text-xs text-muted-foreground/80 mt-2 tabular-nums">
+            {/* Followers + genres come from the full GetArtist response,
+                but the line is always rendered so the title block
+                doesn't shrink upward when data lands. While the partial
+                hint is on screen (no followers field yet), the content
+                is `invisible` — takes the same space, no misleading
+                "0 followers" text. */}
+            <p
+              className={`text-xs mt-2 tabular-nums ${
+                artist.followers !== undefined
+                  ? "text-muted-foreground/80"
+                  : "invisible"
+              }`}
+            >
               {fmtFollowers(followerCount)} followers
               {artist.genres && artist.genres.length > 0 && (
                 <> · {artist.genres.slice(0, 3).join(", ")}</>
@@ -197,7 +223,10 @@ export function ArtistPage({
           <AlbumSection
             title="Albums"
             albums={groups.albums}
-            onClick={(albumId) => nav.navigate({ kind: "album", id: albumId })}
+            onAlbumClick={(a) => {
+              hintAlbum(a);
+              nav.navigate({ kind: "album", id: a.id });
+            }}
             onPlay={(albumUri) => onPlayInContext(albumUri)}
           />
         )}
@@ -205,7 +234,10 @@ export function ArtistPage({
           <AlbumSection
             title="Singles & EPs"
             albums={groups.singles}
-            onClick={(albumId) => nav.navigate({ kind: "album", id: albumId })}
+            onAlbumClick={(a) => {
+              hintAlbum(a);
+              nav.navigate({ kind: "album", id: a.id });
+            }}
             onPlay={(albumUri) => onPlayInContext(albumUri)}
           />
         )}
@@ -213,7 +245,10 @@ export function ArtistPage({
           <AlbumSection
             title="Compilations"
             albums={groups.compilations}
-            onClick={(albumId) => nav.navigate({ kind: "album", id: albumId })}
+            onAlbumClick={(a) => {
+              hintAlbum(a);
+              nav.navigate({ kind: "album", id: a.id });
+            }}
             onPlay={(albumUri) => onPlayInContext(albumUri)}
           />
         )}
@@ -225,12 +260,12 @@ export function ArtistPage({
 function AlbumSection({
   title,
   albums,
-  onClick,
+  onAlbumClick,
   onPlay,
 }: {
   title: string;
   albums: Album[];
-  onClick: (id: string) => void;
+  onAlbumClick: (album: Album) => void;
   onPlay: (uri: string) => void;
 }) {
   return (
@@ -241,7 +276,7 @@ function AlbumSection({
           <AlbumCard
             key={a.id}
             album={a}
-            onClick={() => onClick(a.id)}
+            onClick={() => onAlbumClick(a)}
             onPlay={() => onPlay(a.uri)}
           />
         ))}
@@ -271,6 +306,7 @@ function AlbumCard({
   return (
     <div
       onClick={onClick}
+      onMouseEnter={() => warmAlbum(album.id)}
       className="group cursor-pointer p-2 rounded hover:bg-secondary/40 transition"
     >
       <div className="relative aspect-square mb-2 rounded shadow-lg overflow-hidden bg-secondary">

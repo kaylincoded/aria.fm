@@ -941,6 +941,36 @@ func (a *App) GetArtist(id string) (*types.Artist, error) {
 	return a.api.GetArtist(a.ctx, id)
 }
 
+// GetArtists batches up to 50 artists into a single Spotify call —
+// what the frontend warm-queue uses to keep eager TrackRow prefetching
+// under Spotify's per-app rate limit.
+func (a *App) GetArtists(ids []string) ([]types.Artist, error) {
+	return a.api.GetArtists(a.ctx, ids)
+}
+
+// LogFrontend is a diagnostic shim that pipes frontend console output
+// to the wails3 dev terminal. The WebKitGTK build that ships with the
+// alpha doesn't expose DevTools via F12 / Ctrl+Shift+I in this
+// configuration, so when the user needs to see a console.warn/error
+// from a page, this is the only path. Remove or gate behind a dev
+// flag once an in-process inspector lands.
+func (a *App) LogFrontend(level, msg string) {
+	switch level {
+	case "error":
+		log.Printf("frontend ERROR: %s", msg)
+	case "warn":
+		log.Printf("frontend WARN: %s", msg)
+	default:
+		log.Printf("frontend %s: %s", level, msg)
+	}
+}
+
+// GetAlbums batches up to 20 albums (Spotify's per-call cap on this
+// endpoint).
+func (a *App) GetAlbums(ids []string) ([]types.Album, error) {
+	return a.api.GetAlbums(a.ctx, ids)
+}
+
 // GetArtistTopTracks returns the artist's top ~10 tracks in the
 // signed-in user's market. Country is looked up lazily on first call.
 func (a *App) GetArtistTopTracks(id string) ([]types.Track, error) {

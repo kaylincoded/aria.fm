@@ -2,7 +2,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { ToastProvider } from "./components/Toast";
+import { installDevLog } from "./lib/devlog";
 import "./globals.css";
+
+// Wire console.warn / console.error to also stream to the wails3 dev
+// terminal. WebKitGTK in this build doesn't open DevTools on F12 in
+// dev mode, so this is the only path to see frontend logs.
+installDevLog();
 
 // Track input mode globally so the focus-ring CSS only kicks in on real
 // keyboard navigation. Tab outside a text input → flag on. Any pointer

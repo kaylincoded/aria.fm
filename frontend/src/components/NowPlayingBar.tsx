@@ -14,9 +14,11 @@ import {
   Volume2,
 } from "lucide-react";
 import { fmtTime } from "../lib/format";
+import { warmAlbum, warmArtist } from "../lib/entityCache";
+import { hintAlbum, hintArtist } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
 import { useNav } from "../lib/nav";
-import type { PlaybackState, RepeatState } from "../types/spotify";
+import type { Album, PlaybackState, RepeatState } from "../types/spotify";
 
 interface Props {
   playback: PlaybackState | null;
@@ -161,7 +163,11 @@ export function NowPlayingBar({
       <div className="flex items-center gap-3 min-w-0 w-72">
         {cover ? (
           <button
-            onClick={() => nav.navigate({ kind: "album", id: track.album.id })}
+            onClick={() => {
+              hintAlbum(track.album as Album);
+              nav.navigate({ kind: "album", id: track.album.id });
+            }}
+            onMouseEnter={() => warmAlbum(track.album.id)}
             className="flex-shrink-0 rounded-sm overflow-hidden focus:outline-none focus:ring-2 focus:ring-primary/50"
             aria-label={`Go to album ${track.album.name}`}
             title={track.album.name}
@@ -182,7 +188,11 @@ export function NowPlayingBar({
               <span key={a.id}>
                 {i > 0 && ", "}
                 <button
-                  onClick={() => nav.navigate({ kind: "artist", id: a.id })}
+                  onClick={() => {
+                    hintArtist(a);
+                    nav.navigate({ kind: "artist", id: a.id });
+                  }}
+                  onMouseEnter={() => warmArtist(a.id)}
                   className="hover:text-foreground hover:underline transition"
                 >
                   {a.name}
