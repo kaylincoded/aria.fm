@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Search as SearchIcon } from "lucide-react";
+import { Disc3, Search as SearchIcon, SearchX } from "lucide-react";
 import * as backend from "../lib/backend";
+import { EmptyState } from "../components/EmptyState";
+import { SkeletonGrid, SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
+import { useToast } from "../components/Toast";
 import { useTrackArt } from "../lib/imageCache";
 import type {
   Album,
@@ -38,13 +41,12 @@ export function SearchPage({
   const [activeKind, setActiveKind] = useState<SearchKind>("track");
   const [results, setResults] = useState<SearchResults | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const reqIdRef = useRef(0);
+  const toast = useToast();
 
   useEffect(() => {
     if (query.trim().length < 2) {
       setResults(null);
-      setError(null);
       setLoading(false);
       return;
     }
@@ -52,7 +54,6 @@ export function SearchPage({
     const id = ++reqIdRef.current;
     const timer = window.setTimeout(async () => {
       setLoading(true);
-      setError(null);
       try {
         const r = await backend.Search(
           query.trim(),
@@ -63,7 +64,7 @@ export function SearchPage({
         if (id === reqIdRef.current) setResults(r);
       } catch (e) {
         if (id === reqIdRef.current) {
-          setError(e instanceof Error ? e.message : String(e));
+          toast.push(e instanceof Error ? e.message : String(e));
         }
       } finally {
         if (id === reqIdRef.current) setLoading(false);
@@ -71,7 +72,10 @@ export function SearchPage({
     }, DEBOUNCE_MS);
 
     return () => window.clearTimeout(timer);
-  }, [query]);
+  }, [query, toast]);
+
+  const trimmed = query.trim();
+  const showInitialSkeleton = trimmed.length >= 2 && loading && !results;
 
   return (
     <div className="px-6 py-6">
@@ -109,25 +113,25 @@ export function SearchPage({
         </nav>
       </header>
 
-      {error && (
-        <div className="mb-4 px-3 py-2 text-xs text-destructive bg-destructive/15 border border-destructive/30 rounded">
-          {error}
-        </div>
+      {!trimmed && (
+        <EmptyState
+          icon={<SearchIcon size={40} strokeWidth={1.25} />}
+          title="Search Spotify"
+          hint="Find tracks, albums, artists, or playlists. Results update as you type."
+        />
       )}
 
-      {!query.trim() && (
-        <p className="text-sm text-muted-foreground/60 italic">
-          Start typing to search your Spotify catalog.
-        </p>
-      )}
+      {showInitialSkeleton &&
+        (activeKind === "track" ? (
+          <SkeletonRows count={6} />
+        ) : (
+          <SkeletonGrid count={10} rounded={activeKind === "artist"} />
+        ))}
 
-      {loading && (
-        <p className="text-xs text-muted-foreground/80">Searching…</p>
-      )}
-
-      {results && !loading && (
+      {results && !showInitialSkeleton && (
         <SearchTab
           kind={activeKind}
+          query={trimmed}
           results={results}
           currentTrackUri={currentTrackUri}
           onPlayTrack={onPlayTrack}
@@ -141,6 +145,7 @@ export function SearchPage({
 
 function SearchTab({
   kind,
+  query,
   results,
   currentTrackUri,
   onPlayTrack,
@@ -148,6 +153,7 @@ function SearchTab({
   onAddToQueue,
 }: {
   kind: SearchKind;
+  query: string;
   results: SearchResults;
   currentTrackUri?: string;
   onPlayTrack: (uri: string) => void;
@@ -156,7 +162,7 @@ function SearchTab({
 }) {
   if (kind === "track") {
     const tracks = results.tracks?.items ?? [];
-    if (tracks.length === 0) return <Empty />;
+    if (tracks.length === 0) return <NoResults kind="tracks" query={query} />;
     return (
       <div className="flex flex-col gap-0.5">
         {tracks.map((t, i) => (
@@ -174,7 +180,7 @@ function SearchTab({
 
   if (kind === "album") {
     const items = results.albums?.items ?? [];
-    if (items.length === 0) return <Empty />;
+    if (items.length === 0) return <NoResults kind="albums" query={query} />;
     return (
       <Grid>
         {items.map((a) => (
@@ -186,7 +192,7 @@ function SearchTab({
 
   if (kind === "artist") {
     const items = results.artists?.items ?? [];
-    if (items.length === 0) return <Empty />;
+    if (items.length === 0) return <NoResults kind="artists" query={query} />;
     return (
       <Grid>
         {items.map((a) => (
@@ -197,7 +203,7 @@ function SearchTab({
   }
 
   const items = results.playlists?.items ?? [];
-  if (items.length === 0) return <Empty />;
+  if (items.length === 0) return <NoResults kind="playlists" query={query} />;
   return (
     <Grid>
       {items.map((p) => (
@@ -215,8 +221,14 @@ function Grid({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Empty() {
-  return <p className="text-sm text-muted-foreground/60 italic">No results.</p>;
+function NoResults({ kind, query }: { kind: string; query: string }) {
+  return (
+    <EmptyState
+      icon={<SearchX size={40} strokeWidth={1.25} />}
+      title={`No ${kind} for “${query}”`}
+      hint="Try a different spelling, or switch tabs to look in another category."
+    />
+  );
 }
 
 function AlbumCard({ album, onClick }: { album: Album; onClick: () => void }) {
@@ -225,13 +237,15 @@ function AlbumCard({ album, onClick }: { album: Album; onClick: () => void }) {
   const year = album.release_date?.slice(0, 4);
   return (
     <button onClick={onClick} className="group text-left">
-      <div className="aspect-square bg-secondary rounded overflow-hidden shadow-lg">
-        {cover && (
+      <div className="aspect-square bg-secondary rounded overflow-hidden shadow-lg flex items-center justify-center">
+        {cover ? (
           <img
             src={cover}
             alt={album.name}
             className="w-full h-full object-cover group-hover:scale-105 transition"
           />
+        ) : (
+          <Disc3 size={28} className="text-muted-foreground/40" strokeWidth={1.25} />
         )}
       </div>
       <div className="truncate text-sm mt-2 text-foreground">{album.name}</div>

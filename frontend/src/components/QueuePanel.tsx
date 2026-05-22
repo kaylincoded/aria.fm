@@ -3,7 +3,9 @@ import { Events } from "@wailsio/runtime";
 import { ListMusic, X } from "lucide-react";
 import * as backend from "../lib/backend";
 import type { Queue } from "../types/spotify";
+import { EmptyState } from "./EmptyState";
 import { TrackRow } from "./TrackRow";
+import { useToast } from "./Toast";
 
 interface Props {
   open: boolean;
@@ -19,7 +21,7 @@ interface Props {
 //      a current snapshot even if no track-change event has fired yet.
 export function QueuePanel({ open, onClose }: Props) {
   const [queue, setQueue] = useState<Queue | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
 
   useEffect(() => {
     const off = Events.On("queue:state", (ev) => {
@@ -30,14 +32,13 @@ export function QueuePanel({ open, onClose }: Props) {
 
   useEffect(() => {
     if (!open) return;
-    setError(null);
     backend
       .GetQueue()
       .then((q) => setQueue(q ?? null))
       .catch((e: unknown) =>
-        setError(e instanceof Error ? e.message : String(e)),
+        toast.push(e instanceof Error ? e.message : String(e)),
       );
-  }, [open]);
+  }, [open, toast]);
 
   if (!open) return null;
 
@@ -58,16 +59,12 @@ export function QueuePanel({ open, onClose }: Props) {
       </header>
 
       <div className="flex-1 overflow-y-auto px-4 py-3 text-sm">
-        {error && (
-          <div className="px-3 py-2 mb-3 text-xs text-destructive bg-destructive/15 border border-destructive/30 rounded">
-            {error}
-          </div>
-        )}
-
         {!queue ? (
-          <p className="text-xs text-muted-foreground/80 italic">
-            No active playback context.
-          </p>
+          <EmptyState
+            icon={<ListMusic size={32} strokeWidth={1.25} />}
+            title="Nothing playing"
+            hint="Start a track from your library or search and the queue will fill in here."
+          />
         ) : (
           <>
             {queue.currently_playing && (

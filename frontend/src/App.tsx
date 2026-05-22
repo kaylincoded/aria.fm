@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
+import { LogIn, Music } from "lucide-react";
 import * as backend from "./lib/backend";
 import { NowPlayingBar } from "./components/NowPlayingBar";
 import { QueuePanel } from "./components/QueuePanel";
 import { Sidebar } from "./components/Sidebar";
+import { EmptyState } from "./components/EmptyState";
+import { useToast } from "./components/Toast";
 import { LibraryPage } from "./pages/LibraryPage";
 import { SearchPage } from "./pages/SearchPage";
 import type { PlaybackState, RepeatState } from "./types/spotify";
@@ -15,10 +18,10 @@ export default function App() {
   const [connectState, setConnectState] = useState<ConnectState>("idle");
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState<Page>("library");
   const mainRef = useRef<HTMLElement | null>(null);
+  const toast = useToast();
 
   useEffect(() => {
     backend.GetVersion().then(setVersion).catch(() => setVersion("?"));
@@ -34,30 +37,28 @@ export default function App() {
       Events.On("connect:ended", () => setConnectState("ended")),
       Events.On("connect:error", (ev) => {
         setConnectState("error");
-        setError(String(ev.data ?? "connect error"));
+        toast.push(String(ev.data ?? "connect error"));
       }),
     ];
     return () => handlers.forEach((off) => off());
-  }, []);
+  }, [toast]);
 
-  // run() gates the UI with `busy` for slow flows (sign-in, sign-out,
-  // StartConnect). runQuiet() reports errors without disabling buttons —
-  // used for transport actions where a brief Web API roundtrip would
-  // otherwise flash every control on each click.
+  // run() gates the UI with `busy` for slow flows (sign-in, sign-out).
+  // runQuiet() reports errors via toast without disabling buttons — used
+  // for transport actions where a brief Web API roundtrip would otherwise
+  // flash every control on each click.
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
-    setError(null);
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      toast.push(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   };
 
   const runQuiet = async (fn: () => Promise<void>) => {
-    setError(null);
     try {
       await fn();
     } catch (e) {
@@ -67,7 +68,7 @@ export default function App() {
       // toggle clicks). The next emitLoop tick reconciles the UI —
       // suppress the toast.
       if (msg.includes("403") && msg.includes("Restriction violated")) return;
-      setError(msg);
+      toast.push(msg);
     }
   };
 
@@ -117,6 +118,66 @@ export default function App() {
   const handleAddToQueue = (uri: string) =>
     runQuiet(() => backend.AddToQueue(uri));
 
+  // Keyboard shortcuts. Reads latest playback via ref so the listener
+  // doesn't need to re-bind on every progress tick. Skips when focus is
+  // in an editable element so search input typing isn't hijacked.
+  const playbackRef = useRef(playback);
+  playbackRef.current = playback;
+
+  useEffect(() => {
+    if (!signedIn) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (
+        t &&
+        (t.tagName === "INPUT" ||
+          t.tagName === "TEXTAREA" ||
+          t.isContentEditable)
+      )
+        return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const pb = playbackRef.current;
+      switch (e.key) {
+        case " ": {
+          e.preventDefault();
+          const wasPlaying = pb?.is_playing ?? false;
+          setPlayback((p) => (p ? { ...p, is_playing: !wasPlaying } : p));
+          runQuiet(() => (wasPlaying ? backend.Pause() : backend.Resume()));
+          break;
+        }
+        case "ArrowLeft": {
+          if (!pb?.item) return;
+          e.preventDefault();
+          const next = Math.max(0, (pb.progress_ms ?? 0) - 5000);
+          handleSeek(next);
+          break;
+        }
+        case "ArrowRight": {
+          if (!pb?.item) return;
+          e.preventDefault();
+          const next = Math.min(
+            pb.item.duration_ms,
+            (pb.progress_ms ?? 0) + 5000,
+          );
+          handleSeek(next);
+          break;
+        }
+        case "n":
+        case "N":
+          handleNext();
+          break;
+        case "p":
+        case "P":
+          handlePrev();
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedIn]);
+
   return (
     <div className="h-screen bg-background text-foreground font-sans flex flex-col overflow-hidden">
       <div className="flex-1 flex min-h-0">
@@ -134,14 +195,8 @@ export default function App() {
         />
 
         <main ref={mainRef} className="flex-1 min-w-0 overflow-y-auto">
-          {error && (
-            <div className="m-4 px-3 py-2 text-xs text-destructive bg-destructive/15 border border-destructive/30 rounded">
-              {error}
-            </div>
-          )}
-
           {!signedIn ? (
-            <SignInPrompt />
+            <SignInPrompt onSignIn={handleSignIn} busy={busy} />
           ) : currentPage === "library" ? (
             <LibraryPage
               scrollRoot={mainRef}
@@ -177,11 +232,30 @@ export default function App() {
   );
 }
 
-function SignInPrompt() {
+function SignInPrompt({
+  onSignIn,
+  busy,
+}: {
+  onSignIn: () => void;
+  busy: boolean;
+}) {
   return (
-    <div className="h-full flex flex-col items-center justify-center text-muted-foreground/80 gap-2 p-8">
-      <p className="text-sm">Sign in to Spotify to continue.</p>
-      <p className="text-xs text-muted-foreground/40">Use the button in the sidebar.</p>
+    <div className="h-full flex items-center justify-center">
+      <EmptyState
+        icon={<Music size={48} strokeWidth={1.25} />}
+        title="Sign in to start listening"
+        hint="Aria connects to your Spotify account and acts as your active playback device. Premium required."
+        action={
+          <button
+            onClick={onSignIn}
+            disabled={busy}
+            className="flex items-center gap-2 px-4 py-2 text-sm bg-primary hover:bg-primary/90 text-primary-foreground disabled:opacity-40 rounded-md transition"
+          >
+            <LogIn size={14} />
+            Sign in with Spotify
+          </button>
+        }
+      />
     </div>
   );
 }

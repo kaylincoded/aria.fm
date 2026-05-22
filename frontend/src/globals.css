@@ -70,8 +70,10 @@ body {
   outline: none;
 }
 
+/* Outline corners follow the element's own border-radius in modern
+   browsers — don't override it here, or rounded-full / rounded-lg
+   elements get squared off on focus. */
 *:focus-visible {
   outline: 2px solid hsl(350 80% 60% / 0.6);
   outline-offset: 2px;
-  border-radius: 6px;
 }

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Heart } from "lucide-react";
 import * as backend from "../lib/backend";
+import { EmptyState } from "../components/EmptyState";
+import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
+import { useToast } from "../components/Toast";
 import type { SavedTrack } from "../types/spotify";
 
 interface Props {
@@ -16,7 +20,8 @@ export function LibraryPage({ scrollRoot, currentTrackUri, onPlay, onAddToQueue 
   const [items, setItems] = useState<SavedTrack[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const toast = useToast();
 
   // Refs let loadMore stay stable across renders (no items.length in deps,
   // which would re-create the function and re-fire the observer on every
@@ -38,12 +43,13 @@ export function LibraryPage({ scrollRoot, currentTrackUri, onPlay, onAddToQueue 
       setItems((prev) => [...prev, ...page.items]);
       setTotal(page.total);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      toast.push(e instanceof Error ? e.message : String(e));
     } finally {
       inFlightRef.current = false;
       setLoading(false);
+      setLoaded(true);
     }
-  }, []);
+  }, [toast]);
 
   useEffect(() => {
     loadMore();
@@ -63,6 +69,9 @@ export function LibraryPage({ scrollRoot, currentTrackUri, onPlay, onAddToQueue 
     return () => observer.disconnect();
   }, [loadMore, scrollRoot]);
 
+  const showInitialSkeleton = items.length === 0 && loading;
+  const showEmpty = items.length === 0 && loaded && !loading;
+
   return (
     <div className="px-6 py-6">
       <header className="mb-6">
@@ -74,30 +83,32 @@ export function LibraryPage({ scrollRoot, currentTrackUri, onPlay, onAddToQueue 
         )}
       </header>
 
-      {error && (
-        <div className="mb-4 px-3 py-2 text-xs text-destructive bg-destructive/15 border border-destructive/30 rounded">
-          {error}
+      {showInitialSkeleton && <SkeletonRows count={8} />}
+
+      {showEmpty && (
+        <EmptyState
+          icon={<Heart size={40} strokeWidth={1.25} />}
+          title="No saved tracks yet"
+          hint="Tap the heart on any track in Spotify and it'll show up here."
+        />
+      )}
+
+      {items.length > 0 && (
+        <div className="flex flex-col gap-0.5">
+          {items.map((it, i) => (
+            <TrackRow
+              key={`${it.track.uri}-${i}`}
+              track={it.track}
+              isPlaying={currentTrackUri === it.track.uri}
+              onPlay={onPlay}
+              onAddToQueue={onAddToQueue}
+            />
+          ))}
         </div>
       )}
 
-      {items.length === 0 && !loading && !error && (
-        <p className="text-sm text-muted-foreground/80">No saved tracks.</p>
-      )}
-
-      <div className="flex flex-col gap-0.5">
-        {items.map((it, i) => (
-          <TrackRow
-            key={`${it.track.uri}-${i}`}
-            track={it.track}
-            isPlaying={currentTrackUri === it.track.uri}
-            onPlay={onPlay}
-            onAddToQueue={onAddToQueue}
-          />
-        ))}
-      </div>
-
       <div ref={sentinelRef} className="h-8" />
-      {loading && (
+      {loading && items.length > 0 && (
         <p className="text-xs text-muted-foreground/80 text-center py-3">Loading…</p>
       )}
     </div>
