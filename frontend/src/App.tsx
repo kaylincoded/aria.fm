@@ -111,10 +111,14 @@ function AppContent({
         refreshCache();
       }),
       Events.On("connect:error", (ev) => {
-        // Surface auth/startup errors once. Backoff retries themselves are
-        // expressed via the banner, not toasts (would spam during outage).
+        // ConnectionBanner already conveys every transient state in the
+        // lifecycle (connecting / reconnecting / disconnected) — toasting
+        // those would double-report what the banner shows. Only surface a
+        // connect:error toast when the session is otherwise idle or
+        // connected, i.e. a genuinely unexpected emission rather than a
+        // first-attempt auth blip that the backoff loop is about to fix.
         const cur = sessionRef.current?.state;
-        if (cur === "reconnecting" || cur === "disconnected") return;
+        if (cur !== "idle" && cur !== "connected") return;
         toast.push(String(ev.data ?? "connect error"));
       }),
     ];
