@@ -19,7 +19,7 @@ export function TrackRow({ track, isPlaying, dense, onPlay, onAddToQueue }: Prop
   const cover = useTrackArt(coverURL);
 
   const size = dense ? "w-9 h-9" : "w-10 h-10";
-  const titleColor = isPlaying ? "text-emerald-400" : "text-neutral-100";
+  const titleColor = isPlaying ? "text-primary" : "text-foreground";
 
   const handlePlay = () => onPlay?.(track.uri);
   const handleAddToQueue = (e: React.MouseEvent) => {
@@ -29,8 +29,8 @@ export function TrackRow({ track, isPlaying, dense, onPlay, onAddToQueue }: Prop
 
   return (
     <div
-      className={`group flex items-center gap-3 px-2 py-1.5 rounded hover:bg-neutral-800/60 ${
-        isPlaying ? "bg-neutral-800/40" : ""
+      className={`group flex items-center gap-3 px-2 py-1.5 rounded hover:bg-secondary/60 ${
+        isPlaying ? "bg-secondary/40" : ""
       } ${onPlay ? "cursor-pointer" : ""}`}
       onClick={handlePlay}
     >
@@ -38,11 +38,11 @@ export function TrackRow({ track, isPlaying, dense, onPlay, onAddToQueue }: Prop
         {cover ? (
           <img src={cover} alt="" className={`${size} rounded-sm object-cover`} />
         ) : (
-          <div className={`${size} rounded-sm bg-neutral-800`} />
+          <div className={`${size} rounded-sm bg-secondary`} />
         )}
         {isPlaying ? (
           <div className="absolute inset-0 flex items-center justify-center bg-black/50 rounded-sm">
-            <Volume2 size={14} className="text-emerald-400" />
+            <Volume2 size={14} className="text-primary" />
           </div>
         ) : onPlay ? (
           <div className="absolute inset-0 flex items-center justify-center bg-black/60 rounded-sm opacity-0 group-hover:opacity-100 transition">
@@ -53,13 +53,13 @@ export function TrackRow({ track, isPlaying, dense, onPlay, onAddToQueue }: Prop
 
       <div className="min-w-0 flex-1">
         <div className={`truncate text-sm ${titleColor}`}>{track.name}</div>
-        <div className="truncate text-xs text-neutral-500">
+        <div className="truncate text-xs text-muted-foreground/80">
           {track.artists.map((a) => a.name).join(", ")}
         </div>
       </div>
 
       {!dense && (
-        <div className="hidden md:block min-w-0 flex-1 truncate text-xs text-neutral-500">
+        <div className="hidden md:block min-w-0 flex-1 truncate text-xs text-muted-foreground/80">
           {track.album.name}
         </div>
       )}
@@ -67,7 +67,7 @@ export function TrackRow({ track, isPlaying, dense, onPlay, onAddToQueue }: Prop
       {onAddToQueue && (
         <button
           onClick={handleAddToQueue}
-          className="p-1.5 text-neutral-500 hover:text-neutral-100 opacity-0 group-hover:opacity-100 transition"
+          className="p-1.5 text-muted-foreground/80 hover:text-foreground opacity-0 group-hover:opacity-100 transition"
           aria-label="Add to queue"
           title="Add to queue"
         >
@@ -75,7 +75,7 @@ export function TrackRow({ track, isPlaying, dense, onPlay, onAddToQueue }: Prop
         </button>
       )}
 
-      <span className="w-12 text-right text-xs text-neutral-500 tabular-nums font-mono">
+      <span className="w-12 text-right text-xs text-muted-foreground/80 tabular-nums font-mono">
         {fmtTime(track.duration_ms)}
       </span>
     </div>

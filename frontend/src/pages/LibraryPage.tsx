@@ -68,20 +68,20 @@ export function LibraryPage({ scrollRoot, currentTrackUri, onPlay, onAddToQueue 
       <header className="mb-6">
         <h1 className="text-2xl font-light">Liked Songs</h1>
         {total > 0 && (
-          <p className="text-xs text-neutral-500 mt-1 tabular-nums">
+          <p className="text-xs text-muted-foreground/80 mt-1 tabular-nums">
             {total.toLocaleString()} tracks
           </p>
         )}
       </header>
 
       {error && (
-        <div className="mb-4 px-3 py-2 text-xs text-red-300 bg-red-950/40 border border-red-900 rounded">
+        <div className="mb-4 px-3 py-2 text-xs text-destructive bg-destructive/15 border border-destructive/30 rounded">
           {error}
         </div>
       )}
 
       {items.length === 0 && !loading && !error && (
-        <p className="text-sm text-neutral-500">No saved tracks.</p>
+        <p className="text-sm text-muted-foreground/80">No saved tracks.</p>
       )}
 
       <div className="flex flex-col gap-0.5">
@@ -98,7 +98,7 @@ export function LibraryPage({ scrollRoot, currentTrackUri, onPlay, onAddToQueue 
 
       <div ref={sentinelRef} className="h-8" />
       {loading && (
-        <p className="text-xs text-neutral-500 text-center py-3">Loading…</p>
+        <p className="text-xs text-muted-foreground/80 text-center py-3">Loading…</p>
       )}
     </div>
   );

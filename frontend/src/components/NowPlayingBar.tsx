@@ -131,10 +131,10 @@ export function NowPlayingBar({
   };
 
   const accent = (on: boolean) =>
-    on ? "text-emerald-400 hover:text-emerald-300" : "text-neutral-400 hover:text-neutral-100";
+    on ? "text-primary hover:text-primary/90" : "text-muted-foreground hover:text-foreground";
 
   return (
-    <footer className="h-24 flex-shrink-0 bg-neutral-900 border-t border-neutral-800 flex items-center px-4 gap-4">
+    <footer className="h-24 flex-shrink-0 bg-card border-t border-border flex items-center px-4 gap-4">
       <div className="flex items-center gap-3 min-w-0 w-72">
         {cover ? (
           <img
@@ -143,11 +143,11 @@ export function NowPlayingBar({
             className="w-14 h-14 rounded-sm flex-shrink-0 shadow-lg"
           />
         ) : (
-          <div className="w-14 h-14 rounded-sm bg-neutral-800 flex-shrink-0" />
+          <div className="w-14 h-14 rounded-sm bg-secondary flex-shrink-0" />
         )}
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm text-neutral-100">{track.name}</div>
-          <div className="truncate text-xs text-neutral-500">
+          <div className="truncate text-sm text-foreground">{track.name}</div>
+          <div className="truncate text-xs text-muted-foreground/80">
             {track.artists.map((a) => a.name).join(", ")}
           </div>
         </div>
@@ -164,21 +164,21 @@ export function NowPlayingBar({
           </button>
           <button
             onClick={onPrev}
-            className="p-1 text-neutral-300 hover:text-white transition"
+            className="p-1 text-foreground/80 hover:text-foreground transition"
             aria-label="Previous"
           >
             <SkipBack size={18} />
           </button>
           <button
             onClick={onTogglePlayback}
-            className="p-2 bg-white hover:bg-neutral-200 text-black rounded-full transition"
+            className="p-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-full transition"
             aria-label={playback.is_playing ? "Pause" : "Resume"}
           >
             {playback.is_playing ? <PauseIcon size={16} /> : <Play size={16} />}
           </button>
           <button
             onClick={onNext}
-            className="p-1 text-neutral-300 hover:text-white transition"
+            className="p-1 text-foreground/80 hover:text-foreground transition"
             aria-label="Next"
           >
             <SkipForward size={18} />
@@ -192,7 +192,7 @@ export function NowPlayingBar({
           </button>
         </div>
 
-        <div className="flex items-center gap-2 w-full text-[10px] font-mono text-neutral-500">
+        <div className="flex items-center gap-2 w-full text-[10px] font-mono text-muted-foreground/80">
           <span className="w-10 text-right tabular-nums">{fmtTime(localProgress)}</span>
           <input
             type="range"
@@ -209,7 +209,7 @@ export function NowPlayingBar({
               }
             }}
             onWheel={wheelSeek}
-            className="flex-1 accent-emerald-400 h-1"
+            className="flex-1 accent-primary h-1"
             aria-label="Seek"
           />
           <span className="w-10 tabular-nums">{fmtTime(duration)}</span>
@@ -219,12 +219,12 @@ export function NowPlayingBar({
       <div className="flex items-center gap-2 w-56 justify-end">
         <button
           onClick={onToggleQueue}
-          className="p-1.5 text-neutral-400 hover:text-neutral-100 transition"
+          className="p-1.5 text-muted-foreground hover:text-foreground transition"
           aria-label="Toggle queue"
         >
           <ListMusic size={14} />
         </button>
-        <Volume2 size={14} className="text-neutral-400 flex-shrink-0" />
+        <Volume2 size={14} className="text-muted-foreground flex-shrink-0" />
         <input
           type="range"
           min={0}
@@ -232,7 +232,7 @@ export function NowPlayingBar({
           value={localVolume}
           onChange={(e) => handleVolume(Number(e.target.value))}
           onWheel={wheelVolume}
-          className="w-24 accent-neutral-300"
+          className="w-24 accent-foreground"
           aria-label="Volume"
         />
       </div>

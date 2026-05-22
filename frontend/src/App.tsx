@@ -112,11 +112,13 @@ export default function App() {
 
   const handlePlayTrack = (uri: string) =>
     runQuiet(() => backend.Play({ uris: [uri] }));
+  const handlePlayContext = (uri: string) =>
+    runQuiet(() => backend.Play({ context_uri: uri }));
   const handleAddToQueue = (uri: string) =>
     runQuiet(() => backend.AddToQueue(uri));
 
   return (
-    <div className="h-screen bg-neutral-950 text-neutral-100 font-sans flex flex-col overflow-hidden">
+    <div className="h-screen bg-background text-foreground font-sans flex flex-col overflow-hidden">
       <div className="flex-1 flex min-h-0">
         <Sidebar
           version={version}
@@ -133,7 +135,7 @@ export default function App() {
 
         <main ref={mainRef} className="flex-1 min-w-0 overflow-y-auto">
           {error && (
-            <div className="m-4 px-3 py-2 text-xs text-red-300 bg-red-950/40 border border-red-900 rounded">
+            <div className="m-4 px-3 py-2 text-xs text-destructive bg-destructive/15 border border-destructive/30 rounded">
               {error}
             </div>
           )}
@@ -148,7 +150,12 @@ export default function App() {
               onAddToQueue={handleAddToQueue}
             />
           ) : (
-            <SearchPage />
+            <SearchPage
+              currentTrackUri={playback?.item?.uri}
+              onPlayTrack={handlePlayTrack}
+              onPlayContext={handlePlayContext}
+              onAddToQueue={handleAddToQueue}
+            />
           )}
         </main>
 
@@ -172,9 +179,9 @@ export default function App() {
 
 function SignInPrompt() {
   return (
-    <div className="h-full flex flex-col items-center justify-center text-neutral-500 gap-2 p-8">
+    <div className="h-full flex flex-col items-center justify-center text-muted-foreground/80 gap-2 p-8">
       <p className="text-sm">Sign in to Spotify to continue.</p>
-      <p className="text-xs text-neutral-700">Use the button in the sidebar.</p>
+      <p className="text-xs text-muted-foreground/40">Use the button in the sidebar.</p>
     </div>
   );
 }

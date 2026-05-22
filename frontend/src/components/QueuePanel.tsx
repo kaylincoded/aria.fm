@@ -42,15 +42,15 @@ export function QueuePanel({ open, onClose }: Props) {
   if (!open) return null;
 
   return (
-    <aside className="fixed top-0 right-0 h-full w-80 bg-neutral-900 border-l border-neutral-800 shadow-2xl flex flex-col z-20">
-      <header className="flex items-center justify-between px-4 py-3 border-b border-neutral-800">
-        <div className="flex items-center gap-2 text-sm text-neutral-200">
+    <aside className="fixed top-0 right-0 h-full w-80 bg-card border-l border-border shadow-2xl flex flex-col z-20">
+      <header className="flex items-center justify-between px-4 py-3 border-b border-border">
+        <div className="flex items-center gap-2 text-sm text-foreground/90">
           <ListMusic size={14} />
           <span className="font-medium">Queue</span>
         </div>
         <button
           onClick={onClose}
-          className="p-1 text-neutral-500 hover:text-neutral-100 transition"
+          className="p-1 text-muted-foreground/80 hover:text-foreground transition"
           aria-label="Close queue"
         >
           <X size={16} />
@@ -59,20 +59,20 @@ export function QueuePanel({ open, onClose }: Props) {
 
       <div className="flex-1 overflow-y-auto px-4 py-3 text-sm">
         {error && (
-          <div className="px-3 py-2 mb-3 text-xs text-red-300 bg-red-950/40 border border-red-900 rounded">
+          <div className="px-3 py-2 mb-3 text-xs text-destructive bg-destructive/15 border border-destructive/30 rounded">
             {error}
           </div>
         )}
 
         {!queue ? (
-          <p className="text-xs text-neutral-500 italic">
+          <p className="text-xs text-muted-foreground/80 italic">
             No active playback context.
           </p>
         ) : (
           <>
             {queue.currently_playing && (
               <section className="mb-4">
-                <h3 className="text-[10px] uppercase tracking-widest text-neutral-500 mb-2">
+                <h3 className="text-[10px] uppercase tracking-widest text-muted-foreground/80 mb-2">
                   Now playing
                 </h3>
                 <TrackRow track={queue.currently_playing} isPlaying dense />
@@ -80,11 +80,11 @@ export function QueuePanel({ open, onClose }: Props) {
             )}
 
             <section>
-              <h3 className="text-[10px] uppercase tracking-widest text-neutral-500 mb-2">
+              <h3 className="text-[10px] uppercase tracking-widest text-muted-foreground/80 mb-2">
                 Next up ({queue.queue.length})
               </h3>
               {queue.queue.length === 0 ? (
-                <p className="text-xs text-neutral-600 italic">Queue is empty.</p>
+                <p className="text-xs text-muted-foreground/60 italic">Queue is empty.</p>
               ) : (
                 <ul className="space-y-0.5">
                   {queue.queue.map((t, i) => (

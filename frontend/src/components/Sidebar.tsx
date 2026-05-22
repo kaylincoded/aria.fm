@@ -27,10 +27,10 @@ export function Sidebar({
   onSignOut,
 }: Props) {
   return (
-    <aside className="w-56 flex-shrink-0 bg-neutral-900 border-r border-neutral-800 flex flex-col">
-      <div className="px-4 py-4 border-b border-neutral-800">
+    <aside className="w-56 flex-shrink-0 bg-card border-r border-border flex flex-col">
+      <div className="px-4 py-4 border-b border-border">
         <h1 className="text-xl font-light tracking-tight">aria.fm</h1>
-        <p className="text-[10px] uppercase tracking-widest text-neutral-600 mt-0.5">
+        <p className="text-[10px] uppercase tracking-widest text-muted-foreground/60 mt-0.5">
           v{version}
         </p>
       </div>
@@ -59,8 +59,8 @@ export function Sidebar({
         />
       </nav>
 
-      <div className="px-4 py-3 border-t border-neutral-800 flex flex-col gap-2">
-        <div className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-neutral-500 font-mono">
+      <div className="px-4 py-3 border-t border-border flex flex-col gap-2">
+        <div className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-muted-foreground/80 font-mono">
           <span>auth:{signedIn ? "ok" : "—"}</span>
           <span>·</span>
           <span className="truncate">{connectLabel(connectState)}</span>
@@ -69,7 +69,7 @@ export function Sidebar({
           <button
             onClick={onSignOut}
             disabled={busy}
-            className="flex items-center gap-1.5 text-xs text-neutral-500 hover:text-neutral-200 disabled:opacity-40 transition"
+            className="flex items-center gap-1.5 text-xs text-muted-foreground/80 hover:text-foreground/90 disabled:opacity-40 transition"
           >
             <LogOut size={12} />
             sign out
@@ -78,7 +78,7 @@ export function Sidebar({
           <button
             onClick={onSignIn}
             disabled={busy}
-            className="flex items-center justify-center gap-2 px-3 py-2 text-sm bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 rounded transition"
+            className="flex items-center justify-center gap-2 px-3 py-2 text-sm bg-primary hover:bg-primary/90 disabled:opacity-40 rounded transition"
           >
             <LogIn size={14} />
             Sign in
@@ -125,8 +125,8 @@ function NavButton({
       disabled={disabled}
       className={`flex items-center gap-2.5 px-3 py-1.5 rounded text-sm transition disabled:opacity-30 disabled:cursor-not-allowed ${
         active
-          ? "bg-neutral-800 text-white"
-          : "text-neutral-400 hover:bg-neutral-800/60 hover:text-neutral-100"
+          ? "bg-secondary text-foreground"
+          : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
       }`}
     >
       {icon}
