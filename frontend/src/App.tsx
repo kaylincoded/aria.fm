@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { LogIn, Music } from "lucide-react";
 import * as backend from "./lib/backend";
-import { recentContextMenuActivity } from "./lib/contextMenu";
 import { NavProvider, useNav } from "./lib/nav";
 import { BackBar } from "./components/BackBar";
 import { ConnectionBanner } from "./components/ConnectionBanner";
@@ -389,90 +388,17 @@ function AppContent({
           break;
       }
     };
-    // Mouse side-button (Mouse4 / back) → nav.back.
-    //
-    // WebKitGTK in this Wails3 build doesn't expose the real button
-    // code on non-primary presses (everything reports button=0), and
-    // it intermittently swallows the mouseup / auxclick half of the
-    // sequence — only mousedown reliably fires. The signature for a
-    // side-button press is:
-    //
-    //   mousedown event with button=0 AND buttons=0
-    //
-    // Normal left clicks have buttons=1 (left held) on mousedown. So
-    // buttons=0 on mousedown uniquely identifies a non-primary press.
-    // auxclick is still wired as a redundant signal for the cases
-    // where the full event sequence does fire, deduped on the same
-    // tick via lastBackAt.
-    //
-    // Right-clicks under WebKitGTK *also* match button=0,buttons=0 —
-    // there's no way to distinguish them from a side-button press at
-    // the mousedown level. To keep the right-click context menus from
-    // accidentally navigating, the back-nav fire is deferred by a few
-    // ticks and cancelled if a `contextmenu` event arrives in that
-    // window. Side-buttons don't trigger contextmenu in any sane
-    // configuration, so the signal is robust.
-    let lastBackAt = 0;
-    let pendingBackTimer: number | null = null;
-    const cancelPendingBack = () => {
-      if (pendingBackTimer != null) {
-        window.clearTimeout(pendingBackTimer);
-        pendingBackTimer = null;
-      }
-    };
-    const fireBack = () => {
-      const now = Date.now();
-      if (now - lastBackAt < 250) return;
-      const ov = overlayRef.current;
-      if (
-        !navRef.current.canBack ||
-        ov.preferencesOpen ||
-        ov.lyricsOpen ||
-        ov.queueOpen
-      )
-        return;
-      lastBackAt = now;
-      navRef.current.back();
-    };
-    const onMouseDown = (e: MouseEvent) => {
-      if (e.button === 0 && e.buttons === 0) {
-        e.preventDefault();
-        cancelPendingBack();
-        // Two cancel paths: (a) a synchronous contextmenu event arrives
-        // before the timer (the cheap case); (b) the timer elapses and
-        // we ask the ContextMenuProvider whether it just opened a menu
-        // (covers WebKitGTK builds where the window-level contextmenu
-        // event doesn't bubble reliably). 80ms gives the synthetic
-        // React onContextMenu handler enough headroom to run and
-        // record its timestamp before we check.
-        pendingBackTimer = window.setTimeout(() => {
-          pendingBackTimer = null;
-          if (recentContextMenuActivity()) return;
-          fireBack();
-        }, 80);
-      }
-    };
-    const onContextMenu = () => {
-      // Belt to the recentContextMenuActivity()-suspenders. Fires when
-      // the native contextmenu event does reach window (works in most
-      // builds); the timestamp check covers when it doesn't.
-      cancelPendingBack();
-    };
-    const onAuxClick = (e: MouseEvent) => {
-      e.preventDefault();
-      cancelPendingBack();
-      fireBack();
-    };
+    // Mouse-side-button → nav.back is intentionally NOT wired in this
+    // build. WebKitGTK + Wails3 alpha strips real button codes on
+    // non-primary mouse presses, so right-click and side-button both
+    // report button=0,buttons=0 on mousedown and there's no reliable
+    // way to distinguish them. The previous heuristic caught right-
+    // clicks too and navigated away whenever a context menu opened.
+    // BackBar's UI button + keyboard back stay; physical side-button
+    // can land again if a future WebKitGTK ships real button codes.
     window.addEventListener("keydown", onKey);
-    window.addEventListener("mousedown", onMouseDown);
-    window.addEventListener("contextmenu", onContextMenu, true);
-    window.addEventListener("auxclick", onAuxClick);
     return () => {
-      cancelPendingBack();
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("mousedown", onMouseDown);
-      window.removeEventListener("contextmenu", onContextMenu, true);
-      window.removeEventListener("auxclick", onAuxClick);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signedIn]);
