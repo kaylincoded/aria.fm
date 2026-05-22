@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Heart } from "lucide-react";
 import * as backend from "../lib/backend";
-import { preloadAsSaved } from "../lib/librarySet";
+import {
+  isSaved as libIsSaved,
+  preloadAsSaved,
+  subscribe as subscribeLibrary,
+} from "../lib/librarySet";
 import { EmptyState } from "../components/EmptyState";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
@@ -42,6 +46,12 @@ export function LibraryPage({
   const totalRef = useRef(0);
   const inFlightRef = useRef(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  // itemsRef shadows items[] so the librarySet subscriber below can
+  // diff the current list without re-binding when items changes.
+  const itemsRef = useRef<SavedTrack[]>([]);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   const loadMore = useCallback(async () => {
     if (inFlightRef.current) return;
@@ -74,6 +84,25 @@ export function LibraryPage({
   useEffect(() => {
     loadMore();
   }, [loadMore]);
+
+  // Drop rows from the visible list the moment librarySet emits that
+  // they've been unsaved (right-click → Remove from Liked Songs).
+  // Without this, the row stays in items[] until the user navigates
+  // away and back to force a re-fetch. Total counter is decremented
+  // by the same delta so the header stays in sync.
+  useEffect(() => {
+    return subscribeLibrary(() => {
+      const prev = itemsRef.current;
+      const filtered = prev.filter(
+        (it) => libIsSaved("track", it.track.id) !== false,
+      );
+      if (filtered.length === prev.length) return;
+      const removed = prev.length - filtered.length;
+      setItems(filtered);
+      totalRef.current = Math.max(0, totalRef.current - removed);
+      setTotal(totalRef.current);
+    });
+  }, []);
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
