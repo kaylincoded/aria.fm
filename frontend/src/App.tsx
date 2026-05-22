@@ -28,6 +28,14 @@ export default function App() {
   const toast = useToast();
   const sessionRef = useRef<SessionStatePayload | null>(null);
   sessionRef.current = session;
+  // Walltime of the most recent player:paused / player:playing event from
+  // librespot's PlayerEventChannel. emitLoop's Web API state can lag local
+  // librespot state by ~500ms after a transport click; while an FFI event
+  // is recent, the playback:state handler keeps is_playing from local
+  // state so the UI doesn't ricochet (aria.fm-4y6).
+  const lastPlayerEventRef = useRef<number>(0);
+  // ms — sized to cover one emitLoop tick (2s) plus Web API propagation.
+  const PLAYER_EVENT_AUTH_WINDOW_MS = 5000;
 
   useEffect(() => {
     backend.GetVersion().then(setVersion).catch(() => setVersion("?"));
@@ -41,7 +49,28 @@ export default function App() {
 
     const handlers: Array<() => void> = [
       Events.On("playback:state", (ev) => {
-        setPlayback(ev.data as PlaybackState | null);
+        const ps = ev.data as PlaybackState | null;
+        if (!ps) {
+          setPlayback(null);
+          return;
+        }
+        // If a librespot FFI player event arrived inside the auth window,
+        // its is_playing is the local truth; the Web API value may still
+        // be propagating. Preserve local is_playing and accept everything
+        // else (track, progress, device).
+        const recentFFI =
+          Date.now() - lastPlayerEventRef.current < PLAYER_EVENT_AUTH_WINDOW_MS;
+        setPlayback((prev) =>
+          recentFFI && prev ? { ...ps, is_playing: prev.is_playing } : ps,
+        );
+      }),
+      Events.On("player:paused", () => {
+        lastPlayerEventRef.current = Date.now();
+        setPlayback((p) => (p ? { ...p, is_playing: false } : p));
+      }),
+      Events.On("player:playing", () => {
+        lastPlayerEventRef.current = Date.now();
+        setPlayback((p) => (p ? { ...p, is_playing: true } : p));
       }),
       Events.On("session:state", (ev) => {
         setSession(ev.data as SessionStatePayload);

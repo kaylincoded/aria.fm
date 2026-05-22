@@ -671,6 +671,19 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		name = "connect:credentials"
 	case librespot.EventPlaybackStarted:
 		name = "connect:playing"
+	case librespot.EventPlayerPaused:
+		name = "player:paused"
+		// Drop ~100ms of pre-pause PCM sitting in oto's ring so the next
+		// resume doesn't replay the burst before librespot's fade-in
+		// (aria.fm-zh8). Resume() runs on EventPlayerPlaying below.
+		if a.audio != nil {
+			a.audio.Drain()
+		}
+	case librespot.EventPlayerPlaying:
+		name = "player:playing"
+		if a.audio != nil {
+			a.audio.Resume()
+		}
 	case librespot.EventPlaybackEnded:
 		name = "connect:ended"
 		a.mu.Lock()

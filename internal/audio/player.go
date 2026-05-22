@@ -94,6 +94,21 @@ func (p *Player) Pause() {
 	p.player.Pause()
 }
 
+// Drain clears oto's internal ring buffer and pauses the player. Aria
+// calls this on librespot's PlayerEvent::Paused so the next Resume starts
+// from fresh PCM rather than replaying ~100ms of pre-pause samples that
+// otherwise sit in the ring (aria.fm-zh8).
+//
+// io.Pipe is unbuffered so no separate pipe drain is needed; the only
+// stale audio lives in oto's internal queue, which Reset() flushes.
+//
+// oto/v3 Reset is tagged Deprecated as of 3.4.0 — kept as the lowest-risk
+// drain mechanic; if oto removes it, switch to close+recreate of the
+// underlying Player tied to the process-wide Context.
+func (p *Player) Drain() {
+	p.player.Reset()
+}
+
 // Resume restarts a paused player. No-op if already playing.
 func (p *Player) Resume() {
 	p.player.Play()

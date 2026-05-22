@@ -25,6 +25,12 @@ pub const LRS_EVENT_RESERVED_4: c_int = 4;
 pub const LRS_EVENT_SESSION_CONNECTED: c_int = 5;
 pub const LRS_EVENT_PLAYBACK_STARTED: c_int = 6;
 pub const LRS_EVENT_PLAYBACK_ENDED: c_int = 7;
+// Per-track pause/resume from librespot's PlayerEventChannel. Distinct
+// from PLAYBACK_STARTED/ENDED which mark spirc session lifetime.
+// Aria's audio layer uses these to drain oto's ring buffer on pause
+// so the next resume doesn't replay ~100ms of stale PCM (aria.fm-zh8).
+pub const LRS_EVENT_PLAYER_PAUSED: c_int = 8;
+pub const LRS_EVENT_PLAYER_PLAYING: c_int = 9;
 pub const LRS_EVENT_ERROR: c_int = 99;
 
 pub fn emit(event_type: c_int, payload_json: &str) {

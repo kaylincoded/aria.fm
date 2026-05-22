@@ -14,6 +14,8 @@ const (
 	EventSessionConnected    = 5
 	EventPlaybackStarted     = 6
 	EventPlaybackEnded       = 7
+	EventPlayerPaused        = 8
+	EventPlayerPlaying       = 9
 	EventError               = 99
 )
 
