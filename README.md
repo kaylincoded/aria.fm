@@ -1,8 +1,4 @@
-<h1 align="center">
-  <br>
-  aria.fm
-  <br>
-</h1>
+<h1 align="center">aria.fm</h1>
 
 <p align="center">
   <b>A native Spotify desktop client.</b> Go + Wails3 + librespot. Transport commands skip the Web API, so play/pause/seek round-trip in the tens of milliseconds.
