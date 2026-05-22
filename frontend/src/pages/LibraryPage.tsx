@@ -14,6 +14,12 @@ import type { SavedTrack } from "../types/spotify";
 
 interface Props {
   scrollRoot: React.RefObject<HTMLElement>;
+  // True when nav.current.kind === "library". LibraryPage stays
+  // mounted across navigation (display:none) to preserve scroll
+  // position + pagination, so we use this transition to know when
+  // to refetch the top of the list and pick up tracks the user has
+  // saved since they last visited.
+  visible: boolean;
   currentTrackUri?: string;
   isCurrentTrackPlaying?: boolean;
   pendingPlayUri?: string | null;
@@ -26,6 +32,7 @@ const PAGE_SIZE = 50;
 
 export function LibraryPage({
   scrollRoot,
+  visible,
   currentTrackUri,
   isCurrentTrackPlaying,
   pendingPlayUri,
@@ -84,6 +91,45 @@ export function LibraryPage({
   useEffect(() => {
     loadMore();
   }, [loadMore]);
+
+  // refreshTop pulls the first page of /v1/me/tracks and merges any
+  // ids we don't already have into the top of items[]. Used when the
+  // page becomes visible again — Spotify orders Liked Songs by
+  // date-saved-desc so anything the user saved while elsewhere in
+  // the app lives at offset 0..49. Errors are logged, not toasted —
+  // this runs in the background and shouldn't interrupt the user.
+  const refreshTop = useCallback(async () => {
+    try {
+      const page = await backend.GetSavedTracks(PAGE_SIZE, 0);
+      preloadAsSaved(
+        "track",
+        page.items.map((it) => it.track.id),
+      );
+      setItems((prev) => {
+        const existing = new Set(prev.map((it) => it.track.id));
+        const fresh = page.items.filter((it) => !existing.has(it.track.id));
+        if (fresh.length === 0) return prev;
+        return [...fresh, ...prev];
+      });
+      totalRef.current = page.total;
+      setTotal(page.total);
+    } catch (e) {
+      console.warn(
+        "LibraryPage refreshTop:",
+        e instanceof Error ? e.message : e,
+      );
+    }
+  }, []);
+
+  // When the Library tab becomes visible after being hidden (page
+  // stays mounted via display:none for scroll-position preservation),
+  // refetch the top page so freshly-saved tracks show up. Initial
+  // mount is covered by loadMore(); guard skips the duplicate fetch.
+  useEffect(() => {
+    if (!visible) return;
+    if (offsetRef.current === 0) return;
+    refreshTop();
+  }, [visible, refreshTop]);
 
   // Drop rows from the visible list the moment librarySet emits that
   // they've been unsaved (right-click → Remove from Liked Songs).

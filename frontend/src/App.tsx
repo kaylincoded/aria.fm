@@ -452,6 +452,7 @@ function AppContent({
                 >
                   <LibraryPage
                     scrollRoot={mainRef}
+                    visible={nav.current.kind === "library"}
                     currentTrackUri={playback?.item?.uri}
                     isCurrentTrackPlaying={playback?.is_playing ?? false}
                     pendingPlayUri={pendingPlayUri}
