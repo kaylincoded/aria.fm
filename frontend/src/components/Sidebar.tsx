@@ -76,7 +76,7 @@ export function Sidebar({
         <div className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-neutral-500 font-mono">
           <span>auth:{signedIn ? "ok" : "—"}</span>
           <span>·</span>
-          <span className="truncate">{connectState}</span>
+          <span className="truncate">{connectLabel(connectState)}</span>
         </div>
         {signedIn ? (
           <button
@@ -100,6 +100,25 @@ export function Sidebar({
       </div>
     </aside>
   );
+}
+
+function connectLabel(state: ConnectState): string {
+  switch (state) {
+    case "idle":
+      return "off";
+    case "advertising":
+      return "waiting";
+    case "paired":
+      return "paired";
+    case "connected":
+      return "ready";
+    case "playing":
+      return "active";
+    case "ended":
+      return "stopped";
+    case "error":
+      return "error";
+  }
 }
 
 function NavButton({

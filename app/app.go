@@ -351,5 +351,6 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		log.Printf("aria: unknown librespot event type=%d payload=%s", eventType, payload)
 		return
 	}
+	log.Printf("librespot event: %s payload=%s", name, payload)
 	a.wailsApp.Event.Emit(name, payload)
 }

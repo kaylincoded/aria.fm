@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
-import { Radio } from "lucide-react";
 import * as backend from "./lib/backend";
 import { NowPlayingBar } from "./components/NowPlayingBar";
 import { QueuePanel } from "./components/QueuePanel";
@@ -19,6 +18,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState<Page>("library");
+  const mainRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     backend.GetVersion().then(setVersion).catch(() => setVersion("?"));
@@ -114,6 +114,11 @@ export default function App() {
     runQuiet(() => backend.SetRepeat(state));
   };
 
+  const handlePlayTrack = (uri: string) =>
+    runQuiet(() => backend.Play({ uris: [uri] }));
+  const handleAddToQueue = (uri: string) =>
+    runQuiet(() => backend.AddToQueue(uri));
+
   return (
     <div className="h-screen bg-neutral-950 text-neutral-100 font-sans flex flex-col overflow-hidden">
       <div className="flex-1 flex min-h-0">
@@ -131,7 +136,7 @@ export default function App() {
           onStartConnect={handleStartConnect}
         />
 
-        <main className="flex-1 min-w-0 overflow-y-auto">
+        <main ref={mainRef} className="flex-1 min-w-0 overflow-y-auto">
           {error && (
             <div className="m-4 px-3 py-2 text-xs text-red-300 bg-red-950/40 border border-red-900 rounded">
               {error}
@@ -140,12 +145,13 @@ export default function App() {
 
           {!signedIn ? (
             <SignInPrompt />
-          ) : connectState === "idle" && !playback ? (
-            <ConnectPrompt />
-          ) : !playback ? (
-            <ConnectInstructions />
           ) : currentPage === "library" ? (
-            <LibraryPage />
+            <LibraryPage
+              scrollRoot={mainRef}
+              currentTrackUri={playback?.item?.uri}
+              onPlay={handlePlayTrack}
+              onAddToQueue={handleAddToQueue}
+            />
           ) : (
             <SearchPage />
           )}
@@ -174,27 +180,6 @@ function SignInPrompt() {
     <div className="h-full flex flex-col items-center justify-center text-neutral-500 gap-2 p-8">
       <p className="text-sm">Sign in to Spotify to continue.</p>
       <p className="text-xs text-neutral-700">Use the button in the sidebar.</p>
-    </div>
-  );
-}
-
-function ConnectPrompt() {
-  return (
-    <div className="h-full flex flex-col items-center justify-center text-neutral-500 gap-3 p-8">
-      <Radio size={28} className="text-neutral-700" />
-      <p className="text-sm">Start the Connect device to begin playback.</p>
-      <p className="text-xs text-neutral-700">Use the button in the sidebar.</p>
-    </div>
-  );
-}
-
-function ConnectInstructions() {
-  return (
-    <div className="h-full flex flex-col items-center justify-center text-neutral-500 gap-2 p-8 text-center">
-      <p className="text-sm max-w-xs">
-        Open Spotify, tap the Connect device picker, pick{" "}
-        <span className="text-neutral-300">Aria</span>, then play any track.
-      </p>
     </div>
   );
 }

@@ -1,13 +1,105 @@
-import { Library } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import * as backend from "../lib/backend";
+import { TrackRow } from "../components/TrackRow";
+import type { SavedTrack } from "../types/spotify";
 
-// Stub for M1.D.4 (aria.fm-y9t.4). Filled with saved tracks + infinite scroll
-// using TrackRow (M1.D.3).
-export function LibraryPage() {
+interface Props {
+  scrollRoot: React.RefObject<HTMLElement | null>;
+  currentTrackUri?: string;
+  onPlay: (uri: string) => void;
+  onAddToQueue: (uri: string) => void;
+}
+
+const PAGE_SIZE = 50;
+
+export function LibraryPage({ scrollRoot, currentTrackUri, onPlay, onAddToQueue }: Props) {
+  const [items, setItems] = useState<SavedTrack[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Refs let loadMore stay stable across renders (no items.length in deps,
+  // which would re-create the function and re-fire the observer on every
+  // page append).
+  const offsetRef = useRef(0);
+  const totalRef = useRef(0);
+  const inFlightRef = useRef(false);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  const loadMore = useCallback(async () => {
+    if (inFlightRef.current) return;
+    if (totalRef.current > 0 && offsetRef.current >= totalRef.current) return;
+    inFlightRef.current = true;
+    setLoading(true);
+    try {
+      const page = await backend.GetSavedTracks(PAGE_SIZE, offsetRef.current);
+      offsetRef.current += page.items.length;
+      totalRef.current = page.total;
+      setItems((prev) => [...prev, ...page.items]);
+      setTotal(page.total);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      inFlightRef.current = false;
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadMore();
+  }, [loadMore]);
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    const root = scrollRoot.current;
+    if (!sentinel) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting) loadMore();
+      },
+      { root, rootMargin: "500px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loadMore, scrollRoot]);
+
   return (
-    <div className="h-full flex flex-col items-center justify-center text-neutral-600 gap-3">
-      <Library size={32} />
-      <p className="text-sm">Library page</p>
-      <p className="text-xs text-neutral-700">M1.D.4 will land here.</p>
+    <div className="px-6 py-6">
+      <header className="mb-6">
+        <h1 className="text-2xl font-light">Liked Songs</h1>
+        {total > 0 && (
+          <p className="text-xs text-neutral-500 mt-1 tabular-nums">
+            {total.toLocaleString()} tracks
+          </p>
+        )}
+      </header>
+
+      {error && (
+        <div className="mb-4 px-3 py-2 text-xs text-red-300 bg-red-950/40 border border-red-900 rounded">
+          {error}
+        </div>
+      )}
+
+      {items.length === 0 && !loading && !error && (
+        <p className="text-sm text-neutral-500">No saved tracks.</p>
+      )}
+
+      <div className="flex flex-col gap-0.5">
+        {items.map((it, i) => (
+          <TrackRow
+            key={`${it.track.uri}-${i}`}
+            track={it.track}
+            isPlaying={currentTrackUri === it.track.uri}
+            onPlay={onPlay}
+            onAddToQueue={onAddToQueue}
+          />
+        ))}
+      </div>
+
+      <div ref={sentinelRef} className="h-8" />
+      {loading && (
+        <p className="text-xs text-neutral-500 text-center py-3">Loading…</p>
+      )}
     </div>
   );
 }
