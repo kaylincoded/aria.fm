@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { LogIn, Music } from "lucide-react";
 import * as backend from "./lib/backend";
+import { recentContextMenuActivity } from "./lib/contextMenu";
 import { NavProvider, useNav } from "./lib/nav";
 import { BackBar } from "./components/BackBar";
 import { ConnectionBanner } from "./components/ConnectionBanner";
@@ -437,15 +438,24 @@ function AppContent({
       if (e.button === 0 && e.buttons === 0) {
         e.preventDefault();
         cancelPendingBack();
+        // Two cancel paths: (a) a synchronous contextmenu event arrives
+        // before the timer (the cheap case); (b) the timer elapses and
+        // we ask the ContextMenuProvider whether it just opened a menu
+        // (covers WebKitGTK builds where the window-level contextmenu
+        // event doesn't bubble reliably). 80ms gives the synthetic
+        // React onContextMenu handler enough headroom to run and
+        // record its timestamp before we check.
         pendingBackTimer = window.setTimeout(() => {
           pendingBackTimer = null;
+          if (recentContextMenuActivity()) return;
           fireBack();
-        }, 40);
+        }, 80);
       }
     };
     const onContextMenu = () => {
-      // Right-click — cancel the pending back-nav scheduled by the
-      // preceding mousedown.
+      // Belt to the recentContextMenuActivity()-suspenders. Fires when
+      // the native contextmenu event does reach window (works in most
+      // builds); the timestamp check covers when it doesn't.
       cancelPendingBack();
     };
     const onAuxClick = (e: MouseEvent) => {

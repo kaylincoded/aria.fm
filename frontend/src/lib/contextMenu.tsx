@@ -59,6 +59,17 @@ interface ContextMenuCtx {
   close: () => void;
 }
 
+// Module-level timestamp of the most recent open(). Read by App.tsx's
+// side-button-back handler to suppress the back-nav when a right-click
+// just opened a context menu — WebKitGTK's native contextmenu event
+// doesn't bubble to a window-level listener reliably in this Wails3
+// alpha, so we use this side channel instead.
+let lastOpenedAt = 0;
+
+export function recentContextMenuActivity(withinMs = 250): boolean {
+  return Date.now() - lastOpenedAt < withinMs;
+}
+
 const Ctx = createContext<ContextMenuCtx | null>(null);
 
 export function useContextMenu(): ContextMenuCtx {
@@ -89,6 +100,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
         typeof source === "function" ? source : () => source;
       const initial = factory();
       if (initial.length === 0) return;
+      lastOpenedAt = Date.now();
       setState({ x: event.clientX, y: event.clientY, factory });
     },
     [],
