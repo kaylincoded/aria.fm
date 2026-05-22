@@ -29,18 +29,16 @@ use librespot_core::config::SessionConfig;
 use tokio::runtime::Runtime;
 
 use crate::callback_sink::{PCM_CB, PcmCb};
-use crate::events::{
-    EVENT_CB, EventCb, LRS_EVENT_INITIALIZED, LRS_EVENT_ZEROCONF_STARTED, emit, emit_error,
-    json_str,
-};
+use crate::events::{EVENT_CB, EventCb, LRS_EVENT_INITIALIZED, emit, emit_error};
 
 const FFI_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "\0");
 
 // Re-export event codes so they're visible to symbol-listers/tools that
 // dump the cdylib; the Go side hardcodes them too.
+#[allow(unused_imports)]
 pub use crate::events::{
     LRS_EVENT_CREDENTIALS_RECEIVED, LRS_EVENT_ERROR, LRS_EVENT_PLAYBACK_ENDED,
-    LRS_EVENT_PLAYBACK_STARTED, LRS_EVENT_SESSION_CONNECTED, LRS_EVENT_ZEROCONF_STOPPED,
+    LRS_EVENT_PLAYBACK_STARTED, LRS_EVENT_SESSION_CONNECTED,
 };
 
 // === Return codes ===
@@ -55,7 +53,7 @@ pub const LRS_ERR_ALREADY_RUNNING: c_int = 4;
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static SESSION_CONFIG: OnceLock<SessionConfig> = OnceLock::new();
-static DISCOVERY_RUNNING: Mutex<bool> = Mutex::new(false);
+static SESSION_RUNNING: Mutex<bool> = Mutex::new(false);
 
 // === Public ABI ===
 
@@ -112,35 +110,50 @@ pub extern "C" fn lrs_register_pcm_callback(cb: Option<PcmCb>) {
     *PCM_CB.lock().unwrap() = cb;
 }
 
-/// Start the Spotify Connect zeroconf advertiser. The given `name` is
-/// what shows up in the phone's Connect device picker. After the first
-/// pairing the playback chain (Session + Player + Spirc) comes up
-/// automatically; PCM frames are delivered to the callback registered
-/// via lrs_register_pcm_callback. If no PCM callback is registered the
-/// sink still paces librespot to wall-clock rate (so Spotify Connect
-/// doesn't track-skip) but the audio is discarded.
+/// Start the Spotify Connect session in CONTROLLER mode using the user's
+/// OAuth access token. Aria registers itself as `name` on the user's
+/// account and becomes the active playback device — no Zeroconf, no
+/// device-picker handshake. PCM frames are delivered to the callback
+/// registered via lrs_register_pcm_callback. If no PCM callback is
+/// registered the sink still paces librespot to wall-clock rate so
+/// Spotify Connect doesn't track-skip, but the audio is discarded.
 ///
-/// Non-blocking. Events drive the rest.
+/// Non-blocking. Events drive the rest:
+///   CREDENTIALS_RECEIVED → SESSION_CONNECTED → PLAYBACK_STARTED →
+///   (... session runs ...) → PLAYBACK_ENDED.
 ///
-/// Safety: `name` must be a valid NUL-terminated UTF-8 string for the
-/// duration of this call. Rust copies it before returning.
+/// The access token must carry scopes that allow librespot to
+/// authenticate against the Spotify Access Point. PKCE-issued tokens from
+/// the standard streaming / user-read-playback-state / user-modify
+/// scopes work.
+///
+/// Safety: `name` and `access_token` must be valid NUL-terminated UTF-8
+/// strings for the duration of this call. Rust copies them before
+/// returning.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lrs_zeroconf_start(name: *const c_char) -> c_int {
+pub unsafe extern "C" fn lrs_start_with_token(
+    name: *const c_char,
+    access_token: *const c_char,
+) -> c_int {
     let runtime = match RUNTIME.get() {
         Some(r) => r,
         None => return LRS_ERR_NOT_INITIALIZED,
     };
 
-    if name.is_null() {
+    if name.is_null() || access_token.is_null() {
         return LRS_ERR_INVALID_ARG;
     }
     let name_str = match unsafe { CStr::from_ptr(name) }.to_str() {
         Ok(s) => s.to_owned(),
         Err(_) => return LRS_ERR_INVALID_ARG,
     };
+    let token_str = match unsafe { CStr::from_ptr(access_token) }.to_str() {
+        Ok(s) => s.to_owned(),
+        Err(_) => return LRS_ERR_INVALID_ARG,
+    };
 
     {
-        let mut running = DISCOVERY_RUNNING.lock().unwrap();
+        let mut running = SESSION_RUNNING.lock().unwrap();
         if *running {
             return LRS_ERR_ALREADY_RUNNING;
         }
@@ -152,19 +165,14 @@ pub unsafe extern "C" fn lrs_zeroconf_start(name: *const c_char) -> c_int {
         None => return LRS_ERR_NOT_INITIALIZED,
     };
 
-    let name_for_task = name_str.clone();
     runtime.spawn(async move {
-        let result = playback::run_discovery_and_playback(name_for_task, cfg).await;
-        *DISCOVERY_RUNNING.lock().unwrap() = false;
+        let result = playback::run_with_token(name_str, cfg, token_str).await;
+        *SESSION_RUNNING.lock().unwrap() = false;
         if let Err(e) = result {
             log::error!("playback chain: {e}");
             emit_error(format!("{e}"));
         }
     });
 
-    emit(
-        LRS_EVENT_ZEROCONF_STARTED,
-        &json_str(&[("name", &name_str)]),
-    );
     LRS_OK
 }

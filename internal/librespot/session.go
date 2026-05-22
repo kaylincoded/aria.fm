@@ -93,11 +93,13 @@ func (s *Session) Init() error {
 	return nil
 }
 
-// StartZeroconf launches the Spotify Connect mDNS advertiser. Non-blocking
-// — credentials arrive via the registered event handler.
-func (s *Session) StartZeroconf(name string) error {
-	if code := s.r.zeroconfStart(name); code != ffiOK {
-		return fmt.Errorf("librespot.StartZeroconf(%q): %s", name, ffiErrorString(code))
+// StartWithToken launches the Spotify Connect session in controller mode
+// using the user's OAuth access token. Aria registers under `name` and
+// becomes the active playback device on the account — no Zeroconf, no
+// device-picker handshake. Non-blocking; events drive the rest.
+func (s *Session) StartWithToken(name, accessToken string) error {
+	if code := s.r.startWithToken(name, accessToken); code != ffiOK {
+		return fmt.Errorf("librespot.StartWithToken(%q): %s", name, ffiErrorString(code))
 	}
 	return nil
 }

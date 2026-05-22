@@ -1,4 +1,4 @@
-import { Library, ListMusic, LogIn, LogOut, Radio, Search } from "lucide-react";
+import { Library, ListMusic, LogIn, LogOut, Search } from "lucide-react";
 import type { ConnectState, Page } from "../types/ui";
 
 interface Props {
@@ -12,7 +12,6 @@ interface Props {
   busy: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
-  onStartConnect: () => void;
 }
 
 export function Sidebar({
@@ -26,7 +25,6 @@ export function Sidebar({
   busy,
   onSignIn,
   onSignOut,
-  onStartConnect,
 }: Props) {
   return (
     <aside className="w-56 flex-shrink-0 bg-neutral-900 border-r border-neutral-800 flex flex-col">
@@ -59,17 +57,6 @@ export function Sidebar({
           disabled={!signedIn}
           onClick={onToggleQueue}
         />
-
-        {signedIn && connectState === "idle" && (
-          <button
-            onClick={onStartConnect}
-            disabled={busy}
-            className="mt-3 mx-2 flex items-center justify-center gap-2 px-3 py-1.5 text-xs bg-blue-600 hover:bg-blue-500 disabled:opacity-40 rounded transition"
-          >
-            <Radio size={12} />
-            Start Connect
-          </button>
-        )}
       </nav>
 
       <div className="px-4 py-3 border-t border-neutral-800 flex flex-col gap-2">
@@ -106,10 +93,8 @@ function connectLabel(state: ConnectState): string {
   switch (state) {
     case "idle":
       return "off";
-    case "advertising":
-      return "waiting";
-    case "paired":
-      return "paired";
+    case "credentials":
+      return "starting";
     case "connected":
       return "ready";
     case "playing":

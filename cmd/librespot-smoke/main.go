@@ -1,17 +1,23 @@
-// Command librespot-smoke validates the path-C FFI end-to-end.
+// Command librespot-smoke validates the path-C FFI end-to-end in
+// controller mode.
 //
 // What it does:
 //  1. Locates and opens librespot-ffi/target/release/liblibrespot_ffi.so.
 //  2. Calls lrs_version through the FFI and prints the result.
 //  3. Registers Go event + PCM handlers.
 //  4. Calls lrs_init — expects EventInitialized.
-//  5. Calls lrs_zeroconf_start("Aria-dev") — expects EventZeroconfStarted.
+//  5. Calls lrs_start_with_token("Aria-dev", $ARIA_ACCESS_TOKEN) — expects
+//     EventCredentialsReceived → EventSessionConnected → EventPlaybackStarted.
 //  6. Blocks until Ctrl-C, logging events and per-second PCM throughput.
 //
-// Verification path: while it's running, open Spotify on your phone (same
-// LAN), look for "Aria-dev" in the Connect device picker, tap it, play a
-// track. Expect the PCM counter to settle at ~176400 B/s
-// (44100 Hz * 2ch * 2 B/sample).
+// Verification path: export ARIA_ACCESS_TOKEN (a fresh Spotify OAuth
+// access token with streaming + user-{read,modify}-playback-state scopes),
+// run the binary, then play any track from your Spotify account — Aria-dev
+// should be the active device. Expect the PCM counter to settle at
+// ~176400 B/s (44100 Hz * 2ch * 2 B/sample).
+//
+// Easiest way to get a token: run `cmd/auth-smoke` first; it prints the
+// access token after the OAuth flow.
 package main
 
 import (
@@ -36,6 +42,11 @@ const expectedBytesPerSec = 44100 * 2 * 2 // 176400
 func main() {
 	dumpPath := flag.String("dump", "", "optional file path to also dump PCM bytes to (for ffplay validation)")
 	flag.Parse()
+
+	token := os.Getenv("ARIA_ACCESS_TOKEN")
+	if token == "" {
+		log.Fatal("ARIA_ACCESS_TOKEN env var is required. Run cmd/auth-smoke to obtain one.")
+	}
 
 	s, err := librespot.Open()
 	if err != nil {
@@ -72,14 +83,14 @@ func main() {
 		log.Fatalf("Init: %v", err)
 	}
 
-	if err := s.StartZeroconf("Aria-dev"); err != nil {
-		log.Fatalf("StartZeroconf: %v", err)
+	if err := s.StartWithToken("Aria-dev", token); err != nil {
+		log.Fatalf("StartWithToken: %v", err)
 	}
 
 	fmt.Println()
-	fmt.Println("Now open Spotify and look for 'Aria-dev' in the Connect device picker.")
-	fmt.Println("Tap it — you should see CredentialsReceived → SessionConnected → PlaybackStarted.")
-	fmt.Printf("Then play any track. Throughput counter ticks every second; expect ~%d B/s.\n",
+	fmt.Println("Controller-mode session starting. Open Spotify on any device, pick a track,")
+	fmt.Println("and 'Aria-dev' should already be the active device (or transfer to it).")
+	fmt.Printf("PCM throughput counter ticks every second; expect ~%d B/s.\n",
 		expectedBytesPerSec)
 	if *dumpPath != "" {
 		fmt.Printf("Validate audio with:\n  ffplay -f s16le -ar 44100 -ac 2 %s\n", *dumpPath)
@@ -128,12 +139,8 @@ func eventName(t int) string {
 	switch t {
 	case librespot.EventInitialized:
 		return "Initialized"
-	case librespot.EventZeroconfStarted:
-		return "ZeroconfStarted"
 	case librespot.EventCredentialsReceived:
 		return "CredentialsReceived"
-	case librespot.EventZeroconfStopped:
-		return "ZeroconfStopped"
 	case librespot.EventSessionConnected:
 		return "SessionConnected"
 	case librespot.EventPlaybackStarted:

@@ -14,9 +14,14 @@ pub static EVENT_CB: Mutex<Option<EventCb>> = Mutex::new(None);
 // === Event codes ===
 
 pub const LRS_EVENT_INITIALIZED: c_int = 1;
-pub const LRS_EVENT_ZEROCONF_STARTED: c_int = 2;
+// Tags 2 and 4 (ZEROCONF_STARTED / STOPPED) were used by the old speaker-mode
+// scaffold. Slots reserved so future event tags don't collide with Go-side
+// constants still pinned to these numbers.
+#[allow(dead_code)]
+pub const LRS_EVENT_RESERVED_2: c_int = 2;
 pub const LRS_EVENT_CREDENTIALS_RECEIVED: c_int = 3;
-pub const LRS_EVENT_ZEROCONF_STOPPED: c_int = 4;
+#[allow(dead_code)]
+pub const LRS_EVENT_RESERVED_4: c_int = 4;
 pub const LRS_EVENT_SESSION_CONNECTED: c_int = 5;
 pub const LRS_EVENT_PLAYBACK_STARTED: c_int = 6;
 pub const LRS_EVENT_PLAYBACK_ENDED: c_int = 7;

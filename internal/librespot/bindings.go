@@ -6,11 +6,11 @@ import (
 
 // Event-type tags. Must match the LRS_EVENT_* constants in
 // librespot-ffi/src/events.rs — keep these two lists in sync.
+// Tags 2 and 4 were used by the old speaker-mode scaffold and remain
+// reserved to keep the numeric slots stable.
 const (
 	EventInitialized         = 1
-	EventZeroconfStarted     = 2
 	EventCredentialsReceived = 3
-	EventZeroconfStopped     = 4
 	EventSessionConnected    = 5
 	EventPlaybackStarted     = 6
 	EventPlaybackEnded       = 7
@@ -33,7 +33,7 @@ type raw struct {
 	init                  func() int32
 	registerEventCallback func(uintptr)
 	registerPCMCallback   func(uintptr)
-	zeroconfStart         func(name string) int32
+	startWithToken        func(name string, accessToken string) int32
 }
 
 func bind(handle uintptr) *raw {
@@ -42,7 +42,7 @@ func bind(handle uintptr) *raw {
 	purego.RegisterLibFunc(&r.init, handle, "lrs_init")
 	purego.RegisterLibFunc(&r.registerEventCallback, handle, "lrs_register_event_callback")
 	purego.RegisterLibFunc(&r.registerPCMCallback, handle, "lrs_register_pcm_callback")
-	purego.RegisterLibFunc(&r.zeroconfStart, handle, "lrs_zeroconf_start")
+	purego.RegisterLibFunc(&r.startWithToken, handle, "lrs_start_with_token")
 	return r
 }
 

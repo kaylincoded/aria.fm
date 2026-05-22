@@ -84,6 +84,30 @@ func (c *Client) GetPlaybackState(ctx context.Context) (*types.PlaybackState, er
 	return &ps, nil
 }
 
+// GetDevices returns the list of devices known to Spotify for this user
+// (any device that has registered against the account recently, including
+// Aria's own librespot session).
+func (c *Client) GetDevices(ctx context.Context) ([]types.Device, error) {
+	var resp struct {
+		Devices []types.Device `json:"devices"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/me/player/devices", nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Devices, nil
+}
+
+// TransferPlayback moves the active playback to the given device. If play
+// is true the device starts playing immediately; otherwise it just becomes
+// the target for subsequent control commands.
+func (c *Client) TransferPlayback(ctx context.Context, deviceID string, play bool) error {
+	body := map[string]any{
+		"device_ids": []string{deviceID},
+		"play":       play,
+	}
+	return c.do(ctx, http.MethodPut, "/v1/me/player", body, nil)
+}
+
 // GetCurrentlyPlaying returns the currently-playing track or (nil, nil) if
 // nothing is playing.
 func (c *Client) GetCurrentlyPlaying(ctx context.Context) (*types.Track, error) {

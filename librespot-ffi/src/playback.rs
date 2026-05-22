@@ -1,17 +1,17 @@
-//! Playback orchestration: take a `Credentials` yielded by Discovery
-//! and bring up a full Spotify Connect session — Session, Player wired
-//! to FileSink, Spirc event loop.
+//! Playback orchestration in controller mode: take an OAuth access token,
+//! build `Credentials::with_access_token`, and bring up a full Spotify
+//! Connect session (Session, Player wired to CallbackSink, Spirc event
+//! loop). Aria IS the playback device — no Zeroconf discovery, no device
+//! picker handshake.
 //!
-//! Single-session: once playback is running we ignore further Discovery
-//! credentials.
+//! Single-session by design.
 
 use std::sync::Arc;
 
-use futures_util::StreamExt;
 use librespot_connect::{ConnectConfig, Spirc};
+use librespot_core::authentication::Credentials;
 use librespot_core::config::DeviceType;
 use librespot_core::{Session, SessionConfig};
-use librespot_discovery::Discovery;
 use librespot_playback::audio_backend::Open;
 use librespot_playback::config::{AudioFormat, PlayerConfig};
 use librespot_playback::mixer::{Mixer, MixerConfig, softmixer::SoftMixer};
@@ -20,48 +20,29 @@ use librespot_playback::player::Player;
 use crate::callback_sink::CallbackSink;
 use crate::events::{
     self, LRS_EVENT_CREDENTIALS_RECEIVED, LRS_EVENT_PLAYBACK_ENDED, LRS_EVENT_PLAYBACK_STARTED,
-    LRS_EVENT_SESSION_CONNECTED, LRS_EVENT_ZEROCONF_STOPPED,
+    LRS_EVENT_SESSION_CONNECTED,
 };
 
 pub type DynErr = Box<dyn std::error::Error + Send + Sync>;
 
-/// Runs Discovery once, takes the first Credentials yielded, and hands
-/// off to `run_playback`. Subsequent Discovery yields are ignored.
-pub async fn run_discovery_and_playback(
+/// Controller-mode entrypoint. Builds credentials from the user's OAuth
+/// access token and hands off to `run_playback`. The token must carry the
+/// scopes librespot needs to authenticate against the Spotify AP (the
+/// PKCE OAuth flow in internal/auth grants these).
+pub async fn run_with_token(
     name: String,
     cfg: SessionConfig,
+    access_token: String,
 ) -> Result<(), DynErr> {
-    let mut discovery = Discovery::builder(cfg.device_id.clone(), cfg.client_id.clone())
-        .name(name.clone())
-        .device_type(DeviceType::Computer)
-        .launch()?;
-
-    let creds = loop {
-        match discovery.next().await {
-            Some(c) => break c,
-            None => return Err("discovery stream ended without credentials".into()),
-        }
-    };
-
-    let username = creds.username.clone().unwrap_or_default();
-    log::info!("discovery: credentials received for username={username}");
-    events::emit(
-        LRS_EVENT_CREDENTIALS_RECEIVED,
-        &events::json_str(&[("username", &username)]),
-    );
-
-    // Drop the discovery responder once we have credentials. Phone will
-    // talk to us via Spirc/AP from here on; no need to keep advertising.
-    discovery.shutdown().await;
-    events::emit(LRS_EVENT_ZEROCONF_STOPPED, "{}");
-
+    let creds = Credentials::with_access_token(access_token);
+    events::emit(LRS_EVENT_CREDENTIALS_RECEIVED, "{}");
     run_playback(name, cfg, creds).await
 }
 
 async fn run_playback(
     name: String,
     cfg: SessionConfig,
-    creds: librespot_discovery::Credentials,
+    creds: Credentials,
 ) -> Result<(), DynErr> {
     // Per librespot's main.rs: do NOT call session.connect() up-front —
     // Spirc::new(..., creds, ...) drives the AP authentication itself.

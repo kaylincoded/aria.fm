@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"sync"
 	"time"
@@ -77,6 +78,11 @@ func (a *App) Startup() {
 		if err := a.librespot.Init(); err != nil {
 			log.Printf("aria: librespot.Init: %v", err)
 		}
+		// If we already have a refresh token, kick off the playback session
+		// immediately. Aria-as-controller comes up without any user gesture.
+		if a.auth.IsSignedIn() {
+			go a.startSessionAsync()
+		}
 	}
 	go a.emitLoop()
 }
@@ -96,9 +102,35 @@ func (a *App) GetVersion() string {
 
 // SignIn drives the full OAuth PKCE flow. Blocks on the browser handshake;
 // frontend awaits the returned promise. Safe to call when already signed
-// in (replaces the token).
+// in (replaces the token). On success, kicks off the librespot playback
+// session in the background so Aria becomes the active Connect device
+// without any further user gesture.
 func (a *App) SignIn() error {
-	return a.auth.SignIn(a.ctx)
+	if err := a.auth.SignIn(a.ctx); err != nil {
+		return err
+	}
+	if a.librespot != nil {
+		go a.startSessionAsync()
+	}
+	return nil
+}
+
+// startSessionAsync grabs the OAuth access token and brings up the
+// controller-mode librespot session. Errors surface as connect:error
+// events via the FFI event handler. Safe to call multiple times — the
+// Rust side rejects re-entry with LRS_ERR_ALREADY_RUNNING which we log
+// and ignore.
+func (a *App) startSessionAsync() {
+	token, err := a.auth.GetAccessToken(a.ctx)
+	if err != nil {
+		log.Printf("aria: startSession: get access token: %v", err)
+		a.wailsApp.Event.Emit("connect:error", fmt.Sprintf("auth: %v", err))
+		return
+	}
+	if err := a.librespot.StartWithToken("Aria", token); err != nil {
+		log.Printf("aria: startSession: %v", err)
+		a.wailsApp.Event.Emit("connect:error", err.Error())
+	}
 }
 
 // SignOut clears the persisted refresh token from the OS keyring.
@@ -110,19 +142,6 @@ func (a *App) SignOut() error {
 // poll from the UI.
 func (a *App) IsSignedIn() bool {
 	return a.auth.IsSignedIn()
-}
-
-// StartConnect launches the Spotify Connect zeroconf advertiser. The name
-// is what shows up in the Spotify Connect device picker. Empty name
-// defaults to "Aria".
-func (a *App) StartConnect(name string) error {
-	if a.librespot == nil {
-		return errors.New("aria: librespot unavailable — cdylib failed to load")
-	}
-	if name == "" {
-		name = "Aria"
-	}
-	return a.librespot.StartZeroconf(name)
 }
 
 // GetCurrentTrack returns the currently-playing track, or nil if nothing
@@ -325,6 +344,40 @@ func (a *App) stateChanged(next *types.PlaybackState) bool {
 	return string(pb) != string(nb)
 }
 
+// transferPlaybackToAria finds Aria's librespot device on the user's
+// account and transfers active playback to it. librespot registers the
+// device with the Spotify AP shortly after SESSION_CONNECTED, but it can
+// take a moment to appear in /v1/me/player/devices — retry briefly.
+//
+// Once transfer succeeds Aria is the active device for the user's account
+// and subsequent Play/Pause/etc. without an explicit device_id flow to
+// the librespot session.
+func (a *App) transferPlaybackToAria() {
+	const (
+		attempts = 10
+		delay    = 300 * time.Millisecond
+	)
+	for i := 0; i < attempts; i++ {
+		time.Sleep(delay)
+		devices, err := a.api.GetDevices(a.ctx)
+		if err != nil {
+			log.Printf("transferPlaybackToAria: GetDevices: %v", err)
+			continue
+		}
+		for _, d := range devices {
+			if d.Name == "Aria" {
+				if err := a.api.TransferPlayback(a.ctx, d.ID, false); err != nil {
+					log.Printf("transferPlaybackToAria: TransferPlayback: %v", err)
+					return
+				}
+				log.Printf("transferPlaybackToAria: active device set to %q (%s)", d.Name, d.ID)
+				return
+			}
+		}
+	}
+	log.Printf("transferPlaybackToAria: Aria device not found after %d attempts", attempts)
+}
+
 // handleLibrespotEvent forwards FFI events from the Rust side to the
 // frontend on the connect:* channel. Payload is the JSON string the Rust
 // emitter built — frontend parses by event name.
@@ -333,14 +386,15 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	switch eventType {
 	case librespot.EventInitialized:
 		name = "connect:initialized"
-	case librespot.EventZeroconfStarted:
-		name = "connect:advertising"
-	case librespot.EventZeroconfStopped:
-		name = "connect:advertising-stopped"
-	case librespot.EventCredentialsReceived:
-		name = "connect:credentials"
 	case librespot.EventSessionConnected:
 		name = "connect:connected"
+		// Spotify Web API treats a connected librespot session as
+		// registered-but-not-active until something explicitly targets it.
+		// Auto-transfer playback to Aria so the user's first Play click
+		// doesn't hit ErrNoActiveDevice.
+		go a.transferPlaybackToAria()
+	case librespot.EventCredentialsReceived:
+		name = "connect:credentials"
 	case librespot.EventPlaybackStarted:
 		name = "connect:playing"
 	case librespot.EventPlaybackEnded:

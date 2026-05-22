@@ -33,10 +33,6 @@ export async function IsSignedIn(): Promise<boolean> {
   return Call.ByName(`${APP}.IsSignedIn`);
 }
 
-export async function StartConnect(name: string): Promise<void> {
-  return Call.ByName(`${APP}.StartConnect`, name);
-}
-
 export async function GetCurrentTrack(): Promise<Track | null> {
   return Call.ByName(`${APP}.GetCurrentTrack`);
 }

@@ -28,8 +28,7 @@ export default function App() {
       Events.On("playback:state", (ev) => {
         setPlayback(ev.data as PlaybackState | null);
       }),
-      Events.On("connect:advertising", () => setConnectState("advertising")),
-      Events.On("connect:credentials", () => setConnectState("paired")),
+      Events.On("connect:credentials", () => setConnectState("credentials")),
       Events.On("connect:connected", () => setConnectState("connected")),
       Events.On("connect:playing", () => setConnectState("playing")),
       Events.On("connect:ended", () => setConnectState("ended")),
@@ -86,9 +85,6 @@ export default function App() {
       setPlayback(null);
     });
 
-  const handleStartConnect = () =>
-    run(() => backend.StartConnect("Aria"));
-
   // Transport actions optimistically mutate local playback state so the UI
   // flips instantly. The next playback:state emit (≤2s) reconciles, and
   // runQuiet surfaces any backend error.
@@ -133,7 +129,6 @@ export default function App() {
           busy={busy}
           onSignIn={handleSignIn}
           onSignOut={handleSignOut}
-          onStartConnect={handleStartConnect}
         />
 
         <main ref={mainRef} className="flex-1 min-w-0 overflow-y-auto">
