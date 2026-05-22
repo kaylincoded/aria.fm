@@ -517,6 +517,200 @@ func (c *Client) AddToQueue(ctx context.Context, uri, deviceID string) error {
 	return c.do(ctx, http.MethodPost, "/v1/me/player/queue?"+qs.Encode(), nil, nil)
 }
 
+// ----------------------------------------------------------------------
+// Library / saved-state mutations
+//
+// Toggle whether the signed-in user has Liked / Saved / Followed a given
+// entity, and read current state. All "contains" reads come back as a
+// bare JSON array of bools aligned to the input ids — decoded straight
+// into *[]bool via the shared c.do helper. Spotify enforces per-call
+// caps on every endpoint (track/artist follow: 50, album save: 20,
+// playlist-follow check: 5); callers chunk upstream.
+// ----------------------------------------------------------------------
+
+// CheckSavedTracks reports whether each track id is in the user's Liked
+// Songs. Returns booleans in the same order as ids.
+func (c *Client) CheckSavedTracks(ctx context.Context, ids []string) ([]bool, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if len(ids) > 50 {
+		return nil, fmt.Errorf("webapi: CheckSavedTracks: %d ids exceeds batch cap of 50", len(ids))
+	}
+	q := url.Values{}
+	q.Set("ids", strings.Join(ids, ","))
+	var out []bool
+	if err := c.do(ctx, http.MethodGet, "/v1/me/tracks/contains?"+q.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SaveTracks adds tracks to the user's Liked Songs. Max 50 ids per call.
+func (c *Client) SaveTracks(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if len(ids) > 50 {
+		return fmt.Errorf("webapi: SaveTracks: %d ids exceeds batch cap of 50", len(ids))
+	}
+	q := url.Values{}
+	q.Set("ids", strings.Join(ids, ","))
+	return c.do(ctx, http.MethodPut, "/v1/me/tracks?"+q.Encode(), nil, nil)
+}
+
+// RemoveSavedTracks removes tracks from Liked Songs. Max 50 ids per call.
+func (c *Client) RemoveSavedTracks(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if len(ids) > 50 {
+		return fmt.Errorf("webapi: RemoveSavedTracks: %d ids exceeds batch cap of 50", len(ids))
+	}
+	q := url.Values{}
+	q.Set("ids", strings.Join(ids, ","))
+	return c.do(ctx, http.MethodDelete, "/v1/me/tracks?"+q.Encode(), nil, nil)
+}
+
+// CheckSavedAlbums reports whether each album id is in the user's saved
+// albums. Spotify caps this endpoint at 20 ids per call (lower than the
+// 50 most library endpoints accept).
+func (c *Client) CheckSavedAlbums(ctx context.Context, ids []string) ([]bool, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if len(ids) > 20 {
+		return nil, fmt.Errorf("webapi: CheckSavedAlbums: %d ids exceeds batch cap of 20", len(ids))
+	}
+	q := url.Values{}
+	q.Set("ids", strings.Join(ids, ","))
+	var out []bool
+	if err := c.do(ctx, http.MethodGet, "/v1/me/albums/contains?"+q.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SaveAlbums adds albums to the user's library. Max 20 ids per call.
+func (c *Client) SaveAlbums(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if len(ids) > 20 {
+		return fmt.Errorf("webapi: SaveAlbums: %d ids exceeds batch cap of 20", len(ids))
+	}
+	q := url.Values{}
+	q.Set("ids", strings.Join(ids, ","))
+	return c.do(ctx, http.MethodPut, "/v1/me/albums?"+q.Encode(), nil, nil)
+}
+
+// RemoveSavedAlbums removes albums from the user's library. Max 20 ids.
+func (c *Client) RemoveSavedAlbums(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if len(ids) > 20 {
+		return fmt.Errorf("webapi: RemoveSavedAlbums: %d ids exceeds batch cap of 20", len(ids))
+	}
+	q := url.Values{}
+	q.Set("ids", strings.Join(ids, ","))
+	return c.do(ctx, http.MethodDelete, "/v1/me/albums?"+q.Encode(), nil, nil)
+}
+
+// CheckFollowingArtists reports whether each artist is followed by the
+// signed-in user. Max 50 ids per call.
+func (c *Client) CheckFollowingArtists(ctx context.Context, ids []string) ([]bool, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if len(ids) > 50 {
+		return nil, fmt.Errorf("webapi: CheckFollowingArtists: %d ids exceeds batch cap of 50", len(ids))
+	}
+	q := url.Values{}
+	q.Set("type", "artist")
+	q.Set("ids", strings.Join(ids, ","))
+	var out []bool
+	if err := c.do(ctx, http.MethodGet, "/v1/me/following/contains?"+q.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// FollowArtists adds artists to the user's followed list. Max 50 ids.
+func (c *Client) FollowArtists(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if len(ids) > 50 {
+		return fmt.Errorf("webapi: FollowArtists: %d ids exceeds batch cap of 50", len(ids))
+	}
+	q := url.Values{}
+	q.Set("type", "artist")
+	q.Set("ids", strings.Join(ids, ","))
+	return c.do(ctx, http.MethodPut, "/v1/me/following?"+q.Encode(), nil, nil)
+}
+
+// UnfollowArtists removes artists from the user's followed list. Max 50.
+func (c *Client) UnfollowArtists(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if len(ids) > 50 {
+		return fmt.Errorf("webapi: UnfollowArtists: %d ids exceeds batch cap of 50", len(ids))
+	}
+	q := url.Values{}
+	q.Set("type", "artist")
+	q.Set("ids", strings.Join(ids, ","))
+	return c.do(ctx, http.MethodDelete, "/v1/me/following?"+q.Encode(), nil, nil)
+}
+
+// CheckUsersFollowPlaylist reports whether each user follows the given
+// playlist. Spotify caps this at 5 user ids per call. Pass the signed-in
+// user's id to learn whether *they* follow the playlist — that's how
+// Spotify models "saved to library" for playlists.
+func (c *Client) CheckUsersFollowPlaylist(ctx context.Context, playlistID string, userIDs []string) ([]bool, error) {
+	if playlistID == "" {
+		return nil, errors.New("webapi: empty playlist id")
+	}
+	if len(userIDs) == 0 {
+		return nil, nil
+	}
+	if len(userIDs) > 5 {
+		return nil, fmt.Errorf("webapi: CheckUsersFollowPlaylist: %d ids exceeds batch cap of 5", len(userIDs))
+	}
+	q := url.Values{}
+	q.Set("ids", strings.Join(userIDs, ","))
+	path := "/v1/playlists/" + url.PathEscape(playlistID) + "/followers/contains?" + q.Encode()
+	var out []bool
+	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// FollowPlaylist subscribes the user to a playlist (Spotify's "save to
+// library"). public=false keeps the follow off the user's public
+// profile, matching the desktop client's default.
+func (c *Client) FollowPlaylist(ctx context.Context, playlistID string, public bool) error {
+	if playlistID == "" {
+		return errors.New("webapi: empty playlist id")
+	}
+	body := map[string]any{"public": public}
+	path := "/v1/playlists/" + url.PathEscape(playlistID) + "/followers"
+	return c.do(ctx, http.MethodPut, path, body, nil)
+}
+
+// UnfollowPlaylist removes the user as a follower of the playlist. For
+// playlists the user owns, this is also Spotify's "delete playlist"
+// mechanism — the API has no separate DELETE /v1/playlists/{id} verb.
+func (c *Client) UnfollowPlaylist(ctx context.Context, playlistID string) error {
+	if playlistID == "" {
+		return errors.New("webapi: empty playlist id")
+	}
+	path := "/v1/playlists/" + url.PathEscape(playlistID) + "/followers"
+	return c.do(ctx, http.MethodDelete, path, nil, nil)
+}
+
 // clampLimit constrains a page-size argument to Spotify's [1,50] window.
 // Zero or negative inputs default to 20 (Spotify's documented default).
 func clampLimit(l int) int {

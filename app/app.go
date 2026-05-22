@@ -924,6 +924,91 @@ func (a *App) GetMyPlaylists(limit, offset int) (*types.PlaylistsPage, error) {
 	return a.api.GetMyPlaylists(a.ctx, limit, offset)
 }
 
+// === Library / saved-state mutations (M2.X right-click context menus) ===
+//
+// Each CheckSavedX returns a parallel []bool aligned to the input ids.
+// Save/Remove and Follow/Unfollow have no return value beyond error.
+// Per-call caps (50 tracks/artists, 20 albums, 5 playlist-follow check)
+// are enforced one layer down in the webapi client; callers chunk.
+
+// CheckSavedTracks reports, for each track id, whether it's in Liked Songs.
+func (a *App) CheckSavedTracks(ids []string) ([]bool, error) {
+	return a.api.CheckSavedTracks(a.ctx, ids)
+}
+
+// SaveTracks adds the given tracks to Liked Songs.
+func (a *App) SaveTracks(ids []string) error {
+	return a.api.SaveTracks(a.ctx, ids)
+}
+
+// RemoveSavedTracks removes the given tracks from Liked Songs.
+func (a *App) RemoveSavedTracks(ids []string) error {
+	return a.api.RemoveSavedTracks(a.ctx, ids)
+}
+
+// CheckSavedAlbums reports, for each album id, whether it's in the
+// user's saved albums.
+func (a *App) CheckSavedAlbums(ids []string) ([]bool, error) {
+	return a.api.CheckSavedAlbums(a.ctx, ids)
+}
+
+// SaveAlbums adds the given albums to the user's library.
+func (a *App) SaveAlbums(ids []string) error {
+	return a.api.SaveAlbums(a.ctx, ids)
+}
+
+// RemoveSavedAlbums removes the given albums from the user's library.
+func (a *App) RemoveSavedAlbums(ids []string) error {
+	return a.api.RemoveSavedAlbums(a.ctx, ids)
+}
+
+// CheckFollowingArtists reports whether the signed-in user follows each
+// of the given artists.
+func (a *App) CheckFollowingArtists(ids []string) ([]bool, error) {
+	return a.api.CheckFollowingArtists(a.ctx, ids)
+}
+
+// FollowArtists adds the given artists to the user's followed list.
+func (a *App) FollowArtists(ids []string) error {
+	return a.api.FollowArtists(a.ctx, ids)
+}
+
+// UnfollowArtists removes the given artists from the user's followed list.
+func (a *App) UnfollowArtists(ids []string) error {
+	return a.api.UnfollowArtists(a.ctx, ids)
+}
+
+// CheckSavedPlaylist reports whether the signed-in user follows (i.e.
+// has saved) the given playlist. Resolves the current user id locally
+// so the frontend doesn't have to thread it through.
+func (a *App) CheckSavedPlaylist(playlistID string) (bool, error) {
+	uid, err := a.getSpotifyUserID()
+	if err != nil {
+		return false, err
+	}
+	out, err := a.api.CheckUsersFollowPlaylist(a.ctx, playlistID, []string{uid})
+	if err != nil {
+		return false, err
+	}
+	if len(out) == 0 {
+		return false, nil
+	}
+	return out[0], nil
+}
+
+// FollowPlaylist saves a playlist to the user's library. The follow is
+// private (matches the desktop client's default "Add to library").
+func (a *App) FollowPlaylist(playlistID string) error {
+	return a.api.FollowPlaylist(a.ctx, playlistID, false)
+}
+
+// UnfollowPlaylist removes a playlist from the user's library. For
+// playlists the user owns, this is also Spotify's mechanism for
+// deleting the playlist outright.
+func (a *App) UnfollowPlaylist(playlistID string) error {
+	return a.api.UnfollowPlaylist(a.ctx, playlistID)
+}
+
 // GetAlbum returns full album metadata + the first page of tracks. Spotify
 // inlines up to ~50; longer albums need GetAlbumTracks calls for the rest.
 func (a *App) GetAlbum(id string) (*types.Album, error) {

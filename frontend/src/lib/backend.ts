@@ -205,3 +205,59 @@ export async function AddToQueue(uri: string): Promise<void> {
 export async function GetLyrics(trackUri: string): Promise<Lyrics | null> {
   return Call.ByName(`${APP}.GetLyrics`, trackUri);
 }
+
+// === Library / saved-state mutations (M2.X right-click context menus) ===
+// CheckSavedX takes an array of ids and returns a parallel array of
+// booleans. Save / Remove / Follow / Unfollow are write-only. Spotify
+// caps batches at 50 (tracks, artist follow), 20 (albums); the playlist
+// helpers act on a single id (follow == "save to library").
+
+export async function CheckSavedTracks(ids: string[]): Promise<boolean[]> {
+  return Call.ByName(`${APP}.CheckSavedTracks`, ids);
+}
+
+export async function SaveTracks(ids: string[]): Promise<void> {
+  return Call.ByName(`${APP}.SaveTracks`, ids);
+}
+
+export async function RemoveSavedTracks(ids: string[]): Promise<void> {
+  return Call.ByName(`${APP}.RemoveSavedTracks`, ids);
+}
+
+export async function CheckSavedAlbums(ids: string[]): Promise<boolean[]> {
+  return Call.ByName(`${APP}.CheckSavedAlbums`, ids);
+}
+
+export async function SaveAlbums(ids: string[]): Promise<void> {
+  return Call.ByName(`${APP}.SaveAlbums`, ids);
+}
+
+export async function RemoveSavedAlbums(ids: string[]): Promise<void> {
+  return Call.ByName(`${APP}.RemoveSavedAlbums`, ids);
+}
+
+export async function CheckFollowingArtists(
+  ids: string[],
+): Promise<boolean[]> {
+  return Call.ByName(`${APP}.CheckFollowingArtists`, ids);
+}
+
+export async function FollowArtists(ids: string[]): Promise<void> {
+  return Call.ByName(`${APP}.FollowArtists`, ids);
+}
+
+export async function UnfollowArtists(ids: string[]): Promise<void> {
+  return Call.ByName(`${APP}.UnfollowArtists`, ids);
+}
+
+export async function CheckSavedPlaylist(playlistId: string): Promise<boolean> {
+  return Call.ByName(`${APP}.CheckSavedPlaylist`, playlistId);
+}
+
+export async function FollowPlaylist(playlistId: string): Promise<void> {
+  return Call.ByName(`${APP}.FollowPlaylist`, playlistId);
+}
+
+export async function UnfollowPlaylist(playlistId: string): Promise<void> {
+  return Call.ByName(`${APP}.UnfollowPlaylist`, playlistId);
+}
