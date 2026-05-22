@@ -62,7 +62,13 @@ export default function App() {
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      // Spotify returns 403 "Restriction violated" when transport commands
+      // race with state (e.g., Pause while already paused, or rapid
+      // toggle clicks). The next emitLoop tick reconciles the UI —
+      // suppress the toast.
+      if (msg.includes("403") && msg.includes("Restriction violated")) return;
+      setError(msg);
     }
   };
 

@@ -27,6 +27,9 @@ interface Props {
 
 const TICK_MS = 250;
 const VOLUME_DEBOUNCE_MS = 150;
+const SEEK_WHEEL_MS = 5000;
+const SEEK_WHEEL_COMMIT_MS = 250;
+const VOLUME_WHEEL_STEP = 5;
 
 export function NowPlayingBar({
   playback,
@@ -66,15 +69,23 @@ export function NowPlayingBar({
     return () => window.clearInterval(id);
   }, [playback?.is_playing, scrubbing, playback?.item?.duration_ms]);
 
+  const [localVolume, setLocalVolume] = useState(playback?.device.volume_percent ?? 50);
+  const volumeInteractRef = useRef(0);
+
+  // Sync volume from server unless the user touched the slider in the last
+  // second — avoids snapping back to a stale value mid-drag/scroll.
+  useEffect(() => {
+    if (Date.now() - volumeInteractRef.current < 1000) return;
+    setLocalVolume(playback?.device.volume_percent ?? 50);
+  }, [playback?.device.volume_percent]);
+
   const volumeTimer = useRef<number | null>(null);
-  const handleVolume = (percent: number) => {
-    if (volumeTimer.current !== null) window.clearTimeout(volumeTimer.current);
-    volumeTimer.current = window.setTimeout(() => onVolume(percent), VOLUME_DEBOUNCE_MS);
-  };
+  const seekWheelTimer = useRef<number | null>(null);
 
   useEffect(
     () => () => {
       if (volumeTimer.current !== null) window.clearTimeout(volumeTimer.current);
+      if (seekWheelTimer.current !== null) window.clearTimeout(seekWheelTimer.current);
     },
     [],
   );
@@ -84,6 +95,28 @@ export function NowPlayingBar({
   const duration = track.duration_ms;
   const shuffleOn = playback.shuffle_state;
   const repeat = (playback.repeat_state as RepeatState) ?? "off";
+
+  const handleVolume = (percent: number) => {
+    volumeInteractRef.current = Date.now();
+    setLocalVolume(percent);
+    if (volumeTimer.current !== null) window.clearTimeout(volumeTimer.current);
+    volumeTimer.current = window.setTimeout(() => onVolume(percent), VOLUME_DEBOUNCE_MS);
+  };
+
+  const wheelSeek = (e: React.WheelEvent<HTMLInputElement>) => {
+    const delta = e.deltaY < 0 ? SEEK_WHEEL_MS : -SEEK_WHEEL_MS;
+    setLocalProgress((p) => {
+      const next = Math.max(0, Math.min(duration, p + delta));
+      if (seekWheelTimer.current !== null) window.clearTimeout(seekWheelTimer.current);
+      seekWheelTimer.current = window.setTimeout(() => onSeek(next), SEEK_WHEEL_COMMIT_MS);
+      return next;
+    });
+  };
+
+  const wheelVolume = (e: React.WheelEvent<HTMLInputElement>) => {
+    const delta = e.deltaY < 0 ? VOLUME_WHEEL_STEP : -VOLUME_WHEEL_STEP;
+    handleVolume(Math.max(0, Math.min(100, localVolume + delta)));
+  };
 
   const commitSeek = (ms: number) => {
     setScrubbing(false);
@@ -174,6 +207,7 @@ export function NowPlayingBar({
                 commitSeek(Number((e.target as HTMLInputElement).value));
               }
             }}
+            onWheel={wheelSeek}
             className="flex-1 accent-emerald-400 h-1"
             aria-label="Seek"
           />
@@ -194,8 +228,9 @@ export function NowPlayingBar({
           type="range"
           min={0}
           max={100}
-          defaultValue={playback.device.volume_percent ?? 50}
+          value={localVolume}
           onChange={(e) => handleVolume(Number(e.target.value))}
+          onWheel={wheelVolume}
           className="w-24 accent-neutral-300"
           aria-label="Volume"
         />
