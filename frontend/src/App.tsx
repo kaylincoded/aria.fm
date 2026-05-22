@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { LogIn, Music } from "lucide-react";
 import * as backend from "./lib/backend";
+import { formatError } from "./lib/format";
 import { NavProvider, useNav } from "./lib/nav";
 import { BackBar } from "./components/BackBar";
 import { ConnectionBanner } from "./components/ConnectionBanner";
@@ -143,7 +144,7 @@ function AppContent({
     try {
       await fn();
     } catch (e) {
-      toast.push(e instanceof Error ? e.message : String(e));
+      toast.push(formatError(e));
     } finally {
       setBusy(false);
     }
@@ -163,7 +164,7 @@ function AppContent({
       // isn't reachable. Transport errors during that window are noise.
       const sess = sessionRef.current?.state;
       if (sess === "reconnecting" || sess === "disconnected") return;
-      toast.push(msg);
+      toast.push(formatError(e));
     }
   };
 

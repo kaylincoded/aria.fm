@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import * as backend from "../lib/backend";
+import { formatError } from "../lib/format";
 import type { CacheStats, Settings } from "../types/ui";
 import { EmptyState } from "./EmptyState";
 import { useToast } from "./Toast";
@@ -41,7 +42,7 @@ export function PreferencesModal({ open, onClose }: Props) {
       .GetSettings()
       .then(setSettings)
       .catch((e: unknown) =>
-        toast.push(e instanceof Error ? e.message : String(e)),
+        toast.push(formatError(e)),
       );
     backend
       .GetCacheStats()
@@ -224,7 +225,7 @@ function CacheTab({
       });
       toast.push("Cache cap applied — restarting session", "info");
     } catch (e) {
-      toast.push(e instanceof Error ? e.message : String(e));
+      toast.push(formatError(e));
     } finally {
       setBusy(false);
     }
@@ -238,7 +239,7 @@ function CacheTab({
       setConfirmingClear(false);
       toast.push("Cache cleared", "info");
     } catch (e) {
-      toast.push(e instanceof Error ? e.message : String(e));
+      toast.push(formatError(e));
     } finally {
       setBusy(false);
     }

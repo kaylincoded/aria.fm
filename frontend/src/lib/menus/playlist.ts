@@ -1,5 +1,6 @@
 import type { Playlist } from "../../types/spotify";
 import * as backend from "../backend";
+import { formatError } from "../format";
 import type { ContextMenuItem } from "../contextMenu";
 import * as lib from "../librarySet";
 import { copyToClipboard, playlistURL } from "../spotifyURL";
@@ -43,7 +44,7 @@ export function buildPlaylistMenu(
           }
         } catch (e) {
           lib.invalidate("playlist", playlist.id);
-          cb.toast(`Could not update library: ${describe(e)}`);
+          cb.toast(formatError(e, "Could not update library"));
         }
       },
     });
@@ -73,8 +74,4 @@ export function buildPlaylistMenu(
   }
 
   return items;
-}
-
-function describe(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }

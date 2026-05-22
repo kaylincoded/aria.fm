@@ -6,6 +6,7 @@ import {
   peekArtist,
   warmAlbum,
 } from "../lib/entityCache";
+import { formatError } from "../lib/format";
 import { hintAlbum, peekArtistHint } from "../lib/hints";
 import { useNav } from "../lib/nav";
 import { prefetchAlbumCovers, useTrackArt } from "../lib/imageCache";
@@ -71,13 +72,13 @@ export function ArtistPage({
     Promise.all([
       getArtistCached(id),
       backend.GetArtistTopTracks(id).catch((e) => {
-        toast.push(`Top tracks: ${e instanceof Error ? e.message : String(e)}`);
+        toast.push(formatError(e, "Top tracks"));
         return [] as Track[];
       }),
       backend
         .GetArtistAlbums(id, "album,single,compilation", ALBUM_PAGE_SIZE, 0)
         .catch((e) => {
-          toast.push(`Albums: ${e instanceof Error ? e.message : String(e)}`);
+          toast.push(formatError(e, "Albums"));
           return { items: [] as Album[], limit: 0, offset: 0, total: 0 };
         }),
     ])
@@ -89,7 +90,7 @@ export function ArtistPage({
       })
       .catch((e: unknown) => {
         if (cancelled) return;
-        setError(e instanceof Error ? e.message : String(e));
+        setError(formatError(e));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

@@ -1,5 +1,6 @@
 import type { Artist } from "../../types/spotify";
 import * as backend from "../backend";
+import { formatError } from "../format";
 import type { ContextMenuItem } from "../contextMenu";
 import * as lib from "../librarySet";
 import { artistURL, copyToClipboard } from "../spotifyURL";
@@ -29,7 +30,7 @@ export function buildArtistMenu(
           }
         } catch (e) {
           lib.invalidate("artist", artist.id);
-          cb.toast(`Could not update follow: ${describe(e)}`);
+          cb.toast(formatError(e, "Could not update follow"));
         }
       },
     },
@@ -58,8 +59,4 @@ export function buildArtistMenu(
   }
 
   return items;
-}
-
-function describe(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }

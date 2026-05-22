@@ -5,6 +5,7 @@ import { EmptyState } from "../components/EmptyState";
 import { SkeletonGrid, SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
+import { formatError } from "../lib/format";
 import { hintAlbum, hintArtist, hintPlaylist } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
 import { useNav } from "../lib/nav";
@@ -70,7 +71,7 @@ export function SearchPage({
         if (id === reqIdRef.current) setResults(r);
       } catch (e) {
         if (id === reqIdRef.current) {
-          toast.push(e instanceof Error ? e.message : String(e));
+          toast.push(formatError(e));
         }
       } finally {
         if (id === reqIdRef.current) setLoading(false);

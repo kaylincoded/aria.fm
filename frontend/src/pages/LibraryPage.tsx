@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Heart } from "lucide-react";
 import * as backend from "../lib/backend";
+import { formatError } from "../lib/format";
 import {
   isSaved as libIsSaved,
   preloadAsSaved,
@@ -80,7 +81,7 @@ export function LibraryPage({
       );
       setTotal(page.total);
     } catch (e) {
-      toast.push(e instanceof Error ? e.message : String(e));
+      toast.push(formatError(e));
     } finally {
       inFlightRef.current = false;
       setLoading(false);

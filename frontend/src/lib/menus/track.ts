@@ -1,5 +1,6 @@
 import type { Track } from "../../types/spotify";
 import * as backend from "../backend";
+import { formatError } from "../format";
 import type { ContextMenuItem } from "../contextMenu";
 import * as lib from "../librarySet";
 import { copyToClipboard, trackURL } from "../spotifyURL";
@@ -37,7 +38,7 @@ export function buildTrackMenu(
           }
         } catch (e) {
           lib.invalidate("track", track.id);
-          cb.toast(`Could not update Liked Songs: ${describe(e)}`);
+          cb.toast(formatError(e, "Could not update Liked Songs"));
         }
       },
     },
@@ -48,7 +49,7 @@ export function buildTrackMenu(
           await backend.AddToQueue(track.uri);
           cb.toast("Added to queue", "info");
         } catch (e) {
-          cb.toast(`Could not add to queue: ${describe(e)}`);
+          cb.toast(formatError(e, "Could not add to queue"));
         }
       },
     },
@@ -106,8 +107,4 @@ export function buildTrackMenu(
   }
 
   return items;
-}
-
-function describe(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }

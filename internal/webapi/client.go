@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -777,7 +778,57 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	return err
 }
 
+// retryDelay is the backoff between Spotify-retry attempts on transient
+// 5xx / 429. 500ms is enough for the typical CDN hiccup without making
+// the user feel like the UI is hung.
+const retryDelay = 500 * time.Millisecond
+
+// maxAttempts is total attempts including the first try — so 2 means
+// one retry. Bumping past 2 burns user time on flapping failures; the
+// frontend toast already promises a friendly "try again" message.
+const maxAttempts = 2
+
+// doRaw issues the request, logging every attempt to the wails dev
+// terminal and retrying once on transient server errors (5xx) and
+// rate-limit (429). The request body is marshalled once outside the
+// retry loop so each attempt sends an identical payload.
 func (c *Client) doRaw(ctx context.Context, method, path string, body, out any) (int, error) {
+	var raw []byte
+	if body != nil {
+		marshalled, err := json.Marshal(body)
+		if err != nil {
+			return 0, err
+		}
+		raw = marshalled
+	}
+
+	var lastStatus int
+	var lastErr error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		status, err := c.doOnce(ctx, method, path, raw, out)
+		lastStatus = status
+		lastErr = err
+		if err == nil {
+			return status, nil
+		}
+		if !isRetryable(status) || attempt == maxAttempts {
+			return status, err
+		}
+		// Honour ctx cancellation so an unmounting page doesn't keep
+		// the backoff alive past its useful life.
+		select {
+		case <-ctx.Done():
+			return status, ctx.Err()
+		case <-time.After(retryDelay):
+		}
+	}
+	return lastStatus, lastErr
+}
+
+// doOnce performs a single HTTP attempt — no retry. Logs one line per
+// call to the wails dev terminal so the post-mortem on any Spotify
+// issue starts from a clear timeline of what we hit and what came back.
+func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, out any) (int, error) {
 	token, err := c.tokens.GetAccessToken(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("webapi: get token: %w", err)
@@ -785,11 +836,7 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body, out any) 
 
 	var reqBody io.Reader
 	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return 0, err
-		}
-		reqBody = bytes.NewReader(raw)
+		reqBody = bytes.NewReader(body)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, reqBody)
@@ -801,32 +848,56 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body, out any) 
 		req.Header.Set("Content-Type", "application/json")
 	}
 
+	start := time.Now()
 	resp, err := c.http.Do(req)
+	dur := time.Since(start).Round(time.Millisecond)
 	if err != nil {
+		log.Printf("webapi: %s %s → ERR (%s): %v", method, path, dur, err)
 		return 0, fmt.Errorf("webapi: %s %s: %w", method, path, err)
 	}
 	defer resp.Body.Close()
 
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return resp.StatusCode, err
+	rawResp, readErr := io.ReadAll(resp.Body)
+	if readErr != nil {
+		log.Printf("webapi: %s %s → %d (%s): read: %v", method, path, resp.StatusCode, dur, readErr)
+		return resp.StatusCode, readErr
 	}
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		if out == nil || resp.StatusCode == http.StatusNoContent || len(raw) == 0 {
+		log.Printf("webapi: %s %s → %d (%s)", method, path, resp.StatusCode, dur)
+		if out == nil || resp.StatusCode == http.StatusNoContent || len(rawResp) == 0 {
 			return resp.StatusCode, nil
 		}
-		if err := json.Unmarshal(raw, out); err != nil {
+		if err := json.Unmarshal(rawResp, out); err != nil {
 			return resp.StatusCode, fmt.Errorf("webapi: decode %s %s: %w", method, path, err)
 		}
 		return resp.StatusCode, nil
 	}
 
-	apiErr := parseError(raw, resp.StatusCode)
+	apiErr := parseError(rawResp, resp.StatusCode)
+	// Log the full parsed APIError on any non-2xx — message + reason
+	// is the post-mortem evidence the frontend toast deliberately hides
+	// behind a friendly summary.
+	log.Printf("webapi: %s %s → %d (%s): %s", method, path, resp.StatusCode, dur, apiErr.Error())
+
 	if apiErr.Reason == "NO_ACTIVE_DEVICE" {
 		return resp.StatusCode, ErrNoActiveDevice
 	}
 	return resp.StatusCode, apiErr
+}
+
+// isRetryable returns true for status codes where another attempt is
+// likely to succeed — 5xx (transient upstream issues) and 429 (rate
+// limit). 4xx other than 429 are deterministic and would just reprint
+// the same error.
+func isRetryable(status int) bool {
+	if status >= 500 && status < 600 {
+		return true
+	}
+	if status == 429 {
+		return true
+	}
+	return false
 }
 
 func parseError(raw []byte, status int) *APIError {

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { ListMusic, X } from "lucide-react";
 import * as backend from "../lib/backend";
+import { formatError } from "../lib/format";
 import type { Queue } from "../types/spotify";
 import { EmptyState } from "./EmptyState";
 import { TrackRow } from "./TrackRow";
@@ -35,9 +36,7 @@ export function QueuePanel({ open, onClose }: Props) {
     backend
       .GetQueue()
       .then((q) => setQueue(q ?? null))
-      .catch((e: unknown) =>
-        toast.push(e instanceof Error ? e.message : String(e)),
-      );
+      .catch((e: unknown) => toast.push(formatError(e)));
   }, [open, toast]);
 
   if (!open) return null;

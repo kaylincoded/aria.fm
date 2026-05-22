@@ -1,5 +1,6 @@
 import type { Album } from "../../types/spotify";
 import * as backend from "../backend";
+import { formatError } from "../format";
 import type { ContextMenuItem } from "../contextMenu";
 import * as lib from "../librarySet";
 import { albumURL, copyToClipboard } from "../spotifyURL";
@@ -35,7 +36,7 @@ export function buildAlbumMenu(
           }
         } catch (e) {
           lib.invalidate("album", album.id);
-          cb.toast(`Could not update library: ${describe(e)}`);
+          cb.toast(formatError(e, "Could not update library"));
         }
       },
     },
@@ -84,8 +85,4 @@ export function buildAlbumMenu(
   }
 
   return items;
-}
-
-function describe(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }

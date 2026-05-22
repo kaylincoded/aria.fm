@@ -8,6 +8,7 @@ import { EmptyState } from "../components/EmptyState";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
+import { formatError } from "../lib/format";
 import type { Playlist, PlaylistTrack, Track } from "../types/spotify";
 
 interface Props {
@@ -64,7 +65,7 @@ export function PlaylistPage({
       })
       .catch((e: unknown) => {
         if (cancelled) return;
-        setError(e instanceof Error ? e.message : String(e));
+        setError(formatError(e));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -84,7 +85,7 @@ export function PlaylistPage({
       const page = await backend.GetPlaylistTracks(id, PAGE_SIZE, loaded);
       setItems((prev) => [...prev, ...page.items]);
     } catch (e) {
-      toast.push(e instanceof Error ? e.message : String(e));
+      toast.push(formatError(e));
     } finally {
       setPaging(false);
     }
