@@ -7,7 +7,7 @@ import { QueuePanel } from "./components/QueuePanel";
 import { Sidebar } from "./components/Sidebar";
 import { LibraryPage } from "./pages/LibraryPage";
 import { SearchPage } from "./pages/SearchPage";
-import type { PlaybackState } from "./types/spotify";
+import type { PlaybackState, RepeatState } from "./types/spotify";
 import type { ConnectState, Page } from "./types/ui";
 
 export default function App() {
@@ -41,6 +41,10 @@ export default function App() {
     return () => handlers.forEach((off) => off());
   }, []);
 
+  // run() gates the UI with `busy` for slow flows (sign-in, sign-out,
+  // StartConnect). runQuiet() reports errors without disabling buttons —
+  // used for transport actions where a brief Web API roundtrip would
+  // otherwise flash every control on each click.
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError(null);
@@ -50,6 +54,15 @@ export default function App() {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const runQuiet = async (fn: () => Promise<void>) => {
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -70,19 +83,30 @@ export default function App() {
   const handleStartConnect = () =>
     run(() => backend.StartConnect("Aria"));
 
-  const handleTogglePlayback = () =>
-    run(async () => {
-      if (playback?.is_playing) {
-        await backend.Pause();
-      } else {
-        await backend.Resume();
-      }
-    });
+  // Transport actions optimistically mutate local playback state so the UI
+  // flips instantly. The next playback:state emit (≤2s) reconciles, and
+  // runQuiet surfaces any backend error.
+  const handleTogglePlayback = () => {
+    const wasPlaying = playback?.is_playing ?? false;
+    setPlayback((p) => (p ? { ...p, is_playing: !wasPlaying } : p));
+    runQuiet(() => (wasPlaying ? backend.Pause() : backend.Resume()));
+  };
 
-  const handlePrev = () => run(() => backend.Previous());
-  const handleNext = () => run(() => backend.Next());
+  const handlePrev = () => runQuiet(() => backend.Previous());
+  const handleNext = () => runQuiet(() => backend.Next());
+  const handleSeek = (ms: number) => runQuiet(() => backend.Seek(ms));
   const handleVolume = (percent: number) =>
-    run(() => backend.SetVolume(percent));
+    runQuiet(() => backend.SetVolume(percent));
+
+  const handleSetShuffle = (on: boolean) => {
+    setPlayback((p) => (p ? { ...p, shuffle_state: on } : p));
+    runQuiet(() => backend.SetShuffle(on));
+  };
+
+  const handleSetRepeat = (state: RepeatState) => {
+    setPlayback((p) => (p ? { ...p, repeat_state: state } : p));
+    runQuiet(() => backend.SetRepeat(state));
+  };
 
   return (
     <div className="h-screen bg-neutral-950 text-neutral-100 font-sans flex flex-col overflow-hidden">
@@ -126,11 +150,13 @@ export default function App() {
 
       <NowPlayingBar
         playback={playback}
-        busy={busy}
         onTogglePlayback={handleTogglePlayback}
         onPrev={handlePrev}
         onNext={handleNext}
+        onSeek={handleSeek}
         onVolume={handleVolume}
+        onSetShuffle={handleSetShuffle}
+        onSetRepeat={handleSetRepeat}
         onToggleQueue={() => setQueueOpen((v) => !v)}
       />
     </div>

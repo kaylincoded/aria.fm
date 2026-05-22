@@ -18,3 +18,15 @@ body {
   -webkit-font-smoothing: antialiased;
   background: transparent;
 }
+
+/* Suppress mouse-click focus rings (desktop app, not a webpage). Keep
+   keyboard focus rings via :focus-visible so tab navigation stays usable. */
+*:focus {
+  outline: none;
+}
+
+*:focus-visible {
+  outline: 2px solid rgb(52 211 153 / 0.6);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
