@@ -1,5 +1,11 @@
 import { useEffect } from "react";
-import { ListPlus, Loader2, Play, Volume2 } from "lucide-react";
+import {
+  ListPlus,
+  Loader2,
+  Pause as PauseIcon,
+  Play,
+  Volume2,
+} from "lucide-react";
 import { fmtTime } from "../lib/format";
 import { warmAlbum, warmArtist } from "../lib/entityCache";
 import { hintAlbum, hintArtist } from "../lib/hints";
@@ -9,10 +15,17 @@ import type { Album, Artist, Track } from "../types/spotify";
 
 interface Props {
   track: Track;
+  // This row is the currently-loaded track — drives pink title, active
+  // row background, and hides the track-number gutter. Independent of
+  // whether audio is actually playing right now.
+  isCurrent?: boolean;
+  // Audio is currently playing for this track. Only meaningful when
+  // isCurrent is also true. Controls the default-vs-hover overlay
+  // logic on the cover slot (Volume → Pause vs Play on hover).
   isPlaying?: boolean;
   // Marks this row as the one whose play was just initiated but hasn't
   // started yet — show a spinner where the play-button overlay would
-  // be. Cleared by App when is_playing transitions true.
+  // be. Cleared by App when playback transitions.
   isPending?: boolean;
   dense?: boolean;
   // When provided, replaces the cover-art slot with a fixed-width number
@@ -26,7 +39,13 @@ interface Props {
   // Hides the dedicated album column. Album pages set this since every
   // row is in the same album.
   hideAlbum?: boolean;
+  // Click on a non-current row → onPlay (start new playback).
   onPlay?: (uri: string) => void;
+  // Click on the current row → onTogglePlayback (pause if playing,
+  // resume from current position if paused). When omitted, current-row
+  // clicks fall through to onPlay (which would restart from 0:00 —
+  // avoid by always passing this for library/search/album/etc).
+  onTogglePlayback?: () => void;
   onAddToQueue?: (uri: string) => void;
 }
 
@@ -34,6 +53,7 @@ interface Props {
 // inline actions; clicking the cover or title plays the track.
 export function TrackRow({
   track,
+  isCurrent,
   isPlaying,
   isPending,
   dense,
@@ -41,6 +61,7 @@ export function TrackRow({
   hideArtists,
   hideAlbum,
   onPlay,
+  onTogglePlayback,
   onAddToQueue,
 }: Props) {
   const nav = useNav();
@@ -64,9 +85,17 @@ export function TrackRow({
   }, [track.album.id, track.artists]);
 
   const size = dense ? "w-9 h-9" : "w-10 h-10";
-  const titleColor = isPlaying ? "text-primary" : "text-foreground";
+  const titleColor = isCurrent ? "text-primary" : "text-foreground";
 
-  const handlePlay = () => onPlay?.(track.uri);
+  const handlePlay = () => {
+    // Current track click → toggle pause/resume in place. Without this
+    // guard, clicking the active row would restart it from 0:00.
+    if (isCurrent && onTogglePlayback) {
+      onTogglePlayback();
+      return;
+    }
+    onPlay?.(track.uri);
+  };
   const handleAddToQueue = (e: React.MouseEvent) => {
     e.stopPropagation();
     onAddToQueue?.(track.uri);
@@ -89,19 +118,19 @@ export function TrackRow({
   return (
     <div
       className={`group flex items-center gap-3 px-2 py-1.5 rounded hover:bg-secondary/60 ${
-        isPlaying ? "bg-secondary/40" : ""
-      } ${onPlay ? "cursor-pointer" : ""}`}
+        isCurrent ? "bg-secondary/40" : ""
+      } ${onPlay || onTogglePlayback ? "cursor-pointer" : ""}`}
       onClick={handlePlay}
     >
       <div className={`relative ${size} flex-shrink-0`}>
         {trackNumber !== undefined ? (
-          // Number column for album rows. Hidden when isPlaying — the
-          // animated volume glyph takes its slot — and on hover, where the
-          // play button overlays. Also hidden while pending so the
-          // spinner has the gutter to itself.
+          // Number column for album rows. Hidden when this is the
+          // current track (Volume/Pause overlay takes its slot), on
+          // hover (play/pause/play icon overlays), and while pending
+          // (spinner takes the gutter).
           <div
             className={`${size} flex items-center justify-center text-xs tabular-nums font-mono text-muted-foreground/70 ${
-              isPlaying || isPending ? "opacity-0" : "group-hover:opacity-0"
+              isCurrent || isPending ? "opacity-0" : "group-hover:opacity-0"
             } transition`}
           >
             {trackNumber}
@@ -113,16 +142,26 @@ export function TrackRow({
         )}
         {isPending ? (
           // Spinner overrides every other overlay — bridges the gap
-          // between click and the first is_playing=true event so the
-          // user sees immediate acknowledgement of their action.
+          // between click and the playback-transition event.
           <div className={`absolute inset-0 flex items-center justify-center rounded-sm ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
             <Loader2 size={14} className="text-primary animate-spin" />
           </div>
-        ) : isPlaying ? (
-          <div className={`absolute inset-0 flex items-center justify-center rounded-sm ${trackNumber !== undefined ? "" : "bg-black/50"}`}>
-            <Volume2 size={14} className="text-primary" />
-          </div>
-        ) : onPlay ? (
+        ) : isCurrent && isPlaying ? (
+          // Active track, audio playing. Default: Volume2. Hover swaps
+          // to Pause — clicking the row pauses without restarting.
+          <>
+            <div className={`absolute inset-0 flex items-center justify-center rounded-sm transition group-hover:opacity-0 ${trackNumber !== undefined ? "" : "bg-black/50"}`}>
+              <Volume2 size={14} className="text-primary" />
+            </div>
+            <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
+              <PauseIcon size={14} className={trackNumber !== undefined ? "text-foreground" : "text-white"} fill="currentColor" />
+            </div>
+          </>
+        ) : (isCurrent && onTogglePlayback) || onPlay ? (
+          // Hoverable Play icon — covers both the paused-current case
+          // (click resumes from saved position) and the normal non-
+          // current case (click starts new playback). The click
+          // handler distinguishes via isCurrent.
           <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
             <Play size={14} className={trackNumber !== undefined ? "text-foreground" : "text-white"} fill="currentColor" />
           </div>

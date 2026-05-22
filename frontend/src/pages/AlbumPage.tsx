@@ -14,14 +14,24 @@ import type { Album, Track } from "../types/spotify";
 interface Props {
   id: string;
   currentTrackUri?: string;
+  isCurrentTrackPlaying?: boolean;
   pendingPlayUri?: string | null;
   onPlayInContext: (contextUri: string, trackUri?: string) => void;
+  onTogglePlayback?: () => void;
   onAddToQueue: (uri: string) => void;
 }
 
 const PAGE_SIZE = 50;
 
-export function AlbumPage({ id, currentTrackUri, pendingPlayUri, onPlayInContext, onAddToQueue }: Props) {
+export function AlbumPage({
+  id,
+  currentTrackUri,
+  isCurrentTrackPlaying,
+  pendingPlayUri,
+  onPlayInContext,
+  onTogglePlayback,
+  onAddToQueue,
+}: Props) {
   const nav = useNav();
   const toast = useToast();
   // Lazy init prefers the fully-resolved entity (warmed eagerly on
@@ -192,9 +202,11 @@ export function AlbumPage({ id, currentTrackUri, pendingPlayUri, onPlayInContext
             trackNumber={t.track_number || i + 1}
             hideArtists={isSingleArtistAlbum(album, t)}
             hideAlbum
-            isPlaying={currentTrackUri === t.uri}
+            isCurrent={currentTrackUri === t.uri}
+            isPlaying={currentTrackUri === t.uri && !!isCurrentTrackPlaying}
             isPending={pendingPlayUri === t.uri}
             onPlay={() => onPlayInContext(album.uri, t.uri)}
+            onTogglePlayback={onTogglePlayback}
             onAddToQueue={onAddToQueue}
           />
         ))}

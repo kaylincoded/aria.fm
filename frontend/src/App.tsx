@@ -317,11 +317,22 @@ function AppContent({
         return;
       }
       // Alt+Left goes back in the nav stack (browser-style). Gated on
-      // canBack so a press on a primary route doesn't swallow the combo.
-      if (e.altKey && e.key === "ArrowLeft" && navRef.current.canBack) {
-        e.preventDefault();
-        navRef.current.back();
-        return;
+      // canBack and on any visible overlay so a back-nav can't happen
+      // out of the user's view while lyrics / queue / prefs are open.
+      {
+        const ov = overlayRef.current;
+        if (
+          e.altKey &&
+          e.key === "ArrowLeft" &&
+          navRef.current.canBack &&
+          !ov.preferencesOpen &&
+          !ov.lyricsOpen &&
+          !ov.queueOpen
+        ) {
+          e.preventDefault();
+          navRef.current.back();
+          return;
+        }
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
@@ -454,7 +465,7 @@ function AppContent({
               busy={busy}
             />
           )}
-          {signedIn && <BackBar />}
+          {signedIn && !lyricsOpen && <BackBar />}
           {/* Primary pages (Library, Search) stay mounted always so that
               toggling between them — or popping back from a detail route —
               preserves scroll position, loaded data, and observers. The
@@ -478,8 +489,10 @@ function AppContent({
                   <LibraryPage
                     scrollRoot={mainRef}
                     currentTrackUri={playback?.item?.uri}
+                    isCurrentTrackPlaying={playback?.is_playing ?? false}
                     pendingPlayUri={pendingPlayUri}
                     onPlay={handlePlayFromLibrary}
+                    onTogglePlayback={handleTogglePlayback}
                     onAddToQueue={handleAddToQueue}
                   />
                 </div>
@@ -490,9 +503,11 @@ function AppContent({
                 >
                   <SearchPage
                     currentTrackUri={playback?.item?.uri}
+                    isCurrentTrackPlaying={playback?.is_playing ?? false}
                     pendingPlayUri={pendingPlayUri}
                     onPlayTrack={handlePlayTrack}
                     onPlayContext={handlePlayContext}
+                    onTogglePlayback={handleTogglePlayback}
                     onAddToQueue={handleAddToQueue}
                   />
                 </div>
@@ -502,8 +517,10 @@ function AppContent({
                     key={nav.current.id}
                     id={nav.current.id}
                     currentTrackUri={playback?.item?.uri}
+                    isCurrentTrackPlaying={playback?.is_playing ?? false}
                     pendingPlayUri={pendingPlayUri}
                     onPlayInContext={handlePlayInContext}
+                    onTogglePlayback={handleTogglePlayback}
                     onAddToQueue={handleAddToQueue}
                   />
                 )}
@@ -512,9 +529,11 @@ function AppContent({
                     key={nav.current.id}
                     id={nav.current.id}
                     currentTrackUri={playback?.item?.uri}
+                    isCurrentTrackPlaying={playback?.is_playing ?? false}
                     pendingPlayUri={pendingPlayUri}
                     onPlayTrackList={handlePlayTrackList}
                     onPlayInContext={handlePlayInContext}
+                    onTogglePlayback={handleTogglePlayback}
                     onAddToQueue={handleAddToQueue}
                   />
                 )}

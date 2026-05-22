@@ -1318,6 +1318,7 @@ version = "0.0.0"
 dependencies = [
  "env_logger",
  "futures-util",
+ "librespot-audio",
  "librespot-connect",
  "librespot-core",
  "librespot-discovery",

@@ -27,10 +27,18 @@ export function ConnectionBanner({ session, onRetry, busy }: Props) {
     session?.state === "connecting",
     3000,
   );
+  // Reconnecting is delayed too — a fast reconnect (Spirc terminate +
+  // re-auth typically takes 2-4s, and the resumeAfterReconnect path
+  // restores audio at the saved position) should be invisible. Only
+  // surface the banner if the reconnect is actually dragging on.
+  const showReconnecting = useDelayedFlag(
+    session?.state === "reconnecting",
+    4000,
+  );
 
   if (!session) return null;
 
-  if (session.state === "reconnecting") {
+  if (session.state === "reconnecting" && showReconnecting) {
     return (
       <Banner
         kind="warn"

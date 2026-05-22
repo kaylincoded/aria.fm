@@ -25,6 +25,9 @@ mod playback;
 use std::ffi::{CStr, c_char, c_int};
 use std::sync::{Mutex, OnceLock};
 
+use std::time::Duration;
+
+use librespot_audio::AudioFetchParams;
 use librespot_connect::Spirc;
 use librespot_core::Session;
 use librespot_core::config::SessionConfig;
@@ -108,6 +111,27 @@ pub extern "C" fn lrs_init() -> c_int {
 
     let cfg = SessionConfig::default();
     let _ = SESSION_CONFIG.set(cfg);
+
+    // Aggressive read-ahead so a typical track downloads fully within a
+    // few seconds of play start. Once the encrypted chunks are on disk
+    // (managed by `<cache_dir>/audio` via librespot's Cache), the
+    // decoder reads from cache for the remainder of playback — a mid-
+    // track network drop no longer triggers Symphonia's end-of-stream
+    // error because no more network fetches are needed.
+    //
+    // Trade-off: bandwidth spikes per track-start (~10 MB at 320 kbps,
+    // typically <1s on broadband). For "ZERO drops in playback" this is
+    // an acceptable cost. The default read_ahead_during_playback of 5s
+    // is what causes the user-visible audio dropouts described in the
+    // 2026-05-22 disconnect-cascade bug.
+    //
+    // AudioFetchParams::set returns Err if already set; we ignore that
+    // since this is the only call site and only at init.
+    let _ = AudioFetchParams::set(AudioFetchParams {
+        read_ahead_before_playback: Duration::from_secs(10),
+        read_ahead_during_playback: Duration::from_secs(3600),
+        ..AudioFetchParams::default()
+    });
 
     emit(LRS_EVENT_INITIALIZED, "{}");
     LRS_OK

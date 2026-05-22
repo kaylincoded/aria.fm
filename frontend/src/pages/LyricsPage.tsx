@@ -180,12 +180,66 @@ function ScrollShell({ children }: { children: React.ReactNode }) {
   return <div className="flex-1 min-h-0 overflow-y-auto">{children}</div>;
 }
 
-// SCROLL_DURATION_MS — duration of the translate transition for synced
-// lyrics. Tuned to match the typography fade (lineClass duration).
+// SCROLL_DURATION_MS — duration of the per-line opacity/translate fade.
+// Tuned to feel coupled to the auto-scroll without lagging behind it.
 const SCROLL_DURATION_MS = 900;
 // SCROLL_EASE — Apple's standard spring-out cubic-bezier (also used by
 // the line opacity fade). Keeps motion and brightness in lockstep.
 const SCROLL_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+// AUTO_RESUME_MS — after a manual scroll, how long auto-follow stays
+// disabled before snapping back to the active line. 5s is enough to
+// scroll-and-read without the auto-follow yanking the viewport away
+// mid-read; short enough that the user doesn't have to do anything
+// special to resume.
+const AUTO_RESUME_MS = 5000;
+// Auto-follow advance: a routine line crossing during playback. Tight,
+// snappy easing matched to the per-line typography fade.
+const ADVANCE_SCROLL_MS = 700;
+// Resume-from-pause catch-up: when the user has scrolled away and idle
+// time expires, we sweep back to the active line. Longer + springy so
+// it reads as a deliberate "back to current" gesture, not a jerk.
+const RESUME_SCROLL_MS = 1100;
+
+// makeCubicBezier returns a function t→y matching CSS cubic-bezier(x1,
+// y1, x2, y2). Solves for the internal parameter via Newton's method
+// (8 iterations is well over CSS-grade precision for 60Hz frames).
+function makeCubicBezier(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): (t: number) => number {
+  const ax = 3 * x1 - 3 * x2 + 1;
+  const bx = -6 * x1 + 3 * x2;
+  const cx = 3 * x1;
+  const ay = 3 * y1 - 3 * y2 + 1;
+  const by = -6 * y1 + 3 * y2;
+  const cy = 3 * y1;
+  const sx = (t: number) => ((ax * t + bx) * t + cx) * t;
+  const sy = (t: number) => ((ay * t + by) * t + cy) * t;
+  const dsx = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
+  return (x: number) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 8; i++) {
+      const cur = sx(t) - x;
+      if (Math.abs(cur) < 1e-6) return sy(t);
+      const d = dsx(t);
+      if (Math.abs(d) < 1e-6) break;
+      t -= cur / d;
+    }
+    return sy(t);
+  };
+}
+
+// easeSpring: iOS standard "spring-out" curve. Strong initial pull with
+// a long settle — visually springy without literal overshoot. Same
+// curve Apple uses for navigation transitions and modal dismissal.
+const easeSpring = makeCubicBezier(0.32, 0.72, 0, 1);
+// easeOutQuart: ease-out polynomial. Snappy start, gentle finish.
+// Routine line-advance feel.
+const easeOutQuart = (t: number): number => 1 - Math.pow(1 - t, 4);
 
 function LyricsLines({
   lyrics,
@@ -257,41 +311,149 @@ function LyricsLines({
     return () => cancelAnimationFrame(raf);
   }, [synced, isPlaying, startMs]);
 
-  // Transform-based scroll. For synced lyrics we don't use container
-  // overflow — we translate the whole stack with a long-eased CSS
-  // transition so motion stays in lockstep with the color fade. Native
-  // scrollIntoView({smooth}) on WebKit feels chunky by comparison.
-  //
-  // Locked behavior matches Apple Music: no manual scroll override while
-  // synced is playing. UNSYNCED lyrics keep native overflow scroll.
+  // Native-scroll auto-follow. The viewport uses overflow-y-auto so the
+  // user can scroll freely; a rAF-driven JS animator re-centers the
+  // active line as it advances. The custom animator (rather than
+  // scrollTo({behavior:'smooth'})) lets us swap easing curves: a tight
+  // ease-out for routine line-advance, a springy iOS cubic-bezier for
+  // the catch-up after auto-resume so the snap back to current feels
+  // intentional rather than abrupt.
   const viewportRef = useRef<HTMLDivElement | null>(null);
-  const stackRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<Array<HTMLParagraphElement | null>>([]);
-  const [translateY, setTranslateY] = useState(0);
+  // Wall-clock until which onScroll events are still the tail of our
+  // programmatic animation. Avoids a fragile one-shot flag — animated
+  // scrolling dispatches many onScroll events.
+  const programmaticUntilRef = useRef(0);
+  const animFrameRef = useRef<number | null>(null);
+  // Tracks whether the current pending re-center should use the springy
+  // resume curve. Set when we transition out of autoPaused; cleared
+  // after the scroll fires.
+  const wasAutoPausedRef = useRef(false);
+  const [autoPaused, setAutoPaused] = useState(false);
+  const resumeTimerRef = useRef<number | null>(null);
 
-  // Recompute the translate whenever the focus target changes. Focus is
-  // line[activeIndex] when playing; pre-roll (activeIndex < 0) anchors to
-  // line[0] so the first lyric is centered before it lights up.
+  // Focus is line[activeIndex] when playing; pre-roll (activeIndex < 0)
+  // anchors to line[0] so the first lyric is centered before it lights up.
   const focusIndex = activeIndex < 0 ? 0 : activeIndex;
 
-  useEffect(() => {
-    if (!synced) return;
+  const cancelScrollAnimation = () => {
+    if (animFrameRef.current !== null) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+  };
+
+  const animateScrollTo = (
+    targetTop: number,
+    durationMs: number,
+    ease: (t: number) => number,
+  ) => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    cancelScrollAnimation();
+    const startTop = viewport.scrollTop;
+    const delta = targetTop - startTop;
+    if (Math.abs(delta) < 1) return;
+    // Cover the animation duration + a small tail so any onScroll fired
+    // by the last frame still classifies as programmatic.
+    programmaticUntilRef.current = Date.now() + durationMs + 200;
+    const startTime = performance.now();
+    const tick = () => {
+      const elapsed = performance.now() - startTime;
+      const t = Math.min(1, elapsed / durationMs);
+      // Direct assignment to scrollTop — onScroll fires per assignment
+      // but we've widened programmaticUntilRef to cover them all.
+      viewport.scrollTop = startTop + delta * ease(t);
+      if (t < 1) {
+        animFrameRef.current = requestAnimationFrame(tick);
+      } else {
+        animFrameRef.current = null;
+      }
+    };
+    animFrameRef.current = requestAnimationFrame(tick);
+  };
+
+  const scrollToFocus = (springy: boolean) => {
     const viewport = viewportRef.current;
     const target = lineRefs.current[focusIndex];
     if (!viewport || !target) return;
-    const recompute = () => {
-      const vh = viewport.clientHeight;
-      const ty = vh / 2 - target.offsetTop - target.offsetHeight / 2;
-      setTranslateY(ty);
-    };
-    recompute();
-    // Recompute on viewport resize so the active line stays centered when
-    // the window changes width/height (line wrap shifts everything).
-    const ro = new ResizeObserver(recompute);
+    const top =
+      target.offsetTop + target.offsetHeight / 2 - viewport.clientHeight / 2;
+    if (springy) {
+      animateScrollTo(top, RESUME_SCROLL_MS, easeSpring);
+    } else {
+      animateScrollTo(top, ADVANCE_SCROLL_MS, easeOutQuart);
+    }
+  };
+
+  // Re-center when the focus line changes — unless the user is currently
+  // scrolling manually (autoPaused). The pause re-resumes after
+  // AUTO_RESUME_MS of no manual scroll; that transition flips
+  // wasAutoPausedRef so the next scroll uses the springy curve.
+  useEffect(() => {
+    if (!synced) return;
+    if (autoPaused) {
+      wasAutoPausedRef.current = true;
+      return;
+    }
+    const resuming = wasAutoPausedRef.current;
+    wasAutoPausedRef.current = false;
+    scrollToFocus(resuming);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusIndex, synced, lines.length, autoPaused]);
+
+  // Resize handling lives in its own effect so the ResizeObserver's
+  // initial fire (which the spec dispatches on every observe()) can't
+  // overwrite our in-flight scroll animation. Skip the first callback
+  // explicitly; only act on actual size changes. Reads focusIndex from
+  // a ref so the closure stays accurate without re-subscribing.
+  const focusIndexRef = useRef(focusIndex);
+  focusIndexRef.current = focusIndex;
+  useEffect(() => {
+    if (!synced) return;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    let initial = true;
+    const ro = new ResizeObserver(() => {
+      if (initial) {
+        initial = false;
+        return;
+      }
+      const target = lineRefs.current[focusIndexRef.current];
+      if (!target) return;
+      const top =
+        target.offsetTop + target.offsetHeight / 2 - viewport.clientHeight / 2;
+      cancelScrollAnimation();
+      viewport.scrollTop = top;
+    });
     ro.observe(viewport);
-    ro.observe(target);
     return () => ro.disconnect();
-  }, [focusIndex, synced, lines.length]);
+  }, [synced]);
+
+  const handleScroll = () => {
+    if (Date.now() < programmaticUntilRef.current) return;
+    // User-initiated scroll detected. Cancel any in-flight animation,
+    // pause auto-follow, arm the resume timer.
+    cancelScrollAnimation();
+    setAutoPaused(true);
+    if (resumeTimerRef.current !== null) {
+      window.clearTimeout(resumeTimerRef.current);
+    }
+    resumeTimerRef.current = window.setTimeout(() => {
+      setAutoPaused(false);
+      resumeTimerRef.current = null;
+    }, AUTO_RESUME_MS);
+  };
+
+  useEffect(
+    () => () => {
+      cancelScrollAnimation();
+      if (resumeTimerRef.current !== null) {
+        window.clearTimeout(resumeTimerRef.current);
+      }
+    },
+    [],
+  );
 
   if (lines.length === 0) {
     return (
@@ -328,15 +490,15 @@ function LyricsLines({
     );
   }
 
-  // SYNCED path: locked auto-translate stack. Both transform and opacity
-  // are inline styles so they're driven by the compositor — the only
-  // re-renders happen when activeIndex changes (boundary cross), and
-  // even then the same JSX elements get updated style props rather than
-  // new className strings, keeping reconciliation cheap.
+  // SYNCED path: native-scroll auto-follow. Opacity / per-line lift are
+  // still inline styles for cheap reconciliation; the container uses
+  // overflow-y-auto + scrollTo({behavior:'smooth'}) for the auto-follow
+  // motion. Manual scroll pauses auto for AUTO_RESUME_MS.
   return (
     <div
       ref={viewportRef}
-      className="flex-1 min-h-0 overflow-hidden relative"
+      onScroll={handleScroll}
+      className="flex-1 min-h-0 overflow-y-auto relative"
       style={{
         // Promote viewport to its own compositor layer so child transforms
         // composite against a stable backing — avoids re-rasterizing the
@@ -345,14 +507,13 @@ function LyricsLines({
         contain: "layout paint",
       }}
     >
+      {/* Top/bottom padding = ~50vh so the first and last line can both
+          reach the viewport center via scrollTo. */}
       <div
-        ref={stackRef}
         className="mx-auto max-w-2xl px-8 flex flex-col gap-5 text-center"
         style={{
-          transform: `translate3d(0, ${translateY}px, 0)`,
-          transition: `transform ${SCROLL_DURATION_MS}ms ${SCROLL_EASE}`,
-          willChange: "transform",
-          backfaceVisibility: "hidden",
+          paddingTop: "50vh",
+          paddingBottom: "50vh",
         }}
       >
         {lines.map((line, i) => {

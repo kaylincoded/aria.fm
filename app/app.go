@@ -106,6 +106,13 @@ type App struct {
 	lastTrackURI string
 	ariaDeviceID string
 
+	// Snapshot of (track URI, progress, was-playing) captured at the
+	// moment a session drop is first detected. Consumed on the next
+	// EventSessionConnected to resume playback at the saved position so
+	// the user experiences zero-drop reconnects for already-buffered
+	// tracks. Cleared after use.
+	resumeOnReconnect *resumeSnapshot
+
 	// session lifecycle bookkeeping. reconnectGen is bumped any time the
 	// reconnect intent changes (user retry, sign-in, sign-out, successful
 	// connect) so any in-flight backoff goroutine can detect it's stale
@@ -1058,6 +1065,19 @@ func (a *App) pollPlayback() {
 	if !a.auth.IsSignedIn() {
 		return
 	}
+	// During reconnect/disconnect, Spotify's view doesn't reflect Aria
+	// (the device is gone from its perspective). Reading + emitting
+	// during that window would blank the UI with a "no active device"
+	// state, then snap back on reconnect. Hold the last-known state
+	// instead so the user sees uninterrupted playback metadata
+	// throughout the dropout, then let the next poll after
+	// EventSessionConnected reconcile.
+	a.mu.RLock()
+	state := a.sessionState
+	a.mu.RUnlock()
+	if state != SessionConnected {
+		return
+	}
 	ps, err := a.api.GetPlaybackState(a.ctx)
 	if err != nil {
 		if !errors.Is(err, webapi.ErrNoActiveDevice) && !errors.Is(err, auth.ErrNotSignedIn) {
@@ -1266,6 +1286,12 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		go a.pinSpotifyVolume()
 		a.resetReconnect()
 		a.setSessionState(SessionConnected, 0, 0)
+		// If we have a pre-disconnect snapshot, resume from where the
+		// user left off. The aggressive librespot read-ahead means the
+		// track's encrypted chunks are already on disk; the new session
+		// only needs to fetch a fresh audio key (no PCM round-trip),
+		// then the decoder reads from cache.
+		go a.resumeAfterReconnect()
 	case librespot.EventCredentialsReceived:
 		name = "connect:credentials"
 	case librespot.EventPlaybackStarted:
@@ -1307,6 +1333,48 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	}
 	log.Printf("librespot event: %s payload=%s", name, payload)
 	a.wailsApp.Event.Emit(name, payload)
+}
+
+// resumeSnapshot holds the playback state to restore after a session
+// reconnect. Captured on first scheduleReconnect (so the snapshot
+// reflects the moment of disconnect, not a stale state from later
+// failed retries). The aggressive read-ahead in librespot-ffi means
+// the audio chunks for trackURI are typically already on disk by the
+// time playback was interrupted, so the resume is effectively
+// instant.
+type resumeSnapshot struct {
+	trackURI   string
+	positionMs int
+	wasPlaying bool
+}
+
+// resumeAfterReconnect consumes a pending resumeSnapshot (if any) by
+// re-issuing Play to Spotify with the saved track + position. Called
+// from EventSessionConnected. Waits briefly for the device ID to land
+// so the play targets Aria specifically — without this gate the play
+// would either fail (no active device yet) or trigger an unwanted
+// transfer prompt.
+func (a *App) resumeAfterReconnect() {
+	a.mu.Lock()
+	snap := a.resumeOnReconnect
+	a.resumeOnReconnect = nil
+	a.mu.Unlock()
+	if snap == nil || !snap.wasPlaying || snap.trackURI == "" {
+		return
+	}
+	if id := a.waitForDevice(3 * time.Second); id == "" {
+		log.Printf("aria: resume after reconnect: no active device after 3s, skipping")
+		return
+	}
+	if err := a.api.Play(a.ctx, webapi.PlayOptions{
+		URIs:       []string{snap.trackURI},
+		PositionMs: snap.positionMs,
+		DeviceID:   a.deviceID(),
+	}); err != nil {
+		log.Printf("aria: resume after reconnect: %v", err)
+		return
+	}
+	log.Printf("aria: resume after reconnect: %s @ %dms", snap.trackURI, snap.positionMs)
 }
 
 // === session lifecycle helpers ===
@@ -1375,6 +1443,18 @@ func (a *App) scheduleReconnect() {
 	attempt := a.reconnectAttempt
 	a.reconnectAttempt++
 	gen := a.reconnectGen
+	// Snapshot playback at the first detected drop only — subsequent
+	// retries within the same disconnect would overwrite with a stale
+	// progress value. resumeOnReconnect is cleared on a successful
+	// connect, so a fresh disconnect always re-captures.
+	if attempt == 0 && a.resumeOnReconnect == nil && a.lastState != nil &&
+		a.lastState.Item != nil {
+		a.resumeOnReconnect = &resumeSnapshot{
+			trackURI:   a.lastState.Item.URI,
+			positionMs: a.lastState.ProgressMs,
+			wasPlaying: a.lastState.IsPlaying,
+		}
+	}
 	a.mu.Unlock()
 
 	if attempt >= len(reconnectBackoff) {

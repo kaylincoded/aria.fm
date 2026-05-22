@@ -18,6 +18,7 @@ import type { Album, Artist, Track } from "../types/spotify";
 interface Props {
   id: string;
   currentTrackUri?: string;
+  isCurrentTrackPlaying?: boolean;
   pendingPlayUri?: string | null;
   // Top tracks span multiple albums — no single context URI works, so
   // we send the explicit URI list with offset. Spotify treats the list
@@ -25,6 +26,7 @@ interface Props {
   // tracks instead of stranding playback after one song.
   onPlayTrackList: (uris: string[], offsetUri?: string) => void;
   onPlayInContext: (contextUri: string, trackUri?: string) => void;
+  onTogglePlayback?: () => void;
   onAddToQueue: (uri: string) => void;
 }
 
@@ -34,9 +36,11 @@ const TOP_TRACKS_VISIBLE = 5;
 export function ArtistPage({
   id,
   currentTrackUri,
+  isCurrentTrackPlaying,
   pendingPlayUri,
   onPlayTrackList,
   onPlayInContext,
+  onTogglePlayback,
   onAddToQueue,
 }: Props) {
   const nav = useNav();
@@ -210,9 +214,13 @@ export function ArtistPage({
                   track={t}
                   trackNumber={i + 1}
                   hideArtists
-                  isPlaying={currentTrackUri === t.uri}
+                  isCurrent={currentTrackUri === t.uri}
+                  isPlaying={
+                    currentTrackUri === t.uri && !!isCurrentTrackPlaying
+                  }
                   isPending={pendingPlayUri === t.uri}
                   onPlay={() => onPlayTrackList(topTrackUris, t.uri)}
+                  onTogglePlayback={onTogglePlayback}
                   onAddToQueue={onAddToQueue}
                 />
               ))}

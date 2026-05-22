@@ -16,9 +16,11 @@ import type {
 
 interface Props {
   currentTrackUri?: string;
+  isCurrentTrackPlaying?: boolean;
   pendingPlayUri?: string | null;
   onPlayTrack: (uri: string) => void;
   onPlayContext: (uri: string) => void;
+  onTogglePlayback?: () => void;
   onAddToQueue: (uri: string) => void;
 }
 
@@ -34,9 +36,11 @@ const PAGE_SIZE = 20;
 
 export function SearchPage({
   currentTrackUri,
+  isCurrentTrackPlaying,
   pendingPlayUri,
   onPlayTrack,
   onPlayContext,
+  onTogglePlayback,
   onAddToQueue,
 }: Props) {
   const [query, setQuery] = useState("");
@@ -136,9 +140,11 @@ export function SearchPage({
           query={trimmed}
           results={results}
           currentTrackUri={currentTrackUri}
+          isCurrentTrackPlaying={isCurrentTrackPlaying}
           pendingPlayUri={pendingPlayUri}
           onPlayTrack={onPlayTrack}
           onPlayContext={onPlayContext}
+          onTogglePlayback={onTogglePlayback}
           onAddToQueue={onAddToQueue}
         />
       )}
@@ -151,18 +157,22 @@ function SearchTab({
   query,
   results,
   currentTrackUri,
+  isCurrentTrackPlaying,
   pendingPlayUri,
   onPlayTrack,
   onPlayContext,
+  onTogglePlayback,
   onAddToQueue,
 }: {
   kind: SearchKind;
   query: string;
   results: SearchResults;
   currentTrackUri?: string;
+  isCurrentTrackPlaying?: boolean;
   pendingPlayUri?: string | null;
   onPlayTrack: (uri: string) => void;
   onPlayContext: (uri: string) => void;
+  onTogglePlayback?: () => void;
   onAddToQueue: (uri: string) => void;
 }) {
   if (kind === "track") {
@@ -174,8 +184,10 @@ function SearchTab({
           <TrackRow
             key={`${t.uri}-${i}`}
             track={t}
-            isPlaying={currentTrackUri === t.uri}
+            isCurrent={currentTrackUri === t.uri}
+            isPlaying={currentTrackUri === t.uri && !!isCurrentTrackPlaying}
             isPending={pendingPlayUri === t.uri}
+            onTogglePlayback={onTogglePlayback}
             onPlay={onPlayTrack}
             onAddToQueue={onAddToQueue}
           />
