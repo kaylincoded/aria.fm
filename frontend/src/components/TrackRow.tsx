@@ -120,8 +120,12 @@ export function TrackRow({
     nav.navigate({ kind: "album", id: track.album.id });
   };
   const handleContextMenu = (e: React.MouseEvent) => {
-    ctxMenu.open(
-      e,
+    // Pass a factory (not a static array) so the menu re-renders with
+    // the new label/checkmark the moment the librarySet cache flips —
+    // first open of a not-yet-known track briefly shows "Save to Liked
+    // Songs" and then switches to "Remove from Liked Songs ✓" the
+    // instant the background CheckSavedTracks call resolves.
+    ctxMenu.open(e, () =>
       buildTrackMenu(track, {
         navArtist: (id) => {
           // Warm the artist's projection before the page mounts so its

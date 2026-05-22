@@ -34,17 +34,47 @@ const inflight: Record<LibraryKind, Map<string, Promise<boolean>>> = {
   playlist: new Map(),
 };
 
+// Coarse, app-wide subscription. Any mutation (set / invalidate /
+// preload / fetchSaved resolution) fires every listener — the open
+// context-menu uses this to re-render its label/checkmark live as the
+// background contains-fetch resolves, instead of showing "Save to…"
+// until the user closes + reopens. Listeners are cheap (single-menu
+// component at a time) so we don't bother slicing by kind/id.
+type Listener = () => void;
+const listeners = new Set<Listener>();
+
+export function subscribe(fn: Listener): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+function notify(): void {
+  for (const fn of listeners) {
+    try {
+      fn();
+    } catch {
+      // Don't let a misbehaving listener block the others.
+    }
+  }
+}
+
 export function isSaved(kind: LibraryKind, id: string): boolean | undefined {
   return cache[kind].get(id);
 }
 
 export function setSaved(kind: LibraryKind, id: string, val: boolean): void {
+  const prev = cache[kind].get(id);
   cache[kind].set(id, val);
+  if (prev !== val) notify();
 }
 
 export function invalidate(kind: LibraryKind, id: string): void {
+  const had = cache[kind].has(id);
   cache[kind].delete(id);
   inflight[kind].delete(id);
+  if (had) notify();
 }
 
 // Lazy single-id fetch with in-flight dedup. Two near-simultaneous menu
@@ -82,7 +112,9 @@ export async function fetchSaved(
           break;
         }
       }
+      const prev = cache[kind].get(id);
       cache[kind].set(id, val);
+      if (prev !== val) notify();
       return val;
     } finally {
       inflight[kind].delete(id);
@@ -96,5 +128,12 @@ export async function fetchSaved(
 // appears in /v1/me/tracks is by definition saved, so we mark them all
 // at once on page-load and skip the per-id contains roundtrip.
 export function preloadAsSaved(kind: LibraryKind, ids: string[]): void {
-  for (const id of ids) cache[kind].set(id, true);
+  let changed = false;
+  for (const id of ids) {
+    if (cache[kind].get(id) !== true) {
+      cache[kind].set(id, true);
+      changed = true;
+    }
+  }
+  if (changed) notify();
 }

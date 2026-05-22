@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -11,11 +10,15 @@ import type {
   ContextMenuActionItem,
   ContextMenuItem,
 } from "../lib/contextMenu";
+import { subscribe as subscribeLibrary } from "../lib/librarySet";
 
 interface Props {
   x: number;
   y: number;
-  items: ContextMenuItem[];
+  // Items are produced by a factory so they can be re-evaluated when
+  // librarySet emits a change — saved/followed state flips live in
+  // the open menu without close+reopen.
+  factory: () => ContextMenuItem[];
   onClose: () => void;
 }
 
@@ -56,7 +59,10 @@ function stepActionable(
 }
 
 interface SubmenuState {
-  // Index into the parent items[] of the submenu's owning row.
+  // Index into the parent items[] of the submenu's owning row. The
+  // actual submenu children are looked up live from items[parentIdx]
+  // so a reactive update to the root menu also updates the open
+  // submenu's contents.
   parentIdx: number;
   // True when the right edge would clip the viewport — submenu paints
   // to the LEFT of the parent menu instead of the default right.
@@ -64,13 +70,21 @@ interface SubmenuState {
   // Y offset (viewport coords) of the submenu's top edge — anchored to
   // the parent row, not the parent menu.
   top: number;
-  // Items shown in the submenu.
-  items: ContextMenuItem[];
 }
 
-export function ContextMenu({ x, y, items, onClose }: Props) {
+export function ContextMenu({ x, y, factory, onClose }: Props) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const subRef = useRef<HTMLDivElement | null>(null);
+
+  // Items re-derive whenever the librarySet cache emits a change.
+  // factory is stable for the lifetime of the open menu (held in the
+  // Provider's state), so the effect only re-subscribes if the menu
+  // open() call swaps it out.
+  const [items, setItems] = useState<ContextMenuItem[]>(() => factory());
+  useEffect(() => {
+    setItems(factory());
+    return subscribeLibrary(() => setItems(factory()));
+  }, [factory]);
 
   const [pos, setPos] = useState({ x, y });
   const [rootW, setRootW] = useState(FALLBACK_W);
@@ -124,7 +138,6 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
         parentIdx: idx,
         flipLeft: wouldClipRight,
         top: rowRect.top,
-        items: it.submenu,
       });
     },
     [items],
@@ -245,7 +258,16 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
       : pos.x + rootW + 4
     : 0;
 
-  const stableRows = useMemo(() => items, [items]);
+  // Children of the open submenu, looked up live from the (possibly
+  // re-derived) root items. If the parent disappears or the submenu
+  // is empty, hide the submenu altogether.
+  let submenuChildren: ContextMenuItem[] | null = null;
+  if (submenu) {
+    const parent = items[submenu.parentIdx];
+    if (parent && isAction(parent) && parent.submenu) {
+      submenuChildren = parent.submenu;
+    }
+  }
 
   return (
     // Full-viewport pointer-events:none scrim so an outer contextmenu
@@ -266,7 +288,7 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
         className="pointer-events-auto absolute bg-card border border-border rounded-md shadow-2xl py-1 text-xs text-foreground min-w-[220px] max-w-[280px] select-none"
         style={{ left: pos.x, top: pos.y, visibility }}
       >
-        {stableRows.map((it, i) => {
+        {items.map((it, i) => {
           if (!isAction(it)) {
             return (
               <div
@@ -297,7 +319,7 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
         })}
       </div>
 
-      {submenu && (
+      {submenu && submenuChildren && (
         <div
           ref={subRef}
           role="menu"
@@ -307,7 +329,7 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
           onMouseEnter={clearTimer}
           onMouseLeave={scheduleClose}
         >
-          {submenu.items.map((sub, j) => {
+          {submenuChildren.map((sub, j) => {
             if (!isAction(sub)) {
               return (
                 <div

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Heart } from "lucide-react";
 import * as backend from "../lib/backend";
+import { preloadAsSaved } from "../lib/librarySet";
 import { EmptyState } from "../components/EmptyState";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
@@ -52,6 +53,14 @@ export function LibraryPage({
       offsetRef.current += page.items.length;
       totalRef.current = page.total;
       setItems((prev) => [...prev, ...page.items]);
+      // Every track returned from /v1/me/tracks is by definition Liked,
+      // so seed the librarySet cache up-front. Without this, the right-
+      // click menu on a Liked Songs row would label the toggle "Save to
+      // Liked Songs" until the per-id contains roundtrip resolves.
+      preloadAsSaved(
+        "track",
+        page.items.map((it) => it.track.id),
+      );
       setTotal(page.total);
     } catch (e) {
       toast.push(e instanceof Error ? e.message : String(e));

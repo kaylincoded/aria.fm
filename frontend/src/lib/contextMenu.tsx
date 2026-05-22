@@ -45,8 +45,17 @@ export interface ContextMenuOpenSource {
   stopPropagation?: () => void;
 }
 
+// Items source: either a static array (snapshot) or a factory function
+// (re-evaluated whenever librarySet emits a change). Factory form is
+// what lets a right-click menu show "Save to Liked Songs" the moment
+// it opens and then flip to "Remove from Liked Songs ✓" live as the
+// background contains-fetch resolves — no close-and-reopen required.
+export type ContextMenuItemsSource =
+  | ContextMenuItem[]
+  | (() => ContextMenuItem[]);
+
 interface ContextMenuCtx {
-  open: (event: ContextMenuOpenSource, items: ContextMenuItem[]) => void;
+  open: (event: ContextMenuOpenSource, source: ContextMenuItemsSource) => void;
   close: () => void;
 }
 
@@ -63,7 +72,7 @@ export function useContextMenu(): ContextMenuCtx {
 interface OpenState {
   x: number;
   y: number;
-  items: ContextMenuItem[];
+  factory: () => ContextMenuItem[];
 }
 
 // ContextMenuProvider owns the single open-menu state for the whole app.
@@ -73,11 +82,14 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<OpenState | null>(null);
 
   const open = useCallback(
-    (event: ContextMenuOpenSource, items: ContextMenuItem[]) => {
+    (event: ContextMenuOpenSource, source: ContextMenuItemsSource) => {
       event.preventDefault?.();
       event.stopPropagation?.();
-      if (items.length === 0) return;
-      setState({ x: event.clientX, y: event.clientY, items });
+      const factory =
+        typeof source === "function" ? source : () => source;
+      const initial = factory();
+      if (initial.length === 0) return;
+      setState({ x: event.clientX, y: event.clientY, factory });
     },
     [],
   );
@@ -96,7 +108,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
         <ContextMenu
           x={state.x}
           y={state.y}
-          items={state.items}
+          factory={state.factory}
           onClose={close}
         />
       )}
