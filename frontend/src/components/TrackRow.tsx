@@ -6,10 +6,13 @@ import {
   Play,
   Volume2,
 } from "lucide-react";
+import { useToast } from "./Toast";
 import { fmtTime } from "../lib/format";
+import { useContextMenu } from "../lib/contextMenu";
 import { warmAlbum, warmArtist } from "../lib/entityCache";
 import { hintAlbum, hintArtist } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
+import { buildTrackMenu } from "../lib/menus/track";
 import { useNav } from "../lib/nav";
 import type { Album, Artist, Track } from "../types/spotify";
 
@@ -65,6 +68,8 @@ export function TrackRow({
   onAddToQueue,
 }: Props) {
   const nav = useNav();
+  const ctxMenu = useContextMenu();
+  const toast = useToast();
   const images = track.album.images;
   const coverURL = images?.[images.length - 1]?.url;
   const cover = useTrackArt(coverURL);
@@ -114,6 +119,26 @@ export function TrackRow({
     hintAlbum(track.album as Album);
     nav.navigate({ kind: "album", id: track.album.id });
   };
+  const handleContextMenu = (e: React.MouseEvent) => {
+    ctxMenu.open(
+      e,
+      buildTrackMenu(track, {
+        navArtist: (id) => {
+          // Warm the artist's projection before the page mounts so its
+          // first paint already has a name + hero — same trick the
+          // inline artist link uses.
+          const hit = track.artists.find((x) => x.id === id);
+          if (hit) hintArtist(hit);
+          nav.navigate({ kind: "artist", id });
+        },
+        navAlbum: (id) => {
+          hintAlbum(track.album as Album);
+          nav.navigate({ kind: "album", id });
+        },
+        toast: (msg, kind) => toast.push(msg, kind),
+      }),
+    );
+  };
 
   return (
     <div
@@ -121,6 +146,7 @@ export function TrackRow({
         isCurrent ? "bg-secondary/40" : ""
       } ${onPlay || onTogglePlayback ? "cursor-pointer" : ""}`}
       onClick={handlePlay}
+      onContextMenu={handleContextMenu}
     >
       <div className={`relative ${size} flex-shrink-0`}>
         {trackNumber !== undefined ? (

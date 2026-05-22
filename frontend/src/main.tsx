@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { ToastProvider } from "./components/Toast";
+import { ContextMenuProvider } from "./lib/contextMenu";
 import { installDevLog } from "./lib/devlog";
 import "./globals.css";
 
@@ -47,7 +48,9 @@ window.addEventListener(
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ToastProvider>
-      <App />
+      <ContextMenuProvider>
+        <App />
+      </ContextMenuProvider>
     </ToastProvider>
   </StrictMode>,
 );
