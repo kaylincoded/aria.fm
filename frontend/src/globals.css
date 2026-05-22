@@ -64,16 +64,17 @@ body {
   color: var(--color-foreground);
 }
 
-/* Suppress mouse-click focus rings (desktop app, not a webpage). Keep
-   keyboard focus rings via :focus-visible so tab navigation stays usable. */
-*:focus {
+/* Desktop-app focus model: no focus rings by default. Only show them
+   when the user has explicitly Tabbed (body[data-keyboard-nav] is set
+   by a global keydown handler in main.tsx and cleared on any pointer
+   activity). WebKit-on-Linux otherwise leaks :focus-visible after
+   clicks on buttons, which reads as a webpage rather than an app. */
+*:focus,
+*:focus-visible {
   outline: none;
 }
 
-/* Outline corners follow the element's own border-radius in modern
-   browsers — don't override it here, or rounded-full / rounded-lg
-   elements get squared off on focus. */
-*:focus-visible {
+body[data-keyboard-nav] *:focus-visible {
   outline: 2px solid hsl(350 80% 60% / 0.6);
   outline-offset: 2px;
 }

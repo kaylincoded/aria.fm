@@ -162,3 +162,18 @@ export interface PlayRequest {
 }
 
 export type RepeatState = "track" | "context" | "off";
+
+// Lyrics mirrors pkg/types.Lyrics. Times are kept as strings of ms per
+// Spotify's wire format — parse on demand for line scrolling.
+export interface LyricsLine {
+  startTimeMs: string;
+  endTimeMs: string;
+  words: string;
+}
+
+export interface Lyrics {
+  lines: LyricsLine[];
+  provider: string;
+  providerLyricsId: string;
+  syncType: "LINE_SYNCED" | "UNSYNCED" | string;
+}

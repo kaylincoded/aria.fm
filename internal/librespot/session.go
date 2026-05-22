@@ -14,6 +14,16 @@ import (
 // (existing session continues; no need to schedule a reconnect).
 var ErrAlreadyRunning = errors.New("librespot: session already running")
 
+// ErrSessionNotReady signals the librespot session isn't connected yet so
+// spclient calls can't be issued. Caller should wait for
+// EventSessionConnected and retry.
+var ErrSessionNotReady = errors.New("librespot: session not ready")
+
+// ErrLyricsNotFound signals that Spotify has no lyrics for the requested
+// track (color-lyrics returned 404). Callers should render an empty
+// state rather than an error.
+var ErrLyricsNotFound = errors.New("librespot: lyrics not found")
+
 // EventHandler is the Go-side receiver for Rust events. Type indicates
 // which kind (see EventInitialized, EventCredentialsReceived, ...), and
 // Payload is JSON whose shape depends on Type.
@@ -124,6 +134,68 @@ func (s *Session) StartWithToken(name, accessToken, cacheDir string, audioCacheL
 	default:
 		return fmt.Errorf("librespot.StartWithToken(%q): %s", name, ffiErrorString(code))
 	}
+}
+
+// GetLyricsJSON fetches the raw color-lyrics JSON blob for a track via
+// librespot's spclient. trackIDB62 is the bare base62 track id (NOT a
+// "spotify:track:" URI).
+//
+// Goes through librespot's own session.spclient().get_lyrics which
+// already wires the login5 bearer AND the `client-token` header that
+// color-lyrics requires alongside the user token — a hand-rolled HTTP
+// call from Go would have to reproduce both, and getting the client-token
+// shape right is a separate protocol on its own.
+//
+// Returns ErrSessionNotReady when no session is connected yet.
+// Returns ErrLyricsNotFound when Spotify has no lyrics for the track
+// (color-lyrics 404). Other failures return wrapped errors.
+//
+// 256 KiB buffer is well above typical lyrics blob size (a few KiB even
+// for long tracks); the FFI surfaces a "buffer too small" path that this
+// wrapper does not currently exercise.
+func (s *Session) GetLyricsJSON(trackIDB62 string) ([]byte, error) {
+	buf := make([]byte, 256*1024)
+	var outLen uint64
+	code := s.r.getLyrics(trackIDB62, unsafe.Pointer(&buf[0]), uint64(len(buf)), unsafe.Pointer(&outLen))
+	switch code {
+	case ffiOK:
+		out := make([]byte, outLen)
+		copy(out, buf[:outLen])
+		return out, nil
+	case ffiErrNotInitialized:
+		return nil, ErrSessionNotReady
+	case ffiErrNotFound:
+		return nil, ErrLyricsNotFound
+	default:
+		return nil, fmt.Errorf("librespot.GetLyricsJSON: %s", ffiErrorString(code))
+	}
+}
+
+// SetVolume sets playback volume locally via Spirc. percent is in 0-100;
+// internally converted to librespot's native u16 scale. Routes through
+// Spirc so the SoftMixer, Connect state (visible to Spotify cloud + other
+// clients), and on-disk volume cache update in lockstep.
+//
+// Returns ErrSessionNotReady when no librespot session is running —
+// caller should fall back to the Web API path in that case.
+func (s *Session) SetVolume(percent int) error {
+	switch {
+	case percent < 0:
+		percent = 0
+	case percent > 100:
+		percent = 100
+	}
+	// 0..100 → 0..65535. Use float intermediate so 100 maps to exactly
+	// u16::MAX and 0 maps to exactly 0 without rounding drift.
+	vol := uint16((float64(percent) / 100.0) * 65535.0)
+	code := s.r.setVolume(vol)
+	if code == ffiErrNotInitialized {
+		return ErrSessionNotReady
+	}
+	if code != ffiOK {
+		return fmt.Errorf("librespot.SetVolume(%d): %s", percent, ffiErrorString(code))
+	}
+	return nil
 }
 
 // Stop signals the live Spirc session to shut down gracefully. Returns

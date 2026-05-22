@@ -19,7 +19,7 @@ use librespot_playback::config::{AudioFormat, PlayerConfig};
 use librespot_playback::mixer::{Mixer, MixerConfig, softmixer::SoftMixer};
 use librespot_playback::player::{Player, PlayerEvent};
 
-use crate::SPIRC_HANDLE;
+use crate::{SESSION_HANDLE, SPIRC_HANDLE};
 use crate::callback_sink::CallbackSink;
 use crate::events::{
     self, LRS_EVENT_CREDENTIALS_RECEIVED, LRS_EVENT_PLAYBACK_ENDED, LRS_EVENT_PLAYBACK_STARTED,
@@ -89,6 +89,11 @@ async fn run_playback(
     });
     let session = Session::new(cfg, cache);
 
+    // Park a clone in the global so lrs_get_access_token can reach the
+    // login5 manager for spclient endpoints (lyrics, etc). Session is
+    // cheap-to-clone (internal Arc). Cleared at spirc_task completion.
+    *SESSION_HANDLE.lock().unwrap() = Some(session.clone());
+
     let mixer = Arc::new(SoftMixer::open(MixerConfig::default())?);
     let mixer_for_spirc: Arc<dyn Mixer> = mixer.clone();
 
@@ -115,9 +120,15 @@ async fn run_playback(
         }
     });
 
+    // Pin the Spotify-cloud-side volume to MAX so the PCM stream arrives
+    // at full amplitude — Aria attenuates locally via oto.Player.SetVolume
+    // (instant, post-buffer), persisted to settings.json. The on-disk
+    // Spirc volume cache (cache.volume()) is left untouched but ignored;
+    // the only user-facing volume knob is local.
     let connect_cfg = ConnectConfig {
         name,
         device_type: DeviceType::Computer,
+        initial_volume: u16::MAX,
         ..Default::default()
     };
 
@@ -140,6 +151,7 @@ async fn run_playback(
     // Drop the handle so a subsequent lrs_stop is a no-op and the next
     // run_playback starts with a clean slate.
     *SPIRC_HANDLE.lock().unwrap() = None;
+    *SESSION_HANDLE.lock().unwrap() = None;
 
     events::emit(LRS_EVENT_PLAYBACK_ENDED, "{}");
     Ok(())

@@ -206,3 +206,23 @@ type CacheStats struct {
 	LimitBytes  uint64 `json:"limit_bytes"`
 	Path        string `json:"path"`
 }
+
+// Lyrics is the color-lyrics response shape returned from Spotify's
+// spclient.wg.spotify.com/color-lyrics/v2/track/{id} endpoint.
+//
+// Times are kept as strings of milliseconds (Spotify's wire format) —
+// the frontend parses on demand for line scrolling.
+type Lyrics struct {
+	Lines            []LyricsLine `json:"lines"`
+	Provider         string       `json:"provider"`
+	ProviderLyricsID string       `json:"providerLyricsId"`
+	SyncType         string       `json:"syncType"` // "LINE_SYNCED" | "UNSYNCED"
+}
+
+// LyricsLine is one line of lyrics. StartTimeMs / EndTimeMs are strings
+// of integer milliseconds; "0" for the leading line of an UNSYNCED set.
+type LyricsLine struct {
+	StartTimeMs string `json:"startTimeMs"`
+	EndTimeMs   string `json:"endTimeMs"`
+	Words       string `json:"words"`
+}

@@ -61,6 +61,21 @@ func New(tokens TokenSource) *Client {
 	}
 }
 
+// CurrentUser is the minimal /v1/me response — Aria only needs the ID
+// to construct the per-user collection context URI for Library playback.
+type CurrentUser struct {
+	ID string `json:"id"`
+}
+
+// GetCurrentUser fetches the signed-in user's profile (just the ID).
+func (c *Client) GetCurrentUser(ctx context.Context) (*CurrentUser, error) {
+	var u CurrentUser
+	if err := c.do(ctx, http.MethodGet, "/v1/me", nil, &u); err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
 // GetTrack fetches a single track by Spotify ID (the bare ID, not the URI).
 func (c *Client) GetTrack(ctx context.Context, id string) (*types.Track, error) {
 	var t types.Track

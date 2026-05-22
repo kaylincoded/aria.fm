@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,10 +15,12 @@ import (
 	"aria.fm/internal/auth"
 	"aria.fm/internal/cache"
 	"aria.fm/internal/librespot"
+	"aria.fm/internal/mpris"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
 
+	"github.com/godbus/dbus/v5"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -81,6 +84,18 @@ type App struct {
 	audio     *audio.Player
 	cacheRoot string
 	settings  *settings.Store
+	mpris     *mpris.Server
+
+	// Cached Spotify user ID. Used to construct the per-user Liked Songs
+	// context URI (spotify:user:<id>:collection) so Library playback
+	// auto-advances through the rest of the library instead of stopping
+	// after one track. Lazy-fetched + memoised on first use.
+	spotifyUserID string
+
+	// Trailing-edge throttle for persisting the slider's volume to
+	// settings.json — a 60Hz drag would otherwise hammer the disk.
+	pendingVolume      int
+	volumePersistTimer *time.Timer
 
 	mu           sync.RWMutex
 	lastState    *types.PlaybackState
@@ -162,12 +177,221 @@ func (a *App) Startup() {
 			go a.startSessionAsync()
 		}
 	}
+	// Restore the user's last local volume to oto before any audio flows.
+	// pinSpotifyVolume(100) runs on EventSessionConnected to lock the
+	// cloud side at full so this local attenuation isn't doubled.
+	if a.audio != nil && a.settings != nil {
+		s := a.settings.Get()
+		a.audio.SetVolume(float64(s.Audio.VolumePercent) / 100.0)
+	}
+	a.startMPRIS()
 	go a.emitLoop()
 }
 
 func (a *App) Shutdown() {
 	log.Println("aria shutting down")
+	if a.mpris != nil {
+		_ = a.mpris.Close()
+	}
 	a.cancel()
+}
+
+// startMPRIS brings up the MPRIS D-Bus service so the desktop environment
+// can control Aria via media keys / Bluetooth play buttons / lockscreen
+// widgets. Linux-only; failure is logged and non-fatal — the rest of Aria
+// works fine without MPRIS (no D-Bus session, headless test envs, etc).
+func (a *App) startMPRIS() {
+	cbs := mpris.Callbacks{
+		Play:      func() { go a.runQuietBackground(a.Resume) },
+		Pause:     func() { go a.runQuietBackground(a.Pause) },
+		PlayPause: func() { go a.runQuietBackground(a.togglePlayback) },
+		Stop:      func() { go a.runQuietBackground(a.Pause) },
+		Next:      func() { go a.runQuietBackground(a.Next) },
+		Previous:  func() { go a.runQuietBackground(a.Previous) },
+		Seek: func(offsetMicros int64) {
+			a.mu.RLock()
+			cur := 0
+			if a.lastState != nil {
+				cur = a.lastState.ProgressMs
+			}
+			a.mu.RUnlock()
+			next := cur + int(offsetMicros/1000)
+			if next < 0 {
+				next = 0
+			}
+			go a.runQuietBackground(func() error { return a.Seek(next) })
+		},
+		SetPosition: func(_ dbus.ObjectPath, micros int64) {
+			ms := int(micros / 1000)
+			if ms < 0 {
+				ms = 0
+			}
+			go a.runQuietBackground(func() error { return a.Seek(ms) })
+		},
+		SetVolume: func(v float64) {
+			pct := int(v * 100)
+			if pct < 0 {
+				pct = 0
+			} else if pct > 100 {
+				pct = 100
+			}
+			go a.runQuietBackground(func() error { return a.SetVolume(pct) })
+		},
+		SetShuffle: func(on bool) {
+			go a.runQuietBackground(func() error { return a.SetShuffle(on) })
+		},
+		SetLoop: func(status string) {
+			state := loopStatusToRepeat(status)
+			go a.runQuietBackground(func() error { return a.SetRepeat(state) })
+		},
+		Raise: func() {
+			if a.mainWindow != nil {
+				a.mainWindow.Show()
+				a.mainWindow.Focus()
+			}
+		},
+		Quit: func() {
+			if a.wailsApp != nil {
+				a.wailsApp.Quit()
+			}
+		},
+	}
+
+	server, err := mpris.NewServer("aria", "Aria", mpris.State{
+		PlaybackStatus: "Stopped",
+		LoopStatus:     "None",
+		Volume:         1.0,
+		CanPlay:        true,
+		CanPause:       true,
+		CanGoNext:      true,
+		CanGoPrevious:  true,
+		CanSeek:        true,
+	}, cbs)
+	if err != nil {
+		log.Printf("mpris: disabled (%v)", err)
+		return
+	}
+	a.mpris = server
+	log.Println("mpris: D-Bus service published as org.mpris.MediaPlayer2.aria")
+}
+
+// pushMPRISState translates the latest Spotify playback snapshot into
+// MPRIS State and pushes it. No-op when the server failed to start.
+func (a *App) pushMPRISState(ps *types.PlaybackState) {
+	if a.mpris == nil {
+		return
+	}
+	st := mpris.State{
+		PlaybackStatus: "Stopped",
+		LoopStatus:     "None",
+		Volume:         1.0,
+		CanPlay:        true,
+		CanPause:       true,
+		CanGoNext:      true,
+		CanGoPrevious:  true,
+		CanSeek:        true,
+	}
+	if ps == nil {
+		a.mpris.UpdateState(st)
+		return
+	}
+	if ps.IsPlaying {
+		st.PlaybackStatus = "Playing"
+	} else {
+		st.PlaybackStatus = "Paused"
+	}
+	st.LoopStatus = repeatToLoopStatus(ps.RepeatState)
+	st.Shuffle = ps.ShuffleState
+	st.Volume = float64(ps.Device.VolumePercent) / 100.0
+	st.PositionMicros = int64(ps.ProgressMs) * 1000
+	if ps.Item != nil {
+		artists := make([]string, 0, len(ps.Item.Artists))
+		for _, ar := range ps.Item.Artists {
+			artists = append(artists, ar.Name)
+		}
+		var artURL string
+		if imgs := ps.Item.Album.Images; len(imgs) > 0 {
+			artURL = imgs[0].URL
+		}
+		st.Metadata = mpris.BuildMetadata(
+			ps.Item.ID,
+			ps.Item.Name,
+			ps.Item.Album.Name,
+			artists,
+			nil,
+			int64(ps.Item.DurationMs)*1000,
+			artURL,
+		)
+	}
+	a.mpris.UpdateState(st)
+}
+
+// pushMPRISFromLocal updates MPRIS PlaybackStatus immediately on local
+// FFI player events so media-key UIs reflect the change without waiting
+// for the next 2s poll. Reuses the rest of lastState for metadata.
+func (a *App) pushMPRISFromLocal(playing bool) {
+	if a.mpris == nil {
+		return
+	}
+	a.mu.RLock()
+	ps := a.lastState
+	a.mu.RUnlock()
+	if ps == nil {
+		return
+	}
+	// Clone shallow so we don't mutate the shared snapshot.
+	updated := *ps
+	updated.IsPlaying = playing
+	a.pushMPRISState(&updated)
+}
+
+// togglePlayback is the MPRIS PlayPause receiver. Uses lastState as the
+// authoritative current play status (FFI events update it within ~50ms).
+func (a *App) togglePlayback() error {
+	a.mu.RLock()
+	playing := a.lastState != nil && a.lastState.IsPlaying
+	a.mu.RUnlock()
+	if playing {
+		return a.Pause()
+	}
+	return a.Resume()
+}
+
+// runQuietBackground invokes a transport method off the main goroutine.
+// Errors are logged but not surfaced — MPRIS clients don't expect rich
+// error UX and the user's next emitLoop tick will reconcile anyway.
+func (a *App) runQuietBackground(fn func() error) {
+	if err := fn(); err != nil {
+		if !errors.Is(err, webapi.ErrNoActiveDevice) {
+			log.Printf("mpris: transport: %v", err)
+		}
+	}
+}
+
+// loopStatusToRepeat maps MPRIS LoopStatus values to Spotify repeat
+// states. MPRIS uses "None"/"Track"/"Playlist"; Spotify uses
+// "off"/"track"/"context".
+func loopStatusToRepeat(s string) string {
+	switch s {
+	case "Track":
+		return "track"
+	case "Playlist":
+		return "context"
+	default:
+		return "off"
+	}
+}
+
+// repeatToLoopStatus is the inverse — used when we push state outward.
+func repeatToLoopStatus(s string) string {
+	switch s {
+	case "track":
+		return "Track"
+	case "context":
+		return "Playlist"
+	default:
+		return "None"
+	}
 }
 
 // === Wails-callable methods ===
@@ -237,6 +461,7 @@ func (a *App) SignOut() error {
 	a.setSessionState(SessionIdle, 0, 0)
 	a.mu.Lock()
 	a.signingOut = false
+	a.spotifyUserID = "" // forget the cached ID so a different user signing in re-fetches
 	a.mu.Unlock()
 	return err
 }
@@ -427,7 +652,53 @@ func (a *App) Pause() error {
 // Resume resumes playback on Aria. Equivalent to Play with an empty
 // PlayRequest — kept as a convenience for the now-playing bar.
 func (a *App) Resume() error {
-	return a.api.Play(a.ctx, webapi.PlayOptions{DeviceID: a.deviceID()})
+	id := a.waitForDevice(2 * time.Second)
+	if id == "" {
+		return webapi.ErrNoActiveDevice
+	}
+	return a.playWithRetry(webapi.PlayOptions{DeviceID: id})
+}
+
+// PlayFromLibrary plays the given track within the user's Liked Songs
+// context, so Next/Previous auto-advance through library order instead of
+// dead-ending after one track. trackURI is a Spotify URI like
+// "spotify:track:<id>".
+//
+// Fetches + caches the user's Spotify ID on first call. The Liked Songs
+// context URI shape is "spotify:user:<id>:collection".
+func (a *App) PlayFromLibrary(trackURI string) error {
+	uid, err := a.getSpotifyUserID()
+	if err != nil {
+		return err
+	}
+	id := a.waitForDevice(2 * time.Second)
+	if id == "" {
+		return webapi.ErrNoActiveDevice
+	}
+	return a.playWithRetry(webapi.PlayOptions{
+		ContextURI: "spotify:user:" + uid + ":collection",
+		Offset:     &webapi.PlayOffset{URI: trackURI},
+		DeviceID:   id,
+	})
+}
+
+// getSpotifyUserID returns the cached user ID, fetching from /v1/me on
+// first call. Thread-safe (RWMutex on the App lock).
+func (a *App) getSpotifyUserID() (string, error) {
+	a.mu.RLock()
+	id := a.spotifyUserID
+	a.mu.RUnlock()
+	if id != "" {
+		return id, nil
+	}
+	user, err := a.api.GetCurrentUser(a.ctx)
+	if err != nil {
+		return "", fmt.Errorf("app: fetch user id: %w", err)
+	}
+	a.mu.Lock()
+	a.spotifyUserID = user.ID
+	a.mu.Unlock()
+	return user.ID, nil
 }
 
 // Play starts playback on Aria. See types.PlayRequest for the body shape.
@@ -437,18 +708,22 @@ func (a *App) Resume() error {
 //   - req.URIs set: play an explicit list of tracks.
 //   - Both empty: resume the current context.
 func (a *App) Play(req types.PlayRequest) error {
+	id := a.waitForDevice(2 * time.Second)
+	if id == "" {
+		return webapi.ErrNoActiveDevice
+	}
 	opts := webapi.PlayOptions{
 		ContextURI: req.ContextURI,
 		URIs:       req.URIs,
 		PositionMs: req.PositionMs,
-		DeviceID:   a.deviceID(),
+		DeviceID:   id,
 	}
 	if req.OffsetURI != "" {
 		opts.Offset = &webapi.PlayOffset{URI: req.OffsetURI}
 	} else if req.OffsetPosition > 0 {
 		opts.Offset = &webapi.PlayOffset{Position: req.OffsetPosition}
 	}
-	return a.api.Play(a.ctx, opts)
+	return a.playWithRetry(opts)
 }
 
 // Seek jumps to positionMs within the currently-playing track.
@@ -456,9 +731,69 @@ func (a *App) Seek(positionMs int) error {
 	return a.api.Seek(a.ctx, positionMs, a.deviceID())
 }
 
-// SetVolume sets Aria's volume in [0,100]. Out-of-range values are clamped.
+// SetVolume sets Aria's local playback volume in [0,100]. Out-of-range
+// values are clamped.
+//
+// LOCAL ONLY. The Spotify-cloud-side volume is pinned to 100% on every
+// session bring-up (see pinSpotifyVolume) so the source PCM arrives at
+// full amplitude — this method attenuates at the oto device layer,
+// post-buffer, for instant audible feedback. No Spirc call, no Web API
+// call, no rate-limit exposure.
+//
+// Persisted to settings.json (trailing-edge throttled — see
+// scheduleVolumePersist) so the slider position survives restart.
 func (a *App) SetVolume(percent int) error {
-	return a.api.SetVolume(a.ctx, percent, a.deviceID())
+	if percent < 0 {
+		percent = 0
+	} else if percent > 100 {
+		percent = 100
+	}
+	if a.audio != nil {
+		a.audio.SetVolume(float64(percent) / 100.0)
+	}
+	a.scheduleVolumePersist(percent)
+	return nil
+}
+
+// scheduleVolumePersist writes the latest volume to settings.json on a
+// trailing-edge timer so a drag at 60Hz doesn't hammer the disk. The
+// final value always commits (timer resets on every call, fires the last
+// pending value 300ms after activity stops).
+func (a *App) scheduleVolumePersist(percent int) {
+	if a.settings == nil {
+		return
+	}
+	a.mu.Lock()
+	a.pendingVolume = percent
+	if a.volumePersistTimer != nil {
+		a.volumePersistTimer.Stop()
+	}
+	a.volumePersistTimer = time.AfterFunc(300*time.Millisecond, func() {
+		a.mu.Lock()
+		v := a.pendingVolume
+		a.mu.Unlock()
+		if err := a.settings.Update(func(s *settings.Settings) {
+			s.Audio.VolumePercent = v
+		}); err != nil {
+			log.Printf("app: persist volume: %v", err)
+		}
+	})
+	a.mu.Unlock()
+}
+
+// pinSpotifyVolume sets the Spotify-cloud-side volume to 100% so the PCM
+// stream Aria receives is full-amplitude. Called on every session bring-up
+// (EventSessionConnected) so changes from other clients can't doubly
+// attenuate our local oto volume. Fire-and-forget; logged on failure.
+func (a *App) pinSpotifyVolume() {
+	if a.librespot == nil {
+		return
+	}
+	if err := a.librespot.SetVolume(100); err != nil {
+		if !errors.Is(err, librespot.ErrSessionNotReady) {
+			log.Printf("app: pin Spotify volume: %v", err)
+		}
+	}
 }
 
 // Next skips to the next track.
@@ -508,6 +843,29 @@ func (a *App) GetQueue() (*types.Queue, error) {
 // "spotify:track:<id>" or "spotify:episode:<id>".
 func (a *App) AddToQueue(uri string) error {
 	return a.api.AddToQueue(a.ctx, uri, a.deviceID())
+}
+
+// GetLyrics fetches synced lyrics for a track. trackURI is a Spotify URI
+// like "spotify:track:<id>" (bare ID accepted too). Returns (nil, nil)
+// when Spotify has no lyrics for the track. Requires a live librespot
+// session — the spclient endpoint runs through librespot's spclient
+// surface which needs both the login5 user token and the client-token.
+func (a *App) GetLyrics(trackURI string) (*types.Lyrics, error) {
+	if a.librespot == nil {
+		return nil, errors.New("app: librespot not loaded")
+	}
+	id := strings.TrimPrefix(trackURI, "spotify:track:")
+	if id == "" || strings.ContainsRune(id, ':') {
+		return nil, fmt.Errorf("app: bad track uri %q", trackURI)
+	}
+	raw, err := a.librespot.GetLyricsJSON(id)
+	if err != nil {
+		if errors.Is(err, librespot.ErrLyricsNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return webapi.ParseLyrics(raw)
 }
 
 // === emitLoop + helpers ===
@@ -563,6 +921,7 @@ func (a *App) pollPlayback() {
 	a.mu.Unlock()
 
 	a.wailsApp.Event.Emit("playback:state", ps)
+	a.pushMPRISState(ps)
 
 	if ps != nil && ps.Item != nil {
 		log.Printf("emitLoop: emit playback:state is_playing=%v track=%q", ps.IsPlaying, ps.Item.Name)
@@ -608,10 +967,12 @@ func (a *App) stateChanged(next *types.PlaybackState) bool {
 
 // resolveAriaDeviceID polls /v1/me/player/devices after librespot
 // connects, finds the device named "Aria", and caches its ID. Subsequent
-// Play / Pause / etc. calls target that ID explicitly — the first Play
-// implicitly transfers playback to Aria, so no pre-emptive transfer call
-// (which would generate a spurious 400 inside librespot::spirc when the
-// transfer arrives without a playing context).
+// Play / Pause / etc. calls target that ID explicitly. The bring-up
+// race where /play returns NO_ACTIVE_DEVICE before Spotify promotes
+// Aria active is handled by playWithRetry — eager TransferPlayback was
+// tried and rejected: librespot 0.8 still logs an ERROR-level spirc 400
+// "transfer-without-context", and Transfer(play=false) clobbers a
+// resumed-from-previous-session track. See aria.fm-o6k.
 func (a *App) resolveAriaDeviceID() {
 	const (
 		attempts = 10
@@ -635,6 +996,54 @@ func (a *App) resolveAriaDeviceID() {
 		}
 	}
 	log.Printf("resolveAriaDeviceID: Aria device not found after %d attempts", attempts)
+}
+
+// waitForDevice blocks until ariaDeviceID is cached or timeout elapses.
+// resolveAriaDeviceID polls /devices every 300ms after connect:connected,
+// so the cache typically lands within 300-900ms of session-connect. A 2s
+// wait covers the click-before-cache case without making a missing device
+// feel hung. Returns "" on timeout or context cancel.
+func (a *App) waitForDevice(timeout time.Duration) string {
+	if id := a.deviceID(); id != "" {
+		return id
+	}
+	deadline := time.Now().Add(timeout)
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-a.ctx.Done():
+			return ""
+		case <-tick.C:
+			if id := a.deviceID(); id != "" {
+				return id
+			}
+			if !time.Now().Before(deadline) {
+				return ""
+			}
+		}
+	}
+}
+
+// playWithRetry calls /play and, on ErrNoActiveDevice, transfers Aria
+// active then re-issues the same call exactly once. Covers the bring-up
+// race where Spotify's central knows about Aria but hasn't promoted it
+// to the active device yet. Requires opts.DeviceID to be non-empty —
+// callers must wait for the cache via waitForDevice first. See
+// aria.fm-o6k.
+func (a *App) playWithRetry(opts webapi.PlayOptions) error {
+	if opts.DeviceID == "" {
+		return webapi.ErrNoActiveDevice
+	}
+	err := a.api.Play(a.ctx, opts)
+	if !errors.Is(err, webapi.ErrNoActiveDevice) {
+		return err
+	}
+	log.Printf("playWithRetry: NO_ACTIVE_DEVICE, transferring %s and retrying", opts.DeviceID)
+	if terr := a.api.TransferPlayback(a.ctx, opts.DeviceID, false); terr != nil {
+		return terr
+	}
+	return a.api.Play(a.ctx, opts)
 }
 
 func (a *App) deviceID() string {
@@ -665,6 +1074,11 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// avoids the spurious 400 librespot::spirc would emit when handed
 		// a transfer-without-context).
 		go a.resolveAriaDeviceID()
+		// Pin the Spotify-cloud-side volume to 100% so any per-device
+		// volume the cloud remembers doesn't doubly attenuate our local
+		// oto volume. Fire-and-forget; the local oto volume is the only
+		// user-facing knob.
+		go a.pinSpotifyVolume()
 		a.resetReconnect()
 		a.setSessionState(SessionConnected, 0, 0)
 	case librespot.EventCredentialsReceived:
@@ -679,11 +1093,13 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		if a.audio != nil {
 			a.audio.Drain()
 		}
+		a.pushMPRISFromLocal(false)
 	case librespot.EventPlayerPlaying:
 		name = "player:playing"
 		if a.audio != nil {
 			a.audio.Resume()
 		}
+		a.pushMPRISFromLocal(true)
 	case librespot.EventPlaybackEnded:
 		name = "connect:ended"
 		a.mu.Lock()

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ListMusic,
+  Mic2,
   Pause as PauseIcon,
   Play,
   Repeat,
@@ -24,10 +25,11 @@ interface Props {
   onSetShuffle: (on: boolean) => void;
   onSetRepeat: (state: RepeatState) => void;
   onToggleQueue: () => void;
+  onToggleLyrics: () => void;
+  lyricsOpen: boolean;
 }
 
 const TICK_MS = 250;
-const VOLUME_DEBOUNCE_MS = 150;
 const SEEK_WHEEL_MS = 5000;
 const SEEK_WHEEL_COMMIT_MS = 250;
 const VOLUME_WHEEL_STEP = 5;
@@ -42,6 +44,8 @@ export function NowPlayingBar({
   onSetShuffle,
   onSetRepeat,
   onToggleQueue,
+  onToggleLyrics,
+  lyricsOpen,
 }: Props) {
   const track = playback?.item ?? null;
   const coverURL = track?.album.images?.[track.album.images.length - 1]?.url;
@@ -80,12 +84,10 @@ export function NowPlayingBar({
     setLocalVolume(playback?.device.volume_percent ?? 50);
   }, [playback?.device.volume_percent]);
 
-  const volumeTimer = useRef<number | null>(null);
   const seekWheelTimer = useRef<number | null>(null);
 
   useEffect(
     () => () => {
-      if (volumeTimer.current !== null) window.clearTimeout(volumeTimer.current);
       if (seekWheelTimer.current !== null) window.clearTimeout(seekWheelTimer.current);
     },
     [],
@@ -97,11 +99,15 @@ export function NowPlayingBar({
   const shuffleOn = playback.shuffle_state;
   const repeat = (playback.repeat_state as RepeatState) ?? "off";
 
+  // Fire onVolume immediately on every slider change. The backend path is
+  // local FFI (oto.Player.SetVolume + Spirc.set_volume) — microseconds of
+  // work — so debouncing only adds visible lag with no benefit. Even the
+  // Web API fallback only fires when no librespot session is live, a rare
+  // path where rapid drags aren't expected.
   const handleVolume = (percent: number) => {
     volumeInteractRef.current = Date.now();
     setLocalVolume(percent);
-    if (volumeTimer.current !== null) window.clearTimeout(volumeTimer.current);
-    volumeTimer.current = window.setTimeout(() => onVolume(percent), VOLUME_DEBOUNCE_MS);
+    onVolume(percent);
   };
 
   const wheelSeek = (e: React.WheelEvent<HTMLInputElement>) => {
@@ -217,6 +223,19 @@ export function NowPlayingBar({
       </div>
 
       <div className="flex items-center gap-2 w-56 justify-end">
+        <button
+          onClick={onToggleLyrics}
+          className={`p-1.5 transition ${
+            lyricsOpen
+              ? "text-primary"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+          aria-label="Toggle lyrics"
+          aria-pressed={lyricsOpen}
+          title="Lyrics"
+        >
+          <Mic2 size={14} />
+        </button>
         <button
           onClick={onToggleQueue}
           className="p-1.5 text-muted-foreground hover:text-foreground transition"

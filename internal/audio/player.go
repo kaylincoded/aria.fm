@@ -114,6 +114,22 @@ func (p *Player) Resume() {
 	p.player.Play()
 }
 
+// SetVolume applies a 0.0-1.0 gain at the audio device layer (oto). This
+// is post-decode, post-ring-buffer — the change is audible immediately,
+// unlike librespot's SoftMixer which only affects samples that haven't
+// been decoded yet (still leaves ~500ms of pre-buffered PCM at the old
+// level). Callers should still update librespot's Spirc.set_volume in
+// parallel so the Connect state + cache stay in sync; this just kills
+// the audible delay on the local audio.
+func (p *Player) SetVolume(gain float64) {
+	if gain < 0 {
+		gain = 0
+	} else if gain > 1 {
+		gain = 1
+	}
+	p.player.SetVolume(gain)
+}
+
 // IsPlaying reports whether oto is currently pulling from the pipe.
 func (p *Player) IsPlaying() bool {
 	return p.player.IsPlaying()

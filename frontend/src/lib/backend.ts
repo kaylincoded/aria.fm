@@ -1,5 +1,6 @@
 import { Call } from "@wailsio/runtime";
 import type {
+  Lyrics,
   PlaybackState,
   PlayRequest,
   PlaylistsPage,
@@ -82,6 +83,10 @@ export async function Play(req: PlayRequest): Promise<void> {
   return Call.ByName(`${APP}.Play`, req);
 }
 
+export async function PlayFromLibrary(trackUri: string): Promise<void> {
+  return Call.ByName(`${APP}.PlayFromLibrary`, trackUri);
+}
+
 export async function Seek(positionMs: number): Promise<void> {
   return Call.ByName(`${APP}.Seek`, positionMs);
 }
@@ -135,4 +140,8 @@ export async function GetQueue(): Promise<Queue | null> {
 
 export async function AddToQueue(uri: string): Promise<void> {
   return Call.ByName(`${APP}.AddToQueue`, uri);
+}
+
+export async function GetLyrics(trackUri: string): Promise<Lyrics | null> {
+  return Call.ByName(`${APP}.GetLyrics`, trackUri);
 }

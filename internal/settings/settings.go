@@ -30,11 +30,19 @@ const DefaultAudioLimitBytes uint64 = 8 * 1024 * 1024 * 1024
 // settings file. Distinct from the cache dir (under UserCacheDir).
 const dirName = "aria.fm"
 
+// DefaultVolumePercent is the local-playback volume applied when no
+// settings.json exists yet. 100% (= full amplitude through oto) matches
+// the Spotify-cloud-side volume which Aria pins to MAX so the source
+// PCM arrives uncorrupted — local oto attenuation is the only volume
+// control the user sees.
+const DefaultVolumePercent = 100
+
 // Settings is the top-level persisted shape. New sections (General,
 // Playback, Account, ...) get added as sibling structs; the JSON tag
 // becomes a stable section namespace.
 type Settings struct {
 	Cache CacheSettings `json:"cache"`
+	Audio AudioSettings `json:"audio"`
 }
 
 // CacheSettings holds librespot audio-cache preferences.
@@ -46,11 +54,24 @@ type CacheSettings struct {
 	AudioLimitBytes uint64 `json:"audio_limit_bytes"`
 }
 
+// AudioSettings holds local audio-pipeline preferences.
+//
+//   - VolumePercent: local oto volume in 0-100. Aria pins the
+//     Spotify-cloud-side volume to 100% so the source PCM arrives at
+//     full amplitude; this value attenuates locally only. Persisted so
+//     the slider position survives restart.
+type AudioSettings struct {
+	VolumePercent int `json:"volume_percent"`
+}
+
 // Defaults returns the Settings used when no settings.json exists yet.
 func Defaults() Settings {
 	return Settings{
 		Cache: CacheSettings{
 			AudioLimitBytes: DefaultAudioLimitBytes,
+		},
+		Audio: AudioSettings{
+			VolumePercent: DefaultVolumePercent,
 		},
 	}
 }
@@ -139,6 +160,13 @@ func (s *Store) load() error {
 		if !hasJSONKey(data, "cache", "audio_limit_bytes") {
 			next.Cache.AudioLimitBytes = DefaultAudioLimitBytes
 		}
+	}
+	// audio.volume_percent: 0 is a legitimate setting (mute), so only
+	// fall back to the default when the field is genuinely absent from
+	// the persisted JSON (older settings.json from before the field
+	// existed).
+	if next.Audio.VolumePercent == 0 && !hasJSONKey(data, "audio", "volume_percent") {
+		next.Audio.VolumePercent = DefaultVolumePercent
 	}
 	s.settings = next
 	return nil

@@ -10,6 +10,7 @@ import { Sidebar } from "./components/Sidebar";
 import { EmptyState } from "./components/EmptyState";
 import { useToast } from "./components/Toast";
 import { LibraryPage } from "./pages/LibraryPage";
+import { LyricsPage } from "./pages/LyricsPage";
 import { SearchPage } from "./pages/SearchPage";
 import type { PlaybackState, RepeatState } from "./types/spotify";
 import type { CacheStats, Page, SessionStatePayload } from "./types/ui";
@@ -21,6 +22,7 @@ export default function App() {
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [busy, setBusy] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [lyricsOpen, setLyricsOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState<Page>("library");
   const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
@@ -56,13 +58,22 @@ export default function App() {
         }
         // If a librespot FFI player event arrived inside the auth window,
         // its is_playing is the local truth; the Web API value may still
-        // be propagating. Preserve local is_playing and accept everything
-        // else (track, progress, device).
+        // be propagating. Preserve local is_playing AND, when locally
+        // paused, freeze progress_ms too — Spotify keeps reporting an
+        // advancing progress_ms for ~1-2s after a local pause, which the
+        // lyrics view interprets as time moving forward and steps the
+        // highlight off the actual paused line. Other fields (track,
+        // device) come through unchanged.
         const recentFFI =
           Date.now() - lastPlayerEventRef.current < PLAYER_EVENT_AUTH_WINDOW_MS;
-        setPlayback((prev) =>
-          recentFFI && prev ? { ...ps, is_playing: prev.is_playing } : ps,
-        );
+        setPlayback((prev) => {
+          if (!recentFFI || !prev) return ps;
+          return {
+            ...ps,
+            is_playing: prev.is_playing,
+            progress_ms: prev.is_playing ? ps.progress_ms : prev.progress_ms,
+          };
+        });
       }),
       Events.On("player:paused", () => {
         lastPlayerEventRef.current = Date.now();
@@ -177,6 +188,11 @@ export default function App() {
 
   const handlePlayTrack = (uri: string) =>
     runQuiet(() => backend.Play({ uris: [uri] }));
+  // Library plays use the Liked Songs context so Next/Previous auto-advance
+  // through the user's library after the clicked track finishes. Search
+  // results stay on the single-URI path — no context to advance through.
+  const handlePlayFromLibrary = (uri: string) =>
+    runQuiet(() => backend.PlayFromLibrary(uri));
   const handlePlayContext = (uri: string) =>
     runQuiet(() => backend.Play({ context_uri: uri }));
   const handleAddToQueue = (uri: string) =>
@@ -274,14 +290,21 @@ export default function App() {
               busy={busy}
             />
           )}
-          <main ref={mainRef} className="flex-1 min-h-0 overflow-y-auto">
+          {/* Main page stays mounted always so toggling the lyrics overlay
+              preserves scroll position + loaded pages. display:none keeps
+              the inner scrollTop intact in WebKit/Chromium. */}
+          <main
+            ref={mainRef}
+            className="flex-1 min-h-0 overflow-y-auto"
+            style={lyricsOpen && signedIn ? { display: "none" } : undefined}
+          >
             {!signedIn ? (
               <SignInPrompt onSignIn={handleSignIn} busy={busy} />
             ) : currentPage === "library" ? (
               <LibraryPage
                 scrollRoot={mainRef}
                 currentTrackUri={playback?.item?.uri}
-                onPlay={handlePlayTrack}
+                onPlay={handlePlayFromLibrary}
                 onAddToQueue={handleAddToQueue}
               />
             ) : (
@@ -293,6 +316,15 @@ export default function App() {
               />
             )}
           </main>
+          {lyricsOpen && signedIn && (
+            <div className="flex-1 min-h-0 flex flex-col">
+              <LyricsPage
+                track={playback?.item ?? undefined}
+                progressMs={playback?.progress_ms ?? 0}
+                isPlaying={playback?.is_playing ?? false}
+              />
+            </div>
+          )}
         </div>
 
         <QueuePanel open={queueOpen} onClose={() => setQueueOpen(false)} />
@@ -308,6 +340,8 @@ export default function App() {
         onSetShuffle={handleSetShuffle}
         onSetRepeat={handleSetRepeat}
         onToggleQueue={() => setQueueOpen((v) => !v)}
+        onToggleLyrics={() => setLyricsOpen((v) => !v)}
+        lyricsOpen={lyricsOpen}
       />
 
       <PreferencesModal

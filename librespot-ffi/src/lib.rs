@@ -26,7 +26,9 @@ use std::ffi::{CStr, c_char, c_int};
 use std::sync::{Mutex, OnceLock};
 
 use librespot_connect::Spirc;
+use librespot_core::Session;
 use librespot_core::config::SessionConfig;
+use librespot_core::spotify_id::SpotifyId;
 use tokio::runtime::Runtime;
 
 use crate::callback_sink::{PCM_CB, PcmCb};
@@ -49,6 +51,7 @@ pub const LRS_ERR_NOT_INITIALIZED: c_int = 1;
 pub const LRS_ERR_INVALID_ARG: c_int = 2;
 pub const LRS_ERR_INTERNAL: c_int = 3;
 pub const LRS_ERR_ALREADY_RUNNING: c_int = 4;
+pub const LRS_ERR_NOT_FOUND: c_int = 5;
 
 // === Globals ===
 
@@ -63,6 +66,14 @@ static SESSION_RUNNING: Mutex<bool> = Mutex::new(false);
 // path). Outside callers should not assume Some() means the session is
 // fully connected — use the SESSION_CONNECTED event for that.
 pub(crate) static SPIRC_HANDLE: Mutex<Option<Spirc>> = Mutex::new(None);
+
+// Live Session handle for the currently-running session. Cloned from the
+// Session::new result before it's moved into Spirc::new — Session is a
+// cheap Arc-wrapped wrapper so cloning is fine. Populated by run_playback
+// after Session::new; cleared at spirc_task completion (next to the
+// SPIRC_HANDLE clear). lrs_get_access_token reaches through this to call
+// session.login5().auth_token() for spclient endpoints (lyrics, etc).
+pub(crate) static SESSION_HANDLE: Mutex<Option<Session>> = Mutex::new(None);
 
 // === Public ABI ===
 
@@ -212,6 +223,119 @@ pub unsafe extern "C" fn lrs_start_with_token(
         }
     });
 
+    LRS_OK
+}
+
+/// Fetch synced (or unsynced) lyrics for a track from Spotify's internal
+/// spclient color-lyrics endpoint. Delegates to
+/// `session.spclient().get_lyrics(SpotifyId)`, which librespot already
+/// wires with the right Authorization (login5 bearer) AND the
+/// `client-token` header that color-lyrics requires alongside the user
+/// token — both of which a hand-rolled HTTP call would have to reproduce.
+///
+/// `track_id_b62`: the bare base62 track id (NOT the "spotify:track:"
+/// URI), NUL-terminated UTF-8.
+///
+/// On success writes the raw JSON response body (NUL-terminated) into
+/// `out_buf` and stores the length excluding NUL in `*out_len`. The Go
+/// side JSON-decodes; this FFI stays generic so a future track-credits /
+/// canvas / etc endpoint can use the same shape.
+///
+/// If `out_cap` is too small, writes the required capacity (`json.len()+1`)
+/// to `*out_len` and returns `LRS_ERR_INVALID_ARG` — caller can retry
+/// with a bigger buffer. Lyrics blobs are typically a few KiB; size the
+/// caller buffer at 256 KiB and you'll never trip this.
+///
+/// Returns `LRS_ERR_NOT_INITIALIZED` if the runtime/session isn't ready.
+/// Returns `LRS_ERR_NOT_FOUND` for 404 (track has no lyrics) — distinct
+/// so the caller doesn't confuse this with a generic error. Returns
+/// `LRS_ERR_INTERNAL` for any other spclient failure.
+///
+/// Safety: `track_id_b62`, `out_buf`, and `out_len` must all be non-NULL
+/// and point to valid memory for the duration of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lrs_get_lyrics(
+    track_id_b62: *const c_char,
+    out_buf: *mut c_char,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> c_int {
+    let runtime = match RUNTIME.get() {
+        Some(r) => r,
+        None => return LRS_ERR_NOT_INITIALIZED,
+    };
+    if track_id_b62.is_null() || out_buf.is_null() || out_len.is_null() || out_cap == 0 {
+        return LRS_ERR_INVALID_ARG;
+    }
+
+    let id_str = match unsafe { CStr::from_ptr(track_id_b62) }.to_str() {
+        Ok(s) => s,
+        Err(_) => return LRS_ERR_INVALID_ARG,
+    };
+    let track_id = match SpotifyId::from_base62(id_str) {
+        Ok(id) => id,
+        Err(_) => return LRS_ERR_INVALID_ARG,
+    };
+
+    let session = match SESSION_HANDLE.lock().unwrap().clone() {
+        Some(s) => s,
+        None => return LRS_ERR_NOT_INITIALIZED,
+    };
+
+    let bytes = match runtime.block_on(async {
+        session.spclient().get_lyrics(&track_id).await
+    }) {
+        Ok(b) => b,
+        Err(e) => {
+            // librespot returns an opaque Error; the underlying http
+            // status is on its source. Check for the documented 404
+            // "no lyrics" shape via string match — librespot doesn't
+            // expose a typed accessor for the response code here.
+            let msg = e.to_string();
+            if msg.contains(" 404") || msg.contains("status_code: 404") {
+                return LRS_ERR_NOT_FOUND;
+            }
+            log::error!("lrs_get_lyrics: spclient.get_lyrics failed: {e}");
+            return LRS_ERR_INTERNAL;
+        }
+    };
+
+    let needed = bytes.len() + 1;
+    if needed > out_cap {
+        unsafe { *out_len = needed };
+        return LRS_ERR_INVALID_ARG;
+    }
+
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr() as *const c_char, out_buf, bytes.len());
+        *out_buf.add(bytes.len()) = 0;
+        *out_len = bytes.len();
+    }
+    LRS_OK
+}
+
+/// Set playback volume on the live Spirc session. `volume` is in librespot's
+/// native u16 scale (0 = mute, u16::MAX = full). Routes through Spirc so
+/// the SoftMixer, Connect state (visible to Spotify cloud + other clients),
+/// and on-disk volume cache all update in lockstep — same path the cloud
+/// uses when the Web API issues a volume change, just without the
+/// roundtrip.
+///
+/// Used by Aria's transport so volume slider drags are instant locally
+/// instead of waiting on the Spotify Web API (~200-500ms).
+///
+/// Returns LRS_ERR_NOT_INITIALIZED when no session is running. Returns
+/// LRS_OK even if Spirc's internal channel is closed — the call is
+/// fire-and-forget from the caller's perspective.
+#[unsafe(no_mangle)]
+pub extern "C" fn lrs_set_volume(volume: u16) -> c_int {
+    let handle = SPIRC_HANDLE.lock().unwrap();
+    let Some(ref spirc) = *handle else {
+        return LRS_ERR_NOT_INITIALIZED;
+    };
+    if let Err(e) = spirc.set_volume(volume) {
+        log::warn!("lrs_set_volume: spirc set_volume: {e}");
+    }
     LRS_OK
 }
 
