@@ -5,7 +5,9 @@ import { EmptyState } from "../components/EmptyState";
 import { SkeletonGrid, SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
+import { hintAlbum, hintArtist } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
+import { useNav } from "../lib/nav";
 import type {
   Album,
   Artist,
@@ -19,7 +21,6 @@ interface Props {
   isCurrentTrackPlaying?: boolean;
   pendingPlayUri?: string | null;
   onPlayTrack: (uri: string) => void;
-  onPlayContext: (uri: string) => void;
   onTogglePlayback?: () => void;
   onAddToQueue: (uri: string) => void;
 }
@@ -39,7 +40,6 @@ export function SearchPage({
   isCurrentTrackPlaying,
   pendingPlayUri,
   onPlayTrack,
-  onPlayContext,
   onTogglePlayback,
   onAddToQueue,
 }: Props) {
@@ -143,7 +143,6 @@ export function SearchPage({
           isCurrentTrackPlaying={isCurrentTrackPlaying}
           pendingPlayUri={pendingPlayUri}
           onPlayTrack={onPlayTrack}
-          onPlayContext={onPlayContext}
           onTogglePlayback={onTogglePlayback}
           onAddToQueue={onAddToQueue}
         />
@@ -160,7 +159,6 @@ function SearchTab({
   isCurrentTrackPlaying,
   pendingPlayUri,
   onPlayTrack,
-  onPlayContext,
   onTogglePlayback,
   onAddToQueue,
 }: {
@@ -171,10 +169,10 @@ function SearchTab({
   isCurrentTrackPlaying?: boolean;
   pendingPlayUri?: string | null;
   onPlayTrack: (uri: string) => void;
-  onPlayContext: (uri: string) => void;
   onTogglePlayback?: () => void;
   onAddToQueue: (uri: string) => void;
 }) {
+  const nav = useNav();
   if (kind === "track") {
     const tracks = results.tracks?.items ?? [];
     if (tracks.length === 0) return <NoResults kind="tracks" query={query} />;
@@ -202,7 +200,14 @@ function SearchTab({
     return (
       <Grid>
         {items.map((a) => (
-          <AlbumCard key={a.id} album={a} onClick={() => onPlayContext(a.uri)} />
+          <AlbumCard
+            key={a.id}
+            album={a}
+            onClick={() => {
+              hintAlbum(a);
+              nav.navigate({ kind: "album", id: a.id });
+            }}
+          />
         ))}
       </Grid>
     );
@@ -214,7 +219,14 @@ function SearchTab({
     return (
       <Grid>
         {items.map((a) => (
-          <ArtistCard key={a.id} artist={a} onClick={() => onPlayContext(a.uri)} />
+          <ArtistCard
+            key={a.id}
+            artist={a}
+            onClick={() => {
+              hintArtist(a);
+              nav.navigate({ kind: "artist", id: a.id });
+            }}
+          />
         ))}
       </Grid>
     );
@@ -225,7 +237,11 @@ function SearchTab({
   return (
     <Grid>
       {items.map((p) => (
-        <PlaylistCard key={p.id} playlist={p} onClick={() => onPlayContext(p.uri)} />
+        <PlaylistCard
+          key={p.id}
+          playlist={p}
+          onClick={() => nav.navigate({ kind: "playlist", id: p.id })}
+        />
       ))}
     </Grid>
   );

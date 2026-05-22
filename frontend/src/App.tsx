@@ -264,10 +264,6 @@ function AppContent({
     markPending(uri);
     return runQuiet(() => backend.PlayFromLibrary(uri));
   };
-  const handlePlayContext = (uri: string) => {
-    markPending(uri);
-    return runQuiet(() => backend.Play({ context_uri: uri }));
-  };
   // Used by detail pages where row click should start at THIS track but
   // keep the album/playlist context so Next advances through it.
   const handlePlayInContext = (contextUri: string, trackUri?: string) => {
@@ -471,7 +467,6 @@ function AppContent({
                     isCurrentTrackPlaying={playback?.is_playing ?? false}
                     pendingPlayUri={pendingPlayUri}
                     onPlayTrack={handlePlayTrack}
-                    onPlayContext={handlePlayContext}
                     onTogglePlayback={handleTogglePlayback}
                     onAddToQueue={handleAddToQueue}
                   />
