@@ -118,6 +118,12 @@ pub extern "C" fn lrs_register_pcm_callback(cb: Option<PcmCb>) {
 /// registered the sink still paces librespot to wall-clock rate so
 /// Spotify Connect doesn't track-skip, but the audio is discarded.
 ///
+/// `cache_dir`: NUL-terminated UTF-8 path to the cache root, or NULL/empty
+/// to run uncached. When set, librespot stores encrypted audio chunks under
+/// `<cache_dir>/audio` (LRU-evicted at the M3.2 hard cap) and soft-mixer
+/// volume under `<cache_dir>/volume`. Credentials slot is intentionally
+/// skipped — Aria's Go side persists OAuth tokens via the OS keyring.
+///
 /// Non-blocking. Events drive the rest:
 ///   CREDENTIALS_RECEIVED → SESSION_CONNECTED → PLAYBACK_STARTED →
 ///   (... session runs ...) → PLAYBACK_ENDED.
@@ -127,13 +133,14 @@ pub extern "C" fn lrs_register_pcm_callback(cb: Option<PcmCb>) {
 /// the standard streaming / user-read-playback-state / user-modify
 /// scopes work.
 ///
-/// Safety: `name` and `access_token` must be valid NUL-terminated UTF-8
-/// strings for the duration of this call. Rust copies them before
-/// returning.
+/// Safety: `name`, `access_token`, and `cache_dir` (when non-null) must be
+/// valid NUL-terminated UTF-8 strings for the duration of this call. Rust
+/// copies them before returning.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lrs_start_with_token(
     name: *const c_char,
     access_token: *const c_char,
+    cache_dir: *const c_char,
 ) -> c_int {
     let runtime = match RUNTIME.get() {
         Some(r) => r,
@@ -151,6 +158,15 @@ pub unsafe extern "C" fn lrs_start_with_token(
         Ok(s) => s.to_owned(),
         Err(_) => return LRS_ERR_INVALID_ARG,
     };
+    let cache_root = if cache_dir.is_null() {
+        None
+    } else {
+        match unsafe { CStr::from_ptr(cache_dir) }.to_str() {
+            Ok(s) if s.is_empty() => None,
+            Ok(s) => Some(std::path::PathBuf::from(s)),
+            Err(_) => return LRS_ERR_INVALID_ARG,
+        }
+    };
 
     {
         let mut running = SESSION_RUNNING.lock().unwrap();
@@ -166,7 +182,7 @@ pub unsafe extern "C" fn lrs_start_with_token(
     };
 
     runtime.spawn(async move {
-        let result = playback::run_with_token(name_str, cfg, token_str).await;
+        let result = playback::run_with_token(name_str, cfg, token_str, cache_root).await;
         *SESSION_RUNNING.lock().unwrap() = false;
         if let Err(e) = result {
             log::error!("playback chain: {e}");

@@ -83,7 +83,8 @@ func main() {
 		log.Fatalf("Init: %v", err)
 	}
 
-	if err := s.StartWithToken("Aria-dev", token); err != nil {
+	// Smoke binary doesn't exercise caching — pass "" to run uncached.
+	if err := s.StartWithToken("Aria-dev", token, ""); err != nil {
 		log.Fatalf("StartWithToken: %v", err)
 	}
 

@@ -33,7 +33,7 @@ type raw struct {
 	init                  func() int32
 	registerEventCallback func(uintptr)
 	registerPCMCallback   func(uintptr)
-	startWithToken        func(name string, accessToken string) int32
+	startWithToken        func(name string, accessToken string, cacheDir string) int32
 }
 
 func bind(handle uintptr) *raw {

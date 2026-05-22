@@ -8,6 +8,7 @@ import (
 	"aria.fm/app"
 	"aria.fm/internal/audio"
 	"aria.fm/internal/auth"
+	"aria.fm/internal/cache"
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/webapi"
 
@@ -71,7 +72,13 @@ func main() {
 		audioPlayer = p
 	}
 
-	appInstance := app.New(wailsApp, mainWindow, authMgr, apiClient, lrs, audioPlayer)
+	cacheRoot, err := cache.Resolve()
+	if err != nil {
+		log.Printf("aria: cache.Resolve: %v — librespot will run uncached", err)
+		cacheRoot = ""
+	}
+
+	appInstance := app.New(wailsApp, mainWindow, authMgr, apiClient, lrs, audioPlayer, cacheRoot)
 
 	wailsApp.RegisterService(application.NewService(appInstance))
 

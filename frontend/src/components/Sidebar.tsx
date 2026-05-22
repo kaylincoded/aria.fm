@@ -1,5 +1,5 @@
 import { Library, ListMusic, LogIn, LogOut, Search } from "lucide-react";
-import type { Page, SessionLifecycle } from "../types/ui";
+import type { CacheStats, Page, SessionLifecycle } from "../types/ui";
 
 interface Props {
   version: string;
@@ -9,6 +9,7 @@ interface Props {
   queueOpen: boolean;
   signedIn: boolean;
   sessionState: SessionLifecycle;
+  cacheStats: CacheStats | null;
   busy: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -22,6 +23,7 @@ export function Sidebar({
   queueOpen,
   signedIn,
   sessionState,
+  cacheStats,
   busy,
   onSignIn,
   onSignOut,
@@ -65,6 +67,11 @@ export function Sidebar({
           <span>·</span>
           <span className="truncate">{sessionLabel(sessionState)}</span>
         </div>
+        {signedIn && cacheStats?.enabled ? (
+          <div className="text-[10px] uppercase tracking-widest text-muted-foreground/60 font-mono">
+            cache {formatBytes(cacheStats.used_bytes)} / {formatBytes(cacheStats.limit_bytes)}
+          </div>
+        ) : null}
         {signedIn ? (
           <button
             onClick={onSignOut}
@@ -87,6 +94,15 @@ export function Sidebar({
       </div>
     </aside>
   );
+}
+
+// formatBytes renders a byte count as binary-prefix human-readable (KiB/MiB/GiB).
+// One decimal at MiB+; integer at KiB to keep the cache readout compact.
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KiB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GiB`;
 }
 
 function sessionLabel(state: SessionLifecycle): string {

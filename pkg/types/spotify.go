@@ -193,3 +193,16 @@ type PlayRequest struct {
 	OffsetPosition int      `json:"offset_position,omitempty"`
 	PositionMs     int      `json:"position_ms,omitempty"`
 }
+
+// CacheStats reports the librespot audio-cache footprint. Surfaced to the
+// frontend by app.App.GetCacheStats and rendered in the sidebar footer.
+// LimitBytes is the configured cap (currently hardcoded; M6 will surface
+// it as a preference). Enabled is false when the cache root couldn't be
+// resolved at startup — the readout hides itself in that case.
+type CacheStats struct {
+	Enabled     bool   `json:"enabled"`
+	UsedBytes   uint64 `json:"used_bytes"`
+	FileCount   int    `json:"file_count"`
+	LimitBytes  uint64 `json:"limit_bytes"`
+	Path        string `json:"path"`
+}

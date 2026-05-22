@@ -11,6 +11,7 @@ import (
 
 	"aria.fm/internal/audio"
 	"aria.fm/internal/auth"
+	"aria.fm/internal/cache"
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
@@ -76,6 +77,7 @@ type App struct {
 	api       *webapi.Client
 	librespot *librespot.Session
 	audio     *audio.Player
+	cacheRoot string
 
 	mu           sync.RWMutex
 	lastState    *types.PlaybackState
@@ -99,6 +101,7 @@ func New(
 	api *webapi.Client,
 	lrs *librespot.Session,
 	audioPlayer *audio.Player,
+	cacheRoot string,
 ) *App {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &App{
@@ -110,6 +113,7 @@ func New(
 		api:          api,
 		librespot:    lrs,
 		audio:        audioPlayer,
+		cacheRoot:    cacheRoot,
 		sessionState: SessionIdle,
 	}
 }
@@ -181,7 +185,7 @@ func (a *App) startSessionAsync() {
 		a.scheduleReconnect()
 		return
 	}
-	if err := a.librespot.StartWithToken("Aria", token); err != nil {
+	if err := a.librespot.StartWithToken("Aria", token, a.cacheRoot); err != nil {
 		log.Printf("aria: startSession: %v", err)
 		if errors.Is(err, librespot.ErrAlreadyRunning) {
 			// Existing session continues; nothing to do. State will sync
@@ -236,6 +240,28 @@ func (a *App) RetryConnect() error {
 // poll from the UI.
 func (a *App) IsSignedIn() bool {
 	return a.auth.IsSignedIn()
+}
+
+// GetCacheStats returns a snapshot of the librespot audio cache footprint
+// for the sidebar readout. Walks the cache audio dir on every call —
+// cheap at the M3.2 cap. Enabled=false when no cache root was resolved at
+// startup (e.g. UserCacheDir failed); the frontend hides the readout.
+func (a *App) GetCacheStats() types.CacheStats {
+	if a.cacheRoot == "" {
+		return types.CacheStats{Enabled: false, LimitBytes: cache.AudioLimitBytes}
+	}
+	audioDir := cache.AudioDir(a.cacheRoot)
+	bytes, count, err := cache.Usage(audioDir)
+	if err != nil {
+		log.Printf("aria: GetCacheStats: walk %q: %v", audioDir, err)
+	}
+	return types.CacheStats{
+		Enabled:    true,
+		UsedBytes:  bytes,
+		FileCount:  count,
+		LimitBytes: cache.AudioLimitBytes,
+		Path:       a.cacheRoot,
+	}
 }
 
 // GetSessionState returns a snapshot of the current session lifecycle.

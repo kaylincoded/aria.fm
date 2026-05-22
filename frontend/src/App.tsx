@@ -11,7 +11,7 @@ import { useToast } from "./components/Toast";
 import { LibraryPage } from "./pages/LibraryPage";
 import { SearchPage } from "./pages/SearchPage";
 import type { PlaybackState, RepeatState } from "./types/spotify";
-import type { Page, SessionStatePayload } from "./types/ui";
+import type { CacheStats, Page, SessionStatePayload } from "./types/ui";
 
 export default function App() {
   const [version, setVersion] = useState<string>("…");
@@ -21,6 +21,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState<Page>("library");
+  const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
   const toast = useToast();
   const sessionRef = useRef<SessionStatePayload | null>(null);
@@ -30,6 +31,11 @@ export default function App() {
     backend.GetVersion().then(setVersion).catch(() => setVersion("?"));
     backend.IsSignedIn().then(setSignedIn).catch(() => {});
     backend.GetSessionState().then(setSession).catch(() => {});
+    backend.GetCacheStats().then(setCacheStats).catch(() => {});
+
+    const refreshCache = () => {
+      backend.GetCacheStats().then(setCacheStats).catch(() => {});
+    };
 
     const handlers: Array<() => void> = [
       Events.On("playback:state", (ev) => {
@@ -37,6 +43,11 @@ export default function App() {
       }),
       Events.On("session:state", (ev) => {
         setSession(ev.data as SessionStatePayload);
+      }),
+      Events.On("connect:connected", () => {
+        // Refresh on session bring-up so the readout shows the warm-cache
+        // size from the previous run.
+        refreshCache();
       }),
       Events.On("connect:error", (ev) => {
         // Surface auth/startup errors once. Backoff retries themselves are
@@ -46,7 +57,15 @@ export default function App() {
         toast.push(String(ev.data ?? "connect error"));
       }),
     ];
-    return () => handlers.forEach((off) => off());
+
+    // Background refresh while playing so the readout reflects ongoing
+    // cache growth without spamming the Wails bus on every emitLoop tick.
+    const cacheTimer = window.setInterval(refreshCache, 30_000);
+
+    return () => {
+      handlers.forEach((off) => off());
+      window.clearInterval(cacheTimer);
+    };
   }, [toast]);
 
   // run() gates the UI with `busy` for slow flows (sign-in, sign-out).
@@ -203,6 +222,7 @@ export default function App() {
           queueOpen={queueOpen}
           signedIn={signedIn}
           sessionState={session?.state ?? "idle"}
+          cacheStats={cacheStats}
           busy={busy}
           onSignIn={handleSignIn}
           onSignOut={handleSignOut}

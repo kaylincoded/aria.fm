@@ -21,3 +21,14 @@ export interface SessionStatePayload {
   max_attempts: number;
   next_retry_in_ms: number;
 }
+
+// CacheStats mirrors pkg/types.CacheStats. Surfaced in the sidebar footer
+// to show the librespot audio-cache footprint. enabled=false when no
+// cache root was resolved at startup — readout hides itself.
+export interface CacheStats {
+  enabled: boolean;
+  used_bytes: number;
+  file_count: number;
+  limit_bytes: number;
+  path: string;
+}

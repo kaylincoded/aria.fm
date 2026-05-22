@@ -104,10 +104,14 @@ func (s *Session) Init() error {
 // becomes the active playback device on the account — no Zeroconf, no
 // device-picker handshake. Non-blocking; events drive the rest.
 //
+// cacheDir, when non-empty, enables librespot's audio + volume cache rooted
+// at that path. Empty string disables caching (every track re-streams from
+// Spotify). Caller is responsible for ensuring the directory exists.
+//
 // Returns ErrAlreadyRunning when a session is already active — callers
 // should treat that as benign rather than triggering a reconnect.
-func (s *Session) StartWithToken(name, accessToken string) error {
-	code := s.r.startWithToken(name, accessToken)
+func (s *Session) StartWithToken(name, accessToken, cacheDir string) error {
+	code := s.r.startWithToken(name, accessToken, cacheDir)
 	switch code {
 	case ffiOK:
 		return nil
