@@ -5,7 +5,7 @@
 </h1>
 
 <p align="center">
-  <b>A native Spotify desktop client</b> — Go + Wails3 + librespot, tuned for sub-50ms transport feel.
+  <b>A native Spotify desktop client.</b> Go + Wails3 + librespot. Transport commands skip the Web API, so play/pause/seek round-trip in the tens of milliseconds.
 </p>
 
 <p align="center">
@@ -24,14 +24,15 @@
 
 ## Highlights
 
-- **FFI-first transport** — Pause / Play / Seek / Next / Previous / Volume hit librespot's Spirc command channel directly via a Rust FFI shim. Roundtrips finish in tens of milliseconds; the Spotify Web API is a fallback only when Aria isn't the active Connect device.
-- **Instant volume** — Local oto gain is applied *post-buffer*, so a slider drag is audible inside one frame. The Spotify-cloud volume is pinned to 100%; only the local attenuation moves. (librespot's SoftMixer leaves ~500ms of stale pre-buffered PCM at the old level — aria avoids that.)
-- **Synced lyrics** — Pulled live from Spotify's `color-lyrics` spclient endpoint (the same source the official client uses) through librespot's client-token. Auto-scrolls in time with playback.
-- **Offline cache** — librespot's encrypted-audio chunk cache with a configurable LRU cap exposed in Preferences. Cache size readout lives in the sidebar.
-- **System integration (Linux)** — MPRIS service so media keys, lockscreen, and gnome/KDE volume sliders all route into the same FFI transport path as the in-app controls.
-- **Session resilience** — Auto-reconnect with backoff on session drop, a connection banner that shows the next retry, and graceful resume of cached audio on restart.
-- **Type-safe boundary** — Every Go ↔ JS call is a hand-written Wails wrapper with mirrored DTOs in `pkg/types/spotify.go` ↔ `frontend/src/types/spotify.ts`. No reflection surprises at runtime.
-- **License-clean** — librespot crate is MIT. The codebase deliberately avoids any GPL-adjacent Spotify clients as influence sources.
+- **FFI-first transport.** Pause, play, seek, next, previous, and volume go straight to librespot's Spirc command channel through a Rust FFI shim. The Spotify Web API is a fallback for when Aria isn't the active Connect device.
+- **Instant volume.** Local oto gain is applied *post-buffer*, so a slider drag is audible inside one frame. The Spotify-cloud volume stays pinned at 100% and only the local attenuation moves. librespot's SoftMixer normally leaves ~500ms of pre-buffered PCM playing at the old level; aria skips that.
+- **Synced lyrics.** Pulled from Spotify's `color-lyrics` spclient endpoint (the same source the official client uses) through librespot's client-token, then auto-scrolled in time with playback.
+- **Right-click context menus.** Track rows get a full menu: Save / Remove from Liked Songs with a live ✓ checkmark, Add to queue, Go to artist (with a submenu when there are multiple), Go to album, Copy link to song. Album, artist, and playlist menus carry the same surface for follow toggles and share. Saved-state lives in a reactive `librarySet` cache, so labels flip the moment `/v1/me/tracks/contains` resolves instead of waiting for the user to close the menu and reopen it.
+- **Offline cache.** librespot's encrypted-audio chunk cache, with a configurable LRU cap exposed in Preferences and a size readout in the sidebar.
+- **Linux system integration.** An MPRIS service so media keys, the lockscreen, and the GNOME/KDE volume sliders all route into the same FFI transport path the in-app controls use.
+- **Session resilience.** Auto-reconnect with backoff when the session drops, a connection banner that shows the next retry, and resume of cached audio after restart. Spotify Web API calls retry once on 5xx and 429 before the error reaches the user, and every request writes a `webapi: METHOD path → status (duration)` line to the dev terminal so you can see what actually happened.
+- **Type-safe boundary.** Every Go ↔ JS call is a hand-written Wails wrapper, and the DTOs in `pkg/types/spotify.go` are mirrored by hand in `frontend/src/types/spotify.ts`. Nothing in the boundary relies on reflection.
+- **License-clean.** MIT throughout, including the librespot crate. The codebase deliberately avoids any GPL-adjacent Spotify clients as influence sources.
 
 ## Architecture
 
@@ -62,14 +63,15 @@ aria.fm/
 │       ├── App.tsx           Nav stack + shell
 │       ├── lib/nav.tsx       Hand-rolled router (no URL bar to integrate)
 │       ├── lib/backend.ts    Typed Wails wrappers
-│       ├── pages/            Library / Search / Album / Artist / Lyrics
-│       └── components/       TrackRow, NowPlayingBar, Sidebar, …
+│       ├── pages/            Library / Search / Album / Artist / Playlist / Lyrics
+│       ├── lib/menus/        Per-entity context-menu builders
+│       └── components/       TrackRow, NowPlayingBar, ContextMenu, Sidebar, …
 └── main.go             # Wails3 app construction
 ```
 
 ### Why a Rust FFI shim?
 
-Aria runs librespot in-process so transport commands can short-circuit the Web API. Two layers, each with a job:
+Aria runs librespot in-process so transport commands can skip the Web API entirely. The Go layer holds the Spirc command channel; the Rust crate underneath owns audio decoding and the Spotify session.
 
 ```
             ┌──────────────────────────────────────────────┐
@@ -95,40 +97,42 @@ The active-device gate (`app.localActive`) decides which path a given action tak
 | Backend      | Go 1.26, Wails v3 alpha                                           |
 | Frontend     | React 18, TypeScript (tsgo / TS 7), Tailwind 4, Vite 6, Bun       |
 | System bus   | godbus/dbus/v5 (MPRIS — Linux)                                    |
-| Build        | wails3 task, `cargo` for the FFI crate                            |
+| Build        | `wails3 dev` for live, `bun run build` + `go build` for release, `cargo build --release` for the FFI crate |
 
 ## Build
 
 Premium Spotify account required (librespot's playback path needs it).
 
 ```bash
-# librespot FFI crate
+# librespot FFI crate (the cdylib has to be in place before Go can link)
 cd librespot-ffi && cargo build --release && cd ..
 
-# Frontend
-cd frontend && bun install && bun run build && cd ..
+# Frontend deps
+cd frontend && bun install && cd ..
 
-# Dev (hot-reload Go + Vite + the binary)
+# Dev — hot-reloads Go + Vite + relaunches the binary on save.
 wails3 dev
 
-# Release build
-wails3 task linux:build
-./build/bin/aria
+# Release build — frontend bundle then the Go binary.
+cd frontend && bun run build && cd ..
+go build -o build/aria ./
+./build/aria
 ```
 
 ## Status
 
-Phase 1 — feature-complete desktop client. Currently shipping:
+Phase 1 covers the desktop client, and it's usable day-to-day. Shipping right now:
 
-- Library, Search, Album, Artist pages with stack-style navigation
+- Library, Search, Album, Artist, Playlist pages with stack-style navigation
 - Pause / Resume / Seek / Next / Previous / Shuffle / Repeat / Volume — FFI-first
+- Right-click context menus on every track row — Save / Remove / Add to queue / Go to artist · album / Copy link
 - Synced lyrics overlay with auto-scroll
 - Linux MPRIS integration (media keys, lockscreen, KDE/GNOME volume)
 - Offline cache with configurable cap
 - Preferences UI
-- Session bring-up + auto-reconnect
+- Session bring-up + auto-reconnect, with silent retry on transient Spotify 5xx
 
-In flight: Playlist detail + edit ops, library tab grids (saved albums / followed artists / saved playlists), real-time library search, macOS `MPNowPlayingInfoCenter` + Windows SMTC.
+In flight: right-click menus on album / artist / playlist heroes and grid tiles, playlist edit / delete / add-tracks ops for owned playlists, library tab grids (saved albums / followed artists / saved playlists), real-time library search, macOS `MPNowPlayingInfoCenter` + Windows SMTC.
 
 ## License
 
