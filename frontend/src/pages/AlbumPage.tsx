@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Play } from "lucide-react";
 import * as backend from "../lib/backend";
+import { getAlbumCached } from "../lib/entityCache";
 import { useNav } from "../lib/nav";
 import { useTrackArt } from "../lib/imageCache";
 import { EmptyState } from "../components/EmptyState";
@@ -29,15 +30,15 @@ export function AlbumPage({ id, currentTrackUri, onPlayInContext, onAddToQueue }
 
   // Initial fetch — GetAlbum returns metadata + the first inline page of
   // tracks (~50 max). album.tracks.total tells us whether more pagination
-  // is needed; loadMore() pulls the rest.
+  // is needed; loadMore() pulls the rest. Routed through entityCache so
+  // back-button / re-visit / hover-prefetch all skip the RPC.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setAlbum(null);
     setTracks([]);
     setError(null);
-    backend
-      .GetAlbum(id)
+    getAlbumCached(id)
       .then((a) => {
         if (cancelled) return;
         setAlbum(a);

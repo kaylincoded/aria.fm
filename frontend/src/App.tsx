@@ -224,6 +224,13 @@ function AppContent({
     runQuiet(() =>
       backend.Play({ context_uri: contextUri, offset_uri: trackUri }),
     );
+  // For finite track lists with no natural context URI — e.g. an artist's
+  // top tracks, which span multiple albums. Spotify treats the URI list
+  // as the playback context so Next advances through the rest. Without
+  // this, clicking a single top-track sends only that one URI; the track
+  // ends with no successor and Spotify enters a stuck state.
+  const handlePlayTrackList = (uris: string[], offsetUri?: string) =>
+    runQuiet(() => backend.Play({ uris, offset_uri: offsetUri }));
   const handleAddToQueue = (uri: string) =>
     runQuiet(() => backend.AddToQueue(uri));
 
@@ -402,7 +409,7 @@ function AppContent({
                     key={nav.current.id}
                     id={nav.current.id}
                     currentTrackUri={playback?.item?.uri}
-                    onPlayTrack={handlePlayTrack}
+                    onPlayTrackList={handlePlayTrackList}
                     onPlayInContext={handlePlayInContext}
                     onAddToQueue={handleAddToQueue}
                   />

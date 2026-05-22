@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { Album, Artist } from "../types/spotify";
 
 // Browser-tier LRU for Spotify cover-art URLs.
 //
@@ -34,6 +35,15 @@ class ImageLRU {
     this.map.delete(url);
     this.map.set(url, hit);
     return hit.blobURL;
+  }
+
+  // prefetch warms the cache for a URL without rendering. Idempotent —
+  // calls for already-cached or already-in-flight URLs short-circuit.
+  // Errors are swallowed; nothing was waiting on them.
+  prefetch(url: string | undefined): void {
+    if (!url) return;
+    if (this.map.has(url) || this.inflight.has(url)) return;
+    this.get(url).catch(() => {});
   }
 
   // get returns a blob URL, fetching if necessary. Concurrent calls for
@@ -82,7 +92,51 @@ class ImageLRU {
   }
 }
 
-export const imageCache = new ImageLRU(200);
+// Bumped from 200 to 400 to absorb the variant-prefetch traffic added by
+// prefetchAlbumCovers / prefetchArtistImages (each entity warms 2 sizes
+// → effective halving of usable capacity per album). 400 entries still
+// ~20-40 MB of blob memory.
+export const imageCache = new ImageLRU(400);
+
+// idle wraps requestIdleCallback so prefetch traffic doesn't compete
+// with user-initiated rendering. Falls back to setTimeout on browsers
+// that don't expose the API (WebKitGTK pre-2.40 etc).
+const idle: (cb: () => void) => void =
+  typeof window !== "undefined" &&
+  typeof (window as unknown as { requestIdleCallback?: unknown })
+    .requestIdleCallback === "function"
+    ? (cb) =>
+        (
+          window as unknown as {
+            requestIdleCallback: (cb: () => void) => void;
+          }
+        ).requestIdleCallback(cb)
+    : (cb) => setTimeout(cb, 50);
+
+// prefetchAlbumCovers warms the variants AlbumPage hero (images[0]) and
+// AlbumCard grid (images[1]) will need on navigation. Deferred to idle
+// time so it doesn't race the user's active scroll. Spotify returns
+// images sorted largest → smallest; index 0 is the high-res hero,
+// index 1 is the ~300px medium variant.
+export function prefetchAlbumCovers(album: Album | undefined | null): void {
+  if (!album?.images?.length) return;
+  idle(() => {
+    imageCache.prefetch(album.images?.[0]?.url);
+    imageCache.prefetch(album.images?.[1]?.url);
+  });
+}
+
+// prefetchArtistImages warms the artist hero. Used when an artist is
+// referenced from a clickable surface (track row artist name, album
+// page header) — visiting the artist page is then instant.
+export function prefetchArtistImages(
+  artist: Artist | undefined | null,
+): void {
+  if (!artist?.images?.length) return;
+  idle(() => {
+    imageCache.prefetch(artist.images?.[0]?.url);
+  });
+}
 
 // useTrackArt resolves a Spotify cover URL through the LRU. Returns the
 // cached blob URL when available (synchronously on cache hit, after

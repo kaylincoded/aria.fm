@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Play } from "lucide-react";
 import * as backend from "../lib/backend";
+import { getArtistCached } from "../lib/entityCache";
 import { useNav } from "../lib/nav";
-import { useTrackArt } from "../lib/imageCache";
+import { prefetchAlbumCovers, useTrackArt } from "../lib/imageCache";
 import { EmptyState } from "../components/EmptyState";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
@@ -12,7 +13,11 @@ import type { Album, Artist, Track } from "../types/spotify";
 interface Props {
   id: string;
   currentTrackUri?: string;
-  onPlayTrack: (uri: string) => void;
+  // Top tracks span multiple albums — no single context URI works, so
+  // we send the explicit URI list with offset. Spotify treats the list
+  // as the context, so Next advances through the rest of the popular
+  // tracks instead of stranding playback after one song.
+  onPlayTrackList: (uris: string[], offsetUri?: string) => void;
   onPlayInContext: (contextUri: string, trackUri?: string) => void;
   onAddToQueue: (uri: string) => void;
 }
@@ -23,7 +28,7 @@ const TOP_TRACKS_VISIBLE = 5;
 export function ArtistPage({
   id,
   currentTrackUri,
-  onPlayTrack,
+  onPlayTrackList,
   onPlayInContext,
   onAddToQueue,
 }: Props) {
@@ -48,7 +53,7 @@ export function ArtistPage({
     setError(null);
 
     Promise.all([
-      backend.GetArtist(id),
+      getArtistCached(id),
       backend.GetArtistTopTracks(id).catch((e) => {
         toast.push(`Top tracks: ${e instanceof Error ? e.message : String(e)}`);
         return [] as Track[];
@@ -110,12 +115,10 @@ export function ArtistPage({
     ? topTracks
     : topTracks.slice(0, TOP_TRACKS_VISIBLE);
   const groups = groupAlbums(albums);
+  const topTrackUris = topTracks.map((t) => t.uri);
   const playTopTracks = () => {
-    if (topTracks.length === 0) return;
-    // Top tracks have no shared context (they span albums) so we play
-    // the explicit URI list. Spotify's player will auto-stop after the
-    // last one — fine since the user clicked Play on a finite set.
-    onPlayTrack(topTracks[0].uri);
+    if (topTrackUris.length === 0) return;
+    onPlayTrackList(topTrackUris);
   };
 
   return (
@@ -174,7 +177,7 @@ export function ArtistPage({
                   trackNumber={i + 1}
                   hideArtists
                   isPlaying={currentTrackUri === t.uri}
-                  onPlay={() => onPlayTrack(t.uri)}
+                  onPlay={() => onPlayTrackList(topTrackUris, t.uri)}
                   onAddToQueue={onAddToQueue}
                 />
               ))}
@@ -258,6 +261,13 @@ function AlbumCard({
 }) {
   const cover = useTrackArt(album.images?.[1]?.url ?? album.images?.[0]?.url);
   const year = album.release_date?.slice(0, 4);
+  // Warm the high-res variant during idle time so clicking the card
+  // lands on AlbumPage with the hero already in cache. The medium
+  // variant rendered above is the listing thumbnail; AlbumPage uses
+  // images[0] (640px) which would otherwise be a cold fetch on nav.
+  useEffect(() => {
+    prefetchAlbumCovers(album);
+  }, [album]);
   return (
     <div
       onClick={onClick}

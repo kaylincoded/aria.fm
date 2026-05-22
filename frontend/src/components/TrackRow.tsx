@@ -1,6 +1,7 @@
+import { useEffect } from "react";
 import { ListPlus, Play, Volume2 } from "lucide-react";
 import { fmtTime } from "../lib/format";
-import { useTrackArt } from "../lib/imageCache";
+import { prefetchAlbumCovers, useTrackArt } from "../lib/imageCache";
 import { useNav } from "../lib/nav";
 import type { Track } from "../types/spotify";
 
@@ -39,6 +40,13 @@ export function TrackRow({
   const images = track.album.images;
   const coverURL = images?.[images.length - 1]?.url;
   const cover = useTrackArt(coverURL);
+  // The row renders the smallest variant. AlbumPage hero uses the
+  // largest. Warm the high-res in the background so clicking the album
+  // link lands on the page with the cover already cached. Idle-deferred
+  // inside the helper.
+  useEffect(() => {
+    prefetchAlbumCovers(track.album);
+  }, [track.album]);
 
   const size = dense ? "w-9 h-9" : "w-10 h-10";
   const titleColor = isPlaying ? "text-primary" : "text-foreground";
