@@ -7,21 +7,28 @@ package auth
 const DefaultClientID = "1c4416e8bb8a4a09979dd5d7638c83a6"
 
 // DefaultRedirectURI matches the loopback URL registered in the Spotify
-// dashboard for DefaultClientID. The loopback HTTP server in
-// runCallbackServer binds to the host:port portion.
+// dashboard for DefaultClientID. listenCallback binds to the host:port
+// portion.
 const DefaultRedirectURI = "http://127.0.0.1:8888/callback"
 
-// DefaultScopes covers everything Aria's M0 + M1 slices touch:
-// playback control, currently-playing readout, library reads, and the
-// "streaming" scope required for Spotify Connect device emission.
+// DefaultScopes covers everything Aria touches through M2: playback
+// control, currently-playing readout, library + follow reads and writes
+// (the right-click Save / Follow context-menu actions), playlist reads
+// and modifies, and the "streaming" scope required for Spotify Connect
+// device emission.
 var DefaultScopes = []string{
 	"user-read-playback-state",
 	"user-modify-playback-state",
 	"user-read-currently-playing",
 	"streaming",
 	"user-library-read",
+	"user-library-modify",
+	"user-follow-read",
+	"user-follow-modify",
 	"playlist-read-private",
 	"playlist-read-collaborative",
+	"playlist-modify-private",
+	"playlist-modify-public",
 	"user-read-private",
 	"user-read-email",
 }
