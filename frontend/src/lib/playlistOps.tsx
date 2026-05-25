@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { Trash2 } from "lucide-react";
+import { addCreatedPlaylistWithUris } from "./addToPlaylist";
 import * as backend from "./backend";
 import { formatError } from "./format";
 import { dropPlaylist } from "./userContext";
@@ -41,6 +42,16 @@ export function usePlaylistOps(): PlaylistOpsCtx {
   return c;
 }
 
+// Module-level trigger for the "+ New playlist" name prompt, registered
+// by the mounted provider. Lets the track menu's add-to-playlist submenu
+// open the prompt without threading a callback through every page that
+// builds a track menu. uris seed the new playlist on create.
+let openNewPlaylistPrompt: ((uris: string[]) => void) | null = null;
+
+export function requestNewPlaylist(uris: string[]): void {
+  openNewPlaylistPrompt?.(uris);
+}
+
 // PlaylistOpsProvider owns the edit-details modal + delete confirmation
 // for owned playlists, triggered from the playlist context menu. Mount
 // once at the app root (sibling to ContextMenuProvider).
@@ -48,6 +59,9 @@ export function PlaylistOpsProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
   const [editing, setEditing] = useState<Playlist | null>(null);
   const [deleting, setDeleting] = useState<Playlist | null>(null);
+  // Pending "+ New playlist": the track URIs to seed the new playlist
+  // with once the user names it.
+  const [creating, setCreating] = useState<string[] | null>(null);
 
   const editPlaylist = useCallback((p: Playlist) => setEditing(p), []);
   const deletePlaylist = useCallback((p: Playlist) => setDeleting(p), []);
@@ -55,6 +69,15 @@ export function PlaylistOpsProvider({ children }: { children: ReactNode }) {
     () => ({ editPlaylist, deletePlaylist }),
     [editPlaylist, deletePlaylist],
   );
+
+  // Register the module-level new-playlist trigger for the lifetime of
+  // the provider.
+  useEffect(() => {
+    openNewPlaylistPrompt = (uris: string[]) => setCreating(uris);
+    return () => {
+      openNewPlaylistPrompt = null;
+    };
+  }, []);
 
   return (
     <Ctx.Provider value={value}>
@@ -73,7 +96,99 @@ export function PlaylistOpsProvider({ children }: { children: ReactNode }) {
           toast={toast.push}
         />
       )}
+      {creating && (
+        <NewPlaylistModal
+          uris={creating}
+          onClose={() => setCreating(null)}
+          toast={toast.push}
+        />
+      )}
     </Ctx.Provider>
+  );
+}
+
+function NewPlaylistModal({
+  uris,
+  onClose,
+  toast,
+}: {
+  uris: string[];
+  onClose: () => void;
+  toast: (msg: string, kind?: "info" | "error") => void;
+}) {
+  const [name, setName] = useState("New Playlist");
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const create = async () => {
+    const trimmed = name.trim();
+    if (!trimmed || creating) return;
+    setCreating(true);
+    try {
+      await addCreatedPlaylistWithUris(trimmed, uris, toast);
+      onClose();
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-label="New playlist"
+        className="relative w-[420px] max-w-[90vw] bg-card border border-border rounded-lg shadow-2xl p-5 flex flex-col gap-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-sm font-medium text-foreground/90">New playlist</h2>
+        <label className="flex flex-col gap-1">
+          <span className="text-[10px] uppercase tracking-widest text-muted-foreground/70">
+            Name
+          </span>
+          <input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void create();
+              }
+            }}
+            className="px-3 py-2 bg-secondary/40 border border-border rounded text-sm focus:border-muted-foreground/40"
+          />
+        </label>
+        <div className="flex justify-end gap-2">
+          <button
+            onClick={onClose}
+            className="px-3 py-1.5 text-xs text-muted-foreground/80 hover:text-foreground transition"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={create}
+            disabled={creating || !name.trim()}
+            className="px-4 py-1.5 text-xs bg-primary hover:bg-primary/90 text-primary-foreground rounded-full disabled:opacity-40 transition"
+          >
+            {creating ? "Creating…" : "Create"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

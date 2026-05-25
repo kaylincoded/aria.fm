@@ -24,15 +24,17 @@ export async function addUrisToPlaylist(
   }
 }
 
-// createPlaylistWithUris creates a fresh private playlist and seeds it
-// with the given URIs. The new playlist is pushed into the userContext
-// cache so it shows up in the submenu right away.
-export async function createPlaylistWithUris(
+// addCreatedPlaylistWithUris creates a private playlist with the given
+// name and seeds it with the URIs. The new playlist is pushed into the
+// userContext cache so it shows up in the submenu + Library tab right
+// away. Called by the "+ New playlist" name prompt.
+export async function addCreatedPlaylistWithUris(
+  name: string,
   uris: string[],
   toast: Toast,
 ): Promise<void> {
   try {
-    const p = await backend.CreatePlaylist("New Playlist", "");
+    const p = await backend.CreatePlaylist(name, "");
     addCreatedPlaylist(p);
     if (uris.length > 0) {
       await backend.AddTracksToPlaylist(p.id, uris);

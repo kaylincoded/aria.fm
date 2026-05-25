@@ -1,9 +1,10 @@
 import type { Track } from "../../types/spotify";
-import { addUrisToPlaylist, createPlaylistWithUris } from "../addToPlaylist";
+import { addUrisToPlaylist } from "../addToPlaylist";
 import * as backend from "../backend";
 import { formatError } from "../format";
 import type { ContextMenuItem } from "../contextMenu";
 import * as lib from "../librarySet";
+import { requestNewPlaylist } from "../playlistOps";
 import { copyToClipboard, trackURL } from "../spotifyURL";
 import {
   ensureCurrentUserID,
@@ -43,7 +44,7 @@ export function buildTrackMenu(
   const addToPlaylistSub: ContextMenuItem[] = [
     {
       label: "+ New playlist",
-      onSelect: () => createPlaylistWithUris([track.uri], cb.toast),
+      onSelect: () => requestNewPlaylist([track.uri]),
     },
   ];
   if (ownPlaylists.length > 0) {
