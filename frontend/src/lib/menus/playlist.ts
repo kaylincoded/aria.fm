@@ -9,16 +9,19 @@ export interface PlaylistMenuCallbacks {
   // The signed-in user's Spotify ID. When set and matching the
   // playlist's owner, "Save / Unsave" is hidden (your own playlists
   // are implicitly in your library, and Spotify rejects follow on
-  // playlists you own). Pass undefined to fall back to the public
-  // surface (save toggle visible).
+  // playlists you own) and the owner ops (Edit / Delete) appear
+  // instead. Pass undefined to fall back to the public surface.
   currentUserID?: string;
   toast: (msg: string, kind?: "info" | "error") => void;
+  // Owner-only ops, supplied by usePlaylistOps(). When omitted the
+  // Edit / Delete rows are skipped even for an owned playlist.
+  onEdit?: (p: Playlist) => void;
+  onDelete?: (p: Playlist) => void;
 }
 
-// buildPlaylistMenu produces the M2.X tracer surface for a playlist.
-// Owner-only ops — Edit details, Delete playlist, Add tracks via the
-// add-to-playlist submenu — land in M2.4 (aria.fm-m9v.7.4) when the
-// edit modal + create-playlist flows are in place.
+// buildPlaylistMenu produces the playlist context menu. Owned playlists
+// get Edit details + Delete (and no save toggle); others get the
+// save/unsave toggle. Both get a share link.
 export function buildPlaylistMenu(
   playlist: Playlist,
   cb: PlaylistMenuCallbacks,
@@ -29,7 +32,19 @@ export function buildPlaylistMenu(
 
   const items: ContextMenuItem[] = [];
 
-  if (!isOwn) {
+  if (isOwn) {
+    if (cb.onEdit) {
+      items.push({ label: "Edit details", onSelect: () => cb.onEdit!(playlist) });
+    }
+    if (cb.onDelete) {
+      items.push({
+        label: "Delete playlist",
+        danger: true,
+        onSelect: () => cb.onDelete!(playlist),
+      });
+    }
+    if (items.length > 0) items.push({ kind: "separator" });
+  } else {
     items.push({
       label: saved ? "Remove from Your Library" : "Save to Your Library",
       leading: saved ? "check" : undefined,

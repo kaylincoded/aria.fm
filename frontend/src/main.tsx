@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { ToastProvider } from "./components/Toast";
 import { ContextMenuProvider } from "./lib/contextMenu";
+import { PlaylistOpsProvider } from "./lib/playlistOps";
 import { installDevLog } from "./lib/devlog";
 import "./globals.css";
 
@@ -49,7 +50,9 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ToastProvider>
       <ContextMenuProvider>
-        <App />
+        <PlaylistOpsProvider>
+          <App />
+        </PlaylistOpsProvider>
       </ContextMenuProvider>
     </ToastProvider>
   </StrictMode>,

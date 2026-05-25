@@ -11,6 +11,7 @@ import type {
   ContextMenuItem,
 } from "../lib/contextMenu";
 import { subscribe as subscribeLibrary } from "../lib/librarySet";
+import { subscribe as subscribeUser } from "../lib/userContext";
 
 interface Props {
   x: number;
@@ -82,8 +83,17 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
   // open() call swaps it out.
   const [items, setItems] = useState<ContextMenuItem[]>(() => factory());
   useEffect(() => {
-    setItems(factory());
-    return subscribeLibrary(() => setItems(factory()));
+    const refresh = () => setItems(factory());
+    refresh();
+    // Re-derive on librarySet (save/follow state) and userContext
+    // (current user id + playlists) changes, so labels, checkmarks,
+    // owner-gated rows, and the add-to-playlist list fill in live.
+    const offLib = subscribeLibrary(refresh);
+    const offUser = subscribeUser(refresh);
+    return () => {
+      offLib();
+      offUser();
+    };
   }, [factory]);
 
   const [pos, setPos] = useState({ x, y });

@@ -13,6 +13,8 @@ import { buildAlbumMenu } from "../lib/menus/album";
 import { buildArtistMenu } from "../lib/menus/artist";
 import { buildPlaylistMenu } from "../lib/menus/playlist";
 import { useNav } from "../lib/nav";
+import { usePlaylistOps } from "../lib/playlistOps";
+import { ensureCurrentUserID, peekCurrentUserID } from "../lib/userContext";
 import type {
   Album,
   Artist,
@@ -180,6 +182,7 @@ function SearchTab({
   const nav = useNav();
   const ctxMenu = useContextMenu();
   const toast = useToast();
+  const playlistOps = usePlaylistOps();
   const navArtist = (id: string) => nav.navigate({ kind: "artist", id });
   const pushToast = (msg: string, k?: "info" | "error") => toast.push(msg, k);
 
@@ -262,9 +265,17 @@ function SearchTab({
             hintPlaylist(p);
             nav.navigate({ kind: "playlist", id: p.id });
           }}
-          onContextMenu={(e) =>
-            ctxMenu.open(e, () => buildPlaylistMenu(p, { toast: pushToast }))
-          }
+          onContextMenu={(e) => {
+            ensureCurrentUserID();
+            ctxMenu.open(e, () =>
+              buildPlaylistMenu(p, {
+                currentUserID: peekCurrentUserID(),
+                toast: pushToast,
+                onEdit: playlistOps.editPlaylist,
+                onDelete: playlistOps.deletePlaylist,
+              }),
+            );
+          }}
         />
       ))}
     </Grid>

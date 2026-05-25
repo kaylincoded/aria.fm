@@ -6,6 +6,17 @@ import { peekPlaylistHint } from "../lib/hints";
 import { useContextMenu } from "../lib/contextMenu";
 import { useTrackArt } from "../lib/imageCache";
 import { buildPlaylistMenu } from "../lib/menus/playlist";
+import { useNav } from "../lib/nav";
+import {
+  PLAYLIST_CHANGED,
+  PLAYLIST_DELETED,
+  usePlaylistOps,
+  type PlaylistChangedDetail,
+} from "../lib/playlistOps";
+import {
+  ensureCurrentUserID,
+  peekCurrentUserID,
+} from "../lib/userContext";
 import { EmptyState } from "../components/EmptyState";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
@@ -36,6 +47,8 @@ export function PlaylistPage({
 }: Props) {
   const toast = useToast();
   const ctxMenu = useContextMenu();
+  const nav = useNav();
+  const playlistOps = usePlaylistOps();
 
   // Lazy init prefers the resolved entity, falls back to a hint stashed
   // by the previous page (search card click). Mirrors AlbumPage so the
@@ -77,6 +90,36 @@ export function PlaylistPage({
       cancelled = true;
     };
   }, [id]);
+
+  // Resolve the signed-in user id so the menu can tell whether this
+  // playlist is owned (→ Edit / Delete instead of Save).
+  useEffect(() => {
+    ensureCurrentUserID();
+  }, []);
+
+  // Reflect edit / delete done from the context menu without a refetch —
+  // the event detail carries the new values.
+  useEffect(() => {
+    const onChanged = (e: Event) => {
+      const d = (e as CustomEvent<PlaylistChangedDetail>).detail;
+      if (d.id !== id) return;
+      setPlaylist((prev) =>
+        prev
+          ? { ...prev, name: d.name, description: d.description, public: d.public }
+          : prev,
+      );
+    };
+    const onDeleted = (e: Event) => {
+      const d = (e as CustomEvent<{ id: string }>).detail;
+      if (d.id === id) nav.back();
+    };
+    window.addEventListener(PLAYLIST_CHANGED, onChanged);
+    window.addEventListener(PLAYLIST_DELETED, onDeleted);
+    return () => {
+      window.removeEventListener(PLAYLIST_CHANGED, onChanged);
+      window.removeEventListener(PLAYLIST_DELETED, onDeleted);
+    };
+  }, [id, nav]);
 
   const loadMore = useCallback(async () => {
     if (!playlist?.tracks) return;
@@ -160,10 +203,10 @@ export function PlaylistPage({
   const openPlaylistMenu = (e: React.MouseEvent) =>
     ctxMenu.open(e, () =>
       buildPlaylistMenu(playlist, {
-        // currentUserID is unset here, so the menu always shows the
-        // save/unsave toggle. Owner detection (to hide it + add edit/
-        // delete) lands with M2.4's playlist edit ops.
+        currentUserID: peekCurrentUserID(),
         toast: (msg, kind) => toast.push(msg, kind),
+        onEdit: playlistOps.editPlaylist,
+        onDelete: playlistOps.deletePlaylist,
       }),
     );
 
