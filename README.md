@@ -27,7 +27,9 @@
 - **FFI-first transport.** Pause, play, seek, next, previous, and volume go straight to librespot's Spirc command channel through a Rust FFI shim. The Spotify Web API is a fallback for when Aria isn't the active Connect device.
 - **Instant volume.** Local oto gain is applied *post-buffer*, so a slider drag is audible inside one frame. The Spotify-cloud volume stays pinned at 100% and only the local attenuation moves. librespot's SoftMixer normally leaves ~500ms of pre-buffered PCM playing at the old level; aria skips that.
 - **Synced lyrics.** Pulled from Spotify's `color-lyrics` spclient endpoint (the same source the official client uses) through librespot's client-token, then auto-scrolled in time with playback.
-- **Right-click context menus.** Track rows get a full menu: Save / Remove from Liked Songs with a live ✓ checkmark, Add to queue, Go to artist (with a submenu when there are multiple), Go to album, Copy link to song. Album, artist, and playlist menus carry the same surface for follow toggles and share. Saved-state lives in a reactive `librarySet` cache, so labels flip the moment `/v1/me/tracks/contains` resolves instead of waiting for the user to close the menu and reopen it.
+- **Right-click context menus.** Track rows get a full menu: Save / Remove from Liked Songs with a live ✓ checkmark, Add to queue, Go to artist (with a submenu when there are multiple), Go to album, Copy link to song. Album, artist, and playlist menus carry the same surface for follow toggles and share.
+- **Like from anywhere.** A heart toggle on the now-playing bar and on every track row — shown on hover, or always lit when the song is already saved. The heart, the right-click menu, and the rows all read one reactive `librarySet` cache, so a toggle in one place updates the rest at once. Saved-state fills in behind the scenes, and 50 hearts on a page batch into a single `/v1/me/tracks/contains` call instead of 50. The Library page also has a Shuffle button that starts Liked Songs on a random track.
+- **Now-playing links through.** Click the track title in the now-playing bar and it opens the album, scrolled to the track you're hearing — the way the title behaves in Spotify and Apple Music.
 - **Offline cache.** librespot's encrypted-audio chunk cache, with a configurable LRU cap exposed in Preferences and a size readout in the sidebar.
 - **Linux system integration.** An MPRIS service so media keys, the lockscreen, and the GNOME/KDE volume sliders all route into the same FFI transport path the in-app controls use.
 - **Session resilience.** Auto-reconnect with backoff when the session drops, a connection banner that shows the next retry, and resume of cached audio after restart. Spotify Web API calls retry once on 5xx and 429 before the error reaches the user, and every request writes a `webapi: METHOD path → status (duration)` line to the dev terminal so you can see what actually happened.
@@ -126,6 +128,8 @@ Phase 1 covers the desktop client, and it's usable day-to-day. Shipping right no
 - Library, Search, Album, Artist, Playlist pages with stack-style navigation
 - Pause / Resume / Seek / Next / Previous / Shuffle / Repeat / Volume — FFI-first
 - Right-click context menus on every track row — Save / Remove / Add to queue / Go to artist · album / Copy link
+- Like toggle on the now-playing bar and track rows; Shuffle button on the Library page
+- Now-playing track title links into its album and scrolls to the track
 - Synced lyrics overlay with auto-scroll
 - Linux MPRIS integration (media keys, lockscreen, KDE/GNOME volume)
 - Offline cache with configurable cap
