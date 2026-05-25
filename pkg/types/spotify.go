@@ -157,6 +157,35 @@ type SavedTracksPage struct {
 	Previous string       `json:"previous,omitempty"`
 }
 
+// SavedAlbum wraps an Album with the date it was added to the library.
+type SavedAlbum struct {
+	AddedAt string `json:"added_at,omitempty"`
+	Album   Album  `json:"album"`
+}
+
+// SavedAlbumsPage is the paginated response of /v1/me/albums (the
+// user's saved albums library tab).
+type SavedAlbumsPage struct {
+	Items    []SavedAlbum `json:"items"`
+	Limit    int          `json:"limit"`
+	Offset   int          `json:"offset"`
+	Total    int          `json:"total"`
+	Next     string       `json:"next,omitempty"`
+	Previous string       `json:"previous,omitempty"`
+}
+
+// FollowedArtistsPage is a flattened projection of /v1/me/following?
+// type=artist. That endpoint is cursor-paginated (artists.cursors.after)
+// rather than offset-based — webapi.GetFollowedArtists unwraps the
+// nested "artists" envelope into this shape. After is the cursor to pass
+// as the next call's `after`; empty when the list is exhausted.
+type FollowedArtistsPage struct {
+	Items []Artist `json:"items"`
+	Next  string   `json:"next,omitempty"`
+	After string   `json:"after,omitempty"`
+	Total int      `json:"total"`
+}
+
 // PlaylistsPage is the paginated response of /v1/me/playlists and of the
 // "playlists" sub-page in /v1/search.
 type PlaylistsPage struct {

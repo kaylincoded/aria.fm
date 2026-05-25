@@ -125,6 +125,29 @@ export interface SavedTracksPage {
   previous?: string;
 }
 
+export interface SavedAlbum {
+  added_at?: string;
+  album: Album;
+}
+
+export interface SavedAlbumsPage {
+  items: SavedAlbum[];
+  limit: number;
+  offset: number;
+  total: number;
+  next?: string;
+  previous?: string;
+}
+
+// Flattened /v1/me/following?type=artist. Cursor-paginated: `after` is
+// the cursor for the next page, "" when exhausted.
+export interface FollowedArtistsPage {
+  items: Artist[];
+  next?: string;
+  after?: string;
+  total: number;
+}
+
 export interface PlaylistsPage {
   items: Playlist[];
   limit: number;

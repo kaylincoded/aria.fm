@@ -441,6 +441,49 @@ func (c *Client) GetSavedTracks(ctx context.Context, limit, offset int) (*types.
 	return &p, nil
 }
 
+// GetSavedAlbums fetches the signed-in user's saved albums, paginated.
+// limit is clamped to [1,50]; negative offset is treated as 0.
+func (c *Client) GetSavedAlbums(ctx context.Context, limit, offset int) (*types.SavedAlbumsPage, error) {
+	path := fmt.Sprintf("/v1/me/albums?limit=%d&offset=%d", clampLimit(limit), clampOffset(offset))
+	var p types.SavedAlbumsPage
+	if err := c.do(ctx, http.MethodGet, path, nil, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// GetFollowedArtists fetches the artists the user follows. This endpoint
+// is cursor-paginated, not offset-based: pass the previous page's After
+// as `after` to continue (empty for the first page). Returns a flattened
+// page; After is "" once the list is exhausted.
+func (c *Client) GetFollowedArtists(ctx context.Context, limit int, after string) (*types.FollowedArtistsPage, error) {
+	q := url.Values{}
+	q.Set("type", "artist")
+	q.Set("limit", strconv.Itoa(clampLimit(limit)))
+	if after != "" {
+		q.Set("after", after)
+	}
+	var resp struct {
+		Artists struct {
+			Items   []types.Artist `json:"items"`
+			Next    string         `json:"next"`
+			Total   int            `json:"total"`
+			Cursors struct {
+				After string `json:"after"`
+			} `json:"cursors"`
+		} `json:"artists"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/me/following?"+q.Encode(), nil, &resp); err != nil {
+		return nil, err
+	}
+	return &types.FollowedArtistsPage{
+		Items: resp.Artists.Items,
+		Next:  resp.Artists.Next,
+		After: resp.Artists.Cursors.After,
+		Total: resp.Artists.Total,
+	}, nil
+}
+
 // GetMyPlaylists fetches the signed-in user's playlists (owned + followed),
 // paginated. limit is clamped to [1,50]; negative offset is treated as 0.
 func (c *Client) GetMyPlaylists(ctx context.Context, limit, offset int) (*types.PlaylistsPage, error) {

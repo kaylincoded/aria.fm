@@ -4,6 +4,7 @@ import type {
   AlbumsPage,
   AlbumTracksPage,
   Artist,
+  FollowedArtistsPage,
   Lyrics,
   PlaybackState,
   PlayRequest,
@@ -12,6 +13,7 @@ import type {
   PlaylistTracksPage,
   Queue,
   RepeatState,
+  SavedAlbumsPage,
   SavedTracksPage,
   SearchKind,
   SearchResults,
@@ -135,6 +137,22 @@ export async function GetMyPlaylists(
   offset: number,
 ): Promise<PlaylistsPage> {
   return Call.ByName(`${APP}.GetMyPlaylists`, limit, offset);
+}
+
+export async function GetSavedAlbums(
+  limit: number,
+  offset: number,
+): Promise<SavedAlbumsPage> {
+  return Call.ByName(`${APP}.GetSavedAlbums`, limit, offset);
+}
+
+// Followed artists are cursor-paginated: pass the prior page's `after`
+// (empty for the first). The returned page's `after` is "" when done.
+export async function GetFollowedArtists(
+  limit: number,
+  after: string,
+): Promise<FollowedArtistsPage> {
+  return Call.ByName(`${APP}.GetFollowedArtists`, limit, after);
 }
 
 export async function GetPlaylist(id: string): Promise<Playlist> {

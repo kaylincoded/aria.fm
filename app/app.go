@@ -1001,6 +1001,19 @@ func (a *App) GetMyPlaylists(limit, offset int) (*types.PlaylistsPage, error) {
 	return a.api.GetMyPlaylists(a.ctx, limit, offset)
 }
 
+// GetSavedAlbums returns one page of the user's saved albums (Library
+// Albums tab).
+func (a *App) GetSavedAlbums(limit, offset int) (*types.SavedAlbumsPage, error) {
+	return a.api.GetSavedAlbums(a.ctx, limit, offset)
+}
+
+// GetFollowedArtists returns one cursor-page of followed artists
+// (Library Artists tab). after is the cursor from the previous page;
+// empty for the first.
+func (a *App) GetFollowedArtists(limit int, after string) (*types.FollowedArtistsPage, error) {
+	return a.api.GetFollowedArtists(a.ctx, limit, after)
+}
+
 // GetCurrentUserID returns the signed-in user's Spotify ID (cached after
 // the first /v1/me fetch). The frontend uses it to decide whether a
 // playlist is owned by the user — owned playlists get edit/delete and
