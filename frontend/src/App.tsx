@@ -266,6 +266,10 @@ function AppContent({
     markPending(uri);
     return runQuiet(() => backend.PlayFromLibrary(uri));
   };
+  // Shuffle the whole Liked Songs collection. No single URI to mark
+  // pending; the Library button owns its own spinner via the awaited
+  // promise.
+  const handleShuffleLibrary = () => runQuiet(() => backend.ShuffleLibrary());
   // Used by detail pages where row click should start at THIS track but
   // keep the album/playlist context so Next advances through it.
   const handlePlayInContext = (contextUri: string, trackUri?: string) => {
@@ -457,6 +461,7 @@ function AppContent({
                     onPlay={handlePlayFromLibrary}
                     onTogglePlayback={handleTogglePlayback}
                     onAddToQueue={handleAddToQueue}
+                    onShuffle={handleShuffleLibrary}
                   />
                 </div>
                 <div

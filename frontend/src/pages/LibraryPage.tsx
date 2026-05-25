@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Heart } from "lucide-react";
+import { Heart, Loader2, Shuffle } from "lucide-react";
 import * as backend from "../lib/backend";
 import { formatError } from "../lib/format";
 import {
@@ -27,6 +27,9 @@ interface Props {
   onPlay: (uri: string) => void;
   onTogglePlayback?: () => void;
   onAddToQueue: (uri: string) => void;
+  // Shuffle-play the whole Liked Songs collection. Returns a promise so
+  // the button can show a brief spinner while the play call lands.
+  onShuffle: () => Promise<void>;
 }
 
 const PAGE_SIZE = 50;
@@ -40,9 +43,11 @@ export function LibraryPage({
   onPlay,
   onTogglePlayback,
   onAddToQueue,
+  onShuffle,
 }: Props) {
   const [items, setItems] = useState<SavedTrack[]>([]);
   const [total, setTotal] = useState(0);
+  const [shuffling, setShuffling] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const toast = useToast();
@@ -168,14 +173,40 @@ export function LibraryPage({
   const showInitialSkeleton = items.length === 0 && loading;
   const showEmpty = items.length === 0 && loaded && !loading;
 
+  const handleShuffle = async () => {
+    if (shuffling) return;
+    setShuffling(true);
+    try {
+      await onShuffle();
+    } finally {
+      setShuffling(false);
+    }
+  };
+
   return (
     <div className="px-6 py-6">
-      <header className="mb-6">
-        <h1 className="text-2xl font-light">Liked Songs</h1>
-        {total > 0 && (
-          <p className="text-xs text-muted-foreground/80 mt-1 tabular-nums">
-            {total.toLocaleString()} tracks
-          </p>
+      <header className="mb-6 flex items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-light">Liked Songs</h1>
+          {total > 0 && (
+            <p className="text-xs text-muted-foreground/80 mt-1 tabular-nums">
+              {total.toLocaleString()} tracks
+            </p>
+          )}
+        </div>
+        {items.length > 0 && (
+          <button
+            onClick={handleShuffle}
+            disabled={shuffling}
+            className="flex flex-shrink-0 items-center gap-2 px-4 py-2 text-sm bg-primary hover:bg-primary/90 text-primary-foreground rounded-full transition disabled:opacity-60"
+          >
+            {shuffling ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Shuffle size={14} />
+            )}
+            Shuffle
+          </button>
         )}
       </header>
 

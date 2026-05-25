@@ -729,6 +729,64 @@ func (a *App) PlayFromLibrary(trackURI string) error {
 	})
 }
 
+// ShuffleLibrary starts the user's Liked Songs collection with shuffle
+// on. Backs the "Shuffle" button on the Library page.
+//
+// Ordering matters and is the opposite of intuition: /shuffle is
+// rejected with "Restriction violated" unless a context is already
+// active, so we must start playback first. The collection context also
+// only resolves when handed a starting offset (the same reason
+// PlayFromLibrary always passes one), so we anchor on the first liked
+// track, then flip shuffle — Spotify reshuffles the queue from there.
+func (a *App) ShuffleLibrary() error {
+	uid, err := a.getSpotifyUserID()
+	if err != nil {
+		return err
+	}
+	id := a.waitForDevice(2 * time.Second)
+	if id == "" {
+		return webapi.ErrNoActiveDevice
+	}
+
+	page, err := a.api.GetSavedTracks(a.ctx, 1, 0)
+	if err != nil {
+		return err
+	}
+	if page == nil || len(page.Items) == 0 {
+		return errors.New("app: no liked songs to shuffle")
+	}
+
+	if err := a.playWithRetry(webapi.PlayOptions{
+		ContextURI: "spotify:user:" + uid + ":collection",
+		Offset:     &webapi.PlayOffset{URI: page.Items[0].Track.URI},
+		DeviceID:   id,
+	}); err != nil {
+		return err
+	}
+
+	// Context is live now, but Spotify's player state lags the play call
+	// by a few hundred ms — during that window /shuffle 403s with
+	// "Restriction violated". The webapi retry layer only covers 5xx/429,
+	// so ride out the 403 here with a short bounded retry.
+	var shufErr error
+	for attempt := 0; attempt < 5; attempt++ {
+		shufErr = a.api.SetShuffle(a.ctx, true, id)
+		if shufErr == nil {
+			return nil
+		}
+		var apiErr *webapi.APIError
+		if !errors.As(shufErr, &apiErr) || apiErr.Status != 403 {
+			return shufErr // not the transient restriction — surface it
+		}
+		select {
+		case <-a.ctx.Done():
+			return a.ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	return shufErr
+}
+
 // getSpotifyUserID returns the cached user ID, fetching from /v1/me on
 // first call. Thread-safe (RWMutex on the App lock).
 func (a *App) getSpotifyUserID() (string, error) {

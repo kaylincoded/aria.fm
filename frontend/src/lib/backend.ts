@@ -93,6 +93,12 @@ export async function PlayFromLibrary(trackUri: string): Promise<void> {
   return Call.ByName(`${APP}.PlayFromLibrary`, trackUri);
 }
 
+// Turn shuffle on and start the Liked Songs collection from a random
+// position. Backs the Library page's Shuffle button.
+export async function ShuffleLibrary(): Promise<void> {
+  return Call.ByName(`${APP}.ShuffleLibrary`);
+}
+
 export async function Seek(positionMs: number): Promise<void> {
   return Call.ByName(`${APP}.Seek`, positionMs);
 }
