@@ -64,8 +64,21 @@ export interface CacheSettings {
   audio_limit_bytes: number;
 }
 
-// Settings mirrors internal/settings.Settings. New sections (general,
-// playback, account, ...) will land here as M6 fills the tabs in.
+// UpdateSettings mirrors internal/settings.UpdateSettings.
+export interface UpdateSettings {
+  auto_check: boolean;
+}
+
+// Settings mirrors internal/settings.Settings.
 export interface Settings {
   cache: CacheSettings;
+  update: UpdateSettings;
+}
+
+// UpdateInfo mirrors updater.UpdateInfo — the result of a version check.
+export interface UpdateInfo {
+  available: boolean;
+  version: string;
+  notes: string;
+  download_url: string;
 }

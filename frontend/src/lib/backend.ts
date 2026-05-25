@@ -20,7 +20,12 @@ import type {
   SearchResults,
   Track,
 } from "../types/spotify";
-import type { CacheStats, SessionStatePayload, Settings } from "../types/ui";
+import type {
+  CacheStats,
+  SessionStatePayload,
+  Settings,
+  UpdateInfo,
+} from "../types/ui";
 
 // Typed wrappers around Call.ByName for every aria.fm/app.App method.
 // Mirrors wbit's pattern: this module is the ONLY place that calls
@@ -34,6 +39,20 @@ export async function GetVersion(): Promise<string> {
 
 export async function GetAccountProfile(): Promise<AccountProfile> {
   return Call.ByName(`${APP}.GetAccountProfile`);
+}
+
+export async function CheckForUpdate(): Promise<UpdateInfo> {
+  return Call.ByName(`${APP}.CheckForUpdate`);
+}
+
+// Downloads the release asset and swaps it over the running binary;
+// takes effect on next launch.
+export async function ApplyUpdate(downloadUrl: string): Promise<void> {
+  return Call.ByName(`${APP}.ApplyUpdate`, downloadUrl);
+}
+
+export async function SetAutoCheckUpdates(on: boolean): Promise<void> {
+  return Call.ByName(`${APP}.SetAutoCheckUpdates`, on);
 }
 
 export async function SignIn(): Promise<void> {

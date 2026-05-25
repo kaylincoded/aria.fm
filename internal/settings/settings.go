@@ -41,8 +41,19 @@ const DefaultVolumePercent = 100
 // Playback, Account, ...) get added as sibling structs; the JSON tag
 // becomes a stable section namespace.
 type Settings struct {
-	Cache CacheSettings `json:"cache"`
-	Audio AudioSettings `json:"audio"`
+	Cache  CacheSettings  `json:"cache"`
+	Audio  AudioSettings  `json:"audio"`
+	Update UpdateSettings `json:"update"`
+}
+
+// UpdateSettings holds self-update preferences.
+//
+//   - AutoCheck: when true, Aria checks the GitLab releases API for a
+//     newer version on launch and surfaces an unobtrusive notice. The
+//     manual "Check for updates" button in Preferences ▸ About works
+//     regardless of this flag.
+type UpdateSettings struct {
+	AutoCheck bool `json:"auto_check"`
 }
 
 // CacheSettings holds librespot audio-cache preferences.
@@ -72,6 +83,9 @@ func Defaults() Settings {
 		},
 		Audio: AudioSettings{
 			VolumePercent: DefaultVolumePercent,
+		},
+		Update: UpdateSettings{
+			AutoCheck: true,
 		},
 	}
 }

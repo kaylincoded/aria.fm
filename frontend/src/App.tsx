@@ -123,6 +123,13 @@ function AppContent({
         if (cur !== "idle" && cur !== "connected") return;
         toast.push(String(ev.data ?? "connect error"));
       }),
+      Events.On("update:available", (ev) => {
+        // Auto-check-on-launch found a newer release. Unobtrusive nudge;
+        // the actual install lives in Preferences ▸ About.
+        const info = ev.data as { version?: string } | undefined;
+        const v = info?.version ? `${info.version} ` : "";
+        toast.push(`Update ${v}available — Preferences ▸ About`, "info");
+      }),
     ];
 
     // Background refresh while playing so the readout reflects ongoing

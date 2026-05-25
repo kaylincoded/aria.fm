@@ -13,7 +13,7 @@ import * as backend from "../lib/backend";
 import { formatError } from "../lib/format";
 import { useTrackArt } from "../lib/imageCache";
 import type { AccountProfile } from "../types/spotify";
-import type { CacheStats, Settings } from "../types/ui";
+import type { CacheStats, Settings, UpdateInfo } from "../types/ui";
 import { EmptyState } from "./EmptyState";
 import { useToast } from "./Toast";
 
@@ -123,17 +123,16 @@ export function PreferencesModal({ open, onClose }: Props) {
                 }}
               />
             )}
+            {tab === "general" && (
+              <GeneralTab settings={settings} onChanged={setSettings} />
+            )}
             {tab === "account" && <AccountTab />}
             {tab === "about" && <AboutTab />}
-            {(tab === "general" || tab === "playback") && (
+            {tab === "playback" && (
               <EmptyState
                 icon={<SettingsIcon size={32} strokeWidth={1.25} />}
                 title="Nothing to configure yet"
-                hint={
-                  tab === "general"
-                    ? "Auto-update settings land here with the self-updater."
-                    : "Playback options land here as audio knobs are exposed."
-                }
+                hint="Playback options land here as audio knobs are exposed."
               />
             )}
           </div>
@@ -231,7 +230,10 @@ function CacheTab({
     try {
       await backend.UpdateCacheLimit(draftBytes);
       onChanged({
-        ...(settings ?? { cache: { audio_limit_bytes: 0 } }),
+        ...(settings ?? {
+          cache: { audio_limit_bytes: 0 },
+          update: { auto_check: true },
+        }),
         cache: { audio_limit_bytes: draftBytes },
       });
       toast.push("Cache cap applied — restarting session", "info");
@@ -489,13 +491,92 @@ function AccountTab() {
   );
 }
 
-// AboutTab shows version + project links + license. The self-update
-// control (Check for updates) lands here with M6.2.
+// GeneralTab hosts app-level preferences. For v0 that's just the
+// auto-check-for-updates toggle.
+function GeneralTab({
+  settings,
+  onChanged,
+}: {
+  settings: Settings | null;
+  onChanged: (next: Settings) => void;
+}) {
+  const toast = useToast();
+  const autoCheck = settings?.update?.auto_check ?? true;
+
+  const toggle = async () => {
+    if (!settings) return;
+    const next = !autoCheck;
+    onChanged({ ...settings, update: { auto_check: next } });
+    try {
+      await backend.SetAutoCheckUpdates(next);
+    } catch (e) {
+      onChanged({ ...settings, update: { auto_check: autoCheck } });
+      toast.push(formatError(e, "Couldn't save setting"));
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <label className="flex items-start justify-between gap-4">
+        <span className="flex flex-col">
+          <span className="text-sm text-foreground/90">
+            Check for updates on launch
+          </span>
+          <span className="text-xs text-muted-foreground/70">
+            Quietly checks GitLab releases when Aria starts. Manual checks in
+            About work either way.
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          checked={autoCheck}
+          onChange={toggle}
+          className="accent-primary mt-1"
+        />
+      </label>
+    </div>
+  );
+}
+
+// AboutTab shows version + project links + license + the manual
+// self-update control.
 function AboutTab() {
   const [version, setVersion] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [info, setInfo] = useState<UpdateInfo | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [applied, setApplied] = useState(false);
+  const toast = useToast();
+
   useEffect(() => {
     backend.GetVersion().then(setVersion).catch(() => {});
   }, []);
+
+  const check = async () => {
+    if (checking) return;
+    setChecking(true);
+    setInfo(null);
+    try {
+      setInfo(await backend.CheckForUpdate());
+    } catch (e) {
+      toast.push(formatError(e, "Update check failed"));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const apply = async () => {
+    if (!info?.download_url || applying) return;
+    setApplying(true);
+    try {
+      await backend.ApplyUpdate(info.download_url);
+      setApplied(true);
+    } catch (e) {
+      toast.push(formatError(e, "Update failed"));
+    } finally {
+      setApplying(false);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -509,6 +590,44 @@ function AboutTab() {
         A native Spotify desktop client — Go + Wails3 + librespot, with
         FFI-first transport. MIT licensed.
       </p>
+
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={check}
+            disabled={checking || applying}
+            className="px-4 py-1.5 text-xs border border-border hover:border-border/80 text-muted-foreground/90 hover:text-foreground rounded transition disabled:opacity-40"
+          >
+            {checking ? "Checking…" : "Check for updates"}
+          </button>
+          {info && !info.available && !applied && (
+            <span className="text-xs text-muted-foreground/80">
+              You're up to date.
+            </span>
+          )}
+        </div>
+
+        {info?.available && !applied && (
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-foreground/90">
+              {info.version} available
+            </span>
+            <button
+              onClick={apply}
+              disabled={applying}
+              className="px-4 py-1.5 text-xs bg-primary hover:bg-primary/90 text-primary-foreground rounded-full transition disabled:opacity-40"
+            >
+              {applying ? "Downloading…" : "Download & install"}
+            </button>
+          </div>
+        )}
+        {applied && (
+          <span className="text-xs text-[#1db954]">
+            Update installed — restart Aria to finish.
+          </span>
+        )}
+      </div>
+
       <dl className="text-sm">
         <div className="flex justify-between py-2 border-b border-border">
           <dt className="text-muted-foreground/80">Repository</dt>

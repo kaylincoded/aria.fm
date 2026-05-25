@@ -17,6 +17,7 @@ import (
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/mpris"
 	"aria.fm/internal/settings"
+	"aria.fm/internal/updater"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
 
@@ -197,6 +198,7 @@ func (a *App) Startup() {
 	}
 	a.startMPRIS()
 	go a.emitLoop()
+	go a.autoCheckUpdates()
 }
 
 func (a *App) Shutdown() {
@@ -417,6 +419,49 @@ func (a *App) GetVersion() string {
 // Preferences Account tab (display name, email, plan, avatar).
 func (a *App) GetAccountProfile() (*webapi.CurrentUser, error) {
 	return a.api.GetCurrentUser(a.ctx)
+}
+
+// CheckForUpdate queries the GitLab releases API for a newer version.
+// Backs the Preferences ▸ About "Check for updates" button.
+func (a *App) CheckForUpdate() (*updater.UpdateInfo, error) {
+	return updater.CheckForUpdate(a.ctx, a.GetVersion())
+}
+
+// ApplyUpdate downloads the given release asset and swaps it over the
+// running binary. Takes effect on next launch — the frontend prompts a
+// restart on success.
+func (a *App) ApplyUpdate(downloadURL string) error {
+	_, err := updater.DownloadAndApply(a.ctx, downloadURL)
+	if err != nil {
+		log.Printf("aria: ApplyUpdate: %v", err)
+	}
+	return err
+}
+
+// SetAutoCheckUpdates persists the auto-check-on-launch preference
+// (Preferences ▸ General toggle).
+func (a *App) SetAutoCheckUpdates(on bool) error {
+	return a.settings.Update(func(s *settings.Settings) {
+		s.Update.AutoCheck = on
+	})
+}
+
+// autoCheckUpdates runs a one-shot update check on launch when the
+// preference is on, emitting update:available so the UI can surface an
+// unobtrusive notice. Fire-and-forget; failures are logged only.
+func (a *App) autoCheckUpdates() {
+	if !a.settings.Get().Update.AutoCheck {
+		return
+	}
+	info, err := updater.CheckForUpdate(a.ctx, a.GetVersion())
+	if err != nil {
+		log.Printf("aria: auto update check: %v", err)
+		return
+	}
+	if info.Available {
+		log.Printf("aria: update available: %s", info.Version)
+		a.wailsApp.Event.Emit("update:available", info)
+	}
 }
 
 // SignIn drives the full OAuth PKCE flow. Blocks on the browser handshake;
