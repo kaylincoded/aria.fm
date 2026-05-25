@@ -411,8 +411,14 @@ func repeatToLoopStatus(s string) string {
 
 // GetVersion returns the build version. Replaced by a build-time -ldflags
 // injection once we wire up Taskfile build targets.
+// version is the build version. Release builds override it via
+// -ldflags "-X aria.fm/app.version=vX.Y.Z" (see scripts/package-linux.sh
+// + CI). The dev default makes the self-updater treat any real release
+// as newer.
+var version = "0.0.0-dev"
+
 func (a *App) GetVersion() string {
-	return "0.0.0-dev"
+	return version
 }
 
 // GetAccountProfile returns the signed-in user's /v1/me profile for the

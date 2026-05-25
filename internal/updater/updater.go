@@ -90,16 +90,25 @@ func CheckForUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, er
 	}, nil
 }
 
-// pickAsset returns the URL of the first release asset whose link name
-// contains assetMatch, preferring the direct asset URL.
+// pickAsset returns the URL of the bare linux binary asset: a link
+// whose name contains assetMatch but isn't an archive (the release also
+// ships a .tar.gz, which the updater can't swap in directly). Prefers
+// the direct asset URL.
 func pickAsset(r gitlabRelease) string {
 	for _, l := range r.Assets.Links {
-		if strings.Contains(strings.ToLower(l.Name), assetMatch) {
-			if l.DirectAssetURL != "" {
-				return l.DirectAssetURL
-			}
-			return l.URL
+		name := strings.ToLower(l.Name)
+		if !strings.Contains(name, assetMatch) {
+			continue
 		}
+		if strings.HasSuffix(name, ".tar.gz") ||
+			strings.HasSuffix(name, ".tgz") ||
+			strings.HasSuffix(name, ".zip") {
+			continue
+		}
+		if l.DirectAssetURL != "" {
+			return l.DirectAssetURL
+		}
+		return l.URL
 	}
 	return ""
 }
