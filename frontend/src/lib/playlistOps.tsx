@@ -12,6 +12,7 @@ import { addCreatedPlaylistWithUris } from "./addToPlaylist";
 import * as backend from "./backend";
 import { formatError } from "./format";
 import { dropPlaylist } from "./userContext";
+import { Toggle } from "../components/Toggle";
 import { useToast } from "../components/Toast";
 import type { Playlist } from "../types/spotify";
 
@@ -276,15 +277,14 @@ function EditDetailsModal({
             className="px-3 py-2 bg-secondary/40 border border-border rounded text-sm resize-none focus:border-muted-foreground/40"
           />
         </label>
-        <label className="flex items-center gap-2 text-sm text-foreground/90">
-          <input
-            type="checkbox"
+        <div className="flex items-center justify-between gap-2 text-sm text-foreground/90">
+          <span>Public playlist</span>
+          <Toggle
             checked={isPublic}
-            onChange={(e) => setIsPublic(e.target.checked)}
-            className="accent-primary"
+            onChange={setIsPublic}
+            label="Public playlist"
           />
-          Public playlist
-        </label>
+        </div>
         <div className="flex justify-end gap-2 mt-1">
           <button
             onClick={onClose}

@@ -15,6 +15,7 @@ import { useTrackArt } from "../lib/imageCache";
 import type { AccountProfile } from "../types/spotify";
 import type { CacheStats, Settings, UpdateInfo } from "../types/ui";
 import { EmptyState } from "./EmptyState";
+import { Toggle } from "./Toggle";
 import { useToast } from "./Toast";
 
 const REPO_URL = "https://gitlab.com/cmdly/aria.fm";
@@ -517,8 +518,8 @@ function GeneralTab({
 
   return (
     <div className="flex flex-col gap-4">
-      <label className="flex items-start justify-between gap-4">
-        <span className="flex flex-col">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col">
           <span className="text-sm text-foreground/90">
             Check for updates on launch
           </span>
@@ -526,14 +527,15 @@ function GeneralTab({
             Quietly checks GitLab releases when Aria starts. Manual checks in
             About work either way.
           </span>
-        </span>
-        <input
-          type="checkbox"
-          checked={autoCheck}
-          onChange={toggle}
-          className="accent-primary mt-1"
-        />
-      </label>
+        </div>
+        <div className="mt-0.5">
+          <Toggle
+            checked={autoCheck}
+            onChange={() => toggle()}
+            label="Check for updates on launch"
+          />
+        </div>
+      </div>
     </div>
   );
 }
