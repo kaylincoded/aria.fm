@@ -1,9 +1,16 @@
 import type { Track } from "../../types/spotify";
+import { addUrisToPlaylist, createPlaylistWithUris } from "../addToPlaylist";
 import * as backend from "../backend";
 import { formatError } from "../format";
 import type { ContextMenuItem } from "../contextMenu";
 import * as lib from "../librarySet";
 import { copyToClipboard, trackURL } from "../spotifyURL";
+import {
+  ensureCurrentUserID,
+  ensureUserPlaylists,
+  peekCurrentUserID,
+  peekUserPlaylists,
+} from "../userContext";
 
 export interface TrackMenuCallbacks {
   navArtist: (id: string) => void;
@@ -23,6 +30,32 @@ export function buildTrackMenu(
 ): ContextMenuItem[] {
   const saved = lib.isSaved("track", track.id);
 
+  // Add-to-playlist submenu: "+ New playlist" + the user's own playlists
+  // (filtered to owned — adding to a followed-but-not-owned playlist
+  // 403s). Lazily loads the playlist list; the open menu re-renders via
+  // userContext's subscribe once it arrives.
+  ensureUserPlaylists();
+  ensureCurrentUserID();
+  const uid = peekCurrentUserID();
+  const ownPlaylists = (peekUserPlaylists() ?? []).filter(
+    (p) => !uid || p.owner?.id === uid,
+  );
+  const addToPlaylistSub: ContextMenuItem[] = [
+    {
+      label: "+ New playlist",
+      onSelect: () => createPlaylistWithUris([track.uri], cb.toast),
+    },
+  ];
+  if (ownPlaylists.length > 0) {
+    addToPlaylistSub.push({ kind: "separator" });
+    for (const p of ownPlaylists) {
+      addToPlaylistSub.push({
+        label: p.name,
+        onSelect: () => addUrisToPlaylist(p.id, p.name, [track.uri], cb.toast),
+      });
+    }
+  }
+
   const items: ContextMenuItem[] = [
     {
       label: saved ? "Remove from Liked Songs" : "Save to Liked Songs",
@@ -41,6 +74,11 @@ export function buildTrackMenu(
           cb.toast(formatError(e, "Could not update Liked Songs"));
         }
       },
+    },
+    {
+      label: "Add to playlist",
+      trailing: "submenu",
+      submenu: addToPlaylistSub,
     },
     {
       label: "Add to queue",
