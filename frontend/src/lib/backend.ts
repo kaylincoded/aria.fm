@@ -41,6 +41,12 @@ export async function GetAccountProfile(): Promise<AccountProfile> {
   return Call.ByName(`${APP}.GetAccountProfile`);
 }
 
+// True when the binary is package-manager-managed (system prefix or
+// non-writable dir) — the self-updater is disabled there.
+export async function IsManagedInstall(): Promise<boolean> {
+  return Call.ByName(`${APP}.IsManagedInstall`);
+}
+
 export async function CheckForUpdate(): Promise<UpdateInfo> {
   return Call.ByName(`${APP}.CheckForUpdate`);
 }

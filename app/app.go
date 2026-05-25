@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -444,6 +445,35 @@ func (a *App) ApplyUpdate(downloadURL string) error {
 	return err
 }
 
+// IsManagedInstall reports whether the binary lives somewhere a package
+// manager owns it — a system prefix, or a directory the user can't write
+// to. The in-app self-updater is meaningless (and would fail) there:
+// updates flow through pacman/apt/etc. The About tab uses this to swap
+// the update controls for a "managed by your package manager" note.
+func (a *App) IsManagedInstall() bool {
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	if resolved, rerr := filepath.EvalSymlinks(exe); rerr == nil {
+		exe = resolved
+	}
+	if strings.HasPrefix(exe, "/usr/") || strings.HasPrefix(exe, "/opt/") {
+		return true
+	}
+	// Probe write access to the install dir — a non-writable location
+	// can't be self-updated regardless of prefix.
+	dir := filepath.Dir(exe)
+	probe, err := os.CreateTemp(dir, ".aria-wtest-")
+	if err != nil {
+		return true
+	}
+	name := probe.Name()
+	probe.Close()
+	os.Remove(name)
+	return false
+}
+
 // SetAutoCheckUpdates persists the auto-check-on-launch preference
 // (Preferences ▸ General toggle).
 func (a *App) SetAutoCheckUpdates(on bool) error {
@@ -457,6 +487,11 @@ func (a *App) SetAutoCheckUpdates(on bool) error {
 // unobtrusive notice. Fire-and-forget; failures are logged only.
 func (a *App) autoCheckUpdates() {
 	if !a.settings.Get().Update.AutoCheck {
+		return
+	}
+	// Package-manager installs update through the package manager; an
+	// in-app nudge the user can't act on would just be noise.
+	if a.IsManagedInstall() {
 		return
 	}
 	info, err := updater.CheckForUpdate(a.ctx, a.GetVersion())

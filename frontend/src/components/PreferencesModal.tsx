@@ -548,10 +548,12 @@ function AboutTab() {
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
+  const [managed, setManaged] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
     backend.GetVersion().then(setVersion).catch(() => {});
+    backend.IsManagedInstall().then(setManaged).catch(() => {});
   }, []);
 
   const check = async () => {
@@ -593,7 +595,12 @@ function AboutTab() {
         FFI-first transport. MIT licensed.
       </p>
 
-      <div className="flex flex-col gap-2">
+      {managed ? (
+        <p className="text-xs text-muted-foreground/80">
+          Updates are managed by your package manager.
+        </p>
+      ) : (
+        <div className="flex flex-col gap-2">
         <div className="flex items-center gap-3">
           <button
             onClick={check}
@@ -628,7 +635,8 @@ function AboutTab() {
             Update installed — restart Aria to finish.
           </span>
         )}
-      </div>
+        </div>
+      )}
 
       <dl className="text-sm">
         <div className="flex justify-between py-2 border-b border-border">
