@@ -753,6 +753,58 @@ func (c *Client) UnfollowPlaylist(ctx context.Context, playlistID string) error 
 	return c.do(ctx, http.MethodDelete, path, nil, nil)
 }
 
+// AddTracksToPlaylist appends track/episode URIs to a playlist
+// (POST /v1/playlists/{id}/tracks). Spotify caps a single call at 100
+// URIs; callers chunk. Empty uris is a no-op.
+func (c *Client) AddTracksToPlaylist(ctx context.Context, playlistID string, uris []string) error {
+	if playlistID == "" {
+		return errors.New("webapi: empty playlist id")
+	}
+	if len(uris) == 0 {
+		return nil
+	}
+	if len(uris) > 100 {
+		return fmt.Errorf("webapi: AddTracksToPlaylist: %d uris exceeds batch cap of 100", len(uris))
+	}
+	body := map[string]any{"uris": uris}
+	path := "/v1/playlists/" + url.PathEscape(playlistID) + "/tracks"
+	return c.do(ctx, http.MethodPost, path, body, nil)
+}
+
+// CreatePlaylist creates a playlist owned by userID and returns it
+// (POST /v1/users/{id}/playlists). public=false makes a private
+// playlist; description may be empty.
+func (c *Client) CreatePlaylist(ctx context.Context, userID, name, description string, public bool) (*types.Playlist, error) {
+	if userID == "" {
+		return nil, errors.New("webapi: empty user id")
+	}
+	if name == "" {
+		return nil, errors.New("webapi: empty playlist name")
+	}
+	body := map[string]any{"name": name, "public": public}
+	if description != "" {
+		body["description"] = description
+	}
+	var p types.Playlist
+	path := "/v1/users/" + url.PathEscape(userID) + "/playlists"
+	if err := c.do(ctx, http.MethodPost, path, body, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// ChangePlaylistDetails updates a playlist's name, description, and
+// public flag (PUT /v1/playlists/{id}). Only the owner may call this;
+// Spotify returns 403 otherwise.
+func (c *Client) ChangePlaylistDetails(ctx context.Context, playlistID, name, description string, public bool) error {
+	if playlistID == "" {
+		return errors.New("webapi: empty playlist id")
+	}
+	body := map[string]any{"name": name, "public": public, "description": description}
+	path := "/v1/playlists/" + url.PathEscape(playlistID)
+	return c.do(ctx, http.MethodPut, path, body, nil)
+}
+
 // clampLimit constrains a page-size argument to Spotify's [1,50] window.
 // Zero or negative inputs default to 20 (Spotify's documented default).
 func clampLimit(l int) int {

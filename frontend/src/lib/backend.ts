@@ -141,6 +141,40 @@ export async function GetPlaylist(id: string): Promise<Playlist> {
   return Call.ByName(`${APP}.GetPlaylist`, id);
 }
 
+// Signed-in user's Spotify ID — used to detect owned playlists.
+export async function GetCurrentUserID(): Promise<string> {
+  return Call.ByName(`${APP}.GetCurrentUserID`);
+}
+
+export async function AddTracksToPlaylist(
+  playlistId: string,
+  uris: string[],
+): Promise<void> {
+  return Call.ByName(`${APP}.AddTracksToPlaylist`, playlistId, uris);
+}
+
+export async function CreatePlaylist(
+  name: string,
+  description: string,
+): Promise<Playlist> {
+  return Call.ByName(`${APP}.CreatePlaylist`, name, description);
+}
+
+export async function ChangePlaylistDetails(
+  playlistId: string,
+  name: string,
+  description: string,
+  isPublic: boolean,
+): Promise<void> {
+  return Call.ByName(
+    `${APP}.ChangePlaylistDetails`,
+    playlistId,
+    name,
+    description,
+    isPublic,
+  );
+}
+
 // Page through a playlist beyond the inline first page. Spotify caps
 // /v1/playlists/{id}/tracks at 100 items per call.
 export async function GetPlaylistTracks(

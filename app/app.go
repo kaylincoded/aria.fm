@@ -1001,6 +1001,37 @@ func (a *App) GetMyPlaylists(limit, offset int) (*types.PlaylistsPage, error) {
 	return a.api.GetMyPlaylists(a.ctx, limit, offset)
 }
 
+// GetCurrentUserID returns the signed-in user's Spotify ID (cached after
+// the first /v1/me fetch). The frontend uses it to decide whether a
+// playlist is owned by the user — owned playlists get edit/delete and
+// hide the save toggle.
+func (a *App) GetCurrentUserID() (string, error) {
+	return a.getSpotifyUserID()
+}
+
+// AddTracksToPlaylist appends track URIs to a playlist. Backs the
+// right-click "Add to playlist" submenu.
+func (a *App) AddTracksToPlaylist(playlistID string, uris []string) error {
+	return a.api.AddTracksToPlaylist(a.ctx, playlistID, uris)
+}
+
+// CreatePlaylist creates a private playlist owned by the signed-in user
+// and returns it. Used by the "+ New playlist" action in the add-to-
+// playlist submenu.
+func (a *App) CreatePlaylist(name, description string) (*types.Playlist, error) {
+	uid, err := a.getSpotifyUserID()
+	if err != nil {
+		return nil, err
+	}
+	return a.api.CreatePlaylist(a.ctx, uid, name, description, false)
+}
+
+// ChangePlaylistDetails updates name/description/public on a playlist
+// the user owns. Backs the Edit details modal.
+func (a *App) ChangePlaylistDetails(playlistID, name, description string, public bool) error {
+	return a.api.ChangePlaylistDetails(a.ctx, playlistID, name, description, public)
+}
+
 // GetPlaylist returns full playlist metadata + the first page of tracks.
 // Spotify inlines up to ~100; longer playlists need GetPlaylistTracks
 // calls for the rest.
