@@ -115,11 +115,25 @@ cd frontend && bun install && cd ..
 # Dev — hot-reloads Go + Vite + relaunches the binary on save.
 wails3 dev
 
-# Release build — frontend bundle then the Go binary.
-cd frontend && bun run build && cd ..
-go build -o build/aria ./
-./build/aria
+# Release build — self-contained binary, cdylib embedded.
+task linux:build && ./build/bin/aria
 ```
+
+On linux the cdylib is `go:embed`'d into the binary, so a release is a
+single self-contained file. At launch it prefers a freshly cargo-built
+copy in `librespot-ffi/target/release` (so `wails3 dev` reflects Rust
+changes without rebuilding the embed), and falls back to extracting the
+embedded bytes to the cache dir when there's no dev tree alongside —
+which is the case for an installed release.
+
+Because `go:embed` resolves at compile time, a linux `go build` needs
+`internal/librespot/embedded/librespot_ffi.so` staged first. The
+Taskfile build and test tasks copy it from `target/release`
+automatically; for a bare `go build`, copy it yourself once. A
+self-contained binary is also what makes the planned GitLab-releases
+self-updater straightforward: one file to replace, and the new binary
+carries its own cdylib instead of overwriting a `.so` that's already
+mapped into the running process.
 
 ## Status
 

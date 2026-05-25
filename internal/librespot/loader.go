@@ -3,11 +3,23 @@
 // link-depends on the Rust crate, so `go build` stays clean and
 // CGO_ENABLED=0 works.
 //
-// Three responsibilities split across files:
+// Responsibilities split across files:
 //
-//   loader.go    — locate + dlopen the cdylib
-//   bindings.go  — purego.RegisterLibFunc declarations of the ABI
-//   session.go   — the Go-facing API (Init, RegisterEventHandler, ...)
+//	loader.go        — shared helpers (platform name, dev-tree search, dlopen)
+//	loader_linux.go  — Locate(): prefer the dev-tree .so, else extract the
+//	                   cdylib embedded into the binary at build time
+//	loader_other.go  — Locate(): dev-tree search only (no embed on darwin yet)
+//	bindings.go      — purego.RegisterLibFunc declarations of the ABI
+//	session.go       — the Go-facing API (Init, RegisterEventHandler)
+//
+// On linux the cdylib is go:embed'd into the binary so a release ships
+// as a single self-contained file; at runtime a freshly cargo-built
+// copy in librespot-ffi/target/release is preferred when present (so
+// `wails3 dev` picks up Rust changes without rebuilding the Go binary's
+// embed), falling back to the embedded bytes for installed releases.
+// Because go:embed is a compile-time dependency, a linux build requires
+// internal/librespot/embedded/librespot_ffi.so to be staged first — the
+// Taskfile build/test tasks copy it from target/release automatically.
 package librespot
 
 import (
@@ -30,25 +42,27 @@ const libBaseName = "librespot_ffi"
 // haven't certified path C against.
 var ErrUnsupportedPlatform = errors.New("librespot: path C only supports linux + darwin in phase 1")
 
-// Locate searches for the cdylib in the dev tree relative to the current
-// working directory. Walks up to the repo root, then checks
-// librespot-ffi/target/release/<libname>. Returns the resolved absolute
-// path or an error explaining which locations were searched.
-//
-// Production packaging (embed + extract-to-temp) is a separate concern —
-// not yet implemented because Aria isn't shipping installable artifacts
-// at M0.
-func Locate() (string, error) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		return "", fmt.Errorf("%w: GOOS=%s", ErrUnsupportedPlatform, runtime.GOOS)
-	}
-
-	libName := "lib" + libBaseName
+// libFileName returns the platform cdylib filename (lib<name>.so on
+// linux, lib<name>.dylib on darwin), or an error on unsupported OS.
+func libFileName() (string, error) {
 	switch runtime.GOOS {
 	case "linux":
-		libName += ".so"
+		return "lib" + libBaseName + ".so", nil
 	case "darwin":
-		libName += ".dylib"
+		return "lib" + libBaseName + ".dylib", nil
+	default:
+		return "", fmt.Errorf("%w: GOOS=%s", ErrUnsupportedPlatform, runtime.GOOS)
+	}
+}
+
+// locateDevTree searches the dev tree for a freshly cargo-built cdylib:
+// walks up from the working directory to the repo root checking
+// librespot-ffi/target/release/<libname>. Returns the resolved path or
+// an error listing where it looked.
+func locateDevTree() (string, error) {
+	libName, err := libFileName()
+	if err != nil {
+		return "", err
 	}
 
 	cwd, err := os.Getwd()
@@ -71,7 +85,7 @@ func Locate() (string, error) {
 		dir = parent
 	}
 
-	return "", fmt.Errorf("librespot: cdylib not found. Searched: %v. Run `cargo build --release` in librespot-ffi/", tried)
+	return "", fmt.Errorf("librespot: cdylib not found in dev tree. Searched: %v", tried)
 }
 
 // dlopen wraps purego.Dlopen with friendlier errors. RTLD_NOW so we

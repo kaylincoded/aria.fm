@@ -1,0 +1,4 @@
+# Build-staged cdylib lives here for `go build -tags embed_so`.
+# The artifact itself is gitignored; the release build copies it in.
+*.so
+*.dylib
