@@ -49,6 +49,8 @@ check:
     # (godbus Seek signature, FFI unsafe.Pointer) that aren't bugs.
     - go test ./...
 
+# build packages AND uploads to the generic package registry — the
+# toolchain image has curl, the minimal release-cli image doesn't.
 build:
   <<: *linux-toolchain
   stage: build
@@ -57,26 +59,29 @@ build:
   script:
     - export PATH="$HOME/.cargo/bin:$HOME/.bun/bin:$PATH"
     - ./scripts/package-linux.sh "$CI_COMMIT_TAG"
+    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria/${CI_COMMIT_TAG}"
+    - TARBALL_PATH="$(ls dist/aria-*-linux-x86_64.tar.gz)"
+    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file dist/aria-linux-x86_64 "${PKG}/aria-linux-x86_64"
+    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$TARBALL_PATH" "${PKG}/$(basename "$TARBALL_PATH")"
   artifacts:
     expire_in: 1 week
     paths:
       - dist/aria-linux-x86_64
       - dist/aria-*-linux-x86_64.tar.gz
 
+# release only creates the GitLab release pointing at the already-
+# uploaded package URLs (deterministic from the tag), so it needs no
+# curl/artifacts.
 release:
   stage: release
   image: registry.gitlab.com/gitlab-org/release-cli:latest
   rules:
     - if: "$CI_COMMIT_TAG"
   needs:
-    - job: build
-      artifacts: true
+    - build
   script:
     - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria/${CI_COMMIT_TAG}"
-    - TARBALL_PATH="$(ls dist/aria-*-linux-x86_64.tar.gz)"
-    - TARBALL="$(basename "$TARBALL_PATH")"
-    - 'curl --fail --header "JOB-TOKEN: ${CI_JOB_TOKEN}" --upload-file dist/aria-linux-x86_64 "${PKG}/aria-linux-x86_64"'
-    - 'curl --fail --header "JOB-TOKEN: ${CI_JOB_TOKEN}" --upload-file "$TARBALL_PATH" "${PKG}/${TARBALL}"'
+    - TARBALL="aria-${CI_COMMIT_TAG}-linux-x86_64.tar.gz"
     - |
       release-cli create \
         --name "aria.fm ${CI_COMMIT_TAG}" \
