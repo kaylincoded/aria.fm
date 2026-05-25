@@ -161,20 +161,22 @@ mapped into the running process.
 
 ## Status
 
-Phase 1 covers the desktop client, and it's usable day-to-day. Shipping right now:
+**v0.1.0 — first tagged release (Linux).** Install from the AUR
+(`aria-fm-bin`) or the release tarball; see [Install](#install). What's
+in it:
 
-- Library, Search, Album, Artist, Playlist pages with stack-style navigation
+- Library with Songs / Albums / Artists / Playlists tabs, plus Search, Album, Artist, and Playlist pages with stack-style navigation
 - Pause / Resume / Seek / Next / Previous / Shuffle / Repeat / Volume — FFI-first
-- Right-click context menus on every track row — Save / Remove / Add to queue / Go to artist · album / Copy link
+- Right-click context menus across every surface (tracks, album / artist / playlist heroes + tiles, now-playing): Save / Follow toggles, Add to queue, Add to playlist (+ new playlist), Go to artist · album, Copy link
+- Playlist edit details / delete / add-to-playlist for owned playlists
 - Like toggle on the now-playing bar and track rows; Shuffle button on the Library page
 - Now-playing track title links into its album and scrolls to the track
 - Synced lyrics overlay with auto-scroll
 - Linux MPRIS integration (media keys, lockscreen, KDE/GNOME volume)
-- Offline cache with configurable cap
-- Preferences UI
+- Offline cache with configurable cap; Preferences with Account + About; self-update via GitLab releases (disabled on package-managed installs)
 - Session bring-up + auto-reconnect, with silent retry on transient Spotify 5xx
 
-In flight: right-click menus on album / artist / playlist heroes and grid tiles, playlist edit / delete / add-tracks ops for owned playlists, library tab grids (saved albums / followed artists / saved playlists), real-time library search, macOS `MPNowPlayingInfoCenter` + Windows SMTC.
+Deferred to post-v0: macOS `MPNowPlayingInfoCenter` + Windows SMTC now-playing and their packaging, show / episode detail pages, and real-time library search.
 
 ## License
 
