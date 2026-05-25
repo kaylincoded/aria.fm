@@ -1,27 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { Disc3, Search as SearchIcon, SearchX } from "lucide-react";
+import { Search as SearchIcon, SearchX } from "lucide-react";
 import * as backend from "../lib/backend";
 import { EmptyState } from "../components/EmptyState";
+import { AlbumCard, ArtistCard, Grid, PlaylistCard } from "../components/EntityCards";
 import { SkeletonGrid, SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
 import { useContextMenu } from "../lib/contextMenu";
 import { formatError } from "../lib/format";
 import { hintAlbum, hintArtist, hintPlaylist } from "../lib/hints";
-import { useTrackArt } from "../lib/imageCache";
 import { buildAlbumMenu } from "../lib/menus/album";
 import { buildArtistMenu } from "../lib/menus/artist";
 import { buildPlaylistMenu } from "../lib/menus/playlist";
 import { useNav } from "../lib/nav";
 import { usePlaylistOps } from "../lib/playlistOps";
 import { ensureCurrentUserID, peekCurrentUserID } from "../lib/userContext";
-import type {
-  Album,
-  Artist,
-  Playlist,
-  SearchKind,
-  SearchResults,
-} from "../types/spotify";
+import type { SearchKind, SearchResults } from "../types/spotify";
 
 interface Props {
   currentTrackUri?: string;
@@ -282,14 +276,6 @@ function SearchTab({
   );
 }
 
-function Grid({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-      {children}
-    </div>
-  );
-}
-
 function NoResults({ kind, query }: { kind: string; query: string }) {
   return (
     <EmptyState
@@ -297,97 +283,5 @@ function NoResults({ kind, query }: { kind: string; query: string }) {
       title={`No ${kind} for “${query}”`}
       hint="Try a different spelling, or switch tabs to look in another category."
     />
-  );
-}
-
-function AlbumCard({
-  album,
-  onClick,
-  onContextMenu,
-}: {
-  album: Album;
-  onClick: () => void;
-  onContextMenu?: (e: React.MouseEvent) => void;
-}) {
-  const coverURL = album.images?.[0]?.url;
-  const cover = useTrackArt(coverURL);
-  const year = album.release_date?.slice(0, 4);
-  return (
-    <button onClick={onClick} onContextMenu={onContextMenu} className="group text-left">
-      <div className="aspect-square bg-secondary rounded overflow-hidden shadow-lg flex items-center justify-center">
-        {cover ? (
-          <img
-            src={cover}
-            alt={album.name}
-            className="w-full h-full object-cover group-hover:scale-105 transition"
-          />
-        ) : (
-          <Disc3 size={28} className="text-muted-foreground/40" strokeWidth={1.25} />
-        )}
-      </div>
-      <div className="truncate text-sm mt-2 text-foreground">{album.name}</div>
-      <div className="truncate text-xs text-muted-foreground/80">
-        {album.artists?.map((a) => a.name).join(", ") || "—"}
-        {year ? ` · ${year}` : ""}
-      </div>
-    </button>
-  );
-}
-
-function ArtistCard({
-  artist,
-  onClick,
-  onContextMenu,
-}: {
-  artist: Artist;
-  onClick: () => void;
-  onContextMenu?: (e: React.MouseEvent) => void;
-}) {
-  const coverURL = artist.images?.[0]?.url;
-  const cover = useTrackArt(coverURL);
-  return (
-    <button onClick={onClick} onContextMenu={onContextMenu} className="group text-left">
-      <div className="aspect-square bg-secondary rounded-full overflow-hidden shadow-lg">
-        {cover && (
-          <img
-            src={cover}
-            alt={artist.name}
-            className="w-full h-full object-cover group-hover:scale-105 transition"
-          />
-        )}
-      </div>
-      <div className="truncate text-sm mt-2 text-center text-foreground">{artist.name}</div>
-      <div className="truncate text-xs text-center text-muted-foreground/80">Artist</div>
-    </button>
-  );
-}
-
-function PlaylistCard({
-  playlist,
-  onClick,
-  onContextMenu,
-}: {
-  playlist: Playlist;
-  onClick: () => void;
-  onContextMenu?: (e: React.MouseEvent) => void;
-}) {
-  const coverURL = playlist.images?.[0]?.url;
-  const cover = useTrackArt(coverURL);
-  return (
-    <button onClick={onClick} onContextMenu={onContextMenu} className="group text-left">
-      <div className="aspect-square bg-secondary rounded overflow-hidden shadow-lg">
-        {cover && (
-          <img
-            src={cover}
-            alt={playlist.name}
-            className="w-full h-full object-cover group-hover:scale-105 transition"
-          />
-        )}
-      </div>
-      <div className="truncate text-sm mt-2 text-foreground">{playlist.name}</div>
-      <div className="truncate text-xs text-muted-foreground/80">
-        by {playlist.owner.display_name || playlist.owner.id}
-      </div>
-    </button>
   );
 }

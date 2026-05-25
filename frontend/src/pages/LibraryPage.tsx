@@ -8,10 +8,24 @@ import {
   subscribe as subscribeLibrary,
 } from "../lib/librarySet";
 import { EmptyState } from "../components/EmptyState";
+import {
+  LibraryAlbums,
+  LibraryArtists,
+  LibraryPlaylists,
+} from "../components/LibraryGrids";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
 import type { SavedTrack } from "../types/spotify";
+
+type LibraryTab = "songs" | "albums" | "artists" | "playlists";
+
+const LIBRARY_TABS: { tab: LibraryTab; label: string }[] = [
+  { tab: "songs", label: "Songs" },
+  { tab: "albums", label: "Albums" },
+  { tab: "artists", label: "Artists" },
+  { tab: "playlists", label: "Playlists" },
+];
 
 interface Props {
   scrollRoot: React.RefObject<HTMLElement>;
@@ -48,6 +62,7 @@ export function LibraryPage({
   const [items, setItems] = useState<SavedTrack[]>([]);
   const [total, setTotal] = useState(0);
   const [shuffling, setShuffling] = useState(false);
+  const [tab, setTab] = useState<LibraryTab>("songs");
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const toast = useToast();
@@ -187,14 +202,14 @@ export function LibraryPage({
     <div className="px-6 py-6">
       <header className="mb-6 flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-light">Liked Songs</h1>
-          {total > 0 && (
+          <h1 className="text-2xl font-light">Library</h1>
+          {tab === "songs" && total > 0 && (
             <p className="text-xs text-muted-foreground/80 mt-1 tabular-nums">
-              {total.toLocaleString()} tracks
+              Liked Songs · {total.toLocaleString()} tracks
             </p>
           )}
         </div>
-        {items.length > 0 && (
+        {tab === "songs" && items.length > 0 && (
           <button
             onClick={handleShuffle}
             disabled={shuffling}
@@ -210,39 +225,62 @@ export function LibraryPage({
         )}
       </header>
 
-      {showInitialSkeleton && <SkeletonRows count={8} />}
+      <nav className="flex items-center gap-1 mb-6">
+        {LIBRARY_TABS.map(({ tab: t, label }) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={`px-3 py-1 text-xs uppercase tracking-widest rounded transition ${
+              tab === t
+                ? "bg-secondary text-foreground"
+                : "text-muted-foreground/80 hover:text-foreground/90"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
 
-      {showEmpty && (
-        <EmptyState
-          icon={<Heart size={40} strokeWidth={1.25} />}
-          title="No saved tracks yet"
-          hint="Tap the heart on any track in Spotify and it'll show up here."
-        />
-      )}
-
-      {items.length > 0 && (
-        <div className="flex flex-col gap-0.5">
-          {items.map((it, i) => (
-            <TrackRow
-              key={`${it.track.uri}-${i}`}
-              track={it.track}
-              isCurrent={currentTrackUri === it.track.uri}
-              isPlaying={
-                currentTrackUri === it.track.uri && !!isCurrentTrackPlaying
-              }
-              isPending={pendingPlayUri === it.track.uri}
-              onPlay={onPlay}
-              onTogglePlayback={onTogglePlayback}
-              onAddToQueue={onAddToQueue}
+      {tab === "songs" && (
+        <>
+          {showInitialSkeleton && <SkeletonRows count={8} />}
+          {showEmpty && (
+            <EmptyState
+              icon={<Heart size={40} strokeWidth={1.25} />}
+              title="No saved tracks yet"
+              hint="Tap the heart on any track and it'll show up here."
             />
-          ))}
-        </div>
+          )}
+          {items.length > 0 && (
+            <div className="flex flex-col gap-0.5">
+              {items.map((it, i) => (
+                <TrackRow
+                  key={`${it.track.uri}-${i}`}
+                  track={it.track}
+                  isCurrent={currentTrackUri === it.track.uri}
+                  isPlaying={
+                    currentTrackUri === it.track.uri && !!isCurrentTrackPlaying
+                  }
+                  isPending={pendingPlayUri === it.track.uri}
+                  onPlay={onPlay}
+                  onTogglePlayback={onTogglePlayback}
+                  onAddToQueue={onAddToQueue}
+                />
+              ))}
+            </div>
+          )}
+          <div ref={sentinelRef} className="h-8" />
+          {loading && items.length > 0 && (
+            <p className="text-xs text-muted-foreground/80 text-center py-3">
+              Loading…
+            </p>
+          )}
+        </>
       )}
 
-      <div ref={sentinelRef} className="h-8" />
-      {loading && items.length > 0 && (
-        <p className="text-xs text-muted-foreground/80 text-center py-3">Loading…</p>
-      )}
+      {tab === "albums" && <LibraryAlbums />}
+      {tab === "artists" && <LibraryArtists />}
+      {tab === "playlists" && <LibraryPlaylists />}
     </div>
   );
 }
