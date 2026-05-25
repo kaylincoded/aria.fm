@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -15,26 +16,39 @@ type callbackResult struct {
 	err  error
 }
 
-// runCallbackServer starts an HTTP server bound to redirectURI and blocks
-// until Spotify redirects the user-agent back with ?code=... (success) or
-// ?error=... (denial). The supplied state must echo back exactly.
+// listenCallback binds the loopback listener for the OAuth redirect and
+// returns it alongside the parsed redirect URL (the caller needs its
+// path to register the handler).
 //
-// Returns the authorization code on success.
-func runCallbackServer(ctx context.Context, redirectURI, expectedState string) (string, error) {
+// Bind BEFORE opening the browser. Spotify can redirect the user-agent
+// back to the loopback faster than a later net.Listen call runs —
+// especially when consent is already cached and a browser is already
+// open — and the redirect then lands on a port nothing is listening on
+// yet, surfacing as ERR_CONNECTION_REFUSED.
+func listenCallback(redirectURI string) (net.Listener, *url.URL, error) {
 	u, err := url.Parse(redirectURI)
 	if err != nil {
-		return "", fmt.Errorf("auth: parse redirect URI: %w", err)
+		return nil, nil, fmt.Errorf("auth: parse redirect URI: %w", err)
 	}
-
 	ln, err := net.Listen("tcp", u.Host)
 	if err != nil {
-		return "", fmt.Errorf("auth: bind %s: %w", u.Host, err)
+		return nil, nil, fmt.Errorf("auth: bind %s: %w", u.Host, err)
 	}
+	return ln, u, nil
+}
 
+// serveCallback serves on a pre-bound listener and blocks until Spotify
+// redirects the user-agent back with ?code=... (success) or ?error=...
+// (denial). The supplied state must echo back exactly. Takes ownership
+// of ln and closes it on return.
+//
+// Returns the authorization code on success.
+func serveCallback(ctx context.Context, ln net.Listener, path, expectedState string) (string, error) {
 	resultCh := make(chan callbackResult, 1)
 	mux := http.NewServeMux()
-	mux.HandleFunc(u.Path, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
+		log.Printf("auth: callback hit: %s (error=%q hasCode=%t)", r.URL.Path, q.Get("error"), q.Get("code") != "")
 
 		if errCode := q.Get("error"); errCode != "" {
 			fmt.Fprintf(w, htmlError, errCode)

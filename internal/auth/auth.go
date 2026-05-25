@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -86,20 +87,44 @@ func (m *Manager) SignIn(ctx context.Context) error {
 		return err
 	}
 
-	authURL := m.buildAuthorizeURL(verifier, state)
-	if err := browser.OpenURL(authURL); err != nil {
-		return fmt.Errorf("auth: open browser: %w", err)
-	}
-
-	code, err := runCallbackServer(ctx, m.cfg.RedirectURI, state)
+	// Bind the loopback listener BEFORE opening the browser — otherwise
+	// Spotify's redirect can beat the server to the port and the user
+	// gets ERR_CONNECTION_REFUSED on the callback.
+	ln, u, err := listenCallback(m.cfg.RedirectURI)
 	if err != nil {
+		log.Printf("auth: sign-in: bind callback: %v", err)
 		return err
 	}
+	log.Printf("auth: sign-in: callback server listening on %s%s", u.Host, u.Path)
+
+	// Open the browser in the background. browser.OpenURL shells out to
+	// xdg-open, which on some Linux desktops (Wayland + a browser that
+	// doesn't detach cleanly) blocks until the browser process exits.
+	// If we waited on it the callback server below would never start
+	// serving, so the redirect would hit a bound-but-unserved socket
+	// and hang. Fire-and-forget instead; the authorize URL is logged so
+	// the user can paste it manually if the launch fails outright.
+	authURL := m.buildAuthorizeURL(verifier, state)
+	log.Printf("auth: sign-in: awaiting callback — if no browser opens, visit:\n%s", authURL)
+	go func() {
+		if err := browser.OpenURL(authURL); err != nil {
+			log.Printf("auth: sign-in: open browser failed (open the URL above manually): %v", err)
+		}
+	}()
+
+	code, err := serveCallback(ctx, ln, u.Path, state)
+	if err != nil {
+		log.Printf("auth: sign-in: callback failed: %v", err)
+		return err
+	}
+	log.Printf("auth: sign-in: got authorization code, exchanging for token")
 
 	tok, err := m.exchangeCode(ctx, code, verifier)
 	if err != nil {
+		log.Printf("auth: sign-in: token exchange failed: %v", err)
 		return err
 	}
+	log.Printf("auth: sign-in: token exchange ok")
 
 	if err := m.store.save(tok); err != nil {
 		return fmt.Errorf("auth: persist token: %w", err)

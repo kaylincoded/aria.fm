@@ -419,9 +419,12 @@ func (a *App) GetVersion() string {
 // session in the background so Aria becomes the active Connect device
 // without any further user gesture.
 func (a *App) SignIn() error {
+	log.Printf("aria: SignIn invoked from frontend")
 	if err := a.auth.SignIn(a.ctx); err != nil {
+		log.Printf("aria: SignIn failed: %v", err)
 		return err
 	}
+	log.Printf("aria: SignIn succeeded")
 	if a.librespot != nil {
 		// Fresh sign-in resets reconnect bookkeeping so any in-flight
 		// backoff from a previous session can't fire stale.
