@@ -1,19 +1,15 @@
-// Session caches for "who is signed in" and "their playlists" — the two
-// things the playlist context menu needs to decide ownership (edit /
-// delete vs save) and to populate the add-to-playlist submenu.
+// Session caches for the signed-in user's library state: who they are
+// (for playlist ownership), and their saved albums / followed artists /
+// playlists. Read synchronously by menu builders and the Library grids;
+// filled by background pagination that notifies after every page, so
+// views paint the first page immediately and grow as the rest streams
+// in (the same warm-and-incremental feel as the Liked Songs list).
 //
-// Both are read synchronously by menu builders and lazily filled by a
-// background fetch; subscribers (the open context menu) re-render when
-// the fetch resolves. Mirrors the librarySet pattern.
+// Mirrors the librarySet pattern; one subscribe() drives both the open
+// context menu and the Library tabs.
 
 import * as backend from "./backend";
-import type { Playlist } from "../types/spotify";
-
-let currentUserID: string | undefined;
-let userIDInFlight = false;
-
-let playlists: Playlist[] | undefined;
-let playlistsInFlight = false;
+import type { Album, Artist, Playlist } from "../types/spotify";
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -35,6 +31,21 @@ function notify(): void {
   }
 }
 
+const PAGE = 50;
+
+// A paginated list cache: items accumulate across pages, `loaded` flips
+// true once the last page is in. Views render `items` and show a
+// skeleton only while !loaded && empty.
+export interface ListSnapshot<T> {
+  items: T[];
+  loaded: boolean;
+}
+
+// ---- current user id ----
+
+let currentUserID: string | undefined;
+let userIDInFlight = false;
+
 export function peekCurrentUserID(): string | undefined {
   return currentUserID;
 }
@@ -54,36 +65,125 @@ export function ensureCurrentUserID(): void {
     });
 }
 
-export function peekUserPlaylists(): Playlist[] | undefined {
+// ---- saved albums (offset-paged) ----
+
+let albums: Album[] = [];
+let albumsLoaded = false;
+let albumsInFlight = false;
+
+export function peekSavedAlbums(): ListSnapshot<Album> {
+  return { items: albums, loaded: albumsLoaded };
+}
+
+export function ensureSavedAlbums(): void {
+  if (albumsLoaded || albumsInFlight) return;
+  albumsInFlight = true;
+  void (async () => {
+    try {
+      const acc: Album[] = [];
+      let offset = 0;
+      for (;;) {
+        const page = await backend.GetSavedAlbums(PAGE, offset);
+        acc.push(...page.items.map((i) => i.album));
+        offset += page.items.length;
+        albums = [...acc];
+        notify();
+        if (page.items.length === 0 || offset >= page.total) break;
+      }
+      albumsLoaded = true;
+      notify();
+    } catch {
+      // leave !loaded so a later ensure retries
+    } finally {
+      albumsInFlight = false;
+    }
+  })();
+}
+
+// ---- followed artists (cursor-paged) ----
+
+let artists: Artist[] = [];
+let artistsLoaded = false;
+let artistsInFlight = false;
+
+export function peekFollowedArtists(): ListSnapshot<Artist> {
+  return { items: artists, loaded: artistsLoaded };
+}
+
+export function ensureFollowedArtists(): void {
+  if (artistsLoaded || artistsInFlight) return;
+  artistsInFlight = true;
+  void (async () => {
+    try {
+      const acc: Artist[] = [];
+      let after = "";
+      for (;;) {
+        const page = await backend.GetFollowedArtists(PAGE, after);
+        acc.push(...page.items);
+        artists = [...acc];
+        notify();
+        if (!page.after || page.items.length === 0) break;
+        after = page.after;
+      }
+      artistsLoaded = true;
+      notify();
+    } catch {
+      // retry on next ensure
+    } finally {
+      artistsInFlight = false;
+    }
+  })();
+}
+
+// ---- playlists (offset-paged) ----
+
+let playlists: Playlist[] = [];
+let playlistsLoaded = false;
+let playlistsInFlight = false;
+
+export function peekUserPlaylists(): Playlist[] {
   return playlists;
 }
 
+export function peekUserPlaylistsSnapshot(): ListSnapshot<Playlist> {
+  return { items: playlists, loaded: playlistsLoaded };
+}
+
 export function ensureUserPlaylists(): void {
-  if (playlists !== undefined || playlistsInFlight) return;
+  if (playlistsLoaded || playlistsInFlight) return;
   playlistsInFlight = true;
-  backend
-    .GetMyPlaylists(50, 0)
-    .then((page) => {
-      playlists = page.items;
+  void (async () => {
+    try {
+      const acc: Playlist[] = [];
+      let offset = 0;
+      for (;;) {
+        const page = await backend.GetMyPlaylists(PAGE, offset);
+        acc.push(...page.items);
+        offset += page.items.length;
+        playlists = [...acc];
+        notify();
+        if (page.items.length === 0 || offset >= page.total) break;
+      }
+      playlistsLoaded = true;
       notify();
-    })
-    .catch(() => {})
-    .finally(() => {
+    } catch {
+      // retry on next ensure
+    } finally {
       playlistsInFlight = false;
-    });
+    }
+  })();
 }
 
 // addCreatedPlaylist prepends a just-created playlist so the add-to-
-// playlist submenu shows it immediately without a refetch.
+// playlist submenu + Library tab show it immediately without a refetch.
 export function addCreatedPlaylist(p: Playlist): void {
-  playlists = [p, ...(playlists ?? [])];
+  playlists = [p, ...playlists];
   notify();
 }
 
 // dropPlaylist removes a playlist from the cache after the user deletes
-// (unfollows) it, so the library/submenu views drop it without a refetch.
+// (unfollows) it.
 export function dropPlaylist(id: string): void {
-  if (!playlists) return;
   const next = playlists.filter((p) => p.id !== id);
   if (next.length !== playlists.length) {
     playlists = next;

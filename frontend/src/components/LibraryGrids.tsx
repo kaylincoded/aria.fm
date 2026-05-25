@@ -1,60 +1,50 @@
 import { useEffect, useState } from "react";
 import { Disc3, ListMusic, Mic2 } from "lucide-react";
-import * as backend from "../lib/backend";
 import { useContextMenu } from "../lib/contextMenu";
-import { formatError } from "../lib/format";
 import { hintAlbum, hintArtist, hintPlaylist } from "../lib/hints";
 import { buildAlbumMenu } from "../lib/menus/album";
 import { buildArtistMenu } from "../lib/menus/artist";
 import { buildPlaylistMenu } from "../lib/menus/playlist";
 import { useNav } from "../lib/nav";
 import { usePlaylistOps } from "../lib/playlistOps";
-import { ensureCurrentUserID, peekCurrentUserID } from "../lib/userContext";
-import type { Album, Artist, Playlist } from "../types/spotify";
+import {
+  ensureCurrentUserID,
+  ensureFollowedArtists,
+  ensureSavedAlbums,
+  ensureUserPlaylists,
+  peekCurrentUserID,
+  peekFollowedArtists,
+  peekSavedAlbums,
+  peekUserPlaylistsSnapshot,
+  subscribe,
+} from "../lib/userContext";
 import { AlbumCard, ArtistCard, Grid, PlaylistCard } from "./EntityCards";
 import { EmptyState } from "./EmptyState";
 import { SkeletonGrid } from "./Skeleton";
 import { useToast } from "./Toast";
 
-// The Library Albums / Artists / Playlists tabs. Each eagerly loads its
-// whole list (these are usually a few hundred items at most) and renders
-// the shared entity cards with click-to-navigate + right-click menus.
-
-const PAGE = 50;
+// The Library Albums / Artists / Playlists tabs. All three read from the
+// userContext caches, which load page-by-page and notify as they go — so
+// the grid paints the first page immediately and grows incrementally,
+// and re-opening a tab is instant (the list is already cached). The
+// caches are warmed on Library mount, so by the time a tab is clicked
+// the data is usually already there.
 
 export function LibraryAlbums() {
   const nav = useNav();
   const toast = useToast();
   const ctxMenu = useContextMenu();
-  const [albums, setAlbums] = useState<Album[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [snap, setSnap] = useState(peekSavedAlbums);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const acc: Album[] = [];
-        let offset = 0;
-        for (;;) {
-          const page = await backend.GetSavedAlbums(PAGE, offset);
-          acc.push(...page.items.map((i) => i.album));
-          offset += page.items.length;
-          if (page.items.length === 0 || offset >= page.total) break;
-        }
-        if (!cancelled) setAlbums(acc);
-      } catch (e) {
-        if (!cancelled) toast.push(formatError(e));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [toast]);
+    ensureSavedAlbums();
+    return subscribe(() => setSnap(peekSavedAlbums()));
+  }, []);
 
-  if (loading) return <SkeletonGrid count={10} />;
-  if (albums.length === 0) {
+  if (!snap.loaded && snap.items.length === 0) {
+    return <SkeletonGrid count={10} />;
+  }
+  if (snap.loaded && snap.items.length === 0) {
     return (
       <EmptyState
         icon={<Disc3 size={40} strokeWidth={1.25} />}
@@ -65,7 +55,7 @@ export function LibraryAlbums() {
   }
   return (
     <Grid>
-      {albums.map((a) => (
+      {snap.items.map((a) => (
         <AlbumCard
           key={a.id}
           album={a}
@@ -91,35 +81,17 @@ export function LibraryArtists() {
   const nav = useNav();
   const toast = useToast();
   const ctxMenu = useContextMenu();
-  const [artists, setArtists] = useState<Artist[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [snap, setSnap] = useState(peekFollowedArtists);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const acc: Artist[] = [];
-        let after = "";
-        for (;;) {
-          const page = await backend.GetFollowedArtists(PAGE, after);
-          acc.push(...page.items);
-          if (!page.after || page.items.length === 0) break;
-          after = page.after;
-        }
-        if (!cancelled) setArtists(acc);
-      } catch (e) {
-        if (!cancelled) toast.push(formatError(e));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [toast]);
+    ensureFollowedArtists();
+    return subscribe(() => setSnap(peekFollowedArtists()));
+  }, []);
 
-  if (loading) return <SkeletonGrid count={10} rounded />;
-  if (artists.length === 0) {
+  if (!snap.loaded && snap.items.length === 0) {
+    return <SkeletonGrid count={10} rounded />;
+  }
+  if (snap.loaded && snap.items.length === 0) {
     return (
       <EmptyState
         icon={<Mic2 size={40} strokeWidth={1.25} />}
@@ -130,7 +102,7 @@ export function LibraryArtists() {
   }
   return (
     <Grid>
-      {artists.map((a) => (
+      {snap.items.map((a) => (
         <ArtistCard
           key={a.id}
           artist={a}
@@ -154,36 +126,18 @@ export function LibraryPlaylists() {
   const toast = useToast();
   const ctxMenu = useContextMenu();
   const playlistOps = usePlaylistOps();
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [snap, setSnap] = useState(peekUserPlaylistsSnapshot);
 
   useEffect(() => {
-    let cancelled = false;
     ensureCurrentUserID();
-    (async () => {
-      try {
-        const acc: Playlist[] = [];
-        let offset = 0;
-        for (;;) {
-          const page = await backend.GetMyPlaylists(PAGE, offset);
-          acc.push(...page.items);
-          offset += page.items.length;
-          if (page.items.length === 0 || offset >= page.total) break;
-        }
-        if (!cancelled) setPlaylists(acc);
-      } catch (e) {
-        if (!cancelled) toast.push(formatError(e));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [toast]);
+    ensureUserPlaylists();
+    return subscribe(() => setSnap(peekUserPlaylistsSnapshot()));
+  }, []);
 
-  if (loading) return <SkeletonGrid count={10} />;
-  if (playlists.length === 0) {
+  if (!snap.loaded && snap.items.length === 0) {
+    return <SkeletonGrid count={10} />;
+  }
+  if (snap.loaded && snap.items.length === 0) {
     return (
       <EmptyState
         icon={<ListMusic size={40} strokeWidth={1.25} />}
@@ -194,7 +148,7 @@ export function LibraryPlaylists() {
   }
   return (
     <Grid>
-      {playlists.map((p) => (
+      {snap.items.map((p) => (
         <PlaylistCard
           key={p.id}
           playlist={p}

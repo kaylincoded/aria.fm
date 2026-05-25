@@ -7,6 +7,11 @@ import {
   preloadAsSaved,
   subscribe as subscribeLibrary,
 } from "../lib/librarySet";
+import {
+  ensureFollowedArtists,
+  ensureSavedAlbums,
+  ensureUserPlaylists,
+} from "../lib/userContext";
 import { EmptyState } from "../components/EmptyState";
 import {
   LibraryAlbums,
@@ -112,6 +117,16 @@ export function LibraryPage({
   useEffect(() => {
     loadMore();
   }, [loadMore]);
+
+  // Warm the other tabs' caches as soon as Library mounts, so Albums /
+  // Artists / Playlists are already loading (or done) by the time the
+  // user clicks their tab — same warm feel as the Songs list. The caches
+  // dedupe, so this is a no-op once filled.
+  useEffect(() => {
+    ensureSavedAlbums();
+    ensureFollowedArtists();
+    ensureUserPlaylists();
+  }, []);
 
   // refreshTop pulls the first page of /v1/me/tracks and merges any
   // ids we don't already have into the top of items[]. Used when the
