@@ -260,13 +260,17 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
   const ready = pos.x !== x || pos.y !== y || rootW !== FALLBACK_W;
   const visibility = ready ? "visible" : "hidden";
 
-  // Submenu left coordinate is computed off the measured root width
-  // (or FALLBACK_W on first paint) and the flip flag from openSubmenuAt.
-  const submenuLeft = submenu
+  // Submenu positioning. Opening right: left edge sits just past the
+  // measured root width. Flipping left: anchor the submenu's RIGHT edge
+  // 4px left of the root's left edge via CSS `right` — the submenu's
+  // own width isn't known here, so positioning by `left` (with a guessed
+  // width) left an uneven gap. The scrim spans the viewport, so `right`
+  // is measured from the viewport's right edge.
+  const submenuStyle: React.CSSProperties = submenu
     ? submenu.flipLeft
-      ? pos.x - FALLBACK_W - 4
-      : pos.x + rootW + 4
-    : 0;
+      ? { right: window.innerWidth - (pos.x - 4), top: submenu.top }
+      : { left: pos.x + rootW + 4, top: submenu.top }
+    : {};
 
   // Children of the open submenu, looked up live from the (possibly
   // re-derived) root items. If the parent disappears or the submenu
@@ -335,7 +339,7 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
           role="menu"
           aria-orientation="vertical"
           className="pointer-events-auto absolute bg-card border border-border rounded-md shadow-2xl py-1 text-xs text-foreground min-w-[200px] max-w-[260px] select-none"
-          style={{ left: submenuLeft, top: submenu.top }}
+          style={submenuStyle}
           onMouseEnter={clearTimer}
           onMouseLeave={scheduleClose}
         >
