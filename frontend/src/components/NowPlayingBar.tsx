@@ -183,7 +183,17 @@ export function NowPlayingBar({
           <div className="w-14 h-14 rounded-sm bg-secondary flex-shrink-0" />
         )}
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm text-foreground">{track.name}</div>
+          <button
+            onClick={() => {
+              hintAlbum(track.album as Album);
+              nav.navigate({ kind: "album", id: track.album.id });
+            }}
+            onMouseEnter={() => warmAlbum(track.album.id)}
+            className="block max-w-full truncate text-left text-sm text-foreground hover:underline"
+            title={`Go to album ${track.album.name}`}
+          >
+            {track.name}
+          </button>
           <div className="truncate text-xs text-muted-foreground/80">
             {track.artists.map((a, i) => (
               <span key={a.id}>

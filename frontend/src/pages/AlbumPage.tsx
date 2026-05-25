@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Play } from "lucide-react";
 import * as backend from "../lib/backend";
 import { getAlbumCached, peekAlbum, warmArtist } from "../lib/entityCache";
@@ -50,6 +50,14 @@ export function AlbumPage({
   const [loading, setLoading] = useState(true);
   const [paging, setPaging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Scroll the currently-playing track into view once when the album
+  // opens, so landing here from the now-playing bar lands on the track
+  // you're hearing (Spotify / Apple Music behaviour). currentRowRef
+  // attaches to the matching row; didScrollRef gates it to a single
+  // fire per album so it doesn't yank the scroll as playback advances.
+  const currentRowRef = useRef<HTMLDivElement | null>(null);
+  const didScrollRef = useRef(false);
 
   // Initial fetch — GetAlbum returns metadata + the first inline page of
   // tracks (~50 max). album.tracks.total tells us whether more pagination
@@ -103,6 +111,24 @@ export function AlbumPage({
       loadMore();
     }
   }, [album?.tracks, tracks.length, loadMore]);
+
+  // Reset the scroll gate whenever the album changes so a fresh visit
+  // re-targets the current track.
+  useEffect(() => {
+    didScrollRef.current = false;
+  }, [id]);
+
+  // Once tracks are in and the current track belongs to this album,
+  // scroll its row into view (centered). Fires at most once per album.
+  useEffect(() => {
+    if (didScrollRef.current) return;
+    if (!currentTrackUri || tracks.length === 0) return;
+    if (!tracks.some((t) => t.uri === currentTrackUri)) return;
+    const el = currentRowRef.current;
+    if (!el) return;
+    didScrollRef.current = true;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [tracks, currentTrackUri]);
 
   const cover = useTrackArt(album?.images?.[0]?.url);
 
@@ -197,19 +223,23 @@ export function AlbumPage({
       <div className="flex flex-col gap-0.5">
         {tracks.length === 0 && loading && <SkeletonRows count={8} />}
         {tracks.map((t, i) => (
-          <TrackRow
+          <div
             key={`${t.uri}-${i}`}
-            track={t}
-            trackNumber={t.track_number || i + 1}
-            hideArtists={isSingleArtistAlbum(album, t)}
-            hideAlbum
-            isCurrent={currentTrackUri === t.uri}
-            isPlaying={currentTrackUri === t.uri && !!isCurrentTrackPlaying}
-            isPending={pendingPlayUri === t.uri}
-            onPlay={() => onPlayInContext(album.uri, t.uri)}
-            onTogglePlayback={onTogglePlayback}
-            onAddToQueue={onAddToQueue}
-          />
+            ref={t.uri === currentTrackUri ? currentRowRef : undefined}
+          >
+            <TrackRow
+              track={t}
+              trackNumber={t.track_number || i + 1}
+              hideArtists={isSingleArtistAlbum(album, t)}
+              hideAlbum
+              isCurrent={currentTrackUri === t.uri}
+              isPlaying={currentTrackUri === t.uri && !!isCurrentTrackPlaying}
+              isPending={pendingPlayUri === t.uri}
+              onPlay={() => onPlayInContext(album.uri, t.uri)}
+              onTogglePlayback={onTogglePlayback}
+              onAddToQueue={onAddToQueue}
+            />
+          </div>
         ))}
         {paging && (
           <p className="text-xs text-muted-foreground/80 text-center py-3">
