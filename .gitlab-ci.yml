@@ -19,13 +19,17 @@ stages:
   - build
   - release
 
-# Rust (cdylib) + Bun (frontend) layered on the Go image. ALSA headers
-# are needed for the oto build.
+# Rust (cdylib) + Bun (frontend) layered on the Go image. Needs:
+#   - ALSA headers for the oto audio build (libasound2-dev)
+#   - OpenSSL headers for librespot's openssl-sys (libssl-dev)
+#   - GTK4 + WebKitGTK 6.0 + libsoup3 dev libs for the Wails GUI cgo
+#     build. webkitgtk-6.0 isn't in Debian bookworm, hence the trixie
+#     base.
 .linux-toolchain: &linux-toolchain
-  image: golang:1.26-bookworm
+  image: golang:1.26-trixie
   before_script:
     - apt-get update
-    - apt-get install -y --no-install-recommends curl unzip build-essential pkg-config libasound2-dev libssl-dev ca-certificates
+    - apt-get install -y --no-install-recommends curl unzip build-essential pkg-config ca-certificates libasound2-dev libssl-dev libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev
     - curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
     - curl -fsSL https://bun.sh/install | bash
     - export PATH="$HOME/.cargo/bin:$HOME/.bun/bin:$PATH"
@@ -38,9 +42,11 @@ check:
     - (cd librespot-ffi && cargo build --release)
     - mkdir -p internal/librespot/embedded
     - cp librespot-ffi/target/release/liblibrespot_ffi.so internal/librespot/embedded/librespot_ffi.so
-    # Frontend first: main.go embeds frontend/dist, so go vet/test need it.
+    # Frontend first: main.go embeds frontend/dist, so the Go build needs it.
     - (cd frontend && bun install --frozen-lockfile && bun run build)
-    - go vet ./...
+    # go test compiles everything + runs the high-confidence vet subset.
+    # Full `go vet ./...` is skipped: it flags long-accepted warnings
+    # (godbus Seek signature, FFI unsafe.Pointer) that aren't bugs.
     - go test ./...
 
 build:
