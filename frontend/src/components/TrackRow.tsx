@@ -7,6 +7,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { useToast } from "./Toast";
+import { LikeButton } from "./LikeButton";
 import { fmtTime } from "../lib/format";
 import { useContextMenu } from "../lib/contextMenu";
 import { warmAlbum, warmArtist } from "../lib/entityCache";
@@ -229,6 +230,8 @@ export function TrackRow({
           </button>
         </div>
       )}
+
+      <LikeButton trackId={track.id} size={14} revealOnHover className="p-1.5" />
 
       {onAddToQueue && (
         <button

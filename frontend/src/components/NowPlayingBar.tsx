@@ -18,6 +18,7 @@ import { warmAlbum, warmArtist } from "../lib/entityCache";
 import { hintAlbum, hintArtist } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
 import { useNav } from "../lib/nav";
+import { LikeButton } from "./LikeButton";
 import type { Album, PlaybackState, RepeatState } from "../types/spotify";
 
 interface Props {
@@ -201,6 +202,7 @@ export function NowPlayingBar({
             ))}
           </div>
         </div>
+        <LikeButton trackId={track.id} size={16} className="p-1" />
       </div>
 
       <div className="flex-1 flex flex-col items-center gap-1.5 max-w-2xl mx-auto">

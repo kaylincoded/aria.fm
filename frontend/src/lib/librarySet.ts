@@ -124,6 +124,49 @@ export async function fetchSaved(
   return p;
 }
 
+// ensureKnownTrack lazily resolves a track's saved-state, but coalesces
+// requests made within a short window into a single batched
+// CheckSavedTracks call (Spotify accepts 50 ids per call). This is what
+// the per-row LikeButton uses: an album or search page mounting 50 rows
+// at once turns into one or two contains calls instead of 50 singles.
+const trackCheckQueue = new Set<string>();
+let trackCheckTimer: number | null = null;
+
+export function ensureKnownTrack(id: string): void {
+  if (cache.track.get(id) !== undefined) return;
+  trackCheckQueue.add(id);
+  if (trackCheckTimer === null) {
+    trackCheckTimer = window.setTimeout(flushTrackChecks, 50);
+  }
+}
+
+async function flushTrackChecks(): Promise<void> {
+  trackCheckTimer = null;
+  const pending = [...trackCheckQueue].filter(
+    (id) => cache.track.get(id) === undefined,
+  );
+  trackCheckQueue.clear();
+  if (pending.length === 0) return;
+
+  for (let i = 0; i < pending.length; i += 50) {
+    const chunk = pending.slice(i, i + 50);
+    try {
+      const res = await backend.CheckSavedTracks(chunk);
+      let changed = false;
+      chunk.forEach((id, idx) => {
+        const v = !!res[idx];
+        if (cache.track.get(id) !== v) {
+          cache.track.set(id, v);
+          changed = true;
+        }
+      });
+      if (changed) notify();
+    } catch {
+      // Leave these unknown; the next ensureKnownTrack re-queues them.
+    }
+  }
+}
+
 // Bulk pre-populate. Used by Library "Liked Songs" — every track that
 // appears in /v1/me/tracks is by definition saved, so we mark them all
 // at once on page-load and skip the per-id contains roundtrip.
