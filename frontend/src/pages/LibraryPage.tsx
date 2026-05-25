@@ -11,6 +11,7 @@ import {
   ensureFollowedArtists,
   ensureSavedAlbums,
   ensureUserPlaylists,
+  type ListSnapshot,
   peekFollowedArtists,
   peekSavedAlbums,
   peekUserPlaylistsSnapshot,
@@ -230,9 +231,9 @@ export function LibraryPage({
             {tabCaption(
               tab,
               total,
-              peekSavedAlbums().items.length,
-              peekFollowedArtists().items.length,
-              peekUserPlaylistsSnapshot().items.length,
+              peekSavedAlbums(),
+              peekFollowedArtists(),
+              peekUserPlaylistsSnapshot(),
             )}
           </p>
         </div>
@@ -313,33 +314,37 @@ export function LibraryPage({
 }
 
 // Per-tab subtitle. Always returns a non-empty string so the header
-// keeps a constant height across tabs (an empty/absent line was shifting
-// the layout when switching away from Songs). Counts reflect the caches'
-// incremental loading; they read as the loaded-so-far count and settle
-// at the total.
+// keeps a constant height across tabs. Counts use the API's `total`
+// (known from the first page), shown only once that page has arrived —
+// so the number is correct + stable from the start instead of climbing
+// as the remaining pages stream in. Until the first page lands, a plain
+// label holds the line.
 function tabCaption(
   tab: LibraryTab,
   trackTotal: number,
-  albumCount: number,
-  artistCount: number,
-  playlistCount: number,
+  albums: ListSnapshot<unknown>,
+  artists: ListSnapshot<unknown>,
+  playlists: ListSnapshot<unknown>,
 ): string {
+  // A list's total is trustworthy once its first page is in: either it
+  // finished loading, or it already has items.
+  const ready = (s: ListSnapshot<unknown>) => s.loaded || s.items.length > 0;
   switch (tab) {
     case "songs":
       return trackTotal > 0
         ? `Liked Songs · ${trackTotal.toLocaleString()} tracks`
         : "Liked Songs";
     case "albums":
-      return albumCount > 0
-        ? `${albumCount.toLocaleString()} albums`
+      return ready(albums)
+        ? `${albums.total.toLocaleString()} albums`
         : "Saved albums";
     case "artists":
-      return artistCount > 0
-        ? `${artistCount.toLocaleString()} artists`
+      return ready(artists)
+        ? `${artists.total.toLocaleString()} artists`
         : "Following";
     case "playlists":
-      return playlistCount > 0
-        ? `${playlistCount.toLocaleString()} playlists`
+      return ready(playlists)
+        ? `${playlists.total.toLocaleString()} playlists`
         : "Playlists";
   }
 }

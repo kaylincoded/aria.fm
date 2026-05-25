@@ -34,11 +34,15 @@ function notify(): void {
 const PAGE = 50;
 
 // A paginated list cache: items accumulate across pages, `loaded` flips
-// true once the last page is in. Views render `items` and show a
-// skeleton only while !loaded && empty.
+// true once the last page is in. `total` is the full count from the
+// API's first page — known well before the list finishes streaming, so
+// the count can be shown correct + stable instead of climbing as pages
+// arrive. Views render `items` and show a skeleton only while
+// !loaded && empty.
 export interface ListSnapshot<T> {
   items: T[];
   loaded: boolean;
+  total: number;
 }
 
 // ---- current user id ----
@@ -68,11 +72,12 @@ export function ensureCurrentUserID(): void {
 // ---- saved albums (offset-paged) ----
 
 let albums: Album[] = [];
+let albumsTotal = 0;
 let albumsLoaded = false;
 let albumsInFlight = false;
 
 export function peekSavedAlbums(): ListSnapshot<Album> {
-  return { items: albums, loaded: albumsLoaded };
+  return { items: albums, loaded: albumsLoaded, total: albumsTotal };
 }
 
 export function ensureSavedAlbums(): void {
@@ -87,6 +92,7 @@ export function ensureSavedAlbums(): void {
         acc.push(...page.items.map((i) => i.album));
         offset += page.items.length;
         albums = [...acc];
+        albumsTotal = page.total;
         notify();
         if (page.items.length === 0 || offset >= page.total) break;
       }
@@ -103,11 +109,12 @@ export function ensureSavedAlbums(): void {
 // ---- followed artists (cursor-paged) ----
 
 let artists: Artist[] = [];
+let artistsTotal = 0;
 let artistsLoaded = false;
 let artistsInFlight = false;
 
 export function peekFollowedArtists(): ListSnapshot<Artist> {
-  return { items: artists, loaded: artistsLoaded };
+  return { items: artists, loaded: artistsLoaded, total: artistsTotal };
 }
 
 export function ensureFollowedArtists(): void {
@@ -121,6 +128,7 @@ export function ensureFollowedArtists(): void {
         const page = await backend.GetFollowedArtists(PAGE, after);
         acc.push(...page.items);
         artists = [...acc];
+        artistsTotal = page.total;
         notify();
         if (!page.after || page.items.length === 0) break;
         after = page.after;
@@ -138,6 +146,7 @@ export function ensureFollowedArtists(): void {
 // ---- playlists (offset-paged) ----
 
 let playlists: Playlist[] = [];
+let playlistsTotal = 0;
 let playlistsLoaded = false;
 let playlistsInFlight = false;
 
@@ -146,7 +155,7 @@ export function peekUserPlaylists(): Playlist[] {
 }
 
 export function peekUserPlaylistsSnapshot(): ListSnapshot<Playlist> {
-  return { items: playlists, loaded: playlistsLoaded };
+  return { items: playlists, loaded: playlistsLoaded, total: playlistsTotal };
 }
 
 export function ensureUserPlaylists(): void {
@@ -161,6 +170,7 @@ export function ensureUserPlaylists(): void {
         acc.push(...page.items);
         offset += page.items.length;
         playlists = [...acc];
+        playlistsTotal = page.total;
         notify();
         if (page.items.length === 0 || offset >= page.total) break;
       }
@@ -178,6 +188,7 @@ export function ensureUserPlaylists(): void {
 // playlist submenu + Library tab show it immediately without a refetch.
 export function addCreatedPlaylist(p: Playlist): void {
   playlists = [p, ...playlists];
+  if (playlistsLoaded) playlistsTotal += 1;
   notify();
 }
 
@@ -186,6 +197,7 @@ export function addCreatedPlaylist(p: Playlist): void {
 export function dropPlaylist(id: string): void {
   const next = playlists.filter((p) => p.id !== id);
   if (next.length !== playlists.length) {
+    if (playlistsLoaded) playlistsTotal -= playlists.length - next.length;
     playlists = next;
     notify();
   }
