@@ -11,6 +11,10 @@ import {
   ensureFollowedArtists,
   ensureSavedAlbums,
   ensureUserPlaylists,
+  peekFollowedArtists,
+  peekSavedAlbums,
+  peekUserPlaylistsSnapshot,
+  subscribe as subscribeUser,
 } from "../lib/userContext";
 import { EmptyState } from "../components/EmptyState";
 import {
@@ -68,6 +72,10 @@ export function LibraryPage({
   const [total, setTotal] = useState(0);
   const [shuffling, setShuffling] = useState(false);
   const [tab, setTab] = useState<LibraryTab>("songs");
+  // Bump on userContext changes so the per-tab count caption tracks the
+  // grids' incremental loading.
+  const [, forceCount] = useState(0);
+  useEffect(() => subscribeUser(() => forceCount((n) => n + 1)), []);
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const toast = useToast();
@@ -218,11 +226,15 @@ export function LibraryPage({
       <header className="mb-6 flex items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-light">Library</h1>
-          {tab === "songs" && total > 0 && (
-            <p className="text-xs text-muted-foreground/80 mt-1 tabular-nums">
-              Liked Songs · {total.toLocaleString()} tracks
-            </p>
-          )}
+          <p className="text-xs text-muted-foreground/80 mt-1 tabular-nums">
+            {tabCaption(
+              tab,
+              total,
+              peekSavedAlbums().items.length,
+              peekFollowedArtists().items.length,
+              peekUserPlaylistsSnapshot().items.length,
+            )}
+          </p>
         </div>
         {tab === "songs" && items.length > 0 && (
           <button
@@ -298,4 +310,36 @@ export function LibraryPage({
       {tab === "playlists" && <LibraryPlaylists />}
     </div>
   );
+}
+
+// Per-tab subtitle. Always returns a non-empty string so the header
+// keeps a constant height across tabs (an empty/absent line was shifting
+// the layout when switching away from Songs). Counts reflect the caches'
+// incremental loading; they read as the loaded-so-far count and settle
+// at the total.
+function tabCaption(
+  tab: LibraryTab,
+  trackTotal: number,
+  albumCount: number,
+  artistCount: number,
+  playlistCount: number,
+): string {
+  switch (tab) {
+    case "songs":
+      return trackTotal > 0
+        ? `Liked Songs · ${trackTotal.toLocaleString()} tracks`
+        : "Liked Songs";
+    case "albums":
+      return albumCount > 0
+        ? `${albumCount.toLocaleString()} albums`
+        : "Saved albums";
+    case "artists":
+      return artistCount > 0
+        ? `${artistCount.toLocaleString()} artists`
+        : "Following";
+    case "playlists":
+      return playlistCount > 0
+        ? `${playlistCount.toLocaleString()} playlists`
+        : "Playlists";
+  }
 }
