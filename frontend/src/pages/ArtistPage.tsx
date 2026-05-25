@@ -8,6 +8,8 @@ import {
 } from "../lib/entityCache";
 import { formatError } from "../lib/format";
 import { hintAlbum, peekArtistHint } from "../lib/hints";
+import { useContextMenu } from "../lib/contextMenu";
+import { buildArtistMenu } from "../lib/menus/artist";
 import { useNav } from "../lib/nav";
 import { prefetchAlbumCovers, useTrackArt } from "../lib/imageCache";
 import { EmptyState } from "../components/EmptyState";
@@ -46,6 +48,7 @@ export function ArtistPage({
 }: Props) {
   const nav = useNav();
   const toast = useToast();
+  const ctxMenu = useContextMenu();
   // Lazy init prefers the fully-resolved entity (warmed on TrackRow
   // mount, so it's usually already there before any click). Falls back
   // to the partial hint stashed by the calling page, then to null
@@ -139,7 +142,17 @@ export function ArtistPage({
 
   return (
     <div>
-      <header className="relative h-80 overflow-hidden">
+      <header
+        className="relative h-80 overflow-hidden"
+        onContextMenu={(e) => {
+          if (!artist) return;
+          ctxMenu.open(e, () =>
+            buildArtistMenu(artist, {
+              toast: (msg, kind) => toast.push(msg, kind),
+            }),
+          );
+        }}
+      >
         {/* Pulsing backdrop while the hero loads — covers the gap when
             only the hint Artist (no images) populated the header. */}
         {!hero && (

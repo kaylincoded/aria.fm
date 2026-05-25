@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Play } from "lucide-react";
 import * as backend from "../lib/backend";
+import { useContextMenu } from "../lib/contextMenu";
 import { getAlbumCached, peekAlbum, warmArtist } from "../lib/entityCache";
 import { hintArtist, peekAlbumHint } from "../lib/hints";
+import { buildAlbumMenu } from "../lib/menus/album";
 import { useNav } from "../lib/nav";
 import { useTrackArt } from "../lib/imageCache";
 import { EmptyState } from "../components/EmptyState";
@@ -35,6 +37,7 @@ export function AlbumPage({
 }: Props) {
   const nav = useNav();
   const toast = useToast();
+  const ctxMenu = useContextMenu();
   // Lazy init prefers the fully-resolved entity (warmed eagerly on
   // TrackRow mount, usually already there before any click). Falls back
   // to the partial hint stashed by the calling page, then to null.
@@ -163,9 +166,21 @@ export function AlbumPage({
   const totalMs = tracks.reduce((acc, t) => acc + t.duration_ms, 0);
   const year = album.release_date?.slice(0, 4);
 
+  const openAlbumMenu = (e: React.MouseEvent) =>
+    ctxMenu.open(e, () =>
+      buildAlbumMenu(album, {
+        navArtist: (id) => {
+          const hit = album.artists?.find((a) => a.id === id);
+          if (hit) hintArtist(hit);
+          nav.navigate({ kind: "artist", id });
+        },
+        toast: (msg, kind) => toast.push(msg, kind),
+      }),
+    );
+
   return (
     <div className="px-6 py-6">
-      <header className="flex gap-6 mb-8">
+      <header className="flex gap-6 mb-8" onContextMenu={openAlbumMenu}>
         <div className="w-48 h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary">
           {cover && (
             <img src={cover} alt="" className="w-full h-full object-cover" />

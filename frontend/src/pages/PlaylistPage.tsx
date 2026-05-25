@@ -3,7 +3,9 @@ import { Loader2, ListMusic, Play } from "lucide-react";
 import * as backend from "../lib/backend";
 import { getPlaylistCached, peekPlaylist } from "../lib/entityCache";
 import { peekPlaylistHint } from "../lib/hints";
+import { useContextMenu } from "../lib/contextMenu";
 import { useTrackArt } from "../lib/imageCache";
+import { buildPlaylistMenu } from "../lib/menus/playlist";
 import { EmptyState } from "../components/EmptyState";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
@@ -33,6 +35,7 @@ export function PlaylistPage({
   onAddToQueue,
 }: Props) {
   const toast = useToast();
+  const ctxMenu = useContextMenu();
 
   // Lazy init prefers the resolved entity, falls back to a hint stashed
   // by the previous page (search card click). Mirrors AlbumPage so the
@@ -154,9 +157,19 @@ export function PlaylistPage({
   const totalTracks = playlist.tracks?.total ?? visible.length;
   const ownerName = playlist.owner?.display_name || playlist.owner?.id || "—";
 
+  const openPlaylistMenu = (e: React.MouseEvent) =>
+    ctxMenu.open(e, () =>
+      buildPlaylistMenu(playlist, {
+        // currentUserID is unset here, so the menu always shows the
+        // save/unsave toggle. Owner detection (to hide it + add edit/
+        // delete) lands with M2.4's playlist edit ops.
+        toast: (msg, kind) => toast.push(msg, kind),
+      }),
+    );
+
   return (
     <div className="px-6 py-6">
-      <header className="flex gap-6 mb-8">
+      <header className="flex gap-6 mb-8" onContextMenu={openPlaylistMenu}>
         <div className="w-48 h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary flex items-center justify-center">
           {cover ? (
             <img src={cover} alt="" className="w-full h-full object-cover" />

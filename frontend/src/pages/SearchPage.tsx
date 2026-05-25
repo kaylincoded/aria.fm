@@ -5,9 +5,13 @@ import { EmptyState } from "../components/EmptyState";
 import { SkeletonGrid, SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
+import { useContextMenu } from "../lib/contextMenu";
 import { formatError } from "../lib/format";
 import { hintAlbum, hintArtist, hintPlaylist } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
+import { buildAlbumMenu } from "../lib/menus/album";
+import { buildArtistMenu } from "../lib/menus/artist";
+import { buildPlaylistMenu } from "../lib/menus/playlist";
 import { useNav } from "../lib/nav";
 import type {
   Album,
@@ -174,6 +178,11 @@ function SearchTab({
   onAddToQueue: (uri: string) => void;
 }) {
   const nav = useNav();
+  const ctxMenu = useContextMenu();
+  const toast = useToast();
+  const navArtist = (id: string) => nav.navigate({ kind: "artist", id });
+  const pushToast = (msg: string, k?: "info" | "error") => toast.push(msg, k);
+
   if (kind === "track") {
     const tracks = results.tracks?.items ?? [];
     if (tracks.length === 0) return <NoResults kind="tracks" query={query} />;
@@ -208,6 +217,11 @@ function SearchTab({
               hintAlbum(a);
               nav.navigate({ kind: "album", id: a.id });
             }}
+            onContextMenu={(e) =>
+              ctxMenu.open(e, () =>
+                buildAlbumMenu(a, { navArtist, toast: pushToast }),
+              )
+            }
           />
         ))}
       </Grid>
@@ -227,6 +241,9 @@ function SearchTab({
               hintArtist(a);
               nav.navigate({ kind: "artist", id: a.id });
             }}
+            onContextMenu={(e) =>
+              ctxMenu.open(e, () => buildArtistMenu(a, { toast: pushToast }))
+            }
           />
         ))}
       </Grid>
@@ -245,6 +262,9 @@ function SearchTab({
             hintPlaylist(p);
             nav.navigate({ kind: "playlist", id: p.id });
           }}
+          onContextMenu={(e) =>
+            ctxMenu.open(e, () => buildPlaylistMenu(p, { toast: pushToast }))
+          }
         />
       ))}
     </Grid>
@@ -269,12 +289,20 @@ function NoResults({ kind, query }: { kind: string; query: string }) {
   );
 }
 
-function AlbumCard({ album, onClick }: { album: Album; onClick: () => void }) {
+function AlbumCard({
+  album,
+  onClick,
+  onContextMenu,
+}: {
+  album: Album;
+  onClick: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
+}) {
   const coverURL = album.images?.[0]?.url;
   const cover = useTrackArt(coverURL);
   const year = album.release_date?.slice(0, 4);
   return (
-    <button onClick={onClick} className="group text-left">
+    <button onClick={onClick} onContextMenu={onContextMenu} className="group text-left">
       <div className="aspect-square bg-secondary rounded overflow-hidden shadow-lg flex items-center justify-center">
         {cover ? (
           <img
@@ -295,11 +323,19 @@ function AlbumCard({ album, onClick }: { album: Album; onClick: () => void }) {
   );
 }
 
-function ArtistCard({ artist, onClick }: { artist: Artist; onClick: () => void }) {
+function ArtistCard({
+  artist,
+  onClick,
+  onContextMenu,
+}: {
+  artist: Artist;
+  onClick: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
+}) {
   const coverURL = artist.images?.[0]?.url;
   const cover = useTrackArt(coverURL);
   return (
-    <button onClick={onClick} className="group text-left">
+    <button onClick={onClick} onContextMenu={onContextMenu} className="group text-left">
       <div className="aspect-square bg-secondary rounded-full overflow-hidden shadow-lg">
         {cover && (
           <img
@@ -318,14 +354,16 @@ function ArtistCard({ artist, onClick }: { artist: Artist; onClick: () => void }
 function PlaylistCard({
   playlist,
   onClick,
+  onContextMenu,
 }: {
   playlist: Playlist;
   onClick: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
 }) {
   const coverURL = playlist.images?.[0]?.url;
   const cover = useTrackArt(coverURL);
   return (
-    <button onClick={onClick} className="group text-left">
+    <button onClick={onClick} onContextMenu={onContextMenu} className="group text-left">
       <div className="aspect-square bg-secondary rounded overflow-hidden shadow-lg">
         {cover && (
           <img

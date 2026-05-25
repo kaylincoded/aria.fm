@@ -14,11 +14,15 @@ import {
   Volume2,
 } from "lucide-react";
 import { fmtTime } from "../lib/format";
+import { useContextMenu } from "../lib/contextMenu";
 import { warmAlbum, warmArtist } from "../lib/entityCache";
 import { hintAlbum, hintArtist } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
+import { buildAlbumMenu } from "../lib/menus/album";
+import { buildArtistMenu } from "../lib/menus/artist";
 import { useNav } from "../lib/nav";
 import { LikeButton } from "./LikeButton";
+import { useToast } from "./Toast";
 import type { Album, PlaybackState, RepeatState } from "../types/spotify";
 
 interface Props {
@@ -54,6 +58,8 @@ export function NowPlayingBar({
   lyricsOpen,
 }: Props) {
   const nav = useNav();
+  const ctxMenu = useContextMenu();
+  const toast = useToast();
   const track = playback?.item ?? null;
   const coverURL = track?.album.images?.[track.album.images.length - 1]?.url;
   const cover = useTrackArt(coverURL);
@@ -168,6 +174,14 @@ export function NowPlayingBar({
               hintAlbum(track.album as Album);
               nav.navigate({ kind: "album", id: track.album.id });
             }}
+            onContextMenu={(e) =>
+              ctxMenu.open(e, () =>
+                buildAlbumMenu(track.album as Album, {
+                  navArtist: (id) => nav.navigate({ kind: "artist", id }),
+                  toast: (msg, kind) => toast.push(msg, kind),
+                }),
+              )
+            }
             onMouseEnter={() => warmAlbum(track.album.id)}
             className="flex-shrink-0 rounded-sm overflow-hidden focus:outline-none focus:ring-2 focus:ring-primary/50"
             aria-label={`Go to album ${track.album.name}`}
@@ -203,6 +217,13 @@ export function NowPlayingBar({
                     hintArtist(a);
                     nav.navigate({ kind: "artist", id: a.id });
                   }}
+                  onContextMenu={(e) =>
+                    ctxMenu.open(e, () =>
+                      buildArtistMenu(a, {
+                        toast: (msg, kind) => toast.push(msg, kind),
+                      }),
+                    )
+                  }
                   onMouseEnter={() => warmArtist(a.id)}
                   className="hover:text-foreground hover:underline transition"
                 >
