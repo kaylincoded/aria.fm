@@ -38,9 +38,10 @@ check:
     - (cd librespot-ffi && cargo build --release)
     - mkdir -p internal/librespot/embedded
     - cp librespot-ffi/target/release/liblibrespot_ffi.so internal/librespot/embedded/librespot_ffi.so
+    # Frontend first: main.go embeds frontend/dist, so go vet/test need it.
+    - (cd frontend && bun install --frozen-lockfile && bun run build)
     - go vet ./...
     - go test ./...
-    - (cd frontend && bun install --frozen-lockfile && bun run build)
 
 build:
   <<: *linux-toolchain
