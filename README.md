@@ -101,6 +101,30 @@ The active-device gate (`app.localActive`) decides which path a given action tak
 | System bus   | godbus/dbus/v5 (MPRIS — Linux)                                    |
 | Build        | `wails3 dev` for live, `bun run build` + `go build` for release, `cargo build --release` for the FFI crate |
 
+## Install
+
+A Premium Spotify account is required (librespot's playback path needs it).
+
+**Arch Linux** — install from the AUR; pacman handles updates (the
+in-app updater stays out of the way on managed installs):
+
+```bash
+yay -S aria-fm-bin      # or paru -S aria-fm-bin
+```
+
+**Other Linux** — grab the latest tarball from the
+[releases page](https://gitlab.com/cmdly/aria.fm/-/releases), extract,
+and run it. The binary is self-contained (the librespot cdylib is
+embedded) and keeps itself current via Preferences ▸ About ▸ Check for
+updates.
+
+```bash
+tar xzf aria-*-linux-x86_64.tar.gz
+cd aria-*-linux-x86_64 && ./aria
+```
+
+macOS and Windows builds are not packaged yet (see Status).
+
 ## Build
 
 Premium Spotify account required (librespot's playback path needs it).
