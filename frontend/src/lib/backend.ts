@@ -1,5 +1,6 @@
 import { Call } from "@wailsio/runtime";
 import type {
+  AccountProfile,
   Album,
   AlbumsPage,
   AlbumTracksPage,
@@ -29,6 +30,10 @@ const APP = "aria.fm/app.App";
 
 export async function GetVersion(): Promise<string> {
   return Call.ByName(`${APP}.GetVersion`);
+}
+
+export async function GetAccountProfile(): Promise<AccountProfile> {
+  return Call.ByName(`${APP}.GetAccountProfile`);
 }
 
 export async function SignIn(): Promise<void> {

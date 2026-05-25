@@ -11,9 +11,13 @@ import {
 } from "lucide-react";
 import * as backend from "../lib/backend";
 import { formatError } from "../lib/format";
+import { useTrackArt } from "../lib/imageCache";
+import type { AccountProfile } from "../types/spotify";
 import type { CacheStats, Settings } from "../types/ui";
 import { EmptyState } from "./EmptyState";
 import { useToast } from "./Toast";
+
+const REPO_URL = "https://gitlab.com/cmdly/aria.fm";
 
 type Tab = "general" | "playback" | "account" | "cache" | "about";
 
@@ -106,7 +110,7 @@ export function PreferencesModal({ open, onClose }: Props) {
           </header>
 
           <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
-            {tab === "cache" ? (
+            {tab === "cache" && (
               <CacheTab
                 settings={settings}
                 stats={stats}
@@ -118,11 +122,18 @@ export function PreferencesModal({ open, onClose }: Props) {
                   backend.GetCacheStats().then(setStats).catch(() => {});
                 }}
               />
-            ) : (
+            )}
+            {tab === "account" && <AccountTab />}
+            {tab === "about" && <AboutTab />}
+            {(tab === "general" || tab === "playback") && (
               <EmptyState
                 icon={<SettingsIcon size={32} strokeWidth={1.25} />}
-                title="Coming in M6"
-                hint="The rest of Preferences lands alongside packaging + CI. This tab is reserved space for that work."
+                title="Nothing to configure yet"
+                hint={
+                  tab === "general"
+                    ? "Auto-update settings land here with the self-updater."
+                    : "Playback options land here as audio knobs are exposed."
+                }
               />
             )}
           </div>
@@ -358,4 +369,165 @@ function formatBytes(n: number): string {
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KiB`;
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
   return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GiB`;
+}
+
+// AccountTab shows the signed-in user's profile + a sign-out shortcut.
+// Loads /v1/me on mount; the rest of the app already holds the session,
+// so this is a read-only view plus the logout action.
+function AccountTab() {
+  const [profile, setProfile] = useState<AccountProfile | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const toast = useToast();
+  const avatar = useTrackArt(profile?.images?.[0]?.url);
+
+  useEffect(() => {
+    let cancelled = false;
+    backend
+      .GetAccountProfile()
+      .then((p) => {
+        if (!cancelled) setProfile(p);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(formatError(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (error) {
+    return (
+      <EmptyState
+        icon={<UserIcon size={32} strokeWidth={1.25} />}
+        title="Couldn't load account"
+        hint={error}
+      />
+    );
+  }
+  if (!profile) {
+    return (
+      <div className="flex items-center gap-4">
+        <div className="w-16 h-16 rounded-full bg-secondary animate-pulse" />
+        <div className="flex flex-col gap-2">
+          <div className="h-4 w-40 bg-secondary rounded animate-pulse" />
+          <div className="h-3 w-28 bg-secondary/60 rounded animate-pulse" />
+        </div>
+      </div>
+    );
+  }
+
+  const plan =
+    profile.product === "premium"
+      ? "Premium"
+      : profile.product === "free"
+        ? "Free"
+        : profile.product || "—";
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex items-center gap-4">
+        {avatar ? (
+          <img
+            src={avatar}
+            alt=""
+            className="w-16 h-16 rounded-full object-cover shadow-lg"
+          />
+        ) : (
+          <div className="w-16 h-16 rounded-full bg-secondary flex items-center justify-center">
+            <UserIcon size={26} className="text-muted-foreground/60" />
+          </div>
+        )}
+        <div className="min-w-0">
+          <div className="text-lg text-foreground truncate">
+            {profile.display_name || profile.id}
+          </div>
+          {profile.email && (
+            <div className="text-xs text-muted-foreground/80 truncate">
+              {profile.email}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <dl className="text-sm">
+        <div className="flex justify-between py-2 border-b border-border">
+          <dt className="text-muted-foreground/80">Plan</dt>
+          <dd className="text-foreground/90">{plan}</dd>
+        </div>
+        <div className="flex justify-between py-2 border-b border-border">
+          <dt className="text-muted-foreground/80">Country</dt>
+          <dd className="text-foreground/90 tabular-nums">
+            {profile.country || "—"}
+          </dd>
+        </div>
+        <div className="flex justify-between py-2 border-b border-border">
+          <dt className="text-muted-foreground/80">User ID</dt>
+          <dd className="text-foreground/90 font-mono text-xs truncate max-w-[55%]">
+            {profile.id}
+          </dd>
+        </div>
+      </dl>
+
+      <button
+        onClick={async () => {
+          if (signingOut) return;
+          setSigningOut(true);
+          try {
+            await backend.SignOut();
+          } catch (e) {
+            toast.push(formatError(e, "Sign out failed"));
+            setSigningOut(false);
+          }
+        }}
+        disabled={signingOut}
+        className="self-start px-4 py-1.5 text-xs border border-border hover:border-border/80 text-muted-foreground/90 hover:text-foreground rounded transition disabled:opacity-40"
+      >
+        {signingOut ? "Signing out…" : "Sign out"}
+      </button>
+    </div>
+  );
+}
+
+// AboutTab shows version + project links + license. The self-update
+// control (Check for updates) lands here with M6.2.
+function AboutTab() {
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    backend.GetVersion().then(setVersion).catch(() => {});
+  }, []);
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <div className="text-xl font-light text-foreground">aria.fm</div>
+        <div className="text-xs text-muted-foreground/70 font-mono tabular-nums mt-0.5">
+          {version || "—"}
+        </div>
+      </div>
+      <p className="text-sm text-muted-foreground/85 leading-relaxed">
+        A native Spotify desktop client — Go + Wails3 + librespot, with
+        FFI-first transport. MIT licensed.
+      </p>
+      <dl className="text-sm">
+        <div className="flex justify-between py-2 border-b border-border">
+          <dt className="text-muted-foreground/80">Repository</dt>
+          <dd>
+            <a
+              href={REPO_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="text-primary hover:underline"
+            >
+              gitlab.com/cmdly/aria.fm
+            </a>
+          </dd>
+        </div>
+        <div className="flex justify-between py-2 border-b border-border">
+          <dt className="text-muted-foreground/80">License</dt>
+          <dd className="text-foreground/90">MIT</dd>
+        </div>
+      </dl>
+    </div>
+  );
 }

@@ -64,13 +64,19 @@ func New(tokens TokenSource) *Client {
 
 // CurrentUser is the trimmed /v1/me response. ID anchors the per-user
 // Liked Songs context URI; Country supplies the ISO 3166-1 alpha-2
-// market code required by /v1/artists/{id}/top-tracks.
+// market code required by /v1/artists/{id}/top-tracks. DisplayName /
+// Email / Product / Images back the Preferences Account tab (product is
+// "premium" | "free" | "open").
 type CurrentUser struct {
-	ID      string `json:"id"`
-	Country string `json:"country"`
+	ID          string  `json:"id"`
+	Country     string  `json:"country"`
+	DisplayName string        `json:"display_name"`
+	Email       string        `json:"email"`
+	Product     string        `json:"product"`
+	Images      []types.Image `json:"images,omitempty"`
 }
 
-// GetCurrentUser fetches the signed-in user's profile (just the ID).
+// GetCurrentUser fetches the signed-in user's /v1/me profile.
 func (c *Client) GetCurrentUser(ctx context.Context) (*CurrentUser, error) {
 	var u CurrentUser
 	if err := c.do(ctx, http.MethodGet, "/v1/me", nil, &u); err != nil {

@@ -413,6 +413,12 @@ func (a *App) GetVersion() string {
 	return "0.0.0-dev"
 }
 
+// GetAccountProfile returns the signed-in user's /v1/me profile for the
+// Preferences Account tab (display name, email, plan, avatar).
+func (a *App) GetAccountProfile() (*webapi.CurrentUser, error) {
+	return a.api.GetCurrentUser(a.ctx)
+}
+
 // SignIn drives the full OAuth PKCE flow. Blocks on the browser handshake;
 // frontend awaits the returned promise. Safe to call when already signed
 // in (replaces the token). On success, kicks off the librespot playback

@@ -57,6 +57,18 @@ export interface UserRef {
   uri: string;
 }
 
+// AccountProfile mirrors webapi.CurrentUser — the /v1/me projection
+// behind the Preferences Account tab. product is "premium" | "free" |
+// "open".
+export interface AccountProfile {
+  id: string;
+  country: string;
+  display_name: string;
+  email: string;
+  product: string;
+  images?: Image[];
+}
+
 export interface Playlist {
   id: string;
   name: string;
