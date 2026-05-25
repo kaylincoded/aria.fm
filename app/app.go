@@ -452,10 +452,12 @@ func (a *App) startSessionAsync() {
 	if err := a.librespot.StartWithToken("Aria", token, a.cacheRoot, a.audioCacheLimit()); err != nil {
 		log.Printf("aria: startSession: %v", err)
 		if errors.Is(err, librespot.ErrAlreadyRunning) {
-			// Existing session continues; nothing to do. State will sync
-			// when the live spirc emits SESSION_CONNECTED again or, if it's
-			// genuinely stuck, when it eventually ends and the natural
-			// PLAYBACK_ENDED reconnect path takes over.
+			// A session is already live (e.g. SignIn called again while
+			// connected). It won't re-emit SESSION_CONNECTED, so reflect
+			// the connected state now instead of leaving the banner stuck
+			// at "connecting". If it later drops, the PLAYBACK_ENDED path
+			// drives the reconnect.
+			a.setSessionState(SessionConnected, 0, 0)
 			return
 		}
 		a.wailsApp.Event.Emit("connect:error", err.Error())
@@ -470,6 +472,20 @@ func (a *App) SignOut() error {
 	a.mu.Lock()
 	a.signingOut = true
 	a.mu.Unlock()
+
+	// Tear down the live Connect session so a later sign-in starts a
+	// fresh spirc_task. Without this the session keeps running and the
+	// next SignIn's StartWithToken returns ErrAlreadyRunning, leaving the
+	// lifecycle stuck at "connecting" (a still-connected session never
+	// re-emits SESSION_CONNECTED). The EventPlaybackEnded this triggers
+	// won't kick a reconnect: scheduleReconnect early-returns once the
+	// token is cleared just below.
+	if a.librespot != nil {
+		if err := a.librespot.Stop(); err != nil {
+			log.Printf("aria: SignOut: librespot.Stop: %v", err)
+		}
+	}
+
 	err := a.auth.SignOut()
 	a.resetReconnect()
 	a.setSessionState(SessionIdle, 0, 0)
