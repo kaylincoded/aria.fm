@@ -25,7 +25,7 @@ stages:
   image: golang:1.26-bookworm
   before_script:
     - apt-get update
-    - apt-get install -y --no-install-recommends curl unzip build-essential pkg-config libasound2-dev ca-certificates
+    - apt-get install -y --no-install-recommends curl unzip build-essential pkg-config libasound2-dev libssl-dev ca-certificates
     - curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
     - curl -fsSL https://bun.sh/install | bash
     - export PATH="$HOME/.cargo/bin:$HOME/.bun/bin:$PATH"
