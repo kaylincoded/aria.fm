@@ -121,7 +121,21 @@ func NewServer(busSuffix, identity string, initial State, cbs Callbacks) (*Serve
 		_ = conn.Close()
 		return nil, fmt.Errorf("mpris: export root: %w", err)
 	}
-	if err := conn.Export(player, objectPath, playerIface); err != nil {
+	// Exported via a method table (rather than conn.Export reflecting method
+	// names) so the spec-mandated "Seek" D-Bus method can map to the Go
+	// method seekRelative — a Go method literally named Seek would collide
+	// with io.Seeker and trip go vet's stdmethods check.
+	if err := conn.ExportMethodTable(map[string]any{
+		"Next":        player.Next,
+		"Previous":    player.Previous,
+		"Pause":       player.Pause,
+		"PlayPause":   player.PlayPause,
+		"Stop":        player.Stop,
+		"Play":        player.Play,
+		"Seek":        player.seekRelative,
+		"SetPosition": player.SetPosition,
+		"OpenUri":     player.OpenUri,
+	}, objectPath, playerIface); err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("mpris: export player: %w", err)
 	}
@@ -293,11 +307,11 @@ func (p *playerHandler) Play() *dbus.Error {
 	}
 	return nil
 }
-// Seek is the MPRIS Player.Seek D-Bus method. The name and signature
-// are mandated by the spec; go vet's stdmethods check flags this because
-// the name collides with io.Seeker — that warning is a false positive
-// here (godbus dispatches by method name via reflection).
-func (p *playerHandler) Seek(offset int64) *dbus.Error {
+// seekRelative backs the MPRIS Player.Seek D-Bus method. The Go method is
+// deliberately NOT named Seek: that would collide with io.Seeker and trip
+// go vet's stdmethods check. It's exported under the spec-mandated "Seek"
+// name via the ExportMethodTable in NewServer instead.
+func (p *playerHandler) seekRelative(offset int64) *dbus.Error {
 	if p.cbs.Seek != nil {
 		p.cbs.Seek(offset)
 	}
