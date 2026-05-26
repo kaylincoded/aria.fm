@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Play } from "lucide-react";
 import * as backend from "../lib/backend";
 import { useContextMenu } from "../lib/contextMenu";
@@ -23,8 +23,6 @@ interface Props {
   onTogglePlayback?: () => void;
   onAddToQueue: (uri: string) => void;
 }
-
-const PAGE_SIZE = 50;
 
 export function AlbumPage({
   id,
@@ -89,31 +87,38 @@ export function AlbumPage({
     };
   }, [id]);
 
-  const loadMore = useCallback(async () => {
-    if (!album?.tracks) return;
-    const loaded = tracks.length;
-    if (loaded >= album.tracks.total) return;
-    if (paging) return;
-    setPaging(true);
-    try {
-      const page = await backend.GetAlbumTracks(id, PAGE_SIZE, loaded);
-      setTracks((prev) => [...prev, ...page.items]);
-    } catch (e) {
-      toast.push(formatError(e));
-    } finally {
-      setPaging(false);
-    }
-  }, [album?.tracks, tracks.length, paging, id, toast]);
-
-  // For albums >50 tracks (rare — usually compilations/box sets), fetch
-  // the rest eagerly once the first page is in. Album lists are short
-  // enough not to need an IntersectionObserver scroll-trigger.
+  // For albums >50 tracks (rare — usually compilations/box sets), pull the
+  // rest in a single backend call once the inline first page is in. The
+  // backend fetches the remaining pages concurrently, so this fires once
+  // per album instead of the old per-page cascade. restLoadedRef gates it
+  // to a single fire per id.
+  const restLoadedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!album?.tracks) return;
-    if (tracks.length < album.tracks.total) {
-      loadMore();
+    if (restLoadedRef.current === id) return;
+    const have = album.tracks.items?.length ?? 0;
+    if (have >= album.tracks.total) {
+      restLoadedRef.current = id;
+      return;
     }
-  }, [album?.tracks, tracks.length, loadMore]);
+    restLoadedRef.current = id;
+    let cancelled = false;
+    setPaging(true);
+    backend
+      .GetAlbumTracksAll(id, have)
+      .then((rest) => {
+        if (!cancelled) setTracks((prev) => [...prev, ...rest]);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) toast.push(formatError(e));
+      })
+      .finally(() => {
+        if (!cancelled) setPaging(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [album?.tracks, id, toast]);
 
   // Reset the scroll gate whenever the album changes so a fresh visit
   // re-targets the current track.

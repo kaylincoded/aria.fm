@@ -1144,11 +1144,12 @@ func (a *App) GetPlaylist(id string) (*types.Playlist, error) {
 	return a.api.GetPlaylist(a.ctx, id)
 }
 
-// GetPlaylistTracks pages through a playlist's tracks beyond the inline
-// first page from GetPlaylist. The /v1/playlists/{id}/tracks endpoint
-// caps each call at 100 items.
-func (a *App) GetPlaylistTracks(id string, limit, offset int) (*types.PlaylistTracksPage, error) {
-	return a.api.GetPlaylistTracks(a.ctx, id, limit, offset)
+// GetPlaylistTracksAll returns every playlist track from offset up to total
+// in a single call. The backend fetches the remaining pages concurrently
+// instead of the frontend chaining one page per bridge round-trip. total is
+// the caller's known Playlist.Tracks.Total.
+func (a *App) GetPlaylistTracksAll(id string, offset, total int) ([]types.PlaylistTrack, error) {
+	return a.api.GetPlaylistTracksAll(a.ctx, id, offset, total)
 }
 
 // === Library / saved-state mutations (M2.X right-click context menus) ===
@@ -1242,16 +1243,12 @@ func (a *App) GetAlbum(id string) (*types.Album, error) {
 	return a.api.GetAlbum(a.ctx, id)
 }
 
-// GetAlbumTracks pages through an album's tracks beyond the inline first
-// page from GetAlbum. parentID is the same album id; the call hydrates
-// each track's Album field server-side using a fresh GetAlbum lookup so
-// the caller doesn't need to re-pass the parent metadata.
-func (a *App) GetAlbumTracks(id string, limit, offset int) (*types.AlbumTracksPage, error) {
-	parent, err := a.api.GetAlbum(a.ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	return a.api.GetAlbumTracks(a.ctx, id, parent, limit, offset)
+// GetAlbumTracksAll returns every album track from offset to the end in a
+// single call. The backend fetches the parent album once (deduped) and the
+// remaining pages concurrently — replacing the old per-page call that
+// re-fetched the whole album header on every page.
+func (a *App) GetAlbumTracksAll(id string, offset int) ([]types.Track, error) {
+	return a.api.GetAlbumTracksAll(a.ctx, id, offset)
 }
 
 // GetArtist returns full artist metadata (images, followers, genres,

@@ -20,7 +20,15 @@ import (
 	"time"
 
 	"aria.fm/pkg/types"
+
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
 )
+
+// pageConcurrency bounds how many track pages a *All call fetches at once.
+// Kept low so a long album/playlist doesn't burst past Spotify's per-app
+// rate limit; 4 in-flight pages is plenty to hide latency on a desktop.
+const pageConcurrency = 4
 
 const baseURL = "https://api.spotify.com"
 
@@ -53,6 +61,12 @@ func (e *APIError) Error() string {
 type Client struct {
 	tokens TokenSource
 	http   *http.Client
+
+	// albumSF collapses concurrent GetAlbum fetches for the same id into
+	// one in-flight request. The eager warm-queue and an album-detail
+	// open frequently race for the same album; without this each would
+	// issue its own /v1/albums/{id} call.
+	albumSF singleflight.Group
 }
 
 func New(tokens TokenSource) *Client {
@@ -60,6 +74,20 @@ func New(tokens TokenSource) *Client {
 		tokens: tokens,
 		http:   &http.Client{Timeout: 15 * time.Second},
 	}
+}
+
+// getAlbumDedup fetches an album through albumSF so concurrent callers for
+// the same id share one HTTP round-trip. The returned *Album is treated as
+// read-only by callers (the *All paths only read its header to hydrate
+// freshly-fetched child pages), so sharing the pointer is safe.
+func (c *Client) getAlbumDedup(ctx context.Context, id string) (*types.Album, error) {
+	v, err, _ := c.albumSF.Do(id, func() (any, error) {
+		return c.GetAlbum(ctx, id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.(*types.Album), nil
 }
 
 // CurrentUser is the trimmed /v1/me response. ID anchors the per-user
@@ -127,6 +155,58 @@ func (c *Client) GetAlbumTracks(ctx context.Context, id string, parent *types.Al
 		hydrateAlbumTracks(page.Items, parent)
 	}
 	return &page, nil
+}
+
+// GetAlbumTracksAll returns every album track from fromOffset to the end in
+// one call. The parent album is fetched exactly once (deduped via albumSF)
+// and the remaining pages are fetched concurrently, bounded by
+// pageConcurrency. This replaces the old caller-driven loop that re-fetched
+// the whole album header on every page (the GetAlbumTracks N+1) and paged
+// serially across the Wails bridge. Returns nil when nothing remains.
+func (c *Client) GetAlbumTracksAll(ctx context.Context, id string, fromOffset int) ([]types.Track, error) {
+	parent, err := c.getAlbumDedup(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	total := 0
+	if parent.Tracks != nil {
+		total = parent.Tracks.Total
+	}
+	if fromOffset < 0 {
+		fromOffset = 0
+	}
+	if fromOffset >= total {
+		return nil, nil
+	}
+
+	const pageSize = 50
+	var offsets []int
+	for off := fromOffset; off < total; off += pageSize {
+		offsets = append(offsets, off)
+	}
+	pages := make([][]types.Track, len(offsets))
+
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(pageConcurrency)
+	for i, off := range offsets {
+		g.Go(func() error {
+			page, err := c.GetAlbumTracks(gctx, id, parent, pageSize, off)
+			if err != nil {
+				return err
+			}
+			pages[i] = page.Items
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+
+	out := make([]types.Track, 0, total-fromOffset)
+	for _, p := range pages {
+		out = append(out, p...)
+	}
+	return out, nil
 }
 
 // GetArtist returns the full /v1/artists/{id} projection (images,
@@ -526,6 +606,49 @@ func (c *Client) GetPlaylistTracks(ctx context.Context, id string, limit, offset
 		return nil, err
 	}
 	return &page, nil
+}
+
+// GetPlaylistTracksAll returns every playlist track from fromOffset up to
+// total in one call, fetching the remaining pages concurrently (bounded by
+// pageConcurrency) instead of the caller chaining one page at a time across
+// the bridge. total is the caller's known Playlist.Tracks.Total. Returns
+// nil when nothing remains.
+func (c *Client) GetPlaylistTracksAll(ctx context.Context, id string, fromOffset, total int) ([]types.PlaylistTrack, error) {
+	if fromOffset < 0 {
+		fromOffset = 0
+	}
+	if total <= fromOffset {
+		return nil, nil
+	}
+
+	const pageSize = 100 // /v1/playlists/{id}/tracks caps at 100 per call.
+	var offsets []int
+	for off := fromOffset; off < total; off += pageSize {
+		offsets = append(offsets, off)
+	}
+	pages := make([][]types.PlaylistTrack, len(offsets))
+
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(pageConcurrency)
+	for i, off := range offsets {
+		g.Go(func() error {
+			page, err := c.GetPlaylistTracks(gctx, id, pageSize, off)
+			if err != nil {
+				return err
+			}
+			pages[i] = page.Items
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+
+	out := make([]types.PlaylistTrack, 0, total-fromOffset)
+	for _, p := range pages {
+		out = append(out, p...)
+	}
+	return out, nil
 }
 
 // clampPlaylistLimit honours the 100-per-call window /v1/playlists/{id}/

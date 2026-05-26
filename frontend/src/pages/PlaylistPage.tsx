@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, ListMusic, Play } from "lucide-react";
 import * as backend from "../lib/backend";
 import { getPlaylistCached, peekPlaylist } from "../lib/entityCache";
@@ -34,8 +34,6 @@ interface Props {
   onAddToQueue: (uri: string) => void;
 }
 
-const PAGE_SIZE = 100;
-
 export function PlaylistPage({
   id,
   currentTrackUri,
@@ -65,9 +63,9 @@ export function PlaylistPage({
   const [error, setError] = useState<string | null>(null);
 
   // Initial fetch — GetPlaylist returns metadata + inline first 100
-  // items. tracks.total tells us whether GetPlaylistTracks pagination
-  // is needed for the rest. Routed through entityCache for back-button
-  // / re-visit free of round-trip.
+  // items. tracks.total tells us whether the rest still need loading
+  // (see the GetPlaylistTracksAll effect below). Routed through
+  // entityCache for back-button / re-visit free of round-trip.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -121,32 +119,38 @@ export function PlaylistPage({
     };
   }, [id, nav]);
 
-  const loadMore = useCallback(async () => {
-    if (!playlist?.tracks) return;
-    const loaded = items.length;
-    if (loaded >= playlist.tracks.total) return;
-    if (paging) return;
-    setPaging(true);
-    try {
-      const page = await backend.GetPlaylistTracks(id, PAGE_SIZE, loaded);
-      setItems((prev) => [...prev, ...page.items]);
-    } catch (e) {
-      toast.push(formatError(e));
-    } finally {
-      setPaging(false);
-    }
-  }, [playlist?.tracks, items.length, paging, id, toast]);
-
-  // Playlists can be much longer than albums (1k+ items is common), so
-  // eagerly chain pages until done. PlaylistPage doesn't use an
-  // IntersectionObserver — pulling 100 per call is fine and keeps the
-  // UI consistent (no flickering load-more sentinel).
+  // Playlists can be much longer than albums (1k+ items is common). Pull
+  // the rest in a single backend call once the inline first page is in;
+  // the backend fetches the remaining pages concurrently. restLoadedRef
+  // gates it to one fire per id (replaces the old per-page chain).
+  const restLoadedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!playlist?.tracks) return;
-    if (items.length < playlist.tracks.total) {
-      loadMore();
+    if (restLoadedRef.current === id) return;
+    const have = playlist.tracks.items?.length ?? 0;
+    const total = playlist.tracks.total;
+    if (have >= total) {
+      restLoadedRef.current = id;
+      return;
     }
-  }, [playlist?.tracks, items.length, loadMore]);
+    restLoadedRef.current = id;
+    let cancelled = false;
+    setPaging(true);
+    backend
+      .GetPlaylistTracksAll(id, have, total)
+      .then((rest) => {
+        if (!cancelled) setItems((prev) => [...prev, ...rest]);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) toast.push(formatError(e));
+      })
+      .finally(() => {
+        if (!cancelled) setPaging(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [playlist?.tracks, id, toast]);
 
   const cover = useTrackArt(playlist?.images?.[0]?.url);
 

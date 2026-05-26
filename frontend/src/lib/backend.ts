@@ -3,7 +3,6 @@ import type {
   AccountProfile,
   Album,
   AlbumsPage,
-  AlbumTracksPage,
   Artist,
   FollowedArtistsPage,
   Lyrics,
@@ -11,7 +10,7 @@ import type {
   PlayRequest,
   Playlist,
   PlaylistsPage,
-  PlaylistTracksPage,
+  PlaylistTrack,
   Queue,
   RepeatState,
   SavedAlbumsPage,
@@ -223,26 +222,30 @@ export async function ChangePlaylistDetails(
   );
 }
 
-// Page through a playlist beyond the inline first page. Spotify caps
-// /v1/playlists/{id}/tracks at 100 items per call.
-export async function GetPlaylistTracks(
+// Fetch every remaining playlist track from `offset` up to `total` in one
+// call. The backend fetches the pages concurrently, so the frontend no
+// longer chains one page per bridge round-trip. `total` is the known
+// Playlist.Tracks.Total.
+export async function GetPlaylistTracksAll(
   id: string,
-  limit: number,
   offset: number,
-): Promise<PlaylistTracksPage> {
-  return Call.ByName(`${APP}.GetPlaylistTracks`, id, limit, offset);
+  total: number,
+): Promise<PlaylistTrack[]> {
+  return Call.ByName(`${APP}.GetPlaylistTracksAll`, id, offset, total);
 }
 
 export async function GetAlbum(id: string): Promise<Album> {
   return Call.ByName(`${APP}.GetAlbum`, id);
 }
 
-export async function GetAlbumTracks(
+// Fetch every remaining album track from `offset` to the end in one call.
+// The backend fetches the parent album once and the remaining pages
+// concurrently.
+export async function GetAlbumTracksAll(
   id: string,
-  limit: number,
   offset: number,
-): Promise<AlbumTracksPage> {
-  return Call.ByName(`${APP}.GetAlbumTracks`, id, limit, offset);
+): Promise<Track[]> {
+  return Call.ByName(`${APP}.GetAlbumTracksAll`, id, offset);
 }
 
 export async function GetArtist(id: string): Promise<Artist> {
