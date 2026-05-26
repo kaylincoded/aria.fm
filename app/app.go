@@ -1088,22 +1088,25 @@ func (a *App) GetSavedTracks(limit, offset int) (*types.SavedTracksPage, error) 
 	return a.api.GetSavedTracks(a.ctx, limit, offset)
 }
 
-// GetMyPlaylists returns one page of the user's playlists.
-func (a *App) GetMyPlaylists(limit, offset int) (*types.PlaylistsPage, error) {
-	return a.api.GetMyPlaylists(a.ctx, limit, offset)
+// GetMyPlaylistsAll returns the user's entire playlist list in one call.
+// The backend fetches the pages concurrently rather than the frontend
+// chaining one page per bridge round-trip.
+func (a *App) GetMyPlaylistsAll() ([]types.Playlist, error) {
+	return a.api.GetMyPlaylistsAll(a.ctx)
 }
 
-// GetSavedAlbums returns one page of the user's saved albums (Library
-// Albums tab).
-func (a *App) GetSavedAlbums(limit, offset int) (*types.SavedAlbumsPage, error) {
-	return a.api.GetSavedAlbums(a.ctx, limit, offset)
+// GetSavedAlbumsAll returns the user's entire saved-albums library (Library
+// Albums tab) in one call, fetched concurrently.
+func (a *App) GetSavedAlbumsAll() ([]types.Album, error) {
+	return a.api.GetSavedAlbumsAll(a.ctx)
 }
 
-// GetFollowedArtists returns one cursor-page of followed artists
-// (Library Artists tab). after is the cursor from the previous page;
-// empty for the first.
-func (a *App) GetFollowedArtists(limit int, after string) (*types.FollowedArtistsPage, error) {
-	return a.api.GetFollowedArtists(a.ctx, limit, after)
+// GetFollowedArtistsAll returns the user's entire followed-artists list
+// (Library Artists tab) in one call. /v1/me/following is cursor-paginated,
+// so the backend walks it sequentially (it can't be fanned out) — the win
+// here is collapsing N bridge round-trips into one.
+func (a *App) GetFollowedArtistsAll() ([]types.Artist, error) {
+	return a.api.GetFollowedArtistsAll(a.ctx)
 }
 
 // GetCurrentUserID returns the signed-in user's Spotify ID (cached after

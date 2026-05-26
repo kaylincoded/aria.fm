@@ -4,16 +4,13 @@ import type {
   Album,
   AlbumsPage,
   Artist,
-  FollowedArtistsPage,
   Lyrics,
   PlaybackState,
   PlayRequest,
   Playlist,
-  PlaylistsPage,
   PlaylistTrack,
   Queue,
   RepeatState,
-  SavedAlbumsPage,
   SavedTracksPage,
   SearchKind,
   SearchResults,
@@ -161,27 +158,19 @@ export async function GetSavedTracks(
   return Call.ByName(`${APP}.GetSavedTracks`, limit, offset);
 }
 
-export async function GetMyPlaylists(
-  limit: number,
-  offset: number,
-): Promise<PlaylistsPage> {
-  return Call.ByName(`${APP}.GetMyPlaylists`, limit, offset);
+// Whole-library loaders — the backend pages these concurrently (albums,
+// playlists) or walks the cursor (artists) and returns the full list in one
+// call, so the frontend no longer chains a page per bridge round-trip.
+export async function GetMyPlaylistsAll(): Promise<Playlist[]> {
+  return Call.ByName(`${APP}.GetMyPlaylistsAll`);
 }
 
-export async function GetSavedAlbums(
-  limit: number,
-  offset: number,
-): Promise<SavedAlbumsPage> {
-  return Call.ByName(`${APP}.GetSavedAlbums`, limit, offset);
+export async function GetSavedAlbumsAll(): Promise<Album[]> {
+  return Call.ByName(`${APP}.GetSavedAlbumsAll`);
 }
 
-// Followed artists are cursor-paginated: pass the prior page's `after`
-// (empty for the first). The returned page's `after` is "" when done.
-export async function GetFollowedArtists(
-  limit: number,
-  after: string,
-): Promise<FollowedArtistsPage> {
-  return Call.ByName(`${APP}.GetFollowedArtists`, limit, after);
+export async function GetFollowedArtistsAll(): Promise<Artist[]> {
+  return Call.ByName(`${APP}.GetFollowedArtistsAll`);
 }
 
 export async function GetPlaylist(id: string): Promise<Playlist> {

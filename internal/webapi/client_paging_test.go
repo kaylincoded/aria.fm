@@ -171,3 +171,94 @@ func TestGetPlaylistTracksAll_Orders(t *testing.T) {
 		t.Errorf("track pages fetched %d times, want 2", n)
 	}
 }
+
+// libraryRT fakes the offset-paged /v1/me/albums and the cursor-paged
+// /v1/me/following endpoints for the whole-library *All loaders.
+type libraryRT struct {
+	albumTotal   int
+	artistPages  int   // number of /following pages before the cursor empties
+	followingHit int32 // count of /v1/me/following requests
+}
+
+func (rt *libraryRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	q := r.URL.Query()
+	switch r.URL.Path {
+	case "/v1/me/albums":
+		off, _ := strconv.Atoi(q.Get("offset"))
+		lim, _ := strconv.Atoi(q.Get("limit"))
+		return jsonResp(savedAlbumsPageJSON(off, lim, rt.albumTotal)), nil
+	case "/v1/me/following":
+		// Cursor walk: page index encoded in `after` ("" -> page 0).
+		n := atomic.AddInt32(&rt.followingHit, 1)
+		page := int(n) - 1
+		last := page >= rt.artistPages-1
+		return jsonResp(followingPageJSON(page, last)), nil
+	default:
+		return jsonResp(`{}`), nil
+	}
+}
+
+func savedAlbumsPageJSON(off, lim, total int) string {
+	end := min(off+lim, total)
+	var b strings.Builder
+	b.WriteByte('[')
+	for i := off; i < end; i++ {
+		if i > off {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `{"added_at":"","album":{"id":"alb%d","name":"A%d","uri":"spotify:album:alb%d"}}`, i, i, i)
+	}
+	b.WriteByte(']')
+	return fmt.Sprintf(`{"total":%d,"items":%s}`, total, b.String())
+}
+
+// followingPageJSON returns one /v1/me/following page with two artists and a
+// non-empty cursor until the last page.
+func followingPageJSON(page int, last bool) string {
+	after := ""
+	if !last {
+		after = fmt.Sprintf("cur%d", page+1)
+	}
+	a0, a1 := page*2, page*2+1
+	return fmt.Sprintf(
+		`{"artists":{"total":99,"items":[{"id":"ar%d","name":"n%d"},{"id":"ar%d","name":"n%d"}],"cursors":{"after":%q}}}`,
+		a0, a0, a1, a1, after,
+	)
+}
+
+func TestGetSavedAlbumsAll_OrdersAndUnwraps(t *testing.T) {
+	rt := &libraryRT{albumTotal: 130}
+	c := newStubClient(rt)
+	got, err := c.GetSavedAlbumsAll(context.Background())
+	if err != nil {
+		t.Fatalf("GetSavedAlbumsAll: %v", err)
+	}
+	if len(got) != 130 {
+		t.Fatalf("len = %d, want 130", len(got))
+	}
+	for i, a := range got {
+		if want := fmt.Sprintf("alb%d", i); a.ID != want {
+			t.Fatalf("album[%d].ID = %q, want %q (out of order or bad unwrap)", i, a.ID, want)
+		}
+	}
+}
+
+func TestGetFollowedArtistsAll_SequentialCursorWalk(t *testing.T) {
+	rt := &libraryRT{artistPages: 3}
+	c := newStubClient(rt)
+	got, err := c.GetFollowedArtistsAll(context.Background())
+	if err != nil {
+		t.Fatalf("GetFollowedArtistsAll: %v", err)
+	}
+	if len(got) != 6 { // 3 pages * 2 artists
+		t.Fatalf("len = %d, want 6", len(got))
+	}
+	for i, a := range got {
+		if want := fmt.Sprintf("ar%d", i); a.ID != want {
+			t.Fatalf("artist[%d].ID = %q, want %q", i, a.ID, want)
+		}
+	}
+	if n := atomic.LoadInt32(&rt.followingHit); n != 3 {
+		t.Errorf("following fetched %d times, want 3 (cursor walk)", n)
+	}
+}

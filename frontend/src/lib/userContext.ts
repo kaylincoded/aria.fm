@@ -1,9 +1,11 @@
 // Session caches for the signed-in user's library state: who they are
 // (for playlist ownership), and their saved albums / followed artists /
 // playlists. Read synchronously by menu builders and the Library grids;
-// filled by background pagination that notifies after every page, so
-// views paint the first page immediately and grow as the rest streams
-// in (the same warm-and-incremental feel as the Liked Songs list).
+// filled by a single whole-library fetch per kind. The backend pages each
+// collection (concurrently for the offset-based albums/playlists, via a
+// sequential cursor walk for followed artists) and returns the full list,
+// so each kind fires exactly one notify() on completion instead of one per
+// page — the grids skeleton until the list lands, then paint once.
 //
 // Mirrors the librarySet pattern; one subscribe() drives both the open
 // context menu and the Library tabs.
@@ -30,8 +32,6 @@ function notify(): void {
     }
   }
 }
-
-const PAGE = 50;
 
 // A paginated list cache: items accumulate across pages, `loaded` flips
 // true once the last page is in. `total` is the full count from the
@@ -83,27 +83,20 @@ export function peekSavedAlbums(): ListSnapshot<Album> {
 export function ensureSavedAlbums(): void {
   if (albumsLoaded || albumsInFlight) return;
   albumsInFlight = true;
-  void (async () => {
-    try {
-      const acc: Album[] = [];
-      let offset = 0;
-      for (;;) {
-        const page = await backend.GetSavedAlbums(PAGE, offset);
-        acc.push(...page.items.map((i) => i.album));
-        offset += page.items.length;
-        albums = [...acc];
-        albumsTotal = page.total;
-        notify();
-        if (page.items.length === 0 || offset >= page.total) break;
-      }
+  backend
+    .GetSavedAlbumsAll()
+    .then((all) => {
+      albums = all;
+      albumsTotal = all.length;
       albumsLoaded = true;
       notify();
-    } catch {
+    })
+    .catch(() => {
       // leave !loaded so a later ensure retries
-    } finally {
+    })
+    .finally(() => {
       albumsInFlight = false;
-    }
-  })();
+    });
 }
 
 // ---- followed artists (cursor-paged) ----
@@ -120,27 +113,23 @@ export function peekFollowedArtists(): ListSnapshot<Artist> {
 export function ensureFollowedArtists(): void {
   if (artistsLoaded || artistsInFlight) return;
   artistsInFlight = true;
-  void (async () => {
-    try {
-      const acc: Artist[] = [];
-      let after = "";
-      for (;;) {
-        const page = await backend.GetFollowedArtists(PAGE, after);
-        acc.push(...page.items);
-        artists = [...acc];
-        artistsTotal = page.total;
-        notify();
-        if (!page.after || page.items.length === 0) break;
-        after = page.after;
-      }
+  // /v1/me/following is cursor-paginated, so the backend walks it
+  // sequentially; the frontend still gets the whole list in one call +
+  // one notify (vs the old notify-per-page).
+  backend
+    .GetFollowedArtistsAll()
+    .then((all) => {
+      artists = all;
+      artistsTotal = all.length;
       artistsLoaded = true;
       notify();
-    } catch {
+    })
+    .catch(() => {
       // retry on next ensure
-    } finally {
+    })
+    .finally(() => {
       artistsInFlight = false;
-    }
-  })();
+    });
 }
 
 // ---- playlists (offset-paged) ----
@@ -161,27 +150,20 @@ export function peekUserPlaylistsSnapshot(): ListSnapshot<Playlist> {
 export function ensureUserPlaylists(): void {
   if (playlistsLoaded || playlistsInFlight) return;
   playlistsInFlight = true;
-  void (async () => {
-    try {
-      const acc: Playlist[] = [];
-      let offset = 0;
-      for (;;) {
-        const page = await backend.GetMyPlaylists(PAGE, offset);
-        acc.push(...page.items);
-        offset += page.items.length;
-        playlists = [...acc];
-        playlistsTotal = page.total;
-        notify();
-        if (page.items.length === 0 || offset >= page.total) break;
-      }
+  backend
+    .GetMyPlaylistsAll()
+    .then((all) => {
+      playlists = all;
+      playlistsTotal = all.length;
       playlistsLoaded = true;
       notify();
-    } catch {
+    })
+    .catch(() => {
       // retry on next ensure
-    } finally {
+    })
+    .finally(() => {
       playlistsInFlight = false;
-    }
-  })();
+    });
 }
 
 // addCreatedPlaylist prepends a just-created playlist so the add-to-
