@@ -9,6 +9,7 @@ require (
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
 	github.com/wailsapp/wails/v3 v3.0.0-alpha.95
 	github.com/zalando/go-keyring v0.2.6
+	golang.org/x/sync v0.20.0
 )
 
 require (

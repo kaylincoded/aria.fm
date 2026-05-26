@@ -281,9 +281,9 @@ export function LibraryPage({
           )}
           {items.length > 0 && (
             <div className="flex flex-col gap-0.5">
-              {items.map((it, i) => (
+              {items.map((it) => (
                 <TrackRow
-                  key={`${it.track.uri}-${i}`}
+                  key={it.track.uri}
                   track={it.track}
                   isCurrent={currentTrackUri === it.track.uri}
                   isPlaying={

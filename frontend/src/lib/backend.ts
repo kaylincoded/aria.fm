@@ -3,18 +3,14 @@ import type {
   AccountProfile,
   Album,
   AlbumsPage,
-  AlbumTracksPage,
   Artist,
-  FollowedArtistsPage,
   Lyrics,
   PlaybackState,
   PlayRequest,
   Playlist,
-  PlaylistsPage,
-  PlaylistTracksPage,
+  PlaylistTrack,
   Queue,
   RepeatState,
-  SavedAlbumsPage,
   SavedTracksPage,
   SearchKind,
   SearchResults,
@@ -162,27 +158,19 @@ export async function GetSavedTracks(
   return Call.ByName(`${APP}.GetSavedTracks`, limit, offset);
 }
 
-export async function GetMyPlaylists(
-  limit: number,
-  offset: number,
-): Promise<PlaylistsPage> {
-  return Call.ByName(`${APP}.GetMyPlaylists`, limit, offset);
+// Whole-library loaders — the backend pages these concurrently (albums,
+// playlists) or walks the cursor (artists) and returns the full list in one
+// call, so the frontend no longer chains a page per bridge round-trip.
+export async function GetMyPlaylistsAll(): Promise<Playlist[]> {
+  return Call.ByName(`${APP}.GetMyPlaylistsAll`);
 }
 
-export async function GetSavedAlbums(
-  limit: number,
-  offset: number,
-): Promise<SavedAlbumsPage> {
-  return Call.ByName(`${APP}.GetSavedAlbums`, limit, offset);
+export async function GetSavedAlbumsAll(): Promise<Album[]> {
+  return Call.ByName(`${APP}.GetSavedAlbumsAll`);
 }
 
-// Followed artists are cursor-paginated: pass the prior page's `after`
-// (empty for the first). The returned page's `after` is "" when done.
-export async function GetFollowedArtists(
-  limit: number,
-  after: string,
-): Promise<FollowedArtistsPage> {
-  return Call.ByName(`${APP}.GetFollowedArtists`, limit, after);
+export async function GetFollowedArtistsAll(): Promise<Artist[]> {
+  return Call.ByName(`${APP}.GetFollowedArtistsAll`);
 }
 
 export async function GetPlaylist(id: string): Promise<Playlist> {
@@ -223,26 +211,30 @@ export async function ChangePlaylistDetails(
   );
 }
 
-// Page through a playlist beyond the inline first page. Spotify caps
-// /v1/playlists/{id}/tracks at 100 items per call.
-export async function GetPlaylistTracks(
+// Fetch every remaining playlist track from `offset` up to `total` in one
+// call. The backend fetches the pages concurrently, so the frontend no
+// longer chains one page per bridge round-trip. `total` is the known
+// Playlist.Tracks.Total.
+export async function GetPlaylistTracksAll(
   id: string,
-  limit: number,
   offset: number,
-): Promise<PlaylistTracksPage> {
-  return Call.ByName(`${APP}.GetPlaylistTracks`, id, limit, offset);
+  total: number,
+): Promise<PlaylistTrack[]> {
+  return Call.ByName(`${APP}.GetPlaylistTracksAll`, id, offset, total);
 }
 
 export async function GetAlbum(id: string): Promise<Album> {
   return Call.ByName(`${APP}.GetAlbum`, id);
 }
 
-export async function GetAlbumTracks(
+// Fetch every remaining album track from `offset` to the end in one call.
+// The backend fetches the parent album once and the remaining pages
+// concurrently.
+export async function GetAlbumTracksAll(
   id: string,
-  limit: number,
   offset: number,
-): Promise<AlbumTracksPage> {
-  return Call.ByName(`${APP}.GetAlbumTracks`, id, limit, offset);
+): Promise<Track[]> {
+  return Call.ByName(`${APP}.GetAlbumTracksAll`, id, offset);
 }
 
 export async function GetArtist(id: string): Promise<Artist> {

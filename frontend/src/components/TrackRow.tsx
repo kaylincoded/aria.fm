@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { memo, useEffect, useRef } from "react";
 import {
   ListPlus,
   Loader2,
@@ -11,6 +11,7 @@ import { LikeButton } from "./LikeButton";
 import { fmtTime } from "../lib/format";
 import { useContextMenu } from "../lib/contextMenu";
 import { warmAlbum, warmArtist } from "../lib/entityCache";
+import { observeInView } from "../lib/inView";
 import { hintAlbum, hintArtist } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
 import { buildTrackMenu } from "../lib/menus/track";
@@ -55,7 +56,13 @@ interface Props {
 
 // Reusable row for Library, Search-tracks, and Queue. Hover state reveals
 // inline actions; clicking the cover or title plays the track.
-export function TrackRow({
+//
+// Memoized (see export below): on a long list, an App-level re-render
+// (e.g. the 2s playback tick) would otherwise re-render every row. The
+// custom comparator lets only the rows whose state actually changed
+// (isCurrent/isPlaying/isPending) re-render — which is why the callback
+// props must be referentially stable at the call sites.
+function TrackRowImpl({
   track,
   isCurrent,
   isPlaying,
@@ -71,23 +78,25 @@ export function TrackRow({
   const nav = useNav();
   const ctxMenu = useContextMenu();
   const toast = useToast();
+  const rowRef = useRef<HTMLDivElement>(null);
   const images = track.album.images;
   const coverURL = images?.[images.length - 1]?.url;
   const cover = useTrackArt(coverURL);
-  // Eager prefetch on mount — any artist or album referenced from a
-  // visible row gets its full detail warmed into entityCache before the
-  // user can click. warmArtist also chains into imageCache so the hero
-  // blob exists by the time ArtistPage mounts (Track.artists carries no
-  // images field, so this is the only path that gets artist heroes
-  // cached without a direct ArtistPage visit). warmAlbum chains into
-  // the cover-variant prefetch.
-  //
-  // entityCache dedups by id, so 50 rows naming 20 unique artists +
-  // 30 unique albums = ~50 GetX calls total — paced naturally by HTTP/2
-  // multiplexing.
+  // Prefetch the row's artists + album into entityCache, but only once the
+  // row (nearly) scrolls into view — warming all 650 library rows on mount
+  // produced a burst of prefetch calls for rows the user never reaches.
+  // warmArtist also chains into imageCache so the hero blob exists by the
+  // time ArtistPage mounts (Track.artists carries no images field, so this
+  // is the only path that caches artist heroes without a direct visit);
+  // warmAlbum chains into the cover-variant prefetch. entityCache dedups by
+  // id, so overlapping artists/albums across rows collapse to one GetX each.
   useEffect(() => {
-    warmAlbum(track.album.id);
-    for (const a of track.artists) warmArtist(a.id);
+    const el = rowRef.current;
+    if (!el) return;
+    return observeInView(el, () => {
+      warmAlbum(track.album.id);
+      for (const a of track.artists) warmArtist(a.id);
+    });
   }, [track.album.id, track.artists]);
 
   const size = dense ? "w-9 h-9" : "w-10 h-10";
@@ -147,6 +156,7 @@ export function TrackRow({
 
   return (
     <div
+      ref={rowRef}
       className={`group flex items-center gap-3 px-2 py-1.5 rounded hover:bg-secondary/60 ${
         isCurrent ? "bg-secondary/40" : ""
       } ${onPlay || onTogglePlayback ? "cursor-pointer" : ""}`}
@@ -250,3 +260,23 @@ export function TrackRow({
     </div>
   );
 }
+
+// track is compared by reference: list state holds stable Track refs across
+// parent re-renders, so an unchanged row's track object is identical. The
+// callback props are compared by reference too — call sites must pass
+// stable handlers (useCallback) for the memo to actually bail.
+export const TrackRow = memo(TrackRowImpl, (a, b) => {
+  return (
+    a.track === b.track &&
+    a.isCurrent === b.isCurrent &&
+    a.isPlaying === b.isPlaying &&
+    a.isPending === b.isPending &&
+    a.dense === b.dense &&
+    a.trackNumber === b.trackNumber &&
+    a.hideArtists === b.hideArtists &&
+    a.hideAlbum === b.hideAlbum &&
+    a.onPlay === b.onPlay &&
+    a.onTogglePlayback === b.onTogglePlayback &&
+    a.onAddToQueue === b.onAddToQueue
+  );
+});

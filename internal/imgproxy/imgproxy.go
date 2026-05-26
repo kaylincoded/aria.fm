@@ -1,0 +1,189 @@
+// Package imgproxy is a Wails v3 ServeHTTP service that serves Spotify cover
+// art from a same-origin route, backed by an on-disk cache. The frontend
+// points <img src> at "/img?u=<cdn-url>" instead of fetching the bytes into
+// a blob + IndexedDB on the JS side — the WebView's native image pipeline
+// and HTTP cache do the work, and the Go disk cache backs cold starts.
+//
+// Safety net: any URL the proxy won't or can't serve (disallowed host, fetch
+// failure) is answered with a 302 redirect to the original CDN URL, so the
+// WebView loads it directly. Worst case the proxy is a no-op — it never makes
+// an image fail that would otherwise have loaded.
+package imgproxy
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"golang.org/x/sync/singleflight"
+)
+
+// Route is the asset-server path this service mounts at. The frontend builds
+// "<Route>?u=<encoded cdn url>"; keep it in sync with the ROUTE constant in
+// frontend/src/lib/imageCache.ts.
+const Route = "/img"
+
+// maxImageBytes caps a single fetched image. Cover art is tens of KB; this
+// is a generous ceiling that also bounds the damage from a misbehaving host.
+const maxImageBytes = 8 << 20 // 8 MiB
+
+// allowedHostSuffixes restricts which hosts the proxy will actually fetch
+// (an open proxy would be an SSRF hole). Spotify serves cover art from
+// *.scdn.co and *.spotifycdn.com. Anything else is redirected to load
+// directly in the WebView instead.
+var allowedHostSuffixes = []string{".scdn.co", ".spotifycdn.com"}
+
+// Service is the image proxy. Construct with New and register via
+// application.NewServiceWithOptions(svc, application.ServiceOptions{Route: imgproxy.Route}).
+type Service struct {
+	dir  string // disk cache dir; "" disables disk caching (still proxies)
+	http *http.Client
+	sf   singleflight.Group
+}
+
+// New creates the service rooted at cacheRoot (the same root librespot's
+// cache uses). Images are cached under cacheRoot/images. An empty cacheRoot
+// disables the disk cache; the proxy still works (every request fetches).
+func New(cacheRoot string) *Service {
+	dir := ""
+	if cacheRoot != "" {
+		dir = filepath.Join(cacheRoot, "images")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			log.Printf("imgproxy: mkdir %q: %v — running without disk cache", dir, err)
+			dir = ""
+		}
+	}
+	return &Service{
+		dir:  dir,
+		http: &http.Client{Timeout: 15 * time.Second},
+	}
+}
+
+// ServiceName is used by Wails for logging/debugging.
+func (s *Service) ServiceName() string { return "imgproxy" }
+
+func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	raw := r.URL.Query().Get("u")
+	if raw == "" {
+		http.Error(w, "missing u parameter", http.StatusBadRequest)
+		return
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		http.Error(w, "invalid url", http.StatusBadRequest)
+		return
+	}
+	if !hostAllowed(u.Host) {
+		// Not a Spotify CDN host — don't proxy it; let the WebView load it
+		// directly. (Covers e.g. profile avatars hosted off-Spotify.)
+		http.Redirect(w, r, raw, http.StatusFound)
+		return
+	}
+
+	data, ctype, err := s.fetch(r.Context(), raw)
+	if err != nil {
+		// Proxy/cache miss couldn't be served — fall back to a direct load
+		// so the image still appears. Never worse than not having a proxy.
+		log.Printf("imgproxy: %s: %v — redirecting to direct load", raw, err)
+		http.Redirect(w, r, raw, http.StatusFound)
+		return
+	}
+	if ctype == "" {
+		ctype = "image/jpeg"
+	}
+	w.Header().Set("Content-Type", ctype)
+	// Cover art is immutable per URL, so let the WebView cache it for a long
+	// time — a repeat render then never re-hits this handler. The disk cache
+	// backs the case where the WebView cache misses or ignores this header.
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(data)))
+	_, _ = w.Write(data)
+}
+
+func hostAllowed(host string) bool {
+	host = strings.ToLower(host)
+	if i := strings.IndexByte(host, ':'); i >= 0 {
+		host = host[:i] // strip any port
+	}
+	for _, suf := range allowedHostSuffixes {
+		if strings.HasSuffix(host, suf) {
+			return true
+		}
+	}
+	return false
+}
+
+type fetched struct {
+	data  []byte
+	ctype string
+}
+
+// fetch returns the image bytes for raw — from the disk cache if present,
+// otherwise from the CDN (writing through to disk). Concurrent requests for
+// the same url are collapsed into one download via singleflight.
+func (s *Service) fetch(ctx context.Context, raw string) ([]byte, string, error) {
+	name := hashName(raw)
+	var dataPath, ctypePath string
+	if s.dir != "" {
+		dataPath = filepath.Join(s.dir, name)
+		ctypePath = dataPath + ".ct"
+		if b, err := os.ReadFile(dataPath); err == nil {
+			ct, _ := os.ReadFile(ctypePath)
+			return b, string(ct), nil
+		}
+	}
+
+	v, err, _ := s.sf.Do(raw, func() (any, error) {
+		return s.download(ctx, raw, dataPath, ctypePath)
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	res := v.(*fetched)
+	return res.data, res.ctype, nil
+}
+
+func (s *Service) download(ctx context.Context, raw, dataPath, ctypePath string) (*fetched, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("upstream status %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes))
+	if err != nil {
+		return nil, err
+	}
+	ctype := resp.Header.Get("Content-Type")
+
+	// Best-effort write-through; a failed cache write doesn't fail the
+	// request (the bytes are already in hand).
+	if dataPath != "" {
+		if err := os.WriteFile(dataPath, data, 0o644); err != nil {
+			log.Printf("imgproxy: cache write %q: %v", dataPath, err)
+		} else {
+			_ = os.WriteFile(ctypePath, []byte(ctype), 0o644)
+		}
+	}
+	return &fetched{data: data, ctype: ctype}, nil
+}
+
+func hashName(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}

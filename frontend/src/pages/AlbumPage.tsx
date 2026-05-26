@@ -24,8 +24,6 @@ interface Props {
   onAddToQueue: (uri: string) => void;
 }
 
-const PAGE_SIZE = 50;
-
 export function AlbumPage({
   id,
   currentTrackUri,
@@ -89,31 +87,38 @@ export function AlbumPage({
     };
   }, [id]);
 
-  const loadMore = useCallback(async () => {
-    if (!album?.tracks) return;
-    const loaded = tracks.length;
-    if (loaded >= album.tracks.total) return;
-    if (paging) return;
-    setPaging(true);
-    try {
-      const page = await backend.GetAlbumTracks(id, PAGE_SIZE, loaded);
-      setTracks((prev) => [...prev, ...page.items]);
-    } catch (e) {
-      toast.push(formatError(e));
-    } finally {
-      setPaging(false);
-    }
-  }, [album?.tracks, tracks.length, paging, id, toast]);
-
-  // For albums >50 tracks (rare — usually compilations/box sets), fetch
-  // the rest eagerly once the first page is in. Album lists are short
-  // enough not to need an IntersectionObserver scroll-trigger.
+  // For albums >50 tracks (rare — usually compilations/box sets), pull the
+  // rest in a single backend call once the inline first page is in. The
+  // backend fetches the remaining pages concurrently, so this fires once
+  // per album instead of the old per-page cascade. restLoadedRef gates it
+  // to a single fire per id.
+  const restLoadedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!album?.tracks) return;
-    if (tracks.length < album.tracks.total) {
-      loadMore();
+    if (restLoadedRef.current === id) return;
+    const have = album.tracks.items?.length ?? 0;
+    if (have >= album.tracks.total) {
+      restLoadedRef.current = id;
+      return;
     }
-  }, [album?.tracks, tracks.length, loadMore]);
+    restLoadedRef.current = id;
+    let cancelled = false;
+    setPaging(true);
+    backend
+      .GetAlbumTracksAll(id, have)
+      .then((rest) => {
+        if (!cancelled) setTracks((prev) => [...prev, ...rest]);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) toast.push(formatError(e));
+      })
+      .finally(() => {
+        if (!cancelled) setPaging(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [album?.tracks, id, toast]);
 
   // Reset the scroll gate whenever the album changes so a fresh visit
   // re-targets the current track.
@@ -132,6 +137,15 @@ export function AlbumPage({
     didScrollRef.current = true;
     el.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [tracks, currentTrackUri]);
+
+  // Stable per-album play handler so the memoized TrackRows below don't all
+  // re-render on each playback tick. TrackRow invokes it with the row's uri.
+  const playInAlbum = useCallback(
+    (uri: string) => {
+      if (album) onPlayInContext(album.uri, uri);
+    },
+    [album, onPlayInContext],
+  );
 
   const cover = useTrackArt(album?.images?.[0]?.url);
 
@@ -239,7 +253,7 @@ export function AlbumPage({
         {tracks.length === 0 && loading && <SkeletonRows count={8} />}
         {tracks.map((t, i) => (
           <div
-            key={`${t.uri}-${i}`}
+            key={t.id || t.uri}
             ref={t.uri === currentTrackUri ? currentRowRef : undefined}
           >
             <TrackRow
@@ -250,7 +264,7 @@ export function AlbumPage({
               isCurrent={currentTrackUri === t.uri}
               isPlaying={currentTrackUri === t.uri && !!isCurrentTrackPlaying}
               isPending={pendingPlayUri === t.uri}
-              onPlay={() => onPlayInContext(album.uri, t.uri)}
+              onPlay={playInAlbum}
               onTogglePlayback={onTogglePlayback}
               onAddToQueue={onAddToQueue}
             />

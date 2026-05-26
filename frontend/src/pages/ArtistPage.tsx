@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Play } from "lucide-react";
 import * as backend from "../lib/backend";
 import {
@@ -130,15 +130,24 @@ export function ArtistPage({
   }
 
   const followerCount = artist.followers?.total ?? 0;
-  const topTracksToShow = showAllTopTracks
-    ? topTracks
-    : topTracks.slice(0, TOP_TRACKS_VISIBLE);
+  // Memoized so a playback tick re-render doesn't allocate new arrays — which
+  // would re-render the memoized top-track TrackRows for no reason.
+  const topTracksToShow = useMemo(
+    () =>
+      showAllTopTracks ? topTracks : topTracks.slice(0, TOP_TRACKS_VISIBLE),
+    [showAllTopTracks, topTracks],
+  );
+  const topTrackUris = useMemo(() => topTracks.map((t) => t.uri), [topTracks]);
   const groups = groupAlbums(albums);
-  const topTrackUris = topTracks.map((t) => t.uri);
   const playTopTracks = () => {
     if (topTrackUris.length === 0) return;
     onPlayTrackList(topTrackUris);
   };
+  // Stable per-artist top-track play handler for the memoized TrackRows.
+  const playTopTrack = useCallback(
+    (uri: string) => onPlayTrackList(topTrackUris, uri),
+    [onPlayTrackList, topTrackUris],
+  );
 
   return (
     <div>
@@ -233,7 +242,7 @@ export function ArtistPage({
                     currentTrackUri === t.uri && !!isCurrentTrackPlaying
                   }
                   isPending={pendingPlayUri === t.uri}
-                  onPlay={() => onPlayTrackList(topTrackUris, t.uri)}
+                  onPlay={playTopTrack}
                   onTogglePlayback={onTogglePlayback}
                   onAddToQueue={onAddToQueue}
                 />

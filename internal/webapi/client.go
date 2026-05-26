@@ -20,7 +20,15 @@ import (
 	"time"
 
 	"aria.fm/pkg/types"
+
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
 )
+
+// pageConcurrency bounds how many track pages a *All call fetches at once.
+// Kept low so a long album/playlist doesn't burst past Spotify's per-app
+// rate limit; 4 in-flight pages is plenty to hide latency on a desktop.
+const pageConcurrency = 4
 
 const baseURL = "https://api.spotify.com"
 
@@ -53,6 +61,12 @@ func (e *APIError) Error() string {
 type Client struct {
 	tokens TokenSource
 	http   *http.Client
+
+	// albumSF collapses concurrent GetAlbum fetches for the same id into
+	// one in-flight request. The eager warm-queue and an album-detail
+	// open frequently race for the same album; without this each would
+	// issue its own /v1/albums/{id} call.
+	albumSF singleflight.Group
 }
 
 func New(tokens TokenSource) *Client {
@@ -60,6 +74,65 @@ func New(tokens TokenSource) *Client {
 		tokens: tokens,
 		http:   &http.Client{Timeout: 15 * time.Second},
 	}
+}
+
+// getAlbumDedup fetches an album through albumSF so concurrent callers for
+// the same id share one HTTP round-trip. The returned *Album is treated as
+// read-only by callers (the *All paths only read its header to hydrate
+// freshly-fetched child pages), so sharing the pointer is safe.
+func (c *Client) getAlbumDedup(ctx context.Context, id string) (*types.Album, error) {
+	v, err, _ := c.albumSF.Do(id, func() (any, error) {
+		return c.GetAlbum(ctx, id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.(*types.Album), nil
+}
+
+// collectPaged fetches the offset-based pages [fromOffset, total) concurrently
+// (bounded by pageConcurrency) via fetchPage and returns their items
+// assembled in offset order. fetchPage receives a page offset and returns
+// that page's items. Returns nil when nothing remains. Shared by every
+// offset-paged *All method so the fan-out/ordering invariant lives once.
+//
+// Cursor-paginated endpoints (e.g. followed artists) can't use this — the
+// next page's cursor is only known after the previous page returns.
+func collectPaged[T any](ctx context.Context, fromOffset, total, pageSize int, fetchPage func(ctx context.Context, offset int) ([]T, error)) ([]T, error) {
+	if fromOffset < 0 {
+		fromOffset = 0
+	}
+	if fromOffset >= total {
+		return nil, nil
+	}
+
+	var offsets []int
+	for off := fromOffset; off < total; off += pageSize {
+		offsets = append(offsets, off)
+	}
+	pages := make([][]T, len(offsets))
+
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(pageConcurrency)
+	for i, off := range offsets {
+		g.Go(func() error {
+			items, err := fetchPage(gctx, off)
+			if err != nil {
+				return err
+			}
+			pages[i] = items
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+
+	out := make([]T, 0, total-fromOffset)
+	for _, p := range pages {
+		out = append(out, p...)
+	}
+	return out, nil
 }
 
 // CurrentUser is the trimmed /v1/me response. ID anchors the per-user
@@ -127,6 +200,31 @@ func (c *Client) GetAlbumTracks(ctx context.Context, id string, parent *types.Al
 		hydrateAlbumTracks(page.Items, parent)
 	}
 	return &page, nil
+}
+
+// GetAlbumTracksAll returns every album track from fromOffset to the end in
+// one call. The parent album is fetched exactly once (deduped via albumSF)
+// and the remaining pages are fetched concurrently, bounded by
+// pageConcurrency. This replaces the old caller-driven loop that re-fetched
+// the whole album header on every page (the GetAlbumTracks N+1) and paged
+// serially across the Wails bridge. Returns nil when nothing remains.
+func (c *Client) GetAlbumTracksAll(ctx context.Context, id string, fromOffset int) ([]types.Track, error) {
+	parent, err := c.getAlbumDedup(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	total := 0
+	if parent.Tracks != nil {
+		total = parent.Tracks.Total
+	}
+	const pageSize = 50
+	return collectPaged(ctx, fromOffset, total, pageSize, func(ctx context.Context, off int) ([]types.Track, error) {
+		page, err := c.GetAlbumTracks(ctx, id, parent, pageSize, off)
+		if err != nil {
+			return nil, err
+		}
+		return page.Items, nil
+	})
 }
 
 // GetArtist returns the full /v1/artists/{id} projection (images,
@@ -501,6 +599,85 @@ func (c *Client) GetMyPlaylists(ctx context.Context, limit, offset int) (*types.
 	return &p, nil
 }
 
+// libraryPageSize is the per-call window for the offset-paged library
+// collections (/v1/me/albums and /v1/me/playlists both cap at 50).
+const libraryPageSize = 50
+
+// GetSavedAlbumsAll returns the user's entire saved-albums library in one
+// call, unwrapped to []Album. The first page is fetched to learn the total,
+// then the remaining pages are fetched concurrently and assembled in order.
+// Replaces the frontend's serial page-accumulate-and-notify loop.
+func (c *Client) GetSavedAlbumsAll(ctx context.Context) ([]types.Album, error) {
+	first, err := c.GetSavedAlbums(ctx, libraryPageSize, 0)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]types.Album, 0, first.Total)
+	for _, it := range first.Items {
+		out = append(out, it.Album)
+	}
+	rest, err := collectPaged(ctx, libraryPageSize, first.Total, libraryPageSize,
+		func(ctx context.Context, off int) ([]types.Album, error) {
+			p, err := c.GetSavedAlbums(ctx, libraryPageSize, off)
+			if err != nil {
+				return nil, err
+			}
+			albums := make([]types.Album, len(p.Items))
+			for i, it := range p.Items {
+				albums[i] = it.Album
+			}
+			return albums, nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	return append(out, rest...), nil
+}
+
+// GetMyPlaylistsAll returns the user's entire playlist list in one call,
+// first page then remaining pages concurrently, assembled in order.
+func (c *Client) GetMyPlaylistsAll(ctx context.Context) ([]types.Playlist, error) {
+	first, err := c.GetMyPlaylists(ctx, libraryPageSize, 0)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]types.Playlist, 0, first.Total)
+	out = append(out, first.Items...)
+	rest, err := collectPaged(ctx, libraryPageSize, first.Total, libraryPageSize,
+		func(ctx context.Context, off int) ([]types.Playlist, error) {
+			p, err := c.GetMyPlaylists(ctx, libraryPageSize, off)
+			if err != nil {
+				return nil, err
+			}
+			return p.Items, nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	return append(out, rest...), nil
+}
+
+// GetFollowedArtistsAll returns the user's entire followed-artists list in
+// one call. /v1/me/following is CURSOR-paginated (each page's `after` token
+// is only known once the prior page returns), so unlike the offset-paged
+// collections this walks sequentially — it cannot be fanned out.
+func (c *Client) GetFollowedArtistsAll(ctx context.Context) ([]types.Artist, error) {
+	var out []types.Artist
+	after := ""
+	for {
+		page, err := c.GetFollowedArtists(ctx, libraryPageSize, after)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page.Items...)
+		if page.After == "" || len(page.Items) == 0 {
+			break
+		}
+		after = page.After
+	}
+	return out, nil
+}
+
 // GetPlaylist returns full playlist metadata + the first page of tracks
 // (Spotify inlines up to ~100). Playlist.Tracks.Total tells the caller
 // whether GetPlaylistTracks pagination is needed for the rest.
@@ -526,6 +703,22 @@ func (c *Client) GetPlaylistTracks(ctx context.Context, id string, limit, offset
 		return nil, err
 	}
 	return &page, nil
+}
+
+// GetPlaylistTracksAll returns every playlist track from fromOffset up to
+// total in one call, fetching the remaining pages concurrently (bounded by
+// pageConcurrency) instead of the caller chaining one page at a time across
+// the bridge. total is the caller's known Playlist.Tracks.Total. Returns
+// nil when nothing remains.
+func (c *Client) GetPlaylistTracksAll(ctx context.Context, id string, fromOffset, total int) ([]types.PlaylistTrack, error) {
+	const pageSize = 100 // /v1/playlists/{id}/tracks caps at 100 per call.
+	return collectPaged(ctx, fromOffset, total, pageSize, func(ctx context.Context, off int) ([]types.PlaylistTrack, error) {
+		page, err := c.GetPlaylistTracks(ctx, id, pageSize, off)
+		if err != nil {
+			return nil, err
+		}
+		return page.Items, nil
+	})
 }
 
 // clampPlaylistLimit honours the 100-per-call window /v1/playlists/{id}/

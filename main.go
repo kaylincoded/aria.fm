@@ -9,6 +9,7 @@ import (
 	"aria.fm/internal/audio"
 	"aria.fm/internal/auth"
 	"aria.fm/internal/cache"
+	"aria.fm/internal/imgproxy"
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/webapi"
@@ -92,6 +93,14 @@ func main() {
 	appInstance := app.New(wailsApp, mainWindow, authMgr, apiClient, lrs, audioPlayer, cacheRoot, settingsStore)
 
 	wailsApp.RegisterService(application.NewService(appInstance))
+
+	// Image proxy: serves Spotify cover art from a same-origin route backed
+	// by an on-disk cache (cacheRoot/images). The frontend points <img src>
+	// at imgproxy.Route instead of fetching bytes into blobs + IndexedDB.
+	wailsApp.RegisterService(application.NewServiceWithOptions(
+		imgproxy.New(cacheRoot),
+		application.ServiceOptions{Route: imgproxy.Route},
+	))
 
 	wailsApp.OnShutdown(func() {
 		appInstance.Shutdown()
