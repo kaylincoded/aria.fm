@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, ListMusic, Play } from "lucide-react";
 import * as backend from "../lib/backend";
 import { getPlaylistCached, peekPlaylist } from "../lib/entityCache";
@@ -175,6 +175,15 @@ export function PlaylistPage({
     0,
   );
 
+  // Stable per-playlist play handler so the memoized TrackRows don't all
+  // re-render on each playback tick. TrackRow invokes it with the row's uri.
+  const playInPlaylist = useCallback(
+    (uri: string) => {
+      if (playlist) onPlayInContext(playlist.uri, uri);
+    },
+    [playlist, onPlayInContext],
+  );
+
   if (!playlist) {
     if (loading) {
       return (
@@ -269,6 +278,8 @@ export function PlaylistPage({
         {visible.length === 0 && loading && <SkeletonRows count={8} />}
         {visible.map((it, i) => (
           <TrackRow
+            // Playlists may legitimately contain the same track twice, so
+            // the position index stays in the key for uniqueness.
             key={`${it.track.uri}-${i}`}
             track={it.track}
             isCurrent={currentTrackUri === it.track.uri}
@@ -276,7 +287,7 @@ export function PlaylistPage({
               currentTrackUri === it.track.uri && !!isCurrentTrackPlaying
             }
             isPending={pendingPlayUri === it.track.uri}
-            onPlay={() => onPlayInContext(playlist.uri, it.track.uri)}
+            onPlay={playInPlaylist}
             onTogglePlayback={onTogglePlayback}
             onAddToQueue={onAddToQueue}
           />

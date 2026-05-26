@@ -185,9 +185,9 @@ function SearchTab({
     if (tracks.length === 0) return <NoResults kind="tracks" query={query} />;
     return (
       <div className="flex flex-col gap-0.5">
-        {tracks.map((t, i) => (
+        {tracks.map((t) => (
           <TrackRow
-            key={`${t.uri}-${i}`}
+            key={t.id || t.uri}
             track={t}
             isCurrent={currentTrackUri === t.uri}
             isPlaying={currentTrackUri === t.uri && !!isCurrentTrackPlaying}

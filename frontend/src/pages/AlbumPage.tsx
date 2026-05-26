@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Play } from "lucide-react";
 import * as backend from "../lib/backend";
 import { useContextMenu } from "../lib/contextMenu";
@@ -138,6 +138,15 @@ export function AlbumPage({
     el.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [tracks, currentTrackUri]);
 
+  // Stable per-album play handler so the memoized TrackRows below don't all
+  // re-render on each playback tick. TrackRow invokes it with the row's uri.
+  const playInAlbum = useCallback(
+    (uri: string) => {
+      if (album) onPlayInContext(album.uri, uri);
+    },
+    [album, onPlayInContext],
+  );
+
   const cover = useTrackArt(album?.images?.[0]?.url);
 
   // Only show full skeleton when we have zero data — hint cache or
@@ -244,7 +253,7 @@ export function AlbumPage({
         {tracks.length === 0 && loading && <SkeletonRows count={8} />}
         {tracks.map((t, i) => (
           <div
-            key={`${t.uri}-${i}`}
+            key={t.id || t.uri}
             ref={t.uri === currentTrackUri ? currentRowRef : undefined}
           >
             <TrackRow
@@ -255,7 +264,7 @@ export function AlbumPage({
               isCurrent={currentTrackUri === t.uri}
               isPlaying={currentTrackUri === t.uri && !!isCurrentTrackPlaying}
               isPending={pendingPlayUri === t.uri}
-              onPlay={() => onPlayInContext(album.uri, t.uri)}
+              onPlay={playInAlbum}
               onTogglePlayback={onTogglePlayback}
               onAddToQueue={onAddToQueue}
             />

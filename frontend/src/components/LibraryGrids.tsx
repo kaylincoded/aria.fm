@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Disc3, ListMusic, Mic2 } from "lucide-react";
 import { useContextMenu } from "../lib/contextMenu";
 import { hintAlbum, hintArtist, hintPlaylist } from "../lib/hints";
@@ -24,13 +24,16 @@ import { SkeletonGrid } from "./Skeleton";
 import { useToast } from "./Toast";
 
 // The Library Albums / Artists / Playlists tabs. All three read from the
-// userContext caches, which load page-by-page and notify as they go — so
-// the grid paints the first page immediately and grows incrementally,
-// and re-opening a tab is instant (the list is already cached). The
-// caches are warmed on Library mount, so by the time a tab is clicked
-// the data is usually already there.
+// userContext caches (one whole-library fetch per kind, one notify on
+// completion); re-opening a tab is instant since the list is already
+// cached, and the caches are warmed on Library mount.
+//
+// memo()'d because they take no props: LibraryPage re-renders on every
+// playback tick, and without memo each tick would re-render the whole grid
+// (and recreate every card's onClick/onContextMenu closure). With memo they
+// only re-render when their own subscribe() fires (the library changed).
 
-export function LibraryAlbums() {
+export const LibraryAlbums = memo(function LibraryAlbums() {
   const nav = useNav();
   const toast = useToast();
   const ctxMenu = useContextMenu();
@@ -75,9 +78,9 @@ export function LibraryAlbums() {
       ))}
     </Grid>
   );
-}
+});
 
-export function LibraryArtists() {
+export const LibraryArtists = memo(function LibraryArtists() {
   const nav = useNav();
   const toast = useToast();
   const ctxMenu = useContextMenu();
@@ -119,9 +122,9 @@ export function LibraryArtists() {
       ))}
     </Grid>
   );
-}
+});
 
-export function LibraryPlaylists() {
+export const LibraryPlaylists = memo(function LibraryPlaylists() {
   const nav = useNav();
   const toast = useToast();
   const ctxMenu = useContextMenu();
@@ -170,4 +173,4 @@ export function LibraryPlaylists() {
       ))}
     </Grid>
   );
-}
+});

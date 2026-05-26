@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { LogIn, Music } from "lucide-react";
 import * as backend from "./lib/backend";
@@ -157,23 +157,30 @@ function AppContent({
     }
   };
 
-  const runQuiet = async (fn: () => Promise<void>) => {
-    try {
-      await fn();
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      // Spotify returns 403 "Restriction violated" when transport commands
-      // race with state (e.g., Pause while already paused, or rapid
-      // toggle clicks). The next emitLoop tick reconciles the UI —
-      // suppress the toast.
-      if (msg.includes("403") && msg.includes("Restriction violated")) return;
-      // Session unhealthy: the banner already tells the user the device
-      // isn't reachable. Transport errors during that window are noise.
-      const sess = sessionRef.current?.state;
-      if (sess === "reconnecting" || sess === "disconnected") return;
-      toast.push(formatError(e));
-    }
-  };
+  // Stable across renders (toast is a memoized context value, sessionRef is
+  // a ref) so the transport/play handlers below — passed down to memoized
+  // TrackRows — keep stable identities and don't re-render every row on
+  // each playback tick.
+  const runQuiet = useCallback(
+    async (fn: () => Promise<void>) => {
+      try {
+        await fn();
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        // Spotify returns 403 "Restriction violated" when transport commands
+        // race with state (e.g., Pause while already paused, or rapid
+        // toggle clicks). The next emitLoop tick reconciles the UI —
+        // suppress the toast.
+        if (msg.includes("403") && msg.includes("Restriction violated")) return;
+        // Session unhealthy: the banner already tells the user the device
+        // isn't reachable. Transport errors during that window are noise.
+        const sess = sessionRef.current?.state;
+        if (sess === "reconnecting" || sess === "disconnected") return;
+        toast.push(formatError(e));
+      }
+    },
+    [toast],
+  );
 
   const handleSignIn = () =>
     run(async () => {
@@ -196,11 +203,12 @@ function AppContent({
   // Transport actions optimistically mutate local playback state so the UI
   // flips instantly. The next playback:state emit (≤2s) reconciles, and
   // runQuiet surfaces any backend error.
-  const handleTogglePlayback = () => {
-    const wasPlaying = playback?.is_playing ?? false;
+  const handleTogglePlayback = useCallback(() => {
+    // Read latest playback via ref so this stays stable across ticks.
+    const wasPlaying = playbackRef.current?.is_playing ?? false;
     setPlayback((p) => (p ? { ...p, is_playing: !wasPlaying } : p));
     runQuiet(() => (wasPlaying ? backend.Pause() : backend.Resume()));
-  };
+  }, [runQuiet]);
 
   const handlePrev = () => runQuiet(() => backend.Previous());
   const handleNext = () => runQuiet(() => backend.Next());
@@ -252,50 +260,67 @@ function AppContent({
   // Reading from playbackRef (kept in sync above) so we get the latest
   // value even when this helper is called inside a closure with stale
   // playback prop bindings.
-  const markPending = (uri: string) => {
+  const markPending = useCallback((uri: string) => {
     pendingSnapshotRef.current = playbackRef.current?.item?.uri ?? null;
     setPendingPlayUri(uri);
-  };
+  }, []);
 
   // Each play helper sets pendingPlayUri to the surface the user just
   // clicked. For context plays without a track offset (e.g. album/
   // playlist Play button) we use the context URI as the key so that
   // header-level button can render its own spinner; track-row clicks
   // use the specific track URI.
-  const handlePlayTrack = (uri: string) => {
-    markPending(uri);
-    return runQuiet(() => backend.Play({ uris: [uri] }));
-  };
+  const handlePlayTrack = useCallback(
+    (uri: string) => {
+      markPending(uri);
+      return runQuiet(() => backend.Play({ uris: [uri] }));
+    },
+    [markPending, runQuiet],
+  );
   // Library plays use the Liked Songs context so Next/Previous auto-advance
   // through the user's library after the clicked track finishes. Search
   // results stay on the single-URI path — no context to advance through.
-  const handlePlayFromLibrary = (uri: string) => {
-    markPending(uri);
-    return runQuiet(() => backend.PlayFromLibrary(uri));
-  };
+  const handlePlayFromLibrary = useCallback(
+    (uri: string) => {
+      markPending(uri);
+      return runQuiet(() => backend.PlayFromLibrary(uri));
+    },
+    [markPending, runQuiet],
+  );
   // Shuffle the whole Liked Songs collection. No single URI to mark
   // pending; the Library button owns its own spinner via the awaited
   // promise.
-  const handleShuffleLibrary = () => runQuiet(() => backend.ShuffleLibrary());
+  const handleShuffleLibrary = useCallback(
+    () => runQuiet(() => backend.ShuffleLibrary()),
+    [runQuiet],
+  );
   // Used by detail pages where row click should start at THIS track but
   // keep the album/playlist context so Next advances through it.
-  const handlePlayInContext = (contextUri: string, trackUri?: string) => {
-    markPending(trackUri ?? contextUri);
-    return runQuiet(() =>
-      backend.Play({ context_uri: contextUri, offset_uri: trackUri }),
-    );
-  };
+  const handlePlayInContext = useCallback(
+    (contextUri: string, trackUri?: string) => {
+      markPending(trackUri ?? contextUri);
+      return runQuiet(() =>
+        backend.Play({ context_uri: contextUri, offset_uri: trackUri }),
+      );
+    },
+    [markPending, runQuiet],
+  );
   // For finite track lists with no natural context URI — e.g. an artist's
   // top tracks, which span multiple albums. Spotify treats the URI list
   // as the playback context so Next advances through the rest. Without
   // this, clicking a single top-track sends only that one URI; the track
   // ends with no successor and Spotify enters a stuck state.
-  const handlePlayTrackList = (uris: string[], offsetUri?: string) => {
-    markPending(offsetUri ?? uris[0]);
-    return runQuiet(() => backend.Play({ uris, offset_uri: offsetUri }));
-  };
-  const handleAddToQueue = (uri: string) =>
-    runQuiet(() => backend.AddToQueue(uri));
+  const handlePlayTrackList = useCallback(
+    (uris: string[], offsetUri?: string) => {
+      markPending(offsetUri ?? uris[0]);
+      return runQuiet(() => backend.Play({ uris, offset_uri: offsetUri }));
+    },
+    [markPending, runQuiet],
+  );
+  const handleAddToQueue = useCallback(
+    (uri: string) => runQuiet(() => backend.AddToQueue(uri)),
+    [runQuiet],
+  );
 
   // Keyboard shortcuts. Reads latest playback / nav state via ref so the
   // listener doesn't need to re-bind on every progress tick or nav push.
