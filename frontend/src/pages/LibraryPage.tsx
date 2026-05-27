@@ -45,6 +45,11 @@ interface Props {
   // to refetch the top of the list and pick up tracks the user has
   // saved since they last visited.
   visible: boolean;
+  // Current session lifecycle state. The initial library fetch can race
+  // session bring-up at cold start (the web API token isn't ready yet) and
+  // fail; when the session reaches "connected" we retry a failed initial
+  // load so the list recovers without a restart.
+  sessionState: string;
   currentTrackUri?: string;
   isCurrentTrackPlaying?: boolean;
   pendingPlayUri?: string | null;
@@ -61,6 +66,7 @@ const PAGE_SIZE = 50;
 export function LibraryPage({
   scrollRoot,
   visible,
+  sessionState,
   currentTrackUri,
   isCurrentTrackPlaying,
   pendingPlayUri,
@@ -79,6 +85,12 @@ export function LibraryPage({
   useEffect(() => subscribeUser(() => forceCount((n) => n + 1)), []);
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  // True when the most recent fetch errored. Distinguishes a genuinely
+  // empty library (show the empty state) from a load that failed (show a
+  // retry affordance + auto-recover) — without it, a cold-start fetch
+  // failure left "No saved tracks yet" stuck until the app was restarted.
+  const [failed, setFailed] = useState(false);
+  const failedRef = useRef(false);
   const toast = useToast();
 
   // Refs let loadMore stay stable across renders (no items.length in deps,
@@ -114,8 +126,15 @@ export function LibraryPage({
         page.items.map((it) => it.track.id),
       );
       setTotal(page.total);
+      failedRef.current = false;
+      setFailed(false);
     } catch (e) {
-      toast.push(formatError(e));
+      failedRef.current = true;
+      setFailed(true);
+      // A paging failure (the list is already on screen) gets a toast; an
+      // initial-load failure surfaces as the inline retry block instead, so
+      // it isn't double-reported and the user has an obvious way to recover.
+      if (offsetRef.current > 0) toast.push(formatError(e));
     } finally {
       inFlightRef.current = false;
       setLoading(false);
@@ -172,9 +191,31 @@ export function LibraryPage({
   // mount is covered by loadMore(); guard skips the duplicate fetch.
   useEffect(() => {
     if (!visible) return;
-    if (offsetRef.current === 0) return;
+    if (offsetRef.current === 0) {
+      // Nothing loaded yet. If the initial load failed, retry it now that
+      // the user is back on the page; otherwise the mount effect owns it.
+      if (failedRef.current) loadMore();
+      return;
+    }
     refreshTop();
-  }, [visible, refreshTop]);
+  }, [visible, refreshTop, loadMore]);
+
+  // Auto-recover a failed initial load when the session comes up. The cold-
+  // start fetch can fire before the web API token is ready; once the session
+  // reaches "connected" the token is available, so retry on that transition.
+  const prevSessionRef = useRef(sessionState);
+  useEffect(() => {
+    const prev = prevSessionRef.current;
+    prevSessionRef.current = sessionState;
+    if (
+      sessionState === "connected" &&
+      prev !== "connected" &&
+      failedRef.current &&
+      offsetRef.current === 0
+    ) {
+      loadMore();
+    }
+  }, [sessionState, loadMore]);
 
   // Drop rows from the visible list the moment librarySet emits that
   // they've been unsaved (right-click → Remove from Liked Songs).
@@ -210,7 +251,8 @@ export function LibraryPage({
   }, [loadMore, scrollRoot]);
 
   const showInitialSkeleton = items.length === 0 && loading;
-  const showEmpty = items.length === 0 && loaded && !loading;
+  const showFailed = items.length === 0 && loaded && !loading && failed;
+  const showEmpty = items.length === 0 && loaded && !loading && !failed;
 
   const handleShuffle = async () => {
     if (shuffling) return;
@@ -272,6 +314,24 @@ export function LibraryPage({
       {tab === "songs" && (
         <>
           {showInitialSkeleton && <SkeletonRows count={8} />}
+          {showFailed && (
+            <div className="flex flex-col items-center gap-3 py-16 text-center">
+              <p className="text-sm text-muted-foreground">
+                Couldn't load your library.
+              </p>
+              <p className="text-xs text-muted-foreground/70">
+                {sessionState === "connected"
+                  ? "Something went wrong fetching your saved tracks."
+                  : "Waiting for the connection — this will retry on its own."}
+              </p>
+              <button
+                onClick={() => loadMore()}
+                className="px-4 py-2 text-sm bg-secondary hover:bg-secondary/80 text-foreground rounded-full transition"
+              >
+                Try again
+              </button>
+            </div>
+          )}
           {showEmpty && (
             <EmptyState
               icon={<Heart size={40} strokeWidth={1.25} />}

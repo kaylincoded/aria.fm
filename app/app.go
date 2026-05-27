@@ -537,8 +537,20 @@ func (a *App) startSessionAsync() {
 	a.setSessionState(SessionConnecting, 0, 0)
 	token, err := a.auth.GetAccessToken(a.ctx)
 	if err != nil {
+		if errors.Is(err, auth.ErrRefreshTokenRevoked) {
+			// Dead refresh token — retrying/reconnecting can't recover it.
+			// Clear it and prompt a fresh sign-in instead of looping.
+			log.Printf("aria: startSession: refresh token revoked — signing out for re-auth")
+			_ = a.auth.SignOut()
+			a.resetReconnect()
+			a.setSessionState(SessionIdle, 0, 0)
+			a.wailsApp.Event.Emit("connect:revoked", "Your Spotify session expired — please sign in again.")
+			return
+		}
+		// Transient (5xx / 429 / network — postToken already retried). Let
+		// the reconnect backoff handle it; the ConnectionBanner conveys the
+		// reconnecting/disconnected state, so no alarming toast for a blip.
 		log.Printf("aria: startSession: get access token: %v", err)
-		a.wailsApp.Event.Emit("connect:error", fmt.Sprintf("auth: %v", err))
 		a.scheduleReconnect()
 		return
 	}
@@ -553,7 +565,7 @@ func (a *App) startSessionAsync() {
 			a.setSessionState(SessionConnected, 0, 0)
 			return
 		}
-		a.wailsApp.Event.Emit("connect:error", err.Error())
+		// Reconnect quietly — the banner shows the state.
 		a.scheduleReconnect()
 	}
 }

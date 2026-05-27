@@ -213,35 +213,89 @@ func (m *Manager) refresh(ctx context.Context, refreshToken string) (*Token, err
 	return m.postToken(ctx, form)
 }
 
+// tokenMaxAttempts is the total number of token-endpoint attempts. Spotify's
+// token endpoint intermittently returns 5xx ("server_error: Failed to remove
+// token") or 429; a retry or two clears it without surfacing a startup error.
+const tokenMaxAttempts = 3
+
+// tokenRetryDelay is the wait between transient token-endpoint retries.
+var tokenRetryDelay = 400 * time.Millisecond
+
+// postToken POSTs to the token endpoint, retrying transient failures. A 400
+// invalid_grant (dead refresh token) is non-retryable and surfaces as
+// ErrRefreshTokenRevoked so callers re-auth instead of looping.
 func (m *Manager) postToken(ctx context.Context, form url.Values) (*Token, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenEndpoint, strings.NewReader(form.Encode()))
+	encoded := form.Encode()
+	var lastErr error
+	for attempt := 1; attempt <= tokenMaxAttempts; attempt++ {
+		tok, status, body, err := m.postTokenOnce(ctx, encoded)
+		if err == nil {
+			return tok, nil
+		}
+		lastErr = err
+
+		if status == http.StatusBadRequest && tokenErrorCode(body) == "invalid_grant" {
+			return nil, ErrRefreshTokenRevoked
+		}
+
+		// Retry only transient failures: 5xx, 429, or a network error
+		// (status 0) that isn't a context cancellation.
+		transient := status >= 500 || status == http.StatusTooManyRequests ||
+			(status == 0 && ctx.Err() == nil)
+		if !transient || attempt == tokenMaxAttempts {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(tokenRetryDelay):
+		}
+	}
+	return nil, lastErr
+}
+
+// postTokenOnce performs a single token-endpoint POST. On 2xx it returns the
+// decoded token; otherwise it returns the (status, body) for the caller to
+// classify, along with a formatted error. status is 0 on a transport failure.
+func (m *Manager) postTokenOnce(ctx context.Context, encodedForm string) (*Token, int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenEndpoint, strings.NewReader(encodedForm))
 	if err != nil {
-		return nil, err
+		return nil, 0, nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	resp, err := m.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("auth: token request: %w", err)
+		return nil, 0, nil, fmt.Errorf("auth: token request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, err
+		return nil, resp.StatusCode, nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("auth: token endpoint %d: %s", resp.StatusCode, string(body))
+		return nil, resp.StatusCode, body, fmt.Errorf("auth: token endpoint %d: %s", resp.StatusCode, string(body))
 	}
 
 	var raw tokenResponse
 	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, fmt.Errorf("auth: decode token response: %w", err)
+		return nil, resp.StatusCode, body, fmt.Errorf("auth: decode token response: %w", err)
 	}
 	return &Token{
 		AccessToken:  raw.AccessToken,
 		RefreshToken: raw.RefreshToken,
 		ExpiresAt:    time.Now().Add(time.Duration(raw.ExpiresIn) * time.Second),
 		Scope:        raw.Scope,
-	}, nil
+	}, resp.StatusCode, body, nil
+}
+
+// tokenErrorCode pulls the OAuth "error" field (e.g. "invalid_grant",
+// "server_error") out of a token-endpoint error body; "" when absent.
+func tokenErrorCode(body []byte) string {
+	var e struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(body, &e)
+	return e.Error
 }
