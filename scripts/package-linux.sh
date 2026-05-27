@@ -20,13 +20,8 @@ echo "==> packaging ${NAME}"
 rm -rf "${STAGE}"
 mkdir -p "${STAGE}"
 
-echo "==> cargo build --release (cdylib)"
-( cd librespot-ffi && cargo build --release )
-
-echo "==> stage cdylib for go:embed"
-mkdir -p internal/librespot/embedded
-cp librespot-ffi/target/release/liblibrespot_ffi.so \
-   internal/librespot/embedded/librespot_ffi.so
+echo "==> fetch librespot-ffi cdylib (pinned in librespot-ffi.version)"
+scripts/fetch-librespot-ffi.sh
 
 echo "==> frontend build"
 ( cd frontend && bun install --frozen-lockfile && bun run build )

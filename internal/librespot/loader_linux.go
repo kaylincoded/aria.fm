@@ -13,19 +13,21 @@ import (
 )
 
 // embeddedLib is the librespot-ffi cdylib baked into the binary at build
-// time. The Taskfile build/test tasks stage the freshly cargo-built
-// artifact into embedded/librespot_ffi.so before `go build`; that path
-// is .gitignored, so a linux build requires the staging copy to run
-// first (go:embed is a compile-time dependency — there is no way to make
-// it optional without a build tag, which we deliberately dropped).
+// time. The Taskfile build/test tasks fetch the prebuilt cdylib (from the
+// librespot-ffi repo's package registry, pinned in librespot-ffi.version)
+// into embedded/librespot_ffi.so before `go build`; that path is
+// .gitignored, so a linux build requires the fetch to run first (go:embed
+// is a compile-time dependency — no way to make it optional without a
+// build tag, which we deliberately dropped).
 //
 //go:embed embedded/librespot_ffi.so
 var embeddedLib []byte
 
-// Locate prefers a freshly cargo-built cdylib in the dev tree so
-// `wails3 dev` picks up Rust changes without rebuilding the Go binary's
-// embedded copy. Installed releases have no target/release alongside
-// them, so it falls back to extracting the embedded bytes.
+// Locate checks an optional on-disk dev-tree copy first (for local FFI
+// work), then falls back to extracting the embedded bytes — the normal
+// path now that the cdylib is fetched prebuilt and embedded rather than
+// built in-tree. For local FFI iteration, stage a build into the embed
+// dir via LIBRESPOT_FFI_SO (see scripts/fetch-librespot-ffi.sh).
 func Locate() (string, error) {
 	if p, err := locateDevTree(); err == nil {
 		return p, nil

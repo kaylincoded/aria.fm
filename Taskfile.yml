@@ -12,10 +12,9 @@ tasks:
       - task: "{{OS}}:build"
 
   librespot:stage:
-    desc: Stage the cargo-built cdylib into the Go embed dir (linux)
+    desc: Fetch the pinned librespot-ffi cdylib into the Go embed dir (linux)
     cmds:
-      - mkdir -p internal/librespot/embedded
-      - cp librespot-ffi/target/release/liblibrespot_ffi.so internal/librespot/embedded/librespot_ffi.so
+      - scripts/fetch-librespot-ffi.sh
 
   linux:build:
     desc: Build for Linux

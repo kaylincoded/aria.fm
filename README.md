@@ -56,9 +56,6 @@ aria.fm/
 │   ├── search/         # Web API search
 │   ├── settings/       # JSON-persisted prefs (volume, cache cap, …)
 │   └── webapi/         # Typed Spotify Web API client
-├── librespot-ffi/      # Rust crate — thin C ABI over librespot 0.8
-│   └── src/lib.rs        lrs_pause/play/seek/next/prev, lrs_set_volume,
-│                         lrs_get_lyrics, lrs_start, lrs_stop
 ├── pkg/types/          # Wire-format DTOs (mirrored on the JS side)
 ├── frontend/           # React 18 + TS + Tailwind 4 + Vite 6 + Bun
 │   └── src/
@@ -99,7 +96,7 @@ The active-device gate (`app.localActive`) decides which path a given action tak
 | Backend      | Go 1.26, Wails v3 alpha                                           |
 | Frontend     | React 18, TypeScript (tsgo / TS 7), Tailwind 4, Vite 6, Bun       |
 | System bus   | godbus/dbus/v5 (MPRIS — Linux)                                    |
-| Build        | `wails3 dev` for live, `bun run build` + `go build` for release, `cargo build --release` for the FFI crate |
+| Build        | `wails3 dev` for live, `bun run build` + `go build` for release; the librespot-ffi cdylib is fetched prebuilt from [its own repo](https://gitlab.com/cmdly/librespot-ffi) |
 
 ## Install
 
@@ -130,8 +127,10 @@ macOS and Windows builds are not packaged yet (see Status).
 Premium Spotify account required (librespot's playback path needs it).
 
 ```bash
-# librespot FFI crate (the cdylib has to be in place before Go can link)
-cd librespot-ffi && cargo build --release && cd ..
+# librespot-ffi cdylib — fetched prebuilt (pinned in librespot-ffi.version)
+# from gitlab.com/cmdly/librespot-ffi. The build/test tasks do this for you;
+# run it standalone for a bare `go build`:
+scripts/fetch-librespot-ffi.sh
 
 # Frontend deps
 cd frontend && bun install && cd ..
@@ -144,20 +143,26 @@ task linux:build && ./build/bin/aria
 ```
 
 On linux the cdylib is `go:embed`'d into the binary, so a release is a
-single self-contained file. At launch it prefers a freshly cargo-built
-copy in `librespot-ffi/target/release` (so `wails3 dev` reflects Rust
-changes without rebuilding the embed), and falls back to extracting the
-embedded bytes to the cache dir when there's no dev tree alongside —
-which is the case for an installed release.
+single self-contained file. At launch it extracts the embedded bytes to
+the cache dir and dlopens them (it also checks an optional dev-tree copy
+first, for local FFI iteration).
+
+The cdylib itself lives in its own repo,
+[gitlab.com/cmdly/librespot-ffi](https://gitlab.com/cmdly/librespot-ffi),
+which builds it once per release and publishes `liblibrespot_ffi.so`;
+aria.fm fetches the version pinned in `librespot-ffi.version` rather than
+recompiling the Rust crate in every build/pipeline. To iterate on the FFI
+locally, point the fetch at a local build:
+`LIBRESPOT_FFI_SO=/path/to/liblibrespot_ffi.so scripts/fetch-librespot-ffi.sh`.
 
 Because `go:embed` resolves at compile time, a linux `go build` needs
-`internal/librespot/embedded/librespot_ffi.so` staged first. The
-Taskfile build and test tasks copy it from `target/release`
-automatically; for a bare `go build`, copy it yourself once. A
-self-contained binary is also what makes the planned GitLab-releases
-self-updater straightforward: one file to replace, and the new binary
-carries its own cdylib instead of overwriting a `.so` that's already
-mapped into the running process.
+`internal/librespot/embedded/librespot_ffi.so` in place first — the
+Taskfile build and test tasks fetch it automatically; for a bare
+`go build`, run `scripts/fetch-librespot-ffi.sh` once. A self-contained
+binary is also what makes the GitLab-releases self-updater
+straightforward: one file to replace, and the new binary carries its own
+cdylib instead of overwriting a `.so` that's already mapped into the
+running process.
 
 ## Status
 
