@@ -34,8 +34,8 @@ export function Sidebar({
     <aside className="w-56 flex-shrink-0 bg-card border-r border-border flex flex-col">
       <div className="px-4 py-4 border-b border-border">
         <h1 className="text-xl font-light tracking-tight">aria.fm</h1>
-        <p className="text-[10px] uppercase tracking-widest text-muted-foreground/60 mt-0.5">
-          v{version}
+        <p className="text-[10px] tracking-widest text-muted-foreground/60 mt-0.5">
+          v{version.replace(/^v/i, "")}
         </p>
       </div>
 
