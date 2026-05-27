@@ -390,6 +390,10 @@ function AppContent({
       switch (e.key) {
         case " ": {
           e.preventDefault();
+          // Ignore OS auto-repeat while space is held — one play/pause per
+          // press. preventDefault still runs on repeats so a held space
+          // doesn't scroll the page.
+          if (e.repeat) break;
           const wasPlaying = pb?.is_playing ?? false;
           setPlayback((p) => (p ? { ...p, is_playing: !wasPlaying } : p));
           runQuiet(() => (wasPlaying ? backend.Pause() : backend.Resume()));
