@@ -123,6 +123,15 @@ function AppContent({
         if (cur !== "idle" && cur !== "connected") return;
         toast.push(String(ev.data ?? "connect error"));
       }),
+      Events.On("connect:revoked", (ev) => {
+        // Refresh token is dead (revoked / password change). Drop to the
+        // sign-in screen and tell the user — retrying can't recover it.
+        setSignedIn(false);
+        toast.push(
+          String(ev.data ?? "Session expired — please sign in again."),
+          "error",
+        );
+      }),
       Events.On("update:available", (ev) => {
         // Auto-check-on-launch found a newer release. Unobtrusive nudge;
         // the actual install lives in Preferences ▸ About.

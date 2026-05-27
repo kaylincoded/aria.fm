@@ -16,6 +16,13 @@ const (
 // ErrNotSignedIn means no persisted token was found in the OS keyring.
 var ErrNotSignedIn = errors.New("auth: not signed in")
 
+// ErrRefreshTokenRevoked means the persisted refresh token is no longer
+// valid — the token endpoint answered 400 invalid_grant (revoked, password
+// change, scope revocation). Unlike a transient failure this can't be
+// retried; the user must sign in again. Callers should treat it as a
+// sign-out + re-auth prompt, not a reconnect.
+var ErrRefreshTokenRevoked = errors.New("auth: refresh token revoked")
+
 // Token is the persisted shape. Access token is included so we can avoid a
 // refresh round-trip on every cold start, but it's short-lived (1h) so
 // callers must check ExpiresAt before use.
