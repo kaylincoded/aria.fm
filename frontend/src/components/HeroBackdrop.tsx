@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useTrackArt } from "../lib/imageCache";
 
 interface Props {
@@ -14,6 +15,15 @@ interface Props {
 // contrast intact.
 export function HeroBackdrop({ url }: Props) {
   const src = useTrackArt(url);
+  // The URL often isn't known until the page's data fetch resolves — i.e.
+  // after the page-transition slide has finished. Without a transition the
+  // backdrop hard-pops in late; fade it in on load instead so its arrival is
+  // smooth whenever it lands (instant on a warm cache, a quick fade on cold).
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    setLoaded(false);
+  }, [src]);
+
   if (!src) return null;
   return (
     <div
@@ -26,8 +36,9 @@ export function HeroBackdrop({ url }: Props) {
       <img
         src={src}
         alt=""
-        className="w-full h-full object-cover"
-        style={{ objectPosition: "center 20%" }}
+        onLoad={() => setLoaded(true)}
+        className="w-full h-full object-cover transition-opacity duration-150 ease-out motion-reduce:transition-none"
+        style={{ objectPosition: "center 20%", opacity: loaded ? 1 : 0 }}
       />
       {/* Almost fully opaque — tune this alpha to taste: higher = darker
           (less hero, more contrast), lower = more hero. */}

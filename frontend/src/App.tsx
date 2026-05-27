@@ -5,6 +5,11 @@ import * as backend from "./lib/backend";
 import { formatError } from "./lib/format";
 import { NavProvider, useNav } from "./lib/nav";
 import { BackBar } from "./components/BackBar";
+import {
+  PageStack,
+  PAGE_TRANSITION,
+  usePrefersReducedMotion,
+} from "./components/PageStack";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { NowPlayingBar } from "./components/NowPlayingBar";
 import { PreferencesModal } from "./components/PreferencesModal";
@@ -19,7 +24,7 @@ import { LyricsPage } from "./pages/LyricsPage";
 import { PlaylistPage } from "./pages/PlaylistPage";
 import { SearchPage } from "./pages/SearchPage";
 import type { PlaybackState, RepeatState } from "./types/spotify";
-import type { CacheStats, SessionStatePayload } from "./types/ui";
+import type { CacheStats, Route, SessionStatePayload } from "./types/ui";
 
 export default function App() {
   // mainRef is created at the top-level shell so NavProvider can wire its
@@ -450,6 +455,60 @@ function AppContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signedIn]);
 
+  // renderDetail maps a detail route to its page. PageStack invokes this
+  // for each card in the detail stack; card identity (and thus remount on
+  // id change) comes from the route key in PageStack, so no key here.
+  const renderDetail = (route: Route) => {
+    const common = {
+      currentTrackUri: playback?.item?.uri,
+      isCurrentTrackPlaying: playback?.is_playing ?? false,
+      pendingPlayUri,
+      onTogglePlayback: handleTogglePlayback,
+      onAddToQueue: handleAddToQueue,
+    };
+    switch (route.kind) {
+      case "album":
+        return (
+          <AlbumPage
+            id={route.id}
+            {...common}
+            onPlayInContext={handlePlayInContext}
+          />
+        );
+      case "artist":
+        return (
+          <ArtistPage
+            id={route.id}
+            {...common}
+            onPlayTrackList={handlePlayTrackList}
+            onPlayInContext={handlePlayInContext}
+          />
+        );
+      case "playlist":
+        return (
+          <PlaylistPage
+            id={route.id}
+            {...common}
+            onPlayInContext={handlePlayInContext}
+          />
+        );
+      case "show":
+      case "episode":
+        return <DetailPlaceholder kind={route.kind} id={route.id} />;
+      default:
+        return null;
+    }
+  };
+
+  const hasDetails = nav.detailRoutes.length > 0;
+
+  // animating is true for the duration of a page-transition slide (nav owns
+  // the timing). While it's set, the sliding scroll containers switch to
+  // overflow:hidden so their native scrollbar doesn't ride along with the
+  // translate.
+  const reducedMotion = usePrefersReducedMotion();
+  const animating = nav.transitioning;
+
   return (
     <div className="h-screen bg-background text-foreground font-sans flex flex-col overflow-hidden">
       <div className="flex-1 flex min-h-0">
@@ -477,101 +536,76 @@ function AppContent({
             />
           )}
           {signedIn && !lyricsOpen && <BackBar />}
-          {/* Primary pages (Library, Search) stay mounted always so that
-              toggling between them — or popping back from a detail route —
-              preserves scroll position, loaded data, and observers. The
-              lyrics overlay hides this whole <main> via display:none for
-              the same reason. Detail routes (album/artist/playlist/...)
-              are ephemeral: mounted on push, unmounted on back. */}
-          <main
-            ref={mainRef}
-            className="flex-1 min-h-0 overflow-y-auto"
+          {/* Page content region. The base (Library/Search) stays mounted
+              and scrolls in <main> so toggling between them — or popping
+              back from a detail route — preserves scroll position, loaded
+              data, and observers. Detail routes render as sliding cards over
+              the base via PageStack; the base fades out + parallaxes left
+              while a card covers it. The whole region hides for the lyrics
+              overlay. */}
+          <div
+            className="relative flex-1 min-h-0 overflow-hidden"
             style={lyricsOpen && signedIn ? { display: "none" } : undefined}
           >
-            {!signedIn ? (
-              <SignInPrompt onSignIn={handleSignIn} busy={busy} />
-            ) : (
-              <>
-                <div
-                  style={{
-                    display: nav.current.kind === "library" ? "block" : "none",
-                  }}
-                >
-                  <LibraryPage
-                    scrollRoot={mainRef}
-                    visible={nav.current.kind === "library"}
-                    sessionState={session?.state ?? "idle"}
-                    currentTrackUri={playback?.item?.uri}
-                    isCurrentTrackPlaying={playback?.is_playing ?? false}
-                    pendingPlayUri={pendingPlayUri}
-                    onPlay={handlePlayFromLibrary}
-                    onTogglePlayback={handleTogglePlayback}
-                    onAddToQueue={handleAddToQueue}
-                    onShuffle={handleShuffleLibrary}
-                  />
-                </div>
-                <div
-                  style={{
-                    display: nav.current.kind === "search" ? "block" : "none",
-                  }}
-                >
-                  <SearchPage
-                    currentTrackUri={playback?.item?.uri}
-                    isCurrentTrackPlaying={playback?.is_playing ?? false}
-                    pendingPlayUri={pendingPlayUri}
-                    onPlayTrack={handlePlayTrack}
-                    onTogglePlayback={handleTogglePlayback}
-                    onAddToQueue={handleAddToQueue}
-                  />
-                </div>
-                {/* Detail routes mount fresh on push, unmount on back. */}
-                {nav.current.kind === "album" && (
-                  <AlbumPage
-                    key={nav.current.id}
-                    id={nav.current.id}
-                    currentTrackUri={playback?.item?.uri}
-                    isCurrentTrackPlaying={playback?.is_playing ?? false}
-                    pendingPlayUri={pendingPlayUri}
-                    onPlayInContext={handlePlayInContext}
-                    onTogglePlayback={handleTogglePlayback}
-                    onAddToQueue={handleAddToQueue}
-                  />
-                )}
-                {nav.current.kind === "artist" && (
-                  <ArtistPage
-                    key={nav.current.id}
-                    id={nav.current.id}
-                    currentTrackUri={playback?.item?.uri}
-                    isCurrentTrackPlaying={playback?.is_playing ?? false}
-                    pendingPlayUri={pendingPlayUri}
-                    onPlayTrackList={handlePlayTrackList}
-                    onPlayInContext={handlePlayInContext}
-                    onTogglePlayback={handleTogglePlayback}
-                    onAddToQueue={handleAddToQueue}
-                  />
-                )}
-                {nav.current.kind === "playlist" && (
-                  <PlaylistPage
-                    key={nav.current.id}
-                    id={nav.current.id}
-                    currentTrackUri={playback?.item?.uri}
-                    isCurrentTrackPlaying={playback?.is_playing ?? false}
-                    pendingPlayUri={pendingPlayUri}
-                    onPlayInContext={handlePlayInContext}
-                    onTogglePlayback={handleTogglePlayback}
-                    onAddToQueue={handleAddToQueue}
-                  />
-                )}
-                {(nav.current.kind === "show" ||
-                  nav.current.kind === "episode") && (
-                  <DetailPlaceholder
-                    kind={nav.current.kind}
-                    id={nav.current.id}
-                  />
-                )}
-              </>
+            <main
+              ref={mainRef}
+              className="absolute inset-0"
+              style={{
+                // Cross-fade the base out while a detail card covers it (and
+                // back in on pop-to-root). No transform — only the card moves.
+                opacity: hasDetails ? 0 : 1,
+                transition: reducedMotion ? "none" : PAGE_TRANSITION,
+                // Drop the scrollbar while covered or mid-transition.
+                overflowY: hasDetails || animating ? "hidden" : "auto",
+              }}
+            >
+              {!signedIn ? (
+                <SignInPrompt onSignIn={handleSignIn} busy={busy} />
+              ) : (
+                <>
+                  <div
+                    style={{
+                      display: nav.primary === "library" ? "block" : "none",
+                    }}
+                  >
+                    <LibraryPage
+                      scrollRoot={mainRef}
+                      visible={nav.current.kind === "library"}
+                      sessionState={session?.state ?? "idle"}
+                      currentTrackUri={playback?.item?.uri}
+                      isCurrentTrackPlaying={playback?.is_playing ?? false}
+                      pendingPlayUri={pendingPlayUri}
+                      onPlay={handlePlayFromLibrary}
+                      onTogglePlayback={handleTogglePlayback}
+                      onAddToQueue={handleAddToQueue}
+                      onShuffle={handleShuffleLibrary}
+                    />
+                  </div>
+                  <div
+                    style={{
+                      display: nav.primary === "search" ? "block" : "none",
+                    }}
+                  >
+                    <SearchPage
+                      currentTrackUri={playback?.item?.uri}
+                      isCurrentTrackPlaying={playback?.is_playing ?? false}
+                      pendingPlayUri={pendingPlayUri}
+                      onPlayTrack={handlePlayTrack}
+                      onTogglePlayback={handleTogglePlayback}
+                      onAddToQueue={handleAddToQueue}
+                    />
+                  </div>
+                </>
+              )}
+            </main>
+            {signedIn && (
+              <PageStack
+                routes={nav.detailRoutes}
+                animating={animating}
+                renderRoute={renderDetail}
+              />
             )}
-          </main>
+          </div>
           {lyricsOpen && signedIn && (
             <div className="flex-1 min-h-0 flex flex-col">
               <LyricsPage
