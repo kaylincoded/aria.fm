@@ -62,6 +62,7 @@ export function ArtistPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAllTopTracks, setShowAllTopTracks] = useState(false);
+  const [monthlyListeners, setMonthlyListeners] = useState<number | null>(null);
 
   // Parallel-load the three independent surfaces. Failures on top tracks
   // or albums don't kill the whole page — the artist header alone is
@@ -105,6 +106,24 @@ export function ArtistPage({
     };
   }, [id, toast]);
 
+  // Monthly listeners come from the pathfinder GraphQL (needs a live
+  // librespot session). On failure — no session, or a rotated query hash —
+  // we silently keep the follower-count fallback. Reset per-artist so a
+  // stale value never bleeds across navigation.
+  useEffect(() => {
+    setMonthlyListeners(null);
+    let cancelled = false;
+    backend
+      .GetArtistMonthlyListeners(id)
+      .then((n) => {
+        if (!cancelled && n > 0) setMonthlyListeners(n);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
 
   if (!artist) {
     if (loading) {
@@ -129,7 +148,6 @@ export function ArtistPage({
     );
   }
 
-  const followerCount = artist.followers?.total ?? 0;
   // Memoized so a playback tick re-render doesn't allocate new arrays — which
   // would re-render the memoized top-track TrackRows for no reason.
   const topTracksToShow = useMemo(
@@ -178,20 +196,20 @@ export function ArtistPage({
           <h1 className="text-6xl font-light leading-tight tracking-tight mt-1">
             {artist.name}
           </h1>
-          {/* Followers + genres come from the full GetArtist response,
-              but the line is always rendered so the title block
-              doesn't shrink upward when data lands. While the partial
-              hint is on screen (no followers field yet), the content
-              is `invisible` — takes the same space, no misleading
-              "0 followers" text. */}
+          {/* Monthly listeners only — never followers. The line is always
+              rendered (so the title block doesn't shift when data lands) but
+              stays `invisible` until the listener count resolves, so we never
+              flash a follower count or a "0" before the real value arrives.
+              Monthly listeners come from the pathfinder query, which needs a
+              live session; if it never resolves the line just stays blank. */}
           <p
             className={`text-xs mt-2 tabular-nums ${
-              artist.followers !== undefined
+              monthlyListeners != null
                 ? "text-muted-foreground/80"
                 : "invisible"
             }`}
           >
-            {fmtFollowers(followerCount)} followers
+            {fmtFollowers(monthlyListeners ?? 0)} monthly listeners
             {artist.genres && artist.genres.length > 0 && (
               <> · {artist.genres.slice(0, 3).join(", ")}</>
             )}

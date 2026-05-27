@@ -241,6 +241,13 @@ export async function GetArtist(id: string): Promise<Artist> {
   return Call.ByName(`${APP}.GetArtist`, id);
 }
 
+// Monthly-listener count via Spotify's pathfinder GraphQL (needs a live
+// librespot session). Rejects when unavailable (no session / stale query
+// hash) — callers should fall back to follower count.
+export async function GetArtistMonthlyListeners(id: string): Promise<number> {
+  return Call.ByName(`${APP}.GetArtistMonthlyListeners`, id);
+}
+
 // Batch up to 50 artist ids in one Spotify call. Used by the warm queue
 // to keep eager prefetching under the per-app rate limit. Returns a
 // parallel array (one Artist per id, in the same order).
