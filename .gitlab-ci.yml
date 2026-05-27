@@ -1,8 +1,10 @@
 # aria.fm CI — Linux-only for v0 (macOS/Windows packaging deferred with
 # the M5 cross-platform shims).
 #
-#   check    lint + test on every push/MR: cargo-build the cdylib, go vet
-#            + go test, frontend typecheck/build.
+#   check    on every push/MR: fetch the prebuilt librespot-ffi cdylib,
+#            frontend typecheck/build, go test. No Rust toolchain — the
+#            cdylib is built once in its own repo (gitlab.com/cmdly/
+#            librespot-ffi) and fetched here (see scripts/fetch-librespot-ffi.sh).
 #   build    on a tag: run the packaging script → tarball + bare binary.
 #   release  on a tag: upload both to the generic package registry and
 #            create a GitLab release whose asset links point at them, so
@@ -29,19 +31,21 @@ stages:
   image: golang:1.26-trixie
   before_script:
     - apt-get update
-    - apt-get install -y --no-install-recommends curl unzip build-essential pkg-config ca-certificates libasound2-dev libssl-dev libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev
-    - curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+    # No Rust toolchain: the librespot-ffi cdylib is fetched prebuilt (see
+    # scripts/fetch-librespot-ffi.sh). These libs are for the Go side only —
+    # Wails cgo (gtk4/webkitgtk/soup) and oto audio (alsa).
+    - apt-get install -y --no-install-recommends curl unzip build-essential pkg-config ca-certificates libasound2-dev libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev
     - curl -fsSL https://bun.sh/install | bash
-    - export PATH="$HOME/.cargo/bin:$HOME/.bun/bin:$PATH"
+    - export PATH="$HOME/.bun/bin:$PATH"
 
 check:
   <<: *linux-toolchain
   stage: check
   script:
-    - export PATH="$HOME/.cargo/bin:$HOME/.bun/bin:$PATH"
-    - (cd librespot-ffi && cargo build --release)
-    - mkdir -p internal/librespot/embedded
-    - cp librespot-ffi/target/release/liblibrespot_ffi.so internal/librespot/embedded/librespot_ffi.so
+    - export PATH="$HOME/.bun/bin:$PATH"
+    # cdylib is a compile-time go:embed dep on linux — fetch the pinned
+    # prebuilt before any go build/test (no cargo here anymore).
+    - scripts/fetch-librespot-ffi.sh
     # Frontend first: main.go embeds frontend/dist, so the Go build needs it.
     - (cd frontend && bun install --frozen-lockfile && bun run build)
     # go test compiles everything + runs the high-confidence vet subset.
@@ -57,7 +61,7 @@ build:
   rules:
     - if: "$CI_COMMIT_TAG"
   script:
-    - export PATH="$HOME/.cargo/bin:$HOME/.bun/bin:$PATH"
+    - export PATH="$HOME/.bun/bin:$PATH"
     - ./scripts/package-linux.sh "$CI_COMMIT_TAG"
     - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria/${CI_COMMIT_TAG}"
     - TARBALL_PATH="$(ls dist/aria-*-linux-x86_64.tar.gz)"
