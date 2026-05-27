@@ -47,6 +47,7 @@ type raw struct {
 	prev                  func() int32
 	seekMs                func(positionMs uint32) int32
 	getLyrics             func(trackIDB62 string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	authedGet             func(url string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 }
 
 func bind(handle uintptr) *raw {
@@ -64,6 +65,7 @@ func bind(handle uintptr) *raw {
 	purego.RegisterLibFunc(&r.prev, handle, "lrs_prev")
 	purego.RegisterLibFunc(&r.seekMs, handle, "lrs_seek_ms")
 	purego.RegisterLibFunc(&r.getLyrics, handle, "lrs_get_lyrics")
+	purego.RegisterLibFunc(&r.authedGet, handle, "lrs_authed_get")
 	return r
 }
 
