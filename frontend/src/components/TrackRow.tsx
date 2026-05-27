@@ -198,11 +198,17 @@ function TrackRowImpl({
               <PauseIcon size={14} className={trackNumber !== undefined ? "text-foreground" : "text-white"} fill="currentColor" />
             </div>
           </>
-        ) : (isCurrent && onTogglePlayback) || onPlay ? (
-          // Hoverable Play icon — covers both the paused-current case
-          // (click resumes from saved position) and the normal non-
-          // current case (click starts new playback). The click
-          // handler distinguishes via isCurrent.
+        ) : isCurrent && onTogglePlayback ? (
+          // Paused current track: show Play at REST (not hover-gated) so the
+          // row doesn't go blank — its number is hidden because it's current.
+          // Slightly dimmed at rest, full on hover. Click resumes (via
+          // onTogglePlayback).
+          <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-70 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
+            <Play size={14} className={trackNumber !== undefined ? "text-foreground" : "text-white"} fill="currentColor" />
+          </div>
+        ) : onPlay ? (
+          // Non-current playable row: Play on hover; the track number (or
+          // cover) shows at rest. Click starts new playback.
           <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
             <Play size={14} className={trackNumber !== undefined ? "text-foreground" : "text-white"} fill="currentColor" />
           </div>
