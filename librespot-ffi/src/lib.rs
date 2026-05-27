@@ -27,6 +27,9 @@ use std::sync::{Mutex, OnceLock};
 
 use std::time::Duration;
 
+use bytes::Bytes;
+use http::header::AUTHORIZATION;
+use http::{Method, Request};
 use librespot_audio::AudioFetchParams;
 use librespot_connect::Spirc;
 use librespot_core::Session;
@@ -330,6 +333,79 @@ pub unsafe extern "C" fn lrs_get_lyrics(
         return LRS_ERR_INVALID_ARG;
     }
 
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr() as *const c_char, out_buf, bytes.len());
+        *out_buf.add(bytes.len()) = 0;
+        *out_len = bytes.len();
+    }
+    LRS_OK
+}
+
+/// Authenticated GET against an arbitrary full URL, attaching the session's
+/// login5 bearer + client-token (the same auth spclient injects). Unlike
+/// `session.spclient().request_*`, this isn't pinned to the spclient access-
+/// point host, so it can reach api-partner endpoints (e.g. the pathfinder
+/// GraphQL that carries artist `monthlyListeners`) which librespot's public
+/// SpClient API can't be aimed at (RequestOptions.base_url isn't settable).
+///
+/// `url`: full URL, NUL-terminated UTF-8 (caller URL-encodes query params).
+/// Response body written NUL-terminated into `out_buf`; length (excl NUL)
+/// into `*out_len`. Same buffer-too-small / NOT_FOUND / NOT_INITIALIZED
+/// contract as `lrs_get_lyrics`.
+///
+/// Safety: `url`, `out_buf`, `out_len` must be non-NULL + valid for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lrs_authed_get(
+    url: *const c_char,
+    out_buf: *mut c_char,
+    out_cap: usize,
+    out_len: *mut usize,
+) -> c_int {
+    let runtime = match RUNTIME.get() {
+        Some(r) => r,
+        None => return LRS_ERR_NOT_INITIALIZED,
+    };
+    if url.is_null() || out_buf.is_null() || out_len.is_null() || out_cap == 0 {
+        return LRS_ERR_INVALID_ARG;
+    }
+    let url_s = match unsafe { CStr::from_ptr(url) }.to_str() {
+        Ok(s) => s,
+        Err(_) => return LRS_ERR_INVALID_ARG,
+    };
+    let session = match SESSION_HANDLE.lock().unwrap().clone() {
+        Some(s) => s,
+        None => return LRS_ERR_NOT_INITIALIZED,
+    };
+
+    let bytes = match runtime.block_on(async {
+        let token = session.login5().auth_token().await?;
+        let mut builder = Request::builder().method(&Method::GET).uri(url_s).header(
+            AUTHORIZATION,
+            format!("{} {}", token.token_type, token.access_token),
+        );
+        // client-token is best-effort; some endpoints accept the bearer alone.
+        if let Ok(ct) = session.spclient().client_token().await {
+            builder = builder.header("client-token", ct);
+        }
+        let req = builder.body(Bytes::new())?;
+        session.http_client().request_body(req).await
+    }) {
+        Ok(b) => b,
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains(" 404") || msg.contains("status_code: 404") {
+                return LRS_ERR_NOT_FOUND;
+            }
+            log::error!("lrs_authed_get({url_s}): {e}");
+            return LRS_ERR_INTERNAL;
+        }
+    };
+
+    let needed = bytes.len() + 1;
+    if needed > out_cap {
+        unsafe { *out_len = needed };
+        return LRS_ERR_INVALID_ARG;
+    }
     unsafe {
         std::ptr::copy_nonoverlapping(bytes.as_ptr() as *const c_char, out_buf, bytes.len());
         *out_buf.add(bytes.len()) = 0;

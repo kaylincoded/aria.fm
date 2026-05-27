@@ -1316,8 +1316,10 @@ dependencies = [
 name = "librespot-ffi"
 version = "0.0.0"
 dependencies = [
+ "bytes",
  "env_logger",
  "futures-util",
+ "http",
  "librespot-audio",
  "librespot-connect",
  "librespot-core",

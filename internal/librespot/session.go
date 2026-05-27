@@ -171,6 +171,30 @@ func (s *Session) GetLyricsJSON(trackIDB62 string) ([]byte, error) {
 	}
 }
 
+// AuthedGet issues an authenticated GET to a full URL through the live
+// session (login5 bearer + client-token), returning the raw response body.
+// Used to reach api-partner endpoints — e.g. the pathfinder GraphQL that
+// carries an artist's monthlyListeners — that spclient's typed surface
+// can't be aimed at. Returns ErrSessionNotReady when no session is
+// connected. 4 MiB buffer; larger responses surface as a generic error.
+func (s *Session) AuthedGet(url string) ([]byte, error) {
+	buf := make([]byte, 4*1024*1024)
+	var outLen uint64
+	code := s.r.authedGet(url, unsafe.Pointer(&buf[0]), uint64(len(buf)), unsafe.Pointer(&outLen))
+	switch code {
+	case ffiOK:
+		out := make([]byte, outLen)
+		copy(out, buf[:outLen])
+		return out, nil
+	case ffiErrNotInitialized:
+		return nil, ErrSessionNotReady
+	case ffiErrNotFound:
+		return nil, fmt.Errorf("librespot.AuthedGet: 404: %s", url)
+	default:
+		return nil, fmt.Errorf("librespot.AuthedGet: %s", ffiErrorString(code))
+	}
+}
+
 // SetVolume sets playback volume locally via Spirc. percent is in 0-100;
 // internally converted to librespot's native u16 scale. Routes through
 // Spirc so the SoftMixer, Connect state (visible to Spotify cloud + other
