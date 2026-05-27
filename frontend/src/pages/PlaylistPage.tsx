@@ -290,6 +290,7 @@ export function PlaylistPage({
             onPlay={playInPlaylist}
             onTogglePlayback={onTogglePlayback}
             onAddToQueue={onAddToQueue}
+            lazyOffscreen
           />
         ))}
         {paging && (

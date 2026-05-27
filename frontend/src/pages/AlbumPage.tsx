@@ -305,6 +305,7 @@ export function AlbumPage({
               onPlay={playInAlbum}
               onTogglePlayback={onTogglePlayback}
               onAddToQueue={onAddToQueue}
+              lazyOffscreen
             />
           </div>
         ))}
