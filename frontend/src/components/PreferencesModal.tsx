@@ -28,14 +28,13 @@ interface Props {
 }
 
 // PreferencesModal is the in-app full-screen overlay that hosts the
-// tabbed prefs UI. M3.3 ships only the Cache tab populated; the other
-// four render an EmptyState pointing at M6.
+// tabbed prefs UI. Opens on the first (General) tab.
 //
 // Loads settings + cache stats + settings.json path on open; remounting
 // (re-opening) re-fetches so external changes (e.g. the user edited the
 // file directly) show up.
 export function PreferencesModal({ open, onClose }: Props) {
-  const [tab, setTab] = useState<Tab>("cache");
+  const [tab, setTab] = useState<Tab>("general");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [stats, setStats] = useState<CacheStats | null>(null);
   const [settingsPath, setSettingsPath] = useState<string>("");
