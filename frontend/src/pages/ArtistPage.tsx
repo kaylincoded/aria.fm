@@ -13,6 +13,7 @@ import { buildArtistMenu } from "../lib/menus/artist";
 import { useNav } from "../lib/nav";
 import { prefetchAlbumCovers, useTrackArt } from "../lib/imageCache";
 import { EmptyState } from "../components/EmptyState";
+import { HeroBackdrop } from "../components/HeroBackdrop";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
@@ -104,7 +105,6 @@ export function ArtistPage({
     };
   }, [id, toast]);
 
-  const hero = useTrackArt(artist?.images?.[0]?.url);
 
   if (!artist) {
     if (loading) {
@@ -150,9 +150,18 @@ export function ArtistPage({
   );
 
   return (
-    <div>
+    // `isolate` scopes the backdrop's negative z-index to this page so it
+    // sits behind the artist content but not behind the rest of the app.
+    <div className="relative isolate">
+      {/* Faint full-page artist-photo backdrop (shared with AlbumPage). */}
+      <HeroBackdrop url={artist?.images?.[0]?.url} />
+
       <header
-        className="relative h-80 overflow-hidden"
+        // Content-sized with matching top/bottom padding so the gap above
+        // the title equals the gap below it (pb-5 here + the content's pt-6
+        // below ≈ pt-11). Not a fixed-height band, so long/two-line artist
+        // names stay balanced too.
+        className="relative px-6 pt-11 pb-5"
         onContextMenu={(e) => {
           if (!artist) return;
           ctxMenu.open(e, () =>
@@ -162,52 +171,31 @@ export function ArtistPage({
           );
         }}
       >
-        {/* Pulsing backdrop while the hero loads — covers the gap when
-            only the hint Artist (no images) populated the header. */}
-        {!hero && (
-          <div className="absolute inset-0 bg-secondary/40 animate-pulse" />
-        )}
-        {hero && (
-          <img
-            src={hero}
-            alt=""
-            className="absolute inset-0 w-full h-full object-cover"
-            style={{ objectPosition: "center 15%" }}
-          />
-        )}
-        {/* Single linear gradient from solid bg at the bottom (anchoring
-            the title block) to transparent at the top. A `via-` middle
-            stop is what produced the visible band in the previous pass —
-            CSS interpolates color+alpha, and `bg/60` reads as an elbow.
-            Two-stop linear gives a smooth fade. */}
-        <div className="absolute inset-0 bg-gradient-to-t from-background to-transparent pointer-events-none" />
-        <div className="absolute inset-0 flex items-end px-6 pb-5">
-          <div>
-            <p className="text-[10px] uppercase tracking-widest text-muted-foreground/80">
-              artist
-            </p>
-            <h1 className="text-5xl font-light leading-tight tracking-tight mt-1">
-              {artist.name}
-            </h1>
-            {/* Followers + genres come from the full GetArtist response,
-                but the line is always rendered so the title block
-                doesn't shrink upward when data lands. While the partial
-                hint is on screen (no followers field yet), the content
-                is `invisible` — takes the same space, no misleading
-                "0 followers" text. */}
-            <p
-              className={`text-xs mt-2 tabular-nums ${
-                artist.followers !== undefined
-                  ? "text-muted-foreground/80"
-                  : "invisible"
-              }`}
-            >
-              {fmtFollowers(followerCount)} followers
-              {artist.genres && artist.genres.length > 0 && (
-                <> · {artist.genres.slice(0, 3).join(", ")}</>
-              )}
-            </p>
-          </div>
+        <div>
+          <p className="text-[10px] uppercase tracking-widest text-muted-foreground/80">
+            artist
+          </p>
+          <h1 className="text-6xl font-light leading-tight tracking-tight mt-1">
+            {artist.name}
+          </h1>
+          {/* Followers + genres come from the full GetArtist response,
+              but the line is always rendered so the title block
+              doesn't shrink upward when data lands. While the partial
+              hint is on screen (no followers field yet), the content
+              is `invisible` — takes the same space, no misleading
+              "0 followers" text. */}
+          <p
+            className={`text-xs mt-2 tabular-nums ${
+              artist.followers !== undefined
+                ? "text-muted-foreground/80"
+                : "invisible"
+            }`}
+          >
+            {fmtFollowers(followerCount)} followers
+            {artist.genres && artist.genres.length > 0 && (
+              <> · {artist.genres.slice(0, 3).join(", ")}</>
+            )}
+          </p>
         </div>
       </header>
 

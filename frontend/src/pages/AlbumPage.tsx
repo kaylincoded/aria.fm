@@ -2,12 +2,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Play } from "lucide-react";
 import * as backend from "../lib/backend";
 import { useContextMenu } from "../lib/contextMenu";
-import { getAlbumCached, peekAlbum, warmArtist } from "../lib/entityCache";
+import {
+  getAlbumCached,
+  getArtistCached,
+  peekAlbum,
+  peekArtist,
+  warmArtist,
+} from "../lib/entityCache";
 import { hintArtist, peekAlbumHint } from "../lib/hints";
 import { buildAlbumMenu } from "../lib/menus/album";
 import { useNav } from "../lib/nav";
 import { useTrackArt } from "../lib/imageCache";
 import { EmptyState } from "../components/EmptyState";
+import { HeroBackdrop } from "../components/HeroBackdrop";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
@@ -147,6 +154,33 @@ export function AlbumPage({
     [album, onPlayInContext],
   );
 
+  // Resolve the album's primary artist photo for the page backdrop. Album
+  // artist objects come back without images, so fetch (cached) the full
+  // artist. Seeds synchronously from the entity cache when it's already warm
+  // (e.g. arrived here from the artist page or a warmed track row).
+  const primaryArtistId = album?.artists?.[0]?.id;
+  const [artistHero, setArtistHero] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!primaryArtistId) {
+      setArtistHero(undefined);
+      return;
+    }
+    const cached = peekArtist(primaryArtistId);
+    if (cached?.images?.length) {
+      setArtistHero(cached.images[0]?.url);
+      return;
+    }
+    let cancelled = false;
+    getArtistCached(primaryArtistId)
+      .then((a) => {
+        if (!cancelled) setArtistHero(a.images?.[0]?.url);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [primaryArtistId]);
+
   const cover = useTrackArt(album?.images?.[0]?.url);
 
   // Only show full skeleton when we have zero data — hint cache or
@@ -193,8 +227,12 @@ export function AlbumPage({
     );
 
   return (
-    <div className="px-6 py-6">
-      <header className="flex gap-6 mb-8" onContextMenu={openAlbumMenu}>
+    <div className="relative isolate">
+      {/* Faint full-page backdrop from the album's primary artist (shared
+          with ArtistPage). */}
+      <HeroBackdrop url={artistHero} />
+      <div className="px-6 py-6">
+        <header className="flex gap-6 mb-8" onContextMenu={openAlbumMenu}>
         <div className="w-48 h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary">
           {cover && (
             <img src={cover} alt="" className="w-full h-full object-cover" />
@@ -267,6 +305,7 @@ export function AlbumPage({
               onPlay={playInAlbum}
               onTogglePlayback={onTogglePlayback}
               onAddToQueue={onAddToQueue}
+              lazyOffscreen
             />
           </div>
         ))}
@@ -275,6 +314,7 @@ export function AlbumPage({
             Loading…
           </p>
         )}
+        </div>
       </div>
     </div>
   );

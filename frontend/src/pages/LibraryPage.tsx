@@ -293,6 +293,7 @@ export function LibraryPage({
                   onPlay={onPlay}
                   onTogglePlayback={onTogglePlayback}
                   onAddToQueue={onAddToQueue}
+                  lazyOffscreen
                 />
               ))}
             </div>

@@ -52,7 +52,20 @@ interface Props {
   // avoid by always passing this for library/search/album/etc).
   onTogglePlayback?: () => void;
   onAddToQueue?: (uri: string) => void;
+  // Set on rows in long, scrollable lists (Library, Album, Playlist,
+  // Search). Applies `content-visibility: auto` so the webview skips
+  // layout/paint for off-screen rows — cheap windowing without removing
+  // them from the DOM (pagination, warming, scroll position all unaffected).
+  lazyOffscreen?: boolean;
 }
+
+// Placeholder size for off-screen rows under content-visibility. `auto`
+// lets the engine remember each row's real height after it first renders,
+// so the scrollbar stays stable; ~3.25rem matches a standard TrackRow.
+const OFFSCREEN_STYLE: React.CSSProperties = {
+  contentVisibility: "auto",
+  containIntrinsicSize: "auto 3.25rem",
+};
 
 // Reusable row for Library, Search-tracks, and Queue. Hover state reveals
 // inline actions; clicking the cover or title plays the track.
@@ -74,6 +87,7 @@ function TrackRowImpl({
   onPlay,
   onTogglePlayback,
   onAddToQueue,
+  lazyOffscreen,
 }: Props) {
   const nav = useNav();
   const ctxMenu = useContextMenu();
@@ -157,6 +171,7 @@ function TrackRowImpl({
   return (
     <div
       ref={rowRef}
+      style={lazyOffscreen ? OFFSCREEN_STYLE : undefined}
       className={`group flex items-center gap-3 px-2 py-1.5 rounded hover:bg-secondary/60 ${
         isCurrent ? "bg-secondary/40" : ""
       } ${onPlay || onTogglePlayback ? "cursor-pointer" : ""}`}
@@ -198,11 +213,17 @@ function TrackRowImpl({
               <PauseIcon size={14} className={trackNumber !== undefined ? "text-foreground" : "text-white"} fill="currentColor" />
             </div>
           </>
-        ) : (isCurrent && onTogglePlayback) || onPlay ? (
-          // Hoverable Play icon — covers both the paused-current case
-          // (click resumes from saved position) and the normal non-
-          // current case (click starts new playback). The click
-          // handler distinguishes via isCurrent.
+        ) : isCurrent && onTogglePlayback ? (
+          // Paused current track: show Play at REST (not hover-gated) so the
+          // row doesn't go blank — its number is hidden because it's current.
+          // Slightly dimmed at rest, full on hover. Click resumes (via
+          // onTogglePlayback).
+          <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-70 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
+            <Play size={14} className={trackNumber !== undefined ? "text-foreground" : "text-white"} fill="currentColor" />
+          </div>
+        ) : onPlay ? (
+          // Non-current playable row: Play on hover; the track number (or
+          // cover) shows at rest. Click starts new playback.
           <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
             <Play size={14} className={trackNumber !== undefined ? "text-foreground" : "text-white"} fill="currentColor" />
           </div>
@@ -277,6 +298,7 @@ export const TrackRow = memo(TrackRowImpl, (a, b) => {
     a.hideAlbum === b.hideAlbum &&
     a.onPlay === b.onPlay &&
     a.onTogglePlayback === b.onTogglePlayback &&
-    a.onAddToQueue === b.onAddToQueue
+    a.onAddToQueue === b.onAddToQueue &&
+    a.lazyOffscreen === b.lazyOffscreen
   );
 });

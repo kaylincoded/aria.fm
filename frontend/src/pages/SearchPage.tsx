@@ -195,6 +195,7 @@ function SearchTab({
             onTogglePlayback={onTogglePlayback}
             onPlay={onPlayTrack}
             onAddToQueue={onAddToQueue}
+            lazyOffscreen
           />
         ))}
       </div>
