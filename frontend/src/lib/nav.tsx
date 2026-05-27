@@ -11,12 +11,31 @@ import {
 import type { PrimaryRouteKind, Route } from "../types/ui";
 import { isPrimaryRoute, routeKey } from "../types/ui";
 
+// NavDirection is how the stack last changed — drives the page-transition
+// slide direction. "push" grows the stack (slide the new page in from the
+// right), "pop" shrinks it (slide back out to the right), "none" is the
+// initial state.
+export type NavDirection = "push" | "pop" | "none";
+
 interface NavValue {
   current: Route;
   // The primary route currently anchoring the stack — used by the sidebar
   // to highlight Library vs Search even when the user is deep on an
   // album/artist/playlist detail page.
   primary: PrimaryRouteKind;
+  // Detail routes stacked above the primary (stack minus its root), in
+  // depth order. The page-transition layer renders these as sliding cards
+  // over the persisted Library/Search base.
+  detailRoutes: Route[];
+  // How the stack last changed, so the transition layer picks the slide
+  // direction. Carried as state (not a ref) so it lands in the same render
+  // as the stack change the transition reacts to.
+  direction: NavDirection;
+  // True for the duration of a page-transition slide (a change in detail-
+  // stack depth). Sliding surfaces use it to drop their GPU-layer promotion
+  // so they ride the card's animated transform in lockstep instead of
+  // trailing it, and to suppress scrollbars mid-slide.
+  transitioning: boolean;
   navigate: (r: Route) => void;
   back: () => void;
   // reset clears the stack to a single primary route. Sidebar entries use
@@ -42,8 +61,23 @@ export function NavProvider({
   children: React.ReactNode;
 }) {
   const [stack, setStack] = useState<Route[]>([{ kind: "library" }]);
+  const [direction, setDirection] = useState<NavDirection>("none");
+  const [transitioning, setTransitioning] = useState(false);
   const current = stack[stack.length - 1];
   const canBack = stack.length > 1;
+  const detailRoutes = useMemo(() => stack.slice(1), [stack]);
+
+  // Drive the transition window off detail-stack depth: a push/pop changes
+  // it, a primary (Library/Search) swap doesn't (those don't slide). Flip
+  // before paint in a layout effect to avoid a one-frame layer flash.
+  const prevDepthRef = useRef(detailRoutes.length);
+  useLayoutEffect(() => {
+    if (detailRoutes.length === prevDepthRef.current) return;
+    prevDepthRef.current = detailRoutes.length;
+    setTransitioning(true);
+    const t = setTimeout(() => setTransitioning(false), 240);
+    return () => clearTimeout(t);
+  }, [detailRoutes.length]);
 
   // Derive the primary from the bottom of the stack. When the user pushes
   // album/artist/playlist on top of Library, the sidebar still shows
@@ -81,19 +115,28 @@ export function NavProvider({
     if (!el) return;
     const key = routeKey(current);
     if (lastRestoredKey.current === key) return;
-    el.scrollTop = scrollPositions.current.get(key) ?? 0;
+    // Only the persisted base (Library/Search) scrolls `main`; detail pages
+    // are self-scrolling overlay cards. Leave the base at its offset while a
+    // detail route is on top — it's covered, and must keep that offset so it
+    // reads correctly during the slide-back reveal on pop.
+    if (isPrimaryRoute(current)) {
+      el.scrollTop = scrollPositions.current.get(key) ?? 0;
+    }
     lastRestoredKey.current = key;
   });
 
   const navigate = useCallback((r: Route) => {
+    setDirection("push");
     setStack((s) => [...s, r]);
   }, []);
 
   const back = useCallback(() => {
+    setDirection("pop");
     setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
   }, []);
 
   const reset = useCallback((kind: PrimaryRouteKind) => {
+    setDirection("pop");
     setStack((s) => {
       // Already on the bare primary — no-op so React doesn't churn the
       // scroll-restore effect for an identity change.
@@ -108,8 +151,28 @@ export function NavProvider({
   }, []);
 
   const value = useMemo<NavValue>(
-    () => ({ current, primary, navigate, back, reset, canBack }),
-    [current, primary, navigate, back, reset, canBack],
+    () => ({
+      current,
+      primary,
+      detailRoutes,
+      direction,
+      transitioning,
+      navigate,
+      back,
+      reset,
+      canBack,
+    }),
+    [
+      current,
+      primary,
+      detailRoutes,
+      direction,
+      transitioning,
+      navigate,
+      back,
+      reset,
+      canBack,
+    ],
   );
 
   // Dev-only escape hatch so detail routes can be exercised manually from

@@ -1,0 +1,207 @@
+import { useEffect, useState } from "react";
+import type { Route } from "../types/ui";
+import { routeKey } from "../types/ui";
+
+// PageStack renders the detail routes stacked above the persisted
+// Library/Search base. A push cross-fades the new card in while it nudges a
+// short distance left from the right (the push direction); a pop cross-fades
+// the top card out as it nudges back to the right, revealing the page
+// beneath. The leaving card stays mounted until its transition ends.
+//
+// Deliberately light: a small translate + opacity on already-promoted layers
+// rather than a full-width slide of these heavy pages — WebKitGTK's
+// compositor stays smooth on the former, janks on the latter. Cards are
+// self-scrolling and opaque, so the front card fully covers the base; the
+// base's own cross-fade (first push / last pop) is handled by App.tsx.
+
+const DURATION_MS = 200;
+const EASE = "ease-out";
+// Distance the entering/leaving card travels — a subtle directional nudge,
+// not a full-width slide. Positive = from/to the right (the push/pop way).
+const SHIFT = "24px";
+
+// Shared transition for every animating surface (the detail cards here and
+// the base <main> in App.tsx) so they move and fade in lockstep.
+export const PAGE_TRANSITION = `transform ${DURATION_MS}ms ${EASE}, opacity ${DURATION_MS}ms ${EASE}`;
+
+type CardStatus = "entering" | "active" | "exiting";
+
+interface Card {
+  key: string;
+  route: Route;
+  status: CardStatus;
+}
+
+interface Props {
+  // Detail routes above the primary, depth order (nav.detailRoutes).
+  routes: Route[];
+  // True while a slide is in flight; the front card drops its scrollbar so
+  // the native bar doesn't ride along with the translate.
+  animating: boolean;
+  renderRoute: (route: Route) => React.ReactNode;
+}
+
+export function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => setReduced(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return !!reduced;
+}
+
+export function PageStack({ routes, animating, renderRoute }: Props) {
+  const reduced = usePrefersReducedMotion();
+
+  const [cards, setCards] = useState<Card[]>(() =>
+    routes.map((r) => ({
+      key: routeKey(r),
+      route: r,
+      status: "active" as CardStatus,
+    })),
+  );
+
+  // Reconcile the rendered cards with the desired detail stack. New top
+  // routes mount as "entering" (off-screen right); a popped top route is
+  // kept as "exiting" so it can slide out, then removed on transitionend.
+  useEffect(() => {
+    setCards((prev) => {
+      const desiredSet = new Set(routes.map(routeKey));
+      const byKey = new Map(prev.map((c) => [c.key, c]));
+
+      const next: Card[] = routes.map((r) => {
+        const k = routeKey(r);
+        const existing = byKey.get(k);
+        if (existing && existing.status !== "exiting") return existing;
+        return { key: k, route: r, status: "entering" };
+      });
+
+      // Cards present before but gone now. Only the top one animates out
+      // (a pop); any others were covered, so drop them immediately.
+      const leaving = prev.filter(
+        (c) => c.status !== "exiting" && !desiredSet.has(c.key),
+      );
+      const stillExiting = prev.filter((c) => c.status === "exiting");
+      if (leaving.length > 0) {
+        const top = leaving[leaving.length - 1];
+        next.push({ ...top, status: "exiting" });
+      }
+      // Keep any in-flight exiting cards that haven't finished yet.
+      for (const c of stillExiting) {
+        if (!next.some((n) => n.key === c.key)) next.push(c);
+      }
+      return next;
+    });
+  }, [routes]);
+
+  // Flip freshly-mounted "entering" cards to "active" after they've painted
+  // off-screen, so the transform change animates. Double rAF guarantees the
+  // entering position is committed before we trigger the transition.
+  useEffect(() => {
+    if (!cards.some((c) => c.status === "entering")) return;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setCards((prev) =>
+          prev.map((c) =>
+            c.status === "entering" ? { ...c, status: "active" } : c,
+          ),
+        );
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [cards]);
+
+  // Safety net for removing exiting cards: onTransitionEnd handles the
+  // normal case, but with reduced motion the transition is "none" and never
+  // fires, and an interrupted transition can drop the event. Sweep any
+  // exiting card after the animation window regardless.
+  useEffect(() => {
+    if (!cards.some((c) => c.status === "exiting")) return;
+    const t = setTimeout(
+      () => setCards((prev) => prev.filter((c) => c.status !== "exiting")),
+      DURATION_MS + 80,
+    );
+    return () => clearTimeout(t);
+  }, [cards]);
+
+  if (cards.length === 0) return null;
+
+  // The front card = topmost non-exiting card; it's interactive, opaque, and
+  // sits at rest (translateX 0, opacity 1). Everything else fades out.
+  let frontIdx = -1;
+  for (let i = cards.length - 1; i >= 0; i--) {
+    if (cards[i].status !== "exiting") {
+      frontIdx = i;
+      break;
+    }
+  }
+
+  const transition = reduced ? "none" : PAGE_TRANSITION;
+
+  return (
+    <>
+      {cards.map((card, i) => {
+        const isFront = i === frontIdx;
+        // entering starts nudged in from the right and flips to active (→ 0)
+        // next frame; exiting nudges back out to the right. A settled card
+        // (front or covered) sits at 0.
+        const tx =
+          card.status === "entering" || card.status === "exiting"
+            ? SHIFT
+            : "0px";
+        // Cross-fade: the front card is opaque; the entering card fades up
+        // from 0 (it becomes front on the next frame), and exiting/covered
+        // cards fade out so they never compete with the front one.
+        const opacity =
+          card.status === "entering" ? 0 : isFront ? 1 : 0;
+
+        return (
+          <div
+            key={card.key}
+            className="absolute inset-0 bg-background"
+            style={{
+              transform: `translate3d(${tx}, 0, 0)`,
+              opacity,
+              transition,
+              willChange: "transform, opacity",
+              pointerEvents: isFront ? "auto" : "none",
+              zIndex: i + 1,
+            }}
+            onTransitionEnd={
+              card.status === "exiting"
+                ? (e) => {
+                    if (e.propertyName !== "transform") return;
+                    setCards((prev) =>
+                      prev.filter((c) => c.key !== card.key),
+                    );
+                  }
+                : undefined
+            }
+            aria-hidden={!isFront}
+          >
+            <div
+              className="absolute inset-0"
+              style={{
+                // Only the settled front card scrolls; covered/sliding cards
+                // drop the scrollbar so it doesn't translate with the card.
+                overflowY: isFront && !animating ? "auto" : "hidden",
+              }}
+            >
+              {renderRoute(card.route)}
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
