@@ -32,7 +32,7 @@
 - **Now-playing links through.** Click the track title in the now-playing bar and it opens the album, scrolled to the track you're hearing — the way the title behaves in Spotify and Apple Music.
 - **Offline cache.** librespot's encrypted-audio chunk cache, with a configurable LRU cap exposed in Preferences and a size readout in the sidebar.
 - **Linux system integration.** An MPRIS service so media keys, the lockscreen, and the GNOME/KDE volume sliders all route into the same FFI transport path the in-app controls use.
-- **Session resilience.** Auto-reconnect with backoff when the session drops, a connection banner that shows the next retry, and resume of cached audio after restart. Spotify Web API calls retry once on 5xx and 429 before the error reaches the user, and every request writes a `webapi: METHOD path → status (duration)` line to the dev terminal so you can see what actually happened.
+- **Session resilience.** Auto-reconnect with backoff when the session drops, a connection banner that shows the next retry, and resume of cached audio after restart. Spotify Web API calls retry once on 5xx and 429 before the error reaches the user, and every request writes a `webapi: METHOD path → status (duration)` line to the dev terminal so you can see what actually happened. Token refreshes retry transient token-endpoint failures rather than surfacing a startup error, and a genuinely revoked refresh token drops you to a clean re-auth instead of looping the reconnect. A library fetch that loses the cold-start race retries on session connect instead of stranding on an empty list.
 - **Type-safe boundary.** Every Go ↔ JS call is a hand-written Wails wrapper, and the DTOs in `pkg/types/spotify.go` are mirrored by hand in `frontend/src/types/spotify.ts`. Nothing in the boundary relies on reflection.
 - **License-clean.** MIT throughout, including the librespot crate. The codebase deliberately avoids any GPL-adjacent Spotify clients as influence sources.
 
@@ -166,9 +166,9 @@ running process.
 
 ## Status
 
-**v0.1.0 — first tagged release (Linux).** Install from the AUR
-(`aria-fm-bin`) or the release tarball; see [Install](#install). What's
-in it:
+**v0.2.3 — current release (Linux).** Install from the AUR
+(`aria-fm-bin`) or the release tarball; see [Install](#install). The
+feature baseline:
 
 - Library with Songs / Albums / Artists / Playlists tabs, plus Search, Album, Artist, and Playlist pages with stack-style navigation
 - Pause / Resume / Seek / Next / Previous / Shuffle / Repeat / Volume — FFI-first
@@ -177,9 +177,17 @@ in it:
 - Like toggle on the now-playing bar and track rows; Shuffle button on the Library page
 - Now-playing track title links into its album and scrolls to the track
 - Synced lyrics overlay with auto-scroll
+- Artist pages show monthly-listener counts (Pathfinder via the librespot client-token)
 - Linux MPRIS integration (media keys, lockscreen, KDE/GNOME volume)
 - Offline cache with configurable cap; Preferences with Account + About; self-update via GitLab releases (disabled on package-managed installs)
 - Session bring-up + auto-reconnect, with silent retry on transient Spotify 5xx
+
+**Since v0.1.0:**
+
+- **0.2.0** — backend-owned paging (full album / playlist / saved-album / followed-artist / playlist loaders with bounded concurrency + `singleflight` dedup), a Go image proxy with an SSRF allowlist, and a frontend render-storm pass (`React.memo`, off-screen `content-visibility`, shared IntersectionObserver)
+- **0.2.1** — UI polish + scroll performance (GPU-layer promotion, list windowing)
+- **0.2.2** — monthly-listener counts on artist pages
+- **0.2.3** — auth refresh resilience (retry transient token-endpoint 5xx / 429; clean re-auth instead of a reconnect loop when a refresh token is revoked) and library load recovery (a failed cold-start fetch retries on session connect instead of stranding on an empty state)
 
 Deferred to post-v0: macOS `MPNowPlayingInfoCenter` + Windows SMTC now-playing and their packaging, show / episode detail pages, and real-time library search.
 
