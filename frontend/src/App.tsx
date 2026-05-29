@@ -522,9 +522,10 @@ function AppContent({
   const hasDetails = nav.detailRoutes.length > 0;
 
   // animating is true for the duration of a page-transition slide (nav owns
-  // the timing). While it's set, the sliding scroll containers switch to
-  // overflow:hidden so their native scrollbar doesn't ride along with the
-  // translate.
+  // the timing). While set, translating cards drop their visible scrollbar so
+  // the native thumb doesn't ride along with the translate. Width is held
+  // constant separately by scrollbar-gutter:stable (see below), so this gate
+  // is purely cosmetic now — it never causes a reflow.
   const reducedMotion = usePrefersReducedMotion();
   const animating = nav.transitioning;
 
@@ -576,6 +577,14 @@ function AppContent({
                 transition: reducedMotion ? "none" : PAGE_TRANSITION,
                 // Drop the scrollbar while covered or mid-transition.
                 overflowY: hasDetails || animating ? "hidden" : "auto",
+                // Reserve the scrollbar gutter in every state. scrollbar-gutter
+                // reserves the gutter whenever the element is a scroll container
+                // (overflow auto/scroll/hidden alike — verified in this engine:
+                // clientWidth is identical with the bar shown or hidden), so the
+                // overflow auto<->hidden toggle above no longer changes content
+                // width. Without it the page reflowed by the scrollbar's width
+                // (~10px) at slide end — durations slid right, art looked zoomed.
+                scrollbarGutter: "stable",
               }}
             >
               {!signedIn ? (

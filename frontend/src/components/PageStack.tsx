@@ -38,8 +38,10 @@ interface Card {
 interface Props {
   // Detail routes above the primary, depth order (nav.detailRoutes).
   routes: Route[];
-  // True while a slide is in flight; the front card drops its scrollbar so
-  // the native bar doesn't ride along with the translate.
+  // True while a slide is in flight; translating cards drop their visible
+  // scrollbar so the native bar doesn't ride along with the translate. Width
+  // is held constant by scrollbar-gutter:stable regardless, so this never
+  // causes a reflow — it's purely cosmetic.
   animating: boolean;
   renderRoute: (route: Route) => React.ReactNode;
 }
@@ -219,9 +221,16 @@ export function PageStack({ routes, animating, renderRoute }: Props) {
             <div
               className="absolute inset-0"
               style={{
-                // Only the settled front card scrolls; covered/sliding cards
-                // drop the scrollbar so it doesn't translate with the card.
+                // Only the settled front card shows a scrollbar; covered/
+                // sliding cards hide it so the native thumb doesn't ride along
+                // with the translate. This toggles the bar's VISIBILITY only —
+                // scrollbar-gutter:stable below keeps the gutter (and thus the
+                // card's content width) reserved in every state, so flipping
+                // overflow auto<->hidden never reflows the page. Before the
+                // gutter was added this snap at slide-end shifted durations
+                // right and made the hero art look momentarily zoomed.
                 overflowY: isFront && !animating ? "auto" : "hidden",
+                scrollbarGutter: "stable",
               }}
             >
               {renderRoute(card.route)}
