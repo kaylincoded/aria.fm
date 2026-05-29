@@ -9,7 +9,7 @@
 //
 // CommonJS module (no ESM) for broad Electron compatibility.
 
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu } = require('electron');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -220,6 +220,11 @@ ipcMain.handle('win:fullscreen', (event) => {
 // ---------------------------------------------------------------------------
 
 app.whenReady().then(async () => {
+  // Drop Electron's auto-generated File/Edit/View/Window/Help menu — the old
+  // Wails app had no application menu, and on Linux it renders inside the
+  // window under the native frame. null removes it globally (all windows).
+  Menu.setApplicationMenu(null);
+
   startServer();
 
   const healthy = await waitForServer();
