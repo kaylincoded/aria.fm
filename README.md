@@ -193,13 +193,14 @@ running process.
 
 ## Status
 
-**v0.3.0 — current release (Linux).** Install from the AUR
+**v0.3.1 — current release (Linux).** Install from the AUR
 (`aria-fm-bin`), the AppImage, or the release tarball; see [Install](#install).
-0.3.0 moved the Linux app off WebKitGTK (capped at ~60fps on the test panel)
-to an Electron/Chromium shell driving the same UI over a local Go HTTP/WS
-server, hitting the display's full refresh rate. The Go core, librespot
-transport, and React frontend are unchanged; `main.go` (Wails) is retained as
-a compiling fallback. Packaging is electron-builder (AppImage + AUR tarball).
+Since 0.3.0 the Linux app runs on an Electron/Chromium shell — moved off
+WebKitGTK (capped at ~60fps on the test panel) — driving the same UI over a
+local Go HTTP/WS server and hitting the display's full refresh rate. The Go
+core, librespot transport, and React frontend are unchanged; `main.go` (Wails)
+is retained as a compiling fallback. Packaging is electron-builder (AppImage +
+AUR tarball). 0.3.1 adds the Ctrl/⌘+K command palette.
 
 The feature baseline:
 
