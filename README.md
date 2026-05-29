@@ -1,12 +1,12 @@
 <h1 align="center">aria.fm</h1>
 
 <p align="center">
-  <b>A native Spotify desktop client.</b> Go + Wails3 + librespot. Transport commands skip the Web API, so play/pause/seek round-trip in the tens of milliseconds.
+  <b>A native Spotify desktop client.</b> A Go core (HTTP/WebSocket server + librespot) behind an Electron (Chromium) shell. Transport commands skip the Web API, so play/pause/seek round-trip in the tens of milliseconds.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" />
-  <img src="https://img.shields.io/badge/Wails-v3_alpha-d62b27?style=flat-square" />
+  <img src="https://img.shields.io/badge/Electron-33-47848f?style=flat-square&logo=electron&logoColor=white" />
   <img src="https://img.shields.io/badge/librespot-0.8-1db954?style=flat-square&logo=spotify&logoColor=white" />
   <img src="https://img.shields.io/badge/React-18-61dafb?style=flat-square&logo=react&logoColor=white" />
   <img src="https://img.shields.io/badge/License-MIT-7c8da0?style=flat-square" />
@@ -33,39 +33,47 @@
 - **Offline cache.** librespot's encrypted-audio chunk cache, with a configurable LRU cap exposed in Preferences and a size readout in the sidebar.
 - **Linux system integration.** An MPRIS service so media keys, the lockscreen, and the GNOME/KDE volume sliders all route into the same FFI transport path the in-app controls use.
 - **Session resilience.** Auto-reconnect with backoff when the session drops, a connection banner that shows the next retry, and resume of cached audio after restart. Spotify Web API calls retry once on 5xx and 429 before the error reaches the user, and every request writes a `webapi: METHOD path → status (duration)` line to the dev terminal so you can see what actually happened. Token refreshes retry transient token-endpoint failures rather than surfacing a startup error, and a genuinely revoked refresh token drops you to a clean re-auth instead of looping the reconnect. A library fetch that loses the cold-start race retries on session connect instead of stranding on an empty list.
-- **Type-safe boundary.** Every Go ↔ JS call is a hand-written Wails wrapper, and the DTOs in `pkg/types/spotify.go` are mirrored by hand in `frontend/src/types/spotify.ts`. Nothing in the boundary relies on reflection.
+- **Typed HTTP/WS boundary.** The Go core runs a local [Iris](https://www.iris-go.com/) server: every exported `App` method is reachable at `POST /api/<Method>` (positional JSON args), and events stream over a `/ws` WebSocket. The frontend calls through hand-written typed wrappers in `frontend/src/lib/backend.ts`, and the DTOs in `pkg/types/spotify.go` are mirrored by hand in `frontend/src/types/spotify.ts`. The server-side dispatch is reflective (one registrar wires all methods), but the surface the UI touches stays fully typed on both ends.
 - **License-clean.** MIT throughout, including the librespot crate. The codebase deliberately avoids any GPL-adjacent Spotify clients as influence sources.
 
 ## Architecture
 
 ```
 aria.fm/
-├── app/                # Wails App bindings — the Go ↔ JS surface
+├── app/                # App core — the Go surface exposed to the UI
 │                       # (transport, library, playlists, lyrics, settings)
-├── cmd/                # `aria` binary entry
+├── cmd/
+│   └── aria-server/    # Headless entry: Iris HTTP/WS server hosting `app`
 ├── internal/
 │   ├── audio/          # oto/v3 player — post-decode gain, drain-on-pause
 │   ├── auth/           # OAuth + login5 token exchange
 │   ├── cache/          # encrypted-chunk LRU on top of librespot's cache
+│   ├── imgproxy/       # cover-art proxy with an SSRF allowlist
 │   ├── library/        # Liked Songs, saved albums, followed artists
-│   ├── librespot/      # purego bridge to librespot-ffi
+│   ├── librespot/      # purego bridge to librespot-ffi (cdylib go:embed'd)
 │   ├── lyrics/         # color-lyrics fetch via spclient
 │   ├── mpris/          # godbus MPRIS player (Linux)
 │   ├── nowplaying/     # MPRIS metadata + state push
 │   ├── playback/       # Connect device gating + play/queue helpers
 │   ├── search/         # Web API search
 │   ├── settings/       # JSON-persisted prefs (volume, cache cap, …)
-│   └── webapi/         # Typed Spotify Web API client
+│   ├── webapi/         # Typed Spotify Web API client
+│   ├── webui/          # go:embed of the built frontend (production builds)
+│   └── wshub/          # WebSocket fan-out hub — pushes events to the UI
 ├── pkg/types/          # Wire-format DTOs (mirrored on the JS side)
 ├── frontend/           # React 18 + TS + Tailwind 4 + Vite 6 + Bun
 │   └── src/
 │       ├── App.tsx           Nav stack + shell
 │       ├── lib/nav.tsx       Hand-rolled router (no URL bar to integrate)
-│       ├── lib/backend.ts    Typed Wails wrappers
+│       ├── lib/rpc.ts        POST /api/<Method> transport
+│       ├── lib/wsEvents.ts   /ws event subscription (Wails-Events-shaped)
+│       ├── lib/backend.ts    Typed wrappers over rpc
 │       ├── pages/            Library / Search / Album / Artist / Playlist / Lyrics
 │       ├── lib/menus/        Per-entity context-menu builders
 │       └── components/       TrackRow, NowPlayingBar, ContextMenu, Sidebar, …
-└── main.go             # Wails3 app construction
+├── electron/           # Electron shell — spawns aria-server, BrowserWindow,
+│                       # window-control IPC, electron-builder packaging
+└── main.go             # Legacy Wails3 entry — kept as a compiling fallback
 ```
 
 ### Why a Rust FFI shim?
@@ -74,17 +82,25 @@ Aria runs librespot in-process so transport commands can skip the Web API entire
 
 ```
             ┌──────────────────────────────────────────────┐
-  React UI ─┤  Wails Events / typed RPC                    │
-            └──────────────────────────────────────────────┘
-                              │
+ Electron  ─┤  React UI (Chromium renderer)                │
+  shell     └──────────────────────────────────────────────┘
+                              │  POST /api/<Method>  +  /ws events
             ┌──────────────────────────────────────────────┐
-  Go (app) ─┤  Spirc command channel  ◀── FFI ──▶  Web API │
+  Go core  ─┤  Iris HTTP/WS server  ──▶  app               │
+ aria-server│  Spirc command channel  ◀── FFI ──▶  Web API │
             └──────────────────────────────────────────────┘
                               │                       │
             ┌─────────────────────────────────┐  ┌────────┐
             │  librespot 0.8 (Rust, in-proc)  │  │  HTTPS │
             └─────────────────────────────────┘  └────────┘
 ```
+
+The Electron `main` process spawns `aria-server` as a sidecar, waits for
+`/health`, then loads the server-hosted UI in a `BrowserWindow`. On Linux this
+moved the webview off WebKitGTK (capped at ~60fps on the test panel) onto
+Chromium, which hits the display's full refresh rate. Windows already used a
+Chromium WebView and macOS WKWebView is fine; the single Electron shell now
+covers all three.
 
 The active-device gate (`app.localActive`) decides which path a given action takes — local Spirc when Aria owns playback, Web API when a phone or another desktop client does.
 
@@ -93,10 +109,11 @@ The active-device gate (`app.localActive`) decides which path a given action tak
 | Layer        | Tech                                                              |
 |--------------|-------------------------------------------------------------------|
 | Audio        | librespot 0.8, oto/v3, purego (cgo-free FFI)                      |
-| Backend      | Go 1.26, Wails v3 alpha                                           |
+| Core         | Go 1.26, Iris HTTP/WS server (`cmd/aria-server`)                  |
+| Shell        | Electron 33 (Chromium), electron-builder; `main.go` Wails3 kept as a fallback |
 | Frontend     | React 18, TypeScript (tsgo / TS 7), Tailwind 4, Vite 6, Bun       |
 | System bus   | godbus/dbus/v5 (MPRIS — Linux)                                    |
-| Build        | `wails3 dev` for live, `bun run build` + `go build` for release; the librespot-ffi cdylib is fetched prebuilt from [its own repo](https://gitlab.com/cmdly/librespot-ffi) |
+| Build        | `electron npm start` for dev, `scripts/package-electron.sh` for release; the frontend is `go:embed`'d into the sidecar and the librespot-ffi cdylib is fetched prebuilt from [its own repo](https://gitlab.com/cmdly/librespot-ffi) |
 
 ## Install
 
@@ -109,18 +126,22 @@ in-app updater stays out of the way on managed installs):
 yay -S aria-fm-bin      # or paru -S aria-fm-bin
 ```
 
-**Other Linux** — grab the latest tarball from the
-[releases page](https://gitlab.com/cmdly/aria.fm/-/releases), extract,
-and run it. The binary is self-contained (the librespot cdylib is
-embedded) and keeps itself current via Preferences ▸ About ▸ Check for
-updates.
+**Other Linux** — grab the latest build from the
+[releases page](https://gitlab.com/cmdly/aria.fm/-/releases): either the
+self-contained `.AppImage`, or the tarball (the Electron app dir with the
+`aria-server` sidecar bundled under `resources/`).
 
 ```bash
+# AppImage
+chmod +x aria.fm-*.AppImage && ./aria.fm-*.AppImage
+
+# or the tarball
 tar xzf aria-*-linux-x86_64.tar.gz
-cd aria-*-linux-x86_64 && ./aria
+cd aria-*-linux-x86_64 && ./aria-shell
 ```
 
-macOS and Windows builds are not packaged yet (see Status).
+macOS and Windows targets are configured in electron-builder but not yet
+built/signed (see Status).
 
 ## Build
 
@@ -135,17 +156,23 @@ scripts/fetch-librespot-ffi.sh
 # Frontend deps
 cd frontend && bun install && cd ..
 
-# Dev — hot-reloads Go + Vite + relaunches the binary on save.
-wails3 dev
+# Dev — build the frontend + server, then launch the Electron shell, which
+# spawns aria-server as a sidecar and loads the server-hosted UI.
+(cd frontend && bun run build)
+go build -o build/bin/aria-server ./cmd/aria-server
+cd electron && npm install && npm start
 
-# Release build — self-contained binary, cdylib embedded.
-task linux:build && ./build/bin/aria
+# Release build — production sidecar (cdylib + frontend embedded) packaged
+# into an Electron app via electron-builder → AppImage + tarball.
+scripts/package-electron.sh            # linux (default); also: mac | win
 ```
 
-On linux the cdylib is `go:embed`'d into the binary, so a release is a
-single self-contained file. At launch it extracts the embedded bytes to
-the cache dir and dlopens them (it also checks an optional dev-tree copy
-first, for local FFI iteration).
+A dev `go build` of `aria-server` serves `frontend/dist` from disk (rebuild
+the frontend and restart to pick up changes). A `-tags production` build
+instead `go:embed`s the frontend into the binary, so a release sidecar is a
+single self-contained file; the librespot cdylib is likewise embedded and
+extracted to the cache dir + dlopen'd at launch (an optional dev-tree copy is
+preferred when present, for local FFI iteration).
 
 The cdylib itself lives in its own repo,
 [gitlab.com/cmdly/librespot-ffi](https://gitlab.com/cmdly/librespot-ffi),
@@ -166,9 +193,17 @@ running process.
 
 ## Status
 
-**v0.2.3 — current release (Linux).** Install from the AUR
-(`aria-fm-bin`) or the release tarball; see [Install](#install). The
-feature baseline:
+**v0.2.4 — current release (Linux).** Install from the AUR
+(`aria-fm-bin`) or the release tarball; see [Install](#install).
+
+> **In progress (next release): Wails → Electron.** The Linux webview moved
+> off WebKitGTK (capped at ~60fps on the test panel) to an Electron/Chromium
+> shell driving the same UI over a local Go HTTP/WS server, which hits the
+> display's full refresh rate. The Go core, librespot transport, and React
+> frontend are unchanged; `main.go` (Wails) is retained as a compiling
+> fallback. Packaging is now electron-builder (AppImage + AUR tarball).
+
+The feature baseline:
 
 - Library with Songs / Albums / Artists / Playlists tabs, plus Search, Album, Artist, and Playlist pages with stack-style navigation
 - Pause / Resume / Seek / Next / Previous / Shuffle / Repeat / Volume — FFI-first
@@ -179,7 +214,7 @@ feature baseline:
 - Synced lyrics overlay with auto-scroll
 - Artist pages show monthly-listener counts (Pathfinder via the librespot client-token)
 - Linux MPRIS integration (media keys, lockscreen, KDE/GNOME volume)
-- Offline cache with configurable cap; Preferences with Account + About; self-update via GitLab releases (disabled on package-managed installs)
+- Offline cache with configurable cap; Preferences with Account + About (in-app self-update is being reworked for the Electron shell — see Deferred; use the AUR/AppImage for updates)
 - Session bring-up + auto-reconnect, with silent retry on transient Spotify 5xx
 
 **Since v0.1.0:**
@@ -188,8 +223,10 @@ feature baseline:
 - **0.2.1** — UI polish + scroll performance (GPU-layer promotion, list windowing)
 - **0.2.2** — monthly-listener counts on artist pages
 - **0.2.3** — auth refresh resilience (retry transient token-endpoint 5xx / 429; clean re-auth instead of a reconnect loop when a refresh token is revoked) and library load recovery (a failed cold-start fetch retries on session connect instead of stranding on an empty state)
+- **0.2.4** — local SQLite data layer + WebKitGTK/Hyprland render fixes; AUR packaging bump
+- **next** — Electron/Chromium shell on Linux for >60fps (Go core served over HTTP/WS); electron-builder packaging
 
-Deferred to post-v0: macOS `MPNowPlayingInfoCenter` + Windows SMTC now-playing and their packaging, show / episode detail pages, and real-time library search.
+Deferred to post-v0: Electron self-update (the bare-binary GitLab-releases updater no longer matches the Electron app layout), macOS/Windows Electron builds + signing, macOS `MPNowPlayingInfoCenter` + Windows SMTC now-playing, show / episode detail pages, and real-time library search.
 
 ## License
 
