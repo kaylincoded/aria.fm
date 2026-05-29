@@ -39,7 +39,7 @@ const LIBRARY_TABS: { tab: LibraryTab; label: string }[] = [
 ];
 
 interface Props {
-  scrollRoot: React.RefObject<HTMLElement>;
+  scrollRoot: React.RefObject<HTMLElement | null>;
   // True when nav.current.kind === "library". LibraryPage stays
   // mounted across navigation (display:none) to preserve scroll
   // position + pagination, so we use this transition to know when

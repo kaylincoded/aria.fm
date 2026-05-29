@@ -46,7 +46,7 @@ export default function App() {
 function AppContent({
   mainRef,
 }: {
-  mainRef: React.RefObject<HTMLElement>;
+  mainRef: React.RefObject<HTMLElement | null>;
 }) {
   const nav = useNav();
   const [version, setVersion] = useState<string>("…");

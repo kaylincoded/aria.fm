@@ -57,7 +57,7 @@ export function NavProvider({
   scrollRoot,
   children,
 }: {
-  scrollRoot: React.RefObject<HTMLElement>;
+  scrollRoot: React.RefObject<HTMLElement | null>;
   children: React.ReactNode;
 }) {
   const [stack, setStack] = useState<Route[]>([{ kind: "library" }]);
