@@ -13,7 +13,7 @@ import { buildArtistMenu } from "../lib/menus/artist";
 import { useNav } from "../lib/nav";
 import { prefetchAlbumCovers, useTrackArt } from "../lib/imageCache";
 import { EmptyState } from "../components/EmptyState";
-import { HeroBackdrop } from "../components/HeroBackdrop";
+import { useRegisterHeroBackdrop } from "../components/HeroBackdrop";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
@@ -21,6 +21,8 @@ import type { Album, Artist, Track } from "../types/spotify";
 
 interface Props {
   id: string;
+  // Route key, used to register this page's hero with the shared backdrop.
+  heroKey: string;
   currentTrackUri?: string;
   isCurrentTrackPlaying?: boolean;
   pendingPlayUri?: string | null;
@@ -39,6 +41,7 @@ const TOP_TRACKS_VISIBLE = 5;
 
 export function ArtistPage({
   id,
+  heroKey,
   currentTrackUri,
   isCurrentTrackPlaying,
   pendingPlayUri,
@@ -124,6 +127,10 @@ export function ArtistPage({
     };
   }, [id]);
 
+  // Feed this artist's photo to the shared backdrop behind the detail stack
+  // (rendered once by PageStack, not per page — see HeroBackdrop.tsx). Kept
+  // above the early returns so the hook order is stable across load states.
+  useRegisterHeroBackdrop(heroKey, artist?.images?.[0]?.url);
 
   if (!artist) {
     if (loading) {
@@ -168,12 +175,7 @@ export function ArtistPage({
   );
 
   return (
-    // `isolate` scopes the backdrop's negative z-index to this page so it
-    // sits behind the artist content but not behind the rest of the app.
-    <div className="relative isolate">
-      {/* Faint full-page artist-photo backdrop (shared with AlbumPage). */}
-      <HeroBackdrop url={artist?.images?.[0]?.url} />
-
+    <div className="relative">
       <header
         // Content-sized with matching top/bottom padding so the gap above
         // the title equals the gap below it (pb-5 here + the content's pt-6

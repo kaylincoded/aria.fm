@@ -14,7 +14,7 @@ import { buildAlbumMenu } from "../lib/menus/album";
 import { useNav } from "../lib/nav";
 import { useTrackArt } from "../lib/imageCache";
 import { EmptyState } from "../components/EmptyState";
-import { HeroBackdrop } from "../components/HeroBackdrop";
+import { useRegisterHeroBackdrop } from "../components/HeroBackdrop";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
@@ -23,6 +23,8 @@ import type { Album, Track } from "../types/spotify";
 
 interface Props {
   id: string;
+  // Route key, used to register this page's hero with the shared backdrop.
+  heroKey: string;
   currentTrackUri?: string;
   isCurrentTrackPlaying?: boolean;
   pendingPlayUri?: string | null;
@@ -33,6 +35,7 @@ interface Props {
 
 export function AlbumPage({
   id,
+  heroKey,
   currentTrackUri,
   isCurrentTrackPlaying,
   pendingPlayUri,
@@ -183,6 +186,12 @@ export function AlbumPage({
 
   const cover = useTrackArt(album?.images?.[0]?.url);
 
+  // Feed the album's primary-artist photo to the shared backdrop behind the
+  // detail stack (rendered once by PageStack — see HeroBackdrop.tsx). Sharing
+  // the artist's hero is what lets artist <-> album navigation keep the
+  // backdrop perfectly still. Above the early returns for stable hook order.
+  useRegisterHeroBackdrop(heroKey, artistHero);
+
   // Only show full skeleton when we have zero data — hint cache or
   // entityCache should usually populate `album` on the first render.
   if (!album) {
@@ -227,10 +236,7 @@ export function AlbumPage({
     );
 
   return (
-    <div className="relative isolate">
-      {/* Faint full-page backdrop from the album's primary artist (shared
-          with ArtistPage). */}
-      <HeroBackdrop url={artistHero} />
+    <div className="relative">
       <div className="px-6 py-6">
         <header className="flex gap-6 mb-8" onContextMenu={openAlbumMenu}>
         <div className="w-48 h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary">

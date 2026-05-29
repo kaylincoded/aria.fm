@@ -25,6 +25,8 @@ import { PlaylistPage } from "./pages/PlaylistPage";
 import { SearchPage } from "./pages/SearchPage";
 import type { PlaybackState, RepeatState } from "./types/spotify";
 import type { CacheStats, Route, SessionStatePayload } from "./types/ui";
+import { routeKey } from "./types/ui";
+import { HeroBackdropProvider } from "./components/HeroBackdrop";
 
 export default function App() {
   // mainRef is created at the top-level shell so NavProvider can wire its
@@ -33,7 +35,9 @@ export default function App() {
   const mainRef = useRef<HTMLElement>(null);
   return (
     <NavProvider scrollRoot={mainRef}>
-      <AppContent mainRef={mainRef} />
+      <HeroBackdropProvider>
+        <AppContent mainRef={mainRef} />
+      </HeroBackdropProvider>
     </NavProvider>
   );
 }
@@ -471,6 +475,7 @@ function AppContent({
         return (
           <AlbumPage
             id={route.id}
+            heroKey={routeKey(route)}
             {...common}
             onPlayInContext={handlePlayInContext}
           />
@@ -479,6 +484,7 @@ function AppContent({
         return (
           <ArtistPage
             id={route.id}
+            heroKey={routeKey(route)}
             {...common}
             onPlayTrackList={handlePlayTrackList}
             onPlayInContext={handlePlayInContext}

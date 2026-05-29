@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Route } from "../types/ui";
 import { routeKey } from "../types/ui";
+import { HeroBackdropLayer } from "./HeroBackdrop";
 
 // PageStack renders the detail routes stacked above the persisted
 // Library/Search base. A push cross-fades the new card in while it nudges a
@@ -11,8 +12,10 @@ import { routeKey } from "../types/ui";
 // Deliberately light: a small translate + opacity on already-promoted layers
 // rather than a full-width slide of these heavy pages — WebKitGTK's
 // compositor stays smooth on the former, janks on the latter. Cards are
-// self-scrolling and opaque, so the front card fully covers the base; the
-// base's own cross-fade (first push / last pop) is handled by App.tsx.
+// self-scrolling and transparent; a single persistent HeroBackdropLayer
+// behind them is the opaque background (so the hero stays still across
+// detail<->detail nav). The base's own cross-fade (first push / last pop) is
+// handled by App.tsx.
 
 const DURATION_MS = 200;
 const EASE = "ease-out";
@@ -148,8 +151,22 @@ export function PageStack({ routes, animating, renderRoute }: Props) {
 
   const transition = reduced ? "none" : PAGE_TRANSITION;
 
+  // The persistent hero backdrop sits behind every card and shows the front
+  // card's registered hero. When the front route changes but its hero URL
+  // doesn't (e.g. artist <-> album for the same artist), the layer doesn't
+  // repaint, so the backdrop stays dead still while the content cards
+  // slide/fade over it. While popping to root (no front card) it tracks the
+  // exiting card and fades out with the base cross-fade.
+  const backdropKey =
+    frontIdx >= 0 ? cards[frontIdx].key : cards[cards.length - 1]?.key;
+
   return (
     <>
+      <HeroBackdropLayer
+        routeKey={backdropKey}
+        visible={frontIdx >= 0}
+        transition={transition}
+      />
       {cards.map((card, i) => {
         const isFront = i === frontIdx;
         // entering starts nudged in from the right and flips to active (→ 0)
@@ -168,7 +185,12 @@ export function PageStack({ routes, animating, renderRoute }: Props) {
         return (
           <div
             key={card.key}
-            className="absolute inset-0 bg-background"
+            // No bg here: the HeroBackdropLayer behind the stack is the uniform
+            // opaque background (its bg-background/90 overlay reads as solid
+            // dark over the app root, faint hero showing through where present).
+            // Transparent cards let that single backdrop persist across
+            // detail<->detail navigation instead of each card fading its own.
+            className="absolute inset-0"
             style={{
               transform: `translate3d(${tx}, 0, 0)`,
               opacity,
