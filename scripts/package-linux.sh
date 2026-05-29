@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# DEPRECATED — Wails Linux packaging. The Linux build moved off WebKitGTK to
+# an Electron (Chromium) shell for >60fps; use scripts/package-electron.sh
+# instead. Kept for reference / emergency Wails fallback only; CI no longer
+# calls it. See docs/research/electron-iris-migration-scope.md.
+#
 # Build a self-contained Linux release: a tarball (binary + .desktop +
 # docs) plus the bare binary the self-updater downloads. The cdylib is
 # embedded into the binary, so a release is one file to ship + one to

@@ -31,3 +31,9 @@ Thumbs.db
 .env
 .env.local
 /config.local.*
+
+# Staged frontend for production go:embed (copied from frontend/dist)
+/internal/webui/dist/
+
+# Electron shell deps — reproducible via npm install (package script + CI run it)
+/electron/node_modules/

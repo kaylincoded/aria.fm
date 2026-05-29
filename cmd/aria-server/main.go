@@ -33,6 +33,7 @@ import (
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/webapi"
+	"aria.fm/internal/webui"
 	"aria.fm/internal/wshub"
 
 	"github.com/kataras/iris/v12"
@@ -90,8 +91,15 @@ func main() {
 	// --- Iris app + routes. ---
 	irisApp := iris.New()
 
-	// Frontend at "/".
-	irisApp.HandleDir("/", iris.Dir("frontend/dist"))
+	// Frontend at "/". Production builds serve the dist embedded into the
+	// binary (location-independent, single-file release); dev builds serve
+	// frontend/dist from the working directory so a Vite rebuild needs no Go
+	// recompile. See internal/webui.
+	if webui.Embedded {
+		irisApp.HandleDir("/", webui.Assets())
+	} else {
+		irisApp.HandleDir("/", iris.Dir("frontend/dist"))
+	}
 
 	// Image proxy at /img with a long server-side cache, matching the
 	// immutable Cache-Control the proxy already sets on responses.

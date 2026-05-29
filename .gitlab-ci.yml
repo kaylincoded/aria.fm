@@ -34,7 +34,11 @@ stages:
     # No Rust toolchain: the librespot-ffi cdylib is fetched prebuilt (see
     # scripts/fetch-librespot-ffi.sh). These libs are for the Go side only —
     # Wails cgo (gtk4/webkitgtk/soup) and oto audio (alsa).
-    - apt-get install -y --no-install-recommends curl unzip build-essential pkg-config ca-certificates libasound2-dev libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev
+    # node/npm are for electron-builder (Electron shell packaging). The
+    # gtk4/webkit/soup dev libs stay: the aria-server sidecar imports the app
+    # package, which link-depends on Wails cgo, so it compiles against them
+    # even though it runs headless.
+    - apt-get install -y --no-install-recommends curl unzip build-essential pkg-config ca-certificates libasound2-dev libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev nodejs npm
     - curl -fsSL https://bun.sh/install | bash
     - export PATH="$HOME/.bun/bin:$PATH"
 
@@ -62,16 +66,24 @@ build:
     - if: "$CI_COMMIT_TAG"
   script:
     - export PATH="$HOME/.bun/bin:$PATH"
-    - ./scripts/package-linux.sh "$CI_COMMIT_TAG"
+    # Electron shell packaging (replaces the retired Wails package-linux.sh):
+    # builds the production aria-server sidecar (embedded cdylib+frontend) and
+    # bundles it in an Electron app → AUR tarball + AppImage.
+    - ./scripts/package-electron.sh "$CI_COMMIT_TAG" linux
     - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria/${CI_COMMIT_TAG}"
     - TARBALL_PATH="$(ls dist/aria-*-linux-x86_64.tar.gz)"
-    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file dist/aria-linux-x86_64 "${PKG}/aria-linux-x86_64"
+    - APPIMAGE_PATH="$(ls dist/electron/*.AppImage)"
+    # NOTE: the bare aria-linux-x86_64 self-update binary is no longer
+    # produced — the in-app updater fetched a single Go binary, which no
+    # longer matches the Electron app layout. Self-update for the Electron
+    # build is a separate task; until then the AUR/AppImage are the channels.
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$TARBALL_PATH" "${PKG}/$(basename "$TARBALL_PATH")"
+    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$APPIMAGE_PATH" "${PKG}/$(basename "$APPIMAGE_PATH")"
   artifacts:
     expire_in: 1 week
     paths:
-      - dist/aria-linux-x86_64
       - dist/aria-*-linux-x86_64.tar.gz
+      - dist/electron/*.AppImage
 
 # release only creates the GitLab release pointing at the already-
 # uploaded package URLs (deterministic from the tag), so it needs no
@@ -86,10 +98,11 @@ release:
   script:
     - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria/${CI_COMMIT_TAG}"
     - TARBALL="aria-${CI_COMMIT_TAG}-linux-x86_64.tar.gz"
+    - APPIMAGE="aria.fm-${CI_COMMIT_TAG#v}.AppImage"
     - |
       release-cli create \
         --name "aria.fm ${CI_COMMIT_TAG}" \
         --tag-name "${CI_COMMIT_TAG}" \
         --description "Automated release ${CI_COMMIT_TAG}." \
-        --assets-link "{\"name\":\"aria-linux-x86_64\",\"url\":\"${PKG}/aria-linux-x86_64\",\"link_type\":\"other\"}" \
-        --assets-link "{\"name\":\"${TARBALL}\",\"url\":\"${PKG}/${TARBALL}\",\"link_type\":\"other\"}"
+        --assets-link "{\"name\":\"${TARBALL}\",\"url\":\"${PKG}/${TARBALL}\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"${APPIMAGE}\",\"url\":\"${PKG}/${APPIMAGE}\",\"link_type\":\"other\"}"

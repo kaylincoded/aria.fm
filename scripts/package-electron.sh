@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Build the Electron desktop release: a production aria-server sidecar (with
+# the librespot cdylib and the built frontend embedded) packaged inside an
+# Electron shell via electron-builder.
+#
+# This is the post-migration replacement for the Wails build path
+# (scripts/package-linux.sh): the Linux webview moved off WebKitGTK to
+# Chromium for >60fps. See docs/research/electron-iris-migration-scope.md.
+#
+# Usage: scripts/package-electron.sh [VERSION] [PLATFORM]
+#   VERSION  defaults to `git describe` (e.g. v0.2.5). Injected into the
+#            sidecar via -ldflags so About + the self-updater report it.
+#   PLATFORM one of linux|mac|win (default: linux). mac/win require building
+#            on (or cross-compiling for) that OS — the Go sidecar is a native
+#            binary, so it cannot be cross-built here without a toolchain.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+VERSION="${1:-$(git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)}"
+PLATFORM="${2:-linux}"
+
+case "$PLATFORM" in
+  linux) SERVER_OUT="build/bin/aria-server"; EB_FLAG="--linux"; GOOS="linux" ;;
+  mac)   SERVER_OUT="build/bin/aria-server"; EB_FLAG="--mac";   GOOS="darwin" ;;
+  win)   SERVER_OUT="build/bin/aria-server.exe"; EB_FLAG="--win"; GOOS="windows" ;;
+  *) echo "unknown platform: $PLATFORM (want linux|mac|win)" >&2; exit 2 ;;
+esac
+
+echo "==> packaging aria.fm ${VERSION} (${PLATFORM}) — Electron shell"
+
+echo "==> frontend build"
+( cd frontend && bun install --frozen-lockfile && bun run build )
+
+echo "==> stage frontend into go:embed dir (internal/webui/dist)"
+rm -rf internal/webui/dist
+cp -r frontend/dist internal/webui/dist
+
+echo "==> fetch librespot-ffi cdylib (pinned in librespot-ffi.version)"
+scripts/fetch-librespot-ffi.sh
+
+echo "==> go build sidecar (-tags production, embedded cdylib+frontend, version=${VERSION})"
+mkdir -p "$(dirname "$SERVER_OUT")"
+GOOS="$GOOS" go build -tags production \
+  -ldflags="-s -w -X aria.fm/app.version=${VERSION}" \
+  -o "$SERVER_OUT" ./cmd/aria-server
+
+echo "==> electron-builder (${PLATFORM})"
+# Inject the release version (semver, no leading v) so the produced artifact
+# names (e.g. aria.fm-<ver>.AppImage) match what the CI release job links to,
+# rather than electron/package.json's static version.
+EB_VERSION="${VERSION#v}"
+( cd electron && npm install && npx electron-builder "$EB_FLAG" --config.extraMetadata.version="$EB_VERSION" )
+
+# For Linux, also stage the AUR/self-host tarball the release flow expects.
+# Keep the asset name (aria-<ver>-linux-x86_64.tar.gz) stable so scripts/
+# bump-aur.sh and the PKGBUILD source URL keep working: the contents change
+# from a single Wails binary to the Electron app dir, but the URL does not.
+if [ "$PLATFORM" = "linux" ]; then
+  ARCH="x86_64"
+  NAME="aria-${VERSION}-linux-${ARCH}"
+  STAGE="dist/${NAME}"
+  echo "==> staging Linux tarball ${NAME}"
+  rm -rf "$STAGE"
+  mkdir -p "$STAGE"
+  cp -r dist/electron/linux-unpacked/. "$STAGE/"
+  install -m644 LICENSE "$STAGE/LICENSE"
+  cat > "$STAGE/aria.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=aria.fm
+Comment=Native Spotify desktop client
+Exec=aria
+Icon=aria
+Categories=AudioVideo;Audio;Player;
+Terminal=false
+DESKTOP
+  tar -C dist -czf "dist/${NAME}.tar.gz" "$NAME"
+  echo "==> Linux tarball: dist/${NAME}.tar.gz ($(du -h "dist/${NAME}.tar.gz" | cut -f1))"
+fi
+
+echo "==> done — artifacts under dist/ and dist/electron/"
+ls -la dist/electron/ 2>/dev/null || true
