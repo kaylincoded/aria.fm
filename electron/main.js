@@ -141,11 +141,22 @@ async function waitForServer() {
 let mainWindow = null;
 
 function createWindow() {
+  const isMac = process.platform === 'darwin';
+
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
-    // A normal window for now. Frameless / custom titlebar parity with the old
-    // Wails chrome is a later chunk.
+    // Opaque black, mirroring the old Wails BackgroundColour RGBA(0,0,0,255):
+    // the UI paints solid black, so this kills the white first-paint flash.
+    backgroundColor: '#000000',
+    // Window-chrome parity with the old Wails app:
+    //   Linux/Windows — native window frame. Wails set no Frameless option, so
+    //     it used the compositor's native decorations; we keep frame:true
+    //     (Electron default). On Hyprland a window rule can strip the border.
+    //   macOS — hidden inset titlebar with inset traffic lights, matching
+    //     Wails MacTitleBarHiddenInset. The 50px draggable strip that mirrors
+    //     InvisibleTitleBarHeight:50 is injected by preload.js.
+    ...(isMac ? { titleBarStyle: 'hiddenInset' } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
