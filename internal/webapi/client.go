@@ -770,7 +770,43 @@ func (c *Client) Search(ctx context.Context, query string, kinds []string, limit
 	if err := c.do(ctx, http.MethodGet, "/v1/search?"+qs.Encode(), nil, &sr); err != nil {
 		return nil, err
 	}
+	compactSearchResults(&sr)
 	return &sr, nil
+}
+
+// compactSearchResults drops the null/empty entries Spotify's /v1/search
+// returns. The "playlists" sub-page in particular is riddled with null items
+// (a long-standing Spotify API quirk); JSON-decoded into value structs they
+// become zero values with an empty ID, which render as blank rows. Filtering
+// here keeps every consumer (Search page, command palette) clean.
+func compactSearchResults(sr *types.SearchResults) {
+	if sr == nil {
+		return
+	}
+	if sr.Tracks != nil {
+		sr.Tracks.Items = filterByID(sr.Tracks.Items, func(t types.Track) string { return t.ID })
+	}
+	if sr.Albums != nil {
+		sr.Albums.Items = filterByID(sr.Albums.Items, func(a types.Album) string { return a.ID })
+	}
+	if sr.Artists != nil {
+		sr.Artists.Items = filterByID(sr.Artists.Items, func(a types.Artist) string { return a.ID })
+	}
+	if sr.Playlists != nil {
+		sr.Playlists.Items = filterByID(sr.Playlists.Items, func(p types.Playlist) string { return p.ID })
+	}
+}
+
+// filterByID returns the items whose id() is non-empty, preserving order and
+// reusing the backing array.
+func filterByID[T any](items []T, id func(T) string) []T {
+	out := items[:0:0]
+	for _, it := range items {
+		if id(it) != "" {
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 // GetQueue returns the now-playing track plus the upcoming queue. Returns
