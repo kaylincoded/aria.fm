@@ -63,7 +63,7 @@
     }
   },
   "devDependencies": {
-    "electron": "^33",
+    "electron": "^42",
     "electron-builder": "^26"
   }
 }
