@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Events } from "@wailsio/runtime";
+import { Events } from "../lib/events";
 import * as backend from "../lib/backend";
 import {
   ListMusic,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Events } from "@wailsio/runtime";
+import { Events } from "./lib/events";
 import { LogIn, Music } from "lucide-react";
 import * as backend from "./lib/backend";
 import { formatError } from "./lib/format";

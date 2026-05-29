@@ -18,8 +18,11 @@
 package main
 
 import (
+	"encoding/json"
 	"log"
 	"net/http"
+	"reflect"
+	"strconv"
 	"time"
 
 	"aria.fm/app"
@@ -111,10 +114,11 @@ func main() {
 		router(w, r)
 	})
 
-	// Proof API endpoints. Convention: POST /api/<MethodName>, JSON result;
-	// errors as non-2xx {"error": msg}. (GET is also accepted for these
-	// no-arg getters so they're easy to poke from a browser.)
-	registerProofAPI(irisApp, appInstance)
+	// API surface. Convention: POST /api/<MethodName> with a JSON array of
+	// positional args; the method's data result is returned as JSON, errors
+	// as 500/400 {"error": msg}. Wired reflectively over every exported App
+	// method (minus lifecycle methods the server drives itself).
+	registerAPI(irisApp, appInstance)
 
 	// --- Lifecycle: mirror main.go. ---
 	go func() {
@@ -135,28 +139,100 @@ func main() {
 	}
 }
 
-// registerProofAPI wires the small set of proof endpoints. The full 67-method
-// surface is deferred to a later chunk.
-func registerProofAPI(irisApp *iris.Application, a *app.App) {
-	get := func(name string, fn func(ctx iris.Context)) {
-		irisApp.Handle("GET", "/api/"+name, fn)
-		irisApp.Handle("POST", "/api/"+name, fn)
+// errorType is the reflect.Type of the error interface, used to detect a
+// trailing error return value.
+var errorType = reflect.TypeOf((*error)(nil)).Elem()
+
+// excludedMethods are exported App methods that must NOT be reachable over
+// /api: lifecycle/wiring methods the server drives itself (and which can't be
+// expressed as a JSON request — SetEmitter takes an interface).
+var excludedMethods = map[string]bool{
+	"Startup":    true,
+	"Shutdown":   true,
+	"SetEmitter": true,
+}
+
+// registerAPI reflectively wires POST /api/<MethodName> for every exported App
+// method except the excluded lifecycle ones. Each handler decodes the request
+// body as a JSON array of positional args, invokes the method, and writes the
+// data result (or an error envelope).
+func registerAPI(irisApp *iris.Application, a *app.App) {
+	v := reflect.ValueOf(a)
+	t := v.Type()
+
+	for i := 0; i < t.NumMethod(); i++ {
+		m := t.Method(i)
+		if excludedMethods[m.Name] {
+			continue
+		}
+		method := v.Method(i)
+		irisApp.Handle("POST", "/api/"+m.Name, makeHandler(method))
+	}
+}
+
+// makeHandler builds an Iris handler that dispatches to a single bound App
+// method via reflection.
+func makeHandler(method reflect.Value) iris.Handler {
+	mt := method.Type()
+	numIn := mt.NumIn()
+
+	// Detect a trailing error return.
+	numOut := mt.NumOut()
+	hasError := numOut > 0 && mt.Out(numOut-1) == errorType
+	dataOuts := numOut
+	if hasError {
+		dataOuts--
 	}
 
-	get("getVersion", func(ctx iris.Context) {
-		_ = ctx.JSON(a.GetVersion())
-	})
+	return func(ctx iris.Context) {
+		// Decode the request body as a JSON array of positional args.
+		var raw []json.RawMessage
+		body, _ := ctx.GetBody()
+		if len(body) > 0 {
+			if err := json.Unmarshal(body, &raw); err != nil {
+				ctx.StopWithJSON(iris.StatusBadRequest, iris.Map{"error": "invalid request body: " + err.Error()})
+				return
+			}
+		}
 
-	get("getSettings", func(ctx iris.Context) {
-		_ = ctx.JSON(a.GetSettings())
-	})
-
-	get("getPlaybackState", func(ctx iris.Context) {
-		ps, err := a.GetPlaybackState()
-		if err != nil {
-			ctx.StopWithJSON(iris.StatusBadGateway, iris.Map{"error": err.Error()})
+		if len(raw) != numIn {
+			ctx.StopWithJSON(iris.StatusBadRequest, iris.Map{
+				"error": "argument count mismatch: expected " +
+					strconv.Itoa(numIn) + ", got " + strconv.Itoa(len(raw)),
+			})
 			return
 		}
-		_ = ctx.JSON(ps)
-	})
+
+		args := make([]reflect.Value, numIn)
+		for i := 0; i < numIn; i++ {
+			pt := mt.In(i)
+			pv := reflect.New(pt)
+			if err := json.Unmarshal(raw[i], pv.Interface()); err != nil {
+				ctx.StopWithJSON(iris.StatusBadRequest, iris.Map{
+					"error": "invalid argument " + strconv.Itoa(i) + ": " + err.Error(),
+				})
+				return
+			}
+			args[i] = pv.Elem()
+		}
+
+		out := method.Call(args)
+
+		// Surface a trailing non-nil error as 500.
+		if hasError {
+			if errVal := out[numOut-1]; !errVal.IsNil() {
+				ctx.StopWithJSON(iris.StatusInternalServerError, iris.Map{
+					"error": errVal.Interface().(error).Error(),
+				})
+				return
+			}
+		}
+
+		// Shapes: (), (error) -> {}; (T), (T, error) -> JSON of T.
+		if dataOuts == 0 {
+			_ = ctx.JSON(iris.Map{})
+			return
+		}
+		_ = ctx.JSON(out[0].Interface())
+	}
 }

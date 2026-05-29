@@ -1,4 +1,4 @@
-import { Call } from "@wailsio/runtime";
+import { rpc } from "./rpc";
 
 // Bridge so console.warn / console.error from the renderer surface in
 // the wails3 dev terminal. WebKitGTK in this build doesn't open
@@ -9,8 +9,6 @@ import { Call } from "@wailsio/runtime";
 // Both the original console method AND the Go pipe fire so logs still
 // land somewhere even if the RPC bridge isn't ready yet (very early
 // startup) or the Go side rejects.
-
-const APP = "aria.fm/app.App";
 
 function pipe(level: "warn" | "error" | "info", args: unknown[]) {
   let msg: string;
@@ -30,8 +28,8 @@ function pipe(level: "warn" | "error" | "info", args: unknown[]) {
     msg = "<devlog: failed to serialise args>";
   }
   // Fire-and-forget. Don't await — that would tie console latency to
-  // Wails RPC latency.
-  void Call.ByName(`${APP}.LogFrontend`, level, msg).catch(() => {});
+  // RPC latency.
+  void rpc("LogFrontend", [level, msg]).catch(() => {});
 }
 
 let installed = false;

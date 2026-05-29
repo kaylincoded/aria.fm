@@ -1,4 +1,4 @@
-import { Call } from "@wailsio/runtime";
+import { rpc } from "./rpc";
 import type {
   AccountProfile,
   Album,
@@ -23,177 +23,175 @@ import type {
   UpdateInfo,
 } from "../types/ui";
 
-// Typed wrappers around Call.ByName for every aria.fm/app.App method.
+// Typed wrappers around rpc() for every aria.fm/app.App method.
 // Mirrors wbit's pattern: this module is the ONLY place that calls
-// Call.ByName directly. Pages/components import these wrappers.
-
-const APP = "aria.fm/app.App";
+// rpc directly. Pages/components import these wrappers.
 
 export async function GetVersion(): Promise<string> {
-  return Call.ByName(`${APP}.GetVersion`);
+  return rpc<string>("GetVersion");
 }
 
 export async function GetAccountProfile(): Promise<AccountProfile> {
-  return Call.ByName(`${APP}.GetAccountProfile`);
+  return rpc<AccountProfile>("GetAccountProfile");
 }
 
 // True when the binary is package-manager-managed (system prefix or
 // non-writable dir) — the self-updater is disabled there.
 export async function IsManagedInstall(): Promise<boolean> {
-  return Call.ByName(`${APP}.IsManagedInstall`);
+  return rpc<boolean>("IsManagedInstall");
 }
 
 export async function CheckForUpdate(): Promise<UpdateInfo> {
-  return Call.ByName(`${APP}.CheckForUpdate`);
+  return rpc<UpdateInfo>("CheckForUpdate");
 }
 
 // Downloads the release asset and swaps it over the running binary;
 // takes effect on next launch.
 export async function ApplyUpdate(downloadUrl: string): Promise<void> {
-  return Call.ByName(`${APP}.ApplyUpdate`, downloadUrl);
+  return rpc<void>("ApplyUpdate", [downloadUrl]);
 }
 
 export async function SetAutoCheckUpdates(on: boolean): Promise<void> {
-  return Call.ByName(`${APP}.SetAutoCheckUpdates`, on);
+  return rpc<void>("SetAutoCheckUpdates", [on]);
 }
 
 export async function SignIn(): Promise<void> {
-  return Call.ByName(`${APP}.SignIn`);
+  return rpc<void>("SignIn");
 }
 
 export async function SignOut(): Promise<void> {
-  return Call.ByName(`${APP}.SignOut`);
+  return rpc<void>("SignOut");
 }
 
 export async function IsSignedIn(): Promise<boolean> {
-  return Call.ByName(`${APP}.IsSignedIn`);
+  return rpc<boolean>("IsSignedIn");
 }
 
 export async function GetSessionState(): Promise<SessionStatePayload> {
-  return Call.ByName(`${APP}.GetSessionState`);
+  return rpc<SessionStatePayload>("GetSessionState");
 }
 
 export async function RetryConnect(): Promise<void> {
-  return Call.ByName(`${APP}.RetryConnect`);
+  return rpc<void>("RetryConnect");
 }
 
 export async function GetCacheStats(): Promise<CacheStats> {
-  return Call.ByName(`${APP}.GetCacheStats`);
+  return rpc<CacheStats>("GetCacheStats");
 }
 
 export async function GetSettings(): Promise<Settings> {
-  return Call.ByName(`${APP}.GetSettings`);
+  return rpc<Settings>("GetSettings");
 }
 
 export async function SettingsPath(): Promise<string> {
-  return Call.ByName(`${APP}.SettingsPath`);
+  return rpc<string>("SettingsPath");
 }
 
 export async function UpdateCacheLimit(bytes: number): Promise<void> {
-  return Call.ByName(`${APP}.UpdateCacheLimit`, bytes);
+  return rpc<void>("UpdateCacheLimit", [bytes]);
 }
 
 export async function ClearCache(): Promise<void> {
-  return Call.ByName(`${APP}.ClearCache`);
+  return rpc<void>("ClearCache");
 }
 
 export async function GetCurrentTrack(): Promise<Track | null> {
-  return Call.ByName(`${APP}.GetCurrentTrack`);
+  return rpc<Track | null>("GetCurrentTrack");
 }
 
 export async function GetPlaybackState(): Promise<PlaybackState | null> {
-  return Call.ByName(`${APP}.GetPlaybackState`);
+  return rpc<PlaybackState | null>("GetPlaybackState");
 }
 
 export async function Pause(): Promise<void> {
-  return Call.ByName(`${APP}.Pause`);
+  return rpc<void>("Pause");
 }
 
 export async function Resume(): Promise<void> {
-  return Call.ByName(`${APP}.Resume`);
+  return rpc<void>("Resume");
 }
 
 export async function Play(req: PlayRequest): Promise<void> {
-  return Call.ByName(`${APP}.Play`, req);
+  return rpc<void>("Play", [req]);
 }
 
 export async function PlayFromLibrary(trackUri: string): Promise<void> {
-  return Call.ByName(`${APP}.PlayFromLibrary`, trackUri);
+  return rpc<void>("PlayFromLibrary", [trackUri]);
 }
 
 // Turn shuffle on and start the Liked Songs collection from a random
 // position. Backs the Library page's Shuffle button.
 export async function ShuffleLibrary(): Promise<void> {
-  return Call.ByName(`${APP}.ShuffleLibrary`);
+  return rpc<void>("ShuffleLibrary");
 }
 
 export async function Seek(positionMs: number): Promise<void> {
-  return Call.ByName(`${APP}.Seek`, positionMs);
+  return rpc<void>("Seek", [positionMs]);
 }
 
 export async function SetVolume(percent: number): Promise<void> {
-  return Call.ByName(`${APP}.SetVolume`, percent);
+  return rpc<void>("SetVolume", [percent]);
 }
 
 export async function Next(): Promise<void> {
-  return Call.ByName(`${APP}.Next`);
+  return rpc<void>("Next");
 }
 
 export async function Previous(): Promise<void> {
-  return Call.ByName(`${APP}.Previous`);
+  return rpc<void>("Previous");
 }
 
 export async function SetRepeat(state: RepeatState): Promise<void> {
-  return Call.ByName(`${APP}.SetRepeat`, state);
+  return rpc<void>("SetRepeat", [state]);
 }
 
 export async function SetShuffle(on: boolean): Promise<void> {
-  return Call.ByName(`${APP}.SetShuffle`, on);
+  return rpc<void>("SetShuffle", [on]);
 }
 
 export async function GetSavedTracks(
   limit: number,
   offset: number,
 ): Promise<SavedTracksPage> {
-  return Call.ByName(`${APP}.GetSavedTracks`, limit, offset);
+  return rpc<SavedTracksPage>("GetSavedTracks", [limit, offset]);
 }
 
 // Whole-library loaders — the backend pages these concurrently (albums,
 // playlists) or walks the cursor (artists) and returns the full list in one
 // call, so the frontend no longer chains a page per bridge round-trip.
 export async function GetMyPlaylistsAll(): Promise<Playlist[]> {
-  return Call.ByName(`${APP}.GetMyPlaylistsAll`);
+  return rpc<Playlist[]>("GetMyPlaylistsAll");
 }
 
 export async function GetSavedAlbumsAll(): Promise<Album[]> {
-  return Call.ByName(`${APP}.GetSavedAlbumsAll`);
+  return rpc<Album[]>("GetSavedAlbumsAll");
 }
 
 export async function GetFollowedArtistsAll(): Promise<Artist[]> {
-  return Call.ByName(`${APP}.GetFollowedArtistsAll`);
+  return rpc<Artist[]>("GetFollowedArtistsAll");
 }
 
 export async function GetPlaylist(id: string): Promise<Playlist> {
-  return Call.ByName(`${APP}.GetPlaylist`, id);
+  return rpc<Playlist>("GetPlaylist", [id]);
 }
 
 // Signed-in user's Spotify ID — used to detect owned playlists.
 export async function GetCurrentUserID(): Promise<string> {
-  return Call.ByName(`${APP}.GetCurrentUserID`);
+  return rpc<string>("GetCurrentUserID");
 }
 
 export async function AddTracksToPlaylist(
   playlistId: string,
   uris: string[],
 ): Promise<void> {
-  return Call.ByName(`${APP}.AddTracksToPlaylist`, playlistId, uris);
+  return rpc<void>("AddTracksToPlaylist", [playlistId, uris]);
 }
 
 export async function CreatePlaylist(
   name: string,
   description: string,
 ): Promise<Playlist> {
-  return Call.ByName(`${APP}.CreatePlaylist`, name, description);
+  return rpc<Playlist>("CreatePlaylist", [name, description]);
 }
 
 export async function ChangePlaylistDetails(
@@ -202,13 +200,12 @@ export async function ChangePlaylistDetails(
   description: string,
   isPublic: boolean,
 ): Promise<void> {
-  return Call.ByName(
-    `${APP}.ChangePlaylistDetails`,
+  return rpc<void>("ChangePlaylistDetails", [
     playlistId,
     name,
     description,
     isPublic,
-  );
+  ]);
 }
 
 // Fetch every remaining playlist track from `offset` up to `total` in one
@@ -220,11 +217,11 @@ export async function GetPlaylistTracksAll(
   offset: number,
   total: number,
 ): Promise<PlaylistTrack[]> {
-  return Call.ByName(`${APP}.GetPlaylistTracksAll`, id, offset, total);
+  return rpc<PlaylistTrack[]>("GetPlaylistTracksAll", [id, offset, total]);
 }
 
 export async function GetAlbum(id: string): Promise<Album> {
-  return Call.ByName(`${APP}.GetAlbum`, id);
+  return rpc<Album>("GetAlbum", [id]);
 }
 
 // Fetch every remaining album track from `offset` to the end in one call.
@@ -234,35 +231,35 @@ export async function GetAlbumTracksAll(
   id: string,
   offset: number,
 ): Promise<Track[]> {
-  return Call.ByName(`${APP}.GetAlbumTracksAll`, id, offset);
+  return rpc<Track[]>("GetAlbumTracksAll", [id, offset]);
 }
 
 export async function GetArtist(id: string): Promise<Artist> {
-  return Call.ByName(`${APP}.GetArtist`, id);
+  return rpc<Artist>("GetArtist", [id]);
 }
 
 // Monthly-listener count via Spotify's pathfinder GraphQL (needs a live
 // librespot session). Rejects when unavailable (no session / stale query
 // hash) — callers should fall back to follower count.
 export async function GetArtistMonthlyListeners(id: string): Promise<number> {
-  return Call.ByName(`${APP}.GetArtistMonthlyListeners`, id);
+  return rpc<number>("GetArtistMonthlyListeners", [id]);
 }
 
 // Batch up to 50 artist ids in one Spotify call. Used by the warm queue
 // to keep eager prefetching under the per-app rate limit. Returns a
 // parallel array (one Artist per id, in the same order).
 export async function GetArtists(ids: string[]): Promise<Artist[]> {
-  return Call.ByName(`${APP}.GetArtists`, ids);
+  return rpc<Artist[]>("GetArtists", [ids]);
 }
 
 // Batch up to 20 album ids. Cap is lower than artists' 50 because the
 // /v1/albums endpoint inlines the track list for each album.
 export async function GetAlbums(ids: string[]): Promise<Album[]> {
-  return Call.ByName(`${APP}.GetAlbums`, ids);
+  return rpc<Album[]>("GetAlbums", [ids]);
 }
 
 export async function GetArtistTopTracks(id: string): Promise<Track[]> {
-  return Call.ByName(`${APP}.GetArtistTopTracks`, id);
+  return rpc<Track[]>("GetArtistTopTracks", [id]);
 }
 
 // GetLocalVolume returns the persisted local-playback volume (0-100).
@@ -270,7 +267,7 @@ export async function GetArtistTopTracks(id: string): Promise<Track[]> {
 // volume slider. The Web API value is the Spotify-cloud-side volume,
 // which Aria pins to 100% per session so PCM arrives at full level.
 export async function GetLocalVolume(): Promise<number> {
-  return Call.ByName(`${APP}.GetLocalVolume`);
+  return rpc<number>("GetLocalVolume");
 }
 
 export async function GetArtistAlbums(
@@ -279,13 +276,12 @@ export async function GetArtistAlbums(
   limit: number,
   offset: number,
 ): Promise<AlbumsPage> {
-  return Call.ByName(
-    `${APP}.GetArtistAlbums`,
+  return rpc<AlbumsPage>("GetArtistAlbums", [
     id,
     includeGroups,
     limit,
     offset,
-  );
+  ]);
 }
 
 export async function Search(
@@ -294,19 +290,19 @@ export async function Search(
   limit: number,
   offset: number,
 ): Promise<SearchResults> {
-  return Call.ByName(`${APP}.Search`, query, kinds, limit, offset);
+  return rpc<SearchResults>("Search", [query, kinds, limit, offset]);
 }
 
 export async function GetQueue(): Promise<Queue | null> {
-  return Call.ByName(`${APP}.GetQueue`);
+  return rpc<Queue | null>("GetQueue");
 }
 
 export async function AddToQueue(uri: string): Promise<void> {
-  return Call.ByName(`${APP}.AddToQueue`, uri);
+  return rpc<void>("AddToQueue", [uri]);
 }
 
 export async function GetLyrics(trackUri: string): Promise<Lyrics | null> {
-  return Call.ByName(`${APP}.GetLyrics`, trackUri);
+  return rpc<Lyrics | null>("GetLyrics", [trackUri]);
 }
 
 // === Library / saved-state mutations (M2.X right-click context menus) ===
@@ -316,51 +312,51 @@ export async function GetLyrics(trackUri: string): Promise<Lyrics | null> {
 // helpers act on a single id (follow == "save to library").
 
 export async function CheckSavedTracks(ids: string[]): Promise<boolean[]> {
-  return Call.ByName(`${APP}.CheckSavedTracks`, ids);
+  return rpc<boolean[]>("CheckSavedTracks", [ids]);
 }
 
 export async function SaveTracks(ids: string[]): Promise<void> {
-  return Call.ByName(`${APP}.SaveTracks`, ids);
+  return rpc<void>("SaveTracks", [ids]);
 }
 
 export async function RemoveSavedTracks(ids: string[]): Promise<void> {
-  return Call.ByName(`${APP}.RemoveSavedTracks`, ids);
+  return rpc<void>("RemoveSavedTracks", [ids]);
 }
 
 export async function CheckSavedAlbums(ids: string[]): Promise<boolean[]> {
-  return Call.ByName(`${APP}.CheckSavedAlbums`, ids);
+  return rpc<boolean[]>("CheckSavedAlbums", [ids]);
 }
 
 export async function SaveAlbums(ids: string[]): Promise<void> {
-  return Call.ByName(`${APP}.SaveAlbums`, ids);
+  return rpc<void>("SaveAlbums", [ids]);
 }
 
 export async function RemoveSavedAlbums(ids: string[]): Promise<void> {
-  return Call.ByName(`${APP}.RemoveSavedAlbums`, ids);
+  return rpc<void>("RemoveSavedAlbums", [ids]);
 }
 
 export async function CheckFollowingArtists(
   ids: string[],
 ): Promise<boolean[]> {
-  return Call.ByName(`${APP}.CheckFollowingArtists`, ids);
+  return rpc<boolean[]>("CheckFollowingArtists", [ids]);
 }
 
 export async function FollowArtists(ids: string[]): Promise<void> {
-  return Call.ByName(`${APP}.FollowArtists`, ids);
+  return rpc<void>("FollowArtists", [ids]);
 }
 
 export async function UnfollowArtists(ids: string[]): Promise<void> {
-  return Call.ByName(`${APP}.UnfollowArtists`, ids);
+  return rpc<void>("UnfollowArtists", [ids]);
 }
 
 export async function CheckSavedPlaylist(playlistId: string): Promise<boolean> {
-  return Call.ByName(`${APP}.CheckSavedPlaylist`, playlistId);
+  return rpc<boolean>("CheckSavedPlaylist", [playlistId]);
 }
 
 export async function FollowPlaylist(playlistId: string): Promise<void> {
-  return Call.ByName(`${APP}.FollowPlaylist`, playlistId);
+  return rpc<void>("FollowPlaylist", [playlistId]);
 }
 
 export async function UnfollowPlaylist(playlistId: string): Promise<void> {
-  return Call.ByName(`${APP}.UnfollowPlaylist`, playlistId);
+  return rpc<void>("UnfollowPlaylist", [playlistId]);
 }
