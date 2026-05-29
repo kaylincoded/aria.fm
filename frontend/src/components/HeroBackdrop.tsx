@@ -6,6 +6,8 @@ import {
   useState,
 } from "react";
 import { useTrackArt } from "../lib/imageCache";
+import { useAlbumPalette } from "../lib/palette";
+import { ShaderBackdrop } from "./ShaderBackdrop";
 
 // The faint full-page hero photo behind detail pages (ArtistPage, AlbumPage)
 // is NOT rendered per page. If each page drew its own, navigating between two
@@ -62,6 +64,23 @@ export function useRegisterHeroBackdrop(routeKey: string, url: string | undefine
 // fading up from black again.
 const shownSrcs = new Set<string>();
 
+// --- backdrop composition knobs (tune for vibrance vs. legibility) ---
+// The cover photo is the hero of the backdrop (blurred, prominent). The
+// ShaderBackdrop sits OVER it in "screen" blend, so its dark base drops out
+// and only the bright accent pools drift across as colored light-leaks —
+// alive, without hiding the art. The scrim keeps detail-page text legible.
+//   PHOTO_OPACITY  — cover prominence (0 = pure palette field, no photo)
+//   PHOTO_BLUR     — px of blur on the cover (0 = sharp); blur also aids
+//                    legibility of content sitting over it
+//   SHADER_BLEND   — "screen" = additive light-leaks; "normal" = opaque field
+//   SHADER_OPACITY — strength of the drifting color
+//   SCRIM_CLASS    — darkening for text contrast (lower alpha = more color/art)
+const PHOTO_OPACITY = 0.7;
+const PHOTO_BLUR = 0;
+const SHADER_BLEND = "screen";
+const SHADER_OPACITY = 0.82;
+const SCRIM_CLASS = "bg-background/72";
+
 interface LayerProps {
   // Front card's route key; selects which registered hero to show. undefined
   // collapses the layer (no detail page in front).
@@ -81,6 +100,9 @@ export function HeroBackdropLayer({ routeKey, visible, transition }: LayerProps)
   const registry = useContext(RegistryCtx);
   const url = routeKey != null ? registry.get(routeKey) : undefined;
   const src = useTrackArt(url);
+  // Dominant-color stops for the ambient gradient, derived from the same
+  // (same-origin, untainted) cover the photo layer uses. null until resolved.
+  const palette = useAlbumPalette(src);
 
   const [loaded, setLoaded] = useState(() => (src ? shownSrcs.has(src) : false));
   useEffect(() => {
@@ -101,21 +123,46 @@ export function HeroBackdropLayer({ routeKey, visible, transition }: LayerProps)
       }}
       aria-hidden
     >
-      {src && (
-        <img
-          src={src}
-          alt=""
-          onLoad={() => {
-            shownSrcs.add(src);
-            setLoaded(true);
-          }}
-          className="w-full h-full object-cover transition-opacity duration-150 ease-out motion-reduce:transition-none"
-          style={{ objectPosition: "center 20%", opacity: loaded ? 1 : 0 }}
+      {/* Stable-height media region. Anchored to the top at a fixed 100vh so
+          the cover's object-cover crop (and the shader's aspect) depend on the
+          viewport, NOT on the content stage's height. The stage shrinks by the
+          now-playing bar's 96px when playback starts; without this anchor the
+          backdrop re-cropped/rescaled on that change. Now the stage's
+          overflow-hidden just clips a bottom sliver (a reveal), and the image
+          itself never moves. */}
+      <div
+        className="absolute top-0 left-0 right-0"
+        style={{ height: "100vh" }}
+      >
+        {/* Hero: the cover photo, prominent. */}
+        {src && PHOTO_OPACITY > 0 && (
+          <img
+            src={src}
+            alt=""
+            onLoad={() => {
+              shownSrcs.add(src);
+              setLoaded(true);
+            }}
+            className="w-full h-full object-cover transition-opacity duration-150 ease-out motion-reduce:transition-none"
+            style={{
+              objectPosition: "center 20%",
+              opacity: loaded ? PHOTO_OPACITY : 0,
+              filter: PHOTO_BLUR ? `blur(${PHOTO_BLUR}px)` : undefined,
+              transform: PHOTO_BLUR ? "scale(1.08)" : undefined,
+            }}
+          />
+        )}
+        {/* Living color: the drifting album-palette field, screened OVER the
+            cover so only the bright accent pools add colored light. */}
+        <ShaderBackdrop
+          colors={palette}
+          blendMode={SHADER_BLEND}
+          opacity={SHADER_OPACITY}
         />
-      )}
-      {/* Almost fully opaque — higher = darker (more contrast), lower = more
-          hero. Doubles as the solid background for non-hero detail pages. */}
-      <div className="absolute inset-0 bg-background/90" />
+      </div>
+      {/* Scrim over photo + gradient — keeps detail-page text legible while
+          letting the art and palette read through. Fills the visible stage. */}
+      <div className={`absolute inset-0 ${SCRIM_CLASS}`} />
     </div>
   );
 }
