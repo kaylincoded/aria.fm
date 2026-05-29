@@ -9,7 +9,7 @@ export function BackBar() {
   const { canBack, back } = useNav();
   if (!canBack) return null;
   return (
-    <div className="flex-shrink-0 h-10 px-3 flex items-center border-b border-border/40 bg-background/80 backdrop-blur-sm">
+    <div className="flex-shrink-0 h-10 px-3 flex items-center border-b border-border/40 bg-background">
       <button
         onClick={back}
         className="flex items-center gap-1 px-2 py-1 -ml-1 text-xs text-muted-foreground hover:text-foreground transition rounded"

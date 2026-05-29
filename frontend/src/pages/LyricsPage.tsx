@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Music2, RefreshCw } from "lucide-react";
 import * as backend from "../lib/backend";
 import { EmptyState } from "../components/EmptyState";
+import { usePrefersReducedMotion } from "../components/PageStack";
 import type { Lyrics, Track } from "../types/spotify";
 
 interface Props {
@@ -192,54 +193,6 @@ const SCROLL_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 // mid-read; short enough that the user doesn't have to do anything
 // special to resume.
 const AUTO_RESUME_MS = 5000;
-// Auto-follow advance: a routine line crossing during playback. Tight,
-// snappy easing matched to the per-line typography fade.
-const ADVANCE_SCROLL_MS = 700;
-// Resume-from-pause catch-up: when the user has scrolled away and idle
-// time expires, we sweep back to the active line. Longer + springy so
-// it reads as a deliberate "back to current" gesture, not a jerk.
-const RESUME_SCROLL_MS = 1100;
-
-// makeCubicBezier returns a function t→y matching CSS cubic-bezier(x1,
-// y1, x2, y2). Solves for the internal parameter via Newton's method
-// (8 iterations is well over CSS-grade precision for 60Hz frames).
-function makeCubicBezier(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-): (t: number) => number {
-  const ax = 3 * x1 - 3 * x2 + 1;
-  const bx = -6 * x1 + 3 * x2;
-  const cx = 3 * x1;
-  const ay = 3 * y1 - 3 * y2 + 1;
-  const by = -6 * y1 + 3 * y2;
-  const cy = 3 * y1;
-  const sx = (t: number) => ((ax * t + bx) * t + cx) * t;
-  const sy = (t: number) => ((ay * t + by) * t + cy) * t;
-  const dsx = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
-  return (x: number) => {
-    if (x <= 0) return 0;
-    if (x >= 1) return 1;
-    let t = x;
-    for (let i = 0; i < 8; i++) {
-      const cur = sx(t) - x;
-      if (Math.abs(cur) < 1e-6) return sy(t);
-      const d = dsx(t);
-      if (Math.abs(d) < 1e-6) break;
-      t -= cur / d;
-    }
-    return sy(t);
-  };
-}
-
-// easeSpring: iOS standard "spring-out" curve. Strong initial pull with
-// a long settle — visually springy without literal overshoot. Same
-// curve Apple uses for navigation transitions and modal dismissal.
-const easeSpring = makeCubicBezier(0.32, 0.72, 0, 1);
-// easeOutQuart: ease-out polynomial. Snappy start, gentle finish.
-// Routine line-advance feel.
-const easeOutQuart = (t: number): number => 1 - Math.pow(1 - t, 4);
 
 function LyricsLines({
   lyrics,
@@ -300,11 +253,19 @@ function LyricsLines({
       at: performance.now(),
     };
     let raf = 0;
-    const tick = () => {
-      const { posMs, at } = lastEmitRef.current;
-      const v = posMs + (performance.now() - at);
-      const next = findActiveIndex(startMs, v);
-      setActiveIndex((prev) => (prev === next ? prev : next));
+    let lastCheck = 0;
+    // Throttle to ~15Hz. The active-line highlight only changes on line
+    // boundaries (every few seconds), so reconciling at full monitor
+    // refresh (up to 180Hz here) is wasted main-thread wakeups; 66ms is
+    // imperceptible for highlight timing.
+    const tick = (now: number) => {
+      if (now - lastCheck >= 66) {
+        lastCheck = now;
+        const { posMs, at } = lastEmitRef.current;
+        const v = posMs + (performance.now() - at);
+        const next = findActiveIndex(startMs, v);
+        setActiveIndex((prev) => (prev === next ? prev : next));
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -312,101 +273,53 @@ function LyricsLines({
   }, [synced, isPlaying, startMs]);
 
   // Native-scroll auto-follow. The viewport uses overflow-y-auto so the
-  // user can scroll freely; a rAF-driven JS animator re-centers the
-  // active line as it advances. The custom animator (rather than
-  // scrollTo({behavior:'smooth'})) lets us swap easing curves: a tight
-  // ease-out for routine line-advance, a springy iOS cubic-bezier for
-  // the catch-up after auto-resume so the snap back to current feels
-  // intentional rather than abrupt.
+  // user can scroll freely; the active line is re-centred with the
+  // browser-native smooth scroll (scrollIntoView), which animates on the
+  // compositor. The previous custom JS animator wrote scrollTop every
+  // frame (hundreds of scroll events) and read offsetTop/offsetHeight
+  // (forced synchronous layout), which pegged the main thread at 1440p —
+  // see docs/research/webkit-hyprland-performance.md (aria.fm-6z7).
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<Array<HTMLParagraphElement | null>>([]);
   // Wall-clock until which onScroll events are still the tail of our
-  // programmatic animation. Avoids a fragile one-shot flag — animated
-  // scrolling dispatches many onScroll events.
+  // programmatic scroll. Native smooth scrolling dispatches many onScroll
+  // events over an indeterminate duration; this window classifies them so
+  // they aren't misread as a manual scroll.
   const programmaticUntilRef = useRef(0);
-  const animFrameRef = useRef<number | null>(null);
-  // Tracks whether the current pending re-center should use the springy
-  // resume curve. Set when we transition out of autoPaused; cleared
-  // after the scroll fires.
-  const wasAutoPausedRef = useRef(false);
   const [autoPaused, setAutoPaused] = useState(false);
   const resumeTimerRef = useRef<number | null>(null);
 
   // Focus is line[activeIndex] when playing; pre-roll (activeIndex < 0)
   // anchors to line[0] so the first lyric is centered before it lights up.
   const focusIndex = activeIndex < 0 ? 0 : activeIndex;
+  const reduced = usePrefersReducedMotion();
 
-  const cancelScrollAnimation = () => {
-    if (animFrameRef.current !== null) {
-      cancelAnimationFrame(animFrameRef.current);
-      animFrameRef.current = null;
-    }
-  };
-
-  const animateScrollTo = (
-    targetTop: number,
-    durationMs: number,
-    ease: (t: number) => number,
-  ) => {
-    const viewport = viewportRef.current;
-    if (!viewport) return;
-    cancelScrollAnimation();
-    const startTop = viewport.scrollTop;
-    const delta = targetTop - startTop;
-    if (Math.abs(delta) < 1) return;
-    // Cover the animation duration + a small tail so any onScroll fired
-    // by the last frame still classifies as programmatic.
-    programmaticUntilRef.current = Date.now() + durationMs + 200;
-    const startTime = performance.now();
-    const tick = () => {
-      const elapsed = performance.now() - startTime;
-      const t = Math.min(1, elapsed / durationMs);
-      // Direct assignment to scrollTop — onScroll fires per assignment
-      // but we've widened programmaticUntilRef to cover them all.
-      viewport.scrollTop = startTop + delta * ease(t);
-      if (t < 1) {
-        animFrameRef.current = requestAnimationFrame(tick);
-      } else {
-        animFrameRef.current = null;
-      }
-    };
-    animFrameRef.current = requestAnimationFrame(tick);
-  };
-
-  const scrollToFocus = (springy: boolean) => {
-    const viewport = viewportRef.current;
+  // recenter scrolls the focus line to the viewport centre. `scrollIntoView`
+  // lets the engine animate on the compositor instead of a per-frame JS
+  // scrollTop loop, and needs no offset reads (no forced layout).
+  const recenter = (instant: boolean) => {
     const target = lineRefs.current[focusIndex];
-    if (!viewport || !target) return;
-    const top =
-      target.offsetTop + target.offsetHeight / 2 - viewport.clientHeight / 2;
-    if (springy) {
-      animateScrollTo(top, RESUME_SCROLL_MS, easeSpring);
-    } else {
-      animateScrollTo(top, ADVANCE_SCROLL_MS, easeOutQuart);
-    }
+    if (!target) return;
+    programmaticUntilRef.current = Date.now() + (instant ? 0 : 900);
+    target.scrollIntoView({
+      block: "center",
+      behavior: instant || reduced ? "auto" : "smooth",
+    });
   };
 
-  // Re-center when the focus line changes — unless the user is currently
-  // scrolling manually (autoPaused). The pause re-resumes after
-  // AUTO_RESUME_MS of no manual scroll; that transition flips
-  // wasAutoPausedRef so the next scroll uses the springy curve.
+  // Re-center when the focus line changes — unless the user is scrolling
+  // manually (autoPaused re-resumes AUTO_RESUME_MS after the last scroll).
   useEffect(() => {
-    if (!synced) return;
-    if (autoPaused) {
-      wasAutoPausedRef.current = true;
-      return;
-    }
-    const resuming = wasAutoPausedRef.current;
-    wasAutoPausedRef.current = false;
-    scrollToFocus(resuming);
+    if (!synced || autoPaused) return;
+    recenter(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusIndex, synced, lines.length, autoPaused]);
 
   // Resize handling lives in its own effect so the ResizeObserver's
   // initial fire (which the spec dispatches on every observe()) can't
-  // overwrite our in-flight scroll animation. Skip the first callback
-  // explicitly; only act on actual size changes. Reads focusIndex from
-  // a ref so the closure stays accurate without re-subscribing.
+  // re-trigger a scroll. Skip the first callback; re-center instantly on
+  // real size changes. Reads focusIndex from a ref so the closure stays
+  // accurate without re-subscribing.
   const focusIndexRef = useRef(focusIndex);
   focusIndexRef.current = focusIndex;
   useEffect(() => {
@@ -419,12 +332,11 @@ function LyricsLines({
         initial = false;
         return;
       }
-      const target = lineRefs.current[focusIndexRef.current];
-      if (!target) return;
-      const top =
-        target.offsetTop + target.offsetHeight / 2 - viewport.clientHeight / 2;
-      cancelScrollAnimation();
-      viewport.scrollTop = top;
+      programmaticUntilRef.current = Date.now() + 200;
+      lineRefs.current[focusIndexRef.current]?.scrollIntoView({
+        block: "center",
+        behavior: "auto",
+      });
     });
     ro.observe(viewport);
     return () => ro.disconnect();
@@ -432,9 +344,7 @@ function LyricsLines({
 
   const handleScroll = () => {
     if (Date.now() < programmaticUntilRef.current) return;
-    // User-initiated scroll detected. Cancel any in-flight animation,
-    // pause auto-follow, arm the resume timer.
-    cancelScrollAnimation();
+    // User-initiated scroll detected. Pause auto-follow, arm resume timer.
     setAutoPaused(true);
     if (resumeTimerRef.current !== null) {
       window.clearTimeout(resumeTimerRef.current);
@@ -447,7 +357,6 @@ function LyricsLines({
 
   useEffect(
     () => () => {
-      cancelScrollAnimation();
       if (resumeTimerRef.current !== null) {
         window.clearTimeout(resumeTimerRef.current);
       }
@@ -546,7 +455,14 @@ function LyricsLines({
                 opacity: distanceOpacity(dist),
                 transform: `translate3d(0, ${distanceLift(dist)}px, 0) scale(${distanceScale(dist)})`,
                 transition: `opacity ${SCROLL_DURATION_MS}ms ${SCROLL_EASE}, transform ${SCROLL_DURATION_MS}ms ${SCROLL_EASE}`,
-                willChange: "opacity, transform",
+                // Promote ONLY the visible focus band. A permanent
+                // will-change on every line gives a 50–100-line song that many
+                // permanently-promoted compositor layers, all composited every
+                // frame UI-process-side — which pegs the main thread at 1440p
+                // (CPU-bound compositing, GPU idle). Far lines aren't animating
+                // perceptibly, so they don't need a layer; transform/opacity
+                // transitions on band lines still auto-promote while running.
+                willChange: dist <= 2 ? "opacity, transform" : "auto",
                 backfaceVisibility: "hidden",
               }}
             >

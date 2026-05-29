@@ -24,6 +24,7 @@ import {
   LibraryPlaylists,
 } from "../components/LibraryGrids";
 import { SkeletonRows } from "../components/Skeleton";
+import { Virtuoso } from "react-virtuoso";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
 import type { SavedTrack } from "../types/spotify";
@@ -99,7 +100,13 @@ export function LibraryPage({
   const offsetRef = useRef(0);
   const totalRef = useRef(0);
   const inFlightRef = useRef(false);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  // Virtuoso virtualizes against the shared <main> scroller. The parent ref is
+  // only attached after commit, so capture it into state via an effect to
+  // trigger the Virtuoso mount once the element actually exists.
+  const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setScrollEl(scrollRoot.current);
+  }, [scrollRoot]);
   // itemsRef shadows items[] so the librarySet subscriber below can
   // diff the current list without re-binding when items changes.
   const itemsRef = useRef<SavedTrack[]>([]);
@@ -236,19 +243,8 @@ export function LibraryPage({
     });
   }, []);
 
-  useEffect(() => {
-    const sentinel = sentinelRef.current;
-    const root = scrollRoot.current;
-    if (!sentinel) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting) loadMore();
-      },
-      { root, rootMargin: "500px" },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [loadMore, scrollRoot]);
+  // Infinite scroll is now driven by Virtuoso's endReached (see render);
+  // the old sentinel IntersectionObserver is gone with virtualization.
 
   const showInitialSkeleton = items.length === 0 && loading;
   const showFailed = items.length === 0 && loaded && !loading && failed;
@@ -339,26 +335,31 @@ export function LibraryPage({
               hint="Tap the heart on any track and it'll show up here."
             />
           )}
-          {items.length > 0 && (
-            <div className="flex flex-col gap-0.5">
-              {items.map((it) => (
-                <TrackRow
-                  key={it.track.uri}
-                  track={it.track}
-                  isCurrent={currentTrackUri === it.track.uri}
-                  isPlaying={
-                    currentTrackUri === it.track.uri && !!isCurrentTrackPlaying
-                  }
-                  isPending={pendingPlayUri === it.track.uri}
-                  onPlay={onPlay}
-                  onTogglePlayback={onTogglePlayback}
-                  onAddToQueue={onAddToQueue}
-                  lazyOffscreen
-                />
-              ))}
-            </div>
+          {items.length > 0 && scrollEl && (
+            <Virtuoso
+              customScrollParent={scrollEl}
+              data={items}
+              computeItemKey={(_, it) => it.track.uri}
+              increaseViewportBy={{ top: 600, bottom: 600 }}
+              endReached={() => loadMore()}
+              itemContent={(_, it) => (
+                <div className="pb-0.5">
+                  <TrackRow
+                    track={it.track}
+                    isCurrent={currentTrackUri === it.track.uri}
+                    isPlaying={
+                      currentTrackUri === it.track.uri &&
+                      !!isCurrentTrackPlaying
+                    }
+                    isPending={pendingPlayUri === it.track.uri}
+                    onPlay={onPlay}
+                    onTogglePlayback={onTogglePlayback}
+                    onAddToQueue={onAddToQueue}
+                  />
+                </div>
+              )}
+            />
           )}
-          <div ref={sentinelRef} className="h-8" />
           {loading && items.length > 0 && (
             <p className="text-xs text-muted-foreground/80 text-center py-3">
               Loading…

@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
 	"time"
 
 	"aria.fm/app"
@@ -36,12 +37,28 @@ func main() {
 		Width:  1280,
 		Height: 800,
 		URL:    "/",
+		// Diagnostic Web Inspector. Inert in normal builds — only active when
+		// ARIA_DEVTOOLS is set AND the binary is built with `-tags devtools`
+		// (production builds without that tag no-op enableDevTools entirely).
+		DevToolsEnabled:        os.Getenv("ARIA_DEVTOOLS") != "",
+		OpenInspectorOnStartup: os.Getenv("ARIA_DEVTOOLS") != "",
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
 			Backdrop:                application.MacBackdropTranslucent,
 			TitleBar:                application.MacTitleBarHiddenInset,
 		},
-		BackgroundColour: application.NewRGBA(0, 0, 0, 0),
+		// Opaque black. The UI paints solid black (--color-background); a
+		// transparent surface forces per-frame compositor alpha-blending under
+		// Hyprland and triggers backdrop-filter artifacts on NVIDIA/WebKitGTK.
+		BackgroundColour: application.NewRGBA(0, 0, 0, 255),
+		Linux: application.LinuxWindow{
+			// webkitgtk-6.0 removed ON_DEMAND; only ALWAYS/NEVER remain. ALWAYS
+			// is the accelerated path, and the GPU path is viable on this stack
+			// (nvidia_drm modeset=1 + libnvidia-egl-gbm present). The real NVIDIA
+			// fallback lever is WEBKIT_DISABLE_DMABUF_RENDERER=1 in the launcher,
+			// not this policy. See docs/research/webkit-hyprland-performance.md.
+			WebviewGpuPolicy: application.WebviewGpuPolicyAlways,
+		},
 	})
 	mainWindow.Center()
 

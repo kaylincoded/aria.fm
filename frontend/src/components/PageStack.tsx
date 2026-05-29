@@ -173,7 +173,12 @@ export function PageStack({ routes, animating, renderRoute }: Props) {
               transform: `translate3d(${tx}, 0, 0)`,
               opacity,
               transition,
-              willChange: "transform, opacity",
+              // Hint only during the slide; a permanent will-change keeps a
+              // compositor layer promoted forever (memory + setup cost).
+              willChange:
+                card.status === "entering" || card.status === "exiting"
+                  ? "transform, opacity"
+                  : "auto",
               pointerEvents: isFront ? "auto" : "none",
               zIndex: i + 1,
             }}

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useRef } from "react";
 import {
   ListPlus,
   Loader2,
@@ -11,7 +11,6 @@ import { LikeButton } from "./LikeButton";
 import { fmtTime } from "../lib/format";
 import { useContextMenu } from "../lib/contextMenu";
 import { warmAlbum, warmArtist } from "../lib/entityCache";
-import { observeInView } from "../lib/inView";
 import { hintAlbum, hintArtist } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
 import { buildTrackMenu } from "../lib/menus/track";
@@ -96,22 +95,13 @@ function TrackRowImpl({
   const images = track.album.images;
   const coverURL = images?.[images.length - 1]?.url;
   const cover = useTrackArt(coverURL);
-  // Prefetch the row's artists + album into entityCache, but only once the
-  // row (nearly) scrolls into view — warming all 650 library rows on mount
-  // produced a burst of prefetch calls for rows the user never reaches.
-  // warmArtist also chains into imageCache so the hero blob exists by the
-  // time ArtistPage mounts (Track.artists carries no images field, so this
-  // is the only path that caches artist heroes without a direct visit);
-  // warmAlbum chains into the cover-variant prefetch. entityCache dedups by
-  // id, so overlapping artists/albums across rows collapse to one GetX each.
-  useEffect(() => {
-    const el = rowRef.current;
-    if (!el) return;
-    return observeInView(el, () => {
-      warmAlbum(track.album.id);
-      for (const a of track.artists) warmArtist(a.id);
-    });
-  }, [track.album.id, track.artists]);
+  // Per-row scroll prefetch REMOVED (aria.fm-75t). The in-view observer
+  // fired warm() for every row crossing the viewport, which on a fast
+  // library scroll became a storm of hundreds of network calls competing
+  // with paint on the render thread (75–131 ms/s paint — see
+  // docs/research/webkit-hyprland-performance.md). Entity getters are now
+  // store-backed (SQLite read-through), so detail pages read local rows on
+  // nav; hover (onMouseEnter) still warms intentionally.
 
   const size = dense ? "w-9 h-9" : "w-10 h-10";
   const titleColor = isCurrent ? "text-primary" : "text-foreground";
@@ -192,7 +182,13 @@ function TrackRowImpl({
             {trackNumber}
           </div>
         ) : cover ? (
-          <img src={cover} alt="" className={`${size} rounded-sm object-cover`} />
+          <img
+            src={cover}
+            alt=""
+            decoding="async"
+            loading="lazy"
+            className={`${size} rounded-sm object-cover`}
+          />
         ) : (
           <div className={`${size} rounded-sm bg-secondary`} />
         )}

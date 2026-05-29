@@ -19,6 +19,7 @@ import (
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/mpris"
 	"aria.fm/internal/settings"
+	"aria.fm/internal/store"
 	"aria.fm/internal/updater"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
@@ -87,6 +88,7 @@ type App struct {
 	audio     *audio.Player
 	cacheRoot string
 	settings  *settings.Store
+	metaStore *store.Store
 	mpris     *mpris.Server
 
 	// Cached Spotify user ID. Used to construct the per-user Liked Songs
@@ -147,6 +149,20 @@ func New(
 	settingsStore *settings.Store,
 ) *App {
 	ctx, cancel := context.WithCancel(context.Background())
+
+	// Local metadata cache (SQLite). Read-through for the entity getters so
+	// repeated navigation reads local rows instead of re-hitting Spotify;
+	// graceful nil on failure (getters fall back to the direct API). See
+	// docs/research/webkit-hyprland-performance.md (aria.fm-kjs).
+	var metaStore *store.Store
+	if cacheRoot != "" {
+		if s, err := store.Open(filepath.Join(cacheRoot, "metadata.db")); err != nil {
+			log.Printf("aria: store.Open: %v — metadata cache disabled", err)
+		} else {
+			metaStore = s
+		}
+	}
+
 	return &App{
 		ctx:          ctx,
 		cancel:       cancel,
@@ -158,6 +174,7 @@ func New(
 		audio:        audioPlayer,
 		cacheRoot:    cacheRoot,
 		settings:     settingsStore,
+		metaStore:    metaStore,
 		sessionState: SessionIdle,
 	}
 }
@@ -207,6 +224,9 @@ func (a *App) Shutdown() {
 	log.Println("aria shutting down")
 	if a.mpris != nil {
 		_ = a.mpris.Close()
+	}
+	if a.metaStore != nil {
+		_ = a.metaStore.Close()
 	}
 	a.cancel()
 }
@@ -1256,7 +1276,22 @@ func (a *App) UnfollowPlaylist(playlistID string) error {
 // GetAlbum returns full album metadata + the first page of tracks. Spotify
 // inlines up to ~50; longer albums need GetAlbumTracks calls for the rest.
 func (a *App) GetAlbum(id string) (*types.Album, error) {
-	return a.api.GetAlbum(a.ctx, id)
+	if a.metaStore != nil {
+		if data, ok, _ := a.metaStore.GetEntity("albums", id); ok {
+			var al types.Album
+			if json.Unmarshal([]byte(data), &al) == nil {
+				return &al, nil
+			}
+		}
+	}
+	al, err := a.api.GetAlbum(a.ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if al != nil {
+		a.cacheEntity("albums", al.ID, al.Name, al)
+	}
+	return al, nil
 }
 
 // GetAlbumTracksAll returns every album track from offset to the end in a
@@ -1270,7 +1305,22 @@ func (a *App) GetAlbumTracksAll(id string, offset int) ([]types.Track, error) {
 // GetArtist returns full artist metadata (images, followers, genres,
 // popularity).
 func (a *App) GetArtist(id string) (*types.Artist, error) {
-	return a.api.GetArtist(a.ctx, id)
+	if a.metaStore != nil {
+		if data, ok, _ := a.metaStore.GetEntity("artists", id); ok {
+			var ar types.Artist
+			if json.Unmarshal([]byte(data), &ar) == nil {
+				return &ar, nil
+			}
+		}
+	}
+	ar, err := a.api.GetArtist(a.ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if ar != nil {
+		a.cacheEntity("artists", ar.ID, ar.Name, ar)
+	}
+	return ar, nil
 }
 
 // artistOverviewHash is the persisted-query hash for Spotify's pathfinder
@@ -1329,7 +1379,41 @@ func (a *App) GetArtistMonthlyListeners(id string) (int64, error) {
 // what the frontend warm-queue uses to keep eager TrackRow prefetching
 // under Spotify's per-app rate limit.
 func (a *App) GetArtists(ids []string) ([]types.Artist, error) {
-	return a.api.GetArtists(a.ctx, ids)
+	if a.metaStore == nil {
+		return a.api.GetArtists(a.ctx, ids)
+	}
+	cached, _ := a.metaStore.GetEntities("artists", ids)
+	fetched := map[string]types.Artist{}
+	var miss []string
+	for _, id := range ids {
+		if _, ok := cached[id]; !ok {
+			miss = append(miss, id)
+		}
+	}
+	if len(miss) > 0 {
+		got, err := a.api.GetArtists(a.ctx, miss)
+		if err != nil {
+			return nil, err
+		}
+		for i := range got {
+			a.cacheEntity("artists", got[i].ID, got[i].Name, got[i])
+			fetched[got[i].ID] = got[i]
+		}
+	}
+	out := make([]types.Artist, 0, len(ids))
+	for _, id := range ids {
+		if data, ok := cached[id]; ok {
+			var ar types.Artist
+			if json.Unmarshal([]byte(data), &ar) == nil {
+				out = append(out, ar)
+				continue
+			}
+		}
+		if ar, ok := fetched[id]; ok {
+			out = append(out, ar)
+		}
+	}
+	return out, nil
 }
 
 // LogFrontend is a diagnostic shim that pipes frontend console output
@@ -1352,7 +1436,57 @@ func (a *App) LogFrontend(level, msg string) {
 // GetAlbums batches up to 20 albums (Spotify's per-call cap on this
 // endpoint).
 func (a *App) GetAlbums(ids []string) ([]types.Album, error) {
-	return a.api.GetAlbums(a.ctx, ids)
+	if a.metaStore == nil {
+		return a.api.GetAlbums(a.ctx, ids)
+	}
+	cached, _ := a.metaStore.GetEntities("albums", ids)
+	fetched := map[string]types.Album{}
+	var miss []string
+	for _, id := range ids {
+		if _, ok := cached[id]; !ok {
+			miss = append(miss, id)
+		}
+	}
+	if len(miss) > 0 {
+		got, err := a.api.GetAlbums(a.ctx, miss)
+		if err != nil {
+			return nil, err
+		}
+		for i := range got {
+			a.cacheEntity("albums", got[i].ID, got[i].Name, got[i])
+			fetched[got[i].ID] = got[i]
+		}
+	}
+	out := make([]types.Album, 0, len(ids))
+	for _, id := range ids {
+		if data, ok := cached[id]; ok {
+			var al types.Album
+			if json.Unmarshal([]byte(data), &al) == nil {
+				out = append(out, al)
+				continue
+			}
+		}
+		if al, ok := fetched[id]; ok {
+			out = append(out, al)
+		}
+	}
+	return out, nil
+}
+
+// cacheEntity marshals v and upserts it into the local metadata cache
+// (best-effort; nil-store-safe). Failures are non-fatal — the live API result
+// is still returned to the caller.
+func (a *App) cacheEntity(kind, id, name string, v any) {
+	if a.metaStore == nil || id == "" {
+		return
+	}
+	data, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	if err := a.metaStore.PutEntity(kind, id, name, string(data)); err != nil {
+		log.Printf("aria: cache %s %s: %v", kind, id, err)
+	}
 }
 
 // GetArtistTopTracks returns the artist's top ~10 tracks in the
