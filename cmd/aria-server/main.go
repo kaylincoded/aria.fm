@@ -85,7 +85,7 @@ func main() {
 	// Headless App: nil Wails app + nil window. Window ops in app are
 	// nil-guarded, and events flow through the WebSocket hub.
 	hub := wshub.New()
-	appInstance := app.New(nil, nil, authMgr, apiClient, lrs, audioPlayer, cacheRoot, settingsStore)
+	appInstance := app.New(authMgr, apiClient, lrs, audioPlayer, cacheRoot, settingsStore)
 	appInstance.SetEmitter(hub)
 
 	// --- Iris app + routes. ---

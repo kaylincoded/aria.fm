@@ -25,7 +25,6 @@ import (
 	"aria.fm/pkg/types"
 
 	"github.com/godbus/dbus/v5"
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // SessionLifecycle is the high-level state of Aria's controller-mode
@@ -87,8 +86,6 @@ type Emitter interface {
 type App struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
-	wailsApp   *application.App
-	mainWindow *application.WebviewWindow
 	emit       Emitter
 
 	auth      *auth.Manager
@@ -148,8 +145,6 @@ type App struct {
 }
 
 func New(
-	wailsApp *application.App,
-	mainWindow *application.WebviewWindow,
 	authMgr *auth.Manager,
 	api *webapi.Client,
 	lrs *librespot.Session,
@@ -175,8 +170,6 @@ func New(
 	return &App{
 		ctx:          ctx,
 		cancel:       cancel,
-		wailsApp:     wailsApp,
-		mainWindow:   mainWindow,
 		auth:         authMgr,
 		api:          api,
 		librespot:    lrs,
@@ -303,17 +296,12 @@ func (a *App) startMPRIS() {
 			state := loopStatusToRepeat(status)
 			go a.runQuietBackground(func() error { return a.SetRepeat(state) })
 		},
-		Raise: func() {
-			if a.mainWindow != nil {
-				a.mainWindow.Show()
-				a.mainWindow.Focus()
-			}
-		},
-		Quit: func() {
-			if a.wailsApp != nil {
-				a.wailsApp.Quit()
-			}
-		},
+		// Window lifecycle is owned by the Electron shell now; the Go core has
+		// no handle to the window, so MPRIS Raise/Quit are no-ops. They were
+		// already inert here — the aria-server path always passed nil for the
+		// Wails app/window.
+		Raise: func() {},
+		Quit:  func() {},
 	}
 
 	server, err := mpris.NewServer("aria", "Aria", mpris.State{

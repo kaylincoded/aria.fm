@@ -21,24 +21,19 @@ stages:
   - build
   - release
 
-# Rust (cdylib) + Bun (frontend) layered on the Go image. Needs:
+# Bun (frontend) layered on the Go image. Needs:
 #   - ALSA headers for the oto audio build (libasound2-dev)
-#   - OpenSSL headers for librespot's openssl-sys (libssl-dev)
-#   - GTK4 + WebKitGTK 6.0 + libsoup3 dev libs for the Wails GUI cgo
-#     build. webkitgtk-6.0 isn't in Debian bookworm, hence the trixie
-#     base.
 .linux-toolchain: &linux-toolchain
   image: golang:1.26-trixie
   before_script:
     - apt-get update
     # No Rust toolchain: the librespot-ffi cdylib is fetched prebuilt (see
-    # scripts/fetch-librespot-ffi.sh). These libs are for the Go side only —
-    # Wails cgo (gtk4/webkitgtk/soup) and oto audio (alsa).
-    # node/npm are for electron-builder (Electron shell packaging). The
-    # gtk4/webkit/soup dev libs stay: the aria-server sidecar imports the app
-    # package, which link-depends on Wails cgo, so it compiles against them
-    # even though it runs headless.
-    - apt-get install -y --no-install-recommends curl unzip build-essential pkg-config ca-certificates libasound2-dev libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev nodejs npm
+    # scripts/fetch-librespot-ffi.sh). The only Go-side native dep left is
+    # oto audio (libasound2-dev/alsa); node/npm are for electron-builder
+    # (Electron shell packaging). The Wails GUI cgo libs
+    # (gtk4/webkitgtk-6.0/libsoup3) are gone — aria-server no longer
+    # link-depends on Wails.
+    - apt-get install -y --no-install-recommends curl unzip build-essential pkg-config ca-certificates libasound2-dev nodejs npm
     - curl -fsSL https://bun.sh/install | bash
     - export PATH="$HOME/.bun/bin:$PATH"
 
