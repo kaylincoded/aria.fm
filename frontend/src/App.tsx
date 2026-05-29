@@ -11,6 +11,7 @@ import {
   usePrefersReducedMotion,
 } from "./components/PageStack";
 import { ConnectionBanner } from "./components/ConnectionBanner";
+import { CommandPalette } from "./components/CommandPalette";
 import { NowPlayingBar } from "./components/NowPlayingBar";
 import { PreferencesModal } from "./components/PreferencesModal";
 import { QueuePanel } from "./components/QueuePanel";
@@ -54,6 +55,7 @@ function AppContent({
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [busy, setBusy] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
@@ -348,12 +350,23 @@ function AppContent({
   playbackRef.current = playback;
   const navRef = useRef(nav);
   navRef.current = nav;
-  const overlayRef = useRef({ preferencesOpen, lyricsOpen, queueOpen });
-  overlayRef.current = { preferencesOpen, lyricsOpen, queueOpen };
+  const overlayRef = useRef({ preferencesOpen, lyricsOpen, queueOpen, commandOpen });
+  overlayRef.current = { preferencesOpen, lyricsOpen, queueOpen, commandOpen };
 
   useEffect(() => {
     if (!signedIn) return;
     const onKey = (e: KeyboardEvent) => {
+      // Ctrl/⌘+K toggles the global command palette. Handled before the
+      // editable-element guard so it works while typing in the Search box too
+      // (⌘ on macOS, Ctrl on Linux/Windows).
+      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        if (!overlayRef.current.preferencesOpen) setCommandOpen((v) => !v);
+        return;
+      }
+      // While the palette is open it owns the keyboard (Esc/arrows/Enter).
+      if (overlayRef.current.commandOpen) return;
+
       const t = e.target as HTMLElement | null;
       if (
         t &&
@@ -648,6 +661,21 @@ function AppContent({
           // covers both Apply and Clear Cache exits.
           backend.GetCacheStats().then(setCacheStats).catch(() => {});
         }}
+      />
+
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        isPlaying={playback?.is_playing ?? false}
+        onPlayTrack={handlePlayTrack}
+        onQueueTrack={handleAddToQueue}
+        onNavigate={nav.navigate}
+        onGoPrimary={nav.reset}
+        onTogglePlayback={handleTogglePlayback}
+        onShuffle={handleShuffleLibrary}
+        onOpenQueue={() => setQueueOpen(true)}
+        onOpenPreferences={() => setPreferencesOpen(true)}
+        onSignOut={handleSignOut}
       />
 
     </div>

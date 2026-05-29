@@ -55,6 +55,28 @@ body,
   margin: 0;
 }
 
+/* cmdk command palette — styled via its data attributes (the highlighted
+   item, keyboard or pointer, carries data-selected). Tokens keep it on-theme. */
+[cmdk-group-heading] {
+  padding: 0.5rem 0.5rem 0.25rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-muted-foreground);
+}
+[cmdk-item] {
+  cursor: pointer;
+  user-select: none;
+}
+[cmdk-item][data-selected="true"] {
+  background: var(--color-accent);
+}
+[cmdk-item][data-disabled="true"] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
 body {
   font-family: var(--font-sans);
   letter-spacing: -0.01em;
