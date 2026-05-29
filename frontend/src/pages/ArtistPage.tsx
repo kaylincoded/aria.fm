@@ -132,6 +132,27 @@ export function ArtistPage({
   // above the early returns so the hook order is stable across load states.
   useRegisterHeroBackdrop(heroKey, artist?.images?.[0]?.url);
 
+  // These hooks MUST run unconditionally — above the early returns below — so
+  // the hook order is identical whether the artist has loaded or not. A cold
+  // navigation (e.g. from the command palette) mounts this page with
+  // artist=null first, then re-renders once the fetch resolves; if the hooks
+  // sat after the `if (!artist) return`, that transition would change the hook
+  // count and crash the render (Rules of Hooks).
+  //
+  // Memoized so a playback tick re-render doesn't allocate new arrays — which
+  // would re-render the memoized top-track TrackRows for no reason.
+  const topTracksToShow = useMemo(
+    () =>
+      showAllTopTracks ? topTracks : topTracks.slice(0, TOP_TRACKS_VISIBLE),
+    [showAllTopTracks, topTracks],
+  );
+  const topTrackUris = useMemo(() => topTracks.map((t) => t.uri), [topTracks]);
+  // Stable per-artist top-track play handler for the memoized TrackRows.
+  const playTopTrack = useCallback(
+    (uri: string) => onPlayTrackList(topTrackUris, uri),
+    [onPlayTrackList, topTrackUris],
+  );
+
   if (!artist) {
     if (loading) {
       return (
@@ -155,24 +176,11 @@ export function ArtistPage({
     );
   }
 
-  // Memoized so a playback tick re-render doesn't allocate new arrays — which
-  // would re-render the memoized top-track TrackRows for no reason.
-  const topTracksToShow = useMemo(
-    () =>
-      showAllTopTracks ? topTracks : topTracks.slice(0, TOP_TRACKS_VISIBLE),
-    [showAllTopTracks, topTracks],
-  );
-  const topTrackUris = useMemo(() => topTracks.map((t) => t.uri), [topTracks]);
   const groups = groupAlbums(albums);
   const playTopTracks = () => {
     if (topTrackUris.length === 0) return;
     onPlayTrackList(topTrackUris);
   };
-  // Stable per-artist top-track play handler for the memoized TrackRows.
-  const playTopTrack = useCallback(
-    (uri: string) => onPlayTrackList(topTrackUris, uri),
-    [onPlayTrackList, topTrackUris],
-  );
 
   return (
     <div className="relative">
