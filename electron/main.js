@@ -88,11 +88,17 @@ function startServer() {
   });
 }
 
-/** Kill the sidecar if we own it. Idempotent. */
+/**
+ * Kill the sidecar if we own it. Idempotent.
+ *
+ * The Go server runs Iris with WithoutInterruptHandler and deliberately ignores
+ * SIGTERM, so a graceful kill leaves a zombie holding port 34115 and the audio
+ * device. We SIGKILL directly — there is no clean-shutdown path to wait for.
+ */
 function stopServer() {
   if (serverProcess && !serverProcess.killed) {
-    console.log('[aria-shell] Stopping sidecar.');
-    serverProcess.kill('SIGTERM');
+    console.log('[aria-shell] Stopping sidecar (SIGKILL — server ignores SIGTERM).');
+    serverProcess.kill('SIGKILL');
     serverProcess = null;
   }
 }
