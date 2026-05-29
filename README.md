@@ -193,14 +193,15 @@ running process.
 
 ## Status
 
-**v0.3.1 — current release (Linux).** Install from the AUR
+**v0.3.2 — current release (Linux).** Install from the AUR
 (`aria-fm-bin`), the AppImage, or the release tarball; see [Install](#install).
 Since 0.3.0 the Linux app runs on an Electron/Chromium shell — moved off
 WebKitGTK (capped at ~60fps on the test panel) — driving the same UI over a
 local Go HTTP/WS server and hitting the display's full refresh rate. The Go
 core, librespot transport, and React frontend are unchanged; `main.go` (Wails)
 is retained as a compiling fallback. Packaging is electron-builder (AppImage +
-AUR tarball). 0.3.1 adds the Ctrl/⌘+K command palette.
+AUR tarball). 0.3.1 added the Ctrl/⌘+K command palette; 0.3.2 adds an ambient
+album-art shader backdrop on detail pages.
 
 The feature baseline:
 
@@ -226,6 +227,7 @@ The feature baseline:
 - **0.2.4** — local SQLite data layer + WebKitGTK/Hyprland render fixes; AUR packaging bump
 - **0.3.0** — Wails → Electron/Chromium shell on Linux for >60fps (Go core served over a local HTTP/WS server, frontend embedded in the sidecar); electron-builder packaging (AppImage + AUR tarball)
 - **0.3.1** — command palette (Ctrl/⌘+K via cmdk); drop Spotify's null search entries; fix an ArtistPage hook-order crash on cold navigation
+- **0.3.2** — ambient album-art gradient backdrop (palette-reactive OGL shader on detail / now-playing surfaces); autofocus the search input on Search-tab entry; eliminate layout shift on scroll & page transitions
 
 Deferred to post-v0: Electron self-update (the bare-binary GitLab-releases updater no longer matches the Electron app layout), macOS/Windows Electron builds + signing, macOS `MPNowPlayingInfoCenter` + Windows SMTC now-playing, show / episode detail pages, and real-time library search.
 
