@@ -615,6 +615,7 @@ function AppContent({
                     }}
                   >
                     <SearchPage
+                      visible={nav.current.kind === "search"}
                       currentTrackUri={playback?.item?.uri}
                       isCurrentTrackPlaying={playback?.is_playing ?? false}
                       pendingPlayUri={pendingPlayUri}

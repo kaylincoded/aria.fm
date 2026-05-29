@@ -18,6 +18,10 @@ import { ensureCurrentUserID, peekCurrentUserID } from "../lib/userContext";
 import type { SearchKind, SearchResults } from "../types/spotify";
 
 interface Props {
+  // True when Search is the visible base view. The page stays mounted while
+  // other tabs/detail routes are up (App toggles display), so we focus the
+  // input on the visible -> true edge to make the tab type-ready immediately.
+  visible?: boolean;
   currentTrackUri?: string;
   isCurrentTrackPlaying?: boolean;
   pendingPlayUri?: string | null;
@@ -37,6 +41,7 @@ const DEBOUNCE_MS = 300;
 const PAGE_SIZE = 20;
 
 export function SearchPage({
+  visible,
   currentTrackUri,
   isCurrentTrackPlaying,
   pendingPlayUri,
@@ -49,7 +54,18 @@ export function SearchPage({
   const [results, setResults] = useState<SearchResults | null>(null);
   const [loading, setLoading] = useState(false);
   const reqIdRef = useRef(0);
+  const inputRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
+
+  // Focus the input whenever Search becomes the visible view (initial mount
+  // and every return to the tab). autoFocus alone can't do this: the page is
+  // never unmounted, so it would only fire once — and on a display:none
+  // element at that. rAF defers the focus to after the display flip paints.
+  useEffect(() => {
+    if (!visible) return;
+    const raf = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => cancelAnimationFrame(raf);
+  }, [visible]);
 
   useEffect(() => {
     if (query.trim().length < 2) {
@@ -94,11 +110,11 @@ export function SearchPage({
             className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/80"
           />
           <input
+            ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Artists, albums, tracks, playlists…"
-            autoFocus
             className="w-full pl-9 pr-3 py-2 bg-card border border-border rounded text-sm placeholder:text-muted-foreground/60 focus:border-muted-foreground/40"
           />
         </div>
