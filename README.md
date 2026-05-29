@@ -193,19 +193,18 @@ running process.
 
 ## Status
 
-**v0.2.4 — current release (Linux).** Install from the AUR
-(`aria-fm-bin`) or the release tarball; see [Install](#install).
-
-> **In progress (next release): Wails → Electron.** The Linux webview moved
-> off WebKitGTK (capped at ~60fps on the test panel) to an Electron/Chromium
-> shell driving the same UI over a local Go HTTP/WS server, which hits the
-> display's full refresh rate. The Go core, librespot transport, and React
-> frontend are unchanged; `main.go` (Wails) is retained as a compiling
-> fallback. Packaging is now electron-builder (AppImage + AUR tarball).
+**v0.3.0 — current release (Linux).** Install from the AUR
+(`aria-fm-bin`), the AppImage, or the release tarball; see [Install](#install).
+0.3.0 moved the Linux app off WebKitGTK (capped at ~60fps on the test panel)
+to an Electron/Chromium shell driving the same UI over a local Go HTTP/WS
+server, hitting the display's full refresh rate. The Go core, librespot
+transport, and React frontend are unchanged; `main.go` (Wails) is retained as
+a compiling fallback. Packaging is electron-builder (AppImage + AUR tarball).
 
 The feature baseline:
 
 - Library with Songs / Albums / Artists / Playlists tabs, plus Search, Album, Artist, and Playlist pages with stack-style navigation
+- Command palette (Ctrl/⌘+K) — search-and-act from any view: play a track in place, jump to an album/artist, or fire app commands (navigate, play/pause, shuffle, preferences) without leaving the screen
 - Pause / Resume / Seek / Next / Previous / Shuffle / Repeat / Volume — FFI-first
 - Right-click context menus across every surface (tracks, album / artist / playlist heroes + tiles, now-playing): Save / Follow toggles, Add to queue, Add to playlist (+ new playlist), Go to artist · album, Copy link
 - Playlist edit details / delete / add-to-playlist for owned playlists
@@ -224,7 +223,8 @@ The feature baseline:
 - **0.2.2** — monthly-listener counts on artist pages
 - **0.2.3** — auth refresh resilience (retry transient token-endpoint 5xx / 429; clean re-auth instead of a reconnect loop when a refresh token is revoked) and library load recovery (a failed cold-start fetch retries on session connect instead of stranding on an empty state)
 - **0.2.4** — local SQLite data layer + WebKitGTK/Hyprland render fixes; AUR packaging bump
-- **next** — Electron/Chromium shell on Linux for >60fps (Go core served over HTTP/WS); electron-builder packaging
+- **0.3.0** — Wails → Electron/Chromium shell on Linux for >60fps (Go core served over a local HTTP/WS server, frontend embedded in the sidecar); electron-builder packaging (AppImage + AUR tarball)
+- **0.3.1** — command palette (Ctrl/⌘+K via cmdk); drop Spotify's null search entries; fix an ArtistPage hook-order crash on cold navigation
 
 Deferred to post-v0: Electron self-update (the bare-binary GitLab-releases updater no longer matches the Electron app layout), macOS/Windows Electron builds + signing, macOS `MPNowPlayingInfoCenter` + Windows SMTC now-playing, show / episode detail pages, and real-time library search.
 
