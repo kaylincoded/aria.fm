@@ -76,11 +76,20 @@ type SessionStatePayload struct {
 //
 // Callers in this file guard accordingly so the UI surface degrades but
 // doesn't crash.
+// Emitter is the seam through which App pushes events to the frontend,
+// decoupling event emission from Wails. The Wails entrypoint passes an
+// adapter that forwards to the Wails runtime; the headless HTTP server
+// passes a WebSocket hub (internal/wshub).
+type Emitter interface {
+	Emit(event string, data any)
+}
+
 type App struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
 	wailsApp   *application.App
 	mainWindow *application.WebviewWindow
+	emit       Emitter
 
 	auth      *auth.Manager
 	api       *webapi.Client
@@ -176,6 +185,21 @@ func New(
 		settings:     settingsStore,
 		metaStore:    metaStore,
 		sessionState: SessionIdle,
+	}
+}
+
+// SetEmitter installs the event emitter. Call before Startup. Optional —
+// emitEvent is a no-op until an emitter is set, so a headless App without
+// a frontend still functions.
+func (a *App) SetEmitter(e Emitter) {
+	a.emit = e
+}
+
+// emitEvent forwards an event to the installed Emitter, if any. Nil-safe so
+// App can run headless (no frontend attached yet) without panicking.
+func (a *App) emitEvent(event string, data any) {
+	if a.emit != nil {
+		a.emit.Emit(event, data)
 	}
 }
 
@@ -522,7 +546,7 @@ func (a *App) autoCheckUpdates() {
 	}
 	if info.Available {
 		log.Printf("aria: update available: %s", info.Version)
-		a.wailsApp.Event.Emit("update:available", info)
+		a.emitEvent("update:available", info)
 	}
 }
 
@@ -564,7 +588,7 @@ func (a *App) startSessionAsync() {
 			_ = a.auth.SignOut()
 			a.resetReconnect()
 			a.setSessionState(SessionIdle, 0, 0)
-			a.wailsApp.Event.Emit("connect:revoked", "Your Spotify session expired — please sign in again.")
+			a.emitEvent("connect:revoked", "Your Spotify session expired — please sign in again.")
 			return
 		}
 		// Transient (5xx / 429 / network — postToken already retried). Let
@@ -1021,9 +1045,7 @@ func (a *App) SetVolume(percent int) error {
 	// programmatic SetVolume calls keep the slider in sync. The slider
 	// debounces self-echo via volumeInteractRef so its own click->set
 	// round-trip doesn't fight the user's drag.
-	if a.wailsApp != nil {
-		a.wailsApp.Event.Emit("volume:local", percent)
-	}
+	a.emitEvent("volume:local", percent)
 	return nil
 }
 
@@ -1563,7 +1585,7 @@ func (a *App) emitLoop() {
 		case <-a.ctx.Done():
 			return
 		case t := <-ticker.C:
-			a.wailsApp.Event.Emit("aria:heartbeat", t.Unix())
+			a.emitEvent("aria:heartbeat", t.Unix())
 			a.pollPlayback()
 		}
 	}
@@ -1612,7 +1634,7 @@ func (a *App) pollPlayback() {
 	a.lastTrackURI = newURI
 	a.mu.Unlock()
 
-	a.wailsApp.Event.Emit("playback:state", ps)
+	a.emitEvent("playback:state", ps)
 	a.pushMPRISState(ps)
 
 	if ps != nil && ps.Item != nil {
@@ -1639,7 +1661,7 @@ func (a *App) refreshQueue() {
 		}
 		return
 	}
-	a.wailsApp.Event.Emit("queue:state", q)
+	a.emitEvent("queue:state", q)
 }
 
 // stateChanged compares the new snapshot to the cached one using a coarse
@@ -1843,7 +1865,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		return
 	}
 	log.Printf("librespot event: %s payload=%s", name, payload)
-	a.wailsApp.Event.Emit(name, payload)
+	a.emitEvent(name, payload)
 }
 
 // resumeSnapshot holds the playback state to restore after a session
@@ -1896,7 +1918,7 @@ func (a *App) setSessionState(state SessionLifecycle, attempt int, nextRetryInMs
 	a.mu.Lock()
 	a.sessionState = state
 	a.mu.Unlock()
-	a.wailsApp.Event.Emit("session:state", SessionStatePayload{
+	a.emitEvent("session:state", SessionStatePayload{
 		State:         state,
 		Attempt:       attempt,
 		MaxAttempts:   len(reconnectBackoff),

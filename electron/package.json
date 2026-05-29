@@ -1,0 +1,14 @@
+{
+  "name": "aria-shell",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Electron shell for the aria.fm Go app (migrated from Wails).",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "_packaging": "electron-builder can be added later for distributable packages; intentionally omitted to keep this minimal.",
+  "devDependencies": {
+    "electron": "^33"
+  }
+}

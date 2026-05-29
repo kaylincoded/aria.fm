@@ -1,0 +1,226 @@
+// Electron main process for the aria.fm shell.
+//
+// Responsibilities:
+//   1. Spawn the Go server binary as a sidecar child process.
+//   2. Wait for the server to report healthy on /health before showing a window.
+//   3. Create the BrowserWindow and load the server-hosted UI.
+//   4. Tear down the sidecar on quit.
+//   5. Provide IPC handlers for window controls (used by future custom chrome).
+//
+// CommonJS module (no ESM) for broad Electron compatibility.
+
+const { app, BrowserWindow, ipcMain } = require('electron');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const fs = require('node:fs');
+const http = require('node:http');
+
+// ---------------------------------------------------------------------------
+// Configuration
+// ---------------------------------------------------------------------------
+
+const SERVER_HOST = '127.0.0.1';
+const SERVER_PORT = 34115;
+const SERVER_ORIGIN = `http://${SERVER_HOST}:${SERVER_PORT}`;
+const HEALTH_URL = `${SERVER_ORIGIN}/health`;
+
+// Default sidecar binary path: ../build/bin/aria-server relative to this file.
+// Override with ARIA_SERVER_BIN for dev or alternate builds.
+const DEFAULT_SERVER_BIN = path.resolve(__dirname, '..', 'build', 'bin', 'aria-server');
+const SERVER_BIN = process.env.ARIA_SERVER_BIN || DEFAULT_SERVER_BIN;
+
+// Health poll tuning.
+const HEALTH_TIMEOUT_MS = 15_000;
+const HEALTH_INTERVAL_MS = 300;
+
+// ---------------------------------------------------------------------------
+// Wayland / Linux rendering flags
+// ---------------------------------------------------------------------------
+//
+// Prefer the Wayland ozone backend so the app renders natively on
+// Hyprland / wlroots compositors (sharp scaling, no XWayland blur).
+// 'auto' falls back to X11 when no Wayland display is present, so this is
+// safe on X11 sessions too.
+//
+// We deliberately do NOT force the Vulkan backend: the ozone-platform=wayland
+// + --use-vulkan combination currently emits compositor warnings and can break
+// rendering, so we leave GL/ANGLE defaults in place.
+app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+// Enable Wayland-specific Chromium features (per-window decorations, etc.).
+app.commandLine.appendSwitch('enable-features', 'WaylandWindowDecorations');
+
+// ---------------------------------------------------------------------------
+// Sidecar management
+// ---------------------------------------------------------------------------
+
+/** @type {import('node:child_process').ChildProcess | null} */
+let serverProcess = null;
+
+/**
+ * Spawn the Go server as a sidecar. If the binary is missing we log a clear
+ * error but do NOT abort: in dev the server is frequently started by hand, and
+ * the health poll below will still connect to it.
+ */
+function startServer() {
+  if (!fs.existsSync(SERVER_BIN)) {
+    console.error(
+      `[aria-shell] Server binary not found at: ${SERVER_BIN}\n` +
+        `[aria-shell] Set ARIA_SERVER_BIN or build the Go server first.\n` +
+        `[aria-shell] Will still try to connect to ${SERVER_ORIGIN} in case it is already running.`,
+    );
+    return;
+  }
+
+  console.log(`[aria-shell] Starting sidecar: ${SERVER_BIN}`);
+  serverProcess = spawn(SERVER_BIN, [], {
+    stdio: ['ignore', 'inherit', 'inherit'],
+    // Inherit env so the server can read its own configuration.
+    env: process.env,
+  });
+
+  serverProcess.on('error', (err) => {
+    console.error(`[aria-shell] Failed to spawn sidecar: ${err.message}`);
+  });
+
+  serverProcess.on('exit', (code, signal) => {
+    console.log(`[aria-shell] Sidecar exited (code=${code}, signal=${signal}).`);
+    serverProcess = null;
+  });
+}
+
+/** Kill the sidecar if we own it. Idempotent. */
+function stopServer() {
+  if (serverProcess && !serverProcess.killed) {
+    console.log('[aria-shell] Stopping sidecar.');
+    serverProcess.kill('SIGTERM');
+    serverProcess = null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Health polling
+// ---------------------------------------------------------------------------
+
+/** Resolve true if /health returns HTTP 200, false otherwise (never rejects). */
+function checkHealthOnce() {
+  return new Promise((resolve) => {
+    const req = http.get(HEALTH_URL, (res) => {
+      // Drain so the socket can be reused / freed.
+      res.resume();
+      resolve(res.statusCode === 200);
+    });
+    req.on('error', () => resolve(false));
+    req.setTimeout(HEALTH_INTERVAL_MS, () => {
+      req.destroy();
+      resolve(false);
+    });
+  });
+}
+
+/** Poll /health until 200 or timeout. Resolves true on success. */
+async function waitForServer() {
+  const deadline = Date.now() + HEALTH_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (await checkHealthOnce()) return true;
+    await new Promise((r) => setTimeout(r, HEALTH_INTERVAL_MS));
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Window
+// ---------------------------------------------------------------------------
+
+/** @type {BrowserWindow | null} */
+let mainWindow = null;
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    // A normal window for now. Frameless / custom titlebar parity with the old
+    // Wails chrome is a later chunk.
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  mainWindow.loadURL(SERVER_ORIGIN);
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// IPC: window controls
+// ---------------------------------------------------------------------------
+//
+// Channels (also mirrored by preload.js -> window.ariaShell):
+//   win:minimize    -> minimize the window
+//   win:maximize    -> toggle maximize/unmaximize
+//   win:close       -> close the window
+//   win:fullscreen  -> toggle fullscreen
+
+/** Best-effort target window: the one that sent the event, else the main one. */
+function resolveWindow(event) {
+  return BrowserWindow.fromWebContents(event.sender) || mainWindow;
+}
+
+ipcMain.handle('win:minimize', (event) => {
+  resolveWindow(event)?.minimize();
+});
+
+ipcMain.handle('win:maximize', (event) => {
+  const win = resolveWindow(event);
+  if (!win) return;
+  if (win.isMaximized()) win.unmaximize();
+  else win.maximize();
+});
+
+ipcMain.handle('win:close', (event) => {
+  resolveWindow(event)?.close();
+});
+
+ipcMain.handle('win:fullscreen', (event) => {
+  const win = resolveWindow(event);
+  if (!win) return;
+  win.setFullScreen(!win.isFullScreen());
+});
+
+// ---------------------------------------------------------------------------
+// App lifecycle
+// ---------------------------------------------------------------------------
+
+app.whenReady().then(async () => {
+  startServer();
+
+  const healthy = await waitForServer();
+  if (!healthy) {
+    console.error(
+      `[aria-shell] Server did not become healthy at ${HEALTH_URL} within ` +
+        `${HEALTH_TIMEOUT_MS}ms. Opening the window anyway; it may fail to load.`,
+    );
+  }
+
+  createWindow();
+
+  // macOS convention: re-create a window when the dock icon is clicked and
+  // there are none open. (This shell targets Linux primarily, but it's cheap.)
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+// Quit when all windows are closed, except on macOS where apps typically stay
+// active until the user explicitly quits.
+app.on('window-all-closed', () => {
+  stopServer();
+  if (process.platform !== 'darwin') app.quit();
+});
+
+// Always reap the sidecar before the process exits.
+app.on('before-quit', stopServer);
+app.on('quit', stopServer);

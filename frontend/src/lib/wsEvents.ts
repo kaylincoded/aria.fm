@@ -1,0 +1,108 @@
+// Singleton WebSocket event transport, the eventual replacement for
+// @wailsio/runtime's Events.On. It mirrors that API exactly so swapping a
+// consumer over is a one-line import change:
+//
+//   import { Events } from "@wailsio/runtime";  ->  import * as Events from "../lib/wsEvents";
+//
+// The Go server pushes JSON frames of shape { event: string, data: unknown };
+// each frame is dispatched to every handler registered for that topic, called
+// as cb({ data }) to match Wails' event envelope.
+//
+// BASE mirrors rpc.ts: defaults to "" (same-origin, derived from the page) and
+// is overridable via VITE_ARIA_API_BASE for split dev servers.
+const BASE = (import.meta.env.VITE_ARIA_API_BASE as string | undefined) ?? "";
+
+// Wails-style event envelope handed to On() callbacks.
+type Handler = (ev: { data: unknown }) => void;
+
+// Topic -> live handler set. This map is the source of truth and persists
+// across reconnects, so handlers keep firing after a connection drop without
+// the caller re-subscribing.
+const handlers = new Map<string, Set<Handler>>();
+
+let socket: WebSocket | null = null;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let backoffMs = 500; // grows on each failed attempt, reset on open.
+const MAX_BACKOFF_MS = 15_000;
+
+function wsURL(): string {
+  if (BASE) {
+    // Explicit origin (http(s)://host) -> ws(s)://host/ws.
+    return `${BASE.replace(/^http/, "ws")}/ws`;
+  }
+  // Same-origin: derive scheme from the page protocol.
+  const proto = window.location.protocol === "https:" ? "wss" : "ws";
+  return `${proto}://${window.location.host}/ws`;
+}
+
+function dispatch(topic: string, data: unknown): void {
+  const set = handlers.get(topic);
+  if (!set) return;
+  // Copy before iterating: a handler may unsubscribe itself mid-dispatch.
+  for (const cb of [...set]) cb({ data });
+}
+
+function connect(): void {
+  if (socket || handlers.size === 0) return;
+
+  const ws = new WebSocket(wsURL());
+  socket = ws;
+
+  ws.onopen = () => {
+    backoffMs = 500;
+  };
+
+  ws.onmessage = (ev) => {
+    try {
+      const frame = JSON.parse(ev.data as string) as {
+        event?: string;
+        data?: unknown;
+      };
+      if (frame.event) dispatch(frame.event, frame.data);
+    } catch {
+      // Ignore malformed frames rather than tearing down the socket.
+    }
+  };
+
+  ws.onclose = () => {
+    if (socket === ws) socket = null;
+    scheduleReconnect();
+  };
+
+  // An error is always followed by a close, so reconnect is handled there;
+  // close the socket explicitly to be safe.
+  ws.onerror = () => {
+    ws.close();
+  };
+}
+
+function scheduleReconnect(): void {
+  // Nothing to reconnect for if every consumer has unsubscribed.
+  if (reconnectTimer || handlers.size === 0) return;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connect();
+  }, backoffMs);
+  backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS);
+}
+
+// On subscribes cb to a topic and returns an unsubscribe function, matching
+// @wailsio/runtime's Events.On signature exactly. The socket lazily connects
+// on the first subscription.
+export function On(topic: string, cb: Handler): () => void {
+  let set = handlers.get(topic);
+  if (!set) {
+    set = new Set();
+    handlers.set(topic, set);
+  }
+  set.add(cb);
+
+  connect();
+
+  return () => {
+    const s = handlers.get(topic);
+    if (!s) return;
+    s.delete(cb);
+    if (s.size === 0) handlers.delete(topic);
+  };
+}

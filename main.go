@@ -21,6 +21,14 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+// wailsEmitter adapts the Wails runtime to app.Emitter so App can emit
+// events without depending on Wails directly.
+type wailsEmitter struct{ app *application.App }
+
+func (e wailsEmitter) Emit(event string, data any) {
+	e.app.Event.Emit(event, data)
+}
+
 func main() {
 	wailsApp := application.New(application.Options{
 		Name: "Aria",
@@ -108,6 +116,10 @@ func main() {
 	}
 
 	appInstance := app.New(wailsApp, mainWindow, authMgr, apiClient, lrs, audioPlayer, cacheRoot, settingsStore)
+	// Forward App events to the Wails runtime so frontend behavior is
+	// unchanged. The headless HTTP server (cmd/aria-server) passes a
+	// WebSocket hub here instead.
+	appInstance.SetEmitter(wailsEmitter{wailsApp})
 
 	wailsApp.RegisterService(application.NewService(appInstance))
 
