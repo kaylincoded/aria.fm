@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -856,6 +857,7 @@ func (a *App) Resume() error {
 // Fetches + caches the user's Spotify ID on first call. The Liked Songs
 // context URI shape is "spotify:user:<id>:collection".
 func (a *App) PlayFromLibrary(trackURI string) error {
+	defer a.reconcilePlayback()
 	uid, err := a.getSpotifyUserID()
 	if err != nil {
 		return err
@@ -878,8 +880,11 @@ func (a *App) PlayFromLibrary(trackURI string) error {
 // rejected with "Restriction violated" unless a context is already
 // active, so we must start playback first. The collection context also
 // only resolves when handed a starting offset (the same reason
-// PlayFromLibrary always passes one), so we anchor on the first liked
-// track, then flip shuffle — Spotify reshuffles the queue from there.
+// PlayFromLibrary always passes one) — and whatever we anchor on plays
+// FIRST, before shuffle kicks in. Anchoring on item 0 meant every
+// shuffle session opened with the newest liked song, so the anchor is a
+// uniformly random saved track instead: the first song is part of the
+// shuffle too.
 func (a *App) ShuffleLibrary() error {
 	uid, err := a.getSpotifyUserID()
 	if err != nil {
@@ -890,6 +895,8 @@ func (a *App) ShuffleLibrary() error {
 		return webapi.ErrNoActiveDevice
 	}
 
+	// First page gives the collection size; a second one-item fetch at a
+	// random offset picks the opening track.
 	page, err := a.api.GetSavedTracks(a.ctx, 1, 0)
 	if err != nil {
 		return err
@@ -897,10 +904,19 @@ func (a *App) ShuffleLibrary() error {
 	if page == nil || len(page.Items) == 0 {
 		return errors.New("app: no liked songs to shuffle")
 	}
+	anchor := page.Items[0].Track.URI
+	if page.Total > 1 {
+		if p, err := a.api.GetSavedTracks(a.ctx, 1, rand.IntN(page.Total)); err == nil &&
+			p != nil && len(p.Items) > 0 {
+			anchor = p.Items[0].Track.URI
+		}
+		// On error keep the first track — a predictable opener beats a
+		// failed shuffle.
+	}
 
 	if err := a.playWithRetry(webapi.PlayOptions{
 		ContextURI: "spotify:user:" + uid + ":collection",
-		Offset:     &webapi.PlayOffset{URI: page.Items[0].Track.URI},
+		Offset:     &webapi.PlayOffset{URI: anchor},
 		DeviceID:   id,
 	}); err != nil {
 		return err
@@ -982,6 +998,7 @@ func (a *App) fetchAndCacheUser() error {
 //   - req.URIs set: play an explicit list of tracks.
 //   - Both empty: resume the current context.
 func (a *App) Play(req types.PlayRequest) error {
+	defer a.reconcilePlayback()
 	id := a.waitForDevice(2 * time.Second)
 	if id == "" {
 		return webapi.ErrNoActiveDevice
@@ -1094,9 +1111,31 @@ func (a *App) pinSpotifyVolume() {
 	}
 }
 
+// reconcilePlayback runs a short poll burst after a transport command
+// that changes the current track. The audio switches instantly (local
+// spirc), but the UI's metadata truth comes from the playback:state poll
+// — on the regular 2s tick, title/artist/artwork visibly lag the audio.
+// Bursting closes that gap to ~100-300ms. pollPlayback emits only when
+// the state actually changed, so the extra polls are silent no-ops and
+// overlapping bursts are harmless.
+func (a *App) reconcilePlayback() {
+	go func() {
+		for _, d := range []time.Duration{
+			120 * time.Millisecond,
+			300 * time.Millisecond,
+			700 * time.Millisecond,
+			1400 * time.Millisecond,
+		} {
+			time.Sleep(d)
+			a.pollPlayback()
+		}
+	}()
+}
+
 // Next skips to the next track. Local Spirc when Aria is the active
 // device; Web API fallback otherwise.
 func (a *App) Next() error {
+	defer a.reconcilePlayback()
 	if a.localActive() && a.librespot != nil {
 		if err := a.librespot.Next(); err == nil {
 			return nil
@@ -1111,6 +1150,7 @@ func (a *App) Next() error {
 // seconds Spotify restarts it; otherwise it goes to the previous track.
 // Local Spirc when Aria is the active device; Web API fallback otherwise.
 func (a *App) Previous() error {
+	defer a.reconcilePlayback()
 	if a.localActive() && a.librespot != nil {
 		if err := a.librespot.Prev(); err == nil {
 			return nil
