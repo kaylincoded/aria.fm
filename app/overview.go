@@ -7,8 +7,6 @@ import (
 	"net/url"
 	"sort"
 
-	"golang.org/x/sync/singleflight"
-
 	"aria.fm/pkg/types"
 )
 
@@ -34,21 +32,16 @@ type artistOverview struct {
 	Related          []types.Artist
 }
 
-// overviewFlight collapses concurrent overview fetches for the same artist
-// into one request. Package-level because App methods hang off a pointer
-// receiver created in New; a field would work too, but this keeps the
-// zero-value App usable in tests.
-var overviewFlight singleflight.Group
-
 // fetchArtistOverview fires the pathfinder GraphQL query through the
 // librespot session's authed GET (api-partner host — spclient's typed API
 // can't be aimed there). Requires a live session. Concurrent calls for the
-// same artist share one flight.
+// same artist share one flight (a.overviewFlight — per-App so separate App
+// instances never cross-share results).
 func (a *App) fetchArtistOverview(id string) (*artistOverview, error) {
 	if a.librespot == nil {
 		return nil, errors.New("app: librespot not loaded")
 	}
-	v, err, _ := overviewFlight.Do(id, func() (any, error) {
+	v, err, _ := a.overviewFlight.Do(id, func() (any, error) {
 		vars := fmt.Sprintf(`{"uri":"spotify:artist:%s","locale":"","includePrerelease":true}`, id)
 		ext := fmt.Sprintf(`{"persistedQuery":{"version":1,"sha256Hash":"%s"}}`, artistOverviewHash)
 		u := "https://api-partner.spotify.com/pathfinder/v1/query?operationName=queryArtistOverview" +
@@ -166,6 +159,15 @@ func (a *App) GetArtistRelated(id string) []types.Artist {
 	// pathfinder artists are partial (no genres/followers) and GetArtist is
 	// cache-first, so that would poison full-artist reads. The frontend's
 	// hint path (peekArtistHint) covers instant paint on navigation.
-	a.cacheEntity("artist_related", id, "", ov.Related)
+	//
+	// Empty results are returned but never cached: a silent pathfinder
+	// schema drift (rename without a GraphQL error) or a genuinely-new
+	// artist would otherwise poison the row forever — the cache is
+	// read-first with no TTL, so a fixed parser or a later-populated list
+	// could never surface. Skipping the write costs nothing extra: the
+	// overview flight fires on every artist visit anyway for listeners.
+	if len(ov.Related) > 0 {
+		a.cacheEntity("artist_related", id, "", ov.Related)
+	}
 	return ov.Related
 }

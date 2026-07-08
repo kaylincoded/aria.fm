@@ -265,11 +265,12 @@ export async function GetArtistTopTracks(id: string): Promise<Track[]> {
 // Related ("Fans also like") artists via the same pathfinder overview
 // request monthly listeners rides — the backend dedupes concurrent calls
 // into one flight and caches results locally, so this is cheap to fire in
-// parallel with the rest of the artist page. Fail-soft: resolves to an
-// empty array (never rejects with a session error) — an empty result just
-// means "don't render the section".
+// parallel with the rest of the artist page. Fail-soft END TO END: the Go
+// side never errors (empty slice on any failure), and transport failures
+// (server restart, startup race) are swallowed here too — this promise
+// never rejects. An empty result just means "don't render the section".
 export async function GetArtistRelated(id: string): Promise<Artist[]> {
-  return rpc<Artist[]>("GetArtistRelated", [id]);
+  return rpc<Artist[]>("GetArtistRelated", [id]).catch(() => []);
 }
 
 // GetLocalVolume returns the persisted local-playback volume (0-100).

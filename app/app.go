@@ -24,6 +24,7 @@ import (
 	"aria.fm/pkg/types"
 
 	"github.com/godbus/dbus/v5"
+	"golang.org/x/sync/singleflight"
 )
 
 // SessionLifecycle is the high-level state of Aria's controller-mode
@@ -95,6 +96,11 @@ type App struct {
 	settings  *settings.Store
 	metaStore *store.Store
 	mpris     *mpris.Server
+
+	// Collapses concurrent pathfinder queryArtistOverview fetches for the
+	// same artist (monthly listeners + related artists ride one flight).
+	// Zero value is ready to use. See overview.go.
+	overviewFlight singleflight.Group
 
 	// Cached Spotify user ID. Used to construct the per-user Liked Songs
 	// context URI (spotify:user:<id>:collection) so Library playback

@@ -1,7 +1,11 @@
 package app
 
 import (
+	"encoding/json"
 	"testing"
+
+	"aria.fm/internal/store"
+	"aria.fm/pkg/types"
 )
 
 // A trimmed-but-faithful queryArtistOverview payload: stats plus two related
@@ -97,5 +101,74 @@ func TestParseArtistOverview_NoRelated(t *testing.T) {
 func TestParseArtistOverview_Malformed(t *testing.T) {
 	if _, err := parseArtistOverview([]byte("not json")); err == nil {
 		t.Fatal("want error for malformed payload, got nil")
+	}
+}
+
+// --- GetArtistRelated cache + fail-soft behavior -------------------------
+//
+// These run against a real in-memory metaStore with librespot nil, so any
+// path that reaches the network errors out ("librespot not loaded") —
+// which is exactly the no-session case the fail-soft contract covers.
+
+func newTestApp(t *testing.T) *App {
+	t.Helper()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return &App{metaStore: st}
+}
+
+// Fail-soft: fetch failure returns an empty non-nil slice and writes
+// nothing to the store.
+func TestGetArtistRelated_FailSoft(t *testing.T) {
+	a := newTestApp(t)
+	got := a.GetArtistRelated("someartist")
+	if got == nil || len(got) != 0 {
+		t.Fatalf("want empty non-nil slice, got %#v", got)
+	}
+	if _, ok, _ := a.metaStore.GetEntity("artist_related", "someartist"); ok {
+		t.Fatal("failure must not write a cache row")
+	}
+}
+
+// Warm cache: a stored row is returned verbatim with no fetch attempt
+// (librespot is nil — touching the network would return empty instead).
+func TestGetArtistRelated_WarmCache(t *testing.T) {
+	a := newTestApp(t)
+	want := []types.Artist{{ID: "abc", Name: "Foxing", URI: "spotify:artist:abc"}}
+	data, _ := json.Marshal(want)
+	if err := a.metaStore.PutEntity("artist_related", "someartist", "", string(data)); err != nil {
+		t.Fatalf("PutEntity: %v", err)
+	}
+	got := a.GetArtistRelated("someartist")
+	if len(got) != 1 || got[0].ID != "abc" || got[0].Name != "Foxing" {
+		t.Fatalf("want cached row back, got %#v", got)
+	}
+}
+
+// Corrupt row: unmarshal failure falls through to the fetch path (which
+// fails soft here) rather than returning garbage or panicking.
+func TestGetArtistRelated_CorruptRow(t *testing.T) {
+	a := newTestApp(t)
+	if err := a.metaStore.PutEntity("artist_related", "someartist", "", "not json"); err != nil {
+		t.Fatalf("PutEntity: %v", err)
+	}
+	got := a.GetArtistRelated("someartist")
+	if got == nil || len(got) != 0 {
+		t.Fatalf("corrupt row must fall through to fetch (fail-soft empty), got %#v", got)
+	}
+}
+
+// The artist_related kind must be accepted by the store — a regression
+// guard for the allowlist + migration (caching silently no-ops without it).
+func TestStoreAcceptsArtistRelatedKind(t *testing.T) {
+	a := newTestApp(t)
+	if err := a.metaStore.PutEntity("artist_related", "x", "", "[]"); err != nil {
+		t.Fatalf("PutEntity(artist_related): %v", err)
+	}
+	if _, ok, err := a.metaStore.GetEntity("artist_related", "x"); err != nil || !ok {
+		t.Fatalf("GetEntity(artist_related): ok=%v err=%v", ok, err)
 	}
 }
