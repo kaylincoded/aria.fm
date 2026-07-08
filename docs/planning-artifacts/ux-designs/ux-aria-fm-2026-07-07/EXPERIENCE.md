@@ -77,7 +77,7 @@ never a tab, rail, or toggle over another section's content.
 
 | State | Behavior |
 |---|---|
-| **Loading** | Render **two full rows of skeleton cards** (`2 × columns`): a `rounded-full aspect-square` pulse (`bg-secondary/50 animate-pulse`) + a centered name-width pulse bar. No layout shift when real data swaps in. |
+| **Loading** | **Render nothing** (revised at build, 2026-07-07): the page's sibling sections (Popular, Albums) also render nothing while loading, and this section is fail-soft — it may legitimately never appear. A skeleton that then vanishes on empty/error would be the *real* layout shift. The section simply appears when data lands, at the bottom, shifting nothing above it. (Supersedes the earlier two-rows-of-skeleton spec, which was inherited from embeddable.music where the section always renders.) |
 | **Loaded (>0)** | The grid as specified — complete rows only; `Show all`/`Show less` when an extra row exists. |
 | **Empty (0 returned)** | **Section renders nothing** (`return null`). No heading, no empty-state card — an artist with no known neighbors simply has no such section. |
 | **Error / no session** | Same as Empty — **fail-soft to `null`.** Unlike top-tracks/albums (which toast on error), a missing discovery section is not worth interrupting the user; swallow it silently. |

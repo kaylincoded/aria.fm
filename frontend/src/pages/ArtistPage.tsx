@@ -1,17 +1,28 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Loader2, Play } from "lucide-react";
 import * as backend from "../lib/backend";
 import {
   getArtistCached,
   peekArtist,
   warmAlbum,
+  warmArtist,
 } from "../lib/entityCache";
 import { formatError } from "../lib/format";
-import { hintAlbum, peekArtistHint } from "../lib/hints";
+import { hintAlbum, hintArtist, peekArtistHint } from "../lib/hints";
 import { useContextMenu } from "../lib/contextMenu";
 import { buildArtistMenu } from "../lib/menus/artist";
 import { useNav } from "../lib/nav";
-import { prefetchAlbumCovers, useTrackArt } from "../lib/imageCache";
+import {
+  prefetchAlbumCovers,
+  prefetchArtistImages,
+  useTrackArt,
+} from "../lib/imageCache";
 import { EmptyState } from "../components/EmptyState";
 import { useRegisterHeroBackdrop } from "../components/HeroBackdrop";
 import { SkeletonRows } from "../components/Skeleton";
@@ -62,19 +73,23 @@ export function ArtistPage({
   );
   const [topTracks, setTopTracks] = useState<Track[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
+  const [related, setRelated] = useState<Artist[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAllTopTracks, setShowAllTopTracks] = useState(false);
   const [monthlyListeners, setMonthlyListeners] = useState<number | null>(null);
 
-  // Parallel-load the three independent surfaces. Failures on top tracks
+  // Parallel-load the four independent surfaces. Failures on top tracks
   // or albums don't kill the whole page — the artist header alone is
-  // enough to confirm the route landed.
+  // enough to confirm the route landed. Related artists are fail-soft all
+  // the way down (GetArtistRelated never rejects): empty just means the
+  // "Fans also like" section doesn't render.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setTopTracks([]);
     setAlbums([]);
+    setRelated([]);
     setError(null);
 
     Promise.all([
@@ -89,12 +104,14 @@ export function ArtistPage({
           toast.push(formatError(e, "Albums"));
           return { items: [] as Album[], limit: 0, offset: 0, total: 0 };
         }),
+      backend.GetArtistRelated(id),
     ])
-      .then(([a, tracks, albumsPage]) => {
+      .then(([a, tracks, albumsPage, rel]) => {
         if (cancelled) return;
         setArtist(a);
         setTopTracks(tracks);
         setAlbums(dedupeAlbums(albumsPage.items));
+        setRelated(rel);
       })
       .catch((e: unknown) => {
         if (cancelled) return;
@@ -311,8 +328,145 @@ export function ArtistPage({
             pendingPlayUri={pendingPlayUri}
           />
         )}
+        {/* Discovery trailhead — deliberately the LAST section (the "where
+            next?" beat lands after the catalog). Keyed by artist id so the
+            Show all/less state resets on navigation between artists. Spec:
+            docs/planning-artifacts/ux-designs/ux-aria-fm-2026-07-07/. */}
+        <RelatedArtistsSection
+          key={id}
+          artists={related}
+          onOpen={(a) => {
+            hintArtist(a);
+            nav.navigate({ kind: "artist", id: a.id });
+          }}
+          onMenu={(e, a) =>
+            ctxMenu.open(e, () =>
+              buildArtistMenu(a, {
+                toast: (msg, kind) => toast.push(msg, kind),
+              }),
+            )
+          }
+        />
       </div>
     </div>
+  );
+}
+
+// Tailwind's sm/md/lg breakpoints mirrored in JS so "Fans also like" can
+// render complete rows only (visible count = rows × columns — never a
+// ragged final row at any width). Widest query first; fall through to the
+// 2-column base.
+const GRID_BREAKPOINTS: Array<[query: string, cols: number]> = [
+  ["(min-width: 1024px)", 5],
+  ["(min-width: 768px)", 4],
+  ["(min-width: 640px)", 3],
+];
+
+function subscribeGridColumns(cb: () => void): () => void {
+  const mqls = GRID_BREAKPOINTS.map(([q]) => window.matchMedia(q));
+  for (const m of mqls) m.addEventListener("change", cb);
+  return () => {
+    for (const m of mqls) m.removeEventListener("change", cb);
+  };
+}
+
+function gridColumnsSnapshot(): number {
+  for (const [q, cols] of GRID_BREAKPOINTS) {
+    if (window.matchMedia(q).matches) return cols;
+  }
+  return 2;
+}
+
+function useGridColumns(): number {
+  return useSyncExternalStore(subscribeGridColumns, gridColumnsSnapshot);
+}
+
+// "Fans also like" — the related-artists discovery section. Behavior per
+// EXPERIENCE.md: collapsed = exactly two complete rows; Show all reveals
+// up to four; fail-soft (renders nothing when the list is empty).
+function RelatedArtistsSection({
+  artists,
+  onOpen,
+  onMenu,
+}: {
+  artists: Artist[];
+  onOpen: (artist: Artist) => void;
+  onMenu: (e: React.MouseEvent, artist: Artist) => void;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const cols = useGridColumns();
+  if (artists.length === 0) return null;
+
+  const collapsedCount = cols * 2;
+  const visible = artists.slice(0, showAll ? cols * 4 : collapsedCount);
+
+  return (
+    <section>
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-lg font-light">Fans also like</h2>
+        {artists.length > collapsedCount && (
+          <button
+            onClick={() => setShowAll((v) => !v)}
+            className="text-xs text-muted-foreground hover:text-foreground transition"
+          >
+            {showAll ? "Show less" : "Show all"}
+          </button>
+        )}
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+        {visible.map((a) => (
+          <RelatedArtistCard
+            key={a.id}
+            artist={a}
+            onOpen={() => onOpen(a)}
+            onMenu={(e) => onMenu(e, a)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function RelatedArtistCard({
+  artist,
+  onOpen,
+  onMenu,
+}: {
+  artist: Artist;
+  onOpen: () => void;
+  onMenu: (e: React.MouseEvent) => void;
+}) {
+  // images[1] is the medium avatar (the backend sorts pathfinder sources
+  // largest-first to match the Web API convention); [0] is the hero.
+  const cover = useTrackArt(artist.images?.[1]?.url ?? artist.images?.[0]?.url);
+  return (
+    <button
+      onClick={onOpen}
+      onContextMenu={onMenu}
+      // Warm the entity + hero image during hover so the destination
+      // artist page paints instantly (same trick as AlbumCard).
+      onMouseEnter={() => {
+        warmArtist(artist.id);
+        prefetchArtistImages(artist);
+      }}
+      // min-w-0: grid items default to min-width:auto, so one long name
+      // would widen its column and enlarge only that avatar. This keeps
+      // every circle identical and lets names truncate.
+      // Hover is wash + shadow only — deliberately NO lift/scale
+      // (DESIGN.md: restraint on the hot path).
+      className="group block w-full min-w-0 p-2 rounded-xl hover:bg-secondary/40 transition text-center"
+    >
+      <div className="aspect-square rounded-full overflow-hidden bg-secondary shadow-lg group-hover:shadow-xl transition-shadow">
+        {/* alt stays empty: the name below is the button's accessible
+            label, so the artist is announced exactly once. */}
+        {cover && (
+          <img src={cover} alt="" className="w-full h-full object-cover" />
+        )}
+      </div>
+      <div className="truncate text-sm mt-3 group-hover:underline">
+        {artist.name}
+      </div>
+    </button>
   );
 }
 
