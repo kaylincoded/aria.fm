@@ -187,6 +187,28 @@ const SCROLL_DURATION_MS = 900;
 // SCROLL_EASE — Apple's standard spring-out cubic-bezier (also used by
 // the line opacity fade). Keeps motion and brightness in lockstep.
 const SCROLL_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+
+// scrollEase — SCROLL_EASE evaluated in JS (bisection on the bezier's
+// x-axis), so the auto-follow scroll can ride the exact same curve as the
+// per-line opacity/transform fades. Native scrollIntoView({smooth}) uses
+// Chromium's own distance-based curve (~200ms for a one-line hop), which
+// visibly SNAPPED against the 900ms line fades — the two motions must
+// share one clock and one curve to read as a single gesture.
+function scrollEase(x: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const bx = (t: number) => 3 * t * (1 - t) * (1 - t) * 0.32 + t * t * t;
+  const by = (t: number) =>
+    3 * t * (1 - t) * (1 - t) * 0.72 + 3 * t * t * (1 - t) + t * t * t;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2;
+    if (bx(mid) < x) lo = mid;
+    else hi = mid;
+  }
+  return by((lo + hi) / 2);
+}
 // AUTO_RESUME_MS — after a manual scroll, how long auto-follow stays
 // disabled before snapping back to the active line. 5s is enough to
 // scroll-and-read without the auto-follow yanking the viewport away
@@ -294,17 +316,63 @@ function LyricsLines({
   const focusIndex = activeIndex < 0 ? 0 : activeIndex;
   const reduced = usePrefersReducedMotion();
 
-  // recenter scrolls the focus line to the viewport centre. `scrollIntoView`
-  // lets the engine animate on the compositor instead of a per-frame JS
-  // scrollTop loop, and needs no offset reads (no forced layout).
+  // In-flight auto-follow scroll animation (rAF id), so a new focus line
+  // or a user takeover can cancel it.
+  const scrollAnimRef = useRef<number | null>(null);
+  const cancelScrollAnim = () => {
+    if (scrollAnimRef.current !== null) {
+      cancelAnimationFrame(scrollAnimRef.current);
+      scrollAnimRef.current = null;
+    }
+  };
+
+  // recenter scrolls the focus line to the viewport centre.
+  //
+  // Smooth path: a rAF animator on the SAME duration and curve as the
+  // per-line fades (SCROLL_DURATION_MS / scrollEase), so scroll and
+  // brightness move as one gesture — native scrollIntoView({smooth}) uses
+  // its own fast distance-based curve and snapped against the 900ms fades.
+  // Layout is read ONCE up front (the old animator this page removed —
+  // aria.fm-6z7 — pegged the main thread with per-frame offsetTop reads);
+  // the loop only writes scrollTop.
   const recenter = (instant: boolean) => {
+    const viewport = viewportRef.current;
     const target = lineRefs.current[focusIndex];
     if (!target) return;
-    programmaticUntilRef.current = Date.now() + (instant ? 0 : 900);
-    target.scrollIntoView({
-      block: "center",
-      behavior: instant || reduced ? "auto" : "smooth",
-    });
+    cancelScrollAnim();
+
+    if (instant || reduced || !viewport) {
+      programmaticUntilRef.current = Date.now() + 100;
+      target.scrollIntoView({ block: "center", behavior: "auto" });
+      return;
+    }
+
+    const vRect = viewport.getBoundingClientRect();
+    const tRect = target.getBoundingClientRect();
+    const delta =
+      tRect.top + tRect.height / 2 - (vRect.top + vRect.height / 2);
+    if (Math.abs(delta) < 1) return;
+    const from = viewport.scrollTop;
+    programmaticUntilRef.current = Date.now() + SCROLL_DURATION_MS + 150;
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const p = Math.min(1, (now - t0) / SCROLL_DURATION_MS);
+      viewport.scrollTop = from + delta * scrollEase(p);
+      scrollAnimRef.current = p < 1 ? requestAnimationFrame(step) : null;
+    };
+    scrollAnimRef.current = requestAnimationFrame(step);
+  };
+
+  // Native smooth scrolling auto-cancels when the user grabs the wheel;
+  // the rAF animator must do the same or it fights the user for up to
+  // 900ms. Zeroing programmaticUntil lets the very next scroll event
+  // register as manual (→ autoPaused) instead of being classified as the
+  // tail of our animation.
+  const handleUserTakeover = () => {
+    if (scrollAnimRef.current !== null) {
+      cancelScrollAnim();
+      programmaticUntilRef.current = 0;
+    }
   };
 
   // Re-center when the focus line changes — unless the user is scrolling
@@ -360,6 +428,9 @@ function LyricsLines({
       if (resumeTimerRef.current !== null) {
         window.clearTimeout(resumeTimerRef.current);
       }
+      if (scrollAnimRef.current !== null) {
+        cancelAnimationFrame(scrollAnimRef.current);
+      }
     },
     [],
   );
@@ -407,6 +478,8 @@ function LyricsLines({
     <div
       ref={viewportRef}
       onScroll={handleScroll}
+      onWheel={handleUserTakeover}
+      onPointerDown={handleUserTakeover}
       className="flex-1 min-h-0 overflow-y-auto relative"
       style={{
         // Promote viewport to its own compositor layer so child transforms
