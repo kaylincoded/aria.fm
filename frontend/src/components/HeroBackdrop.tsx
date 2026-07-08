@@ -61,8 +61,16 @@ export function useRegisterHeroBackdrop(routeKey: string, url: string | undefine
 
 // URLs whose hero has already faded in once this session. A revisit (or
 // cross-navigation to a page with the same art) then starts opaque instead of
-// fading up from black again.
+// fading up from black again. Shared with FrostPanel so the in-panel frost
+// fades in on the same trigger and clock as the hero photo itself.
 const shownSrcs = new Set<string>();
+
+export function heroFadeSeen(src: string): boolean {
+  return shownSrcs.has(src);
+}
+export function markHeroFadeSeen(src: string): void {
+  shownSrcs.add(src);
+}
 
 // --- backdrop composition knobs (tune for vibrance vs. legibility) ---
 // The cover photo is the hero of the backdrop (blurred, prominent). The
@@ -78,8 +86,20 @@ const shownSrcs = new Set<string>();
 const PHOTO_OPACITY = 0.7;
 const PHOTO_BLUR = 0;
 const SHADER_BLEND = "screen";
-const SHADER_OPACITY = 0.82;
-const SCRIM_CLASS = "bg-background/72";
+// 0.82 → 0.5 (aria.fm-6al): the palette light-leaks over the now-lighter
+// header scrim read as too intense once the flat 72% wash became a gradient.
+const SHADER_OPACITY = 0.5;
+// Vertical gradient, not a flat wash (aria.fm-6al): the hero keeps its
+// full mood behind the page header, then the scrim deepens to solid page
+// background at the bottom. The mid-section stays gentler than the old
+// flat 72% — track lists sit on their own translucent panel now, so the
+// scrim doesn't have to do all the legibility work itself.
+const SCRIM_CLASS =
+  "bg-gradient-to-b from-background/30 via-background/70 via-55% to-background";
+// NO blurred hero variants (aria.fm-6al): a frosted copy was tried for
+// track-list legibility and read as bloom/halation at every strength.
+// The photo stays sharp, exactly as 0.5.0 shipped it; the gradient scrim
+// plus the track-list panels carry legibility on their own.
 
 interface LayerProps {
   // Front card's route key; selects which registered hero to show. undefined

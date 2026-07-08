@@ -14,6 +14,7 @@ import { buildAlbumMenu } from "../lib/menus/album";
 import { useNav } from "../lib/nav";
 import { useTrackArt } from "../lib/imageCache";
 import { EmptyState } from "../components/EmptyState";
+import { FrostPanel } from "../components/FrostPanel";
 import { useRegisterHeroBackdrop } from "../components/HeroBackdrop";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
@@ -239,88 +240,95 @@ export function AlbumPage({
     <div className="relative">
       <div className="px-6 py-6">
         <header className="flex gap-6 mb-8" onContextMenu={openAlbumMenu}>
-        <div className="w-48 h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary">
-          {cover && (
-            <img src={cover} alt="" className="w-full h-full object-cover" />
-          )}
-        </div>
-        <div className="flex flex-col justify-end gap-2 min-w-0 flex-1">
-          <p className="text-[10px] uppercase tracking-widest text-muted-foreground/70">
-            {album.album_type ?? "album"}
-          </p>
-          <h1 className="text-4xl font-light leading-tight truncate">
-            {album.name}
-          </h1>
-          <div className="text-sm text-muted-foreground/90">
-            {album.artists?.map((a, i) => (
-              <span key={a.id}>
-                {i > 0 && ", "}
-                <button
-                  onClick={() => {
-                    hintArtist(a);
-                    nav.navigate({ kind: "artist", id: a.id });
-                  }}
-                  onMouseEnter={() => warmArtist(a.id)}
-                  className="hover:text-foreground hover:underline transition"
-                >
-                  {a.name}
-                </button>
-              </span>
-            ))}
+          <div className="w-48 h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary">
+            {cover && (
+              <img src={cover} alt="" className="w-full h-full object-cover" />
+            )}
           </div>
-          <div className="text-xs text-muted-foreground/70 tabular-nums">
-            {[
-              year,
-              `${album.tracks?.total ?? tracks.length} tracks`,
-              fmtAlbumDuration(totalMs),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+          <div className="flex flex-col justify-end gap-2 min-w-0 flex-1">
+            <p className="hero-text-shadow text-[10px] uppercase tracking-widest text-muted-foreground/70">
+              {album.album_type ?? "album"}
+            </p>
+            <h1 className="hero-text-shadow text-4xl font-light leading-tight truncate">
+              {album.name}
+            </h1>
+            <div className="hero-text-shadow text-sm text-muted-foreground/90">
+              {album.artists?.map((a, i) => (
+                <span key={a.id}>
+                  {i > 0 && ", "}
+                  <button
+                    onClick={() => {
+                      hintArtist(a);
+                      nav.navigate({ kind: "artist", id: a.id });
+                    }}
+                    onMouseEnter={() => warmArtist(a.id)}
+                    className="hover:text-foreground hover:underline transition"
+                  >
+                    {a.name}
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="hero-text-shadow text-xs text-muted-foreground/70 tabular-nums">
+              {[
+                year,
+                `${album.tracks?.total ?? tracks.length} tracks`,
+                fmtAlbumDuration(totalMs),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </div>
+            <div className="mt-3 flex items-center gap-2">
+              <button
+                onClick={() => onPlayInContext(album.uri)}
+                className="flex items-center gap-2 px-4 py-2 text-sm bg-primary hover:bg-primary/90 text-primary-foreground rounded-full transition"
+              >
+                {pendingPlayUri === album.uri ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Play size={14} fill="currentColor" />
+                )}
+                Play
+              </button>
+            </div>
           </div>
-          <div className="mt-3 flex items-center gap-2">
-            <button
-              onClick={() => onPlayInContext(album.uri)}
-              className="flex items-center gap-2 px-4 py-2 text-sm bg-primary hover:bg-primary/90 text-primary-foreground rounded-full transition"
-            >
-              {pendingPlayUri === album.uri ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : (
-                <Play size={14} fill="currentColor" />
-              )}
-              Play
-            </button>
-          </div>
-        </div>
-      </header>
+        </header>
 
-      <div className="flex flex-col gap-0.5">
-        {tracks.length === 0 && loading && <SkeletonRows count={8} />}
-        {tracks.map((t, i) => (
-          <div
-            key={t.id || t.uri}
-            ref={t.uri === currentTrackUri ? currentRowRef : undefined}
-          >
-            <TrackRow
-              track={t}
-              trackNumber={t.track_number || i + 1}
-              hideArtists={isSingleArtistAlbum(album, t)}
-              hideAlbum
-              isCurrent={currentTrackUri === t.uri}
-              isPlaying={currentTrackUri === t.uri && !!isCurrentTrackPlaying}
-              isPending={pendingPlayUri === t.uri}
-              onPlay={playInAlbum}
-              onTogglePlayback={onTogglePlayback}
-              onAddToQueue={onAddToQueue}
-              lazyOffscreen
-            />
+        {/* Same translucent panel as ArtistPage's Popular list — track text
+          never sits directly on the hero backdrop. artistHero (not the album
+          cover) so the frost lines up with the backdrop it echoes. */}
+        <FrostPanel heroUrl={artistHero} className="p-2">
+          <div className="flex flex-col gap-0.5">
+            {tracks.length === 0 && loading && <SkeletonRows count={8} />}
+            {tracks.map((t, i) => (
+              <div
+                key={t.id || t.uri}
+                ref={t.uri === currentTrackUri ? currentRowRef : undefined}
+              >
+                <TrackRow
+                  track={t}
+                  trackNumber={t.track_number || i + 1}
+                  hideArtists={isSingleArtistAlbum(album, t)}
+                  hideAlbum
+                  isCurrent={currentTrackUri === t.uri}
+                  isPlaying={
+                    currentTrackUri === t.uri && !!isCurrentTrackPlaying
+                  }
+                  isPending={pendingPlayUri === t.uri}
+                  onPlay={playInAlbum}
+                  onTogglePlayback={onTogglePlayback}
+                  onAddToQueue={onAddToQueue}
+                  lazyOffscreen
+                />
+              </div>
+            ))}
+            {paging && (
+              <p className="text-xs text-muted-foreground/80 text-center py-3">
+                Loading…
+              </p>
+            )}
           </div>
-        ))}
-        {paging && (
-          <p className="text-xs text-muted-foreground/80 text-center py-3">
-            Loading…
-          </p>
-        )}
-        </div>
+        </FrostPanel>
       </div>
     </div>
   );

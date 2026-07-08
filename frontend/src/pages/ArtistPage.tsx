@@ -24,6 +24,7 @@ import {
   useTrackArt,
 } from "../lib/imageCache";
 import { EmptyState } from "../components/EmptyState";
+import { FrostPanel } from "../components/FrostPanel";
 import { useRegisterHeroBackdrop } from "../components/HeroBackdrop";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
@@ -216,7 +217,10 @@ export function ArtistPage({
           );
         }}
       >
-        <div>
+        {/* hero-text-shadow inherits to the whole title block — the header
+            sits on the least-scrimmed part of the hero, where light photos
+            otherwise swallow the light text. */}
+        <div className="hero-text-shadow">
           <p className="text-[10px] uppercase tracking-widest text-muted-foreground/80">
             artist
           </p>
@@ -263,30 +267,38 @@ export function ArtistPage({
                 Play
               </button>
             </div>
-            <div className="flex flex-col gap-0.5">
-              {topTracksToShow.map((t, i) => (
-                <TrackRow
-                  key={t.uri}
-                  track={t}
-                  trackNumber={i + 1}
-                  hideArtists
-                  isCurrent={currentTrackUri === t.uri}
-                  isPlaying={
-                    currentTrackUri === t.uri && !!isCurrentTrackPlaying
-                  }
-                  isPending={pendingPlayUri === t.uri}
-                  onPlay={playTopTrack}
-                  onTogglePlayback={onTogglePlayback}
-                  onAddToQueue={onAddToQueue}
-                />
-              ))}
-            </div>
+            <FrostPanel heroUrl={artist.images?.[0]?.url} className="p-2">
+              <div className="flex flex-col gap-0.5">
+                {topTracksToShow.map((t, i) => (
+                  <TrackRow
+                    key={t.uri}
+                    track={t}
+                    trackNumber={i + 1}
+                    hideArtists
+                    isCurrent={currentTrackUri === t.uri}
+                    isPlaying={
+                      currentTrackUri === t.uri && !!isCurrentTrackPlaying
+                    }
+                    isPending={pendingPlayUri === t.uri}
+                    onPlay={playTopTrack}
+                    onTogglePlayback={onTogglePlayback}
+                    onAddToQueue={onAddToQueue}
+                  />
+                ))}
+              </div>
+            </FrostPanel>
             {topTracks.length > TOP_TRACKS_VISIBLE && (
+              // Outline sibling of the Play pill above — a control that
+              // looks like one, not bare text (aria.fm-6al). Filled like the
+              // track panel so the border doesn't vanish when scroll carries
+              // it into the bright zone of the hero backdrop.
               <button
                 onClick={() => setShowAllTopTracks((v) => !v)}
-                className="mt-3 text-xs text-muted-foreground hover:text-foreground transition"
+                className="mt-3 px-4 py-1.5 text-xs rounded-full border border-border bg-card/25 text-muted-foreground hover:text-foreground hover:border-muted-foreground/60 transition"
               >
-                {showAllTopTracks ? "Show less" : `Show all ${topTracks.length}`}
+                {showAllTopTracks
+                  ? "Show less"
+                  : `Show all ${topTracks.length}`}
               </button>
             )}
           </section>
@@ -407,7 +419,7 @@ function RelatedArtistsSection({
         {artists.length > collapsedCount && (
           <button
             onClick={() => setShowAll((v) => !v)}
-            className="text-xs text-muted-foreground hover:text-foreground transition"
+            className="px-4 py-1.5 text-xs rounded-full border border-border bg-card/25 text-muted-foreground hover:text-foreground hover:border-muted-foreground/60 transition"
           >
             {showAll ? "Show less" : "Show all"}
           </button>
@@ -590,8 +602,8 @@ function dedupeAlbums(items: Album[]): Album[] {
       byName.set(key, a);
     }
   }
-  return [...byName.values()].sort(
-    (a, b) => (b.release_date ?? "").localeCompare(a.release_date ?? ""),
+  return [...byName.values()].sort((a, b) =>
+    (b.release_date ?? "").localeCompare(a.release_date ?? ""),
   );
 }
 

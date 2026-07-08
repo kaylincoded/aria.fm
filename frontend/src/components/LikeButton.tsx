@@ -15,26 +15,17 @@ import { useToast } from "./Toast";
 interface Props {
   trackId: string;
   size?: number;
-  // When true, the heart is hidden until the enclosing .group is
-  // hovered — UNLESS the track is already saved, in which case it
-  // stays visible (solid pink), matching Spotify's row behaviour.
-  // TrackRow passes true; the now-playing bar leaves it false so the
-  // heart is always shown.
-  revealOnHover?: boolean;
   className?: string;
 }
 
 // LikeButton toggles a track's Liked Songs membership. Hollow when not
-// saved, solid pink when saved. Backed by the shared librarySet cache,
-// so toggling from any surface (this button, the right-click menu, the
-// now-playing bar) flips every other instance live. Saved-state is read
-// synchronously and refined by a background contains-fetch when cold.
-export function LikeButton({
-  trackId,
-  size = 16,
-  revealOnHover = false,
-  className = "",
-}: Props) {
+// saved, solid pink when saved — always visible, never hover-revealed,
+// so shape carries the state on every row (aria.fm-6al). Backed by the
+// shared librarySet cache, so toggling from any surface (this button,
+// the right-click menu, the now-playing bar) flips every other instance
+// live. Saved-state is read synchronously and refined by a background
+// contains-fetch when cold.
+export function LikeButton({ trackId, size = 16, className = "" }: Props) {
   const toast = useToast();
   const [saved, setSaved] = useState<boolean | undefined>(() =>
     libIsSaved("track", trackId),
@@ -63,18 +54,13 @@ export function LikeButton({
     }
   };
 
-  // Hidden-until-hover only applies to unsaved rows; a saved heart stays
-  // lit so the user can see what's already in their library at a glance.
-  const visibility =
-    revealOnHover && !isSaved ? "opacity-0 group-hover:opacity-100" : "";
-
   return (
     <button
       onClick={(e) => {
         e.stopPropagation();
         void toggle();
       }}
-      className={`flex-shrink-0 ${CONTROL_SPRING} ${visibility} ${
+      className={`flex-shrink-0 ${CONTROL_SPRING} ${
         isSaved
           ? "text-primary hover:text-primary/90"
           : "text-muted-foreground/80 hover:text-foreground"

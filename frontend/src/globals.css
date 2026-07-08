@@ -177,7 +177,7 @@ body[data-keyboard-nav] *:focus-visible {
 .slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 12px; /* generous hit area; the visible track is the 4px band below */
+  height: 24px; /* full-size hit target; the visible track is the 4px band below */
   background: transparent;
   cursor: pointer;
 }
@@ -192,8 +192,9 @@ body[data-keyboard-nav] *:focus-visible {
 }
 /* Volume is a utility, not playback intent — it whispers. Muted fill at
    rest (a pure-white bar was the brightest thing in the footer), waking
-   to foreground on hover; its thumb doesn't exist until reached for,
-   then springs in on the shared overshoot curve. */
+   to foreground on hover. The thumb stays visible at rest (aria.fm-6al:
+   a slider with no thumb doesn't read as a control), just smaller than
+   the seek bar's, and grows on the shared overshoot curve when grabbed. */
 .slider.slider-quiet::-webkit-slider-runnable-track {
   background: linear-gradient(
     to right,
@@ -213,10 +214,6 @@ body[data-keyboard-nav] *:focus-visible {
   width: 10px;
   height: 10px;
   margin-top: -3px;
-  scale: 0;
-}
-.slider.slider-quiet:hover::-webkit-slider-thumb {
-  scale: 1;
 }
 .slider.slider-quiet:active::-webkit-slider-thumb {
   scale: 1.1;
@@ -252,5 +249,60 @@ body[data-keyboard-nav] *:focus-visible {
   .slider:hover::-webkit-slider-thumb,
   .slider:active::-webkit-slider-thumb {
     scale: 1;
+  }
+}
+
+/* Header text on artist/album pages sits directly on the hero photo,
+   which can be light where it isn't scrimmed. Three layers: a tight edge,
+   a mid halo, and a wide low-alpha wash that darkens the photo locally
+   around the letters — a text-shaped vignette that carries mid-gray heroes
+   (flat 50%-gray defeats any subtle edge shadow) while staying invisible
+   on dark ones. Inherited, so one class on a text block covers children. */
+.hero-text-shadow {
+  /* No tight layer: a crisp 1-2px edge read as an obvious drop shadow.
+     Wide radii only — the letters sit in a soft pool of darkness the eye
+     doesn't register as an effect. */
+  text-shadow:
+    0 1px 12px hsl(0 0% 0% / 0.5),
+    0 4px 48px hsl(0 0% 0% / 0.55);
+}
+
+/* Now-playing equalizer glyph (.eq-bar, drawn by TrackRow) — the row's
+   non-color playing cue. Bars rest at staggered static heights so the
+   paused state still reads as "this row is loaded"; .eq-bar-live animates
+   scaleY only (composited, no layout). Reduced motion falls back to the
+   static bars. */
+.eq-bar {
+  height: 100%;
+  transform-origin: bottom;
+  transform: scaleY(0.4);
+}
+.eq-bar:nth-child(2) {
+  transform: scaleY(0.75);
+}
+.eq-bar:nth-child(3) {
+  transform: scaleY(0.55);
+}
+.eq-bar-live {
+  animation: eq-bounce 1s ease-in-out infinite;
+}
+.eq-bar-live:nth-child(2) {
+  animation-delay: 0.25s;
+}
+.eq-bar-live:nth-child(3) {
+  animation-delay: 0.5s;
+}
+@keyframes eq-bounce {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .eq-bar-live {
+    animation: none;
   }
 }

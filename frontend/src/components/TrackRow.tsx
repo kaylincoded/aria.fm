@@ -4,7 +4,6 @@ import {
   Loader2,
   Pause as PauseIcon,
   Play,
-  Volume2,
 } from "lucide-react";
 import { useToast } from "./Toast";
 import { LikeButton } from "./LikeButton";
@@ -66,6 +65,28 @@ const OFFSCREEN_STYLE: React.CSSProperties = {
   containIntrinsicSize: "auto 3.25rem",
 };
 
+// The current row's rest-state indicator: three bars that bounce while
+// audio plays and hold static heights while paused — the playing state
+// reads without relying on the pink title alone (aria.fm-6al). Bar
+// heights/animation live in globals.css next to the .slider styles.
+function EqGlyph({ playing }: { playing: boolean }) {
+  return (
+    <div
+      className="flex h-3.5 items-end justify-center gap-[2px]"
+      aria-hidden
+    >
+      {[0, 1, 2].map((i) => (
+        <span
+          key={i}
+          className={`eq-bar w-[3px] rounded-full bg-primary ${
+            playing ? "eq-bar-live" : ""
+          }`}
+        />
+      ))}
+    </div>
+  );
+}
+
 // Reusable row for Library, Search-tracks, and Queue. Hover state reveals
 // inline actions; clicking the cover or title plays the track.
 //
@@ -104,7 +125,12 @@ function TrackRowImpl({
   // nav; hover (onMouseEnter) still warms intentionally.
 
   const size = dense ? "w-9 h-9" : "w-10 h-10";
-  const titleColor = isCurrent ? "text-primary" : "text-foreground";
+  // Current row gets weight on top of the pink — the title still reads as
+  // "playing" where color alone wouldn't carry (globals.css maps 600-700
+  // to Creato's real Bold cut, so semibold doesn't faux-bold).
+  const titleColor = isCurrent
+    ? "text-primary font-semibold"
+    : "text-foreground";
 
   const handlePlay = () => {
     // Current track click → toggle pause/resume in place. Without this
@@ -162,12 +188,21 @@ function TrackRowImpl({
     <div
       ref={rowRef}
       style={lazyOffscreen ? OFFSCREEN_STYLE : undefined}
-      className={`group flex items-center gap-3 px-2 py-1.5 rounded hover:bg-secondary/60 ${
-        isCurrent ? "bg-secondary/40" : ""
+      className={`group relative flex items-center gap-3 px-2 py-1.5 rounded ${
+        isCurrent
+          ? "bg-primary/10 hover:bg-primary/15"
+          : "hover:bg-secondary/40"
       } ${onPlay || onTogglePlayback ? "cursor-pointer" : ""}`}
       onClick={handlePlay}
       onContextMenu={handleContextMenu}
     >
+      {/* Leading edge bar — one more non-color cue for the current row. */}
+      {isCurrent && (
+        <span
+          className="absolute left-0 top-1 bottom-1 w-0.5 rounded-full bg-primary"
+          aria-hidden
+        />
+      )}
       <div className={`relative ${size} flex-shrink-0`}>
         {trackNumber !== undefined ? (
           // Number column for album rows. Hidden when this is the
@@ -199,24 +234,30 @@ function TrackRowImpl({
             <Loader2 size={14} className="text-primary animate-spin" />
           </div>
         ) : isCurrent && isPlaying ? (
-          // Active track, audio playing. Default: Volume2. Hover swaps
-          // to Pause — clicking the row pauses without restarting.
+          // Active track, audio playing. Default: animated equalizer bars.
+          // Hover swaps to Pause — clicking the row pauses without
+          // restarting.
           <>
             <div className={`absolute inset-0 flex items-center justify-center rounded-sm transition group-hover:opacity-0 ${trackNumber !== undefined ? "" : "bg-black/50"}`}>
-              <Volume2 size={14} className="text-primary" />
+              <EqGlyph playing />
             </div>
             <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
               <PauseIcon size={14} className={trackNumber !== undefined ? "text-foreground" : "text-white"} fill="currentColor" />
             </div>
           </>
         ) : isCurrent && onTogglePlayback ? (
-          // Paused current track: show Play at REST (not hover-gated) so the
-          // row doesn't go blank — its number is hidden because it's current.
-          // Slightly dimmed at rest, full on hover. Click resumes (via
+          // Paused current track: static equalizer bars at REST (not
+          // hover-gated) so the row doesn't go blank — its number is hidden
+          // because it's current. Hover swaps to Play; click resumes (via
           // onTogglePlayback).
-          <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-70 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
-            <Play size={14} className={trackNumber !== undefined ? "text-foreground" : "text-white"} fill="currentColor" />
-          </div>
+          <>
+            <div className={`absolute inset-0 flex items-center justify-center rounded-sm transition group-hover:opacity-0 ${trackNumber !== undefined ? "" : "bg-black/50"}`}>
+              <EqGlyph playing={false} />
+            </div>
+            <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
+              <Play size={14} className={trackNumber !== undefined ? "text-foreground" : "text-white"} fill="currentColor" />
+            </div>
+          </>
         ) : onPlay ? (
           // Non-current playable row: Play on hover; the track number (or
           // cover) shows at rest. Click starts new playback.
@@ -229,7 +270,10 @@ function TrackRowImpl({
       <div className="min-w-0 flex-1">
         <div className={`truncate text-sm ${titleColor}`}>{track.name}</div>
         {!hideArtists && (
-          <div className="truncate text-xs text-muted-foreground/80">
+          // Full-strength muted-foreground (not /80) on the row's secondary
+          // text: the /80 knockdown failed contrast over hero backdrops
+          // (aria.fm-6al), and the token already whispers at 60%.
+          <div className="truncate text-xs text-muted-foreground">
             {track.artists.map((a, i) => (
               <span key={a.id}>
                 {i > 0 && ", "}
@@ -247,7 +291,7 @@ function TrackRowImpl({
       </div>
 
       {!dense && !hideAlbum && (
-        <div className="hidden md:block min-w-0 flex-1 truncate text-xs text-muted-foreground/80">
+        <div className="hidden md:block min-w-0 flex-1 truncate text-xs text-muted-foreground">
           <button
             onClick={goAlbum}
             onMouseEnter={() => warmAlbum(track.album.id)}
@@ -258,7 +302,7 @@ function TrackRowImpl({
         </div>
       )}
 
-      <LikeButton trackId={track.id} size={14} revealOnHover className="p-1.5" />
+      <LikeButton trackId={track.id} size={14} className="p-1.5" />
 
       {onAddToQueue && (
         <button
@@ -271,7 +315,7 @@ function TrackRowImpl({
         </button>
       )}
 
-      <span className="w-12 text-right text-xs text-muted-foreground/80 tabular-nums font-mono">
+      <span className="w-12 text-right text-xs text-muted-foreground tabular-nums font-mono">
         {fmtTime(track.duration_ms)}
       </span>
     </div>

@@ -193,17 +193,17 @@ running process.
 
 ## Status
 
-**v0.5.0 — current release (Linux).** Install from the AUR
+**v0.5.1 — current release (Linux).** Install from the AUR
 (`aria-fm-bin`), the AppImage, or the release tarball; see [Install](#install).
 Since 0.3.0 the Linux app runs on an Electron/Chromium shell — moved off
 WebKitGTK (capped at ~60fps on the test panel) — driving the same UI over a
-local Go HTTP/WS server and hitting the display's full refresh rate. 0.5.0
-is the identity + discovery release: bundled typography (Creato Display UI,
-Louis George Café wordmark), a "Fans also like" related-artists section on
-artist pages, springy player controls, and a set of playback-feel fixes
-(instant metadata on skip, truly random library shuffle, lyrics scroll in
-lockstep with the line fades). Packaging is electron-builder (AppImage +
-AUR tarball).
+local Go HTTP/WS server and hitting the display's full refresh rate. 0.5.1
+is a legibility + control-affordance pass over the artist and album pages:
+a gradient scrim and frosted track-list panels over the hero photo, a
+multi-cue now-playing row (equalizer glyph, edge bar, weight — not color
+alone), always-visible favorite hearts, real Show-all buttons, and sliders
+with proper hit targets. Packaging is electron-builder (AppImage + AUR
+tarball).
 
 The feature baseline:
 
@@ -232,6 +232,7 @@ The feature baseline:
 - **0.3.2** — ambient album-art gradient backdrop (palette-reactive OGL shader on detail / now-playing surfaces); autofocus the search input on Search-tab entry; eliminate layout shift on scroll & page transitions
 - **0.4.0** — platform modernization + full de-Wails: removed the legacy Wails framework (aria-server no longer link-depends on Wails cgo; dropped the gtk4/webkitgtk/libsoup build deps), refreshed the toolchain (Electron 33→42, React 18→19, Vite 6→8/Rolldown, electron-builder 25→26, lucide 0→1, go-keyring/purego), clearing all known npm advisories
 - **0.5.0** — identity + discovery: bundled "Standby" typography (Creato Display app-wide, Louis George Café wordmark with rose `.fm`); "Fans also like" related-artists on artist pages (rides the existing pathfinder overview request — zero extra network, SQLite-cached warm loads); solid transport icons with springy hover scale (transport / hearts / slider thumbs, one shared curve, reduced-motion aware); quiet volume slider; instant now-playing metadata after skip (reconcile poll burst); library Shuffle opens on a random track; lyrics auto-scroll rides the same 900ms curve as the line fades
+- **0.5.1** — artist/album page legibility + control affordances: gradient scrim under the hero (mood at the top, solid page background by the track list) with soft-halo header text shadows; track lists on frosted panels whose blur rides the page transition (in-panel hero copy, not `backdrop-filter` — that pops in late inside animating cards); now-playing rows signal with an animated equalizer glyph (static when paused, reduced-motion aware), a leading accent bar, semibold title, and an accent-tinted background; favorite hearts always visible (shape carries state); "Show all N" is a real outline button; seek/volume sliders get 24px hit targets and an always-visible volume thumb; toned-down shader mood lighting
 
 Deferred to post-v0: Electron self-update (the bare-binary GitLab-releases updater no longer matches the Electron app layout), macOS/Windows Electron builds + signing, macOS `MPNowPlayingInfoCenter` + Windows SMTC now-playing, show / episode detail pages, and real-time library search.
 
