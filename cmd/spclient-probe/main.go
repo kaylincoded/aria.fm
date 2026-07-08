@@ -123,6 +123,13 @@ func main() {
 	if i := strings.Index(text, "monthlyListeners"); i >= 0 {
 		end := min(i+140, len(text))
 		fmt.Printf(">>> monthlyListeners FOUND: ...%s...\n", text[max(i-20, 0):end])
+		// Related artists ride the same overview payload (aria.fm-o94.1).
+		if j := strings.Index(text, `"relatedArtists"`); j >= 0 {
+			end := min(j+600, len(text))
+			fmt.Printf(">>> relatedArtists FOUND: ...%s...\n", text[j:end])
+		} else {
+			fmt.Println(">>> relatedArtists NOT in payload")
+		}
 	} else {
 		preview := text
 		if len(preview) > 1500 {

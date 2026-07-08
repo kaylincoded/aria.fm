@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1333,57 +1332,8 @@ func (a *App) GetArtist(id string) (*types.Artist, error) {
 	return ar, nil
 }
 
-// artistOverviewHash is the persisted-query hash for Spotify's pathfinder
-// `queryArtistOverview` operation — the only source for an artist's monthly
-// listeners (it's absent from the public Web API and from librespot's
-// metadata protobuf). Spotify rotates these hashes periodically; when this
-// one goes stale GetArtistMonthlyListeners returns an error (the frontend
-// then falls back to follower count) and this constant needs refreshing.
-// Re-discover with: go run ./cmd/spclient-probe -hash <new> <artist>.
-const artistOverviewHash = "79a4a9d7c3a3781d801e62b62ef11c7ee56fce2626772eb26cd20c69f84b3f49"
-
-// GetArtistMonthlyListeners returns the artist's monthly-listener count via
-// the pathfinder GraphQL (api-partner host), reached with the session's
-// auth through the librespot FFI (lrs_authed_get) — spclient's typed API
-// can't be aimed at that host. Requires a live librespot session; returns
-// ErrSessionNotReady otherwise so the caller can fall back to followers.
-func (a *App) GetArtistMonthlyListeners(id string) (int64, error) {
-	if a.librespot == nil {
-		return 0, errors.New("app: librespot not loaded")
-	}
-	vars := fmt.Sprintf(`{"uri":"spotify:artist:%s","locale":"","includePrerelease":true}`, id)
-	ext := fmt.Sprintf(`{"persistedQuery":{"version":1,"sha256Hash":"%s"}}`, artistOverviewHash)
-	u := "https://api-partner.spotify.com/pathfinder/v1/query?operationName=queryArtistOverview" +
-		"&variables=" + url.QueryEscape(vars) + "&extensions=" + url.QueryEscape(ext)
-
-	raw, err := a.librespot.AuthedGet(u)
-	if err != nil {
-		return 0, err
-	}
-
-	var resp struct {
-		Data struct {
-			ArtistUnion struct {
-				Stats struct {
-					MonthlyListeners int64 `json:"monthlyListeners"`
-				} `json:"stats"`
-			} `json:"artistUnion"`
-		} `json:"data"`
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return 0, fmt.Errorf("app: parse artist overview: %w", err)
-	}
-	// A stale persisted-query hash returns HTTP 200 with a GraphQL error
-	// (e.g. "PersistedQueryNotFound") and null data — surface it so the
-	// caller falls back rather than reporting 0 listeners.
-	if len(resp.Errors) > 0 {
-		return 0, fmt.Errorf("app: pathfinder: %s", resp.Errors[0].Message)
-	}
-	return resp.Data.ArtistUnion.Stats.MonthlyListeners, nil
-}
+// GetArtistMonthlyListeners and GetArtistRelated live in overview.go —
+// both ride the single pathfinder queryArtistOverview flight.
 
 // GetArtists batches up to 50 artists into a single Spotify call —
 // what the frontend warm-queue uses to keep eager TrackRow prefetching

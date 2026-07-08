@@ -262,6 +262,16 @@ export async function GetArtistTopTracks(id: string): Promise<Track[]> {
   return rpc<Track[]>("GetArtistTopTracks", [id]);
 }
 
+// Related ("Fans also like") artists via the same pathfinder overview
+// request monthly listeners rides — the backend dedupes concurrent calls
+// into one flight and caches results locally, so this is cheap to fire in
+// parallel with the rest of the artist page. Fail-soft: resolves to an
+// empty array (never rejects with a session error) — an empty result just
+// means "don't render the section".
+export async function GetArtistRelated(id: string): Promise<Artist[]> {
+  return rpc<Artist[]>("GetArtistRelated", [id]);
+}
+
 // GetLocalVolume returns the persisted local-playback volume (0-100).
 // Use this — not PlaybackState.Device.VolumePercent — to drive the
 // volume slider. The Web API value is the Spotify-cloud-side volume,
