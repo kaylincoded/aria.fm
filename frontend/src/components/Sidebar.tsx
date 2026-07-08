@@ -39,7 +39,7 @@ export function Sidebar({
         {/* text-2xl, not xl: LGC has a small x-height and reads a size
             smaller than it is — 24px optically matches the old 20px SF. */}
         <h1 className="font-wordmark text-2xl font-normal tracking-tight">
-          aria.fm
+          aria<span className="text-primary">.fm</span>
         </h1>
         <p className="text-[10px] tracking-widest text-muted-foreground/60 mt-0.5">
           v{version.replace(/^v/i, "")}
