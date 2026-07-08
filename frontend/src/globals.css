@@ -1,5 +1,48 @@
 @import "tailwindcss";
 
+/* "Standby" identity typography (aria.fm-ahn, picked in the font fitting
+   room artifact). Creato Display carries the whole UI; Louis George Café
+   exists for exactly one element — the sidebar wordmark. Fonts are
+   bundled woff2 (~91KB total); licenses sit next to the files in
+   assets/fonts/ (Creato = SIL OFL 1.1, LGC = free personal+business). */
+@font-face {
+  font-family: "Creato Display";
+  font-weight: 300;
+  font-style: normal;
+  src: url("./assets/fonts/creato-display-300.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Creato Display";
+  font-weight: 400;
+  font-style: normal;
+  src: url("./assets/fonts/creato-display-400.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Creato Display";
+  font-weight: 500;
+  font-style: normal;
+  src: url("./assets/fonts/creato-display-500.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Creato Display";
+  /* Creato has no SemiBold — declare Bold across 600-700 so semibold
+     text resolves to the real Bold cut instead of faux-bolding. */
+  font-weight: 600 700;
+  font-style: normal;
+  src: url("./assets/fonts/creato-display-700.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Louis George Cafe";
+  font-weight: 400;
+  font-style: normal;
+  src: url("./assets/fonts/louis-george-cafe-400.woff2") format("woff2");
+  font-display: swap;
+}
+
 /* Design tokens — palette mirrors embeddable.music for cross-project
    visual coherence. Swap the values here to re-skin without touching
    components. */
@@ -42,10 +85,15 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 0.25rem);
 
-  /* Typography */
+  /* Typography — Creato Display app-wide, old SF stack behind it as the
+     load-time fallback. --font-wordmark is scoped to ONE element: the
+     sidebar "aria.fm" wordmark — nothing else uses it. */
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
-    "Helvetica Neue", system-ui, sans-serif;
+    "Creato Display", -apple-system, BlinkMacSystemFont, "SF Pro Display",
+    "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  --font-wordmark:
+    "Louis George Cafe", "Creato Display", -apple-system, system-ui,
+    sans-serif;
 }
 
 html,
@@ -119,4 +167,90 @@ body[data-keyboard-nav] *:focus-visible {
 }
 *::-webkit-scrollbar-thumb:hover {
   background: hsl(0 0% 28%);
+}
+
+/* Player sliders (.slider) — custom-drawn so the thumb can spring like
+   the transport controls (native Chromium thumbs can't animate). The
+   filled portion of the track comes back via --fill, set inline by
+   NowPlayingBar per value change. .slider-quiet is the volume variant:
+   foreground fill instead of rose. */
+.slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 12px; /* generous hit area; the visible track is the 4px band below */
+  background: transparent;
+  cursor: pointer;
+}
+.slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    var(--color-primary) var(--fill, 0%),
+    var(--color-secondary) var(--fill, 0%)
+  );
+}
+/* Volume is a utility, not playback intent — it whispers. Muted fill at
+   rest (a pure-white bar was the brightest thing in the footer), waking
+   to foreground on hover; its thumb doesn't exist until reached for,
+   then springs in on the shared overshoot curve. */
+.slider.slider-quiet::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    to right,
+    var(--color-muted-foreground) var(--fill, 0%),
+    var(--color-secondary) var(--fill, 0%)
+  );
+}
+.slider.slider-quiet:hover::-webkit-slider-runnable-track,
+.slider.slider-quiet:active::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    to right,
+    var(--color-foreground) var(--fill, 0%),
+    var(--color-secondary) var(--fill, 0%)
+  );
+}
+.slider.slider-quiet::-webkit-slider-thumb {
+  width: 10px;
+  height: 10px;
+  margin-top: -3px;
+  scale: 0;
+}
+.slider.slider-quiet:hover::-webkit-slider-thumb {
+  scale: 1;
+}
+.slider.slider-quiet:active::-webkit-slider-thumb {
+  scale: 1.1;
+}
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px; /* center the 12px thumb on the 4px track */
+  border-radius: 9999px;
+  background: var(--color-foreground);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  /* Same spring vocabulary as CONTROL_SPRING (lib/motion.ts): scale is
+     the native CSS property Tailwind v4 uses; the overshoot bezier makes
+     the grow settle instead of snap. */
+  transition: scale 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.slider:hover::-webkit-slider-thumb {
+  scale: 1.15;
+}
+.slider:active::-webkit-slider-thumb {
+  scale: 1.05;
+}
+.slider:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+  border-radius: 9999px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .slider::-webkit-slider-thumb {
+    transition: none;
+  }
+  .slider:hover::-webkit-slider-thumb,
+  .slider:active::-webkit-slider-thumb {
+    scale: 1;
+  }
 }

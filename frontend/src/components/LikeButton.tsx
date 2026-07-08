@@ -9,6 +9,7 @@ import {
   setSaved as libSetSaved,
   subscribe as subscribeLibrary,
 } from "../lib/librarySet";
+import { CONTROL_SPRING } from "../lib/motion";
 import { useToast } from "./Toast";
 
 interface Props {
@@ -73,7 +74,7 @@ export function LikeButton({
         e.stopPropagation();
         void toggle();
       }}
-      className={`flex-shrink-0 transition ${visibility} ${
+      className={`flex-shrink-0 ${CONTROL_SPRING} ${visibility} ${
         isSaved
           ? "text-primary hover:text-primary/90"
           : "text-muted-foreground/80 hover:text-foreground"

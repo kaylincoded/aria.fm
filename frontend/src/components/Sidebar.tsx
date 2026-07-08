@@ -33,7 +33,14 @@ export function Sidebar({
   return (
     <aside className="w-56 flex-shrink-0 bg-card border-r border-border flex flex-col">
       <div className="px-4 py-4 border-b border-border">
-        <h1 className="text-xl font-light tracking-tight">aria.fm</h1>
+        {/* Wordmark is the ONE place Louis George Café is used (Standby
+            identity, aria.fm-ahn); everything else is Creato via
+            --font-sans. Deliberately no ornament here — no ambient motion. */}
+        {/* text-2xl, not xl: LGC has a small x-height and reads a size
+            smaller than it is — 24px optically matches the old 20px SF. */}
+        <h1 className="font-wordmark text-2xl font-normal tracking-tight">
+          aria.fm
+        </h1>
         <p className="text-[10px] tracking-widest text-muted-foreground/60 mt-0.5">
           v{version.replace(/^v/i, "")}
         </p>

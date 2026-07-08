@@ -14,6 +14,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { fmtTime } from "../lib/format";
+import { CONTROL_SPRING } from "../lib/motion";
 import { useContextMenu } from "../lib/contextMenu";
 import { warmAlbum, warmArtist } from "../lib/entityCache";
 import { hintAlbum, hintArtist } from "../lib/hints";
@@ -37,6 +38,13 @@ interface Props {
   onToggleQueue: () => void;
   onToggleLyrics: () => void;
   lyricsOpen: boolean;
+}
+
+// Custom sliders (see .slider in globals.css) lose the native filled
+// track, so the fill percentage is fed back via a CSS variable.
+function sliderFill(value: number, max: number): React.CSSProperties {
+  const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
+  return { "--fill": `${pct}%` } as React.CSSProperties;
 }
 
 const TICK_MS = 250;
@@ -238,37 +246,45 @@ export function NowPlayingBar({
 
       <div className="flex-1 flex flex-col items-center gap-1.5 max-w-2xl mx-auto">
         <div className="flex items-center gap-4">
+          {/* Transport controls: solid (filled) icons, and a springy
+              scale-on-hover — ~200ms with a slight overshoot curve so it
+              lands soft instead of snapping. Press gives a small dip.
+              Transform-only (composited); disabled under reduced motion. */}
           <button
             onClick={() => onSetShuffle(!shuffleOn)}
-            className={`p-1 ${accent(shuffleOn)} transition`}
+            className={`p-1 ${accent(shuffleOn)} ${CONTROL_SPRING}`}
             aria-label={shuffleOn ? "Disable shuffle" : "Enable shuffle"}
           >
             <Shuffle size={14} />
           </button>
           <button
             onClick={onPrev}
-            className="p-1 text-foreground/80 hover:text-foreground transition"
+            className={`p-1 text-foreground/80 hover:text-foreground ${CONTROL_SPRING}`}
             aria-label="Previous"
           >
-            <SkipBack size={18} />
+            <SkipBack size={18} fill="currentColor" />
           </button>
           <button
             onClick={onTogglePlayback}
-            className="p-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-full transition"
+            className={`p-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-full ${CONTROL_SPRING}`}
             aria-label={playback.is_playing ? "Pause" : "Resume"}
           >
-            {playback.is_playing ? <PauseIcon size={16} /> : <Play size={16} />}
+            {playback.is_playing ? (
+              <PauseIcon size={16} fill="currentColor" />
+            ) : (
+              <Play size={16} fill="currentColor" />
+            )}
           </button>
           <button
             onClick={onNext}
-            className="p-1 text-foreground/80 hover:text-foreground transition"
+            className={`p-1 text-foreground/80 hover:text-foreground ${CONTROL_SPRING}`}
             aria-label="Next"
           >
-            <SkipForward size={18} />
+            <SkipForward size={18} fill="currentColor" />
           </button>
           <button
             onClick={cycleRepeat}
-            className={`p-1 ${accent(repeat !== "off")} transition`}
+            className={`p-1 ${accent(repeat !== "off")} ${CONTROL_SPRING}`}
             aria-label={`Repeat ${repeat}`}
           >
             {repeat === "track" ? <Repeat1 size={14} /> : <Repeat size={14} />}
@@ -292,7 +308,8 @@ export function NowPlayingBar({
               }
             }}
             onWheel={wheelSeek}
-            className="flex-1 accent-primary h-1"
+            className="slider flex-1"
+            style={sliderFill(localProgress, duration)}
             aria-label="Seek"
           />
           <span className="w-10 tabular-nums">{fmtTime(duration)}</span>
@@ -328,7 +345,8 @@ export function NowPlayingBar({
           value={localVolume}
           onChange={(e) => handleVolume(Number(e.target.value))}
           onWheel={wheelVolume}
-          className="w-24 accent-foreground"
+          className="slider slider-quiet w-24"
+          style={sliderFill(localVolume, 100)}
           aria-label="Volume"
         />
       </div>
