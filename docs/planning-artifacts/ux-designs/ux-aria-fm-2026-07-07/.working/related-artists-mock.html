@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>aria.fm — Fans also like (final pattern)</title>
+<style>
+  :root {
+    --background: hsl(0 0% 0%);
+    --foreground: hsl(0 0% 98%);
+    --muted: hsl(0 0% 9%);
+    --muted-foreground: hsl(0 0% 60%);
+    --secondary: hsl(0 0% 9%);
+    --border: hsl(0 0% 14%);
+    --primary: hsl(350 80% 60%);
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+      "Helvetica Neue", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--background); color: var(--foreground);
+    font-family: var(--font-sans); -webkit-font-smoothing: antialiased;
+  }
+  .harness {
+    position: sticky; top: 0; z-index: 50; padding: 9px 24px;
+    background: rgba(0,0,0,.72); backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted-foreground);
+  }
+  .harness strong { color: var(--foreground); font-weight: 600; }
+
+  .stage { position: relative; max-width: 1180px; margin: 0 auto; }
+  .hero-bg {
+    position: absolute; inset: 0 0 auto 0; height: 620px; pointer-events: none;
+    background:
+      linear-gradient(180deg, rgba(0,0,0,.35), rgba(0,0,0,.72) 55%, #000 100%),
+      radial-gradient(120% 90% at 60% 8%, #3a3f42 0%, #23262a 40%, #0c0d0e 78%);
+  }
+  .page { position: relative; padding: 0 24px 96px; }
+  header.artist { padding: 44px 0 20px; }
+  .eyebrow { font-size: 10px; text-transform: uppercase; letter-spacing: .18em; color: rgba(255,255,255,.5); margin: 0; }
+  h1.name { font-size: 60px; font-weight: 300; line-height: 1.05; letter-spacing: -.02em; margin: 6px 0 0; max-width: 15ch; }
+  .meta { font-size: 12px; color: rgba(255,255,255,.55); margin-top: 12px; }
+  .col { display: flex; flex-direction: column; gap: 40px; padding-top: 8px; }
+  section h2 { font-size: 18px; font-weight: 300; margin: 0 0 16px; }
+
+  .albums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; }
+  .album { padding: 8px; border-radius: 8px; transition: background .15s; cursor: pointer; }
+  .album:hover { background: rgba(255,255,255,.05); }
+  .cover { aspect-ratio: 1; border-radius: 6px; margin-bottom: 8px; box-shadow: 0 10px 24px rgba(0,0,0,.5); background-size: cover; }
+  .album .title { font-size: 14px; } .album .year { font-size: 12px; color: rgba(255,255,255,.5); margin-top: 2px; }
+
+  /* ===== Fans also like — the design under test ===== */
+  .related .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .related h2 { margin: 0; }
+  .showall { background: none; border: 0; cursor: pointer; font-family: inherit;
+    font-size: 12px; color: var(--muted-foreground); transition: color .15s; }
+  .showall:hover { color: var(--foreground); }
+  /* columns match aria's AlbumSection grid exactly */
+  .artists { display: grid; gap: 16px; grid-template-columns: repeat(2, 1fr); }
+  @media (min-width:640px){ .artists{ grid-template-columns: repeat(3,1fr); } }
+  @media (min-width:768px){ .artists{ grid-template-columns: repeat(4,1fr); } }
+  @media (min-width:1024px){ .artists{ grid-template-columns: repeat(5,1fr); } }
+
+  .artist-card { min-width: 0;  /* <-- the fix: keeps every column equal, truncates long names */
+    cursor: pointer; padding: 8px; border-radius: 14px; transition: background .15s; text-align: center; }
+  .artist-card:hover { background: rgba(255,255,255,.05); }
+  .avatar { position: relative; aspect-ratio: 1; border-radius: 999px; margin-bottom: 12px;
+    overflow: hidden; background-size: cover; box-shadow: 0 10px 24px rgba(0,0,0,.5);
+    transition: box-shadow .2s; }
+  .artist-card:hover .avatar { box-shadow: 0 16px 34px rgba(0,0,0,.6); }
+  .avatar::after { content:""; position:absolute; inset:0; border-radius:999px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+  .artist-card .aname { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .artist-card:hover .aname { text-decoration: underline; }
+
+  /* collapsed = exactly TWO complete rows (2 x columns): 4 / 6 / 8 / 10 — never a ragged last row */
+  body[data-all="false"] .artist-card:nth-child(n+5){ display:none; }
+  @media (min-width:640px){
+    body[data-all="false"] .artist-card:nth-child(-n+6){ display:block; }
+    body[data-all="false"] .artist-card:nth-child(n+7){ display:none; } }
+  @media (min-width:768px){
+    body[data-all="false"] .artist-card:nth-child(-n+8){ display:block; }
+    body[data-all="false"] .artist-card:nth-child(n+9){ display:none; } }
+  @media (min-width:1024px){
+    body[data-all="false"] .artist-card:nth-child(-n+10){ display:block; }
+    body[data-all="false"] .artist-card:nth-child(n+11){ display:none; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .artist-card { transition: background .15s; }
+    .artist-card:hover { transform: none; }
+  }
+</style>
+</head>
+<body data-all="false">
+  <div class="harness"><strong>aria.fm · Related Artists</strong> — final pattern: wrapping circular grid, bottom of page, mirrors embeddable.music + aria's own AlbumSection grid. <span style="opacity:.6">(harness bar not part of design)</span></div>
+
+  <div class="stage">
+    <div class="hero-bg"></div>
+    <div class="page">
+      <header class="artist">
+        <p class="eyebrow">artist</p>
+        <h1 class="name">The World Is A Beautiful Place &amp; I Am No Longer Afraid To Die</h1>
+        <p class="meta">65.2K monthly listeners · midwest emo, math rock, emo</p>
+      </header>
+
+      <div class="col">
+        <section>
+          <h2>Popular</h2>
+          <div style="font-size:13px;color:rgba(255,255,255,.4);border-left:2px solid var(--border);padding-left:14px;line-height:2.1">
+            Heartbeat in the Brain · You Can't Live There Forever · January 10th, 2014 · Getting Sodas <span style="opacity:.5">(top-tracks — abbreviated)</span>
+          </div>
+        </section>
+
+        <section>
+          <h2>Albums</h2>
+          <div class="albums">
+            <div class="album"><div class="cover" style="background:linear-gradient(135deg,#2b4a6b,#0e1a2a)"></div><div class="title">Dreams of Being Dust</div><div class="year">2025</div></div>
+            <div class="album"><div class="cover" style="background:linear-gradient(135deg,#1a1a1a,#3a3a3a)"></div><div class="title">Whenever, If Ever</div><div class="year">2023</div></div>
+            <div class="album"><div class="cover" style="background:linear-gradient(135deg,#3a2a1a,#0e0a06)"></div><div class="title">Thank You For Being Here</div><div class="year">2022</div></div>
+            <div class="album"><div class="cover" style="background:linear-gradient(135deg,#2e4038,#0c130f)"></div><div class="title">Illusory Walls</div><div class="year">2021</div></div>
+            <div class="album"><div class="cover" style="background:linear-gradient(135deg,#4a5a2a,#141a08)"></div><div class="title">Assorted Works</div><div class="year">2019</div></div>
+          </div>
+        </section>
+
+        <section>
+          <h2>Singles &amp; EPs</h2>
+          <div class="albums">
+            <div class="album"><div class="cover" style="background:linear-gradient(135deg,#4a7ea0,#0e2230)"></div><div class="title">Formlessness</div><div class="year">2020</div></div>
+            <div class="album"><div class="cover" style="background:linear-gradient(135deg,#6a8a4a,#182208)"></div><div class="title">Always Foreign — Demos</div><div class="year">2018</div></div>
+            <div class="album"><div class="cover" style="background:linear-gradient(135deg,#20303a,#080c0f)"></div><div class="title">Between Bodies</div><div class="year">2016</div></div>
+          </div>
+        </section>
+
+        <section>
+          <h2>Compilations</h2>
+          <div class="albums">
+            <div class="album"><div class="cover" style="background:linear-gradient(135deg,#3a2a3a,#120812)"></div><div class="title">Early Works &amp; Rarities</div><div class="year">2017</div></div>
+          </div>
+        </section>
+
+        <!-- ===== Fans also like ===== -->
+        <section class="related">
+          <div class="head">
+            <h2>Fans also like</h2>
+            <button class="showall" id="toggle" onclick="toggleAll()">Show all</button>
+          </div>
+          <div class="artists" id="artists"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+<script>
+  // 10 total; first 8 shown, last 2 revealed by "Show all"
+  const artists = [
+    ["Foxing","#5a6b7a,#1a2230"],["Tigers Jaw","#7a5a4a,#241410"],
+    ["Pianos Become the Teeth","#4a5a5a,#101616"],["Prawn","#6a7a4a,#1a2210"],
+    ["Their / They're / There","#5a4a6a,#160e1e"],["Old Gray","#3a4a5a,#0c1218"],
+    ["Snowing","#7a6a4a,#221a0e"],["Empire! Empire!","#4a6a6a,#0e1a1a"],
+    ["Kittyhawk","#6a4a5a,#1e0e16"],["Dowsing","#5a5a4a,#16160e"],
+  ];
+  const grid = document.getElementById("artists");
+  artists.forEach(([name,grad]) => {
+    const el = document.createElement("div");
+    el.className = "artist-card";
+    el.innerHTML = '<div class="avatar" style="background:linear-gradient(135deg,'+grad+')"></div>'
+      + '<div class="aname">'+name+'</div>';
+    grid.appendChild(el);
+  });
+  // "Show all" only appears when there's at least one MORE complete row than the 2 shown
+  function cols(){ return matchMedia('(min-width:1024px)').matches ? 5
+    : matchMedia('(min-width:768px)').matches ? 4
+    : matchMedia('(min-width:640px)').matches ? 3 : 2; }
+  function syncToggle(){
+    const btn = document.getElementById('toggle');
+    btn.style.display = artists.length > 2 * cols() ? '' : 'none';
+  }
+  function toggleAll(){
+    const on = document.body.dataset.all !== "true";
+    document.body.dataset.all = on;
+    document.getElementById("toggle").textContent = on ? "Show less" : "Show all";
+  }
+  window.addEventListener('resize', syncToggle);
+  syncToggle();
+</script>
+</body>
+</html>
