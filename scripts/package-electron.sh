@@ -80,6 +80,9 @@ if [ "$PLATFORM" = "linux" ]; then
   mkdir -p "$STAGE"
   cp -r dist/electron/linux-unpacked/. "$STAGE/"
   install -m644 LICENSE "$STAGE/LICENSE"
+  # Ship the app icon so installers (PKGBUILD, self-hosters) can register it
+  # under the name the desktop file references (Icon=aria).
+  install -m644 electron/build/icon.png "$STAGE/aria.png"
   cat > "$STAGE/aria.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
