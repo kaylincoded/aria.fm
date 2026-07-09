@@ -10,7 +10,7 @@
 // CommonJS module (no ESM) for broad Electron compatibility.
 
 const { app, BrowserWindow, ipcMain, Menu } = require('electron');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -84,6 +84,10 @@ function startServer() {
     stdio: ['ignore', 'inherit', 'inherit'],
     // Inherit env so the server can read its own configuration.
     env: process.env,
+    // Don't pop a console window on Windows. Release sidecars are built with
+    // -H windowsgui (no console subsystem), but a dev `go build` is a console
+    // binary — this keeps that case windowless too.
+    windowsHide: true,
   });
 
   serverProcess.on('error', (err) => {
@@ -100,13 +104,20 @@ function startServer() {
  * Kill the sidecar if we own it. Idempotent.
  *
  * The Go server runs Iris with WithoutInterruptHandler and deliberately ignores
- * SIGTERM, so a graceful kill leaves a zombie holding port 34115 and the audio
- * device. We SIGKILL directly — there is no clean-shutdown path to wait for.
+ * graceful termination, so a soft kill leaves a zombie holding port 34115 and
+ * the audio device — we terminate hard. On win32, taskkill /T reaps the whole
+ * process tree (kill() only reaches the direct child); elsewhere SIGKILL.
  */
 function stopServer() {
   if (serverProcess && !serverProcess.killed) {
-    console.log('[aria-shell] Stopping sidecar (SIGKILL — server ignores SIGTERM).');
-    serverProcess.kill('SIGKILL');
+    if (process.platform === 'win32') {
+      console.log('[aria-shell] Stopping sidecar (taskkill /T /F).');
+      const res = spawnSync('taskkill', ['/pid', String(serverProcess.pid), '/T', '/F']);
+      if (res.error || res.status !== 0) serverProcess.kill('SIGKILL');
+    } else {
+      console.log('[aria-shell] Stopping sidecar (SIGKILL — server ignores SIGTERM).');
+      serverProcess.kill('SIGKILL');
+    }
     serverProcess = null;
   }
 }
@@ -154,6 +165,9 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
+    // Window/taskbar title on every OS. The loaded page's <title> is also
+    // "aria.fm", so this just makes the pre-load window read correctly too.
+    title: 'aria.fm',
     // Opaque black, mirroring the old Wails BackgroundColour RGBA(0,0,0,255):
     // the UI paints solid black, so this kills the white first-paint flash.
     backgroundColor: '#000000',

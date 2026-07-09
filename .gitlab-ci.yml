@@ -16,9 +16,33 @@
 #     without auth (the self-updater fetches the asset unauthenticated);
 #   - the golang:1.26 image tag exists (pin a digest if it drifts).
 
+# SignPath code signing for the Windows installer (feat/windows-compat).
+# The signing job comes from SignPath's CI/CD component; the build:windows and
+# upload:windows jobs that feed and follow it are at the bottom of this file.
+# Include rules gate the component to tag pipelines that have SignPath
+# configured, so unconfigured pipelines don't pull it in at all — the existing
+# Linux flow is untouched. NOTE: `$[[ SIGNPATH_ORGANIZATION_ID ]]` follows
+# SignPath's documented example verbatim; if GitLab rejects it at pipeline
+# creation, use a plain `$SIGNPATH_ORGANIZATION_ID`. Match project_slug /
+# signing_policy_slug to the SignPath project you create.
+include:
+  - component: gitlab.com/signpath/components/submit-signing-request@1.0.0
+    rules:
+      - if: "$CI_COMMIT_TAG && $SIGNPATH_ORGANIZATION_ID"
+    inputs:
+      organization_id: $[[ SIGNPATH_ORGANIZATION_ID ]]
+      project_slug: aria-fm
+      signing_policy_slug: release-signing
+      gitlab_artifact_job_name: build:windows
+      gitlab_artifact_path: dist/electron/aria-setup.exe
+      output_artifact_path: dist/electron/aria-setup-signed.exe
+      # Manual approval happens inside this window — bump if approvals lag.
+      wait_for_completion_timeout_in_seconds: 3600
+
 stages:
   - check
   - build
+  - sign
   - release
 
 # Bun (frontend) layered on the Go image. Needs:
@@ -90,14 +114,84 @@ release:
     - if: "$CI_COMMIT_TAG"
   needs:
     - build
+    # Present only when the Windows sign path ran; optional so a Linux-only
+    # (SignPath-unconfigured) release still resolves its needs.
+    - job: upload:windows
+      optional: true
   script:
     - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria/${CI_COMMIT_TAG}"
     - TARBALL="aria-${CI_COMMIT_TAG}-linux-x86_64.tar.gz"
     - APPIMAGE="aria.fm-${CI_COMMIT_TAG#v}.AppImage"
+    # Append the signed Windows installer link only when SignPath is configured.
+    # The JSON has no spaces, so unquoted $WINLINK word-splits safely in sh.
+    - WINLINK=""
+    - |
+      if [ -n "$SIGNPATH_ORGANIZATION_ID" ]; then
+        WIN="aria-setup-${CI_COMMIT_TAG}.exe"
+        WINLINK="--assets-link {\"name\":\"${WIN}\",\"url\":\"${PKG}/${WIN}\",\"link_type\":\"other\"}"
+      fi
     - |
       release-cli create \
         --name "aria.fm ${CI_COMMIT_TAG}" \
         --tag-name "${CI_COMMIT_TAG}" \
         --description "Automated release ${CI_COMMIT_TAG}." \
         --assets-link "{\"name\":\"${TARBALL}\",\"url\":\"${PKG}/${TARBALL}\",\"link_type\":\"other\"}" \
-        --assets-link "{\"name\":\"${APPIMAGE}\",\"url\":\"${PKG}/${APPIMAGE}\",\"link_type\":\"other\"}"
+        --assets-link "{\"name\":\"${APPIMAGE}\",\"url\":\"${PKG}/${APPIMAGE}\",\"link_type\":\"other\"}" \
+        $WINLINK
+
+# ---------------------------------------------------------------------------
+# Windows installer build + signed upload (feat/windows-compat).
+#
+# The Go sidecar is cgo-free (purego), so it cross-compiles to windows/amd64
+# on a Linux runner; the NSIS installer is produced by electron-builder under
+# Wine (electronuserland/builder:wine image). The unsigned installer is signed
+# by the SignPath Foundation certificate via the submit-signing-request
+# component (included at the top of this file), then uploaded to the generic
+# package registry beside the Linux assets.
+#
+# Gated on $CI_COMMIT_TAG && $SIGNPATH_ORGANIZATION_ID: with SignPath
+# unconfigured these jobs are defined but never run, and the component isn't
+# included — so the Linux release is unchanged. Configure as masked/protected
+# CI/CD variables once the SignPath project exists
+# (docs.signpath.io/trusted-build-systems/gitlab):
+#   SIGNPATH_ORGANIZATION_ID       SignPath organization GUID
+#   SIGNPATH_API_TOKEN             submitter API token (masked)
+#   SIGNPATH_GITLAB_ACCESS_TOKEN   project access token, read_api scope (masked)
+# ---------------------------------------------------------------------------
+
+# Cross-builds the windows sidecar + NSIS installer. Emits a stable, space-free
+# aria-setup.exe so the component's artifact-path input can be a static string
+# (component inputs interpolate at include time, before $CI_COMMIT_TAG exists).
+build:windows:
+  image: electronuserland/builder:wine
+  stage: build
+  rules:
+    - if: "$CI_COMMIT_TAG && $SIGNPATH_ORGANIZATION_ID"
+  before_script:
+    # The wine image ships node + electron-builder + Wine, but not Go or Bun.
+    - curl -fsSL https://go.dev/dl/go1.26.5.linux-amd64.tar.gz | tar -C /usr/local -xz
+    - curl -fsSL https://bun.sh/install | bash
+  script:
+    - export PATH="/usr/local/go/bin:$HOME/.bun/bin:$PATH"
+    - ./scripts/package-electron.sh "$CI_COMMIT_TAG" win
+    - mv "dist/electron/aria.fm Setup ${CI_COMMIT_TAG#v}.exe" dist/electron/aria-setup.exe
+  artifacts:
+    expire_in: 1 week
+    paths:
+      - dist/electron/aria-setup.exe
+
+# Uploads the SignPath-signed installer to the generic package registry under
+# the tag path the release job links to. The signed file arrives as the
+# submit-signing-request job's artifact (its output_artifact_path).
+upload:windows:
+  <<: *linux-toolchain
+  stage: sign
+  rules:
+    - if: "$CI_COMMIT_TAG && $SIGNPATH_ORGANIZATION_ID"
+  needs:
+    - job: submit-signing-request
+      optional: true
+  script:
+    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria/${CI_COMMIT_TAG}"
+    - WIN="aria-setup-${CI_COMMIT_TAG}.exe"
+    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file dist/electron/aria-setup-signed.exe "${PKG}/${WIN}"

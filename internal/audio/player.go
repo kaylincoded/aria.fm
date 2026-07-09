@@ -1,5 +1,6 @@
 // Package audio is Aria's local audio output. It wraps github.com/
-// ebitengine/oto/v3 (pure-Go PulseAudio on Linux, CoreAudio on macOS)
+// ebitengine/oto/v3 (pure-Go PulseAudio on Linux, CoreAudio on macOS,
+// WASAPI on Windows)
 // and exposes a byte-pipe interface: callers Write s16le interleaved
 // stereo @ 44.1 kHz packets, oto consumes from the pipe at hardware
 // rate, and Write blocks when the pipe is full. That blocking is the
@@ -73,7 +74,16 @@ func New() (*Player, error) {
 	}
 	r, w := io.Pipe()
 	op := ctx.NewPlayer(r)
-	op.Play()
+	// oto's Windows WASAPI driver runs Play() synchronously: it pre-fills its
+	// buffer by reading the source before returning (internal/mux Play →
+	// playImpl, explicitly guarded by runtime.GOOS == "windows"). Our source
+	// is an io.Pipe that stays empty until playback streams PCM, so a direct
+	// op.Play() blocks forever on the first Read — wedging server startup on
+	// Windows (the sidecar never binds :34115, so the Electron shell just
+	// shows a black window). On other platforms oto already runs playImpl in a
+	// goroutine and returns immediately; do that everywhere for parity, so
+	// New() returns now and the pre-fill read drains once audio flows.
+	go op.Play()
 	return &Player{
 		player: op,
 		pipeW:  w,

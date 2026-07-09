@@ -12,28 +12,36 @@ tasks:
       - task: "{{OS}}:build"
 
   librespot:stage:
-    desc: Fetch the pinned librespot-ffi cdylib into the Go embed dir (linux)
+    desc: Fetch the pinned librespot-ffi cdylib (linux embed dir, or windows dll)
     cmds:
-      - scripts/fetch-librespot-ffi.sh
+      # bash-prefixed so go-task can run the script on Windows hosts too
+      # (CreateProcess cannot launch shebang files; needs Git Bash) —
+      # bead aria.fm-hj7
+      - bash scripts/fetch-librespot-ffi.sh {{.TARGET | default "linux"}}
 
   linux:build:
     desc: Build for Linux
     cmds:
       - task: frontend:build
       - task: librespot:stage
-      - go build -tags production -ldflags="-s -w" -o build/bin/aria .
+      - GOOS=linux go build -tags production -ldflags="-s -w" -o build/bin/aria-server ./cmd/aria-server
 
   darwin:build:
     desc: Build for macOS
     cmds:
       - task: frontend:build
-      - go build -tags production -ldflags="-s -w" -o build/bin/aria .
+      - GOOS=darwin go build -tags production -ldflags="-s -w" -o build/bin/aria-server ./cmd/aria-server
 
   windows:build:
     desc: Build for Windows
     cmds:
       - task: frontend:build
-      - go build -tags production -ldflags="-s -w" -o build/bin/aria.exe .
+      - task: librespot:stage
+        vars: { TARGET: windows }
+      # -H windowsgui: build a GUI-subsystem binary so the Electron shell can
+      # spawn the sidecar without Windows popping a console window.
+      - GOOS=windows go build -tags production -ldflags="-s -w -H windowsgui" -o build/bin/aria-server.exe ./cmd/aria-server
+      - cp internal/librespot/embedded/librespot_ffi.dll build/bin/librespot_ffi.dll
 
   test:
     desc: Run Go tests

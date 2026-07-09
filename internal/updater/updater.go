@@ -1,10 +1,13 @@
 // Package updater implements Aria's self-update against the GitLab
 // releases API. Because the cdylib is embedded (see internal/librespot),
 // a release is a single binary, so updating is: find the newest release,
-// download its linux binary asset, and swap it over the running
-// executable. On Linux a rename over a running binary is safe — the
-// kernel keeps the old inode open for the live process; the new file
-// takes the path and is used on next launch.
+// download its platform binary asset, and swap it over the running
+// executable. On unix a rename over a running binary is safe — the
+// kernel keeps the old inode open for the live process. On windows the
+// running exe is first renamed aside to <exe>.old (permitted for a
+// running image), then the new file takes its path; a stale .old from a
+// prior update is removed best-effort. Either way the new binary is
+// used on next launch.
 package updater
 
 import (
@@ -15,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -24,20 +28,20 @@ import (
 // project id). Public project — no token needed.
 const projectAPI = "https://gitlab.com/api/v4/projects/cmdly%2Faria.fm"
 
-// assetMatch identifies the linux binary asset attached to each release
-// by the CI release job (M6.4). The updater downloads the first release
-// asset whose link name contains this substring.
-const assetMatch = "linux"
+// assetMatch identifies the platform binary asset attached to each
+// release by the CI release job (M6.4): the first non-archive link
+// whose name contains the target GOOS.
+var assetMatch = runtime.GOOS
 
 var httpClient = &http.Client{Timeout: 60 * time.Second}
 
 // UpdateInfo is the result of a check. Available is true only when a
-// newer version exists AND a downloadable linux asset was found.
+// newer version exists AND a downloadable platform asset was found.
 type UpdateInfo struct {
 	Available   bool   `json:"available"`
 	Version     string `json:"version"`      // newest release tag, e.g. "v0.1.0"
 	Notes       string `json:"notes"`        // release description (markdown)
-	DownloadURL string `json:"download_url"` // linux binary asset URL
+	DownloadURL string `json:"download_url"` // platform binary asset URL
 }
 
 type gitlabRelease struct {
@@ -90,7 +94,7 @@ func CheckForUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, er
 	}, nil
 }
 
-// pickAsset returns the URL of the bare linux binary asset: a link
+// pickAsset returns the URL of the bare platform binary asset: a link
 // whose name contains assetMatch but isn't an archive (the release also
 // ships a .tar.gz, which the updater can't swap in directly). Prefers
 // the direct asset URL.
@@ -151,16 +155,18 @@ func DownloadAndApply(ctx context.Context, url string) (string, error) {
 		os.Remove(tmpName)
 		return "", fmt.Errorf("updater: write update: %w", err)
 	}
-	if err := tmp.Chmod(0o755); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return "", fmt.Errorf("updater: chmod update: %w", err)
+	if runtime.GOOS != "windows" {
+		if err := tmp.Chmod(0o755); err != nil {
+			tmp.Close()
+			os.Remove(tmpName)
+			return "", fmt.Errorf("updater: chmod update: %w", err)
+		}
 	}
 	if err := tmp.Close(); err != nil {
 		os.Remove(tmpName)
 		return "", fmt.Errorf("updater: close update: %w", err)
 	}
-	if err := os.Rename(tmpName, exe); err != nil {
+	if err := swapBinary(tmpName, exe); err != nil {
 		os.Remove(tmpName)
 		return "", fmt.Errorf("updater: swap binary: %w", err)
 	}

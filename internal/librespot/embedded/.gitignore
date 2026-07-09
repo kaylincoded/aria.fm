@@ -2,3 +2,4 @@
 # The artifact itself is gitignored; the release build copies it in.
 *.so
 *.dylib
+*.dll

@@ -308,7 +308,7 @@ func (s *Session) Stop() error {
 
 // eventTrampoline is the C-ABI shim purego registers. It dispatches to
 // the active Session's handler. Must not block.
-func eventTrampoline(eventType int32, payloadPtr uintptr) uintptr {
+func eventTrampoline(eventType int32, payloadPtr unsafe.Pointer) uintptr {
 	globalMu.RLock()
 	s := global
 	globalMu.RUnlock()
@@ -331,13 +331,13 @@ func eventTrampoline(eventType int32, payloadPtr uintptr) uintptr {
 //
 // We control both sides of the boundary and bound payloads with serde
 // JSON output, so no length cap is enforced here.
-func cString(p uintptr) string {
-	if p == 0 {
+func cString(p unsafe.Pointer) string {
+	if p == nil {
 		return ""
 	}
 	var n int
 	for {
-		b := *(*byte)(unsafe.Pointer(p + uintptr(n)))
+		b := *(*byte)(unsafe.Add(p, n))
 		if b == 0 {
 			break
 		}
@@ -347,7 +347,7 @@ func cString(p uintptr) string {
 		return ""
 	}
 	buf := make([]byte, n)
-	src := unsafe.Slice((*byte)(unsafe.Pointer(p)), n)
+	src := unsafe.Slice((*byte)(p), n)
 	copy(buf, src)
 	return string(buf)
 }

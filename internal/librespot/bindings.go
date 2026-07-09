@@ -23,18 +23,18 @@ const (
 
 // FFI return codes. Match LRS_OK + LRS_ERR_* on the Rust side.
 const (
-	ffiOK                 = 0
-	ffiErrNotInitialized  = 1
-	ffiErrInvalidArg      = 2
-	ffiErrInternal        = 3
-	ffiErrAlreadyRunning  = 4
-	ffiErrNotFound        = 5
+	ffiOK                = 0
+	ffiErrNotInitialized = 1
+	ffiErrInvalidArg     = 2
+	ffiErrInternal       = 3
+	ffiErrAlreadyRunning = 4
+	ffiErrNotFound       = 5
 )
 
 // raw holds the resolved fn pointers from the cdylib. Populated once at
 // open(); all higher-level calls dispatch through these.
 type raw struct {
-	version               func() uintptr
+	version               func() unsafe.Pointer
 	init                  func() int32
 	registerEventCallback func(uintptr)
 	registerPCMCallback   func(uintptr)

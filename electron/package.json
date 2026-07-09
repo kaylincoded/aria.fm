@@ -24,6 +24,12 @@
       "package.json"
     ],
     "asar": true,
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "uninstallDisplayName": "${productName}"
+    },
     "linux": {
       "target": [
         "dir",
@@ -58,6 +64,10 @@
         {
           "from": "../build/bin/aria-server.exe",
           "to": "aria-server.exe"
+        },
+        {
+          "from": "../build/bin/librespot_ffi.dll",
+          "to": "librespot_ffi.dll"
         }
       ]
     }
