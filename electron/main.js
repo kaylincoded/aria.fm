@@ -161,6 +161,9 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
+    // Window/taskbar title on every OS. The loaded page's <title> is also
+    // "aria.fm", so this just makes the pre-load window read correctly too.
+    title: 'aria.fm',
     // Opaque black, mirroring the old Wails BackgroundColour RGBA(0,0,0,255):
     // the UI paints solid black, so this kills the white first-paint flash.
     backgroundColor: '#000000',
