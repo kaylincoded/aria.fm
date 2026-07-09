@@ -45,8 +45,13 @@ scripts/fetch-librespot-ffi.sh "$FETCH_TARGET"
 
 echo "==> go build sidecar (-tags production, embedded cdylib+frontend, version=${VERSION})"
 mkdir -p "$(dirname "$SERVER_OUT")"
+LDFLAGS="-s -w -X aria.fm/app.version=${VERSION}"
+# On Windows, build the sidecar as a GUI-subsystem binary. Go defaults to the
+# console subsystem, so spawning it from the (GUI) Electron shell makes Windows
+# allocate a console window that pops up on launch. -H windowsgui suppresses it.
+if [ "$PLATFORM" = "win" ]; then LDFLAGS="${LDFLAGS} -H windowsgui"; fi
 GOOS="$GOOS" go build -tags production \
-  -ldflags="-s -w -X aria.fm/app.version=${VERSION}" \
+  -ldflags="${LDFLAGS}" \
   -o "$SERVER_OUT" ./cmd/aria-server
 
 # Windows loads the cdylib at runtime (no go:embed there): stage the dll next

@@ -38,7 +38,9 @@ tasks:
       - task: frontend:build
       - task: librespot:stage
         vars: { TARGET: windows }
-      - GOOS=windows go build -tags production -ldflags="-s -w" -o build/bin/aria-server.exe ./cmd/aria-server
+      # -H windowsgui: build a GUI-subsystem binary so the Electron shell can
+      # spawn the sidecar without Windows popping a console window.
+      - GOOS=windows go build -tags production -ldflags="-s -w -H windowsgui" -o build/bin/aria-server.exe ./cmd/aria-server
       - cp internal/librespot/embedded/librespot_ffi.dll build/bin/librespot_ffi.dll
 
   test:

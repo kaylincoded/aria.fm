@@ -84,6 +84,10 @@ function startServer() {
     stdio: ['ignore', 'inherit', 'inherit'],
     // Inherit env so the server can read its own configuration.
     env: process.env,
+    // Don't pop a console window on Windows. Release sidecars are built with
+    // -H windowsgui (no console subsystem), but a dev `go build` is a console
+    // binary — this keeps that case windowless too.
+    windowsHide: true,
   });
 
   serverProcess.on('error', (err) => {
