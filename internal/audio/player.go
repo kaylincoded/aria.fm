@@ -1,5 +1,6 @@
 // Package audio is Aria's local audio output. It wraps github.com/
-// ebitengine/oto/v3 (pure-Go PulseAudio on Linux, CoreAudio on macOS)
+// ebitengine/oto/v3 (pure-Go PulseAudio on Linux, CoreAudio on macOS,
+// WASAPI on Windows)
 // and exposes a byte-pipe interface: callers Write s16le interleaved
 // stereo @ 44.1 kHz packets, oto consumes from the pipe at hardware
 // rate, and Write blocks when the pipe is full. That blocking is the

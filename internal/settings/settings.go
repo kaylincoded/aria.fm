@@ -216,7 +216,7 @@ func (s *Store) save() error {
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return fmt.Errorf("write %q: %w", tmp, err)
 	}
-	if err := os.Rename(tmp, s.path); err != nil {
+	if err := renameFile(tmp, s.path); err != nil {
 		return fmt.Errorf("rename %q -> %q: %w", tmp, s.path, err)
 	}
 	return nil

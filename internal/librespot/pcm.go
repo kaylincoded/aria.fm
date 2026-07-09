@@ -36,16 +36,16 @@ func (s *Session) RegisterPCMCallback(fn PCMHandler) {
 }
 
 // pcmTrampoline is the C-ABI shim purego registers. Matches the Rust
-// signature `extern "C" fn(*const u8, usize)`: pointer + length-typed-as-
-// usize, both come across as uintptr in Go.
+// signature `extern "C" fn(*const u8, usize)`: the pointer comes across
+// as unsafe.Pointer and the length as uintptr in Go.
 //
 // Must not block on Go-internal contention; calling into user code is
 // fine and expected to block when the consumer's ring buffer is full.
-func pcmTrampoline(ptr uintptr, n uintptr) uintptr {
+func pcmTrampoline(ptr unsafe.Pointer, n uintptr) uintptr {
 	globalMu.RLock()
 	s := global
 	globalMu.RUnlock()
-	if s == nil || ptr == 0 || n == 0 {
+	if s == nil || ptr == nil || n == 0 {
 		return 0
 	}
 	s.mu.Lock()
@@ -56,7 +56,7 @@ func pcmTrampoline(ptr uintptr, n uintptr) uintptr {
 	}
 
 	buf := make([]byte, n)
-	src := unsafe.Slice((*byte)(unsafe.Pointer(ptr)), n)
+	src := unsafe.Slice((*byte)(ptr), n)
 	copy(buf, src)
 	handler(buf)
 	return 0

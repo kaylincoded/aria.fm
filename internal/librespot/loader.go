@@ -1,16 +1,20 @@
 // Package librespot is Aria's purego-based wrapper around the
-// librespot-ffi cdylib. It loads the .so/.dylib at runtime — Aria never
-// link-depends on the Rust crate, so `go build` stays clean and
+// librespot-ffi cdylib. It loads the .so/.dylib/.dll at runtime — Aria
+// never link-depends on the Rust crate, so `go build` stays clean and
 // CGO_ENABLED=0 works.
 //
 // Responsibilities split across files:
 //
-//	loader.go        — shared helpers (platform name, dev-tree search, dlopen)
-//	loader_linux.go  — Locate(): prefer the dev-tree .so, else extract the
-//	                   cdylib embedded into the binary at build time
-//	loader_other.go  — Locate(): dev-tree search only (no embed on darwin yet)
-//	bindings.go      — purego.RegisterLibFunc declarations of the ABI
-//	session.go       — the Go-facing API (Init, RegisterEventHandler)
+//	loader.go                — shared helpers (platform lib name, dev-tree search)
+//	loader_dlopen_unix.go    — dlopen via purego.Dlopen (linux/darwin)
+//	loader_dlopen_windows.go — LoadLibraryEx handle for purego (windows)
+//	loader_linux.go          — Locate(): prefer the dev-tree .so, else extract the
+//	                           cdylib embedded into the binary at build time
+//	loader_windows.go        — Locate(): .dll next to the executable,
+//	                           else the dev tree (no embed yet)
+//	loader_other.go          — Locate(): dev-tree search only (darwin etc.)
+//	bindings.go              — purego.RegisterLibFunc declarations of the ABI
+//	session.go               — the Go-facing API (Init, RegisterEventHandler)
 //
 // On linux the cdylib is go:embed'd into the binary so a release ships
 // as a single self-contained file; at runtime a freshly cargo-built
@@ -28,28 +32,27 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-
-	"github.com/ebitengine/purego"
 )
 
-// libBaseName is the prefix of the artifact Rust produces. On Linux/macOS
-// it's `lib<name>.{so,dylib}`. We never ship on Windows at this milestone
-// (see memory purego-callback-support-... — purego callbacks are
-// Linux/macOS only).
+// libBaseName is the base of the artifact Rust produces:
+// lib<name>.{so,dylib} on linux/darwin, <name>.dll (no lib prefix) on
+// windows.
 const libBaseName = "librespot_ffi"
 
-// ErrUnsupportedPlatform is returned on Windows or any other OS we
-// haven't certified path C against.
-var ErrUnsupportedPlatform = errors.New("librespot: path C only supports linux + darwin in phase 1")
+// ErrUnsupportedPlatform is returned on any OS without a cdylib mapping.
+var ErrUnsupportedPlatform = errors.New("librespot: no cdylib support for this platform")
 
 // libFileName returns the platform cdylib filename (lib<name>.so on
-// linux, lib<name>.dylib on darwin), or an error on unsupported OS.
+// linux, lib<name>.dylib on darwin, <name>.dll on windows — no lib
+// prefix), or an error on unsupported OS.
 func libFileName() (string, error) {
 	switch runtime.GOOS {
 	case "linux":
 		return "lib" + libBaseName + ".so", nil
 	case "darwin":
 		return "lib" + libBaseName + ".dylib", nil
+	case "windows":
+		return libBaseName + ".dll", nil
 	default:
 		return "", fmt.Errorf("%w: GOOS=%s", ErrUnsupportedPlatform, runtime.GOOS)
 	}
@@ -86,14 +89,4 @@ func locateDevTree() (string, error) {
 	}
 
 	return "", fmt.Errorf("librespot: cdylib not found in dev tree. Searched: %v", tried)
-}
-
-// dlopen wraps purego.Dlopen with friendlier errors. RTLD_NOW so we
-// surface missing-symbol issues immediately, not on first call.
-func dlopen(path string) (uintptr, error) {
-	h, err := purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		return 0, fmt.Errorf("librespot: dlopen %s: %w", path, err)
-	}
-	return h, nil
 }

@@ -58,6 +58,10 @@
         {
           "from": "../build/bin/aria-server.exe",
           "to": "aria-server.exe"
+        },
+        {
+          "from": "../build/bin/librespot_ffi.dll",
+          "to": "librespot_ffi.dll"
         }
       ]
     }

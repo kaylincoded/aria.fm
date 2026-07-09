@@ -13,6 +13,9 @@
 #   PLATFORM one of linux|mac|win (default: linux). mac/win require building
 #            on (or cross-compiling for) that OS — the Go sidecar is a native
 #            binary, so it cannot be cross-built here without a toolchain.
+#            win fetches the windows cdylib and stages librespot_ffi.dll
+#            beside the sidecar (no go:embed on windows — it is a runtime
+#            file the loader finds next to aria-server.exe).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -36,13 +39,21 @@ rm -rf internal/webui/dist
 cp -r frontend/dist internal/webui/dist
 
 echo "==> fetch librespot-ffi cdylib (pinned in librespot-ffi.version)"
-scripts/fetch-librespot-ffi.sh
+FETCH_TARGET="linux"
+if [ "$PLATFORM" = "win" ]; then FETCH_TARGET="windows"; fi
+scripts/fetch-librespot-ffi.sh "$FETCH_TARGET"
 
 echo "==> go build sidecar (-tags production, embedded cdylib+frontend, version=${VERSION})"
 mkdir -p "$(dirname "$SERVER_OUT")"
 GOOS="$GOOS" go build -tags production \
   -ldflags="-s -w -X aria.fm/app.version=${VERSION}" \
   -o "$SERVER_OUT" ./cmd/aria-server
+
+# Windows loads the cdylib at runtime (no go:embed there): stage the dll next
+# to the sidecar so electron-builder ships it as an extraResource.
+if [ "$PLATFORM" = "win" ]; then
+  cp internal/librespot/embedded/librespot_ffi.dll "$(dirname "$SERVER_OUT")/librespot_ffi.dll"
+fi
 
 echo "==> electron-builder (${PLATFORM})"
 # Inject the release version (semver, no leading v) so the produced artifact
