@@ -19,6 +19,7 @@ import { Toggle } from "./Toggle";
 import { useToast } from "./Toast";
 
 const REPO_URL = "https://gitlab.com/cmdly/aria.fm";
+const PRIVACY_URL = "https://aria.fm/privacy.html";
 
 type Tab = "general" | "playback" | "account" | "cache" | "about";
 
@@ -590,8 +591,8 @@ function AboutTab() {
         </div>
       </div>
       <p className="text-sm text-muted-foreground/85 leading-relaxed">
-        A native Spotify desktop client — Go + Wails3 + librespot, with
-        FFI-first transport. MIT licensed.
+        A native Spotify desktop client — Go + librespot with FFI-first
+        transport, in an Electron shell. MIT licensed.
       </p>
 
       {managed ? (
@@ -654,6 +655,19 @@ function AboutTab() {
         <div className="flex justify-between py-2 border-b border-border">
           <dt className="text-muted-foreground/80">License</dt>
           <dd className="text-foreground/90">MIT</dd>
+        </div>
+        <div className="flex justify-between py-2 border-b border-border">
+          <dt className="text-muted-foreground/80">Privacy</dt>
+          <dd>
+            <a
+              href={PRIVACY_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="text-primary hover:underline"
+            >
+              aria.fm/privacy
+            </a>
+          </dd>
         </div>
       </dl>
     </div>
