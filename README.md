@@ -140,8 +140,14 @@ tar xzf aria-*-linux-x86_64.tar.gz
 cd aria-*-linux-x86_64 && ./aria-shell
 ```
 
-macOS and Windows targets are configured in electron-builder but not yet
-built/signed (see Status).
+**Windows** — download `aria.fm Setup <version>.exe` from the
+[releases page](https://gitlab.com/cmdly/aria.fm/-/releases) and run it
+(assisted installer, per-machine, choosable install directory). The installer
+and the bundled `aria-server.exe` are code-signed via the
+[SignPath Foundation](https://signpath.org/) (see [Code signing](#code-signing)).
+
+The macOS target is configured in electron-builder but not yet built/signed
+(see Status).
 
 ## Build
 
@@ -176,11 +182,12 @@ preferred when present, for local FFI iteration).
 
 The cdylib itself lives in its own repo,
 [gitlab.com/cmdly/librespot-ffi](https://gitlab.com/cmdly/librespot-ffi),
-which builds it once per release and publishes `liblibrespot_ffi.so`;
-aria.fm fetches the version pinned in `librespot-ffi.version` rather than
-recompiling the Rust crate in every build/pipeline. To iterate on the FFI
-locally, point the fetch at a local build:
-`LIBRESPOT_FFI_SO=/path/to/liblibrespot_ffi.so scripts/fetch-librespot-ffi.sh`.
+which builds it once per release and publishes `liblibrespot_ffi.so` and
+`librespot_ffi.dll`; aria.fm fetches the version pinned in
+`librespot-ffi.version` rather than recompiling the Rust crate in every
+build/pipeline. To iterate on the FFI locally, point the fetch at a local
+build: `LIBRESPOT_FFI_LIB=/path/to/artifact scripts/fetch-librespot-ffi.sh
+[linux|windows]`.
 
 Because `go:embed` resolves at compile time, a linux `go build` needs
 `internal/librespot/embedded/librespot_ffi.so` in place first — the
@@ -193,17 +200,17 @@ running process.
 
 ## Status
 
-**v0.5.1 — current release (Linux).** Install from the AUR
-(`aria-fm-bin`), the AppImage, or the release tarball; see [Install](#install).
-Since 0.3.0 the Linux app runs on an Electron/Chromium shell — moved off
+**v0.5.2 — current release (Linux + Windows).** Install from the AUR
+(`aria-fm-bin`), the AppImage, the release tarball, or the signed Windows
+installer; see [Install](#install).
+Since 0.3.0 the app runs on an Electron/Chromium shell — moved off
 WebKitGTK (capped at ~60fps on the test panel) — driving the same UI over a
-local Go HTTP/WS server and hitting the display's full refresh rate. 0.5.1
-is a legibility + control-affordance pass over the artist and album pages:
-a gradient scrim and frosted track-list panels over the hero photo, a
-multi-cue now-playing row (equalizer glyph, edge bar, weight — not color
-alone), always-visible favorite hearts, real Show-all buttons, and sliders
-with proper hit targets. Packaging is electron-builder (AppImage + AUR
-tarball).
+local Go HTTP/WS server and hitting the display's full refresh rate. 0.5.2
+is the Windows release: the librespot cdylib loads through a hardened
+`LoadLibraryEx` path, audio runs on WASAPI via oto, credentials land in
+Windows Credential Manager, and the whole thing ships as a SignPath-signed
+NSIS installer carrying the new monogram icon. Packaging is electron-builder
+(AppImage + AUR tarball on Linux, NSIS on Windows).
 
 The feature baseline:
 
@@ -233,8 +240,9 @@ The feature baseline:
 - **0.4.0** — platform modernization + full de-Wails: removed the legacy Wails framework (aria-server no longer link-depends on Wails cgo; dropped the gtk4/webkitgtk/libsoup build deps), refreshed the toolchain (Electron 33→42, React 18→19, Vite 6→8/Rolldown, electron-builder 25→26, lucide 0→1, go-keyring/purego), clearing all known npm advisories
 - **0.5.0** — identity + discovery: bundled "Standby" typography (Creato Display app-wide, Louis George Café wordmark with rose `.fm`); "Fans also like" related-artists on artist pages (rides the existing pathfinder overview request — zero extra network, SQLite-cached warm loads); solid transport icons with springy hover scale (transport / hearts / slider thumbs, one shared curve, reduced-motion aware); quiet volume slider; instant now-playing metadata after skip (reconcile poll burst); library Shuffle opens on a random track; lyrics auto-scroll rides the same 900ms curve as the line fades
 - **0.5.1** — artist/album page legibility + control affordances: gradient scrim under the hero (mood at the top, solid page background by the track list) with soft-halo header text shadows; track lists on frosted panels whose blur rides the page transition (in-panel hero copy, not `backdrop-filter` — that pops in late inside animating cards); now-playing rows signal with an animated equalizer glyph (static when paused, reduced-motion aware), a leading accent bar, semibold title, and an accent-tinted background; favorite hearts always visible (shape carries state); "Show all N" is a real outline button; seek/volume sliders get 24px hit targets and an always-visible volume thumb; toned-down shader mood lighting
+- **0.5.2** — Windows support: the librespot cdylib loads via `LoadLibraryEx` behind build tags (dependent DLLs never resolve from CWD/PATH; exe-adjacent `librespot_ffi.dll`, published by librespot-ffi v0.1.1's new cross-build CI); MPRIS build-tagged to linux with a no-op stub elsewhere; windows-safe updater binary swap (rename-aside with rollback) and settings saves (retry against AV sharing violations); WASAPI startup no longer blocks the server; assisted per-machine NSIS installer, SignPath-signed, with the sidecar spawned console-less and shut down via `taskkill /T`; new "a." monogram icon set (ico/png/icns from one plate SVG) shared with the aria.fm site favicon
 
-Deferred to post-v0: Electron self-update (the bare-binary GitLab-releases updater no longer matches the Electron app layout), macOS/Windows Electron builds + signing, macOS `MPNowPlayingInfoCenter` + Windows SMTC now-playing, show / episode detail pages, and real-time library search.
+Deferred to post-v0: Electron self-update (the bare-binary GitLab-releases updater no longer matches the Electron app layout), the macOS Electron build + signing, macOS `MPNowPlayingInfoCenter` + Windows SMTC now-playing, show / episode detail pages, and real-time library search.
 
 ## Code signing
 
