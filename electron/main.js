@@ -183,6 +183,11 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // Chromium's spellchecker fetches Hunspell dictionaries from a Google
+      // CDN on Linux/Windows. The app has no prose inputs, and the privacy
+      // policy promises no network traffic beyond Spotify + the update
+      // check — keep this false so that stays true (aria.fm-hj7).
+      spellcheck: false,
     },
   });
 
