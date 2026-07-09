@@ -81,4 +81,7 @@ export interface UpdateInfo {
   version: string;
   notes: string;
   download_url: string;
+  // How ApplyUpdate lands: "swap" (binary replaced; restart to finish)
+  // or "installer" (windows; a launched installer takes over).
+  method: "swap" | "installer";
 }

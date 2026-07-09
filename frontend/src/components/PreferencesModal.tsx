@@ -632,7 +632,9 @@ function AboutTab() {
         )}
         {applied && (
           <span className="text-xs text-[#1db954]">
-            Update installed — restart Aria to finish.
+            {info?.method === "installer"
+              ? "Installer launched — follow it to finish updating."
+              : "Update installed — restart Aria to finish."}
           </span>
         )}
         </div>

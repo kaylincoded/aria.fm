@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -473,9 +474,10 @@ func (a *App) CheckForUpdate() (*updater.UpdateInfo, error) {
 	return updater.CheckForUpdate(a.ctx, a.GetVersion())
 }
 
-// ApplyUpdate downloads the given release asset and swaps it over the
-// running binary. Takes effect on next launch — the frontend prompts a
-// restart on success.
+// ApplyUpdate downloads the given release asset and applies it: on unix
+// a swap over the running binary (effective next launch — the frontend
+// prompts a restart), on windows a launched installer that takes over
+// (the frontend says so; see UpdateInfo.Method).
 func (a *App) ApplyUpdate(downloadURL string) error {
 	_, err := updater.DownloadAndApply(a.ctx, downloadURL)
 	if err != nil {
@@ -490,6 +492,18 @@ func (a *App) ApplyUpdate(downloadURL string) error {
 // updates flow through pacman/apt/etc. The About tab uses this to swap
 // the update controls for a "managed by your package manager" note.
 func (a *App) IsManagedInstall() bool {
+	// Windows installs (NSIS, perMachine under Program Files) fail the
+	// write probe below, but no package manager owns them — the updater
+	// re-runs the installer, which brings its own UAC elevation. The
+	// exception is a Microsoft Store (MSIX) package: those live under
+	// \WindowsApps\ and update through the Store.
+	if runtime.GOOS == "windows" {
+		exe, err := os.Executable()
+		if err != nil {
+			return false
+		}
+		return strings.Contains(strings.ToLower(exe), `\windowsapps\`)
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return false
