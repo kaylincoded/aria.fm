@@ -236,6 +236,43 @@ The feature baseline:
 
 Deferred to post-v0: Electron self-update (the bare-binary GitLab-releases updater no longer matches the Electron app layout), macOS/Windows Electron builds + signing, macOS `MPNowPlayingInfoCenter` + Windows SMTC now-playing, show / episode detail pages, and real-time library search.
 
+## Code signing
+
+Windows release binaries for aria.fm are code-signed through a free code
+signing certificate and signing infrastructure granted by the
+[SignPath Foundation](https://signpath.org/), on the
+[SignPath.io](https://signpath.io/) platform. aria.fm is grateful to SignPath
+for supporting open-source software.
+
+**Signed artifacts.** The Windows installer (`aria.fm Setup <version>.exe`)
+and the `aria-server.exe` sidecar it bundles, as published on the
+[releases page](https://gitlab.com/cmdly/aria.fm/-/releases). Linux artifacts
+(AppImage, release tarball) and the AUR package are outside the scope of this
+certificate.
+
+**Project roles.** Signing follows a defined author → reviewer → approver
+flow:
+
+| Role     | Responsibility                                                       | Held by |
+|----------|----------------------------------------------------------------------|---------|
+| Author   | Writes and merges the code that goes into a release                  | cmdly |
+| Reviewer | Reviews the release diff and the built artifact before signing       | cmdly |
+| Approver | Approves the signing request in SignPath for each individual release | cmdly |
+
+aria.fm is maintained under the [**cmdly**](https://cmdly.dev) project, currently by a single
+maintainer who fills all three roles; as additional maintainers join, review
+and approval will be separated across different people. Multi-factor
+authentication is required on every account with access to the source
+repository and the SignPath signing pipeline, and each release is signed only
+after an explicit manual approval.
+
+**Privacy.** This program does not collect, store, or transmit any personal
+information from users of aria.fm, and sends no telemetry to the project.
+Spotify authentication tokens are stored locally on the user's own machine.
+Artifacts submitted to SignPath.io for signing, and the identity of the
+approver, are processed by SignPath solely to produce signed binaries under
+the [SignPath Foundation terms](https://signpath.org/terms.html).
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
