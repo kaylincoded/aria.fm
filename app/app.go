@@ -130,6 +130,14 @@ type App struct {
 	lastTrackURI string
 	ariaDeviceID string
 
+	// playbackFrozen marks lastState as a synthetic paused snapshot,
+	// pinned when playback stopped out from under us (player:stopped or
+	// the cloud reporting nothing playing) while a track was loaded
+	// (aria.fm-2ve). The UI keeps the bar/metadata/progress instead of
+	// blanking; Resume restarts the pinned track at the pinned position.
+	// Cleared whenever a real cloud state lands in pollPlayback.
+	playbackFrozen bool
+
 	// Snapshot of (track URI, progress, was-playing) captured at the
 	// moment a session drop is first detected. Consumed on the next
 	// EventSessionConnected to resume playback at the saved position so
@@ -855,6 +863,30 @@ func (a *App) Pause() error {
 // active Connect device; falls back to Web API Play (which also handles
 // the "no active device, transfer first" case via playWithRetry).
 func (a *App) Resume() error {
+	// A frozen snapshot means playback stopped out from under us
+	// (aria.fm-2ve) — there is nothing loaded for spirc to un-pause, so
+	// restart the pinned track at the pinned position instead (the same
+	// move resumeAfterReconnect makes; the audio chunks are typically
+	// still cached, so this is near-instant). The next poll's real state
+	// clears the frozen flag.
+	a.mu.RLock()
+	var frozenPlay *webapi.PlayOptions
+	if a.playbackFrozen && a.lastState != nil && a.lastState.Item != nil {
+		frozenPlay = &webapi.PlayOptions{
+			URIs:       []string{a.lastState.Item.URI},
+			PositionMs: a.lastState.ProgressMs,
+		}
+	}
+	a.mu.RUnlock()
+	if frozenPlay != nil {
+		id := a.waitForDevice(2 * time.Second)
+		if id == "" {
+			return webapi.ErrNoActiveDevice
+		}
+		frozenPlay.DeviceID = id
+		return a.playWithRetry(*frozenPlay)
+	}
+
 	if a.localActive() && a.librespot != nil {
 		if err := a.librespot.Play(); err == nil {
 			return nil
@@ -1623,12 +1655,20 @@ func (a *App) pollPlayback() {
 		return
 	}
 
+	// The cloud dropping to "nothing playing" while we still hold track
+	// metadata is the silent-stop shape (aria.fm-2ve). Freeze the last
+	// snapshot as paused instead of blanking the bar with a nil emit.
+	if ps == nil {
+		a.freezePlayback()
+		return
+	}
+
 	if !a.stateChanged(ps) {
 		return
 	}
 
 	var newURI string
-	if ps != nil && ps.Item != nil {
+	if ps.Item != nil {
 		newURI = ps.Item.URI
 	}
 
@@ -1636,15 +1676,16 @@ func (a *App) pollPlayback() {
 	prevURI := a.lastTrackURI
 	a.lastState = ps
 	a.lastTrackURI = newURI
+	a.playbackFrozen = false
 	a.mu.Unlock()
 
 	a.emitEvent("playback:state", ps)
 	a.pushMPRISState(ps)
 
-	if ps != nil && ps.Item != nil {
+	if ps.Item != nil {
 		log.Printf("emitLoop: emit playback:state is_playing=%v track=%q", ps.IsPlaying, ps.Item.Name)
 	} else {
-		log.Println("emitLoop: emit playback:state (no active device)")
+		log.Println("emitLoop: emit playback:state (no item)")
 	}
 
 	// Track changed → refresh queue out-of-band. Progress ticks don't
@@ -1652,6 +1693,28 @@ func (a *App) pollPlayback() {
 	if newURI != prevURI {
 		go a.refreshQueue()
 	}
+}
+
+// freezePlayback pins lastState as a synthetic paused snapshot so the
+// UI keeps the now-playing bar, metadata, and progress when playback
+// stops out from under us (aria.fm-2ve). Emits once per freeze; no-op
+// when nothing was loaded or already frozen. Resume restarts the pinned
+// track (see Resume).
+func (a *App) freezePlayback() {
+	a.mu.Lock()
+	if a.playbackFrozen || a.lastState == nil || a.lastState.Item == nil {
+		a.mu.Unlock()
+		return
+	}
+	frozen := *a.lastState
+	frozen.IsPlaying = false
+	a.lastState = &frozen
+	a.playbackFrozen = true
+	a.mu.Unlock()
+
+	log.Printf("aria: playback stopped with %q loaded — freezing as paused (aria.fm-2ve)", frozen.Item.Name)
+	a.emitEvent("playback:state", &frozen)
+	a.pushMPRISState(&frozen)
 }
 
 // refreshQueue fetches the live queue and emits queue:state. Silent on
@@ -1850,14 +1913,15 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.pushMPRISFromLocal(true)
 	case librespot.EventPlayerStopped:
 		// The "silent stop" signal (aria.fm-2ve): playback halted without
-		// a pause and without spirc dying. Mirror the pause housekeeping
-		// so the ring buffer and MPRIS don't report stale playing state;
-		// recovery is deliberately deferred until the cause is captured.
+		// a pause and without spirc dying. Drain the ring like a pause,
+		// then freeze the last snapshot so the UI reads as paused (bar,
+		// metadata, and progress stay) instead of blanking on the next
+		// poll. Resume restarts the frozen track.
 		name = "player:stopped"
 		if a.audio != nil {
 			a.audio.Drain()
 		}
-		a.pushMPRISFromLocal(false)
+		a.freezePlayback()
 	case librespot.EventPlayerEndOfTrack:
 		name = "player:end-of-track"
 	case librespot.EventPlayerUnavailable:
