@@ -78,7 +78,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		// Require a real http(s) host: the non-allowlisted path below 302s to
+		// raw, so a host-less or non-http(s) target must not reach it and turn
+		// this into an open redirect (aria.fm-sh6).
 		http.Error(w, "invalid url", http.StatusBadRequest)
 		return
 	}

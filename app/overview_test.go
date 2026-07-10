@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"net/url"
 	"testing"
 
 	"aria.fm/internal/store"
@@ -45,6 +46,31 @@ const overviewFixture = `{
     }
   }
 }`
+
+// buildOverviewURL must JSON-encode the variables so an artist id can't break
+// out of the JSON structure (aria.fm-2nn). A crafted id containing a quote
+// must land intact inside the uri field, not alter the surrounding object.
+func TestBuildOverviewURL_EscapesID(t *testing.T) {
+	const evilID = `x","injected":"pwned`
+	u, err := url.Parse(buildOverviewURL(evilID))
+	if err != nil {
+		t.Fatalf("buildOverviewURL produced unparseable URL: %v", err)
+	}
+	varsRaw := u.Query().Get("variables")
+	if varsRaw == "" {
+		t.Fatal("no variables query param")
+	}
+	var vars map[string]any
+	if err := json.Unmarshal([]byte(varsRaw), &vars); err != nil {
+		t.Fatalf("variables is not valid JSON: %v (raw %q)", err, varsRaw)
+	}
+	if got := vars["uri"]; got != "spotify:artist:"+evilID {
+		t.Errorf("uri = %v, want the id carried verbatim inside the field", got)
+	}
+	if _, injected := vars["injected"]; injected {
+		t.Error("id broke out of the JSON: unexpected top-level key present")
+	}
+}
 
 func TestParseArtistOverview(t *testing.T) {
 	ov, err := parseArtistOverview([]byte(overviewFixture))

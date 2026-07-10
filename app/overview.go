@@ -42,12 +42,7 @@ func (a *App) fetchArtistOverview(id string) (*artistOverview, error) {
 		return nil, errors.New("app: librespot not loaded")
 	}
 	v, err, _ := a.overviewFlight.Do(id, func() (any, error) {
-		vars := fmt.Sprintf(`{"uri":"spotify:artist:%s","locale":"","includePrerelease":true}`, id)
-		ext := fmt.Sprintf(`{"persistedQuery":{"version":1,"sha256Hash":"%s"}}`, artistOverviewHash)
-		u := "https://api-partner.spotify.com/pathfinder/v1/query?operationName=queryArtistOverview" +
-			"&variables=" + url.QueryEscape(vars) + "&extensions=" + url.QueryEscape(ext)
-
-		raw, err := a.librespot.AuthedGet(u)
+		raw, err := a.librespot.AuthedGet(buildOverviewURL(id))
 		if err != nil {
 			return nil, err
 		}
@@ -57,6 +52,27 @@ func (a *App) fetchArtistOverview(id string) (*artistOverview, error) {
 		return nil, err
 	}
 	return v.(*artistOverview), nil
+}
+
+// buildOverviewURL assembles the pathfinder queryArtistOverview request URL for
+// an artist id. The variables and extensions objects are JSON-marshalled (not
+// string-interpolated) so an id can't break out of the JSON structure and
+// alter the query (aria.fm-2nn).
+func buildOverviewURL(id string) string {
+	vars, _ := json.Marshal(map[string]any{
+		"uri":               "spotify:artist:" + id,
+		"locale":            "",
+		"includePrerelease": true,
+	})
+	ext, _ := json.Marshal(map[string]any{
+		"persistedQuery": map[string]any{
+			"version":    1,
+			"sha256Hash": artistOverviewHash,
+		},
+	})
+	return "https://api-partner.spotify.com/pathfinder/v1/query?operationName=queryArtistOverview" +
+		"&variables=" + url.QueryEscape(string(vars)) +
+		"&extensions=" + url.QueryEscape(string(ext))
 }
 
 // parseArtistOverview decodes the queryArtistOverview payload into the

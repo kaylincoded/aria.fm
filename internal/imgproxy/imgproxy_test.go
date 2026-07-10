@@ -124,6 +124,12 @@ func TestServeHTTP_MissingOrBadURL(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("file scheme: code = %d, want 400", rec.Code)
 	}
+	// Host-less http URL must not become an open redirect (aria.fm-sh6):
+	// reject it rather than 302 to a target with no host.
+	rec = do(s, "http:///just/a/path")
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("host-less url: code = %d, want 400 (no redirect)", rec.Code)
+	}
 }
 
 func TestHostAllowed(t *testing.T) {
