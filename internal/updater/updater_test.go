@@ -17,6 +17,7 @@ func TestValidateAssetURL(t *testing.T) {
 		{"empty url rejected", "", false},
 		{"scheme-relative / no host rejected", "//gitlab.com/cmdly/aria.fm/x", false},
 		{"path-traversal escaping project prefix rejected", "https://gitlab.com/cmdly/aria.fm/../attacker/x", false},
+		{"raw generic-registry api url rejected", "https://gitlab.com/api/v4/projects/123/packages/generic/aria/v0.5.4/aria-setup-v0.5.4.exe", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

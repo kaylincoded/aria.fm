@@ -6,7 +6,7 @@
 //     inode open for the live process). Takes effect on next launch.
 //   - windows: the install is an NSIS tree under Program Files that a
 //     bare-binary swap can't update (and the user can't write without
-//     elevation). The release asset is the signed installer
+//     elevation). The release asset is the installer
 //     (aria-setup-<tag>.exe); download it to the temp dir and launch it
 //     via ShellExecute so the installer's own UAC elevation kicks in.
 //     The installer closes the running app and reinstalls in place.

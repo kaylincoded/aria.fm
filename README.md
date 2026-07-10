@@ -140,11 +140,11 @@ tar xzf aria-*-linux-x86_64.tar.gz
 cd aria-*-linux-x86_64 && ./aria-shell
 ```
 
-**Windows** — download `aria.fm Setup <version>.exe` from the
+**Windows** — download `aria-setup-v<version>.exe` from the
 [releases page](https://gitlab.com/cmdly/aria.fm/-/releases) and run it
 (assisted installer, per-machine, choosable install directory). The installer
-and the bundled `aria-server.exe` are code-signed via the
-[SignPath Foundation](https://signpath.org/) (see [Code signing](#code-signing)).
+is unsigned, so SmartScreen shows an unknown-publisher warning on first run —
+use "More info → Run anyway".
 
 The macOS target is configured in electron-builder but not yet built/signed
 (see Status).
@@ -201,15 +201,15 @@ running process.
 ## Status
 
 **v0.5.4 — current release (Linux + Windows).** Install from the AUR
-(`aria-fm-bin`), the AppImage, the release tarball, or the signed Windows
+(`aria-fm-bin`), the AppImage, the release tarball, or the Windows
 installer; see [Install](#install).
 Since 0.3.0 the app runs on an Electron/Chromium shell — moved off
 WebKitGTK (capped at ~60fps on the test panel) — driving the same UI over a
 local Go HTTP/WS server and hitting the display's full refresh rate. 0.5.2
 is the Windows release: the librespot cdylib loads through a hardened
 `LoadLibraryEx` path, audio runs on WASAPI via oto, credentials land in
-Windows Credential Manager, and the whole thing ships as a SignPath-signed
-NSIS installer carrying the new monogram icon. Packaging is electron-builder
+Windows Credential Manager, and the whole thing ships as an NSIS installer
+carrying the new monogram icon. Packaging is electron-builder
 (AppImage + AUR tarball on Linux, NSIS on Windows).
 
 The feature baseline:
@@ -224,7 +224,7 @@ The feature baseline:
 - Synced lyrics overlay with auto-scroll
 - Artist pages show monthly-listener counts (Pathfinder via the librespot client-token)
 - Linux MPRIS integration (media keys, lockscreen, KDE/GNOME volume)
-- Offline cache with configurable cap; Preferences with Account + About (Windows self-updates by fetching and launching the signed installer; package-manager installs update through pacman/etc; AppImage self-update is still deferred)
+- Offline cache with configurable cap; Preferences with Account + About (Windows self-updates by fetching and launching the release installer; package-manager installs update through pacman/etc; AppImage self-update is still deferred)
 - Session bring-up + auto-reconnect, with silent retry on transient Spotify 5xx
 
 **Since v0.1.0:**
@@ -240,48 +240,21 @@ The feature baseline:
 - **0.4.0** — platform modernization + full de-Wails: removed the legacy Wails framework (aria-server no longer link-depends on Wails cgo; dropped the gtk4/webkitgtk/libsoup build deps), refreshed the toolchain (Electron 33→42, React 18→19, Vite 6→8/Rolldown, electron-builder 25→26, lucide 0→1, go-keyring/purego), clearing all known npm advisories
 - **0.5.0** — identity + discovery: bundled "Standby" typography (Creato Display app-wide, Louis George Café wordmark with rose `.fm`); "Fans also like" related-artists on artist pages (rides the existing pathfinder overview request — zero extra network, SQLite-cached warm loads); solid transport icons with springy hover scale (transport / hearts / slider thumbs, one shared curve, reduced-motion aware); quiet volume slider; instant now-playing metadata after skip (reconcile poll burst); library Shuffle opens on a random track; lyrics auto-scroll rides the same 900ms curve as the line fades
 - **0.5.1** — artist/album page legibility + control affordances: gradient scrim under the hero (mood at the top, solid page background by the track list) with soft-halo header text shadows; track lists on frosted panels whose blur rides the page transition (in-panel hero copy, not `backdrop-filter` — that pops in late inside animating cards); now-playing rows signal with an animated equalizer glyph (static when paused, reduced-motion aware), a leading accent bar, semibold title, and an accent-tinted background; favorite hearts always visible (shape carries state); "Show all N" is a real outline button; seek/volume sliders get 24px hit targets and an always-visible volume thumb; toned-down shader mood lighting
-- **0.5.2** — Windows support: the librespot cdylib loads via `LoadLibraryEx` behind build tags (dependent DLLs never resolve from CWD/PATH; exe-adjacent `librespot_ffi.dll`, published by librespot-ffi v0.1.1's new cross-build CI); MPRIS build-tagged to linux with a no-op stub elsewhere; windows-safe updater binary swap (rename-aside with rollback) and settings saves (retry against AV sharing violations); WASAPI startup no longer blocks the server; assisted per-machine NSIS installer, SignPath-signed, with the sidecar spawned console-less and shut down via `taskkill /T`; new "a." monogram icon set (ico/png/icns from one plate SVG) shared with the aria.fm site favicon
-- **0.5.3** — Windows self-update: About no longer misreads Program Files as a package-manager install; the updater matches the signed `aria-setup-*.exe` release asset and launches it via ShellExecute (UAC-elevated, closes the running app, reinstalls in place), with Store-managed detection reserved for a future MSIX package; Linux desktop icon: the release tarball ships `aria.png` and the AUR package installs it to hicolor, so launchers stop showing a placeholder
+- **0.5.2** — Windows support: the librespot cdylib loads via `LoadLibraryEx` behind build tags (dependent DLLs never resolve from CWD/PATH; exe-adjacent `librespot_ffi.dll`, published by librespot-ffi v0.1.1's new cross-build CI); MPRIS build-tagged to linux with a no-op stub elsewhere; windows-safe updater binary swap (rename-aside with rollback) and settings saves (retry against AV sharing violations); WASAPI startup no longer blocks the server; assisted per-machine NSIS installer with the sidecar spawned console-less and shut down via `taskkill /T`; new "a." monogram icon set (ico/png/icns from one plate SVG) shared with the aria.fm site favicon
+- **0.5.3** — Windows self-update: About no longer misreads Program Files as a package-manager install; the updater matches the `aria-setup-*.exe` release asset and launches it via ShellExecute (UAC-elevated, closes the running app, reinstalls in place), with Store-managed detection reserved for a future MSIX package; Linux desktop icon: the release tarball ships `aria.png` and the AUR package installs it to hicolor, so launchers stop showing a placeholder
 - **0.5.4** — silent-stop resilience: playback that stops out from under the app (rather than pausing) now freezes the now-playing bar as paused — metadata and progress stay, and play restarts the track in its original album/playlist context at the same position (the `/v1/me/player` context finally rides the DTO); full librespot player-event forwarding via librespot-ffi 0.1.2 with librespot's own logs on at info, so the next silent stop names its cause in the journal; windows sidecar logs to a size-rotated `%LOCALAPPDATA%\aria.fm\logs` file (they previously went nowhere); the Connect device, MPRIS identity, and in-app copy now read "aria.fm" instead of "Aria"
 
 Deferred to post-v0: AppImage self-update (release-asset match + `$APPIMAGE` swap), the macOS Electron build + signing, macOS `MPNowPlayingInfoCenter` + Windows SMTC now-playing, show / episode detail pages, and real-time library search.
 
-## Code signing
+## Privacy
 
-Windows release binaries for aria.fm are code-signed through a free code
-signing certificate and signing infrastructure granted by the
-[SignPath Foundation](https://signpath.org/), on the
-[SignPath.io](https://signpath.io/) platform. aria.fm is grateful to SignPath
-for supporting open-source software.
+This program does not collect, store, or transmit any personal information
+from users of aria.fm, and sends no telemetry to the project. Spotify
+authentication tokens are stored locally on the user's own machine. Full
+policy at [aria.fm/privacy](https://aria.fm/privacy.html).
 
-**Signed artifacts.** The Windows installer (`aria.fm Setup <version>.exe`)
-and the `aria-server.exe` sidecar it bundles, as published on the
-[releases page](https://gitlab.com/cmdly/aria.fm/-/releases). Linux artifacts
-(AppImage, release tarball) and the AUR package are outside the scope of this
-certificate.
-
-**Project roles.** Signing follows a defined author → reviewer → approver
-flow:
-
-| Role     | Responsibility                                                       | Held by |
-|----------|----------------------------------------------------------------------|---------|
-| Author   | Writes and merges the code that goes into a release                  | cmdly |
-| Reviewer | Reviews the release diff and the built artifact before signing       | cmdly |
-| Approver | Approves the signing request in SignPath for each individual release | cmdly |
-
-aria.fm is maintained under the [**cmdly**](https://cmdly.dev) project, currently by a single
-maintainer who fills all three roles; as additional maintainers join, review
-and approval will be separated across different people. Multi-factor
-authentication is required on every account with access to the source
-repository and the SignPath signing pipeline, and each release is signed only
-after an explicit manual approval.
-
-**Privacy.** This program does not collect, store, or transmit any personal
-information from users of aria.fm, and sends no telemetry to the project.
-Spotify authentication tokens are stored locally on the user's own machine.
-Artifacts submitted to SignPath.io for signing, and the identity of the
-approver, are processed by SignPath solely to produce signed binaries under
-the [SignPath Foundation terms](https://signpath.org/terms.html).
+Release binaries are currently unsigned on all platforms; verify downloads
+come from the [releases page](https://gitlab.com/cmdly/aria.fm/-/releases).
 
 ## License
 
