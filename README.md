@@ -200,7 +200,7 @@ running process.
 
 ## Status
 
-**v0.5.3 — current release (Linux + Windows).** Install from the AUR
+**v0.5.4 — current release (Linux + Windows).** Install from the AUR
 (`aria-fm-bin`), the AppImage, the release tarball, or the signed Windows
 installer; see [Install](#install).
 Since 0.3.0 the app runs on an Electron/Chromium shell — moved off
@@ -242,6 +242,7 @@ The feature baseline:
 - **0.5.1** — artist/album page legibility + control affordances: gradient scrim under the hero (mood at the top, solid page background by the track list) with soft-halo header text shadows; track lists on frosted panels whose blur rides the page transition (in-panel hero copy, not `backdrop-filter` — that pops in late inside animating cards); now-playing rows signal with an animated equalizer glyph (static when paused, reduced-motion aware), a leading accent bar, semibold title, and an accent-tinted background; favorite hearts always visible (shape carries state); "Show all N" is a real outline button; seek/volume sliders get 24px hit targets and an always-visible volume thumb; toned-down shader mood lighting
 - **0.5.2** — Windows support: the librespot cdylib loads via `LoadLibraryEx` behind build tags (dependent DLLs never resolve from CWD/PATH; exe-adjacent `librespot_ffi.dll`, published by librespot-ffi v0.1.1's new cross-build CI); MPRIS build-tagged to linux with a no-op stub elsewhere; windows-safe updater binary swap (rename-aside with rollback) and settings saves (retry against AV sharing violations); WASAPI startup no longer blocks the server; assisted per-machine NSIS installer, SignPath-signed, with the sidecar spawned console-less and shut down via `taskkill /T`; new "a." monogram icon set (ico/png/icns from one plate SVG) shared with the aria.fm site favicon
 - **0.5.3** — Windows self-update: About no longer misreads Program Files as a package-manager install; the updater matches the signed `aria-setup-*.exe` release asset and launches it via ShellExecute (UAC-elevated, closes the running app, reinstalls in place), with Store-managed detection reserved for a future MSIX package; Linux desktop icon: the release tarball ships `aria.png` and the AUR package installs it to hicolor, so launchers stop showing a placeholder
+- **0.5.4** — silent-stop resilience: playback that stops out from under the app (rather than pausing) now freezes the now-playing bar as paused — metadata and progress stay, and play restarts the track in its original album/playlist context at the same position (the `/v1/me/player` context finally rides the DTO); full librespot player-event forwarding via librespot-ffi 0.1.2 with librespot's own logs on at info, so the next silent stop names its cause in the journal; windows sidecar logs to a size-rotated `%LOCALAPPDATA%\aria.fm\logs` file (they previously went nowhere); the Connect device, MPRIS identity, and in-app copy now read "aria.fm" instead of "Aria"
 
 Deferred to post-v0: AppImage self-update (release-asset match + `$APPIMAGE` swap), the macOS Electron build + signing, macOS `MPNowPlayingInfoCenter` + Windows SMTC now-playing, show / episode detail pages, and real-time library search.
 
