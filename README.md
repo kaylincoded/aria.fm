@@ -136,11 +136,11 @@ self-contained `.AppImage`, or the tarball (the Electron app dir with the
 chmod +x aria.fm-*.AppImage && ./aria.fm-*.AppImage
 
 # or the tarball
-tar xzf aria-*-linux-x86_64.tar.gz
-cd aria-*-linux-x86_64 && ./aria-shell
+tar xzf aria-fm-*-linux-x86_64.tar.gz
+cd aria-fm-*-linux-x86_64 && ./aria-shell
 ```
 
-**Windows** — download `aria-setup-v<version>.exe` from the
+**Windows** — download `aria-fm-setup-v<version>.exe` from the
 [releases page](https://gitlab.com/cmdly/aria.fm/-/releases) and run it
 (assisted installer, per-machine, choosable install directory). The installer
 is unsigned, so SmartScreen shows an unknown-publisher warning on first run —
@@ -253,8 +253,12 @@ from users of aria.fm, and sends no telemetry to the project. Spotify
 authentication tokens are stored locally on the user's own machine. Full
 policy at [aria.fm/privacy](https://aria.fm/privacy.html).
 
-Release binaries are currently unsigned on all platforms; verify downloads
-come from the [releases page](https://gitlab.com/cmdly/aria.fm/-/releases).
+Release binaries carry no OS-level code signature (no Authenticode/notarization),
+so verify downloads come from the
+[releases page](https://gitlab.com/cmdly/aria.fm/-/releases). In-app
+self-updates are verified before launch against a
+[minisign](https://jedisct1.github.io/minisign/) key embedded in the app; the
+signing key is held offline by the maintainer and never enters CI.
 
 ## License
 

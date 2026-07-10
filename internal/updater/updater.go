@@ -7,7 +7,7 @@
 //   - windows: the install is an NSIS tree under Program Files that a
 //     bare-binary swap can't update (and the user can't write without
 //     elevation). The release asset is the installer
-//     (aria-setup-<tag>.exe); download it to the temp dir and launch it
+//     (aria-fm-setup-<tag>.exe); download it to the temp dir and launch it
 //     via ShellExecute so the installer's own UAC elevation kicks in.
 //     The installer closes the running app and reinstalls in place.
 package updater
@@ -16,7 +16,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -112,7 +111,7 @@ func CheckForUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, er
 
 // pickAsset returns the URL of the platform's applyable asset. On
 // windows that's the NSIS installer — the only .exe the release links
-// (aria-setup-<tag>.exe, whose name does NOT contain "windows"). On
+// (aria-fm-setup-<tag>.exe, whose name does NOT contain "windows"). On
 // unix it's a link whose name contains the GOOS but isn't an archive
 // (the release also ships a .tar.gz, which the updater can't swap in
 // directly). Prefers the direct asset URL.
@@ -198,7 +197,7 @@ func DownloadAndApply(ctx context.Context, url string) (string, error) {
 	}
 	dir := filepath.Dir(exe)
 
-	tmpName, err := downloadTo(ctx, url, dir, ".aria-update-*")
+	tmpName, err := downloadVerified(ctx, url, dir, ".aria-update-*")
 	if err != nil {
 		return "", err
 	}
@@ -211,39 +210,6 @@ func DownloadAndApply(ctx context.Context, url string) (string, error) {
 		return "", fmt.Errorf("updater: swap binary: %w", err)
 	}
 	return exe, nil
-}
-
-// downloadTo streams url into a fresh temp file in dir (pattern as in
-// os.CreateTemp) and returns its path.
-func downloadTo(ctx context.Context, url, dir, pattern string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("updater: download: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("updater: download status %d", resp.StatusCode)
-	}
-
-	tmp, err := os.CreateTemp(dir, pattern)
-	if err != nil {
-		return "", fmt.Errorf("updater: temp file: %w", err)
-	}
-	tmpName := tmp.Name()
-	if _, err := io.Copy(tmp, resp.Body); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return "", fmt.Errorf("updater: write update: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return "", fmt.Errorf("updater: close update: %w", err)
-	}
-	return tmpName, nil
 }
 
 // semver is a parsed major.minor.patch triple. Pre-release/build

@@ -18,7 +18,7 @@ import (
 // ERROR_ELEVATION_REQUIRED. The installer prompts to close the running
 // app and reinstalls in place, so there is nothing to swap here.
 func applyViaInstaller(ctx context.Context, url string) (string, error) {
-	path, err := downloadTo(ctx, url, os.TempDir(), "aria-setup-*.exe")
+	path, err := downloadVerified(ctx, url, os.TempDir(), "aria-fm-setup-*.exe")
 	if err != nil {
 		return "", err
 	}
