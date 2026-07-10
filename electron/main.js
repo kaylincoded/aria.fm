@@ -9,11 +9,13 @@
 //
 // CommonJS module (no ESM) for broad Electron compatibility.
 
-const { app, BrowserWindow, ipcMain, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, dialog } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 const http = require('node:http');
+
+const { decideLoad } = require('./shell-guard');
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -67,16 +69,19 @@ let serverProcess = null;
 /**
  * Spawn the Go server as a sidecar. If the binary is missing we log a clear
  * error but do NOT abort: in dev the server is frequently started by hand, and
- * the health poll below will still connect to it.
+ * the health poll below will still connect to it. (Packaged builds refuse to
+ * load in that case — see decideLoad / aria.fm-9d8.)
+ *
+ * @returns {boolean} true if we launched our own sidecar process.
  */
 function startServer() {
   if (!fs.existsSync(SERVER_BIN)) {
     console.error(
       `[aria-shell] Server binary not found at: ${SERVER_BIN}\n` +
         `[aria-shell] Set ARIA_SERVER_BIN or build the Go server first.\n` +
-        `[aria-shell] Will still try to connect to ${SERVER_ORIGIN} in case it is already running.`,
+        `[aria-shell] In dev, will still try to connect to ${SERVER_ORIGIN} in case it is already running.`,
     );
-    return;
+    return false;
   }
 
   console.log(`[aria-shell] Starting sidecar: ${SERVER_BIN}`);
@@ -92,12 +97,20 @@ function startServer() {
 
   serverProcess.on('error', (err) => {
     console.error(`[aria-shell] Failed to spawn sidecar: ${err.message}`);
+    serverProcess = null;
   });
 
   serverProcess.on('exit', (code, signal) => {
     console.log(`[aria-shell] Sidecar exited (code=${code}, signal=${signal}).`);
     serverProcess = null;
   });
+
+  return serverProcess.pid !== undefined;
+}
+
+/** True if we spawned a sidecar that is still running. */
+function ownsLiveSidecar() {
+  return serverProcess !== null && !serverProcess.killed && serverProcess.exitCode === null;
 }
 
 /**
@@ -238,30 +251,63 @@ ipcMain.handle('win:fullscreen', (event) => {
 // App lifecycle
 // ---------------------------------------------------------------------------
 
-app.whenReady().then(async () => {
-  // Drop Electron's auto-generated File/Edit/View/Window/Help menu — the old
-  // Wails app had no application menu, and on Linux it renders inside the
-  // window under the native frame. null removes it globally (all windows).
-  Menu.setApplicationMenu(null);
-
-  startServer();
-
-  const healthy = await waitForServer();
-  if (!healthy) {
-    console.error(
-      `[aria-shell] Server did not become healthy at ${HEALTH_URL} within ` +
-        `${HEALTH_TIMEOUT_MS}ms. Opening the window anyway; it may fail to load.`,
-    );
-  }
-
-  createWindow();
-
-  // macOS convention: re-create a window when the dock icon is clicked and
-  // there are none open. (This shell targets Linux primarily, but it's cheap.)
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+// Single-instance lock: a second aria.fm launch must not race the first for
+// port 34115 (which would confuse which server the shell connects to). The
+// second instance quits immediately; we focus the existing window instead.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
   });
-});
+
+  app.whenReady().then(async () => {
+    // Drop Electron's auto-generated File/Edit/View/Window/Help menu — the old
+    // Wails app had no application menu, and on Linux it renders inside the
+    // window under the native frame. null removes it globally (all windows).
+    Menu.setApplicationMenu(null);
+
+    const spawnedOwnSidecar = startServer();
+
+    const healthy = await waitForServer();
+    if (!healthy) {
+      console.error(
+        `[aria-shell] Server did not become healthy at ${HEALTH_URL} within ` +
+          `${HEALTH_TIMEOUT_MS}ms.`,
+      );
+    }
+
+    // Fail closed in packaged builds if we don't own the server on the port,
+    // so a port-squatter's page can't render in our trusted window
+    // (aria.fm-9d8). Dev stays permissive for hand-started servers.
+    const decision = decideLoad({
+      packaged: app.isPackaged,
+      spawnedOwnSidecar,
+      sidecarAlive: ownsLiveSidecar(),
+    });
+    if (!decision.load) {
+      console.error(`[aria-shell] Refusing to load: ${decision.reason}`);
+      dialog.showErrorBox(
+        'aria.fm',
+        'The aria.fm background service could not be started safely, so the app ' +
+          'will not open.\n\n' +
+          `Details: ${decision.reason}`,
+      );
+      app.quit();
+      return;
+    }
+
+    createWindow();
+
+    // macOS convention: re-create a window when the dock icon is clicked and
+    // there are none open. (This shell targets Linux primarily, but it's cheap.)
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+}
 
 // Quit when all windows are closed, except on macOS where apps typically stay
 // active until the user explicitly quits.
