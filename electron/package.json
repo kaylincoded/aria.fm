@@ -22,6 +22,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "shell-guard.js",
       "package.json"
     ],
     "asar": true,
