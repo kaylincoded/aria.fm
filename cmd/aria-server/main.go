@@ -31,6 +31,7 @@ import (
 	"aria.fm/internal/cache"
 	"aria.fm/internal/imgproxy"
 	"aria.fm/internal/librespot"
+	"aria.fm/internal/localorigin"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/webapi"
 	"aria.fm/internal/webui"
@@ -88,7 +89,7 @@ func main() {
 
 	// Headless App: nil Wails app + nil window. Window ops in app are
 	// nil-guarded, and events flow through the WebSocket hub.
-	hub := wshub.New()
+	hub := wshub.New(addr)
 	appInstance := app.New(authMgr, apiClient, lrs, audioPlayer, cacheRoot, settingsStore)
 	appInstance.SetEmitter(hub)
 
@@ -164,13 +165,30 @@ var excludedMethods = map[string]bool{
 	"SetEmitter": true,
 }
 
+// originGuard rejects cross-origin browser requests (CSRF/DNS-rebinding) to
+// the state-changing /api surface. Loopback binding stops remote callers but
+// not a malicious web page on the same machine; a present Origin must match an
+// allowed host, while non-browser clients (no Origin) pass through.
+func originGuard(allowedHosts ...string) iris.Handler {
+	return func(ctx iris.Context) {
+		if !localorigin.Allowed(ctx.Request(), allowedHosts...) {
+			ctx.StopWithJSON(iris.StatusForbidden, iris.Map{"error": "cross-origin request rejected"})
+			return
+		}
+		ctx.Next()
+	}
+}
+
 // registerAPI reflectively wires POST /api/<MethodName> for every exported App
 // method except the excluded lifecycle ones. Each handler decodes the request
 // body as a JSON array of positional args, invokes the method, and writes the
-// data result (or an error envelope).
+// data result (or an error envelope). The whole party sits behind originGuard.
 func registerAPI(irisApp *iris.Application, a *app.App) {
 	v := reflect.ValueOf(a)
 	t := v.Type()
+
+	api := irisApp.Party("/api")
+	api.Use(originGuard(addr))
 
 	for i := 0; i < t.NumMethod(); i++ {
 		m := t.Method(i)
@@ -178,7 +196,7 @@ func registerAPI(irisApp *iris.Application, a *app.App) {
 			continue
 		}
 		method := v.Method(i)
-		irisApp.Handle("POST", "/api/"+m.Name, makeHandler(method))
+		api.Handle("POST", "/"+m.Name, makeHandler(method))
 	}
 }
 

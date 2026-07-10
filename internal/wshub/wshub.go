@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"aria.fm/internal/localorigin"
 )
 
 // frame is the JSON envelope broadcast to every client.
@@ -37,11 +39,20 @@ type client struct {
 type Hub struct {
 	mu      sync.RWMutex
 	clients map[*client]struct{}
+
+	// allowedOrigins are the host:port values a browser Origin may present to
+	// connect. A cross-origin page must not be able to open the event stream.
+	allowedOrigins []string
 }
 
-// New constructs an empty Hub.
-func New() *Hub {
-	return &Hub{clients: make(map[*client]struct{})}
+// New constructs an empty Hub that accepts WebSocket connections only from the
+// given allowed origin hosts (host:port), plus non-browser clients that send
+// no Origin header.
+func New(allowedOrigins ...string) *Hub {
+	return &Hub{
+		clients:        make(map[*client]struct{}),
+		allowedOrigins: allowedOrigins,
+	}
 }
 
 // Broadcast marshals {"event":event,"data":data} and queues it to every
@@ -87,12 +98,18 @@ func (h *Hub) unregister(c *client) {
 // it disconnects. Works with any net/http-compatible router (Iris adapts a
 // std handler via iris.FromStd).
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Reject a cross-origin browser before upgrading so a malicious local page
+	// cannot open the event stream and read playback/session state.
+	if !localorigin.Allowed(r, h.allowedOrigins...) {
+		http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+		return
+	}
+
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		// Local desktop server; the only origin is the bundled frontend on
-		// the same host. Skip strict origin checks so a packaged Electron
-		// renderer (which may present an app:// or file-based origin) can
-		// connect.
-		InsecureSkipVerify: true,
+		// Defense-in-depth alongside the explicit check above: the packaged
+		// renderer loads http://127.0.0.1:34115, so its Origin is known and
+		// stable — pin the upgrade to the same allowed hosts.
+		OriginPatterns: h.allowedOrigins,
 	})
 	if err != nil {
 		log.Printf("wshub: accept: %v", err)
