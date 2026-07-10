@@ -315,10 +315,13 @@ type PlaylistTrackWithTrack = Omit<PlaylistTrack, "track"> & { track: Track };
 // regardless.
 function decodePlaylistDescription(raw: string | undefined): string {
   if (!raw) return "";
-  if (typeof document === "undefined") return raw;
-  const el = document.createElement("div");
-  el.innerHTML = raw;
-  return (el.textContent || "").trim();
+  if (typeof DOMParser === "undefined") return raw;
+  // DOMParser parses inertly — it never runs scripts or loads resources — so
+  // decoding entities and stripping tags out of Spotify's HTML-flavoured
+  // description carries no injection risk, unlike assigning to innerHTML
+  // (aria.fm-nq0).
+  const doc = new DOMParser().parseFromString(raw, "text/html");
+  return (doc.body.textContent || "").trim();
 }
 
 // Playlist total length: "1h 23m" / "42m" / "0:48" forms. Mirrors
