@@ -3,16 +3,16 @@ module aria.fm
 go 1.26.3
 
 require (
-	github.com/coder/websocket v1.8.14
+	github.com/coder/websocket v1.8.15
 	github.com/ebitengine/oto/v3 v3.4.0
 	github.com/ebitengine/purego v0.10.1
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/kataras/iris/v12 v12.2.11
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
 	github.com/zalando/go-keyring v0.2.8
-	golang.org/x/sync v0.20.0
-	golang.org/x/sys v0.43.0
-	modernc.org/sqlite v1.51.0
+	golang.org/x/sync v0.22.0
+	golang.org/x/sys v0.47.0
+	modernc.org/sqlite v1.53.0
 )
 
 require (
@@ -68,7 +68,7 @@ require (
 	gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c // indirect
 	gopkg.in/ini.v1 v1.67.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
-	modernc.org/libc v1.72.3 // indirect
+	modernc.org/libc v1.73.4 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
 )
