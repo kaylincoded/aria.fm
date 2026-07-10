@@ -18,7 +18,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -139,6 +141,40 @@ func pickAsset(r gitlabRelease) string {
 	return ""
 }
 
+// assetHost and assetPathPrefix pin an update asset to this project's own
+// GitLab releases. Host alone is insufficient — an attacker can host a
+// malicious binary under their own gitlab.com project — so the URL must also
+// live under the cmdly/aria.fm project path.
+const (
+	assetHost       = "gitlab.com"
+	assetPathPrefix = "/cmdly/aria.fm/"
+)
+
+// validateAssetURL rejects any update URL that is not an https download from
+// this project's GitLab releases. It is the trust anchor for the self-updater:
+// the apply step downloads the URL and executes/swaps it over the running
+// binary, so a caller-supplied or tampered URL is remote code execution
+// (aria.fm-lcl, aria.fm-mzy). Callers pass this before any network or file I/O.
+func validateAssetURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("updater: unparseable asset URL: %w", err)
+	}
+	if u.Scheme != "https" {
+		return fmt.Errorf("updater: refusing non-https asset URL (scheme %q)", u.Scheme)
+	}
+	if u.Host != assetHost {
+		return fmt.Errorf("updater: refusing asset URL from unexpected host %q", u.Host)
+	}
+	// Clean before the prefix test so /cmdly/aria.fm/../attacker/x can't slip
+	// through by literal-prefix match. The trailing slash on clean lets the
+	// bare project root (/cmdly/aria.fm) match the prefix too.
+	if clean := path.Clean(u.Path); !strings.HasPrefix(clean+"/", assetPathPrefix) {
+		return fmt.Errorf("updater: refusing asset URL outside project path: %q", u.Path)
+	}
+	return nil
+}
+
 // DownloadAndApply applies the platform's update flow (see the package
 // doc). On unix it downloads the new binary beside the running
 // executable and renames it over — effective on next launch, so the
@@ -146,6 +182,9 @@ func pickAsset(r gitlabRelease) string {
 // windows it downloads and launches the installer, which takes over
 // from there.
 func DownloadAndApply(ctx context.Context, url string) (string, error) {
+	if err := validateAssetURL(url); err != nil {
+		return "", err
+	}
 	if runtime.GOOS == "windows" {
 		return applyViaInstaller(ctx, url)
 	}
