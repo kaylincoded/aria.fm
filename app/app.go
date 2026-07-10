@@ -872,10 +872,8 @@ func (a *App) Resume() error {
 	a.mu.RLock()
 	var frozenPlay *webapi.PlayOptions
 	if a.playbackFrozen && a.lastState != nil && a.lastState.Item != nil {
-		frozenPlay = &webapi.PlayOptions{
-			URIs:       []string{a.lastState.Item.URI},
-			PositionMs: a.lastState.ProgressMs,
-		}
+		opts := resumeOptions(a.lastState.Item.URI, a.lastState.ProgressMs, a.lastState.Context)
+		frozenPlay = &opts
 	}
 	a.mu.RUnlock()
 	if frozenPlay != nil {
@@ -1971,6 +1969,24 @@ type resumeSnapshot struct {
 	trackURI   string
 	positionMs int
 	wasPlaying bool
+	context    *types.PlaybackContext
+}
+
+// resumeOptions builds the Play body that restarts a track after an
+// interruption (session reconnect, frozen stop). With an offsettable
+// context we restart IN context so next/previous keep walking the
+// original list; artist contexts reject offsets and a nil context has
+// nothing to offset into — both fall back to a bare single-track play.
+func resumeOptions(trackURI string, positionMs int, pc *types.PlaybackContext) webapi.PlayOptions {
+	if pc != nil && pc.URI != "" &&
+		(pc.Type == "album" || pc.Type == "playlist" || pc.Type == "collection") {
+		return webapi.PlayOptions{
+			ContextURI: pc.URI,
+			Offset:     &webapi.PlayOffset{URI: trackURI},
+			PositionMs: positionMs,
+		}
+	}
+	return webapi.PlayOptions{URIs: []string{trackURI}, PositionMs: positionMs}
 }
 
 // resumeAfterReconnect consumes a pending resumeSnapshot (if any) by
@@ -1991,11 +2007,9 @@ func (a *App) resumeAfterReconnect() {
 		log.Printf("aria: resume after reconnect: no active device after 3s, skipping")
 		return
 	}
-	if err := a.api.Play(a.ctx, webapi.PlayOptions{
-		URIs:       []string{snap.trackURI},
-		PositionMs: snap.positionMs,
-		DeviceID:   a.deviceID(),
-	}); err != nil {
+	opts := resumeOptions(snap.trackURI, snap.positionMs, snap.context)
+	opts.DeviceID = a.deviceID()
+	if err := a.api.Play(a.ctx, opts); err != nil {
 		log.Printf("aria: resume after reconnect: %v", err)
 		return
 	}
@@ -2078,6 +2092,7 @@ func (a *App) scheduleReconnect() {
 			trackURI:   a.lastState.Item.URI,
 			positionMs: a.lastState.ProgressMs,
 			wasPlaying: a.lastState.IsPlaying,
+			context:    a.lastState.Context,
 		}
 	}
 	a.mu.Unlock()

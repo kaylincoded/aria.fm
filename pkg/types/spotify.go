@@ -127,12 +127,22 @@ type Device struct {
 
 // PlaybackState mirrors the Web API's /v1/me/player response.
 type PlaybackState struct {
-	Device       Device `json:"device"`
-	RepeatState  string `json:"repeat_state"`
-	ShuffleState bool   `json:"shuffle_state"`
-	IsPlaying    bool   `json:"is_playing"`
-	ProgressMs   int    `json:"progress_ms"`
-	Item         *Track `json:"item"`
+	Device       Device           `json:"device"`
+	RepeatState  string           `json:"repeat_state"`
+	ShuffleState bool             `json:"shuffle_state"`
+	IsPlaying    bool             `json:"is_playing"`
+	ProgressMs   int              `json:"progress_ms"`
+	Item         *Track           `json:"item"`
+	Context      *PlaybackContext `json:"context"`
+}
+
+// PlaybackContext is what the current track plays FROM (album, playlist,
+// artist, collection). Nullable — bare tracks and some autoplay queues
+// have none. Resume paths use it to restart in context so next/previous
+// keep walking the original list (aria.fm-2ve).
+type PlaybackContext struct {
+	Type string `json:"type"` // "album" | "playlist" | "artist" | "collection"
+	URI  string `json:"uri"`
 }
 
 // Queue is the response shape of /v1/me/player/queue: the now-playing

@@ -118,6 +118,14 @@ export interface PlaybackState {
   is_playing: boolean;
   progress_ms: number;
   item: Track | null;
+  context: PlaybackContext | null;
+}
+
+// What the current track plays FROM. Nullable — bare tracks and some
+// autoplay queues have none.
+export interface PlaybackContext {
+  type: string; // "album" | "playlist" | "artist" | "collection"
+  uri: string;
 }
 
 export interface Queue {
