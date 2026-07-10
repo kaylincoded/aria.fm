@@ -40,11 +40,20 @@ type Config struct {
 // Manager is the auth surface used by app.App. Methods are goroutine-safe.
 type Manager struct {
 	cfg   Config
-	store *store
+	store tokenStore
 	http  *http.Client
 
 	mu    sync.RWMutex
 	token *Token
+	// authGen increments on every SignIn/SignOut so an in-flight refresh
+	// can tell its result is stale and must not be committed (aria.fm-8bm).
+	authGen uint64
+
+	// refreshMu serializes the refresh round-trip. Spotify rotates the
+	// refresh token on every refresh, so two concurrent refreshes with the
+	// same token trip reuse detection and revoke the whole grant, forcing
+	// a re-sign-in (aria.fm-8bm).
+	refreshMu sync.Mutex
 }
 
 func New(cfg Config) (*Manager, error) {
@@ -126,25 +135,36 @@ func (m *Manager) SignIn(ctx context.Context) error {
 	}
 	log.Printf("auth: sign-in: token exchange ok")
 
-	if err := m.store.save(tok); err != nil {
-		return fmt.Errorf("auth: persist token: %w", err)
-	}
-
+	// Install and persist under one critical section so an in-flight
+	// refresh can neither interleave its own save between the two nor
+	// commit a stale result over the new grant (aria.fm-8bm).
 	m.mu.Lock()
 	m.token = tok
+	m.authGen++
+	err = m.store.save(tok)
 	m.mu.Unlock()
+	if err != nil {
+		return fmt.Errorf("auth: persist token: %w", err)
+	}
 	return nil
 }
 
 // SignOut clears the persisted token. Returns nil if no token was stored.
 func (m *Manager) SignOut() error {
+	// Clear memory and keyring under one critical section so an in-flight
+	// refresh can't save its result between the two, resurrecting
+	// credentials the user just cleared (aria.fm-8bm).
 	m.mu.Lock()
 	m.token = nil
+	m.authGen++
+	err := m.store.clear()
 	m.mu.Unlock()
-	return m.store.clear()
+	return err
 }
 
 // GetAccessToken returns a non-expired access token, refreshing if needed.
+// At most one refresh round-trip is in flight at a time; concurrent callers
+// block on it and reuse its result.
 func (m *Manager) GetAccessToken(ctx context.Context) (string, error) {
 	m.mu.RLock()
 	t := m.token
@@ -157,7 +177,45 @@ func (m *Manager) GetAccessToken(ctx context.Context) (string, error) {
 		return t.AccessToken, nil
 	}
 
-	refreshed, err := m.refresh(ctx, t.RefreshToken)
+	m.refreshMu.Lock()
+	defer m.refreshMu.Unlock()
+
+	// Re-read under the refresh lock: a caller that held it before us may
+	// have already refreshed (or signed out) while we waited.
+	m.mu.RLock()
+	t = m.token
+	gen := m.authGen
+	m.mu.RUnlock()
+	if t == nil {
+		return "", ErrNotSignedIn
+	}
+	if !t.expired() {
+		return t.AccessToken, nil
+	}
+
+	// The keyring is shared with other processes (smoke tools, a second
+	// app instance) that may have rotated the refresh token since this
+	// process loaded it. Refresh from the persisted state so we never
+	// present a consumed token; on a load error fall back to the
+	// in-memory copy rather than failing a refresh that could work.
+	if stored, err := m.store.load(); err == nil && stored.RefreshToken != "" {
+		if !stored.expired() {
+			m.mu.Lock()
+			if m.authGen == gen {
+				m.token = stored
+			}
+			m.mu.Unlock()
+			return stored.AccessToken, nil
+		}
+		t = stored
+	}
+
+	// Detach from the caller's cancellation: aborting the POST after
+	// Spotify has already rotated server-side would strand the new token
+	// and the next attempt would present the consumed one.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
+	defer cancel()
+	refreshed, err := m.refresh(rctx, t.RefreshToken)
 	if err != nil {
 		return "", err
 	}
@@ -165,13 +223,25 @@ func (m *Manager) GetAccessToken(ctx context.Context) (string, error) {
 	if refreshed.RefreshToken == "" {
 		refreshed.RefreshToken = t.RefreshToken
 	}
-	if err := m.store.save(refreshed); err != nil {
+
+	// Commit and persist under one critical section, and only if no
+	// SignIn/SignOut landed while the refresh was in flight — the newer
+	// credentials win over a stale refresh result.
+	m.mu.Lock()
+	if m.authGen != gen {
+		cur := m.token
+		m.mu.Unlock()
+		if cur == nil {
+			return "", ErrNotSignedIn
+		}
+		return cur.AccessToken, nil
+	}
+	m.token = refreshed
+	err = m.store.save(refreshed)
+	m.mu.Unlock()
+	if err != nil {
 		return "", fmt.Errorf("auth: persist refreshed token: %w", err)
 	}
-
-	m.mu.Lock()
-	m.token = refreshed
-	m.mu.Unlock()
 	return refreshed.AccessToken, nil
 }
 
@@ -220,6 +290,9 @@ const tokenMaxAttempts = 3
 
 // tokenRetryDelay is the wait between transient token-endpoint retries.
 var tokenRetryDelay = 400 * time.Millisecond
+
+// refreshTimeout bounds the detached refresh round-trip (all attempts).
+const refreshTimeout = 60 * time.Second
 
 // postToken POSTs to the token endpoint, retrying transient failures. A 400
 // invalid_grant (dead refresh token) is non-retryable and surfaces as

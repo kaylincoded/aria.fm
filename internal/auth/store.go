@@ -37,6 +37,14 @@ func (t *Token) expired() bool {
 	return time.Now().After(t.ExpiresAt.Add(-30 * time.Second))
 }
 
+// tokenStore abstracts token persistence so tests can substitute an
+// in-memory store for the OS keyring.
+type tokenStore interface {
+	load() (*Token, error)
+	save(*Token) error
+	clear() error
+}
+
 type store struct{}
 
 func newStore() *store { return &store{} }
