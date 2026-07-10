@@ -18,6 +18,15 @@ const (
 	EventPlaybackEnded       = 7
 	EventPlayerPaused        = 8
 	EventPlayerPlaying       = 9
+	// Full PlayerEvent forwarding, ffi >= 0.1.2 (aria.fm-2ve): visibility
+	// into stops, load failures, and session-level signals that previously
+	// died in the Rust side's catch-all arm.
+	EventPlayerStopped       = 10
+	EventPlayerEndOfTrack    = 11
+	EventPlayerUnavailable   = 12
+	EventSessionDisconnected = 13
+	EventPlayerTrackChanged  = 14
+	EventPlayerOther         = 15
 	EventError               = 99
 )
 

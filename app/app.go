@@ -1842,6 +1842,30 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 			a.audio.Resume()
 		}
 		a.pushMPRISFromLocal(true)
+	case librespot.EventPlayerStopped:
+		// The "silent stop" signal (aria.fm-2ve): playback halted without
+		// a pause and without spirc dying. Mirror the pause housekeeping
+		// so the ring buffer and MPRIS don't report stale playing state;
+		// recovery is deliberately deferred until the cause is captured.
+		name = "player:stopped"
+		if a.audio != nil {
+			a.audio.Drain()
+		}
+		a.pushMPRISFromLocal(false)
+	case librespot.EventPlayerEndOfTrack:
+		name = "player:end-of-track"
+	case librespot.EventPlayerUnavailable:
+		name = "player:unavailable"
+	case librespot.EventSessionDisconnected:
+		// Session-level disconnect that does NOT necessarily kill the
+		// spirc task (that case arrives as EventPlaybackEnded). Logged
+		// for aria.fm-2ve diagnosis; no reconnect here until evidence
+		// says this precedes the silent stops.
+		name = "connect:session-disconnected"
+	case librespot.EventPlayerTrackChanged:
+		name = "player:track-changed"
+	case librespot.EventPlayerOther:
+		name = "player:other"
 	case librespot.EventPlaybackEnded:
 		name = "connect:ended"
 		a.mu.Lock()
