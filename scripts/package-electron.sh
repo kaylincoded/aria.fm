@@ -67,6 +67,14 @@ echo "==> electron-builder (${PLATFORM})"
 EB_VERSION="${VERSION#v}"
 ( cd electron && npm install && npx electron-builder "$EB_FLAG" --config.extraMetadata.version="$EB_VERSION" )
 
+# Refuse to publish an asar that is missing runtime modules (aria.fm-14z).
+# mac has no unpacked dir on this runner (target not built here).
+if [ "$PLATFORM" != "mac" ]; then
+  UNPACKED="linux-unpacked"
+  if [ "$PLATFORM" = "win" ]; then UNPACKED="win-unpacked"; fi
+  scripts/check-asar.sh "dist/electron/${UNPACKED}/resources/app.asar"
+fi
+
 # For Linux, also stage the AUR/self-host tarball the release flow expects.
 # Keep the asset name (aria-fm-<ver>-linux-x86_64.tar.gz) stable so scripts/
 # bump-aur.sh and the PKGBUILD source URL keep working: the contents change
