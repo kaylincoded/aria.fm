@@ -45,6 +45,10 @@ import (
 const addr = "127.0.0.1:34115"
 
 func main() {
+	// Must run before librespot.Open loads the cdylib — on windows it
+	// redirects the process std handles the Rust logger writes to.
+	setupLogging()
+
 	// --- Services: mirror main.go, minus the Wails app/window. ---
 	authMgr, err := auth.New(auth.Config{
 		ClientID:    auth.DefaultClientID,
