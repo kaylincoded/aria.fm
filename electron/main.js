@@ -15,6 +15,25 @@ const path = require('node:path');
 const fs = require('node:fs');
 const http = require('node:http');
 
+// Startup crashes must be visible. Electron's default uncaught-exception
+// dialog does not render under some Wayland compositors, so a main-process
+// crash left a hung window-less process (aria.fm-ox7 — how the aria.fm-n4z
+// packaging bug presented). Registering a listener suppresses that dialog;
+// write the error to stderr and a crash log instead, then exit nonzero.
+// Must be registered before any require that can throw (e.g. shell-guard).
+process.on('uncaughtException', (err) => {
+  const msg = `[aria-shell] fatal: ${(err && err.stack) || err}\n`;
+  process.stderr.write(msg);
+  try {
+    const dir = app.getPath('logs');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(path.join(dir, 'crash.log'), `${new Date().toISOString()} ${msg}`);
+  } catch {
+    // stderr already carries the error; never throw from the crash handler.
+  }
+  process.exit(1);
+});
+
 const { decideLoad } = require('./shell-guard');
 
 // ---------------------------------------------------------------------------
