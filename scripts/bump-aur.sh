@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 
 RAW="${1:?usage: bump-aur.sh <version>   (e.g. 0.2.0)}"
 PKGVER="${RAW#v}"
-ASSET="https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria/v${PKGVER}/aria-v${PKGVER}-linux-x86_64.tar.gz"
+ASSET="https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/v${PKGVER}/aria-fm-v${PKGVER}-linux-x86_64.tar.gz"
 
 echo "==> fetching ${ASSET}"
 SHA="$(curl -fsSL "$ASSET" | sha256sum | cut -d' ' -f1)"

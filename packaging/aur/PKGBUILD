@@ -17,11 +17,11 @@ provides=('aria.fm')
 conflicts=('aria.fm')
 # The app dir ships prebuilt Electron binaries + the stripped Go sidecar.
 options=('!strip')
-source=("aria-${pkgver}.tar.gz::https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria/v${pkgver}/aria-v${pkgver}-linux-x86_64.tar.gz")
+source=("aria-fm-${pkgver}.tar.gz::https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/v${pkgver}/aria-fm-v${pkgver}-linux-x86_64.tar.gz")
 sha256sums=('e33d5670e98186619d5fea733ffd4acd4ff8e34ac1adc005bff38051f4cbccd6')
 
 package() {
-  cd "${srcdir}/aria-v${pkgver}-linux-x86_64"
+  cd "${srcdir}/aria-fm-v${pkgver}-linux-x86_64"
 
   # Install the whole Electron app (shell binary + Chromium runtime + the
   # aria-server sidecar under resources/) into /opt.

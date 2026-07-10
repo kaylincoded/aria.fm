@@ -68,12 +68,12 @@ EB_VERSION="${VERSION#v}"
 ( cd electron && npm install && npx electron-builder "$EB_FLAG" --config.extraMetadata.version="$EB_VERSION" )
 
 # For Linux, also stage the AUR/self-host tarball the release flow expects.
-# Keep the asset name (aria-<ver>-linux-x86_64.tar.gz) stable so scripts/
+# Keep the asset name (aria-fm-<ver>-linux-x86_64.tar.gz) stable so scripts/
 # bump-aur.sh and the PKGBUILD source URL keep working: the contents change
 # from a single Wails binary to the Electron app dir, but the URL does not.
 if [ "$PLATFORM" = "linux" ]; then
   ARCH="x86_64"
-  NAME="aria-${VERSION}-linux-${ARCH}"
+  NAME="aria-fm-${VERSION}-linux-${ARCH}"
   STAGE="dist/${NAME}"
   echo "==> staging Linux tarball ${NAME}"
   rm -rf "$STAGE"

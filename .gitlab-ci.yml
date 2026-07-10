@@ -64,8 +64,8 @@ build:
     # builds the production aria-server sidecar (embedded cdylib+frontend) and
     # bundles it in an Electron app → AUR tarball + AppImage.
     - ./scripts/package-electron.sh "$CI_COMMIT_TAG" linux
-    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria/${CI_COMMIT_TAG}"
-    - TARBALL_PATH="$(ls dist/aria-*-linux-x86_64.tar.gz)"
+    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria-fm/${CI_COMMIT_TAG}"
+    - TARBALL_PATH="$(ls dist/aria-fm-*-linux-x86_64.tar.gz)"
     - APPIMAGE_PATH="$(ls dist/electron/*.AppImage)"
     # NOTE: the bare aria-linux-x86_64 self-update binary is no longer
     # produced — the in-app updater fetched a single Go binary, which no
@@ -76,7 +76,7 @@ build:
   artifacts:
     expire_in: 1 week
     paths:
-      - dist/aria-*-linux-x86_64.tar.gz
+      - dist/aria-fm-*-linux-x86_64.tar.gz
       - dist/electron/*.AppImage
 
 # release only creates the GitLab release pointing at the already-
@@ -93,10 +93,10 @@ release:
     - job: build:windows
       artifacts: false
   script:
-    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria/${CI_COMMIT_TAG}"
-    - TARBALL="aria-${CI_COMMIT_TAG}-linux-x86_64.tar.gz"
+    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria-fm/${CI_COMMIT_TAG}"
+    - TARBALL="aria-fm-${CI_COMMIT_TAG}-linux-x86_64.tar.gz"
     - APPIMAGE="aria.fm-${CI_COMMIT_TAG#v}.AppImage"
-    - WIN="aria-setup-${CI_COMMIT_TAG}.exe"
+    - WIN="aria-fm-setup-${CI_COMMIT_TAG}.exe"
     # filepath gives each link a /-/releases/<tag>/downloads/<name> permanent
     # URL — the shape the self-updater's validateAssetURL accepts (it pins the
     # /cmdly/aria.fm/ path prefix and rejects the raw api/v4 registry URL).
@@ -136,7 +136,7 @@ build:windows:
   script:
     - export PATH="/usr/local/go/bin:$HOME/.bun/bin:$PATH"
     - ./scripts/package-electron.sh "$CI_COMMIT_TAG" win
-    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria/${CI_COMMIT_TAG}"
-    - WIN="aria-setup-${CI_COMMIT_TAG}.exe"
+    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria-fm/${CI_COMMIT_TAG}"
+    - WIN="aria-fm-setup-${CI_COMMIT_TAG}.exe"
     - mv "dist/electron/aria.fm Setup ${CI_COMMIT_TAG#v}.exe" "dist/electron/${WIN}"
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "dist/electron/${WIN}" "${PKG}/${WIN}"
