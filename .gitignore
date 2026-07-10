@@ -23,6 +23,9 @@
 *.swp
 *.swo
 
+# Playwright MCP session artifacts
+.playwright-mcp/
+
 # OS junk
 .DS_Store
 Thumbs.db
