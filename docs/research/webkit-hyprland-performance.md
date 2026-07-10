@@ -283,7 +283,7 @@ Do this only if artifacts persist after P0.
 
 ```diff
  mainWindow := wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
- 		Title:  "Aria",
+ 		Title:  "aria.fm",
  		Width:  1280,
  		Height: 800,
  		URL:    "/",

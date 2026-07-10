@@ -4,7 +4,7 @@
 
 ## Executive summary
 
-Aria is a single-process desktop app. A Go service layer (`app.App`) is the hub: it owns subsystem handles, exposes frontend-callable methods over the Wails bridge, runs a 2-second playback poll loop, and drives a session-lifecycle state machine. Actual Spotify playback runs inside a **Rust cdylib** (librespot 0.8) loaded at runtime via `purego` (dlopen — no cgo). Audio leaves librespot as raw PCM through a C callback, crosses into Go, and is written to an `oto` sink. The UI is a React/TypeScript app served from `//go:embed`'d assets and rendered in WebKitGTK.
+aria.fm is a single-process desktop app. A Go service layer (`app.App`) is the hub: it owns subsystem handles, exposes frontend-callable methods over the Wails bridge, runs a 2-second playback poll loop, and drives a session-lifecycle state machine. Actual Spotify playback runs inside a **Rust cdylib** (librespot 0.8) loaded at runtime via `purego` (dlopen — no cgo). Audio leaves librespot as raw PCM through a C callback, crosses into Go, and is written to an `oto` sink. The UI is a React/TypeScript app served from `//go:embed`'d assets and rendered in WebKitGTK.
 
 ## Component map
 
@@ -35,7 +35,7 @@ Aria is a single-process desktop app. A Go service layer (`app.App`) is the hub:
 ## Key flows
 
 ### Transport (play/pause/seek/next/prev)
-FFI-first. `app.go` checks `localActive()` (is Aria the active Connect device, per the last poll snapshot). If yes → `librespot.Session` Spirc call (~tens of ms). On `ErrSessionNotReady` or if not active → Spotify Web API (`webapi.Client`), which itself retries once on 5xx/429 and handles the "no active device → transfer then retry" race (`playWithRetry`).
+FFI-first. `app.go` checks `localActive()` (is aria.fm the active Connect device, per the last poll snapshot). If yes → `librespot.Session` Spirc call (~tens of ms). On `ErrSessionNotReady` or if not active → Spotify Web API (`webapi.Client`), which itself retries once on 5xx/429 and handles the "no active device → transfer then retry" race (`playWithRetry`).
 
 ### Audio
 `librespot-ffi` decodes to s16le stereo @ 44.1 kHz; `CallbackSink::write_bytes` invokes the registered C callback per packet → `pcm.go::pcmTrampoline` copies into a Go slice → `audio.Player.Write` → unbuffered `io.Pipe` → oto pulls at hardware rate. Backpressure flows backward: a full sink blocks the Rust decode thread, pacing playback to wall-clock. Volume is applied as post-buffer oto gain for instant audibility; the cloud-side volume is pinned to 100%.

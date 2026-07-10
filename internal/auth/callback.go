@@ -96,13 +96,13 @@ func serveCallback(ctx context.Context, ln net.Listener, path, expectedState str
 	}
 }
 
-const htmlSuccess = `<!doctype html><html><head><meta charset="utf-8"><title>Aria — signed in</title>
+const htmlSuccess = `<!doctype html><html><head><meta charset="utf-8"><title>aria.fm — signed in</title>
 <style>body{font-family:system-ui;background:#0a0a0a;color:#eee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
 .card{padding:2rem 3rem;border:1px solid #222;border-radius:12px;text-align:center}
 h1{margin:0 0 .5rem;font-weight:500}p{margin:0;color:#888}</style></head>
-<body><div class="card"><h1>Signed in to Spotify</h1><p>You can close this tab and return to Aria.</p></div></body></html>`
+<body><div class="card"><h1>Signed in to Spotify</h1><p>You can close this tab and return to aria.fm.</p></div></body></html>`
 
-const htmlError = `<!doctype html><html><head><meta charset="utf-8"><title>Aria — error</title>
+const htmlError = `<!doctype html><html><head><meta charset="utf-8"><title>aria.fm — error</title>
 <style>body{font-family:system-ui;background:#0a0a0a;color:#eee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
 .card{padding:2rem 3rem;border:1px solid #422;border-radius:12px;text-align:center}
 h1{margin:0 0 .5rem;font-weight:500;color:#f88}p{margin:0;color:#888}</style></head>

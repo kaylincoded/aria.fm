@@ -704,7 +704,7 @@ function SignInPrompt({
       <EmptyState
         icon={<Music size={48} strokeWidth={1.25} />}
         title="Sign in to start listening"
-        hint="Aria connects to your Spotify account and acts as your active playback device. Premium required."
+        hint="aria.fm connects to your Spotify account and acts as your active playback device. Premium required."
         action={
           <button
             onClick={onSignIn}

@@ -24,7 +24,7 @@
 
 ## Highlights
 
-- **FFI-first transport.** Pause, play, seek, next, previous, and volume go straight to librespot's Spirc command channel through a Rust FFI shim. The Spotify Web API is a fallback for when Aria isn't the active Connect device.
+- **FFI-first transport.** Pause, play, seek, next, previous, and volume go straight to librespot's Spirc command channel through a Rust FFI shim. The Spotify Web API is a fallback for when aria.fm isn't the active Connect device.
 - **Instant volume.** Local oto gain is applied *post-buffer*, so a slider drag is audible inside one frame. The Spotify-cloud volume stays pinned at 100% and only the local attenuation moves. librespot's SoftMixer normally leaves ~500ms of pre-buffered PCM playing at the old level; aria skips that.
 - **Synced lyrics.** Pulled from Spotify's `color-lyrics` spclient endpoint (the same source the official client uses) through librespot's client-token, then auto-scrolled in time with playback.
 - **Right-click context menus.** Track rows get a full menu: Save / Remove from Liked Songs with a live ✓ checkmark, Add to queue, Go to artist (with a submenu when there are multiple), Go to album, Copy link to song. Album, artist, and playlist menus carry the same surface for follow toggles and share.
@@ -78,7 +78,7 @@ aria.fm/
 
 ### Why a Rust FFI shim?
 
-Aria runs librespot in-process so transport commands can skip the Web API entirely. The Go layer holds the Spirc command channel; the Rust crate underneath owns audio decoding and the Spotify session.
+aria.fm runs librespot in-process so transport commands can skip the Web API entirely. The Go layer holds the Spirc command channel; the Rust crate underneath owns audio decoding and the Spotify session.
 
 ```
             ┌──────────────────────────────────────────────┐
@@ -102,7 +102,7 @@ Chromium, which hits the display's full refresh rate. Windows already used a
 Chromium WebView and macOS WKWebView is fine; the single Electron shell now
 covers all three.
 
-The active-device gate (`app.localActive`) decides which path a given action takes — local Spirc when Aria owns playback, Web API when a phone or another desktop client does.
+The active-device gate (`app.localActive`) decides which path a given action takes — local Spirc when aria.fm owns playback, Web API when a phone or another desktop client does.
 
 ## Stack
 

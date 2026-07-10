@@ -4,7 +4,7 @@
 
 ## Purpose
 
-aria.fm is a **native Spotify desktop client** for Linux (with macOS/Windows build targets). Its defining trait: transport commands (play/pause/seek/next/previous/volume) go straight to librespot's Spirc command channel through a Rust FFI shim, so they round-trip in tens of milliseconds instead of through the Spotify Web API. The Web API is used for catalog/library data and as a transport fallback when Aria isn't the active Connect device.
+aria.fm is a **native Spotify desktop client** for Linux (with macOS/Windows build targets). Its defining trait: transport commands (play/pause/seek/next/previous/volume) go straight to librespot's Spirc command channel through a Rust FFI shim, so they round-trip in tens of milliseconds instead of through the Spotify Web API. The Web API is used for catalog/library data and as a transport fallback when aria.fm isn't the active Connect device.
 
 ## Repository classification
 

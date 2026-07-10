@@ -47,6 +47,12 @@ const (
 	SessionDisconnected SessionLifecycle = "disconnected"
 )
 
+// connectDeviceName is the Spotify Connect device name — what other
+// Spotify clients show in their device picker, and what
+// resolveAriaDeviceID matches against /v1/me/player/devices. The two
+// uses must agree, hence the const.
+const connectDeviceName = "aria.fm"
+
 // reconnectBackoff is the schedule (one entry per attempt). After the last
 // entry, sessionState transitions to disconnected and waits for a manual
 // RetryConnect. Picked from memory aria-session-drop-reconnect-precondition.
@@ -311,7 +317,7 @@ func (a *App) startMPRIS() {
 		Quit:  func() {},
 	}
 
-	server, err := mpris.NewServer("aria", "Aria", mpris.State{
+	server, err := mpris.NewServer("aria", "aria.fm", mpris.State{
 		PlaybackStatus: "Stopped",
 		LoopStatus:     "None",
 		Volume:         1.0,
@@ -606,7 +612,7 @@ func (a *App) startSessionAsync() {
 		a.scheduleReconnect()
 		return
 	}
-	if err := a.librespot.StartWithToken("Aria", token, a.cacheRoot, a.audioCacheLimit()); err != nil {
+	if err := a.librespot.StartWithToken(connectDeviceName, token, a.cacheRoot, a.audioCacheLimit()); err != nil {
 		log.Printf("aria: startSession: %v", err)
 		if errors.Is(err, librespot.ErrAlreadyRunning) {
 			// A session is already live (e.g. SignIn called again while
@@ -1678,7 +1684,7 @@ func (a *App) stateChanged(next *types.PlaybackState) bool {
 }
 
 // resolveAriaDeviceID polls /v1/me/player/devices after librespot
-// connects, finds the device named "Aria", and caches its ID. Subsequent
+// connects, finds the connectDeviceName device, and caches its ID. Subsequent
 // Play / Pause / etc. calls target that ID explicitly. The bring-up
 // race where /play returns NO_ACTIVE_DEVICE before Spotify promotes
 // Aria active is handled by playWithRetry — eager TransferPlayback was
@@ -1698,7 +1704,7 @@ func (a *App) resolveAriaDeviceID() {
 			continue
 		}
 		for _, d := range devices {
-			if d.Name == "Aria" {
+			if d.Name == connectDeviceName {
 				a.mu.Lock()
 				a.ariaDeviceID = d.ID
 				a.mu.Unlock()
@@ -1707,7 +1713,7 @@ func (a *App) resolveAriaDeviceID() {
 			}
 		}
 	}
-	log.Printf("resolveAriaDeviceID: Aria device not found after %d attempts", attempts)
+	log.Printf("resolveAriaDeviceID: device %q not found after %d attempts", connectDeviceName, attempts)
 }
 
 // waitForDevice blocks until ariaDeviceID is cached or timeout elapses.

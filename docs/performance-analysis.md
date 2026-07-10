@@ -250,7 +250,7 @@ func (p *Player) Write(b []byte) (int, error) { return p.pipeW.Write(b) }
 
 ### B7 — `resolveAriaDeviceID` always sleeps before the first probe
 
-**`app/app.go:1469-1492`** sleeps 300 ms at the **top** of the loop, so the device ID can't land sooner than 300 ms even when `/devices` would already list Aria. Minor, but it adds a floor to first-play latency after connect.
+**`app/app.go:1469-1492`** sleeps 300 ms at the **top** of the loop, so the device ID can't land sooner than 300 ms even when `/devices` would already list aria.fm. Minor, but it adds a floor to first-play latency after connect.
 
 **Fix:** probe immediately, then back off on miss.
 

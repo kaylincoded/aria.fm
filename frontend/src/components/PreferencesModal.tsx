@@ -524,7 +524,7 @@ function GeneralTab({
             Check for updates on launch
           </span>
           <span className="text-xs text-muted-foreground/70">
-            Quietly checks GitLab releases when Aria starts. Manual checks in
+            Quietly checks GitLab releases when aria.fm starts. Manual checks in
             About work either way.
           </span>
         </div>
@@ -634,7 +634,7 @@ function AboutTab() {
           <span className="text-xs text-[#1db954]">
             {info?.method === "installer"
               ? "Installer launched — follow it to finish updating."
-              : "Update installed — restart Aria to finish."}
+              : "Update installed — restart aria.fm to finish."}
           </span>
         )}
         </div>
