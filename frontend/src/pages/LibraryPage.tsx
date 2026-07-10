@@ -64,6 +64,14 @@ interface Props {
 
 const PAGE_SIZE = 50;
 
+// react-virtuoso keeps its size/key cache keyed by each item's *logical*
+// index (firstItemIndex + array position). Prepending freshly-saved tracks in
+// refreshTop shifts every existing item's array position, so firstItemIndex
+// must drop by the number prepended to hold those logical indices steady —
+// otherwise the cache desyncs and rows duplicate (aria.fm-tvt). Start high so
+// there's always headroom to decrement.
+const VIRTUOSO_START_INDEX = 100_000;
+
 export function LibraryPage({
   scrollRoot,
   visible,
@@ -77,6 +85,9 @@ export function LibraryPage({
   onShuffle,
 }: Props) {
   const [items, setItems] = useState<SavedTrack[]>([]);
+  // Logical index of items[0] for Virtuoso; decremented on each prepend so the
+  // list survives refreshTop merging freshly-saved tracks in (aria.fm-tvt).
+  const [firstItemIndex, setFirstItemIndex] = useState(VIRTUOSO_START_INDEX);
   const [total, setTotal] = useState(0);
   const [shuffling, setShuffling] = useState(false);
   const [tab, setTab] = useState<LibraryTab>("songs");
@@ -123,7 +134,18 @@ export function LibraryPage({
       const page = await backend.GetSavedTracks(PAGE_SIZE, offsetRef.current);
       offsetRef.current += page.items.length;
       totalRef.current = page.total;
-      setItems((prev) => [...prev, ...page.items]);
+      // De-dupe by id before appending. Liked Songs is ordered newest-first,
+      // so saving a track shifts everything down a server-offset and the next
+      // offset-paged fetch re-returns a boundary track we already hold; without
+      // this filter that duplicate reaches items[], collides on the uri key,
+      // and react-virtuoso renders it repeating (aria.fm-tvt). Mirrors the
+      // dedupe refreshTop already does on prepend. Offset still advances by the
+      // raw page size so the fetch cursor keeps moving forward.
+      setItems((prev) => {
+        const existing = new Set(prev.map((it) => it.track.id));
+        const fresh = page.items.filter((it) => !existing.has(it.track.id));
+        return fresh.length > 0 ? [...prev, ...fresh] : prev;
+      });
       // Every track returned from /v1/me/tracks is by definition Liked,
       // so seed the librarySet cache up-front. Without this, the right-
       // click menu on a Liked Songs row would label the toggle "Save to
@@ -176,12 +198,17 @@ export function LibraryPage({
         "track",
         page.items.map((it) => it.track.id),
       );
-      setItems((prev) => {
-        const existing = new Set(prev.map((it) => it.track.id));
-        const fresh = page.items.filter((it) => !existing.has(it.track.id));
-        if (fresh.length === 0) return prev;
-        return [...fresh, ...prev];
-      });
+      const prev = itemsRef.current;
+      const existing = new Set(prev.map((it) => it.track.id));
+      const fresh = page.items.filter((it) => !existing.has(it.track.id));
+      if (fresh.length > 0) {
+        // Decrement firstItemIndex by the prepend count in the same commit as
+        // the setItems, so Virtuoso's per-index size/key cache stays aligned.
+        // Without this the freshly-saved tracks desync the cache and the list
+        // duplicates rows (aria.fm-tvt).
+        setFirstItemIndex((i) => i - fresh.length);
+        setItems([...fresh, ...prev]);
+      }
       totalRef.current = page.total;
       setTotal(page.total);
     } catch (e) {
@@ -338,6 +365,7 @@ export function LibraryPage({
           {items.length > 0 && scrollEl && (
             <Virtuoso
               customScrollParent={scrollEl}
+              firstItemIndex={firstItemIndex}
               data={items}
               computeItemKey={(_, it) => it.track.uri}
               increaseViewportBy={{ top: 600, bottom: 600 }}
