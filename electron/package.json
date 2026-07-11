@@ -20,6 +20,9 @@
     "directories": {
       "output": "../dist/electron"
     },
+    "toolsets": {
+      "appimage": "1.0.2"
+    },
     "files": [
       "main.js",
       "preload.js",
