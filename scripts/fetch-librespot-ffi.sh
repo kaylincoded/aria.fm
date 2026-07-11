@@ -29,8 +29,9 @@ cd "$(dirname "$0")/.."
 TARGET="${1:-${TARGET_GOOS:-linux}}"
 # darwin takes a second arg (arm64|x86_64): a universal mac build lipo's one
 # sidecar per arch, each go:embed'ing its own-arch cdylib, so the registry must
-# publish liblibrespot_ffi-darwin-{arm64,x86_64}.dylib. When staging a local /
-# VM-built dylib via LIBRESPOT_FFI_LIB the arch is irrelevant (single file).
+# publish liblibrespot_ffi-darwin-{arm64,x86_64}.dylib. Local/VM builds stage
+# per-arch via LIBRESPOT_FFI_LIB_ARM64 / LIBRESPOT_FFI_LIB_X86_64 (the plain
+# LIBRESPOT_FFI_LIB still works for a single-arch smoke build).
 ARCH="${2:-}"
 case "$TARGET" in
   linux)   ARTIFACT="liblibrespot_ffi.so";     DEST="internal/librespot/embedded/librespot_ffi.so" ;;
@@ -89,6 +90,17 @@ check_isa() {
 SRC="${LIBRESPOT_FFI_LIB:-}"
 if [ -z "$SRC" ] && [ "$TARGET" = "linux" ]; then
   SRC="${LIBRESPOT_FFI_SO:-}"
+fi
+# darwin universal builds stage one dylib PER ARCH (package-electron.sh calls
+# this once per sidecar): a single LIBRESPOT_FFI_LIB would embed the same
+# dylib in both sidecars and the arm64 half would ship x86_64 code. The
+# arch-suffixed vars win over the generic one so a VM/local build can run
+# package-electron.sh mac end-to-end (v0.5.8 was hand-staged without these).
+if [ "$TARGET" = "darwin" ]; then
+  case "$ARCH" in
+    arm64)  SRC="${LIBRESPOT_FFI_LIB_ARM64:-$SRC}" ;;
+    x86_64) SRC="${LIBRESPOT_FFI_LIB_X86_64:-$SRC}" ;;
+  esac
 fi
 if [ -n "$SRC" ]; then
   echo "==> staging local cdylib: ${SRC}"
