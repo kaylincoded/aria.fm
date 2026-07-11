@@ -14,6 +14,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 const http = require('node:http');
+const net = require('node:net');
 
 // Startup crashes must be visible. Electron's default uncaught-exception
 // dialog does not render under some Wayland compositors, so a main-process
@@ -35,6 +36,12 @@ process.on('uncaughtException', (err) => {
 });
 
 const { decideLoad } = require('./shell-guard');
+const {
+  listeningInodesForPort,
+  exeIsOurSidecar,
+  pidsFromLsof,
+  pidsFromNetstat,
+} = require('./sidecar-reclaim');
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -129,6 +136,12 @@ function startServer() {
     serverProcess = null;
   });
 
+  // Record the PID so the NEXT launch can reclaim this exact process if we die
+  // uncleanly and it outlives us (see reclaimOrphanSidecar). Written under
+  // userData with user-only perms — only our shell reads it, and we verify the
+  // recorded PID is actually our binary before killing it.
+  if (serverProcess.pid !== undefined) writeRecordedSidecarPid(serverProcess.pid);
+
   return serverProcess.pid !== undefined;
 }
 
@@ -157,6 +170,208 @@ function stopServer() {
     }
     serverProcess = null;
   }
+  // We reaped it cleanly; the recorded PID is stale — drop it so the next
+  // launch doesn't try to reclaim a dead (or since-recycled) PID.
+  clearRecordedSidecarPid();
+}
+
+// ---------------------------------------------------------------------------
+// Orphan reclaim
+// ---------------------------------------------------------------------------
+//
+// If the shell dies uncleanly (crash, OOM, SIGKILL, power loss) its Go sidecar
+// can outlive it and keep port 34115 bound. On the next launch our fresh
+// sidecar then can't bind, exits, and the load guard fails closed (aria.fm-9d8)
+// — bricking the app until the orphan is killed by hand. Because we hold the
+// single-instance lock, any aria-server on the port is provably an orphan of a
+// previous run, so we reclaim it: identify the holder, and if its executable is
+// our sidecar binary, SIGKILL it and start fresh. Anything we can't confirm is
+// ours is left alone — the load guard still refuses to render its page.
+
+/** userData path of the file recording our live sidecar's PID. */
+function sidecarPidfile() {
+  return path.join(app.getPath('userData'), 'sidecar.pid');
+}
+
+function readRecordedSidecarPid() {
+  try {
+    const pid = Number(fs.readFileSync(sidecarPidfile(), 'utf8').trim());
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeRecordedSidecarPid(pid) {
+  try {
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    fs.writeFileSync(sidecarPidfile(), String(pid), { mode: 0o600 });
+  } catch (err) {
+    console.warn(`[aria-shell] could not write sidecar pidfile: ${err.message}`);
+  }
+}
+
+function clearRecordedSidecarPid() {
+  try {
+    fs.rmSync(sidecarPidfile(), { force: true });
+  } catch {
+    // best-effort — a stale pidfile is harmless (its PID is re-verified as ours
+    // before we ever kill it).
+  }
+}
+
+/** True if `pid` names a live process (EPERM = exists but not ours to signal). */
+function isProcessAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
+/** Resolve `pid`'s executable path, or null if it can't be determined. */
+function processExe(pid) {
+  if (process.platform === 'linux') {
+    try {
+      return fs.readlinkSync(`/proc/${pid}/exe`);
+    } catch {
+      return null;
+    }
+  }
+  if (process.platform === 'darwin') {
+    const res = spawnSync('ps', ['-p', String(pid), '-o', 'comm='], { encoding: 'utf8' });
+    return res.status === 0 ? res.stdout.trim() || null : null;
+  }
+  if (process.platform === 'win32') {
+    const res = spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/NH', '/FO', 'CSV'], {
+      encoding: 'utf8',
+    });
+    if (res.status !== 0) return null;
+    const m = (res.stdout.trim().split('\n')[0] || '').match(/^"([^"]+)"/);
+    return m ? m[1] : null; // image name, e.g. aria-server.exe
+  }
+  return null;
+}
+
+/** PIDs currently listening on `port`, discovered from the kernel/OS tools. */
+function discoverPortHolders(port) {
+  if (process.platform === 'linux') {
+    const inodes = new Set();
+    for (const f of ['/proc/net/tcp', '/proc/net/tcp6']) {
+      try {
+        for (const ino of listeningInodesForPort(fs.readFileSync(f, 'utf8'), port)) inodes.add(ino);
+      } catch {
+        // interface may be absent (e.g. no IPv6) — ignore.
+      }
+    }
+    if (inodes.size === 0) return [];
+    const targets = new Set([...inodes].map((ino) => `socket:[${ino}]`));
+    const pids = new Set();
+    let procPids;
+    try {
+      procPids = fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n));
+    } catch {
+      return [];
+    }
+    for (const pid of procPids) {
+      let fds;
+      try {
+        fds = fs.readdirSync(`/proc/${pid}/fd`);
+      } catch {
+        continue; // not ours to read / gone — skip
+      }
+      for (const fd of fds) {
+        let link;
+        try {
+          link = fs.readlinkSync(`/proc/${pid}/fd/${fd}`);
+        } catch {
+          continue;
+        }
+        if (targets.has(link)) {
+          pids.add(Number(pid));
+          break;
+        }
+      }
+    }
+    return [...pids];
+  }
+  if (process.platform === 'darwin') {
+    const res = spawnSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], {
+      encoding: 'utf8',
+    });
+    return res.status === 0 ? pidsFromLsof(res.stdout) : [];
+  }
+  if (process.platform === 'win32') {
+    const res = spawnSync('netstat', ['-ano', '-p', 'tcp'], { encoding: 'utf8' });
+    return res.status === 0 ? pidsFromNetstat(res.stdout, port) : [];
+  }
+  return [];
+}
+
+/** Resolve true once nothing accepts a connection on the port (or timeout). */
+function portIsFree() {
+  return new Promise((resolve) => {
+    const socket = net.connect({ port: SERVER_PORT, host: SERVER_HOST });
+    socket.once('connect', () => {
+      socket.destroy();
+      resolve(false);
+    });
+    socket.once('error', () => {
+      socket.destroy();
+      resolve(true); // connection refused == port free
+    });
+    socket.setTimeout(200, () => {
+      socket.destroy();
+      resolve(true);
+    });
+  });
+}
+
+async function waitForPortFree(timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await portIsFree()) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return false;
+}
+
+/**
+ * Reclaim an orphaned sidecar holding our port before we spawn ours. No-op in
+ * dev (servers are hand-started there and the load path is already permissive,
+ * so reclaiming would kill a server the developer launched).
+ */
+async function reclaimOrphanSidecar() {
+  if (!app.isPackaged) return;
+
+  const candidates = new Set();
+  const recorded = readRecordedSidecarPid();
+  if (recorded) candidates.add(recorded);
+  for (const pid of discoverPortHolders(SERVER_PORT)) candidates.add(pid);
+
+  let killed = false;
+  for (const pid of candidates) {
+    if (!pid || pid === process.pid || !isProcessAlive(pid)) continue;
+    const exe = processExe(pid);
+    if (!exeIsOurSidecar(exe, SERVER_BIN_NAME)) {
+      console.warn(
+        `[aria-shell] port ${SERVER_PORT} held by pid ${pid} (${exe || 'unknown'}), ` +
+          'not our sidecar — leaving it; the load guard will fail closed if it answers.',
+      );
+      continue;
+    }
+    console.log(`[aria-shell] reclaiming orphaned sidecar pid ${pid} (${exe}).`);
+    try {
+      process.kill(pid, 'SIGKILL');
+      killed = true;
+    } catch (err) {
+      console.warn(`[aria-shell] could not kill orphan pid ${pid}: ${err.message}`);
+    }
+  }
+
+  clearRecordedSidecarPid();
+  if (killed) await waitForPortFree(3_000);
 }
 
 // ---------------------------------------------------------------------------
@@ -348,6 +563,12 @@ if (!app.requestSingleInstanceLock()) {
       // the window under the native frame. null removes it globally.
       Menu.setApplicationMenu(null);
     }
+
+    // Kill any orphaned sidecar squatting our port from a previous unclean
+    // exit, so our own sidecar can bind cleanly instead of the app failing
+    // closed (aria.fm-9d8). Safe under the single-instance lock — see
+    // reclaimOrphanSidecar.
+    await reclaimOrphanSidecar();
 
     const spawnedOwnSidecar = startServer();
 

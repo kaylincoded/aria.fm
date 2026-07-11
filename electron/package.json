@@ -27,6 +27,7 @@
       "main.js",
       "preload.js",
       "shell-guard.js",
+      "sidecar-reclaim.js",
       "package.json"
     ],
     "asar": true,
