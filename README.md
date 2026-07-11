@@ -145,8 +145,13 @@ cd aria-fm-*-linux-x86_64 && ./aria-shell
 is unsigned, so SmartScreen shows an unknown-publisher warning on first run —
 use "More info → Run anyway".
 
-The macOS target is configured in electron-builder but not yet built/signed
-(see Status).
+**macOS (beta, Intel)** — download `aria.fm-<version>.dmg` from the
+[releases page](https://gitlab.com/cmdly/aria.fm/-/releases), mount it, and
+drag aria.fm to Applications. The build is x86_64: native on Intel Macs, via
+Rosetta 2 on Apple Silicon (a native arm64 build waits on real-hardware
+validation). It is unsigned, so on first launch macOS will block it — go to
+System Settings → Privacy & Security and choose "Open Anyway" (Sequoia
+removed the old right-click→Open bypass).
 
 ## Build
 
@@ -199,9 +204,9 @@ running process.
 
 ## Status
 
-**v0.5.6 — current release (Linux + Windows).** Install from the AUR
-(`aria-fm-bin`), the AppImage, the release tarball, or the Windows
-installer; see [Install](#install).
+**v0.5.7 — current release (Linux + Windows, macOS beta).** Install from
+the AUR (`aria-fm-bin`), the AppImage, the release tarball, the Windows
+installer, or the unsigned Intel-mac dmg; see [Install](#install).
 Since 0.3.0 the app runs on an Electron/Chromium shell — moved off
 WebKitGTK (capped at ~60fps on the test panel) — driving the same UI over a
 local Go HTTP/WS server and hitting the display's full refresh rate. 0.5.2
@@ -244,8 +249,9 @@ The feature baseline:
 - **0.5.4** — silent-stop resilience: playback that stops out from under the app (rather than pausing) now freezes the now-playing bar as paused — metadata and progress stay, and play restarts the track in its original album/playlist context at the same position (the `/v1/me/player` context finally rides the DTO); full librespot player-event forwarding via librespot-ffi 0.1.2 with librespot's own logs on at info, so the next silent stop names its cause in the journal; windows sidecar logs to a size-rotated `%LOCALAPPDATA%\aria.fm\logs` file (they previously went nowhere); the Connect device, MPRIS identity, and in-app copy now read "aria.fm" instead of "Aria"
 - **0.5.5** — security hardening + verified updates: the self-updater verifies every downloaded artifact against an offline minisign key (public key published in-repo) and only accepts https download URLs pointing at the project's own release assets; the Electron shell fails closed unless it owns the sidecar on port 34115 — a port-squatter's page can never render in the trusted window — and takes a single-instance lock so a second launch focuses the first; the Go server rejects cross-origin requests to `/api` and `/ws`; the image proxy refuses host-less redirects and GraphQL vars are JSON-encoded rather than string-built; playlist descriptions decode entities via `DOMParser` instead of `innerHTML`; an auth refresh race that could revoke the grant is fixed; liked-songs stops duplicating rows on scroll; release artifacts renamed `aria-*` → `aria-fm-*`; TypeScript 7.0 + dep bumps. The tag was re-cut in place: the first 0.5.5 build shipped without `shell-guard.js` in the asar and hung before opening a window (AUR `0.5.5-2`)
 - **0.5.6** — supply-chain + startup hardening, and an instant hero: the librespot loader no longer walks the filesystem for a sibling dev checkout — it loads only the pinned embedded cdylib (or an explicit `ARIA_LIBRESPOT_FFI` override), after a stale AVX-512 dev build silently shadowed the shipped lib and SIGILL'd startup on a non-AVX-512 CPU; that incident also bought three ISA gates (librespot-ffi pins a baseline rustup toolchain and refuses to publish artifacts with AVX-512 instructions, and aria's fetch script refuses to embed them) plus a packaged-asar completeness check in CI; main-process crashes now log to `logs/crash.log` and exit instead of hanging invisibly under Wayland; detail-page heroes paint an album-palette ambient gradient at +0ms (pre-warmed with the image prefetch) so the photo crossfades over a stable color floor instead of popping from dark
+- **0.5.7** — macOS beta (Intel): darwin graduates from override-only dev platform to a shipped build — the librespot dylib rides the same go:embed+extract path as linux (extraction by our own process carries no quarantine xattr, so dlopen never trips Gatekeeper library validation), audio runs on CoreAudio via oto, credentials land in the macOS Keychain, and the shell gets a real mac app menu (About panel says Cmdly/MIT/aria.fm, Cmd-Q and clipboard accelerators work), traffic-light headroom above the wordmark, and dock-reopen that reconnects to the live sidecar instead of a dead window; mpris is honestly stubbed on darwin (no session D-Bus) pending `MPNowPlayingInfoCenter`; CI now cross-compile-gates darwin amd64+arm64 (and cargo-checks both apple targets in librespot-ffi) on every push, and a scripted VM smoke gate (`scripts/vm-mac-test.sh`) covers loader/FFI/boot/audio/packaging per release; the dmg is unsigned (Settings → Privacy & Security → "Open Anyway") and x86_64 — native on Intel, Rosetta 2 on Apple Silicon, arm64-native deferred until real-hardware validation; also: right-clicking the playback-bar title tracks the context menu correctly, and the dev sidecar spawns from the repo root
 
-Deferred to post-v0: AppImage self-update (release-asset match + `$APPIMAGE` swap), the macOS Electron build + signing, macOS `MPNowPlayingInfoCenter` + Windows SMTC now-playing, show / episode detail pages, and real-time library search.
+Deferred to post-v0: AppImage self-update (release-asset match + `$APPIMAGE` swap), macOS signing/notarization + a native arm64 build, macOS `MPNowPlayingInfoCenter` + Windows SMTC now-playing, show / episode detail pages, and real-time library search.
 
 ## Privacy
 
