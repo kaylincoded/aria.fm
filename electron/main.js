@@ -108,6 +108,11 @@ function startServer() {
     stdio: ['ignore', 'inherit', 'inherit'],
     // Inherit env so the server can read its own configuration.
     env: process.env,
+    // Dev (non -tags production) servers resolve frontend/dist relative to
+    // their working directory; `npm start` runs with cwd=electron/, so pin
+    // the sidecar to the repo root or the UI 404s (aria.fm-0df). Packaged
+    // builds embed the frontend and don't care about cwd.
+    cwd: app.isPackaged ? undefined : path.resolve(__dirname, '..'),
     // Don't pop a console window on Windows. Release sidecars are built with
     // -H windowsgui (no console subsystem), but a dev `go build` is a console
     // binary — this keeps that case windowless too.
