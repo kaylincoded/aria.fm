@@ -146,6 +146,9 @@ release:
 # latest release tag from the API and stamps the new version into the HTML.
 trigger:site:
   stage: release
+  # The release + its assets are already published by the time this runs; a
+  # website-redeploy hiccup shouldn't paint the whole release pipeline red.
+  allow_failure: true
   rules:
     - if: "$CI_COMMIT_TAG"
   needs:
