@@ -152,7 +152,7 @@ trigger:site:
     - job: release
       artifacts: false
   trigger:
-    project: cmdly/aria.fm-site
+    project: cmdly/aria-fm-site
     branch: main
 
 # ---------------------------------------------------------------------------
