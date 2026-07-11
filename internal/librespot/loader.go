@@ -11,20 +11,24 @@
 //	loader_dlopen_windows.go — LoadLibraryEx handle for purego (windows)
 //	loader_linux.go          — Locate(): override, else extract the cdylib
 //	                           embedded into the binary at build time
+//	loader_darwin.go         — Locate(): same embed+extract shape as linux
+//	                           (aria.fm-tkl)
 //	loader_windows.go        — Locate(): override, else .dll next to the
 //	                           executable (no embed yet)
-//	loader_other.go          — Locate(): override only (darwin etc.)
+//	loader_other.go          — Locate(): override only (everything else)
 //	bindings.go              — purego.RegisterLibFunc declarations of the ABI
 //	session.go               — the Go-facing API (Init, RegisterEventHandler)
 //
-// On linux the cdylib is go:embed'd into the binary so a release ships
-// as a single self-contained file. The only way to load anything else is
-// the explicit ARIA_LIBRESPOT_FFI override — an implicit dev-tree search
-// used to exist and silently shadowed the shipped lib from any source
-// checkout (aria.fm-aib). Because go:embed is a compile-time dependency,
-// a linux build requires internal/librespot/embedded/librespot_ffi.so to
-// be staged first — the Taskfile build/test tasks fetch the pinned
-// artifact automatically (scripts/fetch-librespot-ffi.sh).
+// On linux and darwin the cdylib is go:embed'd into the binary so a
+// release ships as a single self-contained file. The only way to load
+// anything else is the explicit ARIA_LIBRESPOT_FFI override — an
+// implicit dev-tree search used to exist and silently shadowed the
+// shipped lib from any source checkout (aria.fm-aib). Because go:embed
+// is a compile-time dependency, those builds require the platform
+// artifact in internal/librespot/embedded/ (librespot_ffi.so /
+// librespot_ffi.dylib) to be staged first — the Taskfile build/test
+// tasks fetch the pinned artifact automatically
+// (scripts/fetch-librespot-ffi.sh).
 package librespot
 
 import (
@@ -85,4 +89,3 @@ func libFileName() (string, error) {
 		return "", fmt.Errorf("%w: GOOS=%s", ErrUnsupportedPlatform, runtime.GOOS)
 	}
 }
-
