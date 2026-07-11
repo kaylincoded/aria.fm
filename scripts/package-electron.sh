@@ -39,8 +39,11 @@ rm -rf internal/webui/dist
 cp -r frontend/dist internal/webui/dist
 
 echo "==> fetch librespot-ffi cdylib (pinned in librespot-ffi.version)"
-FETCH_TARGET="linux"
-if [ "$PLATFORM" = "win" ]; then FETCH_TARGET="windows"; fi
+case "$PLATFORM" in
+  win) FETCH_TARGET="windows" ;;
+  mac) FETCH_TARGET="darwin" ;;
+  *)   FETCH_TARGET="linux" ;;
+esac
 scripts/fetch-librespot-ffi.sh "$FETCH_TARGET"
 
 echo "==> go build sidecar (-tags production, embedded cdylib+frontend, version=${VERSION})"
@@ -68,12 +71,21 @@ EB_VERSION="${VERSION#v}"
 ( cd electron && npm install && npx electron-builder "$EB_FLAG" --config.extraMetadata.version="$EB_VERSION" )
 
 # Refuse to publish an asar that is missing runtime modules (aria.fm-14z).
-# mac has no unpacked dir on this runner (target not built here).
-if [ "$PLATFORM" != "mac" ]; then
-  UNPACKED="linux-unpacked"
-  if [ "$PLATFORM" = "win" ]; then UNPACKED="win-unpacked"; fi
-  scripts/check-asar.sh "dist/electron/${UNPACKED}/resources/app.asar"
-fi
+# electron-builder lays mac out as a .app bundle under dist/electron/mac/
+# (asar under Contents/Resources), not a *-unpacked dir — same gate on every
+# platform, no mac skip (aria.fm-tkl). No arch is pinned, so electron-builder
+# targets the host arch and suffixes the output dir for anything non-x64
+# (dist/electron/mac-arm64/ on Apple Silicon) — derive the dir from the host
+# so the gate checks the bundle that was actually built.
+case "$PLATFORM" in
+  mac)
+    MAC_OUT="mac"
+    if [ "$(uname -m)" = "arm64" ]; then MAC_OUT="mac-arm64"; fi
+    ASAR="dist/electron/${MAC_OUT}/aria.fm.app/Contents/Resources/app.asar" ;;
+  win) ASAR="dist/electron/win-unpacked/resources/app.asar" ;;
+  *)   ASAR="dist/electron/linux-unpacked/resources/app.asar" ;;
+esac
+scripts/check-asar.sh "$ASAR"
 
 # For Linux, also stage the AUR/self-host tarball the release flow expects.
 # Keep the asset name (aria-fm-<ver>-linux-x86_64.tar.gz) stable so scripts/

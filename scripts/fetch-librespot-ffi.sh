@@ -4,7 +4,7 @@
 # (gitlab.com/cmdly/librespot-ffi) and publishes cdylibs to its generic
 # package registry; the version is pinned in librespot-ffi.version.
 #
-# Usage: scripts/fetch-librespot-ffi.sh [linux|windows]   (default: linux)
+# Usage: scripts/fetch-librespot-ffi.sh [linux|windows|darwin]   (default: linux)
 #   linux   — liblibrespot_ffi.so -> internal/librespot/embedded/librespot_ffi.so,
 #             a compile-time go:embed dependency for every linux build
 #             (internal/librespot/loader_linux.go), so this runs before
@@ -12,6 +12,12 @@
 #   windows — librespot_ffi.dll -> internal/librespot/embedded/librespot_ffi.dll,
 #             a runtime file (no go:embed on windows) that packaging ships
 #             next to aria-server.exe for the loader's exe-adjacent lookup.
+#   darwin  — liblibrespot_ffi.dylib -> internal/librespot/embedded/librespot_ffi.dylib,
+#             a compile-time go:embed dependency like linux
+#             (internal/librespot/loader_darwin.go). The registry does not
+#             publish darwin artifacts yet (aria.fm-tkl) — until librespot-ffi
+#             CI gains a mac lane, stage a VM-built dylib via LIBRESPOT_FFI_LIB;
+#             the fetch failure below prints that hint.
 #
 # Local FFI development: export LIBRESPOT_FFI_LIB=/path/to/<artifact> to stage
 # a local build (e.g. from a checkout of the librespot-ffi repo) instead of
@@ -22,9 +28,10 @@ cd "$(dirname "$0")/.."
 
 TARGET="${1:-${TARGET_GOOS:-linux}}"
 case "$TARGET" in
-  linux)   ARTIFACT="liblibrespot_ffi.so"; DEST="internal/librespot/embedded/librespot_ffi.so" ;;
-  windows) ARTIFACT="librespot_ffi.dll";  DEST="internal/librespot/embedded/librespot_ffi.dll" ;;
-  *) echo "unsupported target: ${TARGET} (want linux|windows)" >&2; exit 2 ;;
+  linux)   ARTIFACT="liblibrespot_ffi.so";     DEST="internal/librespot/embedded/librespot_ffi.so" ;;
+  windows) ARTIFACT="librespot_ffi.dll";       DEST="internal/librespot/embedded/librespot_ffi.dll" ;;
+  darwin)  ARTIFACT="liblibrespot_ffi.dylib";  DEST="internal/librespot/embedded/librespot_ffi.dylib" ;;
+  *) echo "unsupported target: ${TARGET} (want linux|windows|darwin)" >&2; exit 2 ;;
 esac
 mkdir -p "$(dirname "$DEST")"
 
@@ -36,12 +43,28 @@ mkdir -p "$(dirname "$DEST")"
 # the same gate before publishing; this is the embed-side backstop, and the
 # only gate for LIBRESPOT_FFI_LIB local staging.
 check_isa() {
-  if ! command -v objdump >/dev/null; then
-    echo "==> WARNING: objdump not found — skipping ISA check on $1" >&2
-    return 0
+  # binutils objdump only parses ELF — a Mach-O dylib needs llvm-objdump, or
+  # otool when this runs on macOS itself (LIBRESPOT_FFI_LIB staging in the
+  # test VM). Either disassembler feeds the same zmm grep (aria.fm-783).
+  local -a disasm
+  if [ "$TARGET" = "darwin" ]; then
+    if command -v llvm-objdump >/dev/null; then
+      disasm=(llvm-objdump -d)
+    elif command -v otool >/dev/null; then
+      disasm=(otool -tv)
+    else
+      echo "==> WARNING: llvm-objdump/otool not found — skipping ISA check on $1" >&2
+      return 0
+    fi
+  else
+    if ! command -v objdump >/dev/null; then
+      echo "==> WARNING: objdump not found — skipping ISA check on $1" >&2
+      return 0
+    fi
+    disasm=(objdump -d)
   fi
   local count
-  count="$(objdump -d "$1" | grep -c 'zmm' || true)"
+  count="$("${disasm[@]}" "$1" | grep -c 'zmm' || true)"
   if [ "$count" -ne 0 ]; then
     echo "error: $1 contains ${count} AVX-512 (zmm) instructions — refusing to stage (aria.fm-783)" >&2
     echo "       rebuild with a baseline-std toolchain (librespot-ffi/rust-toolchain.toml + rustup)" >&2

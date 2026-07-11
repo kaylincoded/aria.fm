@@ -5,7 +5,11 @@ tasks:
     desc: Run in development mode (disk-served frontend + Electron shell)
     cmds:
       - task: frontend:build
+      # Stage the host-OS artifact: loader_linux.go/loader_darwin.go go:embed
+      # their cdylib, so a linux-only default breaks compile on other hosts
+      # (aria.fm-tkl).
       - task: librespot:stage
+        vars: { TARGET: "{{OS}}" }
       - go build -o build/bin/aria-server ./cmd/aria-server
       - cd electron && npm start
 
@@ -15,7 +19,7 @@ tasks:
       - task: "{{OS}}:build"
 
   librespot:stage:
-    desc: Fetch the pinned librespot-ffi cdylib (linux embed dir, or windows dll)
+    desc: Fetch the pinned librespot-ffi cdylib (linux/darwin embed dir, or windows dll)
     cmds:
       # bash-prefixed so go-task can run the script on Windows hosts too
       # (CreateProcess cannot launch shebang files; needs Git Bash) —
@@ -33,6 +37,8 @@ tasks:
     desc: Build for macOS
     cmds:
       - task: frontend:build
+      - task: librespot:stage
+        vars: { TARGET: darwin }
       - GOOS=darwin go build -tags production -ldflags="-s -w" -o build/bin/aria-server ./cmd/aria-server
 
   windows:build:
@@ -49,7 +55,9 @@ tasks:
   test:
     desc: Run Go tests
     cmds:
+      # Host-OS artifact, same as dev — go test compiles the go:embed loaders.
       - task: librespot:stage
+        vars: { TARGET: "{{OS}}" }
       - go test ./...
 
   lint:

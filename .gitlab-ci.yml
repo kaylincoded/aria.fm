@@ -1,9 +1,10 @@
 # aria.fm CI — Linux + Windows (macOS packaging deferred).
 #
 #   check    on every push/MR: fetch the prebuilt librespot-ffi cdylib,
-#            frontend typecheck/build, go test. No Rust toolchain — the
-#            cdylib is built once in its own repo (gitlab.com/cmdly/
-#            librespot-ffi) and fetched here (see scripts/fetch-librespot-ffi.sh).
+#            frontend typecheck/build, go test, darwin cross-compile gates,
+#            electron shell tests. No Rust toolchain — the cdylib is built
+#            once in its own repo (gitlab.com/cmdly/librespot-ffi) and
+#            fetched here (see scripts/fetch-librespot-ffi.sh).
 #   build    on a tag: package Linux (tarball + AppImage) and the Windows
 #            NSIS installer, uploading each to the generic package registry.
 #   release  on a tag: create a GitLab release whose asset links point at
@@ -50,6 +51,21 @@ check:
     # Full `go vet ./...` is skipped: it flags long-accepted warnings
     # (godbus Seek signature, FFI unsafe.Pointer) that aren't bugs.
     - go test ./...
+    # darwin compile gates (aria.fm-tkl): purego is cgo-free, so both mac
+    # arches cross-compile from this linux runner — the only merge-time
+    # darwin protection until a mac runner exists. loader_darwin.go go:embeds
+    # the dylib; an empty placeholder satisfies the embed (the loader
+    # hard-errors on empty bytes at runtime, never at compile time).
+    # -tags production also go:embeds the frontend (internal/webui/dist),
+    # which is gitignored — stage it from the frontend build above, the
+    # same copy package-electron.sh does.
+    - rm -rf internal/webui/dist && cp -r frontend/dist internal/webui/dist
+    - touch internal/librespot/embedded/librespot_ffi.dylib
+    - GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -tags production ./...
+    - GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -tags production ./...
+    # Electron shell tests (node --test, cross-platform shell-guard) —
+    # previously only run locally (aria.fm-tkl).
+    - (cd electron && npm ci && npm test)
 
 # build packages AND uploads to the generic package registry — the
 # toolchain image has curl, the minimal release-cli image doesn't.
