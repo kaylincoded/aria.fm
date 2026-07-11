@@ -27,10 +27,22 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TARGET="${1:-${TARGET_GOOS:-linux}}"
+# darwin takes a second arg (arm64|x86_64): a universal mac build lipo's one
+# sidecar per arch, each go:embed'ing its own-arch cdylib, so the registry must
+# publish liblibrespot_ffi-darwin-{arm64,x86_64}.dylib. When staging a local /
+# VM-built dylib via LIBRESPOT_FFI_LIB the arch is irrelevant (single file).
+ARCH="${2:-}"
 case "$TARGET" in
   linux)   ARTIFACT="liblibrespot_ffi.so";     DEST="internal/librespot/embedded/librespot_ffi.so" ;;
   windows) ARTIFACT="librespot_ffi.dll";       DEST="internal/librespot/embedded/librespot_ffi.dll" ;;
-  darwin)  ARTIFACT="liblibrespot_ffi.dylib";  DEST="internal/librespot/embedded/librespot_ffi.dylib" ;;
+  darwin)
+    DEST="internal/librespot/embedded/librespot_ffi.dylib"
+    case "$ARCH" in
+      arm64)  ARTIFACT="liblibrespot_ffi-darwin-arm64.dylib" ;;
+      x86_64) ARTIFACT="liblibrespot_ffi-darwin-x86_64.dylib" ;;
+      "")     ARTIFACT="" ;;  # only valid when staging via LIBRESPOT_FFI_LIB
+      *) echo "unsupported darwin arch: ${ARCH} (want arm64|x86_64)" >&2; exit 2 ;;
+    esac ;;
   *) echo "unsupported target: ${TARGET} (want linux|windows|darwin)" >&2; exit 2 ;;
 esac
 mkdir -p "$(dirname "$DEST")"
@@ -85,6 +97,11 @@ if [ -n "$SRC" ]; then
   exit 0
 fi
 
+if [ -z "$ARTIFACT" ]; then
+  echo "error: darwin registry fetch needs an arch — 'fetch-librespot-ffi.sh darwin arm64|x86_64'," >&2
+  echo "       or stage a local dylib with LIBRESPOT_FFI_LIB=/path/to/liblibrespot_ffi.dylib" >&2
+  exit 2
+fi
 VER="$(tr -d '[:space:]' < librespot-ffi.version)"
 URL="https://gitlab.com/api/v4/projects/cmdly%2Flibrespot-ffi/packages/generic/librespot-ffi/${VER}/${ARTIFACT}"
 echo "==> fetching librespot-ffi ${VER}"

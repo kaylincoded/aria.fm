@@ -53,8 +53,15 @@
     },
     "mac": {
       "target": [
-        "dmg"
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "universal"
+          ]
+        }
       ],
+      "artifactName": "aria-fm-v${version}-mac-${arch}.dmg",
       "category": "public.app-category.music",
       "extraResources": [
         {

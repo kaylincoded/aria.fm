@@ -113,6 +113,8 @@ release:
     - TARBALL="aria-fm-${CI_COMMIT_TAG}-linux-x86_64.tar.gz"
     - APPIMAGE="aria.fm-${CI_COMMIT_TAG#v}.AppImage"
     - WIN="aria-fm-setup-${CI_COMMIT_TAG}.exe"
+    - ARM_DMG="aria-fm-${CI_COMMIT_TAG}-mac-arm64.dmg"
+    - UNI_DMG="aria-fm-${CI_COMMIT_TAG}-mac-universal.dmg"
     # filepath gives each link a /-/releases/<tag>/downloads/<name> permanent
     # URL — the shape the self-updater's validateAssetURL accepts (it pins the
     # /cmdly/aria.fm/ path prefix and rejects the raw api/v4 registry URL).
@@ -122,9 +124,12 @@ release:
     # releases — aria.fm-site hardcodes them as its download links, so the
     # alias names are a published contract: renaming one breaks the site.
     #
-    # The macOS dmg is built and attached out-of-band (mac VM flow, not this
-    # pipeline). Whoever attaches it must add BOTH links: the versioned
-    # filepath and the /aria-fm-mac-x86_64.dmg alias the site links to.
+    # The two macOS dmgs (arm64 + universal) are built by the build:mac job on a
+    # hosted mac runner and uploaded to ${PKG}. This job only creates their links:
+    # build:mac is allow_failure and NOT a `needs`, so a mac hiccup never blocks
+    # the linux/win release — the links just resolve once build:mac uploads. Both
+    # the versioned filepath and the /aria-fm-mac-{arm64,universal}.dmg aliases the
+    # site links to are added here.
     #
     # Alias urls use the versioned direct-asset URL, not ${PKG}: GitLab
     # rejects two links on one release sharing the same url ("Url has
@@ -140,7 +145,11 @@ release:
         --assets-link "{\"name\":\"${WIN}\",\"url\":\"${PKG}/${WIN}\",\"filepath\":\"/${WIN}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"tarball (latest alias)\",\"url\":\"${DIRECT}/${TARBALL}\",\"filepath\":\"/aria-fm-linux-x86_64.tar.gz\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"AppImage (latest alias)\",\"url\":\"${DIRECT}/${APPIMAGE}\",\"filepath\":\"/aria.fm-x86_64.AppImage\",\"link_type\":\"other\"}" \
-        --assets-link "{\"name\":\"Windows installer (latest alias)\",\"url\":\"${DIRECT}/${WIN}\",\"filepath\":\"/aria-fm-setup.exe\",\"link_type\":\"other\"}"
+        --assets-link "{\"name\":\"Windows installer (latest alias)\",\"url\":\"${DIRECT}/${WIN}\",\"filepath\":\"/aria-fm-setup.exe\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"${ARM_DMG}\",\"url\":\"${PKG}/${ARM_DMG}\",\"filepath\":\"/${ARM_DMG}\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"${UNI_DMG}\",\"url\":\"${PKG}/${UNI_DMG}\",\"filepath\":\"/${UNI_DMG}\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"macOS arm64 dmg (latest alias)\",\"url\":\"${DIRECT}/${ARM_DMG}\",\"filepath\":\"/aria-fm-mac-arm64.dmg\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"macOS universal dmg (latest alias)\",\"url\":\"${DIRECT}/${UNI_DMG}\",\"filepath\":\"/aria-fm-mac-universal.dmg\",\"link_type\":\"other\"}"
 
 # After the release exists, rebuild the website: its pages job re-reads the
 # latest release tag from the API and stamps the new version into the HTML.
@@ -189,3 +198,41 @@ build:windows:
     - WIN="aria-fm-setup-${CI_COMMIT_TAG}.exe"
     - mv "dist/electron/aria.fm Setup ${CI_COMMIT_TAG#v}.exe" "dist/electron/${WIN}"
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "dist/electron/${WIN}" "${PKG}/${WIN}"
+
+# ---------------------------------------------------------------------------
+# macOS dmg build + upload — hosted (SaaS) Apple-silicon runner.
+#
+# Builds the native arm64 dmg AND a Universal dmg (Intel + Apple Silicon) via
+# package-electron.sh, then uploads both beside the linux/win assets. The
+# release job creates the mac download links unconditionally, so this job is
+# allow_failure and is NOT a `needs` of release: a mac-runner flake (these are
+# beta) never blocks the linux/win release — the mac links just 404 until a
+# successful run fills them.
+#
+# PREREQUISITE — librespot-ffi must publish darwin cdylibs. The sidecar
+# go:embeds a per-arch liblibrespot_ffi-darwin-{arm64,x86_64}.dylib, which the
+# registry does not carry yet (aria.fm-tkl); until it does, this job fails at
+# the cdylib fetch. The hosted runners are Apple silicon, so the universal build
+# needs the x86_64 dylib cross-fetched too, not just the native arm64 one.
+# ---------------------------------------------------------------------------
+build:mac:
+  stage: build
+  tags:
+    - saas-macos-medium-m1
+  image: macos-26-xcode-26
+  allow_failure: true
+  rules:
+    - if: "$CI_COMMIT_TAG"
+  before_script:
+    # The image ships Xcode (clang, lipo, otool) + Homebrew, but not Go or Bun.
+    - export HOMEBREW_NO_AUTO_UPDATE=1
+    - brew install go
+    - curl -fsSL https://bun.sh/install | bash
+  script:
+    - export PATH="$HOME/.bun/bin:$PATH"
+    - ./scripts/package-electron.sh "$CI_COMMIT_TAG" mac
+    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria-fm/${CI_COMMIT_TAG}"
+    - ARM_DMG="aria-fm-${CI_COMMIT_TAG}-mac-arm64.dmg"
+    - UNI_DMG="aria-fm-${CI_COMMIT_TAG}-mac-universal.dmg"
+    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "dist/electron/${ARM_DMG}" "${PKG}/${ARM_DMG}"
+    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "dist/electron/${UNI_DMG}" "${PKG}/${UNI_DMG}"

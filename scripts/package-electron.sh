@@ -38,6 +38,40 @@ echo "==> stage frontend into go:embed dir (internal/webui/dist)"
 rm -rf internal/webui/dist
 cp -r frontend/dist internal/webui/dist
 
+# macOS ships two dmgs — a native Apple-Silicon (arm64) build and a Universal
+# build that runs on Intel too (aria.fm-tkl). The sidecar is a native binary, so
+# "universal" means a lipo of an arm64 and an amd64 aria-server, each go:embed'ing
+# its own-arch librespot cdylib. We ship that single universal sidecar in BOTH
+# dmgs: it's identical across electron's x64/arm64 halves, so @electron/universal
+# keeps one copy instead of failing on a per-arch binary mismatch. Requires the
+# registry to publish liblibrespot_ffi-darwin-{arm64,x86_64}.dylib (or a local
+# single-arch build via LIBRESPOT_FFI_LIB for a non-universal VM smoke build).
+if [ "$PLATFORM" = "mac" ]; then
+  LDFLAGS="-s -w -X aria.fm/app.version=${VERSION}"
+  build_mac_sidecar() {  # <goarch> <darwin-arch> <out>
+    echo "==> fetch darwin cdylib ($2) + go build sidecar ($1)"
+    scripts/fetch-librespot-ffi.sh darwin "$2"
+    GOOS=darwin GOARCH="$1" go build -tags production -ldflags="${LDFLAGS}" -o "$3" ./cmd/aria-server
+  }
+  mkdir -p build/bin
+  build_mac_sidecar arm64 arm64  build/bin/aria-server-arm64
+  build_mac_sidecar amd64 x86_64 build/bin/aria-server-amd64
+  echo "==> lipo → universal aria-server"
+  lipo -create build/bin/aria-server-arm64 build/bin/aria-server-amd64 -output build/bin/aria-server
+  lipo -info build/bin/aria-server
+
+  echo "==> electron-builder (mac: arm64 + universal dmg)"
+  ( cd electron && npm install && npx electron-builder --mac --config.extraMetadata.version="${VERSION#v}" )
+
+  # asar completeness gate on BOTH produced app bundles (aria.fm-14z/-tkl).
+  scripts/check-asar.sh "dist/electron/mac-arm64/aria.fm.app/Contents/Resources/app.asar"
+  scripts/check-asar.sh "dist/electron/mac-universal/aria.fm.app/Contents/Resources/app.asar"
+
+  echo "==> done — dmgs under dist/electron/"
+  ls -la dist/electron/*.dmg 2>/dev/null || true
+  exit 0
+fi
+
 echo "==> fetch librespot-ffi cdylib (pinned in librespot-ffi.version)"
 case "$PLATFORM" in
   win) FETCH_TARGET="windows" ;;
