@@ -173,12 +173,17 @@ export function ArtistPage({
 
   if (!artist) {
     if (loading) {
+      // Mirror the loaded header (label / big name / sub-line) over the
+      // backdrop — NOT an opaque gray hero slab, which has no counterpart in
+      // the real layout and flashed as a grey block on cold navs (aria.fm-d7z).
       return (
         <div>
-          <div className="h-64 bg-secondary animate-pulse" />
+          <div className="px-6 pt-11 pb-5">
+            <div className="h-2.5 w-14 bg-secondary/50 rounded animate-pulse" />
+            <div className="h-11 w-64 bg-secondary/50 rounded animate-pulse mt-2" />
+            <div className="h-3 w-40 bg-secondary/40 rounded animate-pulse mt-3" />
+          </div>
           <div className="px-6 py-6">
-            <div className="h-3 w-32 bg-secondary/60 rounded animate-pulse mb-3" />
-            <div className="h-6 w-48 bg-secondary rounded animate-pulse mb-6" />
             <SkeletonRows count={5} />
           </div>
         </div>

@@ -1,4 +1,5 @@
 import type { Album, Artist } from "../types/spotify";
+import { warmPalette } from "./palette";
 
 // Cover-art access. Images are served by the Go image-proxy service (see
 // internal/imgproxy) from a same-origin route, backed by an on-disk cache
@@ -54,12 +55,22 @@ export function useTrackArt(url: string | undefined): string | undefined {
   return proxied(url);
 }
 
+// warmHero warms both the hero image bytes AND the ambient palette (keyed by
+// the same proxied url the backdrop derives its color field from). Pre-warming
+// the palette is what keeps the hero reveal fluid: without it the color only
+// extracts after the page mounts, so the shader blooms up from its default
+// slate a beat after the photo and text land.
+function warmHero(url: string | undefined): void {
+  warm(url);
+  idle(() => warmPalette(proxied(url)));
+}
+
 // prefetchAlbumCovers warms the variants AlbumPage hero (images[0]) and
 // AlbumCard grid (images[1]) will need on navigation. Spotify returns images
 // sorted largest → smallest.
 export function prefetchAlbumCovers(album: Album | undefined | null): void {
   if (!album?.images?.length) return;
-  warm(album.images[0]?.url);
+  warmHero(album.images[0]?.url);
   warm(album.images[1]?.url);
 }
 
@@ -69,5 +80,5 @@ export function prefetchArtistImages(
   artist: Artist | undefined | null,
 ): void {
   if (!artist?.images?.length) return;
-  warm(artist.images[0]?.url);
+  warmHero(artist.images[0]?.url);
 }

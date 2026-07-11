@@ -6,8 +6,23 @@ import {
   useState,
 } from "react";
 import { useTrackArt } from "../lib/imageCache";
-import { useAlbumPalette } from "../lib/palette";
+import { useAlbumPalette, type Palette, type RGB } from "../lib/palette";
 import { ShaderBackdrop } from "./ShaderBackdrop";
+
+// Instant album-colored fill painted behind the hero photo. The full-res photo
+// cold-loads in ~0.5s on first view, and it can't be reliably prefetched (most
+// artist links don't carry the hero URL), so without this the hero holds dark
+// until the image lands and then pops bright. The palette is pre-warmed (see
+// imageCache.warmHero) so this field is ready +0ms — the hero reads as ambient
+// color immediately and the photo crossfades in over it (aria.fm-d7z).
+function rgb([r, g, b]: RGB): string {
+  return `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)})`;
+}
+function paletteGradient(p: Palette): string {
+  // Accent glow up top (the least-scrimmed band), settling to the tinted-dark
+  // base at the bottom — mirrors the shader's mood and the scrim's direction.
+  return `radial-gradient(120% 100% at 50% 12%, ${rgb(p.b)} 0%, ${rgb(p.c)} 42%, ${rgb(p.a)} 100%)`;
+}
 
 // The faint full-page hero photo behind detail pages (ArtistPage, AlbumPage)
 // is NOT rendered per page. If each page drew its own, navigating between two
@@ -154,7 +169,21 @@ export function HeroBackdropLayer({ routeKey, visible, transition }: LayerProps)
         className="absolute top-0 left-0 right-0"
         style={{ height: "100vh" }}
       >
-        {/* Hero: the cover photo, prominent. */}
+        {/* Instant palette base: album-colored ambient light, ready +0ms from
+            the pre-warmed palette. It's a STABLE color floor — never faded —
+            so the photo fading in over it is a single opacity animation with
+            no mid-crossfade luminance dip. During load this is the whole hero
+            (no dark hold); once loaded it's the palette floor the semi-opaque
+            photo composites over (aria.fm-d7z). */}
+        {palette && (
+          <div
+            className="absolute inset-0"
+            style={{ opacity: PHOTO_OPACITY, background: paletteGradient(palette) }}
+          />
+        )}
+        {/* Hero: the cover photo, prominent. Promoted to its own compositor
+            layer (translateZ) so the opacity fade is GPU-composited and doesn't
+            repaint the full-viewport backdrop each frame while the shader runs. */}
         {src && PHOTO_OPACITY > 0 && (
           <img
             src={src}
@@ -163,12 +192,13 @@ export function HeroBackdropLayer({ routeKey, visible, transition }: LayerProps)
               shownSrcs.add(src);
               setLoaded(true);
             }}
-            className="w-full h-full object-cover transition-opacity duration-150 ease-out motion-reduce:transition-none"
+            className="w-full h-full object-cover transition-opacity duration-500 ease-out motion-reduce:transition-none"
             style={{
               objectPosition: "center 20%",
               opacity: loaded ? PHOTO_OPACITY : 0,
+              willChange: "opacity",
               filter: PHOTO_BLUR ? `blur(${PHOTO_BLUR}px)` : undefined,
-              transform: PHOTO_BLUR ? "scale(1.08)" : undefined,
+              transform: PHOTO_BLUR ? "scale(1.08)" : "translateZ(0)",
             }}
           />
         )}
