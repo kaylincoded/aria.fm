@@ -116,6 +116,15 @@ release:
     # filepath gives each link a /-/releases/<tag>/downloads/<name> permanent
     # URL — the shape the self-updater's validateAssetURL accepts (it pins the
     # /cmdly/aria.fm/ path prefix and rejects the raw api/v4 registry URL).
+    #
+    # Each artifact also gets a version-less alias filepath. Those make the
+    # /-/releases/permalink/latest/downloads/<alias> URLs stable across
+    # releases — aria.fm-site hardcodes them as its download links, so the
+    # alias names are a published contract: renaming one breaks the site.
+    #
+    # The macOS dmg is built and attached out-of-band (mac VM flow, not this
+    # pipeline). Whoever attaches it must add BOTH links: the versioned
+    # filepath and the /aria-fm-mac-x86_64.dmg alias the site links to.
     - |
       release-cli create \
         --name "aria.fm ${CI_COMMIT_TAG}" \
@@ -123,7 +132,23 @@ release:
         --description "Automated release ${CI_COMMIT_TAG}." \
         --assets-link "{\"name\":\"${TARBALL}\",\"url\":\"${PKG}/${TARBALL}\",\"filepath\":\"/${TARBALL}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"${APPIMAGE}\",\"url\":\"${PKG}/${APPIMAGE}\",\"filepath\":\"/${APPIMAGE}\",\"link_type\":\"other\"}" \
-        --assets-link "{\"name\":\"${WIN}\",\"url\":\"${PKG}/${WIN}\",\"filepath\":\"/${WIN}\",\"link_type\":\"other\"}"
+        --assets-link "{\"name\":\"${WIN}\",\"url\":\"${PKG}/${WIN}\",\"filepath\":\"/${WIN}\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"tarball (latest alias)\",\"url\":\"${PKG}/${TARBALL}\",\"filepath\":\"/aria-fm-linux-x86_64.tar.gz\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"AppImage (latest alias)\",\"url\":\"${PKG}/${APPIMAGE}\",\"filepath\":\"/aria.fm-x86_64.AppImage\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"Windows installer (latest alias)\",\"url\":\"${PKG}/${WIN}\",\"filepath\":\"/aria-fm-setup.exe\",\"link_type\":\"other\"}"
+
+# After the release exists, rebuild the website: its pages job re-reads the
+# latest release tag from the API and stamps the new version into the HTML.
+trigger:site:
+  stage: release
+  rules:
+    - if: "$CI_COMMIT_TAG"
+  needs:
+    - job: release
+      artifacts: false
+  trigger:
+    project: cmdly/aria.fm-site
+    branch: main
 
 # ---------------------------------------------------------------------------
 # Windows installer build + upload (feat/windows-compat).
