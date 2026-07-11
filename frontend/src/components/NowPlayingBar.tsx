@@ -21,6 +21,7 @@ import { hintAlbum, hintArtist } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
 import { buildAlbumMenu } from "../lib/menus/album";
 import { buildArtistMenu } from "../lib/menus/artist";
+import { buildTrackMenu } from "../lib/menus/track";
 import { useNav } from "../lib/nav";
 import { LikeButton } from "./LikeButton";
 import { useToast } from "./Toast";
@@ -210,6 +211,22 @@ export function NowPlayingBar({
               hintAlbum(track.album as Album);
               nav.navigate({ kind: "album", id: track.album.id });
             }}
+            onContextMenu={(e) =>
+              ctxMenu.open(e, () =>
+                buildTrackMenu(track, {
+                  navArtist: (id) => {
+                    const hit = track.artists.find((x) => x.id === id);
+                    if (hit) hintArtist(hit);
+                    nav.navigate({ kind: "artist", id });
+                  },
+                  navAlbum: (id) => {
+                    hintAlbum(track.album as Album);
+                    nav.navigate({ kind: "album", id });
+                  },
+                  toast: (msg, kind) => toast.push(msg, kind),
+                }),
+              )
+            }
             onMouseEnter={() => warmAlbum(track.album.id)}
             className="block max-w-full truncate text-left text-sm text-foreground hover:underline"
             title={`Go to album ${track.album.name}`}
