@@ -27,6 +27,11 @@ contextBridge.exposeInMainWorld('ariaShell', {
 if (process.platform === 'darwin') {
   const addDragStrip = () => {
     if (document.getElementById('aria-mac-drag')) return;
+    // Stamp the platform on the root so the frontend can gate styles (e.g.
+    // wordmark headroom under the inset traffic lights, aria.fm-air). Only
+    // the darwin Electron shell ever sets this; browser/linux/windows never
+    // get the attribute, so their styles are untouched.
+    document.documentElement.dataset.ariaShell = 'darwin';
     const strip = document.createElement('div');
     strip.id = 'aria-mac-drag';
     strip.style.cssText = [

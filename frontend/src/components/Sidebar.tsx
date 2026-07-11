@@ -32,7 +32,11 @@ export function Sidebar({
 }: Props) {
   return (
     <aside className="w-56 flex-shrink-0 bg-card border-r border-border flex flex-col">
-      <div className="px-4 py-4 border-b border-border">
+      {/* pt bump under [data-aria-shell=darwin]: the macOS shell's inset
+          traffic lights sit directly above — give the wordmark headroom
+          (aria.fm-air). The attribute is stamped by electron/preload.js on
+          darwin only, so linux/windows/browser keep py-4. */}
+      <div className="px-4 py-4 border-b border-border [[data-aria-shell=darwin]_&]:pt-10">
         {/* Wordmark is the ONE place Louis George Café is used (Standby
             identity, aria.fm-ahn); everything else is Creato via
             --font-sans. Deliberately no ornament here — no ambient motion. */}

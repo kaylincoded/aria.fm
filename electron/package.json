@@ -1,5 +1,6 @@
 {
   "name": "aria-shell",
+  "productName": "aria.fm",
   "version": "0.1.0",
   "private": true,
   "description": "Electron shell for the aria.fm Go app (migrated from Wails).",
@@ -15,7 +16,7 @@
   "build": {
     "appId": "fm.aria.desktop",
     "productName": "aria.fm",
-    "copyright": "Kaylin Aurora",
+    "copyright": "Cmdly — MIT License",
     "directories": {
       "output": "../dist/electron"
     },

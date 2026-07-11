@@ -9,7 +9,7 @@
 //
 // CommonJS module (no ESM) for broad Electron compatibility.
 
-const { app, BrowserWindow, ipcMain, Menu, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, dialog, shell } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -288,10 +288,66 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
-    // Drop Electron's auto-generated File/Edit/View/Window/Help menu — the old
-    // Wails app had no application menu, and on Linux it renders inside the
-    // window under the native frame. null removes it globally (all windows).
-    Menu.setApplicationMenu(null);
+    // macOS needs a real application menu: without one there are no Cmd-Q /
+    // clipboard accelerators and the app breaks basic mac conventions
+    // (aria.fm-tkl). Keep it minimal — app, Edit, Window; standard roles only.
+    if (process.platform === 'darwin') {
+      // About panel contents (aria.fm-air): project attribution, not the
+      // packager's identity. FOSS — no copyright line, just license + site.
+      app.setAboutPanelOptions({
+        applicationName: 'aria.fm',
+        applicationVersion: app.getVersion(),
+        version: '', // suppress the redundant "(build)" parenthetical
+        credits: 'https://aria.fm',
+        copyright: 'Cmdly — MIT License',
+      });
+      Menu.setApplicationMenu(
+        Menu.buildFromTemplate([
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about' },
+              {
+                label: 'aria.fm Website',
+                click: () => shell.openExternal('https://aria.fm'),
+              },
+              { type: 'separator' },
+              { role: 'hide' },
+              { role: 'hideOthers' },
+              { role: 'unhide' },
+              { type: 'separator' },
+              { role: 'quit' }, // Cmd-Q
+            ],
+          },
+          {
+            label: 'Edit',
+            submenu: [
+              { role: 'undo' },
+              { role: 'redo' },
+              { type: 'separator' },
+              { role: 'cut' },
+              { role: 'copy' },
+              { role: 'paste' },
+              { role: 'selectAll' },
+            ],
+          },
+          {
+            label: 'Window',
+            submenu: [
+              { role: 'minimize' },
+              { role: 'close' },
+              { type: 'separator' },
+              { role: 'front' },
+            ],
+          },
+        ]),
+      );
+    } else {
+      // Drop Electron's auto-generated File/Edit/View/Window/Help menu — the
+      // old Wails app had no application menu, and on Linux it renders inside
+      // the window under the native frame. null removes it globally.
+      Menu.setApplicationMenu(null);
+    }
 
     const spawnedOwnSidecar = startServer();
 
@@ -334,10 +390,17 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 // Quit when all windows are closed, except on macOS where apps typically stay
-// active until the user explicitly quits.
+// active until the user explicitly quits. On darwin the sidecar must stay up
+// too: 'activate' only recreates the window (it never restarts the server or
+// re-runs the decideLoad guard), so killing the server here would leave every
+// dock-reopened window connecting to a dead :34115 — and free the port for a
+// squatter to render in the trusted window (aria.fm-9d8 class, aria.fm-tkl).
+// The before-quit/quit handlers below still reap it on real exit.
 app.on('window-all-closed', () => {
-  stopServer();
-  if (process.platform !== 'darwin') app.quit();
+  if (process.platform !== 'darwin') {
+    stopServer();
+    app.quit();
+  }
 });
 
 // Always reap the sidecar before the process exits.
