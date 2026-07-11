@@ -23,14 +23,15 @@ import (
 //go:embed embedded/librespot_ffi.so
 var embeddedLib []byte
 
-// Locate checks an optional on-disk dev-tree copy first (for local FFI
-// work), then falls back to extracting the embedded bytes — the normal
-// path now that the cdylib is fetched prebuilt and embedded rather than
-// built in-tree. For local FFI iteration, stage a build into the embed
-// dir via LIBRESPOT_FFI_SO (see scripts/fetch-librespot-ffi.sh).
+// Locate resolves the cdylib: the explicit ARIA_LIBRESPOT_FFI override
+// when set, otherwise the bytes embedded at build time. There is no
+// implicit dev-tree search — a sibling checkout must never shadow the
+// shipped lib (aria.fm-aib). For local FFI iteration, set the override
+// or restage the embed via LIBRESPOT_FFI_LIB (see
+// scripts/fetch-librespot-ffi.sh).
 func Locate() (string, error) {
-	if p, err := locateDevTree(); err == nil {
-		return p, nil
+	if p, ok, err := locateOverride(); ok {
+		return p, err
 	}
 	return extractEmbedded()
 }

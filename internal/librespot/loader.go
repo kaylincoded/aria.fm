@@ -5,32 +5,33 @@
 //
 // Responsibilities split across files:
 //
-//	loader.go                — shared helpers (platform lib name, dev-tree search)
+//	loader.go                — shared helpers (platform lib name, the
+//	                           ARIA_LIBRESPOT_FFI override)
 //	loader_dlopen_unix.go    — dlopen via purego.Dlopen (linux/darwin)
 //	loader_dlopen_windows.go — LoadLibraryEx handle for purego (windows)
-//	loader_linux.go          — Locate(): prefer the dev-tree .so, else extract the
-//	                           cdylib embedded into the binary at build time
-//	loader_windows.go        — Locate(): .dll next to the executable,
-//	                           else the dev tree (no embed yet)
-//	loader_other.go          — Locate(): dev-tree search only (darwin etc.)
+//	loader_linux.go          — Locate(): override, else extract the cdylib
+//	                           embedded into the binary at build time
+//	loader_windows.go        — Locate(): override, else .dll next to the
+//	                           executable (no embed yet)
+//	loader_other.go          — Locate(): override only (darwin etc.)
 //	bindings.go              — purego.RegisterLibFunc declarations of the ABI
 //	session.go               — the Go-facing API (Init, RegisterEventHandler)
 //
 // On linux the cdylib is go:embed'd into the binary so a release ships
-// as a single self-contained file; at runtime a freshly cargo-built
-// copy in librespot-ffi/target/release is preferred when present (so
-// `wails3 dev` picks up Rust changes without rebuilding the Go binary's
-// embed), falling back to the embedded bytes for installed releases.
-// Because go:embed is a compile-time dependency, a linux build requires
-// internal/librespot/embedded/librespot_ffi.so to be staged first — the
-// Taskfile build/test tasks copy it from target/release automatically.
+// as a single self-contained file. The only way to load anything else is
+// the explicit ARIA_LIBRESPOT_FFI override — an implicit dev-tree search
+// used to exist and silently shadowed the shipped lib from any source
+// checkout (aria.fm-aib). Because go:embed is a compile-time dependency,
+// a linux build requires internal/librespot/embedded/librespot_ffi.so to
+// be staged first — the Taskfile build/test tasks fetch the pinned
+// artifact automatically (scripts/fetch-librespot-ffi.sh).
 package librespot
 
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
-	"path/filepath"
 	"runtime"
 )
 
@@ -38,6 +39,33 @@ import (
 // lib<name>.{so,dylib} on linux/darwin, <name>.dll (no lib prefix) on
 // windows.
 const libBaseName = "librespot_ffi"
+
+// EnvLibOverride names the explicit runtime override for the cdylib path.
+// When set, Locate loads that exact file and nothing else — a set-but-
+// unreadable path is a hard error, never a silent fallback.
+//
+// This replaced an implicit cwd-upward search for a sibling
+// librespot-ffi/target/release build: a stale dev cdylib there silently
+// shadowed the shipped lib for anyone launching from a source tree, and
+// SIGILL'd on CPUs the dev artifact wasn't compiled for (aria.fm-aib).
+// Rust-side iteration either sets this variable or restages the embed
+// via `task librespot:stage` (LIBRESPOT_FFI_LIB).
+const EnvLibOverride = "ARIA_LIBRESPOT_FFI"
+
+// locateOverride resolves EnvLibOverride. ok reports whether the
+// variable was set; when it is, the returned path/error are final and
+// the caller must not fall back.
+func locateOverride() (path string, ok bool, err error) {
+	p := os.Getenv(EnvLibOverride)
+	if p == "" {
+		return "", false, nil
+	}
+	if _, err := os.Stat(p); err != nil {
+		return "", true, fmt.Errorf("librespot: %s: %w", EnvLibOverride, err)
+	}
+	log.Printf("librespot: using cdylib override %s=%s", EnvLibOverride, p)
+	return p, true, nil
+}
 
 // ErrUnsupportedPlatform is returned on any OS without a cdylib mapping.
 var ErrUnsupportedPlatform = errors.New("librespot: no cdylib support for this platform")
@@ -58,35 +86,3 @@ func libFileName() (string, error) {
 	}
 }
 
-// locateDevTree searches the dev tree for a freshly cargo-built cdylib:
-// walks up from the working directory to the repo root checking
-// librespot-ffi/target/release/<libname>. Returns the resolved path or
-// an error listing where it looked.
-func locateDevTree() (string, error) {
-	libName, err := libFileName()
-	if err != nil {
-		return "", err
-	}
-
-	cwd, err := os.Getwd()
-	if err != nil {
-		return "", fmt.Errorf("librespot: getwd: %w", err)
-	}
-
-	tried := []string{}
-	dir := cwd
-	for {
-		candidate := filepath.Join(dir, "librespot-ffi", "target", "release", libName)
-		tried = append(tried, candidate)
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate, nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
-
-	return "", fmt.Errorf("librespot: cdylib not found in dev tree. Searched: %v", tried)
-}
