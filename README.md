@@ -71,9 +71,8 @@ aria.fm/
 │       ├── pages/            Library / Search / Album / Artist / Playlist / Lyrics
 │       ├── lib/menus/        Per-entity context-menu builders
 │       └── components/       TrackRow, NowPlayingBar, ContextMenu, Sidebar, …
-├── electron/           # Electron shell — spawns aria-server, BrowserWindow,
-│                       # window-control IPC, electron-builder packaging
-└── main.go             # Legacy Wails3 entry — kept as a compiling fallback
+└── electron/           # Electron shell — spawns aria-server, BrowserWindow,
+                        # window-control IPC, electron-builder packaging
 ```
 
 ### Why a Rust FFI shim?
@@ -110,7 +109,7 @@ The active-device gate (`app.localActive`) decides which path a given action tak
 |--------------|-------------------------------------------------------------------|
 | Audio        | librespot 0.8, oto/v3, purego (cgo-free FFI)                      |
 | Core         | Go 1.26, Iris HTTP/WS server (`cmd/aria-server`)                  |
-| Shell        | Electron 33 (Chromium), electron-builder; `main.go` Wails3 kept as a fallback |
+| Shell        | Electron (Chromium), electron-builder                             |
 | Frontend     | React 18, TypeScript (tsgo / TS 7), Tailwind 4, Vite 6, Bun       |
 | System bus   | godbus/dbus/v5 (MPRIS — Linux)                                    |
 | Build        | `electron npm start` for dev, `scripts/package-electron.sh` for release; the frontend is `go:embed`'d into the sidecar and the librespot-ffi cdylib is fetched prebuilt from [its own repo](https://gitlab.com/cmdly/librespot-ffi) |

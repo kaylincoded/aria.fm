@@ -5,24 +5,22 @@
 ## Prerequisites
 
 - **Go** 1.26.3+
-- **Rust** toolchain (cargo) — to build the librespot FFI cdylib
 - **Bun** — frontend package manager / dev server (`frontend/`)
-- **Wails v3 CLI** — `wails3` (alpha)
-- **Linux system libs** — GTK4, WebKitGTK, libsoup dev packages (see `.gitlab-ci.yml` for the canonical trixie set)
+- **Node/npm** — Electron shell (`electron/`)
 - **PulseAudio** (or PipeWire-pulse) for audio output
 - A Spotify **Premium** account (Connect/playback requires Premium)
 
 ## First-time setup
 
 ```bash
-# 1. Build the Rust FFI cdylib
-cd librespot-ffi && cargo build --release && cd ..
+# 1. Fetch the pinned prebuilt librespot-ffi cdylib into the Go embed dir
+task librespot:stage     # scripts/fetch-librespot-ffi.sh → internal/librespot/embedded/
 
-# 2. Stage the cdylib into the Go embed dir
-task librespot:stage     # copies target/release/liblibrespot_ffi.so → internal/librespot/embedded/
-
-# 3. Install frontend deps
+# 2. Install frontend deps
 task frontend:install     # bun install (in frontend/)
+
+# 3. Install Electron shell deps
+cd electron && npm install && cd ..
 ```
 
 > The app degrades gracefully without the cdylib (librespot subsystem becomes `nil`) so the sign-in flow / UI can be iterated without the Rust build — but playback won't work.
@@ -30,16 +28,19 @@ task frontend:install     # bun install (in frontend/)
 ## Run (development)
 
 ```bash
-task dev          # wails3 dev — hot-reloads Go + frontend
+task dev          # frontend build + dev go build + Electron shell (spawns aria-server sidecar)
 # or, frontend only:
 task frontend:dev # bun run dev
+
+# A dev (non -tags production) aria-server serves frontend/dist from disk —
+# rebuild the frontend and restart the app to pick up UI changes.
 ```
 
 ## Build (production)
 
 ```bash
 task build        # current OS; dispatches to {OS}:build
-# linux:build = frontend:build → librespot:stage → go build -tags production -ldflags="-s -w" -o build/bin/aria .
+# linux:build = frontend:build → librespot:stage → go build -tags production -ldflags="-s -w" -o build/bin/aria-server ./cmd/aria-server
 ```
 
 ## Test & lint

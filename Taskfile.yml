@@ -2,9 +2,12 @@ version: "3"
 
 tasks:
   dev:
-    desc: Run in development mode (hot-reload Go + frontend)
+    desc: Run in development mode (disk-served frontend + Electron shell)
     cmds:
-      - wails3 dev
+      - task: frontend:build
+      - task: librespot:stage
+      - go build -o build/bin/aria-server ./cmd/aria-server
+      - cd electron && npm start
 
   build:
     desc: Build production binary for current OS
