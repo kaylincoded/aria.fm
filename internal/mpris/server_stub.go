@@ -1,12 +1,12 @@
-//go:build !linux && !darwin
+//go:build !linux
 
 package mpris
 
 import "errors"
 
 // Server is a no-op placeholder on platforms without a D-Bus session
-// bus; NewServer always errors and app startup degrades to
-// "mpris: disabled" (bead aria.fm-hj7).
+// bus (incl. darwin — bead aria.fm-tkl); NewServer always errors and
+// app startup degrades to "mpris: disabled" (bead aria.fm-hj7).
 type Server struct{}
 
 func NewServer(busSuffix, identity string, initial State, cbs Callbacks) (*Server, error) {

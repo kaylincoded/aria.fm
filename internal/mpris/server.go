@@ -1,6 +1,8 @@
-//go:build linux || darwin
+//go:build linux
 
 // D-Bus implementation of the MPRIS surface declared in types.go.
+// linux-only: macOS has no session D-Bus, so darwin compiles the stub
+// instead of a server that can never connect (bead aria.fm-tkl).
 package mpris
 
 import (
