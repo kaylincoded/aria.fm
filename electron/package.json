@@ -63,6 +63,7 @@
       ],
       "artifactName": "aria-fm-v${version}-mac-${arch}.dmg",
       "category": "public.app-category.music",
+      "x64ArchFiles": "**/aria-server",
       "extraResources": [
         {
           "from": "../build/bin/aria-server",
