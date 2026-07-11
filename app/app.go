@@ -47,11 +47,27 @@ const (
 	SessionDisconnected SessionLifecycle = "disconnected"
 )
 
-// connectDeviceName is the Spotify Connect device name — what other
-// Spotify clients show in their device picker, and what
-// resolveAriaDeviceID matches against /v1/me/player/devices. The two
-// uses must agree, hence the const.
-const connectDeviceName = "aria.fm"
+// connectDeviceBaseName is the product name shown in Spotify device pickers.
+const connectDeviceBaseName = "aria.fm"
+
+// connectDeviceName is the Spotify Connect device name this install registers —
+// what other Spotify clients show in their device picker, and what
+// resolveAriaDeviceID matches against /v1/me/player/devices (the two uses must
+// agree, hence one memoized source).
+//
+// It is qualified with the machine's hostname — "aria.fm (nova)" — because
+// librespot derives the Connect device id from the name, so two aria.fm
+// installs on the same account with the bare name "aria.fm" collapse into a
+// SINGLE Connect device: they show as one entry, and each instance's
+// resolveAriaDeviceID can latch onto the OTHER machine's id, so playing on the
+// laptop actually drives the desktop and the laptop stays silent. Per-host
+// names keep the devices distinct and each instance bound to its own.
+var connectDeviceName = sync.OnceValue(func() string {
+	if h, err := os.Hostname(); err == nil && h != "" {
+		return connectDeviceBaseName + " (" + h + ")"
+	}
+	return connectDeviceBaseName
+})
 
 // reconnectBackoff is the schedule (one entry per attempt). After the last
 // entry, sessionState transitions to disconnected and waits for a manual
@@ -620,7 +636,7 @@ func (a *App) startSessionAsync() {
 		a.scheduleReconnect()
 		return
 	}
-	if err := a.librespot.StartWithToken(connectDeviceName, token, a.cacheRoot, a.audioCacheLimit()); err != nil {
+	if err := a.librespot.StartWithToken(connectDeviceName(), token, a.cacheRoot, a.audioCacheLimit()); err != nil {
 		log.Printf("aria: startSession: %v", err)
 		if errors.Is(err, librespot.ErrAlreadyRunning) {
 			// A session is already live (e.g. SignIn called again while
@@ -1661,6 +1677,25 @@ func (a *App) pollPlayback() {
 		return
 	}
 
+	// Surface only playback that is actually on THIS machine. When aria can
+	// play locally (librespot present) but a different device is the active
+	// player — the user's other aria install, their phone, etc. — show
+	// nothing rather than presenting remote audio as if it were playing here:
+	// the now-playing bar would otherwise progress while the sound comes out
+	// of another device. Pressing play pulls playback here (aria becomes the
+	// active device and ps.Device.ID matches), and state flows through
+	// normally. Pure-controller builds with no local device (librespot
+	// unavailable) keep mirroring remote state — it's all they can do.
+	if a.librespot != nil {
+		a.mu.RLock()
+		ariaID := a.ariaDeviceID
+		a.mu.RUnlock()
+		if ariaID == "" || ps.Device.ID != ariaID {
+			a.blankPlayback()
+			return
+		}
+	}
+
 	if !a.stateChanged(ps) {
 		return
 	}
@@ -1715,6 +1750,27 @@ func (a *App) freezePlayback() {
 	a.pushMPRISState(&frozen)
 }
 
+// blankPlayback clears the now-playing UI when the active player is another
+// device (see pollPlayback). Emits an empty snapshot once — the frontend hides
+// the now-playing bar when there is no item — then dedups so remote playback
+// doesn't re-emit on every 2s poll. MPRIS is set to Stopped for the same reason
+// (media keys / lockscreen shouldn't show a track that's playing elsewhere).
+func (a *App) blankPlayback() {
+	a.mu.Lock()
+	if a.lastState == nil && a.lastTrackURI == "" && !a.playbackFrozen {
+		a.mu.Unlock()
+		return // already blank — nothing to clear
+	}
+	a.lastState = nil
+	a.lastTrackURI = ""
+	a.playbackFrozen = false
+	a.mu.Unlock()
+
+	log.Println("emitLoop: active device is remote — cleared now-playing")
+	a.emitEvent("playback:state", &types.PlaybackState{})
+	a.pushMPRISState(nil)
+}
+
 // refreshQueue fetches the live queue and emits queue:state. Silent on
 // the not-signed-in / no-active-device paths since those are normal idle
 // states, not errors.
@@ -1765,7 +1821,7 @@ func (a *App) resolveAriaDeviceID() {
 			continue
 		}
 		for _, d := range devices {
-			if d.Name == connectDeviceName {
+			if d.Name == connectDeviceName() {
 				a.mu.Lock()
 				a.ariaDeviceID = d.ID
 				a.mu.Unlock()
@@ -1774,7 +1830,7 @@ func (a *App) resolveAriaDeviceID() {
 			}
 		}
 	}
-	log.Printf("resolveAriaDeviceID: device %q not found after %d attempts", connectDeviceName, attempts)
+	log.Printf("resolveAriaDeviceID: device %q not found after %d attempts", connectDeviceName(), attempts)
 }
 
 // waitForDevice blocks until ariaDeviceID is cached or timeout elapses.
