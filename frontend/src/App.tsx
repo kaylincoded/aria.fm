@@ -341,6 +341,27 @@ function AppContent({
     (uri: string) => runQuiet(() => backend.AddToQueue(uri)),
     [runQuiet],
   );
+  // "Shuffle matches" on the Library filter: play an already-shuffled URI
+  // list as its own context (no offset — the first shuffled track opens).
+  const handlePlayUris = useCallback(
+    (uris: string[]) => {
+      markPending(uris[0]);
+      return runQuiet(() => backend.Play({ uris }));
+    },
+    [markPending, runQuiet],
+  );
+  // Library filter escape hatch: carry the query to the Search page. The
+  // nonce lets the same text be handed over twice in a row.
+  const [searchSeed, setSearchSeed] = useState<{ q: string; n: number } | null>(
+    null,
+  );
+  const handleSearchCatalog = useCallback(
+    (q: string) => {
+      setSearchSeed((s) => ({ q, n: (s?.n ?? 0) + 1 }));
+      nav.reset("search");
+    },
+    [nav],
+  );
 
   // Keyboard shortcuts. Reads latest playback / nav state via ref so the
   // listener doesn't need to re-bind on every progress tick or nav push.
@@ -607,6 +628,8 @@ function AppContent({
                       onTogglePlayback={handleTogglePlayback}
                       onAddToQueue={handleAddToQueue}
                       onShuffle={handleShuffleLibrary}
+                      onPlayUris={handlePlayUris}
+                      onSearchCatalog={handleSearchCatalog}
                     />
                   </div>
                   <div
@@ -616,6 +639,7 @@ function AppContent({
                   >
                     <SearchPage
                       visible={nav.current.kind === "search"}
+                      seed={searchSeed}
                       currentTrackUri={playback?.item?.uri}
                       isCurrentTrackPlaying={playback?.is_playing ?? false}
                       pendingPlayUri={pendingPlayUri}
@@ -678,8 +702,10 @@ function AppContent({
         onClose={() => setCommandOpen(false)}
         isPlaying={playback?.is_playing ?? false}
         onPlayTrack={handlePlayTrack}
+        onPlayLibraryTrack={handlePlayFromLibrary}
         onQueueTrack={handleAddToQueue}
         onNavigate={nav.navigate}
+        onSeeAllResults={handleSearchCatalog}
         onGoPrimary={nav.reset}
         onTogglePlayback={handleTogglePlayback}
         onShuffle={handleShuffleLibrary}

@@ -12,6 +12,7 @@ import { useContextMenu } from "../lib/contextMenu";
 import { warmAlbum, warmArtist } from "../lib/entityCache";
 import { hintAlbum, hintArtist } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
+import { Emph } from "../lib/libraryFilter";
 import { buildTrackMenu } from "../lib/menus/track";
 import { useNav } from "../lib/nav";
 import type { Album, Artist, Track } from "../types/spotify";
@@ -55,6 +56,10 @@ interface Props {
   // layout/paint for off-screen rows — cheap windowing without removing
   // them from the DOM (pagination, warming, scroll position all unaffected).
   lazyOffscreen?: boolean;
+  // Normalized (normQuery) Library-filter query. When set, the matched
+  // substring in title/artists/album renders emphasized by weight — never
+  // color (the rose stays reserved for playback intent, aria.fm-m9v.7.7).
+  highlight?: string;
 }
 
 // Placeholder size for off-screen rows under content-visibility. `auto`
@@ -108,6 +113,7 @@ function TrackRowImpl({
   onTogglePlayback,
   onAddToQueue,
   lazyOffscreen,
+  highlight,
 }: Props) {
   const nav = useNav();
   const ctxMenu = useContextMenu();
@@ -268,7 +274,9 @@ function TrackRowImpl({
       </div>
 
       <div className="min-w-0 flex-1">
-        <div className={`truncate text-sm ${titleColor}`}>{track.name}</div>
+        <div className={`truncate text-sm ${titleColor}`}>
+          <Emph text={track.name} q={highlight} />
+        </div>
         {!hideArtists && (
           // Full-strength muted-foreground (not /80) on the row's secondary
           // text: the /80 knockdown failed contrast over hero backdrops
@@ -282,7 +290,7 @@ function TrackRowImpl({
                   onMouseEnter={() => warmArtist(a.id)}
                   className="hover:text-foreground hover:underline transition"
                 >
-                  {a.name}
+                  <Emph text={a.name} q={highlight} muted />
                 </button>
               </span>
             ))}
@@ -297,7 +305,7 @@ function TrackRowImpl({
             onMouseEnter={() => warmAlbum(track.album.id)}
             className="hover:text-foreground hover:underline transition truncate text-left max-w-full"
           >
-            {track.album.name}
+            <Emph text={track.album.name} q={highlight} muted />
           </button>
         </div>
       )}
@@ -339,6 +347,7 @@ export const TrackRow = memo(TrackRowImpl, (a, b) => {
     a.onPlay === b.onPlay &&
     a.onTogglePlayback === b.onTogglePlayback &&
     a.onAddToQueue === b.onAddToQueue &&
-    a.lazyOffscreen === b.lazyOffscreen
+    a.lazyOffscreen === b.lazyOffscreen &&
+    a.highlight === b.highlight
   );
 });

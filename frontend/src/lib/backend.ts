@@ -11,6 +11,7 @@ import type {
   PlaylistTrack,
   Queue,
   RepeatState,
+  SavedTrack,
   SavedTracksPage,
   SearchKind,
   SearchResults,
@@ -159,6 +160,10 @@ export async function GetSavedTracks(
 // Whole-library loaders — the backend pages these concurrently (albums,
 // playlists) or walks the cursor (artists) and returns the full list in one
 // call, so the frontend no longer chains a page per bridge round-trip.
+export async function GetSavedTracksAll(): Promise<SavedTrack[]> {
+  return rpc<SavedTrack[]>("GetSavedTracksAll");
+}
+
 export async function GetMyPlaylistsAll(): Promise<Playlist[]> {
   return rpc<Playlist[]>("GetMyPlaylistsAll");
 }

@@ -11,7 +11,7 @@
 // context menu and the Library tabs.
 
 import * as backend from "./backend";
-import type { Album, Artist, Playlist } from "../types/spotify";
+import type { Album, Artist, Playlist, SavedTrack } from "../types/spotify";
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -163,6 +163,40 @@ export function ensureUserPlaylists(): void {
     })
     .finally(() => {
       playlistsInFlight = false;
+    });
+}
+
+// ---- whole-library saved tracks (Library filter) ----
+//
+// Unlike the caches above, this one is NOT warmed on Library mount — the
+// Songs list pages fine without it. It's fetched lazily on the first filter
+// keystroke (aria.fm-m9v.7.7): the filter needs the whole collection to
+// match against, not just the pages the list has streamed so far.
+
+let allTracks: SavedTrack[] = [];
+let allTracksLoaded = false;
+let allTracksInFlight = false;
+
+export function peekAllSavedTracks(): ListSnapshot<SavedTrack> {
+  return { items: allTracks, loaded: allTracksLoaded, total: allTracks.length };
+}
+
+export function ensureAllSavedTracks(): void {
+  if (allTracksLoaded || allTracksInFlight) return;
+  allTracksInFlight = true;
+  backend
+    .GetSavedTracksAll()
+    .then((all) => {
+      allTracks = all;
+      allTracksLoaded = true;
+      notify();
+    })
+    .catch(() => {
+      // leave !loaded so a later ensure retries; the filter falls back to
+      // the pages the list view already holds in the meantime
+    })
+    .finally(() => {
+      allTracksInFlight = false;
     });
 }
 

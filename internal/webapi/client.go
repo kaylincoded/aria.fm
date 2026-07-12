@@ -634,6 +634,31 @@ func (c *Client) GetSavedAlbumsAll(ctx context.Context) ([]types.Album, error) {
 	return append(out, rest...), nil
 }
 
+// GetSavedTracksAll returns the user's entire Liked Songs list in one call,
+// first page then remaining pages concurrently, assembled in order. Backs
+// the Library filter (aria.fm-m9v.7.7), which matches against the whole
+// collection locally instead of the 50-track pages the list view streams.
+func (c *Client) GetSavedTracksAll(ctx context.Context) ([]types.SavedTrack, error) {
+	first, err := c.GetSavedTracks(ctx, libraryPageSize, 0)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]types.SavedTrack, 0, first.Total)
+	out = append(out, first.Items...)
+	rest, err := collectPaged(ctx, libraryPageSize, first.Total, libraryPageSize,
+		func(ctx context.Context, off int) ([]types.SavedTrack, error) {
+			p, err := c.GetSavedTracks(ctx, libraryPageSize, off)
+			if err != nil {
+				return nil, err
+			}
+			return p.Items, nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	return append(out, rest...), nil
+}
+
 // GetMyPlaylistsAll returns the user's entire playlist list in one call,
 // first page then remaining pages concurrently, assembled in order.
 func (c *Client) GetMyPlaylistsAll(ctx context.Context) ([]types.Playlist, error) {

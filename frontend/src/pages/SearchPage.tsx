@@ -22,6 +22,10 @@ interface Props {
   // other tabs/detail routes are up (App toggles display), so we focus the
   // input on the visible -> true edge to make the tab type-ready immediately.
   visible?: boolean;
+  // Query handed over from elsewhere (the Library filter's "Search the
+  // catalog instead" escape hatch). The nonce distinguishes repeat hand-
+  // offs of the same text; on change the query is applied wholesale.
+  seed?: { q: string; n: number } | null;
   currentTrackUri?: string;
   isCurrentTrackPlaying?: boolean;
   pendingPlayUri?: string | null;
@@ -42,6 +46,7 @@ const PAGE_SIZE = 20;
 
 export function SearchPage({
   visible,
+  seed,
   currentTrackUri,
   isCurrentTrackPlaying,
   pendingPlayUri,
@@ -66,6 +71,12 @@ export function SearchPage({
     const raf = requestAnimationFrame(() => inputRef.current?.focus());
     return () => cancelAnimationFrame(raf);
   }, [visible]);
+
+  // Apply a handed-over query (Library filter escape hatch). Keyed on the
+  // nonce so handing over the same text twice still re-applies.
+  useEffect(() => {
+    if (seed) setQuery(seed.q);
+  }, [seed]);
 
   useEffect(() => {
     if (query.trim().length < 2) {

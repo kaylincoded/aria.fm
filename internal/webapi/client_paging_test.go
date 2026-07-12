@@ -176,6 +176,7 @@ func TestGetPlaylistTracksAll_Orders(t *testing.T) {
 // /v1/me/following endpoints for the whole-library *All loaders.
 type libraryRT struct {
 	albumTotal   int
+	trackTotal   int   // /v1/me/tracks collection size
 	artistPages  int   // number of /following pages before the cursor empties
 	followingHit int32 // count of /v1/me/following requests
 }
@@ -183,6 +184,10 @@ type libraryRT struct {
 func (rt *libraryRT) RoundTrip(r *http.Request) (*http.Response, error) {
 	q := r.URL.Query()
 	switch r.URL.Path {
+	case "/v1/me/tracks":
+		off, _ := strconv.Atoi(q.Get("offset"))
+		lim, _ := strconv.Atoi(q.Get("limit"))
+		return jsonResp(savedTracksPageJSON(off, lim, rt.trackTotal)), nil
 	case "/v1/me/albums":
 		off, _ := strconv.Atoi(q.Get("offset"))
 		lim, _ := strconv.Atoi(q.Get("limit"))
@@ -196,6 +201,22 @@ func (rt *libraryRT) RoundTrip(r *http.Request) (*http.Response, error) {
 	default:
 		return jsonResp(`{}`), nil
 	}
+}
+
+// savedTracksPageJSON wraps each track in the SavedTrack shape ({"track":…})
+// that /v1/me/tracks returns.
+func savedTracksPageJSON(off, lim, total int) string {
+	end := min(off+lim, total)
+	var b strings.Builder
+	b.WriteByte('[')
+	for i := off; i < end; i++ {
+		if i > off {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `{"added_at":"","track":{"id":"t%d","uri":"spotify:track:t%d","name":"n%d","duration_ms":1000}}`, i, i, i)
+	}
+	b.WriteByte(']')
+	return fmt.Sprintf(`{"total":%d,"items":%s}`, total, b.String())
 }
 
 func savedAlbumsPageJSON(off, lim, total int) string {
@@ -224,6 +245,23 @@ func followingPageJSON(page int, last bool) string {
 		`{"artists":{"total":99,"items":[{"id":"ar%d","name":"n%d"},{"id":"ar%d","name":"n%d"}],"cursors":{"after":%q}}}`,
 		a0, a0, a1, a1, after,
 	)
+}
+
+func TestGetSavedTracksAll_Orders(t *testing.T) {
+	rt := &libraryRT{trackTotal: 130}
+	c := newStubClient(rt)
+	got, err := c.GetSavedTracksAll(context.Background())
+	if err != nil {
+		t.Fatalf("GetSavedTracksAll: %v", err)
+	}
+	if len(got) != 130 {
+		t.Fatalf("len = %d, want 130", len(got))
+	}
+	for i, it := range got {
+		if want := fmt.Sprintf("t%d", i); it.Track.ID != want {
+			t.Fatalf("track[%d].ID = %q, want %q (pages assembled out of order?)", i, it.Track.ID, want)
+		}
+	}
 }
 
 func TestGetSavedAlbumsAll_OrdersAndUnwraps(t *testing.T) {

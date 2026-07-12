@@ -64,6 +64,9 @@ export function Sidebar({
           active={primary === "search"}
           disabled={!signedIn}
           onClick={() => onNavigate("search")}
+          // The sidebar teaches the chord (aria.fm-6ze P11): Search stays a
+          // destination, the caps advertise the palette's fast lane.
+          trailing={<PaletteKeys />}
         />
         <NavButton
           icon={<ListMusic size={16} />}
@@ -143,18 +146,39 @@ function sessionLabel(state: SessionLifecycle): string {
   }
 }
 
+// Hotkey caps in the Linear/Notion grammar: each key its own cap, "+"
+// between, modifier follows the host. Darwin detection uses the shell's own
+// stamp (electron/preload.js sets data-aria-shell=darwin) with a navigator
+// fallback for browser-served dev sessions on a Mac.
+function PaletteKeys() {
+  const isDarwin =
+    document.documentElement.dataset.ariaShell === "darwin" ||
+    /mac/i.test(navigator.platform);
+  const cap =
+    "rounded border border-border bg-muted px-1 text-[10px] font-mono text-muted-foreground/70";
+  return (
+    <span className="ml-auto flex items-center gap-1" aria-hidden>
+      <kbd className={cap}>{isDarwin ? "⌘" : "Ctrl"}</kbd>
+      <span className="text-[10px] text-muted-foreground/50">+</span>
+      <kbd className={cap}>K</kbd>
+    </span>
+  );
+}
+
 function NavButton({
   icon,
   label,
   active,
   disabled,
   onClick,
+  trailing,
 }: {
   icon: React.ReactNode;
   label: string;
   active: boolean;
   disabled?: boolean;
   onClick: () => void;
+  trailing?: React.ReactNode;
 }) {
   return (
     <button
@@ -168,6 +192,7 @@ function NavButton({
     >
       {icon}
       <span>{label}</span>
+      {trailing}
     </button>
   );
 }

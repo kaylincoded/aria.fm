@@ -1,5 +1,6 @@
 import { Disc3 } from "lucide-react";
 import { useTrackArt } from "../lib/imageCache";
+import { Emph } from "../lib/libraryFilter";
 import type { Album, Artist, Playlist } from "../types/spotify";
 
 // Shared grid + entity cards used by both Search results and the
@@ -18,10 +19,14 @@ export function AlbumCard({
   album,
   onClick,
   onContextMenu,
+  highlight,
 }: {
   album: Album;
   onClick: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
+  // Normalized Library-filter query; matched runs emphasize by weight
+  // (aria.fm-m9v.7.7 D4).
+  highlight?: string;
 }) {
   const cover = useTrackArt(album.images?.[0]?.url);
   const year = album.release_date?.slice(0, 4);
@@ -38,9 +43,15 @@ export function AlbumCard({
           <Disc3 size={28} className="text-muted-foreground/40" strokeWidth={1.25} />
         )}
       </div>
-      <div className="truncate text-sm mt-2 text-foreground">{album.name}</div>
+      <div className="truncate text-sm mt-2 text-foreground">
+        <Emph text={album.name} q={highlight} />
+      </div>
       <div className="truncate text-xs text-muted-foreground/80">
-        {album.artists?.map((a) => a.name).join(", ") || "—"}
+        <Emph
+          text={album.artists?.map((a) => a.name).join(", ") || "—"}
+          q={highlight}
+          muted
+        />
         {year ? ` · ${year}` : ""}
       </div>
     </button>
@@ -51,10 +62,12 @@ export function ArtistCard({
   artist,
   onClick,
   onContextMenu,
+  highlight,
 }: {
   artist: Artist;
   onClick: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
+  highlight?: string;
 }) {
   const cover = useTrackArt(artist.images?.[0]?.url);
   return (
@@ -68,7 +81,9 @@ export function ArtistCard({
           />
         )}
       </div>
-      <div className="truncate text-sm mt-2 text-center text-foreground">{artist.name}</div>
+      <div className="truncate text-sm mt-2 text-center text-foreground">
+        <Emph text={artist.name} q={highlight} />
+      </div>
       <div className="truncate text-xs text-center text-muted-foreground/80">Artist</div>
     </button>
   );
@@ -78,10 +93,12 @@ export function PlaylistCard({
   playlist,
   onClick,
   onContextMenu,
+  highlight,
 }: {
   playlist: Playlist;
   onClick: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
+  highlight?: string;
 }) {
   const cover = useTrackArt(playlist.images?.[0]?.url);
   return (
@@ -95,7 +112,9 @@ export function PlaylistCard({
           />
         )}
       </div>
-      <div className="truncate text-sm mt-2 text-foreground">{playlist.name}</div>
+      <div className="truncate text-sm mt-2 text-foreground">
+        <Emph text={playlist.name} q={highlight} />
+      </div>
       <div className="truncate text-xs text-muted-foreground/80">
         by {playlist.owner.display_name || playlist.owner.id}
       </div>

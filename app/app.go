@@ -1242,6 +1242,13 @@ func (a *App) GetSavedTracks(limit, offset int) (*types.SavedTracksPage, error) 
 	return a.api.GetSavedTracks(a.ctx, limit, offset)
 }
 
+// GetSavedTracksAll returns the user's entire Liked Songs list in one call,
+// fetched concurrently. Backs the Library filter, which matches against the
+// whole collection locally.
+func (a *App) GetSavedTracksAll() ([]types.SavedTrack, error) {
+	return a.api.GetSavedTracksAll(a.ctx)
+}
+
 // GetMyPlaylistsAll returns the user's entire playlist list in one call.
 // The backend fetches the pages concurrently rather than the frontend
 // chaining one page per bridge round-trip.
