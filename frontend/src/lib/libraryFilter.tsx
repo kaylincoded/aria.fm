@@ -5,11 +5,31 @@
 import type { Album, Artist, Playlist, SavedTrack } from "../types/spotify";
 
 // Lowercase + strip combining marks so "Beyoncé" matches "beyonce".
+// Precomposed Latin letters with NO canonical NFD decomposition — NFD
+// leaves them intact, so the combining-mark strip below never folds them.
+// Without this, "Lø Spirit" doesn't match a typed "lo spirit" (aria.fm-d6m).
+// Keys are lowercase (we toLowerCase first); multi-char values (ß→ss) are
+// fine for matching, and Emph's index math already tolerates length drift.
+const LATIN_FOLD: Record<string, string> = {
+  ø: "o",
+  đ: "d",
+  ð: "d",
+  ł: "l",
+  ħ: "h",
+  ŧ: "t",
+  ı: "i",
+  ß: "ss",
+  æ: "ae",
+  œ: "oe",
+  þ: "th",
+};
+
 export function normQuery(s: string): string {
   return s
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "");
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[øđðłħŧıßæœþ]/g, (c) => LATIN_FOLD[c] ?? c);
 }
 
 function has(hay: string | undefined, q: string): boolean {
