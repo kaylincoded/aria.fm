@@ -19,8 +19,10 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"log"
 	"net/http"
+	"os"
 	"reflect"
 	"strconv"
 	"time"
@@ -49,6 +51,21 @@ func main() {
 	// Must run before librespot.Open loads the cdylib — on windows it
 	// redirects the process std handles the Rust logger writes to.
 	setupLogging()
+
+	// Shell-lifetime watchdog (aria.fm-9zr). The Electron shell spawns us
+	// with a piped stdin and this env set; stdin EOF means the shell died —
+	// by ANY means, including SIGKILL, where no signal ever reaches us. The
+	// graceful shutdown path can hang in audioPlayer.Close (aria.fm-pak) and
+	// an orphan then holds :34115 forever, so exit hard: an abandoned
+	// sidecar has nothing worth flushing. Env-guarded so terminal-launched
+	// servers (interactive stdin, or </dev/null under nohup) are unaffected.
+	if os.Getenv("ARIA_SHELL_WATCHDOG") == "1" {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			log.Println("aria-server: shell stdin closed — exiting (watchdog)")
+			os.Exit(0)
+		}()
+	}
 
 	// --- Services: mirror main.go, minus the Wails app/window. ---
 	authMgr, err := auth.New(auth.Config{

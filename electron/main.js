@@ -112,9 +112,15 @@ function startServer() {
 
   console.log(`[aria-shell] Starting sidecar: ${SERVER_BIN}`);
   serverProcess = spawn(SERVER_BIN, [], {
-    stdio: ['ignore', 'inherit', 'inherit'],
-    // Inherit env so the server can read its own configuration.
-    env: process.env,
+    // stdin is a PIPE we deliberately hold and never write: the server's
+    // watchdog (aria.fm-9zr) reads it and force-exits on EOF, which the OS
+    // delivers when this shell dies by ANY means — including SIGKILL and
+    // Ctrl+C'd `task dev`, where the graceful quit handler below never runs
+    // and the sidecar would otherwise orphan and squat on :34115.
+    stdio: ['pipe', 'inherit', 'inherit'],
+    // Inherit env so the server can read its own configuration; the
+    // watchdog flag tells it our stdin pipe is a lifeline, not a terminal.
+    env: { ...process.env, ARIA_SHELL_WATCHDOG: '1' },
     // Dev (non -tags production) servers resolve frontend/dist relative to
     // their working directory; `npm start` runs with cwd=electron/, so pin
     // the sidecar to the repo root or the UI 404s (aria.fm-0df). Packaged
