@@ -124,6 +124,16 @@ body,
   opacity: 0.4;
   pointer-events: none;
 }
+/* Dissolve cmdk's inner sizer as a box so a position:sticky item (the
+   "See all results" exit row) is contained by the scrollable [cmdk-list]
+   itself and can pin flush to its bottom edge — inside the sizer it can
+   never reach the scrollport. Side effect: the sizer measures 0 tall, so
+   --cmdk-list-height reads 0; nothing here consumes that var. Items must
+   stay inside the sizer regardless — cmdk's keyboard navigation only sees
+   descendants of it. */
+[cmdk-list-sizer] {
+  display: contents;
+}
 
 body {
   font-family: var(--font-sans);

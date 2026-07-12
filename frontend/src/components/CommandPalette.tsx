@@ -106,6 +106,17 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResults | null>(null);
   const [loading, setLoading] = useState(false);
+  // Controlled cmdk selection. cmdk preserves the selected item by VALUE
+  // across re-renders, which breaks P8 when groups mount asynchronously: a
+  // fast typist can catch the instant where the exit row is the only item,
+  // cmdk selects it, and the library hits then mount ABOVE a selection that
+  // never re-evaluates — Enter would navigate instead of playing. We own the
+  // value and re-anchor it (below) when library hits arrive.
+  const [selValue, setSelValue] = useState("");
+  // True once the user has arrowed through the list for the current query —
+  // after that, re-anchoring would steal a selection they chose. Reset on
+  // query change and palette open.
+  const userNavRef = useRef(false);
   const reqIdRef = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
@@ -118,6 +129,8 @@ export function CommandPalette({
       setQuery("");
       setResults(null);
       setLoading(false);
+      setSelValue("");
+      userNavRef.current = false;
       ensureAllSavedTracks();
       ensureSavedAlbums();
       ensureFollowedArtists();
@@ -127,11 +140,38 @@ export function CommandPalette({
 
   // Re-render when a library cache lands so the pinned group appears/widens
   // without a keystroke.
-  const [, setLibTick] = useState(0);
+  const [libTick, setLibTick] = useState(0);
   useEffect(() => {
     if (!open) return;
     return subscribeUser(() => setLibTick((n) => n + 1));
   }, [open]);
+
+  // Re-anchor the selection to the first library hit whenever hits (re)appear
+  // for the current query — unless the user has arrowed somewhere themselves.
+  // This is the P8 guarantee: a fast typist can otherwise catch cmdk
+  // auto-selecting whatever mounted first (exit row, catalog row) and the
+  // selection sticks by value as the library group mounts above it.
+  useEffect(() => {
+    if (!open || userNavRef.current) return;
+    const t = query.trim();
+    if (t.length < 2) return;
+    const nq = normQuery(t);
+    const hits = paletteLibraryHits(nq, {
+      tracks: peekAllSavedTracks().items.filter(
+        (it) => libIsSaved("track", it.track.id) !== false,
+      ),
+      artists: peekFollowedArtists().items,
+      albums: peekSavedAlbums().items,
+      playlists: peekUserPlaylistsSnapshot().items,
+    });
+    if (hits.length === 0) return;
+    const h = hits[0];
+    setSelValue(
+      h.kind === "track"
+        ? `lib-track-${h.item.track.id}`
+        : `lib-${h.kind}-${h.item.id}`,
+    );
+  }, [open, query, libTick]);
 
   // Debounced server search, mirroring SearchPage's req-id guard so a stale
   // response can't clobber a newer one.
@@ -236,15 +276,28 @@ export function CommandPalette({
       label="Command palette"
       shouldFilter={false}
       vimBindings={false}
+      value={selValue}
+      onValueChange={setSelValue}
       loop
       overlayClassName="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm"
       contentClassName="fixed left-1/2 top-[14vh] z-[60] w-[92vw] max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-card shadow-2xl"
     >
-      <div className="relative">
+      <div
+        className="relative"
+        // Capture-phase: note when the user takes over the selection. cmdk
+        // still handles the keys normally; we only stop re-anchoring after.
+        onKeyDownCapture={(e) => {
+          if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key))
+            userNavRef.current = true;
+        }}
+      >
         <Command.Input
           ref={inputRef}
           value={query}
-          onValueChange={setQuery}
+          onValueChange={(v) => {
+            userNavRef.current = false;
+            setQuery(v);
+          }}
           placeholder="Search tracks, artists, albums — or jump to…"
           className="w-full border-b border-border bg-transparent pl-4 pr-10 py-3.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
         />
@@ -270,10 +323,10 @@ export function CommandPalette({
           {loading ? "Searching…" : "No results."}
         </Command.Empty>
 
-        {/* The exit row below is always rendered for a live query, so
-            Command.Empty never fires then — surface the catalog's in-flight
-            state inline instead. */}
-        {q.length >= 2 && loading && !results && (
+        {/* The catalog's in-flight state, shown while library hits (and the
+            exit row) are already on screen — Command.Empty only covers the
+            zero-item case. */}
+        {q.length >= 2 && loading && !results && libHits.length > 0 && (
           <div className="py-3 text-center text-xs text-muted-foreground">
             Searching…
           </div>
@@ -496,15 +549,24 @@ export function CommandPalette({
           </Command.Group>
         )}
 
-        {/* P10: deep-dive exit — last stop in the arrow-key flow, present
-            whenever a query is live (including zero results: the dead end is
-            when the door matters most). Copy names what you GET, not what
-            the app does. */}
-        {q.length >= 2 && (
+        {/* P10: deep-dive exit — pinned to the scrollport bottom while
+            results scroll under it; present whenever a query is live,
+            including zero results (the dead end is when the door matters
+            most). It must stay INSIDE the list: cmdk's keyboard navigation
+            only sees the sizer's descendants — the sizer itself is
+            display:contents (globals.css) so this sticky item is contained
+            by the scroller and can actually reach its bottom edge. Negative
+            margins bleed it over the list's p-2; opaque bg so rows vanish
+            at its border instead of peeking around it.
+            Gated until it has company (library hits or a settled catalog):
+            rendered alone during the first flight, cmdk would auto-select it
+            as the only item and Enter would navigate instead of play — the
+            P8 bug the selection re-anchor exists to prevent. */}
+        {q.length >= 2 && (libHits.length > 0 || results !== null) && (
           <Command.Item
             value="see-all-results"
             onSelect={() => run(() => onSeeAllResults(q))}
-            className="mt-1.5 flex items-center gap-3 rounded-md border-t border-border/60 px-2 py-2.5 text-sm text-muted-foreground data-[selected=true]:text-foreground"
+            className="sticky bottom-[-8px] z-10 -mx-2 -mb-2 mt-1.5 flex items-center gap-3 border-t border-border/60 bg-card px-4 py-2.5 text-sm text-muted-foreground data-[selected=true]:text-foreground"
           >
             <SearchIcon size={15} />
             <span className="truncate">See all results for “{q}”</span>
