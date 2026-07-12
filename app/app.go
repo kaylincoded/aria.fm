@@ -45,6 +45,20 @@ const (
 	SessionConnected    SessionLifecycle = "connected"
 	SessionReconnecting SessionLifecycle = "reconnecting"
 	SessionDisconnected SessionLifecycle = "disconnected"
+	// Terminal states from the pre-flight account check (aria.fm-i31,
+	// aria.fm-089). Neither is recoverable by reconnecting, so the banner
+	// shows an explanation and the lifecycle stops here — no backoff loop.
+	//
+	//   - premium-required: the account is Spotify Free. librespot refuses
+	//     free accounts and, worse, aborts the whole process when it hits
+	//     one mid-session — so we never start librespot for a free account;
+	//     we detect it from /v1/me's `product` first.
+	//   - not-registered: the account isn't on aria's Spotify dev-app
+	//     allowlist (dev app is in development mode, 25-user cap). Every
+	//     Web API call 403s "The user is not registered for this
+	//     application."
+	SessionPremiumRequired SessionLifecycle = "premium-required"
+	SessionNotRegistered   SessionLifecycle = "not-registered"
 )
 
 // connectDeviceBaseName is the product name shown in Spotify device pickers.
@@ -169,6 +183,10 @@ type App struct {
 	reconnectGen   uint64
 	reconnectAttempt int
 	signingOut     bool
+	// accountVerified is set once the pre-flight account check passes
+	// (registered + premium), so reconnects skip the /v1/me round-trip.
+	// Cleared on sign-out. (aria.fm-i31)
+	accountVerified bool
 
 	// pendingApplyRestart is set when a user-initiated session restart is
 	// in flight (Preferences "Apply" or "Clear Cache"). The next
@@ -565,6 +583,19 @@ func (a *App) SetAutoCheckUpdates(on bool) error {
 	})
 }
 
+// SetHotkeyHints persists when the hotkey hint caps render — "always",
+// "hold" (while Ctrl/⌘ is held), or "never" (Preferences ▸ General).
+func (a *App) SetHotkeyHints(mode string) error {
+	switch mode {
+	case "always", "hold", "never":
+	default:
+		return fmt.Errorf("app: invalid hotkey hints mode %q", mode)
+	}
+	return a.settings.Update(func(s *settings.Settings) {
+		s.UI.HotkeyHints = mode
+	})
+}
+
 // autoCheckUpdates runs a one-shot update check on launch when the
 // preference is on, emitting update:available so the UI can surface an
 // unobtrusive notice. Fire-and-forget; failures are logged only.
@@ -636,6 +667,30 @@ func (a *App) startSessionAsync() {
 		a.scheduleReconnect()
 		return
 	}
+
+	// Pre-flight account gate (aria.fm-i31, aria.fm-089). Runs before
+	// librespot because a Free account makes the FFI abort the whole
+	// process — an uncatchable crash — so a free account must never reach
+	// StartWithToken. /v1/me needs only the OAuth token and returns both
+	// the block signals: a 403 "not registered" (unallowlisted dev-app
+	// user) and the `product` field (free vs premium). Cached per session
+	// so reconnects skip the round-trip; cleared on sign-out.
+	a.mu.Lock()
+	verified := a.accountVerified
+	a.mu.Unlock()
+	if !verified {
+		if state, ok := a.preflightAccount(); !ok {
+			// Terminal: explain and stop. No reconnect — neither state
+			// recovers by retrying.
+			a.resetReconnect()
+			a.setSessionState(state, 0, 0)
+			return
+		}
+		a.mu.Lock()
+		a.accountVerified = true
+		a.mu.Unlock()
+	}
+
 	if err := a.librespot.StartWithToken(connectDeviceName(), token, a.cacheRoot, a.audioCacheLimit()); err != nil {
 		log.Printf("aria: startSession: %v", err)
 		if errors.Is(err, librespot.ErrAlreadyRunning) {
@@ -650,6 +705,32 @@ func (a *App) startSessionAsync() {
 		// Reconnect quietly — the banner shows the state.
 		a.scheduleReconnect()
 	}
+}
+
+// preflightAccount checks the account can actually use aria before
+// librespot is started. Returns (Connecting, true) to proceed, or a
+// terminal state + false to stop. Transient errors (network / 5xx / 429)
+// proceed optimistically — a flaky /v1/me shouldn't wall a valid user out
+// of playback; if the account is genuinely free, StartWithToken's abort is
+// the backstop, and a real 403 recurs on the next reconnect's check.
+func (a *App) preflightAccount() (SessionLifecycle, bool) {
+	me, err := a.api.GetCurrentUser(a.ctx)
+	if err != nil {
+		var apiErr *webapi.APIError
+		if errors.As(err, &apiErr) && apiErr.Status == 403 &&
+			strings.Contains(strings.ToLower(apiErr.Message), "not registered") {
+			log.Printf("aria: preflight: account not registered for this Spotify app")
+			return SessionNotRegistered, false
+		}
+		// Any other error (network, 5xx, 429, unexpected): don't block.
+		log.Printf("aria: preflight: /v1/me check inconclusive, proceeding: %v", err)
+		return SessionConnecting, true
+	}
+	if !strings.EqualFold(me.Product, "premium") {
+		log.Printf("aria: preflight: account product=%q — aria requires premium", me.Product)
+		return SessionPremiumRequired, false
+	}
+	return SessionConnecting, true
 }
 
 // SignOut clears the persisted refresh token from the OS keyring. Sets the
@@ -678,7 +759,8 @@ func (a *App) SignOut() error {
 	a.setSessionState(SessionIdle, 0, 0)
 	a.mu.Lock()
 	a.signingOut = false
-	a.spotifyUserID = "" // forget the cached ID so a different user signing in re-fetches
+	a.spotifyUserID = ""    // forget the cached ID so a different user signing in re-fetches
+	a.accountVerified = false // re-run the pre-flight gate for the next account
 	a.spotifyUserCountry = ""
 	a.mu.Unlock()
 	return err
