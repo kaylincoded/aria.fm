@@ -58,3 +58,20 @@ export function peekArtistHint(id: string): Artist | undefined {
 export function peekPlaylistHint(id: string): Playlist | undefined {
   return playlistHints.get(id);
 }
+
+// One-shot "scroll to this track" hand-off for AlbumPage, set by surfaces
+// that navigate to a TRACK rather than an album (palette track rows). The
+// destination consumes it once; without a pending hint AlbumPage falls back
+// to centering the currently-playing track.
+let focusTrack: { albumId: string; uri: string } | null = null;
+
+export function hintFocusTrack(albumId: string, uri: string): void {
+  focusTrack = { albumId, uri };
+}
+
+export function takeFocusTrack(albumId: string): string | undefined {
+  if (focusTrack?.albumId !== albumId) return undefined;
+  const uri = focusTrack.uri;
+  focusTrack = null;
+  return uri;
+}

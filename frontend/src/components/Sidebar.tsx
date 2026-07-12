@@ -1,10 +1,16 @@
 import { Library, ListMusic, LogIn, LogOut, Search, Settings } from "lucide-react";
+import { KeyCaps } from "./KeyCaps";
 import type { CacheStats, PrimaryRouteKind, SessionLifecycle } from "../types/ui";
 
 interface Props {
   version: string;
   primary: PrimaryRouteKind;
   onNavigate: (page: PrimaryRouteKind) => void;
+  // The Search row opens the command palette (revised 2026-07-11 after
+  // dogfooding aria.fm-6ze): searching STARTS in the palette; the Search
+  // page is its deep room, reached via "See all results". The row still
+  // highlights while that page is the active primary.
+  onOpenPalette: () => void;
   onToggleQueue: () => void;
   queueOpen: boolean;
   signedIn: boolean;
@@ -20,6 +26,7 @@ export function Sidebar({
   version,
   primary,
   onNavigate,
+  onOpenPalette,
   onToggleQueue,
   queueOpen,
   signedIn,
@@ -57,16 +64,17 @@ export function Sidebar({
           active={primary === "library"}
           disabled={!signedIn}
           onClick={() => onNavigate("library")}
+          trailing={<KeyCaps keys={["mod", "L"]} />}
         />
         <NavButton
           icon={<Search size={16} />}
           label="Search"
           active={primary === "search"}
           disabled={!signedIn}
-          onClick={() => onNavigate("search")}
-          // The sidebar teaches the chord (aria.fm-6ze P11): Search stays a
-          // destination, the caps advertise the palette's fast lane.
-          trailing={<PaletteKeys />}
+          onClick={onOpenPalette}
+          // The caps name the same action the click performs — the row IS
+          // the palette now, so the hint reads as a shortcut, not a tip.
+          trailing={<KeyCaps keys={["mod", "K"]} />}
         />
         <NavButton
           icon={<ListMusic size={16} />}
@@ -74,6 +82,7 @@ export function Sidebar({
           active={queueOpen}
           disabled={!signedIn}
           onClick={onToggleQueue}
+          trailing={<KeyCaps keys={["mod", "."]} />}
         />
       </nav>
 
@@ -98,14 +107,17 @@ export function Sidebar({
               <LogOut size={12} />
               sign out
             </button>
-            <button
-              onClick={onOpenPreferences}
-              className="p-1 text-muted-foreground/70 hover:text-foreground/90 transition"
-              aria-label="Preferences"
-              title="Preferences (Ctrl+,)"
-            >
-              <Settings size={13} />
-            </button>
+            <div className="flex items-center gap-2">
+              <KeyCaps keys={["mod", ","]} />
+              <button
+                onClick={onOpenPreferences}
+                className="p-1 text-muted-foreground/70 hover:text-foreground/90 transition"
+                aria-label="Preferences"
+                title="Preferences (Ctrl+,)"
+              >
+                <Settings size={13} />
+              </button>
+            </div>
           </div>
         ) : (
           <button
@@ -143,26 +155,11 @@ function sessionLabel(state: SessionLifecycle): string {
       return "reconnecting";
     case "disconnected":
       return "disconnected";
+    case "premium-required":
+      return "premium req'd";
+    case "not-registered":
+      return "not registered";
   }
-}
-
-// Hotkey caps in the Linear/Notion grammar: each key its own cap, "+"
-// between, modifier follows the host. Darwin detection uses the shell's own
-// stamp (electron/preload.js sets data-aria-shell=darwin) with a navigator
-// fallback for browser-served dev sessions on a Mac.
-function PaletteKeys() {
-  const isDarwin =
-    document.documentElement.dataset.ariaShell === "darwin" ||
-    /mac/i.test(navigator.platform);
-  const cap =
-    "rounded border border-border bg-muted px-1 text-[10px] font-mono text-muted-foreground/70";
-  return (
-    <span className="ml-auto flex items-center gap-1" aria-hidden>
-      <kbd className={cap}>{isDarwin ? "⌘" : "Ctrl"}</kbd>
-      <span className="text-[10px] text-muted-foreground/50">+</span>
-      <kbd className={cap}>K</kbd>
-    </span>
-  );
 }
 
 function NavButton({

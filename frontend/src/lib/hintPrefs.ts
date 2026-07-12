@@ -1,0 +1,66 @@
+// Live store for the hotkey-hint preference (Preferences ▸ General) plus
+// the modifier-held state that drives "hold" mode. KeyCaps subscribes via
+// useSyncExternalStore; every hint cap in the app reacts to one source.
+
+import type { HotkeyHintMode } from "../types/ui";
+
+// Default "hold": caps render only while Ctrl/⌘ is down — the modifier-HUD
+// pattern. Always-on caps made the sidebar read as a keyboard manual
+// (Sally consult, 2026-07-11).
+let mode: HotkeyHintMode = "hold";
+let modifierHeld = false;
+
+const listeners = new Set<() => void>();
+
+function notify(): void {
+  for (const fn of listeners) {
+    try {
+      fn();
+    } catch {
+      // one bad listener shouldn't block the rest
+    }
+  }
+}
+
+export function subscribeHints(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+export function getHintMode(): HotkeyHintMode {
+  return mode;
+}
+
+// setHintMode seeds from GetSettings at boot and applies Preferences
+// changes live. Unknown/empty persisted values normalize to the "hold"
+// default.
+export function setHintMode(m: string | undefined): void {
+  const next: HotkeyHintMode =
+    m === "always" || m === "never" ? m : "hold";
+  if (next === mode) return;
+  mode = next;
+  notify();
+}
+
+export function hintsVisible(): boolean {
+  return mode === "always" || (mode === "hold" && modifierHeld);
+}
+
+// Modifier tracking for "hold" mode. Window-level and always installed —
+// two listeners are cheaper than subscribe/teardown churn on mode flips.
+// blur clears the flag so an alt-tab mid-hold doesn't wedge hints on.
+function setHeld(v: boolean): void {
+  if (v === modifierHeld) return;
+  modifierHeld = v;
+  if (mode === "hold") notify();
+}
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Control" || e.key === "Meta") setHeld(true);
+});
+window.addEventListener("keyup", (e) => {
+  if (e.key === "Control" || e.key === "Meta") setHeld(false);
+});
+window.addEventListener("blur", () => setHeld(false));

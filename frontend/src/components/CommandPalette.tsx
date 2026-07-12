@@ -5,16 +5,18 @@ import {
   ListMusic,
   ListPlus,
   LogOut,
-  Pause,
   Play,
   Search as SearchIcon,
   Settings,
   Shuffle,
   X,
 } from "lucide-react";
+import { KeyCaps } from "./KeyCaps";
 import * as backend from "../lib/backend";
 import { useTrackArt } from "../lib/imageCache";
 import { formatError } from "../lib/format";
+import { hintAlbum, hintFocusTrack } from "../lib/hints";
+import { isDarwinShell } from "../lib/platform";
 import {
   Emph,
   normQuery,
@@ -54,7 +56,6 @@ import type { SearchResults } from "../types/spotify";
 interface Props {
   open: boolean;
   onClose: () => void;
-  isPlaying: boolean;
   onPlayTrack: (uri: string) => void;
   // Library-group tracks play in Liked Songs context (PlayFromLibrary) so
   // Next/Previous keep advancing afterward — same as Library page rows (P6).
@@ -65,7 +66,6 @@ interface Props {
   // over. Fast lanes don't dead-end.
   onSeeAllResults: (query: string) => void;
   onGoPrimary: (kind: "library" | "search") => void;
-  onTogglePlayback: () => void;
   onShuffle: () => void;
   onOpenQueue: () => void;
   onOpenPreferences: () => void;
@@ -90,14 +90,12 @@ function Thumb({ url, rounded }: { url?: string; rounded?: string }) {
 export function CommandPalette({
   open,
   onClose,
-  isPlaying,
   onPlayTrack,
   onPlayLibraryTrack,
   onQueueTrack,
   onNavigate,
   onSeeAllResults,
   onGoPrimary,
-  onTogglePlayback,
   onShuffle,
   onOpenQueue,
   onOpenPreferences,
@@ -211,19 +209,21 @@ export function CommandPalette({
   };
 
   // Static commands, filtered locally by the typed query (server search only
-  // covers the catalog; these are app actions/navigation).
-  const commands = [
-    { id: "go-library", label: "Go to Library", icon: Library, run: () => onGoPrimary("library") },
-    { id: "go-search", label: "Go to Search", icon: SearchIcon, run: () => onGoPrimary("search") },
-    { id: "open-queue", label: "Open Queue", icon: ListMusic, run: onOpenQueue },
-    {
-      id: "toggle-playback",
-      label: isPlaying ? "Pause" : "Play",
-      icon: isPlaying ? Pause : Play,
-      run: onTogglePlayback,
-    },
+  // covers the catalog; these are app actions/navigation). Play/Pause was
+  // cut (the transport owns playback; a palette round-trip is slower than
+  // Space) and Go to Search is gone — the palette IS search now. `keys`
+  // renders hint caps and mirrors the real global chords in App.tsx.
+  const commands: {
+    id: string;
+    label: string;
+    icon: typeof Library;
+    run: () => void;
+    keys?: string[];
+  }[] = [
+    { id: "go-library", label: "Go to Library", icon: Library, run: () => onGoPrimary("library"), keys: ["mod", "L"] },
+    { id: "open-queue", label: "Open Queue", icon: ListMusic, run: onOpenQueue, keys: ["mod", "."] },
     { id: "shuffle", label: "Shuffle Library", icon: Shuffle, run: onShuffle },
-    { id: "preferences", label: "Open Preferences", icon: Settings, run: onOpenPreferences },
+    { id: "preferences", label: "Open Preferences", icon: Settings, run: onOpenPreferences, keys: ["mod", ","] },
     { id: "sign-out", label: "Sign out", icon: LogOut, run: onSignOut },
   ];
   const q = query.trim().toLowerCase();
@@ -249,6 +249,16 @@ export function CommandPalette({
     libHits.map((h) => (h.kind === "track" ? h.item.track.id : h.item.id)),
   );
 
+  // Ctrl/⌘+Enter plays the selected track directly (Enter navigates to it).
+  // Keyed by cmdk item value so the keydown intercept below can resolve the
+  // selection without touching the DOM.
+  const playActions = new Map<string, () => void>();
+  for (const h of libHits)
+    if (h.kind === "track") {
+      const t = h.item.track;
+      playActions.set(`lib-track-${t.id}`, () => onPlayLibraryTrack(t.uri));
+    }
+
   // Defensive: Spotify search can return null/empty entries (notably
   // playlists); the server compacts them, but guard here too so a stray empty
   // id never renders a blank row or collides React/cmdk keys. Catalog rows
@@ -266,6 +276,7 @@ export function CommandPalette({
   const playlists = (results?.playlists?.items ?? []).filter(
     (p) => p?.id && !libIds.has(p.id),
   );
+  for (const t of tracks) playActions.set(`track-${t.id}`, () => onPlayTrack(t.uri));
 
   return (
     <Command.Dialog
@@ -284,11 +295,21 @@ export function CommandPalette({
     >
       <div
         className="relative"
-        // Capture-phase: note when the user takes over the selection. cmdk
-        // still handles the keys normally; we only stop re-anchoring after.
+        // Capture-phase: note when the user takes over the selection (cmdk
+        // still handles the keys normally; we only stop re-anchoring after),
+        // and intercept Ctrl/⌘+Enter as play-directly on track rows — plain
+        // Enter navigates to the track.
         onKeyDownCapture={(e) => {
           if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key))
             userNavRef.current = true;
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            const play = playActions.get(selValue);
+            if (play) {
+              e.preventDefault();
+              e.stopPropagation();
+              run(play);
+            }
+          }
         }}
       >
         <Command.Input
@@ -311,7 +332,7 @@ export function CommandPalette({
               inputRef.current?.focus();
             }}
             aria-label="Clear search"
-            className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 -m-1 text-muted-foreground hover:text-foreground"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"
           >
             <X size={14} />
           </button>
@@ -341,7 +362,20 @@ export function CommandPalette({
                   <Command.Item
                     key={`lib-${t.id}`}
                     value={`lib-track-${t.id}`}
-                    onSelect={() => run(() => onPlayLibraryTrack(t.uri))}
+                    // Activate = NAVIGATE to the track (album page, scrolled
+                    // to its row) — revised 2026-07-11: the Search page makes
+                    // play-vs-navigate legible via the cover-art overlay, but
+                    // a palette row gives no such cue, so the row goes to the
+                    // track and playing is the explicit button behind it.
+                    onSelect={() =>
+                      run(() => {
+                        if (t.album) {
+                          hintAlbum(t.album);
+                          hintFocusTrack(t.album.id, t.uri);
+                          onNavigate({ kind: "album", id: t.album.id });
+                        }
+                      })
+                    }
                     className="group flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
                   >
                     <Thumb url={t.album?.images?.[0]?.url} />
@@ -357,8 +391,20 @@ export function CommandPalette({
                         />
                       </span>
                     </div>
+                    {/* Library tracks play in Liked Songs context (P6). */}
                     <button
                       className="ml-auto p-1.5 text-muted-foreground opacity-0 transition hover:text-foreground group-data-[selected=true]:opacity-100"
+                      aria-label="Play"
+                      title={`Play (${isDarwinShell() ? "⌘" : "Ctrl"}+Enter)`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        run(() => onPlayLibraryTrack(t.uri));
+                      }}
+                    >
+                      <Play size={15} />
+                    </button>
+                    <button
+                      className="p-1.5 text-muted-foreground opacity-0 transition hover:text-foreground group-data-[selected=true]:opacity-100"
                       aria-label="Add to queue"
                       title="Add to queue"
                       onClick={(e) => {
@@ -460,6 +506,7 @@ export function CommandPalette({
                 >
                   <Icon size={16} className="text-muted-foreground" />
                   <span>{c.label}</span>
+                  {c.keys && <KeyCaps keys={c.keys} />}
                 </Command.Item>
               );
             })}
@@ -472,7 +519,17 @@ export function CommandPalette({
               <Command.Item
                 key={t.id}
                 value={`track-${t.id}`}
-                onSelect={() => run(() => onPlayTrack(t.uri))}
+                // Navigate to the track, same contract as the library rows
+                // above; the explicit Play button is the playback affordance.
+                onSelect={() =>
+                  run(() => {
+                    if (t.album) {
+                      hintAlbum(t.album);
+                      hintFocusTrack(t.album.id, t.uri);
+                      onNavigate({ kind: "album", id: t.album.id });
+                    }
+                  })
+                }
                 className="group flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
               >
                 <Thumb url={t.album?.images?.[0]?.url} />
@@ -484,6 +541,17 @@ export function CommandPalette({
                 </div>
                 <button
                   className="ml-auto p-1.5 text-muted-foreground opacity-0 transition hover:text-foreground group-data-[selected=true]:opacity-100"
+                  aria-label="Play"
+                  title={`Play (${isDarwinShell() ? "⌘" : "Ctrl"}+Enter)`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    run(() => onPlayTrack(t.uri));
+                  }}
+                >
+                  <Play size={15} />
+                </button>
+                <button
+                  className="p-1.5 text-muted-foreground opacity-0 transition hover:text-foreground group-data-[selected=true]:opacity-100"
                   aria-label="Add to queue"
                   title="Add to queue"
                   onClick={(e) => {

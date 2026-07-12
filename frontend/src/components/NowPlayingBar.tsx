@@ -23,6 +23,7 @@ import { buildAlbumMenu } from "../lib/menus/album";
 import { buildArtistMenu } from "../lib/menus/artist";
 import { buildTrackMenu } from "../lib/menus/track";
 import { useNav } from "../lib/nav";
+import { KeyCaps } from "./KeyCaps";
 import { LikeButton } from "./LikeButton";
 import { useToast } from "./Toast";
 import type { Album, PlaybackState, RepeatState } from "../types/spotify";
@@ -258,7 +259,10 @@ export function NowPlayingBar({
             ))}
           </div>
         </div>
-        <LikeButton trackId={track.id} size={16} className="p-1" />
+        <span className="flex flex-shrink-0 items-center gap-1.5">
+          <KeyCaps keys={["mod", "S"]} />
+          <LikeButton trackId={track.id} size={16} className="p-1" />
+        </span>
       </div>
 
       <div className="flex-1 flex flex-col items-center gap-1.5 max-w-2xl mx-auto">

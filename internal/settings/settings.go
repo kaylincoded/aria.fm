@@ -44,6 +44,20 @@ type Settings struct {
 	Cache  CacheSettings  `json:"cache"`
 	Audio  AudioSettings  `json:"audio"`
 	Update UpdateSettings `json:"update"`
+	UI     UISettings     `json:"ui"`
+}
+
+// UISettings holds interface preferences.
+//
+//   - HotkeyHints: when the hotkey hint caps (sidebar rows, palette
+//     commands) render. "always", "hold" (only while Ctrl/⌘ is held),
+//     or "never". Default is "hold" — always-on caps turned the sidebar
+//     into a keyboard manual (Sally consult, 2026-07-11); the modifier-
+//     HUD pattern shows the whole map exactly when a chord is starting.
+//     The frontend treats empty/unknown as "hold", so settings.json
+//     files predating the field need no migration.
+type UISettings struct {
+	HotkeyHints string `json:"hotkey_hints"`
 }
 
 // UpdateSettings holds self-update preferences.
@@ -86,6 +100,9 @@ func Defaults() Settings {
 		},
 		Update: UpdateSettings{
 			AutoCheck: true,
+		},
+		UI: UISettings{
+			HotkeyHints: "hold",
 		},
 	}
 }

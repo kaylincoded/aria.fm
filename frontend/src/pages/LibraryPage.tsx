@@ -27,6 +27,7 @@ import {
   subscribe as subscribeUser,
 } from "../lib/userContext";
 import { EmptyState } from "../components/EmptyState";
+import { KeyCaps } from "../components/KeyCaps";
 import {
   LibraryAlbums,
   LibraryArtists,
@@ -518,13 +519,16 @@ export function LibraryPage({
                 <X size={13} />
               </button>
             ) : (
-              <kbd
-                className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border border-border bg-muted px-1 text-[10px] font-mono text-muted-foreground transition-opacity duration-150 ${
+              // Shared KeyCaps: same cap styling as every other hint, and it
+              // follows the hotkey-hints preference for free. Fades out on
+              // focus regardless — a hint for the thing you're doing is noise.
+              <span
+                className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 transition-opacity duration-150 ${
                   filterFocused ? "opacity-0" : "opacity-100"
                 }`}
               >
-                /
-              </kbd>
+                <KeyCaps keys={["/"]} chordless />
+              </span>
             )}
           </div>
         </nav>

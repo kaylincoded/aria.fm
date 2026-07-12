@@ -9,7 +9,7 @@ import {
   peekArtist,
   warmArtist,
 } from "../lib/entityCache";
-import { hintArtist, peekAlbumHint } from "../lib/hints";
+import { hintArtist, peekAlbumHint, takeFocusTrack } from "../lib/hints";
 import { buildAlbumMenu } from "../lib/menus/album";
 import { useNav } from "../lib/nav";
 import { useTrackArt } from "../lib/imageCache";
@@ -63,13 +63,17 @@ export function AlbumPage({
   const [paging, setPaging] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Scroll the currently-playing track into view once when the album
-  // opens, so landing here from the now-playing bar lands on the track
-  // you're hearing (Spotify / Apple Music behaviour). currentRowRef
-  // attaches to the matching row; didScrollRef gates it to a single
-  // fire per album so it doesn't yank the scroll as playback advances.
+  // Scroll a target track into view once when the album opens. The target
+  // is a pending focus-track hint when a surface navigated to a specific
+  // TRACK (palette rows), else the currently-playing track, so landing here
+  // from the now-playing bar lands on the track you're hearing (Spotify /
+  // Apple Music behaviour). currentRowRef attaches to the matching row;
+  // didScrollRef gates it to a single fire per album so it doesn't yank
+  // the scroll as playback advances.
   const currentRowRef = useRef<HTMLDivElement | null>(null);
   const didScrollRef = useRef(false);
+  // Consumed once per mount — detail pages remount per navigation.
+  const [focusUri] = useState(() => takeFocusTrack(id));
 
   // Initial fetch — GetAlbum returns metadata + the first inline page of
   // tracks (~50 max). album.tracks.total tells us whether more pagination
@@ -137,17 +141,18 @@ export function AlbumPage({
     didScrollRef.current = false;
   }, [id]);
 
-  // Once tracks are in and the current track belongs to this album,
+  // Once tracks are in and the target track belongs to this album,
   // scroll its row into view (centered). Fires at most once per album.
   useEffect(() => {
     if (didScrollRef.current) return;
-    if (!currentTrackUri || tracks.length === 0) return;
-    if (!tracks.some((t) => t.uri === currentTrackUri)) return;
+    const target = focusUri ?? currentTrackUri;
+    if (!target || tracks.length === 0) return;
+    if (!tracks.some((t) => t.uri === target)) return;
     const el = currentRowRef.current;
     if (!el) return;
     didScrollRef.current = true;
     el.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [tracks, currentTrackUri]);
+  }, [tracks, currentTrackUri, focusUri]);
 
   // Stable per-album play handler so the memoized TrackRows below don't all
   // re-render on each playback tick. TrackRow invokes it with the row's uri.
@@ -303,7 +308,11 @@ export function AlbumPage({
             {tracks.map((t, i) => (
               <div
                 key={t.id || t.uri}
-                ref={t.uri === currentTrackUri ? currentRowRef : undefined}
+                ref={
+                  t.uri === (focusUri ?? currentTrackUri)
+                    ? currentRowRef
+                    : undefined
+                }
               >
                 <TrackRow
                   track={t}

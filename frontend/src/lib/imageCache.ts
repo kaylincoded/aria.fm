@@ -55,6 +55,12 @@ export function useTrackArt(url: string | undefined): string | undefined {
   return proxied(url);
 }
 
+// warmImage prefetches a single image through the proxy (idle-deferred) so
+// a later <img> paints from cache. Used for the account avatar at launch.
+export function warmImage(url: string | undefined): void {
+  warm(url);
+}
+
 // warmHero warms both the hero image bytes AND the ambient palette (keyed by
 // the same proxied url the backdrop derives its color field from). Pre-warming
 // the palette is what keeps the hero reveal fluid: without it the color only

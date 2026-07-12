@@ -11,7 +11,14 @@
 // context menu and the Library tabs.
 
 import * as backend from "./backend";
-import type { Album, Artist, Playlist, SavedTrack } from "../types/spotify";
+import { warmImage } from "./imageCache";
+import type {
+  AccountProfile,
+  Album,
+  Artist,
+  Playlist,
+  SavedTrack,
+} from "../types/spotify";
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -164,6 +171,42 @@ export function ensureUserPlaylists(): void {
     .finally(() => {
       playlistsInFlight = false;
     });
+}
+
+// ---- account profile (fetched once per session) ----
+//
+// Fetched at launch (App's signed-in effect) so Preferences ▸ Account
+// renders instantly — profile fields from this cache, avatar from the
+// image proxy warmed the moment the profile lands. Never refetched while
+// the app runs; sign-out clears it so a re-login can't show a stale face.
+
+let accountProfile: AccountProfile | undefined;
+let accountProfileInFlight = false;
+
+export function peekAccountProfile(): AccountProfile | undefined {
+  return accountProfile;
+}
+
+export function ensureAccountProfile(): void {
+  if (accountProfile || accountProfileInFlight) return;
+  accountProfileInFlight = true;
+  backend
+    .GetAccountProfile()
+    .then((p) => {
+      accountProfile = p;
+      warmImage(p.images?.[0]?.url);
+      notify();
+    })
+    .catch(() => {
+      // leave unset so a later ensure (e.g. opening the Account tab) retries
+    })
+    .finally(() => {
+      accountProfileInFlight = false;
+    });
+}
+
+export function clearAccountProfile(): void {
+  accountProfile = undefined;
 }
 
 // ---- whole-library saved tracks (Library filter) ----

@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
 import { Heart } from "lucide-react";
-import * as backend from "../lib/backend";
 import { formatError } from "../lib/format";
 import {
   ensureKnownTrack,
-  invalidate as invalidateSaved,
   isSaved as libIsSaved,
-  setSaved as libSetSaved,
   subscribe as subscribeLibrary,
+  toggleSavedTrack,
 } from "../lib/librarySet";
 import { CONTROL_SPRING } from "../lib/motion";
 import { useToast } from "./Toast";
@@ -40,17 +38,10 @@ export function LikeButton({ trackId, size = 16, className = "" }: Props) {
   const isSaved = saved === true;
 
   const toggle = async () => {
-    const cur = libIsSaved("track", trackId) ?? false;
-    libSetSaved("track", trackId, !cur); // optimistic; notify flips the heart
     try {
-      if (cur) {
-        await backend.RemoveSavedTracks([trackId]);
-      } else {
-        await backend.SaveTracks([trackId]);
-      }
+      await toggleSavedTrack(trackId);
     } catch (e) {
-      invalidateSaved("track", trackId);
-      toast.push(formatError(e, cur ? "Could not remove" : "Could not save"));
+      toast.push(formatError(e, "Could not update Liked Songs"));
     }
   };
 

@@ -11,9 +11,12 @@ import {
 } from "lucide-react";
 import * as backend from "../lib/backend";
 import { formatError } from "../lib/format";
+import { setHintMode } from "../lib/hintPrefs";
 import { useTrackArt } from "../lib/imageCache";
+import { peekAccountProfile } from "../lib/userContext";
+import { isDarwinShell } from "../lib/platform";
 import type { AccountProfile } from "../types/spotify";
-import type { CacheStats, Settings, UpdateInfo } from "../types/ui";
+import type { CacheStats, HotkeyHintMode, Settings, UpdateInfo } from "../types/ui";
 import { EmptyState } from "./EmptyState";
 import { Toggle } from "./Toggle";
 import { useToast } from "./Toast";
@@ -378,13 +381,19 @@ function formatBytes(n: number): string {
 // Loads /v1/me on mount; the rest of the app already holds the session,
 // so this is a read-only view plus the logout action.
 function AccountTab() {
-  const [profile, setProfile] = useState<AccountProfile | null>(null);
+  // Seed from the session cache (fetched + avatar-warmed at launch) so the
+  // tab paints instantly. The direct fetch below only runs on the cold path
+  // — the launch fetch failed — and doubles as its retry.
+  const [profile, setProfile] = useState<AccountProfile | null>(
+    () => peekAccountProfile() ?? null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const toast = useToast();
   const avatar = useTrackArt(profile?.images?.[0]?.url);
 
   useEffect(() => {
+    if (profile) return;
     let cancelled = false;
     backend
       .GetAccountProfile()
@@ -397,6 +406,7 @@ function AccountTab() {
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (error) {
@@ -492,8 +502,8 @@ function AccountTab() {
   );
 }
 
-// GeneralTab hosts app-level preferences. For v0 that's just the
-// auto-check-for-updates toggle.
+// GeneralTab hosts app-level preferences: the auto-check-for-updates
+// toggle and the hotkey-hints mode.
 function GeneralTab({
   settings,
   onChanged,
@@ -503,6 +513,9 @@ function GeneralTab({
 }) {
   const toast = useToast();
   const autoCheck = settings?.update?.auto_check ?? true;
+  const raw = settings?.ui?.hotkey_hints;
+  const hintMode: HotkeyHintMode =
+    raw === "always" || raw === "never" ? raw : "hold";
 
   const toggle = async () => {
     if (!settings) return;
@@ -515,6 +528,25 @@ function GeneralTab({
       toast.push(formatError(e, "Couldn't save setting"));
     }
   };
+
+  const applyHintMode = async (next: HotkeyHintMode) => {
+    if (!settings || next === hintMode) return;
+    onChanged({ ...settings, ui: { hotkey_hints: next } });
+    setHintMode(next); // live — every KeyCaps reacts immediately
+    try {
+      await backend.SetHotkeyHints(next);
+    } catch (e) {
+      onChanged({ ...settings, ui: { hotkey_hints: hintMode } });
+      setHintMode(hintMode);
+      toast.push(formatError(e, "Couldn't save setting"));
+    }
+  };
+
+  const HINT_MODES: { mode: HotkeyHintMode; label: string }[] = [
+    { mode: "always", label: "Always" },
+    { mode: "hold", label: `While holding ${isDarwinShell() ? "⌘" : "Ctrl"}` },
+    { mode: "never", label: "Never" },
+  ];
 
   return (
     <div className="flex flex-col gap-4">
@@ -534,6 +566,41 @@ function GeneralTab({
             onChange={() => toggle()}
             label="Check for updates on launch"
           />
+        </div>
+      </div>
+
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col">
+          <span className="text-sm text-foreground/90">Hotkey hints</span>
+          <span className="text-xs text-muted-foreground/70">
+            The key caps next to Library, Search, Queue and in the command
+            palette.
+          </span>
+        </div>
+        {/* Segmented control: a recessed track holding all three options,
+            selected segment raised — the same physical track-and-thumb
+            grammar as the Toggle above it. Loose text options read as a tab
+            strip, which is view chrome, not a value picker. */}
+        <div
+          className="mt-0.5 flex flex-shrink-0 rounded-lg border border-border bg-background/60 p-0.5"
+          role="radiogroup"
+          aria-label="Hotkey hints"
+        >
+          {HINT_MODES.map(({ mode, label }) => (
+            <button
+              key={mode}
+              role="radio"
+              aria-checked={hintMode === mode}
+              onClick={() => applyHintMode(mode)}
+              className={`px-2.5 py-1 text-xs rounded-md transition whitespace-nowrap ${
+                hintMode === mode
+                  ? "bg-secondary text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
     </div>

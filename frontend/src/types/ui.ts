@@ -31,14 +31,18 @@ export function routeKey(r: Route): string {
 //   idle           signed out / pre-session
 //   connecting     StartWithToken running, awaiting SESSION_CONNECTED
 //   connected      Aria is the active Spotify device
-//   reconnecting   session dropped; backoff retry in flight
-//   disconnected   backoff exhausted; user must trigger manual retry
+//   reconnecting     session dropped; backoff retry in flight
+//   disconnected     backoff exhausted; user must trigger manual retry
+//   premium-required terminal: account is Spotify Free (aria needs Premium)
+//   not-registered   terminal: account not on aria's Spotify dev-app allowlist
 export type SessionLifecycle =
   | "idle"
   | "connecting"
   | "connected"
   | "reconnecting"
-  | "disconnected";
+  | "disconnected"
+  | "premium-required"
+  | "not-registered";
 
 export interface SessionStatePayload {
   state: SessionLifecycle;
@@ -69,10 +73,22 @@ export interface UpdateSettings {
   auto_check: boolean;
 }
 
+// When the hotkey hint caps render: always, only while Ctrl/⌘ is held,
+// or never (Preferences ▸ General).
+export type HotkeyHintMode = "always" | "hold" | "never";
+
+// UISettings mirrors internal/settings.UISettings. hotkey_hints stays a
+// plain string here — files from older builds may lack it; hintPrefs
+// normalizes unknown values to "always".
+export interface UISettings {
+  hotkey_hints?: string;
+}
+
 // Settings mirrors internal/settings.Settings.
 export interface Settings {
   cache: CacheSettings;
   update: UpdateSettings;
+  ui?: UISettings;
 }
 
 // UpdateInfo mirrors updater.UpdateInfo — the result of a version check.

@@ -19,6 +19,7 @@ import type {
 } from "../types/spotify";
 import type {
   CacheStats,
+  HotkeyHintMode,
   SessionStatePayload,
   Settings,
   UpdateInfo,
@@ -50,6 +51,10 @@ export async function CheckForUpdate(): Promise<UpdateInfo> {
 // takes effect on next launch.
 export async function ApplyUpdate(downloadUrl: string): Promise<void> {
   return rpc<void>("ApplyUpdate", [downloadUrl]);
+}
+
+export async function SetHotkeyHints(mode: HotkeyHintMode): Promise<void> {
+  return rpc<void>("SetHotkeyHints", [mode]);
 }
 
 export async function SetAutoCheckUpdates(on: boolean): Promise<void> {

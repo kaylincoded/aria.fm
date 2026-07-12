@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Search as SearchIcon, SearchX } from "lucide-react";
+import { Search as SearchIcon, SearchX, X } from "lucide-react";
 import * as backend from "../lib/backend";
 import { EmptyState } from "../components/EmptyState";
 import { AlbumCard, ArtistCard, Grid, PlaylistCard } from "../components/EntityCards";
@@ -55,6 +55,8 @@ export function SearchPage({
   onAddToQueue,
 }: Props) {
   const [query, setQuery] = useState("");
+  // Drives the clear ×: visible while the field is focused or has text.
+  const [focused, setFocused] = useState(false);
   const [activeKind, setActiveKind] = useState<SearchKind>("track");
   const [results, setResults] = useState<SearchResults | null>(null);
   const [loading, setLoading] = useState(false);
@@ -115,7 +117,8 @@ export function SearchPage({
     <div className="px-6 py-6">
       <header className="mb-6">
         <h1 className="text-2xl font-light mb-4">Search</h1>
-        <div className="relative max-w-xl">
+        {/* Full-bleed input — spans the content column edge to edge. */}
+        <div className="relative">
           <SearchIcon
             size={16}
             className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/80"
@@ -125,9 +128,28 @@ export function SearchPage({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
             placeholder="Artists, albums, tracks, playlists…"
-            className="w-full pl-9 pr-3 py-2 bg-card border border-border rounded text-sm placeholder:text-muted-foreground/60 focus:border-muted-foreground/40"
+            className="w-full pl-9 pr-9 py-2 bg-card border border-border rounded text-sm placeholder:text-muted-foreground/60 focus:border-muted-foreground/40"
           />
+          {/* Clear × — same affordance as the Library filter and palette,
+              but surfaced on focus too (not only when text exists).
+              onMouseDown preventDefault: the button must not blur the input,
+              or it unmounts before its own click lands. */}
+          {(focused || query) && (
+            <button
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
 
         <nav className="flex items-center gap-1 mt-4">

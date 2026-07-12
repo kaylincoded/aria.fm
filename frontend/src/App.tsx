@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Events } from "./lib/events";
-import { LogIn, Music } from "lucide-react";
+import { AlertTriangle, LogIn, LogOut, Music } from "lucide-react";
 import * as backend from "./lib/backend";
 import { formatError } from "./lib/format";
+import { setHintMode } from "./lib/hintPrefs";
+import { toggleSavedTrack } from "./lib/librarySet";
+import {
+  clearAccountProfile,
+  ensureAccountProfile,
+} from "./lib/userContext";
 import { NavProvider, useNav } from "./lib/nav";
 import { BackBar } from "./components/BackBar";
 import {
@@ -76,6 +82,12 @@ function AppContent({
     backend.IsSignedIn().then(setSignedIn).catch(() => {});
     backend.GetSessionState().then(setSession).catch(() => {});
     backend.GetCacheStats().then(setCacheStats).catch(() => {});
+    // Seed the hotkey-hint mode so KeyCaps honor the preference from first
+    // paint; Preferences applies later changes live via setHintMode.
+    backend
+      .GetSettings()
+      .then((s) => setHintMode(s.ui?.hotkey_hints))
+      .catch(() => {});
 
     const refreshCache = () => {
       backend.GetCacheStats().then(setCacheStats).catch(() => {});
@@ -211,9 +223,17 @@ function AppContent({
   const handleSignOut = () =>
     run(async () => {
       await backend.SignOut();
+      clearAccountProfile();
       setSignedIn(false);
       setPlayback(null);
     });
+
+  // Fetch the account profile once per session as soon as we're signed in,
+  // warming the avatar through the image proxy — Preferences ▸ Account then
+  // paints instantly instead of lazy-loading on first open.
+  useEffect(() => {
+    if (signedIn) ensureAccountProfile();
+  }, [signedIn]);
 
   const handleRetryConnect = () =>
     run(async () => {
@@ -383,6 +403,30 @@ function AppContent({
       if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
         e.preventDefault();
         if (!overlayRef.current.preferencesOpen) setCommandOpen((v) => !v);
+        return;
+      }
+      // Ctrl/⌘+L → Library and Ctrl/⌘+. → Queue live up here with Ctrl+K so
+      // they also fire while the palette is open — its command rows advertise
+      // exactly these chords, and a hint that only works when the palette is
+      // closed would be a lie.
+      if ((e.metaKey || e.ctrlKey) && (e.key === "l" || e.key === "L")) {
+        e.preventDefault();
+        setCommandOpen(false);
+        navRef.current.reset("library");
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === ".") {
+        e.preventDefault();
+        setCommandOpen(false);
+        setQueueOpen((v) => !v);
+        return;
+      }
+      // Ctrl/⌘+S toggles Liked Songs membership for the PLAYING track.
+      // preventDefault matters: Chromium otherwise offers to save the page.
+      if ((e.metaKey || e.ctrlKey) && (e.key === "s" || e.key === "S")) {
+        e.preventDefault();
+        const item = playbackRef.current?.item;
+        if (item?.id) runQuiet(() => toggleSavedTrack(item.id).then(() => {}));
         return;
       }
       // While the palette is open it owns the keyboard (Esc/arrows/Enter).
@@ -557,6 +601,7 @@ function AppContent({
           version={version}
           primary={nav.primary}
           onNavigate={nav.reset}
+          onOpenPalette={() => setCommandOpen(true)}
           onToggleQueue={() => setQueueOpen((v) => !v)}
           queueOpen={queueOpen}
           signedIn={signedIn}
@@ -610,6 +655,17 @@ function AppContent({
             >
               {!signedIn ? (
                 <SignInPrompt onSignIn={handleSignIn} busy={busy} />
+              ) : session?.state === "premium-required" ||
+                session?.state === "not-registered" ? (
+                // OAuth succeeded but the account can't drive aria — a
+                // terminal state (aria.fm-i31 / aria.fm-089). Block the whole
+                // pane with an explanation instead of letting every library
+                // fetch 403 into a broken-looking empty UI.
+                <AccountBlockedPrompt
+                  state={session.state}
+                  onSignOut={handleSignOut}
+                  busy={busy}
+                />
               ) : (
                 <>
                   <div
@@ -700,14 +756,12 @@ function AppContent({
       <CommandPalette
         open={commandOpen}
         onClose={() => setCommandOpen(false)}
-        isPlaying={playback?.is_playing ?? false}
         onPlayTrack={handlePlayTrack}
         onPlayLibraryTrack={handlePlayFromLibrary}
         onQueueTrack={handleAddToQueue}
         onNavigate={nav.navigate}
         onSeeAllResults={handleSearchCatalog}
         onGoPrimary={nav.reset}
-        onTogglePlayback={handleTogglePlayback}
         onShuffle={handleShuffleLibrary}
         onOpenQueue={() => setQueueOpen(true)}
         onOpenPreferences={() => setPreferencesOpen(true)}
@@ -739,6 +793,51 @@ function SignInPrompt({
           >
             <LogIn size={14} />
             Sign in with Spotify
+          </button>
+        }
+      />
+    </div>
+  );
+}
+
+// AccountBlockedPrompt is the full-pane terminal state when the signed-in
+// account cannot use aria. Two cases, both from the pre-flight gate:
+//   premium-required — the account is Spotify Free (librespot needs Premium)
+//   not-registered   — the account isn't on aria's Spotify app allowlist
+// Sign out is the only forward action (switch to a usable account).
+function AccountBlockedPrompt({
+  state,
+  onSignOut,
+  busy,
+}: {
+  state: "premium-required" | "not-registered";
+  onSignOut: () => void;
+  busy: boolean;
+}) {
+  const copy =
+    state === "premium-required"
+      ? {
+          title: "aria.fm needs Spotify Premium",
+          hint: "This Spotify account is on the Free plan. Playback runs through Spotify's device protocol, which is Premium-only — so aria can't stream on a Free account. Sign in with a Premium account to continue.",
+        }
+      : {
+          title: "This account isn't set up for aria.fm yet",
+          hint: "aria.fm is in Spotify's limited-access mode, so each account has to be added to its allowlist first. Ask the maintainer to add your Spotify account, then sign in again.",
+        };
+  return (
+    <div className="h-full flex items-center justify-center">
+      <EmptyState
+        icon={<AlertTriangle size={48} strokeWidth={1.25} />}
+        title={copy.title}
+        hint={copy.hint}
+        action={
+          <button
+            onClick={onSignOut}
+            disabled={busy}
+            className="flex items-center gap-2 px-4 py-2 text-sm bg-secondary hover:bg-secondary/80 text-foreground disabled:opacity-40 rounded-md transition"
+          >
+            <LogOut size={14} />
+            Sign out
           </button>
         }
       />

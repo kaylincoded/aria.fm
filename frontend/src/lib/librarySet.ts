@@ -77,6 +77,26 @@ export function invalidate(kind: LibraryKind, id: string): void {
   if (had) notify();
 }
 
+// toggleSavedTrack flips a track's Liked Songs membership: optimistic cache
+// flip first (every LikeButton reacts immediately), then the API call;
+// invalidate + rethrow on failure so callers can toast and the next read
+// re-fetches truth. Shared by LikeButton and the Ctrl/⌘+S shortcut.
+export async function toggleSavedTrack(trackId: string): Promise<boolean> {
+  const cur = isSaved("track", trackId) ?? false;
+  setSaved("track", trackId, !cur);
+  try {
+    if (cur) {
+      await backend.RemoveSavedTracks([trackId]);
+    } else {
+      await backend.SaveTracks([trackId]);
+    }
+  } catch (e) {
+    invalidate("track", trackId);
+    throw e;
+  }
+  return !cur;
+}
+
 // Lazy single-id fetch with in-flight dedup. Two near-simultaneous menu
 // opens for the same id share one network call.
 export async function fetchSaved(
