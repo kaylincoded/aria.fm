@@ -18,6 +18,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log"
@@ -75,6 +76,19 @@ func main() {
 	})
 	if err != nil {
 		log.Fatalf("aria-server: auth.New: %v", err)
+	}
+	// Warm the OAuth access token off the critical path. On boots where the
+	// persisted token has expired (>1h since last run) the first Web API
+	// call otherwise serializes behind keyring load + the
+	// accounts.spotify.com refresh; racing callers coalesce on refreshMu, so
+	// kicking the refresh now means the home page's first fetch finds a
+	// token already in flight (or done).
+	if authMgr.IsSignedIn() {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			_, _ = authMgr.GetAccessToken(ctx)
+		}()
 	}
 	apiClient := webapi.New(authMgr)
 
@@ -150,11 +164,11 @@ func main() {
 	// method (minus lifecycle methods the server drives itself).
 	registerAPI(irisApp, appInstance)
 
-	// --- Lifecycle: mirror main.go. ---
-	go func() {
-		time.Sleep(500 * time.Millisecond)
-		appInstance.Startup()
-	}()
+	// --- Lifecycle: mirror main.go. Startup is async-safe (session
+	// bring-up is a goroutine hop inside it) and the frontend re-queries
+	// session state on mount, so nothing needs the listener up first —
+	// the old flat 500ms sleep here just delayed session readiness. ---
+	go appInstance.Startup()
 
 	iris.RegisterOnInterrupt(func() {
 		appInstance.Shutdown()

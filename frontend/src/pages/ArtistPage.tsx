@@ -80,11 +80,16 @@ export function ArtistPage({
   const [showAllTopTracks, setShowAllTopTracks] = useState(false);
   const [monthlyListeners, setMonthlyListeners] = useState<number | null>(null);
 
-  // Parallel-load the four independent surfaces. Failures on top tracks
-  // or albums don't kill the whole page — the artist header alone is
-  // enough to confirm the route landed. Related artists are fail-soft all
-  // the way down (GetArtistRelated never rejects): empty just means the
-  // "Fans also like" section doesn't render.
+  // Load the four independent surfaces, each committing as soon as it
+  // lands — the cached ones (artist from the entity LRU, related from
+  // SQLite) must not wait on the always-uncached top-tracks/albums round
+  // trips, and on cold navs the REST results must not wait on the slower
+  // pathfinder flight behind GetArtistRelated. Loading and error track
+  // the artist fetch alone: the header is enough to confirm the route
+  // landed, and each section below renders only once its data arrives.
+  // Related artists are fail-soft all the way down (GetArtistRelated
+  // never rejects; the extra catch covers transport errors): empty just
+  // means the "Fans also like" section doesn't render.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -93,33 +98,42 @@ export function ArtistPage({
     setRelated([]);
     setError(null);
 
-    Promise.all([
-      getArtistCached(id),
-      backend.GetArtistTopTracks(id).catch((e) => {
-        toast.push(formatError(e, "Top tracks"));
-        return [] as Track[];
-      }),
-      backend
-        .GetArtistAlbums(id, "album,single,compilation", ALBUM_PAGE_SIZE, 0)
-        .catch((e) => {
-          toast.push(formatError(e, "Albums"));
-          return { items: [] as Album[], limit: 0, offset: 0, total: 0 };
-        }),
-      backend.GetArtistRelated(id),
-    ])
-      .then(([a, tracks, albumsPage, rel]) => {
-        if (cancelled) return;
-        setArtist(a);
-        setTopTracks(tracks);
-        setAlbums(dedupeAlbums(albumsPage.items));
-        setRelated(rel);
+    getArtistCached(id)
+      .then((a) => {
+        if (!cancelled) setArtist(a);
       })
       .catch((e: unknown) => {
-        if (cancelled) return;
-        setError(formatError(e));
+        if (!cancelled) setError(formatError(e));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
+      });
+
+    backend
+      .GetArtistTopTracks(id)
+      .catch((e) => {
+        toast.push(formatError(e, "Top tracks"));
+        return [] as Track[];
+      })
+      .then((tracks) => {
+        if (!cancelled) setTopTracks(tracks);
+      });
+
+    backend
+      .GetArtistAlbums(id, "album,single,compilation", ALBUM_PAGE_SIZE, 0)
+      .catch((e) => {
+        toast.push(formatError(e, "Albums"));
+        return { items: [] as Album[], limit: 0, offset: 0, total: 0 };
+      })
+      .then((albumsPage) => {
+        if (!cancelled) setAlbums(dedupeAlbums(albumsPage.items));
+      });
+
+    backend
+      .GetArtistRelated(id)
+      .catch(() => [] as Artist[])
+      .then((rel) => {
+        if (!cancelled) setRelated(rel);
       });
 
     return () => {
@@ -531,17 +545,18 @@ function AlbumCard({
 }) {
   const cover = useTrackArt(album.images?.[1]?.url ?? album.images?.[0]?.url);
   const year = album.release_date?.slice(0, 4);
-  // Warm the high-res variant during idle time so clicking the card
-  // lands on AlbumPage with the hero already in cache. The medium
-  // variant rendered above is the listing thumbnail; AlbumPage uses
-  // images[0] (640px) which would otherwise be a cold fetch on nav.
-  useEffect(() => {
-    prefetchAlbumCovers(album);
-  }, [album]);
+  // Warm the entity + high-res hero during hover (same trick as
+  // RelatedArtistCard) so clicking the card lands on AlbumPage with the
+  // hero already in cache. Hover-gated, NOT on mount: a 50-card grid
+  // firing 640px fetches + main-thread palette extractions per card
+  // starved the visible thumbnails on cold navs.
   return (
     <div
       onClick={onClick}
-      onMouseEnter={() => warmAlbum(album.id)}
+      onMouseEnter={() => {
+        warmAlbum(album.id);
+        prefetchAlbumCovers(album);
+      }}
       className="group cursor-pointer p-2 rounded hover:bg-secondary/40 transition"
     >
       <div className="relative aspect-square mb-2 rounded shadow-lg overflow-hidden bg-secondary">

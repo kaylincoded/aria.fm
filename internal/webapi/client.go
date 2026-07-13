@@ -307,11 +307,16 @@ func (c *Client) GetArtistTopTracks(ctx context.Context, id, market string) ([]t
 
 // GetArtistAlbums returns one page of the artist's releases. includeGroups
 // is any comma-separated subset of {album,single,appears_on,compilation};
-// empty means all four (Spotify default).
-func (c *Client) GetArtistAlbums(ctx context.Context, id, includeGroups string, limit, offset int) (*types.AlbumsPage, error) {
+// empty means all four (Spotify default). market (ISO 3166-1 alpha-2,
+// empty to omit) collapses per-market duplicate releases so the page
+// window isn't burned on copies of the same album.
+func (c *Client) GetArtistAlbums(ctx context.Context, id, includeGroups string, limit, offset int, market string) (*types.AlbumsPage, error) {
 	q := url.Values{}
 	if includeGroups != "" {
 		q.Set("include_groups", includeGroups)
+	}
+	if market != "" {
+		q.Set("market", market)
 	}
 	q.Set("limit", strconv.Itoa(clampLimit(limit)))
 	q.Set("offset", strconv.Itoa(clampOffset(offset)))
@@ -612,9 +617,15 @@ func (c *Client) GetSavedAlbumsAll(ctx context.Context) ([]types.Album, error) {
 	if err != nil {
 		return nil, err
 	}
+	// /v1/me/albums inlines each album's first ~50-track page (~12-20KB
+	// apiece) and no library consumer reads it — the grids match on
+	// name/artists and AlbumPage refetches via GetAlbum. Drop it here so
+	// it never crosses the local boundary into the renderer's heap.
 	out := make([]types.Album, 0, first.Total)
 	for _, it := range first.Items {
-		out = append(out, it.Album)
+		a := it.Album
+		a.Tracks = nil
+		out = append(out, a)
 	}
 	rest, err := collectPaged(ctx, libraryPageSize, first.Total, libraryPageSize,
 		func(ctx context.Context, off int) ([]types.Album, error) {
@@ -625,6 +636,7 @@ func (c *Client) GetSavedAlbumsAll(ctx context.Context) ([]types.Album, error) {
 			albums := make([]types.Album, len(p.Items))
 			for i, it := range p.Items {
 				albums[i] = it.Album
+				albums[i].Tracks = nil
 			}
 			return albums, nil
 		})

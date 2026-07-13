@@ -212,19 +212,19 @@ export function LibraryPage({
     }
   }, [toast]);
 
+  // Warm the other tabs' caches only after the first Songs page settles.
+  // Firing them in the same commit as the visible fetch put ~9-10 requests
+  // (albums + playlists each fan out at concurrency 4) into the same rate
+  // window — and, on cold boots, the same token-refresh chain — as the one
+  // request the user is watching. The ensure* caches dedupe, and each grid
+  // re-ensures on tab mount, so tabs stay lazy-safe if clicked first.
   useEffect(() => {
-    loadMore();
+    loadMore().finally(() => {
+      ensureSavedAlbums();
+      ensureFollowedArtists();
+      ensureUserPlaylists();
+    });
   }, [loadMore]);
-
-  // Warm the other tabs' caches as soon as Library mounts, so Albums /
-  // Artists / Playlists are already loading (or done) by the time the
-  // user clicks their tab — same warm feel as the Songs list. The caches
-  // dedupe, so this is a no-op once filled.
-  useEffect(() => {
-    ensureSavedAlbums();
-    ensureFollowedArtists();
-    ensureUserPlaylists();
-  }, []);
 
   // refreshTop pulls the first page of /v1/me/tracks and merges any
   // ids we don't already have into the top of items[]. Used when the

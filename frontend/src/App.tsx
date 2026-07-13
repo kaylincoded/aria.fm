@@ -56,7 +56,17 @@ function AppContent({
 }) {
   const nav = useNav();
   const [version, setVersion] = useState<string>("…");
-  const [signedIn, setSignedIn] = useState(false);
+  // Seed from the last run's answer so a signed-in user gets LibraryPage
+  // on the very first commit instead of a SignInPrompt flash + an extra
+  // commit behind the IsSignedIn round trip. The RPC below reconciles the
+  // real answer, and connect:revoked still drops to sign-in. A stale true
+  // just means LibraryPage's first fetch fails into its inline retry UI.
+  const [signedIn, setSignedIn] = useState(
+    () => localStorage.getItem("aria.wasSignedIn") === "1",
+  );
+  useEffect(() => {
+    localStorage.setItem("aria.wasSignedIn", signedIn ? "1" : "0");
+  }, [signedIn]);
   const [session, setSession] = useState<SessionStatePayload | null>(null);
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [busy, setBusy] = useState(false);

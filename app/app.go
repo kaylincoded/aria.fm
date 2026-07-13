@@ -513,7 +513,11 @@ func (a *App) GetVersion() string {
 // GetAccountProfile returns the signed-in user's /v1/me profile for the
 // Preferences Account tab (display name, email, plan, avatar).
 func (a *App) GetAccountProfile() (*webapi.CurrentUser, error) {
-	return a.api.GetCurrentUser(a.ctx)
+	user, err := a.api.GetCurrentUser(a.ctx)
+	if err == nil {
+		a.cacheUserProfile(user)
+	}
+	return user, err
 }
 
 // CheckForUpdate queries the GitLab releases API for a newer version.
@@ -726,6 +730,7 @@ func (a *App) preflightAccount() (SessionLifecycle, bool) {
 		log.Printf("aria: preflight: /v1/me check inconclusive, proceeding: %v", err)
 		return SessionConnecting, true
 	}
+	a.cacheUserProfile(me)
 	if !strings.EqualFold(me.Product, "premium") {
 		log.Printf("aria: preflight: account product=%q — aria requires premium", me.Product)
 		return SessionPremiumRequired, false
@@ -1132,11 +1137,23 @@ func (a *App) fetchAndCacheUser() error {
 	if err != nil {
 		return fmt.Errorf("app: fetch user profile: %w", err)
 	}
+	a.cacheUserProfile(user)
+	return nil
+}
+
+// cacheUserProfile stores the user ID and market country off an already-
+// fetched /v1/me response. Startup fetches /v1/me twice (preflightAccount
+// and the launch-time GetAccountProfile) — feeding those results here means
+// the first GetArtistTopTracks/GetArtistAlbums of the process doesn't pay
+// its own serial /v1/me round trip inside the fetch gating the artist page.
+func (a *App) cacheUserProfile(user *webapi.CurrentUser) {
+	if user == nil || user.ID == "" {
+		return
+	}
 	a.mu.Lock()
 	a.spotifyUserID = user.ID
 	a.spotifyUserCountry = user.Country
 	a.mu.Unlock()
-	return nil
 }
 
 // Play starts playback on Aria. See types.PlayRequest for the body shape.
@@ -1662,9 +1679,16 @@ func (a *App) GetArtistTopTracks(id string) ([]types.Track, error) {
 
 // GetArtistAlbums returns one page of the artist's releases. includeGroups
 // is a comma-separated subset of {album,single,appears_on,compilation};
-// empty means all four.
+// empty means all four. The page is scoped to the user's market: without
+// it Spotify returns per-market duplicate releases that burn the 50-item
+// window and silently truncate real releases past it. Best-effort — an
+// unresolvable market still returns a valid (noisier) page.
 func (a *App) GetArtistAlbums(id, includeGroups string, limit, offset int) (*types.AlbumsPage, error) {
-	return a.api.GetArtistAlbums(a.ctx, id, includeGroups, limit, offset)
+	market, err := a.getSpotifyUserCountry()
+	if err != nil {
+		market = ""
+	}
+	return a.api.GetArtistAlbums(a.ctx, id, includeGroups, limit, offset, market)
 }
 
 // Search queries Spotify's catalog. kinds is a subset of
