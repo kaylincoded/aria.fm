@@ -140,6 +140,22 @@ type App struct {
 	// Zero value is ready to use. See overview.go.
 	overviewFlight singleflight.Group
 
+	// Collapses concurrent background revalidations of the same stale
+	// cache row (see revalidateEntity) — N stale reads while a refresh is
+	// in flight must not spawn N Spotify calls. Zero value ready.
+	revalidateFlight singleflight.Group
+
+	// Collapses concurrent /v1/me identity fetches (fetchAndCacheUser).
+	userFlight singleflight.Group
+
+	// Short-lived in-memory cache of pathfinder overviews (overview.go).
+	// On warm artist revisits the related list short-circuits from SQLite,
+	// leaving the singleflight nothing to coalesce — every revisit paid a
+	// solo pathfinder flight just to re-read the listener count. Guarded
+	// by its own mutex (not a.mu): overview fetches are slow network work.
+	overviewCacheMu sync.Mutex
+	overviewCache   map[string]overviewCacheEntry
+
 	// Cached Spotify user ID. Used to construct the per-user Liked Songs
 	// context URI (spotify:user:<id>:collection) so Library playback
 	// auto-advances through the rest of the library instead of stopping
@@ -768,6 +784,14 @@ func (a *App) SignOut() error {
 	a.accountVerified = false // re-run the pre-flight gate for the next account
 	a.spotifyUserCountry = ""
 	a.mu.Unlock()
+	// A signed-out machine should not keep the library on disk; the
+	// user-scoped keys already prevent cross-account reads, this removes
+	// the data outright.
+	if a.metaStore != nil {
+		if derr := a.metaStore.DeleteAllCollections(); derr != nil {
+			log.Printf("aria: SignOut: clear collections: %v", derr)
+		}
+	}
 	return err
 }
 
@@ -1133,12 +1157,18 @@ func (a *App) getSpotifyUserCountry() (string, error) {
 }
 
 func (a *App) fetchAndCacheUser() error {
-	user, err := a.api.GetCurrentUser(a.ctx)
-	if err != nil {
-		return fmt.Errorf("app: fetch user profile: %w", err)
-	}
-	a.cacheUserProfile(user)
-	return nil
+	// Singleflight: the launch burst (tracks head + collection snapshots)
+	// can race here before the startup /v1/me results land — without this
+	// each racer would pay its own round trip for the same identity.
+	_, err, _ := a.userFlight.Do("me", func() (any, error) {
+		user, err := a.api.GetCurrentUser(a.ctx)
+		if err != nil {
+			return nil, fmt.Errorf("app: fetch user profile: %w", err)
+		}
+		a.cacheUserProfile(user)
+		return nil, nil
+	})
+	return err
 }
 
 // cacheUserProfile stores the user ID and market country off an already-
@@ -1336,9 +1366,18 @@ func (a *App) SetShuffle(on bool) error {
 	return a.api.SetShuffle(a.ctx, on, a.deviceID())
 }
 
-// GetSavedTracks returns one page of the user's Liked Songs.
+// GetSavedTracks returns one page of the user's Liked Songs. The head
+// page (offset 0) — the first thing the home surface paints — is served
+// snapshot-first across restarts; deeper pages always go live, since the
+// snapshot's only job is instant first paint.
 func (a *App) GetSavedTracks(limit, offset int) (*types.SavedTracksPage, error) {
-	return a.api.GetSavedTracks(a.ctx, limit, offset)
+	if offset != 0 {
+		return a.api.GetSavedTracks(a.ctx, limit, offset)
+	}
+	return collectionSWR(a, fmt.Sprintf("saved_tracks_head:%d", limit),
+		func() (*types.SavedTracksPage, error) {
+			return a.api.GetSavedTracks(a.ctx, limit, 0)
+		})
 }
 
 // GetSavedTracksAll returns the user's entire Liked Songs list in one call,
@@ -1352,21 +1391,29 @@ func (a *App) GetSavedTracksAll() ([]types.SavedTrack, error) {
 // The backend fetches the pages concurrently rather than the frontend
 // chaining one page per bridge round-trip.
 func (a *App) GetMyPlaylistsAll() ([]types.Playlist, error) {
-	return a.api.GetMyPlaylistsAll(a.ctx)
+	return collectionSWR(a, "playlists", func() ([]types.Playlist, error) {
+		return a.api.GetMyPlaylistsAll(a.ctx)
+	})
 }
 
 // GetSavedAlbumsAll returns the user's entire saved-albums library (Library
-// Albums tab) in one call, fetched concurrently.
+// Albums tab) in one call, fetched concurrently. Snapshot-first across
+// restarts (collectionSWR).
 func (a *App) GetSavedAlbumsAll() ([]types.Album, error) {
-	return a.api.GetSavedAlbumsAll(a.ctx)
+	return collectionSWR(a, "saved_albums", func() ([]types.Album, error) {
+		return a.api.GetSavedAlbumsAll(a.ctx)
+	})
 }
 
 // GetFollowedArtistsAll returns the user's entire followed-artists list
 // (Library Artists tab) in one call. /v1/me/following is cursor-paginated,
 // so the backend walks it sequentially (it can't be fanned out) — the win
-// here is collapsing N bridge round-trips into one.
+// here is collapsing N bridge round-trips into one. Snapshot-first across
+// restarts (collectionSWR), which also hides the serial walk on relaunch.
 func (a *App) GetFollowedArtistsAll() ([]types.Artist, error) {
-	return a.api.GetFollowedArtistsAll(a.ctx)
+	return collectionSWR(a, "followed_artists", func() ([]types.Artist, error) {
+		return a.api.GetFollowedArtistsAll(a.ctx)
+	})
 }
 
 // GetCurrentUserID returns the signed-in user's Spotify ID (cached after
@@ -1504,9 +1551,18 @@ func (a *App) UnfollowPlaylist(playlistID string) error {
 // inlines up to ~50; longer albums need GetAlbumTracks calls for the rest.
 func (a *App) GetAlbum(id string) (*types.Album, error) {
 	if a.metaStore != nil {
-		if data, ok, _ := a.metaStore.GetEntity("albums", id); ok {
+		if data, cachedAt, ok, _ := a.metaStore.GetEntity("albums", id); ok {
 			var al types.Album
 			if json.Unmarshal([]byte(data), &al) == nil {
+				if !entityFresh("albums", cachedAt) {
+					a.revalidateEntity("albums", id, id, al.Name, func() (any, error) {
+						fresh, err := a.api.GetAlbum(a.ctx, id)
+						if err != nil || fresh == nil {
+							return nil, err
+						}
+						return fresh, nil
+					})
+				}
 				return &al, nil
 			}
 		}
@@ -1533,9 +1589,18 @@ func (a *App) GetAlbumTracksAll(id string, offset int) ([]types.Track, error) {
 // popularity).
 func (a *App) GetArtist(id string) (*types.Artist, error) {
 	if a.metaStore != nil {
-		if data, ok, _ := a.metaStore.GetEntity("artists", id); ok {
+		if data, cachedAt, ok, _ := a.metaStore.GetEntity("artists", id); ok {
 			var ar types.Artist
 			if json.Unmarshal([]byte(data), &ar) == nil {
+				if !entityFresh("artists", cachedAt) {
+					a.revalidateEntity("artists", id, id, ar.Name, func() (any, error) {
+						fresh, err := a.api.GetArtist(a.ctx, id)
+						if err != nil || fresh == nil {
+							return nil, err
+						}
+						return fresh, nil
+					})
+				}
 				return &ar, nil
 			}
 		}
@@ -1562,10 +1627,14 @@ func (a *App) GetArtists(ids []string) ([]types.Artist, error) {
 	}
 	cached, _ := a.metaStore.GetEntities("artists", ids)
 	fetched := map[string]types.Artist{}
-	var miss []string
+	var miss, stale []string
 	for _, id := range ids {
-		if _, ok := cached[id]; !ok {
+		ent, ok := cached[id]
+		switch {
+		case !ok:
 			miss = append(miss, id)
+		case !entityFresh("artists", ent.CachedAt):
+			stale = append(stale, id)
 		}
 	}
 	if len(miss) > 0 {
@@ -1578,11 +1647,26 @@ func (a *App) GetArtists(ids []string) ([]types.Artist, error) {
 			fetched[got[i].ID] = got[i]
 		}
 	}
+	// Stale hits were served above (stale-while-revalidate); refresh them
+	// behind the response in one batched call, writes done in the fetch.
+	if len(stale) > 0 {
+		staleIDs := stale
+		a.revalidateEntity("artists", strings.Join(staleIDs, ","), "", "", func() (any, error) {
+			got, err := a.api.GetArtists(a.ctx, staleIDs)
+			if err != nil {
+				return nil, err
+			}
+			for i := range got {
+				a.cacheEntity("artists", got[i].ID, got[i].Name, got[i])
+			}
+			return nil, nil
+		})
+	}
 	out := make([]types.Artist, 0, len(ids))
 	for _, id := range ids {
-		if data, ok := cached[id]; ok {
+		if ent, ok := cached[id]; ok {
 			var ar types.Artist
-			if json.Unmarshal([]byte(data), &ar) == nil {
+			if json.Unmarshal([]byte(ent.Data), &ar) == nil {
 				out = append(out, ar)
 				continue
 			}
@@ -1619,10 +1703,14 @@ func (a *App) GetAlbums(ids []string) ([]types.Album, error) {
 	}
 	cached, _ := a.metaStore.GetEntities("albums", ids)
 	fetched := map[string]types.Album{}
-	var miss []string
+	var miss, stale []string
 	for _, id := range ids {
-		if _, ok := cached[id]; !ok {
+		ent, ok := cached[id]
+		switch {
+		case !ok:
 			miss = append(miss, id)
+		case !entityFresh("albums", ent.CachedAt):
+			stale = append(stale, id)
 		}
 	}
 	if len(miss) > 0 {
@@ -1635,11 +1723,26 @@ func (a *App) GetAlbums(ids []string) ([]types.Album, error) {
 			fetched[got[i].ID] = got[i]
 		}
 	}
+	// Stale hits were served above (stale-while-revalidate); refresh them
+	// behind the response in one batched call, writes done in the fetch.
+	if len(stale) > 0 {
+		staleIDs := stale
+		a.revalidateEntity("albums", strings.Join(staleIDs, ","), "", "", func() (any, error) {
+			got, err := a.api.GetAlbums(a.ctx, staleIDs)
+			if err != nil {
+				return nil, err
+			}
+			for i := range got {
+				a.cacheEntity("albums", got[i].ID, got[i].Name, got[i])
+			}
+			return nil, nil
+		})
+	}
 	out := make([]types.Album, 0, len(ids))
 	for _, id := range ids {
-		if data, ok := cached[id]; ok {
+		if ent, ok := cached[id]; ok {
 			var al types.Album
-			if json.Unmarshal([]byte(data), &al) == nil {
+			if json.Unmarshal([]byte(ent.Data), &al) == nil {
 				out = append(out, al)
 				continue
 			}
@@ -1649,6 +1752,136 @@ func (a *App) GetAlbums(ids []string) ([]types.Album, error) {
 		}
 	}
 	return out, nil
+}
+
+// entityTTL is the per-kind freshness window for the metadata cache.
+// Reads are stale-while-revalidate: a row past its TTL is still served
+// (the UI paints instantly from SQLite) but kicks a background refresh so
+// the next visit sees current data. Before this existed rows only left
+// the cache via LRU eviction — a renamed album, a rotated artist image,
+// or a shifted related-artists list could never surface (aria.fm-bo4i).
+// A kind absent from this map never goes stale.
+var entityTTL = map[string]time.Duration{
+	"artists":        7 * 24 * time.Hour,
+	"albums":         7 * 24 * time.Hour,
+	"tracks":         7 * 24 * time.Hour,
+	"playlists":         24 * time.Hour,
+	"artist_related":    24 * time.Hour,
+	"artist_top_tracks": 24 * time.Hour,
+	"artist_albums":     24 * time.Hour,
+}
+
+// entityFresh reports whether a cached_at stamp is inside its kind's TTL.
+func entityFresh(kind string, cachedAt int64) bool {
+	ttl, ok := entityTTL[kind]
+	if !ok || ttl <= 0 {
+		return true
+	}
+	return time.Since(time.Unix(cachedAt, 0)) < ttl
+}
+
+// revalidateEntity refreshes a stale cache row in the background. fetch
+// returns the value to upsert under kind/id, or nil to leave the row as-is
+// (e.g. the never-cache-empty rule on artist_related); it may also do its
+// own cacheEntity writes and return nil (the batch getters do). Concurrent
+// calls for the same key coalesce onto one flight; errors are logged and
+// dropped — the caller already returned the stale copy to the UI.
+func (a *App) revalidateEntity(kind, key, id, name string, fetch func() (any, error)) {
+	go func() {
+		_, _, _ = a.revalidateFlight.Do(kind+"/"+key, func() (any, error) {
+			v, err := fetch()
+			if err != nil {
+				log.Printf("aria: revalidate %s %s: %v", kind, key, err)
+				return nil, err
+			}
+			if v != nil {
+				a.cacheEntity(kind, id, name, v)
+			}
+			return nil, nil
+		})
+	}()
+}
+
+// collectionSWR serves the persisted snapshot of a whole-library
+// collection immediately when one exists — launches paint the library
+// from disk instead of waiting on the Spotify fan-out — and reconciles
+// behind it: the fetch runs in the background, the row is rewritten on
+// change, and a library:collection-changed event tells the frontend to
+// re-pull. No snapshot (first run, unknown identity, corrupt row) falls
+// through to a synchronous fetch+persist. Keys carry the Spotify user ID
+// so a re-login as a different account can never paint the previous
+// account's library.
+func collectionSWR[T any](a *App, kind string, fetch func() (T, error)) (T, error) {
+	var zero T
+	if a.metaStore == nil {
+		return fetch()
+	}
+	userID, err := a.getSpotifyUserID()
+	if err != nil {
+		// No identity (token not ready yet, cold start). The fetch below
+		// would fail the same way if so — plain pass-through either way.
+		return fetch()
+	}
+	key := userID + "/" + kind
+	if data, _, ok, _ := a.metaStore.GetCollection(key); ok {
+		var snap T
+		if json.Unmarshal([]byte(data), &snap) == nil {
+			a.revalidateCollection(key, kind, data, func() (any, error) {
+				return fetch()
+			})
+			return snap, nil
+		}
+	}
+	fresh, err := fetch()
+	if err != nil {
+		return zero, err
+	}
+	a.putCollection(key, fresh)
+	return fresh, nil
+}
+
+// revalidateCollection refetches a collection behind an already-served
+// snapshot (one flight per key), persists it when it differs from what
+// was served, and pings the frontend to re-pull. Errors are logged and
+// dropped — the stale snapshot is already on screen and every mutation
+// path keeps the in-session frontend caches authoritative.
+func (a *App) revalidateCollection(key, kind, prev string, fetch func() (any, error)) {
+	go func() {
+		_, _, _ = a.revalidateFlight.Do("collection/"+key, func() (any, error) {
+			v, err := fetch()
+			if err != nil {
+				log.Printf("aria: revalidate collection %s: %v", key, err)
+				return nil, err
+			}
+			data, err := json.Marshal(v)
+			if err != nil {
+				return nil, err
+			}
+			if string(data) == prev {
+				return nil, nil
+			}
+			if err := a.metaStore.PutCollection(key, string(data)); err != nil {
+				log.Printf("aria: persist collection %s: %v", key, err)
+				return nil, err
+			}
+			a.emitEvent("library:collection-changed", kind)
+			return nil, nil
+		})
+	}()
+}
+
+// putCollection marshals and persists a collection snapshot (best-effort).
+func (a *App) putCollection(key string, v any) {
+	if a.metaStore == nil {
+		return
+	}
+	data, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	if err := a.metaStore.PutCollection(key, string(data)); err != nil {
+		log.Printf("aria: persist collection %s: %v", key, err)
+	}
 }
 
 // cacheEntity marshals v and upserts it into the local metadata cache
@@ -1669,12 +1902,38 @@ func (a *App) cacheEntity(kind, id, name string, v any) {
 
 // GetArtistTopTracks returns the artist's top ~10 tracks in the
 // signed-in user's market. Country is looked up lazily on first call.
+// Served stale-while-revalidate from the metadata cache, keyed by market
+// since the ranking is market-scoped. Empty lists ARE cached — unlike
+// pathfinder related-artists, an empty REST answer here is authoritative.
 func (a *App) GetArtistTopTracks(id string) ([]types.Track, error) {
 	market, err := a.getSpotifyUserCountry()
 	if err != nil {
 		return nil, err
 	}
-	return a.api.GetArtistTopTracks(a.ctx, id, market)
+	key := id + ":" + market
+	if a.metaStore != nil {
+		if data, cachedAt, ok, _ := a.metaStore.GetEntity("artist_top_tracks", key); ok {
+			var tracks []types.Track
+			if json.Unmarshal([]byte(data), &tracks) == nil {
+				if !entityFresh("artist_top_tracks", cachedAt) {
+					a.revalidateEntity("artist_top_tracks", key, key, "", func() (any, error) {
+						fresh, err := a.api.GetArtistTopTracks(a.ctx, id, market)
+						if err != nil {
+							return nil, err
+						}
+						return fresh, nil
+					})
+				}
+				return tracks, nil
+			}
+		}
+	}
+	tracks, err := a.api.GetArtistTopTracks(a.ctx, id, market)
+	if err != nil {
+		return nil, err
+	}
+	a.cacheEntity("artist_top_tracks", key, "", tracks)
+	return tracks, nil
 }
 
 // GetArtistAlbums returns one page of the artist's releases. includeGroups
@@ -1683,12 +1942,39 @@ func (a *App) GetArtistTopTracks(id string) ([]types.Track, error) {
 // it Spotify returns per-market duplicate releases that burn the 50-item
 // window and silently truncate real releases past it. Best-effort — an
 // unresolvable market still returns a valid (noisier) page.
+// Served stale-while-revalidate from the metadata cache; the key carries
+// every request param since each combination is a distinct page.
 func (a *App) GetArtistAlbums(id, includeGroups string, limit, offset int) (*types.AlbumsPage, error) {
 	market, err := a.getSpotifyUserCountry()
 	if err != nil {
 		market = ""
 	}
-	return a.api.GetArtistAlbums(a.ctx, id, includeGroups, limit, offset, market)
+	key := fmt.Sprintf("%s:%s:%d:%d:%s", id, includeGroups, limit, offset, market)
+	if a.metaStore != nil {
+		if data, cachedAt, ok, _ := a.metaStore.GetEntity("artist_albums", key); ok {
+			var page types.AlbumsPage
+			if json.Unmarshal([]byte(data), &page) == nil {
+				if !entityFresh("artist_albums", cachedAt) {
+					a.revalidateEntity("artist_albums", key, key, "", func() (any, error) {
+						fresh, err := a.api.GetArtistAlbums(a.ctx, id, includeGroups, limit, offset, market)
+						if err != nil || fresh == nil {
+							return nil, err
+						}
+						return fresh, nil
+					})
+				}
+				return &page, nil
+			}
+		}
+	}
+	page, err := a.api.GetArtistAlbums(a.ctx, id, includeGroups, limit, offset, market)
+	if err != nil {
+		return nil, err
+	}
+	if page != nil {
+		a.cacheEntity("artist_albums", key, "", page)
+	}
+	return page, nil
 }
 
 // Search queries Spotify's catalog. kinds is a subset of

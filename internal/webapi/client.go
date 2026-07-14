@@ -48,6 +48,10 @@ type APIError struct {
 	Status  int    `json:"status"`
 	Message string `json:"message"`
 	Reason  string `json:"reason,omitempty"` // e.g. "NO_ACTIVE_DEVICE"
+	// RetryAfter is the server-requested backoff from a 429's Retry-After
+	// header (zero when absent). Not part of Spotify's JSON error body —
+	// filled in from the response headers by doOnce.
+	RetryAfter time.Duration `json:"-"`
 }
 
 func (e *APIError) Error() string {
@@ -1147,8 +1151,15 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 
 // retryDelay is the backoff between Spotify-retry attempts on transient
 // 5xx / 429. 500ms is enough for the typical CDN hiccup without making
-// the user feel like the UI is hung.
+// the user feel like the UI is hung. A 429 carrying Retry-After overrides
+// this with the server's requested wait, capped by maxRetryAfter.
 const retryDelay = 500 * time.Millisecond
+
+// maxRetryAfter caps how long doRaw will sleep to honour a Retry-After.
+// Past this the request errors out instead: a visible fetch sitting on a
+// dead-air wait longer than this feels hung, and the frontend's retry
+// affordances (toast, inline retry) are a better place to spend the time.
+const maxRetryAfter = 10 * time.Second
 
 // maxAttempts is total attempts including the first try — so 2 means
 // one retry. Bumping past 2 burns user time on flapping failures; the
@@ -1181,12 +1192,23 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body, out any) 
 		if !isRetryable(status) || attempt == maxAttempts {
 			return status, err
 		}
+		// Honour a 429's Retry-After: retrying sooner just spends the
+		// attempt on a guaranteed second 429. Waits past the cap aren't
+		// worth sitting through — surface the error instead.
+		wait := retryDelay
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.RetryAfter > 0 {
+			if apiErr.RetryAfter > maxRetryAfter {
+				return status, err
+			}
+			wait = apiErr.RetryAfter
+		}
 		// Honour ctx cancellation so an unmounting page doesn't keep
 		// the backoff alive past its useful life.
 		select {
 		case <-ctx.Done():
 			return status, ctx.Err()
-		case <-time.After(retryDelay):
+		case <-time.After(wait):
 		}
 	}
 	return lastStatus, lastErr
@@ -1242,6 +1264,14 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 	}
 
 	apiErr := parseError(rawResp, resp.StatusCode)
+	// A 429's Retry-After (integer seconds on Spotify) rides along so the
+	// retry loop can honour the server's requested backoff instead of
+	// hammering back after the fixed delay and eating a second 429.
+	if resp.StatusCode == http.StatusTooManyRequests {
+		if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs > 0 {
+			apiErr.RetryAfter = time.Duration(secs) * time.Second
+		}
+	}
 	// Log the full parsed APIError on any non-2xx — message + reason
 	// is the post-mortem evidence the frontend toast deliberately hides
 	// behind a friendly summary.

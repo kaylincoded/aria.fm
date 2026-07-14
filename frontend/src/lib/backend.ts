@@ -275,12 +275,14 @@ export async function GetArtistTopTracks(id: string): Promise<Track[]> {
 // Related ("Fans also like") artists via the same pathfinder overview
 // request monthly listeners rides — the backend dedupes concurrent calls
 // into one flight and caches results locally, so this is cheap to fire in
-// parallel with the rest of the artist page. Fail-soft END TO END: the Go
-// side never errors (empty slice on any failure), and transport failures
-// (server restart, startup race) are swallowed here too — this promise
-// never rejects. An empty result just means "don't render the section".
+// parallel with the rest of the artist page. Mostly fail-soft: with a live
+// session the Go side returns an empty slice on any failure (a missing
+// discovery section isn't worth a toast). But it REJECTS when the fetch
+// failed for lack of a session — the launch window, reconnects — so the
+// caller can retry on session:connected instead of silently showing no
+// section until a remount (aria.fm-addc).
 export async function GetArtistRelated(id: string): Promise<Artist[]> {
-  return rpc<Artist[]>("GetArtistRelated", [id]).catch(() => []);
+  return rpc<Artist[]>("GetArtistRelated", [id]);
 }
 
 // GetLocalVolume returns the persisted local-playback volume (0-100).

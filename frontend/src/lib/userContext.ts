@@ -11,6 +11,7 @@
 // context menu and the Library tabs.
 
 import * as backend from "./backend";
+import { Events } from "./events";
 import { warmImage } from "./imageCache";
 import type {
   AccountProfile,
@@ -172,6 +173,40 @@ export function ensureUserPlaylists(): void {
       playlistsInFlight = false;
     });
 }
+
+// ---- cross-restart snapshot reconciliation ----
+//
+// The Go side serves these collections snapshot-first across restarts and
+// revalidates behind the response; when the fresh fetch differs from the
+// served snapshot it emits library:collection-changed. Re-pull the
+// affected collection — the second call returns the just-persisted fresh
+// copy from local SQLite, so this is one cheap loopback RPC, and its own
+// revalidation finds identical data and goes quiet. Only collections
+// already loaded re-pull; an unloaded one picks up the fresh row on its
+// first ensure anyway. (The Liked Songs head page has its own handler in
+// LibraryPage — its list state lives there, not here.)
+Events.On("library:collection-changed", (ev) => {
+  switch (String(ev.data ?? "")) {
+    case "saved_albums":
+      if (albumsLoaded && !albumsInFlight) {
+        albumsLoaded = false;
+        ensureSavedAlbums();
+      }
+      break;
+    case "followed_artists":
+      if (artistsLoaded && !artistsInFlight) {
+        artistsLoaded = false;
+        ensureFollowedArtists();
+      }
+      break;
+    case "playlists":
+      if (playlistsLoaded && !playlistsInFlight) {
+        playlistsLoaded = false;
+        ensureUserPlaylists();
+      }
+      break;
+  }
+});
 
 // ---- account profile (fetched once per session) ----
 //

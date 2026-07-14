@@ -576,6 +576,7 @@ function AppContent({
             {...common}
             onPlayTrackList={handlePlayTrackList}
             onPlayInContext={handlePlayInContext}
+            sessionState={session?.state ?? "idle"}
           />
         );
       case "playlist":

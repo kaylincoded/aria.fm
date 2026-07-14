@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"time"
 
 	"aria.fm/pkg/types"
 )
@@ -32,6 +33,22 @@ type artistOverview struct {
 	Related          []types.Artist
 }
 
+// overviewCacheEntry is one in-memory overview with its fetch time; see the
+// overviewCache field on App. The TTL is minutes-scale: Spotify updates the
+// monthly-listener count daily, so "live" survives a short reuse window,
+// and the related list is far more static than that.
+type overviewCacheEntry struct {
+	ov        *artistOverview
+	fetchedAt time.Time
+}
+
+const overviewCacheTTL = 3 * time.Minute
+
+// overviewCacheCap bounds the per-session map. Past it the whole map is
+// dropped rather than LRU-tracked — entries older than the TTL are dead
+// weight anyway, and a browse session rarely touches this many artists.
+const overviewCacheCap = 512
+
 // fetchArtistOverview fires the pathfinder GraphQL query through the
 // librespot session's authed GET (api-partner host — spclient's typed API
 // can't be aimed there). Requires a live session. Concurrent calls for the
@@ -41,12 +58,28 @@ func (a *App) fetchArtistOverview(id string) (*artistOverview, error) {
 	if a.librespot == nil {
 		return nil, errors.New("app: librespot not loaded")
 	}
+	a.overviewCacheMu.Lock()
+	if e, ok := a.overviewCache[id]; ok && time.Since(e.fetchedAt) < overviewCacheTTL {
+		a.overviewCacheMu.Unlock()
+		return e.ov, nil
+	}
+	a.overviewCacheMu.Unlock()
 	v, err, _ := a.overviewFlight.Do(id, func() (any, error) {
 		raw, err := a.librespot.AuthedGet(buildOverviewURL(id))
 		if err != nil {
 			return nil, err
 		}
-		return parseArtistOverview(raw)
+		ov, err := parseArtistOverview(raw)
+		if err != nil {
+			return nil, err
+		}
+		a.overviewCacheMu.Lock()
+		if a.overviewCache == nil || len(a.overviewCache) >= overviewCacheCap {
+			a.overviewCache = make(map[string]overviewCacheEntry)
+		}
+		a.overviewCache[id] = overviewCacheEntry{ov: ov, fetchedAt: time.Now()}
+		a.overviewCacheMu.Unlock()
+		return ov, nil
 	})
 	if err != nil {
 		return nil, err
@@ -141,8 +174,10 @@ func parseArtistOverview(raw []byte) (*artistOverview, error) {
 
 // GetArtistMonthlyListeners returns the artist's monthly-listener count via
 // the pathfinder overview. Requires a live librespot session; returns an
-// error otherwise so the caller can fall back to followers. Never cached —
-// the count moves and the page shows it live.
+// error otherwise so the caller can fall back to followers. Reuses an
+// overview fetched inside the last few minutes (see overviewCacheTTL) —
+// Spotify moves the count daily, so "live" survives that window and a warm
+// revisit stops paying a solo pathfinder flight for one int64.
 func (a *App) GetArtistMonthlyListeners(id string) (int64, error) {
 	ov, err := a.fetchArtistOverview(id)
 	if err != nil {
@@ -154,22 +189,43 @@ func (a *App) GetArtistMonthlyListeners(id string) (int64, error) {
 // GetArtistRelated returns the artist's related ("Fans also like") artists.
 // FAST + fail-soft by design (aria.fm-o94.1): served from the local
 // metadata cache when warm (instant repeat visits), otherwise from the same
-// single overview flight monthly listeners rides — zero extra requests. On
-// ANY failure (no session, rotated query hash) it returns an empty slice
-// and no error: a missing discovery section is not worth a toast, the UI
-// simply doesn't render it.
-func (a *App) GetArtistRelated(id string) []types.Artist {
+// single overview flight monthly listeners rides — zero extra requests.
+// With a live session, a failure (rotated query hash, parse drift) returns
+// an empty slice and no error: a missing discovery section is not worth a
+// toast. WITHOUT a live session — the launch window, reconnects — the
+// fetch cannot have been attempted meaningfully, so an error is returned
+// instead; the frontend uses it to retry on session:state → connected
+// rather than silently showing no section until a remount (aria.fm-addc).
+func (a *App) GetArtistRelated(id string) ([]types.Artist, error) {
 	if a.metaStore != nil {
-		if data, ok, _ := a.metaStore.GetEntity("artist_related", id); ok {
+		if data, cachedAt, ok, _ := a.metaStore.GetEntity("artist_related", id); ok {
 			var cached []types.Artist
 			if json.Unmarshal([]byte(data), &cached) == nil {
-				return cached
+				if !entityFresh("artist_related", cachedAt) {
+					a.revalidateEntity("artist_related", id, id, "", func() (any, error) {
+						ov, err := a.fetchArtistOverview(id)
+						if err != nil {
+							return nil, err
+						}
+						// Preserve the never-cache-empty rule below: nil
+						// skips the write, keeping the stale row until a
+						// non-empty list lands.
+						if len(ov.Related) == 0 {
+							return nil, nil
+						}
+						return ov.Related, nil
+					})
+				}
+				return cached, nil
 			}
 		}
 	}
 	ov, err := a.fetchArtistOverview(id)
 	if err != nil {
-		return []types.Artist{}
+		if !a.sessionConnected() {
+			return nil, fmt.Errorf("app: artist overview (no session): %w", err)
+		}
+		return []types.Artist{}, nil
 	}
 	// NOTE: deliberately NOT warming these into the "artists" entity kind —
 	// pathfinder artists are partial (no genres/followers) and GetArtist is
@@ -178,12 +234,21 @@ func (a *App) GetArtistRelated(id string) []types.Artist {
 	//
 	// Empty results are returned but never cached: a silent pathfinder
 	// schema drift (rename without a GraphQL error) or a genuinely-new
-	// artist would otherwise poison the row forever — the cache is
-	// read-first with no TTL, so a fixed parser or a later-populated list
-	// could never surface. Skipping the write costs nothing extra: the
-	// overview flight fires on every artist visit anyway for listeners.
+	// artist would otherwise poison the row until its TTL lapses — and
+	// before entityTTL existed, forever. Skipping the write costs nothing
+	// extra: the overview flight fires on every artist visit anyway for
+	// listeners.
 	if len(ov.Related) > 0 {
 		a.cacheEntity("artist_related", id, "", ov.Related)
 	}
-	return ov.Related
+	return ov.Related, nil
+}
+
+// sessionConnected reports whether the librespot session is currently up —
+// the gate between "this overview failure is retryable once the session
+// lands" and "the session is fine, the pathfinder itself failed".
+func (a *App) sessionConnected() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.sessionState == SessionConnected
 }

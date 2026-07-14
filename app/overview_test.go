@@ -146,21 +146,36 @@ func newTestApp(t *testing.T) *App {
 	return &App{metaStore: st}
 }
 
-// Fail-soft: fetch failure returns an empty non-nil slice and writes
-// nothing to the store.
-func TestGetArtistRelated_FailSoft(t *testing.T) {
+// No session: a fetch failure before the session is up surfaces as an
+// error (retryable — the frontend refetches on session:connected) and
+// writes nothing to the store.
+func TestGetArtistRelated_NoSessionIsRetryable(t *testing.T) {
 	a := newTestApp(t)
-	got := a.GetArtistRelated("someartist")
-	if got == nil || len(got) != 0 {
-		t.Fatalf("want empty non-nil slice, got %#v", got)
+	got, err := a.GetArtistRelated("someartist")
+	if err == nil {
+		t.Fatalf("want retryable error with no session, got %#v", got)
 	}
-	if _, ok, _ := a.metaStore.GetEntity("artist_related", "someartist"); ok {
+	if _, _, ok, _ := a.metaStore.GetEntity("artist_related", "someartist"); ok {
 		t.Fatal("failure must not write a cache row")
 	}
 }
 
+// Connected session: a fetch failure (here: nil librespot standing in for
+// a rotated query hash) stays fail-soft — empty non-nil slice, no error.
+func TestGetArtistRelated_FailSoftWhenConnected(t *testing.T) {
+	a := newTestApp(t)
+	a.sessionState = SessionConnected
+	got, err := a.GetArtistRelated("someartist")
+	if err != nil {
+		t.Fatalf("connected fetch failure must stay fail-soft, got err %v", err)
+	}
+	if got == nil || len(got) != 0 {
+		t.Fatalf("want empty non-nil slice, got %#v", got)
+	}
+}
+
 // Warm cache: a stored row is returned verbatim with no fetch attempt
-// (librespot is nil — touching the network would return empty instead).
+// (librespot is nil — touching the network would error instead).
 func TestGetArtistRelated_WarmCache(t *testing.T) {
 	a := newTestApp(t)
 	want := []types.Artist{{ID: "abc", Name: "Foxing", URI: "spotify:artist:abc"}}
@@ -168,22 +183,26 @@ func TestGetArtistRelated_WarmCache(t *testing.T) {
 	if err := a.metaStore.PutEntity("artist_related", "someartist", "", string(data)); err != nil {
 		t.Fatalf("PutEntity: %v", err)
 	}
-	got := a.GetArtistRelated("someartist")
+	got, err := a.GetArtistRelated("someartist")
+	if err != nil {
+		t.Fatalf("warm cache read: %v", err)
+	}
 	if len(got) != 1 || got[0].ID != "abc" || got[0].Name != "Foxing" {
 		t.Fatalf("want cached row back, got %#v", got)
 	}
 }
 
-// Corrupt row: unmarshal failure falls through to the fetch path (which
-// fails soft here) rather than returning garbage or panicking.
+// Corrupt row: unmarshal failure falls through to the fetch path rather
+// than returning garbage or panicking (and with no session here, that
+// fetch failure surfaces as the retryable error).
 func TestGetArtistRelated_CorruptRow(t *testing.T) {
 	a := newTestApp(t)
 	if err := a.metaStore.PutEntity("artist_related", "someartist", "", "not json"); err != nil {
 		t.Fatalf("PutEntity: %v", err)
 	}
-	got := a.GetArtistRelated("someartist")
-	if got == nil || len(got) != 0 {
-		t.Fatalf("corrupt row must fall through to fetch (fail-soft empty), got %#v", got)
+	got, err := a.GetArtistRelated("someartist")
+	if err == nil && len(got) != 0 {
+		t.Fatalf("corrupt row must fall through to fetch, got %#v", got)
 	}
 }
 
@@ -194,7 +213,7 @@ func TestStoreAcceptsArtistRelatedKind(t *testing.T) {
 	if err := a.metaStore.PutEntity("artist_related", "x", "", "[]"); err != nil {
 		t.Fatalf("PutEntity(artist_related): %v", err)
 	}
-	if _, ok, err := a.metaStore.GetEntity("artist_related", "x"); err != nil || !ok {
+	if _, _, ok, err := a.metaStore.GetEntity("artist_related", "x"); err != nil || !ok {
 		t.Fatalf("GetEntity(artist_related): ok=%v err=%v", ok, err)
 	}
 }

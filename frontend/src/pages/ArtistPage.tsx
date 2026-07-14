@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -46,6 +47,10 @@ interface Props {
   onPlayInContext: (contextUri: string, trackUri?: string) => void;
   onTogglePlayback?: () => void;
   onAddToQueue: (uri: string) => void;
+  // Session lifecycle, so pathfinder-backed sections (related artists,
+  // monthly listeners) can retry once the session connects instead of
+  // staying silently absent when the page loaded during the launch window.
+  sessionState: string;
 }
 
 const ALBUM_PAGE_SIZE = 50;
@@ -61,6 +66,7 @@ export function ArtistPage({
   onPlayInContext,
   onTogglePlayback,
   onAddToQueue,
+  sessionState,
 }: Props) {
   const nav = useNav();
   const toast = useToast();
@@ -75,6 +81,9 @@ export function ArtistPage({
   const [topTracks, setTopTracks] = useState<Track[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [related, setRelated] = useState<Artist[]>([]);
+  // Set when the related fetch rejected (no session yet) — the signal to
+  // retry it on the session:connected transition below.
+  const [relatedFailed, setRelatedFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAllTopTracks, setShowAllTopTracks] = useState(false);
@@ -96,6 +105,7 @@ export function ArtistPage({
     setTopTracks([]);
     setAlbums([]);
     setRelated([]);
+    setRelatedFailed(false);
     setError(null);
 
     getArtistCached(id)
@@ -131,7 +141,12 @@ export function ArtistPage({
 
     backend
       .GetArtistRelated(id)
-      .catch(() => [] as Artist[])
+      .catch(() => {
+        // Rejection means "no session yet" (Go fail-softs everything
+        // else) — remember it so the connected transition retries.
+        if (!cancelled) setRelatedFailed(true);
+        return [] as Artist[];
+      })
       .then((rel) => {
         if (!cancelled) setRelated(rel);
       });
@@ -158,6 +173,44 @@ export function ArtistPage({
       cancelled = true;
     };
   }, [id]);
+
+  // Pathfinder-backed data needs a live librespot session; a page visited
+  // in the launch window (or during a reconnect) came up without one.
+  // Refetch related + listeners on the session's transition to connected —
+  // the same recovery pattern LibraryPage uses for its initial load. Refs
+  // keep the transition effect from re-running on unrelated state commits.
+  const relatedFailedRef = useRef(relatedFailed);
+  relatedFailedRef.current = relatedFailed;
+  const monthlyListenersRef = useRef(monthlyListeners);
+  monthlyListenersRef.current = monthlyListeners;
+  const prevSessionRef = useRef(sessionState);
+  useEffect(() => {
+    const prev = prevSessionRef.current;
+    prevSessionRef.current = sessionState;
+    if (sessionState !== "connected" || prev === "connected") return;
+    let cancelled = false;
+    if (relatedFailedRef.current) {
+      backend
+        .GetArtistRelated(id)
+        .then((rel) => {
+          if (cancelled) return;
+          setRelated(rel);
+          setRelatedFailed(false);
+        })
+        .catch(() => {});
+    }
+    if (monthlyListenersRef.current === null) {
+      backend
+        .GetArtistMonthlyListeners(id)
+        .then((n) => {
+          if (!cancelled && n > 0) setMonthlyListeners(n);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionState, id]);
 
   // Feed this artist's photo to the shared backdrop behind the detail stack
   // (rendered once by PageStack, not per page — see HeroBackdrop.tsx). Kept

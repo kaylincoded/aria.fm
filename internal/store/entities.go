@@ -11,7 +11,7 @@ import (
 // set — never pass user input as kind without going through validKind.
 var entityTables = map[string]bool{
 	"artists": true, "albums": true, "tracks": true, "playlists": true,
-	"artist_related": true,
+	"artist_related": true, "artist_top_tracks": true, "artist_albums": true,
 }
 
 func validKind(kind string) error {
@@ -21,21 +21,31 @@ func validKind(kind string) error {
 	return nil
 }
 
-// GetEntity returns the cached JSON blob for an entity, bumping accessed_at.
-// ok is false on a cache miss.
-func (s *Store) GetEntity(kind, id string) (data string, ok bool, err error) {
+// Entity is one cached row: the JSON blob plus the unix timestamp it was
+// written, so callers can apply per-kind freshness policy (the store itself
+// has no TTL — serving stale data instantly and revalidating in the
+// background is the caller's job).
+type Entity struct {
+	Data     string
+	CachedAt int64
+}
+
+// GetEntity returns the cached JSON blob for an entity and when it was
+// cached, bumping accessed_at. ok is false on a cache miss.
+func (s *Store) GetEntity(kind, id string) (data string, cachedAt int64, ok bool, err error) {
 	if err = validKind(kind); err != nil {
-		return "", false, err
+		return "", 0, false, err
 	}
-	err = s.db.QueryRow("SELECT data FROM "+kind+" WHERE id = ?", id).Scan(&data)
+	err = s.db.QueryRow("SELECT data, cached_at FROM "+kind+" WHERE id = ?", id).
+		Scan(&data, &cachedAt)
 	switch err {
 	case nil:
 		_, _ = s.db.Exec("UPDATE "+kind+" SET accessed_at = unixepoch() WHERE id = ?", id)
-		return data, true, nil
+		return data, cachedAt, true, nil
 	case sql.ErrNoRows:
-		return "", false, nil
+		return "", 0, false, nil
 	default:
-		return "", false, err
+		return "", 0, false, err
 	}
 }
 
@@ -54,14 +64,14 @@ func (s *Store) PutEntity(kind, id, name, data string) error {
 	return err
 }
 
-// GetEntities returns cached JSON blobs for the given ids (missing ids are
+// GetEntities returns cached rows for the given ids (missing ids are
 // absent from the map) and bumps accessed_at for the hits. Lets the caller
-// fetch only the misses from the network.
-func (s *Store) GetEntities(kind string, ids []string) (map[string]string, error) {
+// fetch only the misses from the network and revalidate the stale hits.
+func (s *Store) GetEntities(kind string, ids []string) (map[string]Entity, error) {
 	if err := validKind(kind); err != nil {
 		return nil, err
 	}
-	out := make(map[string]string, len(ids))
+	out := make(map[string]Entity, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
@@ -71,7 +81,7 @@ func (s *Store) GetEntities(kind string, ids []string) (map[string]string, error
 		args[i] = id
 	}
 	rows, err := s.db.Query(
-		"SELECT id, data FROM "+kind+" WHERE id IN ("+placeholders+")", args...,
+		"SELECT id, data, cached_at FROM "+kind+" WHERE id IN ("+placeholders+")", args...,
 	)
 	if err != nil {
 		return nil, err
@@ -80,10 +90,11 @@ func (s *Store) GetEntities(kind string, ids []string) (map[string]string, error
 	hits := make([]string, 0, len(ids))
 	for rows.Next() {
 		var id, data string
-		if err := rows.Scan(&id, &data); err != nil {
+		var cachedAt int64
+		if err := rows.Scan(&id, &data, &cachedAt); err != nil {
 			return nil, err
 		}
-		out[id] = data
+		out[id] = Entity{Data: data, CachedAt: cachedAt}
 		hits = append(hits, id)
 	}
 	if err := rows.Err(); err != nil {

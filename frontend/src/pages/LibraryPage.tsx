@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Heart, Loader2, Search as SearchIcon, SearchX, Shuffle, X } from "lucide-react";
 import * as backend from "../lib/backend";
+import { Events } from "../lib/events";
 import { formatError } from "../lib/format";
 import {
   albumMatches,
@@ -291,6 +292,38 @@ export function LibraryPage({
       loadMore();
     }
   }, [sessionState, loadMore]);
+
+  // The Go side serves the Liked Songs head page snapshot-first across
+  // restarts; when its background revalidation finds the library changed
+  // it emits library:collection-changed for the head kind. Re-pull page
+  // 0 (now the fresh snapshot) and wholesale-replace — but only while the
+  // list is pristine (nothing paged in, nothing prepended); past that,
+  // fall back to refreshTop, which merges new tracks at the top without
+  // disturbing Virtuoso's firstItemIndex bookkeeping (aria.fm-tvt).
+  useEffect(() => {
+    return Events.On("library:collection-changed", (ev) => {
+      if (String(ev.data ?? "") !== `saved_tracks_head:${PAGE_SIZE}`) return;
+      const pristine =
+        offsetRef.current <= PAGE_SIZE && itemsRef.current.length <= PAGE_SIZE;
+      if (!pristine) {
+        refreshTop();
+        return;
+      }
+      backend
+        .GetSavedTracks(PAGE_SIZE, 0)
+        .then((page) => {
+          preloadAsSaved(
+            "track",
+            page.items.map((it) => it.track.id),
+          );
+          setItems(page.items);
+          offsetRef.current = page.items.length;
+          totalRef.current = page.total;
+          setTotal(page.total);
+        })
+        .catch(() => {});
+    });
+  }, [refreshTop]);
 
   // Drop rows from the visible list the moment librarySet emits that
   // they've been unsaved (right-click → Remove from Liked Songs).
