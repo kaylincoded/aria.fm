@@ -3,6 +3,7 @@
 // useSyncExternalStore; every hint cap in the app reacts to one source.
 
 import type { HotkeyHintMode } from "../types/ui";
+import { isDarwinShell } from "./platform";
 
 // Default "hold": caps render only while Ctrl/⌘ is down — the modifier-HUD
 // pattern. Always-on caps made the sidebar read as a keyboard manual
@@ -57,10 +58,15 @@ function setHeld(v: boolean): void {
   if (mode === "hold") notify();
 }
 
+// The hold modifier is ⌘ on macOS and Ctrl elsewhere — matching only the
+// platform's own key keeps Linux Super (which reports as "Meta") from
+// triggering hints.
+const holdKey = isDarwinShell() ? "Meta" : "Control";
+
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Control" || e.key === "Meta") setHeld(true);
+  if (e.key === holdKey) setHeld(true);
 });
 window.addEventListener("keyup", (e) => {
-  if (e.key === "Control" || e.key === "Meta") setHeld(false);
+  if (e.key === holdKey) setHeld(false);
 });
 window.addEventListener("blur", () => setHeld(false));
