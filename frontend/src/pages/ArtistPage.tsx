@@ -16,6 +16,7 @@ import {
 import { formatError } from "../lib/format";
 import { hintAlbum, hintArtist, peekArtistHint } from "../lib/hints";
 import { useContextMenu } from "../lib/contextMenu";
+import { buildAlbumMenu } from "../lib/menus/album";
 import { buildArtistMenu } from "../lib/menus/artist";
 import { useNav } from "../lib/nav";
 import {
@@ -218,6 +219,13 @@ export function ArtistPage({
     if (topTrackUris.length === 0) return;
     onPlayTrackList(topTrackUris);
   };
+  const openAlbumMenu = (e: React.MouseEvent, a: Album) =>
+    ctxMenu.open(e, () =>
+      buildAlbumMenu(a, {
+        navArtist: (artistId) => nav.navigate({ kind: "artist", id: artistId }),
+        toast: (msg, kind) => toast.push(msg, kind),
+      }),
+    );
 
   return (
     <div className="relative">
@@ -332,6 +340,7 @@ export function ArtistPage({
               nav.navigate({ kind: "album", id: a.id });
             }}
             onPlay={(albumUri) => onPlayInContext(albumUri)}
+            onAlbumMenu={openAlbumMenu}
             pendingPlayUri={pendingPlayUri}
           />
         )}
@@ -344,6 +353,7 @@ export function ArtistPage({
               nav.navigate({ kind: "album", id: a.id });
             }}
             onPlay={(albumUri) => onPlayInContext(albumUri)}
+            onAlbumMenu={openAlbumMenu}
             pendingPlayUri={pendingPlayUri}
           />
         )}
@@ -356,6 +366,7 @@ export function ArtistPage({
               nav.navigate({ kind: "album", id: a.id });
             }}
             onPlay={(albumUri) => onPlayInContext(albumUri)}
+            onAlbumMenu={openAlbumMenu}
             pendingPlayUri={pendingPlayUri}
           />
         )}
@@ -506,12 +517,14 @@ function AlbumSection({
   albums,
   onAlbumClick,
   onPlay,
+  onAlbumMenu,
   pendingPlayUri,
 }: {
   title: string;
   albums: Album[];
   onAlbumClick: (album: Album) => void;
   onPlay: (uri: string) => void;
+  onAlbumMenu: (e: React.MouseEvent, album: Album) => void;
   pendingPlayUri?: string | null;
 }) {
   return (
@@ -524,6 +537,7 @@ function AlbumSection({
             album={a}
             onClick={() => onAlbumClick(a)}
             onPlay={() => onPlay(a.uri)}
+            onMenu={(e) => onAlbumMenu(e, a)}
             isPending={pendingPlayUri === a.uri}
           />
         ))}
@@ -536,11 +550,13 @@ function AlbumCard({
   album,
   onClick,
   onPlay,
+  onMenu,
   isPending,
 }: {
   album: Album;
   onClick: () => void;
   onPlay: () => void;
+  onMenu: (e: React.MouseEvent) => void;
   isPending?: boolean;
 }) {
   const cover = useTrackArt(album.images?.[1]?.url ?? album.images?.[0]?.url);
@@ -553,6 +569,7 @@ function AlbumCard({
   return (
     <div
       onClick={onClick}
+      onContextMenu={onMenu}
       onMouseEnter={() => {
         warmAlbum(album.id);
         prefetchAlbumCovers(album);
