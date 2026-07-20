@@ -23,6 +23,7 @@ import { buildAlbumMenu } from "../lib/menus/album";
 import { buildArtistMenu } from "../lib/menus/artist";
 import { buildTrackMenu } from "../lib/menus/track";
 import { useNav } from "../lib/nav";
+import { useRadioActive } from "../lib/radioState";
 import { KeyCaps } from "./KeyCaps";
 import { LikeButton } from "./LikeButton";
 import { useToast } from "./Toast";
@@ -69,6 +70,7 @@ export function NowPlayingBar({
 }: Props) {
   const nav = useNav();
   const ctxMenu = useContextMenu();
+  const radioActive = useRadioActive();
   const toast = useToast();
   const track = playback?.item ?? null;
   const coverURL = track?.album.images?.[track.album.images.length - 1]?.url;
@@ -207,6 +209,11 @@ export function NowPlayingBar({
           <div className="w-14 h-14 rounded-sm bg-secondary flex-shrink-0" />
         )}
         <div className="min-w-0 flex-1">
+          {radioActive && (
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-primary/90 leading-none mb-0.5">
+              Radio
+            </div>
+          )}
           <button
             onClick={() => {
               hintAlbum(track.album as Album);

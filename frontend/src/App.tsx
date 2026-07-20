@@ -3,6 +3,7 @@ import { Events } from "./lib/events";
 import { AlertTriangle, LogIn, LogOut, Music } from "lucide-react";
 import * as backend from "./lib/backend";
 import { formatError } from "./lib/format";
+import * as radioState from "./lib/radioState";
 import { setHintMode } from "./lib/hintPrefs";
 import { toggleSavedTrack } from "./lib/librarySet";
 import {
@@ -171,6 +172,12 @@ function AppContent({
         const info = ev.data as { version?: string } | undefined;
         const v = info?.version ? `${info.version} ` : "";
         toast.push(`Update ${v}available — Preferences ▸ About`, "info");
+      }),
+      Events.On("radio:started", (ev) => {
+        radioState.setStarted(String(ev.data ?? ""));
+      }),
+      Events.On("radio:stopped", () => {
+        radioState.setStopped();
       }),
     ];
 
