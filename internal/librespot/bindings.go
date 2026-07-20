@@ -57,6 +57,7 @@ type raw struct {
 	seekMs                func(positionMs uint32) int32
 	getLyrics             func(trackIDB62 string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 	authedGet             func(url string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	getAutoplayContext    func(seedURI string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 }
 
 func bind(handle uintptr) *raw {
@@ -75,7 +76,20 @@ func bind(handle uintptr) *raw {
 	purego.RegisterLibFunc(&r.seekMs, handle, "lrs_seek_ms")
 	purego.RegisterLibFunc(&r.getLyrics, handle, "lrs_get_lyrics")
 	purego.RegisterLibFunc(&r.authedGet, handle, "lrs_authed_get")
+	// Optional: present only in librespot-ffi >= 0.1.3. Bound leniently so a
+	// newer aria still loads against an older pinned cdylib — the symbol just
+	// stays nil and GetAutoplayContext reports it unsupported.
+	optionalBind(&r.getAutoplayContext, handle, "lrs_get_autoplay_context")
 	return r
+}
+
+// optionalBind resolves a symbol that may be absent from older cdylibs.
+// purego.RegisterLibFunc panics when the symbol is missing (on both the unix
+// dlsym and the windows GetProcAddress paths); recover turns that into a
+// nil fn pointer the caller guards on, instead of aborting open().
+func optionalBind(fptr any, handle uintptr, name string) {
+	defer func() { _ = recover() }()
+	purego.RegisterLibFunc(fptr, handle, name)
 }
 
 func ffiErrorString(code int32) string {

@@ -24,6 +24,16 @@ var ErrSessionNotReady = errors.New("librespot: session not ready")
 // state rather than an error.
 var ErrLyricsNotFound = errors.New("librespot: lyrics not found")
 
+// ErrNoStation signals that Spotify has no autoplay/radio station for the
+// requested seed (empty context / 404). Callers should surface "can't
+// start radio here" rather than a hard error.
+var ErrNoStation = errors.New("librespot: no autoplay station for seed")
+
+// ErrAutoplayUnsupported signals that the loaded cdylib predates the
+// lrs_get_autoplay_context export (librespot-ffi < 0.1.3). Callers should
+// degrade gracefully (hide the radio action) rather than fail.
+var ErrAutoplayUnsupported = errors.New("librespot: autoplay not supported by this librespot-ffi build")
+
 // EventHandler is the Go-side receiver for Rust events. Type indicates
 // which kind (see EventInitialized, EventCredentialsReceived, ...), and
 // Payload is JSON whose shape depends on Type.
@@ -192,6 +202,43 @@ func (s *Session) AuthedGet(url string) ([]byte, error) {
 		return nil, fmt.Errorf("librespot.AuthedGet: 404: %s", url)
 	default:
 		return nil, fmt.Errorf("librespot.AuthedGet: %s", ffiErrorString(code))
+	}
+}
+
+// GetAutoplayContext resolves Spotify's autoplay/radio station for a seed
+// context and returns the raw Context JSON. seedURI is a full context URI
+// (spotify:track|artist|album|playlist:ID). This is the same engine the
+// desktop client's "Start radio" and end-of-context autoplay use — the
+// station's tracks are generated on demand, so this typed POST is the only
+// way to obtain them (a plain GET of the seed_to_playlist station URI
+// yields an empty shell).
+//
+// The JSON shape is Spotify's Context protobuf serialized to JSON:
+//
+//	{"uri":…,"pages":[{"nextPageUrl":…,"tracks":[{"uri":"spotify:track:…"}]}]}
+//
+// A page may carry only pageUrl/nextPageUrl with an empty tracks array; the
+// caller resolves that page via AuthedGet. Returns ErrSessionNotReady when
+// no session is connected, ErrNoStation when the seed has no station,
+// ErrAutoplayUnsupported against a pre-0.1.3 cdylib. 4 MiB buffer.
+func (s *Session) GetAutoplayContext(seedURI string) ([]byte, error) {
+	if s.r.getAutoplayContext == nil {
+		return nil, ErrAutoplayUnsupported
+	}
+	buf := make([]byte, 4*1024*1024)
+	var outLen uint64
+	code := s.r.getAutoplayContext(seedURI, unsafe.Pointer(&buf[0]), uint64(len(buf)), unsafe.Pointer(&outLen))
+	switch code {
+	case ffiOK:
+		out := make([]byte, outLen)
+		copy(out, buf[:outLen])
+		return out, nil
+	case ffiErrNotInitialized:
+		return nil, ErrSessionNotReady
+	case ffiErrNotFound:
+		return nil, ErrNoStation
+	default:
+		return nil, fmt.Errorf("librespot.GetAutoplayContext(%s): %s", seedURI, ffiErrorString(code))
 	}
 }
 
