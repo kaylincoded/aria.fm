@@ -97,7 +97,11 @@ build:
 
 # release only creates the GitLab release pointing at the already-
 # uploaded package URLs (deterministic from the tag), so it needs no
-# curl/artifacts.
+# curl/artifacts. The description comes from scripts/release-notes.sh:
+# docs/releases/<tag>.md when authored (see docs/releases/README.md),
+# else the tag's README changelog entry, plus a compare link — resolved
+# BEFORE release-cli create runs, while permalink/latest is still the
+# previous release.
 release:
   stage: release
   image: registry.gitlab.com/gitlab-org/release-cli:latest
@@ -135,11 +139,16 @@ release:
     # rejects two links on one release sharing the same url ("Url has
     # already been taken").
     - DIRECT="${CI_PROJECT_URL}/-/releases/${CI_COMMIT_TAG}/downloads"
+    # release-cli reads --description from a file when the value is an
+    # existing file path; the script's last-resort fallback keeps the file
+    # non-empty so the release itself can never fail on notes.
+    - sh scripts/release-notes.sh "${CI_COMMIT_TAG}" > release-notes.md
+      || echo "Automated release ${CI_COMMIT_TAG}." > release-notes.md
     - |
       release-cli create \
         --name "aria.fm ${CI_COMMIT_TAG}" \
         --tag-name "${CI_COMMIT_TAG}" \
-        --description "Automated release ${CI_COMMIT_TAG}." \
+        --description release-notes.md \
         --assets-link "{\"name\":\"${TARBALL}\",\"url\":\"${PKG}/${TARBALL}\",\"filepath\":\"/${TARBALL}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"${APPIMAGE}\",\"url\":\"${PKG}/${APPIMAGE}\",\"filepath\":\"/${APPIMAGE}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"${WIN}\",\"url\":\"${PKG}/${WIN}\",\"filepath\":\"/${WIN}\",\"link_type\":\"other\"}" \
