@@ -1240,6 +1240,67 @@ func (a *App) StartRadio(seedURI string) error {
 	return nil
 }
 
+// GetStation resolves a radio station for seedURI and returns a browsable
+// snapshot — the effective seed (after any track→artist fallback), a display
+// name, and the first batch of hydrated tracks. Unlike StartRadio it does
+// not play anything; it backs the "Go to radio" page. Because the station is
+// endless and dynamic, this is a point-in-time view, not a stable playlist.
+func (a *App) GetStation(seedURI string) (*types.StationView, error) {
+	if a.librespot == nil {
+		return nil, librespot.ErrAutoplayUnsupported
+	}
+	station, err := radio.Open(a.radioBackend(), seedURI)
+	if err != nil {
+		return nil, err
+	}
+	uris, err := station.Take(radioInitialBatch)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(uris))
+	for _, u := range uris {
+		ids = append(ids, u[strings.LastIndex(u, ":")+1:])
+	}
+	tracks, err := a.api.GetTracks(a.ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	return &types.StationView{
+		Seed:   station.Seed,
+		Name:   a.stationName(station.Seed),
+		Tracks: tracks,
+	}, nil
+}
+
+// stationName builds a "<entity> Radio" label from the seed's entity name,
+// falling back to a bare "Radio" when the lookup fails.
+func (a *App) stationName(seedURI string) string {
+	parts := strings.Split(seedURI, ":")
+	if len(parts) < 3 {
+		return "Radio"
+	}
+	kind, id := parts[1], parts[2]
+	var name string
+	switch kind {
+	case "artist":
+		if ar, err := a.api.GetArtist(a.ctx, id); err == nil {
+			name = ar.Name
+		}
+	case "album":
+		if al, err := a.api.GetAlbum(a.ctx, id); err == nil {
+			name = al.Name
+		}
+	case "playlist":
+		if pl, err := a.api.GetPlaylist(a.ctx, id); err == nil {
+			name = pl.Name
+		}
+	}
+	if name == "" {
+		return "Radio"
+	}
+	return name + " Radio"
+}
+
 // clearRadio ends any active radio session (idempotent).
 func (a *App) clearRadio() {
 	a.mu.Lock()

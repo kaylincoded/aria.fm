@@ -23,3 +23,15 @@ export function startRadioItem(
     },
   };
 }
+
+// goToRadioItem navigates to the station's browse page (a point-in-time
+// snapshot) without playing. Paired with startRadioItem in each menu.
+export function goToRadioItem(
+  seedUri: string,
+  navRadio: (seedUri: string) => void,
+): ContextMenuItem {
+  return {
+    label: "Go to radio",
+    onSelect: () => navRadio(seedUri),
+  };
+}

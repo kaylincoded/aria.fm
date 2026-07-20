@@ -223,6 +223,7 @@ export function ArtistPage({
     ctxMenu.open(e, () =>
       buildAlbumMenu(a, {
         navArtist: (artistId) => nav.navigate({ kind: "artist", id: artistId }),
+        navRadio: (seed) => nav.navigate({ kind: "station", seed }),
         toast: (msg, kind) => toast.push(msg, kind),
       }),
     );
@@ -239,6 +240,7 @@ export function ArtistPage({
           if (!artist) return;
           ctxMenu.open(e, () =>
             buildArtistMenu(artist, {
+              navRadio: (seed) => nav.navigate({ kind: "station", seed }),
               toast: (msg, kind) => toast.push(msg, kind),
             }),
           );
@@ -384,6 +386,7 @@ export function ArtistPage({
           onMenu={(e, a) =>
             ctxMenu.open(e, () =>
               buildArtistMenu(a, {
+                navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                 toast: (msg, kind) => toast.push(msg, kind),
               }),
             )

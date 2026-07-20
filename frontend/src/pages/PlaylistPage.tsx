@@ -217,6 +217,7 @@ export function PlaylistPage({
     ctxMenu.open(e, () =>
       buildPlaylistMenu(playlist, {
         currentUserID: peekCurrentUserID(),
+        navRadio: (seed) => nav.navigate({ kind: "station", seed }),
         toast: (msg, kind) => toast.push(msg, kind),
         onEdit: playlistOps.editPlaylist,
         onDelete: playlistOps.deletePlaylist,

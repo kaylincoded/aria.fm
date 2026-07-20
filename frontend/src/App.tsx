@@ -30,6 +30,7 @@ import { ArtistPage } from "./pages/ArtistPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { LyricsPage } from "./pages/LyricsPage";
 import { PlaylistPage } from "./pages/PlaylistPage";
+import { StationPage } from "./pages/StationPage";
 import { SearchPage } from "./pages/SearchPage";
 import type { PlaybackState, RepeatState } from "./types/spotify";
 import type { CacheStats, Route, SessionStatePayload } from "./types/ui";
@@ -591,6 +592,17 @@ function AppContent({
             id={route.id}
             {...common}
             onPlayInContext={handlePlayInContext}
+          />
+        );
+      case "station":
+        return (
+          <StationPage
+            seed={route.seed}
+            currentTrackUri={common.currentTrackUri}
+            isCurrentTrackPlaying={common.isCurrentTrackPlaying}
+            pendingPlayUri={common.pendingPlayUri}
+            onTogglePlayback={common.onTogglePlayback}
+            onAddToQueue={common.onAddToQueue}
           />
         );
       case "show":

@@ -141,8 +141,8 @@ func collectPaged[T any](ctx context.Context, fromOffset, total, pageSize int, f
 // Email / Product / Images back the Preferences Account tab (product is
 // "premium" | "free" | "open").
 type CurrentUser struct {
-	ID          string  `json:"id"`
-	Country     string  `json:"country"`
+	ID          string        `json:"id"`
+	Country     string        `json:"country"`
 	DisplayName string        `json:"display_name"`
 	Email       string        `json:"email"`
 	Product     string        `json:"product"`
@@ -165,6 +165,32 @@ func (c *Client) GetTrack(ctx context.Context, id string) (*types.Track, error) 
 		return nil, err
 	}
 	return &t, nil
+}
+
+// GetTracks batch-hydrates full Track objects for up to 50 ids in one
+// /v1/tracks?ids= call, preserving request order. Ids beyond 50 are
+// fetched in successive pages. Nulls in Spotify's response (unplayable /
+// pulled tracks) are dropped. Used to turn a radio station's bare track
+// URIs into displayable rows (aria.fm-h7zw).
+func (c *Client) GetTracks(ctx context.Context, ids []string) ([]types.Track, error) {
+	out := make([]types.Track, 0, len(ids))
+	for start := 0; start < len(ids); start += 50 {
+		end := min(start+50, len(ids))
+		q := url.Values{}
+		q.Set("ids", strings.Join(ids[start:end], ","))
+		var resp struct {
+			Tracks []*types.Track `json:"tracks"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/v1/tracks?"+q.Encode(), nil, &resp); err != nil {
+			return nil, err
+		}
+		for _, t := range resp.Tracks {
+			if t != nil {
+				out = append(out, *t)
+			}
+		}
+	}
+	return out, nil
 }
 
 // GetAlbum returns the full /v1/albums/{id} response. Spotify inlines the

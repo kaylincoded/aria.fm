@@ -133,6 +133,15 @@ export interface Queue {
   queue: Track[];
 }
 
+// StationView is a point-in-time snapshot of a radio station for the
+// "Go to radio" page — the effective seed, a display name, and the first
+// resolved tracks. The station itself is endless and dynamic.
+export interface StationView {
+  seed: string;
+  name: string;
+  tracks: Track[];
+}
+
 // Page envelopes. Per-item-type wrappers (rather than a generic Page<T>)
 // so the Wails reflection bridge sees concrete types end-to-end.
 

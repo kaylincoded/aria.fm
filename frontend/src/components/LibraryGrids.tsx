@@ -98,6 +98,7 @@ export const LibraryAlbums = memo(function LibraryAlbums({
             ctxMenu.open(e, () =>
               buildAlbumMenu(a, {
                 navArtist: (id) => nav.navigate({ kind: "artist", id }),
+                navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                 toast: (m, k) => toast.push(m, k),
               }),
             )
@@ -154,7 +155,10 @@ export const LibraryArtists = memo(function LibraryArtists({
           }}
           onContextMenu={(e) =>
             ctxMenu.open(e, () =>
-              buildArtistMenu(a, { toast: (m, k) => toast.push(m, k) }),
+              buildArtistMenu(a, {
+                navRadio: (seed) => nav.navigate({ kind: "station", seed }),
+                toast: (m, k) => toast.push(m, k),
+              }),
             )
           }
         />
@@ -213,6 +217,7 @@ export const LibraryPlaylists = memo(function LibraryPlaylists({
             ctxMenu.open(e, () =>
               buildPlaylistMenu(p, {
                 currentUserID: peekCurrentUserID(),
+                navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                 toast: (m, k) => toast.push(m, k),
                 onEdit: playlistOps.editPlaylist,
                 onDelete: playlistOps.deletePlaylist,

@@ -8,6 +8,7 @@ export type Route =
   | { kind: "album"; id: string }
   | { kind: "artist"; id: string }
   | { kind: "playlist"; id: string }
+  | { kind: "station"; seed: string }
   | { kind: "show"; id: string }
   | { kind: "episode"; id: string };
 
@@ -22,7 +23,9 @@ export function isPrimaryRoute(
 // routeKey is the stable identifier for a route used as the scroll-restore
 // map key and for React render keys on detail pages.
 export function routeKey(r: Route): string {
-  return isPrimaryRoute(r) ? r.kind : `${r.kind}:${r.id}`;
+  if (isPrimaryRoute(r)) return r.kind;
+  if (r.kind === "station") return `station:${r.seed}`;
+  return `${r.kind}:${r.id}`;
 }
 
 // SessionLifecycle is the high-level state of Aria's controller-mode

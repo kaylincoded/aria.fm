@@ -185,6 +185,7 @@ function TrackRowImpl({
           hintAlbum(track.album as Album);
           nav.navigate({ kind: "album", id });
         },
+        navRadio: (seed) => nav.navigate({ kind: "station", seed }),
         toast: (msg, kind) => toast.push(msg, kind),
       }),
     );

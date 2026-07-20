@@ -1,0 +1,136 @@
+import { useEffect, useState } from "react";
+import { Play, Radio } from "lucide-react";
+import { SkeletonRows } from "../components/Skeleton";
+import { TrackRow } from "../components/TrackRow";
+import { useToast } from "../components/Toast";
+import * as backend from "../lib/backend";
+import { formatError } from "../lib/format";
+import type { StationView, Track } from "../types/spotify";
+
+interface Props {
+  seed: string;
+  currentTrackUri?: string;
+  isCurrentTrackPlaying?: boolean;
+  pendingPlayUri?: string | null;
+  onTogglePlayback?: () => void;
+  onAddToQueue: (uri: string) => void;
+}
+
+// StationPage is the "Go to radio" browse view: a point-in-time snapshot of
+// a radio station. The header Play button starts the endless station
+// (StartRadio); clicking a row plays the snapshot as a one-off track list
+// from that point (which supersedes the station — same as any explicit
+// play). The station is dynamic, so this list is a preview, not a playlist.
+export function StationPage({
+  seed,
+  currentTrackUri,
+  isCurrentTrackPlaying,
+  pendingPlayUri,
+  onTogglePlayback,
+  onAddToQueue,
+}: Props) {
+  const toast = useToast();
+  const [station, setStation] = useState<StationView | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    backend
+      .GetStation(seed)
+      .then((s) => {
+        if (alive) setStation(s);
+      })
+      .catch((e) => {
+        if (alive) setError(formatError(e, "Could not load radio"));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [seed]);
+
+  const startRadio = async () => {
+    try {
+      await backend.StartRadio(seed);
+      toast.push("Starting radio…", "info");
+    } catch (e) {
+      toast.push(formatError(e, "Could not start radio"));
+    }
+  };
+
+  // Play the snapshot as a track list starting at the clicked track.
+  const playFrom = (uri: string) => {
+    const uris = (station?.tracks ?? []).map((t) => t.uri);
+    void backend
+      .Play({ uris, offset_uri: uri })
+      .catch((e) => toast.push(formatError(e, "Could not play track")));
+  };
+
+  if (error) {
+    return (
+      <div className="px-6 py-6">
+        <p className="text-sm text-muted-foreground/80">{error}</p>
+      </div>
+    );
+  }
+
+  const tracks: Track[] = station?.tracks ?? [];
+
+  return (
+    <div className="px-6 py-6">
+      <header className="flex gap-6 mb-8">
+        <div className="w-48 h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary flex items-center justify-center">
+          <Radio size={48} strokeWidth={1.25} className="text-muted-foreground/40" />
+        </div>
+        <div className="flex flex-col justify-end gap-2 min-w-0 flex-1">
+          <p className="text-[10px] uppercase tracking-widest text-muted-foreground/70">
+            radio
+          </p>
+          <h1 className="text-4xl font-light leading-tight truncate">
+            {station?.name ?? (loading ? "Loading…" : "Radio")}
+          </h1>
+          <p className="text-sm text-muted-foreground/80">
+            An endless mix of similar tracks.
+          </p>
+          <div className="mt-3 flex items-center gap-2">
+            <button
+              onClick={startRadio}
+              disabled={loading}
+              className="flex items-center gap-2 px-4 py-2 text-sm bg-primary hover:bg-primary/90 text-primary-foreground rounded-full transition disabled:opacity-50"
+            >
+              <Play size={14} fill="currentColor" />
+              Play
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex flex-col gap-0.5">
+        {tracks.length === 0 && loading && <SkeletonRows count={10} />}
+        {tracks.map((t, i) => (
+          <TrackRow
+            key={`${t.uri}-${i}`}
+            track={t}
+            isCurrent={currentTrackUri === t.uri}
+            isPlaying={currentTrackUri === t.uri && !!isCurrentTrackPlaying}
+            isPending={pendingPlayUri === t.uri}
+            onPlay={playFrom}
+            onTogglePlayback={onTogglePlayback}
+            onAddToQueue={onAddToQueue}
+            lazyOffscreen
+          />
+        ))}
+        {!loading && tracks.length === 0 && (
+          <p className="text-sm text-muted-foreground/80 py-3">
+            No tracks for this station.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

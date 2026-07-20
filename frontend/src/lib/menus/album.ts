@@ -2,12 +2,13 @@ import type { Album } from "../../types/spotify";
 import * as backend from "../backend";
 import { formatError } from "../format";
 import type { ContextMenuItem } from "../contextMenu";
-import { startRadioItem } from "./radio";
+import { goToRadioItem, startRadioItem } from "./radio";
 import * as lib from "../librarySet";
 import { albumURL, copyToClipboard } from "../spotifyURL";
 
 export interface AlbumMenuCallbacks {
   navArtist: (id: string) => void;
+  navRadio?: (seedUri: string) => void;
   toast: (msg: string, kind?: "info" | "error") => void;
 }
 
@@ -42,6 +43,7 @@ export function buildAlbumMenu(
       },
     },
     startRadioItem(album.uri, cb.toast),
+    ...(cb.navRadio ? [goToRadioItem(album.uri, cb.navRadio)] : []),
     { kind: "separator" },
   ];
 

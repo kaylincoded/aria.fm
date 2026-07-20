@@ -152,6 +152,16 @@ type Queue struct {
 	Queue            []Track `json:"queue"`
 }
 
+// StationView is a snapshot of a radio station for the "Go to radio" browse
+// page: the effective seed URI (after any track→artist fallback), a display
+// name, and the resolved first tracks. The station itself is endless and
+// dynamic — this is a point-in-time view, not a stable playlist.
+type StationView struct {
+	Seed   string  `json:"seed"`
+	Name   string  `json:"name"`
+	Tracks []Track `json:"tracks"`
+}
+
 // page envelope shared by every paginated endpoint. We expose explicit
 // per-item-type page wrappers below so the Wails reflection bridge sees
 // concrete types (generics are erased at the reflect.Type layer; concrete
@@ -280,11 +290,11 @@ type PlayRequest struct {
 // (0 = unlimited). Enabled is false when the cache root couldn't be
 // resolved at startup — the readout hides itself in that case.
 type CacheStats struct {
-	Enabled     bool   `json:"enabled"`
-	UsedBytes   uint64 `json:"used_bytes"`
-	FileCount   int    `json:"file_count"`
-	LimitBytes  uint64 `json:"limit_bytes"`
-	Path        string `json:"path"`
+	Enabled    bool   `json:"enabled"`
+	UsedBytes  uint64 `json:"used_bytes"`
+	FileCount  int    `json:"file_count"`
+	LimitBytes uint64 `json:"limit_bytes"`
+	Path       string `json:"path"`
 }
 
 // Lyrics is the color-lyrics response shape returned from Spotify's

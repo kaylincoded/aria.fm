@@ -15,6 +15,7 @@ import type {
   SavedTracksPage,
   SearchKind,
   SearchResults,
+  StationView,
   Track,
 } from "../types/spotify";
 import type {
@@ -130,6 +131,12 @@ export async function PlayFromLibrary(trackUri: string): Promise<void> {
 // station, plays the first batch, and tops up the queue as it drains.
 export async function StartRadio(seedUri: string): Promise<void> {
   return rpc<void>("StartRadio", [seedUri]);
+}
+
+// Resolve a browsable snapshot of a radio station without playing it —
+// backs the "Go to radio" page. Point-in-time: the station is dynamic.
+export async function GetStation(seedUri: string): Promise<StationView> {
+  return rpc<StationView>("GetStation", [seedUri]);
 }
 
 // Turn shuffle on and start the Liked Songs collection from a random

@@ -3,7 +3,7 @@ import { addUrisToPlaylist } from "../addToPlaylist";
 import * as backend from "../backend";
 import { formatError } from "../format";
 import type { ContextMenuItem } from "../contextMenu";
-import { startRadioItem } from "./radio";
+import { goToRadioItem, startRadioItem } from "./radio";
 import * as lib from "../librarySet";
 import { requestNewPlaylist } from "../playlistOps";
 import { copyToClipboard, trackURL } from "../spotifyURL";
@@ -17,6 +17,9 @@ import {
 export interface TrackMenuCallbacks {
   navArtist: (id: string) => void;
   navAlbum: (id: string) => void;
+  // Navigate to a radio station's browse page. When omitted, the
+  // "Go to radio" entry is hidden ("Start radio" still shows).
+  navRadio?: (seedUri: string) => void;
   // Push a toast. kind defaults to "error" in the underlying provider,
   // so confirmation toasts must opt into "info".
   toast: (msg: string, kind?: "info" | "error") => void;
@@ -94,6 +97,7 @@ export function buildTrackMenu(
       },
     },
     startRadioItem(track.uri, cb.toast),
+    ...(cb.navRadio ? [goToRadioItem(track.uri, cb.navRadio)] : []),
     { kind: "separator" },
   ];
 

@@ -2,7 +2,7 @@ import type { Playlist } from "../../types/spotify";
 import * as backend from "../backend";
 import { formatError } from "../format";
 import type { ContextMenuItem } from "../contextMenu";
-import { startRadioItem } from "./radio";
+import { goToRadioItem, startRadioItem } from "./radio";
 import * as lib from "../librarySet";
 import { copyToClipboard, playlistURL } from "../spotifyURL";
 
@@ -13,6 +13,7 @@ export interface PlaylistMenuCallbacks {
   // playlists you own) and the owner ops (Edit / Delete) appear
   // instead. Pass undefined to fall back to the public surface.
   currentUserID?: string;
+  navRadio?: (seedUri: string) => void;
   toast: (msg: string, kind?: "info" | "error") => void;
   // Owner-only ops, supplied by usePlaylistOps(). When omitted the
   // Edit / Delete rows are skipped even for an owned playlist.
@@ -69,6 +70,7 @@ export function buildPlaylistMenu(
 
   // Radio applies to owned and followed playlists alike.
   items.push(startRadioItem(playlist.uri, cb.toast));
+  if (cb.navRadio) items.push(goToRadioItem(playlist.uri, cb.navRadio));
   items.push({ kind: "separator" });
 
   items.push({

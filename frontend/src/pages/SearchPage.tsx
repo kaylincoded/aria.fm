@@ -266,7 +266,11 @@ function SearchTab({
             }}
             onContextMenu={(e) =>
               ctxMenu.open(e, () =>
-                buildAlbumMenu(a, { navArtist, toast: pushToast }),
+                buildAlbumMenu(a, {
+                  navArtist,
+                  navRadio: (seed) => nav.navigate({ kind: "station", seed }),
+                  toast: pushToast,
+                }),
               )
             }
           />
@@ -289,7 +293,12 @@ function SearchTab({
               nav.navigate({ kind: "artist", id: a.id });
             }}
             onContextMenu={(e) =>
-              ctxMenu.open(e, () => buildArtistMenu(a, { toast: pushToast }))
+              ctxMenu.open(e, () =>
+                buildArtistMenu(a, {
+                  navRadio: (seed) => nav.navigate({ kind: "station", seed }),
+                  toast: pushToast,
+                }),
+              )
             }
           />
         ))}
@@ -314,6 +323,7 @@ function SearchTab({
             ctxMenu.open(e, () =>
               buildPlaylistMenu(p, {
                 currentUserID: peekCurrentUserID(),
+                navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                 toast: pushToast,
                 onEdit: playlistOps.editPlaylist,
                 onDelete: playlistOps.deletePlaylist,

@@ -190,6 +190,7 @@ export function NowPlayingBar({
               ctxMenu.open(e, () =>
                 buildAlbumMenu(track.album as Album, {
                   navArtist: (id) => nav.navigate({ kind: "artist", id }),
+                  navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                   toast: (msg, kind) => toast.push(msg, kind),
                 }),
               )
@@ -231,6 +232,7 @@ export function NowPlayingBar({
                     hintAlbum(track.album as Album);
                     nav.navigate({ kind: "album", id });
                   },
+                  navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                   toast: (msg, kind) => toast.push(msg, kind),
                 }),
               )
@@ -253,6 +255,8 @@ export function NowPlayingBar({
                   onContextMenu={(e) =>
                     ctxMenu.open(e, () =>
                       buildArtistMenu(a, {
+                        navRadio: (seed) =>
+                          nav.navigate({ kind: "station", seed }),
                         toast: (msg, kind) => toast.push(msg, kind),
                       }),
                     )
