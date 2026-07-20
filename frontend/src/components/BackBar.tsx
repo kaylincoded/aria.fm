@@ -18,7 +18,14 @@ export function BackBar() {
       {canBack && (
         <button
           onClick={back}
-          className="flex items-center gap-1 px-2 py-1 -ml-1 text-xs text-muted-foreground hover:text-foreground transition rounded"
+          // The macOS shell (electron/preload.js) lays an invisible
+          // -webkit-app-region:drag strip over the top 50px; this button sits
+          // inside it. Under [data-aria-shell=darwin], carve the button out of
+          // the drag region (no-drag) and raise it above the strip so the hole
+          // wins in paint order — otherwise the strip eats the click and the
+          // back nav is dead on mac (aria.fm-bck). Linux/windows/browser never
+          // get the attribute, so they keep the plain button.
+          className="flex items-center gap-1 px-2 py-1 -ml-1 text-xs text-muted-foreground hover:text-foreground transition rounded [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]"
           aria-label="Back"
           title="Back (Esc)"
         >

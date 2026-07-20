@@ -34,16 +34,29 @@ if (process.platform === 'darwin') {
     document.documentElement.dataset.ariaShell = 'darwin';
     const strip = document.createElement('div');
     strip.id = 'aria-mac-drag';
+    // z-index:0 (not a max-int overlay): an interactive control's
+    // -webkit-app-region:no-drag only stays clickable if it PAINTS above the
+    // strip, so keep the strip low and let top-bar controls raise over it
+    // (z-index:1). Sits under the app's own overlays (command palette / modals
+    // at z-50), which should never drag the window.
     strip.style.cssText = [
       'position:fixed',
       'top:0',
       'left:0',
       'right:0',
       'height:50px',
-      'z-index:2147483647',
+      'z-index:0',
       '-webkit-app-region:drag',
     ].join(';');
-    document.body.appendChild(strip);
+    // Insert FIRST, not append. Chromium builds the draggable region by walking
+    // the DOM in order — each drag rect unions, each no-drag rect subtracts —
+    // and the LAST element wins an overlap. Appended last, the strip re-added
+    // the whole band as draggable AFTER a control's no-drag subtraction, so the
+    // BackBar's clicks were swallowed on mac (aria.fm-bck). Injected first, the
+    // strip unions the band, then interactive controls later in the DOM subtract
+    // their holes and stay clickable. (z-index handles paint order for clicks;
+    // DOM order handles the draggable-region hole — both are needed.)
+    document.body.insertBefore(strip, document.body.firstChild);
   };
 
   if (document.readyState === 'loading') {
