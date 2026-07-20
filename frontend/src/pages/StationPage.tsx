@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Play, Radio } from "lucide-react";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
@@ -34,6 +34,10 @@ export function StationPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // reloadKey lets the retry button re-run the fetch for the same seed.
+  const [reloadKey, setReloadKey] = useState(0);
+  const retry = useCallback(() => setReloadKey((k) => k + 1), []);
+
   useEffect(() => {
     let alive = true;
     setLoading(true);
@@ -52,7 +56,7 @@ export function StationPage({
     return () => {
       alive = false;
     };
-  }, [seed]);
+  }, [seed, reloadKey]);
 
   const startRadio = async () => {
     try {
@@ -73,8 +77,20 @@ export function StationPage({
 
   if (error) {
     return (
-      <div className="px-6 py-6">
-        <p className="text-sm text-muted-foreground/80">{error}</p>
+      <div className="flex flex-col items-center justify-center gap-4 py-24 px-6 text-center">
+        <div className="w-16 h-16 rounded-full bg-secondary flex items-center justify-center">
+          <Radio size={28} strokeWidth={1.25} className="text-muted-foreground/50" />
+        </div>
+        <div className="space-y-1">
+          <p className="text-sm font-medium text-foreground">Couldn't load this radio</p>
+          <p className="text-xs text-muted-foreground/70">{error}</p>
+        </div>
+        <button
+          onClick={retry}
+          className="px-4 py-2 text-sm bg-secondary hover:bg-secondary/80 text-foreground rounded-full transition"
+        >
+          Try again
+        </button>
       </div>
     );
   }
