@@ -79,11 +79,15 @@ export function StationPage({
     }
   };
 
-  // Play the snapshot as a track list starting at the clicked track.
+  // Play from the clicked track WITHIN the station — keeps the radio context
+  // (and its endless continuation) rather than playing the track standalone,
+  // which is what generic Play would do (it clears the active station).
   const playFrom = (uri: string) => {
-    const uris = (station?.tracks ?? []).map((t) => t.uri);
+    const all = (station?.tracks ?? []).map((t) => t.uri);
+    const i = all.indexOf(uri);
+    const ordered = i >= 0 ? all.slice(i) : all;
     void backend
-      .Play({ uris, offset_uri: uri })
+      .PlayStation(seed, ordered)
       .catch((e) => toast.push(formatError(e, "Could not play track")));
   };
 
