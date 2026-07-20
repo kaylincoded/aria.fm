@@ -1,0 +1,25 @@
+import type { ContextMenuItem } from "../contextMenu";
+import * as backend from "../backend";
+import { formatError } from "../format";
+
+// startRadioItem is the shared "Start radio" context-menu action for any
+// seed entity (track/artist/album/playlist). Radio is an endless station
+// seeded by the entity: the backend resolves it, plays the first batch, and
+// tops the queue up as it drains. A bare track with no station of its own
+// falls back to its primary artist's radio (handled server-side).
+export function startRadioItem(
+  seedUri: string,
+  toast: (msg: string, kind?: "info" | "error") => void,
+): ContextMenuItem {
+  return {
+    label: "Start radio",
+    onSelect: async () => {
+      try {
+        await backend.StartRadio(seedUri);
+        toast("Starting radio…", "info");
+      } catch (e) {
+        toast(formatError(e, "Could not start radio"));
+      }
+    },
+  };
+}

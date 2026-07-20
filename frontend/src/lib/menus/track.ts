@@ -3,6 +3,7 @@ import { addUrisToPlaylist } from "../addToPlaylist";
 import * as backend from "../backend";
 import { formatError } from "../format";
 import type { ContextMenuItem } from "../contextMenu";
+import { startRadioItem } from "./radio";
 import * as lib from "../librarySet";
 import { requestNewPlaylist } from "../playlistOps";
 import { copyToClipboard, trackURL } from "../spotifyURL";
@@ -92,6 +93,7 @@ export function buildTrackMenu(
         }
       },
     },
+    startRadioItem(track.uri, cb.toast),
     { kind: "separator" },
   ];
 

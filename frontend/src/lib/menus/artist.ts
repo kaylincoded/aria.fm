@@ -2,6 +2,7 @@ import type { Artist } from "../../types/spotify";
 import * as backend from "../backend";
 import { formatError } from "../format";
 import type { ContextMenuItem } from "../contextMenu";
+import { startRadioItem } from "./radio";
 import * as lib from "../librarySet";
 import { artistURL, copyToClipboard } from "../spotifyURL";
 
@@ -34,6 +35,7 @@ export function buildArtistMenu(
         }
       },
     },
+    startRadioItem(artist.uri, cb.toast),
     { kind: "separator" },
     {
       label: "Copy link to artist",
