@@ -52,18 +52,21 @@ aria.fm/
 │   ├── imgproxy/       # cover-art proxy with an SSRF allowlist
 │   ├── library/        # Liked Songs, saved albums, followed artists
 │   ├── librespot/      # purego bridge to librespot-ffi (cdylib go:embed'd)
+│   ├── localorigin/    # same-origin guard for /api + /ws
 │   ├── lyrics/         # color-lyrics fetch via spclient
 │   ├── mpris/          # godbus MPRIS player (Linux)
-│   ├── nowplaying/     # MPRIS metadata + state push
+│   ├── nowplaying/     # macOS Now Playing (MPNowPlayingInfoCenter) + media keys
 │   ├── playback/       # Connect device gating + play/queue helpers
 │   ├── radio/          # autoplay station resolve + endless paging/dedup
 │   ├── search/         # Web API search
 │   ├── settings/       # JSON-persisted prefs (volume, cache cap, …)
+│   ├── store/          # SQLite metadata cache (warm library loads)
+│   ├── updater/        # minisign-verified self-updater (GitLab releases)
 │   ├── webapi/         # Typed Spotify Web API client
 │   ├── webui/          # go:embed of the built frontend (production builds)
 │   └── wshub/          # WebSocket fan-out hub — pushes events to the UI
 ├── pkg/types/          # Wire-format DTOs (mirrored on the JS side)
-├── frontend/           # React 18 + TS + Tailwind 4 + Vite 6 + Bun
+├── frontend/           # React 19 + TS + Tailwind 4 + Vite 8 + Bun
 │   └── src/
 │       ├── App.tsx           Nav stack + shell
 │       ├── lib/nav.tsx       Hand-rolled router (no URL bar to integrate)
