@@ -139,6 +139,12 @@ export async function GetStation(seedUri: string): Promise<StationView> {
   return rpc<StationView>("GetStation", [seedUri]);
 }
 
+// Seed URI of the currently-playing radio station, or "" when none is
+// active. Used on load to restore the RADIO indicator.
+export async function ActiveRadioSeed(): Promise<string> {
+  return rpc<string>("ActiveRadioSeed");
+}
+
 // Play a station's displayed snapshot in the exact order shown, continuing
 // it endlessly. Used by the station page's Play button so what plays matches
 // the on-screen list (StartRadio would resolve a differently-ordered batch).

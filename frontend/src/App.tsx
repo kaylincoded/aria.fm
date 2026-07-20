@@ -253,6 +253,19 @@ function AppContent({
     if (signedIn) ensureAccountProfile();
   }, [signedIn]);
 
+  // Restore the RADIO indicator on load: radio:started only fires when a
+  // station is started, so a page reload mid-radio would otherwise drop it.
+  useEffect(() => {
+    if (!signedIn) return;
+    backend
+      .ActiveRadioSeed()
+      .then((seed) => {
+        if (seed) radioState.setStarted(seed);
+        else radioState.setStopped();
+      })
+      .catch(() => {});
+  }, [signedIn]);
+
   const handleRetryConnect = () =>
     run(async () => {
       await backend.RetryConnect();

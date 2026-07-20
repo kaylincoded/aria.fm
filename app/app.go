@@ -1392,6 +1392,16 @@ func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 	return nil
 }
 
+// ActiveRadioSeed returns the seed URI of the currently-playing radio
+// station, or "" when none is active. A freshly-loaded frontend calls this
+// to restore the RADIO indicator without waiting for a new radio:started
+// event (which only fires when a station is started, not on page load).
+func (a *App) ActiveRadioSeed() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.radioSeed
+}
+
 // clearRadio ends any active radio session (idempotent).
 func (a *App) clearRadio() {
 	a.mu.Lock()
