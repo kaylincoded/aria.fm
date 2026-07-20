@@ -157,9 +157,10 @@ type Queue struct {
 // name, and the resolved first tracks. The station itself is endless and
 // dynamic — this is a point-in-time view, not a stable playlist.
 type StationView struct {
-	Seed   string  `json:"seed"`
-	Name   string  `json:"name"`
-	Tracks []Track `json:"tracks"`
+	Seed     string  `json:"seed"`
+	Name     string  `json:"name"`
+	ImageURL string  `json:"image_url,omitempty"` // seed's hero artwork; "" → icon placeholder
+	Tracks   []Track `json:"tracks"`
 }
 
 // page envelope shared by every paginated endpoint. We expose explicit

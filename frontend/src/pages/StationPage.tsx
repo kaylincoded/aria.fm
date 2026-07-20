@@ -101,7 +101,15 @@ export function StationPage({
     <div className="px-6 py-6">
       <header className="flex gap-6 mb-8">
         <div className="w-48 h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary flex items-center justify-center">
-          <Radio size={48} strokeWidth={1.25} className="text-muted-foreground/40" />
+          {station?.image_url ? (
+            <img
+              src={station.image_url}
+              alt={station.name}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <Radio size={48} strokeWidth={1.25} className="text-muted-foreground/40" />
+          )}
         </div>
         <div className="flex flex-col justify-end gap-2 min-w-0 flex-1">
           <p className="text-[10px] uppercase tracking-widest text-muted-foreground/70">

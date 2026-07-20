@@ -139,6 +139,7 @@ export interface Queue {
 export interface StationView {
   seed: string;
   name: string;
+  image_url?: string;
   tracks: Track[];
 }
 

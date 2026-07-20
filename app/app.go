@@ -1265,44 +1265,61 @@ func (a *App) GetStation(seedURI string) (*types.StationView, error) {
 	if err != nil {
 		return nil, err
 	}
+	name, image := a.stationMeta(station.Seed)
 	return &types.StationView{
-		Seed:   station.Seed,
-		Name:   a.stationName(station.Seed),
-		Tracks: tracks,
+		Seed:     station.Seed,
+		Name:     name,
+		ImageURL: image,
+		Tracks:   tracks,
 	}, nil
 }
 
-// stationName builds a "<entity> Radio" label from the seed's entity name,
-// falling back to a bare "Radio" when the lookup fails.
-func (a *App) stationName(seedURI string) string {
+// stationMeta resolves the seed entity's display name and hero artwork in a
+// single lookup: artist portrait for artist seeds, album cover for track /
+// album seeds, playlist cover for playlist seeds. Name is "<entity> Radio"
+// (falling back to "Radio"); ImageURL is "" when the entity has no art, so
+// the page shows its icon placeholder.
+func (a *App) stationMeta(seedURI string) (name, imageURL string) {
 	parts := strings.Split(seedURI, ":")
 	if len(parts) < 3 {
-		return "Radio"
+		return "Radio", ""
 	}
 	kind, id := parts[1], parts[2]
-	var name string
 	switch kind {
 	case "track":
 		if t, err := a.api.GetTrack(a.ctx, id); err == nil {
 			name = t.Name
+			imageURL = firstImage(t.Album.Images)
 		}
 	case "artist":
 		if ar, err := a.api.GetArtist(a.ctx, id); err == nil {
 			name = ar.Name
+			imageURL = firstImage(ar.Images)
 		}
 	case "album":
 		if al, err := a.api.GetAlbum(a.ctx, id); err == nil {
 			name = al.Name
+			imageURL = firstImage(al.Images)
 		}
 	case "playlist":
 		if pl, err := a.api.GetPlaylist(a.ctx, id); err == nil {
 			name = pl.Name
+			imageURL = firstImage(pl.Images)
 		}
 	}
 	if name == "" {
-		return "Radio"
+		return "Radio", imageURL
 	}
-	return name + " Radio"
+	return name + " Radio", imageURL
+}
+
+// firstImage returns the URL of the first (largest, per Spotify's ordering)
+// image, or "" when the slice is empty.
+func firstImage(imgs []types.Image) string {
+	if len(imgs) == 0 {
+		return ""
+	}
+	return imgs[0].URL
 }
 
 // clearRadio ends any active radio session (idempotent).
