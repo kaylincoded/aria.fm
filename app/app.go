@@ -1282,6 +1282,10 @@ func (a *App) stationName(seedURI string) string {
 	kind, id := parts[1], parts[2]
 	var name string
 	switch kind {
+	case "track":
+		if t, err := a.api.GetTrack(a.ctx, id); err == nil {
+			name = t.Name
+		}
 	case "artist":
 		if ar, err := a.api.GetArtist(a.ctx, id); err == nil {
 			name = ar.Name
