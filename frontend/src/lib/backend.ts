@@ -125,6 +125,13 @@ export async function PlayFromLibrary(trackUri: string): Promise<void> {
   return rpc<void>("PlayFromLibrary", [trackUri]);
 }
 
+// Start an endless radio station seeded by any entity URI
+// (spotify:track|artist|album|playlist:ID). The backend resolves the
+// station, plays the first batch, and tops up the queue as it drains.
+export async function StartRadio(seedUri: string): Promise<void> {
+  return rpc<void>("StartRadio", [seedUri]);
+}
+
 // Turn shuffle on and start the Liked Songs collection from a random
 // position. Backs the Library page's Shuffle button.
 export async function ShuffleLibrary(): Promise<void> {

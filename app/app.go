@@ -19,6 +19,7 @@ import (
 	"aria.fm/internal/cache"
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/mpris"
+	"aria.fm/internal/radio"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/store"
 	"aria.fm/internal/updater"
@@ -96,10 +97,10 @@ var reconnectBackoff = []time.Duration{
 // SessionStatePayload is the event payload emitted on every session:state
 // transition. Frontend uses it to render the connection banner.
 type SessionStatePayload struct {
-	State          SessionLifecycle `json:"state"`
-	Attempt        int              `json:"attempt"`         // 1-based on reconnecting; 0 otherwise
-	MaxAttempts    int              `json:"max_attempts"`    // len(reconnectBackoff)
-	NextRetryInMs  int64            `json:"next_retry_in_ms"` // ms until next attempt; 0 when not scheduled
+	State         SessionLifecycle `json:"state"`
+	Attempt       int              `json:"attempt"`          // 1-based on reconnecting; 0 otherwise
+	MaxAttempts   int              `json:"max_attempts"`     // len(reconnectBackoff)
+	NextRetryInMs int64            `json:"next_retry_in_ms"` // ms until next attempt; 0 when not scheduled
 }
 
 // App is the Wails service layer. Frontend-callable methods are exposed
@@ -122,9 +123,9 @@ type Emitter interface {
 }
 
 type App struct {
-	ctx        context.Context
-	cancel     context.CancelFunc
-	emit       Emitter
+	ctx    context.Context
+	cancel context.CancelFunc
+	emit   Emitter
 
 	auth      *auth.Manager
 	api       *webapi.Client
@@ -160,6 +161,11 @@ type App struct {
 	lastTrackURI string
 	ariaDeviceID string
 
+	// Active radio station, non-nil while a "Start radio" session is
+	// playing. pollPlayback tops up the Spotify queue from it as the queue
+	// drains (endless radio); any explicit Play clears it. Guarded by mu.
+	radioStation *radio.Station
+
 	// playbackFrozen marks lastState as a synthetic paused snapshot,
 	// pinned when playback stopped out from under us (player:stopped or
 	// the cloud reporting nothing playing) while a track was loaded
@@ -179,10 +185,10 @@ type App struct {
 	// reconnect intent changes (user retry, sign-in, sign-out, successful
 	// connect) so any in-flight backoff goroutine can detect it's stale
 	// by comparing against the current value and bail out without acting.
-	sessionState   SessionLifecycle
-	reconnectGen   uint64
+	sessionState     SessionLifecycle
+	reconnectGen     uint64
 	reconnectAttempt int
-	signingOut     bool
+	signingOut       bool
 	// accountVerified is set once the pre-flight account check passes
 	// (registered + premium), so reconnects skip the /v1/me round-trip.
 	// Cleared on sign-out. (aria.fm-i31)
@@ -195,8 +201,8 @@ type App struct {
 	// network-drop recovery. pendingClearAudio extends this — when set
 	// alongside pendingApplyRestart, the audio dir is wiped + recreated
 	// between Stop and the next Start.
-	pendingApplyRestart   bool
-	pendingClearAudio     bool
+	pendingApplyRestart bool
+	pendingClearAudio   bool
 }
 
 func New(
@@ -764,7 +770,7 @@ func (a *App) SignOut() error {
 	a.setSessionState(SessionIdle, 0, 0)
 	a.mu.Lock()
 	a.signingOut = false
-	a.spotifyUserID = ""    // forget the cached ID so a different user signing in re-fetches
+	a.spotifyUserID = ""      // forget the cached ID so a different user signing in re-fetches
 	a.accountVerified = false // re-run the pre-flight gate for the next account
 	a.spotifyUserCountry = ""
 	a.mu.Unlock()
@@ -1164,6 +1170,8 @@ func (a *App) cacheUserProfile(user *webapi.CurrentUser) {
 //   - Both empty: resume the current context.
 func (a *App) Play(req types.PlayRequest) error {
 	defer a.reconcilePlayback()
+	// Any explicit playback supersedes an active radio station.
+	a.clearRadio()
 	id := a.waitForDevice(2 * time.Second)
 	if id == "" {
 		return webapi.ErrNoActiveDevice
@@ -1180,6 +1188,135 @@ func (a *App) Play(req types.PlayRequest) error {
 		opts.Offset = &webapi.PlayOffset{Position: req.OffsetPosition}
 	}
 	return a.playWithRetry(opts)
+}
+
+// Radio queue-management tuning. The initial batch fills the Spotify queue
+// on start; the poll loop tops it back up toward radioRefillTo once the
+// upcoming queue falls below radioLowWater, so playback never runs dry.
+const (
+	radioInitialBatch = 50
+	radioLowWater     = 8
+	radioRefillTo     = 25
+)
+
+// StartRadio begins an endless radio station seeded by seedURI
+// (spotify:track|artist|album|playlist:ID). It resolves the station through
+// librespot's autoplay engine and plays the first batch on Aria's device;
+// pollPlayback then keeps the queue topped up. A bare track with no station
+// falls back to its primary artist's radio (see internal/radio.Open).
+//
+// Returns radio.ErrNoStation when the seed has no station,
+// librespot.ErrAutoplayUnsupported against a cdylib older than 0.1.3, and
+// webapi.ErrNoActiveDevice when Aria isn't a playable device.
+func (a *App) StartRadio(seedURI string) error {
+	defer a.reconcilePlayback()
+	if a.librespot == nil {
+		return librespot.ErrAutoplayUnsupported
+	}
+	id := a.waitForDevice(2 * time.Second)
+	if id == "" {
+		return webapi.ErrNoActiveDevice
+	}
+
+	station, err := radio.Open(a.radioBackend(), seedURI)
+	if err != nil {
+		return err
+	}
+	first, err := station.Take(radioInitialBatch)
+	if err != nil {
+		return err
+	}
+	if len(first) == 0 {
+		return radio.ErrNoStation
+	}
+	if err := a.playWithRetry(webapi.PlayOptions{URIs: first, DeviceID: id}); err != nil {
+		return err
+	}
+
+	a.mu.Lock()
+	a.radioStation = station
+	a.mu.Unlock()
+	a.emitEvent("radio:started", station.Seed)
+	return nil
+}
+
+// clearRadio ends any active radio session (idempotent).
+func (a *App) clearRadio() {
+	a.mu.Lock()
+	had := a.radioStation != nil
+	a.radioStation = nil
+	a.mu.Unlock()
+	if had {
+		a.emitEvent("radio:stopped", nil)
+	}
+}
+
+// maybeExtendRadio tops up the Spotify queue from the active station when it
+// runs low. Called from pollPlayback (once Aria is confirmed the active
+// device), so it only issues Web API calls while radio is actually playing
+// here. No-op when no station is active.
+func (a *App) maybeExtendRadio() {
+	a.mu.RLock()
+	station := a.radioStation
+	a.mu.RUnlock()
+	if station == nil {
+		return
+	}
+
+	q, err := a.api.GetQueue(a.ctx)
+	if err != nil || q == nil {
+		return
+	}
+	if len(q.Queue) >= radioLowWater {
+		return // still plenty queued
+	}
+
+	need := radioRefillTo - len(q.Queue)
+	uris, err := station.Take(need)
+	if errors.Is(err, radio.ErrExhausted) {
+		a.clearRadio()
+		return
+	}
+	if err != nil {
+		log.Printf("radio: extend failed: %v", err)
+		return
+	}
+	id := a.deviceID()
+	for _, u := range uris {
+		if err := a.api.AddToQueue(a.ctx, u, id); err != nil {
+			log.Printf("radio: AddToQueue(%s): %v", u, err)
+			return // back off; retry on the next poll
+		}
+	}
+}
+
+// radioBackend adapts the live session + Web API client to radio.Backend.
+func (a *App) radioBackend() radio.Backend { return radioBackend{a} }
+
+type radioBackend struct{ a *App }
+
+func (b radioBackend) GetAutoplayContext(seedURI string) ([]byte, error) {
+	raw, err := b.a.librespot.GetAutoplayContext(seedURI)
+	if errors.Is(err, librespot.ErrNoStation) {
+		return nil, radio.ErrNoStation
+	}
+	return raw, err
+}
+
+func (b radioBackend) AuthedGet(pageURL string) ([]byte, error) {
+	return b.a.librespot.AuthedGet(pageURL)
+}
+
+func (b radioBackend) PrimaryArtistURI(trackURI string) (string, error) {
+	id := trackURI[strings.LastIndex(trackURI, ":")+1:]
+	t, err := b.a.api.GetTrack(b.a.ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if len(t.Artists) == 0 || t.Artists[0].ID == "" {
+		return "", radio.ErrNoStation
+	}
+	return "spotify:artist:" + t.Artists[0].ID, nil
 }
 
 // Seek jumps to positionMs within the currently-playing track. Local
@@ -1808,6 +1945,10 @@ func (a *App) pollPlayback() {
 			return
 		}
 	}
+
+	// Radio is playing here: keep the queue topped up before the
+	// state-change gate, since the queue drains without a track change.
+	a.maybeExtendRadio()
 
 	if !a.stateChanged(ps) {
 		return
