@@ -58,9 +58,12 @@ export function StationPage({
     };
   }, [seed, reloadKey]);
 
+  // Play the station in the exact order shown (not a fresh StartRadio
+  // resolve, which would play a differently-ordered batch than the list).
   const startRadio = async () => {
+    const uris = (station?.tracks ?? []).map((t) => t.uri);
     try {
-      await backend.StartRadio(seed);
+      await backend.PlayStation(seed, uris);
       toast.push("Starting radio…", "info");
     } catch (e) {
       toast.push(formatError(e, "Could not start radio"));

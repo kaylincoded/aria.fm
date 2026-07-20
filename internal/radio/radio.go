@@ -133,6 +133,25 @@ func (s *Station) Take(n int) ([]string, error) {
 // further pages.
 func (s *Station) Exhausted() bool { return len(s.buf) == 0 && s.next == "" }
 
+// Exclude marks the given track URIs as already served: they're dropped from
+// the current buffer and never returned by Take (nor re-buffered from later
+// pages). Used when the caller has already queued a snapshot of the station
+// and wants continuation to pick up without repeating those tracks.
+func (s *Station) Exclude(uris []string) {
+	ex := make(map[string]bool, len(uris))
+	for _, u := range uris {
+		ex[u] = true
+		s.seen[u] = true
+	}
+	kept := s.buf[:0]
+	for _, u := range s.buf {
+		if !ex[u] {
+			kept = append(kept, u)
+		}
+	}
+	s.buf = kept
+}
+
 // fetchNext pulls the next continuation page into the buffer and advances
 // the cursor.
 func (s *Station) fetchNext() error {

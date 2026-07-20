@@ -307,6 +307,31 @@ func TestTake_PageErrorReturnsBuffered(t *testing.T) {
 	}
 }
 
+func TestExclude_SkipsAlreadyServed(t *testing.T) {
+	f := &fakeBackend{
+		context: ctxJSON("hm://radio-apollo/p2", "spotify:track:1", "spotify:track:2", "spotify:track:3"),
+		pages: map[string][]byte{
+			// p2 re-offers track:2 (excluded) plus a fresh track:4.
+			spclientHost + "radio-apollo/p2": pageJSON("", "spotify:track:2", "spotify:track:4"),
+		},
+	}
+	st, err := Open(f, "spotify:artist:X")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	// Caller already queued tracks 1 and 2 from a displayed snapshot.
+	st.Exclude([]string{"spotify:track:1", "spotify:track:2"})
+
+	got, err := st.Take(100)
+	if err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	// 1 and 2 are gone from the buffer; 2 doesn't come back via p2 either.
+	if strings.Join(got, ",") != "spotify:track:3,spotify:track:4" {
+		t.Fatalf("continuation = %v, want only the unserved tracks", got)
+	}
+}
+
 func TestTake_ZeroOrNegative(t *testing.T) {
 	f := &fakeBackend{context: ctxJSON("", "spotify:track:1")}
 	st, _ := Open(f, "spotify:artist:X")

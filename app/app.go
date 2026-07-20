@@ -1322,6 +1322,40 @@ func firstImage(imgs []types.Image) string {
 	return imgs[0].URL
 }
 
+// PlayStation plays a station's displayed snapshot in the exact order shown
+// (trackURIs, from GetStation) and continues it endlessly. Unlike StartRadio
+// — which resolves a fresh station whose order differs from any snapshot the
+// user is looking at — this guarantees playback matches the list on screen.
+// The continuation station is opened separately and told to Exclude the
+// already-queued tracks so it never repeats them.
+func (a *App) PlayStation(seedURI string, trackURIs []string) error {
+	defer a.reconcilePlayback()
+	a.clearRadio()
+	if a.librespot == nil {
+		return librespot.ErrAutoplayUnsupported
+	}
+	if len(trackURIs) == 0 {
+		return radio.ErrNoStation
+	}
+	id := a.waitForDevice(2 * time.Second)
+	if id == "" {
+		return webapi.ErrNoActiveDevice
+	}
+	if err := a.playWithRetry(webapi.PlayOptions{URIs: trackURIs, DeviceID: id}); err != nil {
+		return err
+	}
+	// Best-effort endless continuation: if the station can't be reopened,
+	// the snapshot still plays through — it just won't auto-extend.
+	if station, err := radio.Open(a.radioBackend(), seedURI); err == nil {
+		station.Exclude(trackURIs)
+		a.mu.Lock()
+		a.radioStation = station
+		a.mu.Unlock()
+	}
+	a.emitEvent("radio:started", seedURI)
+	return nil
+}
+
 // clearRadio ends any active radio session (idempotent).
 func (a *App) clearRadio() {
 	a.mu.Lock()

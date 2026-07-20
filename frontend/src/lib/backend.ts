@@ -139,6 +139,16 @@ export async function GetStation(seedUri: string): Promise<StationView> {
   return rpc<StationView>("GetStation", [seedUri]);
 }
 
+// Play a station's displayed snapshot in the exact order shown, continuing
+// it endlessly. Used by the station page's Play button so what plays matches
+// the on-screen list (StartRadio would resolve a differently-ordered batch).
+export async function PlayStation(
+  seedUri: string,
+  trackUris: string[],
+): Promise<void> {
+  return rpc<void>("PlayStation", [seedUri, trackUris]);
+}
+
 // Turn shuffle on and start the Liked Songs collection from a random
 // position. Backs the Library page's Shuffle button.
 export async function ShuffleLibrary(): Promise<void> {
