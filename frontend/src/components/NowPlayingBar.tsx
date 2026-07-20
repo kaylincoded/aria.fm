@@ -23,7 +23,7 @@ import { buildAlbumMenu } from "../lib/menus/album";
 import { buildArtistMenu } from "../lib/menus/artist";
 import { buildTrackMenu } from "../lib/menus/track";
 import { useNav } from "../lib/nav";
-import { useRadioActive } from "../lib/radioState";
+import { seedURI as radioSeedURI, useRadioActive } from "../lib/radioState";
 import { KeyCaps } from "./KeyCaps";
 import { LikeButton } from "./LikeButton";
 import { useToast } from "./Toast";
@@ -211,9 +211,16 @@ export function NowPlayingBar({
         )}
         <div className="min-w-0 flex-1">
           {radioActive && (
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-primary/90 leading-none mb-0.5">
+            <button
+              onClick={() => {
+                const s = radioSeedURI();
+                if (s) nav.navigate({ kind: "station", seed: s });
+              }}
+              className="text-[10px] font-semibold uppercase tracking-wide text-primary/90 leading-none mb-0.5 hover:underline"
+              title="Go to radio"
+            >
               Radio
-            </div>
+            </button>
           )}
           <button
             onClick={() => {

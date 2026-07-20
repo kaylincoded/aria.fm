@@ -165,6 +165,11 @@ type App struct {
 	// playing. pollPlayback tops up the Spotify queue from it as the queue
 	// drains (endless radio); any explicit Play clears it. Guarded by mu.
 	radioStation *radio.Station
+	// Seed URI of the active station (matches the radio:started payload).
+	// When GetStation is asked for this seed it returns the live queue —
+	// what's actually playing — instead of a fresh, differently-ordered
+	// resolve. "" when no radio is active. Guarded by mu.
+	radioSeed string
 
 	// playbackFrozen marks lastState as a synthetic paused snapshot,
 	// pinned when playback stopped out from under us (player:stopped or
@@ -1235,6 +1240,7 @@ func (a *App) StartRadio(seedURI string) error {
 
 	a.mu.Lock()
 	a.radioStation = station
+	a.radioSeed = station.Seed
 	a.mu.Unlock()
 	a.emitEvent("radio:started", station.Seed)
 	return nil
@@ -1249,6 +1255,33 @@ func (a *App) GetStation(seedURI string) (*types.StationView, error) {
 	if a.librespot == nil {
 		return nil, librespot.ErrAutoplayUnsupported
 	}
+	// If this is the station that's currently playing, show its LIVE queue —
+	// the actual tracks in flight, current first — rather than a fresh,
+	// differently-ordered resolve. This is what "go to radio" / the RADIO
+	// badge should reflect.
+	a.mu.RLock()
+	active := seedURI == a.radioSeed
+	a.mu.RUnlock()
+	if active {
+		if q, err := a.api.GetQueue(a.ctx); err == nil && q != nil {
+			tracks := make([]types.Track, 0, len(q.Queue)+1)
+			if q.CurrentlyPlaying != nil {
+				tracks = append(tracks, *q.CurrentlyPlaying)
+			}
+			tracks = append(tracks, q.Queue...)
+			if len(tracks) > 0 {
+				name, image := a.stationMeta(seedURI)
+				return &types.StationView{
+					Seed:     seedURI,
+					Name:     name,
+					ImageURL: image,
+					Tracks:   tracks,
+				}, nil
+			}
+		}
+		// Fall through to a fresh resolve if the queue read failed.
+	}
+
 	station, err := radio.Open(a.radioBackend(), seedURI)
 	if err != nil {
 		return nil, err
@@ -1344,6 +1377,9 @@ func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 	if err := a.playWithRetry(webapi.PlayOptions{URIs: trackURIs, DeviceID: id}); err != nil {
 		return err
 	}
+	a.mu.Lock()
+	a.radioSeed = seedURI
+	a.mu.Unlock()
 	// Best-effort endless continuation: if the station can't be reopened,
 	// the snapshot still plays through — it just won't auto-extend.
 	if station, err := radio.Open(a.radioBackend(), seedURI); err == nil {
@@ -1359,8 +1395,9 @@ func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 // clearRadio ends any active radio session (idempotent).
 func (a *App) clearRadio() {
 	a.mu.Lock()
-	had := a.radioStation != nil
+	had := a.radioStation != nil || a.radioSeed != ""
 	a.radioStation = nil
+	a.radioSeed = ""
 	a.mu.Unlock()
 	if had {
 		a.emitEvent("radio:stopped", nil)

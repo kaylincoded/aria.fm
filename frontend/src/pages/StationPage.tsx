@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Play, Radio } from "lucide-react";
 import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
@@ -37,6 +37,15 @@ export function StationPage({
   // reloadKey lets the retry button re-run the fetch for the same seed.
   const [reloadKey, setReloadKey] = useState(0);
   const retry = useCallback(() => setReloadKey((k) => k + 1), []);
+
+  // Scroll the currently-playing row into view once the list loads (the live
+  // queue puts it near the top, but a preview may have it further down).
+  const currentRowRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (station && currentTrackUri) {
+      currentRowRef.current?.scrollIntoView({ block: "center" });
+    }
+  }, [station, currentTrackUri]);
 
   useEffect(() => {
     let alive = true;
@@ -139,19 +148,23 @@ export function StationPage({
 
       <div className="flex flex-col gap-0.5">
         {tracks.length === 0 && loading && <SkeletonRows count={10} />}
-        {tracks.map((t, i) => (
-          <TrackRow
-            key={`${t.uri}-${i}`}
-            track={t}
-            isCurrent={currentTrackUri === t.uri}
-            isPlaying={currentTrackUri === t.uri && !!isCurrentTrackPlaying}
-            isPending={pendingPlayUri === t.uri}
-            onPlay={playFrom}
-            onTogglePlayback={onTogglePlayback}
-            onAddToQueue={onAddToQueue}
-            lazyOffscreen
-          />
-        ))}
+        {tracks.map((t, i) => {
+          const isCur = currentTrackUri === t.uri;
+          return (
+            <div key={`${t.uri}-${i}`} ref={isCur ? currentRowRef : undefined}>
+              <TrackRow
+                track={t}
+                isCurrent={isCur}
+                isPlaying={isCur && !!isCurrentTrackPlaying}
+                isPending={pendingPlayUri === t.uri}
+                onPlay={playFrom}
+                onTogglePlayback={onTogglePlayback}
+                onAddToQueue={onAddToQueue}
+                lazyOffscreen
+              />
+            </div>
+          );
+        })}
         {!loading && tracks.length === 0 && (
           <p className="text-sm text-muted-foreground/80 py-3">
             No tracks for this station.
