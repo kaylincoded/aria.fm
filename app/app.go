@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"aria.fm/internal/audio"
@@ -19,6 +20,7 @@ import (
 	"aria.fm/internal/cache"
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/mpris"
+	"aria.fm/internal/nowplaying"
 	"aria.fm/internal/radio"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/store"
@@ -135,6 +137,9 @@ type App struct {
 	settings  *settings.Store
 	metaStore *store.Store
 	mpris     *mpris.Server
+	// nowplaying is created on the main thread by RunNowPlaying (darwin) but
+	// read from the emitLoop goroutine, so it's atomic.
+	nowplaying atomic.Pointer[nowplaying.Server]
 
 	// Collapses concurrent pathfinder queryArtistOverview fetches for the
 	// same artist (monthly listeners + related artists ride one flight).
@@ -308,6 +313,9 @@ func (a *App) Shutdown() {
 	if a.mpris != nil {
 		_ = a.mpris.Close()
 	}
+	if np := a.nowplaying.Load(); np != nil {
+		_ = np.Close()
+	}
 	if a.metaStore != nil {
 		_ = a.metaStore.Close()
 	}
@@ -388,9 +396,51 @@ func (a *App) startMPRIS() {
 	log.Println("mpris: D-Bus service published as org.mpris.MediaPlayer2.aria")
 }
 
+// RunNowPlaying brings up the macOS Now Playing surface (MPNowPlayingInfoCenter
+// widget + MPRemoteCommandCenter media keys) and BLOCKS, pumping its run loop.
+// It MUST be called on the process's main thread — MediaPlayer and
+// TransformProcessType are main-thread-only (bead aria.fm-npm). cmd/aria-server
+// hands over the main thread after starting the HTTP server in a goroutine.
+//
+// On non-darwin the stub's NewServer errors; this logs "disabled" and then
+// blocks forever so main() still parks on it uniformly. The command callbacks
+// reuse the same App actions MPRIS drives.
+func (a *App) RunNowPlaying() {
+	cbs := nowplaying.Callbacks{
+		Play:       func() { go a.runQuietBackground(a.Resume) },
+		Pause:      func() { go a.runQuietBackground(a.Pause) },
+		TogglePlay: func() { go a.runQuietBackground(a.togglePlayback) },
+		Next:       func() { go a.runQuietBackground(a.Next) },
+		Previous:   func() { go a.runQuietBackground(a.Previous) },
+		Seek: func(micros int64) {
+			ms := int(micros / 1000)
+			if ms < 0 {
+				ms = 0
+			}
+			go a.runQuietBackground(func() error { return a.Seek(ms) })
+		},
+	}
+	server, err := nowplaying.NewServer("aria.fm", cbs)
+	if err != nil {
+		// Non-darwin (or setup failure): park the main thread so the process
+		// and its HTTP goroutine stay alive, but unpark on Shutdown (a.cancel)
+		// so signal-driven shutdown still exits cleanly.
+		log.Printf("nowplaying: disabled (%v)", err)
+		<-a.ctx.Done()
+		return
+	}
+	a.nowplaying.Store(server)
+	log.Println("nowplaying: macOS Now Playing + remote commands active")
+	server.Run() // blocks on the main thread until Shutdown → Close
+}
+
 // pushMPRISState translates the latest Spotify playback snapshot into
 // MPRIS State and pushes it. No-op when the server failed to start.
 func (a *App) pushMPRISState(ps *types.PlaybackState) {
+	// Every code path that refreshes MPRIS also refreshes macOS Now Playing.
+	// Do it before the MPRIS nil-guard: on darwin a.mpris is always nil
+	// (MPRIS is linux-only), so anything after the guard never runs there.
+	a.pushNowPlayingState(ps)
 	if a.mpris == nil {
 		return
 	}
@@ -439,11 +489,49 @@ func (a *App) pushMPRISState(ps *types.PlaybackState) {
 	a.mpris.UpdateState(st)
 }
 
+// pushNowPlayingState translates the latest Spotify playback snapshot into
+// the macOS Now Playing surface. No-op when disabled (non-darwin, or setup
+// failed). Mirrors pushMPRISState's translation.
+func (a *App) pushNowPlayingState(ps *types.PlaybackState) {
+	np := a.nowplaying.Load()
+	if np == nil {
+		return
+	}
+	if ps == nil {
+		np.Update(nowplaying.State{Status: nowplaying.StatusStopped})
+		return
+	}
+	st := nowplaying.State{
+		Status:         nowplaying.StatusPaused,
+		DurationMicros: 0,
+		PositionMicros: int64(ps.ProgressMs) * 1000,
+	}
+	if ps.IsPlaying {
+		st.Status = nowplaying.StatusPlaying
+	}
+	if ps.Item != nil {
+		artists := make([]string, 0, len(ps.Item.Artists))
+		for _, ar := range ps.Item.Artists {
+			artists = append(artists, ar.Name)
+		}
+		st.Title = ps.Item.Name
+		st.Album = ps.Item.Album.Name
+		st.Artist = strings.Join(artists, ", ")
+		st.DurationMicros = int64(ps.Item.DurationMs) * 1000
+		if imgs := ps.Item.Album.Images; len(imgs) > 0 {
+			st.ArtURL = imgs[0].URL
+		}
+	}
+	np.Update(st)
+}
+
 // pushMPRISFromLocal updates MPRIS PlaybackStatus immediately on local
 // FFI player events so media-key UIs reflect the change without waiting
 // for the next 2s poll. Reuses the rest of lastState for metadata.
 func (a *App) pushMPRISFromLocal(playing bool) {
-	if a.mpris == nil {
+	// Either media surface (MPRIS on linux, Now Playing on darwin) wants the
+	// fast local update; pushMPRISState fans out to both.
+	if a.mpris == nil && a.nowplaying.Load() == nil {
 		return
 	}
 	a.mu.RLock()

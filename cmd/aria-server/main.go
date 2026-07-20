@@ -177,10 +177,19 @@ func main() {
 		}
 	})
 
+	// Serve HTTP on a goroutine so the main thread is free for the macOS Now
+	// Playing run loop, which MediaPlayer requires there (bead aria.fm-npm).
 	log.Printf("aria-server: listening on http://%s", addr)
-	if err := irisApp.Listen(addr, iris.WithoutInterruptHandler); err != nil {
-		log.Fatalf("aria-server: %v", err)
-	}
+	go func() {
+		if err := irisApp.Listen(addr, iris.WithoutInterruptHandler); err != nil {
+			log.Fatalf("aria-server: %v", err)
+		}
+	}()
+
+	// Hand the main thread to Now Playing. On darwin this pumps the MediaPlayer
+	// run loop; elsewhere it logs "disabled" and parks, so main never returns
+	// and the HTTP goroutine keeps serving on every platform.
+	appInstance.RunNowPlaying()
 }
 
 // errorType is the reflect.Type of the error interface, used to detect a
