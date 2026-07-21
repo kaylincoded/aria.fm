@@ -120,6 +120,35 @@ func (a *App) djShowCmd(action, payload string) (json.RawMessage, error) {
 	return json.RawMessage(out), nil
 }
 
+// djHostCmd mirrors djShowCmd for the host-customization verbs.
+func (a *App) djHostCmd(action, payload string) (json.RawMessage, error) {
+	parts := a.djCommand()
+	if _, err := exec.LookPath(parts[0]); err != nil {
+		return nil, fmt.Errorf("app: dj command %q not found", parts[0])
+	}
+	args := append(parts[1:], "host", action)
+	if payload != "" {
+		args = append(args, payload)
+	}
+	out, err := exec.Command(parts[0], args...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("app: byodj host %s: %w", action, err)
+	}
+	return json.RawMessage(out), nil
+}
+
+// DJListHosts returns the trait vocabulary and each host's plus/minus
+// traits (byodj-7hf — traits select authored lines, never write them).
+func (a *App) DJListHosts() (json.RawMessage, error) {
+	return a.djHostCmd("list", "")
+}
+
+// DJSetHostTraits persists {id, plus, minus}; byodj re-takes affected
+// station sign-ons in the background.
+func (a *App) DJSetHostTraits(payload string) (json.RawMessage, error) {
+	return a.djHostCmd("set", payload)
+}
+
 // DJListShows returns {active, shows:[...]} — the programming rack.
 func (a *App) DJListShows() (json.RawMessage, error) {
 	return a.djShowCmd("list", "")

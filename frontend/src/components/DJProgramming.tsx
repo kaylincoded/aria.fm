@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as backend from "../lib/backend";
 import { formatError } from "../lib/format";
-import type { DJShow } from "../types/ui";
+import type { DJHost, DJShow } from "../types/ui";
 import { useToast } from "./Toast";
 
 const HOSTS: { id: string; name: string; init: string }[] = [
@@ -30,6 +30,8 @@ const castLine = (show: DJShow) => show.cast.map((c) => hostName(c.host)).join("
 export function DJProgramming() {
   const toast = useToast();
   const [shows, setShows] = useState<DJShow[]>([]);
+  const [hosts, setHosts] = useState<DJHost[]>([]);
+  const [traitsVocab, setTraitsVocab] = useState<string[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const saveTimer = useRef<number | null>(null);
@@ -39,6 +41,9 @@ export function DJProgramming() {
       const data = await backend.DJListShows();
       setShows(data.shows);
       setActive(data.active);
+      const hostData = await backend.DJListHosts();
+      setHosts(hostData.hosts);
+      setTraitsVocab(hostData.traits_vocab);
       setSelected((cur) => cur ?? data.active ?? data.shows[0]?.id ?? null);
     } catch (e) {
       toast.push(formatError(e, "Couldn't load stations"));
@@ -194,6 +199,9 @@ export function DJProgramming() {
             patch={patch}
             onDelete={deleteShow}
             onAir={active === show.id}
+            hosts={hosts}
+            traitsVocab={traitsVocab}
+            onHostsChanged={setHosts}
           />
         </aside>
       )}
@@ -202,13 +210,37 @@ export function DJProgramming() {
 }
 
 function ShowBooth({
-  show, patch, onDelete, onAir,
+  show, patch, onDelete, onAir, hosts, traitsVocab, onHostsChanged,
 }: {
   show: DJShow;
   patch: (next: Partial<DJShow>) => void;
   onDelete: () => void;
   onAir: boolean;
+  hosts: DJHost[];
+  traitsVocab: string[];
+  onHostsChanged: (hosts: DJHost[]) => void;
 }) {
+  const cycleTrait = async (hostId: string, trait: string) => {
+    const host = hosts.find((h) => h.id === hostId);
+    if (!host) return;
+    // off -> plus -> minus -> off
+    let plus = host.plus.filter((t) => t !== trait);
+    let minus = host.minus.filter((t) => t !== trait);
+    if (!host.plus.includes(trait) && !host.minus.includes(trait)) {
+      plus = [...plus, trait];
+    } else if (host.plus.includes(trait)) {
+      minus = [...minus, trait];
+    }
+    const next = { ...host, plus, minus };
+    onHostsChanged(hosts.map((h) => (h.id === hostId ? next : h)));
+    try {
+      await backend.DJSetHostTraits(
+        JSON.stringify({ id: hostId, plus, minus }),
+      );
+    } catch (e) {
+      toast.push(formatError(e, "Couldn't save personality"));
+    }
+  };
   const toast = useToast();
   const [anchorDraft, setAnchorDraft] = useState("");
   const [loreDraft, setLoreDraft] = useState("");
@@ -393,6 +425,46 @@ function ShowBooth({
           </div>
         ) : null}
       </div>
+
+      {/* personality — traits pick which authored lines a host says */}
+      {show.cast.length > 0 && traitsVocab.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          {label("personality", "tap: like it, again: ban it")}
+          {show.cast.map((c) => {
+            const host = hosts.find((h) => h.id === c.host);
+            if (!host) return null;
+            return (
+              <div key={c.host} className="flex items-center gap-2">
+                <span className="w-14 flex-shrink-0 text-[11px] text-muted-foreground">
+                  {host.name}
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {traitsVocab.map((trait) => {
+                    const isPlus = host.plus.includes(trait);
+                    const isMinus = host.minus.includes(trait);
+                    return (
+                      <button
+                        key={trait}
+                        onClick={() => cycleTrait(c.host, trait)}
+                        aria-label={`${host.name}: ${trait} ${isPlus ? "liked" : isMinus ? "banned" : "off"}`}
+                        className={`rounded-full border px-2 py-0.5 text-[11px] ${
+                          isPlus
+                            ? "border-primary text-primary"
+                            : isMinus
+                              ? "border-border text-muted-foreground/50 line-through"
+                              : "border-border text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {isPlus ? `+ ${trait}` : isMinus ? `− ${trait}` : trait}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
 
       {/* home base */}
       <div className="flex flex-col gap-2">
