@@ -5,6 +5,7 @@
 export type Route =
   | { kind: "library" }
   | { kind: "search" }
+  | { kind: "stations" }
   | { kind: "album"; id: string }
   | { kind: "artist"; id: string }
   | { kind: "playlist"; id: string }
@@ -12,12 +13,12 @@ export type Route =
   | { kind: "show"; id: string }
   | { kind: "episode"; id: string };
 
-export type PrimaryRouteKind = "library" | "search";
+export type PrimaryRouteKind = "library" | "search" | "stations";
 
 export function isPrimaryRoute(
   r: Route,
 ): r is Extract<Route, { kind: PrimaryRouteKind }> {
-  return r.kind === "library" || r.kind === "search";
+  return r.kind === "library" || r.kind === "search" || r.kind === "stations";
 }
 
 // routeKey is the stable identifier for a route used as the scroll-restore

@@ -32,6 +32,7 @@ import { LyricsPage } from "./pages/LyricsPage";
 import { PlaylistPage } from "./pages/PlaylistPage";
 import { StationPage } from "./pages/StationPage";
 import { SearchPage } from "./pages/SearchPage";
+import { StationsPage } from "./pages/StationsPage";
 import type { PlaybackState, RepeatState } from "./types/spotify";
 import type { CacheStats, Route, SessionStatePayload } from "./types/ui";
 import { routeKey } from "./types/ui";
@@ -729,6 +730,13 @@ function AppContent({
                       onPlayUris={handlePlayUris}
                       onSearchCatalog={handleSearchCatalog}
                     />
+                  </div>
+                  <div
+                    style={{
+                      display: nav.primary === "stations" ? "block" : "none",
+                    }}
+                  >
+                    <StationsPage visible={nav.current.kind === "stations"} />
                   </div>
                   <div
                     style={{

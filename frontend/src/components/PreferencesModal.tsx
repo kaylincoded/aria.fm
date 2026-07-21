@@ -18,7 +18,6 @@ import { peekAccountProfile } from "../lib/userContext";
 import { isDarwinShell } from "../lib/platform";
 import type { AccountProfile } from "../types/spotify";
 import type { CacheStats, DJStatus, HotkeyHintMode, Settings, UpdateInfo } from "../types/ui";
-import { DJProgramming } from "./DJProgramming";
 import { EmptyState } from "./EmptyState";
 import { Toggle } from "./Toggle";
 import { useToast } from "./Toast";
@@ -690,7 +689,12 @@ function DJTab({
         </span>
       ) : null}
 
-      {dj.enabled ? <DJProgramming /> : null}
+      {dj.enabled ? (
+        <span className="text-xs text-muted-foreground/70">
+          Stations — hosts, home base, how far out — live in the sidebar
+          under <span className="text-foreground/80">Stations</span>.
+        </span>
+      ) : null}
     </div>
   );
 }

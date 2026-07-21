@@ -41,7 +41,7 @@ export function DJProgramming() {
       setActive(data.active);
       setSelected((cur) => cur ?? data.active ?? data.shows[0]?.id ?? null);
     } catch (e) {
-      toast.push(formatError(e, "Couldn't load shows"));
+      toast.push(formatError(e, "Couldn't load stations"));
     }
   }, [toast]);
   useEffect(() => { refresh(); }, [refresh]);
@@ -59,7 +59,7 @@ export function DJProgramming() {
       try {
         await backend.DJSaveShow(JSON.stringify(updated));
       } catch (e) {
-        toast.push(formatError(e, "Couldn't save the show"));
+        toast.push(formatError(e, "Couldn't save the station"));
         refresh();
       }
     }, 500);
@@ -86,7 +86,7 @@ export function DJProgramming() {
   const newShow = async () => {
     const id = `show-${Date.now().toString(36)}`;
     const fresh: DJShow = {
-      id, name: "Untitled Show",
+      id, name: "Untitled Station",
       cast: [{ host: "heart", share: 100 }],
       anchors: [], radius: 40,
       drift: { depth: 30, tag: 30, era: 30, geo: 30, strange: 30 },
@@ -97,7 +97,7 @@ export function DJProgramming() {
       setShows([...shows, fresh]);
       setSelected(id);
     } catch (e) {
-      toast.push(formatError(e, "Couldn't create the show"));
+      toast.push(formatError(e, "Couldn't create the station"));
     }
   };
 
@@ -109,18 +109,18 @@ export function DJProgramming() {
       if (active === show.id) setActive(null);
       setSelected(null);
     } catch (e) {
-      toast.push(formatError(e, "Couldn't delete the show"));
+      toast.push(formatError(e, "Couldn't delete the station"));
     }
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex items-start gap-6">
       {/* rack */}
-      <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
         <span className="text-[10px] uppercase tracking-widest text-muted-foreground/50 font-mono">
-          your shows
+          your stations
         </span>
-        <div className="flex gap-2.5 overflow-x-auto pb-1">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(185px,1fr))] gap-3">
           {shows.map((s) => (
             <div
               key={s.id}
@@ -128,7 +128,7 @@ export function DJProgramming() {
               tabIndex={0}
               onClick={() => setSelected(s.id)}
               onKeyDown={(e) => e.key === "Enter" && setSelected(s.id)}
-              className={`min-w-[170px] rounded-lg border p-3 flex flex-col gap-1.5 cursor-pointer ${
+              className={`rounded-lg border p-4 flex flex-col gap-1.5 cursor-pointer ${
                 active === s.id
                   ? "border-primary bg-primary/10"
                   : s.id === selected
@@ -157,20 +157,22 @@ export function DJProgramming() {
           ))}
           <button
             onClick={() => newShow()}
-            className="min-w-[110px] rounded-lg border border-dashed border-border text-[12px] text-muted-foreground hover:text-foreground"
+            className="min-h-[104px] rounded-lg border border-dashed border-border text-[13px] text-muted-foreground hover:text-foreground"
           >
-            + new show
+            + new station
           </button>
         </div>
       </div>
 
       {show && (
-        <ShowBooth
-          show={show}
-          patch={patch}
-          onDelete={deleteShow}
-          onAir={active === show.id}
-        />
+        <aside className="w-[352px] flex-shrink-0">
+          <ShowBooth
+            show={show}
+            patch={patch}
+            onDelete={deleteShow}
+            onAir={active === show.id}
+          />
+        </aside>
       )}
     </div>
   );
@@ -294,7 +296,7 @@ function ShowBooth({
 
       {/* cast */}
       <div className="flex flex-col gap-2">
-        {label("cast", "tap hosts on or off the show")}
+        {label("cast", "tap hosts on or off the station")}
         <div className="flex gap-2">
           {HOSTS.map((h) => {
             const member = show.cast.find((c) => c.host === h.id);
@@ -371,7 +373,7 @@ function ShowBooth({
 
       {/* home base */}
       <div className="flex flex-col gap-2">
-        {label("home base", "what the show always comes back to")}
+        {label("home base", "what the station always comes back to")}
         <div className="flex flex-wrap items-center gap-1.5">
           {show.anchors.map((a, i) => (
             <span key={a} className="flex items-center gap-1 rounded-full border border-border bg-secondary/40 py-0.5 pl-2.5 pr-1 text-xs">
@@ -406,7 +408,7 @@ function ShowBooth({
         <input
           type="range" min={0} max={100} value={show.radius}
           onChange={(e) => patch({ radius: +e.target.value })}
-          aria-label="How far out the show wanders"
+          aria-label="How far out the station wanders"
           className="accent-primary"
         />
         <div className="flex justify-between">
@@ -515,7 +517,7 @@ function ShowBooth({
         onClick={() => onDelete()}
         className="w-fit text-[11px] text-muted-foreground/50 hover:text-destructive"
       >
-        delete this show
+        delete this station
       </button>
     </div>
   );
