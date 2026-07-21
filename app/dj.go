@@ -100,6 +100,14 @@ func (a *App) SetDJVoice(voice string) error {
 	return a.djKnob("voice", voice)
 }
 
+// DJAccessToken hands the DJ companion a valid Spotify access token.
+// aria does all refreshing (single-flight, aria.fm-8bm) — byodj never
+// touches the refresh token. Same local trust boundary as the keyring:
+// the /api listener is loopback-only behind the origin guard.
+func (a *App) DJAccessToken() (string, error) {
+	return a.auth.GetAccessToken(a.ctx)
+}
+
 // DJPreviewVoice plays byodj's prerecorded station-ID clip in the given
 // voice. Blocks until the clip finishes (first call renders it, ~6s;
 // cached after), so the frontend can show a playing state.
