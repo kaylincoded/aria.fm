@@ -18,6 +18,7 @@ import { peekAccountProfile } from "../lib/userContext";
 import { isDarwinShell } from "../lib/platform";
 import type { AccountProfile } from "../types/spotify";
 import type { CacheStats, DJStatus, HotkeyHintMode, Settings, UpdateInfo } from "../types/ui";
+import { DJProgramming } from "./DJProgramming";
 import { EmptyState } from "./EmptyState";
 import { Toggle } from "./Toggle";
 import { useToast } from "./Toast";
@@ -626,7 +627,6 @@ function DJTab({
 }) {
   const toast = useToast();
   const [status, setStatus] = useState<DJStatus | null>(null);
-  const [previewing, setPreviewing] = useState(false);
   const dj = settings?.dj ?? {
     enabled: false,
     cadence: 4,
@@ -656,40 +656,6 @@ function DJTab({
     refreshStatus();
   };
 
-  const applyCadence = async (n: number) => {
-    if (!settings || n === dj.cadence) return;
-    patch({ cadence: n });
-    try {
-      await backend.SetDJCadence(n);
-    } catch (e) {
-      patch({ cadence: dj.cadence });
-      toast.push(formatError(e, "Couldn't save setting"));
-    }
-  };
-
-  const applyVoice = async (voice: string) => {
-    if (!settings || voice === dj.voice) return;
-    patch({ voice });
-    try {
-      await backend.SetDJVoice(voice);
-    } catch (e) {
-      patch({ voice: dj.voice });
-      toast.push(formatError(e, "Couldn't save setting"));
-    }
-  };
-
-  const preview = async () => {
-    if (previewing) return;
-    setPreviewing(true);
-    try {
-      await backend.DJPreviewVoice(dj.voice);
-    } catch (e) {
-      toast.push(formatError(e, "Couldn't play preview"));
-    } finally {
-      setPreviewing(false);
-    }
-  };
-
   if (status && !status.installed) {
     return (
       <EmptyState
@@ -699,12 +665,6 @@ function DJTab({
       />
     );
   }
-
-  const CADENCES = [3, 4, 5, 6];
-  const VOICES: { id: string; label: string }[] = [
-    { id: "af_heart", label: "Heart" },
-    { id: "af_bella", label: "Bella" },
-  ];
 
   return (
     <div className="flex flex-col gap-4">
@@ -722,77 +682,6 @@ function DJTab({
         </div>
       </div>
 
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex flex-col">
-          <span className="text-sm text-foreground/90">Mic breaks</span>
-          <span className="text-xs text-muted-foreground/70">
-            How many songs play between breaks.
-          </span>
-        </div>
-        <div
-          className="mt-0.5 flex flex-shrink-0 rounded-lg border border-border bg-background/60 p-0.5"
-          role="radiogroup"
-          aria-label="Mic break cadence"
-        >
-          {CADENCES.map((n) => (
-            <button
-              key={n}
-              role="radio"
-              aria-checked={dj.cadence === n}
-              onClick={() => applyCadence(n)}
-              className={`px-2.5 py-1 text-xs rounded-md transition whitespace-nowrap ${
-                dj.cadence === n
-                  ? "bg-secondary text-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {n}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex flex-col">
-          <span className="text-sm text-foreground/90">Voice</span>
-        </div>
-        <div className="mt-0.5 flex items-center gap-2 flex-shrink-0">
-          <button
-            onClick={() => preview()}
-            disabled={previewing}
-            aria-label={`Preview ${dj.voice} voice`}
-            className={`px-2.5 py-1 text-xs rounded-md border border-border transition whitespace-nowrap ${
-              previewing
-                ? "text-muted-foreground/50"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {previewing ? "Playing…" : "Preview"}
-          </button>
-          <div
-            className="flex rounded-lg border border-border bg-background/60 p-0.5"
-            role="radiogroup"
-            aria-label="DJ voice"
-          >
-            {VOICES.map(({ id, label }) => (
-              <button
-                key={id}
-                role="radio"
-                aria-checked={dj.voice === id}
-                onClick={() => applyVoice(id)}
-                className={`px-2.5 py-1 text-xs rounded-md transition whitespace-nowrap ${
-                  dj.voice === id
-                    ? "bg-secondary text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
       {/* Silent when healthy — this line exists only for the anomaly where
           the toggle is on but the daemon isn't actually alive. */}
       {dj.enabled && status && !status.running ? (
@@ -800,6 +689,8 @@ function DJTab({
           The DJ isn't running. Toggle it off and on to restart it.
         </span>
       ) : null}
+
+      {dj.enabled ? <DJProgramming /> : null}
     </div>
   );
 }
