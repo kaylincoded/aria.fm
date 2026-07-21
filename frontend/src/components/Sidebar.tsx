@@ -1,4 +1,4 @@
-import { Library, ListMusic, LogIn, LogOut, Search, Settings } from "lucide-react";
+import { Library, ListMusic, LogIn, LogOut, Radio, Search, Settings } from "lucide-react";
 import { KeyCaps } from "./KeyCaps";
 import type { CacheStats, PrimaryRouteKind, SessionLifecycle } from "../types/ui";
 
@@ -75,6 +75,13 @@ export function Sidebar({
           // The caps name the same action the click performs — the row IS
           // the palette now, so the hint reads as a shortcut, not a tip.
           trailing={<KeyCaps keys={["mod", "K"]} />}
+        />
+        <NavButton
+          icon={<Radio size={16} />}
+          label="Stations"
+          active={primary === "stations"}
+          disabled={!signedIn}
+          onClick={() => onNavigate("stations")}
         />
         <NavButton
           icon={<ListMusic size={16} />}
