@@ -20,6 +20,7 @@ import type {
 } from "../types/spotify";
 import type {
   CacheStats,
+  DJStatus,
   HotkeyHintMode,
   SessionStatePayload,
   Settings,
@@ -119,6 +120,22 @@ export async function SettingsPath(): Promise<string> {
 
 export async function UpdateCacheLimit(bytes: number): Promise<void> {
   return rpc<void>("UpdateCacheLimit", [bytes]);
+}
+
+export async function DJGetStatus(): Promise<DJStatus> {
+  return rpc<DJStatus>("DJGetStatus");
+}
+
+export async function SetDJEnabled(on: boolean): Promise<void> {
+  return rpc<void>("SetDJEnabled", [on]);
+}
+
+export async function SetDJCadence(n: number): Promise<void> {
+  return rpc<void>("SetDJCadence", [n]);
+}
+
+export async function SetDJVoice(voice: string): Promise<void> {
+  return rpc<void>("SetDJVoice", [voice]);
 }
 
 export async function ClearCache(): Promise<void> {
