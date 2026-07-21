@@ -115,6 +115,24 @@ export interface DJStatus {
   command: string;
 }
 
+// DJShow mirrors byodj's Show document (byodj-nok). The station is a
+// document — this shape is also the future seed format.
+export interface DJShow {
+  id: string;
+  name: string;
+  cast: { host: string; share: number }[];
+  anchors: string[];
+  radius: number;
+  drift: Record<string, number>;
+  cadence: number;
+  lore: string[];
+}
+
+export interface DJShowList {
+  active: string | null;
+  shows: DJShow[];
+}
+
 // Settings mirrors internal/settings.Settings.
 export interface Settings {
   cache: CacheSettings;

@@ -9,6 +9,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"os/exec"
@@ -22,7 +23,7 @@ import (
 
 // djValidVoices mirrors byodj's knob validator; kept small on purpose —
 // the roster grows byodj-side first.
-var djValidVoices = map[string]bool{"af_heart": true, "af_bella": true}
+var djValidVoices = map[string]bool{"af_heart": true, "af_bella": true, "glados": true}
 
 type djManager struct {
 	mu   sync.Mutex
@@ -98,6 +99,49 @@ func (a *App) SetDJVoice(voice string) error {
 		return err
 	}
 	return a.djKnob("voice", voice)
+}
+
+// djShowCmd runs a `byodj show <action> [payload]` and returns its JSON
+// stdout. The shows CRUD all rides this one bridge (aria.fm-f76g,
+// byodj-nok) — byodj owns validation and its own schema.
+func (a *App) djShowCmd(action, payload string) (json.RawMessage, error) {
+	parts := a.djCommand()
+	if _, err := exec.LookPath(parts[0]); err != nil {
+		return nil, fmt.Errorf("app: dj command %q not found", parts[0])
+	}
+	args := append(parts[1:], "show", action)
+	if payload != "" {
+		args = append(args, payload)
+	}
+	out, err := exec.Command(parts[0], args...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("app: byodj show %s: %w", action, err)
+	}
+	return json.RawMessage(out), nil
+}
+
+// DJListShows returns {active, shows:[...]} — the programming rack.
+func (a *App) DJListShows() (json.RawMessage, error) {
+	return a.djShowCmd("list", "")
+}
+
+// DJSaveShow persists a show document (byodj validates and normalizes).
+func (a *App) DJSaveShow(payload string) (json.RawMessage, error) {
+	return a.djShowCmd("save", payload)
+}
+
+func (a *App) DJDeleteShow(id string) (json.RawMessage, error) {
+	return a.djShowCmd("delete", id)
+}
+
+// DJStartShow tunes the station into a show; DJStopShow goes off air.
+// The daemon reads the change between tracks — no restart involved.
+func (a *App) DJStartShow(id string) (json.RawMessage, error) {
+	return a.djShowCmd("start", id)
+}
+
+func (a *App) DJStopShow() (json.RawMessage, error) {
+	return a.djShowCmd("stop", "")
 }
 
 // DJAccessToken hands the DJ companion a valid Spotify access token.
