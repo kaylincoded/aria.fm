@@ -626,6 +626,7 @@ function DJTab({
 }) {
   const toast = useToast();
   const [status, setStatus] = useState<DJStatus | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const dj = settings?.dj ?? {
     enabled: false,
     cadence: 4,
@@ -674,6 +675,18 @@ function DJTab({
     } catch (e) {
       patch({ voice: dj.voice });
       toast.push(formatError(e, "Couldn't save setting"));
+    }
+  };
+
+  const preview = async () => {
+    if (previewing) return;
+    setPreviewing(true);
+    try {
+      await backend.DJPreviewVoice(dj.voice);
+    } catch (e) {
+      toast.push(formatError(e, "Couldn't play preview"));
+    } finally {
+      setPreviewing(false);
     }
   };
 
@@ -743,31 +756,49 @@ function DJTab({
         <div className="flex flex-col">
           <span className="text-sm text-foreground/90">Voice</span>
         </div>
-        <div
-          className="mt-0.5 flex flex-shrink-0 rounded-lg border border-border bg-background/60 p-0.5"
-          role="radiogroup"
-          aria-label="DJ voice"
-        >
-          {VOICES.map(({ id, label }) => (
-            <button
-              key={id}
-              role="radio"
-              aria-checked={dj.voice === id}
-              onClick={() => applyVoice(id)}
-              className={`px-2.5 py-1 text-xs rounded-md transition whitespace-nowrap ${
-                dj.voice === id
-                  ? "bg-secondary text-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="mt-0.5 flex items-center gap-2 flex-shrink-0">
+          <button
+            onClick={() => preview()}
+            disabled={previewing}
+            aria-label={`Preview ${dj.voice} voice`}
+            className={`px-2.5 py-1 text-xs rounded-md border border-border transition whitespace-nowrap ${
+              previewing
+                ? "text-muted-foreground/50"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {previewing ? "Playing…" : "Preview"}
+          </button>
+          <div
+            className="flex rounded-lg border border-border bg-background/60 p-0.5"
+            role="radiogroup"
+            aria-label="DJ voice"
+          >
+            {VOICES.map(({ id, label }) => (
+              <button
+                key={id}
+                role="radio"
+                aria-checked={dj.voice === id}
+                onClick={() => applyVoice(id)}
+                className={`px-2.5 py-1 text-xs rounded-md transition whitespace-nowrap ${
+                  dj.voice === id
+                    ? "bg-secondary text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
       {status?.running ? (
-        <span className="text-[10px] uppercase tracking-widest text-muted-foreground/50 font-mono">
+        <span
+          className="flex items-center gap-1.5 text-[10px] uppercase tracking-widest text-muted-foreground/50 font-mono"
+          title="The DJ daemon is running"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-red-500/80" />
           on air
         </span>
       ) : null}
