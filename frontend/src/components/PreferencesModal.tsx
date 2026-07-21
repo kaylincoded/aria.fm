@@ -793,13 +793,11 @@ function DJTab({
         </div>
       </div>
 
-      {status?.running ? (
-        <span
-          className="flex items-center gap-1.5 text-[10px] uppercase tracking-widest text-muted-foreground/50 font-mono"
-          title="The DJ daemon is running"
-        >
-          <span className="w-1.5 h-1.5 rounded-full bg-red-500/80" />
-          on air
+      {/* Silent when healthy — this line exists only for the anomaly where
+          the toggle is on but the daemon isn't actually alive. */}
+      {dj.enabled && status && !status.running ? (
+        <span className="text-xs text-amber-500/90">
+          The DJ isn't running. Toggle it off and on to restart it.
         </span>
       ) : null}
     </div>
