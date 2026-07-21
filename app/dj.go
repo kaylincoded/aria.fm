@@ -100,6 +100,25 @@ func (a *App) SetDJVoice(voice string) error {
 	return a.djKnob("voice", voice)
 }
 
+// DJPreviewVoice plays byodj's prerecorded station-ID clip in the given
+// voice. Blocks until the clip finishes (first call renders it, ~6s;
+// cached after), so the frontend can show a playing state.
+func (a *App) DJPreviewVoice(voice string) error {
+	if !djValidVoices[voice] {
+		return fmt.Errorf("app: invalid dj voice %q", voice)
+	}
+	parts := a.djCommand()
+	if _, err := exec.LookPath(parts[0]); err != nil {
+		return fmt.Errorf("app: dj command %q not found", parts[0])
+	}
+	args := append(parts[1:], "preview", voice)
+	out, err := exec.Command(parts[0], args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("app: byodj preview: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // djKnob writes a runtime knob through byodj's CLI. Works whether or not
 // the daemon runs; byodj reads knobs between tracks. A missing binary is
 // an error only when the feature is enabled — otherwise the setting just

@@ -138,6 +138,10 @@ export async function SetDJVoice(voice: string): Promise<void> {
   return rpc<void>("SetDJVoice", [voice]);
 }
 
+export async function DJPreviewVoice(voice: string): Promise<void> {
+  return rpc<void>("DJPreviewVoice", [voice]);
+}
+
 export async function ClearCache(): Promise<void> {
   return rpc<void>("ClearCache");
 }
