@@ -1226,6 +1226,11 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 	if err != nil {
 		return 0, fmt.Errorf("webapi: get token: %w", err)
 	}
+	if token == "" {
+		// Never send a bearer-less request — Spotify 401s it as "Access
+		// token missing" and 130 of those look like being signed out.
+		return 0, fmt.Errorf("webapi: empty access token")
+	}
 
 	var reqBody io.Reader
 	if body != nil {
