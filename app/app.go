@@ -17,6 +17,7 @@ import (
 
 	"aria.fm/internal/audio"
 	"aria.fm/internal/auth"
+	"aria.fm/internal/dialogue"
 	"aria.fm/internal/cache"
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/mpris"
@@ -164,6 +165,9 @@ type App struct {
 	// Opt-in DJ companion daemon lifecycle (aria.fm-f76g). See dj.go.
 	dj djManager
 
+	// Dialogue trace store for the ExecutionInspector.
+	dialogueStore *dialogue.Store
+
 	mu           sync.RWMutex
 	lastState    *types.PlaybackState
 	lastTrackURI string
@@ -241,17 +245,21 @@ func New(
 		}
 	}
 
+	store := dialogue.NewStore(500)
+	dialogue.SeedDemoData(store)
+
 	return &App{
-		ctx:          ctx,
-		cancel:       cancel,
-		auth:         authMgr,
-		api:          api,
-		librespot:    lrs,
-		audio:        audioPlayer,
-		cacheRoot:    cacheRoot,
-		settings:     settingsStore,
-		metaStore:    metaStore,
-		sessionState: SessionIdle,
+		ctx:           ctx,
+		cancel:        cancel,
+		auth:          authMgr,
+		api:           api,
+		librespot:     lrs,
+		audio:         audioPlayer,
+		cacheRoot:     cacheRoot,
+		settings:      settingsStore,
+		metaStore:     metaStore,
+		dialogueStore: store,
+		sessionState:  SessionIdle,
 	}
 }
 

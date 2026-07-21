@@ -40,3 +40,12 @@ Thumbs.db
 
 # Electron shell deps — reproducible via npm install (package script + CI run it)
 /electron/node_modules/
+
+# Electron build artifacts
+/electron/build/
+
+# Agent tooling config
+.opencode/
+.relay/
+relay-opencode-plugin/
+opencode.json

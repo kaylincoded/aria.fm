@@ -1,51 +1,48 @@
 # aria.fm — Documentation Index
 
-**Generated:** 2026-05-26 · **Scan level:** exhaustive
+**Updated:** 2026-07-21
 
-> Primary entry point for AI-assisted development. Start here.
+> Primary entry point for contributors. Start here.
 
 ## Project Overview
 
 - **Type:** Monolith, multi-language (Go + Rust + React/TS), single repo
 - **Primary language:** Go 1.26
-- **Architecture:** Wails v3 desktop app — Go service layer ↔ React WebView, with a runtime-loaded Rust (librespot) playback engine via purego/dlopen
-- **What it is:** A native Spotify desktop client whose transport commands skip the Web API (FFI-first), so play/pause/seek land in tens of milliseconds
+- **Architecture:** Electron shell spawns a Go HTTP/WS server (`aria-server`) as a sidecar process. The Go server hosts the `app` surface and serves the React frontend. A Rust cdylib (librespot-ffi, loaded via purego/dlopen) provides the Spotify Connect session and audio decode loop.
+- **What it is:** A native Spotify desktop client whose transport commands skip the Web API (FFI-first), so play/pause/seek land in tens of milliseconds.
 
 ## Quick reference
 
 | | |
 |---|---|
-| **Entry point** | `main.go` → `app/app.go` (Wails service layer) |
+| **Entry point** | `cmd/aria-server/main.go` → Iris HTTP/WS server hosting `app/app.go` |
 | **Frontend root** | `frontend/src/App.tsx` |
-| **Playback engine** | `librespot-ffi/` (Rust cdylib, librespot 0.8) |
+| **Playback engine** | `librespot-ffi` (Rust cdylib, librespot 0.8) — [separate repo](https://gitlab.com/cmdly/librespot-ffi) |
 | **Shared DTOs** | `pkg/types/spotify.go` ↔ `frontend/src/types/spotify.ts` (hand-mirrored) |
+| **Transport** | `POST /api/<Method>` (RPC) + `/ws` (WebSocket events) |
 | **Build** | `task build` · **Dev:** `task dev` · **Test:** `task test` |
 
-## Generated documentation
+## Documentation
 
-- [Project Overview](./project-overview.md) — purpose, stack, design decisions
-- [Architecture](./architecture.md) — component map, key flows, concurrency model
-- [Source Tree Analysis](./source-tree-analysis.md) — annotated directory tree, entry points, hot paths
+- [Architecture](./architecture.md) — component map, key flows, sidecar pattern
 - [Development Guide](./development-guide.md) — setup, build/run/test, conventions
-- **[Performance Analysis](./performance-analysis.md) — ⭐ ranked, code-level performance opportunities**
-
-## Existing documentation
-
-- [README.md](../README.md) — user-facing highlights, install, status
+- [Performance Analysis](./performance-analysis.md) — ranked, code-level performance opportunities
+- [Source Tree Analysis](./source-tree-analysis.md) — annotated directory tree, entry points, hot paths
+- [Motion & Shaders Design](./motion-and-shaders.md) — UX motion language proposal
+- [README](../README.md) — user-facing features, install, build
 - [AGENTS.md](../AGENTS.md) — agent/contributor working notes
-- `docs/adr/` — architecture decision records (directory present)
 
 ## Getting started
 
 ```bash
-cd librespot-ffi && cargo build --release && cd ..
-task librespot:stage
-task frontend:install
-task dev
+task librespot:stage          # Fetch prebuilt Rust cdylib
+task frontend:install          # bun install
+cd electron && npm install     # Electron deps
+task dev                       # Build + start everything
 ```
 
-See the [Development Guide](./development-guide.md) for prerequisites and the graceful-degradation notes (the UI comes up even without the cdylib).
+See the [Development Guide](./development-guide.md) for prerequisites.
 
 ## Performance focus
 
-This documentation pass was run with a performance lens. The headline finding is a **compounding pair**: a backend N+1 (album pagination re-fetches the whole album every page — `app/app.go:1249`) amplified by a frontend eager-pagination cascade (`AlbumPage.tsx:111`, `PlaylistPage.tsx:144`). See [performance-analysis.md](./performance-analysis.md) for the full ranked list and suggested sequencing.
+See [performance-analysis.md](./performance-analysis.md) for the ranked list of opportunities and [perf-research-2026-07-13.md](./perf-research-2026-07-13.md) for the latest implementation plan covering artist-page latency and library load times.

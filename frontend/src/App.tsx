@@ -33,6 +33,7 @@ import { PlaylistPage } from "./pages/PlaylistPage";
 import { StationPage } from "./pages/StationPage";
 import { SearchPage } from "./pages/SearchPage";
 import { StationsPage } from "./pages/StationsPage";
+import { DialogueInspector } from "./components/DialogueInspector";
 import type { PlaybackState, RepeatState } from "./types/spotify";
 import type { CacheStats, Route, SessionStatePayload } from "./types/ui";
 import { routeKey } from "./types/ui";
@@ -753,6 +754,13 @@ function AppContent({
                       onTogglePlayback={handleTogglePlayback}
                       onAddToQueue={handleAddToQueue}
                     />
+                  </div>
+                  <div
+                    style={{
+                      display: nav.primary === "inspector" ? "block" : "none",
+                    }}
+                  >
+                    <DialogueInspector visible={nav.current.kind === "inspector"} />
                   </div>
                 </>
               )}

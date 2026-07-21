@@ -22,9 +22,11 @@ import type {
   CacheStats,
   DJShowList,
   DJStatus,
+  DialogueTrace,
   HotkeyHintMode,
   SessionStatePayload,
   Settings,
+  TraceSummary,
   UpdateInfo,
 } from "../types/ui";
 
@@ -452,4 +454,14 @@ export async function FollowPlaylist(playlistId: string): Promise<void> {
 
 export async function UnfollowPlaylist(playlistId: string): Promise<void> {
   return rpc<void>("UnfollowPlaylist", [playlistId]);
+}
+
+// === Dialogue Engine — ExecutionInspector ===
+
+export async function GetDialogueTraces(): Promise<TraceSummary[]> {
+  return rpc<TraceSummary[]>("GetDialogueTraces");
+}
+
+export async function GetDialogueTrace(id: string): Promise<DialogueTrace> {
+  return rpc<DialogueTrace>("GetDialogueTrace", [id]);
 }

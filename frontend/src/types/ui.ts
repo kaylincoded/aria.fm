@@ -6,6 +6,7 @@ export type Route =
   | { kind: "library" }
   | { kind: "search" }
   | { kind: "stations" }
+  | { kind: "inspector" }
   | { kind: "album"; id: string }
   | { kind: "artist"; id: string }
   | { kind: "playlist"; id: string }
@@ -13,12 +14,17 @@ export type Route =
   | { kind: "show"; id: string }
   | { kind: "episode"; id: string };
 
-export type PrimaryRouteKind = "library" | "search" | "stations";
+export type PrimaryRouteKind = "library" | "search" | "stations" | "inspector";
 
 export function isPrimaryRoute(
   r: Route,
 ): r is Extract<Route, { kind: PrimaryRouteKind }> {
-  return r.kind === "library" || r.kind === "search" || r.kind === "stations";
+  return (
+    r.kind === "library" ||
+    r.kind === "search" ||
+    r.kind === "stations" ||
+    r.kind === "inspector"
+  );
 }
 
 // routeKey is the stable identifier for a route used as the scroll-restore
@@ -128,6 +134,64 @@ export interface Settings {
   update: UpdateSettings;
   ui?: UISettings;
   dj?: DJSettings;
+}
+
+// Dialogue trace types for the ExecutionInspector.
+export interface DialogueEvent {
+  type: string;
+  song?: { energy: number; genre: string };
+  timestamp: string;
+}
+
+export interface RuleMatch {
+  rule_name: string;
+  matched: boolean;
+  priority: number;
+  reason?: string;
+}
+
+export interface HostEvaluation {
+  host_id: string;
+  priority: number;
+  matched_rules: RuleMatch[];
+  selected_rule: string;
+  line_text?: string;
+  tone?: string;
+  interrupt: boolean;
+}
+
+export interface ConflictResolution {
+  winner: string;
+  candidates: { host_id: string; priority: number }[];
+  tie_break?: string;
+}
+
+export interface LineResult {
+  text: string;
+  tone: string;
+  interrupt: boolean;
+  priority: number;
+  delay_ms?: number;
+}
+
+export interface DialogueTrace {
+  id: string;
+  timestamp: string;
+  event: DialogueEvent;
+  host_evaluations: HostEvaluation[];
+  conflict_resolution?: ConflictResolution;
+  line?: LineResult;
+  duration_ms: number;
+}
+
+export interface TraceSummary {
+  id: string;
+  timestamp: string;
+  event_type: string;
+  host_count: number;
+  winner?: string;
+  line_preview?: string;
+  duration_ms: number;
 }
 
 // UpdateInfo mirrors updater.UpdateInfo — the result of a version check.

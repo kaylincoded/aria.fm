@@ -1,81 +1,106 @@
-<h1 align="center">aria.fm</h1>
+# aria.fm
 
-<p align="center">
-  <b>A native Spotify desktop client.</b> A Go core (HTTP/WebSocket server + librespot) behind an Electron (Chromium) shell. Transport commands skip the Web API, so play/pause/seek round-trip in the tens of milliseconds.
-</p>
+**A native Spotify desktop client.** Go core (HTTP/WebSocket server + librespot) behind an Electron shell. Transport commands skip the Web API — play/pause/seek round-trip in tens of milliseconds.
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" />
-  <img src="https://img.shields.io/badge/Electron-42-47848f?style=flat-square&logo=electron&logoColor=white" />
-  <img src="https://img.shields.io/badge/librespot-0.8-1db954?style=flat-square&logo=spotify&logoColor=white" />
-  <img src="https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=white" />
-  <img src="https://img.shields.io/badge/License-MIT-7c8da0?style=flat-square" />
-</p>
+![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white)
+![Electron 42](https://img.shields.io/badge/Electron-42-47848f?style=flat-square&logo=electron&logoColor=white)
+![librespot 0.8](https://img.shields.io/badge/librespot-0.8-1db954?style=flat-square&logo=spotify&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=white)
+![License MIT](https://img.shields.io/badge/License-MIT-7c8da0?style=flat-square)
 
 <div align="center">
   <img src="docs/screenshot.png" alt="aria.fm screenshot" width="700" />
-</div>
-
-<div align="center">
   <img src="docs/lyrics-demo.gif" alt="Lyrics overlay auto-scrolling in time with playback" width="700" />
 </div>
 
 ---
 
-## Highlights
+- [Features](#features)
+- [Screenshots & Demos](#screenshots--demos)
+- [Architecture](#architecture)
+- [Stack](#stack)
+- [Install](#install)
+  - [Arch Linux (AUR)](#arch-linux-aur)
+  - [Other Linux (AppImage / tarball)](#other-linux-appimage--tarball)
+  - [Windows (installer)](#windows-installer)
+  - [macOS (DMG)](#macos-dmg)
+- [Quick Start (Development)](#quick-start-development)
+  - [Prerequisites](#prerequisites)
+  - [One-command dev](#one-command-dev)
+  - [Step-by-step dev](#step-by-step-dev)
+- [Build for Distribution](#build-for-distribution)
+- [Troubleshooting](#troubleshooting)
+- [Privacy](#privacy)
+- [Changelog](#changelog)
+- [License](#license)
 
-- **FFI-first transport.** Pause, play, seek, next, previous, and volume go straight to librespot's Spirc command channel through a Rust FFI shim. The Spotify Web API is a fallback for when aria.fm isn't the active Connect device.
-- **Instant volume.** Local oto gain is applied *post-buffer*, so a slider drag is audible inside one frame. The Spotify-cloud volume stays pinned at 100% and only the local attenuation moves. librespot's SoftMixer normally leaves ~500ms of pre-buffered PCM playing at the old level; aria.fm skips that.
-- **Synced lyrics.** Pulled from Spotify's `color-lyrics` spclient endpoint (the same source the official client uses) through librespot's client-token, then auto-scrolled in time with playback.
-- **Right-click context menus.** Track rows get a full menu: Save / Remove from Liked Songs with a live ✓ checkmark, Add to queue, Start radio, Go to radio, Go to artist (with a submenu when there are multiple), Go to album, Copy link to song. Album, artist, and playlist menus carry the same surface for follow toggles and share.
-- **Radio stations.** Start radio on any track, album, artist, or playlist and it plays an endless mix, refilling the queue as it drains. A station's tracks are generated on demand rather than kept as a playlist, so they come from the same autoplay engine the official client uses, reached through a thin `lrs_get_autoplay_context` call into librespot. Go to radio opens the station as a browsable page seeded with the entity's artwork; while one plays, a RADIO badge on the now-playing bar links back to the live queue with the current track highlighted. A track with no station of its own falls back to its primary artist's radio.
-- **Like from anywhere.** A heart toggle on the now-playing bar and on every track row — shown on hover, or always lit when the song is already saved. The heart, the right-click menu, and the rows all read one reactive `librarySet` cache, so a toggle in one place updates the rest at once. Saved-state fills in behind the scenes, and 50 hearts on a page batch into a single `/v1/me/tracks/contains` call instead of 50. The Library page also has a Shuffle button that starts Liked Songs on a random track.
-- **Now-playing links through.** Click the track title in the now-playing bar and it opens the album, scrolled to the track you're hearing — the way the title behaves in Spotify and Apple Music.
-- **Offline cache.** librespot's encrypted-audio chunk cache, with a configurable LRU cap exposed in Preferences and a size readout in the sidebar.
-- **Linux system integration.** An MPRIS service so media keys, the lockscreen, and the GNOME/KDE volume sliders all route into the same FFI transport path the in-app controls use.
-- **Session resilience.** Auto-reconnect with backoff when the session drops, a connection banner that shows the next retry, and resume of cached audio after restart. Spotify Web API calls retry once on 5xx and 429 before the error reaches the user, and every request writes a `webapi: METHOD path → status (duration)` line to the dev terminal so you can see what actually happened. Token refreshes retry transient token-endpoint failures rather than surfacing a startup error, and a genuinely revoked refresh token drops you to a clean re-auth instead of looping the reconnect. A library fetch that loses the cold-start race retries on session connect instead of stranding on an empty list.
-- **Typed HTTP/WS boundary.** The Go core runs a local [Iris](https://www.iris-go.com/) server: every exported `App` method is reachable at `POST /api/<Method>` (positional JSON args), and events stream over a `/ws` WebSocket. The frontend calls through hand-written typed wrappers in `frontend/src/lib/backend.ts`, and the DTOs in `pkg/types/spotify.go` are mirrored by hand in `frontend/src/types/spotify.ts`. The server-side dispatch is reflective (one registrar wires all methods), but the surface the UI touches stays fully typed on both ends.
-- **License-clean.** MIT throughout, including the librespot crate. The codebase deliberately avoids any GPL-adjacent Spotify clients as influence sources.
+---
+
+## Features
+
+- **FFI-first transport** — Pause, play, seek, next, previous, and volume go straight to librespot's Spirc command channel through a Rust FFI shim. The Spotify Web API is a fallback when aria.fm isn't the active Connect device.
+- **Instant volume** — Local oto gain applied post-buffer, audible inside one frame. Spotify-cloud volume stays pinned at 100%. librespot's SoftMixer normally leaves ~500ms of pre-buffered PCM playing at the old level; aria.fm skips that.
+- **Synced lyrics** — Pulled from Spotify's `color-lyrics` spclient endpoint (the same source the official client uses) through librespot's client-token, then auto-scrolled in time with playback.
+- **Right-click context menus** — Track rows get a full menu: Save / Remove from Liked Songs (with a live checkmark), Add to queue, Start radio, Go to radio, Go to artist (submenu when multiple), Go to album, Copy link. Album, artist, and playlist menus carry the same surface for follow toggles and share.
+- **Radio stations** — Start radio on any track, album, artist, or playlist. Endless mix, refilling the queue as it drains. Tracks generated on demand via Spotify's autoplay engine (reached through librespot), not stored as a playlist. Go to radio opens the station as a browsable page seeded with the entity's artwork. While one plays, a RADIO badge on the now-playing bar links back to the live queue with the current track highlighted. A track with no station of its own falls back to its primary artist's radio.
+- **Like from anywhere** — Heart toggle on the now-playing bar and every track row — shown on hover, or always lit when saved. Reactive `librarySet` cache updates every instance at once. 50 hearts on a page batch into a single API call instead of 50.
+- **Now-playing links through** — Click the track title in the now-playing bar and it opens the album, scrolled to the track you're hearing — the way the title behaves in Spotify and Apple Music.
+- **Command palette** — Ctrl/⌘+K to search-and-act from any view: play a track, jump to an album/artist, or fire app commands (navigate, play/pause, shuffle, preferences) without leaving the screen.
+- **Offline cache** — Encrypted-audio chunk cache with configurable LRU cap in Preferences, size readout in the sidebar.
+- **Linux MPRIS + macOS Now Playing** — Media keys, lockscreen, volume sliders, and the macOS Now Playing widget (MPNowPlayingInfoCenter) all route through the same FFI transport path the in-app controls use.
+- **Session resilience** — Auto-reconnect with backoff (2s, 5s, 15s, 60s), a connection banner that shows the next retry, and resume of cached audio after restart. Spotify Web API calls retry once on 5xx and 429 before the error reaches the user. Token refreshes retry transient token-endpoint failures. A genuinely revoked refresh token drops you to a clean re-auth instead of looping the reconnect.
+- **Typed HTTP/WS boundary** — The Go core runs an Iris v12 server: every exported `App` method is reachable at `POST /api/<Method>` (positional JSON args), and events stream over a `/ws` WebSocket. The frontend calls through hand-written typed wrappers in `frontend/src/lib/backend.ts`, and the DTOs in `pkg/types/spotify.go` are mirrored by hand in `frontend/src/types/spotify.ts`.
+- **Library with Songs / Albums / Artists / Playlists tabs** — plus Search, Album, Artist, and Playlist pages with stack-style navigation.
+- **Playlist management** — Edit details, delete, and add-tracks-to-playlist for owned playlists. "Add to playlist" with new-playlist creation from any track context menu.
+- **Artist pages** — Monthly-listener counts (Pathfinder via the librespot client-token), top tracks, discography, and "Fans also like" related artists.
+- **Command palette (Ctrl/⌘+K)** — Search across all your library and the Spotify catalog without leaving your current view.
+
+## Screenshots & Demos
+
+| | |
+|---|---|
+| **Main UI** | `docs/screenshot.png` — Library, sidebar, now-playing bar |
+| **Synced lyrics** | `docs/lyrics-demo.gif` — Auto-scrolling lyrics overlay |
 
 ## Architecture
 
 ```
 aria.fm/
-├── app/                # App core — the Go surface exposed to the UI
+├── app/                # Go surface exposed to the UI
 │                       # (transport, library, playlists, lyrics, settings)
 ├── cmd/
-│   └── aria-server/    # Headless entry: Iris HTTP/WS server hosting `app`
+│   └── aria-server/    # Headless HTTP/WS server (Iris v12) hosting app
 ├── internal/
 │   ├── audio/          # oto/v3 player — post-decode gain, drain-on-pause
-│   ├── auth/           # OAuth + login5 token exchange
-│   ├── cache/          # encrypted-chunk LRU on top of librespot's cache
-│   ├── imgproxy/       # cover-art proxy with an SSRF allowlist
+│   ├── auth/           # OAuth PKCE + OS keyring token persistence
+│   ├── cache/          # Encrypted-chunk LRU cache
+│   ├── imgproxy/       # Cover-art proxy with SSRF allowlist
 │   ├── library/        # Liked Songs, saved albums, followed artists
 │   ├── librespot/      # purego bridge to librespot-ffi (cdylib go:embed'd)
-│   ├── localorigin/    # same-origin guard for /api + /ws
+│   ├── localorigin/    # Same-origin guard for /api + /ws
 │   ├── lyrics/         # color-lyrics fetch via spclient
 │   ├── mpris/          # godbus MPRIS player (Linux)
-│   ├── nowplaying/     # macOS Now Playing (MPNowPlayingInfoCenter) + media keys
+│   ├── nowplaying/     # macOS Now Playing + media keys
 │   ├── playback/       # Connect device gating + play/queue helpers
-│   ├── radio/          # autoplay station resolve + endless paging/dedup
+│   ├── radio/          # Autoplay station resolve + endless paging/dedup
 │   ├── search/         # Web API search
-│   ├── settings/       # JSON-persisted prefs (volume, cache cap, …)
+│   ├── settings/       # JSON-persisted prefs (volume, cache cap, ...)
 │   ├── store/          # SQLite metadata cache (warm library loads)
-│   ├── updater/        # minisign-verified self-updater (GitLab releases)
+│   ├── updater/        # Minisign-verified self-updater (GitLab releases)
 │   ├── webapi/         # Typed Spotify Web API client
-│   ├── webui/          # go:embed of the built frontend (production builds)
-│   └── wshub/          # WebSocket fan-out hub — pushes events to the UI
+│   ├── webui/          # go:embed of the built frontend
+│   └── wshub/          # WebSocket fan-out hub
 ├── pkg/types/          # Wire-format DTOs (mirrored on the JS side)
 ├── frontend/           # React 19 + TS + Tailwind 4 + Vite 8 + Bun
 │   └── src/
-│       ├── App.tsx           Nav stack + shell
-│       ├── lib/nav.tsx       Hand-rolled router (no URL bar to integrate)
-│       ├── lib/rpc.ts        POST /api/<Method> transport
-│       ├── lib/wsEvents.ts   /ws event subscription (Wails-Events-shaped)
-│       ├── lib/backend.ts    Typed wrappers over rpc
-│       ├── pages/            Library / Search / Album / Artist / Playlist / Station / Lyrics
-│       ├── lib/menus/        Per-entity context-menu builders
-│       └── components/       TrackRow, NowPlayingBar, ContextMenu, Sidebar, …
+│       ├── App.tsx           # Nav stack + shell
+│       ├── lib/nav.tsx       # Stack-based router (no URL bar to integrate)
+│       ├── lib/rpc.ts        # POST /api/<Method> transport
+│       ├── lib/wsEvents.ts   # /ws event subscription
+│       ├── lib/backend.ts    # Typed wrappers over rpc
+│       ├── pages/            # Library / Search / Album / Artist / Playlist / Station / Lyrics
+│       ├── lib/menus/        # Per-entity context-menu builders
+│       └── components/       # TrackRow, NowPlayingBar, ContextMenu, Sidebar, ...
 └── electron/           # Electron shell — spawns aria-server, BrowserWindow,
                         # window-control IPC, electron-builder packaging
 ```
@@ -85,200 +110,261 @@ aria.fm/
 aria.fm runs librespot in-process so transport commands can skip the Web API entirely. The Go layer holds the Spirc command channel; the Rust crate underneath owns audio decoding and the Spotify session.
 
 ```
-            ┌──────────────────────────────────────────────┐
- Electron  ─┤  React UI (Chromium renderer)                │
-  shell     └──────────────────────────────────────────────┘
-                              │  POST /api/<Method>  +  /ws events
-            ┌──────────────────────────────────────────────┐
-  Go core  ─┤  Iris HTTP/WS server  ──▶  app               │
- aria-server│  Spirc command channel  ◀── FFI ──▶  Web API │
-            └──────────────────────────────────────────────┘
-                              │                       │
-            ┌─────────────────────────────────┐  ┌────────┐
-            │  librespot 0.8 (Rust, in-proc)  │  │  HTTPS │
-            └─────────────────────────────────┘  └────────┘
+             ┌──────────────────────────────────────────────┐
+ Electron   ─┤  React UI (Chromium renderer)                │
+  shell       └──────────────────────────────────────────────┘
+                               │  POST /api/<Method>  +  /ws events
+             ┌──────────────────────────────────────────────┐
+  Go core   ─┤  Iris HTTP/WS server  ──▶  app               │
+ aria-server  │  Spirc command channel  ◀── FFI ──▶  Web API │
+             └──────────────────────────────────────────────┘
+                               │                       │
+             ┌─────────────────────────────────┐  ┌────────┐
+             │  librespot 0.8 (Rust, in-proc)  │  │  HTTPS │
+             └─────────────────────────────────┘  └────────┘
 ```
 
-The Electron `main` process spawns `aria-server` as a sidecar, waits for
-`/health`, then loads the server-hosted UI in a `BrowserWindow`. On Linux this
-moved the webview off WebKitGTK (capped at ~60fps on the test panel) onto
-Chromium, which hits the display's full refresh rate. Windows already used a
-Chromium WebView and macOS WKWebView is fine; the single Electron shell now
-covers all three.
+The Electron `main` process spawns `aria-server` as a sidecar, waits for `/health`, then loads the server-hosted UI in a `BrowserWindow`. On Linux this moved the webview off WebKitGTK (capped at ~60fps on the test panel) onto Chromium, which hits the display's full refresh rate.
 
-The active-device gate (`app.localActive`) decides which path a given action takes — local Spirc when aria.fm owns playback, Web API when a phone or another desktop client does.
+A held-open stdin pipe acts as a watchdog — when the Electron shell dies, the pipe closes and the Go server exits. An orphan-reclaim mechanism on the next launch kills any stale `aria-server` still bound to port 34115.
+
+The active-device gate decides which path a given action takes — local Spirc when aria.fm owns playback, Web API when a phone or another desktop client does.
 
 ## Stack
 
-| Layer        | Tech                                                              |
-|--------------|-------------------------------------------------------------------|
-| Audio        | librespot 0.8, oto/v3, purego (cgo-free FFI)                      |
-| Core         | Go 1.26, Iris HTTP/WS server (`cmd/aria-server`)                  |
-| Shell        | Electron (Chromium), electron-builder                             |
-| Frontend     | React 19, TypeScript (tsgo / TS 7), Tailwind 4, Vite 8, Bun       |
-| System bus   | godbus/dbus/v5 (MPRIS — Linux)                                    |
-| Build        | `electron npm start` for dev, `scripts/package-electron.sh` for release; the frontend is `go:embed`'d into the sidecar and the librespot-ffi cdylib is fetched prebuilt from [its own repo](https://gitlab.com/cmdly/librespot-ffi) |
+| Layer        | Tech                                                                  |
+|--------------|-----------------------------------------------------------------------|
+| Audio        | librespot 0.8, oto/v3, purego (cgo-free FFI)                         |
+| Core         | Go 1.26, Iris v12 HTTP/WS server (`cmd/aria-server`)                 |
+| Shell        | Electron 42, electron-builder 26                                      |
+| Frontend     | React 19, TypeScript 7, Tailwind 4, Vite 8, Bun                      |
+| System bus   | godbus/dbus/v5 (MPRIS — Linux), purego/objc (macOS Now Playing)      |
+| SQLite       | modernc.org/sqlite (pure-Go, no cgo)                                  |
+| Secrets      | zalando/go-keyring (OS keyring — macOS Keychain, Linux secret-service, Windows Credential Manager) |
+| Build        | `task dev` for dev, `task build` for release; frontend is `go:embed`'d into the sidecar |
 
 ## Install
 
-A Premium Spotify account is required (librespot's playback path needs it).
+A **Premium Spotify account** is required (librespot's playback path needs it). A Spotify Free account will be blocked after sign-in with a clear message.
 
-**Arch Linux** — install from the AUR; pacman handles updates (the
-in-app updater stays out of the way on managed installs):
+### Arch Linux (AUR)
+
+The AUR package handles updates through pacman (the in-app updater stays out of the way on managed installs).
+
+**If you already have an AUR helper:**
 
 ```bash
-yay -S aria-fm-bin      # or paru -S aria-fm-bin
+yay -S aria-fm-bin
+# or
+paru -S aria-fm-bin
 ```
 
-**Other Linux** — grab the latest build from the
-[releases page](https://gitlab.com/cmdly/aria.fm/-/releases): either the
-self-contained `.AppImage`, or the tarball (the Electron app dir with the
-`aria-server` sidecar bundled under `resources/`).
+**If you don't have yay or paru installed:**
+
+First install an AUR helper:
 
 ```bash
-# AppImage
-chmod +x aria.fm-*.AppImage && ./aria.fm-*.AppImage
+# Install yay:
+sudo pacman -S --needed git base-devel
+git clone https://aur.archlinux.org/yay.git
+cd yay
+makepkg -si
+cd .. && rm -rf yay
 
-# or the tarball
+# Then install aria.fm:
+yay -S aria-fm-bin
+```
+
+Or install manually:
+
+```bash
+git clone https://aur.archlinux.org/aria-fm-bin.git
+cd aria-fm-bin
+makepkg -si
+cd .. && rm -rf aria-fm-bin
+```
+
+After install, launch from your application menu or run `aria-fm` in a terminal.
+
+### Other Linux (AppImage / tarball)
+
+Grab the latest build from the [releases page](https://gitlab.com/cmdly/aria.fm/-/releases). Two formats available:
+
+**AppImage** (self-contained, recommended):
+
+```bash
+chmod +x aria.fm-*.AppImage
+./aria.fm-*.AppImage
+```
+
+AppImages are portable — keep them anywhere, move them between machines. To integrate into your launcher, use [AppImageLauncher](https://github.com/TheAssassin/AppImageLauncher).
+
+**Tarball** (the Electron app dir with the `aria-server` sidecar bundled under `resources/`):
+
+```bash
 tar xzf aria-fm-*-linux-x86_64.tar.gz
-cd aria-fm-*-linux-x86_64 && ./aria-shell
+cd aria-fm-*-linux-x86_64
+./aria-shell
 ```
 
-**Windows** — download `aria-fm-setup-v<version>.exe` from the
-[releases page](https://gitlab.com/cmdly/aria.fm/-/releases) and run it
-(assisted installer, per-machine, choosable install directory). The installer
-is unsigned, so SmartScreen shows an unknown-publisher warning on first run —
-use "More info → Run anyway".
+The in-app updater handles subsequent releases for both formats (AppImage self-update is deferred — update manually by replacing the AppImage).
 
-**macOS (beta)** — download a `.dmg` from the
-[releases page](https://gitlab.com/cmdly/aria.fm/-/releases): the
-`mac-universal` build runs native on both Apple Silicon and Intel, or grab
-`mac-arm64` for a smaller Apple-Silicon-only download. Mount it and drag
-aria.fm to Applications. It is unsigned, so on first launch macOS will block
-it — go to System Settings → Privacy & Security and choose "Open Anyway"
-(Sequoia removed the old right-click→Open bypass).
+### Windows (installer)
 
-## Build
+Download `aria-fm-setup-v<version>.exe` from the [releases page](https://gitlab.com/cmdly/aria.fm/-/releases) and run it. This is an assisted per-machine NSIS installer — you can choose the install directory. The installer is unsigned, so SmartScreen shows an unknown-publisher warning on first run:
 
-Premium Spotify account required (librespot's playback path needs it).
+1. Click **"More info"**
+2. Click **"Run anyway"**
+3. Follow the installer prompts
+
+After install, launch from the Start Menu. The in-app self-updater handles subsequent releases by downloading the new installer and launching it (UAC-elevated, reinstalls in place).
+
+### macOS (DMG)
+
+Download a `.dmg` from the [releases page](https://gitlab.com/cmdly/aria.fm/-/releases):
+
+- **`mac-universal`** — runs natively on both Apple Silicon and Intel
+- **`mac-arm64`** — smaller download, Apple Silicon only
+
+Mount the DMG and drag aria.fm to Applications.
+
+The app is unsigned, so macOS will block it on first launch:
+
+**Sequoia (15.x):** System Settings → Privacy & Security → scroll down to the "Security" section → click "Open Anyway" next to aria.fm → click "Open" in the confirmation dialog.
+
+**Older macOS:** Right-click aria.fm in Finder → click Open → click "Open" in the dialog. This only needs to be done once.
+
+## Quick Start (Development)
+
+### Prerequisites (macOS)
 
 ```bash
-# librespot-ffi cdylib — fetched prebuilt (pinned in librespot-ffi.version)
-# from gitlab.com/cmdly/librespot-ffi. The build/test tasks do this for you;
-# run it standalone for a bare `go build`:
-scripts/fetch-librespot-ffi.sh
+# Install Homebrew (if you don't have it):
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 
-# Frontend deps
-cd frontend && bun install && cd ..
+# Install Go 1.26+:
+brew install go
 
-# Dev — build the frontend + server, then launch the Electron shell, which
-# spawns aria-server as a sidecar and loads the server-hosted UI.
-(cd frontend && bun run build)
-go build -o build/bin/aria-server ./cmd/aria-server
-cd electron && npm install && npm start
+# Install Node.js 20+ (for the Electron shell):
+brew install node
 
-# Release build — production sidecar (cdylib + frontend embedded) packaged
-# into an Electron app via electron-builder → AppImage + tarball.
-scripts/package-electron.sh            # linux (default); also: mac | win
+# Install Bun (JavaScript runtime + package manager):
+curl -fsSL https://bun.sh/install | bash
+
+# Install Task (task runner — like Make but better):
+brew install go-task
+
+# Verify everything installed:
+go version    # need go1.26+
+node --version  # need v20+
+bun --version
+task --version
 ```
 
-A dev `go build` of `aria-server` serves `frontend/dist` from disk (rebuild
-the frontend and restart to pick up changes). A `-tags production` build
-instead `go:embed`s the frontend into the binary, so a release sidecar is a
-single self-contained file; the librespot cdylib is likewise embedded and
-extracted to the cache dir + dlopen'd at launch (an optional dev-tree copy is
-preferred when present, for local FFI iteration).
+> **Apple Silicon (M1/M2/M3/M4):** everything above runs natively (arm64). No Rosetta needed.
 
-The cdylib itself lives in its own repo,
-[gitlab.com/cmdly/librespot-ffi](https://gitlab.com/cmdly/librespot-ffi),
-which builds it once per release and publishes `liblibrespot_ffi.so` and
-`librespot_ffi.dll`; aria.fm fetches the version pinned in
-`librespot-ffi.version` rather than recompiling the Rust crate in every
-build/pipeline. To iterate on the FFI locally, point the fetch at a local
-build: `LIBRESPOT_FFI_LIB=/path/to/artifact scripts/fetch-librespot-ffi.sh
-[linux|windows]`.
+**Other platforms:**
 
-Because `go:embed` resolves at compile time, a linux `go build` needs
-`internal/librespot/embedded/librespot_ffi.so` in place first — the
-Taskfile build and test tasks fetch it automatically; for a bare
-`go build`, run `scripts/fetch-librespot-ffi.sh` once. A self-contained
-binary is also what makes the GitLab-releases self-updater
-straightforward: one file to replace, and the new binary carries its own
-cdylib instead of overwriting a `.so` that's already mapped into the
-running process.
+- **Linux:** install Go, Bun, Node.js, Task via your package manager, plus `libpulse-dev` (Debian) / `pulseaudio-libs-devel` (Fedora) / `pulseaudio` (Arch).
+- **Windows:** install Go, Node.js, Bun, and Task from their respective installers. Then install the C toolchain: `winget install Microsoft.VisualStudio.2022.BuildTools --force` (or install Visual Studio with "Desktop development with C++").
 
-## Status
+### One-command dev
 
-**v0.6.4 — current release (Linux + Windows, macOS beta).** Install from
-the AUR (`aria-fm-bin`), the AppImage, the release tarball, the Windows
-installer, or an unsigned mac dmg (universal or arm64); see
-[Install](#install). Since 0.3.0 the app runs on an Electron/Chromium shell —
-moved off WebKitGTK (capped at ~60fps on the test panel) — driving the same
-UI over a local Go HTTP/WS server and hitting the display's full refresh
-rate. 0.5.2 brought Windows: the librespot cdylib loads through a hardened
-`LoadLibraryEx` path, audio runs on WASAPI via oto, and credentials land in
-Windows Credential Manager. macOS graduated to a shipped build in 0.5.7 and
-to universal (Apple Silicon + Intel) dmgs in 0.6.0. 0.6.4 adds radio
-stations. Packaging is electron-builder (AppImage + AUR tarball on Linux,
-NSIS on Windows, dmg on macOS).
+```bash
+task dev
+```
 
-The feature baseline:
+This runs: `frontend:build` → `librespot:stage` → `go build` → `electron npm start`. The Go server starts on `127.0.0.1:34115` and the Electron window opens once `/health` responds.
 
-- Library with Songs / Albums / Artists / Playlists tabs, plus Search, Album, Artist, and Playlist pages with stack-style navigation
-- Command palette (Ctrl/⌘+K) — search-and-act from any view: play a track in place, jump to an album/artist, or fire app commands (navigate, play/pause, shuffle, preferences) without leaving the screen
-- Pause / Resume / Seek / Next / Previous / Shuffle / Repeat / Volume — FFI-first
-- Right-click context menus across every surface (tracks, album / artist / playlist heroes + tiles, now-playing): Save / Follow toggles, Add to queue, Add to playlist (+ new playlist), Go to artist · album, Copy link
-- Playlist edit details / delete / add-to-playlist for owned playlists
-- Radio: Start radio / Go to radio on any track, album, artist, or playlist — endless autoplay stations with a live-queue browse page and a now-playing RADIO badge that links to it
-- Like toggle on the now-playing bar and track rows; Shuffle button on the Library page
-- Now-playing track title links into its album and scrolls to the track
-- Synced lyrics overlay with auto-scroll
-- Artist pages show monthly-listener counts (Pathfinder via the librespot client-token)
-- Linux MPRIS integration (media keys, lockscreen, KDE/GNOME volume); macOS Now Playing widget + media keys (MPNowPlayingInfoCenter / MPRemoteCommandCenter)
-- Offline cache with configurable cap; Preferences with Account + About (Windows self-updates by fetching and launching the release installer; package-manager installs update through pacman/etc; AppImage self-update is still deferred)
-- Session bring-up + auto-reconnect, with silent retry on transient Spotify 5xx
+First run takes a while (downloading dependencies); subsequent runs are fast.
 
-**Since v0.1.0:**
+### Step-by-step dev
 
-- **0.2.0** — backend-owned paging (full album / playlist / saved-album / followed-artist / playlist loaders with bounded concurrency + `singleflight` dedup), a Go image proxy with an SSRF allowlist, and a frontend render-storm pass (`React.memo`, off-screen `content-visibility`, shared IntersectionObserver)
-- **0.2.1** — UI polish + scroll performance (GPU-layer promotion, list windowing)
-- **0.2.2** — monthly-listener counts on artist pages
-- **0.2.3** — auth refresh resilience (retry transient token-endpoint 5xx / 429; clean re-auth instead of a reconnect loop when a refresh token is revoked) and library load recovery (a failed cold-start fetch retries on session connect instead of stranding on an empty state)
-- **0.2.4** — local SQLite data layer + WebKitGTK/Hyprland render fixes; AUR packaging bump
-- **0.3.0** — Wails → Electron/Chromium shell on Linux for >60fps (Go core served over a local HTTP/WS server, frontend embedded in the sidecar); electron-builder packaging (AppImage + AUR tarball)
-- **0.3.1** — command palette (Ctrl/⌘+K via cmdk); drop Spotify's null search entries; fix an ArtistPage hook-order crash on cold navigation
-- **0.3.2** — ambient album-art gradient backdrop (palette-reactive OGL shader on detail / now-playing surfaces); autofocus the search input on Search-tab entry; eliminate layout shift on scroll & page transitions
-- **0.4.0** — platform modernization + full de-Wails: removed the legacy Wails framework (aria-server no longer link-depends on Wails cgo; dropped the gtk4/webkitgtk/libsoup build deps), refreshed the toolchain (Electron 33→42, React 18→19, Vite 6→8/Rolldown, electron-builder 25→26, lucide 0→1, go-keyring/purego), clearing all known npm advisories
-- **0.5.0** — identity + discovery: bundled "Standby" typography (Creato Display app-wide, Louis George Café wordmark with rose `.fm`); "Fans also like" related-artists on artist pages (rides the existing pathfinder overview request — zero extra network, SQLite-cached warm loads); solid transport icons with springy hover scale (transport / hearts / slider thumbs, one shared curve, reduced-motion aware); quiet volume slider; instant now-playing metadata after skip (reconcile poll burst); library Shuffle opens on a random track; lyrics auto-scroll rides the same 900ms curve as the line fades
-- **0.5.1** — artist/album page legibility + control affordances: gradient scrim under the hero (mood at the top, solid page background by the track list) with soft-halo header text shadows; track lists on frosted panels whose blur rides the page transition (in-panel hero copy, not `backdrop-filter` — that pops in late inside animating cards); now-playing rows signal with an animated equalizer glyph (static when paused, reduced-motion aware), a leading accent bar, semibold title, and an accent-tinted background; favorite hearts always visible (shape carries state); "Show all N" is a real outline button; seek/volume sliders get 24px hit targets and an always-visible volume thumb; toned-down shader mood lighting
-- **0.5.2** — Windows support: the librespot cdylib loads via `LoadLibraryEx` behind build tags (dependent DLLs never resolve from CWD/PATH; exe-adjacent `librespot_ffi.dll`, published by librespot-ffi v0.1.1's new cross-build CI); MPRIS build-tagged to linux with a no-op stub elsewhere; windows-safe updater binary swap (rename-aside with rollback) and settings saves (retry against AV sharing violations); WASAPI startup no longer blocks the server; assisted per-machine NSIS installer with the sidecar spawned console-less and shut down via `taskkill /T`; new "a." monogram icon set (ico/png/icns from one plate SVG) shared with the aria.fm site favicon
-- **0.5.3** — Windows self-update: About no longer misreads Program Files as a package-manager install; the updater matches the `aria-setup-*.exe` release asset and launches it via ShellExecute (UAC-elevated, closes the running app, reinstalls in place), with Store-managed detection reserved for a future MSIX package; Linux desktop icon: the release tarball ships `aria.png` and the AUR package installs it to hicolor, so launchers stop showing a placeholder
-- **0.5.4** — silent-stop resilience: playback that stops out from under the app (rather than pausing) now freezes the now-playing bar as paused — metadata and progress stay, and play restarts the track in its original album/playlist context at the same position (the `/v1/me/player` context finally rides the DTO); full librespot player-event forwarding via librespot-ffi 0.1.2 with librespot's own logs on at info, so the next silent stop names its cause in the journal; windows sidecar logs to a size-rotated `%LOCALAPPDATA%\aria.fm\logs` file (they previously went nowhere); the Connect device, MPRIS identity, and in-app copy now read "aria.fm" instead of "Aria"
-- **0.5.5** — security hardening + verified updates: the self-updater verifies every downloaded artifact against an offline minisign key (public key published in-repo) and only accepts https download URLs pointing at the project's own release assets; the Electron shell fails closed unless it owns the sidecar on port 34115 — a port-squatter's page can never render in the trusted window — and takes a single-instance lock so a second launch focuses the first; the Go server rejects cross-origin requests to `/api` and `/ws`; the image proxy refuses host-less redirects and GraphQL vars are JSON-encoded rather than string-built; playlist descriptions decode entities via `DOMParser` instead of `innerHTML`; an auth refresh race that could revoke the grant is fixed; liked-songs stops duplicating rows on scroll; release artifacts renamed `aria-*` → `aria-fm-*`; TypeScript 7.0 + dep bumps. The tag was re-cut in place: the first 0.5.5 build shipped without `shell-guard.js` in the asar and hung before opening a window (AUR `0.5.5-2`)
-- **0.5.6** — supply-chain + startup hardening, and an instant hero: the librespot loader no longer walks the filesystem for a sibling dev checkout — it loads only the pinned embedded cdylib (or an explicit `ARIA_LIBRESPOT_FFI` override), after a stale AVX-512 dev build silently shadowed the shipped lib and SIGILL'd startup on a non-AVX-512 CPU; that incident also bought three ISA gates (librespot-ffi pins a baseline rustup toolchain and refuses to publish artifacts with AVX-512 instructions, and aria's fetch script refuses to embed them) plus a packaged-asar completeness check in CI; main-process crashes now log to `logs/crash.log` and exit instead of hanging invisibly under Wayland; detail-page heroes paint an album-palette ambient gradient at +0ms (pre-warmed with the image prefetch) so the photo crossfades over a stable color floor instead of popping from dark
-- **0.5.7** — macOS beta (Intel): darwin graduates from override-only dev platform to a shipped build — the librespot dylib rides the same go:embed+extract path as linux (extraction by our own process carries no quarantine xattr, so dlopen never trips Gatekeeper library validation), audio runs on CoreAudio via oto, credentials land in the macOS Keychain, and the shell gets a real mac app menu (About panel says Cmdly/MIT/aria.fm, Cmd-Q and clipboard accelerators work), traffic-light headroom above the wordmark, and dock-reopen that reconnects to the live sidecar instead of a dead window; mpris is honestly stubbed on darwin (no session D-Bus) pending `MPNowPlayingInfoCenter`; CI now cross-compile-gates darwin amd64+arm64 (and cargo-checks both apple targets in librespot-ffi) on every push, and a scripted VM smoke gate (`scripts/vm-mac-test.sh`) covers loader/FFI/boot/audio/packaging per release; the dmg is unsigned (Settings → Privacy & Security → "Open Anyway") and x86_64 — native on Intel, Rosetta 2 on Apple Silicon, arm64-native deferred until real-hardware validation; also: right-clicking the playback-bar title tracks the context menu correctly, and the dev sidecar spawns from the repo root
-- **0.5.8** — desktop launch + multi-device fixes: AppImages now ship electron-builder's modern fuse3 runtime (`toolsets.appimage`), so they launch on distros that carry only libfuse3 — Arch/CachyOS ship no libfuse2, and the old AppImageKit runtime couldn't mount itself, so nothing opened; the Electron shell reclaims an orphaned sidecar still holding port 34115 after an unclean exit (crash / OOM / SIGKILL) — it identifies the port's owner and kills it only when the executable is our own `aria-server` (safe under the single-instance lock), so a fresh sidecar binds instead of the app failing closed with "background service could not be started"; and two aria.fm installs on one Spotify account stop colliding onto a single Connect device — the device name is qualified with the machine's hostname (`aria.fm (hostname)`), since librespot derives the Connect id from the name, so each install shows and resolves as its own device (previously the second machine could latch onto the first's id and control it instead of playing locally); relatedly the now-playing bar surfaces only playback that is actually on this machine — a different active device (another aria.fm install, a phone) no longer advances a silent progress bar here
-- **0.6.0** — palette-first search + account gating: the command palette becomes the primary search-and-act surface, with a live "In your library" group and a fast library filter; a pre-flight account check turns a Spotify Free login into a clear block screen instead of a mid-session librespot crash; a sidecar stdin-EOF watchdog so `aria-server` exits with the shell that spawned it; macOS gains arm64 + universal dmgs, built first on hosted mac CI and then cross-compiled from Linux via osxcross
-- **0.6.1** — library-search fix: fold precomposed Latin letters so an accented title matches an unaccented query and vice-versa
-- **0.6.2** — hotkey-hint fix (ignore the Super modifier while a hint-hold is active) plus a first pass of perf quick wins
-- **0.6.3** — wire the album-card context menu on the artist page (right-clicking those cards did nothing before)
-- **0.6.4** — radio + macOS Now Playing: Start radio / Go to radio on any track, album, artist, or playlist. Stations resolve through Spotify's autoplay engine via a new `lrs_get_autoplay_context` in librespot-ffi 0.1.3 — a station's tracks are generated on demand rather than stored as a playlist, so the typed autoplay call is the only way to reach them — then play endlessly, topping the queue up as it drains with cross-page de-duplication. Go to radio opens the station as a browse page seeded with the entity's artwork; the Play button follows the order shown; viewing the station that's playing shows its live queue with the current track highlighted, and a now-playing RADIO badge links back to it. A track with no station of its own falls back to its primary artist's radio. macOS also gains a real Now Playing widget and media-key controls (`MPNowPlayingInfoCenter` / `MPRemoteCommandCenter`), a BackBar that stays clickable inside the titlebar drag strip, and a re-encoded app icon that renders above 128px
+```bash
+# 1. Clone the repo (if you haven't already)
+git clone git@gitlab.com:cmdly/aria.fm.git
+cd aria.fm
 
-Deferred to post-v0: AppImage self-update (release-asset match + `$APPIMAGE` swap), macOS signing/notarization, Windows SMTC now-playing, show / episode detail pages.
+# 2. Fetch the prebuilt Rust FFI cdylib for macOS
+# (arm64 on Apple Silicon, x86_64 on Intel)
+scripts/fetch-librespot-ffi.sh darwin $(uname -m)
+
+# 3. Install and build the frontend
+cd frontend && bun install && bun run build && cd ..
+
+# 4. Build the Go server
+go build -o build/bin/aria-server ./cmd/aria-server
+
+# 5. Launch the Electron shell (it spawns the sidecar)
+cd electron && npm install && npm start
+```
+
+**Hot-reload during frontend work:** In dev mode (`aria-server` built without `-tags production`), the Go server serves `frontend/dist` from disk. Rebuild the frontend (`cd frontend && bun run build`) and refresh the Electron window (Cmd+R) to pick up changes — no Go recompile needed.
+
+**Running without Electron:** Start the server directly and open `http://127.0.0.1:34115` in a browser:
+
+```bash
+go build -o build/bin/aria-server ./cmd/aria-server
+./build/bin/aria-server
+```
+
+Then open Chrome/Safari to `http://127.0.0.1:34115`. The UI works in any browser, but window controls (minimize/maximize/close) and media keys won't be available — those come from the Electron shell.
+
+## Build for Distribution
+
+```bash
+# Build the production sidecar (assets + cdylib embedded):
+scripts/fetch-librespot-ffi.sh
+cd frontend && bun install && bun run build && cd ..
+task linux:build        # or darwin:build, windows:build
+
+# Package into platform installer:
+cd electron && npm run dist[:linux|mac|win]
+```
+
+A `-tags production` build `go:embed`s the frontend into the binary, producing a single self-contained sidecar. The librespot cdylib is likewise embedded and extracted to the cache directory + dlopen'd at launch (an optional dev-tree copy is preferred when present, for local FFI iteration).
+
+The cdylib lives in its own repo — [gitlab.com/cmdly/librespot-ffi](https://gitlab.com/cmdly/librespot-ffi) — which builds it once per release and publishes `liblibrespot_ffi.so`, `librespot_ffi.dll`, and `.dylib` variants. aria.fm fetches the version pinned in `librespot-ffi.version` rather than recompiling the Rust crate in every build. To iterate on the FFI locally, point the fetch at a local build:
+
+```bash
+LIBRESPOT_FFI_LIB=/path/to/artifact scripts/fetch-librespot-ffi.sh [linux|darwin|windows]
+```
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---------|-------------|-----|
+| "Background service could not be started" | Port 34115 is in use (stale sidecar from a previous crash) | Kill the process on port 34115: `lsof -ti:34115 \| xargs kill -9`. On macOS: `kill -9 $(lsof -ti:34115)`. On Windows: `netstat -ano \| findstr :34115` then `taskkill /F /PID <pid>`. |
+| App window opens but shows a blank white screen | Frontend hasn't built yet, or sidecar isn't serving | Check terminal output. Run `cd frontend && bun run build` if in dev mode. Check `http://127.0.0.1:34115/health` in a browser returns `{"ok":true}`. |
+| "librespot failed to initialize" / play/pause does nothing | Missing or incompatible cdylib | Run `scripts/fetch-librespot-ffi.sh` to fetch the correct build for your platform. On macOS use `TARGET=darwin`. |
+| No audio output / "audio device unavailable" | PulseAudio/WASAPI/CoreAudio issue | On Linux: `pactl info` to check PulseAudio is running. Restart: `pulseaudio -k && pulseaudio --start`. |
+| Sign-in opens a browser tab that goes nowhere | Port 8888 is in use (the OAuth callback server) | Check `http://127.0.0.1:8888/callback` isn't conflicting. Kill the process: `lsof -ti:8888 \| xargs kill`. |
+| App says "Premium required" but I have Premium | Account check failed on startup | Use Preferences → Account → "Reconnect" to re-trigger the check. |
+| "This account is not registered" | Spotify Free account | aria.fm requires a Premium subscription for librespot playback. |
+| Mac DMG says "aria.fm is damaged and can't be opened" | Gatekeeper (unsigned app) | System Settings → Privacy & Security → "Open Anyway". See [macOS install](#macos-dmg). |
+| Can't build: `go:embed` fails because file not found | cdylib not fetched into embed directory | Run `scripts/fetch-librespot-ffi.sh [linux\|darwin\|windows]`. |
+| Windows: SmartScreen blocks the installer | Unsigned binary | Click "More info" → "Run anyway". See [Windows install](#windows-installer). |
+| Playback stutters / skips | Network latency or audio buffer underrun | Try a wired connection. Check Preferences → Cache → audio cache size. Reduce the "Audio cache limit" if set very high or low. |
+| Liked Songs shows no tracks after sign-in | Library fetch started before the session was ready | Use the menu or Preferences → Account → "Reconnect". The next session connect retriggers the library load. |
 
 ## Privacy
 
-This program does not collect, store, or transmit any personal information
-from users of aria.fm, and sends no telemetry to the project. Spotify
-authentication tokens are stored locally on the user's own machine. Full
-policy at [aria.fm/privacy](https://aria.fm/privacy.html).
+This program does not collect, store, or transmit any personal information from users of aria.fm, and sends no telemetry to the project. Spotify authentication tokens are stored locally on the user's own machine (OS keyring). Full policy at [aria.fm/privacy](https://aria.fm/privacy.html).
 
-Release binaries carry no OS-level code signature (no Authenticode/notarization),
-so verify downloads come from the
-[releases page](https://gitlab.com/cmdly/aria.fm/-/releases). In-app
-self-updates are verified before launch against a
-[minisign](https://jedisct1.github.io/minisign/) key embedded in the app; the
-signing key is held offline by the maintainer and never enters CI.
+Release binaries carry no OS-level code signature (no Authenticode/notarization), so always verify downloads come from the [releases page](https://gitlab.com/cmdly/aria.fm/-/releases). In-app self-updates are verified before launch against a [minisign](https://jedisct1.github.io/minisign/) key embedded in the app; the signing key is held offline by the maintainer and never enters CI.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for the full release history since v0.1.0. Notable milestones:
+
+| Version | Highlights |
+|---------|-----------|
+| **v0.6.4** | Radio stations, macOS Now Playing + media keys |
+| **v0.5.7** | macOS beta (Intel + arm64), universal DMGs |
+| **v0.5.2** | Windows support (NSIS installer, WASAPI) |
+| **v0.4.0** | Wails removal, Electron 42, React 19, Vite 8 |
+| **v0.3.0** | Wails → Electron/Chromium shell (>60fps, AppImage) |
+| **v0.1.0** | Initial release |
 
 ## License
 

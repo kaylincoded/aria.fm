@@ -1,8 +1,13 @@
 version: "3"
 
 tasks:
+  default:
+    desc: Alias for dev
+    cmds:
+      - task: dev
+
   dev:
-    desc: Run in development mode (disk-served frontend + Electron shell)
+    desc: Run in dev mode for current OS (frontend build → Go build → Electron start)
     cmds:
       - task: frontend:build
       # Stage the host-OS artifact: loader_linux.go/loader_darwin.go go:embed
@@ -18,31 +23,57 @@ tasks:
     cmds:
       - task: "{{OS}}:build"
 
+  dist:
+    desc: Build production binary + package installer for current OS
+    cmds:
+      - task: "{{OS}}:dist"
+
   librespot:stage:
     desc: Fetch the pinned librespot-ffi cdylib (linux/darwin embed dir, or windows dll)
     cmds:
       # bash-prefixed so go-task can run the script on Windows hosts too
       # (CreateProcess cannot launch shebang files; needs Git Bash) —
       # bead aria.fm-hj7
-      - bash scripts/fetch-librespot-ffi.sh {{.TARGET | default "linux"}}
+      - bash scripts/fetch-librespot-ffi.sh {{.TARGET | default "linux"}}{{if eq .TARGET "darwin"}} $(uname -m){{end}}
 
   linux:build:
-    desc: Build for Linux
+    desc: Build production server binary for Linux
     cmds:
       - task: frontend:build
       - task: librespot:stage
       - GOOS=linux go build -tags production -ldflags="-s -w" -o build/bin/aria-server ./cmd/aria-server
 
+  linux:dist:
+    desc: Build production binary + package Linux AppImage/tarball
+    cmds:
+      - task: linux:build
+      - cd electron && npm run dist:linux
+
+  darwin:dev:
+    desc: Run in dev mode on macOS (disk-served frontend + Electron shell)
+    cmds:
+      - task: frontend:build
+      - task: librespot:stage
+        vars: { TARGET: darwin }
+      - go build -o build/bin/aria-server ./cmd/aria-server
+      - cd electron && npm start
+
   darwin:build:
-    desc: Build for macOS
+    desc: Build production server binary for macOS
     cmds:
       - task: frontend:build
       - task: librespot:stage
         vars: { TARGET: darwin }
       - GOOS=darwin go build -tags production -ldflags="-s -w" -o build/bin/aria-server ./cmd/aria-server
 
+  darwin:dist:
+    desc: Build production binary + package macOS DMG
+    cmds:
+      - task: darwin:build
+      - cd electron && npm run dist:mac
+
   windows:build:
-    desc: Build for Windows
+    desc: Build production server binary for Windows
     cmds:
       - task: frontend:build
       - task: librespot:stage
@@ -51,6 +82,12 @@ tasks:
       # spawn the sidecar without Windows popping a console window.
       - GOOS=windows go build -tags production -ldflags="-s -w -H windowsgui" -o build/bin/aria-server.exe ./cmd/aria-server
       - cp internal/librespot/embedded/librespot_ffi.dll build/bin/librespot_ffi.dll
+
+  windows:dist:
+    desc: Build production binary + package Windows NSIS installer
+    cmds:
+      - task: windows:build
+      - cd electron && npm run dist:win
 
   test:
     desc: Run Go tests

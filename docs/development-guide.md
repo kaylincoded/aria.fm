@@ -1,13 +1,13 @@
 # Development Guide — aria.fm
 
-**Generated:** 2026-05-26
+**Updated:** 2026-07-21
 
 ## Prerequisites
 
 - **Go** 1.26.3+
-- **Bun** — frontend package manager / dev server (`frontend/`)
+- **Bun** — frontend package manager / build tool (`frontend/`)
 - **Node/npm** — Electron shell (`electron/`)
-- **PulseAudio** (or PipeWire-pulse) for audio output
+- **PulseAudio** (or PipeWire-pulse) on Linux for audio output
 - A Spotify **Premium** account (Connect/playback requires Premium)
 
 ## First-time setup
@@ -29,19 +29,39 @@ cd electron && npm install && cd ..
 
 ```bash
 task dev          # frontend build + dev go build + Electron shell (spawns aria-server sidecar)
-# or, frontend only:
-task frontend:dev # bun run dev
+# or, manually:
+# scripts/fetch-librespot-ffi.sh
+# cd frontend && bun install && bun run build && cd ..
+# go build -o build/bin/aria-server ./cmd/aria-server
+# cd electron && npm start
 
 # A dev (non -tags production) aria-server serves frontend/dist from disk —
 # rebuild the frontend and restart the app to pick up UI changes.
 ```
 
+For frontend-only work, the Vite dev server runs on port 9246:
+
+```bash
+task frontend:dev     # bun run dev (in frontend/)
+```
+
 ## Build (production)
 
 ```bash
-task build        # current OS; dispatches to {OS}:build
-# linux:build = frontend:build → librespot:stage → go build -tags production -ldflags="-s -w" -o build/bin/aria-server ./cmd/aria-server
+task build             # current OS; dispatches to {OS}:build
+# linux:build = frontend:build → librespot:stage → go build -tags production ...
+# darwin:build, windows:build work similarly
 ```
+
+A `-tags production` build `go:embed`s the frontend into the binary, producing a single self-contained sidecar. The librespot cdylib is similarly embedded and extracted at runtime.
+
+## Package
+
+```bash
+cd electron && npm run dist[:linux|mac|win]
+```
+
+Uses electron-builder 26. Produces AppImage + tarball (Linux), DMG (macOS), NSIS installer (Windows).
 
 ## Test & lint
 
@@ -51,19 +71,11 @@ task lint          # golangci-lint run ./...
 task frontend:lint # bun run lint
 ```
 
-Manual smoke binaries (run directly):
-
-```bash
-go run ./cmd/audio-smoke       # oto output sanity
-go run ./cmd/auth-smoke        # OAuth PKCE flow
-go run ./cmd/librespot-smoke   # FFI session bring-up
-go run ./cmd/webapi-smoke      # Spotify Web API calls
-```
-
 ## Project conventions
 
-- **Type boundary is hand-mirrored.** Any change to a DTO in `pkg/types/spotify.go` must be reflected by hand in `frontend/src/types/spotify.ts`. Nothing relies on reflection/codegen.
-- **Frontend-callable methods** live on `app.App` (`app/app.go`) and are invoked via `Call.ByName("aria.fm/app.App.Method", …)`; the wrappers are in `frontend/src/lib/backend.ts`.
+- **Type boundary is hand-mirrored.** Any change to a DTO in `pkg/types/spotify.go` must be reflected by hand in `frontend/src/types/spotify.ts`. Nothing relies on reflection or codegen.
+- **Frontend-callable methods** live on `app.App` (`app/app.go`) and are invoked via `POST /api/<MethodName>` with JSON positional args. The typed wrappers are in `frontend/src/lib/backend.ts` and route through `frontend/src/lib/rpc.ts`.
+- **Events** stream from the Go server to the frontend over a WebSocket at `/ws`. The frontend subscribes via `frontend/src/lib/wsEvents.ts` (topic-based pub/sub).
 - **FFI callbacks must return fast** — they run on Rust threads. Hand heavy work to goroutines.
 - **Subsystems may be nil** (`librespot`, `audio`) — always guard before use.
 - **Task tracking** uses `bd` (beads), not markdown TODOs (see `AGENTS.md`).
@@ -73,11 +85,13 @@ go run ./cmd/webapi-smoke      # Spotify Web API calls
 | Task | Where |
 |------|-------|
 | Add a Web API endpoint | `internal/webapi/client.go` + expose on `app/app.go` + wrapper in `frontend/src/lib/backend.ts` |
-| Add a transport command | `internal/librespot/session.go` (FFI) + `librespot-ffi/src/lib.rs` (Rust) + `app/app.go` |
+| Add a transport command | `internal/librespot/session.go` (FFI) + upstream `librespot-ffi` crate (Rust) + `app/app.go` |
 | Change a DTO | `pkg/types/spotify.go` **and** `frontend/src/types/spotify.ts` |
-| Adjust audio behavior | `internal/audio/player.go` + `librespot-ffi/src/callback_sink.rs` |
+| Adjust audio behavior | `internal/audio/player.go` |
+| Add a UI page | New file in `frontend/src/pages/` + register route in `frontend/src/lib/nav.tsx` |
+| Add a UI component | New file in `frontend/src/components/` |
 | Tune playback poll cadence | `app/app.go` `emitLoop` ticker |
 
 ## Performance work
 
-See [performance-analysis.md](./performance-analysis.md) for ranked, code-level opportunities. Before acting on any item, capture a baseline (Go `pprof` for backend/audio paths; React Profiler for page-load render storms) — the rankings are structural, not measured.
+See [performance-analysis.md](./performance-analysis.md) for ranked, code-level opportunities and [perf-research-2026-07-13.md](./perf-research-2026-07-13.md) for the latest implementation plan. Before acting on any item, capture a baseline — the rankings are structural, not measured.

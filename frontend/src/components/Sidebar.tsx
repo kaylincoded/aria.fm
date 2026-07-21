@@ -1,4 +1,4 @@
-import { Library, ListMusic, LogIn, LogOut, Radio, Search, Settings } from "lucide-react";
+import { Activity, Library, ListMusic, LogIn, LogOut, Radio, Search, Settings } from "lucide-react";
 import { KeyCaps } from "./KeyCaps";
 import type { CacheStats, PrimaryRouteKind, SessionLifecycle } from "../types/ui";
 
@@ -90,6 +90,13 @@ export function Sidebar({
           disabled={!signedIn}
           onClick={onToggleQueue}
           trailing={<KeyCaps keys={["mod", "."]} />}
+        />
+        <div className="my-1 border-t border-border/30" />
+        <NavButton
+          icon={<Activity size={16} />}
+          label="Inspector"
+          active={primary === "inspector"}
+          onClick={() => onNavigate("inspector")}
         />
       </nav>
 
