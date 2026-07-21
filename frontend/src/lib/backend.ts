@@ -20,6 +20,7 @@ import type {
 } from "../types/spotify";
 import type {
   CacheStats,
+  DJHostList,
   DJShowList,
   DJStatus,
   HotkeyHintMode,
@@ -475,4 +476,12 @@ export async function FollowPlaylist(playlistId: string): Promise<void> {
 
 export async function UnfollowPlaylist(playlistId: string): Promise<void> {
   return rpc<void>("UnfollowPlaylist", [playlistId]);
+}
+
+export async function DJListHosts(): Promise<DJHostList> {
+  return rpc<DJHostList>("DJListHosts");
+}
+
+export async function DJSetHostTraits(payload: string): Promise<void> {
+  return rpc<void>("DJSetHostTraits", [payload]);
 }

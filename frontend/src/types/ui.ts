@@ -129,6 +129,20 @@ export interface DJShow {
   lore: string[];
 }
 
+// DJHost mirrors byodj host customization (byodj-7hf): traits select
+// which authored lines a host says — plus prefers, minus bans.
+export interface DJHost {
+  id: string;
+  name: string;
+  plus: string[];
+  minus: string[];
+}
+
+export interface DJHostList {
+  traits_vocab: string[];
+  hosts: DJHost[];
+}
+
 export interface DJShowList {
   active: string | null;
   shows: DJShow[];
