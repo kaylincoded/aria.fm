@@ -161,6 +161,9 @@ type App struct {
 	pendingVolume      int
 	volumePersistTimer *time.Timer
 
+	// Opt-in DJ companion daemon lifecycle (aria.fm-f76g). See dj.go.
+	dj djManager
+
 	mu           sync.RWMutex
 	lastState    *types.PlaybackState
 	lastTrackURI string
@@ -306,10 +309,19 @@ func (a *App) Startup() {
 	a.startMPRIS()
 	go a.emitLoop()
 	go a.autoCheckUpdates()
+	// DJ companion is opt-in; only reconcile when the user enabled it.
+	if a.settings != nil && a.settings.Get().DJ.Enabled {
+		go func() {
+			if err := a.startDJ(); err != nil {
+				log.Printf("aria: dj startup: %v", err)
+			}
+		}()
+	}
 }
 
 func (a *App) Shutdown() {
 	log.Println("aria shutting down")
+	a.stopDJ()
 	if a.mpris != nil {
 		_ = a.mpris.Close()
 	}

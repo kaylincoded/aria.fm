@@ -45,6 +45,23 @@ type Settings struct {
 	Audio  AudioSettings  `json:"audio"`
 	Update UpdateSettings `json:"update"`
 	UI     UISettings     `json:"ui"`
+	DJ     DJSettings     `json:"dj"`
+}
+
+// DJSettings holds the opt-in DJ companion preferences (aria.fm-f76g).
+//
+//   - Enabled: when true, Aria starts the byodj daemon alongside the
+//     session and stops it on shutdown. Off means zero byodj processes;
+//     the feature does not exist for the user.
+//   - Cadence: mic break every N tracks (byodj knob).
+//   - Voice: byodj voice preset id (byodj knob).
+//   - Command: how to launch the daemon. Split on spaces; first token is
+//     the binary. Default "byodj" (the uv tool install puts it on PATH).
+type DJSettings struct {
+	Enabled bool   `json:"enabled"`
+	Cadence int    `json:"cadence"`
+	Voice   string `json:"voice"`
+	Command string `json:"command"`
 }
 
 // UISettings holds interface preferences.
@@ -103,6 +120,12 @@ func Defaults() Settings {
 		},
 		UI: UISettings{
 			HotkeyHints: "hold",
+		},
+		DJ: DJSettings{
+			Enabled: false,
+			Cadence: 4,
+			Voice:   "af_heart",
+			Command: "byodj",
 		},
 	}
 }
@@ -198,6 +221,18 @@ func (s *Store) load() error {
 	// existed).
 	if next.Audio.VolumePercent == 0 && !hasJSONKey(data, "audio", "volume_percent") {
 		next.Audio.VolumePercent = DefaultVolumePercent
+	}
+	// dj.*: settings.json files predating the section decode to zero
+	// values that are never valid (cadence 0, empty voice/command) —
+	// enabled=false is the correct default either way.
+	if next.DJ.Cadence == 0 {
+		next.DJ.Cadence = Defaults().DJ.Cadence
+	}
+	if next.DJ.Voice == "" {
+		next.DJ.Voice = Defaults().DJ.Voice
+	}
+	if next.DJ.Command == "" {
+		next.DJ.Command = Defaults().DJ.Command
 	}
 	s.settings = next
 	return nil

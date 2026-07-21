@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   HardDrive,
   Music,
+  Radio,
   Settings as SettingsIcon,
   Sliders,
   User as UserIcon,
@@ -16,7 +17,7 @@ import { useTrackArt } from "../lib/imageCache";
 import { peekAccountProfile } from "../lib/userContext";
 import { isDarwinShell } from "../lib/platform";
 import type { AccountProfile } from "../types/spotify";
-import type { CacheStats, HotkeyHintMode, Settings, UpdateInfo } from "../types/ui";
+import type { CacheStats, DJStatus, HotkeyHintMode, Settings, UpdateInfo } from "../types/ui";
 import { EmptyState } from "./EmptyState";
 import { Toggle } from "./Toggle";
 import { useToast } from "./Toast";
@@ -24,7 +25,7 @@ import { useToast } from "./Toast";
 const REPO_URL = "https://gitlab.com/cmdly/aria.fm";
 const PRIVACY_URL = "https://aria.fm/privacy.html";
 
-type Tab = "general" | "playback" | "account" | "cache" | "about";
+type Tab = "general" | "playback" | "dj" | "account" | "cache" | "about";
 
 interface Props {
   open: boolean;
@@ -94,6 +95,7 @@ export function PreferencesModal({ open, onClose }: Props) {
           </div>
           <TabButton tab="general" current={tab} onClick={setTab} icon={<Sliders size={14} />} label="General" />
           <TabButton tab="playback" current={tab} onClick={setTab} icon={<Music size={14} />} label="Playback" />
+          <TabButton tab="dj" current={tab} onClick={setTab} icon={<Radio size={14} />} label="DJ" />
           <TabButton tab="account" current={tab} onClick={setTab} icon={<UserIcon size={14} />} label="Account" />
           <TabButton tab="cache" current={tab} onClick={setTab} icon={<HardDrive size={14} />} label="Cache" />
           <TabButton tab="about" current={tab} onClick={setTab} icon={<Info size={14} />} label="About" />
@@ -130,6 +132,9 @@ export function PreferencesModal({ open, onClose }: Props) {
             {tab === "general" && (
               <GeneralTab settings={settings} onChanged={setSettings} />
             )}
+            {tab === "dj" && (
+              <DJTab settings={settings} onChanged={setSettings} />
+            )}
             {tab === "account" && <AccountTab />}
             {tab === "about" && <AboutTab />}
             {tab === "playback" && (
@@ -158,6 +163,8 @@ function tabTitle(tab: Tab): string {
       return "General";
     case "playback":
       return "Playback";
+    case "dj":
+      return "DJ";
     case "account":
       return "Account";
     case "cache":
@@ -603,6 +610,167 @@ function GeneralTab({
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+// DJTab configures the opt-in DJ companion (aria.fm-f76g). The daemon is
+// byodj, a separate process aria starts/stops; disabled means it does not
+// run at all. Cadence/voice write through to byodj's own config.
+function DJTab({
+  settings,
+  onChanged,
+}: {
+  settings: Settings | null;
+  onChanged: (next: Settings) => void;
+}) {
+  const toast = useToast();
+  const [status, setStatus] = useState<DJStatus | null>(null);
+  const dj = settings?.dj ?? {
+    enabled: false,
+    cadence: 4,
+    voice: "af_heart",
+    command: "byodj",
+  };
+
+  const refreshStatus = () => {
+    backend.DJGetStatus().then(setStatus).catch(() => setStatus(null));
+  };
+  useEffect(refreshStatus, []);
+
+  const patch = (next: Partial<typeof dj>) => {
+    if (settings) onChanged({ ...settings, dj: { ...dj, ...next } });
+  };
+
+  const toggle = async () => {
+    if (!settings) return;
+    const next = !dj.enabled;
+    patch({ enabled: next });
+    try {
+      await backend.SetDJEnabled(next);
+    } catch (e) {
+      patch({ enabled: dj.enabled });
+      toast.push(formatError(e, "Couldn't start the DJ"));
+    }
+    refreshStatus();
+  };
+
+  const applyCadence = async (n: number) => {
+    if (!settings || n === dj.cadence) return;
+    patch({ cadence: n });
+    try {
+      await backend.SetDJCadence(n);
+    } catch (e) {
+      patch({ cadence: dj.cadence });
+      toast.push(formatError(e, "Couldn't save setting"));
+    }
+  };
+
+  const applyVoice = async (voice: string) => {
+    if (!settings || voice === dj.voice) return;
+    patch({ voice });
+    try {
+      await backend.SetDJVoice(voice);
+    } catch (e) {
+      patch({ voice: dj.voice });
+      toast.push(formatError(e, "Couldn't save setting"));
+    }
+  };
+
+  if (status && !status.installed) {
+    return (
+      <EmptyState
+        icon={<Radio size={32} strokeWidth={1.25} />}
+        title="byodj isn't installed"
+        hint={`The DJ is a separate companion. Install it, then reopen this tab. Looked for: ${status.command}`}
+      />
+    );
+  }
+
+  const CADENCES = [3, 4, 5, 6];
+  const VOICES: { id: string; label: string }[] = [
+    { id: "af_heart", label: "Heart" },
+    { id: "af_bella", label: "Bella" },
+  ];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col">
+          <span className="text-sm text-foreground/90">DJ</span>
+          <span className="text-xs text-muted-foreground/70">
+            A local radio host. Back-announces sets and rides song
+            transitions, timed around the vocals. Runs entirely on this
+            machine — nothing leaves it.
+          </span>
+        </div>
+        <div className="mt-0.5">
+          <Toggle checked={dj.enabled} onChange={() => toggle()} label="DJ" />
+        </div>
+      </div>
+
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col">
+          <span className="text-sm text-foreground/90">Mic breaks</span>
+          <span className="text-xs text-muted-foreground/70">
+            How many songs play between breaks.
+          </span>
+        </div>
+        <div
+          className="mt-0.5 flex flex-shrink-0 rounded-lg border border-border bg-background/60 p-0.5"
+          role="radiogroup"
+          aria-label="Mic break cadence"
+        >
+          {CADENCES.map((n) => (
+            <button
+              key={n}
+              role="radio"
+              aria-checked={dj.cadence === n}
+              onClick={() => applyCadence(n)}
+              className={`px-2.5 py-1 text-xs rounded-md transition whitespace-nowrap ${
+                dj.cadence === n
+                  ? "bg-secondary text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col">
+          <span className="text-sm text-foreground/90">Voice</span>
+        </div>
+        <div
+          className="mt-0.5 flex flex-shrink-0 rounded-lg border border-border bg-background/60 p-0.5"
+          role="radiogroup"
+          aria-label="DJ voice"
+        >
+          {VOICES.map(({ id, label }) => (
+            <button
+              key={id}
+              role="radio"
+              aria-checked={dj.voice === id}
+              onClick={() => applyVoice(id)}
+              className={`px-2.5 py-1 text-xs rounded-md transition whitespace-nowrap ${
+                dj.voice === id
+                  ? "bg-secondary text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {status?.running ? (
+        <span className="text-[10px] uppercase tracking-widest text-muted-foreground/50 font-mono">
+          on air
+        </span>
+      ) : null}
     </div>
   );
 }

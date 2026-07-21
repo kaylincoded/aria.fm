@@ -87,11 +87,28 @@ export interface UISettings {
   hotkey_hints?: string;
 }
 
+// DJSettings mirrors internal/settings.DJSettings (aria.fm-f76g).
+export interface DJSettings {
+  enabled: boolean;
+  cadence: number;
+  voice: string;
+  command: string;
+}
+
+// DJStatus mirrors app.DJStatus — whether the byodj binary resolves and
+// whether the managed daemon currently runs.
+export interface DJStatus {
+  installed: boolean;
+  running: boolean;
+  command: string;
+}
+
 // Settings mirrors internal/settings.Settings.
 export interface Settings {
   cache: CacheSettings;
   update: UpdateSettings;
   ui?: UISettings;
+  dj?: DJSettings;
 }
 
 // UpdateInfo mirrors updater.UpdateInfo — the result of a version check.
