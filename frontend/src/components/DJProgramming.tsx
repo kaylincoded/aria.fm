@@ -65,6 +65,10 @@ export function DJProgramming() {
     }, 500);
   };
 
+  // Tuning in means music comes out — the radio-set mental model. The
+  // station's DJ takes the mic AND aria starts endless radio seeded from
+  // one of the station's anchors. Until byodj drives the queue itself
+  // (byodj-9jo), Spotify radio is the station's programming engine.
   const tuneIn = async (id: string) => {
     try {
       await backend.DJStartShow(id);
@@ -72,6 +76,25 @@ export function DJProgramming() {
       setSelected(id);
     } catch (e) {
       toast.push(formatError(e, "Couldn't tune in"));
+      return;
+    }
+    const station = shows.find((s) => s.id === id);
+    const anchors = station?.anchors ?? [];
+    if (anchors.length === 0) {
+      toast.push("On the air. Give the station a home base and tuning in will start music too.");
+      return;
+    }
+    try {
+      const seedName = anchors[Math.floor(Math.random() * anchors.length)];
+      const results = await backend.Search(seedName, ["artist"], 1, 0);
+      const uri = results.artists?.items?.[0]?.uri;
+      if (uri) {
+        await backend.StartRadio(uri);
+      } else {
+        toast.push(`On the air — couldn't find "${seedName}" to seed music from.`);
+      }
+    } catch (e) {
+      toast.push(formatError(e, "On the air, but the music didn't start"));
     }
   };
   const offAir = async () => {
