@@ -17,23 +17,36 @@
 #   - the golang:1.26 image tag exists (pin a digest if it drifts).
 
 stages:
-  - review-infra-test
+  - review
   - check
   - build
   - release
 
-# Throwaway smoke test for the self-hosted m4max-mlx-review runner: confirms
-# the Docker executor can reach the host's mlx_lm.server over
-# host.docker.internal before the real PR-Agent job depends on it.
-# Delete this job once review-infra-test has proven green.
-runner-verify:
-  stage: review-infra-test
-  image: curlimages/curl:latest
+# Self-hosted AI MR review — PR-Agent (Qodo Merge OSS, Apache-2.0) talking to
+# a local mlx_lm.server (Qwen3-Coder-30B-A3B-Instruct-4bit) on the same Mac
+# that hosts the mlx-review runner, over host.docker.internal so the model's
+# API never leaves localhost. Runner/Docker/networking chain is proven via
+# the (now removed) runner-verify smoke test; PR-Agent's own env var
+# convention (dot vs double-underscore section nesting) is unverified
+# against a live run — expect to debug this job's config on the first real
+# MR, referencing https://qodo-merge-docs.qodo.ai/usage-guides/automations_and_usage/#gitlab-pipeline
+review:
+  stage: review
+  image: codiumai/pr-agent:latest
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   tags:
     - mlx-review
+  variables:
+    CONFIG.GIT_PROVIDER: "gitlab"
+    CONFIG.MODEL: "openai/mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit"
+    CONFIG.FALLBACK_MODELS: "[]"
+    OPENAI.KEY: "not-needed-local-model"
+    OPENAI.API_BASE: "http://host.docker.internal:8080/v1"
+    GITLAB.PERSONAL_ACCESS_TOKEN: "$PR_AGENT_GITLAB_TOKEN"
+    GITLAB.URL: "$CI_SERVER_URL"
   script:
-    - echo "Docker executor reached, testing host connectivity..."
-    - curl -sf --max-time 5 http://host.docker.internal:8080/v1/models && echo "mlx_lm.server reachable" || echo "mlx_lm.server not reachable yet (may still be downloading the model) — but the runner/Docker/networking path itself is confirmed if this job ran at all"
+    - python -m pr_agent.cli --pr_url="$CI_SERVER_URL/$CI_PROJECT_PATH/-/merge_requests/$CI_MERGE_REQUEST_IID" review
 
 # Bun (frontend) layered on the Go image. Needs:
 #   - ALSA headers for the oto audio build (libasound2-dev)
