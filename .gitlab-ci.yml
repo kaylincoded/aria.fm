@@ -36,7 +36,15 @@ stages:
 # name. Referencing https://qodo-merge-docs.qodo.ai/usage-guides/automations_and_usage/#gitlab-pipeline
 review:
   stage: review
-  image: codiumai/pr-agent:latest
+  image:
+    name: codiumai/pr-agent:latest
+    # The image's own ENTRYPOINT (python -m pr_agent.cli) parses CLI args
+    # directly; GitLab's Docker executor otherwise wraps our script in
+    # `sh -c` through that same entrypoint, so pr_agent.cli sees "sh" as
+    # its first positional arg instead of "review". Confirmed via a live
+    # failed run: "invalid choice: 'sh'". Resetting it lets script: run
+    # as a plain shell command instead.
+    entrypoint: [""]
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   tags:
