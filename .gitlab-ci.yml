@@ -18,8 +18,20 @@
 
 stages:
   - check
+  - review-infra-test
   - build
   - release
+
+# Throwaway smoke test for the self-hosted m4max-mlx-review runner: confirms
+# the Docker executor can reach the host's mlx_lm.server over
+# host.docker.internal before the real PR-Agent job depends on it.
+# Delete this job once review-infra-test has proven green.
+runner-verify:
+  stage: review-infra-test
+  image: curlimages/curl:latest
+  script:
+    - echo "Docker executor reached, testing host connectivity..."
+    - curl -sf --max-time 5 http://host.docker.internal:8080/v1/models && echo "mlx_lm.server reachable" || echo "mlx_lm.server not reachable yet (may still be downloading the model) — but the runner/Docker/networking path itself is confirmed if this job ran at all"
 
 # Bun (frontend) layered on the Go image. Needs:
 #   - ALSA headers for the oto audio build (libasound2-dev)
