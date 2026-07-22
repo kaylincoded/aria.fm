@@ -26,10 +26,14 @@ stages:
 # a local mlx_lm.server (Qwen3-Coder-30B-A3B-Instruct-4bit) on the same Mac
 # that hosts the mlx-review runner, over host.docker.internal so the model's
 # API never leaves localhost. Runner/Docker/networking chain is proven via
-# the (now removed) runner-verify smoke test; PR-Agent's own env var
-# convention (dot vs double-underscore section nesting) is unverified
-# against a live run — expect to debug this job's config on the first real
-# MR, referencing https://qodo-merge-docs.qodo.ai/usage-guides/automations_and_usage/#gitlab-pipeline
+# the (now removed) runner-verify smoke test.
+#
+# GitLab CI exports `variables:` via `export KEY=value` in bash, and bash
+# identifiers can't contain dots — PR-Agent's dot-notation config
+# (CONFIG.GIT_PROVIDER etc, per its docs) fails immediately with
+# "not a valid identifier". Use its double-underscore nesting instead
+# (CONFIG__GIT_PROVIDER), which is both PR-Agent-valid and a legal bash var
+# name. Referencing https://qodo-merge-docs.qodo.ai/usage-guides/automations_and_usage/#gitlab-pipeline
 review:
   stage: review
   image: codiumai/pr-agent:latest
@@ -38,13 +42,13 @@ review:
   tags:
     - mlx-review
   variables:
-    CONFIG.GIT_PROVIDER: "gitlab"
-    CONFIG.MODEL: "openai/mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit"
-    CONFIG.FALLBACK_MODELS: "[]"
-    OPENAI.KEY: "not-needed-local-model"
-    OPENAI.API_BASE: "http://host.docker.internal:8080/v1"
-    GITLAB.PERSONAL_ACCESS_TOKEN: "$PR_AGENT_GITLAB_TOKEN"
-    GITLAB.URL: "$CI_SERVER_URL"
+    CONFIG__GIT_PROVIDER: "gitlab"
+    CONFIG__MODEL: "openai/mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit"
+    CONFIG__FALLBACK_MODELS: "[]"
+    OPENAI__KEY: "not-needed-local-model"
+    OPENAI__API_BASE: "http://host.docker.internal:8080/v1"
+    GITLAB__PERSONAL_ACCESS_TOKEN: "$PR_AGENT_GITLAB_TOKEN"
+    GITLAB__URL: "$CI_SERVER_URL"
   script:
     - python -m pr_agent.cli --pr_url="$CI_SERVER_URL/$CI_PROJECT_PATH/-/merge_requests/$CI_MERGE_REQUEST_IID" review
 
