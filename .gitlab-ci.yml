@@ -29,6 +29,8 @@ stages:
 runner-verify:
   stage: review-infra-test
   image: curlimages/curl:latest
+  tags:
+    - mlx-review
   script:
     - echo "Docker executor reached, testing host connectivity..."
     - curl -sf --max-time 5 http://host.docker.internal:8080/v1/models && echo "mlx_lm.server reachable" || echo "mlx_lm.server not reachable yet (may still be downloading the model) — but the runner/Docker/networking path itself is confirmed if this job ran at all"
