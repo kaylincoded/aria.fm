@@ -17,8 +17,8 @@
 #   - the golang:1.26 image tag exists (pin a digest if it drifts).
 
 stages:
-  - check
   - review-infra-test
+  - check
   - build
   - release
 
