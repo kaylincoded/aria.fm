@@ -53,6 +53,10 @@ review:
     CONFIG__GIT_PROVIDER: "gitlab"
     CONFIG__MODEL: "openai/mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit"
     CONFIG__FALLBACK_MODELS: "[]"
+    # Not in PR-Agent's hardcoded MAX_TOKENS registry since it's a custom
+    # local model; confirmed from the actual downloaded model's config.json
+    # (max_position_embeddings) rather than assumed from the model card.
+    CONFIG__CUSTOM_MODEL_MAX_TOKENS: "262144"
     OPENAI__KEY: "not-needed-local-model"
     OPENAI__API_BASE: "http://host.docker.internal:8080/v1"
     GITLAB__PERSONAL_ACCESS_TOKEN: "$PR_AGENT_GITLAB_TOKEN"
