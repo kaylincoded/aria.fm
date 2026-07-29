@@ -202,5 +202,10 @@ install -Dm644 aria.png \
 %{instdir}/*
 
 %changelog
+* Wed Jul 29 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.6.5-1
+- Update to 0.6.5, the first release publishing a linux-aarch64 tarball.
+- Ship both arch tarballs as Source0/Source1 so a single SRPM builds correctly
+  in every COPR chroot; %prep unpacks the one matching the target.
+
 * Wed Jul 29 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.6.4-1
 - Initial RPM packaging, mirroring the AUR binary repack.
