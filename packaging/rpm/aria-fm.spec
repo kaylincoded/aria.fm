@@ -44,26 +44,35 @@
 %global __requires_exclude_from ^%{instdir}/.*$
 
 Name:           aria-fm
-Version:        0.6.4
+Version:        0.6.5
 Release:        1%{?dist}
 Summary:        Native Spotify desktop client — Go + Electron (Chromium) + librespot
 
 License:        MIT
 URL:            https://gitlab.com/cmdly/aria.fm
 
-# %%{_arch} is "x86_64" on x86 and "aarch64" on arm64 — byte-identical to the
-# arch component scripts/package-electron.sh puts in the asset name, so a single
-# Source0 covers both lanes with no conditionals.
+# BOTH arch tarballs are listed unconditionally, and %prep unpacks whichever
+# matches the target. This looks wasteful next to a single %%{_arch}-templated
+# Source0 — which is what this used to be — but that form cannot survive COPR.
+#
+# COPR builds the SRPM ONCE and reuses it for every enabled chroot. An
+# arch-templated Source0 is resolved on the SRPM builder, so the SRPM would
+# carry only that builder's tarball and the other chroot's %prep would fail
+# looking for a directory that was never packed. Listing both keeps one SRPM
+# valid for both chroots, keeps rpm's sha256 source verification, and needs no
+# project-level network permission.
+#
+# The cost is a ~262MB SRPM that every chroot downloads in full. That is the
+# accepted trade; see packaging/README.md.
 #
 # Same generic package registry URL the AUR PKGBUILD pulls from. The %%2F is a
 # literal percent-encoded slash in the GitLab project path and must be written
 # %%%%2F in a spec so rpm's macro expansion leaves one %% behind.
-Source0:        https://gitlab.com/api/v4/projects/cmdly%%2Faria.fm/packages/generic/aria-fm/v%{version}/aria-fm-v%{version}-linux-%{_arch}.tar.gz
+Source0:        https://gitlab.com/api/v4/projects/cmdly%%2Faria.fm/packages/generic/aria-fm/v%{version}/aria-fm-v%{version}-linux-x86_64.tar.gz
+Source1:        https://gitlab.com/api/v4/projects/cmdly%%2Faria.fm/packages/generic/aria-fm/v%{version}/aria-fm-v%{version}-linux-aarch64.tar.gz
 
-# aarch64 is listed because the packaging works end to end on it (verified by
-# building the tarball natively on Fedora Asahi), but the release CI does not
-# publish an aarch64 tarball yet — see packaging/README.md. Until it does, an
-# aarch64 build here will fail at source fetch, which is the honest failure.
+# Both arches are published as of v0.6.5 (`build:linux-arm64` in .gitlab-ci.yml),
+# and both are verified end to end on Fedora Asahi — build, install, launch.
 ExclusiveArch:  x86_64 aarch64
 
 # Runtime dependencies. Split by how each one is actually reached, because the
@@ -137,7 +146,14 @@ including its own Chromium runtime, lands in %{instdir}, with a launcher at
 %{_bindir}/aria. A Spotify Premium account is required for playback.
 
 %prep
-%autosetup -n aria-fm-v%{version}-linux-%{_arch}
+# Unpack only the tarball matching the build target. The other one is present in
+# the SRPM (see the Source0/Source1 note above) and deliberately left packed.
+# ExclusiveArch limits this to exactly these two arches, so %else is aarch64.
+%ifarch x86_64
+%setup -q -n aria-fm-v%{version}-linux-x86_64
+%else
+%setup -q -T -b 1 -n aria-fm-v%{version}-linux-aarch64
+%endif
 
 %build
 # Nothing to build — this is a repack of a released binary tarball.
