@@ -19,10 +19,15 @@
 #             next to aria-server.exe for the loader's exe-adjacent lookup.
 #   darwin  — liblibrespot_ffi.dylib -> internal/librespot/embedded/librespot_ffi.dylib,
 #             a compile-time go:embed dependency like linux
-#             (internal/librespot/loader_darwin.go). The registry does not
-#             publish darwin artifacts yet (aria.fm-tkl) — until librespot-ffi
-#             CI gains a mac lane, stage a VM-built dylib via LIBRESPOT_FFI_LIB;
-#             the fetch failure below prints that hint.
+#             (internal/librespot/loader_darwin.go). Takes an arch
+#             (arm64|x86_64), defaulting to the HOST arch when run on macOS so
+#             `task dev`/`task test` work in a plain mac checkout; a universal
+#             build passes it explicitly, once per sidecar. Cross-staging
+#             darwin from a non-darwin host has no host arch to fall back on
+#             and must pass one, or stage a local dylib via LIBRESPOT_FFI_LIB.
+#             librespot-ffi CI does publish darwin artifacts now, but its
+#             build-darwin lane is allow_failure — so a tag can still land
+#             without them, and the fetch failure below prints that hint.
 #
 # Local FFI development: export LIBRESPOT_FFI_LIB=/path/to/<artifact> to stage
 # a local build (e.g. from a checkout of the librespot-ffi repo) instead of
@@ -38,6 +43,17 @@ TARGET="${1:-${TARGET_GOOS:-linux}}"
 # per-arch via LIBRESPOT_FFI_LIB_ARM64 / LIBRESPOT_FFI_LIB_X86_64 (the plain
 # LIBRESPOT_FFI_LIB still works for a single-arch smoke build).
 ARCH="${2:-}"
+
+# hash_file prints a sha256 of $1, or nothing if no hasher is available.
+# sha256sum is GNU/git-bash, shasum is the macOS spelling; an empty result
+# disables the staging cache below rather than weakening it.
+hash_file() {
+  if command -v sha256sum >/dev/null; then
+    sha256sum "$1" | cut -d' ' -f1
+  elif command -v shasum >/dev/null; then
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
 
 # Normalize a machine name to the arch spelling the registry uses.
 norm_arch() {
@@ -72,17 +88,42 @@ case "$TARGET" in
   windows) ARTIFACT="librespot_ffi.dll";       DEST="internal/librespot/embedded/librespot_ffi.dll" ;;
   darwin)
     DEST="internal/librespot/embedded/librespot_ffi.dylib"
+    # Default to the HOST arch when running ON macOS, for the same reason the
+    # linux branch does: `task dev`/`task test`/`task build` stage via
+    # librespot:stage with TARGET={{OS}} and no arch, so without this a plain
+    # mac checkout cannot run any of them. macOS spells uname -m arm64/x86_64
+    # already — the exact registry spellings — so no normalization is needed.
+    #
+    # Guarded on the host being darwin rather than defaulting unconditionally:
+    # cross-staging darwin from a linux builder would otherwise pick up the
+    # BUILDER's arch, which is a silent wrong-arch embed rather than a default.
+    # Those callers (package-electron.sh) pass the arch explicitly; anything
+    # else still gets the "needs an arch" error below.
+    if [ -z "$ARCH" ] && [ "$(uname -s)" = "Darwin" ]; then
+      ARCH="$(uname -m)"
+    fi
     case "$ARCH" in
       arm64)  ARTIFACT="liblibrespot_ffi-darwin-arm64.dylib";  GATE_ARCH="aarch64" ;;
       x86_64) ARTIFACT="liblibrespot_ffi-darwin-x86_64.dylib"; GATE_ARCH="x86_64" ;;
-      # Only valid when staging via LIBRESPOT_FFI_LIB; gate on the host arch,
-      # which is the arch a locally built dylib will have.
+      # Reachable only when cross-staging from a non-darwin host, where the
+      # arch is unknowable; valid solely via LIBRESPOT_FFI_LIB. Gate on the
+      # host arch, which is the arch a locally built dylib will have.
       "")     ARTIFACT="";                                     GATE_ARCH="$(norm_arch "$(uname -m)")" ;;
       *) echo "unsupported darwin arch: ${ARCH} (want arm64|x86_64)" >&2; exit 2 ;;
     esac ;;
   *) echo "unsupported target: ${TARGET} (want linux|windows|darwin)" >&2; exit 2 ;;
 esac
 mkdir -p "$(dirname "$DEST")"
+# Records what the currently staged DEST actually is, so a repeat run can skip
+# the download. Keyed on VERSION + ARTIFACT + sha256 — all three, because:
+#   version   a pin bump must re-fetch;
+#   artifact  DEST is one path shared by both darwin arches, so a universal
+#             build staging arm64 then x86_64 at the SAME version must NOT
+#             hit the cache — that is exactly how the arm64 half ends up
+#             shipping x86_64 code;
+#   sha256    catches a hand-swapped or truncated dylib, since a cache hit
+#             skips the ISA gate below.
+STAMP="$(dirname "$DEST")/.$(basename "$DEST").stamp"
 
 # check_isa refuses cdylibs built for a wider ISA than their target's baseline
 # before they get embedded/shipped: a std/dep compiled for a wider ISA SIGILLs
@@ -203,6 +244,11 @@ fi
 if [ -n "$SRC" ]; then
   echo "==> staging local cdylib: ${SRC}"
   cp "$SRC" "$DEST"
+  # Drop the stamp: a locally staged dylib has no registry identity, and
+  # leaving a stale one would let the NEXT plain run see a "cache hit" and
+  # keep this local build while reporting the pinned version — silently
+  # testing the wrong cdylib.
+  rm -f "$STAMP"
   check_isa "$DEST"
   exit 0
 fi
@@ -214,6 +260,37 @@ if [ -z "$ARTIFACT" ]; then
 fi
 VER="$(tr -d '[:space:]' < librespot-ffi.version)"
 BASE="https://gitlab.com/api/v4/projects/cmdly%2Flibrespot-ffi/packages/generic/librespot-ffi/${VER}"
+
+# Already staged? Skip the download AND the ISA gate. The gate is the
+# expensive half (it disassembles the whole cdylib — ~3.5s vs ~0.04s to
+# checksum it), and re-running it proves nothing: these exact bytes passed it
+# when the stamp was written, and the sha256 in the stamp is what confirms
+# they are still those bytes. `task dev`/`test`/`build` all stage on every
+# invocation, so this is the difference between a ~4s tax on each and none.
+STAMP_WANT=""
+if [ -f "$DEST" ] && [ -f "$STAMP" ]; then
+  DEST_HASH="$(hash_file "$DEST")"
+  if [ -n "$DEST_HASH" ]; then
+    STAMP_WANT="${VER} ${ARTIFACT} ${DEST_HASH}"
+    if [ "$(cat "$STAMP")" = "$STAMP_WANT" ]; then
+      echo "==> up to date: ${DEST} (${VER}, ${ARTIFACT})"
+      exit 0
+    fi
+  fi
+fi
+
+# stamp_dest records what we just staged, so the next run can skip. Written
+# only after check_isa has passed, so a cache hit can safely imply "gated".
+stamp_dest() {
+  local h
+  h="$(hash_file "$DEST")"
+  if [ -n "$h" ]; then
+    echo "${VER} $1 ${h}" > "$STAMP"
+  else
+    rm -f "$STAMP"
+  fi
+}
+
 echo "==> fetching librespot-ffi ${VER} (${ARTIFACT})"
 # -s without -S on the first attempt: a 404 here is the expected path when a
 # pinned older version predates the arch split, and curl's raw "(22) The
@@ -227,6 +304,10 @@ if ! curl --fail -sL "${BASE}/${ARTIFACT}" -o "$DEST"; then
   if [ -n "$LEGACY_ARTIFACT" ] && curl --fail -sSL "${BASE}/${LEGACY_ARTIFACT}" -o "$DEST"; then
     echo "==> ${ARTIFACT} not published for ${VER}; used legacy name ${LEGACY_ARTIFACT}"
     check_isa "$DEST"
+    # Stamped under the REQUESTED name, not the legacy one, so this path
+    # caches too. Safe because a registry version is immutable: if ${VER}
+    # resolved to the legacy artifact once, it always will.
+    stamp_dest "$ARTIFACT"
     echo "==> ${DEST} ($(du -h "$DEST" | cut -f1))"
     exit 0
   fi
@@ -235,4 +316,5 @@ if ! curl --fail -sL "${BASE}/${ARTIFACT}" -o "$DEST"; then
   exit 1
 fi
 check_isa "$DEST"
+stamp_dest "$ARTIFACT"
 echo "==> ${DEST} ($(du -h "$DEST" | cut -f1))"

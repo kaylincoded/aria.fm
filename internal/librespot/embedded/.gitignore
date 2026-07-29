@@ -3,3 +3,7 @@
 *.so
 *.dylib
 *.dll
+# Staging cache marker written by scripts/fetch-librespot-ffi.sh: records the
+# version + artifact + sha256 of the staged cdylib so a repeat run can skip
+# re-downloading and re-gating it.
+*.stamp
