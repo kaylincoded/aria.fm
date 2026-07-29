@@ -29,6 +29,34 @@ case "$PLATFORM" in
   *) echo "unknown platform: $PLATFORM (want linux|mac|win)" >&2; exit 2 ;;
 esac
 
+# Linux ships per-arch artifacts (x86_64 and aarch64 — Asahi, arm64 servers,
+# RPi), so the arch is derived rather than hardcoded: the same script yields
+# x86_64 on the x86 CI runner and aarch64 on an arm64 box, with TARGET_ARCH as
+# the explicit override for cross-builds.
+#
+# The arch reaches FOUR places, not just the tarball name — missing any one of
+# them produces an artifact that is subtly mislabelled or half-cross-built:
+#   LINUX_ARCH    the cdylib to fetch, and the tarball/asset name
+#   LINUX_GOARCH  the sidecar's GOARCH
+#   EB_ARCH_FLAG  electron-builder's target arch (it defaults to the HOST arch,
+#                 which silently disagrees with GOARCH on a cross-build)
+#   EB_UNPACKED   electron-builder's output dir, which is `linux-unpacked` for
+#                 x64 but `linux-arm64-unpacked` for arm64 — read by both the
+#                 asar gate and the tarball staging below.
+LINUX_ARCH=""; LINUX_GOARCH=""; EB_ARCH_FLAG=""; EB_UNPACKED="linux-unpacked"
+if [ "$PLATFORM" = "linux" ]; then
+  case "${TARGET_ARCH:-$(uname -m)}" in
+    x86_64|amd64)
+      LINUX_ARCH="x86_64";  LINUX_GOARCH="amd64"
+      EB_ARCH_FLAG="--x64";   EB_UNPACKED="linux-unpacked" ;;
+    aarch64|arm64)
+      LINUX_ARCH="aarch64"; LINUX_GOARCH="arm64"
+      EB_ARCH_FLAG="--arm64"; EB_UNPACKED="linux-arm64-unpacked" ;;
+    *) echo "unsupported linux arch: ${TARGET_ARCH:-$(uname -m)} (want x86_64|aarch64)" >&2; exit 2 ;;
+  esac
+  echo "==> linux target arch: ${LINUX_ARCH} (GOARCH=${LINUX_GOARCH})"
+fi
+
 echo "==> packaging aria.fm ${VERSION} (${PLATFORM}) — Electron shell"
 
 echo "==> frontend build"
@@ -51,7 +79,10 @@ if [ "$PLATFORM" = "mac" ]; then
   build_mac_sidecar() {  # <goarch> <darwin-arch> <out>
     echo "==> fetch darwin cdylib ($2) + go build sidecar ($1)"
     scripts/fetch-librespot-ffi.sh darwin "$2"
-    GOOS=darwin GOARCH="$1" go build -tags production -ldflags="${LDFLAGS}" -o "$3" ./cmd/aria-server
+    # CGO_ENABLED=0 for the same reason as the linux/win path below: a lipo of
+    # two arches means one of the two is always a cross-build, and cgo would
+    # silently require a matching C toolchain for it.
+    GOOS=darwin GOARCH="$1" CGO_ENABLED=0 go build -tags production -ldflags="${LDFLAGS}" -o "$3" ./cmd/aria-server
   }
   mkdir -p build/bin
   build_mac_sidecar arm64 arm64  build/bin/aria-server-arm64
@@ -74,11 +105,15 @@ fi
 
 echo "==> fetch librespot-ffi cdylib (pinned in librespot-ffi.version)"
 case "$PLATFORM" in
-  win) FETCH_TARGET="windows" ;;
-  mac) FETCH_TARGET="darwin" ;;
-  *)   FETCH_TARGET="linux" ;;
+  win) FETCH_TARGET="windows"; FETCH_ARCH="" ;;
+  mac) FETCH_TARGET="darwin";  FETCH_ARCH="" ;;
+  # Pass the arch explicitly rather than letting the fetch script default to
+  # the host: on a cross-build the host arch is the wrong answer, and the
+  # cdylib is go:embed'd, so a mismatch produces a sidecar that only fails at
+  # dlopen on the end user's machine.
+  *)   FETCH_TARGET="linux";   FETCH_ARCH="$LINUX_ARCH" ;;
 esac
-scripts/fetch-librespot-ffi.sh "$FETCH_TARGET"
+scripts/fetch-librespot-ffi.sh "$FETCH_TARGET" ${FETCH_ARCH:+"$FETCH_ARCH"}
 
 echo "==> go build sidecar (-tags production, embedded cdylib+frontend, version=${VERSION})"
 mkdir -p "$(dirname "$SERVER_OUT")"
@@ -87,7 +122,20 @@ LDFLAGS="-s -w -X aria.fm/app.version=${VERSION}"
 # console subsystem, so spawning it from the (GUI) Electron shell makes Windows
 # allocate a console window that pops up on launch. -H windowsgui suppresses it.
 if [ "$PLATFORM" = "win" ]; then LDFLAGS="${LDFLAGS} -H windowsgui"; fi
-GOOS="$GOOS" go build -tags production \
+# GOARCH is pinned only for linux; win/mac keep their existing host-arch
+# behaviour so this change cannot alter what those lanes produce.
+#
+# CGO_ENABLED=0 is ENFORCED here rather than left to Go's default (which is 1
+# for a native build). The sidecar is cgo-free on every platform — linux audio
+# goes through a purego ALSA backend rather than oto's cgo unix driver, see
+# internal/audio/backend_alsa_linux.go — and pinning it means any future cgo
+# dependency fails the build loudly at the packaging step, instead of quietly
+# reintroducing a C cross-toolchain + foreign-arch sysroot requirement for
+# linux/arm64. Cross-compiling stays a matter of setting GOOS/GOARCH.
+GO_ENV=(GOOS="$GOOS" CGO_ENABLED=0)
+if [ -n "$LINUX_GOARCH" ]; then GO_ENV+=(GOARCH="$LINUX_GOARCH"); fi
+
+env "${GO_ENV[@]}" go build -tags production \
   -ldflags="${LDFLAGS}" \
   -o "$SERVER_OUT" ./cmd/aria-server
 
@@ -102,7 +150,12 @@ echo "==> electron-builder (${PLATFORM})"
 # names (e.g. aria.fm-<ver>.AppImage) match what the CI release job links to,
 # rather than electron/package.json's static version.
 EB_VERSION="${VERSION#v}"
-( cd electron && npm install && npx electron-builder "$EB_FLAG" --config.extraMetadata.version="$EB_VERSION" )
+# Pin the target arch on linux. Left unpinned, electron-builder targets the
+# HOST arch — which silently disagrees with GOARCH on a cross-build and yields
+# an app whose Electron half and sidecar half are different architectures.
+EB_ARGS=("$EB_FLAG")
+if [ -n "$EB_ARCH_FLAG" ]; then EB_ARGS+=("$EB_ARCH_FLAG"); fi
+( cd electron && npm install && npx electron-builder "${EB_ARGS[@]}" --config.extraMetadata.version="$EB_VERSION" )
 
 # Refuse to publish an asar that is missing runtime modules (aria.fm-14z).
 # electron-builder lays mac out as a .app bundle under dist/electron/mac/
@@ -117,22 +170,26 @@ case "$PLATFORM" in
     if [ "$(uname -m)" = "arm64" ]; then MAC_OUT="mac-arm64"; fi
     ASAR="dist/electron/${MAC_OUT}/aria.fm.app/Contents/Resources/app.asar" ;;
   win) ASAR="dist/electron/win-unpacked/resources/app.asar" ;;
-  *)   ASAR="dist/electron/linux-unpacked/resources/app.asar" ;;
+  # EB_UNPACKED, not a literal: arm64 lands in linux-arm64-unpacked, and a
+  # hardcoded linux-unpacked would make the gate check a stale x64 bundle from
+  # a previous run — or vanish silently if none exists.
+  *)   ASAR="dist/electron/${EB_UNPACKED}/resources/app.asar" ;;
 esac
 scripts/check-asar.sh "$ASAR"
 
 # For Linux, also stage the AUR/self-host tarball the release flow expects.
-# Keep the asset name (aria-fm-<ver>-linux-x86_64.tar.gz) stable so scripts/
-# bump-aur.sh and the PKGBUILD source URL keep working: the contents change
-# from a single Wails binary to the Electron app dir, but the URL does not.
+# The asset name keeps its shape (aria-fm-<ver>-linux-<arch>.tar.gz) so
+# scripts/bump-aur.sh and the PKGBUILD source URL keep working — on x86_64 the
+# derived name is byte-identical to the previously hardcoded one, so this
+# change is a no-op for the existing release flow and only adds the arm64 name.
 if [ "$PLATFORM" = "linux" ]; then
-  ARCH="x86_64"
+  ARCH="$LINUX_ARCH"
   NAME="aria-fm-${VERSION}-linux-${ARCH}"
   STAGE="dist/${NAME}"
   echo "==> staging Linux tarball ${NAME}"
   rm -rf "$STAGE"
   mkdir -p "$STAGE"
-  cp -r dist/electron/linux-unpacked/. "$STAGE/"
+  cp -r "dist/electron/${EB_UNPACKED}/." "$STAGE/"
   install -m644 LICENSE "$STAGE/LICENSE"
   # Ship the app icon so installers (PKGBUILD, self-hosters) can register it
   # under the name the desktop file references (Icon=aria).

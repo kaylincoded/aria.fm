@@ -10,9 +10,18 @@ license=('MIT')
 # own Chromium, so we no longer depend on gtk4/webkitgtk-6.0/libsoup3 (the
 # WebKitGTK webview was the 60fps-capped path we migrated off). The Go sidecar
 # (build/bin/aria-server, shipped under the app's resources/) embeds the
-# librespot cdylib and the frontend, and links oto (alsa-lib) + librespot's
-# openssl-sys (openssl).
-depends=('gtk3' 'nss' 'alsa-lib' 'openssl' 'libnotify' 'at-spi2-core' 'libxss' 'hicolor-icon-theme')
+# librespot cdylib and the frontend.
+#
+# alsa-lib is a genuine RUNTIME dependency even though nothing links it at
+# build time: the sidecar is cgo-free and dlopens libasound.so.2 through purego
+# for audio output (internal/audio/backend_alsa_linux.go). PipeWire/PulseAudio
+# users still need it — their ALSA plugins live behind the same libasound.
+#
+# openssl is NOT a dependency any more: librespot-ffi moved from native-tls to
+# rustls, so the cdylib links no libssl/libcrypto (verified via objdump -p
+# NEEDED). Trust roots are read from the system store, which is ca-certificates
+# on Arch — already pulled in by the base system.
+depends=('gtk3' 'nss' 'alsa-lib' 'libnotify' 'at-spi2-core' 'libxss' 'hicolor-icon-theme')
 provides=('aria.fm')
 conflicts=('aria.fm')
 # The app dir ships prebuilt Electron binaries + the stripped Go sidecar.

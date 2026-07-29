@@ -31,9 +31,9 @@ const DefaultAudioLimitBytes uint64 = 8 * 1024 * 1024 * 1024
 const dirName = "aria.fm"
 
 // DefaultVolumePercent is the local-playback volume applied when no
-// settings.json exists yet. 100% (= full amplitude through oto) matches
-// the Spotify-cloud-side volume which Aria pins to MAX so the source
-// PCM arrives uncorrupted — local oto attenuation is the only volume
+// settings.json exists yet. 100% (= full amplitude through the audio
+// backend) matches the Spotify-cloud-side volume which Aria pins to MAX so
+// the source PCM arrives uncorrupted — local attenuation is the only volume
 // control the user sees.
 const DefaultVolumePercent = 100
 
@@ -81,7 +81,7 @@ type CacheSettings struct {
 
 // AudioSettings holds local audio-pipeline preferences.
 //
-//   - VolumePercent: local oto volume in 0-100. Aria pins the
+//   - VolumePercent: local playback volume in 0-100. Aria pins the
 //     Spotify-cloud-side volume to 100% so the source PCM arrives at
 //     full amplitude; this value attenuates locally only. Persisted so
 //     the slider position survives restart.

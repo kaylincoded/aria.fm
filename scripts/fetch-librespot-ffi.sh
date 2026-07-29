@@ -5,10 +5,15 @@
 # package registry; the version is pinned in librespot-ffi.version.
 #
 # Usage: scripts/fetch-librespot-ffi.sh [linux|windows|darwin]   (default: linux)
-#   linux   — liblibrespot_ffi.so -> internal/librespot/embedded/librespot_ffi.so,
+#   linux   — liblibrespot_ffi-linux-<arch>.so -> internal/librespot/embedded/librespot_ffi.so,
 #             a compile-time go:embed dependency for every linux build
 #             (internal/librespot/loader_linux.go), so this runs before
 #             `go build`/`go test` — wired into the librespot:stage Task.
+#             Takes an optional arch (x86_64|aarch64) like darwin does,
+#             defaulting to the HOST arch — so `task dev`/`task test` on an
+#             arm64 box (Fedora Asahi) stages the right cdylib with no flags,
+#             while an x86 CI runner keeps getting x86_64. Cross-builds must
+#             pass it explicitly (package-electron.sh does).
 #   windows — librespot_ffi.dll -> internal/librespot/embedded/librespot_ffi.dll,
 #             a runtime file (no go:embed on windows) that packaging ships
 #             next to aria-server.exe for the loader's exe-adjacent lookup.
@@ -33,32 +38,87 @@ TARGET="${1:-${TARGET_GOOS:-linux}}"
 # per-arch via LIBRESPOT_FFI_LIB_ARM64 / LIBRESPOT_FFI_LIB_X86_64 (the plain
 # LIBRESPOT_FFI_LIB still works for a single-arch smoke build).
 ARCH="${2:-}"
+
+# Normalize a machine name to the arch spelling the registry uses.
+norm_arch() {
+  case "$1" in
+    x86_64|amd64)  echo x86_64 ;;
+    aarch64|arm64) echo aarch64 ;;
+    *) echo "unsupported arch: $1 (want x86_64|aarch64)" >&2; exit 2 ;;
+  esac
+}
+
+# LEGACY_ARTIFACT is the pre-arch-suffix name, tried as a fallback so pinned
+# librespot-ffi versions published before the linux lanes were split still
+# resolve (the registry now publishes both names for x86_64).
+LEGACY_ARTIFACT=""
+# GATE_ARCH selects which ISA family check_isa looks for; see check_isa.
+GATE_ARCH="x86_64"
+
 case "$TARGET" in
-  linux)   ARTIFACT="liblibrespot_ffi.so";     DEST="internal/librespot/embedded/librespot_ffi.so" ;;
+  linux)
+    DEST="internal/librespot/embedded/librespot_ffi.so"
+    GATE_ARCH="$(norm_arch "${ARCH:-$(uname -m)}")"
+    case "$GATE_ARCH" in
+      x86_64)
+        ARTIFACT="liblibrespot_ffi-linux-x86_64.so"
+        LEGACY_ARTIFACT="liblibrespot_ffi.so" ;;
+      aarch64)
+        # No legacy fallback: the unsuffixed name has always been x86_64, so
+        # falling back to it here would silently embed a wrong-arch cdylib
+        # that only fails at dlopen on the user's machine.
+        ARTIFACT="liblibrespot_ffi-linux-aarch64.so" ;;
+    esac ;;
   windows) ARTIFACT="librespot_ffi.dll";       DEST="internal/librespot/embedded/librespot_ffi.dll" ;;
   darwin)
     DEST="internal/librespot/embedded/librespot_ffi.dylib"
     case "$ARCH" in
-      arm64)  ARTIFACT="liblibrespot_ffi-darwin-arm64.dylib" ;;
-      x86_64) ARTIFACT="liblibrespot_ffi-darwin-x86_64.dylib" ;;
-      "")     ARTIFACT="" ;;  # only valid when staging via LIBRESPOT_FFI_LIB
+      arm64)  ARTIFACT="liblibrespot_ffi-darwin-arm64.dylib";  GATE_ARCH="aarch64" ;;
+      x86_64) ARTIFACT="liblibrespot_ffi-darwin-x86_64.dylib"; GATE_ARCH="x86_64" ;;
+      # Only valid when staging via LIBRESPOT_FFI_LIB; gate on the host arch,
+      # which is the arch a locally built dylib will have.
+      "")     ARTIFACT="";                                     GATE_ARCH="$(norm_arch "$(uname -m)")" ;;
       *) echo "unsupported darwin arch: ${ARCH} (want arm64|x86_64)" >&2; exit 2 ;;
     esac ;;
   *) echo "unsupported target: ${TARGET} (want linux|windows|darwin)" >&2; exit 2 ;;
 esac
 mkdir -p "$(dirname "$DEST")"
 
-# check_isa refuses cdylibs containing AVX-512 instructions before they get
-# embedded/shipped: the artifacts run on baseline x86-64 consumer CPUs, and a
-# std/dep compiled for a wider ISA SIGILLs there. A CachyOS znver4-built std
-# once put ungated AVX-512 in an locally staged cdylib and crashed an
-# AVX2-only machine at first FFI call (aria.fm-783). librespot-ffi CI runs
-# the same gate before publishing; this is the embed-side backstop, and the
-# only gate for LIBRESPOT_FFI_LIB local staging.
+# check_isa refuses cdylibs built for a wider ISA than their target's baseline
+# before they get embedded/shipped: a std/dep compiled for a wider ISA SIGILLs
+# on baseline consumer parts. A CachyOS znver4-built std once put ungated
+# AVX-512 in a locally staged cdylib and crashed an AVX2-only machine at first
+# FFI call (aria.fm-783). librespot-ffi CI runs the same gate before
+# publishing; this is the embed-side backstop, and the only gate for
+# LIBRESPOT_FFI_LIB local staging.
+#
+# The gate is per-architecture (GATE_ARCH), because the instruction families
+# differ and a single grep cannot cover both:
+#
+#   x86_64   AVX-512, spotted by zmm register operands.
+#   aarch64  SVE/SVE2, spotted by predicate-setup and vector load/store
+#            mnemonics. Baseline is ARMv8.0-A, so an artifact built with
+#            -mcpu=apple-m2 or +sve faults on a Cortex-A72 / RPi 4.
+#
+# Deliberately NOT matched on aarch64: bare z-register operands (z0.s, z1.d).
+# Linear disassembly decodes data embedded in .text as instructions, and the
+# SVE encoding space is dense enough that ordinary data yields phantom hits —
+# /usr/bin/go on Fedora aarch64 produces 6, despite containing no SVE at all.
+# Predicate setup and vector memory ops are the discriminating signal.
+#
+# Before this split the zmm grep ran against every artifact and passed
+# vacuously on the ARM ones — a green gate that checked nothing.
+#
+# Caveat worth knowing: runtime-dispatched SVE is already common in shipped
+# aarch64 libraries (measured on Fedora 44 aarch64 — electron 42 carries 1209
+# SVE instructions, libcrypto.so.3 carries 129). This gate stays clean only
+# because the cdylib links OpenSSL dynamically, keeping those kernels out of
+# our artifact; a vendored/static OpenSSL would trip it as a false positive.
+# The fix then is a symbol allowlist, not dropping the gate.
 check_isa() {
   # binutils objdump only parses ELF — a Mach-O dylib needs llvm-objdump, or
   # otool when this runs on macOS itself (LIBRESPOT_FFI_LIB staging in the
-  # test VM). Either disassembler feeds the same zmm grep (aria.fm-783).
+  # test VM). Either disassembler feeds the same grep (aria.fm-783).
   local -a disasm
   if [ "$TARGET" = "darwin" ]; then
     if command -v llvm-objdump >/dev/null; then
@@ -76,15 +136,53 @@ check_isa() {
     fi
     disasm=(objdump -d)
   fi
+
+  local pattern isa
+  case "$GATE_ARCH" in
+    x86_64)
+      pattern='zmm'
+      isa='AVX-512' ;;
+    aarch64)
+      # inc[bhwd]/dec[bhwd] are deliberately absent even though they are real
+      # SVE mnemonics: x86 AT&T syntax spells its increment/decrement forms
+      # incb/incw/decb/decw, so including them makes an x86 artifact "contain
+      # SVE". Any real SVE codegen carries ptrue/whilelo/ld1*/st1* anyway, so
+      # dropping them costs no detection.
+      pattern='\b(ptrue|pfalse|whilelo|whilelt|whilels|whilele|whilehi|whilehs|rdvl|addvl|addpl|cnt[bhwd]|ld1r?[bhwd]|ldnf1[bhwd]|ldff1[bhwd]|st1[bhwd]|stnt1[bhwd])\b'
+      isa='SVE/SVE2' ;;
+    *)
+      echo "error: unknown GATE_ARCH '${GATE_ARCH}' — refusing to stage unchecked" >&2
+      rm -f "$DEST"
+      exit 2 ;;
+  esac
+
+  # Assert the artifact IS the architecture we are about to gate it as. Without
+  # this, a wrong-arch cdylib (staged via LIBRESPOT_FFI_LIB, or a registry
+  # mixup) gets disassembled under the wrong decoder and fails with a baffling
+  # ISA complaint instead of the truth. Best-effort: skipped when the format
+  # line is unavailable, since Mach-O output varies by disassembler.
+  local fmt
+  fmt="$("${disasm[0]}" -f "$1" 2>/dev/null | sed -n 's/.*file format //p' | head -1)"
+  if [ -n "$fmt" ]; then
+    case "${GATE_ARCH}|${fmt}" in
+      x86_64\|*x86-64*|x86_64\|*x86_64*) ;;
+      aarch64\|*aarch64*|aarch64\|*arm64*) ;;
+      *)
+        echo "error: $1 is '${fmt}' but was requested as ${GATE_ARCH} — wrong-arch cdylib, refusing to stage" >&2
+        rm -f "$DEST"
+        exit 1 ;;
+    esac
+  fi
+
   local count
-  count="$("${disasm[@]}" "$1" | grep -c 'zmm' || true)"
+  count="$("${disasm[@]}" "$1" | grep -cE "$pattern" || true)"
   if [ "$count" -ne 0 ]; then
-    echo "error: $1 contains ${count} AVX-512 (zmm) instructions — refusing to stage (aria.fm-783)" >&2
+    echo "error: $1 contains ${count} ${isa} instructions — refusing to stage (aria.fm-783)" >&2
     echo "       rebuild with a baseline-std toolchain (librespot-ffi/rust-toolchain.toml + rustup)" >&2
     rm -f "$DEST"
     exit 1
   fi
-  echo "==> ISA check OK: no AVX-512 in $1"
+  echo "==> ISA check OK (${GATE_ARCH}): no ${isa} in $1"
 }
 
 SRC="${LIBRESPOT_FFI_LIB:-}"
@@ -115,10 +213,24 @@ if [ -z "$ARTIFACT" ]; then
   exit 2
 fi
 VER="$(tr -d '[:space:]' < librespot-ffi.version)"
-URL="https://gitlab.com/api/v4/projects/cmdly%2Flibrespot-ffi/packages/generic/librespot-ffi/${VER}/${ARTIFACT}"
-echo "==> fetching librespot-ffi ${VER}"
-if ! curl --fail -sSL "$URL" -o "$DEST"; then
-  echo "==> fetch failed: ${URL}" >&2
+BASE="https://gitlab.com/api/v4/projects/cmdly%2Flibrespot-ffi/packages/generic/librespot-ffi/${VER}"
+echo "==> fetching librespot-ffi ${VER} (${ARTIFACT})"
+# -s without -S on the first attempt: a 404 here is the expected path when a
+# pinned older version predates the arch split, and curl's raw "(22) The
+# requested URL returned error: 404" reads as a build failure. The branches
+# below report the real outcome.
+if ! curl --fail -sL "${BASE}/${ARTIFACT}" -o "$DEST"; then
+  # Versions tagged before the linux lanes were split publish only the
+  # unsuffixed liblibrespot_ffi.so. Retry under that name so a pinned older
+  # version keeps building. x86_64 only — see the LEGACY_ARTIFACT note above
+  # for why aarch64 must not fall back.
+  if [ -n "$LEGACY_ARTIFACT" ] && curl --fail -sSL "${BASE}/${LEGACY_ARTIFACT}" -o "$DEST"; then
+    echo "==> ${ARTIFACT} not published for ${VER}; used legacy name ${LEGACY_ARTIFACT}"
+    check_isa "$DEST"
+    echo "==> ${DEST} ($(du -h "$DEST" | cut -f1))"
+    exit 0
+  fi
+  echo "==> fetch failed: ${BASE}/${ARTIFACT}" >&2
   echo "==> note: the registry may not publish ${ARTIFACT} for ${VER} yet; stage a local build via LIBRESPOT_FFI_LIB=/path/to/${ARTIFACT}" >&2
   exit 1
 fi

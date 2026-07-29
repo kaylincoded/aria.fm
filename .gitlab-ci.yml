@@ -179,8 +179,11 @@ trigger:site:
 # ---------------------------------------------------------------------------
 # Windows installer build + upload (feat/windows-compat).
 #
-# The Go sidecar is cgo-free (purego), so it cross-compiles to windows/amd64
-# on a Linux runner; the NSIS installer is produced by electron-builder under
+# The Go sidecar is cgo-free on EVERY platform (purego throughout: the
+# librespot cdylib, macOS NowPlaying, and — since the ALSA backend replaced
+# oto's cgo unix driver — linux audio too). So it cross-compiles to
+# windows/amd64, and equally to linux/arm64, from this Linux runner with
+# nothing but GOOS/GOARCH; the NSIS installer is produced by electron-builder under
 # Wine (electronuserland/builder:wine image) and uploaded to the generic
 # package registry beside the Linux assets. The installer ships unsigned
 # (aria.fm-0x2) — expect SmartScreen's unknown-publisher prompt on first run.

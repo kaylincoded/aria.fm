@@ -1,6 +1,7 @@
 // Command audio-smoke verifies internal/audio end-to-end by playing a
-// 1-second 440 Hz sine through oto. If you hear a clean A4 through your
-// default output device, internal/audio works.
+// 1-second 440 Hz sine through the platform audio backend (purego ALSA on
+// linux, oto on macOS/Windows). If you hear a clean A4 through your default
+// output device, internal/audio works.
 //
 // Usage:
 //
@@ -39,14 +40,14 @@ func main() {
 		log.Fatalf("Write: %v", err)
 	}
 
-	// Pipe was sized roughly to oto's internal buffer; once Write returns
-	// there may still be queued samples in oto's ring. Sleep a beat past
+	// Once Write returns there may still be queued samples in the backend's
+	// device buffer. Sleep a beat past
 	// the tone length to let the hardware drain before Close pauses the
 	// player. Without this you can clip the tail of short tones.
 	time.Sleep(time.Duration(*seconds*1000)*time.Millisecond + 300*time.Millisecond)
 
 	if err := p.Err(); err != nil {
-		log.Fatalf("oto error: %v", err)
+		log.Fatalf("audio backend error: %v", err)
 	}
 	fmt.Println("Done.")
 }

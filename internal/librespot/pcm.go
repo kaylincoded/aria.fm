@@ -13,8 +13,8 @@ import (
 // Implementations should consume quickly: the callback runs synchronously
 // on librespot's player thread, and blocking here propagates backpressure
 // back through the FFI to throttle decode. That's the contract — a real
-// audio backend (oto.Player) is expected to block when its ring buffer is
-// full so librespot's Player paces to wall-clock rate.
+// audio backend (internal/audio.Player) is expected to block when its device
+// queue is full so librespot's Player paces to wall-clock rate.
 type PCMHandler func(pcm []byte)
 
 // RegisterPCMCallback installs (or clears) the PCM consumer. Pass nil to

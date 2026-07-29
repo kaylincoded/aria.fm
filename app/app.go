@@ -112,7 +112,9 @@ type SessionStatePayload struct {
 // Subsystems may be nil:
 //   - librespot is nil when the cdylib couldn't be loaded (dev without
 //     `cargo build --release` in librespot-ffi/).
-//   - audio is nil when oto.NewContext fails (no PulseAudio).
+//   - audio is nil when the platform audio backend won't open (no reachable
+//     output device; on linux that means libasound couldn't be loaded or the
+//     default PCM wouldn't open).
 //
 // Callers in this file guard accordingly so the UI surface degrades but
 // doesn't crash.
@@ -296,7 +298,8 @@ func (a *App) Startup() {
 			go a.startSessionAsync()
 		}
 	}
-	// Restore the user's last local volume to oto before any audio flows.
+	// Restore the user's last local volume to the audio backend before any
+	// audio flows.
 	// pinSpotifyVolume(100) runs on EventSessionConnected to lock the
 	// cloud side at full so this local attenuation isn't doubled.
 	if a.audio != nil && a.settings != nil {
@@ -1588,7 +1591,7 @@ func (a *App) Seek(positionMs int) error {
 //
 // LOCAL ONLY. The Spotify-cloud-side volume is pinned to 100% on every
 // session bring-up (see pinSpotifyVolume) so the source PCM arrives at
-// full amplitude — this method attenuates at the oto device layer,
+// full amplitude — this method attenuates at the audio device layer,
 // post-buffer, for instant audible feedback. No Spirc call, no Web API
 // call, no rate-limit exposure.
 //
@@ -1652,7 +1655,7 @@ func (a *App) scheduleVolumePersist(percent int) {
 // pinSpotifyVolume sets the Spotify-cloud-side volume to 100% so the PCM
 // stream Aria receives is full-amplitude. Called on every session bring-up
 // (EventSessionConnected) so changes from other clients can't doubly
-// attenuate our local oto volume. Fire-and-forget; logged on failure.
+// attenuate our local device volume. Fire-and-forget; logged on failure.
 func (a *App) pinSpotifyVolume() {
 	if a.librespot == nil {
 		return
@@ -2440,8 +2443,8 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		go a.resolveAriaDeviceID()
 		// Pin the Spotify-cloud-side volume to 100% so any per-device
 		// volume the cloud remembers doesn't doubly attenuate our local
-		// oto volume. Fire-and-forget; the local oto volume is the only
-		// user-facing knob.
+		// device volume. Fire-and-forget; the local device volume is the
+		// only user-facing knob.
 		go a.pinSpotifyVolume()
 		a.resetReconnect()
 		a.setSessionState(SessionConnected, 0, 0)
@@ -2457,7 +2460,8 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		name = "connect:playing"
 	case librespot.EventPlayerPaused:
 		name = "player:paused"
-		// Drop ~100ms of pre-pause PCM sitting in oto's ring so the next
+		// Drop ~100ms of pre-pause PCM sitting in the backend's device
+		// queue so the next
 		// resume doesn't replay the burst before librespot's fade-in
 		// (aria.fm-zh8). Resume() runs on EventPlayerPlaying below.
 		if a.audio != nil {
