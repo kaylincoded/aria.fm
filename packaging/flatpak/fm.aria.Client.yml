@@ -119,24 +119,20 @@ modules:
       # Per-arch release tarballs. only-arches keeps flatpak-builder from
       # fetching the wrong one; the arch token in the asset name is the same
       # spelling flatpak uses (x86_64 / aarch64), so the two line up directly.
+      # Both sha256s are taken from the PUBLISHED tarballs, not from a local
+      # build: these are the bytes users actually fetch, and the two differ —
+      # the release build is not byte-reproducible against a local one.
       - type: archive
         dest: aria-app
         only-arches: [x86_64]
-        url: https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/v0.6.4/aria-fm-v0.6.4-linux-x86_64.tar.gz
-        sha256: cc8f46fab05c722b7ff783d7dc7f0be83b490df69f8c0dd761b4ba72c9de14af
+        url: https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/v0.6.5/aria-fm-v0.6.5-linux-x86_64.tar.gz
+        sha256: 2d5ba6bd705d3c4576f284b0c5bc73a3a762f0978f310ddc50ff79192ba2c31c
 
-      # NOTE: this artifact does not exist yet. scripts/package-electron.sh
-      # builds it correctly (confirmed by building one natively on Fedora
-      # Asahi), but the release CI only publishes the x86_64 tarball, so there
-      # is nothing at this URL and the sha256 below is a placeholder. See
-      # packaging/README.md for the CI change that would populate it. An
-      # aarch64 build will fail at fetch until then — deliberately, rather than
-      # silently installing an x86_64 bundle.
       - type: archive
         dest: aria-app
         only-arches: [aarch64]
-        url: https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/v0.6.4/aria-fm-v0.6.4-linux-aarch64.tar.gz
-        sha256: 0000000000000000000000000000000000000000000000000000000000000000
+        url: https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/v0.6.5/aria-fm-v0.6.5-linux-aarch64.tar.gz
+        sha256: d7e25b3ee0a250802c89248bad96b27c6390ce6813e4f76dddb0798510545d52
 
       - type: file
         path: fm.aria.Client.desktop
