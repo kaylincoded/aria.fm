@@ -156,6 +156,30 @@ STAMP="$(dirname "$DEST")/.$(basename "$DEST").stamp"
 # because the cdylib links OpenSSL dynamically, keeping those kernels out of
 # our artifact; a vendored/static OpenSSL would trip it as a false positive.
 # The fix then is a symbol allowlist, not dropping the gate.
+# elf_arch <file> — print this ELF's architecture in our vocabulary, or nothing
+# for a non-ELF or an architecture we don't gate.
+#
+# Reads e_machine straight out of the ELF header rather than asking objdump,
+# because objdump's answer depends on the HOST: GNU binutils only names
+# architectures its BFD was built with, so an x86 runner reads a perfectly good
+# aarch64 cdylib as the generic 'elf64-little'. That cost a release — the
+# v0.6.5 build:linux-arm64 lane rejected a correct artifact with
+# "is 'elf64-little' but was requested as aarch64". Parsing the file is
+# host-independent and needs nothing but od.
+elf_arch() {
+  local magic lo hi m
+  magic="$(od -An -c -N4 "$1" 2>/dev/null | tr -d ' \n')"
+  [ "$magic" = '177ELF' ] || return 0
+  # e_machine: 2 bytes at offset 18, little-endian on every target we ship.
+  read -r lo hi <<<"$(od -An -tu1 -j18 -N2 "$1" 2>/dev/null)"
+  [ -n "${lo:-}" ] && [ -n "${hi:-}" ] || return 0
+  m=$(( lo + hi * 256 ))
+  case "$m" in
+    62)  echo x86_64 ;;   # EM_X86_64
+    183) echo aarch64 ;;  # EM_AARCH64
+  esac
+}
+
 check_isa() {
   # binutils objdump only parses ELF — a Mach-O dylib needs llvm-objdump, or
   # otool when this runs on macOS itself (LIBRESPOT_FFI_LIB staging in the
@@ -171,11 +195,35 @@ check_isa() {
       return 0
     fi
   else
-    if ! command -v objdump >/dev/null; then
-      echo "==> WARNING: objdump not found — skipping ISA check on $1" >&2
-      return 0
+    # Plain objdump can only disassemble architectures its BFD supports, which
+    # in practice means the host's. Staging an aarch64 cdylib on an x86 runner
+    # (the build:linux-arm64 cross-build) therefore needs the cross binutils;
+    # without them objdump emits nothing useful and the grep below would count
+    # zero matches and pass vacuously — a gate that is green precisely because
+    # it cannot see.
+    #
+    # Skipping is the honest outcome when no capable disassembler exists. This
+    # gate is a staging-side backstop; librespot-ffi's own CI runs the same
+    # check with the matching cross-objdump before publishing, so the artifact
+    # has already been gated once at the source.
+    local host_arch cross
+    host_arch="$(norm_arch "$(uname -m)")"
+    if [ "$GATE_ARCH" = "$host_arch" ]; then
+      if ! command -v objdump >/dev/null; then
+        echo "==> WARNING: objdump not found — skipping ISA check on $1" >&2
+        return 0
+      fi
+      disasm=(objdump -d)
+    else
+      cross="${GATE_ARCH}-linux-gnu-objdump"
+      if command -v "$cross" >/dev/null; then
+        disasm=("$cross" -d)
+      else
+        echo "==> WARNING: ${cross} not found — skipping ISA check on $1" >&2
+        echo "             (${GATE_ARCH} artifact on a ${host_arch} host; librespot-ffi CI gated it at publish)" >&2
+        return 0
+      fi
     fi
-    disasm=(objdump -d)
   fi
 
   local pattern isa
@@ -199,20 +247,35 @@ check_isa() {
 
   # Assert the artifact IS the architecture we are about to gate it as. Without
   # this, a wrong-arch cdylib (staged via LIBRESPOT_FFI_LIB, or a registry
-  # mixup) gets disassembled under the wrong decoder and fails with a baffling
-  # ISA complaint instead of the truth. Best-effort: skipped when the format
-  # line is unavailable, since Mach-O output varies by disassembler.
-  local fmt
-  fmt="$("${disasm[0]}" -f "$1" 2>/dev/null | sed -n 's/.*file format //p' | head -1)"
-  if [ -n "$fmt" ]; then
-    case "${GATE_ARCH}|${fmt}" in
-      x86_64\|*x86-64*|x86_64\|*x86_64*) ;;
-      aarch64\|*aarch64*|aarch64\|*arm64*) ;;
-      *)
-        echo "error: $1 is '${fmt}' but was requested as ${GATE_ARCH} — wrong-arch cdylib, refusing to stage" >&2
-        rm -f "$DEST"
-        exit 1 ;;
-    esac
+  # mixup) gets embedded and only fails at dlopen on the user's machine.
+  #
+  # For ELF this reads the header directly, which is exact and host-independent
+  # — see elf_arch. The objdump format string is NOT usable here: it reports
+  # what the host's BFD can name, not what the file is.
+  local actual
+  actual="$(elf_arch "$1")"
+  if [ -n "$actual" ]; then
+    if [ "$actual" != "$GATE_ARCH" ]; then
+      echo "error: $1 is ${actual} but was requested as ${GATE_ARCH} — wrong-arch cdylib, refusing to stage" >&2
+      rm -f "$DEST"
+      exit 1
+    fi
+  else
+    # Non-ELF (Mach-O, PE) or an architecture we don't gate. Fall back to the
+    # disassembler's format line, which is all Mach-O offers; still best-effort,
+    # since that output varies by disassembler.
+    local fmt
+    fmt="$("${disasm[0]}" -f "$1" 2>/dev/null | sed -n 's/.*file format //p' | head -1)"
+    if [ -n "$fmt" ]; then
+      case "${GATE_ARCH}|${fmt}" in
+        x86_64\|*x86-64*|x86_64\|*x86_64*) ;;
+        aarch64\|*aarch64*|aarch64\|*arm64*) ;;
+        *)
+          echo "error: $1 is '${fmt}' but was requested as ${GATE_ARCH} — wrong-arch cdylib, refusing to stage" >&2
+          rm -f "$DEST"
+          exit 1 ;;
+      esac
+    fi
   fi
 
   local count
