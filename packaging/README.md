@@ -5,7 +5,7 @@ than building from source:
 
 | Path                  | Target                     | Artifact consumed                          |
 | --------------------- | -------------------------- | ------------------------------------------ |
-| `aur/PKGBUILD`        | Arch (AUR, `aria-fm-bin`)  | `aria-fm-v<ver>-linux-x86_64.tar.gz`       |
+| `aur/PKGBUILD`        | Arch (AUR, `aria-fm-bin`)  | `aria-fm-v<ver>-linux-<arch>.tar.gz`       |
 | `rpm/aria-fm.spec`    | Fedora / COPR              | `aria-fm-v<ver>-linux-<arch>.tar.gz`       |
 | `flatpak/fm.aria.Client.yml` | Flatpak / Flathub   | `aria-fm-v<ver>-linux-<arch>.tar.gz`       |
 
@@ -25,9 +25,10 @@ These hold for all three and are the things most likely to be got wrong:
   soname through purego (`internal/audio/backend_alsa_linux.go`, opening PCM
   `"default"`).
 
-  Note the AUR PKGBUILD's comment says alsa is a dependency "even though nothing
-  links it at build time". That is not accurate — Chromium links it directly, as
-  `objdump -p aria-shell | grep NEEDED` shows. The conclusion is unaffected.
+  The AUR PKGBUILD used to describe this as a dependency "even though nothing
+  links it at build time", which was wrong — Chromium links it directly, as
+  `objdump -p aria-shell | grep NEEDED` shows. The comment now names both
+  routes; the dependency itself never changed.
 
 - **openssl/libssl is not a dependency.** librespot-ffi is rustls, not
   native-tls. The cdylib's only `NEEDED` entries are `libgcc_s.so.1`,
@@ -63,7 +64,8 @@ directions, and the dependency list is hand-maintained as a result:
   `aria-shell` resolves out of its own directory and which nothing declares —
   making the package uninstallable.
 
-Build and inspect:
+Build and inspect (both arch tarballs must be in `~/rpmbuild/SOURCES` — see
+below for why):
 
 ```sh
 rpmbuild -bb packaging/rpm/aria-fm.spec
@@ -71,6 +73,44 @@ rpm -qp --requires  <built.rpm>   # expect the hand-written list, no libffmpeg.s
 rpm -qp --provides  <built.rpm>   # expect no bundled .so names
 rpm -qp --dump      <built.rpm> | grep chrome-sandbox   # expect mode 0104755
 ```
+
+### Why both tarballs are Sources
+
+`Source0` is the x86_64 tarball and `Source1` the aarch64 one, listed
+unconditionally, with `%prep` unpacking whichever matches `%{_arch}`. The
+obvious alternative — one `Source0` templated on `%{_arch}` — is what this spec
+used to have, and it cannot work under COPR.
+
+**COPR builds the SRPM once and reuses it for every enabled chroot.** An
+arch-templated `Source0` gets resolved on whichever builder makes the SRPM, so
+that SRPM carries only one arch's tarball, and the other chroot's `%prep` fails
+looking for a directory that was never packed. Listing both keeps a single SRPM
+valid everywhere, preserves rpm's sha256 verification of each source, and avoids
+needing network permission inside the build chroot.
+
+The cost is a ~262MB SRPM that every chroot downloads whole. That is deliberate.
+
+### COPR
+
+`.copr/Makefile` is the entry point. COPR clones the repo and runs
+`make -f .copr/Makefile srpm outdir=<dir>` with network and root inside a mock
+chroot; `spectool -g -R` fetches both tarballs and `rpmbuild -bs` produces the
+SRPM described above.
+
+Project: **`cmdly/aria-fm`**, chroots `fedora-*-x86_64` and `fedora-*-aarch64`.
+Wire a GitLab webhook to the COPR package so a release tag triggers a rebuild —
+that needs no CI secrets, since COPR pulls rather than being pushed to.
+
+Consumers:
+
+```sh
+dnf copr enable cmdly/aria-fm
+dnf install aria-fm
+```
+
+Note the spec's `Version` must already point at a **published** release when
+COPR builds, because `spectool` fetches the release tarballs by version. Bump
+`Version:` only after the release pipeline has uploaded both arches.
 
 ## Flatpak specifics
 
@@ -157,42 +197,62 @@ that the runtime ships the plugins and the sidecar starts.
   they are separate namespaces — but worth reconciling deliberately rather than
   by accident.
 
-## Open gap: no aarch64 release artifact
+## aarch64 release artifacts
 
-`scripts/package-electron.sh` fully supports aarch64 and produces a correct
-tarball (verified by building one natively on Fedora Asahi and running it — the
-Electron shell, the sidecar, the cdylib `dlopen`, and MPRIS all came up). But
-the release CI never invokes that lane: `.gitlab-ci.yml`'s `build` job runs
-`package-electron.sh` once on the x86 runner and uploads only
-`dist/aria-fm-*-linux-x86_64.tar.gz`.
-
-Both the spec (`ExclusiveArch: x86_64 aarch64`) and the manifest
-(`only-arches: [aarch64]`) are written for two arches, but the aarch64 source
-URL currently 404s and its `sha256` in the manifest is a placeholder. An
-aarch64 build fails at fetch, deliberately, rather than silently installing an
-x86_64 bundle.
-
-The CI side is now in place: `.gitlab-ci.yml` has a `build:linux-arm64` job that
+**Both arches ship as of v0.6.5.** `.gitlab-ci.yml`'s `build:linux-arm64`
 cross-builds on the existing x86 runner (no arm64 runner needed — the sidecar is
 cgo-free, so `GOOS`/`GOARCH` suffice and electron-builder fetches the arm64
-Electron), uploads the tarball and arm64 AppImage, and is a blocking `needs` of
-`release` with matching `--assets-link` entries.
+Electron), uploads `aria-fm-v<ver>-linux-aarch64.tar.gz` and
+`aria.fm-<ver>-arm64.AppImage`, and is a blocking `needs` of `release` with
+matching `--assets-link` entries.
 
-**It is still blocked upstream, and this ordering matters.** The pinned
-librespot-ffi release (`v0.1.3`) predates the linux-aarch64 build lane, so
-`scripts/fetch-librespot-ffi.sh linux aarch64` fails with
-`fetch failed: ...linux-aarch64.so`. Because `build:linux-arm64` is blocking,
-tagging aria.fm before that is resolved will **fail the release**. The sequence
-is:
+Verified on Fedora Asahi against the *published* v0.6.5 tarball rather than a
+local build: the sidecar binds `127.0.0.1:34115`, the embedded cdylib extracts
+and `dlopen`s (`librespot event: connect:initialized`, which only appears after
+a successful FFI call), `org.mpris.MediaPlayer2.aria` registers on the session
+bus, and a real Spotify account authenticates and negotiates a playback format.
 
-1. Tag librespot-ffi at a commit that includes the linux-aarch64 lane
-   (`5aa50f4` or later), and confirm its release published
-   `liblibrespot_ffi-linux-aarch64.so`.
-2. Bump `librespot-ffi.version` to that tag.
-3. Fill in the real `sha256` for the aarch64 source in
-   `flatpak/fm.aria.Client.yml` (currently a `000…` placeholder) once the first
-   aarch64 tarball exists.
-4. Then tag aria.fm.
+Getting here took two independent fixes. The second is the one worth
+remembering.
 
-Until step 1, local aarch64 builds need
-`LIBRESPOT_FFI_LIB=/path/to/liblibrespot_ffi-linux-aarch64.so`.
+**1. No aarch64 cdylib existed.** The pinned librespot-ffi release (`v0.1.3`)
+predated that crate's linux-aarch64 build lane, so
+`scripts/fetch-librespot-ffi.sh linux aarch64` failed at fetch. Resolved by
+pinning `v0.1.5`, the first librespot-ffi release publishing
+`liblibrespot_ffi-linux-aarch64.so`.
+
+**2. The staging gate could not identify a foreign-arch ELF.** With a correct
+cdylib published, the first v0.6.5 pipeline *still* failed — and the artifact
+was not at fault:
+
+```
+error: internal/librespot/embedded/librespot_ffi.so is 'elf64-little' but was
+       requested as aarch64 — wrong-arch cdylib, refusing to stage
+```
+
+The gate identified the architecture from `objdump -f`, and GNU BFD can only
+*name* the architectures it was compiled with — so on the x86 runner a perfectly
+good aarch64 cdylib read as the generic `elf64-little` and was refused. Fixed in
+`0c42406`, which reads `e_machine` straight out of the ELF header with `od`:
+host-independent, and needs no cross binutils.
+
+The rule that falls out of it: **never ask a host-dependent tool what a file
+is.** The same gate still *skips* its ISA (SVE/AVX-512) disassembly when no
+cross-objdump is present — honest, because it genuinely cannot see — but the
+arch assertion must not be skipped along with it. It therefore runs before the
+disassembler is chosen at all; while it sat after, a wrong-arch cdylib staged on
+a foreign host sailed straight through and would only have failed at `dlopen` on
+the user's machine.
+
+### Pinning hashes
+
+The AUR PKGBUILD and the flatpak manifest both pin sha256s computed from the
+**published** tarballs, never from a local build — the release build is not
+byte-reproducible against one. `scripts/bump-aur.sh <ver>` fetches both arches,
+rewrites both `sha256sums_<arch>` fields and regenerates `.SRCINFO`; it aborts
+with the PKGBUILD untouched if either tarball is missing.
+
+Note that the package registry accepts duplicate uploads under one name and
+serves the newest. Re-running a release pipeline on the same tag therefore
+*changes* the published bytes, and any hash pinned beforehand goes stale.
+Compute hashes after the pipeline you intend to ship, not while it is running.
