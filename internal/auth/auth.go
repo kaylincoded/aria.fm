@@ -68,9 +68,24 @@ func New(cfg Config) (*Manager, error) {
 		store: newStore(),
 		http:  &http.Client{Timeout: 15 * time.Second},
 	}
-	if t, err := m.store.load(); err == nil {
+	switch t, err := m.store.load(); {
+	case err == nil:
 		m.token = t
-	} else if !errors.Is(err, ErrNotSignedIn) {
+	case errors.Is(err, ErrNotSignedIn):
+		// Normal cold start with nothing persisted.
+	case errors.Is(err, ErrKeyringUnavailable):
+		// Start signed-out rather than refusing to start. A session with no
+		// Secret Service (minimal WM, container, Flatpak missing
+		// --talk-name=org.freedesktop.secrets) used to fail here and take the
+		// whole sidecar down with it, so the app never bound its port and the
+		// window never loaded — indistinguishable from a broken build.
+		//
+		// Logged rather than swallowed: a user who WAS signed in needs to know
+		// why they are being asked to sign in again, and sign-in itself will
+		// fail at save() with the same wrapped error.
+		// No "auth: " prefix here — ErrKeyringUnavailable already carries one.
+		log.Printf("%v — starting signed out; sign-in cannot persist until a keyring is available", err)
+	default:
 		return nil, fmt.Errorf("auth: load persisted token: %w", err)
 	}
 	return m, nil

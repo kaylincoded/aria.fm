@@ -172,14 +172,27 @@ URL currently 404s and its `sha256` in the manifest is a placeholder. An
 aarch64 build fails at fetch, deliberately, rather than silently installing an
 x86_64 bundle.
 
-Closing this needs an arm64 runner (or cross-build) lane in `.gitlab-ci.yml`
-that runs `TARGET_ARCH=aarch64 ./scripts/package-electron.sh "$CI_COMMIT_TAG"
-linux` and uploads the resulting tarball alongside the x86_64 one, plus the
-matching `--assets-link` entries in the `release` job. That change is **not**
-included here.
+The CI side is now in place: `.gitlab-ci.yml` has a `build:linux-arm64` job that
+cross-builds on the existing x86 runner (no arm64 runner needed — the sidecar is
+cgo-free, so `GOOS`/`GOARCH` suffice and electron-builder fetches the arm64
+Electron), uploads the tarball and arm64 AppImage, and is a blocking `needs` of
+`release` with matching `--assets-link` entries.
 
-It is also blocked upstream: the pinned librespot-ffi release (`v0.1.3`)
-predates the linux-aarch64 build lane, so `scripts/fetch-librespot-ffi.sh linux`
-on aarch64 fails with `fetch failed: ...linux-aarch64.so`. Until librespot-ffi
-is tagged with that lane, local aarch64 builds need
+**It is still blocked upstream, and this ordering matters.** The pinned
+librespot-ffi release (`v0.1.3`) predates the linux-aarch64 build lane, so
+`scripts/fetch-librespot-ffi.sh linux aarch64` fails with
+`fetch failed: ...linux-aarch64.so`. Because `build:linux-arm64` is blocking,
+tagging aria.fm before that is resolved will **fail the release**. The sequence
+is:
+
+1. Tag librespot-ffi at a commit that includes the linux-aarch64 lane
+   (`5aa50f4` or later), and confirm its release published
+   `liblibrespot_ffi-linux-aarch64.so`.
+2. Bump `librespot-ffi.version` to that tag.
+3. Fill in the real `sha256` for the aarch64 source in
+   `flatpak/fm.aria.Client.yml` (currently a `000…` placeholder) once the first
+   aarch64 tarball exists.
+4. Then tag aria.fm.
+
+Until step 1, local aarch64 builds need
 `LIBRESPOT_FFI_LIB=/path/to/liblibrespot_ffi-linux-aarch64.so`.
