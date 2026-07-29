@@ -3,6 +3,7 @@ package auth
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/zalando/go-keyring"
@@ -15,6 +16,21 @@ const (
 
 // ErrNotSignedIn means no persisted token was found in the OS keyring.
 var ErrNotSignedIn = errors.New("auth: not signed in")
+
+// ErrKeyringUnavailable means there is no usable OS keyring in this session —
+// distinct from the keyring working and holding no token (ErrNotSignedIn), and
+// from it failing for a real reason.
+//
+// On Linux this is the freedesktop Secret Service being absent: a minimal WM
+// session, a container, or a Flatpak without
+// --talk-name=org.freedesktop.secrets. Startup treats it as "not signed in"
+// rather than fatal, because the alternative is the app refusing to open at
+// all; see the comment on keyringUnavailable and the handling in New.
+//
+// Sign-in will still fail at save() on such a session, which is the right
+// place for it to fail: the user is doing something that genuinely requires
+// persistence, and gets an error naming the keyring.
+var ErrKeyringUnavailable = errors.New("auth: no usable OS keyring in this session")
 
 // ErrRefreshTokenRevoked means the persisted refresh token is no longer
 // valid — the token endpoint answered 400 invalid_grant (revoked, password
@@ -55,6 +71,9 @@ func (s *store) load() (*Token, error) {
 		if errors.Is(err, keyring.ErrNotFound) {
 			return nil, ErrNotSignedIn
 		}
+		if keyringUnavailable(err) {
+			return nil, fmt.Errorf("%w: %w", ErrKeyringUnavailable, err)
+		}
 		return nil, err
 	}
 	var t Token
@@ -69,7 +88,17 @@ func (s *store) save(t *Token) error {
 	if err != nil {
 		return err
 	}
-	return keyring.Set(keyringService, keyringUser, string(raw))
+	// Wrapped for legibility, not to soften it: unlike load(), a save that
+	// cannot reach the keyring is a genuine failure and must stay an error —
+	// silently "succeeding" would strand the user re-authenticating on every
+	// launch with no explanation.
+	if err := keyring.Set(keyringService, keyringUser, string(raw)); err != nil {
+		if keyringUnavailable(err) {
+			return fmt.Errorf("%w: %w", ErrKeyringUnavailable, err)
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *store) clear() error {

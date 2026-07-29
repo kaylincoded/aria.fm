@@ -95,6 +95,48 @@ build:
       - dist/aria-fm-*-linux-x86_64.tar.gz
       - dist/electron/*.AppImage
 
+# Linux arm64 (aarch64) packaging — Asahi, arm64 servers, Raspberry Pi, and the
+# arch the flatpak/RPM packaging in packaging/ declares support for.
+#
+# Runs on the SAME x86 runner as `build:` above, as a cross-build. No arm64
+# runner is needed: the sidecar is cgo-free on every platform (purego for the
+# cdylib and for ALSA audio), so GOOS/GOARCH alone cross-compiles it, and
+# electron-builder downloads the arm64 Electron. package-electron.sh threads
+# TARGET_ARCH through all four places that need it (cdylib fetch, GOARCH,
+# electron-builder target, output dir) — see its header comment.
+#
+# NOT allow_failure, and IS in release's `needs`. The mirror-image mistake is
+# already documented on build:mac: a job that may silently produce nothing
+# while the release still publishes leaves dangling asset links. If this lane
+# breaks, the release should stop.
+#
+# PREREQUISITE: librespot-ffi must publish liblibrespot_ffi-linux-aarch64.so at
+# the version pinned in librespot-ffi.version. The linux-aarch64 lane exists in
+# that repo but is not yet in a tagged release, so this job fails at cdylib
+# fetch until the pin is bumped to a tag that has it. Fetch failure is
+# deliberate rather than falling back to x86_64, which would embed a wrong-arch
+# cdylib that only fails later at dlopen on the user's machine.
+build:linux-arm64:
+  <<: *linux-toolchain
+  stage: build
+  rules:
+    - if: "$CI_COMMIT_TAG"
+  script:
+    - export PATH="$HOME/.bun/bin:$PATH"
+    - TARGET_ARCH=aarch64 ./scripts/package-electron.sh "$CI_COMMIT_TAG" linux
+    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria-fm/${CI_COMMIT_TAG}"
+    - TARBALL_PATH="$(ls dist/aria-fm-*-linux-aarch64.tar.gz)"
+    # electron-builder suffixes the arch only for non-x64 targets, so this is
+    # aria.fm-<ver>-arm64.AppImage while the x86_64 job's is unsuffixed.
+    - APPIMAGE_PATH="$(ls dist/electron/*-arm64.AppImage)"
+    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$TARBALL_PATH" "${PKG}/$(basename "$TARBALL_PATH")"
+    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$APPIMAGE_PATH" "${PKG}/$(basename "$APPIMAGE_PATH")"
+  artifacts:
+    expire_in: 1 week
+    paths:
+      - dist/aria-fm-*-linux-aarch64.tar.gz
+      - dist/electron/*-arm64.AppImage
+
 # release only creates the GitLab release pointing at the already-
 # uploaded package URLs (deterministic from the tag), so it needs no
 # curl/artifacts. The description comes from scripts/release-notes.sh:
@@ -110,12 +152,18 @@ release:
   needs:
     - job: build
       artifacts: false
+    - job: build:linux-arm64
+      artifacts: false
     - job: build:windows
       artifacts: false
   script:
     - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria-fm/${CI_COMMIT_TAG}"
     - TARBALL="aria-fm-${CI_COMMIT_TAG}-linux-x86_64.tar.gz"
     - APPIMAGE="aria.fm-${CI_COMMIT_TAG#v}.AppImage"
+    # arm64 counterparts from build:linux-arm64. electron-builder suffixes the
+    # arch only for non-x64, hence the asymmetry with APPIMAGE above.
+    - ARM_TARBALL="aria-fm-${CI_COMMIT_TAG}-linux-aarch64.tar.gz"
+    - ARM_APPIMAGE="aria.fm-${CI_COMMIT_TAG#v}-arm64.AppImage"
     - WIN="aria-fm-setup-${CI_COMMIT_TAG}.exe"
     - ARM_DMG="aria-fm-${CI_COMMIT_TAG}-mac-arm64.dmg"
     - UNI_DMG="aria-fm-${CI_COMMIT_TAG}-mac-universal.dmg"
@@ -152,8 +200,12 @@ release:
         --assets-link "{\"name\":\"${TARBALL}\",\"url\":\"${PKG}/${TARBALL}\",\"filepath\":\"/${TARBALL}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"${APPIMAGE}\",\"url\":\"${PKG}/${APPIMAGE}\",\"filepath\":\"/${APPIMAGE}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"${WIN}\",\"url\":\"${PKG}/${WIN}\",\"filepath\":\"/${WIN}\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"${ARM_TARBALL}\",\"url\":\"${PKG}/${ARM_TARBALL}\",\"filepath\":\"/${ARM_TARBALL}\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"${ARM_APPIMAGE}\",\"url\":\"${PKG}/${ARM_APPIMAGE}\",\"filepath\":\"/${ARM_APPIMAGE}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"tarball (latest alias)\",\"url\":\"${DIRECT}/${TARBALL}\",\"filepath\":\"/aria-fm-linux-x86_64.tar.gz\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"AppImage (latest alias)\",\"url\":\"${DIRECT}/${APPIMAGE}\",\"filepath\":\"/aria.fm-x86_64.AppImage\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"arm64 tarball (latest alias)\",\"url\":\"${DIRECT}/${ARM_TARBALL}\",\"filepath\":\"/aria-fm-linux-aarch64.tar.gz\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"arm64 AppImage (latest alias)\",\"url\":\"${DIRECT}/${ARM_APPIMAGE}\",\"filepath\":\"/aria.fm-aarch64.AppImage\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"Windows installer (latest alias)\",\"url\":\"${DIRECT}/${WIN}\",\"filepath\":\"/aria-fm-setup.exe\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"${ARM_DMG}\",\"url\":\"${PKG}/${ARM_DMG}\",\"filepath\":\"/${ARM_DMG}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"${UNI_DMG}\",\"url\":\"${PKG}/${UNI_DMG}\",\"filepath\":\"/${UNI_DMG}\",\"link_type\":\"other\"}" \
