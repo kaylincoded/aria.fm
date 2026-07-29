@@ -4,8 +4,9 @@
 # tag pipeline uploads the installer — CI never holds the secret key, so a
 # pipeline compromise cannot mint a signature the updater accepts.
 #
-# One-time setup:
-#   pacman -S minisign
+# One-time setup (needs minisign AND glab — the upload below uses glab):
+#   pacman -S minisign glab      # Arch
+#   dnf install minisign glab    # Fedora
 #   minisign -G -p aria-fm-release.pub -s ~/.config/aria.fm/aria-fm-release.key
 #   # paste the key line (2nd line) of aria-fm-release.pub into
 #   # internal/updater/verify.go updatePublicKey, commit, and back the
@@ -20,8 +21,16 @@ PROJ="cmdly%2Faria.fm"
 PKG="https://gitlab.com/api/v4/projects/${PROJ}/packages/generic/aria-fm/${TAG}"
 WIN="aria-fm-setup-${TAG}.exe"
 
-command -v minisign >/dev/null || { echo "minisign not installed (pacman -S minisign)" >&2; exit 1; }
-[ -f "$SECKEY" ] || { echo "secret key not found at ${SECKEY}" >&2; exit 1; }
+command -v minisign >/dev/null || { echo "minisign not installed (pacman -S minisign / dnf install minisign)" >&2; exit 1; }
+# Checked up front rather than at the upload, so a missing glab fails before
+# the key is used rather than after — signing then discarding the signature
+# because the publish leg is unavailable is a confusing way to lose a run.
+command -v glab >/dev/null || { echo "glab not installed (pacman -S glab / dnf install glab)" >&2; exit 1; }
+[ -f "$SECKEY" ] || {
+  echo "secret key not found at ${SECKEY}" >&2
+  echo "  it is deliberately offline — restore it from backup for this run only." >&2
+  exit 1
+}
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
