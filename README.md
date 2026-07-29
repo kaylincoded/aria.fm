@@ -209,9 +209,10 @@ running process.
 
 ## Status
 
-**v0.6.4 — current release (Linux + Windows, macOS beta).** Install from
-the AUR (`aria-fm-bin`), the AppImage, the release tarball, the Windows
-installer, or an unsigned mac dmg (universal or arm64); see
+**v0.6.5 — current release (Linux + Windows, macOS beta).** Install from
+the AUR (`aria-fm-bin`), a Flatpak or RPM (see `packaging/`), the AppImage,
+the release tarball, the Windows installer, or an unsigned mac dmg
+(universal or arm64); Linux ships x86_64 and aarch64 builds. See
 [Install](#install). Since 0.3.0 the app runs on an Electron/Chromium shell —
 moved off WebKitGTK (capped at ~60fps on the test panel) — driving the same
 UI over a local Go HTTP/WS server and hitting the display's full refresh
@@ -219,8 +220,10 @@ rate. 0.5.2 brought Windows: the librespot cdylib loads through a hardened
 `LoadLibraryEx` path, audio runs on WASAPI via oto, and credentials land in
 Windows Credential Manager. macOS graduated to a shipped build in 0.5.7 and
 to universal (Apple Silicon + Intel) dmgs in 0.6.0. 0.6.4 adds radio
-stations. Packaging is electron-builder (AppImage + AUR tarball on Linux,
-NSIS on Windows, dmg on macOS).
+stations, and 0.6.5 adds Flatpak and RPM packaging plus Linux aarch64
+builds. Packaging is electron-builder (AppImage + AUR tarball on Linux,
+NSIS on Windows, dmg on macOS), with Flatpak and RPM manifests under
+`packaging/`.
 
 The feature baseline:
 
@@ -262,6 +265,7 @@ The feature baseline:
 - **0.6.1** — library-search fix: fold precomposed Latin letters so an accented title matches an unaccented query and vice-versa
 - **0.6.2** — hotkey-hint fix (ignore the Super modifier while a hint-hold is active) plus a first pass of perf quick wins
 - **0.6.3** — wire the album-card context menu on the artist page (right-clicking those cards did nothing before)
+- **0.6.5** — Flatpak and RPM packaging plus Linux aarch64 releases. The flatpak (`fm.aria.Client`) runs Chromium's sandbox through zypak rather than a setuid `chrome-sandbox`, and needs `--talk-name=org.freedesktop.secrets` (keyring), `--share=network` (the OAuth callback binds `127.0.0.1:8888` while the browser opens on the host) and `--socket=pulseaudio` (the sidecar speaks ALSA and resolves through the runtime's pulse plugin). The RPM repacks the release tarball for COPR, with stripping disabled — stripped Electron binaries do not start — and rpm's ELF scanner excluded from `/opt/aria.fm` so the bundled `libEGL`/`libffmpeg`/`libvulkan` are neither advertised as system libraries nor demanded as dependencies. `build:linux-arm64` cross-builds the aarch64 tarball and AppImage on the x86 runner, since the cgo-free sidecar needs only `GOOS`/`GOARCH`. Also fixes a startup failure on any session without an OS keyring (minimal WM, container, or a flatpak without the secrets permission), where a non-"not found" keyring error killed the sidecar before it bound its port
 - **0.6.4** — radio + macOS Now Playing: Start radio / Go to radio on any track, album, artist, or playlist. Stations resolve through Spotify's autoplay engine via a new `lrs_get_autoplay_context` in librespot-ffi 0.1.3 — a station's tracks are generated on demand rather than stored as a playlist, so the typed autoplay call is the only way to reach them — then play endlessly, topping the queue up as it drains with cross-page de-duplication. Go to radio opens the station as a browse page seeded with the entity's artwork; the Play button follows the order shown; viewing the station that's playing shows its live queue with the current track highlighted, and a now-playing RADIO badge links back to it. A track with no station of its own falls back to its primary artist's radio. macOS also gains a real Now Playing widget and media-key controls (`MPNowPlayingInfoCenter` / `MPRemoteCommandCenter`), a BackBar that stays clickable inside the titlebar drag strip, and a re-encoded app icon that renders above 128px
 
 Deferred to post-v0: AppImage self-update (release-asset match + `$APPIMAGE` swap), macOS signing/notarization, Windows SMTC now-playing, show / episode detail pages.
