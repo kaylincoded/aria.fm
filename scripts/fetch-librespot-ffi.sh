@@ -181,6 +181,26 @@ elf_arch() {
 }
 
 check_isa() {
+  # Assert the artifact IS the architecture we are about to gate it as, BEFORE
+  # choosing a disassembler. This reads the ELF header directly (see elf_arch),
+  # so it needs no tooling and cannot be skipped.
+  #
+  # Order matters: the disassembler selection below returns early when no
+  # capable objdump exists, and while this check sat after it the assertion was
+  # unreachable in exactly the cross-build case it exists to protect — an
+  # aarch64 lane on an x86 runner with no cross-binutils staged whatever it was
+  # given, wrong arch and all, and only failed at dlopen on the user's machine.
+  #
+  # Non-ELF inputs (Mach-O, PE) yield nothing here and fall through to the
+  # format-string check further down, which does need a disassembler.
+  local actual
+  actual="$(elf_arch "$1")"
+  if [ -n "$actual" ] && [ "$actual" != "$GATE_ARCH" ]; then
+    echo "error: $1 is ${actual} but was requested as ${GATE_ARCH} — wrong-arch cdylib, refusing to stage" >&2
+    rm -f "$DEST"
+    exit 1
+  fi
+
   # binutils objdump only parses ELF — a Mach-O dylib needs llvm-objdump, or
   # otool when this runs on macOS itself (LIBRESPOT_FFI_LIB staging in the
   # test VM). Either disassembler feeds the same grep (aria.fm-783).
