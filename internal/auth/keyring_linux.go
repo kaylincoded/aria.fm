@@ -5,6 +5,7 @@ package auth
 import (
 	"errors"
 	"net"
+	"os/exec"
 	"strings"
 
 	"github.com/godbus/dbus/v5"
@@ -51,6 +52,23 @@ func keyringUnavailable(err error) bool {
 			return true
 		}
 		return false
+	}
+
+	// No DBUS_SESSION_BUS_ADDRESS, so godbus falls back to autolaunching a bus
+	// by exec'ing dbus-launch — which a minimal image simply does not have:
+	//
+	//   exec: "dbus-launch": executable file not found in $PATH
+	//
+	// godbus returns that raw *exec.Error unwrapped, so it carries neither a
+	// D-Bus name nor a godbus message. Caught by type: the only subprocess the
+	// keyring path ever spawns is the bus autolaunch, so an exec failure here
+	// can only mean "no session bus is obtainable".
+	//
+	// This is not a corner case — it is the default state of any bare
+	// container, and it is how aria.fm's own CI runs.
+	var execErr *exec.Error
+	if errors.As(err, &execErr) {
+		return true
 	}
 
 	// The bus address is set but nothing is listening there — a stale

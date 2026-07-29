@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os/exec"
 	"syscall"
 	"testing"
 
@@ -41,6 +42,16 @@ func TestKeyringUnavailable(t *testing.T) {
 		{
 			name: "no session bus",
 			err:  errors.New("dbus: couldn't determine address of session bus"),
+			want: true,
+		},
+		{
+			// The default state of a bare container: no bus address, so godbus
+			// tries to autolaunch one and dbus-launch is not installed. This
+			// is how CI runs, and it is what the first version of this
+			// classifier missed — CI caught it, not the local test run, since
+			// a desktop always has a session bus.
+			name: "dbus-launch missing",
+			err:  &exec.Error{Name: "dbus-launch", Err: exec.ErrNotFound},
 			want: true,
 		},
 		{
