@@ -8,20 +8,53 @@ import type { WhatsNewNotes } from "../types/ui";
 // on-demand path. Tone target: an Arc/Notion release announcement —
 // restrained, well-spaced, no dismissal guilt, no feature-tour chrome.
 
+// Bullets are authored emoji-led with an optional headline — detail split
+// at the first em-dash: the part before renders as the row's claim line
+// (larger, lighter, with the emoji), the part after as the supporting sub
+// — the claim/sub rhythm from the site's terms/hero pages. Tolerant of
+// bullets missing either the emoji or the dash (rendered as a bare claim).
+function splitLeadingEmoji(bullet: string): { emoji: string | null; text: string } {
+  const m = /^(\p{Extended_Pictographic}(?:\uFE0F)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F)?)*)\s*/u.exec(
+    bullet,
+  );
+  if (!m) return { emoji: null, text: bullet };
+  return { emoji: m[1], text: bullet.slice(m[0].length) };
+}
+
+function splitBullet(bullet: string): { emoji: string | null; headline: string; body?: string } {
+  const { emoji, text } = splitLeadingEmoji(bullet);
+  const dash = text.indexOf(" — ");
+  if (dash < 0) return { emoji, headline: text };
+  return { emoji, headline: text.slice(0, dash), body: text.slice(dash + " — ".length) };
+}
+
 export function WhatsNewContent({ notes }: { notes: WhatsNewNotes }) {
   return (
     <div className="flex flex-col gap-5">
       <div className="text-lg font-light text-foreground">
         What's new in {notes.version}
       </div>
-      {/* Bullets arrive emoji-led from the authored front-matter, so no
-          list markers — each line is self-contained. */}
-      <ul className="flex flex-col gap-3">
-        {notes.bullets.map((b, i) => (
-          <li key={i} className="text-sm text-foreground/85 leading-relaxed">
-            {b}
-          </li>
-        ))}
+      <ul className="flex flex-col gap-4">
+        {notes.bullets.map((b, i) => {
+          const { emoji, headline, body } = splitBullet(b);
+          return (
+            <li key={i} className="flex items-start gap-3">
+              {emoji ? (
+                <span className="text-xl leading-none shrink-0 mt-0.5">{emoji}</span>
+              ) : null}
+              <div className="flex flex-col gap-0.5">
+                <span className="text-base font-light text-foreground leading-snug">
+                  {headline}
+                </span>
+                {body ? (
+                  <span className="text-sm text-muted-foreground/85 leading-relaxed">
+                    {body}
+                  </span>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
       </ul>
       <a
         href={notes.changelog_url}
