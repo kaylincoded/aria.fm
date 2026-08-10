@@ -44,7 +44,7 @@
 %global __requires_exclude_from ^%{instdir}/.*$
 
 Name:           aria-fm
-Version:        0.6.5
+Version:        0.6.6
 Release:        1%{?dist}
 Summary:        Native Spotify desktop client — Go + Electron (Chromium) + librespot
 
@@ -202,6 +202,9 @@ install -Dm644 aria.png \
 %{instdir}/*
 
 %changelog
+* Mon Aug 10 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.6.6-1
+- Update to 0.6.6.
+
 * Wed Jul 29 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.6.5-1
 - Update to 0.6.5, the first release publishing a linux-aarch64 tarball.
 - Ship both arch tarballs as Source0/Source1 so a single SRPM builds correctly
