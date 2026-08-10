@@ -43,7 +43,10 @@ whatsnew:
 Each bullet leads with an emoji and describes what the user can now do or
 what got better — no commit subjects, no internal component names. Someone
 who doesn't know what spclient or a cdylib is should finish it knowing what
-changed for them. The modal embeds these at build time via the
+changed for them. Split a bullet at its first em-dash to give the modal a
+claim/sub rhythm: the part before the dash renders as the row's larger,
+lighter headline (next to the emoji) and the part after as the supporting
+detail beneath it. The modal embeds these at build time via the
 `docs/releases` Go package (`releases.go`) and no-ops silently for tags
 without a block; `release-notes.sh` strips the block before publishing, so
 it never appears on the GitLab release page.
