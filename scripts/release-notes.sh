@@ -21,7 +21,11 @@ VER="${TAG#v}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 if [ -f "${ROOT}/docs/releases/${TAG}.md" ]; then
-  cat "${ROOT}/docs/releases/${TAG}.md"
+  # Strip the YAML front-matter if present: the `whatsnew` bullet list
+  # is authored for the in-app modal (aria.fm-7lx1) and doesn't belong
+  # in the GitLab release body.
+  awk 'NR==1 && $0=="---" {infm=1; next} infm && $0=="---" {infm=0; next} !infm' \
+    "${ROOT}/docs/releases/${TAG}.md"
 elif ENTRY="$(grep -m1 "^- \*\*${VER}\*\* — " "${ROOT}/README.md")"; then
   printf "### What's changed\n\n"
   printf '%s\n' "$ENTRY" | sed "s/^- \*\*${VER}\*\* — /- /"

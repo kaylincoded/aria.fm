@@ -38,8 +38,10 @@ export function StationPage({
   const [reloadKey, setReloadKey] = useState(0);
   const retry = useCallback(() => setReloadKey((k) => k + 1), []);
 
-  // Scroll the currently-playing row into view once the list loads (the live
-  // queue puts it near the top, but a preview may have it further down).
+  // Scroll the currently-playing row into view once the list loads. The
+  // backend serves a cached snapshot, so the current track sits wherever it
+  // naturally fell in the list (or is absent once playback passes row 100) —
+  // the highlight has to find it, not the other way around.
   const currentRowRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (station && currentTrackUri) {

@@ -74,6 +74,18 @@ export interface CacheSettings {
 // UpdateSettings mirrors internal/settings.UpdateSettings.
 export interface UpdateSettings {
   auto_check: boolean;
+  // Optional: settings.json files from before What's New existed lack
+  // both keys; treat missing auto-show as on.
+  whats_new_auto_show?: boolean;
+  last_seen_version?: string;
+}
+
+// WhatsNewNotes mirrors whatsnew.Notes — the user-facing announcement
+// for one version, authored as front-matter in docs/releases/<tag>.md.
+export interface WhatsNewNotes {
+  version: string;
+  bullets: string[];
+  changelog_url: string;
 }
 
 // When the hotkey hint caps render: always, only while Ctrl/⌘ is held,

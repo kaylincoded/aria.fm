@@ -66,8 +66,19 @@ type UISettings struct {
 //     newer version on launch and surfaces an unobtrusive notice. The
 //     manual "Check for updates" button in Preferences ▸ About works
 //     regardless of this flag.
+//
+//   - WhatsNewAutoShow: when true, the What's New modal appears on the
+//     first launch after the app updates to a version with authored
+//     notes (aria.fm-7lx1). The notes stay reachable on demand from
+//     Preferences regardless of this flag.
+//
+//   - LastSeenVersion: the app version whose notes were last shown (or
+//     seeded at install). Not a preference — bookkeeping so the modal
+//     fires once per version.
 type UpdateSettings struct {
-	AutoCheck bool `json:"auto_check"`
+	AutoCheck        bool   `json:"auto_check"`
+	WhatsNewAutoShow bool   `json:"whats_new_auto_show"`
+	LastSeenVersion  string `json:"last_seen_version"`
 }
 
 // CacheSettings holds librespot audio-cache preferences.
@@ -99,7 +110,8 @@ func Defaults() Settings {
 			VolumePercent: DefaultVolumePercent,
 		},
 		Update: UpdateSettings{
-			AutoCheck: true,
+			AutoCheck:        true,
+			WhatsNewAutoShow: true,
 		},
 		UI: UISettings{
 			HotkeyHints: "hold",
@@ -109,9 +121,10 @@ func Defaults() Settings {
 
 // Store owns the live Settings value and serializes mutations.
 type Store struct {
-	mu       sync.RWMutex
-	settings Settings
-	path     string
+	mu           sync.RWMutex
+	settings     Settings
+	path         string
+	createdFresh bool
 }
 
 // NewStore loads settings from configDir/settings.json (creating the
@@ -141,11 +154,21 @@ func NewStore(configDir string) (*Store, error) {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return nil, fmt.Errorf("settings: load %q: %w", s.path, err)
 		}
+		// No settings.json existed: this is a fresh install. The
+		// What's New flow uses this to seed last_seen_version so new
+		// users aren't greeted with a changelog (aria.fm-7lx1).
+		s.createdFresh = true
 		if err := s.save(); err != nil {
 			return nil, fmt.Errorf("settings: write defaults %q: %w", s.path, err)
 		}
 	}
 	return s, nil
+}
+
+// CreatedFresh reports whether this Store created settings.json (i.e.
+// the install had no prior settings). True only on the first run.
+func (s *Store) CreatedFresh() bool {
+	return s.createdFresh
 }
 
 // Get returns the current Settings by value (callers cannot mutate).
@@ -198,6 +221,12 @@ func (s *Store) load() error {
 	// existed).
 	if next.Audio.VolumePercent == 0 && !hasJSONKey(data, "audio", "volume_percent") {
 		next.Audio.VolumePercent = DefaultVolumePercent
+	}
+	// update.whats_new_auto_show: off (false) is a legitimate setting,
+	// so only fall back to the default when the field is genuinely
+	// absent (older settings.json from before What's New existed).
+	if !next.Update.WhatsNewAutoShow && !hasJSONKey(data, "update", "whats_new_auto_show") {
+		next.Update.WhatsNewAutoShow = true
 	}
 	s.settings = next
 	return nil

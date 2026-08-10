@@ -26,3 +26,24 @@ with identifiers in `code` spans. Release-wide caveats (re-cut tags,
 unsigned builds) go in a `>` blockquote at the end. `v0.6.4.md` is the
 reference example; the README changelog entry stays the compact history —
 write both.
+
+## What's New front-matter
+
+Optionally, start the file with a YAML front-matter block holding 3-5
+user-facing bullets for the in-app What's New modal (aria.fm-7lx1):
+
+```markdown
+---
+whatsnew:
+  - "📻 Start a radio station from any track, album, artist, or playlist"
+  - "🍏 Media keys and the Now Playing widget now work on macOS"
+---
+```
+
+Each bullet leads with an emoji and describes what the user can now do or
+what got better — no commit subjects, no internal component names. Someone
+who doesn't know what spclient or a cdylib is should finish it knowing what
+changed for them. The modal embeds these at build time via the
+`docs/releases` Go package (`releases.go`) and no-ops silently for tags
+without a block; `release-notes.sh` strips the block before publishing, so
+it never appears on the GitLab release page.

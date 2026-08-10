@@ -26,6 +26,7 @@ import (
 	"aria.fm/internal/store"
 	"aria.fm/internal/updater"
 	"aria.fm/internal/webapi"
+	"aria.fm/internal/whatsnew"
 	"aria.fm/pkg/types"
 
 	"github.com/godbus/dbus/v5"
@@ -177,11 +178,13 @@ type App struct {
 	// playing. pollPlayback tops up the Spotify queue from it as the queue
 	// drains (endless radio); any explicit Play clears it. Guarded by mu.
 	radioStation *radio.Station
-	// Seed URI of the active station (matches the radio:started payload).
-	// When GetStation is asked for this seed it returns the live queue —
-	// what's actually playing — instead of a fresh, differently-ordered
-	// resolve. "" when no radio is active. Guarded by mu.
+	// Seed URI of the active station (matches the radio:started payload);
+	// the RADIO badge in the now-playing bar navigates to the station page
+	// for it. "" when no radio is active. Guarded by mu.
 	radioSeed string
+	// stationCache holds the resolved station snapshots GetStation serves,
+	// keyed by the requested seed (aria.fm-q5bs). Own mutex, not mu.
+	stationCache *stationCache
 
 	// playbackFrozen marks lastState as a synthetic paused snapshot,
 	// pinned when playback stopped out from under us (player:stopped or
@@ -257,6 +260,7 @@ func New(
 		cacheRoot:    cacheRoot,
 		settings:     settingsStore,
 		metaStore:    metaStore,
+		stationCache: newStationCache(),
 		sessionState: SessionIdle,
 	}
 }
@@ -706,6 +710,63 @@ func (a *App) SetHotkeyHints(mode string) error {
 	}
 	return a.settings.Update(func(s *settings.Settings) {
 		s.UI.HotkeyHints = mode
+	})
+}
+
+// === What's New (aria.fm-7lx1) ===
+
+// GetWhatsNew returns the user-facing release notes authored for the
+// running version, or nil when none exist (including 0.0.0-dev builds).
+// This is the on-demand path — Preferences shows it regardless of the
+// auto-show toggle or whether the modal was already dismissed.
+func (a *App) GetWhatsNew() *whatsnew.Notes {
+	return whatsnew.For(a.GetVersion())
+}
+
+// PendingWhatsNew returns the notes to auto-show on this launch, or nil
+// when the modal should stay silent: auto-show disabled, no notes
+// authored for this version, or this version already seen. A fresh
+// install (settings.json created this run) seeds last_seen_version here
+// so the modal never greets a first run — the seed happens regardless
+// of the toggle, so enabling it later doesn't surface a stale release.
+func (a *App) PendingWhatsNew() *whatsnew.Notes {
+	if a.settings == nil {
+		return nil
+	}
+	v := a.GetVersion()
+	if a.settings.CreatedFresh() {
+		_ = a.settings.Update(func(s *settings.Settings) {
+			s.Update.LastSeenVersion = v
+		})
+		return nil
+	}
+	s := a.settings.Get()
+	if !s.Update.WhatsNewAutoShow || s.Update.LastSeenVersion == v {
+		return nil
+	}
+	return whatsnew.For(v)
+}
+
+// DismissWhatsNew records the running version as seen so the auto-show
+// modal fires once per version.
+func (a *App) DismissWhatsNew() error {
+	if a.settings == nil {
+		return nil
+	}
+	v := a.GetVersion()
+	return a.settings.Update(func(s *settings.Settings) {
+		s.Update.LastSeenVersion = v
+	})
+}
+
+// SetWhatsNewAutoShow persists the auto-popup preference (Preferences ▸
+// General toggle).
+func (a *App) SetWhatsNewAutoShow(on bool) error {
+	if a.settings == nil {
+		return nil
+	}
+	return a.settings.Update(func(s *settings.Settings) {
+		s.Update.WhatsNewAutoShow = on
 	})
 }
 
@@ -1387,6 +1448,11 @@ func (a *App) StartRadio(seedURI string) error {
 	a.radioStation = station
 	a.radioSeed = station.Seed
 	a.mu.Unlock()
+	// A fresh StartRadio resolve is ordered differently from any cached
+	// snapshot the page might hold — drop them so revisiting the station
+	// re-resolves instead of showing a stale list. PlayStation doesn't do
+	// this: it plays the displayed snapshot, so the cache stays in sync.
+	a.stationCache.clear()
 	a.emitEvent("radio:started", station.Seed)
 	return nil
 }
@@ -1396,54 +1462,20 @@ func (a *App) StartRadio(seedURI string) error {
 // name, and the first batch of hydrated tracks. Unlike StartRadio it does
 // not play anything; it backs the "Go to radio" page. Because the station is
 // endless and dynamic, this is a point-in-time view, not a stable playlist.
+//
+// The snapshot is cached per seed: a fresh resolve can order tracks
+// differently, and the frontend wants the page to look the same every time
+// it is opened (the currently-playing row is highlighted in place, not
+// hoisted to the top). Caching also makes the "jump back to radio" path a
+// pure map hit instead of a resolve + continuation walk + track hydration.
+// The cache is dropped when a station starts via StartRadio, whose resolve
+// order differs from any cached snapshot (aria.fm-q5bs).
 func (a *App) GetStation(seedURI string) (*types.StationView, error) {
 	if a.librespot == nil {
 		return nil, librespot.ErrAutoplayUnsupported
 	}
-	// If this is the station that's currently playing, show its LIVE queue —
-	// the actual tracks in flight, current first — rather than a fresh,
-	// differently-ordered resolve. This is what "go to radio" / the RADIO
-	// badge should reflect.
-	a.mu.RLock()
-	active := seedURI == a.radioSeed
-	a.mu.RUnlock()
-	if active {
-		if q, err := a.api.GetQueue(a.ctx); err == nil && q != nil {
-			// seen spans the whole displayed list — the queue rows AND the
-			// backfill below — so a track can never appear twice on screen.
-			// Spotify's queue is allowed to repeat a track; the station's
-			// continuation knows nothing about what's already queued.
-			seen := make(map[string]bool, stationViewTracks)
-			tracks := make([]types.Track, 0, stationViewTracks)
-			add := func(t types.Track) {
-				if t.URI == "" || seen[t.URI] {
-					return
-				}
-				seen[t.URI] = true
-				tracks = append(tracks, t)
-			}
-			if q.CurrentlyPlaying != nil {
-				add(*q.CurrentlyPlaying)
-			}
-			for _, t := range q.Queue {
-				add(t)
-			}
-			if len(tracks) > 0 {
-				// /v1/me/player/queue reports at most 20 ahead, so the live
-				// queue alone cliffs at 21 rows — far short of the 50 the
-				// non-active path shows. Extend it from a fresh resolve so
-				// both paths look the same length.
-				tracks = append(tracks, a.stationBackfill(seedURI, seen, stationViewTracks-len(tracks))...)
-				name, image := a.stationMeta(seedURI)
-				return &types.StationView{
-					Seed:     seedURI,
-					Name:     name,
-					ImageURL: image,
-					Tracks:   tracks,
-				}, nil
-			}
-		}
-		// Fall through to a fresh resolve if the queue read failed.
+	if v := a.stationCache.get(seedURI); v != nil {
+		return v, nil
 	}
 
 	station, err := radio.Open(a.radioBackend(), seedURI)
@@ -1463,67 +1495,14 @@ func (a *App) GetStation(seedURI string) (*types.StationView, error) {
 		return nil, err
 	}
 	name, image := a.stationMeta(station.Seed)
-	return &types.StationView{
+	view := &types.StationView{
 		Seed:     station.Seed,
 		Name:     name,
 		ImageURL: image,
 		Tracks:   tracks,
-	}, nil
-}
-
-// stationBackfill returns up to n more tracks for a station whose live
-// queue is already on screen, skipping every URI in seen and recording
-// what it returns there. Best-effort: the live queue is the part that has
-// to be right, so any failure resolving the continuation degrades to a
-// shorter list rather than an error page.
-//
-// seen is mutated. Callers pass the set backing the rows already built.
-func (a *App) stationBackfill(seedURI string, seen map[string]bool, n int) []types.Track {
-	if n <= 0 || a.librespot == nil {
-		return nil
 	}
-	station, err := radio.Open(a.radioBackend(), seedURI)
-	if err != nil {
-		log.Printf("radio: backfill %s: open: %v", seedURI, err)
-		return nil
-	}
-	// Exclude before Take: it drops these from the buffer AND marks them
-	// seen station-side, so later continuation pages can't re-serve them
-	// either.
-	queued := make([]string, 0, len(seen))
-	for u := range seen {
-		queued = append(queued, u)
-	}
-	station.Exclude(queued)
-
-	uris, err := station.Take(n)
-	if err != nil && !errors.Is(err, radio.ErrExhausted) {
-		log.Printf("radio: backfill %s: take: %v", seedURI, err)
-	}
-	if len(uris) == 0 {
-		return nil
-	}
-	ids := make([]string, 0, len(uris))
-	for _, u := range uris {
-		ids = append(ids, u[strings.LastIndex(u, ":")+1:])
-	}
-	more, err := a.api.GetTracks(a.ctx, ids)
-	if err != nil {
-		log.Printf("radio: backfill %s: GetTracks: %v", seedURI, err)
-		return nil
-	}
-	// Belt and braces. Exclude already covers this, but GetTracks results
-	// are keyed by id rather than URI and a relinked/duplicate id would
-	// otherwise put the same row on screen twice.
-	out := more[:0]
-	for _, t := range more {
-		if t.URI == "" || seen[t.URI] {
-			continue
-		}
-		seen[t.URI] = true
-		out = append(out, t)
-	}
-	return out
+	a.stationCache.put(seedURI, view)
+	return view, nil
 }
 
 // stationMeta resolves the seed entity's display name and hero artwork in a

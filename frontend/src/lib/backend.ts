@@ -24,6 +24,7 @@ import type {
   SessionStatePayload,
   Settings,
   UpdateInfo,
+  WhatsNewNotes,
 } from "../types/ui";
 
 // Typed wrappers around rpc() for every aria.fm/app.App method.
@@ -60,6 +61,28 @@ export async function SetHotkeyHints(mode: HotkeyHintMode): Promise<void> {
 
 export async function SetAutoCheckUpdates(on: boolean): Promise<void> {
   return rpc<void>("SetAutoCheckUpdates", [on]);
+}
+
+// What's New (aria.fm-7lx1). GetWhatsNew is the on-demand path — the
+// notes for the running version, or null when none were authored (dev
+// builds included). PendingWhatsNew is the auto-show gate: null unless
+// the toggle is on, this version has notes, and it hasn't been seen.
+export async function GetWhatsNew(): Promise<WhatsNewNotes | null> {
+  return rpc<WhatsNewNotes | null>("GetWhatsNew");
+}
+
+export async function PendingWhatsNew(): Promise<WhatsNewNotes | null> {
+  return rpc<WhatsNewNotes | null>("PendingWhatsNew");
+}
+
+// Records the running version as seen so the modal fires once per
+// version. Called on every dismiss path (escape, click-outside, close).
+export async function DismissWhatsNew(): Promise<void> {
+  return rpc<void>("DismissWhatsNew");
+}
+
+export async function SetWhatsNewAutoShow(on: boolean): Promise<void> {
+  return rpc<void>("SetWhatsNewAutoShow", [on]);
 }
 
 export async function SignIn(): Promise<void> {

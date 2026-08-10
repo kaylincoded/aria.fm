@@ -16,10 +16,11 @@ import { useTrackArt } from "../lib/imageCache";
 import { peekAccountProfile } from "../lib/userContext";
 import { isDarwinShell } from "../lib/platform";
 import type { AccountProfile } from "../types/spotify";
-import type { CacheStats, HotkeyHintMode, Settings, UpdateInfo } from "../types/ui";
+import type { CacheStats, HotkeyHintMode, Settings, UpdateInfo, WhatsNewNotes } from "../types/ui";
 import { EmptyState } from "./EmptyState";
 import { Toggle } from "./Toggle";
 import { useToast } from "./Toast";
+import { WhatsNewContent } from "./WhatsNew";
 
 const REPO_URL = "https://gitlab.com/cmdly/aria.fm";
 const PRIVACY_URL = "https://aria.fm/privacy.html";
@@ -513,9 +514,10 @@ function GeneralTab({
 }) {
   const toast = useToast();
   const autoCheck = settings?.update?.auto_check ?? true;
+  const whatsNewAuto = settings?.update?.whats_new_auto_show ?? true;
   const raw = settings?.ui?.hotkey_hints;
   const hintMode: HotkeyHintMode =
-    raw === "always" || raw === "never" ? raw : "hold";
+    raw === "always" || raw === "hold" || raw === "never" ? raw : "hold";
 
   const toggle = async () => {
     if (!settings) return;
@@ -525,6 +527,18 @@ function GeneralTab({
       await backend.SetAutoCheckUpdates(next);
     } catch (e) {
       onChanged({ ...settings, update: { auto_check: autoCheck } });
+      toast.push(formatError(e, "Couldn't save setting"));
+    }
+  };
+
+  const toggleWhatsNew = async () => {
+    if (!settings) return;
+    const next = !whatsNewAuto;
+    onChanged({ ...settings, update: { ...settings.update, whats_new_auto_show: next } });
+    try {
+      await backend.SetWhatsNewAutoShow(next);
+    } catch (e) {
+      onChanged({ ...settings, update: { ...settings.update, whats_new_auto_show: whatsNewAuto } });
       toast.push(formatError(e, "Couldn't save setting"));
     }
   };
@@ -565,6 +579,25 @@ function GeneralTab({
             checked={autoCheck}
             onChange={() => toggle()}
             label="Check for updates on launch"
+          />
+        </div>
+      </div>
+
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col">
+          <span className="text-sm text-foreground/90">
+            Show What's New after updates
+          </span>
+          <span className="text-xs text-muted-foreground/70">
+            A short summary of what changed, once per version. Always
+            reachable from About.
+          </span>
+        </div>
+        <div className="mt-0.5">
+          <Toggle
+            checked={whatsNewAuto}
+            onChange={() => toggleWhatsNew()}
+            label="Show What's New after updates"
           />
         </div>
       </div>
@@ -616,11 +649,17 @@ function AboutTab() {
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
   const [managed, setManaged] = useState(false);
+  // What's New on-demand entry (aria.fm-7lx1): notes for the running
+  // version, shown inline regardless of the auto-show toggle or prior
+  // dismissal. null = no notes authored (dev builds) = no entry point.
+  const [notes, setNotes] = useState<WhatsNewNotes | null>(null);
+  const [showNotes, setShowNotes] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
     backend.GetVersion().then(setVersion).catch(() => {});
     backend.IsManagedInstall().then(setManaged).catch(() => {});
+    backend.GetWhatsNew().then(setNotes).catch(() => {});
   }, []);
 
   const check = async () => {
@@ -649,6 +688,20 @@ function AboutTab() {
     }
   };
 
+  if (showNotes && notes) {
+    return (
+      <div className="flex flex-col gap-4">
+        <button
+          onClick={() => setShowNotes(false)}
+          className="self-start text-xs text-muted-foreground/80 hover:text-foreground transition"
+        >
+          ← Back
+        </button>
+        <WhatsNewContent notes={notes} />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-5">
       <div>
@@ -656,6 +709,14 @@ function AboutTab() {
         <div className="text-xs text-muted-foreground/70 font-mono tabular-nums mt-0.5">
           {version || "—"}
         </div>
+        {notes && (
+          <button
+            onClick={() => setShowNotes(true)}
+            className="mt-1.5 text-xs text-primary hover:underline"
+          >
+            What's new in {notes.version}
+          </button>
+        )}
       </div>
       <p className="text-sm text-muted-foreground/85 leading-relaxed">
         A native Spotify desktop client — Go + librespot with FFI-first
