@@ -1335,6 +1335,18 @@ const (
 	radioInitialBatch = 50
 	radioLowWater     = 8
 	radioRefillTo     = 25
+
+	// stationViewTracks is how many rows the station page shows. Separate
+	// from radioInitialBatch because that one sizes a play/queue payload
+	// and this one only sizes a list — conflating them capped the page at
+	// 50 for no reason on the display side.
+	//
+	// 100 is what a station reliably yields today: walking the
+	// continuation on several seeds gives 100 unique tracks (two pages of
+	// 50, zero repeats) and then 404s on the page-3 `radio-router` URL —
+	// see cmd/autoplay-session-probe -n. Raise this once that page-3
+	// fetch is fixed; Take just returns fewer if a station is shorter.
+	stationViewTracks = 100
 )
 
 // StartRadio begins an endless radio station seeded by seedURI
@@ -1397,12 +1409,31 @@ func (a *App) GetStation(seedURI string) (*types.StationView, error) {
 	a.mu.RUnlock()
 	if active {
 		if q, err := a.api.GetQueue(a.ctx); err == nil && q != nil {
-			tracks := make([]types.Track, 0, len(q.Queue)+1)
-			if q.CurrentlyPlaying != nil {
-				tracks = append(tracks, *q.CurrentlyPlaying)
+			// seen spans the whole displayed list — the queue rows AND the
+			// backfill below — so a track can never appear twice on screen.
+			// Spotify's queue is allowed to repeat a track; the station's
+			// continuation knows nothing about what's already queued.
+			seen := make(map[string]bool, stationViewTracks)
+			tracks := make([]types.Track, 0, stationViewTracks)
+			add := func(t types.Track) {
+				if t.URI == "" || seen[t.URI] {
+					return
+				}
+				seen[t.URI] = true
+				tracks = append(tracks, t)
 			}
-			tracks = append(tracks, q.Queue...)
+			if q.CurrentlyPlaying != nil {
+				add(*q.CurrentlyPlaying)
+			}
+			for _, t := range q.Queue {
+				add(t)
+			}
 			if len(tracks) > 0 {
+				// /v1/me/player/queue reports at most 20 ahead, so the live
+				// queue alone cliffs at 21 rows — far short of the 50 the
+				// non-active path shows. Extend it from a fresh resolve so
+				// both paths look the same length.
+				tracks = append(tracks, a.stationBackfill(seedURI, seen, stationViewTracks-len(tracks))...)
 				name, image := a.stationMeta(seedURI)
 				return &types.StationView{
 					Seed:     seedURI,
@@ -1419,7 +1450,7 @@ func (a *App) GetStation(seedURI string) (*types.StationView, error) {
 	if err != nil {
 		return nil, err
 	}
-	uris, err := station.Take(radioInitialBatch)
+	uris, err := station.Take(stationViewTracks)
 	if err != nil {
 		return nil, err
 	}
@@ -1438,6 +1469,61 @@ func (a *App) GetStation(seedURI string) (*types.StationView, error) {
 		ImageURL: image,
 		Tracks:   tracks,
 	}, nil
+}
+
+// stationBackfill returns up to n more tracks for a station whose live
+// queue is already on screen, skipping every URI in seen and recording
+// what it returns there. Best-effort: the live queue is the part that has
+// to be right, so any failure resolving the continuation degrades to a
+// shorter list rather than an error page.
+//
+// seen is mutated. Callers pass the set backing the rows already built.
+func (a *App) stationBackfill(seedURI string, seen map[string]bool, n int) []types.Track {
+	if n <= 0 || a.librespot == nil {
+		return nil
+	}
+	station, err := radio.Open(a.radioBackend(), seedURI)
+	if err != nil {
+		log.Printf("radio: backfill %s: open: %v", seedURI, err)
+		return nil
+	}
+	// Exclude before Take: it drops these from the buffer AND marks them
+	// seen station-side, so later continuation pages can't re-serve them
+	// either.
+	queued := make([]string, 0, len(seen))
+	for u := range seen {
+		queued = append(queued, u)
+	}
+	station.Exclude(queued)
+
+	uris, err := station.Take(n)
+	if err != nil && !errors.Is(err, radio.ErrExhausted) {
+		log.Printf("radio: backfill %s: take: %v", seedURI, err)
+	}
+	if len(uris) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(uris))
+	for _, u := range uris {
+		ids = append(ids, u[strings.LastIndex(u, ":")+1:])
+	}
+	more, err := a.api.GetTracks(a.ctx, ids)
+	if err != nil {
+		log.Printf("radio: backfill %s: GetTracks: %v", seedURI, err)
+		return nil
+	}
+	// Belt and braces. Exclude already covers this, but GetTracks results
+	// are keyed by id rather than URI and a relinked/duplicate id would
+	// otherwise put the same row on screen twice.
+	out := more[:0]
+	for _, t := range more {
+		if t.URI == "" || seen[t.URI] {
+			continue
+		}
+		seen[t.URI] = true
+		out = append(out, t)
+	}
+	return out
 }
 
 // stationMeta resolves the seed entity's display name and hero artwork in a
@@ -1507,7 +1593,16 @@ func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 	if id == "" {
 		return webapi.ErrNoActiveDevice
 	}
-	if err := a.playWithRetry(webapi.PlayOptions{URIs: trackURIs, DeviceID: id}); err != nil {
+	// The page shows more rows than we hand to play in one call: the uris
+	// array has an undocumented ceiling, and 50 is the size this has always
+	// shipped with. Rows past the cut aren't lost — they're still station
+	// tracks, so the continuation below serves them in order once the
+	// played batch drains.
+	play := trackURIs
+	if len(play) > radioInitialBatch {
+		play = play[:radioInitialBatch]
+	}
+	if err := a.playWithRetry(webapi.PlayOptions{URIs: play, DeviceID: id}); err != nil {
 		return err
 	}
 	a.mu.Lock()
@@ -1515,8 +1610,10 @@ func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 	a.mu.Unlock()
 	// Best-effort endless continuation: if the station can't be reopened,
 	// the snapshot still plays through — it just won't auto-extend.
+	// Exclude only what's actually queued, so the untaken tail of the
+	// displayed list stays available to the continuation.
 	if station, err := radio.Open(a.radioBackend(), seedURI); err == nil {
-		station.Exclude(trackURIs)
+		station.Exclude(play)
 		a.mu.Lock()
 		a.radioStation = station
 		a.mu.Unlock()
