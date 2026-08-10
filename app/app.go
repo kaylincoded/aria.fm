@@ -131,14 +131,19 @@ type App struct {
 	cancel context.CancelFunc
 	emit   Emitter
 
-	auth      *auth.Manager
-	api       *webapi.Client
-	librespot *librespot.Session
-	audio     *audio.Player
-	cacheRoot string
-	settings  *settings.Store
-	metaStore *store.Store
-	mpris     *mpris.Server
+	auth *auth.Manager
+	// sessionAuth holds the second grant, minted by librespot's client-id
+	// and used ONLY to start the librespot session — the Web API refuses
+	// to serve it at any useful rate, and spclient refuses the Web API's
+	// token. See auth.SessionClientID for the full why.
+	sessionAuth *auth.Manager
+	api         *webapi.Client
+	librespot   *librespot.Session
+	audio       *audio.Player
+	cacheRoot   string
+	settings    *settings.Store
+	metaStore   *store.Store
+	mpris       *mpris.Server
 	// nowplaying is created on the main thread by RunNowPlaying (darwin) but
 	// read from the emitLoop goroutine, so it's atomic.
 	nowplaying atomic.Pointer[nowplaying.Server]
@@ -219,6 +224,7 @@ type App struct {
 
 func New(
 	authMgr *auth.Manager,
+	sessionAuthMgr *auth.Manager,
 	api *webapi.Client,
 	lrs *librespot.Session,
 	audioPlayer *audio.Player,
@@ -244,6 +250,7 @@ func New(
 		ctx:          ctx,
 		cancel:       cancel,
 		auth:         authMgr,
+		sessionAuth:  sessionAuthMgr,
 		api:          api,
 		librespot:    lrs,
 		audio:        audioPlayer,
@@ -736,7 +743,20 @@ func (a *App) SignIn() error {
 		log.Printf("aria: SignIn failed: %v", err)
 		return err
 	}
-	log.Printf("aria: SignIn succeeded")
+	log.Printf("aria: SignIn succeeded (web api grant)")
+
+	// Second consent, for the librespot grant. Sequential, not parallel:
+	// both flows bind a loopback port and drive the same browser, and two
+	// Spotify consent tabs racing each other is a good way to have the
+	// user approve one and lose the other. The Web API grant goes first so
+	// a user who abandons the second screen still has a working library —
+	// they just have no playback device, which is exactly the state the
+	// connection banner already knows how to describe.
+	if err := a.sessionAuth.SignIn(a.ctx); err != nil {
+		log.Printf("aria: SignIn failed (librespot grant): %v", err)
+		return err
+	}
+	log.Printf("aria: SignIn succeeded (librespot grant)")
 	if a.librespot != nil {
 		// Fresh sign-in resets reconnect bookkeeping so any in-flight
 		// backoff from a previous session can't fire stale.
@@ -754,13 +774,32 @@ func (a *App) SignIn() error {
 // re-entry with LRS_ERR_ALREADY_RUNNING which we treat as benign.
 func (a *App) startSessionAsync() {
 	a.setSessionState(SessionConnecting, 0, 0)
-	token, err := a.auth.GetAccessToken(a.ctx)
+
+	// Migration path: an install that signed in before the split has the
+	// Web API grant and no librespot grant. Collect it now rather than
+	// failing the session — the browser consent is the only way to get it,
+	// and the alternative is a device that silently never appears.
+	// TODO(ux): the frontend should own this prompt; an unannounced tab is
+	// a poor substitute for a "finish connecting" affordance.
+	if !a.sessionAuth.IsSignedIn() {
+		log.Printf("aria: startSession: no librespot grant yet — opening consent")
+		if err := a.sessionAuth.SignIn(a.ctx); err != nil {
+			log.Printf("aria: startSession: librespot grant sign-in failed: %v", err)
+			a.setSessionState(SessionIdle, 0, 0)
+			a.emitEvent("connect:revoked", "Aria needs one more Spotify permission to play audio — please sign in again.")
+			return
+		}
+	}
+
+	// The librespot grant, NOT the Web API one — spclient 403s the latter.
+	token, err := a.sessionAuth.GetAccessToken(a.ctx)
 	if err != nil {
 		if errors.Is(err, auth.ErrRefreshTokenRevoked) {
 			// Dead refresh token — retrying/reconnecting can't recover it.
 			// Clear it and prompt a fresh sign-in instead of looping.
 			log.Printf("aria: startSession: refresh token revoked — signing out for re-auth")
 			_ = a.auth.SignOut()
+			_ = a.sessionAuth.SignOut()
 			a.resetReconnect()
 			a.setSessionState(SessionIdle, 0, 0)
 			a.emitEvent("connect:revoked", "Your Spotify session expired — please sign in again.")
@@ -862,6 +901,9 @@ func (a *App) SignOut() error {
 	}
 
 	err := a.auth.SignOut()
+	if serr := a.sessionAuth.SignOut(); serr != nil && err == nil {
+		err = serr
+	}
 	a.resetReconnect()
 	a.setSessionState(SessionIdle, 0, 0)
 	a.mu.Lock()
