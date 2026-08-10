@@ -285,7 +285,10 @@ check_isa() {
     # disassembler's format line, which is all Mach-O offers; still best-effort,
     # since that output varies by disassembler.
     local fmt
-    fmt="$("${disasm[0]}" -f "$1" 2>/dev/null | sed -n 's/.*file format //p' | head -1)"
+    # head -1 closing the pipe SIGPIPEs sed/objdump; under set -o pipefail that
+    # non-zero exit would abort the whole fetch (set -e) — the format string is
+    # already captured by then, so swallow it (aria.fm release 0.6.6 mac build).
+    fmt="$("${disasm[0]}" -f "$1" 2>/dev/null | sed -n 's/.*file format //p' | head -1 || true)"
     if [ -n "$fmt" ]; then
       case "${GATE_ARCH}|${fmt}" in
         x86_64\|*x86-64*|x86_64\|*x86_64*) ;;
