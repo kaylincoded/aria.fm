@@ -92,14 +92,27 @@ The cost is a ~262MB SRPM that every chroot downloads whole. That is deliberate.
 
 ### COPR
 
-`.copr/Makefile` is the entry point. COPR clones the repo and runs
-`make -f .copr/Makefile srpm outdir=<dir>` with network and root inside a mock
-chroot; `spectool -g -R` fetches both tarballs and `rpmbuild -bs` produces the
-SRPM described above.
+The COPR package is an **SCM source**: COPR clones the repo, rpkg builds the
+SRPM from `rpm/aria-fm.spec` (spectool-fetching Source0/Source1 by
+`%{version}`), and that one SRPM builds in every enabled chroot — the same
+dual-arch SRPM described above. `.copr/Makefile` is a manual equivalent for
+`make -f .copr/Makefile srpm outdir=<dir>`; COPR itself is driven by
+`scripts/publish-copr.sh`, not the Makefile.
 
-Project: **`cmdly/aria-fm`**, chroots `fedora-*-x86_64` and `fedora-*-aarch64`.
+`scripts/publish-copr.sh <version>` is the one-shot release flow:
+
+1. verifies both arch tarballs are published for `<version>`,
+2. bumps `rpm/aria-fm.spec` + `fm.aria.Client.metainfo.xml` to `<version>`,
+   opens an MR, and merges it (skipped when already bumped),
+3. creates the **`cmdly/aria-fm`** project if missing — chroots
+   `fedora-43/44/rawhide` × `x86_64`/`aarch64` —
+4. configures the `aria-fm` SCM source, and
+5. triggers a build of the default branch and waits for it.
+
 Wire a GitLab webhook to the COPR package so a release tag triggers a rebuild —
-that needs no CI secrets, since COPR pulls rather than being pushed to.
+that needs no CI secrets, since COPR pulls rather than being pushed to. The
+script only turns on the package's `--webhook-rebuild` flag; registering the
+webhook URL itself is a one-time manual step on the project settings page.
 
 Consumers:
 
@@ -109,8 +122,8 @@ dnf install aria-fm
 ```
 
 Note the spec's `Version` must already point at a **published** release when
-COPR builds, because `spectool` fetches the release tarballs by version. Bump
-`Version:` only after the release pipeline has uploaded both arches.
+COPR builds, because `spectool` fetches the release tarballs by version — the
+script enforces this (step 1) before bumping or building.
 
 ## Flatpak specifics
 

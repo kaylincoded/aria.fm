@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# Publish aria-fm to COPR (https://copr.fedorainfracloud.org/coprs/cmdly/aria-fm).
+# Idempotent end-to-end flow for a release:
+#
+#   1.  Bumps packaging/rpm/aria-fm.spec and the Flatpak metainfo to <version>,
+#       commits them on a branch, opens an MR into main, and merges it. COPR
+#       builds the SRPM from the repo (SCM source -> rpkg), and rpkg fetches the
+#       Source0/Source1 tarballs via spectool using %{version} — so the spec
+#       MUST point at a release whose tarballs are already published, and that
+#       bump MUST be on main before the build is triggered. The step is skipped
+#       (no MR) when the spec is already at <version>.
+#   2.  Ensures the cmdly/aria-fm COPR project exists with the Fedora chroots.
+#   3.  Ensures the aria-fm package is configured as an SCM source pointing at
+#       the repo's packaging/rpm/aria-fm.spec.
+#   4.  Triggers a build of the default branch and waits for it to finish.
+#
+# Needs:
+#   - `copr-cli` authenticated (credentials in ~/.config/copr)
+#   - `glab` authenticated as the repo owner (cmdly) in ~/.config/glab-cli.
+#     This script deliberately strips GITLAB_TOKEN before calling glab: an
+#     exported token for a different account silently overrides the config
+#     token and MR creation 403s with "you are not a member of the project".
+#   - the repo to be pushable over SSH (origin uses git@gitlab.com)
+#
+# The GitLab webhook (tag push -> rebuild) is a one-time manual step after the
+# project exists; this script only turns on --webhook-rebuild so the package
+# honors it. See packaging/README.md.
+#
+# Usage: scripts/publish-copr.sh <version>   # e.g. 0.6.6 or v0.6.6
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+RAW="${1:?usage: publish-copr.sh <version>   (e.g. 0.6.6)}"
+PKGVER="${RAW#v}"
+PROJECT="cmdly/aria-fm"
+GLAB_REPO="cmdly/aria.fm"
+SPEC=packaging/rpm/aria-fm.spec
+META=packaging/flatpak/fm.aria.Client.metainfo.xml
+BASE="https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/v${PKGVER}"
+# Order matters: fedora-rawhide first is fine, but keep the arch pairings so a
+# single SRPM (both arch tarballs) is built in every chroot.
+CHROOTS=(
+  fedora-43-x86_64   fedora-43-aarch64
+  fedora-44-x86_64   fedora-44-aarch64
+  fedora-rawhide-x86_64 fedora-rawhide-aarch64
+)
+
+# glab() -> use the configured cmdly token, never GITLAB_TOKEN (see header).
+glab() { env -u GITLAB_TOKEN command glab --repo "$GLAB_REPO" "$@"; }
+
+# -- step 1: the release's tarballs must exist before we can even build a
+# spec that references them; abort early with the tree untouched otherwise.
+for a in x86_64 aarch64; do
+  url="${BASE}/aria-fm-v${PKGVER}-linux-${a}.tar.gz"
+  echo "==> checking ${url}"
+  curl -fsSI "$url" >/dev/null || {
+    echo "error: ${a} tarball for v${PKGVER} not published yet." >&2
+    echo "       wait for the release pipeline, then rerun." >&2
+    exit 1
+  }
+done
+
+# -- step 2: bump spec + metainfo on main via MR, if not already there.
+needs_bump=0
+grep -q "^Version:[[:space:]]*${PKGVER}\$" "$SPEC" || needs_bump=1
+grep -q "<release version=\"${PKGVER}\" " "$META" || needs_bump=1
+
+if [ "$needs_bump" -eq 1 ]; then
+  scratch="$(mktemp -d)"
+  cleanup() { git worktree remove --force "$scratch" 2>/dev/null || true; rm -rf "$scratch"; }
+  trap cleanup EXIT
+
+  echo "==> bumping ${SPEC} + ${META} to ${PKGVER}"
+  git fetch -q origin main
+  git worktree add --quiet --detach "$scratch" origin/main
+
+  python3 - "$scratch/$SPEC" "$scratch/$META" "$PKGVER" <<'PY'
+import re, sys
+from datetime import date
+spec, meta, ver = sys.argv[1:4]
+long = date.today().strftime("%a %b %-d %Y")
+short = date.today().strftime("%Y-%m-%d")
+
+s = open(spec).read()
+s = re.sub(r"^Version:\s+.*$", f"Version:        {ver}", s, count=1, flags=re.M)
+entry = f"* {long} Kaylin Aurora <kaylin@cmdly.dev> - {ver}-1\n- Update to {ver}.\n\n"
+s = re.sub(r"^%changelog\n", "%changelog\n" + entry, s, count=1, flags=re.M)
+open(spec, "w").write(s)
+
+m = open(meta).read()
+m = re.sub(r"(<releases>\n)", f'<releases>\n    <release version="{ver}" date="{short}"/>\n', m, count=1)
+open(meta, "w").write(m)
+PY
+
+  git -C "$scratch" add packaging/rpm/aria-fm.spec packaging/flatpak/fm.aria.Client.metainfo.xml
+  git -C "$scratch" commit -q -m "chore(packaging): bump RPM spec and AppStream releases to ${PKGVER}"
+
+  branch="chore/packaging-rpm-${PKGVER}"
+  git -C "$scratch" push -q -u origin "$branch"
+
+  mr_iid="$(glab mr list --source-branch "$branch" --target-branch main --output json 2>/dev/null \
+    | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[0]["iid"] if d else "")')"
+  if [ -z "$mr_iid" ]; then
+    url="$(glab mr create --source-branch "$branch" --target-branch main \
+      --title "chore(packaging): bump RPM spec and AppStream releases to ${PKGVER}" \
+      --description "Before COPR can build v${PKGVER}, the repo spec must say ${PKGVER}: \
+COPR's SCM build clones the repo and rpkg fetches Source0/Source1 via spectool \
+using %{version}. The tag ships the previous version's spec, so the build must \
+target main after this lands. No source changes." | tail -1)"
+    mr_iid="$(printf '%s\n' "$url" | grep -o '[0-9]\+$')"
+  fi
+  echo "==> merging MR !${mr_iid}"
+  glab mr merge "$mr_iid" >/dev/null
+
+  for _ in $(seq 1 30); do
+    git fetch -q origin main
+    git merge-base --is-ancestor "$(git -C "$scratch" rev-parse HEAD)" origin/main 2>/dev/null && break
+    sleep 2
+  done
+  git merge-base --is-ancestor "$(git -C "$scratch" rev-parse HEAD)" origin/main 2>/dev/null || {
+    echo "error: bump commit did not reach origin/main" >&2
+    exit 1
+  }
+  cleanup
+  trap - EXIT
+else
+  echo "==> ${SPEC} already at ${PKGVER}; skipping bump"
+fi
+
+# -- step 3: COPR project must exist. copr-cli exits non-zero on error, which
+# under `set -euo pipefail` would mask a grep match in a pipeline — capture the
+# output and test the message string instead.
+project_out="$(copr-cli get "$PROJECT" 2>&1 || true)"
+if [[ "$project_out" == *"does not exist"* ]]; then
+  echo "==> creating COPR project ${PROJECT}"
+  # --enable-net on: the SRPM build runs rpkg, which needs to fetch the two
+  # arch tarballs from gitlab.com.
+  chroot_args=()
+  for c in "${CHROOTS[@]}"; do chroot_args+=(--chroot "$c"); done
+  copr-cli create aria-fm \
+    --description "Native Spotify desktop client for Linux (and Windows). Built from gitlab.com/cmdly/aria.fm; the SRPM ships both arch tarballs and %prep unpacks the one matching the build chroot." \
+    --instructions "dnf copr enable cmdly/aria-fm && dnf install aria-fm" \
+    --enable-net on \
+    "${chroot_args[@]}"
+else
+  echo "==> COPR project ${PROJECT} already exists"
+fi
+
+# -- step 4: SCM package. rpkg clones the repo and spectool-fetches the sources
+# from the spec, so the SRPM always matches the published tarballs.
+if copr-cli list-package-names "$PROJECT" 2>&1 | grep -qx aria-fm; then
+  echo "==> updating aria-fm SCM source"
+  copr-cli edit-package-scm "$PROJECT" --name aria-fm \
+    --clone-url "https://gitlab.com/${GLAB_REPO}.git" \
+    --subdir packaging/rpm --spec aria-fm.spec \
+    --webhook-rebuild on
+else
+  echo "==> adding aria-fm SCM source"
+  copr-cli add-package-scm "$PROJECT" --name aria-fm \
+    --clone-url "https://gitlab.com/${GLAB_REPO}.git" \
+    --subdir packaging/rpm --spec aria-fm.spec \
+    --webhook-rebuild on
+fi
+
+# -- step 5: trigger a build of the default branch and wait for it.
+out="$(copr-cli build-package "$PROJECT" --name aria-fm --nowait 2>&1)"
+echo "$out"
+# Match both the "Build id: N" and "Created builds: N" spellings; || true so a
+# no-match (exit 1 under pipefail) falls through to the list-builds fallback.
+build_id="$(printf '%s\n' "$out" | grep -oE '(Build id|Created builds):? *[0-9]+' | grep -oE '[0-9]+' | tail -1 || true)"
+if [ -z "$build_id" ]; then
+  # Fall back to the newest build if build-package did not print an id.
+  build_id="$(copr-cli list-builds "$PROJECT" --output-format json 2>/dev/null \
+    | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[0]["id"] if d else "")')"
+fi
+[ -n "$build_id" ] || { echo "error: could not determine the build id" >&2; exit 1; }
+
+echo "==> build ${build_id} started; watching"
+copr-cli watch-build "$build_id"
+echo "==> build ${build_id} finished"
+copr-cli monitor "$PROJECT"
