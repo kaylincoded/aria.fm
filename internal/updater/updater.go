@@ -33,8 +33,13 @@ const projectAPI = "https://gitlab.com/api/v4/projects/cmdly%2Faria.fm"
 
 // assetMatch identifies the platform binary asset attached to each
 // release by the CI release job (M6.4): the first non-archive link
-// whose name contains the target GOOS.
-var assetMatch = runtime.GOOS
+// whose name contains the target GOOS. archMatch is the mirror for
+// AppImage assets, whose names carry the GOARCH (aria.fm-<ver>-arm64)
+// rather than the GOOS. Both are overridable in tests.
+var (
+	assetMatch = runtime.GOOS
+	archMatch  = runtime.GOARCH
+)
 
 var httpClient = &http.Client{Timeout: 60 * time.Second}
 
@@ -109,17 +114,41 @@ func CheckForUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, er
 	}, nil
 }
 
+// isAppImageInstall reports whether the running app is an AppImage on
+// linux. The AppImage runtime exports APPIMAGE as the .AppImage file
+// path; under it os.Executable() resolves into the read-only squashfs
+// mount under /tmp/.mount_*, which a rename-over swap can't touch. Only
+// AppImage installs can apply an AppImage asset — a bare-binary install
+// can't, and vice versa.
+func isAppImageInstall() bool {
+	return runtime.GOOS == "linux" && os.Getenv("APPIMAGE") != ""
+}
+
 // pickAsset returns the URL of the platform's applyable asset. On
 // windows that's the NSIS installer — the only .exe the release links
 // (aria-fm-setup-<tag>.exe, whose name does NOT contain "windows"). On
+// a linux AppImage install it's the .AppImage matching the GOARCH (the
+// release ships a generic x86_64 one plus an -arm64 one). On any other
 // unix it's a link whose name contains the GOOS but isn't an archive
-// (the release also ships a .tar.gz, which the updater can't swap in
-// directly). Prefers the direct asset URL.
+// (the release also ships .tar.gz tarballs, which the updater can't swap
+// in directly). Prefers the direct asset URL.
 func pickAsset(r gitlabRelease) string {
 	for _, l := range r.Assets.Links {
 		name := strings.ToLower(l.Name)
 		if runtime.GOOS == "windows" {
 			if !strings.HasSuffix(name, ".exe") {
+				continue
+			}
+		} else if isAppImageInstall() {
+			if !strings.HasSuffix(name, ".appimage") {
+				continue
+			}
+			// The generic AppImage is x86_64; the arm64 one is named
+			// with the arch. Prefer the one matching the running arch.
+			if archMatch == "arm64" && !strings.Contains(name, "arm64") {
+				continue
+			}
+			if archMatch != "arm64" && strings.Contains(name, "arm64") {
 				continue
 			}
 		} else {
@@ -175,11 +204,13 @@ func validateAssetURL(raw string) error {
 }
 
 // DownloadAndApply applies the platform's update flow (see the package
-// doc). On unix it downloads the new binary beside the running
-// executable and renames it over — effective on next launch, so the
-// caller should prompt a restart — returning the executable's path. On
-// windows it downloads and launches the installer, which takes over
-// from there.
+// doc). On unix it downloads the new binary beside the target and renames
+// it over — effective on next launch, so the caller should prompt a
+// restart — returning the target's path. The target is $APPIMAGE when
+// running as an AppImage (atomic replace of the .AppImage file, safe
+// because the running process keeps the old squashfs mount open) and the
+// running executable otherwise. On windows it downloads and launches the
+// installer, which takes over from there.
 func DownloadAndApply(ctx context.Context, url string) (string, error) {
 	if err := validateAssetURL(url); err != nil {
 		return "", err
@@ -188,14 +219,11 @@ func DownloadAndApply(ctx context.Context, url string) (string, error) {
 		return applyViaInstaller(ctx, url)
 	}
 
-	exe, err := os.Executable()
+	target, err := updateTarget()
 	if err != nil {
-		return "", fmt.Errorf("updater: locate executable: %w", err)
+		return "", err
 	}
-	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = resolved
-	}
-	dir := filepath.Dir(exe)
+	dir := filepath.Dir(target)
 
 	tmpName, err := downloadVerified(ctx, url, dir, ".aria-update-*")
 	if err != nil {
@@ -205,9 +233,29 @@ func DownloadAndApply(ctx context.Context, url string) (string, error) {
 		os.Remove(tmpName)
 		return "", fmt.Errorf("updater: chmod update: %w", err)
 	}
-	if err := swapBinary(tmpName, exe); err != nil {
+	if err := swapBinary(tmpName, target); err != nil {
 		os.Remove(tmpName)
 		return "", fmt.Errorf("updater: swap binary: %w", err)
+	}
+	return target, nil
+}
+
+// updateTarget is the file DownloadAndApply replaces: the $APPIMAGE path
+// when running as an AppImage (see isAppImageInstall), else the running
+// executable with symlinks resolved.
+func updateTarget() (string, error) {
+	if appImage := os.Getenv("APPIMAGE"); appImage != "" {
+		if abs, err := filepath.Abs(appImage); err == nil {
+			appImage = abs
+		}
+		return appImage, nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("updater: locate executable: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
 	}
 	return exe, nil
 }
