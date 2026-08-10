@@ -77,6 +77,18 @@ func main() {
 	if err != nil {
 		log.Fatalf("aria-server: auth.New: %v", err)
 	}
+	// Second grant, for the librespot session only — different client-id,
+	// different keyring entry, refreshed independently. See
+	// auth.SessionClientID for why one token can't do both jobs.
+	sessionAuthMgr, err := auth.New(auth.Config{
+		ClientID:    auth.SessionClientID,
+		RedirectURI: auth.SessionRedirectURI,
+		Scopes:      auth.SessionScopes,
+		KeyringUser: auth.SessionKeyringUser,
+	})
+	if err != nil {
+		log.Fatalf("aria-server: auth.New (librespot grant): %v", err)
+	}
 	// Warm the OAuth access token off the critical path. On boots where the
 	// persisted token has expired (>1h since last run) the first Web API
 	// call otherwise serializes behind keyring load + the
@@ -121,7 +133,7 @@ func main() {
 	// Headless App: nil Wails app + nil window. Window ops in app are
 	// nil-guarded, and events flow through the WebSocket hub.
 	hub := wshub.New(addr)
-	appInstance := app.New(authMgr, apiClient, lrs, audioPlayer, cacheRoot, settingsStore)
+	appInstance := app.New(authMgr, sessionAuthMgr, apiClient, lrs, audioPlayer, cacheRoot, settingsStore)
 	appInstance.SetEmitter(hub)
 
 	// --- Iris app + routes. ---

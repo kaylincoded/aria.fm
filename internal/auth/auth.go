@@ -35,6 +35,10 @@ type Config struct {
 	ClientID    string
 	RedirectURI string
 	Scopes      []string
+	// KeyringUser names the keyring entry this Manager reads and writes.
+	// Empty means the default ("spotify"), which is the Web API grant.
+	// The librespot grant uses SessionKeyringUser so the two coexist.
+	KeyringUser string
 }
 
 // Manager is the auth surface used by app.App. Methods are goroutine-safe.
@@ -65,7 +69,7 @@ func New(cfg Config) (*Manager, error) {
 	}
 	m := &Manager{
 		cfg:   cfg,
-		store: newStore(),
+		store: newStore(cfg.KeyringUser),
 		http:  &http.Client{Timeout: 15 * time.Second},
 	}
 	switch t, err := m.store.load(); {

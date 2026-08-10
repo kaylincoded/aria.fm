@@ -61,12 +61,20 @@ type tokenStore interface {
 	clear() error
 }
 
-type store struct{}
+// store persists one token under keyringService/user. The user key is
+// parameterized because Aria holds two independent grants — see
+// SessionKeyringUser — and they must not overwrite each other.
+type store struct{ user string }
 
-func newStore() *store { return &store{} }
+func newStore(user string) *store {
+	if user == "" {
+		user = keyringUser
+	}
+	return &store{user: user}
+}
 
 func (s *store) load() (*Token, error) {
-	raw, err := keyring.Get(keyringService, keyringUser)
+	raw, err := keyring.Get(keyringService, s.user)
 	if err != nil {
 		if errors.Is(err, keyring.ErrNotFound) {
 			return nil, ErrNotSignedIn
@@ -92,7 +100,7 @@ func (s *store) save(t *Token) error {
 	// cannot reach the keyring is a genuine failure and must stay an error —
 	// silently "succeeding" would strand the user re-authenticating on every
 	// launch with no explanation.
-	if err := keyring.Set(keyringService, keyringUser, string(raw)); err != nil {
+	if err := keyring.Set(keyringService, s.user, string(raw)); err != nil {
 		if keyringUnavailable(err) {
 			return fmt.Errorf("%w: %w", ErrKeyringUnavailable, err)
 		}
@@ -102,7 +110,7 @@ func (s *store) save(t *Token) error {
 }
 
 func (s *store) clear() error {
-	if err := keyring.Delete(keyringService, keyringUser); err != nil {
+	if err := keyring.Delete(keyringService, s.user); err != nil {
 		if errors.Is(err, keyring.ErrNotFound) {
 			return nil
 		}
