@@ -41,11 +41,25 @@ const DefaultVolumePercent = 100
 // Playback, Account, ...) get added as sibling structs; the JSON tag
 // becomes a stable section namespace.
 type Settings struct {
-	Cache  CacheSettings  `json:"cache"`
-	Audio  AudioSettings  `json:"audio"`
-	Update UpdateSettings `json:"update"`
-	UI     UISettings     `json:"ui"`
-	DJ     DJSettings     `json:"dj"`
+	Cache    CacheSettings    `json:"cache"`
+	Audio    AudioSettings    `json:"audio"`
+	Update   UpdateSettings   `json:"update"`
+	UI       UISettings       `json:"ui"`
+	DJ       DJSettings       `json:"dj"`
+	Dialogue DialogueSettings `json:"dialogue"`
+}
+
+// DialogueSettings holds the dialogue-engine rule-weight tuning
+// (aria.fm-k46j). Each weight multiplies one rule family's priority:
+// 1.0 neutral, 0 mutes the family, 2 doubles its pull. Persisted so
+// Inspector tuning survives restart; the engine clamps to [0,2] on
+// apply, this section just stores what was applied.
+type DialogueSettings struct {
+	EnergyWeight float64 `json:"energy_weight"`
+	ChaosWeight  float64 `json:"chaos_weight"`
+	EgoWeight    float64 `json:"ego_weight"`
+	BitterWeight float64 `json:"bitter_weight"`
+	CalmWeight   float64 `json:"calm_weight"`
 }
 
 // DJSettings holds the opt-in DJ companion preferences (aria.fm-f76g).
@@ -83,8 +97,19 @@ type UISettings struct {
 //     newer version on launch and surfaces an unobtrusive notice. The
 //     manual "Check for updates" button in Preferences ▸ About works
 //     regardless of this flag.
+//
+//   - WhatsNewAutoShow: when true, the What's New modal appears on the
+//     first launch after the app updates to a version with authored
+//     notes (aria.fm-7lx1). The notes stay reachable on demand from
+//     Preferences regardless of this flag.
+//
+//   - LastSeenVersion: the app version whose notes were last shown (or
+//     seeded at install). Not a preference — bookkeeping so the modal
+//     fires once per version.
 type UpdateSettings struct {
-	AutoCheck bool `json:"auto_check"`
+	AutoCheck        bool   `json:"auto_check"`
+	WhatsNewAutoShow bool   `json:"whats_new_auto_show"`
+	LastSeenVersion  string `json:"last_seen_version"`
 }
 
 // CacheSettings holds librespot audio-cache preferences.
@@ -102,8 +127,27 @@ type CacheSettings struct {
 //     Spotify-cloud-side volume to 100% so the source PCM arrives at
 //     full amplitude; this value attenuates locally only. Persisted so
 //     the slider position survives restart.
+//   - EQ: the optional 10-band parametric equalizer (see internal/audio/eq).
 type AudioSettings struct {
-	VolumePercent int `json:"volume_percent"`
+	VolumePercent int        `json:"volume_percent"`
+	EQ            EQSettings `json:"eq"`
+}
+
+// EQSettings holds the parametric-EQ preference (aria.fm-q47y).
+//
+//   - Enabled: master switch. False = full bypass, samples pass through
+//     bit-identical regardless of Gains.
+//   - Preset: the named preset the gains came from ("flat", "rock", …).
+//     "custom" (or any unknown name) means the user moved sliders
+//     directly; Gains is then the source of truth. The name is display
+//     metadata only — the DSP always runs off Gains.
+//   - Gains: dB per band, ordered like eq.BandFrequencies (31.25 Hz …
+//     16 kHz). Clamped to ±eq.MaxGainDB on apply. Fewer than BandCount
+//     values leaves trailing bands flat.
+type EQSettings struct {
+	Enabled bool      `json:"enabled"`
+	Preset  string    `json:"preset"`
+	Gains   []float64 `json:"gains"`
 }
 
 // Defaults returns the Settings used when no settings.json exists yet.
@@ -114,9 +158,15 @@ func Defaults() Settings {
 		},
 		Audio: AudioSettings{
 			VolumePercent: DefaultVolumePercent,
+			EQ: EQSettings{
+				Enabled: false,
+				Preset:  "flat",
+				Gains:   make([]float64, 10),
+			},
 		},
 		Update: UpdateSettings{
-			AutoCheck: true,
+			AutoCheck:        true,
+			WhatsNewAutoShow: true,
 		},
 		UI: UISettings{
 			HotkeyHints: "hold",
@@ -127,14 +177,22 @@ func Defaults() Settings {
 			Voice:   "af_heart",
 			Command: "byodj",
 		},
+		Dialogue: DialogueSettings{
+			EnergyWeight: 1,
+			ChaosWeight:  1,
+			EgoWeight:    1,
+			BitterWeight: 1,
+			CalmWeight:   1,
+		},
 	}
 }
 
 // Store owns the live Settings value and serializes mutations.
 type Store struct {
-	mu       sync.RWMutex
-	settings Settings
-	path     string
+	mu           sync.RWMutex
+	settings     Settings
+	path         string
+	createdFresh bool
 }
 
 // NewStore loads settings from configDir/settings.json (creating the
@@ -164,11 +222,21 @@ func NewStore(configDir string) (*Store, error) {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return nil, fmt.Errorf("settings: load %q: %w", s.path, err)
 		}
+		// No settings.json existed: this is a fresh install. The
+		// What's New flow uses this to seed last_seen_version so new
+		// users aren't greeted with a changelog (aria.fm-7lx1).
+		s.createdFresh = true
 		if err := s.save(); err != nil {
 			return nil, fmt.Errorf("settings: write defaults %q: %w", s.path, err)
 		}
 	}
 	return s, nil
+}
+
+// CreatedFresh reports whether this Store created settings.json (i.e.
+// the install had no prior settings). True only on the first run.
+func (s *Store) CreatedFresh() bool {
+	return s.createdFresh
 }
 
 // Get returns the current Settings by value (callers cannot mutate).
@@ -222,6 +290,19 @@ func (s *Store) load() error {
 	if next.Audio.VolumePercent == 0 && !hasJSONKey(data, "audio", "volume_percent") {
 		next.Audio.VolumePercent = DefaultVolumePercent
 	}
+	// audio.eq: settings.json files predating the EQ decode to an empty
+	// preset name, which is never valid — coalesce to the (disabled,
+	// flat) defaults. Gains shorter than the band count are padded when
+	// applied (see App.applyEQ).
+	if next.Audio.EQ.Preset == "" {
+		next.Audio.EQ = Defaults().Audio.EQ
+	}
+	// update.whats_new_auto_show: off (false) is a legitimate setting,
+	// so only fall back to the default when the field is genuinely
+	// absent (older settings.json from before What's New existed).
+	if !next.Update.WhatsNewAutoShow && !hasJSONKey(data, "update", "whats_new_auto_show") {
+		next.Update.WhatsNewAutoShow = true
+	}
 	// dj.*: settings.json files predating the section decode to zero
 	// values that are never valid (cadence 0, empty voice/command) —
 	// enabled=false is the correct default either way.
@@ -233,6 +314,12 @@ func (s *Store) load() error {
 	}
 	if next.DJ.Command == "" {
 		next.DJ.Command = Defaults().DJ.Command
+	}
+	// dialogue.*: files predating the section decode to all-zero weights,
+	// which would mute every rule. All-zero is never a useful config —
+	// coalesce to defaults. Individual explicit zeros are preserved.
+	if next.Dialogue == (DialogueSettings{}) {
+		next.Dialogue = Defaults().Dialogue
 	}
 	s.settings = next
 	return nil

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   HardDrive,
   Music,
@@ -17,10 +17,11 @@ import { useTrackArt } from "../lib/imageCache";
 import { peekAccountProfile } from "../lib/userContext";
 import { isDarwinShell } from "../lib/platform";
 import type { AccountProfile } from "../types/spotify";
-import type { CacheStats, DJStatus, HotkeyHintMode, Settings, UpdateInfo } from "../types/ui";
+import type { CacheStats, DJStatus, EQPreset, HotkeyHintMode, Settings, UpdateInfo, WhatsNewNotes } from "../types/ui";
 import { EmptyState } from "./EmptyState";
 import { Toggle } from "./Toggle";
 import { useToast } from "./Toast";
+import { WhatsNewContent } from "./WhatsNew";
 
 const REPO_URL = "https://gitlab.com/cmdly/aria.fm";
 const PRIVACY_URL = "https://aria.fm/privacy.html";
@@ -138,11 +139,7 @@ export function PreferencesModal({ open, onClose }: Props) {
             {tab === "account" && <AccountTab />}
             {tab === "about" && <AboutTab />}
             {tab === "playback" && (
-              <EmptyState
-                icon={<SettingsIcon size={32} strokeWidth={1.25} />}
-                title="Nothing to configure yet"
-                hint="Playback options land here as audio knobs are exposed."
-              />
+              <PlaybackTab settings={settings} onChanged={setSettings} />
             )}
           </div>
 
@@ -520,6 +517,7 @@ function GeneralTab({
 }) {
   const toast = useToast();
   const autoCheck = settings?.update?.auto_check ?? true;
+  const whatsNewAuto = settings?.update?.whats_new_auto_show ?? true;
   const raw = settings?.ui?.hotkey_hints;
   const hintMode: HotkeyHintMode =
     raw === "always" || raw === "never" ? raw : "hold";
@@ -532,6 +530,18 @@ function GeneralTab({
       await backend.SetAutoCheckUpdates(next);
     } catch (e) {
       onChanged({ ...settings, update: { auto_check: autoCheck } });
+      toast.push(formatError(e, "Couldn't save setting"));
+    }
+  };
+
+  const toggleWhatsNew = async () => {
+    if (!settings) return;
+    const next = !whatsNewAuto;
+    onChanged({ ...settings, update: { ...settings.update, whats_new_auto_show: next } });
+    try {
+      await backend.SetWhatsNewAutoShow(next);
+    } catch (e) {
+      onChanged({ ...settings, update: { ...settings.update, whats_new_auto_show: whatsNewAuto } });
       toast.push(formatError(e, "Couldn't save setting"));
     }
   };
@@ -572,6 +582,25 @@ function GeneralTab({
             checked={autoCheck}
             onChange={() => toggle()}
             label="Check for updates on launch"
+          />
+        </div>
+      </div>
+
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col">
+          <span className="text-sm text-foreground/90">
+            Show What's New after updates
+          </span>
+          <span className="text-xs text-muted-foreground/70">
+            A short summary of what changed, once per version. Always
+            reachable from About.
+          </span>
+        </div>
+        <div className="mt-0.5">
+          <Toggle
+            checked={whatsNewAuto}
+            onChange={() => toggleWhatsNew()}
+            label="Show What's New after updates"
           />
         </div>
       </div>
@@ -699,6 +728,140 @@ function DJTab({
   );
 }
 
+// PlaybackTab hosts the local audio-pipeline knobs: the 10-band
+// parametric EQ (aria.fm-q47y). Presets + band frequencies come from the
+// Go backend (the canonical spec); this tab only renders them. Slider
+// drags update local state immediately and persist on a trailing-edge
+// debounce — SetEQ writes settings.json on every call, and a 60 Hz drag
+// would hammer the disk (same lesson as the volume slider's
+// scheduleVolumePersist).
+function PlaybackTab({
+  settings,
+  onChanged,
+}: {
+  settings: Settings | null;
+  onChanged: (next: Settings) => void;
+}) {
+  const toast = useToast();
+  const [presets, setPresets] = useState<EQPreset[]>([]);
+  const [bands, setBands] = useState<number[]>([]);
+  const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const eq = settings?.audio?.eq;
+  const enabled = eq?.enabled ?? false;
+  const preset = eq?.preset ?? "flat";
+  const gains = eq?.gains ?? Array(10).fill(0);
+
+  useEffect(() => {
+    backend.GetEQPresets().then(setPresets).catch(() => {});
+    backend.GetEQBands().then(setBands).catch(() => {});
+  }, []);
+  useEffect(() => () => {
+    if (persistTimer.current) clearTimeout(persistTimer.current);
+  }, []);
+
+  const commit = (nextEnabled: boolean, nextPreset: string, nextGains: number[]) => {
+    if (!settings) return;
+    onChanged({
+      ...settings,
+      audio: {
+        volume_percent: settings.audio?.volume_percent ?? 100,
+        eq: { enabled: nextEnabled, preset: nextPreset, gains: nextGains },
+      },
+    });
+    if (persistTimer.current) clearTimeout(persistTimer.current);
+    persistTimer.current = setTimeout(() => {
+      backend
+        .SetEQ(nextEnabled, nextPreset, nextGains)
+        .catch((e) => toast.push(formatError(e, "Couldn't save EQ")));
+    }, 250);
+  };
+
+  const toggle = (next: boolean) => {
+    commit(next, preset, gains);
+  };
+
+  const applyPreset = (name: string) => {
+    const p = presets.find((x) => x.name === name);
+    if (!p) return;
+    commit(enabled, name, p.gains);
+  };
+
+  const setBand = (i: number, db: number) => {
+    const next = gains.map((g, j) => (j === i ? db : g));
+    commit(enabled, "custom", next);
+  };
+
+  const bandLabel = (f: number) =>
+    f >= 1000 ? `${f / 1000}k` : `${Math.round(f)}`;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col">
+          <span className="text-sm text-foreground/90">Equalizer</span>
+          <span className="text-xs text-muted-foreground/70">
+            10-band parametric EQ on local playback. Off leaves the audio
+            untouched.
+          </span>
+        </div>
+        <div className="mt-0.5">
+          <Toggle checked={enabled} onChange={toggle} label="Equalizer" />
+        </div>
+      </div>
+
+      {enabled ? (
+        <>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-sm text-foreground/90">Preset</span>
+            <select
+              value={preset}
+              onChange={(e) => applyPreset(e.target.value)}
+              className="rounded-lg border border-border bg-background/60 px-2 py-1 text-xs text-foreground"
+              aria-label="EQ preset"
+            >
+              {preset === "custom" || !presets.some((p) => p.name === preset) ? (
+                <option value="custom">Custom</option>
+              ) : null}
+              {presets.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name
+                    .split("-")
+                    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+                    .join(" ")}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            {gains.map((g, i) => (
+              <div key={i} className="flex items-center gap-3">
+                <span className="w-8 text-right text-xs text-muted-foreground/70 font-mono">
+                  {bandLabel(bands[i] ?? 0)}
+                </span>
+                <input
+                  type="range"
+                  min={-12}
+                  max={12}
+                  step={0.5}
+                  value={g}
+                  onChange={(e) => setBand(i, Number(e.target.value))}
+                  className="flex-1 accent-primary"
+                  aria-label={`${bandLabel(bands[i] ?? 0)} Hz gain`}
+                />
+                <span className="w-12 text-xs text-muted-foreground/70 font-mono">
+                  {g > 0 ? `+${g.toFixed(1)}` : g.toFixed(1)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 // AboutTab shows version + project links + license + the manual
 // self-update control.
 function AboutTab() {
@@ -708,11 +871,17 @@ function AboutTab() {
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
   const [managed, setManaged] = useState(false);
+  // What's New on-demand entry (aria.fm-7lx1): notes for the running
+  // version, shown inline regardless of the auto-show toggle or prior
+  // dismissal. null = no notes authored (dev builds) = no entry point.
+  const [notes, setNotes] = useState<WhatsNewNotes | null>(null);
+  const [showNotes, setShowNotes] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
     backend.GetVersion().then(setVersion).catch(() => {});
     backend.IsManagedInstall().then(setManaged).catch(() => {});
+    backend.GetWhatsNew().then(setNotes).catch(() => {});
   }, []);
 
   const check = async () => {
@@ -741,6 +910,20 @@ function AboutTab() {
     }
   };
 
+  if (showNotes && notes) {
+    return (
+      <div className="flex flex-col gap-4">
+        <button
+          onClick={() => setShowNotes(false)}
+          className="self-start text-xs text-muted-foreground/80 hover:text-foreground transition"
+        >
+          ← Back
+        </button>
+        <WhatsNewContent notes={notes} />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-5">
       <div>
@@ -748,6 +931,14 @@ function AboutTab() {
         <div className="text-xs text-muted-foreground/70 font-mono tabular-nums mt-0.5">
           {version || "—"}
         </div>
+        {notes && (
+          <button
+            onClick={() => setShowNotes(true)}
+            className="mt-1.5 text-xs text-primary hover:underline"
+          >
+            What's new in {notes.version}
+          </button>
+        )}
       </div>
       <p className="text-sm text-muted-foreground/85 leading-relaxed">
         A native Spotify desktop client — Go + librespot with FFI-first

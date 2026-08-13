@@ -16,9 +16,10 @@ import (
 	"time"
 
 	"aria.fm/internal/audio"
+	"aria.fm/internal/audio/eq"
 	"aria.fm/internal/auth"
-	"aria.fm/internal/dialogue"
 	"aria.fm/internal/cache"
+	"aria.fm/internal/dialogue"
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/mpris"
 	"aria.fm/internal/nowplaying"
@@ -27,6 +28,7 @@ import (
 	"aria.fm/internal/store"
 	"aria.fm/internal/updater"
 	"aria.fm/internal/webapi"
+	"aria.fm/internal/whatsnew"
 	"aria.fm/pkg/types"
 
 	"github.com/godbus/dbus/v5"
@@ -130,14 +132,19 @@ type App struct {
 	cancel context.CancelFunc
 	emit   Emitter
 
-	auth      *auth.Manager
-	api       *webapi.Client
-	librespot *librespot.Session
-	audio     *audio.Player
-	cacheRoot string
-	settings  *settings.Store
-	metaStore *store.Store
-	mpris     *mpris.Server
+	auth *auth.Manager
+	// sessionAuth holds the second grant, minted by librespot's client-id
+	// and used ONLY to start the librespot session — the Web API refuses
+	// to serve it at any useful rate, and spclient refuses the Web API's
+	// token. See auth.SessionClientID for the full why.
+	sessionAuth *auth.Manager
+	api         *webapi.Client
+	librespot   *librespot.Session
+	audio       *audio.Player
+	cacheRoot   string
+	settings    *settings.Store
+	metaStore   *store.Store
+	mpris       *mpris.Server
 	// nowplaying is created on the main thread by RunNowPlaying (darwin) but
 	// read from the emitLoop goroutine, so it's atomic.
 	nowplaying atomic.Pointer[nowplaying.Server]
@@ -165,8 +172,11 @@ type App struct {
 	// Opt-in DJ companion daemon lifecycle (aria.fm-f76g). See dj.go.
 	dj djManager
 
-	// Dialogue trace store for the ExecutionInspector.
-	dialogueStore *dialogue.Store
+	// Dialogue trace store + engine for the ExecutionInspector
+	// (aria.fm-k46j). Engine tuning is UI-configurable and persisted in
+	// settings.json.
+	dialogueStore  *dialogue.Store
+	dialogueEngine *dialogue.Engine
 
 	mu           sync.RWMutex
 	lastState    *types.PlaybackState
@@ -177,11 +187,13 @@ type App struct {
 	// playing. pollPlayback tops up the Spotify queue from it as the queue
 	// drains (endless radio); any explicit Play clears it. Guarded by mu.
 	radioStation *radio.Station
-	// Seed URI of the active station (matches the radio:started payload).
-	// When GetStation is asked for this seed it returns the live queue —
-	// what's actually playing — instead of a fresh, differently-ordered
-	// resolve. "" when no radio is active. Guarded by mu.
+	// Seed URI of the active station (matches the radio:started payload);
+	// the RADIO badge in the now-playing bar navigates to the station page
+	// for it. "" when no radio is active. Guarded by mu.
 	radioSeed string
+	// stationCache holds the resolved station snapshots GetStation serves,
+	// keyed by the requested seed (aria.fm-q5bs). Own mutex, not mu.
+	stationCache *stationCache
 
 	// playbackFrozen marks lastState as a synthetic paused snapshot,
 	// pinned when playback stopped out from under us (player:stopped or
@@ -224,6 +236,7 @@ type App struct {
 
 func New(
 	authMgr *auth.Manager,
+	sessionAuthMgr *auth.Manager,
 	api *webapi.Client,
 	lrs *librespot.Session,
 	audioPlayer *audio.Player,
@@ -245,21 +258,34 @@ func New(
 		}
 	}
 
-	store := dialogue.NewStore(500)
-	dialogue.SeedDemoData(store)
+	// Seed the trace store by running the canonical demo events through
+	// the real engine (with the persisted tuning) instead of pre-baked
+	// traces — the Inspector then shows what the engine actually does,
+	// and re-runs after a tuning change are comparable (aria.fm-k46j).
+	dlgStore := dialogue.NewStore(500)
+	dlgEngine := dialogue.NewEngine(dialogue.DefaultHosts(), dlgStore)
+	if settingsStore != nil {
+		dlgEngine.SetTuning(tuningFromSettings(settingsStore.Get().Dialogue))
+	}
+	for _, ev := range dialogue.DemoEvents() {
+		dlgEngine.Evaluate(ev)
+	}
 
 	return &App{
-		ctx:           ctx,
-		cancel:        cancel,
-		auth:          authMgr,
-		api:           api,
-		librespot:     lrs,
-		audio:         audioPlayer,
-		cacheRoot:     cacheRoot,
-		settings:      settingsStore,
-		metaStore:     metaStore,
-		dialogueStore: store,
-		sessionState:  SessionIdle,
+		ctx:            ctx,
+		cancel:         cancel,
+		auth:           authMgr,
+		sessionAuth:    sessionAuthMgr,
+		api:            api,
+		librespot:      lrs,
+		audio:          audioPlayer,
+		cacheRoot:      cacheRoot,
+		settings:       settingsStore,
+		metaStore:      metaStore,
+		dialogueStore:  dlgStore,
+		dialogueEngine: dlgEngine,
+		stationCache:   newStationCache(),
+		sessionState:   SessionIdle,
 	}
 }
 
@@ -313,6 +339,7 @@ func (a *App) Startup() {
 	if a.audio != nil && a.settings != nil {
 		s := a.settings.Get()
 		a.audio.SetVolume(float64(s.Audio.VolumePercent) / 100.0)
+		a.applyEQ(s.Audio.EQ)
 	}
 	a.startMPRIS()
 	go a.emitLoop()
@@ -719,6 +746,63 @@ func (a *App) SetHotkeyHints(mode string) error {
 	})
 }
 
+// === What's New (aria.fm-7lx1) ===
+
+// GetWhatsNew returns the user-facing release notes authored for the
+// running version, or nil when none exist (including 0.0.0-dev builds).
+// This is the on-demand path — Preferences shows it regardless of the
+// auto-show toggle or whether the modal was already dismissed.
+func (a *App) GetWhatsNew() *whatsnew.Notes {
+	return whatsnew.For(a.GetVersion())
+}
+
+// PendingWhatsNew returns the notes to auto-show on this launch, or nil
+// when the modal should stay silent: auto-show disabled, no notes
+// authored for this version, or this version already seen. A fresh
+// install (settings.json created this run) seeds last_seen_version here
+// so the modal never greets a first run — the seed happens regardless
+// of the toggle, so enabling it later doesn't surface a stale release.
+func (a *App) PendingWhatsNew() *whatsnew.Notes {
+	if a.settings == nil {
+		return nil
+	}
+	v := a.GetVersion()
+	if a.settings.CreatedFresh() {
+		_ = a.settings.Update(func(s *settings.Settings) {
+			s.Update.LastSeenVersion = v
+		})
+		return nil
+	}
+	s := a.settings.Get()
+	if !s.Update.WhatsNewAutoShow || s.Update.LastSeenVersion == v {
+		return nil
+	}
+	return whatsnew.For(v)
+}
+
+// DismissWhatsNew records the running version as seen so the auto-show
+// modal fires once per version.
+func (a *App) DismissWhatsNew() error {
+	if a.settings == nil {
+		return nil
+	}
+	v := a.GetVersion()
+	return a.settings.Update(func(s *settings.Settings) {
+		s.Update.LastSeenVersion = v
+	})
+}
+
+// SetWhatsNewAutoShow persists the auto-popup preference (Preferences ▸
+// General toggle).
+func (a *App) SetWhatsNewAutoShow(on bool) error {
+	if a.settings == nil {
+		return nil
+	}
+	return a.settings.Update(func(s *settings.Settings) {
+		s.Update.WhatsNewAutoShow = on
+	})
+}
+
 // autoCheckUpdates runs a one-shot update check on launch when the
 // preference is on, emitting update:available so the UI can surface an
 // unobtrusive notice. Fire-and-forget; failures are logged only.
@@ -753,7 +837,20 @@ func (a *App) SignIn() error {
 		log.Printf("aria: SignIn failed: %v", err)
 		return err
 	}
-	log.Printf("aria: SignIn succeeded")
+	log.Printf("aria: SignIn succeeded (web api grant)")
+
+	// Second consent, for the librespot grant. Sequential, not parallel:
+	// both flows bind a loopback port and drive the same browser, and two
+	// Spotify consent tabs racing each other is a good way to have the
+	// user approve one and lose the other. The Web API grant goes first so
+	// a user who abandons the second screen still has a working library —
+	// they just have no playback device, which is exactly the state the
+	// connection banner already knows how to describe.
+	if err := a.sessionAuth.SignIn(a.ctx); err != nil {
+		log.Printf("aria: SignIn failed (librespot grant): %v", err)
+		return err
+	}
+	log.Printf("aria: SignIn succeeded (librespot grant)")
 	if a.librespot != nil {
 		// Fresh sign-in resets reconnect bookkeeping so any in-flight
 		// backoff from a previous session can't fire stale.
@@ -771,13 +868,32 @@ func (a *App) SignIn() error {
 // re-entry with LRS_ERR_ALREADY_RUNNING which we treat as benign.
 func (a *App) startSessionAsync() {
 	a.setSessionState(SessionConnecting, 0, 0)
-	token, err := a.auth.GetAccessToken(a.ctx)
+
+	// Migration path: an install that signed in before the split has the
+	// Web API grant and no librespot grant. Collect it now rather than
+	// failing the session — the browser consent is the only way to get it,
+	// and the alternative is a device that silently never appears.
+	// TODO(ux): the frontend should own this prompt; an unannounced tab is
+	// a poor substitute for a "finish connecting" affordance.
+	if !a.sessionAuth.IsSignedIn() {
+		log.Printf("aria: startSession: no librespot grant yet — opening consent")
+		if err := a.sessionAuth.SignIn(a.ctx); err != nil {
+			log.Printf("aria: startSession: librespot grant sign-in failed: %v", err)
+			a.setSessionState(SessionIdle, 0, 0)
+			a.emitEvent("connect:revoked", "Aria needs one more Spotify permission to play audio — please sign in again.")
+			return
+		}
+	}
+
+	// The librespot grant, NOT the Web API one — spclient 403s the latter.
+	token, err := a.sessionAuth.GetAccessToken(a.ctx)
 	if err != nil {
 		if errors.Is(err, auth.ErrRefreshTokenRevoked) {
 			// Dead refresh token — retrying/reconnecting can't recover it.
 			// Clear it and prompt a fresh sign-in instead of looping.
 			log.Printf("aria: startSession: refresh token revoked — signing out for re-auth")
 			_ = a.auth.SignOut()
+			_ = a.sessionAuth.SignOut()
 			a.resetReconnect()
 			a.setSessionState(SessionIdle, 0, 0)
 			a.emitEvent("connect:revoked", "Your Spotify session expired — please sign in again.")
@@ -879,6 +995,9 @@ func (a *App) SignOut() error {
 	}
 
 	err := a.auth.SignOut()
+	if serr := a.sessionAuth.SignOut(); serr != nil && err == nil {
+		err = serr
+	}
 	a.resetReconnect()
 	a.setSessionState(SessionIdle, 0, 0)
 	a.mu.Lock()
@@ -1310,6 +1429,18 @@ const (
 	radioInitialBatch = 50
 	radioLowWater     = 8
 	radioRefillTo     = 25
+
+	// stationViewTracks is how many rows the station page shows. Separate
+	// from radioInitialBatch because that one sizes a play/queue payload
+	// and this one only sizes a list — conflating them capped the page at
+	// 50 for no reason on the display side.
+	//
+	// 100 is what a station reliably yields today: walking the
+	// continuation on several seeds gives 100 unique tracks (two pages of
+	// 50, zero repeats) and then 404s on the page-3 `radio-router` URL —
+	// see cmd/autoplay-session-probe -n. Raise this once that page-3
+	// fetch is fixed; Take just returns fewer if a station is shorter.
+	stationViewTracks = 100
 )
 
 // StartRadio begins an endless radio station seeded by seedURI
@@ -1350,6 +1481,11 @@ func (a *App) StartRadio(seedURI string) error {
 	a.radioStation = station
 	a.radioSeed = station.Seed
 	a.mu.Unlock()
+	// A fresh StartRadio resolve is ordered differently from any cached
+	// snapshot the page might hold — drop them so revisiting the station
+	// re-resolves instead of showing a stale list. PlayStation doesn't do
+	// this: it plays the displayed snapshot, so the cache stays in sync.
+	a.stationCache.clear()
 	a.emitEvent("radio:started", station.Seed)
 	return nil
 }
@@ -1359,42 +1495,27 @@ func (a *App) StartRadio(seedURI string) error {
 // name, and the first batch of hydrated tracks. Unlike StartRadio it does
 // not play anything; it backs the "Go to radio" page. Because the station is
 // endless and dynamic, this is a point-in-time view, not a stable playlist.
+//
+// The snapshot is cached per seed: a fresh resolve can order tracks
+// differently, and the frontend wants the page to look the same every time
+// it is opened (the currently-playing row is highlighted in place, not
+// hoisted to the top). Caching also makes the "jump back to radio" path a
+// pure map hit instead of a resolve + continuation walk + track hydration.
+// The cache is dropped when a station starts via StartRadio, whose resolve
+// order differs from any cached snapshot (aria.fm-q5bs).
 func (a *App) GetStation(seedURI string) (*types.StationView, error) {
 	if a.librespot == nil {
 		return nil, librespot.ErrAutoplayUnsupported
 	}
-	// If this is the station that's currently playing, show its LIVE queue —
-	// the actual tracks in flight, current first — rather than a fresh,
-	// differently-ordered resolve. This is what "go to radio" / the RADIO
-	// badge should reflect.
-	a.mu.RLock()
-	active := seedURI == a.radioSeed
-	a.mu.RUnlock()
-	if active {
-		if q, err := a.api.GetQueue(a.ctx); err == nil && q != nil {
-			tracks := make([]types.Track, 0, len(q.Queue)+1)
-			if q.CurrentlyPlaying != nil {
-				tracks = append(tracks, *q.CurrentlyPlaying)
-			}
-			tracks = append(tracks, q.Queue...)
-			if len(tracks) > 0 {
-				name, image := a.stationMeta(seedURI)
-				return &types.StationView{
-					Seed:     seedURI,
-					Name:     name,
-					ImageURL: image,
-					Tracks:   tracks,
-				}, nil
-			}
-		}
-		// Fall through to a fresh resolve if the queue read failed.
+	if v := a.stationCache.get(seedURI); v != nil {
+		return v, nil
 	}
 
 	station, err := radio.Open(a.radioBackend(), seedURI)
 	if err != nil {
 		return nil, err
 	}
-	uris, err := station.Take(radioInitialBatch)
+	uris, err := station.Take(stationViewTracks)
 	if err != nil {
 		return nil, err
 	}
@@ -1407,12 +1528,14 @@ func (a *App) GetStation(seedURI string) (*types.StationView, error) {
 		return nil, err
 	}
 	name, image := a.stationMeta(station.Seed)
-	return &types.StationView{
+	view := &types.StationView{
 		Seed:     station.Seed,
 		Name:     name,
 		ImageURL: image,
 		Tracks:   tracks,
-	}, nil
+	}
+	a.stationCache.put(seedURI, view)
+	return view, nil
 }
 
 // stationMeta resolves the seed entity's display name and hero artwork in a
@@ -1482,7 +1605,16 @@ func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 	if id == "" {
 		return webapi.ErrNoActiveDevice
 	}
-	if err := a.playWithRetry(webapi.PlayOptions{URIs: trackURIs, DeviceID: id}); err != nil {
+	// The page shows more rows than we hand to play in one call: the uris
+	// array has an undocumented ceiling, and 50 is the size this has always
+	// shipped with. Rows past the cut aren't lost — they're still station
+	// tracks, so the continuation below serves them in order once the
+	// played batch drains.
+	play := trackURIs
+	if len(play) > radioInitialBatch {
+		play = play[:radioInitialBatch]
+	}
+	if err := a.playWithRetry(webapi.PlayOptions{URIs: play, DeviceID: id}); err != nil {
 		return err
 	}
 	a.mu.Lock()
@@ -1490,8 +1622,10 @@ func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 	a.mu.Unlock()
 	// Best-effort endless continuation: if the station can't be reopened,
 	// the snapshot still plays through — it just won't auto-extend.
+	// Exclude only what's actually queued, so the untaken tail of the
+	// displayed list stays available to the continuation.
 	if station, err := radio.Open(a.radioBackend(), seedURI); err == nil {
-		station.Exclude(trackURIs)
+		station.Exclude(play)
 		a.mu.Lock()
 		a.radioStation = station
 		a.mu.Unlock()
@@ -1641,6 +1775,55 @@ func (a *App) GetLocalVolume() int {
 		return settings.DefaultVolumePercent
 	}
 	return a.settings.Get().Audio.VolumePercent
+}
+
+// --- Parametric EQ (aria.fm-q47y) ---
+//
+// The EQ is a 10-band RBJ peaking-biquad cascade on the local s16le
+// write path (internal/audio/eq). LOCAL ONLY, like SetVolume: it shapes
+// PCM heading to oto and has no Spotify-side meaning.
+
+// GetEQPresets returns the canonical preset list (Go owns the data; the
+// frontend renders whatever this returns).
+func (a *App) GetEQPresets() []eq.Preset {
+	return eq.Presets()
+}
+
+// GetEQBands returns the band center frequencies (Hz) for slider labels.
+func (a *App) GetEQBands() []float64 {
+	return eq.BandFrequencies[:]
+}
+
+// SetEQ persists and immediately applies an EQ configuration. preset is
+// display metadata ("flat"/"rock"/…/"custom") — the DSP runs off gains
+// only. Gains are clamped to ±eq.MaxGainDB by the filter itself; a short
+// gains slice leaves trailing bands flat. enabled=false bypasses the
+// cascade entirely (bit-identical passthrough).
+func (a *App) SetEQ(enabled bool, preset string, gains []float64) error {
+	if preset == "" {
+		preset = "custom"
+	}
+	next := settings.EQSettings{Enabled: enabled, Preset: preset, Gains: gains}
+	a.applyEQ(next)
+	if a.settings == nil {
+		return nil
+	}
+	return a.settings.Update(func(s *settings.Settings) {
+		s.Audio.EQ = next
+	})
+}
+
+// applyEQ pushes a settings EQ config into the live audio path. Disabled
+// pushes flat gains (full bypass) so stale curves never linger.
+func (a *App) applyEQ(cfg settings.EQSettings) {
+	if a.audio == nil {
+		return
+	}
+	if !cfg.Enabled {
+		a.audio.SetEQ(nil)
+		return
+	}
+	a.audio.SetEQ(cfg.Gains)
 }
 
 // scheduleVolumePersist writes the latest volume to settings.json on a

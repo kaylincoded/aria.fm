@@ -18,6 +18,8 @@ import (
 	"sync"
 
 	"github.com/ebitengine/oto/v3"
+
+	"aria.fm/internal/audio/eq"
 )
 
 // Format constants for the only audio shape Aria's playback path emits.
@@ -59,6 +61,7 @@ func initContext() (*oto.Context, error) {
 type Player struct {
 	player *oto.Player
 	pipeW  *io.PipeWriter
+	eq     *eq.Equalizer
 
 	mu     sync.Mutex
 	closed bool
@@ -87,15 +90,34 @@ func New() (*Player, error) {
 	return &Player{
 		player: op,
 		pipeW:  w,
+		eq:     eq.New(SampleRate),
 	}, nil
 }
 
-// Write pushes PCM bytes into the pipe oto reads from. Blocks until oto's
-// internal loop drains enough space. Returns io.ErrClosedPipe after Close.
+// Write pushes PCM bytes through the EQ (a no-op bypass when all bands
+// are flat) into the pipe oto reads from. Blocks until oto's internal
+// loop drains enough space. Returns io.ErrClosedPipe after Close.
 //
 // Safe to call from any goroutine (io.Pipe is concurrency-safe).
 func (p *Player) Write(b []byte) (int, error) {
+	p.eq.ProcessS16LE(b)
 	return p.pipeW.Write(b)
+}
+
+// SetEQ applies per-band gains (dB, ordered low→high, see eq.BandFrequencies).
+// Fewer values than eq.BandCount leaves the remaining bands flat; extras
+// are ignored. Thread-safe against in-flight Write calls — the new curve
+// takes effect on the next buffer.
+func (p *Player) SetEQ(gains []float64) {
+	var g [eq.BandCount]float64
+	copy(g[:], gains)
+	p.eq.SetGains(g)
+}
+
+// ResetEQ zeroes the EQ delay lines (called on Drain) so stale filter
+// state can't thump into fresh PCM after a pause/seek.
+func (p *Player) ResetEQ() {
+	p.eq.Reset()
 }
 
 // Pause halts playback without closing the pipe. Resume picks up at the
@@ -117,6 +139,7 @@ func (p *Player) Pause() {
 // underlying Player tied to the process-wide Context.
 func (p *Player) Drain() {
 	p.player.Reset()
+	p.eq.Reset()
 }
 
 // Resume restarts a paused player. No-op if already playing.

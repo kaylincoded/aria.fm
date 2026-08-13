@@ -81,6 +81,18 @@ export interface CacheSettings {
 // UpdateSettings mirrors internal/settings.UpdateSettings.
 export interface UpdateSettings {
   auto_check: boolean;
+  // Optional: settings.json files from before What's New existed lack
+  // both keys; treat missing auto-show as on.
+  whats_new_auto_show?: boolean;
+  last_seen_version?: string;
+}
+
+// WhatsNewNotes mirrors whatsnew.Notes — the user-facing announcement
+// for one version, authored as front-matter in docs/releases/<tag>.md.
+export interface WhatsNewNotes {
+  version: string;
+  bullets: string[];
+  changelog_url: string;
 }
 
 // When the hotkey hint caps render: always, only while Ctrl/⌘ is held,
@@ -100,6 +112,31 @@ export interface DJSettings {
   cadence: number;
   voice: string;
   command: string;
+}
+
+// EQSettings mirrors internal/settings.EQSettings (aria.fm-q47y).
+//   enabled: master bypass — false means bit-identical passthrough.
+//   preset: display label ("flat", "rock", …, "custom"); the DSP runs
+//     off gains only.
+//   gains: dB per band, ordered like backend.GetEQBands() (31.25 Hz …
+//     16 kHz), clamped to ±12 on apply.
+export interface EQSettings {
+  enabled: boolean;
+  preset: string;
+  gains: number[];
+}
+
+// EQPreset mirrors eq.Preset — a named gain vector from the canonical
+// Go-side table (backend.GetEQPresets).
+export interface EQPreset {
+  name: string;
+  gains: number[];
+}
+
+// AudioSettings mirrors internal/settings.AudioSettings.
+export interface AudioSettings {
+  volume_percent: number;
+  eq?: EQSettings;
 }
 
 // DJStatus mirrors app.DJStatus — whether the byodj binary resolves and
@@ -132,6 +169,7 @@ export interface DJShowList {
 export interface Settings {
   cache: CacheSettings;
   update: UpdateSettings;
+  audio?: AudioSettings;
   ui?: UISettings;
   dj?: DJSettings;
 }
@@ -192,6 +230,16 @@ export interface TraceSummary {
   winner?: string;
   line_preview?: string;
   duration_ms: number;
+}
+
+// DialogueTuning mirrors dialogue.Tuning — rule-family weight
+// multipliers, each clamped server-side to [0, 2] (1 = neutral).
+export interface DialogueTuning {
+  energy_weight: number;
+  chaos_weight: number;
+  ego_weight: number;
+  bitter_weight: number;
+  calm_weight: number;
 }
 
 // UpdateInfo mirrors updater.UpdateInfo — the result of a version check.

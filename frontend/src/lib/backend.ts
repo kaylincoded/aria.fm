@@ -23,11 +23,14 @@ import type {
   DJShowList,
   DJStatus,
   DialogueTrace,
+  DialogueTuning,
+  EQPreset,
   HotkeyHintMode,
   SessionStatePayload,
   Settings,
   TraceSummary,
   UpdateInfo,
+  WhatsNewNotes,
 } from "../types/ui";
 
 // Typed wrappers around rpc() for every aria.fm/app.App method.
@@ -66,6 +69,28 @@ export async function SetAutoCheckUpdates(on: boolean): Promise<void> {
   return rpc<void>("SetAutoCheckUpdates", [on]);
 }
 
+// What's New (aria.fm-7lx1). GetWhatsNew is the on-demand path — the
+// notes for the running version, or null when none were authored (dev
+// builds included). PendingWhatsNew is the auto-show gate: null unless
+// the toggle is on, this version has notes, and it hasn't been seen.
+export async function GetWhatsNew(): Promise<WhatsNewNotes | null> {
+  return rpc<WhatsNewNotes | null>("GetWhatsNew");
+}
+
+export async function PendingWhatsNew(): Promise<WhatsNewNotes | null> {
+  return rpc<WhatsNewNotes | null>("PendingWhatsNew");
+}
+
+// Records the running version as seen so the modal fires once per
+// version. Called on every dismiss path (escape, click-outside, close).
+export async function DismissWhatsNew(): Promise<void> {
+  return rpc<void>("DismissWhatsNew");
+}
+
+export async function SetWhatsNewAutoShow(on: boolean): Promise<void> {
+  return rpc<void>("SetWhatsNewAutoShow", [on]);
+}
+
 export async function SignIn(): Promise<void> {
   return rpc<void>("SignIn");
 }
@@ -92,6 +117,24 @@ export async function GetCacheStats(): Promise<CacheStats> {
 
 export async function GetSettings(): Promise<Settings> {
   return rpc<Settings>("GetSettings");
+}
+
+// --- Parametric EQ (aria.fm-q47y) ---
+
+export async function SetEQ(
+  enabled: boolean,
+  preset: string,
+  gains: number[],
+): Promise<void> {
+  return rpc<void>("SetEQ", [enabled, preset, gains]);
+}
+
+export async function GetEQPresets(): Promise<EQPreset[]> {
+  return rpc<EQPreset[]>("GetEQPresets");
+}
+
+export async function GetEQBands(): Promise<number[]> {
+  return rpc<number[]>("GetEQBands");
 }
 
 export async function SettingsPath(): Promise<string> {
@@ -464,4 +507,21 @@ export async function GetDialogueTraces(): Promise<TraceSummary[]> {
 
 export async function GetDialogueTrace(id: string): Promise<DialogueTrace> {
   return rpc<DialogueTrace>("GetDialogueTrace", [id]);
+}
+
+export async function GetDialogueTuning(): Promise<DialogueTuning> {
+  return rpc<DialogueTuning>("GetDialogueTuning");
+}
+
+// Returns the tuning as applied (weights clamped to [0,2] server-side).
+export async function SetDialogueTuning(
+  tuning: DialogueTuning,
+): Promise<DialogueTuning> {
+  return rpc<DialogueTuning>("SetDialogueTuning", [tuning]);
+}
+
+// Replays the canonical demo events through the engine with the current
+// tuning; returns the refreshed summary list.
+export async function RunDialogueDemo(): Promise<TraceSummary[]> {
+  return rpc<TraceSummary[]>("RunDialogueDemo");
 }
