@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import {
   HardDrive,
   Music,
@@ -834,27 +835,44 @@ function PlaybackTab({
             </select>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            {gains.map((g, i) => (
-              <div key={i} className="flex items-center gap-3">
-                <span className="w-8 text-right text-xs text-muted-foreground/70 font-mono">
-                  {bandLabel(bands[i] ?? 0)}
-                </span>
-                <input
-                  type="range"
-                  min={-12}
-                  max={12}
-                  step={0.5}
-                  value={g}
-                  onChange={(e) => setBand(i, Number(e.target.value))}
-                  className="flex-1 accent-primary"
-                  aria-label={`${bandLabel(bands[i] ?? 0)} Hz gain`}
-                />
-                <span className="w-12 text-xs text-muted-foreground/70 font-mono">
-                  {g > 0 ? `+${g.toFixed(1)}` : g.toFixed(1)}
-                </span>
-              </div>
-            ))}
+          {/* Fader strip: dB scale on the left, then one vertical fader
+              per band, classic graphic-EQ layout. The filled span runs
+              from the 0 dB midpoint to the thumb (center-detent), via
+              --fill-from/--fill-to. */}
+          <div className="flex items-start gap-1.5">
+            <div className="relative h-[120px] w-8 flex-shrink-0 text-[10px] font-mono text-muted-foreground/70">
+              <span className="absolute -top-1.5 right-0">+12</span>
+              <span className="absolute top-1/2 right-0 -translate-y-1/2">0</span>
+              <span className="absolute -bottom-1.5 right-0">−12</span>
+            </div>
+            {gains.map((g, i) => {
+              // Map dB (-12…+12) to a percent span from the 0 dB midpoint.
+              const off = (g / 24) * 100;
+              const from = 50 + Math.min(0, off);
+              const to = 50 + Math.max(0, off);
+              return (
+                <div key={i} className="flex flex-col items-center gap-1">
+                  <input
+                    type="range"
+                    min={-12}
+                    max={12}
+                    step={0.5}
+                    value={g}
+                    onChange={(e) => setBand(i, Number(e.target.value))}
+                    className="eq-fader"
+                    style={{
+                      "--fill-from": `${from}%`,
+                      "--fill-to": `${to}%`,
+                    } as CSSProperties}
+                    title={`${bandLabel(bands[i] ?? 0)} Hz: ${g > 0 ? `+${g.toFixed(1)}` : g.toFixed(1)} dB`}
+                    aria-label={`${bandLabel(bands[i] ?? 0)} Hz gain`}
+                  />
+                  <span className="text-[10px] text-muted-foreground/70 font-mono">
+                    {bandLabel(bands[i] ?? 0)}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </>
       ) : null}
