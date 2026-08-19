@@ -49,3 +49,10 @@ Thumbs.db
 .relay/
 relay-opencode-plugin/
 opencode.json
+# Noodle runtime state
+.noodle/
+
+# Obsidian (brain vault) local UI state
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.worktrees/
