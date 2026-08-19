@@ -22,16 +22,25 @@ const net = require('node:net');
 // packaging bug presented). Registering a listener suppresses that dialog;
 // write the error to stderr and a crash log instead, then exit nonzero.
 // Must be registered before any require that can throw (e.g. shell-guard).
-process.on('uncaughtException', (err) => {
-  const msg = `[aria-shell] fatal: ${(err && err.stack) || err}\n`;
-  process.stderr.write(msg);
+/**
+ * Append to the shell's crash log, best-effort. Shared by the main-process
+ * uncaught-exception handler below and the sidecar's unexpected-exit reporter
+ * (aria.fm-zj0k), so there is one file to ask for after any crash.
+ */
+function appendCrashLog(msg) {
   try {
     const dir = app.getPath('logs');
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(path.join(dir, 'crash.log'), `${new Date().toISOString()} ${msg}`);
   } catch {
-    // stderr already carries the error; never throw from the crash handler.
+    // Callers have already written to stderr; never throw from a crash path.
   }
+}
+
+process.on('uncaughtException', (err) => {
+  const msg = `[aria-shell] fatal: ${(err && err.stack) || err}\n`;
+  process.stderr.write(msg);
+  appendCrashLog(msg);
   process.exit(1);
 });
 
@@ -42,6 +51,8 @@ const {
   pidsFromLsof,
   pidsFromNetstat,
 } = require('./sidecar-reclaim');
+const { openSidecarLog } = require('./sidecar-log');
+const { decideRespawn, isFreshEpisode } = require('./sidecar-supervisor');
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -92,6 +103,33 @@ app.commandLine.appendSwitch('enable-features', 'WaylandWindowDecorations');
 /** @type {import('node:child_process').ChildProcess | null} */
 let serverProcess = null;
 
+// --- supervision state (aria.fm-zj0k) ---
+
+/** Rotated capture of the sidecar's stdout/stderr; null if it could not open. */
+let sidecarLog = null;
+
+/** Wall-clock ms at which the live sidecar was spawned, for uptime accounting. */
+let sidecarStartedAt = 0;
+
+/** True while stopServer's kill is in flight, so its exit isn't seen as a crash. */
+let intentionalStop = false;
+
+/** True once the app has begun shutting down; suppresses all respawning. */
+let quitting = false;
+
+/** Respawns already attempted in the current crash episode. */
+let respawnAttempt = 0;
+
+/** True while superviseRespawn is running, so nested exits don't re-enter it. */
+let respawning = false;
+
+// Supervision is armed only after the startup sequence has settled. During
+// startup the health gate and decideLoad already own the "sidecar won't come up"
+// case (aria.fm-9d8) — a background respawn racing them would mutate the state
+// decideLoad inspects and burn the crash budget on a startup failure that is
+// meant to fail closed, not retry.
+let superviseEnabled = false;
+
 /**
  * Spawn the Go server as a sidecar. If the binary is missing we log a clear
  * error but do NOT abort: in dev the server is frequently started by hand, and
@@ -117,7 +155,12 @@ function startServer() {
     // delivers when this shell dies by ANY means — including SIGKILL and
     // Ctrl+C'd `task dev`, where the graceful quit handler below never runs
     // and the sidecar would otherwise orphan and squat on :34115.
-    stdio: ['pipe', 'inherit', 'inherit'],
+    // stdout/stderr are PIPES, not 'inherit' (aria.fm-zj0k). Launched from a
+    // desktop entry the shell's own fds 1/2 are /dev/null, so inheriting threw
+    // away every sidecar log line — including the panic that would have
+    // explained two silent deaths. We tee the pipes to our streams (dev keeps
+    // its console output) and to a rotated file under userData/logs.
+    stdio: ['pipe', 'pipe', 'pipe'],
     // Inherit env so the server can read its own configuration; the
     // watchdog flag tells it our stdin pipe is a lifeline, not a terminal.
     env: { ...process.env, ARIA_SHELL_WATCHDOG: '1' },
@@ -137,9 +180,38 @@ function startServer() {
     serverProcess = null;
   });
 
-  serverProcess.on('exit', (code, signal) => {
-    console.log(`[aria-shell] Sidecar exited (code=${code}, signal=${signal}).`);
+  captureSidecarOutput(serverProcess);
+  sidecarStartedAt = Date.now();
+  sidecarLog?.note(`sidecar spawned: ${SERVER_BIN} (pid ${serverProcess.pid})`);
+
+  // Bind the handler to THIS child. 'exit' is delivered asynchronously, so a
+  // child we already reaped and replaced can report its death after its
+  // successor is running — at which point the module-level state (uptime,
+  // intentionalStop) describes the successor, not the corpse. Only the child we
+  // still own gets to drive supervision.
+  const child = serverProcess;
+  child.on('exit', (code, signal) => {
+    if (serverProcess !== child) return; // superseded; stopServer already logged it
+    const uptimeMs = Date.now() - sidecarStartedAt;
+    const record = `sidecar exited (code=${code}, signal=${signal}) after ${uptimeMs}ms`;
+    console.log(`[aria-shell] ${record}`);
+    sidecarLog?.note(record);
     serverProcess = null;
+
+    // Deaths we asked for need no further handling.
+    if (intentionalStop || quitting) return;
+
+    // Preserve the tail of the sidecar's own output next to the exit record, in
+    // the one file we ask users for. Without this the evidence lives only in the
+    // rotated sidecar log, which nobody thinks to look at.
+    const tail = sidecarLog?.tail() || '(no output captured)';
+    appendCrashLog(`[aria-shell] ${record}\n--- last sidecar output ---\n${tail}\n---\n`);
+
+    // A death during startup is the startup path's to handle; we only take over
+    // once a window is up and the app looked healthy to the user.
+    if (!superviseEnabled) return;
+    showReconnecting();
+    void superviseRespawn(uptimeMs);
   });
 
   // Record the PID so the NEXT launch can reclaim this exact process if we die
@@ -165,6 +237,9 @@ function ownsLiveSidecar() {
  * process tree (kill() only reaches the direct child); elsewhere SIGKILL.
  */
 function stopServer() {
+  // Tell the 'exit' handler this death is ours, so it neither reports a crash
+  // nor respawns (aria.fm-zj0k). Stays set until the next deliberate spawn.
+  intentionalStop = true;
   if (serverProcess && !serverProcess.killed) {
     if (process.platform === 'win32') {
       console.log('[aria-shell] Stopping sidecar (taskkill /T /F).');
@@ -179,6 +254,167 @@ function stopServer() {
   // We reaped it cleanly; the recorded PID is stale — drop it so the next
   // launch doesn't try to reclaim a dead (or since-recycled) PID.
   clearRecordedSidecarPid();
+}
+
+// ---------------------------------------------------------------------------
+// Sidecar output capture + supervision (aria.fm-zj0k)
+// ---------------------------------------------------------------------------
+
+/** Open the rotated sidecar log once per app run. Best-effort. */
+function ensureSidecarLog() {
+  if (sidecarLog) return sidecarLog;
+  try {
+    sidecarLog = openSidecarLog({ dir: app.getPath('logs') });
+  } catch {
+    sidecarLog = null;
+  }
+  return sidecarLog;
+}
+
+/**
+ * Tee the sidecar's piped stdout/stderr to our own streams and to the rotated
+ * log. Attaching a reader is not optional: with 'pipe' stdio and nobody
+ * draining, a chatty sidecar would eventually block on a full pipe buffer.
+ */
+function captureSidecarOutput(child) {
+  const log = ensureSidecarLog();
+  for (const [stream, mirror] of [
+    [child.stdout, process.stdout],
+    [child.stderr, process.stderr],
+  ]) {
+    if (!stream) continue;
+    stream.setEncoding('utf8');
+    stream.on('data', (text) => {
+      try {
+        mirror.write(text);
+      } catch {
+        // Our own stdio may be /dev/null or a closed pipe — the log is the point.
+      }
+      log?.write(text);
+    });
+    // A pipe error (EPIPE on teardown) must not become an unhandled 'error'.
+    stream.on('error', () => {});
+  }
+}
+
+/**
+ * Restart the sidecar after an unexpected exit, re-run the health gate, and put
+ * the renderer back on a live backend.
+ *
+ * The window loads its page FROM the sidecar (loadURL(SERVER_ORIGIN)), so the
+ * renderer's document, WebSocket and cached playback state all belonged to the
+ * process that just died — and the server's playback state died with it. A
+ * reload is both the simplest and the only consistent recovery; there is no
+ * partial state worth preserving.
+ *
+ * @param {number} lastUptimeMs how long the sidecar that just died had been up
+ */
+async function superviseRespawn(lastUptimeMs) {
+  if (respawning) return;
+  respawning = true;
+
+  // A sidecar that had been up for a while was a one-off crash, not a startup
+  // failure: give its successor a full attempt budget.
+  if (isFreshEpisode(lastUptimeMs)) respawnAttempt = 0;
+
+  try {
+    for (;;) {
+      const decision = decideRespawn({ attempt: respawnAttempt, quitting });
+      if (!decision.respawn) {
+        reportBackendDown(decision.reason);
+        return;
+      }
+
+      respawnAttempt += 1;
+      const note = `respawning sidecar in ${decision.delayMs}ms (${decision.reason})`;
+      console.warn(`[aria-shell] ${note}`);
+      sidecarLog?.note(note);
+      await new Promise((r) => setTimeout(r, decision.delayMs));
+      if (quitting) return;
+
+      // The dead process released the port, but give a lingering bind a moment
+      // rather than racing our own successor into an EADDRINUSE exit.
+      await waitForPortFree(3_000);
+
+      intentionalStop = false;
+      if (!startServer()) continue; // spawn failed; back off and retry
+
+      if (await waitForServer()) {
+        console.log('[aria-shell] Sidecar healthy again; reloading the UI.');
+        sidecarLog?.note(`sidecar recovered after ${respawnAttempt} attempt(s)`);
+        // Navigate (not reload — the window is on the local reconnecting page).
+        // The aria.fm-9d8 guard is satisfied by construction here: we spawned
+        // this sidecar ourselves moments ago and it answered our health probe, so
+        // the responder on the port is provably ours.
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          // A rejection here is a superseded navigation (ERR_ABORTED), e.g. the
+          // user quit mid-load — not something to crash the main process over.
+          void mainWindow.loadURL(SERVER_ORIGIN).catch((err) => {
+            console.warn(`[aria-shell] Reload after recovery failed: ${err.message}`);
+          });
+        }
+        return;
+      }
+
+      // Came up but never answered /health: kill it before the next attempt so
+      // we don't leave a half-alive process squatting the port.
+      console.warn('[aria-shell] Respawned sidecar never became healthy.');
+      stopServer();
+    }
+  } finally {
+    respawning = false;
+  }
+}
+
+/**
+ * Park the window on a local "reconnecting" page for the duration of a respawn.
+ *
+ * The renderer cannot detect this itself in any useful way: its document came
+ * from the dead sidecar, so it just keeps painting the last state it was given —
+ * a transport frozen mid-track over a library that no longer loads. Swapping to
+ * a file:// page we ship means the window stops lying, and it costs nothing on
+ * recovery because the reload was unavoidable anyway (the server's playback state
+ * died with it).
+ */
+function showReconnecting() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  void mainWindow.loadFile(path.join(__dirname, 'reconnecting.html')).catch((err) => {
+    // Losing the interstitial is cosmetic; the respawn behind it is what matters.
+    console.warn(`[aria-shell] Could not show the reconnecting page: ${err.message}`);
+  });
+}
+
+/**
+ * Last resort: the sidecar will not stay up. Say so in plain language and offer
+ * a relaunch, instead of leaving the user with a live-looking window whose every
+ * click fails with 'Failed to fetch'.
+ */
+function reportBackendDown(reason) {
+  console.error(`[aria-shell] Giving up on the sidecar: ${reason}`);
+  sidecarLog?.note(`giving up: ${reason}`);
+
+  const logHint = sidecarLog ? `\n\nDiagnostics: ${sidecarLog.file}` : '';
+  const opts = {
+    type: 'error',
+    title: 'aria.fm',
+    message: 'The aria.fm background service stopped and could not be restarted.',
+    detail:
+      'Playback and your library are unavailable until the app is restarted.' +
+      `\n\nDetails: ${reason}${logHint}`,
+    buttons: ['Restart aria.fm', 'Quit'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  };
+  // Parent the dialog to the window when there is one, using the one-arg
+  // overload otherwise — passing an explicit undefined window throws.
+  const alive = mainWindow && !mainWindow.isDestroyed();
+  const choice = alive
+    ? dialog.showMessageBoxSync(mainWindow, opts)
+    : dialog.showMessageBoxSync(opts);
+
+  if (choice === 0) app.relaunch();
+  app.quit();
 }
 
 // ---------------------------------------------------------------------------
@@ -608,6 +844,10 @@ if (!app.requestSingleInstanceLock()) {
 
     createWindow();
 
+    // The startup gate is done deciding; from here a sidecar death is a crash to
+    // recover from rather than a launch failure (aria.fm-zj0k).
+    superviseEnabled = true;
+
     // macOS convention: re-create a window when the dock icon is clicked and
     // there are none open. (This shell targets Linux primarily, but it's cheap.)
     app.on('activate', () => {
@@ -630,6 +870,16 @@ app.on('window-all-closed', () => {
   }
 });
 
-// Always reap the sidecar before the process exits.
+// Always reap the sidecar before the process exits. `quitting` is latched FIRST
+// so the sidecar's exit is read as shutdown, not as a crash to respawn from
+// (aria.fm-zj0k) — Electron runs 'before-quit' listeners in registration order.
+app.on('before-quit', () => {
+  quitting = true;
+});
 app.on('before-quit', stopServer);
 app.on('quit', stopServer);
+app.on('quit', () => {
+  sidecarLog?.note('shell exiting');
+  sidecarLog?.close();
+  sidecarLog = null;
+});
