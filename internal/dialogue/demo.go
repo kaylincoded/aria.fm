@@ -1,9 +1,23 @@
 package dialogue
 
 import (
-	"fmt"
 	"time"
 )
+
+// DemoEvents returns the canonical demo event set: one event per energy
+// band so the default tuning's intended winner distribution (chaz high,
+// kaylin mid, bella low) is visible in a single run. Shared by the
+// dialogue-demo CLI and the RunDialogueDemo RPC so the Inspector and the
+// terminal replay the exact same deterministic scenario.
+func DemoEvents() []Event {
+	return []Event{
+		{Type: "song_end", Song: &SongInfo{Energy: 0.92, Genre: "electronic"}},
+		{Type: "song_end", Song: &SongInfo{Energy: 0.65, Genre: "indie"}},
+		{Type: "song_end", Song: &SongInfo{Energy: 0.22, Genre: "ambient"}},
+		{Type: "song_end", Song: &SongInfo{Energy: 0.95, Genre: "metal"}},
+		{Type: "song_end", Song: &SongInfo{Energy: 0.71, Genre: "rock"}},
+	}
+}
 
 func SeedDemoData(store *Store) {
 	now := time.Now()
@@ -23,11 +37,11 @@ func SeedDemoData(store *Store) {
 
 func makeHighEnergyChazTrace(ts time.Time) DialogueTrace {
 	return DialogueTrace{
-		Timestamp: ts,
+		Timestamp:  ts,
 		DurationMs: 12,
 		Event: Event{
-			Type: "song_end",
-			Song: &SongInfo{Energy: 0.92, Genre: "electronic"},
+			Type:      "song_end",
+			Song:      &SongInfo{Energy: 0.92, Genre: "electronic"},
 			Timestamp: ts,
 		},
 		HostEvaluations: []HostEvaluation{
@@ -74,11 +88,11 @@ func makeHighEnergyChazTrace(ts time.Time) DialogueTrace {
 
 func makeKaylinInterruptChazTrace(ts time.Time) DialogueTrace {
 	return DialogueTrace{
-		Timestamp: ts,
+		Timestamp:  ts,
 		DurationMs: 8,
 		Event: Event{
-			Type: "song_end",
-			Song: &SongInfo{Energy: 0.65, Genre: "indie"},
+			Type:      "song_end",
+			Song:      &SongInfo{Energy: 0.65, Genre: "indie"},
 			Timestamp: ts,
 		},
 		HostEvaluations: []HostEvaluation{
@@ -124,11 +138,11 @@ func makeKaylinInterruptChazTrace(ts time.Time) DialogueTrace {
 
 func makeConflictResolvedTrace(ts time.Time) DialogueTrace {
 	return DialogueTrace{
-		Timestamp: ts,
+		Timestamp:  ts,
 		DurationMs: 15,
 		Event: Event{
-			Type: "song_end",
-			Song: &SongInfo{Energy: 0.78, Genre: "rock"},
+			Type:      "song_end",
+			Song:      &SongInfo{Energy: 0.78, Genre: "rock"},
 			Timestamp: ts,
 		},
 		HostEvaluations: []HostEvaluation{
@@ -175,11 +189,11 @@ func makeConflictResolvedTrace(ts time.Time) DialogueTrace {
 
 func makeLowEnergyBellaTrace(ts time.Time) DialogueTrace {
 	return DialogueTrace{
-		Timestamp: ts,
+		Timestamp:  ts,
 		DurationMs: 6,
 		Event: Event{
-			Type: "song_end",
-			Song: &SongInfo{Energy: 0.22, Genre: "ambient"},
+			Type:      "song_end",
+			Song:      &SongInfo{Energy: 0.22, Genre: "ambient"},
 			Timestamp: ts,
 		},
 		HostEvaluations: []HostEvaluation{
@@ -191,7 +205,7 @@ func makeLowEnergyBellaTrace(ts time.Time) DialogueTrace {
 					{RuleName: "ambient_context", Matched: true, Priority: 0.55, Reason: "genre == ambient"},
 				},
 				SelectedRule: "react_low_energy",
-				LineText:     fmt.Sprintf("a quiet moment now — nice atmosphere"),
+				LineText:     "a quiet moment now — nice atmosphere",
 				Tone:         "calm",
 				Interrupt:    false,
 			},
@@ -226,11 +240,11 @@ func makeLowEnergyBellaTrace(ts time.Time) DialogueTrace {
 
 func makeMultiHostTrace(ts time.Time) DialogueTrace {
 	return DialogueTrace{
-		Timestamp: ts,
+		Timestamp:  ts,
 		DurationMs: 22,
 		Event: Event{
-			Type: "song_end",
-			Song: &SongInfo{Energy: 0.71, Genre: "pop"},
+			Type:      "song_end",
+			Song:      &SongInfo{Energy: 0.71, Genre: "pop"},
 			Timestamp: ts,
 		},
 		HostEvaluations: []HostEvaluation{
@@ -269,7 +283,7 @@ func makeMultiHostTrace(ts time.Time) DialogueTrace {
 			},
 		},
 		ConflictResolution: &ConflictResolution{
-			Winner: "kaylin",
+			Winner:   "kaylin",
 			TieBreak: "priority (override)",
 			Candidates: []HostEvaluation{
 				{HostID: "chaz", Priority: 0.71},

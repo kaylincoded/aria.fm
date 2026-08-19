@@ -22,6 +22,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { NowPlayingBar } from "./components/NowPlayingBar";
 import { PreferencesModal } from "./components/PreferencesModal";
 import { QueuePanel } from "./components/QueuePanel";
+import { WhatsNewModal } from "./components/WhatsNew";
 import { Sidebar } from "./components/Sidebar";
 import { EmptyState } from "./components/EmptyState";
 import { useToast } from "./components/Toast";
@@ -35,7 +36,12 @@ import { SearchPage } from "./pages/SearchPage";
 import { StationsPage } from "./pages/StationsPage";
 import { DialogueInspector } from "./components/DialogueInspector";
 import type { PlaybackState, RepeatState } from "./types/spotify";
-import type { CacheStats, Route, SessionStatePayload } from "./types/ui";
+import type {
+  CacheStats,
+  Route,
+  SessionStatePayload,
+  WhatsNewNotes,
+} from "./types/ui";
 import { routeKey } from "./types/ui";
 import { HeroBackdropProvider } from "./components/HeroBackdrop";
 
@@ -78,6 +84,8 @@ function AppContent({
   const [commandOpen, setCommandOpen] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
+  // What's New notes to auto-show this launch (null = stay silent).
+  const [whatsNew, setWhatsNew] = useState<WhatsNewNotes | null>(null);
   const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
   const toast = useToast();
   const sessionRef = useRef<SessionStatePayload | null>(null);
@@ -101,6 +109,15 @@ function AppContent({
     backend
       .GetSettings()
       .then((s) => setHintMode(s.ui?.hotkey_hints))
+      .catch(() => {});
+    // First launch after an update: surface the authored notes once per
+    // version. The backend owns the gate (toggle, seen-version, fresh
+    // install); null means stay silent.
+    backend
+      .PendingWhatsNew()
+      .then((n) => {
+        if (n) setWhatsNew(n);
+      })
       .catch(() => {});
 
     const refreshCache = () => {
@@ -424,8 +441,8 @@ function AppContent({
   playbackRef.current = playback;
   const navRef = useRef(nav);
   navRef.current = nav;
-  const overlayRef = useRef({ preferencesOpen, lyricsOpen, queueOpen, commandOpen });
-  overlayRef.current = { preferencesOpen, lyricsOpen, queueOpen, commandOpen };
+  const overlayRef = useRef({ preferencesOpen, lyricsOpen, queueOpen, commandOpen, whatsNewOpen: false });
+  overlayRef.current = { preferencesOpen, lyricsOpen, queueOpen, commandOpen, whatsNewOpen: whatsNew !== null };
 
   useEffect(() => {
     if (!signedIn) return;
@@ -435,7 +452,8 @@ function AppContent({
       // (⌘ on macOS, Ctrl on Linux/Windows).
       if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
         e.preventDefault();
-        if (!overlayRef.current.preferencesOpen) setCommandOpen((v) => !v);
+        if (!overlayRef.current.preferencesOpen && !overlayRef.current.whatsNewOpen)
+          setCommandOpen((v) => !v);
         return;
       }
       // Ctrl/⌘+L → Library and Ctrl/⌘+. → Queue live up here with Ctrl+K so
@@ -489,6 +507,7 @@ function AppContent({
           e.key === "ArrowLeft" &&
           navRef.current.canBack &&
           !ov.preferencesOpen &&
+          !ov.whatsNewOpen &&
           !ov.lyricsOpen &&
           !ov.queueOpen
         ) {
@@ -507,6 +526,7 @@ function AppContent({
         e.key === "Escape" &&
         navRef.current.canBack &&
         !ov.preferencesOpen &&
+        !ov.whatsNewOpen &&
         !ov.lyricsOpen &&
         !ov.queueOpen
       ) {
@@ -810,6 +830,18 @@ function AppContent({
           backend.GetCacheStats().then(setCacheStats).catch(() => {});
         }}
       />
+
+      {whatsNew && (
+        <WhatsNewModal
+          notes={whatsNew}
+          onClose={() => {
+            setWhatsNew(null);
+            // Every dismiss path (escape, click-outside, X) records the
+            // version as seen so the modal fires once per version.
+            backend.DismissWhatsNew().catch(() => {});
+          }}
+        />
+      )}
 
       <CommandPalette
         open={commandOpen}

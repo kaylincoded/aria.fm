@@ -11,48 +11,10 @@ func main() {
 	store := dialogue.NewStore(100)
 	engine := dialogue.NewEngine(dialogue.DefaultHosts(), store)
 
-	events := []struct {
-		name string
-		ev   dialogue.Event
-	}{
-		{
-			name: "high-energy electronic track",
-			ev: dialogue.Event{
-				Type: "song_end",
-				Song: &dialogue.SongInfo{Energy: 0.92, Genre: "electronic"},
-			},
-		},
-		{
-			name: "medium-energy indie track",
-			ev: dialogue.Event{
-				Type: "song_end",
-				Song: &dialogue.SongInfo{Energy: 0.65, Genre: "indie"},
-			},
-		},
-		{
-			name: "low-energy ambient track",
-			ev: dialogue.Event{
-				Type: "song_end",
-				Song: &dialogue.SongInfo{Energy: 0.22, Genre: "ambient"},
-			},
-		},
-		{
-			name: "high-energy metal track (feeds chaos amp)",
-			ev: dialogue.Event{
-				Type: "song_end",
-				Song: &dialogue.SongInfo{Energy: 0.95, Genre: "metal"},
-			},
-		},
-		{
-			name: "medium rock track — ego check",
-			ev: dialogue.Event{
-				Type: "song_end",
-				Song: &dialogue.SongInfo{Energy: 0.71, Genre: "rock"},
-			},
-		},
-	}
+	events := dialogue.DemoEvents()
 
-	fmt.Println("=== Dialogue Engine Demo ===\n")
+	fmt.Println("=== Dialogue Engine Demo ===")
+	fmt.Println()
 	fmt.Printf("Hosts:\n")
 	for _, h := range dialogue.DefaultHosts() {
 		fmt.Printf("  %s  (ego=%.1f  bitter=%.1f  chaos=%.1f  interrupt_bias=%.1f)\n",
@@ -61,10 +23,10 @@ func main() {
 	fmt.Println()
 
 	for _, ev := range events {
-		fmt.Printf("--- Event: %s ---\n", ev.name)
-		fmt.Printf("  song.energy=%.2f  genre=%s\n\n", ev.ev.Song.Energy, ev.ev.Song.Genre)
+		fmt.Printf("--- Event: %s %s ---\n", ev.Type, ev.Song.Genre)
+		fmt.Printf("  song.energy=%.2f  genre=%s\n\n", ev.Song.Energy, ev.Song.Genre)
 
-		trace := engine.Evaluate(ev.ev)
+		trace := engine.Evaluate(ev)
 
 		fmt.Printf("  Host evaluations:\n")
 		for _, h := range trace.HostEvaluations {

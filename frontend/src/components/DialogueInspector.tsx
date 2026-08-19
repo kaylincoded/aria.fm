@@ -6,8 +6,10 @@ import {
   ChevronRight,
   Cpu,
   MicVocal,
+  Play,
   RefreshCw,
   Siren,
+  SlidersHorizontal,
   Zap,
 } from "lucide-react";
 import * as backend from "../lib/backend";
@@ -16,6 +18,7 @@ import type {
   ConflictResolution,
   DialogueEvent,
   DialogueTrace,
+  DialogueTuning,
   HostEvaluation,
   LineResult,
   RuleMatch,
@@ -58,12 +61,15 @@ export function DialogueInspector({ visible }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState(false);
+  const [tuningOpen, setTuningOpen] = useState(false);
   const ref = useRef<string | null>(null);
 
   const fetchTraces = useCallback(async () => {
     try {
       const list = await backend.GetDialogueTraces();
-      setTraces(list);
+      // Store order is oldest-first; live events prepend, so the
+      // timeline is newest-on-top throughout.
+      setTraces([...list].reverse());
       setError(null);
     } catch {
       setError(null);
@@ -134,6 +140,17 @@ export function DialogueInspector({ visible }: Props) {
             </span>
           )}
           <button
+            onClick={() => setTuningOpen((o) => !o)}
+            className={`p-1.5 transition ${
+              tuningOpen
+                ? "text-primary"
+                : "text-muted-foreground/60 hover:text-foreground"
+            }`}
+            title="Tuning"
+          >
+            <SlidersHorizontal size={14} />
+          </button>
+          <button
             onClick={fetchTraces}
             disabled={loading}
             className="p-1.5 text-muted-foreground/60 hover:text-foreground transition disabled:opacity-40"
@@ -143,6 +160,17 @@ export function DialogueInspector({ visible }: Props) {
           </button>
         </div>
       </div>
+
+      {tuningOpen && (
+        <TuningPanel
+          onReplay={(list) => {
+            setTraces(list);
+            setSelectedTrace(null);
+            setSelectedId(null);
+            ref.current = null;
+          }}
+        />
+      )}
 
       {loading ? (
         <div className="flex-1 flex items-center justify-center text-sm text-muted-foreground/60">
@@ -166,6 +194,111 @@ export function DialogueInspector({ visible }: Props) {
           <DetailPanel trace={selectedTrace} />
         </div>
       )}
+    </div>
+  );
+}
+
+const TUNING_WEIGHTS: { key: keyof DialogueTuning; label: string }[] = [
+  { key: "energy_weight", label: "energy" },
+  { key: "chaos_weight", label: "chaos" },
+  { key: "ego_weight", label: "ego" },
+  { key: "bitter_weight", label: "bitter" },
+  { key: "calm_weight", label: "calm" },
+];
+
+const DEFAULT_TUNING: DialogueTuning = {
+  energy_weight: 1,
+  chaos_weight: 1,
+  ego_weight: 1,
+  bitter_weight: 1,
+  calm_weight: 1,
+};
+
+// Rule-weight sliders for the engine. Slider drags update locally;
+// the value commits (engine + settings.json) on release, and "replay"
+// re-runs the canonical demo events so the effect of a change is
+// directly comparable — the engine is deterministic, so identical
+// tuning always reproduces identical traces.
+function TuningPanel({
+  onReplay,
+}: {
+  onReplay: (traces: TraceSummary[]) => void;
+}) {
+  const [tuning, setTuning] = useState<DialogueTuning | null>(null);
+  const [replaying, setReplaying] = useState(false);
+
+  useEffect(() => {
+    backend
+      .GetDialogueTuning()
+      .then(setTuning)
+      .catch(() => setTuning(DEFAULT_TUNING));
+  }, []);
+
+  const commit = useCallback(async (next: DialogueTuning) => {
+    try {
+      setTuning(await backend.SetDialogueTuning(next));
+    } catch {
+      // keep local state; next commit retries
+    }
+  }, []);
+
+  const replay = useCallback(async () => {
+    setReplaying(true);
+    try {
+      const list = await backend.RunDialogueDemo();
+      onReplay([...list].reverse());
+    } catch {
+      // backend unavailable; nothing to replay
+    } finally {
+      setReplaying(false);
+    }
+  }, [onReplay]);
+
+  if (!tuning) return null;
+
+  return (
+    <div className="px-8 py-3 border-b border-border/50 flex items-end gap-6">
+      <div className="grid grid-cols-5 gap-4 flex-1">
+        {TUNING_WEIGHTS.map(({ key, label }) => (
+          <label key={key} className="flex flex-col gap-1">
+            <span className="flex items-baseline justify-between text-[10px] font-mono uppercase tracking-wider text-muted-foreground/60">
+              {label}
+              <span className="text-foreground/80">
+                ×{tuning[key].toFixed(2)}
+              </span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={2}
+              step={0.05}
+              value={tuning[key]}
+              onChange={(e) =>
+                setTuning({ ...tuning, [key]: Number(e.target.value) })
+              }
+              onPointerUp={() => commit(tuning)}
+              onKeyUp={() => commit(tuning)}
+              className="accent-primary h-1.5"
+            />
+          </label>
+        ))}
+      </div>
+      <div className="flex items-center gap-2">
+        <button
+          onClick={() => commit(DEFAULT_TUNING)}
+          className="text-[11px] font-mono text-muted-foreground/60 hover:text-foreground transition px-2 py-1"
+        >
+          reset
+        </button>
+        <button
+          onClick={replay}
+          disabled={replaying}
+          className="flex items-center gap-1.5 text-[11px] font-mono text-primary border border-primary/40 rounded px-2.5 py-1 hover:bg-primary/10 transition disabled:opacity-40"
+        >
+          <Play size={11} />
+          replay demo
+        </button>
+      </div>
     </div>
   );
 }

@@ -25,9 +25,9 @@ type HostRelationships struct {
 }
 
 type HostState struct {
-	ID            string             `json:"id"`
-	Traits        HostTraits         `json:"traits"`
-	Relationships HostRelationships  `json:"relationships,omitempty"`
+	ID            string            `json:"id"`
+	Traits        HostTraits        `json:"traits"`
+	Relationships HostRelationships `json:"relationships,omitempty"`
 }
 
 type RuleMatch struct {
@@ -72,11 +72,11 @@ type DialogueTrace struct {
 }
 
 type TraceSummary struct {
-	ID             string    `json:"id"`
-	Timestamp      time.Time `json:"timestamp"`
-	EventType      string    `json:"event_type"`
-	HostCount      int       `json:"host_count"`
-	Winner         string    `json:"winner,omitempty"`
-	LinePreview    string    `json:"line_preview,omitempty"`
-	DurationMs     int64     `json:"duration_ms"`
+	ID          string    `json:"id"`
+	Timestamp   time.Time `json:"timestamp"`
+	EventType   string    `json:"event_type"`
+	HostCount   int       `json:"host_count"`
+	Winner      string    `json:"winner,omitempty"`
+	LinePreview string    `json:"line_preview,omitempty"`
+	DurationMs  int64     `json:"duration_ms"`
 }

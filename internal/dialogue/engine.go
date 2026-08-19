@@ -1,36 +1,61 @@
 package dialogue
 
 import (
+	"fmt"
+	"hash/fnv"
 	"math"
-	"math/rand"
+	"sync"
 	"time"
 )
 
+// Engine evaluates playback events against each host's personality rules
+// and resolves which host speaks. Every decision output (winner, line,
+// tone, interrupt, delay) is a pure function of the event content, the
+// host roster, and the current Tuning — same input, same output. The
+// only non-deterministic fields on a trace are timestamps and the trace
+// ID (aria.fm-k46j).
 type Engine struct {
-	Hosts  []HostState
-	Store  *Store
-	rng    *rand.Rand
+	Hosts []HostState
+	Store *Store
+
+	mu     sync.RWMutex
+	tuning Tuning
 }
 
 func NewEngine(hosts []HostState, store *Store) *Engine {
 	return &Engine{
-		Hosts: hosts,
-		Store: store,
-		rng:   rand.New(rand.NewSource(time.Now().UnixNano())),
+		Hosts:  hosts,
+		Store:  store,
+		tuning: DefaultTuning(),
 	}
+}
+
+// Tuning returns the active tuning.
+func (e *Engine) Tuning() Tuning {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.tuning
+}
+
+// SetTuning installs t (normalized) as the active tuning.
+func (e *Engine) SetTuning(t Tuning) {
+	e.mu.Lock()
+	e.tuning = t.Normalized()
+	e.mu.Unlock()
 }
 
 func (e *Engine) Evaluate(event Event) DialogueTrace {
 	start := time.Now()
 	event.Timestamp = start
+	tuning := e.Tuning()
 
 	evaluations := make([]HostEvaluation, 0, len(e.Hosts))
 	for _, host := range e.Hosts {
-		eval := e.evaluateHost(host, event)
+		eval := evaluateHost(host, event, tuning)
 		evaluations = append(evaluations, eval)
 	}
 
-	resolution := e.resolveConflict(evaluations)
+	resolution := resolveConflict(evaluations, event)
 
 	line := &LineResult{}
 	if resolution.Winner != "" {
@@ -41,7 +66,7 @@ func (e *Engine) Evaluate(event Event) DialogueTrace {
 					Tone:      ev.Tone,
 					Interrupt: ev.Interrupt,
 					Priority:  ev.Priority,
-					DelayMs:   e.calcDelay(ev),
+					DelayMs:   calcDelay(ev, event),
 				}
 				break
 			}
@@ -64,12 +89,12 @@ func (e *Engine) Evaluate(event Event) DialogueTrace {
 	return trace
 }
 
-func (e *Engine) evaluateHost(host HostState, event Event) HostEvaluation {
+func evaluateHost(host HostState, event Event, tuning Tuning) HostEvaluation {
 	var matchedRules []RuleMatch
 	selectedRule := ""
 	highestPriority := 0.0
 
-	pairs := e.rulesForHost(host, event)
+	pairs := rulesForHost(host, event, tuning)
 	for _, pair := range pairs {
 		matched := true
 		if pair.check != nil {
@@ -88,9 +113,9 @@ func (e *Engine) evaluateHost(host HostState, event Event) HostEvaluation {
 		}
 	}
 
-	line := pickLine(selectedRule, event.Song)
+	line := pickLine(selectedRule, event)
 	tone := toneFor(selectedRule)
-	interrupt := e.shouldInterrupt(host, selectedRule, event)
+	interrupt := shouldInterrupt(host, event)
 
 	return HostEvaluation{
 		HostID:       host.ID,
@@ -110,13 +135,18 @@ type rulePair struct {
 	reason   func(Event, HostState) string
 }
 
-func (e *Engine) rulesForHost(host HostState, event Event) []rulePair {
+func rulesForHost(host HostState, event Event, t Tuning) []rulePair {
+	energy := 0.0
+	if event.Song != nil {
+		energy = event.Song.Energy
+	}
+
 	base := []rulePair{
 		{
 			name:     "energy_response",
-			priority: event.Song.Energy,
+			priority: energy * t.EnergyWeight,
 			check:    nil,
-			reason:   func(ev Event, _ HostState) string { return energyReason(ev.Song.Energy) },
+			reason:   func(ev Event, _ HostState) string { return energyReason(energy) },
 		},
 		{
 			name:     "genre_preference",
@@ -126,37 +156,39 @@ func (e *Engine) rulesForHost(host HostState, event Event) []rulePair {
 		},
 	}
 
-	if host.Traits.Chaos > 0.5 && event.Song.Energy > 0.8 {
+	if host.Traits.Chaos > 0.5 && energy > 0.8 {
 		base = append(base, rulePair{
 			name:     "chaos_amplify",
-			priority: 0.8 + host.Traits.Chaos*0.2,
+			priority: (0.8 + host.Traits.Chaos*0.2) * t.ChaosWeight,
 			check:    nil,
 			reason:   func(_ Event, h HostState) string { return "chaotic host amplifies high energy" },
 		})
 	}
 
 	if host.Traits.Ego > 0.6 {
+		// Scaled by track energy so ego fades on quiet tracks instead of
+		// flatly outbidding every calm host (aria.fm-k46j).
 		base = append(base, rulePair{
 			name:     "ego_takeover",
-			priority: 0.5 + host.Traits.Ego*0.5,
+			priority: (0.5 + host.Traits.Ego*0.5) * (0.5 + 0.6*energy) * t.EgoWeight,
 			check:    nil,
-			reason:   func(_ Event, h HostState) string { return "ego-driven response" },
+			reason:   func(_ Event, h HostState) string { return "ego-driven response, scaled by energy" },
 		})
 	}
 
 	if host.Traits.Bitterness > 0.7 {
 		base = append(base, rulePair{
 			name:     "bitter_comment",
-			priority: 0.4 + host.Traits.Bitterness*0.4,
+			priority: (0.4 + host.Traits.Bitterness*0.4) * t.BitterWeight,
 			check:    nil,
 			reason:   func(_ Event, h HostState) string { return "bitterness color commentary" },
 		})
 	}
 
-	if event.Song.Energy < 0.3 {
+	if energy < 0.3 {
 		base = append(base, rulePair{
 			name:     "low_energy_response",
-			priority: 0.3 + (1-host.Traits.Chaos)*0.5,
+			priority: (0.3 + (1-host.Traits.Chaos)*0.5) * t.CalmWeight,
 			check:    nil,
 			reason:   func(_ Event, _ HostState) string { return "quiet moment response" },
 		})
@@ -165,7 +197,7 @@ func (e *Engine) rulesForHost(host HostState, event Event) []rulePair {
 	return base
 }
 
-func (e *Engine) resolveConflict(evaluations []HostEvaluation) ConflictResolution {
+func resolveConflict(evaluations []HostEvaluation, event Event) ConflictResolution {
 	if len(evaluations) == 0 {
 		return ConflictResolution{}
 	}
@@ -192,9 +224,9 @@ func (e *Engine) resolveConflict(evaluations []HostEvaluation) ConflictResolutio
 	}
 
 	if len(ties) > 1 {
-		idx := e.rng.Intn(len(ties))
+		idx := int(hash01("tiebreak", eventKey(event)) * float64(len(ties)))
 		result.Winner = ties[idx].HostID
-		result.TieBreak = "random"
+		result.TieBreak = "deterministic-hash"
 	} else {
 		result.Winner = best.HostID
 	}
@@ -202,22 +234,24 @@ func (e *Engine) resolveConflict(evaluations []HostEvaluation) ConflictResolutio
 	return result
 }
 
-func (e *Engine) shouldInterrupt(host HostState, rule string, event Event) bool {
-	if host.Traits.Chaos > 0.7 && e.rng.Float64() < 0.4 {
-		return true
+// shouldInterrupt keeps the original interrupt rates (chaotic hosts ~40%,
+// otherwise the host's interrupt bias) but derives the roll from the
+// event+host hash instead of an RNG, so the same event always produces
+// the same interrupt decision.
+func shouldInterrupt(host HostState, event Event) bool {
+	chance := host.Relationships.InterruptBias
+	if host.Traits.Chaos > 0.7 && chance < 0.4 {
+		chance = 0.4
 	}
-	if host.Relationships.InterruptBias > 0.0 && e.rng.Float64() < host.Relationships.InterruptBias {
-		return true
-	}
-	return false
+	return chance > 0 && hash01("interrupt", eventKey(event), host.ID) < chance
 }
 
-func (e *Engine) calcDelay(eval HostEvaluation) int {
+func calcDelay(eval HostEvaluation, event Event) int {
 	base := 800
 	if eval.Interrupt {
 		base = 200
 	}
-	jitter := e.rng.Intn(400)
+	jitter := int(hash01("delay", eventKey(event), eval.HostID) * 400)
 	return base + jitter
 }
 
@@ -232,8 +266,8 @@ func energyReason(energy float64) string {
 	}
 }
 
-func pickLine(rule string, song *SongInfo) string {
-	if song == nil {
+func pickLine(rule string, event Event) string {
+	if event.Song == nil {
 		return ""
 	}
 
@@ -266,10 +300,29 @@ func pickLine(rule string, song *SongInfo) string {
 	}
 
 	if l, ok := lines[rule]; ok {
-		return l[rand.Intn(len(l))]
+		return l[int(hash01("line", rule, eventKey(event))*float64(len(l)))]
 	}
 
 	return "interesting track"
+}
+
+// eventKey is the stable identity of an event's content, fed into every
+// deterministic hash. Timestamps are deliberately excluded.
+func eventKey(event Event) string {
+	if event.Song == nil {
+		return event.Type
+	}
+	return fmt.Sprintf("%s|%s|%.3f", event.Type, event.Song.Genre, event.Song.Energy)
+}
+
+// hash01 maps its inputs to a stable float in [0, 1) via FNV-1a.
+func hash01(parts ...string) float64 {
+	h := fnv.New64a()
+	for _, p := range parts {
+		h.Write([]byte(p))
+		h.Write([]byte{0})
+	}
+	return float64(h.Sum64()%1_000_000) / 1_000_000
 }
 
 func toneFor(rule string) string {
