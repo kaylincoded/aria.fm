@@ -20,7 +20,7 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -53,19 +53,31 @@ func main() {
 	// redirects the process std handles the Rust logger writes to.
 	setupLogging()
 
-	// Shell-lifetime watchdog (aria.fm-9zr). The Electron shell spawns us
-	// with a piped stdin and this env set; stdin EOF means the shell died —
-	// by ANY means, including SIGKILL, where no signal ever reaches us. The
-	// graceful shutdown path can hang in audioPlayer.Close (aria.fm-pak) and
-	// an orphan then holds :34115 forever, so exit hard: an abandoned
-	// sidecar has nothing worth flushing. Env-guarded so terminal-launched
-	// servers (interactive stdin, or </dev/null under nohup) are unaffected.
-	if os.Getenv("ARIA_SHELL_WATCHDOG") == "1" {
-		go func() {
-			_, _ = io.Copy(io.Discard, os.Stdin)
-			log.Println("aria-server: shell stdin closed — exiting (watchdog)")
-			os.Exit(0)
-		}()
+	startedAt := time.Now()
+
+	// Shell-lifetime watchdog (aria.fm-9zr). The Electron shell spawns us with
+	// a piped stdin and this env set; stdin EOF means the shell died — by ANY
+	// means, including SIGKILL, where no signal ever reaches us. Env-guarded so
+	// terminal-launched servers (interactive stdin, or </dev/null under nohup)
+	// are unaffected.
+	//
+	// This used to be io.Copy with both return values discarded and an
+	// unconditional os.Exit(0), which cannot tell EOF from a read error: a
+	// transient pipe error killed the sidecar as thoroughly as a dead shell,
+	// with exit status 0 and no other trace. That is the shape of the silent
+	// deaths in aria.fm-zj0k / aria.fm-y70. See classifyStdinEnd for what each
+	// path now means and why only one of them is fatal on its own (aria.fm-qltj).
+	if os.Getenv(watchdogEnv) == "1" {
+		w := watchdog{
+			stdin:     os.Stdin,
+			getppid:   os.Getppid,
+			uptime:    func() time.Duration { return time.Since(startedAt) },
+			sleep:     time.Sleep,
+			logf:      log.Printf,
+			exit:      os.Exit,
+			pollEvery: orphanPollEvery,
+		}
+		go w.run()
 	}
 
 	// --- Services: mirror main.go, minus the Wails app/window. ---
@@ -182,18 +194,41 @@ func main() {
 	// the old flat 500ms sleep here just delayed session readiness. ---
 	go appInstance.Startup()
 
+	// Bounded shutdown (aria.fm-pak). iris's interrupt listener runs the
+	// registered tasks and then simply returns — it never exits the process,
+	// and with WithoutInterruptHandler it does not stop the listener either —
+	// while main is parked in RunNowPlaying below. So a task that blocks left
+	// the sidecar alive on SIGTERM with :34115 held and /health answering 200
+	// for a server on its way out. Stop accepting first, then tear the services
+	// down, and exit on a deadline whether or not that finished.
 	iris.RegisterOnInterrupt(func() {
-		appInstance.Shutdown()
-		if audioPlayer != nil {
-			_ = audioPlayer.Close()
+		ok := runBoundedShutdown(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+			defer cancel()
+			_ = irisApp.Shutdown(ctx)
+			appInstance.Shutdown()
+			if audioPlayer != nil {
+				_ = audioPlayer.Close()
+			}
+		}, shutdownGrace)
+		if ok {
+			log.Printf("aria-server: shutdown complete after %s — exiting", time.Since(startedAt).Round(time.Second))
+		} else {
+			log.Printf("aria-server: shutdown did not finish within %s — exiting hard (aria.fm-pak)", shutdownGrace)
 		}
+		os.Exit(0)
 	})
 
 	// Serve HTTP on a goroutine so the main thread is free for the macOS Now
 	// Playing run loop, which MediaPlayer requires there (bead aria.fm-npm).
 	log.Printf("aria-server: listening on http://%s", addr)
 	go func() {
-		if err := irisApp.Listen(addr, iris.WithoutInterruptHandler); err != nil {
+		// WithoutServerError keeps iris from logging the shutdown as an [ERRO],
+		// and the ErrServerClosed guard keeps a deliberate Shutdown from
+		// reaching log.Fatalf — which would exit(1) mid-cleanup and race the
+		// interrupt handler out of closing the audio player.
+		err := irisApp.Listen(addr, iris.WithoutInterruptHandler, iris.WithoutServerError(iris.ErrServerClosed))
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("aria-server: %v", err)
 		}
 	}()
