@@ -205,6 +205,9 @@ install -Dm644 aria.png \
 * Wed Aug 19 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.6.7-1
 - Update to 0.6.7.
 
+* Wed Aug 19 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.6.7-1
+- Update to 0.6.7.
+
 * Mon Aug 10 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.6.6-1
 - Update to 0.6.6.
 
