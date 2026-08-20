@@ -72,7 +72,12 @@ if [ "$needs_bump" -eq 1 ]; then
 
   echo "==> bumping ${SPEC} + ${META} to ${PKGVER}"
   git fetch -q origin main
-  git worktree add --quiet --detach "$scratch" origin/main
+  # -B, not --detach: the push below sends "$branch", so the worktree has to be
+  # ON that branch. With a detached HEAD the commit lands on no ref and the push
+  # fails with "src refspec ... does not match any". -B (not -b) so a re-run
+  # after a failed attempt resets the existing branch instead of erroring.
+  branch="chore/packaging-rpm-${PKGVER}"
+  git worktree add --quiet -B "$branch" "$scratch" origin/main
 
   python3 - "$scratch/$SPEC" "$scratch/$META" "$PKGVER" <<'PY'
 import re, sys
@@ -95,7 +100,6 @@ PY
   git -C "$scratch" add packaging/rpm/aria-fm.spec packaging/flatpak/fm.aria.Client.metainfo.xml
   git -C "$scratch" commit -q -m "chore(packaging): bump RPM spec and AppStream releases to ${PKGVER}"
 
-  branch="chore/packaging-rpm-${PKGVER}"
   git -C "$scratch" push -q -u origin "$branch"
 
   mr_iid="$(glab mr list --source-branch "$branch" --target-branch main --output json 2>/dev/null \
