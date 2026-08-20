@@ -26,8 +26,11 @@
     "files": [
       "main.js",
       "preload.js",
+      "reconnecting.html",
       "shell-guard.js",
+      "sidecar-log.js",
       "sidecar-reclaim.js",
+      "sidecar-supervisor.js",
       "package.json"
     ],
     "asar": true,
