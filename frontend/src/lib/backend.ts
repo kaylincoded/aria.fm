@@ -20,6 +20,7 @@ import type {
 } from "../types/spotify";
 import type {
   CacheStats,
+  EQPreset,
   HotkeyHintMode,
   SessionStatePayload,
   Settings,
@@ -433,4 +434,22 @@ export async function FollowPlaylist(playlistId: string): Promise<void> {
 
 export async function UnfollowPlaylist(playlistId: string): Promise<void> {
   return rpc<void>("UnfollowPlaylist", [playlistId]);
+}
+
+// --- Parametric EQ (aria.fm-q47y) ---
+
+export async function SetEQ(
+  enabled: boolean,
+  preset: string,
+  gains: number[],
+): Promise<void> {
+  return rpc<void>("SetEQ", [enabled, preset, gains]);
+}
+
+export async function GetEQPresets(): Promise<EQPreset[]> {
+  return rpc<EQPreset[]>("GetEQPresets");
+}
+
+export async function GetEQBands(): Promise<number[]> {
+  return rpc<number[]>("GetEQBands");
 }

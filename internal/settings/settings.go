@@ -96,8 +96,28 @@ type CacheSettings struct {
 //     Spotify-cloud-side volume to 100% so the source PCM arrives at
 //     full amplitude; this value attenuates locally only. Persisted so
 //     the slider position survives restart.
+//
+//   - EQ: the optional 10-band parametric equalizer (see internal/audio/eq).
 type AudioSettings struct {
-	VolumePercent int `json:"volume_percent"`
+	VolumePercent int        `json:"volume_percent"`
+	EQ            EQSettings `json:"eq"`
+}
+
+// EQSettings holds the parametric-EQ preference (aria.fm-q47y).
+//
+//   - Enabled: master switch. False = full bypass, samples pass through
+//     bit-identical regardless of Gains.
+//   - Preset: the named preset the gains came from ("flat", "rock", …).
+//     "custom" (or any unknown name) means the user moved sliders
+//     directly; Gains is then the source of truth. The name is display
+//     metadata only — the DSP always runs off Gains.
+//   - Gains: dB per band, ordered like eq.BandFrequencies (31.25 Hz …
+//     16 kHz). Clamped to ±eq.MaxGainDB on apply. Fewer than BandCount
+//     values leaves trailing bands flat.
+type EQSettings struct {
+	Enabled bool      `json:"enabled"`
+	Preset  string    `json:"preset"`
+	Gains   []float64 `json:"gains"`
 }
 
 // Defaults returns the Settings used when no settings.json exists yet.
@@ -108,6 +128,11 @@ func Defaults() Settings {
 		},
 		Audio: AudioSettings{
 			VolumePercent: DefaultVolumePercent,
+			EQ: EQSettings{
+				Enabled: false,
+				Preset:  "flat",
+				Gains:   make([]float64, 10),
+			},
 		},
 		Update: UpdateSettings{
 			AutoCheck:        true,
@@ -221,6 +246,13 @@ func (s *Store) load() error {
 	// existed).
 	if next.Audio.VolumePercent == 0 && !hasJSONKey(data, "audio", "volume_percent") {
 		next.Audio.VolumePercent = DefaultVolumePercent
+	}
+	// audio.eq: settings.json files predating the EQ decode to an empty
+	// preset name, which is never valid — coalesce to the (disabled,
+	// flat) defaults. Gains shorter than the band count are padded when
+	// applied (see App.applyEQ).
+	if next.Audio.EQ.Preset == "" {
+		next.Audio.EQ = Defaults().Audio.EQ
 	}
 	// update.whats_new_auto_show: off (false) is a legitimate setting,
 	// so only fall back to the default when the field is genuinely

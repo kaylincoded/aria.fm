@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import {
   HardDrive,
   Music,
@@ -16,7 +17,7 @@ import { useTrackArt } from "../lib/imageCache";
 import { peekAccountProfile } from "../lib/userContext";
 import { isDarwinShell } from "../lib/platform";
 import type { AccountProfile } from "../types/spotify";
-import type { CacheStats, HotkeyHintMode, Settings, UpdateInfo, WhatsNewNotes } from "../types/ui";
+import type { CacheStats, EQPreset, HotkeyHintMode, Settings, UpdateInfo, WhatsNewNotes } from "../types/ui";
 import { EmptyState } from "./EmptyState";
 import { Toggle } from "./Toggle";
 import { useToast } from "./Toast";
@@ -134,11 +135,7 @@ export function PreferencesModal({ open, onClose }: Props) {
             {tab === "account" && <AccountTab />}
             {tab === "about" && <AboutTab />}
             {tab === "playback" && (
-              <EmptyState
-                icon={<SettingsIcon size={32} strokeWidth={1.25} />}
-                title="Nothing to configure yet"
-                hint="Playback options land here as audio knobs are exposed."
-              />
+              <PlaybackTab settings={settings} onChanged={setSettings} />
             )}
           </div>
 
@@ -800,6 +797,157 @@ function AboutTab() {
           </dd>
         </div>
       </dl>
+    </div>
+  );
+}
+
+// PlaybackTab hosts the local audio-pipeline knobs: the 10-band
+// parametric EQ (aria.fm-q47y). Presets + band frequencies come from the
+// Go backend (the canonical spec); this tab only renders them. Slider
+// drags update local state immediately and persist on a trailing-edge
+// debounce — SetEQ writes settings.json on every call, and a 60 Hz drag
+// would hammer the disk (same lesson as the volume slider's
+// scheduleVolumePersist).
+function PlaybackTab({
+  settings,
+  onChanged,
+}: {
+  settings: Settings | null;
+  onChanged: (next: Settings) => void;
+}) {
+  const toast = useToast();
+  const [presets, setPresets] = useState<EQPreset[]>([]);
+  const [bands, setBands] = useState<number[]>([]);
+  const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const eq = settings?.audio?.eq;
+  const enabled = eq?.enabled ?? false;
+  const preset = eq?.preset ?? "flat";
+  const gains = eq?.gains ?? Array(10).fill(0);
+
+  useEffect(() => {
+    backend.GetEQPresets().then(setPresets).catch(() => {});
+    backend.GetEQBands().then(setBands).catch(() => {});
+  }, []);
+  useEffect(() => () => {
+    if (persistTimer.current) clearTimeout(persistTimer.current);
+  }, []);
+
+  const commit = (nextEnabled: boolean, nextPreset: string, nextGains: number[]) => {
+    if (!settings) return;
+    onChanged({
+      ...settings,
+      audio: {
+        volume_percent: settings.audio?.volume_percent ?? 100,
+        eq: { enabled: nextEnabled, preset: nextPreset, gains: nextGains },
+      },
+    });
+    if (persistTimer.current) clearTimeout(persistTimer.current);
+    persistTimer.current = setTimeout(() => {
+      backend
+        .SetEQ(nextEnabled, nextPreset, nextGains)
+        .catch((e) => toast.push(formatError(e, "Couldn't save EQ")));
+    }, 250);
+  };
+
+  const toggle = (next: boolean) => {
+    commit(next, preset, gains);
+  };
+
+  const applyPreset = (name: string) => {
+    const p = presets.find((x) => x.name === name);
+    if (!p) return;
+    commit(enabled, name, p.gains);
+  };
+
+  const setBand = (i: number, db: number) => {
+    const next = gains.map((g, j) => (j === i ? db : g));
+    commit(enabled, "custom", next);
+  };
+
+  const bandLabel = (f: number) =>
+    f >= 1000 ? `${f / 1000}k` : `${Math.round(f)}`;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col">
+          <span className="text-sm text-foreground/90">Equalizer</span>
+          <span className="text-xs text-muted-foreground/70">
+            10-band parametric EQ on local playback. Off leaves the audio
+            untouched.
+          </span>
+        </div>
+        <div className="mt-0.5">
+          <Toggle checked={enabled} onChange={toggle} label="Equalizer" />
+        </div>
+      </div>
+
+      {enabled ? (
+        <>
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-sm text-foreground/90">Preset</span>
+            <select
+              value={preset}
+              onChange={(e) => applyPreset(e.target.value)}
+              className="rounded-lg border border-border bg-background/60 px-2 py-1 text-xs text-foreground"
+              aria-label="EQ preset"
+            >
+              {preset === "custom" || !presets.some((p) => p.name === preset) ? (
+                <option value="custom">Custom</option>
+              ) : null}
+              {presets.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name
+                    .split("-")
+                    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+                    .join(" ")}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Fader strip: dB scale on the left, then one vertical fader
+              per band, classic graphic-EQ layout. The filled span runs
+              from the 0 dB midpoint to the thumb (center-detent), via
+              --fill-from/--fill-to. */}
+          <div className="flex items-start gap-1.5">
+            <div className="relative h-[120px] w-8 flex-shrink-0 text-[10px] font-mono text-muted-foreground/70">
+              <span className="absolute -top-1.5 right-0">+12</span>
+              <span className="absolute top-1/2 right-0 -translate-y-1/2">0</span>
+              <span className="absolute -bottom-1.5 right-0">−12</span>
+            </div>
+            {gains.map((g, i) => {
+              // Map dB (-12…+12) to a percent span from the 0 dB midpoint.
+              const off = (g / 24) * 100;
+              const from = 50 + Math.min(0, off);
+              const to = 50 + Math.max(0, off);
+              return (
+                <div key={i} className="flex flex-col items-center gap-1">
+                  <input
+                    type="range"
+                    min={-12}
+                    max={12}
+                    step={0.5}
+                    value={g}
+                    onChange={(e) => setBand(i, Number(e.target.value))}
+                    className="eq-fader"
+                    style={{
+                      "--fill-from": `${from}%`,
+                      "--fill-to": `${to}%`,
+                    } as CSSProperties}
+                    title={`${bandLabel(bands[i] ?? 0)} Hz: ${g > 0 ? `+${g.toFixed(1)}` : g.toFixed(1)} dB`}
+                    aria-label={`${bandLabel(bands[i] ?? 0)} Hz gain`}
+                  />
+                  <span className="text-[10px] text-muted-foreground/70 font-mono">
+                    {bandLabel(bands[i] ?? 0)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }
