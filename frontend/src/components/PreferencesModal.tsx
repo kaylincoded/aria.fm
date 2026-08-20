@@ -1029,7 +1029,14 @@ function PresetSelect({
         <div
           role="listbox"
           aria-label="EQ preset"
-          className="absolute right-0 z-10 mt-1 max-h-64 min-w-full overflow-y-auto rounded-md border border-border bg-card py-1 text-xs text-foreground shadow-2xl"
+          // No max-height/overflow: the list is a bounded set — the nine
+          // presets in eq.Presets() plus an optional "Custom" row — which at
+          // ~28px a row is comfortably shorter than the modal. An arbitrary cap
+          // here clipped it by about a row, so the only thing scrolling revealed
+          // was the container's own padding. If the Go preset table ever grows
+          // past what fits, that is the point to add real placement logic
+          // rather than to reinstate a magic number.
+          className="absolute right-0 z-10 mt-1 min-w-full rounded-md border border-border bg-card py-1 text-xs text-foreground shadow-2xl"
         >
           {options.map((name) => {
             const selected = name === value;
