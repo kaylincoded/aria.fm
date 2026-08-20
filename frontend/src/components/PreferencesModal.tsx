@@ -890,7 +890,7 @@ function PlaybackTab({
             <select
               value={preset}
               onChange={(e) => applyPreset(e.target.value)}
-              className="rounded-lg border border-border bg-background/60 px-2 py-1 text-xs text-foreground"
+              className="cursor-pointer rounded-lg border border-border bg-card px-2 py-1 text-xs text-foreground hover:border-muted-foreground/40"
               aria-label="EQ preset"
             >
               {preset === "custom" || !presets.some((p) => p.name === preset) ? (

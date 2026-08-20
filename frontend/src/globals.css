@@ -159,6 +159,25 @@ body[data-keyboard-nav] *:focus-visible {
   outline-offset: 2px;
 }
 
+/* Aria is a dark-only app, so declare it. Without this the engine assumes a
+   light scheme for anything it draws itself, and the one piece of UI we do not
+   draw — the <select> popup for the EQ preset — rendered as a white sheet with
+   an OS-blue highlight over an otherwise black window. `color-scheme` is the
+   only lever for that popup: it is an OS-level menu, so <option> is not
+   styleable the way ordinary elements are. Also makes native form controls and
+   any scrollbar we miss default to dark instead of light. */
+:root {
+  color-scheme: dark;
+}
+
+/* Belt and braces for the preset popup: some Linux Chromium builds paint the
+   option list from these colors rather than from color-scheme alone. Harmless
+   where color-scheme already did the job. */
+option {
+  background-color: var(--color-card);
+  color: var(--color-foreground);
+}
+
 /* Thin, themed scrollbars. WebKitGTK gave a slim bar for free; Chromium's
    default is chunky and reads as "webpage". Both honor ::-webkit-scrollbar,
    so this keeps the native-app feel on either engine. */
