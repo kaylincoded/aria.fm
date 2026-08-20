@@ -159,6 +159,18 @@ body[data-keyboard-nav] *:focus-visible {
   outline-offset: 2px;
 }
 
+/* Aria is a dark-only app, so declare it: without this the engine assumes a
+   light scheme for anything it draws itself, and native form controls, date
+   pickers and any scrollbar the rules below miss render light on black.
+
+   Kept, but note what it does NOT do — it was added to darken the EQ preset's
+   native <select> popup and had no effect on this Linux Chromium build. That
+   popup is an OS-level menu, so it is beyond CSS's reach; the preset picker is
+   now a real component (PresetSelect in PreferencesModal). */
+:root {
+  color-scheme: dark;
+}
+
 /* Thin, themed scrollbars. WebKitGTK gave a slim bar for free; Chromium's
    default is chunky and reads as "webpage". Both honor ::-webkit-scrollbar,
    so this keeps the native-app feel on either engine. */
@@ -251,6 +263,64 @@ body[data-keyboard-nav] *:focus-visible {
   outline: 2px solid var(--color-ring);
   outline-offset: 2px;
   border-radius: 9999px;
+}
+
+/* EQ faders (.eq-fader) — vertical variant of .slider for the 10-band
+   parametric EQ in Preferences ▸ Playback (aria.fm-q47y). Center-detent
+   grammar: the filled span runs from the 0 dB midpoint to the thumb,
+   bounded by --fill-from/--fill-to (percent along the track from the
+   bottom) set inline by PreferencesModal. Chromium ≥119 renders range
+   inputs vertically via writing-mode; direction:rtl puts max at top. */
+.eq-fader {
+  -webkit-appearance: none;
+  appearance: none;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 24px; /* hit target; the visible track is the 4px band below */
+  height: 120px;
+  background: transparent;
+  cursor: pointer;
+}
+.eq-fader::-webkit-slider-runnable-track {
+  width: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to top,
+    var(--color-secondary) var(--fill-from, 50%),
+    var(--color-primary) var(--fill-from, 50%),
+    var(--color-primary) var(--fill-to, 50%),
+    var(--color-secondary) var(--fill-to, 50%)
+  );
+}
+.eq-fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-left: -4px; /* center the 12px thumb on the 4px track */
+  border-radius: 9999px;
+  background: var(--color-foreground);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  transition: scale 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.eq-fader:hover::-webkit-slider-thumb {
+  scale: 1.15;
+}
+.eq-fader:active::-webkit-slider-thumb {
+  scale: 1.05;
+}
+.eq-fader:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+  border-radius: 9999px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .eq-fader::-webkit-slider-thumb {
+    transition: none;
+  }
+  .eq-fader:hover::-webkit-slider-thumb,
+  .eq-fader:active::-webkit-slider-thumb {
+    scale: 1;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .slider::-webkit-slider-thumb {

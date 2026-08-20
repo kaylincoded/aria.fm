@@ -102,8 +102,34 @@ export interface UISettings {
 // Settings mirrors internal/settings.Settings.
 export interface Settings {
   cache: CacheSettings;
+  audio?: AudioSettings;
   update: UpdateSettings;
   ui?: UISettings;
+}
+
+// EQSettings mirrors internal/settings.EQSettings (aria.fm-q47y).
+//   enabled: master bypass — false means bit-identical passthrough.
+//   preset: display label ("flat", "rock", …, "custom"); the DSP runs
+//     off gains only.
+//   gains: dB per band, ordered like backend.GetEQBands() (31.25 Hz …
+//     16 kHz), clamped to ±12 on apply.
+export interface EQSettings {
+  enabled: boolean;
+  preset: string;
+  gains: number[];
+}
+
+// EQPreset mirrors eq.Preset — a named gain vector from the canonical
+// Go-side table (backend.GetEQPresets).
+export interface EQPreset {
+  name: string;
+  gains: number[];
+}
+
+// AudioSettings mirrors internal/settings.AudioSettings.
+export interface AudioSettings {
+  volume_percent: number;
+  eq?: EQSettings;
 }
 
 // UpdateInfo mirrors updater.UpdateInfo — the result of a version check.
