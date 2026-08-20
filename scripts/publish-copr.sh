@@ -46,7 +46,13 @@ CHROOTS=(
 )
 
 # glab() -> use the configured cmdly token, never GITLAB_TOKEN (see header).
-glab() { env -u GITLAB_TOKEN command glab --repo "$GLAB_REPO" "$@"; }
+# `env` execs a real binary, so it cannot run the `command` builtin — the old
+# form died with "env: 'command': No such file or directory" (exit 127, empty
+# stdout), which the callers' 2>/dev/null turned into a bare JSON parse error.
+# Resolve the binary path once instead; that also keeps the wrapper from
+# recursing into itself.
+GLAB_BIN="$(command -v glab)" || { echo "glab not found in PATH" >&2; exit 1; }
+glab() { env -u GITLAB_TOKEN "$GLAB_BIN" --repo "$GLAB_REPO" "$@"; }
 
 # -- step 1: the release's tarballs must exist before we can even build a
 # spec that references them; abort early with the tree untouched otherwise.
@@ -61,9 +67,13 @@ for a in x86_64 aarch64; do
 done
 
 # -- step 2: bump spec + metainfo on main via MR, if not already there.
+# Check origin/main, not the working tree: the bump is applied to origin/main in
+# a scratch worktree, so a local checkout on some other branch would say "needs
+# bumping" forever (or, worse, skip a bump main actually needs).
 needs_bump=0
-grep -q "^Version:[[:space:]]*${PKGVER}\$" "$SPEC" || needs_bump=1
-grep -q "<release version=\"${PKGVER}\" " "$META" || needs_bump=1
+git fetch -q origin main
+git show "origin/main:${SPEC}" | grep -q "^Version:[[:space:]]*${PKGVER}\$" || needs_bump=1
+git show "origin/main:${META}" | grep -q "<release version=\"${PKGVER}\" " || needs_bump=1
 
 if [ "$needs_bump" -eq 1 ]; then
   scratch="$(mktemp -d)"
