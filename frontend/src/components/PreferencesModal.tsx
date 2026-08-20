@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import {
+  Check,
+  ChevronDown,
   HardDrive,
   Music,
   Settings as SettingsIcon,
@@ -887,24 +889,15 @@ function PlaybackTab({
         <>
           <div className="flex items-center justify-between gap-4">
             <span className="text-sm text-foreground/90">Preset</span>
-            <select
+            <PresetSelect
               value={preset}
-              onChange={(e) => applyPreset(e.target.value)}
-              className="cursor-pointer rounded-lg border border-border bg-card px-2 py-1 text-xs text-foreground hover:border-muted-foreground/40"
-              aria-label="EQ preset"
-            >
-              {preset === "custom" || !presets.some((p) => p.name === preset) ? (
-                <option value="custom">Custom</option>
-              ) : null}
-              {presets.map((p) => (
-                <option key={p.name} value={p.name}>
-                  {p.name
-                    .split("-")
-                    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-                    .join(" ")}
-                </option>
-              ))}
-            </select>
+              options={
+                preset === "custom" || !presets.some((p) => p.name === preset)
+                  ? ["custom", ...presets.map((p) => p.name)]
+                  : presets.map((p) => p.name)
+              }
+              onChange={applyPreset}
+            />
           </div>
 
           {/* Fader strip: dB scale on the left, then one vertical fader
@@ -919,11 +912,21 @@ function PlaybackTab({
             </div>
             {gains.map((g, i) => {
               // Map dB (-12…+12) to a percent span from the 0 dB midpoint.
+              // The tooltip hangs on this wrapper, not on the input. .eq-fader
+              // sets direction:rtl — the recipe that puts max at the top of a
+              // vertical range input — and a native title tooltip inherits the
+              // element's base direction, so bidi reordering rendered
+              // "500 Hz: -2.0 dB" as "Hz: -2.0 dB 500". The wrapper is plain
+              // LTR; hovering the frequency label now shows it too.
               const off = (g / 24) * 100;
               const from = 50 + Math.min(0, off);
               const to = 50 + Math.max(0, off);
               return (
-                <div key={i} className="flex flex-col items-center gap-1">
+                <div
+                  key={i}
+                  className="flex flex-col items-center gap-1"
+                  title={`${bandLabel(bands[i] ?? 0)} Hz: ${g > 0 ? `+${g.toFixed(1)}` : g.toFixed(1)} dB`}
+                >
                   <input
                     type="range"
                     min={-12}
@@ -936,7 +939,6 @@ function PlaybackTab({
                       "--fill-from": `${from}%`,
                       "--fill-to": `${to}%`,
                     } as CSSProperties}
-                    title={`${bandLabel(bands[i] ?? 0)} Hz: ${g > 0 ? `+${g.toFixed(1)}` : g.toFixed(1)} dB`}
                     aria-label={`${bandLabel(bands[i] ?? 0)} Hz gain`}
                   />
                   <span className="text-[10px] text-muted-foreground/70 font-mono">
@@ -950,4 +952,121 @@ function PlaybackTab({
       ) : null}
     </div>
   );
+}
+
+
+// PresetSelect is a listbox styled like the app's context menus, replacing the
+// native <select> the EQ preset used to be.
+//
+// The native control was the only one in the app, and it was the only surface
+// that didn't look like aria: the popup is an OS-level menu, so it rendered
+// square with a system-blue selection over an otherwise black, fully rounded
+// UI. `color-scheme: dark` is the documented lever for that popup and it does
+// not take on this Linux Chromium build, and even where it works it cannot
+// give the list rounded corners or a brand-coloured selection. <option> is not
+// styleable the way ordinary elements are, so matching the design system means
+// not using the native picker at all.
+//
+// Chromium 135+ can style the real thing via `appearance: base-select`, which
+// would keep native semantics for free. Deliberately not used: it is new
+// enough that behaviour still varies, and this component is small.
+//
+// Styling tracks ContextMenu.tsx (bg-card, border-border, rounded-md,
+// shadow-2xl, hover:bg-foreground/5) so the two read as the same control.
+function PresetSelect({
+  value,
+  options,
+  onChange,
+}: {
+  value: string;
+  options: string[];
+  onChange: (next: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  // Dismiss on Escape or on a click outside. Both listeners are only mounted
+  // while open, so a closed select costs nothing. Escape is captured so it
+  // closes the list rather than the whole Preferences modal.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    const onPointer = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label="EQ preset"
+        onClick={() => setOpen((o) => !o)}
+        className="flex min-w-[8.5rem] cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground hover:border-muted-foreground/40"
+      >
+        <span className="truncate">{presetLabel(value)}</span>
+        <ChevronDown
+          size={12}
+          className={`shrink-0 opacity-60 transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      {open ? (
+        <div
+          role="listbox"
+          aria-label="EQ preset"
+          className="absolute right-0 z-10 mt-1 max-h-64 min-w-full overflow-y-auto rounded-md border border-border bg-card py-1 text-xs text-foreground shadow-2xl"
+        >
+          {options.map((name) => {
+            const selected = name === value;
+            return (
+              <button
+                key={name}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  onChange(name);
+                  setOpen(false);
+                }}
+                // Selected uses a tinted brand wash rather than a solid fill —
+                // at full saturation a highlight bar this size shouts, and the
+                // rest of the app tints (active library row) instead of filling.
+                className={`flex w-full cursor-pointer items-center justify-between gap-3 px-2.5 py-1.5 text-left ${
+                  selected
+                    ? "bg-primary/15 text-primary"
+                    : "text-foreground hover:bg-foreground/5"
+                }`}
+              >
+                <span className="truncate">{presetLabel(name)}</span>
+                {selected ? <Check size={12} className="shrink-0" /> : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// "hip-hop" -> "Hip Hop". Preset names are lowercase kebab on the Go side.
+function presetLabel(name: string): string {
+  return name
+    .split("-")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
 }
