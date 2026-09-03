@@ -130,13 +130,15 @@ export function StationPage({
           )}
         </div>
         <div className="flex flex-col justify-end gap-2 min-w-0 flex-1">
-          <p className="text-[10px] uppercase tracking-widest text-muted-foreground/70">
+          {/* Hero text: shadow + foreground-alpha, same rule as the album
+              and playlist headers (aria.fm-jwpx). */}
+          <p className="hero-text-shadow text-[10px] uppercase tracking-widest text-foreground/55">
             radio
           </p>
-          <h1 className="text-4xl font-light leading-tight truncate">
+          <h1 className="hero-text-shadow text-4xl font-light leading-tight truncate">
             {station?.name ?? (loading ? "Loading…" : "Radio")}
           </h1>
-          <p className="text-sm text-muted-foreground/80">
+          <p className="hero-text-shadow text-sm text-foreground/75">
             An endless mix of similar tracks.
           </p>
           <div className="mt-3 flex items-center gap-2">

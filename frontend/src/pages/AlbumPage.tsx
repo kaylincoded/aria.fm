@@ -251,13 +251,19 @@ export function AlbumPage({
             )}
           </div>
           <div className="flex flex-col justify-end gap-2 min-w-0 flex-1">
-            <p className="hero-text-shadow text-[10px] uppercase tracking-widest text-muted-foreground/70">
+            {/* Hero secondary text is foreground-alpha, NOT the muted token
+                (aria.fm-jwpx): muted-foreground is 60% grey calibrated for the
+                near-black page background, and the header sits in the hero's
+                least-scrimmed band — over a light cover photo a further /70
+                knockdown lands ~42% white on light grey. The shadow does the
+                contrast work; alpha only sets hierarchy. */}
+            <p className="hero-text-shadow text-[10px] uppercase tracking-widest text-foreground/55">
               {album.album_type ?? "album"}
             </p>
             <h1 className="hero-text-shadow text-4xl font-light leading-tight truncate">
               {album.name}
             </h1>
-            <div className="hero-text-shadow text-sm text-muted-foreground/90">
+            <div className="hero-text-shadow text-sm text-foreground/85">
               {album.artists?.map((a, i) => (
                 <span key={a.id}>
                   {i > 0 && ", "}
@@ -274,7 +280,7 @@ export function AlbumPage({
                 </span>
               ))}
             </div>
-            <div className="hero-text-shadow text-xs text-muted-foreground/70 tabular-nums">
+            <div className="hero-text-shadow text-xs text-foreground/65 tabular-nums">
               {[
                 year,
                 `${album.tracks?.total ?? tracks.length} tracks`,

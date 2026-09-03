@@ -250,7 +250,7 @@ export function ArtistPage({
             sits on the least-scrimmed part of the hero, where light photos
             otherwise swallow the light text. */}
         <div className="hero-text-shadow">
-          <p className="text-[10px] uppercase tracking-widest text-muted-foreground/80">
+          <p className="text-[10px] uppercase tracking-widest text-foreground/55">
             artist
           </p>
           <h1 className="text-6xl font-light leading-tight tracking-tight mt-1">
@@ -264,9 +264,7 @@ export function ArtistPage({
               live session; if it never resolves the line just stays blank. */}
           <p
             className={`text-xs mt-2 tabular-nums ${
-              monthlyListeners != null
-                ? "text-muted-foreground/80"
-                : "invisible"
+              monthlyListeners != null ? "text-foreground/65" : "invisible"
             }`}
           >
             {fmtFollowers(monthlyListeners ?? 0)} monthly listeners

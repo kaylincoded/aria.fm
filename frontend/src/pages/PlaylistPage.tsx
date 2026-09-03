@@ -239,18 +239,22 @@ export function PlaylistPage({
           )}
         </div>
         <div className="flex flex-col justify-end gap-2 min-w-0 flex-1">
-          <p className="text-[10px] uppercase tracking-widest text-muted-foreground/70">
+          {/* hero-text-shadow + foreground-alpha, matching AlbumPage
+              (aria.fm-jwpx): this header sits in the hero's least-scrimmed
+              band, where the muted token and no shadow left the metadata
+              unreadable over light cover photos. */}
+          <p className="hero-text-shadow text-[10px] uppercase tracking-widest text-foreground/55">
             {playlist.public ? "playlist" : "private playlist"}
           </p>
-          <h1 className="text-4xl font-light leading-tight truncate">
+          <h1 className="hero-text-shadow text-4xl font-light leading-tight truncate">
             {playlist.name}
           </h1>
           {description && (
-            <p className="text-sm text-muted-foreground/80 line-clamp-2">
+            <p className="hero-text-shadow text-sm text-foreground/75 line-clamp-2">
               {description}
             </p>
           )}
-          <div className="text-xs text-muted-foreground/70 tabular-nums">
+          <div className="hero-text-shadow text-xs text-foreground/65 tabular-nums">
             {[
               `by ${ownerName}`,
               `${totalTracks.toLocaleString()} tracks`,
