@@ -209,7 +209,7 @@ running process.
 
 ## Status
 
-**v0.6.5 — current release (Linux + Windows, macOS beta).** Install from
+**v0.7.0 — current release (Linux + Windows, macOS beta).** Install from
 the AUR (`aria-fm-bin`), a Flatpak or RPM (see `packaging/`), the AppImage,
 the release tarball, the Windows installer, or an unsigned mac dmg
 (universal or arm64); Linux ships x86_64 and aarch64 builds. See
@@ -220,8 +220,10 @@ rate. 0.5.2 brought Windows: the librespot cdylib loads through a hardened
 `LoadLibraryEx` path, audio runs on WASAPI via oto, and credentials land in
 Windows Credential Manager. macOS graduated to a shipped build in 0.5.7 and
 to universal (Apple Silicon + Intel) dmgs in 0.6.0. 0.6.4 adds radio
-stations, and 0.6.5 adds Flatpak and RPM packaging plus Linux aarch64
-builds. Packaging is electron-builder (AppImage + AUR tarball on Linux,
+stations, 0.6.5 adds Flatpak and RPM packaging plus Linux aarch64
+builds, 0.6.7 adds a 10-band equalizer, and 0.7.0 reworks the interface
+to fit any window size — a collapsible sidebar, a slimmer player bar, and
+detail pages that stop assuming a desktop. Packaging is electron-builder (AppImage + AUR tarball on Linux,
 NSIS on Windows, dmg on macOS), with Flatpak and RPM manifests under
 `packaging/`.
 
