@@ -80,6 +80,11 @@
   --color-ring: hsl(350 80% 60%);
 
   /* Status */
+  /* Recoverable trouble — the backend is away but coming back, a retry is
+     in flight. Distinct from destructive, which means the request failed and
+     will not fix itself (aria.fm-ry1t). */
+  --color-warning: hsl(38 92% 55%);
+
   --color-destructive: hsl(0 70% 50%);
   --color-destructive-foreground: hsl(0 0% 98%);
 
@@ -244,6 +249,14 @@ body[data-keyboard-nav] *:focus-visible {
 }
 .slider.slider-quiet:active::-webkit-slider-thumb {
   scale: 1.1;
+}
+/* Parked sliders (aria.fm-ry1t): the seek bar while no backend holds the
+   track, the volume while no backend is reachable. Dim the whole control —
+   track fill included — so it cannot be read as live; the hover/active
+   brighten rules above don't fire on a disabled input. */
+.slider:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 /* .slider-edge — the seek bar for the compact (below-md) transport, drawn
    as a hairline along the bar's top edge (aria.fm-b0a4). It is a real range

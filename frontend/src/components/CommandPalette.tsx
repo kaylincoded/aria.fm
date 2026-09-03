@@ -1,3 +1,4 @@
+import type { ToastFn } from "./Toast";
 import { useEffect, useRef, useState } from "react";
 import { Command } from "cmdk";
 import {
@@ -317,7 +318,9 @@ export function CommandPalette({
     e.stopPropagation();
     setMenu({ x: e.clientX, y: e.clientY, factory });
   };
-  const menuToast = (m: string, k?: "info" | "error") => toast.push(m, k);
+  const menuToast: ToastFn = (m, k, icon) => {
+    toast.push(m, k, icon);
+  };
   const navRadio = (seed: string) =>
     run(() => onNavigate({ kind: "station", seed }));
 

@@ -1,4 +1,4 @@
-import { ChevronLeft, Menu } from "lucide-react";
+import { ChevronLeft, Menu, Search } from "lucide-react";
 import { useNav } from "../lib/nav";
 
 // Thin header strip above the page content. The back arrow pops one entry
@@ -11,7 +11,13 @@ import { useNav } from "../lib/nav";
 // flips, jerking the whole page up a frame before the transition runs
 // (most visible popping a detail route back to Library). Keeping the
 // geometry constant lets the cross-fade carry the whole change.
-export function BackBar({ onOpenNav }: { onOpenNav?: () => void }) {
+export function BackBar({
+  onOpenNav,
+  onSearch,
+}: {
+  onOpenNav?: () => void;
+  onSearch?: () => void;
+}) {
   const { canBack, back } = useNav();
   return (
     <div className="flex-shrink-0 h-10 px-3 flex items-center gap-1 border-b border-border/40 bg-background">
@@ -27,6 +33,23 @@ export function BackBar({ onOpenNav }: { onOpenNav?: () => void }) {
           className="xs:hidden p-1 -ml-1 text-muted-foreground hover:text-foreground transition rounded [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]"
         >
           <Menu size={16} />
+        </button>
+      )}
+      {/* Search in the top bar, at exactly the widths where the sidebar is
+          off-canvas (aria.fm-b0a4). Deliberately breaks the "one way to do
+          a thing" rule: with the drawer closed, search is two taps behind a
+          hamburger, and a reachable search affordance in the top bar is a
+          baseline expectation on phones — more so if this ever ships to
+          Android or iOS. Above xs the sidebar's own Search row is visible,
+          so this would just be a second door to the same room. */}
+      {onSearch && (
+        <button
+          onClick={onSearch}
+          aria-label="Search"
+          title="Search"
+          className="xs:hidden order-last ml-auto p-1 text-muted-foreground hover:text-foreground transition rounded [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]"
+        >
+          <Search size={16} />
         </button>
       )}
       {canBack && (

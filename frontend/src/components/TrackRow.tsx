@@ -43,6 +43,10 @@ interface Props {
   // Hides the dedicated album column. Album pages set this since every
   // row is in the same album.
   hideAlbum?: boolean;
+  // Let a long title use a second line instead of an ellipsis. Only safe
+  // for lists that are not virtualised (album, artist, playlist, station) —
+  // the library's Virtuoso list needs a stable row height (aria.fm-b0a4).
+  wrapTitle?: boolean;
   // Click on a non-current row → onPlay (start new playback).
   onPlay?: (uri: string) => void;
   // Click on the current row → onTogglePlayback (pause if playing,
@@ -106,6 +110,7 @@ function TrackRowImpl({
   isPlaying,
   isPending,
   dense,
+  wrapTitle,
   trackNumber,
   hideArtists,
   hideAlbum,
@@ -130,7 +135,9 @@ function TrackRowImpl({
   // store-backed (SQLite read-through), so detail pages read local rows on
   // nav; hover (onMouseEnter) still warms intentionally.
 
-  const size = dense ? "w-9 h-9" : "w-10 h-10";
+  // The gutter holds a 40px cover on desktop; at phone width that is 40px
+  // spent on art the title needs more (aria.fm-b0a4).
+  const size = dense ? "w-8 h-8 sm:w-9 sm:h-9" : "w-9 h-9 sm:w-10 sm:h-10";
   // Current row gets weight on top of the pink — the title still reads as
   // "playing" where color alone wouldn't carry (globals.css maps 600-700
   // to Creato's real Bold cut, so semibold doesn't faux-bold).
@@ -186,7 +193,7 @@ function TrackRowImpl({
           nav.navigate({ kind: "album", id });
         },
         navRadio: (seed) => nav.navigate({ kind: "station", seed }),
-        toast: (msg, kind) => toast.push(msg, kind),
+        toast: (msg, kind, icon) => toast.push(msg, kind, icon),
       }),
     );
   };
@@ -195,7 +202,7 @@ function TrackRowImpl({
     <div
       ref={rowRef}
       style={lazyOffscreen ? OFFSCREEN_STYLE : undefined}
-      className={`group relative flex items-center gap-3 px-2 py-1.5 rounded ${
+      className={`group relative flex items-center gap-2 sm:gap-3 px-1.5 sm:px-2 py-1.5 rounded ${
         isCurrent
           ? "bg-primary/10 hover:bg-primary/15"
           : "hover:bg-secondary/40"
@@ -275,7 +282,14 @@ function TrackRowImpl({
       </div>
 
       <div className="min-w-0 flex-1">
-        <div className={`truncate text-sm ${titleColor}`}>
+        <div
+          className={`text-sm ${titleColor} ${
+            wrapTitle ? "line-clamp-2 break-words" : "truncate"
+          }`}
+          // A hover tooltip is not an answer on touch, but it costs nothing
+          // and helps the pointer case where the name is still clipped.
+          title={track.name}
+        >
           <Emph text={track.name} q={highlight} />
         </div>
         {!hideArtists && (
@@ -329,7 +343,7 @@ function TrackRowImpl({
         </button>
       )}
 
-      <span className="w-12 text-right text-xs text-muted-foreground tabular-nums font-mono">
+      <span className="w-10 sm:w-12 text-right text-xs text-muted-foreground tabular-nums font-mono">
         {fmtTime(track.duration_ms)}
       </span>
     </div>
@@ -347,6 +361,7 @@ export const TrackRow = memo(TrackRowImpl, (a, b) => {
     a.isPlaying === b.isPlaying &&
     a.isPending === b.isPending &&
     a.dense === b.dense &&
+    a.wrapTitle === b.wrapTitle &&
     a.trackNumber === b.trackNumber &&
     a.hideArtists === b.hideArtists &&
     a.hideAlbum === b.hideAlbum &&

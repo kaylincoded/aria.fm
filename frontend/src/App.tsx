@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Events } from "./lib/events";
+import { linkStatus, onLinkStatus } from "./lib/wsEvents";
 import { AlertTriangle, LogIn, LogOut, Music } from "lucide-react";
 import * as backend from "./lib/backend";
 import { formatError } from "./lib/format";
@@ -16,16 +23,19 @@ import {
   PageStack,
   PAGE_TRANSITION,
   usePrefersReducedMotion,
+  useMediaQuery,
 } from "./components/PageStack";
 import { ConnectionBanner } from "./components/ConnectionBanner";
 import { CommandPalette } from "./components/CommandPalette";
 import { NowPlayingBar } from "./components/NowPlayingBar";
+import type { TransportMode } from "./components/NowPlayingBar";
 import { PreferencesModal } from "./components/PreferencesModal";
 import { QueuePanel } from "./components/QueuePanel";
 import { WhatsNewModal } from "./components/WhatsNew";
 import { Sidebar } from "./components/Sidebar";
 import { EmptyState } from "./components/EmptyState";
 import { useToast } from "./components/Toast";
+import type { ToastHandle } from "./components/Toast";
 import { AlbumPage } from "./pages/AlbumPage";
 import { ArtistPage } from "./pages/ArtistPage";
 import { LibraryPage } from "./pages/LibraryPage";
@@ -33,10 +43,11 @@ import { LyricsPage } from "./pages/LyricsPage";
 import { PlaylistPage } from "./pages/PlaylistPage";
 import { StationPage } from "./pages/StationPage";
 import { SearchPage } from "./pages/SearchPage";
-import type { PlaybackState, RepeatState } from "./types/spotify";
+import type { PlaybackState, PlayRequest, RepeatState } from "./types/spotify";
 import type { CacheStats, Route, SessionStatePayload, WhatsNewNotes } from "./types/ui";
 import { routeKey } from "./types/ui";
 import { HeroBackdropProvider } from "./components/HeroBackdrop";
+import { SignOutConfirm } from "./components/SignOutConfirm";
 
 export default function App() {
   // mainRef is created at the top-level shell so NavProvider can wire its
@@ -74,6 +85,43 @@ function AppContent({
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [busy, setBusy] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  // Sidebar width is a three-state preference, not a boolean (aria.fm-b0a4):
+  //
+  //   auto     — rail below md, expanded above it. The default, and what
+  //              every window that has never been toggled uses.
+  //   rail     — collapsed at every width, because the user said so.
+  //   expanded — labelled at every width, same.
+  //
+  // A boolean could not express "the viewport decides until you decide",
+  // which is why collapsing was silently unavailable below md: the width was
+  // hard-locked by breakpoint, so the control would have been dead. Once the
+  // user touches it the choice is explicit and follows them across widths.
+  //
+  // localStorage, not backend settings: a per-screen layout preference that
+  // has to be right on the first paint — a round-trip would flash the wrong
+  // width — and `aria.wasSignedIn` already lives here.
+  const [sidebarMode, setSidebarMode] = useState<"auto" | "rail" | "expanded">(
+    () => {
+      const stored = localStorage.getItem("aria.sidebarMode");
+      if (stored === "rail" || stored === "expanded" || stored === "auto") {
+        return stored;
+      }
+      // Migrate the earlier boolean key; its "collapsed" was explicit, its
+      // "expanded" was only ever the default.
+      return localStorage.getItem("aria.sidebarRail") === "1" ? "rail" : "auto";
+    },
+  );
+  useEffect(() => {
+    localStorage.setItem("aria.sidebarMode", sidebarMode);
+  }, [sidebarMode]);
+
+  // Which presentation that resolves to right now. Derived rather than
+  // stored, so a resize moves an `auto` sidebar without touching the
+  // preference.
+  const wideViewport = useMediaQuery("(min-width: 48rem)");
+  const sidebarCollapsed =
+    sidebarMode === "rail" || (sidebarMode === "auto" && !wideViewport);
+
   // Off-canvas nav, below xs only (aria.fm-b0a4). The overlay is xs:hidden,
   // so widening the window already hides it — but the state would survive and
   // the drawer would spring back on the next narrowing, which reads as a
@@ -107,6 +155,42 @@ function AppContent({
   // ms — sized to cover one emitLoop tick (2s) plus Web API propagation.
   const PLAYER_EVENT_AUTH_WINDOW_MS = 5000;
 
+  // Reachability of the backend process itself, read straight off the event
+  // socket (aria.fm-ry1t). A different axis from `session`, which is the
+  // librespot<->Spotify link as reported BY that process. "closed" means a
+  // link existed and dropped — with the socket served by the backend, that
+  // is the process dying (or being killed), and the renderer learns it from
+  // the socket alone, without any word from the shell.
+  const link = useSyncExternalStore(onLinkStatus, linkStatus);
+  // Whether the outage actually took playback down — decides whether the
+  // recovery wording mentions pressing play (aria.fm-ry1t).
+  const outageStoppedPlaybackRef = useRef(false);
+  const backendDown = link === "closed";
+  // True while `playback` is a snapshot carried over from a backend process
+  // that has since died: the track, position and context are what was
+  // playing, but no player holds them any more. Play restarts the snapshot
+  // through the new process (see handleTogglePlayback); everything else on
+  // the transport is parked until real state arrives.
+  const [carried, setCarried] = useState(false);
+  const carriedRef = useRef(false);
+  carriedRef.current = carried;
+  const transport: TransportMode = backendDown
+    ? "down"
+    : carried
+      ? "carried"
+      : "live";
+  const transportRef = useRef(transport);
+  transportRef.current = transport;
+  // The sticky "playback stopped" toast for the current outage, kept so it
+  // can be reworded when the backend returns and retracted once playback is
+  // going again (aria.fm-vaqs). null when nothing was playing at the time —
+  // the banner alone covers a silent app.
+  const outageToastRef = useRef<ToastHandle | null>(null);
+  const clearOutageToast = useCallback(() => {
+    outageToastRef.current?.dismiss();
+    outageToastRef.current = null;
+  }, []);
+
   useEffect(() => {
     backend.GetVersion().then(setVersion).catch(() => setVersion("?"));
     backend.IsSignedIn().then(setSignedIn).catch(() => {});
@@ -135,6 +219,11 @@ function AppContent({
     const handlers: Array<() => void> = [
       Events.On("playback:state", (ev) => {
         const ps = ev.data as PlaybackState | null;
+        // Any report from a live process supersedes a carried-over snapshot
+        // (aria.fm-ry1t), and playing again is one of the two things that
+        // retract the outage toast (aria.fm-vaqs).
+        setCarried(false);
+        if (ps?.is_playing) clearOutageToast();
         if (!ps) {
           setPlayback(null);
           return;
@@ -164,6 +253,7 @@ function AppContent({
       }),
       Events.On("player:playing", () => {
         lastPlayerEventRef.current = Date.now();
+        clearOutageToast();
         setPlayback((p) => (p ? { ...p, is_playing: true } : p));
       }),
       Events.On("session:state", (ev) => {
@@ -217,7 +307,79 @@ function AppContent({
       handlers.forEach((off) => off());
       window.clearInterval(cacheTimer);
     };
-  }, [toast]);
+  }, [toast, clearOutageToast]);
+
+  // Backend process lost / back (aria.fm-ry1t). Nothing here touches the
+  // view: scroll position, the active tab, loaded library pages and filter
+  // text all live in this document and are exactly what the old
+  // navigate-to-an-interstitial recovery threw away.
+  const prevLinkRef = useRef(link);
+  useEffect(() => {
+    const prev = prevLinkRef.current;
+    prevLinkRef.current = link;
+    if (link === prev) return;
+
+    if (link === "closed") {
+      // The process that owned playback is gone and the audio with it
+      // (librespot and the sink lived there). Freeze the bar as paused —
+      // that stops the progress ticker — rather than blanking it: the
+      // snapshot is still what the user was listening to, and play can
+      // restart it once a backend is back. The same shape as the backend's
+      // own silent-stop handling (app.freezePlayback, aria.fm-2ve), done
+      // here because there is no backend left to do it.
+      const pb = playbackRef.current;
+      const wasPlaying = !!pb?.item && pb.is_playing;
+      if (pb?.item) {
+        setPlayback({ ...pb, is_playing: false });
+        setCarried(true);
+      }
+      // Music that stops with nobody at the keyboard needs an explanation
+      // that is still there when they come back (aria.fm-vaqs). This toast
+      // is the ONLY report of a dead backend — the banner used to say the
+      // same thing at the same moment, and one event deserves one voice —
+      // so it speaks whether or not anything was playing; only the wording
+      // changes. Reword an existing one (a second death during the same
+      // outage) instead of stacking another.
+      outageStoppedPlaybackRef.current = wasPlaying;
+      const msg = wasPlaying
+        ? "Playback stopped: the aria.fm background service stopped. Waiting for it to come back…"
+        : "The aria.fm background service stopped. Waiting for it to come back…";
+      // "warn", not "error": the backend is coming back on its own, and the
+      // toast's job is to explain the silence, not to alarm (aria.fm-ry1t).
+      if (outageToastRef.current) outageToastRef.current.update(msg, "warn");
+      else outageToastRef.current = toast.pushSticky(msg, "warn");
+      return;
+    }
+
+    if (link === "open" && prev === "closed") {
+      // A backend answers again — in practice a fresh process, which knows
+      // none of what we cached. Re-ask for everything that was fetched
+      // once on mount. Playback is deliberately NOT re-fetched: a fresh
+      // process has none (GET /v1/me/player answers 204 once Spotify has
+      // noticed the device go), and whatever it does come to hold arrives
+      // as playback:state and replaces the carried snapshot then.
+      backend.IsSignedIn().then(setSignedIn).catch(() => {});
+      backend.GetSessionState().then(setSession).catch(() => {});
+      backend.GetCacheStats().then(setCacheStats).catch(() => {});
+      backend
+        .ActiveRadioSeed()
+        .then((seed) => {
+          if (seed) radioState.setStarted(seed);
+          else radioState.setStopped();
+        })
+        .catch(() => {});
+      // Auto-resume is deliberately not attempted (aria.fm-ry1t): the toast
+      // says what happened and hands the next move to the user. "info", not
+      // the outage's error red — recovery is good news, and a red banner
+      // saying everything is fine reads as a contradiction.
+      outageToastRef.current?.update(
+        outageStoppedPlaybackRef.current
+          ? "The aria.fm background service restarted. Playback stopped — press play to pick up where you left off."
+          : "The aria.fm background service is back.",
+        "info",
+      );
+    }
+  }, [link, toast]);
 
   // run() gates the UI with `busy` for slow flows (sign-in, sign-out).
   // runQuiet() reports errors via toast without disabling buttons — used
@@ -253,6 +415,9 @@ function AppContent({
         // isn't reachable. Transport errors during that window are noise.
         const sess = sessionRef.current?.state;
         if (sess === "reconnecting" || sess === "disconnected") return;
+        // Likewise while the backend process itself is gone (aria.fm-ry1t):
+        // the banner says so, and nothing can succeed until it is back.
+        if (transportRef.current === "down") return;
         toast.push(formatError(e));
       }
     },
@@ -264,6 +429,12 @@ function AppContent({
       await backend.SignIn();
       setSignedIn(true);
     });
+
+  // Sign out is one click from the settings gear in the sidebar footer and
+  // costs a full OAuth round trip to undo, so every entry point (sidebar,
+  // palette, blocked-account prompt) opens this instead of signing out
+  // (aria.fm-so1).
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   const handleSignOut = () =>
     run(async () => {
@@ -300,14 +471,8 @@ function AppContent({
 
   // Transport actions optimistically mutate local playback state so the UI
   // flips instantly. The next playback:state emit (≤2s) reconciles, and
-  // runQuiet surfaces any backend error.
-  const handleTogglePlayback = useCallback(() => {
-    // Read latest playback via ref so this stays stable across ticks.
-    const wasPlaying = playbackRef.current?.is_playing ?? false;
-    setPlayback((p) => (p ? { ...p, is_playing: !wasPlaying } : p));
-    runQuiet(() => (wasPlaying ? backend.Pause() : backend.Resume()));
-  }, [runQuiet]);
-
+  // runQuiet surfaces any backend error. (Play/pause is below, after
+  // markPending, which its carried-snapshot path needs.)
   const handlePrev = () => runQuiet(() => backend.Previous());
   const handleNext = () => runQuiet(() => backend.Next());
   const handleSeek = (ms: number) => runQuiet(() => backend.Seek(ms));
@@ -362,6 +527,40 @@ function AppContent({
     pendingSnapshotRef.current = playbackRef.current?.item?.uri ?? null;
     setPendingPlayUri(uri);
   }, []);
+
+  const handleTogglePlayback = useCallback(() => {
+    // Read latest playback via ref so this stays stable across ticks.
+    const pb = playbackRef.current;
+    // Parked: no backend to send it to (aria.fm-ry1t). The bar's button is
+    // disabled too; this catches the keyboard path.
+    if (transportRef.current === "down") return;
+    if (carriedRef.current && pb?.item) {
+      // Restart the carried snapshot through the new backend: same track,
+      // same position, inside its album/playlist where it had one. Resume
+      // would be wrong here — the new process has nothing loaded to
+      // un-pause. Resuming by hand is the other retraction of the outage
+      // toast (aria.fm-vaqs).
+      clearOutageToast();
+      setCarried(false);
+      setPlayback({ ...pb, is_playing: true });
+      markPending(pb.item.uri);
+      runQuiet(async () => {
+        try {
+          await backend.Play(restartRequest(pb));
+        } catch (e) {
+          // Nothing started: put the snapshot back so the bar doesn't tick
+          // over silence, and leave play as the way to try again.
+          setPlayback((p) => (p ? { ...p, is_playing: false } : p));
+          setCarried(true);
+          throw e;
+        }
+      });
+      return;
+    }
+    const wasPlaying = pb?.is_playing ?? false;
+    setPlayback((p) => (p ? { ...p, is_playing: !wasPlaying } : p));
+    runQuiet(() => (wasPlaying ? backend.Pause() : backend.Resume()));
+  }, [runQuiet, markPending, clearOutageToast]);
 
   // Each play helper sets pendingPlayUri to the surface the user just
   // clicked. For context plays without a track offset (e.g. album/
@@ -551,20 +750,21 @@ function AppContent({
           // press. preventDefault still runs on repeats so a held space
           // doesn't scroll the page.
           if (e.repeat) break;
-          const wasPlaying = pb?.is_playing ?? false;
-          setPlayback((p) => (p ? { ...p, is_playing: !wasPlaying } : p));
-          runQuiet(() => (wasPlaying ? backend.Pause() : backend.Resume()));
+          handleTogglePlayback();
           break;
         }
+        // Seek and skip act on the player holding this track; with the
+        // transport parked (aria.fm-ry1t) there is none, and the bar's own
+        // buttons are disabled for the same reason.
         case "ArrowLeft": {
-          if (!pb?.item) return;
+          if (!pb?.item || transportRef.current !== "live") return;
           e.preventDefault();
           const next = Math.max(0, (pb.progress_ms ?? 0) - 5000);
           handleSeek(next);
           break;
         }
         case "ArrowRight": {
-          if (!pb?.item) return;
+          if (!pb?.item || transportRef.current !== "live") return;
           e.preventDefault();
           const next = Math.min(
             pb.item.duration_ms,
@@ -575,11 +775,11 @@ function AppContent({
         }
         case "n":
         case "N":
-          handleNext();
+          if (transportRef.current === "live") handleNext();
           break;
         case "p":
         case "P":
-          handlePrev();
+          if (transportRef.current === "live") handlePrev();
           break;
       }
     };
@@ -668,8 +868,12 @@ function AppContent({
 
   return (
     <div className="h-screen bg-background text-foreground font-sans flex flex-col overflow-hidden">
-      <div className="flex-1 flex min-h-0">
+      <div className="relative flex-1 flex min-h-0">
         <Sidebar
+          collapsed={sidebarCollapsed}
+          onToggleCollapsed={() =>
+            setSidebarMode(sidebarCollapsed ? "expanded" : "rail")
+          }
           version={version}
           primary={nav.primary}
           onNavigate={nav.reset}
@@ -681,7 +885,7 @@ function AppContent({
           cacheStats={cacheStats}
           busy={busy}
           onSignIn={handleSignIn}
-          onSignOut={handleSignOut}
+          onSignOut={() => setConfirmSignOut(true)}
           onOpenPreferences={() => setPreferencesOpen(true)}
         />
 
@@ -693,7 +897,7 @@ function AppContent({
             eats the next tap. */}
         {navOpen && (
           <div
-            className="fixed inset-0 z-50 flex xs:hidden"
+            className="absolute inset-0 z-50 flex xs:hidden"
             role="dialog"
             aria-modal="true"
             aria-label="Navigation"
@@ -702,9 +906,10 @@ function AppContent({
               className="absolute inset-0 bg-black/60"
               onClick={() => setNavOpen(false)}
             />
-            <div className="relative shadow-2xl">
+            <div className="relative h-full shadow-2xl">
               <Sidebar
                 full
+                onClose={() => setNavOpen(false)}
                 version={version}
                 primary={nav.primary}
                 onNavigate={(p) => {
@@ -725,7 +930,7 @@ function AppContent({
                 cacheStats={cacheStats}
                 busy={busy}
                 onSignIn={handleSignIn}
-                onSignOut={handleSignOut}
+                onSignOut={() => setConfirmSignOut(true)}
                 onOpenPreferences={() => {
                   setPreferencesOpen(true);
                   setNavOpen(false);
@@ -744,7 +949,10 @@ function AppContent({
             />
           )}
           {signedIn && !lyricsOpen && (
-            <BackBar onOpenNav={() => setNavOpen(true)} />
+            <BackBar
+              onOpenNav={() => setNavOpen(true)}
+              onSearch={() => setCommandOpen(true)}
+            />
           )}
           {/* Page content region. The base (Library/Search) stays mounted
               and scrolls in <main> so toggling between them — or popping
@@ -787,7 +995,7 @@ function AppContent({
                 // fetch 403 into a broken-looking empty UI.
                 <AccountBlockedPrompt
                   state={session.state}
-                  onSignOut={handleSignOut}
+                  onSignOut={() => setConfirmSignOut(true)}
                   busy={busy}
                 />
               ) : (
@@ -855,6 +1063,7 @@ function AppContent({
 
       <NowPlayingBar
         playback={playback}
+        transport={transport}
         onTogglePlayback={handleTogglePlayback}
         onPrev={handlePrev}
         onNext={handleNext}
@@ -866,6 +1075,17 @@ function AppContent({
         onToggleLyrics={() => setLyricsOpen((v) => !v)}
         lyricsOpen={lyricsOpen}
       />
+
+      {confirmSignOut && (
+        <SignOutConfirm
+          busy={busy}
+          onCancel={() => setConfirmSignOut(false)}
+          onConfirm={() => {
+            setConfirmSignOut(false);
+            void handleSignOut();
+          }}
+        />
+      )}
 
       <PreferencesModal
         open={preferencesOpen}
@@ -901,11 +1121,30 @@ function AppContent({
         onShuffle={handleShuffleLibrary}
         onOpenQueue={() => setQueueOpen(true)}
         onOpenPreferences={() => setPreferencesOpen(true)}
-        onSignOut={handleSignOut}
+        onSignOut={() => setConfirmSignOut(true)}
       />
 
     </div>
   );
+}
+
+// restartRequest is the frontend half of app.resumeOptions (aria.fm-2ve) for
+// a snapshot the backend no longer has (aria.fm-ry1t): album, playlist and
+// collection contexts restart at the track inside the context so Next keeps
+// advancing through it; anything else (an artist, a bare URI list, no
+// context) restarts the track on its own. Position is the last one the dead
+// process reported, at most one emitLoop tick (2s) behind the audio.
+function restartRequest(pb: PlaybackState): PlayRequest {
+  const uri = pb.item?.uri ?? "";
+  const position_ms = Math.max(0, pb.progress_ms ?? 0);
+  const ctx = pb.context;
+  if (
+    ctx?.uri &&
+    (ctx.type === "album" || ctx.type === "playlist" || ctx.type === "collection")
+  ) {
+    return { context_uri: ctx.uri, offset_uri: uri, position_ms };
+  }
+  return { uris: [uri], position_ms };
 }
 
 function SignInPrompt({

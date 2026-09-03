@@ -203,9 +203,9 @@ export function AlbumPage({
   if (!album) {
     if (loading) {
       return (
-        <div className="px-6 py-6">
-          <div className="flex gap-6 mb-8">
-            <div className="w-48 h-48 rounded bg-secondary animate-pulse flex-shrink-0" />
+        <div className="px-4 sm:px-6 py-6">
+          <div className="flex gap-4 sm:gap-6 mb-8">
+            <div className="w-28 h-28 sm:w-48 sm:h-48 rounded bg-secondary animate-pulse flex-shrink-0" />
             <div className="flex flex-col justify-end gap-3 flex-1 min-w-0">
               <div className="h-3 w-20 bg-secondary/60 rounded animate-pulse" />
               <div className="h-8 w-2/3 bg-secondary rounded animate-pulse" />
@@ -217,7 +217,7 @@ export function AlbumPage({
       );
     }
     return (
-      <div className="px-6 py-6">
+      <div className="px-4 sm:px-6 py-6">
         <EmptyState
           title="Couldn't load album"
           hint={error ?? "Unknown error"}
@@ -237,15 +237,15 @@ export function AlbumPage({
           if (hit) hintArtist(hit);
           nav.navigate({ kind: "artist", id });
         },
-        toast: (msg, kind) => toast.push(msg, kind),
+        toast: (msg, kind, icon) => toast.push(msg, kind, icon),
       }),
     );
 
   return (
     <div className="relative">
-      <div className="px-6 py-6">
-        <header className="flex gap-6 mb-8" onContextMenu={openAlbumMenu}>
-          <div className="w-48 h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary">
+      <div className="px-4 sm:px-6 py-6">
+        <header className="flex gap-4 sm:gap-6 mb-8" onContextMenu={openAlbumMenu}>
+          <div className="w-28 h-28 sm:w-48 sm:h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary">
             {cover && (
               <img src={cover} alt="" className="w-full h-full object-cover" />
             )}
@@ -260,7 +260,7 @@ export function AlbumPage({
             <p className="hero-text-shadow text-[10px] uppercase tracking-widest text-foreground/55">
               {album.album_type ?? "album"}
             </p>
-            <h1 className="hero-text-shadow text-4xl font-light leading-tight truncate">
+            <h1 className="hero-text-shadow text-2xl sm:text-4xl font-light leading-tight line-clamp-2 sm:line-clamp-none sm:truncate">
               {album.name}
             </h1>
             <div className="hero-text-shadow text-sm text-foreground/85">
@@ -321,6 +321,7 @@ export function AlbumPage({
                 }
               >
                 <TrackRow
+                  wrapTitle
                   track={t}
                   trackNumber={t.track_number || i + 1}
                   hideArtists={isSingleArtistAlbum(album, t)}

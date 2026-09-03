@@ -88,11 +88,18 @@ export function PreferencesModal({ open, onClose }: Props) {
       <div
         role="dialog"
         aria-label="Preferences"
-        className="relative w-[720px] max-w-[90vw] h-[520px] max-h-[90vh] bg-card border border-border rounded-lg shadow-2xl flex overflow-hidden"
+        className="relative w-[720px] max-w-[90vw] h-[520px] max-h-[90vh] bg-card border border-border rounded-lg shadow-2xl flex flex-col sm:flex-row overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <nav className="w-44 flex-shrink-0 bg-secondary/30 border-r border-border flex flex-col py-3 px-2 gap-0.5">
-          <div className="px-3 py-2 mb-1 flex items-center gap-2 text-[10px] uppercase tracking-widest text-muted-foreground/60 font-mono">
+        {/* A 176px rail beside the content leaves ~230px for settings text on
+            a phone, which wrapped body copy to one word per line. Below sm
+            the rail lays down as a strip across the top: full width for the
+            content, and the rail's empty tail below five tabs disappears
+            with it (aria.fm-b0a4). */}
+        <nav className="flex-shrink-0 bg-secondary/30 border-b sm:border-b-0 sm:border-r border-border flex flex-row items-center gap-1 sm:flex-col sm:w-44 sm:gap-0.5 py-2 sm:py-3 px-2 gap-0.5">
+          {/* The rail's own caption. A horizontal strip is self-evident and
+              the pane's name is already in the header beside it. */}
+          <div className="hidden sm:flex px-3 py-2 mb-1 items-center gap-2 text-[10px] uppercase tracking-widest text-muted-foreground/60 font-mono">
             <SettingsIcon size={12} />
             <span>preferences</span>
           </div>
@@ -101,10 +108,22 @@ export function PreferencesModal({ open, onClose }: Props) {
           <TabButton tab="account" current={tab} onClick={setTab} icon={<UserIcon size={14} />} label="Account" />
           <TabButton tab="cache" current={tab} onClick={setTab} icon={<HardDrive size={14} />} label="Cache" />
           <TabButton tab="about" current={tab} onClick={setTab} icon={<Info size={14} />} label="About" />
+          {/* Below sm the strip is the modal's top row, so close belongs
+              here — top-right, where a dialog's close always is. The header
+              below carries it at sm+, where the header is the top row. */}
+          <button
+            onClick={onClose}
+            className="sm:hidden ml-auto self-center p-1 text-muted-foreground/80 hover:text-foreground transition"
+            aria-label="Close preferences"
+          >
+            <X size={16} />
+          </button>
         </nav>
 
         <div className="flex-1 min-w-0 flex flex-col">
-          <header className="flex items-center justify-between px-5 py-3 border-b border-border">
+          {/* Hidden below sm: the active tab names itself in the strip, so
+              this row would repeat it and cost 44px of a phone's height. */}
+          <header className="hidden sm:flex items-center justify-between px-5 py-3 border-b border-border">
             <h2 className="text-sm font-medium text-foreground/90 capitalize">
               {tabTitle(tab)}
             </h2>
@@ -184,6 +203,9 @@ function TabButton({
   return (
     <button
       onClick={() => onClick(tab)}
+      aria-label={label}
+      title={label}
+      aria-current={active ? "page" : undefined}
       className={`flex items-center gap-2.5 px-3 py-1.5 rounded text-sm transition ${
         active
           ? "bg-secondary text-foreground"
@@ -191,7 +213,12 @@ function TabButton({
       }`}
     >
       {icon}
-      <span>{label}</span>
+      {/* Only the active tab is labelled below sm. Five labels can't fit
+          across a phone, but an icon strip with nothing named makes you
+          decode glyphs — naming just the current one costs one label's
+          width and doubles as the pane title, which is why the header row
+          above can go away entirely at that size. */}
+      <span className={`${active ? "inline" : "hidden"} sm:inline`}>{label}</span>
     </button>
   );
 }
@@ -240,7 +267,7 @@ function CacheTab({
         }),
         cache: { audio_limit_bytes: draftBytes },
       });
-      toast.push("Cache cap applied — restarting session", "info");
+      toast.push("Cache cap applied — restarting session", "info", "spinner");
     } catch (e) {
       toast.push(formatError(e));
     } finally {
@@ -254,7 +281,7 @@ function CacheTab({
       await backend.ClearCache();
       onCleared();
       setConfirmingClear(false);
-      toast.push("Cache cleared", "info");
+      toast.push("Cache cleared", "info", "cache");
     } catch (e) {
       toast.push(formatError(e));
     } finally {
@@ -286,8 +313,10 @@ function CacheTab({
           <span>50 GiB</span>
         </div>
         <p className="text-xs text-muted-foreground/60 leading-relaxed mt-1">
-          librespot LRU-evicts the oldest encrypted audio chunks once usage
-          exceeds the cap. Applying restarts the playback session.
+          Audio you've played is kept on disk, so hearing it again doesn't
+          download it again. Past this size, whatever you played longest ago
+          is deleted first. Changing the limit reconnects to Spotify, which
+          stops playback for a moment.
         </p>
         <div className="mt-2 flex gap-2">
           <button
@@ -718,8 +747,7 @@ function AboutTab() {
         )}
       </div>
       <p className="text-sm text-muted-foreground/85 leading-relaxed">
-        A native Spotify desktop client — Go + librespot with FFI-first
-        transport, in an Electron shell. MIT licensed.
+        A native Spotify desktop client, built on librespot. MIT licensed.
       </p>
 
       {managed ? (

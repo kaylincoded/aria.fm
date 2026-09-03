@@ -75,7 +75,7 @@ export function StationPage({
     const uris = (station?.tracks ?? []).map((t) => t.uri);
     try {
       await backend.PlayStation(seed, uris);
-      toast.push("Starting radio…", "info");
+      toast.push("Starting radio…", "info", "spinner");
     } catch (e) {
       toast.push(formatError(e, "Could not start radio"));
     }
@@ -161,6 +161,7 @@ export function StationPage({
           return (
             <div key={`${t.uri}-${i}`} ref={isCur ? currentRowRef : undefined}>
               <TrackRow
+                wrapTitle
                 track={t}
                 isCurrent={isCur}
                 isPlaying={isCur && !!isCurrentTrackPlaying}

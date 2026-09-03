@@ -30,8 +30,21 @@ import { LikeButton } from "./LikeButton";
 import { useToast } from "./Toast";
 import type { Album, PlaybackState, RepeatState } from "../types/spotify";
 
+// What the transport is allowed to do (aria.fm-ry1t):
+//   live     — a backend process holds this playback; everything works
+//   down     — the backend process is unreachable. Nothing can be sent
+//              anywhere, so every control is parked. The bar stays, frozen
+//              as paused, because the snapshot is still what was playing.
+//   carried  — a backend is back but `playback` is a snapshot carried over
+//              from the process that died: no player holds it. Play restarts
+//              it (App builds the request); seek / skip / shuffle / repeat
+//              would act on a player that has nothing loaded, so they stay
+//              parked until real state arrives.
+export type TransportMode = "live" | "down" | "carried";
+
 interface Props {
   playback: PlaybackState | null;
+  transport: TransportMode;
   onTogglePlayback: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -58,6 +71,7 @@ const VOLUME_WHEEL_STEP = 5;
 
 export function NowPlayingBar({
   playback,
+  transport,
   onTogglePlayback,
   onPrev,
   onNext,
@@ -157,6 +171,21 @@ export function NowPlayingBar({
   const shuffleOn = playback.shuffle_state;
   const repeat = (playback.repeat_state as RepeatState) ?? "off";
 
+  // See TransportMode. `parked` is every control that needs a player with
+  // this track loaded; `down` additionally parks play and volume, which a
+  // reachable backend can serve even with nothing loaded.
+  const down = transport === "down";
+  const parked = transport !== "live";
+  // A parked control must not look live: no hover spring, dimmed, and the
+  // cursor says so. Chromium's :disabled suppresses :hover/:active, but
+  // the spring is a Tailwind hover: variant on the class itself, so it is
+  // overridden explicitly.
+  const PARKED =
+    "disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100 disabled:active:scale-100";
+  const downTitle = down
+    ? "Waiting for the aria.fm background service"
+    : undefined;
+
   // Fire onVolume immediately on every slider change. The backend path is
   // local FFI (oto.Player.SetVolume + Spirc.set_volume) — microseconds of
   // work — so debouncing only adds visible lag with no benefit. Even the
@@ -223,7 +252,8 @@ export function NowPlayingBar({
             commitSeek(Number((e.target as HTMLInputElement).value));
           }
         }}
-        onWheel={wheelSeek}
+        onWheel={parked ? undefined : wheelSeek}
+        disabled={parked}
         className="slider slider-edge absolute inset-x-0 top-0 z-10"
         style={sliderFill(localProgress, duration)}
         aria-label="Seek"
@@ -240,7 +270,7 @@ export function NowPlayingBar({
                 buildAlbumMenu(track.album as Album, {
                   navArtist: (id) => nav.navigate({ kind: "artist", id }),
                   navRadio: (seed) => nav.navigate({ kind: "station", seed }),
-                  toast: (msg, kind) => toast.push(msg, kind),
+                  toast: (msg, kind, icon) => toast.push(msg, kind, icon),
                 }),
               )
             }
@@ -289,7 +319,7 @@ export function NowPlayingBar({
                     nav.navigate({ kind: "album", id });
                   },
                   navRadio: (seed) => nav.navigate({ kind: "station", seed }),
-                  toast: (msg, kind) => toast.push(msg, kind),
+                  toast: (msg, kind, icon) => toast.push(msg, kind, icon),
                 }),
               )
             }
@@ -313,7 +343,7 @@ export function NowPlayingBar({
                       buildArtistMenu(a, {
                         navRadio: (seed) =>
                           nav.navigate({ kind: "station", seed }),
-                        toast: (msg, kind) => toast.push(msg, kind),
+                        toast: (msg, kind, icon) => toast.push(msg, kind, icon),
                       }),
                     )
                   }
@@ -342,21 +372,25 @@ export function NowPlayingBar({
               Transform-only (composited); disabled under reduced motion. */}
           <button
             onClick={() => onSetShuffle(!shuffleOn)}
-            className={`hidden md:block p-1 ${accent(shuffleOn)} ${CONTROL_SPRING}`}
+            disabled={parked}
+            className={`hidden md:block p-1 ${accent(shuffleOn)} ${CONTROL_SPRING} ${PARKED}`}
             aria-label={shuffleOn ? "Disable shuffle" : "Enable shuffle"}
           >
             <Shuffle size={14} />
           </button>
           <button
             onClick={onPrev}
-            className={`p-1 text-foreground/80 hover:text-foreground ${CONTROL_SPRING}`}
+            disabled={parked}
+            className={`p-1 text-foreground/80 hover:text-foreground ${CONTROL_SPRING} ${PARKED}`}
             aria-label="Previous"
           >
             <SkipBack size={18} fill="currentColor" />
           </button>
           <button
             onClick={onTogglePlayback}
-            className={`p-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-full ${CONTROL_SPRING}`}
+            disabled={down}
+            title={downTitle}
+            className={`p-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-full ${CONTROL_SPRING} ${PARKED}`}
             aria-label={playback.is_playing ? "Pause" : "Resume"}
           >
             {playback.is_playing ? (
@@ -367,14 +401,16 @@ export function NowPlayingBar({
           </button>
           <button
             onClick={onNext}
-            className={`p-1 text-foreground/80 hover:text-foreground ${CONTROL_SPRING}`}
+            disabled={parked}
+            className={`p-1 text-foreground/80 hover:text-foreground ${CONTROL_SPRING} ${PARKED}`}
             aria-label="Next"
           >
             <SkipForward size={18} fill="currentColor" />
           </button>
           <button
             onClick={cycleRepeat}
-            className={`hidden md:block p-1 ${accent(repeat !== "off")} ${CONTROL_SPRING}`}
+            disabled={parked}
+            className={`hidden md:block p-1 ${accent(repeat !== "off")} ${CONTROL_SPRING} ${PARKED}`}
             aria-label={`Repeat ${repeat}`}
           >
             {repeat === "track" ? <Repeat1 size={14} /> : <Repeat size={14} />}
@@ -405,7 +441,8 @@ export function NowPlayingBar({
             <div className="flex items-center justify-around">
               <button
                 onClick={() => onSetShuffle(!shuffleOn)}
-                className={`p-2 ${accent(shuffleOn)}`}
+                disabled={parked}
+                className={`p-2 ${accent(shuffleOn)} ${PARKED}`}
                 aria-label={shuffleOn ? "Disable shuffle" : "Enable shuffle"}
                 aria-pressed={shuffleOn}
               >
@@ -413,7 +450,8 @@ export function NowPlayingBar({
               </button>
               <button
                 onClick={cycleRepeat}
-                className={`p-2 ${accent(repeat !== "off")}`}
+                disabled={parked}
+                className={`p-2 ${accent(repeat !== "off")} ${PARKED}`}
                 aria-label={`Repeat ${repeat}`}
               >
                 {repeat === "track" ? (
@@ -454,7 +492,8 @@ export function NowPlayingBar({
                 max={100}
                 value={localVolume}
                 onChange={(e) => handleVolume(Number(e.target.value))}
-                onWheel={wheelVolume}
+                onWheel={down ? undefined : wheelVolume}
+                disabled={down}
                 className="slider slider-quiet flex-1"
                 style={sliderFill(localVolume, 100)}
                 aria-label="Volume"
@@ -499,7 +538,8 @@ export function NowPlayingBar({
           max={100}
           value={localVolume}
           onChange={(e) => handleVolume(Number(e.target.value))}
-          onWheel={wheelVolume}
+          onWheel={down ? undefined : wheelVolume}
+          disabled={down}
           className="slider slider-quiet w-24"
           style={sliderFill(localVolume, 100)}
           aria-label="Volume"

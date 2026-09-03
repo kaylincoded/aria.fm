@@ -430,7 +430,7 @@ export function LibraryPage({
           sticky (not a separate scroll container) keeps Virtuoso's
           customScrollParent and the nav scroll-restore untouched. Opaque
           bg so rows scrolling under don't ghost through. */}
-      <div className="sticky top-0 z-10 bg-background px-6 pt-6 pb-4">
+      <div className="sticky top-0 z-10 bg-background px-4 sm:px-6 pt-6 pb-4">
         <header className="mb-6 flex items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-light">Library</h1>
@@ -476,12 +476,18 @@ export function LibraryPage({
             tab row scrolls horizontally on its own; the filter goes full
             width underneath. */}
         <nav className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-1">
-          <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
+          {/* Four short labels fit on one line at every width the app
+              supports — they only stopped fitting because each carried
+              desktop-sized padding and letter-spacing into a phone-width
+              window (aria.fm-b0a4). Tightening those is enough; wrapping or
+              scrolling would both be answers to a problem that shouldn't
+              exist. */}
+          <div className="flex items-center gap-1">
           {LIBRARY_TABS.map(({ tab: t, label }) => (
             <button
               key={t}
               onClick={() => setTab(t)}
-              className={`flex-shrink-0 px-3 py-1 text-xs uppercase tracking-widest rounded transition ${
+              className={`flex-shrink-0 px-2 sm:px-3 py-1 text-xs uppercase tracking-wide sm:tracking-widest rounded transition ${
                 tab === t
                   ? "bg-secondary text-foreground"
                   : "text-muted-foreground/80 hover:text-foreground/90"
@@ -541,7 +547,7 @@ export function LibraryPage({
         </nav>
       </div>
 
-      <div className="px-6 pt-1">
+      <div className="px-4 sm:px-6 pt-1">
       {tab === "songs" && filtering && (
         <>
           {songMatches.length === 0 ? (

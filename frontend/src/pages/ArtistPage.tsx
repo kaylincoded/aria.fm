@@ -224,7 +224,7 @@ export function ArtistPage({
       buildAlbumMenu(a, {
         navArtist: (artistId) => nav.navigate({ kind: "artist", id: artistId }),
         navRadio: (seed) => nav.navigate({ kind: "station", seed }),
-        toast: (msg, kind) => toast.push(msg, kind),
+        toast: (msg, kind, icon) => toast.push(msg, kind, icon),
       }),
     );
 
@@ -241,7 +241,7 @@ export function ArtistPage({
           ctxMenu.open(e, () =>
             buildArtistMenu(artist, {
               navRadio: (seed) => nav.navigate({ kind: "station", seed }),
-              toast: (msg, kind) => toast.push(msg, kind),
+              toast: (msg, kind, icon) => toast.push(msg, kind, icon),
             }),
           );
         }}
@@ -253,7 +253,7 @@ export function ArtistPage({
           <p className="text-[10px] uppercase tracking-widest text-foreground/55">
             artist
           </p>
-          <h1 className="text-6xl font-light leading-tight tracking-tight mt-1">
+          <h1 className="text-4xl sm:text-6xl font-light leading-tight tracking-tight mt-1">
             {artist.name}
           </h1>
           {/* Monthly listeners only — never followers. The line is always
@@ -275,7 +275,7 @@ export function ArtistPage({
         </div>
       </header>
 
-      <div className="px-6 py-6 space-y-10">
+      <div className="px-4 sm:px-6 py-6 space-y-10">
         {topTracks.length > 0 && (
           <section>
             <div className="flex items-center justify-between mb-4">
@@ -298,6 +298,7 @@ export function ArtistPage({
               <div className="flex flex-col gap-0.5">
                 {topTracksToShow.map((t, i) => (
                   <TrackRow
+                    wrapTitle
                     key={t.uri}
                     track={t}
                     trackNumber={i + 1}
@@ -385,7 +386,7 @@ export function ArtistPage({
             ctxMenu.open(e, () =>
               buildArtistMenu(a, {
                 navRadio: (seed) => nav.navigate({ kind: "station", seed }),
-                toast: (msg, kind) => toast.push(msg, kind),
+                toast: (msg, kind, icon) => toast.push(msg, kind, icon),
               }),
             )
           }
