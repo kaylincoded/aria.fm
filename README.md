@@ -35,6 +35,9 @@
 - **Linux system integration.** An MPRIS service so media keys, the lockscreen, and the GNOME/KDE volume sliders all route into the same FFI transport path the in-app controls use.
 - **Session resilience.** Auto-reconnect with backoff when the session drops, a connection banner that shows the next retry, and resume of cached audio after restart. Spotify Web API calls retry once on 5xx and 429 before the error reaches the user, and every request writes a `webapi: METHOD path → status (duration)` line to the dev terminal so you can see what actually happened. Token refreshes retry transient token-endpoint failures rather than surfacing a startup error, and a genuinely revoked refresh token drops you to a clean re-auth instead of looping the reconnect. A library fetch that loses the cold-start race retries on session connect instead of stranding on an empty list.
 - **Typed HTTP/WS boundary.** The Go core runs a local [Iris](https://www.iris-go.com/) server: every exported `App` method is reachable at `POST /api/<Method>` (positional JSON args), and events stream over a `/ws` WebSocket. The frontend calls through hand-written typed wrappers in `frontend/src/lib/backend.ts`, and the DTOs in `pkg/types/spotify.go` are mirrored by hand in `frontend/src/types/spotify.ts`. The server-side dispatch is reflective (one registrar wires all methods), but the surface the UI touches stays fully typed on both ends.
+- **10-band equalizer.** An RBJ peaking-biquad cascade on the local s16le write path, under Settings ▸ Playback with nine presets. Local-only like the volume slider — it shapes what this machine outputs and never touches the stream Spotify sees — and presets are trimmed for headroom so a boosted curve can't clip at any volume.
+- **Fits any window.** The sidebar has three states — labelled, a 56px icon rail, and off-canvas behind a menu button below 520px — and collapsing is a preference, not a consequence of the window. The player bar is a single row (seek is a hairline along its top edge); narrow widths move shuffle / repeat / lyrics / queue / volume into a `⋯` sheet rather than dropping them, and search rides the top bar whenever the sidebar is hidden.
+- **Sidecar supervision.** The Electron shell owns `aria-server`: it reclaims an orphan still holding port 34115 after an unclean exit, restarts the sidecar within about a second if it dies — while the renderer keeps its scroll position, tab and filter — and captures the sidecar's stdout/stderr so a crash is diagnosable instead of silent.
 - **License-clean.** MIT throughout, including the librespot crate. The codebase deliberately avoids any GPL-adjacent Spotify clients as influence sources.
 
 ## Architecture
@@ -44,9 +47,11 @@ aria.fm/
 ├── app/                # App core — the Go surface exposed to the UI
 │                       # (transport, library, playlists, lyrics, settings)
 ├── cmd/
-│   └── aria-server/    # Headless entry: Iris HTTP/WS server hosting `app`
+│   ├── aria-server/    # Headless entry: Iris HTTP/WS server hosting `app`
+│   └── *-smoke, *-probe  # Manual diagnostics (audio, auth, FFI, Web API, radio)
 ├── internal/
 │   ├── audio/          # oto/v3 player — post-decode gain, drain-on-pause
+│   │   └── eq/         # 10-band peaking-biquad equalizer on the s16le path
 │   ├── auth/           # OAuth + login5 token exchange
 │   ├── cache/          # encrypted-chunk LRU on top of librespot's cache
 │   ├── imgproxy/       # cover-art proxy with an SSRF allowlist
@@ -64,6 +69,7 @@ aria.fm/
 │   ├── updater/        # minisign-verified self-updater (GitLab releases)
 │   ├── webapi/         # Typed Spotify Web API client
 │   ├── webui/          # go:embed of the built frontend (production builds)
+│   ├── whatsnew/       # "What's New" bullets from docs/releases front-matter
 │   └── wshub/          # WebSocket fan-out hub — pushes events to the UI
 ├── pkg/types/          # Wire-format DTOs (mirrored on the JS side)
 ├── frontend/           # React 19 + TS + Tailwind 4 + Vite 8 + Bun
@@ -75,9 +81,13 @@ aria.fm/
 │       ├── lib/backend.ts    Typed wrappers over rpc
 │       ├── pages/            Library / Search / Album / Artist / Playlist / Station / Lyrics
 │       ├── lib/menus/        Per-entity context-menu builders
-│       └── components/       TrackRow, NowPlayingBar, ContextMenu, Sidebar, …
-└── electron/           # Electron shell — spawns aria-server, BrowserWindow,
-                        # window-control IPC, electron-builder packaging
+│       └── components/       TrackRow, NowPlayingBar, QueuePanel, CommandPalette,
+│                             PreferencesModal, WhatsNew, ContextMenu, Sidebar, …
+├── electron/           # Electron shell — spawns + supervises aria-server,
+│                       # BrowserWindow, window-control IPC, electron-builder
+├── packaging/          # AUR PKGBUILD · RPM spec (COPR) · Flatpak manifest
+├── docs/releases/      # Per-tag release notes; front-matter feeds What's New
+└── Taskfile.yml        # `task dev | build | test | lint` (go-task)
 ```
 
 ### Why a Rust FFI shim?
@@ -115,9 +125,9 @@ The active-device gate (`app.localActive`) decides which path a given action tak
 | Audio        | librespot 0.8, oto/v3, purego (cgo-free FFI)                      |
 | Core         | Go 1.26, Iris HTTP/WS server (`cmd/aria-server`)                  |
 | Shell        | Electron (Chromium), electron-builder                             |
-| Frontend     | React 19, TypeScript (tsgo / TS 7), Tailwind 4, Vite 8, Bun       |
+| Frontend     | React 19, TypeScript (tsgo / TS 7), Tailwind 4, Vite 8, Bun; react-virtuoso, cmdk, ogl |
 | System bus   | godbus/dbus/v5 (MPRIS — Linux)                                    |
-| Build        | `electron npm start` for dev, `scripts/package-electron.sh` for release; the frontend is `go:embed`'d into the sidecar and the librespot-ffi cdylib is fetched prebuilt from [its own repo](https://gitlab.com/cmdly/librespot-ffi) |
+| Build        | [go-task](https://taskfile.dev) — `task dev` for dev, `task build` for a production sidecar, `scripts/package-electron.sh` for release; the frontend is `go:embed`'d into the sidecar and the librespot-ffi cdylib is fetched prebuilt from [its own repo](https://gitlab.com/cmdly/librespot-ffi) |
 
 ## Install
 
@@ -130,10 +140,24 @@ in-app updater stays out of the way on managed installs):
 yay -S aria-fm-bin      # or paru -S aria-fm-bin
 ```
 
+**Fedora** — a [COPR](https://copr.fedorainfracloud.org/coprs/cmdly/aria-fm)
+repacks the same release tarball (Fedora 43 / 44 / rawhide, x86_64 + aarch64);
+dnf handles updates:
+
+```bash
+dnf copr enable cmdly/aria-fm
+dnf install aria-fm
+```
+
 **Other Linux** — grab the latest build from the
 [releases page](https://gitlab.com/cmdly/aria.fm/-/releases): either the
-self-contained `.AppImage`, or the tarball (the Electron app dir with the
-`aria-server` sidecar bundled under `resources/`).
+self-contained `.AppImage` (self-updates in place), or the tarball (the
+Electron app dir with the `aria-server` sidecar bundled under `resources/`).
+Both ship for x86_64 and aarch64 (`aria.fm-<ver>-arm64.AppImage`,
+`aria-fm-v<ver>-linux-aarch64.tar.gz`); each release also carries
+version-less `latest` alias links. A Flatpak manifest
+(`packaging/flatpak/fm.aria.Client.yml`) builds from the same tarball but is
+not on Flathub yet.
 
 ```bash
 # AppImage
@@ -162,37 +186,50 @@ it — go to System Settings → Privacy & Security and choose "Open Anyway"
 
 Premium Spotify account required (librespot's playback path needs it).
 
+Tasks live in `Taskfile.yml` and need [go-task](https://taskfile.dev);
+`docs/development-guide.md` has the longer version.
+
 ```bash
-# librespot-ffi cdylib — fetched prebuilt (pinned in librespot-ffi.version)
-# from gitlab.com/cmdly/librespot-ffi. The build/test tasks do this for you;
-# run it standalone for a bare `go build`:
-scripts/fetch-librespot-ffi.sh
+# One-time: frontend deps + Electron shell deps
+task frontend:install                  # bun install (frontend/)
+(cd electron && npm install)
 
-# Frontend deps
-cd frontend && bun install && cd ..
+# Dev — build the frontend, stage the pinned librespot-ffi cdylib, build a
+# dev aria-server, then launch the Electron shell, which spawns aria-server
+# as a sidecar and loads the server-hosted UI.
+task dev
 
-# Dev — build the frontend + server, then launch the Electron shell, which
-# spawns aria-server as a sidecar and loads the server-hosted UI.
-(cd frontend && bun run build)
-go build -o build/bin/aria-server ./cmd/aria-server
-cd electron && npm install && npm start
+# Tests / lint
+task test                              # stages the cdylib, then go test ./...
+task lint                              # golangci-lint run ./...
+task frontend:lint
 
-# Release build — production sidecar (cdylib + frontend embedded) packaged
-# into an Electron app via electron-builder → AppImage + tarball.
+# Production sidecar for the current OS (-tags production: frontend +
+# cdylib embedded). linux:build / darwin:build / windows:build pick a target.
+task build
+
+# Release — production sidecar packaged into an Electron app via
+# electron-builder → AppImage + tarball (linux), dmg (mac), NSIS (win).
 scripts/package-electron.sh            # linux (default); also: mac | win
+
+# Stage the cdylib on its own (pinned in librespot-ffi.version, fetched
+# prebuilt from gitlab.com/cmdly/librespot-ffi) — needed before a bare
+# `go build`; the dev/build/test tasks do it for you.
+task librespot:stage                   # scripts/fetch-librespot-ffi.sh
 ```
 
 A dev `go build` of `aria-server` serves `frontend/dist` from disk (rebuild
 the frontend and restart to pick up changes). A `-tags production` build
 instead `go:embed`s the frontend into the binary, so a release sidecar is a
 single self-contained file; the librespot cdylib is likewise embedded and
-extracted to the cache dir + dlopen'd at launch (an optional dev-tree copy is
-preferred when present, for local FFI iteration).
+extracted to the cache dir + dlopen'd at launch. The loader takes only that
+embedded copy or an explicit `ARIA_LIBRESPOT_FFI=/path/to/lib` override — it
+never walks the filesystem for a sibling dev build (since 0.5.6).
 
 The cdylib itself lives in its own repo,
 [gitlab.com/cmdly/librespot-ffi](https://gitlab.com/cmdly/librespot-ffi),
-which builds it once per release and publishes `liblibrespot_ffi.so` and
-`librespot_ffi.dll`; aria.fm fetches the version pinned in
+which builds it once per release and publishes the linux `.so` (x86_64 +
+aarch64), the darwin `.dylib` (arm64 + x86_64) and the windows `.dll`; aria.fm fetches the version pinned in
 `librespot-ffi.version` rather than recompiling the Rust crate in every
 build/pipeline. To iterate on the FFI locally, point the fetch at a local
 build: `LIBRESPOT_FFI_LIB=/path/to/artifact scripts/fetch-librespot-ffi.sh
@@ -240,8 +277,11 @@ The feature baseline:
 - Synced lyrics overlay with auto-scroll
 - Artist pages show monthly-listener counts (Pathfinder via the librespot client-token)
 - Linux MPRIS integration (media keys, lockscreen, KDE/GNOME volume); macOS Now Playing widget + media keys (MPNowPlayingInfoCenter / MPRemoteCommandCenter)
-- Offline cache with configurable cap; Preferences with Account + About (Windows self-updates by fetching and launching the release installer; package-manager installs update through pacman/etc; AppImage self-update is still deferred)
-- Session bring-up + auto-reconnect, with silent retry on transient Spotify 5xx
+- Offline cache with configurable cap; Preferences with Account + About (Windows self-updates by fetching and launching the release installer; package-manager installs update through pacman / dnf; AppImage installs swap the `$APPIMAGE` file in place — since 0.6.7)
+- 10-band equalizer under Settings ▸ Playback with nine presets — local-only, and headroom-trimmed so boosted curves can't clip
+- Queue panel; a What's New summary shown once after each update and always reachable from Settings
+- Responsive shell: the sidebar collapses to an icon rail or slides off-canvas below 520px, search moves to the top bar at those widths, and the narrow player keeps every control behind a `⋯` sheet; sign-out asks first
+- Session bring-up + auto-reconnect, with silent retry on transient Spotify 5xx; the Electron shell supervises the sidecar — restarts it if it dies, keeps the renderer's scroll / tab / filter state across the restart, and captures its logs
 
 **Since v0.1.0:**
 
@@ -267,10 +307,21 @@ The feature baseline:
 - **0.6.1** — library-search fix: fold precomposed Latin letters so an accented title matches an unaccented query and vice-versa
 - **0.6.2** — hotkey-hint fix (ignore the Super modifier while a hint-hold is active) plus a first pass of perf quick wins
 - **0.6.3** — wire the album-card context menu on the artist page (right-clicking those cards did nothing before)
-- **0.6.5** — Flatpak and RPM packaging plus Linux aarch64 releases. The flatpak (`fm.aria.Client`) runs Chromium's sandbox through zypak rather than a setuid `chrome-sandbox`, and needs `--talk-name=org.freedesktop.secrets` (keyring), `--share=network` (the OAuth callback binds `127.0.0.1:8888` while the browser opens on the host) and `--socket=pulseaudio` (the sidecar speaks ALSA and resolves through the runtime's pulse plugin). The RPM repacks the release tarball for COPR, with stripping disabled — stripped Electron binaries do not start — and rpm's ELF scanner excluded from `/opt/aria.fm` so the bundled `libEGL`/`libffmpeg`/`libvulkan` are neither advertised as system libraries nor demanded as dependencies. `build:linux-arm64` cross-builds the aarch64 tarball and AppImage on the x86 runner, since the cgo-free sidecar needs only `GOOS`/`GOARCH`. Also fixes a startup failure on any session without an OS keyring (minimal WM, container, or a flatpak without the secrets permission), where a non-"not found" keyring error killed the sidecar before it bound its port
 - **0.6.4** — radio + macOS Now Playing: Start radio / Go to radio on any track, album, artist, or playlist. Stations resolve through Spotify's autoplay engine via a new `lrs_get_autoplay_context` in librespot-ffi 0.1.3 — a station's tracks are generated on demand rather than stored as a playlist, so the typed autoplay call is the only way to reach them — then play endlessly, topping the queue up as it drains with cross-page de-duplication. Go to radio opens the station as a browse page seeded with the entity's artwork; the Play button follows the order shown; viewing the station that's playing shows its live queue with the current track highlighted, and a now-playing RADIO badge links back to it. A track with no station of its own falls back to its primary artist's radio. macOS also gains a real Now Playing widget and media-key controls (`MPNowPlayingInfoCenter` / `MPRemoteCommandCenter`), a BackBar that stays clickable inside the titlebar drag strip, and a re-encoded app icon that renders above 128px
+- **0.6.5** — Flatpak and RPM packaging plus Linux aarch64 releases. The flatpak (`fm.aria.Client`) runs Chromium's sandbox through zypak rather than a setuid `chrome-sandbox`, and needs `--talk-name=org.freedesktop.secrets` (keyring), `--share=network` (the OAuth callback binds `127.0.0.1:8888` while the browser opens on the host) and `--socket=pulseaudio` (the sidecar speaks ALSA and resolves through the runtime's pulse plugin). The RPM repacks the release tarball for COPR, with stripping disabled — stripped Electron binaries do not start — and rpm's ELF scanner excluded from `/opt/aria.fm` so the bundled `libEGL`/`libffmpeg`/`libvulkan` are neither advertised as system libraries nor demanded as dependencies. `build:linux-arm64` cross-builds the aarch64 tarball and AppImage on the x86 runner, since the cgo-free sidecar needs only `GOOS`/`GOARCH`. Also fixes a startup failure on any session without an OS keyring (minimal WM, container, or a flatpak without the secrets permission), where a non-"not found" keyring error killed the sidecar before it bound its port
+- **0.6.6** — radio pages are cached and stable (`GetStation` resolves a 100-track snapshot once per seed and serves it from memory, so revisiting is a map hit and the playing track stays highlighted where it sits); a What's New modal on first launch after an update, fed by YAML front-matter in `docs/releases/<tag>.md` embedded at build time; librespot session reconnects after Spotify stopped accepting third-party OAuth tokens on login5 (the AP-bound credential is re-exchanged); AUR builds for aarch64 and a Fedora COPR (`cmdly/aria-fm`) with a dual-arch SRPM
+- **0.6.7** — 10-band parametric equalizer (RBJ peaking-biquad cascade on the local s16le write path, nine presets, Settings ▸ Playback); the Electron shell restarts a dead `aria-server` in about a second instead of leaving a window where every call fails with "Failed to fetch", and captures the sidecar's stdout/stderr so crashes are diagnosable; the sidecar's stdin watchdog no longer exits on a transient pipe error; AppImage self-update works (`pickAsset` never matched the GOARCH-named AppImage assets); `scripts/publish-copr.sh` makes COPR publishing one command; the darwin cdylib fetch no longer dies on a SIGPIPE'd `head`
+- **0.7.0** — the interface fits any window size: a three-state sidebar (labelled / 56px icon rail / off-canvas below a new `xs` 520px breakpoint, with collapse as a persisted preference), a single-row player bar with the seek hairline on its top edge, top-bar search on phone widths, a `⋯` sheet that relocates rather than removes controls in the narrow player, tighter rows and detail pages that stop assuming a desktop; right-click context menus on command-palette rows; toasts about things that happened while you were away wait until you're back; sign-out confirms first; a sidecar restart keeps scroll position / tab / filter instead of reloading; equalizer presets are headroom-trimmed so they can't clip; player 404s during a dealer reconnect retry instead of reporting "doesn't seem to exist on Spotify"; backend errors carry a structured status; hero text stays legible over light cover art; `scripts/netcut.sh` simulates a Spotify outage for testing
 
-Deferred to post-v0: AppImage self-update (release-asset match + `$APPIMAGE` swap), macOS signing/notarization, Windows SMTC now-playing, show / episode detail pages.
+Deferred to post-v0: macOS signing/notarization, Windows SMTC now-playing, show / episode detail pages.
+
+## Docs
+
+- [`docs/development-guide.md`](docs/development-guide.md) — setup, build / run / test, the smoke binaries under `cmd/`
+- [`docs/architecture.md`](docs/architecture.md) — component map, key flows, concurrency model
+- [`docs/releases/`](docs/releases/) — per-tag release notes; the source of each GitLab release description and of the in-app What's New
+- [`packaging/README.md`](packaging/README.md) — AUR / RPM + COPR / Flatpak invariants and gotchas
+- [`electron/README.md`](electron/README.md) — the shell, sidecar lifecycle, environment variables
 
 ## Privacy
 
@@ -283,8 +334,9 @@ Release binaries carry no OS-level code signature (no Authenticode/notarization)
 so verify downloads come from the
 [releases page](https://gitlab.com/cmdly/aria.fm/-/releases). In-app
 self-updates are verified before launch against a
-[minisign](https://jedisct1.github.io/minisign/) key embedded in the app; the
-signing key is held offline by the maintainer and never enters CI.
+[minisign](https://jedisct1.github.io/minisign/) key embedded in the app
+(published as [`aria-fm-release.pub`](aria-fm-release.pub)); the signing key
+is held offline by the maintainer and never enters CI.
 
 ## License
 
