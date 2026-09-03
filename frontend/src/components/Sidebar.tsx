@@ -1,5 +1,15 @@
-import { Library, ListMusic, LogIn, LogOut, Search, Settings } from "lucide-react";
+import {
+  Library,
+  ListMusic,
+  LogIn,
+  LogOut,
+  Search,
+  PanelLeft,
+  Settings,
+  X,
+} from "lucide-react";
 import { KeyCaps } from "./KeyCaps";
+import { Monogram } from "./Monogram";
 import type { CacheStats, PrimaryRouteKind, SessionLifecycle } from "../types/ui";
 
 interface Props {
@@ -25,6 +35,16 @@ interface Props {
   // width from it. The docked instance leaves this off and adapts by CSS:
   // 224px at md+, a 56px icon rail down to xs, hidden below that.
   full?: boolean;
+  // Present only for the drawer instance: renders an explicit close button.
+  // Tapping the scrim also closes it, but a scrim is an invisible
+  // affordance — the way out should be visible (aria.fm-b0a4).
+  onClose?: () => void;
+  // Whether the docked sidebar is showing as a 56px rail right now. App
+  // resolves this from the three-state preference plus the viewport, so the
+  // component never has to reason about breakpoints — which is what let the
+  // collapse control be dead below md (aria.fm-b0a4).
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
 export function Sidebar({
@@ -42,46 +62,125 @@ export function Sidebar({
   onSignOut,
   onOpenPreferences,
   full = false,
+  onClose,
+  collapsed = false,
+  onToggleCollapsed,
 }: Props) {
-  // Rail-vs-full is expressed in CSS, not state: the docked sidebar has to
-  // cross 768px mid-resize without remounting and losing anything.
-  const onlyFull = full ? "" : "hidden md:block";
-  const onlyFullFlex = full ? "" : "hidden md:flex";
+  // Three layouts, one component (aria.fm-b0a4):
+  //
+  //   drawer   (full)  — floats over the page below xs; always labelled.
+  //   expanded         — 224px, labels + hotkey hints.
+  //   rail             — 56px, icons only. Entered two ways: the viewport
+  //                      dropping under md, or the user collapsing it.
+  //
+  // Everything that belongs only to the labelled layouts goes through one of
+  // the helpers below, so a new element can't quietly appear in a 56px
+  // column the way the hotkey caps did.
+  // compact is the rail presentation. One boolean now instead of a
+  // breakpoint pair per element: the viewport question is answered upstream,
+  // so these say what they mean and can't disagree with each other the way
+  // the hotkey caps did (they resolved to md:contents and appeared inside a
+  // 56px column).
+  const compact = !full && collapsed;
+  const wide = compact ? "hidden" : "block";
+  const wideFlex = compact ? "hidden" : "flex";
+  const labelCls = compact ? "hidden" : "inline";
+  const capsCls = compact ? "hidden" : "contents";
+
   return (
     <aside
       className={`${
-        full ? "flex w-56" : "hidden xs:flex w-14 md:w-56"
+        full
+          ? "flex h-full w-56"
+          : `hidden xs:flex ${compact ? "w-14" : "w-56"}`
       } flex-shrink-0 bg-card border-r border-border flex-col`}
     >
-      {/* pt bump under [data-aria-shell=darwin]: the macOS shell's inset
-          traffic lights sit directly above — give the wordmark headroom
-          (aria.fm-air). The attribute is stamped by electron/preload.js on
-          darwin only, so linux/windows/browser keep py-4. */}
+      {/* Brand band. h-10 with a bottom border is BackBar's exact geometry,
+          so the brand, the collapse control and Back all sit on one line and
+          share one rule across the whole window. Everything the header used
+          to stack below the wordmark (the version string) moved to the
+          footer's diagnostics, which is where a build number belongs anyway.
+
+          pt bump under [data-aria-shell=darwin]: the macOS shell's inset
+          traffic lights sit directly above (aria.fm-air). Mac loses the
+          BackBar alignment here, which is the traffic lights' fault, not
+          ours. */}
       <div
-        className={`${onlyFull} px-4 py-4 border-b border-border [[data-aria-shell=darwin]_&]:pt-10`}
+        className={`flex h-10 flex-shrink-0 items-center border-b border-border [[data-aria-shell=darwin]_&]:h-auto [[data-aria-shell=darwin]_&]:pt-10 [[data-aria-shell=darwin]_&]:pb-2 ${
+          compact ? "justify-center px-0" : "justify-between px-4"
+        }`}
       >
         {/* Wordmark is the ONE place Louis George Café is used (Standby
             identity, aria.fm-ahn); everything else is Creato via
-            --font-sans. Deliberately no ornament here — no ambient motion. */}
-        {/* text-2xl, not xl: LGC has a small x-height and reads a size
-            smaller than it is — 24px optically matches the old 20px SF. */}
-        <h1 className="font-wordmark text-2xl font-normal tracking-tight">
+            --font-sans. text-xl, not 2xl: it has to live inside a 40px band
+            now, and LGC's small x-height still reads a size larger. */}
+        <h1 className={`${wide} font-wordmark text-xl font-normal tracking-tight`}>
           aria<span className="text-primary">.fm</span>
         </h1>
-        <p className="text-[10px] tracking-widest text-muted-foreground/60 mt-0.5">
-          v{version.replace(/^v/i, "")}
-        </p>
+
+        {/* Rail brand: the mark IS the toggle. At 56px there is room for one
+            control, and stacking a logo above a button was the arrangement
+            that read as unfinished — so the monogram becomes the expand
+            glyph on hover/focus. Live at every width the rail appears at,
+            down to the drawer breakpoint. */}
+        {onToggleCollapsed && (
+          <button
+            onClick={onToggleCollapsed}
+            aria-label="Expand sidebar"
+            title="Expand sidebar"
+            aria-pressed
+            className={`group flex size-8 items-center justify-center rounded-md hover:bg-secondary/60 transition [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag] ${
+              compact ? "flex" : "hidden"
+            }`}
+          >
+            <Monogram
+              size={22}
+              className="text-foreground group-hover:hidden group-focus-visible:hidden"
+            />
+            <PanelLeft
+              size={16}
+              className="hidden text-foreground group-hover:block group-focus-visible:block"
+            />
+          </button>
+        )}
+
+        {/* Collapse, in the labelled layouts. shadcn/ui's SidebarTrigger
+            shape: ghost icon button, size-7, one PanelLeft glyph in both
+            states — swapping open/close icons makes one control read as
+            two. */}
+        {onToggleCollapsed && (
+          <button
+            onClick={onToggleCollapsed}
+            aria-label="Collapse sidebar"
+            title="Collapse sidebar"
+            aria-pressed={false}
+            className={`${wideFlex} size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary/60 hover:text-foreground transition [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]`}
+          >
+            <PanelLeft size={16} />
+          </button>
+        )}
+
+        {onClose && (
+          <button
+            onClick={onClose}
+            aria-label="Close navigation"
+            className="p-1 text-muted-foreground hover:text-foreground transition"
+          >
+            <X size={16} />
+          </button>
+        )}
       </div>
 
       <nav
         className={`flex-1 py-3 flex flex-col gap-0.5 ${
-          full ? "px-2" : "px-1.5 md:px-2"
+          compact ? "px-1.5" : "px-2"
         }`}
       >
         <NavButton
           icon={<Library size={16} />}
           label="Library"
-          full={full}
+          labelCls={labelCls}
+          capsCls={capsCls}
           active={primary === "library"}
           disabled={!signedIn}
           onClick={() => onNavigate("library")}
@@ -90,7 +189,8 @@ export function Sidebar({
         <NavButton
           icon={<Search size={16} />}
           label="Search"
-          full={full}
+          labelCls={labelCls}
+          capsCls={capsCls}
           active={primary === "search"}
           disabled={!signedIn}
           onClick={onOpenPalette}
@@ -101,7 +201,8 @@ export function Sidebar({
         <NavButton
           icon={<ListMusic size={16} />}
           label="Queue"
-          full={full}
+          labelCls={labelCls}
+          capsCls={capsCls}
           active={queueOpen}
           disabled={!signedIn}
           onClick={onToggleQueue}
@@ -111,11 +212,14 @@ export function Sidebar({
 
       <div
         className={`py-3 border-t border-border flex flex-col gap-2 ${
-          full ? "px-4" : "px-2 md:px-4"
+          compact ? "px-2" : "px-4"
         }`}
       >
+        {/* Diagnostics: auth, session, cache and now the build number. One
+            monospace block at the bottom, none of it load-bearing enough to
+            hold the top of the sidebar. */}
         <div
-          className={`${onlyFullFlex} items-center gap-2 text-[10px] uppercase tracking-widest text-muted-foreground/80 font-mono`}
+          className={`${wideFlex} items-center gap-2 text-[10px] uppercase tracking-widest text-muted-foreground/80 font-mono`}
         >
           <span>auth:{signedIn ? "ok" : "—"}</span>
           <span>·</span>
@@ -123,17 +227,20 @@ export function Sidebar({
         </div>
         {signedIn && cacheStats?.enabled ? (
           <div
-            className={`${onlyFull} text-[10px] uppercase tracking-widest text-muted-foreground/60 font-mono`}
+            className={`${wide} text-[10px] uppercase tracking-widest text-muted-foreground/60 font-mono`}
           >
             cache {formatBytes(cacheStats.used_bytes)} / {formatBytes(cacheStats.limit_bytes)}
           </div>
         ) : null}
+        <div
+          className={`${wide} text-[10px] tracking-widest text-muted-foreground/50 font-mono`}
+        >
+          v{version.replace(/^v/i, "")}
+        </div>
         {signedIn ? (
           <div
             className={`flex items-center ${
-              full
-                ? "justify-between"
-                : "flex-col gap-2 md:flex-row md:justify-between"
+              compact ? "flex-col gap-2" : "justify-between"
             }`}
           >
             <button
@@ -142,14 +249,14 @@ export function Sidebar({
               aria-label="Sign out"
               title="Sign out"
               className={`flex items-center gap-1.5 text-xs text-muted-foreground/80 hover:text-foreground/90 disabled:opacity-40 transition ${
-                full ? "" : "p-1 md:p-0"
+                compact ? "p-1" : ""
               }`}
             >
               <LogOut size={12} />
-              <span className={onlyFull}>sign out</span>
+              <span className={wide}>sign out</span>
             </button>
             <div className="flex items-center gap-2">
-              <span className={onlyFullFlex}>
+              <span className={capsCls}>
                 <KeyCaps keys={["mod", ","]} />
               </span>
               <button
@@ -168,11 +275,11 @@ export function Sidebar({
             disabled={busy}
             aria-label="Sign in"
             className={`flex items-center justify-center gap-2 py-2 text-sm bg-primary hover:bg-primary/90 disabled:opacity-40 rounded transition ${
-              full ? "px-3" : "px-1 md:px-3"
+              compact ? "px-1" : "px-3"
             }`}
           >
             <LogIn size={14} />
-            <span className={onlyFull}>Sign in</span>
+            <span className={wide}>Sign in</span>
           </button>
         )}
       </div>
@@ -215,7 +322,8 @@ function NavButton({
   disabled,
   onClick,
   trailing,
-  full,
+  labelCls,
+  capsCls,
 }: {
   icon: React.ReactNode;
   label: string;
@@ -223,19 +331,24 @@ function NavButton({
   disabled?: boolean;
   onClick: () => void;
   trailing?: React.ReactNode;
-  // false = the docked sidebar, which drops to an icon rail below md. The
-  // label still reaches the a11y tree via aria-label, so the rail's buttons
-  // aren't anonymous glyphs.
-  full?: boolean;
+  // Visibility classes for the label: "" when it always shows, a
+  // hidden/md:inline pair when the viewport decides, plain "hidden" when the
+  // user has collapsed the sidebar. The label still reaches the a11y tree
+  // via aria-label, so a rail button is never an anonymous glyph
+  // (aria.fm-b0a4).
+  labelCls: string;
+  // Hotkey caps get their own visibility, not the label's: the rail hides
+  // them outright rather than at a breakpoint (aria.fm-b0a4).
+  capsCls: string;
 }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
       aria-label={label}
-      title={full ? undefined : label}
+      title={labelCls === "hidden" ? label : undefined}
       className={`flex items-center gap-2.5 py-1.5 rounded text-sm transition disabled:opacity-30 disabled:cursor-not-allowed ${
-        full ? "px-3" : "justify-center px-2 md:justify-start md:px-3"
+        labelCls === "hidden" ? "justify-center px-2" : "px-3"
       } ${
         active
           ? "bg-secondary text-foreground"
@@ -243,9 +356,9 @@ function NavButton({
       }`}
     >
       {icon}
-      <span className={full ? "" : "hidden md:inline"}>{label}</span>
+      <span className={labelCls}>{label}</span>
       {trailing && (
-        <span className={full ? "contents" : "hidden md:contents"}>
+        <span className={capsCls}>
           {trailing}
         </span>
       )}

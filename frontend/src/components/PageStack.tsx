@@ -46,6 +46,23 @@ interface Props {
   renderRoute: (route: Route) => React.ReactNode;
 }
 
+// useMediaQuery answers a media query reactively — the generalisation of
+// usePrefersReducedMotion below, used for the sidebar's md threshold
+// (aria.fm-b0a4). Lives here because this is where the pattern already was.
+export function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(
+    () => typeof window !== "undefined" && !!window.matchMedia?.(query).matches,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const onChange = () => setMatches(mq.matches);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
+
 export function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState(
     () =>
