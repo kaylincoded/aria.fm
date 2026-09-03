@@ -89,6 +89,35 @@ function decideRespawn(state) {
   };
 }
 
+/**
+ * Whether the window must be navigated back to the app after a recovery.
+ *
+ * Normally not (aria.fm-ry1t): the renderer's document outlives the sidecar.
+ * Only its event socket dropped, and lib/wsEvents reconnects that on its own,
+ * so scroll position, the active tab and every loaded page survive. The shell
+ * used to park the window on a local interstitial and reload the UI once the
+ * respawn succeeded; the reload threw all of that away for nothing — the
+ * playback state it was "unavoidable" for lived in the sidecar either way.
+ *
+ * The exception is a window no longer showing our page: Chromium's own error
+ * page (chrome-error://) after a navigation hit the dead port, about:blank,
+ * or nothing loaded at all. Nothing in there will reconnect, so that is the
+ * one case that still needs a loadURL. Matched on origin, not prefix, so a
+ * deep link under our origin passes and a look-alike origin does not.
+ *
+ * @param {string | null | undefined} currentURL webContents.getURL()
+ * @param {string} origin                         the sidecar's origin
+ * @returns {boolean}
+ */
+function rendererNeedsReload(currentURL, origin) {
+  if (!currentURL) return true;
+  try {
+    return new URL(currentURL).origin !== origin;
+  } catch {
+    return true; // unparseable — whatever it is, it is not our page
+  }
+}
+
 module.exports = {
   BACKOFF_BASE_MS,
   BACKOFF_MAX_MS,
@@ -97,4 +126,5 @@ module.exports = {
   backoffMs,
   decideRespawn,
   isFreshEpisode,
+  rendererNeedsReload,
 };

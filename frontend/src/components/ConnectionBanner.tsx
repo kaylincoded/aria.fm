@@ -6,6 +6,12 @@ interface Props {
   session: SessionStatePayload | null;
   onRetry: () => void;
   busy?: boolean;
+  // A different axis from `session` (aria.fm-ry1t). The session is the
+  // librespot<->Spotify link, reported BY the backend process; this is
+  // whether that process is reachable at all, read off the event socket
+  // dropping. Either can be unhealthy while the other is fine — a live
+  // session inside a process that then dies, or a healthy process whose
+  // Spotify link is retrying. They share this strip, not their state.
 }
 
 // ConnectionBanner shows a slim strip at the top of the main pane when the
@@ -15,6 +21,7 @@ interface Props {
 //   connecting   — initial bring-up (only shown if it lingers past the
 //                  fast-path budget; tuned so a clean cold start never
 //                  flashes the spinner).
+// plus one that isn't a session state at all:
 //
 // idle/connected render nothing.
 //
@@ -22,7 +29,11 @@ interface Props {
 // (FFI bring-up + token fetch + session:state propagation). Set the
 // reveal floor above that so the typical path stays silent; genuinely
 // slow connects still surface after the threshold.
-export function ConnectionBanner({ session, onRetry, busy }: Props) {
+export function ConnectionBanner({
+  session,
+  onRetry,
+  busy,
+}: Props) {
   const showConnecting = useDelayedFlag(
     session?.state === "connecting",
     3000,
@@ -36,6 +47,8 @@ export function ConnectionBanner({ session, onRetry, busy }: Props) {
     4000,
   );
 
+  // Backend down wins over every session state: the last session report
+  // came from a process that no longer exists, so it describes nothing.
   if (!session) return null;
 
   if (session.state === "reconnecting" && showReconnecting) {

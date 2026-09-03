@@ -25,6 +25,41 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let backoffMs = 500; // grows on each failed attempt, reset on open.
 const MAX_BACKOFF_MS = 15_000;
 
+// Link status, the one thing this transport knows that no event topic
+// carries: whether the process on the other end is reachable at all. The
+// socket is served by the sidecar itself, so when that process dies the
+// socket drops with it — the renderer can tell the backend is gone without
+// any help from the shell (aria.fm-ry1t).
+//
+//   connecting  first attempt in flight; the app has never had a link yet
+//   open        live
+//   closed      had a link (or tried for one) and lost it; a reconnect is
+//               scheduled with the backoff above
+//
+// Consumers subscribe via onLinkStatus and read via linkStatus — the same
+// shape useSyncExternalStore wants, so React can track it with no glue.
+export type LinkStatus = "connecting" | "open" | "closed";
+
+let status: LinkStatus = "connecting";
+const statusListeners = new Set<(s: LinkStatus) => void>();
+
+function setStatus(next: LinkStatus): void {
+  if (status === next) return;
+  status = next;
+  for (const cb of [...statusListeners]) cb(next);
+}
+
+export function linkStatus(): LinkStatus {
+  return status;
+}
+
+export function onLinkStatus(cb: (s: LinkStatus) => void): () => void {
+  statusListeners.add(cb);
+  return () => {
+    statusListeners.delete(cb);
+  };
+}
+
 function wsURL(): string {
   if (BASE) {
     // Explicit origin (http(s)://host) -> ws(s)://host/ws.
@@ -50,6 +85,7 @@ function connect(): void {
 
   ws.onopen = () => {
     backoffMs = 500;
+    setStatus("open");
   };
 
   ws.onmessage = (ev) => {
@@ -66,6 +102,9 @@ function connect(): void {
 
   ws.onclose = () => {
     if (socket === ws) socket = null;
+    // Flip status before scheduling so a subscriber that reacts by RPC-ing
+    // (or by refusing to) sees the link as down from the first tick.
+    setStatus("closed");
     scheduleReconnect();
   };
 

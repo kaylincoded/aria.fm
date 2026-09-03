@@ -11,6 +11,7 @@ const {
   backoffMs,
   decideRespawn,
   isFreshEpisode,
+  rendererNeedsReload,
 } = require('./sidecar-supervisor');
 
 test('backoff doubles from the base and saturates at the cap', () => {
@@ -58,4 +59,29 @@ test('an episode is fresh only after the sidecar proved it could stay up', () =>
   assert.equal(isFreshEpisode(HEALTHY_UPTIME_MS + 1), true);
   assert.equal(isFreshEpisode(HEALTHY_UPTIME_MS - 1), false);
   assert.equal(isFreshEpisode(0), false);
+});
+
+// aria.fm-ry1t: recovery leaves a renderer that is still on our page alone —
+// its own socket reconnects, and a reload would destroy its view state.
+const ORIGIN = 'http://127.0.0.1:34115';
+
+test('a window still on the app page is not reloaded after recovery', () => {
+  assert.equal(rendererNeedsReload(`${ORIGIN}/`, ORIGIN), false);
+  assert.equal(rendererNeedsReload(ORIGIN, ORIGIN), false);
+  assert.equal(rendererNeedsReload(`${ORIGIN}/some/deep/link?x=1#y`, ORIGIN), false);
+});
+
+test('a window that has left the app page is reloaded', () => {
+  assert.equal(rendererNeedsReload('chrome-error://chromewebdata/', ORIGIN), true);
+  assert.equal(rendererNeedsReload('about:blank', ORIGIN), true);
+  assert.equal(rendererNeedsReload('', ORIGIN), true);
+  assert.equal(rendererNeedsReload(null, ORIGIN), true);
+  assert.equal(rendererNeedsReload(undefined, ORIGIN), true);
+  assert.equal(rendererNeedsReload('not a url', ORIGIN), true);
+});
+
+test('origin match is exact, not a prefix', () => {
+  assert.equal(rendererNeedsReload('http://127.0.0.1:341150/', ORIGIN), true);
+  assert.equal(rendererNeedsReload('http://127.0.0.1:34115.evil/', ORIGIN), true);
+  assert.equal(rendererNeedsReload('https://127.0.0.1:34115/', ORIGIN), true);
 });

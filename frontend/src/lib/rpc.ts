@@ -6,6 +6,8 @@
 // BASE is the server origin. It defaults to "" so the bundle is same-origin
 // when served by the Go server itself; override with VITE_ARIA_API_BASE during
 // local dev (e.g. pointing the Vite dev server at a separate Go process).
+import { linkStatus } from "./wsEvents";
+
 const BASE = (import.meta.env.VITE_ARIA_API_BASE as string | undefined) ?? "";
 
 // Go handlers report failures as { error: string } with a non-2xx status,
@@ -26,13 +28,28 @@ export interface RpcErrorCause {
 }
 
 export async function rpc<T>(method: string, args?: unknown): Promise<T> {
-  const res = await fetch(`${BASE}/api/${method}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    // Send an explicit JSON body even when there are no args, so the server
-    // always parses a valid document rather than an empty stream.
-    body: JSON.stringify(args ?? null),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      // Send an explicit JSON body even when there are no args, so the server
+      // always parses a valid document rather than an empty stream.
+      body: JSON.stringify(args ?? null),
+    });
+  } catch (e) {
+    // fetch rejects with a bare TypeError ("Failed to fetch") when nothing
+    // answers on the port. While the event socket is down that has one known
+    // cause — the backend process is gone (aria.fm-ry1t) — so name it rather
+    // than let the transport's wording reach a toast. A network failure with
+    // the socket up is something else and keeps its own message.
+    if (linkStatus() === "closed") {
+      throw new Error("The aria.fm background service isn't running right now.", {
+        cause: e,
+      });
+    }
+    throw e;
+  }
 
   if (!res.ok) {
     let message = `${method} failed: ${res.status} ${res.statusText}`;

@@ -52,7 +52,7 @@ const {
   pidsFromNetstat,
 } = require('./sidecar-reclaim');
 const { openSidecarLog } = require('./sidecar-log');
-const { decideRespawn, isFreshEpisode } = require('./sidecar-supervisor');
+const { decideRespawn, isFreshEpisode, rendererNeedsReload } = require('./sidecar-supervisor');
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -210,7 +210,11 @@ function startServer() {
     // A death during startup is the startup path's to handle; we only take over
     // once a window is up and the app looked healthy to the user.
     if (!superviseEnabled) return;
-    showReconnecting();
+    // The window is left exactly where it is (aria.fm-ry1t): the renderer's
+    // event socket was served by the process that just died, so it has
+    // already seen the drop and is showing its own down-state. Navigating it
+    // anywhere would destroy scroll position, the active tab and every
+    // loaded page for no gain.
     void superviseRespawn(uptimeMs);
   });
 
@@ -298,14 +302,18 @@ function captureSidecarOutput(child) {
 }
 
 /**
- * Restart the sidecar after an unexpected exit, re-run the health gate, and put
- * the renderer back on a live backend.
+ * Restart the sidecar after an unexpected exit and re-run the health gate.
  *
- * The window loads its page FROM the sidecar (loadURL(SERVER_ORIGIN)), so the
- * renderer's document, WebSocket and cached playback state all belonged to the
- * process that just died — and the server's playback state died with it. A
- * reload is both the simplest and the only consistent recovery; there is no
- * partial state worth preserving.
+ * The renderer is not touched (aria.fm-ry1t). Its document was served by the
+ * dead sidecar, but a document does not need its server once loaded: the
+ * only live link was the event WebSocket, which dropped with the process and
+ * which lib/wsEvents reconnects on its own once a successor answers. The
+ * renderer drives its own down-state off that socket, freezes the transport,
+ * and re-syncs on reconnect — while scroll position, the active tab, loaded
+ * library pages and filter text stay exactly as they were. The playback
+ * state that an earlier version of this comment called reason enough to
+ * reload lived in the sidecar either way; the renderer keeps the last
+ * snapshot as a parked "press play to restart" bar rather than losing it.
  *
  * @param {number} lastUptimeMs how long the sidecar that just died had been up
  */
@@ -340,13 +348,22 @@ async function superviseRespawn(lastUptimeMs) {
       if (!startServer()) continue; // spawn failed; back off and retry
 
       if (await waitForServer()) {
-        console.log('[aria-shell] Sidecar healthy again; reloading the UI.');
+        console.log('[aria-shell] Sidecar healthy again.');
         sidecarLog?.note(`sidecar recovered after ${respawnAttempt} attempt(s)`);
-        // Navigate (not reload — the window is on the local reconnecting page).
-        // The aria.fm-9d8 guard is satisfied by construction here: we spawned
-        // this sidecar ourselves moments ago and it answered our health probe, so
-        // the responder on the port is provably ours.
-        if (mainWindow && !mainWindow.isDestroyed()) {
+        // Normally nothing more to do: the renderer reconnects by itself (see
+        // the doc comment above). The one exception is a window that is no
+        // longer on our page at all — Chromium's own error page after a
+        // navigation that hit the dead port, say — where nothing is left to
+        // reconnect. Only then navigate back. The aria.fm-9d8 guard is
+        // satisfied by construction here: we spawned this sidecar ourselves
+        // moments ago and it answered our health probe, so the responder on
+        // the port is provably ours.
+        if (
+          mainWindow &&
+          !mainWindow.isDestroyed() &&
+          rendererNeedsReload(mainWindow.webContents.getURL(), SERVER_ORIGIN)
+        ) {
+          console.log('[aria-shell] Window had left the app page; loading it again.');
           // A rejection here is a superseded navigation (ERR_ABORTED), e.g. the
           // user quit mid-load — not something to crash the main process over.
           void mainWindow.loadURL(SERVER_ORIGIN).catch((err) => {
@@ -364,24 +381,6 @@ async function superviseRespawn(lastUptimeMs) {
   } finally {
     respawning = false;
   }
-}
-
-/**
- * Park the window on a local "reconnecting" page for the duration of a respawn.
- *
- * The renderer cannot detect this itself in any useful way: its document came
- * from the dead sidecar, so it just keeps painting the last state it was given —
- * a transport frozen mid-track over a library that no longer loads. Swapping to
- * a file:// page we ship means the window stops lying, and it costs nothing on
- * recovery because the reload was unavoidable anyway (the server's playback state
- * died with it).
- */
-function showReconnecting() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  void mainWindow.loadFile(path.join(__dirname, 'reconnecting.html')).catch((err) => {
-    // Losing the interstitial is cosmetic; the respawn behind it is what matters.
-    console.warn(`[aria-shell] Could not show the reconnecting page: ${err.message}`);
-  });
 }
 
 /**
