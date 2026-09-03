@@ -1,51 +1,56 @@
 # aria.fm — Documentation Index
 
-**Generated:** 2026-05-26 · **Scan level:** exhaustive
+**Updated:** 2026-09-03 (against v0.7.0). First generated 2026-05-26 by a BMAD
+document-project pass, in the Wails era; the Wails-specific content has been
+rewritten, and `performance-analysis.md` is kept as a dated snapshot.
 
 > Primary entry point for AI-assisted development. Start here.
 
-## Project Overview
+## Project overview
 
-- **Type:** Monolith, multi-language (Go + Rust + React/TS), single repo
+- **Type:** Monolith, multi-language (Go + React/TS, plus a prebuilt Rust cdylib), single repo
 - **Primary language:** Go 1.26
-- **Architecture:** Wails v3 desktop app — Go service layer ↔ React WebView, with a runtime-loaded Rust (librespot) playback engine via purego/dlopen
+- **Architecture:** Electron (Chromium) shell that spawns and supervises a Go sidecar (`aria-server`: Iris HTTP/WS on `127.0.0.1:34115`). The sidecar hosts the `app.App` service, serves the React UI, and runs librespot in-process through a purego-loaded Rust cdylib (no cgo anywhere).
 - **What it is:** A native Spotify desktop client whose transport commands skip the Web API (FFI-first), so play/pause/seek land in tens of milliseconds
 
 ## Quick reference
 
 | | |
 |---|---|
-| **Entry point** | `main.go` → `app/app.go` (Wails service layer) |
-| **Frontend root** | `frontend/src/App.tsx` |
-| **Playback engine** | `librespot-ffi/` (Rust cdylib, librespot 0.8) |
+| **Entry point** | `cmd/aria-server/main.go` → `app/app.go` (the service; every exported method is `POST /api/<Method>`) |
+| **Shell** | `electron/main.js` (sidecar spawn, `/health` gate, shell-guard, supervisor, log capture) |
+| **Frontend root** | `frontend/src/App.tsx`; transport in `lib/rpc.ts` + `lib/wsEvents.ts`, typed wrappers in `lib/backend.ts` |
+| **Playback engine** | [gitlab.com/cmdly/librespot-ffi](https://gitlab.com/cmdly/librespot-ffi) (Rust cdylib, librespot 0.8), pinned in `librespot-ffi.version`, fetched prebuilt and `go:embed`'d |
 | **Shared DTOs** | `pkg/types/spotify.go` ↔ `frontend/src/types/spotify.ts` (hand-mirrored) |
-| **Build** | `task build` · **Dev:** `task dev` · **Test:** `task test` |
+| **Build** | `task build` · **Dev:** `task dev` · **Test:** `task test` · **Lint:** `task lint` |
 
-## Generated documentation
+## Documentation
 
 - [Project Overview](./project-overview.md) — purpose, stack, design decisions
 - [Architecture](./architecture.md) — component map, key flows, concurrency model
 - [Source Tree Analysis](./source-tree-analysis.md) — annotated directory tree, entry points, hot paths
 - [Development Guide](./development-guide.md) — setup, build/run/test, conventions
-- **[Performance Analysis](./performance-analysis.md) — ⭐ ranked, code-level performance opportunities**
+- [Release notes](./releases/) — one file per tag; front-matter feeds the in-app What's New
+- [Motion and shaders](./motion-and-shaders.md) — the ambient backdrop and transition conventions
+- [Performance Analysis](./performance-analysis.md) — **2026-05-26 snapshot**, Wails era; see its banner
+- [Performance research 2026-07-13](./perf-research-2026-07-13.md) — home-page and artist-page latency plan
+- `research/` — the WebKitGTK measurement and the Wails → Iris + Electron migration scope that led to 0.3.0
+- `planning-artifacts/` — macOS support plan, UX designs
 
-## Existing documentation
+## Elsewhere in the repo
 
-- [README.md](../README.md) — user-facing highlights, install, status
-- [AGENTS.md](../AGENTS.md) — agent/contributor working notes
-- `docs/adr/` — architecture decision records (directory present)
+- [README.md](../README.md) — user-facing highlights, install, changelog
+- [AGENTS.md](../AGENTS.md) — agent/contributor working notes (beads, session protocol)
+- [packaging/README.md](../packaging/README.md) — AUR / RPM + COPR / Flatpak invariants
+- [electron/README.md](../electron/README.md) — the shell and its sidecar lifecycle
 
 ## Getting started
 
 ```bash
-cd librespot-ffi && cargo build --release && cd ..
-task librespot:stage
-task frontend:install
-task dev
+task frontend:install        # bun install
+(cd electron && npm install)
+task dev                     # frontend build → cdylib stage → dev sidecar → Electron
 ```
 
-See the [Development Guide](./development-guide.md) for prerequisites and the graceful-degradation notes (the UI comes up even without the cdylib).
-
-## Performance focus
-
-This documentation pass was run with a performance lens. The headline finding is a **compounding pair**: a backend N+1 (album pagination re-fetches the whole album every page — `app/app.go:1249`) amplified by a frontend eager-pagination cascade (`AlbumPage.tsx:111`, `PlaylistPage.tsx:144`). See [performance-analysis.md](./performance-analysis.md) for the full ranked list and suggested sequencing.
+See the [Development Guide](./development-guide.md) for prerequisites and the
+degradation notes (the UI comes up without the cdylib; playback does not).

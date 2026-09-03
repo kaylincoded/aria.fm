@@ -2,6 +2,16 @@
 
 **Generated:** 2026-05-26 · **Scan level:** exhaustive · **Scope:** Go backend (`app/`, `internal/`), Rust FFI (`librespot-ffi/`), React/TS frontend (`frontend/src/`)
 
+> **Historical snapshot.** Written against the Wails v3 build (pre-0.3.0). Since
+> then: the app moved to an Electron shell over a local Iris HTTP/WS server
+> (the "Wails bridge" below is now `POST /api/<Method>` + `/ws`, and the
+> [Wails v3 runtime section](#wails-v3-runtime--capabilities-the-sweep-under-used)
+> no longer applies); the `librespot-ffi/` tree is a separate repo consumed
+> prebuilt; and the backend-owned paging + render-storm items (B1, F1, F2,
+> F3, F4) were addressed in 0.2.0–0.2.1. `file:line` references are from the
+> May 2026 tree. Kept for the architectural reasoning; see
+> `perf-research-2026-07-13.md` for the later plan.
+
 This document catalogs concrete, code-level performance opportunities found by reading the source. Findings are ranked **High / Medium / Low** by expected user-visible impact, and each is tied to a specific `file:line` with a proposed fix. The two highest-impact items compound each other (a frontend pagination cascade feeding a backend N+1), so they should be read together.
 
 > **Read the [Architectural section](#architectural-heavy-lifting-that-belongs-behind-the-go-seam) too.** The point fixes below shave milliseconds; the architectural candidates (A1–A4) ask *which side of the Go↔JS seam the orchestration logic belongs on*. A1 alone subsumes three of the point fixes (B1 + F1 + F2). Performance is the side effect there — the real win is locality and testability.

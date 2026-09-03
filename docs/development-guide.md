@@ -1,83 +1,116 @@
 # Development Guide — aria.fm
 
-**Generated:** 2026-05-26
+**Updated:** 2026-09-03 (against v0.7.0)
 
 ## Prerequisites
 
 - **Go** 1.26.3+
-- **Bun** — frontend package manager / dev server (`frontend/`)
+- **[go-task](https://taskfile.dev)** — `Taskfile.yml` drives everything below
+- **Bun** — frontend package manager / bundler (`frontend/`)
 - **Node/npm** — Electron shell (`electron/`)
-- **PulseAudio** (or PipeWire-pulse) for audio output
+- **Audio:** on Linux, `libasound.so.2` (ALSA; PulseAudio/PipeWire are reached through the ALSA pulse plugin). macOS/Windows use CoreAudio/WASAPI through oto — nothing to install.
+- **A keyring:** on Linux a Secret Service provider (gnome-keyring / kwallet) — the token store fails startup without one.
 - A Spotify **Premium** account (Connect/playback requires Premium)
+
+No Rust toolchain: the librespot cdylib is fetched prebuilt from
+[librespot-ffi](https://gitlab.com/cmdly/librespot-ffi) at the version pinned
+in `librespot-ffi.version`.
 
 ## First-time setup
 
 ```bash
-# 1. Fetch the pinned prebuilt librespot-ffi cdylib into the Go embed dir
-task librespot:stage     # scripts/fetch-librespot-ffi.sh → internal/librespot/embedded/
-
-# 2. Install frontend deps
-task frontend:install     # bun install (in frontend/)
-
-# 3. Install Electron shell deps
-cd electron && npm install && cd ..
+task frontend:install        # bun install (frontend/)
+(cd electron && npm install)
 ```
 
-> The app degrades gracefully without the cdylib (librespot subsystem becomes `nil`) so the sign-in flow / UI can be iterated without the Rust build — but playback won't work.
+`task dev`, `task build` and `task test` stage the cdylib themselves; for a
+bare `go build` run `task librespot:stage` first (`go:embed` needs the file
+present at compile time).
+
+> The app degrades gracefully without the cdylib (the `librespot` subsystem is
+> `nil`) so the sign-in flow / UI can be iterated without it — but playback
+> won't work.
 
 ## Run (development)
 
 ```bash
-task dev          # frontend build + dev go build + Electron shell (spawns aria-server sidecar)
-# or, frontend only:
-task frontend:dev # bun run dev
-
-# A dev (non -tags production) aria-server serves frontend/dist from disk —
-# rebuild the frontend and restart the app to pick up UI changes.
+task dev          # frontend build → cdylib stage → dev go build → Electron shell (spawns aria-server)
+task frontend:dev # vite dev server only; point it at a running sidecar with VITE_ARIA_API_BASE=http://127.0.0.1:34115
 ```
+
+A dev (non `-tags production`) `aria-server` serves `frontend/dist` from
+disk — rebuild the frontend (`task frontend:build`) and restart to pick up
+UI changes. The shell will also attach to a sidecar you started yourself
+(`go run ./cmd/aria-server` from the repo root) if one is already listening
+on `:34115`; in a packaged build it refuses to (shell-guard).
+
+Useful env vars: `ARIA_SERVER_BIN` (shell: sidecar path),
+`ARIA_LIBRESPOT_FFI` (sidecar: local cdylib override, for FFI iteration),
+`LIBRESPOT_FFI_LIB` (fetch script: stage a local artifact instead of
+downloading).
 
 ## Build (production)
 
 ```bash
-task build        # current OS; dispatches to {OS}:build
-# linux:build = frontend:build → librespot:stage → go build -tags production -ldflags="-s -w" -o build/bin/aria-server ./cmd/aria-server
+task build                       # current OS; dispatches to linux:build / darwin:build / windows:build
+scripts/package-electron.sh      # production sidecar + electron-builder → AppImage + tarball (also: mac | win)
 ```
+
+`linux:build` = `frontend:build` → `librespot:stage` → `go build -tags
+production -ldflags="-s -w" -o build/bin/aria-server ./cmd/aria-server`.
+`windows:build` adds `-H windowsgui` and copies `librespot_ffi.dll` beside
+the exe (windows loads it exe-adjacent rather than embedding).
 
 ## Test & lint
 
 ```bash
-task test          # stages cdylib, then go test ./...
-task lint          # golangci-lint run ./...
-task frontend:lint # bun run lint
+task test                 # stages cdylib, then go test ./...
+task lint                 # golangci-lint run ./...
+task frontend:lint        # eslint, zero warnings
+(cd electron && npm test) # node --test over the shell's pure modules
 ```
 
-Manual smoke binaries (run directly):
+Manual smoke / probe binaries (run directly):
 
 ```bash
-go run ./cmd/audio-smoke       # oto output sanity
+go run ./cmd/audio-smoke       # sink output sanity
 go run ./cmd/auth-smoke        # OAuth PKCE flow
 go run ./cmd/librespot-smoke   # FFI session bring-up
 go run ./cmd/webapi-smoke      # Spotify Web API calls
+go run ./cmd/radio-probe       # autoplay station resolve (also radio-verify, radio-autoplay)
 ```
+
+`scripts/netcut.sh` blackholes Spotify's AP and API for a fixed window to
+watch the app behave during an outage.
 
 ## Project conventions
 
-- **Type boundary is hand-mirrored.** Any change to a DTO in `pkg/types/spotify.go` must be reflected by hand in `frontend/src/types/spotify.ts`. Nothing relies on reflection/codegen.
-- **Frontend-callable methods** live on `app.App` (`app/app.go`) and are invoked via `Call.ByName("aria.fm/app.App.Method", …)`; the wrappers are in `frontend/src/lib/backend.ts`.
+- **Type boundary is hand-mirrored.** Any change to a DTO in `pkg/types/spotify.go` must be reflected by hand in `frontend/src/types/spotify.ts`. No codegen.
+- **Frontend-callable methods** are exported methods on `app.App` (`app/app.go`); `cmd/aria-server` routes each as `POST /api/<Method>` with a JSON array of positional args and a trailing `error` → `{ error, code?, status? }`. Wrappers live in `frontend/src/lib/backend.ts` over `lib/rpc.ts`; events arrive via `lib/wsEvents.ts`.
+- **Events** are `{ event, data }` frames from `wshub.Broadcast`; add the topic to `App.tsx`'s subscriptions.
 - **FFI callbacks must return fast** — they run on Rust threads. Hand heavy work to goroutines.
-- **Subsystems may be nil** (`librespot`, `audio`) — always guard before use.
+- **Subsystems may be nil** (`librespot`, `audio`, `store`) — always guard before use.
+- **Attribute decisions to bead ids in comments**, never to people.
+- **Release notes** go in `docs/releases/<tag>.md` before the tag (format in `docs/releases/README.md`); the README changelog entry is written alongside.
 - **Task tracking** uses `bd` (beads), not markdown TODOs (see `AGENTS.md`).
 
 ## Common tasks
 
 | Task | Where |
 |------|-------|
-| Add a Web API endpoint | `internal/webapi/client.go` + expose on `app/app.go` + wrapper in `frontend/src/lib/backend.ts` |
-| Add a transport command | `internal/librespot/session.go` (FFI) + `librespot-ffi/src/lib.rs` (Rust) + `app/app.go` |
+| Add a Web API endpoint | `internal/webapi/client.go` → expose on `app/app.go` → wrapper in `frontend/src/lib/backend.ts` |
+| Add a transport / FFI command | new export in librespot-ffi (separate repo, bump `librespot-ffi.version`) → `internal/librespot/bindings.go` + `session.go` → `app/app.go` |
 | Change a DTO | `pkg/types/spotify.go` **and** `frontend/src/types/spotify.ts` |
-| Adjust audio behavior | `internal/audio/player.go` + `librespot-ffi/src/callback_sink.rs` |
+| Adjust audio behavior | `internal/audio/player.go`, `backend_*.go`, `eq/` |
+| Add a context-menu action | `frontend/src/lib/menus/` (shared by rows, heroes, tiles and the palette) |
 | Tune playback poll cadence | `app/app.go` `emitLoop` ticker |
+| Change shell behaviour | `electron/main.js`; keep policy in the pure `sidecar-*.js` / `shell-guard.js` modules with tests |
+| Cut a release | `docs/releases/<tag>.md` + README changelog → tag → CI → `scripts/sign-release.sh` (maintainer, offline key) → `bump-aur.sh` / `publish-aur.sh` / `publish-copr.sh` |
 
 ## Performance work
 
-See [performance-analysis.md](./performance-analysis.md) for ranked, code-level opportunities. Before acting on any item, capture a baseline (Go `pprof` for backend/audio paths; React Profiler for page-load render storms) — the rankings are structural, not measured.
+[performance-analysis.md](./performance-analysis.md) is the 2026-05-26
+audit; [perf-research-2026-07-13.md](./perf-research-2026-07-13.md) the
+later plan. Before acting on either, capture a baseline (Go `pprof` for
+backend/audio paths; React Profiler for render storms) — the rankings are
+structural, not measured.
