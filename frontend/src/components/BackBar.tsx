@@ -1,4 +1,4 @@
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Menu } from "lucide-react";
 import { useNav } from "../lib/nav";
 
 // Thin header strip above the page content. The back arrow pops one entry
@@ -11,10 +11,24 @@ import { useNav } from "../lib/nav";
 // flips, jerking the whole page up a frame before the transition runs
 // (most visible popping a detail route back to Library). Keeping the
 // geometry constant lets the cross-fade carry the whole change.
-export function BackBar() {
+export function BackBar({ onOpenNav }: { onOpenNav?: () => void }) {
   const { canBack, back } = useNav();
   return (
-    <div className="flex-shrink-0 h-10 px-3 flex items-center border-b border-border/40 bg-background">
+    <div className="flex-shrink-0 h-10 px-3 flex items-center gap-1 border-b border-border/40 bg-background">
+      {/* Below xs the sidebar is off-canvas, so this strip carries the only
+          way back to it (aria.fm-b0a4). Same darwin drag-region carve-out as
+          the back button — the mac shell lays an invisible drag strip over
+          the top 50px and it would otherwise eat the tap. */}
+      {onOpenNav && (
+        <button
+          onClick={onOpenNav}
+          aria-label="Open navigation"
+          title="Navigation"
+          className="xs:hidden p-1 -ml-1 text-muted-foreground hover:text-foreground transition rounded [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]"
+        >
+          <Menu size={16} />
+        </button>
+      )}
       {canBack && (
         <button
           onClick={back}

@@ -74,6 +74,21 @@ function AppContent({
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [busy, setBusy] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  // Off-canvas nav, below xs only (aria.fm-b0a4). The overlay is xs:hidden,
+  // so widening the window already hides it — but the state would survive and
+  // the drawer would spring back on the next narrowing, which reads as a
+  // ghost. Drop the state at the same breakpoint the CSS uses.
+  const [navOpen, setNavOpen] = useState(false);
+  useEffect(() => {
+    if (!navOpen) return;
+    const mq = window.matchMedia("(min-width: 32.5rem)");
+    const sync = () => {
+      if (mq.matches) setNavOpen(false);
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, [navOpen]);
   const [commandOpen, setCommandOpen] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
@@ -670,6 +685,56 @@ function AppContent({
           onOpenPreferences={() => setPreferencesOpen(true)}
         />
 
+        {/* Below xs the docked sidebar is gone entirely (aria.fm-b0a4) — at
+            that width 56px of rail is 12% of the window. Nav moves behind
+            the BackBar's hamburger and opens as this overlay, which floats
+            over the page instead of taking width from it. Every action
+            closes it: a drawer you have to dismiss by hand is a drawer that
+            eats the next tap. */}
+        {navOpen && (
+          <div
+            className="fixed inset-0 z-50 flex xs:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation"
+          >
+            <div
+              className="absolute inset-0 bg-black/60"
+              onClick={() => setNavOpen(false)}
+            />
+            <div className="relative shadow-2xl">
+              <Sidebar
+                full
+                version={version}
+                primary={nav.primary}
+                onNavigate={(p) => {
+                  nav.reset(p);
+                  setNavOpen(false);
+                }}
+                onOpenPalette={() => {
+                  setCommandOpen(true);
+                  setNavOpen(false);
+                }}
+                onToggleQueue={() => {
+                  setQueueOpen((v) => !v);
+                  setNavOpen(false);
+                }}
+                queueOpen={queueOpen}
+                signedIn={signedIn}
+                sessionState={session?.state ?? "idle"}
+                cacheStats={cacheStats}
+                busy={busy}
+                onSignIn={handleSignIn}
+                onSignOut={handleSignOut}
+                onOpenPreferences={() => {
+                  setPreferencesOpen(true);
+                  setNavOpen(false);
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         <div className="flex-1 min-w-0 flex flex-col">
           {signedIn && (
             <ConnectionBanner
@@ -678,7 +743,9 @@ function AppContent({
               busy={busy}
             />
           )}
-          {signedIn && !lyricsOpen && <BackBar />}
+          {signedIn && !lyricsOpen && (
+            <BackBar onOpenNav={() => setNavOpen(true)} />
+          )}
           {/* Page content region. The base (Library/Search) stays mounted
               and scrolls in <main> so toggling between them — or popping
               back from a detail route — preserves scroll position, loaded

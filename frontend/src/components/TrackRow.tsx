@@ -316,7 +316,12 @@ function TrackRowImpl({
       {onAddToQueue && (
         <button
           onClick={handleAddToQueue}
-          className="p-1.5 text-muted-foreground/80 hover:text-foreground opacity-0 group-hover:opacity-100 transition"
+          // hidden, not just transparent, below md (aria.fm-b0a4): the
+          // button is hover-only, but opacity-0 still reserves ~26px of every
+          // row — enough to truncate the title early at narrow widths, for an
+          // affordance a touch/narrow user can't reach anyway. The row's
+          // context menu carries the same verb.
+          className="hidden md:block p-1.5 text-muted-foreground/80 hover:text-foreground opacity-0 group-hover:opacity-100 transition"
           aria-label="Add to queue"
           title="Add to queue"
         >

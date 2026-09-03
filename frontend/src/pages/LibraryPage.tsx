@@ -470,12 +470,18 @@ export function LibraryPage({
             )}
         </header>
 
-        <nav className="flex items-center gap-1">
+        {/* Below sm the tabs and the filter stop sharing a row: four
+            uppercase tabs plus a 208px input don't fit, and ml-auto pushed
+            the tabs off the edge rather than wrapping (aria.fm-b0a4). The
+            tab row scrolls horizontally on its own; the filter goes full
+            width underneath. */}
+        <nav className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-1">
+          <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
           {LIBRARY_TABS.map(({ tab: t, label }) => (
             <button
               key={t}
               onClick={() => setTab(t)}
-              className={`px-3 py-1 text-xs uppercase tracking-widest rounded transition ${
+              className={`flex-shrink-0 px-3 py-1 text-xs uppercase tracking-widest rounded transition ${
                 tab === t
                   ? "bg-secondary text-foreground"
                   : "text-muted-foreground/80 hover:text-foreground/90"
@@ -484,11 +490,12 @@ export function LibraryPage({
               {label}
             </button>
           ))}
+          </div>
 
           {/* The filter: a quiet pill sharing the row with the tabs it
               scopes. Search (sidebar) asks the catalog; this asks your
               shelves. */}
-          <div className="relative ml-auto">
+          <div className="relative sm:ml-auto">
             <SearchIcon
               size={13}
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/80"
@@ -505,7 +512,7 @@ export function LibraryPage({
               aria-label="Filter library"
               autoComplete="off"
               spellCheck={false}
-              className="w-52 rounded-full bg-card border border-border pl-8 pr-8 py-1.5 text-[13px] placeholder:text-muted-foreground/60 focus:border-muted-foreground/40"
+              className="w-full sm:w-52 rounded-full bg-card border border-border pl-8 pr-8 py-1.5 text-[13px] placeholder:text-muted-foreground/60 focus:border-muted-foreground/40"
             />
             {filterText ? (
               <button

@@ -4,6 +4,7 @@ import * as backend from "../lib/backend";
 import {
   ListMusic,
   Mic2,
+  MoreHorizontal,
   Pause as PauseIcon,
   Play,
   Repeat,
@@ -109,6 +110,25 @@ export function NowPlayingBar({
   // MPRIS/media-key/programmatic changes propagate. Self-echo from the
   // slider's own onVolume is debounced via volumeInteractRef.
   const [localVolume, setLocalVolume] = useState(100);
+  // Overflow sheet for the compact (below-md) bar. Everything the narrow
+  // layout can't fit inline lives here rather than being dropped: shuffle,
+  // repeat, lyrics, queue and the volume slider. Hiding a control because
+  // the window is narrow just takes the feature away.
+  const [moreOpen, setMoreOpen] = useState(false);
+  // Escape closes the sheet — and only the sheet. Without stopPropagation the
+  // app's global Escape binding would pop the nav stack instead, so
+  // dismissing a popover would navigate you backwards.
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setMoreOpen(false);
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [moreOpen]);
   const volumeInteractRef = useRef(0);
 
   useEffect(() => {
@@ -177,9 +197,38 @@ export function NowPlayingBar({
   const accent = (on: boolean) =>
     on ? "text-primary hover:text-primary/90" : "text-muted-foreground hover:text-foreground";
 
+  // One bar height at every width (aria.fm-b0a4). h-24 existed to house the
+  // labelled seek row and was pure padding once that row went; h-16 then left
+  // the 56px artwork with 4px of air top and bottom, which read as a crop.
+  // h-20 gives it 12px on each side.
   return (
-    <footer className="h-24 flex-shrink-0 bg-card border-t border-border flex items-center px-4 gap-4">
-      <div className="flex items-center gap-3 min-w-0 w-72">
+    <footer className="relative h-20 flex-shrink-0 bg-card border-t border-transparent flex items-center px-3 md:px-4 gap-3 md:gap-4">
+      {/* The seek bar, at every width (aria.fm-b0a4). It started as the
+          compact layout's concession and turned out to be the better control
+          full stop: the whole bar width is the scrub target instead of a
+          slider pinched between two time labels, and it costs no height, so
+          the transport doesn't need a third stacked row. Desktop keeps the
+          numbers as a caption under the buttons. */}
+      <input
+        type="range"
+        min={0}
+        max={duration}
+        step={1000}
+        value={Math.min(localProgress, duration)}
+        onPointerDown={() => setScrubbing(true)}
+        onChange={(e) => setLocalProgress(Number(e.target.value))}
+        onPointerUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+        onKeyUp={(e) => {
+          if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+            commitSeek(Number((e.target as HTMLInputElement).value));
+          }
+        }}
+        onWheel={wheelSeek}
+        className="slider slider-edge absolute inset-x-0 top-0 z-10"
+        style={sliderFill(localProgress, duration)}
+        aria-label="Seek"
+      />
+      <div className="flex items-center gap-3 min-w-0 flex-1 md:w-56 lg:w-72 md:flex-none">
         {cover ? (
           <button
             onClick={() => {
@@ -278,20 +327,22 @@ export function NowPlayingBar({
           </div>
         </div>
         <span className="flex flex-shrink-0 items-center gap-1.5">
-          <KeyCaps keys={["mod", "S"]} />
+          <span className="hidden md:contents">
+            <KeyCaps keys={["mod", "S"]} />
+          </span>
           <LikeButton trackId={track.id} size={16} className="p-1" />
         </span>
       </div>
 
-      <div className="flex-1 flex flex-col items-center gap-1.5 max-w-2xl mx-auto">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-none flex-col items-center md:flex-1 md:max-w-2xl md:mx-auto">
+        <div className="relative flex items-center gap-2 md:gap-4">
           {/* Transport controls: solid (filled) icons, and a springy
               scale-on-hover — ~200ms with a slight overshoot curve so it
               lands soft instead of snapping. Press gives a small dip.
               Transform-only (composited); disabled under reduced motion. */}
           <button
             onClick={() => onSetShuffle(!shuffleOn)}
-            className={`p-1 ${accent(shuffleOn)} ${CONTROL_SPRING}`}
+            className={`hidden md:block p-1 ${accent(shuffleOn)} ${CONTROL_SPRING}`}
             aria-label={shuffleOn ? "Disable shuffle" : "Enable shuffle"}
           >
             <Shuffle size={14} />
@@ -323,39 +374,104 @@ export function NowPlayingBar({
           </button>
           <button
             onClick={cycleRepeat}
-            className={`p-1 ${accent(repeat !== "off")} ${CONTROL_SPRING}`}
+            className={`hidden md:block p-1 ${accent(repeat !== "off")} ${CONTROL_SPRING}`}
             aria-label={`Repeat ${repeat}`}
           >
             {repeat === "track" ? <Repeat1 size={14} /> : <Repeat size={14} />}
           </button>
+          {/* Compact layout only: opens the sheet holding every control the
+              narrow bar can't seat inline (aria.fm-b0a4). */}
+          <button
+            onClick={() => setMoreOpen((v) => !v)}
+            className={`md:hidden p-1 ${accent(moreOpen)} ${CONTROL_SPRING}`}
+            aria-label="More controls"
+            aria-expanded={moreOpen}
+          >
+            <MoreHorizontal size={18} />
+          </button>
         </div>
 
-        <div className="flex items-center gap-2 w-full text-[10px] font-mono text-muted-foreground/80">
-          <span className="w-10 text-right tabular-nums">{fmtTime(localProgress)}</span>
-          <input
-            type="range"
-            min={0}
-            max={duration}
-            step={1000}
-            value={Math.min(localProgress, duration)}
-            onPointerDown={() => setScrubbing(true)}
-            onChange={(e) => setLocalProgress(Number(e.target.value))}
-            onPointerUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
-            onKeyUp={(e) => {
-              if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                commitSeek(Number((e.target as HTMLInputElement).value));
-              }
-            }}
-            onWheel={wheelSeek}
-            className="slider flex-1"
-            style={sliderFill(localProgress, duration)}
-            aria-label="Seek"
-          />
-          <span className="w-10 tabular-nums">{fmtTime(duration)}</span>
-        </div>
+
       </div>
 
-      <div className="flex items-center gap-2 w-56 justify-end">
+      {moreOpen && (
+        <>
+          {/* Transparent catcher: one tap anywhere else dismisses. */}
+          <div
+            className="fixed inset-0 z-40 md:hidden"
+            onClick={() => setMoreOpen(false)}
+          />
+          <div className="absolute bottom-full right-2 z-50 mb-2 w-60 rounded-lg border border-border bg-card p-3 shadow-2xl md:hidden">
+            <div className="flex items-center justify-around">
+              <button
+                onClick={() => onSetShuffle(!shuffleOn)}
+                className={`p-2 ${accent(shuffleOn)}`}
+                aria-label={shuffleOn ? "Disable shuffle" : "Enable shuffle"}
+                aria-pressed={shuffleOn}
+              >
+                <Shuffle size={16} />
+              </button>
+              <button
+                onClick={cycleRepeat}
+                className={`p-2 ${accent(repeat !== "off")}`}
+                aria-label={`Repeat ${repeat}`}
+              >
+                {repeat === "track" ? (
+                  <Repeat1 size={16} />
+                ) : (
+                  <Repeat size={16} />
+                )}
+              </button>
+              <button
+                onClick={() => {
+                  onToggleLyrics();
+                  setMoreOpen(false);
+                }}
+                className={`p-2 ${accent(lyricsOpen)}`}
+                aria-label="Toggle lyrics"
+                aria-pressed={lyricsOpen}
+              >
+                <Mic2 size={16} />
+              </button>
+              <button
+                onClick={() => {
+                  onToggleQueue();
+                  setMoreOpen(false);
+                }}
+                className="p-2 text-muted-foreground hover:text-foreground transition"
+                aria-label="Toggle queue"
+              >
+                <ListMusic size={16} />
+              </button>
+            </div>
+            {/* Volume stays a slider, not a pair of +/- items: it's a
+                continuous control and deserves to keep being one. */}
+            <div className="mt-2 flex items-center gap-2 px-1">
+              <Volume2 size={14} className="text-muted-foreground flex-shrink-0" />
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={localVolume}
+                onChange={(e) => handleVolume(Number(e.target.value))}
+                onWheel={wheelVolume}
+                className="slider slider-quiet flex-1"
+                style={sliderFill(localVolume, 100)}
+                aria-label="Volume"
+              />
+            </div>
+          </div>
+        </>
+      )}
+
+      <div className="hidden md:flex items-center gap-2 w-56 lg:w-72 justify-end">
+        {/* The readout belongs with the other secondary chrome, on the row
+            everything else already sits on (aria.fm-b0a4). Under the
+            transport it was an orphan baseline, and the seek bar it annotates
+            now spans the whole footer, so it has no near end to sit beside. */}
+        <span className="hidden lg:block flex-shrink-0 whitespace-nowrap mr-1 font-mono text-[10px] tabular-nums text-muted-foreground/80">
+          {fmtTime(localProgress)} / {fmtTime(duration)}
+        </span>
         <button
           onClick={onToggleLyrics}
           className={`p-1.5 transition ${
