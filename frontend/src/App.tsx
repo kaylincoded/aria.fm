@@ -962,7 +962,11 @@ function AppContent({
               while a card covers it. The whole region hides for the lyrics
               overlay. */}
           <div
-            className="relative flex-1 min-h-0 overflow-hidden"
+            // overflow-clip, not hidden: hidden makes this a scroll container
+            // that scrollIntoView (from any page inside) can shift and the
+            // wheel can't shift back — it held the whole stage, Library
+            // included, cut off at the top until reload (aria.fm-fb7u).
+            className="relative flex-1 min-h-0 overflow-clip"
             style={lyricsOpen && signedIn ? { display: "none" } : undefined}
           >
             <main

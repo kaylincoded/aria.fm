@@ -20,6 +20,7 @@ import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
 import { formatError } from "../lib/format";
+import { scrollRowToCenter } from "../lib/scroll";
 import type { Album, Track } from "../types/spotify";
 
 interface Props {
@@ -151,7 +152,7 @@ export function AlbumPage({
     const el = currentRowRef.current;
     if (!el) return;
     didScrollRef.current = true;
-    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    scrollRowToCenter(el, "smooth");
   }, [tracks, currentTrackUri, focusUri]);
 
   // Stable per-album play handler so the memoized TrackRows below don't all

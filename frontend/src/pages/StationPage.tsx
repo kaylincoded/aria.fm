@@ -5,6 +5,7 @@ import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
 import * as backend from "../lib/backend";
 import { formatError } from "../lib/format";
+import { scrollRowToCenter } from "../lib/scroll";
 import type { StationView, Track } from "../types/spotify";
 
 interface Props {
@@ -45,7 +46,7 @@ export function StationPage({
   const currentRowRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (station && currentTrackUri) {
-      currentRowRef.current?.scrollIntoView({ block: "center" });
+      if (currentRowRef.current) scrollRowToCenter(currentRowRef.current);
     }
   }, [station, currentTrackUri]);
 

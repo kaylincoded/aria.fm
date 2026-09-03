@@ -209,7 +209,15 @@ export function PageStack({ routes, animating, renderRoute }: Props) {
             // dark over the app root, faint hero showing through where present).
             // Transparent cards let that single backdrop persist across
             // detail<->detail navigation instead of each card fading its own.
-            className="absolute inset-0"
+            // overflow-clip: the card is transformed, so it's the containing
+            // block for position:fixed descendants — FrostPanel's 100vh frost
+            // image among them. That image runs past the card by the bar
+            // heights, and without clipping it counted as scrollable overflow
+            // on the overflow-hidden region wrapper above the stack, which a
+            // scrollIntoView then scrolled and nothing could scroll back
+            // (aria.fm-fb7u). clip (not hidden) so the card itself doesn't
+            // become a scroll container and inherit the same trap.
+            className="absolute inset-0 overflow-clip"
             style={{
               transform: `translate3d(${tx}, 0, 0)`,
               opacity,
@@ -237,6 +245,9 @@ export function PageStack({ routes, animating, renderRoute }: Props) {
           >
             <div
               className="absolute inset-0"
+              // The card's scroll container — pages target it directly via
+              // lib/scroll.ts instead of scrollIntoView (aria.fm-fb7u).
+              data-page-scroll=""
               style={{
                 // Only the settled front card shows a scrollbar; covered/
                 // sliding cards hide it so the native thumb doesn't ride along
