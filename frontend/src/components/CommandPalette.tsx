@@ -1,6 +1,7 @@
 import type { ToastFn } from "./Toast";
 import { useEffect, useRef, useState } from "react";
 import { Command } from "cmdk";
+import * as RadixDialog from "@radix-ui/react-dialog";
 import {
   Library,
   ListMusic,
@@ -26,11 +27,7 @@ import { useTrackArt } from "../lib/imageCache";
 import { formatError } from "../lib/format";
 import { hintAlbum, hintArtist, hintFocusTrack } from "../lib/hints";
 import { isDarwinShell } from "../lib/platform";
-import {
-  Emph,
-  normQuery,
-  paletteLibraryHits,
-} from "../lib/libraryFilter";
+import { Emph, normQuery, paletteLibraryHits } from "../lib/libraryFilter";
 import { isSaved as libIsSaved } from "../lib/librarySet";
 import {
   ensureAllSavedTracks,
@@ -310,10 +307,7 @@ export function CommandPalette({
   // the palette (navigation, a modal) goes through run() so the palette
   // isn't left hanging over the destination; the in-place verbs (save,
   // queue, copy link) leave it open.
-  const openMenu = (
-    e: React.MouseEvent,
-    factory: () => ContextMenuItem[],
-  ) => {
+  const openMenu = (e: React.MouseEvent, factory: () => ContextMenuItem[]) => {
     e.preventDefault();
     e.stopPropagation();
     setMenu({ x: e.clientX, y: e.clientY, factory });
@@ -387,10 +381,28 @@ export function CommandPalette({
     run: () => void;
     keys?: string[];
   }[] = [
-    { id: "go-library", label: "Go to Library", icon: Library, run: () => onGoPrimary("library"), keys: ["mod", "L"] },
-    { id: "open-queue", label: "Open Queue", icon: ListMusic, run: onOpenQueue, keys: ["mod", "."] },
+    {
+      id: "go-library",
+      label: "Go to Library",
+      icon: Library,
+      run: () => onGoPrimary("library"),
+      keys: ["mod", "L"],
+    },
+    {
+      id: "open-queue",
+      label: "Open Queue",
+      icon: ListMusic,
+      run: onOpenQueue,
+      keys: ["mod", "."],
+    },
     { id: "shuffle", label: "Shuffle Library", icon: Shuffle, run: onShuffle },
-    { id: "preferences", label: "Open Preferences", icon: Settings, run: onOpenPreferences, keys: ["mod", ","] },
+    {
+      id: "preferences",
+      label: "Open Preferences",
+      icon: Settings,
+      run: onOpenPreferences,
+      keys: ["mod", ","],
+    },
     { id: "sign-out", label: "Sign out", icon: LogOut, run: onSignOut },
   ];
   const q = query.trim().toLowerCase();
@@ -443,7 +455,8 @@ export function CommandPalette({
   const playlists = (results?.playlists?.items ?? []).filter(
     (p) => p?.id && !libIds.has(p.id),
   );
-  for (const t of tracks) playActions.set(`track-${t.id}`, () => onPlayTrack(t.uri));
+  for (const t of tracks)
+    playActions.set(`track-${t.id}`, () => onPlayTrack(t.uri));
 
   return (
     <Command.Dialog
@@ -464,6 +477,14 @@ export function CommandPalette({
       // to this box instead of the viewport.
       contentClassName="fixed inset-x-0 top-[14vh] z-[60] mx-auto w-[92vw] max-w-xl overflow-hidden rounded-xl border border-border bg-card shadow-2xl"
     >
+      {/* cmdk gives Radix's DialogContent an aria-label but no Title or
+          Description, and Radix logs an a11y error on every open without
+          them. Both are visually hidden: the input is the visible label
+          (aria.fm-135s). */}
+      <RadixDialog.Title className="sr-only">Command palette</RadixDialog.Title>
+      <RadixDialog.Description className="sr-only">
+        Search tracks, artists, albums and playlists, or jump to a page.
+      </RadixDialog.Description>
       <div
         className="relative"
         // Capture-phase: note when the user takes over the selection (cmdk
@@ -557,7 +578,11 @@ export function CommandPalette({
                         <Emph text={t.name} q={qn} />
                       </span>
                       <span className="truncate text-xs text-muted-foreground">
-                        <ArtistLinks artists={t.artists} q={qn} onGo={goArtist} />
+                        <ArtistLinks
+                          artists={t.artists}
+                          q={qn}
+                          onGo={goArtist}
+                        />
                       </span>
                     </div>
                     {/* Library tracks play in Liked Songs context (P6). */}
@@ -627,7 +652,11 @@ export function CommandPalette({
                           place the label isn't redundant (P9). */}
                       <span className="truncate text-xs text-muted-foreground">
                         Album ·{" "}
-                        <ArtistLinks artists={al.artists} q={qn} onGo={goArtist} />
+                        <ArtistLinks
+                          artists={al.artists}
+                          q={qn}
+                          onGo={goArtist}
+                        />
                       </span>
                     </div>
                   </Command.Item>
@@ -741,7 +770,9 @@ export function CommandPalette({
               <Command.Item
                 key={a.id}
                 value={`artist-${a.id}`}
-                onSelect={() => run(() => onNavigate({ kind: "artist", id: a.id }))}
+                onSelect={() =>
+                  run(() => onNavigate({ kind: "artist", id: a.id }))
+                }
                 onContextMenu={(e) => openMenu(e, artistMenu(a))}
                 className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
               >
@@ -761,7 +792,9 @@ export function CommandPalette({
               <Command.Item
                 key={al.id}
                 value={`album-${al.id}`}
-                onSelect={() => run(() => onNavigate({ kind: "album", id: al.id }))}
+                onSelect={() =>
+                  run(() => onNavigate({ kind: "album", id: al.id }))
+                }
                 onContextMenu={(e) => openMenu(e, albumMenu(al))}
                 className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
               >
@@ -788,7 +821,9 @@ export function CommandPalette({
               <Command.Item
                 key={p.id}
                 value={`playlist-${p.id}`}
-                onSelect={() => run(() => onNavigate({ kind: "playlist", id: p.id }))}
+                onSelect={() =>
+                  run(() => onNavigate({ kind: "playlist", id: p.id }))
+                }
                 onContextMenu={(e) => openMenu(e, playlistMenu(p))}
                 className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
               >

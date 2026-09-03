@@ -11,6 +11,7 @@
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0"
   },
   "dependencies": {
+    "@radix-ui/react-dialog": "^1.1.6",
     "cmdk": "^1.1.1",
     "lucide-react": "^1.17.0",
     "node-vibrant": "^4.0.4",
