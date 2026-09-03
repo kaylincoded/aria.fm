@@ -198,3 +198,55 @@ func TestStoreAcceptsArtistRelatedKind(t *testing.T) {
 		t.Fatalf("GetEntity(artist_related): ok=%v err=%v", ok, err)
 	}
 }
+
+// Warm cache: a stored count is returned with no fetch attempt (librespot
+// is nil — the miss path would error). The background refresh it kicks off
+// fails soft against the nil session and must not disturb the row.
+func TestGetArtistMonthlyListeners_WarmCache(t *testing.T) {
+	a := newTestApp(t)
+	if err := a.metaStore.PutEntity("artist_listeners", "someartist", "", "65234"); err != nil {
+		t.Fatalf("PutEntity: %v", err)
+	}
+	got, err := a.GetArtistMonthlyListeners("someartist")
+	if err != nil || got != 65234 {
+		t.Fatalf("want cached 65234, got %d err=%v", got, err)
+	}
+}
+
+// Cold miss with no session: surfaces the error (the frontend falls back to
+// followers) and writes nothing.
+func TestGetArtistMonthlyListeners_ColdMiss(t *testing.T) {
+	a := newTestApp(t)
+	if _, err := a.GetArtistMonthlyListeners("someartist"); err == nil {
+		t.Fatal("want error with no librespot session")
+	}
+	if _, ok, _ := a.metaStore.GetEntity("artist_listeners", "someartist"); ok {
+		t.Fatal("failure must not write a cache row")
+	}
+}
+
+// Corrupt or zero rows fall through to the fetch path rather than being
+// served.
+func TestGetArtistMonthlyListeners_BadRow(t *testing.T) {
+	a := newTestApp(t)
+	for _, bad := range []string{"not json", "0"} {
+		if err := a.metaStore.PutEntity("artist_listeners", "someartist", "", bad); err != nil {
+			t.Fatalf("PutEntity: %v", err)
+		}
+		if _, err := a.GetArtistMonthlyListeners("someartist"); err == nil {
+			t.Fatalf("row %q must fall through to fetch (errors without a session)", bad)
+		}
+	}
+}
+
+// The artist_listeners kind must be accepted by the store — allowlist +
+// migration regression guard, same as artist_related.
+func TestStoreAcceptsArtistListenersKind(t *testing.T) {
+	a := newTestApp(t)
+	if err := a.metaStore.PutEntity("artist_listeners", "x", "", "1"); err != nil {
+		t.Fatalf("PutEntity(artist_listeners): %v", err)
+	}
+	if _, ok, err := a.metaStore.GetEntity("artist_listeners", "x"); err != nil || !ok {
+		t.Fatalf("GetEntity(artist_listeners): ok=%v err=%v", ok, err)
+	}
+}

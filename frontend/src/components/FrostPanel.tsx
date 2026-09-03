@@ -27,9 +27,11 @@ interface Props {
 
 export function FrostPanel({ heroUrl, className = "", children }: Props) {
   const src = useTrackArt(heroUrl);
-  // Fade in on the hero photo's trigger and clock (same shownSrcs registry,
-  // same 150ms curve — see HeroBackdropLayer's img), so the frost arrives
-  // WITH the backdrop instead of popping in after its own load event.
+  // Fade in on the hero photo's trigger (same shownSrcs registry — see
+  // HeroBackdropLayer's img), so the frost arrives WITH the backdrop instead
+  // of popping in after its own load event. 300ms, the same clock as the
+  // page sections and cover art (aria.fm-2ew3), so nothing on the page
+  // fades on a beat of its own.
   const [loaded, setLoaded] = useState(() => (src ? heroFadeSeen(src) : false));
   useEffect(() => {
     setLoaded(src ? heroFadeSeen(src) : false);
@@ -47,7 +49,7 @@ export function FrostPanel({ heroUrl, className = "", children }: Props) {
             markHeroFadeSeen(src);
             setLoaded(true);
           }}
-          className="fixed top-0 left-0 w-full object-cover pointer-events-none transition-opacity duration-150 ease-out motion-reduce:transition-none"
+          className="fixed top-0 left-0 w-full object-cover pointer-events-none transition-opacity duration-300 ease-out motion-reduce:transition-none"
           style={{
             // Mirror HeroBackdropLayer's media box (100vh, top-anchored,
             // same crop) so the glow lines up with the photo behind.

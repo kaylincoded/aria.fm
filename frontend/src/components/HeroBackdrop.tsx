@@ -39,12 +39,16 @@ function paletteGradient(p: Palette): string {
 // --- registry: route key -> hero URL ---
 
 type Registry = Map<string, string | undefined>;
-const RegisterCtx = createContext<(key: string, url: string | undefined) => void>(
-  () => {},
-);
+const RegisterCtx = createContext<
+  (key: string, url: string | undefined) => void
+>(() => {});
 const RegistryCtx = createContext<Registry>(new Map());
 
-export function HeroBackdropProvider({ children }: { children: React.ReactNode }) {
+export function HeroBackdropProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const [registry, setRegistry] = useState<Registry>(() => new Map());
   const register = useCallback((key: string, url: string | undefined) => {
     setRegistry((prev) => {
@@ -67,7 +71,10 @@ export function HeroBackdropProvider({ children }: { children: React.ReactNode }
 // Pages call this with their route key + resolved hero URL (e.g.
 // artist.images[0].url). url may be undefined before the page's data loads;
 // the layer then just shows its dark backing until it resolves.
-export function useRegisterHeroBackdrop(routeKey: string, url: string | undefined) {
+export function useRegisterHeroBackdrop(
+  routeKey: string,
+  url: string | undefined,
+) {
   const register = useContext(RegisterCtx);
   useEffect(() => {
     register(routeKey, url);
@@ -120,10 +127,91 @@ interface LayerProps {
   // Front card's route key; selects which registered hero to show. undefined
   // collapses the layer (no detail page in front).
   routeKey: string | undefined;
+  // True when the front route is one that always registers a hero once its
+  // data lands (artist, album). While such a page has no URL yet the layer
+  // HOLDS the previous hero rather than fading to dark — the new page
+  // registers a beat after it mounts, and without the hold that gap dropped
+  // the outgoing image, turning the cross-fade into a hard cut. A route
+  // that never registers (playlist, station) fades to the dark backing.
+  heroRoute: boolean;
   // Faded out (with the page transition) while the stack is popping to root,
   // so the backdrop cross-fades with the base instead of popping away.
   visible: boolean;
   transition: string;
+}
+
+// How long the incoming hero takes to rise over the outgoing one when the
+// front page's artwork changes (aria.fm-2ew3). A single <img> whose src
+// swapped was a hard cut — or, for art not yet seen, a dip to the palette
+// floor and back — and read as the one jump left on the page. Deliberately
+// slower than the 200ms card slide and the 300ms section rise: the backdrop
+// is the largest surface and the least urgent, and a slow dissolve is what
+// makes the page feel like it's moving on rather than being replaced.
+const HERO_CROSSFADE_MS = 700;
+// Expo-out, not ease-out: the incoming hero must take over within the
+// 200ms card slide (it's past halfway by ~70ms, ~75% by 140ms) so the
+// backdrop never says the previous page while the content says the new
+// one, and the remaining time is spent on a long soft tail. With the
+// plain ease-out the outgoing art dominated for ~350ms after a pop.
+const HERO_CROSSFADE_EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
+
+// One hero's media: the instant palette floor plus the photo that fades up
+// over it once loaded. Keyed by src by the layer, so its load state is
+// per-image and it can live on under a newer hero during the cross-fade.
+function HeroMedia({ src }: { src: string }) {
+  const palette = useAlbumPalette(src);
+  const [loaded, setLoaded] = useState(() => shownSrcs.has(src));
+  return (
+    <div className="absolute inset-0">
+      {/* Instant palette base: album-colored ambient light, ready +0ms from
+          the pre-warmed palette. It's a STABLE color floor — never faded —
+          so the photo fading in over it is a single opacity animation with
+          no mid-crossfade luminance dip. During load this is the whole hero
+          (no dark hold); once loaded it's the palette floor the semi-opaque
+          photo composites over (aria.fm-d7z). */}
+      {palette && (
+        <div
+          className="absolute inset-0"
+          style={{
+            opacity: PHOTO_OPACITY,
+            background: paletteGradient(palette),
+          }}
+        />
+      )}
+      {/* Hero: the cover photo, prominent. Promoted to its own compositor
+          layer (translateZ) so the opacity fade is GPU-composited and doesn't
+          repaint the full-viewport backdrop each frame while the shader runs. */}
+      {PHOTO_OPACITY > 0 && (
+        <img
+          src={src}
+          alt=""
+          onLoad={() => {
+            shownSrcs.add(src);
+            setLoaded(true);
+          }}
+          className="w-full h-full object-cover transition-opacity duration-500 ease-out motion-reduce:transition-none"
+          style={{
+            objectPosition: "center 20%",
+            opacity: loaded ? PHOTO_OPACITY : 0,
+            willChange: "opacity",
+            filter: PHOTO_BLUR ? `blur(${PHOTO_BLUR}px)` : undefined,
+            transform: PHOTO_BLUR ? "scale(1.08)" : "translateZ(0)",
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// Cross-fade bookkeeping: `to` is the hero the front page wants, `from` the
+// one it's replacing (kept mounted underneath until the fade ends), `risen`
+// whether the incoming hero has been told to fade up yet. Derived during
+// render (not in an effect) so a src change never paints one frame of hard
+// cut before the fade begins.
+interface HeroFade {
+  from?: string;
+  to?: string;
+  risen: boolean;
 }
 
 // The single persistent backdrop, rendered once by PageStack behind all detail
@@ -131,18 +219,50 @@ interface LayerProps {
 // cards are transparent: the bg-background/90 overlay reads as solid dark over
 // the app's black root, with the hero faintly showing through for pages that
 // have one.
-export function HeroBackdropLayer({ routeKey, visible, transition }: LayerProps) {
+export function HeroBackdropLayer({
+  routeKey,
+  heroRoute,
+  visible,
+  transition,
+}: LayerProps) {
   const registry = useContext(RegistryCtx);
   const url = routeKey != null ? registry.get(routeKey) : undefined;
   const src = useTrackArt(url);
-  // Dominant-color stops for the ambient gradient, derived from the same
-  // (same-origin, untainted) cover the photo layer uses. null until resolved.
+  // Hero-bearing page still resolving its artwork: keep showing what's up.
+  const hold = heroRoute && url === undefined;
+  // Dominant-color stops for the drifting shader, derived from the same
+  // (same-origin, untainted) cover the photo layer uses. The shader lerps
+  // toward new colors on its own, so it needs no cross-fade of its own.
   const palette = useAlbumPalette(src);
 
-  const [loaded, setLoaded] = useState(() => (src ? shownSrcs.has(src) : false));
+  const [fade, setFade] = useState<HeroFade>({ to: src, risen: true });
+  if (!hold && fade.to !== src) {
+    // A hero with nothing to fade from (first art, or art after dark) shows
+    // at once — its own photo fade-up handles a cold load.
+    setFade({ from: fade.to, to: src, risen: fade.to === undefined });
+  }
   useEffect(() => {
-    setLoaded(src ? shownSrcs.has(src) : false);
-  }, [src]);
+    if (!fade.from) return;
+    // Double rAF: the incoming hero must paint at 0 before the flip, or
+    // the transition has nothing to animate from (same trick as PageStack).
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setFade((f) => (f.risen ? f : { ...f, risen: true }));
+      });
+    });
+    const t = setTimeout(
+      () => setFade((f) => (f.from ? { ...f, from: undefined } : f)),
+      HERO_CROSSFADE_MS + 80,
+    );
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      clearTimeout(t);
+    };
+  }, [fade.from, fade.to]);
+
+  const crossfade = `opacity ${HERO_CROSSFADE_MS}ms ${HERO_CROSSFADE_EASE}`;
 
   return (
     <div
@@ -169,38 +289,34 @@ export function HeroBackdropLayer({ routeKey, visible, transition }: LayerProps)
         className="absolute top-0 left-0 right-0"
         style={{ height: "100vh" }}
       >
-        {/* Instant palette base: album-colored ambient light, ready +0ms from
-            the pre-warmed palette. It's a STABLE color floor — never faded —
-            so the photo fading in over it is a single opacity animation with
-            no mid-crossfade luminance dip. During load this is the whole hero
-            (no dark hold); once loaded it's the palette floor the semi-opaque
-            photo composites over (aria.fm-d7z). */}
-        {palette && (
+        {/* Outgoing hero: full under the incoming one, so the dissolve is
+            exact (only the top layer animates — no dip). With no incoming
+            hero (the front page has none) it fades out to the dark backing
+            instead. */}
+        {fade.from && (
           <div
+            key={fade.from}
             className="absolute inset-0"
-            style={{ opacity: PHOTO_OPACITY, background: paletteGradient(palette) }}
-          />
-        )}
-        {/* Hero: the cover photo, prominent. Promoted to its own compositor
-            layer (translateZ) so the opacity fade is GPU-composited and doesn't
-            repaint the full-viewport backdrop each frame while the shader runs. */}
-        {src && PHOTO_OPACITY > 0 && (
-          <img
-            src={src}
-            alt=""
-            onLoad={() => {
-              shownSrcs.add(src);
-              setLoaded(true);
-            }}
-            className="w-full h-full object-cover transition-opacity duration-500 ease-out motion-reduce:transition-none"
             style={{
-              objectPosition: "center 20%",
-              opacity: loaded ? PHOTO_OPACITY : 0,
-              willChange: "opacity",
-              filter: PHOTO_BLUR ? `blur(${PHOTO_BLUR}px)` : undefined,
-              transform: PHOTO_BLUR ? "scale(1.08)" : "translateZ(0)",
+              opacity: fade.to || !fade.risen ? 1 : 0,
+              transition: fade.to ? "none" : crossfade,
             }}
-          />
+          >
+            <HeroMedia src={fade.from} />
+          </div>
+        )}
+        {fade.to && (
+          <div
+            key={fade.to}
+            className="absolute inset-0"
+            style={{
+              opacity: fade.risen ? 1 : 0,
+              transition: fade.from ? crossfade : "none",
+              willChange: fade.from ? "opacity" : "auto",
+            }}
+          >
+            <HeroMedia src={fade.to} />
+          </div>
         )}
         {/* Living color: the drifting album-palette field, screened OVER the
             cover so only the bright accent pools add colored light. */}

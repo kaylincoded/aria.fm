@@ -466,3 +466,37 @@ body[data-keyboard-nav] *:focus-visible {
     animation: none;
   }
 }
+
+/* Detail-page sections arriving as one block (ArtistPage, aria.fm-2ew3).
+   The block commits in one frame once the catalog has settled; each
+   section then rises over 300ms, a 60ms beat behind the one above, so the
+   page settles top-down instead of landing as a wall. 150ms opacity-only
+   read as a flicker — under the threshold where a change registers as
+   motion at all. `both` holds the delayed sections at opacity 0 until
+   their turn. */
+.sections-in > * {
+  animation: section-in 300ms ease-out both;
+}
+.sections-in > :nth-child(2) {
+  animation-delay: 60ms;
+}
+.sections-in > :nth-child(3) {
+  animation-delay: 120ms;
+}
+.sections-in > :nth-child(4) {
+  animation-delay: 180ms;
+}
+.sections-in > :nth-child(n + 5) {
+  animation-delay: 240ms;
+}
+@keyframes section-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sections-in > * {
+    animation: none;
+  }
+}

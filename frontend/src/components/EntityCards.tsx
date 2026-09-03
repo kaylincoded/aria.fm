@@ -1,5 +1,6 @@
 import { Disc3 } from "lucide-react";
 import { useTrackArt } from "../lib/imageCache";
+import { FadeImg } from "./FadeImg";
 import { Emph } from "../lib/libraryFilter";
 import type { Album, Artist, Playlist } from "../types/spotify";
 
@@ -31,16 +32,24 @@ export function AlbumCard({
   const cover = useTrackArt(album.images?.[0]?.url);
   const year = album.release_date?.slice(0, 4);
   return (
-    <button onClick={onClick} onContextMenu={onContextMenu} className="group text-left">
+    <button
+      onClick={onClick}
+      onContextMenu={onContextMenu}
+      className="group text-left"
+    >
       <div className="aspect-square bg-secondary rounded overflow-hidden shadow-lg flex items-center justify-center">
         {cover ? (
-          <img
+          <FadeImg
             src={cover}
             alt={album.name}
             className="w-full h-full object-cover group-hover:scale-105 transition"
           />
         ) : (
-          <Disc3 size={28} className="text-muted-foreground/40" strokeWidth={1.25} />
+          <Disc3
+            size={28}
+            className="text-muted-foreground/40"
+            strokeWidth={1.25}
+          />
         )}
       </div>
       <div className="truncate text-sm mt-2 text-foreground">
@@ -71,10 +80,14 @@ export function ArtistCard({
 }) {
   const cover = useTrackArt(artist.images?.[0]?.url);
   return (
-    <button onClick={onClick} onContextMenu={onContextMenu} className="group text-left">
+    <button
+      onClick={onClick}
+      onContextMenu={onContextMenu}
+      className="group text-left"
+    >
       <div className="aspect-square bg-secondary rounded-full overflow-hidden shadow-lg">
         {cover && (
-          <img
+          <FadeImg
             src={cover}
             alt={artist.name}
             className="w-full h-full object-cover group-hover:scale-105 transition"
@@ -84,7 +97,9 @@ export function ArtistCard({
       <div className="truncate text-sm mt-2 text-center text-foreground">
         <Emph text={artist.name} q={highlight} />
       </div>
-      <div className="truncate text-xs text-center text-muted-foreground/80">Artist</div>
+      <div className="truncate text-xs text-center text-muted-foreground/80">
+        Artist
+      </div>
     </button>
   );
 }
@@ -102,10 +117,14 @@ export function PlaylistCard({
 }) {
   const cover = useTrackArt(playlist.images?.[0]?.url);
   return (
-    <button onClick={onClick} onContextMenu={onContextMenu} className="group text-left">
+    <button
+      onClick={onClick}
+      onContextMenu={onContextMenu}
+      className="group text-left"
+    >
       <div className="aspect-square bg-secondary rounded overflow-hidden shadow-lg">
         {cover && (
-          <img
+          <FadeImg
             src={cover}
             alt={playlist.name}
             className="w-full h-full object-cover group-hover:scale-105 transition"

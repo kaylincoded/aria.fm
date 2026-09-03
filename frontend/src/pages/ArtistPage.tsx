@@ -25,9 +25,9 @@ import {
   useTrackArt,
 } from "../lib/imageCache";
 import { EmptyState } from "../components/EmptyState";
+import { FadeImg } from "../components/FadeImg";
 import { FrostPanel } from "../components/FrostPanel";
 import { useRegisterHeroBackdrop } from "../components/HeroBackdrop";
-import { SkeletonRows } from "../components/Skeleton";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
 import type { Album, Artist, Track } from "../types/spotify";
@@ -76,6 +76,16 @@ export function ArtistPage({
   const [topTracks, setTopTracks] = useState<Track[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [related, setRelated] = useState<Artist[]>([]);
+  // Everything below the header commits in one frame, once both catalog
+  // fetches have settled. Sections used to render as each landed, and the
+  // order they landed in was wrong: related artists come from SQLite and
+  // beat the uncached top-tracks/albums round trips, so when the artist
+  // itself was cached (back from an album, hover-prefetch) "Fans also like"
+  // rendered first, at the top, then got shoved down. No placeholders stand
+  // in for the sections meanwhile — over a hero photo they read as damage,
+  // and the wait is two parallel calls (aria.fm-2ew3). Settled, not
+  // non-empty: an artist with no releases still gets the page.
+  const [catalogPending, setCatalogPending] = useState(2);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAllTopTracks, setShowAllTopTracks] = useState(false);
@@ -97,6 +107,7 @@ export function ArtistPage({
     setTopTracks([]);
     setAlbums([]);
     setRelated([]);
+    setCatalogPending(2);
     setError(null);
 
     getArtistCached(id)
@@ -117,7 +128,9 @@ export function ArtistPage({
         return [] as Track[];
       })
       .then((tracks) => {
-        if (!cancelled) setTopTracks(tracks);
+        if (cancelled) return;
+        setTopTracks(tracks);
+        setCatalogPending((n) => n - 1);
       });
 
     backend
@@ -127,7 +140,9 @@ export function ArtistPage({
         return { items: [] as Album[], limit: 0, offset: 0, total: 0 };
       })
       .then((albumsPage) => {
-        if (!cancelled) setAlbums(dedupeAlbums(albumsPage.items));
+        if (cancelled) return;
+        setAlbums(dedupeAlbums(albumsPage.items));
+        setCatalogPending((n) => n - 1);
       });
 
     backend
@@ -193,13 +208,20 @@ export function ArtistPage({
       // the real layout and flashed as a grey block on cold navs (aria.fm-d7z).
       return (
         <div>
-          <div className="px-6 pt-11 pb-5">
-            <div className="h-2.5 w-14 bg-secondary/50 rounded animate-pulse" />
-            <div className="h-11 w-64 bg-secondary/50 rounded animate-pulse mt-2" />
-            <div className="h-3 w-40 bg-secondary/40 rounded animate-pulse mt-3" />
-          </div>
-          <div className="px-6 py-6">
-            <SkeletonRows count={5} />
+          {/* Each bar sits inside a box the height of the real text line
+              (label 15px, name 45/75px at text-4xl/6xl leading-tight, sub-line
+              16px) so the block is as tall as the loaded header and nothing
+              below it shifts when the name lands (aria.fm-2ew3). */}
+          <div className="px-6 pt-11 pb-5 animate-pulse">
+            <div className="h-[15px] flex items-center">
+              <div className="h-2.5 w-14 bg-secondary/50 rounded" />
+            </div>
+            <div className="h-[45px] sm:h-[75px] mt-1 flex items-center">
+              <div className="h-7 sm:h-11 w-48 sm:w-64 bg-secondary/50 rounded" />
+            </div>
+            <div className="h-4 mt-2 flex items-center">
+              <div className="h-3 w-40 bg-secondary/40 rounded" />
+            </div>
           </div>
         </div>
       );
@@ -256,142 +278,157 @@ export function ArtistPage({
           <h1 className="text-4xl sm:text-6xl font-light leading-tight tracking-tight mt-1">
             {artist.name}
           </h1>
-          {/* Monthly listeners only — never followers. The line is always
-              rendered (so the title block doesn't shift when data lands) but
-              stays `invisible` until the listener count resolves, so we never
-              flash a follower count or a "0" before the real value arrives.
-              Monthly listeners come from the pathfinder query, which needs a
-              live session; if it never resolves the line just stays blank. */}
-          <p
-            className={`text-xs mt-2 tabular-nums ${
-              monthlyListeners != null ? "text-foreground/65" : "invisible"
-            }`}
-          >
-            {fmtFollowers(monthlyListeners ?? 0)} monthly listeners
-            {artist.genres && artist.genres.length > 0 && (
-              <> · {artist.genres.slice(0, 3).join(", ")}</>
-            )}
-          </p>
+          {/* Genres are on the artist object, so they show with the name.
+              Monthly listeners (only — never followers) come from the slower
+              pathfinder query and join the END of the line when they land,
+              fading in, so nothing already on screen shifts (aria.fm-2ew3).
+              The line always renders, holding its height, and a "0" never
+              flashes: the count is hidden until a real value arrives. With a
+              warm cache the backend answers at once and both paint together.
+              If the query never resolves the genres simply stand alone. */}
+          {(() => {
+            const genres = artist.genres?.slice(0, 3).join(", ") ?? "";
+            const hasListeners = monthlyListeners != null;
+            return (
+              <p className="text-xs mt-2 tabular-nums text-foreground/65">
+                {genres || (hasListeners ? "" : "\u00a0")}
+                <span
+                  className={`transition-opacity duration-300 ease-out motion-reduce:transition-none ${
+                    hasListeners ? "opacity-100" : "opacity-0"
+                  }`}
+                >
+                  {hasListeners && (
+                    <>
+                      {genres ? " · " : ""}
+                      {fmtFollowers(monthlyListeners)} monthly listeners
+                    </>
+                  )}
+                </span>
+              </p>
+            );
+          })()}
         </div>
       </header>
 
-      <div className="px-4 sm:px-6 py-6 space-y-10">
-        {topTracks.length > 0 && (
-          <section>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-light">Popular</h2>
-              <button
-                onClick={playTopTracks}
-                className="flex items-center gap-2 px-4 py-1.5 text-xs bg-primary hover:bg-primary/90 text-primary-foreground rounded-full transition"
-              >
-                {/* handlePlayTrackList keys pending on uris[0] when no
+      {catalogPending === 0 && (
+        <div className="px-4 sm:px-6 py-6 space-y-10 sections-in">
+          {topTracks.length > 0 && (
+            <section>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-lg font-light">Popular</h2>
+                <button
+                  onClick={playTopTracks}
+                  className="flex items-center gap-2 px-4 py-1.5 text-xs bg-primary hover:bg-primary/90 text-primary-foreground rounded-full transition"
+                >
+                  {/* handlePlayTrackList keys pending on uris[0] when no
                     offset is passed — match that here. */}
-                {pendingPlayUri && pendingPlayUri === topTrackUris[0] ? (
-                  <Loader2 size={12} className="animate-spin" />
-                ) : (
-                  <Play size={12} fill="currentColor" />
-                )}
-                Play
-              </button>
-            </div>
-            <FrostPanel heroUrl={artist.images?.[0]?.url} className="p-2">
-              <div className="flex flex-col gap-0.5">
-                {topTracksToShow.map((t, i) => (
-                  <TrackRow
-                    wrapTitle
-                    key={t.uri}
-                    track={t}
-                    trackNumber={i + 1}
-                    hideArtists
-                    isCurrent={currentTrackUri === t.uri}
-                    isPlaying={
-                      currentTrackUri === t.uri && !!isCurrentTrackPlaying
-                    }
-                    isPending={pendingPlayUri === t.uri}
-                    onPlay={playTopTrack}
-                    onTogglePlayback={onTogglePlayback}
-                    onAddToQueue={onAddToQueue}
-                  />
-                ))}
+                  {pendingPlayUri && pendingPlayUri === topTrackUris[0] ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    <Play size={12} fill="currentColor" />
+                  )}
+                  Play
+                </button>
               </div>
-            </FrostPanel>
-            {topTracks.length > TOP_TRACKS_VISIBLE && (
-              // Outline sibling of the Play pill above — a control that
-              // looks like one, not bare text (aria.fm-6al). Filled like the
-              // track panel so the border doesn't vanish when scroll carries
-              // it into the bright zone of the hero backdrop.
-              <button
-                onClick={() => setShowAllTopTracks((v) => !v)}
-                className="mt-3 px-4 py-1.5 text-xs rounded-full border border-border bg-card/25 text-muted-foreground hover:text-foreground hover:border-muted-foreground/60 transition"
-              >
-                {showAllTopTracks
-                  ? "Show less"
-                  : `Show all ${topTracks.length}`}
-              </button>
-            )}
-          </section>
-        )}
+              <FrostPanel heroUrl={artist.images?.[0]?.url} className="p-2">
+                <div className="flex flex-col gap-0.5">
+                  {topTracksToShow.map((t, i) => (
+                    <TrackRow
+                      wrapTitle
+                      key={t.uri}
+                      track={t}
+                      trackNumber={i + 1}
+                      hideArtists
+                      isCurrent={currentTrackUri === t.uri}
+                      isPlaying={
+                        currentTrackUri === t.uri && !!isCurrentTrackPlaying
+                      }
+                      isPending={pendingPlayUri === t.uri}
+                      onPlay={playTopTrack}
+                      onTogglePlayback={onTogglePlayback}
+                      onAddToQueue={onAddToQueue}
+                    />
+                  ))}
+                </div>
+              </FrostPanel>
+              {topTracks.length > TOP_TRACKS_VISIBLE && (
+                // Outline sibling of the Play pill above — a control that
+                // looks like one, not bare text (aria.fm-6al). Filled like the
+                // track panel so the border doesn't vanish when scroll carries
+                // it into the bright zone of the hero backdrop.
+                <button
+                  onClick={() => setShowAllTopTracks((v) => !v)}
+                  className="mt-3 px-4 py-1.5 text-xs rounded-full border border-border bg-card/25 text-muted-foreground hover:text-foreground hover:border-muted-foreground/60 transition"
+                >
+                  {showAllTopTracks
+                    ? "Show less"
+                    : `Show all ${topTracks.length}`}
+                </button>
+              )}
+            </section>
+          )}
 
-        {groups.albums.length > 0 && (
-          <AlbumSection
-            title="Albums"
-            albums={groups.albums}
-            onAlbumClick={(a) => {
-              hintAlbum(a);
-              nav.navigate({ kind: "album", id: a.id });
-            }}
-            onPlay={(albumUri) => onPlayInContext(albumUri)}
-            onAlbumMenu={openAlbumMenu}
-            pendingPlayUri={pendingPlayUri}
-          />
-        )}
-        {groups.singles.length > 0 && (
-          <AlbumSection
-            title="Singles & EPs"
-            albums={groups.singles}
-            onAlbumClick={(a) => {
-              hintAlbum(a);
-              nav.navigate({ kind: "album", id: a.id });
-            }}
-            onPlay={(albumUri) => onPlayInContext(albumUri)}
-            onAlbumMenu={openAlbumMenu}
-            pendingPlayUri={pendingPlayUri}
-          />
-        )}
-        {groups.compilations.length > 0 && (
-          <AlbumSection
-            title="Compilations"
-            albums={groups.compilations}
-            onAlbumClick={(a) => {
-              hintAlbum(a);
-              nav.navigate({ kind: "album", id: a.id });
-            }}
-            onPlay={(albumUri) => onPlayInContext(albumUri)}
-            onAlbumMenu={openAlbumMenu}
-            pendingPlayUri={pendingPlayUri}
-          />
-        )}
-        {/* Discovery trailhead — deliberately the LAST section (the "where
+          {groups.albums.length > 0 && (
+            <AlbumSection
+              title="Albums"
+              albums={groups.albums}
+              onAlbumClick={(a) => {
+                hintAlbum(a);
+                nav.navigate({ kind: "album", id: a.id });
+              }}
+              onPlay={(albumUri) => onPlayInContext(albumUri)}
+              onAlbumMenu={openAlbumMenu}
+              pendingPlayUri={pendingPlayUri}
+            />
+          )}
+          {groups.singles.length > 0 && (
+            <AlbumSection
+              title="Singles & EPs"
+              albums={groups.singles}
+              onAlbumClick={(a) => {
+                hintAlbum(a);
+                nav.navigate({ kind: "album", id: a.id });
+              }}
+              onPlay={(albumUri) => onPlayInContext(albumUri)}
+              onAlbumMenu={openAlbumMenu}
+              pendingPlayUri={pendingPlayUri}
+            />
+          )}
+          {groups.compilations.length > 0 && (
+            <AlbumSection
+              title="Compilations"
+              albums={groups.compilations}
+              onAlbumClick={(a) => {
+                hintAlbum(a);
+                nav.navigate({ kind: "album", id: a.id });
+              }}
+              onPlay={(albumUri) => onPlayInContext(albumUri)}
+              onAlbumMenu={openAlbumMenu}
+              pendingPlayUri={pendingPlayUri}
+            />
+          )}
+          {/* Discovery trailhead — deliberately the LAST section (the "where
             next?" beat lands after the catalog). Keyed by artist id so the
             Show all/less state resets on navigation between artists. Spec:
             docs/planning-artifacts/ux-designs/ux-aria-fm-2026-07-07/. */}
-        <RelatedArtistsSection
-          key={id}
-          artists={related}
-          onOpen={(a) => {
-            hintArtist(a);
-            nav.navigate({ kind: "artist", id: a.id });
-          }}
-          onMenu={(e, a) =>
-            ctxMenu.open(e, () =>
-              buildArtistMenu(a, {
-                navRadio: (seed) => nav.navigate({ kind: "station", seed }),
-                toast: (msg, kind, icon) => toast.push(msg, kind, icon),
-              }),
-            )
-          }
-        />
-      </div>
+          <RelatedArtistsSection
+            key={id}
+            artists={related}
+            onOpen={(a) => {
+              hintArtist(a);
+              nav.navigate({ kind: "artist", id: a.id });
+            }}
+            onMenu={(e, a) =>
+              ctxMenu.open(e, () =>
+                buildArtistMenu(a, {
+                  navRadio: (seed) => nav.navigate({ kind: "station", seed }),
+                  toast: (msg, kind, icon) => toast.push(msg, kind, icon),
+                }),
+              )
+            }
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -504,7 +541,7 @@ function RelatedArtistCard({
         {/* alt stays empty: the name below is the button's accessible
             label, so the artist is announced exactly once. */}
         {cover && (
-          <img src={cover} alt="" className="w-full h-full object-cover" />
+          <FadeImg src={cover} alt="" className="w-full h-full object-cover" />
         )}
       </div>
       <div className="truncate text-sm mt-3 group-hover:underline">
@@ -580,7 +617,7 @@ function AlbumCard({
     >
       <div className="relative aspect-square mb-2 rounded shadow-lg overflow-hidden bg-secondary">
         {cover && (
-          <img src={cover} alt="" className="w-full h-full object-cover" />
+          <FadeImg src={cover} alt="" className="w-full h-full object-cover" />
         )}
         <button
           onClick={(e) => {

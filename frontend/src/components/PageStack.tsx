@@ -178,94 +178,126 @@ export function PageStack({ routes, animating, renderRoute }: Props) {
   // exiting card and fades out with the base cross-fade.
   const backdropKey =
     frontIdx >= 0 ? cards[frontIdx].key : cards[cards.length - 1]?.key;
+  // Artist and album pages always resolve a hero, but only after they
+  // mount and load; the layer holds the previous hero for them until it
+  // arrives, instead of dropping to dark in between (aria.fm-2ew3).
+  const frontKind = frontIdx >= 0 ? cards[frontIdx].route.kind : undefined;
+  const heroRoute = frontKind === "artist" || frontKind === "album";
 
   return (
     <>
       <HeroBackdropLayer
         routeKey={backdropKey}
+        heroRoute={heroRoute}
         visible={frontIdx >= 0}
         transition={transition}
       />
-      {cards.map((card, i) => {
-        const isFront = i === frontIdx;
-        // entering starts nudged in from the right and flips to active (→ 0)
-        // next frame; exiting nudges back out to the right. A settled card
-        // (front or covered) sits at 0.
-        const tx =
-          card.status === "entering" || card.status === "exiting"
-            ? SHIFT
-            : "0px";
-        // Cross-fade: the front card is opaque; the entering card fades up
-        // from 0 (it becomes front on the next frame), and exiting/covered
-        // cards fade out so they never compete with the front one.
-        const opacity =
-          card.status === "entering" ? 0 : isFront ? 1 : 0;
+      {/* Isolated group for the cross-fade (aria.fm-2ew3). Two cards fading
+          in opposite directions with normal blending never add back up to
+          the page: at the midpoint each is half-transparent, so the darker
+          scrim behind them shows through — a dip that read as a dark flash
+          even when the two pages shared a hero. plus-lighter adds the
+          premultiplied layers linearly (a*new + (1-a)*old, exactly what CSS
+          view transitions do), and the isolation keeps that addition among
+          the cards only, composited normally over the hero. The blend is on
+          only while a slide runs; at rest one card is at 1 and the rest at
+          0, where normal and plus-lighter render identically. */}
+      <div
+        className="absolute inset-0"
+        style={{ isolation: "isolate", zIndex: 1, pointerEvents: "none" }}
+      >
+        {cards.map((card, i) => {
+          const isFront = i === frontIdx;
+          // entering starts nudged in from the right and flips to active (→ 0)
+          // next frame; exiting nudges back out to the right. A settled card
+          // (front or covered) sits at 0.
+          const tx =
+            card.status === "entering" || card.status === "exiting"
+              ? SHIFT
+              : "0px";
+          // Cross-fade: the front card is opaque; the entering card fades up
+          // from 0 (it becomes front on the next frame), and exiting/covered
+          // cards fade out so they never compete with the front one. The card
+          // directly under an entering one holds at 1 until the entering card
+          // flips to active, so both fades run on the same frame with the same
+          // curve and their opacities always sum to 1 — the plus-lighter group
+          // below relies on that (aria.fm-2ew3).
+          const underEntering =
+            !isFront &&
+            card.status !== "exiting" &&
+            cards[frontIdx]?.status === "entering" &&
+            i === frontIdx - 1;
+          const opacity =
+            card.status === "entering" ? 0 : isFront || underEntering ? 1 : 0;
 
-        return (
-          <div
-            key={card.key}
-            // No bg here: the HeroBackdropLayer behind the stack is the uniform
-            // opaque background (its bg-background/90 overlay reads as solid
-            // dark over the app root, faint hero showing through where present).
-            // Transparent cards let that single backdrop persist across
-            // detail<->detail navigation instead of each card fading its own.
-            // overflow-clip: the card is transformed, so it's the containing
-            // block for position:fixed descendants — FrostPanel's 100vh frost
-            // image among them. That image runs past the card by the bar
-            // heights, and without clipping it counted as scrollable overflow
-            // on the overflow-hidden region wrapper above the stack, which a
-            // scrollIntoView then scrolled and nothing could scroll back
-            // (aria.fm-fb7u). clip (not hidden) so the card itself doesn't
-            // become a scroll container and inherit the same trap.
-            className="absolute inset-0 overflow-clip"
-            style={{
-              transform: `translate3d(${tx}, 0, 0)`,
-              opacity,
-              transition,
-              // Hint only during the slide; a permanent will-change keeps a
-              // compositor layer promoted forever (memory + setup cost).
-              willChange:
-                card.status === "entering" || card.status === "exiting"
-                  ? "transform, opacity"
-                  : "auto",
-              pointerEvents: isFront ? "auto" : "none",
-              zIndex: i + 1,
-            }}
-            onTransitionEnd={
-              card.status === "exiting"
-                ? (e) => {
-                    if (e.propertyName !== "transform") return;
-                    setCards((prev) =>
-                      prev.filter((c) => c.key !== card.key),
-                    );
-                  }
-                : undefined
-            }
-            aria-hidden={!isFront}
-          >
+          return (
             <div
-              className="absolute inset-0"
-              // The card's scroll container — pages target it directly via
-              // lib/scroll.ts instead of scrollIntoView (aria.fm-fb7u).
-              data-page-scroll=""
+              key={card.key}
+              // No bg here: the HeroBackdropLayer behind the stack is the uniform
+              // opaque background (its bg-background/90 overlay reads as solid
+              // dark over the app root, faint hero showing through where present).
+              // Transparent cards let that single backdrop persist across
+              // detail<->detail navigation instead of each card fading its own.
+              // overflow-clip: the card is transformed, so it's the containing
+              // block for position:fixed descendants — FrostPanel's 100vh frost
+              // image among them. That image runs past the card by the bar
+              // heights, and without clipping it counted as scrollable overflow
+              // on the overflow-hidden region wrapper above the stack, which a
+              // scrollIntoView then scrolled and nothing could scroll back
+              // (aria.fm-fb7u). clip (not hidden) so the card itself doesn't
+              // become a scroll container and inherit the same trap.
+              className="absolute inset-0 overflow-clip"
               style={{
-                // Only the settled front card shows a scrollbar; covered/
-                // sliding cards hide it so the native thumb doesn't ride along
-                // with the translate. This toggles the bar's VISIBILITY only —
-                // scrollbar-gutter:stable below keeps the gutter (and thus the
-                // card's content width) reserved in every state, so flipping
-                // overflow auto<->hidden never reflows the page. Before the
-                // gutter was added this snap at slide-end shifted durations
-                // right and made the hero art look momentarily zoomed.
-                overflowY: isFront && !animating ? "auto" : "hidden",
-                scrollbarGutter: "stable",
+                transform: `translate3d(${tx}, 0, 0)`,
+                opacity,
+                transition,
+                // Hint only during the slide; a permanent will-change keeps a
+                // compositor layer promoted forever (memory + setup cost).
+                willChange:
+                  card.status === "entering" || card.status === "exiting"
+                    ? "transform, opacity"
+                    : "auto",
+                pointerEvents: isFront ? "auto" : "none",
+                zIndex: i + 1,
+                mixBlendMode:
+                  animating && !reduced ? "plus-lighter" : undefined,
               }}
+              onTransitionEnd={
+                card.status === "exiting"
+                  ? (e) => {
+                      if (e.propertyName !== "transform") return;
+                      setCards((prev) =>
+                        prev.filter((c) => c.key !== card.key),
+                      );
+                    }
+                  : undefined
+              }
+              aria-hidden={!isFront}
             >
-              {renderRoute(card.route)}
+              <div
+                className="absolute inset-0"
+                // The card's scroll container — pages target it directly via
+                // lib/scroll.ts instead of scrollIntoView (aria.fm-fb7u).
+                data-page-scroll=""
+                style={{
+                  // Only the settled front card shows a scrollbar; covered/
+                  // sliding cards hide it so the native thumb doesn't ride along
+                  // with the translate. This toggles the bar's VISIBILITY only —
+                  // scrollbar-gutter:stable below keeps the gutter (and thus the
+                  // card's content width) reserved in every state, so flipping
+                  // overflow auto<->hidden never reflows the page. Before the
+                  // gutter was added this snap at slide-end shifted durations
+                  // right and made the hero art look momentarily zoomed.
+                  overflowY: isFront && !animating ? "auto" : "hidden",
+                  scrollbarGutter: "stable",
+                }}
+              >
+                {renderRoute(card.route)}
+              </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </>
   );
 }

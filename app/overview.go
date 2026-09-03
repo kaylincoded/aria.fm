@@ -140,13 +140,37 @@ func parseArtistOverview(raw []byte) (*artistOverview, error) {
 }
 
 // GetArtistMonthlyListeners returns the artist's monthly-listener count via
-// the pathfinder overview. Requires a live librespot session; returns an
-// error otherwise so the caller can fall back to followers. Never cached —
-// the count moves and the page shows it live.
+// the pathfinder overview. Served stale-while-revalidate from the local
+// metadata cache (aria.fm-2ew3): the pathfinder round trip is the slowest
+// call on the artist page, and gating the header's listener line on it
+// made that line land after everything else. A warm row is returned at
+// once and refreshed in the background, so revisits paint the line with
+// the header and the count is never more than one visit behind. On a cold
+// miss it needs a live librespot session; returns an error otherwise so
+// the caller can fall back to followers.
 func (a *App) GetArtistMonthlyListeners(id string) (int64, error) {
+	if a.metaStore != nil {
+		if data, ok, _ := a.metaStore.GetEntity("artist_listeners", id); ok {
+			var cached int64
+			if json.Unmarshal([]byte(data), &cached) == nil && cached > 0 {
+				go a.refreshArtistListeners(id)
+				return cached, nil
+			}
+		}
+	}
+	return a.refreshArtistListeners(id)
+}
+
+// refreshArtistListeners fetches the live count and caches it. Zero is
+// returned but never cached, for the same reason GetArtistRelated skips
+// empty results: a silent schema drift must not pin a bad value forever.
+func (a *App) refreshArtistListeners(id string) (int64, error) {
 	ov, err := a.fetchArtistOverview(id)
 	if err != nil {
 		return 0, err
+	}
+	if ov.MonthlyListeners > 0 {
+		a.cacheEntity("artist_listeners", id, "", ov.MonthlyListeners)
 	}
 	return ov.MonthlyListeners, nil
 }
