@@ -1,3 +1,4 @@
+import type { ToastFn } from "../components/Toast";
 // Shared actions behind the "Add to playlist" submenu, so the track
 // menu builder doesn't need extra callbacks threaded through every page
 // that renders it (TrackRow, NowPlayingBar, …). Toasts come from the
@@ -7,7 +8,7 @@ import * as backend from "./backend";
 import { formatError } from "./format";
 import { addCreatedPlaylist } from "./userContext";
 
-type Toast = (msg: string, kind?: "info" | "error") => void;
+type Toast = ToastFn;
 
 // addUrisToPlaylist appends the given track URIs to an existing playlist.
 export async function addUrisToPlaylist(

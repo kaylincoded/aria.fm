@@ -1,3 +1,4 @@
+import type { ToastFn } from "../../components/Toast";
 import type { Playlist } from "../../types/spotify";
 import * as backend from "../backend";
 import { formatError } from "../format";
@@ -14,7 +15,7 @@ export interface PlaylistMenuCallbacks {
   // instead. Pass undefined to fall back to the public surface.
   currentUserID?: string;
   navRadio?: (seedUri: string) => void;
-  toast: (msg: string, kind?: "info" | "error") => void;
+  toast: ToastFn;
   // Owner-only ops, supplied by usePlaylistOps(). When omitted the
   // Edit / Delete rows are skipped even for an owned playlist.
   onEdit?: (p: Playlist) => void;
@@ -81,6 +82,7 @@ export function buildPlaylistMenu(
       cb.toast(
         ok ? "Link copied to clipboard" : "Could not copy link",
         ok ? "info" : "error",
+        ok ? "link" : "error",
       );
     },
   });

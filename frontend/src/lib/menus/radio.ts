@@ -1,3 +1,4 @@
+import type { ToastFn } from "../../components/Toast";
 import type { ContextMenuItem } from "../contextMenu";
 import * as backend from "../backend";
 import { formatError } from "../format";
@@ -9,14 +10,14 @@ import { formatError } from "../format";
 // falls back to its primary artist's radio (handled server-side).
 export function startRadioItem(
   seedUri: string,
-  toast: (msg: string, kind?: "info" | "error") => void,
+  toast: ToastFn,
 ): ContextMenuItem {
   return {
     label: "Start radio",
     onSelect: async () => {
       try {
         await backend.StartRadio(seedUri);
-        toast("Starting radio…", "info");
+        toast("Starting radio…", "info", "spinner");
       } catch (e) {
         toast(formatError(e, "Could not start radio"));
       }

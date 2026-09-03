@@ -1,3 +1,4 @@
+import type { ToastFn } from "../components/Toast";
 import { useEffect, useRef, useState } from "react";
 import { Search as SearchIcon, SearchX, X } from "lucide-react";
 import * as backend from "../lib/backend";
@@ -227,7 +228,9 @@ function SearchTab({
   const toast = useToast();
   const playlistOps = usePlaylistOps();
   const navArtist = (id: string) => nav.navigate({ kind: "artist", id });
-  const pushToast = (msg: string, k?: "info" | "error") => toast.push(msg, k);
+  const pushToast: ToastFn = (msg, k, icon) => {
+    toast.push(msg, k, icon);
+  };
 
   if (kind === "track") {
     const tracks = results.tracks?.items ?? [];

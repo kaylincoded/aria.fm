@@ -1,3 +1,4 @@
+import type { ToastFn } from "../components/Toast";
 import {
   createContext,
   useCallback,
@@ -115,7 +116,7 @@ function NewPlaylistModal({
 }: {
   uris: string[];
   onClose: () => void;
-  toast: (msg: string, kind?: "info" | "error") => void;
+  toast: ToastFn;
 }) {
   const [name, setName] = useState("New Playlist");
   const [creating, setCreating] = useState(false);
@@ -200,7 +201,7 @@ function EditDetailsModal({
 }: {
   playlist: Playlist;
   onClose: () => void;
-  toast: (msg: string, kind?: "info" | "error") => void;
+  toast: ToastFn;
 }) {
   const [name, setName] = useState(playlist.name);
   const [description, setDescription] = useState(playlist.description ?? "");
@@ -312,7 +313,7 @@ function DeleteConfirm({
 }: {
   playlist: Playlist;
   onClose: () => void;
-  toast: (msg: string, kind?: "info" | "error") => void;
+  toast: ToastFn;
 }) {
   const [deleting, setDeleting] = useState(false);
 
@@ -338,7 +339,7 @@ function DeleteConfirm({
           detail: { id: playlist.id },
         }),
       );
-      toast("Playlist deleted", "info");
+      toast("Playlist deleted", "info", "trash");
       onClose();
     } catch (e) {
       toast(formatError(e, "Couldn't delete playlist"));

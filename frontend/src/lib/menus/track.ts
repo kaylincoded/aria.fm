@@ -1,3 +1,4 @@
+import type { ToastFn } from "../../components/Toast";
 import type { Track } from "../../types/spotify";
 import { addUrisToPlaylist } from "../addToPlaylist";
 import * as backend from "../backend";
@@ -22,7 +23,7 @@ export interface TrackMenuCallbacks {
   navRadio?: (seedUri: string) => void;
   // Push a toast. kind defaults to "error" in the underlying provider,
   // so confirmation toasts must opt into "info".
-  toast: (msg: string, kind?: "info" | "error") => void;
+  toast: ToastFn;
 }
 
 // buildTrackMenu produces the right-click items for a single track.
@@ -90,7 +91,7 @@ export function buildTrackMenu(
       onSelect: async () => {
         try {
           await backend.AddToQueue(track.uri);
-          cb.toast("Added to queue", "info");
+          cb.toast("Added to queue", "info", "queue");
         } catch (e) {
           cb.toast(formatError(e, "Could not add to queue"));
         }
@@ -137,6 +138,7 @@ export function buildTrackMenu(
       cb.toast(
         ok ? "Link copied to clipboard" : "Could not copy link",
         ok ? "info" : "error",
+        ok ? "link" : "error",
       );
     },
   });

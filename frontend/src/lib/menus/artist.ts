@@ -1,3 +1,4 @@
+import type { ToastFn } from "../../components/Toast";
 import type { Artist } from "../../types/spotify";
 import * as backend from "../backend";
 import { formatError } from "../format";
@@ -8,7 +9,7 @@ import { artistURL, copyToClipboard } from "../spotifyURL";
 
 export interface ArtistMenuCallbacks {
   navRadio?: (seedUri: string) => void;
-  toast: (msg: string, kind?: "info" | "error") => void;
+  toast: ToastFn;
 }
 
 export function buildArtistMenu(
@@ -47,6 +48,7 @@ export function buildArtistMenu(
         cb.toast(
           ok ? "Link copied to clipboard" : "Could not copy link",
           ok ? "info" : "error",
+          ok ? "link" : "error",
         );
       },
     },
