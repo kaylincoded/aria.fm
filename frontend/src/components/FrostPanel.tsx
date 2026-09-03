@@ -1,20 +1,21 @@
-import { useEffect, useState } from "react";
-import { useTrackArt } from "../lib/imageCache";
-import { heroFadeSeen, markHeroFadeSeen } from "./HeroBackdrop";
+import { useLayoutEffect, useRef, useState } from "react";
+import { frostArt } from "../lib/imageCache";
 
 // Translucent panel for track lists sitting over the hero backdrop
-// (aria.fm-6al). The frost is NOT backdrop-filter: PageStack cards animate
-// opacity, which makes the card a backdrop root while it's in flight, so a
-// backdrop-filter inside could only sample the hero after the transition
-// settled — the blur visibly popped in late. Instead the panel clips its own
-// blurred copy of the hero image. position:fixed anchors it to the nearest
-// transformed ancestor — the PageStack card (its translate3d is always set) —
-// so the frost mirrors the persistent hero layer's geometry, stays put while
-// the panel scrolls past, and fades/slides WITH the card during transitions.
+// (aria.fm-6al): a soft fill, a hairline, and a frosted copy of the hero
+// showing through the rows.
 //
-// The knobs stay tiny on purpose: the frost is a soft color glow inside the
-// panel, never a visible photo (the sharp-hero rule in DESIGN taste stands).
-const FROST_BLUR = 24;
+// The frost is the image proxy's pre-blurred rendition of the hero
+// (aria.fm-zdr6) — a plain <img>, no CSS filter, no backdrop-filter. It's
+// absolutely positioned INSIDE the panel, so the panel's overflow clips it
+// (the earlier position:fixed copy was never clipped and painted a blurred
+// full-window layer on every frame, aria.fm-wmj1). To read as a window
+// onto the hero rather than a picture stuck to the panel, it's sized and
+// placed to coincide with the hero layer behind the page — the card's box,
+// 100vh tall from its top — and re-anchored on every scroll of the page
+// with a transform, which the compositor moves without layout or paint.
+// The panel's fill stays translucent, so the real hero shows through as
+// well; the frost is the faint soft echo laid over that.
 const FROST_OPACITY = 0.12;
 
 interface Props {
@@ -26,37 +27,70 @@ interface Props {
 }
 
 export function FrostPanel({ heroUrl, className = "", children }: Props) {
-  const src = useTrackArt(heroUrl);
-  // Fade in on the hero photo's trigger (same shownSrcs registry — see
-  // HeroBackdropLayer's img), so the frost arrives WITH the backdrop instead
-  // of popping in after its own load event. 300ms, the same clock as the
-  // page sections and cover art (aria.fm-2ew3), so nothing on the page
-  // fades on a beat of its own.
-  const [loaded, setLoaded] = useState(() => (src ? heroFadeSeen(src) : false));
-  useEffect(() => {
-    setLoaded(src ? heroFadeSeen(src) : false);
+  const src = frostArt(heroUrl);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const img = imgRef.current;
+    if (!panel || !img || !src) return;
+    const scroller = panel.closest<HTMLElement>("[data-page-scroll]");
+    if (!scroller) return;
+    // Where the panel's padding box sits in the scroller's content space,
+    // from layout offsets rather than rects: the sections' entry animation
+    // translates the panel for 300ms, and a rect read mid-rise would pin
+    // the frost 6px off for good.
+    const place = () => {
+      let top = panel.clientTop;
+      let left = panel.clientLeft;
+      for (
+        let el: HTMLElement | null = panel;
+        el && el !== scroller;
+        el = el.offsetParent as HTMLElement | null
+      ) {
+        top += el.offsetTop;
+        left += el.offsetLeft;
+      }
+      img.style.width = `${scroller.getBoundingClientRect().width}px`;
+      // The hero layer's top-left is the scroller's top-left; in content
+      // space that's (0, scrollTop).
+      img.style.transform = `translate3d(${-left}px, ${scroller.scrollTop - top}px, 0)`;
+    };
+    place();
+    scroller.addEventListener("scroll", place, { passive: true });
+    const ro = new ResizeObserver(place);
+    ro.observe(scroller);
+    ro.observe(panel);
+    return () => {
+      scroller.removeEventListener("scroll", place);
+      ro.disconnect();
+    };
   }, [src]);
+
   return (
     <div
+      ref={panelRef}
       className={`relative overflow-hidden rounded-lg border border-border/50 bg-card/40 ${className}`}
     >
       {src && (
         <img
+          ref={imgRef}
           src={src}
           alt=""
           aria-hidden
-          onLoad={() => {
-            markHeroFadeSeen(src);
-            setLoaded(true);
-          }}
-          className="fixed top-0 left-0 w-full object-cover pointer-events-none transition-opacity duration-300 ease-out motion-reduce:transition-none"
+          onLoad={() => setLoaded(true)}
+          // max-w-none: preflight caps <img> at 100% of its containing block,
+          // which here is the panel — the frost must be the stage's width.
+          className="absolute left-0 top-0 max-w-none object-cover pointer-events-none transition-opacity duration-300 ease-out motion-reduce:transition-none"
           style={{
             // Mirror HeroBackdropLayer's media box (100vh, top-anchored,
-            // same crop) so the glow lines up with the photo behind.
+            // same crop) so the frost lines up with the photo behind.
             height: "100vh",
             objectPosition: "center 20%",
-            filter: `blur(${FROST_BLUR}px)`,
             opacity: loaded ? FROST_OPACITY : 0,
+            willChange: "transform",
           }}
         />
       )}

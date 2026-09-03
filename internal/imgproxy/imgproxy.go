@@ -100,6 +100,18 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, raw, http.StatusFound)
 		return
 	}
+	if r.URL.Query().Get("frost") != "" {
+		// Blurred rendition (see frost.go). Purely decorative, so a failure
+		// here is a 404 rather than a redirect — the panel just shows no
+		// frost; the CDN has nothing blurred to fall back to.
+		frost, err := s.frost(raw, data)
+		if err != nil {
+			log.Printf("imgproxy: frost %s: %v", raw, err)
+			http.Error(w, "frost unavailable", http.StatusNotFound)
+			return
+		}
+		data, ctype = frost, "image/jpeg"
+	}
 	if ctype == "" {
 		ctype = "image/jpeg"
 	}
@@ -184,6 +196,35 @@ func (s *Service) download(ctx context.Context, raw, dataPath, ctypePath string)
 		}
 	}
 	return &fetched{data: data, ctype: ctype}, nil
+}
+
+// frost returns the blurred rendition of the image at raw (whose original
+// bytes are data): from disk if it's been made before, else computed and
+// written through. Concurrent requests collapse into one computation.
+func (s *Service) frost(raw string, data []byte) ([]byte, error) {
+	var path string
+	if s.dir != "" {
+		path = filepath.Join(s.dir, hashName(raw)+".frost")
+		if b, err := os.ReadFile(path); err == nil {
+			return b, nil
+		}
+	}
+	v, err, _ := s.sf.Do(raw+"#frost", func() (any, error) {
+		out, err := FrostRendition(data)
+		if err != nil {
+			return nil, err
+		}
+		if path != "" {
+			if err := os.WriteFile(path, out, 0o644); err != nil {
+				log.Printf("imgproxy: frost cache write %q: %v", path, err)
+			}
+		}
+		return out, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.([]byte), nil
 }
 
 func hashName(raw string) string {

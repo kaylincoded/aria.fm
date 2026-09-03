@@ -83,16 +83,8 @@ export function useRegisterHeroBackdrop(
 
 // URLs whose hero has already faded in once this session. A revisit (or
 // cross-navigation to a page with the same art) then starts opaque instead of
-// fading up from black again. Shared with FrostPanel so the in-panel frost
-// fades in on the same trigger and clock as the hero photo itself.
+// fading up from black again.
 const shownSrcs = new Set<string>();
-
-export function heroFadeSeen(src: string): boolean {
-  return shownSrcs.has(src);
-}
-export function markHeroFadeSeen(src: string): void {
-  shownSrcs.add(src);
-}
 
 // --- backdrop composition knobs (tune for vibrance vs. legibility) ---
 // The cover photo is the hero of the backdrop (blurred, prominent). The
@@ -163,6 +155,14 @@ function HeroMedia({ src }: { src: string }) {
   const [loaded, setLoaded] = useState(() => shownSrcs.has(src));
   return (
     <div className="absolute inset-0">
+      {/* Opaque base. The palette floor and the photo are both 70% by
+          design, so without this an entry is translucent, and during a
+          cross-fade the 30% showing through the incoming photo was the
+          OUTGOING photo instead of the page's black — brighter than the
+          steady state, so the backdrop stepped darker the moment the old
+          hero unmounted (aria.fm-wmj1). With the base, both sides of the
+          dissolve are opaque and the end of it changes nothing. */}
+      <div className="absolute inset-0 bg-background" />
       {/* Instant palette base: album-colored ambient light, ready +0ms from
           the pre-warmed palette. It's a STABLE color floor — never faded —
           so the photo fading in over it is a single opacity animation with

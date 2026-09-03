@@ -134,13 +134,13 @@ func TestServeHTTP_MissingOrBadURL(t *testing.T) {
 
 func TestHostAllowed(t *testing.T) {
 	cases := map[string]bool{
-		"i.scdn.co":                     true,
-		"mosaic.scdn.co":                true,
-		"image-cdn-ak.spotifycdn.com":   true,
-		"i.scdn.co:443":                 true,
-		"evil.com":                      false,
-		"scdn.co.evil.com":              false,
-		"notspotifycdn.com":             false,
+		"i.scdn.co":                   true,
+		"mosaic.scdn.co":              true,
+		"image-cdn-ak.spotifycdn.com": true,
+		"i.scdn.co:443":               true,
+		"evil.com":                    false,
+		"scdn.co.evil.com":            false,
+		"notspotifycdn.com":           false,
 	}
 	for host, want := range cases {
 		if got := hostAllowed(host); got != want {

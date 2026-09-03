@@ -472,10 +472,15 @@ body[data-keyboard-nav] *:focus-visible {
    section then rises over 300ms, a 60ms beat behind the one above, so the
    page settles top-down instead of landing as a wall. 150ms opacity-only
    read as a flicker — under the threshold where a change registers as
-   motion at all. `both` holds the delayed sections at opacity 0 until
-   their turn. */
+   motion at all. `backwards` holds the delayed sections at opacity 0
+   until their turn and then releases them: NOT `both` — a transform
+   animation that keeps filling forwards leaves the section a containing
+   block for fixed descendants for good, which is how the old frost image
+   ended up anchored to the Popular section and scrolling with it
+   (aria.fm-wmj1). The end state is the natural one, so releasing it is
+   invisible. */
 .sections-in > * {
-  animation: section-in 300ms ease-out both;
+  animation: section-in 300ms ease-out backwards;
 }
 .sections-in > :nth-child(2) {
   animation-delay: 60ms;

@@ -19,6 +19,15 @@ function proxied(url: string | undefined): string | undefined {
   return `${ROUTE}?u=${encodeURIComponent(url)}`;
 }
 
+// frostArt is the proxy's blurred rendition of a hero (imgproxy/frost.go):
+// the Gaussian is computed once on the Go side and cached, so the panel
+// that shows it renders a plain image with no filter work per frame
+// (aria.fm-zdr6). Only defined for proxied (Spotify CDN) URLs.
+export function frostArt(url: string | undefined): string | undefined {
+  const src = proxied(url);
+  return src ? `${src}&frost=1` : undefined;
+}
+
 // idle defers prefetch traffic so it doesn't compete with user-initiated
 // rendering. Falls back to setTimeout where requestIdleCallback is absent
 // (WebKitGTK pre-2.40 etc).
@@ -82,9 +91,7 @@ export function prefetchAlbumCovers(album: Album | undefined | null): void {
 
 // prefetchArtistImages warms the artist hero so visiting the artist page is
 // instant. Used when an artist is referenced from a clickable surface.
-export function prefetchArtistImages(
-  artist: Artist | undefined | null,
-): void {
+export function prefetchArtistImages(artist: Artist | undefined | null): void {
   if (!artist?.images?.length) return;
   warmHero(artist.images[0]?.url);
 }

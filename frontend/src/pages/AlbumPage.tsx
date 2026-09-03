@@ -245,7 +245,10 @@ export function AlbumPage({
   return (
     <div className="relative">
       <div className="px-4 sm:px-6 py-6">
-        <header className="flex gap-4 sm:gap-6 mb-8" onContextMenu={openAlbumMenu}>
+        <header
+          className="flex gap-4 sm:gap-6 mb-8"
+          onContextMenu={openAlbumMenu}
+        >
           <div className="w-28 h-28 sm:w-48 sm:h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary">
             {cover && (
               <img src={cover} alt="" className="w-full h-full object-cover" />
