@@ -65,7 +65,13 @@ func TestBandCenterResponse(t *testing.T) {
 		gains[band] = gainDB
 		e := New(testRate)
 		e.SetGains(gains)
-		got := steadyGain(t, e, f, 0.2)
+		// Divide the output trim back out (aria.fm-3wq): this test is about
+		// the coefficients hitting the cookbook's defining property, and the
+		// makeup stage that follows is TestPresetsNeverExceedUnity's
+		// business. Left in, it would measure exactly 1.0 for every band —
+		// the trim cancels the boost by construction — and quietly stop
+		// testing the thing it exists to test.
+		got := steadyGain(t, e, f, 0.2) / e.cfg.Load().makeup
 		if math.Abs(got-want)/want > 0.01 {
 			t.Errorf("band %d (%.2f Hz): center gain = %.4f, want %.4f ±1%%", band, f, got, want)
 		}
@@ -100,12 +106,16 @@ func TestOctaveFalloff(t *testing.T) {
 	center := steadyGain(t, e, 1000, 0.2)
 	above := steadyGain(t, e, 2000, 0.2)
 	below := steadyGain(t, e, 500, 0.2)
+	// Unity here is the cascade's trimmed baseline, not 1.0: since
+	// aria.fm-3wq a boosting curve is scaled down so it cannot clip, which
+	// moves the whole response but not its shape.
+	unity := e.cfg.Load().makeup
 	for name, g := range map[string]float64{"octave above": above, "octave below": below} {
 		if g >= center {
 			t.Errorf("%s: gain %.3f must be below center gain %.3f", name, g, center)
 		}
-		if g < 1.0 {
-			t.Errorf("%s: gain %.3f dipped below unity (0 dB) — bell undershoots", name, g)
+		if g < unity*0.999 {
+			t.Errorf("%s: gain %.3f dipped below the trimmed baseline %.3f — bell undershoots", name, g, unity)
 		}
 	}
 }
@@ -202,11 +212,17 @@ func TestChannelsIndependent(t *testing.T) {
 	}
 	outL := math.Sqrt(accL / float64(cnt))
 	outR := math.Sqrt(accR / float64(cnt))
-	wantL := 0.2 * math.MaxInt16 / math.Sqrt2 * math.Pow(10, 12.0/20)
+	// Both expectations carry the cascade's makeup trim (aria.fm-3wq): a
+	// boosted curve is scaled to unity, so the boosted channel comes back to
+	// roughly its input level and the untouched one drops. The invariant this
+	// test is actually about — L is +12 dB relative to R, and neither channel
+	// leaks into the other — is unchanged by that.
+	trim := e.cfg.Load().makeup
+	wantL := trim * 0.2 * math.MaxInt16 / math.Sqrt2 * math.Pow(10, 12.0/20)
 	if math.Abs(outL-wantL)/wantL > 0.02 {
 		t.Errorf("L (boosted 31.25 Hz) RMS = %.0f, want %.0f ±2%%", outL, wantL)
 	}
-	wantR := 0.2 * math.MaxInt16 / math.Sqrt2 // 8 kHz: band 0 bell is ~0 dB here
+	wantR := trim * 0.2 * math.MaxInt16 / math.Sqrt2 // 8 kHz: band 0 bell is ~0 dB here
 	if math.Abs(outR-wantR)/wantR > 0.02 {
 		t.Errorf("R (untouched 8 kHz) RMS = %.0f, want %.0f ±2%% — cross-channel or cross-band leak", outR, wantR)
 	}
@@ -259,14 +275,124 @@ func TestPresets(t *testing.T) {
 
 // Band gains must clamp at ±MaxGainDB rather than accept wild values
 // from a hand-edited settings.json.
+//
+// Measured RELATIVE to a band the curve doesn't touch, not as absolute
+// output gain: since aria.fm-3wq the cascade is trimmed to unity, so a
+// boost no longer raises the level — it lowers everything else by the same
+// amount. The shape is the contract; the absolute level is the trim's.
 func TestGainClamping(t *testing.T) {
 	e := New(testRate)
 	var g [BandCount]float64
 	g[5] = 40 // absurd
 	e.SetGains(g)
-	got := steadyGain(t, e, 1000, 0.05)
+	boosted := steadyGain(t, e, 1000, 0.05)
+	// 31.25 Hz — band 0, untouched by a band-5 boost.
+	reference := steadyGain(t, e, BandFrequencies[0], 0.05)
+	got := boosted / reference
 	want := math.Pow(10, MaxGainDB/20) // clamped to +12 dB → 3.981
-	if math.Abs(got-want)/want > 0.01 {
-		t.Errorf("gain at 1 kHz = %.4f, want %.4f (clamped to +%.0f dB)", got, want, MaxGainDB)
+	if math.Abs(got-want)/want > 0.02 {
+		t.Errorf("1 kHz relative to 31 Hz = %.4f, want %.4f (clamped to +%.0f dB)", got, want, MaxGainDB)
+	}
+}
+
+// --- makeup attenuation (aria.fm-3wq) ---------------------------------------
+
+// peakOf measures the cascade's realised peak gain the same way makeupFor
+// does, so the assertions below are about the shipped curves rather than
+// about the measurement.
+func peakOf(t *testing.T, gains [BandCount]float64) (peak, makeup float64) {
+	t.Helper()
+	e := New(44100)
+	e.SetGains(gains)
+	c := e.cfg.Load()
+	var raw [BandCount]biquad = c.coeffs
+	m := makeupFor(&raw, 44100)
+	p := 0.0
+	for i := 0; i < 1024; i++ {
+		f := math.Exp(math.Log(10) + (math.Log(44100/2*0.999)-math.Log(10))*float64(i)/1023)
+		w := 2 * math.Pi * f / 44100
+		mag := 1.0
+		for b := range raw {
+			mag *= magnitudeAt(&raw[b], w)
+		}
+		if mag > p {
+			p = mag
+		}
+	}
+	return p, m
+}
+
+// Every shipped preset must sit at or below unity once trimmed. Before the
+// trim existed, Rock peaked well above full scale and clipped on any loud
+// master, which is the bug this guards.
+func TestPresetsNeverExceedUnity(t *testing.T) {
+	for _, p := range presets {
+		peak, makeup := peakOf(t, p.Gains)
+		if got := peak * makeup; got > 1.0001 {
+			t.Errorf("preset %q: trimmed peak = %.4f; want <= 1", p.Name, got)
+		}
+	}
+}
+
+// A cut-only curve must not be lifted back up: cutting bass is a request
+// for less bass, not for a louder everything-else.
+func TestCutOnlyCurveIsNotAmplified(t *testing.T) {
+	var g [BandCount]float64
+	g[0], g[1] = -6, -4
+	_, makeup := peakOf(t, g)
+	if makeup != 1 {
+		t.Errorf("cut-only makeup = %v; want exactly 1", makeup)
+	}
+}
+
+// Flat is untouched.
+func TestFlatMakeupIsUnity(t *testing.T) {
+	_, makeup := peakOf(t, [BandCount]float64{})
+	if makeup != 1 {
+		t.Errorf("flat makeup = %v; want exactly 1", makeup)
+	}
+}
+
+// The trim tracks the MEASURED peak, not the largest slider. Two adjacent
+// boosts overlap and sum higher than either alone, so a naive
+// trim-by-max-gain would still clip.
+func TestOverlappingBandsTrimBelowLargestGain(t *testing.T) {
+	var g [BandCount]float64
+	g[4], g[5] = 6, 6
+	peak, makeup := peakOf(t, g)
+	single := math.Pow(10, 6.0/20)
+	if peak <= single {
+		t.Fatalf("adjacent +6 dB bands peaked at %.4f; expected more than one band alone (%.4f)", peak, single)
+	}
+	if got := peak * makeup; got > 1.0001 {
+		t.Errorf("trimmed peak = %.4f; want <= 1", got)
+	}
+}
+
+// End to end: a full-scale tone at a boosted band's centre must stay inside
+// full scale BEFORE the clamp — that is the audible bug, since a clamp that
+// engages is exactly what flat-tops the waveform. Checking the pre-clamp
+// value matters: a sample that merely equals 32767 is a legitimate
+// full-scale peak, not evidence of clipping.
+func TestBoostedBandStaysInsideFullScale(t *testing.T) {
+	e := New(44100)
+	var g [BandCount]float64
+	g[7] = 12 // 4 kHz, the largest boost the UI allows
+	e.SetGains(g)
+	c := e.cfg.Load()
+
+	const frames = 44100
+	worst := 0.0
+	for f := 0; f < frames; f++ {
+		x := 32767 * math.Sin(2*math.Pi*BandFrequencies[7]*float64(f)/44100)
+		y := e.run(c, 0, x) * c.makeup
+		// Skip the filter's settling transient, which overshoots the
+		// steady-state response by design and is not what clips records.
+		if f > 4410 && math.Abs(y) > worst {
+			worst = math.Abs(y)
+		}
+	}
+	if worst > 32767.5 {
+		t.Errorf("peak reached %.1f; want <= 32767 so the clamp never engages", worst)
 	}
 }

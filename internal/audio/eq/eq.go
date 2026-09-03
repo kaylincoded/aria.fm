@@ -99,6 +99,9 @@ type biquadState struct {
 type config struct {
 	coeffs [BandCount]biquad
 	active bool // false ⇔ all gains 0 — Process short-circuits
+	// makeup scales the cascade's output so a boosted curve cannot exceed
+	// full scale. See makeupFor.
+	makeup float64
 }
 
 // Equalizer is a 10-band peaking EQ over interleaved stereo s16le.
@@ -133,6 +136,7 @@ func (e *Equalizer) SetGains(gains [BandCount]float64) {
 		}
 		c.coeffs[i] = peaking(BandFrequencies[i], g, bandQ, float64(e.sampleRate))
 	}
+	c.makeup = makeupFor(&c.coeffs, float64(e.sampleRate))
 	e.cfg.Store(c)
 }
 
@@ -170,9 +174,13 @@ func peaking(f0, gainDB, q, fs float64) biquad {
 // ProcessS16LE applies the cascade to buf in place. buf is interleaved
 // stereo s16le; any trailing bytes that don't form a complete L/R frame
 // (should never happen on Aria's fixed-format pipe) pass through
-// untouched. Output samples are clamped to int16 — boost past full scale
-// clips hard, same as every classic graphic EQ; the ±12 dB band limit
-// keeps that a user choice.
+// untouched.
+//
+// Output is trimmed by the cascade's own peak gain first (see makeupFor),
+// so a boosting curve cannot drive the signal past full scale. The int16
+// clamp below is now a guard rail rather than the normal path: it used to
+// be the normal path, and with Aria's full-scale source it meant a preset
+// like Rock (+5 dB) clipped every loud master (aria.fm-3wq).
 func (e *Equalizer) ProcessS16LE(buf []byte) {
 	c := e.cfg.Load()
 	if !c.active {
@@ -183,8 +191,8 @@ func (e *Equalizer) ProcessS16LE(buf []byte) {
 		off := f * 4
 		l := float64(int16(binary.LittleEndian.Uint16(buf[off:])))
 		r := float64(int16(binary.LittleEndian.Uint16(buf[off+2:])))
-		l = e.run(c, 0, l)
-		r = e.run(c, 1, r)
+		l = e.run(c, 0, l) * c.makeup
+		r = e.run(c, 1, r) * c.makeup
 		binary.LittleEndian.PutUint16(buf[off:], uint16(clamp16(l)))
 		binary.LittleEndian.PutUint16(buf[off+2:], uint16(clamp16(r)))
 	}
@@ -203,6 +211,70 @@ func (e *Equalizer) run(c *config, ch int, x float64) float64 {
 		x = y
 	}
 	return x
+}
+
+// makeupFor returns the scale that keeps the cascade at or below unity
+// gain: 1/peak when the curve boosts anywhere, 1 otherwise. It never
+// amplifies — a cut-only curve is left alone rather than being lifted back
+// up, because a user who cut 6 dB of bass asked for less bass, not for the
+// rest of the track to get louder.
+//
+// The trim is the MEASURED peak of the whole cascade, not the largest band
+// gain. Those differ: adjacent bands overlap, so two +4 dB bands a third of
+// an octave apart sum to more than +4 dB between them, and trimming by the
+// largest slider would still clip. Evaluating the response is exact and
+// costs nothing where it runs — once per gain change, never per sample.
+func makeupFor(coeffs *[BandCount]biquad, sampleRate float64) float64 {
+	peak := 0.0
+	// Log-spaced from 10 Hz to just under Nyquist: peaking filters put their
+	// maxima at their centre frequencies, which are themselves log-spaced,
+	// and a dense grid catches the overlap humps between them.
+	const points = 1024
+	lo, hi := math.Log(10), math.Log(sampleRate/2*0.999)
+	at := func(f float64) {
+		if f <= 0 || f >= sampleRate/2 {
+			return
+		}
+		w := 2 * math.Pi * f / sampleRate
+		mag := 1.0
+		for b := range coeffs {
+			mag *= magnitudeAt(&coeffs[b], w)
+		}
+		if mag > peak {
+			peak = mag
+		}
+	}
+	for i := 0; i < points; i++ {
+		at(math.Exp(lo + (hi-lo)*float64(i)/float64(points-1)))
+	}
+	// The grid can straddle a band's centre, and a peaking filter's maximum
+	// sits exactly there — so sample the centres explicitly rather than
+	// trusting the grid to land on them. Underestimating the peak by a
+	// fraction of a dB is the difference between trimming enough and not.
+	for _, f := range BandFrequencies {
+		at(f)
+	}
+	if peak <= 1 {
+		return 1
+	}
+	return 1 / peak
+}
+
+// magnitudeAt evaluates |H(e^jw)| for one normalised biquad
+// (y = b0·x + b1·x₁ + b2·x₂ − a1·y₁ − a2·y₂, so the denominator is
+// 1 + a1·z⁻¹ + a2·z⁻²).
+func magnitudeAt(c *biquad, w float64) float64 {
+	cosw, sinw := math.Cos(w), math.Sin(w)
+	cos2w, sin2w := math.Cos(2*w), math.Sin(2*w)
+	numRe := c.b0 + c.b1*cosw + c.b2*cos2w
+	numIm := -(c.b1*sinw + c.b2*sin2w)
+	denRe := 1 + c.a1*cosw + c.a2*cos2w
+	denIm := -(c.a1*sinw + c.a2*sin2w)
+	den := math.Hypot(denRe, denIm)
+	if den == 0 {
+		return 1
+	}
+	return math.Hypot(numRe, numIm) / den
 }
 
 // clamp16 rounds to nearest and clamps to int16 range.
