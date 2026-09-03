@@ -43,6 +43,36 @@ type TokenSource interface {
 // user to start a device (or wait for the librespot engine to connect).
 var ErrNoActiveDevice = errors.New("webapi: no active device")
 
+// ErrDeviceNotFound is returned when a device-scoped player call — one
+// carrying ?device_id= — comes back 404. On that path a 404 never means
+// missing content: it means the named device is not in Spotify's registry
+// right now. librespot deregisters while its dealer websocket is down and
+// re-registers on reconnect (~2s), so this is the same transient class as
+// ErrNoActiveDevice and callers recover the same way (aria.fm-siet). A
+// 404 on a content path (/v1/tracks/...) stays a plain *APIError.
+var ErrDeviceNotFound = errors.New("webapi: device not found")
+
+// Error codes carried in the RPC error envelope so the frontend can pick
+// copy by kind rather than by sniffing the message (aria.fm-n7mc). Keep in
+// sync with frontend/src/lib/format.ts.
+const (
+	CodeNoActiveDevice = "no_active_device"
+	CodeDeviceNotFound = "device_not_found"
+)
+
+// ErrorCode names the sentinel err wraps, or "" for anything else. The
+// mapping lives next to the sentinels so a new one gets its code in the
+// same place.
+func ErrorCode(err error) string {
+	switch {
+	case errors.Is(err, ErrNoActiveDevice):
+		return CodeNoActiveDevice
+	case errors.Is(err, ErrDeviceNotFound):
+		return CodeDeviceNotFound
+	}
+	return ""
+}
+
 // APIError surfaces a structured Spotify error response.
 type APIError struct {
 	Status  int    `json:"status"`
@@ -1273,10 +1303,39 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 	// behind a friendly summary.
 	log.Printf("webapi: %s %s → %d (%s): %s", method, path, resp.StatusCode, dur, apiErr.Error())
 
+	return resp.StatusCode, classifyError(path, apiErr)
+}
+
+// classifyError maps a non-2xx Spotify response onto the transient-device
+// sentinels where the shape warrants it, and returns the *APIError as-is
+// otherwise. Two shapes are recognised:
+//
+//   - reason NO_ACTIVE_DEVICE, on any path → ErrNoActiveDevice.
+//   - a bare 404 on a device-scoped player path → ErrDeviceNotFound. The
+//     path is the discriminator: content endpoints 404 for missing
+//     entities, but a request that names a device_id under /v1/me/player
+//     404s for a device Spotify cannot see (aria.fm-siet).
+func classifyError(path string, apiErr *APIError) error {
 	if apiErr.Reason == "NO_ACTIVE_DEVICE" {
-		return resp.StatusCode, ErrNoActiveDevice
+		return ErrNoActiveDevice
 	}
-	return resp.StatusCode, apiErr
+	if apiErr.Status == http.StatusNotFound && deviceScoped(path) {
+		return ErrDeviceNotFound
+	}
+	return apiErr
+}
+
+// deviceScoped reports whether path is a player call that names a target
+// device — /v1/me/player[/...] with a non-empty device_id query value.
+func deviceScoped(path string) bool {
+	u, err := url.Parse(path)
+	if err != nil {
+		return false
+	}
+	if u.Path != "/v1/me/player" && !strings.HasPrefix(u.Path, "/v1/me/player/") {
+		return false
+	}
+	return u.Query().Get("device_id") != ""
 }
 
 // isRetryable returns true for status codes where another attempt is

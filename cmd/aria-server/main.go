@@ -11,7 +11,8 @@
 //	GET  /health                {"ok":true}
 //	GET  /ws                    WebSocket event stream
 //	POST /api/<MethodName>      call an App method; JSON result, or
-//	                            non-2xx {"error": msg}
+//	                            non-2xx {"error": msg, code?, status?}
+//	                            (see errorEnvelope)
 //
 // Only a few proof /api endpoints are wired here (getVersion,
 // getSettings, getPlaybackState); the full surface lands in a later chunk.
@@ -266,6 +267,24 @@ func originGuard(allowedHosts ...string) iris.Handler {
 	}
 }
 
+// errorEnvelope is the JSON body of a failed /api call. "error" is always
+// the message; the two optional fields let the frontend choose copy by
+// kind instead of regexing the message (aria.fm-n7mc): "code" names a
+// webapi sentinel the error wraps (see webapi.ErrorCode), "status" is the
+// upstream Spotify HTTP status when an *APIError is in the chain. The
+// frontend reads both off Error.cause — see frontend/src/lib/rpc.ts.
+func errorEnvelope(err error) iris.Map {
+	env := iris.Map{"error": err.Error()}
+	if code := webapi.ErrorCode(err); code != "" {
+		env["code"] = code
+	}
+	var apiErr *webapi.APIError
+	if errors.As(err, &apiErr) {
+		env["status"] = apiErr.Status
+	}
+	return env
+}
+
 // registerAPI reflectively wires POST /api/<MethodName> for every exported App
 // method except the excluded lifecycle ones. Each handler decodes the request
 // body as a JSON array of positional args, invokes the method, and writes the
@@ -338,9 +357,7 @@ func makeHandler(method reflect.Value) iris.Handler {
 		// Surface a trailing non-nil error as 500.
 		if hasError {
 			if errVal := out[numOut-1]; !errVal.IsNil() {
-				ctx.StopWithJSON(iris.StatusInternalServerError, iris.Map{
-					"error": errVal.Interface().(error).Error(),
-				})
+				ctx.StopWithJSON(iris.StatusInternalServerError, errorEnvelope(errVal.Interface().(error)))
 				return
 			}
 		}

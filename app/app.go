@@ -1166,7 +1166,7 @@ func (a *App) Pause() error {
 			log.Printf("app: local Pause failed, falling back to Web API: %v", err)
 		}
 	}
-	return a.api.Pause(a.ctx, a.deviceID())
+	return idempotentWithRecovery(a.ctx, a.deviceID(), a.awaitAriaDevice, a.api.Pause)
 }
 
 // Resume resumes playback. Prefers the local Spirc path when Aria is the
@@ -1703,7 +1703,8 @@ func (a *App) Seek(positionMs int) error {
 			log.Printf("app: local Seek failed, falling back to Web API: %v", err)
 		}
 	}
-	return a.api.Seek(a.ctx, positionMs, a.deviceID())
+	return idempotentWithRecovery(a.ctx, a.deviceID(), a.awaitAriaDevice,
+		func(ctx context.Context, id string) error { return a.api.Seek(ctx, positionMs, id) })
 }
 
 // SetVolume sets Aria's local playback volume in [0,100]. Out-of-range
@@ -1819,7 +1820,10 @@ func (a *App) Next() error {
 			log.Printf("app: local Next failed, falling back to Web API: %v", err)
 		}
 	}
-	return a.api.Next(a.ctx, a.deviceID())
+	// The snapshot must predate the call — skipWithRecovery decides
+	// whether a 404d skip landed by whether the item moved off it. Same
+	// item afterwards means the skip was dropped, so replay it.
+	return skipWithRecovery(a.ctx, a.api, a.deviceID(), a.currentItemURI(), replayNow, a.awaitAriaDevice, a.api.Next)
 }
 
 // Previous skips back. If the track has been playing for more than a few
@@ -1834,17 +1838,22 @@ func (a *App) Previous() error {
 			log.Printf("app: local Previous failed, falling back to Web API: %v", err)
 		}
 	}
-	return a.api.Previous(a.ctx, a.deviceID())
+	// Previous may restart the current track rather than move off it, so
+	// the same item afterwards is ambiguous — and a replay against a
+	// just-restarted track would go back a track. Never replay on it.
+	return skipWithRecovery(a.ctx, a.api, a.deviceID(), a.currentItemURI(), replayUnsure, a.awaitAriaDevice, a.api.Previous)
 }
 
 // SetRepeat sets the repeat mode. state is "track", "context", or "off".
 func (a *App) SetRepeat(state string) error {
-	return a.api.SetRepeat(a.ctx, state, a.deviceID())
+	return idempotentWithRecovery(a.ctx, a.deviceID(), a.awaitAriaDevice,
+		func(ctx context.Context, id string) error { return a.api.SetRepeat(ctx, state, id) })
 }
 
 // SetShuffle toggles shuffle mode on Aria.
 func (a *App) SetShuffle(on bool) error {
-	return a.api.SetShuffle(a.ctx, on, a.deviceID())
+	return idempotentWithRecovery(a.ctx, a.deviceID(), a.awaitAriaDevice,
+		func(ctx context.Context, id string) error { return a.api.SetShuffle(ctx, on, id) })
 }
 
 // GetSavedTracks returns one page of the user's Liked Songs.
@@ -2441,24 +2450,63 @@ func (a *App) resolveAriaDeviceID() {
 		attempts = 10
 		delay    = 300 * time.Millisecond
 	)
-	for i := 0; i < attempts; i++ {
-		time.Sleep(delay)
-		devices, err := a.api.GetDevices(a.ctx)
-		if err != nil {
-			log.Printf("resolveAriaDeviceID: GetDevices: %v", err)
-			continue
-		}
-		for _, d := range devices {
-			if d.Name == connectDeviceName() {
-				a.mu.Lock()
-				a.ariaDeviceID = d.ID
-				a.mu.Unlock()
-				log.Printf("resolveAriaDeviceID: cached %q (%s)", d.Name, d.ID)
-				return
-			}
-		}
+	if id := a.pollAriaDevice(a.ctx, a.api, attempts, delay, nil); id != "" {
+		log.Printf("resolveAriaDeviceID: cached %q (%s)", connectDeviceName(), id)
+		return
 	}
 	log.Printf("resolveAriaDeviceID: device %q not found after %d attempts", connectDeviceName(), attempts)
+}
+
+// awaitAriaDevice is the recovery probe behind every device-scoped
+// transport call's ErrDeviceNotFound handling: poll /devices until aria
+// is registered again and hand back its id (the cache is refreshed as a
+// side effect). Polling the registry instead of sleeping blind means the
+// replay goes out the moment the device is back, not after a fixed delay.
+//
+// Budget: 8 × 500ms ≈ 4s of waiting, and only while the session is in a
+// state the device can come back from. The captured dealer drop
+// re-registered in ~2s, and librespot's dealer only retries immediately
+// once — a failed reconnect waits RECONNECT_INTERVAL (10s) — so a device
+// still unlisted at 4s is not coming back inside any wait a click can
+// tolerate. When the lifecycle says the session is gone for good
+// (deviceMayReturn) the poll stops before its first sleep, so a hopeless
+// click fails as fast as the 404 itself. Worst case on top of the failed
+// call: ~4s of polling plus one state probe and one replay when the
+// session is live; nothing when it isn't (aria.fm-siet).
+func (a *App) awaitAriaDevice(ctx context.Context) string {
+	const (
+		attempts = 8
+		every    = 500 * time.Millisecond
+	)
+	id := a.pollAriaDevice(ctx, a.api, attempts, every, func() bool { return !a.deviceMayReturn() })
+	if id == "" {
+		log.Printf("awaitAriaDevice: %q not registered, giving up", connectDeviceName())
+	}
+	return id
+}
+
+// deviceMayReturn reports whether the session lifecycle leaves room for
+// aria's Connect device to re-register on its own: a live session
+// (dealer reconnects happen underneath connected), one still coming up,
+// or one the backoff loop is bringing back. idle and disconnected need a
+// user action first, and the account-check terminal states never
+// recover — waiting on any of those only delays the failure.
+func (a *App) deviceMayReturn() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	switch a.sessionState {
+	case SessionConnecting, SessionConnected, SessionReconnecting:
+		return true
+	}
+	return false
+}
+
+// currentItemURI is the item emitLoop last saw playing — the "before"
+// snapshot skipWithRecovery compares against. "" when nothing is known.
+func (a *App) currentItemURI() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.lastTrackURI
 }
 
 // waitForDevice blocks until ariaDeviceID is cached or timeout elapses.
@@ -2488,25 +2536,15 @@ func (a *App) waitForDevice(timeout time.Duration) string {
 	}
 }
 
-// playWithRetry calls /play and, on ErrNoActiveDevice, transfers Aria
-// active then re-issues the same call exactly once. Covers the bring-up
-// race where Spotify's central knows about Aria but hasn't promoted it
-// to the active device yet. Requires opts.DeviceID to be non-empty —
-// callers must wait for the cache via waitForDevice first. See
-// aria.fm-o6k.
+// playWithRetry calls /play and recovers once from the two
+// transient-device rejections: ErrNoActiveDevice (transfer Aria active,
+// replay — the bring-up race, aria.fm-o6k) and ErrDeviceNotFound (wait
+// for Aria to re-register, replay — the dealer-reconnect race,
+// aria.fm-siet). Policy lives in playWithRecovery; this binds it to the
+// live client and the /devices poll. Requires opts.DeviceID to be
+// non-empty — callers must wait for the cache via waitForDevice first.
 func (a *App) playWithRetry(opts webapi.PlayOptions) error {
-	if opts.DeviceID == "" {
-		return webapi.ErrNoActiveDevice
-	}
-	err := a.api.Play(a.ctx, opts)
-	if !errors.Is(err, webapi.ErrNoActiveDevice) {
-		return err
-	}
-	log.Printf("playWithRetry: NO_ACTIVE_DEVICE, transferring %s and retrying", opts.DeviceID)
-	if terr := a.api.TransferPlayback(a.ctx, opts.DeviceID, false); terr != nil {
-		return terr
-	}
-	return a.api.Play(a.ctx, opts)
+	return playWithRecovery(a.ctx, a.api, opts, a.awaitAriaDevice)
 }
 
 func (a *App) deviceID() string {
