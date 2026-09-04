@@ -369,3 +369,88 @@ func TestBeginSignIn_CancelledContextDoesNotLeakListener(t *testing.T) {
 		t.Errorf("rendered = %q, want prefix %q", err.Error(), want)
 	}
 }
+
+// A token endpoint that answers but returns garbage is a deterministic
+// failure, not a transient blip: exactly one attempt lands (no retry loop),
+// the store stays empty, and Wait surfaces the wrapped exchange error so the
+// caller can distinguish it from a cancellation.
+func TestWait_TokenExchangeGarbageResponse(t *testing.T) {
+	ts := newTokenServer(t, func(url.Values) (int, string) { return http.StatusOK, "not-json" })
+	m := newSignInManager(t, ts.URL)
+
+	att, err := m.BeginSignIn(context.Background())
+	if err != nil {
+		t.Fatalf("BeginSignIn: %v", err)
+	}
+	errCh := make(chan error, 1)
+	go func() { errCh <- att.Wait(context.Background()) }()
+
+	aq, _ := url.Parse(att.AuthorizeURL())
+	resp, err := http.Get(callbackURL(att, url.Values{"code": {"C1"}, "state": {aq.Query().Get("state")}}))
+	if err != nil {
+		t.Fatalf("GET callback: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+
+	if err := waitErr(t, errCh); !errors.Is(err, ErrTokenExchange) {
+		t.Fatalf("Wait = %v, want an ErrTokenExchange-wrapped failure", err)
+	}
+	if ts.hits.Load() != 1 {
+		t.Errorf("token endpoint hits = %d, want 1 (no retry on a deterministic failure)", ts.hits.Load())
+	}
+	if m.IsSignedIn() {
+		t.Error("signed in after a garbage token response")
+	}
+	saved, err := m.store.load()
+	if !errors.Is(err, ErrNotSignedIn) || saved != nil {
+		t.Errorf("store after garbage response = %+v, %v; want empty", saved, err)
+	}
+}
+
+// A cancel that lands while the exchange is on the wire must surface as the
+// bare context.Canceled — one cancellation shape regardless of where it
+// struck — rather than parking in a retry against a black-holing endpoint.
+func TestWait_TokenExchangeCancellation(t *testing.T) {
+	var hits atomic.Int32
+	entered := make(chan struct{})
+	stop := make(chan struct{})
+	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		close(entered)
+		select {
+		case <-r.Context().Done(): // the client walked away
+		case <-stop: // ...or the test is done; never wedge httptest.Close
+		}
+	}))
+	t.Cleanup(func() { close(stop); hang.Close() })
+
+	m := newSignInManager(t, hang.URL+"/token")
+	att, err := m.BeginSignIn(context.Background())
+	if err != nil {
+		t.Fatalf("BeginSignIn: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() { errCh <- att.Wait(ctx) }()
+
+	aq, _ := url.Parse(att.AuthorizeURL())
+	resp, err := http.Get(callbackURL(att, url.Values{"code": {"C1"}, "state": {aq.Query().Get("state")}}))
+	if err != nil {
+		t.Fatalf("GET callback: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+
+	<-entered // the exchange is on the wire
+	cancel()
+	if err := waitErr(t, errCh); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Wait after cancel mid-exchange = %v, want bare context.Canceled", err)
+	}
+	if hits.Load() != 1 {
+		t.Errorf("token endpoint hits = %d, want 1 (one exchange started, none retried)", hits.Load())
+	}
+	if m.IsSignedIn() {
+		t.Error("signed in after a cancelled exchange")
+	}
+}

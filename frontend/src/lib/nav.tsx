@@ -94,17 +94,32 @@ export function NavProvider({
 
   // Continuously record the active route's scrollTop while the user
   // scrolls, so a subsequent nav-away snapshots the latest position.
-  // Re-bound when current changes; the listener writes under the new key.
-  useEffect(() => {
+  //
+  // Deliberately dependency-free. During sign-in the stage renders without
+  // <main>, so scrollRoot.current is null on mount; a deps array of
+  // [current, scrollRoot] early-returns and never re-runs once <main>
+  // finally mounts — leaving scroll positions unrecorded for the whole
+  // session (aria.fm-xzbk.2). Re-running every render and comparing the
+  // last-bound (element, key) pair means the listener lands the moment the
+  // element mounts and re-binds exactly when one side of the pair changes.
+  const recordedScroll = useRef<{
+    el: HTMLElement;
+    key: string;
+    handler: () => void;
+  } | null>(null);
+  useLayoutEffect(() => {
     const el = scrollRoot.current;
     if (!el) return;
     const key = routeKey(current);
-    const onScroll = () => {
+    const prev = recordedScroll.current;
+    if (prev && prev.el === el && prev.key === key) return;
+    if (prev) prev.el.removeEventListener("scroll", prev.handler);
+    const handler = () => {
       scrollPositions.current.set(key, el.scrollTop);
     };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, [current, scrollRoot]);
+    el.addEventListener("scroll", handler, { passive: true });
+    recordedScroll.current = { el, key, handler };
+  });
 
   // Restore scroll on route change. useLayoutEffect runs after DOM mutation
   // but before paint, so the user never sees a flash at scrollTop=0. For

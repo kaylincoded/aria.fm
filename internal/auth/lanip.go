@@ -12,6 +12,11 @@ import "net"
 // sidesteps enumerating interfaces and guessing among Docker bridges,
 // libvirt networks and tailnets. The destination is TEST-NET-1 (RFC 5737):
 // reserved for documentation, never routable, never sent to.
+//
+// The address must be RFC 1918: that is exactly the set the aria.fm bounce
+// page agrees to navigate back to. A VPN or hotspot whose default route
+// answers with a public (non-192.168/172.16/10) address would be refused
+// there, so advertising it would hand every phone a dead link.
 func lanIPv4() net.IP {
 	c, err := net.Dial("udp4", "192.0.2.1:9")
 	if err != nil {
@@ -23,7 +28,7 @@ func lanIPv4() net.IP {
 		return nil
 	}
 	ip := ua.IP.To4()
-	if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
+	if ip == nil || !ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
 		return nil
 	}
 	return ip

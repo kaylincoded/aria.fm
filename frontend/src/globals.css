@@ -78,6 +78,10 @@
   --color-primary: hsl(350 80% 60%);
   --color-primary-foreground: hsl(0 0% 100%);
   --color-ring: hsl(350 80% 60%);
+  /* Hover variant of the brand pill — one step down the lightness ramp the
+     palette already uses for text-on-primary contrast. Named so a hover
+     can't drift from the button it belongs to (aria.fm-xzbk.2). */
+  --color-primary-hover: hsl(350 80% 56%);
 
   /* Status */
   /* Recoverable trouble — the backend is away but coming back, a retry is
@@ -527,4 +531,42 @@ body[data-keyboard-nav] *:focus-visible {
   .sidebar-unfold {
     animation: none;
   }
+}
+
+/* Sign-in stage light sources (aria.fm-xzbk.2). One key light behind the
+   phone door (.glow-door), recentred with the door hidden (.glow-center); a
+   wide low-alpha vignette keeps the corners off in both. Token-sourced via
+   color-mix so the rose and the darkness follow the palette instead of
+   hard-coded hex riding into the component. */
+.glow-door,
+.glow-center {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+}
+.glow-door {
+  background-image:
+    radial-gradient(
+      720px 560px at 74% 58%,
+      color-mix(in srgb, var(--color-primary) 10%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      1200px 900px at 50% 50%,
+      transparent 40%,
+      color-mix(in srgb, var(--color-background) 60%, transparent) 100%
+    );
+}
+.glow-center {
+  background-image:
+    radial-gradient(
+      720px 560px at 50% 60%,
+      color-mix(in srgb, var(--color-primary) 7%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      1200px 900px at 50% 50%,
+      transparent 40%,
+      color-mix(in srgb, var(--color-background) 60%, transparent) 100%
+    );
 }

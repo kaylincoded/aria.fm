@@ -878,9 +878,12 @@ func (a *App) startSessionAsync() {
 			a.resetReconnect()
 			a.setSessionState(SessionIdle, 0, 0)
 			// The pre-flight result belongs to the account that just lost
-			// its grant; the next sign-in must run it again.
+			// its grant; the next sign-in must run it again. SignInError too:
+			// a stale failure frame would otherwise sit under the fresh
+			// stage (aria.fm-xzbk.2).
 			a.signInMu.Lock()
 			a.account = nil
+			a.signInErr = nil
 			a.signInMu.Unlock()
 			// auth:state BEFORE the revoked toast: the stage must already be
 			// showing when the toast lands, so the frontend's revoked
@@ -914,7 +917,7 @@ func (a *App) startSessionAsync() {
 		// sidebar label and the stage agree by the time the second frame
 		// lands. A block here folds an already-unfolded stage back in:
 		// blocked outranks done in the derivation (aria.fm-xzbk).
-		blocked := a.preflightForSignIn()
+		blocked := a.preflightForSignIn(a.ctx)
 		a.publishSignIn()
 		if blocked != "" {
 			return
@@ -945,12 +948,12 @@ func (a *App) startSessionAsync() {
 // valid user out of playback; if the account is genuinely free,
 // StartWithToken's abort is the backstop, and a real 403 recurs on the next
 // reconnect's check.
-func (a *App) preflightAccount() (*webapi.CurrentUser, SessionLifecycle, bool) {
+func (a *App) preflightAccount(ctx context.Context) (*webapi.CurrentUser, SessionLifecycle, bool) {
 	if a.currentUser == nil {
 		log.Printf("aria: preflight: no Web API client, proceeding")
 		return nil, SessionConnecting, true
 	}
-	me, err := a.currentUser(a.ctx)
+	me, err := a.currentUser(ctx)
 	if err != nil {
 		var apiErr *webapi.APIError
 		if errors.As(err, &apiErr) && apiErr.Status == 403 &&

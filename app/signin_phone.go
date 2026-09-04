@@ -131,8 +131,16 @@ func (a *App) RotatePhoneLink() (SignInState, error) {
 // watchPhone consumes pl's events into phoneState and publishes each. Exits
 // when Close closes the channel. Events from a link that is no longer
 // a.phone (closed by a superseding path) are dropped, not applied.
+//
+// A closed link surfaces two ends: Close from StopPhoneLink, SignOut,
+// Shutdown, the rotate-recovery path or a phone win detaches a.phone itself,
+// so only events matter here — but a link that died on its own (Serve gave
+// out) leaves a.phone pointing at a dead listener and nothing else notices.
+// That self-death resets the door to off and, while the app is still up,
+// restarts it (aria.fm-xzbk.2).
 func (a *App) watchPhone(pl phoneLink) {
 	for ev := range pl.Events() {
+		rollback := false
 		a.signInMu.Lock()
 		if a.phone != pl {
 			a.signInMu.Unlock()
@@ -155,12 +163,45 @@ func (a *App) watchPhone(pl phoneLink) {
 				a.signInErr = e
 			}
 			log.Printf("aria: phone link failed: %v", ev.Err)
+			if errors.Is(ev.Err, auth.ErrKeyringUnavailable) {
+				rollback = true
+			}
 		case auth.PhoneLinked:
 			a.onPhoneLinkedLocked(pl)
 			continue // onPhoneLinkedLocked released the lock and published
 		}
 		a.signInMu.Unlock()
 		a.publishSignIn()
+		if rollback {
+			// The keyring refused the persist: unwind the in-memory grant
+			// the phone just delivered, and the door that delivers it, so
+			// the stage never shows a lit lamp under a "can't store"
+			// error — and a rescan cannot loop through the same failure.
+			// Closing the link drains this range, so the loop exits here.
+			a.rollbackInMemoryGrant(0, ev.Err)
+			a.publishSignIn()
+		}
+	}
+
+	// Self-death: the channel closed without any path that detaches a.phone
+	// having run. Show the closed door, then restart while the app is alive.
+	// StartPhoneLink is idempotent and no-ops if the door is already talking
+	// or grant 1 has landed in the meantime.
+	a.signInMu.Lock()
+	self := a.phone == pl
+	if self {
+		a.phone = nil
+		a.phoneState = PhoneLinkState{Status: PhoneStatusOff}
+	}
+	a.signInMu.Unlock()
+	if !self {
+		return
+	}
+	a.publishSignIn()
+	if a.ctx.Err() == nil {
+		if _, err := a.StartPhoneLink(); err != nil {
+			log.Printf("aria: phone link: restart after self-close: %v", err)
+		}
 	}
 }
 
@@ -193,6 +234,7 @@ func (a *App) onPhoneLinkedLocked(pl phoneLink) {
 		run       *signInRun
 		ctx       = a.ctx
 		preflight bool
+		start     bool
 	)
 	switch {
 	case a.attempt != nil || a.sessionAuth == nil:
@@ -201,10 +243,15 @@ func (a *App) onPhoneLinkedLocked(pl phoneLink) {
 		a.signInErr = nil
 		run, ctx = a.startAttemptLocked(2)
 	default:
-		// Grant 2 was already held (a half-cleared install): nothing to
-		// consent to, but the account still needs its pre-flight before
-		// the derivation can settle on done or blocked.
-		preflight = a.account == nil
+		// Grant 2 already held (a half-cleared install): nothing to consent
+		// to, but the derivation can only settle on done once the account
+		// has passed its pre-flight (aria.fm-xzbk.2).
+		switch {
+		case a.account == nil:
+			preflight = true
+		case a.account.Blocked == "" && a.librespot != nil:
+			start = true
+		}
 	}
 	a.signInMu.Unlock()
 
@@ -217,9 +264,20 @@ func (a *App) onPhoneLinkedLocked(pl phoneLink) {
 		go a.runSignIn(run, ctx)
 	case preflight:
 		go func() {
-			a.preflightForSignIn()
+			// The consent was the user's last input; a blocked account
+			// cannot use librespot anyway, so leave it off until the gate
+			// answers.
+			blocked := a.preflightForSignIn(a.ctx)
 			a.publishSignIn()
+			if blocked == "" && a.librespot != nil {
+				a.resetReconnect()
+				go a.startSessionAsync()
+			}
 		}()
+	case start:
+		// Already known-good: unfold the stage without re-running the gate.
+		a.resetReconnect()
+		go a.startSessionAsync()
 	}
 }
 

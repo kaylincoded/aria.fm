@@ -419,6 +419,13 @@ func (a *App) runSignIn(run *signInRun, ctx context.Context) {
 		// on screen would invite a scan that can only fail.
 		log.Printf("aria: SignIn: web api grant installed (browser)")
 		a.signInMu.Lock()
+		if !a.ownsLocked(run) {
+			// Superseded between Wait and here (Cancel, SignOut, a phone win
+			// racing the browser): leave the phone door and the next snapshot
+			// to the successor.
+			a.signInMu.Unlock()
+			return
+		}
 		pl := a.closePhoneLocked()
 		run.step = 2
 		run.url = ""
@@ -433,10 +440,14 @@ func (a *App) runSignIn(run *signInRun, ctx context.Context) {
 	// startSessionAsync) — a Free account must not be asked for a second
 	// consent it can never use, and the stage needs the display name.
 	a.signInMu.Lock()
-	needPreflight := a.account == nil
+	owned := a.ownsLocked(run)
+	needPreflight := owned && a.account == nil
 	a.signInMu.Unlock()
+	if !owned {
+		return
+	}
 	if needPreflight {
-		blocked := a.preflightForSignIn()
+		blocked := a.preflightForSignIn(ctx)
 		if a.stale(run) {
 			return
 		}
@@ -521,7 +532,42 @@ func (a *App) finishAttempt(run *signInRun, err error, step int) {
 		}
 	}
 	a.signInMu.Unlock()
+	// rollback takes signInMu itself, so it runs outside the lock above
+	// (aria.fm-xzbk.2).
+	a.rollbackInMemoryGrant(step, err)
 	a.publishSignIn()
+}
+
+// rollbackInMemoryGrant unwinds a grant that the failing attempt could not
+// persist. When the OS keyring is unavailable the grant still lands in the
+// manager's memory — and the snapshot would then claim it (grants.web_api or
+// grants.session true) right below a "can't store your sign-in" error, a
+// contradiction the frontend has no honest rendering for. The grant is
+// useless anyway: it evaporates at shutdown, and the phone door exists only
+// to produce grant 1, so step 1 closes it and both branches sign the affected
+// manager out (aria.fm-xzbk.2).
+func (a *App) rollbackInMemoryGrant(step int, err error) {
+	if !errors.Is(err, auth.ErrKeyringUnavailable) {
+		return
+	}
+	if step == 2 {
+		// Step 2 produced the session grant; the phone door is already gone
+		// (it closed when step 2 began).
+		if a.sessionAuth != nil {
+			_ = a.sessionAuth.SignOut()
+		}
+		return
+	}
+	// Step 1, or a pre-step-1 phone failure (step 0): the web grant.
+	a.signInMu.Lock()
+	pl := a.closePhoneLocked()
+	a.signInMu.Unlock()
+	if pl != nil {
+		_ = pl.Close()
+	}
+	if a.auth != nil {
+		_ = a.auth.SignOut()
+	}
 }
 
 // cancelAttemptAndJoin cancels the live attempt (if any), bumps the
@@ -555,8 +601,16 @@ func (a *App) cancelAttemptAndJoin() {
 // block. Returns "" or the block reason ("premium-required" |
 // "not-registered"). Shared by runSignIn (right after grant 1) and
 // startSessionAsync (boot path) so both publish the same account.
-func (a *App) preflightForSignIn() (blocked string) {
-	me, state, ok := a.preflightAccount()
+//
+// ctx is the caller's own context (an active attempt's, or the app's), so a
+// cancelled attempt aborts the /v1/me lookup instead of sailing to a free
+// lunch on a.ctx — and a cancelled ctx never writes a.account, which would
+// otherwise shadow the successor's gate (aria.fm-xzbk.2).
+func (a *App) preflightForSignIn(ctx context.Context) (blocked string) {
+	if ctx.Err() != nil {
+		return ""
+	}
+	me, state, ok := a.preflightAccount(ctx)
 	acct := &SignInAccount{}
 	if me != nil {
 		acct.DisplayName = me.DisplayName
@@ -573,6 +627,12 @@ func (a *App) preflightForSignIn() (blocked string) {
 		// recovers by retrying.
 		a.resetReconnect()
 		a.setSessionState(state, 0, 0)
+	}
+	// The lookup above also aborts on ctx — then ok=true (the inconclusive
+	// branch "proceeds") and blocked is "", which is fine only because this
+	// guard stops the stale account from being recorded at all.
+	if ctx.Err() != nil {
+		return ""
 	}
 	a.signInMu.Lock()
 	a.account = acct

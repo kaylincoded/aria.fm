@@ -385,13 +385,23 @@ function AppContent({
   // stays pure and the fixture branch can render it with no backend. Start
   // is idempotent and returns a snapshot; Stop on unmount is what keeps a
   // listener from outliving the screen that advertised it.
+  //
+  // showStage alone is not enough: it is derived from `signedIn`, which
+  // stays false across a blocked → idle sign-out, so a listener that was
+  // never started for the blocked phase stays absent after the account
+  // leaves — the freshly idle stage would show no door at all. Gating on
+  // the phase itself re-runs this on that crossing (aria.fm-xzbk.2). Done
+  // is equally useless to run for, and blocked covered by the server's own
+  // no-op — but naming them here keeps the intent in one place.
+  const doorShouldRun =
+    showStage && signin?.phase !== "blocked" && signin?.phase !== "done";
   useEffect(() => {
-    if (!showStage || stageFixture) return;
+    if (!doorShouldRun || stageFixture) return;
     void backend.StartPhoneLink().then(applySignin).catch(() => {});
     return () => {
       void backend.StopPhoneLink().catch(() => {});
     };
-  }, [showStage, applySignin]);
+  }, [doorShouldRun, applySignin]);
 
   // Unfold (aria.fm-xzbk): the one transition the stage owns. When the
   // phase crosses into `done` from anything else, the sidebar slides in

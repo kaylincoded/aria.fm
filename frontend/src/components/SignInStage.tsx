@@ -65,22 +65,32 @@ export function stageViewFor(s: SignInState): {
       invite = s.grants.web_api ? "rest-half" : "rest";
   }
   let door: StageDoor;
-  switch (s.phone.status) {
-    case "unavailable":
+  switch (s.phase) {
+    case "blocked":
+    case "done":
+      // Blocked: nothing left on the phone door — grant 1 is held but
+      // unusable, and a live QR (or a stale "linked" card) under "Can't
+      // continue" would invite a scan that can only fail (aria.fm-xzbk.2).
+      // Done never reaches the stage; mapped hidden for totality.
       door = "hidden";
       break;
-    case "off":
-      // No listener. While idle there is nothing to show; mid-flow the
-      // card stays as a dashed tile so the layout doesn't jump when grant 1
-      // lands and the listener closes.
-      door = s.phase === "idle" || s.phase === "done" ? "hidden" : "empty";
-      break;
     default:
-      door = s.phone.status;
+      switch (s.phone.status) {
+        case "unavailable":
+          door = "hidden";
+          break;
+        case "off":
+          // No listener. While idle there is nothing to show; mid-flow the
+          // card stays as a dashed tile so the layout doesn't jump when
+          // grant 1 lands and the listener closes.
+          door = s.phase === "idle" ? "hidden" : "empty";
+          break;
+        default:
+          door = s.phone.status;
+      }
   }
   const doorDimmed =
-    (s.phase === "step-1" || s.phase === "step-2" || s.phase === "blocked") &&
-    door !== "linked";
+    (s.phase === "step-1" || s.phase === "step-2") && door !== "linked";
   return { invite, door, doorDimmed };
 }
 
@@ -197,9 +207,7 @@ export function SignInStage({
       <div
         aria-hidden
         className={`pointer-events-none absolute inset-0 ${
-          doorShown
-            ? "bg-[radial-gradient(720px_560px_at_74%_58%,hsl(350_80%_60%/0.10),transparent_70%),radial-gradient(1200px_900px_at_50%_50%,transparent_40%,hsl(0_0%_0%/0.6)_100%)]"
-            : "bg-[radial-gradient(720px_560px_at_50%_60%,hsl(350_80%_60%/0.07),transparent_70%),radial-gradient(1200px_900px_at_50%_50%,transparent_40%,hsl(0_0%_0%/0.6)_100%)]"
+          doorShown ? "glow-door" : "glow-center"
         }`}
       />
 
@@ -247,7 +255,7 @@ export function SignInStage({
                   <button
                     onClick={onSignIn}
                     disabled={busy}
-                    className="inline-flex h-10 items-center gap-2.5 rounded-full bg-primary pl-[18px] pr-5 text-sm font-medium tracking-[-0.01em] text-primary-foreground transition-[scale,background-color] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] hover:bg-[hsl(350_80%_56%)] active:scale-[0.98] disabled:opacity-40 motion-reduce:transition-none"
+                    className="inline-flex h-10 items-center gap-2.5 rounded-full bg-primary pl-[18px] pr-5 text-sm font-medium tracking-[-0.01em] text-primary-foreground transition-[scale,background-color] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] hover:bg-primary-hover active:scale-[0.98] disabled:opacity-40 motion-reduce:transition-none"
                   >
                     <LogIn size={15} />
                     {COPY.primary}
@@ -255,8 +263,8 @@ export function SignInStage({
                   <KeyCaps keys={["↵"]} chordless />
                 </div>
                 <p
-                  className={`mt-3.5 max-w-[40ch] text-xs leading-[1.5] ${
-                    state.error ? "text-warning" : "text-muted-foreground/70"
+                  className={`mt-3.5 min-h-[3.375rem] max-w-[40ch] text-xs leading-[1.5] ${
+                    state.error ? "text-warning" : "text-muted-foreground/80"
                   }`}
                   role={state.error ? "alert" : undefined}
                 >
@@ -286,7 +294,7 @@ export function SignInStage({
             ) : (
               <>
                 <Stepper current={invite === "wait1" ? 1 : 2} />
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3" role="status">
                   <span
                     aria-hidden
                     className="size-4 flex-shrink-0 animate-spin rounded-full border-[1.5px] border-muted-foreground/25 border-t-foreground motion-reduce:animate-none"
@@ -295,7 +303,7 @@ export function SignInStage({
                     {invite === "wait1" ? COPY.wait1 : COPY.wait2}
                   </span>
                 </div>
-                <p className="mt-3.5 max-w-[40ch] text-xs leading-[1.5] text-muted-foreground/70">
+                <p className="mt-3.5 max-w-[40ch] text-xs leading-[1.5] text-muted-foreground/80">
                   {invite === "wait1"
                     ? COPY.wait1Sub
                     : invite === "linked"
@@ -335,7 +343,7 @@ export function SignInStage({
 
       {/* Footer: Premium as a standing fact, not the tail of a hint, on the
           same band that holds the build number. */}
-      <div className="relative flex h-10 flex-shrink-0 items-center justify-between px-4 text-xs text-muted-foreground/60">
+      <div className="relative flex h-10 flex-shrink-0 items-center justify-between px-4 text-xs text-muted-foreground/80">
         <span>
           {COPY.footPremium}
           <span className="mx-2">·</span>
@@ -346,7 +354,7 @@ export function SignInStage({
             {COPY.footPrivacy}
           </button>
         </span>
-        <span className="font-mono text-[10px] tracking-[0.12em] text-muted-foreground/50">
+        <span className="font-mono text-[10px] tracking-[0.12em] text-muted-foreground/80">
           v{version.replace(/^v/i, "")}
         </span>
       </div>
@@ -419,7 +427,10 @@ function PhoneDoor({
       className={`flex w-full max-w-[320px] flex-col gap-3.5 rounded-lg border border-border bg-card p-5 ${
         dimmed ? "opacity-35" : ""
       }`}
-      aria-hidden={dimmed || undefined}
+      // inert (not just aria-hidden) while dimmed: a dimmed door is a dead
+      // card mid-flow, and a focusable "New code" inside it would be tappable
+      // by keyboard on something the user can't afford to lose (aria.fm-xzbk.2).
+      inert={dimmed || undefined}
     >
       {door === "linked" ? (
         <>
@@ -445,7 +456,7 @@ function PhoneDoor({
               {COPY.linkedDoorSub}
             </p>
           </div>
-          <div className={STATUS}>
+          <div className={STATUS} role="status">
             <span className="size-1.5 rounded-full bg-primary" />
             {COPY.statusLinked}
           </div>
@@ -461,6 +472,12 @@ function PhoneDoor({
               {COPY.doorSub}
             </p>
           </div>
+          {/* The live door's status slot, invisible, so the card keeps its
+              height: grant 1 landing (empty → linked) must not shrink the
+              layout under the headline (aria.fm-xzbk.2). */}
+          <div className={`${STATUS} invisible`} aria-hidden>
+            <span className="size-1.5 rounded-full" />
+          </div>
         </>
       ) : (
         <>
@@ -470,7 +487,7 @@ function PhoneDoor({
                 error-correction H. Signs the code as ours before the phone
                 reads it. */}
             <div className="absolute left-1/2 top-1/2 grid size-[54px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-[10px] bg-foreground">
-              <Monogram size={40} className="text-[hsl(0_0%_6%)]" />
+              <Monogram size={40} className="text-card" />
             </div>
           </div>
           <div>
@@ -482,21 +499,26 @@ function PhoneDoor({
             </p>
           </div>
           {door === "unreachable" ? (
-            <div className={`${STATUS} justify-between gap-3 leading-[1.4]`}>
-              <span className="flex items-center gap-2">
+            <div
+              className={`${STATUS} justify-between gap-3 leading-[1.4] flex-wrap`}
+              role="status"
+            >
+              <span className="flex items-center gap-2 whitespace-nowrap">
                 <span className="size-1.5 flex-shrink-0 rounded-full bg-warning" />
                 {COPY.statusUnreach}
               </span>
-              <button
-                onClick={onRotatePhone}
-                className={`${GHOST} -mr-2 h-[22px] flex-shrink-0 whitespace-nowrap px-2 text-[10px] normal-case tracking-normal`}
-              >
-                <RefreshCw size={11} />
-                {COPY.newCode}
-              </button>
+              {!dimmed && (
+                <button
+                  onClick={onRotatePhone}
+                  className={`${GHOST} -mr-2 h-[22px] flex-shrink-0 whitespace-nowrap px-2 text-[10px] normal-case tracking-normal`}
+                >
+                  <RefreshCw size={11} />
+                  {COPY.newCode}
+                </button>
+              )}
             </div>
           ) : (
-            <div className={STATUS}>
+            <div className={STATUS} role="status">
               {/* waiting breathes; scanned goes solid — the phone has
                   the code, the desktop is waiting on the bounce. */}
               <span

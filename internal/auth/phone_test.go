@@ -747,7 +747,12 @@ func TestCandidateIPv4s_Filter(t *testing.T) {
 			t.Errorf("candidateIPv4s yielded %v", ip)
 		}
 	}
-	if ip := lanIPv4(); ip != nil && (ip.To4() == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast()) {
+	// lanIPv4 yields the default route's address — which must also be
+	// RFC 1918, not merely non-loopback: a VPN default route answering
+	// with a public address would advertise something the site page
+	// refuses (aria.fm-xzbk.2).
+	if ip := lanIPv4(); ip != nil &&
+		(ip.To4() == nil || !ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()) {
 		t.Errorf("lanIPv4 yielded %v", ip)
 	}
 }

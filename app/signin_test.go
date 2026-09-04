@@ -97,10 +97,11 @@ type fakeGrant struct {
 	began    chan *fakeAttempt
 	tokenErr error
 
-	phoneErr    error
-	phone       *fakePhone
-	phoneStarts int
-	signOuts    int
+	phoneErr     error
+	phone        *fakePhone
+	phoneFactory func() *fakePhone // when set, StartPhoneLink yields a fresh link each call
+	phoneStarts  int
+	signOuts     int
 }
 
 func newFakeGrant(name string, log *eventLog) *fakeGrant {
@@ -168,6 +169,9 @@ func (g *fakeGrant) StartPhoneLink(context.Context, auth.PhoneLinkOptions) (phon
 	g.phoneStarts++
 	if g.phoneErr != nil {
 		return nil, g.phoneErr
+	}
+	if g.phoneFactory != nil {
+		return g.phoneFactory(), nil
 	}
 	if g.phone == nil {
 		return nil, errors.New("fake: no phone configured")
@@ -1182,5 +1186,147 @@ func TestSignInStateJSONKeys(t *testing.T) {
 	}
 	if got := keysOf(mm["phone"]); !reflect.DeepEqual(got, []string{"status"}) {
 		t.Errorf("minimal phone keys = %v, want status only", got)
+	}
+}
+
+// PhoneScanned flips the door to scanned; a later refusal (Spotify declined
+// on the phone) returns it to waiting with a phone-sourced error frame. The
+// door stays up — a rescan is the recovery, so the listener must not teardown.
+func TestPhoneEvent_ScannedAndFailed(t *testing.T) {
+	h := newHarness(t)
+	p := newFakePhone(h.log)
+	h.web.phone = p
+	if _, err := h.a.StartPhoneLink(); err != nil {
+		t.Fatal(err)
+	}
+	h.rec.awaitAuth(t, "waiting", func(s SignInState) bool { return s.Phone.Status == PhoneStatusWaiting })
+
+	p.events <- auth.PhoneEvent{Kind: auth.PhoneScanned, LinkURL: "http://10.0.0.5:41987/link/n2"}
+	s := h.rec.awaitAuth(t, "scanned", func(s SignInState) bool { return s.Phone.Status == PhoneStatusScanned })
+	if s.Phone.LinkURL != "http://10.0.0.5:41987/link/n2" {
+		t.Errorf("scanned link = %+v, want the event's rotated URL", s.Phone)
+	}
+	if s.Phone.Status != PhoneStatusScanned || s.Error != nil {
+		t.Errorf("scanned snapshot = %+v, want scanned and error-free", s)
+	}
+
+	p.events <- auth.PhoneEvent{Kind: auth.PhoneFailed, Err: auth.ErrConsentDenied}
+	s = h.rec.awaitAuth(t, "waiting after refusal", func(s SignInState) bool {
+		return s.Phone.Status == PhoneStatusWaiting && s.Error != nil
+	})
+	if s.Error.Code != SignInErrDenied || s.Error.Source != "phone" || s.Error.Step != 0 {
+		t.Errorf("error = %+v, want denied/phone/step 0", s.Error)
+	}
+	if p.closeCount() != 0 {
+		t.Errorf("phone Close calls = %d, want 0 (a refusal keeps the door up)", p.closeCount())
+	}
+}
+
+// A keyring failure is the one failure that rolls the door back: the consent
+// landed and the grant lives only in memory, so the attempt unwinds it (signs
+// the web grant out) and closes the listener — the stage never shows a lit
+// lamp beside a "can't store" error, and a rescan cannot loop through the
+// same persist failure.
+func TestPhoneEvent_FailedKeyringRollsBackGrant(t *testing.T) {
+	h := newHarness(t)
+	p := newFakePhone(h.log)
+	h.web.phone = p
+	if _, err := h.a.StartPhoneLink(); err != nil {
+		t.Fatal(err)
+	}
+	h.rec.awaitAuth(t, "waiting", func(s SignInState) bool { return s.Phone.Status == PhoneStatusWaiting })
+
+	// The persist step failed AFTER the consent landed, so the grant still
+	// stands in the manager's memory — that is the rollback's "in-memory grant".
+	h.web.setSignedIn(true)
+	p.events <- auth.PhoneEvent{Kind: auth.PhoneFailed, Err: auth.ErrKeyringUnavailable}
+
+	s := h.rec.awaitAuth(t, "off after keyring failure", func(s SignInState) bool {
+		return s.Phone.Status == PhoneStatusOff && s.Error != nil && s.Error.Code == SignInErrKeyring
+	})
+	if s.Error.Source != "phone" || s.Error.Step != 0 {
+		t.Errorf("error = %+v, want keyring/phone/step 0", s.Error)
+	}
+	if h.web.IsSignedIn() {
+		t.Error("web grant still held after keyring rollback")
+	}
+	if p.closeCount() != 1 {
+		t.Errorf("phone Close calls = %d, want 1 (the door rolls back with its grant)", p.closeCount())
+	}
+	if idx := h.log.index("signout:web"); idx < 0 {
+		t.Errorf("no signout:web recorded: %s", h.log.all())
+	}
+}
+
+// A phone link that closes on its own (real Serve dying idle) would strand
+// the door on a dead QR if nobody noticed. watchPhone detaches it, publishes
+// off, and restarts the listener while the app is alive — the stage gets a
+// fresh link instead of a tombstone.
+func TestWatchPhone_SelfDeathRestarts(t *testing.T) {
+	h := newHarness(t)
+	var made []*fakePhone
+	h.web.phoneFactory = func() *fakePhone {
+		p := newFakePhone(h.log)
+		made = append(made, p)
+		return p
+	}
+	if _, err := h.a.StartPhoneLink(); err != nil {
+		t.Fatal(err)
+	}
+	h.rec.awaitAuth(t, "waiting", func(s SignInState) bool { return s.Phone.Status == PhoneStatusWaiting })
+
+	// The listener falls over on its own: Close tears down the event channel
+	// the App is watching, exactly as the real Serve-error path does.
+	_ = made[0].Close()
+
+	h.rec.awaitAuth(t, "off", func(s SignInState) bool { return s.Phone.Status == PhoneStatusOff })
+	h.rec.awaitAuth(t, "restarted", func(s SignInState) bool { return s.Phone.Status == PhoneStatusWaiting })
+
+	deadline := time.Now().Add(awaitTimeout)
+	for len(made) < 2 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if len(made) != 2 {
+		t.Fatalf("phone links created = %d, want 2 (original + self-death restart)", len(made))
+	}
+	if made[0].closeCount() != 1 {
+		t.Errorf("original link Close calls = %d, want 1", made[0].closeCount())
+	}
+	// The restarted door actually works.
+	if _, err := h.a.RotatePhoneLink(); err != nil {
+		t.Errorf("RotatePhoneLink on the restarted door = %v", err)
+	}
+}
+
+// Shutdown joins the browser attempt BEFORE closing the phone listener: a
+// Wait that returned with a successful exchange could otherwise install a
+// grant into a keyring we are walking away from, in the same window the
+// listener is torn down in.
+func TestShutdown_JoinsAttemptBeforeClosingPhone(t *testing.T) {
+	h := newHarness(t)
+	p := newFakePhone(h.log)
+	h.web.phone = p
+	if _, err := h.a.StartPhoneLink(); err != nil {
+		t.Fatal(err)
+	}
+	h.rec.awaitAuth(t, "waiting", func(s SignInState) bool { return s.Phone.Status == PhoneStatusWaiting })
+
+	if err := h.a.SignIn(); err != nil {
+		t.Fatal(err)
+	}
+	h.web.awaitBegin(t)
+	h.rec.awaitAuth(t, "step-1", phaseIs(SignInStep1))
+
+	h.a.Shutdown()
+
+	waitIdx, closeIdx := h.log.index("wait-cancelled:web"), h.log.index("phone-close")
+	if waitIdx < 0 {
+		t.Fatalf("attempt was not joined (no wait-cancelled:web): %s", h.log.all())
+	}
+	if closeIdx < 0 {
+		t.Fatalf("phone not closed: %s", h.log.all())
+	}
+	if waitIdx > closeIdx {
+		t.Errorf("order = %s; want the attempt joined before the phone closes", h.log.all())
 	}
 }

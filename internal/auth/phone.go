@@ -33,8 +33,11 @@ const (
 	// phoneRotateEvery is how often the QR redraws with a fresh nonce.
 	phoneRotateEvery = 5 * time.Minute
 	// phoneNonceTTL is how long a nonce is accepted after it was issued —
-	// one rotation plus grace, so the previous nonce outlives the swap.
-	phoneNonceTTL = 6*time.Minute + 30*time.Second
+	// one rotation plus enough grace for a ReachTimeout that straddles a
+	// rotation: a scan on the previous nonce may still be awaiting /callback
+	// up to phoneReachTimeout after /link, so the previous nonce must outlive
+	// the swap by at least that much.
+	phoneNonceTTL = 7*time.Minute + 30*time.Second
 	// phoneReachTimeout runs from the first /link GET on a nonce. Password
 	// plus 2FA on a phone takes up to ~90 s; 120 s keeps that from reading
 	// as "couldn't reach this computer".
@@ -225,7 +228,14 @@ func (m *Manager) StartPhoneLink(ctx context.Context, opts PhoneLinkOptions) (*P
 			_ = p.Close()
 		}
 	}()
+	// stopParent is touched both here and by the self-Close path above (a
+	// Serve error fires Close while StartPhoneLink is still assigning the
+	// stop func — and an already-done ctx makes AfterFunc run the callback
+	// in its own goroutine immediately), so both the write and the later
+	// read in Close go under p.mu (aria.fm-xzbk.2).
+	p.mu.Lock()
 	p.stopParent = context.AfterFunc(ctx, func() { _ = p.Close() })
+	p.mu.Unlock()
 	log.Printf("auth: phone link: listening on %s (advertising %s)", ln.Addr(), p.hostport)
 	return p, nil
 }
@@ -269,8 +279,15 @@ func (p *PhoneLink) Rotate() {
 // what lets SignOut clear tokens without racing a late phone callback.
 func (p *PhoneLink) Close() error {
 	p.closeOnce.Do(func() {
-		if p.stopParent != nil {
-			p.stopParent()
+		// Read stopParent under mu: StartPhoneLink may still be assigning it
+		// while a Serve error fires this Close (aria.fm-xzbk.2). Call stop
+		// outside the lock — it returns false fast when the caller has
+		// already fired, so dropping mu first cannot cause an extra Close.
+		p.mu.Lock()
+		stop := p.stopParent
+		p.mu.Unlock()
+		if stop != nil {
+			stop()
 		}
 		// Cancel first: a handler blocked in emitLocked or in the token
 		// POST wakes on ctx and releases mu before we take it.
