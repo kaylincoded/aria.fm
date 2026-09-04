@@ -105,6 +105,14 @@ export interface Settings {
   audio?: AudioSettings;
   update: UpdateSettings;
   ui?: UISettings;
+  statsfm?: StatsfmSettings;
+}
+
+// StatsfmSettings mirrors internal/settings.StatsfmSettings (bead
+// aria.fm-dakj). enabled gates the outbound push of aria's local play log
+// to stats.fm; aria records the play log regardless.
+export interface StatsfmSettings {
+  enabled: boolean;
 }
 
 // EQSettings mirrors internal/settings.EQSettings (aria.fm-q47y).

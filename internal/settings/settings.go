@@ -41,10 +41,27 @@ const DefaultVolumePercent = 100
 // Playback, Account, ...) get added as sibling structs; the JSON tag
 // becomes a stable section namespace.
 type Settings struct {
-	Cache  CacheSettings  `json:"cache"`
-	Audio  AudioSettings  `json:"audio"`
-	Update UpdateSettings `json:"update"`
-	UI     UISettings     `json:"ui"`
+	Cache   CacheSettings   `json:"cache"`
+	Audio   AudioSettings   `json:"audio"`
+	Update  UpdateSettings  `json:"update"`
+	UI      UISettings      `json:"ui"`
+	Statsfm StatsfmSettings `json:"statsfm"`
+}
+
+// StatsfmSettings holds the stats.fm integration preference (bead
+// aria.fm-dakj).
+//
+//   - Enabled: master switch for pushing aria's local play log to stats.fm.
+//     Off by default — the toggle is the user's explicit opt-in to send
+//     listening history to an external service. aria always records the
+//     local play log regardless; this only gates the outbound push.
+type StatsfmSettings struct {
+	Enabled bool `json:"enabled"`
+	// LastSyncUnix is when the last successful push to stats.fm happened.
+	// The background sync batches to ~once a day off this timestamp so the
+	// import endpoint (built for occasional bulk history uploads) isn't
+	// hammered — see app.syncStatsfm.
+	LastSyncUnix int64 `json:"last_sync_unix,omitempty"`
 }
 
 // UISettings holds interface preferences.
@@ -140,6 +157,9 @@ func Defaults() Settings {
 		},
 		UI: UISettings{
 			HotkeyHints: "hold",
+		},
+		Statsfm: StatsfmSettings{
+			Enabled: false,
 		},
 	}
 }

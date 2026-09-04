@@ -22,8 +22,10 @@ import (
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/mpris"
 	"aria.fm/internal/nowplaying"
+	"aria.fm/internal/playlog"
 	"aria.fm/internal/radio"
 	"aria.fm/internal/settings"
+	"aria.fm/internal/statsfm"
 	"aria.fm/internal/store"
 	"aria.fm/internal/updater"
 	"aria.fm/internal/webapi"
@@ -138,14 +140,18 @@ type App struct {
 	// and used ONLY to start the librespot session — the Web API refuses
 	// to serve it at any useful rate, and spclient refuses the Web API's
 	// token. See auth.SessionClientID for the full why.
-	sessionAuth *auth.Manager
-	api         *webapi.Client
-	librespot   *librespot.Session
-	audio       *audio.Player
-	cacheRoot   string
-	settings    *settings.Store
-	metaStore   *store.Store
-	mpris       *mpris.Server
+	sessionAuth           *auth.Manager
+	api                   *webapi.Client
+	librespot             *librespot.Session
+	audio                 *audio.Player
+	cacheRoot             string
+	settings              *settings.Store
+	metaStore             *store.Store
+	playTracker           *playlog.Tracker
+	statsfmClient         *statsfm.Client
+	statsfmSpotifyID      string
+	statsfmSpotifyCountry string
+	mpris                 *mpris.Server
 	// nowplaying is created on the main thread by RunNowPlaying (darwin) but
 	// read from the emitLoop goroutine, so it's atomic.
 	nowplaying atomic.Pointer[nowplaying.Server]
@@ -250,7 +256,7 @@ func New(
 		}
 	}
 
-	return &App{
+	app := &App{
 		ctx:          ctx,
 		cancel:       cancel,
 		auth:         authMgr,
@@ -264,6 +270,41 @@ func New(
 		stationCache: newStationCache(),
 		sessionState: SessionIdle,
 	}
+	// Local play log (bead aria.fm-dakj): observe playback and persist one
+	// row per finished stream. Only when there's a store to write to; the
+	// sink runs on the poll goroutine, so keep it to a single insert.
+	if metaStore != nil {
+		app.playTracker = playlog.New(app.recordPlay)
+	}
+	app.statsfmClient = statsfm.New()
+	return app
+}
+
+// recordPlay persists one finished play. Sub-second blips are dropped as
+// noise; everything else is kept (the stats.fm export applies the 30s floor
+// at push time, and aria's own stats may want short plays).
+func (a *App) recordPlay(p playlog.Play) {
+	if a.metaStore == nil || p.MsPlayed < 1000 || p.TrackURI == "" {
+		return
+	}
+	if _, err := a.metaStore.RecordPlay(store.Play{
+		PlayedAt:    p.PlayedAtUnix,
+		MsPlayed:    p.MsPlayed,
+		TrackURI:    p.TrackURI,
+		TrackName:   p.TrackName,
+		ArtistName:  p.ArtistName,
+		AlbumName:   p.AlbumName,
+		DurationMs:  p.DurationMs,
+		ReasonStart: p.ReasonStart,
+		ReasonEnd:   p.ReasonEnd,
+		Shuffle:     p.Shuffle,
+		Skipped:     p.Skipped,
+	}); err != nil {
+		log.Printf("aria: recordPlay: %v", err)
+		return
+	}
+	log.Printf("playlog: recorded %q — %s (%.0fs, %s→%s)", p.TrackName, p.ArtistName,
+		float64(p.MsPlayed)/1000, p.ReasonStart, p.ReasonEnd)
 }
 
 // SetEmitter installs the event emitter. Call before Startup. Optional —
@@ -322,6 +363,7 @@ func (a *App) Startup() {
 	a.startMPRIS()
 	go a.emitLoop()
 	go a.autoCheckUpdates()
+	go a.statsfmSyncLoop()
 }
 
 func (a *App) Shutdown() {
@@ -331,6 +373,9 @@ func (a *App) Shutdown() {
 	}
 	if np := a.nowplaying.Load(); np != nil {
 		_ = np.Close()
+	}
+	if a.playTracker != nil {
+		a.playTracker.Flush()
 	}
 	if a.metaStore != nil {
 		_ = a.metaStore.Close()
@@ -700,6 +745,48 @@ func (a *App) SetAutoCheckUpdates(on bool) error {
 	return a.settings.Update(func(s *settings.Settings) {
 		s.Update.AutoCheck = on
 	})
+}
+
+// StatsfmEnabled reports whether the stats.fm push is toggled on.
+func (a *App) StatsfmEnabled() bool {
+	if a.settings == nil {
+		return false
+	}
+	return a.settings.Get().Statsfm.Enabled
+}
+
+// SetStatsfmEnabled persists the stats.fm push toggle. Turning it on is the
+// user's opt-in to send their local play log to stats.fm; the local play log
+// is recorded either way. The auth/health-check flow that this gates is
+// wired separately (bead aria.fm-dakj).
+func (a *App) SetStatsfmEnabled(on bool) error {
+	if a.settings == nil {
+		return nil
+	}
+	return a.settings.Update(func(s *settings.Settings) {
+		s.Statsfm.Enabled = on
+	})
+}
+
+// GetPlayLog returns the most recent logged plays, newest first, for a local
+// listening-history view. Empty (not an error) when the store is disabled.
+func (a *App) GetPlayLog(limit int) ([]store.Play, error) {
+	if a.metaStore == nil {
+		return nil, nil
+	}
+	return a.metaStore.RecentPlays(limit)
+}
+
+// GetPlayLogCount returns how many plays aria has logged locally.
+func (a *App) GetPlayLogCount() int {
+	if a.metaStore == nil {
+		return 0
+	}
+	n, err := a.metaStore.PlayCount()
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // SetHotkeyHints persists when the hotkey hint caps render — "always",
@@ -2274,6 +2361,42 @@ func (a *App) emitLoop() {
 	}
 }
 
+// observePlayback feeds one active playback snapshot to the local play log
+// tracker. No-op when the tracker is disabled (no store).
+func (a *App) observePlayback(ps *types.PlaybackState) {
+	if a.playTracker == nil || ps == nil {
+		return
+	}
+	snap := playlog.Snapshot{
+		Active:     true,
+		ProgressMs: int64(ps.ProgressMs),
+		IsPlaying:  ps.IsPlaying,
+		Shuffle:    ps.ShuffleState,
+		AtUnixMs:   time.Now().UnixMilli(),
+	}
+	if ps.Item != nil {
+		snap.TrackURI = ps.Item.URI
+		snap.TrackName = ps.Item.Name
+		snap.AlbumName = ps.Item.Album.Name
+		snap.DurationMs = int64(ps.Item.DurationMs)
+		names := make([]string, 0, len(ps.Item.Artists))
+		for _, ar := range ps.Item.Artists {
+			names = append(names, ar.Name)
+		}
+		snap.ArtistName = strings.Join(names, ", ")
+	}
+	a.playTracker.Observe(snap)
+}
+
+// observePlaybackBlank tells the tracker nothing is playing on this device,
+// finalizing any in-progress play.
+func (a *App) observePlaybackBlank() {
+	if a.playTracker == nil {
+		return
+	}
+	a.playTracker.Observe(playlog.Snapshot{Active: false, AtUnixMs: time.Now().UnixMilli()})
+}
+
 // pollPlayback fetches the current playback state and emits playback:state
 // if it differs from the last snapshot. Silent when not signed in or no
 // active device — these are normal states, not errors.
@@ -2324,6 +2447,7 @@ func (a *App) pollPlayback() {
 		ariaID := a.ariaDeviceID
 		a.mu.RUnlock()
 		if ariaID == "" || ps.Device.ID != ariaID {
+			a.observePlaybackBlank()
 			a.blankPlayback()
 			return
 		}
@@ -2332,6 +2456,11 @@ func (a *App) pollPlayback() {
 	// Radio is playing here: keep the queue topped up before the
 	// state-change gate, since the queue drains without a track change.
 	a.maybeExtendRadio()
+
+	// Feed the local play log on every poll (before the change gate) so
+	// played-time accumulation doesn't miss the ticks where nothing else
+	// changed (bead aria.fm-dakj).
+	a.observePlayback(ps)
 
 	if !a.stateChanged(ps) {
 		return

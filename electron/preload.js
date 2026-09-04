@@ -12,6 +12,13 @@ contextBridge.exposeInMainWorld('ariaShell', {
   maximize: () => ipcRenderer.invoke('win:maximize'), // toggles maximize/unmaximize
   close: () => ipcRenderer.invoke('win:close'),
   toggleFullscreen: () => ipcRenderer.invoke('win:fullscreen'),
+  // stats.fm connect (bead aria.fm-dakj): open stats.fm's login in a child
+  // window and resolve with the token it stores once the user authenticates.
+  // Returns { token } on success, or rejects if the user closes the window or
+  // it times out. The renderer hands the token to the Go backend
+  // (SetStatsfmToken), which validates and persists it.
+  statsfmConnect: (url, tokenKey) =>
+    ipcRenderer.invoke('statsfm:connect', { url, tokenKey }),
 });
 
 // macOS chrome parity: the window uses titleBarStyle 'hiddenInset' (set in

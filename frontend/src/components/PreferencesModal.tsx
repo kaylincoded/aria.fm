@@ -11,6 +11,8 @@ import {
   Info,
   Trash2,
   X,
+  Loader2,
+  Check as CheckIcon,
 } from "lucide-react";
 import * as backend from "../lib/backend";
 import { formatError } from "../lib/format";
@@ -630,6 +632,8 @@ function GeneralTab({
         </div>
       </div>
 
+      <StatsfmConnection />
+
       <div className="flex items-start justify-between gap-4">
         <div className="flex flex-col">
           <span className="text-sm text-foreground/90">Hotkey hints</span>
@@ -1104,4 +1108,186 @@ function presetLabel(name: string): string {
     .split("-")
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(" ");
+}
+
+
+// StatsfmLogo is the stats.fm bar-chart mark, recreated as inline SVG in the
+// brand green so the Connect button reads as a real service connection (like
+// a "Sign in with…" button) rather than a generic glyph.
+function StatsfmLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <rect x="3" y="9" width="4.5" height="12" rx="1.6" fill="#1ED760" />
+      <rect x="9.75" y="4" width="4.5" height="17" rx="1.6" fill="#1ED760" />
+      <rect x="16.5" y="13" width="4.5" height="8" rx="1.6" fill="#1ED760" />
+    </svg>
+  );
+}
+
+// StatsfmConnection is the stats.fm integration control (bead aria.fm-dakj).
+// It's a small state machine: not connected → a "Connect stats.fm" button;
+// while the login window is open → a waiting state; connected → a sync toggle
+// plus a Disconnect action. The local play log is recorded regardless of any
+// of this — this only governs the outbound push.
+function StatsfmConnection() {
+  const toast = useToast();
+  const [status, setStatus] = useState<backend.StatsfmStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [connecting, setConnecting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+
+  const refresh = async () => {
+    try {
+      setStatus(await backend.GetStatsfmStatus());
+    } catch {
+      setStatus(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  const connect = async () => {
+    setConnecting(true);
+    try {
+      const info = await backend.GetStatsfmAuthInfo();
+      const token = await backend.connectStatsfm(info);
+      const next = await backend.SetStatsfmToken(token);
+      setStatus(next);
+    } catch (e) {
+      // A user-closed window is a cancel, not an error worth shouting about.
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!/closed/i.test(msg)) toast.push(formatError(e, "Couldn't connect stats.fm"));
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  const disconnect = async () => {
+    setBusy(true);
+    try {
+      await backend.DisconnectStatsfm();
+      setStatus({
+        connected: false,
+        display_name: "",
+        is_plus: false,
+        sync_enabled: false,
+        token_stale: false,
+      });
+    } catch (e) {
+      toast.push(formatError(e, "Couldn't disconnect"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleSync = async () => {
+    if (!status) return;
+    const next = !status.sync_enabled;
+    setStatus({ ...status, sync_enabled: next });
+    try {
+      await backend.SetStatsfmEnabled(next);
+    } catch (e) {
+      setStatus({ ...status, sync_enabled: !next });
+      toast.push(formatError(e, "Couldn't save setting"));
+    }
+  };
+
+  const syncNow = async () => {
+    setSyncing(true);
+    try {
+      const n = await backend.SyncStatsfmNow();
+      toast.push(n > 0 ? `Synced ${n} play${n === 1 ? "" : "s"} to stats.fm` : "Nothing new to sync");
+    } catch (e) {
+      toast.push(formatError(e, "Sync failed"));
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const connected = status?.connected ?? false;
+  const stale = status?.token_stale ?? false;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col">
+          <span className="text-sm text-foreground/90">stats.fm</span>
+          <span className="text-xs text-muted-foreground/70">
+            aria.fm keeps a local play history. Connect stats.fm to sync it to
+            your account.
+          </span>
+        </div>
+
+        <div className="mt-0.5 flex shrink-0 items-center gap-3">
+          {loading ? (
+            <Loader2 size={15} className="animate-spin text-muted-foreground/60" />
+          ) : connecting ? (
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/80">
+              <Loader2 size={13} className="animate-spin" />
+              Waiting for stats.fm…
+            </span>
+          ) : connected ? (
+            <Toggle
+              checked={status?.sync_enabled ?? false}
+              onChange={() => toggleSync()}
+              label="Sync plays to stats.fm"
+            />
+          ) : (
+            <button
+              onClick={() => connect()}
+              className="inline-flex items-center gap-2 whitespace-nowrap px-3 py-1.5 text-xs font-medium rounded-md border border-border bg-foreground/[0.04] text-foreground/90 hover:bg-foreground/[0.1] hover:border-foreground/25 active:bg-foreground/[0.13] transition-colors"
+            >
+              <StatsfmLogo className="h-3.5 w-3.5" />
+              {stale ? "Reconnect stats.fm" : "Connect stats.fm"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {connected && (
+        <div className="flex items-center justify-between gap-4 pl-0">
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/80">
+            <CheckIcon size={13} className="text-green-400/80" />
+            Connected as {status?.display_name || "your account"}
+            {status && !status.is_plus && (
+              <span className="text-amber-400/80"> · stats.fm Plus required to import</span>
+            )}
+          </span>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => syncNow()}
+              disabled={syncing}
+              className="text-xs text-muted-foreground/70 hover:text-foreground/90 transition disabled:opacity-40"
+            >
+              {syncing ? "Syncing…" : "Sync now"}
+            </button>
+            <button
+              onClick={() => disconnect()}
+              disabled={busy}
+              className="text-xs text-muted-foreground/70 hover:text-foreground/90 transition disabled:opacity-40"
+            >
+              Disconnect
+            </button>
+          </div>
+        </div>
+      )}
+
+      {stale && !connecting && (
+        <span className="text-xs text-amber-400/80">
+          Your stats.fm session expired — reconnect to keep syncing.
+        </span>
+      )}
+      {status?.error && !connected && !connecting && (
+        <span className="text-xs text-muted-foreground/60">
+          Couldn't reach stats.fm just now.
+        </span>
+      )}
+
+    </div>
+  );
 }

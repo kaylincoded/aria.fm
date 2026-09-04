@@ -728,6 +728,137 @@ ipcMain.handle('win:fullscreen', (event) => {
 });
 
 // ---------------------------------------------------------------------------
+// IPC: stats.fm connect (bead aria.fm-dakj)
+// ---------------------------------------------------------------------------
+//
+// stats.fm has no desktop-intercept OAuth redirect — its login redirects to
+// Spotify with a redirect_uri fixed to stats.fm's own server, which mints the
+// token and hands it to the stats.fm web client in localStorage under "token".
+// So we open that login in a child window, let the user authenticate on the
+// real stats.fm + Spotify pages, and read the token back out once login lands
+// on a stats.fm origin. We only ever read localStorage from a stats.fm URL,
+// and only pass the token to our own local Go backend.
+const STATSFM_ORIGIN = 'https://stats.fm';
+const STATSFM_API_ORIGIN = 'https://api.stats.fm';
+
+ipcMain.handle('statsfm:connect', async (event, { url, tokenKey }) => {
+  const parent = resolveWindow(event);
+  const authWin = new BrowserWindow({
+    width: 520,
+    height: 760,
+    parent: parent || undefined,
+    modal: false,
+    title: 'Connect stats.fm',
+    autoHideMenuBar: true,
+    backgroundColor: '#000000',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      partition: 'persist:statsfm-connect',
+      spellcheck: false,
+    },
+  });
+
+  const key = typeof tokenKey === 'string' && tokenKey ? tokenKey : 'token';
+
+  // Keep the whole OAuth chain inside this window. Without these, a popup or a
+  // redirect the window doesn't handle gets punted to the system browser
+  // (aria.fm-dakj): deny new windows but follow their URL in-place, and drop
+  // any navigation that isn't http(s) so a stray app-scheme redirect can't
+  // launch an external browser.
+  authWin.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url) && !authWin.isDestroyed()) {
+      authWin.loadURL(url).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
+  authWin.webContents.on('will-navigate', (e, url) => {
+    if (!/^https?:\/\//.test(url)) e.preventDefault();
+  });
+  authWin.webContents.on('will-redirect', (e, url) => {
+    if (!/^https?:\/\//.test(url)) e.preventDefault();
+  });
+
+  return await new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (fn, arg) => {
+      if (done) return;
+      done = true;
+      clearInterval(poll);
+      clearTimeout(timeout);
+      if (!authWin.isDestroyed()) authWin.close();
+      fn(arg);
+    };
+
+    // Probe the window for the token once it's on a stats.fm host. stats.fm
+    // stores the token in localStorage after login; we look under the known
+    // key, then fall back to any JWT-shaped value in localStorage (in case
+    // the key changed) and to a token in the URL. The probe logs the
+    // localStorage keys it sees so a miss is diagnosable from the app log.
+    const JWT = /^ey[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\./;
+    const probe = `(() => {
+      const out = { url: location.href, ls: [], ss: [], cookieNames: [], token: null };
+      const scan = (store, into) => {
+        try {
+          for (let i = 0; i < store.length; i++) {
+            const k = store.key(i);
+            into.push(k);
+            const v = store.getItem(k);
+            if (!out.token && typeof v === 'string' && ${JWT}.test(v)) out.token = v;
+          }
+        } catch (e) {}
+      };
+      scan(localStorage, out.ls);
+      scan(sessionStorage, out.ss);
+      try {
+        out.cookieNames = document.cookie.split(';').map(c => c.trim().split('=')[0]).filter(Boolean);
+        for (const c of document.cookie.split(';')) {
+          const v = c.trim().split('=').slice(1).join('=');
+          if (!out.token && ${JWT}.test(v)) out.token = v;
+        }
+      } catch (e) {}
+      try {
+        const m = (location.hash + location.search).match(/[#?&](token|jwt|access_token)=([^&]+)/);
+        if (!out.token && m) out.token = decodeURIComponent(m[2]);
+      } catch (e) {}
+      return out;
+    })()`;
+
+    const poll = setInterval(async () => {
+      if (authWin.isDestroyed()) return;
+      let host = '';
+      try { host = new URL(authWin.webContents.getURL()).hostname; } catch (e) { return; }
+      if (!(host === 'stats.fm' || host.endsWith('.stats.fm'))) return;
+      try {
+        const res = await authWin.webContents.executeJavaScript(probe, true);
+        let cookieHit = null;
+        let cookieNames = [];
+        try {
+          const cookies = await authWin.webContents.session.cookies.get({});
+          for (const c of cookies) {
+            if (!/stats\.fm$/.test(c.domain || '') && !/\.stats\.fm$/.test(c.domain || '')) continue;
+            cookieNames.push(c.name);
+            if (!cookieHit && /^ey[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\./.test(c.value || '')) cookieHit = c.value;
+          }
+        } catch (e) {}
+        const token = (res && res.token) || cookieHit;
+        if (typeof token === 'string' && token.length > 20) {
+          finish(resolve, { token });
+        }
+      } catch (e) {
+        // Page navigating / cross-origin mid-flight — ignore and retry.
+      }
+    }, 800);
+
+    const timeout = setTimeout(() => finish(reject, new Error('stats.fm connect timed out')), 5 * 60 * 1000);
+
+    authWin.on('closed', () => finish(reject, new Error('stats.fm connect window closed')));
+
+    authWin.loadURL(url).catch((e) => finish(reject, e));
+  });
+});
+
+// ---------------------------------------------------------------------------
 // App lifecycle
 // ---------------------------------------------------------------------------
 

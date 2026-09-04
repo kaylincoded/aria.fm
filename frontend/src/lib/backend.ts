@@ -64,6 +64,93 @@ export async function SetAutoCheckUpdates(on: boolean): Promise<void> {
   return rpc<void>("SetAutoCheckUpdates", [on]);
 }
 
+// stats.fm integration (bead aria.fm-dakj).
+export interface StatsfmStatus {
+  connected: boolean;
+  display_name: string;
+  is_plus: boolean;
+  sync_enabled: boolean;
+  token_stale: boolean;
+  error?: string;
+}
+
+export interface StatsfmAuthInfo {
+  url: string;
+  token_key: string;
+}
+
+// GetStatsfmStatus health-checks the stored token and returns the connection
+// state the Preferences UI renders.
+export async function GetStatsfmStatus(): Promise<StatsfmStatus> {
+  return rpc<StatsfmStatus>("GetStatsfmStatus");
+}
+
+export async function GetStatsfmAuthInfo(): Promise<StatsfmAuthInfo> {
+  return rpc<StatsfmAuthInfo>("GetStatsfmAuthInfo");
+}
+
+// SetStatsfmToken hands a captured stats.fm token to the backend, which
+// validates it against /me and stores it. Returns the resulting status.
+export async function SetStatsfmToken(token: string): Promise<StatsfmStatus> {
+  return rpc<StatsfmStatus>("SetStatsfmToken", [token]);
+}
+
+export async function DisconnectStatsfm(): Promise<void> {
+  return rpc<void>("DisconnectStatsfm");
+}
+
+// SyncStatsfmNow pushes any un-synced plays to stats.fm right now (bypassing
+// the daily batch), returning how many were uploaded.
+export async function SyncStatsfmNow(): Promise<number> {
+  return rpc<number>("SyncStatsfmNow");
+}
+
+// SetStatsfmEnabled toggles the outbound sync (only meaningful once
+// connected). The local play log is recorded regardless.
+export async function SetStatsfmEnabled(on: boolean): Promise<void> {
+  return rpc<void>("SetStatsfmEnabled", [on]);
+}
+
+// connectStatsfm drives the native connect window via the Electron shell
+// bridge, resolving with the captured token. Rejects when the shell bridge
+// is unavailable (e.g. a plain browser dev session) or the user cancels.
+export async function connectStatsfm(
+  info: StatsfmAuthInfo,
+): Promise<string> {
+  const shell = (window as unknown as {
+    ariaShell?: { statsfmConnect?: (url: string, tokenKey: string) => Promise<{ token: string }> };
+  }).ariaShell;
+  if (!shell?.statsfmConnect) {
+    throw new Error("Connecting stats.fm needs the aria.fm desktop app.");
+  }
+  const { token } = await shell.statsfmConnect(info.url, info.token_key);
+  return token;
+}
+
+export interface PlayLogEntry {
+  id: number;
+  played_at: number;
+  ms_played: number;
+  track_uri: string;
+  track_name: string;
+  artist_name: string;
+  album_name: string;
+  duration_ms: number;
+  reason_start: string;
+  reason_end: string;
+  shuffle: boolean;
+  skipped: boolean;
+  exported_at: number;
+}
+
+export async function GetPlayLog(limit: number): Promise<PlayLogEntry[]> {
+  return rpc<PlayLogEntry[]>("GetPlayLog", [limit]);
+}
+
+export async function GetPlayLogCount(): Promise<number> {
+  return rpc<number>("GetPlayLogCount");
+}
+
 // What's New (aria.fm-7lx1). GetWhatsNew is the on-demand path — the
 // notes for the running version, or null when none were authored (dev
 // builds included). PendingWhatsNew is the auto-show gate: null unless
