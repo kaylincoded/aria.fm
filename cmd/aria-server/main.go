@@ -14,8 +14,9 @@
 //	                            non-2xx {"error": msg, code?, status?}
 //	                            (see errorEnvelope)
 //
-// Only a few proof /api endpoints are wired here (getVersion,
-// getSettings, getPlaybackState); the full surface lands in a later chunk.
+// Every exported app.App method except the lifecycle ones in
+// excludedMethods is wired reflectively by registerAPI; see makeHandler for
+// the request/response shapes.
 package main
 
 import (

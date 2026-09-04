@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -8,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"aria.fm/app"
 	"aria.fm/internal/webapi"
 
 	"github.com/kataras/iris/v12"
@@ -71,6 +74,11 @@ func TestErrorEnvelope(t *testing.T) {
 		{"wrapped sentinel", fmt.Errorf("app: %w", webapi.ErrDeviceNotFound), webapi.CodeDeviceNotFound, nil},
 		{"content 404", &webapi.APIError{Status: 404, Message: "Not found."}, nil, 404},
 		{"plain error", errors.New("boom"), nil, nil},
+		// A cancelled sign-in never reaches the envelope — app maps
+		// context.Canceled to "not an error" and publishes idle — so if
+		// one ever did, it would be an anonymous 500 with no code for the
+		// frontend to key copy off (aria.fm-xzbk).
+		{"context canceled", context.Canceled, nil, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -85,5 +93,49 @@ func TestErrorEnvelope(t *testing.T) {
 				t.Errorf("status = %v (present=%v), want %v", got, ok, c.wantStatus)
 			}
 		})
+	}
+}
+
+// The sign-in stage's RPCs (aria.fm-xzbk) are reached the same way as every
+// other App method: reflectively, as POST /api/<Name>. A headless App with
+// nil managers answers GetSignInState with a complete idle snapshot, and the
+// seven names the frontend spells are all routed.
+func TestSignInRoutes(t *testing.T) {
+	a := iris.New()
+	registerAPI(a, app.New(nil, nil, nil, nil, nil, "", nil))
+	if err := a.Build(); err != nil {
+		t.Fatalf("build iris app: %v", err)
+	}
+
+	r := httptest.NewRequest(http.MethodPost, "http://"+addr+"/api/GetSignInState", strings.NewReader("[]"))
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("POST /api/GetSignInState = %d (body %s)", w.Code, w.Body.String())
+	}
+	var snap struct {
+		Epoch int64  `json:"epoch"`
+		Seq   uint64 `json:"seq"`
+		Phase string `json:"phase"`
+		Phone struct {
+			Status string `json:"status"`
+		} `json:"phone"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil {
+		t.Fatalf("decode: %v (body %s)", err, w.Body.String())
+	}
+	if snap.Phase != "idle" || snap.Epoch <= 0 || snap.Phone.Status != "off" {
+		t.Errorf("snapshot = %s, want idle/off with a positive epoch", w.Body.String())
+	}
+
+	for _, name := range []string{"SignIn", "CancelSignIn", "GetSignInState", "StartPhoneLink", "StopPhoneLink", "RotatePhoneLink", "OpenURL"} {
+		if a.GetRouteReadOnly(http.MethodPost+"/api/"+name) == nil {
+			t.Errorf("POST /api/%s not registered", name)
+		}
+	}
+	for _, name := range []string{"Startup", "Shutdown", "SetEmitter"} {
+		if a.GetRouteReadOnly(http.MethodPost+"/api/"+name) != nil {
+			t.Errorf("lifecycle method %s must not be routed", name)
+		}
 	}
 }

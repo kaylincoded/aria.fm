@@ -26,7 +26,7 @@ func stubResp(status int, body string) *http.Response {
 }
 
 func testManager(rt http.RoundTripper) *Manager {
-	return &Manager{cfg: Config{ClientID: "x"}, http: &http.Client{Transport: rt}, store: &memStore{}}
+	return &Manager{cfg: Config{ClientID: "x"}, http: &http.Client{Transport: rt}, store: &memStore{}, tokenURL: tokenEndpoint}
 }
 
 // memStore is an in-memory tokenStore standing in for the OS keyring.

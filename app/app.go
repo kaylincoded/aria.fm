@@ -133,13 +133,19 @@ type App struct {
 	cancel context.CancelFunc
 	emit   Emitter
 
-	auth *auth.Manager
+	// auth is the Web API grant (grant 1). Typed as the grantManager seam
+	// rather than *auth.Manager so the sign-in machine can be driven by
+	// fakes in tests; New wraps a real Manager in authGrant (aria.fm-xzbk).
+	auth grantManager
 	// sessionAuth holds the second grant, minted by librespot's client-id
 	// and used ONLY to start the librespot session — the Web API refuses
 	// to serve it at any useful rate, and spclient refuses the Web API's
 	// token. See auth.SessionClientID for the full why.
-	sessionAuth *auth.Manager
+	sessionAuth grantManager
 	api         *webapi.Client
+	// currentUser is the /v1/me lookup behind the account pre-flight; a.api
+	// in production, scripted in tests (aria.fm-xzbk).
+	currentUser currentUserFunc
 	librespot   *librespot.Session
 	audio       *audio.Player
 	cacheRoot   string
@@ -224,6 +230,20 @@ type App struct {
 	// between Stop and the next Start.
 	pendingApplyRestart bool
 	pendingClearAudio   bool
+
+	// Sign-in stage (aria.fm-xzbk, aria.fm-xzbk.2). Everything below is
+	// guarded by signInMu, which is never taken while holding a.mu; the
+	// helpers that need a.mu (setSessionState, resetReconnect,
+	// accountVerified) are called with signInMu released. See app/signin.go.
+	signInMu    sync.Mutex
+	signInEpoch int64  // process start, unix ms; a new sidecar restarts seq
+	signInSeq   uint64 // bumped on every publishSignIn
+	signInGen   uint64 // bumped per attempt; stale goroutines compare and bail
+	attempt     *signInRun
+	phone       phoneLink // nil when off/unavailable
+	phoneState  PhoneLinkState
+	account     *SignInAccount
+	signInErr   *SignInError
 }
 
 func New(
@@ -250,11 +270,9 @@ func New(
 		}
 	}
 
-	return &App{
+	a := &App{
 		ctx:          ctx,
 		cancel:       cancel,
-		auth:         authMgr,
-		sessionAuth:  sessionAuthMgr,
 		api:          api,
 		librespot:    lrs,
 		audio:        audioPlayer,
@@ -263,7 +281,21 @@ func New(
 		metaStore:    metaStore,
 		stationCache: newStationCache(),
 		sessionState: SessionIdle,
+		signInEpoch:  time.Now().UnixMilli(),
+		phoneState:   PhoneLinkState{Status: PhoneStatusOff},
 	}
+	// A nil *auth.Manager must stay a nil interface, not a typed nil the
+	// nil guards cannot see.
+	if authMgr != nil {
+		a.auth = authGrant{authMgr}
+	}
+	if sessionAuthMgr != nil {
+		a.sessionAuth = authGrant{sessionAuthMgr}
+	}
+	if api != nil {
+		a.currentUser = api.GetCurrentUser
+	}
+	return a
 }
 
 // SetEmitter installs the event emitter. Call before Startup. Optional —
@@ -304,11 +336,18 @@ func (a *App) Startup() {
 		if err := a.librespot.Init(); err != nil {
 			log.Printf("aria: librespot.Init: %v", err)
 		}
-		// If we already have a refresh token, kick off the playback session
-		// immediately. Aria-as-controller comes up without any user gesture.
-		if a.auth.IsSignedIn() {
-			go a.startSessionAsync()
-		}
+	}
+	// First auth:state of the process. The frontend fetches GetSignInState
+	// on mount anyway; this covers a client already connected when the
+	// sidecar restarts (epoch makes the new process's snapshots win).
+	a.publishSignIn()
+	// Both grants held: bring the playback session up without a gesture.
+	// Grant 1 alone used to start it too and startSessionAsync would open
+	// a consent tab for grant 2 — an unannounced browser tab on every boot
+	// and reconnect. Now the stage owns that step (aria.fm-xzbk).
+	if a.librespot != nil && a.auth != nil && a.sessionAuth != nil &&
+		a.auth.IsSignedIn() && a.sessionAuth.IsSignedIn() {
+		go a.startSessionAsync()
 	}
 	// Restore the user's last local volume to the audio backend before any
 	// audio flows.
@@ -326,6 +365,16 @@ func (a *App) Startup() {
 
 func (a *App) Shutdown() {
 	log.Println("aria shutting down")
+	// Sign-in first: the attempt goroutine and the phone listener both hold
+	// sockets, and joining them here (rather than letting a.cancel() race
+	// them) means no install can land in a keyring we are walking away from.
+	a.cancelAttemptAndJoin()
+	a.signInMu.Lock()
+	pl := a.closePhoneLocked()
+	a.signInMu.Unlock()
+	if pl != nil {
+		_ = pl.Close()
+	}
 	if a.mpris != nil {
 		_ = a.mpris.Close()
 	}
@@ -795,40 +844,6 @@ func (a *App) autoCheckUpdates() {
 	}
 }
 
-// SignIn drives the full OAuth PKCE flow. Blocks on the browser handshake;
-// frontend awaits the returned promise. Safe to call when already signed
-// in (replaces the token). On success, kicks off the librespot playback
-// session in the background so Aria becomes the active Connect device
-// without any further user gesture.
-func (a *App) SignIn() error {
-	log.Printf("aria: SignIn invoked from frontend")
-	if err := a.auth.SignIn(a.ctx); err != nil {
-		log.Printf("aria: SignIn failed: %v", err)
-		return err
-	}
-	log.Printf("aria: SignIn succeeded (web api grant)")
-
-	// Second consent, for the librespot grant. Sequential, not parallel:
-	// both flows bind a loopback port and drive the same browser, and two
-	// Spotify consent tabs racing each other is a good way to have the
-	// user approve one and lose the other. The Web API grant goes first so
-	// a user who abandons the second screen still has a working library —
-	// they just have no playback device, which is exactly the state the
-	// connection banner already knows how to describe.
-	if err := a.sessionAuth.SignIn(a.ctx); err != nil {
-		log.Printf("aria: SignIn failed (librespot grant): %v", err)
-		return err
-	}
-	log.Printf("aria: SignIn succeeded (librespot grant)")
-	if a.librespot != nil {
-		// Fresh sign-in resets reconnect bookkeeping so any in-flight
-		// backoff from a previous session can't fire stale.
-		a.resetReconnect()
-		go a.startSessionAsync()
-	}
-	return nil
-}
-
 // startSessionAsync grabs the OAuth access token and brings up the
 // controller-mode librespot session. Drives the session lifecycle:
 // transitions to connecting before calling into the FFI; on a StartWithToken
@@ -838,20 +853,17 @@ func (a *App) SignIn() error {
 func (a *App) startSessionAsync() {
 	a.setSessionState(SessionConnecting, 0, 0)
 
-	// Migration path: an install that signed in before the split has the
-	// Web API grant and no librespot grant. Collect it now rather than
-	// failing the session — the browser consent is the only way to get it,
-	// and the alternative is a device that silently never appears.
-	// TODO(ux): the frontend should own this prompt; an unannounced tab is
-	// a poor substitute for a "finish connecting" affordance.
+	// No librespot grant (an install that signed in before the split, or a
+	// user who abandoned the second consent): this path never opens a
+	// browser. It used to, and an unannounced consent tab on every boot and
+	// reconnect was the result. The stage renders grants.web_api && !session
+	// as "One more: Spotify asks to allow playback." and the user's own
+	// Continue starts step 2 (aria.fm-xzbk).
 	if !a.sessionAuth.IsSignedIn() {
-		log.Printf("aria: startSession: no librespot grant yet — opening consent")
-		if err := a.sessionAuth.SignIn(a.ctx); err != nil {
-			log.Printf("aria: startSession: librespot grant sign-in failed: %v", err)
-			a.setSessionState(SessionIdle, 0, 0)
-			a.emitEvent("connect:revoked", "Aria needs one more Spotify permission to play audio — please sign in again.")
-			return
-		}
+		log.Printf("aria: startSession: no librespot grant — waiting for the stage")
+		a.setSessionState(SessionIdle, 0, 0)
+		a.publishSignIn()
+		return
 	}
 
 	// The librespot grant, NOT the Web API one — spclient 403s the latter.
@@ -865,6 +877,15 @@ func (a *App) startSessionAsync() {
 			_ = a.sessionAuth.SignOut()
 			a.resetReconnect()
 			a.setSessionState(SessionIdle, 0, 0)
+			// The pre-flight result belongs to the account that just lost
+			// its grant; the next sign-in must run it again.
+			a.signInMu.Lock()
+			a.account = nil
+			a.signInMu.Unlock()
+			// auth:state BEFORE the revoked toast: the stage must already be
+			// showing when the toast lands, so the frontend's revoked
+			// handler only toasts and never flips sign-in state itself.
+			a.publishSignIn()
 			a.emitEvent("connect:revoked", "Your Spotify session expired — please sign in again.")
 			return
 		}
@@ -887,16 +908,17 @@ func (a *App) startSessionAsync() {
 	verified := a.accountVerified
 	a.mu.Unlock()
 	if !verified {
-		if state, ok := a.preflightAccount(); !ok {
-			// Terminal: explain and stop. No reconnect — neither state
-			// recovers by retrying.
-			a.resetReconnect()
-			a.setSessionState(state, 0, 0)
+		// preflightForSignIn records the answer into the sign-in snapshot
+		// too (display name, or the block reason), and on a block emits
+		// the terminal session:state before we publish auth:state, so the
+		// sidebar label and the stage agree by the time the second frame
+		// lands. A block here folds an already-unfolded stage back in:
+		// blocked outranks done in the derivation (aria.fm-xzbk).
+		blocked := a.preflightForSignIn()
+		a.publishSignIn()
+		if blocked != "" {
 			return
 		}
-		a.mu.Lock()
-		a.accountVerified = true
-		a.mu.Unlock()
 	}
 
 	if err := a.librespot.StartWithToken(connectDeviceName(), token, a.cacheRoot, a.audioCacheLimit()); err != nil {
@@ -917,35 +939,56 @@ func (a *App) startSessionAsync() {
 
 // preflightAccount checks the account can actually use aria before
 // librespot is started. Returns (Connecting, true) to proceed, or a
-// terminal state + false to stop. Transient errors (network / 5xx / 429)
-// proceed optimistically — a flaky /v1/me shouldn't wall a valid user out
-// of playback; if the account is genuinely free, StartWithToken's abort is
-// the backstop, and a real 403 recurs on the next reconnect's check.
-func (a *App) preflightAccount() (SessionLifecycle, bool) {
-	me, err := a.api.GetCurrentUser(a.ctx)
+// terminal state + false to stop, plus the /v1/me profile when it answered
+// so the sign-in stage can show the display name. Transient errors (network
+// / 5xx / 429) proceed optimistically — a flaky /v1/me shouldn't wall a
+// valid user out of playback; if the account is genuinely free,
+// StartWithToken's abort is the backstop, and a real 403 recurs on the next
+// reconnect's check.
+func (a *App) preflightAccount() (*webapi.CurrentUser, SessionLifecycle, bool) {
+	if a.currentUser == nil {
+		log.Printf("aria: preflight: no Web API client, proceeding")
+		return nil, SessionConnecting, true
+	}
+	me, err := a.currentUser(a.ctx)
 	if err != nil {
 		var apiErr *webapi.APIError
 		if errors.As(err, &apiErr) && apiErr.Status == 403 &&
 			strings.Contains(strings.ToLower(apiErr.Message), "not registered") {
 			log.Printf("aria: preflight: account not registered for this Spotify app")
-			return SessionNotRegistered, false
+			return nil, SessionNotRegistered, false
 		}
 		// Any other error (network, 5xx, 429, unexpected): don't block.
 		log.Printf("aria: preflight: /v1/me check inconclusive, proceeding: %v", err)
-		return SessionConnecting, true
+		return nil, SessionConnecting, true
 	}
 	a.cacheUserProfile(me)
 	if !strings.EqualFold(me.Product, "premium") {
 		log.Printf("aria: preflight: account product=%q — aria requires premium", me.Product)
-		return SessionPremiumRequired, false
+		return me, SessionPremiumRequired, false
 	}
-	return SessionConnecting, true
+	return me, SessionConnecting, true
 }
 
 // SignOut clears the persisted refresh token from the OS keyring. Sets the
 // signingOut sentinel so the next EventPlaybackEnded (which fires when the
 // librespot session winds down) doesn't kick a reconnect.
+//
+// Order (aria.fm-xzbk): join the browser attempt, close the phone listener,
+// THEN clear tokens. Both paths end in auth.Manager.install, and either
+// could otherwise land a token a few ms after the keyring was wiped —
+// leaving the user "signed out" with a live grant in the keyring. Joining
+// (not just cancelling) is what closes that window; PhoneLink.Close refuses
+// install once closed and waits for its handlers.
 func (a *App) SignOut() error {
+	a.cancelAttemptAndJoin()
+	a.signInMu.Lock()
+	pl := a.closePhoneLocked()
+	a.signInMu.Unlock()
+	if pl != nil {
+		_ = pl.Close()
+	}
+
 	a.mu.Lock()
 	a.signingOut = true
 	a.mu.Unlock()
@@ -975,6 +1018,11 @@ func (a *App) SignOut() error {
 	a.accountVerified = false // re-run the pre-flight gate for the next account
 	a.spotifyUserCountry = ""
 	a.mu.Unlock()
+	a.signInMu.Lock()
+	a.account = nil
+	a.signInErr = nil
+	a.signInMu.Unlock()
+	a.publishSignIn()
 	return err
 }
 
@@ -999,10 +1047,11 @@ func (a *App) RetryConnect() error {
 	return nil
 }
 
-// IsSignedIn reports whether a refresh token is loaded. Cheap; safe to
-// poll from the UI.
+// IsSignedIn reports whether the Web API refresh token (grant 1) is loaded.
+// Cheap. The frontend uses GetSignInState (phase == "done") instead; this
+// stays for cmd/* probes and the session helpers that gate on grant 1.
 func (a *App) IsSignedIn() bool {
-	return a.auth.IsSignedIn()
+	return a.auth != nil && a.auth.IsSignedIn()
 }
 
 // GetCacheStats returns a snapshot of the librespot audio cache footprint

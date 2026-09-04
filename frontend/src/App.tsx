@@ -7,7 +7,6 @@ import {
 } from "react";
 import { Events } from "./lib/events";
 import { linkStatus, onLinkStatus } from "./lib/wsEvents";
-import { AlertTriangle, LogIn, LogOut, Music } from "lucide-react";
 import * as backend from "./lib/backend";
 import { formatError } from "./lib/format";
 import * as radioState from "./lib/radioState";
@@ -33,7 +32,8 @@ import { PreferencesModal } from "./components/PreferencesModal";
 import { QueuePanel } from "./components/QueuePanel";
 import { WhatsNewModal } from "./components/WhatsNew";
 import { Sidebar } from "./components/Sidebar";
-import { EmptyState } from "./components/EmptyState";
+import { SignInStage } from "./components/SignInStage";
+import { STAGE_FIXTURES } from "./dev/stageFixtures";
 import { useToast } from "./components/Toast";
 import type { ToastHandle } from "./components/Toast";
 import { AlbumPage } from "./pages/AlbumPage";
@@ -44,10 +44,33 @@ import { PlaylistPage } from "./pages/PlaylistPage";
 import { StationPage } from "./pages/StationPage";
 import { SearchPage } from "./pages/SearchPage";
 import type { PlaybackState, PlayRequest, RepeatState } from "./types/spotify";
-import type { CacheStats, Route, SessionStatePayload, WhatsNewNotes } from "./types/ui";
+import type {
+  CacheStats,
+  Route,
+  SessionStatePayload,
+  SignInPhase,
+  SignInState,
+  WhatsNewNotes,
+} from "./types/ui";
 import { routeKey } from "./types/ui";
 import { HeroBackdropProvider } from "./components/HeroBackdrop";
 import { SignOutConfirm } from "./components/SignOutConfirm";
+
+// Dev fixture for the sign-in stage (aria.fm-xzbk): `?stage=<name>` on a
+// plain Vite dev server renders that snapshot with every backend effect
+// skipped, so each frame can be screenshotted with no sidecar. Behind
+// import.meta.env.DEV so the fixture table is dropped from production
+// builds; `undefined` everywhere else means "render from the backend".
+const stageFixture: SignInState | undefined = import.meta.env.DEV
+  ? STAGE_FIXTURES[new URLSearchParams(location.search).get("stage") ?? ""]
+  : undefined;
+
+// The unfold runs for as long as the sidebar's slide-in (globals.css
+// .sidebar-unfold); the flag that adds the class is cleared on this timer,
+// not on animationend, which does not fire under reduced motion.
+const UNFOLD_MS = 320;
+
+const noop = () => {};
 
 export default function App() {
   // mainRef is created at the top-level shell so NavProvider can wire its
@@ -69,18 +92,51 @@ function AppContent({
   mainRef: React.RefObject<HTMLElement | null>;
 }) {
   const nav = useNav();
-  const [version, setVersion] = useState<string>("…");
+  // Under a dev fixture there is no backend to ask, so the footer shows the
+  // Go side's own dev default instead of the "?" a failed GetVersion leaves.
+  const [version, setVersion] = useState<string>(
+    stageFixture ? "0.0.0-dev" : "…",
+  );
   // Seed from the last run's answer so a signed-in user gets LibraryPage
-  // on the very first commit instead of a SignInPrompt flash + an extra
-  // commit behind the IsSignedIn round trip. The RPC below reconciles the
-  // real answer, and connect:revoked still drops to sign-in. A stale true
-  // just means LibraryPage's first fetch fails into its inline retry UI.
-  const [signedIn, setSignedIn] = useState(
+  // on the very first commit instead of a stage flash + an extra commit
+  // behind the GetSignInState round trip. The first auth:state snapshot
+  // reconciles the real answer. A stale true just means LibraryPage's first
+  // fetch fails into its inline retry UI.
+  const [wasSignedInSeed] = useState(
     () => localStorage.getItem("aria.wasSignedIn") === "1",
   );
+  // The whole truth about sign-in, as the backend last published it
+  // (aria.fm-xzbk). Nothing about sign-in is stored separately any more —
+  // no signedIn boolean flipped by hand after a call returns, no remembered
+  // step — because every one of those was a second copy that could
+  // disagree with the backend after a dropped frame or a reconnect.
+  const [signin, setSignin] = useState<SignInState | null>(null);
+  // Newest-wins by (epoch, seq). publishSignIn emits outside its lock, so
+  // two goroutines can hand us snapshots out of order, and the recovery
+  // GetSignInState can answer after a newer event has already landed; the
+  // stale one is dropped here. epoch is the process start: a restarted
+  // sidecar begins seq at 0 again and would otherwise be rejected forever.
+  const applySignin = useCallback((next: SignInState) => {
+    setSignin((cur) =>
+      cur && next.epoch === cur.epoch && next.seq <= cur.seq ? cur : next,
+    );
+  }, []);
+  // Derived, never stored: `done` means both grants held and the account
+  // can use aria. `blocked` (a Free account after grant 1) is therefore
+  // signed OUT here, which is what folds the stage back in for it. With a
+  // dev fixture the stage always shows.
+  const signedIn = stageFixture
+    ? false
+    : signin
+      ? signin.phase === "done"
+      : wasSignedInSeed;
+  const signedInRef = useRef(signedIn);
+  signedInRef.current = signedIn;
   useEffect(() => {
+    if (stageFixture) return;
     localStorage.setItem("aria.wasSignedIn", signedIn ? "1" : "0");
   }, [signedIn]);
+  const showStage = !signedIn;
   const [session, setSession] = useState<SessionStatePayload | null>(null);
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -192,8 +248,10 @@ function AppContent({
   }, []);
 
   useEffect(() => {
+    // A fixture is a still: no RPCs, no event socket (which would otherwise
+    // sit in its reconnect backoff against a server that isn't there).
+    if (stageFixture) return;
     backend.GetVersion().then(setVersion).catch(() => setVersion("?"));
-    backend.IsSignedIn().then(setSignedIn).catch(() => {});
     backend.GetSessionState().then(setSession).catch(() => {});
     backend.GetCacheStats().then(setCacheStats).catch(() => {});
     // Seed the hotkey-hint mode so KeyCaps honor the preference from first
@@ -276,9 +334,10 @@ function AppContent({
         toast.push(String(ev.data ?? "connect error"));
       }),
       Events.On("connect:revoked", (ev) => {
-        // Refresh token is dead (revoked / password change). Drop to the
-        // sign-in screen and tell the user — retrying can't recover it.
-        setSignedIn(false);
+        // Refresh token is dead (revoked / password change). The backend
+        // publishes the idle auth:state BEFORE this event, so the stage is
+        // already back by the time this fires; the toast is the only thing
+        // left to do here (aria.fm-xzbk).
         toast.push(
           String(ev.data ?? "Session expired — please sign in again."),
           "error",
@@ -308,6 +367,57 @@ function AppContent({
       window.clearInterval(cacheTimer);
     };
   }, [toast, clearOutageToast]);
+
+  // auth:state is subscribed BEFORE the first fetch so a snapshot emitted
+  // between the two is never lost; the (epoch, seq) guard in applySignin
+  // sorts out whichever answers first (aria.fm-xzbk).
+  useEffect(() => {
+    if (stageFixture) return;
+    const off = Events.On("auth:state", (ev) =>
+      applySignin(ev.data as SignInState),
+    );
+    backend.GetSignInState().then(applySignin).catch(() => {});
+    return off;
+  }, [applySignin]);
+
+  // The phone door's LAN listener lives exactly as long as the stage is on
+  // screen (aria.fm-xzbk.2). Owned here, not in the stage, so the stage
+  // stays pure and the fixture branch can render it with no backend. Start
+  // is idempotent and returns a snapshot; Stop on unmount is what keeps a
+  // listener from outliving the screen that advertised it.
+  useEffect(() => {
+    if (!showStage || stageFixture) return;
+    void backend.StartPhoneLink().then(applySignin).catch(() => {});
+    return () => {
+      void backend.StopPhoneLink().catch(() => {});
+    };
+  }, [showStage, applySignin]);
+
+  // Unfold (aria.fm-xzbk): the one transition the stage owns. When the
+  // phase crosses into `done` from anything else, the sidebar slides in
+  // under the wordmark the stage left in place and the library rises behind
+  // it; one toast names the account. A first snapshot that is already done
+  // (a signed-in launch) is not a crossing and stays silent. The timer is a
+  // ref, not an effect cleanup: a second snapshot inside the 320ms (the
+  // phone listener closing, say) must not cancel it and strand the class.
+  const prevPhaseRef = useRef<SignInPhase | null>(null);
+  const unfoldTimerRef = useRef<number | undefined>(undefined);
+  const [unfolding, setUnfolding] = useState(false);
+  useEffect(() => {
+    const phase = signin?.phase ?? null;
+    const prev = prevPhaseRef.current;
+    prevPhaseRef.current = phase;
+    if (phase !== "done" || prev === null || prev === "done") return;
+    setUnfolding(true);
+    const name = (signin?.account?.display_name ?? "").trim();
+    toast.push(name ? `Signed in as ${name}` : "Signed in", "info");
+    window.clearTimeout(unfoldTimerRef.current);
+    unfoldTimerRef.current = window.setTimeout(
+      () => setUnfolding(false),
+      UNFOLD_MS,
+    );
+  }, [signin, toast]);
+  useEffect(() => () => window.clearTimeout(unfoldTimerRef.current), []);
 
   // Backend process lost / back (aria.fm-ry1t). Nothing here touches the
   // view: scroll position, the active tab, loaded library pages and filter
@@ -358,9 +468,17 @@ function AppContent({
       // process has none (GET /v1/me/player answers 204 once Spotify has
       // noticed the device go), and whatever it does come to hold arrives
       // as playback:state and replaces the carried snapshot then.
-      backend.IsSignedIn().then(setSignedIn).catch(() => {});
       backend.GetSessionState().then(setSession).catch(() => {});
       backend.GetCacheStats().then(setCacheStats).catch(() => {});
+      // The new process knows nothing of the old one's sign-in attempt or
+      // phone listener. Its snapshot wins on epoch; if the stage is up, the
+      // QR has to be re-minted by it too — the stage effect above will not
+      // re-run because showStage did not change (aria.fm-xzbk.2).
+      if (!stageFixture) {
+        backend.GetSignInState().then(applySignin).catch(() => {});
+        if (!signedInRef.current)
+          backend.StartPhoneLink().then(applySignin).catch(() => {});
+      }
       backend
         .ActiveRadioSeed()
         .then((seed) => {
@@ -379,7 +497,7 @@ function AppContent({
         "info",
       );
     }
-  }, [link, toast]);
+  }, [link, toast, applySignin]);
 
   // run() gates the UI with `busy` for slow flows (sign-in, sign-out).
   // runQuiet() reports errors via toast without disabling buttons — used
@@ -424,11 +542,29 @@ function AppContent({
     [toast],
   );
 
-  const handleSignIn = () =>
-    run(async () => {
-      await backend.SignIn();
-      setSignedIn(true);
-    });
+  // SignIn resolves once the attempt has started; everything after that —
+  // the step, the URL for Copy link, an error, done — arrives as auth:state
+  // and the stage renders it. `busy` therefore only spans the RPC itself,
+  // not the minutes a browser consent can take (aria.fm-xzbk).
+  const handleSignIn = () => run(() => backend.SignIn());
+  const handleCancelSignIn = () => {
+    void backend.CancelSignIn().catch(() => {});
+  };
+  const handleCopyLink = (url: string) => {
+    navigator.clipboard
+      .writeText(url)
+      .then(() => toast.push("Link copied", "info"))
+      .catch(() => toast.push("Couldn't copy the link", "warn"));
+  };
+  const handleRotatePhone = () => {
+    void backend.RotatePhoneLink().then(applySignin).catch(() => {});
+  };
+  // The shell exposes no openExternal and a plain <a> would navigate the
+  // app window away; the backend opens it and enforces the aria.fm
+  // allowlist.
+  const handleOpenPrivacy = () => {
+    void backend.OpenURL("https://aria.fm/privacy").catch(() => {});
+  };
 
   // Sign out is one click from the settings gear in the sidebar footer and
   // costs a full OAuth round trip to undo, so every entry point (sidebar,
@@ -436,11 +572,12 @@ function AppContent({
   // (aria.fm-so1).
   const [confirmSignOut, setConfirmSignOut] = useState(false);
 
+  // The signed-out state itself arrives as auth:state from SignOut's own
+  // publish; nothing is flipped by hand here.
   const handleSignOut = () =>
     run(async () => {
       await backend.SignOut();
       clearAccountProfile();
-      setSignedIn(false);
       setPlayback(null);
     });
 
@@ -858,6 +995,29 @@ function AppContent({
 
   const hasDetails = nav.detailRoutes.length > 0;
 
+  // Stage intents. Under a dev fixture every one is inert: the fixture is a
+  // still, and a click that fired an RPC at a server that isn't there would
+  // toast an error over the frame being judged.
+  const stageHandlers = stageFixture
+    ? {
+        onSignIn: noop,
+        onCancel: noop,
+        onCopyLink: noop,
+        onRotatePhone: noop,
+        onSignOut: noop,
+        onOpenPrivacy: noop,
+      }
+    : {
+        onSignIn: handleSignIn,
+        onCancel: handleCancelSignIn,
+        onCopyLink: handleCopyLink,
+        onRotatePhone: handleRotatePhone,
+        // Keep the confirm guard (aria.fm-so1): sign out costs a full OAuth
+        // round trip to undo.
+        onSignOut: () => setConfirmSignOut(true),
+        onOpenPrivacy: handleOpenPrivacy,
+      };
+
   // animating is true for the duration of a page-transition slide (nav owns
   // the timing). While set, translating cards drop their visible scrollbar so
   // the native thumb doesn't ride along with the translate. Width is held
@@ -868,8 +1028,35 @@ function AppContent({
 
   return (
     <div className="h-screen bg-background text-foreground font-sans flex flex-col overflow-hidden">
+      {/* Signed out, the stage is the whole window (aria.fm-xzbk): no rail
+          with nothing to navigate, no second sign-in in a footer. The
+          modals below stay mounted in both states; Preferences and the
+          palette are reachable from neither while signed out, and the
+          sign-out confirm is how the blocked variant leaves. */}
+      {showStage ? (
+        <SignInStage
+          state={
+            stageFixture ??
+            signin ?? {
+              // Before the first snapshot lands: a silent rest frame with
+              // no door, so the QR never draws for a listener that might
+              // not exist. StartPhoneLink's answer replaces it in a frame.
+              epoch: 0,
+              seq: 0,
+              phase: "idle",
+              grants: { web_api: false, session: false },
+              phone: { status: "off" },
+            }
+          }
+          version={version}
+          busy={busy}
+          {...stageHandlers}
+        />
+      ) : (
+      <>
       <div className="relative flex-1 flex min-h-0">
         <Sidebar
+          className={unfolding ? "sidebar-unfold" : ""}
           collapsed={sidebarCollapsed}
           onToggleCollapsed={() =>
             setSidebarMode(sidebarCollapsed ? "expanded" : "rail")
@@ -884,7 +1071,6 @@ function AppContent({
           sessionState={session?.state ?? "idle"}
           cacheStats={cacheStats}
           busy={busy}
-          onSignIn={handleSignIn}
           onSignOut={() => setConfirmSignOut(true)}
           onOpenPreferences={() => setPreferencesOpen(true)}
         />
@@ -929,7 +1115,6 @@ function AppContent({
                 sessionState={session?.state ?? "idle"}
                 cacheStats={cacheStats}
                 busy={busy}
-                onSignIn={handleSignIn}
                 onSignOut={() => setConfirmSignOut(true)}
                 onOpenPreferences={() => {
                   setPreferencesOpen(true);
@@ -941,14 +1126,12 @@ function AppContent({
         )}
 
         <div className="flex-1 min-w-0 flex flex-col">
-          {signedIn && (
-            <ConnectionBanner
-              session={session}
-              onRetry={handleRetryConnect}
-              busy={busy}
-            />
-          )}
-          {signedIn && !lyricsOpen && (
+          <ConnectionBanner
+            session={session}
+            onRetry={handleRetryConnect}
+            busy={busy}
+          />
+          {!lyricsOpen && (
             <BackBar
               onOpenNav={() => setNavOpen(true)}
               onSearch={() => setCommandOpen(true)}
@@ -967,11 +1150,13 @@ function AppContent({
             // wheel can't shift back — it held the whole stage, Library
             // included, cut off at the top until reload (aria.fm-fb7u).
             className="relative flex-1 min-h-0 overflow-clip"
-            style={lyricsOpen && signedIn ? { display: "none" } : undefined}
+            style={lyricsOpen ? { display: "none" } : undefined}
           >
             <main
               ref={mainRef}
-              className="absolute inset-0"
+              // sections-in for the unfold's 320ms: the library rises 6px
+              // behind the sidebar sliding in (aria.fm-xzbk).
+              className={`absolute inset-0 ${unfolding ? "sections-in" : ""}`}
               style={{
                 // Cross-fade the base out while a detail card covers it (and
                 // back in on pop-to-root). No transform — only the card moves.
@@ -989,21 +1174,10 @@ function AppContent({
                 scrollbarGutter: "stable",
               }}
             >
-              {!signedIn ? (
-                <SignInPrompt onSignIn={handleSignIn} busy={busy} />
-              ) : session?.state === "premium-required" ||
-                session?.state === "not-registered" ? (
-                // OAuth succeeded but the account can't drive aria — a
-                // terminal state (aria.fm-i31 / aria.fm-089). Block the whole
-                // pane with an explanation instead of letting every library
-                // fetch 403 into a broken-looking empty UI.
-                <AccountBlockedPrompt
-                  state={session.state}
-                  onSignOut={() => setConfirmSignOut(true)}
-                  busy={busy}
-                />
-              ) : (
-                <>
+              {/* A blocked account (Free / not on the allowlist,
+                  aria.fm-i31 / aria.fm-089) never reaches this tree: it is
+                  a sign-in phase now, and the stage shows it. */}
+              <>
                   <div
                     style={{
                       display: nav.primary === "library" ? "block" : "none",
@@ -1040,18 +1214,15 @@ function AppContent({
                       onAddToQueue={handleAddToQueue}
                     />
                   </div>
-                </>
-              )}
+              </>
             </main>
-            {signedIn && (
-              <PageStack
-                routes={nav.detailRoutes}
-                animating={animating}
-                renderRoute={renderDetail}
-              />
-            )}
+            <PageStack
+              routes={nav.detailRoutes}
+              animating={animating}
+              renderRoute={renderDetail}
+            />
           </div>
-          {lyricsOpen && signedIn && (
+          {lyricsOpen && (
             <div className="flex-1 min-h-0 flex flex-col">
               <LyricsPage
                 track={playback?.item ?? undefined}
@@ -1079,6 +1250,8 @@ function AppContent({
         onToggleLyrics={() => setLyricsOpen((v) => !v)}
         lyricsOpen={lyricsOpen}
       />
+      </>
+      )}
 
       {confirmSignOut && (
         <SignOutConfirm
@@ -1101,7 +1274,9 @@ function AppContent({
         }}
       />
 
-      {whatsNew && (
+      {/* Gated on signedIn so a first launch shows one thing: the stage
+          (aria.fm-xzbk). The notes wait, and fire once the library is up. */}
+      {whatsNew && signedIn && (
         <WhatsNewModal
           notes={whatsNew}
           onClose={() => {
@@ -1149,79 +1324,6 @@ function restartRequest(pb: PlaybackState): PlayRequest {
     return { context_uri: ctx.uri, offset_uri: uri, position_ms };
   }
   return { uris: [uri], position_ms };
-}
-
-function SignInPrompt({
-  onSignIn,
-  busy,
-}: {
-  onSignIn: () => void;
-  busy: boolean;
-}) {
-  return (
-    <div className="h-full flex items-center justify-center">
-      <EmptyState
-        icon={<Music size={48} strokeWidth={1.25} />}
-        title="Sign in to start listening"
-        hint="aria.fm connects to your Spotify account and acts as your active playback device. Premium required."
-        action={
-          <button
-            onClick={onSignIn}
-            disabled={busy}
-            className="flex items-center gap-2 px-4 py-2 text-sm bg-primary hover:bg-primary/90 text-primary-foreground disabled:opacity-40 rounded-md transition"
-          >
-            <LogIn size={14} />
-            Sign in with Spotify
-          </button>
-        }
-      />
-    </div>
-  );
-}
-
-// AccountBlockedPrompt is the full-pane terminal state when the signed-in
-// account cannot use aria. Two cases, both from the pre-flight gate:
-//   premium-required — the account is Spotify Free (librespot needs Premium)
-//   not-registered   — the account isn't on aria's Spotify app allowlist
-// Sign out is the only forward action (switch to a usable account).
-function AccountBlockedPrompt({
-  state,
-  onSignOut,
-  busy,
-}: {
-  state: "premium-required" | "not-registered";
-  onSignOut: () => void;
-  busy: boolean;
-}) {
-  const copy =
-    state === "premium-required"
-      ? {
-          title: "aria.fm needs Spotify Premium",
-          hint: "This Spotify account is on the Free plan. Playback runs through Spotify's device protocol, which is Premium-only — so aria can't stream on a Free account. Sign in with a Premium account to continue.",
-        }
-      : {
-          title: "This account isn't set up for aria.fm yet",
-          hint: "aria.fm is in Spotify's limited-access mode, so each account has to be added to its allowlist first. Ask the maintainer to add your Spotify account, then sign in again.",
-        };
-  return (
-    <div className="h-full flex items-center justify-center">
-      <EmptyState
-        icon={<AlertTriangle size={48} strokeWidth={1.25} />}
-        title={copy.title}
-        hint={copy.hint}
-        action={
-          <button
-            onClick={onSignOut}
-            disabled={busy}
-            className="flex items-center gap-2 px-4 py-2 text-sm bg-secondary hover:bg-secondary/80 text-foreground disabled:opacity-40 rounded-md transition"
-          >
-            <LogOut size={14} />
-            Sign out
-          </button>
-        }
-      />
-    </div>
-  );
 }
 
 // Stub for detail routes (album, artist, playlist, show, episode) until

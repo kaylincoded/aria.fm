@@ -24,6 +24,7 @@ import type {
   HotkeyHintMode,
   SessionStatePayload,
   Settings,
+  SignInState,
   UpdateInfo,
   WhatsNewNotes,
 } from "../types/ui";
@@ -86,16 +87,51 @@ export async function SetWhatsNewAutoShow(on: boolean): Promise<void> {
   return rpc<void>("SetWhatsNewAutoShow", [on]);
 }
 
+// --- Sign-in stage (aria.fm-xzbk) ---
+// SignIn resolves as soon as the attempt has STARTED; its outcome (step,
+// URL, error, done) arrives as auth:state snapshots. The old blocking call
+// left the window sitting still while two browser tabs opened unannounced
+// and could not be cancelled or re-attached to after a reload.
 export async function SignIn(): Promise<void> {
   return rpc<void>("SignIn");
 }
 
-export async function SignOut(): Promise<void> {
-  return rpc<void>("SignOut");
+export async function CancelSignIn(): Promise<void> {
+  return rpc<void>("CancelSignIn");
 }
 
-export async function IsSignedIn(): Promise<boolean> {
-  return rpc<boolean>("IsSignedIn");
+// Mount-time snapshot, exactly as GetSessionState is for session:state —
+// the ws hub has no replay. There is no IsSignedIn wrapper any more: the
+// frontend reads `phase === "done"` off this snapshot so there is one
+// source of truth (aria.fm-xzbk).
+export async function GetSignInState(): Promise<SignInState> {
+  return rpc<SignInState>("GetSignInState");
+}
+
+// Phone door (aria.fm-xzbk.2). Start is idempotent and returns the snapshot
+// (status "unavailable" with a reason when there is no LAN address — a
+// normal condition, not an error). Rotate is "New code".
+export async function StartPhoneLink(): Promise<SignInState> {
+  return rpc<SignInState>("StartPhoneLink");
+}
+
+export async function StopPhoneLink(): Promise<void> {
+  return rpc<void>("StopPhoneLink");
+}
+
+export async function RotatePhoneLink(): Promise<SignInState> {
+  return rpc<SignInState>("RotatePhoneLink");
+}
+
+// Opens an https://aria.fm/ URL in the system browser. The Electron
+// preload exposes no openExternal, and a plain <a> would navigate the app
+// window away; the Go side enforces the allowlist.
+export async function OpenURL(url: string): Promise<void> {
+  return rpc<void>("OpenURL", [url]);
+}
+
+export async function SignOut(): Promise<void> {
+  return rpc<void>("SignOut");
 }
 
 export async function GetSessionState(): Promise<SessionStatePayload> {

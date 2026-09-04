@@ -1,7 +1,6 @@
 import {
   Library,
   ListMusic,
-  LogIn,
   LogOut,
   Search,
   PanelLeft,
@@ -27,9 +26,12 @@ interface Props {
   sessionState: SessionLifecycle;
   cacheStats: CacheStats | null;
   busy: boolean;
-  onSignIn: () => void;
   onSignOut: () => void;
   onOpenPreferences: () => void;
+  // Extra classes on the docked <aside>; App hands over `sidebar-unfold`
+  // for the 320ms after sign-in lands so the rail slides in under the
+  // wordmark the stage left in place (aria.fm-xzbk).
+  className?: string;
   // Drawer instance (below xs): always full-width with labels, no matter how
   // narrow the viewport is — it floats over the page instead of stealing
   // width from it. The docked instance leaves this off and adapts by CSS:
@@ -58,9 +60,9 @@ export function Sidebar({
   sessionState,
   cacheStats,
   busy,
-  onSignIn,
   onSignOut,
   onOpenPreferences,
+  className = "",
   full = false,
   onClose,
   collapsed = false,
@@ -93,7 +95,7 @@ export function Sidebar({
         full
           ? "flex h-full w-56"
           : `hidden xs:flex ${compact ? "w-14" : "w-56"}`
-      } flex-shrink-0 bg-card border-r border-border flex-col`}
+      } flex-shrink-0 bg-card border-r border-border flex-col ${className}`}
     >
       {/* Brand band. h-10 with a bottom border is BackBar's exact geometry,
           so the brand, the collapse control and Back all sit on one line and
@@ -237,7 +239,12 @@ export function Sidebar({
         >
           v{version.replace(/^v/i, "")}
         </div>
-        {signedIn ? (
+        {/* Signed in is the only state this footer renders in now: while
+            signed out the sidebar is not mounted at all — the sign-in
+            stage replaces the whole chrome (aria.fm-xzbk). The guard stays
+            so the blocked phase, which also unmounts it, can't show a sign
+            out here twice. */}
+        {signedIn && (
           <div
             className={`flex items-center ${
               compact ? "flex-col gap-2" : "justify-between"
@@ -269,18 +276,6 @@ export function Sidebar({
               </button>
             </div>
           </div>
-        ) : (
-          <button
-            onClick={onSignIn}
-            disabled={busy}
-            aria-label="Sign in"
-            className={`flex items-center justify-center gap-2 py-2 text-sm bg-primary hover:bg-primary/90 disabled:opacity-40 rounded transition ${
-              compact ? "px-1" : "px-3"
-            }`}
-          >
-            <LogIn size={14} />
-            <span className={wide}>Sign in</span>
-          </button>
         )}
       </div>
     </aside>

@@ -4,11 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"log"
 	"net"
 	"net/http"
 	"net/url"
+	"time"
 )
+
+// callbackHeaderTimeout bounds how long the loopback server waits for a
+// client to finish sending request headers (gosec G112). The only legitimate
+// client is the user's browser on the same machine; anything slower is a
+// stuck socket, not a user.
+const callbackHeaderTimeout = 5 * time.Second
 
 // callbackResult is what the loopback server delivers back to SignIn.
 type callbackResult struct {
@@ -32,9 +40,53 @@ func listenCallback(redirectURI string) (net.Listener, *url.URL, error) {
 	}
 	ln, err := net.Listen("tcp", u.Host)
 	if err != nil {
-		return nil, nil, fmt.Errorf("auth: bind %s: %w", u.Host, err)
+		return nil, nil, fmt.Errorf("%w %s: %w", ErrBind, u.Host, err)
 	}
 	return ln, u, nil
+}
+
+// callbackHandler serves the single redirect route. It writes a page for the
+// browser and delivers the outcome on resultCh.
+//
+// The send is non-blocking: resultCh has room for exactly one result and the
+// first hit is the one that counts. A browser retry, a prefetch or a second
+// tab that reaches the route after that would otherwise park its handler
+// goroutine on the full channel until the process exits (aria.fm-xzbk).
+func callbackHandler(expectedState string, resultCh chan<- callbackResult) http.HandlerFunc {
+	deliver := func(res callbackResult) {
+		select {
+		case resultCh <- res:
+		default:
+		}
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		log.Printf("auth: callback hit: %s (error=%q hasCode=%t)", r.URL.Path, q.Get("error"), q.Get("code") != "")
+
+		if errCode := q.Get("error"); errCode != "" {
+			// Escaped: the error code is attacker-controlled query text
+			// rendered into a page on the user's loopback origin.
+			fmt.Fprintf(w, htmlError, html.EscapeString(errCode))
+			deliver(callbackResult{err: fmt.Errorf("%w: %s", ErrConsentDenied, errCode)})
+			return
+		}
+
+		if got := q.Get("state"); got != expectedState {
+			fmt.Fprint(w, htmlStateMismatch)
+			deliver(callbackResult{err: ErrStateMismatch})
+			return
+		}
+
+		code := q.Get("code")
+		if code == "" {
+			fmt.Fprint(w, htmlMissingCode)
+			deliver(callbackResult{err: ErrMissingCode})
+			return
+		}
+
+		fmt.Fprint(w, htmlSuccess)
+		deliver(callbackResult{code: code})
+	}
 }
 
 // serveCallback serves on a pre-bound listener and blocks until Spotify
@@ -46,51 +98,39 @@ func listenCallback(redirectURI string) (net.Listener, *url.URL, error) {
 func serveCallback(ctx context.Context, ln net.Listener, path, expectedState string) (string, error) {
 	resultCh := make(chan callbackResult, 1)
 	mux := http.NewServeMux()
-	mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		log.Printf("auth: callback hit: %s (error=%q hasCode=%t)", r.URL.Path, q.Get("error"), q.Get("code") != "")
+	mux.HandleFunc(path, callbackHandler(expectedState, resultCh))
 
-		if errCode := q.Get("error"); errCode != "" {
-			fmt.Fprintf(w, htmlError, errCode)
-			resultCh <- callbackResult{err: fmt.Errorf("auth: spotify denied: %s", errCode)}
-			return
-		}
-
-		if got := q.Get("state"); got != expectedState {
-			fmt.Fprint(w, htmlStateMismatch)
-			resultCh <- callbackResult{err: errors.New("auth: state mismatch (possible CSRF)")}
-			return
-		}
-
-		code := q.Get("code")
-		if code == "" {
-			fmt.Fprint(w, htmlMissingCode)
-			resultCh <- callbackResult{err: errors.New("auth: callback missing code")}
-			return
-		}
-
-		fmt.Fprint(w, htmlSuccess)
-		resultCh <- callbackResult{code: code}
-	})
-
-	srv := &http.Server{Handler: mux}
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: callbackHeaderTimeout}
 	serveErrCh := make(chan error, 1)
 	go func() { serveErrCh <- srv.Serve(ln) }()
 
+	serveDone := false
 	defer func() {
 		shutdownCtx, cancel := context.WithCancel(context.Background())
 		cancel()
 		_ = srv.Shutdown(shutdownCtx)
+		// Shutdown closes only the listeners Serve has registered. A cancel
+		// that lands before the Serve goroutine reaches that point (a
+		// CancelSignIn racing the click that started it) would leave the
+		// port bound until the goroutine is scheduled, and the next attempt
+		// would fail with ErrBind against ourselves. Close ln directly and
+		// join Serve so the listener is provably closed when Wait returns
+		// (aria.fm-xzbk).
+		_ = ln.Close()
+		if !serveDone {
+			<-serveErrCh
+		}
 	}()
 
 	select {
 	case <-ctx.Done():
 		return "", ctx.Err()
 	case err := <-serveErrCh:
+		serveDone = true
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return "", fmt.Errorf("auth: callback server: %w", err)
+			return "", fmt.Errorf("%w: %w", ErrCallbackExited, err)
 		}
-		return "", errors.New("auth: callback server exited before result")
+		return "", ErrCallbackExited
 	case res := <-resultCh:
 		return res.code, res.err
 	}

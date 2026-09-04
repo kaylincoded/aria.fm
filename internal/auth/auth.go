@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -27,6 +28,41 @@ import (
 const (
 	authorizeEndpoint = "https://accounts.spotify.com/authorize"
 	tokenEndpoint     = "https://accounts.spotify.com/api/token" //nolint:gosec // URL not a secret
+)
+
+// openURL launches the system browser. A package variable rather than a
+// direct call so tests can count launches without a browser existing on the
+// test host (aria.fm-xzbk).
+var openURL = browser.OpenURL
+
+// Sentinels for the ways an interactive sign-in can fail short of the token
+// endpoint. app maps them to user-facing sentences with errors.Is; matching
+// on rendered text was rejected because a reworded log line would silently
+// downgrade a "denied" into "internal" (aria.fm-xzbk). Each renders exactly
+// the string the ad-hoc errors used to, so existing logs and tests read the
+// same.
+var (
+	// ErrConsentDenied is Spotify's ?error= on the callback. Wrapped as
+	// fmt.Errorf("%w: %s", ErrConsentDenied, code).
+	ErrConsentDenied = errors.New("auth: spotify denied")
+	// ErrStateMismatch means the callback's state did not echo ours.
+	ErrStateMismatch = errors.New("auth: state mismatch (possible CSRF)")
+	// ErrMissingCode means the callback carried neither code nor error.
+	ErrMissingCode = errors.New("auth: callback missing code")
+	// ErrBind means the loopback listener could not bind its registered
+	// host:port. Wrapped as fmt.Errorf("%w %s: %w", ErrBind, host, err).
+	ErrBind = errors.New("auth: bind")
+	// ErrCallbackExited means the loopback server stopped before Spotify
+	// redirected back. Wrapped with the serve error when there is one.
+	ErrCallbackExited = errors.New("auth: callback server exited before result")
+	// ErrTokenExchange marks a failure redeeming an authorization code at
+	// the token endpoint — refused, unreachable, or an undecodable reply.
+	// Wrapped around the underlying error (fmt.Errorf("%w: %w", ...)) by
+	// both the browser and the phone flows so app can classify every
+	// exchange failure with one errors.Is instead of matching on the
+	// several rendered strings postToken produces (aria.fm-xzbk). A
+	// cancellation is never wrapped: Wait returns the bare ctx.Err().
+	ErrTokenExchange = errors.New("auth: token exchange failed")
 )
 
 // Config configures a Manager. RedirectURI must match exactly one of the
@@ -46,6 +82,10 @@ type Manager struct {
 	cfg   Config
 	store tokenStore
 	http  *http.Client
+	// tokenURL is the token endpoint. A field rather than the const so tests
+	// can point a Manager at an httptest server and exercise the real
+	// exchange path (aria.fm-xzbk).
+	tokenURL string
 
 	mu    sync.RWMutex
 	token *Token
@@ -68,9 +108,10 @@ func New(cfg Config) (*Manager, error) {
 		return nil, errors.New("auth: RedirectURI required")
 	}
 	m := &Manager{
-		cfg:   cfg,
-		store: newStore(cfg.KeyringUser),
-		http:  &http.Client{Timeout: 15 * time.Second},
+		cfg:      cfg,
+		store:    newStore(cfg.KeyringUser),
+		http:     &http.Client{Timeout: 15 * time.Second},
+		tokenURL: tokenEndpoint,
 	}
 	switch t, err := m.store.load(); {
 	case err == nil:
@@ -103,27 +144,110 @@ func (m *Manager) IsSignedIn() bool {
 	return m.token != nil && m.token.RefreshToken != ""
 }
 
-// SignIn drives the full interactive flow. Blocks until the user completes
-// or denies consent. Safe to call when already signed in (replaces token).
-func (m *Manager) SignIn(ctx context.Context) error {
+// SignInAttempt is one bound-and-waiting authorization: BeginSignIn has
+// bound the loopback listener and minted the PKCE pair; Wait serves the
+// listener, exchanges the code and installs the token. No browser is opened
+// by either — the caller decides how (and whether) the authorize URL reaches
+// the user, which is what lets app publish the URL for "Copy link" before
+// any tab opens (aria.fm-xzbk).
+//
+// Every attempt must end in exactly one Wait call: it owns the listener and
+// closes it on every return path. An attempt that is begun and never waited
+// on leaks its port until the process exits.
+type SignInAttempt struct {
+	m            *Manager
+	ln           net.Listener
+	path         string
+	state        string
+	verifier     string
+	authorizeURL string
+}
+
+// BeginSignIn mints the PKCE verifier and state and binds the loopback
+// listener for m's redirect URI. It returns before any browser opens.
+//
+// Bind BEFORE the browser: Spotify's redirect can beat a later net.Listen to
+// the port (consent cached, browser already open) and the user gets
+// ERR_CONNECTION_REFUSED. A busy port surfaces here as a wrapped ErrBind so
+// the caller can render it — it used to be swallowed into a generic
+// "sign-in failed" toast.
+func (m *Manager) BeginSignIn(ctx context.Context) (*SignInAttempt, error) {
 	verifier, err := generateVerifier()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	state, err := generateState()
 	if err != nil {
-		return err
+		return nil, err
 	}
-
-	// Bind the loopback listener BEFORE opening the browser — otherwise
-	// Spotify's redirect can beat the server to the port and the user
-	// gets ERR_CONNECTION_REFUSED on the callback.
 	ln, u, err := listenCallback(m.cfg.RedirectURI)
 	if err != nil {
 		log.Printf("auth: sign-in: bind callback: %v", err)
-		return err
+		return nil, err
+	}
+	// A caller that cancelled while we were binding must not receive a
+	// live listener it will never Wait on — that port would stay bound for
+	// the life of the process, and the next SignIn would fail with ErrBind
+	// against ourselves (aria.fm-xzbk).
+	if err := ctx.Err(); err != nil {
+		_ = ln.Close()
+		return nil, err
 	}
 	log.Printf("auth: sign-in: callback server listening on %s%s", u.Host, u.Path)
+	return &SignInAttempt{
+		m:            m,
+		ln:           ln,
+		path:         u.Path,
+		state:        state,
+		verifier:     verifier,
+		authorizeURL: m.buildAuthorizeURL(verifier, state),
+	}, nil
+}
+
+// AuthorizeURL is the Spotify consent URL bound to this attempt's PKCE pair
+// and state. Valid until Wait returns.
+func (a *SignInAttempt) AuthorizeURL() string { return a.authorizeURL }
+
+// Addr is the address the loopback listener bound. Tests bind ":0" and read
+// the port from here.
+func (a *SignInAttempt) Addr() net.Addr { return a.ln.Addr() }
+
+// Wait serves the callback until Spotify redirects back (or ctx ends),
+// exchanges the code and installs the token. It closes the listener on
+// every path and returns ctx.Err() when the caller cancelled — a cancel is
+// not a failure and app renders it as a return to idle, not an error.
+func (a *SignInAttempt) Wait(ctx context.Context) error {
+	code, err := serveCallback(ctx, a.ln, a.path, a.state)
+	if err != nil {
+		log.Printf("auth: sign-in: callback failed: %v", err)
+		return err
+	}
+	log.Printf("auth: sign-in: got authorization code, exchanging for token")
+
+	tok, err := a.m.exchangeCode(ctx, code, a.verifier)
+	if err != nil {
+		// A cancel that lands mid-exchange comes back wrapped in a
+		// *url.Error; surface the bare ctx.Err() so callers see one
+		// cancellation shape regardless of where it struck.
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
+		log.Printf("auth: sign-in: token exchange failed: %v", err)
+		return fmt.Errorf("%w: %w", ErrTokenExchange, err)
+	}
+	log.Printf("auth: sign-in: token exchange ok")
+	return a.m.install(tok)
+}
+
+// SignIn drives the full interactive flow: bind, open the browser, wait.
+// Blocks until the user completes or denies consent, or ctx ends. Safe to
+// call when already signed in (replaces the token). The cmd/* probes use
+// this; app uses BeginSignIn + Wait so it can publish the URL and cancel.
+func (m *Manager) SignIn(ctx context.Context) error {
+	att, err := m.BeginSignIn(ctx)
+	if err != nil {
+		return err
+	}
 
 	// Open the browser in the background. browser.OpenURL shells out to
 	// xdg-open, which on some Linux desktops (Wayland + a browser that
@@ -132,35 +256,27 @@ func (m *Manager) SignIn(ctx context.Context) error {
 	// serving, so the redirect would hit a bound-but-unserved socket
 	// and hang. Fire-and-forget instead; the authorize URL is logged so
 	// the user can paste it manually if the launch fails outright.
-	authURL := m.buildAuthorizeURL(verifier, state)
+	authURL := att.AuthorizeURL()
 	log.Printf("auth: sign-in: awaiting callback — if no browser opens, visit:\n%s", authURL)
 	go func() {
-		if err := browser.OpenURL(authURL); err != nil {
+		if err := openURL(authURL); err != nil {
 			log.Printf("auth: sign-in: open browser failed (open the URL above manually): %v", err)
 		}
 	}()
 
-	code, err := serveCallback(ctx, ln, u.Path, state)
-	if err != nil {
-		log.Printf("auth: sign-in: callback failed: %v", err)
-		return err
-	}
-	log.Printf("auth: sign-in: got authorization code, exchanging for token")
+	return att.Wait(ctx)
+}
 
-	tok, err := m.exchangeCode(ctx, code, verifier)
-	if err != nil {
-		log.Printf("auth: sign-in: token exchange failed: %v", err)
-		return err
-	}
-	log.Printf("auth: sign-in: token exchange ok")
-
-	// Install and persist under one critical section so an in-flight
-	// refresh can neither interleave its own save between the two nor
-	// commit a stale result over the new grant (aria.fm-8bm).
+// install makes tok the live grant and persists it. Install and persist
+// happen under one critical section so an in-flight refresh can neither
+// interleave its own save between the two nor commit a stale result over
+// the new grant (aria.fm-8bm). Shared by the browser flow (Wait) and the
+// phone flow (PhoneLink's /callback) so the two cannot drift.
+func (m *Manager) install(tok *Token) error {
 	m.mu.Lock()
 	m.token = tok
 	m.authGen++
-	err = m.store.save(tok)
+	err := m.store.save(tok)
 	m.mu.Unlock()
 	if err != nil {
 		return fmt.Errorf("auth: persist token: %w", err)
@@ -265,14 +381,21 @@ func (m *Manager) GetAccessToken(ctx context.Context) (string, error) {
 }
 
 func (m *Manager) buildAuthorizeURL(verifier, state string) string {
+	return authorizeURL(m.cfg.ClientID, m.cfg.RedirectURI, m.cfg.Scopes, verifier, state)
+}
+
+// authorizeURL builds the Spotify consent URL. A free function because the
+// phone flow sends the same client and scopes to a different redirect URI
+// (the aria.fm bounce page) than the loopback one in m.cfg (aria.fm-xzbk.2).
+func authorizeURL(clientID, redirectURI string, scopes []string, verifier, state string) string {
 	q := url.Values{}
-	q.Set("client_id", m.cfg.ClientID)
+	q.Set("client_id", clientID)
 	q.Set("response_type", "code")
-	q.Set("redirect_uri", m.cfg.RedirectURI)
+	q.Set("redirect_uri", redirectURI)
 	q.Set("code_challenge_method", "S256")
 	q.Set("code_challenge", challengeFor(verifier))
 	q.Set("state", state)
-	q.Set("scope", strings.Join(m.cfg.Scopes, " "))
+	q.Set("scope", strings.Join(scopes, " "))
 	return authorizeEndpoint + "?" + q.Encode()
 }
 
@@ -285,10 +408,18 @@ type tokenResponse struct {
 }
 
 func (m *Manager) exchangeCode(ctx context.Context, code, verifier string) (*Token, error) {
+	return m.exchangeCodeAt(ctx, code, verifier, m.cfg.RedirectURI)
+}
+
+// exchangeCodeAt redeems an authorization code. redirectURI must be the one
+// the code was issued against — Spotify rejects the exchange otherwise — so
+// the phone flow passes its site bounce URI rather than m.cfg.RedirectURI
+// (aria.fm-xzbk.2).
+func (m *Manager) exchangeCodeAt(ctx context.Context, code, verifier, redirectURI string) (*Token, error) {
 	form := url.Values{}
 	form.Set("grant_type", "authorization_code")
 	form.Set("code", code)
-	form.Set("redirect_uri", m.cfg.RedirectURI)
+	form.Set("redirect_uri", redirectURI)
 	form.Set("client_id", m.cfg.ClientID)
 	form.Set("code_verifier", verifier)
 	return m.postToken(ctx, form)
@@ -350,7 +481,7 @@ func (m *Manager) postToken(ctx context.Context, form url.Values) (*Token, error
 // decoded token; otherwise it returns the (status, body) for the caller to
 // classify, along with a formatted error. status is 0 on a transport failure.
 func (m *Manager) postTokenOnce(ctx context.Context, encodedForm string) (*Token, int, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenEndpoint, strings.NewReader(encodedForm))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.tokenURL, strings.NewReader(encodedForm))
 	if err != nil {
 		return nil, 0, nil, err
 	}

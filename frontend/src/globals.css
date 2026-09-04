@@ -505,3 +505,26 @@ body[data-keyboard-nav] *:focus-visible {
     animation: none;
   }
 }
+
+/* Sidebar unfolding under the wordmark once sign-in lands (aria.fm-xzbk).
+   The signed-out stage keeps the wordmark on the same 40px band, 16px in,
+   that the sidebar uses, so the sidebar can slide in 56px beneath a mark
+   that never moves. `backwards`, not `both`, for the same reason as
+   .sections-in above (aria.fm-wmj1): a transform that keeps filling
+   forwards would leave the aside a containing block for fixed descendants
+   for good. The end state is the natural one, so releasing it is
+   invisible. */
+.sidebar-unfold {
+  animation: sidebar-unfold 320ms ease-out backwards;
+}
+@keyframes sidebar-unfold {
+  from {
+    transform: translateX(-56px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-unfold {
+    animation: none;
+  }
+}

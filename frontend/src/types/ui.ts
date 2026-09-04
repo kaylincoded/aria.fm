@@ -142,3 +142,69 @@ export interface UpdateInfo {
   // or "installer" (windows; a launched installer takes over).
   method: "swap" | "installer";
 }
+
+// --- Sign-in stage (aria.fm-xzbk) ---
+// Mirrors app.SignInState and friends (app/signin.go). Hand-mirrored, no
+// codegen, like every other type in this file. One snapshot carries the
+// whole truth about sign-in: the stage renders from it alone, never from a
+// remembered delta, so a dropped ws frame or a reconnect cannot leave the
+// UI in a state the backend never held (aria.fm-xzbk).
+export type SignInPhase = "idle" | "step-1" | "step-2" | "blocked" | "done";
+export type PhoneLinkStatus =
+  | "off"
+  | "unavailable"
+  | "waiting"
+  | "scanned"
+  | "linked"
+  | "unreachable";
+export type SignInErrorCode =
+  | "denied"
+  | "token_exchange"
+  | "keyring_unavailable"
+  | "listener"
+  | "internal";
+
+export interface SignInGrants {
+  web_api: boolean;
+  session: boolean;
+}
+
+export interface SignInAttemptInfo {
+  url: string;
+  source: "browser";
+  started_at_ms: number;
+}
+
+export interface PhoneLinkState {
+  status: PhoneLinkStatus;
+  link_url?: string;
+  expires_at_ms?: number;
+  reason?: "no-lan" | "bind-failed";
+}
+
+export interface SignInAccount {
+  display_name: string;
+  product: string;
+  blocked?: "premium-required" | "not-registered";
+}
+
+export interface SignInError {
+  code: SignInErrorCode;
+  step: 0 | 1 | 2;
+  source: "browser" | "phone";
+  message: string;
+}
+
+// epoch is the backend process's start time; a restarted sidecar begins seq
+// at 0 again, so a (epoch, seq) pair — not seq alone — decides which of two
+// snapshots is newer (aria.fm-xzbk).
+export interface SignInState {
+  epoch: number;
+  seq: number;
+  phase: SignInPhase;
+  grants: SignInGrants;
+  attempt?: SignInAttemptInfo;
+  phone: PhoneLinkState;
+  account?: SignInAccount;
+  error?: SignInError;
+}

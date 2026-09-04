@@ -77,6 +77,7 @@ go run ./cmd/audio-smoke       # sink output sanity
 go run ./cmd/auth-smoke        # OAuth PKCE flow
 go run ./cmd/librespot-smoke   # FFI session bring-up
 go run ./cmd/webapi-smoke      # Spotify Web API calls
+go run ./cmd/phone-link-probe  # phone (QR) sign-in against a real phone, no Electron
 go run ./cmd/radio-probe       # autoplay station resolve (also radio-verify, radio-autoplay)
 ```
 
@@ -87,7 +88,7 @@ watch the app behave during an outage.
 
 - **Type boundary is hand-mirrored.** Any change to a DTO in `pkg/types/spotify.go` must be reflected by hand in `frontend/src/types/spotify.ts`. No codegen.
 - **Frontend-callable methods** are exported methods on `app.App` (`app/app.go`); `cmd/aria-server` routes each as `POST /api/<Method>` with a JSON array of positional args and a trailing `error` → `{ error, code?, status? }`. Wrappers live in `frontend/src/lib/backend.ts` over `lib/rpc.ts`; events arrive via `lib/wsEvents.ts`.
-- **Events** are `{ event, data }` frames from `wshub.Broadcast`; add the topic to `App.tsx`'s subscriptions.
+- **Events** are `{ event, data }` frames from `wshub.Broadcast`; add the topic to `App.tsx`'s subscriptions. A new event also needs a snapshot getter (`GetSessionState`, `GetSignInState`): the hub has no replay, so the frontend fetches the current value on mount and on link recovery, and a frame dropped for a slow client (`wshub` drops on a full buffer) must not leave the UI in a state the backend never held. Prefer one snapshot event over several deltas for the same reason.
 - **FFI callbacks must return fast** — they run on Rust threads. Hand heavy work to goroutines.
 - **Subsystems may be nil** (`librespot`, `audio`, `store`) — always guard before use.
 - **Attribute decisions to bead ids in comments**, never to people.
@@ -99,6 +100,8 @@ watch the app behave during an outage.
 | Task | Where |
 |------|-------|
 | Add a Web API endpoint | `internal/webapi/client.go` → expose on `app/app.go` → wrapper in `frontend/src/lib/backend.ts` |
+| Add an RPC | exported method on `app.App` (any `app/*.go`) — live at `POST /api/<Name>` with no wiring; `excludedMethods` in `cmd/aria-server/main.go` hides lifecycle methods; wrapper in `frontend/src/lib/backend.ts`; route case in `cmd/aria-server/main_test.go` |
+| Change the sign-in stage | `app/signin.go` (snapshot, phase derivation, `SignIn`/`CancelSignIn`/`GetSignInState`/`OpenURL`), `app/signin_phone.go` (`StartPhoneLink`/`StopPhoneLink`/`RotatePhoneLink`), `internal/auth/phone.go` (LAN listener) **and** `frontend/src/types/ui.ts` (`SignInState` is hand-mirrored; `TestSignInStateJSONKeys` pins the keys) |
 | Add a transport / FFI command | new export in librespot-ffi (separate repo, bump `librespot-ffi.version`) → `internal/librespot/bindings.go` + `session.go` → `app/app.go` |
 | Change a DTO | `pkg/types/spotify.go` **and** `frontend/src/types/spotify.ts` |
 | Adjust audio behavior | `internal/audio/player.go`, `backend_*.go`, `eq/` |
