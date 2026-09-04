@@ -11,6 +11,14 @@ const DefaultClientID = "1c4416e8bb8a4a09979dd5d7638c83a6"
 // portion.
 const DefaultRedirectURI = "http://127.0.0.1:8888/callback"
 
+// PhoneRedirectURI is where Spotify sends the phone after consent in the
+// phone-link flow (aria.fm-xzbk.2). The page there bounces to the desktop's
+// LAN listener; it must be registered on DefaultClientID in the Spotify
+// dashboard alongside DefaultRedirectURI. Only the Web API grant can take
+// this path: SessionClientID's redirect URIs are librespot's to configure,
+// not ours (see SessionRedirectURI).
+const PhoneRedirectURI = "https://aria.fm/auth/callback"
+
 // The librespot session needs its own grant, minted by the client-id
 // librespot itself uses. Aria's registered client-id cannot serve it:
 // Spotify binds the access point's reusable credential to whichever

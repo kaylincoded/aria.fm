@@ -39,6 +39,21 @@ var ErrKeyringUnavailable = errors.New("auth: no usable OS keyring in this sessi
 // sign-out + re-auth prompt, not a reconnect.
 var ErrRefreshTokenRevoked = errors.New("auth: refresh token revoked")
 
+// ErrCodeExchangeRejected means the token endpoint refused an authorization
+// code from the phone flow (aria.fm-xzbk.2). Spotify answers a bad or
+// already-redeemed code with the same 400 invalid_grant it uses for a dead
+// refresh token, so postToken classifies it as ErrRefreshTokenRevoked; the
+// phone /callback re-wraps it as this error, without the revoked sentinel in
+// its chain, because app treats revocation as "sign out and start over" and a
+// mistyped code must not tear down a grant that is perfectly healthy.
+var ErrCodeExchangeRejected = errors.New("auth: phone link: code exchange rejected")
+
+// ErrNoLANAddress means this host has no private IPv4 a phone on the same
+// Wi-Fi could reach, so the phone-link listener was not started
+// (aria.fm-xzbk.2). A normal offline condition, not a fault: app renders it
+// as the phone door being unavailable.
+var ErrNoLANAddress = errors.New("auth: phone link: no private IPv4 address")
+
 // Token is the persisted shape. Access token is included so we can avoid a
 // refresh round-trip on every cold start, but it's short-lived (1h) so
 // callers must check ExpiresAt before use.
