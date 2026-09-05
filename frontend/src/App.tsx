@@ -1069,6 +1069,7 @@ function AppContent({
                 track={playback?.item ?? undefined}
                 progressMs={playback?.progress_ms ?? 0}
                 isPlaying={playback?.is_playing ?? false}
+                onClose={() => setLyricsOpen(false)}
               />
             </div>
           )}

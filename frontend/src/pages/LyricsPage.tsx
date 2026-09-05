@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Music2, RefreshCw } from "lucide-react";
+import { Music2, RefreshCw, X } from "lucide-react";
 import * as backend from "../lib/backend";
 import { EmptyState } from "../components/EmptyState";
 import { usePrefersReducedMotion } from "../components/PageStack";
@@ -9,6 +9,7 @@ interface Props {
   track: Track | undefined;
   progressMs: number;
   isPlaying: boolean;
+  onClose: () => void;
 }
 
 type Status =
@@ -28,7 +29,7 @@ type Status =
 // where lines[i].startTimeMs <= virtualProgressMs. Auto-scroll uses
 // scrollIntoView({block:'center'}); manual scroll pauses auto for 5s so
 // the user can read ahead without fighting the scroll.
-export function LyricsPage({ track, progressMs, isPlaying }: Props) {
+export function LyricsPage({ track, progressMs, isPlaying, onClose }: Props) {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const cacheRef = useRef<Map<string, Lyrics | null>>(new Map());
 
@@ -87,7 +88,21 @@ export function LyricsPage({ track, progressMs, isPlaying }: Props) {
   };
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="relative h-full flex flex-col">
+      {/* The way out. Lyrics hides the BackBar, and Escape is reserved for
+          the nav stack — App guards it off while this is open — so without
+          this the only exit is the transport's mic, a toggle that doesn't
+          announce it is currently on (aria.fm-df1h). Sits outside the
+          scroller so it stays put as the lyrics follow the track, and right-4
+          clears the scrollbar rather than sitting under it. */}
+      <button
+        onClick={onClose}
+        aria-label="Close lyrics"
+        title="Close lyrics"
+        className="absolute right-4 top-3 z-10 rounded-md p-1.5 text-muted-foreground/70 transition hover:bg-secondary/60 hover:text-foreground [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]"
+      >
+        <X size={18} />
+      </button>
       <LyricsBody
         status={status}
         hasTrack={!!track}
