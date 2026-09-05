@@ -77,6 +77,10 @@
   /* Brand */
   --color-primary: hsl(350 80% 60%);
   --color-primary-foreground: hsl(0 0% 100%);
+  /* Hover variant of the brand pill — one step down the lightness ramp the
+     palette already uses. Named so a hover can't drift from the button it
+     belongs to (aria.fm-h9f9). */
+  --color-primary-hover: hsl(350 80% 56%);
   --color-ring: hsl(350 80% 60%);
 
   /* Status */
@@ -504,4 +508,46 @@ body[data-keyboard-nav] *:focus-visible {
   .sections-in > * {
     animation: none;
   }
+}
+
+/* The signed-out stage's monogram, sitting one step above black as ground
+   (aria.fm-h9f9). Both values are palette decisions, so they live beside the
+   stage's other colours rather than as arbitrary utilities buried in a long
+   className — the equivalent `text-[hsl(...)]` and `[--color-primary:...]`
+   utilities compile fine, they just aren't legible or greppable there. */
+.signin-mark {
+  color: hsl(0 0% 7.5%);
+  /* Scoped override: Monogram fills the dot with var(--color-primary), so at
+     ground lightness it takes a trace of rose instead of the full brand
+     value, which would answer the CTA as the only other warm object. */
+  --color-primary: hsl(350 30% 10%);
+}
+
+/* The signed-out stage's one light source (aria.fm-h9f9). A low, wide ellipse
+   behind the invitation plus a faint counter-light at the lower left, then a
+   vignette that closes the corners so the emptiness reads as depth rather
+   than as unfinished layout. Deliberately weak: any brighter and it stops
+   being light and becomes a pink gradient wash. Token-sourced via color-mix
+   so the rose and the darkness follow the palette instead of hard-coded hex
+   riding into the component. */
+.signin-light {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(
+      620px 480px at 60% 62%,
+      color-mix(in srgb, var(--color-primary) 8%, transparent),
+      transparent 68%
+    ),
+    radial-gradient(
+      760px 520px at 16% 74%,
+      color-mix(in srgb, var(--color-primary) 4%, transparent),
+      transparent 74%
+    ),
+    radial-gradient(
+      1100px 860px at 42% 46%,
+      transparent 26%,
+      color-mix(in srgb, var(--color-background) 86%, transparent) 100%
+    );
 }

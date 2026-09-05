@@ -7,7 +7,7 @@ import {
 } from "react";
 import { Events } from "./lib/events";
 import { linkStatus, onLinkStatus } from "./lib/wsEvents";
-import { AlertTriangle, LogIn, LogOut, Music } from "lucide-react";
+import { AlertTriangle, LogOut } from "lucide-react";
 import * as backend from "./lib/backend";
 import { formatError } from "./lib/format";
 import * as radioState from "./lib/radioState";
@@ -34,6 +34,7 @@ import { QueuePanel } from "./components/QueuePanel";
 import { WhatsNewModal } from "./components/WhatsNew";
 import { Sidebar } from "./components/Sidebar";
 import { EmptyState } from "./components/EmptyState";
+import { SignInStage } from "./components/SignInStage";
 import { useToast } from "./components/Toast";
 import type { ToastHandle } from "./components/Toast";
 import { AlbumPage } from "./pages/AlbumPage";
@@ -71,7 +72,7 @@ function AppContent({
   const nav = useNav();
   const [version, setVersion] = useState<string>("…");
   // Seed from the last run's answer so a signed-in user gets LibraryPage
-  // on the very first commit instead of a SignInPrompt flash + an extra
+  // on the very first commit instead of a SignInStage flash + an extra
   // commit behind the IsSignedIn round trip. The RPC below reconciles the
   // real answer, and connect:revoked still drops to sign-in. A stale true
   // just means LibraryPage's first fetch fails into its inline retry UI.
@@ -866,6 +867,19 @@ function AppContent({
   const reducedMotion = usePrefersReducedMotion();
   const animating = nav.transitioning;
 
+  // Signed out, the stage takes the whole window (aria.fm-h9f9). Rendering
+  // the shell with its sidebar disabled around a placeholder read as a broken
+  // app; before sign-in there is no chrome, because there is no app yet. The
+  // sidebar, transport and dialogs below all need an account to do anything,
+  // and toasts live above App in main.tsx's ToastProvider, so they survive.
+  if (!signedIn) {
+    return (
+      <div className="h-screen bg-background text-foreground font-sans flex flex-col overflow-hidden">
+        <SignInStage version={version} busy={busy} onSignIn={handleSignIn} />
+      </div>
+    );
+  }
+
   return (
     <div className="h-screen bg-background text-foreground font-sans flex flex-col overflow-hidden">
       <div className="relative flex-1 flex min-h-0">
@@ -989,10 +1003,8 @@ function AppContent({
                 scrollbarGutter: "stable",
               }}
             >
-              {!signedIn ? (
-                <SignInPrompt onSignIn={handleSignIn} busy={busy} />
-              ) : session?.state === "premium-required" ||
-                session?.state === "not-registered" ? (
+              {session?.state === "premium-required" ||
+              session?.state === "not-registered" ? (
                 // OAuth succeeded but the account can't drive aria — a
                 // terminal state (aria.fm-i31 / aria.fm-089). Block the whole
                 // pane with an explanation instead of letting every library
@@ -1149,34 +1161,6 @@ function restartRequest(pb: PlaybackState): PlayRequest {
     return { context_uri: ctx.uri, offset_uri: uri, position_ms };
   }
   return { uris: [uri], position_ms };
-}
-
-function SignInPrompt({
-  onSignIn,
-  busy,
-}: {
-  onSignIn: () => void;
-  busy: boolean;
-}) {
-  return (
-    <div className="h-full flex items-center justify-center">
-      <EmptyState
-        icon={<Music size={48} strokeWidth={1.25} />}
-        title="Sign in to start listening"
-        hint="aria.fm connects to your Spotify account and acts as your active playback device. Premium required."
-        action={
-          <button
-            onClick={onSignIn}
-            disabled={busy}
-            className="flex items-center gap-2 px-4 py-2 text-sm bg-primary hover:bg-primary/90 text-primary-foreground disabled:opacity-40 rounded-md transition"
-          >
-            <LogIn size={14} />
-            Sign in with Spotify
-          </button>
-        }
-      />
-    </div>
-  );
 }
 
 // AccountBlockedPrompt is the full-pane terminal state when the signed-in
