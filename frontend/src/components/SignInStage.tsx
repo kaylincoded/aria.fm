@@ -30,14 +30,18 @@ export interface SignInStageProps {
 // person at this screen has to decide, and describing it raises the questions
 // it looks like it's answering.
 //
-// The fine print is different: it names both Spotify consents because the
-// second one is something they will actually run into, and being surprised by
-// it is worse than reading about it here.
+// The fine print names both consents, in order, and says what the second one
+// is called. That is not the same as explaining the plumbing: the second
+// screen is branded "Spotify for Desktop", a name the person has no reason to
+// expect, so being told only that it "allows playback" leaves them approving
+// something that looks unrelated — every reason to abort a sign-in that is
+// working correctly. Naming it is what stops that, and saying the flow ends
+// back in aria.fm is what stops them going looking for the Spotify app.
 const COPY = {
   headline: "Bring your Spotify here.",
   sub: "You'll need a Spotify Premium account.",
   primary: "Continue with Spotify",
-  fine: "Opens your browser. Spotify asks twice — once to read your library, once to allow playback.",
+  fine: "Opens in your browser.",
 };
 
 export function SignInStage({ version, busy, onSignIn }: SignInStageProps) {
