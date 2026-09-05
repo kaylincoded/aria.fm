@@ -95,8 +95,13 @@ export function PreferencesModal({ open, onClose }: Props) {
             a phone, which wrapped body copy to one word per line. Below sm
             the rail lays down as a strip across the top: full width for the
             content, and the rail's empty tail below five tabs disappears
-            with it (aria.fm-b0a4). */}
-        <nav className="flex-shrink-0 bg-secondary/30 border-b sm:border-b-0 sm:border-r border-border flex flex-row items-center gap-1 sm:flex-col sm:w-44 sm:gap-0.5 py-2 sm:py-3 px-2 gap-0.5">
+            with it (aria.fm-b0a4).
+
+            items-center is the strip's, and has to be released for the
+            column: stretched, the tabs fill the rail and their icons share
+            one axis, and the active fill spans the row it selects instead of
+            floating as a chip sized to its own label (aria.fm-p5no). */}
+        <nav className="flex-shrink-0 bg-secondary/30 border-b sm:border-b-0 sm:border-r border-border flex flex-row items-center gap-1 sm:flex-col sm:items-stretch sm:w-44 sm:gap-0.5 py-2 sm:py-3 px-2">
           {/* The rail's own caption. A horizontal strip is self-evident and
               the pane's name is already in the header beside it. */}
           <div className="hidden sm:flex px-3 py-2 mb-1 items-center gap-2 text-[10px] uppercase tracking-widest text-muted-foreground/60 font-mono">
