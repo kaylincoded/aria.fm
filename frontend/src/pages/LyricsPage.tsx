@@ -89,12 +89,13 @@ export function LyricsPage({ track, progressMs, isPlaying, onClose }: Props) {
 
   return (
     <div className="relative h-full flex flex-col">
-      {/* The way out. Lyrics hides the BackBar, and Escape is reserved for
-          the nav stack — App guards it off while this is open — so without
-          this the only exit is the transport's mic, a toggle that doesn't
-          announce it is currently on (aria.fm-df1h). Sits outside the
-          scroller so it stays put as the lyrics follow the track, and right-4
-          clears the scrollbar rather than sitting under it. */}
+      {/* The visible way out; Escape does the same thing (App handles it,
+          since lyrics is a toggle rather than a nav-stack entry). Lyrics
+          hides the BackBar, so without this the only exit anyone can see is
+          the transport's mic — a toggle that doesn't announce it is currently
+          on (aria.fm-df1h). Sits outside the scroller so it stays put as the
+          lyrics follow the track, and right-4 clears the scrollbar rather
+          than sitting under it. */}
       <button
         onClick={onClose}
         aria-label="Close lyrics"

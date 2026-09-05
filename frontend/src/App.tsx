@@ -726,10 +726,28 @@ function AppContent({
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
-      // ESC pops the nav stack when no modal/overlay is consuming it.
-      // PreferencesModal has its own close path; the lyrics overlay and
-      // queue panel are toggles, not stack entries.
       const ov = overlayRef.current;
+      // Lyrics answers Escape before the nav stack gets it: it covers the
+      // page and hides the BackBar, so there is nothing else Escape can
+      // usefully mean while it is open. Guarded on the overlays that own
+      // Escape themselves — Preferences, What's New and the palette — so one
+      // press never closes two things; the queue panel has no Escape handler
+      // of its own, so nothing there to collide with (aria.fm-df1h).
+      if (
+        e.key === "Escape" &&
+        ov.lyricsOpen &&
+        !ov.preferencesOpen &&
+        !ov.whatsNewOpen &&
+        !ov.commandOpen
+      ) {
+        e.preventDefault();
+        setLyricsOpen(false);
+        return;
+      }
+
+      // ESC pops the nav stack when no modal/overlay is consuming it.
+      // PreferencesModal has its own close path; the queue panel is a toggle,
+      // not a stack entry, and lyrics is handled just above.
       if (
         e.key === "Escape" &&
         navRef.current.canBack &&
