@@ -246,7 +246,7 @@ running process.
 
 ## Status
 
-**v0.7.1 — current release (Linux + Windows, macOS beta).** Install from
+**v0.7.2 — current release (Linux + Windows, macOS beta).** Install from
 the AUR (`aria-fm-bin`), a Flatpak or RPM (see `packaging/`), the AppImage,
 the release tarball, the Windows installer, or an unsigned mac dmg
 (universal or arm64); Linux ships x86_64 and aarch64 builds. See
@@ -260,9 +260,10 @@ to universal (Apple Silicon + Intel) dmgs in 0.6.0. 0.6.4 adds radio
 stations, 0.6.5 adds Flatpak and RPM packaging plus Linux aarch64
 builds, 0.6.7 adds a 10-band equalizer, 0.7.0 reworks the interface
 to fit any window size — a collapsible sidebar, a slimmer player bar, and
-detail pages that stop assuming a desktop — and 0.7.1 makes artist and
+detail pages that stop assuming a desktop — 0.7.1 makes artist and
 album pages settle in rather than snap, and stops paying for a full-window
-blur on every scroll frame. Packaging is electron-builder (AppImage + AUR tarball on Linux,
+blur on every scroll frame, and 0.7.2 brings sign-in into the same design as
+everything behind it. Packaging is electron-builder (AppImage + AUR tarball on Linux,
 NSIS on Windows, dmg on macOS), with Flatpak and RPM manifests under
 `packaging/`.
 
@@ -314,6 +315,7 @@ The feature baseline:
 - **0.6.6** — radio pages are cached and stable (`GetStation` resolves a 100-track snapshot once per seed and serves it from memory, so revisiting is a map hit and the playing track stays highlighted where it sits); a What's New modal on first launch after an update, fed by YAML front-matter in `docs/releases/<tag>.md` embedded at build time; librespot session reconnects after Spotify stopped accepting third-party OAuth tokens on login5 (the AP-bound credential is re-exchanged); AUR builds for aarch64 and a Fedora COPR (`cmdly/aria-fm`) with a dual-arch SRPM
 - **0.6.7** — 10-band parametric equalizer (RBJ peaking-biquad cascade on the local s16le write path, nine presets, Settings ▸ Playback); the Electron shell restarts a dead `aria-server` in about a second instead of leaving a window where every call fails with "Failed to fetch", and captures the sidecar's stdout/stderr so crashes are diagnosable; the sidecar's stdin watchdog no longer exits on a transient pipe error; AppImage self-update works (`pickAsset` never matched the GOARCH-named AppImage assets); `scripts/publish-copr.sh` makes COPR publishing one command; the darwin cdylib fetch no longer dies on a SIGPIPE'd `head`
 - **0.7.0** — the interface fits any window size: a three-state sidebar (labelled / 56px icon rail / off-canvas below a new `xs` 520px breakpoint, with collapse as a persisted preference), a single-row player bar with the seek hairline on its top edge, top-bar search on phone widths, a `⋯` sheet that relocates rather than removes controls in the narrow player, tighter rows and detail pages that stop assuming a desktop; right-click context menus on command-palette rows; toasts about things that happened while you were away wait until you're back; sign-out confirms first; a sidecar restart keeps scroll position / tab / filter instead of reloading; equalizer presets are headroom-trimmed so they can't clip; player 404s during a dealer reconnect retry instead of reporting "doesn't seem to exist on Spotify"; backend errors carry a structured status; hero text stays legible over light cover art; `scripts/netcut.sh` simulates a Spotify outage for testing
+- **0.7.2** — sign-in is designed like the rest of the app: a full-surface stage with the wordmark on the sidebar's own band geometry, so the sidebar unfolds beneath a mark that hasn't moved; the headline as the subject rather than an icon over a centred column; the app monogram as cropped ground, tracked tighter than the icon because optical spacing doesn't scale. It replaces an `EmptyState` — the "no search results" component — inside a live shell whose sidebar was drawn but unusable, and names the Premium requirement before a login, a captcha and an emailed code discover it; lyrics gets a close button and answers Escape, where the only exit had been a player-bar toggle that doesn't announce it's on; Preferences rail tabs fill the rail instead of centring at their own widths, which left every tab icon on a different axis
 
 Deferred to post-v0: macOS signing/notarization, Windows SMTC now-playing, show / episode detail pages.
 
