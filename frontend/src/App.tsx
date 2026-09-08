@@ -12,6 +12,7 @@ import * as backend from "./lib/backend";
 import { formatError } from "./lib/format";
 import * as radioState from "./lib/radioState";
 import { setHintMode } from "./lib/hintPrefs";
+import * as zoom from "./lib/zoom";
 import { toggleSavedTrack } from "./lib/librarySet";
 import {
   clearAccountProfile,
@@ -33,6 +34,7 @@ import { PreferencesModal } from "./components/PreferencesModal";
 import { QueuePanel } from "./components/QueuePanel";
 import { WhatsNewModal } from "./components/WhatsNew";
 import { Sidebar } from "./components/Sidebar";
+import { ZoomHud } from "./components/ZoomHud";
 import { EmptyState } from "./components/EmptyState";
 import { SignInStage } from "./components/SignInStage";
 import { useToast } from "./components/Toast";
@@ -652,6 +654,33 @@ function AppContent({
   const overlayRef = useRef({ preferencesOpen, lyricsOpen, queueOpen, commandOpen, whatsNewOpen: false });
   overlayRef.current = { preferencesOpen, lyricsOpen, queueOpen, commandOpen, whatsNewOpen: whatsNew !== null };
 
+  // Display scale (aria.fm-js84): mod +/-/0, the chords every app on every
+  // platform already uses. Deliberately outside the signed-in keymap below —
+  // the sign-in stage is text on a screen too, and someone who needs 125%
+  // needs it before they have an account. Bound only where the shell owns
+  // zoom; in a browser these keys belong to the browser and stay there.
+  useEffect(() => {
+    zoom.init();
+    if (!zoom.supported()) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      // "+" and "=" are one key unshifted; the numpad reports "+"/"-"
+      // directly. Accept every spelling so the chord works on any layout.
+      if (e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        zoom.step(1);
+      } else if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        zoom.step(-1);
+      } else if (e.key === "0") {
+        e.preventDefault();
+        zoom.reset();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   useEffect(() => {
     if (!signedIn) return;
     const onKey = (e: KeyboardEvent) => {
@@ -894,12 +923,15 @@ function AppContent({
     return (
       <div className="h-screen bg-background text-foreground font-sans flex flex-col overflow-hidden">
         <SignInStage version={version} busy={busy} onSignIn={handleSignIn} />
+        {/* Zoom works before sign-in, so its readout does too. */}
+        <ZoomHud />
       </div>
     );
   }
 
   return (
     <div className="h-screen bg-background text-foreground font-sans flex flex-col overflow-hidden">
+      <ZoomHud />
       <div className="relative flex-1 flex min-h-0">
         <Sidebar
           collapsed={sidebarCollapsed}

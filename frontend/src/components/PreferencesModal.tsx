@@ -4,6 +4,8 @@ import {
   Check,
   ChevronDown,
   HardDrive,
+  Minus,
+  Plus,
   Music,
   Settings as SettingsIcon,
   Sliders,
@@ -18,6 +20,7 @@ import { setHintMode } from "../lib/hintPrefs";
 import { useTrackArt } from "../lib/imageCache";
 import { peekAccountProfile } from "../lib/userContext";
 import { isDarwinShell } from "../lib/platform";
+import * as zoom from "../lib/zoom";
 import type { AccountProfile } from "../types/spotify";
 import type { CacheStats, EQPreset, HotkeyHintMode, Settings, UpdateInfo, WhatsNewNotes } from "../types/ui";
 import { EmptyState } from "./EmptyState";
@@ -538,6 +541,74 @@ function AccountTab() {
 
 // GeneralTab hosts app-level preferences: the auto-check-for-updates
 // toggle and the hotkey-hints mode.
+// Display scale (aria.fm-js84). The keyboard already does this — mod +/-/0 —
+// but a chord nobody is told about is a feature only its author has. The row
+// is the discoverable half: it names the setting, shows the current value,
+// and carries the way back to 100%.
+//
+// Reset lives in a fixed-width slot rather than appearing beside the stepper,
+// so the stepper doesn't jump sideways the moment you leave the default. It
+// shows only off-default: at 100% there is nothing to reset, and a permanent
+// dead control teaches people to ignore that spot.
+function DisplayScaleRow() {
+  const [factor, setFactor] = useState(zoom.get());
+  useEffect(() => zoom.subscribe(setFactor), []);
+  const supported = zoom.supported();
+  const atMin = factor <= zoom.ZOOM_STEPS[0];
+  const atMax = factor >= zoom.ZOOM_STEPS[zoom.ZOOM_STEPS.length - 1];
+  const mod = isDarwinShell() ? "⌘" : "Ctrl";
+
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col">
+        <span className="text-sm text-foreground/90">Display scale</span>
+        <span className="text-xs text-muted-foreground/70">
+          {supported
+            ? `Everything grows together — text, art and controls. ${mod} + and ${mod} − anywhere in the app.`
+            : "Your browser's own zoom controls this when aria.fm runs in a tab."}
+        </span>
+      </div>
+      <div className="mt-0.5 flex flex-shrink-0 items-center gap-2">
+        <div className="flex w-14 justify-end">
+          {supported && factor !== zoom.DEFAULT_ZOOM ? (
+            <button
+              onClick={() => zoom.reset()}
+              className="icon-press text-xs text-muted-foreground hover:text-foreground"
+            >
+              Reset
+            </button>
+          ) : null}
+        </div>
+        {/* Same recessed track as the hotkey-hint segmented control, holding
+            a stepper instead of options: minus, the live value, plus. */}
+        <div className="flex items-center rounded-lg border border-border bg-background/60 p-0.5">
+          <button
+            onClick={() => zoom.step(-1)}
+            disabled={!supported || atMin}
+            aria-label="Decrease display scale"
+            className="icon-press rounded-md px-2 py-1 text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed"
+          >
+            <Minus size={13} />
+          </button>
+          {/* Tabular width: the readout is 80%–150%, and a value that
+              re-centres the buttons on every step reads as a wobble. */}
+          <span className="w-11 text-center text-xs tabular-nums text-foreground/90">
+            {zoom.label(factor)}
+          </span>
+          <button
+            onClick={() => zoom.step(1)}
+            disabled={!supported || atMax}
+            aria-label="Increase display scale"
+            className="icon-press rounded-md px-2 py-1 text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed"
+          >
+            <Plus size={13} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function GeneralTab({
   settings,
   onChanged,
@@ -597,6 +668,8 @@ function GeneralTab({
 
   return (
     <div className="flex flex-col gap-4">
+      <DisplayScaleRow />
+
       <div className="flex items-start justify-between gap-4">
         <div className="flex flex-col">
           <span className="text-sm text-foreground/90">

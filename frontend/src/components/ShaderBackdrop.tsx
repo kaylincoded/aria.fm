@@ -211,8 +211,19 @@ export function ShaderBackdrop({ colors, blendMode, opacity = 1 }: Props) {
     const resize = () => {
       const w = container.clientWidth || 1;
       const h = container.clientHeight || 1;
+      // Re-read the ratio instead of keeping the one captured at
+      // construction: display scale moves devicePixelRatio, and a stale dpr
+      // leaves the field rendering at the old resolution — soft at 125%,
+      // wastefully oversampled at 80% (aria.fm-js84).
+      renderer.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       renderer.setSize(w, h);
       program.uniforms.uRes.value = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+      // Resizing reallocates the drawing buffer, and a fresh buffer is blank
+      // — opaque black here, since the context is alpha:false. The compositor
+      // can present that before the next rAF paints, which read as a dark
+      // flash across the hero on every zoom step. Paint the new buffer in the
+      // same frame so there is never an empty one to show (aria.fm-js84).
+      renderer.render({ scene: mesh });
     };
     resize();
     const ro = new ResizeObserver(resize);

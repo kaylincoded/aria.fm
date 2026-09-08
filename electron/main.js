@@ -700,6 +700,7 @@ function createWindow() {
 //   win:maximize    -> toggle maximize/unmaximize
 //   win:close       -> close the window
 //   win:fullscreen  -> toggle fullscreen
+//   win:zoom        -> set the window's zoom factor (display scale)
 
 /** Best-effort target window: the one that sent the event, else the main one. */
 function resolveWindow(event) {
@@ -725,6 +726,15 @@ ipcMain.handle('win:fullscreen', (event) => {
   const win = resolveWindow(event);
   if (!win) return;
   win.setFullScreen(!win.isFullScreen());
+});
+
+// Display scale (aria.fm-js84). Clamped here as well as in the renderer:
+// this is an IPC surface, and a zoom factor of 0 is an unrecoverable window
+// — no UI left to zoom back with.
+ipcMain.handle('win:zoom', (event, factor) => {
+  const f = Number(factor);
+  if (!Number.isFinite(f)) return;
+  event.sender.setZoomFactor(Math.min(3, Math.max(0.5, f)));
 });
 
 // ---------------------------------------------------------------------------

@@ -12,6 +12,13 @@ contextBridge.exposeInMainWorld('ariaShell', {
   maximize: () => ipcRenderer.invoke('win:maximize'), // toggles maximize/unmaximize
   close: () => ipcRenderer.invoke('win:close'),
   toggleFullscreen: () => ipcRenderer.invoke('win:fullscreen'),
+  // Display scale (aria.fm-js84). Real shell zoom, not a CSS transform, so
+  // the layout viewport shrinks with it and vh-sized surfaces stay window-
+  // sized. The renderer owns the value and its persistence; this only
+  // applies it. Its presence is also how the frontend knows zoom is ours to
+  // drive here — in a browser there is no ariaShell and the platform's own
+  // Ctrl +/- is left alone.
+  setZoom: (factor) => ipcRenderer.invoke('win:zoom', factor),
 });
 
 // macOS chrome parity: the window uses titleBarStyle 'hiddenInset' (set in
