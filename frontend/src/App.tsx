@@ -908,6 +908,7 @@ function AppContent({
           }
           version={version}
           primary={nav.primary}
+          deep={hasDetails}
           onNavigate={nav.reset}
           onOpenPalette={() => setCommandOpen(true)}
           signedIn={signedIn}
@@ -942,6 +943,7 @@ function AppContent({
                 onClose={() => setNavOpen(false)}
                 version={version}
                 primary={nav.primary}
+                deep={hasDetails}
                 onNavigate={(p) => {
                   nav.reset(p);
                   setNavOpen(false);

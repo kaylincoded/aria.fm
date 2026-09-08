@@ -1,7 +1,10 @@
 import { ChevronLeft, Menu, Search } from "lucide-react";
 import { useNav } from "../lib/nav";
 
-// Thin header strip above the page content. The back arrow pops one entry
+// Thin header strip above the page content. Every control in it is a bare
+// glyph with no fill, so they all wear .icon-press (globals.css): brighten
+// and shrink on press, fast down, settling back slow — the same press the
+// sidebar's footer icons answer with (aria.fm-jkcs). The back arrow pops one entry
 // off the nav stack; ESC and Alt+Left mirror it (App.tsx keybinds).
 //
 // The strip's height (h-10 + border) is ALWAYS reserved, even on primary
@@ -30,7 +33,7 @@ export function BackBar({
           onClick={onOpenNav}
           aria-label="Open navigation"
           title="Navigation"
-          className="xs:hidden p-1 -ml-1 text-muted-foreground hover:text-foreground transition rounded [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]"
+          className="xs:hidden p-1 -ml-1 text-muted-foreground hover:text-foreground icon-press rounded [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]"
         >
           <Menu size={16} />
         </button>
@@ -47,7 +50,7 @@ export function BackBar({
           onClick={onSearch}
           aria-label="Search"
           title="Search"
-          className="xs:hidden order-last ml-auto p-1 text-muted-foreground hover:text-foreground transition rounded [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]"
+          className="xs:hidden order-last ml-auto p-1 text-muted-foreground hover:text-foreground icon-press rounded [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]"
         >
           <Search size={16} />
         </button>
@@ -62,7 +65,7 @@ export function BackBar({
           // wins in paint order — otherwise the strip eats the click and the
           // back nav is dead on mac (aria.fm-bck). Linux/windows/browser never
           // get the attribute, so they keep the plain button.
-          className="flex items-center gap-1 px-2 py-1 -ml-1 text-xs text-muted-foreground hover:text-foreground transition rounded [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]"
+          className="flex items-center gap-1 px-2 py-1 -ml-1 text-xs text-muted-foreground hover:text-foreground icon-press rounded [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]"
           aria-label="Back"
           title="Back (Esc)"
         >

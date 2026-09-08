@@ -8,12 +8,18 @@ import {
   X,
 } from "lucide-react";
 import { KeyCaps } from "./KeyCaps";
+import { PAGE_DURATION_MS, PAGE_EASE } from "./PageStack";
 import { Monogram } from "./Monogram";
 import type { CacheStats, PrimaryRouteKind, SessionLifecycle } from "../types/ui";
 
 interface Props {
   version: string;
   primary: PrimaryRouteKind;
+  // True while a detail page (album/artist/playlist) sits on top of the
+  // primary. The primary's row is still the section you're in, but it is no
+  // longer the page you're on — and clicking it DOES go somewhere (back to
+  // the bare primary), so the full selected fill was a lie (aria.fm-jkcs).
+  deep?: boolean;
   onNavigate: (page: PrimaryRouteKind) => void;
   // The Search row opens the command palette (revised 2026-07-11 after
   // dogfooding aria.fm-6ze): searching STARTS in the palette; the Search
@@ -47,6 +53,7 @@ interface Props {
 export function Sidebar({
   version,
   primary,
+  deep = false,
   onNavigate,
   onOpenPalette,
   signedIn,
@@ -76,6 +83,16 @@ export function Sidebar({
   // so these say what they mean and can't disagree with each other the way
   // the hotkey caps did (they resolved to md:contents and appeared inside a
   // 56px column).
+  // The selected fill changes because a page changed, so it moves on the
+  // page's clock, not Tailwind's default 150ms (aria.fm-jkcs). The row's
+  // motion lives in .nav-row (globals.css); this hands it the page stack's
+  // duration and curve so the two can't drift apart. Reduced motion is
+  // handled there, in a media query, alongside the press animation.
+  const stateVars = {
+    "--nav-state-ms": `${PAGE_DURATION_MS}ms`,
+    "--nav-state-ease": PAGE_EASE,
+  } as React.CSSProperties;
+
   const compact = !full && collapsed;
   const wide = compact ? "hidden" : "block";
   const wideFlex = compact ? "hidden" : "flex";
@@ -176,7 +193,9 @@ export function Sidebar({
           label="Library"
           labelCls={labelCls}
           capsCls={capsCls}
-          active={primary === "library"}
+          stateVars={stateVars}
+          active={primary === "library" && !deep}
+          ancestor={primary === "library" && deep}
           disabled={!signedIn}
           onClick={() => onNavigate("library")}
           trailing={<KeyCaps keys={["mod", "L"]} />}
@@ -186,7 +205,9 @@ export function Sidebar({
           label="Search"
           labelCls={labelCls}
           capsCls={capsCls}
-          active={primary === "search"}
+          stateVars={stateVars}
+          active={primary === "search" && !deep}
+          ancestor={primary === "search" && deep}
           disabled={!signedIn}
           onClick={onOpenPalette}
           // The caps name the same action the click performs — the row IS
@@ -233,7 +254,7 @@ export function Sidebar({
               disabled={busy}
               aria-label="Sign out"
               title="Sign out"
-              className={`flex items-center gap-1.5 text-xs text-muted-foreground/80 hover:text-foreground/90 disabled:opacity-40 transition ${
+              className={`flex items-center gap-1.5 text-xs text-muted-foreground/80 hover:text-foreground/90 disabled:opacity-40 icon-press ${
                 compact ? "p-1" : ""
               }`}
             >
@@ -246,7 +267,7 @@ export function Sidebar({
               </span>
               <button
                 onClick={onOpenPreferences}
-                className="p-1 text-muted-foreground/70 hover:text-foreground/90 transition"
+                className="icon-press p-1 text-muted-foreground/70 hover:text-foreground/90"
                 aria-label="Preferences"
                 title="Preferences (Ctrl+,)"
               >
@@ -304,15 +325,21 @@ function NavButton({
   icon,
   label,
   active,
+  ancestor,
   disabled,
   onClick,
   trailing,
   labelCls,
   capsCls,
+  stateVars,
 }: {
   icon: React.ReactNode;
   label: string;
   active: boolean;
+  // Section-of-record, but not the current page: lit text, no fill. The fill
+  // is reserved for "this is the page you are looking at", so a row you can
+  // still click never wears the state that says otherwise (aria.fm-jkcs).
+  ancestor?: boolean;
   disabled?: boolean;
   onClick: () => void;
   trailing?: React.ReactNode;
@@ -325,19 +352,27 @@ function NavButton({
   // Hotkey caps get their own visibility, not the label's: the rail hides
   // them outright rather than at a breakpoint (aria.fm-b0a4).
   capsCls: string;
+  // Page-stack duration/curve for the state change, as CSS custom properties
+  // .nav-row reads (aria.fm-jkcs). The fill leaving the row is then part of
+  // the page's motion instead of a second one competing with it.
+  stateVars: React.CSSProperties;
 }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
       aria-label={label}
+      aria-current={active ? "page" : undefined}
       title={labelCls === "hidden" ? label : undefined}
-      className={`flex items-center gap-2.5 py-1.5 rounded text-sm transition disabled:opacity-30 disabled:cursor-not-allowed ${
+      style={stateVars}
+      className={`nav-row flex items-center gap-2.5 py-1.5 rounded text-sm disabled:opacity-30 disabled:cursor-not-allowed ${
         labelCls === "hidden" ? "justify-center px-2" : "px-3"
       } ${
         active
           ? "bg-secondary text-foreground"
-          : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+          : ancestor
+            ? "text-foreground hover:bg-secondary/60"
+            : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
       }`}
     >
       {icon}

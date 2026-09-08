@@ -67,6 +67,13 @@
 
   --color-secondary: hsl(0 0% 9%);
   --color-secondary-foreground: hsl(0 0% 98%);
+  /* Pressed step of a secondary fill. Half a step up the ramp, not the full
+     jump to accent (12%) — under a finger the row only has to acknowledge
+     the touch, and accent read as a different colour rather than the same
+     one pressed (aria.fm-jkcs). Named for the same reason --color-primary-
+     hover is: a press state that drifts from its rest state is a bug you
+     can only see side by side. */
+  --color-secondary-press: hsl(0 0% 10.5%);
 
   --color-accent: hsl(0 0% 12%);
   --color-accent-foreground: hsl(0 0% 98%);
@@ -550,4 +557,70 @@ body[data-keyboard-nav] *:focus-visible {
       transparent 26%,
       color-mix(in srgb, var(--color-background) 86%, transparent) 100%
     );
+}
+
+/* Sidebar nav rows (aria.fm-jkcs). Two motions on one element, each with its
+   own clock:
+
+   State — the selected fill arriving or leaving — is caused by a page
+   change, so it runs on the page stack's duration and curve, handed down as
+   --nav-state-ms/--nav-state-ease from PageStack's exported constants. One
+   event, not a sidebar event racing a page event.
+
+   Press is the user's own gesture and answers immediately: the fill lightens
+   half a step (secondary -> secondary-press) and the row shrinks under the
+   finger. Down is
+   fast and linear-ish so it feels like contact; the release is slower on a
+   decelerating curve so the row settles back rather than snapping. Same
+   asymmetry the platform buttons use — a press you can feel, a release you
+   don't have to watch. */
+.nav-row {
+  transition:
+    background-color var(--nav-state-ms, 200ms) var(--nav-state-ease, ease-out),
+    color var(--nav-state-ms, 200ms) var(--nav-state-ease, ease-out),
+    scale 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.nav-row:not(:disabled):active {
+  background-color: var(--color-secondary-press);
+  scale: 0.965;
+  transition:
+    background-color 90ms ease-out,
+    color 90ms ease-out,
+    scale 110ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-row,
+  .nav-row:not(:disabled):active {
+    transition: none;
+  }
+  .nav-row:not(:disabled):active {
+    scale: 1;
+  }
+}
+
+/* Bare icon controls in the sidebar footer — sign out, preferences
+   (aria.fm-jkcs). Same press grammar as .nav-row, minus the fill they don't
+   have: the glyph brightens to full foreground and shrinks under the finger,
+   fast down and settling back slow. A deeper shrink than the nav rows, since
+   a 13px glyph moving 3.5% is a change nobody can see. */
+.icon-press {
+  transition:
+    color 150ms ease-out,
+    scale 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.icon-press:not(:disabled):active {
+  color: var(--color-foreground);
+  scale: 0.9;
+  transition:
+    color 90ms ease-out,
+    scale 110ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .icon-press,
+  .icon-press:not(:disabled):active {
+    transition: none;
+  }
+  .icon-press:not(:disabled):active {
+    scale: 1;
+  }
 }

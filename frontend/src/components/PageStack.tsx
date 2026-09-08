@@ -19,6 +19,12 @@ import { HeroBackdropLayer } from "./HeroBackdrop";
 
 const DURATION_MS = 200;
 const EASE = "ease-out";
+// Exported so surfaces outside the stack that change state on a nav can ride
+// the same clock — the sidebar's selected fill among them (aria.fm-jkcs). A
+// nav-driven change on a different curve reads as its own event and pulls the
+// eye off the page that's actually moving.
+export const PAGE_DURATION_MS = DURATION_MS;
+export const PAGE_EASE = EASE;
 // Distance the entering/leaving card travels — a subtle directional nudge,
 // not a full-width slide. Positive = from/to the right (the push/pop way).
 const SHIFT = "24px";
