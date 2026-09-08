@@ -150,6 +150,12 @@ export async function PlayFromLibrary(trackUri: string): Promise<void> {
   return rpc<void>("PlayFromLibrary", [trackUri]);
 }
 
+// Start playing the queue from one of its rows: that track, then everything
+// the queue held behind it (aria.fm-bq4w).
+export async function PlayQueueAt(trackUri: string): Promise<void> {
+  return rpc<void>("PlayQueueAt", [trackUri]);
+}
+
 // Start an endless radio station seeded by any entity URI
 // (spotify:track|artist|album|playlist:ID). The backend resolves the
 // station, plays the first batch, and tops up the queue as it drains.

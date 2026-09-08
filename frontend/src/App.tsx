@@ -13,6 +13,7 @@ import { formatError } from "./lib/format";
 import * as radioState from "./lib/radioState";
 import { setHintMode } from "./lib/hintPrefs";
 import * as zoom from "./lib/zoom";
+import { useQueueCount } from "./lib/queueCount";
 import { toggleSavedTrack } from "./lib/librarySet";
 import {
   clearAccountProfile,
@@ -88,6 +89,11 @@ function AppContent({
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [busy, setBusy] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  const queueCount = useQueueCount();
+  // Whether the panel has had anything to show since it opened. Closing on a
+  // queue that drains is right; slamming shut on a queue that was already
+  // empty when the user opened it to look is not (aria.fm-bq4w).
+  const queueHadContent = useRef(false);
   // Sidebar width is a three-state preference, not a boolean (aria.fm-b0a4):
   //
   //   auto     — rail below md, expanded above it. The default, and what
@@ -654,6 +660,17 @@ function AppContent({
   const overlayRef = useRef({ preferencesOpen, lyricsOpen, queueOpen, commandOpen, whatsNewOpen: false });
   overlayRef.current = { preferencesOpen, lyricsOpen, queueOpen, commandOpen, whatsNewOpen: whatsNew !== null };
 
+  // The last track ended and nothing is queued behind it: the session is
+  // over, so the panel has nothing left to show and closes itself.
+  useEffect(() => {
+    if (queueCount > 0 || playback?.item) {
+      queueHadContent.current = true;
+      return;
+    }
+    if (queueHadContent.current && queueOpen) setQueueOpen(false);
+    queueHadContent.current = false;
+  }, [queueCount, playback?.item, queueOpen]);
+
   // Display scale (aria.fm-js84): mod +/-/0, the chords every app on every
   // platform already uses. Deliberately outside the signed-in keymap below —
   // the sign-in stage is text on a screen too, and someone who needs 125%
@@ -1120,7 +1137,12 @@ function AppContent({
           )}
         </div>
 
-        <QueuePanel open={queueOpen} onClose={() => setQueueOpen(false)} />
+        <QueuePanel
+          open={queueOpen}
+          onClose={() => setQueueOpen(false)}
+          playback={playback}
+          onTogglePlayback={handleTogglePlayback}
+        />
       </div>
 
       <NowPlayingBar
