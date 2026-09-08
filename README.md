@@ -246,7 +246,7 @@ running process.
 
 ## Status
 
-**v0.7.2 — current release (Linux + Windows, macOS beta).** Install from
+**v0.7.3 — current release (Linux + Windows, macOS beta).** Install from
 the AUR (`aria-fm-bin`), a Flatpak or RPM (see `packaging/`), the AppImage,
 the release tarball, the Windows installer, or an unsigned mac dmg
 (universal or arm64); Linux ships x86_64 and aarch64 builds. See
@@ -262,8 +262,9 @@ builds, 0.6.7 adds a 10-band equalizer, 0.7.0 reworks the interface
 to fit any window size — a collapsible sidebar, a slimmer player bar, and
 detail pages that stop assuming a desktop — 0.7.1 makes artist and
 album pages settle in rather than snap, and stops paying for a full-window
-blur on every scroll frame, and 0.7.2 brings sign-in into the same design as
-everything behind it. Packaging is electron-builder (AppImage + AUR tarball on Linux,
+blur on every scroll frame, 0.7.2 brings sign-in into the same design as
+everything behind it, and 0.7.3 adds display scaling and makes the queue
+work before you press play. Packaging is electron-builder (AppImage + AUR tarball on Linux,
 NSIS on Windows, dmg on macOS), with Flatpak and RPM manifests under
 `packaging/`.
 
@@ -317,6 +318,7 @@ The feature baseline:
 - **0.7.0** — the interface fits any window size: a three-state sidebar (labelled / 56px icon rail / off-canvas below a new `xs` 520px breakpoint, with collapse as a persisted preference), a single-row player bar with the seek hairline on its top edge, top-bar search on phone widths, a `⋯` sheet that relocates rather than removes controls in the narrow player, tighter rows and detail pages that stop assuming a desktop; right-click context menus on command-palette rows; toasts about things that happened while you were away wait until you're back; sign-out confirms first; a sidecar restart keeps scroll position / tab / filter instead of reloading; equalizer presets are headroom-trimmed so they can't clip; player 404s during a dealer reconnect retry instead of reporting "doesn't seem to exist on Spotify"; backend errors carry a structured status; hero text stays legible over light cover art; `scripts/netcut.sh` simulates a Spotify outage for testing
 - **0.7.1** — artist and album pages settle in rather than snap: sections rise top-down, cover art fades in, and the hero dissolves from one artist to the next instead of cutting; the frosted track panel no longer costs a full-window Gaussian on every frame (the blur is a cached 320px rendition served by the image proxy); jumping to a track no longer leaves every page — artist and Library included — wedged scrolled at the top until a restart; monthly listeners are served stale-while-revalidate so genres show with the artist's name and the count joins when it lands; the card cross-fade stops flashing dark at its midpoint, and the backdrop stops stepping brighter after a dissolve; "Fans also like" no longer renders first and gets shoved down as the network sections land; the command palette stops logging an accessibility error on every open; `cmd/frost-probe` writes the proxy's frost rendition for a local file
 - **0.7.2** — sign-in is designed like the rest of the app: a full-surface stage with the wordmark on the sidebar's own band geometry, so the sidebar unfolds beneath a mark that hasn't moved; the headline as the subject rather than an icon over a centred column; the app monogram as cropped ground, tracked tighter than the icon because optical spacing doesn't scale. It replaces an `EmptyState` — the "no search results" component — inside a live shell whose sidebar was drawn but unusable, and names the Premium requirement before a login, a captcha and an emailed code discover it; lyrics gets a close button and answers Escape, where the only exit had been a player-bar toggle that doesn't announce it's on; Preferences rail tabs fill the rail instead of centring at their own widths, which left every tab icon on a different axis
+- **0.7.3** — the whole app scales: Ctrl/⌘ with `+`, `−` and `0`, or a Display scale row in Preferences with a Reset that shows only off-default (Electron nulls the application menu on Linux/Windows, which is where Chromium's zoom accelerators come from, so they had been dead in the shell); real shell zoom rather than a CSS transform, so vh-sized surfaces keep meaning the window, and per machine rather than per account. Queuing a track with nothing playing used to lose it — Spotify's queue belongs to an active session, so the add is answered 200 and dropped — aria.fm parks those adds itself and hands them over in order once a session exists; queue rows are playable and start the queue from that point; the player bar stops disappearing when nothing is loaded, becoming a 40px status strip that grows into the full player as one surface rather than swapping for it, with a queue count on the button in both. Play after the queue ran out did nothing (librespot stops with nothing loaded while the cloud still names a track) and the finished queue came back in full on the way out; the sidebar's Library row stops wearing the selected fill on album and artist pages, and controls answer a press
 
 Deferred to post-v0: macOS signing/notarization, Windows SMTC now-playing, show / episode detail pages.
 
