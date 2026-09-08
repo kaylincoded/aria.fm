@@ -20,12 +20,14 @@ import { useContextMenu } from "../lib/contextMenu";
 import { warmAlbum, warmArtist } from "../lib/entityCache";
 import { hintAlbum, hintArtist } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
+import { formatQueueCount, useQueueCount } from "../lib/queueCount";
 import { buildAlbumMenu } from "../lib/menus/album";
 import { buildArtistMenu } from "../lib/menus/artist";
 import { buildTrackMenu } from "../lib/menus/track";
 import { useNav } from "../lib/nav";
 import { seedURI as radioSeedURI, useRadioActive } from "../lib/radioState";
 import { KeyCaps } from "./KeyCaps";
+import { usePrefersReducedMotion } from "./PageStack";
 import { LikeButton } from "./LikeButton";
 import { useToast } from "./Toast";
 import type { Album, PlaybackState, RepeatState } from "../types/spotify";
@@ -69,6 +71,26 @@ const SEEK_WHEEL_MS = 5000;
 const SEEK_WHEEL_COMMIT_MS = 250;
 const VOLUME_WHEEL_STEP = 5;
 
+// One surface, two sizes (aria.fm-bq4w). The status strip and the full player
+// are the same <footer>, not two renders: the queue button and the volume
+// slider are literally the same DOM nodes in both states, so they ride the
+// height change instead of being destroyed and rebuilt 40px higher. That
+// continuity is the whole effect — the fades below are decoration on top of
+// it.
+//
+// Arrivals stagger, departures don't. Growing: the container opens first and
+// the new content lands in the room that just appeared, ~60ms apart, which
+// reads as a single gesture rather than four. Collapsing: everything
+// transient leaves together, THEN the height goes — a staggered exit looks
+// like the UI is reluctant to let go.
+const BAR_H = 80;
+const STRIP_H = 40;
+const GROW = "cubic-bezier(0.32, 0.72, 0, 1)";
+const GROW_MS = 320;
+const SHRINK_MS = 260;
+const IN_MS = 220;
+const OUT_MS = 140;
+
 export function NowPlayingBar({
   playback,
   transport,
@@ -88,7 +110,22 @@ export function NowPlayingBar({
   const radioActive = useRadioActive();
   const toast = useToast();
   const track = playback?.item ?? null;
-  const coverURL = track?.album.images?.[track.album.images.length - 1]?.url;
+  // Same number on both bars: what's waiting to play (aria.fm-bq4w).
+  const queueCount = useQueueCount();
+
+  // The last thing that was loaded, held so the player layer can fade OUT
+  // still wearing its artwork and title. Without it the content blanks on the
+  // frame playback ends and only the empty box animates, which is the tell
+  // that two states were swapped rather than one surface resized.
+  const lastTrack = useRef<typeof track>(null);
+  if (track) lastTrack.current = track;
+  const shownTrack = track ?? lastTrack.current;
+  const lastPlayback = useRef<PlaybackState | null>(null);
+  if (playback?.item) lastPlayback.current = playback;
+  const shownPlayback = playback?.item ? playback : lastPlayback.current;
+
+  const coverURL =
+    shownTrack?.album.images?.[shownTrack.album.images.length - 1]?.url;
   const cover = useTrackArt(coverURL);
 
   const [localProgress, setLocalProgress] = useState(0);
@@ -165,11 +202,29 @@ export function NowPlayingBar({
     [],
   );
 
-  if (!playback || !track) return null;
+  // Fire onVolume immediately on every slider change. The backend path is
+  // local FFI (oto.Player.SetVolume + Spirc.set_volume) — microseconds of
+  // work — so debouncing only adds visible lag with no benefit. Even the
+  // Web API fallback only fires when no librespot session is live, a rare
+  // path where rapid drags aren't expected.
+  const handleVolume = (percent: number) => {
+    volumeInteractRef.current = Date.now();
+    setLocalVolume(percent);
+    onVolume(percent);
+  };
 
-  const duration = track.duration_ms;
-  const shuffleOn = playback.shuffle_state;
-  const repeat = (playback.repeat_state as RepeatState) ?? "off";
+  const wheelVolume = (e: React.WheelEvent<HTMLInputElement>) => {
+    const delta = e.deltaY < 0 ? VOLUME_WHEEL_STEP : -VOLUME_WHEEL_STEP;
+    handleVolume(Math.max(0, Math.min(100, localVolume + delta)));
+  };
+
+  const idle = !playback || !track;
+  const reduced = usePrefersReducedMotion();
+
+  const duration = shownTrack?.duration_ms ?? 0;
+  const isPlaying = shownPlayback?.is_playing ?? false;
+  const shuffleOn = shownPlayback?.shuffle_state ?? false;
+  const repeat = (shownPlayback?.repeat_state as RepeatState) ?? "off";
 
   // See TransportMode. `parked` is every control that needs a player with
   // this track loaded; `down` additionally parks play and volume, which a
@@ -186,15 +241,51 @@ export function NowPlayingBar({
     ? "Waiting for the aria.fm background service"
     : undefined;
 
-  // Fire onVolume immediately on every slider change. The backend path is
-  // local FFI (oto.Player.SetVolume + Spirc.set_volume) — microseconds of
-  // work — so debouncing only adds visible lag with no benefit. Even the
-  // Web API fallback only fires when no librespot session is live, a rare
-  // path where rapid drags aren't expected.
-  const handleVolume = (percent: number) => {
-    volumeInteractRef.current = Date.now();
-    setLocalVolume(percent);
-    onVolume(percent);
+  // The bar itself. On the way down the height waits for the content to
+  // clear (delay OUT_MS) so the box never collapses through artwork that is
+  // still on screen.
+  const footerStyle: React.CSSProperties = {
+    height: idle ? STRIP_H : BAR_H,
+    borderTopColor: idle
+      ? "color-mix(in srgb, var(--color-border) 40%, transparent)"
+      : "transparent",
+    transition: reduced
+      ? undefined
+      : idle
+        ? `height ${SHRINK_MS}ms ${GROW} ${OUT_MS}ms, border-top-color ${SHRINK_MS}ms ${GROW} ${OUT_MS}ms`
+        : `height ${GROW_MS}ms ${GROW}, border-top-color ${GROW_MS}ms ${GROW}`,
+  };
+
+  // A transient cell: rises and fades in on its own beat when the bar grows,
+  // leaves with everything else when it collapses.
+  const cell = (delayMs: number): React.CSSProperties => ({
+    opacity: idle ? 0 : 1,
+    transform: idle ? "translateY(6px)" : "none",
+    transition: reduced
+      ? undefined
+      : idle
+        ? `opacity ${OUT_MS}ms ease-in, transform ${OUT_MS}ms ease-in`
+        : `opacity ${IN_MS}ms ease-out ${delayMs}ms, transform ${IN_MS}ms ${GROW} ${delayMs}ms`,
+    pointerEvents: idle ? "none" : "auto",
+  });
+
+  // Artwork arrives first and grows into place rather than sliding: it's the
+  // one element with real size, so scale is what reads.
+  const artCell: React.CSSProperties = {
+    ...cell(60),
+    transform: idle ? "scale(0.86)" : "none",
+  };
+
+  // The idle label is the last thing in and the first thing out — it belongs
+  // to the collapsed state, so it waits for the collapse to finish.
+  const labelCell: React.CSSProperties = {
+    opacity: idle ? 1 : 0,
+    transition: reduced
+      ? undefined
+      : idle
+        ? `opacity ${IN_MS}ms ease-out ${OUT_MS + SHRINK_MS - 140}ms`
+        : `opacity ${OUT_MS}ms ease-in`,
+    pointerEvents: idle ? "auto" : "none",
   };
 
   const wheelSeek = (e: React.WheelEvent<HTMLInputElement>) => {
@@ -205,11 +296,6 @@ export function NowPlayingBar({
       seekWheelTimer.current = window.setTimeout(() => onSeek(next), SEEK_WHEEL_COMMIT_MS);
       return next;
     });
-  };
-
-  const wheelVolume = (e: React.WheelEvent<HTMLInputElement>) => {
-    const delta = e.deltaY < 0 ? VOLUME_WHEEL_STEP : -VOLUME_WHEEL_STEP;
-    handleVolume(Math.max(0, Math.min(100, localVolume + delta)));
   };
 
   const commitSeek = (ms: number) => {
@@ -231,7 +317,10 @@ export function NowPlayingBar({
   // the 56px artwork with 4px of air top and bottom, which read as a crop.
   // h-20 gives it 12px on each side.
   return (
-    <footer className="relative h-20 flex-shrink-0 bg-card border-t border-transparent flex items-center px-3 md:px-4 gap-3 md:gap-4">
+    <footer
+      className="relative flex-shrink-0 bg-card border-t flex items-center px-3 md:px-4 gap-3 md:gap-4"
+      style={footerStyle}
+    >
       {/* The seek bar, at every width (aria.fm-b0a4). It started as the
           compact layout's concession and turned out to be the better control
           full stop: the whole bar width is the scrub target instead of a
@@ -241,7 +330,7 @@ export function NowPlayingBar({
       <input
         type="range"
         min={0}
-        max={duration}
+        max={Math.max(duration, 1)}
         step={1000}
         value={Math.min(localProgress, duration)}
         onPointerDown={() => setScrubbing(true)}
@@ -252,119 +341,147 @@ export function NowPlayingBar({
             commitSeek(Number((e.target as HTMLInputElement).value));
           }
         }}
-        onWheel={parked ? undefined : wheelSeek}
-        disabled={parked}
+        onWheel={parked || idle ? undefined : wheelSeek}
+        disabled={parked || idle}
         className="slider slider-edge absolute inset-x-0 top-0 z-10"
-        style={sliderFill(localProgress, duration)}
+        style={{ ...sliderFill(localProgress, duration), ...cell(160) }}
         aria-label="Seek"
+        aria-hidden={idle}
+        tabIndex={idle ? -1 : undefined}
       />
-      <div className="flex items-center gap-3 min-w-0 flex-1 md:w-56 lg:w-72 md:flex-none">
-        {cover ? (
-          <button
-            onClick={() => {
-              hintAlbum(track.album as Album);
-              nav.navigate({ kind: "album", id: track.album.id });
-            }}
-            onContextMenu={(e) =>
-              ctxMenu.open(e, () =>
-                buildAlbumMenu(track.album as Album, {
-                  navArtist: (id) => nav.navigate({ kind: "artist", id }),
-                  navRadio: (seed) => nav.navigate({ kind: "station", seed }),
-                  toast: (msg, kind, icon) => toast.push(msg, kind, icon),
-                }),
-              )
-            }
-            onMouseEnter={() => warmAlbum(track.album.id)}
-            className="flex-shrink-0 rounded-sm overflow-hidden focus:outline-none focus:ring-2 focus:ring-primary/50"
-            aria-label={`Go to album ${track.album.name}`}
-            title={track.album.name}
-          >
-            <img
-              src={cover}
-              alt={track.album.name}
-              className="w-14 h-14 shadow-lg"
-            />
-          </button>
-        ) : (
-          <div className="w-14 h-14 rounded-sm bg-secondary flex-shrink-0" />
-        )}
-        <div className="min-w-0 flex-1">
-          {radioActive && (
-            <button
-              onClick={() => {
-                const s = radioSeedURI();
-                if (s) nav.navigate({ kind: "station", seed: s });
-              }}
-              className="text-[10px] font-semibold uppercase tracking-wide text-primary/90 leading-none mb-0.5 hover:underline"
-              title="Go to radio"
-            >
-              Radio
-            </button>
-          )}
-          <button
-            onClick={() => {
-              hintAlbum(track.album as Album);
-              nav.navigate({ kind: "album", id: track.album.id });
-            }}
-            onContextMenu={(e) =>
-              ctxMenu.open(e, () =>
-                buildTrackMenu(track, {
-                  navArtist: (id) => {
-                    const hit = track.artists.find((x) => x.id === id);
-                    if (hit) hintArtist(hit);
-                    nav.navigate({ kind: "artist", id });
-                  },
-                  navAlbum: (id) => {
-                    hintAlbum(track.album as Album);
-                    nav.navigate({ kind: "album", id });
-                  },
-                  navRadio: (seed) => nav.navigate({ kind: "station", seed }),
-                  toast: (msg, kind, icon) => toast.push(msg, kind, icon),
-                }),
-              )
-            }
-            onMouseEnter={() => warmAlbum(track.album.id)}
-            className="block max-w-full truncate text-left text-sm text-foreground hover:underline"
-            title={`Go to album ${track.album.name}`}
-          >
-            {track.name}
-          </button>
-          <div className="truncate text-xs text-muted-foreground/80">
-            {track.artists.map((a, i) => (
-              <span key={a.id}>
-                {i > 0 && ", "}
+
+      {/* Left cell: the status label and the loaded track occupy the same
+          box and cross-fade, so neither one pops over the other. Clipped
+          because the 56px artwork outgrows the 40px strip while it leaves. */}
+      <div className="relative h-full min-w-0 flex-1 md:w-56 lg:w-72 md:flex-none overflow-hidden">
+        <div className="absolute inset-0 flex items-center" style={labelCell}>
+          <span className="min-w-0 truncate text-xs text-muted-foreground/60">
+            {down ? "Waiting for the aria.fm background service" : "Nothing playing"}
+          </span>
+        </div>
+
+        {shownTrack && (
+          <div className="absolute inset-0 flex items-center gap-3" inert={idle}>
+            {cover ? (
+              <button
+                onClick={() => {
+                  hintAlbum(shownTrack.album as Album);
+                  nav.navigate({ kind: "album", id: shownTrack.album.id });
+                }}
+                onContextMenu={(e) =>
+                  ctxMenu.open(e, () =>
+                    buildAlbumMenu(shownTrack.album as Album, {
+                      navArtist: (id) => nav.navigate({ kind: "artist", id }),
+                      navRadio: (seed) => nav.navigate({ kind: "station", seed }),
+                      toast: (msg, kind, icon) => toast.push(msg, kind, icon),
+                    }),
+                  )
+                }
+                onMouseEnter={() => warmAlbum(shownTrack.album.id)}
+                className="flex-shrink-0 rounded-sm overflow-hidden focus:outline-none focus:ring-2 focus:ring-primary/50"
+                aria-label={`Go to album ${shownTrack.album.name}`}
+                title={shownTrack.album.name}
+                style={artCell}
+              >
+                <img
+                  src={cover}
+                  alt={shownTrack.album.name}
+                  className="w-14 h-14 shadow-lg"
+                />
+              </button>
+            ) : (
+              <div
+                className="w-14 h-14 rounded-sm bg-secondary flex-shrink-0"
+                style={artCell}
+              />
+            )}
+            <div className="min-w-0 flex-1" style={cell(100)}>
+              {radioActive && (
                 <button
                   onClick={() => {
-                    hintArtist(a);
-                    nav.navigate({ kind: "artist", id: a.id });
+                    const s = radioSeedURI();
+                    if (s) nav.navigate({ kind: "station", seed: s });
                   }}
-                  onContextMenu={(e) =>
-                    ctxMenu.open(e, () =>
-                      buildArtistMenu(a, {
-                        navRadio: (seed) =>
-                          nav.navigate({ kind: "station", seed }),
-                        toast: (msg, kind, icon) => toast.push(msg, kind, icon),
-                      }),
-                    )
-                  }
-                  onMouseEnter={() => warmArtist(a.id)}
-                  className="hover:text-foreground hover:underline transition"
+                  className="text-[10px] font-semibold uppercase tracking-wide text-primary/90 leading-none mb-0.5 hover:underline"
+                  title="Go to radio"
                 >
-                  {a.name}
+                  Radio
                 </button>
+              )}
+              <button
+                onClick={() => {
+                  hintAlbum(shownTrack.album as Album);
+                  nav.navigate({ kind: "album", id: shownTrack.album.id });
+                }}
+                onContextMenu={(e) =>
+                  ctxMenu.open(e, () =>
+                    buildTrackMenu(shownTrack, {
+                      navArtist: (id) => {
+                        const hit = shownTrack.artists.find((x) => x.id === id);
+                        if (hit) hintArtist(hit);
+                        nav.navigate({ kind: "artist", id });
+                      },
+                      navAlbum: (id) => {
+                        hintAlbum(shownTrack.album as Album);
+                        nav.navigate({ kind: "album", id });
+                      },
+                      navRadio: (seed) => nav.navigate({ kind: "station", seed }),
+                      toast: (msg, kind, icon) => toast.push(msg, kind, icon),
+                    }),
+                  )
+                }
+                onMouseEnter={() => warmAlbum(shownTrack.album.id)}
+                className="block max-w-full truncate text-left text-sm text-foreground hover:underline"
+                title={`Go to album ${shownTrack.album.name}`}
+              >
+                {shownTrack.name}
+              </button>
+              <div className="truncate text-xs text-muted-foreground/80">
+                {shownTrack.artists.map((a, i) => (
+                  <span key={a.id}>
+                    {i > 0 && ", "}
+                    <button
+                      onClick={() => {
+                        hintArtist(a);
+                        nav.navigate({ kind: "artist", id: a.id });
+                      }}
+                      onContextMenu={(e) =>
+                        ctxMenu.open(e, () =>
+                          buildArtistMenu(a, {
+                            navRadio: (seed) =>
+                              nav.navigate({ kind: "station", seed }),
+                            toast: (msg, kind, icon) => toast.push(msg, kind, icon),
+                          }),
+                        )
+                      }
+                      onMouseEnter={() => warmArtist(a.id)}
+                      className="hover:text-foreground hover:underline transition"
+                    >
+                      {a.name}
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+            <span
+              className="flex flex-shrink-0 items-center gap-1.5"
+              style={cell(100)}
+            >
+              <span className="hidden md:contents">
+                <KeyCaps keys={["mod", "S"]} />
               </span>
-            ))}
+              <LikeButton trackId={shownTrack.id} size={16} className="p-1" />
+            </span>
           </div>
-        </div>
-        <span className="flex flex-shrink-0 items-center gap-1.5">
-          <span className="hidden md:contents">
-            <KeyCaps keys={["mod", "S"]} />
-          </span>
-          <LikeButton trackId={track.id} size={16} className="p-1" />
-        </span>
+        )}
       </div>
 
-      <div className="flex flex-none flex-col items-center md:flex-1 md:max-w-2xl md:mx-auto">
+      <div
+        className={`${
+          idle ? "hidden md:flex" : "flex"
+        } flex-none flex-col items-center md:flex-1 md:max-w-2xl md:mx-auto`}
+        style={cell(120)}
+      >
         <div className="relative flex items-center gap-2 md:gap-4">
           {/* Transport controls: solid (filled) icons, and a springy
               scale-on-hover — ~200ms with a slight overshoot curve so it
@@ -391,9 +508,9 @@ export function NowPlayingBar({
             disabled={down}
             title={downTitle}
             className={`p-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-full ${CONTROL_SPRING} ${PARKED}`}
-            aria-label={playback.is_playing ? "Pause" : "Resume"}
+            aria-label={isPlaying ? "Pause" : "Resume"}
           >
-            {playback.is_playing ? (
+            {isPlaying ? (
               <PauseIcon size={16} fill="currentColor" />
             ) : (
               <Play size={16} fill="currentColor" />
@@ -426,11 +543,9 @@ export function NowPlayingBar({
             <MoreHorizontal size={18} />
           </button>
         </div>
-
-
       </div>
 
-      {moreOpen && (
+      {moreOpen && !idle && (
         <>
           {/* Transparent catcher: one tap anywhere else dismisses. */}
           <div
@@ -476,10 +591,13 @@ export function NowPlayingBar({
                   onToggleQueue();
                   setMoreOpen(false);
                 }}
-                className="p-2 text-muted-foreground hover:text-foreground transition"
-                aria-label="Toggle queue"
+                className="flex items-center gap-1.5 p-2 text-muted-foreground hover:text-foreground transition"
+                aria-label={
+                  queueCount > 0 ? `Toggle queue, ${queueCount} waiting` : "Toggle queue"
+                }
               >
                 <ListMusic size={16} />
+                <QueueBadge count={queueCount} />
               </button>
             </div>
             {/* Volume stays a slider, not a pair of +/- items: it's a
@@ -503,12 +621,24 @@ export function NowPlayingBar({
         </>
       )}
 
-      <div className="hidden md:flex items-center gap-2 w-56 lg:w-72 justify-end">
+      {/* Right cluster. Queue and volume are the SAME nodes in both states —
+          they never fade, they just ride the bar up and down. Same w-56 at
+          md+ in both, so they don't slide sideways either. Below md the live
+          bar hides this cluster (the narrow layout keeps those controls in
+          the sheet above), so continuity there is a wash. */}
+      <div
+        className={`items-center gap-2 justify-end lg:w-72 ${
+          idle ? "flex md:w-56" : "hidden md:flex w-56"
+        }`}
+      >
         {/* The readout belongs with the other secondary chrome, on the row
             everything else already sits on (aria.fm-b0a4). Under the
             transport it was an orphan baseline, and the seek bar it annotates
             now spans the whole footer, so it has no near end to sit beside. */}
-        <span className="hidden lg:block flex-shrink-0 whitespace-nowrap mr-1 font-mono text-[10px] tabular-nums text-muted-foreground/80">
+        <span
+          className="hidden lg:block flex-shrink-0 whitespace-nowrap mr-1 font-mono text-[10px] tabular-nums text-muted-foreground/80"
+          style={cell(140)}
+        >
           {fmtTime(localProgress)} / {fmtTime(duration)}
         </span>
         <button
@@ -521,15 +651,22 @@ export function NowPlayingBar({
           aria-label="Toggle lyrics"
           aria-pressed={lyricsOpen}
           title="Lyrics"
+          style={cell(140)}
+          aria-hidden={idle}
+          tabIndex={idle ? -1 : undefined}
         >
           <Mic2 size={14} />
         </button>
         <button
           onClick={onToggleQueue}
-          className="p-1.5 text-muted-foreground hover:text-foreground transition"
-          aria-label="Toggle queue"
+          className="flex items-center gap-1.5 p-1.5 text-muted-foreground hover:text-foreground transition"
+          aria-label={
+            queueCount > 0 ? `Toggle queue, ${queueCount} waiting` : "Toggle queue"
+          }
+          title="Queue"
         >
           <ListMusic size={14} />
+          <QueueBadge count={queueCount} />
         </button>
         <Volume2 size={14} className="text-muted-foreground flex-shrink-0" />
         <input
@@ -549,3 +686,15 @@ export function NowPlayingBar({
   );
 }
 
+// A count on the queue button, shown only when something is waiting. Quiet by
+// design: it reports, it doesn't summon — the queue is somewhere you go when
+// you're curious, not an alert. Tabular figures so 1 and 11 sit the same
+// width apart from the icon.
+function QueueBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <span className="rounded-full bg-secondary px-1.5 py-px text-[10px] leading-4 tabular-nums text-foreground/80">
+      {formatQueueCount(count)}
+    </span>
+  );
+}
