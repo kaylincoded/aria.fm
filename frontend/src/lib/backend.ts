@@ -64,6 +64,43 @@ export async function SetAutoCheckUpdates(on: boolean): Promise<void> {
   return rpc<void>("SetAutoCheckUpdates", [on]);
 }
 
+// Local listening history (bead aria.fm-wl67). Recorded on this machine
+// only — nothing here is sent anywhere.
+export interface PlayLogEntry {
+  id: number;
+  played_at: number;
+  ms_played: number;
+  track_uri: string;
+  track_name: string;
+  artist_name: string;
+  album_name: string;
+  duration_ms: number;
+  reason_start: string;
+  reason_end: string;
+  shuffle: boolean;
+  skipped: boolean;
+  exported_at: number;
+}
+
+// GetPlayLog returns the most recent plays, newest first.
+export async function GetPlayLog(limit: number): Promise<PlayLogEntry[]> {
+  return rpc<PlayLogEntry[]>("GetPlayLog", [limit]);
+}
+
+export async function GetPlayLogCount(): Promise<number> {
+  return rpc<number>("GetPlayLogCount");
+}
+
+export async function HistoryEnabled(): Promise<boolean> {
+  return rpc<boolean>("HistoryEnabled");
+}
+
+// SetHistoryEnabled is the opt-out. Turning it off stops new plays being
+// recorded; it does not delete what is already stored.
+export async function SetHistoryEnabled(on: boolean): Promise<void> {
+  return rpc<void>("SetHistoryEnabled", [on]);
+}
+
 // What's New (aria.fm-7lx1). GetWhatsNew is the on-demand path — the
 // notes for the running version, or null when none were authored (dev
 // builds included). PendingWhatsNew is the auto-show gate: null unless

@@ -41,10 +41,23 @@ const DefaultVolumePercent = 100
 // Playback, Account, ...) get added as sibling structs; the JSON tag
 // becomes a stable section namespace.
 type Settings struct {
-	Cache  CacheSettings  `json:"cache"`
-	Audio  AudioSettings  `json:"audio"`
-	Update UpdateSettings `json:"update"`
-	UI     UISettings     `json:"ui"`
+	Cache   CacheSettings   `json:"cache"`
+	Audio   AudioSettings   `json:"audio"`
+	Update  UpdateSettings  `json:"update"`
+	UI      UISettings      `json:"ui"`
+	History HistorySettings `json:"history"`
+}
+
+// HistorySettings holds the local listening-history preference (bead
+// aria.fm-wl67).
+//
+//   - Enabled: whether aria records what it plays. On by default: the
+//     history is written to the local SQLite store and never leaves the
+//     machine, and a stats view with no data behind it is worth nothing.
+//     Turning it off stops new rows being recorded; it does not delete
+//     what is already there (that is a separate explicit action).
+type HistorySettings struct {
+	Enabled bool `json:"enabled"`
 }
 
 // UISettings holds interface preferences.
@@ -140,6 +153,9 @@ func Defaults() Settings {
 		},
 		UI: UISettings{
 			HotkeyHints: "hold",
+		},
+		History: HistorySettings{
+			Enabled: true,
 		},
 	}
 }
@@ -259,6 +275,12 @@ func (s *Store) load() error {
 	// absent (older settings.json from before What's New existed).
 	if !next.Update.WhatsNewAutoShow && !hasJSONKey(data, "update", "whats_new_auto_show") {
 		next.Update.WhatsNewAutoShow = true
+	}
+	// history.enabled: opting out (false) is a legitimate setting, so only
+	// fall back to the on-by-default when the field is genuinely absent
+	// (a settings.json written before listening history existed).
+	if !next.History.Enabled && !hasJSONKey(data, "history", "enabled") {
+		next.History.Enabled = true
 	}
 	s.settings = next
 	return nil

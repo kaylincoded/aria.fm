@@ -548,6 +548,7 @@ function GeneralTab({
   const toast = useToast();
   const autoCheck = settings?.update?.auto_check ?? true;
   const whatsNewAuto = settings?.update?.whats_new_auto_show ?? true;
+  const historyOn = settings?.history?.enabled ?? true;
   const raw = settings?.ui?.hotkey_hints;
   const hintMode: HotkeyHintMode =
     raw === "always" || raw === "hold" || raw === "never" ? raw : "hold";
@@ -572,6 +573,18 @@ function GeneralTab({
       await backend.SetWhatsNewAutoShow(next);
     } catch (e) {
       onChanged({ ...settings, update: { ...settings.update, whats_new_auto_show: whatsNewAuto } });
+      toast.push(formatError(e, "Couldn't save setting"));
+    }
+  };
+
+  const toggleHistory = async () => {
+    if (!settings) return;
+    const next = !historyOn;
+    onChanged({ ...settings, history: { enabled: next } });
+    try {
+      await backend.SetHistoryEnabled(next);
+    } catch (e) {
+      onChanged({ ...settings, history: { enabled: historyOn } });
       toast.push(formatError(e, "Couldn't save setting"));
     }
   };
@@ -631,6 +644,26 @@ function GeneralTab({
             checked={whatsNewAuto}
             onChange={() => toggleWhatsNew()}
             label="Show What's New after updates"
+          />
+        </div>
+      </div>
+
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col">
+          <span className="text-sm text-foreground/90">
+            Keep a listening history
+          </span>
+          <span className="text-xs text-muted-foreground/70">
+            Records what you play, on this machine only. Nothing is sent
+            anywhere. Turning this off stops new plays being recorded and
+            leaves what's already there.
+          </span>
+        </div>
+        <div className="mt-0.5">
+          <Toggle
+            checked={historyOn}
+            onChange={() => toggleHistory()}
+            label="Keep a listening history"
           />
         </div>
       </div>

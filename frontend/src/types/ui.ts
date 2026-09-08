@@ -105,6 +105,14 @@ export interface Settings {
   audio?: AudioSettings;
   update: UpdateSettings;
   ui?: UISettings;
+  history?: HistorySettings;
+}
+
+// HistorySettings mirrors internal/settings.HistorySettings (bead
+// aria.fm-wl67). enabled is whether aria records what it plays; the history
+// is local and never leaves the machine. On by default.
+export interface HistorySettings {
+  enabled: boolean;
 }
 
 // EQSettings mirrors internal/settings.EQSettings (aria.fm-q47y).
