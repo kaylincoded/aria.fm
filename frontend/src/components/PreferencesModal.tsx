@@ -639,7 +639,7 @@ function GeneralTab({
         <div className="flex flex-col">
           <span className="text-sm text-foreground/90">Hotkey hints</span>
           <span className="text-xs text-muted-foreground/70">
-            The key caps next to Library, Search, Queue and in the command
+            The key caps next to Library and Search, and in the command
             palette.
           </span>
         </div>

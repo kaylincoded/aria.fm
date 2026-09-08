@@ -910,8 +910,6 @@ function AppContent({
           primary={nav.primary}
           onNavigate={nav.reset}
           onOpenPalette={() => setCommandOpen(true)}
-          onToggleQueue={() => setQueueOpen((v) => !v)}
-          queueOpen={queueOpen}
           signedIn={signedIn}
           sessionState={session?.state ?? "idle"}
           cacheStats={cacheStats}
@@ -952,11 +950,6 @@ function AppContent({
                   setCommandOpen(true);
                   setNavOpen(false);
                 }}
-                onToggleQueue={() => {
-                  setQueueOpen((v) => !v);
-                  setNavOpen(false);
-                }}
-                queueOpen={queueOpen}
                 signedIn={signedIn}
                 sessionState={session?.state ?? "idle"}
                 cacheStats={cacheStats}

@@ -1,6 +1,5 @@
 import {
   Library,
-  ListMusic,
   LogIn,
   LogOut,
   Search,
@@ -21,8 +20,6 @@ interface Props {
   // page is its deep room, reached via "See all results". The row still
   // highlights while that page is the active primary.
   onOpenPalette: () => void;
-  onToggleQueue: () => void;
-  queueOpen: boolean;
   signedIn: boolean;
   sessionState: SessionLifecycle;
   cacheStats: CacheStats | null;
@@ -52,8 +49,6 @@ export function Sidebar({
   primary,
   onNavigate,
   onOpenPalette,
-  onToggleQueue,
-  queueOpen,
   signedIn,
   sessionState,
   cacheStats,
@@ -197,16 +192,6 @@ export function Sidebar({
           // The caps name the same action the click performs — the row IS
           // the palette now, so the hint reads as a shortcut, not a tip.
           trailing={<KeyCaps keys={["mod", "K"]} />}
-        />
-        <NavButton
-          icon={<ListMusic size={16} />}
-          label="Queue"
-          labelCls={labelCls}
-          capsCls={capsCls}
-          active={queueOpen}
-          disabled={!signedIn}
-          onClick={onToggleQueue}
-          trailing={<KeyCaps keys={["mod", "."]} />}
         />
       </nav>
 
