@@ -213,6 +213,25 @@ export function CommandPalette({
     }
   }, [open]);
 
+  // Take the caret back when the window is focused again. Switching
+  // workspaces (or to another app) blurs the input, and Chromium doesn't
+  // restore focus to it on return — so the palette looks focused, sitting
+  // there with a caret drawn, while the keyboard is talking to the document:
+  // Ctrl+A then selects the whole page instead of the query, highlighting the
+  // interface behind the modal (aria.fm-6ze).
+  useEffect(() => {
+    if (!open) return;
+    const refocus = () => {
+      // Only when nothing else in the palette has deliberately taken focus
+      // (a row menu, the clear button) — stealing it back would fight them.
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== inputRef.current) return;
+      inputRef.current?.focus();
+    };
+    window.addEventListener("focus", refocus);
+    return () => window.removeEventListener("focus", refocus);
+  }, [open]);
+
   // Re-render when a library cache lands so the pinned group appears/widens
   // without a keystroke.
   const [libTick, setLibTick] = useState(0);
