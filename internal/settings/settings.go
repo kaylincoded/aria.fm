@@ -41,10 +41,24 @@ const DefaultVolumePercent = 100
 // Playback, Account, ...) get added as sibling structs; the JSON tag
 // becomes a stable section namespace.
 type Settings struct {
-	Cache  CacheSettings  `json:"cache"`
-	Audio  AudioSettings  `json:"audio"`
-	Update UpdateSettings `json:"update"`
-	UI     UISettings     `json:"ui"`
+	Cache    CacheSettings    `json:"cache"`
+	Audio    AudioSettings    `json:"audio"`
+	Update   UpdateSettings   `json:"update"`
+	UI       UISettings       `json:"ui"`
+	Playback PlaybackSettings `json:"playback"`
+}
+
+// PlaybackSettings holds how playback behaves, as opposed to how it sounds
+// (that is AudioSettings).
+//
+//   - Autoplay: what happens when an album, playlist or queue runs out.
+//     "off" stops there; "on" keeps playing similar tracks. Empty means
+//     follow the Spotify account's own autoplay setting, which is what
+//     aria.fm did before this was configurable — so settings.json files
+//     predating the field need no migration and nobody's playback changes
+//     under them on upgrade (aria.fm-bq4w).
+type PlaybackSettings struct {
+	Autoplay string `json:"autoplay"`
 }
 
 // UISettings holds interface preferences.

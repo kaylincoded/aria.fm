@@ -50,6 +50,7 @@ type raw struct {
 	startWithToken        func(name string, accessToken string, cacheDir string, audioCacheLimitBytes uint64) int32
 	stop                  func() int32
 	setVolume             func(volume uint16) int32
+	setAutoplay           func(mode int32) int32
 	pause                 func() int32
 	play                  func() int32
 	next                  func() int32
@@ -80,6 +81,10 @@ func bind(handle uintptr) *raw {
 	// newer aria still loads against an older pinned cdylib — the symbol just
 	// stays nil and GetAutoplayContext reports it unsupported.
 	optionalBind(&r.getAutoplayContext, handle, "lrs_get_autoplay_context")
+	// Optional: present only in librespot-ffi >= 0.1.6. Absent on an older
+	// pinned cdylib, where SetAutoplay reports it unsupported and the
+	// account's own autoplay setting stands.
+	optionalBind(&r.setAutoplay, handle, "lrs_set_autoplay")
 	return r
 }
 

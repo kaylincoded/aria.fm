@@ -21,6 +21,7 @@ import type {
 import type {
   CacheStats,
   EQPreset,
+  AutoplayMode,
   HotkeyHintMode,
   SessionStatePayload,
   Settings,
@@ -58,6 +59,13 @@ export async function ApplyUpdate(downloadUrl: string): Promise<void> {
 
 export async function SetHotkeyHints(mode: HotkeyHintMode): Promise<void> {
   return rpc<void>("SetHotkeyHints", [mode]);
+}
+
+// Whether Spotify keeps playing similar tracks once a context runs out.
+// Restarts the librespot session to apply, which resumes where it was
+// (aria.fm-bq4w).
+export async function SetAutoplay(mode: AutoplayMode): Promise<void> {
+  return rpc<void>("SetAutoplay", [mode]);
 }
 
 export async function SetAutoCheckUpdates(on: boolean): Promise<void> {

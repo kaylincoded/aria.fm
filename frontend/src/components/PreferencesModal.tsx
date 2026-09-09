@@ -976,8 +976,47 @@ function PlaybackTab({
   const bandLabel = (f: number) =>
     f >= 1000 ? `${f / 1000}k` : `${Math.round(f)}`;
 
+  // "" (follow the account) reads as on, because that is what the account
+  // does for all but a handful of people — and the toggle has to say what
+  // will happen, not what is stored.
+  const autoplay = (settings?.playback?.autoplay ?? "") !== "off";
+
+  const toggleAutoplay = async () => {
+    if (!settings) return;
+    const next = autoplay ? "off" : "on";
+    onChanged({ ...settings, playback: { autoplay: next } });
+    try {
+      await backend.SetAutoplay(next);
+    } catch (e) {
+      onChanged({ ...settings, playback: settings.playback });
+      toast.push(formatError(e, "Couldn't save setting"));
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col">
+          <span className="text-sm text-foreground/90">
+            Autoplay similar songs
+          </span>
+          <span className="text-xs text-muted-foreground/70">
+            When an album, playlist or queue runs out, Spotify keeps going
+            with tracks it picks. Off stops at the end. Reconnects playback to
+            apply.
+          </span>
+        </div>
+        <div className="mt-0.5">
+          <Toggle
+            checked={autoplay}
+            onChange={toggleAutoplay}
+            label="Autoplay similar songs"
+          />
+        </div>
+      </div>
+
+      <hr className="border-border" />
+
       <div className="flex items-start justify-between gap-4">
         <div className="flex flex-col">
           <span className="text-sm text-foreground/90">Equalizer</span>

@@ -770,6 +770,50 @@ func (a *App) SetAutoCheckUpdates(on bool) error {
 	})
 }
 
+// SetAutoplay persists whether Spotify keeps playing similar tracks once a
+// context runs out — "" to follow the account, "off", or "on"
+// (Preferences ▸ Playback, aria.fm-bq4w).
+//
+// librespot fixes the setting into its Session at build time, so this
+// restarts the session to apply it. That is the same restart the audio-cache
+// cap uses, and it resumes where playback was.
+func (a *App) SetAutoplay(mode string) error {
+	switch mode {
+	case "", "off", "on":
+	default:
+		return fmt.Errorf("app: invalid autoplay mode %q", mode)
+	}
+	if err := a.settings.Update(func(s *settings.Settings) {
+		s.Playback.Autoplay = mode
+	}); err != nil {
+		return err
+	}
+	a.applyAutoplay(mode)
+	a.requestSessionRestart(false)
+	return nil
+}
+
+// applyAutoplay hands the preference to librespot. Called before a session
+// starts (the value is read when the Session is built) and again on change,
+// where it lands for the restart that follows.
+func (a *App) applyAutoplay(mode string) {
+	if a.librespot == nil {
+		return
+	}
+	m := librespot.AutoplayAccount
+	switch mode {
+	case "off":
+		m = librespot.AutoplayOff
+	case "on":
+		m = librespot.AutoplayOn
+	}
+	if err := a.librespot.SetAutoplay(m); err != nil {
+		// An older pinned cdylib has no such export; the account's own
+		// setting stands and there is nothing the user can do about it here.
+		log.Printf("aria: autoplay preference not applied: %v", err)
+	}
+}
+
 // SetHotkeyHints persists when the hotkey hint caps render — "always",
 // "hold" (while Ctrl/⌘ is held), or "never" (Preferences ▸ General).
 func (a *App) SetHotkeyHints(mode string) error {
@@ -966,6 +1010,11 @@ func (a *App) startSessionAsync() {
 		a.accountVerified = true
 		a.mu.Unlock()
 	}
+
+	// Seed the autoplay preference before connecting: librespot reads it
+	// when it builds the Session, so setting it afterwards would not take
+	// until the session after this one (aria.fm-bq4w).
+	a.applyAutoplay(a.settings.Get().Playback.Autoplay)
 
 	if err := a.librespot.StartWithToken(connectDeviceName(), token, a.cacheRoot, a.audioCacheLimit()); err != nil {
 		log.Printf("aria: startSession: %v", err)
@@ -2446,6 +2495,93 @@ func (a *App) replayAfterNext() replayDecision {
 	return replayNow
 }
 
+// autoplayWanted reports whether a finished context should carry on with
+// Spotify's own picks. Empty means the account decides, which for all but a
+// handful of people means yes — so only an explicit "off" stops.
+func (a *App) autoplayWanted() bool {
+	return a.settings.Get().Playback.Autoplay != "off"
+}
+
+// continueWithAutoplay picks up where a track list ran out, playing the
+// tracks Spotify had already lined up behind it.
+//
+// It plays that queue rather than resolving a fresh station, because the
+// queue is what the user was looking at: the panel had 19 rows in it, and a
+// new resolve returns a different 19 in a different order. What plays after
+// Next has to be what the panel said was next.
+//
+// The station is opened afterwards only to keep the music going once that
+// list drains, excluding what already played so it never repeats — the same
+// shape PlayStation uses for a displayed snapshot.
+func (a *App) continueWithAutoplay() {
+	a.mu.RLock()
+	seed := a.stoppedURI
+	if a.lastState != nil && a.lastState.Context != nil && a.lastState.Context.URI != "" {
+		seed = a.lastState.Context.URI
+	}
+	a.mu.RUnlock()
+
+	// Read Spotify's own queue directly: App.GetQueue merges parked adds and
+	// honours retirement, neither of which belongs in a decision about what
+	// to play next.
+	var play []string
+	if q, err := a.api.GetQueue(a.ctx); err == nil && q != nil {
+		for _, t := range q.Queue {
+			play = append(play, t.URI)
+		}
+	}
+	if len(play) > radioInitialBatch {
+		play = play[:radioInitialBatch]
+	}
+
+	// Nothing was lined up — no autoplay preview to inherit — so resolve a
+	// station from the context that just ended and start there instead.
+	if len(play) == 0 {
+		if seed == "" {
+			a.endList()
+			return
+		}
+		station, err := radio.Open(a.radioBackend(), seed)
+		if err != nil {
+			log.Printf("autoplay: no station for %s: %v", seed, err)
+			a.endList()
+			return
+		}
+		first, err := station.Take(radioInitialBatch)
+		if err != nil || len(first) == 0 {
+			log.Printf("autoplay: station for %s yielded nothing: %v", seed, err)
+			a.endList()
+			return
+		}
+		play = first
+	}
+
+	id := a.waitForDevice(2 * time.Second)
+	if id == "" {
+		a.endList()
+		return
+	}
+	if err := a.playWithRetry(webapi.PlayOptions{URIs: play, DeviceID: id}); err != nil {
+		log.Printf("autoplay: %v", err)
+		a.endList()
+		return
+	}
+	log.Printf("autoplay: continuing with %d tracks Spotify had queued (seed %s)", len(play), seed)
+
+	// Deliberately NOT registering a station here.
+	//
+	// A registered station keeps the queue topped up by pushing tracks into
+	// Spotify's USER queue (see maybeExtendRadio), and those outrank context
+	// tracks and survive a context change — there is no clear-queue endpoint.
+	// The leftovers then hijack whatever the user plays next: start a
+	// 199-track album afterwards and its own tracks sit behind them
+	// (aria.fm-bq4w).
+	//
+	// Nothing is lost by leaving it off. When this batch runs out the list
+	// ends the same way it just did, and autoplay continues again from there
+	// — the same path, one batch at a time, injecting nothing.
+}
+
 // endList is what happens when nothing follows: the bar goes to its idle
 // strip, the queue retires, and the panel closes itself.
 func (a *App) endList() {
@@ -3182,7 +3318,17 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 			a.audio.Drain()
 		}
 		a.setPlayerStopped(true)
-		if a.listRanOut() {
+		if a.listRanOut() && a.autoplayWanted() {
+			// Spotify continues a finished context with picks of its own,
+			// but only when the context ends on its own — an explicit Next
+			// off the end just stops. That difference is invisible to the
+			// user and indefensible: the same gesture should reach the same
+			// place. Freeze the bar while the station resolves so it holds
+			// the last track instead of flashing idle in between
+			// (aria.fm-bq4w).
+			a.freezePlayback()
+			go a.continueWithAutoplay()
+		} else if a.listRanOut() {
 			a.mu.Lock()
 			a.listEnded = true
 			a.mu.Unlock()

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"aria.fm/internal/settings"
 	"aria.fm/pkg/types"
 )
 
@@ -285,6 +286,33 @@ func TestListEndedSurvivesAnotherStop(t *testing.T) {
 	a.setPlayerStopped(true) // a second stop must not clear the latch
 	if !a.listEnded {
 		t.Fatal("still over; only a load clears this")
+	}
+}
+
+// An explicit Next off the end of a list has to reach the same place as the
+// list ending on its own: autoplay carries on when it's on, silence when it
+// isn't (aria.fm-bq4w).
+
+func TestAutoplayWantedFollowsTheSetting(t *testing.T) {
+	for _, tc := range []struct {
+		mode string
+		want bool
+	}{
+		{"", true}, // account decides, which is yes for almost everyone
+		{"on", true},
+		{"off", false},
+	} {
+		st, err := settings.NewStore(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Update(func(s *settings.Settings) { s.Playback.Autoplay = tc.mode }); err != nil {
+			t.Fatal(err)
+		}
+		a := &App{settings: st}
+		if got := a.autoplayWanted(); got != tc.want {
+			t.Fatalf("autoplay %q: want %v, got %v", tc.mode, tc.want, got)
+		}
 	}
 }
 

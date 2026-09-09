@@ -34,6 +34,24 @@ var ErrNoStation = errors.New("librespot: no autoplay station for seed")
 // degrade gracefully (hide the radio action) rather than fail.
 var ErrAutoplayUnsupported = errors.New("librespot: autoplay not supported by this librespot-ffi build")
 
+// ErrSetAutoplayUnsupported signals that the loaded cdylib predates the
+// lrs_set_autoplay export (librespot-ffi < 0.1.6). The account's own autoplay
+// setting stands and the preference can't be enforced.
+var ErrSetAutoplayUnsupported = errors.New("librespot: setting autoplay not supported by this librespot-ffi build")
+
+// AutoplayMode is what happens when a context runs out.
+type AutoplayMode int32
+
+const (
+	// AutoplayAccount defers to the account's own setting — what librespot
+	// did before this was configurable.
+	AutoplayAccount AutoplayMode = -1
+	// AutoplayOff stops when the album, playlist or queue ends.
+	AutoplayOff AutoplayMode = 0
+	// AutoplayOn keeps playing similar tracks.
+	AutoplayOn AutoplayMode = 1
+)
+
 // EventHandler is the Go-side receiver for Rust events. Type indicates
 // which kind (see EventInitialized, EventCredentialsReceived, ...), and
 // Payload is JSON whose shape depends on Type.
@@ -249,6 +267,26 @@ func (s *Session) GetAutoplayContext(seedURI string) ([]byte, error) {
 //
 // Returns ErrSessionNotReady when no librespot session is running —
 // caller should fall back to the Web API path in that case.
+// SetAutoplay decides whether Spotify keeps playing similar tracks once a
+// context runs out (aria.fm-bq4w).
+//
+// Applies from the NEXT session: librespot fixes the setting into the Session
+// when it is built, so a change while one is running takes a restart. Safe to
+// call before the session starts, which is the normal path — the host seeds
+// the preference and then connects.
+//
+// Returns ErrSetAutoplayUnsupported against a cdylib older than 0.1.6, where
+// the account's own setting stands.
+func (s *Session) SetAutoplay(mode AutoplayMode) error {
+	if s.r.setAutoplay == nil {
+		return ErrSetAutoplayUnsupported
+	}
+	if code := s.r.setAutoplay(int32(mode)); code != ffiOK {
+		return fmt.Errorf("librespot.SetAutoplay(%d): %s", mode, ffiErrorString(code))
+	}
+	return nil
+}
+
 func (s *Session) SetVolume(percent int) error {
 	switch {
 	case percent < 0:

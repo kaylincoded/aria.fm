@@ -105,6 +105,18 @@ export interface Settings {
   audio?: AudioSettings;
   update: UpdateSettings;
   ui?: UISettings;
+  playback?: PlaybackSettings;
+}
+
+// PlaybackSettings mirrors internal/settings.PlaybackSettings — how playback
+// behaves, as opposed to how it sounds (aria.fm-bq4w).
+//   autoplay: "off" stops when the album, playlist or queue ends; "on" keeps
+//     playing similar tracks; absent follows the Spotify account's own
+//     setting, which is what aria.fm did before this was configurable.
+export type AutoplayMode = "" | "off" | "on";
+
+export interface PlaybackSettings {
+  autoplay?: AutoplayMode;
 }
 
 // EQSettings mirrors internal/settings.EQSettings (aria.fm-q47y).
