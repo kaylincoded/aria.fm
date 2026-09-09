@@ -202,6 +202,19 @@ type App struct {
 	// resume produces "Player::seek called from invalid state: Stopped" and
 	// no audio. Guarded by mu.
 	playerStopped bool
+	// advanceAt is when playback was last asked to move to another track —
+	// a Next, or a track playing itself out. A stop that lands right after
+	// one of those is a list running out; a stop with no advance behind it is
+	// the silent-stop shape (aria.fm-2ve), which freezes instead. Guarded by
+	// mu.
+	advanceAt time.Time
+	// listEnded latches once a track list runs out. The cloud keeps reporting
+	// the finished track as PLAYING for a poll or two afterwards, and each of
+	// those emits put the bar and the pink row straight back with the
+	// progress ticker running (aria.fm-bq4w). Nothing here is playing until
+	// something is actually loaded again, so while this is set the cloud's
+	// account of it is ignored. Guarded by mu.
+	listEnded bool
 	// stoppedURI is the track that was loaded when the local player stopped.
 	// The cloud answers an exhausted list by resetting its cursor to the
 	// FIRST track of that list, paused at 0 — a different URI, and not
@@ -213,12 +226,22 @@ type App struct {
 	// just listened through. Once retired, aria reports no queue at all until
 	// something plays again or a new add arrives. Guarded by mu.
 	queueRetired bool
-	// queueSettleUntil suppresses empty queue emits while playback is being
-	// switched. Between "play from here" and Spotify reporting the new
-	// context, its queue endpoint answers with nothing, and publishing that
-	// blanked the panel for a beat before everything flashed back in.
+	// userQueued counts, by URI, the tracks this app put in the queue on
+	// purpose. Spotify's queue endpoint can't tell a hand-queued track from
+	// the next track of the album you started, so aria.fm remembers its own
+	// adds and reports only those. Cleared whenever a new context supersedes
+	// the queue. Guarded by mu.
+	userQueued map[string]int
+	// queueSettleUntil / queueSettleTarget suppress the transient blank
+	// between "play from here" and Spotify reporting the new context: for a
+	// beat its queue endpoint answers with nothing, and publishing that
+	// blanked the panel before everything flashed back in. The target is what
+	// makes this a window rather than a gag — once the cloud is playing the
+	// track we switched to, its answer is the truth however empty it is,
+	// which is exactly the case when the row played was the queue's last.
 	// Guarded by mu.
-	queueSettleUntil time.Time
+	queueSettleUntil  time.Time
+	queueSettleTarget string
 
 	// Active radio station, non-nil while a "Start radio" session is
 	// playing. pollPlayback tops up the Spotify queue from it as the queue
@@ -1242,6 +1265,7 @@ func (a *App) Resume() error {
 	}
 
 	if a.localActive() && a.librespot != nil {
+		log.Printf("play: local spirc resume issued by %s", callerName(2))
 		if err := a.librespot.Play(); err == nil {
 			return nil
 		} else if !errors.Is(err, librespot.ErrSessionNotReady) {
@@ -1264,6 +1288,7 @@ func (a *App) Resume() error {
 // context URI shape is "spotify:user:<id>:collection".
 func (a *App) PlayFromLibrary(trackURI string) error {
 	defer a.reconcilePlayback()
+	log.Printf("PlayFromLibrary: %s", trackURI)
 	uid, err := a.getSpotifyUserID()
 	if err != nil {
 		return err
@@ -1417,8 +1442,12 @@ func (a *App) cacheUserProfile(user *webapi.CurrentUser) {
 //   - Both empty: resume the current context.
 func (a *App) Play(req types.PlayRequest) error {
 	defer a.reconcilePlayback()
-	// Any explicit playback supersedes an active radio station.
+	log.Printf("Play: context=%q uris=%d offset=%q position=%d",
+		req.ContextURI, len(req.URIs), req.OffsetURI, req.PositionMs)
+	// Any explicit playback supersedes an active radio station — and the
+	// hand-queued tracks that belonged to the playback being replaced.
 	a.clearRadio()
+	a.clearUserQueued()
 	id := a.waitForDevice(2 * time.Second)
 	if id == "" {
 		return webapi.ErrNoActiveDevice
@@ -1610,6 +1639,7 @@ func firstImage(imgs []types.Image) string {
 func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 	defer a.reconcilePlayback()
 	a.clearRadio()
+	a.clearUserQueued()
 	if a.librespot == nil {
 		return librespot.ErrAutoplayUnsupported
 	}
@@ -1859,6 +1889,7 @@ func (a *App) reconcilePlayback() {
 // device; Web API fallback otherwise.
 func (a *App) Next() error {
 	defer a.reconcilePlayback()
+	a.noteAdvance()
 	if a.localActive() && a.librespot != nil {
 		if err := a.librespot.Next(); err == nil {
 			return nil
@@ -1869,7 +1900,7 @@ func (a *App) Next() error {
 	// The snapshot must predate the call — skipWithRecovery decides
 	// whether a 404d skip landed by whether the item moved off it. Same
 	// item afterwards means the skip was dropped, so replay it.
-	return skipWithRecovery(a.ctx, a.api, a.deviceID(), a.currentItemURI(), replayNow, a.awaitAriaDevice, a.api.Next)
+	return skipWithRecovery(a.ctx, a.api, a.deviceID(), a.currentItemURI(), a.replayAfterNext, a.awaitAriaDevice, a.api.Next)
 }
 
 // Previous skips back. If the track has been playing for more than a few
@@ -1887,7 +1918,7 @@ func (a *App) Previous() error {
 	// Previous may restart the current track rather than move off it, so
 	// the same item afterwards is ambiguous — and a replay against a
 	// just-restarted track would go back a track. Never replay on it.
-	return skipWithRecovery(a.ctx, a.api, a.deviceID(), a.currentItemURI(), replayUnsure, a.awaitAriaDevice, a.api.Previous)
+	return skipWithRecovery(a.ctx, a.api, a.deviceID(), a.currentItemURI(), func() replayDecision { return replayUnsure }, a.awaitAriaDevice, a.api.Previous)
 }
 
 // SetRepeat sets the repeat mode. state is "track", "context", or "off".
@@ -2276,13 +2307,13 @@ func (a *App) GetQueue() (*types.Queue, error) {
 	// A finished list is not a queue, whatever Spotify still says about it.
 	// Parked adds made since then are, so they still come through.
 	if retired {
-		return a.withPending(nil), nil
+		return a.withCounts(a.withPending(nil)), nil
 	}
 	q, err := a.api.GetQueue(a.ctx)
 	if err != nil {
 		return nil, err
 	}
-	return a.withPending(q), nil
+	return a.withCounts(a.withPending(q)), nil
 }
 
 // withPending appends the parked queue to a Spotify snapshot, synthesising
@@ -2301,30 +2332,14 @@ func (a *App) withPending(q *types.Queue) *types.Queue {
 	return q
 }
 
-// AddToQueue appends a track URI to Aria's queue. URI shape:
-// "spotify:track:<id>" or "spotify:episode:<id>".
-//
-// With no live session the add can't go to Spotify — it would be accepted and
-// discarded — so it is parked locally until one exists (aria.fm-bq4w).
-func (a *App) AddToQueue(uri string) error {
-	a.mu.RLock()
-	live := a.cloudActive
-	a.mu.RUnlock()
-	if live {
-		if err := a.api.AddToQueue(a.ctx, uri, a.deviceID()); err != nil {
-			return err
-		}
-		a.mu.Lock()
-		a.queueRetired = false
-		a.mu.Unlock()
-		// Nothing else would tell the UI. queue:state is emitted on a track
-		// change, and the panel reads once when it opens — so an add made
-		// with the panel already open left it reporting "Queue is empty"
-		// over a queue that had just grown.
-		a.refreshQueueSoon()
+// withCounts stamps the "beyond what you started" total onto a snapshot
+// before it leaves the app.
+func (a *App) withCounts(q *types.Queue) *types.Queue {
+	if q == nil {
 		return nil
 	}
-	return a.parkQueueAdd(uri)
+	q.Queued = a.countQueued(q)
+	return q
 }
 
 // refreshQueueSoon re-reads the queue twice, shortly after a write. Spotify's
@@ -2333,7 +2348,9 @@ func (a *App) AddToQueue(uri string) error {
 // case and the second covers the slow one. Both are cheap and idempotent.
 func (a *App) refreshQueueSoon() {
 	go func() {
-		for _, d := range []time.Duration{250 * time.Millisecond, 1200 * time.Millisecond} {
+		// The last read lands past any settle window, so a queue that is
+		// legitimately empty — you played its final row — still gets told.
+		for _, d := range []time.Duration{250 * time.Millisecond, 1200 * time.Millisecond, 2 * time.Second} {
 			select {
 			case <-a.ctx.Done():
 				return
@@ -2344,37 +2361,138 @@ func (a *App) refreshQueueSoon() {
 	}()
 }
 
-// parkQueueAdd holds a URI until a playback session exists. The track's
-// metadata is fetched now so the panel shows a real row instead of a URI, and
-// queue:state goes out immediately: an add has to be visible the moment it
-// happens, or it reads as the silent drop this replaces.
-func (a *App) parkQueueAdd(uri string) error {
-	id := strings.TrimPrefix(uri, "spotify:track:")
-	if id == "" || strings.ContainsRune(id, ':') {
-		// Episodes have no metadata path here and no page to queue from
-		// yet; say so rather than parking something the panel can't draw.
-		return fmt.Errorf("app: can't queue %q with nothing playing — start a track first", uri)
+// noteUserQueuedLocked records a deliberate add. Caller holds mu.
+func (a *App) noteUserQueuedLocked(uri string) {
+	if a.userQueued == nil {
+		a.userQueued = make(map[string]int)
 	}
-	t, err := a.api.GetTrack(a.ctx, id)
-	if err != nil {
-		return err
-	}
+	a.userQueued[uri]++
+}
+
+// clearUserQueued forgets the hand-queued tracks, for when a new context
+// replaces the playback they were queued onto.
+func (a *App) clearUserQueued() {
 	a.mu.Lock()
-	a.pendingQueue = append(a.pendingQueue, *t)
-	n := len(a.pendingQueue)
-	a.queueRetired = false
+	a.userQueued = nil
 	a.mu.Unlock()
-	log.Printf("AddToQueue: nothing playing — parked %q (%d waiting)", t.Name, n)
-	a.refreshQueue()
-	return nil
+}
+
+// countQueued reports how many upcoming tracks the user queued by hand.
+//
+// Autoplay picks are deliberately NOT counted, however many of them Spotify
+// lines up: the badge answers "what did I put there", and a number that
+// climbs on its own is chrome the user can't act on. Whether autoplay runs at
+// all is a setting now (aria.fm-bq4w).
+func (a *App) countQueued(q *types.Queue) int {
+	return a.countUserQueued(q)
+}
+
+// countUserQueued reports how many entries of q were queued by hand, and
+// prunes the record to what is still there — a hand-queued track that has
+// played is no longer waiting, and the queue is the only thing that can tell
+// us it went.
+func (a *App) countUserQueued(q *types.Queue) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.userQueued) == 0 || q == nil {
+		return 0
+	}
+	remaining := make(map[string]int, len(a.userQueued))
+	for uri, n := range a.userQueued {
+		remaining[uri] = n
+	}
+	still := make(map[string]int, len(a.userQueued))
+	count := 0
+	for _, t := range q.Queue {
+		if remaining[t.URI] > 0 {
+			remaining[t.URI]--
+			still[t.URI]++
+			count++
+		}
+	}
+	a.userQueued = still
+	return count
 }
 
 // queueSettling reports whether a playback switch is still in flight, during
 // which an empty queue from Spotify means "not yet", not "nothing".
-func (a *App) queueSettling() bool {
+func (a *App) queueSettling(q *types.Queue) bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return time.Now().Before(a.queueSettleUntil)
+	if !time.Now().Before(a.queueSettleUntil) {
+		return false
+	}
+	// The switch landed: whatever the queue says now is real.
+	if q != nil && q.CurrentlyPlaying != nil &&
+		q.CurrentlyPlaying.URI == a.queueSettleTarget {
+		return false
+	}
+	return true
+}
+
+// replayAfterNext answers what an unmoved item means once a 404'd Next has
+// been recovered. Normally it means the skip was dropped and re-issuing it is
+// right. But a Next off the END of a list also leaves the item where it was —
+// there was nothing to move to — and replaying there restarts the track that
+// just finished. The local player having stopped in the meantime is what
+// tells the two apart (aria.fm-bq4w).
+func (a *App) replayAfterNext() replayDecision {
+	a.mu.RLock()
+	stopped := a.playerStopped
+	a.mu.RUnlock()
+	if stopped {
+		return replayUnsure
+	}
+	return replayNow
+}
+
+// endList is what happens when nothing follows: the bar goes to its idle
+// strip, the queue retires, and the panel closes itself.
+func (a *App) endList() {
+	a.mu.Lock()
+	a.listEnded = true
+	a.queueRetired = true
+	a.userQueued = nil
+	a.mu.Unlock()
+	a.blankPlayback()
+	a.refreshQueue()
+}
+
+// noteAdvance marks playback as having been asked to move on.
+func (a *App) noteAdvance() {
+	a.mu.Lock()
+	a.advanceAt = time.Now()
+	a.mu.Unlock()
+}
+
+// listRanOut reports whether a stop arrived on the heels of an advance —
+// a Next, or a track ending — which is what running off the end of a track
+// list looks like. Everything else is the silent stop of aria.fm-2ve, where
+// the snapshot is worth keeping and restarting.
+func (a *App) listRanOut() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return !a.advanceAt.IsZero() && time.Since(a.advanceAt) < 5*time.Second
+}
+
+// contextForQueueRow returns the context a queue row can be played inside —
+// the album or playlist already playing — or "" when the row is something the
+// user queued by hand, which belongs to no context.
+func (a *App) contextForQueueRow(uri string) string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.userQueued[uri] > 0 {
+		return ""
+	}
+	for _, t := range a.pendingQueue {
+		if t.URI == uri {
+			return ""
+		}
+	}
+	if a.lastState == nil || a.lastState.Context == nil {
+		return ""
+	}
+	return a.lastState.Context.URI
 }
 
 // setPlayerStopped records whether the local player is stopped (nothing
@@ -2388,8 +2506,10 @@ func (a *App) setPlayerStopped(v bool) {
 		}
 	} else {
 		a.stoppedURI = ""
-		// Something is loaded again, so a queue can exist again.
+		// Something is loaded again, so a queue can exist again — and the
+		// cloud is worth listening to again.
 		a.queueRetired = false
+		a.listEnded = false
 	}
 	a.mu.Unlock()
 }
@@ -2441,6 +2561,7 @@ func queueExhausted(stopped bool, stoppedURI string, ps *types.PlaybackState) bo
 // queue from that point on. Items ahead of the clicked one are dropped, which
 // is what "start here" means when you point at a row.
 func (a *App) PlayQueueAt(uri string) error {
+	log.Printf("PlayQueueAt: %s", uri)
 	q, err := a.GetQueue()
 	if err != nil {
 		return err
@@ -2471,12 +2592,24 @@ func (a *App) PlayQueueAt(uri string) error {
 		uris = append(uris, t.URI)
 	}
 
+	// A row that belongs to what's already playing — the rest of an album,
+	// a playlist — is played AS that context, offset to this track. Playing
+	// it as a bare uri list would cut the context off at whatever the queue
+	// endpoint happened to show (20 rows of a 199-track album), and the
+	// album would end there (aria.fm-bq4w).
+	//
+	// Hand-queued and parked adds are not in any context, so they keep the
+	// list form. So does a failed context play: Spotify rejects an offset it
+	// can't find in the context, and the list still works.
+	contextURI := a.contextForQueueRow(uri)
+
 	// Everything parked is either in this list or ahead of it, so nothing
 	// stays parked either way — the queue the user pointed at IS the
 	// playback now.
 	a.mu.Lock()
 	a.pendingQueue = nil
 	a.queueRetired = false
+	a.userQueued = nil // this list IS the playback now, not a queue on top of it
 	a.mu.Unlock()
 
 	// Hold the panel on its current snapshot until Spotify catches up: for a
@@ -2484,8 +2617,17 @@ func (a *App) PlayQueueAt(uri string) error {
 	// blanks Now playing and Next up before both flash back.
 	a.mu.Lock()
 	a.queueSettleUntil = time.Now().Add(3 * time.Second)
+	a.queueSettleTarget = uri
 	a.mu.Unlock()
 
+	if contextURI != "" {
+		err := a.Play(types.PlayRequest{ContextURI: contextURI, OffsetURI: uri})
+		if err == nil {
+			a.refreshQueueSoon()
+			return nil
+		}
+		log.Printf("PlayQueueAt: context play failed (%v) — falling back to the queue list", err)
+	}
 	if err := a.Play(types.PlayRequest{URIs: uris}); err != nil {
 		return err
 	}
@@ -2625,6 +2767,19 @@ func (a *App) pollPlayback() {
 		}
 	}
 
+	// The list is over and nothing has been loaded since. The cloud goes on
+	// reporting the finished track — as playing, at first — so its account is
+	// ignored outright rather than compared track by track: a single-track
+	// list ends on the very URI it then names, which no comparison can catch
+	// (aria.fm-bq4w).
+	a.mu.RLock()
+	ended := a.listEnded
+	a.mu.RUnlock()
+	if ended {
+		a.blankPlayback()
+		return
+	}
+
 	// The list ran out. The cloud's cursor reset is not something to show or
 	// to resume — the session is over, so the bar goes to its idle strip and
 	// the user picks the next thing (aria.fm-bq4w).
@@ -2634,6 +2789,7 @@ func (a *App) pollPlayback() {
 	if exhausted {
 		a.mu.Lock()
 		a.queueRetired = true
+		a.userQueued = nil
 		a.mu.Unlock()
 		a.blankPlayback()
 		// Tell the panel too, or it sits on the snapshot it had when the
@@ -2762,12 +2918,12 @@ func (a *App) refreshQueue() {
 		// No device is the normal idle state, and it's exactly when parked
 		// adds are the only queue there is — emit those rather than leaving
 		// the panel on its last snapshot.
-		if pending := a.withPending(nil); pending != nil {
+		if pending := a.withCounts(a.withPending(nil)); pending != nil {
 			a.emitEvent("queue:state", pending)
 		}
 		return
 	}
-	if a.queueSettling() && (q == nil || len(q.Queue) == 0) {
+	if a.queueSettling(q) && (q == nil || len(q.Queue) == 0) {
 		return // mid-switch emptiness; the next read has the real answer
 	}
 	a.emitEvent("queue:state", q)
@@ -2895,12 +3051,36 @@ func (a *App) waitForDevice(timeout time.Duration) string {
 // live client and the /devices poll. Requires opts.DeviceID to be
 // non-empty — callers must wait for the cache via waitForDevice first.
 func (a *App) playWithRetry(opts webapi.PlayOptions) error {
+	// Every play the app issues goes through here, so this is the one place
+	// that can say who asked. Playback restarting on its own is a recurring
+	// shape (aria.fm-bq4w) and guessing the caller from a PUT in the log
+	// costs more than printing it does.
+	log.Printf("play: issued by %s (uris=%d context=%q position=%d)",
+		callerName(2), len(opts.URIs), opts.ContextURI, opts.PositionMs)
 	// We are about to load something, so the local player is no longer
 	// stopped. Clearing here rather than waiting for EventPlayerPlaying
 	// closes the window where a poll lands between the request and the
 	// event and reads the new track as an exhausted list (aria.fm-bq4w).
 	a.setPlayerStopped(false)
 	return playWithRecovery(a.ctx, a.api, opts, a.awaitAriaDevice)
+}
+
+// callerName names the function skip frames up the stack, trimmed to the
+// method name. Used only for log lines about who started playback.
+func callerName(skip int) string {
+	pc, _, line, ok := runtime.Caller(skip)
+	if !ok {
+		return "unknown"
+	}
+	fn := runtime.FuncForPC(pc)
+	if fn == nil {
+		return "unknown"
+	}
+	name := fn.Name()
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		name = name[i+1:]
+	}
+	return fmt.Sprintf("%s:%d", name, line)
 }
 
 func (a *App) deviceID() string {
@@ -3002,9 +3182,30 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 			a.audio.Drain()
 		}
 		a.setPlayerStopped(true)
-		a.freezePlayback()
+		if a.listRanOut() {
+			a.mu.Lock()
+			a.listEnded = true
+			a.mu.Unlock()
+			// Asked for the next track and got silence: that was the end of
+			// the list. Nothing is loaded and nothing follows, so the bar
+			// goes to its idle strip and the queue retires — keeping a
+			// paused-looking track here is the phantom this avoids
+			// (aria.fm-bq4w). A single-track list ends on the same URI the
+			// cloud then reports, so pollPlayback's URI comparison can't see
+			// this one; the advance is what tells us.
+			a.mu.Lock()
+			a.queueRetired = true
+			a.userQueued = nil
+			a.mu.Unlock()
+			a.blankPlayback()
+			a.refreshQueue()
+		} else {
+			a.freezePlayback()
+		}
 	case librespot.EventPlayerEndOfTrack:
 		name = "player:end-of-track"
+		// Whatever happens next — another track, or nothing — was asked for.
+		a.noteAdvance()
 	case librespot.EventPlayerUnavailable:
 		name = "player:unavailable"
 	case librespot.EventSessionDisconnected:

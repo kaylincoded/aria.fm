@@ -373,7 +373,8 @@ func TestSkipWithRecovery(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := &transportFake{errs: []error{deviceNotFound}}
 			await, _ := awaiter("id")
-			err := skipWithRecovery(context.Background(), c.probe, "id", c.before, c.sameItem, await, f.call)
+			err := skipWithRecovery(context.Background(), c.probe, "id", c.before,
+				func() replayDecision { return c.sameItem }, await, f.call)
 			if (err != nil) != c.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, c.wantErr)
 			}

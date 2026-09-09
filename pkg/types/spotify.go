@@ -150,6 +150,12 @@ type PlaybackContext struct {
 type Queue struct {
 	CurrentlyPlaying *Track  `json:"currently_playing"`
 	Queue            []Track `json:"queue"`
+	// Queued is how many of Queue the user put there by hand. Neither the
+	// rest of the album playing nor autoplay's picks count: the badge answers
+	// "what did I queue", and a number that climbs on its own is chrome
+	// nobody can act on. Whether autoplay runs at all is a setting
+	// (aria.fm-bq4w).
+	Queued int `json:"queued"`
 }
 
 // StationView is a snapshot of a radio station for the "Go to radio" browse

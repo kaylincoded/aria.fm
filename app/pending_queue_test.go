@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"aria.fm/pkg/types"
 )
@@ -150,5 +151,177 @@ func TestQueueExhaustedLeavesRealPlaybackAlone(t *testing.T) {
 	}
 	if queueExhausted(false, "spotify:track:last", same) {
 		t.Fatal("a running player is never exhausted")
+	}
+}
+
+// The badge counts hand-queued tracks, not "what plays next" — otherwise
+// pressing play on an album reads as 99+ queued (aria.fm-bq4w).
+
+func TestCountUserQueuedIgnoresContextTracks(t *testing.T) {
+	a := &App{userQueued: map[string]int{"spotify:track:mine": 1}}
+	q := &types.Queue{Queue: []types.Track{
+		{URI: "spotify:track:mine"},
+		{URI: "spotify:track:album2"},
+		{URI: "spotify:track:album3"},
+	}}
+	if got := a.countUserQueued(q); got != 1 {
+		t.Fatalf("want 1 hand-queued, got %d", got)
+	}
+}
+
+func TestCountUserQueuedForgetsWhatHasPlayed(t *testing.T) {
+	a := &App{userQueued: map[string]int{"spotify:track:mine": 1}}
+	// It played, so it's gone from the queue — and must not keep counting.
+	if got := a.countUserQueued(&types.Queue{Queue: []types.Track{{URI: "spotify:track:other"}}}); got != 0 {
+		t.Fatalf("want 0, got %d", got)
+	}
+	if len(a.userQueued) != 0 {
+		t.Fatalf("record should be pruned, still holds %v", a.userQueued)
+	}
+}
+
+func TestCountUserQueuedCountsDuplicatesOnce(t *testing.T) {
+	// Queued the same track twice: both are waiting, both count. A third
+	// copy that came from the context does not.
+	a := &App{userQueued: map[string]int{"spotify:track:x": 2}}
+	q := &types.Queue{Queue: []types.Track{
+		{URI: "spotify:track:x"}, {URI: "spotify:track:x"}, {URI: "spotify:track:x"},
+	}}
+	if got := a.countUserQueued(q); got != 2 {
+		t.Fatalf("want 2, got %d", got)
+	}
+}
+
+// The badge counts what the user queued by hand. Autoplay picks are not
+// counted however many Spotify lines up — the badge answers "what did I put
+// there", and whether autoplay runs at all is a setting (aria.fm-bq4w).
+
+func TestCountQueuedCountsOnlyHandQueued(t *testing.T) {
+	a := &App{userQueued: map[string]int{"spotify:track:mine": 1}}
+	q := &types.Queue{Queue: []types.Track{
+		{URI: "spotify:track:mine"},
+		{URI: "spotify:track:autoplay1"},
+		{URI: "spotify:track:autoplay2"},
+	}}
+	if got := a.countQueued(q); got != 1 {
+		t.Fatalf("want 1, got %d", got)
+	}
+}
+
+func TestCountQueuedIsZeroForAPurelyAutoplayQueue(t *testing.T) {
+	a := &App{}
+	q := &types.Queue{Queue: []types.Track{
+		{URI: "spotify:track:autoplay1"},
+		{URI: "spotify:track:autoplay2"},
+	}}
+	if got := a.countQueued(q); got != 0 {
+		t.Fatalf("nothing was queued by hand; got %d", got)
+	}
+}
+
+// Which kind of stop is this? A stop right after an advance — a Next, or a
+// track ending — is a list running out, and the bar should go idle. A stop
+// out of nowhere is the silent stop of aria.fm-2ve, where the snapshot is
+// worth keeping so play can restart it (aria.fm-bq4w).
+
+func TestListRanOutAfterAnAdvance(t *testing.T) {
+	a := &App{}
+	a.noteAdvance()
+	if !a.listRanOut() {
+		t.Fatal("stopped right after a Next — the list ran out")
+	}
+}
+
+func TestListRanOutIgnoresAStopOutOfNowhere(t *testing.T) {
+	a := &App{}
+	if a.listRanOut() {
+		t.Fatal("no advance ever happened — this is a silent stop, freeze it")
+	}
+	a.advanceAt = time.Now().Add(-30 * time.Second)
+	if a.listRanOut() {
+		t.Fatal("the advance was half a minute ago; unrelated to this stop")
+	}
+}
+
+// A Next that 404s gets recovered by re-issuing it when the item hasn't
+// moved — the skip was dropped. But a Next off the END of a list leaves the
+// item where it was too, and re-issuing there restarts the track that just
+// finished (aria.fm-bq4w).
+
+func TestReplayAfterNextReissuesADroppedSkip(t *testing.T) {
+	a := &App{}
+	if a.replayAfterNext() != replayNow {
+		t.Fatal("player still running: the skip was dropped, re-issue it")
+	}
+}
+
+func TestReplayAfterNextRefusesWhenThePlayerStopped(t *testing.T) {
+	a := &App{playerStopped: true}
+	if a.replayAfterNext() != replayUnsure {
+		t.Fatal("nothing came after the last track — replaying restarts it")
+	}
+}
+
+// Once a list is over, the cloud keeps calling the finished track playing for
+// a poll or two. Believing that put the bar, the pink row and a running
+// progress ticker straight back (aria.fm-bq4w).
+
+func TestListEndedClearsWhenSomethingLoadsAgain(t *testing.T) {
+	a := &App{listEnded: true, queueRetired: true, playerStopped: true}
+	a.setPlayerStopped(false) // what a playing / track-changed event does
+	if a.listEnded {
+		t.Fatal("something is loaded again — the cloud is worth hearing")
+	}
+	if a.queueRetired {
+		t.Fatal("a queue can exist again too")
+	}
+}
+
+func TestListEndedSurvivesAnotherStop(t *testing.T) {
+	a := &App{}
+	a.noteAdvance()
+	a.setPlayerStopped(true)
+	a.listEnded = true
+	a.setPlayerStopped(true) // a second stop must not clear the latch
+	if !a.listEnded {
+		t.Fatal("still over; only a load clears this")
+	}
+}
+
+// Clicking a queue row that belongs to what's already playing has to keep
+// that context, or the album ends at whatever the queue endpoint happened to
+// show — 20 rows of a 199-track record (aria.fm-bq4w).
+
+func TestContextForQueueRowKeepsTheAlbum(t *testing.T) {
+	a := &App{lastState: &types.PlaybackState{
+		Context: &types.PlaybackContext{Type: "album", URI: "spotify:album:a"},
+	}}
+	if got := a.contextForQueueRow("spotify:track:x"); got != "spotify:album:a" {
+		t.Fatalf("want the album context, got %q", got)
+	}
+}
+
+func TestContextForQueueRowRefusesForHandQueuedRows(t *testing.T) {
+	// A hand-queued track belongs to no context; offsetting an album to it
+	// would just be rejected.
+	a := &App{
+		userQueued: map[string]int{"spotify:track:mine": 1},
+		lastState: &types.PlaybackState{
+			Context: &types.PlaybackContext{Type: "album", URI: "spotify:album:a"},
+		},
+	}
+	if got := a.contextForQueueRow("spotify:track:mine"); got != "" {
+		t.Fatalf("hand-queued rows have no context, got %q", got)
+	}
+	a.pendingQueue = []types.Track{{URI: "spotify:track:parked"}}
+	if got := a.contextForQueueRow("spotify:track:parked"); got != "" {
+		t.Fatalf("parked rows have no context, got %q", got)
+	}
+}
+
+func TestContextForQueueRowWithNothingPlaying(t *testing.T) {
+	a := &App{}
+	if got := a.contextForQueueRow("spotify:track:x"); got != "" {
+		t.Fatalf("no playback, no context; got %q", got)
 	}
 }

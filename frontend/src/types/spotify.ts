@@ -131,6 +131,9 @@ export interface PlaybackContext {
 export interface Queue {
   currently_playing: Track | null;
   queue: Track[];
+  // How many of `queue` the user queued by hand. Album tracks playing out and
+  // autoplay's picks don't count (aria.fm-bq4w).
+  queued: number;
 }
 
 // StationView is a point-in-time snapshot of a radio station for the

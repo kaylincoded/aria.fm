@@ -165,12 +165,16 @@ func idempotentWithRecovery(ctx context.Context, deviceID string, awaitDevice fu
 // seconds in, so the same item may be the landed outcome — and a replay
 // against the just-restarted track would then jump back a track
 // (aria.fm-siet).
-func skipWithRecovery(ctx context.Context, api stateProber, deviceID, beforeURI string, sameItem replayDecision,
+// sameItem is a function, not a value, because the right answer can change
+// while the recovery waits for the device: a skip off the END of a list looks
+// like an unmoved item, and replaying it puts the track you just finished
+// back on (aria.fm-bq4w). It is called once, at probe time.
+func skipWithRecovery(ctx context.Context, api stateProber, deviceID, beforeURI string, sameItem func() replayDecision,
 	awaitDevice func(context.Context) string, call func(ctx context.Context, deviceID string) error) error {
 	return recoverDeviceNotFound(ctx, call(ctx, deviceID), awaitDevice,
 		func(ctx context.Context, id string) replayDecision {
 			ps, perr := api.GetPlaybackState(ctx)
-			return skipLanded(beforeURI, id, sameItem, ps, perr)
+			return skipLanded(beforeURI, id, sameItem(), ps, perr)
 		}, call)
 }
 
