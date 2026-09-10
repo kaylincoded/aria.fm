@@ -1116,8 +1116,9 @@ function PlaybackTab({
 // would keep native semantics for free. Deliberately not used: it is new
 // enough that behaviour still varies, and this component is small.
 //
-// Styling tracks ContextMenu.tsx (bg-card, border-border, rounded-md,
-// shadow-2xl, hover:bg-foreground/5) so the two read as the same control.
+// Styling tracks ContextMenu.tsx (bg-card, border-border, rounded-md with
+// inset 6px-radius rows, shadow-2xl, hover:bg-foreground/5) so the two read
+// as the same control.
 function PresetSelect({
   value,
   options,
@@ -1181,7 +1182,7 @@ function PresetSelect({
           // was the container's own padding. If the Go preset table ever grows
           // past what fits, that is the point to add real placement logic
           // rather than to reinstate a magic number.
-          className="absolute right-0 z-10 mt-1 min-w-full rounded-md border border-border bg-card py-1 text-xs text-foreground shadow-2xl"
+          className="absolute right-0 z-10 mt-1 min-w-full rounded-md border border-border bg-card p-1.5 text-xs text-foreground shadow-2xl"
         >
           {options.map((name) => {
             const selected = name === value;
@@ -1198,7 +1199,7 @@ function PresetSelect({
                 // Selected uses a tinted brand wash rather than a solid fill —
                 // at full saturation a highlight bar this size shouts, and the
                 // rest of the app tints (active library row) instead of filling.
-                className={`flex w-full cursor-pointer items-center justify-between gap-3 px-2.5 py-1.5 text-left ${
+                className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-[6px] px-2.5 py-1.5 text-left ${
                   selected
                     ? "bg-primary/15 text-primary"
                     : "text-foreground hover:bg-foreground/5"

@@ -36,6 +36,13 @@ const FALLBACK_W = 240;
 const SUBMENU_OPEN_MS = 120;
 const SUBMENU_CLOSE_MS = 220;
 
+// Pointer sampling used to decide whether a hover on another row is a
+// detour toward the open submenu or a move away from it. PTR_TOWARD_PX is
+// deliberately above cursor jitter — a straight vertical drag down the
+// menu must not read as "heading right".
+const PTR_SAMPLE_MS = 60;
+const PTR_TOWARD_PX = 4;
+
 function isAction(i: ContextMenuItem): i is ContextMenuActionItem {
   return !("kind" in i) || i.kind !== "separator";
 }
@@ -139,6 +146,9 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
       if (!root || !row) return;
       const it = items[idx];
       if (!isAction(it) || !it.submenu || it.disabled) return;
+      // An empty submenu paints no panel, so opening one would leave the
+      // parent row highlighted with nothing to point at.
+      if (it.submenu.length === 0) return;
       const rowRect = row.getBoundingClientRect();
       const vw = window.innerWidth;
       // If the submenu (approx same width as root) would spill off the
@@ -162,6 +172,27 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
       );
     },
     [clearTimer, openSubmenuAt],
+  );
+
+  // Horizontal travel of the cursor, sampled over ~60ms windows. Hovering
+  // a different row is ambiguous: the cursor may be cutting across the menu
+  // on its way to the open submenu (keep it alive) or simply moving to
+  // another row (drop it now, so two rows never read as hovered at once).
+  // A raw per-event delta is too noisy to tell those apart; a windowed one
+  // is not.
+  const ptrRef = useRef({ x: 0, t: 0, dx: 0 });
+  const trackPointer = useCallback((e: React.MouseEvent) => {
+    const now = e.timeStamp;
+    const prev = ptrRef.current;
+    if (now - prev.t < PTR_SAMPLE_MS) return;
+    ptrRef.current = { x: e.clientX, t: now, dx: e.clientX - prev.x };
+  }, []);
+  const headingForSubmenu = useCallback(
+    (flipLeft: boolean) =>
+      flipLeft
+        ? ptrRef.current.dx <= -PTR_TOWARD_PX
+        : ptrRef.current.dx >= PTR_TOWARD_PX,
+    [],
   );
 
   const scheduleClose = useCallback(() => {
@@ -299,8 +330,9 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
         ref={rootRef}
         role="menu"
         aria-orientation="vertical"
-        className="pointer-events-auto absolute bg-card border border-border rounded-md shadow-2xl py-1 text-xs text-foreground min-w-[220px] max-w-[280px] select-none"
+        className="pointer-events-auto absolute bg-card border border-border rounded-md shadow-2xl p-1.5 text-xs text-foreground min-w-[220px] max-w-[280px] select-none"
         style={{ left: pos.x, top: pos.y, visibility }}
+        onMouseMove={trackPointer}
       >
         {items.map((it, i) => {
           if (!isAction(it)) {
@@ -308,7 +340,7 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
               <div
                 key={`sep-${i}`}
                 role="separator"
-                className="my-1 border-t border-border/60"
+                className="-mx-1.5 my-1 border-t border-border/60"
               />
             );
           }
@@ -321,8 +353,17 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
               isSubmenuOpen={submenu?.parentIdx === i}
               onHover={() => {
                 setActiveIdx(i);
-                if (it.submenu) scheduleOpen(i);
-                else if (submenu) scheduleClose();
+                if (it.submenu) {
+                  scheduleOpen(i);
+                  return;
+                }
+                if (!submenu) return;
+                if (headingForSubmenu(submenu.flipLeft)) {
+                  scheduleClose();
+                } else {
+                  clearTimer();
+                  setSubmenu(null);
+                }
               }}
               onLeave={() => {
                 if (it.submenu) scheduleClose();
@@ -338,7 +379,7 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
           ref={subRef}
           role="menu"
           aria-orientation="vertical"
-          className="pointer-events-auto absolute bg-card border border-border rounded-md shadow-2xl py-1 text-xs text-foreground min-w-[200px] max-w-[260px] select-none"
+          className="pointer-events-auto absolute bg-card border border-border rounded-md shadow-2xl p-1.5 text-xs text-foreground min-w-[200px] max-w-[260px] select-none"
           style={submenuStyle}
           onMouseEnter={clearTimer}
           onMouseLeave={scheduleClose}
@@ -349,7 +390,7 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
                 <div
                   key={`sub-sep-${j}`}
                   role="separator"
-                  className="my-1 border-t border-border/60"
+                  className="-mx-1.5 my-1 border-t border-border/60"
                 />
               );
             }
@@ -415,8 +456,12 @@ function MenuRow({
       onMouseEnter={item.disabled ? undefined : onHover}
       onMouseLeave={onLeave}
       onClick={onClick}
+      // Explicit 6px radius, not a `rounded-*` token: the theme's radius
+      // scale starts at 1rem, which on a row this short reads as a pill.
+      // 6px is exactly concentric with the container — its 12px corner less
+      // the 6px padding — so the hover fill traces the menu's own curve.
       className={[
-        "flex w-full items-center gap-2 px-2 py-1.5 text-left transition-colors",
+        "flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left transition-colors",
         item.disabled
           ? "opacity-40 cursor-default"
           : isActive || isSubmenuOpen
