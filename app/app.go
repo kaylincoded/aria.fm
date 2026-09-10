@@ -961,7 +961,7 @@ func (a *App) startSessionAsync() {
 		if err := a.sessionAuth.SignIn(a.ctx); err != nil {
 			log.Printf("aria: startSession: librespot grant sign-in failed: %v", err)
 			a.setSessionState(SessionIdle, 0, 0)
-			a.emitEvent("connect:revoked", "Aria needs one more Spotify permission to play audio — please sign in again.")
+			a.emitEvent("connect:revoked", "aria.fm needs one more Spotify permission to play audio — please sign in again.")
 			return
 		}
 	}
@@ -984,6 +984,14 @@ func (a *App) startSessionAsync() {
 		// the reconnect backoff handle it; the ConnectionBanner conveys the
 		// reconnecting/disconnected state, so no alarming toast for a blip.
 		log.Printf("aria: startSession: get access token: %v", err)
+		a.scheduleReconnect()
+		return
+	}
+	if token == "" {
+		// Defence in depth behind the auth guards (aria.fm-9est): a blank
+		// grant handed to spirc authenticates as nobody and the session
+		// fails in a way that reads like a network blip.
+		log.Printf("aria: startSession: empty librespot access token")
 		a.scheduleReconnect()
 		return
 	}
@@ -2391,6 +2399,37 @@ func (a *App) withCounts(q *types.Queue) *types.Queue {
 	return q
 }
 
+// AddToQueue appends a track URI to the aria.fm queue. URI shape:
+// "spotify:track:<id>" or "spotify:episode:<id>".
+//
+// With no live session the add can't go to Spotify — it would be accepted and
+// discarded — so it is parked locally until one exists (aria.fm-bq4w).
+//
+// Restored after 4f6c4b4 removed it alongside parkQueueAdd while introducing
+// the hand-queued counters this now feeds; the frontend never stopped calling
+// POST /api/AddToQueue (aria.fm-2kfk).
+func (a *App) AddToQueue(uri string) error {
+	a.mu.RLock()
+	live := a.cloudActive
+	a.mu.RUnlock()
+	if live {
+		if err := a.api.AddToQueue(a.ctx, uri, a.deviceID()); err != nil {
+			return err
+		}
+		a.mu.Lock()
+		a.queueRetired = false
+		a.noteUserQueuedLocked(uri)
+		a.mu.Unlock()
+		// Nothing else would tell the UI. queue:state is emitted on a track
+		// change, and the panel reads once when it opens — so an add made
+		// with the panel already open left it reporting "Queue is empty"
+		// over a queue that had just grown.
+		a.refreshQueueSoon()
+		return nil
+	}
+	return a.parkQueueAdd(uri)
+}
+
 // refreshQueueSoon re-reads the queue twice, shortly after a write. Spotify's
 // queue endpoint is eventually consistent with a POST to it — an immediate
 // read often still shows the pre-add queue — so one read covers the fast
@@ -2408,6 +2447,34 @@ func (a *App) refreshQueueSoon() {
 			a.refreshQueue()
 		}
 	}()
+}
+
+// parkQueueAdd holds a URI until a playback session exists. The track's
+// metadata is fetched now so the panel shows a real row instead of a URI, and
+// queue:state goes out immediately: an add has to be visible the moment it
+// happens, or it reads as the silent drop this replaces.
+func (a *App) parkQueueAdd(uri string) error {
+	id := strings.TrimPrefix(uri, "spotify:track:")
+	if id == "" || strings.ContainsRune(id, ':') {
+		// Episodes have no metadata path here and no page to queue from
+		// yet; say so rather than parking something the panel can't draw.
+		return fmt.Errorf("app: can't queue %q with nothing playing — start a track first", uri)
+	}
+	t, err := a.api.GetTrack(a.ctx, id)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	a.pendingQueue = append(a.pendingQueue, *t)
+	n := len(a.pendingQueue)
+	a.queueRetired = false
+	// A parked add is a hand-queued track too — withPending appends it to the
+	// snapshot, so the badge should count it there.
+	a.noteUserQueuedLocked(uri)
+	a.mu.Unlock()
+	log.Printf("AddToQueue: nothing playing — parked %q (%d waiting)", t.Name, n)
+	a.refreshQueue()
+	return nil
 }
 
 // noteUserQueuedLocked records a deliberate add. Caller holds mu.

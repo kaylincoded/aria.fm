@@ -192,7 +192,11 @@ func (m *Manager) GetAccessToken(ctx context.Context) (string, error) {
 	if t == nil {
 		return "", ErrNotSignedIn
 	}
-	if !t.expired() {
+	// An empty access token is never servable regardless of expiry — a
+	// half-persisted keyring entry (SIGKILL mid-save) can look "fresh"
+	// while holding nothing; serving it spams Spotify with bearer-less
+	// requests ("Access token missing", seen live 2026-07-21).
+	if t.AccessToken != "" && !t.expired() {
 		return t.AccessToken, nil
 	}
 
@@ -208,7 +212,7 @@ func (m *Manager) GetAccessToken(ctx context.Context) (string, error) {
 	if t == nil {
 		return "", ErrNotSignedIn
 	}
-	if !t.expired() {
+	if t.AccessToken != "" && !t.expired() {
 		return t.AccessToken, nil
 	}
 
@@ -218,7 +222,7 @@ func (m *Manager) GetAccessToken(ctx context.Context) (string, error) {
 	// present a consumed token; on a load error fall back to the
 	// in-memory copy rather than failing a refresh that could work.
 	if stored, err := m.store.load(); err == nil && stored.RefreshToken != "" {
-		if !stored.expired() {
+		if stored.AccessToken != "" && !stored.expired() {
 			m.mu.Lock()
 			if m.authGen == gen {
 				m.token = stored
@@ -253,6 +257,9 @@ func (m *Manager) GetAccessToken(ctx context.Context) (string, error) {
 		if cur == nil {
 			return "", ErrNotSignedIn
 		}
+		if cur.AccessToken == "" {
+			return "", ErrNotSignedIn
+		}
 		return cur.AccessToken, nil
 	}
 	m.token = refreshed
@@ -260,6 +267,12 @@ func (m *Manager) GetAccessToken(ctx context.Context) (string, error) {
 	m.mu.Unlock()
 	if err != nil {
 		return "", fmt.Errorf("auth: persist refreshed token: %w", err)
+	}
+	// A refresh that answers 200 with a blank access token is a failed
+	// refresh wearing a success — returning it verbatim is the same
+	// bearer-less send the guards above exist to stop (aria.fm-9est).
+	if refreshed.AccessToken == "" {
+		return "", fmt.Errorf("auth: refresh returned an empty access token")
 	}
 	return refreshed.AccessToken, nil
 }
