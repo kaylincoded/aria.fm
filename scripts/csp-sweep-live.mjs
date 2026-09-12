@@ -24,20 +24,58 @@
 //
 // Writes artifacts/csp-sweep-live-<commit>.{json,txt}.
 
-import { chromium } from "playwright";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+// Playwright is a frontend devDependency, and this script lives in scripts/ —
+// so a bare `import "playwright"` resolves upward from scripts/, finds no
+// node_modules at the repo root, and fails. Point at the real install.
+const PLAYWRIGHT = path.join(ROOT, "frontend/node_modules/playwright/index.mjs");
+if (!fs.existsSync(PLAYWRIGHT)) {
+  console.error(`playwright is not installed at ${path.relative(ROOT, PLAYWRIGHT)}.`);
+  console.error("Run: (cd frontend && bun install)");
+  process.exit(2);
+}
+const { chromium } = await import(pathToFileURL(PLAYWRIGHT).href);
 const ORIGIN = process.argv[2] ?? "http://127.0.0.1:34115";
 
 /**
  * The live surfaces. Selectors are generic — a real library's entities have
  * names this script cannot know, so each drive reaches for the FIRST card of
  * a kind rather than a named one.
+ *
+ * Every drive that navigates ASSERTS it arrived. The first version of this
+ * script did not, and reported four clean detail pages it had never opened:
+ * `main button` picked up the tab strip, the click switched tabs, nothing
+ * checked, and the row read clean. A surface that reports clean without being
+ * reached is worse than no row at all, so arrival is now part of the drive.
  */
+
+/** The entity grid's cards — the tab strip is a sibling, not part of it. */
+const cards = (page) => page.locator("main div.grid > button");
+
+/** A detail route has been pushed iff the back affordance exists. */
+const arrivedAtDetail = async (page) =>
+  page.getByRole("button", { name: "Back" }).first().waitFor({ state: "visible" });
+
+async function openTab(page, tab) {
+  await page.getByRole("button", { name: tab, exact: true }).first().click();
+  await page.waitForTimeout(1_500);
+}
+
+async function openFirstCard(page, tab) {
+  await home(page);
+  await openTab(page, tab);
+  await cards(page).first().waitFor({ state: "visible" });
+  await cards(page).first().click();
+  await arrivedAtDetail(page);
+  await page.waitForTimeout(2_500);
+}
+
 const surfaces = [
   {
     name: "cold document load",
@@ -47,69 +85,61 @@ const surfaces = [
     name: "library · songs",
     drive: async (page) => {
       await home(page);
-      await page.getByRole("button", { name: "Songs", exact: true }).first().click();
-      await page.waitForTimeout(1_500);
+      await openTab(page, "Songs");
+      // Songs is a Virtuoso list of anonymous divs — no list role, no row
+      // role, no stable name — so there is nothing in the accessibility tree
+      // to wait on. The header's own count is the arrival evidence instead:
+      // it is rendered from the loaded library, so "Liked Songs · N tracks"
+      // cannot appear before the tab has something to show. (That the rows themselves are
+      // unaddressable is w1-frontend-proof-11's case, aria.fm-01xx.)
+      await page.getByText(/Liked Songs/).first().waitFor({ state: "visible" });
     },
   },
   {
     name: "library · albums",
     drive: async (page) => {
-      await page.getByRole("button", { name: "Albums", exact: true }).first().click();
-      await page.waitForTimeout(1_500);
+      await openTab(page, "Albums");
+      await cards(page).first().waitFor({ state: "visible" });
     },
   },
   {
     name: "library · artists",
     drive: async (page) => {
-      await page.getByRole("button", { name: "Artists", exact: true }).first().click();
-      await page.waitForTimeout(1_500);
+      await openTab(page, "Artists");
+      await cards(page).first().waitFor({ state: "visible" });
     },
   },
   {
     name: "library · playlists",
     drive: async (page) => {
-      await page.getByRole("button", { name: "Playlists", exact: true }).first().click();
-      await page.waitForTimeout(1_500);
+      await openTab(page, "Playlists");
+      await cards(page).first().waitFor({ state: "visible" });
     },
   },
   {
     name: "album detail (first saved album)",
-    drive: async (page) => {
-      await page.getByRole("button", { name: "Albums", exact: true }).first().click();
-      await page.waitForTimeout(800);
-      await page.locator("main button").nth(1).click();
-      await page.waitForTimeout(2_000);
-    },
+    drive: async (page) => openFirstCard(page, "Albums"),
   },
   {
     name: "artist detail (first followed artist)",
-    drive: async (page) => {
-      await home(page);
-      await page.getByRole("button", { name: "Artists", exact: true }).first().click();
-      await page.waitForTimeout(800);
-      await page.locator("main button").nth(1).click();
-      await page.waitForTimeout(2_000);
-    },
+    drive: async (page) => openFirstCard(page, "Artists"),
   },
   {
     name: "playlist detail (first playlist)",
-    drive: async (page) => {
-      await home(page);
-      await page.getByRole("button", { name: "Playlists", exact: true }).first().click();
-      await page.waitForTimeout(800);
-      await page.locator("main button").nth(1).click();
-      await page.waitForTimeout(2_000);
-    },
+    drive: async (page) => openFirstCard(page, "Playlists"),
   },
   {
     name: "station detail (Go to radio on the first album)",
     drive: async (page) => {
       await home(page);
-      await page.getByRole("button", { name: "Albums", exact: true }).first().click();
-      await page.waitForTimeout(800);
-      await page.locator("main button").nth(1).click({ button: "right" });
+      await openTab(page, "Albums");
+      await cards(page).first().waitFor({ state: "visible" });
+      await cards(page).first().click({ button: "right" });
       await page.getByText("Go to radio", { exact: true }).first().click();
-      await page.waitForTimeout(3_000);
+      await arrivedAtDetail(page);
+      // A station is fetched, not cached: give the real request time to land
+      // and its art to paint, or this measures an empty page.
+      await page.waitForTimeout(6_000);
     },
   },
   {
@@ -117,7 +147,7 @@ const surfaces = [
     drive: async (page) => {
       await home(page);
       await page.keyboard.press("Control+k");
-      await page.waitForTimeout(1_000);
+      await page.getByRole("dialog").first().waitFor({ state: "visible" });
       await page.keyboard.type("a");
       await page.waitForTimeout(2_500);
       await page.keyboard.press("Escape");
@@ -128,6 +158,7 @@ const surfaces = [
     drive: async (page) => {
       await home(page);
       await page.keyboard.press("Control+,");
+      await page.getByRole("dialog").first().waitFor({ state: "visible" });
       await page.waitForTimeout(1_500);
       await page.keyboard.press("Escape");
     },
@@ -137,6 +168,7 @@ const surfaces = [
     drive: async (page) => {
       await home(page);
       await page.getByRole("button", { name: /Toggle queue/ }).first().click();
+      await page.getByRole("button", { name: "Close queue" }).waitFor({ state: "visible" });
       await page.waitForTimeout(1_200);
     },
   },
