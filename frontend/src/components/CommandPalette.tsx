@@ -51,6 +51,7 @@ import type {
   SearchResults,
   Track,
 } from "../types/spotify";
+import { FadeImg } from "./FadeImg";
 
 // Global command palette (Ctrl/⌘+K). A speed surface distinct from the Search
 // page: from any view, type and Enter to play a track in place or jump to an
@@ -108,7 +109,7 @@ function Thumb({ url, rounded }: { url?: string; rounded?: string }) {
     <div
       className={`h-8 w-8 flex-shrink-0 overflow-hidden bg-secondary ${rounded ?? "rounded-sm"}`}
     >
-      {src && <img src={src} alt="" className="h-full w-full object-cover" />}
+      {src && <FadeImg src={src} className="h-full w-full object-cover" />}
     </div>
   );
 }

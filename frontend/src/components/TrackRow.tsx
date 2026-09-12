@@ -16,6 +16,7 @@ import { Emph } from "../lib/libraryFilter";
 import { buildTrackMenu } from "../lib/menus/track";
 import { useNav } from "../lib/nav";
 import type { Album, Artist, Track } from "../types/spotify";
+import { FadeImg } from "./FadeImg";
 
 interface Props {
   track: Track;
@@ -231,9 +232,8 @@ function TrackRowImpl({
             {trackNumber}
           </div>
         ) : cover ? (
-          <img
+          <FadeImg
             src={cover}
-            alt=""
             decoding="async"
             loading="lazy"
             className={`${size} rounded-sm object-cover`}

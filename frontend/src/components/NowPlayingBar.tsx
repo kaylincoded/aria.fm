@@ -31,6 +31,7 @@ import { usePrefersReducedMotion } from "./PageStack";
 import { LikeButton } from "./LikeButton";
 import { useToast } from "./Toast";
 import type { Album, PlaybackState, RepeatState } from "../types/spotify";
+import { FadeImg } from "./FadeImg";
 
 // What the transport is allowed to do (aria.fm-ry1t):
 //   live     — a backend process holds this playback; everything works
@@ -383,10 +384,9 @@ export function NowPlayingBar({
                 title={shownTrack.album.name}
                 style={artCell}
               >
-                <img
+                <FadeImg
                   src={cover}
-                  alt={shownTrack.album.name}
-                  className="w-14 h-14 shadow-lg"
+                  className="w-14 h-14 object-cover shadow-lg"
                 />
               </button>
             ) : (

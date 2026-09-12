@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import { useTrackArt } from "../lib/imageCache";
+import { useImgRetry } from "./FadeImg";
 import { useAlbumPalette, type Palette, type RGB } from "../lib/palette";
 import { ShaderBackdrop } from "./ShaderBackdrop";
 
@@ -153,6 +154,7 @@ const HERO_CROSSFADE_EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
 function HeroMedia({ src }: { src: string }) {
   const palette = useAlbumPalette(src);
   const [loaded, setLoaded] = useState(() => shownSrcs.has(src));
+  const { src: attemptSrc, onError } = useImgRetry(src);
   return (
     <div className="absolute inset-0">
       {/* Opaque base. The palette floor and the photo are both 70% by
@@ -183,12 +185,13 @@ function HeroMedia({ src }: { src: string }) {
           repaint the full-viewport backdrop each frame while the shader runs. */}
       {PHOTO_OPACITY > 0 && (
         <img
-          src={src}
+          src={attemptSrc}
           alt=""
           onLoad={() => {
             shownSrcs.add(src);
             setLoaded(true);
           }}
+          onError={onError}
           className="w-full h-full object-cover transition-opacity duration-500 ease-out motion-reduce:transition-none"
           style={{
             objectPosition: "center 20%",

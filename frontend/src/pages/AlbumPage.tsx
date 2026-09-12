@@ -22,6 +22,7 @@ import { useToast } from "../components/Toast";
 import { formatError } from "../lib/format";
 import { scrollRowToCenter } from "../lib/scroll";
 import type { Album, Track } from "../types/spotify";
+import { FadeImg } from "../components/FadeImg";
 
 interface Props {
   id: string;
@@ -251,7 +252,7 @@ export function AlbumPage({
         >
           <div className="w-28 h-28 sm:w-48 sm:h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary">
             {cover && (
-              <img src={cover} alt="" className="w-full h-full object-cover" />
+              <FadeImg src={cover} className="w-full h-full object-cover" />
             )}
           </div>
           <div className="flex flex-col justify-end gap-2 min-w-0 flex-1">

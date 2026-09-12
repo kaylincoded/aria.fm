@@ -7,6 +7,7 @@ import * as backend from "../lib/backend";
 import { formatError } from "../lib/format";
 import { scrollRowToCenter } from "../lib/scroll";
 import type { StationView, Track } from "../types/spotify";
+import { FadeImg } from "../components/FadeImg";
 
 interface Props {
   seed: string;
@@ -121,9 +122,8 @@ export function StationPage({
       <header className="flex gap-6 mb-8">
         <div className="w-48 h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary flex items-center justify-center">
           {station?.image_url ? (
-            <img
+            <FadeImg
               src={station.image_url}
-              alt={station.name}
               className="w-full h-full object-cover"
             />
           ) : (

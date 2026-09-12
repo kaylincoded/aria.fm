@@ -23,6 +23,7 @@ import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
 import { formatError } from "../lib/format";
 import type { Playlist, PlaylistTrack, Track } from "../types/spotify";
+import { FadeImg } from "../components/FadeImg";
 
 interface Props {
   id: string;
@@ -229,7 +230,7 @@ export function PlaylistPage({
       <header className="flex gap-4 sm:gap-6 mb-8" onContextMenu={openPlaylistMenu}>
         <div className="w-28 h-28 sm:w-48 sm:h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary flex items-center justify-center">
           {cover ? (
-            <img src={cover} alt="" className="w-full h-full object-cover" />
+            <FadeImg src={cover} className="w-full h-full object-cover" />
           ) : (
             <ListMusic
               size={48}

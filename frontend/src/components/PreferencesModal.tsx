@@ -27,6 +27,7 @@ import { EmptyState } from "./EmptyState";
 import { Toggle } from "./Toggle";
 import { useToast } from "./Toast";
 import { WhatsNewContent } from "./WhatsNew";
+import { FadeImg } from "./FadeImg";
 
 const REPO_URL = "https://gitlab.com/cmdly/aria.fm";
 const PRIVACY_URL = "https://aria.fm/privacy.html";
@@ -478,9 +479,8 @@ function AccountTab() {
     <div className="flex flex-col gap-6">
       <div className="flex items-center gap-4">
         {avatar ? (
-          <img
+          <FadeImg
             src={avatar}
-            alt=""
             className="w-16 h-16 rounded-full object-cover shadow-lg"
           />
         ) : (

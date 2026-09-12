@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { frostArt } from "../lib/imageCache";
+import { useImgRetry } from "./FadeImg";
 
 // Translucent panel for track lists sitting over the hero backdrop
 // (aria.fm-6al): a soft fill, a hairline, and a frosted copy of the hero
@@ -28,6 +29,7 @@ interface Props {
 
 export function FrostPanel({ heroUrl, className = "", children }: Props) {
   const src = frostArt(heroUrl);
+  const { src: attemptSrc, onError } = useImgRetry(src);
   const panelRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(false);
@@ -77,10 +79,11 @@ export function FrostPanel({ heroUrl, className = "", children }: Props) {
       {src && (
         <img
           ref={imgRef}
-          src={src}
+          src={attemptSrc}
           alt=""
           aria-hidden
           onLoad={() => setLoaded(true)}
+          onError={onError}
           // max-w-none: preflight caps <img> at 100% of its containing block,
           // which here is the panel — the frost must be the stage's width.
           className="absolute left-0 top-0 max-w-none object-cover pointer-events-none transition-opacity duration-300 ease-out motion-reduce:transition-none"
