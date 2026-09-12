@@ -213,6 +213,10 @@ func main() {
 	// --- Iris app + routes. ---
 	irisApp := iris.New()
 
+	// Security response headers, above the router so they reach the static
+	// frontend, /img, /health, /api and 404s alike (aria.fm-3mqe).
+	irisApp.UseRouter(securityHeaders(addr))
+
 	// Frontend at "/". Production builds serve the dist embedded into the
 	// binary (location-independent, single-file release); dev builds serve
 	// frontend/dist from the working directory so a Vite rebuild needs no Go

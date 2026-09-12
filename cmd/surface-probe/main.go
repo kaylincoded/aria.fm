@@ -212,30 +212,83 @@ func main() {
 			csp = hdr.Get("Content-Security-Policy-Report-Only")
 		}
 	}
+	// The policy is asserted by exact string, not by substring: a directive
+	// silently dropped or widened is the failure this is for, and "contains
+	// script-src" would pass through 'unsafe-inline' being added to it.
+	reportOnly := ""
+	enforcing := ""
+	if err == nil {
+		reportOnly = hdr.Get("Content-Security-Policy-Report-Only")
+		enforcing = hdr.Get("Content-Security-Policy")
+	}
 	add(result{
-		Case:     "a Content-Security-Policy is served",
-		Request:  "GET /",
-		Expected: "a policy header",
-		Outcome:  gapOrPass(csp != ""),
-		Note: map[bool]string{
-			true:  "policy: " + csp,
-			false: "no CSP header yet — aria.fm-aku, landed by w4-trust-boundary-05/-09",
-		}[csp != ""],
+		Case: "a Content-Security-Policy is served", Request: "GET /",
+		Expected: "report-only or enforcing",
+		Outcome:  map[bool]string{true: "PASS", false: "FAIL"}[csp != ""],
+		Note:     csp,
 	})
+
+	// Directive-level assertions. Each names what it would mean to lose it.
+	must := []struct{ directive, why string }{
+		{"default-src 'none'", "anything not named below would default to allowed"},
+		{"script-src 'self'", "the whole point; the bundle needs no eval or inline script"},
+		{"object-src 'none'", "plugins are a script-execution path"},
+		{"base-uri 'none'", "a <base> tag re-points every relative URL on the page"},
+		{"frame-ancestors 'none'", "nothing may frame this app"},
+		{"form-action 'none'", "the app posts no forms; one would be an exfiltration path"},
+		{"report-uri " + "/csp-report", "without a sink the report-only stage collects nothing"},
+	}
+	for _, m := range must {
+		add(result{
+			Case: "policy has " + m.directive, Request: "GET /",
+			Expected: "present",
+			Outcome:  map[bool]string{true: "PASS", false: "FAIL"}[strings.Contains(csp, m.directive)],
+			Note:     map[bool]string{true: "", false: m.why}[strings.Contains(csp, m.directive)],
+		})
+	}
+
+	// The relaxation C-6 forbids by name. Worth asserting continuously, not
+	// once: it is the single most tempting one-token fix when style-src
+	// starts producing reports.
+	add(result{
+		Case: "style-src does NOT carry 'unsafe-inline'", Request: "GET /",
+		Expected: "absent",
+		Outcome:  map[bool]string{true: "FAIL", false: "PASS"}[strings.Contains(csp, "unsafe-inline")],
+		Note:     map[bool]string{true: "contract C-6 forbids this; fix the bundle, not the policy", false: ""}[strings.Contains(csp, "unsafe-inline")],
+	})
+	add(result{
+		Case: "policy carries no 'unsafe-eval'", Request: "GET /",
+		Expected: "absent",
+		Outcome:  map[bool]string{true: "FAIL", false: "PASS"}[strings.Contains(csp, "unsafe-eval")],
+	})
+
+	// Which mode is shipping. Report-only is the current, deliberate state;
+	// the flip is an evidence-led decision, not a rename (aria.fm-isye).
+	mode := "none"
+	switch {
+	case enforcing != "":
+		mode = "enforcing"
+	case reportOnly != "":
+		mode = "report-only"
+	}
+	add(result{
+		Case: "policy mode", Request: "GET /", Expected: "report-only (pre-flip)",
+		Outcome: map[bool]string{true: "PASS", false: "GAP"}[mode == "report-only" || mode == "enforcing"],
+		Note:    mode,
+	})
+
 	for _, h := range []struct{ name, want string }{
 		{"X-Content-Type-Options", "nosniff"},
-		{"Referrer-Policy", ""},
+		{"Referrer-Policy", "no-referrer"},
 	} {
 		got := ""
 		if err == nil {
 			got = hdr.Get(h.name)
 		}
 		add(result{
-			Case:     h.name + " is served",
-			Request:  "GET /",
-			Expected: "present",
-			Outcome:  gapOrPass(got != ""),
-			Note:     map[bool]string{true: got, false: "not served yet — w4-trust-boundary-05"}[got != ""],
+			Case: h.name, Request: "GET /", Expected: h.want,
+			Outcome: map[bool]string{true: "PASS", false: "FAIL"}[got == h.want],
+			Note:    got,
 		})
 	}
 
