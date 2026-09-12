@@ -43,7 +43,8 @@ aria.fm/internal/mpris	13.6
 aria.fm/internal/radio	91.8
 aria.fm/internal/settings	77.8
 aria.fm/internal/store	34.9
-aria.fm/internal/updater	30.4
+# 30.4 -> 38 with the manifest consumer (aria.fm-x6ja).
+aria.fm/internal/updater	38
 aria.fm/internal/webapi	34.3
 aria.fm/internal/whatsnew	95.8
 # 7.3 -> 85 with the fan-out tests (aria.fm-37w3). Local reads 92.7; floored

@@ -22,7 +22,9 @@ import (
 // public key file. Empty means this build carries no trust anchor, and
 // DownloadAndApply fails closed rather than applying unverified bytes.
 // Mint the pair with `minisign -G` (see scripts/sign-release.sh).
-const updatePublicKey = "RWRmFOcsSlUD4/393E12aA5mwuSZetXh8l1hchZmvOYIZE9poozZbkhy"
+// A var rather than a const ONLY so a test can point verification at a
+// throwaway key; nothing in the shipping binary reassigns it.
+var updatePublicKey = "RWRmFOcsSlUD4/393E12aA5mwuSZetXh8l1hchZmvOYIZE9poozZbkhy"
 
 // maxSigSize caps the signature fetch; a .minisig is a few hundred bytes,
 // so anything larger is not a signature.

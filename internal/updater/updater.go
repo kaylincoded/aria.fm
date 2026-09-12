@@ -127,6 +127,34 @@ func CheckForUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, er
 		return &UpdateInfo{Available: false, Status: StatusUpToDate, Version: latest.TagName}, nil
 	}
 
+	// Prefer the signed manifest. It declares what each artifact is, rather
+	// than leaving the updater to infer it from a filename — the inference
+	// that has now shipped the same defect twice (aria.fm-x6ja).
+	if url, applyable, ok := resolveFromManifest(ctx, latest); ok {
+		if !applyable {
+			log.Printf("updater: %s declares no applyable artifact for this install (%s/%s/%s); "+
+				"reporting no_asset", latest.TagName, runtime.GOOS, runtime.GOARCH, installKind())
+			return &UpdateInfo{
+				Available: false,
+				Status:    StatusNoAsset,
+				Version:   latest.TagName,
+				Notes:     latest.Description,
+				Method:    applyMethod(),
+			}, nil
+		}
+		return &UpdateInfo{
+			Available:   true,
+			Status:      StatusAvailable,
+			Version:     latest.TagName,
+			Notes:       latest.Description,
+			DownloadURL: url,
+			Method:      applyMethod(),
+		}, nil
+	}
+
+	// No manifest: every tag through v0.7.3 predates them, so those releases
+	// have to keep working. Substring matching is the legacy path now, not
+	// the primary one.
 	url := pickAsset(latest)
 	if url == "" {
 		// A newer release exists and none of its assets can be applied here.
@@ -210,9 +238,13 @@ func pickAsset(r gitlabRelease) string {
 // GitLab releases. Host alone is insufficient — an attacker can host a
 // malicious binary under their own gitlab.com project — so the URL must also
 // live under the cmdly/aria.fm project path.
-const (
+// Vars rather than consts ONLY so a test can point them at an httptest
+// server; nothing in the shipping binary reassigns them, and both stay
+// unexported. Same pattern as assetMatch above.
+var (
 	assetHost       = "gitlab.com"
 	assetPathPrefix = "/cmdly/aria.fm/"
+	assetScheme     = "https"
 )
 
 // validateAssetURL rejects any update URL that is not an https download from
@@ -225,8 +257,8 @@ func validateAssetURL(raw string) error {
 	if err != nil {
 		return fmt.Errorf("updater: unparseable asset URL: %w", err)
 	}
-	if u.Scheme != "https" {
-		return fmt.Errorf("updater: refusing non-https asset URL (scheme %q)", u.Scheme)
+	if u.Scheme != assetScheme {
+		return fmt.Errorf("updater: refusing non-%s asset URL (scheme %q)", assetScheme, u.Scheme)
 	}
 	if u.Host != assetHost {
 		return fmt.Errorf("updater: refusing asset URL from unexpected host %q", u.Host)
