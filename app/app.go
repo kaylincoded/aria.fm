@@ -142,7 +142,7 @@ type App struct {
 	// token. See auth.SessionClientID for the full why.
 	sessionAuth authenticator
 	api         *webapi.Client
-	librespot   *librespot.Session
+	librespot   player
 	audio       *audio.Player
 	cacheRoot   string
 	settings    *settings.Store
@@ -320,13 +320,12 @@ func New(
 		}
 	}
 
-	return &App{
+	a := &App{
 		ctx:          ctx,
 		cancel:       cancel,
 		auth:         authMgr,
 		sessionAuth:  sessionAuthMgr,
 		api:          api,
-		librespot:    lrs,
 		audio:        audioPlayer,
 		cacheRoot:    cacheRoot,
 		settings:     settingsStore,
@@ -334,6 +333,17 @@ func New(
 		stationCache: newStationCache(),
 		sessionState: SessionIdle,
 	}
+	// librespot is an interface now, and a nil *librespot.Session assigned
+	// straight into an interface field would NOT be nil: an interface holding
+	// a nil pointer is itself non-nil. All nine `a.librespot == nil` guards
+	// would silently become false, and every one of them would panic on a
+	// machine where librespot failed to open — which is a supported state,
+	// since cmd/aria-server nil-guards exactly that. Convert only when there
+	// is something to convert.
+	if lrs != nil {
+		a.librespot = lrs
+	}
+	return a
 }
 
 // SetEmitter installs the event emitter. Call before Startup. Optional —
@@ -355,6 +365,16 @@ func (a *App) emitEvent(event string, data any) {
 // settings.DefaultAudioLimitBytes when the Store is unavailable for any
 // reason). Centralized so every caller — StartWithToken, GetCacheStats,
 // PreferencesModal — reads the same source of truth.
+// autoplayPreference reads the autoplay setting, defaulting when there is no
+// settings store to read. "" is the default mode, which applyAutoplay maps to
+// AutoplayAccount — the account's own setting stands.
+func (a *App) autoplayPreference() string {
+	if a.settings == nil {
+		return ""
+	}
+	return a.settings.Get().Playback.Autoplay
+}
+
 func (a *App) audioCacheLimit() uint64 {
 	if a.settings == nil {
 		return settings.DefaultAudioLimitBytes
@@ -989,7 +1009,13 @@ func (a *App) startSessionAsync() {
 	// Seed the autoplay preference before connecting: librespot reads it
 	// when it builds the Session, so setting it afterwards would not take
 	// until the session after this one (aria.fm-bq4w).
-	a.applyAutoplay(a.settings.Get().Playback.Autoplay)
+	//
+	// Nil-guarded like every other settings read in this file. A nil store is
+	// a supported state — cmd/aria-server logs "preferences will not persist"
+	// and carries on — and this call site was the one that would have
+	// panicked on that machine, on the first reconnect. Found by driving the
+	// reconnect lifecycle from a test (aria.fm-ymmw).
+	a.applyAutoplay(a.autoplayPreference())
 
 	if err := a.librespot.StartWithToken(connectDeviceName(), token, a.cacheRoot, a.audioCacheLimit()); err != nil {
 		log.Printf("aria: startSession: %v", err)

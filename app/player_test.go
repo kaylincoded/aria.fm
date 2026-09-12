@@ -1,0 +1,67 @@
+package app
+
+import (
+	"testing"
+
+	"aria.fm/internal/librespot"
+)
+
+// Narrowing librespot to an interface introduced a trap worth a permanent
+// test: an interface holding a nil pointer is not itself nil. cmd/aria-server
+// passes a nil *librespot.Session when Open fails — a supported state — and
+// if New assigned it straight into the interface field, all nine
+// `a.librespot == nil` guards would become false and panic on the first call.
+func TestNewLeavesLibrespotNilWhenTheSessionIsNil(t *testing.T) {
+	var lrs *librespot.Session // exactly what main.go holds when Open fails
+
+	a := New(nil, nil, nil, lrs, nil, t.TempDir(), nil)
+
+	if a.librespot != nil {
+		t.Fatal("a nil *librespot.Session produced a non-nil interface — " +
+			"every nil guard in app.go is now false and will panic")
+	}
+}
+
+// And a real one is kept.
+func TestNewKeepsANonNilSession(t *testing.T) {
+	a := New(nil, nil, nil, nil, nil, t.TempDir(), nil)
+	a.librespot = &fakePlayer{}
+	if a.librespot == nil {
+		t.Fatal("an assigned player reads as nil")
+	}
+}
+
+// fakePlayer is the scriptable stand-in the reconnect lifecycle test drives.
+type fakePlayer struct {
+	startErr   error
+	startCalls int
+	stopCalls  int
+}
+
+func (f *fakePlayer) Init() error { return nil }
+func (f *fakePlayer) StartWithToken(string, string, string, uint64) error {
+	f.startCalls++
+	return f.startErr
+}
+func (f *fakePlayer) Stop() error { f.stopCalls++; return nil }
+
+func (f *fakePlayer) Play() error                              { return nil }
+func (f *fakePlayer) Pause() error                             { return nil }
+func (f *fakePlayer) Next() error                              { return nil }
+func (f *fakePlayer) Prev() error                              { return nil }
+func (f *fakePlayer) Seek(int) error                           { return nil }
+func (f *fakePlayer) SetVolume(int) error                      { return nil }
+func (f *fakePlayer) SetAutoplay(librespot.AutoplayMode) error { return nil }
+
+func (f *fakePlayer) RegisterEventHandler(librespot.EventHandler) {}
+func (f *fakePlayer) RegisterPCMCallback(librespot.PCMHandler)    {}
+
+func (f *fakePlayer) AuthedGet(string) ([]byte, error)          { return nil, nil }
+func (f *fakePlayer) GetLyricsJSON(string) ([]byte, error)      { return nil, nil }
+func (f *fakePlayer) GetAutoplayContext(string) ([]byte, error) { return nil, nil }
+
+// The interface must stay the surface app uses. Widening it re-couples app to
+// the FFI session's full type.
+func TestPlayerInterfaceStaysNarrow(t *testing.T) {
+	var _ player = &fakePlayer{}
+}

@@ -1,0 +1,37 @@
+package app
+
+import "aria.fm/internal/librespot"
+
+// player is the librespot surface app actually uses: fifteen methods out of a
+// type that also owns the FFI handle, the purego bindings and the session
+// goroutine.
+//
+// The reason it exists is narrower than "decoupling". scheduleReconnect opens
+// with `if a.librespot == nil { return }`, so with a concrete *librespot.Session
+// the entire reconnect lifecycle was unreachable from a test — which is why
+// contract C-3's central question, whether the lifecycle actually drives the
+// backoff schedule, had never been answered by anything except a human
+// pulling a cable (aria.fm-ymmw).
+//
+// Declared consumer-side, like authenticator and the interfaces in
+// play_recovery.go.
+type player interface {
+	Init() error
+	StartWithToken(name, accessToken, cacheDir string, audioCacheLimitBytes uint64) error
+	Stop() error
+
+	Play() error
+	Pause() error
+	Next() error
+	Prev() error
+	Seek(positionMs int) error
+	SetVolume(percent int) error
+	SetAutoplay(mode librespot.AutoplayMode) error
+
+	RegisterEventHandler(fn librespot.EventHandler)
+	RegisterPCMCallback(fn librespot.PCMHandler)
+
+	AuthedGet(url string) ([]byte, error)
+	GetLyricsJSON(trackIDB62 string) ([]byte, error)
+	GetAutoplayContext(seedURI string) ([]byte, error)
+}
