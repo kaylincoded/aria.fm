@@ -842,12 +842,28 @@ function AboutTab() {
           >
             {checking ? "Checking…" : "Check for updates"}
           </button>
-          {info && !info.available && !applied && (
+          {info && !info.available && !applied && info.status !== "no_asset" && (
             <span className="text-xs text-muted-foreground/80">
               You're up to date.
             </span>
           )}
         </div>
+
+        {info && !info.available && !applied && info.status === "no_asset" && (
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-foreground/90">
+              {info.version} is available, but this install can't update itself.
+            </span>
+            <a
+              href="https://gitlab.com/cmdly/aria.fm/-/releases"
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs text-muted-foreground/80 hover:text-foreground underline underline-offset-2 w-fit"
+            >
+              Download it from the releases page
+            </a>
+          </div>
+        )}
 
         {info?.available && !applied && (
           <div className="flex items-center gap-3">

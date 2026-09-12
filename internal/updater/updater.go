@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -43,10 +44,32 @@ var (
 
 var httpClient = &http.Client{Timeout: 60 * time.Second}
 
+// Status distinguishes the two ways a check can come back with nothing to
+// offer. Collapsing them into Available=false is what made the macOS updater
+// defect invisible for as long as it was: the app said "You're up to date"
+// to every Mac, which is indistinguishable from being up to date
+// (aria.fm-dsvh, aria.fm-bubl). Standing constraint: a path that cannot
+// succeed has to say so.
+type Status string
+
+const (
+	// StatusUpToDate — the newest release is not newer than what is running.
+	StatusUpToDate Status = "up_to_date"
+	// StatusAvailable — a newer release exists and an applyable asset for
+	// this install was found.
+	StatusAvailable Status = "available"
+	// StatusNoAsset — a newer release exists, and nothing in it can be
+	// applied to this install. Currently every macOS install and every
+	// non-AppImage linux install. Not an error, and not "up to date".
+	StatusNoAsset Status = "no_asset"
+)
+
 // UpdateInfo is the result of a check. Available is true only when a
-// newer version exists AND a downloadable platform asset was found.
+// newer version exists AND a downloadable platform asset was found; Status
+// says which of the three outcomes produced that.
 type UpdateInfo struct {
 	Available   bool   `json:"available"`
+	Status      Status `json:"status"`
 	Version     string `json:"version"`      // newest release tag, e.g. "v0.1.0"
 	Notes       string `json:"notes"`        // release description (markdown)
 	DownloadURL string `json:"download_url"` // platform binary asset URL
@@ -96,17 +119,31 @@ func CheckForUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, er
 		return nil, fmt.Errorf("updater: decode releases: %w", err)
 	}
 	if len(rels) == 0 {
-		return &UpdateInfo{Available: false}, nil
+		return &UpdateInfo{Available: false, Status: StatusUpToDate}, nil
 	}
 
 	latest := rels[0]
 	if !semverGreater(parseSemver(latest.TagName), parseSemver(currentVersion)) {
-		return &UpdateInfo{Available: false, Version: latest.TagName}, nil
+		return &UpdateInfo{Available: false, Status: StatusUpToDate, Version: latest.TagName}, nil
 	}
 
 	url := pickAsset(latest)
+	if url == "" {
+		// A newer release exists and none of its assets can be applied here.
+		// Say that, rather than reporting the same thing as being current.
+		log.Printf("updater: %s is newer than %s, but no asset matched this install (%s/%s); "+
+			"reporting no_asset", latest.TagName, currentVersion, runtime.GOOS, runtime.GOARCH)
+		return &UpdateInfo{
+			Available: false,
+			Status:    StatusNoAsset,
+			Version:   latest.TagName,
+			Notes:     latest.Description,
+			Method:    applyMethod(),
+		}, nil
+	}
 	return &UpdateInfo{
-		Available:   url != "",
+		Available:   true,
+		Status:      StatusAvailable,
 		Version:     latest.TagName,
 		Notes:       latest.Description,
 		DownloadURL: url,

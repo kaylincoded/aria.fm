@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# check-frontend-contract.sh — relate the two sides of the frontend↔Go seam
+# that nothing else relates, and refuse a test suite that carries unexecuted
+# specs.
+#
+# The RPC-name half of this check lives in Go, as
+# TestFrontendRPCNamesAreRegistered in cmd/aria-server — it needs reflection
+# over *app.App to know what registerAPI would mount. This script covers the
+# two halves that reflection cannot see:
+#
+#   1. WebSocket topics. frontend subscribes with Events.On("topic"); Go emits
+#      by assigning a name and broadcasting it. A topic the frontend listens
+#      for that Go never names is a handler that can never fire.
+#   2. Skipped specs. A suite that goes green while carrying test.skip is the
+#      vm-mac-test.sh P0-5 pattern — a gate that reports without executing.
+#
+# aria.fm-m93d. Exits non-zero on any failure; prints every finding.
+
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+fail=0
+note() { printf '%s\n' "$*"; }
+bad()  { printf 'FAIL  %s\n' "$*"; fail=1; }
+ok()   { printf 'ok    %s\n' "$*"; }
+
+# ---------------------------------------------------------------- ws topics
+
+mapfile -t subscribed < <(
+  grep -rhoE 'Events\.On\(\s*"[a-z:]+"' frontend/src 2>/dev/null |
+    sed 's/.*"\(.*\)"/\1/' | sort -u
+)
+
+if [ "${#subscribed[@]}" -eq 0 ]; then
+  bad "found no Events.On subscriptions at all — the scan is broken, and a broken scan passes vacuously"
+else
+  missing=()
+  for topic in "${subscribed[@]}"; do
+    # Go names a topic as a plain string literal, sometimes at the emit call
+    # and sometimes by assigning it first, so match the literal anywhere in
+    # non-test Go source rather than only at a call site.
+    if ! grep -rqF "\"$topic\"" --include='*.go' app/ internal/ cmd/ \
+         --exclude='*_test.go' 2>/dev/null; then
+      missing+=("$topic")
+    fi
+  done
+  if [ "${#missing[@]}" -gt 0 ]; then
+    bad "frontend subscribes to ${#missing[@]} topic(s) no Go source names: ${missing[*]}"
+    note "      Each is a handler that can never fire."
+  else
+    ok "all ${#subscribed[@]} subscribed WebSocket topics are named in Go"
+  fi
+fi
+
+# Informational only: Go may legitimately emit something no view listens for.
+mapfile -t emitted < <(
+  grep -rhoE '(emitEvent|Emit)\(\s*"[a-z:]+"' app/ internal/ cmd/ --include='*.go' 2>/dev/null |
+    sed 's/.*"\(.*\)"/\1/' | sort -u
+)
+for topic in "${emitted[@]:-}"; do
+  [ -n "$topic" ] || continue
+  if ! printf '%s\n' "${subscribed[@]}" | grep -qxF "$topic"; then
+    note "note  Go emits \"$topic\" and no frontend view subscribes to it"
+  fi
+done
+
+# ------------------------------------------------------------ skipped specs
+
+mapfile -t specs < <(
+  find frontend e2e -path '*/node_modules' -prune -o \
+    \( -name '*.test.ts' -o -name '*.test.tsx' -o -name '*.spec.ts' -o -name '*.spec.tsx' \) \
+    -print 2>/dev/null
+)
+
+if [ "${#specs[@]}" -eq 0 ]; then
+  note "note  no frontend spec files exist yet (w1-frontend-proof-03/-04 add them)"
+else
+  skipped=$(grep -nE '\b(test|it|describe)\.(skip|only|fixme)\b|\bx(it|describe)\(' "${specs[@]}" 2>/dev/null || true)
+  if [ -n "$skipped" ]; then
+    bad "committed specs carry skipped or focused tests:"
+    printf '%s\n' "$skipped" | sed 's/^/        /'
+    note "      A suite that passes while carrying these reports without executing."
+  else
+    ok "no skipped or focused tests in ${#specs[@]} spec file(s)"
+  fi
+fi
+
+# ---------------------------------------------------------------- hardcoded
+
+# scripts/vm-mac-test.sh P0-5 is a checklist row that always reports pass
+# without running anything. Until w1-frontend-proof-12 replaces it, name it
+# here so it cannot be forgotten quietly.
+if grep -qE 'TODO.*P0-5|P0-5.*TODO' scripts/vm-mac-test.sh 2>/dev/null; then
+  note "note  scripts/vm-mac-test.sh still has the hardcoded P0-5 row (w1-frontend-proof-12)"
+fi
+
+exit "$fail"

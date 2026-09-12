@@ -147,6 +147,11 @@ export interface AudioSettings {
 // UpdateInfo mirrors updater.UpdateInfo — the result of a version check.
 export interface UpdateInfo {
   available: boolean;
+  // Which of the three outcomes produced this result. "no_asset" means a
+  // newer release exists but nothing in it can be applied to this install —
+  // it is NOT the same as being up to date, and must never be worded as if
+  // it were (aria.fm-dsvh).
+  status: "up_to_date" | "available" | "no_asset";
   version: string;
   notes: string;
   download_url: string;

@@ -40,3 +40,4 @@ Thumbs.db
 
 # Electron shell deps — reproducible via npm install (package script + CI run it)
 /electron/node_modules/
+

@@ -36,6 +36,92 @@ cp -rf source dest          # NOT: cp -r source dest
 - `apt-get` - use `-y` flag
 - `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
 
+## Standing constraints
+
+These bind every piece of work in this repo. They come out of the delivery
+audit (`aria.fm-rop9`), which found that where a session could prove its work
+with a unit test it did so thoroughly, and where proof needed a running app, a
+real account or a second machine, the work was written, reported complete, and
+closed unproven. The gap was never care — it was that no proof artifact was
+ever required, so the boundary of the testing got drawn by convenience.
+
+1. **An issue does not close without a proof artifact or an explicit waiver.**
+   A close reason that says only "Closed" is an unverified claim wearing a
+   completed status. It was 44% of them, and 73% in the month the audit was
+   written.
+
+2. **"NOT YET VERIFIED" blocks closure.** If an implementation note names a
+   test that has not been run, that note *is* the outstanding work. It may not
+   be inherited by a closed ticket. Five features were closed carrying their
+   own warning, each naming the exact test nobody ran.
+
+3. **Verification runs outside the system that produced the proof.** An agent
+   reading its own log is not verification. A different process, a different
+   tool, or a human is. A probe that calls the policy function directly
+   re-tests what the unit tests already cover and would miss an unmounted
+   guard entirely.
+
+4. **A test may never be adjusted to make a change pass.** If a test fails,
+   either the change is wrong or the test encoded the wrong behaviour — and
+   the second case needs saying out loud, not editing quietly.
+
+5. **Silent failure is a defect in its own right.** A path that cannot succeed
+   must say so. The macOS updater's whole cost was that its failure looked
+   exactly like being up to date.
+
+6. **Device emulation is not device testing.** A desktop browser's mobile mode
+   has already produced a false pass here; only real hardware settles a
+   mobile-rendering question.
+
+7. **Report what happened, including the parts that did not.** Partial
+   completion stated plainly is useful. Partial completion reported as done is
+   the failure the audit exists to catch.
+
+### What counts as proof
+
+A gate that has only ever been green cannot be told apart from one that cannot
+fail. **Demonstrate the check failing before you let it pass**, and put both
+runs in the close reason. Every gate in `check:` was landed that way.
+
+Close reasons carry one of three tokens:
+
+- `Proof: <what was run, and what it showed>`
+- `Verified: <who or what checked it, from outside>`
+- `WAIVED: <why no proof is possible here>` — first-class and counted, not a
+  loophole. A rising waiver rate is a visible signal; a rising bare-close rate
+  was not.
+
+Longer-form records live in `docs/verification/<bead-id>.md`. Recordings stay
+outside git; reference them by path and sha256.
+
+### Gates that run in CI
+
+| Gate | What it refuses |
+|---|---|
+| `go test ./...` | Includes `TestAPISurfaceMatchesGolden` — the `/api` route table exists nowhere else, since routes are reflected off `*app.App`. Deleting an exported method deletes an endpoint with no compile error. |
+| | And `TestFrontendRPCNamesAreRegistered` — every `rpc<T>("Name")` in `backend.ts` must resolve to a registered method. |
+| `scripts/check-frontend-contract.sh` | A WebSocket topic the frontend subscribes to that Go never names; a committed spec carrying `test.skip`/`.only`/`.fixme`. |
+| `scripts/check-coverage.sh` | A package below its floor in `scripts/coverage-floors.txt`; a floored package that stops reporting coverage; a floored package whose tests were deleted. Lowering a floor is a one-line diff that needs a reason in the commit message. |
+
+Run by hand, not in CI: `scripts/verify-release-signatures.sh <tag>` sweeps the
+published registry for unsigned artifacts. It shares no asset list with
+`sign-release.sh`, which verifies only what it just signed.
+
+### Things that are not true of this repo
+
+- A production build embeds the frontend into the Go binary. **A build log is
+  not evidence the new bundle is being served; the served hash is.**
+- Release signing uses a password-protected minisign key held offline.
+  **Agents structurally cannot sign.** Any step needing a signature is
+  human-owned, and so is anything needing real macOS/Windows hardware, root,
+  or interactive OAuth consent.
+- `Taskfile.yml` is largely aspirational. The real flow is
+  `cd frontend && bun run build`, then
+  `go build -tags production -o build/bin/aria-server ./cmd/aria-server`,
+  then `cd electron && npm start`.
+- The product is **aria.fm**. Never bare "aria" in anything a user reads.
+- Attribute decisions to bead ids in comments, never to people.
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:ca08a54f -->
 ## Beads Issue Tracker
 

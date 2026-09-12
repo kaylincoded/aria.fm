@@ -33,7 +33,7 @@ stages:
     # (Electron shell packaging). The Wails GUI cgo libs
     # (gtk4/webkitgtk-6.0/libsoup3) are gone — aria-server no longer
     # link-depends on Wails.
-    - apt-get install -y --no-install-recommends curl unzip build-essential pkg-config ca-certificates libasound2-dev nodejs npm
+    - apt-get install -y --no-install-recommends curl unzip build-essential pkg-config ca-certificates libasound2-dev nodejs npm jq
     - curl -fsSL https://bun.sh/install | bash
     - export PATH="$HOME/.bun/bin:$PATH"
 
@@ -51,6 +51,19 @@ check:
     # Full `go vet ./...` is skipped: it flags long-accepted warnings
     # (godbus Seek signature, FFI unsafe.Pointer) that aren't bugs.
     - go test ./...
+    # Behaviour gates, not build gates (aria.fm-obl4). Each of these was
+    # demonstrated failing before it was allowed to pass; a check that has
+    # only ever been green cannot be told apart from one that cannot fail.
+    #
+    # The frontend↔Go seam: WS topics the frontend subscribes to must exist
+    # in Go, and no committed spec may be skipped. The RPC-name half of the
+    # same seam is TestFrontendRPCNamesAreRegistered, inside go test above.
+    - scripts/check-frontend-contract.sh
+    # Coverage may not fall. Lowering a floor is a reviewed diff, not a drift.
+    - scripts/check-coverage.sh
+    # The close-discipline gate's own fixture table — 33 allow/deny cases.
+    # A gate nobody tests is the thing it exists to prevent.
+    - scripts/proof-gate.test.sh
     # darwin compile gates (aria.fm-tkl): purego is cgo-free, so both mac
     # arches cross-compile from this linux runner — the only merge-time
     # darwin protection until a mac runner exists. loader_darwin.go go:embeds

@@ -1,0 +1,30 @@
+# Coverage floors. A package listed here may not drop below its floor.
+#
+# Raising a floor locks in a gain: do it in the same commit that adds the
+# tests. LOWERING a floor is a visible one-line diff a reviewer has to approve,
+# and the commit message has to say why — that is the whole point of the file.
+# A number that drifts down quietly is what this replaces.
+#
+# Seeded 2026-09-11 from go1.27.1 on a developer machine. CI runs golang:1.26,
+# so re-seed from the first CI run if these disagree (aria.fm-x0my).
+#
+# The shape to watch: the small pure packages are near-perfect and the ones
+# holding the product — app, wshub, librespot, audio — are near-zero. The
+# floors stop that getting worse; raising them is the work.
+#
+# package<TAB>floor%
+aria.fm/app	12.8
+aria.fm/cmd/aria-server	23.6
+aria.fm/internal/audio	4.9
+aria.fm/internal/audio/eq	94.6
+aria.fm/internal/auth	50.7
+aria.fm/internal/imgproxy	84.2
+aria.fm/internal/librespot	9.8
+aria.fm/internal/localorigin	100.0
+aria.fm/internal/radio	91.8
+aria.fm/internal/settings	78.5
+aria.fm/internal/store	36.4
+aria.fm/internal/updater	31.1
+aria.fm/internal/webapi	34.3
+aria.fm/internal/whatsnew	96.7
+aria.fm/internal/wshub	7.3

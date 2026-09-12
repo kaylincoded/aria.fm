@@ -901,9 +901,16 @@ func (a *App) autoCheckUpdates() {
 		log.Printf("aria: auto update check: %v", err)
 		return
 	}
-	if info.Available {
+	switch {
+	case info.Available:
 		log.Printf("aria: update available: %s", info.Version)
 		a.emitEvent("update:available", info)
+	case info.Status == updater.StatusNoAsset:
+		// No toast: there is nothing the user can act on at launch. But the
+		// log has to distinguish this from being current, because those
+		// reading the same was the whole cost of aria.fm-dsvh.
+		log.Printf("aria: update %s exists but no asset applies to this install — "+
+			"self-update cannot proceed here", info.Version)
 	}
 }
 
