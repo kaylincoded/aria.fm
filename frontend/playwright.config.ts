@@ -17,9 +17,17 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: "bunx vite preview --port 4321 --strictPort",
+    // The local binary, not `bunx vite` — bunx resolves through a cache that
+    // behaves differently in a clean container, and the failure mode is a
+    // silent 60s timeout. --host pins the interface Playwright polls rather
+    // than trusting how "localhost" resolves in the runner.
+    command: "./node_modules/.bin/vite preview --port 4321 --strictPort --host 127.0.0.1",
     url: "http://127.0.0.1:4321",
     reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
+    timeout: 120_000,
+    // Without these the server's own error is swallowed and all anyone sees
+    // is "Timed out waiting 60000ms", which names the symptom and nothing else.
+    stdout: "pipe",
+    stderr: "pipe",
   },
 });

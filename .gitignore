@@ -52,3 +52,6 @@ frontend/test-results/
 # Stray binaries from `go build ./cmd/<x>` with no -o
 /aria-server
 /surface-probe
+
+# gitlab-ci-local scratch (container state + artifacts)
+.gitlab-ci-local/

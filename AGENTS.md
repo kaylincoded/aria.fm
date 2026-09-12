@@ -103,9 +103,21 @@ outside git; reference them by path and sha256.
 | `scripts/check-frontend-contract.sh` | A WebSocket topic the frontend subscribes to that Go never names; a committed spec carrying `test.skip`/`.only`/`.fixme`. |
 | `scripts/check-coverage.sh` | A package below its floor in `scripts/coverage-floors.txt`; a floored package that stops reporting coverage; a floored package whose tests were deleted. Lowering a floor is a one-line diff that needs a reason in the commit message. |
 
-Run by hand, not in CI: `scripts/verify-release-signatures.sh <tag>` sweeps the
-published registry for unsigned artifacts. It shares no asset list with
-`sign-release.sh`, which verifies only what it just signed.
+Run by hand, not in CI:
+
+- `scripts/ci-local.sh` runs the **real CI job in the real CI image**, via
+  gitlab-ci-local + docker. Run it before pushing anything that touches a
+  gate. Two pushes went red because a check passed on a developer machine and
+  failed in the container — go1.27.1 vs go1.26.8 statement counting, and jsdom
+  crashing on the Node that `golang:1.26-trixie` ships. Neither was visible
+  locally.
+- `scripts/verify-release-signatures.sh <tag>` sweeps the published registry
+  for unsigned artifacts. It shares no asset list with `sign-release.sh`,
+  which verifies only what it just signed.
+- `scripts/probe-surface.sh` builds, starts a server on a scratch loopback
+  port, and drives `cmd/surface-probe` against it from outside the process.
+- `scripts/verify-served-bundle.sh <origin>` answers the question a build log
+  cannot: is the bundle being served the one on disk?
 
 ### Things that are not true of this repo
 
