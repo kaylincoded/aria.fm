@@ -1,0 +1,390 @@
+import { expect, test, type Page } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { installBackend, installSocket } from "./fixtures/backend";
+import { catalogHandlers, REMOTE_IMAGE } from "./fixtures/catalog";
+
+// aria.fm-lzfg (w4-trust-boundary-06) — the violation-collection run.
+//
+// The report-only policy has been live since aria.fm-3mqe, and "no reports
+// arrived" is not evidence: a surface nobody opened reports nothing, and the
+// server log cannot distinguish that from a clean surface. So this drives a
+// headless Chromium over every content surface the app can render and records
+// what the browser reported on EACH — including the surfaces that reported
+// nothing, because a transcript of only the failures is indistinguishable
+// from a transcript of a sweep that never ran.
+//
+// The discriminator is the securitypolicyviolation event rather than the
+// /csp-report sink: the event is synchronous with the block, carries the
+// directive, and arrives even when the harness aborts the request (which it
+// does for anything off-localhost). The sink is a server-side convenience;
+// the event is the measurement. Established in csp-redirect.spec.ts.
+//
+// Runs against a REAL aria-server, because the policy exists nowhere else —
+// vite preview serves no CSP at all, so a sweep against :4321 would report a
+// clean run for the wrong reason.
+//
+// One stand-in, named because it changes what a clean row means: /img is
+// fulfilled with a local pixel for the content surfaces. The proxy only
+// fetches *.scdn.co, and a synthetic catalogue cannot host an image on a
+// Spotify CDN, so without this EVERY cover takes the proxy's 302 fallback and
+// every surface reports the same violation — which would say nothing about
+// the surfaces themselves. The fulfilled pixel is the healthy proxy; the
+// fallback is measured separately, once, by the surface that provokes the
+// real server into it.
+
+const SERVER = process.env.ARIA_PROBE_ORIGIN ?? "http://127.0.0.1:34230";
+
+/** A 1x1 transparent GIF — the bytes a healthy proxy would return. */
+const PIXEL = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+const ARTIFACTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../artifacts");
+
+interface Violation {
+  directive: string;
+  blocked: string;
+}
+
+interface Row {
+  surface: string;
+  /** Directives this surface is EXPECTED to violate, with why. */
+  expected: Record<string, string>;
+  violations: Violation[];
+  reached: boolean;
+  note?: string;
+}
+
+/**
+ * One content surface, and how to get to it from wherever the last one left
+ * the app. Each drive() is responsible for arriving; a drive that throws is
+ * recorded as unreached rather than aborting the sweep, because a sweep that
+ * stops at the first snag produces a transcript that looks clean.
+ */
+interface Surface {
+  name: string;
+  expected?: Record<string, string>;
+  drive: (page: Page) => Promise<void>;
+}
+
+/**
+ * Back to the library root, whatever is open. The queue panel gets an
+ * explicit close: Escape does not dismiss it, and left open it covers the
+ * transport controls the next surface needs to click.
+ */
+async function home(page: Page) {
+  await page.keyboard.press("Escape");
+  const closeQueue = page.getByRole("button", { name: "Close queue" });
+  if (await closeQueue.isVisible().catch(() => false)) await closeQueue.click();
+  await page.getByRole("button", { name: "Library", exact: true }).first().click();
+  await page.waitForTimeout(300);
+}
+
+const surfaces: Surface[] = [
+  {
+    name: "library · songs",
+    drive: async (page) => {
+      await home(page);
+      await page.getByRole("button", { name: "Songs", exact: true }).first().click();
+      await expect(page.getByText("Sweep Track 1").first()).toBeVisible({ timeout: 5_000 });
+    },
+  },
+  {
+    name: "library · albums",
+    drive: async (page) => {
+      await page.getByRole("button", { name: "Albums", exact: true }).first().click();
+      await expect(page.getByText("Sweep Album").first()).toBeVisible({ timeout: 5_000 });
+    },
+  },
+  {
+    name: "library · artists",
+    drive: async (page) => {
+      await page.getByRole("button", { name: "Artists", exact: true }).first().click();
+      await expect(page.getByText("Sweep Artist").first()).toBeVisible({ timeout: 5_000 });
+    },
+  },
+  {
+    name: "library · playlists",
+    drive: async (page) => {
+      await page.getByRole("button", { name: "Playlists", exact: true }).first().click();
+      await expect(page.getByText("Sweep Playlist").first()).toBeVisible({ timeout: 5_000 });
+    },
+  },
+  {
+    name: "album detail",
+    drive: async (page) => {
+      await page.getByRole("button", { name: "Albums", exact: true }).first().click();
+      await page.getByRole("button", { name: /Sweep Album/ }).first().click();
+      // The hero heading, not the label: AlbumPage renders the title as an
+      // <h1> and does not surface the record label at all.
+      await expect(page.getByRole("heading", { name: "Sweep Album" })).toBeVisible({
+        timeout: 5_000,
+      });
+    },
+  },
+  {
+    name: "artist detail",
+    drive: async (page) => {
+      await home(page);
+      await page.getByRole("button", { name: "Artists", exact: true }).first().click();
+      await page.getByRole("button", { name: /Sweep Artist/ }).first().click();
+      await page.waitForTimeout(800);
+    },
+  },
+  {
+    name: "playlist detail",
+    drive: async (page) => {
+      await home(page);
+      await page.getByRole("button", { name: "Playlists", exact: true }).first().click();
+      await page.getByRole("button", { name: /Sweep Playlist/ }).first().click();
+      await page.waitForTimeout(800);
+    },
+  },
+  {
+    name: "command palette (Radix dialog)",
+    drive: async (page) => {
+      await home(page);
+      await page.keyboard.press("Control+k");
+      await page.waitForTimeout(800);
+    },
+  },
+  {
+    name: "search results",
+    drive: async (page) => {
+      await page.keyboard.type("sweep");
+      await page.waitForTimeout(1_200);
+      await page.keyboard.press("Escape");
+    },
+  },
+  {
+    name: "preferences modal",
+    drive: async (page) => {
+      await home(page);
+      await page.keyboard.press("Control+,");
+      await page.waitForTimeout(1_000);
+      await page.keyboard.press("Escape");
+    },
+  },
+  {
+    name: "queue panel",
+    drive: async (page) => {
+      await home(page);
+      await page.getByRole("button", { name: /queue/i }).first().click();
+      await page.waitForTimeout(600);
+      await page.keyboard.press("Escape");
+    },
+  },
+  {
+    name: "lyrics",
+    drive: async (page) => {
+      await home(page);
+      await page.getByRole("button", { name: "Toggle lyrics" }).first().click();
+      await expect(page.getByText("A first sweep line").first()).toBeVisible({ timeout: 5_000 });
+      await page.getByRole("button", { name: "Toggle lyrics" }).first().click();
+    },
+  },
+  {
+    name: "context menu (album card)",
+    drive: async (page) => {
+      await home(page);
+      await page.getByRole("button", { name: "Albums", exact: true }).first().click();
+      await page.getByRole("button", { name: /Sweep Album/ }).first().click({ button: "right" });
+      await page.waitForTimeout(600);
+      await page.keyboard.press("Escape");
+    },
+  },
+  {
+    name: "station detail",
+    expected: {
+      "img-src": `StationPage renders station.image_url raw rather than through /img, so a cross-origin cover reaches CSP directly (${REMOTE_IMAGE}). This is aria.fm-9mnj's decision, and the sweep's control: a directive that never fires cannot be shown to work.`,
+    },
+    drive: async (page) => {
+      await home(page);
+      await page.getByRole("button", { name: "Albums", exact: true }).first().click();
+      await page.getByRole("button", { name: /Sweep Album/ }).first().click({ button: "right" });
+      await page.getByText("Go to radio", { exact: true }).first().click();
+      await expect(page.getByText("Sweep Radio").first()).toBeVisible({ timeout: 5_000 });
+    },
+  },
+  {
+    name: "cover fallback (the /img proxy's own 302)",
+    expected: {
+      "img-src": "The proxy answers anything it will not or cannot serve with a 302 to the original CDN URL — a disallowed host, an upstream error, an offline machine. CSP matches img-src against the TARGET of a redirect (measured in csp-redirect.spec.ts), so every cover takes this path the moment the proxy cannot serve it, and under an ENFORCING policy that is not a degraded image, it is no image. This is the single largest input to aria.fm-9mnj.",
+    },
+    drive: async (page) => {
+      await home(page);
+      // Un-intercepted: this one reaches the real server, which redirects it
+      // to a host img-src 'self' does not name.
+      await page.evaluate(() => {
+        const img = document.createElement("img");
+        img.src = "/img?real=1&u=" + encodeURIComponent("https://example.invalid/cover.jpg");
+        document.body.appendChild(img);
+      });
+      await page.waitForTimeout(1_200);
+    },
+  },
+];
+
+/**
+ * Runs one surface under its own deadline. Without this a single missing
+ * selector burns the whole test budget waiting, and the run dies with a
+ * timeout instead of a transcript — the sweep's output is the artifact, so
+ * it has to survive its own failures.
+ */
+async function withDeadline(fn: () => Promise<void>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`surface not reached within ${ms}ms`)), ms);
+  });
+  try {
+    await Promise.race([fn(), deadline]);
+  } finally {
+    clearTimeout(timer!);
+  }
+}
+
+test("CSP violation sweep over every content surface", async ({ page }) => {
+  test.setTimeout(300_000);
+  // Short, because every wait here is either instant or a miss. The default
+  // 30s turns one bad selector into half the run.
+  page.setDefaultTimeout(4_000);
+
+  const log = await installBackend(page, catalogHandlers);
+  await installSocket(page);
+
+  // Registered after installBackend's catch-all: Playwright matches handlers
+  // most-recent-first, so this takes precedence over the fallback chain.
+  // `real=1` opts a request out and lets it reach the server's own /img,
+  // which is how the fallback surface below provokes a genuine 302.
+  await page.route("**/img*", (route) => {
+    if (new URL(route.request().url()).searchParams.get("real") === "1") {
+      return route.fallback();
+    }
+    return route.fulfill({ status: 200, contentType: "image/gif", body: PIXEL });
+  });
+
+  // Installed before any document so no violation can fire before the
+  // listener exists — the first paint is where an un-nonced style would
+  // land, and an afterwards-attached listener would miss exactly that.
+  await page.addInitScript(() => {
+    (window as any).__v = [];
+    document.addEventListener("securitypolicyviolation", (e: any) => {
+      (window as any).__v.push({ directive: e.violatedDirective, blocked: e.blockedURI });
+    });
+  });
+
+  await page.goto(SERVER + "/");
+  await expect(page.locator("#root")).not.toBeEmpty({ timeout: 15_000 });
+
+  const all = async (): Promise<Violation[]> =>
+    (await page.evaluate(() => (window as any).__v ?? [])) as Violation[];
+
+  const rows: Row[] = [];
+
+  // The document's own load, before any interaction. A violation here is in
+  // the bundle itself rather than in anything a user did.
+  rows.push({
+    surface: "cold document load",
+    expected: {},
+    violations: await all(),
+    reached: true,
+  });
+
+  let seen = (await all()).length;
+  for (const s of surfaces) {
+    let reached = true;
+    let note: string | undefined;
+    try {
+      await withDeadline(() => s.drive(page), 25_000);
+    } catch (err) {
+      reached = false;
+      note = err instanceof Error ? err.message.split("\n")[0] : String(err);
+    }
+    const now = await all();
+    rows.push({
+      surface: s.name,
+      expected: s.expected ?? {},
+      violations: now.slice(seen),
+      reached,
+      note,
+    });
+    seen = now.length;
+  }
+
+  // What was actually being served, so a transcript cannot be mistaken for a
+  // description of a different build. Asset names are content-hashed by Vite,
+  // which is why scripts/verify-served-bundle.sh compares them rather than
+  // hashing index.html.
+  const index = await (await page.request.get(SERVER + "/")).text();
+  const assets = [...new Set([...index.matchAll(/\/assets\/([A-Za-z0-9._-]+)/g)].map((m) => m[1]))];
+  const policy =
+    (await page.request.get(SERVER + "/")).headers()["content-security-policy-report-only"] ??
+    (await page.request.get(SERVER + "/")).headers()["content-security-policy"] ??
+    "";
+  let commit = "unknown";
+  try {
+    commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
+  } catch {
+    /* a sweep run outside a checkout still produces a usable transcript */
+  }
+
+  const transcript = {
+    issue: "aria.fm-lzfg",
+    commit,
+    origin: SERVER,
+    served_assets: assets.sort(),
+    policy,
+    mode: policy && index ? "report-only" : "unknown",
+    off_host_requests: log.offHost,
+    rows,
+  };
+
+  fs.mkdirSync(ARTIFACTS, { recursive: true });
+  const stem = path.join(ARTIFACTS, `csp-sweep-${commit}`);
+  fs.writeFileSync(`${stem}.json`, JSON.stringify(transcript, null, 2));
+
+  const lines: string[] = [
+    `CSP violation sweep — ${commit}`,
+    `origin:  ${SERVER}`,
+    `assets:  ${assets.sort().join(", ") || "(none)"}`,
+    `policy:  ${policy || "(none served)"}`,
+    "",
+  ];
+  for (const r of rows) {
+    const status = !r.reached ? "UNREACHED" : r.violations.length === 0 ? "clean" : "VIOLATIONS";
+    lines.push(`${status.padEnd(10)}  ${r.surface}`);
+    for (const v of r.violations) lines.push(`              ${v.directive}  ${v.blocked}`);
+    if (r.note) lines.push(`              note: ${r.note}`);
+  }
+  fs.writeFileSync(`${stem}.txt`, lines.join("\n") + "\n");
+  console.log("\n" + lines.join("\n") + "\n");
+
+  // Every surface must have been reached. An unreached surface is a hole in
+  // the sweep, and a sweep with holes reports "clean" for surfaces it never
+  // opened — the exact failure this item exists to close.
+  const unreached = rows.filter((r) => !r.reached).map((r) => `${r.surface}: ${r.note}`);
+  expect(unreached, "surfaces the sweep could not reach").toEqual([]);
+
+  // A violation is acceptable only where the surface declared it in advance,
+  // with a reason. Anything else is new information and must fail.
+  const undeclared = rows.flatMap((r) =>
+    r.violations
+      .filter((v) => !Object.keys(r.expected).some((d) => v.directive.includes(d)))
+      .map((v) => `${r.surface}: ${v.directive} ${v.blocked}`),
+  );
+  expect(undeclared, "undeclared CSP violations").toEqual([]);
+
+  // And the declared ones must actually fire. A policy whose only evidence is
+  // that nothing was ever reported is indistinguishable from no policy at
+  // all, so the one surface expected to violate has to prove it does.
+  for (const r of rows) {
+    for (const directive of Object.keys(r.expected)) {
+      expect(
+        r.violations.some((v) => v.directive.includes(directive)),
+        `${r.surface} was expected to violate ${directive} and did not — ` +
+          `either the sink was fixed (update this expectation) or the sweep ` +
+          `is not reaching it, which would make every other clean row suspect`,
+      ).toBe(true);
+    }
+  }
+});
