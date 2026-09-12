@@ -221,6 +221,10 @@ func main() {
 	// binary (location-independent, single-file release); dev builds serve
 	// frontend/dist from the working directory so a Vite rebuild needs no Go
 	// recompile. See internal/webui.
+	// index.html is served by hand so the per-request CSP nonce can be
+	// substituted into it (aria.fm-x1a1). Everything else is static.
+	irisApp.Get("/", serveIndex(webui.Assets()))
+	irisApp.Get("/index.html", serveIndex(webui.Assets()))
 	if webui.Embedded {
 		irisApp.HandleDir("/", webui.Assets())
 	} else {

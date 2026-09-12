@@ -34,13 +34,22 @@ const cspReportRoute = "/csp-report"
 //
 // connect-src names the socket explicitly rather than trusting that 'self'
 // covers ws:// — it may, and the explicit form costs nothing to be sure.
-func candidateCSP(addr string) string {
+func candidateCSP(addr, nonce string) string {
 	ws := "ws://" + addr
+	// The nonce is what lets style-src stay strict. react-style-singleton
+	// injects a <style> on every dialog open; labelling it is the fix, and
+	// 'unsafe-inline' is the one contract C-6 forbids by name.
+	script := "script-src 'self'"
+	style := "style-src 'self'"
+	if nonce != "" {
+		script += " 'nonce-" + nonce + "'"
+		style += " 'nonce-" + nonce + "'"
+	}
 	directives := []string{
 		// Everything not named below is denied.
 		"default-src 'none'",
-		"script-src 'self'",
-		"style-src 'self'",
+		script,
+		style,
 		"img-src 'self'",
 		"font-src 'self'",
 		"connect-src 'self' " + ws,
@@ -68,8 +77,14 @@ func candidateCSP(addr string) string {
 // /ws, which is diverted by WrapRouter before the router runs — correct, since
 // CSP governs documents and workers, not socket upgrades.
 func securityHeaders(addr string) iris.Handler {
-	policy := candidateCSP(addr)
 	return func(ctx iris.Context) {
+		// One nonce per request, generated here and handed to the index
+		// handler through the context so the document and the header cannot
+		// disagree about it.
+		nonce := newNonce()
+		ctx.Values().Set(nonceContextKey, nonce)
+		policy := candidateCSP(addr, nonce)
+
 		h := ctx.ResponseWriter().Header()
 		// REPORT-ONLY: the browser reports violations and blocks nothing.
 		// Flipping to Content-Security-Policy is a separate, evidence-led
