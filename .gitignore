@@ -41,3 +41,6 @@ Thumbs.db
 # Electron shell deps — reproducible via npm install (package script + CI run it)
 /electron/node_modules/
 
+
+# Probe transcripts are build-specific evidence, kept as CI artifacts.
+artifacts/

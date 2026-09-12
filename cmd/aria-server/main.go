@@ -22,11 +22,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 
 	"aria.fm/app"
@@ -45,11 +48,60 @@ import (
 	icache "github.com/kataras/iris/v12/cache"
 )
 
-// addr is the fixed loopback bind address. The Electron shell will load
+// defaultAddr is the loopback bind address. The Electron shell will load
 // http://127.0.0.1:34115.
-const addr = "127.0.0.1:34115"
+const defaultAddr = "127.0.0.1:34115"
+
+// addr is the address this process actually binds, and the host the origin
+// allowlist is derived from. It is resolved once at startup.
+var addr = defaultAddr
+
+// resolveAddr reads ARIA_SERVER_ADDR and validates it is loopback.
+//
+// The override exists so a probe suite can drive a real listener without
+// colliding with a running aria.fm on the fixed port (aria.fm-hvdl). It
+// deliberately cannot widen the bind surface: the whole security posture of
+// this server is that it is reachable only from this machine, and an env var
+// that could publish it to a LAN would trade that away for test convenience.
+// Anything that is not a loopback host is refused, and the process exits
+// rather than starting on an address the operator did not mean.
+func resolveAddr(env string) (string, error) {
+	if env == "" {
+		return defaultAddr, nil
+	}
+	host, port, err := net.SplitHostPort(env)
+	if err != nil {
+		return "", fmt.Errorf("ARIA_SERVER_ADDR %q is not host:port: %w", env, err)
+	}
+	if _, err := strconv.Atoi(port); err != nil {
+		return "", fmt.Errorf("ARIA_SERVER_ADDR %q has a non-numeric port", env)
+	}
+	switch strings.ToLower(host) {
+	case "localhost":
+		// Resolves to loopback everywhere in practice, but it is a name, and
+		// a name is resolved by something this process does not control.
+		return "", fmt.Errorf("ARIA_SERVER_ADDR %q: use a literal loopback IP, not a hostname", env)
+	case "":
+		return "", fmt.Errorf("ARIA_SERVER_ADDR %q binds every interface, which would publish the API", env)
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return "", fmt.Errorf("ARIA_SERVER_ADDR %q: host is not an IP literal", env)
+	}
+	if !ip.IsLoopback() {
+		return "", fmt.Errorf("ARIA_SERVER_ADDR %q is not a loopback address; "+
+			"this server is reachable only from this machine by design", env)
+	}
+	return env, nil
+}
 
 func main() {
+	resolved, err := resolveAddr(os.Getenv("ARIA_SERVER_ADDR"))
+	if err != nil {
+		log.Fatalf("aria-server: %v", err)
+	}
+	addr = resolved
+
 	// Must run before librespot.Open loads the cdylib — on windows it
 	// redirects the process std handles the Rust logger writes to.
 	setupLogging()
