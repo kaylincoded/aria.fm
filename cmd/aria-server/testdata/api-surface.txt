@@ -13,6 +13,7 @@ CheckSavedPlaylist
 CheckSavedTracks
 ClearCache
 CreatePlaylist
+CurrentPlaybackSnapshot
 DismissWhatsNew
 FollowArtists
 FollowPlaylist

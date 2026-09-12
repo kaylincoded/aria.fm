@@ -1288,6 +1288,32 @@ func (a *App) GetPlaybackState() (*types.PlaybackState, error) {
 	return a.api.GetPlaybackState(a.ctx)
 }
 
+// CurrentPlaybackSnapshot returns the state the app is already holding, with
+// no round-trip to Spotify.
+//
+// pollPlayback emits playback:state only when the state DIFFERS from the last
+// snapshot, so a client that connects between changes is never told anything
+// and renders no now-playing bar until the next change — which is
+// aria.fm-31dr, and which also blocks headless screenshot verification of the
+// transport. The snapshot the client should have been handed is the one held
+// here.
+//
+// Deliberately not GetPlaybackState: that asks Spotify, which costs a round
+// trip on every cold load and fails during a dropout — exactly when
+// pollPlayback is holding the last-known state on purpose so the bar keeps
+// its metadata.
+func (a *App) CurrentPlaybackSnapshot() (*types.PlaybackState, error) {
+	a.mu.RLock()
+	ps := a.lastState
+	a.mu.RUnlock()
+	if ps == nil {
+		return nil, nil
+	}
+	// Copy: the caller must not be able to mutate the shared snapshot.
+	snapshot := *ps
+	return &snapshot, nil
+}
+
 // Pause pauses playback. Prefers the local Spirc path (sub-50ms) when
 // Aria is the active Connect device; falls back to the Web API otherwise.
 func (a *App) Pause() error {

@@ -201,6 +201,18 @@ function AppContent({
   }, []);
 
   useEffect(() => {
+    // Seed the now-playing bar from the state the backend already holds.
+    // playback:state is emitted only when the state CHANGES, so a client that
+    // loads between changes would otherwise render no bar until the next one
+    // — and "the next one" can be a whole track away (aria.fm-31dr).
+    backend
+      .CurrentPlaybackSnapshot()
+      .then((ps) => {
+        // Never clobber a live event that arrived first: the socket can beat
+        // this request, and the event is the fresher of the two.
+        if (ps) setPlayback((prev) => prev ?? ps);
+      })
+      .catch(() => {});
     backend.GetVersion().then(setVersion).catch(() => setVersion("?"));
     backend.IsSignedIn().then(setSignedIn).catch(() => {});
     backend.GetSessionState().then(setSession).catch(() => {});

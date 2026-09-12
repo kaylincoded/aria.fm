@@ -142,6 +142,13 @@ export async function GetPlaybackState(): Promise<PlaybackState | null> {
   return rpc<PlaybackState | null>("GetPlaybackState");
 }
 
+// The state the backend is already holding, with no round-trip to Spotify.
+// Used to seed a cold load: playback:state is only emitted on a CHANGE, so a
+// client that connects between changes is never told anything (aria.fm-31dr).
+export async function CurrentPlaybackSnapshot(): Promise<PlaybackState | null> {
+  return rpc<PlaybackState | null>("CurrentPlaybackSnapshot");
+}
+
 export async function Pause(): Promise<void> {
   return rpc<void>("Pause");
 }
