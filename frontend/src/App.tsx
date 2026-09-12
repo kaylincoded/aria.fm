@@ -200,6 +200,14 @@ function AppContent({
     outageToastRef.current = null;
   }, []);
 
+  // A terminal account state blocks the pane, but must never unmount the
+  // library underneath it (aria.fm-qdud). Carries the narrowed state rather
+  // than a boolean so the prompt keeps its literal-union prop type.
+  const blockedState =
+    session?.state === "premium-required" || session?.state === "not-registered"
+      ? session.state
+      : null;
+
   useEffect(() => {
     // Seed the now-playing bar from the state the backend already holds.
     // playback:state is emitted only when the state CHANGES, so a client that
@@ -1077,18 +1085,26 @@ function AppContent({
                 scrollbarGutter: "stable",
               }}
             >
-              {session?.state === "premium-required" ||
-              session?.state === "not-registered" ? (
-                // OAuth succeeded but the account can't drive aria — a
-                // terminal state (aria.fm-i31 / aria.fm-089). Block the whole
-                // pane with an explanation instead of letting every library
-                // fetch 403 into a broken-looking empty UI.
-                <AccountBlockedPrompt
-                  state={session.state}
-                  onSignOut={() => setConfirmSignOut(true)}
-                  busy={busy}
-                />
-              ) : (
+              {/* OAuth succeeded but the account can't drive aria.fm — a
+                  terminal state (aria.fm-i31 / aria.fm-089). Block the pane
+                  with an explanation instead of letting every library fetch
+                  403 into a broken-looking empty UI.
+
+                  Shown ALONGSIDE the library rather than instead of it. A
+                  ternary here unmounted the whole subtree, and React takes
+                  every child's state with it — the loaded pages and the
+                  scroll position included. That is aria.fm-qdud: a transient
+                  session state emptied the library and sent the user back to
+                  the top. Five lines below, library-vs-search already swaps
+                  by display for exactly this reason; this was the one place
+                  that swapped by unmount. */}
+              <div
+                // aria-hidden + inert so the covered library is not reachable
+                // by screen reader or keyboard while the prompt is up.
+                aria-hidden={blockedState ? true : undefined}
+                inert={blockedState ? true : undefined}
+                style={{ display: "contents" }}
+              >
                 <>
                   <div
                     style={{
@@ -1127,8 +1143,30 @@ function AppContent({
                     />
                   </div>
                 </>
-              )}
+              </div>
             </main>
+            {blockedState && (
+              <div
+                // Covers the pane rather than replacing it. Swapping the
+                // subtree out through a ternary unmounted LibraryPage and took
+                // its loaded pages with it (aria.fm-qdud); hiding it with
+                // display:none keeps the component but collapses the scroll
+                // container, and a browser zeroes scrollTop on a zero-height
+                // scroller — so that loses the position anyway. Covering
+                // leaves the library in flow, which is what preserves both.
+                //
+                // Sibling of <main>, not a child: <main> is the scroller, and
+                // an absolutely positioned child of a scroller scrolls with
+                // its content.
+                className="absolute inset-0 z-30 bg-background"
+              >
+                <AccountBlockedPrompt
+                  state={blockedState}
+                  onSignOut={() => setConfirmSignOut(true)}
+                  busy={busy}
+                />
+              </div>
+            )}
             {signedIn && (
               <PageStack
                 routes={nav.detailRoutes}
