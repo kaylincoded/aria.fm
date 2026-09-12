@@ -44,7 +44,7 @@
 %global __requires_exclude_from ^%{instdir}/.*$
 
 Name:           aria-fm
-Version:        0.7.3
+Version:        0.7.4
 Release:        1%{?dist}
 Summary:        Native Spotify desktop client — Go + Electron (Chromium) + librespot
 
@@ -202,6 +202,9 @@ install -Dm644 aria.png \
 %{instdir}/*
 
 %changelog
+* Sat Sep 12 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.7.4-1
+- Update to 0.7.4.
+
 * Tue Sep 08 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.7.3-1
 - Update to 0.7.3.
 
