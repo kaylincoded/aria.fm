@@ -17,7 +17,21 @@ tasks:
       # error that names neither packaging nor lipo. Same for the OS builds
       # below, which share the path across GOOS values.
       - rm -f build/bin/aria-server
-      - go build -o build/bin/aria-server ./cmd/aria-server
+      # VERSION is injected the same way scripts/package-electron.sh does it,
+      # so a dev run can be told it is any version. Its one real use is
+      # previewing the What's New modal for an unreleased tag: the modal is
+      # gated on GetVersion() differing from settings' last_seen_version, and
+      # a dev build reports 0.0.0-dev forever, so the modal can never fire.
+      #
+      # Keep the leading v — git describe produces v0.7.3, settings stores it
+      # that way, and whatsnew.For returns nil without it. A missing v shows
+      # nothing and looks identical to notes that failed to parse.
+      #
+      #   task dev VERSION=v0.7.4
+      #
+      # Seeing it a second time needs last_seen_version reset in
+      # ~/.config/aria.fm/settings.json — dismissing the modal writes it.
+      - go build -ldflags="-X aria.fm/app.version={{.VERSION | default "0.0.0-dev"}}" -o build/bin/aria-server ./cmd/aria-server
       - cd electron && npm start
 
   build:
@@ -39,7 +53,7 @@ tasks:
       - task: frontend:build
       - task: librespot:stage
       - rm -f build/bin/aria-server
-      - GOOS=linux go build -tags production -ldflags="-s -w" -o build/bin/aria-server ./cmd/aria-server
+      - GOOS=linux go build -tags production -ldflags="-s -w -X aria.fm/app.version={{.VERSION | default "0.0.0-dev"}}" -o build/bin/aria-server ./cmd/aria-server
 
   darwin:build:
     desc: Build for macOS
@@ -48,7 +62,7 @@ tasks:
       - task: librespot:stage
         vars: { TARGET: darwin }
       - rm -f build/bin/aria-server
-      - GOOS=darwin go build -tags production -ldflags="-s -w" -o build/bin/aria-server ./cmd/aria-server
+      - GOOS=darwin go build -tags production -ldflags="-s -w -X aria.fm/app.version={{.VERSION | default "0.0.0-dev"}}" -o build/bin/aria-server ./cmd/aria-server
 
   windows:build:
     desc: Build for Windows
@@ -59,7 +73,7 @@ tasks:
       - rm -f build/bin/aria-server.exe
       # -H windowsgui: build a GUI-subsystem binary so the Electron shell can
       # spawn the sidecar without Windows popping a console window.
-      - GOOS=windows go build -tags production -ldflags="-s -w -H windowsgui" -o build/bin/aria-server.exe ./cmd/aria-server
+      - GOOS=windows go build -tags production -ldflags="-s -w -H windowsgui -X aria.fm/app.version={{.VERSION | default "0.0.0-dev"}}" -o build/bin/aria-server.exe ./cmd/aria-server
       - cp internal/librespot/embedded/librespot_ffi.dll build/bin/librespot_ffi.dll
 
   test:
