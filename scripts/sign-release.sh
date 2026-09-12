@@ -67,12 +67,29 @@ plan() { [ "$DRY" -eq 1 ] && printf 'would: %s\n' "$*" || return 0; }
 
 # ---- 1. classification gate, before anything is signed -------------------
 say "==> classifying ${TAG}'s published artifacts"
-if ! scripts/release-manifest.sh "$TAG" --check; then
-  echo >&2
-  echo "Refusing to sign a release carrying a file no rule describes." >&2
-  echo "Add a rule to classify() in scripts/release-manifest.sh first." >&2
-  exit 1
-fi
+scripts/release-manifest.sh "$TAG" --check
+case "$?" in
+  0) ;;
+  3)
+    # Not a classification problem at all. Reporting one here sent someone to
+    # edit classify() for a release that simply did not exist yet.
+    echo >&2
+    echo "Nothing to sign: ${TAG} has no artifacts in the registry." >&2
+    echo "Push the tag and let its pipeline finish, then run this again." >&2
+    exit 3
+    ;;
+  1)
+    echo >&2
+    echo "Refusing to sign a release carrying a file no rule describes." >&2
+    echo "Add a rule to classify() in scripts/release-manifest.sh first." >&2
+    exit 1
+    ;;
+  *)
+    echo >&2
+    echo "Could not classify ${TAG}'s artifacts (missing tool, or bad usage)." >&2
+    exit 2
+    ;;
+esac
 
 # ---- 2. what the registry actually holds ---------------------------------
 pkg_id=$(curl -fsSL "${API}/packages?package_type=generic&per_page=100" 2>/dev/null |

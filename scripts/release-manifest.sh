@@ -19,6 +19,14 @@
 #   scripts/release-manifest.sh <tag> --check    # classify only; exit 1 on a gap
 #   scripts/release-manifest.sh --self-test      # the table, offline
 #
+# Exit codes are distinguishable on purpose, because the caller needs to tell
+# "this release does not exist yet" from "this release contains something I
+# cannot describe" — they call for completely different actions:
+#   0  fine
+#   1  a published file matches no classification rule
+#   2  bad usage, or a missing tool
+#   3  no such release in the registry
+#
 # Signing and publishing it is sign-release.sh's job; this only describes.
 
 set -uo pipefail
@@ -94,11 +102,17 @@ fi
 
 pkg_id=$(curl -fsSL "${API}/packages?package_type=generic&per_page=100" 2>/dev/null |
   jq -r --arg v "$TAG" '.[] | select(.version == $v) | .id' | head -1)
-[ -n "$pkg_id" ] || { echo "no generic package found for ${TAG}" >&2; exit 1; }
+if [ -z "$pkg_id" ]; then
+  echo "no generic package found for ${TAG} — has that tag been pushed and its pipeline finished?" >&2
+  exit 3
+fi
 
 mapfile -t files < <(curl -fsSL "${API}/packages/${pkg_id}/package_files?per_page=100" 2>/dev/null |
   jq -r '.[].file_name' | sort -u)
-[ "${#files[@]}" -gt 0 ] || { echo "registry listed no files for ${TAG}" >&2; exit 1; }
+if [ "${#files[@]}" -eq 0 ]; then
+  echo "registry listed no files for ${TAG} — the package exists but is empty" >&2
+  exit 3
+fi
 
 entries=()
 unclassified=()
