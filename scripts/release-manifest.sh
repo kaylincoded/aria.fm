@@ -103,14 +103,14 @@ fi
 pkg_id=$(curl -fsSL "${API}/packages?package_type=generic&per_page=100" 2>/dev/null |
   jq -r --arg v "$TAG" '.[] | select(.version == $v) | .id' | head -1)
 if [ -z "$pkg_id" ]; then
-  echo "no generic package found for ${TAG} — has that tag been pushed and its pipeline finished?" >&2
+  echo "FAIL  nothing published under ${TAG} — cut the tag first." >&2
   exit 3
 fi
 
 mapfile -t files < <(curl -fsSL "${API}/packages/${pkg_id}/package_files?per_page=100" 2>/dev/null |
   jq -r '.[].file_name' | sort -u)
 if [ "${#files[@]}" -eq 0 ]; then
-  echo "registry listed no files for ${TAG} — the package exists but is empty" >&2
+  echo "FAIL  nothing published under ${TAG} — the package exists but is empty." >&2
   exit 3
 fi
 
@@ -136,8 +136,8 @@ if [ "${#unclassified[@]}" -gt 0 ]; then
     printf '        %s\n' "${unclassified[@]}"
     echo
     echo "A file the manifest cannot describe is one the updater cannot reach."
-    echo "Add a rule to classify() in this script — deciding its os/arch/kind and"
-    echo "whether it is applyable — rather than letting it ship undescribed."
+    echo "Add a rule to classify() in scripts/release-manifest.sh — its os, arch,"
+    echo "kind, and whether it is applyable."
   } >&2
   exit 1
 fi

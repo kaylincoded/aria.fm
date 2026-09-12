@@ -71,17 +71,17 @@ scripts/release-manifest.sh "$TAG" --check
 case "$?" in
   0) ;;
   3)
-    # Not a classification problem at all. Reporting one here sent someone to
-    # edit classify() for a release that simply did not exist yet.
-    echo >&2
-    echo "Nothing to sign: ${TAG} has no artifacts in the registry." >&2
-    echo "Push the tag and let its pipeline finish, then run this again." >&2
+    # release-manifest.sh already said it, and said it with the detail. One
+    # fact, one line — restating it here is how the same failure ended up
+    # reported three times, in two different voices, one of which named the
+    # wrong cause.
     exit 3
     ;;
   1)
+    # release-manifest.sh named the files and said what to do about them.
+    # This adds the one fact it does not know: that nothing was signed.
     echo >&2
-    echo "Refusing to sign a release carrying a file no rule describes." >&2
-    echo "Add a rule to classify() in scripts/release-manifest.sh first." >&2
+    echo "Nothing was signed." >&2
     exit 1
     ;;
   *)
