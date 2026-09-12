@@ -106,11 +106,21 @@ outside git; reference them by path and sha256.
 Run by hand, not in CI:
 
 - `scripts/ci-local.sh` runs the **real CI job in the real CI image**, via
-  gitlab-ci-local + docker. Run it before pushing anything that touches a
-  gate. Two pushes went red because a check passed on a developer machine and
-  failed in the container — go1.27.1 vs go1.26.8 statement counting, and jsdom
-  crashing on the Node that `golang:1.26-trixie` ships. Neither was visible
-  locally.
+  gitlab-ci-local + docker. Two pushes went red because a check passed on a
+  developer machine and failed in the container — go1.27.1 vs go1.26.8
+  statement counting, and jsdom crashing on the Node that `golang:1.26-trixie`
+  ships. Neither was visible locally.
+
+  **This is wired as a pre-push hook**, so it runs whether or not anyone
+  remembers it. Run `scripts/install-hooks.sh` once after cloning — hooks are
+  per-clone config and cloning does not bring them. A push touching only
+  documentation skips the run; anything touching code does not. The escape is
+  `SKIP_CI_LOCAL=1 git push`, deliberate and greppable rather than silent.
+
+  beads owns `core.hooksPath` and does **not** chain to `.git/hooks`,
+  `.beads/hooks/pre-push.d` or `.githooks` — all three were tested and none
+  fire. So `.githooks/pre-push` invokes `bd hooks run pre-push` itself before
+  anything else, honouring its exit codes, and nothing beads does is lost.
 - `scripts/verify-release-signatures.sh <tag>` sweeps the published registry
   for unsigned artifacts. It shares no asset list with `sign-release.sh`,
   which verifies only what it just signed.
