@@ -22,7 +22,11 @@
 # floors stop that getting worse; raising them is the work.
 #
 # package<TAB>floor%
-aria.fm/app	12.8
+# Raised with the authenticator seam and the freeze/blank tests
+# (aria.fm-hxwi, aria.fm-3tj5): 12.8 -> 18. Seeded below the local 18.7
+# because CI counts statements differently; the pre-push container run
+# confirms it.
+aria.fm/app	18
 aria.fm/cmd/aria-server	23.6
 aria.fm/internal/audio	4.9
 aria.fm/internal/audio/eq	94

@@ -133,12 +133,12 @@ type App struct {
 	cancel context.CancelFunc
 	emit   Emitter
 
-	auth *auth.Manager
+	auth authenticator
 	// sessionAuth holds the second grant, minted by librespot's client-id
 	// and used ONLY to start the librespot session — the Web API refuses
 	// to serve it at any useful rate, and spclient refuses the Web API's
 	// token. See auth.SessionClientID for the full why.
-	sessionAuth *auth.Manager
+	sessionAuth authenticator
 	api         *webapi.Client
 	librespot   *librespot.Session
 	audio       *audio.Player
