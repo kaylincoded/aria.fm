@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { installBackend, installSocket } from "./fixtures/backend";
 import { catalogHandlers } from "./fixtures/catalog";
 
@@ -39,6 +41,33 @@ const SERVER = process.env.ARIA_PROBE_ORIGIN ?? "http://127.0.0.1:34230";
 
 /** A 1x1 transparent GIF — the bytes a healthy proxy would return. */
 const PIXEL = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+
+// A real second origin, really listening, really serving bytes. Loopback, so
+// nothing leaves the machine; a different port, so 'self' cannot match it.
+//
+// It exists to answer one question the rest of the sweep cannot: whether the
+// policy is ENFORCED. Report-only carries the same policy and reports the same
+// violations — the only observable difference is whether the image rendered,
+// and that is only meaningful for an image that would otherwise render. The
+// two proxy-fallback targets are deliberately unroutable, so neither of them
+// can serve as this control (the trap csp-redirect.spec.ts names by hand).
+let OTHER_ORIGIN = "";
+let otherServer: http.Server;
+let otherHits = 0;
+
+test.beforeAll(async () => {
+  otherServer = http.createServer((_req, res) => {
+    otherHits++;
+    res.writeHead(200, { "content-type": "image/gif" });
+    res.end(PIXEL);
+  });
+  await new Promise<void>((resolve) => otherServer.listen(0, "127.0.0.1", resolve));
+  OTHER_ORIGIN = `http://127.0.0.1:${(otherServer.address() as AddressInfo).port}`;
+});
+
+test.afterAll(async () => {
+  await new Promise<void>((resolve) => otherServer.close(() => resolve()));
+});
 const ARTIFACTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../artifacts");
 
 interface Violation {
@@ -220,7 +249,7 @@ const surfaces: Surface[] = [
     name: "cover fallback to an allowlisted CDN host",
     drive: async (page) => {
       await home(page);
-      await loadUnproxied(page, "https://nonexistent.scdn.co/image/cover.jpg");
+      await loadUnproxied(page, ALLOWLISTED_FALLBACK);
     },
   },
   {
@@ -230,23 +259,39 @@ const surfaces: Surface[] = [
     },
     drive: async (page) => {
       await home(page);
-      await loadUnproxied(page, "https://example.invalid/cover.jpg");
+      await loadUnproxied(page, BLOCKED_FALLBACK);
     },
   },
 ];
 
 /**
  * Loads one image through the REAL /img, bypassing the pixel stand-in, so the
- * server's own redirect behaviour is what gets measured.
+ * server's own redirect behaviour is what gets measured. Records whether the
+ * image actually rendered under `window.__loaded[target]`.
+ *
+ * Whether it LOADED is the part that distinguishes an enforcing policy from a
+ * report-only one. Both report the same violation; only one stops the image.
  */
 async function loadUnproxied(page: Page, target: string) {
   await page.evaluate((u) => {
+    const w = window as any;
+    w.__loaded = w.__loaded ?? {};
     const img = document.createElement("img");
+    img.addEventListener("load", () => {
+      w.__loaded[u] = true;
+    });
+    img.addEventListener("error", () => {
+      w.__loaded[u] = false;
+    });
     img.src = "/img?real=1&u=" + encodeURIComponent(u);
     document.body.appendChild(img);
   }, target);
-  await page.waitForTimeout(1_500);
+  await page.waitForTimeout(2_500);
 }
+
+/** The two fallback targets, named once so the assertions cannot drift. */
+const ALLOWLISTED_FALLBACK = "https://nonexistent.scdn.co/image/cover.jpg";
+const BLOCKED_FALLBACK = "https://example.invalid/cover.jpg";
 
 /**
  * Runs one surface under its own deadline. Without this a single missing
@@ -340,10 +385,9 @@ test("CSP violation sweep over every content surface", async ({ page }) => {
   // hashing index.html.
   const index = await (await page.request.get(SERVER + "/")).text();
   const assets = [...new Set([...index.matchAll(/\/assets\/([A-Za-z0-9._-]+)/g)].map((m) => m[1]))];
-  const policy =
-    (await page.request.get(SERVER + "/")).headers()["content-security-policy-report-only"] ??
-    (await page.request.get(SERVER + "/")).headers()["content-security-policy"] ??
-    "";
+  const headers = (await page.request.get(SERVER + "/")).headers();
+  const enforcing = headers["content-security-policy"] ?? "";
+  const policy = enforcing || (headers["content-security-policy-report-only"] ?? "");
   let commit = "unknown";
   try {
     commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
@@ -357,7 +401,7 @@ test("CSP violation sweep over every content surface", async ({ page }) => {
     origin: SERVER,
     served_assets: assets.sort(),
     policy,
-    mode: policy && index ? "report-only" : "unknown",
+    mode: enforcing ? "enforcing" : policy ? "report-only" : "none",
     off_host_requests: log.offHost,
     rows,
   };
@@ -370,6 +414,7 @@ test("CSP violation sweep over every content surface", async ({ page }) => {
     `CSP violation sweep — ${commit}`,
     `origin:  ${SERVER}`,
     `assets:  ${assets.sort().join(", ") || "(none)"}`,
+    `mode:    ${enforcing ? "ENFORCING" : policy ? "report-only" : "none"}`,
     `policy:  ${policy || "(none served)"}`,
     "",
   ];
@@ -396,6 +441,56 @@ test("CSP violation sweep over every content surface", async ({ page }) => {
       .map((v) => `${r.surface}: ${v.directive} ${v.blocked}`),
   );
   expect(undeclared, "undeclared CSP violations").toEqual([]);
+
+  // The policy must be ENFORCING, and must be shown to enforce. A report-only
+  // header carries an identical policy, reports identical violations, and
+  // blocks nothing — so every assertion above passes either way, and the
+  // difference is visible only in whether the blocked image rendered.
+  expect(enforcing, "the served policy is not enforcing").not.toBe("");
+
+  // The fallback rows cannot answer this on their own: both targets are
+  // unroutable by design, so neither renders whatever the policy says, and
+  // "it did not load" would be true under report-only too. The control below
+  // is a real listener on a real port that really serves bytes — the only
+  // reason it can fail to render is the policy.
+  const control = await page.evaluate(async (origin) => {
+    return await new Promise<boolean>((resolve) => {
+      const img = document.createElement("img");
+      img.addEventListener("load", () => resolve(true));
+      img.addEventListener("error", () => resolve(false));
+      img.src = origin + "/control.gif";
+      document.body.appendChild(img);
+      setTimeout(() => resolve(false), 4_000);
+    });
+  }, OTHER_ORIGIN);
+
+  // ZERO hits is the observation, not a problem: an enforced policy blocks the
+  // image before the request is made, so the control server never hears from
+  // it. Under report-only the browser reports the violation AND fetches
+  // anyway, so this count would be 1 and the image would have rendered. The
+  // two modes are distinguishable here and nowhere else in the sweep.
+  const hitsUnderPolicy = otherHits;
+  expect(
+    control,
+    "a cross-origin image rendered under img-src that does not name its host — " +
+      "the policy is being reported, not enforced",
+  ).toBe(false);
+  expect(
+    hitsUnderPolicy,
+    "the control image reached its server despite being blocked — that is " +
+      "report-only behaviour (report the violation, load it anyway)",
+  ).toBe(0);
+
+  // And the server it could not reach is provably alive, so the zero above is
+  // the policy rather than a dead listener. This request is Playwright's own,
+  // not the page's, so no policy applies to it.
+  const aliveCheck = await page.request.get(OTHER_ORIGIN + "/alive.gif");
+  expect(aliveCheck.ok(), "the control server never served anything at all").toBe(true);
+  expect(
+    otherHits,
+    "the control server accepted a direct request without recording it — " +
+      "the hit counter is broken, so the zero above proves nothing",
+  ).toBeGreaterThan(hitsUnderPolicy);
 
   // And the declared ones must actually fire. A policy whose only evidence is
   // that nothing was ever reported is indistinguishable from no policy at

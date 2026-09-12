@@ -66,10 +66,12 @@ func TestCandidateCSPReportsSomewhere(t *testing.T) {
 	}
 }
 
-// Report-only, not enforcing. The flip is an evidence-led decision
-// (aria.fm-isye), and shipping it enforcing by accident would break the app
-// for the style-src injection that is known to be there.
-func TestSecurityHeadersShipReportOnly(t *testing.T) {
+// Enforcing, not report-only. Both of the violations the report-only stage
+// found are fixed rather than exempted (aria.fm-x1a1, aria.fm-9mnj), and the
+// flip rests on two clean sweeps over every content surface. Slipping back to
+// report-only would leave a policy that looks identical in a header dump and
+// blocks nothing at all (aria.fm-isye).
+func TestSecurityHeadersEnforce(t *testing.T) {
 	app := iris.New()
 	app.UseRouter(securityHeaders("127.0.0.1:34115"))
 	app.Get("/", func(ctx iris.Context) { ctx.WriteString("ok") })
@@ -80,11 +82,16 @@ func TestSecurityHeadersShipReportOnly(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:34115/", nil))
 
-	if got := w.Header().Get("Content-Security-Policy-Report-Only"); got == "" {
-		t.Fatal("no report-only header")
+	if got := w.Header().Get("Content-Security-Policy"); got == "" {
+		t.Fatal("no enforcing header")
 	}
-	if got := w.Header().Get("Content-Security-Policy"); got != "" {
-		t.Fatalf("shipped an ENFORCING policy: %q", got)
+	if got := w.Header().Get("Content-Security-Policy-Report-Only"); got != "" {
+		t.Fatalf("shipped report-only, which blocks nothing: %q", got)
+	}
+	// Enforcing still reports. Losing the sink would make a regression on a
+	// surface no sweep covers invisible until a user noticed.
+	if got := w.Header().Get("Content-Security-Policy"); !strings.Contains(got, "report-uri") {
+		t.Error("enforcing policy carries no report-uri")
 	}
 	if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Errorf("X-Content-Type-Options = %q", got)
@@ -107,7 +114,7 @@ func TestSecurityHeadersCoverA404(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:34115/nope", nil))
 
-	if w.Header().Get("Content-Security-Policy-Report-Only") == "" {
+	if w.Header().Get("Content-Security-Policy") == "" {
 		t.Fatal("a 404 was served with no policy")
 	}
 }
@@ -179,7 +186,7 @@ func TestServedIndexNonceMatchesTheHeader(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:34115/", nil))
 
-	policy := w.Header().Get("Content-Security-Policy-Report-Only")
+	policy := w.Header().Get("Content-Security-Policy")
 	body := w.Body.String()
 
 	if strings.Contains(body, noncePlaceholder) {
