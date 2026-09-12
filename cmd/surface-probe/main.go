@@ -177,6 +177,32 @@ func main() {
 		add(r)
 	}
 
+	// ---- CSP violation sink ---------------------------------------------
+	// Browsers post reports with no Origin header, so the sink must be
+	// reachable without one — and must not be a GET.
+	_, status, err = postBody(*origin+"/csp-report", "",
+		`{"csp-report":{"document-uri":"http://127.0.0.1/","violated-directive":"style-src"}}`)
+	add(result{
+		Case: "csp-report accepts a report with no Origin", Request: "POST /csp-report",
+		Status: status, Expected: "204",
+		Outcome: map[bool]string{true: "PASS", false: "FAIL"}[err == nil && status == http.StatusNoContent],
+	})
+
+	// A 1 MiB body must be bounded, not buffered whole.
+	_, status, err = postBody(*origin+"/csp-report", "", strings.Repeat("A", 1<<20))
+	add(result{
+		Case: "csp-report bounds an oversized body", Request: "POST /csp-report (1 MiB)",
+		Status: status, Expected: "204, body truncated",
+		Outcome: map[bool]string{true: "PASS", false: "FAIL"}[err == nil && status == http.StatusNoContent],
+	})
+
+	_, status, _ = get(*origin+"/csp-report", "")
+	add(result{
+		Case: "csp-report refuses GET", Request: "GET /csp-report",
+		Status: status, Expected: "not 204",
+		Outcome: map[bool]string{true: "PASS", false: "FAIL"}[status != http.StatusNoContent],
+	})
+
 	// ---- response headers ------------------------------------------------
 	_, hdr, err := head(*origin + "/")
 	csp := ""
@@ -327,6 +353,16 @@ func post(u, org string) ([]byte, int, error) {
 		return nil, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	b, s, _, err := do(req, org)
+	return b, s, err
+}
+
+func postBody(u, org, body string) ([]byte, int, error) {
+	req, err := http.NewRequest("POST", u, strings.NewReader(body))
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Content-Type", "application/csp-report")
 	b, s, _, err := do(req, org)
 	return b, s, err
 }

@@ -61,9 +61,15 @@ check:
     - scripts/check-frontend-contract.sh
     # Coverage may not fall. Lowering a floor is a reviewed diff, not a drift.
     - scripts/check-coverage.sh
-    # The close-discipline gate's own fixture table — 33 allow/deny cases.
-    # A gate nobody tests is the thing it exists to prevent.
+    # The close-discipline gate's own fixture table. A gate nobody tests is
+    # the thing it exists to prevent.
     - scripts/proof-gate.test.sh
+    # Frontend tiers. The unit tier runs against the repo's real vite.config
+    # alias resolution; the browser tier drives the built bundle from
+    # frontend/dist through vite preview, with /api and /ws answered by
+    # in-repo fixtures — no Spotify account, no Go process, no network.
+    - (cd frontend && bun run test:unit)
+    - (cd frontend && bunx playwright install --with-deps chromium && bun run test:e2e)
     # darwin compile gates (aria.fm-tkl): purego is cgo-free, so both mac
     # arches cross-compile from this linux runner — the only merge-time
     # darwin protection until a mac runner exists. loader_darwin.go go:embeds

@@ -1,0 +1,125 @@
+import type { Page, Route } from "@playwright/test";
+
+// The fixture backend. Every POST /api/<Method> the app makes is answered from
+// here, and /ws is a mocked socket — so a scenario needs no Go process, no
+// Spotify account, and no network.
+//
+// That is also the honest limit of this tier: it proves the renderer given
+// these frames, and cannot prove the Go side ever sends them. The frontend↔Go
+// seam is checked separately, by name, in cmd/aria-server's surface tests.
+// Nothing here may be described as satisfying contract C-1 (aria.fm-ld52).
+
+export type ApiHandlers = Record<string, unknown | ((args: unknown[]) => unknown)>;
+
+export interface FixtureLog {
+  /** Every /api method the page called, in order. */
+  calls: string[];
+  /** Any request that left localhost. Must stay empty. */
+  offHost: string[];
+}
+
+/** The state a signed-in app expects from its mount-time reads. */
+export const signedInDefaults: ApiHandlers = {
+  GetVersion: "0.0.0-e2e",
+  IsSignedIn: true,
+  GetSessionState: { state: "connected", attempt: 0, next_retry_ms: 0 },
+  GetCacheStats: { bytes: 0, files: 0, limit_bytes: 0 },
+  GetSettings: {
+    ui: { hotkey_hints: "auto" },
+    playback: { autoplay: true },
+    update: { auto_check: false },
+  },
+  PendingWhatsNew: null,
+  GetPlaybackState: null,
+  GetQueue: null,
+};
+
+export async function installBackend(
+  page: Page,
+  handlers: ApiHandlers = {},
+): Promise<FixtureLog> {
+  const merged: ApiHandlers = { ...signedInDefaults, ...handlers };
+  const log: FixtureLog = { calls: [], offHost: [] };
+
+  // Anything that is not localhost is a bug in the fixture or a real call
+  // escaping the harness. Record it and refuse it rather than letting the
+  // suite quietly depend on the internet.
+  await page.route("**/*", async (route: Route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
+      log.offHost.push(url.toString());
+      return route.abort();
+    }
+    return route.fallback();
+  });
+
+  await page.route("**/api/*", async (route: Route) => {
+    const name = new URL(route.request().url()).pathname.split("/").pop() ?? "";
+    log.calls.push(name);
+
+    if (!(name in merged)) {
+      // An unstubbed method is a hole in the fixture, and answering 200 with
+      // null would let a scenario pass over it. Say so loudly.
+      return route.fulfill({
+        status: 501,
+        contentType: "application/json",
+        body: JSON.stringify({ error: `fixture has no handler for ${name}` }),
+      });
+    }
+
+    const entry = merged[name];
+    let args: unknown[] = [];
+    try {
+      args = JSON.parse(route.request().postData() ?? "[]");
+    } catch {
+      /* a method with no args */
+    }
+    const value = typeof entry === "function" ? (entry as (a: unknown[]) => unknown)(args) : entry;
+
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(value ?? null),
+    });
+  });
+
+  return log;
+}
+
+/** A handle for pushing events at the page the way the Go hub would. */
+export interface SocketHandle {
+  emit(event: string, data: unknown): Promise<void>;
+  close(): Promise<void>;
+}
+
+export async function installSocket(page: Page): Promise<SocketHandle> {
+  let server: { send(data: string): void; close(): void } | null = null;
+
+  await page.routeWebSocket("**/ws", (ws) => {
+    server = {
+      send: (d: string) => ws.send(d),
+      close: () => ws.close(),
+    };
+    // The app subscribes lazily on first Events.On, and never sends anything
+    // the backend must answer, so there is nothing to reply to here.
+  });
+
+  const waitForSocket = async () => {
+    for (let i = 0; i < 60 && !server; i++) {
+      await page.waitForTimeout(50);
+    }
+    if (!server) throw new Error("the page never opened /ws");
+  };
+
+  return {
+    async emit(event, data) {
+      await waitForSocket();
+      // The wire shape is { event, data } — see lib/wsEvents.ts.
+      server!.send(JSON.stringify({ event, data }));
+    },
+    async close() {
+      await waitForSocket();
+      server!.close();
+    },
+  };
+}

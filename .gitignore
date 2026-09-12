@@ -44,3 +44,11 @@ Thumbs.db
 
 # Probe transcripts are build-specific evidence, kept as CI artifacts.
 artifacts/
+
+# Playwright output
+frontend/playwright-report/
+frontend/test-results/
+
+# Stray binaries from `go build ./cmd/<x>` with no -o
+/aria-server
+/surface-probe

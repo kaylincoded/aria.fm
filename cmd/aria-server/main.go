@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -51,6 +52,10 @@ import (
 // defaultAddr is the loopback bind address. The Electron shell will load
 // http://127.0.0.1:34115.
 const defaultAddr = "127.0.0.1:34115"
+
+// maxCSPReportBytes caps a violation report read. Reports are a few hundred
+// bytes; anything larger is not a report worth keeping.
+const maxCSPReportBytes = 16 << 10
 
 // addr is the address this process actually binds, and the host the origin
 // allowlist is derived from. It is resolved once at startup.
@@ -225,6 +230,30 @@ func main() {
 	// Health check.
 	irisApp.Get("/health", func(ctx iris.Context) {
 		_ = ctx.JSON(iris.Map{"ok": true})
+	})
+
+	// CSP violation sink (aria.fm-xix5). The report-only stage of the policy
+	// rollout needs somewhere for the browser to send what the candidate
+	// policy would have blocked; in the enforcing steady state this should
+	// receive nothing, so a report arriving later is a regression signal
+	// rather than noise.
+	//
+	// Deliberately NOT under /api: that party is behind originGuard, and a
+	// browser posts a violation report with no Origin header at all — the
+	// guard would allow it today, but coupling the sink's reachability to the
+	// origin policy is how a report endpoint quietly stops receiving.
+	irisApp.Post("/csp-report", func(ctx iris.Context) {
+		// A violation report is a small JSON object. Reading a bounded prefix
+		// rather than the whole body keeps a hostile or runaway poster from
+		// making this an allocation lever — the sink exists to observe, and
+		// anything past the cap is not information we act on.
+		body, _ := io.ReadAll(io.LimitReader(ctx.Request().Body, maxCSPReportBytes))
+		if len(body) > 0 {
+			log.Printf("csp-report: %s", strings.TrimSpace(string(body)))
+		}
+		// 204: the browser is not waiting on us and has nothing to do with a
+		// response body.
+		ctx.StatusCode(http.StatusNoContent)
 	})
 
 	// WebSocket event stream. Served via WrapRouter (not a normal route) so
