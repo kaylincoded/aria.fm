@@ -55,3 +55,6 @@ frontend/test-results/
 
 # gitlab-ci-local scratch (container state + artifacts)
 .gitlab-ci-local/
+
+# Local server build for the browser tier
+/build/bin/

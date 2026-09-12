@@ -1,20 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { installBackend, installSocket, signedInDefaults } from "./fixtures/backend";
 
-// Drives a REAL aria-server, because the nonce only exists there: vite
-// preview serves index.html verbatim, placeholder and all, and no policy. The
-// port matches scripts/probe-surface.sh's default scratch range; skipped when
-// nothing is listening so the suite stays runnable without one.
+// Drives a REAL aria-server, because the nonce exists nowhere else: vite
+// preview serves index.html verbatim, placeholder and all, and serves no
+// policy. playwright.config starts one as a second webServer, so this never
+// skips — an earlier version skipped when nothing was listening, and
+// check-frontend-contract.sh rejected it for exactly the right reason: in CI
+// it would have skipped every time and reported green without executing.
 const SERVER = process.env.ARIA_PROBE_ORIGIN ?? "http://127.0.0.1:34230";
-
-test.beforeEach(async ({ request }) => {
-  try {
-    const r = await request.get(SERVER + "/health", { timeout: 2000 });
-    test.skip(!r.ok(), "no aria-server on " + SERVER);
-  } catch {
-    test.skip(true, "no aria-server on " + SERVER + " — start one with ARIA_SERVER_ADDR");
-  }
-});
 
 // aria.fm-x1a1. A real session reported style-src-elem on the first dialog it
 // opened: react-style-singleton, three deps behind Radix's scroll-lock,

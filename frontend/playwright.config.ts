@@ -16,18 +16,39 @@ export default defineConfig({
     video: "retain-on-failure",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  webServer: {
-    // The local binary, not `bunx vite` — bunx resolves through a cache that
-    // behaves differently in a clean container, and the failure mode is a
-    // silent 60s timeout. --host pins the interface Playwright polls rather
-    // than trusting how "localhost" resolves in the runner.
-    command: "./node_modules/.bin/vite preview --port 4321 --strictPort --host 127.0.0.1",
-    url: "http://127.0.0.1:4321",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-    // Without these the server's own error is swallowed and all anyone sees
-    // is "Timed out waiting 60000ms", which names the symptom and nothing else.
-    stdout: "pipe",
-    stderr: "pipe",
-  },
+  webServer: [
+    {
+      // The local binary, not `bunx vite` — bunx resolves through a cache that
+      // behaves differently in a clean container, and the failure mode is a
+      // silent 60s timeout. --host pins the interface Playwright polls rather
+      // than trusting how "localhost" resolves in the runner.
+      command: "./node_modules/.bin/vite preview --port 4321 --strictPort --host 127.0.0.1",
+      url: "http://127.0.0.1:4321",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+      // Without these the server's own error is swallowed and all anyone sees
+      // is "Timed out waiting 60000ms", which names the symptom and nothing else.
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+    {
+      // A real aria-server, because the CSP nonce exists nowhere else: vite
+      // preview serves index.html verbatim, placeholder and all, and serves no
+      // policy at all. Built by the caller — `go build -o build/bin/aria-server
+      // ./cmd/aria-server` — so a missing binary fails loudly here rather than
+      // turning the nonce spec into a skip. A spec that skips in CI reports
+      // without executing, which is the thing this project has a gate against.
+      command: "./build/bin/aria-server",
+      // From the repo root: a dev build resolves frontend/dist relative to its
+      // working directory, and Playwright would otherwise start it in
+      // frontend/, where that path does not exist.
+      cwd: "..",
+      env: { ARIA_SERVER_ADDR: "127.0.0.1:34230" },
+      url: "http://127.0.0.1:34230/health",
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  ],
 });

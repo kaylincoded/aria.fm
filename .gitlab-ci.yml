@@ -69,6 +69,10 @@ check:
     # frontend/dist through vite preview, with /api and /ws answered by
     # in-repo fixtures — no Spotify account, no Go process, no network.
     - (cd frontend && bun run test:unit)
+    # The browser tier starts a real aria-server as a second webServer, for
+    # the CSP nonce — it exists nowhere else. Build it first so a missing
+    # binary fails here rather than turning that spec into a skip.
+    - go build -o build/bin/aria-server ./cmd/aria-server
     - (cd frontend && bunx playwright install --with-deps chromium && bun run test:e2e)
     # darwin compile gates (aria.fm-tkl): purego is cgo-free, so both mac
     # arches cross-compile from this linux runner — the only merge-time
