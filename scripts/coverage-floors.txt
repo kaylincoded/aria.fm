@@ -30,6 +30,10 @@ aria.fm/internal/auth	49.4
 aria.fm/internal/imgproxy	83.7
 aria.fm/internal/librespot	9.8
 aria.fm/internal/localorigin	100
+# First tests this package has ever had (aria.fm-6dr5). Seeded below the
+# local measurement because CI counts statements differently; the pre-push
+# container run is what confirms it.
+aria.fm/internal/mpris	14
 aria.fm/internal/radio	91.8
 aria.fm/internal/settings	77.8
 aria.fm/internal/store	34.9

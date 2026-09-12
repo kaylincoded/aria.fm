@@ -528,49 +528,7 @@ func (a *App) pushMPRISState(ps *types.PlaybackState) {
 	if a.mpris == nil {
 		return
 	}
-	st := mpris.State{
-		PlaybackStatus: "Stopped",
-		LoopStatus:     "None",
-		Volume:         1.0,
-		CanPlay:        true,
-		CanPause:       true,
-		CanGoNext:      true,
-		CanGoPrevious:  true,
-		CanSeek:        true,
-	}
-	if ps == nil {
-		a.mpris.UpdateState(st)
-		return
-	}
-	if ps.IsPlaying {
-		st.PlaybackStatus = "Playing"
-	} else {
-		st.PlaybackStatus = "Paused"
-	}
-	st.LoopStatus = repeatToLoopStatus(ps.RepeatState)
-	st.Shuffle = ps.ShuffleState
-	st.Volume = float64(ps.Device.VolumePercent) / 100.0
-	st.PositionMicros = int64(ps.ProgressMs) * 1000
-	if ps.Item != nil {
-		artists := make([]string, 0, len(ps.Item.Artists))
-		for _, ar := range ps.Item.Artists {
-			artists = append(artists, ar.Name)
-		}
-		var artURL string
-		if imgs := ps.Item.Album.Images; len(imgs) > 0 {
-			artURL = imgs[0].URL
-		}
-		st.Metadata = mpris.BuildMetadata(
-			ps.Item.ID,
-			ps.Item.Name,
-			ps.Item.Album.Name,
-			artists,
-			nil,
-			int64(ps.Item.DurationMs)*1000,
-			artURL,
-		)
-	}
-	a.mpris.UpdateState(st)
+	a.mpris.UpdateState(mprisStateFor(ps, a.GetLocalVolume()))
 }
 
 // pushNowPlayingState translates the latest Spotify playback snapshot into
