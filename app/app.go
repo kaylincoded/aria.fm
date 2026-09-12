@@ -2938,77 +2938,44 @@ func (a *App) emitLoop() {
 // if it differs from the last snapshot. Silent when not signed in or no
 // active device — these are normal states, not errors.
 func (a *App) pollPlayback() {
-	if !a.auth.IsSignedIn() {
-		return
-	}
-	// During reconnect/disconnect, Spotify's view doesn't reflect Aria
-	// (the device is gone from its perspective). Reading + emitting
-	// during that window would blank the UI with a "no active device"
-	// state, then snap back on reconnect. Hold the last-known state
-	// instead so the user sees uninterrupted playback metadata
-	// throughout the dropout, then let the next poll after
-	// EventSessionConnected reconcile.
+	// Gather, decide, act. The policy is decidePoll in playback_poll.go,
+	// which is pure and table tested; what remains here is the reading of
+	// state under the lock and the effects each decision implies
+	// (aria.fm-3a7s).
 	a.mu.RLock()
-	state := a.sessionState
-	a.mu.RUnlock()
-	if state != SessionConnected {
-		return
+	in := pollInputs{
+		signedIn:       a.auth.IsSignedIn(),
+		sessionState:   a.sessionState,
+		hasLocalPlayer: a.librespot != nil,
+		ariaDeviceID:   a.ariaDeviceID,
+		listEnded:      a.listEnded,
+		playerStopped:  a.playerStopped,
+		stoppedURI:     a.stoppedURI,
 	}
-	ps, err := a.api.GetPlaybackState(a.ctx)
-	if err != nil {
-		if !errors.Is(err, webapi.ErrNoActiveDevice) && !errors.Is(err, auth.ErrNotSignedIn) {
-			log.Printf("emitLoop: GetPlaybackState: %v", err)
+	a.mu.RUnlock()
+
+	// The fetch sits between the cheap guards and the rest so a signed-out or
+	// reconnecting app makes no request at all.
+	if in.signedIn && in.sessionState == SessionConnected {
+		in.ps, in.fetchErr = a.api.GetPlaybackState(a.ctx)
+		if shouldLogFetchError(in.fetchErr) {
+			log.Printf("emitLoop: GetPlaybackState: %v", in.fetchErr)
 		}
-		return
 	}
 
-	// The cloud dropping to "nothing playing" while we still hold track
-	// metadata is the silent-stop shape (aria.fm-2ve). Freeze the last
-	// snapshot as paused instead of blanking the bar with a nil emit.
-	if ps == nil {
+	switch decidePoll(in) {
+	case pollSkip:
+		return
+
+	case pollFreeze:
 		a.freezePlayback()
 		return
-	}
 
-	// Surface only playback that is actually on THIS machine. When aria can
-	// play locally (librespot present) but a different device is the active
-	// player — the user's other aria install, their phone, etc. — show
-	// nothing rather than presenting remote audio as if it were playing here:
-	// the now-playing bar would otherwise progress while the sound comes out
-	// of another device. Pressing play pulls playback here (aria becomes the
-	// active device and ps.Device.ID matches), and state flows through
-	// normally. Pure-controller builds with no local device (librespot
-	// unavailable) keep mirroring remote state — it's all they can do.
-	if a.librespot != nil {
-		a.mu.RLock()
-		ariaID := a.ariaDeviceID
-		a.mu.RUnlock()
-		if ariaID == "" || ps.Device.ID != ariaID {
-			a.blankPlayback()
-			return
-		}
-	}
-
-	// The list is over and nothing has been loaded since. The cloud goes on
-	// reporting the finished track — as playing, at first — so its account is
-	// ignored outright rather than compared track by track: a single-track
-	// list ends on the very URI it then names, which no comparison can catch
-	// (aria.fm-bq4w).
-	a.mu.RLock()
-	ended := a.listEnded
-	a.mu.RUnlock()
-	if ended {
+	case pollBlankRemote, pollBlankEnded:
 		a.blankPlayback()
 		return
-	}
 
-	// The list ran out. The cloud's cursor reset is not something to show or
-	// to resume — the session is over, so the bar goes to its idle strip and
-	// the user picks the next thing (aria.fm-bq4w).
-	a.mu.RLock()
-	exhausted := queueExhausted(a.playerStopped, a.stoppedURI, ps)
-	a.mu.RUnlock()
-	if exhausted {
+	case pollBlankExhausted:
 		a.mu.Lock()
 		a.queueRetired = true
 		a.userQueued = nil
@@ -3019,6 +2986,8 @@ func (a *App) pollPlayback() {
 		a.refreshQueue()
 		return
 	}
+
+	ps := in.ps
 
 	// A session on this device exists: Spotify's queue is real again, so
 	// anything parked while it wasn't can go out (aria.fm-bq4w). Cheap to
