@@ -4,7 +4,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { installBackend, installSocket } from "./fixtures/backend";
-import { catalogHandlers, REMOTE_IMAGE } from "./fixtures/catalog";
+import { catalogHandlers } from "./fixtures/catalog";
 
 // aria.fm-lzfg (w4-trust-boundary-06) — the violation-collection run.
 //
@@ -194,10 +194,11 @@ const surfaces: Surface[] = [
     },
   },
   {
+    // Was the one violating surface on a healthy system: StationPage loaded
+    // station.image_url raw rather than through /img. Routed through the
+    // proxy in aria.fm-9mnj, so a clean row here is the fix's regression
+    // guard — the sweep reported it violating on the commit before.
     name: "station detail",
-    expected: {
-      "img-src": `StationPage renders station.image_url raw rather than through /img, so a cross-origin cover reaches CSP directly (${REMOTE_IMAGE}). This is aria.fm-9mnj's decision, and the sweep's control: a directive that never fires cannot be shown to work.`,
-    },
     drive: async (page) => {
       await home(page);
       await page.getByRole("button", { name: "Albums", exact: true }).first().click();
@@ -207,23 +208,45 @@ const surfaces: Surface[] = [
     },
   },
   {
-    name: "cover fallback (the /img proxy's own 302)",
+    // The proxy answers anything it will not or cannot serve with a 302 to
+    // the original URL, and CSP matches img-src against the TARGET of a
+    // redirect (csp-redirect.spec.ts). So this is the path every cover takes
+    // the moment the proxy has a bad day, and the reason img-src names the
+    // Spotify CDNs rather than stopping at 'self' (aria.fm-9mnj).
+    //
+    // A clean row here IS the widening working. The host is deliberately
+    // unroutable so the proxy fails fast without reaching Spotify — DNS is
+    // enough to produce the 302, and the sweep stays offline-safe.
+    name: "cover fallback to an allowlisted CDN host",
+    drive: async (page) => {
+      await home(page);
+      await loadUnproxied(page, "https://nonexistent.scdn.co/image/cover.jpg");
+    },
+  },
+  {
+    name: "cover fallback to a host the proxy will not serve",
     expected: {
-      "img-src": "The proxy answers anything it will not or cannot serve with a 302 to the original CDN URL — a disallowed host, an upstream error, an offline machine. CSP matches img-src against the TARGET of a redirect (measured in csp-redirect.spec.ts), so every cover takes this path the moment the proxy cannot serve it, and under an ENFORCING policy that is not a degraded image, it is no image. This is the single largest input to aria.fm-9mnj.",
+      "img-src": "The other half of the same redirect: a host outside the proxy's allowlist is bounced to directly, and img-src does not name it. Blocked, deliberately — the policy follows the proxy's allowlist by construction, so widening it means teaching the proxy the host, not editing the directive. This row is also the control: without a violation that fires, a clean row proves nothing.",
     },
     drive: async (page) => {
       await home(page);
-      // Un-intercepted: this one reaches the real server, which redirects it
-      // to a host img-src 'self' does not name.
-      await page.evaluate(() => {
-        const img = document.createElement("img");
-        img.src = "/img?real=1&u=" + encodeURIComponent("https://example.invalid/cover.jpg");
-        document.body.appendChild(img);
-      });
-      await page.waitForTimeout(1_200);
+      await loadUnproxied(page, "https://example.invalid/cover.jpg");
     },
   },
 ];
+
+/**
+ * Loads one image through the REAL /img, bypassing the pixel stand-in, so the
+ * server's own redirect behaviour is what gets measured.
+ */
+async function loadUnproxied(page: Page, target: string) {
+  await page.evaluate((u) => {
+    const img = document.createElement("img");
+    img.src = "/img?real=1&u=" + encodeURIComponent(u);
+    document.body.appendChild(img);
+  }, target);
+  await page.waitForTimeout(1_500);
+}
 
 /**
  * Runs one surface under its own deadline. Without this a single missing

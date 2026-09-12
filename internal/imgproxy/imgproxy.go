@@ -42,6 +42,22 @@ const maxImageBytes = 8 << 20 // 8 MiB
 // directly in the WebView instead.
 var allowedHostSuffixes = []string{".scdn.co", ".spotifycdn.com"}
 
+// CSPSources renders the allowlist as Content-Security-Policy img-src source
+// expressions, so the policy is derived from this list rather than repeating
+// it. They have to agree: the proxy 302s anything it cannot serve to the
+// original URL, and CSP matches img-src against the target of that redirect —
+// so a host the proxy will fetch but the policy does not name has a fallback
+// that is blocked exactly when it fires (aria.fm-9mnj).
+func CSPSources() []string {
+	srcs := make([]string, 0, len(allowedHostSuffixes))
+	for _, suf := range allowedHostSuffixes {
+		// ".scdn.co" -> "https://*.scdn.co": the leading dot is a suffix
+		// match here and a wildcard label there.
+		srcs = append(srcs, "https://*"+suf)
+	}
+	return srcs
+}
+
 // Service is the image proxy. Construct with New and register via
 // application.NewServiceWithOptions(svc, application.ServiceOptions{Route: imgproxy.Route}).
 type Service struct {

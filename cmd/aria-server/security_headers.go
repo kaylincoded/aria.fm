@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"github.com/kataras/iris/v12"
+
+	"aria.fm/internal/imgproxy"
 )
 
 // cspReportRoute is where a browser posts what the policy would have blocked.
@@ -26,11 +28,8 @@ const cspReportRoute = "/csp-report"
 //     scroll-lock, appends an un-nonced <style> on every dialog open. Widening
 //     this to 'unsafe-inline' is the relaxation contract C-6 forbids by name;
 //     the fix is a nonce or dropping the scroll-lock (aria.fm-x1a1).
-//   - img-src: every cover goes through the same-origin /img proxy, but that
-//     proxy 302s a non-allowlisted host to the original URL, and one sink
-//     (StationPage's station.image_url) loads a remote host directly. Whether
-//     CSP matches a source list against the TARGET of a redirect decides
-//     whether 'self' is sufficient (aria.fm-9mnj).
+//   - img-src: resolved, and the answer is below. Measured rather than
+//     reasoned about — see the img-src directive itself (aria.fm-9mnj).
 //
 // connect-src names the socket explicitly rather than trusting that 'self'
 // covers ws:// — it may, and the explicit form costs nothing to be sure.
@@ -50,7 +49,35 @@ func candidateCSP(addr, nonce string) string {
 		"default-src 'none'",
 		script,
 		style,
-		"img-src 'self'",
+		// 'self' is not sufficient, and the reason is a redirect.
+		//
+		// Every cover goes through the same-origin /img proxy, which answers
+		// anything it will not or cannot serve with a 302 to the original CDN
+		// URL — a non-allowlisted host, an upstream error, an offline machine
+		// (internal/imgproxy). CSP matches a source list against the TARGET of
+		// a redirect, not against the URL the page asked for: measured in
+		// frontend/e2e/csp-redirect.spec.ts, where a same-origin /img request
+		// that 302s away violates img-src 'self' and is reported with the
+		// PRE-redirect URL. So a violation report names /img and cannot tell
+		// you which host to allow, which is also why the report-only stage
+		// never made this obvious.
+		//
+		// The consequence, had this shipped as 'self': the fallback that
+		// exists so an image still appears when the proxy fails would be
+		// blocked precisely when it fires. Not a degraded cover — no cover,
+		// app-wide, exactly when the network is already having a bad day.
+		//
+		// The hosts come from the proxy's own allowlist rather than being
+		// repeated here, so the two cannot drift: a host the proxy learns to
+		// serve is named here by construction, and one it forgets stops being
+		// allowed. Images only — no script, frame or connect implication.
+		//
+		// An image on any other host is blocked, and that is deliberate. The
+		// sweep found none on a real account (artifacts/csp-sweep-live-*.txt);
+		// if one ever appears — a profile avatar hosted off Spotify is the
+		// plausible case — the fix is to teach the proxy that host, not to
+		// widen this line (aria.fm-9mnj).
+		"img-src 'self' " + strings.Join(imgproxy.CSPSources(), " "),
 		"font-src 'self'",
 		"connect-src 'self' " + ws,
 		"media-src 'none'",

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/kataras/iris/v12"
+
+	"aria.fm/internal/imgproxy"
 )
 
 // The policy is shipped report-only at full strictness on purpose: the stage
@@ -232,5 +234,30 @@ func TestServedIndexIsNotCacheable(t *testing.T) {
 	app.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:34115/", nil))
 	if got := w.Header().Get("Cache-Control"); !strings.Contains(got, "no-store") {
 		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+}
+
+// img-src has to name every host the /img proxy can bounce to, because the
+// proxy answers anything it cannot serve with a 302 to the original URL and
+// CSP matches the source list against the TARGET of a redirect. A host the
+// proxy will fetch but the policy does not name has a fallback that is
+// blocked exactly when it fires — which, under an enforcing policy, is no
+// cover at all on every page the moment the proxy has a bad day.
+//
+// The policy derives these from imgproxy.CSPSources() rather than repeating
+// them, so this asserts the derivation held rather than re-listing hosts.
+func TestCandidateCSPNamesEveryProxyFallbackHost(t *testing.T) {
+	got := candidateCSP("127.0.0.1:34115", "")
+	sources := imgproxy.CSPSources()
+	if len(sources) == 0 {
+		t.Fatal("the proxy allows no hosts at all — either it stopped proxying or CSPSources broke")
+	}
+	for _, src := range sources {
+		if !strings.Contains(got, src) {
+			t.Errorf("img-src does not name %q, which the proxy will redirect to", src)
+		}
+	}
+	if !strings.Contains(got, "img-src 'self' ") {
+		t.Error("img-src no longer starts from 'self'; the proxy's own same-origin responses need it")
 	}
 }
