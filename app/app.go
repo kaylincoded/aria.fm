@@ -3317,12 +3317,17 @@ func (a *App) localActive() bool {
 // librespot 0.8 doesn't auto-reconnect). When signed in and not in a
 // user-initiated signout, we schedule a backoff-driven reconnect.
 func (a *App) handleLibrespotEvent(eventType int, payload string) {
-	var name string
+	// The name mapping lives in librespotEventName, which is pure and table
+	// tested. This switch is only the side effects (aria.fm-2obp).
+	name := librespotEventName(eventType)
+	if name == "" {
+		log.Printf("aria: unknown librespot event type=%d payload=%s", eventType, payload)
+		return
+	}
+
 	switch eventType {
 	case librespot.EventInitialized:
-		name = "connect:initialized"
 	case librespot.EventSessionConnected:
-		name = "connect:connected"
 		// Cache Aria's device_id so control endpoints can target it
 		// explicitly. The first Play with device_id implicitly transfers
 		// playback to Aria — no pre-emptive PUT /v1/me/player needed (and
@@ -3343,11 +3348,8 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// then the decoder reads from cache.
 		go a.resumeAfterReconnect()
 	case librespot.EventCredentialsReceived:
-		name = "connect:credentials"
 	case librespot.EventPlaybackStarted:
-		name = "connect:playing"
 	case librespot.EventPlayerPaused:
-		name = "player:paused"
 		// A pause means a track is still loaded — the opposite of stopped.
 		a.setPlayerStopped(false)
 		// Drop ~100ms of pre-pause PCM sitting in the backend's device
@@ -3359,7 +3361,6 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		}
 		a.pushMPRISFromLocal(false)
 	case librespot.EventPlayerPlaying:
-		name = "player:playing"
 		a.setPlayerStopped(false)
 		if a.audio != nil {
 			a.audio.Resume()
@@ -3371,7 +3372,6 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// then freeze the last snapshot so the UI reads as paused (bar,
 		// metadata, and progress stay) instead of blanking on the next
 		// poll. Resume restarts the frozen track.
-		name = "player:stopped"
 		if a.audio != nil {
 			a.audio.Drain()
 		}
@@ -3407,24 +3407,18 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 			a.freezePlayback()
 		}
 	case librespot.EventPlayerEndOfTrack:
-		name = "player:end-of-track"
 		// Whatever happens next — another track, or nothing — was asked for.
 		a.noteAdvance()
 	case librespot.EventPlayerUnavailable:
-		name = "player:unavailable"
 	case librespot.EventSessionDisconnected:
 		// Session-level disconnect that does NOT necessarily kill the
 		// spirc task (that case arrives as EventPlaybackEnded). Logged
 		// for aria.fm-2ve diagnosis; no reconnect here until evidence
 		// says this precedes the silent stops.
-		name = "connect:session-disconnected"
 	case librespot.EventPlayerTrackChanged:
-		name = "player:track-changed"
 		a.setPlayerStopped(false)
 	case librespot.EventPlayerOther:
-		name = "player:other"
 	case librespot.EventPlaybackEnded:
-		name = "connect:ended"
 		a.mu.Lock()
 		pendingRestart := a.pendingApplyRestart
 		clearAudio := a.pendingClearAudio
@@ -3437,11 +3431,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 			a.scheduleReconnect()
 		}
 	case librespot.EventError:
-		name = "connect:error"
 		a.scheduleReconnect()
-	default:
-		log.Printf("aria: unknown librespot event type=%d payload=%s", eventType, payload)
-		return
 	}
 	log.Printf("librespot event: %s payload=%s", name, payload)
 	a.emitEvent(name, payload)
