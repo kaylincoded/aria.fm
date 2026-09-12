@@ -132,6 +132,8 @@ type App struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	emit   Emitter
+	// clk is nil in production (real time); tests inject a fake.
+	clk clock
 
 	auth authenticator
 	// sessionAuth holds the second grant, minted by librespot's client-id
@@ -3576,11 +3578,11 @@ func (a *App) scheduleReconnect() {
 	}
 	a.mu.Unlock()
 
-	if attempt >= len(reconnectBackoff) {
+	delay, keepTrying := reconnectDelay(attempt)
+	if !keepTrying {
 		a.setSessionState(SessionDisconnected, attempt, 0)
 		return
 	}
-	delay := reconnectBackoff[attempt]
 	a.setSessionState(SessionReconnecting, attempt+1, delay.Milliseconds())
 	log.Printf("aria: reconnect attempt %d/%d in %s", attempt+1, len(reconnectBackoff), delay)
 
@@ -3588,7 +3590,7 @@ func (a *App) scheduleReconnect() {
 		select {
 		case <-a.ctx.Done():
 			return
-		case <-time.After(delay):
+		case <-a.after(delay):
 		}
 		a.mu.RLock()
 		stale := a.reconnectGen != gen || a.signingOut || !a.auth.IsSignedIn()
