@@ -34,10 +34,11 @@ aria.fm/internal/auth	49.4
 aria.fm/internal/imgproxy	83.7
 aria.fm/internal/librespot	9.8
 aria.fm/internal/localorigin	100
-# First tests this package has ever had (aria.fm-6dr5). Seeded below the
-# local measurement because CI counts statements differently; the pre-push
-# container run is what confirms it.
-aria.fm/internal/mpris	14
+# First tests this package has ever had (aria.fm-6dr5). Local reads 14.9,
+# the container 13.6 — the floor is the min, per the rule at the top. The
+# pre-push hook caught this before it reached a pipeline, which is the
+# third time the two toolchains have disagreed on statement counts.
+aria.fm/internal/mpris	13.6
 aria.fm/internal/radio	91.8
 aria.fm/internal/settings	77.8
 aria.fm/internal/store	34.9
