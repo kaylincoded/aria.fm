@@ -1,85 +1,182 @@
 #!/usr/bin/env bash
-# Signs a release's downloadable assets with the offline minisign key and
-# publishes the signatures beside them (aria.fm-rvu, aria.fm-bwq). Runs
-# LOCALLY after the tag pipeline uploads the assets — CI never holds the
-# secret key, so a pipeline compromise cannot mint a signature the updater
-# accepts.
+# Signs a release's published artifacts with the offline minisign key and
+# publishes the signatures beside them (aria.fm-rvu, aria.fm-bwq, aria.fm-95wk).
+# Runs LOCALLY after the tag pipeline uploads — CI never holds the secret key,
+# so a pipeline compromise cannot mint a signature the updater accepts.
 #
-# The updater (internal/updater) verifies every applyable asset against
-# <direct_asset_url>.minisig before swapping it in, so EVERY self-update
-# target needs a signature: the Windows installer and both AppImages.
+# WHAT CHANGED, AND WHY IT MATTERS
+#
+# This used to carry a three-entry array commented "the exact names CI
+# uploads". It drifted: at v0.7.3 the registry held seven artifacts and this
+# signed three, leaving both dmgs and both linux tarballs unsigned. Worse, the
+# old verification pass at the end iterated the SAME array, so it verified
+# exactly what it had just signed and was structurally incapable of noticing
+# the four it skipped. Contract C-5 names that failure mode directly: the asset
+# list must be derived from what was actually uploaded, not from a
+# hand-maintained array.
+#
+# So the list is read from the registry, every time, and never typed here.
+#
+# ORDER IS DELIBERATE. Classification runs first, before any signing: a
+# release carrying a file no rule describes stops here, rather than being
+# signed halfway and abandoned mid-way through a passphrase-prompt sequence.
+#
+# Usage:
+#   scripts/sign-release.sh vX.Y.Z [seckey-path]
+#   scripts/sign-release.sh vX.Y.Z --dry-run     # plan only; no key needed
 #
 # One-time setup:
 #   pacman -S minisign
 #   minisign -G -p aria-fm-release.pub -s ~/.config/aria.fm/aria-fm-release.key
 #   # paste the key line (2nd line) of aria-fm-release.pub into
-#   # internal/updater/verify.go updatePublicKey, commit, and back the
-#   # secret key up somewhere offline.
-#
-# Usage: scripts/sign-release.sh vX.Y.Z [seckey-path]
-set -euo pipefail
+#   # internal/updater/verify.go updatePublicKey, commit, and back the secret
+#   # key up somewhere offline.
 
-TAG="${1:?usage: sign-release.sh vX.Y.Z [seckey-path]}"
-SECKEY="${2:-$HOME/.config/aria.fm/aria-fm-release.key}"
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+TAG="${1:?usage: sign-release.sh vX.Y.Z [seckey-path|--dry-run]}"
+ARG2="${2:-}"
+DRY=0
+SECKEY="$HOME/.config/aria.fm/aria-fm-release.key"
+case "$ARG2" in
+  --dry-run) DRY=1 ;;
+  "")        ;;
+  *)         SECKEY="$ARG2" ;;
+esac
+
 PROJ="cmdly%2Faria.fm"
-PKG="https://gitlab.com/api/v4/projects/${PROJ}/packages/generic/aria-fm/${TAG}"
-PKGVER="${TAG#v}"
+API="https://gitlab.com/api/v4/projects/${PROJ}"
+PKG="${API}/packages/generic/aria-fm/${TAG}"
+DOWNLOADS="https://gitlab.com/cmdly/aria.fm/-/releases/${TAG}/downloads"
+MANIFEST="aria-fm-${TAG}-manifest.json"
 
-# Every asset the in-app updater can apply, by the exact names CI uploads
-# (.gitlab-ci.yml). The AppImage names carry the version without the 'v'.
-ASSETS=(
-  "aria-fm-setup-${TAG}.exe"
-  "aria.fm-${PKGVER}.AppImage"
-  "aria.fm-${PKGVER}-arm64.AppImage"
-)
+for tool in curl jq minisign glab; do
+  command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 2; }
+done
+if [ "$DRY" -eq 0 ] && [ ! -f "$SECKEY" ]; then
+  echo "secret key not found at ${SECKEY}" >&2; exit 2
+fi
 
-command -v minisign >/dev/null || { echo "minisign not installed (pacman -S minisign)" >&2; exit 1; }
-[ -f "$SECKEY" ] || { echo "secret key not found at ${SECKEY}" >&2; exit 1; }
+# glab runs with GITLAB_TOKEN unset so it uses its stored cmdly OAuth login
+# rather than a work-identity env token, which is 403 on this registry.
+gl() { env -u GITLAB_TOKEN glab "$@"; }
 
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+say() { printf '%s\n' "$*"; }
+plan() { [ "$DRY" -eq 1 ] && printf 'would: %s\n' "$*" || return 0; }
 
-for asset in "${ASSETS[@]}"; do
-  echo "==> signing ${asset} (passphrase prompt follows)"
-  # Sign the exact bytes CI published, not a local rebuild.
-  curl -fsSL -o "${tmp}/${asset}" "${PKG}/${asset}"
-  minisign -S -s "$SECKEY" -m "${tmp}/${asset}" -t "aria.fm ${TAG}"
+# ---- 1. classification gate, before anything is signed -------------------
+say "==> classifying ${TAG}'s published artifacts"
+if ! scripts/release-manifest.sh "$TAG" --check; then
+  echo >&2
+  echo "Refusing to sign a release carrying a file no rule describes." >&2
+  echo "Add a rule to classify() in scripts/release-manifest.sh first." >&2
+  exit 1
+fi
 
-  # GITLAB_TOKEN is unset so glab uses its stored cmdly OAuth login, not the
-  # work-identity env token (which is 403 on this project's registry).
-  env -u GITLAB_TOKEN glab api --method PUT --input "${tmp}/${asset}.minisig" \
-    "projects/${PROJ}/packages/generic/aria-fm/${TAG}/${asset}.minisig" >/dev/null
+# ---- 2. what the registry actually holds ---------------------------------
+pkg_id=$(curl -fsSL "${API}/packages?package_type=generic&per_page=100" 2>/dev/null |
+  jq -r --arg v "$TAG" '.[] | select(.version == $v) | .id' | head -1)
+[ -n "$pkg_id" ] || { echo "no generic package found for ${TAG}" >&2; exit 1; }
 
-  # Link it on the release with a filepath so it gets the permanent
-  # /-/releases/<tag>/downloads/ URL — the updater derives the sig URL as
-  # <asset direct_asset_url>.minisig, which resolves through this link.
-  # Idempotent: a previous run may have already created the link (e.g. the
-  # exe sig), so skip instead of failing the whole script.
-  if env -u GITLAB_TOKEN glab api "projects/${PROJ}/releases/${TAG}/assets/links" 2>/dev/null \
-    | jq -e --arg name "${asset}.minisig" 'any(.[]; .name == $name)' >/dev/null; then
-    echo "link for ${asset}.minisig already exists, skipping"
-  else
-    env -u GITLAB_TOKEN glab api --method POST "projects/${PROJ}/releases/${TAG}/assets/links" \
-      -f "name=${asset}.minisig" \
-      -f "url=${PKG}/${asset}.minisig" \
-      -f "filepath=/${asset}.minisig" \
-      -f "link_type=other" >/dev/null
+mapfile -t artifacts < <(curl -fsSL "${API}/packages/${pkg_id}/package_files?per_page=100" 2>/dev/null |
+  jq -r '.[].file_name' | grep -v '\.minisig$' | grep -v -- '-manifest\.json$' | sort -u)
+[ "${#artifacts[@]}" -gt 0 ] || { echo "registry listed no artifacts for ${TAG}" >&2; exit 1; }
+say "==> ${#artifacts[@]} artifact(s) to sign"
+
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+
+# publish_link creates a release asset link, skipping one that already exists
+# so a re-run after a partial failure is safe.
+publish_link() { # name, url, filepath
+  if gl api "projects/${PROJ}/releases/${TAG}/assets/links" 2>/dev/null |
+     jq -e --arg n "$1" 'any(.[]; .name == $n)' >/dev/null; then
+    say "    link ${1} already exists, skipping"
+    return 0
   fi
+  gl api --method POST "projects/${PROJ}/releases/${TAG}/assets/links" \
+    -f "name=$1" -f "url=$2" -f "filepath=$3" -f "link_type=other" >/dev/null
+}
 
-  echo "signed and published ${asset}.minisig for ${TAG}"
+sign_and_publish() { # filename
+  local a="$1"
+  say "==> signing ${a} (passphrase prompt follows)"
+  if [ "$DRY" -eq 1 ]; then
+    plan "download ${PKG}/${a}, minisign -S, upload ${a}.minisig, link it"
+    return 0
+  fi
+  # Sign the exact bytes that were published, never a local rebuild.
+  curl -fsSL -o "${tmp}/${a}" "${PKG}/${a}" || { echo "download failed: ${a}" >&2; return 1; }
+  minisign -S -s "$SECKEY" -m "${tmp}/${a}" -t "aria.fm ${TAG}" || return 1
+  gl api --method PUT --input "${tmp}/${a}.minisig" \
+    "projects/${PROJ}/packages/generic/aria-fm/${TAG}/${a}.minisig" >/dev/null || return 1
+  publish_link "${a}.minisig" "${PKG}/${a}.minisig" "/${a}.minisig"
+  say "    published ${a}.minisig"
+}
+
+for a in "${artifacts[@]}"; do
+  sign_and_publish "$a" || { echo "FAILED on ${a}" >&2; exit 1; }
 done
 
-# Verify every published signature against the published bytes, using the
-# key the updater actually embeds (internal/updater/verify.go), so a release
-# is never left with a trust anchor that cannot verify its own artifacts.
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-pubkey="$(sed -n 's/^const updatePublicKey = "\([^"]*\)".*/\1/p' "${script_dir}/../internal/updater/verify.go")"
-[ -n "$pubkey" ] || { echo "updatePublicKey not found in internal/updater/verify.go" >&2; exit 1; }
+# ---- 3. alias links need signatures too ----------------------------------
+# The API returns alias links BEFORE the versioned ones, and any name-based
+# asset selection returns the first match — so an alias is what a widened
+# matcher would pick, and its .minisig has to resolve. The same signature
+# bytes work: minisign's trusted comment carries the tag and no filename, so
+# a signature is over content, not over a name (verified against v0.7.3).
+say "==> linking signatures for the version-less alias paths"
+while read -r alias_target alias_path; do
+  [ -n "$alias_target" ] || continue
+  case " ${artifacts[*]} " in *" $alias_target "*) ;; *) continue ;; esac
+  if [ "$DRY" -eq 1 ]; then
+    plan "link ${alias_path}.minisig -> the signature for ${alias_target}"
+    continue
+  fi
+  publish_link "${alias_path}.minisig" "${PKG}/${alias_target}.minisig" "/${alias_path}.minisig"
+done < <(gl api "projects/${PROJ}/releases/${TAG}" 2>/dev/null |
+  jq -r '.assets.links[] | select(.name | test("alias")) |
+         "\(.url | split("/") | last) \(.direct_asset_url | split("/") | last)"')
 
-for asset in "${ASSETS[@]}"; do
-  curl -fsSL -o "${tmp}/v-${asset}" "${PKG}/${asset}"
-  curl -fsSL -o "${tmp}/v-${asset}.minisig" "${PKG}/${asset}.minisig"
-  minisign -V -P "$pubkey" -m "${tmp}/v-${asset}" -x "${tmp}/v-${asset}.minisig" >/dev/null 2>&1 \
-    || { echo "verification FAILED for ${asset}" >&2; exit 1; }
-  echo "verified ${asset} against the embedded updater key"
-done
+# ---- 4. the manifest, generated then signed ------------------------------
+# Generated AFTER signing so every sig URL it names already resolves.
+say "==> generating and signing ${MANIFEST}"
+if [ "$DRY" -eq 1 ]; then
+  scripts/release-manifest.sh "$TAG" > "${tmp}/${MANIFEST}" &&
+    say "    manifest would describe $(jq '.artifacts|length' "${tmp}/${MANIFEST}") artifact(s), $(jq '[.artifacts[]|select(.applyable)]|length' "${tmp}/${MANIFEST}") applyable"
+  plan "upload + sign + link ${MANIFEST}"
+else
+  scripts/release-manifest.sh "$TAG" > "${tmp}/${MANIFEST}" || exit 1
+  gl api --method PUT --input "${tmp}/${MANIFEST}" \
+    "projects/${PROJ}/packages/generic/aria-fm/${TAG}/${MANIFEST}" >/dev/null || exit 1
+  publish_link "${MANIFEST}" "${PKG}/${MANIFEST}" "/${MANIFEST}"
+
+  minisign -S -s "$SECKEY" -m "${tmp}/${MANIFEST}" -t "aria.fm ${TAG}" || exit 1
+  gl api --method PUT --input "${tmp}/${MANIFEST}.minisig" \
+    "projects/${PROJ}/packages/generic/aria-fm/${TAG}/${MANIFEST}.minisig" >/dev/null || exit 1
+  publish_link "${MANIFEST}.minisig" "${PKG}/${MANIFEST}.minisig" "/${MANIFEST}.minisig"
+  say "    published ${MANIFEST} and its signature"
+fi
+
+# ---- 5. verify, from outside this script ---------------------------------
+# Deliberately NOT a loop over the list above. That is what the old version
+# did, and verifying what you just signed cannot detect what you skipped.
+# verify-release-signatures.sh re-enumerates the registry independently and
+# checks every published artifact against the key the updater embeds.
+if [ "$DRY" -eq 1 ]; then
+  say
+  say "dry run: nothing was signed, uploaded or linked."
+  say "Run without --dry-run to sign. Afterwards, verify with:"
+  say "  scripts/verify-release-signatures.sh ${TAG}"
+  exit 0
+fi
+
+say "==> verifying every published artifact, independently"
+if scripts/verify-release-signatures.sh "$TAG"; then
+  say
+  say "${TAG} is fully signed."
+else
+  echo >&2
+  echo "The independent sweep found unsigned or unverifiable artifacts." >&2
+  echo "That is the check that matters — do not announce this release." >&2
+  exit 1
+fi
