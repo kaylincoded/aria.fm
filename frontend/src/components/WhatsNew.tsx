@@ -30,11 +30,19 @@ function splitBullet(bullet: string): { emoji: string | null; headline: string; 
 
 export function WhatsNewContent({ notes }: { notes: WhatsNewNotes }) {
   return (
-    <div className="flex flex-col gap-5">
-      <div className="text-lg font-light text-foreground">
+    // min-h-0 so this can shrink inside a height-bounded parent; without it a
+    // flex child refuses to go below its content and the list never scrolls.
+    <div className="flex flex-col gap-5 min-h-0">
+      {/* Outside the scroller on purpose: the heading stays put, and the
+          scrollbar stops running the full height of the box and passing
+          under the close button. */}
+      <div className="shrink-0 text-lg font-light text-foreground">
         What's new in {notes.version}
       </div>
-      <ul className="flex flex-col gap-4">
+      {/* pr-3 keeps the scrollbar off the text. No max-height here — the
+          parent supplies the bound, so this is inert wherever it is not
+          height-constrained (Preferences renders the same component). */}
+      <ul className="flex flex-col gap-4 overflow-y-auto min-h-0 pr-3">
         {notes.bullets.map((b, i) => {
           const { emoji, headline, body } = splitBullet(b);
           return (
@@ -60,7 +68,7 @@ export function WhatsNewContent({ notes }: { notes: WhatsNewNotes }) {
         href={notes.changelog_url}
         target="_blank"
         rel="noreferrer"
-        className="text-xs text-primary hover:underline"
+        className="shrink-0 text-xs text-primary hover:underline"
       >
         Full changelog
       </a>
@@ -94,7 +102,13 @@ export function WhatsNewModal({
       <div
         role="dialog"
         aria-label={`What's new in ${notes.version}`}
-        className="relative w-[440px] max-w-[90vw] bg-card border border-border rounded-lg shadow-2xl px-6 py-6"
+        // Height is bounded as well as width. Only the width was, so in a
+        // short window — a tiling WM giving the app a wide, shallow slot, or
+        // anyone dragging the window flat — the modal grew past the viewport
+        // and was clipped at BOTH ends by the centring, taking the heading
+        // and the changelog link with it. Notes are authored per release and
+        // can be any length, so no bullet count makes this safe.
+        className="relative w-[440px] max-w-[90vw] max-h-[90vh] flex flex-col bg-card border border-border rounded-lg shadow-2xl px-6 py-6"
         onClick={(e) => e.stopPropagation()}
       >
         <button
