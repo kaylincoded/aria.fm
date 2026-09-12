@@ -54,6 +54,10 @@ func main() {
 	// redirects the process std handles the Rust logger writes to.
 	setupLogging()
 
+	// Must also run before the cdylib starts threads of its own, since a
+	// SIGPIPE from one of them is fatal by default (aria.fm-0in3).
+	ignoreSIGPIPE()
+
 	startedAt := time.Now()
 
 	// Shell-lifetime watchdog (aria.fm-9zr). The Electron shell spawns us with
