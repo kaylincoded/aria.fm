@@ -22,10 +22,30 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
+# --self-test is offline: can this script still read the trust anchor out of
+# the source? That is the one failure mode here CI can catch, and it is the
+# one that actually happened — the declaration changed from const to var and
+# this script's grep silently found nothing, taking the release flow's only
+# independent check with it.
+if [ "${1:-}" = "--self-test" ]; then
+  key=$(grep -oP '(const|var) updatePublicKey = "\K[^"]+' internal/updater/verify.go)
+  if [ -z "$key" ]; then
+    echo "FAIL  cannot read updatePublicKey from internal/updater/verify.go" >&2
+    echo "      the declaration changed shape and the grep no longer matches" >&2
+    exit 1
+  fi
+  if [ "${#key}" -lt 40 ]; then
+    echo "FAIL  updatePublicKey looks truncated: ${key}" >&2
+    exit 1
+  fi
+  echo "ok    trust anchor readable (${key:0:16}…)"
+  exit 0
+fi
+
 TAG="${1:-}"
 MODE="${2:-verify}"
 if [ -z "$TAG" ]; then
-  echo "usage: $0 <tag> [--list]" >&2
+  echo "usage: $0 <tag> [--list] | --self-test" >&2
   exit 2
 fi
 
@@ -39,7 +59,13 @@ done
 # The trust anchor is the one the shipped binary uses, read out of the source
 # rather than retyped — a sweep against a different key would prove nothing
 # about what users can install.
-PUBKEY=$(grep -oP 'const updatePublicKey = "\K[^"]+' internal/updater/verify.go)
+# Matches whether it is declared const or var. It was a const until the
+# manifest work made it a var so a test could point verification at a
+# throwaway key, and this grep silently found nothing — which broke the one
+# check in the release flow that can catch an unsigned artifact. The sweep
+# needs a published release so it cannot run in CI; --self-test below is the
+# part that can.
+PUBKEY=$(grep -oP '(const|var) updatePublicKey = "\K[^"]+' internal/updater/verify.go)
 if [ -z "$PUBKEY" ]; then
   echo "could not read updatePublicKey from internal/updater/verify.go" >&2
   exit 2
@@ -122,6 +148,41 @@ for f in "${ARTIFACTS[@]}"; do
   fi
   rm -f "$WORK/$f" "$WORK/$sig"
 done
+
+# Every link the release ADVERTISES must also resolve. The registry listing
+# and the release's asset links are different things: CI creates the mac dmg
+# links unconditionally, and when build:mac does not produce the files the
+# release page offers downloads that 404. Nothing above would see that —
+# package_files only lists what exists — so a release can be "fully signed"
+# and still hand people dead links.
+echo
+echo "checking every advertised link resolves..."
+dead=0
+# Tab-separated with the URL first: link names contain spaces ("Windows
+# installer (latest alias)"), so a space-split read tore them in half and
+# every alias reported 000 for a URL that was actually the second word of its
+# own name.
+while IFS=$'\t' read -r url name; do
+  [ -n "$url" ] || continue
+  code=$(curl -sS -o /dev/null -w '%{http_code}' -L --max-time 30 "$url" 2>/dev/null)
+  case "$code" in
+    200) printf 'PASS  %-46s link resolves\n' "$name" ;;
+    *)   printf 'FAIL  %-46s link returns %s\n' "$name" "$code"; dead=$((dead + 1)) ;;
+  esac
+done < <(curl -fsSL "${API}/releases/${TAG}" 2>/dev/null |
+  jq -r '.assets.links[] | "\(.direct_asset_url)\t\(.name)"')
+
+if [ "$dead" -gt 0 ]; then
+  echo
+  echo "${dead} advertised link(s) do not resolve — someone clicking them on the"
+  echo "release page gets a 404."
+  echo
+  echo "For the mac dmgs this is expected until they are built: CI pre-creates"
+  echo "their links and the dmgs are built by hand on the mac and uploaded"
+  echo "afterwards. Build and upload them, then re-run this. For anything else,"
+  echo "the release is offering a download it does not have."
+  fail=$((fail + dead))
+fi
 
 echo
 echo "$pass passed, $fail failed, of ${#ARTIFACTS[@]} published artifact(s)"

@@ -111,8 +111,13 @@ publish_link() { # name, url, filepath
     say "    link ${1} already exists, skipping"
     return 0
   fi
-  gl api --method POST "projects/${PROJ}/releases/${TAG}/assets/links" \
-    -f "name=$1" -f "url=$2" -f "filepath=$3" -f "link_type=other" >/dev/null
+  if ! gl api --method POST "projects/${PROJ}/releases/${TAG}/assets/links" \
+       -f "name=$1" -f "url=$2" -f "filepath=$3" -f "link_type=other" >/dev/null; then
+    # Previously this printed glab's raw map[] and carried on, so four failed
+    # alias links looked like noise in the middle of a successful run.
+    echo "FAIL  could not link ${1} -> ${2}" >&2
+    return 1
+  fi
 }
 
 sign_and_publish() { # filename
@@ -142,6 +147,7 @@ done
 # bytes work: minisign's trusted comment carries the tag and no filename, so
 # a signature is over content, not over a name (verified against v0.7.3).
 say "==> linking signatures for the version-less alias paths"
+alias_failed=0
 while read -r alias_target alias_path; do
   [ -n "$alias_target" ] || continue
   case " ${artifacts[*]} " in *" $alias_target "*) ;; *) continue ;; esac
@@ -149,7 +155,12 @@ while read -r alias_target alias_path; do
     plan "link ${alias_path}.minisig -> the signature for ${alias_target}"
     continue
   fi
-  publish_link "${alias_path}.minisig" "${PKG}/${alias_target}.minisig" "/${alias_path}.minisig"
+  # The DOWNLOADS url, not the registry one the versioned link already used:
+  # GitLab rejects two asset links sharing a url ("Url has already been
+  # taken"), and the first run of this failed on exactly that for every
+  # alias. Both strings resolve to the same object, so the signature is
+  # reachable under either name.
+  publish_link "${alias_path}.minisig" "${DOWNLOADS}/${alias_target}.minisig" "/${alias_path}.minisig" || alias_failed=1
 done < <(gl api "projects/${PROJ}/releases/${TAG}" 2>/dev/null |
   jq -r '.assets.links[] | select(.name | test("alias")) |
          "\(.url | split("/") | last) \(.direct_asset_url | split("/") | last)"')

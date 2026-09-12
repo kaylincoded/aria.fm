@@ -68,6 +68,11 @@ check:
     # load-bearing: the arm64 AppImage also matches the generic pattern, so a
     # reordered case would hand every arm64 install the x86_64 build.
     - scripts/release-manifest.sh --self-test
+    # Can the signature sweep still read the trust anchor out of the source?
+    # It cannot run in CI for real — it needs a published release — and the
+    # grep silently stopped matching when updatePublicKey changed from const
+    # to var, taking the release flow's only independent check with it.
+    - scripts/verify-release-signatures.sh --self-test
     # Frontend tiers. The unit tier runs against the repo's real vite.config
     # alias resolution; the browser tier drives the built bundle from
     # frontend/dist through vite preview, with /api and /ws answered by
