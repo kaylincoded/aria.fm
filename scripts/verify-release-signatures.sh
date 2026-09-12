@@ -189,7 +189,10 @@ echo "$pass passed, $fail failed, of ${#ARTIFACTS[@]} published artifact(s)"
 if [ "$fail" -gt 0 ]; then
   echo
   echo "An unsigned published artifact is one a user can download and nothing"
-  echo "can vouch for. Signing needs the offline key, so this is human-owned:"
-  echo "w3-release-integrity-04 (derive the list) and -05 (retro-sign v0.7.3)."
+  echo "can vouch for. Signing needs the offline key, so run:"
+  echo "  scripts/sign-release.sh ${TAG}"
+  echo
+  echo "If the missing ones are the mac dmgs, they are built by hand on the mac"
+  echo "and uploaded first — signing cannot reach what is not published yet."
 fi
 exit $(( fail > 0 ? 1 : 0 ))

@@ -23,7 +23,8 @@
 #
 # Usage:
 #   scripts/sign-release.sh vX.Y.Z [seckey-path]
-#   scripts/sign-release.sh vX.Y.Z --dry-run     # plan only; no key needed
+#   scripts/sign-release.sh vX.Y.Z --dry-run       # plan only; no key needed
+#   scripts/sign-release.sh vX.Y.Z --force-resign  # re-sign what is already signed
 #
 # One-time setup:
 #   pacman -S minisign
@@ -39,8 +40,10 @@ TAG="${1:?usage: sign-release.sh vX.Y.Z [seckey-path|--dry-run]}"
 ARG2="${2:-}"
 DRY=0
 SECKEY="$HOME/.config/aria.fm/aria-fm-release.key"
+RESIGN=0
 case "$ARG2" in
   --dry-run) DRY=1 ;;
+  --force-resign) RESIGN=1 ;;
   "")        ;;
   *)         SECKEY="$ARG2" ;;
 esac
@@ -99,9 +102,19 @@ pkg_id=$(curl -fsSL "${API}/packages?package_type=generic&per_page=100" 2>/dev/n
 mapfile -t artifacts < <(curl -fsSL "${API}/packages/${pkg_id}/package_files?per_page=100" 2>/dev/null |
   jq -r '.[].file_name' | grep -v '\.minisig$' | grep -v -- '-manifest\.json$' | sort -u)
 [ "${#artifacts[@]}" -gt 0 ] || { echo "registry listed no artifacts for ${TAG}" >&2; exit 1; }
-say "==> ${#artifacts[@]} artifact(s) to sign"
+say "==> ${#artifacts[@]} artifact(s) to check"
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+
+# The key the shipped binary embeds, read from source rather than retyped:
+# a signature checked against a different key proves nothing about what users
+# can install.
+pubkey="$(sed -n 's/^\(const\|var\) updatePublicKey = "\([^"]*\)".*/\2/p' internal/updater/verify.go)"
+[ -n "$pubkey" ] || { echo "could not read updatePublicKey from internal/updater/verify.go" >&2; exit 2; }
+
+# Signatures already published, for the skip check above.
+mapfile -t SIGS < <(curl -fsSL "${API}/packages/${pkg_id}/package_files?per_page=100" 2>/dev/null |
+  jq -r '.[].file_name' | grep '\.minisig$' | sort -u)
 
 # publish_link creates a release asset link, skipping one that already exists
 # so a re-run after a partial failure is safe.
@@ -120,8 +133,30 @@ publish_link() { # name, url, filepath
   fi
 }
 
+# already_signed reports whether a published, verifying signature exists for
+# an artifact, so a re-run does not ask for the passphrase again.
+#
+# This matters because re-running is the normal flow, not an exception: the
+# mac dmgs are built by hand after the tag pipeline, so every release is
+# signed in two passes. Without this the second pass re-downloaded ~1 GiB and
+# asked for the passphrase seven times to sign two new files.
+already_signed() { # filename
+  local a="$1"
+  printf '%s\n' "${SIGS[@]}" | grep -qxF "${a}.minisig" || return 1
+  curl -fsSL -o "${tmp}/chk-${a}.minisig" "${PKG}/${a}.minisig" 2>/dev/null || return 1
+  curl -fsSL -o "${tmp}/chk-${a}" "${PKG}/${a}" 2>/dev/null || return 1
+  local ok=1
+  minisign -V -P "$pubkey" -m "${tmp}/chk-${a}" -x "${tmp}/chk-${a}.minisig" >/dev/null 2>&1 && ok=0
+  rm -f "${tmp}/chk-${a}" "${tmp}/chk-${a}.minisig"
+  return "$ok"
+}
+
 sign_and_publish() { # filename
   local a="$1"
+  if [ "$RESIGN" -eq 0 ] && already_signed "$a"; then
+    say "==> ${a} already signed and verifying, skipping"
+    return 0
+  fi
   say "==> signing ${a} (passphrase prompt follows)"
   if [ "$DRY" -eq 1 ]; then
     plan "download ${PKG}/${a}, minisign -S, upload ${a}.minisig, link it"
