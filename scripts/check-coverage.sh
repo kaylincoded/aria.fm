@@ -19,6 +19,18 @@ FLOORS="scripts/coverage-floors.txt"
 PROFILE="${COVERAGE_PROFILE:-$(mktemp -t aria-cover.XXXXXX)}"
 # Statement counting can differ by a hair across Go minor versions; this is
 # slack for that, not for a real regression.
+#
+# "A hair" understates it, and the floors in this repo were seeded in the CI
+# CONTAINER for that reason. Measured 2026-09-13, desktop go1.27.1 against the
+# container's go1.26.8, same commit:
+#
+#   app       27.4 vs 26.7      imgproxy  88.7 vs 87.0
+#   auth      59.8 vs 59.2      mpris     14.9 vs 13.6
+#   audio/eq  94.6 vs 94.0      settings  78.5 vs 77.8
+#
+# Every one of those is larger than EPSILON, and every one is HIGHER locally —
+# so floors reseeded on a developer machine are floors CI cannot meet, and the
+# push fails on six packages at once. See the --reseed warning below.
 EPSILON=0.05
 
 mode="gate"
@@ -59,6 +71,13 @@ if [ "$mode" = "reseed" ]; then
   done < <(grep -vE '^\s*#|^\s*$' "$FLOORS")
   mv "$tmp" "$FLOORS"
   echo "reseeded $FLOORS from this run — review the diff before committing"
+  echo
+  echo "WARNING: these numbers come from $(go env GOVERSION) on this machine."
+  echo "The CI container runs an older Go that counts statements differently and"
+  echo "measures LOWER on several packages — by more than EPSILON, so a reseed"
+  echo "here produces floors CI cannot meet. Verify with a push (the pre-push"
+  echo "hook runs the real job in the real image) before trusting this diff, and"
+  echo "prefer raising a single floor by hand over reseeding the whole file."
   exit 0
 fi
 

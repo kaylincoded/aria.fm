@@ -175,14 +175,29 @@ It is a ratchet, not a report. Nothing measured coverage in CI before it, and
 the audit found coverage inverted toward the packages that were pleasant to
 test — a number nobody gates on is a number that drifts.
 
-**Raising a floor is free.** When you add tests, reseed:
+**Raising a floor is free.** When you add tests:
 
 ```
 scripts/check-coverage.sh --show      # what it measures now
 scripts/check-coverage.sh --reseed    # rewrite the floors from measurement
 ```
 
-Reseeding after adding tests is the normal case and needs no ceremony.
+**But reseed from the container, not from your machine.** The floors were
+seeded in CI's image, and a developer machine measures HIGHER — go1.27.1
+against the container's go1.26.8 counts statements differently, by more than
+the script's epsilon:
+
+| package | desktop | container |
+|---|---|---|
+| `app` | 27.4 | 26.7 |
+| `internal/auth` | 59.8 | 59.2 |
+| `internal/imgproxy` | 88.7 | 87.0 |
+| `internal/mpris` | 14.9 | 13.6 |
+
+So a local `--reseed` writes floors CI cannot meet, and the next push fails on
+half a dozen packages that did not regress. Prefer raising the one floor you
+earned, by hand. The pre-push hook runs the real job in the real image, so a
+push is the cheapest way to find out what the container actually measures.
 
 **Lowering a floor is a reviewed one-line diff with a reason in the commit
 message.** Not forbidden — forbidding it outright is how a rule gets deleted

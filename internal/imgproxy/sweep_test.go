@@ -155,3 +155,86 @@ func TestSweepIgnoresDirectories(t *testing.T) {
 		t.Errorf("the subdirectory was removed: %v", err)
 	}
 }
+
+// StartSweeper's first sweep is immediate, and that is the half that matters:
+// the interesting install is one that has been accumulating since before the
+// sweep existed, and it must not wait six hours to act.
+func TestStartSweeperSweepsImmediatelyAndStops(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a", "b", "c"} {
+		if err := os.WriteFile(filepath.Join(dir, name), make([]byte, 600), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &Service{dir: dir}
+	done := make(chan struct{})
+	s.StartSweeper(done, 700)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		entries, err := scanDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("still %d file(s) after 5s; the first sweep never ran", len(entries))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(done)
+}
+
+// With no disk cache there is no goroutine and nothing to stop. Closing a
+// channel nobody selects on is harmless; starting a ticker that sweeps a
+// directory named "" would not be.
+func TestStartSweeperWithoutADiskCacheDoesNothing(t *testing.T) {
+	s := &Service{dir: ""}
+	done := make(chan struct{})
+	s.StartSweeper(done, 0)
+	close(done)
+}
+
+// A file that cannot be removed must not be counted as removed, and the
+// reported "after" must not claim space that is still occupied — the plan
+// assumed the file would go.
+func TestSweepReportsHonestlyWhenARemovalFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can unlink from a read-only directory")
+	}
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "locked")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stuck := filepath.Join(sub, "big")
+	if err := os.WriteFile(stuck, make([]byte, 1000), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Make the file undeletable by removing write permission on its parent,
+	// then point the service at that parent.
+	if err := os.Chmod(sub, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(sub, 0o755) })
+
+	s := &Service{dir: sub}
+	removed, before, after := s.Sweep(0)
+	if removed != 0 {
+		t.Errorf("claimed to remove %d file(s) it could not remove", removed)
+	}
+	if before != 1000 || after != 1000 {
+		t.Errorf("before/after = %d/%d, want 1000/1000 — the bytes are still there", before, after)
+	}
+}
+
+// A directory that does not exist is not a failure: the cache may simply not
+// have been created yet.
+func TestSweepOnAMissingDirectory(t *testing.T) {
+	s := &Service{dir: filepath.Join(t.TempDir(), "nope")}
+	if removed, before, after := s.Sweep(0); removed != 0 || before != 0 || after != 0 {
+		t.Fatalf("got %d/%d/%d, want zeroes", removed, before, after)
+	}
+}
