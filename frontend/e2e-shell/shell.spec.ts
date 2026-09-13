@@ -42,14 +42,26 @@ const FIXTURE = path.join(HERE, "fixture-sidecar.mjs");
 // step with the one that actually ships.
 //
 // path.txt is electron-the-npm-package's own record of where it put the
-// binary; reading it beats hardcoding a per-platform layout.
+// binary, and reading it beats hardcoding a layout — when it exists. It does
+// not always: on macOS here the installer produced dist/Electron.app and no
+// path.txt at all (this npm blocks postinstall scripts, so install.js is run
+// by hand and the two do not write the same files). Fall back to the
+// per-platform layout rather than failing on a bookkeeping file.
 function electronExecutable(): string {
   const pkg = path.join(SHELL, "node_modules", "electron");
-  const rel = fs.readFileSync(path.join(pkg, "path.txt"), "utf8").trim();
+  const recorded = path.join(pkg, "path.txt");
+  const rel = fs.existsSync(recorded)
+    ? fs.readFileSync(recorded, "utf8").trim()
+    : process.platform === "darwin"
+      ? "Electron.app/Contents/MacOS/Electron"
+      : process.platform === "win32"
+        ? "electron.exe"
+        : "electron";
   const exe = path.join(pkg, "dist", rel);
   if (!fs.existsSync(exe)) {
     throw new Error(
-      `electron is not installed at ${exe}. Run: (cd electron && npm ci)`,
+      `electron is not installed at ${exe}. Run: ` +
+        `(cd electron && npm ci && node node_modules/electron/install.js)`,
     );
   }
   return exe;

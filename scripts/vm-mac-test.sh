@@ -181,27 +181,37 @@ echo "==> P0-5: Electron shell E2E (frontend/e2e-shell)"
 # pattern the delivery audit exists to remove, and one the frontend contract
 # check has been naming out loud in every run (aria.fm-c0s3).
 #
-# Electron needs a WindowServer session and ssh does not have one. `launchctl
-# asuser` re-enters the logged-in GUI session's bootstrap namespace, which is
-# what makes a window possible from here at all — the VM auto-logs in to the
-# desktop, so that session exists. Without it Electron dies on a display it
-# cannot open, which would look like a shell bug rather than a harness one.
-GUEST_UID=$(run_guest 'id -u' | tr -d '[:space:]')
-if ! run_guest "launchctl print gui/${GUEST_UID} >/dev/null 2>&1"; then
-  # SKIP, not FAIL: no graphical session is an environment fact, and the row
-  # says which one rather than pretending the test passed.
-  record P0-5 SKIP "no GUI session in the guest (launchctl gui/${GUEST_UID} absent) — is it logged in to the desktop?"
-elif run_guest "
+# Two assumptions the original TODO carried, both wrong when finally measured
+# on a real darwin host (macOS 26.5, Apple Silicon, 2026-09-13):
+#
+#   1. "It cannot run from an ssh-only session." It can. A plain ssh run
+#      opened a window and passed, as long as the user is logged in
+#      graphically. `launchctl asuser` is NOT the answer — it needs root and
+#      fails with "Could not switch to audit session: Operation not
+#      permitted" for an ordinary user.
+#   2. That `npm ci` leaves a usable Electron. It does not: this npm blocks
+#      postinstall, and running install.js by hand still produced a 236K stub
+#      of an .app whose framework was missing — while the cached zip was
+#      intact. Extracting that zip directly is what produced a working
+#      binary, so the harness does it rather than trusting the installer.
+if ! run_guest "
 cd ~/src/aria.fm
-# electron's postinstall is what fetches the darwin binary; npm ci alone has
-# been observed to skip it, leaving no path.txt and a failure that names a
-# missing file rather than the shell.
-( cd electron && npm ci && node node_modules/electron/install.js )
-test -f electron/node_modules/electron/path.txt
-launchctl asuser ${GUEST_UID} /bin/bash -lc '
-  export PATH=\"\$HOME/toolchain/go/bin:\$HOME/toolchain/node/bin:\$HOME/.bun/bin:\$PATH\"
-  cd ~/src/aria.fm/frontend && bun run test:shell
-'"; then
+( cd electron && npm ci >/dev/null 2>&1 || true )
+ELECTRON_PKG=electron/node_modules/electron
+node \$ELECTRON_PKG/install.js >/dev/null 2>&1 || true
+# A complete .app carries its framework; a stub does not. If the installer
+# produced one, extract the cached download over it.
+if [ ! -d \"\$ELECTRON_PKG/dist/Electron.app/Contents/Frameworks/Electron Framework.framework\" ]; then
+  ZIP=\$(ls -1 \"\$HOME/Library/Caches/electron/\"electron-v*-darwin-*.zip 2>/dev/null | head -1)
+  if [ -z \"\$ZIP\" ]; then
+    echo 'no electron binary and no cached download to extract' >&2
+    exit 1
+  fi
+  rm -rf \"\$ELECTRON_PKG/dist\" && mkdir -p \"\$ELECTRON_PKG/dist\"
+  unzip -q \"\$ZIP\" -d \"\$ELECTRON_PKG/dist\"
+fi
+cd frontend && bun run test:shell
+"; then
   record P0-5 PASS "Electron shell E2E (window, preload bridge, port released)"
 else
   record P0-5 FAIL "Electron shell E2E"
