@@ -31,6 +31,7 @@ rewritten, and `performance-analysis.md` is kept as a dated snapshot.
 - [Source Tree Analysis](./source-tree-analysis.md) — annotated directory tree, entry points, hot paths
 - [Development Guide](./development-guide.md) — setup, build/run/test, conventions
 - [Release notes](./releases/) — one file per tag; front-matter feeds the in-app What's New
+- [Releasing](./RELEASING.md) — the ordered release sequence: signing, the signature sweep, per-platform verification
 - [Motion and shaders](./motion-and-shaders.md) — the ambient backdrop and transition conventions
 - [Performance Analysis](./performance-analysis.md) — **2026-05-26 snapshot**, Wails era; see its banner
 - [Performance research 2026-07-13](./perf-research-2026-07-13.md) — home-page and artist-page latency plan
