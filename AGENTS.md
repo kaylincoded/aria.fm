@@ -165,6 +165,45 @@ Run by hand, not in CI:
 - The product is **aria.fm**. Never bare "aria" in anything a user reads.
 - Attribute decisions to bead ids in comments, never to people.
 
+## The coverage ratchet
+
+`scripts/check-coverage.sh` runs in CI and fails when a floored package drops
+below its floor, stops reporting coverage at all, or has its tests deleted.
+The floors live in `scripts/coverage-floors.txt`.
+
+It is a ratchet, not a report. Nothing measured coverage in CI before it, and
+the audit found coverage inverted toward the packages that were pleasant to
+test — a number nobody gates on is a number that drifts.
+
+**Raising a floor is free.** When you add tests, reseed:
+
+```
+scripts/check-coverage.sh --show      # what it measures now
+scripts/check-coverage.sh --reseed    # rewrite the floors from measurement
+```
+
+Reseeding after adding tests is the normal case and needs no ceremony.
+
+**Lowering a floor is a reviewed one-line diff with a reason in the commit
+message.** Not forbidden — forbidding it outright is how a rule gets deleted
+the first time it is inconvenient — but it has to be deliberate and legible.
+Two lowerings are legitimate and look nothing alike:
+
+- **Deleting a well-tested package.** The repo total falls because covered
+  code left, not because coverage got worse. Remove that package's floor line
+  rather than lowering the rest.
+- **Splitting a package.** Coverage redistributes; reseed both halves and say
+  so.
+
+And one is not: **a floor lowered so a red pipeline goes green.** That is the
+failure the ratchet exists to catch, and it is indistinguishable from the
+legitimate cases unless the commit message says which one it is. If you find
+yourself lowering a floor to unblock a push, the honest move is to say the
+tests are missing and leave it red.
+
+Deleting dead code *raises* coverage, which the ratchet accepts silently —
+the seam to watch is the opposite direction.
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:ca08a54f -->
 ## Beads Issue Tracker
 
