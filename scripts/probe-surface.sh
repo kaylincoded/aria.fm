@@ -84,6 +84,17 @@ if [ "$ready" -ne 1 ]; then
   exit 2
 fi
 
+# NOT the place for scripts/verify-served-bundle.sh, and the reason is worth
+# writing down: this script re-stages internal/webui/dist from frontend/dist
+# immediately before building, so the binary it starts is fresh against disk BY
+# CONSTRUCTION. A served-bundle check here can never fail — tried it, then
+# deliberately rebuilt the frontend behind a stale embed, and the probe still
+# reported 28 passed.
+#
+# A check placed where it cannot fail is decoration that reads like rigour.
+# That one belongs against a server someone ELSE started: `task dev`, a
+# packaged install, the app already running on :34115 (aria.fm-aca8).
+
 mkdir -p artifacts
 SHA=$(git rev-parse --short HEAD 2>/dev/null || echo nogit)
 TXT="artifacts/probe-surface-${SHA}.txt"
