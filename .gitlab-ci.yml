@@ -64,6 +64,20 @@ check:
     # The close-discipline gate's own fixture table. A gate nobody tests is
     # the thing it exists to prevent.
     - scripts/proof-gate.test.sh
+    # The same rule, enforced where a local hook cannot reach: any issue this
+    # branch closes has to carry a proof token. Backstop behind the hook, not
+    # a replacement — bd writes to Dolt independently of git, so this sees
+    # closes that were PUSHED, not closes that happened (aria.fm-jj1k).
+    #
+    # The fetch is load-bearing: without the target branch there is nothing to
+    # diff against, every close looks pre-existing, and the check would pass
+    # over everything. It fails rather than skipping when the base is missing.
+    # `|| true` so a fetch that cannot run does not die with a bare git error:
+    # the script says what is missing and why that matters, which is the more
+    # useful failure. It still fails — a missing base means nothing was
+    # compared — it just fails legibly.
+    - git fetch --depth=50 origin "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-main}" || true
+    - scripts/check-close-proof.sh
     # The release manifest's classification table, offline. Ordering in it is
     # load-bearing: the arm64 AppImage also matches the generic pattern, so a
     # reordered case would hand every arm64 install the x86_64 build.
