@@ -180,7 +180,7 @@ func peaking(f0, gainDB, q, fs float64) biquad {
 // so a boosting curve cannot drive the signal past full scale. The int16
 // clamp below is now a guard rail rather than the normal path: it used to
 // be the normal path, and with Aria's full-scale source it meant a preset
-// like Rock (+5 dB) clipped every loud master (aria.fm-3wq).
+// like Rock (+5 dB) clipped every loud master (aria.fm-h1td).
 func (e *Equalizer) ProcessS16LE(buf []byte) {
 	c := e.cfg.Load()
 	if !c.active {

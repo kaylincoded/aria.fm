@@ -65,7 +65,7 @@ func TestBandCenterResponse(t *testing.T) {
 		gains[band] = gainDB
 		e := New(testRate)
 		e.SetGains(gains)
-		// Divide the output trim back out (aria.fm-3wq): this test is about
+		// Divide the output trim back out (aria.fm-h1td): this test is about
 		// the coefficients hitting the cookbook's defining property, and the
 		// makeup stage that follows is TestPresetsNeverExceedUnity's
 		// business. Left in, it would measure exactly 1.0 for every band —
@@ -107,7 +107,7 @@ func TestOctaveFalloff(t *testing.T) {
 	above := steadyGain(t, e, 2000, 0.2)
 	below := steadyGain(t, e, 500, 0.2)
 	// Unity here is the cascade's trimmed baseline, not 1.0: since
-	// aria.fm-3wq a boosting curve is scaled down so it cannot clip, which
+	// aria.fm-h1td a boosting curve is scaled down so it cannot clip, which
 	// moves the whole response but not its shape.
 	unity := e.cfg.Load().makeup
 	for name, g := range map[string]float64{"octave above": above, "octave below": below} {
@@ -212,7 +212,7 @@ func TestChannelsIndependent(t *testing.T) {
 	}
 	outL := math.Sqrt(accL / float64(cnt))
 	outR := math.Sqrt(accR / float64(cnt))
-	// Both expectations carry the cascade's makeup trim (aria.fm-3wq): a
+	// Both expectations carry the cascade's makeup trim (aria.fm-h1td): a
 	// boosted curve is scaled to unity, so the boosted channel comes back to
 	// roughly its input level and the untouched one drops. The invariant this
 	// test is actually about — L is +12 dB relative to R, and neither channel
@@ -277,7 +277,7 @@ func TestPresets(t *testing.T) {
 // from a hand-edited settings.json.
 //
 // Measured RELATIVE to a band the curve doesn't touch, not as absolute
-// output gain: since aria.fm-3wq the cascade is trimmed to unity, so a
+// output gain: since aria.fm-h1td the cascade is trimmed to unity, so a
 // boost no longer raises the level — it lowers everything else by the same
 // amount. The shape is the contract; the absolute level is the trim's.
 func TestGainClamping(t *testing.T) {
@@ -295,7 +295,7 @@ func TestGainClamping(t *testing.T) {
 	}
 }
 
-// --- makeup attenuation (aria.fm-3wq) ---------------------------------------
+// --- makeup attenuation (aria.fm-h1td) ---------------------------------------
 
 // peakOf measures the cascade's realised peak gain the same way makeupFor
 // does, so the assertions below are about the shipped curves rather than
