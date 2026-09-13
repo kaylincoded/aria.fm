@@ -46,6 +46,12 @@ process.on('uncaughtException', (err) => {
 
 const { decideLoad } = require('./shell-guard');
 const {
+  makeSecret,
+  makeNonce,
+  verifyProof,
+  decideIdentity,
+} = require('./server-identity');
+const {
   listeningInodesForPort,
   exeIsOurSidecar,
   pidsFromLsof,
@@ -130,6 +136,11 @@ let respawning = false;
 // meant to fail closed, not retry.
 let superviseEnabled = false;
 
+// This launch's identity secret, handed to every sidecar WE spawn and to
+// nobody else. Minted once at module load rather than per spawn, so a
+// supervised respawn is still recognisably ours (aria.fm-36u).
+const shellSecret = makeSecret();
+
 /**
  * Spawn the Go server as a sidecar. If the binary is missing we log a clear
  * error but do NOT abort: in dev the server is frequently started by hand, and
@@ -163,7 +174,11 @@ function startServer() {
     stdio: ['pipe', 'pipe', 'pipe'],
     // Inherit env so the server can read its own configuration; the
     // watchdog flag tells it our stdin pipe is a lifeline, not a terminal.
-    env: { ...process.env, ARIA_SHELL_WATCHDOG: '1' },
+    // ARIA_SHELL_SECRET is this launch's identity secret (aria.fm-36u).
+    // In the child's ENVIRONMENT, never on its command line: argv is
+    // world-readable through `ps` and /proc, which would hand the secret
+    // to the very processes this defends against.
+    env: { ...process.env, ARIA_SHELL_WATCHDOG: '1', ARIA_SHELL_SECRET: shellSecret },
     // Dev (non -tags production) servers resolve frontend/dist relative to
     // their working directory; `npm start` runs with cwd=electron/, so pin
     // the sidecar to the repo root or the UI 404s (aria.fm-0df). Packaged
@@ -348,16 +363,36 @@ async function superviseRespawn(lastUptimeMs) {
       if (!startServer()) continue; // spawn failed; back off and retry
 
       if (await waitForServer()) {
+        // "We spawned it and it answered /health" is NOT proof that the
+        // responder is ours, which is the whole finding behind aria.fm-36u.
+        // Recovery is in fact the easiest moment to squat the port: our
+        // sidecar has just died and released it, and if something else binds
+        // it first, our successor exits with EADDRINUSE while this health
+        // probe happily succeeds against the squatter. Challenge it.
+        const { verified, error } = await challengeServer();
+        const identity = decideIdentity({
+          packaged: app.isPackaged,
+          spawnedOwnSidecar: true,
+          verified,
+          error,
+        });
+        if (!identity.load) {
+          console.error(`[aria-shell] Refusing the recovered responder: ${identity.reason}`);
+          sidecarLog?.note(`recovery rejected: ${identity.reason}`);
+          // Our own process, if it is even alive, is not the one answering.
+          // Kill it and take another attempt rather than navigating into
+          // whatever is there.
+          stopServer();
+          continue;
+        }
+
         console.log('[aria-shell] Sidecar healthy again.');
         sidecarLog?.note(`sidecar recovered after ${respawnAttempt} attempt(s)`);
         // Normally nothing more to do: the renderer reconnects by itself (see
         // the doc comment above). The one exception is a window that is no
         // longer on our page at all — Chromium's own error page after a
         // navigation that hit the dead port, say — where nothing is left to
-        // reconnect. Only then navigate back. The aria.fm-9d8 guard is
-        // satisfied by construction here: we spawned this sidecar ourselves
-        // moments ago and it answered our health probe, so the responder on
-        // the port is provably ours.
+        // reconnect. Only then navigate back.
         if (
           mainWindow &&
           !mainWindow.isDestroyed() &&
@@ -635,6 +670,59 @@ function checkHealthOnce() {
   });
 }
 
+/**
+ * Challenge the responder on the port to prove it is the sidecar we spawned
+ * (aria.fm-36u). Resolves {verified, error} — never throws, because a load
+ * decision must not turn into an unhandled rejection on the startup path.
+ *
+ * The nonce is fresh per call, so a proof captured from an earlier exchange
+ * cannot be replayed.
+ */
+function challengeServer() {
+  return new Promise((resolve) => {
+    const nonce = makeNonce();
+    const req = http.get(`${HEALTH_URL}?nonce=${nonce}`, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      // A hostile responder can stream forever; cap what we are willing to
+      // read. A real answer is well under 200 bytes.
+      res.on('data', (chunk) => {
+        body += chunk;
+        if (body.length > 4096) {
+          req.destroy();
+          resolve({ verified: false, error: 'health response too large' });
+        }
+      });
+      res.on('end', () => {
+        if (res.statusCode !== 200) {
+          resolve({ verified: false, error: `health status ${res.statusCode}` });
+          return;
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(body);
+        } catch {
+          resolve({ verified: false, error: 'health response is not JSON' });
+          return;
+        }
+        if (!parsed || typeof parsed.proof !== 'string') {
+          resolve({ verified: false, error: 'no proof in the health response' });
+          return;
+        }
+        resolve({
+          verified: verifyProof(shellSecret, nonce, parsed.proof),
+          error: 'proof did not match',
+        });
+      });
+    });
+    req.on('error', (err) => resolve({ verified: false, error: `health request failed: ${err.message}` }));
+    req.setTimeout(HEALTH_TIMEOUT_MS, () => {
+      req.destroy();
+      resolve({ verified: false, error: 'health request timed out' });
+    });
+  });
+}
+
 /** Poll /health until 200 or timeout. Resolves true on success. */
 async function waitForServer() {
   const deadline = Date.now() + HEALTH_TIMEOUT_MS;
@@ -839,6 +927,27 @@ if (!app.requestSingleInstanceLock()) {
       spawnedOwnSidecar,
       sidecarAlive: ownsLiveSidecar(),
     });
+    if (decision.load) {
+      // Second layer (aria.fm-36u): decideLoad knows we spawned A sidecar and
+      // that it is alive, which is bookkeeping about our own process. It
+      // cannot tell our child from a squatter that took the port. Require the
+      // responder to prove it holds this launch's secret before anything is
+      // rendered into the trusted window.
+      const { verified, error } = spawnedOwnSidecar
+        ? await challengeServer()
+        : { verified: false, error: 'no sidecar of ours' };
+      const identity = decideIdentity({
+        packaged: app.isPackaged,
+        spawnedOwnSidecar,
+        verified,
+        error,
+      });
+      console.log(`[aria-shell] Server identity: ${identity.reason}`);
+      if (!identity.load) {
+        decision.load = false;
+        decision.reason = identity.reason;
+      }
+    }
     if (!decision.load) {
       console.error(`[aria-shell] Refusing to load: ${decision.reason}`);
       dialog.showErrorBox(

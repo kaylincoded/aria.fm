@@ -181,3 +181,33 @@ test("closing the shell leaves nothing holding the port", async () => {
     .poll(async () => await portInUse(PORT), { timeout: 15_000 })
     .toBe(false);
 });
+
+// aria.fm-36u: the shell requires the responder on its port to prove it holds
+// this launch's secret before rendering anything. Asserted HERE rather than
+// only in unit tests because the two halves live in different languages and
+// different processes — electron/server-identity.js mints the secret and
+// verifies, cmd/aria-server (and this suite's fixture) answers — and nothing
+// else compares them at runtime.
+//
+// The unpackaged shell does NOT enforce the result, so a broken handshake
+// would not fail any other spec here: the window would still open, with one
+// log line saying the check failed. That is exactly the shape of a gate that
+// cannot fail, so the log line is the assertion.
+test("the sidecar proves its identity to the shell before the window loads", async () => {
+  const app = await launch();
+  const lines: string[] = [];
+  app.process().stdout?.on("data", (d) => lines.push(String(d)));
+  try {
+    const window = await app.firstWindow();
+    await expect.poll(() => window.title(), { timeout: 30_000 }).toBe("aria.fm");
+
+    await expect
+      .poll(() => lines.join(""), { timeout: 10_000 })
+      .toMatch(/Server identity: responder proved it holds this launch's secret/);
+
+    // And the negative: nothing in this run fell back to the unenforced path.
+    expect(lines.join("")).not.toMatch(/not enforced/);
+  } finally {
+    await app.close();
+  }
+});

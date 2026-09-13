@@ -41,6 +41,7 @@ import (
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/localorigin"
 	"aria.fm/internal/settings"
+	"aria.fm/internal/shellauth"
 	"aria.fm/internal/webapi"
 	"aria.fm/internal/webui"
 	"aria.fm/internal/wshub"
@@ -235,9 +236,39 @@ func main() {
 	// immutable Cache-Control the proxy already sets on responses.
 	irisApp.Get(imgproxy.Route, icache.Handler(24*time.Hour), iris.FromStd(imgproxy.New(cacheRoot)))
 
-	// Health check.
+	// Health check, and the shell's identity challenge (aria.fm-36u).
+	//
+	// Without ?nonce= this is the same {"ok":true} the shell's startup poll
+	// has always waited for, and that shape must not change: the poll is how
+	// the window gets shown at all.
+	//
+	// With ?nonce=, the responder proves it holds the per-launch secret the
+	// shell handed its own child at spawn. An attacker who binds this port
+	// after killing us can answer {"ok":true} trivially; it cannot produce
+	// the HMAC without reading our environment. The shell refuses to load
+	// anything from a responder that fails this.
+	//
+	// A process with no secret answers WITHOUT a proof field rather than with
+	// an empty or fabricated one. The shell treats a missing proof as a
+	// refusal, so silence is the safe answer; inventing a proof would train
+	// the shell to accept one.
+	shellSecret := os.Getenv(shellauth.EnvVar)
 	irisApp.Get("/health", func(ctx iris.Context) {
-		_ = ctx.JSON(iris.Map{"ok": true})
+		nonce := ctx.URLParam("nonce")
+		if nonce == "" {
+			_ = ctx.JSON(iris.Map{"ok": true})
+			return
+		}
+		proof, err := shellauth.Proof(shellSecret, nonce)
+		if err != nil {
+			// Deliberately not an HTTP error: the startup poll treats a
+			// non-200 as "not up yet" and would wait out its whole timeout
+			// on a server that is running perfectly well.
+			log.Printf("aria-server: health challenge unanswerable: %v", err)
+			_ = ctx.JSON(iris.Map{"ok": true})
+			return
+		}
+		_ = ctx.JSON(iris.Map{"ok": true, "proof": proof})
 	})
 
 	// CSP violation sink (aria.fm-xix5). The report-only stage of the policy

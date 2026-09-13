@@ -84,8 +84,21 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/health") {
     // {"ok":true}, the same shape cmd/aria-server answers with — the shell
     // only checks for a 200, but matching it keeps the fixture honest.
+    //
+    // And the identity challenge (aria.fm-36u). The fixture answers it for
+    // real, using the secret the shell put in OUR environment at spawn,
+    // because a fixture that skipped it would leave the handshake exercised
+    // nowhere: the shell tier runs unpackaged, where a failed check is logged
+    // and not enforced, so the suite would stay green whether the handshake
+    // worked or not.
+    const nonce = url.searchParams.get("nonce");
+    const secret = process.env.ARIA_SHELL_SECRET;
+    const body = { ok: true };
+    if (nonce && secret) {
+      body.proof = crypto.createHmac("sha256", secret).update(nonce).digest("hex");
+    }
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ ok: true }));
+    return res.end(JSON.stringify(body));
   }
 
   if (url.pathname.startsWith("/api/")) {
