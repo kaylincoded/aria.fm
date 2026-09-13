@@ -163,18 +163,21 @@ type fetched struct {
 // the same url are collapsed into one download via singleflight.
 func (s *Service) fetch(ctx context.Context, raw string) ([]byte, string, error) {
 	name := hashName(raw)
-	var dataPath, ctypePath string
+	var dataPath string
 	if s.dir != "" {
 		dataPath = filepath.Join(s.dir, name)
-		ctypePath = dataPath + ".ct"
 		if b, err := os.ReadFile(dataPath); err == nil {
-			ct, _ := os.ReadFile(ctypePath)
-			return b, string(ct), nil
+			// One read, not two. The content type used to live in a .ct
+			// sidecar beside every image; it is derivable from the bytes,
+			// so the second ReadFile on the hot render path bought nothing.
+			// It was not free either: 10,097 sidecars holding ~10 bytes each
+			// occupied 40 MB of block overhead (aria.fm-92k).
+			return b, sniffType(b), nil
 		}
 	}
 
 	v, err, _ := s.sf.Do(raw, func() (any, error) {
-		return s.download(ctx, raw, dataPath, ctypePath)
+		return s.download(ctx, raw, dataPath)
 	})
 	if err != nil {
 		return nil, "", err
@@ -183,7 +186,7 @@ func (s *Service) fetch(ctx context.Context, raw string) ([]byte, string, error)
 	return res.data, res.ctype, nil
 }
 
-func (s *Service) download(ctx context.Context, raw, dataPath, ctypePath string) (*fetched, error) {
+func (s *Service) download(ctx context.Context, raw, dataPath string) (*fetched, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {
 		return nil, err
@@ -207,8 +210,6 @@ func (s *Service) download(ctx context.Context, raw, dataPath, ctypePath string)
 	if dataPath != "" {
 		if err := os.WriteFile(dataPath, data, 0o644); err != nil {
 			log.Printf("imgproxy: cache write %q: %v", dataPath, err)
-		} else {
-			_ = os.WriteFile(ctypePath, []byte(ctype), 0o644)
 		}
 	}
 	return &fetched{data: data, ctype: ctype}, nil
@@ -241,6 +242,23 @@ func (s *Service) frost(raw string, data []byte) ([]byte, error) {
 		return nil, err
 	}
 	return v.([]byte), nil
+}
+
+// sniffType names the image type from its own bytes, so a cached image needs
+// no sidecar to describe it.
+//
+// http.DetectContentType knows JPEG, PNG, GIF and WebP, which is everything
+// Spotify serves as cover art. Anything it cannot place comes back as
+// application/octet-stream, which a browser will refuse to render — so an
+// unrecognised body falls back to the same image/jpeg default the handler
+// has always applied to a missing content type. The proxy's contract is that
+// it never makes an image fail that would otherwise have loaded.
+func sniffType(data []byte) string {
+	ct := http.DetectContentType(data)
+	if !strings.HasPrefix(ct, "image/") {
+		return "image/jpeg"
+	}
+	return ct
 }
 
 func hashName(raw string) string {

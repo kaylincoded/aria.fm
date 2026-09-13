@@ -1,0 +1,157 @@
+package imgproxy
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// aria.fm-92k. The image cache grew to 634 MB in two months with nothing to
+// trim it. These tests are about the trimming being correct — deleting the
+// right files, stopping at the right point, and doing nothing when there is
+// nothing to do.
+
+func at(mins int) time.Time {
+	return time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC).Add(time.Duration(mins) * time.Minute)
+}
+
+func TestPlanSweepDoesNothingUnderTheCap(t *testing.T) {
+	entries := []entry{
+		{path: "a", size: 100, mod: at(0)},
+		{path: "b", size: 100, mod: at(1)},
+	}
+	doomed, before, after := planSweep(entries, 1000)
+	if doomed != nil {
+		t.Fatalf("planned %d deletion(s) under the cap", len(doomed))
+	}
+	if before != 200 || after != 200 {
+		t.Fatalf("before/after = %d/%d, want 200/200", before, after)
+	}
+}
+
+// Exactly at the cap is under it: a cache sitting perfectly still must not
+// shed a file on every sweep. Pins the behaviour, not the early-return line —
+// planSweep's loop guard reaches the same answer on its own, so the early out
+// can be mutated without failing anything. See the note on it.
+func TestPlanSweepLeavesACacheExactlyAtTheCap(t *testing.T) {
+	entries := []entry{{path: "a", size: 500, mod: at(0)}, {path: "b", size: 500, mod: at(1)}}
+	if doomed, _, _ := planSweep(entries, 1000); doomed != nil {
+		t.Fatalf("planned %d deletion(s) at exactly the cap", len(doomed))
+	}
+}
+
+// Oldest first, and it stops as soon as the total fits — deleting more than
+// needed throws away hits for nothing.
+func TestPlanSweepEvictsOldestFirstAndStops(t *testing.T) {
+	entries := []entry{
+		{path: "newest", size: 400, mod: at(30)},
+		{path: "oldest", size: 400, mod: at(0)},
+		{path: "middle", size: 400, mod: at(10)},
+	}
+	doomed, before, after := planSweep(entries, 800)
+	if before != 1200 {
+		t.Fatalf("before = %d, want 1200", before)
+	}
+	if len(doomed) != 1 {
+		t.Fatalf("deleted %d file(s), want exactly 1", len(doomed))
+	}
+	if doomed[0].path != "oldest" {
+		t.Fatalf("deleted %q, want the oldest", doomed[0].path)
+	}
+	if after != 800 {
+		t.Fatalf("after = %d, want 800", after)
+	}
+}
+
+func TestPlanSweepEvictsAsManyAsNeeded(t *testing.T) {
+	entries := []entry{
+		{path: "a", size: 400, mod: at(0)},
+		{path: "b", size: 400, mod: at(1)},
+		{path: "c", size: 400, mod: at(2)},
+		{path: "d", size: 400, mod: at(3)},
+	}
+	doomed, _, after := planSweep(entries, 500)
+	if len(doomed) != 3 {
+		t.Fatalf("deleted %d, want 3", len(doomed))
+	}
+	if after != 400 {
+		t.Fatalf("after = %d, want 400", after)
+	}
+	for i, want := range []string{"a", "b", "c"} {
+		if doomed[i].path != want {
+			t.Errorf("deletion %d is %q, want %q", i, doomed[i].path, want)
+		}
+	}
+}
+
+// A cap of zero means empty it, not "do nothing" — the degenerate case a
+// `<=` in the wrong place turns into a no-op.
+func TestPlanSweepWithAZeroCapEmptiesTheCache(t *testing.T) {
+	entries := []entry{{path: "a", size: 1, mod: at(0)}}
+	doomed, _, after := planSweep(entries, 0)
+	if len(doomed) != 1 || after != 0 {
+		t.Fatalf("deleted %d leaving %d, want 1 leaving 0", len(doomed), after)
+	}
+}
+
+// End to end against a real directory: the files named by the plan are the
+// files that actually disappear, and the survivors are intact.
+func TestSweepRemovesFromDisk(t *testing.T) {
+	dir := t.TempDir()
+	s := &Service{dir: dir}
+
+	write := func(name string, size int, mod time.Time) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	old1 := write("old1", 600, at(0))
+	old2 := write("old2", 600, at(1))
+	fresh := write("fresh", 600, at(100))
+
+	removed, before, after := s.Sweep(700)
+	if removed != 2 {
+		t.Fatalf("removed %d, want 2", removed)
+	}
+	if before != 1800 || after != 600 {
+		t.Fatalf("before/after = %d/%d, want 1800/600", before, after)
+	}
+	for _, p := range []string{old1, old2} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s still exists", filepath.Base(p))
+		}
+	}
+	if b, err := os.ReadFile(fresh); err != nil || len(b) != 600 {
+		t.Errorf("the surviving file is damaged: %d bytes, err %v", len(b), err)
+	}
+}
+
+// A sweep with no disk cache configured must be a no-op rather than a panic
+// or a walk of the working directory.
+func TestSweepWithoutADiskCacheDoesNothing(t *testing.T) {
+	s := &Service{dir: ""}
+	if removed, before, after := s.Sweep(0); removed != 0 || before != 0 || after != 0 {
+		t.Fatalf("got %d/%d/%d, want zeroes", removed, before, after)
+	}
+}
+
+// Subdirectories are not cache entries and must not be counted or removed.
+func TestSweepIgnoresDirectories(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{dir: dir}
+	if removed, before, _ := s.Sweep(0); removed != 0 || before != 0 {
+		t.Fatalf("removed %d counting %d bytes; a directory is not a cache entry", removed, before)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sub")); err != nil {
+		t.Errorf("the subdirectory was removed: %v", err)
+	}
+}

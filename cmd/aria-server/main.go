@@ -234,7 +234,18 @@ func main() {
 
 	// Image proxy at /img with a long server-side cache, matching the
 	// immutable Cache-Control the proxy already sets on responses.
-	irisApp.Get(imgproxy.Route, icache.Handler(24*time.Hour), iris.FromStd(imgproxy.New(cacheRoot)))
+	// The image cache had no cap and no eviction: 634 MB after two months of
+	// ordinary use, and invisible in the Preferences cache panel because that
+	// walks only the audio directory (aria.fm-92k). The sweeper runs once at
+	// startup — the interesting case is an install that has been accumulating
+	// since before this existed — and every few hours after.
+	imgSvc := imgproxy.New(cacheRoot)
+	// Closed on interrupt so the sweeper's ticker does not outlive the
+	// process's intent to exit. It holds no resource shutdown waits on, so
+	// it is not part of the bounded-shutdown sequence below.
+	sweeperDone := make(chan struct{})
+	imgSvc.StartSweeper(sweeperDone, imgproxy.DefaultMaxBytes)
+	irisApp.Get(imgproxy.Route, icache.Handler(24*time.Hour), iris.FromStd(imgSvc))
 
 	// Health check, and the shell's identity challenge (aria.fm-36u).
 	//
@@ -327,6 +338,7 @@ func main() {
 	// for a server on its way out. Stop accepting first, then tear the services
 	// down, and exit on a deadline whether or not that finished.
 	iris.RegisterOnInterrupt(func() {
+		close(sweeperDone)
 		ok := runBoundedShutdown(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 			defer cancel()
