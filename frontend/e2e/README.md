@@ -45,6 +45,23 @@ The health gate is real for **packaged** builds, where `decideLoad` refuses to
 load a listener it does not own. That refusal is covered by
 `electron/shell-guard.test.js`, not here.
 
+## The browser tier tests `dist/`, not `src/`
+
+`vite preview` serves `frontend/dist`. **A source edit is invisible to this
+tier until `bun run build` runs**, and nothing warns you: the suite goes green
+against the previous bundle at full speed.
+
+This is not hypothetical. While red-proving a new spec in this directory, a
+mutation that reintroduced the exact bug the spec guards was reported as
+**3 passed** — the mutated `App.tsx` had never been built. Rebuilt, the same
+mutation failed exactly one test. So a green run against unbuilt source is
+worse than no run: it is a false green that reads as proof.
+
+Always `bun run build` before citing a browser-tier result, and be suspicious
+of a suite that passes immediately after a change you expected it to catch.
+`scripts/verify-served-bundle.sh` answers the same question for a running
+server (`docs/verification/served-bundle-hash.md`).
+
 ## Fixtures are shaped after `pkg/types`, deliberately
 
 A fixture with invented field names does not fail — it renders zeroes, or an

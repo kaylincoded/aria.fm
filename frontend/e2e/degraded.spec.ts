@@ -78,3 +78,59 @@ test("scroll position survives a terminal account state", async ({ page }) => {
   const restored = await scroller.evaluate((el) => el.scrollTop);
   expect(restored).toBe(scrolled);
 });
+
+// The two cases above induce a TERMINAL account state (premium-required),
+// which is what aria.fm-jabx fixed. Neither covers the scenario in the
+// report, which was an ordinary connectivity blip: reconnecting, then
+// disconnected, then back. That path renders a different affordance (the slim
+// ConnectionBanner rather than the covering prompt), so a regression there
+// would not be caught by either test above.
+//
+// The banner is asserted as well as the rows, because "the library survived"
+// is only half the contract — the outage still has to be VISIBLE. A version
+// that silently ignored the state entirely would pass a rows-only assertion.
+test("a connectivity blip keeps the library and shows the banner", async ({ page }) => {
+  const log = await installBackend(page, libraryFixture);
+  const socket = await installSocket(page);
+  await page.goto("/");
+
+  const firstRow = page.getByText("Saved Track 0").first();
+  await expect(firstRow).toBeVisible({ timeout: 5_000 });
+  const before = log.calls.filter((c) => c === "GetSavedTracks").length;
+  expect(before).toBeGreaterThan(0);
+
+  const scroller = page.locator("main").first();
+  await scroller.evaluate((el) => el.scrollTo(0, 600));
+  await page.waitForTimeout(200);
+  const scrolled = await scroller.evaluate((el) => el.scrollTop);
+  expect(scrolled).toBeGreaterThan(0);
+
+  // The drop, as the backend reports it: the reconnect scheduler's first
+  // attempt, then giving up. app/app.go takes this path for a network-level
+  // token failure (status 0 is transient, not ErrRefreshTokenRevoked), so
+  // this is the state sequence a real outage produces.
+  await socket.emit("session:state", {
+    state: "reconnecting",
+    attempt: 1,
+    max_attempts: 5,
+    next_retry_in_ms: 2_000,
+  });
+  await expect(page.getByText(/Reconnecting to Spotify/i).first()).toBeVisible({
+    timeout: 5_000,
+  });
+  await expect(firstRow).toBeVisible();
+
+  await socket.emit("session:state", { state: "disconnected", attempt: 5, max_attempts: 5 });
+  await expect(page.getByText(/Disconnected from Spotify/i).first()).toBeVisible({
+    timeout: 5_000,
+  });
+  await expect(firstRow).toBeVisible();
+
+  await socket.emit("session:state", { state: "connected", attempt: 0, next_retry_in_ms: 0 });
+  await expect(page.getByText(/Disconnected from Spotify/i)).toHaveCount(0, { timeout: 5_000 });
+  await page.waitForTimeout(500);
+
+  // Never unmounted: no refetch, and the scroll position is where it was.
+  expect(log.calls.filter((c) => c === "GetSavedTracks").length).toBe(before);
+  expect(await scroller.evaluate((el) => el.scrollTop)).toBe(scrolled);
+});
