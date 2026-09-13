@@ -275,17 +275,26 @@ echo "==> P0-7: audio-smoke (oto/AudioQueue API path)"
 #
 # So this row SKIPs when the harness is driving over ssh, and says what is
 # therefore unproven. It is not a pass: the oto/CoreAudio path is NOT covered
-# by this gate, and the only way to cover it is to run this from a terminal on
-# the Mac itself. Reported as a gap rather than hidden, because a green table
-# that quietly includes an unrun audio check is the thing this gate exists to
-# stop being.
+# by this gate.
+#
+# And running THIS SCRIPT on the Mac does not help either — run_guest always
+# goes over ssh, so the guest command lands in an ssh session no matter where
+# the script itself was started. The check has to be run directly, in a real
+# terminal on that machine:
+#
+#     cd <checkout> && go run ./cmd/audio-smoke -seconds 1
+#
+# It plays a one-second tone and should exit promptly; sitting there after the
+# tone is the failure this row is looking for. Reported as a gap rather than
+# hidden, because a green table quietly containing an unrun audio check is the
+# thing this gate exists to stop being.
 if run_guest 'test -z "${SSH_CONNECTION:-}"'; then
   AUDIO_LOCAL=1
 else
   AUDIO_LOCAL=0
 fi
 if [ "$AUDIO_LOCAL" != 1 ]; then
-  record P0-7 SKIP "audio path UNPROVEN: no audio session over ssh (tone starts, never drains) — run from a terminal on the Mac to exercise it"
+  record P0-7 SKIP "audio path UNPROVEN: no audio session over ssh (tone starts, never drains) — on the Mac run: go run ./cmd/audio-smoke -seconds 1"
 elif run_guest '
 cd ~/"$REMOTE_DIR"
 go build -o /tmp/audio-smoke ./cmd/audio-smoke
