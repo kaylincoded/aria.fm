@@ -101,6 +101,26 @@ interface Surface {
  * explicit close: Escape does not dismiss it, and left open it covers the
  * transport controls the next surface needs to click.
  */
+/**
+ * Presses a global shortcut until the dialog it opens is actually there.
+ *
+ * The bindings are keydown listeners attached in an effect, so a press issued
+ * moments after mount can land before anything is listening. In a sweep that
+ * matters more than in a scenario: a surface that never opened reports no
+ * violations, which is indistinguishable from a surface that opened clean.
+ */
+async function openDialogVia(page: Page, key: string) {
+  await expect
+    .poll(
+      async () => {
+        await page.keyboard.press(key);
+        return await page.getByRole("dialog").count();
+      },
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThan(0);
+}
+
 async function home(page: Page) {
   await page.keyboard.press("Escape");
   const closeQueue = page.getByRole("button", { name: "Close queue" });
@@ -173,7 +193,7 @@ const surfaces: Surface[] = [
     name: "command palette (Radix dialog)",
     drive: async (page) => {
       await home(page);
-      await page.keyboard.press("Control+k");
+      await openDialogVia(page, "Control+k");
       await page.waitForTimeout(800);
     },
   },
@@ -189,7 +209,7 @@ const surfaces: Surface[] = [
     name: "preferences modal",
     drive: async (page) => {
       await home(page);
-      await page.keyboard.press("Control+,");
+      await openDialogVia(page, "Control+,");
       await page.waitForTimeout(1_000);
       await page.keyboard.press("Escape");
     },

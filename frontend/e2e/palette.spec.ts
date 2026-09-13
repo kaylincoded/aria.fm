@@ -13,6 +13,29 @@ import { catalogHandlers, searchOnlyAlbum } from "./fixtures/catalog";
 const dialog = (page: import("@playwright/test").Page) => page.getByRole("dialog");
 
 /**
+ * Presses Ctrl+K until the palette is actually open.
+ *
+ * The shortcut is a global keydown listener attached in an effect, so a press
+ * issued the instant #root has content can land before anything is listening.
+ * It never misses on a warm machine and missed twice on the first CI run.
+ *
+ * Retrying does not weaken what the specs assert: nothing else opens this
+ * dialog, so the palette being open still means the binding worked.
+ */
+async function openPalette(page: import("@playwright/test").Page) {
+  await expect(page.locator("#root")).not.toBeEmpty({ timeout: 10_000 });
+  await expect
+    .poll(
+      async () => {
+        await page.keyboard.press("Control+k");
+        return await dialog(page).count();
+      },
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThan(0);
+}
+
+/**
  * The album result itself, inside the Albums group — not the album label on a
  * track row, which carries the same text and its own navigation. Clicking the
  * wrong one still navigates to the album, so a spec that grabs the first match
@@ -37,19 +60,18 @@ test("Ctrl+K opens the palette", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#root")).not.toBeEmpty({ timeout: 10_000 });
 
+  // Closed until the shortcut is pressed: without this the test would pass
+  // against a palette that was open the whole time.
   await expect(dialog(page)).toHaveCount(0);
-  await page.keyboard.press("Control+k");
-  await expect(dialog(page)).toBeVisible({ timeout: 5_000 });
+  await openPalette(page);
+  await expect(dialog(page)).toBeVisible();
 });
 
 test("typing queries the backend and renders what came back", async ({ page }) => {
   const log = await installBackend(page, catalogHandlers);
   await installSocket(page);
   await page.goto("/");
-  await expect(page.locator("#root")).not.toBeEmpty({ timeout: 10_000 });
-
-  await page.keyboard.press("Control+k");
-  await expect(dialog(page)).toBeVisible({ timeout: 5_000 });
+  await openPalette(page);
   await page.keyboard.type("sweep");
 
   // The call is what proves this is search rather than a local filter over
@@ -66,9 +88,7 @@ test("choosing a result navigates to it", async ({ page }) => {
   await installBackend(page, catalogHandlers);
   await installSocket(page);
   await page.goto("/");
-  await expect(page.locator("#root")).not.toBeEmpty({ timeout: 10_000 });
-
-  await page.keyboard.press("Control+k");
+  await openPalette(page);
   await page.keyboard.type("sweep");
   await expect(albumResult(page)).toBeVisible({ timeout: 10_000 });
   await albumResult(page).click();
@@ -87,10 +107,7 @@ test("Escape closes the palette without navigating", async ({ page }) => {
   await installBackend(page, catalogHandlers);
   await installSocket(page);
   await page.goto("/");
-  await expect(page.locator("#root")).not.toBeEmpty({ timeout: 10_000 });
-
-  await page.keyboard.press("Control+k");
-  await expect(dialog(page)).toBeVisible({ timeout: 5_000 });
+  await openPalette(page);
   await page.keyboard.press("Escape");
 
   await expect(dialog(page)).toHaveCount(0, { timeout: 5_000 });
