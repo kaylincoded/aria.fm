@@ -59,3 +59,4 @@ frontend/test-results/
 # Local server build for the browser tier
 /build/bin/
 frontend/junit.xml
+frontend/junit-shell.xml

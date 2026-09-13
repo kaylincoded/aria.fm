@@ -11,7 +11,8 @@
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "test:unit": "vitest run",
     "test:unit:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:shell": "playwright test --config=playwright.electron.config.ts"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.6",

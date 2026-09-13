@@ -139,15 +139,20 @@ frontend-proof:
     # Playwright downloads browsers here; the cache key below is pinned to
     # this path and to the version in the lockfile.
     PLAYWRIGHT_BROWSERS_PATH: "$CI_PROJECT_DIR/.cache/ms-playwright"
+    # Where electron's installer puts the downloaded binary, so the ~100 MB
+    # download is paid once per lockfile rather than once per pipeline.
+    ELECTRON_CACHE: "$CI_PROJECT_DIR/.cache/electron"
   cache:
-    # Keyed on the lockfile: a Playwright upgrade changes the browser build it
+    # Keyed on both lockfiles: each upgrade changes the binary its tier
     # expects, and a stale cache would either be ignored (slow) or used with
-    # the wrong revision (confusing). Tie the key to the thing that decides.
+    # the wrong revision (confusing). Tie the key to the things that decide.
     key:
       files:
         - frontend/bun.lock
+        - electron/package-lock.json
     paths:
       - .cache/ms-playwright
+      - .cache/electron
   script:
     - export PATH="$HOME/.bun/bin:$PATH"
     # The cdylib is a compile-time go:embed dependency of aria-server, which
@@ -162,6 +167,29 @@ frontend-proof:
     - go build -o build/bin/aria-server ./cmd/aria-server
     - (cd frontend && bunx playwright install --with-deps chromium)
     - (cd frontend && bun run test:e2e)
+    # The Electron shell tier (aria.fm-6uaj). It launches a real Electron
+    # binary, so it needs the shell's own node_modules and a display — hence
+    # xvfb-run, which nothing else in this job requires.
+    #
+    # Serial with the browser tier on purpose: electron/main.js hardcodes port
+    # 34115, and the suite refuses to run when something already holds it. Two
+    # tiers racing for that port would produce failures about the port rather
+    # than about the shell.
+    # Electron links GTK directly, which the Go image does not carry and
+    # `playwright install --with-deps chromium` does not pull in either — the
+    # binary launches and dies on libgtk-3.so.0. xauth is separate: xvfb-run
+    # shells out to it and fails with a bare "xauth command not found".
+    # Debian trixie ships the t64 ABI names; the fallback covers an older base.
+    - apt-get install -y --no-install-recommends xvfb xauth libnss3 libxss1 libxtst6 libatspi2.0-0 libdrm2 libgbm1 libnotify4 xdg-utils
+    - apt-get install -y --no-install-recommends libgtk-3-0t64 || apt-get install -y --no-install-recommends libgtk-3-0
+    # npm ci alone is not enough here: in this image electron's postinstall
+    # does not run (295 packages in 3s, no download), so node_modules/electron
+    # has no binary and no path.txt — and the shell tier fails on a missing
+    # file rather than on anything about the shell. Run the installer
+    # explicitly and let it fail loudly if the binary does not arrive.
+    - (cd electron && npm ci && node node_modules/electron/install.js)
+    - test -f electron/node_modules/electron/path.txt
+    - (cd frontend && xvfb-run -a bun run test:shell)
   artifacts:
     # always, not on_failure: the passing run's transcript is what a later
     # failure gets compared against.
@@ -174,11 +202,14 @@ frontend-proof:
       # the MR widget but are not downloadable, and when the widget is empty
       # the first question is whether the file was produced at all.
       - frontend/junit.xml
+      - frontend/junit-shell.xml
       - artifacts/
     reports:
       # Surfaces each failed spec by name on the merge request itself, rather
       # than requiring someone to open a job log to find out what broke.
-      junit: frontend/junit.xml
+      junit:
+        - frontend/junit.xml
+        - frontend/junit-shell.xml
 
 # build packages AND uploads to the generic package registry — the
 # toolchain image has curl, the minimal release-cli image doesn't.
