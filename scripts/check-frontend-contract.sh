@@ -89,6 +89,28 @@ else
   else
     ok "no skipped or focused tests in ${#specs[@]} spec file(s)"
   fi
+
+  # ------------------------------------------------- mobile claims ----
+  # The harness runs desktop Chromium and nothing else. Chromium's mobile
+  # emulation has already produced a false pass on this project — layout that
+  # was broken on real iOS — and there is no WebKit on the machine this is
+  # developed on. A device descriptor is a viewport and a user-agent string.
+  #
+  # The failure mode is quiet and one line long: Playwright makes
+  # `test.use({ ...devices['iPhone 15'] })` trivial, and from then on a green
+  # pipeline claims device coverage nobody can support. Catch it at the
+  # commit rather than in a conversation about what CI "showed"
+  # (aria.fm-s048).
+  mobile=$(grep -nE "devices\[['\"](iPhone|iPad|Pixel|Galaxy|Nexus|Moto|Desktop Safari)" "${specs[@]}" 2>/dev/null || true)
+  mobile+=$(grep -nE "isMobile: *true|hasTouch: *true" "${specs[@]}" 2>/dev/null || true)
+  if [ -n "$mobile" ]; then
+    bad "committed specs emulate a mobile device:"
+    printf '%s\n' "$mobile" | sed 's/^/        /'
+    note "      Chromium emulation is not a device and not a rendering engine."
+    note "      Only a real phone settles a mobile question here — see frontend/e2e/README.md."
+  else
+    ok "no spec claims mobile coverage by emulation"
+  fi
 fi
 
 # ---------------------------------------------------------------- hardcoded
