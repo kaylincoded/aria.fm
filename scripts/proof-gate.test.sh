@@ -44,6 +44,10 @@ check 2 "batch from a heredoc"             'bd batch <<EOF'
 check 2 "force without WAIVED"             'bd close aria.fm-abc1 --force -r "Proof: tests pass"'
 check 2 "force short flag without WAIVED"  'bd close aria.fm-abc1 -f -r "Proof: tests pass"'
 check 2 "inline batch close with no token" 'printf "close aria.fm-abc1 done\n" | bd batch'
+# --force after the reason is still --force. The first fix for the false deny
+# below stripped everything from --reason onward, which allowed this.
+check 2 "force flag trailing the reason"   'bd close aria.fm-abc1 -r "Proof: tests pass" --force'
+check 2 "force short flag trailing"        'bd close aria.fm-abc1 -r "Proof: tests pass" -f'
 
 echo
 echo "--- must be ALLOWED ---"
@@ -51,6 +55,13 @@ check 0 "close with Proof:"                'bd close aria.fm-abc1 -r "Proof: go 
 check 0 "close with Verified:"             'bd close aria.fm-abc1 -r "Verified: reviewed the recording against the event log"'
 check 0 "close with WAIVED:"               'bd close aria.fm-abc1 -r "WAIVED: the session that wrote it is gone"'
 check 0 "force WITH WAIVED:"               'bd close aria.fm-abc1 --force -r "WAIVED: hardware no longer exists"'
+# The gate refused a legitimate close because its reason quoted a command:
+# `visudo -c -f` matched the force pattern inside the author's own prose
+# (aria.fm-n3vh). A false deny costs a working session, so both spellings and
+# both quote styles are pinned.
+check 0 "reason prose containing -f"       'bd close aria.fm-abc1 -r "Proof: ran sudo visudo -c -f /etc/sudoers.d/aria-netcut, parsed ok"'
+check 0 "reason prose containing --force"  'bd close aria.fm-abc1 -r "Proof: documented that --force overrides a gate"'
+check 0 "reason prose in single quotes"    "bd close aria.fm-abc1 -r 'Proof: ran install -m 0440 -f and it worked'"
 check 0 "reads are untouched"              'bd show aria.fm-abc1'
 check 0 "list is untouched"                'bd list --status open'
 check 0 "ready is untouched"               'bd ready'

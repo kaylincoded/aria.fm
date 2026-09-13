@@ -127,7 +127,19 @@ if printf '%s' "$scan" | grep -qE '(^|[;&|(])[[:space:]]*bd[[:space:]]+close\b';
 
   # --force is how an unsatisfied gate is overridden. That is legitimate, and
   # it is exactly the moment a reason matters most.
-  if printf '%s' "$scan" | grep -qE '(-f|--force)(\s|$)'; then
+  #
+  # Scanned with quoted text removed, not across the raw command. The reason
+  # is prose, and prose contains flags: a close whose reason mentioned
+  # `visudo -c -f` was refused as a forced close, because the pattern matched
+  # inside the very text that was supposed to justify it (aria.fm-n3vh).
+  #
+  # Quotes are the seam rather than the position of --reason, because a flag
+  # can follow the reason as easily as precede it: `bd close x -r "..." -f` is
+  # a forced close, and stripping everything after --reason would have waved
+  # it through. What is inside quotes is the author's words; what is outside
+  # is an argument to bd.
+  flags=$(printf '%s' "$scan" | sed -E 's/"[^"]*"/""/g; s/'"'"'[^'"'"']*'"'"'/'"'"''"'"'/g')
+  if printf '%s' "$flags" | grep -qE '(^|[[:space:]])(-f|--force)([[:space:]]|$)'; then
     if ! printf '%s' "$scan" | grep -q 'WAIVED:'; then
       deny "Blocked: 'bd close --force' overrides an unsatisfied gate.
 
