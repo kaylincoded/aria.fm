@@ -54,6 +54,26 @@ function track(n: number) {
 
 export const tracks = [track(1), track(2)];
 
+// An album that is NOT in the library, so search results have something the
+// library groups cannot also claim.
+//
+// The palette de-duplicates: an entity you already have appears under "In your
+// library" and is dropped from the remote group below it. That means whether
+// the "Albums" group exists at all depends on whether the library caches have
+// finished loading — a race that passes on a warm machine and fails in CI,
+// which is exactly how it was found (aria.fm-m79r's first real pipeline).
+export const searchOnlyAlbum = {
+  id: "album2",
+  name: "Sweep Search Album",
+  uri: "spotify:album:album2",
+  images: [image],
+  artists: [artist],
+  release_date: "2026-02-02",
+  album_type: "album",
+  total_tracks: 1,
+  label: "Sweep Records",
+};
+
 export const playlist = {
   id: "playlist1",
   name: "Sweep Playlist",
@@ -125,7 +145,10 @@ export const catalogHandlers: ApiHandlers = {
   },
 
   // Detail surfaces.
-  GetAlbum: album,
+  // Keyed off the requested id: the palette can navigate to either album, and
+  // a handler that returns the same one regardless would let a spec claim it
+  // arrived somewhere it did not.
+  GetAlbum: (args: unknown[]) => (args?.[0] === searchOnlyAlbum.id ? searchOnlyAlbum : album),
   GetAlbums: [album],
   GetAlbumTracksAll: tracks,
   GetArtist: artist,
@@ -163,7 +186,9 @@ export const catalogHandlers: ApiHandlers = {
 
   Search: {
     tracks: { items: tracks, limit: 20, offset: 0, total: tracks.length },
-    albums: { items: [album], limit: 20, offset: 0, total: 1 },
+    // The search-only album, so the Albums group is there whether or not the
+    // library caches have warmed.
+    albums: { items: [searchOnlyAlbum], limit: 20, offset: 0, total: 1 },
     artists: { items: [artist], limit: 20, offset: 0, total: 1 },
     playlists: { items: [playlist], limit: 20, offset: 0, total: 1 },
   },

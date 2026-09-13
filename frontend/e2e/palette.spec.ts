@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installBackend, installSocket } from "./fixtures/backend";
-import { catalogHandlers } from "./fixtures/catalog";
+import { catalogHandlers, searchOnlyAlbum } from "./fixtures/catalog";
 
 // The command palette: the app's only search entry point since the Search
 // sidebar row became the palette itself.
@@ -19,11 +19,17 @@ const dialog = (page: import("@playwright/test").Page) => page.getByRole("dialog
  * passes while the album row is dead: verified by mutating the album option's
  * select handler to a no-op, which this file did not catch until it was
  * scoped.
+ *
+ * It names the SEARCH-ONLY album deliberately. The palette drops a remote
+ * result that is already in your library, so an album the fixture also saves
+ * appears under "In your library" instead — and which group renders then
+ * depends on whether the library caches have loaded yet. That race passed here
+ * and failed in CI.
  */
 const albumResult = (page: import("@playwright/test").Page) =>
   dialog(page)
     .getByRole("group", { name: "Albums" })
-    .getByRole("option", { name: /Sweep Album/ });
+    .getByRole("option", { name: new RegExp(searchOnlyAlbum.name) });
 
 test("Ctrl+K opens the palette", async ({ page }) => {
   await installBackend(page, catalogHandlers);
@@ -74,7 +80,7 @@ test("choosing a result navigates to it", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Back" }).first()).toBeVisible({
     timeout: 10_000,
   });
-  await expect(page.getByRole("heading", { name: "Sweep Album" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: searchOnlyAlbum.name })).toBeVisible();
 });
 
 test("Escape closes the palette without navigating", async ({ page }) => {
