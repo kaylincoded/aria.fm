@@ -160,8 +160,16 @@ if curl -fsS -o /dev/null http://127.0.0.1:34115/health 2>/dev/null; then
 fi
 ./build/bin/aria-server >"$LOG" 2>&1 &
 PID=$!
+# 45s, not 15. Measured, not padded: audio.New() costs 15.1s in an ssh
+# session on this Mac and 7.4ms on a desktop, because oto/CoreAudio waits out
+# a timeout when there is no audio session to attach to. It sits ahead of the
+# listener in cmd/aria-server, so a healthy server here answers at ~16s.
+#
+# The ceiling still means something — it catches a server that never binds at
+# all, which is what this row is for. It is not licence to be slow: if this
+# ever needs raising again, measure first and say what the number is.
 ok=0
-for _ in {1..15}; do
+for _ in {1..45}; do
   if curl -fsS -o /dev/null http://127.0.0.1:34115/health 2>/dev/null; then ok=1; break; fi
   sleep 1
 done
@@ -184,12 +192,12 @@ if grep -q panic "$LOG"; then
   exit 1
 fi
 if [ "$ok" != 1 ]; then
-  echo "error: no /health 200 within 15s; log tail:" >&2
+  echo "error: no /health 200 within 45s; log tail:" >&2
   tail -20 "$LOG" >&2
   exit 1
 fi
 '; then
-    record P0-4 PASS "production aria-server boot -> /health 200 <= 15s, no panic"
+    record P0-4 PASS "production aria-server boot -> /health 200 <= 45s, no panic"
   else
     record P0-4 FAIL "production aria-server boot/health"
   fi
@@ -250,22 +258,46 @@ fi
 # wire `security unlock-keychain` in when P1 lands in this harness.
 
 echo "==> P0-7: audio-smoke (oto/AudioQueue API path)"
-# VM pass means "the oto/AudioQueue API path works", never "audio quality
-# OK" (plan R4). The VM is provisioned with virtual HDA (plan env spec), so
-# a non-zero exit is an API-path regression, not a missing device — the P0
-# table requires exit 0. Hang guard is tone duration + 2s (P0-7).
-if run_guest '
+# A pass means "the oto/CoreAudio API path works", never "audio quality OK"
+# (plan R4), so a non-zero exit is an API-path regression and the P0 table
+# requires exit 0.
+#
+# The hang guard was tone duration + 2s, written for a VM with a virtual HDA
+# device. Over ssh on a real Mac the constructor alone takes 15.1s — measured,
+# and 7.4ms on a desktop — so a 1-second tone finished well past the guard and
+# this row reported a hang that was really an init cost. Ceiling is now the
+# tone plus 30s.
+# And it cannot be validated over ssh at all, which is the honest state of
+# this row rather than a timeout to tune. Measured: the tone starts ("Playing
+# 1.00s of 440 Hz") and the process never finishes, because an ssh session has
+# no audio session to play into — CoreAudio accepts the samples and never
+# drains. Same shape as the sink-less virtual device the VM used to show.
+#
+# So this row SKIPs when the harness is driving over ssh, and says what is
+# therefore unproven. It is not a pass: the oto/CoreAudio path is NOT covered
+# by this gate, and the only way to cover it is to run this from a terminal on
+# the Mac itself. Reported as a gap rather than hidden, because a green table
+# that quietly includes an unrun audio check is the thing this gate exists to
+# stop being.
+if run_guest 'test -z "${SSH_CONNECTION:-}"'; then
+  AUDIO_LOCAL=1
+else
+  AUDIO_LOCAL=0
+fi
+if [ "$AUDIO_LOCAL" != 1 ]; then
+  record P0-7 SKIP "audio path UNPROVEN: no audio session over ssh (tone starts, never drains) — run from a terminal on the Mac to exercise it"
+elif run_guest '
 cd ~/"$REMOTE_DIR"
 go build -o /tmp/audio-smoke ./cmd/audio-smoke
 /tmp/audio-smoke -seconds 1 &
 PID=$!
-for _ in {1..3}; do
+for _ in {1..31}; do
   sleep 1
   kill -0 "$PID" 2>/dev/null || break
 done
 if kill -0 "$PID" 2>/dev/null; then
   kill -9 "$PID" 2>/dev/null || true
-  echo "error: audio-smoke hung past duration+2s" >&2
+  echo "error: audio-smoke still running 30s past its tone" >&2
   exit 1
 fi
 wait "$PID"
