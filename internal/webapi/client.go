@@ -1211,6 +1211,71 @@ const retryDelay = 500 * time.Millisecond
 // frontend toast already promises a friendly "try again" message.
 const maxAttempts = 2
 
+// maxRetryAfter caps how long a Retry-After will actually be honoured
+// (aria.fm-j71).
+//
+// Retrying sooner than the server asked is what compounds rate limiting, so
+// a short Retry-After is obeyed. But every call here is behind a user action
+// — a click that is waiting on a result — and blocking a click for the 30s
+// Spotify sometimes asks for is worse than failing it. Past this cap the
+// request gives up immediately and returns the 429, rather than either
+// ignoring the header or hanging the UI.
+const maxRetryAfter = 5 * time.Second
+
+// parseRetryAfter reads an RFC 9110 Retry-After value: either a whole number
+// of seconds or an HTTP-date. Returns ok=false when the header is absent or
+// unparseable, so the caller can fall back to its own backoff rather than
+// treating a malformed header as "retry immediately".
+//
+// A date in the past, or a negative delay, is a zero wait rather than an
+// error: the server is saying "now", which is a legitimate answer.
+func parseRetryAfter(h string, now time.Time) (time.Duration, bool) {
+	h = strings.TrimSpace(h)
+	if h == "" {
+		return 0, false
+	}
+	if secs, err := strconv.Atoi(h); err == nil {
+		if secs < 0 {
+			return 0, true
+		}
+		return time.Duration(secs) * time.Second, true
+	}
+	if when, err := http.ParseTime(h); err == nil {
+		d := when.Sub(now)
+		if d < 0 {
+			return 0, true
+		}
+		return d, true
+	}
+	return 0, false
+}
+
+// retryWait decides how long to wait before the next attempt, and whether to
+// make one at all, given the server's Retry-After (0 when it sent none).
+//
+// A fixed 500ms retry into an active rate limit is another request the limiter
+// counts, which is how a 429 becomes a longer 429 — so a Retry-After is
+// obeyed. Three rules, and each exists for a different reason:
+//
+//   - No header, or a zero/past one: the fixed backoff. "Now" from the server
+//     still does not mean hammering it.
+//   - Shorter than the fixed backoff: the fixed backoff. Only an HTTP-date can
+//     land here, since seconds granularity cannot express less than a second;
+//     a date 200ms out must not make us retry faster than we would have
+//     without any header at all.
+//   - Longer than the cap: do not retry. Every call here is behind a click
+//     that is waiting, and blocking it for the 30s Spotify sometimes asks for
+//     is worse than failing it (aria.fm-j71).
+func retryWait(retryAfter time.Duration) (time.Duration, bool) {
+	if retryAfter > maxRetryAfter {
+		return 0, false
+	}
+	if retryAfter < retryDelay {
+		return retryDelay, true
+	}
+	return retryAfter, true
+}
+
 // doRaw issues the request, logging every attempt to the wails dev
 // terminal and retrying once on transient server errors (5xx) and
 // rate-limit (429). The request body is marshalled once outside the
@@ -1228,7 +1293,7 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body, out any) 
 	var lastStatus int
 	var lastErr error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		status, err := c.doOnce(ctx, method, path, raw, out)
+		status, retryAfter, err := c.doOnce(ctx, method, path, raw, out)
 		lastStatus = status
 		lastErr = err
 		if err == nil {
@@ -1237,12 +1302,20 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body, out any) 
 		if !isRetryable(status) || attempt == maxAttempts {
 			return status, err
 		}
+
+		delay, retry := retryWait(retryAfter)
+		if !retry {
+			log.Printf("webapi: %s %s → %d, Retry-After %s exceeds the %s cap; not retrying",
+				method, path, status, retryAfter, maxRetryAfter)
+			return status, err
+		}
+
 		// Honour ctx cancellation so an unmounting page doesn't keep
 		// the backoff alive past its useful life.
 		select {
 		case <-ctx.Done():
 			return status, ctx.Err()
-		case <-time.After(retryDelay):
+		case <-time.After(delay):
 		}
 	}
 	return lastStatus, lastErr
@@ -1251,15 +1324,19 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body, out any) 
 // doOnce performs a single HTTP attempt — no retry. Logs one line per
 // call to the wails dev terminal so the post-mortem on any Spotify
 // issue starts from a clear timeline of what we hit and what came back.
-func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, out any) (int, error) {
+// The second return is the server's Retry-After as a duration, or 0 when it
+// sent none — doRaw needs the header, and a status code cannot carry it.
+func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, out any) (int, time.Duration, error) {
+	// Zero until a response arrives; every early return below predates one.
+	var retryAfter time.Duration
 	token, err := c.tokens.GetAccessToken(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("webapi: get token: %w", err)
+		return 0, retryAfter, fmt.Errorf("webapi: get token: %w", err)
 	}
 	if token == "" {
 		// Never send a bearer-less request — Spotify 401s it as "Access
 		// token missing" and 130 of those look like being signed out.
-		return 0, fmt.Errorf("webapi: empty access token")
+		return 0, retryAfter, fmt.Errorf("webapi: empty access token")
 	}
 
 	var reqBody io.Reader
@@ -1269,7 +1346,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 
 	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, reqBody)
 	if err != nil {
-		return 0, err
+		return 0, retryAfter, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	if body != nil {
@@ -1281,25 +1358,30 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 	dur := time.Since(start).Round(time.Millisecond)
 	if err != nil {
 		log.Printf("webapi: %s %s → ERR (%s): %v", method, path, dur, err)
-		return 0, fmt.Errorf("webapi: %s %s: %w", method, path, err)
+		return 0, retryAfter, fmt.Errorf("webapi: %s %s: %w", method, path, err)
 	}
 	defer resp.Body.Close()
+	// Read it here, before any branch: a Retry-After is worth honouring on a
+	// 503 as much as on a 429, and both land below.
+	if d, ok := parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()); ok {
+		retryAfter = d
+	}
 
 	rawResp, readErr := io.ReadAll(resp.Body)
 	if readErr != nil {
 		log.Printf("webapi: %s %s → %d (%s): read: %v", method, path, resp.StatusCode, dur, readErr)
-		return resp.StatusCode, readErr
+		return resp.StatusCode, retryAfter, readErr
 	}
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		log.Printf("webapi: %s %s → %d (%s)", method, path, resp.StatusCode, dur)
 		if out == nil || resp.StatusCode == http.StatusNoContent || len(rawResp) == 0 {
-			return resp.StatusCode, nil
+			return resp.StatusCode, retryAfter, nil
 		}
 		if err := json.Unmarshal(rawResp, out); err != nil {
-			return resp.StatusCode, fmt.Errorf("webapi: decode %s %s: %w", method, path, err)
+			return resp.StatusCode, retryAfter, fmt.Errorf("webapi: decode %s %s: %w", method, path, err)
 		}
-		return resp.StatusCode, nil
+		return resp.StatusCode, retryAfter, nil
 	}
 
 	apiErr := parseError(rawResp, resp.StatusCode)
@@ -1308,7 +1390,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 	// behind a friendly summary.
 	log.Printf("webapi: %s %s → %d (%s): %s", method, path, resp.StatusCode, dur, apiErr.Error())
 
-	return resp.StatusCode, classifyError(path, apiErr)
+	return resp.StatusCode, retryAfter, classifyError(path, apiErr)
 }
 
 // classifyError maps a non-2xx Spotify response onto the transient-device

@@ -33,7 +33,7 @@ func TestDoOnce_EmptyTokenSendsNothing(t *testing.T) {
 	c := New(staticToken(""))
 	c.http = &http.Client{Transport: rt}
 
-	status, err := c.doOnce(context.Background(), "GET", "/v1/me", nil, nil)
+	status, _, err := c.doOnce(context.Background(), "GET", "/v1/me", nil, nil)
 	if err == nil {
 		t.Fatal("doOnce accepted an empty access token")
 	}
@@ -56,7 +56,7 @@ func TestDoOnce_NonEmptyTokenIsSent(t *testing.T) {
 	c := New(staticToken("AT"))
 	c.http = &http.Client{Transport: rt}
 
-	if _, err := c.doOnce(context.Background(), "GET", "/v1/me", nil, nil); err != nil {
+	if _, _, err := c.doOnce(context.Background(), "GET", "/v1/me", nil, nil); err != nil {
 		t.Fatalf("doOnce: %v", err)
 	}
 	if rt.n != 1 {
