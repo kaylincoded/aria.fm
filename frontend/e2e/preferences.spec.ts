@@ -65,6 +65,14 @@ test("the cache tab reports the backend's numbers", async ({ page }) => {
       file_count: 42,
       limit_bytes: 8 * 1024 * 1024 * 1024,
       path: "/tmp/aria-e2e/cache",
+      // Three parts summing to the total, each a size no default would
+      // invent. The panel used to show only the audio figure and call it
+      // "used" (aria.fm-5eld).
+      parts: [
+        { name: "audio", used_bytes: 1_073_741_824, file_count: 30, limit_bytes: 8 * 1024 * 1024 * 1024 },
+        { name: "images", used_bytes: 536_870_912, file_count: 11, limit_bytes: 256 * 1024 * 1024 },
+        { name: "metadata", used_bytes: 0, file_count: 1, limit_bytes: 0 },
+      ],
     },
   });
   await installSocket(page);
@@ -77,6 +85,13 @@ test("the cache tab reports the backend's numbers", async ({ page }) => {
   // The file count too: a panel that renders the size from a default and the
   // count from nowhere would pass on the size alone.
   await expect(modal(page).getByText(/42 files/).first()).toBeVisible();
+
+  // And the breakdown, which is the point of the change: a single total is a
+  // number the user cannot act on. 1 GiB of audio and 512 MiB of cover art
+  // call for different responses.
+  await expect(modal(page).getByText(/audio 1\.0 GiB/).first()).toBeVisible();
+  await expect(modal(page).getByText(/images 512\.0 MiB/).first()).toBeVisible();
+  await expect(modal(page).getByText(/metadata/).first()).toBeVisible();
 });
 
 test("toggling autoplay writes it through the backend", async ({ page }) => {

@@ -34,6 +34,14 @@ export const signedInDefaults: ApiHandlers = {
     file_count: 0,
     limit_bytes: 8 * 1024 * 1024 * 1024,
     path: "/tmp/aria-e2e/cache",
+    // parts is not optional in pkg/types.CacheStats. Omitting it renders an
+    // empty breakdown that looks like a cache with nothing in it — the
+    // failure mode this directory's README warns about (aria.fm-5eld).
+    parts: [
+      { name: "audio", used_bytes: 0, file_count: 0, limit_bytes: 8 * 1024 * 1024 * 1024 },
+      { name: "images", used_bytes: 0, file_count: 0, limit_bytes: 256 * 1024 * 1024 },
+      { name: "metadata", used_bytes: 0, file_count: 0, limit_bytes: 0 },
+    ],
   },
   GetSettings: {
     cache: { audio_limit_bytes: 8 * 1024 * 1024 * 1024 },

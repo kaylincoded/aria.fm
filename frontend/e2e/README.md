@@ -57,6 +57,13 @@ mutation that reintroduced the exact bug the spec guards was reported as
 mutation failed exactly one test. So a green run against unbuilt source is
 worse than no run: it is a false green that reads as proof.
 
+It bites hardest when RED-PROVING. `bun run build` runs `tsc && vite build`, so
+a mutation that does not type-check leaves `dist/` untouched and the suite
+passes — which reads as "the test does not catch this" when the truth is "the
+test never saw it". Watch the build output rather than discarding it, and
+prefer a mutation that compiles: `xs.slice(0, 0).map(...)` over
+`{false && xs.length ? ...}`.
+
 Always `bun run build` before citing a browser-tier result, and be suspicious
 of a suite that passes immediately after a change you expected it to catch.
 `scripts/verify-served-bundle.sh` answers the same question for a running
