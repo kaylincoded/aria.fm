@@ -70,3 +70,64 @@ done.
 Neither would have looked like a mistake if the first "nothing happened" had
 been written down as the answer. The fix was to sample inside the page at 2 Hz
 and to record frames rather than infer from the DOM.
+
+## Addendum: with playback active
+
+Run the same day, after the idle runs. `ShuffleLibrary` started real playback,
+then the same cuts. Both cuts are confirmed applied from the server log — 8 and
+20 timed-out `/v1/me/player` polls respectively — so neither is a check that
+quietly did nothing.
+
+### 150s, every host blackholed, audio playing
+
+The buffer covered the whole outage, so the session never dropped. What the
+frontend received:
+
+```
+playback:state  t+10.9s   progress=388
+playback:state  t+12.8s   progress=2386
+        ... 152 seconds of nothing ...
+playback:state  t+164.8s  progress=154396
+```
+
+The now-playing bar showed a track frozen at 2 seconds while it was really
+2m34s in, then jumped forward 152s. No banner, no `session:state`, no toast.
+0 of 237 samples at 2Hz showed a banner. The library held 35 rows at scroll
+1500 throughout.
+
+This is worse than the idle case: the app is not merely silent about the
+outage, it is actively displaying state it knows is stale.
+
+### 60s, every host blackholed, audio playing
+
+Here the buffer did run dry, and the session genuinely dropped:
+
+```
+t+81.0s  player:end-of-track
+t+83.6s  connect:session-disconnected
+t+86.5s  session:state  reconnecting attempt 1/4 next_retry 2000ms
+t+88.5s  session:state  connecting
+t+90.1s  session:state  connected
+```
+
+Recovery took 3.6s end to end. **The banner still never appeared, and that part
+is correct**: `ConnectionBanner.tsx` delays `reconnecting` by 4000ms on purpose,
+so a fast reconnect stays invisible. The consequence is that the banner is
+unreachable for anything the reconnect handles — it can only ever describe a
+recovery that is already failing.
+
+Note `player:end-of-track` for a track that stalled at 1m11s of ~3 minutes.
+A dead stream is indistinguishable from a finished one (`aria.fm-9f4n`).
+
+### The library still did not blank
+
+Four shapes now — idle/`all`, idle/`ap`, playing/60s, playing/150s — and after
+the scroll, 215 consecutive samples held `scrollTop=1500` and `rows=35`.
+`aria.fm-qdud` does not reproduce this way.
+
+### The harness repeated the bug it was measuring
+
+Its own progress line printed `playing=true` for the entire outage, because it
+read the last `playback:state` frame it had received — which is exactly what
+the UI does. A harness reporting that everything looks fine, for the same
+reason the thing under test reports that everything looks fine.
