@@ -131,3 +131,29 @@ Its own progress line printed `playing=true` for the entire outage, because it
 read the last `playback:state` frame it had received — which is exactly what
 the UI does. A harness reporting that everything looks fine, for the same
 reason the thing under test reports that everything looks fine.
+
+**Fixed.** The harness now lives at `scripts/outage-observe.mjs` and every
+frame-derived reading goes through `scripts/outage-view.mjs`, which age-stamps
+a value and withholds one it cannot vouch for. Past the freshness window
+(6s — three missed 2s polls, well before the 15s HTTP timeout that produces
+the gap) `isPlaying` is `null` and the log line reads
+`playing=UNKNOWN (last playback:state was 151.0s ago; last known true)`. The
+last heard value survives, under a name no caller can read as the present
+tense.
+
+DOM readings — the sign-in screen, the banner, row count, scroll position —
+are read live on every sample and were never at risk; only the frame-derived
+one could go stale silently, and it is the only one that did.
+
+`scripts/outage-view.test.mjs` pins it, using the real epoch timestamps from
+the 150s run: two frames 1,867 ms apart, then the 152,006 ms silence. Red-proved
+three ways, each restoring a different piece of the original mistake:
+
+| mutation | result |
+|---|---|
+| report the last frame's `is_playing` regardless of age (the original) | 3 failed |
+| render the last known value confidently in the log line | 1 failed |
+| a freshness window nothing can exceed | 3 failed |
+
+Restored: 8 passed. It runs in CI's `check` job, so the harness cannot quietly
+regress to lying while nobody is running an outage.
