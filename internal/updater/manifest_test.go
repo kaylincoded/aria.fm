@@ -245,8 +245,12 @@ func TestMacOSGetsAnHonestAnswerRatherThanSilence(t *testing.T) {
 // The legacy matcher must stay reachable: every tag through v0.7.3 predates
 // manifests, and those releases have to keep updating.
 func TestLegacyMatcherStillResolvesAnAppImageRelease(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("pickAsset takes the installer branch on windows")
+	// An AppImage install is a linux-only shape: isAppImageInstall() checks
+	// runtime.GOOS, so setting APPIMAGE elsewhere proves nothing — the guard
+	// still says no and pickAsset takes a different branch entirely. Ran red
+	// on darwin for exactly that reason before this guard existed.
+	if runtime.GOOS != "linux" {
+		t.Skipf("AppImage installs exist only on linux; runtime.GOOS is %s", runtime.GOOS)
 	}
 	defer env(t, "APPIMAGE", "/opt/aria.fm.AppImage")()
 	oldAsset, oldArch := assetMatch, archMatch

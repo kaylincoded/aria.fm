@@ -23,8 +23,8 @@
 #                   package-electron.sh / fetch-librespot-ffi.sh at build time.
 #
 # Host expectations: ssh key auth on :2222, Xcode CLT installed, toolchains
-# under ~/toolchain/{go,node} or homebrew, bun in the default location, and a
-# librespot-ffi checkout at ~/src/librespot-ffi (built on demand).
+# under ~/toolchain/{go,node} or homebrew, and bun in the default location.
+# No librespot-ffi checkout is needed — the pinned cdylib is downloaded.
 # shellcheck disable=SC2016  # guest snippets are single-quoted on purpose:
 # their $-expressions must expand on the VM, not on the host.
 set -euo pipefail
@@ -81,24 +81,21 @@ rsync -az --delete -e "ssh -o BatchMode=yes -p ${MAC_PORT}" \
   --exclude target --exclude .task \
   ./ "${MAC_HOST}:${REMOTE_DIR}/"
 
-echo "==> stage librespot-ffi dylib (D2: VM-built with the rustup-pinned toolchain)"
-# rust-toolchain.toml in the ffi checkout pins the toolchain, so a plain
-# cargo build cannot pick up a distro std (aria.fm-783 class). The staged
-# dylib goes through fetch-librespot-ffi.sh so the Mach-O ISA gate (D3)
-# stays structurally unskippable.
+echo "==> stage librespot-ffi dylib (pinned published build for this host arch)"
+# Downloads the pinned cdylib rather than compiling one. The VM-era version of
+# this step required a librespot-ffi checkout and ran `cargo build --release`,
+# because that VM had to produce its own artifact with the rustup-pinned
+# toolchain. On a real Mac the published dylib IS the artifact releases embed,
+# and fetch-librespot-ffi.sh defaults to the HOST arch on macOS — so this
+# stages an arm64 dylib on Apple Silicon without a multi-minute Rust build on
+# someone's laptop. It still goes through fetch-librespot-ffi.sh, so the
+# Mach-O ISA gate (D3) stays structurally unskippable.
+#
+# To test a local FFI build instead, export LIBRESPOT_FFI_LIB=/path/to/dylib
+# before running this; the fetch script stages that in place of the download.
 if ! run_guest '
-FFI_DIR="$HOME/src/librespot-ffi"
-DYLIB="$FFI_DIR/target/release/liblibrespot_ffi.dylib"
-if [ ! -f "$DYLIB" ]; then
-  if [ ! -d "$FFI_DIR" ]; then
-    echo "error: $FFI_DIR missing — clone or rsync the librespot-ffi repo into the guest first" >&2
-    exit 1
-  fi
-  echo "==> dylib absent, building (cargo build --release)"
-  ( cd "$FFI_DIR" && cargo build --release )
-fi
-export LIBRESPOT_FFI_LIB="$DYLIB"
-cd ~/"$REMOTE_DIR" && bash scripts/fetch-librespot-ffi.sh darwin
+cd ~/"$REMOTE_DIR"
+bash scripts/fetch-librespot-ffi.sh darwin
 '; then
   echo "error: dylib staging failed — every P0 below depends on it, aborting" >&2
   exit 1
@@ -125,14 +122,24 @@ echo "==> build production sidecar"
 BUILD_OK=1
 if ! run_guest '
 cd ~/"$REMOTE_DIR"
-( cd frontend && bun install --frozen-lockfile && bun run build )
+# The binaries are invoked directly rather than through `bun run build`.
+# bun prepends node_modules/.bin for the script it runs, but this Mac resolves
+# a nix bash that rebuilds PATH, and the injected entry does not survive it —
+# the build died with "tsc: command not found" while tsc sat in node_modules.
+( cd frontend && bun install --frozen-lockfile && ./node_modules/.bin/tsc && ./node_modules/.bin/vite build )
 rm -rf internal/webui/dist && cp -r frontend/dist internal/webui/dist
 if command -v task >/dev/null; then
   # task darwin:build re-runs librespot:stage, and each run_guest is a fresh
-  # ssh session — without LIBRESPOT_FFI_LIB here the restage would hit the
-  # registry, which publishes no darwin artifact yet, and fail a build whose
-  # dylib is already staged (aria.fm-tkl).
-  export LIBRESPOT_FFI_LIB="$HOME/src/librespot-ffi/target/release/liblibrespot_ffi.dylib"
+  # ssh session, so the restage happens again here. It now goes to the
+  # registry like the first one did: darwin artifacts ARE published, which is
+  # what the comment that used to sit here predated.
+  #
+  # What was here instead: an export of LIBRESPOT_FFI_LIB pointing at
+  # ~/src/librespot-ffi/target/release — a path that exists on no machine any
+  # more. fetch-librespot-ffi.sh honours that variable over the download, so
+  # the restage announced "staging local cdylib", found nothing, and failed
+  # the sidecar build. The whole gate reported P0-4 FAIL for a stale path in
+  # its own harness rather than anything about darwin.
   task darwin:build
 else
   GOOS=darwin go build -tags production -ldflags="-s -w" -o build/bin/aria-server ./cmd/aria-server
@@ -211,7 +218,11 @@ echo "==> P0-5: Electron shell E2E (frontend/e2e-shell)"
 #      of an .app whose framework was missing — while the cached zip was
 #      intact. Extracting that zip directly is what produced a working
 #      binary, so the harness does it rather than trusting the installer.
-if ! run_guest "
+# NOT `if !`. The first version of this row inherited a `!` from the branch it
+# replaced and recorded PASS when the specs FAILED — a row reporting green over
+# a red run, which is the exact thing this row was written to stop. Caught by
+# reading the transcript against the table rather than trusting the table.
+if run_guest "
 cd ~/"$REMOTE_DIR"
 ( cd electron && npm ci >/dev/null 2>&1 || true )
 ELECTRON_PKG=electron/node_modules/electron

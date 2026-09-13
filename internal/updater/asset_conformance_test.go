@@ -178,6 +178,15 @@ func TestAssetResolution(t *testing.T) {
 
 	for _, s := range shapes {
 		t.Run(s.name, func(t *testing.T) {
+			// isAppImageInstall() is gated on runtime.GOOS == "linux", so an
+			// AppImage case cannot be simulated anywhere else: APPIMAGE is set,
+			// the guard still says no, and pickAsset takes the generic branch.
+			// Same reason the whole test skips on windows. Found by running the
+			// darwin P0 gate, where these were the only two red rows in the
+			// suite (aria.fm-c0s3).
+			if s.appImage != "" && runtime.GOOS != "linux" {
+				t.Skipf("AppImage installs exist only on linux; runtime.GOOS is %s", runtime.GOOS)
+			}
 			defer env(t, "APPIMAGE", s.appImage)()
 			oldAsset, oldArch := assetMatch, archMatch
 			assetMatch, archMatch = s.goos, s.goarch
