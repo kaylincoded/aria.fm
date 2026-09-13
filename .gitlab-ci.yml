@@ -73,16 +73,14 @@ check:
     # grep silently stopped matching when updatePublicKey changed from const
     # to var, taking the release flow's only independent check with it.
     - scripts/verify-release-signatures.sh --self-test
-    # Frontend tiers. The unit tier runs against the repo's real vite.config
-    # alias resolution; the browser tier drives the built bundle from
-    # frontend/dist through vite preview, with /api and /ws answered by
-    # in-repo fixtures — no Spotify account, no Go process, no network.
+    # The unit tier stays here: it is sub-second and needs nothing the rest of
+    # this job has not already installed. The browser tier moved to the
+    # frontend-proof job below, which needs a browser download this one does
+    # not (aria.fm-m79r).
     - (cd frontend && bun run test:unit)
-    # The browser tier starts a real aria-server as a second webServer, for
-    # the CSP nonce — it exists nowhere else. Build it first so a missing
-    # binary fails here rather than turning that spec into a skip.
+    # aria-server is still built here: probe-surface.sh needs one, and a
+    # missing binary should fail as a build error rather than inside a spec.
     - go build -o build/bin/aria-server ./cmd/aria-server
-    - (cd frontend && bunx playwright install --with-deps chromium && bun run test:e2e)
     # The external probe: a real -tags production binary, started on a scratch
     # port and interrogated over HTTP by a separate process that shares no
     # code with it. Everything above this line asks the server about itself;
@@ -119,6 +117,68 @@ check:
     expire_in: 30 days
     paths:
       - artifacts/
+
+# The browser tier, in its own job on purpose.
+#
+# Separate from check: because it runs in parallel rather than extending that
+# job's wall clock; because it needs a Playwright browser download check: does
+# not; and because a red frontend-proof beside a green check: reads correctly
+# on the pipeline graph — behaviour failed, compilation did not.
+#
+# No allow_failure. The audit's finding was that no proof artifact was ever
+# REQUIRED, and an advisory gate is the same non-requirement wearing a nicer
+# badge (aria.fm-m79r).
+#
+# It rebuilds the frontend rather than taking check:'s copy. That duplication
+# is known and belongs to aria.fm-qf4 ("build the frontend once per pipeline"),
+# which is open and covers both jobs — solving it here would fork the answer.
+frontend-proof:
+  <<: *linux-toolchain
+  stage: check
+  variables:
+    # Playwright downloads browsers here; the cache key below is pinned to
+    # this path and to the version in the lockfile.
+    PLAYWRIGHT_BROWSERS_PATH: "$CI_PROJECT_DIR/.cache/ms-playwright"
+  cache:
+    # Keyed on the lockfile: a Playwright upgrade changes the browser build it
+    # expects, and a stale cache would either be ignored (slow) or used with
+    # the wrong revision (confusing). Tie the key to the thing that decides.
+    key:
+      files:
+        - frontend/bun.lock
+    paths:
+      - .cache/ms-playwright
+  script:
+    - export PATH="$HOME/.bun/bin:$PATH"
+    # The cdylib is a compile-time go:embed dependency of aria-server, which
+    # this job starts for the CSP nonce spec.
+    - scripts/fetch-librespot-ffi.sh
+    - (cd frontend && bun install --frozen-lockfile && bun run build)
+    # A real aria-server, because the nonce and the enforcing policy exist
+    # nowhere else: vite preview serves index.html verbatim and no headers at
+    # all. playwright.config starts it as a second webServer, so building it
+    # here makes a missing binary fail loudly rather than turning a spec into
+    # a skip — and a spec that skips in CI reports without executing.
+    - go build -o build/bin/aria-server ./cmd/aria-server
+    - (cd frontend && bunx playwright install --with-deps chromium)
+    - (cd frontend && bun run test:e2e)
+  artifacts:
+    # always, not on_failure: the passing run's transcript is what a later
+    # failure gets compared against.
+    when: always
+    expire_in: 30 days
+    paths:
+      - frontend/playwright-report/
+      - frontend/test-results/
+      # Listed as a path as well as a report: reports: are parsed and shown in
+      # the MR widget but are not downloadable, and when the widget is empty
+      # the first question is whether the file was produced at all.
+      - frontend/junit.xml
+      - artifacts/
+    reports:
+      # Surfaces each failed spec by name on the merge request itself, rather
+      # than requiring someone to open a job log to find out what broke.
+      junit: frontend/junit.xml
 
 # build packages AND uploads to the generic package registry — the
 # toolchain image has curl, the minimal release-cli image doesn't.
