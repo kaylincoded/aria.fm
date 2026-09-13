@@ -83,6 +83,18 @@ check:
     # binary fails here rather than turning that spec into a skip.
     - go build -o build/bin/aria-server ./cmd/aria-server
     - (cd frontend && bunx playwright install --with-deps chromium && bun run test:e2e)
+    # The external probe: a real -tags production binary, started on a scratch
+    # port and interrogated over HTTP by a separate process that shares no
+    # code with it. Everything above this line asks the server about itself;
+    # this asks it the way a browser would, which is the only way the
+    # ENFORCING header, the /img proxy's SSRF refusals and the /csp-report
+    # sink can be checked against the thing that actually ships rather than
+    # against a handler under httptest (aria.fm-sn1f).
+    #
+    # -tags production matters here: a dev build serves frontend/dist off
+    # disk, the release embeds it, and "we built it" is not "it is being
+    # served". The probe exits non-zero on any FAIL row.
+    - scripts/probe-surface.sh
     # darwin compile gates (aria.fm-tkl): purego is cgo-free, so both mac
     # arches cross-compile from this linux runner — the only merge-time
     # darwin protection until a mac runner exists. loader_darwin.go go:embeds
@@ -98,6 +110,15 @@ check:
     # Electron shell tests (node --test, cross-platform shell-guard) —
     # previously only run locally (aria.fm-tkl).
     - (cd electron && npm ci && npm test)
+  artifacts:
+    # on_failure would lose exactly the run worth reading. A probe transcript
+    # names the commit, the build tags and the binary's hash, so it describes
+    # a specific build rather than "a pipeline" — and the failing one is the
+    # evidence, not a by-product.
+    when: always
+    expire_in: 30 days
+    paths:
+      - artifacts/
 
 # build packages AND uploads to the generic package registry — the
 # toolchain image has curl, the minimal release-cli image doesn't.
