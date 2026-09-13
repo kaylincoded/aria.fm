@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/kataras/iris/v12"
+
+	"aria.fm/internal/imgproxy"
 )
 
 // The policy is shipped report-only at full strictness on purpose: the stage
@@ -64,10 +66,12 @@ func TestCandidateCSPReportsSomewhere(t *testing.T) {
 	}
 }
 
-// Report-only, not enforcing. The flip is an evidence-led decision
-// (aria.fm-isye), and shipping it enforcing by accident would break the app
-// for the style-src injection that is known to be there.
-func TestSecurityHeadersShipReportOnly(t *testing.T) {
+// Enforcing, not report-only. Both of the violations the report-only stage
+// found are fixed rather than exempted (aria.fm-x1a1, aria.fm-9mnj), and the
+// flip rests on two clean sweeps over every content surface. Slipping back to
+// report-only would leave a policy that looks identical in a header dump and
+// blocks nothing at all (aria.fm-isye).
+func TestSecurityHeadersEnforce(t *testing.T) {
 	app := iris.New()
 	app.UseRouter(securityHeaders("127.0.0.1:34115"))
 	app.Get("/", func(ctx iris.Context) { ctx.WriteString("ok") })
@@ -78,11 +82,16 @@ func TestSecurityHeadersShipReportOnly(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:34115/", nil))
 
-	if got := w.Header().Get("Content-Security-Policy-Report-Only"); got == "" {
-		t.Fatal("no report-only header")
+	if got := w.Header().Get("Content-Security-Policy"); got == "" {
+		t.Fatal("no enforcing header")
 	}
-	if got := w.Header().Get("Content-Security-Policy"); got != "" {
-		t.Fatalf("shipped an ENFORCING policy: %q", got)
+	if got := w.Header().Get("Content-Security-Policy-Report-Only"); got != "" {
+		t.Fatalf("shipped report-only, which blocks nothing: %q", got)
+	}
+	// Enforcing still reports. Losing the sink would make a regression on a
+	// surface no sweep covers invisible until a user noticed.
+	if got := w.Header().Get("Content-Security-Policy"); !strings.Contains(got, "report-uri") {
+		t.Error("enforcing policy carries no report-uri")
 	}
 	if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Errorf("X-Content-Type-Options = %q", got)
@@ -105,7 +114,7 @@ func TestSecurityHeadersCoverA404(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:34115/nope", nil))
 
-	if w.Header().Get("Content-Security-Policy-Report-Only") == "" {
+	if w.Header().Get("Content-Security-Policy") == "" {
 		t.Fatal("a 404 was served with no policy")
 	}
 }
@@ -177,7 +186,7 @@ func TestServedIndexNonceMatchesTheHeader(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:34115/", nil))
 
-	policy := w.Header().Get("Content-Security-Policy-Report-Only")
+	policy := w.Header().Get("Content-Security-Policy")
 	body := w.Body.String()
 
 	if strings.Contains(body, noncePlaceholder) {
@@ -232,5 +241,30 @@ func TestServedIndexIsNotCacheable(t *testing.T) {
 	app.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:34115/", nil))
 	if got := w.Header().Get("Cache-Control"); !strings.Contains(got, "no-store") {
 		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+}
+
+// img-src has to name every host the /img proxy can bounce to, because the
+// proxy answers anything it cannot serve with a 302 to the original URL and
+// CSP matches the source list against the TARGET of a redirect. A host the
+// proxy will fetch but the policy does not name has a fallback that is
+// blocked exactly when it fires — which, under an enforcing policy, is no
+// cover at all on every page the moment the proxy has a bad day.
+//
+// The policy derives these from imgproxy.CSPSources() rather than repeating
+// them, so this asserts the derivation held rather than re-listing hosts.
+func TestCandidateCSPNamesEveryProxyFallbackHost(t *testing.T) {
+	got := candidateCSP("127.0.0.1:34115", "")
+	sources := imgproxy.CSPSources()
+	if len(sources) == 0 {
+		t.Fatal("the proxy allows no hosts at all — either it stopped proxying or CSPSources broke")
+	}
+	for _, src := range sources {
+		if !strings.Contains(got, src) {
+			t.Errorf("img-src does not name %q, which the proxy will redirect to", src)
+		}
+	}
+	if !strings.Contains(got, "img-src 'self' ") {
+		t.Error("img-src no longer starts from 'self'; the proxy's own same-origin responses need it")
 	}
 }

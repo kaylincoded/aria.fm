@@ -8,6 +8,7 @@ import { formatError } from "../lib/format";
 import { scrollRowToCenter } from "../lib/scroll";
 import type { StationView, Track } from "../types/spotify";
 import { FadeImg } from "../components/FadeImg";
+import { useTrackArt } from "../lib/imageCache";
 
 interface Props {
   seed: string;
@@ -35,6 +36,13 @@ export function StationPage({
   const [station, setStation] = useState<StationView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Through the same-origin proxy, like every other image sink in the app.
+  // This one loaded station.image_url raw, which made it the single
+  // cross-origin <img> in the product — and under an enforcing
+  // Content-Security-Policy the only surface that violated img-src on a
+  // healthy system (aria.fm-9mnj, measured in artifacts/csp-sweep-live-*.txt).
+  const cover = useTrackArt(station?.image_url);
 
   // reloadKey lets the retry button re-run the fetch for the same seed.
   const [reloadKey, setReloadKey] = useState(0);
@@ -121,9 +129,9 @@ export function StationPage({
     <div className="px-6 py-6">
       <header className="flex gap-6 mb-8">
         <div className="w-48 h-48 rounded overflow-hidden flex-shrink-0 shadow-2xl bg-secondary flex items-center justify-center">
-          {station?.image_url ? (
+          {cover ? (
             <FadeImg
-              src={station.image_url}
+              src={cover}
               className="w-full h-full object-cover"
             />
           ) : (

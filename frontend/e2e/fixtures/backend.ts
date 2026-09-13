@@ -23,11 +23,25 @@ export const signedInDefaults: ApiHandlers = {
   GetVersion: "0.0.0-e2e",
   IsSignedIn: true,
   GetSessionState: { state: "connected", attempt: 0, next_retry_ms: 0 },
-  GetCacheStats: { bytes: 0, files: 0, limit_bytes: 0 },
+  // These two are shaped after pkg/types, not guessed. A fixture whose field
+  // names miss renders as zeroes or throws, and both read as a working panel
+  // with nothing in it: GetSettings without `cache` crashed the Preferences
+  // Cache panel outright, and the Cache tab showed no heading at all until
+  // this was corrected (aria.fm-0sks).
+  GetCacheStats: {
+    enabled: true,
+    used_bytes: 0,
+    file_count: 0,
+    limit_bytes: 8 * 1024 * 1024 * 1024,
+    path: "/tmp/aria-e2e/cache",
+  },
   GetSettings: {
-    ui: { hotkey_hints: "auto" },
-    playback: { autoplay: true },
-    update: { auto_check: false },
+    cache: { audio_limit_bytes: 8 * 1024 * 1024 * 1024 },
+    // "" is a real value here — follow the Spotify account — and the union is
+    // "" | "off" | "on", never a boolean.
+    playback: { autoplay: "" },
+    update: { auto_check: false, whats_new_auto_show: true },
+    ui: { hotkey_hints: "hold" },
   },
   PendingWhatsNew: null,
   GetPlaybackState: null,

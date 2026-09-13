@@ -262,8 +262,9 @@ func main() {
 		Outcome:  map[bool]string{true: "FAIL", false: "PASS"}[strings.Contains(csp, "unsafe-eval")],
 	})
 
-	// Which mode is shipping. Report-only is the current, deliberate state;
-	// the flip is an evidence-led decision, not a rename (aria.fm-isye).
+	// Which mode is shipping. Enforcing since aria.fm-isye, and report-only is
+	// now a regression rather than a stage: the two headers look alike in a
+	// dump, carry identical policies, and one of them blocks nothing.
 	mode := "none"
 	switch {
 	case enforcing != "":
@@ -272,9 +273,9 @@ func main() {
 		mode = "report-only"
 	}
 	add(result{
-		Case: "policy mode", Request: "GET /", Expected: "report-only (pre-flip)",
-		Outcome: map[bool]string{true: "PASS", false: "GAP"}[mode == "report-only" || mode == "enforcing"],
-		Note:    mode,
+		Case: "policy mode", Request: "GET /", Expected: "enforcing",
+		Outcome: map[bool]string{true: "PASS", false: "FAIL"}[mode == "enforcing"],
+		Note:    map[bool]string{true: mode, false: mode + " — report-only blocks nothing (aria.fm-isye)"}[mode == "enforcing"],
 	})
 
 	for _, h := range []struct{ name, want string }{

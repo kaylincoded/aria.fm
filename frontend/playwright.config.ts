@@ -9,7 +9,12 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   workers: process.env.CI ? 1 : undefined,
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : [["list"]],
+  // JUnit alongside the HTML report in CI: GitLab reads it into the MR
+  // widget, so a failure names itself on the merge request instead of only
+  // inside a job log nobody opens (aria.fm-m79r).
+  reporter: process.env.CI
+    ? [["list"], ["html", { open: "never" }], ["junit", { outputFile: "junit.xml" }]]
+    : [["list"]],
   use: {
     baseURL: "http://127.0.0.1:4321",
     trace: "retain-on-failure",

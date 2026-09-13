@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -145,6 +146,50 @@ func TestHostAllowed(t *testing.T) {
 	for host, want := range cases {
 		if got := hostAllowed(host); got != want {
 			t.Errorf("hostAllowed(%q) = %v, want %v", host, got, want)
+		}
+	}
+}
+
+// The policy derives its img-src hosts from this, so the two cannot drift.
+// What matters is not the string shape but the correspondence: every host the
+// proxy will fetch — and therefore every host it can 302 a browser to — has a
+// source expression that covers it. A host allowed here but not named there
+// has a fallback that CSP blocks exactly when it fires (aria.fm-9mnj).
+func TestCSPSourcesCoverEveryAllowedHost(t *testing.T) {
+	srcs := CSPSources()
+	if len(srcs) != len(allowedHostSuffixes) {
+		t.Fatalf("%d source(s) for %d allowed suffix(es) — one of them is unrepresented",
+			len(srcs), len(allowedHostSuffixes))
+	}
+
+	for _, suf := range allowedHostSuffixes {
+		// A host the proxy would actually serve, built from the suffix itself
+		// so this keeps working when the list changes.
+		host := "i" + suf
+		if !hostAllowed(host) {
+			t.Fatalf("%q is built from the allowlist but hostAllowed says no", host)
+		}
+		want := "https://*" + suf
+		if !slices.Contains(srcs, want) {
+			t.Errorf("the proxy fetches %q but no source expression %q covers it:\n%v",
+				host, want, srcs)
+		}
+	}
+}
+
+// Every expression must be one a browser will parse as a host source: scheme,
+// wildcard label, dot, name. A malformed one can invalidate the directive it
+// sits in, which fails open on the whole of img-src rather than on one host.
+func TestCSPSourcesAreWellFormed(t *testing.T) {
+	for _, src := range CSPSources() {
+		if !strings.HasPrefix(src, "https://*.") {
+			t.Errorf("%q is not a wildcard https host source", src)
+		}
+		if strings.ContainsAny(src, " ;,'\"") {
+			t.Errorf("%q carries a character that would break the directive", src)
+		}
+		if strings.Count(src, "*") != 1 {
+			t.Errorf("%q has more than one wildcard; CSP allows one leading label", src)
 		}
 	}
 }
