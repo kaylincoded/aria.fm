@@ -30,7 +30,15 @@ import (
 
 // projectAPI is the GitLab v4 API base for cmdly/aria.fm (path-encoded
 // project id). Public project — no token needed.
-const projectAPI = "https://gitlab.com/api/v4/projects/cmdly%2Faria.fm"
+//
+// A var rather than a const ONLY so a test can point the releases lookup at
+// an httptest server; nothing in the shipping binary reassigns it and it
+// stays unexported. Same seam, and the same reason, as assetHost below: while
+// this was a const the only way to reach CheckForUpdate was the live
+// gitlab.com, so every test stopped at pickAsset/selectArtifact and the
+// status it reports — the whole point of StatusNoAsset — was never asserted
+// end to end (aria.fm-mnat).
+var projectAPI = "https://gitlab.com/api/v4/projects/cmdly%2Faria.fm"
 
 // assetMatch identifies the platform binary asset attached to each
 // release by the CI release job (M6.4): the first non-archive link
