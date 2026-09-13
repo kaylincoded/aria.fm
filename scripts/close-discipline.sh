@@ -100,7 +100,17 @@ if [ "${1:-}" = "--check" ]; then
       fail=1
     fi
   }
-  check_month 2026-05 124 55
+  # 2026-05 was closed=124 bare=55 when the audit ran. It is 120/51 because
+  # four issues were REOPENED, not because anything was lost: aria.fm-80l,
+  # -a8t, -b1h and -ota were closed in May carrying their own NOT YET VERIFIED
+  # warnings, which is the exact failure AGENTS.md standing constraint 2 now
+  # forbids. Each is open again behind a "Gate: human" and out of `bd ready`.
+  #
+  # So the baseline moves, deliberately and once, with the four ids written
+  # down. This is the only legitimate reason it may move: history is otherwise
+  # settled, and a drift with no explanation beside it means the query changed
+  # or the database was rewritten.
+  check_month 2026-05 120 51
   check_month 2026-07 66 22
   check_month 2026-08 7 4
   exit "$fail"
