@@ -35,6 +35,11 @@ check 2 "bare close"                      'bd close aria.fm-abc1'
 check 2 "close with a reason but no token" 'bd close aria.fm-abc1 -r "fixed the thing"'
 check 2 "close with --reason, no token"    'bd close aria.fm-abc1 --reason "done"'
 check 2 "close, token-ish but wrong word"  'bd close aria.fm-abc1 -r "proved it works"'
+# The token is LITERAL. "Proof (retry half):" reads as proof to a human and is
+# refused, because scripts/close-discipline.sh counts occurrences of "Proof:"
+# and a decorated token would be evidence the metrics cannot see. Hit for real
+# while closing aria.fm-j71.
+check 2 "decorated token"                  'bd close aria.fm-abc1 -r "Proof (retry half): tests pass"'
 check 2 "update --status closed"           'bd update aria.fm-abc1 --status closed'
 check 2 "update -s closed"                 'bd update aria.fm-abc1 -s closed'
 check 2 "update -s closed inside a pipeline" 'echo hi && bd update aria.fm-abc1 -s closed'
