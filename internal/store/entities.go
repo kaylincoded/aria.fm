@@ -21,6 +21,33 @@ func validKind(kind string) error {
 	return nil
 }
 
+// bumpAccessed refreshes accessed_at for ids in one statement. Errors are
+// deliberately dropped: this is bookkeeping for an LRU eviction that does not
+// exist yet, and a caller must not fail a cache read because a bookkeeping
+// write did.
+//
+// THE COLUMN HAS NO READER. accessed_at and its three indexes were added in
+// 001_init.sql "for LRU eviction", and nothing in the tree has ever selected,
+// ordered by, or deleted on it. Keeping the bump correct rather than deleting
+// it is a deliberate choice: dropping it would leave accessed_at equal to
+// cached_at, and an eviction built on it later would silently be FIFO wearing
+// the name LRU. That failure would be invisible. Paying one statement per read
+// batch is not.
+func (s *Store) bumpAccessed(kind string, ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	_, _ = s.db.Exec(
+		"UPDATE "+kind+" SET accessed_at = unixepoch() WHERE id IN ("+placeholders+")",
+		args...,
+	)
+}
+
 // GetEntity returns the cached JSON blob for an entity, bumping accessed_at.
 // ok is false on a cache miss.
 func (s *Store) GetEntity(kind, id string) (data string, ok bool, err error) {
@@ -89,8 +116,17 @@ func (s *Store) GetEntities(kind string, ids []string) (map[string]string, error
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	for _, id := range hits {
-		_, _ = s.db.Exec("UPDATE "+kind+" SET accessed_at = unixepoch() WHERE id = ?", id)
-	}
+	// One statement for the whole batch, not one per hit. The previous
+	// shape issued a serial UPDATE per row on a connection capped to a
+	// single writer with a WAL fsync per commit, so a warm batch of 50 —
+	// an ordinary album grid — paid 50 write round-trips before the read
+	// could return. Measured at 431us for 50 hits against 29.5us for the
+	// same query with 50 misses: the bumping was 93% of the call
+	// (aria.fm-o6l).
+	//
+	// Best-effort, as before: accessed_at has no reader anywhere in the
+	// tree, so failing to bump it cannot affect a result. See the note on
+	// bumpAccessed.
+	s.bumpAccessed(kind, hits)
 	return out, nil
 }
