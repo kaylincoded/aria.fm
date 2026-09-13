@@ -160,3 +160,42 @@ func TestGetAccessToken_NeverReturnsEmptyTokenWithNilError(t *testing.T) {
 		})
 	}
 }
+
+// The gap this file had until aria.fm-htrv: the race branch.
+//
+// If a SignIn or SignOut lands while a refresh is in flight, the refresh
+// result is discarded and the newer credentials win. Those newer credentials
+// can themselves be blank — SignOut clears the token, and a half-persisted
+// SignIn can leave one empty — and that path returns m.token directly rather
+// than going back through the freshness fast-path that the tests above cover.
+//
+// Deleting the `cur.AccessToken == ""` guard used to break nothing: the whole
+// suite stayed green while GetAccessToken returned "" with a nil error, which
+// is precisely the bearer-less send this file exists to prevent. That is the
+// failure mode of aria.fm-9est repeating in a branch nobody was watching.
+func TestGetAccessToken_RaceWinnerWithEmptyTokenIsNotServed(t *testing.T) {
+	var m *Manager
+	// The round-tripper is the seam: the refresh releases the lock for the
+	// HTTP call, so this runs at exactly the moment the race branch is about
+	// to be taken. No production hook is needed to reach it.
+	m = testManager(rtFunc(func(*http.Request) (*http.Response, error) {
+		m.mu.Lock()
+		m.authGen++ // a SignIn/SignOut landed mid-flight
+		m.token = &Token{AccessToken: "", RefreshToken: "", ExpiresAt: time.Now().Add(time.Hour)}
+		m.mu.Unlock()
+		return stubResp(200, okTokenBody), nil
+	}))
+	m.token = &Token{
+		AccessToken:  "",
+		RefreshToken: "RT",
+		ExpiresAt:    time.Now().Add(-time.Hour), // expired, so a refresh runs
+	}
+
+	got, err := m.GetAccessToken(context.Background())
+	if got != "" {
+		t.Fatalf("served %q from the race branch; a blank token must never be served", got)
+	}
+	if err == nil {
+		t.Fatal("returned an empty access token with a nil error — this is the bearer-less send")
+	}
+}
