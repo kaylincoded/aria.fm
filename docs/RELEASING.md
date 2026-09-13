@@ -1,0 +1,492 @@
+# Releasing aria.fm
+
+**If you only read one thing: the release is not done when the pipeline is
+green — it is done when `scripts/verify-release-signatures.sh <tag>` passes,
+and that script is the only thing in this flow that can tell you it did not.**
+
+Every step below is ordered, and the order is load-bearing. Signing cannot
+reach an artifact that is not published yet; the sweep cannot prove anything
+if it runs before signing; the manifest is generated after signing so that
+every signature URL it names already resolves. Steps are marked **[agent]**
+or **[human]**. A `[human]` step is not a formality — it needs a passphrase,
+a private key, an authenticated CLI, or real hardware, and no agent can do it.
+
+| # | Step | Who |
+|---|---|---|
+| 0 | Pre-flight | agent |
+| 1 | Write the release notes | agent |
+| 2 | Check the cdylib pin covers every arch you ship | agent |
+| 3 | Confirm `main` is green | agent |
+| 4 | Cut and push the tag | agent |
+| 5 | Watch the tag pipeline | agent |
+| 6 | Classify what was actually published | agent |
+| 7 | **Sign, pass 1 — the CI artifacts** | **human** |
+| 8 | Build the mac dmgs on the MacBook | agent |
+| 9 | Upload the dmgs from the desktop | agent |
+| 10 | Run the darwin P0 gate against the dmg | agent |
+| 11 | **Sign, pass 2 — the dmgs** | **human** |
+| 12 | The independent sweep | agent |
+| 13 | Publish to the AUR | **human** |
+| 14 | Publish to COPR | **human** |
+| 15 | Per-platform update verification (C-4) | **human** |
+| 16 | Confirm the site rebuilt | agent |
+
+---
+
+## 0. Pre-flight — [agent]
+
+Check all of these before cutting the tag. Each one is a thing that has
+stopped a release after the tag was already public, which is the expensive
+place to find out.
+
+- [ ] `docs/releases/<tag>.md` is written (step 1).
+- [ ] `librespot-ffi.version` points at a librespot-ffi release that publishes
+      a cdylib for **every** arch this release ships (step 2).
+- [ ] `main` is green — `check` and `frontend-proof` both (step 3).
+- [ ] The offline minisign key exists at
+      `~/.config/aria.fm/aria-fm-release.key`, and **whoever is cutting the
+      release has the passphrase to hand**. It is prompted once per artifact.
+- [ ] `glab` is logged in as `cmdly`. Note that every script here calls it as
+      `env -u GITLAB_TOKEN glab`: an exported work-identity `GITLAB_TOKEN`
+      silently overrides the stored login and 403s on this registry.
+- [ ] `curl`, `jq`, `minisign` and `glab` are on `PATH` (`sign-release.sh`
+      exits 2 on a missing one).
+- [ ] The MacBook is awake and reachable: `ssh -p 2222 macbook.local true`.
+- [ ] For steps 13–14: the AUR SSH key is loaded in `ssh-agent`, and
+      `copr-cli` is authenticated (`~/.config/copr`).
+
+A dry run costs nothing and needs no key — do it before you commit to a tag:
+
+```bash
+scripts/release-manifest.sh --self-test      # the classification table, offline
+scripts/verify-release-signatures.sh --self-test   # can the sweep still read the trust anchor?
+```
+
+Both also run in CI on every push, for the reason in step 12.
+
+---
+
+## 1. Write the release notes — [agent]
+
+```bash
+$EDITOR docs/releases/<tag>.md        # e.g. docs/releases/v0.7.5.md
+$EDITOR README.md                     # the compact changelog entry, too
+```
+
+Format and section vocabulary: `docs/releases/README.md`. Optional YAML
+front-matter carrying 3–5 bullets feeds the in-app What's New modal
+(`aria.fm-7lx1`); `scripts/release-notes.sh` strips it from the GitLab body.
+
+**Write it before cutting the tag.** `release-notes.sh` resolves its sources
+in order: the authored file, then the README changelog entry, then the literal
+line `Automated release <tag>.`
+
+**Failure looks like:** nothing fails. The release is created with a thin
+body, and you find out by reading the release page. That is why this is
+step 1 and not an afterthought.
+
+---
+
+## 2. Check the cdylib pin covers every arch you ship — [agent]
+
+```bash
+cat librespot-ffi.version
+```
+
+The sidecar `go:embed`s the librespot cdylib on linux and darwin, so the fetch
+is a compile-time dependency of every build job. The pin must resolve to a
+published artifact for each arch in this release:
+`liblibrespot_ffi-linux-{x86_64,aarch64}.so`, `librespot_ffi.dll`, and — for
+the mac dmgs — `liblibrespot_ffi-darwin-{arm64,x86_64}.dylib`.
+
+The fetch deliberately fails rather than falling back to another arch: a
+wrong-arch cdylib compiles fine and only fails at `dlopen` on a user's
+machine.
+
+**Failure looks like:** `build:linux-arm64` dies at the cdylib fetch. That job
+is **not** `allow_failure` and **is** in `release:`'s `needs`, so the release
+job never runs and the tag publishes nothing. `.gitlab-ci.yml` records that
+librespot-ffi's linux-aarch64 lane was not yet in a tagged release when that
+job was written, and that its darwin lane is `allow_failure` upstream — so a
+librespot-ffi tag can exist without the dylibs. Check, don't assume.
+
+---
+
+## 3. Confirm `main` is green — [agent]
+
+`check` and `frontend-proof` must both be passing on the commit you are about
+to tag. Neither runs on tags — their rules are push/MR — so a tag pipeline
+will happily package a commit whose tests never ran.
+
+Locally, the same gates: `scripts/ci-local.sh` (wired as a pre-push hook; run
+`scripts/install-hooks.sh` once per clone).
+
+---
+
+## 4. Cut and push the tag — [agent]
+
+```bash
+git tag -a v0.7.5 -m "aria.fm v0.7.5"
+git push origin v0.7.5
+```
+
+This is the point of no return: the tag is what triggers packaging, uploading
+and the GitLab release. Everything after this is repair rather than
+prevention.
+
+---
+
+## 5. Watch the tag pipeline — [agent]
+
+Five jobs fire on `$CI_COMMIT_TAG`:
+
+| Job | Produces | Blocks the release? |
+|---|---|---|
+| `build` | `aria-fm-<tag>-linux-x86_64.tar.gz`, `aria.fm-<ver>.AppImage` | yes |
+| `build:linux-arm64` | `…-linux-aarch64.tar.gz`, `aria.fm-<ver>-arm64.AppImage` | yes |
+| `build:windows` | `aria-fm-setup-<tag>.exe` (NSIS, under Wine; `retry: 2`) | yes |
+| `build:mac` | both dmgs, on a hosted Apple-silicon runner | **no** — `allow_failure`, not a `needs` |
+| `release` | the GitLab release + every asset link | — |
+
+Each build job uploads straight to the generic package registry; `release`
+only creates links to URLs that are deterministic from the tag.
+
+**`release` creates the two mac dmg links unconditionally, whether or not
+`build:mac` produced anything.** That is deliberate — a mac-runner flake must
+never block the linux/windows release — and it is why the release page can
+advertise a download that 404s. Steps 8–9 are what fill those links.
+
+**Failure looks like:** a red `build`, `build:linux-arm64` or `build:windows`
+means no release exists at all. A red `build:mac` means the release exists
+with two dead links, which is the normal case today.
+
+---
+
+## 6. Classify what was actually published — [agent]
+
+```bash
+scripts/release-manifest.sh <tag> --check
+```
+
+This reads the registry's own `package_files` listing and classifies every
+name through an explicit table. It is the gate `sign-release.sh` runs first,
+before touching the key — a release carrying a file no rule describes must
+stop here rather than be signed halfway through a passphrase sequence.
+
+**Failure looks like:**
+
+- exit **3** — `nothing published under <tag>`. The tag isn't cut, or the
+  build jobs failed. Go back to step 5.
+- exit **1** — a published file matches no classification rule, printed by
+  name. A file the manifest cannot describe is one the updater cannot reach
+  (`aria.fm-9lbw`). Add a rule to `classify()` in
+  `scripts/release-manifest.sh` — its os, arch, kind, and whether it is
+  applyable — and commit that before continuing.
+
+---
+
+## 7. Sign, pass 1 — the CI artifacts — [human]
+
+**No agent can do this step.** Signing uses a password-protected minisign key
+that is held offline and never reaches CI — which is the whole point: a
+pipeline compromise cannot mint a signature the updater accepts. The key is
+read from `~/.config/aria.fm/aria-fm-release.key`, and `minisign -S` prompts
+for the passphrase **once per artifact**. There is no unattended mode, and
+adding one would remove the property the design is built on.
+
+Plan the run first — this needs no key and touches nothing:
+
+```bash
+scripts/sign-release.sh <tag> --dry-run
+```
+
+Then, on the machine holding the key:
+
+```bash
+scripts/sign-release.sh <tag>
+```
+
+What it does, in order: classify (step 6's gate) → download each published
+artifact and sign the exact published bytes → upload each `.minisig` and link
+it → link signatures for the version-less alias paths → generate the manifest,
+upload it, sign it, link it → run the independent sweep (step 12).
+
+Two behaviours worth knowing before you start:
+
+- It **skips an artifact that already has a published, verifying signature**,
+  so re-running is cheap and safe. Re-running is the normal flow, not the
+  exception (step 11). `--force-resign` overrides.
+- The manifest is generated **after** the artifact signing, so every `sig` URL
+  it names already resolves. Pass 2 regenerates it — which is how the dmgs
+  get into it.
+
+**Failure looks like:** the script ends with
+
+> The independent sweep found unsigned or unverifiable artifacts.
+> That is the check that matters — do not announce this release.
+
+and exits 1. **After pass 1 this is expected**, and it is not about signing:
+the two mac links `release:` advertised do not resolve yet. The script says so
+itself. Read the sweep's per-line output — if every `FAIL` row is a mac dmg
+link, continue to step 8. If anything else is failing, stop.
+
+---
+
+## 8. Build the mac dmgs on the MacBook — [agent]
+
+The dmgs are cut on the MacBook, not in CI. `build:mac` exists and is allowed
+to fail, and today it usually does — the darwin cdylibs it needs may not be
+published at the pinned version (step 2).
+
+The Mac's login shell is **fish**, so pipe a `bash` script in rather than
+passing a command string:
+
+```bash
+printf '%s\n' \
+  'set -euo pipefail' \
+  'export PATH="$HOME/toolchain/go/bin:$HOME/toolchain/node/bin:$HOME/.bun/bin:/opt/homebrew/bin:$PATH"' \
+  'cd ~/Projects/aria.fm' \
+  'git fetch --tags' \
+  'git checkout v0.7.5' \
+  './scripts/package-electron.sh v0.7.5 mac' \
+  'ls -la dist/electron/*.dmg' \
+  | ssh -p 2222 macbook.local bash -s
+```
+
+`package-electron.sh … mac` builds an arm64 and an amd64 sidecar, each
+`go:embed`ing its own-arch dylib, `lipo`s them into one universal binary,
+runs electron-builder for both mac targets, and gates the asar of **both**
+produced bundles (`aria.fm-14z`, `aria.fm-tkl`). Output:
+`aria-fm-<tag>-mac-arm64.dmg` and `aria-fm-<tag>-mac-universal.dmg`.
+
+`~/Projects/aria.fm` on that machine is the dmg workspace — normally a
+detached HEAD at the tag being cut, often with local edits. **Never point
+`scripts/mac-test.sh` at it**: that script `rsync --delete`s into its own
+scratch tree (`~/src/aria.fm-p0gate`) precisely so it cannot destroy work in
+progress (`aria.fm-c0s3`).
+
+**Failure looks like:** the cdylib fetch failing (step 2 again — the registry
+has no darwin dylib at the pinned version), or the dmg step dying in
+`dmgbuild` over Homebrew `libintl` (see `scripts/fix-dmgbuild-gettext.sh`).
+
+---
+
+## 9. Upload the dmgs from the desktop — [agent]
+
+Copy them back and upload from the desktop, to the same generic-registry
+endpoint `sign-release.sh` publishes signatures to:
+
+```bash
+scp -P 2222 macbook.local:Projects/aria.fm/dist/electron/*.dmg /tmp/
+
+for f in /tmp/aria-fm-<tag>-mac-*.dmg; do
+  env -u GITLAB_TOKEN glab api --method PUT --input "$f" \
+    "projects/cmdly%2Faria.fm/packages/generic/aria-fm/<tag>/$(basename "$f")"
+done
+```
+
+The asset links already exist — `release:` created them in step 5 — so
+uploading the files is all that is needed for them to start resolving. The
+names must match exactly: `release:` hardcoded them from the tag, and
+`classify()` matches on shape.
+
+**Failure looks like:** a 403 (a stray `GITLAB_TOKEN` — note the `env -u`), or
+a successful upload under a name that does not match, which surfaces in step 6
+as an unclassified file and in step 12 as a still-dead link.
+
+---
+
+## 10. Run the darwin P0 gate against the dmg — [agent]
+
+```bash
+scripts/mac-test.sh /tmp/aria-fm-<tag>-mac-arm64.dmg
+```
+
+Drives the P0 set on the Mac over ssh and prints a result table: `go test`,
+ffi-smoke (dlopen/symbols/version), a production sidecar boot polled to
+`/health`, the Electron shell E2E specs, audio-smoke, and — with a dmg
+argument — mount, `.app` at the root, `Contents/Resources/aria-server`
+executable.
+
+**Failure looks like:** any `FAIL` row; the script exits 1. Two rows never
+fail the run and must not be read as passes:
+
+- **P0-7 SKIP** is the expected state over ssh. An ssh session has no audio
+  session, so CoreAudio accepts the samples and never drains — the tone starts
+  and the process hangs. The oto/CoreAudio path is therefore **unproven** by
+  this gate. To actually cover it, run in a real terminal **on** the Mac:
+  `go run ./cmd/audio-smoke -seconds 1`.
+- **P0-6 SKIP** just means you passed no dmg.
+
+---
+
+## 11. Sign, pass 2 — the dmgs — [human]
+
+**No agent can do this step.** Same key, same passphrase prompts.
+
+```bash
+scripts/sign-release.sh <tag>
+```
+
+Signing is two-pass in practice, and that is a property of the flow rather
+than a mistake: the dmgs are built by hand **after** the pipeline, and signing
+cannot reach what is not published yet. The already-signed check makes this
+cheap — it skips every artifact whose published signature verifies, so the
+passphrase is asked only for the two new dmgs. Without it the second pass
+re-downloaded roughly a gigabyte and prompted seven times to sign two files.
+
+This pass also regenerates, re-uploads and re-signs the manifest, so the
+manifest now describes the dmgs.
+
+**Failure looks like:** the same sweep summary as pass 1 — but this time there
+is no expected-failure escape hatch. A `FAIL` row here is a real one.
+
+---
+
+## 12. The independent sweep — [agent]
+
+```bash
+scripts/verify-release-signatures.sh <tag>
+```
+
+**This is the required step, not an advisory one.** Run it after signing —
+before signing it can only tell you what you already know.
+
+It shares no asset list with the signing script. It re-enumerates the
+registry's `package_files`, downloads every artifact and its `.minisig`, and
+verifies each against the public key read out of
+`internal/updater/verify.go` — the key the shipped binary actually embeds.
+Then it checks that every link the release **advertises** resolves, which is a
+different question from what the registry holds.
+
+That independence is the entire point, and it is not theoretical:
+
+> **v0.7.3 shipped with 4 of its 7 assets unsigned and nobody noticed.**
+> `sign-release.sh` carried a hand-typed three-entry array commented "the
+> exact names CI uploads"; it had drifted, leaving both dmgs and both linux
+> tarballs unsigned. Its own verification pass iterated that same array — so
+> it verified exactly what it had just signed and was structurally incapable
+> of noticing the four it skipped. **v0.7.4 was 8 of 8.** (`aria.fm-15wn`,
+> `aria.fm-95wk`; contract C-5 names this failure mode directly.)
+
+**From 0.7.5 onward, every release MUST be fully signed.** This is a cliff,
+not a preference. A 0.7.4 install resolves its update through the **signed
+manifest**: it fetches `<asset>.minisig`, and `internal/updater/verify.go`
+fails closed when that fetch does not produce a valid signature. Publish an
+unsigned 0.7.5 and every Mac and bare-linux install on 0.7.4 fetches a
+`.minisig`, gets a 404, and refuses the update. They do not fall back to
+unsigned — that path does not exist.
+
+**Failure looks like:** `N passed, M failed` with `M > 0`, exit 1. Per-row:
+
+- `no <file>.minisig published` → run step 7/11.
+- `signature did not verify against the shipped key` → the artifact was
+  re-uploaded after signing, or the key in `verify.go` is not the key that
+  signed it. Do not announce the release.
+- `link returns 404` → an advertised link with no file behind it. For the mac
+  dmgs before step 9, expected. For anything else, the release page is
+  offering a download that does not exist.
+
+Also note the `--self-test` this script carries and CI runs on every push: it
+checks the script can still read `updatePublicKey` out of the source. When the
+declaration changed from `const` to `var`, the grep silently matched nothing
+and took the release flow's only independent check with it.
+
+---
+
+## 13. Publish to the AUR — [human]
+
+```bash
+scripts/bump-aur.sh <version>      # e.g. 0.7.5 — fetches both tarballs, recomputes sha256, regenerates .SRCINFO
+git -C packaging/aur diff          # review
+scripts/publish-aur.sh <version>   # clones the AUR repo over ssh, commits, pushes
+```
+
+**Human-owned** because the push goes to `ssh://aur@aur.archlinux.org` and
+needs the maintainer's AUR SSH key in `ssh-agent` — which is why it is not in
+CI.
+
+`bump-aur.sh` hashes both arch tarballs **before** touching the PKGBUILD, so a
+release missing one aborts with the file untouched rather than leaving a new
+`pkgver` against a stale sum. `publish-aur.sh` refuses to run if
+`packaging/aur/PKGBUILD` is not already at that version.
+
+**Failure looks like:** `could not fetch the <arch> tarball for v<ver>` — the
+release pipeline has not published it (step 5).
+
+---
+
+## 14. Publish to COPR — [human]
+
+```bash
+scripts/publish-copr.sh <version>
+```
+
+**Human-owned**: it needs `copr-cli` credentials, and it opens **and merges an
+MR into `main`**.
+
+It is idempotent end to end: it verifies both tarballs are published, bumps
+`packaging/rpm/aria-fm.spec` and the Flatpak metainfo on `origin/main` via an
+MR (COPR builds the SRPM from the repo, and rpkg fetches `Source0`/`Source1`
+by `%{version}` — so main must say the new version before the build is
+triggered), ensures the project and its SCM package exist, then triggers a
+build and watches it.
+
+**Failure looks like:** `<arch> tarball for v<ver> not published yet`, or an MR
+that 403s — the latter is almost always an exported `GITLAB_TOKEN` for another
+account overriding the `glab` login.
+
+---
+
+## 15. Per-platform update verification (C-4) — [human]
+
+The contract is **self-update works on every platform shipped**, proven by an
+actual **N-1 → N** run on Linux (AppImage), Windows, and macOS.
+
+**Human-owned and hardware-gated**: real Windows and real macOS, plus an
+install of the previous release to update *from*.
+
+**This needs two consecutive manifest-aware releases. v0.7.4 was the first**,
+so it is the first release that can serve as the N-1 side of a real run. Per
+platform: install N-1, let the in-app check run, apply, confirm the app comes
+back reporting N.
+
+Watch for the three distinct outcomes the updater now separates — up to date,
+newer-but-not-applyable, and applyable. `applyable: false` is a positive
+statement, not an omission: the dmgs and the linux tarballs declare it, so
+those installs must report "a newer release exists but this install cannot
+update itself" with a download link, never "you are up to date". That
+conflation is exactly what told every Mac it was current while newer releases
+sat published (`aria.fm-dsvh`, `aria.fm-bwq`).
+
+Record the run in `docs/verification/<bead-id>.md`.
+
+---
+
+## 16. Confirm the site rebuilt — [agent]
+
+`trigger:site` fires after `release:` and rebuilds `cmdly/aria-fm-site`, whose
+pages job re-reads the latest release tag from the API and stamps the version
+into the HTML. It is `allow_failure: true` — a website hiccup should not paint
+the release pipeline red — so check it rather than assume it.
+
+The site links the **version-less alias paths**
+(`/-/releases/permalink/latest/downloads/<alias>`), which makes those alias
+names a published contract: renaming one breaks the site. `sign-release.sh`
+links a signature for each alias too, because an alias is what a name-based
+matcher returns first and its `.minisig` has to resolve.
+
+---
+
+## Why this is a runbook and not a checklist item
+
+Contract **C-5** — every published asset carries a signature — was "covered"
+by a script that signed a hand-typed list and verified the same list. It
+passed every time, including the time it left four of seven assets unsigned.
+The independence in step 12, the classification gate in step 6, and the
+manifest in steps 7/11 all exist because that specific failure shipped.
+
+Related reading: `packaging/README.md` (AUR / RPM + COPR / Flatpak
+invariants), `docs/releases/README.md` (notes format),
+`docs/verification/README.md` (where proof goes), `internal/updater/manifest.go`
+(what the updater does with the manifest).
