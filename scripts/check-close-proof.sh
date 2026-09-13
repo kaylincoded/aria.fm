@@ -13,6 +13,13 @@
 # that happened. That is a real limit, not a bug — say so rather than implying
 # the pipeline sees everything.
 #
+# GATES ARE EXCLUDED. `bd gate resolve` closes the gate issue itself with an
+# empty reason, so without this every gate resolution would fail the pipeline
+# and the gate convention (AGENTS.md, standing constraint 2) would be
+# unusable. A gate is infrastructure, not work: the evidence belongs on the
+# issue it was gating, which this check still covers. Found the honest way —
+# this check failed on a gate created while demonstrating that convention.
+#
 # ONLY NEW CLOSES. Enforcing retroactively over the whole history would fail
 # every pipeline forever and be switched off within a day, which is how a gate
 # becomes decoration. The comparison is against the merge target, so an issue
@@ -80,7 +87,7 @@ def closed(path):
                     d = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                if d.get("status") == "closed":
+                if d.get("status") == "closed" and d.get("issue_type") != "gate":
                     out[d.get("id")] = d.get("close_reason") or ""
     except FileNotFoundError:
         pass
@@ -113,7 +120,7 @@ def closed(path):
                     d = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                if d.get("status") == "closed":
+                if d.get("status") == "closed" and d.get("issue_type") != "gate":
                     out.add(d.get("id"))
     except FileNotFoundError:
         pass
