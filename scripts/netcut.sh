@@ -21,6 +21,16 @@
 # Usage:
 #   sudo scripts/netcut.sh [seconds] [ap|all]
 #
+# UNATTENDED USE. scripts/netcut.sudoers installs a root-owned copy at
+# /usr/local/sbin/aria-netcut with a NOPASSWD rule, so an agent can run
+#
+#   sudo -n /usr/local/sbin/aria-netcut 20 ap
+#
+# and discharge contract C-3 without a human pulling a cable (aria.fm-n3vh).
+# The rule deliberately does NOT point at this file: it lives in a writable
+# checkout, so granting it passwordless root would make `git pull` a root
+# shell. Re-run the install after editing this script.
+#
 #   sudo scripts/netcut.sh              # 30s, everything
 #   sudo scripts/netcut.sh 60           # 60s, everything
 #   sudo scripts/netcut.sh 20 ap        # 20s, session only (Web API stays up)

@@ -1,0 +1,56 @@
+# aria.fm — scoped sudoers rule for the connectivity-outage harness.
+#
+# Lets scripts/netcut.sh run unattended so contract C-3 (connectivity loss and
+# reconnect) can be discharged by an agent instead of waiting for a human to
+# pull a cable (aria.fm-n3vh, w5-bug-cluster-10).
+#
+# INSTALL — see the block at the bottom. Do not shortcut it.
+#
+# WHY THIS POINTS AT /usr/local/sbin AND NOT AT THE REPO
+#
+# The obvious rule is:
+#
+#     kaylin ALL=(root) NOPASSWD: /home/kaylin/Projects/aria.fm/scripts/netcut.sh
+#
+# That is a root shell. The file lives in a user-writable checkout, so anyone
+# or anything that can write that path — a dependency's postinstall, a
+# malicious branch, a stray agent — can replace its contents and run arbitrary
+# code as root with no password. `git pull` alone would be enough.
+#
+# So the rule names a ROOT-OWNED copy at a path the user cannot write. The
+# repo's copy stays the source of truth for editing; installing a new version
+# is a deliberate act that itself requires a password.
+#
+# WHY NOT SCOPE `nft` DIRECTLY
+#
+# Allowing `nft` at all is equivalent to full control of the host's firewall,
+# and `nft -f -` reads a ruleset from stdin, so an argument-scoped rule buys
+# almost nothing unless every argument is pinned. netcut.sh builds its rules
+# from a resolved IP list at runtime, so they cannot be pinned. A frozen,
+# root-owned script with no arguments that reach nft is the smaller surface.
+
+Cmnd_Alias ARIA_NETCUT = /usr/local/sbin/aria-netcut
+
+# No password, because the point is that an unattended agent can run it. The
+# blast radius is exactly what the frozen script does: add an inet table that
+# drops tcp/4070 and tcp/443 to Spotify addresses, sleep, delete the table.
+kaylin ALL=(root) NOPASSWD: ARIA_NETCUT
+
+# Install (run as a human, once):
+#
+#   sudo install -o root -g root -m 0755 \
+#       scripts/netcut.sh /usr/local/sbin/aria-netcut
+#   sudo install -o root -g root -m 0440 \
+#       scripts/netcut.sudoers /etc/sudoers.d/aria-netcut
+#   sudo visudo -c -f /etc/sudoers.d/aria-netcut     # must say "parsed OK"
+#
+# Verify:
+#
+#   sudo -n /usr/local/sbin/aria-netcut 5 ap         # 5s, session only
+#
+# Re-run the first install command after changing scripts/netcut.sh; the
+# root-owned copy does not track the repo, which is the point.
+#
+# Remove:
+#
+#   sudo rm /etc/sudoers.d/aria-netcut /usr/local/sbin/aria-netcut
