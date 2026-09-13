@@ -171,11 +171,41 @@ fi
   fi
 fi
 
-# TODO(aria.fm-zx8): P0-5 — Playwright _electron.launch() E2E (window opens,
-# UI served from :34115, clean quit, zero orphan sidecars). Needs a
-# WindowServer session (auto-login on the VM); it cannot run from an
-# ssh-only session, so it is not wired into this harness yet. See plan §4.2.
-record P0-5 TODO "Playwright Electron E2E — not implemented (aria.fm-zx8)"
+echo "==> P0-5: Electron shell E2E (frontend/e2e-shell)"
+# The SAME specs the linux runner executes (aria.fm-6uaj), run against a
+# darwin Electron build. Not a second mac-only harness: two harnesses drift,
+# and the point of this row is that mac gets the same assertions rather than
+# its own weaker ones.
+#
+# This row was a hardcoded TODO that reported without executing — the exact
+# pattern the delivery audit exists to remove, and one the frontend contract
+# check has been naming out loud in every run (aria.fm-c0s3).
+#
+# Electron needs a WindowServer session and ssh does not have one. `launchctl
+# asuser` re-enters the logged-in GUI session's bootstrap namespace, which is
+# what makes a window possible from here at all — the VM auto-logs in to the
+# desktop, so that session exists. Without it Electron dies on a display it
+# cannot open, which would look like a shell bug rather than a harness one.
+GUEST_UID=$(run_guest 'id -u' | tr -d '[:space:]')
+if ! run_guest "launchctl print gui/${GUEST_UID} >/dev/null 2>&1"; then
+  # SKIP, not FAIL: no graphical session is an environment fact, and the row
+  # says which one rather than pretending the test passed.
+  record P0-5 SKIP "no GUI session in the guest (launchctl gui/${GUEST_UID} absent) — is it logged in to the desktop?"
+elif run_guest "
+cd ~/src/aria.fm
+# electron's postinstall is what fetches the darwin binary; npm ci alone has
+# been observed to skip it, leaving no path.txt and a failure that names a
+# missing file rather than the shell.
+( cd electron && npm ci && node node_modules/electron/install.js )
+test -f electron/node_modules/electron/path.txt
+launchctl asuser ${GUEST_UID} /bin/bash -lc '
+  export PATH=\"\$HOME/toolchain/go/bin:\$HOME/toolchain/node/bin:\$HOME/.bun/bin:\$PATH\"
+  cd ~/src/aria.fm/frontend && bun run test:shell
+'"; then
+  record P0-5 PASS "Electron shell E2E (window, preload bridge, port released)"
+else
+  record P0-5 FAIL "Electron shell E2E"
+fi
 
 # TODO(aria.fm-ev7): the P1 credentialed set (ffi-smoke -play, keyring
 # roundtrip — R3) needs the dedicated test keychain unlocked here first;
