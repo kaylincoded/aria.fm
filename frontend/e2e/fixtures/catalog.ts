@@ -151,7 +151,13 @@ export const catalogHandlers: ApiHandlers = {
   GetQueue: { currently_playing: tracks[0], queue: [tracks[1]] },
 
   // Preferences.
-  GetCacheStats: { bytes: 1024, files: 3, limit_bytes: 8 * 1024 * 1024 * 1024 },
+  GetCacheStats: {
+    enabled: true,
+    used_bytes: 1024,
+    file_count: 3,
+    limit_bytes: 8 * 1024 * 1024 * 1024,
+    path: "/tmp/aria-e2e/cache",
+  },
   GetEQPresets: [{ name: "Flat", gains: new Array(10).fill(0) }],
   GetEQBands: new Array(10).fill(0),
 
