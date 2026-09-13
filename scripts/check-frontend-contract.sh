@@ -66,16 +66,22 @@ done
 
 # ------------------------------------------------------------ skipped specs
 
+# electron/ is in here too: its suite is node --test, which has its own
+# test.skip and test.only, and a shell test that reports without executing is
+# the same lie as a frontend one (aria.fm-8w2r).
 mapfile -t specs < <(
-  find frontend e2e -path '*/node_modules' -prune -o \
-    \( -name '*.test.ts' -o -name '*.test.tsx' -o -name '*.spec.ts' -o -name '*.spec.tsx' \) \
+  find frontend e2e electron -path '*/node_modules' -prune -o \
+    \( -name '*.test.ts' -o -name '*.test.tsx' -o -name '*.spec.ts' -o -name '*.spec.tsx' \
+       -o -name '*.test.js' -o -name '*.test.mjs' \) \
     -print 2>/dev/null
 )
 
 if [ "${#specs[@]}" -eq 0 ]; then
   note "note  no frontend spec files exist yet (w1-frontend-proof-03/-04 add them)"
 else
-  skipped=$(grep -nE '\b(test|it|describe)\.(skip|only|fixme)\b|\bx(it|describe)\(' "${specs[@]}" 2>/dev/null || true)
+  # .todo joins skip/only/fixme: it registers a name and runs nothing, which
+  # is indistinguishable from coverage in a summary line.
+  skipped=$(grep -nE '\b(test|it|describe)\.(skip|only|fixme|todo)\b|\bx(it|describe)\(' "${specs[@]}" 2>/dev/null || true)
   if [ -n "$skipped" ]; then
     bad "committed specs carry skipped or focused tests:"
     printf '%s\n' "$skipped" | sed 's/^/        /'
