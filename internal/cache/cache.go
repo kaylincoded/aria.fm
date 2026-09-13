@@ -46,6 +46,47 @@ func AudioDir(root string) string {
 	return filepath.Join(root, "audio")
 }
 
+// ImagesDir returns the cover-art cache subdir under root, the one
+// internal/imgproxy writes. Split out for the same reason as AudioDir: the
+// layout lives here, not in every caller (aria.fm-5eld).
+func ImagesDir(root string) string {
+	if root == "" {
+		return ""
+	}
+	return filepath.Join(root, "images")
+}
+
+// MetadataFiles returns the SQLite metadata cache and its sidecars. The -wal
+// can be a substantial fraction of the total and the -shm is small but real;
+// reporting only the .db would understate what is on disk, which is the
+// failure this whole ticket is about.
+func MetadataFiles(root string) []string {
+	if root == "" {
+		return nil
+	}
+	db := filepath.Join(root, "metadata.db")
+	return []string{db, db + "-wal", db + "-shm"}
+}
+
+// FileUsage sums the sizes of the named files, skipping any that do not
+// exist. Unlike Usage it takes paths rather than a directory, because the
+// metadata cache is a handful of files inside a directory full of other
+// things.
+func FileUsage(paths ...string) (bytes uint64, count int) {
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		info, err := os.Stat(p)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		bytes += uint64(info.Size())
+		count++
+	}
+	return bytes, count
+}
+
 // Usage walks the audio cache directory, summing file sizes and counting
 // entries. Cheap enough to call from a Wails method on demand: at the 8
 // GiB cap, even ~3.5 MB tracks produce ~2300 entries, and a syscall.Stat

@@ -297,11 +297,28 @@ type PlayRequest struct {
 // (0 = unlimited). Enabled is false when the cache root couldn't be
 // resolved at startup — the readout hides itself in that case.
 type CacheStats struct {
-	Enabled    bool   `json:"enabled"`
-	UsedBytes  uint64 `json:"used_bytes"`
-	FileCount  int    `json:"file_count"`
+	Enabled bool `json:"enabled"`
+	// UsedBytes and FileCount are the totals across EVERY part below, not
+	// the audio cache alone. They used to be audio-only while the panel
+	// labelled them "used", which hid the two largest things in the cache
+	// root — 634 MB of cover art and a metadata database — behind a number
+	// that looked complete (aria.fm-5eld).
+	UsedBytes uint64 `json:"used_bytes"`
+	FileCount int    `json:"file_count"`
+	// LimitBytes is the AUDIO cap, the only one the user configures.
+	LimitBytes uint64      `json:"limit_bytes"`
+	Path       string      `json:"path"`
+	Parts      []CachePart `json:"parts"`
+}
+
+// CachePart is one component of the on-disk cache, so the UI can show where
+// the space went instead of a single figure the user cannot act on.
+type CachePart struct {
+	Name      string `json:"name"`
+	UsedBytes uint64 `json:"used_bytes"`
+	FileCount int    `json:"file_count"`
+	// LimitBytes is 0 for a part with no cap.
 	LimitBytes uint64 `json:"limit_bytes"`
-	Path       string `json:"path"`
 }
 
 // Lyrics is the color-lyrics response shape returned from Spotify's

@@ -130,3 +130,32 @@ func (s *Store) GetEntities(kind string, ids []string) (map[string]string, error
 	s.bumpAccessed(kind, hits)
 	return out, nil
 }
+
+// Clear removes every cached entity, leaving the schema in place. Used by
+// the Preferences "Clear cache" action (aria.fm-5eld), which previously
+// removed the audio directory and left this database untouched while calling
+// itself a cache clear.
+//
+// VACUUM is deliberate. Without it SQLite keeps the freed pages and the file
+// on disk does not shrink, so the user would press Clear, see the number
+// barely move, and be right to distrust it.
+func (s *Store) Clear() error {
+	for kind := range entityTables {
+		if _, err := s.db.Exec("DELETE FROM " + kind); err != nil {
+			return fmt.Errorf("store: clear %s: %w", kind, err)
+		}
+	}
+	if _, err := s.db.Exec("VACUUM"); err != nil {
+		return fmt.Errorf("store: vacuum: %w", err)
+	}
+	// VACUUM alone does not shrink the file here. The database runs in WAL
+	// mode (see Open), so the rebuilt pages land in the write-ahead log and
+	// metadata.db keeps its old size until a checkpoint folds them back.
+	// Without this the file was byte-for-byte unchanged after clearing 400
+	// rows — found by the test asserting the size, which is the only reason
+	// it was found at all.
+	if _, err := s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		return fmt.Errorf("store: checkpoint after vacuum: %w", err)
+	}
+	return nil
+}

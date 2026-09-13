@@ -10,6 +10,7 @@ import {
 import { KeyCaps } from "./KeyCaps";
 import { PAGE_DURATION_MS, PAGE_EASE } from "./PageStack";
 import { Monogram } from "./Monogram";
+import { cachePart } from "../types/ui";
 import type { CacheStats, PrimaryRouteKind, SessionLifecycle } from "../types/ui";
 
 interface Props {
@@ -235,7 +236,12 @@ export function Sidebar({
           <div
             className={`${wide} text-[10px] uppercase tracking-widest text-muted-foreground/60 font-mono`}
           >
-            cache {formatBytes(cacheStats.used_bytes)} / {formatBytes(cacheStats.limit_bytes)}
+            {/* The AUDIO part against the audio cap. cacheStats.used_bytes is
+                the total across audio, images and metadata, and showing a
+                total over the audio limit would read as being over budget
+                whenever cover art grew (aria.fm-5eld). */}
+            cache {formatBytes(cachePart(cacheStats, "audio")?.used_bytes ?? cacheStats.used_bytes)}{" "}
+            / {formatBytes(cacheStats.limit_bytes)}
           </div>
         ) : null}
         <div

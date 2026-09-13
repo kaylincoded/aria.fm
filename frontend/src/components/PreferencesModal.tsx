@@ -356,7 +356,21 @@ function CacheTab({
             <div>
               used {formatBytes(stats.used_bytes)} · {stats.file_count} files
             </div>
-            <div className="text-muted-foreground/50 truncate">{stats.path}</div>
+            {/* The breakdown, because a single total is a number the user
+                cannot act on: 600 MB of cover art and 600 MB of audio call
+                for different responses, and until now neither was visible
+                at all (aria.fm-5eld). */}
+            {stats.parts?.length ? (
+              <ul className="mt-1 text-muted-foreground/60">
+                {stats.parts.map((p) => (
+                  <li key={p.name}>
+                    {p.name} {formatBytes(p.used_bytes)}
+                    {p.limit_bytes > 0 ? ` / ${formatBytes(p.limit_bytes)}` : ""}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="mt-1 text-muted-foreground/50 truncate">{stats.path}</div>
           </div>
         ) : (
           <div className="text-xs text-muted-foreground/60">
@@ -366,7 +380,8 @@ function CacheTab({
         {confirmingClear ? (
           <div className="flex items-center gap-2 mt-1">
             <span className="text-xs text-foreground/80">
-              Remove all cached audio? Active playback will restart.
+              Remove all cached audio, cover art and metadata? Active playback
+              will restart.
             </span>
             <button
               onClick={handleClear}

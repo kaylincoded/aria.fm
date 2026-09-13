@@ -54,15 +54,36 @@ export interface SessionStatePayload {
   next_retry_in_ms: number;
 }
 
-// CacheStats mirrors pkg/types.CacheStats. Surfaced in the sidebar footer
-// to show the librespot audio-cache footprint. enabled=false when no
-// cache root was resolved at startup — readout hides itself.
+// CachePart mirrors pkg/types.CachePart: one component of the on-disk cache.
+// limit_bytes is 0 for a part with no cap.
+export interface CachePart {
+  name: string;
+  used_bytes: number;
+  file_count: number;
+  limit_bytes: number;
+}
+
+// CacheStats mirrors pkg/types.CacheStats. enabled=false when no cache root
+// was resolved at startup — readouts hide themselves.
+//
+// used_bytes and file_count are TOTALS across every part, not the audio cache
+// alone. They were audio-only while the Preferences panel labelled them
+// "used", which hid 634 MB of cover art and a metadata database behind a
+// number that looked complete (aria.fm-5eld). limit_bytes remains the AUDIO
+// cap — the only one the user sets — so anything comparing used against limit
+// must use the audio part, not the total.
 export interface CacheStats {
   enabled: boolean;
   used_bytes: number;
   file_count: number;
   limit_bytes: number;
   path: string;
+  parts: CachePart[];
+}
+
+/** The named part, or undefined when the backend did not report one. */
+export function cachePart(stats: CacheStats | null | undefined, name: string): CachePart | undefined {
+  return stats?.parts?.find((p) => p.name === name);
 }
 
 // CacheSettings mirrors internal/settings.CacheSettings.

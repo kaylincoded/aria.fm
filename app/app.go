@@ -20,6 +20,7 @@ import (
 	"aria.fm/internal/audio/eq"
 	"aria.fm/internal/auth"
 	"aria.fm/internal/cache"
+	"aria.fm/internal/imgproxy"
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/mpris"
 	"aria.fm/internal/nowplaying"
@@ -1141,16 +1142,41 @@ func (a *App) GetCacheStats() types.CacheStats {
 		return types.CacheStats{Enabled: false, LimitBytes: limit}
 	}
 	audioDir := cache.AudioDir(a.cacheRoot)
-	bytes, count, err := cache.Usage(audioDir)
+	audioBytes, audioCount, err := cache.Usage(audioDir)
 	if err != nil {
 		log.Printf("aria: GetCacheStats: walk %q: %v", audioDir, err)
 	}
+
+	// Cover art and the metadata database live in the same cache root and
+	// were both missing from this report. On this developer's machine the
+	// image cache alone was 634 MB while the panel showed the audio figure
+	// and called it "used" (aria.fm-5eld).
+	imagesDir := cache.ImagesDir(a.cacheRoot)
+	imageBytes, imageCount, err := cache.Usage(imagesDir)
+	if err != nil {
+		log.Printf("aria: GetCacheStats: walk %q: %v", imagesDir, err)
+	}
+	metaBytes, metaCount := cache.FileUsage(cache.MetadataFiles(a.cacheRoot)...)
+
+	parts := []types.CachePart{
+		{Name: "audio", UsedBytes: audioBytes, FileCount: audioCount, LimitBytes: limit},
+		{Name: "images", UsedBytes: imageBytes, FileCount: imageCount, LimitBytes: uint64(imgproxy.DefaultMaxBytes)},
+		{Name: "metadata", UsedBytes: metaBytes, FileCount: metaCount},
+	}
+	var total uint64
+	var files int
+	for _, p := range parts {
+		total += p.UsedBytes
+		files += p.FileCount
+	}
+
 	return types.CacheStats{
 		Enabled:    true,
-		UsedBytes:  bytes,
-		FileCount:  count,
+		UsedBytes:  total,
+		FileCount:  files,
 		LimitBytes: limit,
 		Path:       a.cacheRoot,
+		Parts:      parts,
 	}
 }
 
@@ -1209,10 +1235,34 @@ func (a *App) ClearCache() error {
 		if _, err := cache.Resolve(); err != nil {
 			return fmt.Errorf("recreate cache dirs: %w", err)
 		}
+		a.clearNonAudioCaches()
 		return nil
 	}
 	a.requestSessionRestart(true)
 	return nil
+}
+
+// clearNonAudioCaches empties the cover-art directory and the metadata
+// database. Both are best-effort and neither failure is returned: the audio
+// cache — the large one, and the one the user is usually reclaiming space
+// from — is already gone by the time this runs, and failing the whole call
+// over a cover-art file that would not delete would report a clear that did
+// not happen as an error when most of it did (aria.fm-5eld).
+//
+// Both re-populate on demand. Nothing here is user data.
+func (a *App) clearNonAudioCaches() {
+	if dir := cache.ImagesDir(a.cacheRoot); dir != "" {
+		if err := os.RemoveAll(dir); err != nil {
+			log.Printf("aria: ClearCache: remove image cache: %v", err)
+		} else if err := os.MkdirAll(dir, 0o755); err != nil {
+			log.Printf("aria: ClearCache: recreate image cache dir: %v", err)
+		}
+	}
+	if a.metaStore != nil {
+		if err := a.metaStore.Clear(); err != nil {
+			log.Printf("aria: ClearCache: clear metadata cache: %v", err)
+		}
+	}
 }
 
 // hasLiveSession reports whether a librespot session is currently
@@ -3554,6 +3604,11 @@ func (a *App) fastRestart(clearAudio bool) {
 		if _, err := cache.Resolve(); err != nil {
 			log.Printf("aria: fastRestart: recreate cache dirs: %v", err)
 		}
+		// The same clear, on the path taken when a session was live. A
+		// "Clear cache" that emptied different things depending on whether
+		// music happened to be playing would be worse than one that emptied
+		// too little (aria.fm-5eld).
+		a.clearNonAudioCaches()
 	}
 	if !a.auth.IsSignedIn() {
 		// Sign-out raced the apply path. Settle into idle and let the
