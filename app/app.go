@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -172,10 +173,16 @@ type App struct {
 	pendingVolume      int
 	volumePersistTimer *time.Timer
 
-	mu           sync.RWMutex
-	lastState    *types.PlaybackState
-	lastTrackURI string
-	ariaDeviceID string
+	mu        sync.RWMutex
+	lastState *types.PlaybackState
+	// lastStateJSON is lastState's encoding, kept beside it so the poll's
+	// change check marshals only the NEW snapshot instead of both
+	// (aria.fm-lsf). Two fields with one lifetime: every write goes through
+	// setLastStateLocked, because a stale encoding would make a real change
+	// look like no change and the UI would simply stop updating.
+	lastStateJSON []byte
+	lastTrackURI  string
+	ariaDeviceID  string
 
 	// pendingQueue holds tracks queued while no playback session was live.
 	// Spotify's queue belongs to an ACTIVE session, not to a registered
@@ -3001,7 +3008,8 @@ func (a *App) pollPlayback() {
 	// state-change gate, since the queue drains without a track change.
 	a.maybeExtendRadio()
 
-	if !a.stateChanged(ps) {
+	changed, psJSON := a.stateChanged(ps)
+	if !changed {
 		return
 	}
 
@@ -3012,7 +3020,7 @@ func (a *App) pollPlayback() {
 
 	a.mu.Lock()
 	prevURI := a.lastTrackURI
-	a.lastState = ps
+	a.setLastStateLocked(ps, psJSON)
 	a.lastTrackURI = newURI
 	a.playbackFrozen = false
 	a.mu.Unlock()
@@ -3046,7 +3054,7 @@ func (a *App) freezePlayback() {
 	}
 	frozen := *a.lastState
 	frozen.IsPlaying = false
-	a.lastState = &frozen
+	a.setLastStateLocked(&frozen, nil)
 	a.playbackFrozen = true
 	// The bar keeps the track, but the SESSION is gone — which is precisely
 	// when a queue add would be accepted and dropped, so park instead
@@ -3070,7 +3078,7 @@ func (a *App) blankPlayback() {
 		a.mu.Unlock()
 		return // already blank — nothing to clear
 	}
-	a.lastState = nil
+	a.setLastStateLocked(nil, nil)
 	a.lastTrackURI = ""
 	a.playbackFrozen = false
 	// Playback is on someone else's device; our device_id isn't the active
@@ -3120,19 +3128,43 @@ func (a *App) refreshQueue() {
 	a.emitEvent("queue:state", q)
 }
 
+// setLastStateLocked replaces the cached snapshot and its encoding together.
+// Caller holds a.mu.
+//
+// The ONLY writer of either field. Assigning lastState directly would leave
+// lastStateJSON describing a snapshot that is no longer there, and the next
+// change check would compare against the wrong thing — silently, and in the
+// direction that loses updates.
+func (a *App) setLastStateLocked(ps *types.PlaybackState, encoded []byte) {
+	a.lastState = ps
+	if ps == nil {
+		a.lastStateJSON = nil
+		return
+	}
+	if encoded == nil {
+		encoded, _ = json.Marshal(ps)
+	}
+	a.lastStateJSON = encoded
+}
+
 // stateChanged compares the new snapshot to the cached one using a coarse
-// JSON encoding. Cheap and avoids hand-maintaining a deep-equal that
-// would drift as the Track shape grows.
-func (a *App) stateChanged(next *types.PlaybackState) bool {
+// JSON encoding. Cheap and avoids hand-maintaining a deep-equal that would
+// drift as the Track shape grows.
+//
+// Returns the new snapshot's encoding so the caller can hand it to
+// setLastStateLocked rather than marshalling it a second time. The previous
+// snapshot's encoding is not recomputed at all: it was kept when it was
+// stored (aria.fm-lsf).
+func (a *App) stateChanged(next *types.PlaybackState) (bool, []byte) {
 	a.mu.RLock()
 	prev := a.lastState
+	prevJSON := a.lastStateJSON
 	a.mu.RUnlock()
 	if prev == nil || next == nil {
-		return prev != next
+		return prev != next, nil
 	}
-	pb, _ := json.Marshal(prev)
 	nb, _ := json.Marshal(next)
-	return string(pb) != string(nb)
+	return !bytes.Equal(prevJSON, nb), nb
 }
 
 // resolveAriaDeviceID polls /v1/me/player/devices after librespot
