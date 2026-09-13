@@ -55,8 +55,13 @@ const ORIGIN = process.argv[2] ?? "http://127.0.0.1:34115";
  * reached is worse than no row at all, so arrival is now part of the drive.
  */
 
-/** The entity grid's cards — the tab strip is a sibling, not part of it. */
-const cards = (page) => page.locator("main div.grid > button");
+/**
+ * The entity grid's cards. By test id rather than by CSS structure: the
+ * earlier `main div.grid > button` was a bet on markup, and matching on a
+ * card's visible name is ambiguous — the now-playing bar carries the same
+ * album name (aria.fm-01xx).
+ */
+const cards = (page, kind) => page.locator(`main [data-testid="${kind}-card"]`);
 
 /** A detail route has been pushed iff the back affordance exists. */
 const arrivedAtDetail = async (page) =>
@@ -67,11 +72,11 @@ async function openTab(page, tab) {
   await page.waitForTimeout(1_500);
 }
 
-async function openFirstCard(page, tab) {
+async function openFirstCard(page, tab, kind) {
   await home(page);
   await openTab(page, tab);
-  await cards(page).first().waitFor({ state: "visible" });
-  await cards(page).first().click();
+  await cards(page, kind).first().waitFor({ state: "visible" });
+  await cards(page, kind).first().click();
   await arrivedAtDetail(page);
   await page.waitForTimeout(2_500);
 }
@@ -86,55 +91,53 @@ const surfaces = [
     drive: async (page) => {
       await home(page);
       await openTab(page, "Songs");
-      // Songs is a Virtuoso list of anonymous divs — no list role, no row
-      // role, no stable name — so there is nothing in the accessibility tree
-      // to wait on. The header's own count is the arrival evidence instead:
-      // it is rendered from the loaded library, so "Liked Songs · N tracks"
-      // cannot appear before the tab has something to show. (That the rows themselves are
-      // unaddressable is w1-frontend-proof-11's case, aria.fm-01xx.)
-      await page.getByText(/Liked Songs/).first().waitFor({ state: "visible" });
+      // A real row. Rows used to be unreachable — no list role, no row role,
+      // no stable name — so this waited on the header's track count instead,
+      // which is true before a single row paints. aria.fm-01xx gave them a
+      // test id precisely because nothing else identifies them.
+      await page.locator('[data-testid="track-row"]').first().waitFor({ state: "visible" });
     },
   },
   {
     name: "library · albums",
     drive: async (page) => {
       await openTab(page, "Albums");
-      await cards(page).first().waitFor({ state: "visible" });
+      await cards(page, "album").first().waitFor({ state: "visible" });
     },
   },
   {
     name: "library · artists",
     drive: async (page) => {
       await openTab(page, "Artists");
-      await cards(page).first().waitFor({ state: "visible" });
+      await cards(page, "artist").first().waitFor({ state: "visible" });
     },
   },
   {
     name: "library · playlists",
     drive: async (page) => {
       await openTab(page, "Playlists");
-      await cards(page).first().waitFor({ state: "visible" });
+      await cards(page, "playlist").first().waitFor({ state: "visible" });
     },
   },
   {
     name: "album detail (first saved album)",
-    drive: async (page) => openFirstCard(page, "Albums"),
+    drive: async (page) => openFirstCard(page, "Albums", "album"),
   },
   {
     name: "artist detail (first followed artist)",
-    drive: async (page) => openFirstCard(page, "Artists"),
+    drive: async (page) => openFirstCard(page, "Artists", "artist"),
   },
   {
     name: "playlist detail (first playlist)",
-    drive: async (page) => openFirstCard(page, "Playlists"),
+    drive: async (page) => openFirstCard(page, "Playlists", "playlist"),
   },
   {
     name: "station detail (Go to radio on the first album)",
     drive: async (page) => {
       await home(page);
       await openTab(page, "Albums");
-      await cards(page).first().waitFor({ state: "visible" });
-      await cards(page).first().click({ button: "right" });
+      await cards(page, "album").first().waitFor({ state: "visible" });
+      await cards(page, "album").first().click({ button: "right" });
       await page.getByText("Go to radio", { exact: true }).first().click();
       await arrivedAtDetail(page);
       // A station is fetched, not cached: give the real request time to land

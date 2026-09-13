@@ -135,7 +135,10 @@ const surfaces: Surface[] = [
     drive: async (page) => {
       await home(page);
       await page.getByRole("button", { name: "Songs", exact: true }).first().click();
-      await expect(page.getByText("Sweep Track 1").first()).toBeVisible({ timeout: 5_000 });
+      // A row, not the track's name: the name also appears in the now-playing
+      // bar, so matching on it returns 2 and the surface would read as reached
+      // whether or not the list rendered (aria.fm-01xx).
+      await expect(page.getByTestId("track-row").first()).toBeVisible({ timeout: 5_000 });
     },
   },
   {
@@ -163,7 +166,7 @@ const surfaces: Surface[] = [
     name: "album detail",
     drive: async (page) => {
       await page.getByRole("button", { name: "Albums", exact: true }).first().click();
-      await page.getByRole("button", { name: /Sweep Album/ }).first().click();
+      await page.getByTestId("album-card").first().click();
       // The hero heading, not the label: AlbumPage renders the title as an
       // <h1> and does not surface the record label at all.
       await expect(page.getByRole("heading", { name: "Sweep Album" })).toBeVisible({
@@ -176,7 +179,7 @@ const surfaces: Surface[] = [
     drive: async (page) => {
       await home(page);
       await page.getByRole("button", { name: "Artists", exact: true }).first().click();
-      await page.getByRole("button", { name: /Sweep Artist/ }).first().click();
+      await page.getByTestId("artist-card").first().click();
       await page.waitForTimeout(800);
     },
   },
@@ -185,7 +188,7 @@ const surfaces: Surface[] = [
     drive: async (page) => {
       await home(page);
       await page.getByRole("button", { name: "Playlists", exact: true }).first().click();
-      await page.getByRole("button", { name: /Sweep Playlist/ }).first().click();
+      await page.getByTestId("playlist-card").first().click();
       await page.waitForTimeout(800);
     },
   },
@@ -237,7 +240,7 @@ const surfaces: Surface[] = [
     drive: async (page) => {
       await home(page);
       await page.getByRole("button", { name: "Albums", exact: true }).first().click();
-      await page.getByRole("button", { name: /Sweep Album/ }).first().click({ button: "right" });
+      await page.getByTestId("album-card").first().click({ button: "right" });
       await page.waitForTimeout(600);
       await page.keyboard.press("Escape");
     },
@@ -251,7 +254,7 @@ const surfaces: Surface[] = [
     drive: async (page) => {
       await home(page);
       await page.getByRole("button", { name: "Albums", exact: true }).first().click();
-      await page.getByRole("button", { name: /Sweep Album/ }).first().click({ button: "right" });
+      await page.getByTestId("album-card").first().click({ button: "right" });
       await page.getByText("Go to radio", { exact: true }).first().click();
       await expect(page.getByText("Sweep Radio").first()).toBeVisible({ timeout: 5_000 });
     },

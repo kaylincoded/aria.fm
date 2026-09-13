@@ -35,6 +35,7 @@ export function AlbumCard({
     <button
       onClick={onClick}
       onContextMenu={onContextMenu}
+      data-testid="album-card"
       className="group text-left"
     >
       <div className="aspect-square bg-secondary rounded overflow-hidden shadow-lg flex items-center justify-center">
@@ -83,6 +84,7 @@ export function ArtistCard({
     <button
       onClick={onClick}
       onContextMenu={onContextMenu}
+      data-testid="artist-card"
       className="group text-left"
     >
       <div className="aspect-square bg-secondary rounded-full overflow-hidden shadow-lg">
@@ -120,6 +122,7 @@ export function PlaylistCard({
     <button
       onClick={onClick}
       onContextMenu={onContextMenu}
+      data-testid="playlist-card"
       className="group text-left"
     >
       <div className="aspect-square bg-secondary rounded overflow-hidden shadow-lg">

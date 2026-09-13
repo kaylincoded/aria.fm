@@ -202,6 +202,14 @@ function TrackRowImpl({
   return (
     <div
       ref={rowRef}
+      // The only handle a test has on a track row. Measured before adding it:
+      // getByRole("row") and getByRole("listitem") both return 0 — a row is a
+      // plain div inside a Virtuoso list, so it is not ambiguous in the
+      // accessibility tree, it is absent from it. Matching on the track name
+      // instead returns 2 (the row, and the now-playing bar showing the same
+      // track), which is how a spec ends up asserting against the transport
+      // while believing it is asserting against the list (aria.fm-01xx).
+      data-testid="track-row"
       style={lazyOffscreen ? OFFSCREEN_STYLE : undefined}
       className={`group relative flex items-center gap-2 sm:gap-3 px-1.5 sm:px-2 py-1.5 rounded ${
         isCurrent
