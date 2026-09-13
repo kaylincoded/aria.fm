@@ -62,6 +62,12 @@ of a suite that passes immediately after a change you expected it to catch.
 `scripts/verify-served-bundle.sh` answers the same question for a running
 server (`docs/verification/served-bundle-hash.md`).
 
+CI is not exposed to this: `.gitlab-ci.yml` builds the frontend immediately
+before `test:e2e`, and `frontend/dist` is gitignored, so the runner can only
+ever test what it just built. The trap is local-only, which is also why it is
+easy to miss — it fails on the machine where you are looking, not in the
+pipeline.
+
 ## Fixtures are shaped after `pkg/types`, deliberately
 
 A fixture with invented field names does not fail — it renders zeroes, or an
