@@ -396,3 +396,71 @@ func TestBoostedBandStaysInsideFullScale(t *testing.T) {
 		t.Errorf("peak reached %.1f; want <= 32767 so the clamp never engages", worst)
 	}
 }
+
+// The trim has to be APPLIED, not merely computed correctly.
+//
+// TestPresetsNeverExceedUnity and TestBoostedBandStaysInsideFullScale both
+// multiply by c.makeup themselves, so they prove the trim VALUE is right and
+// would pass unchanged if ProcessS16LE never used it. Deleting `* c.makeup`
+// from ProcessS16LE leaves every headroom test green; what catches it is the
+// band-response tests, incidentally, because the output is then louder than
+// they expect.
+//
+// This drives the production entry point with the worst shipped preset and a
+// full-scale tone, and asserts nothing lands on the rail. Full-scale input is
+// the case that matters: librespot pins the Spotify-side volume to u16::MAX,
+// so aria's PCM arrives with no headroom of its own (aria.fm-h1td).
+func TestProcessS16LEDoesNotClipOnABoostedPreset(t *testing.T) {
+	worst := Preset{}
+	for _, p := range Presets() {
+		sum := 0.0
+		for _, g := range p.Gains {
+			if g > 0 {
+				sum += g
+			}
+		}
+		best := 0.0
+		for _, g := range worst.Gains {
+			if g > 0 {
+				best += g
+			}
+		}
+		if sum > best {
+			worst = p
+		}
+	}
+	if worst.Name == "" {
+		t.Fatal("no preset with any boost; this test has nothing to prove")
+	}
+
+	e := New(44100)
+	e.SetGains(worst.Gains)
+
+	const frames = 44100
+	buf := make([]byte, frames*4)
+	for f := 0; f < frames; f++ {
+		// A full-scale sweep across the band centres, so every filter in the
+		// cascade is excited rather than just one.
+		hz := BandFrequencies[f*BandCount/frames]
+		v := int16(32767 * math.Sin(2*math.Pi*hz*float64(f)/44100))
+		binary.LittleEndian.PutUint16(buf[f*4:], uint16(v))
+		binary.LittleEndian.PutUint16(buf[f*4+2:], uint16(v))
+	}
+	e.ProcessS16LE(buf)
+
+	// Settling transients overshoot by design (see
+	// TestBoostedBandStaysInsideFullScale), so skip the first 0.1s.
+	railed := 0
+	for f := 4410; f < frames; f++ {
+		l := int16(binary.LittleEndian.Uint16(buf[f*4:]))
+		r := int16(binary.LittleEndian.Uint16(buf[f*4+2:]))
+		if l == 32767 || l == -32768 || r == 32767 || r == -32768 {
+			railed++
+		}
+	}
+	if railed > 0 {
+		t.Errorf("preset %q: %d samples hit the rail through ProcessS16LE; "+
+			"the makeup trim is computed but not applied, or is too small",
+			worst.Name, railed)
+	}
+}
