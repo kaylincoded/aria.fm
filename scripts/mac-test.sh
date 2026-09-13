@@ -1,20 +1,29 @@
 #!/usr/bin/env bash
-# Drive the macOS test VM through the darwin P0 smoke set (aria.fm-tkl,
+# Drive the Mac through the darwin P0 smoke set (aria.fm-tkl,
 # macos-support-plan §4.2) from the linux host, over ssh. This is the
 # release-gate half of the darwin test strategy (§4.5): merge-time
 # protection is linux CI only (P0-1 cross-compile gates); everything that
 # needs a real darwin kernel — go test, dlopen, CoreAudio, hdiutil — runs
-# here against the VM.
+# here.
 #
-# Usage: scripts/vm-mac-test.sh [path-to-dmg]
+# It used to target a disposable OSX-KVM VM. There is no VM: the Mac is the
+# darwin host and always was, and it is where every dmg is cut.
+#
+# IT SYNCS INTO ITS OWN DIRECTORY, and that is not a detail. ~/Projects/aria.fm
+# on that machine is a working dmg workspace — normally on a detached HEAD at
+# the tag being cut, with local edits and a stash. This script rsyncs
+# --delete, so pointing it there would destroy someone's work in progress. The
+# scratch path below belongs to the harness alone (aria.fm-c0s3).
+#
+# Usage: scripts/mac-test.sh [path-to-dmg]
 #   without a dmg — source-tree P0 set (P0-2/3/4/7)
 #   with a dmg    — additionally scp it in and run the in-guest packaging
 #                   subset of P0-6 (mount, sidecar executable). The host-side
 #                   P0-6 pieces (mac check-asar, ISA gate) run in
 #                   package-electron.sh / fetch-librespot-ffi.sh at build time.
 #
-# Guest expectations: ssh key auth on :2222, Xcode CLT installed, toolchains
-# under ~/toolchain/{go,node}, bun and rustup in the default locations, and a
+# Host expectations: ssh key auth on :2222, Xcode CLT installed, toolchains
+# under ~/toolchain/{go,node} or homebrew, bun in the default location, and a
 # librespot-ffi checkout at ~/src/librespot-ffi (built on demand).
 # shellcheck disable=SC2016  # guest snippets are single-quoted on purpose:
 # their $-expressions must expand on the VM, not on the host.
@@ -27,15 +36,23 @@ if [ -n "$DMG" ] && [ ! -f "$DMG" ]; then
   exit 2
 fi
 
-VM_HOST="${VM_HOST:-kaylin@localhost}"
-VM_PORT="${VM_PORT:-2222}"
+# MAC_HOST/MAC_PORT override for a different darwin host; VM_HOST/VM_PORT are
+# still honoured so an existing invocation does not silently change target.
+MAC_HOST="${MAC_HOST:-${VM_HOST:-macbook.local}}"
+MAC_PORT="${MAC_PORT:-${VM_PORT:-2222}}"
+
+# The harness's own tree. Never ~/Projects/aria.fm — see the header.
+REMOTE_DIR="${MAC_REMOTE_DIR:-src/aria.fm-p0gate}"
 
 # Every guest command runs under bash -s (the guest login shell is zsh) with
 # the pinned toolchain PATH and the same strict mode as this script.
-GUEST_PREAMBLE='export PATH="$HOME/toolchain/go/bin:$HOME/toolchain/node/bin:$HOME/.bun/bin:$HOME/.cargo/bin:$PATH"; set -euo pipefail'
+# REMOTE_DIR is injected here rather than interpolated into each snippet:
+# guest commands are single-quoted so their $-expressions expand on the Mac,
+# which means a host-side variable has to arrive as part of the environment.
+GUEST_PREAMBLE="export PATH=\"\$HOME/toolchain/go/bin:\$HOME/toolchain/node/bin:\$HOME/.bun/bin:\$HOME/.cargo/bin:/opt/homebrew/bin:\$PATH\"; REMOTE_DIR=${REMOTE_DIR}; set -euo pipefail"
 run_guest() {
   printf '%s\n' "$GUEST_PREAMBLE" "$1" |
-    ssh -o BatchMode=yes -p "$VM_PORT" "$VM_HOST" bash -s
+    ssh -o BatchMode=yes -p "$MAC_PORT" "$MAC_HOST" bash -s
 }
 
 # P0 result table. WARN/SKIP/TODO rows never fail the run; FAIL rows do.
@@ -47,8 +64,8 @@ record() { # id status description
 }
 
 echo "==> preflight: ssh + Xcode CLT"
-if ! ssh -o BatchMode=yes -o ConnectTimeout=5 -p "$VM_PORT" "$VM_HOST" true 2>/dev/null; then
-  echo "error: cannot reach the macOS VM (${VM_HOST}, port ${VM_PORT}) — is it running?" >&2
+if ! ssh -o BatchMode=yes -o ConnectTimeout=5 -p "$MAC_PORT" "$MAC_HOST" true 2>/dev/null; then
+  echo "error: cannot reach the Mac (${MAC_HOST}, port ${MAC_PORT}) — is it awake and on the network?" >&2
   exit 1
 fi
 if ! run_guest 'xcode-select -p >/dev/null 2>&1'; then
@@ -57,12 +74,12 @@ if ! run_guest 'xcode-select -p >/dev/null 2>&1'; then
   exit 1
 fi
 
-echo "==> rsync repo -> guest ~/src/aria.fm"
-run_guest 'mkdir -p ~/src'
-rsync -az --delete -e "ssh -o BatchMode=yes -p ${VM_PORT}" \
+echo "==> rsync repo -> ${MAC_HOST}:~/${REMOTE_DIR}"
+run_guest 'mkdir -p ~/"$REMOTE_DIR"'
+rsync -az --delete -e "ssh -o BatchMode=yes -p ${MAC_PORT}" \
   --exclude node_modules --exclude dist --exclude build/bin \
   --exclude target --exclude .task \
-  ./ "${VM_HOST}:src/aria.fm/"
+  ./ "${MAC_HOST}:${REMOTE_DIR}/"
 
 echo "==> stage librespot-ffi dylib (D2: VM-built with the rustup-pinned toolchain)"
 # rust-toolchain.toml in the ffi checkout pins the toolchain, so a plain
@@ -81,21 +98,21 @@ if [ ! -f "$DYLIB" ]; then
   ( cd "$FFI_DIR" && cargo build --release )
 fi
 export LIBRESPOT_FFI_LIB="$DYLIB"
-cd ~/src/aria.fm && bash scripts/fetch-librespot-ffi.sh darwin
+cd ~/"$REMOTE_DIR" && bash scripts/fetch-librespot-ffi.sh darwin
 '; then
   echo "error: dylib staging failed — every P0 below depends on it, aborting" >&2
   exit 1
 fi
 
 echo "==> P0-2: go test ./..."
-if run_guest 'cd ~/src/aria.fm && go test ./...'; then
+if run_guest 'cd ~/"$REMOTE_DIR" && go test ./...'; then
   record P0-2 PASS "go test ./... (incl. darwin-gated tests)"
 else
   record P0-2 FAIL "go test ./..."
 fi
 
 echo "==> P0-3: ffi-smoke (dlopen, symbols, version pin)"
-if run_guest 'cd ~/src/aria.fm && go run ./cmd/ffi-smoke'; then
+if run_guest 'cd ~/"$REMOTE_DIR" && go run ./cmd/ffi-smoke'; then
   record P0-3 PASS "ffi-smoke: locate -> dlopen -> symbols -> version"
 else
   record P0-3 FAIL "ffi-smoke"
@@ -107,7 +124,7 @@ echo "==> build production sidecar"
 # package-electron.sh does host-side.
 BUILD_OK=1
 if ! run_guest '
-cd ~/src/aria.fm
+cd ~/"$REMOTE_DIR"
 ( cd frontend && bun install --frozen-lockfile && bun run build )
 rm -rf internal/webui/dist && cp -r frontend/dist internal/webui/dist
 if command -v task >/dev/null; then
@@ -128,7 +145,7 @@ fi
 if [ "$BUILD_OK" = 1 ]; then
   echo "==> P0-4: boot aria-server, poll /health"
   if run_guest '
-cd ~/src/aria.fm
+cd ~/"$REMOTE_DIR"
 LOG=/tmp/aria-server-p04.log
 if curl -fsS -o /dev/null http://127.0.0.1:34115/health 2>/dev/null; then
   echo "error: something already serves :34115/health — kill the orphan first" >&2
@@ -195,7 +212,7 @@ echo "==> P0-5: Electron shell E2E (frontend/e2e-shell)"
 #      intact. Extracting that zip directly is what produced a working
 #      binary, so the harness does it rather than trusting the installer.
 if ! run_guest "
-cd ~/src/aria.fm
+cd ~/"$REMOTE_DIR"
 ( cd electron && npm ci >/dev/null 2>&1 || true )
 ELECTRON_PKG=electron/node_modules/electron
 node \$ELECTRON_PKG/install.js >/dev/null 2>&1 || true
@@ -227,7 +244,7 @@ echo "==> P0-7: audio-smoke (oto/AudioQueue API path)"
 # a non-zero exit is an API-path regression, not a missing device — the P0
 # table requires exit 0. Hang guard is tone duration + 2s (P0-7).
 if run_guest '
-cd ~/src/aria.fm
+cd ~/"$REMOTE_DIR"
 go build -o /tmp/audio-smoke ./cmd/audio-smoke
 /tmp/audio-smoke -seconds 1 &
 PID=$!
@@ -249,7 +266,7 @@ fi
 
 if [ -n "$DMG" ]; then
   echo "==> P0-6 (guest subset): mount dmg, assert sidecar"
-  scp -o BatchMode=yes -P "$VM_PORT" "$DMG" "${VM_HOST}:/tmp/aria-test.dmg"
+  scp -o BatchMode=yes -P "$MAC_PORT" "$DMG" "${MAC_HOST}:/tmp/aria-test.dmg"
   if run_guest '
 MNT="$(mktemp -d /tmp/aria-dmg.XXXXXX)"
 hdiutil attach -nobrowse -readonly -mountpoint "$MNT" /tmp/aria-test.dmg >/dev/null

@@ -12,7 +12,7 @@
 #      by assigning a name and broadcasting it. A topic the frontend listens
 #      for that Go never names is a handler that can never fire.
 #   2. Skipped specs. A suite that goes green while carrying test.skip is the
-#      vm-mac-test.sh P0-5 pattern — a gate that reports without executing.
+#      mac-test.sh P0-5 pattern — a gate that reports without executing.
 #
 # aria.fm-m93d. Exits non-zero on any failure; prints every finding.
 
@@ -115,16 +115,16 @@ fi
 
 # ---------------------------------------------------------------- hardcoded
 
-# scripts/vm-mac-test.sh P0-5 used to be a checklist row that reported pass
+# scripts/mac-test.sh P0-5 used to be a checklist row that reported pass
 # without running anything (aria.fm-c0s3 replaced it with a real run). Keep
 # naming that shape if it ever comes back — in this row or any other.
-todo_rows=$(grep -nE 'record +P[0-9]+-[0-9]+ +TODO' scripts/vm-mac-test.sh 2>/dev/null || true)
+todo_rows=$(grep -nE 'record +P[0-9]+-[0-9]+ +TODO' scripts/mac-test.sh 2>/dev/null || true)
 if [ -n "$todo_rows" ]; then
-  bad "vm-mac-test.sh has rows that report without executing:"
+  bad "mac-test.sh has rows that report without executing:"
   printf '%s\n' "$todo_rows" | sed 's/^/        /'
   note "      A TODO row contributes a green square to a release gate and runs nothing."
 else
-  ok "no vm-mac-test.sh rows report without executing"
+  ok "no mac-test.sh rows report without executing"
 fi
 
 exit "$fail"
