@@ -7,9 +7,9 @@ import { PlaylistOpsProvider } from "./lib/playlistOps";
 import { installDevLog } from "./lib/devlog";
 import "./globals.css";
 
-// Wire console.warn / console.error to also stream to the wails3 dev
-// terminal. WebKitGTK in this build doesn't open DevTools on F12 in
-// dev mode, so this is the only path to see frontend logs.
+// Wire console.warn / console.error to also stream to the backend log, so a
+// frontend error in a packaged build leaves a trace the user can quote.
+// console.info is piped only in dev (see devlog.ts, aria.fm-m9p).
 installDevLog();
 
 // Track input mode globally so the focus-ring CSS only kicks in on real

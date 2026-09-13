@@ -857,7 +857,7 @@ function AboutTab() {
             <a
               href="https://gitlab.com/cmdly/aria.fm/-/releases"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="text-xs text-muted-foreground/80 hover:text-foreground underline underline-offset-2 w-fit"
             >
               Download it from the releases page
@@ -896,7 +896,7 @@ function AboutTab() {
             <a
               href={REPO_URL}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="text-primary hover:underline"
             >
               gitlab.com/cmdly/aria.fm
@@ -913,7 +913,7 @@ function AboutTab() {
             <a
               href={PRIVACY_URL}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="text-primary hover:underline"
             >
               aria.fm/privacy

@@ -67,7 +67,7 @@ export function WhatsNewContent({ notes }: { notes: WhatsNewNotes }) {
       <a
         href={notes.changelog_url}
         target="_blank"
-        rel="noreferrer"
+        rel="noopener noreferrer"
         className="shrink-0 text-xs text-primary hover:underline"
       >
         Full changelog

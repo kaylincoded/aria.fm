@@ -1,10 +1,9 @@
 import { rpc } from "./rpc";
 
-// Bridge so console.warn / console.error from the renderer surface in
-// the wails3 dev terminal. WebKitGTK in this build doesn't open
-// DevTools on F12 / Ctrl+Shift+I, so without this bridge there is no
-// way for the user to see a frontend log line. Once an inspector
-// surface is wired up the install() below can become a no-op.
+// Bridge so console.warn / console.error from the renderer surface in the
+// backend log. A packaged Electron build ships no inspector the user can
+// reach, so without this bridge a frontend error leaves no trace anywhere a
+// bug report could quote.
 //
 // Both the original console method AND the Go pipe fire so logs still
 // land somewhere even if the RPC bridge isn't ready yet (very early
@@ -47,8 +46,13 @@ export function installDevLog(): void {
     pipe("error", args);
     origError(...args);
   };
+  // info is the chatty one, and it is the only level with no diagnostic
+  // value after the fact — warn, error and the two unhandled-* listeners are
+  // exactly what you want in a user's log when something went wrong, so they
+  // stay on in every build. info goes to the backend only in dev
+  // (aria.fm-m9p); it still reaches the browser console either way.
   console.info = (...args) => {
-    pipe("info", args);
+    if (import.meta.env.DEV) pipe("info", args);
     origInfo(...args);
   };
   // Catch unhandled errors + promise rejections — those are the ones

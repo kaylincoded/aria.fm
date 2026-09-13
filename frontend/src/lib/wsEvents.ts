@@ -70,6 +70,38 @@ function wsURL(): string {
   return `${proto}://${window.location.host}/ws`;
 }
 
+/**
+ * Parse one wire frame, or null if it is not one (aria.fm-m9p).
+ *
+ * The socket is same-origin and the server is ours, so this is not defending
+ * against a hostile peer — it is refusing to hand arbitrary parsed JSON to a
+ * dispatcher keyed on a string the frame supplies. Before this, any object
+ * with a truthy `event` reached handlers, including `{event: 123}` and
+ * `{event: "x", data: <anything>}` where the topic was not a string at all,
+ * and the failure would surface inside whichever handler happened to receive
+ * it rather than here.
+ *
+ * A frame that fails is dropped, not thrown: tearing down the socket over one
+ * bad message would turn a cosmetic bug into an offline app.
+ */
+export function parseFrame(raw: unknown): { event: string; data: unknown } | null {
+  if (typeof raw !== "string") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  // JSON cannot produce an array or a scalar carrying a named `event`, so
+  // the topic check below already rejects both. This is kept as a shape
+  // statement rather than as load-bearing logic: removing it changes no
+  // observable behaviour, which is why no test pins it.
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const { event, data } = parsed as { event?: unknown; data?: unknown };
+  if (typeof event !== "string" || event === "") return null;
+  return { event, data };
+}
+
 function dispatch(topic: string, data: unknown): void {
   const set = handlers.get(topic);
   if (!set) return;
@@ -89,15 +121,8 @@ function connect(): void {
   };
 
   ws.onmessage = (ev) => {
-    try {
-      const frame = JSON.parse(ev.data as string) as {
-        event?: string;
-        data?: unknown;
-      };
-      if (frame.event) dispatch(frame.event, frame.data);
-    } catch {
-      // Ignore malformed frames rather than tearing down the socket.
-    }
+    const frame = parseFrame(ev.data);
+    if (frame) dispatch(frame.event, frame.data);
   };
 
   ws.onclose = () => {
