@@ -55,6 +55,27 @@ ever required, so the boundary of the testing got drawn by convenience.
    be inherited by a closed ticket. Five features were closed carrying their
    own warning, each naming the exact test nobody ran.
 
+   **The mechanism is `bd gate`, not a comment.** Work whose implementation is
+   finished but whose proof is outstanding stays **open**, with a gate naming
+   the test:
+
+   ```
+   bd gate create --blocks <id> --reason "<the exact test, and how to run it today>"
+   bd gate resolve <gate-id>      # once it has actually been run
+   ```
+
+   A gated issue does not appear in `bd ready`, so it stops being picked up as
+   available work without being mistaken for finished. Put the test in
+   `--acceptance` as well, in the invocation that works *now* — several of the
+   original warnings named `wails3 dev`, which has not existed since the
+   Electron migration, so the instruction they preserved was unrunnable.
+
+   Closing past a gate needs `bd close --force` **and** `WAIVED:` in the
+   reason, which `scripts/proof-gate.sh` enforces and
+   `scripts/close-discipline.sh` counts. A waiver is a legitimate outcome;
+   a rising waiver count is the same failure as a rising bare-close count
+   wearing better clothes, which is why it has a column.
+
 3. **Verification runs outside the system that produced the proof.** An agent
    reading its own log is not verification. A different process, a different
    tool, or a human is. A probe that calls the policy function directly
