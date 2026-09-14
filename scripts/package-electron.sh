@@ -114,9 +114,25 @@ if [ "$PLATFORM" = "mac" ]; then
   # `codesign --verify` returns success on the result. This gate asserts the
   # Developer ID anchor, the hardened runtime, a timestamp, and every nested
   # mach-o individually (aria.fm-9fwz).
+  # NOTARIZATION. electron-builder signs the .app; it does not sign the dmg and
+  # does not notarize. Skippable for a quick local build — it costs a few
+  # minutes per artifact and needs the network — but then the gate below
+  # refuses the result, which is the intended relationship between the two.
+  if [ "${ARIA_SKIP_NOTARIZE:-0}" = "1" ]; then
+    echo "==> ARIA_SKIP_NOTARIZE=1 — not notarizing; the verification below will refuse these"
+  elif [ -x scripts/mac-notarize.sh ]; then
+    scripts/mac-notarize.sh "$VERSION" || {
+      echo "REFUSED — notarization failed. Do not publish." >&2
+      exit 1
+    }
+  fi
+
+  # Scoped to THIS version's artifacts. Globbing the whole directory drags in
+  # every previous build's output, and a stale unsigned dmg from months ago
+  # would fail a run that produced perfectly good artifacts.
   echo "==> verifying the mac artifacts"
   if [ -x scripts/verify-mac-signature.sh ]; then
-    if ! scripts/verify-mac-signature.sh dist/electron/*.dmg dist/electron/*.zip; then
+    if ! scripts/verify-mac-signature.sh dist/electron/*"$VERSION"*.dmg dist/electron/*"$VERSION"*.zip; then
       echo >&2
       echo "REFUSED — these artifacts are not properly signed, so Gatekeeper will" >&2
       echo "quarantine them. Do not publish. If this is a local build without a" >&2
