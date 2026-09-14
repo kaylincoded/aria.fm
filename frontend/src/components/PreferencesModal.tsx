@@ -1029,10 +1029,37 @@ function PlaybackTab({
   // will happen, not what is stored.
   const autoplay = (settings?.playback?.autoplay ?? "") !== "off";
 
+  // Absent reads as off: that is what every build through librespot-ffi 0.1.6
+  // did, and the toggle has to say what will happen rather than what is
+  // stored. On maps to "auto" — album gain in an album, track gain otherwise
+  // — which is what the Spotify clients do. The album/track split is not
+  // exposed; it is a preference almost nobody holds, and a two-way switch
+  // that answers "should this sound even?" is the honest shape of the
+  // question.
+  const normalisation = (settings?.playback?.normalisation ?? "off") !== "off";
+
+  const toggleNormalisation = async () => {
+    if (!settings) return;
+    const next = normalisation ? "off" : "auto";
+    onChanged({
+      ...settings,
+      playback: { ...settings.playback, normalisation: next },
+    });
+    try {
+      await backend.SetNormalisation(next);
+    } catch (e) {
+      onChanged({ ...settings, playback: settings.playback });
+      toast.push(formatError(e, "Couldn't save setting"));
+    }
+  };
+
   const toggleAutoplay = async () => {
     if (!settings) return;
     const next = autoplay ? "off" : "on";
-    onChanged({ ...settings, playback: { autoplay: next } });
+    onChanged({
+      ...settings,
+      playback: { ...settings.playback, autoplay: next },
+    });
     try {
       await backend.SetAutoplay(next);
     } catch (e) {
@@ -1059,6 +1086,29 @@ function PlaybackTab({
             checked={autoplay}
             onChange={toggleAutoplay}
             label="Autoplay similar songs"
+          />
+        </div>
+      </div>
+
+      <hr className="border-border" />
+
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col">
+          <span className="text-sm text-foreground/90">
+            Volume normalisation
+          </span>
+          <span className="text-xs text-muted-foreground/70">
+            Evens out loudness differences between tracks, the way the Spotify
+            app does. Also buys back headroom, so loud masters stop clipping
+            before the volume control can touch them. Reconnects playback to
+            apply.
+          </span>
+        </div>
+        <div className="mt-0.5">
+          <Toggle
+            checked={normalisation}
+            onChange={toggleNormalisation}
+            label="Volume normalisation"
           />
         </div>
       </div>

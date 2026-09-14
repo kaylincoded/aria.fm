@@ -47,18 +47,24 @@ type raw struct {
 	init                  func() int32
 	registerEventCallback func(uintptr)
 	registerPCMCallback   func(uintptr)
-	startWithToken        func(name string, accessToken string, cacheDir string, audioCacheLimitBytes uint64) int32
-	stop                  func() int32
-	setVolume             func(volume uint16) int32
-	setAutoplay           func(mode int32) int32
-	pause                 func() int32
-	play                  func() int32
-	next                  func() int32
-	prev                  func() int32
-	seekMs                func(positionMs uint32) int32
-	getLyrics             func(trackIDB62 string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
-	authedGet             func(url string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
-	getAutoplayContext    func(seedURI string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	// The last three are the normalisation arguments added in librespot-ffi
+	// 0.1.7, and the two f64 are the first non-integer arguments in this
+	// surface. Resolving the symbol does not prove they arrive intact — a
+	// wrong calling convention is a wrong value, not a missing symbol — so
+	// cmd/ffi-smoke step 5 makes the real call against the real cdylib and
+	// checks a NaN pregain is rejected.
+	startWithToken     func(name string, accessToken string, cacheDir string, audioCacheLimitBytes uint64, normalisation int32, pregainDB float64, thresholdDBFS float64) int32
+	stop               func() int32
+	setVolume          func(volume uint16) int32
+	setAutoplay        func(mode int32) int32
+	pause              func() int32
+	play               func() int32
+	next               func() int32
+	prev               func() int32
+	seekMs             func(positionMs uint32) int32
+	getLyrics          func(trackIDB62 string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	authedGet          func(url string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	getAutoplayContext func(seedURI string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 }
 
 func bind(handle uintptr) *raw {

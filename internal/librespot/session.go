@@ -39,6 +39,18 @@ var ErrAutoplayUnsupported = errors.New("librespot: autoplay not supported by th
 // setting stands and the preference can't be enforced.
 var ErrSetAutoplayUnsupported = errors.New("librespot: setting autoplay not supported by this librespot-ffi build")
 
+// ErrInvalidArgument is LRS_ERR_INVALID_ARG: the cdylib rejected an argument
+// rather than acting on it. Exported so cmd/ffi-smoke can tell it apart from
+// ErrNotInitialized, which is what makes an offline argument-marshalling check
+// possible — librespot-ffi validates arguments BEFORE the init gate, so a
+// deliberately bad argument and a good one produce different codes with no
+// network and no session.
+var ErrInvalidArgument = errors.New("librespot: invalid argument")
+
+// ErrNotInitialized is LRS_ERR_NOT_INITIALIZED: the call was well-formed but
+// lrs_init has not run.
+var ErrNotInitialized = errors.New("librespot: not initialized")
+
 // AutoplayMode is what happens when a context runs out.
 type AutoplayMode int32
 
@@ -51,6 +63,51 @@ const (
 	// AutoplayOn keeps playing similar tracks.
 	AutoplayOn AutoplayMode = 1
 )
+
+// NormalisationMode is how librespot normalises playback loudness
+// (librespot-ffi >= 0.1.7, aria.fm-3v0o).
+//
+// Why this exists: aria.fm pins the Connect volume to u16::MAX and attenuates
+// locally, so without normalisation the decoded stream runs at unity all the
+// way through librespot's convert stage. Lossy decode routinely overshoots
+// 0 dBFS on a loud master, and at unity that overshoot hard-clamps upstream of
+// our own volume control — turning the volume down cannot undo it. Spotify's
+// client normalises toward -14 LUFS, which on a loud master is a NEGATIVE
+// gain, and that negative gain is the headroom.
+type NormalisationMode int32
+
+const (
+	// NormalisationOff leaves the stream at unity: the behaviour of every
+	// librespot-ffi through 0.1.6, and what a build still does when the
+	// preference is unset.
+	NormalisationOff NormalisationMode = 0
+	// NormalisationAuto uses album gain in an album context and track gain
+	// otherwise. librespot's own default and what the Spotify clients do.
+	NormalisationAuto NormalisationMode = 1
+	// NormalisationAlbum always uses album gain.
+	NormalisationAlbum NormalisationMode = 2
+	// NormalisationTrack always uses track gain.
+	NormalisationTrack NormalisationMode = 3
+)
+
+// NormalisationPregainDefault is the Spotify-equivalent pregain. A real value,
+// not a sentinel: positive values hand back the headroom normalisation just
+// bought, so raise it deliberately or not at all.
+const NormalisationPregainDefault = 0.0
+
+// NormalisationThresholdDefault asks librespot for its own limiter threshold
+// (-2.0 dBFS today). Zero is free to mean "default" because a limiter
+// threshold at full scale cannot limit anything, and deferring keeps this from
+// drifting out of step with the library it configures.
+const NormalisationThresholdDefault = 0.0
+
+// Normalisation is the three arguments the FFI start calls take. The zero
+// value is off, which is the pre-0.1.7 behaviour.
+type Normalisation struct {
+	Mode          NormalisationMode
+	PregainDB     float64
+	ThresholdDBFS float64
+}
 
 // EventHandler is the Go-side receiver for Rust events. Type indicates
 // which kind (see EventInitialized, EventCredentialsReceived, ...), and
@@ -152,13 +209,18 @@ func (s *Session) Init() error {
 //
 // Returns ErrAlreadyRunning when a session is already active — callers
 // should treat that as benign rather than triggering a reconnect.
-func (s *Session) StartWithToken(name, accessToken, cacheDir string, audioCacheLimitBytes uint64) error {
-	code := s.r.startWithToken(name, accessToken, cacheDir, audioCacheLimitBytes)
+func (s *Session) StartWithToken(name, accessToken, cacheDir string, audioCacheLimitBytes uint64, norm Normalisation) error {
+	code := s.r.startWithToken(name, accessToken, cacheDir, audioCacheLimitBytes,
+		int32(norm.Mode), norm.PregainDB, norm.ThresholdDBFS)
 	switch code {
 	case ffiOK:
 		return nil
 	case ffiErrAlreadyRunning:
 		return ErrAlreadyRunning
+	case ffiErrInvalidArg:
+		return ErrInvalidArgument
+	case ffiErrNotInitialized:
+		return ErrNotInitialized
 	default:
 		return fmt.Errorf("librespot.StartWithToken(%q): %s", name, ffiErrorString(code))
 	}

@@ -27,6 +27,7 @@ import type {
   Settings,
   UpdateInfo,
   WhatsNewNotes,
+  NormalisationMode,
 } from "../types/ui";
 
 // Typed wrappers around rpc() for every aria.fm/app.App method.
@@ -66,6 +67,10 @@ export async function SetHotkeyHints(mode: HotkeyHintMode): Promise<void> {
 // (aria.fm-bq4w).
 export async function SetAutoplay(mode: AutoplayMode): Promise<void> {
   return rpc<void>("SetAutoplay", [mode]);
+}
+
+export async function SetNormalisation(mode: NormalisationMode): Promise<void> {
+  return rpc<void>("SetNormalisation", [mode]);
 }
 
 export async function SetAutoCheckUpdates(on: boolean): Promise<void> {

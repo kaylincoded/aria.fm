@@ -86,7 +86,7 @@ func main() {
 	if err := s.Init(); err != nil {
 		log.Fatalf("Init: %v", err)
 	}
-	if err := s.StartWithToken(deviceName, token, "", 0); err != nil {
+	if err := s.StartWithToken(deviceName, token, "", 0, librespot.Normalisation{}); err != nil {
 		log.Fatalf("StartWithToken: %v", err)
 	}
 	select {

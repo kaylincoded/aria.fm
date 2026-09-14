@@ -17,7 +17,7 @@ import "aria.fm/internal/librespot"
 // play_recovery.go.
 type player interface {
 	Init() error
-	StartWithToken(name, accessToken, cacheDir string, audioCacheLimitBytes uint64) error
+	StartWithToken(name, accessToken, cacheDir string, audioCacheLimitBytes uint64, norm librespot.Normalisation) error
 	Stop() error
 
 	Play() error
