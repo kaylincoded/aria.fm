@@ -490,3 +490,65 @@ Related reading: `packaging/README.md` (AUR / RPM + COPR / Flatpak
 invariants), `docs/releases/README.md` (notes format),
 `docs/verification/README.md` (where proof goes), `internal/updater/manifest.go`
 (what the updater does with the manifest).
+
+## Signing the macOS artifacts without sitting at the Mac
+
+`codesign` cannot reach the **login** keychain from an ssh session. It fails
+with `errSecInternalComponent`, and `security show-keychain-info` on the login
+keychain answers `User interaction is not allowed`. Since the dmgs are built
+over ssh, that would make every release a trip to the machine.
+
+`scripts/mac-signing-keychain.sh` removes that. It builds a **dedicated**
+keychain holding only the Developer ID identity, unlocked from a passphrase
+file rather than a prompt:
+
+```
+scripts/mac-signing-keychain.sh setup            # once
+scripts/mac-signing-keychain.sh sign <artifact>  # unlocks, signs, verifies
+scripts/mac-signing-keychain.sh verify <artifact>
+scripts/mac-signing-keychain.sh status
+```
+
+Three details that are easy to get wrong and produce the same error:
+
+- **`security set-key-partition-list` is the line that matters.** Without it the
+  key is in the keychain, the keychain is unlocked, and codesign *still*
+  answers `errSecInternalComponent`. Unlocking alone is not enough.
+- **An unlock does not survive between ssh invocations.** Unlock and sign in one
+  command, which is why `sign` unlocks for itself.
+- **The passphrase is not a login password.** It guards a keychain containing
+  only this identity, it is generated on the Mac, and it lives at
+  `~/.config/aria/signing-keychain.pass`, mode 600. The script refuses to run if
+  that file is more permissive.
+
+### Verification must name the anchor
+
+**`codesign --verify` is not a signing check.** Measured on a binary whose
+signing had just failed with exit 1:
+
+```
+codesign --verify --deep --strict  →  exit 0, "valid on disk",
+                                      "satisfies its Designated Requirement"
+codesign -dv --verbose=4           →  Signature=adhoc, TeamIdentifier=not set
+```
+
+clang emits an ad-hoc linker signature and a bare verify is satisfied by it. So
+the gate asserts the leaf:
+
+```
+codesign --verify --strict \
+  -R '=anchor apple generic and certificate leaf[subject.CN] = "Developer ID Application: …"'
+```
+
+Red/green, run 2026-09-13 over ssh:
+
+| artifact | requirement check | bare `--verify` |
+|---|---|---|
+| ad-hoc (clang default) | **exit 1**, refused | exit 0, accepted |
+| signed | exit 0, accepted | exit 0 |
+
+A signed artifact reports the full chain — `Developer ID Application` →
+`Developer ID Certification Authority` → `Apple Root CA` — plus
+`TeamIdentifier=JUY86U46YQ`, `flags=0x10000(runtime)` and a secure `Timestamp`.
+The hardened runtime and the timestamp are both required for notarization; an
+artifact missing either will sign fine and fail notarization later.
