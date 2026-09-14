@@ -459,7 +459,55 @@ update itself" with a download link, never "you are up to date". That
 conflation is exactly what told every Mac it was current while newer releases
 sat published (`aria.fm-dsvh`, `aria.fm-bwq`).
 
+### Run it with `cmd/update-probe`, not by hand — [agent]
+
+The run is now a command, so each platform is done the same way:
+
+```bash
+update-probe -from 0.7.4            # check only
+update-probe -from 0.7.4 -apply     # check, verify and apply
+```
+
+It drives the same `internal/updater` code the app does — signed manifest,
+signature checks, platform apply strategy — and prints one JSON object. Linux
+also has `ARIA_C4_RUN=1 go test -run TestC4 ./internal/updater/`, which does the
+whole thing including identifying the result by hash.
+
+**Verify the outcome with something that is not the updater.** Each platform
+has a witness that does not depend on the code under test:
+
+| platform | witness |
+|---|---|
+| Linux AppImage | sha256 of the swapped file against the published N |
+| Windows | `DisplayVersion` in the uninstall registry, before and after |
+| macOS | `CFBundleShortVersionString`, plus `codesign -dv`, `stapler validate`, `spctl` |
+
+On Windows this is not pedantry: `applyViaInstaller` hands off to NSIS and
+returns immediately, so `"applied": true` means *the installer was launched*
+and nothing more. The updater cannot witness its own handoff.
+
 Record the run in `docs/verification/<bead-id>.md`.
+
+### What the first real C-4 runs found
+
+Three bugs, none visible from reading code, tests, or a green pipeline —
+which is the argument for doing this per release rather than once:
+
+- **`codesign -R` reads its argument as a file path** unless the string starts
+  with `=`. Without it a correctly signed bundle is rejected as unsigned.
+- **`archive/zip` cannot restore a signed `.app`.** Extended attributes and
+  resource forks are sealed by the signature; extraction must use `ditto`.
+- **A release was built from a stale local tag.** v0.7.5 was re-cut after a
+  fix, the build machine kept the old tag object, and
+  `git describe --exact-match` confirmed the wrong tag. A complete set of
+  artifacts was notarized, uploaded and signed from the wrong source — every
+  signature valid, the code simply not the code.
+
+That last one is now guarded: `scripts/package-electron.sh` compares `HEAD`
+against `git ls-remote origin refs/tags/<tag>^{}` and refuses to build
+otherwise. **The remote is the only authority on what a released tag means.**
+If you re-cut a tag, every machine that builds it needs
+`git fetch --tags --force`; `--prune-tags` did not replace the stale object.
 
 ---
 

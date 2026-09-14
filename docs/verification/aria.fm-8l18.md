@@ -74,7 +74,53 @@ confident-looking nothing:
   reached via `docker exec` since only 3389/8006 are forwarded) would remove
   the GUI from this loop entirely.
 
-## macOS — BLOCKED on a release carrying zips
+## macOS — DONE, 2026-09-14
+
+A published v0.7.4 `.app`, extracted from the released dmg, updated in place by
+the updater built from the v0.7.5 tag.
+
+```
+BEFORE: 0.7.4
+probe:  available=true version=v0.7.5 method=bundle applied=true
+        download_url=.../v0.7.5/downloads/aria-fm-v0.7.5-mac-arm64.zip
+AFTER:  0.7.5
+Authority=Developer ID Application: Kaylin Clotfelter (JUY86U46YQ)
+Authority=Developer ID Certification Authority
+stapled: present
+Gatekeeper: accepted
+PASS: C-4 macOS -- 0.7.4 -> 0.7.5
+```
+
+The probe ran from **inside** the v0.7.4 bundle, so `runningAppBundle()`
+resolved to the real app and the swap replaced it in place. The zip came from
+the live registry and was minisign-verified before anything was unpacked.
+
+### It failed three times first, and each failure was real
+
+1. **`invalid requirement specification`** — `codesign -R` reads its argument as
+   a file path unless it starts with `=`. A correctly signed bundle was being
+   rejected as unsigned. The same requirement is written correctly in
+   `scripts/verify-mac-signature.sh`; the `=` was dropped in `apply_darwin.go`.
+2. **`a sealed resource is missing or invalid`** — `archive/zip` cannot restore
+   a signed `.app`. Extended attributes and resource forks are covered by the
+   signature. Extraction now goes through `ditto`, symmetric with how the
+   archive is created.
+3. **The same error as (1), after it was fixed** — because the MacBook had built
+   the release artifacts from a **stale local `v0.7.5` tag** pointing at the
+   pre-fix commit. `git describe --exact-match` confirmed "v0.7.5" because HEAD
+   did match a tag: the wrong one. A full set of artifacts was notarized,
+   uploaded and signed from source that was not the tag. Guarded now
+   (`f64c27c`): the build compares `HEAD` against
+   `git ls-remote origin refs/tags/<tag>^{}`.
+
+**Why the tests missed (1) and (2): there was no green case.** The only
+signature test asserted an *unsigned* bundle is refused — and a malformed
+requirement refuses everything, so it passed throughout for the wrong reason.
+There is now a test that a bundle signed by this team is accepted, and its own
+first version failed against `/Applications/aria.fm.app`, an ad-hoc-signed
+0.7.4 — the right answer about the wrong bundle.
+
+## macOS — earlier blocker, now resolved
 
 The apply path exists and is tested (`aria.fm-qcdr`), and
 `scripts/package-electron.sh mac` produces notarized dmgs and zips. But no
