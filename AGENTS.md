@@ -144,7 +144,10 @@ Run by hand, not in CI:
   anything else, honouring its exit codes, and nothing beads does is lost.
 - `scripts/verify-release-signatures.sh <tag>` sweeps the published registry
   for unsigned artifacts. It shares no asset list with `sign-release.sh`,
-  which verifies only what it just signed.
+  which verifies only what it just signed. `publish-aur.sh` and
+  `publish-copr.sh` both refuse to run until it passes — publishing to a
+  package repo is an announcement, and nothing is announced until every
+  published asset verifies.
 - `scripts/probe-surface.sh` builds, starts a server on a scratch loopback
   port, and drives `cmd/surface-probe` against it from outside the process.
 - `scripts/verify-served-bundle.sh <origin>` answers the question a build log

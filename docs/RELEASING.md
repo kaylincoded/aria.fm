@@ -411,6 +411,13 @@ release missing one aborts with the file untouched rather than leaving a new
 `pkgver` against a stale sum. `publish-aur.sh` refuses to run if
 `packaging/aur/PKGBUILD` is not already at that version.
 
+It also **refuses to publish a release whose assets do not all verify**: it
+runs the full `verify-release-signatures.sh` sweep first and stops on any
+failure. Publishing to a package repo is an announcement — from that point
+people install the artifact — and v0.7.2 went out with four unsigned artifacts
+with nothing downstream to notice (`aria.fm-wljb`). The sweep re-derives the
+asset list from the registry, so it sees what `sign-release.sh` skipped.
+
 **Failure looks like:** `could not fetch the <arch> tarball for v<ver>` — the
 release pipeline has not published it (step 5).
 
@@ -432,9 +439,23 @@ by `%{version}` — so main must say the new version before the build is
 triggered), ensures the project and its SCM package exist, then triggers a
 build and watches it.
 
+It runs the same signature gate as `publish-aur.sh`, for the same reason, and
+for the same reason it does not accept `--list` in its place: `--list` only
+asks whether a `.minisig` was published, so a signature that does not verify
+against the key compiled into the updater still reads as "signed".
+
+The MR is merged with `--when-pipeline-succeeds`, because the project sets
+`only_allow_merge_if_pipeline_succeeds` and an immediate merge is refused with
+a bare `405`. The script then waits **up to 20 minutes** for the bump to reach
+`main`, printing a heartbeat each minute. That wait is not optional: the build
+targets the default branch, so triggering it early builds the previous
+version's spec and reports success.
+
 **Failure looks like:** `<arch> tarball for v<ver> not published yet`, or an MR
 that 403s — the latter is almost always an exported `GITLAB_TOKEN` for another
-account overriding the `glab` login.
+account overriding the `glab` login. If it stops with `the bump has not reached
+main after 20 minutes`, the pipeline is slow or red; re-run the script once the
+MR has landed.
 
 ---
 
