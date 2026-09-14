@@ -102,6 +102,40 @@ check_nested() {
 
 check_app() { check_one "$1" "app"; check_nested "$1"; }
 
+# A .zip is NOT a signable container — codesign does not sign zip files, so
+# asking one to satisfy a code requirement is asking a meaningless question and
+# getting a meaningless FAIL. What matters is the .app inside it, and whether
+# the notarization ticket was stapled to that app BEFORE it was zipped.
+check_zip() {
+  local zip="$1" tmp app
+  tmp=$(mktemp -d)
+  if ! ditto -x -k "$zip" "$tmp" >/dev/null 2>&1; then
+    bad "zip: could not be extracted"
+    rm -rf "$tmp"
+    return 1
+  fi
+  app=$(find "$tmp" -maxdepth 1 -name "*.app" | head -1)
+  if [ -z "$app" ]; then
+    bad "zip: contains no .app"
+    rm -rf "$tmp"
+    return 1
+  fi
+  check_app "$app"
+  # Stapled to the APP, since a zip cannot carry a ticket itself. Without this
+  # an in-place update would need Apple's servers at the moment it swaps.
+  if xcrun stapler validate "$app" >/dev/null 2>&1; then
+    ok "zip: the .app inside carries a stapled ticket"
+  else
+    bad "zip: the .app inside has NO stapled ticket"
+  fi
+  if spctl -a -t exec "$app" >/dev/null 2>&1; then
+    ok "zip: Gatekeeper accepts the .app inside"
+  else
+    bad "zip: Gatekeeper REFUSES the .app inside"
+  fi
+  rm -rf "$tmp"
+}
+
 check_dmg() {
   local dmg="$1" mnt app
   check_one "$dmg" "dmg" no
@@ -144,6 +178,7 @@ for a in "$@"; do
   if [ ! -e "$a" ]; then bad "does not exist"; continue; fi
   case "$a" in
     *.dmg) check_dmg "$a" ;;
+    *.zip) check_zip "$a" ;;
     *.app) check_app "$a" ;;
     *)     check_one "$a" "$(basename "$a")" ;;
   esac
