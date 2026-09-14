@@ -66,6 +66,14 @@ classify() {
     aria.fm-*.AppImage)           echo "linux amd64 appimage true" ;;
     aria-fm-*-linux-x86_64.tar.gz)  echo "linux amd64 tarball false" ;;
     aria-fm-*-linux-aarch64.tar.gz) echo "linux arm64 tarball false" ;;
+    # The zip of the .app is what an in-place macOS update applies
+    # (aria.fm-qcdr): a dmg is read-only and mounting one to copy out of it is
+    # not an atomic replace, so the dmg stays applyable=false and is the
+    # download-and-drag artifact. ORDER MATTERS here too — the zip patterns
+    # must precede nothing else, but keep them beside the dmgs so the pair is
+    # obvious to whoever edits this next.
+    aria-fm-*-mac-arm64.zip)      echo "darwin arm64 zip true" ;;
+    aria-fm-*-mac-universal.zip)  echo "darwin universal zip true" ;;
     aria-fm-*-mac-arm64.dmg)      echo "darwin arm64 dmg false" ;;
     aria-fm-*-mac-universal.dmg)  echo "darwin universal dmg false" ;;
     *) return 1 ;;
@@ -91,6 +99,8 @@ if [ "$SELFTEST" -eq 1 ]; then
   expect "aria-fm-v9.9.9-linux-aarch64.tar.gz" "linux arm64 tarball false"
   expect "aria-fm-v9.9.9-mac-arm64.dmg"        "darwin arm64 dmg false"
   expect "aria-fm-v9.9.9-mac-universal.dmg"    "darwin universal dmg false"
+  expect "aria-fm-v9.9.9-mac-arm64.zip"        "darwin arm64 zip true"
+  expect "aria-fm-v9.9.9-mac-universal.zip"    "darwin universal zip true"
   # Anything the table does not know must be refused, not guessed at.
   expect "aria.fm-9.9.9.flatpak"               "UNCLASSIFIED"
   expect "aria-fm-v9.9.9-freebsd-amd64.tar.gz" "UNCLASSIFIED"

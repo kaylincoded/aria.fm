@@ -63,7 +63,13 @@ func installKind() string {
 	case "windows":
 		return "installer"
 	case "darwin":
-		return "dmg"
+		// NOT "dmg". The install came from one, but a disk image cannot be
+		// applied in place — it is read-only, and mounting one to copy out of
+		// it is not an atomic replace. macOS updates arrive as a zip of the
+		// .app (aria.fm-qcdr). A release that publishes only dmgs therefore
+		// reports no applyable asset here, which is the honest answer rather
+		// than a silent no-op.
+		return "zip"
 	}
 	if isAppImageInstall() {
 		return "appimage"
