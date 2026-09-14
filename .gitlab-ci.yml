@@ -329,6 +329,14 @@ release:
     - WIN="aria-fm-setup-${CI_COMMIT_TAG}.exe"
     - ARM_DMG="aria-fm-${CI_COMMIT_TAG}-mac-arm64.dmg"
     - UNI_DMG="aria-fm-${CI_COMMIT_TAG}-mac-universal.dmg"
+    # The zips are what a macOS IN-PLACE UPDATE applies (aria.fm-qcdr): a dmg
+    # is read-only, so it can only ever be download-and-drag. Their links
+    # matter as much as the dmgs', because the signed manifest addresses
+    # artifacts by their /-/releases/<tag>/downloads/<name> URL, which
+    # resolves through a release link. No link, and the manifest advertises
+    # a 404 to every Mac.
+    - ARM_ZIP="aria-fm-${CI_COMMIT_TAG}-mac-arm64.zip"
+    - UNI_ZIP="aria-fm-${CI_COMMIT_TAG}-mac-universal.zip"
     # filepath gives each link a /-/releases/<tag>/downloads/<name> permanent
     # URL — the shape the self-updater's validateAssetURL accepts (it pins the
     # /cmdly/aria.fm/ path prefix and rejects the raw api/v4 registry URL).
@@ -372,7 +380,11 @@ release:
         --assets-link "{\"name\":\"${ARM_DMG}\",\"url\":\"${PKG}/${ARM_DMG}\",\"filepath\":\"/${ARM_DMG}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"${UNI_DMG}\",\"url\":\"${PKG}/${UNI_DMG}\",\"filepath\":\"/${UNI_DMG}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"macOS arm64 dmg (latest alias)\",\"url\":\"${DIRECT}/${ARM_DMG}\",\"filepath\":\"/aria-fm-mac-arm64.dmg\",\"link_type\":\"other\"}" \
-        --assets-link "{\"name\":\"macOS universal dmg (latest alias)\",\"url\":\"${DIRECT}/${UNI_DMG}\",\"filepath\":\"/aria-fm-mac-universal.dmg\",\"link_type\":\"other\"}"
+        --assets-link "{\"name\":\"macOS universal dmg (latest alias)\",\"url\":\"${DIRECT}/${UNI_DMG}\",\"filepath\":\"/aria-fm-mac-universal.dmg\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"${ARM_ZIP}\",\"url\":\"${PKG}/${ARM_ZIP}\",\"filepath\":\"/${ARM_ZIP}\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"${UNI_ZIP}\",\"url\":\"${PKG}/${UNI_ZIP}\",\"filepath\":\"/${UNI_ZIP}\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"macOS arm64 zip (latest alias)\",\"url\":\"${DIRECT}/${ARM_ZIP}\",\"filepath\":\"/aria-fm-mac-arm64.zip\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"macOS universal zip (latest alias)\",\"url\":\"${DIRECT}/${UNI_ZIP}\",\"filepath\":\"/aria-fm-mac-universal.zip\",\"link_type\":\"other\"}"
 
 # After the release exists, rebuild the website: its pages job re-reads the
 # latest release tag from the API and stamps the new version into the HTML.
