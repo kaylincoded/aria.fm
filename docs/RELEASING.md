@@ -552,3 +552,30 @@ A signed artifact reports the full chain — `Developer ID Application` →
 `TeamIdentifier=JUY86U46YQ`, `flags=0x10000(runtime)` and a secure `Timestamp`.
 The hardened runtime and the timestamp are both required for notarization; an
 artifact missing either will sign fine and fail notarization later.
+
+### The macOS artifact gate
+
+`scripts/verify-mac-signature.sh <artifact…>` refuses anything that is not
+genuinely signed and notarized. Run it on the Mac against the dmgs before they
+are published; it exits non-zero and names which assertion failed.
+
+It checks four things, because the obvious checks do not:
+
+1. the **Developer ID anchor**, by requirement — not "valid on disk"
+2. the **hardened runtime** (code only; a dmg is a container and carries no
+   such flag — demanding one there refuses a perfectly good image)
+3. a **secure timestamp**
+4. **every nested mach-o, individually** — the one that matters
+
+Red/green, measured 2026-09-13:
+
+| artifact | `codesign --verify --deep --strict` | this gate |
+|---|---|---|
+| shipped v0.7.4 dmg (ad-hoc) | — | **1**, 5 failures |
+| signed app, one nested binary re-signed ad-hoc | **0 — accepted** | **1**, names `Contents/Resources/aria-server` |
+| bare ad-hoc binary | 0 — accepted | **1** |
+| notarized + stapled dmg | 0 | **0** |
+
+Row two is the reason this exists. `--deep` does not reach a plain executable in
+`Contents/Resources`, aria.fm ships the Go sidecar exactly there, and Apple
+rejected that submission while the standard verify called it fine.
