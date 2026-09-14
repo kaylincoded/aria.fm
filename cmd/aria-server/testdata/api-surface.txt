@@ -72,6 +72,7 @@ SetAutoCheckUpdates
 SetAutoplay
 SetEQ
 SetHotkeyHints
+SetNormalisation
 SetRepeat
 SetShuffle
 SetVolume

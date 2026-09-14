@@ -57,8 +57,21 @@ type Settings struct {
 //     aria.fm did before this was configurable — so settings.json files
 //     predating the field need no migration and nobody's playback changes
 //     under them on upgrade (aria.fm-bq4w).
+//
+//   - Normalisation: how playback loudness is normalised. "off" leaves the
+//     stream at unity, "auto" uses album gain in an album context and track
+//     gain otherwise, "album" and "track" pin one of the two. Empty means
+//     off, which is what every build through librespot-ffi 0.1.6 did — so,
+//     as with Autoplay, an existing settings.json needs no migration and
+//     nothing anyone hears changes on upgrade (aria.fm-ny3l).
+//
+//     Off is the default rather than "auto" despite "auto" being what the
+//     Spotify clients do: the pin bump that made this possible is an ABI
+//     break, and changing what everyone hears in the same release as an ABI
+//     break makes any resulting report impossible to attribute.
 type PlaybackSettings struct {
-	Autoplay string `json:"autoplay"`
+	Autoplay      string `json:"autoplay"`
+	Normalisation string `json:"normalisation"`
 }
 
 // UISettings holds interface preferences.

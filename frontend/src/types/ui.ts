@@ -134,10 +134,17 @@ export interface Settings {
 //   autoplay: "off" stops when the album, playlist or queue ends; "on" keeps
 //     playing similar tracks; absent follows the Spotify account's own
 //     setting, which is what aria.fm did before this was configurable.
+//   normalisation: loudness normalisation. "off" (or absent) leaves the stream
+//     at unity, which is what every build through librespot-ffi 0.1.6 did;
+//     "auto" uses album gain in an album context and track gain otherwise;
+//     "album" and "track" pin one of the two (aria.fm-ny3l).
 export type AutoplayMode = "" | "off" | "on";
+
+export type NormalisationMode = "" | "off" | "auto" | "album" | "track";
 
 export interface PlaybackSettings {
   autoplay?: AutoplayMode;
+  normalisation?: NormalisationMode;
 }
 
 // EQSettings mirrors internal/settings.EQSettings (aria.fm-q47y).

@@ -383,6 +383,34 @@ func (a *App) autoplayPreference() string {
 	return a.settings.Get().Playback.Autoplay
 }
 
+// normalisationPreference reads the loudness-normalisation setting and maps it
+// to what the FFI start call takes. Nil-guarded like every other settings read
+// here: a nil store is a supported state (cmd/aria-server logs "preferences
+// will not persist" and carries on).
+//
+// Unset maps to off, the behaviour of every build through librespot-ffi 0.1.6.
+// An unrecognised value maps to off as well rather than to "auto": a settings
+// file written by a newer build should not silently change what this one
+// sounds like.
+func (a *App) normalisationPreference() librespot.Normalisation {
+	mode := librespot.NormalisationOff
+	if a.settings != nil {
+		switch a.settings.Get().Playback.Normalisation {
+		case "auto":
+			mode = librespot.NormalisationAuto
+		case "album":
+			mode = librespot.NormalisationAlbum
+		case "track":
+			mode = librespot.NormalisationTrack
+		}
+	}
+	return librespot.Normalisation{
+		Mode:          mode,
+		PregainDB:     librespot.NormalisationPregainDefault,
+		ThresholdDBFS: librespot.NormalisationThresholdDefault,
+	}
+}
+
 func (a *App) audioCacheLimit() uint64 {
 	if a.settings == nil {
 		return settings.DefaultAudioLimitBytes
@@ -781,6 +809,32 @@ func (a *App) SetAutoplay(mode string) error {
 	return nil
 }
 
+// SetNormalisation sets loudness normalisation — "" or "off" to leave the
+// stream at unity, "auto", "album" or "track" (Preferences ▸ Playback,
+// aria.fm-ny3l).
+//
+// Like autoplay, librespot fixes this into the player at session-build time,
+// so it restarts the session to apply and resumes where playback was. Unlike
+// autoplay there is no apply-now path at all: the value travels only as an
+// argument to the FFI start call, so the restart IS the mechanism.
+//
+// Requires librespot-ffi >= 0.1.7. Against an older cdylib the argument does
+// not exist; the pin is what guarantees it, not a runtime probe.
+func (a *App) SetNormalisation(mode string) error {
+	switch mode {
+	case "", "off", "auto", "album", "track":
+	default:
+		return fmt.Errorf("app: invalid normalisation mode %q", mode)
+	}
+	if err := a.settings.Update(func(s *settings.Settings) {
+		s.Playback.Normalisation = mode
+	}); err != nil {
+		return err
+	}
+	a.requestSessionRestart(false)
+	return nil
+}
+
 // applyAutoplay hands the preference to librespot. Called before a session
 // starts (the value is read when the Session is built) and again on change,
 // where it lands for the restart that follows.
@@ -1025,7 +1079,8 @@ func (a *App) startSessionAsync() {
 	// reconnect lifecycle from a test (aria.fm-ymmw).
 	a.applyAutoplay(a.autoplayPreference())
 
-	if err := a.librespot.StartWithToken(connectDeviceName(), token, a.cacheRoot, a.audioCacheLimit()); err != nil {
+	if err := a.librespot.StartWithToken(connectDeviceName(), token, a.cacheRoot,
+		a.audioCacheLimit(), a.normalisationPreference()); err != nil {
 		log.Printf("aria: startSession: %v", err)
 		if errors.Is(err, librespot.ErrAlreadyRunning) {
 			// A session is already live (e.g. SignIn called again while

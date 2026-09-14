@@ -85,7 +85,7 @@ func main() {
 
 	// Smoke binary doesn't exercise caching — pass "" to run uncached.
 	// Cap is irrelevant when cacheDir is empty.
-	if err := s.StartWithToken("Aria-dev", token, "", 0); err != nil {
+	if err := s.StartWithToken("Aria-dev", token, "", 0, librespot.Normalisation{}); err != nil {
 		log.Fatalf("StartWithToken: %v", err)
 	}
 

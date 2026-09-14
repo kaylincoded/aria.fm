@@ -18,9 +18,11 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"strings"
 
@@ -68,6 +70,39 @@ func main() {
 		}
 		fmt.Printf("version matches pin (%s).\n", want)
 	}
+
+	// Step 5: argument marshalling. Resolving lrs_start_with_token proves the
+	// symbol exists, NOT that its arguments arrive intact — and 0.1.7 added
+	// the first non-integer arguments in this surface (two f64). A wrong
+	// calling convention would show up as a wrong value, not as a missing
+	// symbol, so nothing above would see it.
+	//
+	// This is checkable offline because librespot-ffi validates arguments
+	// BEFORE the init gate: with lrs_init deliberately not called, a bad
+	// argument answers INVALID_ARG and a good one answers NOT_INITIALIZED.
+	// Two different codes from the same un-initialised state is what makes it
+	// a real check rather than a smoke that always sees the same answer.
+	//
+	// NaN is the probe because it is a specific bit pattern that the Rust side
+	// tests for (`pregain_db.is_finite()`). If the f64 did not cross properly
+	// the value would land as something finite — almost certainly 0.0 — sail
+	// past validation, and report NOT_INITIALIZED instead.
+	if err := s.StartWithToken("aria-ffi-smoke", "not-a-token", "", 0, librespot.Normalisation{
+		Mode:      librespot.NormalisationAuto,
+		PregainDB: math.NaN(),
+	}); !errors.Is(err, librespot.ErrInvalidArgument) {
+		log.Fatalf("argument marshalling: NaN pregain returned %v, want %v — "+
+			"the f64 arguments are not reaching the cdylib intact",
+			err, librespot.ErrInvalidArgument)
+	}
+	if err := s.StartWithToken("aria-ffi-smoke", "not-a-token", "", 0, librespot.Normalisation{
+		Mode: librespot.NormalisationAuto,
+	}); !errors.Is(err, librespot.ErrNotInitialized) {
+		log.Fatalf("argument marshalling: a valid call returned %v, want %v — "+
+			"if this is INVALID_ARG the check above proves nothing, since every "+
+			"call would answer that way", err, librespot.ErrNotInitialized)
+	}
+	fmt.Println("argument marshalling: f64 normalisation arguments cross intact.")
 
 	if *play {
 		// The loading-side API makes session start a few lines

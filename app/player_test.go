@@ -36,11 +36,18 @@ type fakePlayer struct {
 	startErr   error
 	startCalls int
 	stopCalls  int
+	// lastNorm is what the last StartWithToken was handed. Recorded rather
+	// than ignored because the normalisation preference reaches librespot
+	// ONLY through this argument — a plumbing bug between the settings file
+	// and here is silent otherwise, and sounds like nothing at all
+	// (aria.fm-ny3l).
+	lastNorm librespot.Normalisation
 }
 
 func (f *fakePlayer) Init() error { return nil }
-func (f *fakePlayer) StartWithToken(string, string, string, uint64) error {
+func (f *fakePlayer) StartWithToken(_, _, _ string, _ uint64, norm librespot.Normalisation) error {
 	f.startCalls++
+	f.lastNorm = norm
 	return f.startErr
 }
 func (f *fakePlayer) Stop() error { f.stopCalls++; return nil }
