@@ -103,14 +103,29 @@ done
 echo "registry: ${#ARTIFACTS[@]} artifact(s), ${#SIGS[@]} signature(s)"
 echo
 
+# --list is the cheap mode: it asks only whether a .minisig was published, and
+# never downloads or verifies anything. IT STILL HAS TO FAIL. It exited 0 while
+# printing UNSIGNED four times for v0.7.2, which makes it a check that cannot
+# discriminate — wire it into a gate and the gate is decorative. The exit code
+# is the part a caller reads.
+#
+# Passing --list is still not a substitute for the full sweep: a published
+# .minisig that does not verify against the shipped key looks "signed" here.
 if [ "$MODE" = "--list" ]; then
+  unsigned=0
   for f in "${ARTIFACTS[@]}"; do
     if printf '%s\n' "${SIGS[@]}" | grep -qxF "${f}.minisig"; then
       printf '  signed    %s\n' "$f"
     else
       printf '  UNSIGNED  %s\n' "$f"
+      unsigned=$((unsigned + 1))
     fi
   done
+  if [ "$unsigned" -gt 0 ]; then
+    echo
+    echo "${unsigned} artifact(s) have no published signature." >&2
+    exit 1
+  fi
   exit 0
 fi
 
