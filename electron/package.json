@@ -26,6 +26,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "server-identity.js",
       "shell-guard.js",
       "sidecar-log.js",
       "sidecar-reclaim.js",
