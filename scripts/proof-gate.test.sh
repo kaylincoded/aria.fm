@@ -67,6 +67,11 @@ check 0 "force WITH WAIVED:"               'bd close aria.fm-abc1 --force -r "WA
 check 0 "reason prose containing -f"       'bd close aria.fm-abc1 -r "Proof: ran sudo visudo -c -f /etc/sudoers.d/aria-netcut, parsed ok"'
 check 0 "reason prose containing --force"  'bd close aria.fm-abc1 -r "Proof: documented that --force overrides a gate"'
 check 0 "reason prose in single quotes"    "bd close aria.fm-abc1 -r 'Proof: ran install -m 0440 -f and it worked'"
+# A MULTI-LINE reason whose prose mentions --force. sed is line-based, so the
+# quote-stripping missed strings spanning lines and every such reason was
+# refused as a forced close. Multi-line reasons are the normal shape here.
+check 0 "multi-line reason mentioning --force" \
+  "$(printf 'bd close aria.fm-abc1 -r "Proof: ran the suite.\n\nRe-cutting a tag needs git fetch --tags --force on every\nbuild machine, which is now in the runbook."')"
 check 0 "reads are untouched"              'bd show aria.fm-abc1'
 check 0 "list is untouched"                'bd list --status open'
 check 0 "ready is untouched"               'bd ready'

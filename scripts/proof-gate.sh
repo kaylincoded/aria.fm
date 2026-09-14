@@ -138,7 +138,13 @@ if printf '%s' "$scan" | grep -qE '(^|[;&|(])[[:space:]]*bd[[:space:]]+close\b';
   # a forced close, and stripping everything after --reason would have waved
   # it through. What is inside quotes is the author's words; what is outside
   # is an argument to bd.
-  flags=$(printf '%s' "$scan" | sed -E 's/"[^"]*"/""/g; s/'"'"'[^'"'"']*'"'"'/'"'"''"'"'/g')
+  # Newlines are folded first, because sed is LINE-based: a quoted string
+  # spanning several lines is invisible to it, so every line of a multi-line
+  # close reason was scanned as if unquoted. A reason mentioning
+  # `git fetch --tags --force` was refused as a forced close, found while
+  # closing aria.fm-yo64. Multi-line reasons are the normal shape here, so
+  # this was the common case rather than the edge one.
+  flags=$(printf '%s' "$scan" | tr '\n' '\001' | sed -E 's/"[^"]*"/""/g; s/'"'"'[^'"'"']*'"'"'/'"'"''"'"'/g' | tr '\001' '\n')
   if printf '%s' "$flags" | grep -qE '(^|[[:space:]])(-f|--force)([[:space:]]|$)'; then
     if ! printf '%s' "$scan" | grep -q 'WAIVED:'; then
       deny "Blocked: 'bd close --force' overrides an unsatisfied gate.
