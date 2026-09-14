@@ -173,9 +173,20 @@ check_dmg() {
 
 [ "$#" -gt 0 ] || { sed -n '2,12p' "$0"; exit 2; }
 
+checked=0
 for a in "$@"; do
+  # An unexpanded glob arrives as its own literal text. Saying "does not exist"
+  # about `dist/electron/*v0.7.5*.dmg` describes the wrong problem: nothing is
+  # missing, nothing MATCHED. Hit while verifying a build whose dmgs carried a
+  # different version string from its zips.
+  case "$a" in
+    *'*'*)
+      bad "no artifact matched $a — either the build did not produce it, or the version string differs"
+      continue ;;
+  esac
   printf '%s\n' "$a"
   if [ ! -e "$a" ]; then bad "does not exist"; continue; fi
+  checked=$((checked + 1))
   case "$a" in
     *.dmg) check_dmg "$a" ;;
     *.zip) check_zip "$a" ;;
@@ -185,8 +196,15 @@ for a in "$@"; do
   echo
 done
 
+# Nothing verified is not success. A glob that matched nothing, or an empty
+# argument list, would otherwise exit 0 and read as a pass.
+if [ "$checked" -eq 0 ]; then
+  echo "REFUSED — no artifacts were verified at all." >&2
+  exit 1
+fi
+
 if [ "$fail" -eq 0 ]; then
-  echo "all artifacts are signed with the Developer ID anchor and notarized."
+  echo "all $checked artifact(s) are signed with the Developer ID anchor and notarized."
 else
   echo "REFUSED — see the FAIL lines above. Do not publish this." >&2
 fi
