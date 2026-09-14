@@ -349,7 +349,19 @@ func updateTarget() (string, error) {
 
 // semver is a parsed major.minor.patch triple. Pre-release/build
 // suffixes are ignored (only the leading integer of each field is read).
-type semver struct{ major, minor, patch int }
+// semver carries the pre-release suffix as well as the triple, because
+// dropping it makes a release candidate indistinguishable from the release
+// (aria.fm-8l18). parseSemver used to return {0,7,5} for "v0.7.5-rc1" —
+// leadingInt stops at the digits and the suffix simply vanished — so cutting
+// an rc tag would have offered it to every stable install as an ordinary
+// update.
+type semver struct {
+	major, minor, patch int
+	pre                 string // "" for a release; "rc1", "dev", …
+}
+
+// isPre reports whether this is a pre-release rather than a final version.
+func (v semver) isPre() bool { return v.pre != "" }
 
 func parseSemver(s string) semver {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "v")
@@ -363,8 +375,24 @@ func parseSemver(s string) semver {
 	}
 	if len(parts) > 2 {
 		v.patch = leadingInt(parts[2])
+		// Everything after the digits of the patch: "-rc1", "-dev",
+		// "+build.5". Kept verbatim rather than parsed — nothing here needs
+		// to order two pre-releases against each other, only to know that
+		// one IS a pre-release.
+		if rest := parts[2][digitsLen(parts[2]):]; rest != "" {
+			v.pre = strings.TrimLeft(rest, "-+")
+		}
 	}
 	return v
+}
+
+// digitsLen is the length of the leading run of digits.
+func digitsLen(s string) int {
+	n := 0
+	for n < len(s) && s[n] >= '0' && s[n] <= '9' {
+		n++
+	}
+	return n
 }
 
 // leadingInt parses the leading run of digits ("0-dev" → 0, "3" → 3).
@@ -380,12 +408,31 @@ func leadingInt(s string) int {
 	return n
 }
 
+// semverGreater reports whether a is a version b should update TO.
+//
+// This is a release POLICY, not a total ordering, and the difference matters:
+// by strict semver 0.7.5-rc1 does sort after 0.7.4, so a naive comparison
+// offers every release candidate to every stable install. A stable install is
+// only ever offered a stable release.
+//
+// A pre-release install — "0.0.0-dev", or someone running 0.7.5-rc1 — is
+// offered anything newer, including further pre-releases. That is what makes
+// an rc testable by the people who opted into it without leaking to everyone
+// else.
 func semverGreater(a, b semver) bool {
+	if a.isPre() && !b.isPre() {
+		return false
+	}
 	if a.major != b.major {
 		return a.major > b.major
 	}
 	if a.minor != b.minor {
 		return a.minor > b.minor
 	}
-	return a.patch > b.patch
+	if a.patch != b.patch {
+		return a.patch > b.patch
+	}
+	// Same triple: a pre-release is NOT an update to the final release of the
+	// same version, and the final release IS an update to its own rc.
+	return b.isPre() && !a.isPre()
 }
