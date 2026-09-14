@@ -6,7 +6,6 @@ import (
 	"archive/zip"
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,7 +36,13 @@ import (
 // developerIDRequirement is the anchor the downloaded bundle must satisfy.
 // Built from the same team identifier the running binary was signed with, so
 // an update can only ever replace this app with one signed by the same team.
-const developerIDRequirement = `anchor apple generic and certificate leaf[subject.OU] = "JUY86U46YQ"`
+// THE LEADING "=" IS LOAD-BEARING. `codesign -R` treats its argument as a FILE
+// PATH unless the string starts with "=", so without it every check failed
+// with "No such file or directory / invalid requirement specification" — and
+// since that is an error, a bundle that was perfectly well signed was rejected
+// as unsigned. Shipped in v0.7.5 and caught by the first real macOS update
+// run: the update refused to apply, which is at least the safe direction.
+const developerIDRequirement = `=anchor apple generic and certificate leaf[subject.OU] = "JUY86U46YQ"`
 
 // appBundleFor walks up from a path inside a .app to the bundle root.
 // Returns ok=false when the path is not inside a bundle at all, which is the
@@ -87,66 +92,51 @@ func verifyBundleSignature(ctx context.Context, bundle string) error {
 	return nil
 }
 
-// unzipBundle extracts a zip into dest and returns the single .app inside it.
-func unzipBundle(src, dest string) (string, error) {
+// validateZipEntries refuses an archive whose entries would write outside dest,
+// BEFORE anything is extracted. Kept as its own pass because extraction itself
+// is delegated to ditto (see unzipBundle), which gives no per-entry hook.
+//
+// The bytes are minisign-verified by the time this runs, so this guards against
+// our own build producing something wrong rather than against a forged archive
+// — it costs nothing and the failure would otherwise be silent.
+func validateZipEntries(src, dest string) error {
 	zr, err := zip.OpenReader(src)
 	if err != nil {
-		return "", fmt.Errorf("updater: open update zip: %w", err)
+		return fmt.Errorf("updater: open update zip: %w", err)
 	}
 	defer zr.Close()
 
 	for _, f := range zr.File {
-		// Reject traversal rather than sanitising it: a release zip has no
-		// business containing "..", so one that does is not a release zip.
+		// A release zip has no business containing "..", so one that does is
+		// not a release zip.
 		if strings.Contains(f.Name, "..") {
-			return "", fmt.Errorf("updater: refusing zip entry %q", f.Name)
+			return fmt.Errorf("updater: refusing zip entry %q", f.Name)
 		}
 		target := filepath.Join(dest, f.Name) // #nosec G305 — guarded above
 		if !strings.HasPrefix(target, filepath.Clean(dest)+string(os.PathSeparator)) {
-			return "", fmt.Errorf("updater: zip entry escapes the destination: %q", f.Name)
+			return fmt.Errorf("updater: zip entry escapes the destination: %q", f.Name)
 		}
-		info := f.FileInfo()
-		if info.IsDir() {
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return "", err
-			}
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return "", err
-		}
-		// Symlinks are how a .framework points Versions/Current at Versions/A;
-		// copying them as regular files produces a bundle that will not load.
-		if info.Mode()&os.ModeSymlink != 0 {
-			rc, err := f.Open()
-			if err != nil {
-				return "", err
-			}
-			dst, err := io.ReadAll(rc)
-			rc.Close()
-			if err != nil {
-				return "", err
-			}
-			if err := os.Symlink(string(dst), target); err != nil {
-				return "", err
-			}
-			continue
-		}
-		rc, err := f.Open()
-		if err != nil {
-			return "", err
-		}
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, info.Mode().Perm())
-		if err != nil {
-			rc.Close()
-			return "", err
-		}
-		_, err = io.Copy(out, rc) // #nosec G110 — bytes already minisign-verified
-		rc.Close()
-		out.Close()
-		if err != nil {
-			return "", err
-		}
+	}
+	return nil
+}
+
+// unzipBundle extracts a zip into dest and returns the single .app inside it.
+//
+// EXTRACTION GOES THROUGH ditto, NOT archive/zip. A signed .app seals more than
+// its file contents: extended attributes and resource forks are covered by the
+// signature, and Go's archive/zip restores none of them. A bundle unpacked with
+// it looks complete and fails verification with "a sealed resource is missing
+// or invalid" — which is exactly what the first real macOS update run produced.
+// ditto is the platform's own tool for this and is what created the archive on
+// the release side, so the round trip is symmetric.
+func unzipBundle(src, dest string) (string, error) {
+	if err := validateZipEntries(src, dest); err != nil {
+		return "", err
+	}
+	cmd := exec.Command("/usr/bin/ditto", "-x", "-k", src, dest)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("updater: extract update zip: %w: %s",
+			err, strings.TrimSpace(string(out)))
 	}
 
 	entries, err := os.ReadDir(dest)

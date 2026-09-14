@@ -5,6 +5,7 @@ package updater
 import (
 	"archive/zip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -243,6 +244,48 @@ func TestUnzipBundleRefusesAZipWithNoApp(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "no .app") {
 		t.Errorf("error does not say what was wrong: %v", err)
+	}
+}
+
+// The signature check must ACCEPT a bundle signed by this team. This is the
+// green case, and its absence is why a shipped bug survived: the requirement
+// string was missing its leading "=", so codesign read it as a file path and
+// errored on every bundle — signed or not. The refuse-an-unsigned-bundle test
+// below passed throughout, for the wrong reason.
+//
+// Needs a real signed bundle, so it is skipped where there is none rather than
+// asserted against a fixture that cannot answer the question.
+func TestVerifyBundleSignatureAcceptsAProperlySignedBundle(t *testing.T) {
+	// Candidates are searched for one that CLAIMS our team, rather than
+	// assuming any aria.fm.app on the machine is one of ours. The first
+	// version of this test took /Applications/aria.fm.app — which on this
+	// machine was an ad-hoc-signed 0.7.4 — and failed for the correct reason
+	// about the wrong bundle, which is its own kind of false signal.
+	candidates := []string{
+		os.ExpandEnv("$HOME/Projects/aria.fm/dist/electron/mac-arm64/aria.fm.app"),
+		os.ExpandEnv("$HOME/Projects/aria.fm/dist/electron/mac-universal/aria.fm.app"),
+		os.ExpandEnv("$HOME/aria-signing/dmgtest/work/aria.fm.app"),
+		"/Applications/aria.fm.app",
+	}
+	var app string
+	for _, c := range candidates {
+		if _, err := os.Stat(c); err != nil {
+			continue
+		}
+		out, _ := exec.Command("/usr/bin/codesign", "-dv", "--verbose=2", c).CombinedOutput()
+		if strings.Contains(string(out), "TeamIdentifier=JUY86U46YQ") {
+			app = c
+			break
+		}
+	}
+	if app == "" {
+		t.Skip("no bundle signed by this team on this machine to verify against")
+	}
+	t.Logf("verifying against %s", app)
+	if err := verifyBundleSignature(t.Context(), app); err != nil {
+		t.Fatalf("a bundle signed by this team was refused: %v\n"+
+			"if the error mentions 'invalid requirement specification', the "+
+			"requirement string is malformed — codesign -R needs a leading '='", err)
 	}
 }
 
