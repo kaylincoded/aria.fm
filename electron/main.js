@@ -795,6 +795,28 @@ function resolveWindow(event) {
   return BrowserWindow.fromWebContents(event.sender) || mainWindow;
 }
 
+// Restart into a just-applied update (aria.fm-qcdr).
+//
+// macOS updates replace the whole .app bundle while the app is running, so the
+// process is executing from an inode that no longer has a name. Nothing about
+// the running instance picks up the new version — only a restart does, and
+// leaving that to the user means an update that silently is not in effect.
+//
+// app.relaunch() spawns from process.execPath, which is the SAME path inside
+// the bundle and now resolves to the new binary. The sidecar is not carried
+// over: quitting runs stopServer(), and the fresh instance spawns the new
+// sidecar from the new bundle.
+ipcMain.handle('app:restart', () => {
+  console.log('[aria-shell] Restarting to finish an update.');
+  // Let the reply reach the renderer before the process goes away, or the
+  // caller sees a dropped IPC rather than a restart.
+  setTimeout(() => {
+    app.relaunch();
+    app.quit();
+  }, 250);
+  return true;
+});
+
 ipcMain.handle('win:minimize', (event) => {
   resolveWindow(event)?.minimize();
 });

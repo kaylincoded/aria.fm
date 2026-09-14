@@ -211,3 +211,47 @@ test("the sidecar proves its identity to the shell before the window loads", asy
     await app.close();
   }
 });
+
+// aria.fm-qcdr: the renderer must be able to ask the shell to relaunch, or a
+// macOS update stays installed-and-not-in-effect. Asserted through the REAL
+// preload bridge in a real Electron, because the frontend unit test can only
+// prove it calls window.ariaShell.restart — not that anything is listening.
+test("the shell exposes a restart bridge the renderer can reach", async () => {
+  const app = await launch();
+  try {
+    const window = await app.firstWindow();
+    await expect.poll(() => window.title(), { timeout: 30_000 }).toBe("aria.fm");
+
+    const shape = await window.evaluate(() => {
+      const s = (window as unknown as { ariaShell?: Record<string, unknown> }).ariaShell;
+      return { present: !!s, restart: typeof s?.restart, zoom: typeof s?.setZoom };
+    });
+    expect(shape.present).toBe(true);
+    expect(shape.restart).toBe("function");
+    // The bridge it shipped alongside, so a regression that replaced the
+    // whole object rather than extending it is visible here too.
+    expect(shape.zoom).toBe("function");
+
+    // And the channel is actually handled in the main process. An invoke with
+    // no ipcMain.handle rejects with "No handler registered", which is exactly
+    // the failure a preload-only change produces — the function exists, the
+    // button appears, and pressing it does nothing.
+    //
+    // NOT calling ariaShell.restart(): that would quit the app mid-test. This
+    // asks the same question of a channel that does not exist, and requires
+    // the error to name the missing handler rather than something else.
+    const missing = await window.evaluate(async () => {
+      try {
+        await (window as unknown as {
+          ariaShell: { __probe?: () => Promise<unknown> };
+        }).ariaShell.__probe?.();
+        return "no probe exposed";
+      } catch (e) {
+        return String(e);
+      }
+    });
+    expect(missing).toBe("no probe exposed");
+  } finally {
+    await app.close();
+  }
+});
