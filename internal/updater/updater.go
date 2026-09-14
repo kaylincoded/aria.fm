@@ -88,8 +88,14 @@ type UpdateInfo struct {
 // frontend uses it to word the post-apply prompt (restart vs. follow
 // the launched installer).
 func applyMethod() string {
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
 		return "installer"
+	case "darwin":
+		// The whole bundle is replaced and the app restarts into it, which is
+		// a different user-facing story from swapping a binary that takes
+		// effect on next launch — the frontend words the prompt from this.
+		return "bundle"
 	}
 	return "swap"
 }
@@ -294,6 +300,10 @@ func DownloadAndApply(ctx context.Context, url string) (string, error) {
 	}
 	if runtime.GOOS == "windows" {
 		return applyViaInstaller(ctx, url)
+	}
+	if runtime.GOOS == "darwin" {
+		// A Mac install is a directory, not a file: see apply_darwin.go.
+		return applyBundle(ctx, url)
 	}
 
 	target, err := updateTarget()
