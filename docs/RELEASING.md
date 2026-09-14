@@ -491,6 +491,36 @@ invariants), `docs/releases/README.md` (notes format),
 `docs/verification/README.md` (where proof goes), `internal/updater/manifest.go`
 (what the updater does with the manifest).
 
+## Building the mac artifacts
+
+```
+ssh -p 2222 macbook.local
+scripts/package-electron.sh <VERSION> mac      # VERSION FIRST, then platform
+```
+
+**The argument order is `[VERSION] [PLATFORM]`, and getting it wrong fails
+quietly-ish.** `scripts/package-electron.sh mac` does not build for mac: it
+builds for **linux** with the version string `"mac"`, because VERSION is `$1`
+and PLATFORM defaults to linux. On a Mac that gets as far as fetching the
+*linux* cdylib before the Go build refuses to overwrite `build/bin/aria-server`.
+Pass the version explicitly:
+
+```
+scripts/package-electron.sh "$(git describe --tags --always)" mac
+```
+
+The run must stay **attached to the ssh session**: the toolchain lives in a nix
+profile and `~/.bun/bin`, and a detached shell loses `bun`. Note that
+`bash -lc` also loses it — a plain `ssh host 'bash -s'` is what works.
+
+The signing keychain must be unlocked in the same invocation, or
+electron-builder will not find the Developer ID identity and will fall back to
+ad-hoc signing:
+
+```
+scripts/mac-signing-keychain.sh unlock && scripts/package-electron.sh "$VER" mac
+```
+
 ## Signing the macOS artifacts without sitting at the Mac
 
 `codesign` cannot reach the **login** keychain from an ssh session. It fails
