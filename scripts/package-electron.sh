@@ -74,6 +74,33 @@ cp -r frontend/dist internal/webui/dist
 # keeps one copy instead of failing on a per-arch binary mismatch. Requires the
 # registry to publish liblibrespot_ffi-darwin-{arm64,x86_64}.dylib (or a local
 # single-arch build via LIBRESPOT_FFI_LIB for a non-universal VM smoke build).
+# A RELEASE BUILD MUST COME FROM THE COMMIT THE TAG POINTS AT, and the only
+# authority on that is the REMOTE. A local tag can be stale — deleted and
+# re-created upstream, while the old object lingers here — and then
+# `git describe --exact-match` happily confirms a HEAD that matches the wrong
+# tag. That is not hypothetical: v0.7.5 was re-cut after a fix, this machine
+# kept the old v0.7.5 pointing at the pre-fix commit, and a full set of
+# artifacts was built, notarized, uploaded and SIGNED from stale source. Every
+# signature was valid; the code was simply not the code.
+#
+# Skipped when VERSION is not a released tag shape (a git-describe string, a
+# dev build), since there is nothing to compare against.
+if printf '%s' "$VERSION" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+  remote_sha="$(git ls-remote origin "refs/tags/${VERSION}^{}" 2>/dev/null | awk '{print $1}')"
+  head_sha="$(git rev-parse HEAD 2>/dev/null)"
+  if [ -z "$remote_sha" ]; then
+    echo "WARNING  ${VERSION} is not on the remote — cannot confirm this build matches the tag" >&2
+  elif [ "$remote_sha" != "$head_sha" ]; then
+    echo "REFUSING to build ${VERSION} from the wrong commit." >&2
+    echo "  HEAD is        ${head_sha}" >&2
+    echo "  origin ${VERSION} is ${remote_sha}" >&2
+    echo "  Fix with: git fetch --tags --force origin && git checkout --detach ${VERSION}" >&2
+    exit 1
+  else
+    echo "==> building ${VERSION} from ${head_sha} — matches origin"
+  fi
+fi
+
 if [ "$PLATFORM" = "mac" ]; then
   LDFLAGS="-s -w -X aria.fm/app.version=${VERSION}"
   build_mac_sidecar() {  # <goarch> <darwin-arch> <out>
