@@ -123,18 +123,63 @@ using %{version}. The tag ships the previous version's spec, so the build must \
 target main after this lands. No source changes." | tail -1)"
     mr_iid="$(printf '%s\n' "$url" | grep -o '[0-9]\+$')"
   fi
-  echo "==> merging MR !${mr_iid}"
-  glab mr merge "$mr_iid" >/dev/null
+  # MERGE WHEN THE PIPELINE SUCCEEDS, not now. The project sets
+  # only_allow_merge_if_pipeline_succeeds, so an immediate merge is refused
+  # with a bare "405 Method Not Allowed" while CI is still running — which
+  # reads like a permissions failure and aborts the release step even though
+  # nothing is wrong. --when-pipeline-succeeds asks GitLab to do it once the
+  # pipeline is green, which is what was wanted in the first place.
+  #
+  # --yes because this runs unattended; without it glab prompts and the script
+  # hangs where it used to fail.
+  echo "==> merging MR !${mr_iid} (when the pipeline succeeds)"
+  if ! glab mr merge "$mr_iid" --when-pipeline-succeeds --yes >/dev/null 2>&1; then
+    # Older glab, or a pipeline that already finished: fall back to merging
+    # directly rather than failing the release over the flag's availability.
+    glab mr merge "$mr_iid" --yes >/dev/null || {
+      echo "could not merge MR !${mr_iid} — merge it by hand once its pipeline is green" >&2
+      echo "  https://gitlab.com/cmdly/aria.fm/-/merge_requests/${mr_iid}" >&2
+      exit 1
+    }
+  fi
 
-  for _ in $(seq 1 30); do
+  # WAITING IS REQUIRED, NOT OPTIONAL. Step 4 points COPR at the repo and
+  # step 5 builds the DEFAULT BRANCH, so the version bump has to be on main
+  # before the build is triggered — otherwise COPR builds the previous
+  # version and reports success.
+  #
+  # The old wait was 30 x 2s. That was right when the merge was immediate; with
+  # merge-when-pipeline-succeeds it lands when CI does, which is minutes. A
+  # 60-second timeout would fail every release while everything was working.
+  bump="$(git -C "$scratch" rev-parse HEAD)"
+  echo "==> waiting for the bump to land on main (merges when CI is green)"
+  landed=0
+  for i in $(seq 1 120); do          # 120 x 10s = 20 minutes
     git fetch -q origin main
-    git merge-base --is-ancestor "$(git -C "$scratch" rev-parse HEAD)" origin/main 2>/dev/null && break
-    sleep 2
+    if git merge-base --is-ancestor "$bump" origin/main 2>/dev/null; then
+      landed=1
+      echo "    landed after $(((i - 1) * 10))s"
+      break
+    fi
+    # A heartbeat every minute: a silent 20-minute wait is indistinguishable
+    # from a hang, and someone will kill it.
+    #
+    # Written as an `if` rather than `[ ... ] && echo`, which under `set -e`
+    # only survives because another command follows it in the loop body.
+    if [ $((i % 6)) -eq 0 ]; then
+      echo "    still waiting ($(((i - 1) * 10))s) — MR !${mr_iid}"
+    fi
+    sleep 10
   done
-  git merge-base --is-ancestor "$(git -C "$scratch" rev-parse HEAD)" origin/main 2>/dev/null || {
-    echo "error: bump commit did not reach origin/main" >&2
+  if [ "$landed" -ne 1 ]; then
+    echo >&2
+    echo "the bump has not reached main after 20 minutes." >&2
+    echo "  MR: https://gitlab.com/cmdly/aria.fm/-/merge_requests/${mr_iid}" >&2
+    echo "It is set to merge when its pipeline succeeds, so this is usually a" >&2
+    echo "slow or failed pipeline rather than a merge problem. COPR builds the" >&2
+    echo "default branch, so re-run this script once the MR has landed." >&2
     exit 1
-  }
+  fi
   cleanup
   trap - EXIT
 else
