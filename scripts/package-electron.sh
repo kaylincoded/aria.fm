@@ -91,6 +91,20 @@ if [ "$PLATFORM" = "mac" ]; then
   lipo -create build/bin/aria-server-arm64 build/bin/aria-server-amd64 -output build/bin/aria-server
   lipo -info build/bin/aria-server
 
+  # Unlock the signing keychain HERE rather than trusting the caller to have
+  # done it. electron-builder signs during the build, and a locked keychain
+  # does not fail cleanly at the start — it fails partway through, on whichever
+  # file it happens to reach first (a locale.pak, in the run that prompted
+  # this), with errSecInternalComponent and a stack trace that says nothing
+  # about keychains. Cheap to do, and it removes an ordering rule nobody would
+  # remember (aria.fm-amj2).
+  if [ -x scripts/mac-signing-keychain.sh ]; then
+    scripts/mac-signing-keychain.sh unlock || {
+      echo "WARNING  could not unlock the signing keychain — electron-builder will"
+      echo "         fall back to ad-hoc signing and the verification gate will refuse it."
+    }
+  fi
+
   echo "==> electron-builder (mac: arm64 + universal, dmg AND zip)"
   ( cd electron && npm install && npx electron-builder --mac --config.extraMetadata.version="${VERSION#v}" )
 
