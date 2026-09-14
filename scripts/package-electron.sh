@@ -91,15 +91,44 @@ if [ "$PLATFORM" = "mac" ]; then
   lipo -create build/bin/aria-server-arm64 build/bin/aria-server-amd64 -output build/bin/aria-server
   lipo -info build/bin/aria-server
 
-  echo "==> electron-builder (mac: arm64 + universal dmg)"
+  echo "==> electron-builder (mac: arm64 + universal, dmg AND zip)"
   ( cd electron && npm install && npx electron-builder --mac --config.extraMetadata.version="${VERSION#v}" )
 
   # asar completeness gate on BOTH produced app bundles (aria.fm-14z/-tkl).
   scripts/check-asar.sh "dist/electron/mac-arm64/aria.fm.app/Contents/Resources/app.asar"
   scripts/check-asar.sh "dist/electron/mac-universal/aria.fm.app/Contents/Resources/app.asar"
 
-  echo "==> done — dmgs under dist/electron/"
-  ls -la dist/electron/*.dmg 2>/dev/null || true
+  # SIGNING. electron-builder signs the bundle itself when a Developer ID
+  # identity is reachable and "hardenedRuntime" is set, and it knows Electron's
+  # layout — helpers, frameworks, the lot. What it does NOT reliably reach is
+  # an extraResource, and aria.fm ships one: the Go sidecar at
+  # Contents/Resources/aria-server. Apple rejected a submission naming exactly
+  # that file (aria.fm-amj2), so it is listed under "binaries" in
+  # electron/package.json rather than left to inference.
+  #
+  # Over ssh the identity is only reachable once the signing keychain is
+  # unlocked — see scripts/mac-signing-keychain.sh and docs/RELEASING.md.
+
+  # VERIFICATION, which is the part that must not be skipped. A signing step
+  # can fail (errSecInternalComponent) while the build continues, and
+  # `codesign --verify` returns success on the result. This gate asserts the
+  # Developer ID anchor, the hardened runtime, a timestamp, and every nested
+  # mach-o individually (aria.fm-9fwz).
+  echo "==> verifying the mac artifacts"
+  if [ -x scripts/verify-mac-signature.sh ]; then
+    if ! scripts/verify-mac-signature.sh dist/electron/*.dmg dist/electron/*.zip; then
+      echo >&2
+      echo "REFUSED — these artifacts are not properly signed, so Gatekeeper will" >&2
+      echo "quarantine them. Do not publish. If this is a local build without a" >&2
+      echo "signing identity, that is expected: see docs/RELEASING.md." >&2
+      exit 1
+    fi
+  else
+    echo "WARNING  scripts/verify-mac-signature.sh is missing — artifacts UNVERIFIED"
+  fi
+
+  echo "==> done — dmgs and zips under dist/electron/"
+  ls -la dist/electron/*.dmg dist/electron/*.zip 2>/dev/null || true
   exit 0
 fi
 
