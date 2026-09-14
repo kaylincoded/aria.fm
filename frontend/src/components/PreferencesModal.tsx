@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { canRestart, restartShell } from "../lib/shellRestart";
 import type { CSSProperties } from "react";
 import {
   Check,
@@ -895,11 +896,27 @@ function AboutTab() {
           </div>
         )}
         {applied && (
-          <span className="text-xs text-[#1db954]">
-            {info?.method === "installer"
-              ? "Installer launched — follow it to finish updating."
-              : "Update installed — restart aria.fm to finish."}
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-[#1db954]">
+              {info?.method === "installer"
+                ? "Installer launched — follow it to finish updating."
+                : canRestart()
+                  ? "Update installed."
+                  : "Update installed — restart aria.fm to finish."}
+            </span>
+            {/* On macOS the bundle was replaced underneath the running
+                process, so a restart is the only way the new version takes
+                effect (aria.fm-qcdr). Offer it rather than leaving the user
+                to do it by hand and wonder whether it worked. */}
+            {info?.method !== "installer" && canRestart() && (
+              <button
+                onClick={() => void restartShell()}
+                className="px-3 py-1 text-xs bg-primary hover:bg-primary/90 text-primary-foreground rounded transition"
+              >
+                Restart now
+              </button>
+            )}
+          </div>
         )}
         </div>
       )}

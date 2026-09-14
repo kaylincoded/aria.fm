@@ -19,6 +19,13 @@ contextBridge.exposeInMainWorld('ariaShell', {
   // drive here — in a browser there is no ariaShell and the platform's own
   // Ctrl +/- is left alone.
   setZoom: (factor) => ipcRenderer.invoke('win:zoom', factor),
+
+  // Restart the app to finish an applied update (aria.fm-qcdr). On macOS the
+  // update replaced the whole bundle underneath the running process, so a
+  // restart is not a nicety — it is the only way the new version takes
+  // effect. Its presence is also how the frontend knows it can offer the
+  // button at all: in a browser there is no ariaShell.
+  restart: () => ipcRenderer.invoke('app:restart'),
 });
 
 // macOS chrome parity: the window uses titleBarStyle 'hiddenInset' (set in
