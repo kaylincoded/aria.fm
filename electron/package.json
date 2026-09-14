@@ -16,7 +16,7 @@
   "build": {
     "appId": "fm.aria.desktop",
     "productName": "aria.fm",
-    "copyright": "Cmdly — MIT License",
+    "copyright": "Cmdly \u2014 MIT License",
     "directories": {
       "output": "../dist/electron"
     },
@@ -61,9 +61,16 @@
             "arm64",
             "universal"
           ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "universal"
+          ]
         }
       ],
-      "artifactName": "aria-fm-v${version}-mac-${arch}.dmg",
+      "artifactName": "aria-fm-v${version}-mac-${arch}.${ext}",
       "category": "public.app-category.music",
       "x64ArchFiles": "**/aria-server",
       "extraResources": [
@@ -71,6 +78,10 @@
           "from": "../build/bin/aria-server",
           "to": "aria-server"
         }
+      ],
+      "hardenedRuntime": true,
+      "binaries": [
+        "Contents/Resources/aria-server"
       ]
     },
     "win": {
