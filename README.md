@@ -174,13 +174,14 @@ cd aria-fm-*-linux-x86_64 && ./aria-shell
 is unsigned, so SmartScreen shows an unknown-publisher warning on first run —
 use "More info → Run anyway".
 
-**macOS (beta)** — download a `.dmg` from the
+**macOS** — download a `.dmg` from the
 [releases page](https://gitlab.com/cmdly/aria.fm/-/releases): the
 `mac-universal` build runs native on both Apple Silicon and Intel, or grab
 `mac-arm64` for a smaller Apple-Silicon-only download. Mount it and drag
-aria.fm to Applications. It is unsigned, so on first launch macOS will block
-it — go to System Settings → Privacy & Security and choose "Open Anyway"
-(Sequoia removed the old right-click→Open bypass).
+aria.fm to Applications. Since 0.7.5 the dmg and the app inside it are signed
+with a Developer ID certificate, notarized by Apple and stapled, so it opens
+without a Gatekeeper warning and without a network round-trip on first
+launch.
 
 ## Build
 
@@ -246,9 +247,9 @@ running process.
 
 ## Status
 
-**v0.7.4 — current release (Linux + Windows, macOS beta).** Install from
+**v0.7.5 — current release (Linux + Windows + macOS).** Install from
 the AUR (`aria-fm-bin`), a Flatpak or RPM (see `packaging/`), the AppImage,
-the release tarball, the Windows installer, or an unsigned mac dmg
+the release tarball, the Windows installer, or a signed and notarized mac dmg
 (universal or arm64); Linux ships x86_64 and aarch64 builds. See
 [Install](#install). Since 0.3.0 the app runs on an Electron/Chromium shell —
 moved off WebKitGTK (capped at ~60fps on the test panel) — driving the same
@@ -264,9 +265,10 @@ detail pages that stop assuming a desktop — 0.7.1 makes artist and
 album pages settle in rather than snap, and stops paying for a full-window
 blur on every scroll frame, 0.7.2 brings sign-in into the same design as
 everything behind it, 0.7.3 adds display scaling, an autoplay
-switch, and a queue that works before you press play, and 0.7.4 fixes what
+switch, and a queue that works before you press play, 0.7.4 fixes what
 0.7.3 broke and stops the updater claiming you're current when it cannot
-update you at all. Packaging is electron-builder (AppImage + AUR tarball on Linux,
+update you at all, and 0.7.5 takes macOS out of beta — Developer ID signed,
+notarized by Apple, and updating itself in place like every other platform. Packaging is electron-builder (AppImage + AUR tarball on Linux,
 NSIS on Windows, dmg on macOS), with Flatpak and RPM manifests under
 `packaging/`.
 
@@ -283,7 +285,7 @@ The feature baseline:
 - Synced lyrics overlay with auto-scroll
 - Artist pages show monthly-listener counts (Pathfinder via the librespot client-token)
 - Linux MPRIS integration (media keys, lockscreen, KDE/GNOME volume); macOS Now Playing widget + media keys (MPNowPlayingInfoCenter / MPRemoteCommandCenter)
-- Offline cache with configurable cap; Preferences with Account + About (Windows self-updates by fetching and launching the release installer; package-manager installs update through pacman / dnf; AppImage installs swap the `$APPIMAGE` file in place — since 0.6.7)
+- Offline cache with configurable cap, plus a capped cover-art cache that trims oldest-first; Preferences reports and clears audio, cover art and the metadata database together, with a breakdown of where the space went; Preferences with Account + About (Windows self-updates by fetching and launching the release installer; package-manager installs update through pacman / dnf; AppImage installs swap the `$APPIMAGE` file in place — since 0.6.7; macOS swaps the whole .app bundle from a published zip and restarts into it — since 0.7.5)
 - 10-band equalizer under Settings ▸ Playback with nine presets — local-only, and headroom-trimmed so boosted curves can't clip
 - Queue panel; a What's New summary shown once after each update and always reachable from Settings
 - Responsive shell: the sidebar collapses to an icon rail or slides off-canvas below 520px, search moves to the top bar at those widths, and the narrow player keeps every control behind a `⋯` sheet; sign-out asks first
@@ -323,7 +325,9 @@ The feature baseline:
 - **0.7.3** — the whole app scales: Ctrl/⌘ with `+`, `−` and `0`, or a Display scale row in Preferences with a Reset that shows only off-default (Electron nulls the application menu on Linux/Windows, which is where Chromium's zoom accelerators come from, so they had been dead in the shell); real shell zoom rather than a CSS transform, so vh-sized surfaces keep meaning the window, and per machine rather than per account. Queuing a track with nothing playing used to lose it — Spotify's queue belongs to an active session, so the add is answered 200 and dropped — aria.fm parks those adds itself and hands them over in order once a session exists; queue rows are playable and start the queue from that point; the player bar stops disappearing when nothing is loaded, becoming a 40px status strip that grows into the full player as one surface rather than swapping for it, with a queue count on the button in both. Play after the queue ran out did nothing (librespot stops with nothing loaded while the cloud still names a track) and the finished queue came back in full on the way out; the sidebar's Library row stops wearing the selected fill on album and artist pages, and controls answer a press; autoplay is a setting now (Preferences ▸ Playback, backed by a new `lrs_set_autoplay` in librespot-ffi 0.1.6) so an album can end where it ends, and pressing Next off the end lands where letting the last track play out lands — with the tracks Spotify had already queued, in that order; a finished list stops coming back (skip recovery replaying the last track, resume restarting the cloud's cursor reset, the cloud reporting a finished track as playing for a poll or two, and the panel serving the list you just heard); playing a queue row keeps the album it came from, so the last visible row of a 199-track album no longer plays one song and stops; and Ctrl+A stops selecting the whole interface when the command palette is left blurred by a workspace switch
 - **0.7.4** — the fixes 0.7.3 needed, and the machinery to notice next time. Add to queue had been silently dead since 0.7.3: the queue work removed the method the button calls and left the caller in place, and routes here are generated by reflection over the app's exported methods, so deleting one deletes an HTTP endpoint with no compile error on either side of the wire. A blank access token with an unexpired-looking expiry passed the freshness check and sent a run of bearer-less requests that reads as being signed out — the fix had existed since July on a branch that never merged. The player bar was missing until something changed, because playback state is only broadcast on a difference and opening the app between two of them told the front end nothing. MPRIS volume snapped back after two seconds, which was the poll interval: the write always worked, and the publish was echoing Spotify's cloud-side volume, which the session pins to maximum. A connection wobble emptied the library and lost your scroll, because the explanation replaced the view rather than covering it. And the updater told every Mac it was up to date while newer releases sat published — it matched Go's name for the platform against names the release has never used, and no-match and nothing-newer were the same answer. Underneath: a Content-Security-Policy in report-only, which found and fixed one real violation; a front end that has tests for the first time; a pipeline that fails on a front-end call to a method that does not exist, a WebSocket message nobody sends, coverage falling, or a test committed skipped; a reconnect schedule proven end to end rather than assumed; and releases that sign every published file from a list read off the registry, carrying a signed manifest of what each artifact is
 
-Deferred to post-v0: macOS signing/notarization, Windows SMTC now-playing, show / episode detail pages.
+- **0.7.5** — macOS stops being the platform with caveats. Every mac build before this one was ad-hoc signed — no Developer ID, no team identifier — which is why macOS refused to open it; the dmgs and the app inside them are now signed, notarized by Apple and stapled, so the first launch works offline. macOS also had no in-place update at all: a dmg is read-only, so there was nothing to apply, and the app honestly said it couldn't update itself. Releases now publish a zip of the .app alongside the dmg, and an update swaps the whole bundle and restarts into it — verified twice, because a correctly signed archive of a wrongly signed app passes the archive check and fails the unpacked one. A release candidate compared as newer than the release it precedes with its pre-release part discarded, so tagging `0.7.5-rc1` would have offered it to every install; candidates now only reach people already running one. The Content-Security-Policy that shipped report-only in 0.7.4 reported nothing across seventeen surfaces and now blocks, and the shell requires the process answering on its local port to prove it is the sidecar aria.fm started before anything is rendered. Cover art accumulated with nothing to trim it — 634 MB after two months, 40 MB of it filesystem overhead from a sidecar file stored next to every image — so the sidecar is gone and the cache is capped and trimmed oldest-first; Preferences was counting only cached audio, so both the size it showed and the "Clear cache" it ran left most of the cache behind. Library reads issued one database write per row before the read could return, serially: a warm fifty-track read went from 431µs to 128µs. Also: Spotify's `Retry-After` is honoured instead of retried through, and a keychain that can't be unlocked means signed out rather than a refusal to start
+
+Deferred to post-v0: Windows code signing, Windows SMTC now-playing, show / episode detail pages.
 
 ## Docs
 
@@ -340,8 +344,9 @@ from users of aria.fm, and sends no telemetry to the project. Spotify
 authentication tokens are stored locally on the user's own machine. Full
 policy at [aria.fm/privacy](https://aria.fm/privacy.html).
 
-Release binaries carry no OS-level code signature (no Authenticode/notarization),
-so verify downloads come from the
+macOS builds are Developer ID signed and notarized as of 0.7.5; Windows and
+Linux binaries carry no OS-level code signature (no Authenticode), so verify
+those downloads come from the
 [releases page](https://gitlab.com/cmdly/aria.fm/-/releases). In-app
 self-updates are verified before launch against a
 [minisign](https://jedisct1.github.io/minisign/) key embedded in the app
