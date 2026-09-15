@@ -83,7 +83,7 @@ ever required, so the boundary of the testing got drawn by convenience.
    guard entirely.
 
 4. **A test may never be adjusted to make a change pass.** If a test fails,
-   either the change is wrong or the test encoded the wrong behaviour — and
+   either the change is wrong or the test encoded the wrong behavior — and
    the second case needs saying out loud, not editing quietly.
 
 5. **Silent failure is a defect in its own right.** A path that cannot succeed
@@ -141,7 +141,7 @@ Run by hand, not in CI:
   beads owns `core.hooksPath` and does **not** chain to `.git/hooks`,
   `.beads/hooks/pre-push.d` or `.githooks` — all three were tested and none
   fire. So `.githooks/pre-push` invokes `bd hooks run pre-push` itself before
-  anything else, honouring its exit codes, and nothing beads does is lost.
+  anything else, honoring its exit codes, and nothing beads does is lost.
 - `scripts/verify-release-signatures.sh <tag>` sweeps the published registry
   for unsigned artifacts. It shares no asset list with `sign-release.sh`,
   which verifies only what it just signed. `publish-aur.sh` and

@@ -6,7 +6,7 @@ Remediates the audit digest at `docs/planning-artifacts/audit-remediation/00-aud
 ## Scope
 
 A proof harness for the aria.fm front end and the Electron shell that renders it:
-which frameworks, how an Electron end-to-end driver is wired, which behaviours get
+which frameworks, how an Electron end-to-end driver is wired, which behaviors get
 covered first, how it attaches to CI, and — the part that decides whether any of it
 matters — how it fails a build. In scope: the 15,690 lines of TypeScript under
 `frontend/src`, the HTTP/WebSocket contract that layer speaks to the Go sidecar, the
@@ -267,7 +267,7 @@ people to ignore the check.
 call sites, `app/app.go:1785` and `:2791`, that show the device-id argument it needs),
 or `backend.AddToQueue` and its call chain from `App.tsx:627` are removed. The
 first is almost certainly right — "Add to queue" is a live context-menu affordance
-with an `aria-label` (`aria-label="Add to queue"`) — but the queue behaviour is not
+with an `aria-label` (`aria-label="Add to queue"`) — but the queue behavior is not
 this worker's to decide.
 
 **Why.** A gate that ships red is a gate people learn to override. This must land
@@ -296,7 +296,7 @@ not verified that any Vitest release supports them, and the spike must answer th
 before specs are written, not after. If Vitest does not yet support Vite 8, the
 options in order are: pin Vitest to whatever supports it, run `bun test` with a
 duplicated alias config and a comment naming this constraint, or defer the unit tier
-entirely and put its budget into tier 2 — the browser tier covers behaviour, which is
+entirely and put its budget into tier 2 — the browser tier covers behavior, which is
 what the audit actually indicts. **Do not solve this by downgrading Vite.**
 
 ### w1-frontend-proof-04 — Browser E2E harness
@@ -328,13 +328,13 @@ ships — rather than a dev-server transform of the source.
   DOM. Any list assertion must scroll first or assert on the virtualizer's reported
   range. A `toHaveCount` over a virtualized list is meaningless.
 - `ShaderBackdrop` runs WebGL through `ogl`. It already degrades gracefully with no
-  context (`ShaderBackdrop.tsx:183`) and honours `prefers-reduced-motion`
+  context (`ShaderBackdrop.tsx:183`) and honors `prefers-reduced-motion`
   (`:145`), so set `reducedMotion: 'reduce'` in the Playwright config and take the
   static path. Do not chase pixel-stable shader screenshots.
 - Cover art routes through the same-origin `/img` proxy (`imageCache.ts:13`). Stub it
   to a fixed 1×1 PNG so no scenario depends on a Spotify CDN being reachable.
 - `node-vibrant` extracts palettes from those images; with a 1×1 fixture the derived
-  colours are constant, which is what stable screenshots need.
+  colors are constant, which is what stable screenshots need.
 
 ### w1-frontend-proof-05 — First scenarios
 
@@ -384,9 +384,9 @@ setter:
 (`wsEvents.ts:25-26`) — this is **not** the 2/5/15/60 s session backoff schedule that
 contract C-3 asks to be verified. They are different mechanisms and a plan that
 conflates them will produce a test that proves the wrong thing. C-3's schedule is
-backend behaviour and belongs to whoever owns that; this item covers only what the
+backend behavior and belongs to whoever owns that; this item covers only what the
 renderer does in response. Also: this tier proves the UI's *reaction* to a dropped
-socket. It does not prove behaviour under a real network outage — `scripts/netcut.sh`
+socket. It does not prove behavior under a real network outage — `scripts/netcut.sh`
 does that, it is C-3's instrument, and this harness must not be described as covering
 it.
 
@@ -448,7 +448,7 @@ rendered children; the preload bridge `window.ariaShell` is present; and after
 rather than appended to it, for three reasons: it runs in parallel and does not extend
 the existing job's wall clock; it needs `xvfb` and a Playwright browser download that
 `check:` does not; and a red `frontend-proof` next to a green `check:` reads correctly
-on the pipeline graph — behaviour failed, compilation did not.
+on the pipeline graph — behavior failed, compilation did not.
 
 **No `allow_failure`.** The audit's own diagnosis is that no proof artifact was ever
 *required*. An advisory gate is the same non-requirement with a nicer badge.
@@ -897,7 +897,7 @@ this harness must never be described as satisfying them.
 
 **Open: who owns the `AddToQueue` fix, and which side is wrong?** My read is that
 `App` should gain the method — the affordance is live in the UI with an
-`aria-label` — but the queue behaviour belongs to another worker or to the user.
+`aria-label` — but the queue behavior belongs to another worker or to the user.
 
 **Open: how does `frontend-proof` share the frontend build with `check:`?**
 `aria.fm-qf4` ("Build frontend once per tag pipeline") is already open on this
@@ -933,7 +933,7 @@ files". Do not skip it because the specs look convincing.
 - **What Iris returns for an unregistered path under the `/api` party** — assumed 404.
   The frontend's handling is the same either way (`rpc.ts:54-66`), so the conclusion
   does not depend on it.
-- **CI job duration and cache behaviour.** No pipeline was run. The browser-download
+- **CI job duration and cache behavior.** No pipeline was run. The browser-download
   concern is inferred from the job as drafted.
 - **Whether `xvfb-run` in the `golang:1.26-trixie` image works after
   `apt-get install xvfb`.** Verified `xvfb-run` exists on this machine

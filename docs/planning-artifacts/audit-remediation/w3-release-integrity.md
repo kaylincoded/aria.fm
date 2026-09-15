@@ -79,7 +79,7 @@ they are up to date. The launch-time path is quieter still: `autoCheckUpdates`
 (`app/app.go:888-908`) only emits `update:available` when `info.Available` is true, so no
 notification fires either. This is standing constraint 5 exactly.
 
-### The current behaviour is a stale deliberate decision, not an oversight
+### The current behavior is a stale deliberate decision, not an oversight
 
 `docs/planning-artifacts/macos-support-plan.md:35` (D8): *"Updater: darwin
 `CheckForUpdate` must quietly find nothing (no error dialog). One integration assertion;
@@ -302,8 +302,8 @@ name set the release job actually produces, and assert per-platform resolution o
 rather than only darwin's.
 
 **Why.** Standing constraint 4 says a test is never adjusted to make a change pass, and
-that the case where the test encoded the wrong behaviour needs saying out loud. Saying
-it out loud: `TestPickAssetDarwinFindsNothing` encoded the **right** behaviour in
+that the case where the test encoded the wrong behavior needs saying out loud. Saying
+it out loud: `TestPickAssetDarwinFindsNothing` encoded the **right** behavior in
 February's world — D8 was a correct call when no mac asset existed — and the wrong one
 now that `.gitlab-ci.yml:210-213` publishes dmgs. It is not being relaxed to accommodate
 a change; its premise expired. Its replacement must keep the property the original was

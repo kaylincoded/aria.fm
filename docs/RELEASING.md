@@ -211,7 +211,7 @@ artifact and sign the exact published bytes → upload each `.minisig` and link
 it → link signatures for the version-less alias paths → generate the manifest,
 upload it, sign it, link it → run the independent sweep (step 12).
 
-Two behaviours worth knowing before you start:
+Two behaviors worth knowing before you start:
 
 - It **skips an artifact that already has a published, verifying signature**,
   so re-running is cheap and safe. Re-running is the normal flow, not the

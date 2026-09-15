@@ -28,7 +28,7 @@ an auto-updater that can replace the binary on disk.
 | What is exposed on the network? | One listener, `127.0.0.1:34115`, serving the frontend, `/api/*`, `/ws`, `/img` and `/health`. Loopback stops remote attackers; it does not stop any web page in any browser on the same machine. |
 | Is there authentication? | Two independent OAuth grants (Web API + librespot session), PKCE per RFC 7636, tokens in the OS keyring under separate entries, auto-refresh at 30s to expiry. No token is written to a log. |
 | What is the test coverage? | 27 Go test files. Coverage is bimodal — see below. Front-end: *zero test files*. End-to-end: *none*. |
-| What does CI actually gate? | `go test ./...`, a frontend *build*, two darwin cross-compiles, and four `node --test` files for the Electron shell. It gates compilation, not behaviour. |
+| What does CI actually gate? | `go test ./...`, a frontend *build*, two darwin cross-compiles, and four `node --test` files for the Electron shell. It gates compilation, not behavior. |
 | Who can perform a release? | CI builds and uploads; signing needs a password-protected minisign key held offline by a human. Agents structurally cannot sign. mac dmgs are built by hand on a separate machine. |
 
 ## Go coverage, by package
@@ -118,7 +118,7 @@ it and no others.
 *Evidence:* deploy/verify practice recorded in project memory; absent from
 `.gitlab-ci.yml`
 
-**PARTIAL — CI gates compilation thoroughly and behaviour barely.**
+**PARTIAL — CI gates compilation thoroughly and behavior barely.**
 The check job is genuinely careful about the things it covers: a frozen-lockfile
 frontend build, the full Go test suite, and two darwin cross-compiles that catch
 platform breakage with no mac runner in the fleet. But *every one of those is a
@@ -162,7 +162,7 @@ that describes the change but never says anyone checked it, and 30% referencing 
 test, a measurement, or an observation. The rate is flat across bugs, features and
 tasks — 29%, 30%, 33% — which means this is not a category where proof is
 impractical. It is a missing step, uniformly.
-*Evidence:* 219 closed issues analysed from the beads DB, `close_reason` field
+*Evidence:* 219 closed issues analyzed from the beads DB, `close_reason` field
 
 **GAP — Five features were closed carrying their own "NOT YET VERIFIED" warning.**
 The reconnect state machine, the configurable cache cap, the lyrics FFI token path,
@@ -202,7 +202,7 @@ the testing was drawn by convenience.
 
 ## Delivery contracts
 
-Six contracts covering the behaviours that currently ship on trust. Each names what
+Six contracts covering the behaviors that currently ship on trust. Each names what
 is delivered, what must not happen, the artifact that proves it, who verifies it
 from outside the system that produced it, and who owns it.
 
@@ -282,7 +282,7 @@ does in this repo.
 1. **An issue does not close without a proof artifact or an explicit waiver.** A close reason that says only "Closed" is an unverified claim wearing a completed status — currently 43% of them.
 2. **"NOT YET VERIFIED" blocks closure.** If an implementation note names a test that has not been run, that note is the outstanding work. It may not be inherited by a closed ticket.
 3. **Verification runs outside the system that produced the proof.** An agent reading its own log is not verification. A different process, a different tool, or a human is.
-4. **A test may never be adjusted to make a change pass.** If a test fails, either the change is wrong or the test encoded the wrong behaviour — and the second case needs saying out loud, not editing quietly.
+4. **A test may never be adjusted to make a change pass.** If a test fails, either the change is wrong or the test encoded the wrong behavior — and the second case needs saying out loud, not editing quietly.
 5. **Silent failure is a defect in its own right.** A path that cannot succeed must say so. The macOS updater's whole cost was that its failure looked exactly like being up to date.
 6. **Device emulation is not device testing.** A desktop browser's mobile mode has already produced a false pass on this project; only real hardware settles a mobile-rendering question.
 7. **Report what happened, including the parts that did not.** Partial completion stated plainly is useful. Partial completion reported as done is the failure this entire audit exists to catch.

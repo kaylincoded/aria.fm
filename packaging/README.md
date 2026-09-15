@@ -178,7 +178,7 @@ MPRIS needs `--own-name` for both `org.mpris.MediaPlayer2.aria` and
 hardware media keys work; nothing in the app registers a global shortcut.
 
 The `~/.cache/aria/lib` concern is a non-issue under flatpak: `os.UserCacheDir()`
-honours `XDG_CACHE_HOME`, which flatpak redirects to
+honors `XDG_CACHE_HOME`, which flatpak redirects to
 `~/.var/app/fm.aria.Client/cache`, and flatpak does not mount that `noexec`.
 Confirmed in a sandboxed run — the cdylib lands at
 `~/.var/app/fm.aria.Client/cache/aria/lib/librespot_ffi-<hash>.so` and `dlopen`

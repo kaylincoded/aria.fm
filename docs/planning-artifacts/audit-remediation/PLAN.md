@@ -95,7 +95,7 @@ stubbed backend proves the renderer, not the product. w2 states its seams "do no
 replace C-3's recording". w5 states the recordings are "explicitly not in scope"
 and that it merely "makes them possible and hands them off". All three are
 correct individually and the collective result is that the two contracts covering
-the app's core behaviour have no proof artifact scheduled. This is a smaller
+the app's core behavior have no proof artifact scheduled. This is a smaller
 instance of the exact pattern the audit documents, produced by the remediation
 plan itself, which is worth saying plainly rather than quietly filling in.
 
@@ -143,9 +143,9 @@ boundary and none of them is recorded in the source plan that declares it.
   drive. Different needs; no shared work, but the same latent question of whether
   `Startup()` is quiet in a headless environment. w4 lists it as unverified.
 - w5-04 (MPRIS local volume) must land **before** w5-15 (librespot
-  normalisation), or the volume fix is measured against a moving signal.
+  normalization), or the volume fix is measured against a moving signal.
 - w2-06's clock injection and w5-09's real drop are the unit and integration
-  halves of the same behaviour. They should cite each other.
+  halves of the same behavior. They should cite each other.
 
 **Duplicates resolved below.**
 
@@ -321,12 +321,12 @@ below is a fact; each is a place where a plan step rests on reading rather than
 observation, and several are load-bearing.
 
 **Nobody launched the app.** The brief forbade it, so every claim about
-user-visible behaviour in all six plans is traced through source, not seen.
+user-visible behavior in all six plans is traced through source, not seen.
 Specifically unobserved: that `/api/AddToQueue` 404s at runtime and what the
 frontend does with it (w1, w2); that the dead `pendingQueue` path has a visible
 consequence such as a queue badge stuck at zero (w2); what a macOS user actually
 sees in the About tab (w3); that the MPRIS volume fix converges rather than
-oscillates (w5); and the audible effect of any EQ or normalisation change — the
+oscillates (w5); and the audible effect of any EQ or normalization change — the
 `h1td` property test proves trimmed peak ≤ 1.0, which is not the same as proving
 the reporter's "audible clipping with the Rock preset" is gone (w5).
 
@@ -337,7 +337,7 @@ fetch. Whether `img-src 'self'` suffices or the policy must widen to every host
 the proxy can bounce to decides how strict the enforcing policy can be. w4
 declined to assert it from memory and made items 07 and 08 depend on a measured
 report instead. Related and also unresolved: whether `connect-src 'self'` covers
-`ws://` in the shipped Chromium, and whether `report-uri` is still honoured.
+`ws://` in the shipped Chromium, and whether `report-uri` is still honored.
 
 **Toolchain and environment gaps.** Every coverage number was produced under
 local go1.27.1; CI runs golang:1.26 and `go.mod` says 1.26.3, so the ratchet
