@@ -5,7 +5,7 @@
 ## Purpose
 
 aria.fm is a **native Spotify desktop client** for Linux, Windows and macOS
-(the last still labelled beta: unsigned dmgs). Its defining trait: transport
+(the last still labeled beta: unsigned dmgs). Its defining trait: transport
 commands (play/pause/seek/next/previous/volume) go straight to librespot's
 Spirc command channel through a Rust FFI shim, so they round-trip in tens of
 milliseconds instead of through the Spotify Web API. The Web API is used for
@@ -56,7 +56,7 @@ cmd/*-smoke, *-probe    # standalone diagnostics
 - **Hand-written type-safe boundary** — every Go↔JS DTO is mirrored by hand; no reflection on the frontend side, no codegen. (The server does use reflection once, at startup, to route `POST /api/<Method>` to `App` methods.)
 - **Cgo-free everywhere** — purego for the cdylib and for ALSA on Linux, modernc sqlite, so `GOOS`/`GOARCH` alone cross-build the linux/aarch64 and mac x86_64 sidecars.
 - **Prebuilt cdylib** — `librespot-ffi` builds once per release; aria.fm fetches the pinned version and embeds it (linux/darwin) or ships it exe-adjacent (windows). The loader takes only the embedded copy or an explicit `ARIA_LIBRESPOT_FFI` override, never a sibling dev build.
-- **Fail-closed shell** — in a packaged build the window loads only when the shell launched its own sidecar and it is still alive (port-squatter defence); orphans from an unclean exit are reclaimed under the single-instance lock.
+- **Fail-closed shell** — in a packaged build the window loads only when the shell launched its own sidecar and it is still alive (port-squatter defense); orphans from an unclean exit are reclaimed under the single-instance lock.
 - **Graceful degradation** — missing cdylib (`librespot` nil), no audio device (`audio` nil) or an unopenable `metadata.db` (`store` nil) still bring up the UI.
 - **Session resilience** — backoff auto-reconnect, resume of cached audio, sidecar restart with renderer state preserved.
 

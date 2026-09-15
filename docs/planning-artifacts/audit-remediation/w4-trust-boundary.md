@@ -56,7 +56,7 @@ cache handler. `main.go:170-172` serves `/health`. `main.go:178-184` intercepts
 `cmd/aria-server/main.go:297` applies `originGuard(addr)` to the `/api` party;
 `internal/wshub/wshub.go:103` calls `localorigin.Allowed` before the upgrade,
 with `websocket.AcceptOptions.OriginPatterns` pinned to the same list as
-defence in depth. `/img`, `/health` and the static frontend are **not** behind
+defense in depth. `/img`, `/health` and the static frontend are **not** behind
 the guard — visible from `main.go:167-172`, which registers them on the root
 application rather than inside the guarded party.
 
@@ -79,7 +79,7 @@ absent.
 7.3% coverage figure for `internal/wshub`. None of these tests can catch an
 unmounted guard, and none exercises a real socket.
 
-**The image proxy's allowlist and its fallback behaviour.**
+**The image proxy's allowlist and its fallback behavior.**
 `internal/imgproxy/imgproxy.go:43` — `allowedHostSuffixes = []string{".scdn.co",
 ".spotifycdn.com"}`. `:80-87` requires a parseable `http(s)` URL with a non-empty
 host, else 400 (the comment names `aria.fm-sh6`: a host-less target must not
@@ -150,7 +150,7 @@ blurred hero. `frontend/src/lib/palette.ts:9-12` states the reason it works:
 node-vibrant draws into is NOT tainted — pixel reads succeed without any CORS
 dance." So when `/img` falls back to a 302 (`imgproxy.go:91` or `:100`) the
 image still paints but the palette extraction silently fails — a pre-existing
-behaviour, independent of CSP, that `img-src` policy work must not be blamed for.
+behavior, independent of CSP, that `img-src` policy work must not be blamed for.
 
 **Iris `UseRouter` is the correct mount point for a blanket header.**
 `github.com/kataras/iris/v12 v12.2.11` (`go.mod:11`). Its doc comment at
@@ -204,7 +204,7 @@ nodded at:
    Shipping `'unsafe-inline'` instead is the relaxation C-6 explicitly forbids.
 
 4. **`img-src` is as narrow as the measured redirect set allows, and the
-   redirect behaviour that forces any widening is written down next to the
+   redirect behavior that forces any widening is written down next to the
    directive.** Whatever it ends up as, it is chosen from a violation report,
    not from a guess about which avatar CDNs Spotify uses.
 
@@ -332,7 +332,7 @@ unchanged if `main.go:297` were deleted.
 
 ### w4-trust-boundary-02 — loopback-only bind override
 
-**What changes.** `addr` becomes a package `var` initialised from
+**What changes.** `addr` becomes a package `var` initialized from
 `ARIA_SERVER_ADDR`, defaulting to the current constant. A `resolveAddr` helper
 validates that the host half is a loopback IP (or the literal `localhost`) and
 refuses anything else with a fatal error.
@@ -411,9 +411,9 @@ without breaking it. Report-only with no sink is a policy nobody reads.
   token — `rpc.ts:33` puts arguments in the POST body, never the path — but the
   handler should log the report as-is and nothing more, so it never grows into a
   place credentials could land.
-- `report-uri` is deprecated in favour of `Reporting-Endpoints` + `report-to`.
-  Chromium — which is what Electron runs — still honours `report-uri`, and
-  honours `report-to` in preference when both are present. Ship `report-uri`
+- `report-uri` is deprecated in favor of `Reporting-Endpoints` + `report-to`.
+  Chromium — which is what Electron runs — still honors `report-uri`, and
+  honors `report-to` in preference when both are present. Ship `report-uri`
   alone for the report-only stage; revisit only if reports fail to arrive.
 - Drop `report-uri` entirely at the enforcing stage, or keep it and accept that
   a steady trickle means something is still wrong. Recommendation: keep it. A
@@ -464,7 +464,7 @@ every route the router defines, resizing, opening the command palette and the
 preferences modal. Cheap, repeatable, and — for CSP specifically — a valid
 signal, because Electron's renderer *is* Chromium. (The project's false-pass
 history with desktop emulation is about mobile *rendering*; it does not transfer
-to header enforcement, which is engine behaviour, not viewport behaviour. It
+to header enforcement, which is engine behavior, not viewport behavior. It
 does still mean a headless pass is not a substitute for the session pass below.)
 
 *Pass B, depth.* The packaged shell with a signed-in session: play a track, open
@@ -526,7 +526,7 @@ exists to prevent.
   a probe row (or a front-end test, once `w1-frontend-proof` lands a harness)
   that opens a dialog under the enforcing policy.
 - Option B is the cleaner end state and the riskier change: scroll-lock is
-  user-visible behaviour, and removing it to satisfy a header would be exactly
+  user-visible behavior, and removing it to satisfy a header would be exactly
   the wrong trade. Only take B if the dialog behaves identically without it.
 - React 19's own `<style precedence>` path is dead today (`grep -rn precedence
   frontend/src` → nothing) but would come back live the moment someone renders a
@@ -911,7 +911,7 @@ slips through as a fix.
 `http(s)` URL with a host, including back into the server's own API surface. It
 is not SSRF (nothing is fetched) and the property it buys is deliberate
 (`imgproxy.go:7-10`), so I have not proposed changing it — but it is a real loose
-end on this exact surface, and the probe will document the behaviour whether or
+end on this exact surface, and the probe will document the behavior whether or
 not anyone acts on it. Worth its own bead rather than being folded into a CSP
 item.
 
@@ -953,7 +953,7 @@ keep it. It is a decision worth making deliberately rather than inheriting.
   ships here.** I did not check the Electron version or test it. The proposed
   policy names the socket explicitly so the answer does not matter, but I have
   not proven the explicit form is unnecessary either.
-- **Whether Chromium still honours `report-uri` in the version in use.** Stated
+- **Whether Chromium still honors `report-uri` in the version in use.** Stated
   from general knowledge of the deprecation, not from a version check or a live
   report. If reports do not arrive during item 06, this is the first thing to
   suspect.
@@ -976,7 +976,7 @@ keep it. It is a decision worth making deliberately rather than inheriting.
   global set by an inline script in `index.html`.** The read is in the bundle
   and the global is a plain lookup, so the ordering ought to hold, but I did not
   trace the module-evaluation order.
-- **Everything about the runtime behaviour of the proposed diffs.** None were
+- **Everything about the runtime behavior of the proposed diffs.** None were
   applied, none were compiled, none were run. They are sketches with the sharp
   edges named, not patches ready to land.
 - **The current bundle hashes are from `frontend/dist` as it sits on disk

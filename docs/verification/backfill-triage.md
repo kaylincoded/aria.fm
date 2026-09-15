@@ -94,7 +94,7 @@ an audit — each one now says what it is and why.
 | aria.fm-ug8 | provable-now | same file covers its acceptance: GetSavedAlbumsAll ordering/unwrap and the GetFollowedArtistsAll sequential cursor walk are both under test today |
 | aria.fm-b0j | waived-by-age | its own notes record the verification as never done, the acceptance demands a React Profiler before/after capture, and list rendering has since moved to react-virtuoso — the thing to profile is no longer the thing that was written |
 | aria.fm-ozw | provable-now | the fix is live and commented in internal/mpris/server.go (seekRelative exported via ExportMethodTable) and the acceptance is literally `go vet ./...`, re-runnable this minute |
-| aria.fm-ye6 | waived-by-age | the one open question was whether WebKitGTK honours Cache-Control off a Wails v3 ServeHTTP route, and that runtime is gone; internal/imgproxy outlived the port and carries its own tests, so nothing is pending |
+| aria.fm-ye6 | waived-by-age | the one open question was whether WebKitGTK honors Cache-Control off a Wails v3 ServeHTTP route, and that runtime is gone; internal/imgproxy outlived the port and carries its own tests, so nothing is pending |
 | aria.fm-q2x | waived-by-age | a faint-overlay hero whose stated gate was visual sign-off; HeroBackdrop.tsx exists but no non-subjective assertion is worth building for an alpha knob |
 | aria.fm-4tf | provable-now | the e.repeat guard still sits in App.tsx's onKey and the Playwright harness can dispatch a repeat keydown and count toggles — route to the frontend e2e transport scenarios |
 | aria.fm-3dk | waived-by-age | the gutter logic this fixed was rewritten wholesale by the artist-page HIG pass (eq glyph, accent bar), so there is no longer a 3dk-shaped state to assert |
@@ -107,7 +107,7 @@ an audit — each one now says what it is and why.
 | aria.fm-so5 | waived-by-age | the gate is visible in PageStack's willChange ternary, but its whole point was a WebKitGTK compositor cost that no longer exists post-Electron |
 | aria.fm-q3a | waived-by-age | BackBar is plain bg-background today, yet the reblur-per-frame and NVIDIA-artifact premise died with the WebKitGTK webview; asserting a CSS class is not proof of the fix |
 | aria.fm-uxx | waived-by-age | main.go and the Wails RGBA window it edited were deleted outright — the code the proof would cover is gone |
-| aria.fm-f41 | waived-by-age | descriptionless umbrella for the Wails-to-Electron move; the migration is self-evident from the tree and there is no single behaviour to test |
+| aria.fm-f41 | waived-by-age | descriptionless umbrella for the Wails-to-Electron move; the migration is self-evident from the tree and there is no single behavior to test |
 | aria.fm-q6b | contract-covered | C-1 — the Emitter/wshub/aria-server seam is what playback transport runs over, so a real-session transport proof exercises /api and /ws as a side effect |
 | aria.fm-ey8 | provable-now | SearchPage still exists and "click Search tab, expect the input focused" is a two-line assertion in the existing Playwright harness |
 | aria.fm-mr8 | waived-by-age | ShaderBackdrop shipped, but a breathing palette gradient is a visual/GPU judgement made in the old webview; reconstructing that proof costs more than it returns |
@@ -124,7 +124,7 @@ an audit — each one now says what it is and why.
 | aria.fm-kzr | provable-now | the PKGBUILD, rpm spec and flatpak manifest all still install aria.png from the staged tarball, so a packaging conformance check (like updater's asset_conformance_test.go) is normal work |
 | aria.fm-chd | contract-covered | C-4 — a Windows N-1 to N self-update run is exactly what proves the NSIS asset resolves, applies, and that About stops claiming package-manager management |
 | aria.fm-2ve | contract-covered | C-1 — a swallowed PlayerEvent that silently stops playback after ~30min is the failure a real-session transport proof exists to catch; the Rust side now lives in the split-out ffi repo anyway |
-| aria.fm-xrj | waived-by-age | descriptionless batch of direct Go dependency bumps; the versions have since moved again and nothing behavioural was claimed |
+| aria.fm-xrj | waived-by-age | descriptionless batch of direct Go dependency bumps; the versions have since moved again and nothing behavioral was claimed |
 | aria.fm-4p9 | waived-by-age | typescript ^7 with plain tsc is the current frontend toolchain; a typechecker migration is proven by CI running, not by a backfilled test |
 | aria.fm-1ip | contract-covered | C-6 (discharged) — the Origin allowlist on /api and /ws is the local surface C-6 proves rejects what it should; TestOriginGuard and wshub's cross-origin test already sit under it |
 | aria.fm-9d8 | contract-covered | C-6 (discharged) — refusing to render a port-squatter's HTML is the same trust boundary, and electron/shell-guard.test.js is the artifact under that contract |
@@ -155,7 +155,7 @@ an audit — each one now says what it is and why.
 | aria.fm-dakj.2 | waived-by-age | superseded by aria.fm-wl67.1, which re-landed the local half under History{} and left the stats.fm toggle on an archive branch — proving this shape means testing an archived branch |
 | aria.fm-h9f9 | contract-covered | C-2 both OAuth grants necessarily starts from the signed-out stage, so running that contract exercises this screen |
 | aria.fm-uw6y | contract-covered | C-2 both OAuth grants; the relay is the path grant 1 now takes, so C-2 cannot pass without it working |
-| aria.fm-p5no | waived-by-age | P3 rail layout polish — a bounding-box assertion is brittle enough that nobody would keep it, and no behaviour changed |
+| aria.fm-p5no | waived-by-age | P3 rail layout polish — a bounding-box assertion is brittle enough that nobody would keep it, and no behavior changed |
 | aria.fm-df1h | provable-now | LyricsPage.tsx:101 carries the aria-label "Close lyrics" — toggle lyrics from the transport, click it, assert the surface closes |
 | aria.fm-wl67.1 | provable-now | internal/playlog, internal/store/plays.go and migration 004 are on main with tests; the comment's own gap ("no real session run, GetPlayLogCount > 0 unverified") is a normal store-level assertion to add |
 | aria.fm-bq4w | provable-now | Sidebar.tsx now has zero queue references and queue.spec.ts already proves the transport toggle — assert the rail has no queue row while the panel stays reachable |

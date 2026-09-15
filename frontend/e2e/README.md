@@ -91,6 +91,6 @@ not from what the spec happens to need.
 `scripts/mutation-sentinel.sh` breaks one line of source per tier and records
 which spec notices. A surviving mutation is a finding, not a script failure —
 but it is not automatically a coverage hole either: some mutations are
-*equivalent* and cannot change observable behaviour. The script documents one
+*equivalent* and cannot change observable behavior. The script documents one
 such case it rejected. Run it deliberately, read the transcript, and do not
 weaken a mutation until it is caught.

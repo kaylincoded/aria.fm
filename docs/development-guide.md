@@ -104,7 +104,7 @@ watch the app behave during an outage.
 | Adjust audio behavior | `internal/audio/player.go`, `backend_*.go`, `eq/` |
 | Add a context-menu action | `frontend/src/lib/menus/` (shared by rows, heroes, tiles and the palette) |
 | Tune playback poll cadence | `app/app.go` `emitLoop` ticker |
-| Change shell behaviour | `electron/main.js`; keep policy in the pure `sidecar-*.js` / `shell-guard.js` modules with tests |
+| Change shell behavior | `electron/main.js`; keep policy in the pure `sidecar-*.js` / `shell-guard.js` modules with tests |
 | Cut a release | `docs/releases/<tag>.md` + README changelog → tag → CI → `scripts/sign-release.sh` (maintainer, offline key) → `bump-aur.sh` / `publish-aur.sh` / `publish-copr.sh` |
 
 ## Performance work

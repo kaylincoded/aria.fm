@@ -65,7 +65,7 @@ confident-looking nothing:
 - The first script had an **em dash** in a log string. PowerShell read the file
   as ANSI, the character became mojibake, that broke the surrounding quoting,
   and `Set-Content` failed on the first line — after which everything ran
-  against a half-initialised state and no result file was ever written. The
+  against a half-initialized state and no result file was ever written. The
   script is now ASCII-only and checked for it before deployment.
 - Driving the VM through the noVNC console, synthetic canvas clicks move the
   pointer but do not take window focus, so a `Ctrl+V` intended for PowerShell

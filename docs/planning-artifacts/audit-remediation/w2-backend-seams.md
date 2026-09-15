@@ -350,7 +350,7 @@ exist first.
 - Reflection needs no `App` instance — `reflect.TypeOf((*app.App)(nil))` gives
   the pointer method set directly. Verified: it yields 81 names, identical to
   the static grep of `func (a *App) [A-Z]…` minus the 3 excluded.
-- The golden file freezes current behaviour *including its oddities*. It will
+- The golden file freezes current behavior *including its oddities*. It will
   record `RunNowPlaying` as a live `/api` endpoint — a method that pumps the
   macOS run loop and that the frontend never calls. Pinning it is not blessing
   it; flag it to whoever owns the trust boundary (C-6).
@@ -448,7 +448,7 @@ reaches both in full.
 Doing this first, before any refactor, is deliberate: it demonstrates the
 coverage gain is available from *writing tests*, and separates that from the
 gain that needs *structural change*. It also makes the `aria.fm-2ve` freeze
-behaviour — currently asserted nowhere — a regression test.
+behavior — currently asserted nowhere — a regression test.
 
 **Sharp edges.**
 - Assert the emitted payload, not just the call count. `freezePlayback`'s
@@ -517,7 +517,7 @@ the bare "Closed" the audit counts among its 43%. With a real clock, walking
   directly; it is the kind of concurrency bookkeeping that is right until
   someone touches it.
 - 12 call sites is a wide-ish diff for a mechanical change. Land it as its own
-  commit with no behaviour change, so a reviewer can read it as a substitution.
+  commit with no behavior change, so a reviewer can read it as a substitution.
 
 ### w2-backend-seams-07 — `pollPlayback`
 
@@ -1043,7 +1043,7 @@ something different than it did when written.
 
 **A floor is satisfiable by deleting uncovered code.** Removing 500 uncovered
 statements from `app.go` raises the percentage without a single new test. For
-this workstream that is mostly the desired behaviour — extraction is the goal —
+this workstream that is mostly the desired behavior — extraction is the goal —
 but it means the floors alone cannot prove tests were written. The line-count
 target in item 07 and the per-function coverage deltas in items 04-08 are what
 distinguish the two.

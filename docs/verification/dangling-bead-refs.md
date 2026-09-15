@@ -8,7 +8,7 @@ touched. Every claim below is reproducible with the commands quoted.
 | Dangling id | Cited where | Best candidate | Confidence |
 |---|---|---|---|
 | `aria.fm-3wq` | 6 sites in `internal/audio/eq/`, 1 in `docs/releases/v0.7.0.md`, commit trailer of `b1feb9a` | **`aria.fm-h1td`** — "EQ presets clip: boosts have no makeup headroom" | **High** |
-| `aria.fm-nrm` | 1 site: inside `aria.fm-h1td`'s own description (**not** `aria.fm-3v0o`, as the audit says) | **`aria.fm-3v0o`** — "No volume normalisation: source arrives full-scale and clips" | **High** |
+| `aria.fm-nrm` | 1 site: inside `aria.fm-h1td`'s own description (**not** `aria.fm-3v0o`, as the audit says) | **`aria.fm-3v0o`** — "No volume normalization: source arrives full-scale and clips" | **High** |
 
 Both ids resolve to nothing, and **neither has ever existed**:
 
@@ -95,7 +95,7 @@ Four independent lines of evidence, all pointing the same way.
    APPLIED rather than merely computed."
 
 **Confidence: high.** The only thing short of certainty is that nobody can now
-ask the author what they typed; every artefact points one way and none points
+ask the author what they typed; every artifact points one way and none points
 anywhere else. The two other EQ-adjacent beads are not plausible alternatives:
 `aria.fm-q47y` (2026-08-13, "configurable 10-band parametric EQ in Settings")
 is the feature that introduced the EQ, and `aria.fm-blkh` (2026-08-19, "Port
@@ -129,7 +129,7 @@ alone.
 inside a bead description:
 
 - **`aria.fm-h1td`, description, final sentence:** "Independent of
-  `aria.fm-nrm` (normalisation), which addresses the source level rather than
+  `aria.fm-nrm` (normalization), which addresses the source level rather than
   the EQ stage."
 
 Found with:
@@ -166,11 +166,11 @@ sends the repairer to `aria.fm-3v0o` to find a citation that is not there.
 
 ### Why the candidate is `aria.fm-3v0o`
 
-1. **Subject match.** `aria.fm-3v0o` is titled "No volume normalisation: source
+1. **Subject match.** `aria.fm-3v0o` is titled "No volume normalization: source
    arrives full-scale and clips". Its description: librespot-ffi builds its
    player with `normalisation: false` while pinning the Connect volume to
    `u16::MAX`, so lossy-decode overshoot clips while the signal is still at
-   unity. That is *precisely* "normalisation … addresses the source level
+   unity. That is *precisely* "normalization … addresses the source level
    rather than the EQ stage".
 
 2. **Created in the same instant as the citing bead.** Both `h1td` and `3v0o`
@@ -179,12 +179,12 @@ sends the repairer to `aria.fm-3v0o` to find a citation that is not there.
    disclaiming overlap with its sibling.
 
 3. **The string itself looks like a mnemonic, not a typo.** `nrm` is
-   "normalisation" abbreviated. Unlike `3wq`, it does not resemble a mistyped
+   "normalization" abbreviated. Unlike `3wq`, it does not resemble a mistyped
    random suffix — it reads as a placeholder written for a bead whose real id
    (`3v0o`) the writer had not read back.
 
 4. **No competing candidate exists.** No issue in the database has
-   normalisation as its subject other than `3v0o` (searched titles for
+   normalization as its subject other than `3v0o` (searched titles for
    `%normalis%`/`%clip%`/`%EQ%`; the only hits are `q47y`, `blkh`, `3v0o`,
    `h1td` and three unrelated UI issues).
 
@@ -197,7 +197,7 @@ the second reading is more likely.
 
 The only fix is a bead write — editing `aria.fm-h1td`'s description to say
 `aria.fm-3v0o` instead of `aria.fm-nrm`, or rewriting the clause as prose
-("independent of the source-level normalisation bug"). `h1td` is **closed**
+("independent of the source-level normalization bug"). `h1td` is **closed**
 (2026-09-13), so this is an archival correction, not a change to live work.
 That is also why w5 marked this item human-owned: the session that found it was
 forbidden from writing to beads.

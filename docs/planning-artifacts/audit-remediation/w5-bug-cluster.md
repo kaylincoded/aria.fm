@@ -96,9 +96,9 @@ reusable-credential start (0.1.6)`, `Cargo.toml:5`). At the current tip:
 - `~/Projects/librespot-ffi/src/playback.rs:196` — `initial_volume: u16::MAX,`
 - `~/Projects/librespot-patched/playback/src/config.rs:134` — `normalisation: false,`
 
-So the source does arrive at full scale with normalisation off, exactly as
+So the source does arrive at full scale with normalization off, exactly as
 filed. Note that 0.1.6 has *already been published* for zeroconf — the version
-number named in the bug's fix plan is spent, and the normalisation work needs
+number named in the bug's fix plan is spent, and the normalization work needs
 0.1.7.
 
 `aria.fm-sfgf` is the same pin surfacing through D-Bus. Contrary to the bug's
@@ -287,7 +287,7 @@ Done, concretely:
    with an observation from the `netcut.sh` rig, not a guess.
 5. **`aria.fm-3v0o` is scoped and either done or explicitly deferred with a
    reason.** It is the only genuinely cross-repo item in the cluster and the only
-   one that needs a `librespot-ffi` release; "done" means normalisation is
+   one that needs a `librespot-ffi` release; "done" means normalization is
    enabled and exposed through the FFI start call at 0.1.7, the pin here is
    bumped, and a Preferences ▸ Playback toggle exists (default on).
 6. **`aria.fm-al4i` and `aria.fm-h1td` are closed with proof artifacts**, not
@@ -316,8 +316,8 @@ This plan makes them possible (item 3 in particular) and hands them off.
 | w5-bug-cluster-12 | Repair the dangling bead references `aria.fm-3wq` and `aria.fm-nrm` | S | human | — | Updated comment/description citing a real ID | `bd show <id>` resolves for every ID cited in `internal/audio/eq/eq.go` and in `aria.fm-3v0o` |
 | w5-bug-cluster-13 | Close `aria.fm-al4i` with a proof artifact | S | agent | — | Recording exercising all four entry points and confirming only the dialog signs out | Recording reviewed against the four call sites listed in Current state |
 | w5-bug-cluster-14 | Close `aria.fm-h1td` with the existing test run as its proof | S | agent | — | The `TestPresetsNeverExceedUnity` output already captured above | Re-run at close time with `-count=1`; no new code |
-| w5-bug-cluster-15 | Enable normalisation in `librespot-ffi` and expose it through the FFI start call (`aria.fm-3v0o`) | L | agent | 12 | `librespot-ffi` 0.1.7 diff plus a before/after peak measurement on the same loud master | Measured dBFS peak from a captured PCM sample, not a listening impression |
-| w5-bug-cluster-16 | Bump the pin and add Preferences ▸ Playback normalisation toggle | M | agent | 15 | Screenshot of the toggle plus a served-hash check on the production build | Served bundle hash, per the project's own deploy rule — a build log is not evidence |
+| w5-bug-cluster-15 | Enable normalization in `librespot-ffi` and expose it through the FFI start call (`aria.fm-3v0o`) | L | agent | 12 | `librespot-ffi` 0.1.7 diff plus a before/after peak measurement on the same loud master | Measured dBFS peak from a captured PCM sample, not a listening impression |
+| w5-bug-cluster-16 | Bump the pin and add Preferences ▸ Playback normalization toggle | M | agent | 15 | Screenshot of the toggle plus a served-hash check on the production build | Served bundle hash, per the project's own deploy rule — a build log is not evidence |
 | w5-bug-cluster-17 | Regression test for `aria.fm-9est`'s real failure mode: a fix that leaves the repo | S | agent | 01, 03 | A CI step or test that fails when a known guard string is absent | Deliberately remove a guard locally, confirm the check goes red, restore |
 
 ## Detail
@@ -505,10 +505,10 @@ headline count are finished work whose only defect is a missing close reason —
 which means the open-bug count itself is one of the unverified claims. Resist
 re-implementing either: read the code, produce the artifact, close.
 
-### w5-bug-cluster-15 / -16 — Normalisation
+### w5-bug-cluster-15 / -16 — Normalization
 
 **What changes.** In `librespot-ffi`: replace `PlayerConfig::default()`
-(`src/playback.rs:166`) with a config that enables normalisation, and thread
+(`src/playback.rs:166`) with a config that enables normalization, and thread
 `normalisation_type` / `normalisation_pregain_db` / `normalisation_threshold_dbfs`
 through the FFI start call. Publish 0.1.7. Bump the pin here, add a Preferences ▸
 Playback toggle defaulting to on.
@@ -520,14 +520,14 @@ missing headroom is why the EQ needed makeup gain at all.
 
 **Sharp edges.** The bug's plan says "publish v0.1.6" — that number is already
 spent on zeroconf (`986d4e6`), so this is 0.1.7. Use librespot's `dynamic`
-method, which carries the limiter that stops normalised-up quiet tracks from
+method, which carries the limiter that stops normalized-up quiet tracks from
 clipping; the `basic` method does not and would trade one clipping bug for
 another. Do not pursue the F32 alternative the bug describes as a "structural
 alternative" in the same change — it ripples through `pcm.go`,
 `backend_alsa_linux.go` and the oto config, and bundling it makes the diff
 unreviewable. Measure the result: the proof is a dBFS peak from captured PCM, not
 a listening impression, because the whole failure mode is inaudible-until-it-isn't.
-Note also that enabling normalisation interacts with item 04 — once the source is
+Note also that enabling normalization interacts with item 04 — once the source is
 attenuated, local volume and MPRIS volume are operating on a different signal, so
 sequence 04 first and re-read the MPRIS value after 16 lands.
 
@@ -540,7 +540,7 @@ that guard correctly in July. The defect was that the guard left the shipping
 branch and nothing noticed for 92 commits. A unit test on `main` is what would
 have caught it, and it is the only item here that addresses the *class*.
 
-**Sharp edges.** Test the behaviour (a manager holding a blank token with a valid
+**Sharp edges.** Test the behavior (a manager holding a blank token with a valid
 expiry must not serve it), never the presence of a string — a grep-for-source
 check would pass on a rewritten-but-still-broken implementation, and would be
 exactly the kind of proof-shaped non-proof this audit exists to catch.
@@ -821,7 +821,7 @@ with, near the other derived flags around `frontend/src/App.tsx:177`:
    including when it is `""`. Whether a real blip can produce a 200 with an empty
    product I do not know; it is worth watching for during item 09 but I am not
    claiming it happens.
-5. **Item 04 and item 15 interact.** Enabling normalisation changes the signal
+5. **Item 04 and item 15 interact.** Enabling normalization changes the signal
    that local volume attenuates. Landing them in the wrong order means measuring
    MPRIS volume against a moving target. Sequence 04, then 15/16, then re-read.
 6. **Three fixes here are frontend and the frontend has no test runner.** Items
@@ -844,7 +844,7 @@ with, near the other derived flags around `frontend/src/App.tsx:177`:
   diagnostic half rather than treated as one fix.
 - **That the MPRIS fix converges rather than oscillates.** The godbus
   `prop.EmitTrue` machinery emitting only on change is my reading of the library's
-  behaviour, not something I observed. Item 04's 60-second read is what settles it.
+  behavior, not something I observed. Item 04's 60-second read is what settles it.
 - **The audible effect of any of these fixes.** I did not launch the app, per
   instruction. Every claim about `aria.fm-3v0o` and `aria.fm-h1td` is about code
   and test output, never about sound. h1td's tests prove a mathematical property
@@ -854,7 +854,7 @@ with, near the other derived flags around `frontend/src/App.tsx:177`:
 - **That `librespot-ffi` 0.1.7 will behave as the bug predicts.** I read the
   config defaults and confirmed the flags exist and the values are as described.
   I did not build it, and I have not measured what enabling `dynamic`
-  normalisation does to this signal chain. Item 15's peak measurement is the
+  normalization does to this signal chain. Item 15's peak measurement is the
   first real evidence.
 - **The intended targets of `aria.fm-3wq` and `aria.fm-nrm`.** Both are cited as
   authority and neither resolves. I do not know whether they were renamed,
