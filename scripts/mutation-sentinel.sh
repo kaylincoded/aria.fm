@@ -19,7 +19,7 @@
 #
 # Usage:
 #   scripts/mutation-sentinel.sh              # every tier
-#   scripts/mutation-sentinel.sh unit         # one tier: unit | browser | shell
+#   scripts/mutation-sentinel.sh unit         # one tier: unit | browser | shell | go
 #
 # Writes artifacts/mutation-sentinel-<commit>.txt.
 
@@ -37,6 +37,9 @@ TOUCHED=(
   frontend/src/lib/progressGlide.ts
   frontend/src/App.tsx
   electron/shell-guard.js
+  app/library.go
+  app/catalog.go
+  app/radio.go
 )
 
 dirty=$(git status --porcelain -- "${TOUCHED[@]}" 2>/dev/null)
@@ -219,6 +222,77 @@ mutate shell \
     return {
       load: true,' \
   "(cd electron && npm test)"
+
+# -------------------------------------------------------------------- go ----
+# Tier 4: go test over the app package (aria.fm-q2w8).
+#
+# The tier exists because of what the decomposition work covered. app.go's
+# library, catalog and radio code is mostly delegation and bookkeeping, and
+# coverage over code shaped like that is worth very little: a test that calls
+# SaveTracks and checks it returned nil executes every statement in it and
+# would pass against a body that called SaveAlbums. The tests assert the
+# OUTGOING call for exactly that reason, and these mutations are the argument
+# that they do.
+#
+# Every case below is a one-token change that leaves the app working. Music
+# still plays, pages still render, nothing errors — which is why none of them
+# would be found by running the app and looking at it.
+
+mutate go \
+  app/library.go \
+  "RemoveSavedAlbums removes saved TRACKS — the copy-paste this block invites" \
+  'return a.api.RemoveSavedAlbums(a.ctx, ids)' \
+  'return a.api.RemoveSavedTracks(a.ctx, ids)' \
+  "go test ./app/ -count=1"
+
+mutate go \
+  app/library.go \
+  "saving a playlist to the library makes the follow public" \
+  'return a.api.FollowPlaylist(a.ctx, playlistID, false)' \
+  'return a.api.FollowPlaylist(a.ctx, playlistID, true)' \
+  "go test ./app/ -count=1"
+
+mutate go \
+  app/catalog.go \
+  "the album batch reads the artist cache — a permanent cold cache, not an error" \
+  'cached, _ := a.metaStore.GetEntities("albums", ids)' \
+  'cached, _ := a.metaStore.GetEntities("artists", ids)' \
+  "go test ./app/ -count=1"
+
+mutate go \
+  app/catalog.go \
+  "the artist batch refetches its cache hits, burning the rate limit it exists to save" \
+  'got, err := a.api.GetArtists(a.ctx, miss)' \
+  'got, err := a.api.GetArtists(a.ctx, ids)' \
+  "go test ./app/ -count=1"
+
+mutate go \
+  app/radio.go \
+  "StartRadio plays the page-sized batch over /play's undocumented uris ceiling" \
+  'first, err := station.Take(radioInitialBatch)' \
+  'first, err := station.Take(stationViewTracks)' \
+  "go test ./app/ -count=1"
+
+mutate go \
+  app/radio.go \
+  "the station page caches under the resolved seed, so a track seed never hits" \
+  'a.stationCache.put(seedURI, view)' \
+  'a.stationCache.put(station.Seed, view)' \
+  "go test ./app/ -count=1"
+
+mutate go \
+  app/radio.go \
+  "the radio top-up fires on every poll instead of at the low-water mark" \
+  'if len(q.Queue) >= radioLowWater {' \
+  'if len(q.Queue) >= radioRefillTo {' \
+  "go test ./app/ -count=1"
+
+mutate go \
+  app/radio.go \
+  "a failing queue write is retried for the rest of the batch" \
+  'return // back off; retry on the next poll' \
+  'continue' \
+  "go test ./app/ -count=1"
 
 say ""
 say "${CAUGHT} caught, ${SURVIVED} survived"
