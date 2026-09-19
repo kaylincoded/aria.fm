@@ -161,13 +161,22 @@ func TestDuplicateEntryFailsOwnEntryClause(t *testing.T) {
 	}
 }
 
-func TestForeignAttributesFailOwnEntryClause(t *testing.T) {
-	r := goodRun()
-	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 1, EntryLibrespot: 1}, EntryLibrespot)
-	if _, ok := failedClauses(t, r)["D2"]; !ok {
-		t.Error("D2 passed with an item go-keyring did not write")
-	}
-}
+// TestForeignAttributesFailOwnEntryClause USED TO BE HERE and asserted that an
+// item carrying an attribute beyond {service, username} fails D2, on the
+// theory that such an item was written by something other than the app.
+//
+// It is gone because the theory is false, and the first live run of this rig
+// (2026-09-19) is what disproved it. libsecret adds xdg:schema on store
+// whoever does the storing, so EVERY item under the service carries it,
+// including the two the app created seconds after the keyring was emptied to
+// zero. The attribute value does not separate them either — the app's items
+// and secret-tool's both read org.freedesktop.Secret.Generic.
+//
+// This is a deletion, not a relaxation. The behaviour it asserted was wrong,
+// and keeping it would mean C-2 can never pass on a real machine. What it was
+// reaching for — a shadowed entry the app cannot see past — is covered by
+// TestShadowedEntryStillFailsWhenAttributesMatch, on the count, which detects
+// the shadow whoever wrote it.
 
 // A restart that resumed AND opened a browser is still a failure: the
 // contract says "resumes signed in with NO browser round-trip", and the
@@ -305,5 +314,49 @@ func TestC2NeedsTheKeyringEntry(t *testing.T) {
 	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 1})
 	if _, ok := failedClauses(t, r)["C2"]; !ok {
 		t.Error("C2 passed with no librespot keyring entry — the keyring witness is not being consulted")
+	}
+}
+
+// The regression from this rig's first live run (2026-09-19). A sound sign-in
+// was failed at D2 because every item carried xdg:schema, which libsecret
+// adds on store whoever writes it — so the items the app had just created
+// from an empty keyring were read as another tool's. The run proved it
+// itself: the clear took the keyring to 0, and the two items that came back
+// could only have been go-keyring's.
+//
+// The snapshot may still RECORD such items; what must not happen is a clause
+// failing on that alone.
+func TestSchemaAttributeAloneDoesNotFailOwnEntryClause(t *testing.T) {
+	r := goodRun()
+	// Exactly the live reading: one item per grant, both "foreign".
+	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 1, EntryLibrespot: 1},
+		EntryWebAPI, EntryLibrespot)
+	if _, ok := failedClauses(t, r)["D2"]; ok {
+		t.Errorf("D2 failed a clean one-item-per-grant keyring:\n%s", Decide(r))
+	}
+}
+
+// The trap the clause actually exists for must still be caught, and caught
+// when the shadow carries the same attributes as the real item — which,
+// after the fix above, is the only way a shadow ever presents.
+func TestShadowedEntryStillFailsWhenAttributesMatch(t *testing.T) {
+	r := goodRun()
+	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 2, EntryLibrespot: 1})
+	if _, ok := failedClauses(t, r)["D2"]; !ok {
+		t.Errorf("D2 passed a shadowed Web API entry:\n%s", Decide(r))
+	}
+}
+
+// An unrelated token under the same service is not this contract's business.
+// stats.fm keeps one there; failing C-2 for it would be the instrument
+// inventing a defect, which is the mistake this whole file is downstream of.
+func TestUnrelatedEntryUnderTheServiceIsReportedNotFailed(t *testing.T) {
+	r := goodRun()
+	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 1, EntryLibrespot: 1, "statsfm": 1})
+	if _, ok := failedClauses(t, r)["D2"]; ok {
+		t.Errorf("D2 failed because of an unrelated entry:\n%s", Decide(r))
+	}
+	if !strings.Contains(Decide(r).String(), "statsfm") {
+		t.Errorf("the unrelated entry should still be reported:\n%s", Decide(r))
 	}
 }

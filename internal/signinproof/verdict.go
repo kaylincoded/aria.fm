@@ -68,6 +68,24 @@ func (k *KeyringSnapshot) count(name string) int {
 
 func (k *KeyringSnapshot) foreign() bool { return k != nil && len(k.Foreign) > 0 }
 
+// otherEntries names items under the service that are neither grant — a
+// stats.fm token, say. Reported, never failed on: the contract is about the
+// two grants living apart, and it says nothing about what else may share the
+// service.
+func (k *KeyringSnapshot) otherEntries() []string {
+	if k == nil {
+		return nil
+	}
+	var out []string
+	for name := range k.Entries {
+		if name != EntryWebAPI && name != EntryLibrespot {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // Phase is what was observed across one window of the run.
 type Phase struct {
 	// Markers are the log marker constants above that appeared, after
@@ -196,10 +214,29 @@ func Decide(r Run) Verdict {
 		"web-api marker=%v librespot marker=%v", r.SignIn.has(MarkerWebAPIGrant), r.SignIn.has(MarkerLibrespotGrant))
 
 	// D2 — each grant in its own entry, exactly once, unshadowed.
+	//
+	// JUDGED ON COUNTS, NOT ON ATTRIBUTES, and the first run of this rig is
+	// why. It failed a sound sign-in by calling both items foreign, because
+	// it treated any attribute beyond {service, username} as another tool's
+	// fingerprint. libsecret adds xdg:schema on store whoever writes, so the
+	// items the app had just created from an EMPTY keyring were flagged as
+	// not its own. The attribute VALUE does not separate them either: the
+	// app's items and secret-tool's both read org.freedesktop.Secret.Generic.
+	// There is no attribute reading that identifies the writer, so the check
+	// was not mis-tuned, its premise was false.
+	//
+	// The count survives, and it is the reading that catches the real trap.
+	// go-keyring acts on SearchItems()[0] — one arbitrary match — so a second
+	// item under the same {service, username} is invisible to the app, may be
+	// the one it reads back, and is not removed when it deletes "the" entry.
+	// That shadowing shows up as a count above one whoever wrote it, which is
+	// what the memory note keyring-secret-tool-duplicates records and what
+	// this clause exists to refuse.
 	web, lrs := r.AfterSignIn.count(EntryWebAPI), r.AfterSignIn.count(EntryLibrespot)
-	ownEntries := web == 1 && lrs == 1 && !r.AfterSignIn.foreign()
+	ownEntries := web == 1 && lrs == 1
 	add("D2", "each grant written to its OWN keyring entry", ownEntries,
-		"%q=%d %q=%d foreign-attribute items: %v", EntryWebAPI, web, EntryLibrespot, lrs, orNone(r.AfterSignIn.Foreign))
+		"%q=%d %q=%d (want 1 each; >1 means a shadowed entry) other entries: %v",
+		EntryWebAPI, web, EntryLibrespot, lrs, orNone(r.AfterSignIn.otherEntries()))
 
 	// D3 — cold restart resumes signed in with NO browser round-trip.
 	//
