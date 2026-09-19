@@ -175,19 +175,21 @@ func TestReachPollingExpectedMirrorsThePollGuard(t *testing.T) {
 	}
 	for _, signedIn := range []bool{true, false} {
 		for _, st := range states {
-			want := decidePoll(pollInputs{signedIn: signedIn, sessionState: st}) != pollSkip ||
-				(signedIn && st == SessionConnected)
 			got := reachPollingExpected(signedIn, st)
-			// decidePoll can skip for reasons beyond the fetch guard (a fetch
-			// error), so the check that matters is the one-way one: if we say
-			// polling is expected, decidePoll must not have skipped it BEFORE
-			// the fetch.
-			if got && !(signedIn && st == SessionConnected) {
-				t.Errorf("reachPollingExpected(%v, %q) = true but pollPlayback would not fetch", signedIn, st)
+			// pollPlayback fetches iff signed in AND connected. decidePoll can
+			// additionally skip for reasons that come AFTER the fetch (a
+			// non-nil fetchErr), so it is not the thing to compare against —
+			// the guard is.
+			wantFetch := signedIn && st == SessionConnected
+			if got != wantFetch {
+				t.Errorf("reachPollingExpected(%v, %q) = %v, but pollPlayback would %s",
+					signedIn, st, got, map[bool]string{true: "fetch", false: "not fetch"}[wantFetch])
 			}
-			_ = want
-			if !got && signedIn && st == SessionConnected {
-				t.Errorf("reachPollingExpected(%v, %q) = false but pollPlayback would fetch", signedIn, st)
+			// And when the guard says no fetch, decidePoll must already be
+			// skipping — otherwise the two have drifted and the watchdog would
+			// be reporting an outage against silence pollPlayback chose.
+			if !wantFetch && decidePoll(pollInputs{signedIn: signedIn, sessionState: st}) != pollSkip {
+				t.Errorf("decidePoll does not skip for (%v, %q) although no fetch happens", signedIn, st)
 			}
 		}
 	}
