@@ -233,3 +233,77 @@ func TestVerdictOutputCarriesNoCredentialShapes(t *testing.T) {
 		t.Errorf("verdict output contains credential-shaped strings: %q", got)
 	}
 }
+
+// The duplicate trap and the C2 discriminator, in one run.
+//
+// The clear removed one of two items answering to "spotify-librespot" — which
+// is all go-keyring's Delete ever removes — so a STALE grant-2 entry survived
+// into a run that then obtained only grant 1. The keyring witness is now a
+// liar: the entry name is present and it is not this run's grant.
+//
+// This is why C2 does not rest on the entry name. connect:connected cannot
+// arrive without a live librespot session, and the active device cannot be
+// this install's without one, so the other two witnesses hold the line while
+// the cheapest one is wrong.
+func TestStaleGrantTwoEntryDoesNotSatisfyC2(t *testing.T) {
+	r := goodRun()
+	r.AfterClear = snap(map[string]int{EntryLibrespot: 1})
+	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 1, EntryLibrespot: 1})
+	r.SignIn.Markers = []string{MarkerWebAPIGrant}
+	r.SignIn.Events = []string{"session:state=connecting"}
+	r.SignIn.ActiveDevice = ""
+
+	bad := failedClauses(t, r)
+	if _, ok := bad["P1"]; !ok {
+		t.Error("P1 passed although the clear left an item behind")
+	}
+	if _, ok := bad["C2"]; !ok {
+		t.Error("C2 was satisfied by a stale entry name — the entry-name witness was trusted alone")
+	}
+}
+
+// Each of C2's three witnesses is load-bearing on its own. Without these the
+// witnesses could be quietly dropped one at a time and every other test here
+// would stay green, because in the runs above more than one of them is
+// already false.
+
+// The instrument missed connect:connected — the observer attached late, or
+// the frame was dropped. Everything else looks right. The rig must fail:
+// "nothing recorded it" is not "it happened", which is the reading error
+// that produced three unusable outage runs on aria.fm-tebo.
+func TestC2NeedsTheSessionEventEvenWhenEverythingElseLooksRight(t *testing.T) {
+	r := goodRun()
+	r.SignIn.Events = []string{"session:state=connecting", "connect:playing", "player:playing"}
+	if _, ok := failedClauses(t, r)["C2"]; !ok {
+		t.Error("C2 passed without connect:connected — the session witness is not being consulted")
+	}
+}
+
+// Grant 2 really did connect, and the user pressed play on their phone. D1,
+// D2 and D3 are all satisfied; the recording still does not show what C-2
+// asks it to show, because the audible track came from a device grant 1
+// alone could have driven. Failing here is a false negative on the grant and
+// the right answer on the artifact: the fix is to play on Aria and re-record.
+func TestC2NeedsThePlayingTrackToBeOnThisDevice(t *testing.T) {
+	r := goodRun()
+	r.SignIn.ActiveDevice = "Kaylin's Phone"
+	bad := failedClauses(t, r)
+	if _, ok := bad["C2"]; !ok {
+		t.Error("C2 passed with the track playing on another device — the device witness is not being consulted")
+	}
+	for _, id := range []string{"D1", "D2", "D3"} {
+		if _, ok := bad[id]; ok {
+			t.Errorf("clause %s should still pass: the grant was obtained, only the recording is wrong", id)
+		}
+	}
+}
+
+// And the entry name itself: a session that connected but wrote nothing
+// durable has not satisfied "writes each to its own keyring entry".
+func TestC2NeedsTheKeyringEntry(t *testing.T) {
+	r := goodRun()
+	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 1})
+	if _, ok := failedClauses(t, r)["C2"]; !ok {
+		t.Error("C2 passed with no librespot keyring entry — the keyring witness is not being consulted")
+	}
+}
