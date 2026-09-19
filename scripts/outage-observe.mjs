@@ -4,6 +4,7 @@
 // Usage:
 //   node scripts/outage-observe.mjs <out.json> [all|ap] [seconds] [--play] [--tail=N]
 //                                    [--restore-on-drop=N] [--drop-at=N]
+//                                    [--cut-on-restart]
 //
 // Needs a running aria-server on 127.0.0.1:34115 and the netcut sudoers rule
 // (scripts/netcut.sudoers, aria.fm-n3vh). --play starts real playback first,
@@ -80,6 +81,27 @@ const TAIL = Number((process.argv.find((a) => a.startsWith("--tail=")) || "--tai
 //
 // It is NOT a substitute for question 1, and a record that uses it has to say
 // which question it answered.
+// --cut-on-restart inverts the order: tear the session down FIRST, with the
+// network still up, and blackhole it the instant the teardown lands — before
+// the bring-up can finish.
+//
+// WHY THE ORDER MATTERS, learned the hard way in run 4. Cutting first and then
+// asking the app to restart does not work: librespot.Stop() stopped the player
+// (CallbackSink::stop, player:paused) and then spirc_task never completed. 60s
+// later there was still no connect:ended and no session:state. A teardown
+// needs the access point too, so during an outage the restart simply hangs —
+// which is its own defect, and belongs to aria.fm-o8dt beside the rest.
+//
+// Done in this order the teardown is clean (the link is alive for it) and the
+// bring-up is the part that meets the outage: startSessionAsync's token fetch
+// fails, scheduleReconnect runs, and the backoff states the banner renders
+// from are finally reachable with the network genuinely gone.
+//
+// The window between teardown and a successful reconnect is about 1.6s
+// (aria.fm-80l measured connect:ended at +580ms and connected by +2179ms), so
+// the frames are polled every 100ms and `ap` mode is used: one nftables rule,
+// no DNS lookups, installed in a fraction of that.
+const CUT_ON_RESTART = process.argv.includes("--cut-on-restart");
 const DROP_AT = process.argv.find((a) => a.startsWith("--drop-at="));
 const DROP_AT_MS = DROP_AT ? Number(DROP_AT.split("=")[1]) * 1000 : null;
 const RESTORE_ON_DROP = process.argv.find((a) => a.startsWith("--restore-on-drop="));
@@ -178,9 +200,46 @@ const flush = async (phase) => {
 let d = await flush("before");
 note(`BEFORE: ${JSON.stringify(d.samples[d.samples.length - 1])}`);
 
-note(`--- cutting ${MODE} for ${SECS}s, WITH AUDIO PLAYING ---`);
-spawn("sudo", ["-n", "/usr/local/sbin/aria-netcut", SECS, MODE], { stdio: "ignore" });
-cutAt = Date.now();
+if (CUT_ON_RESTART) {
+  // Mark where the frame log stands, so the teardown we wait for is the one
+  // this restart causes and not an older frame.
+  const mark = await page.evaluate(() => (window.__frames || []).length);
+  const started = Date.now();
+  const r = await page.evaluate(async () => {
+    const g = await fetch("/api/GetSettings", { method: "POST", headers: { "Content-Type": "application/json" }, body: "[]" });
+    const bytes = (await g.json())?.cache?.audio_limit_bytes;
+    if (typeof bytes !== "number") return { error: "no audio_limit_bytes" };
+    const u = await fetch("/api/UpdateCacheLimit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify([bytes]) });
+    return { bytes, status: u.status };
+  });
+  note(`restart requested (cap rewritten to its own value): ${JSON.stringify(r)}`);
+
+  // Wait for the session to actually come down, polling fast.
+  let teardownAt = null;
+  for (let i = 0; i < 300 && teardownAt === null; i++) {
+    teardownAt = await page.evaluate((m) => {
+      const f = (window.__frames || []).slice(m).find(
+        (x) => x.event === "connect:ended" ||
+               (x.event === "session:state" && x.data?.state !== "connected"),
+      );
+      return f ? f.t : null;
+    }, mark);
+    if (teardownAt === null) await page.waitForTimeout(100);
+  }
+  if (teardownAt === null) {
+    note("the session never came down after the restart request — aborting rather than cutting a session that is still up");
+    await browser.close();
+    process.exit(3);
+  }
+  note(`teardown observed ${Date.now() - teardownAt}ms ago (${((teardownAt - started) / 1000).toFixed(2)}s after the request) — cutting NOW`);
+  spawn("sudo", ["-n", "/usr/local/sbin/aria-netcut", SECS, MODE], { stdio: "ignore" });
+  cutAt = Date.now();
+  note(`--- cut ${MODE} for ${SECS}s, into a session that is mid-restart ---`);
+} else {
+  note(`--- cutting ${MODE} for ${SECS}s, WITH AUDIO PLAYING ---`);
+  spawn("sudo", ["-n", "/usr/local/sbin/aria-netcut", SECS, MODE], { stdio: "ignore" });
+  cutAt = Date.now();
+}
 
 // A fresh short cut deletes the nftables table on entry and again on exit, so
 // running one is how an in-flight blackhole is lifted early from a process
