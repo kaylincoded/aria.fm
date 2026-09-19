@@ -81,8 +81,37 @@ The 4.2-point spread collapses to 1.1, which is ordinary toolchain spread.
 The darwin twin got the same treatment (`HOME`, since `UserCacheDir` is
 `$HOME/Library/Caches` there), including the quarantine test, which was
 planting a `com.apple.quarantine` xattr on the developer's real cached
-cdylib. **Unverified:** darwin is not built in CI and would not compile
-here — the `.dylib` embed artifact is not staged.
+cdylib.
+
+### The darwin half, run on darwin
+
+Not a cross-compile check — run on `macbook.local` (macOS 26.5.2, arm64,
+go1.25.0, a third toolchain) in a throwaway `git worktree`, against a
+`loader_darwin_test.go` byte-identical to this branch's parent. The real
+`~/Library/Caches/aria/lib` there held two stale extracted dylibs going
+back to July, the same littering linux showed.
+
+| | measured |
+|---|---|
+| pre-fix, real cache warm — run 1, 2, 3 | 10.7% each |
+| pre-fix, real cache cold for the staged hash | **14.3%**, then 10.7%, 10.7% |
+| **post-fix** — run 1, 2, 3 | **14.3% each** |
+| **post-fix**, from a fresh `HOME` | **14.3%** |
+
+Same shape as linux: 3.6 points of swing driven by nothing but whether the
+machine had run the test before, gone after the fix. `extractEmbedded` goes
+to 55.6%. And the real cache's mtimes are unchanged across every post-fix
+run — the test no longer writes to it at all.
+
+**A separate bug, found on the way in.** The `.dylib` staged in that
+checkout is the wrong architecture: `.librespot_ffi.dylib.stamp` reads
+`v0.1.6 liblibrespot_ffi-darwin-x86_64.dylib` and `file` agrees, on an
+arm64 Mac. `dlopen` fails with *incompatible architecture*, so
+`TestExtractEmbedded` is red there for reasons that have nothing to do with
+this ticket. The two older copies in the cache are arm64, so this is a
+regression in what was staged on 2026-09-14, not a standing condition. The
+runs above used one of those arm64 copies as the embed artifact. Filed
+separately; not fixed here.
 
 ### The toolchain premise itself holds
 
@@ -178,8 +207,14 @@ docker run … golang:1.26-trixie … check-coverage exit 0, 17 packages    (go1
 
 ## 5. What this does not prove
 
-- **The darwin half is unverified.** Same defect, same fix, never compiled
-  or run — there is no staged `.dylib` and no macOS in CI.
+- **Darwin is verified but not gated.** It was run on a real arm64 Mac
+  (above), on go1.25.0 — a toolchain neither of the other two positions
+  uses, so its 14.3% is not comparable to the linux floors and no floor was
+  set from it. There is still no macOS in CI, so nothing stops the darwin
+  test regressing again; only someone running it by hand would notice.
+- **That run needed an arm64 cdylib substituted in** because the staged one
+  is x86_64. The fix was exercised against a genuine arm64 librespot_ffi,
+  but an older build than the version pinned in `librespot-ffi.version`.
 - **`internal/audio` reads 36.7 desktop against 30.2 container**, a 6.5-point
   spread against the ~1 point everything else shows. Unexplained. Its floor
   is 4.9 so nothing depends on the answer today, but anyone raising that
