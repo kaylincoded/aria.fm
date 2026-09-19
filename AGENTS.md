@@ -12,6 +12,24 @@ bd close <id>         # Complete work
 bd dolt push          # Push beads data to remote
 ```
 
+## Working in a worktree
+
+A fresh `wt switch --create` worktree is a clean checkout, and three build
+inputs are not in git: `frontend/node_modules` (tsc — without it the first
+Taskfile step fails with `tsc: command not found`),
+`internal/librespot/embedded/librespot_ffi.so` (go:embed'ed, so bare
+`go build`/`go test` do not COMPILE without it), and `electron/node_modules`.
+
+`.config/wt.toml` installs them — the first two blocking, Electron in the
+background because it pulls ~120MB most sessions never use. Project hooks
+require the user's approval once per machine (`wt config approvals add`); an
+agent must not approve them. Without approval, stage them by hand:
+
+```bash
+(cd frontend && bun install --frozen-lockfile)   # bun may need ~/.bun/bin on PATH
+bash scripts/fetch-librespot-ffi.sh
+```
+
 ## Non-Interactive Shell Commands
 
 **ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.
