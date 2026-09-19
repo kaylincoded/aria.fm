@@ -3,9 +3,12 @@
 package librespot
 
 import (
+	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -177,4 +180,88 @@ func TestExtractEmbeddedNoQuarantineXattr(t *testing.T) {
 		t.Fatalf("extract over quarantined cache moved: %s != %s", path2, path)
 	}
 	assertClean(path2)
+}
+
+// machoHeader builds the first 8 bytes of a thin 64-bit Mach-O with the given
+// cputype, which is all machoArch reads.
+func machoHeader(cpuType uint32) []byte {
+	b := make([]byte, 8)
+	binary.LittleEndian.PutUint32(b[0:4], 0xfeedfacf)
+	binary.LittleEndian.PutUint32(b[4:8], cpuType)
+	return b
+}
+
+// TestMachoArch pins the header parser itself, in both directions. Without
+// this the arch assertion below could be green because machoArch answers ""
+// for everything — the vacuous-gate failure mode that cost the ISA check its
+// teeth on ARM once already (see the fetch script's check_isa notes).
+func TestMachoArch(t *testing.T) {
+	cases := []struct {
+		name string
+		in   []byte
+		want string
+	}{
+		{"arm64", machoHeader(0x0100000c), "arm64"},
+		{"x86_64", machoHeader(0x01000007), "amd64"},
+		{"32-bit macho", append([]byte{0xce, 0xfa, 0xed, 0xfe}, machoHeader(0x00000007)[4:]...), ""},
+		{"fat wrapper", []byte{0xca, 0xfe, 0xba, 0xbe, 0x00, 0x00, 0x00, 0x02}, ""},
+		{"elf", []byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0}, ""},
+		{"truncated", []byte{0xcf, 0xfa, 0xed}, ""},
+		{"empty", nil, ""},
+	}
+	for _, tc := range cases {
+		if got := machoArch(tc.in); got != tc.want {
+			t.Errorf("machoArch(%s) = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestAssertEmbeddedArchRejectsForeignArch: the diagnosis path. A cdylib for
+// the other darwin arch must be refused by name, with the restage command,
+// rather than handed to dlopen to fail as "incompatible architecture"
+// (aria.fm-erpd).
+func TestAssertEmbeddedArchRejectsForeignArch(t *testing.T) {
+	foreign := map[string]uint32{"arm64": 0x01000007, "amd64": 0x0100000c}[runtime.GOARCH]
+	if foreign == 0 {
+		t.Skipf("no foreign darwin arch defined for GOARCH=%s", runtime.GOARCH)
+	}
+
+	err := assertEmbeddedArch(machoHeader(foreign))
+	if err == nil {
+		t.Fatal("assertEmbeddedArch accepted a cdylib built for the other darwin arch")
+	}
+	// The message has to carry the fix; a bare mismatch is what dlopen
+	// already says, and it is what sent this bug to a bead.
+	if !strings.Contains(err.Error(), "fetch-librespot-ffi.sh darwin") {
+		t.Errorf("error does not name the restage command: %v", err)
+	}
+
+	// Positive control: the matching arch, and an unidentifiable blob (whose
+	// arch is check_isa's business at stage time), must both pass.
+	if err := assertEmbeddedArch(machoHeader(map[string]uint32{"arm64": 0x0100000c, "amd64": 0x01000007}[runtime.GOARCH])); err != nil {
+		t.Errorf("assertEmbeddedArch rejected this binary's own arch: %v", err)
+	}
+	if err := assertEmbeddedArch([]byte("not a mach-o")); err != nil {
+		t.Errorf("assertEmbeddedArch rejected an unidentifiable blob: %v", err)
+	}
+}
+
+// TestEmbeddedCdylibMatchesGOARCH is the one that goes red on a checkout a mac
+// universal build walked away from: it stages arm64 then x86_64 into the one
+// shared embed path, so an Apple-silicon tree is left holding x86_64 while the
+// stamp agrees with it and `go test` never restages (aria.fm-erpd).
+//
+// Separate from TestExtractEmbedded, which also fails there but only at
+// dlopen, naming neither the staging step nor the command that fixes it.
+func TestEmbeddedCdylibMatchesGOARCH(t *testing.T) {
+	if len(embeddedLib) == 0 {
+		t.Skip("embedded cdylib not staged; run scripts/fetch-librespot-ffi.sh darwin first")
+	}
+	got := machoArch(embeddedLib)
+	if got == "" {
+		t.Fatalf("embedded cdylib is not a thin 64-bit Mach-O — restage it with `scripts/fetch-librespot-ffi.sh darwin %s`", darwinArchFlag(runtime.GOARCH))
+	}
+	if got != runtime.GOARCH {
+		t.Fatalf("embedded cdylib is %s but this binary is %s — restage with `scripts/fetch-librespot-ffi.sh darwin %s` (a mac universal build leaves the other arch staged)", got, runtime.GOARCH, darwinArchFlag(runtime.GOARCH))
+	}
 }

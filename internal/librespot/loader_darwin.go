@@ -5,11 +5,13 @@ package librespot
 import (
 	"crypto/sha256"
 	_ "embed"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"golang.org/x/sys/unix"
 )
@@ -57,9 +59,78 @@ func Locate() (string, error) {
 // instead of clobbering one a running process may still have mmap'd (the
 // reason embedding makes self-update tractable), and an unchanged version
 // reuses the copy extracted on a prior launch.
+
+// machoArch reports the architecture of a thin 64-bit Mach-O, spelled as a
+// GOARCH, or "" for any other shape (a fat wrapper, a truncated file, not a
+// Mach-O at all). It reads the header rather than asking the system, for the
+// same reason scripts/fetch-librespot-ffi.sh does: the answer is a property of
+// the file, and every tool that would otherwise be asked reports the host's
+// view instead.
+func machoArch(b []byte) string {
+	const (
+		machoMagic64 = 0xfeedfacf // MH_MAGIC_64, little-endian on disk
+		cpuTypeX8664 = 0x01000007 // CPU_TYPE_I386 | CPU_ARCH_ABI64
+		cpuTypeArm64 = 0x0100000c // CPU_TYPE_ARM  | CPU_ARCH_ABI64
+	)
+	if len(b) < 8 || binary.LittleEndian.Uint32(b) != machoMagic64 {
+		return ""
+	}
+	switch binary.LittleEndian.Uint32(b[4:8]) {
+	case cpuTypeX8664:
+		return "amd64"
+	case cpuTypeArm64:
+		return "arm64"
+	}
+	return ""
+}
+
+// darwinArchFlag spells a GOARCH the way fetch-librespot-ffi.sh and the
+// registry do, so the error below can name the command that fixes it.
+func darwinArchFlag(goarch string) string {
+	if goarch == "amd64" {
+		return "x86_64"
+	}
+	return goarch
+}
+
+// assertEmbeddedArch refuses a cdylib built for the other darwin arch.
+//
+// This is the one staging mistake nothing upstream can catch. The staging
+// stamp is keyed on the artifact NAME, so it is perfectly CONSISTENT with a
+// wrong-arch dylib — the tree was, after all, deliberately staged that way for
+// the other half of a universal build — and go:embed takes whatever is in the
+// tree at compile time without restaging. A mac universal build therefore
+// leaves an arm64 checkout holding an x86_64 dylib, and the next plain
+// `go test ./...` or `go build` bakes it in (aria.fm-erpd).
+//
+// Without this the symptom is dlopen's "incompatible architecture" deep in a
+// test failure or a launch, which names neither the staging step nor the
+// command that fixes it. Checking the eight header bytes we already hold costs
+// nothing and turns it into a diagnosis.
+//
+// The comparison is against GOARCH, not the host: the amd64 half of a
+// universal build is SUPPOSED to carry the x86_64 dylib, and runs under
+// Rosetta on Apple silicon, where x86_64 is exactly what dlopen needs.
+func assertEmbeddedArch(b []byte) error {
+	got := machoArch(b)
+	if got == "" || got == runtime.GOARCH {
+		// "" means we cannot identify it from the header; that is the ISA
+		// gate's business at stage time, not a reason to refuse here.
+		return nil
+	}
+	return fmt.Errorf("librespot: embedded cdylib is %s but this binary is %s — "+
+		"internal/librespot/embedded/librespot_ffi.dylib was staged for the wrong arch "+
+		"(a mac universal build stages both); restage with "+
+		"`scripts/fetch-librespot-ffi.sh darwin %s` and rebuild",
+		got, runtime.GOARCH, darwinArchFlag(runtime.GOARCH))
+}
+
 func extractEmbedded() (string, error) {
 	if len(embeddedLib) == 0 {
 		return "", errors.New("librespot: embedded cdylib is empty — stage internal/librespot/embedded/librespot_ffi.dylib before building (the Taskfile build tasks do this)")
+	}
+	if err := assertEmbeddedArch(embeddedLib); err != nil {
+		return "", err
 	}
 
 	sum := sha256.Sum256(embeddedLib)
