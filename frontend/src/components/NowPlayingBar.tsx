@@ -20,6 +20,7 @@ import { useContextMenu } from "../lib/contextMenu";
 import { warmAlbum, warmArtist } from "../lib/entityCache";
 import { hintAlbum, hintArtist } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
+import { useProgressGlide } from "../lib/progressGlide";
 import { formatQueueCount, useQueueCount } from "../lib/queueCount";
 import { buildAlbumMenu } from "../lib/menus/album";
 import { buildArtistMenu } from "../lib/menus/artist";
@@ -67,7 +68,6 @@ function sliderFill(value: number, max: number): React.CSSProperties {
   return { "--fill": `${pct}%` } as React.CSSProperties;
 }
 
-const TICK_MS = 250;
 const SEEK_WHEEL_MS = 5000;
 const SEEK_WHEEL_COMMIT_MS = 250;
 const VOLUME_WHEEL_STEP = 5;
@@ -129,28 +129,30 @@ export function NowPlayingBar({
     shownTrack?.album.images?.[shownTrack.album.images.length - 1]?.url;
   const cover = useTrackArt(coverURL);
 
-  const [localProgress, setLocalProgress] = useState(0);
+  const reduced = usePrefersReducedMotion();
+  const duration = shownTrack?.duration_ms ?? 0;
+  const isPlaying = shownPlayback?.is_playing ?? false;
+
   const [scrubbing, setScrubbing] = useState(false);
-  const scrubbingRef = useRef(false);
-  scrubbingRef.current = scrubbing;
 
-  // Sync local progress from server on every playback:state event, but
-  // never while the user is actively dragging the scrub thumb.
-  useEffect(() => {
-    if (scrubbingRef.current) return;
-    setLocalProgress(playback?.progress_ms ?? 0);
-  }, [playback?.progress_ms, playback?.item?.uri]);
-
-  // Advance local progress between emitLoop ticks (every 2s) so the scrub
-  // bar moves smoothly instead of jumping.
-  useEffect(() => {
-    if (!playback?.is_playing || scrubbing) return;
-    const duration = playback.item?.duration_ms ?? Infinity;
-    const id = window.setInterval(() => {
-      setLocalProgress((p) => Math.min(p + TICK_MS, duration));
-    }, TICK_MS);
-    return () => window.clearInterval(id);
-  }, [playback?.is_playing, scrubbing, playback?.item?.duration_ms]);
+  // The bar's position is a clock read against a frame, not a state value that
+  // ticks (aria.fm-yvdb). useProgressGlide owns the seek input's --fill and
+  // writes it directly, so the glide costs no renders; `localProgress` below
+  // is the once-a-second value React DOES render — the input's value and the
+  // timestamp, neither of which can show anything finer.
+  //
+  // The inputs are `playback`, not `shownPlayback`: a bar fading out after
+  // playback ended freezes and empties rather than gliding on through a track
+  // nothing is playing, which is what the interval this replaced did.
+  const glide = useProgressGlide({
+    positionMs: playback?.progress_ms ?? 0,
+    trackKey: playback?.item?.uri ?? null,
+    durationMs: duration,
+    playing: playback?.is_playing ?? false,
+    scrubbing,
+    reduced,
+  });
+  const localProgress = glide.displayMs;
 
   // Volume is sourced from the local persisted setting — NOT
   // playback.device.volume_percent, which is the Spotify-cloud-side
@@ -220,10 +222,6 @@ export function NowPlayingBar({
   };
 
   const idle = !playback || !track;
-  const reduced = usePrefersReducedMotion();
-
-  const duration = shownTrack?.duration_ms ?? 0;
-  const isPlaying = shownPlayback?.is_playing ?? false;
   const shuffleOn = shownPlayback?.shuffle_state ?? false;
   const repeat = (shownPlayback?.repeat_state as RepeatState) ?? "off";
 
@@ -289,19 +287,20 @@ export function NowPlayingBar({
     pointerEvents: idle ? "auto" : "none",
   };
 
+  // Reads the clock rather than the rendered value: successive notches land
+  // between renders, and accumulating onto a once-a-second number would lose
+  // every notch but the last one of each second.
   const wheelSeek = (e: React.WheelEvent<HTMLInputElement>) => {
     const delta = e.deltaY < 0 ? SEEK_WHEEL_MS : -SEEK_WHEEL_MS;
-    setLocalProgress((p) => {
-      const next = Math.max(0, Math.min(duration, p + delta));
-      if (seekWheelTimer.current !== null) window.clearTimeout(seekWheelTimer.current);
-      seekWheelTimer.current = window.setTimeout(() => onSeek(next), SEEK_WHEEL_COMMIT_MS);
-      return next;
-    });
+    const next = Math.max(0, Math.min(duration, glide.read() + delta));
+    glide.seek(next);
+    if (seekWheelTimer.current !== null) window.clearTimeout(seekWheelTimer.current);
+    seekWheelTimer.current = window.setTimeout(() => onSeek(next), SEEK_WHEEL_COMMIT_MS);
   };
 
   const commitSeek = (ms: number) => {
     setScrubbing(false);
-    setLocalProgress(ms);
+    glide.seek(ms);
     onSeek(ms);
   };
 
@@ -335,8 +334,16 @@ export function NowPlayingBar({
         step={1000}
         value={Math.min(localProgress, duration)}
         onPointerDown={() => setScrubbing(true)}
-        onChange={(e) => setLocalProgress(Number(e.target.value))}
-        onPointerUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+        onChange={(e) => glide.scrub(Number(e.target.value))}
+        onPointerUp={(e) => {
+          const el = e.target as HTMLInputElement;
+          commitSeek(Number(el.value));
+          // A pointer seek must not leave the bar holding focus. Space is the
+          // next thing a hand reaches for and it belongs to the transport;
+          // blurring here also means the focus treatment can only ever be
+          // reached by keyboard, which is the only place it earns its keep.
+          el.blur();
+        }}
         onKeyUp={(e) => {
           if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
             commitSeek(Number((e.target as HTMLInputElement).value));
@@ -344,12 +351,26 @@ export function NowPlayingBar({
         }}
         onWheel={parked || idle ? undefined : wheelSeek}
         disabled={parked || idle}
-        className="slider slider-edge absolute inset-x-0 top-0 z-10"
-        style={{ ...sliderFill(localProgress, duration), ...cell(160) }}
+        className="slider slider-edge absolute inset-x-0 top-0 z-20"
+        style={cell(160)}
         aria-label="Seek"
         aria-hidden={idle}
         tabIndex={idle ? -1 : undefined}
       />
+
+      {/* The seek LINE, which the input above no longer paints (see
+          .slider-edge in globals.css). It sits under the input so the thumb
+          still draws over it, and takes no pointer events — the input is the
+          whole control as far as the user and the accessibility tree are
+          concerned.
+
+          The inner <i> is the filled part, and useProgressGlide is the only
+          writer of its transform: React renders no transform here at all,
+          because re-applying the once-a-second value would undo the frame that
+          had just been painted. */}
+      <div className="seek-fill absolute inset-x-0 top-0 z-10" style={cell(160)} aria-hidden>
+        <i ref={glide.ref} />
+      </div>
 
       {/* Left cell: the status label and the loaded track occupy the same
           box and cross-fade, so neither one pops over the other. Clipped

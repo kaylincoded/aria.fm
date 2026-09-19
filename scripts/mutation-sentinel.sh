@@ -34,6 +34,7 @@ ONLY="${1:-}"
 # restores on EVERY exit path including an interrupt.
 TOUCHED=(
   frontend/src/lib/queueCount.ts
+  frontend/src/lib/progressGlide.ts
   frontend/src/App.tsx
   electron/shell-guard.js
 )
@@ -135,6 +136,18 @@ mutate unit \
   'return String(n);' \
   "(cd frontend && bun run test:unit)"
 
+# The progress clock's one load-bearing number (aria.fm-yvdb). Absorbing a
+# drift over twice its size is what keeps the correction under real time, so
+# the bar converges without ever reversing. Halve the ratio and it absorbs at
+# 2x, which means any bar that was AHEAD of the truth has to run backwards to
+# meet it — the exact thing a glide is supposed to stop doing.
+mutate unit \
+  frontend/src/lib/progressGlide.ts \
+  "a drift is absorbed faster than real time, so the bar runs backwards" \
+  'export const ABSORB_RATIO = 2;' \
+  'export const ABSORB_RATIO = 0.5;' \
+  "(cd frontend && bun run test:unit)"
+
 # --------------------------------------------------------------- browser ----
 # Tier 2: Playwright over the built bundle with a fixture backend.
 mutate browser \
@@ -143,6 +156,42 @@ mutate browser \
   'const handlePrev = () => runQuiet(() => backend.Previous());' \
   'const handlePrev = () => runQuiet(() => backend.Next());' \
   "(cd frontend && ./node_modules/.bin/playwright test transport --reporter=list)"
+
+# A focused slider swallowing the transport's shortcuts (aria.fm-yvdb). The
+# global key handler used to treat every <input> as somewhere the user is
+# typing, so clicking the seek bar left play/pause, next and previous dead
+# until you clicked somewhere else. Putting "range" back in the typing set
+# restores that exactly.
+#
+# Note which spec has to catch it: a pointer seek also blurs the bar now, so
+# every mouse-driven test still passes with this mutation in place. Only the
+# one that tabs to the bar first can see it.
+mutate browser \
+  frontend/src/App.tsx \
+  "a focused slider swallows the play/pause shortcut again" \
+  'const TYPING_INPUT_TYPES = new Set([
+  "text",' \
+  'const TYPING_INPUT_TYPES = new Set([
+  "range",
+  "text",' \
+  "(cd frontend && ./node_modules/.bin/playwright test seek-focus --reporter=list)"
+
+# The bug that shipped once already (aria.fm-yvdb). The first fix made the
+# VALUE move every frame and left the fill as a gradient hard stop, which
+# cannot land between two pixels — so the bar still ticked, about eight times a
+# second, and the spec covering it went green the whole time because it read
+# the property rather than the pixels.
+#
+# This mutation reproduces that exactly: quantise the fill's transform to whole
+# pixels at the harness's 1280px viewport. Nothing about the page looks broken
+# to a spec reading positions; the bar still advances and still lands in the
+# right place. Only the screenshot comparison in progress-glide.spec.ts sees it.
+mutate browser \
+  frontend/src/lib/progressGlide.ts \
+  "the progress bar snaps to whole pixels again" \
+  'return `translateX(${(pct - 100).toFixed(4)}%)`;' \
+  'return `translateX(${(Math.round((pct - 100) * 12.8) / 12.8).toFixed(4)}%)`;' \
+  "(cd frontend && ./node_modules/.bin/playwright test progress-glide --reporter=list)"
 
 # ----------------------------------------------------------------- shell ----
 # Tier 3: node --test over the Electron shell. No browser, no Go.

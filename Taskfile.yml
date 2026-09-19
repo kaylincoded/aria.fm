@@ -47,11 +47,24 @@ tasks:
       # bead aria.fm-hj7
       - bash scripts/fetch-librespot-ffi.sh {{.TARGET | default "linux"}}
 
+  webui:stage:
+    desc: Stage the built frontend into the go:embed dir (internal/webui/dist)
+    cmds:
+      # -tags production go:embeds internal/webui/dist, which is gitignored.
+      # Without this, a fresh clone or worktree fails the build outright
+      # ("pattern all:dist: no matching files found"), and a long-lived
+      # checkout silently embeds whatever a past package-electron.sh run left
+      # behind — six days stale when aria.fm-l1k4 was found. rm first so a
+      # renamed asset cannot survive into the new bundle.
+      - rm -rf internal/webui/dist
+      - cp -r frontend/dist internal/webui/dist
+
   linux:build:
     desc: Build for Linux
     cmds:
       - task: frontend:build
       - task: librespot:stage
+      - task: webui:stage
       - rm -f build/bin/aria-server
       - GOOS=linux go build -tags production -ldflags="-s -w -X aria.fm/app.version={{.VERSION | default "0.0.0-dev"}}" -o build/bin/aria-server ./cmd/aria-server
 
@@ -61,6 +74,7 @@ tasks:
       - task: frontend:build
       - task: librespot:stage
         vars: { TARGET: darwin }
+      - task: webui:stage
       - rm -f build/bin/aria-server
       - GOOS=darwin go build -tags production -ldflags="-s -w -X aria.fm/app.version={{.VERSION | default "0.0.0-dev"}}" -o build/bin/aria-server ./cmd/aria-server
 
@@ -70,6 +84,7 @@ tasks:
       - task: frontend:build
       - task: librespot:stage
         vars: { TARGET: windows }
+      - task: webui:stage
       - rm -f build/bin/aria-server.exe
       # -H windowsgui: build a GUI-subsystem binary so the Electron shell can
       # spawn the sidecar without Windows popping a console window.
