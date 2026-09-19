@@ -50,6 +50,18 @@ verification, and it must never be recorded as one.
 consent in a desktop browser and a keyring clear that costs a re-sign-in.
 An agent can build and prove the recording rig; the run itself is the user's.
 
+**The rig is built** (`scripts/signin-proof-run.sh`, `cmd/signin-proof`,
+`internal/signinproof`, all on `followup/c2-signin-proof`). The run is one
+command and about ten minutes:
+
+```
+scripts/live-lock.sh -- scripts/signin-proof-run.sh
+```
+
+`docs/verification/aria.fm-tdrn.md` holds the procedure, what should happen at
+each step of the sign-in path, and the blanks only the run can fill. `tdrn`
+stays open until it is performed.
+
 ## What counts as finishing
 
 Same rule the audit closure was held to. A disproof with a proof artifact is a
