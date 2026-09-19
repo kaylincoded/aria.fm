@@ -157,6 +157,25 @@ mutate browser \
   'const handlePrev = () => runQuiet(() => backend.Next());' \
   "(cd frontend && ./node_modules/.bin/playwright test transport --reporter=list)"
 
+# A focused slider swallowing the transport's shortcuts (aria.fm-yvdb). The
+# global key handler used to treat every <input> as somewhere the user is
+# typing, so clicking the seek bar left play/pause, next and previous dead
+# until you clicked somewhere else. Putting "range" back in the typing set
+# restores that exactly.
+#
+# Note which spec has to catch it: a pointer seek also blurs the bar now, so
+# every mouse-driven test still passes with this mutation in place. Only the
+# one that tabs to the bar first can see it.
+mutate browser \
+  frontend/src/App.tsx \
+  "a focused slider swallows the play/pause shortcut again" \
+  'const TYPING_INPUT_TYPES = new Set([
+  "text",' \
+  'const TYPING_INPUT_TYPES = new Set([
+  "range",
+  "text",' \
+  "(cd frontend && ./node_modules/.bin/playwright test seek-focus --reporter=list)"
+
 # The bug that shipped once already (aria.fm-yvdb). The first fix made the
 # VALUE move every frame and left the fill as a gradient hard stop, which
 # cannot land between two pixels — so the bar still ticked, about eight times a
