@@ -303,6 +303,11 @@ body[data-keyboard-nav] *:focus-visible {
    the control is under the pointer, same as it always did. */
 .seek-fill {
   height: 2px;
+  /* Belt and braces today: the container spans the whole footer, so what the
+     fill's translation pushes out goes off the left edge of the window and
+     renders identically without this (measured — the mutation sentinel would
+     call it an EQUIVALENT mutation, not a coverage hole). It stops being
+     equivalent the moment this container is ever inset from the window edge. */
   overflow: hidden;
   background: var(--color-border);
   pointer-events: none;
