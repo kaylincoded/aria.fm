@@ -46,31 +46,18 @@ if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
   exit 0
 fi
 
-# What is actually being pushed? git feeds us "<local ref> <local sha> <remote
-# ref> <remote sha>" on stdin, one line per ref.
-changed=""
-saw_ref=0
-while read -r _local_ref local_sha _remote_ref remote_sha; do
-  [ -z "$local_sha" ] && continue
-  saw_ref=1
-  # An all-zero local sha is a branch deletion — nothing to check. Note that
-  # saw_ref is already set, so a push that is ONLY deletions does not fall
-  # through to the "stdin was empty" branch below and check HEAD by mistake.
-  case "$local_sha" in *[!0]*) ;; *) continue ;; esac
-  case "$remote_sha" in
-    *[!0]*) range="$remote_sha..$local_sha" ;;
-    *)      range="$local_sha" ;;   # new branch: just look at its tip commit
-  esac
-  changed="$changed
-$(git diff --name-only "$range" 2>/dev/null)"
-done
-
-# Nothing on stdin at all (a manual run, say): fall back to the last commit.
-# If stdin DID name refs and produced no paths, there is genuinely nothing to
-# check — do not invent something to look at.
-if [ "$saw_ref" -eq 0 ] && [ -z "$(printf '%s' "$changed" | tr -d '[:space:]')" ]; then
-  changed=$(git diff --name-only HEAD~1 2>/dev/null)
-fi
+# What is actually being pushed? scripts/pushed-files.sh reads git's pre-push
+# stdin format and prints every path the push would ADD to the remote.
+#
+# It lives in its own file because this is the half that was silently wrong.
+# The version inlined here built range="$local_sha" for a new branch and gave
+# it to `git diff --name-only`, which with one argument compares the WORKING
+# TREE to that commit — empty on a clean tree. So every FIRST push of a branch
+# printed "nothing to check" below and skipped the container: the push that
+# most needs the gate was the only one guaranteed not to get it, and it looked
+# like a fast pass (aria.fm-72ck). It is table-tested now, against real
+# repositories, in scripts/pushed-files.test.sh.
+changed=$(scripts/pushed-files.sh)
 
 # Documentation cannot break the build, and this run costs minutes. Anything
 # else — code, CI config, scripts, lockfiles — gets checked.
