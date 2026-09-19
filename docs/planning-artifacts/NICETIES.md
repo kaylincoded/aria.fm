@@ -33,6 +33,19 @@ starts from fresh source bytes rather than replaying the queue". If a backend
 does not honour that, the bug is in the backend, and the fix belongs behind the
 interface where both platforms get it.
 
+**Resolved.** The candidate above was half of it. The event path does reach
+`reset()` — app.go drains on `EventPlayerPaused` — but the larger stale store
+was not the device ring at all: `run` used `io.ReadFull`, so on pause it parked
+holding up to a whole chunk (4096 B, ~23 ms) of pre-pause PCM that `reset()`
+could not see, and wrote it in front of the next track's first bytes. The
+in-flight `writeAll` remainder was real too, just smaller. `run` now takes one
+`Read` per iteration, so it parks empty, and a reset generation carried from the
+read down through `writeAll` drops anything still in hand. The contract in
+`backend.go` was tightened to say that a backend's own staging counts as
+"already handed to the device"; oto already satisfies it (`resetImpl` truncates
+`p.buf`). Both paths are asserted in `backend_alsa_linux_test.go` against a fake
+libasound, so the next regression fails a test rather than waiting for an ear.
+
 ## N-2: progress snaps instead of gliding
 
 `frontend/src/components/NowPlayingBar.tsx:70` sets `TICK_MS = 250`, and the

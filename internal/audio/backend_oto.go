@@ -63,7 +63,9 @@ func (b *otoBackend) start() { go b.p.Play() }
 func (b *otoBackend) pause()  { b.p.Pause() }
 func (b *otoBackend) resume() { b.p.Play() }
 
-// reset flushes oto's internal ring buffer.
+// reset flushes oto's internal ring buffer. That buffer is the only place oto
+// stages source bytes ahead of the device (resetImpl truncates p.buf), so this
+// satisfies backend.go's rule that nothing read before a reset plays after it.
 //
 // oto/v3 Reset is tagged Deprecated as of 3.4.0 — kept as the lowest-risk drain
 // mechanic; if oto removes it, switch to close+recreate of the underlying
