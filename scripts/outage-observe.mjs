@@ -222,4 +222,17 @@ if (onlyHeartbeats(during)) note("the socket carried NOTHING but heartbeats for 
 // Leave the account as we found it.
 await page.evaluate(() => fetch("/api/Pause", { method: "POST", headers: { "Content-Type": "application/json" }, body: "[]" }).catch(() => {}));
 note("paused");
-await browser.close();
+
+// Teardown gets a deadline, and the process exits either way.
+//
+// Run 2 finished its work, printed its summary, and then sat in
+// browser.close() for eight minutes — still holding the live lock the whole
+// time, with two other agents queued behind it on the single app instance it
+// no longer needed. The recording was complete and on disk before this line;
+// nothing after it can change a result. So a teardown that hangs must not be
+// able to cost anyone else their turn.
+await Promise.race([
+  browser.close().catch(() => {}),
+  new Promise((r) => setTimeout(r, 10_000)),
+]);
+process.exit(0);
