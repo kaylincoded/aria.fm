@@ -46,6 +46,25 @@ if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
   exit 0
 fi
 
+# A linked worktree's .git is a FILE pointing into the MAIN checkout's
+# .git/worktrees/..., and that path is not mounted into the container. git
+# inside the image then cannot resolve the repository at all — "fatal: not a
+# git repository" — and every step that touches history fails with it.
+#
+# That is a property of the CHECKOUT, not of the change being pushed, so it is
+# a skip with a reason rather than a refusal: making it a refusal would block
+# every push from every worktree and teach everyone to export SKIP_CI_LOCAL=1
+# permanently, which is the same hole with the lid left off. It is still a
+# hole, and it is tracked as aria.fm-6uv3.
+if [ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ]; then
+  main_checkout=$(dirname "$(git rev-parse --git-common-dir)")
+  echo "pre-push: linked worktree — skipping the container run (aria.fm-6uv3)." >&2
+  echo "          gitlab-ci-local mounts this directory, but this worktree's git dir" >&2
+  echo "          lives in the main checkout, so git cannot resolve inside the image." >&2
+  echo "          To run the job by hand:  (cd $main_checkout && scripts/ci-local.sh)" >&2
+  exit 0
+fi
+
 # What is actually being pushed? scripts/pushed-files.sh reads git's pre-push
 # stdin format and prints every path the push would ADD to the remote.
 #
