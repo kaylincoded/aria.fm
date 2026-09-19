@@ -293,6 +293,24 @@ type App struct {
 	// Cleared on sign-out. (aria.fm-i31)
 	accountVerified bool
 
+	// Reachability bookkeeping — the SECOND connectivity axis, tracking
+	// whether Spotify answers this process at all, as distinct from whether
+	// the librespot session is up. See app/reachability.go for why the two
+	// cannot be the same field (aria.fm-o8dt).
+	reachState ReachState
+	// reachLastOK is when a poll last got an answer from Spotify.
+	reachLastOK time.Time
+	// reachPollingSince is when polling last became expected, so a session
+	// that has just connected is not declared unreachable for not having
+	// replied yet.
+	reachPollingSince time.Time
+	reachFailures     int
+	reachLastErr      string
+	// nowFn is the wall clock, injectable so the watchdog's staleness
+	// arithmetic can be driven in a test without spending its seconds. Nil
+	// in production, like every other seam on App.
+	nowFn func() time.Time
+
 	// pendingApplyRestart is set when a user-initiated session restart is
 	// in flight (Preferences "Apply" or "Clear Cache"). The next
 	// EventPlaybackEnded routes through fastRestart instead of the
@@ -340,6 +358,7 @@ func New(
 		metaStore:    metaStore,
 		stationCache: newStationCache(),
 		sessionState: SessionIdle,
+		reachState:   ReachUnknown,
 	}
 	// librespot is an interface now, and a nil *librespot.Session assigned
 	// straight into an interface field would NOT be nil: an interface holding
@@ -447,6 +466,7 @@ func (a *App) Startup() {
 	}
 	a.startMPRIS()
 	go a.emitLoop()
+	go a.reachLoop()
 	go a.autoCheckUpdates()
 }
 
@@ -3068,12 +3088,19 @@ func (a *App) pollPlayback() {
 
 	// The fetch sits between the cheap guards and the rest so a signed-out or
 	// reconnecting app makes no request at all.
-	if in.signedIn && in.sessionState == SessionConnected {
+	attempted := reachPollingExpected(in.signedIn, in.sessionState)
+	if attempted {
 		in.ps, in.fetchErr = a.api.GetPlaybackState(a.ctx)
 		if shouldLogFetchError(in.fetchErr) {
 			log.Printf("emitLoop: GetPlaybackState: %v", in.fetchErr)
 		}
 	}
+	// What this poll learned about reachability, filed before the decision
+	// below discards it. decidePoll folds every fetch error into pollSkip —
+	// correct for the now-playing bar, which must hold its last state rather
+	// than blank across a dropout, but it is also the exact line at which the
+	// knowledge that the network is gone used to stop (aria.fm-o8dt).
+	a.recordPollOutcome(attempted, in.fetchErr)
 
 	switch decidePoll(in) {
 	case pollSkip:
