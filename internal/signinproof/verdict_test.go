@@ -1,0 +1,235 @@
+package signinproof
+
+import (
+	"strings"
+	"testing"
+)
+
+const thisDevice = "aria.fm (nova)"
+
+func snap(entries map[string]int, foreign ...string) *KeyringSnapshot {
+	total := 0
+	for _, c := range entries {
+		total += c
+	}
+	return &KeyringSnapshot{Service: KeyringService, Entries: entries, Foreign: foreign, Total: total}
+}
+
+// goodRun is what the human's run is SUPPOSED to produce. Every other fixture
+// in this file is this one with exactly one thing wrong, so a failing clause
+// names the thing.
+func goodRun() Run {
+	return Run{
+		Recording:   "/home/kaylin/Videos/aria-c2-signin-2026-09-18.mp4",
+		DeviceName:  thisDevice,
+		BeforeClear: snap(map[string]int{EntryWebAPI: 1, EntryLibrespot: 1}),
+		AfterClear:  snap(map[string]int{}),
+		AfterSignIn: snap(map[string]int{EntryWebAPI: 1, EntryLibrespot: 1}),
+		SignIn: Phase{
+			Markers:           []string{MarkerWebAPIGrant, MarkerLibrespotGrant},
+			Events:            []string{"session:state=connecting", "connect:credentials", "connect:connected", "connect:playing", "player:playing"},
+			ConsentPortsBound: []int{ConsentPortWebAPI, ConsentPortLibrespot},
+			ActiveDevice:      thisDevice,
+		},
+		AfterRestart: snap(map[string]int{EntryWebAPI: 1, EntryLibrespot: 1}),
+		Restart: Phase{
+			Events:            []string{"session:state=connecting", "connect:connected", "player:playing"},
+			ConsentPortsBound: nil,
+			ActiveDevice:      thisDevice,
+		},
+	}
+}
+
+func failedClauses(t *testing.T, r Run) map[string]string {
+	t.Helper()
+	v := Decide(r)
+	out := map[string]string{}
+	for _, c := range v.Clauses {
+		if !c.Pass {
+			out[c.ID] = c.Detail
+		}
+	}
+	return out
+}
+
+func TestGoodRunPasses(t *testing.T) {
+	if bad := failedClauses(t, goodRun()); len(bad) != 0 {
+		t.Fatalf("the intended run should pass every clause; failed: %v", bad)
+	}
+}
+
+// THE TEST THIS RIG EXISTS FOR.
+//
+// Contract C-2, verbatim: "A successful API call is NOT sufficient evidence —
+// grant one alone satisfies it while grant two is missing, which is the exact
+// failure mode this contract exists to catch."
+//
+// This is that run. Grant 1 was obtained and persisted. The Web API works —
+// /v1/me answered, the library rendered, App.IsSignedIn() returns true
+// because it consults the Web API grant and nothing else. The user approved
+// the first consent screen and closed the browser on the second. Nothing in
+// the UI says anything is wrong.
+//
+// If Decide passes this, the rig is worthless no matter how good the
+// recording looks, so this test is the rig's own red proof.
+func TestGrantOneAloneIsRejected(t *testing.T) {
+	r := goodRun()
+	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 1})
+	r.AfterRestart = snap(map[string]int{EntryWebAPI: 1})
+	r.SignIn.Markers = []string{MarkerWebAPIGrant}
+	// No librespot session: spclient refuses the Aria-id bearer, so
+	// connect:connected never arrives and nothing plays on this device.
+	r.SignIn.Events = []string{"session:state=connecting"}
+	r.SignIn.ActiveDevice = ""
+	// The restart is where it shows loudest: app/app.go's migration path
+	// opens a consent window because the librespot grant is missing.
+	r.Restart.Markers = []string{MarkerConsentOnRestart}
+	r.Restart.ConsentPortsBound = []int{ConsentPortLibrespot}
+	r.Restart.Events = []string{"session:state=connecting"}
+	r.Restart.ActiveDevice = ""
+
+	bad := failedClauses(t, r)
+	for _, id := range []string{"D1", "D2", "D3", "C2", "P2"} {
+		if _, ok := bad[id]; !ok {
+			t.Errorf("clause %s passed on a grant-1-only run — the rig cannot see a missing grant 2", id)
+		}
+	}
+	if Decide(r).Pass() {
+		t.Fatal("a grant-1-only run was accepted as satisfying C-2")
+	}
+}
+
+// The subtler impostor: everything above, EXCEPT the user's phone is playing
+// the track, so the recording shows and sounds like a successful end-to-end
+// run. Grant 1 can start playback on another device through the Web API
+// perfectly well, so audio in the recording is not by itself evidence of
+// grant 2. Only the active-device identity closes this.
+func TestPlaybackOnSomeoneElsesDeviceIsRejected(t *testing.T) {
+	r := goodRun()
+	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 1})
+	r.SignIn.Markers = []string{MarkerWebAPIGrant}
+	r.SignIn.Events = []string{"session:state=connecting", "player:playing"}
+	r.SignIn.ActiveDevice = "Kaylin's Phone"
+
+	bad := failedClauses(t, r)
+	if _, ok := bad["C2"]; !ok {
+		t.Error("C2 passed while the audible track was playing on another device")
+	}
+	if _, ok := bad["P2"]; !ok {
+		t.Error("P2 passed while the audible track was playing on another device")
+	}
+	if !strings.Contains(Decide(r).String(), "Kaylin's Phone") {
+		t.Error("the verdict should name the device it rejected")
+	}
+}
+
+// THE KEYRING-DUPLICATE TRAP.
+//
+// go-keyring writes items with exactly the attributes {service, username}
+// and reads them back with a SUBSET search that takes results[0]. Anything
+// else that writes a Secret Service item under the same service and username
+// — secret-tool adds an xdg:schema attribute, so its store does not replace
+// go-keyring's item, it sits beside it — produces a second match that the app
+// may read instead, and that go-keyring's Delete (also results[0]) removes
+// only one of.
+//
+// So a clear that leaves a shadow behind makes the whole run lie: the app
+// reports itself signed out, the sign-in appears to start from nothing, and
+// the entry the app actually reads afterwards may be the stale one. The
+// snapshot counts items rather than asking "is it present", which is the only
+// way to see this.
+func TestShadowedEntryFailsTheClearedStart(t *testing.T) {
+	r := goodRun()
+	// The clear removed go-keyring's item and left a foreign one behind.
+	r.AfterClear = snap(map[string]int{EntryWebAPI: 1}, EntryWebAPI)
+	bad := failedClauses(t, r)
+	if _, ok := bad["P1"]; !ok {
+		t.Error("P1 passed with an item still under the service after the clear")
+	}
+	if !strings.Contains(Decide(r).String(), "after the clear: 1 items") {
+		t.Errorf("the verdict should show what was left behind:\n%s", Decide(r))
+	}
+}
+
+func TestDuplicateEntryFailsOwnEntryClause(t *testing.T) {
+	r := goodRun()
+	// Two items answering to "spotify": the app reads one of them at
+	// random, and which one it is can change between runs.
+	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 2, EntryLibrespot: 1})
+	if _, ok := failedClauses(t, r)["D2"]; !ok {
+		t.Error("D2 passed with a duplicate item under the Web API entry name")
+	}
+}
+
+func TestForeignAttributesFailOwnEntryClause(t *testing.T) {
+	r := goodRun()
+	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 1, EntryLibrespot: 1}, EntryLibrespot)
+	if _, ok := failedClauses(t, r)["D2"]; !ok {
+		t.Error("D2 passed with an item go-keyring did not write")
+	}
+}
+
+// A restart that resumed AND opened a browser is still a failure: the
+// contract says "resumes signed in with NO browser round-trip", and the
+// resume is worth nothing if it cost a consent.
+func TestRestartThatOpensAConsentFails(t *testing.T) {
+	r := goodRun()
+	r.Restart.ConsentPortsBound = []int{ConsentPortLibrespot}
+	if _, ok := failedClauses(t, r)["D3"]; !ok {
+		t.Error("D3 passed although a consent loopback port was bound during the restart")
+	}
+	// And the log-marker half on its own, with no port seen.
+	r2 := goodRun()
+	r2.Restart.Markers = []string{MarkerConsentOnRestart}
+	if _, ok := failedClauses(t, r2)["D3"]; !ok {
+		t.Error("D3 passed although the app logged that it was opening a consent")
+	}
+}
+
+func TestRestartThatNeverReconnectsFails(t *testing.T) {
+	r := goodRun()
+	r.Restart.Events = []string{"session:state=connecting"}
+	if _, ok := failedClauses(t, r)["D3"]; !ok {
+		t.Error("D3 passed although the session never reconnected after the restart")
+	}
+}
+
+func TestSurvivingLeakFailsTheRun(t *testing.T) {
+	r := goodRun()
+	r.SignIn.Leaks = 1
+	if _, ok := failedClauses(t, r)["C1"]; !ok {
+		t.Error("C1 passed with a credential-shaped string surviving redaction")
+	}
+}
+
+func TestMissingRecordingFailsTheRun(t *testing.T) {
+	r := goodRun()
+	r.Recording = ""
+	if _, ok := failedClauses(t, r)["P3"]; !ok {
+		t.Error("P3 passed with no recording")
+	}
+}
+
+// No partial credit. The contract's own wording is that a partial sign-in is
+// a failure rather than a degraded success, so a verdict that passed most
+// clauses must still read as NOT satisfied.
+func TestVerdictHasNoPartialCredit(t *testing.T) {
+	r := goodRun()
+	r.SignIn.Markers = []string{MarkerWebAPIGrant}
+	v := Decide(r)
+	if v.Pass() {
+		t.Fatal("a run missing one clause was reported as passing")
+	}
+	if !strings.Contains(v.String(), "C-2: NOT satisfied.") {
+		t.Errorf("the verdict text should say plainly that C-2 is not satisfied:\n%s", v)
+	}
+}
+
+// The verdict never handles a secret, so it can never print one. Stated as a
+// test because "we were careful" is the thing the audit found to be worth
+// nothing a month later.
+func TestVerdictOutputCarriesNoCredentialShapes(t *testing.T) {
+	if got := Leaks(Decide(goodRun()).String()); len(got) != 0 {
+		t.Errorf("verdict output contains credential-shaped strings: %q", got)
+	}
+}
