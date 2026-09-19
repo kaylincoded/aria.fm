@@ -53,6 +53,24 @@ import { routeKey } from "./types/ui";
 import { HeroBackdropProvider } from "./components/HeroBackdrop";
 import { SignOutConfirm } from "./components/SignOutConfirm";
 
+// What counts as "the user is typing", for the global shortcut guard below.
+// Listed by what CAN take text rather than by what cannot, so an input type
+// added to the app later has to opt IN to swallowing every bare shortcut.
+const TYPING_INPUT_TYPES = new Set([
+  "text",
+  "search",
+  "email",
+  "url",
+  "tel",
+  "password",
+  "number",
+  "date",
+  "datetime-local",
+  "month",
+  "week",
+  "time",
+]);
+
 export default function App() {
   // mainRef is created at the top-level shell so NavProvider can wire its
   // scroll-restore listeners to the same <main> that AppContent renders
@@ -757,14 +775,23 @@ function AppContent({
       // While the palette is open it owns the keyboard (Esc/arrows/Enter).
       if (overlayRef.current.commandOpen) return;
 
+      // Typing swallows every bare shortcut; a control you cannot type into
+      // must not. Every <input> used to count, which meant a focused slider
+      // silently disabled space, n and p — so a click on the seek bar left
+      // play/pause dead until you clicked somewhere else (aria.fm-yvdb).
       const t = e.target as HTMLElement | null;
+      const inputType = t?.tagName === "INPUT" ? (t as HTMLInputElement).type : "";
       if (
         t &&
-        (t.tagName === "INPUT" ||
+        (t.isContentEditable ||
           t.tagName === "TEXTAREA" ||
-          t.isContentEditable)
+          (t.tagName === "INPUT" && TYPING_INPUT_TYPES.has(inputType)))
       )
         return;
+      // A focused slider does own its arrow keys — stepping the value is what
+      // they are for there, and the seek bar commits that step on keyup — so
+      // the global seek/skip bindings stand aside for those and only those.
+      if (inputType === "range" && e.key.startsWith("Arrow")) return;
       // Cmd/Ctrl+, opens Preferences — Spotify/macOS standard.
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();

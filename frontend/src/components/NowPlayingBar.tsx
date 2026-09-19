@@ -335,7 +335,15 @@ export function NowPlayingBar({
         value={Math.min(localProgress, duration)}
         onPointerDown={() => setScrubbing(true)}
         onChange={(e) => glide.scrub(Number(e.target.value))}
-        onPointerUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+        onPointerUp={(e) => {
+          const el = e.target as HTMLInputElement;
+          commitSeek(Number(el.value));
+          // A pointer seek must not leave the bar holding focus. Space is the
+          // next thing a hand reaches for and it belongs to the transport;
+          // blurring here also means the focus treatment can only ever be
+          // reached by keyboard, which is the only place it earns its keep.
+          el.blur();
+        }}
         onKeyUp={(e) => {
           if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
             commitSeek(Number((e.target as HTMLInputElement).value));
