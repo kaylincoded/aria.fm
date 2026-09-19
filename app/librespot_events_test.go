@@ -156,6 +156,15 @@ func TestSafePayloadRedactsCredentials(t *testing.T) {
 		if err := json.Unmarshal([]byte(got), &fields); err != nil {
 			t.Errorf("event %d: safePayload produced invalid JSON %q: %v", e, got, err)
 		}
+		// Readable in a terminal, not HTML-escaped. The first live run of
+		// this fix logged "\u003credacted\u003e", because encoding/json
+		// escapes < and > by default (aria.fm-d15g).
+		if !strings.Contains(got, "<redacted>") {
+			t.Errorf("event %d: want a readable <redacted> marker, got %s", e, got)
+		}
+		if strings.ContainsAny(got, "\n") {
+			t.Errorf("event %d: safePayload ended a log line early: %q", e, got)
+		}
 	}
 }
 

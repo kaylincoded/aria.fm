@@ -1,8 +1,10 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"aria.fm/internal/librespot"
 )
@@ -109,9 +111,16 @@ func safePayload(eventType int, payload string) string {
 		return payload // the `{}` token-path case, and anything else with no secret in it
 	}
 	fields["auth_data"] = json.RawMessage(`"<redacted>"`)
-	out, err := json.Marshal(fields)
-	if err != nil {
+	// Encoder rather than Marshal, with escaping off: Marshal rewrites < and
+	// > as \u003c/\u003e for safe embedding in HTML, which turned the marker
+	// into "\u003credacted\u003e" in the log of the very run that proved this
+	// works. Nothing here is ever interpolated into a page, and a redaction
+	// notice has to be readable by the person reading the log.
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(fields); err != nil {
 		return fmt.Sprintf("<unmarshalable credential payload: %d byte(s) withheld>", len(payload))
 	}
-	return string(out)
+	return strings.TrimRight(buf.String(), "\n") // Encode appends a newline; a log line is not the place for it
 }
