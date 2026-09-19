@@ -53,6 +53,14 @@ was checked against all three rather than assumed to discharge them. Two hold.
 discovered again: a contract proof of C-1's shape runs for two minutes and the
 bug it was routed to is a stop after thirty. The gap is `aria.fm-0fdd`.
 
+**Update, same day: the soak has now run.** `aria.fm-0fdd` is closed by
+`docs/verification/aria.fm-0fdd.md` — 62 minutes of continuous playback under
+the live lock, three channels, both negative controls passing. The stop did
+**not** reproduce. That closes the coverage gap and **does not close
+`aria.fm-2ve`**, which is intermittent: one hour in which a random failure did
+not appear is one sample, and the recovery path was never exercised. The row
+below stays as it is.
+
 This is the failure mode the triage's own "Method, and its limits" section
 warned about, arriving on schedule: a bucket is a judgement, and one of these
 judgements was made about a proof that did not exist yet. It cost one row of
