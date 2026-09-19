@@ -206,11 +206,17 @@ await page.waitForTimeout(2000);
 let cutAt = null;
 let dropAt = null;      // first session:state saying the link is gone
 let restoredAt = null;  // when the blackhole was lifted, if lifted early
+// When the app was asked to tear the session down, on either restart path.
+// Recorded because aria.fm-l4h5 is a claim about an ABSENCE — the teardown
+// that never finished — and an absence can only be measured from the moment
+// it was asked for. Without this the reduction has to guess at an anchor from
+// the frames (scripts/outage-timeline.mjs says which one it fell back to).
+let restartRequestedAt = null;
 const flush = async (phase) => {
   const d = await page.evaluate(() => ({ frames: window.__frames, samples: window.__samples }));
   fs.writeFileSync(OUT, JSON.stringify(
     { phase, mode: MODE, secs: Number(SECS), play: PLAY, cutAt, dropAt, restoredAt,
-      forcedDropAfterMs: DROP_AT_MS, ...d }, null, 1));
+      restartRequestedAt, forcedDropAfterMs: DROP_AT_MS, ...d }, null, 1));
   return d;
 };
 let d = await flush("before");
@@ -221,6 +227,7 @@ if (CUT_ON_RESTART) {
   // this restart causes and not an older frame.
   const mark = await page.evaluate(() => (window.__frames || []).length);
   const started = Date.now();
+  restartRequestedAt = started;
   const r = await page.evaluate(async () => {
     const g = await fetch("/api/GetSettings", { method: "POST", headers: { "Content-Type": "application/json" }, body: "[]" });
     const bytes = (await g.json())?.cache?.audio_limit_bytes;
@@ -297,6 +304,7 @@ for (;;) {
   // Force the drop once the outage has been up long enough to be real.
   if (DROP_AT_MS !== null && !forced && now - cutAt >= DROP_AT_MS) {
     forced = true;
+    restartRequestedAt = Date.now();
     const r = await page.evaluate(async () => {
       const g = await fetch("/api/GetSettings", { method: "POST", headers: { "Content-Type": "application/json" }, body: "[]" });
       const cur = await g.json();

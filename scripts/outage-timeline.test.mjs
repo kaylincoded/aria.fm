@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { OUTAGE_BANNERS, bannerSpan, dropAt, outageEnd, reachTransitions, render, timeline, unreachableAt } from "./outage-timeline.mjs";
+import { OUTAGE_BANNERS, bannerSpan, dropAt, outageEnd, reachTransitions, render, teardown, timeline, unreachableAt } from "./outage-timeline.mjs";
 
 // What these tests are defending, in one sentence: a run that never showed a
 // banner and a run that showed one instantly must not produce the same
@@ -329,4 +329,93 @@ test("a malformed reach:state frame is not a transition", () => {
   ];
   assert.equal(reachTransitions(frames).length, 0);
   assert.equal(unreachableAt(frames), null);
+});
+
+// === The teardown axis (aria.fm-l4h5) ===
+//
+// The defect here is a teardown that was asked for and never finished, and the
+// instrument's job is to be unable to print that as anything else. A reduction
+// that had only the session axis reported run 1 of aria.fm-l4h5 as "no drop was
+// ever reported" — true, and the opposite of what happened.
+
+// Run 1, 2026-09-19, with its real epoch timestamps: 180s blackout with audio
+// playing, restart forced 5s in. The player stopped and `connect:ended` never
+// came, through the restore and until the run was stopped 220.9s later.
+const L4H5_CUT = 1789801565161;
+const L4H5_RUN_1 = {
+  cutAt: L4H5_CUT,
+  secs: 180,
+  restoredAt: null,
+  frames: [
+    { t: L4H5_CUT + 4_990, event: "player:paused", data: { track: "spotify:track:570PsD2mn0krXEO6eG25SF", position_ms: "9106" } },
+    { t: L4H5_CUT + 10_700, event: "reach:state", data: { state: "lost", last_ok_unix_ms: L4H5_CUT - 2_000 } },
+    { t: L4H5_CUT + 182_700, event: "reach:state", data: { state: "ok", last_ok_unix_ms: L4H5_CUT + 182_000 } },
+  ],
+  samples: [{ t: L4H5_CUT + 225_900, banner: null, rows: 35, scrollTop: 1500 }],
+};
+
+test("a teardown that never ended is reported as never, not as zero and not as the length of the cut", () => {
+  const tl = timeline(L4H5_RUN_1);
+  assert.equal(tl.teardown.finished, false);
+  assert.equal(tl.teardown.endedAt, null);
+  assert.equal(tl.teardown.ms, null);
+  assert.equal(tl.teardownRequestedAfterCutMs, 4_990);
+  // Measured against how long the run kept watching, NOT against the 180s cut:
+  // the hang outlived the outage and the number has to be able to say so.
+  assert.equal(tl.teardownUnfinishedForMs, 220_910);
+  assert.match(render(tl), /session ended \.+ NEVER/);
+});
+
+test("a teardown that finished is timed from the request, and says which anchor it used", () => {
+  const run = {
+    cutAt: 1_000_000,
+    secs: 90,
+    restartRequestedAt: 1_005_000,
+    frames: [
+      { t: 1_005_100, event: "player:paused", data: {} },
+      { t: 1_009_300, event: "connect:ended", data: {} },
+    ],
+    samples: [{ t: 1_090_000, banner: "unreachable" }],
+  };
+  const tl = timeline(run);
+  assert.equal(tl.teardown.finished, true);
+  assert.equal(tl.teardown.ms, 4_300);
+  assert.equal(tl.teardown.anchor, "the harness recorded when it asked");
+  assert.equal(tl.teardownUnfinishedForMs, null);
+  assert.match(render(tl), /session ended \.+ 4\.3s later/);
+});
+
+test("the harness's own record of the request beats the inferred anchor", () => {
+  // The pause frame lands a beat after the POST returns; when the harness
+  // recorded the request, that is the instant the wait is measured from.
+  const run = {
+    restartRequestedAt: 500,
+    frames: [
+      { t: 700, event: "player:paused", data: {} },
+      { t: 900, event: "connect:ended", data: {} },
+    ],
+  };
+  assert.equal(teardown(run).requestedAt, 500);
+  assert.equal(teardown(run).ms, 400);
+});
+
+test("a run with no teardown in it does not invent one", () => {
+  const td = teardown({ frames: [{ t: 10, event: "reach:state", data: { state: "lost" } }] });
+  assert.equal(td.requestedAt, null);
+  assert.equal(td.finished, null);
+  assert.equal(td.ms, null);
+});
+
+test("a connect:ended from BEFORE the request is not this teardown's ending", () => {
+  // Restarts happen more than once in a long run. Pairing a request with an
+  // older ending would report a hang as a teardown that finished instantly.
+  const run = {
+    restartRequestedAt: 5_000,
+    frames: [
+      { t: 1_000, event: "connect:ended", data: {} },
+      { t: 5_100, event: "player:paused", data: {} },
+    ],
+  };
+  assert.equal(teardown(run).finished, false);
+  assert.equal(teardown(run).endedAt, null);
 });

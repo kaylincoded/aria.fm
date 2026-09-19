@@ -132,6 +132,63 @@ export function bannerSpan(samples, kinds = null) {
 const delta = (from, to) => (from === null || to === null ? null : to - from);
 
 /**
+ * The last instant the recording can speak for. An unfinished teardown has no
+ * end, so the only honest thing to measure it against is how long the run went
+ * on watching — never the end of the outage, which would quietly report a hang
+ * as having lasted exactly as long as the cut.
+ */
+function lastSeen(run) {
+  const ts = [...(run.frames || []), ...(run.samples || [])].map((x) => x.t).filter((t) => typeof t === "number");
+  return ts.length ? Math.max(...ts) : null;
+}
+
+/**
+ * The teardown that was asked for, and whether it ever finished.
+ *
+ * `aria.fm-l4h5`: a session restart requested during an outage stopped the
+ * player and then never completed. `spirc`'s shutdown handler hands the state
+ * back to the access point before it marks itself down, and with the AP
+ * blackholed that request never returned — so `connect:ended` never fired, the
+ * app kept reporting `connected`, and there was nothing on the session axis to
+ * see. Run 1 of aria.fm-l4h5 measured 3m49s of it, across the restore.
+ *
+ * The claim is therefore about an ABSENCE, and an absence can only be measured
+ * from the moment the teardown was asked for. Newer recordings carry
+ * `restartRequestedAt` from the harness; older ones do not, so the anchor falls
+ * back to the `player:paused` frame that the teardown's own `handle_pause`
+ * produces — the first thing a caller can see of a stop it requested. Which
+ * anchor was used is reported rather than assumed, because the fallback is also
+ * what a USER pausing would produce, and a reader has to be able to tell.
+ */
+export function teardown(run) {
+  const frames = (run.frames || []).slice().sort(byTime);
+  const ended = frames.find((f) => f.event === "connect:ended") ?? null;
+  let requestedAt = run.restartRequestedAt ?? null;
+  let anchor = requestedAt === null ? null : "the harness recorded when it asked";
+  if (requestedAt === null) {
+    const paused = frames.filter(
+      (f) => f.event === "player:paused" && (ended === null || f.t <= ended.t),
+    );
+    const last = paused[paused.length - 1];
+    if (last) {
+      requestedAt = last.t;
+      anchor = "inferred from the `player:paused` the teardown emits";
+    }
+  }
+  if (requestedAt === null) {
+    return { requestedAt: null, anchor: "no teardown was requested in this run", endedAt: null, ms: null, finished: null };
+  }
+  const end = ended && ended.t >= requestedAt ? ended.t : null;
+  return {
+    requestedAt,
+    anchor,
+    endedAt: end,
+    ms: end === null ? null : end - requestedAt,
+    finished: end !== null,
+  };
+}
+
+/**
  * When the outage actually ended, and how.
  *
  * An outage ends either because it was lifted early or because the cut ran out
@@ -170,6 +227,7 @@ export function timeline(run) {
   const actionable = bannerSpan(samples, OUTAGE_BANNERS);
   const unreachable = unreachableAt(frames);
   const reachBack = reachableAgainAt(frames);
+  const td = teardown(run);
   return {
     cutAt: cut,
     dropAt: drop,
@@ -200,6 +258,15 @@ export function timeline(run) {
     // A drop that happened after the network was already back is the shape
     // that made three earlier runs unable to answer anything: the reconnect
     // then succeeds immediately because there is nothing wrong any more.
+    // The teardown, as its own axis. It is not the session drop: a drop is
+    // something the network did TO the app, and this is something the app was
+    // asked to do and may not have finished (aria.fm-l4h5).
+    teardown: td,
+    teardownRequestedAfterCutMs: delta(cut, td.requestedAt),
+    // How long the app was left describing a session it had already stopped.
+    // Null when the teardown finished; that case is `teardown.ms`.
+    teardownUnfinishedForMs:
+      td.requestedAt === null || td.finished ? null : delta(td.requestedAt, lastSeen(run)),
     outageEndedAt: end.t,
     outageEndedHow: end.how,
     reconnectAfterOutageEndMs: delta(end.t, back),
@@ -238,6 +305,14 @@ export function render(tl) {
   L.push(`  ... of which actionable  ${tl.actionable.shown ? `YES (${tl.actionable.kinds.join(", ")}), ${rel(tl.actionableAfterCutMs, "after the cut", "BEFORE the cut")}` : "NONE — every strip shown was the bare \"Connecting…\", with no attempt count, no countdown and nothing to do"}`);
   L.push(`reconnected .............. ${secs(tl.reconnectAfterOutageEndMs)} after the outage ended`);
   L.push(`reachability recovered ... ${secs(tl.reachRecoveredAfterOutageEndMs)} after the outage ended`);
+  L.push(`teardown requested ....... ${tl.teardown.requestedAt === null ? "n/a — none was asked for" : `${rel(tl.teardownRequestedAfterCutMs, "after the cut", "BEFORE the cut")} (${tl.teardown.anchor})`}`);
+  L.push(`  ... session ended ...... ${
+    tl.teardown.requestedAt === null
+      ? "n/a"
+      : tl.teardown.finished
+        ? `${secs(tl.teardown.ms)} later`
+        : `NEVER — no connect:ended in the ${secs(tl.teardownUnfinishedForMs)} the run kept watching (aria.fm-l4h5)`
+  }`);
   L.push(`banner cleared ........... ${tl.banner.clearedAt ? rel(tl.bannerClearedAfterReconnectMs, "after the reconnect", "BEFORE the reconnect — so the reconnect is not what cleared it") : `NO — ${tl.banner.clearReason}`}`);
   L.push("");
   L.push("reach:state transitions:");
