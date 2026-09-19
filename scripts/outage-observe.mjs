@@ -129,8 +129,12 @@ await page.addInitScript(() => {
   setInterval(() => {
     const main = document.querySelector("main");
     const text = document.body.innerText || "";
-    // ConnectionBanner has THREE visible states, and an earlier version of
-    // this sampler looked for two. `connecting` renders "Connecting to
+    // ConnectionBanner has FOUR visible states, and an earlier version of
+    // this sampler looked for two. The fourth, `unreachable`, is the one
+    // aria.fm-o8dt added and the only one a plain cable pull actually
+    // reaches: the librespot session stays `connected` throughout, so none
+    // of the other three can fire. It is matched FIRST because it is the
+    // only reading that answers the question these runs exist to ask. `connecting` renders "Connecting to
     // Spotify…" once it has lasted 3s, which is precisely what a reconnect
     // attempt into a dead network does — so a run could have had a banner on
     // screen for the whole outage and been recorded as having none. Missing a
@@ -140,18 +144,30 @@ await page.addInitScript(() => {
     // The matched line is kept verbatim as well. A classification is this
     // script's opinion; the sentence is what was on the screen.
     const line = (text.split("\n").map((l) => l.trim()).find(
-      (l) => /(re)?connecting to spotify|disconnected from spotify/i.test(l),
+      (l) => /(re)?connecting to spotify|disconnected from spotify|can't reach spotify/i.test(l),
     )) || null;
     window.__samples.push({
       t: Date.now(),
       signInScreen: /sign in with spotify/i.test(text),
       banner: !line ? null
+            : /can't reach spotify/i.test(line) ? "unreachable"
             : /reconnecting to spotify/i.test(line) ? "reconnecting"
             : /disconnected from spotify/i.test(line) ? "disconnected"
             : "connecting",
       bannerText: line,
       rows: document.querySelectorAll("[data-index]").length,
       scrollTop: main ? main.scrollTop : -1,
+      // The transport readout, read live from the DOM like everything else
+      // here. aria.fm-o8dt is two claims and this is the second one: the
+      // now-playing bar frozen at 0:04 of 8:01 while the network was gone is
+      // in the same screenshot as the missing banner. A run that proves the
+      // banner and says nothing about the clock has proved half the ticket.
+      nowPlayingTime: (() => {
+        const el = [...document.querySelectorAll("span")].find(
+          (n) => /^(--:--|\d+:\d{2}) \/ \d+:\d{2}$/.test((n.textContent || "").trim()),
+        );
+        return el ? el.textContent.trim() : null;
+      })(),
     });
   }, 500);
 });
@@ -267,7 +283,7 @@ for (;;) {
   // and can go stale without saying so, so it goes through playbackView.
   const pv = playbackView(d.frames, Date.now());
   const now = Date.now();
-  note(`t+${i * 5}s signIn=${s.signInScreen} banner=${s.banner}${s.bannerText ? ` (${JSON.stringify(s.bannerText)})` : ""} rows=${s.rows} scroll=${s.scrollTop} ${renderPlayback(pv)}`);
+  note(`t+${i * 5}s signIn=${s.signInScreen} banner=${s.banner}${s.bannerText ? ` (${JSON.stringify(s.bannerText)})` : ""} rows=${s.rows} scroll=${s.scrollTop} clock=${s.nowPlayingTime ?? "?"} ${renderPlayback(pv)}`);
 
   // A banner is the thing the ticket is about, so photograph it. One shot per
   // kind: a tally in a JSON file is a claim about a screen nobody kept.

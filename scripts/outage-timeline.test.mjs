@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { bannerSpan, dropAt, outageEnd, render, timeline } from "./outage-timeline.mjs";
+import { OUTAGE_BANNERS, bannerSpan, dropAt, outageEnd, reachTransitions, render, timeline, unreachableAt } from "./outage-timeline.mjs";
 
 // What these tests are defending, in one sentence: a run that never showed a
 // banner and a run that showed one instantly must not produce the same
@@ -188,4 +188,145 @@ test("a banner raised before the drop, and cleared before the reconnect, both re
   const summary = out.split("session:state transitions:")[0];
   assert.ok(!/-\d/.test(summary), `no bare negative durations in the summary, got:\n${summary}`);
   assert.match(out, /t-0\.1s\s+connecting/); // the signed timestamp survives
+});
+
+// === the reachability axis (aria.fm-o8dt) ===
+//
+// Runs 1-3 are the acceptance test as written, and all three produced the
+// same reading for three different reasons: nothing on screen. Underneath it
+// was always one reason — the only signal the UI had was the librespot
+// session, which does not move during an outage. These pin the reduction of
+// the signal that was added so that it can.
+
+// RUN 3, the fifteen-minute total blackout with audio playing, as it was
+// actually recorded: 120 timed-out polls in the server log, and not one
+// session:state frame in the whole window.
+const RUN_3_BEFORE_THE_FIX = {
+  cutAt: 0,
+  secs: 900,
+  restoredAt: null,
+  frames: [
+    { t: 2_000, event: "aria:heartbeat", data: 1 },
+    { t: 450_000, event: "aria:heartbeat", data: 2 },
+    { t: 899_000, event: "aria:heartbeat", data: 3 },
+  ],
+  samples: [
+    { t: 1_000, banner: null },
+    { t: 450_000, banner: null },
+    { t: 899_000, banner: null },
+  ],
+};
+
+test("run 3, as it was: fifteen minutes of blackout and nothing said", () => {
+  const tl = timeline(RUN_3_BEFORE_THE_FIX);
+  assert.equal(tl.unreachableAt, null);
+  assert.equal(tl.unreachableAfterCutMs, null);
+  assert.equal(tl.banner.shown, false);
+  assert.equal(tl.actionable.shown, false);
+  // And the report says so in words rather than leaving a reader to notice an
+  // absent row. A gate that renders silence as a blank is how this went
+  // unnoticed for four months.
+  assert.match(
+    render(tl),
+    /none — the backend never said anything about whether it could reach Spotify/,
+  );
+});
+
+// The same cut, with the fix. The backend reports unreachable while the
+// librespot session is still `connected`, and the strip goes up.
+const RUN_3_WITH_THE_FIX = {
+  cutAt: 0,
+  secs: 900,
+  restoredAt: null,
+  frames: [
+    { t: 2_000, event: "aria:heartbeat", data: 1 },
+    { t: 11_400, event: "reach:state", data: { state: "lost", last_ok_unix_ms: -1_400, failures: 0, last_error: "context deadline exceeded" } },
+    { t: 902_500, event: "reach:state", data: { state: "ok", last_ok_unix_ms: 902_400, failures: 0 } },
+  ],
+  samples: [
+    { t: 1_000, banner: null, rows: 35, scrollTop: 1500, nowPlayingTime: "0:04 / 8:01" },
+    { t: 11_500, banner: "unreachable", bannerText: "Can't reach Spotify — retrying. Last response 12s ago.", rows: 35, scrollTop: 1500, nowPlayingTime: "--:-- / 8:01" },
+    { t: 450_000, banner: "unreachable", bannerText: "Can't reach Spotify — retrying. Last response 7m 30s ago.", rows: 35, scrollTop: 1500, nowPlayingTime: "--:-- / 8:01" },
+    { t: 903_000, banner: null, rows: 35, scrollTop: 1500, nowPlayingTime: "0:06 / 8:01" },
+  ],
+};
+
+test("the same cut, reported: inside the ticket's ~15s, measured from the cable", () => {
+  const tl = timeline(RUN_3_WITH_THE_FIX);
+  assert.equal(tl.unreachableAfterCutMs, 11_400);
+  assert.ok(
+    tl.unreachableAfterCutMs <= 15_000,
+    `discovery was ${tl.unreachableAfterCutMs}ms, and the ticket says ~15s`,
+  );
+  // From the cable, which is what the ticket asks and what runs 1-3 could
+  // never answer: their only candidate instant was a session drop that landed
+  // 357.7s later, then 530.8s later, then never.
+  assert.equal(tl.dropAfterCutMs, null);
+  assert.equal(tl.banner.shown, true);
+  assert.equal(tl.actionable.shown, true);
+  assert.equal(tl.actionableAfterCutMs, 11_500);
+  assert.match(render(tl), /REPORTED UNREACHABLE \.+ 11\.4s after the cut/);
+});
+
+test("the banner clears when the network comes back", () => {
+  const tl = timeline(RUN_3_WITH_THE_FIX);
+  assert.equal(tl.reachableAgainAt, 902_500);
+  assert.equal(tl.banner.clearedAt, 903_000);
+  assert.equal(tl.banner.clearReason, null);
+});
+
+test("the library survives, and the clock stops claiming a position", () => {
+  // Two constraints in one fixture. aria.fm-qdud is the bug where a
+  // connectivity loss blanks the surface and loses the library's scroll — a
+  // fix that introduced it would be worse than the bug being fixed. And the
+  // now-playing bar sitting on 0:04 of 8:01 with the network gone is the
+  // other half of aria.fm-o8dt, in the same screenshot as the missing banner.
+  for (const s of RUN_3_WITH_THE_FIX.samples) {
+    assert.equal(s.rows, 35);
+    assert.equal(s.scrollTop, 1500);
+  }
+  const duringOutage = RUN_3_WITH_THE_FIX.samples.filter((s) => s.banner === "unreachable");
+  assert.ok(duringOutage.length > 0);
+  for (const s of duringOutage) {
+    assert.match(s.nowPlayingTime, /^--:--/, "the elapsed reading must be withheld, not echoed");
+  }
+});
+
+test("an unreachable strip counts as actionable; a bare connecting strip does not", () => {
+  // The distinction the a8t record is emphatic about. For almost the whole of
+  // run 5 the screen read "Connecting to Spotify…" — no attempt count, no
+  // countdown, no retry. Scoring that as "the banner appeared" is how a run
+  // that told the user nothing would pass.
+  assert.ok(OUTAGE_BANNERS.has("unreachable"));
+  assert.ok(!OUTAGE_BANNERS.has("connecting"));
+
+  const samples = [
+    { t: 1_000, banner: "connecting", bannerText: "Connecting to Spotify…" },
+    { t: 2_000, banner: "unreachable", bannerText: "Can't reach Spotify — retrying. Last response 12s ago." },
+  ];
+  assert.equal(bannerSpan(samples).firstAt, 1_000);
+  assert.equal(bannerSpan(samples, OUTAGE_BANNERS).firstAt, 2_000);
+});
+
+test("unreachableAt takes the first `lost`, not any reach:state at all", () => {
+  const frames = [
+    { t: 100, event: "reach:state", data: { state: "ok", last_ok_unix_ms: 90 } },
+    { t: 200, event: "reach:state", data: { state: "lost", last_ok_unix_ms: 90 } },
+    { t: 300, event: "reach:state", data: { state: "lost", last_ok_unix_ms: 90 } },
+  ];
+  assert.equal(unreachableAt(frames), 200);
+  assert.equal(reachTransitions(frames).length, 3);
+  assert.equal(unreachableAt([]), null);
+});
+
+test("a malformed reach:state frame is not a transition", () => {
+  // The recorder keeps whatever arrived. A frame with no payload must not be
+  // able to manufacture a discovery time that never happened.
+  const frames = [
+    { t: 100, event: "reach:state", data: null },
+    { t: 200, event: "reach:state" },
+    { t: 300, event: "reach:state", data: { failures: 3 } },
+  ];
+  assert.equal(reachTransitions(frames).length, 0);
+  assert.equal(unreachableAt(frames), null);
 });
