@@ -141,6 +141,20 @@ export function timeline(run) {
 
 const secs = (ms) => (ms === null ? "n/a" : `${(ms / 1000).toFixed(1)}s`);
 
+/**
+ * A signed offset, rendered so the sign cannot be read as a typo.
+ *
+ * Run 5 produced two negative ones and both are real: the banner went up 6.9s
+ * BEFORE the first `reconnecting` frame (the teardown put the session into
+ * `connecting`, which raises its own strip), and it came down 1.5s BEFORE the
+ * reconnect landed (entering `reconnecting` hides the strip again under the
+ * 4000ms reveal delay, so the clear was not the reconnect's doing). Printing
+ * "-6.9s after the drop" invites both to be read as measurement errors and
+ * dismissed, when each one names a distinct piece of the behaviour.
+ */
+const rel = (ms, after, before) =>
+  ms === null ? "n/a" : ms >= 0 ? `${secs(ms)} ${after}` : `${secs(-ms)} ${before}`;
+
 /** Human-readable report. Every "n/a" is a thing that did not happen. */
 export function render(tl) {
   const L = [];
@@ -150,14 +164,19 @@ export function render(tl) {
   L.push(`drop happened during the outage: ${tl.dropWasInsideOutage === null ? "unknown" : tl.dropWasInsideOutage ? "YES" : "NO — it dropped after the network was already back"}`);
   L.push("");
   L.push(`banner appeared .......... ${tl.banner.shown ? `YES (${tl.banner.kinds.join(", ")}), in ${tl.banner.samples} samples` : "NO — never, in any sample"}`);
-  L.push(`  ... after the cut ...... ${secs(tl.bannerAfterCutMs)}   <- the ticket's "~15s", measured from the cable`);
-  L.push(`  ... after the drop ..... ${secs(tl.bannerAfterDropMs)}   <- measured from when the app was told`);
+  L.push(`  ... vs the cut ......... ${rel(tl.bannerAfterCutMs, "after it", "BEFORE it")}   <- the ticket's "~15s", measured from the cable`);
+  L.push(`  ... vs the drop ........ ${rel(tl.bannerAfterDropMs, "after it", "BEFORE the drop was reported")}`);
   L.push(`reconnected .............. ${secs(tl.reconnectAfterOutageEndMs)} after the outage ended`);
-  L.push(`banner cleared ........... ${tl.banner.clearedAt ? `${secs(tl.bannerClearedAfterReconnectMs)} after the reconnect` : `NO — ${tl.banner.clearReason}`}`);
+  L.push(`banner cleared ........... ${tl.banner.clearedAt ? rel(tl.bannerClearedAfterReconnectMs, "after the reconnect", "BEFORE the reconnect — so the reconnect is not what cleared it") : `NO — ${tl.banner.clearReason}`}`);
   L.push("");
   L.push("session:state transitions:");
   for (const x of tl.transitions) {
-    L.push(`  t+${secs(delta(tl.cutAt, x.t)).padStart(7)}  ${x.state}${x.state === "reconnecting" ? ` attempt ${x.attempt}/${x.maxAttempts} next_retry ${x.nextRetryInMs}ms` : ""}`);
+    // A transition can precede the cut — with --cut-on-restart the teardown
+    // is deliberately a moment earlier — so the sign lives in the label
+    // rather than turning "t+" into "t+ -".
+    const d = delta(tl.cutAt, x.t);
+    const at = d === null ? "t+?" : d < 0 ? `t-${secs(-d)}` : `t+${secs(d)}`;
+    L.push(`  ${at.padStart(9)}  ${x.state}${x.state === "reconnecting" ? ` attempt ${x.attempt}/${x.maxAttempts} next_retry ${x.nextRetryInMs}ms` : ""}`);
   }
   return L.join("\n");
 }

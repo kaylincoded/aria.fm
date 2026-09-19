@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { bannerSpan, dropAt, outageEnd, timeline } from "./outage-timeline.mjs";
+import { bannerSpan, dropAt, outageEnd, render, timeline } from "./outage-timeline.mjs";
 
 // What these tests are defending, in one sentence: a run that never showed a
 // banner and a run that showed one instantly must not produce the same
@@ -154,4 +154,38 @@ test("a connecting banner counts, and survives the reduction under its own name"
   assert.equal(tl.bannerAfterDropMs, 5_500);
   assert.equal(tl.bannerAfterCutMs, 536_300); // nowhere near the ticket's ~15s
   assert.equal(tl.bannerClearedAfterReconnectMs, 700);
+});
+
+// Both negatives below are real, and both come from run 5 on 2026-09-18.
+// A negative offset here is not a glitch to be swallowed: it says the banner
+// was raised by something other than the drop, and cleared by something other
+// than the reconnect. Rendering either as a plain negative duration invites a
+// reader to dismiss it as a measurement error.
+test("a banner raised before the drop, and cleared before the reconnect, both read as such", () => {
+  const tl = timeline({
+    cutAt: 0,
+    secs: 240,
+    restoredAt: 110_300,
+    frames: [
+      { t: -100, event: "session:state", data: { state: "connecting", attempt: 0, max_attempts: 4, next_retry_in_ms: 0 } },
+      { t: 10_100, event: "session:state", data: { state: "reconnecting", attempt: 1, max_attempts: 4, next_retry_in_ms: 2000 } },
+      { t: 153_700, event: "session:state", data: { state: "connected", attempt: 0, max_attempts: 4, next_retry_in_ms: 0 } },
+    ],
+    samples: [
+      { t: 3_200, banner: "connecting", bannerText: "Connecting to Spotify…" },
+      { t: 151_200, banner: "reconnecting", bannerText: "Reconnecting to Spotify · attempt 2/4 · next try in 5s" },
+      { t: 152_200, banner: null, bannerText: null },
+    ],
+  });
+  assert.equal(tl.bannerAfterDropMs, -6_900);          // up before the drop was reported
+  assert.equal(tl.bannerClearedAfterReconnectMs, -1_500); // down before the reconnect landed
+  const out = render(tl);
+  assert.match(out, /6\.9s BEFORE the drop was reported/);
+  assert.match(out, /1\.5s BEFORE the reconnect — so the reconnect is not what cleared it/);
+  // Only the summary block: a transition timestamp is legitimately signed
+  // ("t-0.1s" — the teardown happens a moment before the cut), but a DURATION
+  // must never render with a leading minus.
+  const summary = out.split("session:state transitions:")[0];
+  assert.ok(!/-\d/.test(summary), `no bare negative durations in the summary, got:\n${summary}`);
+  assert.match(out, /t-0\.1s\s+connecting/); // the signed timestamp survives
 });
