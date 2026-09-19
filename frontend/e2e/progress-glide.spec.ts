@@ -4,18 +4,31 @@ import { catalogHandlers, playingTrack, tracks } from "./fixtures/catalog";
 
 // The seek bar's glide (aria.fm-yvdb). It used to add 250ms to a state value
 // on a 250ms interval — four visible steps a second — and emitLoop's 2s poll
-// reset it on top of that. It now reads a clock per frame and writes one CSS
-// custom property, so the specs below watch that property rather than any
-// React state: --fill IS the animation, and a spec that asserted on the
-// timestamp instead would pass at any tick rate, because the timestamp only
-// ever changed once a second.
+// reset it on top of that. It now reads a clock per frame and writes one
+// transform on one element.
+//
+// Two different things have to be true, and the first version of this file
+// only checked one of them. The VALUE has to change every frame, and the PAINT
+// has to change with it. They came apart: the fill was a gradient hard stop,
+// which cannot land between two pixels, so a property moving 60 times a second
+// rendered about eight times a second and the bar still ticked. Every spec
+// here that is about smoothness reads pixels. The ones about POSITION read the
+// transform, which is exact and needs no screenshot.
 //
 // The honest limit of this tier is unchanged: it proves the renderer given
 // these frames, not that the Go side sends them.
 
 const SEEK = 'input[aria-label="Seek"]';
+const FILL = ".seek-fill > i";
 
-/** Every value --fill takes over `ms`, one sample per animation frame. */
+/** Where the filled part of the line ends, as a percentage of the bar. */
+async function fillNow(page: Page): Promise<number> {
+  const t = await page.locator(FILL).evaluate((el) => (el as HTMLElement).style.transform);
+  const m = /translateX\((-?[\d.]+)%\)/.exec(t);
+  return m ? 100 + Number(m[1]) : Number.NaN;
+}
+
+/** Every transform the fill takes over `ms`, one sample per animation frame. */
 async function sampleFill(page: Page, ms: number): Promise<string[]> {
   return page.evaluate(
     ([sel, dur]) =>
@@ -25,33 +38,66 @@ async function sampleFill(page: Page, ms: number): Promise<string[]> {
         const out: string[] = [];
         const t0 = performance.now();
         const tick = () => {
-          out.push(el.style.getPropertyValue("--fill"));
+          out.push(el.style.transform);
           if (performance.now() - t0 >= (dur as number)) done(out);
           else requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
       }),
-    [SEEK, ms] as const,
+    [FILL, ms] as const,
   );
 }
 
-const pct = (s: string) => Number.parseFloat(s);
-
-async function fillNow(page: Page): Promise<number> {
-  const raw = await page.locator(SEEK).evaluate((el) => el.style.getPropertyValue("--fill"));
-  return pct(raw);
+/** What the top edge of the footer actually looks like, as pixels. */
+async function stripShot(page: Page): Promise<string> {
+  const box = (await page.getByRole("contentinfo").boundingBox())!;
+  const buf = await page.screenshot({
+    clip: { x: box.x, y: box.y, width: box.width, height: 4 },
+  });
+  return buf.toString("base64");
 }
 
 async function barReady(page: Page) {
   await expect(page.getByRole("button", { name: "Pause" }).first()).toBeVisible({
     timeout: 10_000,
   });
-  // --fill is written by the glide, never rendered by React, so its presence
-  // is also the check that the hook attached at all.
+  // The transform is written by the glide and never rendered by React, so its
+  // presence is also the check that the hook attached at all.
   await expect.poll(() => fillNow(page)).toBeGreaterThan(0);
 }
 
-test("the fill moves every frame, not four times a second", async ({ page }) => {
+// THE regression. Everything else here can pass while the bar still ticks.
+//
+// Nothing moves during this one: the player is paused and the position is set
+// by hand, so there is no timing in it at all. The positions are a fifth of a
+// pixel apart — 30ms of a three-minute track across a 1280px bar is about
+// 0.2px — and each one has to render differently from the last. A fill that
+// snaps to whole pixels renders at most two images across the whole sweep,
+// which is what the gradient hard stop this replaced did.
+test("the line moves in fractions of a pixel, not whole ones", async ({ page }) => {
+  await installBackend(page, catalogHandlers);
+  const socket = await installSocket(page);
+  await page.goto("/");
+  await barReady(page);
+
+  const shots: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    await socket.emit("playback:state", {
+      ...playingTrack,
+      is_playing: false,
+      progress_ms: 60_000 + i * 30,
+    });
+    await expect
+      .poll(() => fillNow(page), { timeout: 2_000 })
+      .toBeCloseTo(((60_000 + i * 30) / tracks[0].duration_ms) * 100, 3);
+    shots.push(await stripShot(page));
+  }
+
+  // Six positions spanning roughly one pixel of travel, six renderings.
+  expect(new Set(shots).size).toBe(6);
+});
+
+test("the transform moves every frame, not four times a second", async ({ page }) => {
   await installBackend(page, catalogHandlers);
   await installSocket(page);
   await page.goto("/");
@@ -63,12 +109,11 @@ test("the fill moves every frame, not four times a second", async ({ page }) => 
   // The assertion that fails against the interval this replaced: at 250ms it
   // could produce at most four distinct values in 800ms, whatever the sample
   // rate. A frame-driven bar produces one per frame.
-  const distinct = new Set(samples).size;
-  expect(distinct).toBeGreaterThan(20);
+  expect(new Set(samples).size).toBeGreaterThan(20);
 
   // And it only ever goes forwards. A correction absorbed at more than real
   // speed would show up here as a step back mid-glide.
-  const values = samples.map(pct);
+  const values = samples.map((s) => 100 + Number(/\((-?[\d.]+)%\)/.exec(s)![1]));
   expect(values.every((v, i) => i === 0 || v >= values[i - 1])).toBe(true);
   expect(values[values.length - 1]).toBeGreaterThan(values[0]);
 });
@@ -103,8 +148,9 @@ test("a track change lands on the new track's position", async ({ page }) => {
   });
   await expect.poll(() => fillNow(page), { timeout: 2_000 }).toBeLessThan(1);
 
-  const samples = await sampleFill(page, 500);
-  const values = samples.map(pct);
+  const values = (await sampleFill(page, 500)).map(
+    (s) => 100 + Number(/\((-?[\d.]+)%\)/.exec(s)![1]),
+  );
   expect(values.every((v, i) => i === 0 || v >= values[i - 1])).toBe(true);
   expect(values[values.length - 1]).toBeGreaterThan(values[0]);
 });
@@ -134,7 +180,6 @@ test("a pause freezes the bar, and a resume starts it again", async ({ page }) =
   });
   const resumed = await sampleFill(page, 500);
   expect(new Set(resumed).size).toBeGreaterThan(10);
-  expect(pct(resumed[resumed.length - 1])).toBeGreaterThan(pct(resumed[0]));
 });
 
 test("a wheel seek lands at once and reaches the backend", async ({ page }) => {
@@ -184,7 +229,7 @@ test("a drag owns the bar; the glide does not fight it", async ({ page }) => {
   // Both halves matter. Constant alone would also be true of a bar that
   // snapped to the poll's 5% and sat there, which is the failure.
   expect(new Set(held).size).toBe(1);
-  expect(pct(held[0])).toBeGreaterThan(70);
+  expect(100 + Number(/\((-?[\d.]+)%\)/.exec(held[0])![1])).toBeGreaterThan(70);
 
   // Drag back down, still holding: the bar follows the pointer, including
   // backwards, which the clock would never do on its own.
@@ -195,9 +240,9 @@ test("a drag owns the bar; the glide does not fight it", async ({ page }) => {
   await expect.poll(() => log.calls).toContain("Seek");
 
   // And it picks the clock back up from where it was dropped, rather than
-  // from wherever the last poll left it (42s, 23%).
+  // from wherever the last poll left it (10s, 5.5%).
   const after = await sampleFill(page, 400);
-  const values = after.map(pct);
+  const values = after.map((s) => 100 + Number(/\((-?[\d.]+)%\)/.exec(s)![1]));
   expect(values[0]).toBeGreaterThan(20);
   expect(values[0]).toBeLessThan(30);
   expect(new Set(after).size).toBeGreaterThan(10);

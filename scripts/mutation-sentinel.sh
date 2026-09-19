@@ -157,16 +157,21 @@ mutate browser \
   'const handlePrev = () => runQuiet(() => backend.Next());' \
   "(cd frontend && ./node_modules/.bin/playwright test transport --reporter=list)"
 
-# The staircase, back in one line: quantise --fill to the 250ms the interval
-# this replaced used to tick at (aria.fm-yvdb). The bar still advances and
-# still lands in the right place, so nothing about the page LOOKS broken to a
-# spec reading positions — only the frame-by-frame sampling in
-# progress-glide.spec.ts can tell 4 updates a second from 60.
+# The bug that shipped once already (aria.fm-yvdb). The first fix made the
+# VALUE move every frame and left the fill as a gradient hard stop, which
+# cannot land between two pixels — so the bar still ticked, about eight times a
+# second, and the spec covering it went green the whole time because it read
+# the property rather than the pixels.
+#
+# This mutation reproduces that exactly: quantise the fill's transform to whole
+# pixels at the harness's 1280px viewport. Nothing about the page looks broken
+# to a spec reading positions; the bar still advances and still lands in the
+# right place. Only the screenshot comparison in progress-glide.spec.ts sees it.
 mutate browser \
   frontend/src/lib/progressGlide.ts \
-  "the progress bar steps four times a second again" \
-  'node.current?.style.setProperty("--fill", fillPct(ms, durationRef.current));' \
-  'node.current?.style.setProperty("--fill", fillPct(Math.floor(ms / 250) * 250, durationRef.current));' \
+  "the progress bar snaps to whole pixels again" \
+  'return `translateX(${(pct - 100).toFixed(4)}%)`;' \
+  'return `translateX(${(Math.round((pct - 100) * 12.8) / 12.8).toFixed(4)}%)`;' \
   "(cd frontend && ./node_modules/.bin/playwright test progress-glide --reporter=list)"
 
 # ----------------------------------------------------------------- shell ----

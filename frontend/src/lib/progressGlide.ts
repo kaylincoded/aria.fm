@@ -143,17 +143,26 @@ export function seekClock(
 }
 
 /**
- * The filled fraction, formatted for the `--fill` custom property that
- * `.slider`'s track gradient reads (globals.css).
+ * Where the filled part of the seek line sits, as the transform written to
+ * `.seek-fill > i` (globals.css). Full width, slid left by whatever is not
+ * played yet: -100% is empty, 0% is the end of the track.
  *
- * Three decimals, not two: at 1x on a three-minute track one frame moves the
- * bar about 0.009%, so rounding to 0.01% would quantise the glide straight
- * back into steps a tenth of a second wide — a smaller staircase, which is the
- * thing this is not supposed to be.
+ * It is a transform and not a gradient stop, a width, or a scale, because
+ * those three all snap to whole pixels — measured, six sub-pixel steps
+ * rendering two images. A bar that can only move a pixel at a time ticks about
+ * eight times a second at this width, whatever the value behind it is doing.
+ * Only a composited translation gets the leading edge filtered, and a filtered
+ * edge is what reads as continuous when the thing itself is moving slower than
+ * one pixel per frame.
+ *
+ * Four decimals: on a wide window one pixel is about 0.04% of the bar, and one
+ * frame at 1x on a three-minute track is 0.009%. Round any coarser and the
+ * glide quantises back into steps — a smaller staircase, which is the thing
+ * this is not supposed to be.
  */
-export function fillPct(positionMs: number, durationMs: number): string {
-  if (!(durationMs > 0)) return "0%";
-  return `${clamp((positionMs / durationMs) * 100, 0, 100).toFixed(3)}%`;
+export function fillTransform(positionMs: number, durationMs: number): string {
+  const pct = durationMs > 0 ? clamp((positionMs / durationMs) * 100, 0, 100) : 0;
+  return `translateX(${(pct - 100).toFixed(4)}%)`;
 }
 
 const nowMs = () => performance.now();
@@ -171,7 +180,7 @@ export interface GlideOpts {
 }
 
 export interface Glide {
-  /** Attach to the seek input. The hook owns that element's `--fill` outright. */
+  /** Attach to `.seek-fill > i`. The hook owns that element's transform outright. */
   ref: (node: HTMLElement | null) => void;
   /**
    * The position for anything React renders — the input's value and the
@@ -205,11 +214,13 @@ export function useProgressGlide(o: GlideOpts): Glide {
   const scrubbingRef = useRef(scrubbing);
   scrubbingRef.current = scrubbing;
 
-  // The single writer of --fill. React deliberately does NOT render it: a
-  // re-render re-applying the once-a-second value would flick the bar
-  // backwards for one frame every time the second changed.
+  // The single writer of the fill's transform. React deliberately does NOT
+  // render it: a re-render re-applying the once-a-second value would flick the
+  // bar backwards for one frame every time the second changed.
   const paint = useCallback((ms: number, force: boolean) => {
-    node.current?.style.setProperty("--fill", fillPct(ms, durationRef.current));
+    if (node.current) {
+      node.current.style.transform = fillTransform(ms, durationRef.current);
+    }
     const second = Math.floor(ms / 1000);
     if (force || second !== lastSecond.current) {
       lastSecond.current = second;
@@ -225,16 +236,15 @@ export function useProgressGlide(o: GlideOpts): Glide {
   // A callback ref rather than an object one, so the element is painted the
   // moment it attaches. Nothing else would draw it: the effects below only run
   // when their inputs change, and a remount changes none of them.
-  const ref = useCallback(
-    (el: HTMLElement | null) => {
-      node.current = el;
-      el?.style.setProperty(
-        "--fill",
-        fillPct(readClock(clock.current!, nowMs(), durationRef.current), durationRef.current),
+  const ref = useCallback((el: HTMLElement | null) => {
+    node.current = el;
+    if (el) {
+      el.style.transform = fillTransform(
+        readClock(clock.current!, nowMs(), durationRef.current),
+        durationRef.current,
       );
-    },
-    [],
-  );
+    }
+  }, []);
 
   // The poll is authoritative (emitLoop, app/app.go:3035). Deps are the two
   // things it can tell us, deliberately narrow — the same pair the interval

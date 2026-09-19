@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  fillPct,
+  fillTransform,
   readClock,
   reconcile,
   seekClock,
@@ -143,16 +143,18 @@ describe("seekClock", () => {
   });
 });
 
-describe("fillPct", () => {
+describe("fillTransform", () => {
   it("resolves a single frame of playback", () => {
     // The whole point of the glide: if one frame at 1x rounds to the same
-    // string as the last, the bar is stepping again — just in smaller steps.
-    expect(fillPct(42_000, DUR)).not.toBe(fillPct(42_016, DUR));
+    // transform as the last, the bar is stepping again — just in smaller
+    // steps. (Whether the PAINT then resolves it is a pixel question, and
+    // lives in e2e/progress-glide.spec.ts.)
+    expect(fillTransform(42_000, DUR)).not.toBe(fillTransform(42_016, DUR));
   });
 
   it("is empty with no track and never leaves the track", () => {
-    expect(fillPct(42_000, 0)).toBe("0%");
-    expect(fillPct(-1, DUR)).toBe("0.000%");
-    expect(fillPct(DUR * 2, DUR)).toBe("100.000%");
+    expect(fillTransform(42_000, 0)).toBe("translateX(-100.0000%)");
+    expect(fillTransform(-1, DUR)).toBe("translateX(-100.0000%)");
+    expect(fillTransform(DUR * 2, DUR)).toBe("translateX(0.0000%)");
   });
 });

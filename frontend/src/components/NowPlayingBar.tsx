@@ -328,7 +328,6 @@ export function NowPlayingBar({
           the transport doesn't need a third stacked row. Desktop keeps the
           numbers as a caption under the buttons. */}
       <input
-        ref={glide.ref}
         type="range"
         min={0}
         max={Math.max(duration, 1)}
@@ -344,15 +343,26 @@ export function NowPlayingBar({
         }}
         onWheel={parked || idle ? undefined : wheelSeek}
         disabled={parked || idle}
-        className="slider slider-edge absolute inset-x-0 top-0 z-10"
-        // --fill is absent on purpose: useProgressGlide is its only writer
-        // (see the hook). React re-rendering it once a second would undo the
-        // frame it had just painted.
+        className="slider slider-edge absolute inset-x-0 top-0 z-20"
         style={cell(160)}
         aria-label="Seek"
         aria-hidden={idle}
         tabIndex={idle ? -1 : undefined}
       />
+
+      {/* The seek LINE, which the input above no longer paints (see
+          .slider-edge in globals.css). It sits under the input so the thumb
+          still draws over it, and takes no pointer events — the input is the
+          whole control as far as the user and the accessibility tree are
+          concerned.
+
+          The inner <i> is the filled part, and useProgressGlide is the only
+          writer of its transform: React renders no transform here at all,
+          because re-applying the once-a-second value would undo the frame that
+          had just been painted. */}
+      <div className="seek-fill absolute inset-x-0 top-0 z-10" style={cell(160)} aria-hidden>
+        <i ref={glide.ref} />
+      </div>
 
       {/* Left cell: the status label and the loaded track occupy the same
           box and cross-fade, so neither one pops over the other. Clipped
