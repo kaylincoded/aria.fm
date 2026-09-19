@@ -288,11 +288,21 @@ func (a *App) requestSessionRestart(withClear bool) error {
 	// as much as a bring-up does, so during an outage this is a control that
 	// returns HTTP 200 and then does nothing, forever, without saying so.
 	//
-	// This does not rescue a teardown already in flight — that is spirc
-	// blocking inside the FFI and belongs to aria.fm-l4h5. It stops the app
-	// walking into it, which is the half the user can actually see, and it is
-	// AGENTS.md standing constraint 5 applied to the same signal that made
-	// the outage visible in the first place.
+	// This does not rescue a teardown already in flight. aria.fm-l4h5 found
+	// where that one blocks and fixed it a layer down: spirc's Shutdown
+	// handler hands the state back to the access point BEFORE it marks itself
+	// down, over an spclient request with no deadline anywhere on it, so the
+	// teardown makes no progress for as long as the AP is gone. The bound is
+	// in librespot; it reaches this app only when librespot-ffi is rebuilt
+	// against it and librespot-ffi.version moves. Until then the guard below
+	// is all there is, and it is a race: the cut can land in the window
+	// between the check and librespot.Stop(), which is exactly how l4h5's own
+	// runs were produced (--drop-at=1, restart at t+5s, reachability lost at
+	// t+10s). See docs/verification/aria.fm-l4h5.md.
+	//
+	// It stops the app walking into it, which is the half the user can
+	// actually see, and it is AGENTS.md standing constraint 5 applied to the
+	// same signal that made the outage visible in the first place.
 	if a.GetReachState().State == ReachLost {
 		return errors.New("can't reach Spotify right now — the session can't be restarted until the connection is back")
 	}

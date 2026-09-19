@@ -445,6 +445,14 @@ func (s *Session) Seek(positionMs int) error {
 // new cache cap. Callers must wait for EventPlaybackEnded before
 // invoking StartWithToken again — otherwise ErrAlreadyRunning will
 // briefly fire while the previous session winds down.
+//
+// "Briefly" assumes the access point is reachable. Against a cdylib built
+// before the aria.fm-l4h5 fix it is not bounded at all: spirc's shutdown
+// hands the state back to the AP first, over a request with no deadline, so
+// during an outage this call returns OK and EventPlaybackEnded does not
+// arrive for as long as the network is gone — measured at 2m11s and at more
+// than 3m49s. There is nothing to cancel from here; the bound is in
+// librespot. See docs/verification/aria.fm-l4h5.md.
 func (s *Session) Stop() error {
 	code := s.r.stop()
 	if code != ffiOK {
