@@ -3,7 +3,7 @@
 //
 // Usage:
 //   node scripts/outage-observe.mjs <out.json> [all|ap] [seconds] [--play] [--tail=N]
-//                                    [--restore-on-drop=N]
+//                                    [--restore-on-drop=N] [--drop-at=N]
 //
 // Needs a running aria-server on 127.0.0.1:34115 and the netcut sudoers rule
 // (scripts/netcut.sudoers, aria.fm-n3vh). --play starts real playback first,
@@ -52,6 +52,36 @@ const TAIL = Number((process.argv.find((a) => a.startsWith("--tail=")) || "--tai
 // outlives the drop — long enough for the backoff to fail a few attempts,
 // short enough to stay inside the 4-attempt budget (2+5+15+60s) so a
 // successful auto-reconnect is still possible.
+// --drop-at=N forces the librespot session down N seconds into the outage,
+// through the app's own restart path, instead of waiting for librespot to
+// notice the network is gone.
+//
+// WHY. Those are two different questions and only one of them is slow.
+//
+//   1. How long does the app take to NOTICE a cable pull?  Measured three
+//      times now, with audio playing: the buffer and the on-disk cache carry
+//      the music for minutes, and the session only drops when the dealer's TCP
+//      retransmits finally time out — 357.7s, 530.8s, and once not at all
+//      inside a 900s cut. That latency IS a finding, and it belongs to
+//      aria.fm-o8dt.
+//
+//   2. WHEN the session drops during an outage, does the banner appear and
+//      then clear?  That is aria.fm-a8t's actual claim, and waiting out
+//      question 1 to reach it costs ~15 minutes of a lock three agents share,
+//      with no guarantee the drop lands inside the window at all.
+//
+// So this separates them. UpdateCacheLimit is written with the value it
+// already has — settings.json is unchanged on disk, nothing else is disturbed
+// — and requestSessionRestart calls librespot.Stop(). That is the real
+// teardown: PLAYBACK_ENDED, then fastRestart, then startSessionAsync, which
+// fails against the blackhole and lands in scheduleReconnect. Identical
+// machinery to a cable-pull drop, reached in a second rather than in nine
+// minutes.
+//
+// It is NOT a substitute for question 1, and a record that uses it has to say
+// which question it answered.
+const DROP_AT = process.argv.find((a) => a.startsWith("--drop-at="));
+const DROP_AT_MS = DROP_AT ? Number(DROP_AT.split("=")[1]) * 1000 : null;
 const RESTORE_ON_DROP = process.argv.find((a) => a.startsWith("--restore-on-drop="));
 const RESTORE_AFTER_MS = RESTORE_ON_DROP ? Number(RESTORE_ON_DROP.split("=")[1]) * 1000 : null;
 const note = (s) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${s}`);
@@ -141,7 +171,8 @@ let restoredAt = null;  // when the blackhole was lifted, if lifted early
 const flush = async (phase) => {
   const d = await page.evaluate(() => ({ frames: window.__frames, samples: window.__samples }));
   fs.writeFileSync(OUT, JSON.stringify(
-    { phase, mode: MODE, secs: Number(SECS), play: PLAY, cutAt, dropAt, restoredAt, ...d }, null, 1));
+    { phase, mode: MODE, secs: Number(SECS), play: PLAY, cutAt, dropAt, restoredAt,
+      forcedDropAfterMs: DROP_AT_MS, ...d }, null, 1));
   return d;
 };
 let d = await flush("before");
@@ -163,6 +194,7 @@ const restoreNow = () => {
 
 const DOWN = new Set(["reconnecting", "disconnected"]);
 const shot = new Set();
+let forced = false;
 // Watch until the outage is over AND the tail has elapsed. The end of the
 // outage is whichever comes first: the early restore, or the cut running out.
 let i = 0;
@@ -185,6 +217,21 @@ for (;;) {
     const png = `${OUT}.banner-${s.banner}.png`;
     await page.screenshot({ path: png });
     note(`BANNER ON SCREEN (${s.banner}) — ${png}`);
+  }
+
+  // Force the drop once the outage has been up long enough to be real.
+  if (DROP_AT_MS !== null && !forced && now - cutAt >= DROP_AT_MS) {
+    forced = true;
+    const r = await page.evaluate(async () => {
+      const g = await fetch("/api/GetSettings", { method: "POST", headers: { "Content-Type": "application/json" }, body: "[]" });
+      const cur = await g.json();
+      const bytes = cur?.cache?.audio_limit_bytes;
+      if (typeof bytes !== "number") return { error: "no audio_limit_bytes in settings", cur };
+      // Same value back: a restart, not a settings change.
+      const u = await fetch("/api/UpdateCacheLimit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify([bytes]) });
+      return { bytes, status: u.status, body: (await u.text()).slice(0, 120) };
+    });
+    note(`--- forced session restart into the live outage: ${JSON.stringify(r)} ---`);
   }
 
   if (dropAt === null) {
