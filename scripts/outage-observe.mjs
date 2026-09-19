@@ -2,7 +2,8 @@
 // aria.fm and record what the frontend is actually told (aria.fm-tebo).
 //
 // Usage:
-//   node scripts/outage-observe.mjs <out.json> [all|ap] [seconds] [--play]
+//   node scripts/outage-observe.mjs <out.json> [all|ap] [seconds] [--play] [--tail=N]
+//                                    [--restore-on-drop=N]
 //
 // Needs a running aria-server on 127.0.0.1:34115 and the netcut sudoers rule
 // (scripts/netcut.sudoers, aria.fm-n3vh). --play starts real playback first,
@@ -28,6 +29,31 @@ const OUT = process.argv[2] || "outage.json";
 const MODE = process.argv[3] || "all";
 const SECS = process.argv[4] || "60";
 const PLAY = process.argv.includes("--play");
+// How long to keep watching AFTER the cut window closes. The default 45s was
+// enough to see an outage end; aria.fm-a8t needs to see what happens next —
+// the reconnect, and whether the banner it raised goes away again — and with a
+// buffered stream the session may not even drop until late in the cut.
+const TAIL = Number((process.argv.find((a) => a.startsWith("--tail=")) || "--tail=45").split("=")[1]);
+// --restore-on-drop=N restores the network N seconds after the session is
+// first seen to drop, instead of at a time fixed in advance.
+//
+// WHY. With audio playing, the session does not drop when the cable comes out;
+// it drops when librespot's read-ahead buffer runs dry, which is somewhere
+// between one and three minutes later and depends on the track. A fixed window
+// therefore lands in one of two useless places, and aria.fm-tebo hit both: a
+// 60s cut was already over by the time the buffer drained (the session dropped
+// 21s after the network was back, so it reconnected instantly), and a 150s cut
+// was covered by the buffer end to end (the session never dropped at all).
+// Neither ever put a failing reconnect and a live outage in the same moment,
+// which is the only condition under which aria.fm-a8t's banner can be reached.
+//
+// Restoring on the drop is what a person doing this by hand does: pull the
+// cable, wait for the app to notice, plug it back in. N is how long the outage
+// outlives the drop — long enough for the backoff to fail a few attempts,
+// short enough to stay inside the 4-attempt budget (2+5+15+60s) so a
+// successful auto-reconnect is still possible.
+const RESTORE_ON_DROP = process.argv.find((a) => a.startsWith("--restore-on-drop="));
+const RESTORE_AFTER_MS = RESTORE_ON_DROP ? Number(RESTORE_ON_DROP.split("=")[1]) * 1000 : null;
 const note = (s) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${s}`);
 
 const browser = await chromium.launch();
@@ -88,9 +114,18 @@ if (!playing) { note("NOT PLAYING after 30s — aborting rather than cutting a s
 await page.evaluate(() => { const m = document.querySelector("main"); if (m) m.scrollTo(0, 1500); });
 await page.waitForTimeout(2000);
 
+// cutAt is the wall clock at which the blackhole was applied. Every timing
+// claim in aria.fm-a8t ("the banner appears within ~15s") is measured from it,
+// so it belongs in the artifact rather than only in the console log — a reader
+// of out.json must be able to recompute the offsets without trusting this
+// script's own arithmetic.
+let cutAt = null;
+let dropAt = null;      // first session:state saying the link is gone
+let restoredAt = null;  // when the blackhole was lifted, if lifted early
 const flush = async (phase) => {
   const d = await page.evaluate(() => ({ frames: window.__frames, samples: window.__samples }));
-  fs.writeFileSync(OUT, JSON.stringify({ phase, ...d }, null, 1));
+  fs.writeFileSync(OUT, JSON.stringify(
+    { phase, mode: MODE, secs: Number(SECS), play: PLAY, cutAt, dropAt, restoredAt, ...d }, null, 1));
   return d;
 };
 let d = await flush("before");
@@ -98,18 +133,50 @@ note(`BEFORE: ${JSON.stringify(d.samples[d.samples.length - 1])}`);
 
 note(`--- cutting ${MODE} for ${SECS}s, WITH AUDIO PLAYING ---`);
 spawn("sudo", ["-n", "/usr/local/sbin/aria-netcut", SECS, MODE], { stdio: "ignore" });
+cutAt = Date.now();
 
-const rounds = Math.ceil((Number(SECS) + 45) / 5);
-for (let i = 0; i < rounds; i++) {
+// A fresh short cut deletes the nftables table on entry and again on exit, so
+// running one is how an in-flight blackhole is lifted early from a process
+// that cannot signal the root one holding it. Same sudoers rule, no new
+// privilege (aria.fm-n3vh).
+const restoreNow = () => {
+  restoredAt = Date.now();
+  spawn("sudo", ["-n", "/usr/local/sbin/aria-netcut", "1", MODE], { stdio: "ignore" });
+  note(`--- restoring network (${((restoredAt - dropAt) / 1000).toFixed(1)}s after the drop) ---`);
+};
+
+const DOWN = new Set(["reconnecting", "disconnected"]);
+// Watch until the outage is over AND the tail has elapsed. The end of the
+// outage is whichever comes first: the early restore, or the cut running out.
+let i = 0;
+for (;;) {
   await page.waitForTimeout(5000);
-  d = await flush(`t+${(i + 1) * 5}s`);
+  i++;
+  d = await flush(`t+${i * 5}s`);
   const s = d.samples[d.samples.length - 1];
   // DOM readings (signIn/banner/rows/scroll) are read live each sample and
   // are current by construction. The playback reading is derived from frames
   // and can go stale without saying so, so it goes through playbackView.
   const pv = playbackView(d.frames, Date.now());
-  note(`t+${(i + 1) * 5}s signIn=${s.signInScreen} banner=${s.banner} rows=${s.rows} scroll=${s.scrollTop} ${renderPlayback(pv)}`);
+  const now = Date.now();
+  note(`t+${i * 5}s signIn=${s.signInScreen} banner=${s.banner} rows=${s.rows} scroll=${s.scrollTop} ${renderPlayback(pv)}`);
+
+  if (dropAt === null) {
+    const dropFrame = d.frames.find((f) => f.event === "session:state" && DOWN.has(f.data?.state));
+    if (dropFrame) {
+      dropAt = dropFrame.t;
+      note(`SESSION DROPPED at t+${((dropAt - cutAt) / 1000).toFixed(1)}s: ${JSON.stringify(dropFrame.data)}`);
+      if (RESTORE_AFTER_MS === 0) restoreNow();
+    }
+  }
+  if (RESTORE_AFTER_MS !== null && dropAt !== null && restoredAt === null && now - dropAt >= RESTORE_AFTER_MS) {
+    restoreNow();
+  }
+
+  const outageEndsAt = restoredAt ?? cutAt + Number(SECS) * 1000;
+  if (now >= outageEndsAt + TAIL * 1000) break;
 }
+if (dropAt === null) note(`no session drop was ever reported — the cut ran its full ${SECS}s`);
 
 d = await flush("after");
 const counts = {};
