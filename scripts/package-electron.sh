@@ -101,6 +101,56 @@ if printf '%s' "$VERSION" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
   fi
 fi
 
+
+# restage_host_cdylib puts this checkout's go:embed cdylib back to the HOST
+# arch on the way out.
+#
+# The cdylib stages into ONE gitignored path per OS
+# (internal/librespot/embedded/librespot_ffi.{so,dylib}), so whichever arch was
+# staged LAST is what the checkout keeps. That is fine for the artifacts — each
+# sidecar is built immediately after its own stage — but it leaves the tree
+# behind for whoever works in it next, and `go build`, `go test` and gopls do
+# NOT restage; only the Taskfile targets call librespot:stage. A mac universal
+# build stages arm64 then x86_64, so on Apple silicon it leaves a checkout
+# whose embedded dylib the host cannot dlopen: "incompatible architecture (have
+# 'x86_64', need 'arm64')" at the first FFI call, and TestExtractEmbedded red.
+# Not hypothetical — the v0.7.5 dmg build did exactly that to macbook.local,
+# and the state survived for five days because nothing in that checkout
+# restaged (aria.fm-erpd).
+#
+# The staging cache does not save us here, and was never meant to: the stamp
+# records the artifact NAME, so a later host-arch stage is a cache MISS and
+# re-fetches. That defends every caller that stages; it cannot defend the ones
+# that don't. This is the other half of the same hazard the STAMP comment in
+# fetch-librespot-ffi.sh describes.
+#
+# Run from a trap, because a build that dies anywhere after the foreign-arch
+# stage — notarization, signing, a verification refusal — leaves the identical
+# poisoned tree, and those are the runs a human is most likely to walk away
+# from.
+restage_host_cdylib() {
+  local rc=$?
+  local host_os host_arch
+  host_os="$(uname -s)"
+  host_arch="$(uname -m)"
+  case "$host_os" in
+    Darwin) echo "==> restaging the host-arch cdylib (darwin ${host_arch}) so this checkout stays usable"
+            scripts/fetch-librespot-ffi.sh darwin "$host_arch" || restage_warn "darwin ${host_arch}" ;;
+    Linux)  echo "==> restaging the host-arch cdylib (linux ${host_arch}) so this checkout stays usable"
+            scripts/fetch-librespot-ffi.sh linux "$host_arch"  || restage_warn "linux ${host_arch}" ;;
+  esac
+  return $rc
+}
+# A failed restage must not mask the build's own exit status — the artifacts
+# may be perfectly good — but it must not be silent either, because the
+# checkout is then still staged for the other arch.
+restage_warn() {
+  echo "WARNING  could not restage the host cdylib. This checkout's embedded" >&2
+  echo "         cdylib may be for another architecture; local builds and tests" >&2
+  echo "         here will fail at dlopen until you run:" >&2
+  echo "           scripts/fetch-librespot-ffi.sh $1" >&2
+}
+
 if [ "$PLATFORM" = "mac" ]; then
   LDFLAGS="-s -w -X aria.fm/app.version=${VERSION}"
   build_mac_sidecar() {  # <goarch> <darwin-arch> <out>
@@ -112,6 +162,9 @@ if [ "$PLATFORM" = "mac" ]; then
     GOOS=darwin GOARCH="$1" CGO_ENABLED=0 go build -tags production -ldflags="${LDFLAGS}" -o "$3" ./cmd/aria-server
   }
   mkdir -p build/bin
+  # Armed BEFORE the first stage: from here until the script exits, the tree's
+  # dylib is whichever arch was staged most recently, not the host's.
+  trap restage_host_cdylib EXIT
   build_mac_sidecar arm64 arm64  build/bin/aria-server-arm64
   build_mac_sidecar amd64 x86_64 build/bin/aria-server-amd64
   echo "==> lipo → universal aria-server"
@@ -199,6 +252,14 @@ case "$PLATFORM" in
   # dlopen on the end user's machine.
   *)   FETCH_TARGET="linux";   FETCH_ARCH="$LINUX_ARCH" ;;
 esac
+# Same leftover hazard as the mac path above, reached whenever the packaged
+# arch is not the host's (TARGET_ARCH=aarch64 on an x86 box). A native build
+# restages what is already there, which the stamp turns into a no-op.
+# PLATFORM=win stages a .dll — a different path, and not a go:embed input on
+# any host — so it leaves nothing to undo.
+if [ "$PLATFORM" = "linux" ] && [ "$(uname -s)" = "Linux" ]; then
+  trap restage_host_cdylib EXIT
+fi
 scripts/fetch-librespot-ffi.sh "$FETCH_TARGET" ${FETCH_ARCH:+"$FETCH_ARCH"}
 
 echo "==> go build sidecar (-tags production, embedded cdylib+frontend, version=${VERSION})"
