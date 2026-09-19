@@ -77,11 +77,27 @@ await page.addInitScript(() => {
   setInterval(() => {
     const main = document.querySelector("main");
     const text = document.body.innerText || "";
+    // ConnectionBanner has THREE visible states, and an earlier version of
+    // this sampler looked for two. `connecting` renders "Connecting to
+    // Spotify…" once it has lasted 3s, which is precisely what a reconnect
+    // attempt into a dead network does — so a run could have had a banner on
+    // screen for the whole outage and been recorded as having none. Missing a
+    // state the component can reach is the same class of mistake as reading a
+    // stale frame: the instrument reports calm because it cannot see.
+    //
+    // The matched line is kept verbatim as well. A classification is this
+    // script's opinion; the sentence is what was on the screen.
+    const line = (text.split("\n").map((l) => l.trim()).find(
+      (l) => /(re)?connecting to spotify|disconnected from spotify/i.test(l),
+    )) || null;
     window.__samples.push({
       t: Date.now(),
       signInScreen: /sign in with spotify/i.test(text),
-      banner: /reconnecting to spotify/i.test(text) ? "reconnecting"
-            : /disconnected from spotify/i.test(text) ? "disconnected" : null,
+      banner: !line ? null
+            : /reconnecting to spotify/i.test(line) ? "reconnecting"
+            : /disconnected from spotify/i.test(line) ? "disconnected"
+            : "connecting",
+      bannerText: line,
       rows: document.querySelectorAll("[data-index]").length,
       scrollTop: main ? main.scrollTop : -1,
     });
@@ -146,6 +162,7 @@ const restoreNow = () => {
 };
 
 const DOWN = new Set(["reconnecting", "disconnected"]);
+const shot = new Set();
 // Watch until the outage is over AND the tail has elapsed. The end of the
 // outage is whichever comes first: the early restore, or the cut running out.
 let i = 0;
@@ -159,7 +176,16 @@ for (;;) {
   // and can go stale without saying so, so it goes through playbackView.
   const pv = playbackView(d.frames, Date.now());
   const now = Date.now();
-  note(`t+${i * 5}s signIn=${s.signInScreen} banner=${s.banner} rows=${s.rows} scroll=${s.scrollTop} ${renderPlayback(pv)}`);
+  note(`t+${i * 5}s signIn=${s.signInScreen} banner=${s.banner}${s.bannerText ? ` (${JSON.stringify(s.bannerText)})` : ""} rows=${s.rows} scroll=${s.scrollTop} ${renderPlayback(pv)}`);
+
+  // A banner is the thing the ticket is about, so photograph it. One shot per
+  // kind: a tally in a JSON file is a claim about a screen nobody kept.
+  if (s.banner && !shot.has(s.banner)) {
+    shot.add(s.banner);
+    const png = `${OUT}.banner-${s.banner}.png`;
+    await page.screenshot({ path: png });
+    note(`BANNER ON SCREEN (${s.banner}) — ${png}`);
+  }
 
   if (dropAt === null) {
     const dropFrame = d.frames.find((f) => f.event === "session:state" && DOWN.has(f.data?.state));

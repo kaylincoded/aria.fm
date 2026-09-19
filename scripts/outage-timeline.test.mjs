@@ -118,3 +118,40 @@ test("the banner reading comes from the DOM, not from what the backend sent", ()
   assert.equal(tl.dropAfterCutMs, 50_000);
   assert.equal(tl.banner.shown, false);
 });
+
+// THE SECOND BLIND SPOT, from run 2 on 2026-09-18, with its real durations.
+//
+// ConnectionBanner can render three things, and the sampler looked for two.
+// When the reconnect attempt ran into a dead network it did not sit in
+// `reconnecting` — it sat in `connecting` for 69.8 seconds, because the token
+// fetch it starts with hangs until the network comes back. `reconnecting` held
+// for 2.0s, well under the component's own 4000ms reveal delay, so the state
+// with the attempt counter was never going to be shown at all.
+//
+// A run that cannot see `connecting` therefore reports a clean "no banner" for
+// a screen that may have had one on it for over a minute. The reduction must
+// carry that kind through untouched rather than recognising a fixed pair.
+test("a connecting banner counts, and survives the reduction under its own name", () => {
+  const DROP = 530_800;
+  const tl = timeline({
+    cutAt: 0,
+    secs: 900,
+    restoredAt: 577_900,
+    frames: [
+      { t: DROP, event: "session:state", data: { state: "reconnecting", attempt: 1, max_attempts: 4, next_retry_in_ms: 2000 } },
+      { t: DROP + 2_000, event: "session:state", data: { state: "connecting", attempt: 0, max_attempts: 4, next_retry_in_ms: 0 } },
+      { t: DROP + 71_800, event: "session:state", data: { state: "connected", attempt: 0, max_attempts: 4, next_retry_in_ms: 0 } },
+    ],
+    samples: [
+      { t: DROP - 500, banner: null, bannerText: null },
+      { t: DROP + 5_500, banner: "connecting", bannerText: "Connecting to Spotify…" },
+      { t: DROP + 71_500, banner: "connecting", bannerText: "Connecting to Spotify…" },
+      { t: DROP + 72_500, banner: null, bannerText: null },
+    ],
+  });
+  assert.equal(tl.banner.shown, true);
+  assert.deepEqual(tl.banner.kinds, ["connecting"]);
+  assert.equal(tl.bannerAfterDropMs, 5_500);
+  assert.equal(tl.bannerAfterCutMs, 536_300); // nowhere near the ticket's ~15s
+  assert.equal(tl.bannerClearedAfterReconnectMs, 700);
+});
