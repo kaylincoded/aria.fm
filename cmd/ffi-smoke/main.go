@@ -104,6 +104,47 @@ func main() {
 	}
 	fmt.Println("argument marshalling: f64 normalisation arguments cross intact.")
 
+	// Step 6: the stored-credential and discovery symbols (aria.fm-xzbk.3).
+	//
+	// These three are bound LENIENTLY — a missing symbol leaves a nil fn
+	// pointer and the wrappers report "unsupported" — so that a newer Aria
+	// still loads against an older cdylib. That leniency is exactly why they
+	// need a smoke step: on the PINNED cdylib their absence would be a silent
+	// downgrade to the second consent screen on every launch, and nothing
+	// above would notice, because dlopen never failed.
+	//
+	// Offline, same trick as step 5: librespot-ffi parses the credential JSON
+	// before the init gate, so with lrs_init deliberately not called, junk
+	// answers INVALID_ARG and a well-formed blob answers NOT_INITIALIZED. Two
+	// different codes from one un-initialised state is what makes it a check.
+	// (The blob below is syntactically valid and authenticates nobody.)
+	if err := s.StartWithCredentials("aria-ffi-smoke", "not-json", "", 0, librespot.Normalisation{}); !errors.Is(err, librespot.ErrInvalidArgument) {
+		log.Fatalf("stored credentials: junk JSON returned %v, want %v — "+
+			"%s", err, librespot.ErrInvalidArgument, credentialsHint(err))
+	}
+	if err := s.StartWithCredentials("aria-ffi-smoke",
+		`{"username":"aria-ffi-smoke","auth_type":1,"auth_data":"QWdEZHEwVFZh"}`,
+		"", 0, librespot.Normalisation{}); !errors.Is(err, librespot.ErrNotInitialized) {
+		log.Fatalf("stored credentials: a well-formed blob returned %v, want %v — "+
+			"if this is INVALID_ARG the check above proves nothing, since every "+
+			"call would answer that way", err, librespot.ErrNotInitialized)
+	}
+	fmt.Println("stored credentials: lrs_start_with_credentials present and validating.")
+
+	// Discovery, same gate in the other order: lrs_discovery_start checks the
+	// runtime FIRST, so an un-initialised call resolves the symbol and
+	// returns NOT_INITIALIZED without advertising anything on the LAN — which
+	// is the point. A smoke tool must not announce a Spotify device on the
+	// user's network as a side effect of checking that a symbol exists.
+	if err := s.DiscoveryStart("aria-ffi-smoke"); !errors.Is(err, librespot.ErrNotInitialized) {
+		log.Fatalf("discovery: lrs_discovery_start returned %v, want %v — %s",
+			err, librespot.ErrNotInitialized, credentialsHint(err))
+	}
+	if err := s.DiscoveryStop(); err != nil {
+		log.Fatalf("discovery: lrs_discovery_stop returned %v, want nil (stopping what was never started is not an error)", err)
+	}
+	fmt.Println("discovery: lrs_discovery_start/stop present.")
+
 	if *play {
 		// The loading-side API makes session start a few lines
 		// (RegisterEventHandler → Init → StartWithToken), but P1-1 also
@@ -117,6 +158,18 @@ func main() {
 
 	fmt.Println("Done.")
 	os.Exit(0)
+}
+
+// credentialsHint explains the one failure mode that is not a bug in this
+// repo: a pinned cdylib that predates the symbol. Worth saying out loud,
+// because the lenient binding turns it into an "unsupported" error rather
+// than the missing-symbol panic every other ABI drift produces.
+func credentialsHint(err error) string {
+	if errors.Is(err, librespot.ErrCredentialsUnsupported) || errors.Is(err, librespot.ErrDiscoveryUnsupported) {
+		return "the symbol is absent from this cdylib — the pin predates librespot-ffi 0.1.6, " +
+			"and sign-in will fall back to the second browser consent on every launch"
+	}
+	return "the argument did not reach the cdylib as expected"
 }
 
 // open wraps librespot.Open, converting the panic purego raises on a

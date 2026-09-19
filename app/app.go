@@ -138,13 +138,18 @@ type App struct {
 	// to serve it at any useful rate, and spclient refuses the Web API's
 	// token. See auth.SessionClientID for the full why.
 	sessionAuth authenticator
-	api         spotifyAPI
-	librespot   player
-	audio       *audio.Player
-	cacheRoot   string
-	settings    *settings.Store
-	metaStore   *store.Store
-	mpris       *mpris.Server
+	// sessionCreds holds the reusable librespot credential that lets later
+	// launches skip the second consent entirely (aria.fm-xzbk.3). Nil is a
+	// supported state — the OAuth grant is the fallback for every machine
+	// that has no keyring, no stored blob, or an FFI too old to replay one.
+	sessionCreds credentialStore
+	api          spotifyAPI
+	librespot    player
+	audio        *audio.Player
+	cacheRoot    string
+	settings     *settings.Store
+	metaStore    *store.Store
+	mpris        *mpris.Server
 	// nowplaying is created on the main thread by RunNowPlaying (darwin) but
 	// read from the emitLoop goroutine, so it's atomic.
 	nowplaying atomic.Pointer[nowplaying.Server]
@@ -287,6 +292,10 @@ type App struct {
 	// (registered + premium), so reconnects skip the /v1/me round-trip.
 	// Cleared on sign-out. (aria.fm-i31)
 	accountVerified bool
+	// credentialStartUnproven is set while a session started from a stored
+	// credential has not yet been accepted by the Access Point. See
+	// noteCredentialStartUnproven for why an async rejection needs a flag.
+	credentialStartUnproven bool
 
 	// Reachability bookkeeping — the SECOND connectivity axis, tracking
 	// whether Spotify answers this process at all, as distinct from whether
@@ -354,6 +363,10 @@ func New(
 		stationCache: newStationCache(),
 		sessionState: SessionIdle,
 		reachState:   ReachUnknown,
+		// Keyring-backed. Its own failures are all non-fatal and handled at
+		// the call sites in credentials.go, so there is nothing to check
+		// here.
+		sessionCreds: auth.NewCredentialStore(),
 	}
 	// librespot is an interface now, and a nil *librespot.Session assigned
 	// straight into an interface field would NOT be nil: an interface holding
@@ -1284,6 +1297,10 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	switch eventType {
 	case librespot.EventInitialized:
 	case librespot.EventSessionConnected:
+		// The Access Point accepted whatever we logged in with. If that was
+		// a stored credential, it is now proven and a LATER error must not
+		// cost the user their credential (aria.fm-xzbk.3).
+		a.noteCredentialStartUnproven(false)
 		// Cache Aria's device_id so control endpoints can target it
 		// explicitly. The first Play with device_id implicitly transfers
 		// playback to Aria — no pre-emptive PUT /v1/me/player needed (and
@@ -1305,13 +1322,12 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		go a.resumeAfterReconnect()
 	case librespot.EventCredentialsReceived:
 	case librespot.EventCredentialsStored:
-		// A reusable credential for this account. Binding the tag stops it
-		// being logged in the clear; KEEPING it — keyring slot, replay
-		// through lrs_start_with_credentials so a later launch needs neither
-		// a browser consent nor the phone — is aria.fm-xzbk.3, and storing a
-		// bearer-equivalent before anything reads it back would be a secret
-		// at rest bought for nothing. Dropped on purpose, and said out loud.
-		log.Println("aria: librespot offered reusable credentials — not persisted yet (aria.fm-xzbk.3)")
+		// A reusable credential for this account, which is what lets the
+		// NEXT launch skip the librespot consent (aria.fm-xzbk.3). The RAW
+		// payload is what gets stored — lrs_start_with_credentials wants the
+		// blob byte-for-byte — while the log below only ever sees the
+		// redacted form. Off the FFI thread: keyring writes hit D-Bus.
+		go a.rememberSessionCredentials(payload)
 	case librespot.EventDiscoveryStarted:
 	case librespot.EventDiscoveryStopped:
 	case librespot.EventPlaybackStarted:
@@ -1385,6 +1401,11 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.setPlayerStopped(false)
 	case librespot.EventPlayerOther:
 	case librespot.EventPlaybackEnded:
+		// A session that ends without ever having connected, started from a
+		// stored credential, is a credential the Access Point would not
+		// take. Discard it so the reconnect below falls back to the consent
+		// instead of replaying a dead secret forever (aria.fm-xzbk.3).
+		a.discardCredentialsIfUnproven("session ended before connecting")
 		a.mu.Lock()
 		pendingRestart := a.pendingApplyRestart
 		clearAudio := a.pendingClearAudio
@@ -1397,6 +1418,10 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 			a.scheduleReconnect()
 		}
 	case librespot.EventError:
+		// The asynchronous half of a credential's rejection: revoked,
+		// expired, or bound to a device this no longer is. It returns OK
+		// from the start call and fails here (aria.fm-xzbk.3).
+		a.discardCredentialsIfUnproven("refused by Spotify")
 		a.scheduleReconnect()
 	}
 	// Both the log and the wire get the redacted form. The frontend has no
