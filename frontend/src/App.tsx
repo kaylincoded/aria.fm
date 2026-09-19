@@ -49,6 +49,7 @@ import { StationPage } from "./pages/StationPage";
 import { SearchPage } from "./pages/SearchPage";
 import type { PlaybackState, PlayRequest, RepeatState } from "./types/spotify";
 import type { CacheStats, Route, SessionStatePayload, WhatsNewNotes } from "./types/ui";
+import { transportMode, type ReachStatePayload } from "./lib/reachability";
 import { routeKey } from "./types/ui";
 import { HeroBackdropProvider } from "./components/HeroBackdrop";
 import { SignOutConfirm } from "./components/SignOutConfirm";
@@ -104,6 +105,12 @@ function AppContent({
     localStorage.setItem("aria.wasSignedIn", signedIn ? "1" : "0");
   }, [signedIn]);
   const [session, setSession] = useState<SessionStatePayload | null>(null);
+  // The SECOND connectivity axis: whether the backend can reach Spotify, as
+  // distinct from whether its librespot session is up (aria.fm-o8dt). These
+  // come apart by minutes — five live outages left `session` at `connected`
+  // for the whole of each one — which is why the top strip was blank through
+  // every measured cable pull.
+  const [reach, setReach] = useState<ReachStatePayload | null>(null);
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [busy, setBusy] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -201,11 +208,11 @@ function AppContent({
   const [carried, setCarried] = useState(false);
   const carriedRef = useRef(false);
   carriedRef.current = carried;
-  const transport: TransportMode = backendDown
-    ? "down"
-    : carried
-      ? "carried"
-      : "live";
+  const transport: TransportMode = transportMode(
+    backendDown,
+    carried,
+    reach?.state === "lost",
+  );
   const transportRef = useRef(transport);
   transportRef.current = transport;
   // The sticky "playback stopped" toast for the current outage, kept so it
@@ -242,6 +249,7 @@ function AppContent({
     backend.GetVersion().then(setVersion).catch(() => setVersion("?"));
     backend.IsSignedIn().then(setSignedIn).catch(() => {});
     backend.GetSessionState().then(setSession).catch(() => {});
+    backend.GetReachState().then(setReach).catch(() => {});
     backend.GetCacheStats().then(setCacheStats).catch(() => {});
     // Seed the hotkey-hint mode so KeyCaps honor the preference from first
     // paint; Preferences applies later changes live via setHintMode.
@@ -305,6 +313,9 @@ function AppContent({
       }),
       Events.On("session:state", (ev) => {
         setSession(ev.data as SessionStatePayload);
+      }),
+      Events.On("reach:state", (ev) => {
+        setReach(ev.data as ReachStatePayload);
       }),
       Events.On("connect:connected", () => {
         // Refresh on session bring-up so the readout shows the warm-cache
@@ -407,6 +418,7 @@ function AppContent({
       // as playback:state and replaces the carried snapshot then.
       backend.IsSignedIn().then(setSignedIn).catch(() => {});
       backend.GetSessionState().then(setSession).catch(() => {});
+      backend.GetReachState().then(setReach).catch(() => {});
       backend.GetCacheStats().then(setCacheStats).catch(() => {});
       backend
         .ActiveRadioSeed()
@@ -1067,6 +1079,7 @@ function AppContent({
           {signedIn && (
             <ConnectionBanner
               session={session}
+              reach={reach}
               onRetry={handleRetryConnect}
               busy={busy}
             />

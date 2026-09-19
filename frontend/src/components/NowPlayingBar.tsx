@@ -15,6 +15,12 @@ import {
   Volume2,
 } from "lucide-react";
 import { fmtTime } from "../lib/format";
+import {
+  UNVOUCHED_TIME,
+  progressReading,
+  progressTitle,
+  type TransportMode,
+} from "../lib/reachability";
 import { CONTROL_SPRING } from "../lib/motion";
 import { useContextMenu } from "../lib/contextMenu";
 import { warmAlbum, warmArtist } from "../lib/entityCache";
@@ -44,7 +50,19 @@ import { FadeImg } from "./FadeImg";
 //              it (App builds the request); seek / skip / shuffle / repeat
 //              would act on a player that has nothing loaded, so they stay
 //              parked until real state arrives.
-export type TransportMode = "live" | "down" | "carried";
+//   stale    — the backend is alive and cannot reach Spotify (aria.fm-o8dt).
+//              The track stays, because the track is still what is loaded.
+//              The POSITION does not: it is a number last confirmed some
+//              time ago, and the screenshot in
+//              docs/verification/aria.fm-a8t.md has this bar sitting on 0:04
+//              of 8:01 while the network was gone, presented exactly as if
+//              it were current. aria.fm-tebo's 150s run is worse — 2 seconds
+//              on screen while the track was really 2m34s in, then a 152s
+//              jump. So the readout is withheld rather than repeated.
+//
+// The decision itself is transportMode() in lib/reachability.ts, where the
+// ordering between these is asserted.
+export type { TransportMode } from "../lib/reachability";
 
 interface Props {
   playback: PlaybackState | null;
@@ -144,11 +162,18 @@ export function NowPlayingBar({
   // The inputs are `playback`, not `shownPlayback`: a bar fading out after
   // playback ended freezes and empties rather than gliding on through a track
   // nothing is playing, which is what the interval this replaced did.
+  //
+  // `playing` is also false while the transport is `stale`. A glide left
+  // running through an outage does not merely hold a stale number, it
+  // manufactures new ones at one second per second — the bar would count
+  // confidently through a track that stopped streaming minutes ago. That is
+  // strictly worse than the frozen readout in the aria.fm-a8t screenshot,
+  // and it is what happens by default when the last frame said is_playing.
   const glide = useProgressGlide({
     positionMs: playback?.progress_ms ?? 0,
     trackKey: playback?.item?.uri ?? null,
     durationMs: duration,
-    playing: playback?.is_playing ?? false,
+    playing: (playback?.is_playing ?? false) && transport !== "stale",
     scrubbing,
     reduced,
   });
@@ -230,6 +255,11 @@ export function NowPlayingBar({
   // reachable backend can serve even with nothing loaded.
   const down = transport === "down";
   const parked = transport !== "live";
+  // The position, or nothing, depending on whether anything can vouch for it.
+  // This is playbackView() from scripts/outage-view.mjs moved into the
+  // product: a reading is a value plus its provenance, and one that cannot be
+  // vouched for is withheld rather than repeated under the present tense.
+  const reading = progressReading(localProgress, transport);
   // A parked control must not look live: no hover spring, dimmed, and the
   // cursor says so. Chromium's :disabled suppresses :hover/:active, but
   // the spring is a Tailwind hover: variant on the class itself, so it is
@@ -657,10 +687,20 @@ export function NowPlayingBar({
             transport it was an orphan baseline, and the seek bar it annotates
             now spans the whole footer, so it has no near end to sit beside. */}
         <span
-          className="hidden lg:block flex-shrink-0 whitespace-nowrap mr-1 font-mono text-[10px] tabular-nums text-muted-foreground/80"
+          className={`hidden lg:block flex-shrink-0 whitespace-nowrap mr-1 font-mono text-[10px] tabular-nums ${
+            reading.vouched
+              ? "text-muted-foreground/80"
+              : "text-muted-foreground/45 italic"
+          }`}
           style={cell(140)}
+          title={
+            reading.vouched
+              ? undefined
+              : progressTitle(reading.lastKnownMs, null, fmtTime)
+          }
         >
-          {fmtTime(localProgress)} / {fmtTime(duration)}
+          {reading.vouched ? fmtTime(reading.ms ?? 0) : UNVOUCHED_TIME} /{" "}
+          {fmtTime(duration)}
         </span>
         <button
           onClick={onToggleLyrics}

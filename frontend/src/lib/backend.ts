@@ -1,4 +1,5 @@
 import { rpc } from "./rpc";
+import type { ReachStatePayload } from "./reachability";
 import type {
   AccountProfile,
   Album,
@@ -113,6 +114,13 @@ export async function IsSignedIn(): Promise<boolean> {
 
 export async function GetSessionState(): Promise<SessionStatePayload> {
   return rpc<SessionStatePayload>("GetSessionState");
+}
+
+// The reachability axis, read on mount for the same reason GetSessionState
+// is: a reach:state emitted before the listener attached is gone, and an app
+// that loads mid-outage must not open claiming health (aria.fm-o8dt).
+export async function GetReachState(): Promise<ReachStatePayload> {
+  return rpc<ReachStatePayload>("GetReachState");
 }
 
 export async function RetryConnect(): Promise<void> {
