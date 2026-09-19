@@ -94,6 +94,12 @@ func TestExtractEmbedded(t *testing.T) {
 		t.Skip("embedded cdylib not staged; run LIBRESPOT_FFI_LIB=<dylib> scripts/fetch-librespot-ffi.sh darwin first")
 	}
 
+	// Same reason as the linux twin (aria.fm-6ty4): os.UserCacheDir() is
+	// $HOME/Library/Caches here, so an unisolated run reuses whatever a
+	// previous run extracted and measures the early return instead of the
+	// extract. A fresh HOME makes the first call cold and the second warm.
+	t.Setenv("HOME", t.TempDir())
+
 	path, err := extractEmbedded()
 	if err != nil {
 		t.Fatalf("extractEmbedded: %v", err)
@@ -130,6 +136,11 @@ func TestExtractEmbeddedNoQuarantineXattr(t *testing.T) {
 	if len(embeddedLib) == 0 {
 		t.Skip("embedded cdylib not staged; run LIBRESPOT_FFI_LIB=<dylib> scripts/fetch-librespot-ffi.sh darwin first")
 	}
+
+	// Isolated for the same reason, and for one more: this test plants a
+	// quarantine xattr on the cached copy. Against the real cache that
+	// leaves a flagged .so behind for the next run of the app.
+	t.Setenv("HOME", t.TempDir())
 
 	assertClean := func(path string) {
 		t.Helper()

@@ -86,6 +86,17 @@ check:
     # answers: a run whose banner never appeared and a run whose banner
     # appeared at once must not reduce to the same numbers.
     - node --test scripts/outage-timeline.test.mjs
+    # The soak verdict's arithmetic (aria.fm-0fdd). A soak is the run most
+    # exposed to a check that was never wired up: it sits for an hour and
+    # prints "no problem", which is what a broken harness prints too. Every
+    # check in soak-analyze.mjs has a red case here that breaks a synthetic
+    # run in the way that check exists to catch.
+    - node --test scripts/soak-analyze.test.mjs
+    # And the live audio tripwire's arithmetic, against signals whose answer
+    # is known in closed form. audio-probe-selftest.sh proves the ROUTE (that
+    # the bytes came from the app and not a microphone); this proves what is
+    # computed from them.
+    - node --test scripts/soak-rms.test.mjs
     # The same rule, enforced where a local hook cannot reach: any issue this
     # branch closes has to carry a proof token. Backstop behind the hook, not
     # a replacement — bd writes to Dolt independently of git, so this sees

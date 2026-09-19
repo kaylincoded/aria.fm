@@ -88,6 +88,18 @@ func TestExtractEmbedded(t *testing.T) {
 		t.Skip("embedded cdylib not staged; run via `task test` or stage embedded/librespot_ffi.so")
 	}
 
+	// Measure the extract, not the machine's leftovers. extractEmbedded
+	// resolves its destination through os.UserCacheDir(), which reads
+	// $XDG_CACHE_HOME; without this the test finds the .so a previous run
+	// left in the developer's real ~/.cache, takes the "already extracted"
+	// early return, and never runs the write/chmod/rename it exists to
+	// cover. A fresh dir makes the first call cold and the second warm, so
+	// one run exercises both halves on every machine. That difference was
+	// worth 3.1 points of this package's coverage and it is what made the
+	// 9.8 floor unmeetable on any machine that had run the suite before
+	// (aria.fm-6ty4).
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
 	path, err := extractEmbedded()
 	if err != nil {
 		t.Fatalf("extractEmbedded: %v", err)
