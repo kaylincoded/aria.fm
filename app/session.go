@@ -57,66 +57,47 @@ func (a *App) SignIn() error {
 	return nil
 }
 
-// startSessionAsync grabs the OAuth access token and brings up the
-// controller-mode librespot session. Drives the session lifecycle:
-// transitions to connecting before calling into the FFI; on a StartWithToken
-// error (auth refresh failure, FFI already-running, etc.) hands off to the
-// reconnect scheduler. Safe to call multiple times — the Rust side rejects
-// re-entry with LRS_ERR_ALREADY_RUNNING which we treat as benign.
+// startSessionAsync brings up the controller-mode librespot session and
+// drives the session lifecycle: transitions to connecting before calling into
+// the FFI; on a start error (auth refresh failure, FFI already-running, etc.)
+// hands off to the reconnect scheduler. Safe to call multiple times — the
+// Rust side rejects re-entry with LRS_ERR_ALREADY_RUNNING which we treat as
+// benign.
+//
+// Two ways in, tried in this order (aria.fm-xzbk.3):
+//
+//	stored credential  kept from an earlier session; logs in by itself, so
+//	                   the second consent screen and the token refresh behind
+//	                   it are both skipped. This is the path from the second
+//	                   launch onwards.
+//	OAuth grant        librespot's own client-id, minted through a browser
+//	                   consent. The first launch, and the fallback whenever a
+//	                   credential is missing, unusable, or refused.
+//
+// The order is not a preference between equals: replaying a credential asks
+// the user for nothing, and asking again for something already granted is the
+// defect this exists to remove.
 func (a *App) startSessionAsync() {
 	a.setSessionState(SessionConnecting, 0, 0)
 
-	// Migration path: an install that signed in before the split has the
-	// Web API grant and no librespot grant. Collect it now rather than
-	// failing the session — the browser consent is the only way to get it,
-	// and the alternative is a device that silently never appears.
-	// TODO(ux): the frontend should own this prompt; an unannounced tab is
-	// a poor substitute for a "finish connecting" affordance.
-	if !a.sessionAuth.IsSignedIn() {
-		log.Printf("aria: startSession: no librespot grant yet — opening consent")
-		if err := a.sessionAuth.SignIn(a.ctx); err != nil {
-			log.Printf("aria: startSession: librespot grant sign-in failed: %v", err)
-			a.setSessionState(SessionIdle, 0, 0)
-			a.emitEvent("connect:revoked", "aria.fm needs one more Spotify permission to play audio — please sign in again.")
-			return
-		}
-	}
+	credentials := a.storedSessionCredentials()
 
-	// The librespot grant, NOT the Web API one — spclient 403s the latter.
-	token, err := a.sessionAuth.GetAccessToken(a.ctx)
-	if err != nil {
-		if errors.Is(err, auth.ErrRefreshTokenRevoked) {
-			// Dead refresh token — retrying/reconnecting can't recover it.
-			// Clear it and prompt a fresh sign-in instead of looping.
-			log.Printf("aria: startSession: refresh token revoked — signing out for re-auth")
-			_ = a.auth.SignOut()
-			_ = a.sessionAuth.SignOut()
-			a.resetReconnect()
-			a.setSessionState(SessionIdle, 0, 0)
-			a.emitEvent("connect:revoked", "Your Spotify session expired — please sign in again.")
+	// The token is only fetched when it will actually be used. On a machine
+	// signed in by credential alone the librespot grant may not exist at
+	// all, and a refresh nothing consumes is a round-trip the user waits on.
+	var token string
+	if credentials == "" {
+		var ok bool
+		if token, ok = a.librespotGrantToken(); !ok {
 			return
 		}
-		// Transient (5xx / 429 / network — postToken already retried). Let
-		// the reconnect backoff handle it; the ConnectionBanner conveys the
-		// reconnecting/disconnected state, so no alarming toast for a blip.
-		log.Printf("aria: startSession: get access token: %v", err)
-		a.scheduleReconnect()
-		return
-	}
-	if token == "" {
-		// Defence in depth behind the auth guards (aria.fm-9est): a blank
-		// grant handed to spirc authenticates as nobody and the session
-		// fails in a way that reads like a network blip.
-		log.Printf("aria: startSession: empty librespot access token")
-		a.scheduleReconnect()
-		return
 	}
 
 	// Pre-flight account gate (aria.fm-i31, aria.fm-089). Runs before
 	// librespot because a Free account makes the FFI abort the whole
 	// process — an uncatchable crash — so a free account must never reach
-	// StartWithToken. /v1/me needs only the OAuth token and returns both
-	// the block signals: a 403 "not registered" (unallowlisted dev-app
+	// either start call. /v1/me needs only the WEB API token and returns
+	// both the block signals: a 403 "not registered" (unallowlisted dev-app
 	// user) and the `product` field (free vs premium). Cached per session
 	// so reconnects skip the round-trip; cleared on sign-out.
 	a.mu.Lock()
@@ -146,6 +127,24 @@ func (a *App) startSessionAsync() {
 	// reconnect lifecycle from a test (aria.fm-ymmw).
 	a.applyAutoplay(a.autoplayPreference())
 
+	if credentials != "" {
+		switch a.startFromCredentials(credentials) {
+		case credentialStartOK:
+			return
+		case credentialStartHandled:
+			return
+		case credentialStartFallback:
+			// The credential could not be used at all (rejected by the FFI,
+			// or this cdylib predates the call). It has already been
+			// discarded; ask for the grant the old way rather than leaving
+			// the user with no device.
+			var ok bool
+			if token, ok = a.librespotGrantToken(); !ok {
+				return
+			}
+		}
+	}
+
 	if err := a.librespot.StartWithToken(connectDeviceName(), token, a.cacheRoot,
 		a.audioCacheLimit(), a.normalisationPreference()); err != nil {
 		log.Printf("aria: startSession: %v", err)
@@ -161,6 +160,119 @@ func (a *App) startSessionAsync() {
 		// Reconnect quietly — the banner shows the state.
 		a.scheduleReconnect()
 	}
+}
+
+// credentialStartOutcome says what the caller should do after a
+// stored-credential start attempt.
+type credentialStartOutcome int
+
+const (
+	// credentialStartOK: the FFI accepted the credential and the session is
+	// coming up. Acceptance by the ACCESS POINT is still pending and arrives
+	// as an event — see noteCredentialStartUnproven.
+	credentialStartOK credentialStartOutcome = iota
+	// credentialStartHandled: nothing more to do here (a session was already
+	// running, or the failure has been handed to the reconnect scheduler).
+	credentialStartHandled
+	// credentialStartFallback: the credential is gone; get a token instead.
+	credentialStartFallback
+)
+
+// startFromCredentials replays a stored credential. The blob is never logged,
+// including in errors — librespot.StartWithCredentials keeps it out of its
+// own messages for the same reason.
+func (a *App) startFromCredentials(credentials string) credentialStartOutcome {
+	err := a.librespot.StartWithCredentials(connectDeviceName(), credentials, a.cacheRoot,
+		a.audioCacheLimit(), a.normalisationPreference())
+	switch {
+	case err == nil:
+		// Accepted locally. The Access Point has NOT weighed in yet: a
+		// revoked credential returns OK here and is refused later, on the
+		// event channel.
+		a.noteCredentialStartUnproven(true)
+		log.Println("aria: startSession: using stored librespot credentials — no consent needed")
+		return credentialStartOK
+
+	case errors.Is(err, librespot.ErrAlreadyRunning):
+		a.setSessionState(SessionConnected, 0, 0)
+		return credentialStartHandled
+
+	case errors.Is(err, librespot.ErrCredentialsUnsupported):
+		// A cdylib older than the credential path. Keep the blob — the FFI
+		// pin is what is old here, not the credential — and use the grant.
+		log.Println("aria: startSession: this librespot-ffi cannot replay stored credentials — using the OAuth grant")
+		return credentialStartFallback
+
+	case errors.Is(err, librespot.ErrInvalidArgument):
+		// The FFI refused to parse it. It will refuse every time, so
+		// keeping it would mean a silent, permanent fallback with a dead
+		// secret sitting in the keyring.
+		log.Println("aria: startSession: stored librespot credentials rejected as malformed")
+		a.discardSessionCredentials("malformed")
+		return credentialStartFallback
+
+	default:
+		log.Printf("aria: startSession: %v", err)
+		a.scheduleReconnect()
+		return credentialStartHandled
+	}
+}
+
+// librespotGrantToken returns an access token for the librespot grant,
+// collecting the consent first if this install has never given it. The bool
+// is false when the caller must simply stop: every such path has already set
+// the lifecycle state, told the user, or scheduled a reconnect.
+//
+// Split out of startSessionAsync because there are now two places that need a
+// token — the ordinary path, and the fallback after a stored credential turns
+// out to be unusable (aria.fm-xzbk.3).
+func (a *App) librespotGrantToken() (string, bool) {
+	// Migration path: an install that signed in before the split has the
+	// Web API grant and no librespot grant. Collect it now rather than
+	// failing the session — the browser consent is the only way to get it,
+	// and the alternative is a device that silently never appears.
+	// TODO(ux): the frontend should own this prompt; an unannounced tab is
+	// a poor substitute for a "finish connecting" affordance.
+	if !a.sessionAuth.IsSignedIn() {
+		log.Printf("aria: startSession: no librespot grant yet — opening consent")
+		if err := a.sessionAuth.SignIn(a.ctx); err != nil {
+			log.Printf("aria: startSession: librespot grant sign-in failed: %v", err)
+			a.setSessionState(SessionIdle, 0, 0)
+			a.emitEvent("connect:revoked", "aria.fm needs one more Spotify permission to play audio — please sign in again.")
+			return "", false
+		}
+	}
+
+	// The librespot grant, NOT the Web API one — spclient 403s the latter.
+	token, err := a.sessionAuth.GetAccessToken(a.ctx)
+	if err != nil {
+		if errors.Is(err, auth.ErrRefreshTokenRevoked) {
+			// Dead refresh token — retrying/reconnecting can't recover it.
+			// Clear it and prompt a fresh sign-in instead of looping.
+			log.Printf("aria: startSession: refresh token revoked — signing out for re-auth")
+			_ = a.auth.SignOut()
+			_ = a.sessionAuth.SignOut()
+			a.resetReconnect()
+			a.setSessionState(SessionIdle, 0, 0)
+			a.emitEvent("connect:revoked", "Your Spotify session expired — please sign in again.")
+			return "", false
+		}
+		// Transient (5xx / 429 / network — postToken already retried). Let
+		// the reconnect backoff handle it; the ConnectionBanner conveys the
+		// reconnecting/disconnected state, so no alarming toast for a blip.
+		log.Printf("aria: startSession: get access token: %v", err)
+		a.scheduleReconnect()
+		return "", false
+	}
+	if token == "" {
+		// Defence in depth behind the auth guards (aria.fm-9est): a blank
+		// grant handed to spirc authenticates as nobody and the session
+		// fails in a way that reads like a network blip.
+		log.Printf("aria: startSession: empty librespot access token")
+		a.scheduleReconnect()
+		return "", false
+	}
+	return token, true
 }
 
 // preflightAccount checks the account can actually use aria before
@@ -215,6 +327,12 @@ func (a *App) SignOut() error {
 	if serr := a.sessionAuth.SignOut(); serr != nil && err == nil {
 		err = serr
 	}
+	// The stored credential outlives both grants — it is not a token and
+	// nothing expires it — so signing out without clearing it would leave a
+	// working key to the account behind after the user asked to be signed
+	// out (aria.fm-xzbk.3).
+	a.discardSessionCredentials("signed out")
+	a.noteCredentialStartUnproven(false)
 	a.resetReconnect()
 	a.setSessionState(SessionIdle, 0, 0)
 	a.mu.Lock()

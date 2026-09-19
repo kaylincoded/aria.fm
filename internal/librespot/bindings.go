@@ -70,18 +70,23 @@ type raw struct {
 	// wrong calling convention is a wrong value, not a missing symbol — so
 	// cmd/ffi-smoke step 5 makes the real call against the real cdylib and
 	// checks a NaN pregain is rejected.
-	startWithToken     func(name string, accessToken string, cacheDir string, audioCacheLimitBytes uint64, normalisation int32, pregainDB float64, thresholdDBFS float64) int32
-	stop               func() int32
-	setVolume          func(volume uint16) int32
-	setAutoplay        func(mode int32) int32
-	pause              func() int32
-	play               func() int32
-	next               func() int32
-	prev               func() int32
-	seekMs             func(positionMs uint32) int32
-	getLyrics          func(trackIDB62 string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
-	authedGet          func(url string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
-	getAutoplayContext func(seedURI string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	startWithToken func(name string, accessToken string, cacheDir string, audioCacheLimitBytes uint64, normalisation int32, pregainDB float64, thresholdDBFS float64) int32
+	// Same shape as startWithToken with a serialized librespot Credentials
+	// object in the token's place (ffi >= 0.1.6).
+	startWithCredentials func(name string, credentialsJSON string, cacheDir string, audioCacheLimitBytes uint64, normalisation int32, pregainDB float64, thresholdDBFS float64) int32
+	discoveryStart       func(name string) int32
+	discoveryStop        func() int32
+	stop                 func() int32
+	setVolume            func(volume uint16) int32
+	setAutoplay          func(mode int32) int32
+	pause                func() int32
+	play                 func() int32
+	next                 func() int32
+	prev                 func() int32
+	seekMs               func(positionMs uint32) int32
+	getLyrics            func(trackIDB62 string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	authedGet            func(url string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
+	getAutoplayContext   func(seedURI string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 }
 
 func bind(handle uintptr) *raw {
@@ -108,6 +113,13 @@ func bind(handle uintptr) *raw {
 	// pinned cdylib, where SetAutoplay reports it unsupported and the
 	// account's own autoplay setting stands.
 	optionalBind(&r.setAutoplay, handle, "lrs_set_autoplay")
+	// Optional: present only in librespot-ffi >= 0.1.6 (aria.fm-xzbk.3).
+	// Absent on an older pinned cdylib, where the stored-credential path
+	// reports itself unsupported and sign-in falls back to the OAuth grant
+	// it has always used.
+	optionalBind(&r.startWithCredentials, handle, "lrs_start_with_credentials")
+	optionalBind(&r.discoveryStart, handle, "lrs_discovery_start")
+	optionalBind(&r.discoveryStop, handle, "lrs_discovery_stop")
 	return r
 }
 
