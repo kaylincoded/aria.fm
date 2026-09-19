@@ -180,6 +180,47 @@ elf_arch() {
   esac
 }
 
+# macho_arch <file> — the Mach-O counterpart of elf_arch: print this dylib's
+# architecture in our vocabulary, or nothing for a shape we don't gate.
+#
+# Same reasoning as elf_arch, and the reason that function exists at all: the
+# disassembler's "file format" line is the HOST's opinion, not the file's. On
+# darwin the gap is wider than on linux, because the fallback disassembler is
+# otool, and `otool -f` prints the FAT header — nothing at all for the thin
+# dylibs we publish. So on a mac with no llvm-objdump the format-string check
+# further down sees an empty string and asserts nothing: a green gate that
+# cannot see, which is the same failure mode the elf_arch commit removed for
+# ELF. Parsing the header needs nothing but od and is host-independent.
+#
+# Thin 64-bit Mach-O only (MH_MAGIC_64, little-endian on disk). A fat wrapper
+# (0xcafebabe) and 32-bit (0xcefaedfe) are shapes librespot-ffi does not
+# publish; they yield nothing here and fall through to the old fallback.
+macho_arch() {
+  local magic b0 b1 b2 b3 cpu
+  magic="$(od -An -tx1 -N4 "$1" 2>/dev/null | tr -d ' \n')"
+  [ "$magic" = 'cffaedfe' ] || return 0
+  # cputype: 4 bytes at offset 4, little-endian. Composed by hand rather than
+  # with od --endian, which is a GNU extension the macOS od does not have.
+  read -r b0 b1 b2 b3 <<<"$(od -An -tu1 -j4 -N4 "$1" 2>/dev/null)"
+  [ -n "${b3:-}" ] || return 0
+  cpu=$(( b0 + b1 * 256 + b2 * 65536 + b3 * 16777216 ))
+  case "$cpu" in
+    16777223) echo x86_64 ;;   # CPU_TYPE_X86_64 = CPU_TYPE_I386 | CPU_ARCH_ABI64
+    16777228) echo aarch64 ;;  # CPU_TYPE_ARM64  = CPU_TYPE_ARM  | CPU_ARCH_ABI64
+  esac
+}
+
+# artifact_arch <file> — the architecture of a staged artifact, whatever its
+# container, in GATE_ARCH vocabulary. Empty means "not a shape we can identify
+# from its header", which is the only case that still needs the disassembler.
+artifact_arch() {
+  local a
+  a="$(elf_arch "$1")"
+  [ -n "$a" ] || a="$(macho_arch "$1")"
+  [ -n "$a" ] && echo "$a"
+  return 0
+}
+
 check_isa() {
   # Assert the artifact IS the architecture we are about to gate it as, BEFORE
   # choosing a disassembler. This reads the ELF header directly (see elf_arch),
@@ -191,10 +232,11 @@ check_isa() {
   # aarch64 lane on an x86 runner with no cross-binutils staged whatever it was
   # given, wrong arch and all, and only failed at dlopen on the user's machine.
   #
-  # Non-ELF inputs (Mach-O, PE) yield nothing here and fall through to the
-  # format-string check further down, which does need a disassembler.
+  # Inputs whose header we cannot read (PE, a fat Mach-O) yield nothing here
+  # and fall through to the format-string check further down, which does need a
+  # disassembler.
   local actual
-  actual="$(elf_arch "$1")"
+  actual="$(artifact_arch "$1")"
   if [ -n "$actual" ] && [ "$actual" != "$GATE_ARCH" ]; then
     echo "error: $1 is ${actual} but was requested as ${GATE_ARCH} — wrong-arch cdylib, refusing to stage" >&2
     rm -f "$DEST"
@@ -269,11 +311,12 @@ check_isa() {
   # this, a wrong-arch cdylib (staged via LIBRESPOT_FFI_LIB, or a registry
   # mixup) gets embedded and only fails at dlopen on the user's machine.
   #
-  # For ELF this reads the header directly, which is exact and host-independent
-  # — see elf_arch. The objdump format string is NOT usable here: it reports
-  # what the host's BFD can name, not what the file is.
+  # For ELF and Mach-O this reads the header directly, which is exact and
+  # host-independent — see elf_arch/macho_arch. The objdump format string is
+  # NOT usable here: it reports what the host's BFD can name, not what the file
+  # is, and `otool -f` does not report it at all for a thin dylib.
   local actual
-  actual="$(elf_arch "$1")"
+  actual="$(artifact_arch "$1")"
   if [ -n "$actual" ]; then
     if [ "$actual" != "$GATE_ARCH" ]; then
       echo "error: $1 is ${actual} but was requested as ${GATE_ARCH} — wrong-arch cdylib, refusing to stage" >&2
