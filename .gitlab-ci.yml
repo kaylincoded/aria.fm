@@ -59,6 +59,13 @@ check:
     # in Go, and no committed spec may be skipped. The RPC-name half of the
     # same seam is TestFrontendRPCNamesAreRegistered, inside go test above.
     - scripts/check-frontend-contract.sh
+    # The Go<->Rust seam: every LRS_EVENT_* tag the pinned librespot-ffi
+    # defines must be bound in internal/librespot/bindings.go, by the same
+    # name. Unbound tags arrive as "unknown librespot event" and are dropped
+    # — which is how 0.1.7's CREDENTIALS_STORED spent a pin cycle printing a
+    # reusable Spotify credential into the log (aria.fm-d15g). Reads the FFI
+    # source over the network; fails rather than skipping if it cannot.
+    - scripts/check-librespot-events.sh
     # Coverage may not fall. Lowering a floor is a reviewed diff, not a drift.
     - scripts/check-coverage.sh
     # The close-discipline gate's own fixture table. A gate nobody tests is
