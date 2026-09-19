@@ -73,6 +73,11 @@ check:
     # network and no browser — the harness they belong to needs a live server
     # and root, but the logic that made it lie does not.
     - node --test scripts/outage-view.test.mjs
+    # And the reduction of a recording to the timings aria.fm-a8t claims. The
+    # failure it pins is the one that keeps producing false "nothing happened"
+    # answers: a run whose banner never appeared and a run whose banner
+    # appeared at once must not reduce to the same numbers.
+    - node --test scripts/outage-timeline.test.mjs
     # The same rule, enforced where a local hook cannot reach: any issue this
     # branch closes has to carry a proof token. Backstop behind the hook, not
     # a replacement — bd writes to Dolt independently of git, so this sees
