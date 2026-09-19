@@ -179,7 +179,7 @@ cable and a shared lock; these run on every commit.
   and after, and with the malformed-frame case so a bad frame cannot manufacture
   a discovery time.
 
-**Red-proved, fourteen mutations, each restoring a different piece of the bug:**
+**Red-proved, sixteen mutations, each restoring a different piece of the bug:**
 
 | mutation | result |
 |---|---|
