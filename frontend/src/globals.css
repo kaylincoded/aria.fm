@@ -322,9 +322,12 @@ body[data-keyboard-nav] *:focus-visible {
   transform: translateX(-100%);
   will-change: transform;
 }
-/* Hover/active live on the input, which is the sibling immediately before. */
+/* Hover/active/focus live on the input, which is the sibling immediately
+   before. Keyboard focus shows the same way hover does — see the outline
+   rules below for why it is not a ring. */
 .slider.slider-edge:hover + .seek-fill,
-.slider.slider-edge:active + .seek-fill {
+.slider.slider-edge:active + .seek-fill,
+.slider.slider-edge:focus-visible + .seek-fill {
   height: 3px;
 }
 /* Parked (aria.fm-ry1t): :disabled dims the input, and the line is no longer
@@ -347,7 +350,8 @@ body[data-keyboard-nav] *:focus-visible {
   box-shadow: none;
 }
 .slider.slider-edge:hover::-webkit-slider-thumb,
-.slider.slider-edge:active::-webkit-slider-thumb {
+.slider.slider-edge:active::-webkit-slider-thumb,
+.slider.slider-edge:focus-visible::-webkit-slider-thumb {
   /* Line thickens to 3px on hover, so the centre moves down half a pixel. */
   margin-top: -3.5px;
   background: var(--color-foreground);
@@ -377,6 +381,19 @@ body[data-keyboard-nav] *:focus-visible {
   outline: 2px solid var(--color-ring);
   outline-offset: 2px;
   border-radius: 9999px;
+}
+/* ...but never the seek bar. It spans the whole window, so that ring is a
+   rounded rectangle drawn around the entire footer, and it was turning up
+   after a mouse seek because the click left the input holding focus. The
+   focus itself is fixed where it starts (NowPlayingBar blurs on pointerup);
+   this makes sure the ring cannot come back by any other route.
+   
+   Keyboard focus is still shown, because the bar is still tabbable and an
+   invisible focus is worse than an ugly one: it borrows the hover treatment
+   above — the line thickens and the thumb appears — rather than inventing a
+   second vocabulary for the same idea. */
+.slider.slider-edge:focus-visible {
+  outline: none;
 }
 
 /* EQ faders (.eq-fader) — vertical variant of .slider for the 10-band
