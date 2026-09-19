@@ -27,7 +27,18 @@
 # aria.fm-3tj5, aria.fm-ymmw, aria.fm-3a7s): 12.8 -> 23. Seeded below the local 18.7
 # because CI counts statements differently; the pre-push container run
 # confirms it.
-aria.fm/app	23
+#
+# 23 -> 45 with the spotifyAPI seam and the library, catalog and radio tests
+# (aria.fm-q2w8). 23 was never a measurement: the package read 27.7 under it,
+# and the gap is what let app.go grow 187 lines past the size the audit named
+# without any gate noticing.
+#
+# Measured on the same commit, both toolchains, per the rule at the top:
+# desktop go1.27.1 45.3, container go1.26.8 46.4. The min is 45.3 and the
+# floor is 45 — the container reads HIGHER here, which is the opposite of the
+# direction this file has seen three times before, so the margin is for the
+# next disagreement rather than for this one.
+aria.fm/app	45
 aria.fm/cmd/aria-server	23.6
 aria.fm/internal/audio	4.9
 aria.fm/internal/audio/eq	94
@@ -52,3 +63,7 @@ aria.fm/internal/whatsnew	95.8
 # now mostly covered — the floor's job here is to stop a regression, not to
 # track the last decimal.
 aria.fm/internal/wshub	85
+# The C-2 rig's decision logic (aria.fm-tdrn). Local reads 98.9; floored at 95
+# for the container's statement counting, per the rule at the top. The two
+# uncovered statements are the sort helpers' empty branches.
+aria.fm/internal/signinproof	95

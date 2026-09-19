@@ -24,6 +24,21 @@
 /** Session lifecycle states that mean the link is not up. */
 export const DOWN_STATES = new Set(["reconnecting", "disconnected"]);
 
+/**
+ * The banner kinds that tell the user something.
+ *
+ * `unreachable` is the one aria.fm-o8dt's fix added, and for a plain cable
+ * pull it is the ONLY one reachable: the librespot session stays `connected`
+ * throughout, so none of the session-driven kinds can fire. Runs 1-3 showed
+ * no banner at all for exactly that reason.
+ *
+ * `connecting` is deliberately NOT in here. It was on screen for almost the
+ * whole of run 5 and it carries no attempt count, no countdown and nothing to
+ * do — scoring it as "the banner appeared" is how a run that told the user
+ * nothing useful would pass.
+ */
+export const OUTAGE_BANNERS = new Set(["unreachable", "reconnecting", "disconnected"]);
+
 const byTime = (a, b) => a.t - b.t;
 
 /** session:state frames, in order, with their payloads flattened. */
@@ -38,6 +53,35 @@ export function transitions(frames) {
       maxAttempts: f.data.max_attempts,
       nextRetryInMs: f.data.next_retry_in_ms,
     }));
+}
+
+/** reach:state frames, in order. */
+export function reachTransitions(frames) {
+  return frames
+    .filter((f) => f.event === "reach:state" && f.data && typeof f.data.state === "string")
+    .sort(byTime)
+    .map((f) => ({ t: f.t, state: f.data.state, lastOK: f.data.last_ok_unix_ms ?? 0, failures: f.data.failures ?? 0 }));
+}
+
+/**
+ * When the frontend was first told the backend could not reach Spotify.
+ *
+ * This is the instant aria.fm-a8t's "~15s" is actually about, and before the
+ * fix there was no frame that could carry it: the whole defect was that the
+ * backend knew (a timed-out poll every 15 seconds, in its own log) and said
+ * nothing.
+ */
+export function unreachableAt(frames) {
+  const t = reachTransitions(frames).find((x) => x.state === "lost");
+  return t ? t.t : null;
+}
+
+/** First return to `ok` after the outage was reported. */
+export function reachableAgainAt(frames) {
+  const u = unreachableAt(frames);
+  if (u === null) return null;
+  const t = reachTransitions(frames).find((x) => x.t > u && x.state === "ok");
+  return t ? t.t : null;
 }
 
 /**
@@ -65,8 +109,8 @@ export function reconnectedAt(frames) {
  * every derived time is null rather than 0, because "it appeared at offset 0"
  * and "it never appeared" must not render the same way.
  */
-export function bannerSpan(samples) {
-  const seen = samples.filter((s) => s.banner);
+export function bannerSpan(samples, kinds = null) {
+  const seen = samples.filter((s) => s.banner && (!kinds || kinds.has(s.banner)));
   if (seen.length === 0) {
     return { shown: false, firstAt: null, firstKind: null, lastAt: null, kinds: [], samples: 0, clearedAt: null, clearReason: "the banner never appeared in any sample" };
   }
@@ -113,14 +157,38 @@ export function timeline(run) {
   const restored = run.restoredAt ?? null;
   const back = reconnectedAt(frames);
   const end = outageEnd(run);
+  // Two spans, deliberately.
+  //
+  // `banner` is every strip that was physically on screen, which is what a
+  // record of the run has to be able to quote. `actionable` narrows to the
+  // kinds that tell the user something — and the gap between them is a
+  // finding in its own right. For almost the whole of run 5 the strip on
+  // screen read "Connecting to Spotify…": no attempt count, no countdown, no
+  // explanation, nothing to do. The one with the affordances was up for 1.0
+  // second.
   const banner = bannerSpan(samples);
+  const actionable = bannerSpan(samples, OUTAGE_BANNERS);
+  const unreachable = unreachableAt(frames);
+  const reachBack = reachableAgainAt(frames);
   return {
     cutAt: cut,
     dropAt: drop,
     restoredAt: restored,
     reconnectedAt: back,
     transitions: transitions(frames),
+    reachTransitions: reachTransitions(frames),
     banner,
+    actionable,
+    actionableAfterCutMs: delta(cut, actionable.firstAt),
+    actionableAfterDropMs: delta(drop, actionable.firstAt),
+    // THE NUMBER THE TICKET ASKS FOR. How long after the cable came out the
+    // frontend was told the backend could not reach Spotify. Measured live
+    // before the fix as 357.7s, 530.8s, and never — and those are session
+    // drops, because there was no other signal to measure.
+    unreachableAt: unreachable,
+    unreachableAfterCutMs: delta(cut, unreachable),
+    reachableAgainAt: reachBack,
+    reachRecoveredAfterOutageEndMs: delta(end.t, reachBack),
     // The two claims, kept apart.
     bannerAfterCutMs: delta(cut, banner.firstAt),
     bannerAfterDropMs: delta(drop, banner.firstAt),
@@ -159,15 +227,28 @@ const rel = (ms, after, before) =>
 export function render(tl) {
   const L = [];
   L.push(`cut applied .............. t+0`);
-  L.push(`session reported down .... ${secs(tl.dropAfterCutMs)} after the cut`);
+  L.push(`REPORTED UNREACHABLE ..... ${secs(tl.unreachableAfterCutMs)} after the cut   <- the ticket's "~15s"`);
+  L.push(`session reported down .... ${secs(tl.dropAfterCutMs)} after the cut   (a lagging indicator: 357.7s / 530.8s / never, measured)`);
   L.push(`outage ended ............. ${secs(delta(tl.cutAt, tl.outageEndedAt))} after the cut (${tl.outageEndedHow})`);
   L.push(`drop happened during the outage: ${tl.dropWasInsideOutage === null ? "unknown" : tl.dropWasInsideOutage ? "YES" : "NO — it dropped after the network was already back"}`);
   L.push("");
   L.push(`banner appeared .......... ${tl.banner.shown ? `YES (${tl.banner.kinds.join(", ")}), in ${tl.banner.samples} samples` : "NO — never, in any sample"}`);
   L.push(`  ... vs the cut ......... ${rel(tl.bannerAfterCutMs, "after it", "BEFORE it")}   <- the ticket's "~15s", measured from the cable`);
   L.push(`  ... vs the drop ........ ${rel(tl.bannerAfterDropMs, "after it", "BEFORE the drop was reported")}`);
+  L.push(`  ... of which actionable  ${tl.actionable.shown ? `YES (${tl.actionable.kinds.join(", ")}), ${rel(tl.actionableAfterCutMs, "after the cut", "BEFORE the cut")}` : "NONE — every strip shown was the bare \"Connecting…\", with no attempt count, no countdown and nothing to do"}`);
   L.push(`reconnected .............. ${secs(tl.reconnectAfterOutageEndMs)} after the outage ended`);
+  L.push(`reachability recovered ... ${secs(tl.reachRecoveredAfterOutageEndMs)} after the outage ended`);
   L.push(`banner cleared ........... ${tl.banner.clearedAt ? rel(tl.bannerClearedAfterReconnectMs, "after the reconnect", "BEFORE the reconnect — so the reconnect is not what cleared it") : `NO — ${tl.banner.clearReason}`}`);
+  L.push("");
+  L.push("reach:state transitions:");
+  if (tl.reachTransitions.length === 0) {
+    L.push("  none — the backend never said anything about whether it could reach Spotify");
+  }
+  for (const x of tl.reachTransitions) {
+    const d = delta(tl.cutAt, x.t);
+    const at = d === null ? "t+?" : d < 0 ? `t-${secs(-d)}` : `t+${secs(d)}`;
+    L.push(`  ${at.padStart(9)}  ${x.state}${x.failures ? ` (${x.failures} failed polls)` : ""}`);
+  }
   L.push("");
   L.push("session:state transitions:");
   for (const x of tl.transitions) {

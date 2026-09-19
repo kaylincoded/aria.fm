@@ -1,29 +1,45 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Loader2, RotateCw, WifiOff } from "lucide-react";
+import { AlertTriangle, CloudOff, Loader2, RotateCw, WifiOff } from "lucide-react";
 import type { SessionStatePayload } from "../types/ui";
+import {
+  reachAgeMs,
+  reachBannerLabel,
+  stripKind,
+  type ReachStatePayload,
+} from "../lib/reachability";
 
 interface Props {
   session: SessionStatePayload | null;
+  // The reachability axis: whether the backend can reach SPOTIFY, as opposed
+  // to whether its librespot session is up (aria.fm-o8dt). Five live outages
+  // established that these come apart by minutes — the session stayed
+  // `connected` through a fifteen-minute total blackout — so a strip driven
+  // by `session` alone had nothing to render for the whole of an outage.
+  // Which one wins is decided in lib/reachability.ts, where it is asserted.
+  reach: ReachStatePayload | null;
   onRetry: () => void;
   busy?: boolean;
-  // A different axis from `session` (aria.fm-ry1t). The session is the
-  // librespot<->Spotify link, reported BY the backend process; this is
-  // whether that process is reachable at all, read off the event socket
-  // dropping. Either can be unhealthy while the other is fine — a live
-  // session inside a process that then dies, or a healthy process whose
-  // Spotify link is retrying. They share this strip, not their state.
 }
 
-// ConnectionBanner shows a slim strip at the top of the main pane when the
-// librespot session isn't healthy. Three visible states:
+// ConnectionBanner shows a slim strip at the top of the main pane. Four
+// visible states, across the two connectivity axes.
+//
+// From the librespot session (`session`):
 //   reconnecting — backoff retry in flight, with a countdown
 //   disconnected — backoff exhausted, manual retry only
 //   connecting   — initial bring-up (only shown if it lingers past the
 //                  fast-path budget; tuned so a clean cold start never
 //                  flashes the spinner).
-// plus one that isn't a session state at all:
 //
-// idle/connected render nothing.
+// From reachability (`reach`), which is not a session state at all:
+//   unreachable  — the backend is alive and Spotify does not answer it. This
+//                  is the one that was missing, and it is the one an actual
+//                  cable pull produces: through all five outages in
+//                  docs/verification/aria.fm-a8t.md the session sat at
+//                  `connected` and this strip is what had nothing to show.
+//                  No reveal delay — see stripKind.
+//
+// idle/connected with Spotify answering renders nothing.
 //
 // Threshold note: observed cold-start connecting windows are ~2s
 // (FFI bring-up + token fetch + session:state propagation). Set the
@@ -31,6 +47,7 @@ interface Props {
 // slow connects still surface after the threshold.
 export function ConnectionBanner({
   session,
+  reach,
   onRetry,
   busy,
 }: Props) {
@@ -47,11 +64,32 @@ export function ConnectionBanner({
     4000,
   );
 
-  // Backend down wins over every session state: the last session report
-  // came from a process that no longer exists, so it describes nothing.
+  // The unreachable strip re-renders once a second so its age keeps counting
+  // up. Only while it is actually showing — an idle app pays nothing.
+  const unreachable = reach?.state === "lost";
+  const now = useTicker(unreachable);
+
+  const kind = stripKind(session, reach, {
+    connecting: showConnecting,
+    reconnecting: showReconnecting,
+  });
+  if (kind === null) return null;
+
+  if (kind === "unreachable") {
+    return (
+      <Banner
+        kind="warn"
+        icon={<CloudOff size={14} />}
+        label={reachBannerLabel(reachAgeMs(reach, now))}
+      />
+    );
+  }
+
+  // Everything below needs a session payload, and stripKind only returns
+  // these three kinds when there is one.
   if (!session) return null;
 
-  if (session.state === "reconnecting" && showReconnecting) {
+  if (kind === "reconnecting") {
     return (
       <Banner
         kind="warn"
@@ -79,7 +117,7 @@ export function ConnectionBanner({
     );
   }
 
-  if (session.state === "disconnected") {
+  if (kind === "disconnected") {
     return (
       <Banner
         kind="error"
@@ -99,7 +137,7 @@ export function ConnectionBanner({
     );
   }
 
-  if (session.state === "connecting" && showConnecting) {
+  if (kind === "connecting") {
     return (
       <Banner
         kind="muted"
@@ -180,4 +218,23 @@ function useDelayedFlag(flag: boolean, ms: number): boolean {
     setShown(false);
   }, [flag, ms]);
   return shown;
+}
+
+// useTicker returns a wall-clock reading that advances once a second while
+// `on`, so an age rendered from it stays true as an outage goes on.
+//
+// The alternative — having the backend send an age — is the mistake this
+// whole change is about. An age is only correct at the instant it is sent,
+// and a receiver repeating one is doing what the now-playing bar did for 152
+// seconds in aria.fm-tebo's 150s run. The backend sends the instant; the
+// clock that ages it belongs to whoever is rendering.
+function useTicker(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [on]);
+  return now;
 }
