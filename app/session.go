@@ -1,0 +1,477 @@
+package app
+
+import (
+	"errors"
+	"log"
+	"os"
+	"strings"
+	"time"
+
+	"aria.fm/internal/auth"
+	"aria.fm/internal/cache"
+	"aria.fm/internal/librespot"
+	"aria.fm/internal/webapi"
+	"aria.fm/pkg/types"
+)
+
+// Session lifecycle: sign-in, sign-out, the async librespot session bring-up,
+// the pre-flight account check, and the reconnect backoff schedule.
+//
+// The reconnect schedule is clock-injected (aria.fm-ymmw) and asserted by
+// reconnect_test.go / reconnect_lifecycle_test.go; those tests already point
+// at this code, they just had to reach into app.go to find it.
+//
+// Split out of app.go by aria.fm-q2w8. Moved verbatim.
+
+// SignIn drives the full OAuth PKCE flow. Blocks on the browser handshake;
+// frontend awaits the returned promise. Safe to call when already signed
+// in (replaces the token). On success, kicks off the librespot playback
+// session in the background so Aria becomes the active Connect device
+// without any further user gesture.
+func (a *App) SignIn() error {
+	log.Printf("aria: SignIn invoked from frontend")
+	if err := a.auth.SignIn(a.ctx); err != nil {
+		log.Printf("aria: SignIn failed: %v", err)
+		return err
+	}
+	log.Printf("aria: SignIn succeeded (web api grant)")
+
+	// Second consent, for the librespot grant. Sequential, not parallel:
+	// both flows bind a loopback port and drive the same browser, and two
+	// Spotify consent tabs racing each other is a good way to have the
+	// user approve one and lose the other. The Web API grant goes first so
+	// a user who abandons the second screen still has a working library —
+	// they just have no playback device, which is exactly the state the
+	// connection banner already knows how to describe.
+	if err := a.sessionAuth.SignIn(a.ctx); err != nil {
+		log.Printf("aria: SignIn failed (librespot grant): %v", err)
+		return err
+	}
+	log.Printf("aria: SignIn succeeded (librespot grant)")
+	if a.librespot != nil {
+		// Fresh sign-in resets reconnect bookkeeping so any in-flight
+		// backoff from a previous session can't fire stale.
+		a.resetReconnect()
+		go a.startSessionAsync()
+	}
+	return nil
+}
+
+// startSessionAsync grabs the OAuth access token and brings up the
+// controller-mode librespot session. Drives the session lifecycle:
+// transitions to connecting before calling into the FFI; on a StartWithToken
+// error (auth refresh failure, FFI already-running, etc.) hands off to the
+// reconnect scheduler. Safe to call multiple times — the Rust side rejects
+// re-entry with LRS_ERR_ALREADY_RUNNING which we treat as benign.
+func (a *App) startSessionAsync() {
+	a.setSessionState(SessionConnecting, 0, 0)
+
+	// Migration path: an install that signed in before the split has the
+	// Web API grant and no librespot grant. Collect it now rather than
+	// failing the session — the browser consent is the only way to get it,
+	// and the alternative is a device that silently never appears.
+	// TODO(ux): the frontend should own this prompt; an unannounced tab is
+	// a poor substitute for a "finish connecting" affordance.
+	if !a.sessionAuth.IsSignedIn() {
+		log.Printf("aria: startSession: no librespot grant yet — opening consent")
+		if err := a.sessionAuth.SignIn(a.ctx); err != nil {
+			log.Printf("aria: startSession: librespot grant sign-in failed: %v", err)
+			a.setSessionState(SessionIdle, 0, 0)
+			a.emitEvent("connect:revoked", "aria.fm needs one more Spotify permission to play audio — please sign in again.")
+			return
+		}
+	}
+
+	// The librespot grant, NOT the Web API one — spclient 403s the latter.
+	token, err := a.sessionAuth.GetAccessToken(a.ctx)
+	if err != nil {
+		if errors.Is(err, auth.ErrRefreshTokenRevoked) {
+			// Dead refresh token — retrying/reconnecting can't recover it.
+			// Clear it and prompt a fresh sign-in instead of looping.
+			log.Printf("aria: startSession: refresh token revoked — signing out for re-auth")
+			_ = a.auth.SignOut()
+			_ = a.sessionAuth.SignOut()
+			a.resetReconnect()
+			a.setSessionState(SessionIdle, 0, 0)
+			a.emitEvent("connect:revoked", "Your Spotify session expired — please sign in again.")
+			return
+		}
+		// Transient (5xx / 429 / network — postToken already retried). Let
+		// the reconnect backoff handle it; the ConnectionBanner conveys the
+		// reconnecting/disconnected state, so no alarming toast for a blip.
+		log.Printf("aria: startSession: get access token: %v", err)
+		a.scheduleReconnect()
+		return
+	}
+	if token == "" {
+		// Defence in depth behind the auth guards (aria.fm-9est): a blank
+		// grant handed to spirc authenticates as nobody and the session
+		// fails in a way that reads like a network blip.
+		log.Printf("aria: startSession: empty librespot access token")
+		a.scheduleReconnect()
+		return
+	}
+
+	// Pre-flight account gate (aria.fm-i31, aria.fm-089). Runs before
+	// librespot because a Free account makes the FFI abort the whole
+	// process — an uncatchable crash — so a free account must never reach
+	// StartWithToken. /v1/me needs only the OAuth token and returns both
+	// the block signals: a 403 "not registered" (unallowlisted dev-app
+	// user) and the `product` field (free vs premium). Cached per session
+	// so reconnects skip the round-trip; cleared on sign-out.
+	a.mu.Lock()
+	verified := a.accountVerified
+	a.mu.Unlock()
+	if !verified {
+		if state, ok := a.preflightAccount(); !ok {
+			// Terminal: explain and stop. No reconnect — neither state
+			// recovers by retrying.
+			a.resetReconnect()
+			a.setSessionState(state, 0, 0)
+			return
+		}
+		a.mu.Lock()
+		a.accountVerified = true
+		a.mu.Unlock()
+	}
+
+	// Seed the autoplay preference before connecting: librespot reads it
+	// when it builds the Session, so setting it afterwards would not take
+	// until the session after this one (aria.fm-bq4w).
+	//
+	// Nil-guarded like every other settings read in this file. A nil store is
+	// a supported state — cmd/aria-server logs "preferences will not persist"
+	// and carries on — and this call site was the one that would have
+	// panicked on that machine, on the first reconnect. Found by driving the
+	// reconnect lifecycle from a test (aria.fm-ymmw).
+	a.applyAutoplay(a.autoplayPreference())
+
+	if err := a.librespot.StartWithToken(connectDeviceName(), token, a.cacheRoot,
+		a.audioCacheLimit(), a.normalisationPreference()); err != nil {
+		log.Printf("aria: startSession: %v", err)
+		if errors.Is(err, librespot.ErrAlreadyRunning) {
+			// A session is already live (e.g. SignIn called again while
+			// connected). It won't re-emit SESSION_CONNECTED, so reflect
+			// the connected state now instead of leaving the banner stuck
+			// at "connecting". If it later drops, the PLAYBACK_ENDED path
+			// drives the reconnect.
+			a.setSessionState(SessionConnected, 0, 0)
+			return
+		}
+		// Reconnect quietly — the banner shows the state.
+		a.scheduleReconnect()
+	}
+}
+
+// preflightAccount checks the account can actually use aria before
+// librespot is started. Returns (Connecting, true) to proceed, or a
+// terminal state + false to stop. Transient errors (network / 5xx / 429)
+// proceed optimistically — a flaky /v1/me shouldn't wall a valid user out
+// of playback; if the account is genuinely free, StartWithToken's abort is
+// the backstop, and a real 403 recurs on the next reconnect's check.
+func (a *App) preflightAccount() (SessionLifecycle, bool) {
+	me, err := a.api.GetCurrentUser(a.ctx)
+	if err != nil {
+		var apiErr *webapi.APIError
+		if errors.As(err, &apiErr) && apiErr.Status == 403 &&
+			strings.Contains(strings.ToLower(apiErr.Message), "not registered") {
+			log.Printf("aria: preflight: account not registered for this Spotify app")
+			return SessionNotRegistered, false
+		}
+		// Any other error (network, 5xx, 429, unexpected): don't block.
+		log.Printf("aria: preflight: /v1/me check inconclusive, proceeding: %v", err)
+		return SessionConnecting, true
+	}
+	a.cacheUserProfile(me)
+	if !strings.EqualFold(me.Product, "premium") {
+		log.Printf("aria: preflight: account product=%q — aria requires premium", me.Product)
+		return SessionPremiumRequired, false
+	}
+	return SessionConnecting, true
+}
+
+// SignOut clears the persisted refresh token from the OS keyring. Sets the
+// signingOut sentinel so the next EventPlaybackEnded (which fires when the
+// librespot session winds down) doesn't kick a reconnect.
+func (a *App) SignOut() error {
+	a.mu.Lock()
+	a.signingOut = true
+	a.mu.Unlock()
+
+	// Tear down the live Connect session so a later sign-in starts a
+	// fresh spirc_task. Without this the session keeps running and the
+	// next SignIn's StartWithToken returns ErrAlreadyRunning, leaving the
+	// lifecycle stuck at "connecting" (a still-connected session never
+	// re-emits SESSION_CONNECTED). The EventPlaybackEnded this triggers
+	// won't kick a reconnect: scheduleReconnect early-returns once the
+	// token is cleared just below.
+	if a.librespot != nil {
+		if err := a.librespot.Stop(); err != nil {
+			log.Printf("aria: SignOut: librespot.Stop: %v", err)
+		}
+	}
+
+	err := a.auth.SignOut()
+	if serr := a.sessionAuth.SignOut(); serr != nil && err == nil {
+		err = serr
+	}
+	a.resetReconnect()
+	a.setSessionState(SessionIdle, 0, 0)
+	a.mu.Lock()
+	a.signingOut = false
+	a.spotifyUserID = ""      // forget the cached ID so a different user signing in re-fetches
+	a.accountVerified = false // re-run the pre-flight gate for the next account
+	a.spotifyUserCountry = ""
+	a.mu.Unlock()
+	return err
+}
+
+// RetryConnect is the frontend escape hatch for the disconnected state.
+// Resets backoff and re-runs startSessionAsync. No-op if not signed in or
+// already connecting/connected.
+func (a *App) RetryConnect() error {
+	if !a.auth.IsSignedIn() {
+		return errors.New("not signed in")
+	}
+	if a.librespot == nil {
+		return errors.New("librespot unavailable")
+	}
+	a.mu.RLock()
+	st := a.sessionState
+	a.mu.RUnlock()
+	if st == SessionConnecting || st == SessionConnected {
+		return nil
+	}
+	a.resetReconnect()
+	go a.startSessionAsync()
+	return nil
+}
+
+// IsSignedIn reports whether a refresh token is loaded. Cheap; safe to
+// poll from the UI.
+func (a *App) IsSignedIn() bool {
+	return a.auth.IsSignedIn()
+}
+
+// hasLiveSession reports whether a librespot session is currently
+// connecting or connected. Reconnecting/disconnected/idle don't count —
+// the FFI side has already torn down spirc_task in those states.
+func (a *App) hasLiveSession() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.sessionState == SessionConnecting || a.sessionState == SessionConnected
+}
+
+// requestSessionRestart arms the pending-apply sentinel and asks the
+// FFI to stop the live Spirc. The session-ended event handler then
+// transitions through fastRestart (skipping the reconnect backoff). If
+// no session is live this is a no-op.
+//
+// withClear=true additionally wipes the audio dir between Stop and the
+// next Start.
+func (a *App) requestSessionRestart(withClear bool) {
+	if a.librespot == nil {
+		return
+	}
+	if !a.hasLiveSession() {
+		// Nothing to restart; the new cap (or cleared cache) takes
+		// effect on the next sign-in / RetryConnect.
+		return
+	}
+	a.mu.Lock()
+	a.pendingApplyRestart = true
+	if withClear {
+		a.pendingClearAudio = true
+	}
+	a.mu.Unlock()
+	if err := a.librespot.Stop(); err != nil {
+		log.Printf("aria: requestSessionRestart: librespot.Stop: %v", err)
+		a.mu.Lock()
+		a.pendingApplyRestart = false
+		a.pendingClearAudio = false
+		a.mu.Unlock()
+	}
+}
+
+// GetSessionState returns a snapshot of the current session lifecycle.
+// Frontend uses this on mount to sync state — session:state events emitted
+// during Startup would otherwise be lost before the listener attaches.
+func (a *App) GetSessionState() SessionStatePayload {
+	a.mu.RLock()
+	st := a.sessionState
+	attempt := a.reconnectAttempt
+	a.mu.RUnlock()
+	return SessionStatePayload{
+		State:       st,
+		Attempt:     attempt,
+		MaxAttempts: len(reconnectBackoff),
+	}
+}
+
+// resumeSnapshot holds the playback state to restore after a session
+// reconnect. Captured on first scheduleReconnect (so the snapshot
+// reflects the moment of disconnect, not a stale state from later
+// failed retries). The aggressive read-ahead in librespot-ffi means
+// the audio chunks for trackURI are typically already on disk by the
+// time playback was interrupted, so the resume is effectively
+// instant.
+type resumeSnapshot struct {
+	trackURI   string
+	positionMs int
+	wasPlaying bool
+	context    *types.PlaybackContext
+}
+
+// resumeOptions builds the Play body that restarts a track after an
+// interruption (session reconnect, frozen stop). With an offsettable
+// context we restart IN context so next/previous keep walking the
+// original list; artist contexts reject offsets and a nil context has
+// nothing to offset into — both fall back to a bare single-track play.
+func resumeOptions(trackURI string, positionMs int, pc *types.PlaybackContext) webapi.PlayOptions {
+	if pc != nil && pc.URI != "" &&
+		(pc.Type == "album" || pc.Type == "playlist" || pc.Type == "collection") {
+		return webapi.PlayOptions{
+			ContextURI: pc.URI,
+			Offset:     &webapi.PlayOffset{URI: trackURI},
+			PositionMs: positionMs,
+		}
+	}
+	return webapi.PlayOptions{URIs: []string{trackURI}, PositionMs: positionMs}
+}
+
+// resumeAfterReconnect consumes a pending resumeSnapshot (if any) by
+// re-issuing Play to Spotify with the saved track + position. Called
+// from EventSessionConnected. Waits briefly for the device ID to land
+// so the play targets Aria specifically — without this gate the play
+// would either fail (no active device yet) or trigger an unwanted
+// transfer prompt.
+func (a *App) resumeAfterReconnect() {
+	a.mu.Lock()
+	snap := a.resumeOnReconnect
+	a.resumeOnReconnect = nil
+	a.mu.Unlock()
+	if snap == nil || !snap.wasPlaying || snap.trackURI == "" {
+		return
+	}
+	if id := a.waitForDevice(3 * time.Second); id == "" {
+		log.Printf("aria: resume after reconnect: no active device after 3s, skipping")
+		return
+	}
+	opts := resumeOptions(snap.trackURI, snap.positionMs, snap.context)
+	opts.DeviceID = a.deviceID()
+	if err := a.api.Play(a.ctx, opts); err != nil {
+		log.Printf("aria: resume after reconnect: %v", err)
+		return
+	}
+	log.Printf("aria: resume after reconnect: %s @ %dms", snap.trackURI, snap.positionMs)
+}
+
+// === session lifecycle helpers ===
+
+// setSessionState mutates sessionState and broadcasts session:state to
+// the frontend. attempt + nextRetryInMs are populated for reconnecting.
+func (a *App) setSessionState(state SessionLifecycle, attempt int, nextRetryInMs int64) {
+	a.mu.Lock()
+	a.sessionState = state
+	a.mu.Unlock()
+	a.emitEvent("session:state", SessionStatePayload{
+		State:         state,
+		Attempt:       attempt,
+		MaxAttempts:   len(reconnectBackoff),
+		NextRetryInMs: nextRetryInMs,
+	})
+}
+
+// fastRestart is the user-initiated counterpart to scheduleReconnect.
+// Runs after a Preferences-driven librespot.Stop has flushed through
+// EventPlaybackEnded. Optionally wipes + recreates the audio cache dir
+// before re-establishing the Connect session. No backoff: the
+// ConnectionBanner blinks through "connecting" → "ready" once.
+func (a *App) fastRestart(clearAudio bool) {
+	if clearAudio && a.cacheRoot != "" {
+		audioDir := cache.AudioDir(a.cacheRoot)
+		if err := os.RemoveAll(audioDir); err != nil {
+			log.Printf("aria: fastRestart: remove %q: %v", audioDir, err)
+		}
+		if _, err := cache.Resolve(); err != nil {
+			log.Printf("aria: fastRestart: recreate cache dirs: %v", err)
+		}
+		// The same clear, on the path taken when a session was live. A
+		// "Clear cache" that emptied different things depending on whether
+		// music happened to be playing would be worse than one that emptied
+		// too little (aria.fm-5eld).
+		a.clearNonAudioCaches()
+	}
+	if !a.auth.IsSignedIn() {
+		// Sign-out raced the apply path. Settle into idle and let the
+		// next sign-in pick up the new cap naturally.
+		a.setSessionState(SessionIdle, 0, 0)
+		return
+	}
+	a.resetReconnect()
+	a.startSessionAsync()
+}
+
+// resetReconnect bumps the reconnect generation (so any in-flight backoff
+// goroutine no-ops) and clears the attempt counter.
+func (a *App) resetReconnect() {
+	a.mu.Lock()
+	a.reconnectGen++
+	a.reconnectAttempt = 0
+	a.mu.Unlock()
+}
+
+// scheduleReconnect handles a session-drop signal. No-op if signing out or
+// signed out. Otherwise transitions to reconnecting and arms a timer for
+// the next backoff slot; falls through to disconnected once the schedule
+// is exhausted.
+func (a *App) scheduleReconnect() {
+	if a.librespot == nil {
+		return
+	}
+	a.mu.Lock()
+	if a.signingOut || !a.auth.IsSignedIn() {
+		a.mu.Unlock()
+		return
+	}
+	attempt := a.reconnectAttempt
+	a.reconnectAttempt++
+	gen := a.reconnectGen
+	// Snapshot playback at the first detected drop only — subsequent
+	// retries within the same disconnect would overwrite with a stale
+	// progress value. resumeOnReconnect is cleared on a successful
+	// connect, so a fresh disconnect always re-captures.
+	if attempt == 0 && a.resumeOnReconnect == nil && a.lastState != nil &&
+		a.lastState.Item != nil {
+		a.resumeOnReconnect = &resumeSnapshot{
+			trackURI:   a.lastState.Item.URI,
+			positionMs: a.lastState.ProgressMs,
+			wasPlaying: a.lastState.IsPlaying,
+			context:    a.lastState.Context,
+		}
+	}
+	a.mu.Unlock()
+
+	delay, keepTrying := reconnectDelay(attempt)
+	if !keepTrying {
+		a.setSessionState(SessionDisconnected, attempt, 0)
+		return
+	}
+	a.setSessionState(SessionReconnecting, attempt+1, delay.Milliseconds())
+	log.Printf("aria: reconnect attempt %d/%d in %s", attempt+1, len(reconnectBackoff), delay)
+
+	go func() {
+		select {
+		case <-a.ctx.Done():
+			return
+		case <-a.after(delay):
+		}
+		a.mu.RLock()
+		stale := a.reconnectGen != gen || a.signingOut || !a.auth.IsSignedIn()
+		a.mu.RUnlock()
+		if stale {
+			return
+		}
+		a.startSessionAsync()
+	}()
+}
