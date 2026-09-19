@@ -120,7 +120,15 @@ There is now a test that a bundle signed by this team is accepted, and its own
 first version failed against `/Applications/aria.fm.app`, an ad-hoc-signed
 0.7.4 — the right answer about the wrong bundle.
 
-## macOS — earlier blocker, now resolved
+## Superseded: what these two lanes looked like before the runs above
+
+Kept because the record of what blocked a lane is part of the evidence, not
+because either still holds. Both were written before the DONE sections above
+and are contradicted by them — read them as history, and note that the macOS
+one names a state (`no published release carries a mac .zip`) that v0.7.5 ended.
+Noticed while citing this file from `docs/verification/aria.fm-dsvh.md`.
+
+### macOS — earlier blocker, resolved by v0.7.5
 
 The apply path exists and is tested (`aria.fm-qcdr`), and
 `scripts/package-electron.sh mac` produces notarized dmgs and zips. But no
@@ -132,7 +140,7 @@ This needs one release published with zips. Then the same shape of run applies:
 start from the published N-1 `.app`, let the updater fetch and swap, and
 identify the result by hash.
 
-## Windows — BLOCKED on hardware
+### Windows — was BLOCKED on hardware, unblocked by the VM run above
 
 The installer lane hands off to the NSIS installer, which cannot be driven from
 here, and no Windows machine is part of this workflow. This is human-owned in
