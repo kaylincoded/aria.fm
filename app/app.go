@@ -825,8 +825,7 @@ func (a *App) SetAutoplay(mode string) error {
 		return err
 	}
 	a.applyAutoplay(mode)
-	a.requestSessionRestart(false)
-	return nil
+	return a.requestSessionRestart(false)
 }
 
 // SetNormalisation sets loudness normalisation — "" or "off" to leave the
@@ -851,8 +850,7 @@ func (a *App) SetNormalisation(mode string) error {
 	}); err != nil {
 		return err
 	}
-	a.requestSessionRestart(false)
-	return nil
+	return a.requestSessionRestart(false)
 }
 
 // applyAutoplay hands the preference to librespot. Called before a session
@@ -1290,8 +1288,7 @@ func (a *App) UpdateCacheLimit(bytes uint64) error {
 	}); err != nil {
 		return err
 	}
-	a.requestSessionRestart(false)
-	return nil
+	return a.requestSessionRestart(false)
 }
 
 // ClearCache removes Aria's audio cache dir. If a session is running it
@@ -1313,8 +1310,7 @@ func (a *App) ClearCache() error {
 		a.clearNonAudioCaches()
 		return nil
 	}
-	a.requestSessionRestart(true)
-	return nil
+	return a.requestSessionRestart(true)
 }
 
 // clearNonAudioCaches empties the cover-art directory and the metadata
@@ -1356,14 +1352,32 @@ func (a *App) hasLiveSession() bool {
 //
 // withClear=true additionally wipes the audio dir between Stop and the
 // next Start.
-func (a *App) requestSessionRestart(withClear bool) {
+func (a *App) requestSessionRestart(withClear bool) error {
 	if a.librespot == nil {
-		return
+		return nil
 	}
 	if !a.hasLiveSession() {
 		// Nothing to restart; the new cap (or cleared cache) takes
 		// effect on the next sign-in / RetryConnect.
-		return
+		return nil
+	}
+	// Refuse to START a teardown that is already known to hang.
+	//
+	// Run 4 of aria.fm-a8t: the network was blackholed, then Apply was
+	// pressed 45s in. librespot.Stop() stopped the player — CallbackSink::stop
+	// and player:paused are both in the log — and then spirc_task never
+	// completed. 175 seconds later there was still no connect:ended, no
+	// session:state and nothing on screen. A teardown needs the access point
+	// as much as a bring-up does, so during an outage this is a control that
+	// returns HTTP 200 and then does nothing, forever, without saying so.
+	//
+	// This does not rescue a teardown already in flight — that is spirc
+	// blocking inside the FFI and belongs to aria.fm-l4h5. It stops the app
+	// walking into it, which is the half the user can actually see, and it is
+	// AGENTS.md standing constraint 5 applied to the same signal that made
+	// the outage visible in the first place.
+	if a.GetReachState().State == ReachLost {
+		return errors.New("can't reach Spotify right now — the session can't be restarted until the connection is back")
 	}
 	a.mu.Lock()
 	a.pendingApplyRestart = true
@@ -1377,7 +1391,9 @@ func (a *App) requestSessionRestart(withClear bool) {
 		a.pendingApplyRestart = false
 		a.pendingClearAudio = false
 		a.mu.Unlock()
+		return err
 	}
+	return nil
 }
 
 // GetSessionState returns a snapshot of the current session lifecycle.

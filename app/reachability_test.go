@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -458,5 +459,44 @@ func TestPollPlaybackFilesTheOutcome(t *testing.T) {
 	h.app.recordPollOutcome(true, context.DeadlineExceeded)
 	if got := h.app.GetReachState(); got.Failures != 1 {
 		t.Errorf("failures = %d after one timed-out poll, want 1", got.Failures)
+	}
+}
+
+// Run 4's entry, refused. The hang itself is not fixed here (aria.fm-l4h5);
+// what is fixed is the app walking into it while it already knows the network
+// is gone, and reporting success for having done so.
+func TestRestartIsRefusedIntoAKnownOutage(t *testing.T) {
+	h := newReachHarness(t)
+	lrs := &fakePlayer{}
+	h.app.librespot = lrs
+	h.poll(nil)
+	h.advance(3 * time.Second)
+
+	// Network is fine: the restart goes through and the teardown is attempted.
+	if err := h.app.requestSessionRestart(false); err != nil {
+		t.Fatalf("restart refused while Spotify was reachable: %v", err)
+	}
+	if lrs.stopCalls != 1 {
+		t.Fatalf("librespot.Stop called %d times, want 1", lrs.stopCalls)
+	}
+
+	h.advance(30 * time.Second) // the cable is out
+	if got := h.app.GetReachState().State; got != ReachLost {
+		t.Fatalf("reach = %q, want %q", got, ReachLost)
+	}
+
+	err := h.app.requestSessionRestart(false)
+	if err == nil {
+		t.Fatal("Apply during a known outage was accepted — this is run 4: " +
+			"librespot.Stop() stops the player, spirc never winds down, and 175s " +
+			"later there is no teardown, no state change and nothing said")
+	}
+	if !strings.Contains(err.Error(), "reach Spotify") {
+		t.Errorf("the refusal does not say why: %q", err)
+	}
+	// And crucially it did not attempt the teardown that cannot land.
+	if lrs.stopCalls != 1 {
+		t.Errorf("librespot.Stop called %d times, want 1 — the refused restart "+
+			"still walked into the hang", lrs.stopCalls)
 	}
 }
