@@ -133,9 +133,11 @@ func runNames(args []string) error {
 		}
 		fmt.Printf("  entry %-24q x%d%s\n", n, snap.Entries[n], note)
 	}
-	for _, n := range snap.Foreign {
-		fmt.Printf("  entry %-24q carries attributes go-keyring does not write — not written by aria.fm\n", n)
-	}
+	// Deliberately NOT printed as "not written by aria.fm". libsecret adds
+	// xdg:schema on store whoever stores, so the attribute set identifies no
+	// writer at all — the claim was wrong and it failed a sound sign-in
+	// (aria.fm-yomx). The duplicate count above is the reading that carries
+	// the warning, because that is what the app cannot see past.
 	return nil
 }
 

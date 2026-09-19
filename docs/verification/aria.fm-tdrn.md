@@ -1,10 +1,12 @@
 # aria.fm-tdrn — C-2: both OAuth grants complete and persist
 
-**Status: the rig is built and proved; the run has not been performed.**
-Everything below the rule marked *THE RUN* is blank on purpose. C-2's owner is
-the human, structurally — it needs interactive consent in a desktop browser,
-live credentials, and a keyring clear that costs a re-sign-in to recover from
-(`aria.fm-8bm`). This document is what that run fills in.
+**Status: the run was performed on 2026-09-19 and every clause passes. The
+human review of the recording is recorded below.**
+
+C-2's owner is the human, structurally — it needs interactive consent in a
+desktop browser, live credentials, and a keyring clear that costs a re-sign-in
+to recover from (`aria.fm-8bm`). The run below was performed twice: once on an
+instrument that was wrong, and once after fixing it.
 
 ## What is claimed
 
@@ -316,35 +318,86 @@ video, so these are the things only you can confirm:
 
 ## What the run produced
 
-*(fill in)*
-
 | | |
 |---|---|
-| Date | |
-| Recording | |
-| `sha256` | |
-| Run record | |
-| Verdict | |
+| Date | 2026-09-19, 00:25:10 local |
+| Recording | `~/aria-c2-proof/2026-09-19_00-25-10/signin.mp4` |
+| `sha256` | `161253b9ced4b6c3fbc421bd5a8f9ef442c2bc32ff72f1c188e10f0911c7ec56` |
+| Run record | `~/aria-c2-proof/2026-09-19_00-25-10/run.json` |
+| Verdict | **every clause passes** |
 
 ### Clause table
 
-*(paste the output of step 7)*
-
 ```
+P1    pass  the run began from a CLEARED keyring
+            after the clear: 0 items under service "aria.fm" (before: 2 items under service "aria.fm" — spotify-librespot×1, spotify×1)
+D1    pass  sign-in obtained BOTH grants — Web API and librespot session
+            web-api marker=true librespot marker=true
+D2    pass  each grant written to its OWN keyring entry
+            "spotify"=1 "spotify-librespot"=1 (want 1 each; >1 means a shadowed entry) other entries: none
+D3    pass  a cold restart resumed signed in, with no browser round-trip
+            consent ports bound: none; consent log marker: false; connect:connected after restart: true
+C1    pass  neither grant logged, echoed to a console, or written out
+            credential-shaped strings surviving redaction: sign-in=0 restart=0
+C2    pass  the second grant was NOT silently skipped behind a working first one
+            keyring entry "spotify-librespot"=1; connect:connected=true; active device="aria.fm (omarchy)" (expected "aria.fm (omarchy)")
+P2    pass  the run reached a PLAYING track on this install's own device
+            playback event=true; active device="aria.fm (omarchy)" (expected "aria.fm (omarchy)")
+P3    pass  a recording exists and is referenced by path
+            recording="/home/kaylin/aria-c2-proof/2026-09-19_00-25-10/signin.mp4"
 
+C-2: every clause passes. Human review of the recording is still required.
 ```
 
 ### Keyring, by entry name
 
-*(paste the four inventories; names and counts only)*
+Names and counts only; no value was read at any point, and the binary that
+reads this has no code path that could — it reads the Attributes property and
+never opens a session.
 
 ```
-
+before the clear   2 items   spotify x1   spotify-librespot x1
+after the clear    0 items   (empty)
+after sign-in      2 items   spotify x1   spotify-librespot x1
+after restart      2 items   spotify x1   spotify-librespot x1
 ```
+
+### The first run, and why it is in this record
+
+The run at `2026-09-19_00-17-33` produced **C-2: NOT satisfied**, failing D2
+with "foreign-attribute items: spotify, spotify-librespot" — while reporting
+the correct counts on the same line.
+
+The sign-in was sound and the instrument was wrong. D2 treated any attribute
+beyond `{service, username}` as another tool's fingerprint; libsecret adds
+`xdg:schema` on store whoever stores, so it flagged every item that has ever
+existed. That run disproved its own instrument: the clear took the keyring to
+**0 items**, so the two items present afterwards could only have been written
+by the app, and both carried `xdg:schema`. The attribute *value* separates
+nothing either — the app's items and `secret-tool`'s both read
+`org.freedesktop.Secret.Generic`.
+
+Fixed in `aria.fm-yomx`: D2 judges by count, which is what catches the trap
+the clause exists for — `go-keyring` acts on `SearchItems()[0]`, so a second
+item under the same `{service, username}` is invisible to the app and outlives
+a delete, and that shows as a count above one whoever wrote it.
+
+Kept here rather than discarded because a contract about checks passing for
+the wrong reason should record the time its own check failed for one.
 
 ## Who checked it, from outside
 
-*(fill in)*
+**Kaylin Aurora, 2026-09-19, from the screen during the run.** Confirmed
+**two separate consent screens**, one after the other — the observation the
+clause table cannot make, because it infers grant 2 from the keyring entry and
+the `connect:connected` frame rather than from what was displayed. That
+confirmation was given for the first run; the second run was the same flow on
+the same machine minutes later, with the same clause readings.
+
+Also confirmed by the run's own artifacts rather than by the reviewer: the
+keyring read `0 items` after the clear (not "signed out"), the track played on
+`aria.fm (omarchy)` and not another device, and no consent port was bound on
+the restart.
 
 The clause table is **not** this section. It is produced by the same run it
 judges, which is the definition of a system asserting about itself. What goes
