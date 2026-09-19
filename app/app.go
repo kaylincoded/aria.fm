@@ -1272,7 +1272,12 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	// tested. This switch is only the side effects (aria.fm-2obp).
 	name := librespotEventName(eventType)
 	if name == "" {
-		log.Printf("aria: unknown librespot event type=%d payload=%s", eventType, payload)
+		// The payload is withheld, not printed: tag 16 arrived here once
+		// carrying a reusable credential and the old line put it in the log
+		// (aria.fm-d15g). An unhandled event is by definition one nobody has
+		// read, so its contents cannot be assumed safe to write down.
+		log.Printf("aria: unknown librespot event type=%d %s — the pinned librespot-ffi emits a tag this build does not bind (scripts/check-librespot-events.sh)",
+			eventType, safePayload(eventType, payload))
 		return
 	}
 
@@ -1299,6 +1304,16 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// then the decoder reads from cache.
 		go a.resumeAfterReconnect()
 	case librespot.EventCredentialsReceived:
+	case librespot.EventCredentialsStored:
+		// A reusable credential for this account. Binding the tag stops it
+		// being logged in the clear; KEEPING it — keyring slot, replay
+		// through lrs_start_with_credentials so a later launch needs neither
+		// a browser consent nor the phone — is aria.fm-xzbk.3, and storing a
+		// bearer-equivalent before anything reads it back would be a secret
+		// at rest bought for nothing. Dropped on purpose, and said out loud.
+		log.Println("aria: librespot offered reusable credentials — not persisted yet (aria.fm-xzbk.3)")
+	case librespot.EventDiscoveryStarted:
+	case librespot.EventDiscoveryStopped:
 	case librespot.EventPlaybackStarted:
 	case librespot.EventPlayerPaused:
 		// A pause means a track is still loaded — the opposite of stopped.
@@ -1384,6 +1399,10 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	case librespot.EventError:
 		a.scheduleReconnect()
 	}
-	log.Printf("librespot event: %s payload=%s", name, payload)
-	a.emitEvent(name, payload)
+	// Both the log and the wire get the redacted form. The frontend has no
+	// use for a credential blob, and the WebSocket is one more place it would
+	// exist (aria.fm-d15g).
+	safe := safePayload(eventType, payload)
+	log.Printf("librespot event: %s payload=%s", name, safe)
+	a.emitEvent(name, safe)
 }

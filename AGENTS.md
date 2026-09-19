@@ -122,6 +122,7 @@ outside git; reference them by path and sha256.
 | `go test ./...` | Includes `TestAPISurfaceMatchesGolden` — the `/api` route table exists nowhere else, since routes are reflected off `*app.App`. Deleting an exported method deletes an endpoint with no compile error. |
 | | And `TestFrontendRPCNamesAreRegistered` — every `rpc<T>("Name")` in `backend.ts` must resolve to a registered method. |
 | `scripts/check-frontend-contract.sh` | A WebSocket topic the frontend subscribes to that Go never names; a committed spec carrying `test.skip`/`.only`/`.fixme`. |
+| `scripts/check-librespot-events.sh` | An FFI event tag the pinned librespot-ffi emits that `internal/librespot/bindings.go` does not bind (it would arrive as "unknown librespot event" and be dropped), or one bound to the wrong number. |
 | `scripts/check-coverage.sh` | A package below its floor in `scripts/coverage-floors.txt`; a floored package that stops reporting coverage; a floored package whose tests were deleted. Lowering a floor is a one-line diff that needs a reason in the commit message. |
 
 Run by hand, not in CI:
