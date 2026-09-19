@@ -77,12 +77,18 @@ describe("reconcile", () => {
     expect(nonDecreasing(trace(behind, 1_000, 5_000))).toBe(true);
   });
 
-  it("lands on a track change however small the numbers are", () => {
-    // Two tracks, both near the start: the error is tiny but the song is not
-    // the same song, so there is nothing to converge with.
-    const c = startClock(900, 0, true);
-    const next = reconcile(c, 0, 1_000, true, true, DUR);
-    expect(readClock(next, 1_000, DUR)).toBe(0);
+  it("lands on a track change even when the gap is small enough to absorb", () => {
+    // The gap has to be under SNAP_MS or this proves nothing: a track change
+    // usually jumps far enough to snap on size alone, and then `hard` is
+    // never the reason. Here the old track was 400ms in and the new one
+    // starts at 0 — a difference the drift path would happily glide away,
+    // leaving the new song's first half-second showing the old one's
+    // position. Identity is not a magnitude.
+    const c = startClock(0, 0, true);
+    expect(readClock(c, 400, DUR)).toBe(400);
+    const next = reconcile(c, 0, 400, true, true, DUR);
+    expect(readClock(next, 400, DUR)).toBe(0);
+    expect(readClock(next, 500, DUR)).toBe(100);
   });
 
   it("lands rather than converging when nothing is playing", () => {

@@ -156,6 +156,54 @@ test("a wheel seek lands at once and reaches the backend", async ({ page }) => {
   await expect.poll(() => log.calls).toContain("Seek");
 });
 
+test("a drag owns the bar; the glide does not fight it", async ({ page }) => {
+  const log = await installBackend(page, { ...catalogHandlers, Seek: null });
+  const socket = await installSocket(page);
+  await page.goto("/");
+  await barReady(page);
+
+  const box = (await page.locator(SEEK).boundingBox())!;
+  const y = box.y + box.height / 2;
+  const at = (frac: number) => box.x + box.width * frac;
+
+  // Press three quarters of the way along and hold. The clock is still
+  // running underneath; what must not happen is the bar creeping away from
+  // the thumb while the user holds it.
+  await page.mouse.move(at(0.75), y);
+  await page.mouse.down();
+  await expect.poll(() => fillNow(page), { timeout: 1_000 }).toBeGreaterThan(70);
+
+  // A poll lands mid-gesture, as one will every two seconds. Authoritative is
+  // not the same as unconditional: the thumb is under the user's finger, and
+  // the bar yanking out from under it to 5% would be the control fighting the
+  // hand holding it.
+  await socket.emit("playback:state", { ...playingTrack, progress_ms: 10_000 });
+
+  const held = await sampleFill(page, 600);
+  expect(held.length).toBeGreaterThan(10);
+  // Both halves matter. Constant alone would also be true of a bar that
+  // snapped to the poll's 5% and sat there, which is the failure.
+  expect(new Set(held).size).toBe(1);
+  expect(pct(held[0])).toBeGreaterThan(70);
+
+  // Drag back down, still holding: the bar follows the pointer, including
+  // backwards, which the clock would never do on its own.
+  await page.mouse.move(at(0.25), y);
+  await expect.poll(() => fillNow(page), { timeout: 1_000 }).toBeLessThan(30);
+
+  await page.mouse.up();
+  await expect.poll(() => log.calls).toContain("Seek");
+
+  // And it picks the clock back up from where it was dropped, rather than
+  // from wherever the last poll left it (42s, 23%).
+  const after = await sampleFill(page, 400);
+  const values = after.map(pct);
+  expect(values[0]).toBeGreaterThan(20);
+  expect(values[0]).toBeLessThan(30);
+  expect(new Set(after).size).toBeGreaterThan(10);
+  expect(values[values.length - 1]).toBeGreaterThan(values[0]);
+});
+
 test("reduced motion steps once a second instead of gliding", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await installBackend(page, catalogHandlers);
