@@ -504,15 +504,25 @@ func TestMaybeExtendRadioWaitsForTheLowWaterMark(t *testing.T) {
 	// loop into a stream of AddToQueue writes.
 	full := make([]types.Track, radioLowWater)
 	f := newFakeAPI().returns("GetQueue", &types.Queue{Queue: full})
-	p := &radioPlayer{ctxJSON: autoplayContext("", uris(40, "t")...)}
+	// The station has to have plenty left after StartRadio's first batch.
+	// With a station that is already exhausted, an early return and a
+	// top-up that finds nothing to take are indistinguishable from here —
+	// the mutation sentinel caught this test passing for that reason.
+	p := &radioPlayer{ctxJSON: autoplayContext("", uris(120, "t")...)}
 	a, _ := radioApp(t, f, p)
 	if err := a.StartRadio("spotify:artist:r1"); err != nil {
 		t.Fatalf("StartRadio: %v", err)
+	}
+	if a.ActiveRadioSeed() == "" {
+		t.Fatal("no station active; the case under test cannot arise")
 	}
 
 	a.maybeExtendRadio()
 	if n := f.count("AddToQueue"); n != 0 {
 		t.Fatalf("topped up at the low-water mark (%d adds)", n)
+	}
+	if a.ActiveRadioSeed() == "" {
+		t.Fatal("the station was cleared; it still had tracks")
 	}
 }
 
