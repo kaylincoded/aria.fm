@@ -48,16 +48,49 @@ export const SILENT_DB = -80;
 
 /**
  * How long the audio may be silent while the backend claims to be playing
- * before it counts as an incident rather than as a track boundary.
+ * before it counts as an incident.
  *
- * Gapless it is not: a track change drops the ring and librespot fades in,
- * which reads as a few hundred milliseconds of silence, and a buffering stall
- * on a cold track can be a second. Three seconds is comfortably past both and
- * far below the "full playback stop" aria.fm-2ve describes, which does not
- * end. Tuned to catch the bug, not to be maximally sensitive: a threshold
- * that fires on track boundaries would produce an incident list nobody reads.
+ * Three seconds: far below the "full playback stop" aria.fm-2ve describes,
+ * which does not end, and above any dropout that would not be audible as a
+ * fault.
  */
 export const SILENCE_INCIDENT_MS = 3000;
+
+/**
+ * The longest silence that can still be called a track transition rather than
+ * a stop.
+ *
+ * SET FROM A MEASUREMENT, AND THE MEASUREMENT CONTRADICTED THE GUESS. The
+ * first version of this file had no such concept: the incident threshold's
+ * comment asserted that "a track change drops the ring and librespot fades
+ * in, which reads as a few hundred milliseconds of silence". The 62-minute
+ * soak of 2026-09-19 measured all nineteen of its transitions and they are
+ * 0.6 s to 5.0 s of DIGITAL silence, median about 2.1 s. Three of them
+ * therefore tripped a check meant for a thirty-minute stop.
+ *
+ * Ten seconds is twice the longest that run measured.
+ */
+export const TRANSITION_GRACE_MS = 10000;
+
+/**
+ * How close to the END of a silence its terminating event must land.
+ *
+ * WHICH END, AND WHY IT IS THE END. The obvious reading of "a gap at a track
+ * boundary" is that `player:end-of-track` fires when the audio stops. It does
+ * not. Across fifteen consecutive gaps in that soak the event fired at the
+ * moment the silence ENDED — `eot - silenceEnd` was within ±0.4 s every time,
+ * always simultaneous with `player:track-changed`, while its offset from the
+ * silence START ranged over 0.8 s to 4.8 s. The audio stops, and some seconds
+ * later the event and the next track's audio arrive together.
+ *
+ * That is a much better discriminator than a window around the start, and it
+ * is better in the direction that matters. aria.fm-2ve in its own words is a
+ * track ending and the next one never coming, with `EndOfTrack` swallowed —
+ * a silence with NO event at its end. Requiring the event to terminate the
+ * gap excuses exactly the transitions and none of the stops; a window around
+ * the start would have excused a stop for beginning in the wrong place.
+ */
+export const TRANSITION_EVENT_TOLERANCE_MS = 1500;
 
 /**
  * The largest gap in the PCM record that still counts as continuous coverage.
@@ -416,14 +449,26 @@ export function analyze(b) {
 
   // --- C2: the bug. Silence while the backend claims to be playing. -------
   const silent = silentSpans(rms);
-  const silentWhilePlaying = intersectSpans(intersectSpans(silent, playing), cov)
+  const allSilences = intersectSpans(intersectSpans(silent, playing), cov)
     .filter((s) => s.to - s.from >= SILENCE_INCIDENT_MS);
-  add("C2-silent-while-playing", "audio never went silent while the backend claimed to be playing",
+  // A transition is a gap that something ENDED. Both conditions are
+  // load-bearing: the duration bound stops a permanent stop being excused for
+  // where it began, and the terminating event is what a swallowed stop does
+  // not have.
+  const enders = frames
+    .filter((f) => f.event === "player:end-of-track" || f.event === "player:track-changed")
+    .map((f) => f.t).sort((a, b) => a - b);
+  const isTransition = (s) => (s.to - s.from) <= TRANSITION_GRACE_MS &&
+    enders.some((e) => Math.abs(e - s.to) <= TRANSITION_EVENT_TOLERANCE_MS);
+  const transitions = allSilences.filter(isTransition);
+  const silentWhilePlaying = allSilences.filter((s) => !isTransition(s));
+  add("C2-silent-while-playing", "audio never went silent mid-track while the backend claimed to be playing",
     !instrumentsOk ? INCONCLUSIVE : silentWhilePlaying.length === 0 ? PASS : FAIL,
-    silentWhilePlaying.length === 0
+    (silentWhilePlaying.length === 0
       ? `0 spans of >= ${SILENCE_INCIDENT_MS / 1000}s below ${SILENT_DB} dBFS inside a fresh is_playing span`
-      : `${silentWhilePlaying.length} incident(s), longest ${(Math.max(...silentWhilePlaying.map((s) => s.to - s.from)) / 1000).toFixed(1)}s`,
-    { incidents: silentWhilePlaying });
+      : `${silentWhilePlaying.length} incident(s), longest ${(Math.max(...silentWhilePlaying.map((s) => s.to - s.from)) / 1000).toFixed(1)}s`) +
+    `; ${transitions.length} further span(s) of that length sat on a track boundary and are counted as transitions, not stops`,
+    { incidents: silentWhilePlaying, transitions });
 
   // --- C3: the backend's own story. ---------------------------------------
   const stalls = progressStalls(frames).filter((s) => s.from >= body.from && s.to <= body.to);
