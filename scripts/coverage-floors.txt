@@ -52,3 +52,7 @@ aria.fm/internal/whatsnew	95.8
 # now mostly covered — the floor's job here is to stop a regression, not to
 # track the last decimal.
 aria.fm/internal/wshub	85
+# The C-2 rig's decision logic (aria.fm-tdrn). Local reads 98.9; floored at 95
+# for the container's statement counting, per the rule at the top. The two
+# uncovered statements are the sort helpers' empty branches.
+aria.fm/internal/signinproof	95
