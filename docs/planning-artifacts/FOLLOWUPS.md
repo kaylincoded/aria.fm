@@ -29,8 +29,15 @@ work item producing their proof. `obl4`'s own description said so on
 rather than a line in a coverage matrix.
 
 `aria.fm-q2w8` is the half of w2 that silently fell out of scope: the seams
-landed and are real, the decomposition was never scoped, and `app/app.go` is
-larger today (3789) than when the audit named it (3602).
+landed and are real, the decomposition was never scoped, and `app/app.go` was
+larger on 2026-09-18 (3789) than when the audit named it (3602).
+
+> **Closed 2026-09-19**, not waived. `app/app.go` 3789 -> 1364 against the
+> plan's 2,600, `aria.fm/app` 27.7% -> 45.3% (46.4% in the CI container)
+> against its 35%, floor 23 -> 45 in the same commit as the tests. The record
+> is [`docs/verification/aria.fm-q2w8.md`](../verification/aria.fm-q2w8.md),
+> and its section 5 is the part worth reading: the line target was satisfiable
+> with `sed`, and the coverage is not evenly earned.
 
 ## The live lock still applies
 
