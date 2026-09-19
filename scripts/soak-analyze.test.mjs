@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import {
   analyze, audioCoverage, backendPlayingSpans, intersectSpans, mergeSpans,
   progressStalls, silentSpans, spanMs, subtractSpans, uiMismatches, unrequestedHalts,
-  SILENT_DB, STATUSES,
+  SILENT_DB, STATUSES, TRANSITION_GRACE_MS,
 } from "./soak-analyze.mjs";
 
 const T0 = 1789800000000;
@@ -164,6 +164,67 @@ test("red C2: a three-second dropout counts; a half-second track gap does not", 
   real.rms = real.rms.map((r) => (r.t >= gapAt && r.t < gapAt + 4000 ? { ...r, db: -Infinity } : r));
   assert.equal(statusOf(analyze(real), "C2-silent-while-playing"), STATUSES.FAIL,
     "four seconds of digital silence mid-track is");
+});
+
+// ---------------------------------------------------------------------------
+// The track-transition split, added AFTER the 62-minute soak of 2026-09-19
+// measured what a transition on this app actually costs: 0.6s to 5.0s of
+// digital silence across nineteen of them, against a threshold whose comment
+// had asserted "a few hundred milliseconds". Three transitions therefore
+// tripped a check meant for a thirty-minute stop.
+//
+// A change made after seeing which way it moves a verdict deserves more
+// suspicion than usual, so the tests below spend most of their effort on the
+// case where the change could do damage: a stop that BEGINS at a track
+// boundary and never ends is the canonical shape of aria.fm-2ve ("the track
+// ended and the next one never came"), and it must still fail.
+// ---------------------------------------------------------------------------
+
+test("transition split: a five-second gap ENDED by player:end-of-track is a transition, not a stop", () => {
+  const b = goodRun();
+  const eot = T0 + 11 * TRACK_MS; // a boundary the fixture already emits
+  // The event lands at the END of the gap, which is where the real thing
+  // lands: measured within +/-0.4s of the silence ending, fifteen times.
+  b.rms = b.rms.map((r) => (r.t > eot - 5000 && r.t <= eot ? { ...r, db: -Infinity } : r));
+  const r = analyze(b);
+  assert.equal(statusOf(r, "C2-silent-while-playing"), STATUSES.PASS);
+  const c = r.checks.find((x) => x.id === "C2-silent-while-playing");
+  assert.equal(c.transitions.length, 1);
+  assert.equal(c.incidents.length, 0);
+  assert.match(c.detail, /sat on a track boundary/);
+});
+
+test("transition split: an identical gap with NOTHING at its end still fails", () => {
+  // The control for the test above. If this passed too, the split would have
+  // turned C2 off rather than made it more specific.
+  const b = goodRun();
+  const mid = T0 + 11 * TRACK_MS + 60000; // a minute into the next track
+  b.rms = b.rms.map((r) => (r.t >= mid && r.t < mid + 5000 ? { ...r, db: -Infinity } : r));
+  const r = analyze(b);
+  assert.equal(statusOf(r, "C2-silent-while-playing"), STATUSES.FAIL);
+  assert.equal(r.checks.find((x) => x.id === "C2-silent-while-playing").transitions.length, 0);
+});
+
+test("transition split: a stop that begins at a track boundary and never ends is NOT excused", () => {
+  // aria.fm-2ve in its own words: the track ended and the next one never
+  // came. Nothing terminates this gap, and it outlasts the grace twice over.
+  const b = goodRun();
+  const eot = T0 + 11 * TRACK_MS;
+  b.rms = b.rms.map((r) => (r.t >= eot - 300 ? { ...r, db: -Infinity } : r));
+  const r = analyze(b);
+  assert.equal(statusOf(r, "C2-silent-while-playing"), STATUSES.FAIL);
+  assert.equal(r.checks.find((x) => x.id === "C2-silent-while-playing").transitions.length, 0,
+    "a gap longer than the grace is never a transition, wherever it started");
+  assert.equal(statusOf(r, "C6-recovery"), STATUSES.FAIL);
+  assert.equal(statusOf(r, "C5-end-state"), STATUSES.FAIL);
+});
+
+test("transition split: the grace bound is a duration, not just a position", () => {
+  const b = goodRun();
+  const eot = T0 + 11 * TRACK_MS;
+  const justOver = TRANSITION_GRACE_MS + 1000;
+  b.rms = b.rms.map((r) => (r.t > eot - justOver && r.t <= eot ? { ...r, db: -Infinity } : r));
+  assert.equal(statusOf(analyze(b), "C2-silent-while-playing"), STATUSES.FAIL);
 });
 
 test("red C3: a frozen progress counter with is_playing true is a stall", () => {
