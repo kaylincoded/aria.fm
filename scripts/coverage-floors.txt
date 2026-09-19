@@ -21,6 +21,64 @@
 # holding the product — app, wshub, librespot, audio — are near-zero. The
 # floors stop that getting worse; raising them is the work.
 #
+# ---------------------------------------------------------------------------
+# 2026-09-19 (aria.fm-6ty4) — floors get HEADROOM, not just a minimum.
+#
+# The rule above ("the min of what two toolchains measure") was applied
+# literally, so seven floors sat AT their measurement with nothing to spare:
+# eq, mpris, radio, settings and whatsnew were exactly equal to the container
+# number, signinproof was 0.3 above it, and librespot was 0.1 BELOW the
+# desktop number and had been red on every developer machine since c2c56e0.
+# EPSILON is 0.05, which is smaller than one statement in any of these
+# packages, so any of them would go red on a refactor that moved a single
+# line. One of them already had; the rest were queued up behind it.
+#
+# So a floor is now the min of both toolchains rounded DOWN to a whole
+# percent, and down one more when that leaves under half a point. That is
+# roughly 0.6-1.3 points of slack per package — a judgement call, not a
+# derivation, sized to the largest cross-toolchain spread this file has
+# recorded (imgproxy, 1.7) and to the run-to-run jitter measured below.
+# Per-package and visible in the diff, for the reason the header already
+# gives for preferring a min over a wider EPSILON.
+#
+# Measured on d22ce47, both toolchains, after the librespot test fix:
+#
+#   package        desktop go1.27.1   container go1.26.8   floor
+#   app                 48.2               49.0             45   (untouched)
+#   cmd/aria-server     36.3               37.7             23.6
+#   audio               36.7               30.2              4.9
+#   audio/eq            94.6               94.0             93
+#   auth                59.8-60.1          59.2             49.4
+#   imgproxy            88.7               87.0             83.7
+#   librespot           12.8               13.9             12
+#   localorigin        100.0              100.0            100
+#   mpris               14.9               13.6             13
+#   radio               91.8               91.8             91
+#   settings            78.5               77.8             77
+#   signinproof         98.1               95.3             94
+#   store               72.5               72.0             34.9
+#   updater             65.6               65.7             38
+#   webapi              37.2               37.6             34.3
+#   whatsnew            96.7               95.8             95
+#   wshub               89.1-92.7          91.8             85
+#
+# Two things in that table are not toolchain spread and should not be read
+# as such:
+#
+#   - auth moves 59.8<->60.1 and wshub 89.1<->92.7 BETWEEN RUNS on one
+#     machine, same commit, same toolchain. wshub only dips under full-suite
+#     load; in isolation it is 92.7 six times out of six. Coverage here is
+#     timing-dependent, so a floor set to a single observation is set to a
+#     sample, not to a fact.
+#   - audio reads 6.5 points apart across the two toolchains, the widest gap
+#     in this file and well beyond the ~1 point the others show. Unexplained.
+#     Its floor is 4.9, so nothing depends on the answer today; anyone
+#     raising that floor should find out why first.
+#
+# localorigin stays at 100 with no headroom on purpose: at 100% there is no
+# jitter to absorb, and any drop at all is a real uncovered statement.
+# ---------------------------------------------------------------------------
+#
 # package<TAB>floor%
 # Raised with the authenticator seam, the freeze/blank tests and the
 # reconnect-lifecycle tests and the poll decision (aria.fm-hxwi,
@@ -41,23 +99,23 @@
 aria.fm/app	45
 aria.fm/cmd/aria-server	23.6
 aria.fm/internal/audio	4.9
-aria.fm/internal/audio/eq	94
+aria.fm/internal/audio/eq	93
 aria.fm/internal/auth	49.4
 aria.fm/internal/imgproxy	83.7
-aria.fm/internal/librespot	9.8
+aria.fm/internal/librespot	12
 aria.fm/internal/localorigin	100
 # First tests this package has ever had (aria.fm-6dr5). Local reads 14.9,
 # the container 13.6 — the floor is the min, per the rule at the top. The
 # pre-push hook caught this before it reached a pipeline, which is the
 # third time the two toolchains have disagreed on statement counts.
-aria.fm/internal/mpris	13.6
-aria.fm/internal/radio	91.8
-aria.fm/internal/settings	77.8
+aria.fm/internal/mpris	13
+aria.fm/internal/radio	91
+aria.fm/internal/settings	77
 aria.fm/internal/store	34.9
 # 30.4 -> 38 with the manifest consumer (aria.fm-x6ja).
 aria.fm/internal/updater	38
 aria.fm/internal/webapi	34.3
-aria.fm/internal/whatsnew	95.8
+aria.fm/internal/whatsnew	95
 # 7.3 -> 85 with the fan-out tests (aria.fm-37w3). Local reads 92.7; floored
 # well under it because the container counts differently and this package is
 # now mostly covered — the floor's job here is to stop a regression, not to
@@ -66,4 +124,4 @@ aria.fm/internal/wshub	85
 # The C-2 rig's decision logic (aria.fm-tdrn). Local reads 98.9; floored at 95
 # for the container's statement counting, per the rule at the top. The two
 # uncovered statements are the sort helpers' empty branches.
-aria.fm/internal/signinproof	95
+aria.fm/internal/signinproof	94
