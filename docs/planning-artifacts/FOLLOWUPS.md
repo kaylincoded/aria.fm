@@ -32,6 +32,16 @@ rather than a line in a coverage matrix.
 landed and are real, the decomposition was never scoped, and `app/app.go` is
 larger today (3789) than when the audit named it (3602).
 
+**`e45f` closed on 2026-09-19.** C-1 is covered:
+`docs/verification/aria.fm-e45f.md`, a recording plus the frame log plus an
+independent capture of the PCM the app emitted, all over the same window. The
+rig is `scripts/transport-proof-run.sh`. It cost four lock windows of about two
+minutes each, two of which were spent finding out that the first run's audio
+channel was recording a microphone and its seek never moved. Checking C-1 back
+against the three bare closes the backfill triage routed through it also cost
+one of them its bucket — `aria.fm-2ve` is not covered and now has its own
+ticket, `aria.fm-0fdd`.
+
 ## The live lock still applies
 
 `e45f`, `tdrn` and `o8dt`'s verification each need the single app instance —

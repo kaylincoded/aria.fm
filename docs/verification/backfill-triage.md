@@ -26,7 +26,7 @@ are open work with a gate and an acceptance criterion.
 |---|---|---|
 | **waived-by-age** | 45 | the session is gone, the code has moved, reconstructing proof costs more than it returns |
 | **provable-now** | 35 | a test could still be written today against code that still exists |
-| **contract-covered** | 13 | C-1..C-6 proves it as a side effect; no separate test needed |
+| **contract-covered** | 13 → **12** | C-1..C-6 proves it as a side effect; no separate test needed. One of the 13 (`aria.fm-2ve`) fell out when C-1's artifact was actually produced — see the correction below |
 
 **waived-by-age is the largest, which is the honest outcome.** The plan said in
 advance that it would be, and that a triage claiming all 97 were retro-provable
@@ -39,6 +39,25 @@ exist.
 the code is still there and a test would be normal work, so if one of these
 regresses, writing the test then is cheap. Routing them into the contracts is
 separate work and is not claimed here.
+
+## Correction, 2026-09-19: one contract-covered line did not survive its contract
+
+This document was written before C-1 had a proof artifact. Three of the 13
+contract-covered lines (`aria.fm-5bc`, `-q6b`, `-2ve`) leaned on C-1, and
+`aria.fm-rop9.md` said so plainly in its own limits section: "Those three are
+as unproven as C-1 is."
+
+C-1 now has one — `aria.fm-e45f`, `docs/verification/aria.fm-e45f.md` — and it
+was checked against all three rather than assumed to discharge them. Two hold.
+**`aria.fm-2ve` does not**, and its row has been changed rather than left to be
+discovered again: a contract proof of C-1's shape runs for two minutes and the
+bug it was routed to is a stop after thirty. The gap is `aria.fm-0fdd`.
+
+This is the failure mode the triage's own "Method, and its limits" section
+warned about, arriving on schedule: a bucket is a judgement, and one of these
+judgements was made about a proof that did not exist yet. It cost one row of
+thirteen. The check that caught it was running the contract and then reading
+the lines back, which is the only thing that could have.
 
 ## Method, and its limits
 
@@ -73,7 +92,7 @@ an audit — each one now says what it is and why.
 | aria.fm-y9t.2 | provable-now | NowPlayingBar.tsx is live and frontend/e2e/transport.spec.ts is already its home — scrub, prev/next, shuffle/repeat toggles are normal additions there |
 | aria.fm-y9t.3 | provable-now | TrackRow.tsx is still the single shared row across Library/Search/Queue; click-to-play and add-to-queue assert cleanly over the e2e fixture catalog |
 | aria.fm-y9t.4 | provable-now | LibraryPage.tsx still renders saved tracks and plays on click; the infinite-scroll half was deliberately superseded by aria.fm-ug8, so the test targets list-render + play, not the dead paging sentinel |
-| aria.fm-5bc | contract-covered | C-1 — a real playback session driven through Aria's own StartWithToken/Spirc pipeline (internal/librespot/session.go) is precisely what C-1 puts on the rig; controller mode is the thing C-1 exercises, not an adjacent concern |
+| aria.fm-5bc | contract-covered *(all but one clause)* | C-1 — a real playback session driven through Aria's own StartWithToken/Spirc pipeline (internal/librespot/session.go) is precisely what C-1 puts on the rig; controller mode is the thing C-1 exercises, not an adjacent concern. **Discharged by `aria.fm-e45f`**, which additionally captured the PCM off Aria's own audio stream — the hard reading of "no other device involved". Its second acceptance sentence, that a phone's Connect picker can transfer playback TO Aria, is not covered: that needs a second device |
 | aria.fm-y9t.5 | provable-now | SearchPage.tsx and its kind tabs survive intact; the e2e fixture catalog already carries search-shaped data to assert tabs and result rendering against |
 | aria.fm-y9t.6 | waived-by-age | acceptance was "a normal user could browse for an hour without a dead-end", which was never falsifiable, and the polish surface it named has been re-designed wholesale since |
 | aria.fm-m9v.6 | waived-by-age | milestone rollup over M1.A-E; nothing is provable at this altitude that its children do not carry, so a separate proof would be theatre |
@@ -108,7 +127,7 @@ an audit — each one now says what it is and why.
 | aria.fm-q3a | waived-by-age | BackBar is plain bg-background today, yet the reblur-per-frame and NVIDIA-artifact premise died with the WebKitGTK webview; asserting a CSS class is not proof of the fix |
 | aria.fm-uxx | waived-by-age | main.go and the Wails RGBA window it edited were deleted outright — the code the proof would cover is gone |
 | aria.fm-f41 | waived-by-age | descriptionless umbrella for the Wails-to-Electron move; the migration is self-evident from the tree and there is no single behavior to test |
-| aria.fm-q6b | contract-covered | C-1 — the Emitter/wshub/aria-server seam is what playback transport runs over, so a real-session transport proof exercises /api and /ws as a side effect |
+| aria.fm-q6b | contract-covered | C-1 — the Emitter/wshub/aria-server seam is what playback transport runs over, so a real-session transport proof exercises /api and /ws as a side effect. **Discharged by `aria.fm-e45f`**: 158 frames across 8 event types reached a browser over /ws while every command went out over /api |
 | aria.fm-ey8 | provable-now | SearchPage still exists and "click Search tab, expect the input focused" is a two-line assertion in the existing Playwright harness |
 | aria.fm-mr8 | waived-by-age | ShaderBackdrop shipped, but a breathing palette gradient is a visual/GPU judgement made in the old webview; reconstructing that proof costs more than it returns |
 | aria.fm-b39 | waived-by-age | dependency bump long since superseded by later electron-builder work; the advisory state it cleared no longer describes the tree |
@@ -123,7 +142,7 @@ an audit — each one now says what it is and why.
 | aria.fm-56x | waived-by-age | the deliverable is a static site in a separate repo entirely — outside anything this tracker's contracts can prove |
 | aria.fm-kzr | provable-now | the PKGBUILD, rpm spec and flatpak manifest all still install aria.png from the staged tarball, so a packaging conformance check (like updater's asset_conformance_test.go) is normal work |
 | aria.fm-chd | contract-covered | C-4 — a Windows N-1 to N self-update run is exactly what proves the NSIS asset resolves, applies, and that About stops claiming package-manager management |
-| aria.fm-2ve | contract-covered | C-1 — a swallowed PlayerEvent that silently stops playback after ~30min is the failure a real-session transport proof exists to catch; the Rust side now lives in the split-out ffi repo anyway |
+| aria.fm-2ve | ~~contract-covered~~ **NOT COVERED** | C-1 has its proof artifact now (`aria.fm-e45f`) and it does not reach this. The original line read "a swallowed PlayerEvent that silently stops playback after ~30min is the failure a real-session transport proof exists to catch" — but that proof is a two-minute transport sequence, and this bug's defining property is a stop after about thirty. The run saw `EndOfTrack` fire once on a natural track end; `Stopped` and `Unavailable` never appeared. Needs a soak, tracked as `aria.fm-0fdd` |
 | aria.fm-xrj | waived-by-age | descriptionless batch of direct Go dependency bumps; the versions have since moved again and nothing behavioral was claimed |
 | aria.fm-4p9 | waived-by-age | typescript ^7 with plain tsc is the current frontend toolchain; a typechecker migration is proven by CI running, not by a backfilled test |
 | aria.fm-1ip | contract-covered | C-6 (discharged) — the Origin allowlist on /api and /ws is the local surface C-6 proves rejects what it should; TestOriginGuard and wshub's cross-origin test already sit under it |
