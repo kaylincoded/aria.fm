@@ -140,6 +140,14 @@ type alsaBackend struct {
 	// device could not honour) and must be re-prepared before the next write.
 	needPrepare bool
 
+	// epoch counts resets. The reader snapshots it before pulling from src and
+	// carries that snapshot down to writeAll; a mismatch means a reset landed
+	// while those bytes were in hand, so by backend.go's reset contract they
+	// are stale and must not reach the device. Bumped under devMu, and read
+	// under devMu in writeAll, so the bump is ordered with the drop it
+	// accompanies.
+	epoch atomic.Uint64
+
 	started atomic.Bool
 	gain    atomic.Uint64 // math.Float64bits
 	failure atomic.Pointer[error]
@@ -175,28 +183,63 @@ func (b *alsaBackend) start() {
 
 // run is the single consumer of src. It is the only goroutine that reads from
 // src, so no locking is needed around the read itself.
+//
+// It takes one Read per iteration rather than io.ReadFull. ReadFull parks
+// holding whatever partial chunk it has already taken from the pipe, and
+// producers do not hand over exact multiples of alsaChunkBytes — so on pause,
+// when librespot stops feeding, the goroutine sat on up to a chunk of pre-pause
+// PCM that reset() could not see and that was written verbatim ahead of the
+// next track's first bytes (aria.fm-27lt). A plain Read blocks with nothing in
+// hand, which is the state reset() needs it to be in.
 func (b *alsaBackend) run() {
+	const frameBytes = ChannelCount * 2
 	buf := make([]byte, alsaChunkBytes)
+	// Tail of a frame split across two reads. A Read returns whatever the
+	// producer offered, which need not land on a frame boundary; carrying the
+	// remainder keeps channel interleaving intact instead of dropping it.
+	// carryGen is the reset generation those bytes were read under.
+	var carry [frameBytes - 1]byte
+	carried := 0
+	carryGen := uint64(0)
+
 	for {
 		if !b.waitRunnable() {
 			return
 		}
 
-		n, err := io.ReadFull(b.src, buf)
+		// The carry is the only thing held across a read, so it is the only
+		// thing a reset can strand. Drop it rather than glue pre-reset bytes
+		// onto the front of what comes next.
+		if carried > 0 && b.epoch.Load() != carryGen {
+			carried = 0
+		}
+		n := copy(buf, carry[:carried])
+		carried = 0
+
+		read, err := b.src.Read(buf[n:])
+		n += read
+
+		// Snapshot after the read, not before: a reset that lands while this
+		// goroutine is parked in Read must not condemn the bytes the read then
+		// returns, which are the next track's, not the last one's. What the
+		// snapshot protects is the window from here to the end of writeAll,
+		// where the bytes are in hand and reset cannot see them.
+		gen := b.epoch.Load()
+
 		if n > 0 {
-			// Trim to whole frames; a partial frame at EOF would desync
-			// channel interleaving for everything after it.
-			frameBytes := ChannelCount * 2
-			n -= n % frameBytes
+			if tail := n % frameBytes; tail != 0 {
+				carried = copy(carry[:], buf[n-tail:n])
+				carryGen = gen
+				n -= tail
+			}
 			applyGain(buf[:n], math.Float64frombits(b.gain.Load()))
-			if werr := b.writeAll(buf[:n]); werr != nil {
+			if werr := b.writeAll(buf[:n], gen); werr != nil {
 				b.fail(werr)
 				return
 			}
 		}
 		if err != nil {
-			// ErrUnexpectedEOF just means a short final chunk, already written.
-			if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+			if !errors.Is(err, io.EOF) {
 				b.fail(err)
 			}
 			return
@@ -215,12 +258,20 @@ func (b *alsaBackend) waitRunnable() bool {
 }
 
 // writeAll pushes buf to the device, recovering from underruns and honouring
-// short writes.
-func (b *alsaBackend) writeAll(buf []byte) error {
+// short writes. gen is the reset generation buf was read under; a reset that
+// lands mid-buffer makes the remainder stale and it is dropped.
+func (b *alsaBackend) writeAll(buf []byte, gen uint64) error {
 	frameBytes := ChannelCount * 2
 	for len(buf) >= frameBytes {
 		b.devMu.Lock()
 		if b.stoppedLocked() {
+			b.devMu.Unlock()
+			return nil
+		}
+		if b.epoch.Load() != gen {
+			// reset() dropped the device queue since these bytes were read.
+			// Re-preparing and writing the rest of them would put back exactly
+			// what the reset was called to throw away.
 			b.devMu.Unlock()
 			return nil
 		}
@@ -323,13 +374,25 @@ func (b *alsaBackend) resume() {
 	b.cond.Broadcast()
 }
 
-// reset discards whatever the device still holds. The stream is left needing a
+// reset discards whatever the device still holds, and whatever the reader has
+// already pulled from src but not yet handed over. The stream is left needing a
 // prepare, which the writer performs before its next chunk.
 func (b *alsaBackend) reset() {
 	b.devMu.Lock()
 	defer b.devMu.Unlock()
+	b.resetLocked()
+}
+
+// resetLocked is reset's body with devMu already held — the state reset reaches
+// the moment an in-flight writei returns.
+func (b *alsaBackend) resetLocked() {
 	alsa.drop(b.pcm)
 	b.needPrepare = true
+	// The bump is what makes in-flight source bytes stale; see the epoch field.
+	// Note that the drop fallbacks in pause/resume deliberately do NOT bump:
+	// they lose the device queue, but the bytes the reader holds are still the
+	// correct next audio, not a replay.
+	b.epoch.Add(1)
 }
 
 func (b *alsaBackend) setVolume(gain float64) {

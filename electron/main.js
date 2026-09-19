@@ -59,6 +59,7 @@ const {
 } = require('./sidecar-reclaim');
 const { openSidecarLog } = require('./sidecar-log');
 const { decideRespawn, isFreshEpisode, rendererNeedsReload } = require('./sidecar-supervisor');
+const { resolveServerBin } = require('./server-bin');
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -72,15 +73,18 @@ const HEALTH_URL = `${SERVER_ORIGIN}/health`;
 // Platform-correct sidecar filename (Windows needs the .exe suffix).
 const SERVER_BIN_NAME = process.platform === 'win32' ? 'aria-server.exe' : 'aria-server';
 
-// Resolve the sidecar binary:
-//   ARIA_SERVER_BIN   — explicit override (dev / alternate builds), wins.
-//   packaged          — shipped as an extraResource next to the app, so it
-//                       lives under process.resourcesPath.
-//   dev (unpackaged)  — ../build/bin/<name> relative to this file.
-const DEFAULT_SERVER_BIN = path.resolve(__dirname, '..', 'build', 'bin', SERVER_BIN_NAME);
-const SERVER_BIN =
-  process.env.ARIA_SERVER_BIN ||
-  (app.isPackaged ? path.join(process.resourcesPath, SERVER_BIN_NAME) : DEFAULT_SERVER_BIN);
+// Resolve the sidecar binary. The rules, and why app.isPackaged cannot decide
+// this alone, live in server-bin.js — distro Electron launchers force
+// isPackaged true, which sent `npm start` looking under resourcesPath for a
+// binary sitting in the source tree (aria.fm-67cq).
+const SERVER_BIN = resolveServerBin({
+  env: process.env,
+  isPackaged: app.isPackaged,
+  defaultApp: process.defaultApp,
+  resourcesPath: process.resourcesPath,
+  appDir: __dirname,
+  binName: SERVER_BIN_NAME,
+});
 
 // Health poll tuning.
 const HEALTH_TIMEOUT_MS = 15_000;

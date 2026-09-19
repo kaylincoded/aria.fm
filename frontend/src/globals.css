@@ -278,26 +278,62 @@ body[data-keyboard-nav] *:focus-visible {
 .slider.slider-edge {
   height: 14px;
 }
-/* The track box is the full 14px grab band, but the PAINT is a 2px line
-   pinned to its top (background-size + position, not a 2px track) — a 2px
-   track would be centred in the box and draw a second line 6px below the
-   footer's own border. Unfilled uses --color-border because this line IS
-   the bar's top border below md; the footer's border-t is transparent
-   there so there's exactly one line, flush to the edge. */
+/* The seek line is NOT painted by this track (aria.fm-yvdb). It used to be, as
+   a linear-gradient with both stops at --fill — and a gradient hard stop
+   cannot land between two pixels. Measured: step --fill across one pixel in
+   tenths and Chromium renders two images, not six. At this bar's width and a
+   three-minute track that is one whole-pixel jump about eight times a second,
+   which is the tick that survived replacing the 250ms interval: the VALUE was
+   moving every frame, the PAINT was not.
+
+   A composited transform is the only fill that moves sub-pixel (scaleX
+   re-rasters and snaps; so does a layout width). So the line moved out to
+   .seek-fill below, and the input keeps what it is actually for: the 14px grab
+   band and the thumb. The track paints nothing at all. */
 .slider.slider-edge::-webkit-slider-runnable-track {
   height: 14px;
   border-radius: 0;
-  background:
-    linear-gradient(
-        to right,
-        var(--color-primary) var(--fill, 0%),
-        var(--color-border) var(--fill, 0%)
-      )
-      no-repeat top left / 100% 2px;
+  background: transparent;
 }
-.slider.slider-edge:hover::-webkit-slider-runnable-track,
-.slider.slider-edge:active::-webkit-slider-runnable-track {
-  background-size: 100% 3px;
+
+/* The seek line itself: an unfilled rule with the filled part sliding across
+   it. --color-border for the unfilled portion because this line IS the bar's
+   top border below md — the footer's own border-t is transparent there, so
+   there is exactly one line, flush to the edge. 2px, thickening to 3px while
+   the control is under the pointer, same as it always did. */
+.seek-fill {
+  height: 2px;
+  /* Belt and braces today: the container spans the whole footer, so what the
+     fill's translation pushes out goes off the left edge of the window and
+     renders identically without this (measured — the mutation sentinel would
+     call it an EQUIVALENT mutation, not a coverage hole). It stops being
+     equivalent the moment this container is ever inset from the window edge. */
+  overflow: hidden;
+  background: var(--color-border);
+  pointer-events: none;
+}
+.seek-fill > i {
+  position: absolute;
+  inset: 0;
+  background: var(--color-primary);
+  /* NowPlayingBar's glide writes this every frame. Promoted so that write is a
+     compositor commit rather than a repaint of the footer's top edge, and so
+     the leading edge is filtered instead of snapped — the whole point. */
+  transform: translateX(-100%);
+  will-change: transform;
+}
+/* Hover/active/focus live on the input, which is the sibling immediately
+   before. Keyboard focus shows the same way hover does — see the outline
+   rules below for why it is not a ring. */
+.slider.slider-edge:hover + .seek-fill,
+.slider.slider-edge:active + .seek-fill,
+.slider.slider-edge:focus-visible + .seek-fill {
+  height: 3px;
+}
+/* Parked (aria.fm-ry1t): :disabled dims the input, and the line is no longer
+   part of the input, so it has to be dimmed with it. */
+.slider.slider-edge:disabled + .seek-fill {
+  opacity: 0.4;
 }
 /* No dot at rest — a bead riding a hairline reads as debris. The thumb keeps
    its box (dragging needs one) and only takes on colour when grabbed or
@@ -314,7 +350,8 @@ body[data-keyboard-nav] *:focus-visible {
   box-shadow: none;
 }
 .slider.slider-edge:hover::-webkit-slider-thumb,
-.slider.slider-edge:active::-webkit-slider-thumb {
+.slider.slider-edge:active::-webkit-slider-thumb,
+.slider.slider-edge:focus-visible::-webkit-slider-thumb {
   /* Line thickens to 3px on hover, so the centre moves down half a pixel. */
   margin-top: -3.5px;
   background: var(--color-foreground);
@@ -344,6 +381,19 @@ body[data-keyboard-nav] *:focus-visible {
   outline: 2px solid var(--color-ring);
   outline-offset: 2px;
   border-radius: 9999px;
+}
+/* ...but never the seek bar. It spans the whole window, so that ring is a
+   rounded rectangle drawn around the entire footer, and it was turning up
+   after a mouse seek because the click left the input holding focus. The
+   focus itself is fixed where it starts (NowPlayingBar blurs on pointerup);
+   this makes sure the ring cannot come back by any other route.
+   
+   Keyboard focus is still shown, because the bar is still tabbable and an
+   invisible focus is worse than an ugly one: it borrows the hover treatment
+   above — the line thickens and the thumb appears — rather than inventing a
+   second vocabulary for the same idea. */
+.slider.slider-edge:focus-visible {
+  outline: none;
 }
 
 /* EQ faders (.eq-fader) — vertical variant of .slider for the 10-band

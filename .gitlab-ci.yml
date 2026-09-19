@@ -64,6 +64,11 @@ check:
     # The close-discipline gate's own fixture table. A gate nobody tests is
     # the thing it exists to prevent.
     - scripts/proof-gate.test.sh
+    # What the pre-push gate looks at. It answered "nothing" for every FIRST
+    # push of a branch, so the gate skipped the container exactly when it
+    # mattered and reported a fast pass (aria.fm-72ck). Runs here too because
+    # the hook is local-only and a machine without it has no other check.
+    - scripts/pushed-files.test.sh
     # The outage harness's staleness rules (aria.fm-o8dt). Pure functions, no
     # network and no browser — the harness they belong to needs a live server
     # and root, but the logic that made it lie does not.
