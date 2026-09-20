@@ -91,17 +91,34 @@ func (c *CredentialStore) Load() (string, error) {
 
 // Save replaces the stored blob. Validates first: the only thing worth
 // keeping is something the FFI will accept.
-func (c *CredentialStore) Save(blob string) error {
+//
+// Reports whether it actually wrote. The caller logs the difference, because
+// "stored your credentials" on a launch that stored nothing is a log line
+// that lies about what the process did.
+//
+// Idempotent. The FFI emits CREDENTIALS_STORED after EVERY successful login,
+// so without this the same bytes would be written to the keyring on every
+// launch (aria.fm-togj). A read is the cheaper of the two operations and the
+// one least likely to prompt, duplicate an item, or wake a locked keyring —
+// this project has already been bitten by a keyring backend that duplicated
+// on write rather than replacing.
+func (c *CredentialStore) Save(blob string) (changed bool, err error) {
 	if err := ValidateCredentialBlob(blob); err != nil {
-		return err
+		return false, err
+	}
+	// Only an exact match is skipped. Anything else — a different account, a
+	// credential Spotify rotated, an unreadable entry — is overwritten,
+	// because the blob in hand is the one that just logged in.
+	if existing, err := c.get(keyringService, c.user); err == nil && existing == blob {
+		return false, nil
 	}
 	if err := c.set(keyringService, c.user, blob); err != nil {
 		if keyringUnavailable(err) {
-			return fmt.Errorf("%w: %w", ErrKeyringUnavailable, err)
+			return false, fmt.Errorf("%w: %w", ErrKeyringUnavailable, err)
 		}
-		return err
+		return false, err
 	}
-	return nil
+	return true, nil
 }
 
 // Clear removes the stored blob. Absent is success — the caller wanted it

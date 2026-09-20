@@ -25,7 +25,8 @@ import (
 // consumer-side like player and authenticator so tests can substitute one.
 type credentialStore interface {
 	Load() (string, error)
-	Save(blob string) error
+	// Save reports whether it wrote, so the log can say which happened.
+	Save(blob string) (changed bool, err error)
 	Clear() error
 }
 
@@ -81,10 +82,17 @@ func (a *App) rememberSessionCredentials(payload string) {
 		log.Printf("aria: librespot credential event carried nothing replayable (%v)", err)
 		return
 	}
-	if err := a.sessionCreds.Save(payload); err != nil {
+	changed, err := a.sessionCreds.Save(payload)
+	if err != nil {
 		// Non-fatal by design: without persistence the next launch asks for
 		// the consent, which is exactly what every launch did before.
 		log.Printf("aria: could not store librespot credentials: %v — next launch will ask for consent again", err)
+		return
+	}
+	if !changed {
+		// The ordinary case from the second launch on: the AP handed back
+		// what the keyring already holds (aria.fm-togj).
+		log.Println("aria: reusable librespot credentials unchanged — keyring left alone")
 		return
 	}
 	log.Println("aria: stored reusable librespot credentials — later launches skip the second consent")

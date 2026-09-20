@@ -89,7 +89,7 @@ func TestValidationErrorDoesNotQuoteTheCredential(t *testing.T) {
 func TestSaveRejectsANonCredentialBeforeTouchingTheKeyring(t *testing.T) {
 	c, kr := stubbedCredentialStore()
 
-	if err := c.Save(`{}`); !errors.Is(err, ErrNotACredential) {
+	if _, err := c.Save(`{}`); !errors.Is(err, ErrNotACredential) {
 		t.Errorf("Save({}) = %v, want ErrNotACredential", err)
 	}
 	if kr.sets != 0 {
@@ -103,7 +103,7 @@ func TestSaveLoadClearRoundTrip(t *testing.T) {
 	c, kr := stubbedCredentialStore()
 	const blob = `{"username":"someone","auth_type":1,"auth_data":"QWdEZHEwVFZh"}`
 
-	if err := c.Save(blob); err != nil {
+	if _, err := c.Save(blob); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	got, err := c.Load()
@@ -121,6 +121,59 @@ func TestSaveLoadClearRoundTrip(t *testing.T) {
 	}
 	if kr.dels != 1 {
 		t.Errorf("Clear hit the keyring %d time(s), want 1", kr.dels)
+	}
+}
+
+// CREDENTIALS_STORED fires on every login, so the same bytes arrive at Save
+// on every launch. Writing them each time is a secret write and a D-Bus round
+// trip bought for nothing (aria.fm-togj).
+func TestSaveSkipsAnIdenticalBlob(t *testing.T) {
+	c, kr := stubbedCredentialStore()
+	const blob = `{"username":"someone","auth_type":1,"auth_data":"QWdEZHEwVFZh"}`
+
+	changedAt := []bool{}
+	for i := 0; i < 3; i++ {
+		changed, err := c.Save(blob)
+		if err != nil {
+			t.Fatalf("Save #%d: %v", i+1, err)
+		}
+		changedAt = append(changedAt, changed)
+	}
+
+	// The report has to match what happened, or the log line it drives is a
+	// claim nobody checked.
+	if want := []bool{true, false, false}; !equalBools(changedAt, want) {
+		t.Errorf("Save reported changed=%v, want %v", changedAt, want)
+	}
+
+	if kr.sets != 1 {
+		t.Errorf("wrote the same credential %d time(s), want 1", kr.sets)
+	}
+}
+
+// A CHANGED blob must still be written — a rotated credential or a different
+// account is exactly what the store exists to follow.
+func TestSaveWritesAChangedBlob(t *testing.T) {
+	c, kr := stubbedCredentialStore()
+	first := `{"username":"someone","auth_type":1,"auth_data":"QWdEZHEwVFZh"}`
+	second := `{"username":"someone-else","auth_type":1,"auth_data":"Ym9vbQ=="}`
+
+	if changed, err := c.Save(first); err != nil || !changed {
+		t.Fatalf("Save first: changed=%v err=%v", changed, err)
+	}
+	if changed, err := c.Save(second); err != nil || !changed {
+		t.Fatalf("Save second: changed=%v err=%v", changed, err)
+	}
+
+	if kr.sets != 2 {
+		t.Errorf("wrote %d time(s), want 2 — a changed credential must land", kr.sets)
+	}
+	got, err := c.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got != second {
+		t.Errorf("stored %q, want the newer credential %q", got, second)
 	}
 }
 
@@ -196,4 +249,16 @@ func TestKeyringEntriesAreDistinct(t *testing.T) {
 		}
 		seen[user] = name
 	}
+}
+
+func equalBools(a, b []bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
