@@ -43,16 +43,17 @@ func (f *fakeCreds) Load() (string, error) {
 	return f.blob, nil
 }
 
-func (f *fakeCreds) Save(blob string) error {
+func (f *fakeCreds) Save(blob string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.saveCalls++
 	if f.saveErr != nil {
-		return f.saveErr
+		return false, f.saveErr
 	}
+	changed := f.blob != blob
 	f.saved = append(f.saved, blob)
 	f.blob = blob
-	return nil
+	return changed, nil
 }
 
 func (f *fakeCreds) Clear() error {
