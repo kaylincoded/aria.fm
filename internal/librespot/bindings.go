@@ -8,11 +8,21 @@ import (
 
 // Event-type tags. Must match the LRS_EVENT_* constants in
 // librespot-ffi/src/events.rs — keep these two lists in sync.
-// Tags 2 and 4 were used by the old speaker-mode scaffold and remain
-// reserved to keep the numeric slots stable.
+// scripts/check-librespot-events.sh relates the two lists against the
+// version pinned in librespot-ffi.version, because nothing else can: a tag
+// the Rust side emits and this list never declares arrives as "unknown", and
+// the unknown branch is where a credential blob once got printed to the log
+// (aria.fm-d15g).
 const (
-	EventInitialized         = 1
+	EventInitialized = 1
+	// Tags 2 and 4 were ZEROCONF_STARTED / STOPPED in the old speaker-mode
+	// scaffold and are the same thing again since ffi 0.1.6: mDNS discovery,
+	// so the phone's Spotify app can hand this device a session
+	// (aria.fm-xzbk.3). Aria does not call lrs_discovery_start yet — they are
+	// bound so that the day it does, the events have somewhere to land.
+	EventDiscoveryStarted    = 2
 	EventCredentialsReceived = 3
+	EventDiscoveryStopped    = 4
 	EventSessionConnected    = 5
 	EventPlaybackStarted     = 6
 	EventPlaybackEnded       = 7
@@ -27,7 +37,14 @@ const (
 	EventSessionDisconnected = 13
 	EventPlayerTrackChanged  = 14
 	EventPlayerOther         = 15
-	EventError               = 99
+	// Reusable session credentials, emitted after every successful login
+	// (ffi >= 0.1.6). The payload is a serialized librespot Credentials
+	// object whose auth_data is a bearer-equivalent: it logs the account in
+	// with no OAuth token at all. Treat it like a password — see
+	// credentialBearing in app/librespot_events.go, which keeps it out of
+	// the log and off the wire.
+	EventCredentialsStored = 16
+	EventError             = 99
 )
 
 // FFI return codes. Match LRS_OK + LRS_ERR_* on the Rust side.
