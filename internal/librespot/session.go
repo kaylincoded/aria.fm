@@ -47,6 +47,15 @@ var ErrSetAutoplayUnsupported = errors.New("librespot: setting autoplay not supp
 // network and no session.
 var ErrInvalidArgument = errors.New("librespot: invalid argument")
 
+// ErrCredentialsUnsupported signals that the loaded cdylib predates
+// lrs_start_with_credentials (librespot-ffi 0.1.6). The caller falls back to
+// the OAuth grant rather than failing: a stored credential is an optimisation
+// over a browser consent, never the only way in (aria.fm-xzbk.3).
+var ErrCredentialsUnsupported = errors.New("librespot: starting from stored credentials not supported by this librespot-ffi build")
+
+// ErrDiscoveryUnsupported signals the same for lrs_discovery_start/stop.
+var ErrDiscoveryUnsupported = errors.New("librespot: zeroconf discovery not supported by this librespot-ffi build")
+
 // ErrNotInitialized is LRS_ERR_NOT_INITIALIZED: the call was well-formed but
 // lrs_init has not run.
 var ErrNotInitialized = errors.New("librespot: not initialized")
@@ -223,6 +232,97 @@ func (s *Session) StartWithToken(name, accessToken, cacheDir string, audioCacheL
 		return ErrNotInitialized
 	default:
 		return fmt.Errorf("librespot.StartWithToken(%q): %s", name, ffiErrorString(code))
+	}
+}
+
+// StartWithCredentials launches the same session StartWithToken does, from a
+// reusable librespot credential instead of an OAuth access token
+// (aria.fm-xzbk.3). credentialsJSON is a serialized librespot Credentials
+// object exactly as the FFI delivered it — the payload of an
+// EventCredentialsStored, or of a non-empty EventCredentialsReceived from a
+// zeroconf handoff. Every other argument, and the event sequence that
+// follows, match StartWithToken.
+//
+// The argument is a login secret. It is never logged here, and callers must
+// keep it out of their own logs and off the wire: see safePayload in
+// app/librespot_events.go, which exists because it once was not
+// (aria.fm-d15g).
+//
+// Returns ErrCredentialsUnsupported against a cdylib older than 0.1.6, and
+// ErrInvalidArgument when the JSON is not a Credentials object or carries an
+// empty auth_data. A credential the Access Point REJECTS — revoked, expired,
+// bound to another device — cannot be caught here: the start call succeeds
+// and the refusal arrives later as EventError, so the caller must be able to
+// discard the credential and fall back on that event rather than on this
+// return value.
+func (s *Session) StartWithCredentials(name, credentialsJSON, cacheDir string, audioCacheLimitBytes uint64, norm Normalisation) error {
+	if s.r.startWithCredentials == nil {
+		return ErrCredentialsUnsupported
+	}
+	code := s.r.startWithCredentials(name, credentialsJSON, cacheDir, audioCacheLimitBytes,
+		int32(norm.Mode), norm.PregainDB, norm.ThresholdDBFS)
+	switch code {
+	case ffiOK:
+		return nil
+	case ffiErrAlreadyRunning:
+		return ErrAlreadyRunning
+	case ffiErrInvalidArg:
+		return ErrInvalidArgument
+	case ffiErrNotInitialized:
+		return ErrNotInitialized
+	default:
+		// The credential itself stays out of the message — this string ends
+		// up in the log.
+		return fmt.Errorf("librespot.StartWithCredentials(%q): %s", name, ffiErrorString(code))
+	}
+}
+
+// DiscoveryStart advertises this device on the LAN as a Spotify Connect
+// target (zeroconf: mDNS + a small HTTP server on an ephemeral port), so the
+// Spotify app on a phone can hand it a session. The handoff arrives as an
+// EventCredentialsReceived with a NON-EMPTY payload, which
+// StartWithCredentials then consumes — that is the whole point of it: it is
+// the grant-2 path for a machine with no usable browser (aria.fm-xzbk.3).
+//
+// Independent of the playback session: safe with no session running or
+// alongside a live one, and it keeps advertising after a handoff until
+// DiscoveryStop. Returns ErrDiscoveryUnsupported against a cdylib older than
+// 0.1.6, ErrAlreadyRunning when discovery is already advertising, and
+// ErrNotInitialized before Init. A failure of the responder AFTER a
+// successful start arrives as EventDiscoveryStopped with a reason, not as an
+// error here.
+func (s *Session) DiscoveryStart(name string) error {
+	if s.r.discoveryStart == nil {
+		return ErrDiscoveryUnsupported
+	}
+	switch code := s.r.discoveryStart(name); code {
+	case ffiOK:
+		return nil
+	case ffiErrAlreadyRunning:
+		return ErrAlreadyRunning
+	case ffiErrInvalidArg:
+		return ErrInvalidArgument
+	case ffiErrNotInitialized:
+		return ErrNotInitialized
+	default:
+		return fmt.Errorf("librespot.DiscoveryStart(%q): %s", name, ffiErrorString(code))
+	}
+}
+
+// DiscoveryStop withdraws the advertisement. Stopping when nothing is
+// advertising is not an error on either side of the boundary — the caller's
+// job is to end up not advertising, and it already has.
+func (s *Session) DiscoveryStop() error {
+	if s.r.discoveryStop == nil {
+		return ErrDiscoveryUnsupported
+	}
+	switch code := s.r.discoveryStop(); code {
+	case ffiOK, ffiErrNotFound:
+		return nil
+	case ffiErrNotInitialized:
+		return ErrNotInitialized
+	default:
+		return fmt.Errorf("librespot.DiscoveryStop: %s", ffiErrorString(code))
 	}
 }
 
