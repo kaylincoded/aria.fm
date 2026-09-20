@@ -42,6 +42,10 @@ type fakePlayer struct {
 	// and here is silent otherwise, and sounds like nothing at all
 	// (aria.fm-ny3l).
 	lastNorm librespot.Normalisation
+
+	startCredErr    error
+	credStartCalls  int
+	lastCredentials string
 }
 
 func (f *fakePlayer) Init() error { return nil }
@@ -49,6 +53,16 @@ func (f *fakePlayer) StartWithToken(_, _, _ string, _ uint64, norm librespot.Nor
 	f.startCalls++
 	f.lastNorm = norm
 	return f.startErr
+}
+
+// startCredErr/credStartCalls drive the stored-credential path
+// (aria.fm-xzbk.3); lastCredentials records the blob so a test can assert it
+// was passed through byte-for-byte, which is what the FFI requires.
+func (f *fakePlayer) StartWithCredentials(_, credentials, _ string, _ uint64, norm librespot.Normalisation) error {
+	f.credStartCalls++
+	f.lastCredentials = credentials
+	f.lastNorm = norm
+	return f.startCredErr
 }
 func (f *fakePlayer) Stop() error { f.stopCalls++; return nil }
 

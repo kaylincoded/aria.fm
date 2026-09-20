@@ -138,13 +138,18 @@ type App struct {
 	// to serve it at any useful rate, and spclient refuses the Web API's
 	// token. See auth.SessionClientID for the full why.
 	sessionAuth authenticator
-	api         spotifyAPI
-	librespot   player
-	audio       *audio.Player
-	cacheRoot   string
-	settings    *settings.Store
-	metaStore   *store.Store
-	mpris       *mpris.Server
+	// sessionCreds holds the reusable librespot credential that lets later
+	// launches skip the second consent entirely (aria.fm-xzbk.3). Nil is a
+	// supported state — the OAuth grant is the fallback for every machine
+	// that has no keyring, no stored blob, or an FFI too old to replay one.
+	sessionCreds credentialStore
+	api          spotifyAPI
+	librespot    player
+	audio        *audio.Player
+	cacheRoot    string
+	settings     *settings.Store
+	metaStore    *store.Store
+	mpris        *mpris.Server
 	// nowplaying is created on the main thread by RunNowPlaying (darwin) but
 	// read from the emitLoop goroutine, so it's atomic.
 	nowplaying atomic.Pointer[nowplaying.Server]
@@ -287,6 +292,14 @@ type App struct {
 	// (registered + premium), so reconnects skip the /v1/me round-trip.
 	// Cleared on sign-out. (aria.fm-i31)
 	accountVerified bool
+	// lastVolumePin is when the Spotify-side volume was last pinned, so a
+	// device that refuses the change is not asked on every 2s poll
+	// (aria.fm-zcpt).
+	lastVolumePin time.Time
+	// credentialStartUnproven is set while a session started from a stored
+	// credential has not yet been accepted by the Access Point. See
+	// noteCredentialStartUnproven for why an async rejection needs a flag.
+	credentialStartUnproven bool
 
 	// Reachability bookkeeping — the SECOND connectivity axis, tracking
 	// whether Spotify answers this process at all, as distinct from whether
@@ -354,6 +367,10 @@ func New(
 		stationCache: newStationCache(),
 		sessionState: SessionIdle,
 		reachState:   ReachUnknown,
+		// Keyring-backed. Its own failures are all non-fatal and handled at
+		// the call sites in credentials.go, so there is nothing to check
+		// here.
+		sessionCreds: auth.NewCredentialStore(),
 	}
 	// librespot is an interface now, and a nil *librespot.Session assigned
 	// straight into an interface field would NOT be nil: an interface holding
@@ -452,8 +469,8 @@ func (a *App) Startup() {
 	}
 	// Restore the user's last local volume to the audio backend before any
 	// audio flows.
-	// pinSpotifyVolume(100) runs on EventSessionConnected to lock the
-	// cloud side at full so this local attenuation isn't doubled.
+	// The cloud side is held at 100% by the poll's reconciliation
+	// (maybePinSpotifyVolume) so this local attenuation isn't doubled.
 	if a.audio != nil && a.settings != nil {
 		s := a.settings.Get()
 		a.audio.SetVolume(float64(s.Audio.VolumePercent) / 100.0)
@@ -853,8 +870,8 @@ func (a *App) Seek(positionMs int) error {
 // SetVolume sets Aria's local playback volume in [0,100]. Out-of-range
 // values are clamped.
 //
-// LOCAL ONLY. The Spotify-cloud-side volume is pinned to 100% on every
-// session bring-up (see pinSpotifyVolume) so the source PCM arrives at
+// LOCAL ONLY. The Spotify-cloud-side volume is held at 100% by the playback
+// poll (see maybePinSpotifyVolume) so the source PCM arrives at
 // full amplitude — this method attenuates at the audio device layer,
 // post-buffer, for instant audible feedback. No Spirc call, no Web API
 // call, no rate-limit exposure.
@@ -917,9 +934,14 @@ func (a *App) scheduleVolumePersist(percent int) {
 }
 
 // pinSpotifyVolume sets the Spotify-cloud-side volume to 100% so the PCM
-// stream Aria receives is full-amplitude. Called on every session bring-up
-// (EventSessionConnected) so changes from other clients can't doubly
-// attenuate our local device volume. Fire-and-forget; logged on failure.
+// stream Aria receives is full-amplitude, and changes from other clients
+// can't doubly attenuate our local device volume.
+//
+// Call it only when this device is ACTIVE: librespot drops a SpircCommand
+// sent to an inactive device and still returns OK, so a badly timed call
+// here fails silently. maybePinSpotifyVolume is the caller that knows —
+// it reads the active device out of the playback snapshot (aria.fm-zcpt).
+// Fire-and-forget beyond that; logged on failure.
 func (a *App) pinSpotifyVolume() {
 	if a.librespot == nil {
 		return
@@ -1132,6 +1154,11 @@ func (a *App) pollPlayback() {
 	a.mu.Unlock()
 	go a.flushPendingQueue()
 
+	// The snapshot names the ACTIVE device and its volume. When that device
+	// is aria the spirc session accepts commands, which is the only moment a
+	// volume pin can land (aria.fm-zcpt).
+	a.maybePinSpotifyVolume(ps)
+
 	// Radio is playing here: keep the queue topped up before the
 	// state-change gate, since the queue drains without a track change.
 	a.maybeExtendRadio()
@@ -1284,17 +1311,22 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	switch eventType {
 	case librespot.EventInitialized:
 	case librespot.EventSessionConnected:
+		// The Access Point accepted whatever we logged in with. If that was
+		// a stored credential, it is now proven and a LATER error must not
+		// cost the user their credential (aria.fm-xzbk.3).
+		a.noteCredentialStartUnproven(false)
 		// Cache Aria's device_id so control endpoints can target it
 		// explicitly. The first Play with device_id implicitly transfers
 		// playback to Aria — no pre-emptive PUT /v1/me/player needed (and
 		// avoids the spurious 400 librespot::spirc would emit when handed
 		// a transfer-without-context).
 		go a.resolveAriaDeviceID()
-		// Pin the Spotify-cloud-side volume to 100% so any per-device
-		// volume the cloud remembers doesn't doubly attenuate our local
-		// device volume. Fire-and-forget; the local device volume is the
-		// only user-facing knob.
-		go a.pinSpotifyVolume()
+		// NOT pinned here any more. A SpircCommand sent while this device
+		// is not the active one is dropped by librespot, and at
+		// SESSION_CONNECTED it never is — so the call that used to live
+		// here could only ever produce the WARN line it produced on every
+		// launch. The pin now happens from the playback poll, when the
+		// snapshot proves aria is active (aria.fm-zcpt, app/volume_pin.go).
 		a.resetReconnect()
 		a.setSessionState(SessionConnected, 0, 0)
 		// If we have a pre-disconnect snapshot, resume from where the
@@ -1305,13 +1337,12 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		go a.resumeAfterReconnect()
 	case librespot.EventCredentialsReceived:
 	case librespot.EventCredentialsStored:
-		// A reusable credential for this account. Binding the tag stops it
-		// being logged in the clear; KEEPING it — keyring slot, replay
-		// through lrs_start_with_credentials so a later launch needs neither
-		// a browser consent nor the phone — is aria.fm-xzbk.3, and storing a
-		// bearer-equivalent before anything reads it back would be a secret
-		// at rest bought for nothing. Dropped on purpose, and said out loud.
-		log.Println("aria: librespot offered reusable credentials — not persisted yet (aria.fm-xzbk.3)")
+		// A reusable credential for this account, which is what lets the
+		// NEXT launch skip the librespot consent (aria.fm-xzbk.3). The RAW
+		// payload is what gets stored — lrs_start_with_credentials wants the
+		// blob byte-for-byte — while the log below only ever sees the
+		// redacted form. Off the FFI thread: keyring writes hit D-Bus.
+		go a.rememberSessionCredentials(payload)
 	case librespot.EventDiscoveryStarted:
 	case librespot.EventDiscoveryStopped:
 	case librespot.EventPlaybackStarted:
@@ -1385,6 +1416,11 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.setPlayerStopped(false)
 	case librespot.EventPlayerOther:
 	case librespot.EventPlaybackEnded:
+		// A session that ends without ever having connected, started from a
+		// stored credential, is a credential the Access Point would not
+		// take. Discard it so the reconnect below falls back to the consent
+		// instead of replaying a dead secret forever (aria.fm-xzbk.3).
+		a.discardCredentialsIfUnproven("session ended before connecting")
 		a.mu.Lock()
 		pendingRestart := a.pendingApplyRestart
 		clearAudio := a.pendingClearAudio
@@ -1397,6 +1433,10 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 			a.scheduleReconnect()
 		}
 	case librespot.EventError:
+		// The asynchronous half of a credential's rejection: revoked,
+		// expired, or bound to a device this no longer is. It returns OK
+		// from the start call and fails here (aria.fm-xzbk.3).
+		a.discardCredentialsIfUnproven("refused by Spotify")
 		a.scheduleReconnect()
 	}
 	// Both the log and the wire get the redacted form. The frontend has no

@@ -2,7 +2,7 @@ package app
 
 import "aria.fm/internal/librespot"
 
-// player is the librespot surface app actually uses: fifteen methods out of a
+// player is the librespot surface app actually uses: sixteen methods out of a
 // type that also owns the FFI handle, the purego bindings and the session
 // goroutine.
 //
@@ -18,6 +18,10 @@ import "aria.fm/internal/librespot"
 type player interface {
 	Init() error
 	StartWithToken(name, accessToken, cacheDir string, audioCacheLimitBytes uint64, norm librespot.Normalisation) error
+	// The same session from a stored credential instead of an OAuth token,
+	// which is how a second launch avoids the second consent screen
+	// (aria.fm-xzbk.3).
+	StartWithCredentials(name, credentialsJSON, cacheDir string, audioCacheLimitBytes uint64, norm librespot.Normalisation) error
 	Stop() error
 
 	Play() error
