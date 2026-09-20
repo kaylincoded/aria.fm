@@ -292,6 +292,10 @@ type App struct {
 	// (registered + premium), so reconnects skip the /v1/me round-trip.
 	// Cleared on sign-out. (aria.fm-i31)
 	accountVerified bool
+	// lastVolumePin is when the Spotify-side volume was last pinned, so a
+	// device that refuses the change is not asked on every 2s poll
+	// (aria.fm-zcpt).
+	lastVolumePin time.Time
 	// credentialStartUnproven is set while a session started from a stored
 	// credential has not yet been accepted by the Access Point. See
 	// noteCredentialStartUnproven for why an async rejection needs a flag.
@@ -465,8 +469,8 @@ func (a *App) Startup() {
 	}
 	// Restore the user's last local volume to the audio backend before any
 	// audio flows.
-	// pinSpotifyVolume(100) runs on EventSessionConnected to lock the
-	// cloud side at full so this local attenuation isn't doubled.
+	// The cloud side is held at 100% by the poll's reconciliation
+	// (maybePinSpotifyVolume) so this local attenuation isn't doubled.
 	if a.audio != nil && a.settings != nil {
 		s := a.settings.Get()
 		a.audio.SetVolume(float64(s.Audio.VolumePercent) / 100.0)
@@ -866,8 +870,8 @@ func (a *App) Seek(positionMs int) error {
 // SetVolume sets Aria's local playback volume in [0,100]. Out-of-range
 // values are clamped.
 //
-// LOCAL ONLY. The Spotify-cloud-side volume is pinned to 100% on every
-// session bring-up (see pinSpotifyVolume) so the source PCM arrives at
+// LOCAL ONLY. The Spotify-cloud-side volume is held at 100% by the playback
+// poll (see maybePinSpotifyVolume) so the source PCM arrives at
 // full amplitude — this method attenuates at the audio device layer,
 // post-buffer, for instant audible feedback. No Spirc call, no Web API
 // call, no rate-limit exposure.
@@ -930,9 +934,14 @@ func (a *App) scheduleVolumePersist(percent int) {
 }
 
 // pinSpotifyVolume sets the Spotify-cloud-side volume to 100% so the PCM
-// stream Aria receives is full-amplitude. Called on every session bring-up
-// (EventSessionConnected) so changes from other clients can't doubly
-// attenuate our local device volume. Fire-and-forget; logged on failure.
+// stream Aria receives is full-amplitude, and changes from other clients
+// can't doubly attenuate our local device volume.
+//
+// Call it only when this device is ACTIVE: librespot drops a SpircCommand
+// sent to an inactive device and still returns OK, so a badly timed call
+// here fails silently. maybePinSpotifyVolume is the caller that knows —
+// it reads the active device out of the playback snapshot (aria.fm-zcpt).
+// Fire-and-forget beyond that; logged on failure.
 func (a *App) pinSpotifyVolume() {
 	if a.librespot == nil {
 		return
@@ -1145,6 +1154,11 @@ func (a *App) pollPlayback() {
 	a.mu.Unlock()
 	go a.flushPendingQueue()
 
+	// The snapshot names the ACTIVE device and its volume. When that device
+	// is aria the spirc session accepts commands, which is the only moment a
+	// volume pin can land (aria.fm-zcpt).
+	a.maybePinSpotifyVolume(ps)
+
 	// Radio is playing here: keep the queue topped up before the
 	// state-change gate, since the queue drains without a track change.
 	a.maybeExtendRadio()
@@ -1307,11 +1321,12 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// avoids the spurious 400 librespot::spirc would emit when handed
 		// a transfer-without-context).
 		go a.resolveAriaDeviceID()
-		// Pin the Spotify-cloud-side volume to 100% so any per-device
-		// volume the cloud remembers doesn't doubly attenuate our local
-		// device volume. Fire-and-forget; the local device volume is the
-		// only user-facing knob.
-		go a.pinSpotifyVolume()
+		// NOT pinned here any more. A SpircCommand sent while this device
+		// is not the active one is dropped by librespot, and at
+		// SESSION_CONNECTED it never is — so the call that used to live
+		// here could only ever produce the WARN line it produced on every
+		// launch. The pin now happens from the playback poll, when the
+		// snapshot proves aria is active (aria.fm-zcpt, app/volume_pin.go).
 		a.resetReconnect()
 		a.setSessionState(SessionConnected, 0, 0)
 		// If we have a pre-disconnect snapshot, resume from where the
