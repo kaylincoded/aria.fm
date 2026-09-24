@@ -12,12 +12,14 @@ import {
   Sliders,
   User as UserIcon,
   Info,
+  Loader2,
   Trash2,
   X,
 } from "lucide-react";
 import * as backend from "../lib/backend";
 import { formatError } from "../lib/format";
 import { setHintMode } from "../lib/hintPrefs";
+import { useApplyingRestart } from "../lib/applyingRestart";
 import { useTrackArt } from "../lib/imageCache";
 import { peekAccountProfile } from "../lib/userContext";
 import { isDarwinShell } from "../lib/platform";
@@ -957,6 +959,27 @@ function AboutTab() {
   );
 }
 
+// ApplyingNote accounts for the silence. A preference that restarts the
+// librespot session stops playback for a few seconds before resumeAfterReconnect
+// puts it back at the same position; without a word on screen the music simply
+// stops and the user is left wondering what they broke (aria.fm-5s81).
+//
+// It sits in the row rather than in ConnectionBanner because the banner delays
+// its reveal 3-4s on purpose — the right behaviour for a reconnect nobody asked
+// for, and the wrong one for a click the user just made.
+function ApplyingNote({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <span
+      role="status"
+      className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+    >
+      <Loader2 size={12} className="animate-spin" />
+      Applying — playback will resume in a moment
+    </span>
+  );
+}
+
 // PlaybackTab hosts the local audio-pipeline knobs: the 10-band
 // parametric EQ (aria.fm-q47y). Presets + band frequencies come from the
 // Go backend (the canonical spec); this tab only renders them. Slider
@@ -1038,6 +1061,15 @@ function PlaybackTab({
   // question.
   const normalisation = (settings?.playback?.normalisation ?? "off") !== "off";
 
+  // Both of these are fixed into librespot when the player is built, so
+  // changing either stops the session and starts a new one. Playback comes
+  // back at the same position a few seconds later (aria.fm-hk2b) — the row
+  // says so in the meantime, because otherwise the music just stops and
+  // nothing on screen accounts for it (aria.fm-5s81). Separate instances:
+  // applying one must not disable the other.
+  const applyNormalisation = useApplyingRestart();
+  const applyAutoplay = useApplyingRestart();
+
   const toggleNormalisation = async () => {
     if (!settings) return;
     const next = normalisation ? "off" : "auto";
@@ -1046,7 +1078,7 @@ function PlaybackTab({
       playback: { ...settings.playback, normalisation: next },
     });
     try {
-      await backend.SetNormalisation(next);
+      await applyNormalisation.begin(() => backend.SetNormalisation(next));
     } catch (e) {
       onChanged({ ...settings, playback: settings.playback });
       toast.push(formatError(e, "Couldn't save setting"));
@@ -1061,7 +1093,7 @@ function PlaybackTab({
       playback: { ...settings.playback, autoplay: next },
     });
     try {
-      await backend.SetAutoplay(next);
+      await applyAutoplay.begin(() => backend.SetAutoplay(next));
     } catch (e) {
       onChanged({ ...settings, playback: settings.playback });
       toast.push(formatError(e, "Couldn't save setting"));
@@ -1080,12 +1112,14 @@ function PlaybackTab({
             with tracks it picks. Off stops at the end. Reconnects playback to
             apply.
           </span>
+          <ApplyingNote show={applyAutoplay.applying} />
         </div>
         <div className="mt-0.5">
           <Toggle
             checked={autoplay}
             onChange={toggleAutoplay}
             label="Autoplay similar songs"
+            disabled={applyAutoplay.applying}
           />
         </div>
       </div>
@@ -1103,12 +1137,14 @@ function PlaybackTab({
             before the volume control can touch them. Reconnects playback to
             apply.
           </span>
+          <ApplyingNote show={applyNormalisation.applying} />
         </div>
         <div className="mt-0.5">
           <Toggle
             checked={normalisation}
             onChange={toggleNormalisation}
             label="Volume normalisation"
+            disabled={applyNormalisation.applying}
           />
         </div>
       </div>
