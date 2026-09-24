@@ -537,7 +537,20 @@ func (a *App) resumeAfterReconnect() {
 	}
 	opts := resumeOptions(snap.trackURI, snap.positionMs, snap.context)
 	opts.DeviceID = a.deviceID()
-	if err := a.api.Play(a.ctx, opts); err != nil {
+	// Through playWithRetry, not a bare api.Play. waitForDevice above returns
+	// the CACHED id the moment it exists, and that cache is deliberately never
+	// cleared — librespot derives the Connect id from the device name, so a
+	// deregistered device comes back with the id already held (aria.fm-siet).
+	// The id being right is therefore not the same as the device being
+	// registered, and a resume is always issued into exactly that window.
+	// playWithRecovery is what handles it: ErrDeviceNotFound waits for the
+	// re-register and replays, ErrNoActiveDevice transfers and replays.
+	//
+	// It also clears playerStopped before the request, which closes the window
+	// where a poll lands between the PUT and the event and reads the new track
+	// as an exhausted list (aria.fm-bq4w), and it logs who asked. Every other
+	// play in the app goes through it; this one said it did and did not.
+	if err := a.playWithRetry(opts); err != nil {
 		log.Printf("aria: resume after reconnect: %v", err)
 		return
 	}
