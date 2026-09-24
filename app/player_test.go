@@ -36,6 +36,9 @@ type fakePlayer struct {
 	startErr   error
 	startCalls int
 	stopCalls  int
+	// stopErr makes the teardown fail, which is the path where a restart is
+	// requested and never happens (aria.fm-hk2b).
+	stopErr error
 	// lastNorm is what the last StartWithToken was handed. Recorded rather
 	// than ignored because the normalisation preference reaches librespot
 	// ONLY through this argument — a plumbing bug between the settings file
@@ -64,7 +67,7 @@ func (f *fakePlayer) StartWithCredentials(_, credentials, _ string, _ uint64, no
 	f.lastNorm = norm
 	return f.startCredErr
 }
-func (f *fakePlayer) Stop() error { f.stopCalls++; return nil }
+func (f *fakePlayer) Stop() error { f.stopCalls++; return f.stopErr }
 
 func (f *fakePlayer) Play() error                              { return nil }
 func (f *fakePlayer) Pause() error                             { return nil }
