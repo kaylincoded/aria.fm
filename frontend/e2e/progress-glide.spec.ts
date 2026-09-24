@@ -308,6 +308,99 @@ test("a wheel seek lands at once and reaches the backend", async ({ page }) => {
   await expect.poll(() => log.calls).toContain("Seek");
 });
 
+// A drag that wanders off the 14px band. Reported from a dev run: the thumb
+// stops following, the page starts selecting text, and afterwards the bar is
+// dead — a later Pause looks like it does nothing.
+//
+// One cause for all of it, if the pointer is not captured: the pointerup lands
+// on whatever is under the cursor instead of the input, so commitSeek never
+// runs, `scrubbing` stays true forever, and progressGlide's frame loop and poll
+// reconcile are both gated on it (progressGlide.ts:293, :321). The bar freezes
+// and never recovers.
+// The dot must not eat the press. cell() writes pointerEvents INLINE, which
+// beats the stylesheet, so .seek-thumb's own `pointer-events: none` did not
+// reach the element; at z-30 it sat above the input and swallowed the grab. No
+// drag began, and dragging then swept a text selection across the page.
+//
+// elementFromPoint, because this is a hit-testing bug and a click that lands on
+// the wrong element is exactly what it reports.
+test("the dot does not intercept the grab", async ({ page }) => {
+  await installBackend(page, catalogHandlers);
+  await installSocket(page);
+  await page.goto("/");
+  await barReady(page);
+  await page.locator(SEEK).hover();
+
+  const under = await page.evaluate(() => {
+    const i = document.querySelector(".seek-thumb > i") as HTMLElement;
+    const r = i.getBoundingClientRect();
+    // Down the dot, from its middle to the bottom of the grab band.
+    return [1, 3, 5, 9].map((dy) => {
+      const el = document.elementFromPoint(r.left, r.top + dy);
+      return el ? el.tagName : "none";
+    });
+  });
+  expect(under).toEqual(["INPUT", "INPUT", "INPUT", "INPUT"]);
+});
+
+// A pointerup the input never sees used to latch `scrubbing` on forever, and
+// the glide gates its frame loop and its poll reconcile on it. The bar did not
+// degrade, it stopped — for the rest of the session.
+test("a drag whose release goes missing does not kill the bar", async ({ page }) => {
+  await installBackend(page, { ...catalogHandlers, Seek: null });
+  await installSocket(page);
+  await page.goto("/");
+  await barReady(page);
+
+  const box = (await page.locator(SEEK).boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect.poll(() => fillNow(page), { timeout: 1_000 }).toBeGreaterThan(55);
+
+  // The release lands on the document and NEVER on the input — the shape of
+  // every pointerup that gets away. Deliberately no page.mouse.up(): a real one
+  // would find the input and commit, which is the case that already works.
+  await page.evaluate(() =>
+    document.dispatchEvent(
+      new PointerEvent("pointerup", { bubbles: true, composed: true }),
+    ),
+  );
+
+  const after = await sampleFill(page, 400);
+  expect(new Set(after).size).toBeGreaterThan(10);
+});
+
+test("a drag that leaves the bar vertically still owns it", async ({ page }) => {
+  const log = await installBackend(page, { ...catalogHandlers, Seek: null });
+  await installSocket(page);
+  await page.goto("/");
+  await barReady(page);
+
+  const box = (await page.locator(SEEK).boundingBox())!;
+  const y = box.y + box.height / 2;
+  const at = (frac: number) => box.x + box.width * frac;
+
+  await page.mouse.move(at(0.7), y);
+  await page.mouse.down();
+  await expect.poll(() => fillNow(page), { timeout: 1_000 }).toBeGreaterThan(65);
+
+  // Straight up, far clear of the 14px band and into the track list.
+  await page.mouse.move(at(0.3), y - 220);
+  await expect.poll(() => fillNow(page), { timeout: 1_000 }).toBeLessThan(35);
+
+  // Nothing may be selected: a drag is a drag, not a text sweep.
+  expect(await page.evaluate(() => String(window.getSelection() ?? ""))).toBe("");
+
+  await page.mouse.up();
+  await expect.poll(() => log.calls).toContain("Seek");
+
+  // And the bar is alive again. This is the half the user feels later: a
+  // scrubbing flag that never cleared leaves the glide frozen, so playback
+  // carries on and nothing on screen moves.
+  const after = await sampleFill(page, 400);
+  expect(new Set(after).size).toBeGreaterThan(10);
+});
+
 test("a drag owns the bar; the glide does not fight it", async ({ page }) => {
   const log = await installBackend(page, { ...catalogHandlers, Seek: null });
   const socket = await installSocket(page);
