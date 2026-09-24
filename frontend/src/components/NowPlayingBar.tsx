@@ -328,6 +328,25 @@ export function NowPlayingBar({
     seekWheelTimer.current = window.setTimeout(() => onSeek(next), SEEK_WHEEL_COMMIT_MS);
   };
 
+  // A drag can end somewhere the input never hears about: the pointer lost to
+  // another element, or a pointercancel from the compositor. commitSeek is the
+  // only thing that clears `scrubbing`, and progressGlide gates BOTH its frame
+  // loop and its poll reconcile on that flag (progressGlide.ts:293, :321) — so
+  // a pointerup that goes missing does not degrade the bar, it ends it. The bar
+  // freezes for the rest of the session while playback carries on underneath.
+  useEffect(() => {
+    if (!scrubbing) return;
+    const release = () => setScrubbing(false);
+    // The input's own onPointerUp runs first when the pointer did land on it,
+    // so the seek is still committed; this only catches the ones that got away.
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    return () => {
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+    };
+  }, [scrubbing]);
+
   const commitSeek = (ms: number) => {
     setScrubbing(false);
     glide.seek(ms);
@@ -400,6 +419,28 @@ export function NowPlayingBar({
           had just been painted. */}
       <div className="seek-fill absolute inset-x-0 top-0 z-10" style={cell(160)} aria-hidden>
         <i ref={glide.ref} />
+      </div>
+
+      {/* The drag thumb, for the same reason the line moved out here: the
+          native range thumb is positioned from the input's value, and that
+          value is quantised to whole seconds twice over — displayMs moves once
+          a second by design, and step={1000} snaps it again. Beside a line
+          gliding every frame that reads as the dot dragging its heels
+          (aria.fm-v27k). The input keeps the 14px grab band and the
+          accessibility tree; its own thumb is invisible. */}
+      <div
+        className="seek-thumb absolute inset-x-0 top-0 z-30"
+        /* cell() sets pointerEvents INLINE, and inline beats the stylesheet, so
+           .seek-thumb's own `pointer-events: none` never reached this element.
+           Sitting above the input at z-30 it then ate the press: grabbing the
+           visible dot never reached the range input, no drag began, and moving
+           the mouse swept a text selection across the page instead. The fill
+           has the same inline override and gets away with it only because it
+           is below the input. */
+        style={{ ...cell(160), pointerEvents: "none" }}
+        aria-hidden
+      >
+        <i ref={glide.thumbRef} />
       </div>
 
       {/* Left cell: the status label and the loaded track occupy the same

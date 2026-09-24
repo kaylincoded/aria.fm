@@ -36,6 +36,9 @@ type fakePlayer struct {
 	startErr   error
 	startCalls int
 	stopCalls  int
+	// stopErr makes the teardown fail, which is the path where a restart is
+	// requested and never happens (aria.fm-hk2b).
+	stopErr error
 	// lastNorm is what the last StartWithToken was handed. Recorded rather
 	// than ignored because the normalisation preference reaches librespot
 	// ONLY through this argument — a plumbing bug between the settings file
@@ -46,6 +49,10 @@ type fakePlayer struct {
 	startCredErr    error
 	credStartCalls  int
 	lastCredentials string
+
+	normSetCalls int
+	lastNormSet  librespot.Normalisation
+	normSetErr   error
 }
 
 func (f *fakePlayer) Init() error { return nil }
@@ -64,7 +71,7 @@ func (f *fakePlayer) StartWithCredentials(_, credentials, _ string, _ uint64, no
 	f.lastNorm = norm
 	return f.startCredErr
 }
-func (f *fakePlayer) Stop() error { f.stopCalls++; return nil }
+func (f *fakePlayer) Stop() error { f.stopCalls++; return f.stopErr }
 
 func (f *fakePlayer) Play() error                              { return nil }
 func (f *fakePlayer) Pause() error                             { return nil }
@@ -73,6 +80,14 @@ func (f *fakePlayer) Prev() error                              { return nil }
 func (f *fakePlayer) Seek(int) error                           { return nil }
 func (f *fakePlayer) SetVolume(int) error                      { return nil }
 func (f *fakePlayer) SetAutoplay(librespot.AutoplayMode) error { return nil }
+
+// lastNormSet records what a live normalisation change was handed, and
+// normSetErr drives the unsupported-cdylib path (aria.fm-oy56).
+func (f *fakePlayer) SetNormalisation(norm librespot.Normalisation) error {
+	f.normSetCalls++
+	f.lastNormSet = norm
+	return f.normSetErr
+}
 
 func (f *fakePlayer) RegisterEventHandler(librespot.EventHandler) {}
 func (f *fakePlayer) RegisterPCMCallback(librespot.PCMHandler)    {}

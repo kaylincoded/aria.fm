@@ -20,6 +20,7 @@ import { catalogHandlers, playingTrack, tracks } from "./fixtures/catalog";
 
 const SEEK = 'input[aria-label="Seek"]';
 const FILL = ".seek-fill > i";
+const THUMB = ".seek-thumb > i";
 
 /** Where the filled part of the line ends, as a percentage of the bar. */
 async function fillNow(page: Page): Promise<number> {
@@ -121,6 +122,112 @@ test("the transform moves every frame, not four times a second", async ({ page }
 // The 2s reconcile stays authoritative. A glide that drifts from the real
 // position and then jumps at the poll is worse than the staircase, because it
 // is wrong for two seconds at a time rather than merely stepped.
+// The thumb, which had the fill's disease one level up (aria.fm-v27k). It was
+// the native range thumb, positioned from the input's VALUE — and that value is
+// quantised twice, by displayMs moving once a second and by step=1000 snapping
+// a range value to whole seconds. So the dot jumped ~9px once a second while
+// the line it rides moved every frame.
+//
+// Measured through the element's own rect rather than its style string: the
+// rect is what the transform actually resolved to, and it is fractional.
+async function thumbLeft(page: Page): Promise<number> {
+  return page.locator(THUMB).evaluate((el) => el.getBoundingClientRect().left);
+}
+
+test("the thumb moves every frame, like the line it rides", async ({ page }) => {
+  await installBackend(page, catalogHandlers);
+  await installSocket(page);
+  await page.goto("/");
+  await barReady(page);
+
+  const samples = await page.evaluate(
+    ([sel, dur]) =>
+      new Promise<number[]>((done) => {
+        const el = document.querySelector(sel as string) as HTMLElement | null;
+        if (!el) return done([]);
+        const out: number[] = [];
+        const t0 = performance.now();
+        const tick = () => {
+          out.push(el.getBoundingClientRect().left);
+          if (performance.now() - t0 >= (dur as number)) done(out);
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    [THUMB, 800] as const,
+  );
+
+  expect(samples.length).toBeGreaterThan(20);
+  // The assertion that fails against a value-driven thumb: quantised to whole
+  // seconds it can take at most two distinct positions in 800ms, however often
+  // it is sampled.
+  expect(new Set(samples).size).toBeGreaterThan(20);
+  expect(samples.every((v, i) => i === 0 || v >= samples[i - 1])).toBe(true);
+});
+
+test("the thumb stays on the end of the line", async ({ page }) => {
+  await installBackend(page, catalogHandlers);
+  const socket = await installSocket(page);
+  await page.goto("/");
+  await barReady(page);
+
+  // Paused, so nothing moves between the two reads and the comparison is of
+  // one instant. A dot that lags the line by even a few pixels reads as the
+  // two being different controls.
+  for (const ms of [30_000, 90_000, 150_000]) {
+    await socket.emit("playback:state", {
+      ...playingTrack,
+      is_playing: false,
+      progress_ms: ms,
+    });
+    const want = (ms / tracks[0].duration_ms) * 100;
+    await expect.poll(() => fillNow(page), { timeout: 2_000 }).toBeCloseTo(want, 3);
+
+    const bar = (await page.locator(THUMB).boundingBox())!;
+    const fillEnd = (await page.locator(FILL).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.right;
+    }))!;
+    // The <i> is full width and slid right; its left edge is where the dot is
+    // centred, and that is the fill's leading edge.
+    expect(Math.abs(bar.x - fillEnd)).toBeLessThan(1);
+  }
+});
+
+test("the dot renders at sub-pixel steps, not whole ones", async ({ page }) => {
+  await installBackend(page, catalogHandlers);
+  const socket = await installSocket(page);
+  await page.goto("/");
+  await barReady(page);
+
+  // The dot is transparent at rest by design, so hover to reveal it. Without
+  // this the strip below is six identical images of an empty line and the test
+  // passes for the wrong reason.
+  await page.locator(SEEK).hover();
+
+  const box = (await page.getByRole("contentinfo").boundingBox())!;
+  const shots: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    await socket.emit("playback:state", {
+      ...playingTrack,
+      is_playing: false,
+      progress_ms: 60_000 + i * 30,
+    });
+    await expect
+      .poll(() => fillNow(page), { timeout: 2_000 })
+      .toBeCloseTo(((60_000 + i * 30) / tracks[0].duration_ms) * 100, 3);
+    // Tall enough to contain the dot, which sits 4px above the footer's edge.
+    const buf = await page.screenshot({
+      clip: { x: box.x, y: box.y - 5, width: box.width, height: 12 },
+    });
+    shots.push(buf.toString("base64"));
+  }
+
+  // Same sweep the line's own spec uses: roughly one pixel of travel, six
+  // renderings. A dot snapped to the input's value renders one.
+  expect(new Set(shots).size).toBe(6);
+});
+
 test("a poll that disagrees wins, and wins promptly", async ({ page }) => {
   await installBackend(page, catalogHandlers);
   const socket = await installSocket(page);
@@ -199,6 +306,99 @@ test("a wheel seek lands at once and reaches the backend", async ({ page }) => {
   // is unambiguous even if a frame or two lands between the two reads.
   await expect.poll(() => fillNow(page), { timeout: 1_000 }).toBeGreaterThan(before + 2);
   await expect.poll(() => log.calls).toContain("Seek");
+});
+
+// A drag that wanders off the 14px band. Reported from a dev run: the thumb
+// stops following, the page starts selecting text, and afterwards the bar is
+// dead — a later Pause looks like it does nothing.
+//
+// One cause for all of it, if the pointer is not captured: the pointerup lands
+// on whatever is under the cursor instead of the input, so commitSeek never
+// runs, `scrubbing` stays true forever, and progressGlide's frame loop and poll
+// reconcile are both gated on it (progressGlide.ts:293, :321). The bar freezes
+// and never recovers.
+// The dot must not eat the press. cell() writes pointerEvents INLINE, which
+// beats the stylesheet, so .seek-thumb's own `pointer-events: none` did not
+// reach the element; at z-30 it sat above the input and swallowed the grab. No
+// drag began, and dragging then swept a text selection across the page.
+//
+// elementFromPoint, because this is a hit-testing bug and a click that lands on
+// the wrong element is exactly what it reports.
+test("the dot does not intercept the grab", async ({ page }) => {
+  await installBackend(page, catalogHandlers);
+  await installSocket(page);
+  await page.goto("/");
+  await barReady(page);
+  await page.locator(SEEK).hover();
+
+  const under = await page.evaluate(() => {
+    const i = document.querySelector(".seek-thumb > i") as HTMLElement;
+    const r = i.getBoundingClientRect();
+    // Down the dot, from its middle to the bottom of the grab band.
+    return [1, 3, 5, 9].map((dy) => {
+      const el = document.elementFromPoint(r.left, r.top + dy);
+      return el ? el.tagName : "none";
+    });
+  });
+  expect(under).toEqual(["INPUT", "INPUT", "INPUT", "INPUT"]);
+});
+
+// A pointerup the input never sees used to latch `scrubbing` on forever, and
+// the glide gates its frame loop and its poll reconcile on it. The bar did not
+// degrade, it stopped — for the rest of the session.
+test("a drag whose release goes missing does not kill the bar", async ({ page }) => {
+  await installBackend(page, { ...catalogHandlers, Seek: null });
+  await installSocket(page);
+  await page.goto("/");
+  await barReady(page);
+
+  const box = (await page.locator(SEEK).boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect.poll(() => fillNow(page), { timeout: 1_000 }).toBeGreaterThan(55);
+
+  // The release lands on the document and NEVER on the input — the shape of
+  // every pointerup that gets away. Deliberately no page.mouse.up(): a real one
+  // would find the input and commit, which is the case that already works.
+  await page.evaluate(() =>
+    document.dispatchEvent(
+      new PointerEvent("pointerup", { bubbles: true, composed: true }),
+    ),
+  );
+
+  const after = await sampleFill(page, 400);
+  expect(new Set(after).size).toBeGreaterThan(10);
+});
+
+test("a drag that leaves the bar vertically still owns it", async ({ page }) => {
+  const log = await installBackend(page, { ...catalogHandlers, Seek: null });
+  await installSocket(page);
+  await page.goto("/");
+  await barReady(page);
+
+  const box = (await page.locator(SEEK).boundingBox())!;
+  const y = box.y + box.height / 2;
+  const at = (frac: number) => box.x + box.width * frac;
+
+  await page.mouse.move(at(0.7), y);
+  await page.mouse.down();
+  await expect.poll(() => fillNow(page), { timeout: 1_000 }).toBeGreaterThan(65);
+
+  // Straight up, far clear of the 14px band and into the track list.
+  await page.mouse.move(at(0.3), y - 220);
+  await expect.poll(() => fillNow(page), { timeout: 1_000 }).toBeLessThan(35);
+
+  // Nothing may be selected: a drag is a drag, not a text sweep.
+  expect(await page.evaluate(() => String(window.getSelection() ?? ""))).toBe("");
+
+  await page.mouse.up();
+  await expect.poll(() => log.calls).toContain("Seek");
+
+  // And the bar is alive again. This is the half the user feels later: a
+  // scrubbing flag that never cleared leaves the glide frozen, so playback
+  // carries on and nothing on screen moves.
+  const after = await sampleFill(page, 400);
+  expect(new Set(after).size).toBeGreaterThan(10);
 });
 
 test("a drag owns the bar; the glide does not fight it", async ({ page }) => {
