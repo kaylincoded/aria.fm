@@ -335,10 +335,13 @@ body[data-keyboard-nav] *:focus-visible {
 .slider.slider-edge:disabled + .seek-fill {
   opacity: 0.4;
 }
-/* No dot at rest — a bead riding a hairline reads as debris. The thumb keeps
-   its box (dragging needs one) and only takes on colour when grabbed or
-   hovered. margin-top pulls its centre from the 14px box's middle onto the
-   2px line at the top. */
+/* The input's own thumb is never drawn (aria.fm-v27k). It is positioned from
+   the input's VALUE, which is quantised twice — displayMs moves once a second
+   by design, and step=1000 snaps a range value to whole seconds regardless — so
+   at a wide window it jumps about nine pixels a second beside a line that is
+   moving every frame. The visible dot is .seek-thumb below, written by the same
+   glide that writes the fill. This box still exists and still has its geometry,
+   because it is what the pointer actually grabs. */
 .slider.slider-edge::-webkit-slider-thumb {
   width: 10px;
   height: 10px;
@@ -349,13 +352,53 @@ body[data-keyboard-nav] *:focus-visible {
   background: transparent;
   box-shadow: none;
 }
-.slider.slider-edge:hover::-webkit-slider-thumb,
-.slider.slider-edge:active::-webkit-slider-thumb,
-.slider.slider-edge:focus-visible::-webkit-slider-thumb {
-  /* Line thickens to 3px on hover, so the centre moves down half a pixel. */
-  margin-top: -3.5px;
+
+/* The dot. Full-width <i>, so translateX(P%) resolves against the bar and puts
+   its left edge P% along; the dot is drawn centred on that edge. No dot at rest
+   — a bead riding a hairline reads as debris — so it only takes on colour when
+   the control is grabbed, hovered or focused, exactly as the native one did. */
+.seek-thumb {
+  pointer-events: none;
+  height: 0;
+}
+.seek-thumb > i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 0;
+  /* Written every frame by useProgressGlide. Promoted for the same reason the
+     fill is: a compositor commit rather than a repaint, and a leading edge that
+     is filtered instead of snapped. */
+  transform: translateX(0%);
+  will-change: transform;
+}
+.seek-thumb > i::after {
+  content: "";
+  position: absolute;
+  /* Centred on the fill's leading edge: half the 10px dot left, and (2 - 10) / 2
+     up to sit on the 2px line — the same arithmetic the native thumb used. */
+  left: -5px;
+  top: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
   background: var(--color-foreground);
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  opacity: 0;
+}
+/* The input is the first of the three siblings, so the reveal reaches the dot
+   with ~ where the fill gets +. */
+.slider.slider-edge:hover ~ .seek-thumb > i::after,
+.slider.slider-edge:active ~ .seek-thumb > i::after,
+.slider.slider-edge:focus-visible ~ .seek-thumb > i::after {
+  /* Line thickens to 3px on hover, so the centre moves down half a pixel. */
+  top: -3.5px;
+  opacity: 1;
+}
+/* Parked (aria.fm-ry1t): dimmed with the rest of the control. */
+.slider.slider-edge:disabled ~ .seek-thumb {
+  opacity: 0.4;
 }
 
 .slider::-webkit-slider-thumb {
