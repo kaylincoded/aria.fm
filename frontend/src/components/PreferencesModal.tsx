@@ -130,7 +130,15 @@ export function PreferencesModal({ open, onClose }: Props) {
           </button>
         </nav>
 
-        <div className="flex-1 min-w-0 flex flex-col">
+        {/* min-h-0 as well as min-w-0: at sm+ the dialog is a ROW and the width
+            guard is the one that matters, but below sm it is a COLUMN, and
+            without min-h-0 this child refuses to shrink below its content's
+            min-content height. The Playback tab is the one with enough content
+            to hit it — narrow enough and the EQ block wraps taller than the
+            520px dialog — so the column overflowed and the dialog's
+            overflow-hidden cut the settings-path footer in half
+            (aria.fm-34hv). */}
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           {/* Hidden below sm: the active tab names itself in the strip, so
               this row would repeat it and cost 44px of a phone's height. */}
           <header className="hidden sm:flex items-center justify-between px-5 py-3 border-b border-border">
@@ -1077,8 +1085,7 @@ function PlaybackTab({
           </span>
           <span className="text-xs text-muted-foreground/70">
             When an album, playlist or queue runs out, Spotify keeps going
-            with tracks it picks. Off stops at the end. Reconnects playback to
-            apply.
+            with tracks it picks. Off stops at the end.
           </span>
         </div>
         <div className="mt-0.5">
@@ -1100,8 +1107,7 @@ function PlaybackTab({
           <span className="text-xs text-muted-foreground/70">
             Evens out loudness differences between tracks, the way the Spotify
             app does. Also buys back headroom, so loud masters stop clipping
-            before the volume control can touch them. Reconnects playback to
-            apply.
+            before the volume control can touch them.
           </span>
         </div>
         <div className="mt-0.5">

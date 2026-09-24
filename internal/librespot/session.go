@@ -39,6 +39,12 @@ var ErrAutoplayUnsupported = errors.New("librespot: autoplay not supported by th
 // setting stands and the preference can't be enforced.
 var ErrSetAutoplayUnsupported = errors.New("librespot: setting autoplay not supported by this librespot-ffi build")
 
+// ErrSetNormalisationUnsupported signals that the loaded cdylib predates the
+// lrs_set_normalisation export (librespot-ffi < 0.1.8). The setting still
+// applies, but only from the next session — the caller has to restart to
+// honour it (aria.fm-oy56).
+var ErrSetNormalisationUnsupported = errors.New("librespot: setting normalisation live not supported by this librespot-ffi build")
+
 // ErrInvalidArgument is LRS_ERR_INVALID_ARG: the cdylib rejected an argument
 // rather than acting on it. Exported so cmd/ffi-smoke can tell it apart from
 // ErrNotInitialized, which is what makes an offline argument-marshalling check
@@ -432,10 +438,10 @@ func (s *Session) GetAutoplayContext(seedURI string) ([]byte, error) {
 // SetAutoplay decides whether Spotify keeps playing similar tracks once a
 // context runs out (aria.fm-bq4w).
 //
-// Applies from the NEXT session: librespot fixes the setting into the Session
-// when it is built, so a change while one is running takes a restart. Safe to
-// call before the session starts, which is the normal path — the host seeds
-// the preference and then connects.
+// Applies to the RUNNING session from librespot-ffi 0.1.8 on, with no restart
+// (aria.fm-oy56); before that it took effect only from the next session. Safe
+// to call before the session starts, which is still the normal path — the host
+// seeds the preference and then connects.
 //
 // Returns ErrSetAutoplayUnsupported against a cdylib older than 0.1.6, where
 // the account's own setting stands.
@@ -445,6 +451,28 @@ func (s *Session) SetAutoplay(mode AutoplayMode) error {
 	}
 	if code := s.r.setAutoplay(int32(mode)); code != ffiOK {
 		return fmt.Errorf("librespot.SetAutoplay(%d): %s", mode, ffiErrorString(code))
+	}
+	return nil
+}
+
+// SetNormalisation applies a loudness-normalisation change to the RUNNING
+// player, with no restart and no interruption to what is playing
+// (aria.fm-oy56). The factor is recomputed for the track already loaded, so
+// the change is heard on that track rather than the next one.
+//
+// Takes the same Normalisation the start calls take, so there is one shape for
+// the setting and one place it is built (App.normalisationPreference).
+//
+// Returns ErrSetNormalisationUnsupported against a cdylib older than 0.1.8.
+// That is not a failure to save: the preference is already persisted, and the
+// caller's fallback is the session restart that used to be the only mechanism.
+func (s *Session) SetNormalisation(norm Normalisation) error {
+	if s.r.setNormalisation == nil {
+		return ErrSetNormalisationUnsupported
+	}
+	code := s.r.setNormalisation(int32(norm.Mode), norm.PregainDB, norm.ThresholdDBFS)
+	if code != ffiOK {
+		return fmt.Errorf("librespot.SetNormalisation(%d): %s", norm.Mode, ffiErrorString(code))
 	}
 	return nil
 }

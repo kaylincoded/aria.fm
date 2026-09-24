@@ -165,6 +165,27 @@ export function fillTransform(positionMs: number, durationMs: number): string {
   return `translateX(${(pct - 100).toFixed(4)}%)`;
 }
 
+/**
+ * Where the drag thumb sits, as the transform written to `.seek-thumb > i`
+ * (globals.css). The element is the full width of the bar, so a percentage
+ * translate resolves against that width and P% puts its left edge — and the
+ * dot centred on it — P% along.
+ *
+ * It exists for the same reason `.seek-fill > i` does, one level up. The thumb
+ * used to be the native range thumb, positioned from the input's `value`, and
+ * that value is quantised twice: `displayMs` moves once a second by design, and
+ * `step={1000}` snaps a range input's value to whole seconds regardless. At a
+ * wide window and a three-minute track that is a nine-pixel jump once a second,
+ * riding a line that is moving continuously beside it (aria.fm-v27k).
+ *
+ * Four decimals for the same reason fillTransform uses them: round any coarser
+ * and the glide quantises back into steps.
+ */
+export function thumbTransform(positionMs: number, durationMs: number): string {
+  const pct = durationMs > 0 ? clamp((positionMs / durationMs) * 100, 0, 100) : 0;
+  return `translateX(${pct.toFixed(4)}%)`;
+}
+
 const nowMs = () => performance.now();
 
 export interface GlideOpts {
@@ -182,6 +203,8 @@ export interface GlideOpts {
 export interface Glide {
   /** Attach to `.seek-fill > i`. The hook owns that element's transform outright. */
   ref: (node: HTMLElement | null) => void;
+  /** Attach to `.seek-thumb > i`. Owned outright too, and for the same reason. */
+  thumbRef: (node: HTMLElement | null) => void;
   /**
    * The position for anything React renders — the input's value and the
    * timestamp. Moves once a second, not once a frame.
@@ -203,6 +226,7 @@ export function useProgressGlide(o: GlideOpts): Glide {
 
   const [displayMs, setDisplayMs] = useState(positionMs);
   const node = useRef<HTMLElement | null>(null);
+  const thumbNode = useRef<HTMLElement | null>(null);
   const lastSecond = useRef(-1);
 
   // Read by effects that must not re-run when these change: a duration
@@ -220,6 +244,9 @@ export function useProgressGlide(o: GlideOpts): Glide {
   const paint = useCallback((ms: number, force: boolean) => {
     if (node.current) {
       node.current.style.transform = fillTransform(ms, durationRef.current);
+    }
+    if (thumbNode.current) {
+      thumbNode.current.style.transform = thumbTransform(ms, durationRef.current);
     }
     const second = Math.floor(ms / 1000);
     if (force || second !== lastSecond.current) {
@@ -240,6 +267,17 @@ export function useProgressGlide(o: GlideOpts): Glide {
     node.current = el;
     if (el) {
       el.style.transform = fillTransform(
+        readClock(clock.current!, nowMs(), durationRef.current),
+        durationRef.current,
+      );
+    }
+  }, []);
+
+  // The thumb attaches the same way and for the same reason.
+  const thumbRef = useCallback((el: HTMLElement | null) => {
+    thumbNode.current = el;
+    if (el) {
+      el.style.transform = thumbTransform(
         readClock(clock.current!, nowMs(), durationRef.current),
         durationRef.current,
       );
@@ -312,5 +350,5 @@ export function useProgressGlide(o: GlideOpts): Glide {
     [paint],
   );
 
-  return { ref, displayMs, read, seek, scrub };
+  return { ref, thumbRef, displayMs, read, seek, scrub };
 }

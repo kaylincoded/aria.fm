@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"log"
 
@@ -19,9 +20,11 @@ import (
 // context runs out — "" to follow the account, "off", or "on"
 // (Preferences ▸ Playback, aria.fm-bq4w).
 //
-// librespot fixes the setting into its Session at build time, so this
-// restarts the session to apply it. That is the same restart the audio-cache
-// cap uses, and it resumes where playback was.
+// Applied to the running session, with no restart and nothing interrupted
+// (aria.fm-oy56). librespot used to fix this into its Session at build time,
+// which is why this restarted; the patched build carries a live override
+// instead. Against a cdylib that predates it, applyAutoplay reports the
+// setter unsupported and the restart is still the mechanism.
 func (a *App) SetAutoplay(mode string) error {
 	switch mode {
 	case "", "off", "on":
@@ -33,7 +36,9 @@ func (a *App) SetAutoplay(mode string) error {
 	}); err != nil {
 		return err
 	}
-	a.applyAutoplay(mode)
+	if a.applyAutoplay(mode) {
+		return nil
+	}
 	return a.requestSessionRestart(false)
 }
 
@@ -41,13 +46,14 @@ func (a *App) SetAutoplay(mode string) error {
 // stream at unity, "auto", "album" or "track" (Preferences ▸ Playback,
 // aria.fm-ny3l).
 //
-// Like autoplay, librespot fixes this into the player at session-build time,
-// so it restarts the session to apply and resumes where playback was. Unlike
-// autoplay there is no apply-now path at all: the value travels only as an
-// argument to the FFI start call, so the restart IS the mechanism.
+// Applied to the running player, with no restart and nothing interrupted
+// (aria.fm-oy56). The factor is recomputed for the track already loaded, so
+// the change is heard on that track rather than the next one.
 //
-// Requires librespot-ffi >= 0.1.7. Against an older cdylib the argument does
-// not exist; the pin is what guarantees it, not a runtime probe.
+// The value travels as an argument to the FFI start call as well, so a session
+// that starts later carries it without this being called again. Requires
+// librespot-ffi >= 0.1.7 for the argument and >= 0.1.8 for the live setter;
+// against a cdylib with only the former, the restart is still the mechanism.
 func (a *App) SetNormalisation(mode string) error {
 	switch mode {
 	case "", "off", "auto", "album", "track":
@@ -59,15 +65,37 @@ func (a *App) SetNormalisation(mode string) error {
 	}); err != nil {
 		return err
 	}
+	if a.applyNormalisation() {
+		return nil
+	}
 	return a.requestSessionRestart(false)
 }
 
-// applyAutoplay hands the preference to librespot. Called before a session
-// starts (the value is read when the Session is built) and again on change,
-// where it lands for the restart that follows.
-func (a *App) applyAutoplay(mode string) {
+// applyNormalisation hands the current preference to the running player and
+// reports whether it landed. False means nothing was applied — no session, or
+// a cdylib without the setter — and the caller falls back to the restart.
+func (a *App) applyNormalisation() bool {
+	if a.librespot == nil || !a.hasLiveSession() {
+		return false
+	}
+	if err := a.librespot.SetNormalisation(a.normalisationPreference()); err != nil {
+		// Unsupported is the expected answer on an older pinned cdylib and
+		// says nothing is wrong; anything else is worth the line.
+		if !errors.Is(err, librespot.ErrSetNormalisationUnsupported) {
+			log.Printf("aria: normalisation not applied live: %v", err)
+		}
+		return false
+	}
+	return true
+}
+
+// applyAutoplay hands the preference to librespot and reports whether it took
+// effect on the running session. Called before a session starts, where it
+// seeds the value and returns false because there is nothing running yet, and
+// again on change, where true means the caller need not restart anything.
+func (a *App) applyAutoplay(mode string) bool {
 	if a.librespot == nil {
-		return
+		return false
 	}
 	m := librespot.AutoplayAccount
 	switch mode {
@@ -80,7 +108,12 @@ func (a *App) applyAutoplay(mode string) {
 		// An older pinned cdylib has no such export; the account's own
 		// setting stands and there is nothing the user can do about it here.
 		log.Printf("aria: autoplay preference not applied: %v", err)
+		return false
 	}
+	// The call landing is not the same as it being live: before 0.1.8 the
+	// setter only seeded the next session. A live session is what makes it
+	// take effect now.
+	return a.hasLiveSession()
 }
 
 // SetHotkeyHints persists when the hotkey hint caps render — "always",

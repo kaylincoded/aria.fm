@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   fillTransform,
+  thumbTransform,
   readClock,
   reconcile,
   seekClock,
@@ -156,5 +157,31 @@ describe("fillTransform", () => {
     expect(fillTransform(42_000, 0)).toBe("translateX(-100.0000%)");
     expect(fillTransform(-1, DUR)).toBe("translateX(-100.0000%)");
     expect(fillTransform(DUR * 2, DUR)).toBe("translateX(0.0000%)");
+  });
+});
+
+describe("thumbTransform", () => {
+  it("resolves a single frame of playback", () => {
+    // The thumb has to clear the same bar the fill does. It used to ride the
+    // input's value, which is quantised to whole seconds twice over, so a
+    // frame of travel moved it not at all and a second of travel moved it
+    // about nine pixels at once (aria.fm-v27k).
+    expect(thumbTransform(42_000, DUR)).not.toBe(thumbTransform(42_016, DUR));
+  });
+
+  it("tracks the fill exactly, offset by the hundred percent it is slid", () => {
+    // Two elements, one position. If these ever disagree the dot separates
+    // from the end of the line it is supposed to sit on.
+    for (const ms of [0, 1, 4_321, 90_000, DUR - 1, DUR]) {
+      const fill = Number(/\((-?[\d.]+)%\)/.exec(fillTransform(ms, DUR))![1]);
+      const thumb = Number(/\((-?[\d.]+)%\)/.exec(thumbTransform(ms, DUR))![1]);
+      expect(thumb).toBeCloseTo(fill + 100, 4);
+    }
+  });
+
+  it("sits at the start with no track and never leaves the track", () => {
+    expect(thumbTransform(42_000, 0)).toBe("translateX(0.0000%)");
+    expect(thumbTransform(-1, DUR)).toBe("translateX(0.0000%)");
+    expect(thumbTransform(DUR * 2, DUR)).toBe("translateX(100.0000%)");
   });
 });

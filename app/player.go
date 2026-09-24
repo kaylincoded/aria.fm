@@ -31,6 +31,10 @@ type player interface {
 	Seek(positionMs int) error
 	SetVolume(percent int) error
 	SetAutoplay(mode librespot.AutoplayMode) error
+	// SetNormalisation applies a loudness change to the running player
+	// (aria.fm-oy56). Returns librespot.ErrSetNormalisationUnsupported
+	// against a cdylib older than 0.1.8, where the caller restarts instead.
+	SetNormalisation(norm librespot.Normalisation) error
 
 	RegisterEventHandler(fn librespot.EventHandler)
 	RegisterPCMCallback(fn librespot.PCMHandler)

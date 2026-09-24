@@ -145,6 +145,25 @@ func main() {
 	}
 	fmt.Println("discovery: lrs_discovery_start/stop present.")
 
+	// Live normalisation (aria.fm-oy56). optionalBind means an absent symbol
+	// is not a load failure — SetNormalisation just reports it unsupported and
+	// the app falls back to restarting the session. That fallback is correct
+	// and silent, so nothing else here would notice a cdylib that shipped
+	// without the export while the pin claimed 0.1.8.
+	//
+	// With no player running the call is a no-op that still resolves the
+	// symbol, which is exactly what is being checked.
+	if err := s.SetNormalisation(librespot.Normalisation{
+		Mode:          librespot.NormalisationAuto,
+		PregainDB:     librespot.NormalisationPregainDefault,
+		ThresholdDBFS: librespot.NormalisationThresholdDefault,
+	}); err != nil {
+		log.Fatalf("live normalisation: lrs_set_normalisation returned %v, want nil — "+
+			"a cdylib without this export makes every preference change restart "+
+			"the session again, which is the bug aria.fm-oy56 removed", err)
+	}
+	fmt.Println("live normalisation: lrs_set_normalisation present.")
+
 	if *play {
 		// The loading-side API makes session start a few lines
 		// (RegisterEventHandler → Init → StartWithToken), but P1-1 also

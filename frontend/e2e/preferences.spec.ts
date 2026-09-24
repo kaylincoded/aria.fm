@@ -120,3 +120,78 @@ test("Escape closes preferences", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(modal(page)).toHaveCount(0, { timeout: 5_000 });
 });
+
+// aria.fm-34hv. Reported at 463x885 CSS — a 579px Hyprland window at a 1.25
+// display scale — where the settings-path footer was sliced in half by the
+// dialog's own overflow-hidden.
+//
+// Two things have to be true together to see it, which is why it read as
+// "sometimes, and only on Playback". The dialog is a flex ROW at sm+ and a
+// COLUMN below it, and only the column direction needs a min-h-0 on the content
+// child; and only the Playback tab has enough content — the EQ block, ten bands
+// and a preset row — to wrap taller than the 520px dialog once the width gets
+// small enough. Without the guard the child refuses to shrink below its
+// min-content height, overflows, and the footer is cut.
+//
+// Fixture, not the machine: a real home directory in here would fail on
+// everyone else's. The footer renders whatever the backend hands it, so the
+// only thing the path has to be is plausible.
+const SETTINGS_PATH = "/home/example/.config/aria.fm/settings.json";
+
+const LOUD_EQ = {
+  SettingsPath: SETTINGS_PATH,
+  GetEQBands: [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000],
+  GetEQPresets: [
+    { name: "Flat", gains: new Array(10).fill(0) },
+    { name: "Rock", gains: [4, 3, 1, -1, -2, -1, 2, 4, 5, 5] },
+  ],
+  GetSettings: {
+    cache: { audio_limit_bytes: 8_589_934_592 },
+    audio: {
+      volume_percent: 75,
+      // Enabled, or the slider block never renders and the tab is short —
+      // which is the whole of the content this is about.
+      eq: { enabled: true, preset: "rock", gains: [4, 3, 1, -1, -2, -1, 2, 4, 5, 5] },
+    },
+    update: { auto_check: true, whats_new_auto_show: true, last_seen_version: "v0.7.5" },
+    ui: { hotkey_hints: "" },
+    playback: { autoplay: "", normalisation: "auto" },
+  },
+};
+
+for (const width of [463, 520, 600, 900]) {
+  test(`the settings path stays inside the dialog at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 885 });
+    await installBackend(page, { ...catalogHandlers, ...LOUD_EQ });
+    await installSocket(page);
+    await page.goto("/");
+    await expect(page.locator("#root")).not.toBeEmpty({ timeout: 10_000 });
+    // Below xs the sidebar is off-canvas, so the shortcut is the only way in
+    // at the width that actually reproduces this.
+    await page.keyboard.press("Control+,");
+    await expect(modal(page)).toBeVisible({ timeout: 5_000 });
+    await modal(page).getByRole("button", { name: "Playback", exact: true }).first().click();
+    await expect(page.getByText(/Volume normalisation/i).first()).toBeVisible();
+
+    const { dialogBottom, footerTop, footerBottom, footerHeight, footerNeeds } =
+      await page.evaluate(() => {
+        const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+        const footer = dialog.querySelector("footer") as HTMLElement;
+        const d = dialog.getBoundingClientRect();
+        const f = footer.getBoundingClientRect();
+        return {
+          dialogBottom: d.bottom,
+          footerTop: f.top,
+          footerBottom: f.bottom,
+          footerHeight: f.height,
+          footerNeeds: footer.scrollHeight,
+        };
+      });
+
+    // Both halves. Below the dialog's edge is the reported bug; squeezed to
+    // less than its own text needs would be the same thing by another route.
+    expect(footerBottom).toBeLessThanOrEqual(dialogBottom + 1);
+    expect(footerTop).toBeLessThan(dialogBottom);
+    expect(footerHeight).toBeGreaterThanOrEqual(footerNeeds);
+  });
+}
