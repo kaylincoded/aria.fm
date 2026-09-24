@@ -74,6 +74,9 @@ type raw struct {
 	// Same shape as startWithToken with a serialized librespot Credentials
 	// object in the token's place (ffi >= 0.1.6).
 	startWithCredentials func(name string, credentialsJSON string, cacheDir string, audioCacheLimitBytes uint64, normalisation int32, pregainDB float64, thresholdDBFS float64) int32
+	// Same three arguments as the start calls, applied to the RUNNING player
+	// (librespot-ffi >= 0.1.8).
+	setNormalisation func(normalisation int32, pregainDB float64, thresholdDBFS float64) int32
 	discoveryStart       func(name string) int32
 	discoveryStop        func() int32
 	stop                 func() int32
@@ -113,6 +116,10 @@ func bind(handle uintptr) *raw {
 	// pinned cdylib, where SetAutoplay reports it unsupported and the
 	// account's own autoplay setting stands.
 	optionalBind(&r.setAutoplay, handle, "lrs_set_autoplay")
+	// Optional: present only in librespot-ffi >= 0.1.8 (aria.fm-oy56). Absent
+	// on an older pinned cdylib, where SetNormalisation reports it unsupported
+	// and the caller restarts the session to apply the change instead.
+	optionalBind(&r.setNormalisation, handle, "lrs_set_normalisation")
 	// Optional: present only in librespot-ffi >= 0.1.6 (aria.fm-xzbk.3).
 	// Absent on an older pinned cdylib, where the stored-credential path
 	// reports itself unsupported and sign-in falls back to the OAuth grant

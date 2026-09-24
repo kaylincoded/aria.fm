@@ -49,6 +49,10 @@ type fakePlayer struct {
 	startCredErr    error
 	credStartCalls  int
 	lastCredentials string
+
+	normSetCalls int
+	lastNormSet  librespot.Normalisation
+	normSetErr   error
 }
 
 func (f *fakePlayer) Init() error { return nil }
@@ -76,6 +80,14 @@ func (f *fakePlayer) Prev() error                              { return nil }
 func (f *fakePlayer) Seek(int) error                           { return nil }
 func (f *fakePlayer) SetVolume(int) error                      { return nil }
 func (f *fakePlayer) SetAutoplay(librespot.AutoplayMode) error { return nil }
+
+// lastNormSet records what a live normalisation change was handed, and
+// normSetErr drives the unsupported-cdylib path (aria.fm-oy56).
+func (f *fakePlayer) SetNormalisation(norm librespot.Normalisation) error {
+	f.normSetCalls++
+	f.lastNormSet = norm
+	return f.normSetErr
+}
 
 func (f *fakePlayer) RegisterEventHandler(librespot.EventHandler) {}
 func (f *fakePlayer) RegisterPCMCallback(librespot.PCMHandler)    {}
