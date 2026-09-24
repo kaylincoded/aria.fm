@@ -385,6 +385,10 @@ func (a *App) hasLiveSession() bool {
 // transitions through fastRestart (skipping the reconnect backoff). If
 // no session is live this is a no-op.
 //
+// It also snapshots what is playing, so the new session resumes the track at
+// its position through the same device-gated path a reconnect uses. A restart
+// the user asked for is still an interruption; it should not also be a stop.
+//
 // withClear=true additionally wipes the audio dir between Stop and the
 // next Start.
 func (a *App) requestSessionRestart(withClear bool) error {
@@ -419,16 +423,52 @@ func (a *App) requestSessionRestart(withClear bool) error {
 	if withClear {
 		a.pendingClearAudio = true
 	}
+	// A restart we asked for has to come back to where playback was, exactly
+	// as a restart the network forced on us does. This is the half that was
+	// missing: fastRestart skips scheduleReconnect, and scheduleReconnect was
+	// the only place a snapshot was ever taken, so every Apply, Clear cache,
+	// autoplay and normalisation toggle stopped the music dead and left the
+	// user to press Play (aria.fm-hk2b).
+	//
+	// Captured here rather than when the stop lands, because by then the
+	// teardown has had a chance to move lastState — EventPlayerStopped
+	// freezes it, and a poll can answer in between.
+	captured := a.captureResumeLocked()
 	a.mu.Unlock()
 	if err := a.librespot.Stop(); err != nil {
 		log.Printf("aria: requestSessionRestart: librespot.Stop: %v", err)
 		a.mu.Lock()
 		a.pendingApplyRestart = false
 		a.pendingClearAudio = false
+		// No restart is coming, so the snapshot has no consumer. Leaving it
+		// armed would hand a stale track and position to whatever reconnect
+		// happens next, minutes later.
+		if captured {
+			a.resumeOnReconnect = nil
+		}
 		a.mu.Unlock()
 		return err
 	}
 	return nil
+}
+
+// captureResumeLocked records what is playing right now so the session that
+// replaces this one can pick it up. Returns whether it set the snapshot: an
+// existing one is never overwritten, because it was taken closer to the
+// moment playback actually stopped and a later read is the staler of the two.
+//
+// Callers must hold a.mu.
+func (a *App) captureResumeLocked() bool {
+	if a.resumeOnReconnect != nil || a.lastState == nil || a.lastState.Item == nil {
+		return false
+	}
+	a.resumeOnReconnect = &resumeSnapshot{
+		trackURI:   a.lastState.Item.URI,
+		positionMs: a.lastState.ProgressMs,
+		wasPlaying: a.lastState.IsPlaying,
+		context:    a.lastState.Context,
+	}
+	return true
 }
 
 // GetSessionState returns a snapshot of the current session lifecycle.
@@ -579,14 +619,8 @@ func (a *App) scheduleReconnect() {
 	// retries within the same disconnect would overwrite with a stale
 	// progress value. resumeOnReconnect is cleared on a successful
 	// connect, so a fresh disconnect always re-captures.
-	if attempt == 0 && a.resumeOnReconnect == nil && a.lastState != nil &&
-		a.lastState.Item != nil {
-		a.resumeOnReconnect = &resumeSnapshot{
-			trackURI:   a.lastState.Item.URI,
-			positionMs: a.lastState.ProgressMs,
-			wasPlaying: a.lastState.IsPlaying,
-			context:    a.lastState.Context,
-		}
+	if attempt == 0 {
+		a.captureResumeLocked()
 	}
 	a.mu.Unlock()
 
