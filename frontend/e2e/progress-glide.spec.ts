@@ -20,6 +20,7 @@ import { catalogHandlers, playingTrack, tracks } from "./fixtures/catalog";
 
 const SEEK = 'input[aria-label="Seek"]';
 const FILL = ".seek-fill > i";
+const THUMB = ".seek-thumb > i";
 
 /** Where the filled part of the line ends, as a percentage of the bar. */
 async function fillNow(page: Page): Promise<number> {
@@ -121,6 +122,112 @@ test("the transform moves every frame, not four times a second", async ({ page }
 // The 2s reconcile stays authoritative. A glide that drifts from the real
 // position and then jumps at the poll is worse than the staircase, because it
 // is wrong for two seconds at a time rather than merely stepped.
+// The thumb, which had the fill's disease one level up (aria.fm-v27k). It was
+// the native range thumb, positioned from the input's VALUE — and that value is
+// quantised twice, by displayMs moving once a second and by step=1000 snapping
+// a range value to whole seconds. So the dot jumped ~9px once a second while
+// the line it rides moved every frame.
+//
+// Measured through the element's own rect rather than its style string: the
+// rect is what the transform actually resolved to, and it is fractional.
+async function thumbLeft(page: Page): Promise<number> {
+  return page.locator(THUMB).evaluate((el) => el.getBoundingClientRect().left);
+}
+
+test("the thumb moves every frame, like the line it rides", async ({ page }) => {
+  await installBackend(page, catalogHandlers);
+  await installSocket(page);
+  await page.goto("/");
+  await barReady(page);
+
+  const samples = await page.evaluate(
+    ([sel, dur]) =>
+      new Promise<number[]>((done) => {
+        const el = document.querySelector(sel as string) as HTMLElement | null;
+        if (!el) return done([]);
+        const out: number[] = [];
+        const t0 = performance.now();
+        const tick = () => {
+          out.push(el.getBoundingClientRect().left);
+          if (performance.now() - t0 >= (dur as number)) done(out);
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    [THUMB, 800] as const,
+  );
+
+  expect(samples.length).toBeGreaterThan(20);
+  // The assertion that fails against a value-driven thumb: quantised to whole
+  // seconds it can take at most two distinct positions in 800ms, however often
+  // it is sampled.
+  expect(new Set(samples).size).toBeGreaterThan(20);
+  expect(samples.every((v, i) => i === 0 || v >= samples[i - 1])).toBe(true);
+});
+
+test("the thumb stays on the end of the line", async ({ page }) => {
+  await installBackend(page, catalogHandlers);
+  const socket = await installSocket(page);
+  await page.goto("/");
+  await barReady(page);
+
+  // Paused, so nothing moves between the two reads and the comparison is of
+  // one instant. A dot that lags the line by even a few pixels reads as the
+  // two being different controls.
+  for (const ms of [30_000, 90_000, 150_000]) {
+    await socket.emit("playback:state", {
+      ...playingTrack,
+      is_playing: false,
+      progress_ms: ms,
+    });
+    const want = (ms / tracks[0].duration_ms) * 100;
+    await expect.poll(() => fillNow(page), { timeout: 2_000 }).toBeCloseTo(want, 3);
+
+    const bar = (await page.locator(THUMB).boundingBox())!;
+    const fillEnd = (await page.locator(FILL).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.right;
+    }))!;
+    // The <i> is full width and slid right; its left edge is where the dot is
+    // centred, and that is the fill's leading edge.
+    expect(Math.abs(bar.x - fillEnd)).toBeLessThan(1);
+  }
+});
+
+test("the dot renders at sub-pixel steps, not whole ones", async ({ page }) => {
+  await installBackend(page, catalogHandlers);
+  const socket = await installSocket(page);
+  await page.goto("/");
+  await barReady(page);
+
+  // The dot is transparent at rest by design, so hover to reveal it. Without
+  // this the strip below is six identical images of an empty line and the test
+  // passes for the wrong reason.
+  await page.locator(SEEK).hover();
+
+  const box = (await page.getByRole("contentinfo").boundingBox())!;
+  const shots: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    await socket.emit("playback:state", {
+      ...playingTrack,
+      is_playing: false,
+      progress_ms: 60_000 + i * 30,
+    });
+    await expect
+      .poll(() => fillNow(page), { timeout: 2_000 })
+      .toBeCloseTo(((60_000 + i * 30) / tracks[0].duration_ms) * 100, 3);
+    // Tall enough to contain the dot, which sits 4px above the footer's edge.
+    const buf = await page.screenshot({
+      clip: { x: box.x, y: box.y - 5, width: box.width, height: 12 },
+    });
+    shots.push(buf.toString("base64"));
+  }
+
+  // Same sweep the line's own spec uses: roughly one pixel of travel, six
+  // renderings. A dot snapped to the input's value renders one.
+  expect(new Set(shots).size).toBe(6);
+});
+
 test("a poll that disagrees wins, and wins promptly", async ({ page }) => {
   await installBackend(page, catalogHandlers);
   const socket = await installSocket(page);

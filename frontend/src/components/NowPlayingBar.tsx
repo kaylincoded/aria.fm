@@ -402,6 +402,17 @@ export function NowPlayingBar({
         <i ref={glide.ref} />
       </div>
 
+      {/* The drag thumb, for the same reason the line moved out here: the
+          native range thumb is positioned from the input's value, and that
+          value is quantised to whole seconds twice over — displayMs moves once
+          a second by design, and step={1000} snaps it again. Beside a line
+          gliding every frame that reads as the dot dragging its heels
+          (aria.fm-v27k). The input keeps the 14px grab band and the
+          accessibility tree; its own thumb is invisible. */}
+      <div className="seek-thumb absolute inset-x-0 top-0 z-30" style={cell(160)} aria-hidden>
+        <i ref={glide.thumbRef} />
+      </div>
+
       {/* Left cell: the status label and the loaded track occupy the same
           box and cross-fade, so neither one pops over the other. Clipped
           because the 56px artwork outgrows the 40px strip while it leaves. */}
