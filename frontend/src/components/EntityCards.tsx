@@ -1,3 +1,4 @@
+import { releaseYear } from "../lib/releaseDate";
 import { Disc3 } from "lucide-react";
 import { useTrackArt } from "../lib/imageCache";
 import { FadeImg } from "./FadeImg";
@@ -30,7 +31,7 @@ export function AlbumCard({
   highlight?: string;
 }) {
   const cover = useTrackArt(album.images?.[0]?.url);
-  const year = album.release_date?.slice(0, 4);
+  const year = releaseYear(album.release_date);
   return (
     <button
       onClick={onClick}

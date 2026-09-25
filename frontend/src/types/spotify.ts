@@ -27,6 +27,9 @@ export interface Album {
   images?: Image[];
   artists?: Artist[];
   release_date?: string;
+  // "year" | "month" | "day" — how much of release_date is real. Older
+  // catalogue is routinely year-only (aria.fm-px0i).
+  release_date_precision?: string;
   album_type?: string;
   total_tracks?: number;
   genres?: string[];
