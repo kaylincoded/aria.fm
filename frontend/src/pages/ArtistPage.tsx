@@ -1,3 +1,4 @@
+import { releaseYear } from "../lib/releaseDate";
 import {
   useCallback,
   useEffect,
@@ -599,7 +600,7 @@ function AlbumCard({
   isPending?: boolean;
 }) {
   const cover = useTrackArt(album.images?.[1]?.url ?? album.images?.[0]?.url);
-  const year = album.release_date?.slice(0, 4);
+  const year = releaseYear(album.release_date);
   // Warm the entity + high-res hero during hover (same trick as
   // RelatedArtistCard) so clicking the card lands on AlbumPage with the
   // hero already in cache. Hover-gated, NOT on mount: a 50-card grid

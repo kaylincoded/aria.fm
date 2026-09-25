@@ -13,6 +13,7 @@ import { hintArtist, peekAlbumHint, takeFocusTrack } from "../lib/hints";
 import { buildAlbumMenu } from "../lib/menus/album";
 import { useNav } from "../lib/nav";
 import { useTrackArt } from "../lib/imageCache";
+import { formatReleaseDate } from "../lib/releaseDate";
 import { EmptyState } from "../components/EmptyState";
 import { FrostPanel } from "../components/FrostPanel";
 import { useRegisterHeroBackdrop } from "../components/HeroBackdrop";
@@ -229,7 +230,7 @@ export function AlbumPage({
   }
 
   const totalMs = tracks.reduce((acc, t) => acc + t.duration_ms, 0);
-  const year = album.release_date?.slice(0, 4);
+  const year = formatReleaseDate(album.release_date, album.release_date_precision);
 
   const openAlbumMenu = (e: React.MouseEvent) =>
     ctxMenu.open(e, () =>
