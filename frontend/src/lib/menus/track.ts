@@ -25,6 +25,11 @@ export interface TrackMenuCallbacks {
   // Push a toast. kind defaults to "error" in the underlying provider,
   // so confirmation toasts must opt into "info".
   toast: ToastFn;
+  // Open the credits modal (aria.fm-mtcj). Defaults to requestCredits, so
+  // no call site can forget to OFFER the entry; a site with teardown of
+  // its own overrides it to run that first. The command palette has to:
+  // opening a modal leaves the palette, and it does not close itself.
+  viewCredits?: (track: Track) => void;
 }
 
 // buildTrackMenu produces the right-click items for a single track.
@@ -135,7 +140,7 @@ export function buildTrackMenu(
   if (creditsAvailable()) {
     items.push({
       label: "View credits",
-      onSelect: () => requestCredits(track),
+      onSelect: () => (cb.viewCredits ?? requestCredits)(track),
     });
   }
 
