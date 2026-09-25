@@ -86,7 +86,17 @@ cp -r frontend/dist internal/webui/dist
 # Skipped when VERSION is not a released tag shape (a git-describe string, a
 # dev build), since there is nothing to compare against.
 if printf '%s' "$VERSION" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-  remote_sha="$(git ls-remote origin "refs/tags/${VERSION}^{}" 2>/dev/null | awk '{print $1}')"
+  # `|| true` so a lookup that cannot run at all lands in the empty-value
+  # branch below rather than killing the script. Under `set -euo pipefail` a
+  # failing pipeline fails the assignment and set -e ends the build there —
+  # so git exiting 128 (no remote, no network, no credentials) took out the
+  # release build with no message, 2>/dev/null having swallowed git's and
+  # set -e printing none of its own (aria.fm-suq4).
+  #
+  # This does NOT weaken the guard. A reachable remote that disagrees with
+  # HEAD still refuses; only "could not ask" becomes a warning, which is what
+  # the branch below already said it was.
+  remote_sha="$(git ls-remote origin "refs/tags/${VERSION}^{}" 2>/dev/null | awk '{print $1}' || true)"
   head_sha="$(git rev-parse HEAD 2>/dev/null)"
   if [ -z "$remote_sha" ]; then
     echo "WARNING  ${VERSION} is not on the remote — cannot confirm this build matches the tag" >&2
