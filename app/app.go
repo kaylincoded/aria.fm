@@ -273,6 +273,13 @@ type App struct {
 	// Cleared whenever a real cloud state lands in pollPlayback.
 	playbackFrozen bool
 
+	// localPos is librespot's own position reading for the local player,
+	// fed by player:paused / player:playing and pinned on player:stopped.
+	// Resume prefers it over lastState.ProgressMs, which is a poll of the
+	// CLOUD's view and can lag the local player by hundreds of ms — the
+	// rewind of aria.fm-bcl6. Guarded by mu.
+	localPos localPosition
+
 	// Snapshot of (track URI, progress, was-playing) captured at the
 	// moment a session drop is first detected. Consumed on the next
 	// EventSessionConnected to resume playback at the saved position so
@@ -693,13 +700,7 @@ func (a *App) Resume() error {
 	// move resumeAfterReconnect makes; the audio chunks are typically
 	// still cached, so this is near-instant). The next poll's real state
 	// clears the frozen flag.
-	a.mu.RLock()
-	var frozenPlay *webapi.PlayOptions
-	if needsRestart(a.playbackFrozen, a.playerStopped, a.stoppedURI, a.lastState) {
-		opts := resumeOptions(a.lastState.Item.URI, a.lastState.ProgressMs, a.lastState.Context)
-		frozenPlay = &opts
-	}
-	a.mu.RUnlock()
+	frozenPlay := a.frozenResumeOptions()
 	if frozenPlay != nil {
 		id := a.waitForDevice(2 * time.Second)
 		if id == "" {
@@ -722,6 +723,30 @@ func (a *App) Resume() error {
 		return webapi.ErrNoActiveDevice
 	}
 	return a.playWithRetry(webapi.PlayOptions{DeviceID: id})
+}
+
+// frozenResumeOptions is the Play that restarts a frozen snapshot, or nil
+// when the snapshot does not need restarting. Split out of Resume so the
+// position choice below is reachable from a test without standing up a
+// device, an API and a retry path — the seam aria.fm-bcl6 slipped through
+// (aria.fm-2bjk).
+func (a *App) frozenResumeOptions() *webapi.PlayOptions {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if !needsRestart(a.playbackFrozen, a.playerStopped, a.stoppedURI, a.lastState) {
+		return nil
+	}
+	// Position, carefully: lastState is a poll of the CLOUD's view and at
+	// a freeze it can sit behind where the local player actually got to —
+	// 3931ms against librespot's 4204ms in the capture, a rewind the user
+	// hears (aria.fm-bcl6). librespot's own reading wins when it has one
+	// for this track.
+	pos := a.lastState.ProgressMs
+	if ms, ok := a.localPositionForLocked(a.lastState.Item.URI, a.lastState.Item.DurationMs); ok {
+		pos = ms
+	}
+	opts := resumeOptions(a.lastState.Item.URI, pos, a.lastState.Context)
+	return &opts
 }
 
 // PlayFromLibrary plays the given track within the user's Liked Songs
@@ -1349,6 +1374,8 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	case librespot.EventPlayerPaused:
 		// A pause means a track is still loaded — the opposite of stopped.
 		a.setPlayerStopped(false)
+		// Exact, and it stays exact: a paused player does not move.
+		a.noteLocalPosition(payload, false)
 		// Drop ~100ms of pre-pause PCM sitting in the backend's device
 		// queue so the next
 		// resume doesn't replay the burst before librespot's fade-in
@@ -1359,6 +1386,9 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.pushMPRISFromLocal(false)
 	case librespot.EventPlayerPlaying:
 		a.setPlayerStopped(false)
+		// The point playback resumed from; it advances from here until the
+		// next state change, so noteLocalPosition timestamps it.
+		a.noteLocalPosition(payload, true)
 		if a.audio != nil {
 			a.audio.Resume()
 		}
@@ -1372,6 +1402,10 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		if a.audio != nil {
 			a.audio.Drain()
 		}
+		// player:stopped carries no position, so resolve the running
+		// reading NOW and hold it still — otherwise it would keep
+		// advancing for the length of the freeze (aria.fm-bcl6).
+		a.pinLocalPosition()
 		a.setPlayerStopped(true)
 		if a.listRanOut() && a.autoplayWanted() {
 			// Spotify continues a finished context with picks of its own,
