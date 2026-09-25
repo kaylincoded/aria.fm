@@ -23,6 +23,7 @@ import { buildAlbumMenu } from "../lib/menus/album";
 import { buildArtistMenu } from "../lib/menus/artist";
 import { buildPlaylistMenu } from "../lib/menus/playlist";
 import { buildTrackMenu } from "../lib/menus/track";
+import { requestCredits } from "../lib/creditsOps";
 import { usePlaylistOps } from "../lib/playlistOps";
 import { useTrackArt } from "../lib/imageCache";
 import { formatError } from "../lib/format";
@@ -354,6 +355,8 @@ export function CommandPalette({
         }),
       navRadio,
       toast: menuToast,
+      // Through run(), or the palette stays open behind the modal.
+      viewCredits: (t) => run(() => requestCredits(t)),
     });
 
   const artistMenu = (a: Artist) => () =>
