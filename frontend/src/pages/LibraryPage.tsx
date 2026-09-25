@@ -1,3 +1,4 @@
+import { plural } from "../lib/plural";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Heart, Loader2, Search as SearchIcon, SearchX, Shuffle, X } from "lucide-react";
 import * as backend from "../lib/backend";
@@ -759,19 +760,19 @@ function tabCaption(
   switch (tab) {
     case "songs":
       return trackTotal > 0
-        ? `Liked Songs · ${trackTotal.toLocaleString()} tracks`
+        ? `Liked Songs · ${plural(trackTotal, "track")}`
         : "Liked Songs";
     case "albums":
       return ready(albums)
-        ? `${albums.total.toLocaleString()} albums`
+        ? plural(albums.total, "album")
         : "Saved albums";
     case "artists":
       return ready(artists)
-        ? `${artists.total.toLocaleString()} artists`
+        ? plural(artists.total, "artist")
         : "Following";
     case "playlists":
       return ready(playlists)
-        ? `${playlists.total.toLocaleString()} playlists`
+        ? plural(playlists.total, "playlist")
         : "Playlists";
   }
 }

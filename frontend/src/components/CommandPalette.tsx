@@ -1,3 +1,4 @@
+import { plural } from "../lib/plural";
 import type { ToastFn } from "./Toast";
 import { useEffect, useRef, useState } from "react";
 import { Command } from "cmdk";
@@ -700,7 +701,7 @@ export function CommandPalette({
                     </span>
                     <span className="truncate text-xs text-muted-foreground">
                       {p.tracks?.total !== undefined
-                        ? `Playlist · ${p.tracks.total} tracks`
+                        ? `Playlist · ${plural(p.tracks.total, "track")}`
                         : "Playlist"}
                     </span>
                   </div>

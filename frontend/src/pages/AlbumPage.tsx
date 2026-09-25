@@ -1,3 +1,4 @@
+import { plural } from "../lib/plural";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Play } from "lucide-react";
 import * as backend from "../lib/backend";
@@ -289,7 +290,7 @@ export function AlbumPage({
             <div className="hero-text-shadow text-xs text-foreground/65 tabular-nums">
               {[
                 year,
-                `${album.tracks?.total ?? tracks.length} tracks`,
+                plural(album.tracks?.total ?? tracks.length, "track"),
                 fmtAlbumDuration(totalMs),
               ]
                 .filter(Boolean)
