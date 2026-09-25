@@ -14,6 +14,7 @@ import * as radioState from "./lib/radioState";
 import { setHintMode } from "./lib/hintPrefs";
 import * as zoom from "./lib/zoom";
 import { useQueueCount } from "./lib/queueCount";
+import { createPlayToggle } from "./lib/playToggle";
 import { toggleSavedTrack } from "./lib/librarySet";
 import {
   clearAccountProfile,
@@ -587,6 +588,13 @@ function AppContent({
     setPendingPlayUri(uri);
   }, []);
 
+  // One transport call at a time, latest intent wins (aria.fm-e5ok). Held
+  // in a ref so the controller — and the in-flight flag inside it —
+  // survives re-renders; a fresh one per render would guard nothing.
+  const playToggleRef = useRef(
+    createPlayToggle((want: boolean) => (want ? backend.Resume() : backend.Pause())),
+  );
+
   const handleTogglePlayback = useCallback(() => {
     // Read latest playback via ref so this stays stable across ticks.
     const pb = playbackRef.current;
@@ -616,9 +624,16 @@ function AppContent({
       });
       return;
     }
+    // wasPlaying reads the optimistic value a previous click may have
+    // just written, which is what we want: the user is toggling from what
+    // the bar shows them, not from the state the backend has caught up to.
     const wasPlaying = pb?.is_playing ?? false;
-    setPlayback((p) => (p ? { ...p, is_playing: !wasPlaying } : p));
-    runQuiet(() => (wasPlaying ? backend.Pause() : backend.Resume()));
+    const want = !wasPlaying;
+    setPlayback((p) => (p ? { ...p, is_playing: want } : p));
+    // The bar follows every click; the wire does not. request() collapses
+    // clicks arriving during an outstanding call into one remembered
+    // intent and reconciles once it settles (aria.fm-e5ok).
+    runQuiet(() => playToggleRef.current.request(want));
   }, [runQuiet, markPending, clearOutageToast]);
 
   // Each play helper sets pendingPlayUri to the surface the user just
