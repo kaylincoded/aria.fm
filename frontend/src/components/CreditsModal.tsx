@@ -71,7 +71,13 @@ export function CreditsModal({
       <div
         role="dialog"
         aria-label="Credits"
-        className="relative w-[440px] max-w-[90vw] max-h-[80vh] bg-card border border-border rounded-lg shadow-2xl flex flex-col overflow-hidden"
+        /* A FIXED height, not a max: sized to content the dialog opened at one
+           line of "Loading…" and then jumped when the credits arrived. The
+           same shape PreferencesModal uses, and for the same reason — a modal
+           that resizes under you reads as a glitch, and the content it is
+           waiting for is always a different size than the spinner.
+           max-h-[85vh] only so a short window cannot push it off screen. */
+        className="relative w-[440px] max-w-[90vw] h-[460px] max-h-[85vh] bg-card border border-border rounded-lg shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex items-start justify-between gap-4 px-5 py-4 border-b border-border">
@@ -93,18 +99,22 @@ export function CreditsModal({
         {/* min-h-0 so the column can shrink and this scrolls, rather than the
             dialog growing past its own max-height (the shape of aria.fm-34hv). */}
         <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
-          {state.kind === "loading" && (
-            <p className="text-xs text-muted-foreground/70">Loading…</p>
-          )}
-
-          {state.kind === "none" && (
-            <p className="text-xs text-muted-foreground/70">
-              Spotify has no credits for this track.
-            </p>
-          )}
-
-          {state.kind === "error" && (
-            <p className="text-xs text-muted-foreground/90">{state.message}</p>
+          {/* The three one-line states sit centred rather than pinned to the
+              top of a 460px box, where they read as a rendering failure. */}
+          {state.kind !== "ready" && (
+            <div className="h-full flex items-center justify-center text-center">
+              {state.kind === "loading" && (
+                <p className="text-xs text-muted-foreground/70">Loading…</p>
+              )}
+              {state.kind === "none" && (
+                <p className="text-xs text-muted-foreground/70">
+                  Spotify has no credits for this track.
+                </p>
+              )}
+              {state.kind === "error" && (
+                <p className="text-xs text-muted-foreground/90">{state.message}</p>
+              )}
+            </div>
           )}
 
           {state.kind === "ready" && (
