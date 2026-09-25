@@ -1,3 +1,4 @@
+import { plural } from "../lib/plural";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, ListMusic, Play } from "lucide-react";
 import * as backend from "../lib/backend";
@@ -258,7 +259,7 @@ export function PlaylistPage({
           <div className="hero-text-shadow text-xs text-foreground/65 tabular-nums">
             {[
               `by ${ownerName}`,
-              `${totalTracks.toLocaleString()} tracks`,
+              plural(totalTracks, "track"),
               fmtPlaylistDuration(totalMs),
             ]
               .filter(Boolean)
