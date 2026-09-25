@@ -7,6 +7,7 @@ import type { ContextMenuItem } from "../contextMenu";
 import { goToRadioItem, startRadioItem } from "./radio";
 import * as lib from "../librarySet";
 import { requestNewPlaylist } from "../playlistOps";
+import { creditsAvailable, requestCredits } from "../creditsOps";
 import { copyToClipboard, trackURL } from "../spotifyURL";
 import {
   ensureCurrentUserID,
@@ -125,6 +126,16 @@ export function buildTrackMenu(
     items.push({
       label: "Go to album",
       onSelect: () => cb.navAlbum(track.album.id),
+    });
+  }
+
+  // Before the separator, with the other things you can do WITH the track
+  // rather than to it. Hidden when no provider is mounted, rather than
+  // offered as an entry that would do nothing.
+  if (creditsAvailable()) {
+    items.push({
+      label: "View credits",
+      onSelect: () => requestCredits(track),
     });
   }
 

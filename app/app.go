@@ -1087,6 +1087,31 @@ func (a *App) GetLyrics(trackURI string) (*types.Lyrics, error) {
 	return webapi.ParseLyrics(raw)
 }
 
+// GetTrackCredits returns the performers, writers and producers behind a
+// track, from the same spclient surface as lyrics (aria.fm-mtcj).
+//
+// Returns (nil, nil) when Spotify has no credits for the track, which is
+// an ordinary answer rather than an error — plenty of tracks have none,
+// and the endpoint is marked experimental in its own path, so its
+// absence must not read as a failure.
+//
+// Requires a live librespot session for the same reason GetLyrics does:
+// spclient needs both the login5 user token and the client-token.
+func (a *App) GetTrackCredits(trackURI string) (*types.TrackCredits, error) {
+	if a.librespot == nil {
+		return nil, errors.New("app: librespot not loaded")
+	}
+	id := strings.TrimPrefix(trackURI, "spotify:track:")
+	if id == "" || strings.ContainsRune(id, ':') {
+		return nil, fmt.Errorf("app: bad track uri %q", trackURI)
+	}
+	raw, err := a.librespot.GetTrackCreditsJSON(id)
+	if err != nil {
+		return nil, err
+	}
+	return webapi.ParseTrackCredits(raw)
+}
+
 // === emitLoop + helpers ===
 
 // emitLoop polls Spotify's player state every 2s and emits playback:state

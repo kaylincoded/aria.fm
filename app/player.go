@@ -41,5 +41,8 @@ type player interface {
 
 	AuthedGet(url string) ([]byte, error)
 	GetLyricsJSON(trackIDB62 string) ([]byte, error)
+	// GetTrackCreditsJSON fetches the spclient credits view for a track
+	// (aria.fm-mtcj). Same authenticated-GET door as lyrics.
+	GetTrackCreditsJSON(trackIDB62 string) ([]byte, error)
 	GetAutoplayContext(seedURI string) ([]byte, error)
 }

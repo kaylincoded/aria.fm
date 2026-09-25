@@ -6,6 +6,7 @@ import type {
   AlbumsPage,
   Artist,
   Lyrics,
+  TrackCredits,
   PlaybackState,
   PlayRequest,
   Playlist,
@@ -412,6 +413,14 @@ export async function AddToQueue(uri: string): Promise<void> {
 
 export async function GetLyrics(trackUri: string): Promise<Lyrics | null> {
   return rpc<Lyrics | null>("GetLyrics", [trackUri]);
+}
+
+// null means the track has no credits — an ordinary answer, not an error
+// (aria.fm-mtcj). A thrown error means the fetch itself failed.
+export async function GetTrackCredits(
+  trackUri: string,
+): Promise<TrackCredits | null> {
+  return rpc<TrackCredits | null>("GetTrackCredits", [trackUri]);
 }
 
 // === Library / saved-state mutations (M2.X right-click context menus) ===

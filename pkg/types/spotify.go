@@ -345,3 +345,40 @@ type LyricsLine struct {
 	EndTimeMs   string `json:"endTimeMs"`
 	Words       string `json:"words"`
 }
+
+// TrackCredits is the performers, writers and producers behind a track,
+// as the desktop client shows them (aria.fm-mtcj).
+//
+// NOT from the public Web API, which has no credits at all. This comes
+// from an internal spclient view whose path says "experimental" — so it
+// can change shape or disappear without notice, and every field here is
+// optional on purpose. A track with no credits is a normal answer, not
+// an error.
+type TrackCredits struct {
+	TrackTitle string `json:"track_title,omitempty"`
+	TrackURI   string `json:"track_uri,omitempty"`
+	// Roles in the order Spotify returns them: Performers, Writers,
+	// Producers. Rendered in that order rather than sorted, because the
+	// order is editorial.
+	Roles []CreditRole `json:"roles,omitempty"`
+	// SourceNames is the label line ("Warner Records"). Plural because
+	// the field is, though one entry is the common case.
+	SourceNames []string `json:"source_names,omitempty"`
+}
+
+// CreditRole is one heading ("Producers") and the people under it.
+type CreditRole struct {
+	Title   string         `json:"title,omitempty"`
+	Artists []CreditArtist `json:"artists,omitempty"`
+}
+
+// CreditArtist is one person. URI is empty for contributors who have no
+// Spotify artist page, which is common for writers and engineers — the
+// UI must not assume it can link every name.
+type CreditArtist struct {
+	Name string `json:"name,omitempty"`
+	URI  string `json:"uri,omitempty"`
+	// Subroles narrows the heading: under "Producers", someone may be
+	// "producer" or "vocal producer".
+	Subroles []string `json:"subroles,omitempty"`
+}

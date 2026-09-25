@@ -367,6 +367,24 @@ func (s *Session) GetLyricsJSON(trackIDB62 string) ([]byte, error) {
 	}
 }
 
+// creditsURL is the spclient view the desktop client reads track credits
+// from (aria.fm-mtcj). "experimental" is Spotify's word, in their path:
+// treat a failure here as "no credits", never as a broken app.
+const creditsURL = "https://spclient.wg.spotify.com/track-credits-view/v0/experimental/%s/credits"
+
+// GetTrackCreditsJSON fetches the raw credits view for a base62 track id.
+//
+// Goes through AuthedGet rather than a typed librespot call because
+// librespot has no binding for this endpoint — it is not part of the
+// public API surface at all. Requires a live session for the client-token,
+// same as GetLyricsJSON.
+func (s *Session) GetTrackCreditsJSON(trackIDB62 string) ([]byte, error) {
+	if trackIDB62 == "" {
+		return nil, fmt.Errorf("librespot: empty track id")
+	}
+	return s.AuthedGet(fmt.Sprintf(creditsURL, trackIDB62))
+}
+
 // AuthedGet issues an authenticated GET to a full URL through the live
 // session (login5 bearer + client-token), returning the raw response body.
 // Used to reach api-partner endpoints — e.g. the pathfinder GraphQL that
