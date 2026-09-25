@@ -97,7 +97,12 @@ if printf '%s' "$VERSION" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
   # HEAD still refuses; only "could not ask" becomes a warning, which is what
   # the branch below already said it was.
   remote_sha="$(git ls-remote origin "refs/tags/${VERSION}^{}" 2>/dev/null | awk '{print $1}' || true)"
-  head_sha="$(git rev-parse HEAD 2>/dev/null)"
+  # Same reasoning as the line above. git rev-parse fails wherever git cannot
+  # read the repository at all — a linked worktree whose gitdir is not mounted,
+  # an export with no .git — and an unguarded assignment turns that into the
+  # same silent 128 (aria.fm-suq4). An empty head_sha cannot match a non-empty
+  # remote_sha, so the refusal below still refuses; it just says what it saw.
+  head_sha="$(git rev-parse HEAD 2>/dev/null || true)"
   if [ -z "$remote_sha" ]; then
     echo "WARNING  ${VERSION} is not on the remote — cannot confirm this build matches the tag" >&2
   elif [ "$remote_sha" != "$head_sha" ]; then
