@@ -265,3 +265,29 @@ export interface Lyrics {
   providerLyricsId: string;
   syncType: "LINE_SYNCED" | "UNSYNCED" | string;
 }
+
+// TrackCredits mirrors pkg/types.TrackCredits (aria.fm-mtcj). Not from the
+// public Web API, which has no credits at all — an internal spclient view
+// whose path says "experimental", so every field is optional and a track
+// with none is a normal answer rather than a failure.
+export interface CreditArtist {
+  name?: string;
+  // Absent for contributors with no Spotify artist page, which is common
+  // for writers and engineers. Do not assume every name can be linked.
+  uri?: string;
+  subroles?: string[];
+}
+
+export interface CreditRole {
+  title?: string;
+  artists?: CreditArtist[];
+}
+
+export interface TrackCredits {
+  track_title?: string;
+  track_uri?: string;
+  // In Spotify's own order (Performers, Writers, Producers) — editorial,
+  // so it is rendered as given rather than sorted.
+  roles?: CreditRole[];
+  source_names?: string[];
+}

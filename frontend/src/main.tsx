@@ -4,6 +4,7 @@ import App from "./App";
 import { ToastProvider } from "./components/Toast";
 import { ContextMenuProvider } from "./lib/contextMenu";
 import { PlaylistOpsProvider } from "./lib/playlistOps";
+import { CreditsProvider } from "./lib/creditsOps";
 import { installDevLog } from "./lib/devlog";
 import "./globals.css";
 
@@ -51,7 +52,9 @@ createRoot(document.getElementById("root")!).render(
     <ToastProvider>
       <ContextMenuProvider>
         <PlaylistOpsProvider>
-          <App />
+          <CreditsProvider>
+            <App />
+          </CreditsProvider>
         </PlaylistOpsProvider>
       </ContextMenuProvider>
     </ToastProvider>

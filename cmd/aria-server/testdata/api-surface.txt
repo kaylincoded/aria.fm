@@ -47,6 +47,7 @@ GetSavedTracksAll
 GetSessionState
 GetSettings
 GetStation
+GetTrackCredits
 GetVersion
 GetWhatsNew
 IsManagedInstall

@@ -50,6 +50,11 @@ type fakePlayer struct {
 	credStartCalls  int
 	lastCredentials string
 
+	creditsJSON   []byte
+	creditsErr    error
+	creditsCalls  int
+	lastCreditsID string
+
 	normSetCalls int
 	lastNormSet  librespot.Normalisation
 	normSetErr   error
@@ -92,7 +97,16 @@ func (f *fakePlayer) SetNormalisation(norm librespot.Normalisation) error {
 func (f *fakePlayer) RegisterEventHandler(librespot.EventHandler) {}
 func (f *fakePlayer) RegisterPCMCallback(librespot.PCMHandler)    {}
 
-func (f *fakePlayer) AuthedGet(string) ([]byte, error)          { return nil, nil }
+func (f *fakePlayer) AuthedGet(string) ([]byte, error) { return nil, nil }
+
+// creditsJSON is the raw spclient body a test wants returned; creditsErr
+// drives the failure path (aria.fm-mtcj).
+func (f *fakePlayer) GetTrackCreditsJSON(id string) ([]byte, error) {
+	f.creditsCalls++
+	f.lastCreditsID = id
+	return f.creditsJSON, f.creditsErr
+}
+
 func (f *fakePlayer) GetLyricsJSON(string) ([]byte, error)      { return nil, nil }
 func (f *fakePlayer) GetAutoplayContext(string) ([]byte, error) { return nil, nil }
 
