@@ -32,19 +32,26 @@ export function AlbumCard({
 }) {
   const cover = useTrackArt(album.images?.[0]?.url);
   const year = releaseYear(album.release_date);
+  // Hover matches the artist page's album grid (aria.fm-x8xt). The same
+  // object was hovering two different ways depending on which page it was
+  // on: here the cover zoomed, there a panel lifted behind the whole tile.
+  // The panel won — it reads as "this card is the target" rather than as the
+  // artwork moving, and it does not push the image under its own rounded
+  // corners. Both grids were already identical, so the card was the whole
+  // difference.
   return (
     <button
       onClick={onClick}
       onContextMenu={onContextMenu}
       data-testid="album-card"
-      className="group text-left"
+      className="group text-left cursor-pointer p-2 rounded hover:bg-secondary/40 transition"
     >
       <div className="aspect-square bg-secondary rounded overflow-hidden shadow-lg flex items-center justify-center">
         {cover ? (
           <FadeImg
             src={cover}
             alt={album.name}
-            className="w-full h-full object-cover group-hover:scale-105 transition"
+            className="w-full h-full object-cover"
           />
         ) : (
           <Disc3
