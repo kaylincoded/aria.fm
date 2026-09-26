@@ -22,7 +22,7 @@ export function Toggle({
       }`}
     >
       <span
-        className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+        className={`inline-block h-3.5 w-3.5 rounded-full bg-primary-foreground shadow transition-transform ${
           checked ? "translate-x-[18px]" : "translate-x-[3px]"
         }`}
       />
