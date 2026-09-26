@@ -98,38 +98,50 @@ export function PrimaryBackdrop({ hidden }: { hidden?: boolean }) {
 /**
  * The frosted bar's missing right edge, drawn outside <main>.
  *
- * Kaylin: the blurred part has a hard cutoff where the scrollbar is. It did.
- * Measured off the Electron window at y=85: the frost reads srgb(12,19,24)
- * out to x=808 and then srgb(40,62,79) — brighter, un-frosted photograph —
- * for the last ten pixels. The image itself was already correct there, going
- * under the scrollbar as asked; only the bar's surface stopped short.
+ * Kaylin, twice: the blurred part has a hard cutoff where the scrollbar is.
+ * Measured off the Electron window at the bar's row, the frost read
+ * srgb(12,19,24) out to x=808 and then srgb(40,62,79) — brighter,
+ * un-frosted photograph — for the last ten pixels. The image itself was
+ * already right there, passing under the scrollbar as asked; only the bar's
+ * own surface stopped short.
  *
  * It stops short because <main> is the scroll container. Its reserved
- * scrollbar gutter is outside its content box, and a scroller clips its own
- * overflow, so nothing inside main can paint there. The negative margin tried
- * first extended the bar's RECTANGLE — getBoundingClientRect reported the
- * full window width, which is what made it look fixed — while the paint
+ * scrollbar gutter lies outside its content box and a scroller clips its own
+ * overflow, so nothing inside main can paint there. A negative margin was
+ * tried and could never have worked — it extended the bar's RECTANGLE, so
+ * getBoundingClientRect reported the full window width while the paint
  * stopped exactly where it had before. A box is not a pixel.
  *
  * So the strip is a sibling of main, in the same full-width stage the
- * backdrop uses, carrying the bar's own surface across the gutter. It sits
- * after main in the DOM and therefore above it, but it is only ever as wide
- * as the gutter, where main has no content to cover.
+ * backdrop uses, carrying the bar's surface across the gutter.
  *
- * Width comes from --scrollbar-gutter, which is 0 on overlay-scrollbar
- * systems — there the strip has no area and costs nothing.
+ * It TRACKS the bar rather than assuming where it is. Pinning it to the top
+ * of the stage was the second bug: the bar is sticky inside main, so it only
+ * reaches the top once the hero has scrolled away. Scrolled up, the strip sat
+ * over the hero — a dark tab in the corner — while the bar's real row stayed
+ * uncovered, so the original cutoff was still there and there was now a
+ * second artefact above it.
  */
-export function PrimaryHeaderGutter({ hidden }: { hidden?: boolean }) {
-  const height = useStickyBarHeight();
-  if (!height) return null;
+export function PrimaryHeaderGutter({
+  hidden,
+  route,
+}: {
+  hidden?: boolean;
+  route?: string;
+}) {
+  const box = useStickyBarBox(route);
+  if (!box) return null;
   return (
     <div
       aria-hidden
       data-primary-header-gutter
-      className="pointer-events-none absolute top-0 right-0 bg-background/70 backdrop-blur-md"
+      className="pointer-events-none absolute right-0 bg-background/70 backdrop-blur-md"
       style={{
+        // 0 on an overlay-scrollbar system, where the strip has no area and
+        // there was never a gutter to cover.
         width: "var(--scrollbar-gutter, 0px)",
-        height: `${height}px`,
+        top: `${box.top}px`,
+        height: `${box.height}px`,
         opacity: hidden ? 0 : 1,
         transition: "opacity 200ms ease-out",
       }}
@@ -137,20 +149,58 @@ export function PrimaryHeaderGutter({ hidden }: { hidden?: boolean }) {
   );
 }
 
-/** The pinned bar's height, or 0 on a route that has no pinned bar. */
-function useStickyBarHeight(): number {
-  const [h, setH] = useState(0);
+/**
+ * The pinned bar's box in stage coordinates, followed as the page scrolls.
+ *
+ * Null on a route with no pinned bar, which is how Search stays untouched.
+ */
+function useStickyBarBox(
+  route?: string,
+): { top: number; height: number } | null {
+  const [box, setBox] = useState<{ top: number; height: number } | null>(null);
   useEffect(() => {
     const bar = document.querySelector<HTMLElement>("[data-primary-header]");
-    if (!bar) {
-      setH((prev) => (prev === 0 ? prev : 0));
+    const stage =
+      document.querySelector<HTMLElement>("[data-primary-backdrop]")
+        ?.parentElement ?? null;
+    const scroller = document.querySelector<HTMLElement>("main");
+    if (!bar || !stage) {
+      setBox(null);
       return;
     }
-    const measure = () => setH(bar.getBoundingClientRect().height);
+    let raf = 0;
+    const measure = () => {
+      const b = bar.getBoundingClientRect();
+      const s = stage.getBoundingClientRect();
+      const next = {
+        top: Math.round(b.top - s.top),
+        height: Math.round(b.height),
+      };
+      // Same box, same object: a sticky bar reports an unchanged rect for
+      // most of a scroll, and re-setting state on every frame of one would
+      // re-render the whole shell for nothing.
+      setBox((prev) =>
+        prev && prev.top === next.top && prev.height === next.height
+          ? prev
+          : next,
+      );
+    };
+    const onScroll = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(measure);
+    };
     measure();
+    scroller?.addEventListener("scroll", onScroll, { passive: true });
     const ro = new ResizeObserver(measure);
     ro.observe(bar);
-    return () => ro.disconnect();
-  });
-  return h;
+    ro.observe(stage);
+    return () => {
+      scroller?.removeEventListener("scroll", onScroll);
+      ro.disconnect();
+      cancelAnimationFrame(raf);
+    };
+    // route: Library and Search swap which element carries the bar, and
+    // Search has none at all.
+  }, [route]);
+  return box;
 }

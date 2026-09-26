@@ -1224,7 +1224,12 @@ function AppContent({
                 </>
               </div>
             </main>
-            {signedIn && <PrimaryHeaderGutter hidden={hasDetails} />}
+            {signedIn && (
+              <PrimaryHeaderGutter
+                hidden={hasDetails}
+                route={nav.primary}
+              />
+            )}
             {blockedState && (
               <div
                 // Covers the pane rather than replacing it. Swapping the
