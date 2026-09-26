@@ -164,6 +164,11 @@ func (s *Service) post(w http.ResponseWriter, r *http.Request) {
 		"format": format,
 		"width":  fitted.Bounds().Dx(),
 		"height": fitted.Bounds().Dy(),
+		// The new validator, so a client showing the old image can bust its
+		// own cache deterministically instead of guessing at a timestamp.
+		// This is the whole of what a settings field would have recorded, and
+		// unlike a stored flag it cannot disagree with what is on disk.
+		"version": s.Version(),
 		// What was sent, so the picker can say "scaled from 6000×4000".
 		"sourceWidth":  b.Dx(),
 		"sourceHeight": b.Dy(),

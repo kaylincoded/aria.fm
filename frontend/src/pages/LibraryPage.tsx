@@ -431,7 +431,14 @@ export function LibraryPage({
           sticky (not a separate scroll container) keeps Virtuoso's
           customScrollParent and the nav scroll-restore untouched. Opaque
           bg so rows scrolling under don't ghost through. */}
-      <div className="sticky top-0 z-10 bg-background px-4 sm:px-6 pt-6 pb-4">
+      {/* Frosted, not opaque (aria.fm-vq11). It has to stay a surface — rows
+          scroll under it and a transparent header would let them smear
+          through — but a solid bar cut the user's backdrop off with a hard
+          horizontal edge partway down the page, which read as a bug rather
+          than a design. bg-background/70 + blur keeps the separation and lets
+          the image carry through the top of the page. With no backdrop set it
+          is background over background: unchanged. */}
+      <div className="sticky top-0 z-10 bg-background/70 backdrop-blur-md px-4 sm:px-6 pt-6 pb-4">
         <header className="mb-6 flex items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-light">Library</h1>

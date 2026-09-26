@@ -45,6 +45,7 @@ import { useToast } from "./components/Toast";
 import type { ToastHandle } from "./components/Toast";
 import { AlbumPage } from "./pages/AlbumPage";
 import { ArtistPage } from "./pages/ArtistPage";
+import { PrimaryBackdrop } from "./components/PrimaryBackdrop";
 import { LibraryPage } from "./pages/LibraryPage";
 import { LyricsPage } from "./pages/LyricsPage";
 import { PlaylistPage } from "./pages/PlaylistPage";
@@ -1129,6 +1130,13 @@ function AppContent({
             className="relative flex-1 min-h-0 overflow-clip"
             style={lyricsOpen && signedIn ? { display: "none" } : undefined}
           >
+            {/* The user's backdrop, behind Library and Search (aria.fm-vq11).
+                A sibling of <main> rather than a child: main is the scroll
+                container, so an image inside it would scroll away with the
+                rows. Out here it is viewport-stable, and it takes the same
+                hasDetails fade so it leaves when a detail card — which has
+                its own hero — covers the base. */}
+            {signedIn && <PrimaryBackdrop hidden={hasDetails} />}
             <main
               ref={mainRef}
               className="absolute inset-0"

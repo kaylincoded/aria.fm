@@ -203,6 +203,21 @@ func TestLeavesASmallImageAlone(t *testing.T) {
 	}
 }
 
+func TestUploadReportsTheNewVersion(t *testing.T) {
+	// A client showing the old image needs something to bust its cache with.
+	// Returning it here is what a stored "a backdrop is set" flag would have
+	// been for, without the flag's ability to disagree with the disk.
+	s := New(t.TempDir())
+	body := decodeBody(t, post(t, s, pngBytes(t, 300, 200), "wall.png"))
+	got, _ := body["version"].(string)
+	if got == "" {
+		t.Fatal("upload reported no version")
+	}
+	if got != s.Version() {
+		t.Errorf("reported version %q, service says %q", got, s.Version())
+	}
+}
+
 func TestReplacingChangesTheVersion(t *testing.T) {
 	// A replaced image that serves from cache looks like an upload that did
 	// not work.
