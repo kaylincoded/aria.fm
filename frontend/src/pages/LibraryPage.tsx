@@ -427,26 +427,25 @@ export function LibraryPage({
 
   return (
     <div className="pb-6">
-      {/* Header + tab strip stay pinned; only the content below scrolls.
-          sticky (not a separate scroll container) keeps Virtuoso's
-          customScrollParent and the nav scroll-restore untouched. Opaque
-          bg so rows scrolling under don't ghost through. */}
-      {/* Frosted, not opaque (aria.fm-vq11). It has to stay a surface — rows
-          scroll under it and a transparent header would let them smear
-          through — but a solid bar cut the user's backdrop off with a hard
-          horizontal edge partway down the page, which read as a bug rather
-          than a design. bg-background/70 + blur keeps the separation and lets
-          the image carry through the top of the page. With no backdrop set it
-          is background over background: unchanged. */}
-      <div
-        // PrimaryBackdrop measures this to size its band (aria.fm-vq11).
-        data-primary-header
-        className="sticky top-0 z-10 bg-background/70 backdrop-blur-md px-4 sm:px-6 pt-6 pb-4"
-      >
-        <header className="mb-6 flex items-end justify-between gap-4">
+      {/* The hero: title and Shuffle sitting on the backdrop at full
+          strength (aria.fm-vq11). NOT sticky and NOT frosted — nothing
+          overlays the photo here, which is both why the image finally reads
+          and why there is no frosted edge stopping short of the scrollbar
+          gutter. PrimaryBackdrop measures this block for its crisp band.
+
+          Only the tab strip below stays pinned. It has to be a surface
+          because rows scroll under it; the title does not, so it no longer
+          pretends to be one. */}
+      <div data-primary-hero className="px-4 sm:px-6 pt-10 pb-5">
+        <header className="flex items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-light">Library</h1>
-            <p className="text-xs text-muted-foreground/80 mt-1 tabular-nums">
+            {/* hero-text-shadow, the same treatment AlbumPage and ArtistPage
+                use over their heroes: wide soft radii, no tight edge. A
+                scrim heavy enough to carry this text unaided would bury the
+                photo, which is the trade the first two attempts kept
+                losing. */}
+            <h1 className="hero-text-shadow text-2xl font-light">Library</h1>
+            <p className="hero-text-shadow text-xs text-foreground/70 mt-1 tabular-nums">
               {filtering
                 ? filterCaption(
                     tab,
@@ -481,7 +480,22 @@ export function LibraryPage({
               </button>
             )}
         </header>
+      </div>
 
+      {/* The one pinned surface. Frosted rather than opaque so the backdrop
+          carries through it, and the rows scrolling under still separate. */}
+      <div
+        data-primary-header
+        className="sticky top-0 z-10 bg-background/70 backdrop-blur-md py-3"
+        style={{
+          // Bleed over <main>'s reserved scrollbar gutter so the frost reaches
+          // the window edge. Without this the bar stopped ~10px short and a
+          // strip of un-frosted photo showed beside the scrollbar.
+          marginRight: "calc(-1 * var(--scrollbar-gutter, 0px))",
+          paddingRight: "calc(1.5rem + var(--scrollbar-gutter, 0px))",
+          paddingLeft: "1.5rem",
+        }}
+      >
         {/* Below sm the tabs and the filter stop sharing a row: four
             uppercase tabs plus a 208px input don't fit, and ml-auto pushed
             the tabs off the edge rather than wrapping (aria.fm-b0a4). The
