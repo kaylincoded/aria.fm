@@ -694,8 +694,7 @@ function AppearanceTab({
       <div className="flex flex-col">
         <span className="text-sm text-foreground/90">Theme</span>
         <span className="text-xs text-muted-foreground/70">
-          Themes change the ground, the surfaces and the text. aria.fm&rsquo;s rose
-          stays the same in all of them.
+          Pick the vibe that matches your personality (or desktop theme).
           {canCrossfade(pageHost())
             ? ""
             : " This browser can\u2019t crossfade, so switching is instant."}
@@ -777,11 +776,6 @@ function AppearanceTab({
           );
         })}
       </div>
-
-      <p className="text-xs text-muted-foreground/60">
-        Custom themes and following your desktop&rsquo;s Omarchy theme are coming;
-        the list grows here when they do.
-      </p>
     </div>
   );
 }
