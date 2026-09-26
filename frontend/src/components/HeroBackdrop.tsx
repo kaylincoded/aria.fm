@@ -109,8 +109,18 @@ const SHADER_OPACITY = 0.5;
 // background at the bottom. The mid-section stays gentler than the old
 // flat 72% — track lists sit on their own translucent panel now, so the
 // scrim doesn't have to do all the legibility work itself.
+// The two upper stops are --color-scrim-artwork (black, fixed) and NOT the
+// page ground (aria.fm-3qjt). They sit over artist photography, whose colours
+// aria.fm never controls, so their job is to DARKEN — and a ground that is not
+// black washes instead. Measured over a mid-grey photo pixel, white text at
+// the 70% stop reads 15.06 on aria.fm's black and 8.77 on Nord's #2e3440: the
+// same markup, 42% less contrast, and a slate veil rather than a shadow.
+//
+// The final stop stays --color-background on purpose. It is not doing
+// legibility work, it is dissolving the hero into the page, and it has to land
+// on whatever colour the page actually is or there is a visible seam.
 const SCRIM_CLASS =
-  "bg-gradient-to-b from-background/30 via-background/70 via-55% to-background";
+  "bg-gradient-to-b from-scrim-artwork/30 via-scrim-artwork/70 via-55% to-background";
 // NO blurred hero variants (aria.fm-6al): a frosted copy was tried for
 // track-list legibility and read as bloom/halation at every strength.
 // The photo stays sharp, exactly as 0.5.0 shipped it; the gradient scrim
