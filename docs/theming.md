@@ -35,59 +35,96 @@ opt-**in**: one row in a list that only appears when detected.
 hand-tuned reference the contrast floors below were measured from. Routing it
 through the engine would let the app's own identity drift with the engine.
 
+## The brand is not themeable
+
+**`--color-primary`, `--color-primary-hover`, `--color-primary-foreground` and
+`--color-ring` are constants.** The rose `#eb4763` is aria.fm's identity, in the
+same category as the Spotify green already on the allowlist. A theme owns the
+ground, the surface ramp, text and borders. It does not get the accent.
+
+This was tested, not assumed. Held fixed, the rose clears the 3:1 floor for
+graphical elements on all ten catalog palettes — 3.33 to 5.61 against the page
+ground, 3.05 to 5.12 against `card`, where the wordmark's `.fm` actually sits.
+And `primary-foreground on primary` stays at 3.74 everywhere, for free, because
+the rose never moves.
+
+The alternative — hold the rose's hue and chroma, lift its lightness until it
+matched aria.fm's original on-background ratio — is worse. **Six of the ten run
+out of sRGB gamut doing it, and the clipping is silent**: Nord and Everforest
+come back at chroma 0.141 against the 0.199 asked for, a 29% loss. Chasing a
+contrast number produces a washed-out pink, which is the opposite of the goal.
+
+A theme accent is still worth reading from the source, for an opt-in
+**"use the theme's accent"** switch (`aria.fm-8tg5.1`), off by default. It is an
+escape hatch for people who want full immersion in their desktop palette, not
+the mechanism.
+
 ## Design principle: re-derive, do not substitute
 
-The naive mapping — `--color-primary: {{ accent }}` — is how this gets ugly.
-Kanso's accent is `#8ba4b0`, a desaturated blue-grey. As the brand pill, the
-seek fill and the focus ring, that reads as dead.
-
-aria.fm's palette is not a set of colours. It is a **structure**: a flat OKLCH
-lightness ramp plus one high-chroma accent. Take hue and chroma from the
-source; keep the structure.
+aria.fm's palette is not a set of colours. It is a **structure** — a set of
+contrast relationships to the ground. Take hue and chroma from the source's
+background; keep the relationships.
 
 Measured from the current design, which *is* the spec:
 
-| token | OKLCH L | C | contrast vs background |
-|---|---|---|---|
-| `background` | 0.000 | 0.00 | — |
-| `card` | 0.170 | 0.00 | 1.10 |
-| `muted` / `secondary` | 0.204 | 0.00 | 1.17 |
-| `secondary-press` | 0.221 | 0.00 | 1.22 |
-| `accent` | 0.238 | 0.00 | 1.27 |
-| `border` | 0.259 | 0.00 | 1.35 |
-| `muted-foreground` | 0.683 | 0.00 | 7.37 |
-| `foreground` | 0.985 | 0.00 | 20.10 |
-| `primary` | 0.638 | 0.199 | 5.61 |
+| token | OKLCH L | contrast vs background |
+|---|---|---|
+| `card` | 0.170 | 1.0979 |
+| `muted` / `secondary` | 0.204 | 1.1708 |
+| `secondary-press` | 0.221 | 1.2163 |
+| `accent` | 0.238 | 1.2682 |
+| `border` | 0.259 | 1.3478 |
+| `muted-foreground` | 0.683 | 7.3709 |
+| `foreground` | 0.985 | 20.10 |
 
 Pair floors: `foreground` on `card` 18.31, `muted-foreground` on `card` 6.71,
 `primary-foreground` on `primary` 3.74.
 
-Three guardrails:
+### Fit the ramp by ratio, never by lightness delta
 
-1. **Contrast floors are the measured values, not WCAG.** Note
-   `primary-foreground on primary` is 3.74 — below AA. aria.fm's own design
-   is below AA there, so AA is the wrong bar; the design is the bar.
-   `primary-foreground` is therefore *chosen*, not given: near-white or
-   near-black, whichever beats 3.74 against the resolved primary.
-2. **Accent chroma is clamped** to roughly `[0.10, 0.22]`. A grey accent gets
-   pushed up so the brand element still reads; a neon one gets pulled down.
-3. **The surface ramp is relative, with headroom compression.** Source
-   backgrounds are not black (Kanso is `#090E13`). Deltas apply from the
-   source background, clamped so the top surface never collides with
-   foreground.
+The obvious rule — preserve aria.fm's OKLCH lightness deltas — is wrong, and
+wrong in a way that only shows up off pure black. **Contrast is a ratio; a
+delta is not.** aria.fm's background is the extreme case, so the same `ΔL`
+lands much further away in contrast terms on any real theme ground:
+
+| ground | `card` by ΔL | contrast | aria.fm's |
+|---|---|---|---|
+| `#000000` | `#0f0f0f` | 1.10 | 1.10 |
+| `#1e1e2e` | `#49495b` | **1.87** | 1.10 |
+| `#2d353b` | `#5a6369` | **2.03** | 1.10 |
+
+Cards would read as distinctly lighter panels instead of aria.fm's
+barely-there separation.
+
+So each surface is **solved for**: find the lightness, carrying the ground's
+own hue and chroma, whose contrast against that ground matches the measured
+reference. Fed aria.fm's own palette the solver returns `#0f0f0f`, `#171717`,
+`#1b1b1b`, `#1f1f1f`, `#242424`, `#999999` — every one exact. That
+self-reproduction is the acceptance test for the solver, and for any rule added
+later: **a rule that cannot regenerate the value a human already chose is not a
+candidate.**
+
+### Two floors that are not floors
+
+- **`primary on background` (5.61) is not a floor.** It is an artifact of
+  aria.fm's ground being pure black. Every real theme background is lighter, so
+  the same accent necessarily contrasts less against it; demanding 5.61
+  everywhere demands something no themed palette can give. Graphical elements
+  need 3:1, and the fixed rose clears it everywhere.
+- **Accent chroma clamping is gone.** It existed to stop a grey theme accent
+  reading as dead. With the accent fixed there is nothing to clamp.
+
+`primary-foreground` is still *chosen* rather than given — near-white or
+near-black, whichever beats 3.74 — so the rule survives if the opt-in accent
+switch is ever used.
 
 ### Polarity
 
-Contrast ratios are polarity-free — a ratio does not care which side is
-lighter — so every floor above carries into light mode unchanged. Only the
-ramp direction flips:
-
-```
-dark:   L_i = L_bg + Δ_i · k
-light:  L_i = L_bg − Δ_i · k
-```
-
-There is no light-rejection branch in the validator.
+Contrast ratios are polarity-free — a ratio does not care which side is lighter
+— so every floor carries into light mode unchanged, and there is no
+light-rejection branch in the validator. Ratio-fitting handles polarity on its
+own: the solver searches only on the far side of the ground from the viewer, so
+a light theme walks its surfaces *down* without any sign flip in the caller.
 
 ## Three fidelity tiers
 
@@ -131,11 +168,19 @@ literals in all of `src/`.
 
 ## What is not themed
 
+- **`#eb4763`** — the brand rose, and with it `primary-hover`, `ring` and
+  `primary-foreground`. See "The brand is not themeable" above.
 - **`#1db954`** (×3: Toast, PreferencesModal, ContextMenu). Spotify brand
   green. Survives every theme unchanged.
 - **The album-art palette** (node-vibrant) and **ShaderBackdrop**. Album colour
   is *content*, not chrome. Only the base it blends into and the scrim over it
   are themed.
+- **The sign-in monogram's dot**, indirectly. It is derived from `primary`, so
+  with `primary` fixed its chroma is always 0.199 and the proportional rule
+  (`C = 0.130 × primary`, `ΔL = 0.204` from the ground, hue from `primary`)
+  works on every palette. The chroma floor that an adaptive accent would have
+  required is unnecessary — see `docs/verification/` and the artifacts linked
+  from `aria.fm-3qjt`.
 
 ## Elevation is not a colour
 
