@@ -486,15 +486,14 @@ export function LibraryPage({
           carries through it, and the rows scrolling under still separate. */}
       <div
         data-primary-header
-        className="sticky top-0 z-10 bg-background/70 backdrop-blur-md py-3"
-        style={{
-          // Bleed over <main>'s reserved scrollbar gutter so the frost reaches
-          // the window edge. Without this the bar stopped ~10px short and a
-          // strip of un-frosted photo showed beside the scrollbar.
-          marginRight: "calc(-1 * var(--scrollbar-gutter, 0px))",
-          paddingRight: "calc(1.5rem + var(--scrollbar-gutter, 0px))",
-          paddingLeft: "1.5rem",
-        }}
+        // The frost CANNOT reach the scrollbar gutter from in here, and a
+        // negative margin only looks like it does: <main> is the scroll
+        // container, so it clips its own overflow, and the gutter is outside
+        // its content box. The bleed that was here extended the bar's
+        // rectangle — getBoundingClientRect duly reported the full width —
+        // while the paint stopped dead at the same place as before.
+        // PrimaryHeaderGutter continues the frost from outside main instead.
+        className="sticky top-0 z-10 bg-background/70 backdrop-blur-md px-4 sm:px-6 py-3"
       >
         {/* Below sm the tabs and the filter stop sharing a row: four
             uppercase tabs plus a 208px input don't fit, and ml-auto pushed

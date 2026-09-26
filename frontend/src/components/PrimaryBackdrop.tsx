@@ -94,3 +94,63 @@ export function PrimaryBackdrop({ hidden }: { hidden?: boolean }) {
     </div>
   );
 }
+
+/**
+ * The frosted bar's missing right edge, drawn outside <main>.
+ *
+ * Kaylin: the blurred part has a hard cutoff where the scrollbar is. It did.
+ * Measured off the Electron window at y=85: the frost reads srgb(12,19,24)
+ * out to x=808 and then srgb(40,62,79) — brighter, un-frosted photograph —
+ * for the last ten pixels. The image itself was already correct there, going
+ * under the scrollbar as asked; only the bar's surface stopped short.
+ *
+ * It stops short because <main> is the scroll container. Its reserved
+ * scrollbar gutter is outside its content box, and a scroller clips its own
+ * overflow, so nothing inside main can paint there. The negative margin tried
+ * first extended the bar's RECTANGLE — getBoundingClientRect reported the
+ * full window width, which is what made it look fixed — while the paint
+ * stopped exactly where it had before. A box is not a pixel.
+ *
+ * So the strip is a sibling of main, in the same full-width stage the
+ * backdrop uses, carrying the bar's own surface across the gutter. It sits
+ * after main in the DOM and therefore above it, but it is only ever as wide
+ * as the gutter, where main has no content to cover.
+ *
+ * Width comes from --scrollbar-gutter, which is 0 on overlay-scrollbar
+ * systems — there the strip has no area and costs nothing.
+ */
+export function PrimaryHeaderGutter({ hidden }: { hidden?: boolean }) {
+  const height = useStickyBarHeight();
+  if (!height) return null;
+  return (
+    <div
+      aria-hidden
+      data-primary-header-gutter
+      className="pointer-events-none absolute top-0 right-0 bg-background/70 backdrop-blur-md"
+      style={{
+        width: "var(--scrollbar-gutter, 0px)",
+        height: `${height}px`,
+        opacity: hidden ? 0 : 1,
+        transition: "opacity 200ms ease-out",
+      }}
+    />
+  );
+}
+
+/** The pinned bar's height, or 0 on a route that has no pinned bar. */
+function useStickyBarHeight(): number {
+  const [h, setH] = useState(0);
+  useEffect(() => {
+    const bar = document.querySelector<HTMLElement>("[data-primary-header]");
+    if (!bar) {
+      setH((prev) => (prev === 0 ? prev : 0));
+      return;
+    }
+    const measure = () => setH(bar.getBoundingClientRect().height);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  });
+  return h;
+}
