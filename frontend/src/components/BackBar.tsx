@@ -35,7 +35,9 @@ export function BackBar({
           title="Navigation"
           className="xs:hidden p-1 -ml-1 text-muted-foreground hover:text-foreground icon-press rounded [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]"
         >
-          <Menu size={16} />
+          <span className="press">
+            <Menu size={16} />
+          </span>
         </button>
       )}
       {/* Search in the top bar, at exactly the widths where the sidebar is
@@ -52,7 +54,9 @@ export function BackBar({
           title="Search"
           className="xs:hidden order-last ml-auto p-1 text-muted-foreground hover:text-foreground icon-press rounded [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]"
         >
-          <Search size={16} />
+          <span className="press">
+            <Search size={16} />
+          </span>
         </button>
       )}
       {canBack && (
@@ -69,8 +73,10 @@ export function BackBar({
           aria-label="Back"
           title="Back (Esc)"
         >
-          <ChevronLeft size={16} />
-          <span>Back</span>
+          <span className="press gap-1">
+            <ChevronLeft size={16} />
+            <span>Back</span>
+          </span>
         </button>
       )}
     </div>
