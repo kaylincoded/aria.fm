@@ -12,6 +12,8 @@ import * as backend from "./lib/backend";
 import { formatError } from "./lib/format";
 import * as radioState from "./lib/radioState";
 import { setHintMode } from "./lib/hintPrefs";
+import { applyTheme, pageHost } from "./lib/theme/apply";
+import { resolveTheme } from "./lib/theme/preference";
 import * as zoom from "./lib/zoom";
 import { useQueueCount } from "./lib/queueCount";
 import { createPlayToggle } from "./lib/playToggle";
@@ -256,7 +258,14 @@ function AppContent({
     // paint; Preferences applies later changes live via setHintMode.
     backend
       .GetSettings()
-      .then((s) => setHintMode(s.ui?.hotkey_hints))
+      .then((s) => {
+        setHintMode(s.ui?.hotkey_hints);
+        // Put the saved palette on before the first meaningful paint, and
+        // without a crossfade: fading in from an unthemed page would show
+        // aria.fm's own colours for a beat on every launch (aria.fm-dxxs).
+        const r = resolveTheme(s.ui?.theme);
+        void applyTheme(pageHost(), r.application, { animate: false });
+      })
       .catch(() => {});
     // First launch after an update: surface the authored notes once per
     // version. The backend owns the gate (toggle, seen-version, fresh

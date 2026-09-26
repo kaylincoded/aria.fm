@@ -129,3 +129,14 @@ export async function applyTheme(
 export function canCrossfade(host: TransitionHost): boolean {
   return typeof host.startViewTransition === "function";
 }
+
+/**
+ * The real page as a TransitionHost.
+ *
+ * A cast because startViewTransition is newer than the DOM lib this project
+ * compiles against; the optional member on TransitionHost is what makes the
+ * feature detection honest rather than decorative.
+ */
+export function pageHost(): TransitionHost {
+  return document as unknown as TransitionHost;
+}

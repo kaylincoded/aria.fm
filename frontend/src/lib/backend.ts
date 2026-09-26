@@ -64,6 +64,13 @@ export async function SetHotkeyHints(mode: HotkeyHintMode): Promise<void> {
   return rpc<void>("SetHotkeyHints", [mode]);
 }
 
+// The selected palette (aria.fm-dxxs). Go validates the shape and not the
+// slug, so a reference this build cannot resolve is stored and then falls
+// back visibly at apply time rather than being refused here.
+export async function SetTheme(ref: string): Promise<void> {
+  return rpc<void>("SetTheme", [ref]);
+}
+
 // Whether Spotify keeps playing similar tracks once a context runs out.
 // Restarts the librespot session to apply, which resumes where it was
 // (aria.fm-bq4w).

@@ -118,6 +118,11 @@ export type HotkeyHintMode = "always" | "hold" | "never";
 // normalizes unknown values to "always".
 export interface UISettings {
   hotkey_hints?: string;
+  // The selected palette (Preferences > Appearance, aria.fm-dxxs). One
+  // self-describing string: "aria", "omarchy", "builtin:<slug>" or
+  // "custom:<slug>". Optional because files written before this existed have
+  // no such field; resolveTheme treats absent as "aria".
+  theme?: string;
 }
 
 // Settings mirrors internal/settings.Settings.
