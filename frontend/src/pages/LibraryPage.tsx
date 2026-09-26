@@ -476,14 +476,41 @@ export function LibraryPage({
           Only the tab strip below stays pinned. It has to be a surface
           because rows scroll under it; the title does not, so it no longer
           pretends to be one. */}
-      {/* No hero (aria.fm-reop). The title, the caption and the pink
-          Shuffle pill are gone: "Library" restates the lit sidebar row, and
-          the count it carried now lives where someone actually looks for it
-          — inside the filter field, as "Filter 800 tracks". One header row
-          is left, so there is no second state to design, and the backdrop
-          starts at the top of the page instead of behind a heading.
+      {/* The page's name, in the app's own voice.
+ 
+          Cutting it entirely was a step too far: every other page — Album,
+          Artist, Playlist, Station — names itself in font-light at 2xl and
+          up, and Library became the only one that did not, which is most of
+          why the app stopped looking like one app. The caption and the
+          Shuffle pill stay gone; the count lives in the filter placeholder,
+          which is a better home for it than a subtitle.
 
-          Shuffle survives as the icon in that row. */}
+          40px, against the 147 the old hero took. It scrolls away and the
+          bar below stays, which PrimaryHeaderGutter already handles: the
+          strip spans the top of the stage to the bar's bottom edge in both
+          states. */}
+      {/* The title bar above is opaque --color-background and the header is
+          that colour at 70%, so a flat fill met it as a hard line — two
+          distinct strips rather than one falling away into the other.
+ 
+          The fade is SHORT, and that is the whole point. Ramping across the
+          full block was the first attempt and it ran the wrong way in
+          effect: easing from opaque over 40px did not soften the dark strip,
+          it extended it, and the header read as black with the title sitting
+          in it. 18px is enough to kill the seam while the header stays the
+          frosted surface it is meant to be. */}
+      <div
+        className="backdrop-blur-md px-4 sm:px-6 pt-4 pb-1"
+        style={{
+          backgroundImage:
+            "linear-gradient(to bottom," +
+            " var(--color-background) 0px," +
+            " color-mix(in srgb, var(--color-background) 70%, transparent) 18px)",
+        }}
+      >
+        <h1 className="text-xl font-light leading-none">Library</h1>
+      </div>
+
       {/* The one pinned surface. Frosted rather than opaque so the backdrop
           carries through it, and the rows scrolling under still separate. */}
       <div
@@ -530,24 +557,24 @@ export function LibraryPage({
               <button
                 key={t}
                 onClick={() => selectTab(t)}
-                // The active fill is keyed to --color-foreground, not to the
-                // surface ramp (aria.fm-reop). bg-secondary is a ramp step
-                // engineered at ~1.17:1 against --color-background, and this
-                // pill no longer sits on the background — it sits on frosted
-                // glass tinted by whatever photograph the person uploaded.
-                // Measured off one: the pill read srgb(33,33,33) while the
-                // bar beside it ran from (13,22,23) to (39,44,45), so the
-                // step did not merely shrink, it INVERTED wherever the photo
-                // was bright.
+                // Rose, and it does two jobs.
                 //
-                // A translucent light overlay cannot invert: it lightens
-                // whatever is behind it by the same proportion, so the pill
-                // stays lighter than its surroundings over a dark photo and
-                // over a bright one. The ring carries the edge where the
-                // ground is already light and the fill has least to say.
+                // Contrast first: bg-secondary was a surface-ramp step at
+                // ~1.17:1 against --color-background, and the pill no longer
+                // sits on the background — it sits on frosted glass tinted
+                // by an uploaded photograph. Measured off one, it INVERTED
+                // where the photo was bright. --color-primary is the one
+                // token the theme system holds constant at #eb4763 across
+                // every theme precisely because it never has to negotiate
+                // with a ground, so it cannot invert against one.
+                //
+                // And identity: cutting the Shuffle pill left Library the
+                // only page in aria.fm with no rose on it at all. Putting it
+                // on the selection mark is a smaller, better place for it
+                // than a button — one mark, where you are.
                 className={`flex-shrink-0 px-2 @md:px-3 py-1 text-xs uppercase tracking-wide @md:tracking-widest rounded transition ${
                   tab === t
-                    ? "bg-foreground/22 ring-1 ring-foreground/30 text-foreground"
+                    ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground/80 hover:text-foreground/90 hover:bg-foreground/5"
                 } ${filtering && matchCount(t) === 0 ? "opacity-40" : ""}`}
               >
