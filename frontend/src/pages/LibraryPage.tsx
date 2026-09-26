@@ -489,30 +489,16 @@ export function LibraryPage({
           bar below stays, which PrimaryHeaderGutter already handles: the
           strip spans the top of the stage to the bar's bottom edge in both
           states. */}
-      {/* The title bar above is opaque --color-background and the header is
-          that colour at 70%, so a flat fill met it as a hard line — two
-          distinct strips rather than one falling away into the other.
- 
-          The fade is SHORT, and that is the whole point. Ramping across the
-          full block was the first attempt and it ran the wrong way in
-          effect: easing from opaque over 40px did not soften the dark strip,
-          it extended it, and the header read as black with the title sitting
-          in it. 18px is enough to kill the seam while the header stays the
-          frosted surface it is meant to be. */}
-      <div
-        className="backdrop-blur-md px-4 sm:px-6 pt-4 pb-1"
-        style={{
-          backgroundImage:
-            "linear-gradient(to bottom," +
-            " var(--color-background) 0px," +
-            " color-mix(in srgb, var(--color-background) 70%, transparent) 18px)",
-        }}
-      >
-        <h1 className="text-xl font-light leading-none">Library</h1>
-      </div>
+      {/* The one pinned surface, and now the whole header. Frosted rather
+          than opaque so the backdrop carries through it, and the rows
+          scrolling under still separate.
 
-      {/* The one pinned surface. Frosted rather than opaque so the backdrop
-          carries through it, and the rows scrolling under still separate. */}
+          It meets the title bar directly, which is opaque
+          --color-background against this bar's 70% — a step, and the seam
+          Kaylin kept seeing. So the bar starts at the title bar's exact
+          colour and reaches its own within 18px. Short on purpose: ramping
+          across the full height does not soften the dark strip, it extends
+          it, which was the version that read as black. */}
       <div
         data-primary-header
         // The frost CANNOT reach the scrollbar gutter from in here, and a
@@ -522,7 +508,13 @@ export function LibraryPage({
         // rectangle — getBoundingClientRect duly reported the full width —
         // while the paint stopped dead at the same place as before.
         // PrimaryHeaderGutter continues the frost from outside main instead.
-        className="sticky top-0 z-10 bg-background/70 backdrop-blur-md px-4 sm:px-6 py-1.5"
+        className="sticky top-0 z-10 backdrop-blur-md px-4 sm:px-6 py-1.5"
+        style={{
+          backgroundImage:
+            "linear-gradient(to bottom," +
+            " var(--color-background) 0px," +
+            " color-mix(in srgb, var(--color-background) 70%, transparent) 18px)",
+        }}
       >
         {/* One row at every width (aria.fm-reop). It used to be two below
             sm — tabs on top, a full-width filter underneath — which with the
