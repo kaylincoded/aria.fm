@@ -101,6 +101,12 @@ aria.fm/cmd/aria-server	23.6
 aria.fm/internal/audio	4.9
 aria.fm/internal/audio/eq	93
 aria.fm/internal/auth	49.4
+# New package (aria.fm-z9zq). Desktop go1.27.1 reads 83.5; the container has
+# not measured it yet, and on this file's own record it usually reads LOWER.
+# The floor is 78 until a push measures it for real — deliberately slack, so
+# the first pipeline to see this package reports a number rather than a
+# failure. Raise it then; raising is free.
+aria.fm/internal/backdrop	78
 aria.fm/internal/imgproxy	83.7
 aria.fm/internal/librespot	12
 aria.fm/internal/localorigin	100
