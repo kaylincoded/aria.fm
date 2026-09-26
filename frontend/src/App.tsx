@@ -108,6 +108,10 @@ function AppContent({
   useEffect(() => {
     localStorage.setItem("aria.wasSignedIn", signedIn ? "1" : "0");
   }, [signedIn]);
+  // Keyed to signedIn because <main> does not exist until then: AppContent
+  // returns the signed-out view before it, so a one-shot measurement finds
+  // no element and, with nothing to re-trigger it, never finds one.
+  useScrollbarGutterVar(mainRef, signedIn);
   const [session, setSession] = useState<SessionStatePayload | null>(null);
   // The SECOND connectivity axis: whether the backend can reach Spotify, as
   // distinct from whether its librespot session is up (aria.fm-o8dt). These
@@ -1419,4 +1423,34 @@ function DetailPlaceholder({ kind, id }: { kind: string; id: string }) {
       </p>
     </div>
   );
+}
+
+/**
+ * Publish <main>'s reserved scrollbar gutter as --scrollbar-gutter.
+ *
+ * main is the scroller and carries scrollbar-gutter: stable, so its content
+ * box stops ~10px short of the window. Anything inside it that is meant to
+ * read as spanning the app — the pinned bar over the backdrop — stopped
+ * there too, leaving a strip of un-frosted photo beside the scrollbar
+ * (aria.fm-vq11). The bar bleeds back over the gutter by this much.
+ *
+ * Measured, not assumed: the width is the platform's, and it is 0 on an
+ * overlay-scrollbar system where the bleed must therefore be nothing.
+ */
+function useScrollbarGutterVar(
+  ref: React.RefObject<HTMLElement | null>,
+  mounted: boolean,
+) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const gutter = Math.max(0, el.offsetWidth - el.clientWidth);
+      document.documentElement.style.setProperty("--scrollbar-gutter", `${gutter}px`);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, mounted]);
 }
