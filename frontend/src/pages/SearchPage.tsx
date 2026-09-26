@@ -116,12 +116,16 @@ export function SearchPage({
 
   return (
     <div className="px-6 py-6">
-      {/* The hero, same as Library's (aria.fm-vq11): PrimaryBackdrop measures
-          this block and runs the photo at full strength behind exactly it,
-          handing over to the page ground where the results start. Search has
-          no pinned bar, so there is no frosted edge to bleed here. */}
-      <header data-primary-hero className="mb-6">
-        <h1 className="hero-text-shadow text-2xl font-light mb-4">Search</h1>
+      {/* Frosted and pinned, like Library's header (aria.fm-reop). Without
+          the surface the title floats on bare photograph, which is the thing
+          Kaylin rejected on Library; and data-primary-header is what
+          PrimaryHeaderGutter tracks, so the frost carries across the
+          scrollbar gutter here too instead of stopping short of it. */}
+      <header
+        data-primary-header
+        className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 bg-background/70 backdrop-blur-md px-6 pt-5 pb-3"
+      >
+        <h1 className="text-xl font-light mb-3">Search</h1>
         {/* Full-bleed input — spans the content column edge to edge. */}
         <div className="relative">
           <SearchIcon
