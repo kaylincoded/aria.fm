@@ -530,10 +530,25 @@ export function LibraryPage({
               <button
                 key={t}
                 onClick={() => selectTab(t)}
+                // The active fill is keyed to --color-foreground, not to the
+                // surface ramp (aria.fm-reop). bg-secondary is a ramp step
+                // engineered at ~1.17:1 against --color-background, and this
+                // pill no longer sits on the background — it sits on frosted
+                // glass tinted by whatever photograph the person uploaded.
+                // Measured off one: the pill read srgb(33,33,33) while the
+                // bar beside it ran from (13,22,23) to (39,44,45), so the
+                // step did not merely shrink, it INVERTED wherever the photo
+                // was bright.
+                //
+                // A translucent light overlay cannot invert: it lightens
+                // whatever is behind it by the same proportion, so the pill
+                // stays lighter than its surroundings over a dark photo and
+                // over a bright one. The ring carries the edge where the
+                // ground is already light and the fill has least to say.
                 className={`flex-shrink-0 px-2 @md:px-3 py-1 text-xs uppercase tracking-wide @md:tracking-widest rounded transition ${
                   tab === t
-                    ? "bg-secondary text-foreground"
-                    : "text-muted-foreground/80 hover:text-foreground/90"
+                    ? "bg-foreground/22 ring-1 ring-foreground/30 text-foreground"
+                    : "text-muted-foreground/80 hover:text-foreground/90 hover:bg-foreground/5"
                 } ${filtering && matchCount(t) === 0 ? "opacity-40" : ""}`}
               >
                 {label}
