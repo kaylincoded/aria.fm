@@ -264,8 +264,10 @@ export function Sidebar({
                 compact ? "p-1" : ""
               }`}
             >
-              <LogOut size={12} />
-              <span className={wide}>sign out</span>
+              <span className="press gap-1.5">
+                <LogOut size={12} />
+                <span className={wide}>sign out</span>
+              </span>
             </button>
             <div className="flex items-center gap-2">
               <span className={capsCls}>
@@ -277,7 +279,9 @@ export function Sidebar({
                 aria-label="Preferences"
                 title="Preferences (Ctrl+,)"
               >
-                <Settings size={13} />
+                <span className="press">
+                  <Settings size={13} />
+                </span>
               </button>
             </div>
           </div>

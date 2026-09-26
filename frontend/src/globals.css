@@ -758,24 +758,42 @@ body[data-keyboard-nav] *:focus-visible {
    have: the glyph brightens to full foreground and shrinks under the finger,
    fast down and settling back slow. A deeper shrink than the nav rows, since
    a 13px glyph moving 3.5% is a change nobody can see. */
+/* The press scale lives on .press, an inner wrapper — NEVER on the button
+   (aria.fm-p0uf). A transform moves hit-testing with it, so scaling the
+   button shrank it ~5% off each edge between pointerdown and pointerup:
+   the down landed on the button, the up landed on the parent, and `click`
+   fired on their nearest common ancestor instead. On the ~64px Back button
+   that was a ~3.2px strip down each side where the animation played and
+   nothing happened — the press-cancel gesture, manufactured for a cursor
+   that never moved.
+
+   There is no one selector that could stay on the button: of the eight
+   .icon-press controls, five wrap a single icon, two wrap icon + label, and
+   Preferences' Reset wraps a bare text node, which `> *` would silently
+   stop animating. So each call site wraps its contents. */
 .icon-press {
-  transition:
-    color 150ms ease-out,
-    scale 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: color 150ms ease-out;
 }
 .icon-press:not(:disabled):active {
   color: var(--color-foreground);
+  transition: color 90ms ease-out;
+}
+.icon-press > .press {
+  display: inline-flex;
+  align-items: center;
+  transition: scale 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.icon-press:not(:disabled):active > .press {
   scale: 0.9;
-  transition:
-    color 90ms ease-out,
-    scale 110ms ease-out;
+  transition: scale 110ms ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
   .icon-press,
-  .icon-press:not(:disabled):active {
+  .icon-press > .press,
+  .icon-press:not(:disabled):active > .press {
     transition: none;
   }
-  .icon-press:not(:disabled):active {
+  .icon-press:not(:disabled):active > .press {
     scale: 1;
   }
 }

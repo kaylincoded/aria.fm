@@ -608,7 +608,9 @@ function DisplayScaleRow() {
               onClick={() => zoom.reset()}
               className="icon-press text-xs text-muted-foreground hover:text-foreground"
             >
-              Reset
+              {/* A bare text node cannot carry the press scale, and it must
+                  not sit on the button — see .icon-press in globals.css. */}
+              <span className="press">Reset</span>
             </button>
           ) : null}
         </div>
@@ -621,7 +623,9 @@ function DisplayScaleRow() {
             aria-label="Decrease display scale"
             className="icon-press rounded-md px-2 py-1 text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed"
           >
-            <Minus size={13} />
+            <span className="press">
+              <Minus size={13} />
+            </span>
           </button>
           {/* Tabular width: the readout is 80%–150%, and a value that
               re-centres the buttons on every step reads as a wobble. */}
@@ -634,7 +638,9 @@ function DisplayScaleRow() {
             aria-label="Increase display scale"
             className="icon-press rounded-md px-2 py-1 text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed"
           >
-            <Plus size={13} />
+            <span className="press">
+              <Plus size={13} />
+            </span>
           </button>
         </div>
       </div>
