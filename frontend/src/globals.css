@@ -235,7 +235,10 @@ body {
 }
 
 body[data-keyboard-nav] *:focus-visible {
-  outline: 2px solid hsl(350 80% 60% / 0.6);
+  /* --color-ring, not a repeat of the brand hex (aria.fm-4rvg). The literal
+     here was the same value the token carries, so a theme that moved the ring
+     left this one outline behind on the old rose. */
+  outline: 2px solid color-mix(in srgb, var(--color-ring) 60%, transparent);
   outline-offset: 2px;
 }
 
