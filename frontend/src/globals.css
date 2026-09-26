@@ -735,23 +735,35 @@ body[data-keyboard-nav] *:focus-visible {
 .nav-row {
   transition:
     background-color var(--nav-state-ms, 200ms) var(--nav-state-ease, ease-out),
-    color var(--nav-state-ms, 200ms) var(--nav-state-ease, ease-out),
-    scale 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    color var(--nav-state-ms, 200ms) var(--nav-state-ease, ease-out);
 }
 .nav-row:not(:disabled):active {
   background-color: var(--color-secondary-press);
-  scale: 0.965;
   transition:
     background-color 90ms ease-out,
-    color 90ms ease-out,
-    scale 110ms ease-out;
+    color 90ms ease-out;
+}
+/* The press scale is on .press, never on the row itself (aria.fm-htor) —
+   the same defect .icon-press had in aria.fm-p0uf. A transform moves
+   hit-testing with it, so a row that shrinks between pointerdown and
+   pointerup hands the click to its parent instead. At 0.965 on a 200px
+   sidebar row that was a ~3.5px dead strip down each side. */
+.nav-row > .press {
+  display: inline-flex;
+  align-items: center;
+  transition: scale 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.nav-row:not(:disabled):active > .press {
+  scale: 0.965;
+  transition: scale 110ms ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
   .nav-row,
-  .nav-row:not(:disabled):active {
+  .nav-row > .press,
+  .nav-row:not(:disabled):active > .press {
     transition: none;
   }
-  .nav-row:not(:disabled):active {
+  .nav-row:not(:disabled):active > .press {
     scale: 1;
   }
 }
