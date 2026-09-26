@@ -708,40 +708,71 @@ function AppearanceTab({
         </p>
       ) : null}
 
-      <div className="flex flex-col gap-1">
+      {/* A grid of tiles, each a miniature aria.fm (aria.fm-gqjo). The old
+          row showed the surface ramp as a strip of cells — and that ramp is
+          engineered to be nearly invisible, so four of its five cells were
+          the same colour on every theme and the palettes were
+          indistinguishable. A tile shows the ground carrying text and the
+          rose, which is the palette doing its actual job. */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {choices.map((c) => {
           const active = c.ref === current;
+          const p = c.preview;
           return (
             <button
               key={c.ref}
               type="button"
               onClick={() => choose(c.ref)}
               aria-pressed={active}
-              className={`flex items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors ${
-                active ? "bg-secondary" : "hover:bg-secondary/50"
-              }`}
+              aria-label={c.name}
+              className="group text-left"
             >
-              <span className="flex flex-shrink-0 overflow-hidden rounded-md">
-                {c.swatch.map((hex, i) => (
+              <span
+                className={`block overflow-hidden rounded-lg border transition ${
+                  active
+                    ? "border-primary ring-1 ring-primary"
+                    : "border-border group-hover:border-border-hover"
+                }`}
+                style={{ background: p.background }}
+              >
+                <span className="flex h-[74px]">
+                  {/* the sidebar */}
                   <span
-                    key={i}
-                    className="h-6 w-4"
-                    style={{ background: hex }}
-                    aria-hidden
-                  />
-                ))}
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-sm text-foreground/90">{c.name}</span>
-                {c.mode === "light" ? (
-                  <span className="text-[10px] uppercase tracking-widest text-muted-foreground/60">
-                    light
+                    className="flex w-[30%] flex-col gap-1.5 p-2"
+                    style={{ background: p.card, borderRight: `1px solid ${p.border}` }}
+                  >
+                    <span className="h-1 w-8 rounded-full" style={{ background: p.foreground, opacity: 0.85 }} />
+                    <span className="h-1 w-6 rounded-full" style={{ background: p.mutedForeground, opacity: 0.6 }} />
+                    <span className="h-1 w-7 rounded-full" style={{ background: p.mutedForeground, opacity: 0.35 }} />
                   </span>
-                ) : null}
+                  {/* the page */}
+                  <span className="flex flex-1 flex-col gap-1.5 p-2">
+                    <span className="flex items-center justify-between">
+                      <span className="h-1.5 w-10 rounded-full" style={{ background: p.foreground, opacity: 0.9 }} />
+                      {/* the rose is in every tile, because it is in every theme */}
+                      <span className="h-2.5 w-7 rounded-full" style={{ background: p.primary }} />
+                    </span>
+                    <span className="mt-0.5 flex flex-col gap-1">
+                      {[0.8, 0.55, 0.4].map((o, i) => (
+                        <span key={i} className="flex items-center gap-1">
+                          <span className="h-2 w-2 rounded-[2px]" style={{ background: p.secondary }} />
+                          <span
+                            className="h-1 rounded-full"
+                            style={{ background: p.mutedForeground, opacity: o, width: `${72 - i * 14}%` }}
+                          />
+                        </span>
+                      ))}
+                    </span>
+                  </span>
+                </span>
               </span>
-              {active ? (
-                <Check size={14} className="flex-shrink-0 text-primary" />
-              ) : null}
+              <span className="mt-1.5 flex items-center gap-1.5">
+                <span className="truncate text-xs text-foreground/90">{c.name}</span>
+                {c.mode === "light" && (
+                  <span className="text-[9px] uppercase tracking-widest text-muted-foreground/60">light</span>
+                )}
+                {active && <Check size={12} className="ml-auto flex-shrink-0 text-primary" />}
+              </span>
             </button>
           );
         })}

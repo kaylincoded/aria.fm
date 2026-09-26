@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CATALOG } from "./catalog";
+import { contrast, parseHex } from "./color";
+import { AA_TEXT } from "./validate";
 import { NATIVE_THEME, resolveTheme, themeChoices } from "./preference";
 import type { ThemeDocument } from "./schema";
 
@@ -107,13 +109,33 @@ describe("themeChoices", () => {
     expect(rows[rows.length - 1].ref).toBe("custom:mine");
   });
 
-  it("gives every row a swatch ending in the brand rose", () => {
-    // The rose is in every swatch because it is in every theme.
+  it("gives every tile enough contrast to actually show a palette", () => {
+    // THE regression (aria.fm-gqjo). The old swatch was five cells of the
+    // surface ramp, which sits between 1.098 and 1.348 of the ground BY
+    // DESIGN — so every theme rendered as the same row of near-identical
+    // darks and Catppuccin, Nord and Dracula were indistinguishable.
+    //
+    // A tile has to carry the ground AND the text on it. Asserting that pair
+    // is legible is what stops the preview collapsing back into a legend of
+    // the one part of a palette engineered not to vary.
     for (const row of themeChoices({ custom: new Map([["mine", custom("mine", "Mine")]]) })) {
-      expect(row.swatch, row.name).toHaveLength(6);
-      expect(row.swatch[row.swatch.length - 1], row.name).toBe("#eb4763");
-      for (const c of row.swatch) expect(c, row.name).toMatch(/^#[0-9a-f]{6}$/);
+      const p = row.preview;
+      for (const [k, v] of Object.entries(p)) {
+        expect(v, `${row.name}.${k}`).toMatch(/^#[0-9a-fA-F]{6}$/);
+      }
+      expect(p.primary, row.name).toBe("#eb4763");
+      expect(
+        contrast(parseHex(p.foreground), parseHex(p.background)),
+        `${row.name}: the tile's text on its ground`,
+      ).toBeGreaterThanOrEqual(AA_TEXT);
     }
+  });
+
+  it("gives the themes visibly different grounds", () => {
+    // Two themes that preview identically are two themes nobody can choose
+    // between.
+    const grounds = themeChoices().map((r) => r.preview.background);
+    expect(new Set(grounds).size).toBe(grounds.length);
   });
 
   it("every offered row resolves without falling back", () => {
