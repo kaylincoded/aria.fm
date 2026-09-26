@@ -45,7 +45,10 @@ import { useToast } from "./components/Toast";
 import type { ToastHandle } from "./components/Toast";
 import { AlbumPage } from "./pages/AlbumPage";
 import { ArtistPage } from "./pages/ArtistPage";
-import { PrimaryBackdrop } from "./components/PrimaryBackdrop";
+import {
+  PrimaryBackdrop,
+  PrimaryHeaderGutter,
+} from "./components/PrimaryBackdrop";
 import { LibraryPage } from "./pages/LibraryPage";
 import { LyricsPage } from "./pages/LyricsPage";
 import { PlaylistPage } from "./pages/PlaylistPage";
@@ -1221,6 +1224,7 @@ function AppContent({
                 </>
               </div>
             </main>
+            {signedIn && <PrimaryHeaderGutter hidden={hasDetails} />}
             {blockedState && (
               <div
                 // Covers the pane rather than replacing it. Swapping the
