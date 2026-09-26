@@ -133,9 +133,9 @@ Base16-shaped input is lossy. Catppuccin Mocha has `base`/`mantle`/`crust`/
 accent and synthesize the rest and you get "aria.fm tinted mauve", not
 Catppuccin. So the schema takes whatever a source can give:
 
-- **A — authored token set.** All 23 tokens by hand. **Every built-in ships
-  this way.** Highest fidelity, and it is the default path, which is how the
-  app stays beautiful.
+- **A — authored token set.** All 24 tokens by hand. Total control, for a
+  custom theme whose author wants it. **The built-ins do not use this** — see
+  below.
 - **B — anchors plus derived ramp.** Background, foreground, accent, optional
   surfaces. The custom editor's default.
 - **C — imported palette, fully derived.** Omarchy; a pasted base16 or
@@ -144,6 +144,33 @@ Catppuccin. So the schema takes whatever a source can give:
 The validator runs over the **output** of all three, so a shipped built-in is
 held to the same bar as something a user pasted in. A built-in that fails does
 not ship — that is a CI gate over the catalog, not just over user input.
+
+### The built-ins ship tier B, not tier A
+
+Reversed on measurement (`aria.fm-homx`). The argument for tier A was that
+Catppuccin's own `surface0..2` are real design and should not be synthesised.
+Measured against Catppuccin's own base, that ramp is:
+
+| | Catppuccin's own | aria.fm's |
+|---|---|---|
+| `card` | 1.305 | **1.098** |
+| `secondary` | 1.798 | **1.171** |
+| `border` | 2.457 | **1.348** |
+| `border-hover` | 3.358 | **2.274** |
+
+Catppuccin's surfaces are built for an editor, where panels are meant to read
+as separate objects. aria.fm's are built to almost disappear. Shipping that
+ramp does not give you Catppuccin — it gives you a differently-proportioned
+aria.fm, and the proportions are aria.fm's design rather than the palette's to
+set.
+
+So a built-in supplies what is genuinely the theme's — its ground, its text,
+and its accent (kept inert for the opt-in switch) — and `derive()` supplies the
+relationships, which are aria.fm's.
+
+One thing the measurement endorsed: Catppuccin's `subtext0` sits 7.367 from its
+base, and aria.fm's `muted-foreground` target is 7.370936. Two designers
+arrived at the same place independently.
 
 ## The blocker
 
@@ -202,7 +229,9 @@ colour.
 
 ## The catalog
 
-Ten themes, every licence verified against upstream.
+Ten themes, every licence verified against upstream, and every anchor read
+from a named upstream file rather than recalled — `catalog.ts` records which
+one for each.
 
 | Theme | Upstream | SPDX |
 |---|---|---|
