@@ -85,6 +85,13 @@ type PlaybackSettings struct {
 //     files predating the field need no migration.
 type UISettings struct {
 	HotkeyHints string `json:"hotkey_hints"`
+	// Theme is the selected palette (Preferences > Appearance, aria.fm-dxxs).
+	// One self-describing string: "aria" for the native palette, "omarchy" to
+	// follow the desktop, or "builtin:<slug>" / "custom:<slug>". The catalog
+	// lives in the frontend, so Go validates the SHAPE and not the slug —
+	// rejecting a name this build has not heard of would make a settings file
+	// unloadable after a downgrade.
+	Theme string `json:"theme"`
 }
 
 // UpdateSettings holds self-update preferences.
@@ -167,6 +174,7 @@ func Defaults() Settings {
 		},
 		UI: UISettings{
 			HotkeyHints: "hold",
+			Theme:       "aria",
 		},
 	}
 }

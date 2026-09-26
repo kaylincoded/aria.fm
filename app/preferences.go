@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"regexp"
 
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/settings"
@@ -183,5 +184,31 @@ func (a *App) SetWhatsNewAutoShow(on bool) error {
 	}
 	return a.settings.Update(func(s *settings.Settings) {
 		s.Update.WhatsNewAutoShow = on
+	})
+}
+
+// themeRef matches the shape of a ui.theme value: "aria", "omarchy", or a
+// provider-qualified slug. Deliberately shape-only — see settings.UISettings.
+var themeRef = regexp.MustCompile(`^(?:aria|omarchy|(?:builtin|custom):[a-z0-9]+(?:-[a-z0-9]+)*)$`)
+
+// SetTheme persists the selected palette (Preferences ▸ Appearance,
+// aria.fm-dxxs).
+//
+// "aria" is the native palette and the default on every platform; "omarchy"
+// follows the desktop and only appears in the list on Linux when a theme is
+// detected; "builtin:<slug>" and "custom:<slug>" name a shipped or
+// user-authored theme.
+//
+// The catalog is the frontend's, so this validates the shape and not the
+// slug. Rejecting a name this build has not heard of would make a settings
+// file written by a newer build unloadable by an older one, for no gain: an
+// unresolvable theme falls back to the native palette at apply time, which is
+// both visible and harmless.
+func (a *App) SetTheme(ref string) error {
+	if !themeRef.MatchString(ref) {
+		return fmt.Errorf("app: invalid theme reference %q", ref)
+	}
+	return a.settings.Update(func(s *settings.Settings) {
+		s.UI.Theme = ref
 	})
 }

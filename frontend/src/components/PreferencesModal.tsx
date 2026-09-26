@@ -8,6 +8,7 @@ import {
   Minus,
   Plus,
   Music,
+  Palette,
   Settings as SettingsIcon,
   Sliders,
   User as UserIcon,
@@ -18,6 +19,8 @@ import {
 import * as backend from "../lib/backend";
 import { formatError } from "../lib/format";
 import { setHintMode } from "../lib/hintPrefs";
+import { applyTheme, canCrossfade, pageHost } from "../lib/theme/apply";
+import { NATIVE_THEME, resolveTheme, themeChoices } from "../lib/theme/preference";
 import { useTrackArt } from "../lib/imageCache";
 import { peekAccountProfile } from "../lib/userContext";
 import { isDarwinShell } from "../lib/platform";
@@ -33,7 +36,7 @@ import { FadeImg } from "./FadeImg";
 const REPO_URL = "https://gitlab.com/cmdly/aria.fm";
 const PRIVACY_URL = "https://aria.fm/privacy.html";
 
-type Tab = "general" | "playback" | "account" | "cache" | "about";
+type Tab = "general" | "appearance" | "playback" | "account" | "cache" | "about";
 
 interface Props {
   open: boolean;
@@ -114,6 +117,7 @@ export function PreferencesModal({ open, onClose }: Props) {
             <span>preferences</span>
           </div>
           <TabButton tab="general" current={tab} onClick={setTab} icon={<Sliders size={14} />} label="General" />
+          <TabButton tab="appearance" current={tab} onClick={setTab} icon={<Palette size={14} />} label="Appearance" />
           <TabButton tab="playback" current={tab} onClick={setTab} icon={<Music size={14} />} label="Playback" />
           <TabButton tab="account" current={tab} onClick={setTab} icon={<UserIcon size={14} />} label="Account" />
           <TabButton tab="cache" current={tab} onClick={setTab} icon={<HardDrive size={14} />} label="Cache" />
@@ -171,6 +175,9 @@ export function PreferencesModal({ open, onClose }: Props) {
             {tab === "general" && (
               <GeneralTab settings={settings} onChanged={setSettings} />
             )}
+            {tab === "appearance" && (
+              <AppearanceTab settings={settings} onChanged={setSettings} />
+            )}
             {tab === "account" && <AccountTab />}
             {tab === "about" && <AboutTab />}
             {tab === "playback" && (
@@ -193,6 +200,8 @@ function tabTitle(tab: Tab): string {
   switch (tab) {
     case "general":
       return "General";
+    case "appearance":
+      return "Appearance";
     case "playback":
       return "Playback";
     case "account":
@@ -633,6 +642,113 @@ function DisplayScaleRow() {
   );
 }
 
+// Preferences ▸ Appearance (aria.fm-dxxs).
+//
+// The list is the whole interface: aria.fm first, then the built-ins, then
+// anything the user authored, then Omarchy — and Omarchy only when a desktop
+// theme was actually detected. Opting out of it is free because it is opting
+// in (docs/theming.md).
+//
+// Selecting applies immediately rather than on a Save button. A palette is
+// something you judge by looking at it, and the whole app is behind this
+// modal.
+function AppearanceTab({
+  settings,
+  onChanged,
+}: {
+  settings: Settings | null;
+  onChanged: (next: Settings) => void;
+}) {
+  const toast = useToast();
+  const current = settings?.ui?.theme ?? NATIVE_THEME;
+  // aria.fm-q6ub has not landed, so there is no omarchy document to offer and
+  // no custom store to read; both arrive through this same context.
+  const choices = useMemo(() => themeChoices(), []);
+
+  // A stored theme this build cannot resolve already fell back at startup.
+  // Say so here rather than leaving the list looking like nothing is selected.
+  const resolution = useMemo(() => resolveTheme(current), [current]);
+
+  const choose = async (ref: string) => {
+    if (!settings || ref === current) return;
+    const previous = current;
+    onChanged({ ...settings, ui: { ...settings.ui, theme: ref } });
+    await applyTheme(pageHost(), resolveTheme(ref).application);
+    try {
+      await backend.SetTheme(ref);
+    } catch (e) {
+      onChanged({ ...settings, ui: { ...settings.ui, theme: previous } });
+      await applyTheme(pageHost(), resolveTheme(previous).application);
+      toast.push(formatError(e, "Couldn't save theme"));
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col">
+        <span className="text-sm text-foreground/90">Theme</span>
+        <span className="text-xs text-muted-foreground/70">
+          Themes change the ground, the surfaces and the text. aria.fm&rsquo;s rose
+          stays the same in all of them.
+          {canCrossfade(pageHost())
+            ? ""
+            : " This browser can\u2019t crossfade, so switching is instant."}
+        </span>
+      </div>
+
+      {resolution.fallbackReason ? (
+        <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs text-foreground/80">
+          {resolution.fallbackReason}
+        </p>
+      ) : null}
+
+      <div className="flex flex-col gap-1">
+        {choices.map((c) => {
+          const active = c.ref === current;
+          return (
+            <button
+              key={c.ref}
+              type="button"
+              onClick={() => choose(c.ref)}
+              aria-pressed={active}
+              className={`flex items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors ${
+                active ? "bg-secondary" : "hover:bg-secondary/50"
+              }`}
+            >
+              <span className="flex flex-shrink-0 overflow-hidden rounded-md">
+                {c.swatch.map((hex, i) => (
+                  <span
+                    key={i}
+                    className="h-6 w-4"
+                    style={{ background: hex }}
+                    aria-hidden
+                  />
+                ))}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-sm text-foreground/90">{c.name}</span>
+                {c.mode === "light" ? (
+                  <span className="text-[10px] uppercase tracking-widest text-muted-foreground/60">
+                    light
+                  </span>
+                ) : null}
+              </span>
+              {active ? (
+                <Check size={14} className="flex-shrink-0 text-primary" />
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
+      <p className="text-xs text-muted-foreground/60">
+        Custom themes and following your desktop&rsquo;s Omarchy theme are coming;
+        the list grows here when they do.
+      </p>
+    </div>
+  );
+}
+
 function GeneralTab({
   settings,
   onChanged,
@@ -673,12 +789,12 @@ function GeneralTab({
 
   const applyHintMode = async (next: HotkeyHintMode) => {
     if (!settings || next === hintMode) return;
-    onChanged({ ...settings, ui: { hotkey_hints: next } });
+    onChanged({ ...settings, ui: { ...settings.ui, hotkey_hints: next } });
     setHintMode(next); // live — every KeyCaps reacts immediately
     try {
       await backend.SetHotkeyHints(next);
     } catch (e) {
-      onChanged({ ...settings, ui: { hotkey_hints: hintMode } });
+      onChanged({ ...settings, ui: { ...settings.ui, hotkey_hints: hintMode } });
       setHintMode(hintMode);
       toast.push(formatError(e, "Couldn't save setting"));
     }
