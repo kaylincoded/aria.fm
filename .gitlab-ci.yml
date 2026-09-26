@@ -59,6 +59,12 @@ check:
     # in Go, and no committed spec may be skipped. The RPC-name half of the
     # same seam is TestFrontendRPCNamesAreRegistered, inside go test above.
     - scripts/check-frontend-contract.sh
+    # The CSS<->TypeScript seam: globals.css's @theme block and
+    # frontend/src/lib/theme/tokens.ts must name the same --color-* set. A
+    # token in only one of them is silent on the default palette — it either
+    # cannot be themed at all, or it is a field the editor offers and derive()
+    # computes into a custom property no rule reads (aria.fm-mr9y).
+    - scripts/check-theme-tokens.sh
     # The Go<->Rust seam: every LRS_EVENT_* tag the pinned librespot-ffi
     # defines must be bound in internal/librespot/bindings.go, by the same
     # name. Unbound tags arrive as "unknown librespot event" and are dropped
