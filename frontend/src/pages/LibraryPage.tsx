@@ -438,7 +438,11 @@ export function LibraryPage({
           than a design. bg-background/70 + blur keeps the separation and lets
           the image carry through the top of the page. With no backdrop set it
           is background over background: unchanged. */}
-      <div className="sticky top-0 z-10 bg-background/70 backdrop-blur-md px-4 sm:px-6 pt-6 pb-4">
+      <div
+        // PrimaryBackdrop measures this to size its band (aria.fm-vq11).
+        data-primary-header
+        className="sticky top-0 z-10 bg-background/70 backdrop-blur-md px-4 sm:px-6 pt-6 pb-4"
+      >
         <header className="mb-6 flex items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-light">Library</h1>
