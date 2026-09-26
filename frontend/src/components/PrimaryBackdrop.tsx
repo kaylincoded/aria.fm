@@ -19,6 +19,7 @@ export function PrimaryBackdrop({ hidden }: { hidden?: boolean }) {
   const src = useBackdropURL();
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const height = usePrimaryHeaderHeight();
 
   // A new version is a new image: give it a fresh chance to load, or a
   // previously-missing backdrop stays missing after the first upload.
@@ -32,9 +33,19 @@ export function PrimaryBackdrop({ hidden }: { hidden?: boolean }) {
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute inset-0 overflow-hidden"
+      data-primary-backdrop
+      className="pointer-events-none absolute inset-x-0 top-0 overflow-hidden"
+      // A BANNER, not a wallpaper (aria.fm-vq11). Full-bleed behind a dense
+      // list is mud: no scrim setting makes small text over photography work
+      // — either the scrim kills the image or the image eats the text, and at
+      // inset-0 it managed both. Confined to a band that is gone before the
+      // rows start, the photo is a photo and the list is legible.
       // Fades with the base it belongs to. The detail stack has its own hero.
-      style={{ opacity: hidden ? 0 : 1, transition: "opacity 200ms ease-out" }}
+      style={{
+        height: height ? `${height}px` : 0,
+        opacity: hidden ? 0 : 1,
+        transition: "opacity 200ms ease-out",
+      }}
     >
       <img
         src={src}
@@ -53,7 +64,36 @@ export function PrimaryBackdrop({ hidden }: { hidden?: boolean }) {
           The final stop IS --color-background: it is not doing legibility
           work, it is dissolving the image into the page, and it has to land
           on whatever colour the page actually is. */}
-      <div className="absolute inset-0 bg-gradient-to-b from-scrim-artwork/35 via-scrim-artwork/75 via-55% to-background" />
+      {/* Lands fully on the page ground before the band ends, so there is no
+          edge — the image dissolves rather than stopping. */}
+      <div className="absolute inset-0 bg-gradient-to-b from-scrim-artwork/30 via-scrim-artwork/65 via-55% to-background" />
     </div>
   );
+}
+
+/**
+ * The height of the primary page's sticky header, tracked as it changes.
+ *
+ * The band is exactly that region and not a pixel more, which is the whole
+ * fix. Measured: the header is 150px and the first track row starts at 194,
+ * so a 300px band — let alone the 520 tried first — sat behind two to five
+ * rows of body text. No scrim setting rescues that; either the scrim kills
+ * the photo or the photo eats the text, and a full-bleed one managed both.
+ *
+ * Measured rather than hardcoded because the header is content-sized: it
+ * grows when the tab row wraps at narrow widths, and a fixed 150 would put
+ * the seam back over the rows exactly where the window is smallest.
+ */
+function usePrimaryHeaderHeight(): number {
+  const [h, setH] = useState(0);
+  useEffect(() => {
+    const header = document.querySelector<HTMLElement>("[data-primary-header]");
+    if (!header) return;
+    const measure = () => setH(header.getBoundingClientRect().height);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(header);
+    return () => ro.disconnect();
+  });
+  return h;
 }
