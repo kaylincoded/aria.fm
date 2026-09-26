@@ -16,7 +16,7 @@
 
 import type { ThemeApplication } from "./apply";
 import { CATALOG } from "./catalog";
-import { derive } from "./derive";
+import { BRAND_PRIMARY, derive } from "./derive";
 import type { ThemeDocument } from "./schema";
 
 export const NATIVE_THEME = "aria";
@@ -100,12 +100,33 @@ export function resolveTheme(
   return native(NATIVE_THEME, `"${ref}" is not a theme aria.fm understands.`);
 }
 
+/**
+ * Everything a preview tile needs to look like a tiny aria.fm.
+ *
+ * NOT the surface ramp as a row of cells (aria.fm-gqjo). Four of those five
+ * sit between 1.098 and 1.348 contrast of the ground by design — aria.fm's
+ * surfaces are meant to be nearly invisible — so a legend of them is the same
+ * five dark squares on every theme, and Catppuccin, Nord and Dracula become
+ * indistinguishable. What separates palettes at a glance is the ground, the
+ * TEXT on it, and the accent.
+ */
+export interface ThemePreview {
+  background: string;
+  /** The sidebar/card block. */
+  card: string;
+  secondary: string;
+  border: string;
+  foreground: string;
+  mutedForeground: string;
+  /** Always the brand rose — it is in every theme, which is the point. */
+  primary: string;
+}
+
 export interface ThemeChoice {
   ref: string;
   name: string;
   mode: "dark" | "light";
-  /** Ground, then four ramp steps, then the fixed brand rose. For the row's swatch. */
-  swatch: readonly string[];
+  preview: ThemePreview;
 }
 
 /** Every theme the picker should offer, in display order. */
@@ -115,15 +136,25 @@ export function themeChoices(ctx: ResolveContext = {}): ThemeChoice[] {
       ref: NATIVE_THEME,
       name: "aria.fm",
       mode: "dark",
-      swatch: ["#000000", "#0f0f0f", "#171717", "#242424", "#999999", "#eb4763"],
+      // The native palette is globals.css's, not derive()'s, so it is named
+      // here rather than computed — same reason resolveTheme returns "native".
+      preview: {
+        background: "#000000",
+        card: "#0f0f0f",
+        secondary: "#171717",
+        border: "#242424",
+        foreground: "#fafafa",
+        mutedForeground: "#999999",
+        primary: BRAND_PRIMARY,
+      },
     },
   ];
 
   for (const e of CATALOG) {
-    rows.push({ ref: `builtin:${e.doc.slug}`, name: e.doc.name, mode: e.doc.mode, swatch: swatchFor(e.doc) });
+    rows.push({ ref: `builtin:${e.doc.slug}`, name: e.doc.name, mode: e.doc.mode, preview: previewFor(e.doc) });
   }
   for (const [slug, doc] of ctx.custom ?? []) {
-    rows.push({ ref: `custom:${slug}`, name: doc.name, mode: doc.mode, swatch: swatchFor(doc) });
+    rows.push({ ref: `custom:${slug}`, name: doc.name, mode: doc.mode, preview: previewFor(doc) });
   }
   // Only when a desktop theme was actually detected, and never selected for
   // anyone: opting out is free because it is opting IN (docs/theming.md).
@@ -132,21 +163,21 @@ export function themeChoices(ctx: ResolveContext = {}): ThemeChoice[] {
       ref: "omarchy",
       name: `Omarchy: ${ctx.omarchy.name}`,
       mode: ctx.omarchy.mode,
-      swatch: swatchFor(ctx.omarchy),
+      preview: previewFor(ctx.omarchy),
     });
   }
   return rows;
 }
 
-function swatchFor(doc: ThemeDocument): string[] {
+function previewFor(doc: ThemeDocument): ThemePreview {
   const { tokens } = derive(doc);
-  return [
-    tokens.background,
-    tokens.card,
-    tokens.secondary,
-    tokens.border,
-    tokens["muted-foreground"],
-    // The rose is in every swatch because it is in every theme.
-    "#eb4763",
-  ];
+  return {
+    background: tokens.background,
+    card: tokens.card,
+    secondary: tokens.secondary,
+    border: tokens.border,
+    foreground: tokens.foreground,
+    mutedForeground: tokens["muted-foreground"],
+    primary: BRAND_PRIMARY,
+  };
 }
