@@ -252,7 +252,7 @@ function TrackRowImpl({
         {isPending ? (
           // Spinner overrides every other overlay — bridges the gap
           // between click and the playback-transition event.
-          <div className={`absolute inset-0 flex items-center justify-center rounded-sm ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
+          <div className={`absolute inset-0 flex items-center justify-center rounded-sm ${trackNumber !== undefined ? "" : "bg-scrim-artwork/60"}`}>
             <Loader2 size={14} className="text-primary animate-spin" />
           </div>
         ) : isCurrent && isPlaying ? (
@@ -260,11 +260,11 @@ function TrackRowImpl({
           // Hover swaps to Pause — clicking the row pauses without
           // restarting.
           <>
-            <div className={`absolute inset-0 flex items-center justify-center rounded-sm transition group-hover:opacity-0 ${trackNumber !== undefined ? "" : "bg-black/50"}`}>
+            <div className={`absolute inset-0 flex items-center justify-center rounded-sm transition group-hover:opacity-0 ${trackNumber !== undefined ? "" : "bg-scrim-artwork/50"}`}>
               <EqGlyph playing />
             </div>
-            <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
-              <PauseIcon size={14} className={trackNumber !== undefined ? "text-foreground" : "text-white"} fill="currentColor" />
+            <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-scrim-artwork/60"}`}>
+              <PauseIcon size={14} className={trackNumber !== undefined ? "text-foreground" : "text-on-artwork"} fill="currentColor" />
             </div>
           </>
         ) : isCurrent && onTogglePlayback ? (
@@ -273,18 +273,18 @@ function TrackRowImpl({
           // because it's current. Hover swaps to Play; click resumes (via
           // onTogglePlayback).
           <>
-            <div className={`absolute inset-0 flex items-center justify-center rounded-sm transition group-hover:opacity-0 ${trackNumber !== undefined ? "" : "bg-black/50"}`}>
+            <div className={`absolute inset-0 flex items-center justify-center rounded-sm transition group-hover:opacity-0 ${trackNumber !== undefined ? "" : "bg-scrim-artwork/50"}`}>
               <EqGlyph playing={false} />
             </div>
-            <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
-              <Play size={14} className={trackNumber !== undefined ? "text-foreground" : "text-white"} fill="currentColor" />
+            <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-scrim-artwork/60"}`}>
+              <Play size={14} className={trackNumber !== undefined ? "text-foreground" : "text-on-artwork"} fill="currentColor" />
             </div>
           </>
         ) : onPlay ? (
           // Non-current playable row: Play on hover; the track number (or
           // cover) shows at rest. Click starts new playback.
-          <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-black/60"}`}>
-            <Play size={14} className={trackNumber !== undefined ? "text-foreground" : "text-white"} fill="currentColor" />
+          <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-scrim-artwork/60"}`}>
+            <Play size={14} className={trackNumber !== undefined ? "text-foreground" : "text-on-artwork"} fill="currentColor" />
           </div>
         ) : null}
       </div>

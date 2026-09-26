@@ -494,7 +494,7 @@ export function CommandPalette({
       value={selValue}
       onValueChange={setSelValue}
       loop
-      overlayClassName="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm"
+      overlayClassName="fixed inset-0 z-[60] bg-scrim/70 backdrop-blur-sm"
       // Centered with inset-x-0 + mx-auto, NOT left-1/2 + -translate-x-1/2:
       // a transform on an ancestor becomes the containing block for any
       // position:fixed descendant, which would anchor the row context menu

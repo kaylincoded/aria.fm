@@ -114,6 +114,50 @@
   --color-destructive: hsl(0 70% 50%);
   --color-destructive-foreground: hsl(0 0% 98%);
 
+  /* Scrims — TWO families, not one (aria.fm-3qjt). Both are black today, so
+     this changes nothing now; the distinction is what stops light mode
+     breaking.
+
+     --color-scrim dims the app behind a dialog. It sits over OUR surfaces, so
+     under a light theme it follows the theme: less of it, and lighter.
+
+     --color-scrim-artwork darkens ALBUM ART so a glyph stays legible on it. It
+     sits over content whose colours we never control, so it STAYS DARK in
+     light mode. Flip it with the theme and every glyph over a bright cover
+     becomes unreadable. Same for --color-on-artwork, which is the glyph: it
+     stays light, because what is behind it is this scrim, not the page.
+     TrackRow already draws the distinction — it uses text-foreground when
+     there is no artwork and the on-artwork colour when there is. */
+  --color-scrim: hsl(0 0% 0%);
+  --color-scrim-artwork: hsl(0 0% 0%);
+  --color-on-artwork: hsl(0 0% 100%);
+
+  /* The scrollbar thumb's hover step. Nothing on the surface ramp sits here —
+     border is 14% — so it was a literal 28% before (aria.fm-3qjt). */
+  --color-border-hover: hsl(0 0% 28%);
+
+  /* The signed-out monogram (aria.fm-h9f9, tokenised by aria.fm-3qjt). Hand
+     values for now; aria.fm-0lnu's derive() computes them per theme by
+     solving for the lightness whose contrast against the ground matches
+     1.131428 and 1.161105 respectively, the dot carrying the brand hue at
+     0.130x its chroma. Held here so the call sites stop carrying literals
+     before that lands. */
+  --color-mark: hsl(0 0% 7.5%);
+  --color-mark-dot: hsl(350 30% 10%);
+
+  /* Elevation is NOT a colour (aria.fm-3qjt). On a light surface these are not
+     wrong-coloured, they are wrong-SHAPED: light mode wants tighter blur and
+     roughly 0.15 alpha, not a different shadow colour. So they ship as whole
+     values, per mode.
+
+     --text-shadow-hero is the exception that stays dark in light mode, for the
+     same reason --color-scrim-artwork does: it sits over hero photography, not
+     over the page. */
+  --shadow-thumb: 0 1px 4px rgb(0 0 0 / 0.5);
+  --text-shadow-hero:
+    0 1px 12px hsl(0 0% 0% / 0.5),
+    0 4px 48px hsl(0 0% 0% / 0.55);
+
   /* Radius — base 1rem, derived via calc so rounded-sm/md scale together. */
   --radius: 1rem;
   --radius-sm: calc(var(--radius) - 0.5rem);
@@ -224,7 +268,7 @@ body[data-keyboard-nav] *:focus-visible {
   background-clip: padding-box;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: hsl(0 0% 28%);
+  background: var(--color-border-hover);
 }
 
 /* Player sliders (.slider) — custom-drawn so the thumb can spring like
@@ -399,7 +443,7 @@ body[data-keyboard-nav] *:focus-visible {
   height: 10px;
   border-radius: 9999px;
   background: var(--color-foreground);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-thumb);
   opacity: 0;
 }
 /* The input is the first of the three siblings, so the reveal reaches the dot
@@ -423,7 +467,7 @@ body[data-keyboard-nav] *:focus-visible {
   margin-top: -4px; /* center the 12px thumb on the 4px track */
   border-radius: 9999px;
   background: var(--color-foreground);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-thumb);
   /* Same spring vocabulary as CONTROL_SPRING (lib/motion.ts): scale is
      the native CSS property Tailwind v4 uses; the overshoot bezier makes
      the grow settle instead of snap. */
@@ -488,7 +532,7 @@ body[data-keyboard-nav] *:focus-visible {
   margin-left: -4px; /* center the 12px thumb on the 4px track */
   border-radius: 9999px;
   background: var(--color-foreground);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-thumb);
   transition: scale 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .eq-fader:hover::-webkit-slider-thumb {
@@ -541,9 +585,7 @@ body[data-keyboard-nav] *:focus-visible {
   /* No tight layer: a crisp 1-2px edge read as an obvious drop shadow.
      Wide radii only — the letters sit in a soft pool of darkness the eye
      doesn't register as an effect. */
-  text-shadow:
-    0 1px 12px hsl(0 0% 0% / 0.5),
-    0 4px 48px hsl(0 0% 0% / 0.55);
+  text-shadow: var(--text-shadow-hero);
 }
 
 /* Now-playing equalizer glyph (.eq-bar, drawn by TrackRow) — the row's
@@ -631,11 +673,16 @@ body[data-keyboard-nav] *:focus-visible {
    className — the equivalent `text-[hsl(...)]` and `[--color-primary:...]`
    utilities compile fine, they just aren't legible or greppable there. */
 .signin-mark {
-  color: hsl(0 0% 7.5%);
-  /* Scoped override: Monogram fills the dot with var(--color-primary), so at
-     ground lightness it takes a trace of rose instead of the full brand
-     value, which would answer the CTA as the only other warm object. */
-  --color-primary: hsl(350 30% 10%);
+  color: var(--color-mark);
+  /* The dot takes a trace of rose rather than the full brand value, which
+     would answer the CTA as the only other warm object.
+     This used to shadow --color-primary in this scope. It cannot any more:
+     --color-primary is a brand constant now (docs/theming.md), and shadowing
+     it here would also have re-tinted any Tailwind colour utility inside the
+     mark the moment aria.fm-m80n made those utilities read the token. So
+     Monogram reads --mono-dot, falling back to the brand value everywhere
+     else it is drawn — the sidebar rail glyph included. */
+  --mono-dot: var(--color-mark-dot);
 }
 
 /* The signed-out stage's one light source (aria.fm-h9f9). A low, wide ellipse
