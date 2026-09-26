@@ -10,7 +10,7 @@ import { LikeButton } from "./LikeButton";
 import { fmtTime } from "../lib/format";
 import { useContextMenu } from "../lib/contextMenu";
 import { warmAlbum, warmArtist } from "../lib/entityCache";
-import { hintAlbum, hintArtist } from "../lib/hints";
+import { hintAlbum, hintArtist, hintFocusTrack } from "../lib/hints";
 import { useTrackArt } from "../lib/imageCache";
 import { Emph } from "../lib/libraryFilter";
 import { buildTrackMenu } from "../lib/menus/track";
@@ -168,6 +168,31 @@ function TrackRowImpl({
     hintArtist(a);
     nav.navigate({ kind: "artist", id: a.id });
   };
+  // The title links exactly where the album column is shown — the same
+  // `!dense && !hideAlbum` the column itself uses, so a row is never
+  // internally inconsistent about whether its album is reachable.
+  //
+  // That rules out two places deliberately. AlbumPage (hideAlbum) is already
+  // looking at the album, so a link would push a duplicate route. The queue
+  // panel (dense) exists to play from a position, and e2e/queue.spec.ts
+  // clicks a track NAME to do it — turning that into navigation would break
+  // both the test and the panel's whole job.
+  const titleLinksToAlbum = !dense && !hideAlbum && !!track.album?.id;
+  // The title navigates to a TRACK, not to an album, so it leaves the
+  // one-shot focus hint AlbumPage consumes to scroll that row into view —
+  // the same hand-off CommandPalette's track rows use (aria.fm-rp5q).
+  // Without it, clicking a song near the end of a long album drops you at
+  // the top with no sign of the song you asked for.
+  //
+  // The album COLUMN deliberately does not set it: that link means "take me
+  // to the album", and centring a row would be answering a question nobody
+  // asked.
+  const goTrack = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    hintAlbum(track.album as Album);
+    hintFocusTrack(track.album.id, track.uri);
+    nav.navigate({ kind: "album", id: track.album.id });
+  };
   const goAlbum = (e: React.MouseEvent) => {
     e.stopPropagation();
     hintAlbum(track.album as Album);
@@ -290,16 +315,45 @@ function TrackRowImpl({
       </div>
 
       <div className="min-w-0 flex-1">
-        <div
-          className={`text-sm ${titleColor} ${
-            wrapTitle ? "line-clamp-2 break-words" : "truncate"
-          }`}
-          // A hover tooltip is not an answer on touch, but it costs nothing
-          // and helps the pointer case where the name is still clipped.
-          title={track.name}
-        >
-          <Emph text={track.name} q={highlight} />
-        </div>
+        {/* The title is a link to the album (aria.fm-rp5q). The artists
+            sub-line and the album column were already links, so the most
+            obvious thing in the row to click was the one thing that was not
+            one — and right-click ▸ Go to album was the only way out of a
+            song into its context.
+
+            Not a link to the SONG: there is no track route. If a song page
+            ever lands, this retargets in one line.
+
+            Suppressed when hideAlbum is set, which only AlbumPage does:
+            linking to the album already on screen would push a duplicate
+            route onto the stack. */}
+        {titleLinksToAlbum ? (
+          <button
+            onClick={goTrack}
+            onMouseEnter={() => warmAlbum(track.album.id)}
+            // A hover tooltip is not an answer on touch, but it costs nothing
+            // and helps the pointer case where the name is still clipped.
+            title={track.name}
+            // NOT `block`: that made the link fill the whole title column and
+            // swallow row clicks meant for play. Sized to its text, like the
+            // album column's link, so the empty space beside a short title
+            // still belongs to the row.
+            className={`text-left max-w-full text-sm ${titleColor} hover:underline transition ${
+              wrapTitle ? "line-clamp-2 break-words" : "truncate"
+            }`}
+          >
+            <Emph text={track.name} q={highlight} />
+          </button>
+        ) : (
+          <div
+            className={`text-sm ${titleColor} ${
+              wrapTitle ? "line-clamp-2 break-words" : "truncate"
+            }`}
+            title={track.name}
+          >
+            <Emph text={track.name} q={highlight} />
+          </div>
+        )}
         {!hideArtists && (
           // Full-strength muted-foreground (not /80) on the row's secondary
           // text: the /80 knockdown failed contrast over hero backdrops
