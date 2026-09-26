@@ -125,10 +125,6 @@ export async function applyTheme(
   }
 }
 
-/** True when this engine can crossfade. Chromium can; the web client may not. */
-export function canCrossfade(host: TransitionHost): boolean {
-  return typeof host.startViewTransition === "function";
-}
 
 /**
  * The real page as a TransitionHost.

@@ -19,7 +19,7 @@ import {
 import * as backend from "../lib/backend";
 import { formatError } from "../lib/format";
 import { setHintMode } from "../lib/hintPrefs";
-import { applyTheme, canCrossfade, pageHost } from "../lib/theme/apply";
+import { applyTheme, pageHost } from "../lib/theme/apply";
 import { NATIVE_THEME, resolveTheme, themeChoices } from "../lib/theme/preference";
 import { useTrackArt } from "../lib/imageCache";
 import { peekAccountProfile } from "../lib/userContext";
@@ -695,9 +695,6 @@ function AppearanceTab({
         <span className="text-sm text-foreground/90">Theme</span>
         <span className="text-xs text-muted-foreground/70">
           Pick the vibe that matches your personality (or desktop theme).
-          {canCrossfade(pageHost())
-            ? ""
-            : " This browser can\u2019t crossfade, so switching is instant."}
         </span>
       </div>
 

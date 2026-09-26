@@ -4,7 +4,6 @@ import {
   applyTheme,
   applyToTarget,
   applyTokens,
-  canCrossfade,
   clearTokens,
   type StyleTarget,
   type ThemeTokens,
@@ -130,7 +129,6 @@ describe("applyTheme", () => {
   it("still swaps when the engine has none", async () => {
     // The browser client may be anything; Electron is Chromium.
     const { host, props } = fakeHost(false);
-    expect(canCrossfade(host)).toBe(false);
     await applyTheme(host, { kind: "tokens", tokens: tokensFor("kanagawa"), mode: "dark" });
     expect(props.get("--color-background")).toBe("#1f1f28");
   });
@@ -175,12 +173,5 @@ describe("applyTheme", () => {
       });
       expect(props.get("--color-background"), e.doc.name).toBe(e.doc.anchors!.background);
     }
-  });
-});
-
-describe("canCrossfade", () => {
-  it("reports what the engine can actually do", () => {
-    expect(canCrossfade(fakeHost(true).host)).toBe(true);
-    expect(canCrossfade(fakeHost(false).host)).toBe(false);
   });
 });
