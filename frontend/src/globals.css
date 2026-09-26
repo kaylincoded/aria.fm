@@ -45,8 +45,23 @@
 
 /* Design tokens — palette mirrors embeddable.music for cross-project
    visual coherence. Swap the values here to re-skin without touching
-   components. */
-@theme inline {
+   components.
+
+   `static`, and NOT `inline` (aria.fm-m80n). Under `inline` Tailwind resolves
+   every token at build time, so `bg-card` compiles to `background-color:#0f0f0f`
+   and no --color-* property reaches :root at all — the palette exists only in
+   the compiled output, and nothing can re-skin it at runtime. Under `static`
+   the utilities indirect through var() and every token below is emitted whether
+   or not something references it, which is what the theme engine overrides.
+
+   Plain `@theme` would also indirect, but it tree-shakes: only the tokens some
+   utility or hand-written rule happens to use get emitted, so a theme could not
+   override the other 13. `static` is the part that makes the set complete.
+
+   Reverting this to `inline` breaks every theme while the default palette still
+   looks perfectly fine, which is why scripts/check-theme-tokens.sh asserts the
+   indirection rather than trusting review. */
+@theme static {
   /* Breakpoints. xs is ours (aria.fm-b0a4): the width below which the icon
      rail stops paying for itself and the sidebar goes off-canvas. Tailwind's
      own sm/md/lg are unchanged. */

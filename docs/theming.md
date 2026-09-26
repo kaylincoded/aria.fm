@@ -111,8 +111,8 @@ not ship — that is a CI gate over the catalog, not just over user input.
 ## The blocker
 
 `@theme inline` bakes literals into every utility and emits no `--color-*`
-custom property at all. From the committed bundle,
-`frontend/dist/assets/index-2wr08bMh.css`:
+custom property at all. From a production build of `main`
+(`frontend/dist/` is gitignored; `bun run build` reproduces it byte for byte):
 
 ```css
 :root{--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark}
@@ -120,10 +120,11 @@ custom property at all. From the committed bundle,
 .bg-primary{background-color:#eb4763}
 ```
 
-No runtime theming of any kind is possible until `inline` comes off the colour
-block of `@theme`. It stays where it is genuinely needed — the `calc()`-derived
-radius scale references other vars. This is `aria.fm-m80n`, and everything
-depends on it.
+No runtime theming of any kind is possible until `inline` comes off. The
+replacement is `@theme static`, not plain `@theme`: plain `@theme` indirects
+through `var()` but tree-shakes, emitting only the tokens something already
+references — 9 of 22 here — so a theme could not override the rest. `static`
+emits them all. Landed in `aria.fm-m80n`, and everything depended on it.
 
 The rest of the frontend is in good shape: 23 tokens and only 19 colour
 literals in all of `src/`.
