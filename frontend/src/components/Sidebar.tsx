@@ -142,7 +142,7 @@ export function Sidebar({
             aria-label="Expand sidebar"
             title="Expand sidebar"
             aria-pressed
-            className={`group flex size-8 items-center justify-center rounded-md hover:bg-secondary/60 transition [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag] ${
+            className={`group flex size-8 items-center justify-center rounded-md hover:bg-secondary transition [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag] ${
               compact ? "flex" : "hidden"
             }`}
           >
@@ -167,7 +167,7 @@ export function Sidebar({
             aria-label="Collapse sidebar"
             title="Collapse sidebar"
             aria-pressed={false}
-            className={`${wideFlex} size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary/60 hover:text-foreground transition [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]`}
+            className={`${wideFlex} size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground transition [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]`}
           >
             <PanelLeft size={16} />
           </button>
@@ -375,23 +375,33 @@ function NavButton({
       aria-current={active ? "page" : undefined}
       title={labelCls === "hidden" ? label : undefined}
       style={stateVars}
-      className={`nav-row flex items-center gap-2.5 py-1.5 rounded text-sm disabled:opacity-30 disabled:cursor-not-allowed ${
-        labelCls === "hidden" ? "justify-center px-2" : "px-3"
+      className={`nav-row flex items-center py-1.5 rounded text-sm disabled:opacity-30 disabled:cursor-not-allowed ${
+        labelCls === "hidden" ? "px-2" : "px-3"
       } ${
         active
-          ? "bg-secondary text-foreground"
+          ? "bg-accent text-foreground"
           : ancestor
-            ? "text-foreground hover:bg-secondary/60"
-            : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+            ? "text-foreground hover:bg-secondary"
+            : "text-muted-foreground hover:bg-secondary hover:text-foreground"
       }`}
     >
-      {icon}
-      <span className={labelCls}>{label}</span>
-      {trailing && (
-        <span className={capsCls}>
-          {trailing}
-        </span>
-      )}
+      {/* The row's flex layout lives on .press, not on the button, so the
+          press scale moves the paint and leaves the hit target alone
+          (aria.fm-htor). capsCls is display:contents, so the trailing keycaps
+          need to be inside whatever carries the gap. */}
+      <span
+        className={`press flex w-full items-center gap-2.5 ${
+          labelCls === "hidden" ? "justify-center" : ""
+        }`}
+      >
+        {icon}
+        <span className={labelCls}>{label}</span>
+        {trailing && (
+          <span className={capsCls}>
+            {trailing}
+          </span>
+        )}
+      </span>
     </button>
   );
 }
