@@ -124,6 +124,14 @@ export function LibraryPage({
   // focused (a hint for a thing you're already doing is noise) and fades
   // back on blur.
   const [filterFocused, setFilterFocused] = useState(false);
+  // Narrow widths only: the filter is an icon until asked for (aria.fm-reop).
+  // At sm and up the input is always inline and this does nothing.
+  const [filterOpen, setFilterOpen] = useState(false);
+  // The field is not in the DOM until filterOpen flips, so focusing it in
+  // the same tick as the open (from "/" or the icon) focuses nothing.
+  useEffect(() => {
+    if (filterOpen) filterRef.current?.focus();
+  }, [filterOpen]);
   const filterRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const q = normQuery(filterText.trim());
@@ -330,6 +338,10 @@ export function LibraryPage({
       )
         return;
       e.preventDefault();
+      // On a phone the field is not mounted until asked for, so opening it
+      // is part of focusing it. The effect below does the focus once it is
+      // actually in the DOM.
+      setFilterOpen(true);
       filterRef.current?.focus();
       filterRef.current?.select();
     };
@@ -401,6 +413,10 @@ export function LibraryPage({
   const showFailed = !filtering && items.length === 0 && loaded && !loading && failed;
   const showEmpty = !filtering && items.length === 0 && loaded && !loading && !failed;
 
+  // Songs only, and only when there is something to play.
+  const canShuffle =
+    tab === "songs" && (filtering ? songMatches.length > 0 : items.length > 0);
+
   const handleShuffle = async () => {
     if (shuffling) return;
     setShuffling(true);
@@ -426,7 +442,13 @@ export function LibraryPage({
   };
 
   return (
-    <div className="pb-6">
+    // @container, not sm: (aria.fm-reop). Tailwind's sm: asks the VIEWPORT,
+    // but the bar's actual room is the window minus the sidebar minus the
+    // scrollbar gutter <main> reserves. At 826px wide the viewport said
+    // "plenty of space, show the 208px filter field" while the bar had ~710,
+    // and the last icon was pushed under the scrollbar. This element's width
+    // is the room there really is.
+    <div className="@container pb-6">
       {/* The hero: title and Shuffle sitting on the backdrop at full
           strength (aria.fm-vq11). NOT sticky and NOT frosted — nothing
           overlays the photo here, which is both why the image finally reads
@@ -436,52 +458,14 @@ export function LibraryPage({
           Only the tab strip below stays pinned. It has to be a surface
           because rows scroll under it; the title does not, so it no longer
           pretends to be one. */}
-      <div data-primary-hero className="px-4 sm:px-6 pt-10 pb-5">
-        <header className="flex items-end justify-between gap-4">
-          <div>
-            {/* hero-text-shadow, the same treatment AlbumPage and ArtistPage
-                use over their heroes: wide soft radii, no tight edge. A
-                scrim heavy enough to carry this text unaided would bury the
-                photo, which is the trade the first two attempts kept
-                losing. */}
-            <h1 className="hero-text-shadow text-2xl font-light">Library</h1>
-            <p className="hero-text-shadow text-xs text-foreground/70 mt-1 tabular-nums">
-              {filtering
-                ? filterCaption(
-                    tab,
-                    matchCount(tab),
-                    total,
-                    peekSavedAlbums(),
-                    peekFollowedArtists(),
-                    peekUserPlaylistsSnapshot(),
-                  )
-                : tabCaption(
-                    tab,
-                    total,
-                    peekSavedAlbums(),
-                    peekFollowedArtists(),
-                    peekUserPlaylistsSnapshot(),
-                  )}
-            </p>
-          </div>
-          {tab === "songs" &&
-            (filtering ? songMatches.length > 0 : items.length > 0) && (
-              <button
-                onClick={handleShuffle}
-                disabled={shuffling}
-                className="flex flex-shrink-0 items-center gap-2 px-4 py-2 text-sm bg-primary hover:bg-primary/90 text-primary-foreground rounded-full transition disabled:opacity-60"
-              >
-                {shuffling ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <Shuffle size={14} />
-                )}
-                {filtering ? "Shuffle matches" : "Shuffle"}
-              </button>
-            )}
-        </header>
-      </div>
+      {/* No hero (aria.fm-reop). The title, the caption and the pink
+          Shuffle pill are gone: "Library" restates the lit sidebar row, and
+          the count it carried now lives where someone actually looks for it
+          — inside the filter field, as "Filter 800 tracks". One header row
+          is left, so there is no second state to design, and the backdrop
+          starts at the top of the page instead of behind a heading.
 
+          Shuffle survives as the icon in that row. */}
       {/* The one pinned surface. Frosted rather than opaque so the backdrop
           carries through it, and the rows scrolling under still separate. */}
       <div
@@ -493,40 +477,60 @@ export function LibraryPage({
         // rectangle — getBoundingClientRect duly reported the full width —
         // while the paint stopped dead at the same place as before.
         // PrimaryHeaderGutter continues the frost from outside main instead.
-        className="sticky top-0 z-10 bg-background/70 backdrop-blur-md px-4 sm:px-6 py-3"
+        className="sticky top-0 z-10 bg-background/70 backdrop-blur-md px-4 sm:px-6 py-1.5"
       >
-        {/* Below sm the tabs and the filter stop sharing a row: four
-            uppercase tabs plus a 208px input don't fit, and ml-auto pushed
-            the tabs off the edge rather than wrapping (aria.fm-b0a4). The
-            tab row scrolls horizontally on its own; the filter goes full
-            width underneath. */}
-        <nav className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-1">
+        {/* One row at every width (aria.fm-reop). It used to be two below
+            sm — tabs on top, a full-width filter underneath — which with the
+            hero above it put ~257px of chrome before the first track. On a
+            phone that is a third of the screen spent before any music.
+
+            So the filter earns its space instead of being given it: an icon
+            until asked for on narrow widths, an inline field where there is
+            room. And the shuffle twin exists because the big pill lives in
+            the hero, which scrolls away — the primary action should not go
+            with it. */}
+        <nav className="flex items-center gap-1">
           {/* Four short labels fit on one line at every width the app
               supports — they only stopped fitting because each carried
               desktop-sized padding and letter-spacing into a phone-width
               window (aria.fm-b0a4). Tightening those is enough; wrapping or
               scrolling would both be answers to a problem that shouldn't
-              exist. */}
-          <div className="flex items-center gap-1">
-          {LIBRARY_TABS.map(({ tab: t, label }) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`flex-shrink-0 px-2 sm:px-3 py-1 text-xs uppercase tracking-wide sm:tracking-widest rounded transition ${
-                tab === t
-                  ? "bg-secondary text-foreground"
-                  : "text-muted-foreground/80 hover:text-foreground/90"
-              } ${filtering && matchCount(t) === 0 ? "opacity-40" : ""}`}
-            >
-              {label}
-            </button>
-          ))}
+              exist.
+
+              The tightening is on @md, NOT on the @2xl the filter uses. They
+              answer different questions — "do four tabs fit" and "is there
+              room for a 208px field" — and sharing one threshold made the
+              labels jump in size at the moment the field appeared, which is
+              a change with no cause the eye can attribute. Above ~448px of
+              container the tabs are one fixed size at every width. */}
+          <div
+            className={`min-w-0 items-center gap-1 ${
+              filterOpen ? "hidden @2xl:flex" : "flex"
+            }`}
+          >
+            {LIBRARY_TABS.map(({ tab: t, label }) => (
+              <button
+                key={t}
+                onClick={() => setTab(t)}
+                className={`flex-shrink-0 px-2 @md:px-3 py-1 text-xs uppercase tracking-wide @md:tracking-widest rounded transition ${
+                  tab === t
+                    ? "bg-secondary text-foreground"
+                    : "text-muted-foreground/80 hover:text-foreground/90"
+                } ${filtering && matchCount(t) === 0 ? "opacity-40" : ""}`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
           {/* The filter: a quiet pill sharing the row with the tabs it
               scopes. Search (sidebar) asks the catalog; this asks your
               shelves. */}
-          <div className="relative sm:ml-auto">
+          <div
+            className={`relative @2xl:ml-auto ${
+              filterOpen ? "flex-1 @2xl:flex-none" : "hidden @2xl:block"
+            }`}
+          >
             <SearchIcon
               size={13}
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/80"
@@ -539,11 +543,17 @@ export function LibraryPage({
               onKeyDown={onFilterKeyDown}
               onFocus={() => setFilterFocused(true)}
               onBlur={() => setFilterFocused(false)}
-              placeholder="Filter library"
+              placeholder={filterPlaceholder(
+                tab,
+                total,
+                peekSavedAlbums(),
+                peekFollowedArtists(),
+                peekUserPlaylistsSnapshot(),
+              )}
               aria-label="Filter library"
               autoComplete="off"
               spellCheck={false}
-              className="w-full sm:w-52 rounded-full bg-card border border-border pl-8 pr-8 py-1.5 text-[13px] placeholder:text-muted-foreground/60 focus:border-muted-foreground/40"
+              className="w-full @2xl:w-52 rounded-full bg-card border border-border pl-8 pr-8 py-1.5 text-[13px] placeholder:text-muted-foreground/60 focus:border-muted-foreground/40"
             />
             {filterText ? (
               <button
@@ -569,6 +579,62 @@ export function LibraryPage({
               </span>
             )}
           </div>
+
+          {/* Narrow widths: open the field, or put it away again. Clearing
+              on close is deliberate — a filter still applied behind a
+              collapsed icon is a list lying about what it contains. */}
+          {!filterOpen && (
+            <button
+              onClick={() => setFilterOpen(true)}
+              aria-label="Filter library"
+              className="icon-press ml-auto shrink-0 @2xl:hidden p-1.5 rounded text-muted-foreground/80 hover:text-foreground transition"
+            >
+              <span className="press">
+                <SearchIcon size={16} />
+              </span>
+            </button>
+          )}
+          {filterOpen && (
+            <button
+              onClick={() => {
+                clearFilter();
+                setFilterOpen(false);
+              }}
+              aria-label="Close filter"
+              className="icon-press shrink-0 @2xl:hidden p-1.5 rounded text-muted-foreground/80 hover:text-foreground transition"
+            >
+              <span className="press">
+                <X size={16} />
+              </span>
+            </button>
+          )}
+
+          {/* Shuffle. Hidden rather than unmounted on the tabs it does not
+              apply to, because unmounting it moved the furniture: the bar
+              lost its height and the filter field, right-aligned, slid over
+              by the icon's width every time you changed tab. A control that
+              is absent on three of four tabs should still not make the other
+              three jump. */}
+          {!filterOpen && (
+            <button
+              onClick={handleShuffle}
+              disabled={shuffling || !canShuffle}
+              aria-label={filtering ? "Shuffle matches" : "Shuffle"}
+              aria-hidden={!canShuffle}
+              tabIndex={canShuffle ? undefined : -1}
+              className={`icon-press shrink-0 p-1.5 rounded text-muted-foreground/80 hover:text-foreground transition disabled:opacity-60 @2xl:ml-1 ${
+                canShuffle ? "" : "invisible"
+              }`}
+            >
+              <span className="press">
+                {shuffling ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <Shuffle size={15} />
+                )}
+              </span>
+            </button>
+          )}
         </nav>
       </div>
 
@@ -738,65 +804,41 @@ function NoMatches({
   );
 }
 
-// Subtitle while the filter is live: the result quantity, shown exactly
-// ONCE, scoped to the active tab. No per-tab counts anywhere else — the
-// tabs carry the non-numeric dim instead (design D3, revised 2026-07-11).
-function filterCaption(
-  tab: LibraryTab,
-  matches: number,
-  trackTotal: number,
-  albums: ListSnapshot<unknown>,
-  artists: ListSnapshot<unknown>,
-  playlists: ListSnapshot<unknown>,
-): string {
-  const of = (total: number, noun: string) =>
-    total > 0
-      ? `${matches.toLocaleString()} of ${total.toLocaleString()} ${noun}`
-      : `${matches.toLocaleString()} matches`;
-  switch (tab) {
-    case "songs":
-      return of(trackTotal, "tracks");
-    case "albums":
-      return of(albums.total, "albums");
-    case "artists":
-      return of(artists.total, "artists");
-    case "playlists":
-      return of(playlists.total, "playlists");
-  }
-}
-
-// Per-tab subtitle. Always returns a non-empty string so the header
-// keeps a constant height across tabs. Counts use the API's `total`
-// (known from the first page), shown only once that page has arrived —
-// so the number is correct + stable from the start instead of climbing
-// as the remaining pages stream in. Until the first page lands, a plain
-// label holds the line.
-function tabCaption(
+/**
+ * The filter field's placeholder, which is also where the library's size is
+ * reported now (aria.fm-reop).
+ *
+ * It replaced a heading that said "Liked Songs · 800 tracks" above the list.
+ * The count is more use here: it sits on the control you reach for when the
+ * list is too long to scan, which is exactly when the size matters. Falls
+ * back to a plain "Filter library" until the first page lands, so the
+ * placeholder never flickers a wrong number on the way up.
+ */
+function filterPlaceholder(
   tab: LibraryTab,
   trackTotal: number,
   albums: ListSnapshot<unknown>,
   artists: ListSnapshot<unknown>,
   playlists: ListSnapshot<unknown>,
 ): string {
-  // A list's total is trustworthy once its first page is in: either it
-  // finished loading, or it already has items.
   const ready = (s: ListSnapshot<unknown>) => s.loaded || s.items.length > 0;
   switch (tab) {
     case "songs":
       return trackTotal > 0
-        ? `Liked Songs · ${plural(trackTotal, "track")}`
-        : "Liked Songs";
+        ? `Filter ${plural(trackTotal, "track")}`
+        : "Filter library";
     case "albums":
       return ready(albums)
-        ? plural(albums.total, "album")
-        : "Saved albums";
+        ? `Filter ${plural(albums.total, "album")}`
+        : "Filter library";
     case "artists":
       return ready(artists)
-        ? plural(artists.total, "artist")
-        : "Following";
+        ? `Filter ${plural(artists.total, "artist")}`
+        : "Filter library";
     case "playlists":
       return ready(playlists)
-        ? plural(playlists.total, "playlist")
-        : "Playlists";
+        ? `Filter ${plural(playlists.total, "playlist")}`
+        : "Filter library";
   }
 }
+
