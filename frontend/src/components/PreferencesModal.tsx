@@ -7,6 +7,7 @@ import {
   HardDrive,
   Minus,
   Plus,
+  Image as ImageIcon,
   Music,
   Palette,
   Settings as SettingsIcon,
@@ -20,6 +21,13 @@ import * as backend from "../lib/backend";
 import { formatError } from "../lib/format";
 import { setHintMode } from "../lib/hintPrefs";
 import { applyTheme, pageHost } from "../lib/theme/apply";
+import { setBackdropVersion, useBackdropURL } from "../lib/backdropSource";
+import {
+  ACCEPTED_TYPES,
+  MAX_UPLOAD_BYTES,
+  removeBackdrop,
+  uploadBackdrop,
+} from "../lib/theme/backdropUpload";
 import { NATIVE_THEME, resolveTheme, themeChoices } from "../lib/theme/preference";
 import { useTrackArt } from "../lib/imageCache";
 import { peekAccountProfile } from "../lib/userContext";
@@ -773,6 +781,134 @@ function AppearanceTab({
           );
         })}
       </div>
+
+      <BackdropRow />
+    </div>
+  );
+}
+
+// Preferences ▸ Appearance ▸ Backdrop (aria.fm-tdjj).
+//
+// Presence is the thumbnail loading or not. There is no stored "a backdrop is
+// set" flag, deliberately — the file is the only truth and a second copy can
+// disagree (aria.fm-6bn0). Until the image resolves the controls stay in
+// their neutral state rather than guessing.
+function BackdropRow() {
+  const toast = useToast();
+  const src = useBackdropURL();
+  const pick = useRef<HTMLInputElement | null>(null);
+  const [present, setPresent] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => setPresent(null), [src]);
+
+  const choose = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const out = await uploadBackdrop(file);
+      setBackdropVersion(out.version);
+      // Say so rather than silently shrinking someone's photo.
+      if (out.sourceWidth > out.width) {
+        setNote(`Scaled from ${out.sourceWidth}×${out.sourceHeight} to ${out.width}×${out.height}.`);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "that did not work");
+    } finally {
+      setBusy(false);
+      if (pick.current) pick.current.value = "";
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      await removeBackdrop();
+      setBackdropVersion(String(Date.now()));
+      setPresent(false);
+    } catch (e) {
+      toast.push(e instanceof Error ? e.message : "could not remove the backdrop");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-border pt-4">
+      <div className="flex flex-col">
+        <span className="text-sm text-foreground/90">Backdrop</span>
+        <span className="text-xs text-muted-foreground/70">
+          Your own image behind Library and Search.
+        </span>
+      </div>
+
+      <div className="flex items-center gap-3">
+        <span
+          className="flex h-[52px] w-[92px] flex-shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-secondary"
+          aria-hidden
+        >
+          {/* Hidden rather than unmounted while absent: the load attempt is
+              what tells us whether there is a backdrop at all. */}
+          <img
+            src={src}
+            alt=""
+            onLoad={() => setPresent(true)}
+            onError={() => setPresent(false)}
+            className="h-full w-full object-cover"
+            style={{ display: present ? "block" : "none" }}
+          />
+          {present === false && (
+            <ImageIcon size={16} className="text-muted-foreground/40" />
+          )}
+        </span>
+
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => pick.current?.click()}
+              className="rounded-md border border-border px-3 py-1.5 text-xs text-foreground/90 hover:bg-secondary disabled:opacity-40 transition"
+            >
+              {busy ? "Saving…" : present ? "Replace" : "Choose image"}
+            </button>
+            {present && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={remove}
+                className="rounded-md px-3 py-1.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-40 transition"
+              >
+                Remove
+              </button>
+            )}
+          </div>
+          <span className="text-[11px] text-muted-foreground/60">
+            JPEG, PNG or GIF, up to {MAX_UPLOAD_BYTES >> 20} MB.
+          </span>
+        </div>
+      </div>
+
+      {error && (
+        <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-foreground/90">
+          {error}
+        </p>
+      )}
+      {note && <p className="text-[11px] text-muted-foreground/60">{note}</p>}
+
+      <input
+        ref={pick}
+        type="file"
+        accept={ACCEPTED_TYPES}
+        className="hidden"
+        onChange={(e) => void choose(e.target.files?.[0])}
+      />
     </div>
   );
 }
