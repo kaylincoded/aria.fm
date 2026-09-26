@@ -65,7 +65,7 @@ export function CreditsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/60 p-4"
       onClick={onClose}
     >
       <div

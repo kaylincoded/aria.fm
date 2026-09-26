@@ -1057,7 +1057,7 @@ function AppContent({
             aria-label="Navigation"
           >
             <div
-              className="absolute inset-0 bg-black/60"
+              className="absolute inset-0 bg-scrim/60"
               onClick={() => setNavOpen(false)}
             />
             <div className="relative h-full shadow-2xl">

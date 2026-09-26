@@ -146,7 +146,7 @@ function NewPlaylistModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/75"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-scrim/75"
       onClick={onClose}
     >
       <div
@@ -246,7 +246,7 @@ function EditDetailsModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/75"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-scrim/75"
       onClick={onClose}
     >
       <div
@@ -350,7 +350,7 @@ function DeleteConfirm({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/75"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-scrim/75"
       onClick={onClose}
     >
       <div

@@ -87,7 +87,7 @@ export function PreferencesModal({ open, onClose }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center bg-black/75"
+      className="fixed inset-0 z-30 flex items-center justify-center bg-scrim/75"
       onClick={onClose}
     >
       <div
