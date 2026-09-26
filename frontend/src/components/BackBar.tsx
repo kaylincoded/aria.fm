@@ -7,7 +7,19 @@ import { useNav } from "../lib/nav";
 // sidebar's footer icons answer with (aria.fm-jkcs). The back arrow pops one entry
 // off the nav stack; ESC and Alt+Left mirror it (App.tsx keybinds).
 //
-// The strip's height (h-10 + border) is ALWAYS reserved, even on primary
+// NO bottom border (aria.fm-reop). It was border-border/40, and against the
+// frosted page header below it that 2px line was the seam — measured off a
+// screenshot, srgb(8,8,7) sandwiched between (1,2,1) above and (1,2,1)
+// below. Two gradient attempts could not soften it, because a border is
+// drawn ON TOP of whatever fade runs underneath it: the strips were not
+// meeting badly, they were separated by a line.
+//
+// The separation it provided is now the page header's own business — the
+// header ramps out of this strip's exact colour, so on primary routes the
+// two read as one surface, and on detail routes the card below supplies its
+// own edge.
+//
+// The strip's height (h-10) is ALWAYS reserved, even on primary
 // pages where there's nothing to go back to — only the button itself is
 // gated on canBack. If the strip mounted/unmounted with canBack instead,
 // the content region below would gain/lose 40px the instant nav state
@@ -23,7 +35,7 @@ export function BackBar({
 }) {
   const { canBack, back } = useNav();
   return (
-    <div className="flex-shrink-0 h-10 px-3 flex items-center gap-1 border-b border-border/40 bg-background">
+    <div className="flex-shrink-0 h-10 px-3 flex items-center gap-1 bg-background">
       {/* Below xs the sidebar is off-canvas, so this strip carries the only
           way back to it (aria.fm-b0a4). Same darwin drag-region carve-out as
           the back button — the mac shell lays an invisible drag strip over
