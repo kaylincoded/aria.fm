@@ -1144,14 +1144,6 @@ function AppContent({
                 hasDetails fade so it leaves when a detail card — which has
                 its own hero — covers the base. */}
             {signedIn && <PrimaryBackdrop hidden={hasDetails} />}
-            {/* BEFORE <main>, not after. After, it painted over main's
-                scrollbar and the thumb disappeared behind the frost
-                (aria.fm-reop). Before, main — and so the scrollbar it
-                draws — paints on top, while the strip still covers the
-                backdrop beneath it, which is all it was ever for. */}
-            {signedIn && (
-              <PrimaryHeaderGutter hidden={hasDetails} route={nav.primary} />
-            )}
             <main
               ref={mainRef}
               className="absolute inset-0"
@@ -1232,6 +1224,12 @@ function AppContent({
                 </>
               </div>
             </main>
+            {signedIn && (
+              <PrimaryHeaderGutter
+                hidden={hasDetails}
+                route={nav.primary}
+              />
+            )}
             {blockedState && (
               <div
                 // Covers the pane rather than replacing it. Swapping the
