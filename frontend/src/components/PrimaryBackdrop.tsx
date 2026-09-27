@@ -135,30 +135,13 @@ export function PrimaryHeaderGutter({
     <div
       aria-hidden
       data-primary-header-gutter
-      className="pointer-events-none absolute bg-background/70 backdrop-blur-md"
+      className="pointer-events-none absolute right-0 bg-background/70 backdrop-blur-md"
       style={{
-        // Butt-jointed to the bar's OWN right edge rather than given a width
-        // of its own. --scrollbar-gutter is offsetWidth - clientWidth, both
-        // integers, but the bar's edge lands on a fractional pixel at some
-        // window widths — so a rounded 10px strip anchored to right:0 left a
-        // hairline of untouched photo between the two. Taking the edge from
-        // getBoundingClientRect keeps the fraction and they meet exactly.
-        //
-        // Overlapping by a pixel instead would be worse: two backdrop-blur
-        // layers both tinting at 70% would darken the overlap into a line as
-        // visible as the gap.
-        //
-        // left === the stage width means no gutter (overlay scrollbars) and
-        // the strip has no area, which is correct.
-        left: `${box.left}px`,
-        right: 0,
-        // From the very top of the stage to the bar's bottom edge, not the
-        // bar alone. The hero carries the same frost and sits directly above
-        // the bar, so the surface to continue across the gutter is the whole
-        // header block — and once the hero has scrolled away this is exactly
-        // the bar again, with no second case to get wrong.
-        top: 0,
-        height: `${box.top + box.height}px`,
+        // 0 on an overlay-scrollbar system, where the strip has no area and
+        // there was never a gutter to cover.
+        width: "var(--scrollbar-gutter, 0px)",
+        top: `${box.top}px`,
+        height: `${box.height}px`,
         opacity: hidden ? 0 : 1,
         transition: "opacity 200ms ease-out",
       }}
@@ -173,12 +156,8 @@ export function PrimaryHeaderGutter({
  */
 function useStickyBarBox(
   route?: string,
-): { top: number; height: number; left: number } | null {
-  const [box, setBox] = useState<{
-    top: number;
-    height: number;
-    left: number;
-  } | null>(null);
+): { top: number; height: number } | null {
+  const [box, setBox] = useState<{ top: number; height: number } | null>(null);
   useEffect(() => {
     const bar = document.querySelector<HTMLElement>("[data-primary-header]");
     const stage =
@@ -196,18 +175,12 @@ function useStickyBarBox(
       const next = {
         top: Math.round(b.top - s.top),
         height: Math.round(b.height),
-        // NOT rounded: the fraction here is the whole point (see the style
-        // comment). Rounding it back is what produced the hairline.
-        left: b.right - s.left,
       };
       // Same box, same object: a sticky bar reports an unchanged rect for
       // most of a scroll, and re-setting state on every frame of one would
       // re-render the whole shell for nothing.
       setBox((prev) =>
-        prev &&
-        prev.top === next.top &&
-        prev.height === next.height &&
-        prev.left === next.left
+        prev && prev.top === next.top && prev.height === next.height
           ? prev
           : next,
       );
