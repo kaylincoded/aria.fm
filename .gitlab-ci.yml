@@ -480,31 +480,43 @@ build:windows:
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "dist/electron/${WIN}" "${PKG}/${WIN}"
 
 # ---------------------------------------------------------------------------
-# macOS dmg build + upload — hosted (SaaS) Apple-silicon runner.
+# macOS dmg build + upload — self-hosted Apple-silicon runner (aria.fm-fwf8).
 #
 # Builds the native arm64 dmg AND a Universal dmg (Intel + Apple Silicon) via
 # package-electron.sh, then uploads both beside the linux/win assets. The
 # release job creates the mac download links unconditionally, so this job is
-# allow_failure and is NOT a `needs` of release: a mac-runner flake (these are
-# beta) never blocks the linux/win release — the mac links just 404 until a
-# successful run fills them.
+# allow_failure and is NOT a `needs` of release: a mac hiccup never blocks the
+# linux/win release — the mac links just 404 until a successful run fills them.
 #
-# PREREQUISITE — librespot-ffi must publish darwin cdylibs. The sidecar
-# go:embeds a per-arch liblibrespot_ffi-darwin-{arm64,x86_64}.dylib, which the
-# registry does not carry yet (aria.fm-tkl); until it does, this job fails at
-# the cdylib fetch. The hosted runners are Apple silicon, so the universal build
-# needs the x86_64 dylib cross-fetched too, not just the native arm64 one.
+# The cdylib prerequisite is MET as of librespot-ffi v0.1.8, which publishes
+# liblibrespot_ffi-darwin-arm64.dylib and -darwin-x86_64.dylib. The sidecar
+# go:embeds one per arch, and the universal build needs the x86_64 one
+# cross-fetched as well as the native arm64 one, so both have to stay
+# published at whatever librespot-ffi.version pins (aria.fm-tkl).
 # ---------------------------------------------------------------------------
 build:mac:
   stage: build
+  # The self-hosted Apple-silicon project runner. The SaaS Apple runners are
+  # paused whenever the namespace is out of shared minutes, which is the
+  # normal state now that the Linux/Windows lanes run on the self-hosted
+  # desktop — and a lane that only runs when someone tops up a quota is a
+  # lane that does not run (aria.fm-fwf8).
+  #
+  # No `image:`: this is a shell executor on a real machine, not a VM the
+  # platform provisions per job, so an image tag here would be decoration.
+  # The trade is that the job inherits whatever that machine has rather than
+  # a fixed image, which is exactly the "passed here, failed there" seam
+  # scripts/ci-local.sh exists to close on the Linux side. Treat a mac
+  # failure as a question about that machine first.
   tags:
-    - saas-macos-medium-m1
-  image: macos-26-xcode-26
+    - mlx-review
   allow_failure: true
   rules:
     - if: "$CI_COMMIT_TAG"
   before_script:
-    # The image ships Xcode (clang, lipo, otool) + Homebrew, but not Go or Bun.
+    # The machine has Xcode (clang, lipo, otool) + Homebrew. Go and Bun are
+    # installed per job rather than assumed, so the lane does not depend on
+    # what someone left on their PATH. brew install is a no-op when present.
     # gettext: dmg-builder's prebuilt dmgbuild bundle links Homebrew libintl
     # by absolute path — without it the dmg step dies (see
     # scripts/fix-dmgbuild-gettext.sh for the brew-less VM equivalent).
