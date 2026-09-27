@@ -28,7 +28,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -37,7 +36,6 @@ import (
 	"aria.fm/app"
 	"aria.fm/internal/audio"
 	"aria.fm/internal/auth"
-	"aria.fm/internal/backdrop"
 	"aria.fm/internal/cache"
 	"aria.fm/internal/imgproxy"
 	"aria.fm/internal/librespot"
@@ -248,23 +246,6 @@ func main() {
 	sweeperDone := make(chan struct{})
 	imgSvc.StartSweeper(sweeperDone, imgproxy.DefaultMaxBytes)
 	irisApp.Get(imgproxy.Route, icache.Handler(24*time.Hour), iris.FromStd(imgSvc))
-
-	// The user's own backdrop behind Library and Search (aria.fm-z9zq). Not
-	// an /api method: those are reflected off *app.App as POST /api/<Method>
-	// with JSON arguments, and multipart does not fit through that.
-	//
-	// No icache here, unlike the proxy above. The proxy's URLs are content-
-	// addressed so a long immutable cache is safe; this path never changes,
-	// so a replaced backdrop has to revalidate. The handler sets an ETag off
-	// the file's size and mtime and ServeContent answers 304 from it.
-	//
-	// nil settingsStore means HOME was unset and nothing persists; a backdrop
-	// has nowhere to live either, so the route is simply not mounted and GET
-	// 404s the same way it does before anyone uploads.
-	if settingsStore != nil {
-		bdSvc := backdrop.New(filepath.Dir(settingsStore.Path()))
-		irisApp.Any(backdrop.Route, iris.FromStd(bdSvc))
-	}
 
 	// Health check, and the shell's identity challenge (aria.fm-36u).
 	//

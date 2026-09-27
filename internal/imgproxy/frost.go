@@ -36,7 +36,7 @@ func FrostRendition(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("imgproxy: decode for frost: %w", err)
 	}
-	small := Downsample(src, frostWidth)
+	small := downsample(src, frostWidth)
 	b := small.Bounds()
 	longer := b.Dx()
 	if b.Dy() > longer {
@@ -50,14 +50,11 @@ func FrostRendition(data []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// Downsample box-averages src to the given width (aspect preserved). Never
+// downsample box-averages src to the given width (aspect preserved). Never
 // upsamples: a source narrower than width is copied as-is. Area averaging,
-// not point sampling, so the result carries no aliasing for a later blur to
+// not point sampling, so the result carries no aliasing for the blur to
 // smear into false detail.
-//
-// Exported for internal/backdrop (aria.fm-z9zq), which fits a user's image to
-// a maximum width and wants the same filter rather than a second copy of it.
-func Downsample(src image.Image, width int) *image.RGBA {
+func downsample(src image.Image, width int) *image.RGBA {
 	sb := src.Bounds()
 	sw, sh := sb.Dx(), sb.Dy()
 	if sw <= width {

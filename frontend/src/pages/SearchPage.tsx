@@ -116,12 +116,8 @@ export function SearchPage({
 
   return (
     <div className="px-6 py-6">
-      {/* The hero, same as Library's (aria.fm-vq11): PrimaryBackdrop measures
-          this block and runs the photo at full strength behind exactly it,
-          handing over to the page ground where the results start. Search has
-          no pinned bar, so there is no frosted edge to bleed here. */}
-      <header data-primary-hero className="mb-6">
-        <h1 className="hero-text-shadow text-2xl font-light mb-4">Search</h1>
+      <header className="mb-6">
+        <h1 className="text-2xl font-light mb-4">Search</h1>
         {/* Full-bleed input — spans the content column edge to edge. */}
         <div className="relative">
           <SearchIcon
