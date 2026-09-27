@@ -75,6 +75,7 @@
        See packaging/README.md. -->
 
   <releases>
+    <release version="0.8.0" date="2026-09-26"/>
     <release version="0.7.7" date="2026-09-25"/>
     <release version="0.7.6" date="2026-09-24"/>
     <release version="0.7.5" date="2026-09-14"/>
