@@ -401,6 +401,27 @@ export function LibraryPage({
   const showFailed = !filtering && items.length === 0 && loaded && !loading && failed;
   const showEmpty = !filtering && items.length === 0 && loaded && !loading && !failed;
 
+  /**
+   * Change tab, and go back to the top.
+   *
+   * All four tabs share <main> as their scroller, so switching only swapped
+   * the content under a scrollTop nobody reset: scrolling deep into
+   * Playlists and tapping Albums dropped you at the same pixel offset in a
+   * list you had never scrolled. The offset was meaningless in the list it
+   * landed in and, past its end, showed nothing at all.
+   *
+   * Done on the click rather than in an effect on `tab`, so it fires for a
+   * deliberate tab change and stays out of the way of the nav's scroll
+   * restore, which puts you back where you were when you return to Library.
+   *
+   * Originally 4dccb40, on the redesigned header; reapplied here on the
+   * header the revert restored (aria.fm-reop).
+   */
+  const selectTab = (next: LibraryTab) => {
+    setTab(next);
+    if (next !== tab) scrollEl?.scrollTo({ top: 0 });
+  };
+
   const handleShuffle = async () => {
     if (shuffling) return;
     setShuffling(true);
@@ -487,7 +508,7 @@ export function LibraryPage({
           {LIBRARY_TABS.map(({ tab: t, label }) => (
             <button
               key={t}
-              onClick={() => setTab(t)}
+              onClick={() => selectTab(t)}
               className={`flex-shrink-0 px-2 sm:px-3 py-1 text-xs uppercase tracking-wide sm:tracking-widest rounded transition ${
                 tab === t
                   ? "bg-secondary text-foreground"
