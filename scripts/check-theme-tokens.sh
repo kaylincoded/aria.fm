@@ -71,4 +71,18 @@ fi
 if (( rc == 0 )); then
   echo "ok    globals.css and tokens.ts agree on all $(echo "$in_css" | wc -l | tr -d ' ') --color-* tokens"
 fi
+
+# The attribution refusal (aria.fm-yax9). docs/THEME-CREDITS.md is generated
+# from CATALOG's sourcedFrom citations; three places in the tree described it
+# as existing for a month while it did not, and ten MIT palettes shipped with
+# their attribution in a source comment. A theme added to CATALOG without
+# regenerating is now red here rather than silently unattributed.
+if command -v bun >/dev/null 2>&1; then
+  bun "${0%/*}/gen-theme-credits.ts" --check || rc=1
+else
+  # Not a soft pass: say which check did not run, so a missing bun reads as a
+  # gap in the gate rather than as a green one.
+  echo "warn  bun not on PATH — THEME-CREDITS.md freshness NOT checked" >&2
+fi
+
 exit $rc
