@@ -104,6 +104,65 @@ producer, ship a release, then teach the consumers to expect it. It is the same
 rule as the hash pinning below — packaging follows what has actually been
 published, never what is about to be.
 
+## Homebrew (macOS)
+
+`homebrew/aria-fm.rb` is the odd one out: it repacks nothing. The dmgs are
+Developer ID signed, notarized and stapled, so Homebrew only moves the bundle
+into place — none of the tarball-repacking machinery the other three packages
+need applies.
+
+Every literal in the cask was read out of the artifact rather than assumed. From
+the v0.8.0 arm64 dmg's `Info.plist`: the bundle is `aria.fm.app`,
+`CFBundleIdentifier` is `fm.aria.desktop`, and `LSMinimumSystemVersion` is 12.0,
+which is where `depends_on macos: ">= :monterey"` comes from. The zap paths come
+from `internal/cache`, `internal/settings` and `electron/main.js` rather than
+from the usual guesses.
+
+**Two routes, and they are not equivalent.**
+
+- *Own tap* — a `cmdly/homebrew-aria` repo. Works immediately, no gatekeeping,
+  but users must `brew tap` first and the install line is longer.
+- *homebrew-cask proper* — `brew install --cask aria-fm` with no tap. This is
+  the one worth having, but homebrew-cask applies notability requirements to new
+  casks, and most of that policy is written around GitHub. Check the current
+  threshold, and how they treat a GitLab-hosted project, before spending the
+  effort.
+
+Nothing is published yet either way, so the cask is version-pinned and dormant.
+
+### Bumping it per release
+
+Two sha256s and a version. There is deliberately no `bump-cask.sh` yet —
+automating a package that is not published anywhere would be automating
+nothing. Write one when it goes live, alongside `bump-aur.sh`.
+
+```sh
+V=0.8.1
+for a in arm64 universal; do
+  printf '%-10s ' "$a"
+  curl -sL "https://gitlab.com/cmdly/aria.fm/-/releases/v$V/downloads/aria-fm-v$V-mac-$a.dmg" \
+    | sha256sum | cut -d' ' -f1
+done
+```
+
+Hash the **published** artifacts, never a local build — the same rule as the AUR
+sums, and for the same reason. Worth confirming authenticity while you are
+there, since the signatures exist and cost one extra download:
+
+```sh
+curl -sLO "https://gitlab.com/cmdly/aria.fm/-/releases/v$V/downloads/aria-fm-v$V-mac-arm64.dmg"
+curl -sLO "https://gitlab.com/cmdly/aria.fm/-/releases/v$V/downloads/aria-fm-v$V-mac-arm64.dmg.minisig"
+minisign -Vm "aria-fm-v$V-mac-arm64.dmg" -p aria-fm-release.pub
+```
+
+Two things that will bite whoever edits this file:
+
+- The URL must stay **versioned**, not `/-/releases/permalink/latest/`. A cask
+  pins a sha256, so the URL has to keep serving the exact bytes that hash; the
+  permalink is right for the site's download button and wrong here.
+- `verified:` is not decoration. The download host is `gitlab.com` and the
+  homepage is `aria.fm`, and Homebrew requires the assertion when they differ.
+
 ## Identifiers
 
 There are four, they are not the same, and that is correct. Aligning them was
