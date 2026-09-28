@@ -192,10 +192,16 @@ every run.
 No expiry, on purpose. A lapsed repo key breaks `apt update` for every user at
 once, with no warning a solo maintainer would notice in advance, and the
 recovery is worse than the risk it hedges. Compromise is covered instead by the
-revocation certificate gpg wrote at generation time —
-`~/.gnupg/openpgp-revocs.d/52731224F51325D3FB66F548399917BE93400A04.rev`. That
-file is as sensitive as the key: anyone holding it can kill the repo. Move it
-somewhere offline beside the minisign key.
+revocation certificate gpg wrote at generation time. That file is as sensitive
+as the key — anyone holding it can kill the repo — so it does not stay in
+`~/.gnupg`, where gpg would happily reach for it. It lives beside the minisign
+release key in `~/.config/aria-fm-signing/`, which is signing material only and
+nothing else.
+
+Note that directory is **not** `~/.config/aria.fm`. That one is the Electron
+app's own userData on Linux — Cookies, Cache, Preferences, the sidecar log —
+and both keys used to sit inside it, in a tree the app itself writes to and
+that clearing app data or reinstalling could take with them.
 
 To rotate later, publish the new public key alongside the old one for a release
 or two before dropping the old — a user who has not run `apt update` in that

@@ -39,7 +39,12 @@ cd "$(dirname "$0")/.."
 TAG="${1:?usage: sign-release.sh vX.Y.Z [seckey-path|--dry-run]}"
 ARG2="${2:-}"
 DRY=0
-SECKEY="$HOME/.config/aria.fm/aria-fm-release.key"
+# NOT ~/.config/aria.fm — that is the Electron app's own userData directory on
+# Linux (Cookies, Cache, Preferences, the sidecar log), so the release key used
+# to sit inside a tree the app itself writes to and that clearing app data or
+# reinstalling could plausibly take with it. Its own directory, which nothing
+# but signing touches.
+SECKEY="$HOME/.config/aria-fm-signing/aria-fm-release.key"
 RESIGN=0
 case "$ARG2" in
   --dry-run) DRY=1 ;;
@@ -58,7 +63,22 @@ for tool in curl jq minisign glab; do
   command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 2; }
 done
 if [ "$DRY" -eq 0 ] && [ ! -f "$SECKEY" ]; then
-  echo "secret key not found at ${SECKEY}" >&2; exit 2
+  echo "secret key not found at ${SECKEY}" >&2
+  # The key used to live in the app's userData directory. Say so rather than
+  # just failing: on a machine that has not been migrated this is the whole
+  # reason, and silently falling back would keep the key in the one place it
+  # should not be.
+  OLD="$HOME/.config/aria.fm/aria-fm-release.key"
+  if [ -f "$OLD" ]; then
+    echo "" >&2
+    echo "It is still at the OLD path, inside the Electron app's profile:" >&2
+    echo "  ${OLD}" >&2
+    echo "Move it out — that directory is app data and is not a safe home for a" >&2
+    echo "signing key:" >&2
+    echo "  mkdir -p ~/.config/aria-fm-signing && chmod 700 ~/.config/aria-fm-signing" >&2
+    echo "  mv ${OLD} ${SECKEY}" >&2
+  fi
+  exit 2
 fi
 
 # glab runs with GITLAB_TOKEN unset so it uses its stored cmdly OAuth login
