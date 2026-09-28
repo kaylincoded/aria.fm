@@ -15,6 +15,50 @@ Chromium runtime, and the Go sidecar with the librespot cdylib `go:embed`ed
 into it. Fedora proper would reject a bundled Chromium outright, so the RPM
 targets COPR and self-hosted repos — the same audience as the AUR package.
 
+## AppStream metadata
+
+There is one metainfo file and it lives at `flatpak/fm.aria.Client.metainfo.xml`.
+The flatpak installs it directly. The release tarball now carries a copy too:
+`scripts/package-electron.sh` stages it beside `aria.desktop` and `aria.png`, so
+the RPM and AUR packages can install it without a new `Source`, an extra AUR
+source URL, or anything from rpkg — both already unpack that tarball.
+
+Exactly one line legitimately differs between the two copies. The flatpak
+installs `fm.aria.Client.desktop`; the RPM and AUR packages install
+`aria.desktop`. So the packaging script rewrites the `<launchable>` on its way
+into the tarball, and *checks the rewrite landed*: a `sed` matching nothing is
+not an error under `set -e`, and the breakage it would cause is silent and
+remote — a metainfo naming a desktop file the package never installs, which
+software centres answer by offering no launch button at all.
+
+The component `<id>` is deliberately `fm.aria.Client` in all of them. It
+identifies the app, not the package, so AppStream merges them: someone with
+Flathub and the COPR both enabled sees one application offered from two sources
+rather than two applications. Do not give the RPM an id of its own.
+
+Without this metadata a package appears in KDE Discover and GNOME Software as a
+bare package hit in search rather than as an application with icon, summary and
+description. It does not make the COPR *discoverable* — nothing short of Flathub
+does that — it makes it present properly for someone who has enabled it.
+
+### The RPM and AUR packages do not install it yet, on purpose
+
+**A package may only require a file the tarball it is built from actually
+contains.** The spec and the PKGBUILD both build from a *published* release
+tarball, and every tarball published before the change above lacks the metainfo
+— verified against v0.8.0, which carries `aria.desktop`, `aria.png` and
+`LICENSE` and nothing else of the sort.
+
+So adding `install -Dm644 fm.aria.Client.metainfo.xml` to either package today
+does not add a file; it breaks the build, for COPR and AUR alike, until the
+first release produced by the changed script exists. Wiring the two consumers up
+is therefore gated on that release rather than done here.
+
+The same shape applies to anything else added to the tarball later: land the
+producer, ship a release, then teach the consumers to expect it. It is the same
+rule as the hash pinning below — packaging follows what has actually been
+published, never what is about to be.
+
 ## Shared invariants
 
 These hold for all three and are the things most likely to be got wrong:

@@ -366,6 +366,39 @@ Icon=aria
 Categories=AudioVideo;Audio;Player;
 Terminal=false
 DESKTOP
+  # AppStream metadata, so the RPM and AUR packages can surface as an
+  # application in KDE Discover and GNOME Software rather than as a bare
+  # package hit in search. Shipped in the tarball for the same reason
+  # aria.desktop and aria.png are: both installers already unpack this, so
+  # neither needs a new Source, an extra AUR source URL, or a second
+  # checked-in copy.
+  #
+  # Neither of them installs it yet. They build from PUBLISHED tarballs, and
+  # every tarball published before this line existed lacks the file — so a
+  # package requiring it today would not gain a file, it would fail to build.
+  # The consumers get wired up once a release produced by this script exists.
+  # See "AppStream metadata" in packaging/README.md.
+  #
+  # Derived from the flatpak's metainfo rather than duplicated, because there
+  # must be exactly one place the app's name, summary, description, categories
+  # and release history are maintained. The ONE thing that legitimately differs
+  # is the launchable: the flatpak installs fm.aria.Client.desktop, while the
+  # tarball's consumers install aria.desktop. The component <id> is deliberately
+  # the same in both, so a user with Flathub and the COPR both enabled sees one
+  # application with two sources rather than two applications.
+  #
+  # Checked rather than trusted: a sed that matches nothing is not an error
+  # under `set -e`, and the failure it would cause is silent and remote — a
+  # metainfo whose launchable names a desktop file the package never installs,
+  # which software centres answer by showing no launch button at all.
+  sed 's|<launchable type="desktop-id">fm\.aria\.Client\.desktop</launchable>|<launchable type="desktop-id">aria.desktop</launchable>|' \
+    packaging/flatpak/fm.aria.Client.metainfo.xml > "$STAGE/fm.aria.Client.metainfo.xml"
+  grep -q '<launchable type="desktop-id">aria.desktop</launchable>' \
+    "$STAGE/fm.aria.Client.metainfo.xml" || {
+      echo "package-electron: metainfo launchable rewrite matched nothing —" \
+           "did packaging/flatpak/fm.aria.Client.metainfo.xml change shape?" >&2
+      exit 1
+    }
   tar -C dist -czf "dist/${NAME}.tar.gz" "$NAME"
   echo "==> Linux tarball: dist/${NAME}.tar.gz ($(du -h "dist/${NAME}.tar.gz" | cut -f1))"
 fi
