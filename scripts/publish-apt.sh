@@ -134,7 +134,25 @@ if [ -n "$GPGKEY" ]; then
   gpg --batch --yes --default-key "$GPGKEY" -abs \
       -o "${OUT}/dists/stable/Release.gpg" "${OUT}/dists/stable/Release"
   gpg --batch --yes --export --armor "$GPGKEY" > "${OUT}/key.asc"
-  echo "    InRelease, Release.gpg, key.asc"
+  # A deb822 .sources with the key inline, which is what the site tells people
+  # to fetch. It collapses setup from three commands to two — no
+  # /etc/apt/keyrings step, no gpg --dearmor — and was checked to work on
+  # bookworm, trixie, Ubuntu 22.04 and 24.04. The classic two-file recipe is
+  # still in the README for anything older than apt 2.4.
+  python3 - "${OUT}/key.asc" > "${OUT}/aria-fm.sources" <<'INNER'
+import sys
+key = open(sys.argv[1], encoding="utf-8").read().rstrip("\n").split("\n")
+# deb822 continuation: every line of the armoured key gets one leading space,
+# and a blank line becomes " ." or the stanza is read as having ended there.
+body = "\n".join(" " + (l if l.strip() else ".") for l in key)
+print("Types: deb")
+print("URIs: https://aria.fm/apt")
+print("Suites: stable")
+print("Components: main")
+print("Signed-By:")
+print(body)
+INNER
+  echo "    InRelease, Release.gpg, key.asc, aria-fm.sources"
 else
   echo "!!  NO --gpg-key GIVEN. The tree is unsigned and apt will refuse it."
   echo "!!  Inspect it, then re-run with --gpg-key to publish."
