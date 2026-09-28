@@ -28,8 +28,9 @@ a private key, an authenticated CLI, or real hardware, and no agent can do it.
 | 12 | The independent sweep | agent |
 | 13 | Publish to the AUR | **human** |
 | 14 | Publish to COPR | **human** |
-| 15 | Per-platform update verification (C-4) | **human** |
-| 16 | Confirm the site rebuilt | agent |
+| 15 | Publish to apt | **human** |
+| 16 | Per-platform update verification (C-4) | **human** |
+| 17 | Confirm the site rebuilt | agent |
 
 ---
 
@@ -459,7 +460,51 @@ MR has landed.
 
 ---
 
-## 15. Per-platform update verification (C-4) — [human]
+## 15. Publish to apt — [human]
+
+```bash
+scripts/publish-apt.sh <version> --gpg-key 399917BE93400A04
+```
+
+Then copy `dist/apt/dists`, `dist/apt/key.asc` and `dist/apt/aria-fm.sources`
+into `cmdly/aria.fm-site` under `apt/`, commit, and let Pages deploy.
+
+**Human-owned**, and it cannot be otherwise: the repo signing key is
+passphrase-protected, so the script prompts through pinentry. That is the same
+shape as step 7 prompting for the minisign passphrase, and deliberate — an
+index is published on purpose, not by a pipeline.
+
+**Skipping this step fails silently, which is why it is a numbered step rather
+than a note.** Nothing goes red. The apt repository simply keeps serving the
+previous version, and every Debian and Ubuntu user's `apt upgrade` says there
+is nothing to do — indefinitely, and with no signal anywhere that a release
+happened. The deb is marked `applyable=false` in the manifest precisely so the
+in-app updater does not fight dpkg, so apt is the *only* update channel those
+installs have.
+
+The script verifies before it writes: it downloads each published `.deb` and
+its `.minisig` and checks them against `aria-fm-release.pub`, so it cannot
+build an index over an artifact that is unsigned or not yet published. Run it
+**after** step 7, or it will refuse with `no signature for
+aria-fm_<ver>_<arch>.deb`.
+
+**Failure looks like:** `no published aria-fm_<ver>_amd64.deb` when the tag
+pipeline has not finished, or a pinentry prompt that never appears over SSH —
+export `GPG_TTY=$(tty)` first.
+
+Confirm it landed, once Pages has deployed:
+
+```bash
+curl -fsSL https://aria.fm/apt/dists/stable/Release | grep -A2 SHA256 | head -3
+docker run --rm debian:trixie-slim bash -lc '
+  apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
+  curl -fsSL https://aria.fm/apt/aria-fm.sources -o /etc/apt/sources.list.d/aria-fm.sources
+  apt-get update -qq && apt-cache policy aria-fm | head -3'
+```
+
+---
+
+## 16. Per-platform update verification (C-4) — [human]
 
 The contract is **self-update works on every platform shipped**, proven by an
 actual **N-1 → N** run on Linux (AppImage), Windows, and macOS.
@@ -532,7 +577,7 @@ If you re-cut a tag, every machine that builds it needs
 
 ---
 
-## 16. Confirm the site rebuilt — [agent]
+## 17. Confirm the site rebuilt — [agent]
 
 `trigger:site` fires after `release:` and rebuilds `cmdly/aria-fm-site`, whose
 pages job re-reads the latest release tag from the API and stamps the version
