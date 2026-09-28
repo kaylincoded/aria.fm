@@ -104,6 +104,49 @@ producer, ship a release, then teach the consumers to expect it. It is the same
 rule as the hash pinning below — packaging follows what has actually been
 published, never what is about to be.
 
+## Identifiers
+
+There are four, they are not the same, and that is correct. Aligning them was
+considered and rejected; this section is the reason, so it is not reopened by
+accident.
+
+| Identifier | Value | Set by | Scope |
+| --- | --- | --- | --- |
+| Flatpak app ID | `fm.aria.Client` | `flatpak/fm.aria.Client.yml` | Flathub, and the AppStream component `<id>` everywhere |
+| electron-builder `appId` | `fm.aria.desktop` | `electron/package.json` | macOS `CFBundleIdentifier`, Windows NSIS uninstall key |
+| Desktop file | `aria.desktop` | `scripts/package-electron.sh` | RPM and AUR; the flatpak installs `fm.aria.Client.desktop` instead |
+| MPRIS bus name | `org.mpris.MediaPlayer2.aria` | `internal/mpris` | the session bus |
+
+**Why the first two are not merged.** `mac.bundleId` is unset, so
+electron-builder uses `appId` as the macOS `CFBundleIdentifier`. Changing it
+would not break the update chain — `internal/updater/apply_darwin.go` pins the
+Developer ID requirement to the *team* identifier (`subject.OU`), not to the
+bundle — but `CFBundleIdentifier` is how macOS decides two builds are the same
+application. A new one means new preferences, new keychain ACLs and a fresh
+LaunchServices registration, and on Windows a new NSIS uninstall key means the
+next installer adds a second entry rather than upgrading the first. That is a
+one-time discontinuity for every existing macOS and Windows install, in exchange
+for tidiness.
+
+Changing the *flatpak* ID instead is free today, since nothing is published —
+but `fm.aria.Client` is the idiomatic one of the pair, and an ID ending in
+`.desktop` reads as a desktop-file suffix and is discouraged on Flathub. (That
+last point is Flathub policy, not an AppStream rule: `appstreamcli` validates
+`fm.aria.desktop` as a component ID without complaint. Confirm against Flathub's
+current guidance before relying on it.)
+
+Nothing requires the two to match. A flatpak app ID, a macOS bundle identifier
+and a Windows install key are separate namespaces that happen to share a
+reverse-DNS shape. The cost of divergence is somebody being confused by it once,
+which this table fixes.
+
+**The AppStream `<id>` is the exception that must not diverge.** It is
+`fm.aria.Client` in every package, including the RPM and AUR ones that install
+`aria.desktop`. It names the application, not the package, so AppStream merges
+the entries and someone with Flathub and the COPR both enabled sees one app from
+two sources. The desktop file each package actually installs is declared through
+`<launchable>` instead.
+
 ## Shared invariants
 
 These hold for all three and are the things most likely to be got wrong:
@@ -294,10 +337,7 @@ that the runtime ships the plugins and the sidecar starts.
 - **Screenshots are required.** `fm.aria.Client.metainfo.xml` deliberately ships
   no `<screenshots>` block rather than referencing URLs that do not exist.
 - The app ID `fm.aria.Client` requires control of `aria.fm` to be demonstrable.
-- Note `electron/package.json` sets electron-builder's `appId` to
-  `fm.aria.desktop`, which does not match the flatpak app ID. That is legal —
-  they are separate namespaces — but worth reconciling deliberately rather than
-  by accident.
+- The app ID divergence is deliberate and settled — see "Identifiers" below.
 
 ## aarch64 release artifacts
 
