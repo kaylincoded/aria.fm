@@ -201,6 +201,12 @@ To rotate later, publish the new public key alongside the old one for a release
 or two before dropping the old — a user who has not run `apt update` in that
 window otherwise just sees the repo break.
 
+The secret half is passphrase-protected, so `publish-apt.sh --gpg-key` prompts
+through pinentry and **cannot run unattended** — not from CI, and not from a
+non-interactive shell. That is the same shape as `sign-release.sh` prompting for
+the minisign passphrase, and it is the point: publishing an index is a
+deliberate act, not something a pipeline does on your behalf.
+
 What a user then runs:
 
 ```sh
