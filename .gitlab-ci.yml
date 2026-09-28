@@ -287,17 +287,23 @@ build:
     - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria-fm/${CI_COMMIT_TAG}"
     - TARBALL_PATH="$(ls dist/aria-fm-*-linux-x86_64.tar.gz)"
     - APPIMAGE_PATH="$(ls dist/electron/*.AppImage)"
+    # Debian package, for apt users who want neither an AppImage nor a
+    # tarball. Named the Debian way (aria-fm_<ver>_amd64.deb) rather than this
+    # project's way, because apt and dpkg-scanpackages parse that shape.
+    - DEB_PATH="$(ls dist/electron/aria-fm_*_amd64.deb)"
     # NOTE: the bare aria-linux-x86_64 self-update binary is no longer
     # produced — the in-app updater fetched a single Go binary, which no
     # longer matches the Electron app layout. Self-update for the Electron
     # build is a separate task; until then the AUR/AppImage are the channels.
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$TARBALL_PATH" "${PKG}/$(basename "$TARBALL_PATH")"
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$APPIMAGE_PATH" "${PKG}/$(basename "$APPIMAGE_PATH")"
+    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$DEB_PATH" "${PKG}/$(basename "$DEB_PATH")"
   artifacts:
     expire_in: 1 week
     paths:
       - dist/aria-fm-*-linux-x86_64.tar.gz
       - dist/electron/*.AppImage
+      - dist/electron/aria-fm_*_amd64.deb
 
 # Linux arm64 (aarch64) packaging — Asahi, arm64 servers, Raspberry Pi, and the
 # arch the flatpak/RPM packaging in packaging/ declares support for.
@@ -333,13 +339,18 @@ build:linux-arm64:
     # electron-builder suffixes the arch only for non-x64 targets, so this is
     # aria.fm-<ver>-arm64.AppImage while the x86_64 job's is unsuffixed.
     - APPIMAGE_PATH="$(ls dist/electron/*-arm64.AppImage)"
+    # Debian calls this arch arm64, the same token electron-builder uses, so
+    # unlike the AppImage there is no naming asymmetry with the x86_64 job.
+    - DEB_PATH="$(ls dist/electron/aria-fm_*_arm64.deb)"
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$TARBALL_PATH" "${PKG}/$(basename "$TARBALL_PATH")"
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$APPIMAGE_PATH" "${PKG}/$(basename "$APPIMAGE_PATH")"
+    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$DEB_PATH" "${PKG}/$(basename "$DEB_PATH")"
   artifacts:
     expire_in: 1 week
     paths:
       - dist/aria-fm-*-linux-aarch64.tar.gz
       - dist/electron/*-arm64.AppImage
+      - dist/electron/aria-fm_*_arm64.deb
 
 # release only creates the GitLab release pointing at the already-
 # uploaded package URLs (deterministic from the tag), so it needs no
@@ -368,6 +379,9 @@ release:
     # arch only for non-x64, hence the asymmetry with APPIMAGE above.
     - ARM_TARBALL="aria-fm-${CI_COMMIT_TAG}-linux-aarch64.tar.gz"
     - ARM_APPIMAGE="aria.fm-${CI_COMMIT_TAG#v}-arm64.AppImage"
+    # Debian naming: underscores, and a bare version with no leading v.
+    - DEB="aria-fm_${CI_COMMIT_TAG#v}_amd64.deb"
+    - ARM_DEB="aria-fm_${CI_COMMIT_TAG#v}_arm64.deb"
     - WIN="aria-fm-setup-${CI_COMMIT_TAG}.exe"
     - ARM_DMG="aria-fm-${CI_COMMIT_TAG}-mac-arm64.dmg"
     - UNI_DMG="aria-fm-${CI_COMMIT_TAG}-mac-universal.dmg"
@@ -414,10 +428,14 @@ release:
         --assets-link "{\"name\":\"${WIN}\",\"url\":\"${PKG}/${WIN}\",\"filepath\":\"/${WIN}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"${ARM_TARBALL}\",\"url\":\"${PKG}/${ARM_TARBALL}\",\"filepath\":\"/${ARM_TARBALL}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"${ARM_APPIMAGE}\",\"url\":\"${PKG}/${ARM_APPIMAGE}\",\"filepath\":\"/${ARM_APPIMAGE}\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"${DEB}\",\"url\":\"${PKG}/${DEB}\",\"filepath\":\"/${DEB}\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"${ARM_DEB}\",\"url\":\"${PKG}/${ARM_DEB}\",\"filepath\":\"/${ARM_DEB}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"tarball (latest alias)\",\"url\":\"${DIRECT}/${TARBALL}\",\"filepath\":\"/aria-fm-linux-x86_64.tar.gz\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"AppImage (latest alias)\",\"url\":\"${DIRECT}/${APPIMAGE}\",\"filepath\":\"/aria.fm-x86_64.AppImage\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"arm64 tarball (latest alias)\",\"url\":\"${DIRECT}/${ARM_TARBALL}\",\"filepath\":\"/aria-fm-linux-aarch64.tar.gz\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"arm64 AppImage (latest alias)\",\"url\":\"${DIRECT}/${ARM_APPIMAGE}\",\"filepath\":\"/aria.fm-aarch64.AppImage\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"deb (latest alias)\",\"url\":\"${DIRECT}/${DEB}\",\"filepath\":\"/aria-fm-amd64.deb\",\"link_type\":\"other\"}" \
+        --assets-link "{\"name\":\"arm64 deb (latest alias)\",\"url\":\"${DIRECT}/${ARM_DEB}\",\"filepath\":\"/aria-fm-arm64.deb\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"Windows installer (latest alias)\",\"url\":\"${DIRECT}/${WIN}\",\"filepath\":\"/aria-fm-setup.exe\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"${ARM_DMG}\",\"url\":\"${PKG}/${ARM_DMG}\",\"filepath\":\"/${ARM_DMG}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"${UNI_DMG}\",\"url\":\"${PKG}/${UNI_DMG}\",\"filepath\":\"/${UNI_DMG}\",\"link_type\":\"other\"}" \

@@ -66,6 +66,17 @@ classify() {
     aria.fm-*.AppImage)           echo "linux amd64 appimage true" ;;
     aria-fm-*-linux-x86_64.tar.gz)  echo "linux amd64 tarball false" ;;
     aria-fm-*-linux-aarch64.tar.gz) echo "linux arm64 tarball false" ;;
+    # Debian naming, not this project's: name_version_arch.deb with an
+    # underscore and a Debian arch token, because that is what apt and
+    # dpkg-scanpackages expect to parse. electron-builder produces exactly
+    # these two — amd64 for x64 and arm64 for arm64 — which was read out of
+    # getArtifactArchName in builder-util rather than assumed.
+    #
+    # applyable=false: the in-app updater cannot replace a dpkg-managed
+    # install without fighting the package manager, the same reason the
+    # tarball is false. apt is the update channel for these.
+    aria-fm_*_amd64.deb)          echo "linux amd64 deb false" ;;
+    aria-fm_*_arm64.deb)          echo "linux arm64 deb false" ;;
     # The zip of the .app is what an in-place macOS update applies
     # (aria.fm-qcdr): a dmg is read-only and mounting one to copy out of it is
     # not an atomic replace, so the dmg stays applyable=false and is the
@@ -97,6 +108,9 @@ if [ "$SELFTEST" -eq 1 ]; then
   expect "aria.fm-9.9.9-arm64.AppImage"        "linux arm64 appimage true"
   expect "aria-fm-v9.9.9-linux-x86_64.tar.gz"  "linux amd64 tarball false"
   expect "aria-fm-v9.9.9-linux-aarch64.tar.gz" "linux arm64 tarball false"
+  # Underscores and a bare version, unlike every other artifact here.
+  expect "aria-fm_9.9.9_amd64.deb"             "linux amd64 deb false"
+  expect "aria-fm_9.9.9_arm64.deb"             "linux arm64 deb false"
   expect "aria-fm-v9.9.9-mac-arm64.dmg"        "darwin arm64 dmg false"
   expect "aria-fm-v9.9.9-mac-universal.dmg"    "darwin universal dmg false"
   expect "aria-fm-v9.9.9-mac-arm64.zip"        "darwin arm64 zip true"
