@@ -133,6 +133,74 @@ desktop database refreshes, and installation of an AppArmor profile, which is
 what keeps Electron working on Ubuntu 24.04+. Overriding it to add a one-line
 symlink would quietly drop all of that. Do not.
 
+### The apt repository
+
+`scripts/publish-apt.sh` builds the static repo served at `https://aria.fm/apt`.
+It runs **locally after a release is signed**, like `bump-aur.sh` and
+`publish-copr.sh` and for the same reason — the signing key never reaches a
+runner.
+
+Why not a Launchpad PPA, which would be one command less for the user:
+Launchpad builds from source in an **offline** builder. This app cannot be
+built that way — it bundles Chromium and its build fetches Electron and
+librespot-ffi from the network — which is the same reason nothing here is a
+from-source package. Working around it means a source package wrapping ~100 MB
+of prebuilt binaries per arch per Ubuntu series, plus a second signing key
+registered with Launchpad. And a PPA only reaches Ubuntu; `add-apt-repository
+ppa:` does not work on Debian.
+
+**The repo holds metadata only.** A conventional apt repo keeps the packages
+under `pool/` beside the indexes. Two debs is ~200 MB per release, and the
+site's pages job pins `artifacts: expire_in: never` so the legal pages cannot
+go dark — so a pool would grow forever. Instead the site carries one rule in
+`_redirects`:
+
+```
+/apt/pool/main/a/aria-fm/*  https://gitlab.com/cmdly/aria.fm/-/releases/permalink/latest/downloads/:splat  302
+```
+
+apt follows redirects, so it cannot tell. The rule needs no per-release edit:
+`permalink/latest/downloads/` resolves the *versioned* filename as well as the
+aliases, and the script always writes a `Packages` naming the current version.
+
+Publishing a release into it:
+
+```sh
+scripts/publish-apt.sh 0.8.0 --gpg-key <repo-signing-key-id>
+# then copy dist/apt/dists and dist/apt/key.asc into cmdly/aria.fm-site
+# under apt/, commit, and let Pages deploy
+```
+
+The script refuses to build from anything it cannot vouch for: it downloads
+each published `.deb` and its `.minisig` and verifies them against
+`aria-fm-release.pub` before writing a byte. Without `--gpg-key` it emits an
+unsigned tree, which apt will reject — useful for inspecting the metadata,
+useless for publishing.
+
+**One-time setup that is not done yet:** the repo needs its own GPG key. It is
+deliberately *not* the minisign release key — apt cannot verify minisign, and
+the two have different jobs, one attesting artifacts and one attesting an
+index. Generate it, keep the secret half offline beside the minisign key, and
+publish the public half at `https://aria.fm/apt/key.asc` (the script exports it
+there for you).
+
+What a user then runs:
+
+```sh
+curl -fsSL https://aria.fm/apt/key.asc | sudo gpg --dearmor -o /etc/apt/keyrings/aria-fm.gpg
+echo "deb [signed-by=/etc/apt/keyrings/aria-fm.gpg] https://aria.fm/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/aria-fm.list
+sudo apt update && sudo apt install aria-fm
+```
+
+Until that exists, a deb is still a one-liner, just without updates —
+which is why the manifest marks it `applyable=false`: the in-app updater will
+not fight dpkg, so apt is the only update channel there will be.
+
+```sh
+sudo apt install ./aria-fm-amd64.deb   # from /-/releases/permalink/latest/downloads/
+```
+
 ### Four things the deb target needs that nothing else does
 
 All four were found by actually building one, not by reading docs:
