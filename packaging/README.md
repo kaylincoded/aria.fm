@@ -41,6 +41,51 @@ bare package hit in search rather than as an application with icon, summary and
 description. It does not make the COPR *discoverable* — nothing short of Flathub
 does that — it makes it present properly for someone who has enabled it.
 
+### Screenshots
+
+`screenshots/*.png` are referenced by the metainfo over GitLab's raw endpoint,
+which was checked to return a real `image/png` content-type rather than
+`text/plain`. They are pinned to `main`, not to a tag, so the listing tracks the
+current UI; Flathub mirrors screenshots into its own CDN at build time, so the
+raw endpoint is not in any user's hot path once review is done.
+
+They live in this repo, beside the metainfo that names them, so the two version
+together — a screenshot rename and the reference to it cannot end up in
+different commits, or different repos.
+
+**PNG, not WebP, deliberately.** AppStream 1.2 accepts WebP: it fetches one and
+validates it without complaint. But the software centre reading this file is
+whatever the user's distro shipped, and older AppStream does not. PNG costs
+about a megabyte across the three and is understood by every version that has
+ever existed. Do not "optimise" these to WebP.
+
+**Provenance, which is the awkward part.** They are not captured from a running
+aria.fm. They come from the *site* repo (`cmdly/aria.fm-site`), whose
+`tools/capture-mkt.ts` serves the real frontend against the fixture data in
+`tools/mock-marketing.ts` and shoots it at 1360x850 with deviceScaleFactor 2.
+That is the genuine UI — not a mockup — with a stand-in library, which it has to
+be, since a real one is somebody's personal Spotify account.
+
+To regenerate:
+
+```sh
+# in the site repo
+bun tools/mock-marketing.ts        # serves the mock on :34198
+bun tools/capture-mkt.ts           # writes tools/out/m-*.png at 2720x1700
+# then, per shot, into this repo:
+magick tools/out/m-<name>.png -resize 1600x1000 -strip \
+  ../aria.fm/packaging/screenshots/<name>.png
+```
+
+1600x1000 is the native aspect exactly (2720x1700 is 16:10), so the resize adds
+no letterboxing and the `width`/`height` in the metainfo stay honest. `-strip`
+drops EXIF, which otherwise carries capture metadata into a published asset.
+`tools/out/` is gitignored in the site repo, so the 2x originals are local-only
+— regenerate rather than hunt for them.
+
+Known wart: the sidebar in these shots reads v0.6.7, the version they were
+captured at. Cosmetic, and only worth fixing next time they are regenerated.
+
 ### The RPM and AUR packages do not install it yet, on purpose
 
 **A package may only require a file the tarball it is built from actually
