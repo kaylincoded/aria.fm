@@ -104,6 +104,55 @@ producer, ship a release, then teach the consumers to expect it. It is the same
 rule as the hash pinning below — packaging follows what has actually been
 published, never what is about to be.
 
+## Debian / Ubuntu
+
+Unlike the AUR, RPM and Flatpak packages, the `.deb` is **not** a repack of the
+release tarball — it is an electron-builder target, produced in the same CI job
+as the AppImage and uploaded beside it. `electron/package.json` carries the
+config; there is no file under `packaging/deb/` and deliberately so.
+
+**The dependency list is hand-written and mirrors the RPM's.** electron-builder
+26's default is wrong for this app in two ways that both matter: it lists
+`libappindicator3-1`, which no longer exists in Debian trixie or Ubuntu 24.04
+and would make the package uninstallable there, and it omits `libasound2`,
+which is the one dependency this project's own notes call load-bearing —
+Chromium carries a hard `NEEDED` on `libasound.so.2` and the sidecar `dlopen`s
+the same soname. The list in `deb.depends` is the RPM's `Requires:` translated
+package for package.
+
+Each entry that was renamed in the 64-bit-time transition is written as an
+alternative (`libasound2t64 | libasound2`), so one package installs on bookworm
+and on trixie/noble alike rather than one of them silently failing.
+
+**The maintainer scripts are electron-builder's, untouched.** Setting
+`deb.afterInstall` does not add to the default template, it *replaces* it — and
+that template does more than it looks: `update-alternatives` for the binary
+link, a chrome-sandbox suid that is conditional on whether the kernel gives the
+app user namespaces (more careful than the RPM's unconditional 4755), mime and
+desktop database refreshes, and installation of an AppArmor profile, which is
+what keeps Electron working on Ubuntu 24.04+. Overriding it to add a one-line
+symlink would quietly drop all of that. Do not.
+
+### Known divergence: the command is `aria-shell`, not `aria`
+
+The RPM, the AUR package and the flatpak all put `aria` on `PATH`. The deb puts
+`aria-shell`, because electron-builder derives both the binary name and the
+`/usr/bin` link from `name` in `electron/package.json`, and that is
+`aria-shell`. It also generates its own `aria-shell.desktop` rather than
+shipping the tarball's `aria.desktop`, so the package is at least
+self-consistent.
+
+Setting `linux.executableName` would fix it and break more than it fixes: the
+same value renames the binary inside the `dir` target, which is what the release
+tarball is built from, so the RPM spec, the AUR PKGBUILD and the flatpak
+manifest would all be left pointing at an `aria-shell` that no longer exists.
+Unifying the name is worth doing as its own change, with the producer/consumer
+sequencing that implies. Tracked separately.
+
+Consequence to remember for when the metainfo reaches the deb (see the RPM/AUR
+section above): its `<launchable>` would have to name `aria-shell.desktop`, not
+`aria.desktop`.
+
 ## Homebrew (macOS)
 
 `homebrew/aria-fm.rb` is the odd one out: it repacks nothing. The dmgs are
