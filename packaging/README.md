@@ -133,6 +133,64 @@ desktop database refreshes, and installation of an AppArmor profile, which is
 what keeps Electron working on Ubuntu 24.04+. Overriding it to add a one-line
 symlink would quietly drop all of that. Do not.
 
+### Four things the deb target needs that nothing else does
+
+All four were found by actually building one, not by reading docs:
+
+- **`homepage`, `author` (with an email) and `license` in
+  `electron/package.json`.** electron-builder *refuses to build a deb* without a
+  project homepage and an author email — it needs the latter for Debian's
+  `Maintainer:` field. They are inert metadata for every other target and hard
+  requirements for this one, so deleting them breaks the release pipeline and
+  nothing else.
+- **`deb.packageName`.** Without it the package is called `aria-shell`, after
+  `name` in package.json, so users would `apt install aria-shell` — matching
+  neither the filename nor the COPR package (`aria-fm`) nor the AUR one
+  (`aria-fm-bin`).
+- **`deb.recommends: []`.** electron-builder adds `libappindicator3-1` as a
+  *Recommends* even when `depends` is fully overridden, and that package is gone
+  from trixie and noble. apt installs Recommends by default.
+- **`linux.category` and `linux.description`, not `desktop.entry`.** The entry
+  map is spread into the desktop file first and then `Categories` and `Comment`
+  are overwritten from those two options, so an entry override of either is
+  silently discarded. Other keys — `Keywords`, say — do work through `entry`.
+  One consequence: `Comment` in the menu and the extended `Description:` in
+  `apt show` come from the same string and cannot differ.
+
+### Building a deb for an already-published release
+
+Useful for backfilling a release that predates the deb target. The trick is
+`--prepackaged`, which makes electron-builder package a directory it did not
+build — so the deb carries the **published** bytes rather than a local rebuild,
+which matters because `docs/RELEASING.md` is explicit that release builds are
+not byte-reproducible.
+
+```sh
+V=0.8.0; A=x86_64        # or aarch64, with --arm64 below
+curl -sLO "https://gitlab.com/cmdly/aria.fm/-/releases/v$V/downloads/aria-fm-v$V-linux-$A.tar.gz"
+curl -sLO "https://gitlab.com/cmdly/aria.fm/-/releases/v$V/downloads/aria-fm-v$V-linux-$A.tar.gz.minisig"
+minisign -Vm "aria-fm-v$V-linux-$A.tar.gz" -p aria-fm-release.pub   # verify BEFORE trusting it
+tar xzf "aria-fm-v$V-linux-$A.tar.gz"
+# package-electron.sh stages these three into the tarball; electron-builder's
+# own linux-unpacked has none of them, so strip them or they land in /opt.
+rm -f "aria-fm-v$V-linux-$A"/{aria.desktop,aria.png,LICENSE}
+(cd electron && npx electron-builder --linux deb --x64 \
+   --prepackaged "../aria-fm-v$V-linux-$A" --config.extraMetadata.version="$V")
+```
+
+Verify the result carries the published bytes rather than assuming it:
+
+```sh
+ar x dist/electron/aria-fm_$V_amd64.deb && tar xf data.tar.xz
+sha256sum opt/aria.fm/{aria-shell,resources/app.asar,resources/aria-server}
+# compare against the same three inside the unpacked tarball
+```
+
+electron-builder adds exactly three files the tarball does not have —
+`resources/apparmor-profile`, `resources/app-update.yml` and
+`resources/package-type` — and removes nothing. That diff is the expected one;
+anything else means the prepackaged directory was not normalised properly.
+
 ### Known divergence: the command is `aria-shell`, not `aria`
 
 The RPM, the AUR package and the flatpak all put `aria` on `PATH`. The deb puts
