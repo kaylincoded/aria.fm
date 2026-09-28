@@ -177,12 +177,29 @@ each published `.deb` and its `.minisig` and verifies them against
 unsigned tree, which apt will reject — useful for inspecting the metadata,
 useless for publishing.
 
-**One-time setup that is not done yet:** the repo needs its own GPG key. It is
-deliberately *not* the minisign release key — apt cannot verify minisign, and
-the two have different jobs, one attesting artifacts and one attesting an
-index. Generate it, keep the secret half offline beside the minisign key, and
-publish the public half at `https://aria.fm/apt/key.asc` (the script exports it
-there for you).
+**The repo signing key.** RSA-4096, sign-only, no expiry:
+
+```
+aria.fm apt repository <kaylin@cmdly.dev>
+52731224 F51325D3 FB66F548 399917BE 93400A04
+```
+
+Deliberately *not* the minisign release key — apt cannot verify minisign, and
+the two attest different things: one the artifacts, one this index. The public
+half is published at `https://aria.fm/apt/key.asc`; the script re-exports it on
+every run.
+
+No expiry, on purpose. A lapsed repo key breaks `apt update` for every user at
+once, with no warning a solo maintainer would notice in advance, and the
+recovery is worse than the risk it hedges. Compromise is covered instead by the
+revocation certificate gpg wrote at generation time —
+`~/.gnupg/openpgp-revocs.d/52731224F51325D3FB66F548399917BE93400A04.rev`. That
+file is as sensitive as the key: anyone holding it can kill the repo. Move it
+somewhere offline beside the minisign key.
+
+To rotate later, publish the new public key alongside the old one for a release
+or two before dropping the old — a user who has not run `apt update` in that
+window otherwise just sees the repo break.
 
 What a user then runs:
 
