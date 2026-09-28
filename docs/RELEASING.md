@@ -45,7 +45,7 @@ place to find out.
       a cdylib for **every** arch this release ships (step 2).
 - [ ] `main` is green — `check` and `frontend-proof` both (step 3).
 - [ ] The offline minisign key exists at
-      `~/.config/aria.fm/aria-fm-release.key`, and **whoever is cutting the
+      `~/.config/aria-fm-signing/aria-fm-release.key`, and **whoever is cutting the
       release has the passphrase to hand**. It is prompted once per artifact.
 - [ ] `glab` is logged in as `cmdly`. Note that every script here calls it as
       `env -u GITLAB_TOKEN glab`: an exported work-identity `GITLAB_TOKEN`
@@ -191,7 +191,7 @@ stop here rather than be signed halfway through a passphrase sequence.
 **No agent can do this step.** Signing uses a password-protected minisign key
 that is held offline and never reaches CI — which is the whole point: a
 pipeline compromise cannot mint a signature the updater accepts. The key is
-read from `~/.config/aria.fm/aria-fm-release.key`, and `minisign -S` prompts
+read from `~/.config/aria-fm-signing/aria-fm-release.key`, and `minisign -S` prompts
 for the passphrase **once per artifact**. There is no unattended mode, and
 adding one would remove the property the design is built on.
 
