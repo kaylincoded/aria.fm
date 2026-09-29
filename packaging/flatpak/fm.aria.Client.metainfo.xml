@@ -36,7 +36,16 @@
   <launchable type="desktop-id">fm.aria.Client.desktop</launchable>
 
   <url type="homepage">https://aria.fm</url>
-  <url type="bugtracker">https://gitlab.com/cmdly/aria.fm/-/issues</url>
+  <!-- Points at the site, NOT at gitlab.com/cmdly/aria.fm/-/issues, and that
+       is deliberate. gitlab.com serves HTTP 404 to anonymous non-browser
+       clients on issue lists — reproducible against gitlab-org/gitlab and
+       inkscape/inkscape too, so it is gitlab.com policy and not a setting on
+       this project (aria.fm-u96r.12). appstreamcli fetches this URL exactly
+       that way, and Flathub treats the resulting url-not-reachable warning as
+       fatal. https://aria.fm/support returns 200 to anything, carries the
+       pre-filled bug form link, and is a better landing place for someone who
+       clicked "Report an Issue" in a software centre than a repo page. -->
+  <url type="bugtracker">https://aria.fm/support</url>
   <url type="vcs-browser">https://gitlab.com/cmdly/aria.fm</url>
 
   <categories>

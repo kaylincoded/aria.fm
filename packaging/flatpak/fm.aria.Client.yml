@@ -125,14 +125,14 @@ modules:
       - type: archive
         dest: aria-app
         only-arches: [x86_64]
-        url: https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/v0.6.5/aria-fm-v0.6.5-linux-x86_64.tar.gz
-        sha256: 2d5ba6bd705d3c4576f284b0c5bc73a3a762f0978f310ddc50ff79192ba2c31c
+        url: https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/v0.8.0/aria-fm-v0.8.0-linux-x86_64.tar.gz
+        sha256: cadc57a313798bb25046c8604f1c4a56fce23f030093a326ef4cb1e7a11aba0e
 
       - type: archive
         dest: aria-app
         only-arches: [aarch64]
-        url: https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/v0.6.5/aria-fm-v0.6.5-linux-aarch64.tar.gz
-        sha256: d7e25b3ee0a250802c89248bad96b27c6390ce6813e4f76dddb0798510545d52
+        url: https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/v0.8.0/aria-fm-v0.8.0-linux-aarch64.tar.gz
+        sha256: b3070f13b82c41374f9d535059f759ec5fbe52c331e32a8eef2bb15c10da5efa
 
       - type: file
         path: fm.aria.Client.desktop
