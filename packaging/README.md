@@ -597,10 +597,21 @@ that the runtime ships the plugins and the sidecar starts.
 
 ### Before submitting to Flathub
 
-- **Screenshots are required.** `fm.aria.Client.metainfo.xml` deliberately ships
-  no `<screenshots>` block rather than referencing URLs that do not exist.
+All three of the original prerequisites are now met; this list is kept as the
+pre-flight check rather than as a list of blockers (aria.fm-u96r.1).
+
+- **Screenshots are required, and are now shipped.** `fm.aria.Client.metainfo.xml`
+  carries three `<screenshot>` entries served over GitLab's raw endpoint; all
+  three return `200 image/png` anonymously. See "Screenshots" above.
 - The app ID `fm.aria.Client` requires control of `aria.fm` to be demonstrable.
+  The metainfo `homepage` is `https://aria.fm`, which is the reverse-DNS of the
+  ID and returns 200 — that is the pairing a reviewer checks (aria.fm-u96r.3).
 - The app ID divergence is deliberate and settled — see "Identifiers" below.
+- **The manifest's tarball URLs must match the newest `<release>` in the
+  metainfo.** They drifted once already: the manifest sat on v0.6.5 while the
+  metainfo advertised 0.8.0 (aria.fm-u96r.14). Bumping a release means bumping
+  both, and re-hashing the published tarballs rather than copying the sha256
+  the GitLab API reports for them.
 
 ## aarch64 release artifacts
 
