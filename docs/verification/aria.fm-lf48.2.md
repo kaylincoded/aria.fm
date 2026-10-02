@@ -111,8 +111,8 @@ I first reported 1693 → 1679 and lowered the floor to 1679. That was a
 measuring error. `check-provider-boundary.sh` ignores untracked files, and
 `providers.go`, `internal/secretstore` and the new tests weren't committed
 when I counted. CI counted 1689 and failed the push. The floor was corrected
-to 1689 in `docs(verification)`-adjacent commit `fix(providers): correct the
-boundary floor`, with the reason. From now on, count on a committed tree.
+to 1689 in `7be3cb5`, with the reason in its message. From now on, count on
+a committed tree.
 
 **(5) Perf gate: passes.** `scripts/perf-harness.sh --base origin/develop`
 ran 7 interleaved samples per side, with no retries.
