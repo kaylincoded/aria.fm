@@ -74,6 +74,12 @@ check:
     - scripts/check-librespot-events.sh
     # Coverage may not fall. Lowering a floor is a reviewed diff, not a drift.
     - scripts/check-coverage.sh
+    # Provider coupling may not grow, and every reduction lowers the floor in
+    # the same commit (ADR 0001, aria.fm-lf48.12). The Providers SDK
+    # migration closes when the floor reads 0. Its fixture table runs first,
+    # because a ratchet nobody tests is the thing it exists to prevent.
+    - scripts/check-provider-boundary.test.sh
+    - scripts/check-provider-boundary.sh
     # The close-discipline gate's own fixture table. A gate nobody tests is
     # the thing it exists to prevent.
     - scripts/proof-gate.test.sh
