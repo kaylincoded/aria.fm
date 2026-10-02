@@ -261,7 +261,7 @@ func libraryLoad(c *client, phase string, m map[string]float64) error {
 
 // errNoAudio is a Play the server accepted that never produced sound. The
 // one cause seen so far: each harness server registers the same Connect
-// device id, and Spotify can deliver to the previous, killed server's
+// device id, and the service can deliver to the previous, killed server's
 // connection before it notices that one is gone.
 var errNoAudio = errors.New("no audio reached the sink within 15s of Play")
 
