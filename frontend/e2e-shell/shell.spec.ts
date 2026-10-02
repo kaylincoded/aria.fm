@@ -255,3 +255,46 @@ test("the shell exposes a restart bridge the renderer can reach", async () => {
     await app.close();
   }
 });
+
+// aria.fm-hl3n.4: a link or window.open never becomes an app window (which
+// would carry the preload bridge to whatever page it loaded). https goes to
+// the system browser; anything else is refused; the app window never
+// navigates away from the sidecar's origin. shell.openExternal is replaced
+// with a recorder in the main process so the test opens no real browser.
+test("links never open app windows or navigate the app away", async () => {
+  const app = await launch();
+  try {
+    const window = await app.firstWindow();
+    await expect(window.locator("#root")).not.toBeEmpty({ timeout: 30_000 });
+    const origin = new URL(window.url()).origin;
+
+    await app.evaluate(({ shell }) => {
+      const g = globalThis as unknown as { __opened: string[] };
+      g.__opened = [];
+      shell.openExternal = async (url: string) => {
+        g.__opened.push(url);
+      };
+    });
+    const opened = () => app.evaluate(() => (globalThis as unknown as { __opened: string[] }).__opened);
+
+    await window.evaluate(() => {
+      window.open("https://example.org/from-a-link", "_blank");
+      window.open("http://example.org/plain-http", "_blank");
+      window.open("file:///etc/hostname", "_blank");
+    });
+    // Give any window the shell might (wrongly) create time to appear.
+    await window.waitForTimeout(1000);
+    expect(app.windows().length, "a link opened an app window").toBe(1);
+    expect(await opened(), "only the https link should reach the system browser").toEqual([
+      "https://example.org/from-a-link",
+    ]);
+
+    await window.evaluate(() => {
+      window.location.href = "https://example.org/navigate-away";
+    });
+    await window.waitForTimeout(1000);
+    expect(new URL(window.url()).origin, "the app window navigated away from aria.fm").toBe(origin);
+  } finally {
+    await app.close();
+  }
+});
