@@ -216,9 +216,12 @@ the docs alone, and the conformance kit tells them whether it works.
 
 ## 4. Epic 2 — Migrate aria.fm onto the SDK (aria.fm-lf48)
 
-Area by area, on `epic/providers-sdk` (branches off `develop`, merges back to
-`develop`). aria.fm builds against a local SDK checkout and a local provider
-checkout via `go.work` until each repo tags a release.
+Area by area, on `epic/providers-sdk`. **Each phase merges to `develop` as
+soon as it passes its gates** (rebased, unsquashed:
+`wt merge develop --no-squash --no-remove`), so `develop` stays releasable
+and the epic branch never drifts far. aria.fm builds against a local SDK
+checkout and a local provider checkout via `go.work` until each repo tags a
+release.
 
 **Gate for every phase (M1–M9)**, recorded in `docs/verification/<bead-id>.md`
 and spelled out as commands in each bead's acceptance:
@@ -234,6 +237,7 @@ and spelled out as commands in each bead's acceptance:
 - (5) M0c harness within 10% of the M0d baseline (D12).
 - (6) A human verifies the touched area on a real account in the running app
   (AGENTS.md constraint 3: verification from outside).
+- (7) The phase merges to `develop`.
 
 `check-librespot-events.sh` hard-codes `internal/librespot/bindings.go` and
 runs in CI, so it **leaves with the package in M6**, not M9.
@@ -250,7 +254,7 @@ runs in CI, so it **leaves with the package in M6**, not M9.
 | **M7 Metadata** | Lyrics and credits through Metadata roles; artwork through the descriptor | Synced lyrics and credits modal unchanged |
 | **M8 Reporting** | Provider declares that its controller reports plays itself; core history (aria.fm-wl67 territory) reads controller events only | No core code path assumes Spotify reporting |
 | **M9 Tooling move** | Probes in `cmd/*`, root `ffi-smoke/` and `credits-probe/`, `fetch-librespot-ffi.sh`, ISA gate, `check-librespot-events.sh` move to the provider repo; packaging (`package-electron.sh`, Taskfile, CI) consumes provider assets per D6; mac, windows and linux release dry runs | A packaged build on all three OSes plays audio |
-| **M10 Close** | Boundary ratchet at **zero**; full real-account regression; merge to `develop`. Endpoint renames are a separate issue (Q5, lf48.16) and don't gate this | Epic proof: zero floor, golden unchanged since baseline, human sign-off |
+| **M10 Close** | Boundary ratchet at **zero**; full real-account regression; merge to `develop`. Final merge to `develop`, epic worktree removed. Endpoint renames are a separate issue (Q5, lf48.16) and don't gate this | Epic proof: zero floor, golden unchanged since baseline, human sign-off |
 
 ---
 
@@ -307,6 +311,7 @@ rather than waiting for SDK v0.
 | Keyring and settings migration forces re-login or loses preferences | M1 and M3 explicitly verify continuity on a real install |
 | Schema tool lock-in | D2 spike criteria; generated code stays behind thin hand-written helpers |
 | Three-repo coordination slows work | `go.work` during development; release tags only at phase boundaries |
+| A long-lived epic branch drifts from `develop` | Each phase merges to `develop` once its gates pass (gate 7) |
 
 ---
 
