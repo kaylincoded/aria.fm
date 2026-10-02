@@ -2,7 +2,9 @@
 # Fetch the pinned librespot-ffi cdylib for a target platform, so builds
 # don't recompile the Rust crate. librespot-ffi lives in its own repo now
 # (gitlab.com/cmdly/librespot-ffi) and publishes cdylibs to its generic
-# package registry; the version is pinned in librespot-ffi.version.
+# package registry; the version is pinned in librespot-ffi.version, and each
+# artifact's sha256 in librespot-ffi.sha256 (regenerate that file with
+# scripts/pin-librespot-ffi.sh when bumping the version).
 #
 # Usage: scripts/fetch-librespot-ffi.sh [linux|windows|darwin]   (default: linux)
 #   linux   — liblibrespot_ffi-linux-<arch>.so -> internal/librespot/embedded/librespot_ffi.so,
@@ -388,20 +390,57 @@ if [ -z "$ARTIFACT" ]; then
   exit 2
 fi
 VER="$(tr -d '[:space:]' < librespot-ffi.version)"
-BASE="https://gitlab.com/api/v4/projects/cmdly%2Flibrespot-ffi/packages/generic/librespot-ffi/${VER}"
+# LIBRESPOT_FFI_BASE_URL points the download elsewhere (the fixture table uses
+# a file:// registry). Safe to honor: whatever it serves still has to match
+# the pinned sha256.
+BASE="${LIBRESPOT_FFI_BASE_URL:-https://gitlab.com/api/v4/projects/cmdly%2Flibrespot-ffi/packages/generic/librespot-ffi/${VER}}"
+
+# Every registry artifact must match the sha256 pinned in librespot-ffi.sha256
+# (aria.fm-kpfi). Without the pin, whatever the registry served under ${VER}
+# was embedded into every build. The pin file names the version it was
+# written for, so a bump that forgets to regenerate it fails here instead.
+PINS="librespot-ffi.sha256"
+PINS_VER="$(sed -n 's/^# version: *//p' "$PINS" 2>/dev/null | tr -d '[:space:]')"
+if [ "$PINS_VER" != "$VER" ]; then
+  echo "error: ${PINS} pins ${PINS_VER:-nothing} but librespot-ffi.version is ${VER}; regenerate it with scripts/pin-librespot-ffi.sh" >&2
+  exit 1
+fi
+pinned_sha() { awk -v a="$1" '!/^#/ && $2 == a { print $1 }' "$PINS"; }
+
+# verify_pin refuses the downloaded DEST unless its sha256 is the one pinned
+# for artifact $1. It runs before the ISA gate and the stamp, so refused bytes
+# are never gated, stamped or left staged.
+verify_pin() {
+  local want got
+  want="$(pinned_sha "$1")"
+  got="$(hash_file "$DEST")"
+  if [ -z "$want" ]; then
+    echo "error: no pinned sha256 for $1 at ${VER} in ${PINS}" >&2
+    rm -f "$DEST" "$STAMP"
+    exit 1
+  fi
+  if [ "$got" != "$want" ]; then
+    echo "error: sha256 mismatch for $1 at ${VER}: got ${got:-nothing (no sha256sum or shasum found)}, pinned ${want}" >&2
+    rm -f "$DEST" "$STAMP"
+    exit 1
+  fi
+  echo "==> sha256 matches the pin for $1"
+}
 
 # Already staged? Skip the download AND the ISA gate. The gate is the
 # expensive half (it disassembles the whole cdylib — ~3.5s vs ~0.04s to
 # checksum it), and re-running it proves nothing: these exact bytes passed it
 # when the stamp was written, and the sha256 in the stamp is what confirms
-# they are still those bytes. `task dev`/`test`/`build` all stage on every
+# they are still those bytes. The staged bytes must also match the pin: a
+# stamp is just a file, and one rewritten to match changed bytes must not
+# keep them (aria.fm-kpfi). `task dev`/`test`/`build` all stage on every
 # invocation, so this is the difference between a ~4s tax on each and none.
 STAMP_WANT=""
 if [ -f "$DEST" ] && [ -f "$STAMP" ]; then
   DEST_HASH="$(hash_file "$DEST")"
   if [ -n "$DEST_HASH" ]; then
     STAMP_WANT="${VER} ${ARTIFACT} ${DEST_HASH}"
-    if [ "$(cat "$STAMP")" = "$STAMP_WANT" ]; then
+    if [ "$(cat "$STAMP")" = "$STAMP_WANT" ] && [ "$DEST_HASH" = "$(pinned_sha "$ARTIFACT")" ]; then
       echo "==> up to date: ${DEST} (${VER}, ${ARTIFACT})"
       exit 0
     fi
@@ -432,6 +471,7 @@ if ! curl --fail -sL "${BASE}/${ARTIFACT}" -o "$DEST"; then
   # for why aarch64 must not fall back.
   if [ -n "$LEGACY_ARTIFACT" ] && curl --fail -sSL "${BASE}/${LEGACY_ARTIFACT}" -o "$DEST"; then
     echo "==> ${ARTIFACT} not published for ${VER}; used legacy name ${LEGACY_ARTIFACT}"
+    verify_pin "$LEGACY_ARTIFACT"
     check_isa "$DEST"
     # Stamped under the REQUESTED name, not the legacy one, so this path
     # caches too. Safe because a registry version is immutable: if ${VER}
@@ -444,6 +484,7 @@ if ! curl --fail -sL "${BASE}/${ARTIFACT}" -o "$DEST"; then
   echo "==> note: the registry may not publish ${ARTIFACT} for ${VER} yet; stage a local build via LIBRESPOT_FFI_LIB=/path/to/${ARTIFACT}" >&2
   exit 1
 fi
+verify_pin "$ARTIFACT"
 check_isa "$DEST"
 stamp_dest "$ARTIFACT"
 echo "==> ${DEST} ($(du -h "$DEST" | cut -f1))"

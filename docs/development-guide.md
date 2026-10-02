@@ -14,7 +14,8 @@
 
 No Rust toolchain: the librespot cdylib is fetched prebuilt from
 [librespot-ffi](https://gitlab.com/cmdly/librespot-ffi) at the version pinned
-in `librespot-ffi.version`.
+in `librespot-ffi.version`. The fetch refuses any artifact whose sha256 isn't
+the one pinned in `librespot-ffi.sha256`.
 
 ## First-time setup
 
@@ -122,7 +123,7 @@ watch the app behave during an outage.
 | Task | Where |
 |------|-------|
 | Add a Web API endpoint | `internal/webapi/client.go` → expose on `app/app.go` → wrapper in `frontend/src/lib/backend.ts` |
-| Add a transport / FFI command | new export in librespot-ffi (separate repo, bump `librespot-ffi.version`) → `internal/librespot/bindings.go` + `session.go` → `app/app.go` |
+| Add a transport / FFI command | new export in librespot-ffi (separate repo, bump `librespot-ffi.version`, then run `scripts/pin-librespot-ffi.sh` in the same commit) → `internal/librespot/bindings.go` + `session.go` → `app/app.go` |
 | Change a DTO | `pkg/types/spotify.go` **and** `frontend/src/types/spotify.ts` |
 | Adjust audio behavior | `internal/audio/player.go`, `backend_*.go`, `eq/` |
 | Add a context-menu action | `frontend/src/lib/menus/` (shared by rows, heroes, tiles and the palette) |

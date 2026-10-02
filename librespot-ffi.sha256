@@ -1,0 +1,10 @@
+# sha256 of every librespot-ffi artifact at the version below. The fetch
+# script refuses any download that doesn't match (aria.fm-kpfi). Bumping
+# librespot-ffi.version means regenerating this file with
+# scripts/pin-librespot-ffi.sh in the same commit.
+# version: v0.1.8
+f22b3b3526055c7a5041f3689a5407b6e4fc3ad4ff23daab0eddadd38e82f62b  liblibrespot_ffi-darwin-arm64.dylib
+04f130f319990e76a35a702aa7348e3eae88474b73717c7dfb4f30f0edd84eac  liblibrespot_ffi-darwin-x86_64.dylib
+868fafd84caca000b2e94a70f4a3ef23c990ac8577331cf2bd2dea7b1ea189de  liblibrespot_ffi-linux-aarch64.so
+6dcfa5530c682d63c9ac0e7a21f838afe44bae37bb2aa24d4600ccbfb2f6e3f7  liblibrespot_ffi-linux-x86_64.so
+34fcbb56baa5398448d468bb83c8f612978e44c81f92e4e468f0d5e9dcaa47a0  librespot_ffi.dll
