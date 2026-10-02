@@ -33,7 +33,7 @@ import (
 
 	"github.com/pkg/browser"
 
-	"aria.fm/internal/auth"
+	"aria.fm/provider/spotify/auth"
 )
 
 const (

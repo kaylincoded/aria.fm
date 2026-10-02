@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -36,7 +37,6 @@ import (
 	"aria.fm/app"
 	"aria.fm/internal/apicred"
 	"aria.fm/internal/audio"
-	"aria.fm/internal/auth"
 	"aria.fm/internal/cache"
 	"aria.fm/internal/imgproxy"
 	"aria.fm/internal/librespot"
@@ -159,26 +159,13 @@ func main() {
 	}
 
 	// --- Services: mirror main.go, minus the Wails app/window. ---
-	authMgr, err := auth.New(auth.Config{
-		ClientID:    auth.DefaultClientID,
-		RedirectURI: auth.DefaultRedirectURI,
-		Scopes:      auth.DefaultScopes,
-	})
+	// Providers come first: sign-in lives in the provider now, and the Web
+	// API client and librespot session below read their tokens from it.
+	linked, err := registerProviders(slog.Default())
 	if err != nil {
-		log.Fatalf("aria-server: auth.New: %v", err)
+		log.Fatalf("aria-server: providers: %v", err)
 	}
-	// Second grant, for the librespot session only — different client-id,
-	// different keyring entry, refreshed independently. See
-	// auth.SessionClientID for why one token can't do both jobs.
-	sessionAuthMgr, err := auth.New(auth.Config{
-		ClientID:    auth.SessionClientID,
-		RedirectURI: auth.SessionRedirectURI,
-		Scopes:      auth.SessionScopes,
-		KeyringUser: auth.SessionKeyringUser,
-	})
-	if err != nil {
-		log.Fatalf("aria-server: auth.New (librespot grant): %v", err)
-	}
+	authMgr, sessionAuthMgr := linked.spotify.WebAPI, linked.spotify.Session
 	// Warm the OAuth access token off the critical path. On boots where the
 	// persisted token has expired (>1h since last run) the first Web API
 	// call otherwise serializes behind keyring load + the
@@ -224,6 +211,9 @@ func main() {
 	// nil-guarded, and events flow through the WebSocket hub.
 	hub := wshub.New(func(r *http.Request) bool { return apicred.Valid(r, apiCredential) }, addr)
 	appInstance := app.New(authMgr, sessionAuthMgr, apiClient, lrs, audioPlayer, cacheRoot, settingsStore)
+	if signIn, ok := linked.spotifyH.Auth(); ok {
+		app.ConnectSignIn(appInstance, signIn, linked.spotify.Credentials)
+	}
 	appInstance.SetEmitter(hub)
 
 	// --- Iris app + routes. ---

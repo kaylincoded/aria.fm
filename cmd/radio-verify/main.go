@@ -20,10 +20,12 @@ import (
 	"strings"
 	"time"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/librespot"
+	"aria.fm/internal/secretstore"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
+	"aria.fm/provider/spotify"
+	"aria.fm/provider/spotify/auth"
 )
 
 const deviceName = "Aria-radio-verify"
@@ -40,6 +42,7 @@ func main() {
 		ClientID:    auth.DefaultClientID,
 		RedirectURI: auth.DefaultRedirectURI,
 		Scopes:      auth.DefaultScopes,
+		Secrets:     secretstore.ForProvider(spotify.ID, spotify.LegacySecrets()),
 	})
 	if err != nil {
 		log.Fatalf("auth.New: %v", err)

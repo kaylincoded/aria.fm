@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"aria.fm/internal/audio"
-	"aria.fm/internal/auth"
 	"aria.fm/internal/cache"
 	"aria.fm/internal/imgproxy"
 	"aria.fm/internal/librespot"
@@ -28,7 +27,10 @@ import (
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
 
+	"github.com/pkg/browser"
 	"golang.org/x/sync/singleflight"
+
+	sdk "aria.fm/sdk/schema/v1alpha1"
 )
 
 // SessionLifecycle is the high-level state of Aria's controller-mode
@@ -143,13 +145,19 @@ type App struct {
 	// supported state — the OAuth grant is the fallback for every machine
 	// that has no keyring, no stored blob, or an FFI too old to replay one.
 	sessionCreds credentialStore
-	api          spotifyAPI
-	librespot    player
-	audio        *audio.Player
-	cacheRoot    string
-	settings     *settings.Store
-	metaStore    *store.Store
-	mpris        *mpris.Server
+
+	// signIn is the provider's Auth role, as the host hands it out (guarded).
+	// openURL opens a consent page in the system browser; a field so tests
+	// don't launch one.
+	signIn    sdk.AuthService
+	openURL   func(string) error
+	api       spotifyAPI
+	librespot player
+	audio     *audio.Player
+	cacheRoot string
+	settings  *settings.Store
+	metaStore *store.Store
+	mpris     *mpris.Server
 	// nowplaying is created on the main thread by RunNowPlaying (darwin) but
 	// read from the emitLoop goroutine, so it's atomic.
 	nowplaying atomic.Pointer[nowplaying.Server]
@@ -338,8 +346,8 @@ type App struct {
 }
 
 func New(
-	authMgr *auth.Manager,
-	sessionAuthMgr *auth.Manager,
+	authMgr authenticator,
+	sessionAuthMgr authenticator,
 	api *webapi.Client,
 	lrs *librespot.Session,
 	audioPlayer *audio.Player,
@@ -374,10 +382,7 @@ func New(
 		stationCache: newStationCache(),
 		sessionState: SessionIdle,
 		reachState:   ReachUnknown,
-		// Keyring-backed. Its own failures are all non-fatal and handled at
-		// the call sites in credentials.go, so there is nothing to check
-		// here.
-		sessionCreds: auth.NewCredentialStore(),
+		openURL:      browser.OpenURL,
 	}
 	// librespot is an interface now, and a nil *librespot.Session assigned
 	// straight into an interface field would NOT be nil: an interface holding
@@ -390,6 +395,19 @@ func New(
 		a.librespot = lrs
 	}
 	return a
+}
+
+// ConnectSignIn connects the sign-in provider: its Auth role, guarded by the
+// host, and the store it keeps the librespot credential in. A function, not
+// a method: every exported method on App is an HTTP endpoint, and this must
+// never be one. Sign-in and
+// sign-out go through the role (plan D3: App delegates through the host);
+// the credential store is reached directly until playback moves into the
+// provider (aria.fm-lf48). Its failures are all non-fatal and handled at the
+// call sites in credentials.go.
+func ConnectSignIn(a *App, role sdk.AuthService, creds credentialStore) {
+	a.signIn = role
+	a.sessionCreds = creds
 }
 
 // SetEmitter installs the event emitter. Call before Startup. Optional —

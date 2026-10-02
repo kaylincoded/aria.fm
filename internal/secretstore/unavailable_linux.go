@@ -1,6 +1,6 @@
 //go:build linux
 
-package auth
+package secretstore
 
 import (
 	"errors"

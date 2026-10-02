@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
+	"aria.fm/provider/spotify/auth"
 )
 
 // Spotify's up-next queue, and the three things Aria has to compensate for in

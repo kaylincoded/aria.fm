@@ -23,9 +23,11 @@ import (
 	"regexp"
 	"time"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/librespot"
+	"aria.fm/internal/secretstore"
 	"aria.fm/internal/webapi"
+	"aria.fm/provider/spotify"
+	"aria.fm/provider/spotify/auth"
 )
 
 var base62 = regexp.MustCompile(`^[A-Za-z0-9]{22}$`)
@@ -46,6 +48,7 @@ func main() {
 		ClientID:    auth.DefaultClientID,
 		RedirectURI: auth.DefaultRedirectURI,
 		Scopes:      auth.DefaultScopes,
+		Secrets:     secretstore.ForProvider(spotify.ID, spotify.LegacySecrets()),
 	})
 	if err != nil {
 		log.Fatalf("auth.New: %v", err)
@@ -61,7 +64,8 @@ func main() {
 		ClientID:    auth.SessionClientID,
 		RedirectURI: auth.SessionRedirectURI,
 		Scopes:      auth.SessionScopes,
-		KeyringUser: auth.SessionKeyringUser,
+		SecretKey:   auth.SessionTokenKey,
+		Secrets:     secretstore.ForProvider(spotify.ID, spotify.LegacySecrets()),
 	})
 	if err != nil {
 		log.Fatalf("auth.New (librespot grant): %v", err)
