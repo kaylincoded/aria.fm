@@ -152,3 +152,29 @@ log:
 is low: each launch mints a fresh credential, and the Electron renderer gets
 it over IPC on every load, never from storage, so nothing stale carries over.
 It is recorded here as not run rather than claimed.
+
+## CI, and what it caught that I hadn't run
+
+Pipeline 2905760959 (at `d7abeb9`) went red on `frontend-proof`. That job
+runs two end-to-end suites I had not run locally before pushing:
+
+- **Browser e2e:** 37 specs saw "This window isn't connected", because the
+  fixture backend served the UI with no credential. The harness now seeds the
+  credential where a browser opened from the printed link keeps it (session
+  storage), deliberately not a fake `window.ariaShell`, which would switch
+  zoom and restart behaviour. Its `/api` route refuses calls without the
+  credential, as aria-server does, so every spec also proves the UI sends it.
+  One spec made a raw fetch without the credential to test the 501 path; it
+  now carries one, and a new spec covers the 401 refusal itself.
+- **Electron shell e2e:** the fixture sidecar selected no WebSocket
+  subprotocol, and Chromium fails a handshake that offered some and got none
+  back. The fixture now requires the bearer and the credential subprotocol,
+  checked against the `ARIA_API_CREDENTIAL` the real shell put in its
+  environment, and selects `aria.fm.v1`. That makes the spec an end-to-end
+  proof in the real shell: mint, sidecar env, IPC to the renderer, header and
+  socket.
+
+Locally: browser e2e 81/81; shell e2e 5/5 under Xvfb (X11 forced, since this
+desktop's environment forces Wayland on Electron).
+
+**Pipeline 2905838354 (at `0c61e45`): `check` ✓, `frontend-proof` ✓.**
