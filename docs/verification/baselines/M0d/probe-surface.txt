@@ -1,0 +1,52 @@
+# aria.fm local surface probe
+# commit:      1baeaf2fbedd92d138110904bfa7bbf12c1245f4
+# build tags:  production
+# binary:      sha256 de69a3f987104f21…
+# date:        2026-10-02T22:42:19Z
+
+origin:  http://127.0.0.1:40415
+index:   sha256 c3f55368f1cd2736…
+assets:  index-BUiMnbS3.css, index-BjAMvZZv.js
+
+RESULT CASE                                                       ORIGIN SENT              STATUS EXPECTED
+----------------------------------------------------------------------------------------------------------------------------------
+PASS   api, no Origin, no credential (any local process)          (none)                   401    401
+PASS   api, no Origin, wrong credential                           (none)                   401    401
+PASS   api, no Origin, credential (tooling)                       (none)                   200    200
+PASS   api, own origin, no credential                             http://127.0.0.1:40415   401    401
+PASS   api, own origin, credential (the renderer)                 http://127.0.0.1:40415   200    200
+PASS   api, cross-origin site, credential                         https://evil.example     403    403
+PASS   api, wrong loopback port, credential                       http://127.0.0.1:1       403    403
+PASS   api, null origin (sandboxed iframe), credential            null                     403    403
+PASS   api, malformed origin, credential                          http://[::               403    403
+PASS   ws upgrade, no Origin, no credential (any local process)   (none)                   401    401
+PASS   ws upgrade, no Origin, credential                          (none)                   101    101
+PASS   ws upgrade, cross-origin, credential                       https://evil.example     403    403
+PASS   ws upgrade, wrong loopback port, credential                http://127.0.0.1:1       403    403
+PASS   img, non-allowlisted host is not fetched                   (none)                   302    302 and zero requests to the probe listener
+       0 requests reached the probe listener
+PASS   img, no host                                               (none)                   400    400
+PASS   img, non-http scheme                                       (none)                   400    400
+PASS   img, empty target                                          (none)                   400    400
+PASS   csp-report accepts a report with no Origin                 (none)                   204    204
+PASS   csp-report bounds an oversized body                        (none)                   204    204, body truncated
+PASS   csp-report refuses GET                                     (none)                   404    not 204
+PASS   a Content-Security-Policy is served                        (none)                   0      report-only or enforcing
+       default-src 'none'; script-src 'self' 'nonce-EcfiZfB+2PfvL++bzce3Iw=='; style-src 'self' 'nonce-EcfiZfB+2PfvL++bzce3Iw=='; img-src 'self' https://*.scdn.co https://*.spotifycdn.com; font-src 'self'; connect-src 'self' ws://127.0.0.1:40415; media-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'none'; report-uri /csp-report
+PASS   policy has default-src 'none'                              (none)                   0      present
+PASS   policy has script-src 'self'                               (none)                   0      present
+PASS   policy has object-src 'none'                               (none)                   0      present
+PASS   policy has base-uri 'none'                                 (none)                   0      present
+PASS   policy has frame-ancestors 'none'                          (none)                   0      present
+PASS   policy has form-action 'none'                              (none)                   0      present
+PASS   policy has report-uri /csp-report                          (none)                   0      present
+PASS   style-src does NOT carry 'unsafe-inline'                   (none)                   0      absent
+PASS   policy carries no 'unsafe-eval'                            (none)                   0      absent
+PASS   policy mode                                                (none)                   0      enforcing
+       enforcing
+PASS   X-Content-Type-Options                                     (none)                   0      nosniff
+       nosniff
+PASS   Referrer-Policy                                            (none)                   0      no-referrer
+       no-referrer
+
+33 passed, 0 failed, 0 known gap(s)

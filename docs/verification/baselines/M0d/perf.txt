@@ -1,0 +1,17 @@
+commit 1baeaf2fbedd92d138110904bfa7bbf12c1245f4  2026-10-02T22:44:19Z
+metric (ms)                                      median        min        max    n     jitter
+first_audio.cold                                 2152.6     2045.0     2626.5    7           
+first_audio.warm                                 1171.2     1154.2     1207.6    7           
+library.cold                                     1591.1     1461.2     2497.9    7           
+library.cold.GetFollowedArtistsAll                904.8      751.1     1047.4    7           
+library.cold.GetMyPlaylistsAll                    298.4      261.8      456.1    7           
+library.cold.GetSavedAlbumsAll                   1591.1     1461.1     2497.8    7           
+library.cold.GetSavedTracks                       382.7      345.2      436.6    7           
+library.warm                                     1785.3     1356.0     1950.9    7           
+library.warm.GetFollowedArtistsAll                877.4      711.4     1124.9    7           
+library.warm.GetMyPlaylistsAll                    294.4      232.6      388.8    7           
+library.warm.GetSavedAlbumsAll                   1785.2     1356.0     1950.9    7           
+library.warm.GetSavedTracks                       443.0      332.5      495.8    7           
+search.cold                                       700.8      570.7      862.5    7           
+search.warm                                       694.3      538.6      750.1    7           
+retried samples: none
