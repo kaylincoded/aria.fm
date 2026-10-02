@@ -129,8 +129,26 @@ credential.
   read-and-strip, reload via session storage, bearer attached, both 401
   messages). 237/237, typecheck clean.
 
-## Outstanding
+## Human run of the Electron app (gate aria.fm-nk81)
 
-**A human run of the Electron app** (`task dev`) on a real account: sign-in
-state, library, playback controls, the event socket (live playback updates)
-and a restart. Gated on the issue; this record will cite it.
+The project owner ran `task dev` from this worktree at `d7abeb9` on the real
+account, 2026-10-01 23:40 local, and reported it working. From the run's own
+log:
+
+- `[aria-shell] Server identity: responder proved it holds this launch's
+  secret`: the shell's existing identity check still holds alongside the new
+  credential.
+- Every library call succeeded: `/v1/me`, liked tracks, followed artists
+  (paged), playlists, saved albums (paged), devices.
+- Playback was driven from the UI: `PlayFromLibrary` (Sisters), a skip (Blood
+  Bank), `Play` from an artist page (Sleepwalker), a pause, `Play` from an
+  album (Crestfallen), and a second pause. Every one of these is an `/api`
+  call, which this build refuses without the credential.
+- The event socket carried live state the whole time: `emitLoop: emit
+  playback:state` followed each change, including `is_playing=false` after
+  each pause.
+
+**Not exercised:** a quit-and-relaunch. The run ended with Ctrl+C. The risk
+is low: each launch mints a fresh credential, and the Electron renderer gets
+it over IPC on every load, never from storage, so nothing stale carries over.
+It is recorded here as not run rather than claimed.
