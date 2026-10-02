@@ -56,12 +56,31 @@ export const signedInDefaults: ApiHandlers = {
   GetQueue: null,
 };
 
+/**
+ * The API credential this harness hands the page (aria.fm-hl3n.6). The real
+ * backend refuses any call without one, so the fixture does too — which makes
+ * every spec also prove the UI sends it.
+ */
+export const FIXTURE_CREDENTIAL = "e2e0".repeat(16);
+
 export async function installBackend(
   page: Page,
   handlers: ApiHandlers = {},
 ): Promise<FixtureLog> {
   const merged: ApiHandlers = { ...signedInDefaults, ...handlers };
   const log: FixtureLog = { calls: [], offHost: [] };
+
+  // Seed the credential where a browser opened from the server's printed
+  // #credential= link keeps it, before any page script runs. Deliberately not
+  // a fake window.ariaShell: its presence switches other behaviour (zoom,
+  // restart) and would change what these specs exercise.
+  await page.addInitScript((cred) => {
+    try {
+      sessionStorage.setItem("aria.fm.apiCredential", cred);
+    } catch {
+      /* storage blocked: the spec will see the credential screen and fail */
+    }
+  }, FIXTURE_CREDENTIAL);
 
   // Anything that is not localhost is a bug in the fixture or a real call
   // escaping the harness. Record it and refuse it rather than letting the
@@ -78,6 +97,15 @@ export async function installBackend(
   await page.route("**/api/*", async (route: Route) => {
     const name = new URL(route.request().url()).pathname.split("/").pop() ?? "";
     log.calls.push(name);
+
+    // Like the real server: no credential, no answer.
+    if (route.request().headers()["authorization"] !== `Bearer ${FIXTURE_CREDENTIAL}`) {
+      return route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ error: `fixture: ${name} called without the api credential`, code: "api_credential" }),
+      });
+    }
 
     if (!(name in merged)) {
       // An unstubbed method is a hole in the fixture, and answering 200 with
