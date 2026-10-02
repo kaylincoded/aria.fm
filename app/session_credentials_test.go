@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/librespot"
+	"aria.fm/provider/spotify/auth"
 )
 
 // The second consent screen is the part of sign-in that reads as a mistake:

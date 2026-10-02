@@ -11,6 +11,7 @@
 package settings
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -181,8 +182,13 @@ func Defaults() Settings {
 
 // Store owns the live Settings value and serializes mutations.
 type Store struct {
-	mu           sync.RWMutex
-	settings     Settings
+	mu       sync.RWMutex
+	settings Settings
+	// providers holds each provider's own settings, under "providers.<id>"
+	// in settings.json (plan D9). Kept beside Settings, not in it: Settings
+	// is what the frontend reads and writes, and a provider's settings are
+	// the provider's, opaque to the core (aria.fm-lf48.2).
+	providers    map[string]json.RawMessage
 	path         string
 	createdFresh bool
 }
@@ -296,7 +302,61 @@ func (s *Store) load() error {
 		next.Update.WhatsNewAutoShow = true
 	}
 	s.settings = next
+
+	var top struct {
+		Providers map[string]json.RawMessage `json:"providers"`
+	}
+	if err := json.Unmarshal(data, &top); err != nil {
+		return fmt.Errorf("decode providers: %w", err)
+	}
+	// Compact, so a provider reads back exactly what it wrote, whatever
+	// indentation the file was saved with.
+	for id, raw := range top.Providers {
+		top.Providers[id] = compact(raw)
+	}
+	s.providers = top.Providers
 	return nil
+}
+
+func compact(raw json.RawMessage) json.RawMessage {
+	var b bytes.Buffer
+	if err := json.Compact(&b, raw); err != nil {
+		return raw
+	}
+	return b.Bytes()
+}
+
+// Provider returns a provider's own settings as stored, or nil when it has
+// none. The core never interprets them.
+func (s *Store) Provider(id string) json.RawMessage {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append(json.RawMessage(nil), s.providers[id]...)
+}
+
+// SetProvider replaces a provider's settings, which must be a JSON object,
+// and persists them. Nil removes them.
+func (s *Store) SetProvider(id string, raw json.RawMessage) error {
+	if id == "" {
+		return errors.New("settings: provider id required")
+	}
+	if raw != nil {
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+			return fmt.Errorf("settings: provider %q: settings must be a JSON object", id)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if raw == nil {
+		delete(s.providers, id)
+	} else {
+		if s.providers == nil {
+			s.providers = map[string]json.RawMessage{}
+		}
+		s.providers[id] = compact(raw)
+	}
+	return s.save()
 }
 
 // hasJSONKey reports whether the given dotted key path is present in
@@ -322,6 +382,19 @@ func (s *Store) save() error {
 	data, err := json.MarshalIndent(s.settings, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode: %w", err)
+	}
+	if len(s.providers) > 0 {
+		// Settings plus the providers namespace, as one document.
+		var doc map[string]json.RawMessage
+		if err := json.Unmarshal(data, &doc); err != nil {
+			return fmt.Errorf("encode: %w", err)
+		}
+		if doc["providers"], err = json.Marshal(s.providers); err != nil {
+			return fmt.Errorf("encode providers: %w", err)
+		}
+		if data, err = json.MarshalIndent(doc, "", "  "); err != nil {
+			return fmt.Errorf("encode: %w", err)
+		}
 	}
 	// Write to a sibling tempfile then rename so a crash mid-write
 	// doesn't truncate the user's settings.

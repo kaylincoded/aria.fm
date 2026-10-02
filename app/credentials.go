@@ -4,7 +4,7 @@ import (
 	"errors"
 	"log"
 
-	"aria.fm/internal/auth"
+	"aria.fm/provider/spotify/auth"
 )
 
 // Reusable librespot credentials: keeping the blob the FFI hands us after a

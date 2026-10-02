@@ -1,9 +1,8 @@
 //go:build linux
 
-package auth
+package secretstore
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -111,45 +110,5 @@ func TestKeyringUnavailable(t *testing.T) {
 				t.Fatalf("keyringUnavailable(%v) = %v, want %v", tc.err, got, tc.want)
 			}
 		})
-	}
-}
-
-// New must survive a session with no keyring: it starts signed out instead of
-// returning an error, which is what previously killed sidecar startup.
-func TestNewSurvivesUnavailableKeyring(t *testing.T) {
-	m, err := New(Config{ClientID: "cid", RedirectURI: "http://127.0.0.1:8888/callback"})
-	if err != nil {
-		t.Fatalf("New with a real store must not fail on this host: %v", err)
-	}
-	if m == nil {
-		t.Fatal("New returned nil manager")
-	}
-
-	// Directly exercise the branch New takes when the keyring is unavailable,
-	// independent of whether THIS host happens to have a Secret Service.
-	unavailable := fmt.Errorf("%w: %w", ErrKeyringUnavailable,
-		dbus.Error{Name: "org.freedesktop.DBus.Error.ServiceUnknown"})
-	if !errors.Is(unavailable, ErrKeyringUnavailable) {
-		t.Fatal("wrapped error must satisfy errors.Is(ErrKeyringUnavailable)")
-	}
-	if errors.Is(unavailable, ErrNotSignedIn) {
-		t.Fatal("ErrKeyringUnavailable must stay distinct from ErrNotSignedIn")
-	}
-}
-
-// A token round-trips through JSON unchanged, so an unavailable keyring is the
-// only thing load() can be failing on in the cases above.
-func TestTokenJSONRoundTrip(t *testing.T) {
-	in := Token{AccessToken: "a", RefreshToken: "r", Scope: "s"}
-	raw, err := json.Marshal(&in)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	var out Token
-	if err := json.Unmarshal(raw, &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out.AccessToken != in.AccessToken || out.RefreshToken != in.RefreshToken {
-		t.Fatalf("round trip mismatch: %+v vs %+v", out, in)
 	}
 }

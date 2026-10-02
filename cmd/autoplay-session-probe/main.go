@@ -16,9 +16,11 @@ import (
 	"strings"
 	"time"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/radio"
+	"aria.fm/internal/secretstore"
+	"aria.fm/provider/spotify"
+	"aria.fm/provider/spotify/auth"
 )
 
 const deviceName = "Aria-autoplay-session-probe"
@@ -40,7 +42,8 @@ func main() {
 		ClientID:    auth.SessionClientID,
 		RedirectURI: auth.SessionRedirectURI,
 		Scopes:      auth.SessionScopes,
-		KeyringUser: auth.SessionKeyringUser,
+		SecretKey:   auth.SessionTokenKey,
+		Secrets:     secretstore.ForProvider(spotify.ID, spotify.LegacySecrets()),
 	})
 	if err != nil {
 		log.Fatalf("auth.New: %v", err)

@@ -1,6 +1,6 @@
 //go:build !linux && !darwin
 
-package auth
+package secretstore
 
 // keyringUnavailable is the stub for platforms with neither a Secret Service
 // nor a Keychain — in practice Windows, whose Credential Manager is part of

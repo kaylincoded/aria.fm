@@ -3,9 +3,9 @@ package app
 import (
 	"errors"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
+	"aria.fm/provider/spotify/auth"
 )
 
 // pollPlayback is the 2s heartbeat that turns Spotify's view of the world

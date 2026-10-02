@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/webapi"
+	"aria.fm/provider/spotify/auth"
 )
 
 // What these tests defend, in one sentence: an app whose every request to

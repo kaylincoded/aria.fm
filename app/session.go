@@ -7,11 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/cache"
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
+	"aria.fm/provider/spotify/auth"
+	sdk "aria.fm/sdk/schema/v1alpha1"
 )
 
 // Session lifecycle: sign-in, sign-out, the async librespot session bring-up,
@@ -23,37 +24,84 @@ import (
 //
 // Split out of app.go by aria.fm-q2w8. Moved verbatim.
 
-// SignIn drives the full OAuth PKCE flow. Blocks on the browser handshake;
-// frontend awaits the returned promise. Safe to call when already signed
-// in (replaces the token). On success, kicks off the librespot playback
-// session in the background so Aria becomes the active Connect device
-// without any further user gesture.
+// signInPoll is how often SignIn asks the provider whether the listener has
+// finished a consent.
+const signInPoll = 250 * time.Millisecond
+
+// SignIn runs the provider's sign-in through the host (plan D3): it opens
+// each consent page the provider hands out — the first from BeginSignIn, any
+// further one from a poll — and polls until the account is signed in. Blocks
+// on the browser handshake; the frontend awaits the returned promise. Safe
+// to call when already signed in (replaces the grants). On success, kicks
+// off the librespot playback session in the background so Aria becomes the
+// active Connect device without any further user gesture.
+//
+// Spotify needs two consents, one per grant, one after the other; the
+// provider runs them in that order (aria.fm-lf48.2).
 func (a *App) SignIn() error {
 	log.Printf("aria: SignIn invoked from frontend")
-	if err := a.auth.SignIn(a.ctx); err != nil {
+	if a.signIn == nil {
+		return errors.New("no sign-in provider")
+	}
+	begin, err := a.signIn.BeginSignIn(a.ctx, &sdk.BeginSignInRequest{Method: sdk.AuthMethod_AUTH_METHOD_OAUTH_BROWSER})
+	if err != nil {
 		log.Printf("aria: SignIn failed: %v", err)
 		return err
 	}
-	log.Printf("aria: SignIn succeeded (web api grant)")
-
-	// Second consent, for the librespot grant. Sequential, not parallel:
-	// both flows bind a loopback port and drive the same browser, and two
-	// Spotify consent tabs racing each other is a good way to have the
-	// user approve one and lose the other. The Web API grant goes first so
-	// a user who abandons the second screen still has a working library —
-	// they just have no playback device, which is exactly the state the
-	// connection banner already knows how to describe.
-	if err := a.sessionAuth.SignIn(a.ctx); err != nil {
-		log.Printf("aria: SignIn failed (librespot grant): %v", err)
+	if err := a.openConsent(begin.GetOpenUrl()); err != nil {
 		return err
 	}
-	log.Printf("aria: SignIn succeeded (librespot grant)")
+poll:
+	for {
+		select {
+		case <-a.ctx.Done():
+			return a.ctx.Err()
+		case <-time.After(signInPoll):
+		}
+		resp, err := a.signIn.CompleteSignIn(a.ctx, &sdk.CompleteSignInRequest{
+			FlowId: begin.GetFlowId(),
+			Result: &sdk.CompleteSignInRequest_Poll{Poll: true},
+		})
+		if err != nil {
+			log.Printf("aria: SignIn failed: %v", err)
+			return err
+		}
+		if resp.GetAccount() != nil {
+			break poll
+		}
+		if next := resp.GetOpenUrl(); next != "" {
+			log.Printf("aria: SignIn: first consent done, opening the next")
+			if err := a.openConsent(next); err != nil {
+				return err
+			}
+		}
+	}
+	log.Printf("aria: SignIn succeeded")
 	if a.librespot != nil {
 		// Fresh sign-in resets reconnect bookkeeping so any in-flight
 		// backoff from a previous session can't fire stale.
 		a.resetReconnect()
 		go a.startSessionAsync()
 	}
+	return nil
+}
+
+// openConsent opens a consent page in the system browser, in the
+// background: browser.OpenURL shells out to xdg-open, which on some Linux
+// desktops blocks until the browser exits. The URL is logged so the user
+// can open it by hand if the launch fails. An empty URL means the host
+// cleared the page (it wasn't on the provider's declared domains), which is
+// a failed sign-in, not one to wait on.
+func (a *App) openConsent(u string) error {
+	if u == "" {
+		return errors.New("sign-in: the provider's consent page was refused")
+	}
+	log.Printf("aria: SignIn: awaiting consent — if no browser opens, visit:\n%s", u)
+	go func() {
+		if err := a.openURL(u); err != nil {
+			log.Printf("aria: SignIn: open browser failed (open the URL above manually): %v", err)
+		}
+	}()
 	return nil
 }
 
@@ -323,9 +371,17 @@ func (a *App) SignOut() error {
 		}
 	}
 
-	err := a.auth.SignOut()
-	if serr := a.sessionAuth.SignOut(); serr != nil && err == nil {
-		err = serr
+	// Through the provider when one is connected: it clears both grants
+	// and the stored credential. An App built without one (tests, tools)
+	// signs out its grants directly.
+	var err error
+	if a.signIn != nil {
+		_, err = a.signIn.SignOut(a.ctx, &sdk.SignOutRequest{})
+	} else {
+		err = a.auth.SignOut()
+		if serr := a.sessionAuth.SignOut(); serr != nil && err == nil {
+			err = serr
+		}
 	}
 	// The stored credential outlives both grants — it is not a token and
 	// nothing expires it — so signing out without clearing it would leave a

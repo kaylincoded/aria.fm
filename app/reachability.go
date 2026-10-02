@@ -5,8 +5,8 @@ import (
 	"log"
 	"time"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/webapi"
+	"aria.fm/provider/spotify/auth"
 )
 
 // Reachability is the second connectivity axis, and the reason this file

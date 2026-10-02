@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
+	"aria.fm/provider/spotify/auth"
 )
 
 // decidePoll is pollPlayback's whole policy. Four of its eight branches exist
