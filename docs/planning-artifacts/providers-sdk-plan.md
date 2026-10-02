@@ -3,7 +3,7 @@
 Architecture: [ADR 0001](../adr/0001-providers-sdk.md). Grounded in repo state
 at `898801f` (develop). Branch: `epic/providers-sdk`.
 
-**Beads:** S1–S12 = aria.fm-kouk.1–.12 · M0–M10 = aria.fm-lf48.1–.11 · P1–P7 = aria.fm-lghp.1–.7 (label `providers-sdk`; `bd ready -l providers-sdk` shows what can start).
+**Beads:** S1–S12 = aria.fm-kouk.1–.12 · M0a = lf48.1, M0b ratchet = lf48.12, M0c perf harness = lf48.13, M0d baselines = lf48.14, M0e cdylib spike = lf48.15, M1–M10 = lf48.2–.11, Q5 renames = lf48.16 · P1–P7 = aria.fm-lghp.1–.7 (label `providers-sdk`; `bd ready -l providers-sdk` shows what can start).
 
 The ADR decides *what* the SDK is. This plan decides *how it gets built and
 how aria.fm moves onto it*, in an order where every step can be proven and
@@ -196,7 +196,7 @@ change.**
 
 | WS | Scope | Proof |
 |---|---|---|
-| S1 Repo bootstrap | Repo, license (MIT, Cmdly), CI, vanity `go-import` on the aria.fm site, npm package skeleton | `go get aria.fm/sdk` resolves from a scratch module; npm package installs |
+| S1 Repo bootstrap | Repo, license (MIT, Cmdly), CI, vanity `go-import` (served by the aria.fm-site repo), npm package skeleton, **zero-floor boundary grep** | `go get aria.fm/sdk` resolves from a scratch module; npm package installs; boundary grep shown failing then passing |
 | S2 Schema spike → decision | Evaluate D2 criteria; record the choice as an ADR in the SDK repo | ADR merged; generated Go and TS for a sample message checked in |
 | S3 Core data model | `EntityRef`, identity keys (ISRC/UPC/MBID), the entities and media kinds (track, album, artist, playlist, video, episode, show, station, mix), extension map, cursor pagination, image/artwork descriptor, share link | Round-trip tests Go↔JSON↔TS on every type |
 | S4 Errors and reasons | Shared error vocabulary with stable codes, reason codes for capability denials, user-facing message keys | Every code has a message key; a test fails on an unmapped code |
@@ -207,7 +207,7 @@ change.**
 | S9 Go host runtime | Explicit registry (D7), in-process host, the core-implemented services providers call (secret store, redirect handler, logger, HTTP client with declared-domain enforcement) | Mock registered in-process; an undeclared domain is refused |
 | S10 Sidecar protocol | JSON-RPC over stdio framing, lifecycle (spawn, handshake, health, shutdown, crash and restart with backoff), permissions manifest (network domains, video surface, storage), Go reference host | A sidecar crash leaves the host serving; a permission violation is refused and reported |
 | S11 Conformance kit and mocks | Go harness for in-process providers, JSON-RPC runner for sidecars; mock provider in-process **and** as a non-Go sidecar (TS/Node), proving the protocol is language-agnostic | Both mocks pass; **a deliberately broken mock fails** (recorded before the passing run) |
-| S12 Gates and docs | Zero-floor boundary grep and `buf breaking` in CI; provider-author guide, capability catalog, error catalog, versioning policy | Each gate demonstrated failing once; docs build |
+| S12 Gates and docs | `buf breaking` in CI (the boundary grep lands in S1); provider-author guide, capability catalog, error catalog, versioning policy | Each gate demonstrated failing once; docs build |
 
 **Epic 1 exit:** tagged `v0.1.0`. A third party could write a provider from
 the docs alone, and the conformance kit tells them whether it works.
@@ -220,19 +220,27 @@ Area by area, on `epic/providers-sdk` (branches off `develop`, merges back to
 `develop`). aria.fm builds against a local SDK checkout and a local provider
 checkout via `go.work` until each repo tags a release.
 
-**Gate for every phase (M1–M9):**
-- (1) `TestAPISurfaceMatchesGolden` diff is empty (D3).
-- (2) `scripts/probe-surface.sh` transcripts before and after match, row for
-  row.
-- (3) `go test ./...` and the frontend tests pass.
+**Gate for every phase (M1–M9)**, recorded in `docs/verification/<bead-id>.md`
+and spelled out as commands in each bead's acceptance:
+- (1) `go test ./cmd/aria-server -run 'TestAPISurfaceMatchesGolden|TestFrontendRPCNamesAreRegistered'`
+  passes with **no change** to `api-surface.txt` (D3).
+- (2) `scripts/probe-surface.sh` matches the M0d baseline row for row.
+- (3) `go test ./...`, `bun run typecheck && bun run test:unit`,
+  `check-frontend-contract.sh` and `check-coverage.sh` pass. **A package
+  moved out of this repo has its line removed from `coverage-floors.txt` in
+  the same commit, with the reason**, or the coverage gate fails it as
+  "stopped reporting".
 - (4) Boundary ratchet strictly lower than the previous phase (D10).
-- (5) Performance budget holds (D12).
+- (5) M0c harness within 10% of the M0d baseline (D12).
 - (6) A human verifies the touched area on a real account in the running app
   (AGENTS.md constraint 3: verification from outside).
 
+`check-librespot-events.sh` hard-codes `internal/librespot/bindings.go` and
+runs in CI, so it **leaves with the package in M6**, not M9.
+
 | Phase | Scope | Notes |
 |---|---|---|
-| **M0 Groundwork** | Bootstrap `aria.fm-provider-spotify`; **native-asset delivery spike** (D6) proven on linux, windows and darwin; `go.work` wiring; land `check-provider-boundary.sh` with today's count as the floor; capture baseline probe transcript and perf numbers | Nothing moves yet. Baselines are the comparison point for every later phase |
+| **M0 Groundwork** | M0a provider repo + `go.work`; M0b boundary ratchet (can start now); M0c repeatable perf harness (can start now); M0d baselines (needs M0b and M0c); M0e **native-asset delivery spike** (D6) on linux, windows and darwin, which gates M6 | Nothing moves yet. Baselines are the comparison point for every later phase |
 | **M1 Host scaffolding** | Provider registry in core, core secret store and redirect handler exposed as SDK services, settings namespaces plus the one-time migration (D9), `App` delegates through the host (D3) | Still Spotify-only behind it; zero behaviour change |
 | **M2 Neutral types** | `pkg/types/spotify.go` → SDK types; `frontend/src/types/spotify.ts` → generated TS (29 importers); `EntityRef` in core; share links from the provider (retire `spotifyURL.ts`); MPRIS scheme from the provider; imgproxy allowlist from manifest domains | The widest diff; split into one commit per consumer cluster |
 | **M3 Auth / Identity** | Move the PKCE flow, client id and scopes, and the credential blob into the provider; `session.go` keeps the state machine and loses the mechanics; split `signinproof`; account profile and current user through Identity | Sign-in, sign-out and reconnect verified by a human; keyring entries must survive (no forced re-login) |
@@ -242,7 +250,7 @@ checkout via `go.work` until each repo tags a release.
 | **M7 Metadata** | Lyrics and credits through Metadata roles; artwork through the descriptor | Synced lyrics and credits modal unchanged |
 | **M8 Reporting** | Provider declares that its controller reports plays itself; core history (aria.fm-wl67 territory) reads controller events only | No core code path assumes Spotify reporting |
 | **M9 Tooling move** | Probes in `cmd/*`, root `ffi-smoke/` and `credits-probe/`, `fetch-librespot-ffi.sh`, ISA gate, `check-librespot-events.sh` move to the provider repo; packaging (`package-electron.sh`, Taskfile, CI) consumes provider assets per D6; mac, windows and linux release dry runs | A packaged build on all three OSes plays audio |
-| **M10 Neutral endpoints and close** | Optional deliberate rename of Spotify-shaped endpoint names with a reviewed golden diff and the matching `backend.ts` change; boundary ratchet at **zero**; full real-account regression; merge `epic/providers-sdk` → `develop` | Epic proof: zero floor, golden diff reviewed, human sign-off |
+| **M10 Close** | Boundary ratchet at **zero**; full real-account regression; merge to `develop`. Endpoint renames are a separate issue (Q5, lf48.16) and don't gate this | Epic proof: zero floor, golden unchanged since baseline, human sign-off |
 
 ---
 
@@ -275,12 +283,16 @@ reported, not dropped.
 kouk  S1─S2─┬─S3─S4─S5─┬─S6─┐
             │          ├─S7─┼─S8─┐
             │          │    └─S9─┼─S10─S11─S12 ─► v0.1.0
-lf48                              M0 (can start at S2) ─► M1 ─► M2 ─► M3 ─► M4 ─► M5 ─► M6 ─► M7 ─► M8 ─► M9 ─► M10
-lghp                                                   └──► P1─P2─P3─P4 … P5─P6─P7 (P5 needs S10/S11)
+lf48  M0b ─┐
+      M0c ─┴─► M0d ─► M1 (also needs S9) ─► M2 ─► M3 ─► M4 ─► M5 ─► M6 ─► M7 ─► M8 ─► M9 ─► M10
+      M0a (after S1) ─► M0e spike ──────────────────────────────────────┘ (M6 needs M0e)
+lghp  P1 (after M1) ─► P2, P3, P4, P7 … P5 (needs S11) ─► P6
 ```
 
-M0's native-asset spike is the riskiest unknown, so it starts as soon as the
-schema decision (S2) lands. It doesn't wait for SDK v0.
+The boundary ratchet (M0b) and the perf harness (M0c) don't depend on the
+SDK and can start today. The native-asset spike (M0e) is the riskiest
+unknown, so it starts as soon as the provider repo exists (M0a, after S1)
+rather than waiting for SDK v0.
 
 ---
 
