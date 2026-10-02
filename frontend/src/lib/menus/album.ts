@@ -26,7 +26,7 @@ export function buildAlbumMenu(
 
   const items: ContextMenuItem[] = [
     {
-      label: saved ? "Remove from Your Library" : "Save to Your Library",
+      label: saved ? "Remove from your library" : "Save to your library",
       leading: saved ? "check" : undefined,
       onSelect: async () => {
         const cur = lib.isSaved("album", album.id) ?? false;

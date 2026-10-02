@@ -49,7 +49,7 @@ export function buildPlaylistMenu(
     if (items.length > 0) items.push({ kind: "separator" });
   } else {
     items.push({
-      label: saved ? "Remove from Your Library" : "Save to Your Library",
+      label: saved ? "Remove from your library" : "Save to your library",
       leading: saved ? "check" : undefined,
       onSelect: async () => {
         const cur = lib.isSaved("playlist", playlist.id) ?? false;
