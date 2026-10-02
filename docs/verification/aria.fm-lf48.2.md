@@ -98,11 +98,21 @@ filter in `aria.fm-lf48.14.md`, at `170ee05` with `-tags production`.
   floor line was removed in the same commit, with the reason in the commit
   message.
 
-**(4) Boundary count: 1693 → 1679, floor lowered in the same commit.**
+**(4) Boundary count: 1693 → 1689, −4.** Strictly below the previous phase,
+so the gate is met.
 
-- About 48 lines left with `internal/auth`.
-- About 34 came back as import lines naming `aria.fm/provider/spotify`.
-- Each of those imports goes as its phase moves.
+- 57 lines left with `internal/auth`, and 53 came back.
+- Most of the 53 are `providers.go` naming the Spotify provider, and the 9
+  probe commands each importing it, about 3 lines apiece.
+- The probes are Spotify-only tools that can't move to the provider repo
+  until the internals they use do.
+
+I first reported 1693 → 1679 and lowered the floor to 1679. That was a
+measuring error. `check-provider-boundary.sh` ignores untracked files, and
+`providers.go`, `internal/secretstore` and the new tests weren't committed
+when I counted. CI counted 1689 and failed the push. The floor was corrected
+to 1689 in `docs(verification)`-adjacent commit `fix(providers): correct the
+boundary floor`, with the reason. From now on, count on a committed tree.
 
 **(5) Perf gate: passes.** `scripts/perf-harness.sh --base origin/develop`
 ran 7 interleaved samples per side, with no retries.
