@@ -1,4 +1,4 @@
-// Package imgproxy is a Wails v3 ServeHTTP service that serves Spotify cover
+// Package imgproxy is a Wails v3 ServeHTTP service that serves provider cover
 // art from a same-origin route, backed by an on-disk cache. The frontend
 // points <img src> at "/img?u=<cdn-url>" instead of fetching the bytes into
 // a blob + IndexedDB on the JS side — the WebView's native image pipeline
@@ -17,14 +17,18 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"golang.org/x/sync/singleflight"
+
+	"aria.fm/sdk/host"
 )
 
 // Route is the asset-server path this service mounts at. The frontend builds
@@ -36,11 +40,12 @@ const Route = "/img"
 // is a generous ceiling that also bounds the damage from a misbehaving host.
 const maxImageBytes = 8 << 20 // 8 MiB
 
-// allowedHostSuffixes restricts which hosts the proxy will actually fetch
-// (an open proxy would be an SSRF hole). Spotify serves cover art from
-// *.scdn.co and *.spotifycdn.com. Anything else is redirected to load
-// directly in the WebView instead.
-var allowedHostSuffixes = []string{".scdn.co", ".spotifycdn.com"}
+// The proxy fetches only from the hosts the registered providers declare
+// (their manifests' network domains), the same rule the SDK applies to every
+// artwork URL a provider returns (host.SanitizeResponse). An open proxy would
+// be an SSRF hole; anything else is redirected to load directly in the
+// WebView instead. A domain with a leading "." covers itself and every
+// subdomain (host.DomainAllowed).
 
 // CSPSources renders the allowlist as Content-Security-Policy img-src source
 // expressions, so the policy is derived from this list rather than repeating
@@ -48,12 +53,18 @@ var allowedHostSuffixes = []string{".scdn.co", ".spotifycdn.com"}
 // original URL, and CSP matches img-src against the target of that redirect —
 // so a host the proxy will fetch but the policy does not name has a fallback
 // that is blocked exactly when it fires (aria.fm-9mnj).
-func CSPSources() []string {
-	srcs := make([]string, 0, len(allowedHostSuffixes))
-	for _, suf := range allowedHostSuffixes {
-		// ".scdn.co" -> "https://*.scdn.co": the leading dot is a suffix
-		// match here and a wildcard label there.
-		srcs = append(srcs, "https://*"+suf)
+//
+// ".cdn.example" is both "https://cdn.example" and "https://*.cdn.example":
+// a CSP wildcard covers subdomains only, and the domain rule covers the bare
+// name too.
+func (s *Service) CSPSources() []string {
+	srcs := make([]string, 0, 2*len(s.domains))
+	for _, d := range s.domains {
+		if base, ok := strings.CutPrefix(d, "."); ok {
+			srcs = append(srcs, "https://"+base, "https://*."+base)
+			continue
+		}
+		srcs = append(srcs, "https://"+d)
 	}
 	return srcs
 }
@@ -61,15 +72,21 @@ func CSPSources() []string {
 // Service is the image proxy. Construct with New and register via
 // application.NewServiceWithOptions(svc, application.ServiceOptions{Route: imgproxy.Route}).
 type Service struct {
-	dir  string // disk cache dir; "" disables disk caching (still proxies)
-	http *http.Client
-	sf   singleflight.Group
+	dir     string // disk cache dir; "" disables disk caching (still proxies)
+	domains []string
+	http    *http.Client
+	sf      singleflight.Group
 }
 
-// New creates the service rooted at cacheRoot (the same root librespot's
-// cache uses). Images are cached under cacheRoot/images. An empty cacheRoot
-// disables the disk cache; the proxy still works (every request fetches).
-func New(cacheRoot string) *Service {
+// New creates the service rooted at cacheRoot. Images are cached under
+// cacheRoot/images. An empty cacheRoot disables the disk cache; the proxy
+// still works (every request fetches). domains are the hosts it may fetch
+// from: the registered providers' declared network domains.
+//
+// Fetches go through host.NewSafeTransport (aria.fm-hl3n.4): https only, the
+// declared domains only, every resolved address public, and the connection
+// made to the address that was checked, never via a proxy.
+func New(cacheRoot string, domains []string) *Service {
 	dir := ""
 	if cacheRoot != "" {
 		dir = filepath.Join(cacheRoot, "images")
@@ -79,8 +96,9 @@ func New(cacheRoot string) *Service {
 		}
 	}
 	return &Service{
-		dir:  dir,
-		http: &http.Client{Timeout: 15 * time.Second},
+		dir:     dir,
+		domains: slices.Clone(domains),
+		http:    &http.Client{Transport: host.NewSafeTransport(domains), Timeout: 15 * time.Second},
 	}
 }
 
@@ -101,9 +119,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid url", http.StatusBadRequest)
 		return
 	}
-	if !hostAllowed(u.Host) {
-		// Not a Spotify CDN host — don't proxy it; let the WebView load it
-		// directly. (Covers e.g. profile avatars hosted off-Spotify.)
+	if !s.hostAllowed(u.Host) {
+		// Not a declared provider host — don't proxy it; let the WebView
+		// load it directly. (Covers e.g. profile avatars hosted elsewhere.)
 		http.Redirect(w, r, raw, http.StatusFound)
 		return
 	}
@@ -140,17 +158,12 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-func hostAllowed(host string) bool {
-	host = strings.ToLower(host)
-	if i := strings.IndexByte(host, ':'); i >= 0 {
-		host = host[:i] // strip any port
+func (s *Service) hostAllowed(hostport string) bool {
+	h := hostport
+	if hn, _, err := net.SplitHostPort(hostport); err == nil {
+		h = hn // strip any port
 	}
-	for _, suf := range allowedHostSuffixes {
-		if strings.HasSuffix(host, suf) {
-			return true
-		}
-	}
-	return false
+	return host.DomainAllowed(h, s.domains)
 }
 
 type fetched struct {

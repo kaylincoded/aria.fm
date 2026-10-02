@@ -1,6 +1,7 @@
 package imgproxy
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,11 +29,14 @@ func resp(status int, ctype, body string) *http.Response {
 	}
 }
 
+// testDomains stand in for a provider's declared network domains.
+var testDomains = []string{".img.example", "cdn.example.org"}
+
 // newTestService builds a Service with a disk cache in a temp dir and a stub
 // transport that records hits.
 func newTestService(t *testing.T, rt http.RoundTripper) *Service {
 	t.Helper()
-	return &Service{dir: t.TempDir(), http: &http.Client{Transport: rt}}
+	return &Service{dir: t.TempDir(), domains: testDomains, http: &http.Client{Transport: rt}}
 }
 
 func do(s *Service, rawURL string) *httptest.ResponseRecorder {
@@ -48,7 +52,7 @@ func TestServeHTTP_AllowedHostCachesAfterFirstFetch(t *testing.T) {
 		atomic.AddInt32(&hits, 1)
 		return resp(200, "image/png", "PNGBYTES"), nil
 	}))
-	const raw = "https://i.scdn.co/image/abc123"
+	const raw = "https://i.img.example/image/abc123"
 
 	rec := do(s, raw)
 	if rec.Code != 200 {
@@ -98,7 +102,7 @@ func TestServeHTTP_UpstreamErrorFallsBackToRedirect(t *testing.T) {
 	s := newTestService(t, rtFunc(func(*http.Request) (*http.Response, error) {
 		return resp(503, "", "down"), nil
 	}))
-	const raw = "https://i.scdn.co/image/broken"
+	const raw = "https://i.img.example/image/broken"
 
 	rec := do(s, raw)
 	if rec.Code != http.StatusFound {
@@ -134,17 +138,21 @@ func TestServeHTTP_MissingOrBadURL(t *testing.T) {
 }
 
 func TestHostAllowed(t *testing.T) {
+	s := &Service{domains: testDomains}
 	cases := map[string]bool{
-		"i.scdn.co":                   true,
-		"mosaic.scdn.co":              true,
-		"image-cdn-ak.spotifycdn.com": true,
-		"i.scdn.co:443":               true,
-		"evil.com":                    false,
-		"scdn.co.evil.com":            false,
-		"notspotifycdn.com":           false,
+		"i.img.example":        true,
+		"img.example":          true, // a leading "." covers the bare name too
+		"deep.i.img.example":   true,
+		"i.img.example:443":    true,
+		"cdn.example.org":      true,
+		"x.cdn.example.org":    false, // exact domain: no subdomains
+		"evil.com":             false,
+		"img.example.evil.com": false,
+		"notimg.example":       false,
+		"[::1]:443":            false,
 	}
 	for host, want := range cases {
-		if got := hostAllowed(host); got != want {
+		if got := s.hostAllowed(host); got != want {
 			t.Errorf("hostAllowed(%q) = %v, want %v", host, got, want)
 		}
 	}
@@ -156,40 +164,63 @@ func TestHostAllowed(t *testing.T) {
 // source expression that covers it. A host allowed here but not named there
 // has a fallback that CSP blocks exactly when it fires (aria.fm-9mnj).
 func TestCSPSourcesCoverEveryAllowedHost(t *testing.T) {
-	srcs := CSPSources()
-	if len(srcs) != len(allowedHostSuffixes) {
-		t.Fatalf("%d source(s) for %d allowed suffix(es) — one of them is unrepresented",
-			len(srcs), len(allowedHostSuffixes))
+	s := &Service{domains: testDomains}
+	srcs := s.CSPSources()
+	want := []string{"https://img.example", "https://*.img.example", "https://cdn.example.org"}
+	if !slices.Equal(srcs, want) {
+		t.Fatalf("CSPSources = %v, want %v", srcs, want)
 	}
-
-	for _, suf := range allowedHostSuffixes {
-		// A host the proxy would actually serve, built from the suffix itself
-		// so this keeps working when the list changes.
-		host := "i" + suf
-		if !hostAllowed(host) {
-			t.Fatalf("%q is built from the allowlist but hostAllowed says no", host)
+	// Every host the proxy serves is covered by some source.
+	for _, h := range []string{"img.example", "i.img.example", "cdn.example.org"} {
+		if !s.hostAllowed(h) {
+			t.Fatalf("%q should be served", h)
 		}
-		want := "https://*" + suf
-		if !slices.Contains(srcs, want) {
-			t.Errorf("the proxy fetches %q but no source expression %q covers it:\n%v",
-				host, want, srcs)
+		covered := false
+		for _, src := range srcs {
+			if src == "https://"+h || (strings.HasPrefix(src, "https://*.") && strings.HasSuffix(h, strings.TrimPrefix(src, "https://*"))) {
+				covered = true
+			}
+		}
+		if !covered {
+			t.Errorf("the proxy fetches %q but no source covers it: %v", h, srcs)
 		}
 	}
 }
 
-// Every expression must be one a browser will parse as a host source: scheme,
-// wildcard label, dot, name. A malformed one can invalidate the directive it
-// sits in, which fails open on the whole of img-src rather than on one host.
+// Every expression must be one a browser will parse as a host source. A
+// malformed one can invalidate the directive it sits in, which fails open on
+// the whole of img-src rather than on one host.
 func TestCSPSourcesAreWellFormed(t *testing.T) {
-	for _, src := range CSPSources() {
-		if !strings.HasPrefix(src, "https://*.") {
-			t.Errorf("%q is not a wildcard https host source", src)
+	s := &Service{domains: testDomains}
+	for _, src := range s.CSPSources() {
+		if !strings.HasPrefix(src, "https://") {
+			t.Errorf("%q is not an https host source", src)
 		}
 		if strings.ContainsAny(src, " ;,'\"") {
 			t.Errorf("%q carries a character that would break the directive", src)
 		}
-		if strings.Count(src, "*") != 1 {
-			t.Errorf("%q has more than one wildcard; CSP allows one leading label", src)
+		if strings.Count(src, "*") > 1 || (strings.Contains(src, "*") && !strings.HasPrefix(src, "https://*.")) {
+			t.Errorf("%q: CSP allows one leading wildcard label only", src)
 		}
+	}
+}
+
+// The client New builds is the SDK's safe transport (aria.fm-hl3n.4): even a
+// URL that passes the host check is refused when it isn't https, and a
+// declared name that resolves to a private address is never dialed. Nothing
+// here needs the network: the refusals happen before or at DNS.
+func TestNewFetchesOnlyThroughTheSafeTransport(t *testing.T) {
+	s := New("", []string{"localhost.test", ".img.example"})
+	for _, raw := range []string{
+		"http://i.img.example/x", // not https
+		"https://evil.example/x", // undeclared
+		"https://127.0.0.1/x",    // IP literal
+	} {
+		if _, _, err := s.fetch(context.Background(), raw); err == nil || !strings.Contains(err.Error(), "refusing") {
+			t.Errorf("%s: want a refusal, got %v", raw, err)
+		}
+	}
+	if len(s.CSPSources()) == 0 {
+		t.Error("New dropped its domains")
 	}
 }

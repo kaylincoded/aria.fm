@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"aria.fm/internal/secretstore"
 	"aria.fm/provider/spotify"
@@ -24,6 +25,20 @@ type providers struct {
 	registry *host.Registry
 	spotify  *spotify.Provider
 	spotifyH *host.Provider
+}
+
+// declaredDomains is every network domain the registered providers declare,
+// once each: the hosts the image proxy may fetch and the CSP may load.
+func (p *providers) declaredDomains() []string {
+	var out []string
+	for _, prov := range p.registry.All() {
+		for _, d := range prov.Manifest.GetNetworkDomains() {
+			if !slices.Contains(out, d) {
+				out = append(out, d)
+			}
+		}
+	}
+	return out
 }
 
 // registerProviders registers every official provider linked into this

@@ -80,10 +80,10 @@ func TestSniffTypeFallsBackToJPEG(t *testing.T) {
 // sidecar on disk, and the fetch does not go to the network.
 func TestCacheHitTypesItselfWithNoSidecar(t *testing.T) {
 	dir := t.TempDir()
-	s := New("")
+	s := New("", testDomains)
 	s.dir = dir
 
-	const url = "https://i.scdn.co/image/whatever"
+	const url = "https://i.img.example/image/whatever"
 	body := encoded(t, "png")
 	if err := os.WriteFile(filepath.Join(dir, hashName(url)), body, 0o644); err != nil {
 		t.Fatal(err)
