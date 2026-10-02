@@ -1,0 +1,258 @@
+{
+  "origin": "http://127.0.0.1:40415",
+  "started_at": "2026-10-02T22:42:19Z",
+  "index_sha256": "c3f55368f1cd27365a9e667e7ebc86395ae5b160eef1f8d980280840b61261e0",
+  "served_assets": [
+    "index-BUiMnbS3.css",
+    "index-BjAMvZZv.js"
+  ],
+  "results": [
+    {
+      "case": "api, no Origin, no credential (any local process)",
+      "request": "POST /api/GetVersion",
+      "status": 401,
+      "expected": "401",
+      "outcome": "PASS"
+    },
+    {
+      "case": "api, no Origin, wrong credential",
+      "request": "POST /api/GetVersion",
+      "status": 401,
+      "expected": "401",
+      "outcome": "PASS"
+    },
+    {
+      "case": "api, no Origin, credential (tooling)",
+      "request": "POST /api/GetVersion",
+      "status": 200,
+      "expected": "200",
+      "outcome": "PASS"
+    },
+    {
+      "case": "api, own origin, no credential",
+      "request": "POST /api/GetVersion",
+      "origin": "http://127.0.0.1:40415",
+      "status": 401,
+      "expected": "401",
+      "outcome": "PASS"
+    },
+    {
+      "case": "api, own origin, credential (the renderer)",
+      "request": "POST /api/GetVersion",
+      "origin": "http://127.0.0.1:40415",
+      "status": 200,
+      "expected": "200",
+      "outcome": "PASS"
+    },
+    {
+      "case": "api, cross-origin site, credential",
+      "request": "POST /api/GetVersion",
+      "origin": "https://evil.example",
+      "status": 403,
+      "expected": "403",
+      "outcome": "PASS"
+    },
+    {
+      "case": "api, wrong loopback port, credential",
+      "request": "POST /api/GetVersion",
+      "origin": "http://127.0.0.1:1",
+      "status": 403,
+      "expected": "403",
+      "outcome": "PASS"
+    },
+    {
+      "case": "api, null origin (sandboxed iframe), credential",
+      "request": "POST /api/GetVersion",
+      "origin": "null",
+      "status": 403,
+      "expected": "403",
+      "outcome": "PASS"
+    },
+    {
+      "case": "api, malformed origin, credential",
+      "request": "POST /api/GetVersion",
+      "origin": "http://[::",
+      "status": 403,
+      "expected": "403",
+      "outcome": "PASS"
+    },
+    {
+      "case": "ws upgrade, no Origin, no credential (any local process)",
+      "request": "GET /ws (Upgrade)",
+      "status": 401,
+      "expected": "401",
+      "outcome": "PASS"
+    },
+    {
+      "case": "ws upgrade, no Origin, credential",
+      "request": "GET /ws (Upgrade)",
+      "status": 101,
+      "expected": "101",
+      "outcome": "PASS"
+    },
+    {
+      "case": "ws upgrade, cross-origin, credential",
+      "request": "GET /ws (Upgrade)",
+      "origin": "https://evil.example",
+      "status": 403,
+      "expected": "403",
+      "outcome": "PASS"
+    },
+    {
+      "case": "ws upgrade, wrong loopback port, credential",
+      "request": "GET /ws (Upgrade)",
+      "origin": "http://127.0.0.1:1",
+      "status": 403,
+      "expected": "403",
+      "outcome": "PASS"
+    },
+    {
+      "case": "img, non-allowlisted host is not fetched",
+      "request": "GET /img?u=\u003cprobe listener\u003e",
+      "status": 302,
+      "expected": "302 and zero requests to the probe listener",
+      "outcome": "PASS",
+      "note": "0 requests reached the probe listener"
+    },
+    {
+      "case": "img, no host",
+      "request": "GET /img?u=http://",
+      "status": 400,
+      "expected": "400",
+      "outcome": "PASS"
+    },
+    {
+      "case": "img, non-http scheme",
+      "request": "GET /img?u=file:///etc/passwd",
+      "status": 400,
+      "expected": "400",
+      "outcome": "PASS"
+    },
+    {
+      "case": "img, empty target",
+      "request": "GET /img?u=",
+      "status": 400,
+      "expected": "400",
+      "outcome": "PASS"
+    },
+    {
+      "case": "csp-report accepts a report with no Origin",
+      "request": "POST /csp-report",
+      "status": 204,
+      "expected": "204",
+      "outcome": "PASS"
+    },
+    {
+      "case": "csp-report bounds an oversized body",
+      "request": "POST /csp-report (1 MiB)",
+      "status": 204,
+      "expected": "204, body truncated",
+      "outcome": "PASS"
+    },
+    {
+      "case": "csp-report refuses GET",
+      "request": "GET /csp-report",
+      "status": 404,
+      "expected": "not 204",
+      "outcome": "PASS"
+    },
+    {
+      "case": "a Content-Security-Policy is served",
+      "request": "GET /",
+      "status": 0,
+      "expected": "report-only or enforcing",
+      "outcome": "PASS",
+      "note": "default-src 'none'; script-src 'self' 'nonce-EcfiZfB+2PfvL++bzce3Iw=='; style-src 'self' 'nonce-EcfiZfB+2PfvL++bzce3Iw=='; img-src 'self' https://*.scdn.co https://*.spotifycdn.com; font-src 'self'; connect-src 'self' ws://127.0.0.1:40415; media-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'none'; report-uri /csp-report"
+    },
+    {
+      "case": "policy has default-src 'none'",
+      "request": "GET /",
+      "status": 0,
+      "expected": "present",
+      "outcome": "PASS"
+    },
+    {
+      "case": "policy has script-src 'self'",
+      "request": "GET /",
+      "status": 0,
+      "expected": "present",
+      "outcome": "PASS"
+    },
+    {
+      "case": "policy has object-src 'none'",
+      "request": "GET /",
+      "status": 0,
+      "expected": "present",
+      "outcome": "PASS"
+    },
+    {
+      "case": "policy has base-uri 'none'",
+      "request": "GET /",
+      "status": 0,
+      "expected": "present",
+      "outcome": "PASS"
+    },
+    {
+      "case": "policy has frame-ancestors 'none'",
+      "request": "GET /",
+      "status": 0,
+      "expected": "present",
+      "outcome": "PASS"
+    },
+    {
+      "case": "policy has form-action 'none'",
+      "request": "GET /",
+      "status": 0,
+      "expected": "present",
+      "outcome": "PASS"
+    },
+    {
+      "case": "policy has report-uri /csp-report",
+      "request": "GET /",
+      "status": 0,
+      "expected": "present",
+      "outcome": "PASS"
+    },
+    {
+      "case": "style-src does NOT carry 'unsafe-inline'",
+      "request": "GET /",
+      "status": 0,
+      "expected": "absent",
+      "outcome": "PASS"
+    },
+    {
+      "case": "policy carries no 'unsafe-eval'",
+      "request": "GET /",
+      "status": 0,
+      "expected": "absent",
+      "outcome": "PASS"
+    },
+    {
+      "case": "policy mode",
+      "request": "GET /",
+      "status": 0,
+      "expected": "enforcing",
+      "outcome": "PASS",
+      "note": "enforcing"
+    },
+    {
+      "case": "X-Content-Type-Options",
+      "request": "GET /",
+      "status": 0,
+      "expected": "nosniff",
+      "outcome": "PASS",
+      "note": "nosniff"
+    },
+    {
+      "case": "Referrer-Policy",
+      "request": "GET /",
+      "status": 0,
+      "expected": "no-referrer",
+      "outcome": "PASS",
+      "note": "no-referrer"
+    }
+  ],
+  "pass": 33,
+  "fail": 0,
+  "gap": 0
+}
