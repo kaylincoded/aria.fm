@@ -131,7 +131,15 @@ budget. Nothing in M1 sits on the playback path. The startup now registers
 the provider before the managers exist, which adds a keyring read. Noted for
 M6, where that path changes anyway.
 
-**(6) Human verification.** Pending; see below.
+**(6) Human verification: passed.** The user ran the epic build on their
+real account on 2026-10-02 and confirmed each step:
+
+- still signed in at launch, with the library loading and a track playing;
+- sign-out lands on the sign-in screen;
+- sign-in opened the first consent, then the second;
+- after sign-in, library and playback worked, with aria.fm listed as a
+  Connect device;
+- a relaunch stayed signed in with no consent screens.
 
 **Phase-specific: the namespace on a copy of a real profile.**
 `TestRealProfileCopySurvives` ran with `ARIA_SETTINGS_COPY` set to a copy of
@@ -154,8 +162,8 @@ before and after.
 
 ## What this does not prove
 
-- **Sign-in end to end with Spotify.** No automated test opens a consent
-  page; the flow is tested against scripted roles. That is gate (6).
+- **Sign-in end to end with Spotify is proven only by gate (6).** No
+  automated test opens a consent page; automated tests use scripted roles.
 - **macOS and Windows keyrings.** The classifier and its tests moved
   unchanged, and the backend is go-keyring as before, but no sign-in ran on
   either platform.
