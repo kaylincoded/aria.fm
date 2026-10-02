@@ -61,6 +61,7 @@ const { openSidecarLog } = require('./sidecar-log');
 const { decideRespawn, isFreshEpisode, rendererNeedsReload } = require('./sidecar-supervisor');
 const { resolveServerBin } = require('./server-bin');
 const { resolveCredential, mayReceiveCredential } = require('./api-credential');
+const { newWindowDecision, mayNavigate } = require('./navigation');
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -837,6 +838,33 @@ ipcMain.handle('app:restart', () => {
 // The renderer asks for the API credential once and attaches it to every call.
 // Only a frame on the sidecar's own origin gets it: the preload also runs on
 // any page the window is navigated to, and that page must get nothing.
+// Links and navigation (aria.fm-hl3n.4), for every web contents the app ever
+// creates: a new-window request never becomes an app window (it would carry
+// the preload bridge to the page it loaded) — https goes to the system
+// browser, anything else is refused — and no window navigates or redirects
+// away from the sidecar's origin. See navigation.js.
+function hand(url) {
+  if (newWindowDecision(url) === 'open-external') {
+    void shell.openExternal(url);
+  } else {
+    console.error(`[aria-shell] refused to open ${url}`);
+  }
+}
+
+app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(({ url }) => {
+    hand(url);
+    return { action: 'deny' };
+  });
+  const keepOnOrigin = (event, url) => {
+    if (mayNavigate(url, SERVER_ORIGIN)) return;
+    event.preventDefault();
+    hand(url);
+  };
+  contents.on('will-navigate', keepOnOrigin);
+  contents.on('will-redirect', keepOnOrigin);
+});
+
 ipcMain.handle('api:credential', (event) => {
   const url = event.senderFrame ? event.senderFrame.url : '';
   if (!mayReceiveCredential(url, SERVER_ORIGIN)) {
