@@ -103,6 +103,14 @@ const server = http.createServer((req, res) => {
 
   if (url.pathname.startsWith("/api/")) {
     const name = url.pathname.slice("/api/".length);
+    // Like aria-server (aria.fm-hl3n.6): the shell hands the sidecar this
+    // launch's credential in its environment, and every call must carry it.
+    // Comparing against that env value makes this smoke test prove the whole
+    // chain: shell mints → sidecar env → renderer over IPC → bearer header.
+    if (!credentialOK(req.headers["authorization"], "bearer")) {
+      res.writeHead(401, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ error: `fixture sidecar: ${name} without the api credential`, code: "api_credential" }));
+    }
     let body = "";
     req.on("data", (c) => (body += c));
     return req.on("end", () => {
@@ -127,6 +135,18 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 
+// The credential check both paths share. Fails closed when the shell didn't
+// hand one over: that is a broken shell, not a reason to let calls through.
+function credentialOK(header, kind) {
+  const want = process.env.ARIA_API_CREDENTIAL;
+  if (!want || typeof header !== "string") return false;
+  if (kind === "bearer") return header === `Bearer ${want}`;
+  return header
+    .split(",")
+    .map((p) => p.trim())
+    .includes(`aria.fm.credential.${want}`);
+}
+
 // A real WebSocket handshake, hand-rolled to keep this file dependency-free.
 //
 // Refusing the upgrade is not neutral: the app treats a dead socket as the
@@ -140,6 +160,13 @@ server.on("upgrade", (req, socket) => {
   if (!key || new URL(req.url, `http://127.0.0.1:${PORT}`).pathname !== "/ws") {
     return socket.destroy();
   }
+  // The socket carries the credential as a subprotocol; the server selects
+  // only "aria.fm.v1", as internal/wshub does. Chromium fails a handshake
+  // that offered subprotocols and got none back.
+  if (!credentialOK(req.headers["sec-websocket-protocol"], "subprotocol")) {
+    socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+    return socket.destroy();
+  }
   const accept = crypto
     .createHash("sha1")
     .update(key + WS_GUID)
@@ -148,6 +175,7 @@ server.on("upgrade", (req, socket) => {
     "HTTP/1.1 101 Switching Protocols\r\n" +
       "Upgrade: websocket\r\n" +
       "Connection: Upgrade\r\n" +
+      "Sec-WebSocket-Protocol: aria.fm.v1\r\n" +
       `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
   );
   socket.on("error", () => socket.destroy());
