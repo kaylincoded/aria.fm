@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"aria.fm/internal/apicred"
 )
 
 // The hub is the production app.Emitter: every playback, session and queue
@@ -27,7 +29,9 @@ func dialHub(t *testing.T, h *Hub) (*websocket.Conn, func()) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, url, nil)
+	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{
+		Subprotocols: []string{apicred.Protocol, apicred.ProtocolPrefix + testCred},
+	})
 	if err != nil {
 		srv.Close()
 		t.Fatalf("dial: %v", err)
@@ -57,7 +61,7 @@ func readFrame(t *testing.T, c *websocket.Conn) frame {
 // origin guard is tested elsewhere; here it must not get in the way.
 func hubFor(t *testing.T) *Hub {
 	t.Helper()
-	h := New(testHost)
+	h := newTestHub()
 	h.allowedOrigins = []string{"*"}
 	return h
 }

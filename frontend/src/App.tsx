@@ -40,6 +40,7 @@ import { WhatsNewModal } from "./components/WhatsNew";
 import { Sidebar } from "./components/Sidebar";
 import { ZoomHud } from "./components/ZoomHud";
 import { EmptyState } from "./components/EmptyState";
+import { CredentialStage } from "./components/CredentialStage";
 import { SignInStage } from "./components/SignInStage";
 import { useToast } from "./components/Toast";
 import type { ToastHandle } from "./components/Toast";
@@ -1019,6 +1020,17 @@ function AppContent({
   // app; before sign-in there is no chrome, because there is no app yet. The
   // sidebar, transport and dialogs below all need an account to do anything,
   // and toasts live above App in main.tsx's ToastProvider, so they survive.
+  // No credential for the backend (aria.fm-hl3n.6): every call is refused,
+  // so say that, rather than offer a sign-in that can't work.
+  if (link === "unauthorized") {
+    return (
+      <div className="h-screen bg-background text-foreground font-sans flex flex-col overflow-hidden">
+        <CredentialStage />
+        <ZoomHud />
+      </div>
+    );
+  }
+
   if (!signedIn) {
     return (
       <div className="h-screen bg-background text-foreground font-sans flex flex-col overflow-hidden">

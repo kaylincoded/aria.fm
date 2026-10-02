@@ -60,6 +60,7 @@ const {
 const { openSidecarLog } = require('./sidecar-log');
 const { decideRespawn, isFreshEpisode, rendererNeedsReload } = require('./sidecar-supervisor');
 const { resolveServerBin } = require('./server-bin');
+const { resolveCredential, mayReceiveCredential } = require('./api-credential');
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -145,6 +146,12 @@ let superviseEnabled = false;
 // supervised respawn is still recognisably ours (aria.fm-36u).
 const shellSecret = makeSecret();
 
+// This launch's API credential (aria.fm-hl3n.6): every /api call and the
+// event socket must carry it, so a local process that can reach the port
+// can no longer drive the app. Independent of shellSecret on purpose — see
+// api-credential.js.
+const apiCredential = resolveCredential(process.env);
+
 /**
  * Spawn the Go server as a sidecar. If the binary is missing we log a clear
  * error but do NOT abort: in dev the server is frequently started by hand, and
@@ -182,7 +189,13 @@ function startServer() {
     // In the child's ENVIRONMENT, never on its command line: argv is
     // world-readable through `ps` and /proc, which would hand the secret
     // to the very processes this defends against.
-    env: { ...process.env, ARIA_SHELL_WATCHDOG: '1', ARIA_SHELL_SECRET: shellSecret },
+    // ARIA_API_CREDENTIAL travels the same way, for the same reason.
+    env: {
+      ...process.env,
+      ARIA_SHELL_WATCHDOG: '1',
+      ARIA_SHELL_SECRET: shellSecret,
+      ARIA_API_CREDENTIAL: apiCredential,
+    },
     // Dev (non -tags production) servers resolve frontend/dist relative to
     // their working directory; `npm start` runs with cwd=electron/, so pin
     // the sidecar to the repo root or the UI 404s (aria.fm-0df). Packaged
@@ -819,6 +832,18 @@ ipcMain.handle('app:restart', () => {
     app.quit();
   }, 250);
   return true;
+});
+
+// The renderer asks for the API credential once and attaches it to every call.
+// Only a frame on the sidecar's own origin gets it: the preload also runs on
+// any page the window is navigated to, and that page must get nothing.
+ipcMain.handle('api:credential', (event) => {
+  const url = event.senderFrame ? event.senderFrame.url : '';
+  if (!mayReceiveCredential(url, SERVER_ORIGIN)) {
+    console.error(`[aria-shell] refused api credential to ${url || 'an unknown frame'}`);
+    return null;
+  }
+  return apiCredential;
 });
 
 ipcMain.handle('win:minimize', (event) => {

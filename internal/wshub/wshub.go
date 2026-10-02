@@ -18,6 +18,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"aria.fm/internal/apicred"
 	"aria.fm/internal/localorigin"
 )
 
@@ -43,15 +44,25 @@ type Hub struct {
 	// allowedOrigins are the host:port values a browser Origin may present to
 	// connect. A cross-origin page must not be able to open the event stream.
 	allowedOrigins []string
+
+	// authorize must approve a connection before it is upgraded: the event
+	// stream carries playback and session state, so it needs the same
+	// credential as /api (aria.fm-hl3n.6).
+	authorize func(*http.Request) bool
 }
 
 // New constructs an empty Hub that accepts WebSocket connections only from the
 // given allowed origin hosts (host:port), plus non-browser clients that send
 // no Origin header.
-func New(allowedOrigins ...string) *Hub {
+func New(authorize func(*http.Request) bool, allowedOrigins ...string) *Hub {
+	if authorize == nil {
+		// Fail closed: a hub nobody gave a credential check accepts no one.
+		authorize = func(*http.Request) bool { return false }
+	}
 	return &Hub{
 		clients:        make(map[*client]struct{}),
 		allowedOrigins: allowedOrigins,
+		authorize:      authorize,
 	}
 }
 
@@ -105,7 +116,16 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.authorize(r) {
+		http.Error(w, "missing or invalid api credential", http.StatusUnauthorized)
+		return
+	}
+
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		// The client offers apicred.Protocol plus a credential-bearing
+		// protocol; select only the plain one, so the credential is never
+		// echoed back in the response.
+		Subprotocols: []string{apicred.Protocol},
 		// Defense-in-depth alongside the explicit check above: the packaged
 		// renderer loads http://127.0.0.1:34115, so its Origin is known and
 		// stable — pin the upgrade to the same allowed hosts.

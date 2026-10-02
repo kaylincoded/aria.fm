@@ -68,6 +68,12 @@ else
   go build -o "$BIN" ./cmd/aria-server || exit 2
 fi
 
+# One API credential for both sides (aria.fm-hl3n.6): the server refuses every
+# /api call and /ws upgrade without it, and the probe checks both that it is
+# required and that it works. Random per run; it lives only in this process's
+# environment and the two children's.
+export ARIA_API_CREDENTIAL="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+
 echo "starting on $ADDR..."
 ARIA_SERVER_ADDR="$ADDR" "$BIN" > "$WORK/server.log" 2>&1 &
 SERVER_PID=$!
