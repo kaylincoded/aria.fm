@@ -43,7 +43,7 @@ func Locate() (string, error) {
 // The hash in the name does two jobs: a new app version drops a new file
 // instead of clobbering one a running process may still have mmap'd (the
 // reason embedding makes self-update tractable), and an unchanged version
-// reuses the copy extracted on a prior launch.
+// reuses the copy extracted on a prior launch, once its bytes are checked.
 func extractEmbedded() (string, error) {
 	if len(embeddedLib) == 0 {
 		return "", errors.New("librespot: embedded cdylib is empty — stage internal/librespot/embedded/librespot_ffi.so before building (the Taskfile build tasks do this)")
@@ -62,9 +62,11 @@ func extractEmbedded() (string, error) {
 	}
 
 	dst := filepath.Join(libDir, name)
-	if _, err := os.Stat(dst); err == nil {
-		return dst, nil // already extracted; content matches by hash
+	if cachedCopyMatches(dst, embeddedLib) {
+		return dst, nil // already extracted, and still the same bytes
 	}
+	// Missing, or changed since it was written: extract again. The rename
+	// below replaces a changed copy.
 
 	// Stage to a temp file in the same dir, then rename. A partial write
 	// from a crashed or concurrent launch must never be dlopen-able, and

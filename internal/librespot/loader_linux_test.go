@@ -3,6 +3,7 @@
 package librespot
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -122,5 +123,60 @@ func TestExtractEmbedded(t *testing.T) {
 	}
 	if path2 != path {
 		t.Fatalf("extract not idempotent: %s != %s", path2, path)
+	}
+}
+
+// TestExtractEmbeddedReplacesChangedCopy: a cached copy whose bytes no longer
+// match the embedded cdylib must be replaced, never handed to dlopen. The
+// content hash in the filename says what the file was written as, not what
+// it holds now (aria.fm-32re). The darwin twin covers the other loader.
+func TestExtractEmbeddedReplacesChangedCopy(t *testing.T) {
+	if len(embeddedLib) == 0 {
+		t.Skip("embedded cdylib not staged; run via `task test`")
+	}
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	path, err := extractEmbedded()
+	if err != nil {
+		t.Fatalf("extractEmbedded: %v", err)
+	}
+
+	tamper := map[string]func(t *testing.T){
+		"one byte changed in place": func(t *testing.T) {
+			f, err := os.OpenFile(path, os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.WriteAt([]byte{embeddedLib[4096] ^ 0xff}, 4096); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"truncated": func(t *testing.T) {
+			if err := os.Truncate(path, int64(len(embeddedLib)/2)); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	for name, change := range tamper {
+		t.Run(name, func(t *testing.T) {
+			change(t)
+			got, err := extractEmbedded()
+			if err != nil {
+				t.Fatalf("extractEmbedded after the copy changed: %v", err)
+			}
+			if got != path {
+				t.Fatalf("path changed: %s != %s", got, path)
+			}
+			onDisk, err := os.ReadFile(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(onDisk, embeddedLib) {
+				t.Fatalf("the changed copy at %s was reused, not replaced", got)
+			}
+		})
 	}
 }
