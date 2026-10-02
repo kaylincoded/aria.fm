@@ -29,6 +29,60 @@ func buildAPITestApp(t *testing.T) *iris.Application {
 	return a
 }
 
+const testCredential = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// buildGuardedAPITestApp is /api exactly as registerAPI guards it.
+func buildGuardedAPITestApp(t *testing.T) *iris.Application {
+	t.Helper()
+	a := iris.New()
+	api := a.Party("/api")
+	api.Use(apiGuards(testCredential)...)
+	api.Post("/Ping", func(ctx iris.Context) {
+		_ = ctx.JSON(iris.Map{"ok": true})
+	})
+	if err := a.Build(); err != nil {
+		t.Fatalf("build iris app: %v", err)
+	}
+	return a
+}
+
+// aria.fm-hl3n.6: originGuard alone let every non-browser local process
+// through. The production chain must refuse any caller without this launch's
+// credential, Origin or not, and still refuse a cross-origin page that
+// somehow holds it.
+func TestAPIGuardsRequireCredential(t *testing.T) {
+	cases := []struct {
+		name   string
+		origin string
+		auth   string
+		want   int
+	}{
+		{"local process, no origin, no credential", "", "", http.StatusUnauthorized},
+		{"local process, wrong credential", "", "Bearer " + strings.Repeat("0", 64), http.StatusUnauthorized},
+		{"local process, credential", "", "Bearer " + testCredential, http.StatusOK},
+		{"renderer, same origin, no credential", "http://" + addr, "", http.StatusUnauthorized},
+		{"renderer, same origin, credential", "http://" + addr, "Bearer " + testCredential, http.StatusOK},
+		{"cross-origin page holding the credential", "http://evil.example", "Bearer " + testCredential, http.StatusForbidden},
+	}
+	app := buildGuardedAPITestApp(t)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "http://"+addr+"/api/Ping", strings.NewReader("[]"))
+			if c.origin != "" {
+				r.Header.Set("Origin", c.origin)
+			}
+			if c.auth != "" {
+				r.Header.Set("Authorization", c.auth)
+			}
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, r)
+			if w.Code != c.want {
+				t.Errorf("status = %d, want %d (body %s)", w.Code, c.want, w.Body.String())
+			}
+		})
+	}
+}
+
 func TestOriginGuard(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -36,6 +90,9 @@ func TestOriginGuard(t *testing.T) {
 		want   int
 	}{
 		{"same-origin renderer", "http://" + addr, http.StatusOK},
+		// originGuard in isolation passes Origin-less callers; that is why it
+		// is never used alone. apiGuards adds the credential check that stops
+		// them (TestAPIGuardsRequireCredential).
 		{"absent origin (native client)", "", http.StatusOK},
 		{"cross-origin page", "http://evil.example", http.StatusForbidden},
 		{"loopback wrong port", "http://127.0.0.1:9999", http.StatusForbidden},

@@ -10,6 +10,8 @@
 //
 // BASE mirrors rpc.ts: defaults to "" (same-origin, derived from the page) and
 // is overridable via VITE_ARIA_API_BASE for split dev servers.
+import { apiCredential, WS_CREDENTIAL_PREFIX, WS_PROTOCOL } from "./apiCredential";
+
 const BASE = (import.meta.env.VITE_ARIA_API_BASE as string | undefined) ?? "";
 
 // Wails-style event envelope handed to On() callbacks.
@@ -35,10 +37,13 @@ const MAX_BACKOFF_MS = 15_000;
 //   open        live
 //   closed      had a link (or tried for one) and lost it; a reconnect is
 //               scheduled with the backoff above
+//   unauthorized  this page has no valid API credential (aria.fm-hl3n.6):
+//               the backend is up but refuses every call. Terminal for
+//               this page — no reconnects, nothing to retry.
 //
 // Consumers subscribe via onLinkStatus and read via linkStatus — the same
 // shape useSyncExternalStore wants, so React can track it with no glue.
-export type LinkStatus = "connecting" | "open" | "closed";
+export type LinkStatus = "connecting" | "open" | "closed" | "unauthorized";
 
 let status: LinkStatus = "connecting";
 const statusListeners = new Set<(s: LinkStatus) => void>();
@@ -47,6 +52,19 @@ function setStatus(next: LinkStatus): void {
   if (status === next) return;
   status = next;
   for (const cb of [...statusListeners]) cb(next);
+}
+
+/**
+ * The backend refused this page's credential, or the page has none. rpc.ts
+ * calls this on a 401; connect() calls it when there is no credential to
+ * offer. Stops reconnects for good: a retry can't fix a missing credential.
+ */
+export function markUnauthorized(): void {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  setStatus("unauthorized");
 }
 
 export function linkStatus(): LinkStatus {
@@ -109,10 +127,29 @@ function dispatch(topic: string, data: unknown): void {
   for (const cb of [...set]) cb({ data });
 }
 
-function connect(): void {
-  if (socket || handlers.size === 0) return;
+// Set while the credential is being fetched, so overlapping calls don't open
+// two sockets.
+let connecting = false;
 
-  const ws = new WebSocket(wsURL());
+function connect(): void {
+  if (socket || connecting || handlers.size === 0 || status === "unauthorized") return;
+  connecting = true;
+  void apiCredential().then((credential) => {
+    connecting = false;
+    if (!credential) {
+      markUnauthorized();
+      return;
+    }
+    if (socket || handlers.size === 0) return;
+    open(credential);
+  });
+}
+
+function open(credential: string): void {
+  // aria.fm-hl3n.6: a browser can't set headers on a WebSocket, so the
+  // credential rides as a subprotocol. The server selects only WS_PROTOCOL,
+  // so it is never echoed back.
+  const ws = new WebSocket(wsURL(), [WS_PROTOCOL, WS_CREDENTIAL_PREFIX + credential]);
   socket = ws;
 
   ws.onopen = () => {
@@ -127,6 +164,9 @@ function connect(): void {
 
   ws.onclose = () => {
     if (socket === ws) socket = null;
+    // A refused credential is terminal; don't turn it back into "closed" and
+    // start reconnecting.
+    if (status === "unauthorized") return;
     // Flip status before scheduling so a subscriber that reacts by RPC-ing
     // (or by refusing to) sees the link as down from the first tick.
     setStatus("closed");

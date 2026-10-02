@@ -174,6 +174,12 @@ fi
 
 BIN="$ROOT/build/bin/signin-proof"
 SERVER="$ROOT/build/bin/aria-server"
+
+# One API credential for the whole run (aria.fm-hl3n.6): the event rig attaches
+# before the app starts, so it can't learn a credential the app mints later.
+# electron/main.js accepts a well-formed one from its parent's environment and
+# hands it to the sidecar; the rig reads the same variable.
+export ARIA_API_CREDENTIAL="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 [ -x "$BIN" ] || die "no $BIN (build it: go build -o build/bin/signin-proof ./cmd/signin-proof)"
 [ -x "$SERVER" ] || die "no $SERVER (build it: cd frontend && bun run build; go build -tags production -o build/bin/aria-server ./cmd/aria-server)"
 ELECTRON="$ROOT/electron/node_modules/.bin/electron"

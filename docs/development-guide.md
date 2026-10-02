@@ -44,6 +44,29 @@ UI changes. The shell will also attach to a sidecar you started yourself
 (`go run ./cmd/aria-server` from the repo root) if one is already listening
 on `:34115`; in a packaged build it refuses to (shell-guard).
 
+**API credential (aria.fm-hl3n.6).** Every `/api` call and the `/ws` event
+socket must carry a per-launch credential; without it the server answers 401.
+`task dev` handles this for you: the shell mints one, gives it to the sidecar
+it spawns, and hands it to the UI over IPC.
+
+- **Server started by hand, UI in a browser:** the server mints its own and
+  prints `open the UI at http://127.0.0.1:34115/#credential=…`. Open that
+  link. The credential lives in the fragment (never sent to a server) and moves
+  into session storage, so reloads keep working.
+- **Server started by hand, Electron attaching to it:** both must hold the same
+  credential. Export one in the terminal you start both from. The shell uses a
+  well-formed `ARIA_API_CREDENTIAL` from its environment instead of minting:
+
+  ```bash
+  export ARIA_API_CREDENTIAL="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+  ```
+
+- **Tooling** (`scripts/probe-surface.sh`, `scripts/signin-proof-run.sh`) mints
+  one per run and passes it to every process it starts.
+
+A window without a valid credential shows "This window isn't connected to
+aria.fm." instead of the sign-in stage, which couldn't work anyway.
+
 Useful env vars: `ARIA_SERVER_BIN` (shell: sidecar path),
 `ARIA_LIBRESPOT_FFI` (sidecar: local cdylib override, for FFI iteration),
 `LIBRESPOT_FFI_LIB` (fetch script: stage a local artifact instead of

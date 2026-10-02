@@ -26,6 +26,11 @@ contextBridge.exposeInMainWorld('ariaShell', {
   // effect. Its presence is also how the frontend knows it can offer the
   // button at all: in a browser there is no ariaShell.
   restart: () => ipcRenderer.invoke('app:restart'),
+
+  // This launch's API credential (aria.fm-hl3n.6), for the Authorization
+  // header on /api and the event socket's subprotocol. Resolves to null on
+  // any page that isn't the sidecar's own origin; main.js decides.
+  apiCredential: () => ipcRenderer.invoke('api:credential'),
 });
 
 // macOS chrome parity: the window uses titleBarStyle 'hiddenInset' (set in

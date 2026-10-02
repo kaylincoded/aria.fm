@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"aria.fm/app"
+	"aria.fm/internal/apicred"
 	"aria.fm/internal/audio"
 	"aria.fm/internal/auth"
 	"aria.fm/internal/cache"
@@ -107,6 +108,20 @@ func main() {
 		log.Fatalf("aria-server: %v", err)
 	}
 	addr = resolved
+
+	// Every /api and /ws caller must present this (aria.fm-hl3n.6). The shell
+	// hands it over in the environment; a hand-started server mints its own
+	// and prints where to open the UI, since nothing else can learn it.
+	apiCredential, minted, err := apicred.Load(os.Getenv)
+	if err != nil {
+		log.Fatalf("aria-server: %v", err)
+	}
+	if minted {
+		// The fragment never reaches a server, so the credential doesn't
+		// land in any access log on the way in.
+		fmt.Fprintf(os.Stderr, "aria-server: no %s given; open the UI at http://%s/#credential=%s\n",
+			apicred.EnvVar, addr, apiCredential)
+	}
 
 	// Must run before librespot.Open loads the cdylib — on windows it
 	// redirects the process std handles the Rust logger writes to.
@@ -207,7 +222,7 @@ func main() {
 
 	// Headless App: nil Wails app + nil window. Window ops in app are
 	// nil-guarded, and events flow through the WebSocket hub.
-	hub := wshub.New(addr)
+	hub := wshub.New(func(r *http.Request) bool { return apicred.Valid(r, apiCredential) }, addr)
 	appInstance := app.New(authMgr, sessionAuthMgr, apiClient, lrs, audioPlayer, cacheRoot, settingsStore)
 	appInstance.SetEmitter(hub)
 
@@ -322,7 +337,7 @@ func main() {
 	// positional args; the method's data result is returned as JSON, errors
 	// as 500/400 {"error": msg}. Wired reflectively over every exported App
 	// method (minus lifecycle methods the server drives itself).
-	registerAPI(irisApp, appInstance)
+	registerAPI(irisApp, appInstance, apiCredential)
 
 	// --- Lifecycle: mirror main.go. Startup is async-safe (session
 	// bring-up is a goroutine hop inside it) and the frontend re-queries
@@ -389,6 +404,26 @@ var excludedMethods = map[string]bool{
 	"SetEmitter": true,
 }
 
+// apiGuards is the full middleware chain in front of every /api route, in
+// order. Tests build their party from this same function, so they exercise
+// the production wiring rather than a copy of it.
+func apiGuards(credential string) []iris.Handler {
+	return []iris.Handler{originGuard(addr), credentialGuard(credential)}
+}
+
+// credentialGuard refuses any /api call that doesn't carry this launch's
+// credential (aria.fm-hl3n.6). originGuard alone lets every non-browser local
+// process through; this is what stops them.
+func credentialGuard(credential string) iris.Handler {
+	return func(ctx iris.Context) {
+		if !apicred.Valid(ctx.Request(), credential) {
+			ctx.StopWithJSON(iris.StatusUnauthorized, iris.Map{"error": "missing or invalid api credential", "code": "api_credential"})
+			return
+		}
+		ctx.Next()
+	}
+}
+
 // originGuard rejects cross-origin browser requests (CSRF/DNS-rebinding) to
 // the state-changing /api surface. Loopback binding stops remote callers but
 // not a malicious web page on the same machine; a present Origin must match an
@@ -425,12 +460,12 @@ func errorEnvelope(err error) iris.Map {
 // method except the excluded lifecycle ones. Each handler decodes the request
 // body as a JSON array of positional args, invokes the method, and writes the
 // data result (or an error envelope). The whole party sits behind originGuard.
-func registerAPI(irisApp *iris.Application, a *app.App) {
+func registerAPI(irisApp *iris.Application, a *app.App, credential string) {
 	v := reflect.ValueOf(a)
 	t := v.Type()
 
 	api := irisApp.Party("/api")
-	api.Use(originGuard(addr))
+	api.Use(apiGuards(credential)...)
 
 	for i := 0; i < t.NumMethod(); i++ {
 		m := t.Method(i)

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"aria.fm/internal/apicred"
 	"aria.fm/internal/wshub"
 )
 
@@ -81,12 +83,13 @@ func TestSummariseRedactsPayloadFields(t *testing.T) {
 	}
 }
 
-// End to end against the app's real hub, including its cross-origin rule.
-// The rig attaches with no Origin header, which localorigin.Allowed permits;
-// if that ever changes, this fails here rather than in the middle of the
-// user's one run.
+// End to end against the app's real hub, including its cross-origin rule and
+// its credential check (aria.fm-hl3n.6). The rig attaches with no Origin
+// header and the run's credential; if either rule changes, this fails here
+// rather than in the middle of the user's one run.
 func TestEventsCaptureAttachesToTheRealHub(t *testing.T) {
-	hub := wshub.New("127.0.0.1:34115")
+	const credential = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	hub := wshub.New(func(r *http.Request) bool { return apicred.Valid(r, credential) }, "127.0.0.1:34115")
 	srv := httptest.NewServer(hub)
 	defer srv.Close()
 
@@ -94,7 +97,9 @@ func TestEventsCaptureAttachesToTheRealHub(t *testing.T) {
 	url := "ws://" + strings.TrimPrefix(srv.URL, "http://") + "/ws"
 
 	done := make(chan error, 1)
-	go func() { done <- runEvents([]string{"-url", url, "-out", out, "-connect-timeout", "10s"}) }()
+	go func() {
+		done <- runEvents([]string{"-url", url, "-out", out, "-connect-timeout", "10s", "-credential", credential})
+	}()
 
 	// Broadcast until a frame lands in the file: the capture has to be
 	// attached before the hub will fan anything out to it, and there is no

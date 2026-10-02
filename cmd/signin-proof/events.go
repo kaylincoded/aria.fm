@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"aria.fm/internal/apicred"
 	"aria.fm/internal/signinproof"
 	"github.com/coder/websocket"
 )
@@ -36,6 +37,10 @@ func runEvents(args []string) error {
 	url := fs.String("url", "ws://127.0.0.1:34115/ws", "event stream to record")
 	out := fs.String("out", "", "JSONL output file (required)")
 	wait := fs.Duration("connect-timeout", 60*time.Second, "how long to keep trying to attach")
+	// The event stream requires the app's API credential (aria.fm-hl3n.6).
+	// signin-proof-run.sh mints one and hands it to both this rig and the
+	// app through the environment.
+	credential := fs.String("credential", os.Getenv(apicred.EnvVar), "the app's api credential")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -61,7 +66,9 @@ func runEvents(args []string) error {
 	var conn *websocket.Conn
 	deadline := time.Now().Add(*wait)
 	for {
-		c, _, derr := websocket.Dial(ctx, *url, nil)
+		c, _, derr := websocket.Dial(ctx, *url, &websocket.DialOptions{
+			Subprotocols: []string{apicred.Protocol, apicred.ProtocolPrefix + *credential},
+		})
 		if derr == nil {
 			conn = c
 			break

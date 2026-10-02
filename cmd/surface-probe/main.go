@@ -56,7 +56,13 @@ var (
 	origin  = flag.String("origin", "http://127.0.0.1:34115", "origin of the running aria.fm server")
 	asJSON  = flag.String("json", "", "also write the report as JSON to this path")
 	timeout = flag.Duration("timeout", 10*time.Second, "per-request timeout")
+	// The server's API credential (aria.fm-hl3n.6). Defaults to the same
+	// environment variable the server reads, so probe-surface.sh can hand one
+	// value to both.
+	credential = flag.String("credential", os.Getenv(credentialEnv), "the server's api credential")
 )
+
+const credentialEnv = "ARIA_API_CREDENTIAL"
 
 // client does not follow redirects: /img answers a disallowed host with a 302
 // and following it would turn a refusal into a fetch of the very URL under
@@ -81,47 +87,71 @@ func main() {
 
 	add := func(r result) { rep.Results = append(rep.Results, r) }
 
-	// ---- origin policy on /api ------------------------------------------
+	// ---- origin and credential policy on /api ---------------------------
 	// The cases expected to SUCCEED are here on purpose: a probe that only
 	// ever asserts refusals would pass against a server that refuses
 	// everything, including a broken one.
+	//
+	// aria.fm-hl3n.6 INVERTED one row here, deliberately. This probe used to
+	// expect "no Origin header → allowed", which encoded the hole itself:
+	// any local non-browser process could drive the whole /api. Now a caller
+	// needs this launch's credential, Origin or not.
+	if *credential == "" {
+		fmt.Fprintf(os.Stderr, "surface-probe: no credential (-credential or %s); the allowed cases below will fail\n", credentialEnv)
+	}
 	self := *origin
 	for _, c := range []struct {
-		name, org, expect string
-		wantAllowed       bool
+		name, org string
+		withCred  bool
+		want      int
 	}{
-		{"api, no Origin header (curl, health check, packaged shell)", "", "allowed", true},
-		{"api, own origin", self, "allowed", true},
-		{"api, cross-origin site", "https://evil.example", "refused", false},
-		{"api, wrong loopback port", "http://127.0.0.1:1", "refused", false},
-		{"api, null origin (sandboxed iframe)", "null", "refused", false},
-		{"api, malformed origin", "http://[::", "refused", false},
+		{"api, no Origin, no credential (any local process)", "", false, http.StatusUnauthorized},
+		{"api, no Origin, wrong credential", "", false, http.StatusUnauthorized},
+		{"api, no Origin, credential (tooling)", "", true, http.StatusOK},
+		{"api, own origin, no credential", self, false, http.StatusUnauthorized},
+		{"api, own origin, credential (the renderer)", self, true, http.StatusOK},
+		{"api, cross-origin site, credential", "https://evil.example", true, http.StatusForbidden},
+		{"api, wrong loopback port, credential", "http://127.0.0.1:1", true, http.StatusForbidden},
+		{"api, null origin (sandboxed iframe), credential", "null", true, http.StatusForbidden},
+		{"api, malformed origin, credential", "http://[::", true, http.StatusForbidden},
 	} {
-		_, status, err := post(*origin+"/api/GetVersion", c.org)
-		r := result{Case: c.name, Request: "POST /api/GetVersion", Origin: c.org, Status: status, Expected: c.expect}
+		auth := ""
+		switch {
+		case c.withCred:
+			auth = *credential
+		case strings.Contains(c.name, "wrong credential"):
+			auth = strings.Repeat("0", 64)
+		}
+		_, status, err := postAuth(*origin+"/api/GetVersion", c.org, auth)
+		r := result{Case: c.name, Request: "POST /api/GetVersion", Origin: c.org, Status: status, Expected: fmt.Sprint(c.want)}
 		switch {
 		case err != nil:
 			r.Outcome, r.Note = "FAIL", err.Error()
-		case c.wantAllowed && status == http.StatusForbidden:
-			r.Outcome, r.Note = "FAIL", "guard refused a request it should allow"
-		case !c.wantAllowed && status != http.StatusForbidden:
-			r.Outcome, r.Note = "FAIL", "guard did not refuse a cross-origin request — is originGuard mounted?"
+		case status != c.want:
+			r.Outcome, r.Note = "FAIL", fmt.Sprintf("want %d", c.want)
 		default:
 			r.Outcome = "PASS"
 		}
 		add(r)
 	}
 
-	// ---- origin policy on /ws -------------------------------------------
+	// ---- origin and credential policy on /ws ----------------------------
 	for _, c := range []struct {
 		name, org string
+		withCred  bool
 		wantCode  int
 	}{
-		{"ws upgrade, cross-origin", "https://evil.example", http.StatusForbidden},
-		{"ws upgrade, wrong loopback port", "http://127.0.0.1:1", http.StatusForbidden},
+		{"ws upgrade, no Origin, no credential (any local process)", "", false, http.StatusUnauthorized},
+		{"ws upgrade, no Origin, credential", "", true, http.StatusSwitchingProtocols},
+		{"ws upgrade, cross-origin, credential", "https://evil.example", true, http.StatusForbidden},
+		{"ws upgrade, wrong loopback port, credential", "http://127.0.0.1:1", true, http.StatusForbidden},
 	} {
-		_, status, err := wsUpgrade(*origin+"/ws", c.org)
-		r := result{Case: c.name, Request: "GET /ws (Upgrade)", Origin: c.org, Status: status, Expected: "refused"}
+		auth := ""
+		if c.withCred {
+			auth = *credential
+		}
+		_, status, err := wsUpgradeAuth(*origin+"/ws", c.org, auth)
+		r := result{Case: c.name, Request: "GET /ws (Upgrade)", Origin: c.org, Status: status, Expected: fmt.Sprint(c.wantCode)}
 		switch {
 		case err != nil:
 			r.Outcome, r.Note = "FAIL", err.Error()
@@ -388,6 +418,11 @@ func do(req *http.Request, org string) ([]byte, int, http.Header, error) {
 		return nil, 0, nil, err
 	}
 	defer resp.Body.Close()
+	// A 101 hands back the live socket as the body; reading it would block
+	// until the server hangs up. The status is the whole answer.
+	if resp.StatusCode == http.StatusSwitchingProtocols {
+		return nil, resp.StatusCode, resp.Header, nil
+	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	return body, resp.StatusCode, resp.Header, nil
 }
@@ -401,12 +436,16 @@ func get(u, org string) ([]byte, int, error) {
 	return b, s, err
 }
 
-func post(u, org string) ([]byte, int, error) {
+// postAuth is post with an optional bearer credential.
+func postAuth(u, org, credential string) ([]byte, int, error) {
 	req, err := http.NewRequest("POST", u, strings.NewReader("[]"))
 	if err != nil {
 		return nil, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if credential != "" {
+		req.Header.Set("Authorization", "Bearer "+credential)
+	}
 	b, s, _, err := do(req, org)
 	return b, s, err
 }
@@ -430,7 +469,9 @@ func head(u string) ([]byte, http.Header, error) {
 	return b, h, err
 }
 
-func wsUpgrade(u, org string) ([]byte, int, error) {
+// wsUpgradeAuth is wsUpgrade offering the credential as a subprotocol, the
+// way the renderer does.
+func wsUpgradeAuth(u, org, credential string) ([]byte, int, error) {
 	req, err := http.NewRequest("GET", u, nil)
 	if err != nil {
 		return nil, 0, err
@@ -439,6 +480,9 @@ func wsUpgrade(u, org string) ([]byte, int, error) {
 	req.Header.Set("Upgrade", "websocket")
 	req.Header.Set("Sec-WebSocket-Version", "13")
 	req.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+	if credential != "" {
+		req.Header.Set("Sec-WebSocket-Protocol", "aria.fm.v1, aria.fm.credential."+credential)
+	}
 	b, s, _, err := do(req, org)
 	return b, s, err
 }
