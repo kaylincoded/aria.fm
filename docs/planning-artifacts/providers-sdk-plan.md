@@ -181,9 +181,20 @@ removing a provider is a one-line, greppable diff.
 
 **D12 — Performance budget.**
 - Every migration phase re-measures cold and warm library load, search
-  latency, and time-to-first-audio on a real account, using the method in
-  `docs/performance-analysis.md`.
+  latency, and time-to-first-audio on a real account, with the M0c harness
+  (`scripts/perf-harness.sh`; `docs/performance-analysis.md` catalogs
+  opportunities but has no measurement method).
 - A regression over 10% blocks the phase.
+- The gate is `scripts/perf-harness.sh --base <phase base>`. It builds the
+  phase's base commit and its head side by side and samples them alternately
+  in one session, then checks the six headline metrics (library, search and
+  first audio, each cold and warm). A metric regresses when its median is
+  more than 10% slower and a one-sided Mann-Whitney test confirms it
+  (p < 0.05). A slowdown past 10% that the test can't confirm is
+  INCONCLUSIVE: the phase reruns with more samples, it doesn't pass.
+- Why not a stored baseline: Spotify's latency drifted 40% within an hour
+  during M0c, and per-sample spread runs 20–100%, so comparing medians
+  against earlier numbers failed an unchanged build (aria.fm-lf48.13).
 - In-process providers must add no serialization on hot paths: the Go
   interfaces are called directly, and JSON only crosses process boundaries.
 
@@ -234,7 +245,7 @@ and spelled out as commands in each bead's acceptance:
   the same commit, with the reason**, or the coverage gate fails it as
   "stopped reporting".
 - (4) Boundary ratchet strictly lower than the previous phase (D10).
-- (5) M0c harness within 10% of the M0d baseline (D12).
+- (5) `scripts/perf-harness.sh --base <phase base>` passes: no headline metric more than 10% slower with p < 0.05, and none inconclusive, sampled alternately in one session (D12).
 - (6) A human verifies the touched area on a real account in the running app
   (AGENTS.md constraint 3: verification from outside).
 - (7) The phase merges to `develop`.
