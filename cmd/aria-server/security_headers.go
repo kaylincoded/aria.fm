@@ -4,8 +4,6 @@ import (
 	"strings"
 
 	"github.com/kataras/iris/v12"
-
-	"aria.fm/internal/imgproxy"
 )
 
 // cspReportRoute is where a browser posts what the policy would have blocked.
@@ -44,7 +42,7 @@ const cspReportRoute = "/csp-report"
 //
 // connect-src names the socket explicitly rather than trusting that 'self'
 // covers ws:// — it may, and the explicit form costs nothing to be sure.
-func candidateCSP(addr, nonce string) string {
+func candidateCSP(addr, nonce string, imgSources []string) string {
 	ws := "ws://" + addr
 	// The nonce is what lets style-src stay strict. react-style-singleton
 	// injects a <style> on every dialog open; labelling it is the fix, and
@@ -88,7 +86,7 @@ func candidateCSP(addr, nonce string) string {
 		// if one ever appears — a profile avatar hosted off Spotify is the
 		// plausible case — the fix is to teach the proxy that host, not to
 		// widen this line (aria.fm-9mnj).
-		"img-src 'self' " + strings.Join(imgproxy.CSPSources(), " "),
+		"img-src 'self' " + strings.Join(imgSources, " "),
 		"font-src 'self'",
 		"connect-src 'self' " + ws,
 		"media-src 'none'",
@@ -114,14 +112,17 @@ func candidateCSP(addr, nonce string) string {
 // the static frontend, /img, /health, /api and 404s alike. It does NOT cover
 // /ws, which is diverted by WrapRouter before the router runs — correct, since
 // CSP governs documents and workers, not socket upgrades.
-func securityHeaders(addr string) iris.Handler {
+//
+// imgSources are the image proxy's own host sources (imgproxy.Service.CSPSources),
+// passed in so the policy and the proxy cannot drift.
+func securityHeaders(addr string, imgSources []string) iris.Handler {
 	return func(ctx iris.Context) {
 		// One nonce per request, generated here and handed to the index
 		// handler through the context so the document and the header cannot
 		// disagree about it.
 		nonce := newNonce()
 		ctx.Values().Set(nonceContextKey, nonce)
-		policy := candidateCSP(addr, nonce)
+		policy := candidateCSP(addr, nonce, imgSources)
 
 		h := ctx.ResponseWriter().Header()
 		// ENFORCING: the browser blocks what the policy does not allow, and

@@ -248,7 +248,11 @@ func propSpec(identity string, initial State, cbs Callbacks) map[string]map[stri
 		"HasTrackList":        readOnlyProp(false),
 		"Identity":            readOnlyProp(identity),
 		"DesktopEntry":        readOnlyProp("aria.fm"),
-		"SupportedUriSchemes": readOnlyProp([]string{"spotify"}),
+		// None: OpenUri accepts a URI but nothing acts on it (no OpenURI
+		// callback is wired), so advertising a scheme would promise
+		// something aria.fm doesn't do. When OpenUri is implemented, its
+		// schemes come from the provider (aria.fm-lf48.3.1).
+		"SupportedUriSchemes": readOnlyProp([]string{}),
 		"SupportedMimeTypes":  readOnlyProp([]string{}),
 	}
 

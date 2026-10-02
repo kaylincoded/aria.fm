@@ -88,7 +88,7 @@ func TestServeHTTP_FrostCachedRendition(t *testing.T) {
 		return resp(200, "image/jpeg", string(hero)), nil
 	}))
 	get := func() *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodGet, "/?u="+url.QueryEscape("https://i.scdn.co/image/abc")+"&frost=1", nil)
+		req := httptest.NewRequest(http.MethodGet, "/?u="+url.QueryEscape("https://i.img.example/image/abc")+"&frost=1", nil)
 		rec := httptest.NewRecorder()
 		s.ServeHTTP(rec, req)
 		return rec
@@ -108,7 +108,7 @@ func TestServeHTTP_FrostCachedRendition(t *testing.T) {
 		t.Fatal("cached rendition differs from the first")
 	}
 	// The plain route still serves the original untouched.
-	plain := do(s, "https://i.scdn.co/image/abc")
+	plain := do(s, "https://i.img.example/image/abc")
 	if !bytes.Equal(plain.Body.Bytes(), hero) {
 		t.Fatal("plain route no longer serves the original bytes")
 	}

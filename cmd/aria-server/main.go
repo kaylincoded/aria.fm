@@ -221,7 +221,10 @@ func main() {
 
 	// Security response headers, above the router so they reach the static
 	// frontend, /img, /health, /api and 404s alike (aria.fm-3mqe).
-	irisApp.UseRouter(securityHeaders(addr))
+	// The image proxy fetches only from what the registered providers
+	// declare, and the CSP's img-src names exactly those hosts (aria.fm-9mnj).
+	imgSvc := imgproxy.New(cacheRoot, linked.declaredDomains())
+	irisApp.UseRouter(securityHeaders(addr, imgSvc.CSPSources()))
 
 	// Frontend at "/". Production builds serve the dist embedded into the
 	// binary (location-independent, single-file release); dev builds serve
@@ -244,7 +247,6 @@ func main() {
 	// walks only the audio directory (aria.fm-92k). The sweeper runs once at
 	// startup — the interesting case is an install that has been accumulating
 	// since before this existed — and every few hours after.
-	imgSvc := imgproxy.New(cacheRoot)
 	// Closed on interrupt so the sweeper's ticker does not outlive the
 	// process's intent to exit. It holds no resource shutdown waits on, so
 	// it is not part of the bounded-shutdown sequence below.
