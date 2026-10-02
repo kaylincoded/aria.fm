@@ -58,7 +58,7 @@ func Locate() (string, error) {
 // The hash in the name does two jobs: a new app version drops a new file
 // instead of clobbering one a running process may still have mmap'd (the
 // reason embedding makes self-update tractable), and an unchanged version
-// reuses the copy extracted on a prior launch.
+// reuses the copy extracted on a prior launch, once its bytes are checked.
 
 // machoArch reports the architecture of a thin 64-bit Mach-O, spelled as a
 // GOARCH, or "" for any other shape (a fat wrapper, a truncated file, not a
@@ -146,8 +146,8 @@ func extractEmbedded() (string, error) {
 	}
 
 	dst := filepath.Join(libDir, name)
-	if _, err := os.Stat(dst); err == nil {
-		// Already extracted; content matches by hash. But the cached copy
+	if cachedCopyMatches(dst, embeddedLib) {
+		// Already extracted, and still the same bytes. But the cached copy
 		// may have picked up com.apple.quarantine out-of-band (backup
 		// restore, manual xattr) — never hand a quarantined path to
 		// dlopen. Strip the xattr; if that fails, drop the copy and
@@ -157,6 +157,8 @@ func extractEmbedded() (string, error) {
 		}
 		_ = os.Remove(dst)
 	}
+	// Missing, changed since it was written, or quarantined and couldn't be
+	// cleaned: extract again. The rename below replaces a changed copy.
 
 	// Stage to a temp file in the same dir, then rename. A partial write
 	// from a crashed or concurrent launch must never be dlopen-able, and
