@@ -1,7 +1,7 @@
 # aria.fm-lf48.15 — the provider module delivers the native library
 
-Spike for plan decision D6. Partial: the library loads and its functions bind
-on every platform, but no audio was played. See the last section.
+Spike for plan decision D6. The library loads and its functions bind on
+every platform. Audio was moved to M6 (lf48.7) by narrowing the acceptance.
 
 ## What was claimed
 
