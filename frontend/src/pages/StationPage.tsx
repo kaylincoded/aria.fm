@@ -9,6 +9,7 @@ import { scrollRowToCenter } from "../lib/scroll";
 import type { StationView, Track } from "../types/spotify";
 import { FadeImg } from "../components/FadeImg";
 import { useTrackArt } from "../lib/imageCache";
+import { sdkTrack } from "../lib/legacy";
 
 interface Props {
   seed: string;
@@ -171,7 +172,7 @@ export function StationPage({
             <div key={`${t.uri}-${i}`} ref={isCur ? currentRowRef : undefined}>
               <TrackRow
                 wrapTitle
-                track={t}
+                track={sdkTrack(t)}
                 isCurrent={isCur}
                 isPlaying={isCur && !!isCurrentTrackPlaying}
                 isPending={pendingPlayUri === t.uri}

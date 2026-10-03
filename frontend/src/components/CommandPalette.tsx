@@ -46,13 +46,25 @@ import {
 } from "../lib/userContext";
 import { useToast } from "./Toast";
 import type { Route } from "../types/ui";
+import type { Artist } from "../types/spotify";
 import type {
-  Album,
-  Artist,
-  Playlist,
-  SearchResults,
-  Track,
-} from "../types/spotify";
+  Album as SdkAlbum,
+  ArtistCredit,
+  Artist as SdkArtist,
+  Playlist as SdkPlaylist,
+  Track as SdkTrack,
+} from "@aria-fm/sdk";
+import { artUrl } from "../lib/entity";
+import {
+  legacyId,
+  legacyTrack,
+  legacyUri,
+  sdkAlbum,
+  sdkArtist,
+  sdkPlaylist,
+  sdkTrack,
+} from "../lib/legacy";
+import { groupResults, type GroupedResults } from "../lib/searchResults";
 import { FadeImg } from "./FadeImg";
 
 // Global command palette (Ctrl/⌘+K). A speed surface distinct from the Search
@@ -119,20 +131,25 @@ function Thumb({ url, rounded }: { url?: string; rounded?: string }) {
 // Inline artist links in a row's subtitle — same contract as TrackRow: the
 // row body is one target, each artist name is its own. stopPropagation keeps
 // the click from reaching cmdk's Item onClick (which would activate the row).
+// An artist from your library (legacy) or from a search (SDK credit). Its id
+// is what routes and the entity cache take (lib/legacy, until lf48.3.5).
+type AnyArtist = Artist | ArtistCredit;
+const artistId = (a: AnyArtist) => ("$typeName" in a ? legacyId(a.refs) : a.id);
+
 function ArtistLinks({
   artists,
   q,
   onGo,
 }: {
-  artists?: Artist[];
+  artists?: readonly AnyArtist[];
   q?: string;
-  onGo: (a: Artist) => void;
+  onGo: (a: AnyArtist) => void;
 }) {
   if (!artists?.length) return null;
   return (
     <>
       {artists.map((a, i) => (
-        <span key={a.id}>
+        <span key={artistId(a) || a.name}>
           {i > 0 && ", "}
           <button
             className="transition hover:text-foreground hover:underline"
@@ -140,7 +157,7 @@ function ArtistLinks({
               e.stopPropagation();
               onGo(a);
             }}
-            onMouseEnter={() => warmArtist(a.id)}
+            onMouseEnter={() => warmArtist(artistId(a))}
           >
             <Emph text={a.name} q={q} muted />
           </button>
@@ -165,7 +182,7 @@ export function CommandPalette({
   onSignOut,
 }: Props) {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResults | null>(null);
+  const [results, setResults] = useState<GroupedResults | null>(null);
   const [loading, setLoading] = useState(false);
   // Controlled cmdk selection. cmdk preserves the selected item by VALUE
   // across re-renders, which breaks P8 when groups mount asynchronously: a
@@ -306,7 +323,7 @@ export function CommandPalette({
           PER_KIND,
           0,
         );
-        if (id === reqIdRef.current) setResults(r);
+        if (id === reqIdRef.current) setResults(groupResults(r));
       } catch (e) {
         if (id === reqIdRef.current) toast.push(formatError(e));
       } finally {
@@ -340,11 +357,11 @@ export function CommandPalette({
   const navRadio = (seed: string) =>
     run(() => onNavigate({ kind: "station", seed }));
 
-  const trackMenu = (t: Track) => () =>
+  const trackMenu = (t: SdkTrack) => () =>
     buildTrackMenu(t, {
       navArtist: (id) =>
         run(() => {
-          const hit = t.artists.find((x) => x.id === id);
+          const hit = t.artists.find((x) => legacyId(x.refs) === id);
           if (hit) hintArtist(hit);
           onNavigate({ kind: "artist", id });
         }),
@@ -356,17 +373,17 @@ export function CommandPalette({
       navRadio,
       toast: menuToast,
       // Through run(), or the palette stays open behind the modal.
-      viewCredits: (t) => run(() => requestCredits(t)),
+      viewCredits: (t) => run(() => requestCredits(legacyTrack(t))),
     });
 
-  const artistMenu = (a: Artist) => () =>
+  const artistMenu = (a: SdkArtist) => () =>
     buildArtistMenu(a, { navRadio, toast: menuToast });
 
-  const albumMenu = (al: Album) => () =>
+  const albumMenu = (al: SdkAlbum) => () =>
     buildAlbumMenu(al, {
       navArtist: (id) =>
         run(() => {
-          const hit = al.artists?.find((x) => x.id === id);
+          const hit = al.artists.find((x) => legacyId(x.refs) === id);
           if (hit) hintArtist(hit);
           onNavigate({ kind: "artist", id });
         }),
@@ -374,9 +391,8 @@ export function CommandPalette({
       toast: menuToast,
     });
 
-  const playlistMenu = (p: Playlist) => () =>
+  const playlistMenu = (p: SdkPlaylist) => () =>
     buildPlaylistMenu(p, {
-      currentUserID: peekCurrentUserID(),
       navRadio,
       toast: menuToast,
       // Both open a modal that lives at the app root — the palette has to
@@ -387,10 +403,10 @@ export function CommandPalette({
 
   // Inline artist link target: warm the projection so the artist page's first
   // paint has a name + hero, then leave — same trick the Library rows use.
-  const goArtist = (a: Artist) =>
+  const goArtist = (a: AnyArtist) =>
     run(() => {
       hintArtist(a);
-      onNavigate({ kind: "artist", id: a.id });
+      onNavigate({ kind: "artist", id: artistId(a) });
     });
 
   // Static commands, filtered locally by the typed query (server search only
@@ -467,20 +483,17 @@ export function CommandPalette({
   // id never renders a blank row or collides React/cmdk keys. Catalog rows
   // already shown in the library group are dropped (P4) — the library copy
   // wins because it carries the better behavior.
-  const tracks = (results?.tracks?.items ?? []).filter(
-    (t) => t?.id && !libIds.has(t.id),
-  );
-  const artists = (results?.artists?.items ?? []).filter(
-    (a) => a?.id && !libIds.has(a.id),
-  );
-  const albums = (results?.albums?.items ?? []).filter(
-    (a) => a?.id && !libIds.has(a.id),
-  );
-  const playlists = (results?.playlists?.items ?? []).filter(
-    (p) => p?.id && !libIds.has(p.id),
-  );
+  const fresh = <T extends { refs: SdkTrack["refs"] }>(items: T[] | undefined) =>
+    (items ?? []).filter((x) => {
+      const id = legacyId(x.refs);
+      return id && !libIds.has(id);
+    });
+  const tracks = fresh(results?.tracks);
+  const artists = fresh(results?.artists);
+  const albums = fresh(results?.albums);
+  const playlists = fresh(results?.playlists);
   for (const t of tracks)
-    playActions.set(`track-${t.id}`, () => onPlayTrack(t.uri));
+    playActions.set(`track-${legacyId(t.refs)}`, () => onPlayTrack(legacyUri(t.refs)));
 
   return (
     <Command.Dialog
@@ -593,7 +606,7 @@ export function CommandPalette({
                         }
                       })
                     }
-                    onContextMenu={(e) => openMenu(e, trackMenu(t))}
+                    onContextMenu={(e) => openMenu(e, trackMenu(sdkTrack(t)))}
                     className="group flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
                   >
                     <Thumb url={t.album?.images?.[0]?.url} />
@@ -644,7 +657,7 @@ export function CommandPalette({
                     onSelect={() =>
                       run(() => onNavigate({ kind: "artist", id: a.id }))
                     }
-                    onContextMenu={(e) => openMenu(e, artistMenu(a))}
+                    onContextMenu={(e) => openMenu(e, artistMenu(sdkArtist(a)))}
                     className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
                   >
                     <Thumb url={a.images?.[0]?.url} rounded="rounded-full" />
@@ -663,7 +676,7 @@ export function CommandPalette({
                     onSelect={() =>
                       run(() => onNavigate({ kind: "album", id: al.id }))
                     }
-                    onContextMenu={(e) => openMenu(e, albumMenu(al))}
+                    onContextMenu={(e) => openMenu(e, albumMenu(sdkAlbum(al)))}
                     className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
                   >
                     <Thumb url={al.images?.[0]?.url} />
@@ -694,7 +707,9 @@ export function CommandPalette({
                   onSelect={() =>
                     run(() => onNavigate({ kind: "playlist", id: p.id }))
                   }
-                  onContextMenu={(e) => openMenu(e, playlistMenu(p))}
+                  onContextMenu={(e) =>
+                    openMenu(e, playlistMenu(sdkPlaylist(p, peekCurrentUserID())))
+                  }
                   className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
                 >
                   <Thumb url={p.images?.[0]?.url} />
@@ -736,27 +751,31 @@ export function CommandPalette({
 
         {tracks.length > 0 && (
           <Command.Group heading="Tracks">
-            {tracks.map((t) => (
+            {tracks.map((t) => {
+              const id = legacyId(t.refs);
+              const uri = legacyUri(t.refs);
+              const albumId = legacyId(t.album?.refs);
+              return (
               <Command.Item
-                key={t.id}
-                value={`track-${t.id}`}
+                key={id}
+                value={`track-${id}`}
                 // Navigate to the track, same contract as the library rows
                 // above; the explicit Play button is the playback affordance.
                 onSelect={() =>
                   run(() => {
-                    if (t.album) {
+                    if (t.album && albumId) {
                       hintAlbum(t.album);
-                      hintFocusTrack(t.album.id, t.uri);
-                      onNavigate({ kind: "album", id: t.album.id });
+                      hintFocusTrack(albumId, uri);
+                      onNavigate({ kind: "album", id: albumId });
                     }
                   })
                 }
                 onContextMenu={(e) => openMenu(e, trackMenu(t))}
                 className="group flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
               >
-                <Thumb url={t.album?.images?.[0]?.url} />
+                <Thumb url={artUrl(t.album?.artwork ?? t.artwork, "large")} />
                 <div className="flex min-w-0 flex-col">
-                  <span className="truncate text-sm">{t.name}</span>
+                  <span className="truncate text-sm">{t.title}</span>
                   <span className="truncate text-xs text-muted-foreground">
                     <ArtistLinks artists={t.artists} onGo={goArtist} />
                   </span>
@@ -767,7 +786,7 @@ export function CommandPalette({
                   title={`Play (${isDarwinShell() ? "⌘" : "Ctrl"}+Enter)`}
                   onClick={(e) => {
                     e.stopPropagation();
-                    run(() => onPlayTrack(t.uri));
+                    run(() => onPlayTrack(uri));
                   }}
                 >
                   <Play size={15} />
@@ -778,13 +797,14 @@ export function CommandPalette({
                   title="Add to queue"
                   onClick={(e) => {
                     e.stopPropagation();
-                    run(() => onQueueTrack(t.uri));
+                    run(() => onQueueTrack(uri));
                   }}
                 >
                   <ListPlus size={15} />
                 </button>
               </Command.Item>
-            ))}
+              );
+            })}
           </Command.Group>
         )}
 
@@ -792,10 +812,10 @@ export function CommandPalette({
           <Command.Group heading="Artists">
             {artists.map((a) => (
               <Command.Item
-                key={a.id}
-                value={`artist-${a.id}`}
+                key={legacyId(a.refs)}
+                value={`artist-${legacyId(a.refs)}`}
                 onSelect={() =>
-                  run(() => onNavigate({ kind: "artist", id: a.id }))
+                  run(() => onNavigate({ kind: "artist", id: legacyId(a.refs) }))
                 }
                 onContextMenu={(e) => openMenu(e, artistMenu(a))}
                 className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
@@ -803,7 +823,7 @@ export function CommandPalette({
                 {/* No trailing type icon (P9): the group header says Artists
                     and the round thumb says person; the right edge is for
                     verbs only. Same rule for albums/playlists below. */}
-                <Thumb url={a.images?.[0]?.url} rounded="rounded-full" />
+                <Thumb url={artUrl(a.artwork, "large")} rounded="rounded-full" />
                 <span className="truncate text-sm">{a.name}</span>
               </Command.Item>
             ))}
@@ -814,21 +834,21 @@ export function CommandPalette({
           <Command.Group heading="Albums">
             {albums.map((al) => (
               <Command.Item
-                key={al.id}
-                value={`album-${al.id}`}
+                key={legacyId(al.refs)}
+                value={`album-${legacyId(al.refs)}`}
                 onSelect={() =>
-                  run(() => onNavigate({ kind: "album", id: al.id }))
+                  run(() => onNavigate({ kind: "album", id: legacyId(al.refs) }))
                 }
                 onContextMenu={(e) => openMenu(e, albumMenu(al))}
                 className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
               >
-                <Thumb url={al.images?.[0]?.url} />
+                <Thumb url={artUrl(al.artwork, "large")} />
                 {/* Artist subtitle, no type word: the group header already
                     says Albums (P9). Without it a title alone — "Good
                     Enough", "Wild Things" — names nothing findable. */}
                 <div className="flex min-w-0 flex-col">
-                  <span className="truncate text-sm">{al.name}</span>
-                  {al.artists && al.artists.length > 0 && (
+                  <span className="truncate text-sm">{al.title}</span>
+                  {al.artists.length > 0 && (
                     <span className="truncate text-xs text-muted-foreground">
                       <ArtistLinks artists={al.artists} onGo={goArtist} />
                     </span>
@@ -843,16 +863,16 @@ export function CommandPalette({
           <Command.Group heading="Playlists">
             {playlists.map((p) => (
               <Command.Item
-                key={p.id}
-                value={`playlist-${p.id}`}
+                key={legacyId(p.refs)}
+                value={`playlist-${legacyId(p.refs)}`}
                 onSelect={() =>
-                  run(() => onNavigate({ kind: "playlist", id: p.id }))
+                  run(() => onNavigate({ kind: "playlist", id: legacyId(p.refs) }))
                 }
                 onContextMenu={(e) => openMenu(e, playlistMenu(p))}
                 className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
               >
-                <Thumb url={p.images?.[0]?.url} />
-                <span className="truncate text-sm">{p.name}</span>
+                <Thumb url={artUrl(p.artwork, "large")} />
+                <span className="truncate text-sm">{p.title}</span>
               </Command.Item>
             ))}
           </Command.Group>

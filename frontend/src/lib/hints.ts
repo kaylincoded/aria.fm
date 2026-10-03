@@ -1,4 +1,6 @@
+import type { Album as SdkAlbum, AlbumSummary, Artist as SdkArtist, ArtistCredit, Playlist as SdkPlaylist } from "@aria-fm/sdk";
 import type { Album, Artist, Playlist } from "../types/spotify";
+import { legacyAlbum, legacyArtist, legacyPlaylist } from "./legacy";
 
 // Hint cache — partial entity projections handed off from one page to
 // the next at nav time. Separate from entityCache (which holds *full*
@@ -32,17 +34,23 @@ function trim<T>(map: Map<string, T>, cap: number) {
 // artists at minimum) for the next AlbumPage mount. Callers should
 // invoke this synchronously *before* nav.navigate so the new page's
 // useState init can read it on the very first render.
-export function hintAlbum(album: Album): void {
+//
+// The cache holds legacy shapes, because the pages that read it are still
+// legacy (aria.fm-lf48.3.4); SDK entities are converted on the way in.
+export function hintAlbum(album: Album | SdkAlbum | AlbumSummary): void {
+  if ("$typeName" in album) album = legacyAlbum(album);
   albumHints.set(album.id, album);
   trim(albumHints, ALBUM_CAP);
 }
 
-export function hintArtist(artist: Artist): void {
+export function hintArtist(artist: Artist | SdkArtist | ArtistCredit): void {
+  if ("$typeName" in artist) artist = legacyArtist(artist);
   artistHints.set(artist.id, artist);
   trim(artistHints, ARTIST_CAP);
 }
 
-export function hintPlaylist(playlist: Playlist): void {
+export function hintPlaylist(playlist: Playlist | SdkPlaylist): void {
+  if ("$typeName" in playlist) playlist = legacyPlaylist(playlist);
   playlistHints.set(playlist.id, playlist);
   trim(playlistHints, PLAYLIST_CAP);
 }

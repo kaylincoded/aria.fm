@@ -1,3 +1,6 @@
+import { create, toJson } from "@bufbuild/protobuf";
+import { SearchResponseSchema } from "@aria-fm/sdk";
+import { sdkAlbum, sdkArtist, sdkPlaylist, sdkTrack } from "../../src/lib/legacy";
 import type { ApiHandlers } from "./backend";
 import { signedInDefaults } from "./backend";
 
@@ -184,12 +187,20 @@ export const catalogHandlers: ApiHandlers = {
   GetEQPresets: [{ name: "Flat", gains: new Array(10).fill(0) }],
   GetEQBands: new Array(10).fill(0),
 
-  Search: {
-    tracks: { items: tracks, limit: 20, offset: 0, total: tracks.length },
-    // The search-only album, so the Albums group is there whether or not the
-    // library caches have warmed.
-    albums: { items: [searchOnlyAlbum], limit: 20, offset: 0, total: 1 },
-    artists: { items: [artist], limit: 20, offset: 0, total: 1 },
-    playlists: { items: [playlist], limit: 20, offset: 0, total: 1 },
-  },
+  // The Providers SDK's SearchResponse, as protojson: exactly what the server
+  // sends since aria.fm-lf48.3.2. Built from the fixture entities through the
+  // same converters the app uses, so it can't drift from the schema. The
+  // search-only album keeps the Albums group there whether or not the library
+  // caches have warmed.
+  Search: toJson(
+    SearchResponseSchema,
+    create(SearchResponseSchema, {
+      items: [
+        ...tracks.map((t) => ({ item: { case: "track" as const, value: sdkTrack(t) } })),
+        { item: { case: "album" as const, value: sdkAlbum(searchOnlyAlbum) } },
+        { item: { case: "artist" as const, value: sdkArtist(artist) } },
+        { item: { case: "playlist" as const, value: sdkPlaylist(playlist, undefined) } },
+      ],
+    }),
+  ),
 };

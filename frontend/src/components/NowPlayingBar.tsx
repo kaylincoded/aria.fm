@@ -39,6 +39,7 @@ import { LikeButton } from "./LikeButton";
 import { useToast } from "./Toast";
 import type { Album, PlaybackState, RepeatState } from "../types/spotify";
 import { FadeImg } from "./FadeImg";
+import { sdkAlbum, sdkArtist, sdkTrack } from "../lib/legacy";
 
 // What the transport is allowed to do (aria.fm-ry1t):
 //   live     — a backend process holds this playback; everything works
@@ -463,7 +464,7 @@ export function NowPlayingBar({
                 }}
                 onContextMenu={(e) =>
                   ctxMenu.open(e, () =>
-                    buildAlbumMenu(shownTrack.album as Album, {
+                    buildAlbumMenu(sdkAlbum(shownTrack.album), {
                       navArtist: (id) => nav.navigate({ kind: "artist", id }),
                       navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                       toast: (msg, kind, icon) => toast.push(msg, kind, icon),
@@ -507,7 +508,7 @@ export function NowPlayingBar({
                 }}
                 onContextMenu={(e) =>
                   ctxMenu.open(e, () =>
-                    buildTrackMenu(shownTrack, {
+                    buildTrackMenu(sdkTrack(shownTrack), {
                       navArtist: (id) => {
                         const hit = shownTrack.artists.find((x) => x.id === id);
                         if (hit) hintArtist(hit);
@@ -539,7 +540,7 @@ export function NowPlayingBar({
                       }}
                       onContextMenu={(e) =>
                         ctxMenu.open(e, () =>
-                          buildArtistMenu(a, {
+                          buildArtistMenu(sdkArtist(a), {
                             navRadio: (seed) =>
                               nav.navigate({ kind: "station", seed }),
                             toast: (msg, kind, icon) => toast.push(msg, kind, icon),

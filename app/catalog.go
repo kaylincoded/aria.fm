@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"log"
 
+	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
+	sdk "aria.fm/sdk/schema/v1alpha1"
 )
 
 // Read-only catalog metadata — albums, artists, search — and the local
@@ -193,6 +195,16 @@ func (a *App) GetArtistAlbums(id, includeGroups string, limit, offset int) (*typ
 
 // Search queries Spotify's catalog. kinds is a subset of
 // {"track","album","artist","playlist"}; empty means all four.
-func (a *App) Search(query string, kinds []string, limit, offset int) (*types.SearchResults, error) {
-	return a.api.Search(a.ctx, query, kinds, limit, offset)
+func (a *App) Search(query string, kinds []string, limit, offset int) (*sdk.SearchResponse, error) {
+	r, err := a.api.Search(a.ctx, query, kinds, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	// Ownership needs the listener's id. Only the cached one: a search
+	// adds no request of its own, and the id is fetched at startup. Until
+	// it is known, owned playlists show the public menu.
+	a.mu.RLock()
+	uid := a.spotifyUserID
+	a.mu.RUnlock()
+	return webapi.SDKSearch(r, uid), nil
 }

@@ -15,6 +15,8 @@
     "test:shell": "playwright test --config=playwright.electron.config.ts"
   },
   "dependencies": {
+    "@aria-fm/sdk": "0.1.0-alpha.2",
+    "@bufbuild/protobuf": "^2.16.0",
     "@radix-ui/react-dialog": "^1.1.6",
     "cmdk": "^1.1.1",
     "lucide-react": "^1.17.0",

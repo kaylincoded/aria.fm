@@ -8,6 +8,8 @@ aria.fm/sdk v0.0.0-20261002230114-a9eec1acd933 h1:oZIql5ye3Td47O1zF7JxUwcppIAJvL
 aria.fm/sdk v0.0.0-20261002230114-a9eec1acd933/go.mod h1:NC0A5m3tlKtrn6H+Os4GZ0sPv6QX8bX5VkyWDz6uNk0=
 aria.fm/sdk v0.0.0-20261002231805-b11e9105a4f3 h1:Viknafjbkk2pzYaILn0eDzygvbbKKk6upr693+ggtJM=
 aria.fm/sdk v0.0.0-20261002231805-b11e9105a4f3/go.mod h1:NC0A5m3tlKtrn6H+Os4GZ0sPv6QX8bX5VkyWDz6uNk0=
+aria.fm/sdk v0.0.0-20261003022240-6cc6e4eeb783 h1:/rcN9hNMaKQHnhrYvKtctL5c2kCb/I/osRYxsHZ+GdM=
+aria.fm/sdk v0.0.0-20261003022240-6cc6e4eeb783/go.mod h1:NC0A5m3tlKtrn6H+Os4GZ0sPv6QX8bX5VkyWDz6uNk0=
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/CloudyKit/fastprinter v0.0.0-20200109182630-33d98a066a53 h1:sR+/8Yb4slttB4vD+b9btVEnWgL3Q00OBTzVT8B9C0c=

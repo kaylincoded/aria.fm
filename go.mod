@@ -5,7 +5,7 @@ go 1.26.3
 require (
 	aead.dev/minisign v0.3.0
 	aria.fm/provider/spotify v0.0.0-20261002232101-c7435717d9a6
-	aria.fm/sdk v0.0.0-20261002231805-b11e9105a4f3
+	aria.fm/sdk v0.0.0-20261003022240-6cc6e4eeb783
 	github.com/coder/websocket v1.8.15
 	github.com/ebitengine/oto/v3 v3.4.0
 	github.com/ebitengine/purego v0.10.1

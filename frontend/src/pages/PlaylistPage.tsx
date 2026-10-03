@@ -25,6 +25,7 @@ import { useToast } from "../components/Toast";
 import { formatError } from "../lib/format";
 import type { Playlist, PlaylistTrack, Track } from "../types/spotify";
 import { FadeImg } from "../components/FadeImg";
+import { sdkPlaylist, sdkTrack } from "../lib/legacy";
 
 interface Props {
   id: string;
@@ -217,8 +218,7 @@ export function PlaylistPage({
 
   const openPlaylistMenu = (e: React.MouseEvent) =>
     ctxMenu.open(e, () =>
-      buildPlaylistMenu(playlist, {
-        currentUserID: peekCurrentUserID(),
+      buildPlaylistMenu(sdkPlaylist(playlist, peekCurrentUserID()), {
         navRadio: (seed) => nav.navigate({ kind: "station", seed }),
         toast: (msg, kind, icon) => toast.push(msg, kind, icon),
         onEdit: playlistOps.editPlaylist,
@@ -289,7 +289,7 @@ export function PlaylistPage({
             // Playlists may legitimately contain the same track twice, so
             // the position index stays in the key for uniqueness.
             key={`${it.track.uri}-${i}`}
-            track={it.track}
+            track={sdkTrack(it.track)}
             isCurrent={currentTrackUri === it.track.uri}
             isPlaying={
               currentTrackUri === it.track.uri && !!isCurrentTrackPlaying

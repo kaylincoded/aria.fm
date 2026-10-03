@@ -16,7 +16,6 @@ import type {
   SavedTrack,
   SavedTracksPage,
   SearchKind,
-  SearchResults,
   StationView,
   Track,
 } from "../types/spotify";
@@ -31,6 +30,8 @@ import type {
   WhatsNewNotes,
   NormalisationMode,
 } from "../types/ui";
+import { fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { SearchResponseSchema, type SearchResponse } from "@aria-fm/sdk";
 
 // Typed wrappers around rpc() for every aria.fm/app.App method.
 // Mirrors wbit's pattern: this module is the ONLY place that calls
@@ -401,13 +402,17 @@ export async function GetArtistAlbums(
   ]);
 }
 
+// Search returns the Providers SDK's SearchResponse, sent as protojson and
+// parsed with the generated schema (aria.fm-lf48.3.2). Unknown fields are
+// ignored, so a newer server never breaks an older frontend.
 export async function Search(
   query: string,
   kinds: SearchKind[],
   limit: number,
   offset: number,
-): Promise<SearchResults> {
-  return rpc<SearchResults>("Search", [query, kinds, limit, offset]);
+): Promise<SearchResponse> {
+  const json = await rpc<JsonValue>("Search", [query, kinds, limit, offset]);
+  return fromJson(SearchResponseSchema, json, { ignoreUnknownFields: true });
 }
 
 export async function GetQueue(): Promise<Queue | null> {
