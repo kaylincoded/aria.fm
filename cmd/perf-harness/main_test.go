@@ -93,34 +93,81 @@ var (
 	noisyByChance = []float64{1400, 1600, 1900, 1900, 1900, 2000, 2300}
 )
 
+// full builds a run where every gated metric and its budget source exist,
+// all at the given samples, then applies overrides.
+func full(local, total []float64, over map[string][]float64) Run {
+	m := map[string]Stat{}
+	for _, g := range gated {
+		if g.metric == g.budgetOf {
+			m[g.metric] = stat(total...)
+			continue
+		}
+		m[g.metric] = stat(local...)
+		m[g.budgetOf] = stat(total...)
+	}
+	for k, v := range over {
+		m[k] = stat(v...)
+	}
+	return run(m)
+}
+
+var (
+	local12  = []float64{11.0, 11.2, 11.3, 11.4, 11.5, 11.6, 11.8} // aria.fm's own ms
+	total600 = []float64{560, 580, 590, 600, 610, 630, 650}        // end-to-end ms
+)
+
 // The verdicts the gate can reach, seven samples per side as --base takes.
 func TestCompare(t *testing.T) {
 	cases := []struct {
-		name      string
-		cur, base []float64
-		want      int
+		name string
+		over map[string][]float64
+		want int
 	}{
-		{"unchanged", tight, tight, statusOK},
-		{"faster", shift(tight, -300), tight, statusOK},
-		{"200ms on a tight metric", shift(tight, 200), tight, statusRegression},
-		{"just inside 10%", shift(tight, 110), tight, statusOK},
-		{"noisy, past 10% by chance", noisyByChance, noisy, statusInconclusive},
-		{"noisy, everything 600ms slower", shift(noisy, 600), noisy, statusRegression},
+		{"unchanged", nil, statusOK},
+		// The case that started this (aria.fm-lf48.17): the service got
+		// slower, aria.fm didn't. End-to-end is a diagnostic now.
+		{"upstream 15% slower, local flat", map[string][]float64{"search.warm": shift(total600, 90)}, statusOK},
+		// 200ms of aria.fm's own time is far past 10% of a 600ms call.
+		{"200ms injected into aria.fm's time", map[string][]float64{"search.warm.local": shift(local12, 200)}, statusRegression},
+		// A few ms of local growth is well inside 10% of the end-to-end.
+		{"local +5ms, inside the budget", map[string][]float64{"search.warm.local": shift(local12, 5)}, statusOK},
+		{"first audio 200ms slower", map[string][]float64{"first_audio.warm": shift(total600, 200)}, statusRegression},
+		{"noisy first audio, past 10% by chance", map[string][]float64{"first_audio.cold": noisyByChance}, statusInconclusive},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := compare(t, run(map[string]Stat{"m.cold": stat(c.base...)}), run(map[string]Stat{"m.cold": stat(c.cur...)}))
-			if got != c.want {
+			base := full(local12, total600, map[string][]float64{"first_audio.cold": noisy})
+			over := map[string][]float64{"first_audio.cold": noisy}
+			for k, v := range c.over {
+				over[k] = v
+			}
+			if got := compare(t, base, full(local12, total600, over)); got != c.want {
 				t.Errorf("status = %d, want %d", got, c.want)
 			}
 		})
 	}
 }
 
+// Holm's correction: one metric at p = 0.03 alone would pass an uncorrected
+// 0.05 test, but across five gated metrics its threshold is 0.01.
+func TestCompareCorrectsForFiveMetrics(t *testing.T) {
+	// Seven vs seven, overlapping enough that p lands near 0.03.
+	slightly := []float64{11.3, 11.6, 211.4, 211.5, 211.6, 211.7, 211.9}
+	base := full(local12, total600, nil)
+	cur := full(local12, total600, map[string][]float64{"search.warm.local": slightly})
+	p := slowerP(slightly, local12)
+	if p < 0.01 || p >= 0.05 {
+		t.Fatalf("fixture p = %.4f, want between 0.01 and 0.05", p)
+	}
+	if got := compare(t, base, cur); got != statusInconclusive {
+		t.Errorf("status = %d, want inconclusive: p %.3f is significant alone but not across five", got, p)
+	}
+}
+
 // A regression outranks an inconclusive result in the exit status.
 func TestCompareRegressionOutranksInconclusive(t *testing.T) {
-	base := run(map[string]Stat{"a.cold": stat(noisy...), "b.cold": stat(tight...)})
-	cur := run(map[string]Stat{"a.cold": stat(noisyByChance...), "b.cold": stat(shift(tight, 200)...)})
+	base := full(local12, total600, map[string][]float64{"first_audio.cold": noisy})
+	cur := full(local12, total600, map[string][]float64{"first_audio.cold": noisyByChance, "search.cold.local": shift(local12, 200)})
 	if got := compare(t, base, cur); got != statusRegression {
 		t.Errorf("status = %d, want %d", got, statusRegression)
 	}
@@ -128,35 +175,38 @@ func TestCompareRegressionOutranksInconclusive(t *testing.T) {
 
 // A run file without samples falls back to the median rule.
 func TestCompareWithoutSamples(t *testing.T) {
-	base := run(map[string]Stat{"m.cold": {Median: 1000}})
-	if got := compare(t, base, run(map[string]Stat{"m.cold": {Median: 1200}})); got != statusRegression {
+	mk := func(v float64) Run {
+		m := map[string]Stat{}
+		for _, g := range gated {
+			m[g.metric] = Stat{Median: 100}
+			m[g.budgetOf] = Stat{Median: 1000}
+		}
+		m["search.warm.local"] = Stat{Median: v}
+		return run(m)
+	}
+	if got := compare(t, mk(100), mk(300)); got != statusRegression {
 		t.Errorf("status = %d, want %d", got, statusRegression)
 	}
-	if got := compare(t, base, run(map[string]Stat{"m.cold": {Median: 1050}})); got != statusOK {
+	if got := compare(t, mk(100), mk(150)); got != statusOK {
 		t.Errorf("status = %d, want %d", got, statusOK)
 	}
 }
 
-// A baseline's jitter widens the budget when it is wider than 10%.
-func TestCompareJitterWidensTheBudget(t *testing.T) {
-	b := stat(1000, 1000, 1000, 1000, 1000, 1000, 1000)
-	b.Jitter = 300
-	if got := compare(t, run(map[string]Stat{"m.cold": b}), run(map[string]Stat{"m.cold": stat(shift(b.Values, 250)...)})); got != statusOK {
-		t.Errorf("a slowdown inside the jitter failed: status %d", got)
+// Diagnostic rows never gate, however much slower.
+func TestCompareGatesOnlyGatedMetrics(t *testing.T) {
+	base := full(local12, total600, map[string][]float64{"library.warm": total600})
+	cur := full(local12, total600, map[string][]float64{"library.warm": shift(total600, 900)})
+	if got := compare(t, base, cur); got != statusOK {
+		t.Errorf("a slower diagnostic failed the gate: status %d", got)
 	}
 }
 
-// Per-call rows are diagnostics: a slow call alone doesn't fail the gate,
-// a slow headline metric does.
-func TestCompareGatesOnlyHeadlineMetrics(t *testing.T) {
-	base := run(map[string]Stat{"library.warm": stat(tight...), "library.warm.GetThing": stat(tight...)})
-	slowCall := run(map[string]Stat{"library.warm": stat(tight...), "library.warm.GetThing": stat(shift(tight, 500)...)})
-	if got := compare(t, base, slowCall); got != statusOK {
-		t.Errorf("a slower per-call row failed the gate: status %d", got)
-	}
-	slowTotal := run(map[string]Stat{"library.warm": stat(shift(tight, 500)...), "library.warm.GetThing": stat(tight...)})
-	if got := compare(t, base, slowTotal); got != statusRegression {
-		t.Errorf("a slower headline metric passed the gate: status %d", got)
+// A build without the timing lines can't be judged on aria.fm's own time.
+func TestCompareNeedsTheTimingMetrics(t *testing.T) {
+	base := full(local12, total600, nil)
+	delete(base.Metrics, "search.cold.local")
+	if got := compare(t, base, full(local12, total600, nil)); got != statusRegression {
+		t.Errorf("status = %d, want a refusal when the baseline lacks a gated metric", got)
 	}
 }
 
@@ -170,10 +220,10 @@ func TestCompareRefusesDifferentInputs(t *testing.T) {
 }
 
 func TestCompareFlagsAMissingMetric(t *testing.T) {
-	base := run(map[string]Stat{"m.cold": {Median: 1}, "gone.cold": {Median: 1}})
-	cur := run(map[string]Stat{"m.cold": {Median: 1}})
-	if got := compare(t, base, cur); got != statusRegression {
-		t.Fatalf("a metric missing from the run must count as a regression (status %d)", got)
+	cur := full(local12, total600, nil)
+	delete(cur.Metrics, "library.local")
+	if got := compare(t, full(local12, total600, nil), cur); got != statusRegression {
+		t.Fatalf("a gated metric missing from the run must count as a regression (status %d)", got)
 	}
 }
 

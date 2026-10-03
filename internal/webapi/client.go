@@ -6,6 +6,7 @@
 package webapi
 
 import (
+	"aria.fm/internal/upstream"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -102,7 +103,9 @@ type Client struct {
 func New(tokens TokenSource) *Client {
 	return &Client{
 		tokens: tokens,
-		http:   &http.Client{Timeout: 15 * time.Second},
+		// Tracked, so the perf gate can separate aria.fm's own time from
+		// the service's (aria.fm-lf48.17).
+		http: &http.Client{Transport: upstream.Transport(nil), Timeout: 15 * time.Second},
 	}
 }
 
