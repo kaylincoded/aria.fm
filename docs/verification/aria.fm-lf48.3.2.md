@@ -98,7 +98,21 @@ Search's own time rose by under a millisecond, a real and expected cost of
 the mapping and the protojson encoding. Against the listener's ~600 ms wait,
 the gate correctly calls it ok.
 
-**(6) Human verification.** Pending.
+**(6) Human verification: passed.** The user tested the epic build on their
+real account on 2026-10-02.
+
+- **Search, palette and content pages work:** the Search page and command
+  palette, and the album, artist and playlist pages.
+- **Playback works through the bridge's URIs:**
+  - a Library song (`uris=10` with an offset);
+  - album rows (context plus offset, twice);
+  - seek and pause.
+- **One earlier failure was not M2b.** The first attempt failed after the
+  session had sat idle about four minutes. librespot logged `Connection to
+  server closed.` with no event to the app, so the next Play ran on a dead
+  connection. Play itself went out correctly (`PUT /v1/me/player/play →
+  204` with the right context and offset). M2b touches nothing in the
+  session. Filed as aria.fm-0wfs.
 
 ## Failing first, by assertion
 
@@ -113,7 +127,6 @@ the gate correctly calls it ok.
 
 ## What this does not prove
 
-- **The running app on a real account.** That is gate 6.
 - **Ownership needs the cached user id.** It is fetched at session start.
   A search before that shows the public menu on your own playlists.
 - **Pages other than Search are still legacy underneath.** They pass
