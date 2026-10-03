@@ -15,8 +15,10 @@ import { buildArtistMenu } from "../lib/menus/artist";
 import { buildPlaylistMenu } from "../lib/menus/playlist";
 import { useNav } from "../lib/nav";
 import { usePlaylistOps } from "../lib/playlistOps";
-import { ensureCurrentUserID, peekCurrentUserID } from "../lib/userContext";
-import type { SearchKind, SearchResults } from "../types/spotify";
+import { refKey } from "../lib/entity";
+import { legacyId, legacyUri } from "../lib/legacy";
+import { groupResults, type GroupedResults } from "../lib/searchResults";
+import type { SearchKind } from "../types/spotify";
 
 interface Props {
   // True when Search is the visible base view. The page stays mounted while
@@ -59,7 +61,7 @@ export function SearchPage({
   // Drives the clear ×: visible while the field is focused or has text.
   const [focused, setFocused] = useState(false);
   const [activeKind, setActiveKind] = useState<SearchKind>("track");
-  const [results, setResults] = useState<SearchResults | null>(null);
+  const [results, setResults] = useState<GroupedResults | null>(null);
   const [loading, setLoading] = useState(false);
   const reqIdRef = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -98,7 +100,7 @@ export function SearchPage({
           PAGE_SIZE,
           0,
         );
-        if (id === reqIdRef.current) setResults(r);
+        if (id === reqIdRef.current) setResults(groupResults(r));
       } catch (e) {
         if (id === reqIdRef.current) {
           toast.push(formatError(e));
@@ -215,7 +217,7 @@ function SearchTab({
 }: {
   kind: SearchKind;
   query: string;
-  results: SearchResults;
+  results: GroupedResults;
   currentTrackUri?: string;
   isCurrentTrackPlaying?: boolean;
   pendingPlayUri?: string | null;
@@ -233,39 +235,43 @@ function SearchTab({
   };
 
   if (kind === "track") {
-    const tracks = results.tracks?.items ?? [];
+    const tracks = results.tracks;
     if (tracks.length === 0) return <NoResults kind="tracks" query={query} />;
     return (
       <div className="flex flex-col gap-0.5">
-        {tracks.map((t) => (
-          <TrackRow
-            key={t.id || t.uri}
-            track={t}
-            isCurrent={currentTrackUri === t.uri}
-            isPlaying={currentTrackUri === t.uri && !!isCurrentTrackPlaying}
-            isPending={pendingPlayUri === t.uri}
-            onTogglePlayback={onTogglePlayback}
-            onPlay={onPlayTrack}
-            onAddToQueue={onAddToQueue}
-            lazyOffscreen
-          />
-        ))}
+        {tracks.map((t) => {
+          // Playback state is still URI-keyed until lf48.3.5.
+          const uri = legacyUri(t.refs);
+          return (
+            <TrackRow
+              key={refKey(t.refs)}
+              track={t}
+              isCurrent={currentTrackUri === uri}
+              isPlaying={currentTrackUri === uri && !!isCurrentTrackPlaying}
+              isPending={pendingPlayUri === uri}
+              onTogglePlayback={onTogglePlayback}
+              onPlay={onPlayTrack}
+              onAddToQueue={onAddToQueue}
+              lazyOffscreen
+            />
+          );
+        })}
       </div>
     );
   }
 
   if (kind === "album") {
-    const items = results.albums?.items ?? [];
+    const items = results.albums;
     if (items.length === 0) return <NoResults kind="albums" query={query} />;
     return (
       <Grid>
         {items.map((a) => (
           <AlbumCard
-            key={a.id}
+            key={refKey(a.refs)}
             album={a}
             onClick={() => {
               hintAlbum(a);
-              nav.navigate({ kind: "album", id: a.id });
+              nav.navigate({ kind: "album", id: legacyId(a.refs) });
             }}
             onContextMenu={(e) =>
               ctxMenu.open(e, () =>
@@ -283,17 +289,17 @@ function SearchTab({
   }
 
   if (kind === "artist") {
-    const items = results.artists?.items ?? [];
+    const items = results.artists;
     if (items.length === 0) return <NoResults kind="artists" query={query} />;
     return (
       <Grid>
         {items.map((a) => (
           <ArtistCard
-            key={a.id}
+            key={refKey(a.refs)}
             artist={a}
             onClick={() => {
               hintArtist(a);
-              nav.navigate({ kind: "artist", id: a.id });
+              nav.navigate({ kind: "artist", id: legacyId(a.refs) });
             }}
             onContextMenu={(e) =>
               ctxMenu.open(e, () =>
@@ -309,23 +315,22 @@ function SearchTab({
     );
   }
 
-  const items = results.playlists?.items ?? [];
+  const items = results.playlists;
   if (items.length === 0) return <NoResults kind="playlists" query={query} />;
   return (
     <Grid>
       {items.map((p) => (
         <PlaylistCard
-          key={p.id}
+          key={refKey(p.refs)}
           playlist={p}
           onClick={() => {
             hintPlaylist(p);
-            nav.navigate({ kind: "playlist", id: p.id });
+            nav.navigate({ kind: "playlist", id: legacyId(p.refs) });
           }}
           onContextMenu={(e) => {
-            ensureCurrentUserID();
+            // Ownership arrives with the result (ownedByListener).
             ctxMenu.open(e, () =>
               buildPlaylistMenu(p, {
-                currentUserID: peekCurrentUserID(),
                 navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                 toast: pushToast,
                 onEdit: playlistOps.editPlaylist,

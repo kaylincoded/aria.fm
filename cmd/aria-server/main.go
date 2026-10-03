@@ -19,7 +19,6 @@
 package main
 
 import (
-	"aria.fm/internal/upstream"
 	"context"
 	"encoding/json"
 	"errors"
@@ -44,12 +43,15 @@ import (
 	"aria.fm/internal/localorigin"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/shellauth"
+	"aria.fm/internal/upstream"
 	"aria.fm/internal/webapi"
 	"aria.fm/internal/webui"
 	"aria.fm/internal/wshub"
 
 	"github.com/kataras/iris/v12"
 	icache "github.com/kataras/iris/v12/cache"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 // defaultAddr is the loopback bind address. The Electron shell will load
@@ -551,6 +553,23 @@ func makeHandler(method reflect.Value) iris.Handler {
 		// Shapes: (), (error) -> {}; (T), (T, error) -> JSON of T.
 		if dataOuts == 0 {
 			_ = ctx.JSON(iris.Map{})
+			return
+		}
+		// Providers SDK messages go out as protojson, which the frontend's
+		// generated types parse (aria.fm-lf48.3.2); everything else as
+		// plain JSON.
+		if m, ok := out[0].Interface().(proto.Message); ok {
+			if !m.ProtoReflect().IsValid() {
+				_ = ctx.JSON(nil)
+				return
+			}
+			b, err := protojson.Marshal(m)
+			if err != nil {
+				ctx.StopWithJSON(iris.StatusInternalServerError, errorEnvelope(err))
+				return
+			}
+			ctx.ContentType("application/json")
+			_, _ = ctx.Write(b)
 			return
 		}
 		_ = ctx.JSON(out[0].Interface())

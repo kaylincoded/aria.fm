@@ -1,7 +1,6 @@
 package main
 
 import (
-	"aria.fm/internal/imgproxy"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -10,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/kataras/iris/v12"
+
+	"aria.fm/internal/imgproxy"
 )
 
 // The policy is shipped report-only at full strictness on purpose: the stage

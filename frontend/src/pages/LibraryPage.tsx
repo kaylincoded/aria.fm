@@ -39,6 +39,7 @@ import { Virtuoso } from "react-virtuoso";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
 import type { SavedTrack } from "../types/spotify";
+import { sdkTrack } from "../lib/legacy";
 
 type LibraryTab = "songs" | "albums" | "artists" | "playlists";
 
@@ -588,7 +589,7 @@ export function LibraryPage({
                 itemContent={(_, it) => (
                   <div className="pb-0.5">
                     <TrackRow
-                      track={it.track}
+                      track={sdkTrack(it.track)}
                       isCurrent={currentTrackUri === it.track.uri}
                       isPlaying={
                         currentTrackUri === it.track.uri &&
@@ -648,7 +649,7 @@ export function LibraryPage({
               itemContent={(_, it) => (
                 <div className="pb-0.5">
                   <TrackRow
-                    track={it.track}
+                    track={sdkTrack(it.track)}
                     isCurrent={currentTrackUri === it.track.uri}
                     isPlaying={
                       currentTrackUri === it.track.uri &&

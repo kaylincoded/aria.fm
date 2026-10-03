@@ -7,6 +7,7 @@ import type { PlaybackState, Queue } from "../types/spotify";
 import { EmptyState } from "./EmptyState";
 import { TrackRow } from "./TrackRow";
 import { useToast } from "./Toast";
+import { sdkTrack } from "../lib/legacy";
 
 interface Props {
   open: boolean;
@@ -97,7 +98,7 @@ export function QueuePanel({
                     and a row that claims to be current while the bar plays
                     something else is worse than a plain row. */}
                 <TrackRow
-                  track={queue.currently_playing}
+                  track={sdkTrack(queue.currently_playing)}
                   dense
                   isCurrent={playback?.item?.uri === queue.currently_playing.uri}
                   isPlaying={
@@ -120,7 +121,7 @@ export function QueuePanel({
                 <ul className="space-y-0.5">
                   {queue.queue.map((t, i) => (
                     <li key={`${t.uri}-${i}`}>
-                      <TrackRow track={t} dense onPlay={playFrom} />
+                      <TrackRow track={sdkTrack(t)} dense onPlay={playFrom} />
                     </li>
                   ))}
                 </ul>

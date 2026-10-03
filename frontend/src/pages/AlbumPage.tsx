@@ -25,6 +25,7 @@ import { formatError } from "../lib/format";
 import { scrollRowToCenter } from "../lib/scroll";
 import type { Album, Track } from "../types/spotify";
 import { FadeImg } from "../components/FadeImg";
+import { sdkAlbum, sdkTrack } from "../lib/legacy";
 
 interface Props {
   id: string;
@@ -235,7 +236,7 @@ export function AlbumPage({
 
   const openAlbumMenu = (e: React.MouseEvent) =>
     ctxMenu.open(e, () =>
-      buildAlbumMenu(album, {
+      buildAlbumMenu(sdkAlbum(album), {
         navArtist: (id) => {
           const hit = album.artists?.find((a) => a.id === id);
           if (hit) hintArtist(hit);
@@ -329,7 +330,7 @@ export function AlbumPage({
               >
                 <TrackRow
                   wrapTitle
-                  track={t}
+                  track={sdkTrack(t)}
                   trackNumber={t.track_number || i + 1}
                   hideArtists={isSingleArtistAlbum(album, t)}
                   hideAlbum

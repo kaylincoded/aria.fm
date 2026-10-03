@@ -32,6 +32,7 @@ import { useRegisterHeroBackdrop } from "../components/HeroBackdrop";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
 import type { Album, Artist, Track } from "../types/spotify";
+import { sdkAlbum, sdkArtist, sdkTrack } from "../lib/legacy";
 
 interface Props {
   id: string;
@@ -244,7 +245,7 @@ export function ArtistPage({
   };
   const openAlbumMenu = (e: React.MouseEvent, a: Album) =>
     ctxMenu.open(e, () =>
-      buildAlbumMenu(a, {
+      buildAlbumMenu(sdkAlbum(a), {
         navArtist: (artistId) => nav.navigate({ kind: "artist", id: artistId }),
         navRadio: (seed) => nav.navigate({ kind: "station", seed }),
         toast: (msg, kind, icon) => toast.push(msg, kind, icon),
@@ -262,7 +263,7 @@ export function ArtistPage({
         onContextMenu={(e) => {
           if (!artist) return;
           ctxMenu.open(e, () =>
-            buildArtistMenu(artist, {
+            buildArtistMenu(sdkArtist(artist), {
               navRadio: (seed) => nav.navigate({ kind: "station", seed }),
               toast: (msg, kind, icon) => toast.push(msg, kind, icon),
             }),
@@ -337,7 +338,7 @@ export function ArtistPage({
                     <TrackRow
                       wrapTitle
                       key={t.uri}
-                      track={t}
+                      track={sdkTrack(t)}
                       trackNumber={i + 1}
                       hideArtists
                       isCurrent={currentTrackUri === t.uri}
@@ -421,7 +422,7 @@ export function ArtistPage({
             }}
             onMenu={(e, a) =>
               ctxMenu.open(e, () =>
-                buildArtistMenu(a, {
+                buildArtistMenu(sdkArtist(a), {
                   navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                   toast: (msg, kind, icon) => toast.push(msg, kind, icon),
                 }),

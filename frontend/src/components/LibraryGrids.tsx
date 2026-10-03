@@ -27,6 +27,7 @@ import { AlbumCard, ArtistCard, Grid, PlaylistCard } from "./EntityCards";
 import { EmptyState } from "./EmptyState";
 import { SkeletonGrid } from "./Skeleton";
 import { useToast } from "./Toast";
+import { sdkAlbum, sdkArtist, sdkPlaylist } from "../lib/legacy";
 
 // The Library Albums / Artists / Playlists tabs. All three read from the
 // userContext caches (one whole-library fetch per kind, one notify on
@@ -88,7 +89,7 @@ export const LibraryAlbums = memo(function LibraryAlbums({
       {items.map((a) => (
         <AlbumCard
           key={a.id}
-          album={a}
+          album={sdkAlbum(a)}
           highlight={filter}
           onClick={() => {
             hintAlbum(a);
@@ -96,7 +97,7 @@ export const LibraryAlbums = memo(function LibraryAlbums({
           }}
           onContextMenu={(e) =>
             ctxMenu.open(e, () =>
-              buildAlbumMenu(a, {
+              buildAlbumMenu(sdkAlbum(a), {
                 navArtist: (id) => nav.navigate({ kind: "artist", id }),
                 navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                 toast: (m, k) => toast.push(m, k),
@@ -147,7 +148,7 @@ export const LibraryArtists = memo(function LibraryArtists({
       {items.map((a) => (
         <ArtistCard
           key={a.id}
-          artist={a}
+          artist={sdkArtist(a)}
           highlight={filter}
           onClick={() => {
             hintArtist(a);
@@ -155,7 +156,7 @@ export const LibraryArtists = memo(function LibraryArtists({
           }}
           onContextMenu={(e) =>
             ctxMenu.open(e, () =>
-              buildArtistMenu(a, {
+              buildArtistMenu(sdkArtist(a), {
                 navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                 toast: (m, k) => toast.push(m, k),
               }),
@@ -207,7 +208,7 @@ export const LibraryPlaylists = memo(function LibraryPlaylists({
       {items.map((p) => (
         <PlaylistCard
           key={p.id}
-          playlist={p}
+          playlist={sdkPlaylist(p, peekCurrentUserID())}
           highlight={filter}
           onClick={() => {
             hintPlaylist(p);
@@ -215,8 +216,7 @@ export const LibraryPlaylists = memo(function LibraryPlaylists({
           }}
           onContextMenu={(e) =>
             ctxMenu.open(e, () =>
-              buildPlaylistMenu(p, {
-                currentUserID: peekCurrentUserID(),
+              buildPlaylistMenu(sdkPlaylist(p, peekCurrentUserID()), {
                 navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                 toast: (m, k) => toast.push(m, k),
                 onEdit: playlistOps.editPlaylist,

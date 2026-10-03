@@ -1,9 +1,9 @@
-import { releaseYear } from "../lib/releaseDate";
 import { Disc3 } from "lucide-react";
+import type { Album, Artist, Playlist } from "@aria-fm/sdk";
+import { artistNames, artUrl, releaseYearOf } from "../lib/entity";
 import { useTrackArt } from "../lib/imageCache";
 import { FadeImg } from "./FadeImg";
 import { Emph } from "../lib/libraryFilter";
-import type { Album, Artist, Playlist } from "../types/spotify";
 
 // Shared grid + entity cards used by both Search results and the
 // Library tabs. Each card takes onClick (navigate) and an optional
@@ -30,8 +30,8 @@ export function AlbumCard({
   // (aria.fm-m9v.7.7 D4).
   highlight?: string;
 }) {
-  const cover = useTrackArt(album.images?.[0]?.url);
-  const year = releaseYear(album.release_date);
+  const cover = useTrackArt(artUrl(album.artwork, "large"));
+  const year = releaseYearOf(album.releaseDate);
   // Hover matches the artist page's album grid (aria.fm-x8xt). The same
   // object was hovering two different ways depending on which page it was
   // on: here the cover zoomed, there a panel lifted behind the whole tile.
@@ -50,7 +50,7 @@ export function AlbumCard({
         {cover ? (
           <FadeImg
             src={cover}
-            alt={album.name}
+            alt={album.title}
             className="w-full h-full object-cover"
           />
         ) : (
@@ -62,11 +62,11 @@ export function AlbumCard({
         )}
       </div>
       <div className="truncate text-sm mt-2 text-foreground">
-        <Emph text={album.name} q={highlight} />
+        <Emph text={album.title} q={highlight} />
       </div>
       <div className="truncate text-xs text-muted-foreground/80">
         <Emph
-          text={album.artists?.map((a) => a.name).join(", ") || "—"}
+          text={artistNames(album.artists) || "—"}
           q={highlight}
           muted
         />
@@ -87,7 +87,7 @@ export function ArtistCard({
   onContextMenu?: (e: React.MouseEvent) => void;
   highlight?: string;
 }) {
-  const cover = useTrackArt(artist.images?.[0]?.url);
+  const cover = useTrackArt(artUrl(artist.artwork, "large"));
   return (
     <button
       onClick={onClick}
@@ -125,7 +125,7 @@ export function PlaylistCard({
   onContextMenu?: (e: React.MouseEvent) => void;
   highlight?: string;
 }) {
-  const cover = useTrackArt(playlist.images?.[0]?.url);
+  const cover = useTrackArt(artUrl(playlist.artwork, "large"));
   return (
     <button
       onClick={onClick}
@@ -137,16 +137,16 @@ export function PlaylistCard({
         {cover && (
           <FadeImg
             src={cover}
-            alt={playlist.name}
+            alt={playlist.title}
             className="w-full h-full object-cover group-hover:scale-105 transition"
           />
         )}
       </div>
       <div className="truncate text-sm mt-2 text-foreground">
-        <Emph text={playlist.name} q={highlight} />
+        <Emph text={playlist.title} q={highlight} />
       </div>
       <div className="truncate text-xs text-muted-foreground/80">
-        by {playlist.owner.display_name || playlist.owner.id}
+        by {playlist.owner?.displayName || "—"}
       </div>
     </button>
   );

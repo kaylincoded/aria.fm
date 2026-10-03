@@ -15,7 +15,9 @@ import { useTrackArt } from "../lib/imageCache";
 import { Emph } from "../lib/libraryFilter";
 import { buildTrackMenu } from "../lib/menus/track";
 import { useNav } from "../lib/nav";
-import type { Album, Artist, Track } from "../types/spotify";
+import type { ArtistCredit, Track } from "@aria-fm/sdk";
+import { artUrl, refKey } from "../lib/entity";
+import { legacyId, legacyUri } from "../lib/legacy";
 import { FadeImg } from "./FadeImg";
 
 interface Props {
@@ -125,9 +127,11 @@ function TrackRowImpl({
   const ctxMenu = useContextMenu();
   const toast = useToast();
   const rowRef = useRef<HTMLDivElement>(null);
-  const images = track.album.images;
-  const coverURL = images?.[images.length - 1]?.url;
-  const cover = useTrackArt(coverURL);
+  const cover = useTrackArt(artUrl(track.album?.artwork ?? track.artwork, "small"));
+  // The ids and URI the legacy routes, caches and play still take
+  // (lib/legacy.ts, until lf48.3.5).
+  const uri = legacyUri(track.refs);
+  const albumId = legacyId(track.album?.refs);
   // Per-row scroll prefetch REMOVED (aria.fm-75t). The in-view observer
   // fired warm() for every row crossing the viewport, which on a fast
   // library scroll became a storm of hundreds of network calls competing
@@ -153,20 +157,20 @@ function TrackRowImpl({
       onTogglePlayback();
       return;
     }
-    onPlay?.(track.uri);
+    onPlay?.(uri);
   };
   const handleAddToQueue = (e: React.MouseEvent) => {
     e.stopPropagation();
-    onAddToQueue?.(track.uri);
+    onAddToQueue?.(uri);
   };
   // stopPropagation keeps the row's onClick (play) from firing when the
   // user is targeting an inline link instead of the row body. hintX
   // stashes the partial projection so the detail page's first paint
   // shows real name/cover instead of skeleton.
-  const goArtist = (a: Artist) => (e: React.MouseEvent) => {
+  const goArtist = (a: ArtistCredit) => (e: React.MouseEvent) => {
     e.stopPropagation();
     hintArtist(a);
-    nav.navigate({ kind: "artist", id: a.id });
+    nav.navigate({ kind: "artist", id: legacyId(a.refs) });
   };
   // The title links exactly where the album column is shown — the same
   // `!dense && !hideAlbum` the column itself uses, so a row is never
@@ -177,7 +181,7 @@ function TrackRowImpl({
   // panel (dense) exists to play from a position, and e2e/queue.spec.ts
   // clicks a track NAME to do it — turning that into navigation would break
   // both the test and the panel's whole job.
-  const titleLinksToAlbum = !dense && !hideAlbum && !!track.album?.id;
+  const titleLinksToAlbum = !dense && !hideAlbum && !!albumId;
   // The title navigates to a TRACK, not to an album, so it leaves the
   // one-shot focus hint AlbumPage consumes to scroll that row into view —
   // the same hand-off CommandPalette's track rows use (aria.fm-rp5q).
@@ -189,14 +193,14 @@ function TrackRowImpl({
   // asked.
   const goTrack = (e: React.MouseEvent) => {
     e.stopPropagation();
-    hintAlbum(track.album as Album);
-    hintFocusTrack(track.album.id, track.uri);
-    nav.navigate({ kind: "album", id: track.album.id });
+    if (track.album) hintAlbum(track.album);
+    hintFocusTrack(albumId, uri);
+    nav.navigate({ kind: "album", id: albumId });
   };
   const goAlbum = (e: React.MouseEvent) => {
     e.stopPropagation();
-    hintAlbum(track.album as Album);
-    nav.navigate({ kind: "album", id: track.album.id });
+    if (track.album) hintAlbum(track.album);
+    nav.navigate({ kind: "album", id: albumId });
   };
   const handleContextMenu = (e: React.MouseEvent) => {
     // Pass a factory (not a static array) so the menu re-renders with
@@ -210,12 +214,12 @@ function TrackRowImpl({
           // Warm the artist's projection before the page mounts so its
           // first paint already has a name + hero — same trick the
           // inline artist link uses.
-          const hit = track.artists.find((x) => x.id === id);
+          const hit = track.artists.find((x) => legacyId(x.refs) === id);
           if (hit) hintArtist(hit);
           nav.navigate({ kind: "artist", id });
         },
         navAlbum: (id) => {
-          hintAlbum(track.album as Album);
+          if (track.album) hintAlbum(track.album);
           nav.navigate({ kind: "album", id });
         },
         navRadio: (seed) => nav.navigate({ kind: "station", seed }),
@@ -330,10 +334,10 @@ function TrackRowImpl({
         {titleLinksToAlbum ? (
           <button
             onClick={goTrack}
-            onMouseEnter={() => warmAlbum(track.album.id)}
+            onMouseEnter={() => warmAlbum(albumId)}
             // A hover tooltip is not an answer on touch, but it costs nothing
             // and helps the pointer case where the name is still clipped.
-            title={track.name}
+            title={track.title}
             // NOT `block`: that made the link fill the whole title column and
             // swallow row clicks meant for play. Sized to its text, like the
             // album column's link, so the empty space beside a short title
@@ -342,16 +346,16 @@ function TrackRowImpl({
               wrapTitle ? "line-clamp-2 break-words" : "truncate"
             }`}
           >
-            <Emph text={track.name} q={highlight} />
+            <Emph text={track.title} q={highlight} />
           </button>
         ) : (
           <div
             className={`text-sm ${titleColor} ${
               wrapTitle ? "line-clamp-2 break-words" : "truncate"
             }`}
-            title={track.name}
+            title={track.title}
           >
-            <Emph text={track.name} q={highlight} />
+            <Emph text={track.title} q={highlight} />
           </div>
         )}
         {!hideArtists && (
@@ -360,11 +364,11 @@ function TrackRowImpl({
           // (aria.fm-6al), and the token already whispers at 60%.
           <div className="truncate text-xs text-muted-foreground">
             {track.artists.map((a, i) => (
-              <span key={a.id}>
+              <span key={refKey(a.refs) || a.name}>
                 {i > 0 && ", "}
                 <button
                   onClick={goArtist(a)}
-                  onMouseEnter={() => warmArtist(a.id)}
+                  onMouseEnter={() => warmArtist(legacyId(a.refs))}
                   className="hover:text-foreground hover:underline transition"
                 >
                   <Emph text={a.name} q={highlight} muted />
@@ -379,15 +383,15 @@ function TrackRowImpl({
         <div className="hidden md:block min-w-0 flex-1 truncate text-xs text-muted-foreground">
           <button
             onClick={goAlbum}
-            onMouseEnter={() => warmAlbum(track.album.id)}
+            onMouseEnter={() => warmAlbum(albumId)}
             className="hover:text-foreground hover:underline transition truncate text-left max-w-full"
           >
-            <Emph text={track.album.name} q={highlight} muted />
+            <Emph text={track.album?.title ?? ""} q={highlight} muted />
           </button>
         </div>
       )}
 
-      <LikeButton trackId={track.id} size={14} className="p-1.5" />
+      <LikeButton trackId={legacyId(track.refs)} size={14} className="p-1.5" />
 
       {onAddToQueue && (
         <button
@@ -406,14 +410,16 @@ function TrackRowImpl({
       )}
 
       <span className="w-10 sm:w-12 text-right text-xs text-muted-foreground tabular-nums font-mono">
-        {fmtTime(track.duration_ms)}
+        {fmtTime(track.durationMs)}
       </span>
     </div>
   );
 }
 
 // track is compared by reference: list state holds stable Track refs across
-// parent re-renders, so an unchanged row's track object is identical. The
+// parent re-renders, so an unchanged row's track object is identical. Pages
+// still holding legacy tracks convert them with lib/legacy's sdkTrack, which
+// returns the same object for the same legacy track. The
 // callback props are compared by reference too — call sites must pass
 // stable handlers (useCallback) for the memo to actually bail.
 export const TrackRow = memo(TrackRowImpl, (a, b) => {
