@@ -9,7 +9,7 @@ import { goToRadioItem, startRadioItem } from "./radio";
 import * as lib from "../librarySet";
 import { requestNewPlaylist } from "../playlistOps";
 import { creditsAvailable, requestCredits } from "../creditsOps";
-import { copyToClipboard } from "../spotifyURL";
+import { copyToClipboard } from "../clipboard";
 import {
   ensureCurrentUserID,
   ensureUserPlaylists,

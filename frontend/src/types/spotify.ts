@@ -236,7 +236,6 @@ export interface SearchResults {
   playlists?: PlaylistsPage;
 }
 
-export type SearchKind = "track" | "album" | "artist" | "playlist";
 
 // Frontend-facing input DTO for backend.Play. Mirrors types.PlayRequest
 // on the Go side. Set context_uri OR uris (not both). Leaving both unset

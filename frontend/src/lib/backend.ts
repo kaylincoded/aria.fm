@@ -15,7 +15,6 @@ import type {
   RepeatState,
   SavedTrack,
   SavedTracksPage,
-  SearchKind,
   StationView,
   Track,
 } from "../types/spotify";
@@ -32,6 +31,7 @@ import type {
 } from "../types/ui";
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { SearchResponseSchema, type SearchResponse } from "@aria-fm/sdk";
+import type { SearchKind } from "./searchResults";
 
 // Typed wrappers around rpc() for every aria.fm/app.App method.
 // Mirrors wbit's pattern: this module is the ONLY place that calls

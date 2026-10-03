@@ -6,7 +6,7 @@ import { formatError } from "../format";
 import type { ContextMenuItem } from "../contextMenu";
 import { goToRadioItem, startRadioItem } from "./radio";
 import * as lib from "../librarySet";
-import { copyToClipboard } from "../spotifyURL";
+import { copyToClipboard } from "../clipboard";
 
 export interface AlbumMenuCallbacks {
   navArtist: (id: string) => void;

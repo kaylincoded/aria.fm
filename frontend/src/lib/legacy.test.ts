@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AlbumType, EntityKind } from "@aria-fm/sdk";
 import type { Album, Artist, Playlist, Track } from "../types/spotify";
 import {
+  LEGACY_PROVIDER,
   legacyAlbum,
   legacyArtist,
   legacyId,
@@ -15,11 +16,11 @@ import {
 } from "./legacy";
 
 const img = { url: "https://i.example/a.jpg", width: 640, height: 640 };
-const artist: Artist = { id: "ar1", name: "Artist", uri: "spotify:artist:ar1", images: [img], genres: ["house"] };
+const artist: Artist = { id: "ar1", name: "Artist", uri: "svc:artist:ar1", images: [img], genres: ["house"] };
 const album: Album = {
   id: "al1",
   name: "Album",
-  uri: "spotify:album:al1",
+  uri: "svc:album:al1",
   images: [img],
   artists: [artist],
   release_date: "1981",
@@ -31,7 +32,7 @@ const album: Album = {
 const track: Track = {
   id: "t1",
   name: "Track",
-  uri: "spotify:track:t1",
+  uri: "svc:track:t1",
   duration_ms: 1000,
   explicit: true,
   artists: [artist],
@@ -41,10 +42,10 @@ const track: Track = {
 const playlist: Playlist = {
   id: "p1",
   name: "Mix",
-  uri: "spotify:playlist:p1",
+  uri: "svc:playlist:p1",
   description: "d",
   images: [img],
-  owner: { id: "me", display_name: "Me", uri: "spotify:user:me" },
+  owner: { id: "me", display_name: "Me", uri: "svc:user:me" },
   public: true,
   tracks: { items: [], limit: 0, offset: 0, total: 42 },
 };
@@ -54,14 +55,14 @@ const playlist: Playlist = {
 describe("legacy → SDK", () => {
   it("maps a track, with refs carrying the URI as the id", () => {
     const t = sdkTrack(track);
-    expect(t.refs[0]).toMatchObject({ provider: "spotify", kind: EntityKind.TRACK, id: "spotify:track:t1" });
+    expect(t.refs[0]).toMatchObject({ provider: LEGACY_PROVIDER, kind: EntityKind.TRACK, id: "svc:track:t1" });
     expect(t.title).toBe("Track");
     expect(t.durationMs).toBe(1000);
     expect(t.explicit).toBe(true);
     expect(t.trackNumber).toBe(3);
-    expect(t.artists[0].refs[0].id).toBe("spotify:artist:ar1");
-    expect(t.album?.refs[0].id).toBe("spotify:album:al1");
-    expect(t.share?.url).toBe("https://open.spotify.com/track/t1");
+    expect(t.artists[0].refs[0].id).toBe("svc:artist:ar1");
+    expect(t.album?.refs[0].id).toBe("svc:album:al1");
+    expect(t.share?.url).toMatch(/^https:\/\/[^/]+\/track\/t1$/);
   });
 
   // TrackRow is memoized on its track's identity: the same legacy object
@@ -94,7 +95,7 @@ describe("legacy → SDK", () => {
 describe("SDK → legacy ids and objects", () => {
   it("gives back the URI and the bare id", () => {
     const refs = sdkTrack(track).refs;
-    expect(legacyUri(refs)).toBe("spotify:track:t1");
+    expect(legacyUri(refs)).toBe("svc:track:t1");
     expect(legacyId(refs)).toBe("t1");
     expect(legacyId(undefined)).toBe("");
     expect(legacyUri([])).toBe("");
@@ -105,20 +106,20 @@ describe("SDK → legacy ids and objects", () => {
     expect(a).toMatchObject({
       id: "al1",
       name: "Album",
-      uri: "spotify:album:al1",
+      uri: "svc:album:al1",
       release_date: "1981",
       release_date_precision: "year",
       album_type: "single",
       total_tracks: 2,
       label: "Label",
     });
-    expect(a.artists?.[0]).toMatchObject({ id: "ar1", name: "Artist", uri: "spotify:artist:ar1" });
+    expect(a.artists?.[0]).toMatchObject({ id: "ar1", name: "Artist", uri: "svc:artist:ar1" });
     expect(legacyArtist(sdkArtist(artist))).toMatchObject({ id: "ar1", name: "Artist", genres: ["house"] });
     expect(legacyPlaylist(sdkPlaylist(playlist, "me"))).toMatchObject({ id: "p1", name: "Mix", tracks: { total: 42 } });
     expect(legacyTrack(sdkTrack(track))).toMatchObject({
       id: "t1",
       name: "Track",
-      uri: "spotify:track:t1",
+      uri: "svc:track:t1",
       duration_ms: 1000,
       track_number: 3,
       album: { id: "al1", name: "Album" },

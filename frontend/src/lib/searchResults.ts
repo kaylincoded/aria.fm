@@ -4,6 +4,9 @@
 
 import type { Album, Artist, Playlist, SearchResponse, Track } from "@aria-fm/sdk";
 
+// The kinds the search page and palette ask for.
+export type SearchKind = "track" | "album" | "artist" | "playlist";
+
 export interface GroupedResults {
   tracks: Track[];
   albums: Album[];

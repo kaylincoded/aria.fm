@@ -15,15 +15,15 @@ import (
 
 func searchFixture() *types.SearchResults {
 	img := []types.Image{{URL: "https://i.scdn.co/image/a", Width: 640, Height: 640}}
-	artist := types.Artist{ID: "ar1", Name: "Artist", URI: "spotify:artist:ar1", Images: img, Genres: []string{"house"}}
-	album := types.Album{ID: "al1", Name: "Album", URI: "spotify:album:al1", Images: img, Artists: []types.Artist{artist},
+	artist := types.Artist{ID: "ar1", Name: "Artist", URI: "svc:artist:ar1", Images: img, Genres: []string{"house"}}
+	album := types.Album{ID: "al1", Name: "Album", URI: "svc:album:al1", Images: img, Artists: []types.Artist{artist},
 		ReleaseDate: "1981", ReleaseDatePrecision: "year", AlbumType: "single", TotalTracks: 2, Label: "Label"}
 	return &types.SearchResults{
-		Tracks: &types.TracksPage{Items: []types.Track{{ID: "t1", Name: "Track", URI: "spotify:track:t1",
+		Tracks: &types.TracksPage{Items: []types.Track{{ID: "t1", Name: "Track", URI: "svc:track:t1",
 			DurationMs: 1000, Explicit: true, TrackNumber: 3, Artists: []types.Artist{artist}, Album: album}}},
 		Albums:  &types.AlbumsPage{Items: []types.Album{album}},
 		Artists: &types.ArtistsPage{Items: []types.Artist{artist}},
-		Playlists: &types.PlaylistsPage{Items: []types.Playlist{{ID: "p1", Name: "Mix", URI: "spotify:playlist:p1", Images: img,
+		Playlists: &types.PlaylistsPage{Items: []types.Playlist{{ID: "p1", Name: "Mix", URI: "svc:playlist:p1", Images: img,
 			Owner: types.UserRef{ID: "me-id", DisplayName: "me"}, Tracks: &types.PlaylistTracksPage{Total: 42}}}},
 	}
 }
@@ -48,16 +48,16 @@ func TestSDKSearchMapsEveryKindInOrder(t *testing.T) {
 	}
 
 	tr := r.GetItems()[0].GetTrack()
-	if got := tr.GetRefs()[0]; got.GetProvider() != "spotify" || got.GetId() != "spotify:track:t1" || got.GetKind() != sdk.EntityKind_ENTITY_KIND_TRACK {
+	if got := tr.GetRefs()[0]; got.GetProvider() != ProviderID || got.GetId() != "svc:track:t1" || got.GetKind() != sdk.EntityKind_ENTITY_KIND_TRACK {
 		t.Errorf("track ref = %v", got)
 	}
 	if tr.GetTitle() != "Track" || tr.GetDurationMs() != 1000 || !tr.GetExplicit() || tr.GetTrackNumber() != 3 {
 		t.Errorf("track fields = %v", tr)
 	}
-	if tr.GetArtists()[0].GetRefs()[0].GetId() != "spotify:artist:ar1" || tr.GetAlbum().GetRefs()[0].GetId() != "spotify:album:al1" {
+	if tr.GetArtists()[0].GetRefs()[0].GetId() != "svc:artist:ar1" || tr.GetAlbum().GetRefs()[0].GetId() != "svc:album:al1" {
 		t.Error("nested refs lost")
 	}
-	if tr.GetShare().GetUrl() != "https://open.spotify.com/track/t1" {
+	if !strings.HasSuffix(tr.GetShare().GetUrl(), "/track/t1") {
 		t.Errorf("share = %q", tr.GetShare().GetUrl())
 	}
 

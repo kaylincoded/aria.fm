@@ -33,7 +33,7 @@ import {
 import type { Album, Artist, Image, Playlist, Track } from "../types/spotify";
 import { albumURL, artistURL, playlistURL, trackURL } from "./spotifyURL";
 
-const LEGACY_PROVIDER = "spotify";
+export const LEGACY_PROVIDER = "spotify";
 
 // ---- SDK → legacy ids, for machinery that still takes them ---------------
 
