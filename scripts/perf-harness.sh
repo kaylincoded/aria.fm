@@ -12,8 +12,11 @@
 # The gate is --base. Spotify's own latency drifts by more than 10% over an
 # hour, so a phase isn't compared with numbers taken earlier: the base commit
 # and the working tree are built side by side and sampled alternately in one
-# session, so both see the same network. compare then gates on the six
-# headline metrics.
+# session, so both see the same network. compare gates on aria.fm's own time
+# where it can be split from the service's (each server runs with
+# ARIA_TIMING=1 and logs it per call), and on first audio end to end, with
+# Holm's correction across the gated metrics (aria.fm-lf48.17). Both builds
+# need the timing lines, so the base must be a commit that has them.
 #
 # It plays a track on your account, which takes over Spotify Connect for a
 # few seconds per sample. Close aria.fm first: a second server would appear as
@@ -156,7 +159,7 @@ sample_once() {
 
   echo "$1 sample $3/$SAMPLES on $origin"
   XDG_CACHE_HOME="$dir/cache" XDG_CONFIG_HOME="$dir/config" XDG_DATA_HOME="$dir/data" \
-    PULSE_SINK="$SINK" ARIA_SERVER_ADDR="127.0.0.1:$port" \
+    PULSE_SINK="$SINK" ARIA_SERVER_ADDR="127.0.0.1:$port" ARIA_TIMING=1 \
     "$2" > "$dir/server.log" 2>&1 &
   SERVER_PID=$!
   local ready=0
@@ -170,7 +173,7 @@ sample_once() {
   fi
   local rc=0
   "$HARNESS" sample -origin "$origin" -query "$QUERY" -track "$TRACK" \
-    -monitor "$SINK.monitor" -out "$dir/sample.json" || rc=$?
+    -monitor "$SINK.monitor" -log "$dir/server.log" -out "$dir/sample.json" || rc=$?
   stop_server
   return "$rc"
 }

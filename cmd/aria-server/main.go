@@ -19,6 +19,7 @@
 package main
 
 import (
+	"aria.fm/internal/upstream"
 	"context"
 	"encoding/json"
 	"errors"
@@ -403,6 +404,25 @@ func apiGuards(credential string) []iris.Handler {
 	return []iris.Handler{originGuard(addr), credentialGuard(credential)}
 }
 
+// timingEnv turns on a log line per /api call with its server-side wall time
+// and the upstream busy time inside it, for the perf harness
+// (aria.fm-lf48.17). Off by default: it logs every call.
+const timingEnv = "ARIA_TIMING"
+
+// timing logs, for each /api call, how long the server spent on it and how
+// much of that some upstream request was in flight (upstream.Busy). The
+// difference is aria.fm's own time. When calls overlap they share the busy
+// time, so the harness reads these lines for calls it made one at a time.
+func timing() iris.Handler {
+	return func(ctx iris.Context) {
+		start, busy := time.Now(), upstream.Busy()
+		ctx.Next()
+		log.Printf("timing: %s wall_us=%d upstream_us=%d",
+			strings.TrimPrefix(ctx.Path(), "/api/"),
+			time.Since(start).Microseconds(), (upstream.Busy() - busy).Microseconds())
+	}
+}
+
 // credentialGuard refuses any /api call that doesn't carry this launch's
 // credential (aria.fm-hl3n.6). originGuard alone lets every non-browser local
 // process through; this is what stops them.
@@ -458,6 +478,9 @@ func registerAPI(irisApp *iris.Application, a *app.App, credential string) {
 
 	api := irisApp.Party("/api")
 	api.Use(apiGuards(credential)...)
+	if os.Getenv(timingEnv) == "1" {
+		api.Use(timing())
+	}
 
 	for i := 0; i < t.NumMethod(); i++ {
 		m := t.Method(i)

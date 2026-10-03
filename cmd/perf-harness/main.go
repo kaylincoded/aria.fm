@@ -31,7 +31,9 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -126,10 +128,12 @@ func sampleCmd(args []string) error {
 	track := fs.String("track", "", "track to play for time-to-first-audio")
 	monitor := fs.String("monitor", "", "PulseAudio source to read the server's audio from")
 	out := fs.String("out", "", "sample file to write")
+	logPath := fs.String("log", "", "the server's log, with ARIA_TIMING=1 lines")
 	_ = fs.Parse(args)
-	if *origin == "" || *credential == "" || *query == "" || *track == "" || *monitor == "" || *out == "" {
-		return errors.New("sample needs -origin, -credential, -query, -track, -monitor and -out")
+	if *origin == "" || *credential == "" || *query == "" || *track == "" || *monitor == "" || *out == "" || *logPath == "" {
+		return errors.New("sample needs -origin, -credential, -query, -track, -monitor, -log and -out")
 	}
+	lg := &serverLog{path: *logPath}
 	c := &client{origin: *origin, credential: *credential, http: &http.Client{Timeout: 60 * time.Second}}
 	s := Sample{Metrics: map[string]float64{}}
 
@@ -146,13 +150,27 @@ func sampleCmd(args []string) error {
 		}
 	}
 
-	// Search, as the search page asks for it: every kind, one page.
-	for _, phase := range []string{"cold", "warm"} {
-		d, err := c.call("Search", []any{*query, []string{"track", "album", "artist", "playlist"}, 20, 0}, nil)
+	// The library calls again, one at a time, so each one's timing line
+	// holds only its own upstream time. library.seq is their end-to-end
+	// total; library.local is aria.fm's own time across them.
+	for _, lc := range libraryCalls {
+		wall, local, err := timedCall(c, lg, lc.method, lc.args)
 		if err != nil {
 			return err
 		}
-		s.Metrics["search."+phase] = ms(d)
+		s.Metrics["library.seq"] += wall
+		s.Metrics["library.local"] += local
+		s.Metrics["library.seq."+lc.method+".local"] = local
+	}
+
+	// Search, as the search page asks for it: every kind, one page.
+	for _, phase := range []string{"cold", "warm"} {
+		wall, local, err := timedCall(c, lg, "Search", []any{*query, []string{"track", "album", "artist", "playlist"}, 20, 0})
+		if err != nil {
+			return err
+		}
+		s.Metrics["search."+phase] = wall
+		s.Metrics["search."+phase+".local"] = local
 	}
 
 	// Time to first audio. Cold: this server has never played the track,
@@ -218,6 +236,70 @@ func waitReady(c *client) error {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
+}
+
+// serverLog reads the server's ARIA_TIMING lines (cmd/aria-server timing()):
+// "timing: <Method> wall_us=<n> upstream_us=<n>".
+type serverLog struct {
+	path   string
+	offset int64
+}
+
+var timingLine = regexp.MustCompile(`timing: (\S+) wall_us=(\d+) upstream_us=(\d+)`)
+
+// mark skips everything logged so far.
+func (l *serverLog) mark() error {
+	fi, err := os.Stat(l.path)
+	if err != nil {
+		return err
+	}
+	l.offset = fi.Size()
+	return nil
+}
+
+// await returns the first timing line for method logged since mark. The
+// line is written after the handler returns, so it can trail the response
+// by a moment.
+func (l *serverLog) await(method string) (wallUS, upstreamUS int64, err error) {
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		f, err := os.Open(l.path)
+		if err != nil {
+			return 0, 0, err
+		}
+		_, _ = f.Seek(l.offset, io.SeekStart)
+		b, _ := io.ReadAll(f)
+		f.Close()
+		for _, m := range timingLine.FindAllStringSubmatch(string(b), -1) {
+			if m[1] == method {
+				w, _ := strconv.ParseInt(m[2], 10, 64)
+				u, _ := strconv.ParseInt(m[3], 10, 64)
+				return w, u, nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return 0, 0, fmt.Errorf("no timing line for %s; is the server running with ARIA_TIMING=1?", method)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// timedCall makes one call and returns its end-to-end time and aria.fm's
+// own time in it (the server's wall time minus the upstream busy time), in
+// milliseconds.
+func timedCall(c *client, lg *serverLog, method string, args any) (wall, local float64, err error) {
+	if err := lg.mark(); err != nil {
+		return 0, 0, err
+	}
+	d, err := c.call(method, args, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	w, u, err := lg.await(method)
+	if err != nil {
+		return 0, 0, err
+	}
+	return ms(d), float64(w-u) / 1000, nil
 }
 
 var libraryCalls = []struct {
@@ -476,14 +558,29 @@ func jitterCmd(args []string) error {
 // budget is the slowdown a phase may cost (plan D12).
 const budget = 0.10
 
-// headline reports whether a metric gates. The six headline metrics
-// (library, search and first audio, each cold and warm) gate; the per-call
-// rows under library.cold and library.warm are diagnostics. One call's
-// latency moved 12% between two runs of an unchanged build, so gating on
-// each call alone fails phases for noise (aria.fm-lf48.13).
-func headline(metric string) bool { return strings.Count(metric, ".") == 1 }
+// gated are the metrics the D12 gate decides on (aria.fm-lf48.17); every
+// other metric is a diagnostic. D12 is about the cost of aria.fm's own work,
+// so where the time can be split, the gate looks at aria.fm's share only
+// ("local": the server's wall time minus the time any upstream request was in
+// flight). Round trips are mostly the service's time, which drifts by more
+// than the budget between runs: an unchanged search path once failed on
+// the service's latency alone.
+//
+// The budget stays the one the listener feels: aria.fm's own time may grow by
+// at most 10% of the whole end-to-end time (budgetOf, the base's median).
+// First audio can't be split here (its traffic isn't the Web API's), so it
+// gates end to end.
+var gated = []struct{ metric, budgetOf string }{
+	{"search.cold.local", "search.cold"},
+	{"search.warm.local", "search.warm"},
+	{"library.local", "library.seq"},
+	{"first_audio.cold", "first_audio.cold"},
+	{"first_audio.warm", "first_audio.warm"},
+}
 
-// alpha is the significance a slowdown needs before it counts.
+// alpha is the family-wise significance across the gated metrics, held by
+// Holm's method: testing five metrics at 0.05 each would fail an unchanged
+// build far more often than one time in twenty.
 const alpha = 0.05
 
 // Exit statuses for compare.
@@ -493,20 +590,23 @@ const (
 	statusInconclusive = 4
 )
 
-// compareCmd reports each metric's change against the baseline.
+type verdictRow struct {
+	metric        string
+	base, run     Stat
+	allowed, diff float64
+	p             float64
+	gated         bool
+}
+
+// compareCmd reports each metric's change against the baseline and decides
+// the gate.
 //
-// A headline metric regresses when its median is more than the 10% budget
-// slower (or more than the baseline's jitter, when that is wider) and a
-// one-sided Mann-Whitney test says the run's samples are slower than the
-// baseline's (p < 0.05). Per-sample spread on these network-bound metrics
-// runs 20-100%, so a median difference alone flagged an unchanged build
-// and missed an injected 200ms (aria.fm-lf48.13). A slowdown past the budget
-// that the test can't confirm is INCONCLUSIVE: it doesn't pass, and the fix
-// is more samples, not a waiver.
-//
-// The gate compares two builds sampled alternately in one session
-// (scripts/perf-harness.sh --base). A stored baseline taken earlier still
-// works, but the network's drift since then lands in the comparison.
+// A gated metric regresses when its median grew by more than its budget (or
+// the baseline's jitter, when that is wider) and the one-sided Mann-Whitney
+// test says the run is slower, after Holm's correction across the gated
+// metrics. A growth past budget the test can't confirm is INCONCLUSIVE: it
+// doesn't pass, and the answer is more samples. The gate compares two builds
+// sampled alternately in one session (scripts/perf-harness.sh --base).
 func compareCmd(args []string) (int, error) {
 	fs := flag.NewFlagSet("compare", flag.ExitOnError)
 	_ = fs.Parse(args)
@@ -524,41 +624,80 @@ func compareCmd(args []string) (int, error) {
 		return 0, fmt.Errorf("baseline and run used different inputs (track %q vs %q, query %q vs %q)",
 			base.Track, cur.Track, base.Query, cur.Query)
 	}
-	fmt.Printf("baseline %s, run %s\n", base.Commit, cur.Commit)
-	fmt.Printf("%-44s %10s %10s %8s %10s %7s  %s\n", "metric (ms)", "baseline", "run", "change", "allowed", "p", "")
 	status := statusOK
+	for _, g := range gated {
+		_, inBase := base.Metrics[g.metric]
+		_, inRun := cur.Metrics[g.metric]
+		if !inBase || !inRun {
+			fmt.Printf("%s is missing from the %s; both builds need the timing lines (aria.fm-lf48.17)\n",
+				g.metric, map[bool]string{true: "run", false: "baseline"}[inBase])
+			status = statusRegression
+		}
+	}
+
+	var rows []verdictRow
+	isGated := map[string]string{}
+	for _, g := range gated {
+		isGated[g.metric] = g.budgetOf
+	}
 	for _, k := range sortedKeys(base.Metrics) {
 		b := base.Metrics[k]
 		c, ok := cur.Metrics[k]
 		if !ok {
-			fmt.Printf("%-44s missing from the run\n", k)
-			status = statusRegression
 			continue
 		}
-		allowed := b.Median * budget
-		note := ""
-		if b.Jitter > allowed {
-			allowed = b.Jitter
-			note = " (jitter wider than 10%)"
+		r := verdictRow{metric: k, base: b, run: c, diff: c.Median - b.Median, p: slowerP(c.Values, b.Values)}
+		budgetOf, g := isGated[k]
+		r.gated = g
+		ref := b.Median
+		if g {
+			if bm, ok := base.Metrics[budgetOf]; ok {
+				ref = bm.Median
+			}
 		}
-		diff := c.Median - b.Median
-		p := slowerP(c.Values, b.Values)
-		pText := fmt.Sprintf("%.3f", p)
-		if p < 0 {
+		r.allowed = ref * budget
+		if b.Jitter > r.allowed {
+			r.allowed = b.Jitter
+		}
+		rows = append(rows, r)
+	}
+
+	// Holm: order the gated p-values; the i-th smallest (from 0) must be
+	// below alpha/(m-i), stopping at the first that isn't.
+	var gp []int
+	for i, r := range rows {
+		if r.gated {
+			gp = append(gp, i)
+		}
+	}
+	sort.Slice(gp, func(a, b int) bool { return rows[gp[a]].p < rows[gp[b]].p })
+	confirmed := map[int]bool{}
+	for rank, i := range gp {
+		p := rows[i].p
+		if p < 0 || p >= alpha/float64(len(gp)-rank) {
+			break
+		}
+		confirmed[i] = true
+	}
+
+	fmt.Printf("baseline %s, run %s\n", base.Commit, cur.Commit)
+	fmt.Printf("%-44s %10s %10s %8s %10s %7s  %s\n", "metric (ms)", "baseline", "run", "change", "allowed", "p", "")
+	for i, r := range rows {
+		pText := fmt.Sprintf("%.3f", r.p)
+		if r.p < 0 {
 			pText = "-"
 		}
-		verdict := "ok"
+		verdict := "(diagnostic)"
 		switch {
-		case !headline(k) && diff > allowed:
+		case !r.gated && r.diff > r.allowed:
 			verdict = "slower (diagnostic, doesn't gate)"
-		case !headline(k):
-			verdict = "(diagnostic)"
-		case diff <= allowed:
-		case p < 0:
-			// No samples to test (an older run file): the median rule alone.
+		case !r.gated:
+		case r.diff <= r.allowed:
+			verdict = "ok"
+		case r.p < 0:
 			verdict = "REGRESSION (untested: no samples)"
 			status = statusRegression
-		case p < alpha:
+		case confirmed[i]:
 			verdict = "REGRESSION"
 			status = statusRegression
 		default:
@@ -568,11 +707,12 @@ func compareCmd(args []string) (int, error) {
 			}
 		}
 		change := 0.0
-		if b.Median > 0 {
-			change = diff / b.Median * 100
+		if r.base.Median > 0 {
+			change = r.diff / r.base.Median * 100
 		}
-		fmt.Printf("%-44s %10.1f %10.1f %+7.1f%% %10.1f %7s  %s%s\n", k, b.Median, c.Median, change, allowed, pText, verdict, note)
+		fmt.Printf("%-44s %10.1f %10.1f %+7.1f%% %10.1f %7s  %s\n", r.metric, r.base.Median, r.run.Median, change, r.allowed, pText, verdict)
 	}
+	fmt.Printf("gated: %d metrics, Holm-corrected at %.2f; local = aria.fm's own time, budget = 10%% of the base's end-to-end\n", len(gp), alpha)
 	return status, nil
 }
 

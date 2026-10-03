@@ -187,11 +187,23 @@ removing a provider is a one-line, greppable diff.
 - A regression over 10% blocks the phase.
 - The gate is `scripts/perf-harness.sh --base <phase base>`. It builds the
   phase's base commit and its head side by side and samples them alternately
-  in one session, then checks the six headline metrics (library, search and
-  first audio, each cold and warm). A metric regresses when its median is
-  more than 10% slower and a one-sided Mann-Whitney test confirms it
-  (p < 0.05). A slowdown past 10% that the test can't confirm is
-  INCONCLUSIVE: the phase reruns with more samples, it doesn't pass.
+  in one session.
+- It gates on **aria.fm's own time** wherever that can be split from the
+  service's: the server's wall time for a call minus the time any upstream
+  request was in flight (`internal/upstream`, logged per call with
+  `ARIA_TIMING=1`). The gated metrics are local time for cold and warm
+  search, local time for the library calls made one at a time, and cold and
+  warm first audio end to end (librespot's traffic isn't the Web API's).
+- The budget is the one the listener feels: a gated metric may grow by at
+  most 10% of the base's end-to-end median for that operation. It regresses
+  only when it grows past that and a one-sided Mann-Whitney test confirms it
+  after Holm's correction across the five gated metrics (family-wise 0.05).
+  A growth past budget the test can't confirm is INCONCLUSIVE: the phase
+  reruns with more samples, it doesn't pass. End-to-end times are
+  diagnostics.
+- Why not end-to-end: in M2a an unchanged search path failed twice on
+  Spotify's latency alone, while aria.fm's own time was flat (11.2 vs
+  11.5 ms) (aria.fm-lf48.17).
 - Why not a stored baseline: Spotify's latency drifted 40% within an hour
   during M0c, and per-sample spread runs 20–100%, so comparing medians
   against earlier numbers failed an unchanged build (aria.fm-lf48.13).
@@ -245,7 +257,7 @@ and spelled out as commands in each bead's acceptance:
   the same commit, with the reason**, or the coverage gate fails it as
   "stopped reporting".
 - (4) Boundary ratchet strictly lower than the previous phase (D10).
-- (5) `scripts/perf-harness.sh --base <phase base>` passes: no headline metric more than 10% slower with p < 0.05, and none inconclusive, sampled alternately in one session (D12).
+- (5) `scripts/perf-harness.sh --base <phase base>` passes: no gated metric grew past its budget with Holm-corrected significance, and none inconclusive (D12).
 - (6) A human verifies the touched area on a real account in the running app
   (AGENTS.md constraint 3: verification from outside).
 - (7) The phase merges to `develop`.
