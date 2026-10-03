@@ -76,7 +76,17 @@ fixed before M2b (aria.fm-lf48.17):
   rather than round trips that are about 98% upstream;
 - it should correct for testing six metrics at p < 0.05 each.
 
-**(6) Human verification.** Pending.
+**(6) Human verification: passed.** The user checked the epic build on
+their real account on 2026-10-02:
+
+- cover art loads on Library (all tabs), Search, album, artist and playlist
+  pages;
+- the now-playing frost backdrop shows;
+- the desktop media controls show the track and its art, and play, pause
+  and next work from them;
+- no `csp-report:` lines appeared in the server output after browsing. The
+  server logs every violation the browser reports there, since devtools
+  aren't reachable in the shell.
 
 ## Failing first, by assertion
 
@@ -88,7 +98,6 @@ fixed before M2b (aria.fm-lf48.17):
 
 ## What this does not prove
 
-- **Images in the running app.** That is gate 6.
 - **Whether every host Spotify serves artwork from is declared.** Any image
   on an undeclared host is redirected to load directly, and the CSP then
   blocks it, as it did before for any other host.
