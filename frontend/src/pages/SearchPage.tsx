@@ -17,8 +17,7 @@ import { useNav } from "../lib/nav";
 import { usePlaylistOps } from "../lib/playlistOps";
 import { refKey } from "../lib/entity";
 import { legacyId, legacyUri } from "../lib/legacy";
-import { groupResults, type GroupedResults } from "../lib/searchResults";
-import type { SearchKind } from "../types/spotify";
+import { groupResults, type GroupedResults, type SearchKind } from "../lib/searchResults";
 
 interface Props {
   // True when Search is the visible base view. The page stays mounted while

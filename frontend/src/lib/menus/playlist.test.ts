@@ -14,7 +14,7 @@ import { buildPlaylistMenu } from "./playlist";
 const labels = (owned: boolean) =>
   buildPlaylistMenu(
     create(PlaylistSchema, {
-      refs: [{ provider: "spotify", id: "spotify:playlist:p1" }],
+      refs: [{ provider: "p", id: "p:playlist:p1" }],
       title: "Mix",
       ownedByListener: owned,
       share: { url: "https://share.example/p1" },
