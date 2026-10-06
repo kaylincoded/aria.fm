@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || freebsd
 
 // D-Bus implementation of the MPRIS surface declared in types.go.
 // linux-only: macOS has no session D-Bus, so darwin compiles the stub
