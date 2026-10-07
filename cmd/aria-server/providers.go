@@ -52,7 +52,14 @@ func registerProviders(log *slog.Logger) (*providers, error) {
 	if err != nil {
 		return nil, err
 	}
-	registry, err := host.NewRegistry(host.Config{Bindings: bindings, Secrets: secretstore.Keyring{}, Log: log})
+	// Keyring when this session has one, file store when it does not. FreeBSD
+	// and minimal WM sessions have no Secret Service, and provider secrets
+	// must survive a restart there too.
+	secrets, err := secretstore.Default()
+	if err != nil {
+		return nil, err
+	}
+	registry, err := host.NewRegistry(host.Config{Bindings: bindings, Secrets: secrets, Log: log})
 	if err != nil {
 		return nil, err
 	}

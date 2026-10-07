@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || freebsd
 
 package secretstore
 
@@ -90,6 +90,19 @@ func keyringUnavailable(err error) bool {
 	// the literal strings godbus v5 constructs (conn.go, conn_other.go).
 	msg := err.Error()
 	for _, s := range []string{
+		// go-keyring's own Secret Service client, not godbus: it reports
+		// "failed to unlock correct collection '<path>'" when the unlock step
+		// leaves it without exactly one usable collection. On a host with no
+		// Secret Service provider at all — FreeBSD's default, and any session
+		// where D-Bus is up but nothing owns org.freedesktop.secrets — that is
+		// the error the caller sees, and it carries no D-Bus name, no
+		// *exec.Error and no *net.OpError for the checks above to match on.
+		//
+		// NOTE: a locked-but-present keyring can produce this too, so treating
+		// it as unavailable means such a session degrades to the file store
+		// instead of erroring. That is the better failure: the app still starts
+		// and still persists, rather than refusing to run.
+		"failed to unlock correct collection",
 		"dbus: couldn't determine address of session bus",
 		"dbus: invalid bus address (no transport)",
 		"dbus: invalid bus address (invalid or unsupported transport)",
