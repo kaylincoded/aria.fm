@@ -53,7 +53,7 @@ A Spotify **Premium** account is required — librespot's playback path needs it
   <a href="#arch-linux"><img alt="Arch Linux" src="https://img.shields.io/badge/Arch-AUR-1793d1?style=flat-square&logo=archlinux&logoColor=white" /></a>
   <a href="#fedora"><img alt="Fedora" src="https://img.shields.io/badge/Fedora-COPR-51a2da?style=flat-square&logo=fedora&logoColor=white" /></a>
   <a href="#debian-and-ubuntu"><img alt="Debian and Ubuntu" src="https://img.shields.io/badge/Debian%20%7C%20Ubuntu-apt-a80030?style=flat-square&logo=debian&logoColor=white" /></a>
-  <a href="#flatpak"><img alt="Flatpak" src="https://img.shields.io/badge/Flatpak-fm.aria.Client-4a90d9?style=flat-square&logo=flathub&logoColor=white" /></a>
+  <a href="#flatpak"><img alt="Flatpak" src="https://img.shields.io/badge/Flatpak-fm.aria.Client-4a90d9?style=flat-square&logo=flatpak&logoColor=white" /></a>
   <a href="#any-linux"><img alt="AppImage" src="https://img.shields.io/badge/AppImage-x86__64%20%7C%20aarch64-1c6aa8?style=flat-square&logo=appimage&logoColor=white" /></a>
   <a href="#windows"><img alt="Windows" src="https://img.shields.io/badge/Windows-installer-0078d4?style=flat-square" /></a>
   <a href="#macos"><img alt="macOS" src="https://img.shields.io/badge/macOS-notarized%20dmg-000000?style=flat-square&logo=apple&logoColor=white" /></a>
@@ -99,9 +99,8 @@ a `.deb` install — the in-app updater deliberately does not fight dpkg.
 ### Flatpak
 
 The manifest (`packaging/flatpak/fm.aria.Client.yml`) builds from the same
-release tarball. Flathub submission is in progress.
-
-<a href="https://flathub.org/apps/fm.aria.Client"><img width="240" alt="Get it on Flathub" src="https://flathub.org/api/badge?locale=en" /></a>
+release tarball and can be built locally with `flatpak-builder`; see
+[`packaging/README.md`](packaging/README.md).
 
 ### Any Linux
 
@@ -324,7 +323,7 @@ fetch at a local build with `LIBRESPOT_FFI_LIB=/path/to/artifact`.
 
 **v0.8.0 — current release, on Linux, Windows and macOS.** Linux ships x86_64
 and aarch64 through the AUR, a Fedora COPR, an apt repository, an AppImage and a
-tarball, with a Flatpak manifest on its way to Flathub; Windows through an NSIS
+tarball, plus a Flatpak manifest to build locally; Windows through an NSIS
 installer; macOS through a signed and notarized dmg. See [Install](#install).
 
 0.8.0 adds the theme engine — ten built-in palettes, each contrast-validated
