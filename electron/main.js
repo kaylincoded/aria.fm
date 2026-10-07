@@ -58,7 +58,6 @@ const {
   pidsFromNetstat,
 } = require('./sidecar-reclaim');
 const { openSidecarLog } = require('./sidecar-log');
-const { installShutdownSignals } = require('./shutdown-signals');
 const { decideRespawn, isFreshEpisode, rendererNeedsReload } = require('./sidecar-supervisor');
 const { resolveServerBin } = require('./server-bin');
 const { resolveCredential, mayReceiveCredential } = require('./api-credential');
@@ -207,12 +206,6 @@ function startServer() {
     // -H windowsgui (no console subsystem), but a dev `go build` is a console
     // binary — this keeps that case windowless too.
     windowsHide: true,
-    // Own process group on POSIX (aria.fm-noqj), so a Ctrl+C in the launching
-    // terminal reaches only this shell. The shell then quits normally and
-    // stops the sidecar itself, instead of the sidecar dying first and being
-    // read as a crash. Never unref'd: the stdin lifeline above still ends it
-    // if the shell dies. On win32 'detached' means a new console, so leave it.
-    detached: process.platform !== 'win32',
   });
 
   serverProcess.on('error', (err) => {
@@ -1082,19 +1075,6 @@ app.on('before-quit', () => {
 });
 app.on('before-quit', stopServer);
 app.on('quit', stopServer);
-
-// Ctrl+C, a kill, or a closed terminal quits through the handlers above
-// rather than killing the main process out from under its window
-// (aria.fm-noqj). 128 + SIGINT is the conventional status for the forced case.
-installShutdownSignals({
-  proc: process,
-  quit: () => app.quit(),
-  forceExit: () => {
-    stopServer();
-    app.exit(130);
-  },
-  log: (msg) => console.log(msg),
-});
 app.on('quit', () => {
   sidecarLog?.note('shell exiting');
   sidecarLog?.close();

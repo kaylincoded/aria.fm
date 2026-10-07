@@ -40,7 +40,6 @@
       "sidecar-log.js",
       "sidecar-reclaim.js",
       "sidecar-supervisor.js",
-      "shutdown-signals.js",
       "package.json"
     ],
     "asar": true,
