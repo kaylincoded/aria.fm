@@ -93,6 +93,10 @@ check:
     # mattered and reported a fast pass (aria.fm-72ck). Runs here too because
     # the hook is local-only and a machine without it has no other check.
     - scripts/pushed-files.test.sh
+    # The Linux launcher must keep a terminal's Ctrl+C away from Chromium's
+    # helpers and forward it to the main process alone; run bare, the helpers
+    # die mid-shutdown and the main process dumps core (aria.fm-noqj).
+    - scripts/aria-launch.test.sh
     # The C-2 sign-in rig's fixture table (aria.fm-tdrn). The run it drives
     # costs a keyring clear and an interactive re-sign-in to undo, so it can
     # be done once per sitting — which makes the parts that can be wrong

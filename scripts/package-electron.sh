@@ -356,6 +356,11 @@ if [ "$PLATFORM" = "linux" ]; then
   # Ship the app icon so installers (PKGBUILD, self-hosters) can register it
   # under the name the desktop file references (Icon=aria).
   install -m644 electron/build/icon.png "$STAGE/aria.png"
+  # Keeps a terminal's Ctrl+C away from Chromium's helper processes, so it
+  # quits the app the way closing the window does (aria.fm-noqj). Installers
+  # exec this rather than aria-shell. Like the metainfo below, the AUR and RPM
+  # packages switch to it only once a release that contains it exists.
+  install -m755 packaging/linux/aria-launch "$STAGE/aria-launch"
   cat > "$STAGE/aria.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
