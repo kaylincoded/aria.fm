@@ -1,13 +1,22 @@
 // Liked Songs paging for the Library page (aria.fm-br8o).
 
-import type { SavedTrack, SavedTracksPage } from "../types/spotify";
+// Only what paging reads. Any provider's saved-track and page types satisfy
+// these structurally, so the store names none of them.
+export interface PagedItem {
+  track: { id: string };
+}
 
-export type FetchSavedTracks = (limit: number, offset: number) => Promise<SavedTracksPage>;
+export interface Page<T> {
+  items: T[];
+  total: number;
+}
+
+export type FetchSavedTracks<T> = (limit: number, offset: number) => Promise<Page<T>>;
 
 export type PagerStatus = "idle" | "loading" | "loaded" | "failed";
 
-export interface SavedTracksState {
-  items: SavedTrack[];
+export interface SavedTracksState<T> {
+  items: T[];
   // Virtuoso's logical index of items[0]. Lowered by the prepend count on
   // each refreshTop so Virtuoso's per-index size/key cache stays aligned
   // (aria.fm-tvt).
@@ -19,7 +28,7 @@ export interface SavedTracksState {
 // Start high so there is always headroom to lower firstItemIndex.
 const VIRTUOSO_START_INDEX = 100_000;
 
-export interface SavedTracksPager {
+export interface SavedTracksPager<T> {
   loadMore(): Promise<void>;
   // Merge tracks saved since the last fetch in at the top. Background work:
   // a failure is logged and leaves the list as it was.
@@ -27,22 +36,22 @@ export interface SavedTracksPager {
   // Drop rows whose track is no longer saved (e.g. right-click → Remove
   // from Liked Songs), keeping the total in step.
   removeUnsaved(isSaved: (trackId: string) => boolean): void;
-  getState(): SavedTracksState;
+  getState(): SavedTracksState<T>;
   subscribe(listener: () => void): () => void;
 }
 
-export function createSavedTracksPager(
-  fetchPage: FetchSavedTracks,
+export function createSavedTracksPager<T extends PagedItem>(
+  fetchPage: FetchSavedTracks<T>,
   opts: {
     pageSize: number;
     // A failed fetch. `initial` is true when nothing has loaded yet: the
     // page shows an inline retry for that, and a toast for a paging failure.
     onError?: (e: unknown, ctx: { initial: boolean }) => void;
     // Every page fetched, for loadMore and refreshTop alike.
-    onPage?: (items: SavedTrack[]) => void;
+    onPage?: (items: T[]) => void;
   },
-): SavedTracksPager {
-  let state: SavedTracksState = {
+): SavedTracksPager<T> {
+  let state: SavedTracksState<T> = {
     items: [],
     firstItemIndex: VIRTUOSO_START_INDEX,
     total: 0,
@@ -52,7 +61,7 @@ export function createSavedTracksPager(
   let inFlight = false;
   const listeners = new Set<() => void>();
 
-  function set(next: SavedTracksState): void {
+  function set(next: SavedTracksState<T>): void {
     state = next;
     for (const l of listeners) l();
   }
@@ -61,7 +70,7 @@ export function createSavedTracksPager(
   // the next offset-paged fetch re-returns a boundary track already on
   // screen. Letting it into items[] collides on the uri key and Virtuoso
   // renders the row repeating (aria.fm-tvt).
-  function notHeld(incoming: SavedTrack[]): SavedTrack[] {
+  function notHeld(incoming: T[]): T[] {
     const held = new Set(state.items.map((it) => it.track.id));
     return incoming.filter((it) => !held.has(it.track.id));
   }

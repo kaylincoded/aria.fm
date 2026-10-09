@@ -1,32 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { createSavedTracksPager } from "./savedTracksPager";
-import type { SavedTrack, SavedTracksPage, Track } from "../types/spotify";
+import { createSavedTracksPager, type Page } from "./savedTracksPager";
 
-function saved(id: string): SavedTrack {
-  return { added_at: "", track: { id, uri: `spotify:track:${id}` } as Track };
+interface Saved {
+  track: { id: string };
 }
 
-const ids = (items: SavedTrack[]) => items.map((it) => it.track.id);
+function saved(id: string): Saved {
+  return { track: { id } };
+}
+
+const ids = (items: Saved[]) => items.map((it) => it.track.id);
 
 // A Liked Songs server the test controls: fetches stay pending until the test
 // settles them, because the paging bugs all live in the window while one is out.
 function fakeServer() {
   const calls: Array<{ limit: number; offset: number }> = [];
   const pending: Array<{
-    resolve: (p: SavedTracksPage) => void;
+    resolve: (p: Page<Saved>) => void;
     reject: (e: unknown) => void;
   }> = [];
   const fetchPage = (limit: number, offset: number) =>
-    new Promise<SavedTracksPage>((resolve, reject) => {
+    new Promise<Page<Saved>>((resolve, reject) => {
       calls.push({ limit, offset });
       pending.push({ resolve, reject });
     });
-  const page = (items: SavedTrack[], total: number, offset = 0): SavedTracksPage => ({
-    items,
-    total,
-    limit: items.length,
-    offset,
-  });
+  const page = (items: Saved[], total: number): Page<Saved> => ({ items, total });
   return { calls, pending, fetchPage, page };
 }
 
@@ -88,7 +86,7 @@ describe("createSavedTracksPager", () => {
     server.pending[0].resolve(server.page([saved("a"), saved("b")], 6));
     await first;
     const second = pager.loadMore();
-    server.pending[1].resolve(server.page([saved("b"), saved("c")], 6, 2));
+    server.pending[1].resolve(server.page([saved("b"), saved("c")], 6));
     await second;
 
     expect(ids(pager.getState().items)).toEqual(["a", "b", "c"]);
