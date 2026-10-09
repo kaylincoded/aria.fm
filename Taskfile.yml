@@ -120,6 +120,9 @@ tasks:
     desc: Build frontend
     dir: frontend
     cmds:
+      # As CI does: a branch switch can change the deps (aria.fm-0cq6), and
+      # with nothing to install this costs about 20ms.
+      - bun install --frozen-lockfile
       - bun run build
 
   frontend:lint:
