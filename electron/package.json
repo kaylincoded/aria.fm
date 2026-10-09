@@ -31,6 +31,8 @@
     },
     "files": [
       "main.js",
+      "api-credential.js",
+      "navigation.js",
       "preload.js",
       "server-bin.js",
       "server-identity.js",
