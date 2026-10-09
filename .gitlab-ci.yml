@@ -65,6 +65,10 @@ check:
     # cannot be themed at all, or it is a field the editor offers and derive()
     # computes into a custom property no rule reads (aria.fm-mr9y).
     - scripts/check-theme-tokens.sh
+    # Every focus ring in globals.css sits behind body[data-keyboard-nav]. An
+    # ungated :focus-visible outline rings a mouse-focused control once a held
+    # modifier makes Chromium call it keyboard focus (aria.fm-tylo).
+    - scripts/check-focus-rings.sh
     # The Go<->Rust seam: every LRS_EVENT_* tag the pinned librespot-ffi
     # defines must be bound in internal/librespot/bindings.go, by the same
     # name. Unbound tags arrive as "unknown librespot event" and are dropped
