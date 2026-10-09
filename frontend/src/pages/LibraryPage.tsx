@@ -29,6 +29,7 @@ import {
 } from "../lib/userContext";
 import { EmptyState } from "../components/EmptyState";
 import { KeyCaps } from "../components/KeyCaps";
+import { matchesShortcut } from "../lib/shortcuts";
 import {
   LibraryAlbums,
   LibraryArtists,
@@ -232,7 +233,7 @@ export function LibraryPage({
   useEffect(() => {
     if (!visible) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!matchesShortcut(e, "filter")) return;
       const t = e.target as HTMLElement | null;
       if (
         t &&
@@ -472,7 +473,7 @@ export function LibraryPage({
                   filterFocused ? "opacity-0" : "opacity-100"
                 }`}
               >
-                <KeyCaps keys={["/"]} chordless />
+                <KeyCaps shortcut="filter" />
               </span>
             )}
           </div>

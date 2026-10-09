@@ -57,6 +57,7 @@ import { transportMode, type ReachStatePayload } from "./lib/reachability";
 import { routeKey } from "./types/ui";
 import { HeroBackdropProvider } from "./components/HeroBackdrop";
 import { SignOutConfirm } from "./components/SignOutConfirm";
+import { matchesShortcut } from "./lib/shortcuts";
 
 // What counts as "the user is typing", for the global shortcut guard below.
 // Listed by what CAN take text rather than by what cannot, so an input type
@@ -779,7 +780,7 @@ function AppContent({
       // Ctrl/⌘+K toggles the global command palette. Handled before the
       // editable-element guard so it works while typing in the Search box too
       // (⌘ on macOS, Ctrl on Linux/Windows).
-      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
+      if (matchesShortcut(e, "palette")) {
         e.preventDefault();
         if (!overlayRef.current.preferencesOpen && !overlayRef.current.whatsNewOpen)
           setCommandOpen((v) => !v);
@@ -789,13 +790,13 @@ function AppContent({
       // they also fire while the palette is open — its command rows advertise
       // exactly these chords, and a hint that only works when the palette is
       // closed would be a lie.
-      if ((e.metaKey || e.ctrlKey) && (e.key === "l" || e.key === "L")) {
+      if (matchesShortcut(e, "library")) {
         e.preventDefault();
         setCommandOpen(false);
         navRef.current.reset("library");
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === ".") {
+      if (matchesShortcut(e, "queue")) {
         e.preventDefault();
         setCommandOpen(false);
         setQueueOpen((v) => !v);
@@ -803,7 +804,7 @@ function AppContent({
       }
       // Ctrl/⌘+S toggles Liked Songs membership for the PLAYING track.
       // preventDefault matters: Chromium otherwise offers to save the page.
-      if ((e.metaKey || e.ctrlKey) && (e.key === "s" || e.key === "S")) {
+      if (matchesShortcut(e, "likeCurrent")) {
         e.preventDefault();
         const item = playbackRef.current?.item;
         if (item?.id) runQuiet(() => toggleSavedTrack(item.id).then(() => {}));
@@ -830,7 +831,7 @@ function AppContent({
       // the global seek/skip bindings stand aside for those and only those.
       if (inputType === "range" && e.key.startsWith("Arrow")) return;
       // Cmd/Ctrl+, opens Preferences — Spotify/macOS standard.
-      if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+      if (matchesShortcut(e, "preferences")) {
         e.preventDefault();
         setPreferencesOpen((v) => !v);
         return;

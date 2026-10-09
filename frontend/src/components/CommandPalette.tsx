@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { KeyCaps } from "./KeyCaps";
+import type { ShortcutId } from "../lib/shortcuts";
 import { ContextMenu } from "./ContextMenu";
 import * as backend from "../lib/backend";
 import type { ContextMenuItem } from "../lib/contextMenu";
@@ -412,28 +413,28 @@ export function CommandPalette({
   // Static commands, filtered locally by the typed query (server search only
   // covers the catalog; these are app actions/navigation). Play/Pause was
   // cut (the transport owns playback; a palette round-trip is slower than
-  // Space) and Go to Search is gone — the palette IS search now. `keys`
-  // renders hint caps and mirrors the real global chords in App.tsx.
+  // Space) and Go to Search is gone — the palette IS search now. `shortcut`
+  // renders hint caps from the same table the global handler matches on.
   const commands: {
     id: string;
     label: string;
     icon: typeof Library;
     run: () => void;
-    keys?: string[];
+    shortcut?: ShortcutId;
   }[] = [
     {
       id: "go-library",
       label: "Go to Library",
       icon: Library,
       run: () => onGoPrimary("library"),
-      keys: ["mod", "L"],
+      shortcut: "library",
     },
     {
       id: "open-queue",
       label: "Open Queue",
       icon: ListMusic,
       run: onOpenQueue,
-      keys: ["mod", "."],
+      shortcut: "queue",
     },
     { id: "shuffle", label: "Shuffle Library", icon: Shuffle, run: onShuffle },
     {
@@ -441,7 +442,7 @@ export function CommandPalette({
       label: "Open Preferences",
       icon: Settings,
       run: onOpenPreferences,
-      keys: ["mod", ","],
+      shortcut: "preferences",
     },
     { id: "sign-out", label: "Sign out", icon: LogOut, run: onSignOut },
   ];
@@ -742,7 +743,7 @@ export function CommandPalette({
                 >
                   <Icon size={16} className="text-muted-foreground" />
                   <span>{c.label}</span>
-                  {c.keys && <KeyCaps keys={c.keys} />}
+                  {c.shortcut && <KeyCaps shortcut={c.shortcut} />}
                 </Command.Item>
               );
             })}

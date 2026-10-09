@@ -1,23 +1,21 @@
 import { useSyncExternalStore } from "react";
 import { getHintMode, hintsVisible, subscribeHints } from "../lib/hintPrefs";
 import { isDarwinShell } from "../lib/platform";
+import { SHORTCUTS, shortcutKeys, type ShortcutId } from "../lib/shortcuts";
 
 // Hotkey caps in the Linear/Notion grammar: each key its own cap, a quiet
 // "+" between. Pass "mod" for the host modifier — ⌘ on darwin, Ctrl
 // elsewhere (resolved via the shell's platform stamp). Visibility follows
 // the hotkey-hints preference (always / while modifier held / never).
 //
-// chordless: for hints whose key involves no modifier (the library
-// filter's "/"). Hold mode gates on Ctrl/⌘ being down, which can never
-// teach an unchorded key — so these stay visible in hold mode and bow
-// out only under "never".
-export function KeyCaps({
-  keys,
-  chordless,
-}: {
-  keys: string[];
-  chordless?: boolean;
-}) {
+// The keys come from the shared shortcut table, so a hint always names the
+// chord the handler answers (aria.fm-0f8p). An unchorded shortcut (the
+// library filter's "/") can't be taught by hold mode, which gates on
+// Ctrl/⌘ being down, so it stays visible there and bows out only under
+// "never".
+export function KeyCaps({ shortcut }: { shortcut: ShortcutId }) {
+  const keys = shortcutKeys(shortcut);
+  const chordless = !SHORTCUTS[shortcut].mod;
   const visible = useSyncExternalStore(subscribeHints, () =>
     chordless ? getHintMode() !== "never" : hintsVisible(),
   );
