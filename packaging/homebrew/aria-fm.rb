@@ -17,9 +17,9 @@ cask "aria-fm" do
   # site's own download button makes the same split.
   arch arm: "arm64", intel: "universal"
 
-  version "0.8.0"
-  sha256 arm:   "77a362916a6797ca82794cbadf2abc88ba225c841c996b0ebcbd0145728ba6cc",
-         intel: "fc0adc65c3c100a60f8d69b0d4dd8aa21d1018f60fc4b94dbd383a2b54a51e33"
+  version "0.8.1"
+  sha256 arm:   "66705f32b790666251d43e827d0688320755d89e1414ee8eedd814cdc157468b",
+         intel: "87e0ac96bd660ef0727539e71c7c2cefab9ee79f6661fd457cc0ca1a4d61a67a"
 
   # Versioned, not /-/releases/permalink/latest/. The permalink is right for a
   # download button and wrong here: a cask pins a sha256, so the URL has to
