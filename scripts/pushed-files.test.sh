@@ -72,12 +72,7 @@ if [ -n "$(git -C "$r" status --porcelain)" ]; then
   git -C "$r" status --porcelain | sed 's/^/        /'
   fail=$((fail + 1))
 fi
-check "a new branch reports the commits it adds" "$r" \
-  "refs/heads/feature $tip refs/heads/feature $ZERO
-" \
-  "frontend/src/a.ts docs/b.md"
-
-# Both commits must appear, not just the tip.
+# Two commits deep: a.ts is only in the first, so a tip-only answer fails too.
 check "a new branch reports ALL of its commits, not just the tip" "$r" \
   "refs/heads/feature $tip refs/heads/feature $ZERO
 " \
