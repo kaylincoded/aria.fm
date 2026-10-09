@@ -38,6 +38,7 @@ import { SkeletonRows } from "../components/Skeleton";
 import { Virtuoso } from "react-virtuoso";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
+import { useSavedTracksPager } from "../lib/useSavedTracksPager";
 import type { SavedTrack } from "../types/spotify";
 import { sdkTrack } from "../lib/legacy";
 
@@ -82,14 +83,6 @@ interface Props {
 
 const PAGE_SIZE = 50;
 
-// react-virtuoso keeps its size/key cache keyed by each item's *logical*
-// index (firstItemIndex + array position). Prepending freshly-saved tracks in
-// refreshTop shifts every existing item's array position, so firstItemIndex
-// must drop by the number prepended to hold those logical indices steady —
-// otherwise the cache desyncs and rows duplicate (aria.fm-tvt). Start high so
-// there's always headroom to decrement.
-const VIRTUOSO_START_INDEX = 100_000;
-
 export function LibraryPage({
   scrollRoot,
   visible,
@@ -104,11 +97,34 @@ export function LibraryPage({
   onPlayUris,
   onSearchCatalog,
 }: Props) {
-  const [items, setItems] = useState<SavedTrack[]>([]);
-  // Logical index of items[0] for Virtuoso; decremented on each prepend so the
-  // list survives refreshTop merging freshly-saved tracks in (aria.fm-tvt).
-  const [firstItemIndex, setFirstItemIndex] = useState(VIRTUOSO_START_INDEX);
-  const [total, setTotal] = useState(0);
+  const toast = useToast();
+  // Liked Songs paging: items, cursor, total and load status live in one
+  // store so every writer keeps them consistent (aria.fm-br8o).
+  const { items, firstItemIndex, total, status, pager } = useSavedTracksPager(
+    backend.GetSavedTracks,
+    {
+      pageSize: PAGE_SIZE,
+      // Every track /v1/me/tracks returns is by definition Liked, so seed the
+      // librarySet cache up-front. Without this, the right-click menu on a
+      // Liked Songs row would label the toggle "Save to Liked Songs" until the
+      // per-id contains roundtrip resolves.
+      onPage: (page) =>
+        preloadAsSaved(
+          "track",
+          page.map((it) => it.track.id),
+        ),
+      // A paging failure (the list is already on screen) gets a toast; an
+      // initial-load failure surfaces as the inline retry block instead, so
+      // it isn't double-reported and the user has an obvious way to recover.
+      onError: (e, { initial }) => {
+        if (!initial) toast.push(formatError(e));
+      },
+    },
+  );
+  const loadMore = pager.loadMore;
+  const loading = status === "loading";
+  const failed = status === "failed";
+  const loaded = status === "loaded" || failed;
   const [shuffling, setShuffling] = useState(false);
   const [tab, setTab] = useState<LibraryTab>("songs");
   // Bump on userContext changes so the per-tab count caption (and the
@@ -138,22 +154,6 @@ export function LibraryPage({
     const t = window.setTimeout(() => setFilterQ(q), 120);
     return () => window.clearTimeout(t);
   }, [filterText]);
-  const [loading, setLoading] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  // True when the most recent fetch errored. Distinguishes a genuinely
-  // empty library (show the empty state) from a load that failed (show a
-  // retry affordance + auto-recover) — without it, a cold-start fetch
-  // failure left "No saved tracks yet" stuck until the app was restarted.
-  const [failed, setFailed] = useState(false);
-  const failedRef = useRef(false);
-  const toast = useToast();
-
-  // Refs let loadMore stay stable across renders (no items.length in deps,
-  // which would re-create the function and re-fire the observer on every
-  // page append).
-  const offsetRef = useRef(0);
-  const totalRef = useRef(0);
-  const inFlightRef = useRef(false);
   // Virtuoso virtualizes against the shared <main> scroller. The parent ref is
   // only attached after commit, so capture it into state via an effect to
   // trigger the Virtuoso mount once the element actually exists.
@@ -161,58 +161,6 @@ export function LibraryPage({
   useEffect(() => {
     setScrollEl(scrollRoot.current);
   }, [scrollRoot]);
-  // itemsRef shadows items[] so the librarySet subscriber below can
-  // diff the current list without re-binding when items changes.
-  const itemsRef = useRef<SavedTrack[]>([]);
-  useEffect(() => {
-    itemsRef.current = items;
-  }, [items]);
-
-  const loadMore = useCallback(async () => {
-    if (inFlightRef.current) return;
-    if (totalRef.current > 0 && offsetRef.current >= totalRef.current) return;
-    inFlightRef.current = true;
-    setLoading(true);
-    try {
-      const page = await backend.GetSavedTracks(PAGE_SIZE, offsetRef.current);
-      offsetRef.current += page.items.length;
-      totalRef.current = page.total;
-      // De-dupe by id before appending. Liked Songs is ordered newest-first,
-      // so saving a track shifts everything down a server-offset and the next
-      // offset-paged fetch re-returns a boundary track we already hold; without
-      // this filter that duplicate reaches items[], collides on the uri key,
-      // and react-virtuoso renders it repeating (aria.fm-tvt). Mirrors the
-      // dedupe refreshTop already does on prepend. Offset still advances by the
-      // raw page size so the fetch cursor keeps moving forward.
-      setItems((prev) => {
-        const existing = new Set(prev.map((it) => it.track.id));
-        const fresh = page.items.filter((it) => !existing.has(it.track.id));
-        return fresh.length > 0 ? [...prev, ...fresh] : prev;
-      });
-      // Every track returned from /v1/me/tracks is by definition Liked,
-      // so seed the librarySet cache up-front. Without this, the right-
-      // click menu on a Liked Songs row would label the toggle "Save to
-      // Liked Songs" until the per-id contains roundtrip resolves.
-      preloadAsSaved(
-        "track",
-        page.items.map((it) => it.track.id),
-      );
-      setTotal(page.total);
-      failedRef.current = false;
-      setFailed(false);
-    } catch (e) {
-      failedRef.current = true;
-      setFailed(true);
-      // A paging failure (the list is already on screen) gets a toast; an
-      // initial-load failure surfaces as the inline retry block instead, so
-      // it isn't double-reported and the user has an obvious way to recover.
-      if (offsetRef.current > 0) toast.push(formatError(e));
-    } finally {
-      inFlightRef.current = false;
-      setLoading(false);
-      setLoaded(true);
-    }
-  }, [toast]);
 
   // Warm the other tabs' caches only after the first Songs page settles.
   // Firing them in the same commit as the visible fetch put ~9-10 requests
@@ -228,54 +176,21 @@ export function LibraryPage({
     });
   }, [loadMore]);
 
-  // refreshTop pulls the first page of /v1/me/tracks and merges any
-  // ids we don't already have into the top of items[]. Used when the
-  // page becomes visible again — Spotify orders Liked Songs by
-  // date-saved-desc so anything the user saved while elsewhere in
-  // the app lives at offset 0..49. Errors are logged, not toasted —
-  // this runs in the background and shouldn't interrupt the user.
-  const refreshTop = useCallback(async () => {
-    try {
-      const page = await backend.GetSavedTracks(PAGE_SIZE, 0);
-      preloadAsSaved(
-        "track",
-        page.items.map((it) => it.track.id),
-      );
-      const prev = itemsRef.current;
-      const existing = new Set(prev.map((it) => it.track.id));
-      const fresh = page.items.filter((it) => !existing.has(it.track.id));
-      if (fresh.length > 0) {
-        // Decrement firstItemIndex by the prepend count in the same commit as
-        // the setItems, so Virtuoso's per-index size/key cache stays aligned.
-        // Without this the freshly-saved tracks desync the cache and the list
-        // duplicates rows (aria.fm-tvt).
-        setFirstItemIndex((i) => i - fresh.length);
-        setItems([...fresh, ...prev]);
-      }
-      totalRef.current = page.total;
-      setTotal(page.total);
-    } catch (e) {
-      console.warn(
-        "LibraryPage refreshTop:",
-        e instanceof Error ? e.message : e,
-      );
-    }
-  }, []);
-
   // When the Library tab becomes visible after being hidden (page
   // stays mounted via display:none for scroll-position preservation),
   // refetch the top page so freshly-saved tracks show up. Initial
   // mount is covered by loadMore(); guard skips the duplicate fetch.
   useEffect(() => {
     if (!visible) return;
-    if (offsetRef.current === 0) {
+    const s = pager.getState();
+    if (s.items.length === 0) {
       // Nothing loaded yet. If the initial load failed, retry it now that
       // the user is back on the page; otherwise the mount effect owns it.
-      if (failedRef.current) loadMore();
+      if (s.status === "failed") pager.loadMore();
       return;
     }
-    refreshTop();
-  }, [visible, refreshTop, loadMore]);
+    pager.refreshTop();
+  }, [visible, pager]);
 
   // Auto-recover a failed initial load when the session comes up. The cold-
   // start fetch can fire before the web API token is ready; once the session
@@ -284,34 +199,28 @@ export function LibraryPage({
   useEffect(() => {
     const prev = prevSessionRef.current;
     prevSessionRef.current = sessionState;
+    const s = pager.getState();
     if (
       sessionState === "connected" &&
       prev !== "connected" &&
-      failedRef.current &&
-      offsetRef.current === 0
+      s.status === "failed" &&
+      s.items.length === 0
     ) {
-      loadMore();
+      pager.loadMore();
     }
-  }, [sessionState, loadMore]);
+  }, [sessionState, pager]);
 
   // Drop rows from the visible list the moment librarySet emits that
   // they've been unsaved (right-click → Remove from Liked Songs).
-  // Without this, the row stays in items[] until the user navigates
-  // away and back to force a re-fetch. Total counter is decremented
-  // by the same delta so the header stays in sync.
-  useEffect(() => {
-    return subscribeLibrary(() => {
-      const prev = itemsRef.current;
-      const filtered = prev.filter(
-        (it) => libIsSaved("track", it.track.id) !== false,
-      );
-      if (filtered.length === prev.length) return;
-      const removed = prev.length - filtered.length;
-      setItems(filtered);
-      totalRef.current = Math.max(0, totalRef.current - removed);
-      setTotal(totalRef.current);
-    });
-  }, []);
+  // Without this, the row stays in the list until the user navigates
+  // away and back to force a re-fetch.
+  useEffect(
+    () =>
+      subscribeLibrary(() =>
+        pager.removeUnsaved((id) => libIsSaved("track", id) !== false),
+      ),
+    [pager],
+  );
 
   // Infinite scroll is now driven by Virtuoso's endReached (see render);
   // the old sentinel IntersectionObserver is gone with virtualization.
