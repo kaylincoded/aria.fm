@@ -17,7 +17,6 @@ import { resolveTheme } from "./lib/theme/preference";
 import * as zoom from "./lib/zoom";
 import { useQueueCount } from "./lib/queueCount";
 import { createPlayToggle } from "./lib/playToggle";
-import { toggleSavedTrack } from "./lib/librarySet";
 import {
   clearAccountProfile,
   ensureAccountProfile,
@@ -57,25 +56,7 @@ import { transportMode, type ReachStatePayload } from "./lib/reachability";
 import { routeKey } from "./types/ui";
 import { HeroBackdropProvider } from "./components/HeroBackdrop";
 import { SignOutConfirm } from "./components/SignOutConfirm";
-import { matchesShortcut } from "./lib/shortcuts";
-
-// What counts as "the user is typing", for the global shortcut guard below.
-// Listed by what CAN take text rather than by what cannot, so an input type
-// added to the app later has to opt IN to swallowing every bare shortcut.
-const TYPING_INPUT_TYPES = new Set([
-  "text",
-  "search",
-  "email",
-  "url",
-  "tel",
-  "password",
-  "number",
-  "date",
-  "datetime-local",
-  "month",
-  "week",
-  "time",
-]);
+import { useGlobalShortcuts } from "./lib/useGlobalShortcuts";
 
 export default function App() {
   // mainRef is created at the top-level shell so NavProvider can wire its
@@ -774,179 +755,22 @@ function AppContent({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  useEffect(() => {
-    if (!signedIn) return;
-    const onKey = (e: KeyboardEvent) => {
-      // Ctrl/⌘+K toggles the global command palette. Handled before the
-      // editable-element guard so it works while typing in the Search box too
-      // (⌘ on macOS, Ctrl on Linux/Windows).
-      if (matchesShortcut(e, "palette")) {
-        e.preventDefault();
-        if (!overlayRef.current.preferencesOpen && !overlayRef.current.whatsNewOpen)
-          setCommandOpen((v) => !v);
-        return;
-      }
-      // Ctrl/⌘+L → Library and Ctrl/⌘+. → Queue live up here with Ctrl+K so
-      // they also fire while the palette is open — its command rows advertise
-      // exactly these chords, and a hint that only works when the palette is
-      // closed would be a lie.
-      if (matchesShortcut(e, "library")) {
-        e.preventDefault();
-        setCommandOpen(false);
-        navRef.current.reset("library");
-        return;
-      }
-      if (matchesShortcut(e, "queue")) {
-        e.preventDefault();
-        setCommandOpen(false);
-        setQueueOpen((v) => !v);
-        return;
-      }
-      // Ctrl/⌘+S toggles Liked Songs membership for the PLAYING track.
-      // preventDefault matters: Chromium otherwise offers to save the page.
-      if (matchesShortcut(e, "likeCurrent")) {
-        e.preventDefault();
-        const item = playbackRef.current?.item;
-        if (item?.id) runQuiet(() => toggleSavedTrack(item.id).then(() => {}));
-        return;
-      }
-      // While the palette is open it owns the keyboard (Esc/arrows/Enter).
-      if (overlayRef.current.commandOpen) return;
-
-      // Typing swallows every bare shortcut; a control you cannot type into
-      // must not. Every <input> used to count, which meant a focused slider
-      // silently disabled space, n and p — so a click on the seek bar left
-      // play/pause dead until you clicked somewhere else (aria.fm-yvdb).
-      const t = e.target as HTMLElement | null;
-      const inputType = t?.tagName === "INPUT" ? (t as HTMLInputElement).type : "";
-      if (
-        t &&
-        (t.isContentEditable ||
-          t.tagName === "TEXTAREA" ||
-          (t.tagName === "INPUT" && TYPING_INPUT_TYPES.has(inputType)))
-      )
-        return;
-      // A focused slider does own its arrow keys — stepping the value is what
-      // they are for there, and the seek bar commits that step on keyup — so
-      // the global seek/skip bindings stand aside for those and only those.
-      if (inputType === "range" && e.key.startsWith("Arrow")) return;
-      // Cmd/Ctrl+, opens Preferences — Spotify/macOS standard.
-      if (matchesShortcut(e, "preferences")) {
-        e.preventDefault();
-        setPreferencesOpen((v) => !v);
-        return;
-      }
-      // Alt+Left goes back in the nav stack (browser-style). Gated on
-      // canBack and on any visible overlay so a back-nav can't happen
-      // out of the user's view while lyrics / queue / prefs are open.
-      {
-        const ov = overlayRef.current;
-        if (
-          e.altKey &&
-          e.key === "ArrowLeft" &&
-          navRef.current.canBack &&
-          !ov.preferencesOpen &&
-          !ov.whatsNewOpen &&
-          !ov.lyricsOpen &&
-          !ov.queueOpen
-        ) {
-          e.preventDefault();
-          navRef.current.back();
-          return;
-        }
-      }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-
-      const ov = overlayRef.current;
-      // Lyrics answers Escape before the nav stack gets it: it covers the
-      // page and hides the BackBar, so there is nothing else Escape can
-      // usefully mean while it is open. Guarded on the overlays that own
-      // Escape themselves — Preferences, What's New and the palette — so one
-      // press never closes two things; the queue panel has no Escape handler
-      // of its own, so nothing there to collide with (aria.fm-df1h).
-      if (
-        e.key === "Escape" &&
-        ov.lyricsOpen &&
-        !ov.preferencesOpen &&
-        !ov.whatsNewOpen &&
-        !ov.commandOpen
-      ) {
-        e.preventDefault();
-        setLyricsOpen(false);
-        return;
-      }
-
-      // ESC pops the nav stack when no modal/overlay is consuming it.
-      // PreferencesModal has its own close path; the queue panel is a toggle,
-      // not a stack entry, and lyrics is handled just above.
-      if (
-        e.key === "Escape" &&
-        navRef.current.canBack &&
-        !ov.preferencesOpen &&
-        !ov.whatsNewOpen &&
-        !ov.lyricsOpen &&
-        !ov.queueOpen
-      ) {
-        e.preventDefault();
-        navRef.current.back();
-        return;
-      }
-
-      const pb = playbackRef.current;
-      switch (e.key) {
-        case " ": {
-          e.preventDefault();
-          // Ignore OS auto-repeat while space is held — one play/pause per
-          // press. preventDefault still runs on repeats so a held space
-          // doesn't scroll the page.
-          if (e.repeat) break;
-          handleTogglePlayback();
-          break;
-        }
-        // Seek and skip act on the player holding this track; with the
-        // transport parked (aria.fm-ry1t) there is none, and the bar's own
-        // buttons are disabled for the same reason.
-        case "ArrowLeft": {
-          if (!pb?.item || transportRef.current !== "live") return;
-          e.preventDefault();
-          const next = Math.max(0, (pb.progress_ms ?? 0) - 5000);
-          handleSeek(next);
-          break;
-        }
-        case "ArrowRight": {
-          if (!pb?.item || transportRef.current !== "live") return;
-          e.preventDefault();
-          const next = Math.min(
-            pb.item.duration_ms,
-            (pb.progress_ms ?? 0) + 5000,
-          );
-          handleSeek(next);
-          break;
-        }
-        case "n":
-        case "N":
-          if (transportRef.current === "live") handleNext();
-          break;
-        case "p":
-        case "P":
-          if (transportRef.current === "live") handlePrev();
-          break;
-      }
-    };
-    // Mouse-side-button → nav.back is intentionally NOT wired in this
-    // build. WebKitGTK + Wails3 alpha strips real button codes on
-    // non-primary mouse presses, so right-click and side-button both
-    // report button=0,buttons=0 on mousedown and there's no reliable
-    // way to distinguish them. The previous heuristic caught right-
-    // clicks too and navigated away whenever a context menu opened.
-    // BackBar's UI button + keyboard back stay; physical side-button
-    // can land again if a future WebKitGTK ships real button codes.
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signedIn]);
+  useGlobalShortcuts({
+    signedIn,
+    overlayRef,
+    navRef,
+    playbackRef,
+    transportRef,
+    setCommandOpen,
+    setQueueOpen,
+    setPreferencesOpen,
+    setLyricsOpen,
+    runQuiet,
+    handleTogglePlayback,
+    handleSeek,
+    handleNext,
+    handlePrev,
+  });
 
   // renderDetail maps a detail route to its page. PageStack invokes this
   // for each card in the detail stack; card identity (and thus remount on
