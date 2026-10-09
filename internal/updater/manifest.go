@@ -12,18 +12,12 @@ import (
 )
 
 // A release manifest declares what each published artifact IS, so the updater
-// stops inferring it from the filename.
+// need not infer it from link names (aria.fm-bwq, aria.fm-dsvh), where a miss
+// looks like "no newer release".
 //
-// Substring matching against link names has now shipped the same defect twice
-// — aria.fm-bwq on linux, then aria.fm-dsvh on macOS — because the names are
-// chosen by the release job and matched by the updater, and nothing ever
-// related the two. Worse, a miss is indistinguishable from "no newer release"
-// unless something says otherwise.
-//
-// The manifest is generated at signing time from the registry's own file
-// listing (scripts/release-manifest.sh) and signed with the same offline key
-// as every other artifact, so a compromised pipeline cannot mint one the
-// updater accepts (aria.fm-x6ja).
+// Generated at signing time (scripts/release-manifest.sh) and signed with the
+// same offline key as every artifact, so a compromised pipeline cannot mint
+// one the updater accepts (aria.fm-x6ja).
 
 // manifestSchema is the version this build understands. A newer release
 // carrying a schema this build does not know falls back to the legacy
@@ -46,10 +40,8 @@ type manifestArtifact struct {
 	OS   string `json:"os"`
 	Arch string `json:"arch"`
 	Kind string `json:"kind"`
-	// Applyable false is a positive statement: the updater knows about this
-	// artifact and cannot apply it. That is what lets the app say "a newer
-	// release exists but this install cannot update itself" rather than
-	// reporting the same thing as being current.
+	// Applyable false lets the app say "a newer release exists but this
+	// install cannot update itself" instead of reporting it as current.
 	Applyable bool   `json:"applyable"`
 	URL       string `json:"url"`
 	Sig       string `json:"sig"`
@@ -63,12 +55,8 @@ func installKind() string {
 	case "windows":
 		return "installer"
 	case "darwin":
-		// NOT "dmg". The install came from one, but a disk image cannot be
-		// applied in place — it is read-only, and mounting one to copy out of
-		// it is not an atomic replace. macOS updates arrive as a zip of the
-		// .app (aria.fm-qcdr). A release that publishes only dmgs therefore
-		// reports no applyable asset here, which is the honest answer rather
-		// than a silent no-op.
+		// NOT "dmg": a disk image cannot be applied in place, so macOS
+		// updates arrive as a zip of the .app (aria.fm-qcdr).
 		return "zip"
 	}
 	if isAppImageInstall() {
@@ -79,9 +67,9 @@ func installKind() string {
 
 // fetchManifest downloads and verifies a release's manifest.
 //
-// Verification is not optional and there is no unsigned path: the manifest
-// decides which bytes get swapped over a running binary, so an unsigned one
-// would be a redirection primitive for anyone who can write to the registry.
+// There is no unsigned path: the manifest decides which bytes replace a
+// running binary, so an unsigned one would let anyone who can write to the
+// registry redirect the update.
 func fetchManifest(ctx context.Context, url string) (*manifest, error) {
 	if updatePublicKey == "" {
 		return nil, errNoVerifyKey
@@ -98,8 +86,8 @@ func fetchManifest(ctx context.Context, url string) (*manifest, error) {
 		return nil, err
 	}
 
-	// Signature first: it is tiny, and its absence means this release predates
-	// manifests, which is the common case for every tag through v0.7.3.
+	// Signature first: it is tiny, and its absence means the release predates
+	// manifests (every tag through v0.7.3).
 	sig, err := fetchSmall(ctx, sigURL, maxSigSize)
 	if err != nil {
 		return nil, fmt.Errorf("updater: fetch manifest signature: %w", err)
@@ -139,8 +127,7 @@ func (m *manifest) selectArtifact(goos, goarch, kind string) (manifestArtifact, 
 	return manifestArtifact{}, false
 }
 
-// manifestURL is where a release's manifest lives, derived from any asset URL
-// on that release so it follows whatever host and path the links use.
+// manifestURL is where a release's manifest lives under its downloads prefix.
 func manifestURL(tag, downloadsBase string) string {
 	return downloadsBase + "/aria-fm-" + tag + "-manifest.json"
 }
@@ -148,14 +135,10 @@ func manifestURL(tag, downloadsBase string) string {
 // resolveFromManifest reports the artifact URL this install should apply, and
 // whether the release is applyable here at all.
 //
-// ok is false when there is no usable manifest — no signature published, a
-// schema this build does not understand, a fetch failure. That is not an
-// error worth surfacing: it means the release predates manifests, and the
-// caller falls back to the legacy matcher. A manifest that IS present and
-// fails verification is also ok=false, deliberately: falling back is no worse
-// than the behaviour before manifests existed, and refusing to update at all
-// because an attacker served a bad signature would hand them a denial of
-// service.
+// ok is false when there is no usable manifest, and the caller falls back to
+// the legacy matcher. That includes a manifest that fails verification:
+// refusing to update over a bad signature would hand an attacker a denial of
+// service, and the fallback is still signature-checked.
 func resolveFromManifest(ctx context.Context, r gitlabRelease) (url string, applyable bool, ok bool) {
 	base := downloadsBase(r)
 	if base == "" {
@@ -168,9 +151,7 @@ func resolveFromManifest(ctx context.Context, r gitlabRelease) (url string, appl
 	}
 	a, found := m.selectArtifact(runtime.GOOS, runtime.GOARCH, installKind())
 	if !found {
-		// The manifest is authoritative: it lists everything published, so
-		// "not in it" means this platform got no build, not that the lookup
-		// was wrong.
+		// Authoritative: absent means this platform got no build.
 		return "", false, true
 	}
 	if !a.Applyable {
@@ -187,10 +168,9 @@ func resolveFromManifest(ctx context.Context, r gitlabRelease) (url string, appl
 // link on the release, so the manifest is looked for wherever the release's
 // own assets live rather than at a hardcoded host.
 func downloadsBase(r gitlabRelease) string {
-	// Both fields, every link: which one carries the permanent
-	// /-/releases/<tag>/downloads/ path depends on how the link was created.
-	// On the live releases it is direct_asset_url; the versioned links that
-	// CI creates put it in url. Checking only one silently finds nothing.
+	// Which field carries the /downloads/ path depends on how the link was
+	// created (direct_asset_url on live releases, url on CI's versioned
+	// links), so check both.
 	for _, l := range r.Assets.Links {
 		for _, u := range []string{l.DirectAssetURL, l.URL} {
 			if i := strings.LastIndex(u, "/downloads/"); i >= 0 {

@@ -9,9 +9,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   workers: process.env.CI ? 1 : undefined,
-  // JUnit alongside the HTML report in CI: GitLab reads it into the MR
-  // widget, so a failure names itself on the merge request instead of only
-  // inside a job log nobody opens (aria.fm-m79r).
+  // JUnit in CI: GitLab reads it into the MR widget, so a failure names
+  // itself on the merge request (aria.fm-m79r).
   reporter: process.env.CI
     ? [["list"], ["html", { open: "never" }], ["junit", { outputFile: "junit.xml" }]]
     : [["list"]],
@@ -31,18 +30,16 @@ export default defineConfig({
       url: "http://127.0.0.1:4321",
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
-      // Without these the server's own error is swallowed and all anyone sees
-      // is "Timed out waiting 60000ms", which names the symptom and nothing else.
+      // Without these the server's own error is swallowed behind a bare
+      // "Timed out waiting" message.
       stdout: "pipe",
       stderr: "pipe",
     },
     {
-      // A real aria-server, because the CSP nonce exists nowhere else: vite
-      // preview serves index.html verbatim, placeholder and all, and serves no
-      // policy at all. Built by the caller — `go build -o build/bin/aria-server
-      // ./cmd/aria-server` — so a missing binary fails loudly here rather than
-      // turning the nonce spec into a skip. A spec that skips in CI reports
-      // without executing, which is the thing this project has a gate against.
+      // A real aria-server, because only it serves the CSP nonce; vite preview
+      // serves no policy. Built by the caller (`go build -o build/bin/aria-server
+      // ./cmd/aria-server`) so a missing binary fails loudly instead of turning
+      // the nonce spec into a skip.
       command: "./build/bin/aria-server",
       // From the repo root: a dev build resolves frontend/dist relative to its
       // working directory, and Playwright would otherwise start it in

@@ -6,12 +6,9 @@ import (
 	"time"
 )
 
-// Contract C-3 says a reconnect must count down through the backoff schedule
-// and that "the observed intervals must match the documented ones" — 2s, 5s,
-// 15s, then disconnected. This is the unit half of that. It does NOT replace
-// C-3's recording: nothing here induces a real network drop, and a schedule
-// that is correct in isolation can still be driven wrongly by the session
-// lifecycle (aria.fm-ymmw).
+// The unit half of contract C-3 (backoff of 2s, 5s, 15s, 60s, then
+// disconnected). It does not replace C-3's recording: nothing here induces a
+// real network drop (aria.fm-ymmw).
 
 // The literals are written out on purpose. Comparing reconnectDelay against
 // reconnectBackoff would assert the array equals itself and pass through any

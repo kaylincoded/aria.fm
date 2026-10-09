@@ -51,10 +51,8 @@ export function PlaylistPage({
   const nav = useNav();
   const playlistOps = usePlaylistOps();
 
-  // Lazy init prefers the resolved entity, falls back to a hint stashed
-  // by the previous page (search card click). Mirrors AlbumPage so the
-  // hero name + cover paint instantly on first frame instead of flashing
-  // a skeleton.
+  // Prefer the resolved entity, then a hint stashed by the previous page, so
+  // the hero paints on the first frame instead of a skeleton.
   const [playlist, setPlaylist] = useState<Playlist | null>(
     () => peekPlaylist(id) ?? peekPlaylistHint(id) ?? null,
   );
@@ -65,10 +63,8 @@ export function PlaylistPage({
   const [paging, setPaging] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Initial fetch — GetPlaylist returns metadata + inline first 100
-  // items. tracks.total tells us whether the rest still need loading
-  // (see the GetPlaylistTracksAll effect below). Routed through
-  // entityCache for back-button / re-visit free of round-trip.
+  // GetPlaylist returns metadata plus the first 100 items inline; the effect
+  // below pulls the rest. Routed through entityCache so re-visits are free.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -122,10 +118,8 @@ export function PlaylistPage({
     };
   }, [id, nav]);
 
-  // Playlists can be much longer than albums (1k+ items is common). Pull
-  // the rest in a single backend call once the inline first page is in;
-  // the backend fetches the remaining pages concurrently. restLoadedRef
-  // gates it to one fire per id (replaces the old per-page chain).
+  // Pull the rest in one backend call (it fetches the remaining pages
+  // concurrently). restLoadedRef gates it to once per id.
   const restLoadedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!playlist?.tracks) return;
@@ -157,10 +151,8 @@ export function PlaylistPage({
 
   const cover = useTrackArt(playlist?.images?.[0]?.url);
 
-  // Strip Spotify's HTML-flavoured description into plain text. The
-  // API hands back &amp; etc + occasional <a> tags; rendering raw is
-  // an XSS risk and we want a single-line truncate-on-overflow anyway.
-  // Memoized so re-renders don't reparse on every paint.
+  // Spotify descriptions carry entities and the odd <a> tag; rendering them
+  // raw is an XSS risk, so reduce to plain text.
   const description = useMemo(
     () => decodePlaylistDescription(playlist?.description),
     [playlist?.description],
@@ -242,9 +234,7 @@ export function PlaylistPage({
         </div>
         <div className="flex flex-col justify-end gap-2 min-w-0 flex-1">
           {/* hero-text-shadow + foreground-alpha, matching AlbumPage
-              (aria.fm-jwpx): this header sits in the hero's least-scrimmed
-              band, where the muted token and no shadow left the metadata
-              unreadable over light cover photos. */}
+              (aria.fm-jwpx): the muted token is unreadable over light covers. */}
           <p className="hero-text-shadow text-[10px] uppercase tracking-widest text-foreground/55">
             {playlist.public ? "playlist" : "private playlist"}
           </p>
@@ -316,24 +306,19 @@ export function PlaylistPage({
 // guarding every reference.
 type PlaylistTrackWithTrack = Omit<PlaylistTrack, "track"> & { track: Track };
 
-// Spotify playlist descriptions are HTML-flavoured (entities + the
-// occasional anchor tag). Parse and pull out plain text rather than
-// trust the source enough to render — descriptions show up in a
-// limited single-line slot anyway, so anchor links would be lost
-// regardless.
+// Spotify playlist descriptions are HTML-flavored; pull out plain text
+// rather than trust the source enough to render it.
 function decodePlaylistDescription(raw: string | undefined): string {
   if (!raw) return "";
   if (typeof DOMParser === "undefined") return raw;
-  // DOMParser parses inertly — it never runs scripts or loads resources — so
-  // decoding entities and stripping tags out of Spotify's HTML-flavoured
-  // description carries no injection risk, unlike assigning to innerHTML
-  // (aria.fm-nq0).
+  // DOMParser parses inertly (no scripts, no resource loads), unlike
+  // assigning to innerHTML (aria.fm-nq0).
   const doc = new DOMParser().parseFromString(raw, "text/html");
   return (doc.body.textContent || "").trim();
 }
 
-// Playlist total length: "1h 23m" / "42m" / "0:48" forms. Mirrors
-// AlbumPage's fmtAlbumDuration so detail pages format alike.
+// Playlist total length: "1h 23m" / "42m 05s" / "48s". Mirrors AlbumPage's
+// fmtAlbumDuration so detail pages format alike.
 function fmtPlaylistDuration(ms: number): string {
   const total = Math.floor(ms / 1000);
   const h = Math.floor(total / 3600);

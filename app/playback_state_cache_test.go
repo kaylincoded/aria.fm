@@ -7,15 +7,9 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// aria.fm-lsf: the poll's change check used to marshal BOTH the previous and
-// the new snapshot on every tick. The previous one's encoding is now kept
-// beside it, so only the new one is marshalled.
-//
-// That introduces a hazard the old code did not have: two fields describing
-// one thing. If lastStateJSON is ever left describing a snapshot that is no
-// longer in lastState, a real change compares equal and the UI simply stops
-// updating — silently, at a 2s cadence, in the direction that loses data.
-// These tests exist for that hazard, not for the saved marshal.
+// lastStateJSON caches lastState's encoding so the poll marshals only the new
+// snapshot (aria.fm-lsf). If the two drift, a real change compares equal and
+// the UI silently stops updating. These tests guard that invariant.
 
 func playing(name string, progress int) *types.PlaybackState {
 	return &types.PlaybackState{
@@ -58,9 +52,8 @@ func TestFreezePlaybackKeepsTheCachedEncodingCoherent(t *testing.T) {
 	a.freezePlayback()
 	assertCacheCoherent(t, a, "after freezePlayback")
 
-	// And the consequence, stated as behaviour: re-offering the frozen state
-	// must read as no change. With a stale encoding it would look like a
-	// change, and the app would emit on every poll forever.
+	// Re-offering the frozen state must read as no change; with a stale
+	// encoding the app would emit on every poll forever.
 	a.mu.RLock()
 	frozen := *a.lastState
 	a.mu.RUnlock()
@@ -107,8 +100,8 @@ func TestStateChangedStillDetectsChanges(t *testing.T) {
 }
 
 // stateChanged hands back the encoding it just computed so the caller can
-// store it instead of marshalling again. If it returned something else, the
-// cache would be poisoned at the moment of the store rather than later.
+// store it instead of marshaling again. Anything else poisons the cache at
+// the moment of the store.
 func TestStateChangedReturnsTheEncodingOfWhatItWasGiven(t *testing.T) {
 	a := &App{emit: &recordingEmitter{}}
 	a.mu.Lock()

@@ -11,10 +11,8 @@ import (
 	"testing"
 )
 
-// aria.fm-qcdr. A macOS update replaces a DIRECTORY, which every other
-// platform's path does not, so the failure modes are different: a half-swapped
-// bundle is an app that will not launch, and there is no "next launch" to fix
-// it on.
+// aria.fm-qcdr. A macOS update replaces a DIRECTORY: a half-swapped bundle is
+// an app that will not launch, with no next launch to fix it on.
 
 func TestAppBundleFor(t *testing.T) {
 	cases := []struct {
@@ -94,9 +92,8 @@ func TestSwapBundleReplacesInPlace(t *testing.T) {
 	}
 }
 
-// The failure that matters. If installing the new bundle fails after the old
-// one has been moved aside, the app must come back — an app that failed to
-// update is recoverable, an app that is simply gone is not.
+// If installing the new bundle fails after the old one moved aside, the app
+// must come back.
 func TestSwapBundleRollsBackWhenInstallFails(t *testing.T) {
 	dir := t.TempDir()
 	live := makeBundle(t, dir, "aria.fm.app")
@@ -165,10 +162,7 @@ func TestUnzipBundleFindsTheApp(t *testing.T) {
 	}
 }
 
-// A zip that writes outside the destination would let a release archive
-// overwrite arbitrary files. The bytes are minisign-verified by then, so this
-// is defence against our own build producing something wrong rather than
-// against a forged archive — but it costs nothing and the failure is silent.
+// A zip entry that writes outside the destination must be refused.
 func TestUnzipBundleRefusesTraversal(t *testing.T) {
 	dir := t.TempDir()
 	for name, entry := range map[string]string{
@@ -177,11 +171,8 @@ func TestUnzipBundleRefusesTraversal(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			zp := filepath.Join(dir, name+".zip")
-			// The zip must be VALID apart from the traversal entry — it
-			// contains a real .app. The first version shipped only the
-			// traversal entry, so unzipBundle failed with "no .app found"
-			// whether the guard existed or not: removing the guard entirely
-			// left the test green. It passed for the wrong reason.
+			// Valid apart from the traversal entry, with a real .app, so the
+			// test can't pass on "no .app found" without the guard.
 			writeZip(t, zp, map[string]string{
 				entry:                                "x",
 				"aria.fm.app/Contents/MacOS/aria.fm": "binary",
@@ -205,9 +196,7 @@ func TestUnzipBundleRefusesTraversal(t *testing.T) {
 }
 
 // An entry with a leading slash does NOT escape: filepath.Join re-roots it
-// inside the destination. So the contract here is containment, not refusal —
-// asserting an error would be asserting the wrong thing, which the first
-// version of this test did.
+// inside the destination. The contract is containment, not refusal.
 func TestUnzipBundleContainsAbsoluteEntries(t *testing.T) {
 	dir := t.TempDir()
 	zp := filepath.Join(dir, "abs.zip")
@@ -247,20 +236,12 @@ func TestUnzipBundleRefusesAZipWithNoApp(t *testing.T) {
 	}
 }
 
-// The signature check must ACCEPT a bundle signed by this team. This is the
-// green case, and its absence is why a shipped bug survived: the requirement
-// string was missing its leading "=", so codesign read it as a file path and
-// errored on every bundle — signed or not. The refuse-an-unsigned-bundle test
-// below passed throughout, for the wrong reason.
-//
-// Needs a real signed bundle, so it is skipped where there is none rather than
-// asserted against a fixture that cannot answer the question.
+// The signature check must ACCEPT a bundle signed by this team; without this
+// green case, a requirement that rejects everything passes the refusal test
+// below. Skipped where no real signed bundle exists.
 func TestVerifyBundleSignatureAcceptsAProperlySignedBundle(t *testing.T) {
-	// Candidates are searched for one that CLAIMS our team, rather than
-	// assuming any aria.fm.app on the machine is one of ours. The first
-	// version of this test took /Applications/aria.fm.app — which on this
-	// machine was an ad-hoc-signed 0.7.4 — and failed for the correct reason
-	// about the wrong bundle, which is its own kind of false signal.
+	// Search for a candidate that CLAIMS our team; an installed aria.fm.app
+	// may be ad-hoc signed.
 	candidates := []string{
 		os.ExpandEnv("$HOME/Projects/aria.fm/dist/electron/mac-arm64/aria.fm.app"),
 		os.ExpandEnv("$HOME/Projects/aria.fm/dist/electron/mac-universal/aria.fm.app"),
@@ -289,9 +270,8 @@ func TestVerifyBundleSignatureAcceptsAProperlySignedBundle(t *testing.T) {
 	}
 }
 
-// The signature check must refuse an unsigned bundle. This is the second of
-// the two verifications — minisign covers the zip's bytes, this covers what
-// was inside it — and a bare `codesign --verify` would pass here.
+// The signature check must refuse an unsigned bundle, which a bare
+// `codesign --verify` would pass.
 func TestVerifyBundleSignatureRefusesAnUnsignedBundle(t *testing.T) {
 	dir := t.TempDir()
 	app := makeBundle(t, dir, "unsigned.app")

@@ -7,26 +7,10 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// The slice of *webapi.Client this package drives, named so it can be
-// faked (aria.fm-q2w8).
-//
-// The audit's gap was "app.go 3602 LOC @ 12.6%", and the reason that number
-// would not move is here: every catalog, library, queue and transport call in
-// app.go went through a concrete *webapi.Client, which means every one of them
-// needed a live Spotify session to execute. w2-backend-seams narrowed the
-// small dependencies — auth to four methods (aria.fm-hxwi), the player, the
-// clock (aria.fm-ymmw) — and left the large one concrete, so the four seams it
-// added could be tested and the other ~90 methods could not.
-//
-// Grouped rather than flat. A single 46-method interface would compile
-// identically, but the groups are the actual seams: a fake in a radio test
-// implements catalogAPI and queueAPI and nothing else, and the compiler says
-// so. Helper functions keep taking their own narrower interfaces at the point
-// of use (playAPI, devicesLister in play_recovery.go) — this is the field's
-// type, not a replacement for those.
-//
-// *webapi.Client satisfies spotifyAPI structurally; New still takes the
-// concrete client, so cmd/aria-server is unchanged.
+// spotifyAPI is the slice of *webapi.Client this package drives, named so it
+// can be faked (aria.fm-q2w8). Grouped so a fake can implement only the
+// groups a test needs. Helpers still take their own narrower interfaces
+// (playAPI, devicesLister in play_recovery.go).
 type spotifyAPI interface {
 	transportAPI
 	queueAPI
@@ -51,8 +35,8 @@ type transportAPI interface {
 	TransferPlayback(ctx context.Context, deviceID string, play bool) error
 }
 
-// queueAPI is Spotify's up-next queue. Two calls, and both of them lie in
-// ways this package has to compensate for — see queue.go.
+// queueAPI is Spotify's up-next queue. Both calls return data this package
+// has to compensate for; see queue.go.
 type queueAPI interface {
 	GetQueue(ctx context.Context) (*types.Queue, error)
 	AddToQueue(ctx context.Context, uri, deviceID string) error
@@ -103,7 +87,5 @@ type playlistAPI interface {
 	UnfollowPlaylist(ctx context.Context, playlistID string) error
 }
 
-// Compile-time proof the real client still fits. Without this the field's
-// type could drift from the client and nothing would say so until
-// cmd/aria-server failed to build.
+// Compile-time proof the real client still fits.
 var _ spotifyAPI = (*webapi.Client)(nil)

@@ -3,20 +3,14 @@
 // (aria.fm-lzfg, w4-trust-boundary-06).
 //
 // frontend/e2e/csp-sweep.spec.ts sweeps the same surfaces against a fixture
-// catalogue: deterministic, CI-able, and blind to exactly the things a real
-// account carries. A fixture cannot host an image on a Spotify CDN, cannot
-// produce an avatar on a non-Spotify host, and renders no entity whose art
-// the proxy will actually decline. Those are the img-src cases that decide
-// whether the policy can be enforced, so they have to be observed against a
-// real session at least once.
+// catalog, which cannot reproduce real CDN images, non-Spotify avatar hosts,
+// or art the proxy declines. Those img-src cases decide whether the policy can
+// be enforced, so they need a real session.
 //
-// This is deliberately NOT a spec. Committed specs may not skip
-// (scripts/check-frontend-contract.sh), and a spec that needs a signed-in
-// aria.fm on a particular port would either skip in CI or fail there. It is
-// an operator command whose output is an artifact.
+// Not a spec: committed specs may not skip (scripts/check-frontend-contract.sh),
+// and this needs a signed-in aria.fm. It is an operator command.
 //
-// It is read-only by design: it navigates, opens panels and reads. It never
-// touches a transport control, never starts playback, never writes settings.
+// Read-only: it never touches transport controls, playback, or settings.
 //
 // Usage:
 //   1. Launch aria.fm and sign in.
@@ -31,9 +25,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// Playwright is a frontend devDependency, and this script lives in scripts/ —
-// so a bare `import "playwright"` resolves upward from scripts/, finds no
-// node_modules at the repo root, and fails. Point at the real install.
+// Playwright is a frontend devDependency; a bare import from scripts/ finds
+// no node_modules at the repo root.
 const PLAYWRIGHT = path.join(ROOT, "frontend/node_modules/playwright/index.mjs");
 if (!fs.existsSync(PLAYWRIGHT)) {
   console.error(`playwright is not installed at ${path.relative(ROOT, PLAYWRIGHT)}.`);
@@ -44,22 +37,14 @@ const { chromium } = await import(pathToFileURL(PLAYWRIGHT).href);
 const ORIGIN = process.argv[2] ?? "http://127.0.0.1:34115";
 
 /**
- * The live surfaces. Selectors are generic — a real library's entities have
- * names this script cannot know, so each drive reaches for the FIRST card of
- * a kind rather than a named one.
- *
- * Every drive that navigates ASSERTS it arrived. The first version of this
- * script did not, and reported four clean detail pages it had never opened:
- * `main button` picked up the tab strip, the click switched tabs, nothing
- * checked, and the row read clean. A surface that reports clean without being
- * reached is worse than no row at all, so arrival is now part of the drive.
+ * The live surfaces. A real library's names are unknown, so each drive takes
+ * the FIRST card of a kind. Every drive that navigates asserts it arrived: an
+ * unreached surface otherwise reads as clean.
  */
 
 /**
- * The entity grid's cards. By test id rather than by CSS structure: the
- * earlier `main div.grid > button` was a bet on markup, and matching on a
- * card's visible name is ambiguous — the now-playing bar carries the same
- * album name (aria.fm-01xx).
+ * The entity grid's cards, by test id: a card's visible name is ambiguous
+ * because the now-playing bar carries the same album name (aria.fm-01xx).
  */
 const cards = (page, kind) => page.locator(`main [data-testid="${kind}-card"]`);
 
@@ -91,10 +76,8 @@ const surfaces = [
     drive: async (page) => {
       await home(page);
       await openTab(page, "Songs");
-      // A real row. Rows used to be unreachable — no list role, no row role,
-      // no stable name — so this waited on the header's track count instead,
-      // which is true before a single row paints. aria.fm-01xx gave them a
-      // test id precisely because nothing else identifies them.
+      // Wait for a real row; the header's track count appears before any
+      // row paints (aria.fm-01xx).
       await page.locator('[data-testid="track-row"]').first().waitFor({ state: "visible" });
     },
   },
@@ -181,8 +164,8 @@ const surfaces = [
       await home(page);
       // The avatar is warmed through the proxy at launch; a non-Spotify host
       // (a Facebook-linked account, say) takes the proxy's 302 and lands on a
-      // host img-src 'self' does not name. Nothing to click — this row exists
-      // so the transcript says whether it fired on THIS account.
+      // host img-src 'self' does not name. Nothing to click; this row records
+      // whether it fired on THIS account.
       await page.waitForTimeout(500);
     },
   },
@@ -306,8 +289,6 @@ console.log(`\nwrote ${path.relative(ROOT, stem)}.txt and .json`);
 
 await browser.close();
 
-// An unreached surface is a hole: it reports nothing and looks identical to a
-// clean one in a summary. Exit non-zero so a run with holes cannot be filed
-// as a completed sweep.
+// An unreached surface looks clean in a summary, so a run with any fails.
 const holes = rows.filter((r) => !r.reached);
 process.exit(holes.length ? 1 : 0);

@@ -7,21 +7,11 @@ import (
 	"time"
 )
 
-// This is the question contract C-3 actually asks and that nothing had ever
-// answered: does the session lifecycle DRIVE the backoff schedule correctly?
-//
-// A schedule that is right in isolation can still be driven wrongly — the
-// attempt counter can fail to advance, the countdown the banner shows can
-// disagree with the delay actually waited, the app can keep retrying past the
-// last step instead of saying disconnected, or a stale retry from an earlier
-// disconnect can fire into a newer session. Those are lifecycle bugs, and
-// reconnectDelay's unit test cannot see any of them.
-//
-// It runs against the real scheduleReconnect, not a reimplementation. What
-// made that impossible before was the concrete *librespot.Session: the
-// function returns early on nil, so the whole policy was unreachable. With
-// the player and authenticator seams and an injected clock it is drivable in
-// milliseconds (aria.fm-ymmw).
+// Contract C-3: does the session lifecycle DRIVE the backoff schedule
+// correctly? Attempt counting, advertised countdowns, giving up after the last
+// step, and stale retries are lifecycle bugs reconnectDelay's unit test cannot
+// see. These run the real scheduleReconnect with an injected clock
+// (aria.fm-ymmw).
 
 // steppingClock hands out a fresh channel per wait and lets the test release
 // them one at a time, so the schedule advances on the test's terms.
@@ -58,9 +48,8 @@ func (c *steppingClock) releaseAll() {
 	}
 }
 
-// awaitWaits polls until n timers have been handed out. scheduleReconnect
-// calls the clock from inside its retry goroutine, so the wait is registered
-// asynchronously — checking immediately after the call races it.
+// awaitWaits polls until n timers have been handed out; scheduleReconnect
+// registers them from its retry goroutine.
 func (c *steppingClock) awaitWaits(t *testing.T, n int) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
@@ -157,7 +146,6 @@ func TestLifecycleWalksTheWholeBackoffSchedule(t *testing.T) {
 		if states[i].Attempt != i+1 {
 			t.Errorf("event %d attempt = %d, want %d", i, states[i].Attempt, i+1)
 		}
-		// The countdown the UI shows must be the delay actually waited —
 		// C-3 compares the observed intervals against what was advertised.
 		if states[i].NextRetryInMs != wantDelays[i].Milliseconds() {
 			t.Errorf("event %d advertised %dms, but the schedule waits %s",

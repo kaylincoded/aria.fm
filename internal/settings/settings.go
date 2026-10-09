@@ -1,13 +1,6 @@
-// Package settings persists Aria's user-configurable preferences as JSON
-// under the OS config dir. Mirrors the wbit settings.Store pattern: a
-// single Store owns the live Settings value, Update(func(*Settings))
-// applies an atomic edit + write, Get returns a copy.
-//
-// For M3.3 the only persisted knob is Cache.AudioLimitBytes (the
-// librespot audio-cache LRU cap). M6 will fan the schema out into
-// General/Playback/Account/etc. — keeping the JSON shape namespaced
-// per-section now means M6 just adds sibling fields without touching
-// existing settings.json files.
+// Package settings persists aria.fm's user preferences as JSON under the OS
+// config dir. A single Store owns the live Settings value; Update applies an
+// atomic edit + write and Get returns a copy.
 package settings
 
 import (
@@ -22,25 +15,20 @@ import (
 )
 
 // DefaultAudioLimitBytes is the audio-cache cap applied when no
-// settings.json exists yet (or the user hasn't set the value). 8 GiB
-// preserves the pre-M3.3 hardcoded behavior so users on disk don't see
-// a sudden LRU eviction on upgrade.
+// settings.json exists yet (or the user hasn't set the value).
 const DefaultAudioLimitBytes uint64 = 8 * 1024 * 1024 * 1024
 
-// dirName is the subdir under os.UserConfigDir() that holds Aria's
-// settings file. Distinct from the cache dir (under UserCacheDir).
+// dirName is the subdir under os.UserConfigDir() that holds the settings
+// file. Distinct from the cache dir (under UserCacheDir).
 const dirName = "aria.fm"
 
 // DefaultVolumePercent is the local-playback volume applied when no
-// settings.json exists yet. 100% (= full amplitude through the audio
-// backend) matches the Spotify-cloud-side volume which Aria pins to MAX so
-// the source PCM arrives uncorrupted — local attenuation is the only volume
-// control the user sees.
+// settings.json exists yet. The cloud-side volume is pinned to max, so local
+// attenuation is the only volume control the user sees.
 const DefaultVolumePercent = 100
 
-// Settings is the top-level persisted shape. New sections (General,
-// Playback, Account, ...) get added as sibling structs; the JSON tag
-// becomes a stable section namespace.
+// Settings is the top-level persisted shape. Each JSON tag is a stable
+// section namespace; new sections are added as sibling structs.
 type Settings struct {
 	Cache    CacheSettings    `json:"cache"`
 	Audio    AudioSettings    `json:"audio"`
@@ -54,22 +42,15 @@ type Settings struct {
 //
 //   - Autoplay: what happens when an album, playlist or queue runs out.
 //     "off" stops there; "on" keeps playing similar tracks. Empty means
-//     follow the Spotify account's own autoplay setting, which is what
-//     aria.fm did before this was configurable — so settings.json files
-//     predating the field need no migration and nobody's playback changes
-//     under them on upgrade (aria.fm-bq4w).
+//     follow the Spotify account's own autoplay setting, so older files need
+//     no migration (aria.fm-bq4w).
 //
-//   - Normalisation: how playback loudness is normalised. "off" leaves the
+//   - Normalisation: how playback loudness is normalized. "off" leaves the
 //     stream at unity, "auto" uses album gain in an album context and track
 //     gain otherwise, "album" and "track" pin one of the two. Empty means
-//     off, which is what every build through librespot-ffi 0.1.6 did — so,
-//     as with Autoplay, an existing settings.json needs no migration and
-//     nothing anyone hears changes on upgrade (aria.fm-ny3l).
-//
-//     Off is the default rather than "auto" despite "auto" being what the
-//     Spotify clients do: the pin bump that made this possible is an ABI
-//     break, and changing what everyone hears in the same release as an ABI
-//     break makes any resulting report impossible to attribute.
+//     off, so older files need no migration (aria.fm-ny3l). Off rather than
+//     the Spotify clients' "auto" so the default sound didn't change in the
+//     same release as an ABI break.
 type PlaybackSettings struct {
 	Autoplay      string `json:"autoplay"`
 	Normalisation string `json:"normalisation"`
@@ -79,25 +60,22 @@ type PlaybackSettings struct {
 //
 //   - HotkeyHints: when the hotkey hint caps (sidebar rows, palette
 //     commands) render. "always", "hold" (only while Ctrl/⌘ is held),
-//     or "never". Default is "hold" — always-on caps turned the sidebar
-//     into a keyboard manual (Sally consult, 2026-07-11); the modifier-
-//     HUD pattern shows the whole map exactly when a chord is starting.
-//     The frontend treats empty/unknown as "hold", so settings.json
-//     files predating the field need no migration.
+//     or "never". Default is "hold": always-on caps turn the sidebar into
+//     a keyboard manual. The frontend treats empty/unknown as "hold".
 type UISettings struct {
 	HotkeyHints string `json:"hotkey_hints"`
 	// Theme is the selected palette (Preferences > Appearance, aria.fm-dxxs).
 	// One self-describing string: "aria" for the native palette, "omarchy" to
 	// follow the desktop, or "builtin:<slug>" / "custom:<slug>". The catalog
-	// lives in the frontend, so Go validates the SHAPE and not the slug —
-	// rejecting a name this build has not heard of would make a settings file
-	// unloadable after a downgrade.
+	// lives in the frontend, so Go validates the SHAPE and not the slug;
+	// rejecting an unknown name would make the file unloadable after a
+	// downgrade.
 	Theme string `json:"theme"`
 }
 
 // UpdateSettings holds self-update preferences.
 //
-//   - AutoCheck: when true, Aria checks the GitLab releases API for a
+//   - AutoCheck: when true, the app checks the GitLab releases API for a
 //     newer version on launch and surfaces an unobtrusive notice. The
 //     manual "Check for updates" button in Preferences ▸ About works
 //     regardless of this flag.
@@ -127,10 +105,8 @@ type CacheSettings struct {
 
 // AudioSettings holds local audio-pipeline preferences.
 //
-//   - VolumePercent: local playback volume in 0-100. Aria pins the
-//     Spotify-cloud-side volume to 100% so the source PCM arrives at
-//     full amplitude; this value attenuates locally only. Persisted so
-//     the slider position survives restart.
+//   - VolumePercent: local playback volume in 0-100. The cloud-side
+//     volume is pinned to 100%; this value attenuates locally only.
 //
 //   - EQ: the optional 10-band parametric equalizer (see internal/audio/eq).
 type AudioSettings struct {
@@ -144,8 +120,8 @@ type AudioSettings struct {
 //     bit-identical regardless of Gains.
 //   - Preset: the named preset the gains came from ("flat", "rock", …).
 //     "custom" (or any unknown name) means the user moved sliders
-//     directly; Gains is then the source of truth. The name is display
-//     metadata only — the DSP always runs off Gains.
+//     directly. The name is display metadata only; the DSP always runs
+//     off Gains.
 //   - Gains: dB per band, ordered like eq.BandFrequencies (31.25 Hz …
 //     16 kHz). Clamped to ±eq.MaxGainDB on apply. Fewer than BandCount
 //     values leaves trailing bands flat.
@@ -185,9 +161,8 @@ type Store struct {
 	mu       sync.RWMutex
 	settings Settings
 	// providers holds each provider's own settings, under "providers.<id>"
-	// in settings.json (plan D9). Kept beside Settings, not in it: Settings
-	// is what the frontend reads and writes, and a provider's settings are
-	// the provider's, opaque to the core (aria.fm-lf48.2).
+	// in settings.json (plan D9). Kept out of Settings, which the frontend
+	// reads and writes; they are opaque to the core (aria.fm-lf48.2).
 	providers    map[string]json.RawMessage
 	path         string
 	createdFresh bool
@@ -195,11 +170,8 @@ type Store struct {
 
 // NewStore loads settings from configDir/settings.json (creating the
 // file with defaults if missing). When configDir is empty,
-// os.UserConfigDir() + "/aria.fm" is used.
-//
-// Returns an error only on filesystem failures other than ENOENT —
-// users running with HOME unset still get an in-memory Store backed by
-// defaults so the app can come up.
+// os.UserConfigDir() + "/aria.fm" is used. A missing settings.json is not
+// an error; an unresolvable config dir or any other filesystem failure is.
 func NewStore(configDir string) (*Store, error) {
 	if configDir == "" {
 		base, err := os.UserConfigDir()
@@ -220,8 +192,7 @@ func NewStore(configDir string) (*Store, error) {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return nil, fmt.Errorf("settings: load %q: %w", s.path, err)
 		}
-		// No settings.json existed: this is a fresh install. The
-		// What's New flow uses this to seed last_seen_version so new
+		// Fresh install: What's New seeds last_seen_version from this so new
 		// users aren't greeted with a changelog (aria.fm-7lx1).
 		s.createdFresh = true
 		if err := s.save(); err != nil {
@@ -273,31 +244,22 @@ func (s *Store) load() error {
 	// Coalesce missing fields against defaults so older settings.json
 	// files (from before a new field was added) still come up sane.
 	if next.Cache.AudioLimitBytes == 0 {
-		// A persisted 0 is *intentional* (= unlimited per FFI contract).
-		// Distinguish "field absent" from "field set to 0" by checking
-		// the raw JSON — if the cache key was never written we assume
-		// the user hasn't customized and apply the default.
+		// A persisted 0 means unlimited; only an absent key gets the default.
 		if !hasJSONKey(data, "cache", "audio_limit_bytes") {
 			next.Cache.AudioLimitBytes = DefaultAudioLimitBytes
 		}
 	}
-	// audio.volume_percent: 0 is a legitimate setting (mute), so only
-	// fall back to the default when the field is genuinely absent from
-	// the persisted JSON (older settings.json from before the field
-	// existed).
+	// audio.volume_percent: 0 is mute, so only an absent key gets the default.
 	if next.Audio.VolumePercent == 0 && !hasJSONKey(data, "audio", "volume_percent") {
 		next.Audio.VolumePercent = DefaultVolumePercent
 	}
-	// audio.eq: settings.json files predating the EQ decode to an empty
-	// preset name, which is never valid — coalesce to the (disabled,
-	// flat) defaults. Gains shorter than the band count are padded when
-	// applied (see App.applyEQ).
+	// audio.eq: an empty preset name is never valid, so it means a file
+	// predating the EQ. Short Gains are padded in App.applyEQ.
 	if next.Audio.EQ.Preset == "" {
 		next.Audio.EQ = Defaults().Audio.EQ
 	}
-	// update.whats_new_auto_show: off (false) is a legitimate setting,
-	// so only fall back to the default when the field is genuinely
-	// absent (older settings.json from before What's New existed).
+	// update.whats_new_auto_show: false is a real setting, so only an
+	// absent key gets the default.
 	if !next.Update.WhatsNewAutoShow && !hasJSONKey(data, "update", "whats_new_auto_show") {
 		next.Update.WhatsNewAutoShow = true
 	}

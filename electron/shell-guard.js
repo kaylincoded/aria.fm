@@ -3,20 +3,13 @@
 // Security decision for the shell's load step (aria.fm-9d8, part of the
 // anti-impersonation work in aria.fm-36u).
 //
-// The shell renders whatever HTML is served on 127.0.0.1:34115. If an attacker
-// kills our server (or wins the startup race) and squats that port, the old
-// flow would happily load their page into our trusted, contextIsolated window
-// — a phishing surface. In a packaged build we therefore load only when we
-// launched our own sidecar and it is still alive; otherwise we fail closed
-// rather than connect to a pre-existing listener.
+// The shell renders whatever HTML is served on 127.0.0.1:34115, so a squatter
+// on that port gets our trusted window as a phishing surface. A packaged build
+// loads only when we launched our own sidecar and it is still alive. Dev builds
+// stay permissive because the server is routinely started by hand.
 //
-// Dev builds stay permissive: the server is routinely started by hand, so a
-// missing/own-less sidecar is expected there.
-//
-// This does NOT cryptographically prove the port responder is our child (a
-// same-machine attacker who read our app-data could still impersonate) — that
-// stronger guarantee is the handshake tracked in aria.fm-36u. This is the
-// cheap, high-value first layer.
+// This is bookkeeping, not proof the responder is our child; the HMAC
+// handshake in server-identity.js (aria.fm-36u) is the second layer.
 //
 // @param {{packaged: boolean, spawnedOwnSidecar: boolean, sidecarAlive: boolean}} state
 // @returns {{load: boolean, reason: string}}

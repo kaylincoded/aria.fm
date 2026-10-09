@@ -1,15 +1,13 @@
-// Package updater implements Aria's self-update against the GitLab
+// Package updater implements aria.fm's self-update against the GitLab
 // releases API. The apply step is per-platform:
 //
-//   - unix: the release asset is a bare binary; download it and rename
-//     it over the running executable (safe — the kernel keeps the old
-//     inode open for the live process). Takes effect on next launch.
-//   - windows: the install is an NSIS tree under Program Files that a
-//     bare-binary swap can't update (and the user can't write without
-//     elevation). The release asset is the installer
-//     (aria-fm-setup-<tag>.exe); download it to the temp dir and launch it
-//     via ShellExecute so the installer's own UAC elevation kicks in.
-//     The installer closes the running app and reinstalls in place.
+//   - linux: download the binary or AppImage and rename it over the running
+//     file (safe: the live process keeps the old inode). Takes effect on
+//     next launch.
+//   - darwin: replace the whole .app bundle from a zip (see apply_darwin.go).
+//   - windows: the NSIS install under Program Files needs elevation, so
+//     download the installer (aria-fm-setup-<tag>.exe) and launch it via
+//     ShellExecute; it closes the app and reinstalls in place.
 package updater
 
 import (
@@ -29,22 +27,16 @@ import (
 )
 
 // projectAPI is the GitLab v4 API base for cmdly/aria.fm (path-encoded
-// project id). Public project — no token needed.
+// project id). Public project, no token needed.
 //
-// A var rather than a const ONLY so a test can point the releases lookup at
-// an httptest server; nothing in the shipping binary reassigns it and it
-// stays unexported. Same seam, and the same reason, as assetHost below: while
-// this was a const the only way to reach CheckForUpdate was the live
-// gitlab.com, so every test stopped at pickAsset/selectArtifact and the
-// status it reports — the whole point of StatusNoAsset — was never asserted
-// end to end (aria.fm-mnat).
+// A var ONLY so tests can point CheckForUpdate at an httptest server
+// (aria.fm-mnat); nothing in the shipping binary reassigns it.
 var projectAPI = "https://gitlab.com/api/v4/projects/cmdly%2Faria.fm"
 
-// assetMatch identifies the platform binary asset attached to each
-// release by the CI release job (M6.4): the first non-archive link
-// whose name contains the target GOOS. archMatch is the mirror for
-// AppImage assets, whose names carry the GOARCH (aria.fm-<ver>-arm64)
-// rather than the GOOS. Both are overridable in tests.
+// assetMatch is what the legacy matcher looks for in a link name: the first
+// non-archive link containing the GOOS. archMatch is the AppImage
+// equivalent, whose names carry the GOARCH (aria.fm-<ver>-arm64). Both are
+// overridable in tests.
 var (
 	assetMatch = runtime.GOOS
 	archMatch  = runtime.GOARCH
@@ -53,11 +45,8 @@ var (
 var httpClient = &http.Client{Timeout: 60 * time.Second}
 
 // Status distinguishes the two ways a check can come back with nothing to
-// offer. Collapsing them into Available=false is what made the macOS updater
-// defect invisible for as long as it was: the app said "You're up to date"
-// to every Mac, which is indistinguishable from being up to date
-// (aria.fm-dsvh, aria.fm-bubl). Standing constraint: a path that cannot
-// succeed has to say so.
+// offer, so an install that cannot update is never told it is up to date
+// (aria.fm-dsvh, aria.fm-bubl).
 type Status string
 
 const (
@@ -67,8 +56,8 @@ const (
 	// this install was found.
 	StatusAvailable Status = "available"
 	// StatusNoAsset — a newer release exists, and nothing in it can be
-	// applied to this install. Currently every macOS install and every
-	// non-AppImage linux install. Not an error, and not "up to date".
+	// applied to this install (e.g. a linux tarball install). Not an error,
+	// and not "up to date".
 	StatusNoAsset Status = "no_asset"
 )
 
@@ -92,9 +81,7 @@ func applyMethod() string {
 	case "windows":
 		return "installer"
 	case "darwin":
-		// The whole bundle is replaced and the app restarts into it, which is
-		// a different user-facing story from swapping a binary that takes
-		// effect on next launch — the frontend words the prompt from this.
+		// The bundle is replaced and the app restarts into it.
 		return "bundle"
 	}
 	return "swap"
@@ -141,9 +128,7 @@ func CheckForUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, er
 		return &UpdateInfo{Available: false, Status: StatusUpToDate, Version: latest.TagName}, nil
 	}
 
-	// Prefer the signed manifest. It declares what each artifact is, rather
-	// than leaving the updater to infer it from a filename — the inference
-	// that has now shipped the same defect twice (aria.fm-x6ja).
+	// Prefer the signed manifest over filename inference (aria.fm-x6ja).
 	if url, applyable, ok := resolveFromManifest(ctx, latest); ok {
 		if !applyable {
 			log.Printf("updater: %s declares no applyable artifact for this install (%s/%s/%s); "+
@@ -166,13 +151,9 @@ func CheckForUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, er
 		}, nil
 	}
 
-	// No manifest: every tag through v0.7.3 predates them, so those releases
-	// have to keep working. Substring matching is the legacy path now, not
-	// the primary one.
+	// No manifest: every tag through v0.7.3 predates them.
 	url := pickAsset(latest)
 	if url == "" {
-		// A newer release exists and none of its assets can be applied here.
-		// Say that, rather than reporting the same thing as being current.
 		log.Printf("updater: %s is newer than %s, but no asset matched this install (%s/%s); "+
 			"reporting no_asset", latest.TagName, currentVersion, runtime.GOOS, runtime.GOARCH)
 		return &UpdateInfo{
@@ -203,14 +184,11 @@ func isAppImageInstall() bool {
 	return runtime.GOOS == "linux" && os.Getenv("APPIMAGE") != ""
 }
 
-// pickAsset returns the URL of the platform's applyable asset. On
-// windows that's the NSIS installer — the only .exe the release links
-// (aria-fm-setup-<tag>.exe, whose name does NOT contain "windows"). On
-// a linux AppImage install it's the .AppImage matching the GOARCH (the
-// release ships a generic x86_64 one plus an -arm64 one). On any other
-// unix it's a link whose name contains the GOOS but isn't an archive
-// (the release also ships .tar.gz tarballs, which the updater can't swap
-// in directly). Prefers the direct asset URL.
+// pickAsset is the legacy name matcher for pre-manifest releases. On windows
+// it picks the only .exe (aria-fm-setup-<tag>.exe, which does NOT contain
+// "windows"); on a linux AppImage install, the .AppImage for the GOARCH;
+// elsewhere, a non-archive link containing the GOOS. Prefers the direct
+// asset URL.
 func pickAsset(r gitlabRelease) string {
 	for _, l := range r.Assets.Links {
 		name := strings.ToLower(l.Name)
@@ -251,10 +229,8 @@ func pickAsset(r gitlabRelease) string {
 // assetHost and assetPathPrefix pin an update asset to this project's own
 // GitLab releases. Host alone is insufficient — an attacker can host a
 // malicious binary under their own gitlab.com project — so the URL must also
-// live under the cmdly/aria.fm project path.
-// Vars rather than consts ONLY so a test can point them at an httptest
-// server; nothing in the shipping binary reassigns them, and both stay
-// unexported. Same pattern as assetMatch above.
+// live under the cmdly/aria.fm project path. Vars ONLY so tests can point
+// them at an httptest server.
 var (
 	assetHost       = "gitlab.com"
 	assetPathPrefix = "/cmdly/aria.fm/"
@@ -286,14 +262,9 @@ func validateAssetURL(raw string) error {
 	return nil
 }
 
-// DownloadAndApply applies the platform's update flow (see the package
-// doc). On unix it downloads the new binary beside the target and renames
-// it over — effective on next launch, so the caller should prompt a
-// restart — returning the target's path. The target is $APPIMAGE when
-// running as an AppImage (atomic replace of the .AppImage file, safe
-// because the running process keeps the old squashfs mount open) and the
-// running executable otherwise. On windows it downloads and launches the
-// installer, which takes over from there.
+// DownloadAndApply applies the platform's update flow (see the package doc)
+// and returns the replaced path. On linux the swap takes effect on next
+// launch, so the caller should prompt a restart.
 func DownloadAndApply(ctx context.Context, url string) (string, error) {
 	if err := validateAssetURL(url); err != nil {
 		return "", err
@@ -347,14 +318,9 @@ func updateTarget() (string, error) {
 	return exe, nil
 }
 
-// semver is a parsed major.minor.patch triple. Pre-release/build
-// suffixes are ignored (only the leading integer of each field is read).
-// semver carries the pre-release suffix as well as the triple, because
-// dropping it makes a release candidate indistinguishable from the release
-// (aria.fm-8l18). parseSemver used to return {0,7,5} for "v0.7.5-rc1" —
-// leadingInt stops at the digits and the suffix simply vanished — so cutting
-// an rc tag would have offered it to every stable install as an ordinary
-// update.
+// semver is a parsed major.minor.patch triple plus the pre-release suffix,
+// without which a release candidate is indistinguishable from the release
+// (aria.fm-8l18).
 type semver struct {
 	major, minor, patch int
 	pre                 string // "" for a release; "rc1", "dev", …
@@ -375,10 +341,7 @@ func parseSemver(s string) semver {
 	}
 	if len(parts) > 2 {
 		v.patch = leadingInt(parts[2])
-		// Everything after the digits of the patch: "-rc1", "-dev",
-		// "+build.5". Kept verbatim rather than parsed — nothing here needs
-		// to order two pre-releases against each other, only to know that
-		// one IS a pre-release.
+		// Kept verbatim: nothing orders two pre-releases, only detects one.
 		if rest := parts[2][digitsLen(parts[2]):]; rest != "" {
 			v.pre = strings.TrimLeft(rest, "-+")
 		}
@@ -410,15 +373,9 @@ func leadingInt(s string) int {
 
 // semverGreater reports whether a is a version b should update TO.
 //
-// This is a release POLICY, not a total ordering, and the difference matters:
-// by strict semver 0.7.5-rc1 does sort after 0.7.4, so a naive comparison
-// offers every release candidate to every stable install. A stable install is
-// only ever offered a stable release.
-//
-// A pre-release install — "0.0.0-dev", or someone running 0.7.5-rc1 — is
-// offered anything newer, including further pre-releases. That is what makes
-// an rc testable by the people who opted into it without leaking to everyone
-// else.
+// A release POLICY, not a total ordering: a stable install is only offered a
+// stable release, even though 0.7.5-rc1 sorts after 0.7.4. A pre-release
+// install ("0.0.0-dev", 0.7.5-rc1) is offered anything newer.
 func semverGreater(a, b semver) bool {
 	if a.isPre() && !b.isPre() {
 		return false

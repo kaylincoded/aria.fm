@@ -14,13 +14,8 @@ import (
 // The catalog batch fetchers hold a partition: of the ids asked for, the ones
 // already in the local metadata cache must not be fetched, the rest must be
 // fetched in one call, and the answer must come back in the CALLER's order
-// with both halves in it.
-//
-// Every part of that is silently degradable. Fetching the hits too still
-// returns the right tracks — it just burns rate limit that the frontend's
-// eager prefetch is sized against. Returning the union in fetch order instead
-// of request order still returns the right artists — the rows just render
-// against the wrong tracks. Neither shows up as an error.
+// with both halves in it. Breaking either half degrades silently: wasted rate
+// limit, or rows rendered against the wrong tracks.
 
 func catApp(t *testing.T, f *fakeAPI) (*App, *store.Store) {
 	t.Helper()

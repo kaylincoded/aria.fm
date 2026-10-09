@@ -20,7 +20,6 @@
 # Idempotent. Rerun after clearing ~/Library/Caches/electron-builder or when
 # dmg-builder bumps its bundle (the cache path is versioned). The bundle only
 # exists after one (failed) electron-builder --mac run has downloaded it.
-# First applied for the v0.5.8 VM-built dmgs.
 set -euo pipefail
 
 [ "$(uname -s)" = "Darwin" ] || { echo "error: run on macOS" >&2; exit 2; }

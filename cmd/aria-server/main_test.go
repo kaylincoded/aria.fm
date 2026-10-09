@@ -13,7 +13,7 @@ import (
 	"github.com/kataras/iris/v12"
 )
 
-// buildAPIParty wires a minimal /api route behind originGuard so we can drive
+// buildAPITestApp wires a minimal /api route behind originGuard so we can drive
 // the middleware without constructing the full App and its services.
 func buildAPITestApp(t *testing.T) *iris.Application {
 	t.Helper()
@@ -46,10 +46,9 @@ func buildGuardedAPITestApp(t *testing.T) *iris.Application {
 	return a
 }
 
-// aria.fm-hl3n.6: originGuard alone let every non-browser local process
-// through. The production chain must refuse any caller without this launch's
-// credential, Origin or not, and still refuse a cross-origin page that
-// somehow holds it.
+// aria.fm-hl3n.6: the production chain refuses any caller without this
+// launch's credential, Origin or not, and still refuses a cross-origin page
+// that holds it.
 func TestAPIGuardsRequireCredential(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -90,9 +89,8 @@ func TestOriginGuard(t *testing.T) {
 		want   int
 	}{
 		{"same-origin renderer", "http://" + addr, http.StatusOK},
-		// originGuard in isolation passes Origin-less callers; that is why it
-		// is never used alone. apiGuards adds the credential check that stops
-		// them (TestAPIGuardsRequireCredential).
+		// Passes here; originGuard is never used alone, and apiGuards adds
+		// the credential check (TestAPIGuardsRequireCredential).
 		{"absent origin (native client)", "", http.StatusOK},
 		{"cross-origin page", "http://evil.example", http.StatusForbidden},
 		{"loopback wrong port", "http://127.0.0.1:9999", http.StatusForbidden},

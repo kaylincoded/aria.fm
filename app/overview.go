@@ -10,20 +10,15 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// This file owns the pathfinder queryArtistOverview flow. One GraphQL
-// response carries BOTH the monthly-listener count and the related-artists
-// list, so GetArtistMonthlyListeners and GetArtistRelated share a single
-// HTTP flight (deduped via singleflight) — the artist page fires both
-// concurrently and pays for one request.
+// One queryArtistOverview response carries both the monthly-listener count
+// and the related artists, so GetArtistMonthlyListeners and GetArtistRelated
+// share a single singleflight request.
 
-// artistOverviewHash is the persisted-query hash for Spotify's pathfinder
-// `queryArtistOverview` operation — the only source for an artist's monthly
-// listeners and related artists (both are absent from the public Web API;
-// the related-artists REST endpoint was deprecated Nov 2024). Spotify
-// rotates these hashes periodically; when this one goes stale the overview
-// fetch returns an error (the frontend falls back — follower count for
-// listeners, hidden section for related) and this constant needs
-// refreshing. Re-discover with: go run ./cmd/spclient-probe -hash <new> <artist>.
+// artistOverviewHash is the persisted-query hash for pathfinder
+// `queryArtistOverview`, the only source for monthly listeners and related
+// artists (the public Web API has neither). Spotify rotates these hashes; a
+// stale one makes the fetch fail and the frontend fall back. Re-discover with:
+// go run ./cmd/spclient-probe -hash <new> <artist>.
 const artistOverviewHash = "79a4a9d7c3a3781d801e62b62ef11c7ee56fce2626772eb26cd20c69f84b3f49"
 
 // artistOverview is the slice of the queryArtistOverview response we consume.
@@ -32,11 +27,9 @@ type artistOverview struct {
 	Related          []types.Artist
 }
 
-// fetchArtistOverview fires the pathfinder GraphQL query through the
-// librespot session's authed GET (api-partner host — spclient's typed API
-// can't be aimed there). Requires a live session. Concurrent calls for the
-// same artist share one flight (a.overviewFlight — per-App so separate App
-// instances never cross-share results).
+// fetchArtistOverview goes through the librespot session's authed GET
+// because spclient's typed API can't target the api-partner host. Requires a
+// live session. Concurrent calls for the same artist share one flight.
 func (a *App) fetchArtistOverview(id string) (*artistOverview, error) {
 	if a.librespot == nil {
 		return nil, errors.New("app: librespot not loaded")
@@ -54,10 +47,8 @@ func (a *App) fetchArtistOverview(id string) (*artistOverview, error) {
 	return v.(*artistOverview), nil
 }
 
-// buildOverviewURL assembles the pathfinder queryArtistOverview request URL for
-// an artist id. The variables and extensions objects are JSON-marshalled (not
-// string-interpolated) so an id can't break out of the JSON structure and
-// alter the query (aria.fm-2nn).
+// buildOverviewURL marshals the variables (not string-interpolated) so an id
+// can't break out of the JSON and alter the query (aria.fm-2nn).
 func buildOverviewURL(id string) string {
 	vars, _ := json.Marshal(map[string]any{
 		"uri":               "spotify:artist:" + id,
@@ -75,10 +66,9 @@ func buildOverviewURL(id string) string {
 		"&extensions=" + url.QueryEscape(string(ext))
 }
 
-// parseArtistOverview decodes the queryArtistOverview payload into the
-// fields we care about. A stale persisted-query hash returns HTTP 200 with
-// a GraphQL error (e.g. "PersistedQueryNotFound") and null data — surfaced
-// as an error so callers fall back rather than seeing zero values.
+// parseArtistOverview reports a GraphQL error as an error: a stale hash
+// returns HTTP 200 with "PersistedQueryNotFound" and null data, and callers
+// must fall back rather than see zero values.
 func parseArtistOverview(raw []byte) (*artistOverview, error) {
 	var resp struct {
 		Data struct {
@@ -139,15 +129,11 @@ func parseArtistOverview(raw []byte) (*artistOverview, error) {
 	}, nil
 }
 
-// GetArtistMonthlyListeners returns the artist's monthly-listener count via
-// the pathfinder overview. Served stale-while-revalidate from the local
-// metadata cache (aria.fm-2ew3): the pathfinder round trip is the slowest
-// call on the artist page, and gating the header's listener line on it
-// made that line land after everything else. A warm row is returned at
-// once and refreshed in the background, so revisits paint the line with
-// the header and the count is never more than one visit behind. On a cold
-// miss it needs a live librespot session; returns an error otherwise so
-// the caller can fall back to followers.
+// GetArtistMonthlyListeners returns the artist's monthly-listener count,
+// served stale-while-revalidate from the metadata cache (aria.fm-2ew3)
+// because the pathfinder call is the slowest on the artist page. A cold miss
+// needs a live session and returns an error otherwise, so the caller can fall
+// back to followers.
 func (a *App) GetArtistMonthlyListeners(id string) (int64, error) {
 	if a.metaStore != nil {
 		if data, ok, _ := a.metaStore.GetEntity("artist_listeners", id); ok {
@@ -175,13 +161,9 @@ func (a *App) refreshArtistListeners(id string) (int64, error) {
 	return ov.MonthlyListeners, nil
 }
 
-// GetArtistRelated returns the artist's related ("Fans also like") artists.
-// FAST + fail-soft by design (aria.fm-o94.1): served from the local
-// metadata cache when warm (instant repeat visits), otherwise from the same
-// single overview flight monthly listeners rides — zero extra requests. On
-// ANY failure (no session, rotated query hash) it returns an empty slice
-// and no error: a missing discovery section is not worth a toast, the UI
-// simply doesn't render it.
+// GetArtistRelated returns the artist's related ("Fans also like") artists,
+// cache-first (aria.fm-o94.1). On any failure it returns an empty slice and
+// no error: a missing discovery section is not worth a toast.
 func (a *App) GetArtistRelated(id string) []types.Artist {
 	if a.metaStore != nil {
 		if data, ok, _ := a.metaStore.GetEntity("artist_related", id); ok {
@@ -195,17 +177,11 @@ func (a *App) GetArtistRelated(id string) []types.Artist {
 	if err != nil {
 		return []types.Artist{}
 	}
-	// NOTE: deliberately NOT warming these into the "artists" entity kind —
-	// pathfinder artists are partial (no genres/followers) and GetArtist is
-	// cache-first, so that would poison full-artist reads. The frontend's
-	// hint path (peekArtistHint) covers instant paint on navigation.
+	// Not warmed into the "artists" kind: pathfinder artists are partial and
+	// GetArtist is cache-first, so that would poison full-artist reads.
 	//
-	// Empty results are returned but never cached: a silent pathfinder
-	// schema drift (rename without a GraphQL error) or a genuinely-new
-	// artist would otherwise poison the row forever — the cache is
-	// read-first with no TTL, so a fixed parser or a later-populated list
-	// could never surface. Skipping the write costs nothing extra: the
-	// overview flight fires on every artist visit anyway for listeners.
+	// Empty results are never cached: the cache has no TTL, so a silent
+	// schema drift or a new artist would pin an empty row forever.
 	if len(ov.Related) > 0 {
 		a.cacheEntity("artist_related", id, "", ov.Related)
 	}

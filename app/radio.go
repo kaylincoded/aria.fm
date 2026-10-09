@@ -13,14 +13,8 @@ import (
 )
 
 // Endless radio: resolving a station from a seed, playing it, showing it as a
-// page, and topping up Spotify's queue from it as it drains.
-//
-// The station engine is internal/radio; this file is the adapter between it,
-// the Web API and Aria's device. radio_test.go drives the whole of it against
-// fakes (aria.fm-q2w8) — before the spotifyAPI seam existed none of it could
-// run without a live session.
-//
-// Split out of app.go by aria.fm-q2w8. Moved verbatim.
+// page, and topping up Spotify's queue from it as it drains. The station
+// engine is internal/radio; this file adapts it to the Web API and this device.
 
 // Radio queue-management tuning. The initial batch fills the Spotify queue
 // on start; the poll loop tops it back up toward radioRefillTo once the
@@ -30,28 +24,21 @@ const (
 	radioLowWater     = 8
 	radioRefillTo     = 25
 
-	// stationViewTracks is how many rows the station page shows. Separate
-	// from radioInitialBatch because that one sizes a play/queue payload
-	// and this one only sizes a list — conflating them capped the page at
-	// 50 for no reason on the display side.
-	//
-	// 100 is what a station reliably yields today: walking the
-	// continuation on several seeds gives 100 unique tracks (two pages of
-	// 50, zero repeats) and then 404s on the page-3 `radio-router` URL —
-	// see cmd/autoplay-session-probe -n. Raise this once that page-3
-	// fetch is fixed; Take just returns fewer if a station is shorter.
+	// stationViewTracks sizes the station page, not a play payload. 100 is
+	// what a station reliably yields: the page-3 `radio-router` URL 404s
+	// (see cmd/autoplay-session-probe -n). Raise it once that is fixed.
 	stationViewTracks = 100
 )
 
 // StartRadio begins an endless radio station seeded by seedURI
 // (spotify:track|artist|album|playlist:ID). It resolves the station through
-// librespot's autoplay engine and plays the first batch on Aria's device;
+// librespot's autoplay engine and plays the first batch on this device;
 // pollPlayback then keeps the queue topped up. A bare track with no station
 // falls back to its primary artist's radio (see internal/radio.Open).
 //
 // Returns radio.ErrNoStation when the seed has no station,
 // librespot.ErrAutoplayUnsupported against a cdylib older than 0.1.3, and
-// webapi.ErrNoActiveDevice when Aria isn't a playable device.
+// webapi.ErrNoActiveDevice when this device isn't playable.
 func (a *App) StartRadio(seedURI string) error {
 	defer a.reconcilePlayback()
 	if a.librespot == nil {
@@ -81,28 +68,20 @@ func (a *App) StartRadio(seedURI string) error {
 	a.radioStation = station
 	a.radioSeed = station.Seed
 	a.mu.Unlock()
-	// A fresh StartRadio resolve is ordered differently from any cached
-	// snapshot the page might hold — drop them so revisiting the station
-	// re-resolves instead of showing a stale list. PlayStation doesn't do
-	// this: it plays the displayed snapshot, so the cache stays in sync.
+	// A fresh resolve is ordered differently from any cached snapshot, so
+	// drop them. PlayStation plays the displayed snapshot and keeps the cache.
 	a.stationCache.clear()
 	a.emitEvent("radio:started", station.Seed)
 	return nil
 }
 
-// GetStation resolves a radio station for seedURI and returns a browsable
-// snapshot — the effective seed (after any track→artist fallback), a display
-// name, and the first batch of hydrated tracks. Unlike StartRadio it does
-// not play anything; it backs the "Go to radio" page. Because the station is
-// endless and dynamic, this is a point-in-time view, not a stable playlist.
+// GetStation returns a point-in-time snapshot of seedURI's station for the
+// "Go to radio" page, without playing anything. Seed is the effective seed
+// after any track-to-artist fallback.
 //
-// The snapshot is cached per seed: a fresh resolve can order tracks
-// differently, and the frontend wants the page to look the same every time
-// it is opened (the currently-playing row is highlighted in place, not
-// hoisted to the top). Caching also makes the "jump back to radio" path a
-// pure map hit instead of a resolve + continuation walk + track hydration.
-// The cache is dropped when a station starts via StartRadio, whose resolve
-// order differs from any cached snapshot (aria.fm-q5bs).
+// Snapshots are cached per seed so the page looks the same each time it is
+// opened; a fresh resolve can reorder tracks. StartRadio drops the cache
+// (aria.fm-q5bs).
 func (a *App) GetStation(seedURI string) (*types.StationView, error) {
 	if a.librespot == nil {
 		return nil, librespot.ErrAutoplayUnsupported
@@ -138,11 +117,8 @@ func (a *App) GetStation(seedURI string) (*types.StationView, error) {
 	return view, nil
 }
 
-// stationMeta resolves the seed entity's display name and hero artwork in a
-// single lookup: artist portrait for artist seeds, album cover for track /
-// album seeds, playlist cover for playlist seeds. Name is "<entity> Radio"
-// (falling back to "Radio"); ImageURL is "" when the entity has no art, so
-// the page shows its icon placeholder.
+// stationMeta returns "<entity> Radio" (or "Radio") and the seed entity's
+// artwork, "" when it has none so the page shows its placeholder.
 func (a *App) stationMeta(seedURI string) (name, imageURL string) {
 	parts := strings.Split(seedURI, ":")
 	if len(parts) < 3 {
@@ -186,12 +162,9 @@ func firstImage(imgs []types.Image) string {
 	return imgs[0].URL
 }
 
-// PlayStation plays a station's displayed snapshot in the exact order shown
-// (trackURIs, from GetStation) and continues it endlessly. Unlike StartRadio
-// — which resolves a fresh station whose order differs from any snapshot the
-// user is looking at — this guarantees playback matches the list on screen.
-// The continuation station is opened separately and told to Exclude the
-// already-queued tracks so it never repeats them.
+// PlayStation plays a station's displayed snapshot (trackURIs, from
+// GetStation) in the order shown, then continues it endlessly. Unlike
+// StartRadio, playback matches the list on screen.
 func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 	defer a.reconcilePlayback()
 	a.clearRadio()
@@ -206,11 +179,8 @@ func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 	if id == "" {
 		return webapi.ErrNoActiveDevice
 	}
-	// The page shows more rows than we hand to play in one call: the uris
-	// array has an undocumented ceiling, and 50 is the size this has always
-	// shipped with. Rows past the cut aren't lost — they're still station
-	// tracks, so the continuation below serves them in order once the
-	// played batch drains.
+	// The uris array has an undocumented ceiling. Rows past the cut are
+	// still served in order by the continuation below.
 	play := trackURIs
 	if len(play) > radioInitialBatch {
 		play = play[:radioInitialBatch]
@@ -221,10 +191,9 @@ func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 	a.mu.Lock()
 	a.radioSeed = seedURI
 	a.mu.Unlock()
-	// Best-effort endless continuation: if the station can't be reopened,
-	// the snapshot still plays through — it just won't auto-extend.
-	// Exclude only what's actually queued, so the untaken tail of the
-	// displayed list stays available to the continuation.
+	// Best-effort: if the station can't be reopened the snapshot still plays,
+	// it just won't extend. Exclude only what was queued so the untaken tail
+	// of the displayed list stays available.
 	if station, err := radio.Open(a.radioBackend(), seedURI); err == nil {
 		station.Exclude(play)
 		a.mu.Lock()
@@ -235,10 +204,9 @@ func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 	return nil
 }
 
-// ActiveRadioSeed returns the seed URI of the currently-playing radio
-// station, or "" when none is active. A freshly-loaded frontend calls this
-// to restore the RADIO indicator without waiting for a new radio:started
-// event (which only fires when a station is started, not on page load).
+// ActiveRadioSeed returns the seed URI of the active radio station, or "".
+// A freshly loaded frontend uses it to restore the RADIO indicator, since
+// radio:started does not fire on page load.
 func (a *App) ActiveRadioSeed() string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -258,9 +226,7 @@ func (a *App) clearRadio() {
 }
 
 // maybeExtendRadio tops up the Spotify queue from the active station when it
-// runs low. Called from pollPlayback (once Aria is confirmed the active
-// device), so it only issues Web API calls while radio is actually playing
-// here. No-op when no station is active.
+// runs low. pollPlayback calls it only once this is the active device.
 func (a *App) maybeExtendRadio() {
 	a.mu.RLock()
 	station := a.radioStation

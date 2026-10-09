@@ -1,20 +1,8 @@
 // In-process cache of "is X in the user's library / followed" booleans,
-// keyed by Spotify ID per entity kind. The right-click menus consult
-// this synchronously to decide whether to render "Save" vs "Remove" with
-// a checkmark — a network round-trip every open would be miserable.
-//
-// State machine per id:
-//   undefined     — never checked. Menus default to the "Save" label
-//                   and trigger fetchSaved() in the background so the
-//                   next open shows the truthful state.
-//   true / false  — known. Menus paint accordingly.
-//
-// Writes (Save/Remove/Follow/Unfollow) optimistically set the cache,
-// then invalidate on backend error so the next open re-fetches.
-//
-// Liked-Songs LibraryPage feeds preloadLikedTracks() once on mount so
-// every visible track id starts cached as "saved" without any
-// /v1/me/tracks/contains traffic.
+// keyed by Spotify ID per entity kind, so menus can pick "Save" vs "Remove"
+// synchronously. An unknown id (undefined) renders as "Save" and triggers a
+// background fetchSaved(). Writes set the cache optimistically and
+// invalidate on backend error.
 
 import * as backend from "./backend";
 
@@ -34,12 +22,9 @@ const inflight: Record<LibraryKind, Map<string, Promise<boolean>>> = {
   playlist: new Map(),
 };
 
-// Coarse, app-wide subscription. Any mutation (set / invalidate /
-// preload / fetchSaved resolution) fires every listener — the open
-// context-menu uses this to re-render its label/checkmark live as the
-// background contains-fetch resolves, instead of showing "Save to…"
-// until the user closes + reopens. Listeners are cheap (single-menu
-// component at a time) so we don't bother slicing by kind/id.
+// Coarse, app-wide subscription: any mutation fires every listener, so an
+// open menu updates live as a fetch resolves. Listeners are few, so it isn't
+// sliced by kind or id.
 type Listener = () => void;
 const listeners = new Set<Listener>();
 
@@ -144,11 +129,9 @@ export async function fetchSaved(
   return p;
 }
 
-// ensureKnownTrack lazily resolves a track's saved-state, but coalesces
-// requests made within a short window into a single batched
-// CheckSavedTracks call (Spotify accepts 50 ids per call). This is what
-// the per-row LikeButton uses: an album or search page mounting 50 rows
-// at once turns into one or two contains calls instead of 50 singles.
+// ensureKnownTrack lazily resolves a track's saved-state, coalescing requests
+// within a short window into batched CheckSavedTracks calls (50 ids each),
+// so a page mounting many LikeButtons makes one or two calls.
 const trackCheckQueue = new Set<string>();
 let trackCheckTimer: number | null = null;
 
@@ -187,9 +170,8 @@ async function flushTrackChecks(): Promise<void> {
   }
 }
 
-// Bulk pre-populate. Used by Library "Liked Songs" — every track that
-// appears in /v1/me/tracks is by definition saved, so we mark them all
-// at once on page-load and skip the per-id contains roundtrip.
+// Bulk pre-populate, e.g. from Liked Songs: every track in /v1/me/tracks is
+// saved by definition, so no contains call is needed.
 export function preloadAsSaved(kind: LibraryKind, ids: string[]): void {
   let changed = false;
   for (const id of ids) {

@@ -2,17 +2,12 @@ import { useEffect } from "react";
 import { X } from "lucide-react";
 import type { WhatsNewNotes } from "../types/ui";
 
-// What's New (aria.fm-7lx1). One content component, two entry points:
-// WhatsNewModal wraps it standalone for the first-launch-after-update
-// path; Preferences ▸ About embeds WhatsNewContent directly for the
-// on-demand path. Tone target: an Arc/Notion release announcement —
-// restrained, well-spaced, no dismissal guilt, no feature-tour chrome.
+// What's New (aria.fm-7lx1). WhatsNewModal wraps WhatsNewContent for the
+// first launch after an update; Preferences ▸ About embeds it on demand.
 
-// Bullets are authored emoji-led with an optional headline — detail split
-// at the first em-dash: the part before renders as the row's claim line
-// (larger, lighter, with the emoji), the part after as the supporting sub
-// — the claim/sub rhythm from the site's terms/hero pages. Tolerant of
-// bullets missing either the emoji or the dash (rendered as a bare claim).
+// Bullets are authored "emoji headline — detail": the part before the first
+// spaced em-dash is the claim line, the rest the supporting sub. The emoji
+// and the dash are both optional.
 function splitLeadingEmoji(bullet: string): { emoji: string | null; text: string } {
   const m = /^(\p{Extended_Pictographic}(?:\uFE0F)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F)?)*)\s*/u.exec(
     bullet,
@@ -33,15 +28,13 @@ export function WhatsNewContent({ notes }: { notes: WhatsNewNotes }) {
     // min-h-0 so this can shrink inside a height-bounded parent; without it a
     // flex child refuses to go below its content and the list never scrolls.
     <div className="flex flex-col gap-5 min-h-0">
-      {/* Outside the scroller on purpose: the heading stays put, and the
-          scrollbar stops running the full height of the box and passing
-          under the close button. */}
+      {/* Outside the scroller so the heading stays put and the scrollbar
+          doesn't pass under the close button. */}
       <div className="shrink-0 text-lg font-light text-foreground">
         What's new in {notes.version}
       </div>
-      {/* pr-3 keeps the scrollbar off the text. No max-height here — the
-          parent supplies the bound, so this is inert wherever it is not
-          height-constrained (Preferences renders the same component). */}
+      {/* pr-3 keeps the scrollbar off the text. No max-height here: the
+          parent supplies the bound. */}
       <ul className="flex flex-col gap-4 overflow-y-auto min-h-0 pr-3">
         {notes.bullets.map((b, i) => {
           const { emoji, headline, body } = splitBullet(b);
@@ -102,12 +95,8 @@ export function WhatsNewModal({
       <div
         role="dialog"
         aria-label={`What's new in ${notes.version}`}
-        // Height is bounded as well as width. Only the width was, so in a
-        // short window — a tiling WM giving the app a wide, shallow slot, or
-        // anyone dragging the window flat — the modal grew past the viewport
-        // and was clipped at BOTH ends by the centring, taking the heading
-        // and the changelog link with it. Notes are authored per release and
-        // can be any length, so no bullet count makes this safe.
+        // Height is bounded too: notes can be any length, and in a short
+        // window the centered modal would clip at both ends.
         className="relative w-[440px] max-w-[90vw] max-h-[90vh] flex flex-col bg-card border border-border rounded-lg shadow-2xl px-6 py-6"
         onClick={(e) => e.stopPropagation()}
       >

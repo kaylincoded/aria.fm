@@ -105,10 +105,9 @@ func TestApplyGainOddLengthBufferDoesNotPanic(t *testing.T) {
 // --- reset contract -------------------------------------------------------
 //
 // backend.go says no byte read from the source before a reset() may reach the
-// device after it. aria.fm-zh8 was closed on an ear test and came back as
-// aria.fm-27lt when linux got its own backend, so the contract is asserted here
-// instead: libasound is swapped for a recorder, and the tests check what the
-// device was told, in order, either side of the drop.
+// device after it (aria.fm-zh8, aria.fm-27lt). libasound is swapped for a
+// recorder, and the tests check what the device was told either side of the
+// drop.
 
 // fakePCM stands in for libasound. It records every byte handed to
 // snd_pcm_writei and where in that record each snd_pcm_drop landed, which is

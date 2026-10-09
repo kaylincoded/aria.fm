@@ -1,13 +1,9 @@
 // Shown instead of everything else when this window has no valid credential
-// for aria.fm's background service (aria.fm-hl3n.6). Without it every call is
-// refused, so the sign-in stage would be a lie: its button can't work.
-//
-// In the app this should never appear: the shell hands the credential over.
-// It's for a browser opened against a hand-started server without the link
-// it printed, or a page the shell declined to hand the credential to.
-//
-// Same brand band and light as SignInStage, so it reads as aria.fm saying
-// something, not as a crash. No button: nothing in this window can fix it.
+// for aria.fm's background service (aria.fm-hl3n.6): every call would be
+// refused, so the sign-in button couldn't work. The shell normally hands the
+// credential over; this is for a browser on a hand-started server opened
+// without its printed link, or a page the shell refused it to. No button:
+// nothing in this window can fix it.
 
 const COPY = {
   headline: "This window isn't connected to aria.fm.",

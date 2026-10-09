@@ -58,31 +58,22 @@ func TestGoodRunPasses(t *testing.T) {
 	}
 }
 
-// THE TEST THIS RIG EXISTS FOR.
+// The core case. Contract C-2: "A successful API call is NOT sufficient
+// evidence — grant one alone satisfies it while grant two is missing."
 //
-// Contract C-2, verbatim: "A successful API call is NOT sufficient evidence —
-// grant one alone satisfies it while grant two is missing, which is the exact
-// failure mode this contract exists to catch."
-//
-// This is that run. Grant 1 was obtained and persisted. The Web API works —
-// /v1/me answered, the library rendered, App.IsSignedIn() returns true
-// because it consults the Web API grant and nothing else. The user approved
-// the first consent screen and closed the browser on the second. Nothing in
-// the UI says anything is wrong.
-//
-// If Decide passes this, the rig is worthless no matter how good the
-// recording looks, so this test is the rig's own red proof.
+// Grant 1 works and App.IsSignedIn() is true; the user closed the browser on
+// the second consent. Nothing in the UI looks wrong, and Decide must fail it.
 func TestGrantOneAloneIsRejected(t *testing.T) {
 	r := goodRun()
 	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 1})
 	r.AfterRestart = snap(map[string]int{EntryWebAPI: 1})
 	r.SignIn.Markers = []string{MarkerWebAPIGrant}
-	// No librespot session: spclient refuses the Aria-id bearer, so
-	// connect:connected never arrives and nothing plays on this device.
+	// No librespot session: spclient refuses the app's own client-id
+	// bearer, so connect:connected never arrives.
 	r.SignIn.Events = []string{"session:state=connecting"}
 	r.SignIn.ActiveDevice = ""
-	// The restart is where it shows loudest: app/app.go's migration path
-	// opens a consent window because the librespot grant is missing.
+	// On restart, librespotGrantToken (app/session.go) opens a consent
+	// window because the librespot grant is missing.
 	r.Restart.Markers = []string{MarkerConsentOnRestart}
 	r.Restart.ConsentPortsBound = []int{ConsentPortLibrespot}
 	r.Restart.Events = []string{"session:state=connecting"}
@@ -99,11 +90,8 @@ func TestGrantOneAloneIsRejected(t *testing.T) {
 	}
 }
 
-// The subtler impostor: everything above, EXCEPT the user's phone is playing
-// the track, so the recording shows and sounds like a successful end-to-end
-// run. Grant 1 can start playback on another device through the Web API
-// perfectly well, so audio in the recording is not by itself evidence of
-// grant 2. Only the active-device identity closes this.
+// The same, except the user's phone is playing the track, which grant 1 can
+// arrange through the Web API. Only the active-device identity catches it.
 func TestPlaybackOnSomeoneElsesDeviceIsRejected(t *testing.T) {
 	r := goodRun()
 	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 1})
@@ -123,21 +111,10 @@ func TestPlaybackOnSomeoneElsesDeviceIsRejected(t *testing.T) {
 	}
 }
 
-// THE KEYRING-DUPLICATE TRAP.
-//
-// go-keyring writes items with exactly the attributes {service, username}
-// and reads them back with a SUBSET search that takes results[0]. Anything
-// else that writes a Secret Service item under the same service and username
-// — secret-tool adds an xdg:schema attribute, so its store does not replace
-// go-keyring's item, it sits beside it — produces a second match that the app
-// may read instead, and that go-keyring's Delete (also results[0]) removes
-// only one of.
-//
-// So a clear that leaves a shadow behind makes the whole run lie: the app
-// reports itself signed out, the sign-in appears to start from nothing, and
-// the entry the app actually reads afterwards may be the stale one. The
-// snapshot counts items rather than asking "is it present", which is the only
-// way to see this.
+// The keyring-duplicate trap. go-keyring reads and deletes results[0] of a
+// subset search, so a second item under the same service and username (e.g.
+// one secret-tool wrote) may be read instead and survives a delete. Only an
+// item count reveals a clear that left a shadow behind.
 func TestShadowedEntryFailsTheClearedStart(t *testing.T) {
 	r := goodRun()
 	// The clear removed go-keyring's item and left a foreign one behind.
@@ -153,34 +130,15 @@ func TestShadowedEntryFailsTheClearedStart(t *testing.T) {
 
 func TestDuplicateEntryFailsOwnEntryClause(t *testing.T) {
 	r := goodRun()
-	// Two items answering to "spotify": the app reads one of them at
-	// random, and which one it is can change between runs.
+	// Two items answering to "spotify": the app reads one at random.
 	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 2, EntryLibrespot: 1})
 	if _, ok := failedClauses(t, r)["D2"]; !ok {
 		t.Error("D2 passed with a duplicate item under the Web API entry name")
 	}
 }
 
-// TestForeignAttributesFailOwnEntryClause USED TO BE HERE and asserted that an
-// item carrying an attribute beyond {service, username} fails D2, on the
-// theory that such an item was written by something other than the app.
-//
-// It is gone because the theory is false, and the first live run of this rig
-// (2026-09-19) is what disproved it. libsecret adds xdg:schema on store
-// whoever does the storing, so EVERY item under the service carries it,
-// including the two the app created seconds after the keyring was emptied to
-// zero. The attribute value does not separate them either — the app's items
-// and secret-tool's both read org.freedesktop.Secret.Generic.
-//
-// This is a deletion, not a relaxation. The behaviour it asserted was wrong,
-// and keeping it would mean C-2 can never pass on a real machine. What it was
-// reaching for — a shadowed entry the app cannot see past — is covered by
-// TestShadowedEntryStillFailsWhenAttributesMatch, on the count, which detects
-// the shadow whoever wrote it.
-
 // A restart that resumed AND opened a browser is still a failure: the
-// contract says "resumes signed in with NO browser round-trip", and the
-// resume is worth nothing if it cost a consent.
+// contract says "resumes signed in with NO browser round-trip".
 func TestRestartThatOpensAConsentFails(t *testing.T) {
 	r := goodRun()
 	r.Restart.ConsentPortsBound = []int{ConsentPortLibrespot}
@@ -219,9 +177,8 @@ func TestMissingRecordingFailsTheRun(t *testing.T) {
 	}
 }
 
-// No partial credit. The contract's own wording is that a partial sign-in is
-// a failure rather than a degraded success, so a verdict that passed most
-// clauses must still read as NOT satisfied.
+// No partial credit: a verdict that passed most clauses still reads as NOT
+// satisfied.
 func TestVerdictHasNoPartialCredit(t *testing.T) {
 	r := goodRun()
 	r.SignIn.Markers = []string{MarkerWebAPIGrant}
@@ -234,9 +191,7 @@ func TestVerdictHasNoPartialCredit(t *testing.T) {
 	}
 }
 
-// The verdict never handles a secret, so it can never print one. Stated as a
-// test because "we were careful" is the thing the audit found to be worth
-// nothing a month later.
+// The verdict never handles a secret, so it can never print one.
 func TestVerdictOutputCarriesNoCredentialShapes(t *testing.T) {
 	if got := Leaks(Decide(goodRun()).String()); len(got) != 0 {
 		t.Errorf("verdict output contains credential-shaped strings: %q", got)
@@ -245,15 +200,9 @@ func TestVerdictOutputCarriesNoCredentialShapes(t *testing.T) {
 
 // The duplicate trap and the C2 discriminator, in one run.
 //
-// The clear removed one of two items answering to "spotify-librespot" — which
-// is all go-keyring's Delete ever removes — so a STALE grant-2 entry survived
-// into a run that then obtained only grant 1. The keyring witness is now a
-// liar: the entry name is present and it is not this run's grant.
-//
-// This is why C2 does not rest on the entry name. connect:connected cannot
-// arrive without a live librespot session, and the active device cannot be
-// this install's without one, so the other two witnesses hold the line while
-// the cheapest one is wrong.
+// A stale grant-2 entry survived the clear into a run that obtained only
+// grant 1, so the keyring witness passes wrongly. The session and device
+// witnesses must still fail C2.
 func TestStaleGrantTwoEntryDoesNotSatisfyC2(t *testing.T) {
 	r := goodRun()
 	r.AfterClear = snap(map[string]int{EntryLibrespot: 1})
@@ -271,15 +220,11 @@ func TestStaleGrantTwoEntryDoesNotSatisfyC2(t *testing.T) {
 	}
 }
 
-// Each of C2's three witnesses is load-bearing on its own. Without these the
-// witnesses could be quietly dropped one at a time and every other test here
-// would stay green, because in the runs above more than one of them is
-// already false.
+// Each of C2's three witnesses is load-bearing on its own; in the runs above
+// more than one is already false, so dropping one would go unnoticed.
 
-// The instrument missed connect:connected — the observer attached late, or
-// the frame was dropped. Everything else looks right. The rig must fail:
-// "nothing recorded it" is not "it happened", which is the reading error
-// that produced three unusable outage runs on aria.fm-tebo.
+// The instrument missed connect:connected. The rig must fail: "nothing
+// recorded it" is not "it happened" (aria.fm-tebo).
 func TestC2NeedsTheSessionEventEvenWhenEverythingElseLooksRight(t *testing.T) {
 	r := goodRun()
 	r.SignIn.Events = []string{"session:state=connecting", "connect:playing", "player:playing"}
@@ -288,11 +233,9 @@ func TestC2NeedsTheSessionEventEvenWhenEverythingElseLooksRight(t *testing.T) {
 	}
 }
 
-// Grant 2 really did connect, and the user pressed play on their phone. D1,
-// D2 and D3 are all satisfied; the recording still does not show what C-2
-// asks it to show, because the audible track came from a device grant 1
-// alone could have driven. Failing here is a false negative on the grant and
-// the right answer on the artifact: the fix is to play on Aria and re-record.
+// Grant 2 really did connect, but the user pressed play on their phone. The
+// recording doesn't show what C-2 asks for, so this fails; the fix is to play
+// on this device and re-record.
 func TestC2NeedsThePlayingTrackToBeOnThisDevice(t *testing.T) {
 	r := goodRun()
 	r.SignIn.ActiveDevice = "Kaylin's Phone"
@@ -317,15 +260,8 @@ func TestC2NeedsTheKeyringEntry(t *testing.T) {
 	}
 }
 
-// The regression from this rig's first live run (2026-09-19). A sound sign-in
-// was failed at D2 because every item carried xdg:schema, which libsecret
-// adds on store whoever writes it — so the items the app had just created
-// from an empty keyring were read as another tool's. The run proved it
-// itself: the clear took the keyring to 0, and the two items that came back
-// could only have been go-keyring's.
-//
-// The snapshot may still RECORD such items; what must not happen is a clause
-// failing on that alone.
+// libsecret adds xdg:schema whoever writes, so every item looks "foreign".
+// The snapshot may record that; no clause may fail on it alone.
 func TestSchemaAttributeAloneDoesNotFailOwnEntryClause(t *testing.T) {
 	r := goodRun()
 	// Exactly the live reading: one item per grant, both "foreign".
@@ -336,9 +272,8 @@ func TestSchemaAttributeAloneDoesNotFailOwnEntryClause(t *testing.T) {
 	}
 }
 
-// The trap the clause actually exists for must still be caught, and caught
-// when the shadow carries the same attributes as the real item — which,
-// after the fix above, is the only way a shadow ever presents.
+// A shadow with the same attributes as the real item must still be caught,
+// by the count.
 func TestShadowedEntryStillFailsWhenAttributesMatch(t *testing.T) {
 	r := goodRun()
 	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 2, EntryLibrespot: 1})
@@ -347,9 +282,8 @@ func TestShadowedEntryStillFailsWhenAttributesMatch(t *testing.T) {
 	}
 }
 
-// An unrelated token under the same service is not this contract's business.
-// stats.fm keeps one there; failing C-2 for it would be the instrument
-// inventing a defect, which is the mistake this whole file is downstream of.
+// An unrelated token under the same service (stats.fm keeps one there) is
+// not this contract's business.
 func TestUnrelatedEntryUnderTheServiceIsReportedNotFailed(t *testing.T) {
 	r := goodRun()
 	r.AfterSignIn = snap(map[string]int{EntryWebAPI: 1, EntryLibrespot: 1, "statsfm": 1})

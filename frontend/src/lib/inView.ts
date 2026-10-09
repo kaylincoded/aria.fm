@@ -1,12 +1,7 @@
-// A single, app-wide IntersectionObserver for "do this once when the
-// element (nearly) scrolls into view". TrackRow uses it to defer warming
-// an artist/album's detail until its row approaches the viewport, instead
-// of firing warm calls for every row on mount — on a 650-row library that
-// turned into a burst of hundreds of prefetch calls the instant the list
-// rendered, most for rows the user never scrolls to.
-//
-// One observer for the whole app (cheaper than an observer per row); each
-// element fires its callback once, then is unobserved.
+// A single, app-wide IntersectionObserver for "do this once when the element
+// (nearly) scrolls into view". TrackRow uses it to warm detail only for rows
+// near the viewport, not every row on mount. Each element fires once, then is
+// unobserved.
 
 type Cb = () => void;
 

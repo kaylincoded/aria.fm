@@ -8,28 +8,16 @@ import (
 	"time"
 )
 
-// The image cache had no cap and no eviction (aria.fm-92k). Measured on this
-// developer's machine before the sweep existed, after about two months of
-// ordinary use:
-//
-//	574 MB   10097 image files
-//	 40 MB   10097 .ct sidecars holding ~10 bytes each — block overhead, not data
-//	688 KB      79 .frost renditions
-//	634 MB   total
-//
-// Nothing ever removed any of it, and nothing reported it: app.GetCacheStats
-// walks only the audio directory, so the Preferences panel showed a number
-// that excluded the largest thing in the cache root.
+// The sweep caps the image cache, which otherwise grows without bound
+// (aria.fm-92k).
 
-// DefaultMaxBytes is the size the sweep trims the image cache down to.
-//
-// Cover art here averages ~57 KB, so this holds roughly 4,500 images — far
-// more than a library's worth of recently-viewed art, and a miss costs one
-// CDN fetch that the WebView's own cache usually absorbs anyway.
+// DefaultMaxBytes is the size the sweep trims the image cache down to. At
+// ~57 KB per cover that is roughly 4,500 images, and a miss costs one CDN
+// fetch.
 const DefaultMaxBytes int64 = 256 << 20 // 256 MiB
 
 // sweepInterval is how often the background sweep runs after the first one.
-// Cover art accumulates slowly; the measured rate above is about 10 MB a day.
+// Cover art accumulates slowly, about 10 MB a day.
 const sweepInterval = 6 * time.Hour
 
 // entry is one cached file considered for eviction.
@@ -40,33 +28,22 @@ type entry struct {
 }
 
 // planSweep returns the files to delete to bring total size to at most max,
-// oldest first, plus the totals before and after.
+// oldest first, plus the totals before and after. Returns nil when nothing
+// needs to go.
 //
-// EVICTION IS BY MODIFICATION TIME, WHICH IS NOT LRU, and the difference is
-// worth stating rather than hiding behind the word "cache". True LRU needs a
-// write on every read — either touching the file or keeping a side index —
-// and a write on the hot render path is the exact cost aria.fm-o6l just
-// removed from the metadata cache. Cover art is immutable per URL and a miss
-// is one cheap re-fetch, so the cheaper policy loses very little: the thing
-// LRU would protect is a months-old image that is still being displayed,
-// which for cover art means an album the user still plays — and re-fetching
-// that once is not a problem worth a write per hit.
-//
-// Returns nil when nothing needs to go, so the caller can skip the work
-// entirely on the common path.
+// Eviction is by modification time, NOT LRU: LRU needs a write on every read,
+// the hot-path cost aria.fm-o6l removed from the metadata cache. Cover art is
+// immutable per URL and a miss is one cheap re-fetch.
 func planSweep(entries []entry, max int64) (doomed []entry, before, after int64) {
 	for _, e := range entries {
 		before += e.size
 	}
-	// Purely an early out to skip the sort on the common path: the eviction
-	// loop's own guard below produces the same answer without it, so changing
-	// this <= to < is invisible to the tests. Noted rather than left looking
-	// load-bearing — it was mutated to check.
+	// Only an early out to skip the sort; the loop's guard below gives the
+	// same answer without it.
 	if before <= max {
 		return nil, before, before
 	}
-	// Oldest first. A stable sort keeps the order deterministic for files
-	// sharing a timestamp, which matters only for tests but costs nothing.
+	// Oldest first; stable so ties are deterministic for tests.
 	sort.SliceStable(entries, func(i, j int) bool {
 		return entries[i].mod.Before(entries[j].mod)
 	})
@@ -82,9 +59,7 @@ func planSweep(entries []entry, max int64) (doomed []entry, before, after int64)
 }
 
 // scanDir lists the cache directory as sweep entries. Directories and
-// unreadable entries are skipped rather than failing the sweep: a cache that
-// refuses to shrink because one file is odd is worse than one that shrinks
-// almost all the way.
+// unreadable entries are skipped rather than failing the sweep.
 func scanDir(dir string) ([]entry, error) {
 	des, err := os.ReadDir(dir)
 	if err != nil {
@@ -111,10 +86,8 @@ func scanDir(dir string) ([]entry, error) {
 // Sweep trims the disk cache to max bytes, deleting oldest-first. Safe to
 // call when the disk cache is disabled; reports what it removed.
 //
-// Deleting an image its sidecar or frost rendition outlives is harmless: a
-// .ct or .frost with no data file is simply never read again, and the next
-// sweep collects it as an ordinary old file. Coupling them would mean
-// tracking triples for no benefit.
+// An orphaned .frost (or legacy .ct) is never read again and is collected by
+// a later sweep as an ordinary old file.
 func (s *Service) Sweep(max int64) (removed int, before, after int64) {
 	if s.dir == "" {
 		return 0, 0, 0
@@ -128,8 +101,7 @@ func (s *Service) Sweep(max int64) (removed int, before, after int64) {
 	for _, e := range doomed {
 		if err := os.Remove(e.path); err != nil {
 			log.Printf("imgproxy: sweep: remove %q: %v", e.path, err)
-			// The plan assumed this file would go; it did not, so the
-			// reported "after" would be a lie. Correct it.
+			// Keep the reported "after" honest.
 			after += e.size
 			continue
 		}
@@ -138,9 +110,7 @@ func (s *Service) Sweep(max int64) (removed int, before, after int64) {
 	return removed, before, after
 }
 
-// StartSweeper runs a sweep now and every sweepInterval until ctx is done.
-// The first sweep is immediate because the interesting case is an install
-// that has been accumulating for months and has just been updated.
+// StartSweeper runs a sweep now and every sweepInterval until done is closed.
 func (s *Service) StartSweeper(done <-chan struct{}, max int64) {
 	if s.dir == "" {
 		return

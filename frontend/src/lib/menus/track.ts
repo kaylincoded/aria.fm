@@ -26,10 +26,9 @@ export interface TrackMenuCallbacks {
   // Push a toast. kind defaults to "error" in the underlying provider,
   // so confirmation toasts must opt into "info".
   toast: ToastFn;
-  // Open the credits modal (aria.fm-mtcj). Defaults to requestCredits, so
-  // no call site can forget to OFFER the entry; a site with teardown of
-  // its own overrides it to run that first. The command palette has to:
-  // opening a modal leaves the palette, and it does not close itself.
+  // Open the credits modal (aria.fm-mtcj). Defaults to requestCredits; a
+  // site with its own teardown (the command palette, which doesn't close
+  // itself) overrides it to run that first.
   viewCredits?: (track: Track) => void;
 }
 
@@ -45,10 +44,8 @@ export function buildTrackMenu(
   const uri = legacyUri(track.refs);
   const saved = lib.isSaved("track", id);
 
-  // Add-to-playlist submenu: "+ New playlist" + the user's own playlists
-  // (filtered to owned — adding to a followed-but-not-owned playlist
-  // 403s). Lazily loads the playlist list; the open menu re-renders via
-  // userContext's subscribe once it arrives.
+  // Add-to-playlist lists only owned playlists; adding to a followed one
+  // 403s. The open menu re-renders once the lazy load arrives.
   ensureUserPlaylists();
   ensureCurrentUserID();
   const uid = peekCurrentUserID();
@@ -138,9 +135,7 @@ export function buildTrackMenu(
     });
   }
 
-  // Before the separator, with the other things you can do WITH the track
-  // rather than to it. Hidden when no provider is mounted, rather than
-  // offered as an entry that would do nothing.
+  // Hidden when no credits provider is mounted, rather than doing nothing.
   if (creditsAvailable()) {
     items.push({
       label: "View credits",

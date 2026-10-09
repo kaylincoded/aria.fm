@@ -1,8 +1,6 @@
 import type { ToastFn } from "../components/Toast";
-// Shared actions behind the "Add to playlist" submenu, so the track
-// menu builder doesn't need extra callbacks threaded through every page
-// that renders it (TrackRow, NowPlayingBar, …). Toasts come from the
-// menu's own toast callback.
+// Shared actions behind the "Add to playlist" submenu, so the track menu
+// builder doesn't need callbacks threaded through every page that renders it.
 
 import * as backend from "./backend";
 import { formatError } from "./format";
@@ -25,10 +23,9 @@ export async function addUrisToPlaylist(
   }
 }
 
-// addCreatedPlaylistWithUris creates a private playlist with the given
-// name and seeds it with the URIs. The new playlist is pushed into the
-// userContext cache so it shows up in the submenu + Library tab right
-// away. Called by the "+ New playlist" name prompt.
+// addCreatedPlaylistWithUris creates a private playlist seeded with the URIs
+// and pushes it into the userContext cache so the submenu and Library tab
+// show it right away.
 export async function addCreatedPlaylistWithUris(
   name: string,
   uris: string[],

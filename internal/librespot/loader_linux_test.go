@@ -10,8 +10,7 @@ import (
 )
 
 // plantDevTree creates <root>/librespot-ffi/target/release/<libname> and
-// returns its path — the sibling-checkout shape whose silent pickup
-// SIGILL'd a release build on a CPU the dev artifact wasn't built for
+// returns its path: the sibling-checkout shape Locate must never pick up
 // (aria.fm-aib).
 func plantDevTree(t *testing.T, root string) string {
 	t.Helper()
@@ -82,23 +81,16 @@ func TestLocateEnvOverride(t *testing.T) {
 // the same path idempotently.
 //
 // Requires the staged artifact at internal/librespot/embedded/
-// librespot_ffi.so — the Taskfile test task copies it from
-// target/release first.
+// librespot_ffi.so; the Taskfile test task fetches it first.
 func TestExtractEmbedded(t *testing.T) {
 	if len(embeddedLib) == 0 {
 		t.Skip("embedded cdylib not staged; run via `task test` or stage embedded/librespot_ffi.so")
 	}
 
-	// Measure the extract, not the machine's leftovers. extractEmbedded
-	// resolves its destination through os.UserCacheDir(), which reads
-	// $XDG_CACHE_HOME; without this the test finds the .so a previous run
-	// left in the developer's real ~/.cache, takes the "already extracted"
-	// early return, and never runs the write/chmod/rename it exists to
-	// cover. A fresh dir makes the first call cold and the second warm, so
-	// one run exercises both halves on every machine. That difference was
-	// worth 3.1 points of this package's coverage and it is what made the
-	// 9.8 floor unmeetable on any machine that had run the suite before
-	// (aria.fm-6ty4).
+	// Measure the extract, not the machine's leftovers: os.UserCacheDir()
+	// reads $XDG_CACHE_HOME, and a previous run's .so would take the "already
+	// extracted" early return. A fresh dir makes the first call cold and the
+	// second warm (aria.fm-6ty4).
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
 	path, err := extractEmbedded()

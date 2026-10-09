@@ -4,26 +4,18 @@
 //
 //   node scripts/soak-verify.mjs <outdir>
 //
-// The judgements all live in scripts/soak-analyze.mjs, which is pure and has
-// a red test per check. This file is the I/O around it plus three things that
-// need the files themselves:
+// The judgements live in scripts/soak-analyze.mjs. This adds three things
+// that need the files themselves:
 //
-//   * THE TWO RECORDERS, CROSS-CHECKED. audio.wav is reduced by ffmpeg after
-//     the run; rms-live.jsonl is computed by scripts/soak-rms.mjs during it,
-//     from a separate parec on the same monitor. They are built differently
-//     and should agree. If they do not, the audio channel is not one reading
-//     but two, and the verdict says so rather than quietly picking one.
-//   * THE OPENING AND CLOSING NEGATIVE CONTROLS, read back. An hour of "the
-//     audio channel heard music" means nothing if the audio channel stopped
-//     at minute three. The closing control is what rules that out and it is
-//     reported as a first-class result, not as a footnote.
-//   * WHERE AN EVENT WAS SWALLOWED, if one was. aria.fm-2ve's claim is that
-//     librespot-ffi drops PlayerEvent::Stopped/Unavailable/EndOfTrack. The Go
-//     side logs every FFI event it receives (app/app.go handleLibrespotEvent:
-//     `librespot event: <name>`) and then emits it. So app.log and the
-//     websocket frame log localise the loss: present in app.log but not on
-//     the wire means it was lost above the FFI boundary; absent from both,
-//     while playback demonstrably stopped, means it never crossed it.
+//   * The two recorders cross-checked: audio.wav (ffmpeg, after the run) and
+//     rms-live.jsonl (scripts/soak-rms.mjs, a separate parec). If they
+//     disagree, the verdict says so instead of picking one.
+//   * The opening and closing negative controls, read back as first-class
+//     results.
+//   * Where an event was swallowed (aria.fm-2ve). The Go side logs each FFI
+//     event it receives (`librespot event: <name>`) before emitting it: in
+//     app.log but not on the wire means lost above the FFI boundary; absent
+//     from both means it never crossed it.
 import fs from "node:fs";
 import path from "node:path";
 import { analyze, SILENT_DB, STATUSES, NAMED_EVENTS } from "./soak-analyze.mjs";
@@ -67,9 +59,8 @@ const rmsLive = readText("rms-live.jsonl").split("\n").filter(Boolean).map((l) =
   try { const o = JSON.parse(l); return { t: o.t, db: o.db === null ? -Infinity : o.db }; } catch { return null; }
 }).filter(Boolean);
 
-// The authoritative channel is the wav, for the same reason the C-1 artifact
-// uses it: it is a file anyone can re-reduce with the published command. The
-// live stream is used when the wav is missing, and is always cross-checked.
+// The wav is authoritative because anyone can re-reduce it. The live stream
+// is the fallback, and is always cross-checked.
 const rms = rmsWav.length ? rmsWav : rmsLive;
 const rmsSource = rmsWav.length ? "audio.wav via ffmpeg (authoritative)" : "rms-live.jsonl (the wav is missing — FALLBACK)";
 
@@ -137,9 +128,7 @@ for (const c of result.checks) {
 }
 console.log("");
 
-// The controls, read back. These decide whether the checks above are about
-// anything: an hour of quiet evidence from a recorder that died at minute
-// three looks exactly like an hour of quiet evidence from a working one.
+// The controls decide whether the checks above are about anything.
 console.log("negative controls — the app silencing its own pipeline with SetVolume(0)");
 const controls = run.controls || {};
 for (const tag of ["open", "close"]) {
@@ -177,9 +166,7 @@ if (audioEnd.sinkInputAtEnd && audioEnd.sinkInputAtEnd !== audioEnd.expected) {
   console.log(`WARNING: the captured stream left ${audioEnd.expected} for ${audioEnd.sinkInputAtEnd} before the end — silence after that point is the route, not the app\n`);
 }
 
-// The overall verdict has to fold in the two things analyze() cannot see: the
-// controls and the cross-check. A run whose closing control failed did not
-// establish that the instrument survived, whatever the checks say.
+// Fold in what analyze() cannot see: the controls and the cross-check.
 let verdict = result.verdict;
 const extra = [];
 if (!controlsOk) { verdict = verdict === STATUSES.FAIL ? verdict : STATUSES.INCONCLUSIVE; extra.push("the negative controls did not pass at both ends"); }

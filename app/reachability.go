@@ -9,42 +9,18 @@ import (
 	"aria.fm/provider/spotify/auth"
 )
 
-// Reachability is the second connectivity axis, and the reason this file
-// exists is that there was only ever one (aria.fm-o8dt, aria.fm-a8t).
+// Reachability is a second connectivity axis beside SessionLifecycle
+// (aria.fm-o8dt, aria.fm-a8t). The librespot session lags the network by
+// minutes or never notices an outage at all, because read-ahead and the disk
+// cache keep audio going (docs/verification/aria.fm-a8t.md). Failed Web API
+// polls are the timely signal.
 //
-// SessionLifecycle tracks the LIBRESPOT session: the dealer websocket and the
-// Connect device registration. ConnectionBanner renders off it, and for four
-// months that was taken to mean "the banner covers connectivity". It does not.
-// Five live outages in docs/verification/aria.fm-a8t.md measured what a pulled
-// cable actually does to that state: nothing, for 357.7s, then 530.8s, then —
-// across a fifteen-minute total blackout with audio playing — nothing at all.
-// Two layers hold the illusion up. librespot's read-ahead buffer and the
-// on-disk cache keep the audio going (300 unbroken seconds in run 1, across a
-// track change), and the session only dies once the dealer's TCP retransmits
-// time out. So the session state is a lagging indicator of the network by
-// minutes, and sometimes not an indicator at all.
-//
-// Meanwhile emitLoop knew the whole time. Every 15 seconds, on every failed
-// poll, it logged
-//
-//	webapi: GET /v1/me/player -> ERR (15.0s): context deadline exceeded
-//
-// and told the frontend nothing.
-//
-// This is that knowledge, given a name the frontend can render. It is
-// deliberately NOT folded into SessionLifecycle: a Web API outage with a live
-// librespot session is not a dropped session, and a UI that claims the wrong
-// one is a different bug rather than a fix for this one. aria.fm-tebo
-// established the same thing from the other side — connect:revoked is not on
-// this path either, because postToken classifies a network failure as
-// transient.
+// Deliberately NOT folded into SessionLifecycle: a Web API outage with a live
+// librespot session is not a dropped session (see also aria.fm-tebo).
 
 // ReachState is what the backend can currently say about its own ability to
-// reach Spotify.
-//
-// Three values and not two: "we are not asking" has to be distinguishable
-// from "we asked and got nothing", or every signed-out app and every app
-// mid-reconnect would report an outage it is not in a position to observe.
+// reach Spotify. "Not asking" (unknown) is distinct from "asked and got
+// nothing" (lost) so signed-out or reconnecting apps never report an outage.
 type ReachState string
 
 const (
@@ -60,26 +36,14 @@ const (
 )
 
 // reachLostAfter is how long the backend may go without an answer from
-// Spotify before it says so.
-//
-// Sized against the two clocks it sits between. emitLoop polls every 2s, so
-// four missed ticks is not jitter. And webapi's HTTP client has a 15s timeout
-// (internal/webapi/client.go), which means a poll issued into a blackhole does
-// not even RETURN for 15s — so a design that waited for the first failed poll
-// could not meet the ticket's "~15s from the cable" at all, since the cut can
-// land up to 2s before a poll starts. Ten seconds fires while that first poll
-// is still hanging, which is the only way the number is reachable.
+// Spotify before it says so. emitLoop polls every 2s, but a poll into a
+// blackhole takes 15s to fail (internal/webapi/client.go), so this fires while
+// the first failed poll is still hanging rather than waiting for it.
 const reachLostAfter = 10 * time.Second
 
-// reachTick is how often the watchdog re-evaluates.
-//
-// It runs on its own goroutine and NOT inside emitLoop, which is the load-
-// bearing detail: pollPlayback calls GetPlaybackState synchronously, so during
-// an outage the emit loop is blocked in a 15s HTTP timeout and cannot notice
-// anything. That is visible in aria.fm-tebo's frame log — the 2s
-// aria:heartbeat arrived 25 times in 100 seconds during the `all` cut, because
-// the loop was spending 15s of every 17 inside a dead socket. A watchdog
-// living in that loop would inherit its blindness.
+// reachTick is how often the watchdog re-evaluates. It runs on its own
+// goroutine, NOT inside emitLoop: during an outage pollPlayback blocks that
+// loop in a 15s HTTP timeout (aria.fm-tebo).
 const reachTick = time.Second
 
 // ReachStatePayload is the event payload emitted on every reach:state
@@ -87,19 +51,12 @@ const reachTick = time.Second
 type ReachStatePayload struct {
 	State ReachState `json:"state"`
 	// LastOKUnixMs is the wall clock of the last poll Spotify answered, or 0
-	// if it has never answered in this session.
-	//
-	// A timestamp rather than an age, deliberately. An age is only true at the
-	// instant it is sent, and a receiver that renders one as the present tense
-	// is doing precisely what the now-playing bar did for 152 seconds in
-	// aria.fm-tebo's 150s run and what the observation harness itself did in
-	// the same run. Shipping the instant lets the renderer age it against its
-	// own clock and keep being right as the outage goes on.
+	// if it has never answered in this session. A timestamp rather than an
+	// age so the renderer can age it against its own clock (aria.fm-tebo).
 	LastOKUnixMs int64 `json:"last_ok_unix_ms"`
 	// Failures is the number of consecutive polls that did not get an answer.
 	Failures int `json:"failures"`
-	// LastError is the most recent poll error, verbatim. This is the text that
-	// was in the log and nowhere else.
+	// LastError is the most recent poll error, verbatim.
 	LastError string `json:"last_error,omitempty"`
 }
 
@@ -107,15 +64,12 @@ type ReachStatePayload struct {
 type reachInputs struct {
 	now time.Time
 	// polling is whether pollPlayback is expected to be talking to Spotify at
-	// all: signed in AND the librespot session connected, which is exactly
-	// pollPlayback's own guard.
+	// all; see reachPollingExpected.
 	polling bool
 	// lastOK is when a poll last got an answer. Zero if never.
 	lastOK time.Time
-	// pollingSince is when polling last became expected. The staleness clock
-	// runs from whichever of these two is later, so a session that has just
-	// come up gets a full window to produce its first answer instead of being
-	// declared unreachable for not having replied yet.
+	// pollingSince is when polling last became expected. Staleness runs from
+	// the later of the two, so a fresh session gets a full window to answer.
 	pollingSince time.Time
 }
 
@@ -129,9 +83,7 @@ func decideReach(in reachInputs, lostAfter time.Duration) ReachState {
 		base = in.pollingSince
 	}
 	if base.IsZero() {
-		// Polling is expected but has not been observed starting and has never
-		// answered. Nothing to measure against, and inventing a baseline here
-		// would make the first evaluation after a cold start report an outage.
+		// No baseline yet; inventing one would report an outage on cold start.
 		return ReachUnknown
 	}
 	if in.now.Sub(base) > lostAfter {
@@ -141,14 +93,8 @@ func decideReach(in reachInputs, lostAfter time.Duration) ReachState {
 }
 
 // reachAnswered reports whether a poll's error means Spotify answered.
-//
-// Not the same question as shouldLogFetchError. ErrNoActiveDevice is a real
-// reply from a reachable Spotify — a 204, or a 404 with NO_ACTIVE_DEVICE —
-// and treating it as a failure would put the whole app into a permanent
-// outage banner whenever nothing happens to be playing, which is the ordinary
-// idle state. Everything else that is not nil — a timeout, a DNS failure, a
-// refused connection, a 5xx, a token refresh that could not reach the auth
-// host — means no answer was obtained, and that is what this axis reports.
+// ErrNoActiveDevice is a real reply (the ordinary idle state); any other
+// error means no answer was obtained.
 func reachAnswered(err error) bool {
 	if err == nil {
 		return true
@@ -156,10 +102,8 @@ func reachAnswered(err error) bool {
 	return errors.Is(err, webapi.ErrNoActiveDevice)
 }
 
-// reachPollingExpected mirrors pollPlayback's fetch guard. Kept beside
-// decideReach rather than inlined at the call site so the two cannot drift:
-// if this said "polling" while pollPlayback did not poll, the watchdog would
-// report an outage against silence it caused itself.
+// reachPollingExpected mirrors pollPlayback's fetch guard. If the two drift,
+// the watchdog reports an outage against silence it caused itself.
 func reachPollingExpected(signedIn bool, st SessionLifecycle) bool {
 	return signedIn && st == SessionConnected
 }
@@ -175,8 +119,7 @@ func reachErrText(err error) string {
 
 // === the live half ===
 
-// now is the wall clock, honouring the injected seam. Nil-safe like every
-// other dependency on App.
+// now is the wall clock, honoring the injected seam when set.
 func (a *App) now() time.Time {
 	if a.nowFn == nil {
 		return time.Now()
@@ -184,8 +127,8 @@ func (a *App) now() time.Time {
 	return a.nowFn()
 }
 
-// reachLoop is the watchdog. It runs beside emitLoop rather than inside it —
-// see reachTick for why that is not a style choice.
+// reachLoop is the watchdog. It runs beside emitLoop, not inside it; see
+// reachTick.
 func (a *App) reachLoop() {
 	log.Println("reachLoop: started")
 	defer log.Println("reachLoop: stopped")
@@ -224,13 +167,7 @@ func (a *App) recordPollOutcome(attempted bool, err error) {
 }
 
 // evaluateReach re-reads the inputs, applies decideReach, and emits only when
-// the answer changed.
-//
-// Emitting on change and not on every tick is what makes the payload's
-// timestamp meaningful: a frontend counting up from last_ok_unix_ms stays
-// correct through a fifteen-minute outage without a single further frame,
-// which is the shape run 3 produced and the shape a per-tick duration would
-// have needed 900 frames to describe.
+// the answer changed; the frontend ages last_ok_unix_ms itself.
 func (a *App) evaluateReach() {
 	now := a.now()
 	signedIn := a.auth.IsSignedIn()
@@ -269,11 +206,8 @@ func (a *App) evaluateReach() {
 	}
 	switch {
 	case next == ReachLost:
-		// Deliberately led by the silence rather than by the failure count,
-		// which at this instant is usually still zero: the watchdog fires at
-		// ~11s and the first poll into a blackhole does not RETURN until 15s.
-		// That ordering is the design (see reachLostAfter) and a log line
-		// reading "0 failed polls" alongside an outage would read as a bug.
+		// Led by the silence, not the failure count, which is usually still
+		// zero here by design (see reachLostAfter).
 		log.Printf("reachLoop: Spotify unreachable — nothing has answered for %s (%d failed polls so far)",
 			silent.Round(time.Second), payload.Failures)
 	case prev == ReachLost:

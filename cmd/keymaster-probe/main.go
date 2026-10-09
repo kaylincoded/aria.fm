@@ -1,10 +1,9 @@
 // Command keymaster-probe answers one question: does a session whose AP
 // token was minted by librespot's own first-party client-id get past the
-// spclient connect-state PUT that 403s for Aria's registered client-id?
+// spclient connect-state PUT that 403s for aria.fm's registered client-id?
 //
-// It runs its own throwaway PKCE flow against KEYMASTER_CLIENT_ID and
-// keeps the result in memory — nothing touches the keyring, so the token
-// internal/auth persists for the Web API is left alone.
+// It runs its own throwaway PKCE flow against keymasterClientID and keeps the
+// result in memory; nothing touches the keyring.
 //
 //	go run ./cmd/keymaster-probe spotify:track:56Tl3UgyZTqfZtvFNS31wm
 package main

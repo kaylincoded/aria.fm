@@ -4,17 +4,12 @@ import * as backend from "../lib/backend";
 import { formatError } from "../lib/format";
 import type { CreditRole, TrackCredits } from "../types/spotify";
 
-// Track credits (aria.fm-mtcj). A modal rather than a surface of its own:
-// credits are something you go and look at once, not something you navigate
-// to, and this way it costs no room anywhere else.
+// Track credits (aria.fm-mtcj).
 //
-// Four states, and they are genuinely different — collapsing any pair of them
-// is how this reads as broken. Loading is not empty. "This track has no
-// credits" is not a failure, and most of the long tail has none. A failure IS
-// a failure, and has to look like one: the endpoint is an internal spclient
-// view whose own path says "experimental", so it can stop working while the
-// rest of the app is fine, and a silent empty state would make an outage
-// indistinguishable from an uncredited track.
+// Loading, empty, error and ready must stay distinct. Most long-tail tracks
+// have no credits, and the endpoint is an "experimental" internal spclient
+// view that can break on its own, so an outage must not look like an
+// uncredited track.
 
 type State =
   | { kind: "loading" }
@@ -71,12 +66,9 @@ export function CreditsModal({
       <div
         role="dialog"
         aria-label="Credits"
-        /* A FIXED height, not a max: sized to content the dialog opened at one
-           line of "Loading…" and then jumped when the credits arrived. The
-           same shape PreferencesModal uses, and for the same reason — a modal
-           that resizes under you reads as a glitch, and the content it is
-           waiting for is always a different size than the spinner.
-           max-h-[85vh] only so a short window cannot push it off screen. */
+        /* A FIXED height, not a max, so the dialog doesn't jump when the
+           credits replace "Loading…" (as in PreferencesModal). max-h-[85vh]
+           only so a short window cannot push it off screen. */
         className="relative w-[440px] max-w-[90vw] h-[460px] max-h-[85vh] bg-card border border-border rounded-lg shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
@@ -99,8 +91,8 @@ export function CreditsModal({
         {/* min-h-0 so the column can shrink and this scrolls, rather than the
             dialog growing past its own max-height (the shape of aria.fm-34hv). */}
         <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
-          {/* The three one-line states sit centred rather than pinned to the
-              top of a 460px box, where they read as a rendering failure. */}
+          {/* The one-line states sit centered; pinned to the top of a 460px
+              box they read as a rendering failure. */}
           {state.kind !== "ready" && (
             <div className="h-full flex items-center justify-center text-center">
               {state.kind === "loading" && (
@@ -147,9 +139,8 @@ function Role({ role }: { role: CreditRole }) {
         {role.artists?.map((a, i) => (
           <li key={`${a.name ?? "artist"}-${i}`} className="text-sm text-foreground/90">
             {a.name}
-            {/* Subroles narrow the heading — under Producers, someone may be
-                "vocal producer". Dropped when it only repeats the heading,
-                which is the common case and reads as noise. */}
+            {/* Subroles narrow the heading: under Producers, someone may be
+                "vocal producer". */}
             {a.subroles && a.subroles.length > 0 ? (
               <span className="ml-2 text-xs text-muted-foreground/60">
                 {a.subroles.join(", ")}

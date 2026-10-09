@@ -9,22 +9,15 @@ import (
 	"aria.fm/internal/signinproof"
 )
 
-// maxLine is the scanner's buffer. A token-endpoint body echoed onto one
-// line runs to a few kilobytes; the default 64 KiB is plenty, but the
-// failure mode if it were not is the one that matters — bufio.Scanner stops
-// on a too-long line and the REST OF THE STREAM would be silently dropped,
-// which in this rig means an artifact that looks complete and is not. So the
-// buffer is raised and a scan error is fatal rather than ignored.
+// maxLine is the scanner's buffer. bufio.Scanner stops on a too-long line and
+// drops the rest of the stream, so the buffer is raised and a scan error is
+// fatal.
 const maxLine = 1 << 20
 
-// runRedact filters stdin to stdout a line at a time. Line at a time and
-// flushed per line on purpose: this sits in a live pipe between the app and
-// the capture file, and a block-buffered copy would put the artifact minutes
-// behind the recording it is supposed to be read alongside.
-//
-// There is deliberately no passthrough flag and no io.Copy anywhere in this
-// file. A way to write the raw stream to disk is the one thing this command
-// must not have.
+// runRedact filters stdin to stdout, flushing per line so the capture keeps
+// pace with the recording it is read alongside. There is deliberately no
+// passthrough flag and no io.Copy: this command must have no way to write the
+// raw stream to disk.
 func runRedact(args []string) error {
 	fs := flag.NewFlagSet("redact", flag.ExitOnError)
 	if err := fs.Parse(args); err != nil {
@@ -47,12 +40,9 @@ func runRedact(args []string) error {
 	return out.Flush()
 }
 
-// runScan is the redactor checked by something other than itself. The run
-// script pipes through redact and then scans the result; anything found here
-// fails the run rather than producing a tidy artifact with a token in it.
-//
-// It prints only the COUNT and each offender's length. Printing the offender
-// would be this tool committing the exact leak it exists to detect.
+// runScan checks the redactor's output independently; anything found fails
+// the run. It prints only the count and each offender's length, never the
+// offender.
 func runScan(args []string) error {
 	fs := flag.NewFlagSet("scan", flag.ExitOnError)
 	in := fs.String("in", "", "file to scan (required)")

@@ -1,24 +1,11 @@
-// The play/pause toggle's in-flight guard (aria.fm-e5ok).
+// The play/pause toggle's in-flight guard (aria.fm-e5ok). Overlapping
+// transport calls from rapid clicks left the player in neither the requested
+// state nor the one the bar showed.
 //
-// The bug this exists to stop: the toggle used to flip optimistic state
-// and fire Pause()/Resume() fire-and-forget on every click, with nothing
-// gating a second click while the first was still out. Clicking
-// pause/play/pause quickly put three overlapping transport calls on the
-// wire — three local spirc resumes inside four seconds in the capture,
-// then two Web API plays queued behind 404s that blocked 3.2s each. The
-// player ended up in neither the state the user asked for nor the one the
-// bar showed.
-//
-// Suppressing the fallout was already a known workaround: runQuiet drops
-// Spotify's 403 "Restriction violated", which its own comment attributes
-// to "rapid toggle clicks". That hid the toast, not the races.
-//
-// The rule here is latest-intent-wins. At most one transport call is in
-// flight at a time; clicks that arrive during one are collapsed into a
-// single remembered intent, and when the call settles the controller
-// sends one more only if the user now wants something different from what
-// was just sent. So N rapid clicks cost at most two calls and always end
-// on the state of the last click.
+// Latest intent wins: at most one call is in flight; clicks during it
+// collapse into one remembered intent, sent afterwards only if it differs
+// from what was just sent. N rapid clicks cost at most two calls and end on
+// the state of the last click.
 
 export type ToggleSend = (want: boolean) => Promise<void>;
 
@@ -47,10 +34,8 @@ export function createPlayToggle(send: ToggleSend): PlayToggle {
     try {
       await send(want);
     } catch (e) {
-      // A failed transport call means the follow-up would almost
-      // certainly fail the same way — the device is gone, or the session
-      // is down. Drop the queued intent rather than sending a second
-      // doomed call into the same 3-second timeout.
+      // The follow-up would almost certainly fail the same way (device gone,
+      // session down), so drop the queued intent.
       queued = null;
       throw e;
     } finally {

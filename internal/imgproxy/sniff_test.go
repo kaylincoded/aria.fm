@@ -13,10 +13,8 @@ import (
 	"testing"
 )
 
-// aria.fm-92k: the content type used to live in a .ct sidecar written beside
-// every cached image, so a cache HIT cost two ReadFiles. It is derivable from
-// the bytes, and the sidecars were not free — 10,097 of them holding ~10 bytes
-// each occupied 40 MB, all of it block overhead.
+// aria.fm-92k: a cached image's content type is sniffed from its bytes, not
+// read from a sidecar.
 
 func encoded(t *testing.T, kind string) []byte {
 	t.Helper()
@@ -58,10 +56,9 @@ func TestSniffTypeNamesRealImages(t *testing.T) {
 	}
 }
 
-// Anything unrecognisable falls back to image/jpeg rather than to
-// application/octet-stream, which a browser refuses to render. The proxy's
-// contract is that it never makes an image fail that would otherwise have
-// loaded, so a wrong-but-renderable guess beats a correct refusal.
+// Anything unrecognizable falls back to image/jpeg rather than to
+// application/octet-stream, which a browser refuses to render: a
+// wrong-but-renderable guess beats a correct refusal.
 func TestSniffTypeFallsBackToJPEG(t *testing.T) {
 	for name, body := range map[string][]byte{
 		"empty":     {},
@@ -76,8 +73,8 @@ func TestSniffTypeFallsBackToJPEG(t *testing.T) {
 	}
 }
 
-// The behaviour that matters: a cache hit reports the right type with no
-// sidecar on disk, and the fetch does not go to the network.
+// A cache hit reports the right type with no sidecar on disk, and the fetch
+// does not go to the network.
 func TestCacheHitTypesItselfWithNoSidecar(t *testing.T) {
 	dir := t.TempDir()
 	s := New("", testDomains)

@@ -7,13 +7,9 @@ import (
 )
 
 // aria.fm-dxxs. SetTheme validates the SHAPE of a theme reference, not the
-// slug, because the catalog lives in the frontend.
-//
-// The failure this guards against is a settings file that a newer build wrote
-// and an older one cannot load. If Go rejected unknown slugs, downgrading
-// after picking a theme this build has not heard of would break preferences
-// entirely — for no gain, since an unresolvable theme falls back to the
-// native palette at apply time, which is visible and harmless.
+// slug, because the catalog lives in the frontend. Rejecting unknown slugs
+// would make a newer build's settings file unloadable after a downgrade; an
+// unresolvable theme just falls back to the native palette.
 func TestSetThemeAcceptsShapeNotSlug(t *testing.T) {
 	ok := []string{
 		"aria",

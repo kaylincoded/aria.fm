@@ -1,17 +1,10 @@
 // Command surface-probe drives aria.fm's local HTTP surface from outside the
 // process, as an ordinary HTTP client.
 //
-// The guards it checks are already unit-tested — originGuard and the imgproxy
-// allowlist both have recorder-based tests. Those tests cannot catch the
-// failure that matters most here: a guard that is written correctly and never
-// mounted. They construct their own handler chain and assert about it, so they
-// would pass unchanged if registerAPI stopped applying the middleware
-// tomorrow. This probe speaks to a real listener over a real socket, which is
-// the only way to tell "the policy is correct" from "the policy is installed".
-//
-// It therefore imports nothing from aria.fm — deliberately, and that is worth
-// checking in review. Calling localorigin.Allowed here would re-test what the
-// unit tests already cover and reproduce the exact blind spot (aria.fm-ki15).
+// The unit tests prove the guards are correct; only a real listener proves
+// they are mounted. It deliberately imports nothing from aria.fm: calling
+// localorigin.Allowed here would reproduce the unit tests' blind spot
+// (aria.fm-ki15).
 package main
 
 import (
@@ -92,10 +85,8 @@ func main() {
 	// ever asserts refusals would pass against a server that refuses
 	// everything, including a broken one.
 	//
-	// aria.fm-hl3n.6 INVERTED one row here, deliberately. This probe used to
-	// expect "no Origin header → allowed", which encoded the hole itself:
-	// any local non-browser process could drive the whole /api. Now a caller
-	// needs this launch's credential, Origin or not.
+	// A caller needs this launch's credential, Origin or not; otherwise any
+	// local non-browser process could drive the whole /api (aria.fm-hl3n.6).
 	if *credential == "" {
 		fmt.Fprintf(os.Stderr, "surface-probe: no credential (-credential or %s); the allowed cases below will fail\n", credentialEnv)
 	}
@@ -292,9 +283,8 @@ func main() {
 		Outcome:  map[bool]string{true: "FAIL", false: "PASS"}[strings.Contains(csp, "unsafe-eval")],
 	})
 
-	// Which mode is shipping. Enforcing since aria.fm-isye, and report-only is
-	// now a regression rather than a stage: the two headers look alike in a
-	// dump, carry identical policies, and one of them blocks nothing.
+	// Enforcing is expected (aria.fm-isye). Report-only is a regression that
+	// looks alike in a dump but blocks nothing.
 	mode := "none"
 	switch {
 	case enforcing != "":

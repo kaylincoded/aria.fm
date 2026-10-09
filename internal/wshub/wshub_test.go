@@ -45,8 +45,8 @@ func TestServeHTTPRejectsCrossOrigin(t *testing.T) {
 	}
 }
 
-// The event stream needs the same credential as /api (aria.fm-hl3n.6): a
-// local process with no Origin used to be let straight through.
+// The event stream needs the same credential as /api, even from a local
+// process with no Origin (aria.fm-hl3n.6).
 func TestServeHTTPRequiresCredential(t *testing.T) {
 	h := newTestHub()
 	srv := httptest.NewServer(h)

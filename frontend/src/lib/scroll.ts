@@ -1,15 +1,9 @@
 // Scoped row scrolling for detail pages (aria.fm-fb7u).
 //
-// Element.scrollIntoView walks EVERY scrollable ancestor, and an
-// overflow:hidden box counts as one. The page region wrapper in App.tsx is
-// overflow-hidden, so when anything inside a card overflowed it (the
-// FrostPanel's fixed 100vh frost image did, until PageStack started clipping
-// cards), scrollIntoView shifted the wrapper too — and nothing the user can
-// do with the wheel scrolls it back. Landing on the playing track from the
-// artist page left the whole stage cut off at the top.
-//
-// This scrolls only the card's own scroll container, which PageStack marks
-// with data-page-scroll. Falls back to scrollIntoView outside the stack.
+// Element.scrollIntoView also scrolls overflow:hidden ancestors, such as the
+// page region wrapper in App.tsx, which the wheel cannot scroll back. This
+// scrolls only the card's own container (PageStack's data-page-scroll) and
+// falls back to scrollIntoView outside the stack.
 export function scrollRowToCenter(
   el: HTMLElement,
   behavior: ScrollBehavior = "auto",

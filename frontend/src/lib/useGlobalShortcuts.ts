@@ -4,14 +4,14 @@ import type { useNav } from "./nav";
 import { matchesShortcut } from "./shortcuts";
 import type { TransportMode } from "./reachability";
 
-// The signed-in app's global keymap, moved out of AppContent unchanged
-// (aria.fm-3j7i). The order of its guards is the behavior: chords that fire
-// even while typing, then the typing and slider guards, then Escape's
-// precedence over the overlays, then the bare transport keys.
+// The signed-in app's global keymap (aria.fm-3j7i). The order of its guards
+// is the behavior: chords that fire even while typing, then the typing and
+// slider guards, then Escape's precedence over the overlays, then the bare
+// transport keys.
 
-// What counts as "the user is typing", for the global shortcut guard below.
-// Listed by what CAN take text rather than by what cannot, so an input type
-// added to the app later has to opt IN to swallowing every bare shortcut.
+// Input types that count as "the user is typing" for the global shortcut
+// guard. An allowlist, so a new input type has to opt in to swallowing
+// shortcuts.
 const TYPING_INPUT_TYPES = new Set([
   "text",
   "search",
@@ -45,8 +45,7 @@ interface Overlays {
 type Toggle = Dispatch<SetStateAction<boolean>>;
 
 // Live values arrive through refs because the listener binds once per
-// sign-in, as it did inline; the handlers it calls are the ones captured
-// on that bind.
+// sign-in; the handlers it calls are the ones captured on that bind.
 export function useGlobalShortcuts({
   signedIn,
   overlayRef,
@@ -81,19 +80,15 @@ export function useGlobalShortcuts({
   useEffect(() => {
     if (!signedIn) return;
     const onKey = (e: KeyboardEvent) => {
-      // Ctrl/⌘+K toggles the global command palette. Handled before the
-      // editable-element guard so it works while typing in the Search box too
-      // (⌘ on macOS, Ctrl on Linux/Windows).
+      // Ctrl/⌘+K: before the editable-element guard so it works while typing.
       if (matchesShortcut(e, "palette")) {
         e.preventDefault();
         if (!overlayRef.current.preferencesOpen && !overlayRef.current.whatsNewOpen)
           setCommandOpen((v) => !v);
         return;
       }
-      // Ctrl/⌘+L → Library and Ctrl/⌘+. → Queue live up here with Ctrl+K so
-      // they also fire while the palette is open — its command rows advertise
-      // exactly these chords, and a hint that only works when the palette is
-      // closed would be a lie.
+      // Ctrl/⌘+L and Ctrl/⌘+. sit up here so they also fire while the
+      // palette, which advertises them, is open.
       if (matchesShortcut(e, "library")) {
         e.preventDefault();
         setCommandOpen(false);
@@ -117,10 +112,8 @@ export function useGlobalShortcuts({
       // While the palette is open it owns the keyboard (Esc/arrows/Enter).
       if (overlayRef.current.commandOpen) return;
 
-      // Typing swallows every bare shortcut; a control you cannot type into
-      // must not. Every <input> used to count, which meant a focused slider
-      // silently disabled space, n and p — so a click on the seek bar left
-      // play/pause dead until you clicked somewhere else (aria.fm-yvdb).
+      // Only controls that take text swallow bare shortcuts, so a focused
+      // slider doesn't kill space/n/p (aria.fm-yvdb).
       const t = e.target as HTMLElement | null;
       const inputType = t?.tagName === "INPUT" ? (t as HTMLInputElement).type : "";
       if (
@@ -130,9 +123,7 @@ export function useGlobalShortcuts({
           (t.tagName === "INPUT" && TYPING_INPUT_TYPES.has(inputType)))
       )
         return;
-      // A focused slider does own its arrow keys — stepping the value is what
-      // they are for there, and the seek bar commits that step on keyup — so
-      // the global seek/skip bindings stand aside for those and only those.
+      // A focused slider does own its arrow keys.
       if (inputType === "range" && e.key.startsWith("Arrow")) return;
       // Cmd/Ctrl+, opens Preferences — Spotify/macOS standard.
       if (matchesShortcut(e, "preferences")) {
@@ -140,9 +131,7 @@ export function useGlobalShortcuts({
         setPreferencesOpen((v) => !v);
         return;
       }
-      // Alt+Left goes back in the nav stack (browser-style). Gated on
-      // canBack and on any visible overlay so a back-nav can't happen
-      // out of the user's view while lyrics / queue / prefs are open.
+      // Alt+Left goes back, but not while an overlay hides the page.
       {
         const ov = overlayRef.current;
         if (
@@ -162,12 +151,9 @@ export function useGlobalShortcuts({
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       const ov = overlayRef.current;
-      // Lyrics answers Escape before the nav stack gets it: it covers the
-      // page and hides the BackBar, so there is nothing else Escape can
-      // usefully mean while it is open. Guarded on the overlays that own
-      // Escape themselves — Preferences, What's New and the palette — so one
-      // press never closes two things; the queue panel has no Escape handler
-      // of its own, so nothing there to collide with (aria.fm-df1h).
+      // Lyrics takes Escape before the nav stack, except under overlays that
+      // handle Escape themselves, so one press never closes two things
+      // (aria.fm-df1h).
       if (
         e.key === "Escape" &&
         ov.lyricsOpen &&
@@ -180,9 +166,7 @@ export function useGlobalShortcuts({
         return;
       }
 
-      // ESC pops the nav stack when no modal/overlay is consuming it.
-      // PreferencesModal has its own close path; the queue panel is a toggle,
-      // not a stack entry, and lyrics is handled just above.
+      // ESC pops the nav stack when no overlay is consuming it.
       if (
         e.key === "Escape" &&
         navRef.current.canBack &&
@@ -200,16 +184,13 @@ export function useGlobalShortcuts({
       switch (e.key) {
         case " ": {
           e.preventDefault();
-          // Ignore OS auto-repeat while space is held — one play/pause per
-          // press. preventDefault still runs on repeats so a held space
-          // doesn't scroll the page.
+          // One toggle per press; preventDefault above still stops a held
+          // space from scrolling.
           if (e.repeat) break;
           handleTogglePlayback();
           break;
         }
-        // Seek and skip act on the player holding this track; with the
-        // transport parked (aria.fm-ry1t) there is none, and the bar's own
-        // buttons are disabled for the same reason.
+        // No seek/skip while the transport is parked (aria.fm-ry1t).
         case "ArrowLeft": {
           if (!pb?.item || transportRef.current !== "live") return;
           e.preventDefault();
@@ -237,14 +218,9 @@ export function useGlobalShortcuts({
           break;
       }
     };
-    // Mouse-side-button → nav.back is intentionally NOT wired in this
-    // build. WebKitGTK + Wails3 alpha strips real button codes on
-    // non-primary mouse presses, so right-click and side-button both
-    // report button=0,buttons=0 on mousedown and there's no reliable
-    // way to distinguish them. The previous heuristic caught right-
-    // clicks too and navigated away whenever a context menu opened.
-    // BackBar's UI button + keyboard back stay; physical side-button
-    // can land again if a future WebKitGTK ships real button codes.
+    // Mouse side-button → nav.back is not wired: the WebKitGTK shell it was
+    // tried under reported side and right clicks identically. Worth
+    // revisiting now that the shell is Electron.
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);

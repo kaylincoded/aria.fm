@@ -1,19 +1,18 @@
 // The per-launch API credential (aria.fm-hl3n.6). Every /api call carries it
-// as a bearer token and the event socket offers it as a subprotocol; the
-// server refuses anything without it, because otherwise any local process
-// could drive the app.
+// as a bearer token and the event socket offers it as a subprotocol; without
+// it, any local process could drive the app.
 //
 // Where it comes from:
-//   - In the Electron shell: window.ariaShell.apiCredential(), over IPC. The
-//     shell only answers frames on the sidecar's own origin.
-//   - In a browser against a hand-started server: the #credential=… fragment
-//     of the URL the server prints on startup. Fragments never reach a server,
-//     so the value doesn't land in any access log. It's moved into
-//     sessionStorage and stripped from the address bar on first read, so a
-//     reload keeps working and a screenshot doesn't leak it.
+//   - Electron shell: window.ariaShell.apiCredential() over IPC, answered only
+//     for frames on the sidecar's own origin.
+//   - A browser against a hand-started server: the #credential=… fragment of
+//     the URL the server prints. Fragments never reach a server, so it stays
+//     out of access logs. It's moved into sessionStorage and stripped from the
+//     address bar on first read, so a reload works and a screenshot doesn't
+//     leak it.
 //
-// It's never fetched over HTTP: anything the server would serve, any local
-// process could fetch too.
+// Never fetched over HTTP: anything the server serves, any local process
+// could fetch too.
 
 const STORAGE_KEY = "aria.fm.apiCredential";
 const FRAGMENT_KEY = "credential";
@@ -81,10 +80,9 @@ function fromSession(): string | null {
   }
 }
 
-// A credential link pasted into a tab that's already open only changes the
-// fragment, which doesn't reload the page — and by then this page has
-// settled on "no credential". Store the new one and reload, so the app
-// starts from the same path a fresh load takes.
+// A credential link pasted into an open tab only changes the fragment, which
+// doesn't reload, and this page has already settled on "no credential".
+// Store the new one and reload.
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("hashchange", () => {
     if (new URLSearchParams(window.location.hash.replace(/^#/, "")).has(FRAGMENT_KEY)) {

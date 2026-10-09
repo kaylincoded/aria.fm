@@ -7,9 +7,8 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// The rule the old code could not express: a volume pin only lands when this
-// device is the active one, so the decision needs the poll snapshot
-// (aria.fm-zcpt).
+// A volume pin only lands when this device is the active one, so the
+// decision needs the poll snapshot (aria.fm-zcpt).
 
 func TestShouldPinVolume(t *testing.T) {
 	const ariaID = "aria-device-id"
@@ -27,8 +26,7 @@ func TestShouldPinVolume(t *testing.T) {
 			types.Device{ID: ariaID, VolumePercent: 43}, ariaID, long, true,
 		},
 		{
-			// The case that produced the warning on every launch: nothing to
-			// pin, because the volume is already where we want it.
+			// Nothing to pin: the volume is already where we want it.
 			"aria is active and already at unity",
 			types.Device{ID: ariaID, VolumePercent: 100}, ariaID, long, false,
 		},

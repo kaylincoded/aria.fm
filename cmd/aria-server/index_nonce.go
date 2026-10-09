@@ -20,11 +20,9 @@ const noncePlaceholder = "__ARIA_CSP_NONCE__"
 // the index handler, so the document and the policy cannot disagree.
 const nonceContextKey = "aria.csp.nonce"
 
-// newNonce returns 128 bits of randomness, base64'd.
-//
-// Per request, not per build. A fixed nonce is worth nothing: it ships in a
-// response header anyone who can read the page can read, so an injected
-// script could simply carry it. Unpredictability is the entire mechanism.
+// newNonce returns 128 bits of randomness, base64'd. Per request, not per
+// build: a fixed nonce is readable from any response, so an injected script
+// could carry it.
 func newNonce() string {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
@@ -35,11 +33,8 @@ func newNonce() string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
-// serveIndex serves index.html with the request's nonce substituted in.
-//
-// It exists because the document is the one response whose BODY has to agree
-// with the policy header. Every other asset is served straight from
-// HandleDir.
+// serveIndex serves index.html with the request's nonce substituted in; it is
+// the one response whose body must agree with the policy header.
 func serveIndex(assets fs.FS) iris.Handler {
 	return func(ctx iris.Context) {
 		raw, err := readIndex(assets)
@@ -52,9 +47,8 @@ func serveIndex(assets fs.FS) iris.Handler {
 		body := strings.ReplaceAll(string(raw), noncePlaceholder, nonce)
 
 		ctx.ContentType("text/html; charset=utf-8")
-		// The document must never be cached: a cached copy would carry a
-		// stale nonce that no longer matches the policy served with it, and
-		// the app would come up with its inline script refused.
+		// A cached copy would carry a stale nonce that no longer matches the
+		// policy, and the inline script would be refused.
 		ctx.Header("Cache-Control", "no-store")
 		_, _ = ctx.WriteString(body)
 	}

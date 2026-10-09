@@ -6,15 +6,12 @@
 # Run on the Mac, after scripts/package-electron.sh has produced the artifacts.
 # Works over ssh: the signing keychain is unlocked per invocation.
 #
-# WHAT ELECTRON-BUILDER DOES AND DOES NOT DO. It signs the .app — including
-# nested helpers and, now that it is declared in "binaries", the Go sidecar.
-# It does NOT sign the DMG itself, and it does not notarize. Both are here.
+# electron-builder signs the .app (the Go sidecar via "binaries") but neither
+# signs the DMG nor notarizes; both happen here.
 #
-# ORDER MATTERS FOR THE ZIP. A zip cannot carry a notarization ticket, so the
-# ticket is stapled to the .app and the zip is rebuilt around the stapled
-# bundle. Zipping first and stapling after would produce an archive whose app
-# has no ticket — which works only while Apple's servers are reachable, and
-# fails exactly when a user is offline.
+# A zip cannot carry a notarization ticket, so the ticket is stapled to the
+# .app and the zip rebuilt around it. Otherwise the app only passes Gatekeeper
+# while Apple's servers are reachable.
 
 set -uo pipefail
 cd "$(dirname "$0")/.."

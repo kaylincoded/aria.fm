@@ -8,16 +8,11 @@ import (
 )
 
 // The signed-in user's own collection: liked songs, saved albums, followed
-// artists, playlists, and the mutations behind every right-click menu — plus
+// artists, playlists, and the mutations behind every right-click menu, plus
 // the cached /v1/me identity those calls resolve against.
 //
-// Most of this is delegation to the Web API client. That is not a reason to
-// leave it untested: it is forty near-identical three-line methods, which is
-// exactly the shape where a copy-paste sends SaveAlbums' ids to SaveTracks and
-// nothing complains. library_test.go drives each one through a fake and
-// asserts which call came out (aria.fm-q2w8).
-//
-// Split out of app.go by aria.fm-q2w8. Moved verbatim.
+// Mostly near-identical delegation, which is where a copy-paste sends one
+// method's ids to another; library_test.go asserts each call (aria.fm-q2w8).
 
 // GetAccountProfile returns the signed-in user's /v1/me profile for the
 // Preferences Account tab (display name, email, plan, avatar).
@@ -72,11 +67,9 @@ func (a *App) fetchAndCacheUser() error {
 	return nil
 }
 
-// cacheUserProfile stores the user ID and market country off an already-
-// fetched /v1/me response. Startup fetches /v1/me twice (preflightAccount
-// and the launch-time GetAccountProfile) — feeding those results here means
-// the first GetArtistTopTracks/GetArtistAlbums of the process doesn't pay
-// its own serial /v1/me round trip inside the fetch gating the artist page.
+// cacheUserProfile stores the user ID and market off an already-fetched
+// /v1/me response, so the first artist-page fetch doesn't pay its own serial
+// /v1/me round trip.
 func (a *App) cacheUserProfile(user *webapi.CurrentUser) {
 	if user == nil || user.ID == "" {
 		return
@@ -99,9 +92,8 @@ func (a *App) GetSavedTracksAll() ([]types.SavedTrack, error) {
 	return a.api.GetSavedTracksAll(a.ctx)
 }
 
-// GetMyPlaylistsAll returns the user's entire playlist list in one call.
-// The backend fetches the pages concurrently rather than the frontend
-// chaining one page per bridge round-trip.
+// GetMyPlaylistsAll returns the user's entire playlist list in one call,
+// fetched concurrently.
 func (a *App) GetMyPlaylistsAll() ([]types.Playlist, error) {
 	return a.api.GetMyPlaylistsAll(a.ctx)
 }
@@ -114,8 +106,7 @@ func (a *App) GetSavedAlbumsAll() ([]types.Album, error) {
 
 // GetFollowedArtistsAll returns the user's entire followed-artists list
 // (Library Artists tab) in one call. /v1/me/following is cursor-paginated,
-// so the backend walks it sequentially (it can't be fanned out) — the win
-// here is collapsing N bridge round-trips into one.
+// so it is walked sequentially.
 func (a *App) GetFollowedArtistsAll() ([]types.Artist, error) {
 	return a.api.GetFollowedArtistsAll(a.ctx)
 }
@@ -159,19 +150,16 @@ func (a *App) GetPlaylist(id string) (*types.Playlist, error) {
 }
 
 // GetPlaylistTracksAll returns every playlist track from offset up to total
-// in a single call. The backend fetches the remaining pages concurrently
-// instead of the frontend chaining one page per bridge round-trip. total is
-// the caller's known Playlist.Tracks.Total.
+// in a single call. total is the caller's known Playlist.Tracks.Total.
 func (a *App) GetPlaylistTracksAll(id string, offset, total int) ([]types.PlaylistTrack, error) {
 	return a.api.GetPlaylistTracksAll(a.ctx, id, offset, total)
 }
 
-// === Library / saved-state mutations (M2.X right-click context menus) ===
+// === Library / saved-state mutations (right-click context menus) ===
 //
-// Each CheckSavedX returns a parallel []bool aligned to the input ids.
-// Save/Remove and Follow/Unfollow have no return value beyond error.
-// Per-call caps (50 tracks/artists, 20 albums, 5 playlist-follow check)
-// are enforced one layer down in the webapi client; callers chunk.
+// Each CheckSavedX returns a []bool aligned to the input ids. Per-call caps
+// (50 tracks/artists, 20 albums, 5 playlist-follow check) are enforced in the
+// webapi client; callers chunk.
 
 // CheckSavedTracks reports, for each track id, whether it's in Liked Songs.
 func (a *App) CheckSavedTracks(ids []string) ([]bool, error) {

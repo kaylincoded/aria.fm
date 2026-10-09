@@ -10,10 +10,9 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// The slices of *webapi.Client the recovery code drives. Narrowed to
-// interfaces so the policy can be exercised against scripted fakes —
-// this is where a double-play, a double-skip or an unbounded retry
-// would hide, and it needs tests, not a live client (aria.fm-siet).
+// The slices of *webapi.Client the recovery code drives, narrowed so the
+// policy (double-play, double-skip, unbounded retry) can be tested against
+// scripted fakes (aria.fm-siet).
 type (
 	playAPI interface {
 		Play(ctx context.Context, opts webapi.PlayOptions) error
@@ -38,19 +37,15 @@ const (
 	replayUnsure                       // can't tell — surface the original error
 )
 
-// recoverDeviceNotFound is the shared tail of every device-scoped call:
-// if err is ErrDeviceNotFound, wait (bounded) for awaitDevice to see the
-// device registered again, then re-issue the call exactly once against
-// the id it reports. Any other error is returned untouched, and the
-// replay's result is final — there is no second recovery.
+// recoverDeviceNotFound is the shared tail of every device-scoped call: on
+// ErrDeviceNotFound it waits (bounded) for the device to re-register, then
+// re-issues the call exactly once. Other errors pass through untouched, and
+// the replay's result is final.
 //
-// decide runs between the wait and the replay. Spotify can accept a
-// command into the cluster even as it 404s the delivery: on reconnect
-// spirc reads back the cluster and applies it itself (the captured
-// session showed a play doing exactly this). For calls where a replay on
-// top of that is harmful — a play restarts the track, a skip skips twice
-// — decide probes the player and reports whether the command already
-// landed. nil means the call is idempotent by value and always replays.
+// Spotify can accept a command into the cluster even as it 404s the
+// delivery, and spirc applies it on reconnect. Where a replay on top of that
+// is harmful (a play restarts the track, a skip skips twice), decide probes
+// whether the command already landed. nil decide always replays.
 func recoverDeviceNotFound(ctx context.Context, err error, awaitDevice func(context.Context) string,
 	decide func(ctx context.Context, deviceID string) replayDecision, replay func(ctx context.Context, deviceID string) error) error {
 	if !errors.Is(err, webapi.ErrDeviceNotFound) {
@@ -86,8 +81,8 @@ func recoverDeviceNotFound(ctx context.Context, err error, awaitDevice func(cont
 //
 // The two paths never chain: whatever the second /play returns is final.
 // A content 404 reaches here as a plain *APIError and passes straight
-// through. When the probe can't be sure it replays — a restart is
-// audible but honours the click; a silent no-op looks broken.
+// through. When the probe can't be sure it replays: a restart is audible
+// but honors the click, while a silent no-op looks broken.
 //
 // Requires opts.DeviceID — callers wait for the cache via waitForDevice
 // first.
@@ -122,7 +117,7 @@ func playWithRecovery(ctx context.Context, api playAPI, opts webapi.PlayOptions,
 // opts already running on opts.DeviceID. Deliberately conservative: it
 // says true only when the playing item can be pinned to the request —
 // the first of an explicit uris list, or a context play's URI offset —
-// or when the request was a bare resume and aria is now playing. A
+// or when the request was a bare resume and this device is now playing. A
 // context play with no offset, or a positional offset, can't be told
 // apart from pre-existing playback of the same context, so it reports
 // false and the caller replays.
@@ -151,24 +146,17 @@ func idempotentWithRecovery(ctx context.Context, deviceID string, awaitDevice fu
 	return recoverDeviceNotFound(ctx, call(ctx, deviceID), awaitDevice, nil, call)
 }
 
-// skipWithRecovery runs next/previous with the device-not-found
-// recovery. A skip is NOT idempotent — replaying one that landed skips
-// two tracks, a worse bug than the one being fixed — so the replay is
-// gated on skipLanded, which compares the item playing after the device
-// is back against beforeURI, the item that was playing when the click
-// arrived. Callers pass "" when they have no such snapshot; the skip is
-// then surfaced rather than guessed at.
+// skipWithRecovery runs next/previous with the device-not-found recovery.
+// A skip is not idempotent, so the replay is gated on skipLanded comparing
+// the item now playing against beforeURI (the item when the click arrived).
+// Callers pass "" when they have no snapshot; the error is then surfaced.
 //
-// sameItem is what the probe concludes when the item has NOT moved. For
-// Next that is replayNow: the command was dropped. For Previous it must
-// be replayUnsure: Previous restarts a track that is more than a few
-// seconds in, so the same item may be the landed outcome — and a replay
-// against the just-restarted track would then jump back a track
-// (aria.fm-siet).
-// sameItem is a function, not a value, because the right answer can change
-// while the recovery waits for the device: a skip off the END of a list looks
-// like an unmoved item, and replaying it puts the track you just finished
-// back on (aria.fm-bq4w). It is called once, at probe time.
+// sameItem is the verdict when the item has not moved: replayNow for Next
+// (the command was dropped), replayUnsure for Previous, which restarts a
+// track a few seconds in, so an unmoved item may be the landed outcome
+// (aria.fm-siet). It is a function, called once at probe time, because the
+// answer can change during the wait: a skip off the end of a list also looks
+// unmoved (aria.fm-bq4w).
 func skipWithRecovery(ctx context.Context, api stateProber, deviceID, beforeURI string, sameItem func() replayDecision,
 	awaitDevice func(context.Context) string, call func(ctx context.Context, deviceID string) error) error {
 	return recoverDeviceNotFound(ctx, call(ctx, deviceID), awaitDevice,
@@ -196,8 +184,8 @@ func skipLanded(beforeURI, deviceID string, sameItem replayDecision, ps *types.P
 
 // pollAriaDevice is the shared poll behind resolveAriaDeviceID and
 // awaitAriaDevice: sleep every, ask /v1/me/player/devices, and cache +
-// return aria's id the first time it is listed. "" once attempts run out,
-// ctx is cancelled, or hopeless (checked before every sleep; nil = never)
+// return this device's id the first time it is listed. "" once attempts run
+// out, ctx is canceled, or hopeless (checked before every sleep; nil = never)
 // says waiting is pointless. The sleep comes first because both callers
 // know the device is not there yet (session just connected / just 404d).
 //

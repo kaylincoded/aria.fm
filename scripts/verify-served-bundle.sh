@@ -1,17 +1,12 @@
 #!/usr/bin/env bash
 # verify-served-bundle.sh — is the bundle on disk the bundle being served?
 #
-# Production builds go:embed frontend/dist into the Go binary. So a green
-# `bun run build` proves a bundle was produced, and proves nothing at all about
-# what the running server hands a browser: an older binary serves an older
-# embedded copy quite happily, and the build log looks identical either way.
-# This is the project's own rule ("a build log is not evidence the new bundle
-# is being served; the served hash is") turned into a command (aria.fm-bym7).
+# Production builds go:embed frontend/dist, so a green `bun run build` says
+# nothing about what an older running binary serves (aria.fm-bym7).
 #
-# Vite content-hashes asset filenames, so the name IS the identity. Comparing
-# the asset names the served index references against the ones in
-# frontend/dist/assets is stronger than hashing index.html itself, which a
-# server is free to rewrite.
+# Vite content-hashes asset filenames, so comparing the asset names the served
+# index references is stronger than hashing index.html, which a server may
+# rewrite.
 #
 # Usage: scripts/verify-served-bundle.sh [origin]        default http://127.0.0.1:34115
 #        scripts/verify-served-bundle.sh [origin] --quiet

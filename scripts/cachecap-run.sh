@@ -4,18 +4,11 @@
 #
 #   scripts/live-lock.sh -- scripts/cachecap-run.sh <out.json> [targetGiB] [restoreGiB]
 #
-# WHY THIS IS ONE SCRIPT AND NOT TWO COMMANDS. The live lock is an flock held
-# for the lifetime of the command it wraps. Wrapping `task dev` in one terminal
-# and the driver in another would deadlock the second on the first, so the
-# launch and the drive have to live inside a single lock acquisition. That is
-# what this file is for: everything that touches the running app happens under
-# the one holder.
+# One script, not two commands: the live lock is held for the wrapped
+# command's lifetime, so a separately locked driver would deadlock on the app.
 #
-# The app is `task dev` — the Electron shell, which spawns build/bin/aria-server
-# as its sidecar, which is what binds 127.0.0.1:34115 and owns settings.json.
-# The driver attaches its own browser to that origin, the way
-# scripts/outage-observe.mjs does; the Electron window is along for the ride
-# because it is how the sidecar gets launched in dev.
+# `task dev` launches Electron, whose sidecar binds 127.0.0.1:34115 and owns
+# settings.json. The driver attaches its own browser to that origin.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -71,10 +64,8 @@ curl -fsS -m 2 http://127.0.0.1:34115/health >/dev/null || {
   exit 4
 }
 
-# Let the librespot session finish authenticating before the driver asks
-# whether it is connected — the driver aborts rather than testing the
-# no-session path, and an abort for "we asked too early" would read as a
-# result.
+# The driver aborts when there is no session, so let librespot finish
+# authenticating first.
 say "settling 20s for the librespot session"
 sleep 20
 

@@ -1,13 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { installBackend, installSocket, signedInDefaults } from "./fixtures/backend";
 
-// The What's New modal bounded its width and not its height, so in a short
-// window — a tiling WM handing the app a wide shallow slot, or anyone
-// dragging the window flat — it grew past the viewport and the centring
-// clipped it at BOTH ends, taking the heading and the changelog link with it.
-//
-// Notes are authored per release and can be any length, so no bullet count
-// makes this safe: the fix has to be the constraint, not shorter copy.
+// The What's New modal must bound its height: in a short window, centering
+// an overflowing modal clips it at BOTH ends. Notes can be any length, so the
+// constraint is the fix, not shorter copy.
 
 const notes = {
   version: "v0.7.4",
@@ -20,8 +16,7 @@ const notes = {
   ],
 };
 
-// Deliberately more than any real release would carry. If the modal only
-// survives four bullets it is not fixed, it is lucky.
+// Deliberately more than any real release would carry.
 const manyBullets = {
   ...notes,
   bullets: Array.from({ length: 12 }, (_, i) =>
@@ -35,19 +30,13 @@ async function openModal(page: import("@playwright/test").Page, payload: unknown
   await expect(page.getByText("What's new in v0.7.4")).toBeVisible({ timeout: 10_000 });
 }
 
-// The shape from the bug report: wide and shallow.
-//
-// Uses the long release, not the shipping one. With four bullets the modal
-// fits at this height unbounded, so asserting against the real notes passed
-// against the bug — it was measuring that this release is short, not that the
-// modal is bounded. Notes are authored per release and the next one may be
-// longer, which is the whole point.
+// Wide and shallow. Uses the long release: four bullets fit at this height
+// even unbounded.
 test("both ends stay on screen in a short window", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 580 });
   await openModal(page, manyBullets);
 
   // The heading is the top edge and the changelog link is the bottom one.
-  // Clipping took both, because the modal was centred on the overflow.
   await expect(page.getByText("What's new in v0.7.4")).toBeInViewport();
   await expect(page.getByRole("link", { name: /full changelog/i })).toBeInViewport();
 });
@@ -69,9 +58,7 @@ test("a long release scrolls instead of spilling", async ({ page }) => {
 
   await expect(page.getByText("What's new in v0.7.4")).toBeInViewport();
 
-  // The heading and the changelog link sit OUTSIDE the scroller, so they stay
-  // put while the list moves — and the scrollbar stops running the full
-  // height of the box, under the close button.
+  // The heading and the changelog link sit OUTSIDE the scroller.
   await expect(page.getByRole("link", { name: /full changelog/i })).toBeInViewport();
 
   const scroller = page.locator("ul.overflow-y-auto").first();
@@ -89,9 +76,7 @@ test("a long release scrolls instead of spilling", async ({ page }) => {
   await expect(page.getByRole("link", { name: /full changelog/i })).toBeInViewport();
 });
 
-// The scrollbar must not run under the close button, which is what the first
-// attempt at this fix did: it wrapped the whole box, so the track started
-// above the heading and passed beneath the X.
+// The scrollbar must not run under the close button.
 test("the scrollbar does not reach the close button", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 600 });
   await openModal(page, manyBullets);
@@ -100,8 +85,6 @@ test("the scrollbar does not reach the close button", async ({ page }) => {
   const scrollBox = await page.locator("ul.overflow-y-auto").first().boundingBox();
   if (!closeBox || !scrollBox) throw new Error("missing bounding box");
 
-  // The scrolling region has to start below the close button, or its track is
-  // drawn through it.
   expect(scrollBox.y).toBeGreaterThan(closeBox.y + closeBox.height);
 });
 

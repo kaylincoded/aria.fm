@@ -6,9 +6,8 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-// The first tests this package has had — it sat at 0.0% with no test files
-// while holding the translation every media-key UI and desktop widget reads
-// (aria.fm-6dr5).
+// aria.fm-6dr5: BuildMetadata is what every media-key UI and desktop widget
+// reads.
 
 // mpris:trackid must be a valid D-Bus object path. Spotify ids are
 // alphanumeric, but the URI form carries colons, and a malformed path makes

@@ -33,9 +33,8 @@ import { fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { SearchResponseSchema, type SearchResponse } from "@aria-fm/sdk";
 import type { SearchKind } from "./searchResults";
 
-// Typed wrappers around rpc() for every aria.fm/app.App method.
-// Mirrors wbit's pattern: this module is the ONLY place that calls
-// rpc directly. Pages/components import these wrappers.
+// Typed wrappers around rpc() for every aria.fm/app.App method. This module
+// is the only place that calls rpc directly.
 
 export async function GetVersion(): Promise<string> {
   return rpc<string>("GetVersion");
@@ -55,8 +54,8 @@ export async function CheckForUpdate(): Promise<UpdateInfo> {
   return rpc<UpdateInfo>("CheckForUpdate");
 }
 
-// Downloads the release asset and swaps it over the running binary;
-// takes effect on next launch.
+// Downloads and applies the release asset: on unix a binary swap that takes
+// effect next launch, on Windows a launched installer (UpdateInfo.method).
 export async function ApplyUpdate(downloadUrl: string): Promise<void> {
   return rpc<void>("ApplyUpdate", [downloadUrl]);
 }
@@ -87,10 +86,9 @@ export async function SetAutoCheckUpdates(on: boolean): Promise<void> {
   return rpc<void>("SetAutoCheckUpdates", [on]);
 }
 
-// What's New (aria.fm-7lx1). GetWhatsNew is the on-demand path — the
-// notes for the running version, or null when none were authored (dev
-// builds included). PendingWhatsNew is the auto-show gate: null unless
-// the toggle is on, this version has notes, and it hasn't been seen.
+// What's New (aria.fm-7lx1). GetWhatsNew returns the running version's notes,
+// or null when none were authored. PendingWhatsNew is the auto-show gate:
+// null unless the toggle is on, this version has notes, and it hasn't been seen.
 export async function GetWhatsNew(): Promise<WhatsNewNotes | null> {
   return rpc<WhatsNewNotes | null>("GetWhatsNew");
 }
@@ -259,9 +257,8 @@ export async function GetSavedTracks(
   return rpc<SavedTracksPage>("GetSavedTracks", [limit, offset]);
 }
 
-// Whole-library loaders — the backend pages these concurrently (albums,
-// playlists) or walks the cursor (artists) and returns the full list in one
-// call, so the frontend no longer chains a page per bridge round-trip.
+// Whole-library loaders: the backend pages these and returns the full list
+// in one call.
 export async function GetSavedTracksAll(): Promise<SavedTrack[]> {
   return rpc<SavedTrack[]>("GetSavedTracksAll");
 }
@@ -315,10 +312,8 @@ export async function ChangePlaylistDetails(
   ]);
 }
 
-// Fetch every remaining playlist track from `offset` up to `total` in one
-// call. The backend fetches the pages concurrently, so the frontend no
-// longer chains one page per bridge round-trip. `total` is the known
-// Playlist.Tracks.Total.
+// Fetch every remaining playlist track from `offset` up to `total` (the known
+// Playlist.Tracks.Total) in one call; the backend fetches pages concurrently.
 export async function GetPlaylistTracksAll(
   id: string,
   offset: number,
@@ -369,21 +364,17 @@ export async function GetArtistTopTracks(id: string): Promise<Track[]> {
   return rpc<Track[]>("GetArtistTopTracks", [id]);
 }
 
-// Related ("Fans also like") artists via the same pathfinder overview
-// request monthly listeners rides — the backend dedupes concurrent calls
-// into one flight and caches results locally, so this is cheap to fire in
-// parallel with the rest of the artist page. Fail-soft END TO END: the Go
-// side never errors (empty slice on any failure), and transport failures
-// (server restart, startup race) are swallowed here too — this promise
-// never rejects. An empty result just means "don't render the section".
+// Related ("Fans also like") artists via the same pathfinder overview request
+// as monthly listeners; the backend dedupes and caches, so this is cheap to
+// fire in parallel. Never rejects: an empty result means "don't render the
+// section".
 export async function GetArtistRelated(id: string): Promise<Artist[]> {
   return rpc<Artist[]>("GetArtistRelated", [id]).catch(() => []);
 }
 
-// GetLocalVolume returns the persisted local-playback volume (0-100).
-// Use this — not PlaybackState.Device.VolumePercent — to drive the
-// volume slider. The Web API value is the Spotify-cloud-side volume,
-// which Aria pins to 100% per session so PCM arrives at full level.
+// GetLocalVolume returns the persisted local-playback volume (0-100). Use
+// this, not PlaybackState.Device.VolumePercent, for the volume slider: the
+// cloud-side volume is pinned to 100% so PCM arrives at full level.
 export async function GetLocalVolume(): Promise<number> {
   return rpc<number>("GetLocalVolume");
 }
@@ -435,7 +426,7 @@ export async function GetTrackCredits(
   return rpc<TrackCredits | null>("GetTrackCredits", [trackUri]);
 }
 
-// === Library / saved-state mutations (M2.X right-click context menus) ===
+// === Library / saved-state mutations ===
 // CheckSavedX takes an array of ids and returns a parallel array of
 // booleans. Save / Remove / Follow / Unfollow are write-only. Spotify
 // caps batches at 50 (tracks, artist follow), 20 (albums); the playlist

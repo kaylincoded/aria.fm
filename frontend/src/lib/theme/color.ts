@@ -1,13 +1,8 @@
-// Colour primitives for the theme engine (aria.fm-0lnu).
+// Color primitives for the theme engine (aria.fm-0lnu).
 //
-// Two spaces, for two jobs. OKLCH because a palette's identity is its hue and
-// chroma, and those have to survive being moved; WCAG relative luminance
-// because the thing being preserved across themes is a set of CONTRAST RATIOS,
-// and a ratio is what the eye is actually judging.
-//
-// Nothing here is a general colour library. It is the smallest set of
-// conversions derive() needs, kept in one file so the maths is testable
-// without a palette around it.
+// OKLCH carries a palette's hue and chroma; WCAG relative luminance measures
+// the contrast ratios that are preserved across themes. Only what derive()
+// needs.
 
 export type RGB = readonly [number, number, number]; // 0..1, sRGB
 export type OKLCH = { L: number; C: number; h: number }; // h in degrees
@@ -73,10 +68,9 @@ export function rgbToOklch(rgb: RGB): OKLCH {
 /**
  * OKLCH back to sRGB, clamped into gamut.
  *
- * The clamp is why derive() never asks for a chroma it has not already
- * checked: out-of-gamut components come back silently desaturated rather than
- * failing, which is exactly how holding the rose's chroma while lifting its
- * lightness lost 29% of it on Nord and Everforest (docs/theming.md).
+ * Out-of-gamut components come back silently desaturated rather than
+ * failing, so derive() never asks for a chroma it has not checked
+ * (docs/theming.md).
  */
 export function oklchToRgb({ L, C, h }: OKLCH): RGB {
   const A = C * Math.cos((h * Math.PI) / 180);
@@ -102,18 +96,13 @@ export interface FitResult {
 }
 
 /**
- * Find the colour at a given CONTRAST RATIO from a ground, carrying a chosen
+ * Find the color at a given CONTRAST RATIO from a ground, carrying a chosen
  * hue and chroma.
  *
- * This is the heart of the engine, and it is a ratio search rather than a
- * lightness offset for a reason worth keeping: contrast is a ratio and a delta
- * is not. aria.fm's card sits ΔL 0.170 above its background, which is 1.10
- * against pure black but 1.87 against #1e1e2e and 2.03 against #2d353b — so
- * reusing the delta turns a barely-there separation into a visibly lighter
- * panel on every theme that is not aria.fm's own.
- *
- * Polarity is free: the search runs away from the ground, so a light theme
- * walks its surfaces down without the caller flipping any sign.
+ * A ratio search, not a lightness offset: the same ΔL is 1.10 against black
+ * but 1.87 against #1e1e2e, so a reused delta makes panels visibly lighter on
+ * other themes. The search runs away from the ground, so light themes walk
+ * surfaces down without a sign flip.
  */
 export function fitToContrast(
   ground: RGB,

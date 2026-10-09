@@ -9,10 +9,8 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// A trimmed-but-faithful queryArtistOverview payload: stats plus two related
-// artists, with avatarImage sources deliberately smallest-first to prove we
-// re-sort largest-first (the Web API convention the frontend relies on:
-// images[1] = medium thumb, images[0] = full-size).
+// A trimmed queryArtistOverview payload. Avatar sources are smallest-first to
+// prove the parser re-sorts them largest-first, as the frontend expects.
 const overviewFixture = `{
   "data": {
     "artistUnion": {
@@ -132,9 +130,7 @@ func TestParseArtistOverview_Malformed(t *testing.T) {
 
 // --- GetArtistRelated cache + fail-soft behavior -------------------------
 //
-// These run against a real in-memory metaStore with librespot nil, so any
-// path that reaches the network errors out ("librespot not loaded") —
-// which is exactly the no-session case the fail-soft contract covers.
+// librespot is nil, so any network path fails: the no-session case.
 
 func newTestApp(t *testing.T) *App {
 	t.Helper()
@@ -199,9 +195,8 @@ func TestStoreAcceptsArtistRelatedKind(t *testing.T) {
 	}
 }
 
-// Warm cache: a stored count is returned with no fetch attempt (librespot
-// is nil — the miss path would error). The background refresh it kicks off
-// fails soft against the nil session and must not disturb the row.
+// Warm cache: a stored count is returned with no fetch attempt, and the
+// failing background refresh must not disturb the row.
 func TestGetArtistMonthlyListeners_WarmCache(t *testing.T) {
 	a := newTestApp(t)
 	if err := a.metaStore.PutEntity("artist_listeners", "someartist", "", "65234"); err != nil {

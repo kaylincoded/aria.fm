@@ -2,11 +2,7 @@
 # proof-gate.sh — a PreToolUse hook that refuses to let an issue close
 # without saying how it was checked.
 #
-# The audit found 44% of 219 closed issues carrying a bare "Closed", rising to
-# 73% in the month it was written. The discipline is not drifting — it is the
-# default. Nothing in bd enforces a reason: `bd close --reason` is optional,
-# `bd lint`'s section requirements are hardcoded with no Verification section,
-# and there is no close hook. This is that missing gate.
+# bd itself never requires a close reason and has no close hook.
 #
 # It denies, on stderr with exit 2:
 #   bd close            without one of Proof:/Verified:/WAIVED: in the reason
@@ -15,9 +11,8 @@
 #   bd sql UPDATE ... status='closed'    (raw SQL around the front door)
 #   bd batch            when its input is a file or heredoc it cannot read
 #
-# It FAILS OPEN on its own errors. A broken gate that blocks every command
-# costs more than the discipline it buys, and a hook that cannot parse its own
-# input has no business having an opinion (aria.fm-08eb).
+# It fails open on its own errors: a broken gate that blocks every command
+# costs more than it buys (aria.fm-08eb).
 
 set -uo pipefail
 
@@ -37,11 +32,8 @@ tool=$(printf '%s' "$payload" | jq -r '.tool_name // empty' 2>/dev/null) || exit
 cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null) || exit 0
 [ -n "$cmd" ] || exit 0
 
-# Only inspect commands that actually INVOKE bd. Matching 'bd' after any
-# whitespace also matches it inside a quoted string, which made
-# `echo "remember to bd close it properly"` a denial — and a false deny costs
-# a working session, which is more than this gate is worth. Require a command
-# position: start of line, or after a separator.
+# Only inspect commands that invoke bd in command position, so `echo "bd
+# close"` isn't a false deny.
 printf '%s' "$cmd" | grep -qE '(^|[;&|(]|&&|\|\||[[:space:]]*$)[[:space:]]*bd[[:space:]]' ||
   printf '%s' "$cmd" | grep -qE '^[[:space:]]*bd[[:space:]]' || exit 0
 
@@ -54,11 +46,8 @@ See "Standing constraints" in AGENTS.md. A gate that has only ever been green
 cannot be told apart from one that cannot fail: show the check failing first,
 and put both runs in the reason.'
 
-# Heredoc bodies are data, not commands. A commit message that *describes*
-# `bd update -s closed` is not a close, and blocking one is a false deny — this
-# gate denied its own commit that way before this strip existed. Detect the
-# uninspectable-batch case first (below, on the raw string), then analyse the
-# command with heredoc bodies removed.
+# Heredoc bodies are data: a commit message describing `bd update -s closed`
+# is not a close. The batch check below still runs on the raw string.
 scan=$(printf '%s' "$cmd" | awk '
   /<<-?'"'"'?[A-Za-z_][A-Za-z0-9_]*'"'"'?/ && !inheredoc {
     line = $0
@@ -125,25 +114,12 @@ if printf '%s' "$scan" | grep -qE '(^|[;&|(])[[:space:]]*bd[[:space:]]+close\b';
   has_token=0
   printf '%s' "$scan" | grep -qE 'Proof:|Verified:|WAIVED:' && has_token=1
 
-  # --force is how an unsatisfied gate is overridden. That is legitimate, and
-  # it is exactly the moment a reason matters most.
+  # --force overrides an unsatisfied gate, which is when a reason matters most.
   #
-  # Scanned with quoted text removed, not across the raw command. The reason
-  # is prose, and prose contains flags: a close whose reason mentioned
-  # `visudo -c -f` was refused as a forced close, because the pattern matched
-  # inside the very text that was supposed to justify it (aria.fm-n3vh).
-  #
-  # Quotes are the seam rather than the position of --reason, because a flag
-  # can follow the reason as easily as precede it: `bd close x -r "..." -f` is
-  # a forced close, and stripping everything after --reason would have waved
-  # it through. What is inside quotes is the author's words; what is outside
-  # is an argument to bd.
-  # Newlines are folded first, because sed is LINE-based: a quoted string
-  # spanning several lines is invisible to it, so every line of a multi-line
-  # close reason was scanned as if unquoted. A reason mentioning
-  # `git fetch --tags --force` was refused as a forced close, found while
-  # closing aria.fm-yo64. Multi-line reasons are the normal shape here, so
-  # this was the common case rather than the edge one.
+  # Flags are scanned with quoted text removed, since a reason can mention
+  # `-f` (aria.fm-n3vh). Quotes are the seam rather than --reason's position
+  # because `bd close x -r "..." -f` is still forced. Newlines are folded first
+  # so sed sees multi-line quoted reasons (aria.fm-yo64).
   flags=$(printf '%s' "$scan" | tr '\n' '\001' | sed -E 's/"[^"]*"/""/g; s/'"'"'[^'"'"']*'"'"'/'"'"''"'"'/g' | tr '\001' '\n')
   if printf '%s' "$flags" | grep -qE '(^|[[:space:]])(-f|--force)([[:space:]]|$)'; then
     if ! printf '%s' "$scan" | grep -q 'WAIVED:'; then

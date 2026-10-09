@@ -40,10 +40,8 @@ func main() {
 		log.Fatalf("Write: %v", err)
 	}
 
-	// Once Write returns there may still be queued samples in the backend's
-	// device buffer. Sleep a beat past
-	// the tone length to let the hardware drain before Close pauses the
-	// player. Without this you can clip the tail of short tones.
+	// Samples may still be queued in the device buffer after Write returns;
+	// let them drain before Close or short tones lose their tail.
 	time.Sleep(time.Duration(*seconds*1000)*time.Millisecond + 300*time.Millisecond)
 
 	if err := p.Err(); err != nil {
@@ -67,7 +65,6 @@ func generateSine(seconds, freq, amp float64) []byte {
 		t := float64(i) / float64(audio.SampleRate)
 		sample := int16(scale * math.Sin(twoPiF*t))
 
-		// Interleaved L,R per frame.
 		offset := i * audio.ChannelCount * 2
 		binary.LittleEndian.PutUint16(buf[offset:], uint16(sample))
 		binary.LittleEndian.PutUint16(buf[offset+2:], uint16(sample))

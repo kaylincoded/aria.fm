@@ -10,17 +10,15 @@ import (
 // Rust CallbackSink. The slice is a fresh Go-owned copy; the handler may
 // retain it.
 //
-// Implementations should consume quickly: the callback runs synchronously
-// on librespot's player thread, and blocking here propagates backpressure
-// back through the FFI to throttle decode. That's the contract — a real
-// audio backend (internal/audio.Player) is expected to block when its device
-// queue is full so librespot's Player paces to wall-clock rate.
+// The callback runs synchronously on librespot's player thread, so blocking
+// here throttles decode. That is the contract: internal/audio.Player blocks
+// when its device queue is full, which paces librespot to wall-clock rate.
 type PCMHandler func(pcm []byte)
 
 // RegisterPCMCallback installs (or clears) the PCM consumer. Pass nil to
 // unregister. Re-registering replaces the prior handler.
 //
-// Wires a single purego.NewCallback trampoline lazily; the trampoline
+// Each non-nil call registers a purego.NewCallback trampoline, which
 // dispatches to whatever handler is currently set on the active Session.
 func (s *Session) RegisterPCMCallback(fn PCMHandler) {
 	s.mu.Lock()

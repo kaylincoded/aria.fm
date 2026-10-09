@@ -1,4 +1,4 @@
-// Package eq implements Aria's 10-band parametric equalizer: a cascade of
+// Package eq implements aria.fm's 10-band parametric equalizer: a cascade of
 // RBJ audio-EQ-cookbook peaking biquads at the ISO octave center
 // frequencies, applied in-place to interleaved s16le stereo PCM before it
 // reaches the oto pipe.
@@ -115,7 +115,7 @@ type Equalizer struct {
 }
 
 // New returns an Equalizer at the given sample rate with flat response
-// (bypassed). sampleRate must match the PCM being processed; Aria's
+// (bypassed). sampleRate must match the PCM being processed; the
 // pipeline is fixed at 44100.
 func New(sampleRate int) *Equalizer {
 	e := &Equalizer{sampleRate: sampleRate}
@@ -173,14 +173,11 @@ func peaking(f0, gainDB, q, fs float64) biquad {
 
 // ProcessS16LE applies the cascade to buf in place. buf is interleaved
 // stereo s16le; any trailing bytes that don't form a complete L/R frame
-// (should never happen on Aria's fixed-format pipe) pass through
-// untouched.
+// (should never happen on the fixed-format pipe) pass through untouched.
 //
 // Output is trimmed by the cascade's own peak gain first (see makeupFor),
-// so a boosting curve cannot drive the signal past full scale. The int16
-// clamp below is now a guard rail rather than the normal path: it used to
-// be the normal path, and with Aria's full-scale source it meant a preset
-// like Rock (+5 dB) clipped every loud master (aria.fm-h1td).
+// so a boosting curve cannot drive the signal past full scale; the int16
+// clamp is a guard rail, not the normal path (aria.fm-h1td).
 func (e *Equalizer) ProcessS16LE(buf []byte) {
 	c := e.cfg.Load()
 	if !c.active {
@@ -220,14 +217,12 @@ func (e *Equalizer) run(c *config, ch int, x float64) float64 {
 // rest of the track to get louder.
 //
 // The trim is the MEASURED peak of the whole cascade, not the largest band
-// gain. Those differ: adjacent bands overlap, so two +4 dB bands a third of
-// an octave apart sum to more than +4 dB between them, and trimming by the
-// largest slider would still clip. Evaluating the response is exact and
-// costs nothing where it runs — once per gain change, never per sample.
+// gain: adjacent bands overlap and sum higher than either alone. It runs once
+// per gain change, never per sample.
 func makeupFor(coeffs *[BandCount]biquad, sampleRate float64) float64 {
 	peak := 0.0
 	// Log-spaced from 10 Hz to just under Nyquist: peaking filters put their
-	// maxima at their centre frequencies, which are themselves log-spaced,
+	// maxima at their center frequencies, which are themselves log-spaced,
 	// and a dense grid catches the overlap humps between them.
 	const points = 1024
 	lo, hi := math.Log(10), math.Log(sampleRate/2*0.999)
@@ -247,10 +242,8 @@ func makeupFor(coeffs *[BandCount]biquad, sampleRate float64) float64 {
 	for i := 0; i < points; i++ {
 		at(math.Exp(lo + (hi-lo)*float64(i)/float64(points-1)))
 	}
-	// The grid can straddle a band's centre, and a peaking filter's maximum
-	// sits exactly there — so sample the centres explicitly rather than
-	// trusting the grid to land on them. Underestimating the peak by a
-	// fraction of a dB is the difference between trimming enough and not.
+	// The grid can straddle a band's center, where a peaking filter's maximum
+	// sits, so sample the centers explicitly.
 	for _, f := range BandFrequencies {
 		at(f)
 	}
@@ -260,7 +253,7 @@ func makeupFor(coeffs *[BandCount]biquad, sampleRate float64) float64 {
 	return 1 / peak
 }
 
-// magnitudeAt evaluates |H(e^jw)| for one normalised biquad
+// magnitudeAt evaluates |H(e^jw)| for one normalized biquad
 // (y = b0·x + b1·x₁ + b2·x₂ − a1·y₁ − a2·y₂, so the denominator is
 // 1 + a1·z⁻¹ + a2·z⁻²).
 func magnitudeAt(c *biquad, w float64) float64 {

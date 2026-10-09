@@ -2,10 +2,8 @@ import { expect, test } from "@playwright/test";
 import { installBackend, installSocket } from "./fixtures/backend";
 import { catalogHandlers, tracks } from "./fixtures/catalog";
 
-// The queue panel. Everything here is scoped to the panel's own landmark:
-// both fixture tracks are library rows and one is in the now-playing bar, so
-// an unscoped assertion finds the name three times over and would pass with
-// the panel rendering nothing at all.
+// The queue panel. Everything is scoped to the panel's landmark: the fixture
+// tracks also appear as library rows and in the now-playing bar.
 
 const panel = (page: import("@playwright/test").Page) =>
   page.getByRole("complementary").filter({ has: page.getByRole("button", { name: "Close queue" }) });
@@ -22,9 +20,7 @@ test("the queue panel opens and shows what the backend queued", async ({ page })
   await expect(page.getByRole("button", { name: "Close queue" })).toBeVisible({ timeout: 5_000 });
   await expect.poll(() => log.calls).toContain("GetQueue");
 
-  // Now playing and next up are different rows carrying different tracks.
-  // Asserting both is what separates "the panel rendered the queue" from
-  // "the panel rendered the current track twice".
+  // Both tracks, so the current track rendered twice cannot pass.
   await expect(panel(page).getByText(tracks[0].name)).toBeVisible();
   await expect(panel(page).getByText(tracks[1].name)).toBeVisible();
 });

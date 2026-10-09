@@ -1,25 +1,16 @@
 // Does this palette hold up (aria.fm-l0cr).
 //
-// Runs over the OUTPUT of derive(), so an authored tier-A built-in is held to
-// exactly the same bar as something a user pasted in.
+// Runs over the OUTPUT of derive(), so a hand-authored tier-A theme is held
+// to the same bar as a pasted one.
 //
-// THE DISTINCTION THIS FILE EXISTS TO GET RIGHT: aria.fm's measured values are
-// two different kinds of number, and treating them alike was wrong three times
-// in a row while this was being planned.
+// aria.fm's measured values are two kinds of number (docs/theming.md):
 //
-//   TARGETS are relationships derive() reproduces on every ground. card sits
-//   1.0979 from the background whatever the background is. These can be
-//   asserted tightly, because the engine puts them there.
+//   TARGETS are relationships derive() reproduces on every ground (card sits
+//   1.0979 from any background), so they are asserted tightly.
 //
-//   FLOORS are accessibility minima. They apply to pairs a theme CHOOSES —
-//   above all its own foreground. aria.fm's foreground is 20.12 against its
-//   background, but that is a property of near-white on pure black, and every
-//   real palette lands between 6.66 and 11.34. A floor of 20.10 would reject
-//   all ten. The floor is WCAG AA.
-//
-// The same mistake, twice more: "primary on background 5.61" and the accent
-// chroma clamp both went into the plan as floors and were neither. See
-// docs/theming.md.
+//   FLOORS are accessibility minima for pairs a theme CHOOSES, above all its
+//   foreground. aria.fm's own 20.12 is near-white on pure black, not a bar
+//   other palettes can meet; the floor is WCAG AA.
 
 import { contrast, parseHex } from "./color";
 import { derive, type DeriveWarning } from "./derive";
@@ -54,8 +45,7 @@ const STRUCTURAL: [ThemeToken, number][] = [
 ];
 
 /** 8-bit sRGB cannot always land on a target; near the ground one channel step
- *  is worth ~0.02 of ratio. Measured on Nord: the float solution is exactly
- *  1.347782 and the closest hex gives 1.340597. */
+ *  is worth ~0.02 of ratio. */
 const STRUCTURAL_EPSILON = 0.05;
 
 /** The ramp, in the order it must move away from the ground. */
@@ -86,10 +76,8 @@ const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 /**
  * Validate a derived palette.
  *
- * `warnings` are derive()'s own — a ground that could not reach a target. They
- * become violations here rather than being dropped, because a target the
- * engine silently missed is exactly the class of failure that reaches a user
- * as "one colour looks a bit off" with nothing to point at.
+ * `warnings` are derive()'s own (a ground that could not reach a target); they
+ * become violations rather than being dropped.
  */
 export function validateTokens(
   tokens: Record<ThemeToken, string>,
@@ -118,7 +106,7 @@ export function validateTokens(
       });
     }
   }
-  // Everything below reads colours; bail rather than throw on a broken set.
+  // Everything below reads colors; bail rather than throw on a broken set.
   if (v.length) return { ok: false, violations: v };
 
   for (const [a, b, what] of TEXT_PAIRS) {

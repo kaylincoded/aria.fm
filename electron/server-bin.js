@@ -2,25 +2,15 @@
 
 const path = require('path');
 
-// Where the Go sidecar lives, decided from the environment rather than from
-// app.isPackaged alone.
+// Where the Go sidecar lives. app.isPackaged alone is wrong on Linux: distro
+// Electron launchers (Arch's /usr/bin/electron44) export
+// ELECTRON_FORCE_IS_PACKAGED=true, which Electron reads as a presence check,
+// so a source checkout reports itself packaged (aria.fm-67cq).
 //
-// THE TRAP, because the obvious check is wrong on a normal Linux desktop.
-// Distro Electron packages ship a launcher that exports
-// ELECTRON_FORCE_IS_PACKAGED=true — Arch's /usr/bin/electron44 does, to stop
-// system Electron behaving like a dev harness. Electron reads that variable as
-// a PRESENCE check, so "false" and "" both still mean packaged; only unsetting
-// it clears the flag. Any checkout without its own electron dist falls through
-// to that launcher, so `npm start` declared itself packaged and hunted the
-// sidecar under /usr/lib/electron44/resources while the binary it had just
-// built sat in ./build/bin (aria.fm-67cq).
-//
-// process.defaultApp is the signal that survives the force: Electron sets it
-// when launched with an app path (`electron .`), which is exactly what dev
-// does and what a packaged build never does. Requiring BOTH — isPackaged and
-// not defaultApp — keeps a real packaged run reading from resourcesPath while
-// a source checkout reads from the tree, on any distro, with no env fixup in
-// the start script (`env -u` would not survive a Windows dev host).
+// process.defaultApp survives the force: Electron sets it when launched with
+// an app path (`electron .`), which dev does and a packaged build never does.
+// Requiring isPackaged and not defaultApp needs no env fixup in the start
+// script (`env -u` would not survive a Windows dev host).
 function resolveServerBin({
   env = {},
   isPackaged = false,

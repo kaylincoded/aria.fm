@@ -16,11 +16,9 @@ const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
 
-// Startup crashes must be visible. Electron's default uncaught-exception
-// dialog does not render under some Wayland compositors, so a main-process
-// crash left a hung window-less process (aria.fm-ox7 — how the aria.fm-n4z
-// packaging bug presented). Registering a listener suppresses that dialog;
-// write the error to stderr and a crash log instead, then exit nonzero.
+// Electron's default uncaught-exception dialog does not render under some
+// Wayland compositors, leaving a hung window-less process (aria.fm-ox7,
+// aria.fm-n4z). Log to stderr and the crash log instead, then exit nonzero.
 // Must be registered before any require that can throw (e.g. shell-guard).
 /**
  * Append to the shell's crash log, best-effort. Shared by the main-process
@@ -75,10 +73,8 @@ const HEALTH_URL = `${SERVER_ORIGIN}/health`;
 // Platform-correct sidecar filename (Windows needs the .exe suffix).
 const SERVER_BIN_NAME = process.platform === 'win32' ? 'aria-server.exe' : 'aria-server';
 
-// Resolve the sidecar binary. The rules, and why app.isPackaged cannot decide
-// this alone, live in server-bin.js — distro Electron launchers force
-// isPackaged true, which sent `npm start` looking under resourcesPath for a
-// binary sitting in the source tree (aria.fm-67cq).
+// server-bin.js explains why app.isPackaged alone cannot decide this
+// (aria.fm-67cq).
 const SERVER_BIN = resolveServerBin({
   env: process.env,
   isPackaged: app.isPackaged,
@@ -144,12 +140,11 @@ let superviseEnabled = false;
 
 // This launch's identity secret, handed to every sidecar WE spawn and to
 // nobody else. Minted once at module load rather than per spawn, so a
-// supervised respawn is still recognisably ours (aria.fm-36u).
+// supervised respawn is still recognizably ours (aria.fm-36u).
 const shellSecret = makeSecret();
 
-// This launch's API credential (aria.fm-hl3n.6): every /api call and the
-// event socket must carry it, so a local process that can reach the port
-// can no longer drive the app. Independent of shellSecret on purpose — see
+// This launch's API credential (aria.fm-hl3n.6), required on every /api call
+// and the event socket. Independent of shellSecret on purpose; see
 // api-credential.js.
 const apiCredential = resolveCredential(process.env);
 
@@ -173,24 +168,16 @@ function startServer() {
 
   console.log(`[aria-shell] Starting sidecar: ${SERVER_BIN}`);
   serverProcess = spawn(SERVER_BIN, [], {
-    // stdin is a PIPE we deliberately hold and never write: the server's
-    // watchdog (aria.fm-9zr) reads it and force-exits on EOF, which the OS
-    // delivers when this shell dies by ANY means — including SIGKILL and
-    // Ctrl+C'd `task dev`, where the graceful quit handler below never runs
-    // and the sidecar would otherwise orphan and squat on :34115.
-    // stdout/stderr are PIPES, not 'inherit' (aria.fm-zj0k). Launched from a
-    // desktop entry the shell's own fds 1/2 are /dev/null, so inheriting threw
-    // away every sidecar log line — including the panic that would have
-    // explained two silent deaths. We tee the pipes to our streams (dev keeps
-    // its console output) and to a rotated file under userData/logs.
+    // stdin is a pipe we hold and never write: the server's watchdog
+    // (aria.fm-9zr) exits on EOF, which the OS delivers however this shell
+    // dies (SIGKILL included), so the sidecar can't orphan on :34115.
+    // stdout/stderr are pipes, not 'inherit' (aria.fm-zj0k): launched from a
+    // desktop entry, the shell's own fds 1/2 are /dev/null.
     stdio: ['pipe', 'pipe', 'pipe'],
     // Inherit env so the server can read its own configuration; the
     // watchdog flag tells it our stdin pipe is a lifeline, not a terminal.
-    // ARIA_SHELL_SECRET is this launch's identity secret (aria.fm-36u).
-    // In the child's ENVIRONMENT, never on its command line: argv is
-    // world-readable through `ps` and /proc, which would hand the secret
-    // to the very processes this defends against.
-    // ARIA_API_CREDENTIAL travels the same way, for the same reason.
+    // ARIA_SHELL_SECRET (aria.fm-36u) and ARIA_API_CREDENTIAL go in the
+    // environment, never argv: argv is world-readable through `ps` and /proc.
     env: {
       ...process.env,
       ARIA_SHELL_WATCHDOG: '1',
@@ -217,11 +204,10 @@ function startServer() {
   sidecarStartedAt = Date.now();
   sidecarLog?.note(`sidecar spawned: ${SERVER_BIN} (pid ${serverProcess.pid})`);
 
-  // Bind the handler to THIS child. 'exit' is delivered asynchronously, so a
-  // child we already reaped and replaced can report its death after its
-  // successor is running — at which point the module-level state (uptime,
-  // intentionalStop) describes the successor, not the corpse. Only the child we
-  // still own gets to drive supervision.
+  // Bind the handler to THIS child: 'exit' is async, so a replaced child can
+  // report its death after its successor is running, when the module-level
+  // state describes the successor. Only the child we still own drives
+  // supervision.
   const child = serverProcess;
   child.on('exit', (code, signal) => {
     if (serverProcess !== child) return; // superseded; stopServer already logged it
@@ -234,20 +220,16 @@ function startServer() {
     // Deaths we asked for need no further handling.
     if (intentionalStop || quitting) return;
 
-    // Preserve the tail of the sidecar's own output next to the exit record, in
-    // the one file we ask users for. Without this the evidence lives only in the
-    // rotated sidecar log, which nobody thinks to look at.
+    // Keep the tail of the sidecar's output next to the exit record, in the
+    // one file we ask users for.
     const tail = sidecarLog?.tail() || '(no output captured)';
     appendCrashLog(`[aria-shell] ${record}\n--- last sidecar output ---\n${tail}\n---\n`);
 
     // A death during startup is the startup path's to handle; we only take over
     // once a window is up and the app looked healthy to the user.
     if (!superviseEnabled) return;
-    // The window is left exactly where it is (aria.fm-ry1t): the renderer's
-    // event socket was served by the process that just died, so it has
-    // already seen the drop and is showing its own down-state. Navigating it
-    // anywhere would destroy scroll position, the active tab and every
-    // loaded page for no gain.
+    // The window is left alone (aria.fm-ry1t): the renderer already saw its
+    // event socket drop and shows its own down-state.
     void superviseRespawn(uptimeMs);
   });
 
@@ -337,16 +319,9 @@ function captureSidecarOutput(child) {
 /**
  * Restart the sidecar after an unexpected exit and re-run the health gate.
  *
- * The renderer is not touched (aria.fm-ry1t). Its document was served by the
- * dead sidecar, but a document does not need its server once loaded: the
- * only live link was the event WebSocket, which dropped with the process and
- * which lib/wsEvents reconnects on its own once a successor answers. The
- * renderer drives its own down-state off that socket, freezes the transport,
- * and re-syncs on reconnect — while scroll position, the active tab, loaded
- * library pages and filter text stay exactly as they were. The playback
- * state that an earlier version of this comment called reason enough to
- * reload lived in the sidecar either way; the renderer keeps the last
- * snapshot as a parked "press play to restart" bar rather than losing it.
+ * The renderer is not touched (aria.fm-ry1t). Its only live link was the
+ * event WebSocket, which lib/wsEvents reconnects once a successor answers;
+ * reloading would only lose scroll position, the active tab and loaded pages.
  *
  * @param {number} lastUptimeMs how long the sidecar that just died had been up
  */
@@ -381,12 +356,10 @@ async function superviseRespawn(lastUptimeMs) {
       if (!startServer()) continue; // spawn failed; back off and retry
 
       if (await waitForServer()) {
-        // "We spawned it and it answered /health" is NOT proof that the
-        // responder is ours, which is the whole finding behind aria.fm-36u.
-        // Recovery is in fact the easiest moment to squat the port: our
-        // sidecar has just died and released it, and if something else binds
-        // it first, our successor exits with EADDRINUSE while this health
-        // probe happily succeeds against the squatter. Challenge it.
+        // Answering /health is not proof the responder is ours (aria.fm-36u).
+        // Recovery is the easiest moment to squat the port: if something else
+        // binds first, our successor exits EADDRINUSE while the probe succeeds
+        // against the squatter. Challenge it.
         const { verified, error } = await challengeServer();
         const identity = decideIdentity({
           packaged: app.isPackaged,
@@ -406,11 +379,9 @@ async function superviseRespawn(lastUptimeMs) {
 
         console.log('[aria-shell] Sidecar healthy again.');
         sidecarLog?.note(`sidecar recovered after ${respawnAttempt} attempt(s)`);
-        // Normally nothing more to do: the renderer reconnects by itself (see
-        // the doc comment above). The one exception is a window that is no
-        // longer on our page at all — Chromium's own error page after a
-        // navigation that hit the dead port, say — where nothing is left to
-        // reconnect. Only then navigate back.
+        // The renderer reconnects by itself, unless the window left our page
+        // (e.g. Chromium's error page after hitting the dead port). Only then
+        // navigate back.
         if (
           mainWindow &&
           !mainWindow.isDestroyed() &&
@@ -473,14 +444,11 @@ function reportBackendDown(reason) {
 // Orphan reclaim
 // ---------------------------------------------------------------------------
 //
-// If the shell dies uncleanly (crash, OOM, SIGKILL, power loss) its Go sidecar
-// can outlive it and keep port 34115 bound. On the next launch our fresh
-// sidecar then can't bind, exits, and the load guard fails closed (aria.fm-9d8)
-// — bricking the app until the orphan is killed by hand. Because we hold the
-// single-instance lock, any aria-server on the port is provably an orphan of a
-// previous run, so we reclaim it: identify the holder, and if its executable is
-// our sidecar binary, SIGKILL it and start fresh. Anything we can't confirm is
-// ours is left alone — the load guard still refuses to render its page.
+// A sidecar that outlives an unclean shell death keeps port 34115 bound, and
+// the next launch's load guard then fails closed (aria.fm-9d8). We hold the
+// single-instance lock, so any aria-server on the port is an orphan of a
+// previous run: SIGKILL it if its executable is our binary. Anything we can't
+// confirm is ours is left alone.
 
 /** userData path of the file recording our live sidecar's PID. */
 function sidecarPidfile() {
@@ -767,16 +735,10 @@ function createWindow() {
     // Window/taskbar title on every OS. The loaded page's <title> is also
     // "aria.fm", so this just makes the pre-load window read correctly too.
     title: 'aria.fm',
-    // Opaque black, mirroring the old Wails BackgroundColour RGBA(0,0,0,255):
-    // the UI paints solid black, so this kills the white first-paint flash.
+    // The UI paints solid black, so this kills the white first-paint flash.
     backgroundColor: '#000000',
-    // Window-chrome parity with the old Wails app:
-    //   Linux/Windows — native window frame. Wails set no Frameless option, so
-    //     it used the compositor's native decorations; we keep frame:true
-    //     (Electron default). On Hyprland a window rule can strip the border.
-    //   macOS — hidden inset titlebar with inset traffic lights, matching
-    //     Wails MacTitleBarHiddenInset. The 50px draggable strip that mirrors
-    //     InvisibleTitleBarHeight:50 is injected by preload.js.
+    // Linux/Windows keep the native frame. macOS gets a hidden inset titlebar;
+    // preload.js injects its 50px drag strip.
     ...(isMac ? { titleBarStyle: 'hiddenInset' } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -813,17 +775,10 @@ function resolveWindow(event) {
   return BrowserWindow.fromWebContents(event.sender) || mainWindow;
 }
 
-// Restart into a just-applied update (aria.fm-qcdr).
-//
-// macOS updates replace the whole .app bundle while the app is running, so the
-// process is executing from an inode that no longer has a name. Nothing about
-// the running instance picks up the new version — only a restart does, and
-// leaving that to the user means an update that silently is not in effect.
-//
-// app.relaunch() spawns from process.execPath, which is the SAME path inside
-// the bundle and now resolves to the new binary. The sidecar is not carried
-// over: quitting runs stopServer(), and the fresh instance spawns the new
-// sidecar from the new bundle.
+// Restart into a just-applied update (aria.fm-qcdr). A macOS update replaces
+// the .app bundle under the running process, which keeps running the old
+// version until restarted. app.relaunch() spawns from process.execPath, which
+// now resolves to the new binary; quitting stops the old sidecar.
 ipcMain.handle('app:restart', () => {
   console.log('[aria-shell] Restarting to finish an update.');
   // Let the reply reach the renderer before the process goes away, or the
@@ -835,14 +790,10 @@ ipcMain.handle('app:restart', () => {
   return true;
 });
 
-// The renderer asks for the API credential once and attaches it to every call.
-// Only a frame on the sidecar's own origin gets it: the preload also runs on
-// any page the window is navigated to, and that page must get nothing.
-// Links and navigation (aria.fm-hl3n.4), for every web contents the app ever
-// creates: a new-window request never becomes an app window (it would carry
-// the preload bridge to the page it loaded) — https goes to the system
-// browser, anything else is refused — and no window navigates or redirects
-// away from the sidecar's origin. See navigation.js.
+// Links and navigation (aria.fm-hl3n.4), for every web contents: a new-window
+// request never becomes an app window, which would carry the preload bridge to
+// the page it loaded. https goes to the system browser, anything else is
+// refused, and no window leaves the sidecar's origin. See navigation.js.
 function hand(url) {
   if (newWindowDecision(url) === 'open-external') {
     void shell.openExternal(url);
@@ -865,6 +816,8 @@ app.on('web-contents-created', (_event, contents) => {
   contents.on('will-redirect', keepOnOrigin);
 });
 
+// Only a frame on the sidecar's own origin gets the credential: the preload
+// also runs on any page the window is navigated to.
 ipcMain.handle('api:credential', (event) => {
   const url = event.senderFrame ? event.senderFrame.url : '';
   if (!mayReceiveCredential(url, SERVER_ORIGIN)) {
@@ -976,9 +929,8 @@ if (!app.requestSingleInstanceLock()) {
         ]),
       );
     } else {
-      // Drop Electron's auto-generated File/Edit/View/Window/Help menu — the
-      // old Wails app had no application menu, and on Linux it renders inside
-      // the window under the native frame. null removes it globally.
+      // Drop Electron's auto-generated menu: on Linux it renders inside the
+      // window under the native frame.
       Menu.setApplicationMenu(null);
     }
 
@@ -1007,11 +959,9 @@ if (!app.requestSingleInstanceLock()) {
       sidecarAlive: ownsLiveSidecar(),
     });
     if (decision.load) {
-      // Second layer (aria.fm-36u): decideLoad knows we spawned A sidecar and
-      // that it is alive, which is bookkeeping about our own process. It
-      // cannot tell our child from a squatter that took the port. Require the
-      // responder to prove it holds this launch's secret before anything is
-      // rendered into the trusted window.
+      // Second layer (aria.fm-36u): decideLoad cannot tell our child from a
+      // squatter that took the port, so the responder must prove it holds
+      // this launch's secret before anything renders in the trusted window.
       const { verified, error } = spawnedOwnSidecar
         ? await challengeServer()
         : { verified: false, error: 'no sidecar of ours' };
@@ -1053,13 +1003,10 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
-// Quit when all windows are closed, except on macOS where apps typically stay
-// active until the user explicitly quits. On darwin the sidecar must stay up
-// too: 'activate' only recreates the window (it never restarts the server or
-// re-runs the decideLoad guard), so killing the server here would leave every
-// dock-reopened window connecting to a dead :34115 — and free the port for a
-// squatter to render in the trusted window (aria.fm-9d8 class, aria.fm-tkl).
-// The before-quit/quit handlers below still reap it on real exit.
+// Quit when all windows are closed, except on macOS. There the sidecar stays
+// up too: 'activate' only recreates the window, so killing the server would
+// leave a reopened window on a dead :34115 and free the port for a squatter
+// (aria.fm-9d8, aria.fm-tkl). The quit handlers below reap it on real exit.
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     stopServer();

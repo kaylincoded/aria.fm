@@ -4,11 +4,9 @@
 // present (aria.fm-hl3n.6). See internal/apicred for the server side and the
 // threat model.
 //
-// The shell mints it, hands it to the sidecar in its environment, and gives
-// it to its own renderer over IPC. It is deliberately NOT derived from the
-// shell secret: the sidecar's /health?nonce=… returns HMAC(shell secret,
-// nonce) for any nonce a caller picks, so anything of that form can be read
-// by whoever reaches the port.
+// Deliberately NOT derived from the shell secret: /health?nonce=… returns
+// HMAC(shell secret, nonce) for any nonce a caller picks, so anything of that
+// form can be read by whoever reaches the port.
 
 const crypto = require('crypto');
 
@@ -23,11 +21,9 @@ function makeCredential() {
  * The credential for this launch: one the parent process supplied in
  * ARIA_API_CREDENTIAL, if well formed, otherwise a fresh one.
  *
- * Accepting a parent's credential grants nothing new: whoever launches this
- * process already controls its environment, binary and lifetime. It lets a
- * harness that starts an observer before the app (scripts/signin-proof-run.sh
- * attaches to the event stream first, so it misses nothing) hand both the
- * same value. A malformed value is ignored rather than trusted.
+ * Accepting a parent's credential grants nothing new: the launcher already
+ * controls this process's environment. It lets a harness such as
+ * scripts/signin-proof-run.sh hand one value to its observer and the app.
  */
 function resolveCredential(env) {
   const supplied = env && env.ARIA_API_CREDENTIAL;
@@ -35,10 +31,9 @@ function resolveCredential(env) {
 }
 
 /**
- * Whether a renderer frame may receive the credential. Only a frame showing
- * the sidecar's own origin qualifies, so a page the window was somehow
- * navigated to (a link, a redirect) gets nothing, even though the same
- * preload runs there.
+ * Whether a renderer frame may receive the credential. Only the sidecar's own
+ * origin qualifies; a page the window was navigated to gets nothing, even
+ * though the same preload runs there.
  *
  * Compares parsed origins, not string prefixes: "http://127.0.0.1:34115.evil"
  * and "http://127.0.0.1:341150" must not pass for "http://127.0.0.1:34115".

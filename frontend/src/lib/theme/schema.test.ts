@@ -2,16 +2,8 @@ import { describe, expect, it } from "vitest";
 import { SCHEMA_VERSION, inferMode, luminance, parseTheme } from "./schema";
 import { THEME_TOKENS } from "./tokens";
 
-// aria.fm-mr9y. The theme document is what lands on disk in
-// <config>/aria.fm/themes/<slug>.json and what crosses the wire on import, so
-// the parser is the only thing standing between a hand-edited file and a
-// palette the app cannot render.
-//
-// Two failures it exists to prevent. A document that is half-accepted — some
-// fields taken, others silently dropped — leaves the user staring at a theme
-// that is almost right with nothing to correct. And "invalid theme" next to
-// twenty inputs is not a message: every error names its field so the editor
-// can render it against the control that caused it.
+// aria.fm-mr9y. The parser guards hand-edited theme files and imports: it
+// must never half-accept a document, and every error must name its field.
 
 const tierA = (over: Record<string, unknown> = {}) => ({
   schema: SCHEMA_VERSION,
@@ -60,9 +52,8 @@ describe("parseTheme", () => {
   });
 
   it("refuses a document that sets a brand token, and says why", () => {
-    // docs/theming.md: the rose is aria.fm's identity, not a theme's to set.
-    // Rejected rather than ignored — an author who wrote it meant it, and
-    // dropping it silently leaves them guessing why the pill stayed pink.
+    // docs/theming.md: the brand is not a theme's to set. Rejected rather
+    // than ignored, so the author knows why it had no effect.
     const e = errorsOf(tierA({ tokens: { ...tierA().tokens, primary: "#89b4fa" } }));
     expect(e["tokens.primary"]).toMatch(/brand/i);
     expect(e["tokens.primary"]).toMatch(/use the theme's accent/i);
@@ -74,9 +65,7 @@ describe("parseTheme", () => {
   });
 
   it("keeps the palette's own accent without applying it", () => {
-    // Omarchy's colors.toml and every base16 palette carry one. Throwing it
-    // away at parse time would mean re-reading the source to turn
-    // aria.fm-8tg5.1 on later.
+    // Kept for aria.fm-8tg5.1.
     const r = parseTheme(tierB({ accent: "#89b4fa" }));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
@@ -93,8 +82,7 @@ describe("parseTheme", () => {
   });
 
   it("reports every bad field at once, not just the first", () => {
-    // The editor renders these inline; returning one at a time would make
-    // fixing a theme a guessing game played one save at a time.
+    // The editor renders these inline, so all of them come back at once.
     const e = errorsOf({
       schema: SCHEMA_VERSION,
       slug: "Not A Slug",
@@ -142,9 +130,7 @@ describe("parseTheme", () => {
 
 describe("inferMode", () => {
   it("is not called during parsing", () => {
-    // mode is required, so a parsed document always states what it is and two
-    // runs of the parser cannot disagree about it. Inference belongs to the
-    // import path, where a pasted palette never declared one.
+    // mode is required; inference belongs to the import path.
     const e = errorsOf({ ...tierB(), mode: undefined });
     expect(e.mode).toMatch(/inferMode/);
   });

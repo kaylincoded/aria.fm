@@ -1,10 +1,7 @@
 // TEMPORARY: the bridge between the legacy Spotify-shaped types
-// (types/spotify.ts) and the Providers SDK's types, while M2 moves the
-// frontend over one cluster at a time (aria.fm-lf48.3). Shared components
-// take SDK types; pages not yet migrated convert their data here, and the
-// machinery not yet migrated (the entity and hint caches, library state,
-// URI-based play) gets legacy ids and URIs back from here. Each cluster
-// removes its uses; the last one (lf48.3.5) deletes this file.
+// (types/spotify.ts) and the Providers SDK's types while M2 moves the
+// frontend over one cluster at a time (aria.fm-lf48.3). Each cluster removes
+// its uses; the last one (lf48.3.5) deletes this file.
 //
 // This is the only frontend code that knows a Spotify ref's id is its URI
 // ("spotify:<kind>:<id>").

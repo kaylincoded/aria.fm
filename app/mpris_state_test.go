@@ -6,17 +6,12 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// aria.fm-sfgf: an MPRIS volume write took effect and then reverted to 1.0
-// within about two seconds. The write path was never the problem — it has
-// been wired to SetVolume since the original MPRIS commit. The publish path
-// was: it republished ps.Device.VolumePercent, the Spotify-cloud-side volume,
-// which librespot pins to maximum for the whole session. So every poll
-// stamped the user's setting back to full.
-//
-// The 2s figure in the report is the poll period.
+// aria.fm-sfgf: MPRIS must publish the local volume. ps.Device.VolumePercent
+// is the cloud-side volume, which librespot pins to maximum for the session,
+// so publishing it reverts the user's setting on every poll.
 
 func TestMPRISVolumeComesFromLocalNotCloud(t *testing.T) {
-	// The cloud says 100 — it always does, because the session pins it.
+	// The cloud always says 100 because the session pins it.
 	ps := &types.PlaybackState{IsPlaying: true}
 	ps.Device.VolumePercent = 100
 
@@ -28,7 +23,7 @@ func TestMPRISVolumeComesFromLocalNotCloud(t *testing.T) {
 	}
 }
 
-// The nil-state fallback had the same bug in constant form: a hardcoded 1.0.
+// The nil-state fallback must use the local volume too, not a constant 1.0.
 func TestMPRISVolumeFallbackAlsoUsesLocal(t *testing.T) {
 	st := mprisStateFor(nil, 25)
 	if st.Volume != 0.25 {

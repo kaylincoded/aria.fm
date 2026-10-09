@@ -7,8 +7,7 @@
 //
 // TWO QUESTIONS, ONE RUN:
 //   ota  — does app.App.GetLyrics return lyrics for a REAL track? Asked at
-//          the RPC boundary (POST /api/GetLyrics), so the answer is the
-//          backend's, not the view's interpretation of it.
+//          the RPC boundary (POST /api/GetLyrics).
 //   b1h  — does LyricsPage render them? Asked by clicking the real
 //          transport toggle and reading the resulting DOM.
 //
@@ -21,12 +20,7 @@
 //   401 / other   -> not mapped to ErrLyricsNotFound, so it surfaces as a
 //                    non-2xx RPC error carrying "ffi: internal error".
 //                    The token path is broken.
-// The negative controls below pin down which of these the transport is
-// actually capable of producing, so the positive result cannot be a
-// coincidence of a probe that can only say one thing.
-// Playwright is resolved from THIS checkout's frontend/node_modules rather
-// than a hardcoded absolute path, so the harness runs unchanged in a
-// worktree (outage-observe.mjs pins the main clone and does not).
+// Playwright is resolved from this checkout so the harness runs in a worktree.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -41,16 +35,12 @@ const OUT = process.argv[2] || "lyrics-probe.json";
 const SHOTS = process.argv[3] || ".";
 const note = (s) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${s}`);
 
-// The track. Chosen because lrclib.net — an independent, open synced-lyrics
-// database, not Spotify — carries 56 LINE-SYNCED lines for it (checked
-// before this run; see the record). Its opening line is unmistakable, which
-// makes a rendered-vs-expected comparison meaningful rather than a
-// "some text appeared" assertion.
+// lrclib.net, an independent synced-lyrics database, carries LINE-SYNCED
+// lyrics for this track, and its opening line is unmistakable.
 const TRACK_Q = process.env.ARIA_LYRICS_QUERY || "Bohemian Rhapsody Queen";
 const TRACK_NAME = new RegExp(process.env.ARIA_LYRICS_NAME || "bohemian rhapsody", "i");
 const TRACK_ARTIST = new RegExp(process.env.ARIA_LYRICS_ARTIST || "queen", "i");
-// The opening line the run asserts on, from the OUTSIDE source — not from
-// whatever the app returned. Override together with the track.
+// From the OUTSIDE source, not the app. Override together with the track.
 const EXPECT_OPENING = new RegExp(process.env.ARIA_LYRICS_OPENING || "is this the real life", "i");
 
 const report = {
@@ -89,11 +79,9 @@ await page.addInitScript(() => {
   window.WebSocket = Patched;
 });
 
-// raw() posts to the RPC endpoint from inside the page, so the server's
-// same-origin guard is satisfied exactly as the real UI satisfies it. It
-// returns the UNINTERPRETED status + body: the difference between a 404
-// (body `null`, status 200) and a 401 (non-2xx + error envelope) is the
-// whole point, and a helper that threw on failure would erase it.
+// raw() posts from inside the page to satisfy the same-origin guard, and
+// returns the UNINTERPRETED status + body so a 404 (200 + `null`) and a 401
+// (non-2xx) stay distinguishable.
 const raw = (method, args) =>
   page.evaluate(
     async ([m, a]) => {
@@ -143,17 +131,15 @@ const URI = hit.uri;
 step("track", { uri: URI, name: hit.name, artists: (hit.artists ?? []).map((a) => a.name), album: hit.album?.name, durationMs: hit.duration_ms });
 
 // --- 2. NEGATIVE CONTROLS ---------------------------------------------
-// A gate that has only ever been green cannot be told apart from one that
-// cannot fail (docs/verification/README.md). These two establish that the
-// transport can in fact say something other than "here are your lyrics".
+// Prove the transport can say something other than "here are your lyrics"
+// (docs/verification/README.md).
 //
 // 2a. malformed URI -> App.GetLyrics rejects before touching librespot.
 const ctrlBadURI = await raw("GetLyrics", ["spotify:album:4LH4d3cOWNNsVw41Gqt2kv"]);
 step("control-bad-uri", { status: ctrlBadURI.status, ok: ctrlBadURI.ok, body: ctrlBadURI.text.slice(0, 300) });
 
-// 2b. a well-formed but nonexistent track id -> whatever spclient says for
-// a track that isn't there. Distinguishes "404 handling exists" from
-// "everything 200s".
+// 2b. a well-formed but nonexistent track id. Distinguishes "404 handling
+// exists" from "everything 200s".
 const ctrlNoSuchTrack = await raw("GetLyrics", ["spotify:track:0000000000000000000000"]);
 step("control-nonexistent-track", { status: ctrlNoSuchTrack.status, ok: ctrlNoSuchTrack.ok, body: ctrlNoSuchTrack.text.slice(0, 300) });
 
@@ -249,9 +235,7 @@ report.view = view;
 await page.screenshot({ path: `${SHOTS}/20-lyrics-rendered.png`, fullPage: false });
 
 // --- 5. cross-check against the outside source ------------------------
-// The rendered text is compared to lrclib.net's synced lyrics for the same
-// track — a different database, fetched by a different process. "Some text
-// rendered" is not the claim; "the right words rendered" is.
+// The claim is "the right words rendered", checked against lrclib.net.
 const renderedOpening = view.paragraphs.map((p) => p.text).find((t) => t.length > 0) ?? "";
 report.crossCheck = {
   expectOpening: String(EXPECT_OPENING),
@@ -264,10 +248,8 @@ step("cross-check", report.crossCheck);
 const backendOk = got.ok && report.backend.lineCount > 0;
 const renderedSomething = view.open && !view.emptyState && !view.errorState && view.paragraphCount > 0;
 const viewOk = renderedSomething && report.crossCheck.openingMatches;
-// The failure note names WHICH half failed and how. "The view did not
-// render them" and "the view rendered the wrong words" are different
-// defects with different owners, and a harness that says the first when it
-// means the second sends the next reader to the wrong file.
+// Name WHICH half failed: "rendered nothing" and "rendered the wrong words"
+// are different defects.
 const viewNote = renderedSomething
   ? `the view rendered ${view.paragraphCount} line(s) but the opening did not match the external source — rendered ${JSON.stringify(renderedOpening)}, expected ${String(EXPECT_OPENING)}`
   : view.errorState

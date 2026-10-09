@@ -12,19 +12,11 @@ import (
 // What happens when a track list runs out: whether to let Spotify's autoplay
 // continue, whether the local player's stop was an exhausted list or the
 // silent-stop bug, and what context a queue row belongs to.
-//
-// This is policy, and it is the policy that decides whether the user hears
-// another track or silence. needsRestart and queueExhausted are already pure
-// and already tested; the rest is here so they sit next to what calls them.
-//
-// Split out of app.go by aria.fm-q2w8. Moved verbatim.
 
-// replayAfterNext answers what an unmoved item means once a 404'd Next has
-// been recovered. Normally it means the skip was dropped and re-issuing it is
-// right. But a Next off the END of a list also leaves the item where it was —
-// there was nothing to move to — and replaying there restarts the track that
-// just finished. The local player having stopped in the meantime is what
-// tells the two apart (aria.fm-bq4w).
+// replayAfterNext decides whether an unmoved item after a recovered 404'd Next
+// means a dropped skip (replay it) or a Next off the end of the list, where a
+// replay restarts the finished track. A stopped local player means the latter
+// (aria.fm-bq4w).
 func (a *App) replayAfterNext() replayDecision {
 	a.mu.RLock()
 	stopped := a.playerStopped
@@ -36,8 +28,8 @@ func (a *App) replayAfterNext() replayDecision {
 }
 
 // autoplayWanted reports whether a finished context should carry on with
-// Spotify's own picks. Empty means the account decides, which for all but a
-// handful of people means yes — so only an explicit "off" stops.
+// Spotify's own picks. Empty means the account decides, which is almost always
+// yes, so only an explicit "off" stops.
 func (a *App) autoplayWanted() bool {
 	return a.settings.Get().Playback.Autoplay != "off"
 }
@@ -45,14 +37,9 @@ func (a *App) autoplayWanted() bool {
 // continueWithAutoplay picks up where a track list ran out, playing the
 // tracks Spotify had already lined up behind it.
 //
-// It plays that queue rather than resolving a fresh station, because the
-// queue is what the user was looking at: the panel had 19 rows in it, and a
-// new resolve returns a different 19 in a different order. What plays after
-// Next has to be what the panel said was next.
-//
-// The station is opened afterwards only to keep the music going once that
-// list drains, excluding what already played so it never repeats — the same
-// shape PlayStation uses for a displayed snapshot.
+// It plays that queue rather than resolving a fresh station because the queue
+// is what the panel showed; a new resolve returns different tracks in a
+// different order. A station is resolved only when nothing was queued.
 func (a *App) continueWithAutoplay() {
 	a.mu.RLock()
 	seed := a.stoppedURI
@@ -62,7 +49,7 @@ func (a *App) continueWithAutoplay() {
 	a.mu.RUnlock()
 
 	// Read Spotify's own queue directly: App.GetQueue merges parked adds and
-	// honours retirement, neither of which belongs in a decision about what
+	// honors retirement, neither of which belongs in a decision about what
 	// to play next.
 	var play []string
 	if q, err := a.api.GetQueue(a.ctx); err == nil && q != nil {
@@ -74,8 +61,8 @@ func (a *App) continueWithAutoplay() {
 		play = play[:radioInitialBatch]
 	}
 
-	// Nothing was lined up — no autoplay preview to inherit — so resolve a
-	// station from the context that just ended and start there instead.
+	// No autoplay preview to inherit: resolve a station from the context
+	// that just ended.
 	if len(play) == 0 {
 		if seed == "" {
 			a.endList()
@@ -108,18 +95,11 @@ func (a *App) continueWithAutoplay() {
 	}
 	log.Printf("autoplay: continuing with %d tracks Spotify had queued (seed %s)", len(play), seed)
 
-	// Deliberately NOT registering a station here.
-	//
-	// A registered station keeps the queue topped up by pushing tracks into
-	// Spotify's USER queue (see maybeExtendRadio), and those outrank context
-	// tracks and survive a context change — there is no clear-queue endpoint.
-	// The leftovers then hijack whatever the user plays next: start a
-	// 199-track album afterwards and its own tracks sit behind them
-	// (aria.fm-bq4w).
-	//
-	// Nothing is lost by leaving it off. When this batch runs out the list
-	// ends the same way it just did, and autoplay continues again from there
-	// — the same path, one batch at a time, injecting nothing.
+	// Deliberately NOT registering a station: it tops up Spotify's USER
+	// queue (maybeExtendRadio), which outranks context tracks and survives a
+	// context change with no clear-queue endpoint, so leftovers hijack the
+	// next thing played (aria.fm-bq4w). When this batch runs out, autoplay
+	// simply continues again from here.
 }
 
 // endList is what happens when nothing follows: the bar goes to its idle
@@ -182,8 +162,8 @@ func (a *App) setPlayerStopped(v bool) {
 		}
 	} else {
 		a.stoppedURI = ""
-		// Something is loaded again, so a queue can exist again — and the
-		// cloud is worth listening to again.
+		// Something is loaded again, so a queue can exist and the cloud is
+		// worth listening to.
 		a.queueRetired = false
 		a.listEnded = false
 	}
@@ -191,9 +171,7 @@ func (a *App) setPlayerStopped(v bool) {
 }
 
 // needsRestart reports whether a resume has to re-issue playback rather than
-// un-pause. Both inputs mean the same thing to the user — the bar shows a
-// track and the play button is right there — and the same thing to spirc:
-// nothing is loaded, so resume is a no-op with an error in the log.
+// un-pause. In both cases spirc has nothing loaded, so a resume is a no-op.
 //
 // frozen is the silent-stop case (aria.fm-2ve); stopped is the local player
 // running off the end of its track list, which survives the freeze being
@@ -220,11 +198,8 @@ func queueExhausted(stopped bool, stoppedURI string, ps *types.PlaybackState) bo
 	if !stopped || stoppedURI == "" || ps == nil || ps.Item == nil {
 		return false
 	}
-	// Deliberately ignores is_playing and progress. Right after a list runs
-	// out the cloud reports its reset track as PLAYING for a poll or two
-	// before settling to paused-at-zero; believing that let one refresh
-	// through, and the whole finished queue flashed back into the panel on
-	// its way out. The local player is stopped — nothing is playing here,
-	// whatever the cloud says about it.
+	// Deliberately ignores is_playing and progress: right after a list runs
+	// out the cloud reports its reset track as PLAYING for a poll or two,
+	// which would flash the finished queue back into the panel.
 	return ps.Item.URI != stoppedURI
 }

@@ -9,10 +9,8 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// aria.fm-5eld: GetCacheStats walked only the audio directory while the
-// Preferences panel labelled the figure "used". On this developer's machine
-// that hid 634 MB of cover art and a 14.8 MB metadata database behind a
-// number that looked complete.
+// aria.fm-5eld: the "used" figure must cover audio, cover art and the
+// metadata database, not just audio.
 
 func seedCacheRoot(t *testing.T) string {
 	t.Helper()
@@ -64,8 +62,7 @@ func TestGetCacheStatsCountsEveryPart(t *testing.T) {
 	}
 }
 
-// The headline figure must be the sum of the parts. Two numbers that can
-// disagree is how the old report was wrong in the first place.
+// The headline figure must be the sum of the parts.
 func TestGetCacheStatsTotalEqualsTheSumOfParts(t *testing.T) {
 	a := &App{cacheRoot: seedCacheRoot(t)}
 	stats := a.GetCacheStats()
@@ -84,9 +81,8 @@ func TestGetCacheStatsTotalEqualsTheSumOfParts(t *testing.T) {
 	}
 }
 
-// The -wal is part of what is on disk. Reporting only the .db would
-// understate the metadata cache, which is the exact failure mode of the whole
-// ticket at a smaller scale.
+// The -wal is part of what is on disk; reporting only the .db would
+// understate the metadata cache.
 func TestMetadataPartIncludesTheWAL(t *testing.T) {
 	root := seedCacheRoot(t)
 	a := &App{cacheRoot: root}

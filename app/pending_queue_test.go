@@ -193,9 +193,8 @@ func TestCountUserQueuedCountsDuplicatesOnce(t *testing.T) {
 	}
 }
 
-// The badge counts what the user queued by hand. Autoplay picks are not
-// counted however many Spotify lines up — the badge answers "what did I put
-// there", and whether autoplay runs at all is a setting (aria.fm-bq4w).
+// Autoplay picks never count toward the badge, however many Spotify lines
+// up (aria.fm-bq4w).
 
 func TestCountQueuedCountsOnlyHandQueued(t *testing.T) {
 	a := &App{userQueued: map[string]int{"spotify:track:mine": 1}}

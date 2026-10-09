@@ -1,11 +1,5 @@
-// A clipboard helper that degrades for WebKitGTK builds where the async
-// navigator.clipboard API isn't always available (the alpha Wails3 +
-// WebKitGTK combo we ship occasionally rejects writeText with
-// NotAllowedError).
-
-// copyToClipboard tries the modern async API first, falls back to a
-// hidden-textarea + execCommand('copy') trick when the async path is
-// blocked or unavailable. Returns true on success.
+// copyToClipboard falls back to a hidden textarea + execCommand('copy') when
+// the async clipboard API is blocked or unavailable. Returns true on success.
 export async function copyToClipboard(text: string): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
     try {

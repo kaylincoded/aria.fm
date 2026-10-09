@@ -1,18 +1,11 @@
-// Generates docs/THEME-CREDITS.md from the built-in catalog (aria.fm-yax9).
-//
-// docs/theming.md has said since the theme engine landed that "MIT notice plus
-// attribution in docs/THEME-CREDITS.md and Preferences ▸ About is the clean
-// posture", and catalog.ts has said the file "is generated from" each entry's
-// sourcedFrom. Neither was true: ten MIT palettes shipped with their
-// attribution living only in a source comment. This is the generator those
-// three references were describing.
+// Generates docs/THEME-CREDITS.md from the built-in catalog (aria.fm-yax9),
+// the MIT attribution docs/theming.md and catalog.ts refer to.
 //
 //   bun scripts/gen-theme-credits.ts            # write the file
 //   bun scripts/gen-theme-credits.ts --check    # fail if it is stale
 //
-// The --check mode is what scripts/check-theme-tokens.sh runs in CI, so a
-// theme added to CATALOG without regenerating is a red pipeline rather than a
-// silently unattributed palette.
+// scripts/check-theme-tokens.sh runs --check in CI, so a theme added without
+// regenerating fails the pipeline instead of shipping unattributed.
 
 import { CATALOG } from "../frontend/src/lib/theme/catalog";
 

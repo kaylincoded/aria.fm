@@ -1,9 +1,8 @@
 //go:build !linux
 
-// Audio sink for macOS and Windows, via ebitengine/oto. oto is genuinely
-// cgo-free on these platforms — it reaches CoreAudio and WASAPI through
-// purego — so it stays. Only the linux driver is cgo (see
-// backend_alsa_linux.go for why that one had to be replaced).
+// Audio sink for macOS and Windows, via ebitengine/oto, which is cgo-free on
+// these platforms (CoreAudio and WASAPI through purego). Its linux driver is
+// cgo; see backend_alsa_linux.go.
 package audio
 
 import (
@@ -49,15 +48,10 @@ func newBackend(r io.Reader) (backend, error) {
 	return &otoBackend{p: ctx.NewPlayer(r)}, nil
 }
 
-// start runs Play on a goroutine rather than inline. oto's Windows WASAPI
-// driver runs Play() synchronously: it pre-fills its buffer by reading the
-// source before returning (internal/mux Play → playImpl, explicitly guarded by
-// runtime.GOOS == "windows"). Our source is an io.Pipe that stays empty until
-// playback streams PCM, so a direct Play() blocks forever on the first Read —
-// wedging server startup on Windows (the sidecar never binds :34115, so the
-// Electron shell just shows a black window). On other platforms oto already
-// runs playImpl in a goroutine and returns immediately; do it everywhere for
-// parity, so start() returns now and the pre-fill read drains once audio flows.
+// start runs Play on a goroutine. oto's Windows driver runs Play()
+// synchronously, pre-filling its buffer from the source, and our io.Pipe
+// stays empty until playback streams PCM, so an inline Play() wedges server
+// startup on Windows. Done everywhere for parity.
 func (b *otoBackend) start() { go b.p.Play() }
 
 func (b *otoBackend) pause()  { b.p.Pause() }

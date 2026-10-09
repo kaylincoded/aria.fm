@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ImgHTMLAttributes, SyntheticEvent } from "react";
 
-// Backoff for a failed load (aria.fm-qbbg). Most failures here are transient
-// rather than fatal: /img is served by the sidecar, and a restart under the
-// shell's guard takes ~800ms, during which every image that fires gets a
-// connection error and — because src never changes afterwards — stays broken
-// for the life of the mount. These three attempts span that window.
+// Backoff for a failed load (aria.fm-qbbg). Most failures are transient: /img
+// is served by the sidecar, whose restart takes ~800ms, and src never changes
+// afterwards. These three attempts span that window.
 const RETRY_MS = [400, 1200, 3000];
 
 // retrySrc makes a distinct URL per attempt so neither the WebView's HTTP
@@ -16,18 +14,12 @@ function retrySrc(src: string, attempt: number): string {
   return `${src}${src.includes("?") ? "&" : "?"}_r=${attempt}`;
 }
 
-// An <img> that fades in when its bytes arrive — and doesn't when they're
-// already here (aria.fm-2ew3). Cover art pops in one tile at a time on a
-// first visit as the proxy streams each file; on a revisit the proxy's disk
-// cache makes them instant, and fading an image that's already decoded would
-// just delay it. So: complete-at-mount paints at once, anything else rises
-// over the same 300ms the page's sections do.
+// An <img> that fades in when its bytes arrive, but paints at once if it was
+// already decoded at mount (aria.fm-2ew3).
 //
-// It also owns failure, which is why every cover-art <img> in the app is this
-// component (aria.fm-qbbg): a load error swaps in the neutral art block on
-// the same frame and retries behind it. The WebView's broken-image glyph and
-// the alt text beside it must never reach the window — a missing image has to
-// be indistinguishable from one that hasn't arrived.
+// Every cover-art <img> is this component because it owns failure
+// (aria.fm-qbbg): a load error swaps in the neutral art block and retries
+// behind it, so the broken-image glyph and alt text never reach the window.
 export function FadeImg({
   className = "",
   onLoad,
@@ -55,8 +47,7 @@ export function FadeImg({
     }
   }, []);
 
-  // A new src is a fresh image: it gets the full retry budget, and it gets it
-  // without inheriting the previous one's failure.
+  // A new src gets the full retry budget and a clean error state.
   useEffect(() => {
     clearTimeout(timer.current);
     setAttempt(0);
@@ -83,8 +74,7 @@ export function FadeImg({
   };
 
   if (errored || !src) {
-    // The same neutral block the call sites render when there is no art at
-    // all, wearing the image's own box so nothing reflows around it.
+    // The call sites' no-art block, in the image's own box so nothing reflows.
     return <div className={`${className} bg-secondary`} aria-hidden />;
   }
 
@@ -105,10 +95,9 @@ export function FadeImg({
   );
 }
 
-// useImgRetry is FadeImg's backoff without its box, for the two decorative
-// images that own their own opacity (the hero photo and the frost): they
-// hold at opacity 0 until a load succeeds, so a failure there is already
-// invisible — what it isn't, without this, is recoverable (aria.fm-qbbg).
+// useImgRetry is FadeImg's backoff without its box, for decorative images that
+// own their opacity (the hero photo and the frost) and so already hide a
+// failure; this makes it recoverable (aria.fm-qbbg).
 export function useImgRetry(src: string | undefined): {
   src: string | undefined;
   onError: () => void;

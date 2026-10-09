@@ -17,18 +17,10 @@ const errSecInteractionNotAllowed = 36
 // Keychain", as opposed to the Keychain answering and having no token
 // (ErrNotSignedIn) or failing for a real reason.
 //
-// The case that matters is a login keychain that is locked with nobody able to
-// unlock it: an ssh session, a launchd job, CI. macOS answers that with
-// errSecInteractionNotAllowed rather than a prompt, and the previous stub
-// classified it as a genuine error — so aria-server called it fatal and
-// exited before binding its port, with "auth: load persisted token: exit
-// status 36". An app that has a whole sign-in stage should show it instead of
-// refusing to start (aria.fm-0fp9, found by the darwin P0 gate).
-//
-// Deliberately narrow: only the no-interaction case. A corrupt keychain, a
-// missing security binary, or a permissions failure stays fatal, because those
-// are not "no keyring in this session" and hiding them would strand a user
-// signing in over and over with no explanation.
+// The case is a locked login keychain with nobody able to unlock it (ssh,
+// launchd, CI), which must start signed out rather than exit (aria.fm-0fp9).
+// Deliberately narrow: other failures stay fatal, since hiding them would
+// strand a user signing in over and over with no explanation.
 func keyringUnavailable(err error) bool {
 	if err == nil {
 		return false

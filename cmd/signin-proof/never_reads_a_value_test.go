@@ -12,10 +12,8 @@ import (
 	"testing"
 )
 
-// codeOf returns f's source with every comment removed, so this file's own
-// explanations of what GetSecret is and why it is absent do not read as uses
-// of it. An earlier version scanned the raw bytes and failed on its own
-// prose, which is funny once and a false alarm every time after.
+// codeOf returns f's source with every comment removed, so prose that
+// mentions GetSecret does not read as a use of it.
 func codeOf(t *testing.T, path string) string {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -41,21 +39,11 @@ func codeOf(t *testing.T, path string) string {
 }
 
 // Contract C-2: "Keyring state shown by ENTRY NAME ONLY, never value."
-//
-// The reason this is a test and not a comment is the audit's own finding:
-// five features shipped carrying an honest, correct, hand-written caveat
-// that nothing read. A rule about what this binary must never do has to be
-// enforced by something that runs.
-//
-// Checked at the source level because it is a property of the code rather
-// than of one execution. There is no input that makes a program call a
-// function it does not contain, so the absence of the call is the strongest
-// available statement — and unlike a live run, it holds on the machine where
-// nobody has a keyring.
+// Checked at the source level: a program cannot call a function it does not
+// contain, and the check holds on machines with no keyring.
 func TestBinaryNeverReadsASecretValue(t *testing.T) {
-	// GetSecret is the only Secret Service call that returns contents. The
-	// ss.Secret type and OpenSession exist solely to serve it, so a
-	// reference to either means someone is preparing to read one.
+	// GetSecret is the only Secret Service call that returns contents;
+	// ss.Secret and OpenSession exist solely to serve it.
 	forbidden := []string{"GetSecret", "OpenSession", "ss.Secret{", "NewSecret("}
 
 	files, err := filepath.Glob("*.go")
@@ -84,14 +72,9 @@ func TestBinaryNeverReadsASecretValue(t *testing.T) {
 	t.Logf("checked %d non-test source file(s) for %v", checked, forbidden)
 }
 
-// The other half: the inventory must search by SERVICE alone.
-//
-// A search that also pinned username would mirror what the app does, and
-// mirroring what the app does is exactly how the duplicate trap stays
-// invisible — the Secret Service matches by attribute subset, so a narrower
-// search cannot see an item whose extra attributes it did not ask about,
-// and go-keyring's Get and Delete both act on one arbitrary match. Widest
-// net or the reading is worthless.
+// The other half: the inventory must search by service alone. A search that
+// also pinned username would mirror the app and hide the same duplicates
+// (see inventory).
 func TestInventorySearchesByServiceAlone(t *testing.T) {
 	if _, err := os.Stat("keyring_linux.go"); err != nil {
 		t.Skipf("no linux keyring implementation here: %v", err)

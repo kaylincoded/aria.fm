@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The last line of defence for aria.fm-9est. Even if a blank token somehow
+// The last line of defense for aria.fm-9est. Even if a blank token somehow
 // reaches the client, no request goes out without a bearer — Spotify answers
 // those with "Access token missing", and 130 of them in a row read to the
 // user as being signed out.

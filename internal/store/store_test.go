@@ -34,9 +34,8 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&applied); err != nil {
 		t.Fatalf("count migrations: %v", err)
 	}
-	// Compare against the embedded migration files so adding a migration
-	// doesn't break this test — the property under test is idempotency
-	// (each applied exactly once), not a fixed count.
+	// Compare against the embedded files: the property is "each applied
+	// exactly once", not a fixed count.
 	entries, err := migrationsFS.ReadDir("migrations")
 	if err != nil {
 		t.Fatalf("read embedded migrations: %v", err)

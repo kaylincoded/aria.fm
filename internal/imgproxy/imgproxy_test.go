@@ -158,11 +158,8 @@ func TestHostAllowed(t *testing.T) {
 	}
 }
 
-// The policy derives its img-src hosts from this, so the two cannot drift.
-// What matters is not the string shape but the correspondence: every host the
-// proxy will fetch — and therefore every host it can 302 a browser to — has a
-// source expression that covers it. A host allowed here but not named there
-// has a fallback that CSP blocks exactly when it fires (aria.fm-9mnj).
+// Every host the proxy will fetch, and so can 302 a browser to, must have a
+// source expression covering it (aria.fm-9mnj).
 func TestCSPSourcesCoverEveryAllowedHost(t *testing.T) {
 	s := &Service{domains: testDomains}
 	srcs := s.CSPSources()
@@ -188,8 +185,7 @@ func TestCSPSourcesCoverEveryAllowedHost(t *testing.T) {
 }
 
 // Every expression must be one a browser will parse as a host source. A
-// malformed one can invalidate the directive it sits in, which fails open on
-// the whole of img-src rather than on one host.
+// malformed one can invalidate the whole directive.
 func TestCSPSourcesAreWellFormed(t *testing.T) {
 	s := &Service{domains: testDomains}
 	for _, src := range s.CSPSources() {
@@ -205,10 +201,9 @@ func TestCSPSourcesAreWellFormed(t *testing.T) {
 	}
 }
 
-// The client New builds is the SDK's safe transport (aria.fm-hl3n.4): even a
-// URL that passes the host check is refused when it isn't https, and a
-// declared name that resolves to a private address is never dialed. Nothing
-// here needs the network: the refusals happen before or at DNS.
+// The client New builds is the SDK's safe transport (aria.fm-hl3n.4): non-https
+// URLs and private addresses are refused before or at DNS, so this needs no
+// network.
 func TestNewFetchesOnlyThroughTheSafeTransport(t *testing.T) {
 	s := New("", []string{"localhost.test", ".img.example"})
 	for _, raw := range []string{

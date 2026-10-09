@@ -6,9 +6,8 @@ import (
 	"testing"
 )
 
-// aria.fm-mtcj. GetTrackCredits is a thin wrapper, and the things worth
-// testing are the three ways a thin wrapper goes wrong: it passes the wrong
-// id, it turns "no credits" into an error, or it turns an error into silence.
+// aria.fm-mtcj. A thin wrapper goes wrong three ways: wrong id, "no credits"
+// as an error, or an error as silence.
 
 func creditsApp(t *testing.T) (*App, *fakePlayer) {
 	t.Helper()
@@ -41,8 +40,7 @@ func TestGetTrackCreditsAcceptsABareID(t *testing.T) {
 	}
 }
 
-// Not an error, and not a fetch either: a malformed uri is caught before a
-// round trip rather than after one.
+// A malformed uri is rejected before any round trip.
 func TestGetTrackCreditsRejectsABadURI(t *testing.T) {
 	a, lrs := creditsApp(t)
 	for _, uri := range []string{"", "spotify:track:", "spotify:album:abc"} {
@@ -69,9 +67,8 @@ func TestGetTrackCreditsEmptyIsNotAnError(t *testing.T) {
 	}
 }
 
-// A real failure — the session is down, the endpoint moved — has to surface.
-// Swallowing it would make an outage indistinguishable from an uncredited
-// track, which is the failure mode this endpoint invites.
+// A real failure has to surface, or an outage is indistinguishable from an
+// uncredited track.
 func TestGetTrackCreditsPropagatesAFetchError(t *testing.T) {
 	a, lrs := creditsApp(t)
 	lrs.creditsErr = errors.New("spclient: 503")

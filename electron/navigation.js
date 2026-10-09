@@ -1,18 +1,11 @@
 'use strict';
 
-// Where a link or navigation may go (aria.fm-hl3n.4).
-//
-// The app window runs aria.fm's own UI with the preload bridge attached.
-// Without a policy, Electron turns a target="_blank" link or window.open into
-// a NEW app window carrying that same preload, pointed at whatever URL the
-// link named — and in-window navigation can replace the UI with a remote page.
-// Provider content (share links, homepages) makes such links routine, so:
-//
-//   - A request for a new window never creates one. An https URL is handed to
-//     the system browser; anything else is refused.
-//   - The app window only ever shows the sidecar's own origin. Navigation or a
-//     redirect anywhere else is cancelled (an https target goes to the system
-//     browser instead, so a plain link still works).
+// Where a link or navigation may go (aria.fm-hl3n.4). By default Electron
+// opens a target="_blank" link as a new app window carrying the preload
+// bridge, so a new-window request never creates one: https goes to the system
+// browser, anything else is refused. The app window only shows the sidecar's
+// own origin; navigation anywhere else is cancelled (https again goes to the
+// system browser).
 
 /** What to do with a URL a page asked to open in a new window. */
 function newWindowDecision(rawUrl) {

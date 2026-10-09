@@ -4,11 +4,9 @@ import { derive } from "./derive";
 import { parseTheme } from "./schema";
 import { validateTheme } from "./validate";
 
-// aria.fm-homx, and the gate aria.fm-njd2 asks for.
-//
-// A shipped theme that fails its own contrast floors is the exact failure this
-// design exists to prevent, and it is invisible until someone selects it. So
-// the catalog is held to the same validator as a palette a stranger pasted in.
+// aria.fm-homx, and the gate aria.fm-njd2 asks for: every built-in passes the
+// same validator as a pasted palette, since a failing one is invisible until
+// someone selects it.
 
 describe("every built-in", () => {
   it.each(CATALOG.map((e) => [e.doc.name, e] as const))("%s parses", (_name, e) => {
@@ -49,9 +47,7 @@ describe("the catalog as a whole", () => {
   });
 
   it("ships tier B — the ramp is aria.fm's, not the palette's", () => {
-    // Catppuccin's own surface0 sits 1.305 from its base where aria.fm's card
-    // sits 1.098. Authoring the palette's ramp gives a differently-
-    // proportioned aria.fm, not Catppuccin. See catalog.ts.
+    // Built-ins are tier B; see catalog.ts.
     for (const e of CATALOG) {
       expect(e.doc.tier, e.doc.name).toBe("B");
       expect(e.doc.tokens, e.doc.name).toBeUndefined();
@@ -69,8 +65,7 @@ describe("the catalog as a whole", () => {
   });
 
   it("carries attribution for every theme", () => {
-    // docs/THEME-CREDITS.md is generated from these, and a theme shipped
-    // without a licence line is a theme shipped without permission.
+    // docs/THEME-CREDITS.md is generated from these.
     for (const e of CATALOG) {
       expect(e.upstream, e.doc.name).toMatch(/\S+\/\S+/);
       expect(e.license, e.doc.name).toMatch(/^MIT(\/X11)?$/);

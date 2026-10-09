@@ -7,19 +7,12 @@ import (
 	"aria.fm/provider/spotify/auth"
 )
 
-// Reusable librespot credentials: keeping the blob the FFI hands us after a
-// successful login, and replaying it on the next launch instead of asking
-// for the librespot browser consent again (aria.fm-xzbk.3).
+// Reusable librespot credentials: the blob the FFI hands back after a login,
+// replayed on later launches so the second consent screen (see
+// auth.SessionClientID) is skipped (aria.fm-xzbk.3).
 //
-// Aria needs TWO Spotify grants (see auth.SessionClientID). The second one
-// exists only to start the librespot session, and asking for it means a
-// second consent screen on every machine — the part of sign-in that reads as
-// a mistake even when it works. A stored credential replaces it from the
-// second launch onwards.
-//
-// Everything here treats the blob as a password, because it is one: it logs
-// the account in with no token and no expiry. It is never logged, never
-// emitted, never written anywhere but the OS keyring.
+// The blob is a password: it logs the account in with no token and no expiry.
+// Never log it, emit it, or write it anywhere but the OS keyring.
 
 // credentialStore is the keyring surface this file needs, declared
 // consumer-side like player and authenticator so tests can substitute one.
@@ -31,9 +24,7 @@ type credentialStore interface {
 }
 
 // storedSessionCredentials returns a replayable credential, or "" when there
-// is none to replay. Never returns an error: every failure here has the same
-// answer — fall back to the OAuth grant, which is the path that worked
-// before any of this existed.
+// is none. Every failure means the same thing: fall back to the OAuth grant.
 func (a *App) storedSessionCredentials() string {
 	if a.sessionCreds == nil {
 		return ""
@@ -45,17 +36,14 @@ func (a *App) storedSessionCredentials() string {
 	case errors.Is(err, auth.ErrNoCredentials):
 		return "" // ordinary: first run on this machine, or discarded
 	case errors.Is(err, auth.ErrNotACredential):
-		// Something is stored that cannot work. Left in place it would be
-		// retried on every launch and rejected every time, while its mere
+		// Left in place it would be rejected on every launch while its
 		// presence suppressed the fallback.
 		log.Printf("aria: stored librespot credential is unusable — discarding: %v", err)
 		a.discardSessionCredentials("unusable")
 		return ""
 	case errors.Is(err, auth.ErrKeyringUnavailable):
-		// No Secret Service in this session. The token store treats this as
-		// "not signed in" rather than fatal, and the same reasoning applies:
-		// a machine without a keyring can still play music, it just consents
-		// every launch.
+		// No Secret Service. Not fatal: the machine still plays music, it
+		// just consents every launch.
 		log.Printf("aria: no usable keyring for librespot credentials — using the OAuth grant")
 		return ""
 	default:
@@ -66,32 +54,30 @@ func (a *App) storedSessionCredentials() string {
 
 // rememberSessionCredentials persists the blob from an EventCredentialsStored
 // (or a non-empty EventCredentialsReceived, which is the zeroconf handoff's
-// shape). Called from the FFI event handler, so it must be cheap — the
-// keyring write is the caller's goroutine, not the Rust thread.
+// shape). Called from the FFI event handler; the keyring write runs on the
+// caller's goroutine, not the Rust thread.
 //
-// The payload is the RAW event payload, deliberately: what gets stored has to
-// be byte-identical to what lrs_start_with_credentials expects. The redacted
-// form exists for the log, and the two must not be confused (aria.fm-d15g).
+// payload must be the RAW event payload, byte-identical to what
+// lrs_start_with_credentials expects, never the redacted log form
+// (aria.fm-d15g).
 func (a *App) rememberSessionCredentials(payload string) {
 	if a.sessionCreds == nil {
 		return
 	}
 	if err := auth.ValidateCredentialBlob(payload); err != nil {
-		// Not worth storing, and not worth a scary line either: a `{}`
-		// payload is the token path's ordinary acknowledgement.
+		// A `{}` payload is the token path's ordinary acknowledgement.
 		log.Printf("aria: librespot credential event carried nothing replayable (%v)", err)
 		return
 	}
 	changed, err := a.sessionCreds.Save(payload)
 	if err != nil {
-		// Non-fatal by design: without persistence the next launch asks for
-		// the consent, which is exactly what every launch did before.
+		// Non-fatal: the next launch just asks for consent again.
 		log.Printf("aria: could not store librespot credentials: %v — next launch will ask for consent again", err)
 		return
 	}
 	if !changed {
-		// The ordinary case from the second launch on: the AP handed back
-		// what the keyring already holds (aria.fm-togj).
+		// The ordinary case after the first launch: the AP handed back what
+		// the keyring already holds (aria.fm-togj).
 		log.Println("aria: reusable librespot credentials unchanged — keyring left alone")
 		return
 	}
@@ -99,8 +85,7 @@ func (a *App) rememberSessionCredentials(payload string) {
 }
 
 // discardSessionCredentials drops the stored blob. reason is logged so the
-// sequence is legible afterwards: "used, rejected, discarded, consented" is a
-// story the log should be able to tell.
+// used/rejected/discarded sequence is legible afterwards.
 func (a *App) discardSessionCredentials(reason string) {
 	if a.sessionCreds == nil {
 		return
@@ -115,12 +100,10 @@ func (a *App) discardSessionCredentials(reason string) {
 // noteCredentialStartUnproven marks that the live session was started from a
 // stored credential that the Access Point has not accepted yet.
 //
-// The distinction matters because a credential's rejection is ASYNCHRONOUS:
-// lrs_start_with_credentials returns OK for a revoked blob and the refusal
-// arrives later as EventError. Between those two moments the stored
-// credential is a suspect; after EventSessionConnected it is proven, and a
-// later EventError is a network problem that must NOT cost the user their
-// stored credential.
+// Rejection is asynchronous: lrs_start_with_credentials returns OK for a
+// revoked blob and the refusal arrives later as EventError. After
+// EventSessionConnected the credential is proven, and a later EventError is a
+// network problem that must NOT discard it.
 func (a *App) noteCredentialStartUnproven(unproven bool) {
 	a.mu.Lock()
 	a.credentialStartUnproven = unproven
@@ -139,9 +122,8 @@ func (a *App) credentialStartFailed() bool {
 }
 
 // discardCredentialsIfUnproven drops the stored credential when the failure
-// arriving now is the first verdict on a credential-started session. A no-op
-// otherwise — which covers every ordinary disconnect of a session that was
-// working, and every session started from a token.
+// arriving now is the first verdict on a credential-started session, and is a
+// no-op otherwise.
 func (a *App) discardCredentialsIfUnproven(reason string) {
 	if a.credentialStartFailed() {
 		a.discardSessionCredentials(reason)

@@ -2,25 +2,14 @@ package app
 
 import "aria.fm/internal/librespot"
 
-// player is the librespot surface app actually uses: sixteen methods out of a
-// type that also owns the FFI handle, the purego bindings and the session
-// goroutine.
-//
-// The reason it exists is narrower than "decoupling". scheduleReconnect opens
-// with `if a.librespot == nil { return }`, so with a concrete *librespot.Session
-// the entire reconnect lifecycle was unreachable from a test — which is why
-// contract C-3's central question, whether the lifecycle actually drives the
-// backoff schedule, had never been answered by anything except a human
-// pulling a cable (aria.fm-ymmw).
-//
-// Declared consumer-side, like authenticator and the interfaces in
-// play_recovery.go.
+// player is the librespot surface app uses. It exists so tests can drive the
+// reconnect lifecycle, which a concrete *librespot.Session made unreachable
+// (aria.fm-ymmw). Declared consumer-side, like authenticator.
 type player interface {
 	Init() error
 	StartWithToken(name, accessToken, cacheDir string, audioCacheLimitBytes uint64, norm librespot.Normalisation) error
 	// The same session from a stored credential instead of an OAuth token,
-	// which is how a second launch avoids the second consent screen
-	// (aria.fm-xzbk.3).
+	// which skips the second consent screen (aria.fm-xzbk.3).
 	StartWithCredentials(name, credentialsJSON, cacheDir string, audioCacheLimitBytes uint64, norm librespot.Normalisation) error
 	Stop() error
 

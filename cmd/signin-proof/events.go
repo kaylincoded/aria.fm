@@ -16,22 +16,14 @@ import (
 )
 
 // runEvents records the app's own event stream for the duration of a phase.
+// It shows which grant made playback happen: "connect:connected" comes from
+// librespot's session, which spclient will not open for the aria.fm-id bearer
+// (internal/auth/defaults.go), so the Web API grant cannot produce it. The
+// active device name from playback:state separates "this device is playing"
+// from "something is playing", which grant 1 alone can observe.
 //
-// This is the witness the C-2 contract needs and a screen recording cannot
-// give: "connect:connected" comes from librespot's session, which spclient
-// will not open for an Aria-id bearer (internal/auth/defaults.go, verified
-// 2026-08-10), so it cannot be produced by the Web API grant at any volume of
-// successful API calls. A recording shows a user clicking and a track
-// playing; this shows WHICH grant made it happen.
-//
-// It also carries the active Connect device name out of playback:state, which
-// is what separates "Aria is playing" from "something is playing and Aria can
-// see it" — the second being entirely within grant 1's power and the reason
-// the contract says an API call is not sufficient evidence.
-//
-// Every payload goes through Redact on the way to disk. Nothing on this
-// stream is supposed to carry credential material and nothing does today;
-// the artifact should not have to rely on that staying true.
+// Every payload goes through Redact on the way to disk, even though none is
+// supposed to carry credential material.
 func runEvents(args []string) error {
 	fs := flag.NewFlagSet("events", flag.ExitOnError)
 	url := fs.String("url", "ws://127.0.0.1:34115/ws", "event stream to record")
@@ -54,15 +46,12 @@ func runEvents(args []string) error {
 	}
 	defer f.Close()
 
-	// SIGTERM is how the run script ends a phase, and a phase that ends by
-	// losing its buffered tail is a phase whose evidence has a hole in it.
+	// SIGTERM is how the run script ends a phase; handle it so the tail is kept.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	// Attach with retries: the script starts this before the app, on
-	// purpose. Attaching after the app is up would miss the very first
-	// session:state transitions, and "the instrument was not watching yet"
-	// is indistinguishable in the artifact from "it did not happen".
+	// Attach with retries: the script starts this before the app on purpose,
+	// so the first session:state transitions are not missed.
 	var conn *websocket.Conn
 	deadline := time.Now().Add(*wait)
 	for {
@@ -82,8 +71,7 @@ func runEvents(args []string) error {
 		time.Sleep(250 * time.Millisecond)
 	}
 	defer conn.CloseNow()
-	// The frames are small; a low limit keeps a runaway payload from
-	// becoming this process's problem.
+	// The frames are small; a low limit bounds a runaway payload.
 	conn.SetReadLimit(1 << 20)
 
 	enc := json.NewEncoder(f)
@@ -103,18 +91,13 @@ func runEvents(args []string) error {
 		if err := enc.Encode(rec); err != nil {
 			return err
 		}
-		// Synced per event, not per phase: the capture is read alongside a
-		// recording, and a buffered tail lost to a kill is a hole in the
-		// evidence exactly where the interesting frames are.
+		// Synced per event so a kill cannot lose the most recent frames.
 		_ = f.Sync()
 	}
 }
 
-// eventRecord is one line of the capture. Deliberately narrow: the event
-// name, the two fields the contract turns on, and nothing else. A capture
-// that stored whole payloads would be a second place for a credential to
-// end up, and there is no question C-2 asks that the rest of a payload
-// answers.
+// eventRecord is one line of the capture. Deliberately narrow: storing whole
+// payloads would be a second place for a credential to end up.
 type eventRecord struct {
 	At     string `json:"at"`
 	Event  string `json:"event"`

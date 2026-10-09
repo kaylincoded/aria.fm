@@ -4,23 +4,14 @@
 # The two lists live in different repositories: LRS_EVENT_* in
 # librespot-ffi/src/events.rs, Event* in internal/librespot/bindings.go. A tag
 # the Rust side emits and Go never declares is not a build error — it arrives
-# at runtime, takes handleLibrespotEvent's unknown branch, and is dropped.
-# That is not hypothetical: 0.1.7 added CREDENTIALS_STORED (16), nothing bound
-# it, and every sign-in logged a reusable Spotify credential in the clear
-# (aria.fm-d15g).
+# at runtime, takes handleLibrespotEvent's unknown branch, and is dropped; an
+# unbound CREDENTIALS_STORED once logged a credential in the clear
+# (aria.fm-d15g). TestEveryLibrespotConstantIsMapped only sees what Go declares.
 #
-# The Go-side test (TestEveryLibrespotConstantIsMapped) walks constants ->
-# topics and cannot see this: it only knows what Go declares. This script is
-# the other half, and it is the only check that reads the pinned FFI source.
+# Reads the pinned version (librespot-ffi.version) from GitLab, or
+# LIBRESPOT_FFI_SRC=/path/to/checkout for local FFI work.
 #
-# Source of truth is the version in librespot-ffi.version, fetched from the
-# public GitLab repo. For local FFI work, point LIBRESPOT_FFI_SRC at a
-# checkout (the same escape hatch LIBRESPOT_FFI_LIB is for the cdylib) and
-# that tree's src/events.rs is used instead.
-#
-# Exits non-zero on any mismatch, and on being unable to read the FFI table at
-# all — a check that cannot see one side reports nothing, and reporting
-# nothing is how this got shipped.
+# Exits non-zero on any mismatch, and when it cannot read the FFI table.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
@@ -50,10 +41,8 @@ else
   fi
 fi
 
-# Each table prints "<value> <normalized name>" per line, sorted the way
-# comm needs (byte order, C locale) rather than numerically.
-# Normalization is what catches a tag bound to the WRONG name: comparing
-# values alone would pass two constants whose numbers were swapped.
+# Each table prints "<value> <normalized name>" per line, sorted for comm
+# (C locale). Comparing names, not just values, catches swapped numbers.
 rust_table() {
   grep -oE '^pub const LRS_EVENT_[A-Z_]+: c_int = [0-9]+;' "$events_rs" |
     sed -E 's/^pub const LRS_EVENT_([A-Z_]+): c_int = ([0-9]+);/\2 \1/' |
@@ -71,8 +60,7 @@ go="$(go_table)"
 rust_count=$(printf '%s\n' "$rust" | grep -c . || true)
 go_count=$(printf '%s\n' "$go" | grep -c . || true)
 
-# A scan that finds nothing passes vacuously, which is the failure mode this
-# whole file exists to argue against.
+# A scan that finds nothing would pass vacuously.
 if [ "$rust_count" -lt 10 ]; then
   bad "parsed only ${rust_count} LRS_EVENT_* constants from librespot-ffi ${VERSION} — the scan is broken"
   exit 1

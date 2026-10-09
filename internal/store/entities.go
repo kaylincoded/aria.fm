@@ -22,17 +22,10 @@ func validKind(kind string) error {
 }
 
 // bumpAccessed refreshes accessed_at for ids in one statement. Errors are
-// deliberately dropped: this is bookkeeping for an LRU eviction that does not
-// exist yet, and a caller must not fail a cache read because a bookkeeping
-// write did.
+// deliberately dropped: a cache read must not fail on bookkeeping.
 //
-// THE COLUMN HAS NO READER. accessed_at and its three indexes were added in
-// 001_init.sql "for LRU eviction", and nothing in the tree has ever selected,
-// ordered by, or deleted on it. Keeping the bump correct rather than deleting
-// it is a deliberate choice: dropping it would leave accessed_at equal to
-// cached_at, and an eviction built on it later would silently be FIFO wearing
-// the name LRU. That failure would be invisible. Paying one statement per read
-// batch is not.
+// accessed_at has no reader yet; it exists for a future LRU eviction. Without
+// the bump it would equal cached_at and that eviction would silently be FIFO.
 func (s *Store) bumpAccessed(kind string, ids []string) {
 	if len(ids) == 0 {
 		return
@@ -116,29 +109,15 @@ func (s *Store) GetEntities(kind string, ids []string) (map[string]string, error
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	// One statement for the whole batch, not one per hit. The previous
-	// shape issued a serial UPDATE per row on a connection capped to a
-	// single writer with a WAL fsync per commit, so a warm batch of 50 —
-	// an ordinary album grid — paid 50 write round-trips before the read
-	// could return. Measured at 431us for 50 hits against 29.5us for the
-	// same query with 50 misses: the bumping was 93% of the call
-	// (aria.fm-o6l).
-	//
-	// Best-effort, as before: accessed_at has no reader anywhere in the
-	// tree, so failing to bump it cannot affect a result. See the note on
-	// bumpAccessed.
+	// One statement for the whole batch: per-row UPDATEs on the single
+	// writer dominated the call (aria.fm-o6l).
 	s.bumpAccessed(kind, hits)
 	return out, nil
 }
 
 // Clear removes every cached entity, leaving the schema in place. Used by
-// the Preferences "Clear cache" action (aria.fm-5eld), which previously
-// removed the audio directory and left this database untouched while calling
-// itself a cache clear.
-//
-// VACUUM is deliberate. Without it SQLite keeps the freed pages and the file
-// on disk does not shrink, so the user would press Clear, see the number
-// barely move, and be right to distrust it.
+// the Preferences "Clear cache" action (aria.fm-5eld). VACUUM makes the file
+// on disk actually shrink.
 func (s *Store) Clear() error {
 	for kind := range entityTables {
 		if _, err := s.db.Exec("DELETE FROM " + kind); err != nil {
@@ -148,12 +127,8 @@ func (s *Store) Clear() error {
 	if _, err := s.db.Exec("VACUUM"); err != nil {
 		return fmt.Errorf("store: vacuum: %w", err)
 	}
-	// VACUUM alone does not shrink the file here. The database runs in WAL
-	// mode (see Open), so the rebuilt pages land in the write-ahead log and
-	// metadata.db keeps its old size until a checkpoint folds them back.
-	// Without this the file was byte-for-byte unchanged after clearing 400
-	// rows — found by the test asserting the size, which is the only reason
-	// it was found at all.
+	// In WAL mode (see Open) the rebuilt pages land in the write-ahead log,
+	// so the file keeps its old size until a checkpoint folds them back.
 	if _, err := s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
 		return fmt.Errorf("store: checkpoint after vacuum: %w", err)
 	}

@@ -13,14 +13,9 @@ import (
 	"aria.fm/internal/apicred"
 )
 
-// The hub is the production app.Emitter: every playback, session and queue
-// event the frontend sees passes through Broadcast. It sat at 0% with one
-// recorder-based origin test, so the entire fan-out — including the frame
-// drop below — was unexercised (aria.fm-37w3).
-//
-// These drive a real socket against an httptest server rather than calling
-// the hub's methods directly, because "does a connected client receive this"
-// is the question, and only a client can answer it.
+// The hub is the production app.Emitter: every event the frontend sees passes
+// through Broadcast (aria.fm-37w3). These drive a real socket against an
+// httptest server, because only a client can say what a client receives.
 
 func dialHub(t *testing.T, h *Hub) (*websocket.Conn, func()) {
 	t.Helper()
@@ -116,10 +111,8 @@ func TestBroadcastReachesEveryClient(t *testing.T) {
 }
 
 // A client that stops reading fills its 64-deep send buffer, and Broadcast
-// drops frames for it rather than blocking. The property that matters is that
-// a HEALTHY peer keeps receiving — verified by the healthy client's own
-// count, not by reading the hub's logs, which are produced by the system
-// under test.
+// drops frames for it rather than blocking. A healthy peer must keep
+// receiving, checked from that client's side rather than the hub's logs.
 func TestASlowClientDoesNotStallAHealthyOne(t *testing.T) {
 	h := hubFor(t)
 	slow, doneSlow := dialHub(t, h)

@@ -1,29 +1,18 @@
 // Package apicred is the per-launch credential every caller of the core's
-// /api and /ws must present (aria.fm-hl3n.6).
+// /api and /ws must present (aria.fm-hl3n.6). originGuard stops cross-site
+// browser requests but passes any local program that sends no Origin header.
 //
-// THE GAP IT CLOSES. originGuard (internal/localorigin) stops cross-site
-// browser requests, but lets through anything that sends no Origin header —
-// any local program that isn't a browser. That made the whole /api surface
-// (SignOut, Play, SaveTracks, playlist edits…) open to every process on the
-// machine with loopback access, which the Providers SDK would make the
-// default, since aria.fm itself launches third-party provider code.
+// The Electron shell mints a random credential per launch and hands it to the
+// sidecar in its environment (never argv, which is world-readable) and to its
+// renderer over IPC. /api requests carry it as "Authorization: Bearer <cred>";
+// the WebSocket, which can't set headers from a browser, offers it as a
+// subprotocol.
 //
-// THE SHAPE. The Electron shell mints a random credential per launch and hands
-// it to the sidecar in its environment (never argv, which is world-readable),
-// and to its own renderer over IPC. Every /api request carries it as
-// "Authorization: Bearer <credential>"; the WebSocket, which can't set headers
-// from a browser, offers it as a subprotocol. Missing or wrong → 401.
-//
-// WHY NOT DERIVE IT FROM THE SHELL SECRET. /health?nonce=… returns
-// HMAC(shell secret, nonce) for any caller-chosen nonce (internal/shellauth),
-// so any value of that form is readable by anyone who can reach the port. An
-// independent random credential has no oracle.
-//
-// WHAT THIS DOES NOT DEFEND. Code running unsandboxed as the same user can
-// read /proc/<pid>/environ, the renderer's memory or the keyring, and wins
-// regardless. What this closes is everything below that: sandboxed apps with
-// loopback access (Flatpak, sandboxed provider sidecars), containers on the
-// host network, and other users on a shared machine.
+// It is not derived from the shell secret: /health?nonce= is an HMAC oracle
+// for that secret (internal/shellauth). Unsandboxed code running as the same
+// user can still read /proc/<pid>/environ; what this stops is sandboxed apps
+// with loopback access, containers on the host network, and other users on a
+// shared machine.
 package apicred
 
 import (

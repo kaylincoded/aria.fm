@@ -4,10 +4,8 @@
 # Hooks are not shared by cloning; core.hooksPath is per-clone config. Run this
 # once after cloning.
 #
-# beads sets core.hooksPath to .beads/hooks and does not chain to anything
-# else (verified: .git/hooks, .beads/hooks/pre-push.d and .githooks all stay
-# silent). So .githooks/pre-push invokes `bd hooks run pre-push` itself, and
-# nothing beads does is lost.
+# beads would set core.hooksPath to .beads/hooks and chains to nothing else,
+# so .githooks/pre-push runs `bd hooks run pre-push` itself.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
