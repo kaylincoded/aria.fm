@@ -499,8 +499,12 @@ body[data-keyboard-nav] .slider:focus-visible {
    Keyboard focus is still shown, because the bar is still tabbable and an
    invisible focus is worse than an ugly one: it borrows the hover treatment
    above — the line thickens and the thumb appears — rather than inventing a
-   second vocabulary for the same idea. */
-.slider.slider-edge:focus-visible {
+   second vocabulary for the same idea.
+
+   Gated like the ring it cancels: the ring rule's body[data-keyboard-nav]
+   prefix outranks a bare .slider.slider-edge, and the seek bar got its ring
+   back the moment that rule was gated (aria.fm-9c55). */
+body[data-keyboard-nav] .slider.slider-edge:focus-visible {
   outline: none;
 }
 
