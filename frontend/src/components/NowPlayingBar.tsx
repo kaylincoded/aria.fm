@@ -561,7 +561,7 @@ export function NowPlayingBar({
               style={cell(100)}
             >
               <span className="hidden md:contents">
-                <KeyCaps keys={["mod", "S"]} />
+                <KeyCaps shortcut="likeCurrent" />
               </span>
               <LikeButton trackId={shownTrack.id} size={16} className="p-1" />
             </span>

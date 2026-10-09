@@ -199,7 +199,7 @@ export function Sidebar({
           ancestor={primary === "library" && deep}
           disabled={!signedIn}
           onClick={() => onNavigate("library")}
-          trailing={<KeyCaps keys={["mod", "L"]} />}
+          trailing={<KeyCaps shortcut="library" />}
         />
         <NavButton
           icon={<Search size={16} />}
@@ -213,7 +213,7 @@ export function Sidebar({
           onClick={onOpenPalette}
           // The caps name the same action the click performs — the row IS
           // the palette now, so the hint reads as a shortcut, not a tip.
-          trailing={<KeyCaps keys={["mod", "K"]} />}
+          trailing={<KeyCaps shortcut="palette" />}
         />
       </nav>
 
@@ -271,7 +271,7 @@ export function Sidebar({
             </button>
             <div className="flex items-center gap-2">
               <span className={capsCls}>
-                <KeyCaps keys={["mod", ","]} />
+                <KeyCaps shortcut="preferences" />
               </span>
               <button
                 onClick={onOpenPreferences}
