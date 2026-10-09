@@ -32,6 +32,7 @@ import { Toggle } from "./Toggle";
 import { useToast } from "./Toast";
 import { WhatsNewContent } from "./WhatsNew";
 import { FadeImg } from "./FadeImg";
+import { logRejection } from "../lib/logRejection";
 
 const REPO_URL = "https://gitlab.com/cmdly/aria.fm";
 const PRIVACY_URL = "https://aria.fm/privacy.html";
@@ -65,7 +66,7 @@ export function PreferencesModal({ open, onClose }: Props) {
     backend
       .GetCacheStats()
       .then(setStats)
-      .catch(() => {});
+      .catch(logRejection("GetCacheStats"));
     backend
       .SettingsPath()
       .then(setSettingsPath)
@@ -151,10 +152,10 @@ export function PreferencesModal({ open, onClose }: Props) {
                 stats={stats}
                 onChanged={(next) => {
                   setSettings(next);
-                  backend.GetCacheStats().then(setStats).catch(() => {});
+                  backend.GetCacheStats().then(setStats).catch(logRejection("GetCacheStats"));
                 }}
                 onCleared={() => {
-                  backend.GetCacheStats().then(setStats).catch(() => {});
+                  backend.GetCacheStats().then(setStats).catch(logRejection("GetCacheStats"));
                 }}
               />
             )}
@@ -893,9 +894,9 @@ function AboutTab() {
   const toast = useToast();
 
   useEffect(() => {
-    backend.GetVersion().then(setVersion).catch(() => {});
-    backend.IsManagedInstall().then(setManaged).catch(() => {});
-    backend.GetWhatsNew().then(setNotes).catch(() => {});
+    backend.GetVersion().then(setVersion).catch(logRejection("GetVersion"));
+    backend.IsManagedInstall().then(setManaged).catch(logRejection("IsManagedInstall"));
+    backend.GetWhatsNew().then(setNotes).catch(logRejection("GetWhatsNew"));
   }, []);
 
   const check = async () => {
@@ -1091,8 +1092,8 @@ function PlaybackTab({
   const gains = eq?.gains ?? Array(10).fill(0);
 
   useEffect(() => {
-    backend.GetEQPresets().then(setPresets).catch(() => {});
-    backend.GetEQBands().then(setBands).catch(() => {});
+    backend.GetEQPresets().then(setPresets).catch(logRejection("GetEQPresets"));
+    backend.GetEQBands().then(setBands).catch(logRejection("GetEQBands"));
   }, []);
   useEffect(() => () => {
     if (persistTimer.current) clearTimeout(persistTimer.current);

@@ -22,8 +22,9 @@ function pipe(level: "warn" | "error" | "info", args: unknown[]) {
   } catch {
     msg = "<devlog: failed to serialise args>";
   }
-  // Fire-and-forget. Don't await — that would tie console latency to
-  // RPC latency.
+  // Fire-and-forget: awaiting would tie console latency to RPC latency.
+  // A failure stays silent on purpose; logging it would recurse through
+  // console.warn.
   void rpc("LogFrontend", [level, msg]).catch(() => {});
 }
 

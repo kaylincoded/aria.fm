@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as backend from "./backend";
 import { Events } from "./events";
 import type { Queue } from "../types/spotify";
+import { logRejection } from "./logRejection";
 
 // How many tracks the user has queued by hand and not yet heard, including
 // any parked while there was no session (aria.fm-bq4w).
@@ -20,7 +21,7 @@ export function useQueueCount(): number {
       .then((q) => {
         if (alive) setCount(q?.queued ?? 0);
       })
-      .catch(() => {});
+      .catch(logRejection("GetQueue"));
     const off = Events.On("queue:state", (ev) => {
       const q = ev.data as Queue | null;
       setCount(q?.queued ?? 0);

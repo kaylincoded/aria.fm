@@ -57,6 +57,7 @@ import { routeKey } from "./types/ui";
 import { HeroBackdropProvider } from "./components/HeroBackdrop";
 import { SignOutConfirm } from "./components/SignOutConfirm";
 import { useGlobalShortcuts } from "./lib/useGlobalShortcuts";
+import { logRejection } from "./lib/logRejection";
 
 export default function App() {
   // mainRef is created at the top-level shell so NavProvider can wire its
@@ -173,17 +174,17 @@ function AppContent({
       // A fresh process: re-fetch what was fetched once on mount. Not
       // playback: the new process has none, and whatever it gains arrives
       // as playback:state and replaces the carried snapshot.
-      backend.IsSignedIn().then(setSignedIn).catch(() => {});
-      backend.GetSessionState().then(setSession).catch(() => {});
-      backend.GetReachState().then(setReach).catch(() => {});
-      backend.GetCacheStats().then(setCacheStats).catch(() => {});
+      backend.IsSignedIn().then(setSignedIn).catch(logRejection("IsSignedIn"));
+      backend.GetSessionState().then(setSession).catch(logRejection("GetSessionState"));
+      backend.GetReachState().then(setReach).catch(logRejection("GetReachState"));
+      backend.GetCacheStats().then(setCacheStats).catch(logRejection("GetCacheStats"));
       backend
         .ActiveRadioSeed()
         .then((seed) => {
           if (seed) radioState.setStarted(seed);
           else radioState.setStopped();
         })
-        .catch(() => {});
+        .catch(logRejection("ActiveRadioSeed"));
     },
   });
 
@@ -206,12 +207,12 @@ function AppContent({
         // this request, and the event is the fresher of the two.
         if (ps) setPlayback((prev) => prev ?? ps);
       })
-      .catch(() => {});
+      .catch(logRejection("CurrentPlaybackSnapshot"));
     backend.GetVersion().then(setVersion).catch(() => setVersion("?"));
-    backend.IsSignedIn().then(setSignedIn).catch(() => {});
-    backend.GetSessionState().then(setSession).catch(() => {});
-    backend.GetReachState().then(setReach).catch(() => {});
-    backend.GetCacheStats().then(setCacheStats).catch(() => {});
+    backend.IsSignedIn().then(setSignedIn).catch(logRejection("IsSignedIn"));
+    backend.GetSessionState().then(setSession).catch(logRejection("GetSessionState"));
+    backend.GetReachState().then(setReach).catch(logRejection("GetReachState"));
+    backend.GetCacheStats().then(setCacheStats).catch(logRejection("GetCacheStats"));
     // Seed the hotkey-hint mode so KeyCaps honor the preference from first
     // paint; Preferences applies later changes live via setHintMode.
     backend
@@ -223,17 +224,17 @@ function AppContent({
         const r = resolveTheme(s.ui?.theme);
         void applyTheme(pageHost(), r.application, { animate: false });
       })
-      .catch(() => {});
+      .catch(logRejection("GetSettings"));
     // The backend owns the What's New gate; null means stay silent.
     backend
       .PendingWhatsNew()
       .then((n) => {
         if (n) setWhatsNew(n);
       })
-      .catch(() => {});
+      .catch(logRejection("PendingWhatsNew"));
 
     const refreshCache = () => {
-      backend.GetCacheStats().then(setCacheStats).catch(() => {});
+      backend.GetCacheStats().then(setCacheStats).catch(logRejection("GetCacheStats"));
     };
 
     const handlers: Array<() => void> = [
@@ -396,7 +397,7 @@ function AppContent({
         if (seed) radioState.setStarted(seed);
         else radioState.setStopped();
       })
-      .catch(() => {});
+      .catch(logRejection("ActiveRadioSeed"));
   }, [signedIn]);
 
   const handleRetryConnect = () =>
@@ -819,7 +820,7 @@ function AppContent({
         onClose={() => {
           setPreferencesOpen(false);
           // Apply and Clear cache both change the sidebar readout.
-          backend.GetCacheStats().then(setCacheStats).catch(() => {});
+          backend.GetCacheStats().then(setCacheStats).catch(logRejection("GetCacheStats"));
         }}
       />
 
@@ -830,7 +831,7 @@ function AppContent({
             setWhatsNew(null);
             // Every dismiss path (escape, click-outside, X) records the
             // version as seen so the modal fires once per version.
-            backend.DismissWhatsNew().catch(() => {});
+            backend.DismissWhatsNew().catch(logRejection("DismissWhatsNew"));
           }}
         />
       )}
