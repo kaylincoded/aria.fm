@@ -175,41 +175,42 @@ function AppContent({
   // ms — sized to cover one emitLoop tick (2s) plus Web API propagation.
   const PLAYER_EVENT_AUTH_WINDOW_MS = 5000;
 
-  // Reachability of the backend process itself, read straight off the event
-  // socket (aria.fm-ry1t). A different axis from `session`, which is the
-  // librespot<->Spotify link as reported BY that process. "closed" means a
-  // link existed and dropped — with the socket served by the backend, that
-  // is the process dying (or being killed), and the renderer learns it from
-  // the socket alone, without any word from the shell.
-  const link = useSyncExternalStore(onLinkStatus, linkStatus);
-  // Whether the outage actually took playback down — decides whether the
-  // recovery wording mentions pressing play (aria.fm-ry1t).
-  const outageStoppedPlaybackRef = useRef(false);
-  const backendDown = link === "closed";
-  // True while `playback` is a snapshot carried over from a backend process
-  // that has since died: the track, position and context are what was
-  // playing, but no player holds them any more. Play restarts the snapshot
-  // through the new process (see handleTogglePlayback); everything else on
-  // the transport is parked until real state arrives.
-  const [carried, setCarried] = useState(false);
-  const carriedRef = useRef(false);
-  carriedRef.current = carried;
-  const transport: TransportMode = transportMode(
-    backendDown,
-    carried,
-    reach?.state === "lost",
-  );
-  const transportRef = useRef(transport);
-  transportRef.current = transport;
-  // The sticky "playback stopped" toast for the current outage, kept so it
-  // can be reworded when the backend returns and retracted once playback is
-  // going again (aria.fm-vaqs). null when nothing was playing at the time —
-  // the banner alone covers a silent app.
-  const outageToastRef = useRef<ToastHandle | null>(null);
-  const clearOutageToast = useCallback(() => {
-    outageToastRef.current?.dismiss();
-    outageToastRef.current = null;
-  }, []);
+  // Live playback for handlers that must not re-bind on every progress tick:
+  // the play commands, the keymap and the outage handling read it here.
+  const playbackRef = useRef(playback);
+  playbackRef.current = playback;
+  const {
+    link,
+    setCarried,
+    carriedRef,
+    transport,
+    transportRef,
+    clearOutageToast,
+  } = useConnectionHealth({
+    reach,
+    toast,
+    playbackRef,
+    setPlayback,
+    onBackendReturned: () => {
+      // A backend answers again — in practice a fresh process, which knows
+      // none of what we cached. Re-ask for everything that was fetched
+      // once on mount. Playback is deliberately NOT re-fetched: a fresh
+      // process has none (GET /v1/me/player answers 204 once Spotify has
+      // noticed the device go), and whatever it does come to hold arrives
+      // as playback:state and replaces the carried snapshot then.
+      backend.IsSignedIn().then(setSignedIn).catch(() => {});
+      backend.GetSessionState().then(setSession).catch(() => {});
+      backend.GetReachState().then(setReach).catch(() => {});
+      backend.GetCacheStats().then(setCacheStats).catch(() => {});
+      backend
+        .ActiveRadioSeed()
+        .then((seed) => {
+          if (seed) radioState.setStarted(seed);
+          else radioState.setStopped();
+        })
+        .catch(() => {});
+    },
+  });
 
   // A terminal account state blocks the pane, but must never unmount the
   // library underneath it (aria.fm-qdud). Carries the narrowed state rather
@@ -360,78 +361,6 @@ function AppContent({
     };
   }, [toast, clearOutageToast]);
 
-  // Backend process lost / back (aria.fm-ry1t). Nothing here touches the
-  // view: scroll position, the active tab, loaded library pages and filter
-  // text all live in this document and are exactly what the old
-  // navigate-to-an-interstitial recovery threw away.
-  const prevLinkRef = useRef(link);
-  useEffect(() => {
-    const prev = prevLinkRef.current;
-    prevLinkRef.current = link;
-    if (link === prev) return;
-
-    if (link === "closed") {
-      // The process that owned playback is gone and the audio with it
-      // (librespot and the sink lived there). Freeze the bar as paused —
-      // that stops the progress ticker — rather than blanking it: the
-      // snapshot is still what the user was listening to, and play can
-      // restart it once a backend is back. The same shape as the backend's
-      // own silent-stop handling (app.freezePlayback, aria.fm-2ve), done
-      // here because there is no backend left to do it.
-      const pb = playbackRef.current;
-      const wasPlaying = !!pb?.item && pb.is_playing;
-      if (pb?.item) {
-        setPlayback({ ...pb, is_playing: false });
-        setCarried(true);
-      }
-      // Music that stops with nobody at the keyboard needs an explanation
-      // that is still there when they come back (aria.fm-vaqs). This toast
-      // is the ONLY report of a dead backend — the banner used to say the
-      // same thing at the same moment, and one event deserves one voice —
-      // so it speaks whether or not anything was playing; only the wording
-      // changes. Reword an existing one (a second death during the same
-      // outage) instead of stacking another.
-      outageStoppedPlaybackRef.current = wasPlaying;
-      const msg = wasPlaying
-        ? "Playback stopped: the aria.fm background service stopped. Waiting for it to come back…"
-        : "The aria.fm background service stopped. Waiting for it to come back…";
-      // "warn", not "error": the backend is coming back on its own, and the
-      // toast's job is to explain the silence, not to alarm (aria.fm-ry1t).
-      if (outageToastRef.current) outageToastRef.current.update(msg, "warn");
-      else outageToastRef.current = toast.pushSticky(msg, "warn");
-      return;
-    }
-
-    if (link === "open" && prev === "closed") {
-      // A backend answers again — in practice a fresh process, which knows
-      // none of what we cached. Re-ask for everything that was fetched
-      // once on mount. Playback is deliberately NOT re-fetched: a fresh
-      // process has none (GET /v1/me/player answers 204 once Spotify has
-      // noticed the device go), and whatever it does come to hold arrives
-      // as playback:state and replaces the carried snapshot then.
-      backend.IsSignedIn().then(setSignedIn).catch(() => {});
-      backend.GetSessionState().then(setSession).catch(() => {});
-      backend.GetReachState().then(setReach).catch(() => {});
-      backend.GetCacheStats().then(setCacheStats).catch(() => {});
-      backend
-        .ActiveRadioSeed()
-        .then((seed) => {
-          if (seed) radioState.setStarted(seed);
-          else radioState.setStopped();
-        })
-        .catch(() => {});
-      // Auto-resume is deliberately not attempted (aria.fm-ry1t): the toast
-      // says what happened and hands the next move to the user. "info", not
-      // the outage's error red — recovery is good news, and a red banner
-      // saying everything is fine reads as a contradiction.
-      outageToastRef.current?.update(
-        outageStoppedPlaybackRef.current
-          ? "The aria.fm background service restarted. Playback stopped — press play to pick up where you left off."
-          : "The aria.fm background service is back.",
-        "info",
-      );
-    }
-  }, [link, toast]);
 
   // run() gates the UI with `busy` for slow flows (sign-in, sign-out).
   // runQuiet() reports errors via toast without disabling buttons — used
@@ -521,10 +450,6 @@ function AppContent({
       await backend.RetryConnect();
     });
 
-  // Live playback for handlers that must not re-bind on every progress tick:
-  // the play commands below and the keymap read it through this ref.
-  const playbackRef = useRef(playback);
-  playbackRef.current = playback;
   const {
     handlePrev,
     handleNext,
@@ -1017,6 +942,132 @@ function AppContent({
 
     </div>
   );
+}
+
+// Whether the backend process is there, and what the UI does when it goes
+// and comes back (aria.fm-ry1t, aria.fm-vaqs), moved out of AppContent
+// (aria.fm-3j7i). Re-fetching the rest of the app's state on return stays
+// with AppContent, which owns that state, as onBackendReturned. Lives in
+// this module for the same reason as usePlaybackCommands.
+function useConnectionHealth({
+  reach,
+  toast,
+  playbackRef,
+  setPlayback,
+  onBackendReturned,
+}: {
+  reach: ReachStatePayload | null;
+  toast: ReturnType<typeof useToast>;
+  playbackRef: React.RefObject<PlaybackState | null>;
+  setPlayback: React.Dispatch<React.SetStateAction<PlaybackState | null>>;
+  onBackendReturned: () => void;
+}) {
+  // Read through a ref so the transition effect keeps its [link, toast]
+  // deps, as it had inline.
+  const onBackendReturnedRef = useRef(onBackendReturned);
+  onBackendReturnedRef.current = onBackendReturned;
+
+  // Reachability of the backend process itself, read straight off the event
+  // socket (aria.fm-ry1t). A different axis from `session`, which is the
+  // librespot<->Spotify link as reported BY that process. "closed" means a
+  // link existed and dropped — with the socket served by the backend, that
+  // is the process dying (or being killed), and the renderer learns it from
+  // the socket alone, without any word from the shell.
+  const link = useSyncExternalStore(onLinkStatus, linkStatus);
+  // Whether the outage actually took playback down — decides whether the
+  // recovery wording mentions pressing play (aria.fm-ry1t).
+  const outageStoppedPlaybackRef = useRef(false);
+  const backendDown = link === "closed";
+  // True while `playback` is a snapshot carried over from a backend process
+  // that has since died: the track, position and context are what was
+  // playing, but no player holds them any more. Play restarts the snapshot
+  // through the new process (see handleTogglePlayback); everything else on
+  // the transport is parked until real state arrives.
+  const [carried, setCarried] = useState(false);
+  const carriedRef = useRef(false);
+  carriedRef.current = carried;
+  const transport: TransportMode = transportMode(
+    backendDown,
+    carried,
+    reach?.state === "lost",
+  );
+  const transportRef = useRef(transport);
+  transportRef.current = transport;
+  // The sticky "playback stopped" toast for the current outage, kept so it
+  // can be reworded when the backend returns and retracted once playback is
+  // going again (aria.fm-vaqs). null when nothing was playing at the time —
+  // the banner alone covers a silent app.
+  const outageToastRef = useRef<ToastHandle | null>(null);
+  const clearOutageToast = useCallback(() => {
+    outageToastRef.current?.dismiss();
+    outageToastRef.current = null;
+  }, []);
+
+  // Backend process lost / back (aria.fm-ry1t). Nothing here touches the
+  // view: scroll position, the active tab, loaded library pages and filter
+  // text all live in this document and are exactly what the old
+  // navigate-to-an-interstitial recovery threw away.
+  const prevLinkRef = useRef(link);
+  useEffect(() => {
+    const prev = prevLinkRef.current;
+    prevLinkRef.current = link;
+    if (link === prev) return;
+
+    if (link === "closed") {
+      // The process that owned playback is gone and the audio with it
+      // (librespot and the sink lived there). Freeze the bar as paused —
+      // that stops the progress ticker — rather than blanking it: the
+      // snapshot is still what the user was listening to, and play can
+      // restart it once a backend is back. The same shape as the backend's
+      // own silent-stop handling (app.freezePlayback, aria.fm-2ve), done
+      // here because there is no backend left to do it.
+      const pb = playbackRef.current;
+      const wasPlaying = !!pb?.item && pb.is_playing;
+      if (pb?.item) {
+        setPlayback({ ...pb, is_playing: false });
+        setCarried(true);
+      }
+      // Music that stops with nobody at the keyboard needs an explanation
+      // that is still there when they come back (aria.fm-vaqs). This toast
+      // is the ONLY report of a dead backend — the banner used to say the
+      // same thing at the same moment, and one event deserves one voice —
+      // so it speaks whether or not anything was playing; only the wording
+      // changes. Reword an existing one (a second death during the same
+      // outage) instead of stacking another.
+      outageStoppedPlaybackRef.current = wasPlaying;
+      const msg = wasPlaying
+        ? "Playback stopped: the aria.fm background service stopped. Waiting for it to come back…"
+        : "The aria.fm background service stopped. Waiting for it to come back…";
+      // "warn", not "error": the backend is coming back on its own, and the
+      // toast's job is to explain the silence, not to alarm (aria.fm-ry1t).
+      if (outageToastRef.current) outageToastRef.current.update(msg, "warn");
+      else outageToastRef.current = toast.pushSticky(msg, "warn");
+      return;
+    }
+
+    if (link === "open" && prev === "closed") {
+      onBackendReturnedRef.current();
+      // Auto-resume is deliberately not attempted (aria.fm-ry1t): the toast
+      // says what happened and hands the next move to the user. "info", not
+      // the outage's error red — recovery is good news, and a red banner
+      // saying everything is fine reads as a contradiction.
+      outageToastRef.current?.update(
+        outageStoppedPlaybackRef.current
+          ? "The aria.fm background service restarted. Playback stopped — press play to pick up where you left off."
+          : "The aria.fm background service is back.",
+        "info",
+      );
+    }
+  }, [link, toast]);
+
+  return {
+    link,
+    setCarried,
+    carriedRef,
+    transport,
+    transportRef,
+    clearOutageToast,
+  };
 }
 
 // Transport and play commands, moved out of AppContent unchanged
