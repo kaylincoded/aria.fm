@@ -2,10 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { canRestart, restartShell } from "./shellRestart";
 
-// aria.fm-qcdr. The macOS update swaps the whole .app underneath the running
-// process, so the restart is not cosmetic — without it the update is installed
-// and not in effect, which is indistinguishable to the user from an update
-// that did not happen.
+// aria.fm-qcdr. The macOS update swaps the .app under the running process, so
+// without a restart the update is installed but not in effect.
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -38,9 +36,8 @@ describe("restartShell", () => {
     expect(restart).toHaveBeenCalledOnce();
   });
 
-  // Returning false rather than throwing is what lets the caller fall back to
-  // "restart aria.fm to finish" instead of showing an error for something the
-  // user can simply do themselves.
+  // Returning false rather than throwing lets the caller fall back to
+  // "restart aria.fm to finish" instead of an error.
   it("reports false when there is no shell to ask", async () => {
     vi.stubGlobal("window", {});
     await expect(restartShell()).resolves.toBe(false);

@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# Refuse to ship an app.asar that is missing runtime modules. 0.5.5 shipped
-# without shell-guard.js — electron/package.json's "files" list never picked
-# it up — and the packaged main process crashed before opening a window
-# (aria.fm-n4z); this check makes that class of miss fail the build instead
-# (aria.fm-14z).
+# Refuse to ship an app.asar that is missing runtime modules; a file left out
+# of electron/package.json's "files" list crashes the packaged main process
+# before it opens a window (aria.fm-n4z, aria.fm-14z).
 #
 # Invariant: every non-test .js at the top level of electron/ is a runtime
 # module and must be packaged. Keep dev-only helpers out of electron/ or

@@ -73,10 +73,8 @@ test('a packaged build loads when the responder proves itself', () => {
   );
 });
 
-// Dev servers are started by hand and never receive our secret, so enforcing
-// there would break `task dev` to defend a machine the attacker has already
-// won. The decision still has to SAY it skipped, so a dev-mode pass is never
-// mistaken for a verified one.
+// Dev servers never receive our secret, so dev does not enforce. The reason
+// must say it skipped, so a dev-mode pass is never mistaken for a verified one.
 test('a dev build does not enforce, and says so', () => {
   const d = decideIdentity({
     packaged: false,

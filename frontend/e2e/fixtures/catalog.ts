@@ -1,16 +1,16 @@
+import { create, toJson } from "@bufbuild/protobuf";
+import { SearchResponseSchema } from "@aria-fm/sdk";
+import { sdkAlbum, sdkArtist, sdkPlaylist, sdkTrack } from "../../src/lib/legacy";
 import type { ApiHandlers } from "./backend";
 import { signedInDefaults } from "./backend";
 
-// A synthetic catalogue: enough entities, with enough shape, to reach every
-// content surface the app can render. Nothing here is real — the point is to
-// drive the renderer down each code path without a Spotify account, so a
+// A synthetic catalog with enough shape to reach every content surface, so a
 // sweep produces the same rows on any machine and in CI.
 //
-// The image URLs matter more than they look. Covers go through the
-// same-origin /img proxy (lib/imageCache proxies them), but StationPage
-// renders `station.image_url` raw — so the remote host below is the one sink
-// that reaches CSP as a cross-origin img. That asymmetry is the thing the
-// sweep is meant to observe, not paper over (aria.fm-lzfg, aria.fm-9mnj).
+// Covers go through the same-origin /img proxy, but StationPage renders
+// `station.image_url` raw, so REMOTE_IMAGE is the one sink that reaches CSP as
+// a cross-origin img. The sweep is meant to observe that (aria.fm-lzfg,
+// aria.fm-9mnj).
 
 /** A real remote host shape, never actually fetched: the harness aborts it. */
 export const REMOTE_IMAGE = "https://i.scdn.co/image/ab67616d0000b273deadbeef";
@@ -55,13 +55,9 @@ function track(n: number) {
 export const tracks = [track(1), track(2)];
 
 // An album that is NOT in the library, so search results have something the
-// library groups cannot also claim.
-//
-// The palette de-duplicates: an entity you already have appears under "In your
-// library" and is dropped from the remote group below it. That means whether
-// the "Albums" group exists at all depends on whether the library caches have
-// finished loading — a race that passes on a warm machine and fails in CI,
-// which is exactly how it was found (aria.fm-m79r's first real pipeline).
+// library groups cannot also claim. The palette drops remote results already
+// shown under "In your library", so otherwise the "Albums" group would depend
+// on whether the library caches had loaded (aria.fm-m79r).
 export const searchOnlyAlbum = {
   id: "album2",
   name: "Sweep Search Album",
@@ -145,9 +141,8 @@ export const catalogHandlers: ApiHandlers = {
   },
 
   // Detail surfaces.
-  // Keyed off the requested id: the palette can navigate to either album, and
-  // a handler that returns the same one regardless would let a spec claim it
-  // arrived somewhere it did not.
+  // Keyed off the requested id so a spec cannot claim it reached an album it
+  // did not.
   GetAlbum: (args: unknown[]) => (args?.[0] === searchOnlyAlbum.id ? searchOnlyAlbum : album),
   GetAlbums: [album],
   GetAlbumTracksAll: tracks,
@@ -184,12 +179,19 @@ export const catalogHandlers: ApiHandlers = {
   GetEQPresets: [{ name: "Flat", gains: new Array(10).fill(0) }],
   GetEQBands: new Array(10).fill(0),
 
-  Search: {
-    tracks: { items: tracks, limit: 20, offset: 0, total: tracks.length },
-    // The search-only album, so the Albums group is there whether or not the
-    // library caches have warmed.
-    albums: { items: [searchOnlyAlbum], limit: 20, offset: 0, total: 1 },
-    artists: { items: [artist], limit: 20, offset: 0, total: 1 },
-    playlists: { items: [playlist], limit: 20, offset: 0, total: 1 },
-  },
+  // The SDK's SearchResponse as protojson, what the server sends
+  // (aria.fm-lf48.3.2), built through the app's own converters so it can't
+  // drift from the schema. The search-only album keeps the Albums group there
+  // whether or not the library caches have warmed.
+  Search: toJson(
+    SearchResponseSchema,
+    create(SearchResponseSchema, {
+      items: [
+        ...tracks.map((t) => ({ item: { case: "track" as const, value: sdkTrack(t) } })),
+        { item: { case: "album" as const, value: sdkAlbum(searchOnlyAlbum) } },
+        { item: { case: "artist" as const, value: sdkArtist(artist) } },
+        { item: { case: "playlist" as const, value: sdkPlaylist(playlist, undefined) } },
+      ],
+    }),
+  ),
 };

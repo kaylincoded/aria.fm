@@ -3,14 +3,14 @@
 package librespot
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
 // plantDevTree creates <root>/librespot-ffi/target/release/<libname> and
-// returns its path — the sibling-checkout shape whose silent pickup
-// SIGILL'd a release build on a CPU the dev artifact wasn't built for
+// returns its path: the sibling-checkout shape Locate must never pick up
 // (aria.fm-aib).
 func plantDevTree(t *testing.T, root string) string {
 	t.Helper()
@@ -81,23 +81,16 @@ func TestLocateEnvOverride(t *testing.T) {
 // the same path idempotently.
 //
 // Requires the staged artifact at internal/librespot/embedded/
-// librespot_ffi.so — the Taskfile test task copies it from
-// target/release first.
+// librespot_ffi.so; the Taskfile test task fetches it first.
 func TestExtractEmbedded(t *testing.T) {
 	if len(embeddedLib) == 0 {
 		t.Skip("embedded cdylib not staged; run via `task test` or stage embedded/librespot_ffi.so")
 	}
 
-	// Measure the extract, not the machine's leftovers. extractEmbedded
-	// resolves its destination through os.UserCacheDir(), which reads
-	// $XDG_CACHE_HOME; without this the test finds the .so a previous run
-	// left in the developer's real ~/.cache, takes the "already extracted"
-	// early return, and never runs the write/chmod/rename it exists to
-	// cover. A fresh dir makes the first call cold and the second warm, so
-	// one run exercises both halves on every machine. That difference was
-	// worth 3.1 points of this package's coverage and it is what made the
-	// 9.8 floor unmeetable on any machine that had run the suite before
-	// (aria.fm-6ty4).
+	// Measure the extract, not the machine's leftovers: os.UserCacheDir()
+	// reads $XDG_CACHE_HOME, and a previous run's .so would take the "already
+	// extracted" early return. A fresh dir makes the first call cold and the
+	// second warm (aria.fm-6ty4).
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
 	path, err := extractEmbedded()
@@ -122,5 +115,60 @@ func TestExtractEmbedded(t *testing.T) {
 	}
 	if path2 != path {
 		t.Fatalf("extract not idempotent: %s != %s", path2, path)
+	}
+}
+
+// TestExtractEmbeddedReplacesChangedCopy: a cached copy whose bytes no longer
+// match the embedded cdylib must be replaced, never handed to dlopen. The
+// content hash in the filename says what the file was written as, not what
+// it holds now (aria.fm-32re). The darwin twin covers the other loader.
+func TestExtractEmbeddedReplacesChangedCopy(t *testing.T) {
+	if len(embeddedLib) == 0 {
+		t.Skip("embedded cdylib not staged; run via `task test`")
+	}
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	path, err := extractEmbedded()
+	if err != nil {
+		t.Fatalf("extractEmbedded: %v", err)
+	}
+
+	tamper := map[string]func(t *testing.T){
+		"one byte changed in place": func(t *testing.T) {
+			f, err := os.OpenFile(path, os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.WriteAt([]byte{embeddedLib[4096] ^ 0xff}, 4096); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"truncated": func(t *testing.T) {
+			if err := os.Truncate(path, int64(len(embeddedLib)/2)); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	for name, change := range tamper {
+		t.Run(name, func(t *testing.T) {
+			change(t)
+			got, err := extractEmbedded()
+			if err != nil {
+				t.Fatalf("extractEmbedded after the copy changed: %v", err)
+			}
+			if got != path {
+				t.Fatalf("path changed: %s != %s", got, path)
+			}
+			onDisk, err := os.ReadFile(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(onDisk, embeddedLib) {
+				t.Fatalf("the changed copy at %s was reused, not replaced", got)
+			}
+		})
 	}
 }

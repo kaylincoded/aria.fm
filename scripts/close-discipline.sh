@@ -2,16 +2,8 @@
 # close-discipline.sh — how issues are being closed, by month
 # (aria.fm-r20g, w6-proof-enforcement-11).
 #
-# The audit's headline finding was that 44% of closed issues carried no reason
-# at all, and that September 2026 — the month it was written — was the worst
-# month in the project's history at 73%. Deriving that took a full audit pass.
-# It should cost one command, or nobody will look at it again until the next
-# audit.
-#
-# The waiver column exists so waivers stay visible as they accumulate. WAIVED:
-# is a legitimate outcome — some things genuinely cannot be proven — but a
-# waiver rate that climbs is the same failure as a bare-close rate that
-# climbs, wearing better clothes.
+# The waiver column keeps waivers visible: a climbing waiver rate is the same
+# failure as a climbing bare-close rate.
 #
 # Usage: scripts/close-discipline.sh [--check]
 #   --check  also re-derive the audit's historical rows and fail if they moved
@@ -27,11 +19,8 @@ BARE="close_reason IS NULL OR TRIM(close_reason)='' OR LOWER(TRIM(close_reason))
 PROOF="close_reason LIKE '%Proof:%' OR close_reason LIKE '%Verified:%'"
 WAIVED="close_reason LIKE '%WAIVED:%'"
 
-# bd prints a pipe-delimited table with a header and a trailing "(N rows)".
-# Every reader below goes through these two helpers so the format is parsed in
-# one place — the first version split on whitespace and read the "|" as a
-# column, which produced a division by zero rather than a wrong number, and
-# that was luck.
+# bd prints a pipe-delimited table with a header and a trailing "(N rows)";
+# parse it only through these helpers.
 q() { bd --readonly sql "$1" 2>/dev/null; }
 
 # First data row, field $2 (1-based), whitespace trimmed.
@@ -83,10 +72,8 @@ echo "at close time and by scripts/check-close-proof.sh in CI."
 if [ "${1:-}" = "--check" ]; then
   echo
   echo "re-deriving the audit's historical rows (w6-proof-enforcement.md)"
-  # Those months are settled history: nothing closed in 2026-05 can change
-  # unless the database is rewritten. If a number here moves, either the
-  # query drifted from the one the audit ran or the history did — both are
-  # worth failing over, and neither is something to discover by eye.
+  # Settled history: a moved number means the query drifted or the database
+  # was rewritten.
   fail=0
   check_month() { # month expected_closed expected_bare
     local sql="SELECT COUNT(*), SUM(CASE WHEN $BARE THEN 1 ELSE 0 END)
@@ -100,16 +87,8 @@ if [ "${1:-}" = "--check" ]; then
       fail=1
     fi
   }
-  # 2026-05 was closed=124 bare=55 when the audit ran. It is 120/51 because
-  # four issues were REOPENED, not because anything was lost: aria.fm-80l,
-  # -a8t, -b1h and -ota were closed in May carrying their own NOT YET VERIFIED
-  # warnings, which is the exact failure AGENTS.md standing constraint 2 now
-  # forbids. Each is open again behind a "Gate: human" and out of `bd ready`.
-  #
-  # So the baseline moves, deliberately and once, with the four ids written
-  # down. This is the only legitimate reason it may move: history is otherwise
-  # settled, and a drift with no explanation beside it means the query changed
-  # or the database was rewritten.
+  # 2026-05 was 124/55 at audit time; aria.fm-80l, -a8t, -b1h and -ota were
+  # reopened since. Any other baseline move needs an explanation here.
   check_month 2026-05 120 51
   check_month 2026-07 66 22
   check_month 2026-08 7 4

@@ -1,14 +1,7 @@
-// Session caches for the signed-in user's library state: who they are
-// (for playlist ownership), and their saved albums / followed artists /
-// playlists. Read synchronously by menu builders and the Library grids;
-// filled by a single whole-library fetch per kind. The backend pages each
-// collection (concurrently for the offset-based albums/playlists, via a
-// sequential cursor walk for followed artists) and returns the full list,
-// so each kind fires exactly one notify() on completion instead of one per
-// page — the grids skeleton until the list lands, then paint once.
-//
-// Mirrors the librarySet pattern; one subscribe() drives both the open
-// context menu and the Library tabs.
+// Session caches for the signed-in user's library state: who they are (for
+// playlist ownership), and their saved albums / followed artists / playlists.
+// Read synchronously by menu builders and the Library grids. Each kind is one
+// whole-library fetch and one notify(), so grids paint once.
 
 import * as backend from "./backend";
 import { warmImage } from "./imageCache";
@@ -19,6 +12,7 @@ import type {
   Playlist,
   SavedTrack,
 } from "../types/spotify";
+import { logRejection } from "./logRejection";
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -34,17 +28,15 @@ function notify(): void {
   for (const fn of listeners) {
     try {
       fn();
-    } catch {
-      // don't let one listener block the rest
+    } catch (err) {
+      // Keep notifying the rest, but don't hide the bug.
+      console.error("userContext listener threw:", err);
     }
   }
 }
 
-// A paginated list cache: items accumulate across pages, `loaded` flips
-// true once the last page is in. `total` is the full count from the
-// API's first page — known well before the list finishes streaming, so
-// the count can be shown correct + stable instead of climbing as pages
-// arrive. Views render `items` and show a skeleton only while
+// A list cache: `loaded` flips true once the whole list is in, and `total`
+// is its count. Views render `items` and show a skeleton only while
 // !loaded && empty.
 export interface ListSnapshot<T> {
   items: T[];
@@ -70,7 +62,7 @@ export function ensureCurrentUserID(): void {
       currentUserID = id;
       notify();
     })
-    .catch(() => {})
+    .catch(logRejection("GetCurrentUserID"))
     .finally(() => {
       userIDInFlight = false;
     });
@@ -120,9 +112,8 @@ export function peekFollowedArtists(): ListSnapshot<Artist> {
 export function ensureFollowedArtists(): void {
   if (artistsLoaded || artistsInFlight) return;
   artistsInFlight = true;
-  // /v1/me/following is cursor-paginated, so the backend walks it
-  // sequentially; the frontend still gets the whole list in one call +
-  // one notify (vs the old notify-per-page).
+  // /v1/me/following is cursor-paginated; the backend walks it and returns
+  // the whole list in one call.
   backend
     .GetFollowedArtistsAll()
     .then((all) => {
@@ -175,10 +166,9 @@ export function ensureUserPlaylists(): void {
 
 // ---- account profile (fetched once per session) ----
 //
-// Fetched at launch (App's signed-in effect) so Preferences ▸ Account
-// renders instantly — profile fields from this cache, avatar from the
-// image proxy warmed the moment the profile lands. Never refetched while
-// the app runs; sign-out clears it so a re-login can't show a stale face.
+// Fetched at launch so Preferences ▸ Account renders instantly, with the
+// avatar warmed in the image proxy. Sign-out clears it so a re-login can't
+// show a stale face.
 
 let accountProfile: AccountProfile | undefined;
 let accountProfileInFlight = false;
@@ -211,10 +201,9 @@ export function clearAccountProfile(): void {
 
 // ---- whole-library saved tracks (Library filter) ----
 //
-// Unlike the caches above, this one is NOT warmed on Library mount — the
-// Songs list pages fine without it. It's fetched lazily on the first filter
-// keystroke (aria.fm-m9v.7.7): the filter needs the whole collection to
-// match against, not just the pages the list has streamed so far.
+// Not warmed on Library mount: it's fetched on the first filter keystroke
+// (aria.fm-m9v.7.7), since the filter needs the whole collection, not just
+// the pages the Songs list has streamed.
 
 let allTracks: SavedTrack[] = [];
 let allTracksLoaded = false;

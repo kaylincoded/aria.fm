@@ -53,10 +53,8 @@ func steadyGain(t *testing.T, e *Equalizer, freq, amplitude float64) float64 {
 }
 
 // The headline guarantee: at each band's center frequency, a +6 dB
-// peaking band must amplify by exactly 10^(6/20) ≈ 1.995. This is the
-// RBJ cookbook's defining property and the metric that gates the whole
-// package — if coefficient math, normalization, or the per-channel state
-// handling drifts, this test goes red.
+// peaking band must amplify by exactly 10^(6/20) ≈ 1.995, the RBJ
+// cookbook's defining property.
 func TestBandCenterResponse(t *testing.T) {
 	const gainDB = 6.0
 	want := math.Pow(10, gainDB/20) // 1.9953
@@ -65,12 +63,8 @@ func TestBandCenterResponse(t *testing.T) {
 		gains[band] = gainDB
 		e := New(testRate)
 		e.SetGains(gains)
-		// Divide the output trim back out (aria.fm-h1td): this test is about
-		// the coefficients hitting the cookbook's defining property, and the
-		// makeup stage that follows is TestPresetsNeverExceedUnity's
-		// business. Left in, it would measure exactly 1.0 for every band —
-		// the trim cancels the boost by construction — and quietly stop
-		// testing the thing it exists to test.
+		// Divide the output trim back out (aria.fm-h1td): left in, it cancels
+		// the boost by construction and every band measures 1.0.
 		got := steadyGain(t, e, f, 0.2) / e.cfg.Load().makeup
 		if math.Abs(got-want)/want > 0.01 {
 			t.Errorf("band %d (%.2f Hz): center gain = %.4f, want %.4f ±1%%", band, f, got, want)
@@ -106,9 +100,9 @@ func TestOctaveFalloff(t *testing.T) {
 	center := steadyGain(t, e, 1000, 0.2)
 	above := steadyGain(t, e, 2000, 0.2)
 	below := steadyGain(t, e, 500, 0.2)
-	// Unity here is the cascade's trimmed baseline, not 1.0: since
-	// aria.fm-h1td a boosting curve is scaled down so it cannot clip, which
-	// moves the whole response but not its shape.
+	// Unity here is the cascade's trimmed baseline, not 1.0: a boosting curve
+	// is scaled down so it cannot clip (aria.fm-h1td), which moves the whole
+	// response but not its shape.
 	unity := e.cfg.Load().makeup
 	for name, g := range map[string]float64{"octave above": above, "octave below": below} {
 		if g >= center {
@@ -212,11 +206,8 @@ func TestChannelsIndependent(t *testing.T) {
 	}
 	outL := math.Sqrt(accL / float64(cnt))
 	outR := math.Sqrt(accR / float64(cnt))
-	// Both expectations carry the cascade's makeup trim (aria.fm-h1td): a
-	// boosted curve is scaled to unity, so the boosted channel comes back to
-	// roughly its input level and the untouched one drops. The invariant this
-	// test is actually about — L is +12 dB relative to R, and neither channel
-	// leaks into the other — is unchanged by that.
+	// Both expectations carry the makeup trim (aria.fm-h1td). The invariant
+	// is that L is +12 dB relative to R and neither leaks into the other.
 	trim := e.cfg.Load().makeup
 	wantL := trim * 0.2 * math.MaxInt16 / math.Sqrt2 * math.Pow(10, 12.0/20)
 	if math.Abs(outL-wantL)/wantL > 0.02 {
@@ -276,10 +267,9 @@ func TestPresets(t *testing.T) {
 // Band gains must clamp at ±MaxGainDB rather than accept wild values
 // from a hand-edited settings.json.
 //
-// Measured RELATIVE to a band the curve doesn't touch, not as absolute
-// output gain: since aria.fm-h1td the cascade is trimmed to unity, so a
-// boost no longer raises the level — it lowers everything else by the same
-// amount. The shape is the contract; the absolute level is the trim's.
+// Measured RELATIVE to a band the curve doesn't touch: the cascade is
+// trimmed to unity (aria.fm-h1td), so a boost lowers everything else rather
+// than raising the level.
 func TestGainClamping(t *testing.T) {
 	e := New(testRate)
 	var g [BandCount]float64
@@ -297,7 +287,7 @@ func TestGainClamping(t *testing.T) {
 
 // --- makeup attenuation (aria.fm-h1td) ---------------------------------------
 
-// peakOf measures the cascade's realised peak gain the same way makeupFor
+// peakOf measures the cascade's realized peak gain the same way makeupFor
 // does, so the assertions below are about the shipped curves rather than
 // about the measurement.
 func peakOf(t *testing.T, gains [BandCount]float64) (peak, makeup float64) {
@@ -322,9 +312,8 @@ func peakOf(t *testing.T, gains [BandCount]float64) (peak, makeup float64) {
 	return p, m
 }
 
-// Every shipped preset must sit at or below unity once trimmed. Before the
-// trim existed, Rock peaked well above full scale and clipped on any loud
-// master, which is the bug this guards.
+// Every shipped preset must sit at or below unity once trimmed; untrimmed,
+// Rock peaks well above full scale and clips any loud master.
 func TestPresetsNeverExceedUnity(t *testing.T) {
 	for _, p := range presets {
 		peak, makeup := peakOf(t, p.Gains)
@@ -369,11 +358,9 @@ func TestOverlappingBandsTrimBelowLargestGain(t *testing.T) {
 	}
 }
 
-// End to end: a full-scale tone at a boosted band's centre must stay inside
-// full scale BEFORE the clamp — that is the audible bug, since a clamp that
-// engages is exactly what flat-tops the waveform. Checking the pre-clamp
-// value matters: a sample that merely equals 32767 is a legitimate
-// full-scale peak, not evidence of clipping.
+// End to end: a full-scale tone at a boosted band's center must stay inside
+// full scale BEFORE the clamp, since an engaged clamp is what flat-tops the
+// waveform. A post-clamp 32767 could be a legitimate full-scale peak.
 func TestBoostedBandStaysInsideFullScale(t *testing.T) {
 	e := New(44100)
 	var g [BandCount]float64
@@ -397,19 +384,11 @@ func TestBoostedBandStaysInsideFullScale(t *testing.T) {
 	}
 }
 
-// The trim has to be APPLIED, not merely computed correctly.
-//
-// TestPresetsNeverExceedUnity and TestBoostedBandStaysInsideFullScale both
-// multiply by c.makeup themselves, so they prove the trim VALUE is right and
-// would pass unchanged if ProcessS16LE never used it. Deleting `* c.makeup`
-// from ProcessS16LE leaves every headroom test green; what catches it is the
-// band-response tests, incidentally, because the output is then louder than
-// they expect.
-//
-// This drives the production entry point with the worst shipped preset and a
-// full-scale tone, and asserts nothing lands on the rail. Full-scale input is
-// the case that matters: librespot pins the Spotify-side volume to u16::MAX,
-// so aria's PCM arrives with no headroom of its own (aria.fm-h1td).
+// The trim has to be APPLIED, not merely computed correctly: the other
+// headroom tests multiply by c.makeup themselves and would pass if
+// ProcessS16LE never used it. Full-scale input is the case that matters:
+// librespot pins the Spotify-side volume to u16::MAX, so the PCM arrives with
+// no headroom of its own (aria.fm-h1td).
 func TestProcessS16LEDoesNotClipOnABoostedPreset(t *testing.T) {
 	worst := Preset{}
 	for _, p := range Presets() {
@@ -439,7 +418,7 @@ func TestProcessS16LEDoesNotClipOnABoostedPreset(t *testing.T) {
 	const frames = 44100
 	buf := make([]byte, frames*4)
 	for f := 0; f < frames; f++ {
-		// A full-scale sweep across the band centres, so every filter in the
+		// A full-scale sweep across the band centers, so every filter in the
 		// cascade is excited rather than just one.
 		hz := BandFrequencies[f*BandCount/frames]
 		v := int16(32767 * math.Sin(2*math.Pi*hz*float64(f)/44100))

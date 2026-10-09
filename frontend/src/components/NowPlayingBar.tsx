@@ -39,29 +39,22 @@ import { LikeButton } from "./LikeButton";
 import { useToast } from "./Toast";
 import type { Album, PlaybackState, RepeatState } from "../types/spotify";
 import { FadeImg } from "./FadeImg";
+import { sdkAlbum, sdkArtist, sdkTrack } from "../lib/legacy";
+import { logRejection } from "../lib/logRejection";
 
 // What the transport is allowed to do (aria.fm-ry1t):
 //   live     — a backend process holds this playback; everything works
-//   down     — the backend process is unreachable. Nothing can be sent
-//              anywhere, so every control is parked. The bar stays, frozen
-//              as paused, because the snapshot is still what was playing.
+//   down     — the backend process is unreachable, so every control is
+//              parked. The bar stays, frozen as paused.
 //   carried  — a backend is back but `playback` is a snapshot carried over
-//              from the process that died: no player holds it. Play restarts
-//              it (App builds the request); seek / skip / shuffle / repeat
-//              would act on a player that has nothing loaded, so they stay
-//              parked until real state arrives.
+//              from the process that died. Play restarts it (App builds the
+//              request); everything else stays parked until real state
+//              arrives.
 //   stale    — the backend is alive and cannot reach Spotify (aria.fm-o8dt).
-//              The track stays, because the track is still what is loaded.
-//              The POSITION does not: it is a number last confirmed some
-//              time ago, and the screenshot in
-//              docs/verification/aria.fm-a8t.md has this bar sitting on 0:04
-//              of 8:01 while the network was gone, presented exactly as if
-//              it were current. aria.fm-tebo's 150s run is worse — 2 seconds
-//              on screen while the track was really 2m34s in, then a 152s
-//              jump. So the readout is withheld rather than repeated.
+//              The track stays; the position readout is withheld, since it
+//              can't be vouched for (aria.fm-a8t, aria.fm-tebo).
 //
-// The decision itself is transportMode() in lib/reachability.ts, where the
-// ordering between these is asserted.
+// The decision itself is transportMode() in lib/reachability.ts.
 export type { TransportMode } from "../lib/reachability";
 
 interface Props {
@@ -91,17 +84,12 @@ const SEEK_WHEEL_COMMIT_MS = 250;
 const VOLUME_WHEEL_STEP = 5;
 
 // One surface, two sizes (aria.fm-bq4w). The status strip and the full player
-// are the same <footer>, not two renders: the queue button and the volume
-// slider are literally the same DOM nodes in both states, so they ride the
-// height change instead of being destroyed and rebuilt 40px higher. That
-// continuity is the whole effect — the fades below are decoration on top of
-// it.
+// are the same <footer>, so the queue button and volume slider are the same
+// DOM nodes in both states and ride the height change.
 //
-// Arrivals stagger, departures don't. Growing: the container opens first and
-// the new content lands in the room that just appeared, ~60ms apart, which
-// reads as a single gesture rather than four. Collapsing: everything
-// transient leaves together, THEN the height goes — a staggered exit looks
-// like the UI is reluctant to let go.
+// Arrivals stagger, departures don't: growing, the container opens first and
+// content lands ~60ms apart; collapsing, everything transient leaves together,
+// THEN the height goes.
 const BAR_H = 80;
 const STRIP_H = 40;
 const GROW = "cubic-bezier(0.32, 0.72, 0, 1)";
@@ -133,9 +121,7 @@ export function NowPlayingBar({
   const queueCount = useQueueCount();
 
   // The last thing that was loaded, held so the player layer can fade OUT
-  // still wearing its artwork and title. Without it the content blanks on the
-  // frame playback ends and only the empty box animates, which is the tell
-  // that two states were swapped rather than one surface resized.
+  // still wearing its artwork and title.
   const lastTrack = useRef<typeof track>(null);
   if (track) lastTrack.current = track;
   const shownTrack = track ?? lastTrack.current;
@@ -153,22 +139,14 @@ export function NowPlayingBar({
 
   const [scrubbing, setScrubbing] = useState(false);
 
-  // The bar's position is a clock read against a frame, not a state value that
-  // ticks (aria.fm-yvdb). useProgressGlide owns the seek input's --fill and
-  // writes it directly, so the glide costs no renders; `localProgress` below
-  // is the once-a-second value React DOES render — the input's value and the
-  // timestamp, neither of which can show anything finer.
+  // The bar's position is a clock read against a frame, not a ticking state
+  // value (aria.fm-yvdb). useProgressGlide writes the fill directly, so the
+  // glide costs no renders; `localProgress` is the once-a-second value React
+  // renders.
   //
-  // The inputs are `playback`, not `shownPlayback`: a bar fading out after
-  // playback ended freezes and empties rather than gliding on through a track
-  // nothing is playing, which is what the interval this replaced did.
-  //
-  // `playing` is also false while the transport is `stale`. A glide left
-  // running through an outage does not merely hold a stale number, it
-  // manufactures new ones at one second per second — the bar would count
-  // confidently through a track that stopped streaming minutes ago. That is
-  // strictly worse than the frozen readout in the aria.fm-a8t screenshot,
-  // and it is what happens by default when the last frame said is_playing.
+  // Inputs are `playback`, not `shownPlayback`, so a bar fading out freezes
+  // instead of gliding on. `playing` is false while `stale`, or the glide
+  // would invent progress through an outage (aria.fm-a8t).
   const glide = useProgressGlide({
     positionMs: playback?.progress_ms ?? 0,
     trackKey: playback?.item?.uri ?? null,
@@ -179,24 +157,18 @@ export function NowPlayingBar({
   });
   const localProgress = glide.displayMs;
 
-  // Volume is sourced from the local persisted setting — NOT
-  // playback.device.volume_percent, which is the Spotify-cloud-side
-  // volume that Aria pins to 100% per session (see app.pinSpotifyVolume
-  // + aria-fm-volume-model memory). Reading the Web API value here would
-  // make the slider snap to 100 every poll.
+  // Volume comes from the local persisted setting, NOT
+  // playback.device.volume_percent: the cloud-side volume is pinned to 100%
+  // (app.pinSpotifyVolume), so the slider would snap to 100 every poll.
   //
-  // Fetch once on mount, then listen for "volume:local" events so
-  // MPRIS/media-key/programmatic changes propagate. Self-echo from the
-  // slider's own onVolume is debounced via volumeInteractRef.
+  // "volume:local" events carry MPRIS/media-key changes; the slider's own
+  // echo is suppressed via volumeInteractRef.
   const [localVolume, setLocalVolume] = useState(100);
-  // Overflow sheet for the compact (below-md) bar. Everything the narrow
-  // layout can't fit inline lives here rather than being dropped: shuffle,
-  // repeat, lyrics, queue and the volume slider. Hiding a control because
-  // the window is narrow just takes the feature away.
+  // Overflow sheet for the compact (below-md) bar: everything the narrow
+  // layout can't fit inline lives here rather than being dropped.
   const [moreOpen, setMoreOpen] = useState(false);
-  // Escape closes the sheet — and only the sheet. Without stopPropagation the
-  // app's global Escape binding would pop the nav stack instead, so
-  // dismissing a popover would navigate you backwards.
+  // Escape closes only the sheet; without stopPropagation the global binding
+  // would also pop the nav stack.
   useEffect(() => {
     if (!moreOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -211,7 +183,7 @@ export function NowPlayingBar({
   const volumeInteractRef = useRef(0);
 
   useEffect(() => {
-    backend.GetLocalVolume().then(setLocalVolume).catch(() => {});
+    backend.GetLocalVolume().then(setLocalVolume).catch(logRejection("GetLocalVolume"));
     const off = Events.On("volume:local", (ev) => {
       if (Date.now() - volumeInteractRef.current < 1000) return;
       const v = typeof ev.data === "number" ? ev.data : Number(ev.data);
@@ -230,11 +202,8 @@ export function NowPlayingBar({
     [],
   );
 
-  // Fire onVolume immediately on every slider change. The backend path is
-  // local FFI (oto.Player.SetVolume + Spirc.set_volume) — microseconds of
-  // work — so debouncing only adds visible lag with no benefit. Even the
-  // Web API fallback only fires when no librespot session is live, a rare
-  // path where rapid drags aren't expected.
+  // No debounce: the backend path is local FFI, microseconds of work, so
+  // debouncing only adds lag.
   const handleVolume = (percent: number) => {
     volumeInteractRef.current = Date.now();
     setLocalVolume(percent);
@@ -256,14 +225,9 @@ export function NowPlayingBar({
   const down = transport === "down";
   const parked = transport !== "live";
   // The position, or nothing, depending on whether anything can vouch for it.
-  // This is playbackView() from scripts/outage-view.mjs moved into the
-  // product: a reading is a value plus its provenance, and one that cannot be
-  // vouched for is withheld rather than repeated under the present tense.
   const reading = progressReading(localProgress, transport);
-  // A parked control must not look live: no hover spring, dimmed, and the
-  // cursor says so. Chromium's :disabled suppresses :hover/:active, but
-  // the spring is a Tailwind hover: variant on the class itself, so it is
-  // overridden explicitly.
+  // A parked control must not look live. The spring is a Tailwind hover:
+  // variant, which :disabled doesn't suppress, so it is overridden here.
   const PARKED =
     "disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100 disabled:active:scale-100";
   const downTitle = down
@@ -298,8 +262,7 @@ export function NowPlayingBar({
     pointerEvents: idle ? "none" : "auto",
   });
 
-  // Artwork arrives first and grows into place rather than sliding: it's the
-  // one element with real size, so scale is what reads.
+  // Artwork arrives first and grows into place rather than sliding.
   const artCell: React.CSSProperties = {
     ...cell(60),
     transform: idle ? "scale(0.86)" : "none",
@@ -328,12 +291,10 @@ export function NowPlayingBar({
     seekWheelTimer.current = window.setTimeout(() => onSeek(next), SEEK_WHEEL_COMMIT_MS);
   };
 
-  // A drag can end somewhere the input never hears about: the pointer lost to
-  // another element, or a pointercancel from the compositor. commitSeek is the
-  // only thing that clears `scrubbing`, and progressGlide gates BOTH its frame
-  // loop and its poll reconcile on that flag (progressGlide.ts:293, :321) — so
-  // a pointerup that goes missing does not degrade the bar, it ends it. The bar
-  // freezes for the rest of the session while playback carries on underneath.
+  // A drag can end somewhere the input never hears about (pointer lost to
+  // another element, a compositor pointercancel). commitSeek is the only
+  // thing that clears `scrubbing`, which gates progressGlide's frame loop and
+  // poll reconcile, so a lost pointerup would freeze the bar for good.
   useEffect(() => {
     if (!scrubbing) return;
     const release = () => setScrubbing(false);
@@ -361,21 +322,16 @@ export function NowPlayingBar({
   const accent = (on: boolean) =>
     on ? "text-primary hover:text-primary/90" : "text-muted-foreground hover:text-foreground";
 
-  // One bar height at every width (aria.fm-b0a4). h-24 existed to house the
-  // labelled seek row and was pure padding once that row went; h-16 then left
-  // the 56px artwork with 4px of air top and bottom, which read as a crop.
-  // h-20 gives it 12px on each side.
+  // One bar height at every width (aria.fm-b0a4): h-20 gives the 56px artwork
+  // 12px each side.
   return (
     <footer
       className="relative flex-shrink-0 bg-card border-t flex items-center px-3 md:px-4 gap-3 md:gap-4"
       style={footerStyle}
     >
-      {/* The seek bar, at every width (aria.fm-b0a4). It started as the
-          compact layout's concession and turned out to be the better control
-          full stop: the whole bar width is the scrub target instead of a
-          slider pinched between two time labels, and it costs no height, so
-          the transport doesn't need a third stacked row. Desktop keeps the
-          numbers as a caption under the buttons. */}
+      {/* The seek bar spans the whole footer edge at every width
+          (aria.fm-b0a4): the full width is the scrub target and it costs no
+          height. */}
       <input
         type="range"
         min={0}
@@ -387,10 +343,8 @@ export function NowPlayingBar({
         onPointerUp={(e) => {
           const el = e.target as HTMLInputElement;
           commitSeek(Number(el.value));
-          // A pointer seek must not leave the bar holding focus. Space is the
-          // next thing a hand reaches for and it belongs to the transport;
-          // blurring here also means the focus treatment can only ever be
-          // reached by keyboard, which is the only place it earns its keep.
+          // A pointer seek must not leave the bar holding focus: Space
+          // belongs to the transport.
           el.blur();
         }}
         onKeyUp={(e) => {
@@ -407,36 +361,22 @@ export function NowPlayingBar({
         tabIndex={idle ? -1 : undefined}
       />
 
-      {/* The seek LINE, which the input above no longer paints (see
-          .slider-edge in globals.css). It sits under the input so the thumb
-          still draws over it, and takes no pointer events — the input is the
-          whole control as far as the user and the accessibility tree are
-          concerned.
-
-          The inner <i> is the filled part, and useProgressGlide is the only
-          writer of its transform: React renders no transform here at all,
-          because re-applying the once-a-second value would undo the frame that
-          had just been painted. */}
+      {/* The seek LINE, which the input no longer paints (.slider-edge in
+          globals.css). The inner <i> is the fill; useProgressGlide is the only
+          writer of its transform, since React re-applying the once-a-second
+          value would undo the frame just painted. */}
       <div className="seek-fill absolute inset-x-0 top-0 z-10" style={cell(160)} aria-hidden>
         <i ref={glide.ref} />
       </div>
 
-      {/* The drag thumb, for the same reason the line moved out here: the
-          native range thumb is positioned from the input's value, and that
-          value is quantised to whole seconds twice over — displayMs moves once
-          a second by design, and step={1000} snaps it again. Beside a line
-          gliding every frame that reads as the dot dragging its heels
-          (aria.fm-v27k). The input keeps the 14px grab band and the
-          accessibility tree; its own thumb is invisible. */}
+      {/* The drag thumb: the native thumb follows the input's whole-second
+          value and lags the gliding line (aria.fm-v27k). The input keeps the
+          grab band and the a11y tree; its own thumb is invisible. */}
       <div
         className="seek-thumb absolute inset-x-0 top-0 z-30"
-        /* cell() sets pointerEvents INLINE, and inline beats the stylesheet, so
-           .seek-thumb's own `pointer-events: none` never reached this element.
-           Sitting above the input at z-30 it then ate the press: grabbing the
-           visible dot never reached the range input, no drag began, and moving
-           the mouse swept a text selection across the page instead. The fill
-           has the same inline override and gets away with it only because it
-           is below the input. */
+        /* cell() sets pointerEvents INLINE, overriding .seek-thumb's
+           stylesheet rule, so it is reset here; above the input at z-30 the
+           thumb would otherwise eat the press. */
         style={{ ...cell(160), pointerEvents: "none" }}
         aria-hidden
       >
@@ -463,7 +403,7 @@ export function NowPlayingBar({
                 }}
                 onContextMenu={(e) =>
                   ctxMenu.open(e, () =>
-                    buildAlbumMenu(shownTrack.album as Album, {
+                    buildAlbumMenu(sdkAlbum(shownTrack.album), {
                       navArtist: (id) => nav.navigate({ kind: "artist", id }),
                       navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                       toast: (msg, kind, icon) => toast.push(msg, kind, icon),
@@ -507,7 +447,7 @@ export function NowPlayingBar({
                 }}
                 onContextMenu={(e) =>
                   ctxMenu.open(e, () =>
-                    buildTrackMenu(shownTrack, {
+                    buildTrackMenu(sdkTrack(shownTrack), {
                       navArtist: (id) => {
                         const hit = shownTrack.artists.find((x) => x.id === id);
                         if (hit) hintArtist(hit);
@@ -539,7 +479,7 @@ export function NowPlayingBar({
                       }}
                       onContextMenu={(e) =>
                         ctxMenu.open(e, () =>
-                          buildArtistMenu(a, {
+                          buildArtistMenu(sdkArtist(a), {
                             navRadio: (seed) =>
                               nav.navigate({ kind: "station", seed }),
                             toast: (msg, kind, icon) => toast.push(msg, kind, icon),
@@ -560,7 +500,7 @@ export function NowPlayingBar({
               style={cell(100)}
             >
               <span className="hidden md:contents">
-                <KeyCaps keys={["mod", "S"]} />
+                <KeyCaps shortcut="likeCurrent" />
               </span>
               <LikeButton trackId={shownTrack.id} size={16} className="p-1" />
             </span>
@@ -575,10 +515,8 @@ export function NowPlayingBar({
         style={cell(120)}
       >
         <div className="relative flex items-center gap-2 md:gap-4">
-          {/* Transport controls: solid (filled) icons, and a springy
-              scale-on-hover — ~200ms with a slight overshoot curve so it
-              lands soft instead of snapping. Press gives a small dip.
-              Transform-only (composited); disabled under reduced motion. */}
+          {/* Transport controls: transform-only spring on hover, disabled
+              under reduced motion. */}
           <button
             onClick={() => onSetShuffle(!shuffleOn)}
             disabled={parked}
@@ -713,20 +651,15 @@ export function NowPlayingBar({
         </>
       )}
 
-      {/* Right cluster. Queue and volume are the SAME nodes in both states —
-          they never fade, they just ride the bar up and down. Same w-56 at
-          md+ in both, so they don't slide sideways either. Below md the live
-          bar hides this cluster (the narrow layout keeps those controls in
-          the sheet above), so continuity there is a wash. */}
+      {/* Right cluster. Queue and volume are the SAME nodes in both states and
+          keep their width, so they never slide sideways. Below md the live
+          bar hides this cluster (those controls live in the sheet). */}
       <div
         className={`items-center gap-2 justify-end lg:w-72 ${
           idle ? "flex md:w-56" : "hidden md:flex w-56"
         }`}
       >
-        {/* The readout belongs with the other secondary chrome, on the row
-            everything else already sits on (aria.fm-b0a4). Under the
-            transport it was an orphan baseline, and the seek bar it annotates
-            now spans the whole footer, so it has no near end to sit beside. */}
+        {/* The readout sits with the other secondary chrome (aria.fm-b0a4). */}
         <span
           className={`hidden lg:block flex-shrink-0 whitespace-nowrap mr-1 font-mono text-[10px] tabular-nums ${
             reading.vouched
@@ -789,9 +722,7 @@ export function NowPlayingBar({
 }
 
 // A count on the queue button, shown only when something is waiting. Quiet by
-// design: it reports, it doesn't summon — the queue is somewhere you go when
-// you're curious, not an alert. Tabular figures so 1 and 11 sit the same
-// width apart from the icon.
+// design: it reports, it doesn't summon.
 function QueueBadge({ count }: { count: number }) {
   if (count <= 0) return null;
   return (

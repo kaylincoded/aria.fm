@@ -106,10 +106,8 @@ export function NavProvider({
     return () => el.removeEventListener("scroll", onScroll);
   }, [current, scrollRoot]);
 
-  // Restore scroll on route change. useLayoutEffect runs after DOM mutation
-  // but before paint, so the user never sees a flash at scrollTop=0. For
-  // detail pages whose data loads async, the restored offset may clamp
-  // until content height stabilises — acceptable for M2.1.
+  // Restore scroll on route change, before paint so there is no flash at
+  // scrollTop=0.
   useLayoutEffect(() => {
     const el = scrollRoot.current;
     if (!el) return;
@@ -175,9 +173,7 @@ export function NavProvider({
     ],
   );
 
-  // Dev-only escape hatch so detail routes can be exercised manually from
-  // DevTools before M2.2+ wires up real entry points (album cards, artist
-  // links, etc). Drop once the surface is reachable from the UI.
+  // Dev-only handle for driving navigation from DevTools.
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     (window as unknown as { __nav: NavValue }).__nav = value;

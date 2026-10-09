@@ -8,49 +8,30 @@ import type { AddressInfo } from "node:net";
 import { installBackend, installSocket } from "./fixtures/backend";
 import { catalogHandlers } from "./fixtures/catalog";
 
-// aria.fm-lzfg (w4-trust-boundary-06) — the violation-collection run.
+// aria.fm-lzfg: CSP violation sweep. "No reports arrived" is not evidence,
+// since an unopened surface reports nothing, so this visits every content
+// surface and records what the browser reported on EACH, clean rows included.
 //
-// The report-only policy has been live since aria.fm-3mqe, and "no reports
-// arrived" is not evidence: a surface nobody opened reports nothing, and the
-// server log cannot distinguish that from a clean surface. So this drives a
-// headless Chromium over every content surface the app can render and records
-// what the browser reported on EACH — including the surfaces that reported
-// nothing, because a transcript of only the failures is indistinguishable
-// from a transcript of a sweep that never ran.
+// It measures the securitypolicyviolation event rather than the /csp-report
+// sink: the event carries the directive and fires even when the harness
+// aborts the request. Runs against a REAL aria-server, since vite preview
+// serves no CSP.
 //
-// The discriminator is the securitypolicyviolation event rather than the
-// /csp-report sink: the event is synchronous with the block, carries the
-// directive, and arrives even when the harness aborts the request (which it
-// does for anything off-localhost). The sink is a server-side convenience;
-// the event is the measurement. Established in csp-redirect.spec.ts.
-//
-// Runs against a REAL aria-server, because the policy exists nowhere else —
-// vite preview serves no CSP at all, so a sweep against :4321 would report a
-// clean run for the wrong reason.
-//
-// One stand-in, named because it changes what a clean row means: /img is
-// fulfilled with a local pixel for the content surfaces. The proxy only
-// fetches *.scdn.co, and a synthetic catalogue cannot host an image on a
-// Spotify CDN, so without this EVERY cover takes the proxy's 302 fallback and
-// every surface reports the same violation — which would say nothing about
-// the surfaces themselves. The fulfilled pixel is the healthy proxy; the
-// fallback is measured separately, once, by the surface that provokes the
-// real server into it.
+// Stand-in: /img is fulfilled with a local pixel for the content surfaces.
+// Synthetic covers are not on *.scdn.co, so otherwise every cover takes the
+// proxy's 302 fallback and every row reports the same violation. The fallback
+// is measured once, separately, against the real server.
 
 const SERVER = process.env.ARIA_PROBE_ORIGIN ?? "http://127.0.0.1:34230";
 
 /** A 1x1 transparent GIF — the bytes a healthy proxy would return. */
 const PIXEL = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
 
-// A real second origin, really listening, really serving bytes. Loopback, so
-// nothing leaves the machine; a different port, so 'self' cannot match it.
-//
-// It exists to answer one question the rest of the sweep cannot: whether the
-// policy is ENFORCED. Report-only carries the same policy and reports the same
-// violations — the only observable difference is whether the image rendered,
-// and that is only meaningful for an image that would otherwise render. The
-// two proxy-fallback targets are deliberately unroutable, so neither of them
-// can serve as this control (the trap csp-redirect.spec.ts names by hand).
+// A real second origin serving bytes, on loopback with a different port so
+// 'self' cannot match it. It proves the policy is ENFORCED: report-only
+// reports the same violations, so the only difference is whether an image
+// that could render did. The fallback targets are unroutable and can't serve
+// as this control.
 let OTHER_ORIGIN = "";
 let otherServer: http.Server;
 let otherHits = 0;
@@ -86,9 +67,8 @@ interface Row {
 
 /**
  * One content surface, and how to get to it from wherever the last one left
- * the app. Each drive() is responsible for arriving; a drive that throws is
- * recorded as unreached rather than aborting the sweep, because a sweep that
- * stops at the first snag produces a transcript that looks clean.
+ * the app. A drive that throws is recorded as unreached rather than aborting
+ * the sweep.
  */
 interface Surface {
   name: string;
@@ -97,17 +77,9 @@ interface Surface {
 }
 
 /**
- * Back to the library root, whatever is open. The queue panel gets an
- * explicit close: Escape does not dismiss it, and left open it covers the
- * transport controls the next surface needs to click.
- */
-/**
- * Presses a global shortcut until the dialog it opens is actually there.
- *
- * The bindings are keydown listeners attached in an effect, so a press issued
- * moments after mount can land before anything is listening. In a sweep that
- * matters more than in a scenario: a surface that never opened reports no
- * violations, which is indistinguishable from a surface that opened clean.
+ * Presses a global shortcut until the dialog it opens is actually there. The
+ * bindings attach in an effect, so an early press can land before anything is
+ * listening, and an unopened surface would read as clean.
  */
 async function openDialogVia(page: Page, key: string) {
   await expect
@@ -121,6 +93,11 @@ async function openDialogVia(page: Page, key: string) {
     .toBeGreaterThan(0);
 }
 
+/**
+ * Back to the library root, whatever is open. The queue panel gets an
+ * explicit close: Escape does not dismiss it, and left open it covers the
+ * transport controls the next surface needs to click.
+ */
 async function home(page: Page) {
   await page.keyboard.press("Escape");
   const closeQueue = page.getByRole("button", { name: "Close queue" });
@@ -135,9 +112,8 @@ const surfaces: Surface[] = [
     drive: async (page) => {
       await home(page);
       await page.getByRole("button", { name: "Songs", exact: true }).first().click();
-      // A row, not the track's name: the name also appears in the now-playing
-      // bar, so matching on it returns 2 and the surface would read as reached
-      // whether or not the list rendered (aria.fm-01xx).
+      // A row, not the track's name, which also appears in the now-playing
+      // bar (aria.fm-01xx).
       await expect(page.getByTestId("track-row").first()).toBeVisible({ timeout: 5_000 });
     },
   },
@@ -246,10 +222,8 @@ const surfaces: Surface[] = [
     },
   },
   {
-    // Was the one violating surface on a healthy system: StationPage loaded
-    // station.image_url raw rather than through /img. Routed through the
-    // proxy in aria.fm-9mnj, so a clean row here is the fix's regression
-    // guard — the sweep reported it violating on the commit before.
+    // StationPage's image goes through /img (aria.fm-9mnj); a clean row here
+    // guards that.
     name: "station detail",
     drive: async (page) => {
       await home(page);
@@ -260,15 +234,10 @@ const surfaces: Surface[] = [
     },
   },
   {
-    // The proxy answers anything it will not or cannot serve with a 302 to
-    // the original URL, and CSP matches img-src against the TARGET of a
-    // redirect (csp-redirect.spec.ts). So this is the path every cover takes
-    // the moment the proxy has a bad day, and the reason img-src names the
-    // Spotify CDNs rather than stopping at 'self' (aria.fm-9mnj).
-    //
-    // A clean row here IS the widening working. The host is deliberately
-    // unroutable so the proxy fails fast without reaching Spotify — DNS is
-    // enough to produce the 302, and the sweep stays offline-safe.
+    // The proxy's 302 fallback is matched against img-src by its TARGET
+    // (csp-redirect.spec.ts), which is why img-src names the Spotify CDNs
+    // (aria.fm-9mnj). A clean row is that working. The host is unroutable so
+    // the sweep stays offline-safe.
     name: "cover fallback to an allowlisted CDN host",
     drive: async (page) => {
       await home(page);
@@ -289,11 +258,8 @@ const surfaces: Surface[] = [
 
 /**
  * Loads one image through the REAL /img, bypassing the pixel stand-in, so the
- * server's own redirect behaviour is what gets measured. Records whether the
- * image actually rendered under `window.__loaded[target]`.
- *
- * Whether it LOADED is the part that distinguishes an enforcing policy from a
- * report-only one. Both report the same violation; only one stops the image.
+ * server's own redirect behavior is what gets measured. Records whether the
+ * image rendered under `window.__loaded[target]`.
  */
 async function loadUnproxied(page: Page, target: string) {
   await page.evaluate((u) => {
@@ -317,10 +283,8 @@ const ALLOWLISTED_FALLBACK = "https://nonexistent.scdn.co/image/cover.jpg";
 const BLOCKED_FALLBACK = "https://example.invalid/cover.jpg";
 
 /**
- * Runs one surface under its own deadline. Without this a single missing
- * selector burns the whole test budget waiting, and the run dies with a
- * timeout instead of a transcript — the sweep's output is the artifact, so
- * it has to survive its own failures.
+ * Runs one surface under its own deadline so a missing selector cannot burn
+ * the whole test budget; the transcript has to survive its own failures.
  */
 async function withDeadline(fn: () => Promise<void>, ms: number): Promise<void> {
   let timer: NodeJS.Timeout;
@@ -336,17 +300,15 @@ async function withDeadline(fn: () => Promise<void>, ms: number): Promise<void> 
 
 test("CSP violation sweep over every content surface", async ({ page }) => {
   test.setTimeout(300_000);
-  // Short, because every wait here is either instant or a miss. The default
-  // 30s turns one bad selector into half the run.
+  // Every wait here is either instant or a miss.
   page.setDefaultTimeout(4_000);
 
   const log = await installBackend(page, catalogHandlers);
   await installSocket(page);
 
   // Registered after installBackend's catch-all: Playwright matches handlers
-  // most-recent-first, so this takes precedence over the fallback chain.
-  // `real=1` opts a request out and lets it reach the server's own /img,
-  // which is how the fallback surface below provokes a genuine 302.
+  // most-recent-first. `real=1` opts out so the fallback surfaces reach the
+  // server's own /img.
   await page.route("**/img*", (route) => {
     if (new URL(route.request().url()).searchParams.get("real") === "1") {
       return route.fallback();
@@ -354,9 +316,7 @@ test("CSP violation sweep over every content surface", async ({ page }) => {
     return route.fulfill({ status: 200, contentType: "image/gif", body: PIXEL });
   });
 
-  // Installed before any document so no violation can fire before the
-  // listener exists — the first paint is where an un-nonced style would
-  // land, and an afterwards-attached listener would miss exactly that.
+  // Installed before any document so first-paint violations are caught.
   await page.addInitScript(() => {
     (window as any).__v = [];
     document.addEventListener("securitypolicyviolation", (e: any) => {
@@ -372,8 +332,7 @@ test("CSP violation sweep over every content surface", async ({ page }) => {
 
   const rows: Row[] = [];
 
-  // The document's own load, before any interaction. A violation here is in
-  // the bundle itself rather than in anything a user did.
+  // The document's own load, before any interaction.
   rows.push({
     surface: "cold document load",
     expected: {},
@@ -402,10 +361,8 @@ test("CSP violation sweep over every content surface", async ({ page }) => {
     seen = now.length;
   }
 
-  // What was actually being served, so a transcript cannot be mistaken for a
-  // description of a different build. Asset names are content-hashed by Vite,
-  // which is why scripts/verify-served-bundle.sh compares them rather than
-  // hashing index.html.
+  // What was actually served, so a transcript identifies its build. Vite
+  // content-hashes asset names.
   const index = await (await page.request.get(SERVER + "/")).text();
   const assets = [...new Set([...index.matchAll(/\/assets\/([A-Za-z0-9._-]+)/g)].map((m) => m[1]))];
   const headers = (await page.request.get(SERVER + "/")).headers();
@@ -450,9 +407,7 @@ test("CSP violation sweep over every content surface", async ({ page }) => {
   fs.writeFileSync(`${stem}.txt`, lines.join("\n") + "\n");
   console.log("\n" + lines.join("\n") + "\n");
 
-  // Every surface must have been reached. An unreached surface is a hole in
-  // the sweep, and a sweep with holes reports "clean" for surfaces it never
-  // opened — the exact failure this item exists to close.
+  // Every surface must have been reached, or it would read as clean.
   const unreached = rows.filter((r) => !r.reached).map((r) => `${r.surface}: ${r.note}`);
   expect(unreached, "surfaces the sweep could not reach").toEqual([]);
 
@@ -465,17 +420,12 @@ test("CSP violation sweep over every content surface", async ({ page }) => {
   );
   expect(undeclared, "undeclared CSP violations").toEqual([]);
 
-  // The policy must be ENFORCING, and must be shown to enforce. A report-only
-  // header carries an identical policy, reports identical violations, and
-  // blocks nothing — so every assertion above passes either way, and the
-  // difference is visible only in whether the blocked image rendered.
+  // The policy must be ENFORCING, and shown to enforce: every assertion above
+  // passes under report-only too.
   expect(enforcing, "the served policy is not enforcing").not.toBe("");
 
-  // The fallback rows cannot answer this on their own: both targets are
-  // unroutable by design, so neither renders whatever the policy says, and
-  // "it did not load" would be true under report-only too. The control below
-  // is a real listener on a real port that really serves bytes — the only
-  // reason it can fail to render is the policy.
+  // The fallback targets never render whatever the policy says, so use the
+  // real control server: the only reason it can fail to render is the policy.
   const control = await page.evaluate(async (origin) => {
     return await new Promise<boolean>((resolve) => {
       const img = document.createElement("img");
@@ -487,11 +437,8 @@ test("CSP violation sweep over every content surface", async ({ page }) => {
     });
   }, OTHER_ORIGIN);
 
-  // ZERO hits is the observation, not a problem: an enforced policy blocks the
-  // image before the request is made, so the control server never hears from
-  // it. Under report-only the browser reports the violation AND fetches
-  // anyway, so this count would be 1 and the image would have rendered. The
-  // two modes are distinguishable here and nowhere else in the sweep.
+  // ZERO hits is expected: an enforced policy blocks before the request is
+  // made, while report-only would fetch anyway.
   const hitsUnderPolicy = otherHits;
   expect(
     control,
@@ -504,9 +451,8 @@ test("CSP violation sweep over every content surface", async ({ page }) => {
       "report-only behaviour (report the violation, load it anyway)",
   ).toBe(0);
 
-  // And the server it could not reach is provably alive, so the zero above is
-  // the policy rather than a dead listener. This request is Playwright's own,
-  // not the page's, so no policy applies to it.
+  // Prove the server is alive so the zero above is the policy. Playwright's
+  // own request is not subject to the page's policy.
   const aliveCheck = await page.request.get(OTHER_ORIGIN + "/alive.gif");
   expect(aliveCheck.ok(), "the control server never served anything at all").toBe(true);
   expect(
@@ -515,9 +461,7 @@ test("CSP violation sweep over every content surface", async ({ page }) => {
       "the hit counter is broken, so the zero above proves nothing",
   ).toBeGreaterThan(hitsUnderPolicy);
 
-  // And the declared ones must actually fire. A policy whose only evidence is
-  // that nothing was ever reported is indistinguishable from no policy at
-  // all, so the one surface expected to violate has to prove it does.
+  // Declared violations must actually fire, or a clean sweep proves nothing.
   for (const r of rows) {
     for (const directive of Object.keys(r.expected)) {
       expect(

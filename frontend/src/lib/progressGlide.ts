@@ -2,19 +2,10 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 // The playback clock behind the seek bar (aria.fm-yvdb).
 //
-// The bar used to advance by adding 250ms to a state value on a 250ms
-// interval: four visible steps a second, plus a fifth and larger one every
-// two seconds when emitLoop's poll (app/app.go:3035) reset it. Shortening the
-// interval only buys smaller steps at four times the re-render rate, and FAST
-// is a standing requirement here — a progress bar is not worth 60 React
-// renders a second.
-//
-// So the position stops being state that ticks. It is an ANCHOR — a position
-// and the instant it was true — read against the monotonic clock whenever a
-// frame needs it. Reading is pure and allocates nothing, so the frame loop
-// writes one custom property on one element and React is left out of it.
-// Component state moves once a second, which is all the timestamp beside the
-// bar can show anyway.
+// The position is an anchor (a position and the instant it was true) read
+// against the monotonic clock whenever a frame needs it, so the frame loop
+// writes one style on one element and React re-renders only once a second,
+// for the timestamp. A progress bar is not worth 60 React renders a second.
 
 /** Where the bar is, and when that was true. */
 export interface Clock {
@@ -32,9 +23,8 @@ export interface Clock {
 
 /**
  * Past this much disagreement with the poll, it is not drift: it is a seek, a
- * track change or a stall, and the bar lands on the polled value at once.
- * Gliding toward something a second away would leave the bar wrong for the
- * whole glide, which is worse than the staircase ever was.
+ * track change or a stall, and the bar lands on the polled value at once
+ * rather than being wrong for the whole glide.
  */
 export const SNAP_MS = 1000;
 
@@ -147,18 +137,12 @@ export function seekClock(
  * `.seek-fill > i` (globals.css). Full width, slid left by whatever is not
  * played yet: -100% is empty, 0% is the end of the track.
  *
- * It is a transform and not a gradient stop, a width, or a scale, because
- * those three all snap to whole pixels — measured, six sub-pixel steps
- * rendering two images. A bar that can only move a pixel at a time ticks about
- * eight times a second at this width, whatever the value behind it is doing.
- * Only a composited translation gets the leading edge filtered, and a filtered
- * edge is what reads as continuous when the thing itself is moving slower than
- * one pixel per frame.
+ * A transform, not a gradient stop, width or scale: those snap to whole
+ * pixels, and only a composited translation gets a filtered leading edge that
+ * reads as continuous at under a pixel per frame.
  *
- * Four decimals: on a wide window one pixel is about 0.04% of the bar, and one
- * frame at 1x on a three-minute track is 0.009%. Round any coarser and the
- * glide quantises back into steps — a smaller staircase, which is the thing
- * this is not supposed to be.
+ * Four decimals: one frame at 1x on a three-minute track is 0.009% of the
+ * bar. Round coarser and the glide quantizes back into steps.
  */
 export function fillTransform(positionMs: number, durationMs: number): string {
   const pct = durationMs > 0 ? clamp((positionMs / durationMs) * 100, 0, 100) : 0;
@@ -171,15 +155,9 @@ export function fillTransform(positionMs: number, durationMs: number): string {
  * translate resolves against that width and P% puts its left edge — and the
  * dot centred on it — P% along.
  *
- * It exists for the same reason `.seek-fill > i` does, one level up. The thumb
- * used to be the native range thumb, positioned from the input's `value`, and
- * that value is quantised twice: `displayMs` moves once a second by design, and
- * `step={1000}` snaps a range input's value to whole seconds regardless. At a
- * wide window and a three-minute track that is a nine-pixel jump once a second,
- * riding a line that is moving continuously beside it (aria.fm-v27k).
- *
- * Four decimals for the same reason fillTransform uses them: round any coarser
- * and the glide quantises back into steps.
+ * Not the native range thumb: the input's value is quantized to whole seconds
+ * (`displayMs` and `step={1000}`), which jumps beside a continuously moving
+ * line (aria.fm-v27k). Four decimals, as in fillTransform.
  */
 export function thumbTransform(positionMs: number, durationMs: number): string {
   const pct = durationMs > 0 ? clamp((positionMs / durationMs) * 100, 0, 100) : 0;
@@ -284,12 +262,11 @@ export function useProgressGlide(o: GlideOpts): Glide {
     }
   }, []);
 
-  // The poll is authoritative (emitLoop, app/app.go:3035). Deps are the two
-  // things it can tell us, deliberately narrow — the same pair the interval
-  // this replaced watched.
+  // The poll (emitLoop in app/app.go) is authoritative. Deps are deliberately
+  // narrow: the two things it can tell us.
   const seenKey = useRef(trackKey);
   useLayoutEffect(() => {
-    // A drag outranks the poll, exactly as it did before.
+    // A drag outranks the poll.
     if (scrubbingRef.current) return;
     const hard = trackKey !== seenKey.current;
     seenKey.current = trackKey;

@@ -6,12 +6,8 @@
 # Usage:
 #   scripts/live-lock.sh -- scripts/lyrics-live-run.sh [outdir]
 #
-# ONE LOCK, BOTH HALVES. The launch and the driving are in the same process
-# tree on purpose. Wrapping them as two live-lock.sh invocations deadlocks:
-# `task dev` holds the flock for as long as the app is up, so a separately
-# wrapped driver can never obtain it and exits 75 against its own app.
-# outage-observe.mjs does not hit this because it attaches to a server someone
-# else is already running.
+# Launch and driver share one lock acquisition: two live-lock.sh invocations
+# would deadlock, since `task dev` holds the flock while the app is up.
 #
 # Exit codes: 0 both halves passed · 1 probe recorded a defect · 2 the app
 # never came up · 10 not signed in (a human action — see the probe).
@@ -43,9 +39,8 @@ for i in $(seq 1 240); do
 done
 [ "$up" = 1 ] || { echo "server never came up"; tail -60 "$OUT/task-dev.log"; exit 2; }
 
-# Let librespot finish connecting before asking it for spclient data.
-# GetLyricsJSON returns ErrSessionNotReady until EventSessionConnected, and
-# that would read as a lyrics failure rather than as a too-early question.
+# GetLyricsJSON returns ErrSessionNotReady until EventSessionConnected, which
+# would read as a lyrics failure.
 sleep 20
 
 node "$HERE/lyrics-live-probe.mjs" "$OUT/lyrics-probe.json" "$OUT"

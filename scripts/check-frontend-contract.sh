@@ -79,8 +79,7 @@ mapfile -t specs < <(
 if [ "${#specs[@]}" -eq 0 ]; then
   note "note  no frontend spec files exist yet (w1-frontend-proof-03/-04 add them)"
 else
-  # .todo joins skip/only/fixme: it registers a name and runs nothing, which
-  # is indistinguishable from coverage in a summary line.
+  # .todo too: it registers a name and runs nothing.
   skipped=$(grep -nE '\b(test|it|describe)\.(skip|only|fixme|todo)\b|\bx(it|describe)\(' "${specs[@]}" 2>/dev/null || true)
   if [ -n "$skipped" ]; then
     bad "committed specs carry skipped or focused tests:"
@@ -91,16 +90,9 @@ else
   fi
 
   # ------------------------------------------------- mobile claims ----
-  # The harness runs desktop Chromium and nothing else. Chromium's mobile
-  # emulation has already produced a false pass on this project — layout that
-  # was broken on real iOS — and there is no WebKit on the machine this is
-  # developed on. A device descriptor is a viewport and a user-agent string.
-  #
-  # The failure mode is quiet and one line long: Playwright makes
-  # `test.use({ ...devices['iPhone 15'] })` trivial, and from then on a green
-  # pipeline claims device coverage nobody can support. Catch it at the
-  # commit rather than in a conversation about what CI "showed"
-  # (aria.fm-s048).
+  # The harness runs desktop Chromium only, and Chromium's mobile emulation
+  # has passed layouts broken on real iOS. One `devices['iPhone 15']` line
+  # would make a green run claim device coverage nobody has (aria.fm-s048).
   mobile=$(grep -nE "devices\[['\"](iPhone|iPad|Pixel|Galaxy|Nexus|Moto|Desktop Safari)" "${specs[@]}" 2>/dev/null || true)
   mobile+=$(grep -nE "isMobile: *true|hasTouch: *true" "${specs[@]}" 2>/dev/null || true)
   if [ -n "$mobile" ]; then
@@ -115,9 +107,8 @@ fi
 
 # ---------------------------------------------------------------- hardcoded
 
-# scripts/mac-test.sh P0-5 used to be a checklist row that reported pass
-# without running anything (aria.fm-c0s3 replaced it with a real run). Keep
-# naming that shape if it ever comes back — in this row or any other.
+# Guards against mac-test.sh rows that report pass without running anything
+# (aria.fm-c0s3).
 todo_rows=$(grep -nE 'record +P[0-9]+-[0-9]+ +TODO' scripts/mac-test.sh 2>/dev/null || true)
 if [ -n "$todo_rows" ]; then
   bad "mac-test.sh has rows that report without executing:"

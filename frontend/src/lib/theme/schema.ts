@@ -1,14 +1,12 @@
 // The theme document: one shape for every provider and every fidelity tier
 // (aria.fm-mr9y).
 //
-// This is the on-disk format for a custom theme (<config>/aria.fm/themes/
-// <slug>.json) and the import/export format, so it carries a version from the
-// first day rather than acquiring one after the first breaking change.
+// The on-disk format for a custom theme (<config>/aria.fm/themes/<slug>.json)
+// and the import/export format, hence the version field.
 //
-// Parsing is total: parseTheme never throws and never half-accepts. It returns
-// every problem it found, each naming the field, because the editor renders
-// them next to the control that caused them (aria.fm-prdz) and "invalid theme"
-// next to twenty inputs is not a message.
+// parseTheme never throws and never half-accepts. It returns every problem,
+// each naming its field, so the editor can show it by the control that caused
+// it (aria.fm-prdz).
 
 import {
   BRAND_TOKENS,
@@ -24,14 +22,11 @@ export type ThemeMode = "dark" | "light";
 /**
  * How much of the palette the document specifies.
  *
- * A — every themeable token, authored by hand. Every built-in ships this way:
- *     it is the highest-fidelity path and the default one, which is how the
- *     app stays beautiful. Catppuccin's own surface ramp is used directly
- *     rather than synthesised from its background.
- * B — anchors only; derive() fills the rest. The custom editor's default.
+ * A — every themeable token, authored by hand, for total control.
+ * B — anchors only; derive() fills the rest. Every built-in ships this way
+ *     (see catalog.ts), and it is the custom editor's default.
  * C — an imported palette (Omarchy, base16, a pasted terminal theme), fully
- *     derived. Same as B to the parser; the tier records where it came from,
- *     which matters when a theme misbehaves.
+ *     derived. Same as B to the parser; the tier records where it came from.
  */
 export type ThemeTier = "A" | "B" | "C";
 
@@ -58,10 +53,8 @@ export interface ThemeDocument {
   /** Tier B and C only. */
   anchors?: ThemeAnchors;
   /**
-   * The palette's own accent, kept but NOT applied. Omarchy's colors.toml
-   * supplies one and so does every base16 palette, and throwing it away at
-   * parse time would mean re-reading the source to turn aria.fm-8tg5.1 on.
-   * Inert until then.
+   * The palette's own accent, kept but NOT applied until aria.fm-8tg5.1, so
+   * turning that on doesn't mean re-reading the source.
    */
   accent?: string;
 }
@@ -76,9 +69,8 @@ export type ParseResult =
   | { ok: true; doc: ThemeDocument }
   | { ok: false; errors: ThemeError[] };
 
-/** #rgb, #rrggbb or #rrggbbaa. Deliberately the only accepted form: an exact
- *  grammar is exactly testable, and every palette aria.fm ingests is already
- *  hex. Authoring in hsl() is a conversion, not a blocker. */
+/** #rgb, #rrggbb or #rrggbbaa, the only accepted form: every palette aria.fm
+ *  ingests is already hex. */
 const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -87,8 +79,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 /**
- * Relative luminance of a hex colour, per WCAG 2.1.
- * Exported because inferMode needs it and so do the editor's contrast hints.
+ * Relative luminance of a hex color, per WCAG 2.1.
  */
 export function luminance(hex: string): number {
   const h = hex.replace("#", "");
@@ -109,10 +100,8 @@ export function luminance(hex: string): number {
 /**
  * A guess at a palette's mode from its background.
  *
- * NOT called during parsing: `mode` is required, so a parsed document always
- * says what it is and two runs of the parser cannot disagree. This is for the
- * import path (aria.fm-1hdg), where someone pastes a palette that never
- * declared one — it fills the field, and the user can correct it.
+ * NOT called during parsing, where `mode` is required. For the import path
+ * (aria.fm-1hdg), where a pasted palette never declared one.
  */
 export function inferMode(background: string): ThemeMode {
   return luminance(background) > 0.18 ? "light" : "dark";

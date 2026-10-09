@@ -1,19 +1,12 @@
 // Putting a palette on the page (aria.fm-86ex).
 //
-// The swap itself is three lines. The care is in how it is animated and how
-// it is undone.
+// Animated with a View Transition, not by interpolating the custom
+// properties: interpolated color vars repaint every element reading them
+// (thousands of library rows) for the whole transition, while a View
+// Transition crossfades two bitmaps on the compositor.
 //
-// Not animated by interpolating the custom properties. @property-registered
-// colour vars do interpolate, but every element reading one repaints for the
-// whole transition, and on the library that is a few thousand rows. A View
-// Transition snapshots the page once, swaps, and crossfades two bitmaps on
-// the compositor — one composited fade regardless of how much is on screen.
-//
-// Testable without a DOM on purpose: vitest runs in the "node" environment
-// here, because jsdom pulls in undici and crashes on the Node that CI's
-// golang:1.26-trixie image ships (see vitest.config.ts). So the work happens
-// against a StyleTarget, which CSSStyleDeclaration satisfies, and the
-// document wiring is the one thin function that cannot be unit tested.
+// Works against a StyleTarget rather than the DOM because vitest runs in the
+// "node" environment (jsdom crashes on CI's Node; see vitest.config.ts).
 
 import type { ThemeToken } from "./tokens";
 import { THEME_TOKENS } from "./tokens";
@@ -29,16 +22,14 @@ export type ThemeTokens = Readonly<Record<ThemeToken, string>>;
 /**
  * Write a palette onto a style target.
  *
- * Every token is written, every time — including any that happen to match
- * what is already there. Writing the whole set is what makes switching
- * idempotent and makes `clearTokens` the only way to get back to the
- * stylesheet's own values.
+ * Every token is written every time, so switching is idempotent and
+ * `clearTokens` is the only way back to the stylesheet's own values.
  */
 export function applyTokens(target: StyleTarget, tokens: ThemeTokens): void {
   for (const token of THEME_TOKENS) {
     const value = tokens[token];
-    // A theme missing a token would otherwise leave the PREVIOUS theme's
-    // value in place, which reads as one colour that refuses to change.
+    // A missing token would otherwise leave the previous theme's value in
+    // place.
     if (value === undefined) {
       throw new Error(`applyTokens: no value for --color-${token}`);
     }
@@ -49,10 +40,8 @@ export function applyTokens(target: StyleTarget, tokens: ThemeTokens): void {
 /**
  * Remove every override, so globals.css's own values apply again.
  *
- * This is how "aria.fm" is selected: not by applying aria.fm's palette as a
- * theme, but by taking the overrides off. The native palette is the
- * stylesheet's, and routing it through the engine would let the app's own
- * identity drift with the engine (docs/theming.md).
+ * This is how "aria.fm" is selected: the native palette is the
+ * stylesheet's, not a theme routed through the engine (docs/theming.md).
  */
 export function clearTokens(target: StyleTarget): void {
   for (const token of THEME_TOKENS) {
@@ -130,8 +119,7 @@ export async function applyTheme(
  * The real page as a TransitionHost.
  *
  * A cast because startViewTransition is newer than the DOM lib this project
- * compiles against; the optional member on TransitionHost is what makes the
- * feature detection honest rather than decorative.
+ * compiles against; TransitionHost marks it optional for feature detection.
  */
 export function pageHost(): TransitionHost {
   return document as unknown as TransitionHost;

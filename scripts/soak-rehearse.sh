@@ -5,37 +5,24 @@
 #
 #   scripts/soak-rehearse.sh <outdir> [--mode green|red] [--minutes 5]
 #
-# WHY. The deliverable is sixty minutes of a shared instance that three agents
-# queue on. Discovering at minute fifty-five that a path in soak-run.sh had
-# never executed costs that hour twice — once to spend it and once to spend it
-# again. So every path runs here first, against something that costs nothing.
+# Every path in soak-run.sh runs here first, so an hour of the shared instance
+# is not spent discovering one never executed.
 #
-# AND, MORE IMPORTANTLY: this is where the assertions are shown FAILING
-# against the real harness rather than against a fixture.
-# scripts/soak-analyze.test.mjs red-proves each check on synthetic data, which
-# proves the arithmetic; it does not prove that the arithmetic is wired to the
-# files the run actually writes. `--mode red` stops the tone in the middle of
-# the body while the stub keeps reporting is_playing — aria.fm-2ve's exact
-# shape, swallowed event and all — and the run has to notice it live, screenshot
-# it, and come out of soak-verify.mjs as a FAIL. A soak harness that has never
-# produced a FAIL is a harness whose clean result means nothing.
+# `--mode red` proves the assertions FAIL against the real harness, not just
+# on synthetic data (scripts/soak-analyze.test.mjs): the tone stops while the
+# stub keeps reporting is_playing (aria.fm-2ve's shape), and the run must catch
+# it live, screenshot it, and fail soak-verify.mjs.
 #
-# WHAT IS FAKE HERE AND WHAT IS NOT. The app is fake. The route, the
-# recorders, the analyser, the driver, the screenshotting, the phase handling
-# and the verdict are the real ones — the same files, invoked the same way.
-# The stub plays the role the 440 Hz tone plays in
-# scripts/audio-probe-selftest.sh: a known signal, so that a wrong answer is
-# recognisable as wrong.
+# Only the app is fake; route, recorders, analyzer, driver and verdict are the
+# real files invoked the same way.
 set -euo pipefail
 
 OUT="${1:?usage: soak-rehearse.sh <outdir> [--mode green|red] [--minutes N]}"
 shift
 MODE="green"
 MINUTES="5"
-# When the injected fault starts, in seconds from this script's launch, and
-# how long it lasts. The body does not begin until roughly 50s in (the audio
-# self-test, the app handshake, the opening negative control), so a fault
-# before that lands in the warm-up and proves nothing.
+# Fault start (seconds from launch) and duration. The body begins roughly 50s
+# in; a fault before that lands in the warm-up and proves nothing.
 FAULT_AT="180"
 FAULT_FOR="50"
 while [ $# -gt 0 ]; do
@@ -67,23 +54,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The tone plays into a null sink of its own, never the default one: a
-# rehearsal must not put a 440 Hz sine through the user's speakers for five
-# minutes. soak-run.sh then moves that stream onto ITS probe sink, which is
-# the same move it will make on aria-server.
+# The tone plays into its own null sink, never the user's speakers.
+# soak-run.sh then moves it onto ITS probe sink, as it would aria-server.
 FAKE_MOD="$(pactl load-module module-null-sink sink_name=$FAKE_SINK sink_properties=device.description=$FAKE_SINK)"
 say "fake output sink loaded (module $FAKE_MOD)"
 
-# A sine forever, rather than a long file: an hour of s16le on disk to
-# rehearse against would be its own disk problem.
 ffmpeg -v error -f lavfi -i "sine=frequency=440:sample_rate=48000" -ac 2 -f s16le - 2>/dev/null \
   | paplay --raw --format=s16le --rate=48000 --channels=2 --device="$FAKE_SINK" &
 sleep 2
-# Two different names for one process, and they are not interchangeable: the
-# executable is `paplay`, which is what pgrep matches, but it reports itself
-# to PulseAudio as `pacat`, which is what lands in application.process.binary
-# and therefore what soak-run.sh matches on. Getting this backwards fails
-# with "tone generator did not start" while the tone is audibly running.
+# pgrep matches the executable `paplay`, but it reports itself to PulseAudio
+# as `pacat`, which is what soak-run.sh matches on.
 TONEPID="$(pgrep -n -x paplay || true)"
 FFPID="$(pgrep -n -f 'sine=frequency=440:sample_rate=48000' || true)"
 [ -n "$TONEPID" ] || { say "FATAL: tone generator did not start"; exit 1; }
@@ -96,10 +76,8 @@ curl -sf -o /dev/null "http://127.0.0.1:$PORT/" || { say "FATAL: stub did not co
 say "stub up on 127.0.0.1:$PORT (pid $STUBPID)"
 
 if [ "$MODE" = "red" ]; then
-  # THE INJECTED FAULT. The tone stops; the stub is not told and keeps
-  # reporting is_playing with an advancing progress_ms. That is aria.fm-2ve as
-  # described: audio gone, backend and UI both still claiming playback, and no
-  # player:stopped anywhere. The harness has to find it from channel 3 alone.
+  # THE INJECTED FAULT (aria.fm-2ve): the tone stops, the stub keeps reporting
+  # is_playing, and no player:stopped is sent. Only channel 3 can see it.
   (
     sleep "$FAULT_AT"
     kill -STOP "$TONEPID" 2>/dev/null && echo "[rehearse] FAULT INJECTED at $(date -Is): tone stopped, stub still says is_playing"
@@ -120,19 +98,15 @@ say "soak-run exit $RC"
 
 say "verifying"
 set +e
-# The body is MINUTES long, so asserted playback is MINUTES minus the seconds
-# at each edge that no fresh frame vouches for. Requiring the full nominal
-# figure would make C1 fail for arithmetic reasons in every rehearsal and
-# teach nobody anything.
+# The edges of the body have no fresh frame vouching for them, so requiring
+# the full MINUTES would fail C1 on arithmetic alone.
 REQ="$(awk "BEGIN{printf \"%.2f\", $MINUTES*0.85}")"
 SOAK_REQUIRED_MINUTES="$REQ" node "$ROOT/scripts/soak-verify.mjs" "$OUT" | tee "$OUT/verify.txt"
 VRC=${PIPESTATUS[0]}
 set -e
 say "soak-verify exit $VRC (0 = pass/inconclusive, 1 = FAIL)"
 
-# The rehearsal's own assertion. Green must not fail and red must not pass;
-# either way round is a harness that cannot tell the two apart, which is the
-# only thing this script exists to rule out.
+# Green must not fail and red must not pass.
 if [ "$MODE" = "green" ]; then
   [ "$VRC" -eq 0 ] || { say "REHEARSAL FAILED: a clean run came out as FAIL"; exit 1; }
   grep -q "VERDICT: PASS" "$OUT/verify.txt" || { say "REHEARSAL FAILED: a clean run did not come out PASS"; exit 1; }

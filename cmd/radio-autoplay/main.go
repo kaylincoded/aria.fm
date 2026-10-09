@@ -1,9 +1,7 @@
 // Command radio-autoplay verifies lrs_get_autoplay_context end to end
-// (bead aria.fm-ocrt): it resolves a seed's radio station through the new
-// FFI, parses the track URIs out of the Context JSON, plays them on our
-// librespot device via the Web API URIs[] path, and reads back what's
-// streaming — the flow that failed with 403 when the raw station playlist
-// URI was handed to me/player/play as a context.
+// (aria.fm-ocrt): it resolves a seed's radio station through the FFI and
+// plays its track URIs on our device via the Web API URIs[] path. Passing
+// the station playlist URI to me/player/play as a context returns 403.
 //
 // NOTE: briefly HIJACKS active playback for the signed-in account.
 //
@@ -19,15 +17,17 @@ import (
 	"strings"
 	"time"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/librespot"
+	"aria.fm/internal/secretstore"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
+	"aria.fm/provider/spotify"
+	"aria.fm/provider/spotify/auth"
 )
 
 const deviceName = "Aria-radio-autoplay"
 
-// context is the Spotify Context protobuf serialized to JSON.
+// autoplayContext is the Spotify Context protobuf serialized to JSON.
 type autoplayContext struct {
 	URI   string `json:"uri"`
 	Pages []struct {
@@ -50,6 +50,7 @@ func main() {
 		ClientID:    auth.DefaultClientID,
 		RedirectURI: auth.DefaultRedirectURI,
 		Scopes:      auth.DefaultScopes,
+		Secrets:     secretstore.ForProvider(spotify.ID, spotify.LegacySecrets()),
 	})
 	if err != nil {
 		log.Fatalf("auth.New: %v", err)
@@ -91,7 +92,7 @@ func main() {
 	time.Sleep(2 * time.Second)
 	defer func() { _ = s.Stop() }()
 
-	// 1. resolve the station through the new FFI.
+	// 1. resolve the station through the FFI.
 	raw, err := s.GetAutoplayContext(seed)
 	if err != nil {
 		log.Fatalf("GetAutoplayContext(%s): %v", seed, err)

@@ -2,10 +2,8 @@
 # check-coverage.sh — a ratchet, not a report.
 #
 # Fails when a floored package drops below its floor, stops reporting coverage
-# at all (renamed, or its tests stopped compiling), or has its tests deleted.
-# Nothing in CI measured coverage before this (aria.fm-x0my); the audit found
-# coverage inverted toward the packages that were pleasant to test, and a
-# number nobody gates on is a number that drifts.
+# at all (renamed, or its tests stopped compiling), or has its tests deleted
+# (aria.fm-x0my).
 #
 # Usage:
 #   scripts/check-coverage.sh                 # gate against the floors
@@ -17,20 +15,9 @@ cd "$(dirname "$0")/.."
 
 FLOORS="scripts/coverage-floors.txt"
 PROFILE="${COVERAGE_PROFILE:-$(mktemp -t aria-cover.XXXXXX)}"
-# Statement counting can differ by a hair across Go minor versions; this is
-# slack for that, not for a real regression.
-#
-# "A hair" understates it, and the floors in this repo were seeded in the CI
-# CONTAINER for that reason. Measured 2026-09-13, desktop go1.27.1 against the
-# container's go1.26.8, same commit:
-#
-#   app       27.4 vs 26.7      imgproxy  88.7 vs 87.0
-#   auth      59.8 vs 59.2      mpris     14.9 vs 13.6
-#   audio/eq  94.6 vs 94.0      settings  78.5 vs 77.8
-#
-# Every one of those is larger than EPSILON, and every one is HIGHER locally —
-# so floors reseeded on a developer machine are floors CI cannot meet, and the
-# push fails on six packages at once. See the --reseed warning below.
+# Slack for rounding only. Newer Go measures up to ~1.7 points higher than the
+# CI container's, far more than this, so floors are seeded in the container.
+# See the --reseed warning below.
 EPSILON=0.05
 
 mode="gate"
@@ -87,9 +74,7 @@ while read -r pkg floor; do
   [ -n "$pkg" ] || continue
   checked=$((checked + 1))
 
-  # A floored package that reports nothing has been renamed, or its tests
-  # stopped compiling. Either way the floor is no longer being enforced, and
-  # silently passing is how a ratchet becomes decoration.
+  # Reporting nothing means the floor is no longer enforced.
   if [ -z "${measured[$pkg]:-}" ]; then
     echo "FAIL  $pkg is floored at ${floor}% but reported no coverage at all"
     echo "      (package renamed, removed, or its tests no longer compile)"

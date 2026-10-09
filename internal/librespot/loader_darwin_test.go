@@ -3,6 +3,7 @@
 package librespot
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -15,8 +16,7 @@ import (
 )
 
 // plantDevTree creates <root>/librespot-ffi/target/release/<libname> and
-// returns its path — the sibling-checkout shape whose silent pickup
-// SIGILL'd a release build on a CPU the dev artifact wasn't built for
+// returns its path: the sibling-checkout shape Locate must never pick up
 // (aria.fm-aib).
 func plantDevTree(t *testing.T, root string) string {
 	t.Helper()
@@ -90,8 +90,7 @@ func TestLocateEnvOverride(t *testing.T) {
 // Requires the staged artifact at internal/librespot/embedded/
 // librespot_ffi.dylib — until the registry publishes darwin artifacts
 // (aria.fm-tkl), stage a local build via
-// LIBRESPOT_FFI_LIB=<dylib> scripts/fetch-librespot-ffi.sh darwin
-// (scripts/vm-mac-test.sh does this before running the tests).
+// LIBRESPOT_FFI_LIB=<dylib> scripts/fetch-librespot-ffi.sh darwin.
 func TestExtractEmbedded(t *testing.T) {
 	if len(embeddedLib) == 0 {
 		t.Skip("embedded cdylib not staged; run LIBRESPOT_FFI_LIB=<dylib> scripts/fetch-librespot-ffi.sh darwin first")
@@ -128,21 +127,17 @@ func TestExtractEmbedded(t *testing.T) {
 	}
 }
 
-// TestExtractEmbeddedNoQuarantineXattr pins the property that makes
-// embed+extract the safe delivery on darwin (aria.fm-tkl D1): the path
-// extractEmbedded hands to dlopen never carries com.apple.quarantine, so
-// Gatekeeper library validation is never in play. A plain go test process
-// cannot itself produce the xattr, so the meaty half simulates it with an
-// explicit Setxattr (the D9 `xattr -w` simulation): a cached copy that
-// picked up quarantine out-of-band must come back clean, not be trusted.
+// TestExtractEmbeddedNoQuarantineXattr: the path extractEmbedded hands to
+// dlopen never carries com.apple.quarantine (aria.fm-tkl D1). A test process
+// cannot produce the xattr itself, so a cached copy is flagged with Setxattr
+// and must come back clean.
 func TestExtractEmbeddedNoQuarantineXattr(t *testing.T) {
 	if len(embeddedLib) == 0 {
 		t.Skip("embedded cdylib not staged; run LIBRESPOT_FFI_LIB=<dylib> scripts/fetch-librespot-ffi.sh darwin first")
 	}
 
-	// Isolated for the same reason, and for one more: this test plants a
-	// quarantine xattr on the cached copy. Against the real cache that
-	// leaves a flagged .so behind for the next run of the app.
+	// Isolated for the same reason, and because this test plants a quarantine
+	// xattr that would otherwise be left on the real cache's .dylib.
 	t.Setenv("HOME", t.TempDir())
 
 	assertClean := func(path string) {
@@ -191,10 +186,9 @@ func machoHeader(cpuType uint32) []byte {
 	return b
 }
 
-// TestMachoArch pins the header parser itself, in both directions. Without
-// this the arch assertion below could be green because machoArch answers ""
-// for everything — the vacuous-gate failure mode that cost the ISA check its
-// teeth on ARM once already (see the fetch script's check_isa notes).
+// TestMachoArch pins the header parser in both directions, so the arch
+// assertion below can't pass vacuously because machoArch answers "" for
+// everything.
 func TestMachoArch(t *testing.T) {
 	cases := []struct {
 		name string
@@ -231,7 +225,7 @@ func TestAssertEmbeddedArchRejectsForeignArch(t *testing.T) {
 		t.Fatal("assertEmbeddedArch accepted a cdylib built for the other darwin arch")
 	}
 	// The message has to carry the fix; a bare mismatch is what dlopen
-	// already says, and it is what sent this bug to a bead.
+	// already says.
 	if !strings.Contains(err.Error(), "fetch-librespot-ffi.sh darwin") {
 		t.Errorf("error does not name the restage command: %v", err)
 	}
@@ -246,13 +240,9 @@ func TestAssertEmbeddedArchRejectsForeignArch(t *testing.T) {
 	}
 }
 
-// TestEmbeddedCdylibMatchesGOARCH is the one that goes red on a checkout a mac
-// universal build walked away from: it stages arm64 then x86_64 into the one
-// shared embed path, so an Apple-silicon tree is left holding x86_64 while the
-// stamp agrees with it and `go test` never restages (aria.fm-erpd).
-//
-// Separate from TestExtractEmbedded, which also fails there but only at
-// dlopen, naming neither the staging step nor the command that fixes it.
+// TestEmbeddedCdylibMatchesGOARCH goes red on a checkout a mac universal build
+// left holding the x86_64 dylib (aria.fm-erpd), with a diagnosis rather than
+// TestExtractEmbedded's bare dlopen failure.
 func TestEmbeddedCdylibMatchesGOARCH(t *testing.T) {
 	if len(embeddedLib) == 0 {
 		t.Skip("embedded cdylib not staged; run scripts/fetch-librespot-ffi.sh darwin first")
@@ -263,5 +253,60 @@ func TestEmbeddedCdylibMatchesGOARCH(t *testing.T) {
 	}
 	if got != runtime.GOARCH {
 		t.Fatalf("embedded cdylib is %s but this binary is %s — restage with `scripts/fetch-librespot-ffi.sh darwin %s` (a mac universal build leaves the other arch staged)", got, runtime.GOARCH, darwinArchFlag(runtime.GOARCH))
+	}
+}
+
+// TestExtractEmbeddedReplacesChangedCopy: a cached copy whose bytes no longer
+// match the embedded cdylib must be replaced, never handed to dlopen. The
+// content hash in the filename says what the file was written as, not what
+// it holds now (aria.fm-32re). The linux twin covers the other loader.
+func TestExtractEmbeddedReplacesChangedCopy(t *testing.T) {
+	if len(embeddedLib) == 0 {
+		t.Skip("embedded cdylib not staged; run via `task test`")
+	}
+	t.Setenv("HOME", t.TempDir())
+
+	path, err := extractEmbedded()
+	if err != nil {
+		t.Fatalf("extractEmbedded: %v", err)
+	}
+
+	tamper := map[string]func(t *testing.T){
+		"one byte changed in place": func(t *testing.T) {
+			f, err := os.OpenFile(path, os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.WriteAt([]byte{embeddedLib[4096] ^ 0xff}, 4096); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"truncated": func(t *testing.T) {
+			if err := os.Truncate(path, int64(len(embeddedLib)/2)); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	for name, change := range tamper {
+		t.Run(name, func(t *testing.T) {
+			change(t)
+			got, err := extractEmbedded()
+			if err != nil {
+				t.Fatalf("extractEmbedded after the copy changed: %v", err)
+			}
+			if got != path {
+				t.Fatalf("path changed: %s != %s", got, path)
+			}
+			onDisk, err := os.ReadFile(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(onDisk, embeddedLib) {
+				t.Fatalf("the changed copy at %s was reused, not replaced", got)
+			}
+		})
 	}
 }

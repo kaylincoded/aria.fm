@@ -71,9 +71,7 @@ cmd_setup() {
     echo "ok    created $KEYCHAIN_NAME"
   fi
 
-  # No auto-lock on a timer and none on sleep. A keychain that relocks midway
-  # through a release turns one failure into an intermittent one, which is
-  # worse to diagnose than a hard refusal.
+  # No auto-lock on a timer or sleep: a relock mid-release fails intermittently.
   security set-keychain-settings "$KEYCHAIN"
   security unlock-keychain -p "$pass" "$KEYCHAIN" || die "unlock failed"
 
@@ -86,8 +84,7 @@ cmd_setup() {
   [ -f "$SRC/DeveloperIDG2CA.cer" ] &&
     security import "$SRC/DeveloperIDG2CA.cer" -k "$KEYCHAIN" >/dev/null 2>&1
 
-  # THE LINE THAT ACTUALLY MATTERS. Without it the key is present, the
-  # keychain is unlocked, and codesign still answers errSecInternalComponent.
+  # The step that stops the prompt (see header).
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
     -k "$pass" "$KEYCHAIN" >/dev/null 2>&1 ||
     die "set-key-partition-list failed — codesign will still be refused"
@@ -119,11 +116,8 @@ cmd_sign() {
   cmd_verify "$target"
 }
 
-# A BARE `codesign --verify` IS NOT A SIGNING CHECK (aria.fm-9fwz). It passes
-# on clang's ad-hoc linker signature: measured exit 0, "valid on disk",
-# "satisfies its Designated Requirement", on a binary whose signing had just
-# failed. The requirement below names the leaf, so an ad-hoc or
-# differently-signed artifact is refused.
+# A bare `codesign --verify` passes clang's ad-hoc signature (aria.fm-9fwz);
+# naming the leaf refuses ad-hoc and differently-signed artifacts.
 cmd_verify() {
   local target="${1:?usage: verify <path>}"
   local req="=anchor apple generic and certificate leaf[subject.CN] = \"$IDENTITY\""

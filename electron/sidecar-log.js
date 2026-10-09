@@ -2,16 +2,10 @@
 
 // Sidecar output capture (aria.fm-zj0k).
 //
-// The Go sidecar used to be spawned with stdio 'inherit'. When aria-shell is
-// launched from a desktop entry (systemd --user / uwsm), fds 1 and 2 point at
-// /dev/null — so the sidecar's Go panic, its aria.fm-2ve stop diagnostics and
-// the librespot cdylib's env_logger output all went nowhere. Two sidecar deaths
-// (2026-08-18, 2026-08-19) were therefore unroot-causable: no coredump (a Go
-// panic doesn't dump core), no journal, no file.
-//
-// This module owns a rotated log file the shell tees the sidecar's piped
-// stdout/stderr into, plus a ring buffer of the most recent lines so an
-// unexpected exit can be reported with the output that preceded it.
+// Launched from a desktop entry (systemd --user / uwsm), the shell's fds 1 and
+// 2 point at /dev/null, and a Go panic doesn't dump core. So the shell tees the
+// sidecar's piped stdout/stderr into a rotated log file, plus a ring buffer of
+// recent lines so an unexpected exit can be reported with its last output.
 //
 // Rotation mirrors cmd/aria-server/logging_windows.go: one .1 generation,
 // rotated at open only, so on-disk logs cap at roughly 2x maxBytes.

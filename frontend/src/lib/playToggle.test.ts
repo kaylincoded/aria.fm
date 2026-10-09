@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createPlayToggle } from "./playToggle";
 
-// A send() whose promises resolve only when the test says so, which is the
-// whole point: the bug only exists in the window while a call is out.
+// A send() whose promises resolve only when the test says so: the races only
+// exist while a call is out.
 function deferredSend() {
   const sent: boolean[] = [];
   const settle: Array<{ resolve: () => void; reject: (e: unknown) => void }> = [];
@@ -30,7 +30,7 @@ describe("createPlayToggle", () => {
     expect(t.inFlight).toBe(false);
   });
 
-  // aria.fm-e5ok: the three-resumes-in-four-seconds shape from the capture.
+  // aria.fm-e5ok: rapid clicks while a call is out.
   it("does not stack calls while one is in flight", async () => {
     const { sent, settle, send } = deferredSend();
     const t = createPlayToggle(send);
@@ -87,8 +87,7 @@ describe("createPlayToggle", () => {
   });
 
   it("drops the queued intent when the in-flight call fails", async () => {
-    // A 404 "Device not found" means the follow-up would fail the same
-    // way; the capture had two of them blocking 3.2s each.
+    // A 404 "Device not found" means the follow-up would fail the same way.
     const { sent, settle, send } = deferredSend();
     const t = createPlayToggle(send);
 

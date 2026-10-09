@@ -2,24 +2,20 @@
 # Publish aria-fm to COPR (https://copr.fedorainfracloud.org/coprs/cmdly/aria-fm).
 # Idempotent end-to-end flow for a release:
 #
-#   1.  Bumps packaging/rpm/aria-fm.spec and the Flatpak metainfo to <version>,
-#       commits them on a branch, opens an MR into main, and merges it. COPR
-#       builds the SRPM from the repo (SCM source -> rpkg), and rpkg fetches the
-#       Source0/Source1 tarballs via spectool using %{version} — so the spec
-#       MUST point at a release whose tarballs are already published, and that
-#       bump MUST be on main before the build is triggered. The step is skipped
-#       (no MR) when the spec is already at <version>.
-#   2.  Ensures the cmdly/aria-fm COPR project exists with the Fedora chroots.
-#   3.  Ensures the aria-fm package is configured as an SCM source pointing at
-#       the repo's packaging/rpm/aria-fm.spec.
-#   4.  Triggers a build of the default branch and waits for it to finish.
+#   1.  Checks the release tarballs are published and their signatures verify.
+#   2.  Bumps packaging/rpm/aria-fm.spec and the Flatpak metainfo to <version>
+#       via an MR into main (skipped when main is already there). COPR's SCM
+#       build has rpkg fetch Source0/Source1 using %{version}, so the bump must
+#       be on main before the build is triggered.
+#   3.  Ensures the cmdly/aria-fm COPR project exists with the Fedora chroots.
+#   4.  Ensures the aria-fm package is an SCM source for that spec.
+#   5.  Builds the default branch and waits for it to finish.
 #
 # Needs:
 #   - `copr-cli` authenticated (credentials in ~/.config/copr)
 #   - `glab` authenticated as the repo owner (cmdly) in ~/.config/glab-cli.
-#     This script deliberately strips GITLAB_TOKEN before calling glab: an
-#     exported token for a different account silently overrides the config
-#     token and MR creation 403s with "you are not a member of the project".
+#     GITLAB_TOKEN is stripped before calling glab: a token for another
+#     account silently overrides the config token and MR creation 403s.
 #   - the repo to be pushable over SSH (origin uses git@gitlab.com)
 #
 # The GitLab webhook (tag push -> rebuild) is a one-time manual step after the
@@ -37,20 +33,17 @@ GLAB_REPO="cmdly/aria.fm"
 SPEC=packaging/rpm/aria-fm.spec
 META=packaging/flatpak/fm.aria.Client.metainfo.xml
 BASE="https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/v${PKGVER}"
-# Order matters: fedora-rawhide first is fine, but keep the arch pairings so a
-# single SRPM (both arch tarballs) is built in every chroot.
+# Keep the arch pairings: the single SRPM carries both arch tarballs and is
+# built in every chroot.
 CHROOTS=(
   fedora-43-x86_64   fedora-43-aarch64
   fedora-44-x86_64   fedora-44-aarch64
   fedora-rawhide-x86_64 fedora-rawhide-aarch64
 )
 
-# glab() -> use the configured cmdly token, never GITLAB_TOKEN (see header).
-# `env` execs a real binary, so it cannot run the `command` builtin — the old
-# form died with "env: 'command': No such file or directory" (exit 127, empty
-# stdout), which the callers' 2>/dev/null turned into a bare JSON parse error.
-# Resolve the binary path once instead; that also keeps the wrapper from
-# recursing into itself.
+# glab() uses the configured cmdly token, never GITLAB_TOKEN (see header).
+# The binary path is resolved up front because `env` cannot run the `command`
+# builtin, and it keeps the wrapper from recursing into itself.
 GLAB_BIN="$(command -v glab)" || { echo "glab not found in PATH" >&2; exit 1; }
 glab() { env -u GITLAB_TOKEN "$GLAB_BIN" --repo "$GLAB_REPO" "$@"; }
 
@@ -66,23 +59,11 @@ for a in x86_64 aarch64; do
   }
 done
 
-# -- step 1b: NOTHING IS ANNOUNCED UNTIL EVERY PUBLISHED ASSET VERIFIES.
-#
-# A COPR build is an announcement: once it lands, people install
-# from it. The check above only asks whether the artifacts are THERE, which is
-# a different question from whether they are signed — v0.7.2 shipped with four
-# unsigned artifacts and nothing downstream noticed.
-#
-# The full sweep, not --list: --list only asks whether a .minisig was
-# published, so a signature that does not verify against the key compiled into
-# the updater still reads as "signed". The sweep also re-derives the asset list
-# from the registry rather than sharing one with sign-release.sh, which is the
-# whole reason it can catch what signing skipped (aria.fm-wljb).
-#
-# Yes, this re-downloads artifacts sign-release.sh already swept. That is the
-# point: the gate is worth having precisely because it does not take the
-# earlier run's word for it, and releases are rare enough that the bandwidth is
-# not the expensive part.
+# -- step 1b: a COPR build is an announcement, so every published asset must
+# verify first (aria.fm-wljb). The full sweep, not --list: --list only checks
+# that a .minisig exists, not that it verifies against the updater's key. It
+# re-derives the asset list from the registry, independent of sign-release.sh,
+# so it catches what signing skipped.
 echo "==> verifying every published v${PKGVER} asset before publishing"
 if ! scripts/verify-release-signatures.sh "v${PKGVER}"; then
   echo >&2
@@ -94,9 +75,8 @@ if ! scripts/verify-release-signatures.sh "v${PKGVER}"; then
 fi
 
 # -- step 2: bump spec + metainfo on main via MR, if not already there.
-# Check origin/main, not the working tree: the bump is applied to origin/main in
-# a scratch worktree, so a local checkout on some other branch would say "needs
-# bumping" forever (or, worse, skip a bump main actually needs).
+# Check origin/main, not the working tree: the bump is applied to origin/main
+# in a scratch worktree, whatever branch is checked out locally.
 needs_bump=0
 git fetch -q origin main
 git show "origin/main:${SPEC}" | grep -q "^Version:[[:space:]]*${PKGVER}\$" || needs_bump=1
@@ -109,10 +89,8 @@ if [ "$needs_bump" -eq 1 ]; then
 
   echo "==> bumping ${SPEC} + ${META} to ${PKGVER}"
   git fetch -q origin main
-  # -B, not --detach: the push below sends "$branch", so the worktree has to be
-  # ON that branch. With a detached HEAD the commit lands on no ref and the push
-  # fails with "src refspec ... does not match any". -B (not -b) so a re-run
-  # after a failed attempt resets the existing branch instead of erroring.
+  # -B: the push needs the worktree on "$branch" (not detached), and -B rather
+  # than -b lets a re-run reset a branch left by a failed attempt.
   branch="chore/packaging-rpm-${PKGVER}"
   git worktree add --quiet -B "$branch" "$scratch" origin/main
 
@@ -150,15 +128,8 @@ using %{version}. The tag ships the previous version's spec, so the build must \
 target main after this lands. No source changes." | tail -1)"
     mr_iid="$(printf '%s\n' "$url" | grep -o '[0-9]\+$')"
   fi
-  # MERGE WHEN THE PIPELINE SUCCEEDS, not now. The project sets
-  # only_allow_merge_if_pipeline_succeeds, so an immediate merge is refused
-  # with a bare "405 Method Not Allowed" while CI is still running — which
-  # reads like a permissions failure and aborts the release step even though
-  # nothing is wrong. --when-pipeline-succeeds asks GitLab to do it once the
-  # pipeline is green, which is what was wanted in the first place.
-  #
-  # --yes because this runs unattended; without it glab prompts and the script
-  # hangs where it used to fail.
+  # The project sets only_allow_merge_if_pipeline_succeeds, so an immediate
+  # merge 405s while CI runs. --yes because glab would otherwise prompt.
   echo "==> merging MR !${mr_iid} (when the pipeline succeeds)"
   if ! glab mr merge "$mr_iid" --when-pipeline-succeeds --yes >/dev/null 2>&1; then
     # Older glab, or a pipeline that already finished: fall back to merging
@@ -170,14 +141,9 @@ target main after this lands. No source changes." | tail -1)"
     }
   fi
 
-  # WAITING IS REQUIRED, NOT OPTIONAL. Step 4 points COPR at the repo and
-  # step 5 builds the DEFAULT BRANCH, so the version bump has to be on main
-  # before the build is triggered — otherwise COPR builds the previous
-  # version and reports success.
-  #
-  # The old wait was 30 x 2s. That was right when the merge was immediate; with
-  # merge-when-pipeline-succeeds it lands when CI does, which is minutes. A
-  # 60-second timeout would fail every release while everything was working.
+  # Required: step 5 builds the default branch, so without the bump on main
+  # COPR builds the previous version and reports success. The merge lands when
+  # CI does, which takes minutes.
   bump="$(git -C "$scratch" rev-parse HEAD)"
   echo "==> waiting for the bump to land on main (merges when CI is green)"
   landed=0
@@ -188,11 +154,7 @@ target main after this lands. No source changes." | tail -1)"
       echo "    landed after $(((i - 1) * 10))s"
       break
     fi
-    # A heartbeat every minute: a silent 20-minute wait is indistinguishable
-    # from a hang, and someone will kill it.
-    #
-    # Written as an `if` rather than `[ ... ] && echo`, which under `set -e`
-    # only survives because another command follows it in the loop body.
+    # Heartbeat every minute so the wait doesn't look like a hang.
     if [ $((i % 6)) -eq 0 ]; then
       echo "    still waiting ($(((i - 1) * 10))s) — MR !${mr_iid}"
     fi
@@ -213,9 +175,8 @@ else
   echo "==> ${SPEC} already at ${PKGVER}; skipping bump"
 fi
 
-# -- step 3: COPR project must exist. copr-cli exits non-zero on error, which
-# under `set -euo pipefail` would mask a grep match in a pipeline — capture the
-# output and test the message string instead.
+# -- step 3: COPR project must exist. copr-cli exits non-zero here, which
+# pipefail would turn into a failed grep, so test the captured message instead.
 project_out="$(copr-cli get "$PROJECT" 2>&1 || true)"
 if [[ "$project_out" == *"does not exist"* ]]; then
   echo "==> creating COPR project ${PROJECT}"

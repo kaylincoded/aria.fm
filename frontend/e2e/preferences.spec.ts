@@ -2,16 +2,13 @@ import { expect, test } from "@playwright/test";
 import { installBackend, installSocket } from "./fixtures/backend";
 import { catalogHandlers } from "./fixtures/catalog";
 
-// Preferences. Five tabs, each of which used to be reachable only by hand —
-// and the Cache tab in particular has never had a check that its numbers come
-// from the backend rather than from a default the component made up.
+// Preferences: every tab, and that the Cache tab's numbers come from the
+// backend rather than a component default.
 
 const modal = (page: import("@playwright/test").Page) => page.getByRole("dialog");
 
-// Opened by the sidebar button rather than the shortcut. The keyboard path
-// has its own test below: it depends on the global listener already being
-// attached, so using it here would make every preferences scenario fail
-// intermittently for a reason that has nothing to do with preferences.
+// Opened by the sidebar button: the shortcut races the global listener's
+// attachment and has its own test below.
 async function openPreferences(page: import("@playwright/test").Page) {
   await expect(page.locator("#root")).not.toBeEmpty({ timeout: 10_000 });
   await page.getByRole("button", { name: "Preferences" }).first().click();
@@ -24,9 +21,8 @@ test("every tab renders its own panel", async ({ page }) => {
   await page.goto("/");
   await openPreferences(page);
 
-  // The panel heading, not the tab button: a tab strip that highlights the
-  // clicked tab while rendering nothing behind it would pass a check that
-  // only asserted the button.
+  // The panel heading, not the tab button, which highlights even if nothing
+  // renders behind it.
   for (const tab of ["General", "Playback", "Account", "Cache", "About"]) {
     await modal(page).getByRole("button", { name: tab, exact: true }).first().click();
     await expect(modal(page).getByRole("heading", { name: tab, level: 2 })).toBeVisible({
@@ -35,9 +31,7 @@ test("every tab renders its own panel", async ({ page }) => {
   }
 });
 
-// The shortcut, on its own, so that a regression in the global key handler
-// reports as a shortcut failure rather than taking every scenario above with
-// it. Retried because it races the listener being attached on mount.
+// Retried because it races the listener being attached on mount.
 test("Ctrl+, opens preferences", async ({ page }) => {
   await installBackend(page, catalogHandlers);
   await installSocket(page);
@@ -66,8 +60,7 @@ test("the cache tab reports the backend's numbers", async ({ page }) => {
       limit_bytes: 8 * 1024 * 1024 * 1024,
       path: "/tmp/aria-e2e/cache",
       // Three parts summing to the total, each a size no default would
-      // invent. The panel used to show only the audio figure and call it
-      // "used" (aria.fm-5eld).
+      // invent (aria.fm-5eld).
       parts: [
         { name: "audio", used_bytes: 1_073_741_824, file_count: 30, limit_bytes: 8 * 1024 * 1024 * 1024 },
         { name: "images", used_bytes: 536_870_912, file_count: 11, limit_bytes: 256 * 1024 * 1024 },
@@ -82,13 +75,10 @@ test("the cache tab reports the backend's numbers", async ({ page }) => {
   await modal(page).getByRole("button", { name: "Cache", exact: true }).first().click();
   await expect.poll(() => log.calls).toContain("GetCacheStats");
   await expect(modal(page).getByText(/1\.5 GiB/).first()).toBeVisible({ timeout: 10_000 });
-  // The file count too: a panel that renders the size from a default and the
-  // count from nowhere would pass on the size alone.
+  // The file count too, so the size alone cannot pass.
   await expect(modal(page).getByText(/42 files/).first()).toBeVisible();
 
-  // And the breakdown, which is the point of the change: a single total is a
-  // number the user cannot act on. 1 GiB of audio and 512 MiB of cover art
-  // call for different responses.
+  // And the per-part breakdown.
   await expect(modal(page).getByText(/audio 1\.0 GiB/).first()).toBeVisible();
   await expect(modal(page).getByText(/images 512\.0 MiB/).first()).toBeVisible();
   await expect(modal(page).getByText(/metadata/).first()).toBeVisible();
@@ -106,8 +96,7 @@ test("toggling autoplay writes it through the backend", async ({ page }) => {
   await expect(autoplay).toBeVisible({ timeout: 10_000 });
   await autoplay.click();
 
-  // A preference that flips on screen and never reaches the backend is the
-  // failure mode worth guarding: it looks saved and is gone on restart.
+  // Guards a toggle that flips on screen but never persists.
   await expect.poll(() => log.calls).toContain("SetAutoplay");
 });
 
@@ -121,21 +110,10 @@ test("Escape closes preferences", async ({ page }) => {
   await expect(modal(page)).toHaveCount(0, { timeout: 5_000 });
 });
 
-// aria.fm-34hv. Reported at 463x885 CSS — a 579px Hyprland window at a 1.25
-// display scale — where the settings-path footer was sliced in half by the
-// dialog's own overflow-hidden.
-//
-// Two things have to be true together to see it, which is why it read as
-// "sometimes, and only on Playback". The dialog is a flex ROW at sm+ and a
-// COLUMN below it, and only the column direction needs a min-h-0 on the content
-// child; and only the Playback tab has enough content — the EQ block, ten bands
-// and a preset row — to wrap taller than the 520px dialog once the width gets
-// small enough. Without the guard the child refuses to shrink below its
-// min-content height, overflows, and the footer is cut.
-//
-// Fixture, not the machine: a real home directory in here would fail on
-// everyone else's. The footer renders whatever the backend hands it, so the
-// only thing the path has to be is plausible.
+// aria.fm-34hv: at narrow widths (reported at 463x885) the settings-path
+// footer was cut by the dialog's overflow-hidden. Below sm the dialog is a
+// flex COLUMN, whose content child needs min-h-0, and only the Playback tab
+// (with the EQ block) is tall enough to overflow the 520px dialog.
 const SETTINGS_PATH = "/home/example/.config/aria.fm/settings.json";
 
 const LOUD_EQ = {
@@ -149,8 +127,7 @@ const LOUD_EQ = {
     cache: { audio_limit_bytes: 8_589_934_592 },
     audio: {
       volume_percent: 75,
-      // Enabled, or the slider block never renders and the tab is short —
-      // which is the whole of the content this is about.
+      // Enabled, or the slider block never renders and the tab is short.
       eq: { enabled: true, preset: "rock", gains: [4, 3, 1, -1, -2, -1, 2, 4, 5, 5] },
     },
     update: { auto_check: true, whats_new_auto_show: true, last_seen_version: "v0.7.5" },
@@ -188,8 +165,7 @@ for (const width of [463, 520, 600, 900]) {
         };
       });
 
-    // Both halves. Below the dialog's edge is the reported bug; squeezed to
-    // less than its own text needs would be the same thing by another route.
+    // Neither past the dialog's edge nor squeezed below its own text height.
     expect(footerBottom).toBeLessThanOrEqual(dialogBottom + 1);
     expect(footerTop).toBeLessThan(dialogBottom);
     expect(footerHeight).toBeGreaterThanOrEqual(footerNeeds);

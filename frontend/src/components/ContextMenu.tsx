@@ -23,10 +23,8 @@ interface Props {
   onClose: () => void;
 }
 
-// Approximate root width used for the very first paint before
-// useLayoutEffect measures the real DOM box. The width drives both
-// edge-clamp positioning and the submenu's "flip left if I'd be cut
-// off on the right" decision.
+// Approximate root width for the first paint, before useLayoutEffect
+// measures the real box. Drives edge-clamping and the submenu's flip-left.
 const FALLBACK_W = 240;
 
 // Hover-open / hover-close delays mimic the Spotify desktop client.
@@ -67,10 +65,8 @@ function stepActionable(
 }
 
 interface SubmenuState {
-  // Index into the parent items[] of the submenu's owning row. The
-  // actual submenu children are looked up live from items[parentIdx]
-  // so a reactive update to the root menu also updates the open
-  // submenu's contents.
+  // Index into the parent items[] of the submenu's owning row. Children are
+  // looked up live so a reactive root update also updates the submenu.
   parentIdx: number;
   // True when the right edge would clip the viewport — submenu paints
   // to the LEFT of the parent menu instead of the default right.
@@ -84,10 +80,8 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const subRef = useRef<HTMLDivElement | null>(null);
 
-  // Items re-derive whenever the librarySet cache emits a change.
-  // factory is stable for the lifetime of the open menu (held in the
-  // Provider's state), so the effect only re-subscribes if the menu
-  // open() call swaps it out.
+  // factory is stable for the lifetime of the open menu, so this only
+  // re-subscribes when open() swaps it out.
   const [items, setItems] = useState<ContextMenuItem[]>(() => factory());
   useEffect(() => {
     const refresh = () => setItems(factory());
@@ -117,11 +111,8 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
   }, []);
   useEffect(() => clearTimer, [clearTimer]);
 
-  // Edge-clamp the root menu after first render. Two-pass: paint at
-  // the requested coords, measure, nudge into the viewport. The menu
-  // is rendered with visibility:hidden on the first pass so the user
-  // doesn't see the jump — flipped on in the same effect once pos is
-  // committed.
+  // Edge-clamp the root menu: paint hidden at the requested coords, measure,
+  // nudge into the viewport, then show.
   useLayoutEffect(() => {
     const el = rootRef.current;
     if (!el) return;
@@ -174,12 +165,8 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
     [clearTimer, openSubmenuAt],
   );
 
-  // Horizontal travel of the cursor, sampled over ~60ms windows. Hovering
-  // a different row is ambiguous: the cursor may be cutting across the menu
-  // on its way to the open submenu (keep it alive) or simply moving to
-  // another row (drop it now, so two rows never read as hovered at once).
-  // A raw per-event delta is too noisy to tell those apart; a windowed one
-  // is not.
+  // Horizontal cursor travel over ~60ms windows tells a detour toward the
+  // open submenu from a move to another row; a per-event delta is too noisy.
   const ptrRef = useRef({ x: 0, t: 0, dx: 0 });
   const trackPointer = useCallback((e: React.MouseEvent) => {
     const now = e.timeStamp;
@@ -291,11 +278,8 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
   const ready = pos.x !== x || pos.y !== y || rootW !== FALLBACK_W;
   const visibility = ready ? "visible" : "hidden";
 
-  // Submenu positioning. Opening right: left edge sits just past the
-  // measured root width. Flipping left: anchor the submenu's RIGHT edge
-  // 4px left of the root's left edge via CSS `right` — the submenu's
-  // own width isn't known here, so positioning by `left` (with a guessed
-  // width) left an uneven gap. The scrim spans the viewport, so `right`
+  // Flipping left anchors the submenu's RIGHT edge via CSS `right`, since
+  // its own width isn't known here. The scrim spans the viewport, so `right`
   // is measured from the viewport's right edge.
   const submenuStyle: React.CSSProperties = submenu
     ? submenu.flipLeft
@@ -315,10 +299,8 @@ export function ContextMenu({ x, y, factory, onClose }: Props) {
   }
 
   return (
-    // Full-viewport pointer-events:none scrim so an outer contextmenu
-    // event (right-click on the menu's empty area) doesn't bubble to
-    // the page and trigger a second open. The menu and submenu inside
-    // re-enable pointer-events on themselves.
+    // Full-viewport pointer-events:none scrim so a right-click on the menu's
+    // empty area doesn't bubble to the page and open a second menu.
     <div
       className="fixed inset-0 z-[60] pointer-events-none"
       onContextMenu={(e) => {
@@ -456,10 +438,9 @@ function MenuRow({
       onMouseEnter={item.disabled ? undefined : onHover}
       onMouseLeave={onLeave}
       onClick={onClick}
-      // Explicit 6px radius, not a `rounded-*` token: the theme's radius
-      // scale starts at 1rem, which on a row this short reads as a pill.
-      // 6px is exactly concentric with the container — its 12px corner less
-      // the 6px padding — so the hover fill traces the menu's own curve.
+      // Explicit 6px radius: the theme's scale starts at 1rem, a pill on a
+      // row this short. 6px is concentric with the container (12px corner
+      // less 6px padding).
       className={[
         "flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left transition-colors",
         item.disabled

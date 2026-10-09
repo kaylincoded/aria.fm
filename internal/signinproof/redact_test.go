@@ -6,18 +6,12 @@ import (
 	"testing"
 )
 
-// The fixture is a real-shaped sign-in log: the lines app/app.go and
-// internal/auth actually write, plus the lines a regression WOULD write — a
-// %+v of the token struct, a token-endpoint body echoed on an error path, an
-// authorize URL logged for debugging. Those three are the shapes that leak,
-// and they are what this test defends against.
+// The fixture is a real-shaped sign-in log plus the lines a regression would
+// write: a %+v of the token struct, a token-endpoint body echoed on an error
+// path, an authorize URL logged for debugging.
 //
-// The sentinel values are token-SHAPED, unlike the ones in
-// internal/auth/no_token_logging_test.go, and deliberately so: that test asks
-// "does the app print its own secrets", and an unmistakable sentinel is right
-// for it. This one asks "would the redactor catch a real token", and a
-// sentinel that looks nothing like a token would let a redactor pass by
-// matching something a token never contains.
+// The sentinels are token-SHAPED, unlike internal/auth/no_token_logging_test.go,
+// because this asks whether the redactor would catch a real token.
 const (
 	fakeAccess  = "BQDxLpKQrT7mVn2ZcW9aYbHsGf4eJdRu6XiNo1PvCkAtElOy3ZgMqSwBhUrIzTnFdVxJeKpCbLaYoQmWsRtUvNxZyAbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdef"
 	fakeRefresh = "AQCm3RtYuIoPaSdFgHjKlZxCvBnM1234567890QwErTyUiOpAsDfGhJkLzXcVbNm0987654321PlOkIjUhYgTfRdEsWaQ"
@@ -46,10 +40,8 @@ func signInLogFixture() string {
 	}, "\n")
 }
 
-// RED PROOF, half one: the fixture must actually contain the thing we claim
-// to remove. A redaction test whose input has no secret in it passes forever
-// and proves nothing — that is the same failure the verification README
-// describes as "a gate that has only ever been green".
+// RED PROOF, half one: the fixture must actually contain the secrets, or the
+// redaction test passes forever and proves nothing.
 func TestFixtureReallyContainsTokens(t *testing.T) {
 	raw := signInLogFixture()
 	for name, secret := range map[string]string{
@@ -91,17 +83,15 @@ func TestRedactRemovesEveryToken(t *testing.T) {
 	}
 }
 
-// The other half of the contract: a redactor that destroys the log destroys
-// the artifact. These are the lines a human reviewer reads to tell grant 1
-// from grant 2, and they must come through intact.
+// The lines a reviewer reads to tell grant 1 from grant 2 must come through
+// intact.
 func TestRedactKeepsWhatTheReviewerNeeds(t *testing.T) {
 	out := RedactLines(signInLogFixture())
 	for _, keep := range []string{
 		MarkerWebAPIGrant,
 		MarkerLibrespotGrant,
-		// The two client ids are 32 hex chars and documented non-secret.
-		// They are the only in-log way to tell which grant a line is about,
-		// so the 40-char threshold is picked to spare them.
+		// The two client ids are 32 hex chars and non-secret; the 40-char
+		// threshold spares them.
 		"1c4416e8bb8a4a09979dd5d7638c83a6",
 		// Diagnostics whose words overlap the redactor's field list.
 		"get access token: context deadline exceeded",
@@ -117,9 +107,7 @@ func TestRedactKeepsWhatTheReviewerNeeds(t *testing.T) {
 	}
 }
 
-// The field name must survive even though its value does not. "refresh_token
-// = [redacted len=93]" is evidence about which credential was in play;
-// "[redacted]" on its own is not.
+// The field name must survive even though its value does not.
 func TestRedactNamesTheFieldItWithheld(t *testing.T) {
 	out := RedactLines(signInLogFixture())
 	for _, want := range []string{"RefreshToken:", "AccessToken:", "refresh_token=", "Bearer [redacted", "code="} {
@@ -141,12 +129,8 @@ func TestRedactCatchesShortKeyedValues(t *testing.T) {
 	}
 }
 
-// The rig's own guarantee, stated as a test: the redactor is applied to what
-// is captured, and what is captured is what the artifact keeps. Reading the
-// raw stream is the mistake this forbids — if the raw capture is ever written
-// to disk the run has already lost, so the binary must not offer a way to do
-// it. Checked at the source level because it is a property of the code, not
-// of one execution.
+// The binary must never offer a way to write the raw, unredacted capture to
+// disk. Checked at the source level because it is a property of the code.
 func TestRedactBinaryNeverWritesRawInput(t *testing.T) {
 	src, err := os.ReadFile("../../cmd/signin-proof/redact.go")
 	if err != nil {

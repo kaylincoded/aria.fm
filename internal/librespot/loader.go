@@ -1,7 +1,6 @@
-// Package librespot is Aria's purego-based wrapper around the
-// librespot-ffi cdylib. It loads the .so/.dylib/.dll at runtime — Aria
-// never link-depends on the Rust crate, so `go build` stays clean and
-// CGO_ENABLED=0 works.
+// Package librespot is a purego-based wrapper around the librespot-ffi
+// cdylib. It loads the .so/.dylib/.dll at runtime and never link-depends on
+// the Rust crate, so CGO_ENABLED=0 works.
 //
 // Responsibilities split across files:
 //
@@ -19,19 +18,15 @@
 //	bindings.go              — purego.RegisterLibFunc declarations of the ABI
 //	session.go               — the Go-facing API (Init, RegisterEventHandler)
 //
-// On linux and darwin the cdylib is go:embed'd into the binary so a
-// release ships as a single self-contained file. The only way to load
-// anything else is the explicit ARIA_LIBRESPOT_FFI override — an
-// implicit dev-tree search used to exist and silently shadowed the
-// shipped lib from any source checkout (aria.fm-aib). Because go:embed
-// is a compile-time dependency, those builds require the platform
-// artifact in internal/librespot/embedded/ (librespot_ffi.so /
-// librespot_ffi.dylib) to be staged first — the Taskfile build/test
-// tasks fetch the pinned artifact automatically
-// (scripts/fetch-librespot-ffi.sh).
+// On linux and darwin the cdylib is go:embed'd so a release ships as one
+// file; the only way to load anything else is the explicit
+// ARIA_LIBRESPOT_FFI override (aria.fm-aib). Those builds need the artifact
+// staged in internal/librespot/embedded/ first; the Taskfile build/test
+// tasks fetch it (scripts/fetch-librespot-ffi.sh).
 package librespot
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"log"
@@ -48,12 +43,9 @@ const libBaseName = "librespot_ffi"
 // When set, Locate loads that exact file and nothing else — a set-but-
 // unreadable path is a hard error, never a silent fallback.
 //
-// This replaced an implicit cwd-upward search for a sibling
-// librespot-ffi/target/release build: a stale dev cdylib there silently
-// shadowed the shipped lib for anyone launching from a source tree, and
-// SIGILL'd on CPUs the dev artifact wasn't compiled for (aria.fm-aib).
-// Rust-side iteration either sets this variable or restages the embed
-// via `task librespot:stage` (LIBRESPOT_FFI_LIB).
+// There is deliberately no implicit dev-tree search: a stale dev cdylib
+// would shadow the shipped lib (aria.fm-aib). Rust-side iteration sets this
+// variable or restages the embed via `task librespot:stage`.
 const EnvLibOverride = "ARIA_LIBRESPOT_FFI"
 
 // locateOverride resolves EnvLibOverride. ok reports whether the
@@ -88,4 +80,13 @@ func libFileName() (string, error) {
 	default:
 		return "", fmt.Errorf("%w: GOOS=%s", ErrUnsupportedPlatform, runtime.GOOS)
 	}
+}
+
+// cachedCopyMatches reports whether path holds exactly want. An extracted
+// cdylib's content-hash filename says what the file was written as, not what
+// it holds now, so a cached copy is reused only after reading it back
+// (aria.fm-32re). The read costs a few milliseconds at startup.
+func cachedCopyMatches(path string, want []byte) bool {
+	got, err := os.ReadFile(path)
+	return err == nil && bytes.Equal(got, want)
 }

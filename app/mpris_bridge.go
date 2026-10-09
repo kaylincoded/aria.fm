@@ -13,17 +13,12 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-// MPRIS and macOS Now Playing: the OS-level media surfaces, and the
-// translation between their vocabulary and Aria's. The state mapping itself
-// lives in mpris_state.go, which is where its tests point; this file is the
-// wiring that owns the servers and pushes to them.
-//
-// Split out of app.go by aria.fm-q2w8. Moved verbatim.
+// MPRIS and macOS Now Playing wiring: owns the servers and pushes to them.
+// The state mapping lives in mpris_state.go.
 
-// startMPRIS brings up the MPRIS D-Bus service so the desktop environment
-// can control Aria via media keys / Bluetooth play buttons / lockscreen
-// widgets. Linux-only; failure is logged and non-fatal — the rest of Aria
-// works fine without MPRIS (no D-Bus session, headless test envs, etc).
+// startMPRIS brings up the MPRIS D-Bus service for media keys and lockscreen
+// widgets. Linux-only; failure (no D-Bus session, headless tests) is logged
+// and non-fatal.
 func (a *App) startMPRIS() {
 	cbs := mpris.Callbacks{
 		Play:      func() { go a.runQuietBackground(a.Resume) },
@@ -68,10 +63,7 @@ func (a *App) startMPRIS() {
 			state := loopStatusToRepeat(status)
 			go a.runQuietBackground(func() error { return a.SetRepeat(state) })
 		},
-		// Window lifecycle is owned by the Electron shell now; the Go core has
-		// no handle to the window, so MPRIS Raise/Quit are no-ops. They were
-		// already inert here — the aria-server path always passed nil for the
-		// Wails app/window.
+		// The Electron shell owns the window; the Go core has no handle to it.
 		Raise: func() {},
 		Quit:  func() {},
 	}
@@ -214,9 +206,9 @@ func (a *App) togglePlayback() error {
 	return a.Resume()
 }
 
-// runQuietBackground invokes a transport method off the main goroutine.
-// Errors are logged but not surfaced — MPRIS clients don't expect rich
-// error UX and the user's next emitLoop tick will reconcile anyway.
+// runQuietBackground runs a transport method for a media-key caller (which
+// launches it in a goroutine) and logs instead of returning the error: the
+// next emitLoop tick reconciles state anyway.
 func (a *App) runQuietBackground(fn func() error) {
 	if err := fn(); err != nil {
 		if !errors.Is(err, webapi.ErrNoActiveDevice) {
@@ -250,5 +242,3 @@ func repeatToLoopStatus(s string) string {
 		return "None"
 	}
 }
-
-// === Wails-callable methods ===

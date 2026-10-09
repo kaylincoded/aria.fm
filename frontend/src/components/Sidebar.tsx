@@ -16,16 +16,14 @@ import type { CacheStats, PrimaryRouteKind, SessionLifecycle } from "../types/ui
 interface Props {
   version: string;
   primary: PrimaryRouteKind;
-  // True while a detail page (album/artist/playlist) sits on top of the
-  // primary. The primary's row is still the section you're in, but it is no
-  // longer the page you're on — and clicking it DOES go somewhere (back to
-  // the bare primary), so the full selected fill was a lie (aria.fm-jkcs).
+  // True while a detail page sits on top of the primary: its row is the
+  // section you're in but not the page you're on, so it gets no selected
+  // fill (aria.fm-jkcs).
   deep?: boolean;
   onNavigate: (page: PrimaryRouteKind) => void;
-  // The Search row opens the command palette (revised 2026-07-11 after
-  // dogfooding aria.fm-6ze): searching STARTS in the palette; the Search
-  // page is its deep room, reached via "See all results". The row still
-  // highlights while that page is the active primary.
+  // The Search row opens the command palette (aria.fm-6ze); the Search page
+  // is reached via "See all results". The row still highlights while that
+  // page is the active primary.
   onOpenPalette: () => void;
   signedIn: boolean;
   sessionState: SessionLifecycle;
@@ -34,19 +32,15 @@ interface Props {
   onSignIn: () => void;
   onSignOut: () => void;
   onOpenPreferences: () => void;
-  // Drawer instance (below xs): always full-width with labels, no matter how
-  // narrow the viewport is — it floats over the page instead of stealing
-  // width from it. The docked instance leaves this off and adapts by CSS:
-  // 224px at md+, a 56px icon rail down to xs, hidden below that.
+  // Drawer instance (below xs): always full-width with labels, floating over
+  // the page. The docked instance leaves this off.
   full?: boolean;
-  // Present only for the drawer instance: renders an explicit close button.
-  // Tapping the scrim also closes it, but a scrim is an invisible
-  // affordance — the way out should be visible (aria.fm-b0a4).
+  // Present only for the drawer instance: renders an explicit close button,
+  // since the scrim is an invisible way out (aria.fm-b0a4).
   onClose?: () => void;
   // Whether the docked sidebar is showing as a 56px rail right now. App
-  // resolves this from the three-state preference plus the viewport, so the
-  // component never has to reason about breakpoints — which is what let the
-  // collapse control be dead below md (aria.fm-b0a4).
+  // resolves this from the preference plus the viewport, so the component
+  // never reasons about breakpoints (aria.fm-b0a4).
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
 }
@@ -71,24 +65,15 @@ export function Sidebar({
 }: Props) {
   // Three layouts, one component (aria.fm-b0a4):
   //
-  //   drawer   (full)  — floats over the page below xs; always labelled.
+  //   drawer   (full)  — floats over the page below xs; always labeled.
   //   expanded         — 224px, labels + hotkey hints.
-  //   rail             — 56px, icons only. Entered two ways: the viewport
-  //                      dropping under md, or the user collapsing it.
+  //   rail             — 56px, icons only: the viewport under md, or the
+  //                      user collapsing it.
   //
-  // Everything that belongs only to the labelled layouts goes through one of
-  // the helpers below, so a new element can't quietly appear in a 56px
-  // column the way the hotkey caps did.
-  // compact is the rail presentation. One boolean now instead of a
-  // breakpoint pair per element: the viewport question is answered upstream,
-  // so these say what they mean and can't disagree with each other the way
-  // the hotkey caps did (they resolved to md:contents and appeared inside a
-  // 56px column).
-  // The selected fill changes because a page changed, so it moves on the
-  // page's clock, not Tailwind's default 150ms (aria.fm-jkcs). The row's
-  // motion lives in .nav-row (globals.css); this hands it the page stack's
-  // duration and curve so the two can't drift apart. Reduced motion is
-  // handled there, in a media query, alongside the press animation.
+  // Everything that belongs only to the labeled layouts goes through the
+  // compact helpers below, so a new element can't quietly appear in the rail.
+  // The selected fill moves on the page stack's clock, not Tailwind's default
+  // 150ms (aria.fm-jkcs); .nav-row (globals.css) reads these.
   const stateVars = {
     "--nav-state-ms": `${PAGE_DURATION_MS}ms`,
     "--nav-state-ease": PAGE_EASE,
@@ -109,15 +94,8 @@ export function Sidebar({
       } flex-shrink-0 bg-card border-r border-border flex-col`}
     >
       {/* Brand band. h-10 with a bottom border is BackBar's exact geometry,
-          so the brand, the collapse control and Back all sit on one line and
-          share one rule across the whole window. Everything the header used
-          to stack below the wordmark (the version string) moved to the
-          footer's diagnostics, which is where a build number belongs anyway.
-
-          pt bump under [data-aria-shell=darwin]: the macOS shell's inset
-          traffic lights sit directly above (aria.fm-air). Mac loses the
-          BackBar alignment here, which is the traffic lights' fault, not
-          ours. */}
+          so brand, collapse control and Back share one line and one rule.
+          The darwin pt bump clears the inset traffic lights (aria.fm-air). */}
       <div
         className={`flex h-10 flex-shrink-0 items-center border-b border-border [[data-aria-shell=darwin]_&]:h-auto [[data-aria-shell=darwin]_&]:pt-10 [[data-aria-shell=darwin]_&]:pb-2 ${
           compact ? "justify-center px-0" : "justify-between px-4"
@@ -125,17 +103,14 @@ export function Sidebar({
       >
         {/* Wordmark is the ONE place Louis George Café is used (Standby
             identity, aria.fm-ahn); everything else is Creato via
-            --font-sans. text-xl, not 2xl: it has to live inside a 40px band
-            now, and LGC's small x-height still reads a size larger. */}
+            --font-sans. text-xl fits the 40px band, and LGC's small
+            x-height still reads a size larger. */}
         <h1 className={`${wide} font-wordmark text-xl font-normal tracking-tight`}>
           aria<span className="text-primary">.fm</span>
         </h1>
 
         {/* Rail brand: the mark IS the toggle. At 56px there is room for one
-            control, and stacking a logo above a button was the arrangement
-            that read as unfinished — so the monogram becomes the expand
-            glyph on hover/focus. Live at every width the rail appears at,
-            down to the drawer breakpoint. */}
+            control, so the monogram becomes the expand glyph on hover/focus. */}
         {onToggleCollapsed && (
           <button
             onClick={onToggleCollapsed}
@@ -157,10 +132,8 @@ export function Sidebar({
           </button>
         )}
 
-        {/* Collapse, in the labelled layouts. shadcn/ui's SidebarTrigger
-            shape: ghost icon button, size-7, one PanelLeft glyph in both
-            states — swapping open/close icons makes one control read as
-            two. */}
+        {/* Collapse, in the labeled layouts. One PanelLeft glyph in both
+            states: swapping icons makes one control read as two. */}
         {onToggleCollapsed && (
           <button
             onClick={onToggleCollapsed}
@@ -199,7 +172,7 @@ export function Sidebar({
           ancestor={primary === "library" && deep}
           disabled={!signedIn}
           onClick={() => onNavigate("library")}
-          trailing={<KeyCaps keys={["mod", "L"]} />}
+          trailing={<KeyCaps shortcut="library" />}
         />
         <NavButton
           icon={<Search size={16} />}
@@ -211,9 +184,8 @@ export function Sidebar({
           ancestor={primary === "search" && deep}
           disabled={!signedIn}
           onClick={onOpenPalette}
-          // The caps name the same action the click performs — the row IS
-          // the palette now, so the hint reads as a shortcut, not a tip.
-          trailing={<KeyCaps keys={["mod", "K"]} />}
+          // The caps name the same action the click performs.
+          trailing={<KeyCaps shortcut="palette" />}
         />
       </nav>
 
@@ -222,9 +194,7 @@ export function Sidebar({
           compact ? "px-2" : "px-4"
         }`}
       >
-        {/* Diagnostics: auth, session, cache and now the build number. One
-            monospace block at the bottom, none of it load-bearing enough to
-            hold the top of the sidebar. */}
+        {/* Diagnostics: auth, session, cache and the build number. */}
         <div
           className={`${wideFlex} items-center gap-2 text-[10px] uppercase tracking-widest text-muted-foreground/80 font-mono`}
         >
@@ -271,7 +241,7 @@ export function Sidebar({
             </button>
             <div className="flex items-center gap-2">
               <span className={capsCls}>
-                <KeyCaps keys={["mod", ","]} />
+                <KeyCaps shortcut="preferences" />
               </span>
               <button
                 onClick={onOpenPreferences}
@@ -347,24 +317,18 @@ function NavButton({
   label: string;
   active: boolean;
   // Section-of-record, but not the current page: lit text, no fill. The fill
-  // is reserved for "this is the page you are looking at", so a row you can
-  // still click never wears the state that says otherwise (aria.fm-jkcs).
+  // means "this is the page you are looking at" (aria.fm-jkcs).
   ancestor?: boolean;
   disabled?: boolean;
   onClick: () => void;
   trailing?: React.ReactNode;
-  // Visibility classes for the label: "" when it always shows, a
-  // hidden/md:inline pair when the viewport decides, plain "hidden" when the
-  // user has collapsed the sidebar. The label still reaches the a11y tree
-  // via aria-label, so a rail button is never an anonymous glyph
-  // (aria.fm-b0a4).
+  // Visibility class for the label: "hidden" in the rail. The label still
+  // reaches the a11y tree via aria-label (aria.fm-b0a4).
   labelCls: string;
-  // Hotkey caps get their own visibility, not the label's: the rail hides
-  // them outright rather than at a breakpoint (aria.fm-b0a4).
+  // Hotkey caps get their own visibility class (aria.fm-b0a4).
   capsCls: string;
   // Page-stack duration/curve for the state change, as CSS custom properties
-  // .nav-row reads (aria.fm-jkcs). The fill leaving the row is then part of
-  // the page's motion instead of a second one competing with it.
+  // .nav-row reads (aria.fm-jkcs).
   stateVars: React.CSSProperties;
 }) {
   return (

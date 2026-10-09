@@ -7,23 +7,12 @@
 #
 #   scripts/mac-sign-app.sh <path to aria.fm.app>
 #
-# WHY THIS IS NOT JUST `codesign --deep`. Apple rejected a dmg whose .app had
-# been signed exactly that way, naming 6 binaries:
+# Not `codesign --deep`: it does not reach a plain executable in Resources/,
+# such as the Go sidecar, and Apple rejects the result. So every mach-o is
+# signed explicitly, deepest path first, then the bundles, then the app.
 #
-#   The binary is not signed with a valid Developer ID certificate.
-#   The signature does not include a secure timestamp.
-#     …/Contents/Resources/aria-server                      <- the Go sidecar
-#     …/Electron Framework.framework/…/Helpers/chrome_crashpad_handler
-#
-# `--deep` does not reach a plain executable dropped in Resources/, and this
-# app ships one: the Go server is an extraResource, not a bundle. So every
-# mach-o in the bundle is signed explicitly, deepest path first, before the
-# containing bundles and finally the app.
-#
-# AND `codesign --verify --deep --strict` RETURNED EXIT 0 ON THAT SAME APP —
-# the one Apple then refused. A deep verify is not a notarization check.
-# Nothing short of submitting to Apple tells you the truth, which is why
-# scripts/mac-notarize.sh exists and why this script does not claim success.
+# `codesign --verify --deep --strict` passes on apps Apple refuses; only
+# notarization (scripts/mac-notarize.sh) tells the truth.
 
 set -uo pipefail
 
@@ -34,9 +23,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 [ -d "$APP" ] || { echo "not a bundle: $APP" >&2; exit 2; }
 "$HERE/mac-signing-keychain.sh" unlock >/dev/null || exit 1
 
-# Collect every mach-o. The type test takes the FIRST line of `file` only: a
-# universal binary prints an extra line per architecture, and matching the
-# whole output finds nothing at all — silently, leaving everything unsigned.
+# Collect every mach-o. Only the FIRST line of `file`: a universal binary
+# prints an extra line per architecture.
 machos=$(mktemp)
 while IFS= read -r -d '' f; do
   case "$(file -b --mime-type "$f" 2>/dev/null | head -1)" in
@@ -50,18 +38,22 @@ echo "signing $count mach-o binaries"
 
 # Deepest first: a container's signature covers its contents, so signing a
 # framework before the dylib inside it invalidates the framework.
+# Process substitution, not a pipe: a piped loop runs in a subshell and its
+# fail=1 never reaches the check below.
 fail=0
-awk '{print gsub(/\//,"/") "\t" $0}' "$machos" | sort -rn | cut -f2- |
 while IFS= read -r f; do
   codesign --force --options runtime --timestamp --sign "$ID" "$f" >/dev/null 2>&1 ||
     { echo "FAILED: $f" >&2; fail=1; }
-done
+done < <(awk '{print gsub(/\//,"/") "\t" $0}' "$machos" | sort -rn | cut -f2-)
 rm -f "$machos"
 
 # Then the nested bundles, then the app itself.
 for h in "$APP/Contents/Frameworks/"*.app "$APP/Contents/Frameworks/"*.framework; do
-  [ -e "$h" ] && codesign --force --options runtime --timestamp --sign "$ID" "$h" >/dev/null 2>&1
+  [ -e "$h" ] || continue
+  codesign --force --options runtime --timestamp --sign "$ID" "$h" >/dev/null 2>&1 ||
+    { echo "FAILED: $h" >&2; fail=1; }
 done
+[ "$fail" -eq 0 ] || { echo "FAIL  some binaries did not sign; see FAILED lines above" >&2; exit 1; }
 codesign --force --options runtime --timestamp --sign "$ID" "$APP" || exit 1
 
 echo "ok    signed $APP"

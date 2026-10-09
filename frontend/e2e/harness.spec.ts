@@ -1,9 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { installBackend, installSocket } from "./fixtures/backend";
+import { installBackend, installSocket, FIXTURE_CREDENTIAL } from "./fixtures/backend";
 
-// Proves the harness itself, before any product scenario relies on it. The
-// scenarios are w1-frontend-proof-05/-06; this file is the thing that says
-// they would be running against something real.
+// Proves the harness itself, before any product scenario relies on it.
 
 test("the built bundle boots against the fixture backend", async ({ page }) => {
   const log = await installBackend(page);
@@ -36,16 +34,36 @@ test("an unstubbed method is reported, not silently answered", async ({ page }) 
   const log = await installBackend(page, {});
   await page.goto("/");
 
-  const status = await page.evaluate(async () => {
+  // Carries the credential like any app call: this spec is about a missing
+  // handler, and without it the fixture would answer 401 first
+  // (aria.fm-hl3n.6).
+  const status = await page.evaluate(async (cred) => {
     const r = await fetch("/api/ThisMethodHasNoFixture", {
+      method: "POST",
+      body: "[]",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${cred}` },
+    });
+    return r.status;
+  }, FIXTURE_CREDENTIAL);
+  expect(status).toBe(501);
+  expect(log.calls).toContain("ThisMethodHasNoFixture");
+});
+
+test("a call without the api credential is refused, like the real server", async ({ page }) => {
+  // The fixture enforces the credential the way aria-server does, so every
+  // other spec passing also proves the UI sends it (aria.fm-hl3n.6).
+  await installBackend(page, {});
+  await page.goto("/");
+
+  const status = await page.evaluate(async () => {
+    const r = await fetch("/api/GetVersion", {
       method: "POST",
       body: "[]",
       headers: { "Content-Type": "application/json" },
     });
     return r.status;
   });
-  expect(status).toBe(501);
-  expect(log.calls).toContain("ThisMethodHasNoFixture");
+  expect(status).toBe(401);
 });
 
 test("the socket delivers events the app actually handles", async ({ page }) => {

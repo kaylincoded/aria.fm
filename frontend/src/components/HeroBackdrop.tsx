@@ -10,32 +10,23 @@ import { useImgRetry } from "./FadeImg";
 import { useAlbumPalette, type Palette, type RGB } from "../lib/palette";
 import { ShaderBackdrop } from "./ShaderBackdrop";
 
-// Instant album-colored fill painted behind the hero photo. The full-res photo
-// cold-loads in ~0.5s on first view, and it can't be reliably prefetched (most
-// artist links don't carry the hero URL), so without this the hero holds dark
-// until the image lands and then pops bright. The palette is pre-warmed (see
-// imageCache.warmHero) so this field is ready +0ms — the hero reads as ambient
-// color immediately and the photo crossfades in over it (aria.fm-d7z).
+// Instant album-colored fill painted behind the hero photo, which cold-loads
+// in ~0.5s and can't be reliably prefetched. The palette is pre-warmed
+// (imageCache.warmHero), so the photo crossfades in over color rather than
+// popping in over dark (aria.fm-d7z).
 function rgb([r, g, b]: RGB): string {
   return `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)})`;
 }
 function paletteGradient(p: Palette): string {
-  // Accent glow up top (the least-scrimmed band), settling to the tinted-dark
-  // base at the bottom — mirrors the shader's mood and the scrim's direction.
+  // Accent glow up top (the least-scrimmed band), settling to the dark base.
   return `radial-gradient(120% 100% at 50% 12%, ${rgb(p.b)} 0%, ${rgb(p.c)} 42%, ${rgb(p.a)} 100%)`;
 }
 
-// The faint full-page hero photo behind detail pages (ArtistPage, AlbumPage)
-// is NOT rendered per page. If each page drew its own, navigating between two
-// pages that share the same artwork would slide + fade the backdrop along with
-// PageStack's card transition — even though the image is identical.
-//
-// Instead there's ONE persistent <HeroBackdropLayer> behind the (transparent)
-// detail cards, owned by PageStack. Pages just register their hero URL by
-// route key via useRegisterHeroBackdrop; the layer paints the URL of whichever
-// card is front. When the front route changes but the URL doesn't, the layer
-// doesn't repaint at all, so the backdrop holds dead still while the content
-// cards slide/fade over it.
+// The hero photo behind detail pages is NOT rendered per page, or two pages
+// sharing artwork would slide the backdrop along with PageStack's card
+// transition. ONE persistent <HeroBackdropLayer>, owned by PageStack, paints
+// the URL the front card registered via useRegisterHeroBackdrop, and holds
+// still when only the route changes.
 
 // --- registry: route key -> hero URL ---
 
@@ -59,9 +50,8 @@ export function HeroBackdropProvider({
       return next;
     });
   }, []);
-  // We deliberately don't unregister on unmount: covered detail cards stay
-  // mounted, and a stale entry for a popped route is harmless — the layer only
-  // reads the front card's key.
+  // No unregister on unmount: covered detail cards stay mounted, and the
+  // layer only reads the front card's key.
   return (
     <RegisterCtx.Provider value={register}>
       <RegistryCtx.Provider value={registry}>{children}</RegistryCtx.Provider>
@@ -88,10 +78,9 @@ export function useRegisterHeroBackdrop(
 const shownSrcs = new Set<string>();
 
 // --- backdrop composition knobs (tune for vibrance vs. legibility) ---
-// The cover photo is the hero of the backdrop (blurred, prominent). The
-// ShaderBackdrop sits OVER it in "screen" blend, so its dark base drops out
-// and only the bright accent pools drift across as colored light-leaks —
-// alive, without hiding the art. The scrim keeps detail-page text legible.
+// The ShaderBackdrop sits OVER the cover photo in "screen" blend, so its dark
+// base drops out and only the bright accent pools add colored light. The
+// scrim keeps detail-page text legible.
 //   PHOTO_OPACITY  — cover prominence (0 = pure palette field, no photo)
 //   PHOTO_BLUR     — px of blur on the cover (0 = sharp); blur also aids
 //                    legibility of content sitting over it
@@ -101,41 +90,28 @@ const shownSrcs = new Set<string>();
 const PHOTO_OPACITY = 0.7;
 const PHOTO_BLUR = 0;
 const SHADER_BLEND = "screen";
-// 0.82 → 0.5 (aria.fm-6al): the palette light-leaks over the now-lighter
-// header scrim read as too intense once the flat 72% wash became a gradient.
+// Kept low: stronger light-leaks read too intense over the light header
+// scrim (aria.fm-6al).
 const SHADER_OPACITY = 0.5;
-// Vertical gradient, not a flat wash (aria.fm-6al): the hero keeps its
-// full mood behind the page header, then the scrim deepens to solid page
-// background at the bottom. The mid-section stays gentler than the old
-// flat 72% — track lists sit on their own translucent panel now, so the
-// scrim doesn't have to do all the legibility work itself.
-// The two upper stops are --color-scrim-artwork (black, fixed) and NOT the
-// page ground (aria.fm-3qjt). They sit over artist photography, whose colours
-// aria.fm never controls, so their job is to DARKEN — and a ground that is not
-// black washes instead. Measured over a mid-grey photo pixel, white text at
-// the 70% stop reads 15.06 on aria.fm's black and 8.77 on Nord's #2e3440: the
-// same markup, 42% less contrast, and a slate veil rather than a shadow.
-//
-// The final stop stays --color-background on purpose. It is not doing
-// legibility work, it is dissolving the hero into the page, and it has to land
-// on whatever colour the page actually is or there is a visible seam.
+// Vertical gradient (aria.fm-6al): full mood behind the header, deepening to
+// page background; track lists carry their own translucent panel.
+// The upper stops are --color-scrim-artwork (fixed black), NOT the page
+// ground (aria.fm-3qjt): over uncontrolled photography a non-black ground
+// washes instead of darkening (42% less text contrast on Nord).
+// The final stop is --color-background so the hero dissolves into whatever
+// color the page is, with no seam.
 const SCRIM_CLASS =
   "bg-gradient-to-b from-scrim-artwork/30 via-scrim-artwork/70 via-55% to-background";
-// NO blurred hero variants (aria.fm-6al): a frosted copy was tried for
-// track-list legibility and read as bloom/halation at every strength.
-// The photo stays sharp, exactly as 0.5.0 shipped it; the gradient scrim
-// plus the track-list panels carry legibility on their own.
+// The backdrop photo stays sharp (aria.fm-6al): blurring it read as bloom.
 
 interface LayerProps {
   // Front card's route key; selects which registered hero to show. undefined
   // collapses the layer (no detail page in front).
   routeKey: string | undefined;
-  // True when the front route is one that always registers a hero once its
-  // data lands (artist, album). While such a page has no URL yet the layer
-  // HOLDS the previous hero rather than fading to dark — the new page
-  // registers a beat after it mounts, and without the hold that gap dropped
-  // the outgoing image, turning the cross-fade into a hard cut. A route
-  // that never registers (playlist, station) fades to the dark backing.
+  // True when the front route always registers a hero once its data lands
+  // (artist, album). Until it does, the layer HOLDS the previous hero, or the
+  // registration gap turns the cross-fade into a hard cut. Other routes fade
+  // to the dark backing.
   heroRoute: boolean;
   // Faded out (with the page transition) while the stack is popping to root,
   // so the backdrop cross-fades with the base instead of popping away.
@@ -143,19 +119,13 @@ interface LayerProps {
   transition: string;
 }
 
-// How long the incoming hero takes to rise over the outgoing one when the
-// front page's artwork changes (aria.fm-2ew3). A single <img> whose src
-// swapped was a hard cut — or, for art not yet seen, a dip to the palette
-// floor and back — and read as the one jump left on the page. Deliberately
-// slower than the 200ms card slide and the 300ms section rise: the backdrop
-// is the largest surface and the least urgent, and a slow dissolve is what
-// makes the page feel like it's moving on rather than being replaced.
+// Hero cross-fade when the front page's artwork changes (aria.fm-2ew3).
+// Deliberately slower than the 200ms card slide: the backdrop is the largest,
+// least urgent surface.
 const HERO_CROSSFADE_MS = 700;
-// Expo-out, not ease-out: the incoming hero must take over within the
-// 200ms card slide (it's past halfway by ~70ms, ~75% by 140ms) so the
-// backdrop never says the previous page while the content says the new
-// one, and the remaining time is spent on a long soft tail. With the
-// plain ease-out the outgoing art dominated for ~350ms after a pop.
+// Expo-out so the incoming hero takes over within the 200ms card slide and
+// spends the rest on a long tail; plain ease-out left the old art dominant
+// for ~350ms.
 const HERO_CROSSFADE_EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
 
 // One hero's media: the instant palette floor plus the photo that fades up
@@ -167,20 +137,12 @@ function HeroMedia({ src }: { src: string }) {
   const { src: attemptSrc, onError } = useImgRetry(src);
   return (
     <div className="absolute inset-0">
-      {/* Opaque base. The palette floor and the photo are both 70% by
-          design, so without this an entry is translucent, and during a
-          cross-fade the 30% showing through the incoming photo was the
-          OUTGOING photo instead of the page's black — brighter than the
-          steady state, so the backdrop stepped darker the moment the old
-          hero unmounted (aria.fm-wmj1). With the base, both sides of the
-          dissolve are opaque and the end of it changes nothing. */}
+      {/* Opaque base: the palette floor and photo are 70%, so without it the
+          outgoing hero shows through mid-fade and the backdrop steps darker
+          when it unmounts (aria.fm-wmj1). */}
       <div className="absolute inset-0 bg-background" />
-      {/* Instant palette base: album-colored ambient light, ready +0ms from
-          the pre-warmed palette. It's a STABLE color floor — never faded —
-          so the photo fading in over it is a single opacity animation with
-          no mid-crossfade luminance dip. During load this is the whole hero
-          (no dark hold); once loaded it's the palette floor the semi-opaque
-          photo composites over (aria.fm-d7z). */}
+      {/* Instant palette floor, never faded, so the photo's fade-in has no
+          luminance dip (aria.fm-d7z). */}
       {palette && (
         <div
           className="absolute inset-0"
@@ -190,8 +152,7 @@ function HeroMedia({ src }: { src: string }) {
           }}
         />
       )}
-      {/* Hero: the cover photo, prominent. Promoted to its own compositor
-          layer (translateZ) so the opacity fade is GPU-composited and doesn't
+      {/* Own compositor layer (translateZ) so the opacity fade doesn't
           repaint the full-viewport backdrop each frame while the shader runs. */}
       {PHOTO_OPACITY > 0 && (
         <img
@@ -219,8 +180,7 @@ function HeroMedia({ src }: { src: string }) {
 // Cross-fade bookkeeping: `to` is the hero the front page wants, `from` the
 // one it's replacing (kept mounted underneath until the fade ends), `risen`
 // whether the incoming hero has been told to fade up yet. Derived during
-// render (not in an effect) so a src change never paints one frame of hard
-// cut before the fade begins.
+// render, not in an effect, so a src change never paints a hard-cut frame.
 interface HeroFade {
   from?: string;
   to?: string;
@@ -228,10 +188,8 @@ interface HeroFade {
 }
 
 // The single persistent backdrop, rendered once by PageStack behind all detail
-// cards. It also serves as the uniform opaque background for detail pages whose
-// cards are transparent: the bg-background/90 overlay reads as solid dark over
-// the app's black root, with the hero faintly showing through for pages that
-// have one.
+// cards. It is also the background for detail pages whose cards are
+// transparent.
 export function HeroBackdropLayer({
   routeKey,
   heroRoute,
@@ -243,9 +201,8 @@ export function HeroBackdropLayer({
   const src = useTrackArt(url);
   // Hero-bearing page still resolving its artwork: keep showing what's up.
   const hold = heroRoute && url === undefined;
-  // Dominant-color stops for the drifting shader, derived from the same
-  // (same-origin, untainted) cover the photo layer uses. The shader lerps
-  // toward new colors on its own, so it needs no cross-fade of its own.
+  // From the same (same-origin, untainted) cover the photo uses. The shader
+  // lerps toward new colors itself, so it needs no cross-fade.
   const palette = useAlbumPalette(src);
 
   const [fade, setFade] = useState<HeroFade>({ to: src, risen: true });
@@ -291,21 +248,14 @@ export function HeroBackdropLayer({
       }}
       aria-hidden
     >
-      {/* Stable-height media region. Anchored to the top at a fixed 100vh so
-          the cover's object-cover crop (and the shader's aspect) depend on the
-          viewport, NOT on the content stage's height. The stage shrinks by the
-          now-playing bar's 96px when playback starts; without this anchor the
-          backdrop re-cropped/rescaled on that change. Now the stage's
-          overflow-hidden just clips a bottom sliver (a reveal), and the image
-          itself never moves. */}
+      {/* Fixed 100vh, top-anchored, so the crop depends on the viewport and
+          not the stage, which shrinks when the now-playing bar appears. */}
       <div
         className="absolute top-0 left-0 right-0"
         style={{ height: "100vh" }}
       >
-        {/* Outgoing hero: full under the incoming one, so the dissolve is
-            exact (only the top layer animates — no dip). With no incoming
-            hero (the front page has none) it fades out to the dark backing
-            instead. */}
+        {/* Outgoing hero: full under the incoming one, so only the top layer
+            animates. With no incoming hero it fades out to the dark backing. */}
         {fade.from && (
           <div
             key={fade.from}
@@ -339,8 +289,7 @@ export function HeroBackdropLayer({
           opacity={SHADER_OPACITY}
         />
       </div>
-      {/* Scrim over photo + gradient — keeps detail-page text legible while
-          letting the art and palette read through. Fills the visible stage. */}
+      {/* Scrim over photo + shader for text legibility. */}
       <div className={`absolute inset-0 ${SCRIM_CLASS}`} />
     </div>
   );

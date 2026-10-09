@@ -15,11 +15,9 @@ import {
 import { fmtTime } from "./format";
 import type { SessionStatePayload } from "../types/ui";
 
-// aria.fm-a8t's acceptance test is "pull the network cable mid-playback ->
-// banner appears within ~15s", and it sat unproven for four months because
-// nothing automated could tell the difference between a healthy app and an
-// app that had not noticed. The live half of that is a cable and a lock. This
-// is the half that runs on every commit.
+// aria.fm-a8t: "pull the network cable mid-playback -> banner appears within
+// ~15s". The live half needs a cable; this is the half that runs on every
+// commit.
 
 const session = (state: SessionStatePayload["state"]): SessionStatePayload => ({
   state,
@@ -43,9 +41,8 @@ const BOTH = { connecting: true, reconnecting: true };
 
 describe("stripKind", () => {
   it("raises the unreachable strip on a live session that cannot reach Spotify", () => {
-    // THE WHOLE BUG, in one assertion. This is every one of runs 1-3: the
-    // librespot session reported `connected` for the entire outage, so the
-    // old banner had nothing to render and rendered nothing.
+    // The librespot session stays `connected` through an outage, so the
+    // session state alone renders nothing.
     expect(stripKind(session("connected"), reach("lost", 1), NONE)).toBe(
       "unreachable",
     );
@@ -63,9 +60,8 @@ describe("stripKind", () => {
   });
 
   it("does not delay the unreachable strip", () => {
-    // Not a style choice. The backend already spent 10s deciding, and the
-    // ticket's budget is ~15s from the cable; a reveal delay on top of that
-    // would miss it. `revealed` is all-false here and the strip still shows.
+    // The backend already spends 10s deciding, against a ~15s budget, so no
+    // reveal delay: `revealed` is all-false and the strip still shows.
     expect(stripKind(session("connected"), reach("lost", 1), NONE)).toBe(
       "unreachable",
     );
@@ -115,10 +111,8 @@ describe("the sentence on the strip", () => {
   it("names the condition without claiming a dropped session", () => {
     const label = reachBannerLabel(42_000);
     expect(label).toBe("Can't reach Spotify — retrying. Last response 42s ago.");
-    // The observation harness classifies by matching the rendered line, and
-    // the session strips it already matches are "(re)connecting to spotify"
-    // and "disconnected from spotify". This must not collide with either, or
-    // a run would record the wrong kind.
+    // The observation harness classifies by matching the rendered line, so
+    // this must not collide with the session strips' wording.
     expect(label).not.toMatch(/(re)?connecting to spotify/i);
     expect(label).not.toMatch(/disconnected from spotify/i);
     expect(label).toMatch(/can't reach spotify/i);
@@ -129,9 +123,7 @@ describe("the sentence on the strip", () => {
   });
 
   it("ages through the long outages that were actually measured", () => {
-    // Run 3 was fifteen minutes of total blackout.
     expect(reachBannerLabel(900_000)).toContain("15m ago");
-    // Run 1's session did not report itself down until 357.7s.
     expect(reachBannerLabel(357_700)).toContain("5m 57s ago");
   });
 });
@@ -152,8 +144,8 @@ describe("fmtAge", () => {
 
 describe("reachAgeMs", () => {
   it("ages the timestamp against the caller's clock, not the sender's", () => {
-    // The point of shipping an instant: this stays right as the outage goes
-    // on, with no further frames. Run 3 produced none for fifteen minutes.
+    // Shipping an instant keeps this right as the outage goes on with no
+    // further frames.
     const r = reach("lost", 1_000_000);
     expect(reachAgeMs(r, 1_010_000)).toBe(10_000);
     expect(reachAgeMs(r, 1_900_000)).toBe(900_000);
@@ -192,10 +184,8 @@ describe("transportMode", () => {
 
 describe("progressReading", () => {
   it("withholds the position during an outage and keeps it under another name", () => {
-    // THE FROZEN TRANSPORT READING. The screenshot in
-    // docs/verification/aria.fm-a8t.md has the now-playing bar sitting on
-    // 0:04 of 8:01 while the network was gone, presented exactly as if it
-    // were current.
+    // A position frozen during an outage must not be presented as current
+    // (docs/verification/aria.fm-a8t.md).
     const r = progressReading(4_000, "stale");
     expect(r.ms).toBe(null);
     expect(r.vouched).toBe(false);
@@ -217,8 +207,8 @@ describe("progressReading", () => {
 
 describe("progressTitle", () => {
   it("names the last confirmed position rather than hiding it", () => {
-    // tebo's 150s run: the bar showed 2 seconds while the track was really
-    // 2m34s in. The honest version of that screen says both numbers.
+    // The bar can show 2 seconds while the track is really minutes in, so
+    // the title says both numbers.
     expect(progressTitle(2_000, 152_000, fmtTime)).toBe(
       "Position unconfirmed for 2m 32s — last known 0:02",
     );

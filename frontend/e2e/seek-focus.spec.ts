@@ -3,13 +3,9 @@ import { installBackend, installSocket } from "./fixtures/backend";
 import { catalogHandlers } from "./fixtures/catalog";
 
 // The seek bar must not keep the keyboard after a mouse seek, and must never
-// draw a focus ring (aria.fm-yvdb).
-//
-// Both came from the same place. A click focuses the range input; the global
-// shortcut guard treated every <input> as a typing target and bailed out, so
-// space, n and p went dead; and the first key pressed afterwards promoted the
-// focus to :focus-visible, which drew a 2px ring around an element that spans
-// the entire window.
+// draw a focus ring (aria.fm-yvdb). The shortcut guard must not treat the
+// range input as a typing target, and :focus-visible must not ring an element
+// that spans the window.
 
 const SEEK = 'input[aria-label="Seek"]';
 
@@ -37,10 +33,8 @@ test("space still pauses after a click on the seek bar", async ({ page }) => {
   await clickSeekBar(page);
   await expect.poll(() => log.calls).toContain("Seek");
 
-  // The call is the assertion, as it is throughout transport.spec.ts: the
-  // button label flips optimistically and would flip with the backend
-  // unplugged. Before the fix nothing was sent at all — the keypress never
-  // reached the handler.
+  // The call is the assertion: the button label flips optimistically and
+  // would flip with the backend unplugged.
   await page.keyboard.press("Space");
   await expect.poll(() => log.calls).toContain("Pause");
 });
@@ -83,10 +77,8 @@ async function tabToSeekBar(page: Page) {
   throw new Error("never reached the seek bar by tabbing");
 }
 
-// Isolates the shortcut guard from the blur. A pointer seek no longer leaves
-// focus here at all, so only keyboard focus can prove that a focused slider
-// stopped swallowing space — which is the half of the bug that would outlive
-// the blur.
+// Isolates the shortcut guard from the blur: a pointer seek leaves no focus
+// here, so only keyboard focus proves a focused slider doesn't swallow space.
 test("space pauses while the seek bar holds keyboard focus", async ({ page }) => {
   const log = await installBackend(page, { ...catalogHandlers, Seek: null });
   await installSocket(page);
@@ -132,12 +124,9 @@ test("the seek bar is still reachable by keyboard, and draws no ring when it is"
   await page.goto("/");
   await barReady(page);
 
-  // Tab to it for real, so this is genuine keyboard focus and :focus-visible
-  // actually matches — a programmatic .focus() may not, which would let the
-  // outline assertion below pass without ever exercising the rule.
-  // Removing the ring must not mean removing the control from the tab order:
-  // an unreachable seek bar is a worse bug than an ugly one. tabToSeekBar
-  // throws if it never arrives.
+  // Real tabbing, so :focus-visible matches (a programmatic .focus() may not)
+  // and the bar is proven to stay in the tab order; tabToSeekBar throws if it
+  // never arrives.
   await tabToSeekBar(page);
 
   const ring = await page.locator(SEEK).evaluate((el) => {

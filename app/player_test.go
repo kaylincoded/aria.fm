@@ -6,11 +6,9 @@ import (
 	"aria.fm/internal/librespot"
 )
 
-// Narrowing librespot to an interface introduced a trap worth a permanent
-// test: an interface holding a nil pointer is not itself nil. cmd/aria-server
-// passes a nil *librespot.Session when Open fails — a supported state — and
-// if New assigned it straight into the interface field, all nine
-// `a.librespot == nil` guards would become false and panic on the first call.
+// An interface holding a nil pointer is not itself nil. cmd/aria-server
+// passes a nil *librespot.Session when Open fails, and New must not turn that
+// into a non-nil interface that defeats every `a.librespot == nil` guard.
 func TestNewLeavesLibrespotNilWhenTheSessionIsNil(t *testing.T) {
 	var lrs *librespot.Session // exactly what main.go holds when Open fails
 
@@ -39,11 +37,8 @@ type fakePlayer struct {
 	// stopErr makes the teardown fail, which is the path where a restart is
 	// requested and never happens (aria.fm-hk2b).
 	stopErr error
-	// lastNorm is what the last StartWithToken was handed. Recorded rather
-	// than ignored because the normalisation preference reaches librespot
-	// ONLY through this argument — a plumbing bug between the settings file
-	// and here is silent otherwise, and sounds like nothing at all
-	// (aria.fm-ny3l).
+	// lastNorm is what the last StartWithToken was handed; the normalization
+	// preference reaches librespot only through it (aria.fm-ny3l).
 	lastNorm librespot.Normalisation
 
 	startCredErr    error

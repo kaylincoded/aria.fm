@@ -7,9 +7,8 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// aria.fm-bcl6: Resume replayed lastState.ProgressMs — a poll of the
-// cloud's view — while librespot's own reading for the same track was
-// further along, rewinding playback on every frozen resume.
+// aria.fm-bcl6: a frozen resume must prefer librespot's own position over
+// lastState.ProgressMs, the cloud poll's older view.
 
 func TestParsePlayerPositionReadsTheStringEncodedField(t *testing.T) {
 	// The shape librespot-ffi actually emits: position_ms is a STRING.
@@ -103,7 +102,7 @@ func TestLocalPositionIsClampedToTheTrackLength(t *testing.T) {
 	}
 }
 
-// The regression itself, with the numbers off the 2026-09-24 capture.
+// The aria.fm-bcl6 regression, with numbers from a real capture.
 func TestFrozenResumePrefersLibrespotOverTheStaleSnapshot(t *testing.T) {
 	a := &App{}
 	a.playbackFrozen = true

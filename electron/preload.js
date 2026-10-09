@@ -12,32 +12,27 @@ contextBridge.exposeInMainWorld('ariaShell', {
   maximize: () => ipcRenderer.invoke('win:maximize'), // toggles maximize/unmaximize
   close: () => ipcRenderer.invoke('win:close'),
   toggleFullscreen: () => ipcRenderer.invoke('win:fullscreen'),
-  // Display scale (aria.fm-js84). Real shell zoom, not a CSS transform, so
-  // the layout viewport shrinks with it and vh-sized surfaces stay window-
-  // sized. The renderer owns the value and its persistence; this only
-  // applies it. Its presence is also how the frontend knows zoom is ours to
-  // drive here — in a browser there is no ariaShell and the platform's own
-  // Ctrl +/- is left alone.
+  // Display scale (aria.fm-js84): real shell zoom, not a CSS transform, so
+  // vh-sized surfaces stay window-sized. The renderer owns the value. Its
+  // presence tells the frontend zoom is its to drive; in a browser the
+  // platform's own Ctrl +/- is left alone.
   setZoom: (factor) => ipcRenderer.invoke('win:zoom', factor),
 
-  // Restart the app to finish an applied update (aria.fm-qcdr). On macOS the
-  // update replaced the whole bundle underneath the running process, so a
-  // restart is not a nicety — it is the only way the new version takes
-  // effect. Its presence is also how the frontend knows it can offer the
-  // button at all: in a browser there is no ariaShell.
+  // Restart to finish an applied update (aria.fm-qcdr); on macOS it is the
+  // only way the new bundle takes effect. Its presence tells the frontend it
+  // can offer the button.
   restart: () => ipcRenderer.invoke('app:restart'),
+
+  // This launch's API credential (aria.fm-hl3n.6), for the Authorization
+  // header on /api and the event socket's subprotocol. Resolves to null on
+  // any page that isn't the sidecar's own origin; main.js decides.
+  apiCredential: () => ipcRenderer.invoke('api:credential'),
 });
 
-// macOS chrome parity: the window uses titleBarStyle 'hiddenInset' (set in
-// main.js) to match Wails' MacTitleBarHiddenInset. Wails also set
-// InvisibleTitleBarHeight:50 — an invisible 50px draggable strip at the top of
-// the content. Replicate it by injecting a fixed, transparent drag region.
-//
-// This is injected from the shell (not the frontend) so the shared, Go-served
-// UI stays identical for the Wails and chromium --app paths. Like the old Wails
-// strip, it captures clicks in the top 50px to start a window drag; that region
-// of the macOS layout was kept clear under the inset traffic lights. Linux and
-// Windows use a native frame and need nothing here.
+// macOS: the window uses titleBarStyle 'hiddenInset' (main.js), so inject an
+// invisible 50px drag strip at the top of the content. It lives in the shell
+// so the Go-served UI stays the same in a browser. Linux and Windows use a
+// native frame and need nothing here.
 if (process.platform === 'darwin') {
   const addDragStrip = () => {
     if (document.getElementById('aria-mac-drag')) return;
@@ -62,14 +57,10 @@ if (process.platform === 'darwin') {
       'z-index:0',
       '-webkit-app-region:drag',
     ].join(';');
-    // Insert FIRST, not append. Chromium builds the draggable region by walking
-    // the DOM in order — each drag rect unions, each no-drag rect subtracts —
-    // and the LAST element wins an overlap. Appended last, the strip re-added
-    // the whole band as draggable AFTER a control's no-drag subtraction, so the
-    // BackBar's clicks were swallowed on mac (aria.fm-bck). Injected first, the
-    // strip unions the band, then interactive controls later in the DOM subtract
-    // their holes and stay clickable. (z-index handles paint order for clicks;
-    // DOM order handles the draggable-region hole — both are needed.)
+    // Insert FIRST, not append: Chromium builds the drag region in DOM order
+    // (drag unions, no-drag subtracts, the last element wins an overlap), so
+    // an appended strip swallows later controls' clicks (aria.fm-bck). z-index
+    // handles paint order; DOM order handles the hole. Both are needed.
     document.body.insertBefore(strip, document.body.firstChild);
   };
 

@@ -13,12 +13,9 @@ import (
 )
 
 // embeddedLib is the librespot-ffi cdylib baked into the binary at build
-// time. The Taskfile build/test tasks fetch the prebuilt cdylib (from the
-// librespot-ffi repo's package registry, pinned in librespot-ffi.version)
-// into embedded/librespot_ffi.so before `go build`; that path is
-// .gitignored, so a linux build requires the fetch to run first (go:embed
-// is a compile-time dependency — no way to make it optional without a
-// build tag, which we deliberately dropped).
+// time. The Taskfile build/test tasks fetch the prebuilt cdylib (pinned in
+// librespot-ffi.version) into embedded/librespot_ffi.so (.gitignored) before
+// `go build`, so a linux build requires the fetch to run first.
 //
 //go:embed embedded/librespot_ffi.so
 var embeddedLib []byte
@@ -40,10 +37,9 @@ func Locate() (string, error) {
 // a content-hash filename and returns that path. dlopen needs a real
 // filesystem path, so the bytes have to land on disk.
 //
-// The hash in the name does two jobs: a new app version drops a new file
-// instead of clobbering one a running process may still have mmap'd (the
-// reason embedding makes self-update tractable), and an unchanged version
-// reuses the copy extracted on a prior launch.
+// The hash means a new version never clobbers a file a running process may
+// have mmap'd, and an unchanged version reuses the prior launch's copy once
+// its bytes are checked.
 func extractEmbedded() (string, error) {
 	if len(embeddedLib) == 0 {
 		return "", errors.New("librespot: embedded cdylib is empty — stage internal/librespot/embedded/librespot_ffi.so before building (the Taskfile build tasks do this)")
@@ -62,8 +58,8 @@ func extractEmbedded() (string, error) {
 	}
 
 	dst := filepath.Join(libDir, name)
-	if _, err := os.Stat(dst); err == nil {
-		return dst, nil // already extracted; content matches by hash
+	if cachedCopyMatches(dst, embeddedLib) {
+		return dst, nil // already extracted, and still the same bytes
 	}
 
 	// Stage to a temp file in the same dir, then rename. A partial write

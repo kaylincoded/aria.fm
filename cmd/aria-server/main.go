@@ -1,8 +1,6 @@
-// Command aria-server exposes the Aria Go backend as a local
-// HTTP+WebSocket server (Iris), the first step of the Wails→Electron
-// migration. It constructs the same services as the Wails entrypoint
-// (main.go) but drives events through a WebSocket hub instead of the Wails
-// runtime, and serves the built frontend over plain HTTP.
+// Command aria-server exposes the aria.fm Go backend to the Electron shell as
+// a loopback HTTP+WebSocket server (Iris): it serves the built frontend,
+// pushes events through a WebSocket hub, and maps App methods onto /api.
 //
 // Endpoints:
 //
@@ -13,9 +11,6 @@
 //	POST /api/<MethodName>      call an App method; JSON result, or
 //	                            non-2xx {"error": msg, code?, status?}
 //	                            (see errorEnvelope)
-//
-// Only a few proof /api endpoints are wired here (getVersion,
-// getSettings, getPlaybackState); the full surface lands in a later chunk.
 package main
 
 import (
@@ -25,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -34,24 +30,26 @@ import (
 	"time"
 
 	"aria.fm/app"
+	"aria.fm/internal/apicred"
 	"aria.fm/internal/audio"
-	"aria.fm/internal/auth"
 	"aria.fm/internal/cache"
 	"aria.fm/internal/imgproxy"
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/localorigin"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/shellauth"
+	"aria.fm/internal/upstream"
 	"aria.fm/internal/webapi"
 	"aria.fm/internal/webui"
 	"aria.fm/internal/wshub"
 
 	"github.com/kataras/iris/v12"
 	icache "github.com/kataras/iris/v12/cache"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
-// defaultAddr is the loopback bind address. The Electron shell will load
-// http://127.0.0.1:34115.
+// defaultAddr is the loopback bind address the Electron shell loads.
 const defaultAddr = "127.0.0.1:34115"
 
 // maxCSPReportBytes caps a violation report read. Reports are a few hundred
@@ -64,13 +62,9 @@ var addr = defaultAddr
 
 // resolveAddr reads ARIA_SERVER_ADDR and validates it is loopback.
 //
-// The override exists so a probe suite can drive a real listener without
-// colliding with a running aria.fm on the fixed port (aria.fm-hvdl). It
-// deliberately cannot widen the bind surface: the whole security posture of
-// this server is that it is reachable only from this machine, and an env var
-// that could publish it to a LAN would trade that away for test convenience.
-// Anything that is not a loopback host is refused, and the process exits
-// rather than starting on an address the operator did not mean.
+// The override lets a probe suite run beside a live aria.fm (aria.fm-hvdl).
+// It must never widen the bind surface: the server's security posture is that
+// only this machine can reach it, so any non-loopback host is refused.
 func resolveAddr(env string) (string, error) {
 	if env == "" {
 		return defaultAddr, nil
@@ -108,6 +102,20 @@ func main() {
 	}
 	addr = resolved
 
+	// Every /api and /ws caller must present this (aria.fm-hl3n.6). The shell
+	// hands it over in the environment; a hand-started server mints its own
+	// and prints where to open the UI, since nothing else can learn it.
+	apiCredential, minted, err := apicred.Load(os.Getenv)
+	if err != nil {
+		log.Fatalf("aria-server: %v", err)
+	}
+	if minted {
+		// The fragment never reaches a server, so the credential doesn't
+		// land in any access log on the way in.
+		fmt.Fprintf(os.Stderr, "aria-server: no %s given; open the UI at http://%s/#credential=%s\n",
+			apicred.EnvVar, addr, apiCredential)
+	}
+
 	// Must run before librespot.Open loads the cdylib — on windows it
 	// redirects the process std handles the Rust logger writes to.
 	setupLogging()
@@ -119,17 +127,10 @@ func main() {
 	startedAt := time.Now()
 
 	// Shell-lifetime watchdog (aria.fm-9zr). The Electron shell spawns us with
-	// a piped stdin and this env set; stdin EOF means the shell died — by ANY
-	// means, including SIGKILL, where no signal ever reaches us. Env-guarded so
-	// terminal-launched servers (interactive stdin, or </dev/null under nohup)
-	// are unaffected.
-	//
-	// This used to be io.Copy with both return values discarded and an
-	// unconditional os.Exit(0), which cannot tell EOF from a read error: a
-	// transient pipe error killed the sidecar as thoroughly as a dead shell,
-	// with exit status 0 and no other trace. That is the shape of the silent
-	// deaths in aria.fm-zj0k / aria.fm-y70. See classifyStdinEnd for what each
-	// path now means and why only one of them is fatal on its own (aria.fm-qltj).
+	// a piped stdin and this env set; stdin EOF means the shell died, even by
+	// SIGKILL. Env-guarded so terminal-launched servers are unaffected. A read
+	// error alone is not fatal; see classifyStdinEnd (aria.fm-qltj; silent
+	// deaths: aria.fm-zj0k, aria.fm-y70).
 	if os.Getenv(watchdogEnv) == "1" {
 		w := watchdog{
 			stdin:     os.Stdin,
@@ -143,33 +144,17 @@ func main() {
 		go w.run()
 	}
 
-	// --- Services: mirror main.go, minus the Wails app/window. ---
-	authMgr, err := auth.New(auth.Config{
-		ClientID:    auth.DefaultClientID,
-		RedirectURI: auth.DefaultRedirectURI,
-		Scopes:      auth.DefaultScopes,
-	})
+	// --- Services. ---
+	// Providers come first: the Web API client and librespot session below
+	// read their tokens from the provider's grants.
+	linked, err := registerProviders(slog.Default())
 	if err != nil {
-		log.Fatalf("aria-server: auth.New: %v", err)
+		log.Fatalf("aria-server: providers: %v", err)
 	}
-	// Second grant, for the librespot session only — different client-id,
-	// different keyring entry, refreshed independently. See
-	// auth.SessionClientID for why one token can't do both jobs.
-	sessionAuthMgr, err := auth.New(auth.Config{
-		ClientID:    auth.SessionClientID,
-		RedirectURI: auth.SessionRedirectURI,
-		Scopes:      auth.SessionScopes,
-		KeyringUser: auth.SessionKeyringUser,
-	})
-	if err != nil {
-		log.Fatalf("aria-server: auth.New (librespot grant): %v", err)
-	}
-	// Warm the OAuth access token off the critical path. On boots where the
-	// persisted token has expired (>1h since last run) the first Web API
-	// call otherwise serializes behind keyring load + the
-	// accounts.spotify.com refresh; racing callers coalesce on refreshMu, so
-	// kicking the refresh now means the home page's first fetch finds a
-	// token already in flight (or done).
+	authMgr, sessionAuthMgr := linked.spotify.WebAPI, linked.spotify.Session
+	// Warm the OAuth access token off the critical path so an expired token's
+	// refresh is already in flight when the first Web API call arrives;
+	// racing callers coalesce on refreshMu.
 	if authMgr.IsSignedIn() {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -205,10 +190,13 @@ func main() {
 		settingsStore = nil
 	}
 
-	// Headless App: nil Wails app + nil window. Window ops in app are
-	// nil-guarded, and events flow through the WebSocket hub.
-	hub := wshub.New(addr)
+	// Events flow through the WebSocket hub, which takes the same credential
+	// as /api.
+	hub := wshub.New(func(r *http.Request) bool { return apicred.Valid(r, apiCredential) }, addr)
 	appInstance := app.New(authMgr, sessionAuthMgr, apiClient, lrs, audioPlayer, cacheRoot, settingsStore)
+	if signIn, ok := linked.spotifyH.Auth(); ok {
+		app.ConnectSignIn(appInstance, signIn, linked.spotify.Credentials)
+	}
 	appInstance.SetEmitter(hub)
 
 	// --- Iris app + routes. ---
@@ -216,14 +204,14 @@ func main() {
 
 	// Security response headers, above the router so they reach the static
 	// frontend, /img, /health, /api and 404s alike (aria.fm-3mqe).
-	irisApp.UseRouter(securityHeaders(addr))
+	// The image proxy fetches only from the providers' declared hosts, and
+	// the CSP's img-src names exactly those (aria.fm-9mnj).
+	imgSvc := imgproxy.New(cacheRoot, linked.declaredDomains())
+	irisApp.UseRouter(securityHeaders(addr, imgSvc.CSPSources()))
 
-	// Frontend at "/". Production builds serve the dist embedded into the
-	// binary (location-independent, single-file release); dev builds serve
-	// frontend/dist from the working directory so a Vite rebuild needs no Go
-	// recompile. See internal/webui.
-	// index.html is served by hand so the per-request CSP nonce can be
-	// substituted into it (aria.fm-x1a1). Everything else is static.
+	// Frontend at "/": embedded in production builds, frontend/dist on disk in
+	// dev (see internal/webui). index.html is served by hand so the
+	// per-request CSP nonce can be substituted into it (aria.fm-x1a1).
 	irisApp.Get("/", serveIndex(webui.Assets()))
 	irisApp.Get("/index.html", serveIndex(webui.Assets()))
 	if webui.Embedded {
@@ -233,36 +221,21 @@ func main() {
 	}
 
 	// Image proxy at /img with a long server-side cache, matching the
-	// immutable Cache-Control the proxy already sets on responses.
-	// The image cache had no cap and no eviction: 634 MB after two months of
-	// ordinary use, and invisible in the Preferences cache panel because that
-	// walks only the audio directory (aria.fm-92k). The sweeper runs once at
-	// startup — the interesting case is an install that has been accumulating
-	// since before this existed — and every few hours after.
-	imgSvc := imgproxy.New(cacheRoot)
-	// Closed on interrupt so the sweeper's ticker does not outlive the
-	// process's intent to exit. It holds no resource shutdown waits on, so
-	// it is not part of the bounded-shutdown sequence below.
+	// immutable Cache-Control the proxy sets. The sweeper caps the on-disk
+	// image cache, at startup and every few hours (aria.fm-92k). sweeperDone
+	// is closed on interrupt; the sweeper holds nothing shutdown must wait on,
+	// so it is outside the bounded-shutdown sequence below.
 	sweeperDone := make(chan struct{})
 	imgSvc.StartSweeper(sweeperDone, imgproxy.DefaultMaxBytes)
 	irisApp.Get(imgproxy.Route, icache.Handler(24*time.Hour), iris.FromStd(imgSvc))
 
 	// Health check, and the shell's identity challenge (aria.fm-36u).
 	//
-	// Without ?nonce= this is the same {"ok":true} the shell's startup poll
-	// has always waited for, and that shape must not change: the poll is how
-	// the window gets shown at all.
-	//
-	// With ?nonce=, the responder proves it holds the per-launch secret the
-	// shell handed its own child at spawn. An attacker who binds this port
-	// after killing us can answer {"ok":true} trivially; it cannot produce
-	// the HMAC without reading our environment. The shell refuses to load
-	// anything from a responder that fails this.
-	//
-	// A process with no secret answers WITHOUT a proof field rather than with
-	// an empty or fabricated one. The shell treats a missing proof as a
-	// refusal, so silence is the safe answer; inventing a proof would train
-	// the shell to accept one.
+	// Without ?nonce= this is the {"ok":true} the shell's startup poll waits
+	// for; that shape must not change. With ?nonce=, the responder proves via
+	// HMAC that it holds the per-launch secret the shell gave its child, so a
+	// squatter on the port cannot pass. With no secret, omit the proof field
+	// entirely; the shell treats a missing proof as a refusal.
 	shellSecret := os.Getenv(shellauth.EnvVar)
 	irisApp.Get("/health", func(ctx iris.Context) {
 		nonce := ctx.URLParam("nonce")
@@ -272,9 +245,8 @@ func main() {
 		}
 		proof, err := shellauth.Proof(shellSecret, nonce)
 		if err != nil {
-			// Deliberately not an HTTP error: the startup poll treats a
-			// non-200 as "not up yet" and would wait out its whole timeout
-			// on a server that is running perfectly well.
+			// Not an HTTP error: the startup poll treats a non-200 as "not
+			// up yet" and would wait out its whole timeout.
 			log.Printf("aria-server: health challenge unanswerable: %v", err)
 			_ = ctx.JSON(iris.Map{"ok": true})
 			return
@@ -282,27 +254,18 @@ func main() {
 		_ = ctx.JSON(iris.Map{"ok": true, "proof": proof})
 	})
 
-	// CSP violation sink (aria.fm-xix5). The report-only stage of the policy
-	// rollout needs somewhere for the browser to send what the candidate
-	// policy would have blocked; in the enforcing steady state this should
-	// receive nothing, so a report arriving later is a regression signal
-	// rather than noise.
+	// CSP violation sink (aria.fm-xix5). Under the enforcing policy this
+	// should receive nothing, so any report is a regression signal.
 	//
-	// Deliberately NOT under /api: that party is behind originGuard, and a
-	// browser posts a violation report with no Origin header at all — the
-	// guard would allow it today, but coupling the sink's reachability to the
-	// origin policy is how a report endpoint quietly stops receiving.
+	// Deliberately NOT under /api: browsers post reports with no Origin and
+	// no credential, and /api's guards would refuse them.
 	irisApp.Post("/csp-report", func(ctx iris.Context) {
-		// A violation report is a small JSON object. Reading a bounded prefix
-		// rather than the whole body keeps a hostile or runaway poster from
-		// making this an allocation lever — the sink exists to observe, and
-		// anything past the cap is not information we act on.
+		// Bounded read so a hostile poster cannot make this an allocation
+		// lever.
 		body, _ := io.ReadAll(io.LimitReader(ctx.Request().Body, maxCSPReportBytes))
 		if len(body) > 0 {
 			log.Printf("csp-report: %s", strings.TrimSpace(string(body)))
 		}
-		// 204: the browser is not waiting on us and has nothing to do with a
-		// response body.
 		ctx.StatusCode(http.StatusNoContent)
 	})
 
@@ -322,21 +285,16 @@ func main() {
 	// positional args; the method's data result is returned as JSON, errors
 	// as 500/400 {"error": msg}. Wired reflectively over every exported App
 	// method (minus lifecycle methods the server drives itself).
-	registerAPI(irisApp, appInstance)
+	registerAPI(irisApp, appInstance, apiCredential)
 
-	// --- Lifecycle: mirror main.go. Startup is async-safe (session
-	// bring-up is a goroutine hop inside it) and the frontend re-queries
-	// session state on mount, so nothing needs the listener up first —
-	// the old flat 500ms sleep here just delayed session readiness. ---
+	// --- Lifecycle. Startup is async-safe and the frontend re-queries
+	// session state on mount, so nothing needs the listener up first. ---
 	go appInstance.Startup()
 
-	// Bounded shutdown (aria.fm-pak). iris's interrupt listener runs the
-	// registered tasks and then simply returns — it never exits the process,
-	// and with WithoutInterruptHandler it does not stop the listener either —
-	// while main is parked in RunNowPlaying below. So a task that blocks left
-	// the sidecar alive on SIGTERM with :34115 held and /health answering 200
-	// for a server on its way out. Stop accepting first, then tear the services
-	// down, and exit on a deadline whether or not that finished.
+	// Bounded shutdown (aria.fm-pak). iris's interrupt listener never exits
+	// the process, and main is parked in RunNowPlaying, so a blocked task
+	// would leave the sidecar holding :34115. Stop accepting, tear services
+	// down, and exit on a deadline either way.
 	iris.RegisterOnInterrupt(func() {
 		close(sweeperDone)
 		ok := runBoundedShutdown(func() {
@@ -389,6 +347,43 @@ var excludedMethods = map[string]bool{
 	"SetEmitter": true,
 }
 
+// apiGuards is the full middleware chain in front of every /api route, in
+// order. Tests build their party from it so they exercise production wiring.
+func apiGuards(credential string) []iris.Handler {
+	return []iris.Handler{originGuard(addr), credentialGuard(credential)}
+}
+
+// timingEnv turns on a log line per /api call with its server-side wall time
+// and the upstream busy time inside it, for the perf harness
+// (aria.fm-lf48.17). Off by default: it logs every call.
+const timingEnv = "ARIA_TIMING"
+
+// timing logs each /api call's wall time and how much of it an upstream
+// request was in flight (upstream.Busy). Overlapping calls share busy time,
+// so the harness reads only calls it made one at a time.
+func timing() iris.Handler {
+	return func(ctx iris.Context) {
+		start, busy := time.Now(), upstream.Busy()
+		ctx.Next()
+		log.Printf("timing: %s wall_us=%d upstream_us=%d",
+			strings.TrimPrefix(ctx.Path(), "/api/"),
+			time.Since(start).Microseconds(), (upstream.Busy() - busy).Microseconds())
+	}
+}
+
+// credentialGuard refuses any /api call that doesn't carry this launch's
+// credential (aria.fm-hl3n.6). originGuard alone lets every non-browser local
+// process through; this is what stops them.
+func credentialGuard(credential string) iris.Handler {
+	return func(ctx iris.Context) {
+		if !apicred.Valid(ctx.Request(), credential) {
+			ctx.StopWithJSON(iris.StatusUnauthorized, iris.Map{"error": "missing or invalid api credential", "code": "api_credential"})
+			return
+		}
+		ctx.Next()
+	}
+}
+
 // originGuard rejects cross-origin browser requests (CSRF/DNS-rebinding) to
 // the state-changing /api surface. Loopback binding stops remote callers but
 // not a malicious web page on the same machine; a present Origin must match an
@@ -424,13 +419,16 @@ func errorEnvelope(err error) iris.Map {
 // registerAPI reflectively wires POST /api/<MethodName> for every exported App
 // method except the excluded lifecycle ones. Each handler decodes the request
 // body as a JSON array of positional args, invokes the method, and writes the
-// data result (or an error envelope). The whole party sits behind originGuard.
-func registerAPI(irisApp *iris.Application, a *app.App) {
+// data result (or an error envelope). The whole party sits behind apiGuards.
+func registerAPI(irisApp *iris.Application, a *app.App, credential string) {
 	v := reflect.ValueOf(a)
 	t := v.Type()
 
 	api := irisApp.Party("/api")
-	api.Use(originGuard(addr))
+	api.Use(apiGuards(credential)...)
+	if os.Getenv(timingEnv) == "1" {
+		api.Use(timing())
+	}
 
 	for i := 0; i < t.NumMethod(); i++ {
 		m := t.Method(i)
@@ -501,6 +499,23 @@ func makeHandler(method reflect.Value) iris.Handler {
 		// Shapes: (), (error) -> {}; (T), (T, error) -> JSON of T.
 		if dataOuts == 0 {
 			_ = ctx.JSON(iris.Map{})
+			return
+		}
+		// Providers SDK messages go out as protojson, which the frontend's
+		// generated types parse (aria.fm-lf48.3.2); everything else as
+		// plain JSON.
+		if m, ok := out[0].Interface().(proto.Message); ok {
+			if !m.ProtoReflect().IsValid() {
+				_ = ctx.JSON(nil)
+				return
+			}
+			b, err := protojson.Marshal(m)
+			if err != nil {
+				ctx.StopWithJSON(iris.StatusInternalServerError, errorEnvelope(err))
+				return
+			}
+			ctx.ContentType("application/json")
+			_, _ = ctx.Write(b)
 			return
 		}
 		_ = ctx.JSON(out[0].Interface())

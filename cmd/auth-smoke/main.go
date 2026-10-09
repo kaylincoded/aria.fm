@@ -19,7 +19,9 @@ import (
 	"os"
 	"time"
 
-	"aria.fm/internal/auth"
+	"aria.fm/internal/secretstore"
+	"aria.fm/provider/spotify"
+	"aria.fm/provider/spotify/auth"
 )
 
 func main() {
@@ -30,6 +32,7 @@ func main() {
 		ClientID:    auth.DefaultClientID,
 		RedirectURI: auth.DefaultRedirectURI,
 		Scopes:      auth.DefaultScopes,
+		Secrets:     secretstore.ForProvider(spotify.ID, spotify.LegacySecrets()),
 	})
 	if err != nil {
 		log.Fatalf("auth.New: %v", err)

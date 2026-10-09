@@ -1,5 +1,6 @@
 import type { ToastFn } from "../../components/Toast";
-import type { Track } from "../../types/spotify";
+import type { Track } from "@aria-fm/sdk";
+import { legacyId, legacyTrack, legacyUri } from "../legacy";
 import { addUrisToPlaylist } from "../addToPlaylist";
 import * as backend from "../backend";
 import { formatError } from "../format";
@@ -8,7 +9,7 @@ import { goToRadioItem, startRadioItem } from "./radio";
 import * as lib from "../librarySet";
 import { requestNewPlaylist } from "../playlistOps";
 import { creditsAvailable, requestCredits } from "../creditsOps";
-import { copyToClipboard, trackURL } from "../spotifyURL";
+import { copyToClipboard } from "../clipboard";
 import {
   ensureCurrentUserID,
   ensureUserPlaylists,
@@ -25,10 +26,9 @@ export interface TrackMenuCallbacks {
   // Push a toast. kind defaults to "error" in the underlying provider,
   // so confirmation toasts must opt into "info".
   toast: ToastFn;
-  // Open the credits modal (aria.fm-mtcj). Defaults to requestCredits, so
-  // no call site can forget to OFFER the entry; a site with teardown of
-  // its own overrides it to run that first. The command palette has to:
-  // opening a modal leaves the palette, and it does not close itself.
+  // Open the credits modal (aria.fm-mtcj). Defaults to requestCredits; a
+  // site with its own teardown (the command palette, which doesn't close
+  // itself) overrides it to run that first.
   viewCredits?: (track: Track) => void;
 }
 
@@ -40,12 +40,12 @@ export function buildTrackMenu(
   track: Track,
   cb: TrackMenuCallbacks,
 ): ContextMenuItem[] {
-  const saved = lib.isSaved("track", track.id);
+  const id = legacyId(track.refs);
+  const uri = legacyUri(track.refs);
+  const saved = lib.isSaved("track", id);
 
-  // Add-to-playlist submenu: "+ New playlist" + the user's own playlists
-  // (filtered to owned — adding to a followed-but-not-owned playlist
-  // 403s). Lazily loads the playlist list; the open menu re-renders via
-  // userContext's subscribe once it arrives.
+  // Add-to-playlist lists only owned playlists; adding to a followed one
+  // 403s. The open menu re-renders once the lazy load arrives.
   ensureUserPlaylists();
   ensureCurrentUserID();
   const uid = peekCurrentUserID();
@@ -55,7 +55,7 @@ export function buildTrackMenu(
   const addToPlaylistSub: ContextMenuItem[] = [
     {
       label: "+ New playlist",
-      onSelect: () => requestNewPlaylist([track.uri]),
+      onSelect: () => requestNewPlaylist([uri]),
     },
   ];
   if (ownPlaylists.length > 0) {
@@ -63,7 +63,7 @@ export function buildTrackMenu(
     for (const p of ownPlaylists) {
       addToPlaylistSub.push({
         label: p.name,
-        onSelect: () => addUrisToPlaylist(p.id, p.name, [track.uri], cb.toast),
+        onSelect: () => addUrisToPlaylist(p.id, p.name, [uri], cb.toast),
       });
     }
   }
@@ -73,16 +73,16 @@ export function buildTrackMenu(
       label: saved ? "Remove from Liked Songs" : "Save to Liked Songs",
       leading: saved ? "check" : undefined,
       onSelect: async () => {
-        const cur = lib.isSaved("track", track.id) ?? false;
-        lib.setSaved("track", track.id, !cur);
+        const cur = lib.isSaved("track", id) ?? false;
+        lib.setSaved("track", id, !cur);
         try {
           if (cur) {
-            await backend.RemoveSavedTracks([track.id]);
+            await backend.RemoveSavedTracks([id]);
           } else {
-            await backend.SaveTracks([track.id]);
+            await backend.SaveTracks([id]);
           }
         } catch (e) {
-          lib.invalidate("track", track.id);
+          lib.invalidate("track", id);
           cb.toast(formatError(e, "Could not update Liked Songs"));
         }
       },
@@ -96,15 +96,15 @@ export function buildTrackMenu(
       label: "Add to queue",
       onSelect: async () => {
         try {
-          await backend.AddToQueue(track.uri);
+          await backend.AddToQueue(uri);
           cb.toast("Added to queue", "info", "queue");
         } catch (e) {
           cb.toast(formatError(e, "Could not add to queue"));
         }
       },
     },
-    startRadioItem(track.uri, cb.toast),
-    ...(cb.navRadio ? [goToRadioItem(track.uri, cb.navRadio)] : []),
+    startRadioItem(uri, cb.toast),
+    ...(cb.navRadio ? [goToRadioItem(uri, cb.navRadio)] : []),
     { kind: "separator" },
   ];
 
@@ -114,7 +114,7 @@ export function buildTrackMenu(
     const a = track.artists[0];
     items.push({
       label: "Go to artist",
-      onSelect: () => cb.navArtist(a.id),
+      onSelect: () => cb.navArtist(legacyId(a.refs)),
     });
   } else if (track.artists.length > 1) {
     items.push({
@@ -122,35 +122,35 @@ export function buildTrackMenu(
       trailing: "submenu",
       submenu: track.artists.map((a) => ({
         label: a.name,
-        onSelect: () => cb.navArtist(a.id),
+        onSelect: () => cb.navArtist(legacyId(a.refs)),
       })),
     });
   }
 
-  if (track.album?.id) {
+  const albumId = legacyId(track.album?.refs);
+  if (albumId) {
     items.push({
       label: "Go to album",
-      onSelect: () => cb.navAlbum(track.album.id),
+      onSelect: () => cb.navAlbum(albumId),
     });
   }
 
-  // Before the separator, with the other things you can do WITH the track
-  // rather than to it. Hidden when no provider is mounted, rather than
-  // offered as an entry that would do nothing.
+  // Hidden when no credits provider is mounted, rather than doing nothing.
   if (creditsAvailable()) {
     items.push({
       label: "View credits",
-      onSelect: () => (cb.viewCredits ?? requestCredits)(track),
+      onSelect: () => (cb.viewCredits ? cb.viewCredits(track) : requestCredits(legacyTrack(track))),
     });
   }
 
   items.push({ kind: "separator" });
 
-  items.push({
+  const link = track.share?.url;
+  if (link) items.push({
     label: "Copy link to song",
     trailing: "external",
     onSelect: async () => {
-      const ok = await copyToClipboard(trackURL(track.id));
+      const ok = await copyToClipboard(link);
       cb.toast(
         ok ? "Link copied to clipboard" : "Could not copy link",
         ok ? "info" : "error",
@@ -160,7 +160,7 @@ export function buildTrackMenu(
   });
 
   if (saved === undefined) {
-    void lib.fetchSaved("track", track.id);
+    void lib.fetchSaved("track", id);
   }
 
   return items;

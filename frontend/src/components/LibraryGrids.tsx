@@ -27,22 +27,17 @@ import { AlbumCard, ArtistCard, Grid, PlaylistCard } from "./EntityCards";
 import { EmptyState } from "./EmptyState";
 import { SkeletonGrid } from "./Skeleton";
 import { useToast } from "./Toast";
+import { sdkAlbum, sdkArtist, sdkPlaylist } from "../lib/legacy";
 
-// The Library Albums / Artists / Playlists tabs. All three read from the
-// userContext caches (one whole-library fetch per kind, one notify on
-// completion); re-opening a tab is instant since the list is already
-// cached, and the caches are warmed on Library mount.
+// The Library Albums / Artists / Playlists tabs, read from the userContext
+// caches (one whole-library fetch per kind, warmed on Library mount).
 //
-// memo()'d because LibraryPage re-renders on every playback tick, and
-// without memo each tick would re-render the whole grid (and recreate every
-// card's onClick/onContextMenu closure). With memo they only re-render when
-// their own subscribe() fires (the library changed) or `filter` changes.
+// memo()'d because LibraryPage re-renders on every playback tick.
 //
-// `filter` is the Library filter's normalized query (aria.fm-m9v.7.7).
-// When set, the grid narrows to matches; a zero-match grid renders null and
-// LibraryPage owns the shared no-matches empty state. Ragged final rows are
-// fine here — filter results are exhaustive, never truncated to square a
-// grid (design D8).
+// `filter` is the Library filter's normalized query (aria.fm-m9v.7.7). A
+// zero-match grid renders null and LibraryPage owns the empty state. Ragged
+// final rows are fine: filter results are never truncated to square a grid
+// (design D8).
 
 interface GridFilterProps {
   filter?: string;
@@ -88,7 +83,7 @@ export const LibraryAlbums = memo(function LibraryAlbums({
       {items.map((a) => (
         <AlbumCard
           key={a.id}
-          album={a}
+          album={sdkAlbum(a)}
           highlight={filter}
           onClick={() => {
             hintAlbum(a);
@@ -96,7 +91,7 @@ export const LibraryAlbums = memo(function LibraryAlbums({
           }}
           onContextMenu={(e) =>
             ctxMenu.open(e, () =>
-              buildAlbumMenu(a, {
+              buildAlbumMenu(sdkAlbum(a), {
                 navArtist: (id) => nav.navigate({ kind: "artist", id }),
                 navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                 toast: (m, k) => toast.push(m, k),
@@ -147,7 +142,7 @@ export const LibraryArtists = memo(function LibraryArtists({
       {items.map((a) => (
         <ArtistCard
           key={a.id}
-          artist={a}
+          artist={sdkArtist(a)}
           highlight={filter}
           onClick={() => {
             hintArtist(a);
@@ -155,7 +150,7 @@ export const LibraryArtists = memo(function LibraryArtists({
           }}
           onContextMenu={(e) =>
             ctxMenu.open(e, () =>
-              buildArtistMenu(a, {
+              buildArtistMenu(sdkArtist(a), {
                 navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                 toast: (m, k) => toast.push(m, k),
               }),
@@ -207,7 +202,7 @@ export const LibraryPlaylists = memo(function LibraryPlaylists({
       {items.map((p) => (
         <PlaylistCard
           key={p.id}
-          playlist={p}
+          playlist={sdkPlaylist(p, peekCurrentUserID())}
           highlight={filter}
           onClick={() => {
             hintPlaylist(p);
@@ -215,8 +210,7 @@ export const LibraryPlaylists = memo(function LibraryPlaylists({
           }}
           onContextMenu={(e) =>
             ctxMenu.open(e, () =>
-              buildPlaylistMenu(p, {
-                currentUserID: peekCurrentUserID(),
+              buildPlaylistMenu(sdkPlaylist(p, peekCurrentUserID()), {
                 navRadio: (seed) => nav.navigate({ kind: "station", seed }),
                 toast: (m, k) => toast.push(m, k),
                 onEdit: playlistOps.editPlaylist,

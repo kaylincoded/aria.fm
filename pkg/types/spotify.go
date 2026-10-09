@@ -39,10 +39,9 @@ type Album struct {
 	Images      []Image  `json:"images,omitempty"`
 	Artists     []Artist `json:"artists,omitempty"`
 	ReleaseDate string   `json:"release_date,omitempty"`
-	// ReleaseDatePrecision is "year", "month" or "day" — Spotify's own
-	// statement of how much of ReleaseDate is real. Older catalogue is
-	// routinely year-only, and without this a "1981" formats as a full date
-	// by inventing a month and a day (aria.fm-px0i).
+	// ReleaseDatePrecision is "year", "month" or "day": how much of
+	// ReleaseDate is real. Older catalog is often year-only, and without this
+	// a "1981" formats as a full date (aria.fm-px0i).
 	ReleaseDatePrecision string           `json:"release_date_precision,omitempty"`
 	AlbumType            string           `json:"album_type,omitempty"`
 	TotalTracks          int              `json:"total_tracks,omitempty"`
@@ -155,11 +154,9 @@ type PlaybackContext struct {
 type Queue struct {
 	CurrentlyPlaying *Track  `json:"currently_playing"`
 	Queue            []Track `json:"queue"`
-	// Queued is how many of Queue the user put there by hand. Neither the
-	// rest of the album playing nor autoplay's picks count: the badge answers
-	// "what did I queue", and a number that climbs on its own is chrome
-	// nobody can act on. Whether autoplay runs at all is a setting
-	// (aria.fm-bq4w).
+	// Queued is how many of Queue the user put there by hand; the rest of
+	// the album and autoplay's picks don't count, since the badge answers
+	// "what did I queue" (aria.fm-bq4w).
 	Queued int `json:"queued"`
 }
 
@@ -173,11 +170,6 @@ type StationView struct {
 	ImageURL string  `json:"image_url,omitempty"` // seed's hero artwork; "" → icon placeholder
 	Tracks   []Track `json:"tracks"`
 }
-
-// page envelope shared by every paginated endpoint. We expose explicit
-// per-item-type page wrappers below so the Wails reflection bridge sees
-// concrete types (generics are erased at the reflect.Type layer; concrete
-// instantiations are safest across the boundary).
 
 // SavedTracksPage is the paginated response of /v1/me/tracks.
 type SavedTracksPage struct {
@@ -303,11 +295,8 @@ type PlayRequest struct {
 // resolved at startup — the readout hides itself in that case.
 type CacheStats struct {
 	Enabled bool `json:"enabled"`
-	// UsedBytes and FileCount are the totals across EVERY part below, not
-	// the audio cache alone. They used to be audio-only while the panel
-	// labelled them "used", which hid the two largest things in the cache
-	// root — 634 MB of cover art and a metadata database — behind a number
-	// that looked complete (aria.fm-5eld).
+	// UsedBytes and FileCount are the totals across every part below, not
+	// the audio cache alone (aria.fm-5eld).
 	UsedBytes uint64 `json:"used_bytes"`
 	FileCount int    `json:"file_count"`
 	// LimitBytes is the AUDIO cap, the only one the user configures.
@@ -349,11 +338,9 @@ type LyricsLine struct {
 // TrackCredits is the performers, writers and producers behind a track,
 // as the desktop client shows them (aria.fm-mtcj).
 //
-// NOT from the public Web API, which has no credits at all. This comes
-// from an internal spclient view whose path says "experimental" — so it
-// can change shape or disappear without notice, and every field here is
-// optional on purpose. A track with no credits is a normal answer, not
-// an error.
+// Not from the public Web API, which has no credits; from an internal
+// "experimental" spclient view that can change without notice, so every
+// field is optional. No credits is a normal answer, not an error.
 type TrackCredits struct {
 	TrackTitle string `json:"track_title,omitempty"`
 	TrackURI   string `json:"track_uri,omitempty"`

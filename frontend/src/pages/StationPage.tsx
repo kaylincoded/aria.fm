@@ -9,6 +9,7 @@ import { scrollRowToCenter } from "../lib/scroll";
 import type { StationView, Track } from "../types/spotify";
 import { FadeImg } from "../components/FadeImg";
 import { useTrackArt } from "../lib/imageCache";
+import { sdkTrack } from "../lib/legacy";
 
 interface Props {
   seed: string;
@@ -20,10 +21,9 @@ interface Props {
 }
 
 // StationPage is the "Go to radio" browse view: a point-in-time snapshot of
-// a radio station. The header Play button starts the endless station
-// (StartRadio); clicking a row plays the snapshot as a one-off track list
-// from that point (which supersedes the station — same as any explicit
-// play). The station is dynamic, so this list is a preview, not a playlist.
+// a radio station. Both the header Play button and a row click start the
+// station (PlayStation) in the order shown. The station is dynamic, so this
+// list is a preview, not a playlist.
 export function StationPage({
   seed,
   currentTrackUri,
@@ -37,21 +37,16 @@ export function StationPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Through the same-origin proxy, like every other image sink in the app.
-  // This one loaded station.image_url raw, which made it the single
-  // cross-origin <img> in the product — and under an enforcing
-  // Content-Security-Policy the only surface that violated img-src on a
-  // healthy system (aria.fm-9mnj, measured in artifacts/csp-sweep-live-*.txt).
+  // Through the same-origin proxy like every other image sink; a raw
+  // cross-origin URL violates the CSP img-src (aria.fm-9mnj).
   const cover = useTrackArt(station?.image_url);
 
   // reloadKey lets the retry button re-run the fetch for the same seed.
   const [reloadKey, setReloadKey] = useState(0);
   const retry = useCallback(() => setReloadKey((k) => k + 1), []);
 
-  // Scroll the currently-playing row into view once the list loads. The
-  // backend serves a cached snapshot, so the current track sits wherever it
-  // naturally fell in the list (or is absent once playback passes row 100) —
-  // the highlight has to find it, not the other way around.
+  // The backend serves a cached snapshot, so the current track sits wherever
+  // it fell in the list (or is absent past row 100); scroll to find it.
   const currentRowRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (station && currentTrackUri) {
@@ -171,7 +166,7 @@ export function StationPage({
             <div key={`${t.uri}-${i}`} ref={isCur ? currentRowRef : undefined}>
               <TrackRow
                 wrapTitle
-                track={t}
+                track={sdkTrack(t)}
                 isCurrent={isCur}
                 isPlaying={isCur && !!isCurrentTrackPlaying}
                 isPending={pendingPlayUri === t.uri}

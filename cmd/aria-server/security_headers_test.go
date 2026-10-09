@@ -13,14 +13,10 @@ import (
 	"aria.fm/internal/imgproxy"
 )
 
-// The policy is shipped report-only at full strictness on purpose: the stage
-// exists to find what a strict policy breaks, and one pre-relaxed to avoid
-// reports finds nothing (aria.fm-3mqe).
-
 func TestCandidateCSPBindsTheSocketToTheActualAddress(t *testing.T) {
 	// The allowlist must follow the bound address, or a probe on a scratch
 	// port tests a policy that names the wrong socket.
-	got := candidateCSP("127.0.0.1:34199", "")
+	got := candidateCSP("127.0.0.1:34199", "", testImgSources)
 	if !strings.Contains(got, "connect-src 'self' ws://127.0.0.1:34199") {
 		t.Fatalf("connect-src does not name the bound socket:\n%s", got)
 	}
@@ -30,7 +26,7 @@ func TestCandidateCSPBindsTheSocketToTheActualAddress(t *testing.T) {
 }
 
 func TestCandidateCSPDeniesByDefault(t *testing.T) {
-	got := candidateCSP("127.0.0.1:34115", "")
+	got := candidateCSP("127.0.0.1:34115", "", testImgSources)
 	for _, want := range []string{
 		"default-src 'none'",
 		"object-src 'none'",
@@ -46,11 +42,9 @@ func TestCandidateCSPDeniesByDefault(t *testing.T) {
 	}
 }
 
-// Contract C-6 forbids relaxing the policy to make the existing bundle load.
-// These are the two tokens that would do it, and the one-token fix is exactly
-// what will be tempting when style-src starts reporting.
+// Contract C-6 forbids relaxing the policy to make the bundle load.
 func TestCandidateCSPCarriesNoUnsafeTokens(t *testing.T) {
-	got := candidateCSP("127.0.0.1:34115", "")
+	got := candidateCSP("127.0.0.1:34115", "", testImgSources)
 	for _, forbidden := range []string{"unsafe-inline", "unsafe-eval", "unsafe-hashes"} {
 		if strings.Contains(got, forbidden) {
 			t.Errorf("policy contains %q — fix the bundle, not the policy", forbidden)
@@ -58,22 +52,18 @@ func TestCandidateCSPCarriesNoUnsafeTokens(t *testing.T) {
 	}
 }
 
-// Without a sink the report-only stage collects nothing, which makes the
-// whole stage decorative.
+// Without a sink, blocked violations go unreported.
 func TestCandidateCSPReportsSomewhere(t *testing.T) {
-	if !strings.Contains(candidateCSP("127.0.0.1:34115", ""), "report-uri "+cspReportRoute) {
+	if !strings.Contains(candidateCSP("127.0.0.1:34115", "", testImgSources), "report-uri "+cspReportRoute) {
 		t.Fatal("no report-uri; report-only would collect nothing")
 	}
 }
 
-// Enforcing, not report-only. Both of the violations the report-only stage
-// found are fixed rather than exempted (aria.fm-x1a1, aria.fm-9mnj), and the
-// flip rests on two clean sweeps over every content surface. Slipping back to
-// report-only would leave a policy that looks identical in a header dump and
-// blocks nothing at all (aria.fm-isye).
+// Enforcing, not report-only: slipping back would look identical in a header
+// dump and block nothing (aria.fm-isye).
 func TestSecurityHeadersEnforce(t *testing.T) {
 	app := iris.New()
-	app.UseRouter(securityHeaders("127.0.0.1:34115"))
+	app.UseRouter(securityHeaders("127.0.0.1:34115", testImgSources))
 	app.Get("/", func(ctx iris.Context) { ctx.WriteString("ok") })
 	if err := app.Build(); err != nil {
 		t.Fatal(err)
@@ -88,8 +78,7 @@ func TestSecurityHeadersEnforce(t *testing.T) {
 	if got := w.Header().Get("Content-Security-Policy-Report-Only"); got != "" {
 		t.Fatalf("shipped report-only, which blocks nothing: %q", got)
 	}
-	// Enforcing still reports. Losing the sink would make a regression on a
-	// surface no sweep covers invisible until a user noticed.
+	// Enforcing still reports, so a regression no sweep covers stays visible.
 	if got := w.Header().Get("Content-Security-Policy"); !strings.Contains(got, "report-uri") {
 		t.Error("enforcing policy carries no report-uri")
 	}
@@ -105,7 +94,7 @@ func TestSecurityHeadersEnforce(t *testing.T) {
 // that only covers matched routes leaves the error pages uncovered.
 func TestSecurityHeadersCoverA404(t *testing.T) {
 	app := iris.New()
-	app.UseRouter(securityHeaders("127.0.0.1:34115"))
+	app.UseRouter(securityHeaders("127.0.0.1:34115", testImgSources))
 	app.Get("/", func(ctx iris.Context) { ctx.WriteString("ok") })
 	if err := app.Build(); err != nil {
 		t.Fatal(err)
@@ -122,7 +111,7 @@ func TestSecurityHeadersCoverA404(t *testing.T) {
 // The nonce is what lets style-src stay strict instead of taking the
 // 'unsafe-inline' shortcut C-6 forbids (aria.fm-x1a1).
 func TestCandidateCSPCarriesTheNonce(t *testing.T) {
-	got := candidateCSP("127.0.0.1:34115", "abc123")
+	got := candidateCSP("127.0.0.1:34115", "abc123", testImgSources)
 	if !strings.Contains(got, "script-src 'self' 'nonce-abc123'") {
 		t.Errorf("script-src does not carry the nonce:\n%s", got)
 	}
@@ -138,7 +127,7 @@ func TestCandidateCSPCarriesTheNonce(t *testing.T) {
 // An empty nonce must not produce 'nonce-' — a malformed source expression
 // that a browser may treat as unparseable, taking the whole directive with it.
 func TestCandidateCSPOmitsAnEmptyNonce(t *testing.T) {
-	got := candidateCSP("127.0.0.1:34115", "")
+	got := candidateCSP("127.0.0.1:34115", "", testImgSources)
 	if strings.Contains(got, "nonce-") {
 		t.Fatalf("empty nonce produced a source expression:\n%s", got)
 	}
@@ -147,9 +136,7 @@ func TestCandidateCSPOmitsAnEmptyNonce(t *testing.T) {
 	}
 }
 
-// Nonces must be unpredictable and per-request. A value reused across
-// requests is worth nothing: it ships in a header the page can read, so an
-// injected script could carry it.
+// Nonces must be unpredictable and per-request; see newNonce.
 func TestNoncesAreUniquePerCall(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 200; i++ {
@@ -177,7 +164,7 @@ func TestServedIndexNonceMatchesTheHeader(t *testing.T) {
 	}
 
 	app := iris.New()
-	app.UseRouter(securityHeaders("127.0.0.1:34115"))
+	app.UseRouter(securityHeaders("127.0.0.1:34115", testImgSources))
 	app.Get("/", serveIndex(os.DirFS(dir)))
 	if err := app.Build(); err != nil {
 		t.Fatal(err)
@@ -209,7 +196,7 @@ func TestServedIndexNonceChangesPerRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := iris.New()
-	app.UseRouter(securityHeaders("127.0.0.1:34115"))
+	app.UseRouter(securityHeaders("127.0.0.1:34115", testImgSources))
 	app.Get("/", serveIndex(os.DirFS(dir)))
 	if err := app.Build(); err != nil {
 		t.Fatal(err)
@@ -232,7 +219,7 @@ func TestServedIndexIsNotCacheable(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := iris.New()
-	app.UseRouter(securityHeaders("127.0.0.1:34115"))
+	app.UseRouter(securityHeaders("127.0.0.1:34115", testImgSources))
 	app.Get("/", serveIndex(os.DirFS(dir)))
 	if err := app.Build(); err != nil {
 		t.Fatal(err)
@@ -244,18 +231,11 @@ func TestServedIndexIsNotCacheable(t *testing.T) {
 	}
 }
 
-// img-src has to name every host the /img proxy can bounce to, because the
-// proxy answers anything it cannot serve with a 302 to the original URL and
-// CSP matches the source list against the TARGET of a redirect. A host the
-// proxy will fetch but the policy does not name has a fallback that is
-// blocked exactly when it fires — which, under an enforcing policy, is no
-// cover at all on every page the moment the proxy has a bad day.
-//
-// The policy derives these from imgproxy.CSPSources() rather than repeating
-// them, so this asserts the derivation held rather than re-listing hosts.
+// img-src has to name every host the /img proxy can 302 to, since CSP matches
+// the redirect target. This asserts the proxy's sources all reach the policy.
 func TestCandidateCSPNamesEveryProxyFallbackHost(t *testing.T) {
-	got := candidateCSP("127.0.0.1:34115", "")
-	sources := imgproxy.CSPSources()
+	got := candidateCSP("127.0.0.1:34115", "", testImgSources)
+	sources := testImgSources
 	if len(sources) == 0 {
 		t.Fatal("the proxy allows no hosts at all — either it stopped proxying or CSPSources broke")
 	}
@@ -268,3 +248,6 @@ func TestCandidateCSPNamesEveryProxyFallbackHost(t *testing.T) {
 		t.Error("img-src no longer starts from 'self'; the proxy's own same-origin responses need it")
 	}
 }
+
+// testImgSources stands in for the image proxy's sources.
+var testImgSources = imgproxy.New("", []string{".img.example"}).CSPSources()

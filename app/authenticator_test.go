@@ -6,10 +6,8 @@ import (
 	"testing"
 )
 
-// fakeAuth is the whole reason authenticator exists: four methods, scriptable,
-// constructible in a test. Before the seam, *auth.Manager was dereferenced
-// without a nil guard in six places, so any test reaching them panicked — and
-// that is most of what app.go does (aria.fm-hxwi).
+// fakeAuth is a scriptable authenticator, so tests can reach app.go code
+// without a real *auth.Manager (aria.fm-hxwi).
 type fakeAuth struct {
 	signedIn    bool
 	token       string
@@ -33,8 +31,8 @@ func (f *fakeAuth) GetAccessToken(context.Context) (string, error) {
 	return f.token, f.tokenErr
 }
 
-// The seam's acceptance test: this call panicked before, because a.auth was a
-// nil *auth.Manager. Reaching the first branch at all is the gain.
+// The seam's acceptance test: pollPlayback is reachable without a real
+// *auth.Manager.
 func TestPollPlaybackReturnsWhenSignedOut(t *testing.T) {
 	a := &App{auth: &fakeAuth{signedIn: false}}
 
@@ -51,8 +49,7 @@ func TestPollPlaybackReturnsWhenSignedOut(t *testing.T) {
 	}
 }
 
-// IsSignedIn is the /api endpoint the frontend calls at mount; it was
-// untestable for the same reason.
+// IsSignedIn is the /api endpoint the frontend calls at mount.
 func TestIsSignedInReadsTheAuthenticator(t *testing.T) {
 	for _, want := range []bool{true, false} {
 		a := &App{auth: &fakeAuth{signedIn: want}}
@@ -62,7 +59,7 @@ func TestIsSignedInReadsTheAuthenticator(t *testing.T) {
 	}
 }
 
-// A fake can now script a failure, which a concrete keyring-backed manager
+// A fake can script a failure, which a concrete keyring-backed manager
 // cannot be made to do from a unit test.
 func TestSignOutPropagatesAnError(t *testing.T) {
 	boom := errors.New("keyring is locked")

@@ -8,15 +8,9 @@ import (
 	"aria.fm/internal/settings"
 )
 
-// aria.fm-oy56. Normalisation and autoplay were both fixed into librespot at
-// session-build time, so the only way to honour either was to stop the session
-// and start a new one — which stops playback for a change that says nothing
-// about the current track. The patched librespot carries a live setter for
-// each, and the restart becomes the fallback rather than the mechanism.
-//
-// The thing these guard is the fallback staying a fallback. A live path that
-// silently stops working would look exactly like the old behaviour, which was
-// shipped and therefore looks normal.
+// aria.fm-oy56. Normalization and autoplay apply through live setters; a
+// session restart (which stops playback) is only the fallback. These guard
+// against the live path silently breaking and the restart taking over.
 
 func liveApp(t *testing.T) (*App, *fakePlayer) {
 	t.Helper()
@@ -41,8 +35,7 @@ func TestNormalisationAppliesWithoutRestarting(t *testing.T) {
 	if lrs.lastNormSet.Mode != librespot.NormalisationAlbum {
 		t.Errorf("player was handed mode %d, want album", lrs.lastNormSet.Mode)
 	}
-	// The whole point. A stop here is playback ending under the user for a
-	// gain change.
+	// A stop here is playback ending under the user for a gain change.
 	if lrs.stopCalls != 0 {
 		t.Errorf("the session was stopped %d times; the live path must not restart anything", lrs.stopCalls)
 	}
@@ -58,8 +51,7 @@ func TestNormalisationFallsBackToTheRestartWhenUnsupported(t *testing.T) {
 	if err := a.SetNormalisation("auto"); err != nil {
 		t.Fatalf("SetNormalisation: %v", err)
 	}
-	// An older pinned cdylib still has to honour the setting, by the only
-	// route it has.
+	// An older pinned cdylib still has to honor the setting via restart.
 	if lrs.stopCalls != 1 {
 		t.Errorf("stopCalls = %d, want 1 — an unsupported setter must still apply the change", lrs.stopCalls)
 	}
@@ -82,9 +74,7 @@ func TestNormalisationFallsBackWhenTheLiveCallFails(t *testing.T) {
 	}
 }
 
-// No session is not a failure. The preference is persisted and the next start
-// carries it as an argument, so there is nothing to apply and nothing to
-// restart.
+// No session is not a failure: the next start carries the persisted value.
 func TestNormalisationWithNoSessionNeitherAppliesNorRestarts(t *testing.T) {
 	a, lrs := liveApp(t)
 	a.mu.Lock()
@@ -148,9 +138,8 @@ func TestLivePreferencesStillRejectRubbish(t *testing.T) {
 	}
 }
 
-// The preference the player is handed has to be the one that was just saved,
-// not the one that was there before. Reading the store before the write is the
-// obvious way to get this wrong and it is invisible without checking the value.
+// The player must get the value just saved, not the one read before the
+// write.
 func TestNormalisationAppliesTheNewValueNotTheOld(t *testing.T) {
 	a, lrs := liveApp(t)
 	if err := a.settings.Update(func(s *settings.Settings) {

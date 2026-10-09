@@ -7,25 +7,22 @@ import (
 	"strings"
 	"time"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
+	"aria.fm/provider/spotify/auth"
 )
 
-// Spotify's up-next queue, and the three things Aria has to compensate for in
-// it: that a queue add against no live session is accepted and dropped
-// (pendingQueue), that the endpoint cannot distinguish a hand-queued track
-// from the next album track (userQueued), and that it answers with a stale
-// list for a beat after a context switch (queueSettle).
-//
-// Split out of app.go by aria.fm-q2w8. Moved verbatim.
+// Spotify's up-next queue, and the three things the app compensates for in
+// it: a queue add against no live session is accepted and dropped
+// (pendingQueue), the endpoint cannot distinguish a hand-queued track from the
+// next album track (userQueued), and it answers with a stale list for a beat
+// after a context switch (queueSettle).
 
 // GetQueue returns the now-playing track plus the upcoming queue, or nil
 // if there is no active playback context and nothing is parked.
 //
-// Parked adds (see pendingQueue) are appended after whatever Spotify holds:
-// they were added later and go out in that order on flush, so the panel shows
-// the same sequence that will actually play.
+// Parked adds are appended after whatever Spotify holds, matching the order
+// they go out on flush.
 func (a *App) GetQueue() (*types.Queue, error) {
 	a.mu.RLock()
 	retired := a.queueRetired
@@ -71,12 +68,8 @@ func (a *App) withCounts(q *types.Queue) *types.Queue {
 // AddToQueue appends a track URI to the aria.fm queue. URI shape:
 // "spotify:track:<id>" or "spotify:episode:<id>".
 //
-// With no live session the add can't go to Spotify — it would be accepted and
-// discarded — so it is parked locally until one exists (aria.fm-bq4w).
-//
-// Restored after 4f6c4b4 removed it alongside parkQueueAdd while introducing
-// the hand-queued counters this now feeds; the frontend never stopped calling
-// POST /api/AddToQueue (aria.fm-2kfk).
+// With no live session Spotify would accept and discard the add, so it is
+// parked locally until one exists (aria.fm-bq4w, aria.fm-2kfk).
 func (a *App) AddToQueue(uri string) error {
 	a.mu.RLock()
 	live := a.cloudActive
@@ -89,24 +82,20 @@ func (a *App) AddToQueue(uri string) error {
 		a.queueRetired = false
 		a.noteUserQueuedLocked(uri)
 		a.mu.Unlock()
-		// Nothing else would tell the UI. queue:state is emitted on a track
-		// change, and the panel reads once when it opens — so an add made
-		// with the panel already open left it reporting "Queue is empty"
-		// over a queue that had just grown.
+		// queue:state otherwise goes out only on a track change, so an open
+		// panel would never see the add.
 		a.refreshQueueSoon()
 		return nil
 	}
 	return a.parkQueueAdd(uri)
 }
 
-// refreshQueueSoon re-reads the queue twice, shortly after a write. Spotify's
-// queue endpoint is eventually consistent with a POST to it — an immediate
-// read often still shows the pre-add queue — so one read covers the fast
-// case and the second covers the slow one. Both are cheap and idempotent.
+// refreshQueueSoon re-reads the queue a few times shortly after a write:
+// Spotify's queue endpoint is eventually consistent with a POST to it.
 func (a *App) refreshQueueSoon() {
 	go func() {
-		// The last read lands past any settle window, so a queue that is
-		// legitimately empty — you played its final row — still gets told.
+		// The last read lands past any settle window, so a legitimately empty
+		// queue still gets published.
 		for _, d := range []time.Duration{250 * time.Millisecond, 1200 * time.Millisecond, 2 * time.Second} {
 			select {
 			case <-a.ctx.Done():
@@ -119,9 +108,8 @@ func (a *App) refreshQueueSoon() {
 }
 
 // parkQueueAdd holds a URI until a playback session exists. The track's
-// metadata is fetched now so the panel shows a real row instead of a URI, and
-// queue:state goes out immediately: an add has to be visible the moment it
-// happens, or it reads as the silent drop this replaces.
+// metadata is fetched now so the panel shows a real row, and queue:state goes
+// out immediately so the add is visible.
 func (a *App) parkQueueAdd(uri string) error {
 	id := strings.TrimPrefix(uri, "spotify:track:")
 	if id == "" || strings.ContainsRune(id, ':') {
@@ -137,8 +125,7 @@ func (a *App) parkQueueAdd(uri string) error {
 	a.pendingQueue = append(a.pendingQueue, *t)
 	n := len(a.pendingQueue)
 	a.queueRetired = false
-	// A parked add is a hand-queued track too — withPending appends it to the
-	// snapshot, so the badge should count it there.
+	// withPending appends parked adds to the snapshot, so count them too.
 	a.noteUserQueuedLocked(uri)
 	a.mu.Unlock()
 	log.Printf("AddToQueue: nothing playing — parked %q (%d waiting)", t.Name, n)
@@ -164,18 +151,15 @@ func (a *App) clearUserQueued() {
 
 // countQueued reports how many upcoming tracks the user queued by hand.
 //
-// Autoplay picks are deliberately NOT counted, however many of them Spotify
-// lines up: the badge answers "what did I put there", and a number that
-// climbs on its own is chrome the user can't act on. Whether autoplay runs at
-// all is a setting now (aria.fm-bq4w).
+// Autoplay picks are deliberately NOT counted: the badge answers "what did I
+// put there" (aria.fm-bq4w).
 func (a *App) countQueued(q *types.Queue) int {
 	return a.countUserQueued(q)
 }
 
 // countUserQueued reports how many entries of q were queued by hand, and
-// prunes the record to what is still there — a hand-queued track that has
-// played is no longer waiting, and the queue is the only thing that can tell
-// us it went.
+// prunes the record to what is still there; the queue is the only signal
+// that a hand-queued track has played.
 func (a *App) countUserQueued(q *types.Queue) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -218,10 +202,8 @@ func (a *App) queueSettling(q *types.Queue) bool {
 // PlayQueueAt starts playback from a track in the queue: that one first, and
 // everything the queue held behind it after it (aria.fm-bq4w).
 //
-// Spotify has no "skip to queue position" endpoint, so this doesn't move a
-// cursor through the queue — it starts a new playback whose track list IS the
-// queue from that point on. Items ahead of the clicked one are dropped, which
-// is what "start here" means when you point at a row.
+// Spotify has no "skip to queue position" endpoint, so this starts a new
+// playback whose track list IS the queue from that point on.
 func (a *App) PlayQueueAt(uri string) error {
 	log.Printf("PlayQueueAt: %s", uri)
 	q, err := a.GetQueue()
@@ -254,29 +236,21 @@ func (a *App) PlayQueueAt(uri string) error {
 		uris = append(uris, t.URI)
 	}
 
-	// A row that belongs to what's already playing — the rest of an album,
-	// a playlist — is played AS that context, offset to this track. Playing
-	// it as a bare uri list would cut the context off at whatever the queue
-	// endpoint happened to show (20 rows of a 199-track album), and the
-	// album would end there (aria.fm-bq4w).
-	//
-	// Hand-queued and parked adds are not in any context, so they keep the
-	// list form. So does a failed context play: Spotify rejects an offset it
-	// can't find in the context, and the list still works.
+	// A row from the playing context is played AS that context, offset to
+	// this track; a bare uri list would end the album wherever the queue
+	// endpoint's page stopped (aria.fm-bq4w). Hand-queued adds, and a context
+	// play Spotify rejects, fall back to the list.
 	contextURI := a.contextForQueueRow(uri)
 
-	// Everything parked is either in this list or ahead of it, so nothing
-	// stays parked either way — the queue the user pointed at IS the
-	// playback now.
+	// Everything parked is either in this list or ahead of it.
 	a.mu.Lock()
 	a.pendingQueue = nil
 	a.queueRetired = false
 	a.userQueued = nil // this list IS the playback now, not a queue on top of it
 	a.mu.Unlock()
 
-	// Hold the panel on its current snapshot until Spotify catches up: for a
-	// beat after this the queue endpoint answers empty, and publishing that
-	// blanks Now playing and Next up before both flash back.
+	// For a beat the queue endpoint answers empty; hold the panel on its
+	// snapshot so Now playing and Next up don't flash blank.
 	a.mu.Lock()
 	a.queueSettleUntil = time.Now().Add(3 * time.Second)
 	a.queueSettleTarget = uri
@@ -298,9 +272,8 @@ func (a *App) PlayQueueAt(uri string) error {
 }
 
 // flushPendingQueue replays parked adds into Spotify's queue now that a
-// session exists, in the order they were added. Each POST that lands is
-// dropped from the parked list, so a failure part-way leaves the remainder
-// parked for the next attempt rather than losing it.
+// session exists, in order. A failure part-way leaves the remainder parked
+// for the next attempt.
 func (a *App) flushPendingQueue() {
 	a.mu.Lock()
 	if a.flushing || len(a.pendingQueue) == 0 {
@@ -352,9 +325,7 @@ func (a *App) refreshQueue() {
 		if !errors.Is(err, webapi.ErrNoActiveDevice) && !errors.Is(err, auth.ErrNotSignedIn) {
 			log.Printf("refreshQueue: %v", err)
 		}
-		// No device is the normal idle state, and it's exactly when parked
-		// adds are the only queue there is — emit those rather than leaving
-		// the panel on its last snapshot.
+		// With no device, parked adds are the only queue there is.
 		if pending := a.withCounts(a.withPending(nil)); pending != nil {
 			a.emitEvent("queue:state", pending)
 		}

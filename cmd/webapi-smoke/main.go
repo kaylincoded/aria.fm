@@ -12,9 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"aria.fm/internal/auth"
+	"aria.fm/internal/secretstore"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
+	"aria.fm/provider/spotify"
+	"aria.fm/provider/spotify/auth"
 )
 
 const (
@@ -27,6 +29,7 @@ func main() {
 	m, err := auth.New(auth.Config{
 		ClientID:    clientID,
 		RedirectURI: "http://127.0.0.1:8888/callback",
+		Secrets:     secretstore.ForProvider(spotify.ID, spotify.LegacySecrets()),
 	})
 	if err != nil {
 		log.Fatalf("auth.New: %v", err)

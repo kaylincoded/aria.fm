@@ -10,13 +10,9 @@ import (
 )
 
 // runVerdict decides contract C-2 from the observation record the run script
-// wrote. Exit 1 when any clause fails, so the run script can end on a plain
-// non-zero without the operator having to read a table to find out.
-//
-// This is NOT the verification. C-2's verification is human review of the
-// recording, and the ticket says so. What this replaces is the part a human
-// reviewer is worst at: noticing that one of seven things quietly did not
-// happen in a run that otherwise looked and sounded correct.
+// wrote, exiting 1 when any clause fails. It supplements, not replaces, the
+// human review of the recording: it catches a clause that quietly did not
+// happen.
 func runVerdict(args []string) error {
 	fs := flag.NewFlagSet("verdict", flag.ExitOnError)
 	in := fs.String("in", "", "observation record written by scripts/signin-proof-run.sh (required)")

@@ -5,10 +5,8 @@ import (
 	"testing"
 )
 
-// A sweep of a REAL accumulated cache, not a fixture. Skipped unless
-// ARIA_REAL_IMAGE_CACHE names a directory: this is an observation tool, not a
-// gate, and a test that silently depends on one machine's disk is the kind of
-// thing this repo has a rule against.
+// A sweep of a REAL accumulated cache: an observation tool, not a gate, so it
+// skips unless ARIA_REAL_IMAGE_CACHE names a directory.
 //
 // Point it at a COPY. It deletes files.
 func TestSweepARealCache(t *testing.T) {
@@ -31,8 +29,7 @@ func TestSweepARealCache(t *testing.T) {
 	if after > DefaultMaxBytes {
 		t.Errorf("still %d MiB after the sweep, over the %d MiB cap", after>>20, DefaultMaxBytes>>20)
 	}
-	// Re-scan from disk rather than trusting the returned figure: the claim
-	// is about the directory, and "after" is the sweep's own arithmetic.
+	// Re-scan from disk rather than trusting the sweep's own arithmetic.
 	rest, err := scanDir(dir)
 	if err != nil {
 		t.Fatal(err)

@@ -98,8 +98,8 @@ func TestPlayWithRecovery_GivesUpWhenDeviceStaysUnregistered(t *testing.T) {
 	}
 }
 
-// The captured session: Spotify 404d the delivery yet the play took hold
-// once the device re-registered. Replaying would restart the track.
+// Spotify can 404 the delivery yet the play takes hold once the device
+// re-registers. Replaying would restart the track.
 func TestPlayWithRecovery_DoesNotReplayWhenFirstPlayLanded(t *testing.T) {
 	api := &fakePlayAPI{
 		playErrs: []error{deviceNotFound},

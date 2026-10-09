@@ -7,26 +7,17 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// Holding the Spotify-side volume at unity, so aria's local volume is the
+// Holding the Spotify-side volume at unity, so the app's local volume is the
 // only attenuation in the chain (aria.fm-zcpt).
 //
-// pinSpotifyVolume used to be fire-and-forget on EventSessionConnected, and
-// that call cannot work: librespot drops every SpircCommand while the device
-// is not the ACTIVE Connect device
+// This is a reconciliation from the playback poll, not a command at connect:
+// librespot drops every SpircCommand while the device is not the ACTIVE
+// Connect device, and the FFI still returns OK.
 //
 //	_ if !self.connect_state.is_active() => warn!("SpircCommand::{cmd:?} will be ignored while Not Active")
 //
-// and at SESSION_CONNECTED aria has never been active yet. The FFI returns OK
-// either way, so nothing in Go could tell that the pin had been thrown away —
-// the only evidence was a WARN line from a Rust crate, on every launch,
-// saying the thing we had just asked for would not happen.
-//
-// What replaces it is a reconciliation, not a better-timed command. The 2s
-// playback poll already carries the active device's volume_percent, and when
-// that device is aria the session is by definition active — which is exactly
-// when a pin is accepted. So: notice the volume is wrong, fix it, and notice
-// again if it comes back wrong. That also covers the case the original
-// comment claimed and never handled, another client turning this device down.
+// When the poll reports this device as active, a pin is accepted. Re-checking
+// each poll also catches another client turning this device down.
 
 // volumePinTarget is unity: full-amplitude PCM out of librespot, with all
 // user-facing attenuation done locally (see SetVolume).
@@ -37,9 +28,7 @@ const volumePinTarget = 100
 // it — must not be asked every 2 seconds for the rest of the session.
 const volumePinCooldown = 30 * time.Second
 
-// shouldPinVolume decides whether this poll should re-pin. Pure, because the
-// bug it replaces was invisible precisely because nothing here was decidable
-// on its own.
+// shouldPinVolume decides whether this poll should re-pin.
 //
 //	device        the ACTIVE device from /v1/me/player
 //	ariaDeviceID  this process's Connect device, "" before it resolves

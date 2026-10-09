@@ -36,9 +36,8 @@ RECORD=1
 RESTART_WAIT=45
 SERVICE="aria.fm"
 # The two loopback ports auth.SignIn binds before it opens a browser
-# (internal/auth/defaults.go). A bind is the browser-round-trip signal: it is
-# browser-agnostic, and it beats watching for a browser process because the
-# user's browser is usually already running.
+# (internal/auth/defaults.go). A bind signals a browser round trip; watching
+# for a browser process wouldn't, since one is usually already running.
 CONSENT_PORTS=(8888 5588)
 
 while [ $# -gt 0 ]; do
@@ -58,9 +57,8 @@ die()  { printf '\nsignin-proof-run: %s\n' "$*" >&2; exit 2; }
 
 # ------------------------------------------------------------- utilities ---
 
-# watch_ports FILE — append every consent port seen bound, one per line, until
-# killed. Polled rather than evented because the bind is short-lived and the
-# question is only "did it happen at all".
+# watch_ports FILE appends every consent port seen bound, one per line, until
+# killed.
 watch_ports() {
   local out="$1" p
   while :; do
@@ -79,9 +77,8 @@ ports_json() {
   sort -un "$1" | jq -Rn '[inputs | select(length > 0) | tonumber]'
 }
 
-# markers_json LOG — which of the app's sign-in markers appear in LOG. Kept in
-# one place with the verdict's own constants (internal/signinproof/verdict.go)
-# so a rename on either side fails a test rather than a run.
+# markers_json LOG lists which sign-in markers appear in LOG. They must match
+# the constants in internal/signinproof/verdict.go.
 M_WEBAPI='aria: SignIn succeeded (web api grant)'
 M_LIBRESPOT='aria: SignIn succeeded (librespot grant)'
 M_CONSENT='aria: startSession: no librespot grant yet — opening consent'
@@ -100,10 +97,8 @@ events_json() {
   jq -s '[.[] | if .state != null and .state != "" then "session:state=" + .state else .event end]' "$1"
 }
 
-# active_device FILE — the last non-empty device name the app reported while
-# it said it was playing. "While playing" matters: a device name from a
-# paused frame says which device is selected, not which one produced the
-# sound in the recording.
+# active_device FILE prints the last device name reported while playing; a
+# paused frame names the selected device, not the one that made the sound.
 active_device() {
   [ -s "$1" ] || { echo ''; return; }
   jq -rs '[.[] | select(.is_playing == true and .device != null and .device != "") | .device] | last // ""' "$1"
@@ -112,11 +107,8 @@ active_device() {
 # assemble_run DIR RECORDING DEVICE SIGNIN_LEAKS RESTART_LEAKS -> the
 # observation record on stdout.
 #
-# It lives here, above the sentinel, so scripts/signin-proof-run.test.sh
-# assembles fixtures through THIS function rather than through a copy of it.
-# A test that reimplements the thing it tests agrees with itself and with
-# nothing else, and the assembly is where a renamed field would quietly turn
-# every clause into a default.
+# Above the sentinel so scripts/signin-proof-run.test.sh tests this function
+# rather than a copy of it.
 assemble_run() {
   local dir="$1" recording="$2" device="$3" signin_leaks="${4:-0}" restart_leaks="${5:-0}"
   jq -n \
@@ -152,20 +144,14 @@ assemble_run() {
      }'
 }
 
-# Sourced by scripts/signin-proof-run.test.sh to exercise the helpers above
-# against fixtures. Nothing past this line runs in that mode — a test that had
-# to start the app to check how a port file is parsed would be a test nobody
-# runs.
+# Sourced by scripts/signin-proof-run.test.sh; nothing past this line runs in
+# that mode.
 if [ "${SIGNIN_PROOF_LIB:-0}" = 1 ]; then return 0; fi
 
 # ---------------------------------------------------------------- guards ---
-# The lock must already be held by our parent, via live-lock.sh. If flock can
-# take it right now then nobody holds it, and this run is not serialized
-# against the other live verifications: a second instance shares :34115, the
-# one ~/.config/aria.fm profile, the one Spotify account, and — the part that
-# matters here — the one keyring. Two runs refreshing the same grant rotate
-# each other out (aria.fm-8bm). Refuse rather than produce a reading that
-# looks fine. Same guard, same reasoning, as scripts/outage-run.sh.
+# The parent must hold the live lock (live-lock.sh); if flock can take it, nobody
+# does. Concurrent runs share the keyring, and two runs refreshing the same
+# grant rotate each other out (aria.fm-8bm).
 LOCK="${ARIA_LIVE_LOCK:-/tmp/aria-fm-live-verify.lock}"
 touch "$LOCK" 2>/dev/null
 if flock -n "$LOCK" true 2>/dev/null; then
@@ -174,6 +160,11 @@ fi
 
 BIN="$ROOT/build/bin/signin-proof"
 SERVER="$ROOT/build/bin/aria-server"
+
+# One API credential for the whole run (aria.fm-hl3n.6): the event rig attaches
+# before the app starts, so it can't learn one the app mints later. The shell
+# accepts a well-formed one from its parent's environment.
+export ARIA_API_CREDENTIAL="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 [ -x "$BIN" ] || die "no $BIN (build it: go build -o build/bin/signin-proof ./cmd/signin-proof)"
 [ -x "$SERVER" ] || die "no $SERVER (build it: cd frontend && bun run build; go build -tags production -o build/bin/aria-server ./cmd/aria-server)"
 ELECTRON="$ROOT/electron/node_modules/.bin/electron"
@@ -205,13 +196,10 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# run_phase NAME WAIT_MODE — start the capture, the port watcher and the app;
-# return when the operator says so (sign-in) or after a timer (restart).
-#
-# The capture attaches BEFORE the app starts, on purpose. Attaching after
-# would miss the first session transitions, and "the instrument was not
-# watching yet" is indistinguishable in the artifact from "it did not happen"
-# — the reading error that cost aria.fm-tebo three unusable runs.
+# run_phase NAME WAIT_MODE starts the capture, the port watcher and the app;
+# returns when the operator says so (sign-in) or after a timer (restart).
+# The capture attaches before the app starts so the first session transitions
+# aren't missed (aria.fm-tebo).
 run_phase() {
   local name="$1" wait_mode="$2"
   local log="$OUT/$name.log" evs="$OUT/$name.events.jsonl" ports="$OUT/$name.ports"
@@ -222,15 +210,11 @@ run_phase() {
   watch_ports "$ports" & local portpid=$!
   PIDS+=("$evpid" "$portpid")
 
-  # The app's stdout carries the sidecar's, because electron/main.js tees the
-  # piped sidecar streams to its own (sidecar-log.js). So ONE pipe through
-  # redact captures both, and there is no second stream that could reach disk
-  # unredacted.
+  # electron/main.js tees the sidecar's streams to its own stdout, so this one
+  # pipe through redact captures both.
   #
-  # The pid is written from inside rather than taken from $!, which in a
-  # pipeline is tee's. Killing tee would tear the app down by SIGPIPE, which
-  # works and is not a clean quit — and a phase that ends by killing the app
-  # mid-write is a phase whose keyring snapshot is a race.
+  # The pid is written from inside because $! here is tee's, and killing tee
+  # SIGPIPEs the app instead of quitting it cleanly.
   (
     cd "$ROOT/electron" || exit 1
     ARIA_SERVER_BIN="$SERVER" "$ELECTRON" . &
@@ -252,13 +236,9 @@ run_phase() {
   wait "$evpid" 2>/dev/null
 }
 
-# stop_app PIDFILE — quit the shell the way closing the window does, then make
-# sure the sidecar actually went with it.
-#
-# A clean quit matters twice over: electron/main.js stops the sidecar on
-# shutdown, and a sidecar that survives keeps :34115 bound so the NEXT phase
-# fails to start and reads as a restart that did not resume. That would be a
-# false failure of the one clause the run is here to decide.
+# stop_app PIDFILE quits the shell the way closing the window does, then makes
+# sure the sidecar went with it. A surviving sidecar keeps :34115 bound, and
+# the next phase would read as a restart that did not resume.
 stop_app() {
   local pidfile="$1" pid
   pid="$(cat "$pidfile" 2>/dev/null)"
@@ -268,8 +248,7 @@ stop_app() {
     ss -ltn 2>/dev/null | grep -q '127.0.0.1:34115' || break
     sleep 0.1; waited=$((waited + 1))
   done
-  # Escalate only if something is still holding the port. Killing on a timer
-  # regardless would sometimes hard-kill a shell that was quitting normally.
+  # Escalate only if the port is still held, so a normal quit isn't hard-killed.
   if ss -ltn 2>/dev/null | grep -q '127.0.0.1:34115'; then
     note "the app did not release :34115 on SIGTERM; escalating"
     [ -n "$pid" ] && kill -KILL "$pid" 2>/dev/null

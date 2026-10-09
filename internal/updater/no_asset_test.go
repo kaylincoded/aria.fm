@@ -11,34 +11,21 @@ import (
 	"aead.dev/minisign"
 )
 
-// A tarball install on linux — the shape you get from the .tar.gz asset, or
-// from any distro package — cannot rename a new binary over itself the way an
-// AppImage install can. The behaviour for that install is StatusNoAsset, and
-// it has to survive: reporting "up to date" to a machine that a newer release
-// exists for is the defect that hid the macOS updater for two releases
-// (aria.fm-dsvh, aria.fm-bubl).
+// A linux tarball install (or distro package) cannot update itself in place,
+// so it must report StatusNoAsset, never "up to date" while a newer release
+// exists (aria.fm-dsvh, aria.fm-bubl).
 //
-// Everything else in this package stops one layer short — pickAsset and
-// selectArtifact are tested directly, so a CheckForUpdate that ignored them
-// and returned StatusUpToDate would pass the whole suite. These two drive
-// CheckForUpdate against a real HTTP server and read the status it actually
-// reports, on both routes into it: the manifest path (the release declares
-// the tarball unapplyable) and the legacy pre-manifest path (no manifest
-// published, and name matching finds nothing to apply).
+// These drive CheckForUpdate end to end against a real HTTP server, on both
+// the manifest path and the legacy pre-manifest path; the rest of the package
+// tests pickAsset and selectArtifact one layer down.
 
 // releaseServer stands up the endpoints CheckForUpdate reads: the GitLab
 // releases list, and the release's signed manifest when one is published.
 //
-// buildManifest is given the server's own downloads base so the manifest can
-// name URLs on this server. That matters: an artifact URL pointing at the
-// real gitlab.com would be refused by the relaxed asset pins, and a refusal
-// also produces no_asset — so a regression that selected the wrong artifact
-// would still look like a pass. Keeping the URLs reachable means a wrong
-// selection comes back Available, and the test fails as it should.
-//
-// A nil buildManifest publishes no manifest at all: the manifest fetch 404s,
-// which is exactly what every release through v0.7.3 looks like and what
-// sends CheckForUpdate down the legacy matcher.
+// buildManifest gets the server's own downloads base: a gitlab.com URL would
+// be refused by the relaxed pins and also yield no_asset, hiding a wrong
+// selection. A nil buildManifest publishes none, so the fetch 404s like any
+// pre-manifest release.
 func releaseServer(t *testing.T, tag string, assetNames []string, buildManifest func(base string) manifest) (*httptest.Server, string) {
 	t.Helper()
 
@@ -113,10 +100,8 @@ func swapProjectAPI(t *testing.T, base string) func() {
 	return func() { projectAPI = old }
 }
 
-// requireBareLinux skips where a tarball install cannot exist. installKind()
-// answers from GOOS before it looks at $APPIMAGE — darwin is "dmg" and
-// windows is "installer" — so on any other platform this scenario would be
-// testing a different install entirely and could pass for the wrong reason.
+// requireBareLinux skips where a tarball install cannot exist: installKind()
+// answers from GOOS before it looks at $APPIMAGE.
 func requireBareLinux(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS != "linux" {
@@ -128,10 +113,9 @@ func requireBareLinux(t *testing.T) {
 	}
 }
 
-// The manifest path: the release publishes an AppImage this install cannot
-// apply and a tarball declared applyable:false. An AppImage install would get
-// StatusAvailable off the same release, which is what makes this an assertion
-// about the install rather than about the release being empty.
+// The manifest path: an AppImage this install cannot apply and a tarball
+// declared applyable:false. An AppImage install would get StatusAvailable off
+// the same release.
 func TestCheckForUpdateTarballInstallReportsNoAsset(t *testing.T) {
 	requireBareLinux(t)
 
@@ -163,10 +147,8 @@ func TestCheckForUpdateTarballInstallReportsNoAsset(t *testing.T) {
 	assertNoAsset(t, info, "v9.9.9")
 }
 
-// The legacy path: a pre-manifest release, so name matching decides. The
-// release carries an AppImage and a tarball, and neither is something a bare
-// binary install can swap in — pickAsset returns "" and the status has to
-// come back no_asset rather than up_to_date.
+// The legacy path: a pre-manifest release where name matching finds nothing
+// a bare binary install can swap in.
 func TestCheckForUpdateTarballInstallReportsNoAssetWithoutAManifest(t *testing.T) {
 	requireBareLinux(t)
 
@@ -185,10 +167,8 @@ func TestCheckForUpdateTarballInstallReportsNoAssetWithoutAManifest(t *testing.T
 	assertNoAsset(t, info, "v9.9.9")
 }
 
-// assertNoAsset holds the three claims together. The version is part of it:
-// no_asset is only useful because the app can name the release the user is
-// missing and link them to it, which an empty Version would leave it unable
-// to do.
+// assertNoAsset also checks Version: no_asset is only useful if the app can
+// name and link the release the user is missing.
 func assertNoAsset(t *testing.T, info *UpdateInfo, tag string) {
 	t.Helper()
 	if info.Status != StatusNoAsset {

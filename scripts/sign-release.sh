@@ -4,22 +4,9 @@
 # Runs LOCALLY after the tag pipeline uploads — CI never holds the secret key,
 # so a pipeline compromise cannot mint a signature the updater accepts.
 #
-# WHAT CHANGED, AND WHY IT MATTERS
-#
-# This used to carry a three-entry array commented "the exact names CI
-# uploads". It drifted: at v0.7.3 the registry held seven artifacts and this
-# signed three, leaving both dmgs and both linux tarballs unsigned. Worse, the
-# old verification pass at the end iterated the SAME array, so it verified
-# exactly what it had just signed and was structurally incapable of noticing
-# the four it skipped. Contract C-5 names that failure mode directly: the asset
-# list must be derived from what was actually uploaded, not from a
-# hand-maintained array.
-#
-# So the list is read from the registry, every time, and never typed here.
-#
-# ORDER IS DELIBERATE. Classification runs first, before any signing: a
-# release carrying a file no rule describes stops here, rather than being
-# signed halfway and abandoned mid-way through a passphrase-prompt sequence.
+# The asset list is read from the registry every time, never hand-maintained
+# (contract C-5). Classification runs before any signing, so a release with
+# an unrecognized file stops before the passphrase prompts begin.
 #
 # Usage:
 #   scripts/sign-release.sh vX.Y.Z [seckey-path]
@@ -28,7 +15,7 @@
 #
 # One-time setup:
 #   pacman -S minisign
-#   minisign -G -p aria-fm-release.pub -s ~/.config/aria.fm/aria-fm-release.key
+#   minisign -G -p aria-fm-release.pub -s ~/.config/aria-fm-signing/aria-fm-release.key
 #   # paste the key line (2nd line) of aria-fm-release.pub into
 #   # internal/updater/verify.go updatePublicKey, commit, and back the secret
 #   # key up somewhere offline.
@@ -39,11 +26,8 @@ cd "$(dirname "$0")/.."
 TAG="${1:?usage: sign-release.sh vX.Y.Z [seckey-path|--dry-run]}"
 ARG2="${2:-}"
 DRY=0
-# NOT ~/.config/aria.fm — that is the Electron app's own userData directory on
-# Linux (Cookies, Cache, Preferences, the sidecar log), so the release key used
-# to sit inside a tree the app itself writes to and that clearing app data or
-# reinstalling could plausibly take with it. Its own directory, which nothing
-# but signing touches.
+# NOT ~/.config/aria.fm: that is the Electron app's userData directory, which
+# clearing app data or reinstalling can wipe.
 SECKEY="$HOME/.config/aria-fm-signing/aria-fm-release.key"
 RESIGN=0
 case "$ARG2" in
@@ -64,10 +48,7 @@ for tool in curl jq minisign glab; do
 done
 if [ "$DRY" -eq 0 ] && [ ! -f "$SECKEY" ]; then
   echo "secret key not found at ${SECKEY}" >&2
-  # The key used to live in the app's userData directory. Say so rather than
-  # just failing: on a machine that has not been migrated this is the whole
-  # reason, and silently falling back would keep the key in the one place it
-  # should not be.
+  # Point at the old userData location instead of silently falling back to it.
   OLD="$HOME/.config/aria.fm/aria-fm-release.key"
   if [ -f "$OLD" ]; then
     echo "" >&2
@@ -94,15 +75,11 @@ scripts/release-manifest.sh "$TAG" --check
 case "$?" in
   0) ;;
   3)
-    # release-manifest.sh already said it, and said it with the detail. One
-    # fact, one line — restating it here is how the same failure ended up
-    # reported three times, in two different voices, one of which named the
-    # wrong cause.
+    # release-manifest.sh already reported the detail; don't restate it.
     exit 3
     ;;
   1)
-    # release-manifest.sh named the files and said what to do about them.
-    # This adds the one fact it does not know: that nothing was signed.
+    # release-manifest.sh named the files; add only that nothing was signed.
     echo >&2
     echo "Nothing was signed." >&2
     exit 1
@@ -132,7 +109,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pubkey="$(sed -n 's/^\(const\|var\) updatePublicKey = "\([^"]*\)".*/\2/p' internal/updater/verify.go)"
 [ -n "$pubkey" ] || { echo "could not read updatePublicKey from internal/updater/verify.go" >&2; exit 2; }
 
-# Signatures already published, for the skip check above.
+# Signatures already published, for the skip check below.
 mapfile -t SIGS < <(curl -fsSL "${API}/packages/${pkg_id}/package_files?per_page=100" 2>/dev/null |
   jq -r '.[].file_name' | grep '\.minisig$' | sort -u)
 
@@ -146,20 +123,15 @@ publish_link() { # name, url, filepath
   fi
   if ! gl api --method POST "projects/${PROJ}/releases/${TAG}/assets/links" \
        -f "name=$1" -f "url=$2" -f "filepath=$3" -f "link_type=other" >/dev/null; then
-    # Previously this printed glab's raw map[] and carried on, so four failed
-    # alias links looked like noise in the middle of a successful run.
     echo "FAIL  could not link ${1} -> ${2}" >&2
     return 1
   fi
 }
 
 # already_signed reports whether a published, verifying signature exists for
-# an artifact, so a re-run does not ask for the passphrase again.
-#
-# This matters because re-running is the normal flow, not an exception: the
-# mac dmgs are built by hand after the tag pipeline, so every release is
-# signed in two passes. Without this the second pass re-downloaded ~1 GiB and
-# asked for the passphrase seven times to sign two new files.
+# an artifact, so a re-run does not ask for the passphrase again. Re-running is
+# the normal flow: the mac dmgs are built after the tag pipeline, so every
+# release is signed in two passes.
 already_signed() { # filename
   local a="$1"
   printf '%s\n' "${SIGS[@]}" | grep -qxF "${a}.minisig" || return 1
@@ -210,11 +182,8 @@ while read -r alias_target alias_path; do
     plan "link ${alias_path}.minisig -> the signature for ${alias_target}"
     continue
   fi
-  # The DOWNLOADS url, not the registry one the versioned link already used:
-  # GitLab rejects two asset links sharing a url ("Url has already been
-  # taken"), and the first run of this failed on exactly that for every
-  # alias. Both strings resolve to the same object, so the signature is
-  # reachable under either name.
+  # The DOWNLOADS url, not the registry one: GitLab rejects two asset links
+  # sharing a url, and both resolve to the same object.
   publish_link "${alias_path}.minisig" "${DOWNLOADS}/${alias_target}.minisig" "/${alias_path}.minisig" || alias_failed=1
 done < <(gl api "projects/${PROJ}/releases/${TAG}" 2>/dev/null |
   jq -r '.assets.links[] | select(.name | test("alias")) |
@@ -241,10 +210,9 @@ else
 fi
 
 # ---- 5. verify, from outside this script ---------------------------------
-# Deliberately NOT a loop over the list above. That is what the old version
-# did, and verifying what you just signed cannot detect what you skipped.
-# verify-release-signatures.sh re-enumerates the registry independently and
-# checks every published artifact against the key the updater embeds.
+# Deliberately NOT a loop over the list above: verifying what you just signed
+# cannot detect what you skipped. verify-release-signatures.sh re-enumerates
+# the registry independently.
 if [ "$DRY" -eq 1 ]; then
   say
   say "dry run: nothing was signed, uploaded or linked."

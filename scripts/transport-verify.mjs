@@ -3,17 +3,10 @@
 //
 //   node scripts/transport-verify.mjs <outdir>
 //
-// It answers, per transport command: what the backend said (the websocket
-// frame log), when the now-playing bar showed it (the DOM samples, which the
-// screen recording is the human-reviewable form of), and what the audio
-// device was actually emitting across the same window (the PipeWire capture,
-// which no code in aria.fm touches).
-//
-// The last column is the one C-1's "no test that passes when the audio
-// pipeline is silent" constraint is about, and it is not decoration: SetVolume
-// is local-only by design (app/app.go), so the volume clause of the delivery
-// statement has NO observable in the other two channels at all — `volume:local`
-// is the request echoed back, and the slider is the request drawn.
+// Per transport command: what the backend said (frame log), when the bar
+// showed it (DOM samples), and what the audio device emitted (the PipeWire
+// capture, which no aria.fm code touches). SetVolume is local-only, so the
+// audio column is the only observable for the volume clause.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -60,15 +53,11 @@ const firstSample = (t, pred) => sampAfter(t).find(pred);
 const barAt = (t) => ev.samples.filter((x) => x.t <= t).pop() || null;
 const lastStateAt = (t) => ev.frames.filter((f) => f.event === "playback:state" && f.t <= t).pop()?.data ?? null;
 
-// Indexed, not name-keyed. The volume ladder repeats "ladder-20" and
-// "ladder-100", and a name lookup silently gave every repeat the first
-// occurrence's window — four ladder rungs reporting two numbers between them,
-// which reads as a stable measurement rather than as the same one twice.
+// Indexed, not name-keyed: ladder step names repeat.
 const endOfStep = (i) => (steps[i + 1] ? steps[i + 1].at : ev.samples[ev.samples.length - 1].t);
-// The settled part of a dwell: the head of the window is the command landing,
-// and including it would let a pause window borrow loudness from before the
-// pause. 1.5s normally, less on a deliberately short window (the two Previous
-// steps are 3.5s apart by design) so a short step still reports something.
+// The settled part of a dwell, skipping the head where the command lands.
+// 1.5s normally, less on a deliberately short window (the two Previous steps
+// are about 1.2s apart) so a short step still reports something.
 const settled = (i) => {
   const s = steps[i];
   const end = endOfStep(i) - 200;
@@ -76,11 +65,9 @@ const settled = (i) => {
   return { ...bandDb(s.at + lead, end), fromMs: Math.round(lead), windowMs: Math.round(end - s.at - lead) };
 };
 
-// A volume step measured across itself: 400ms of audio ending at the click
-// against 400ms starting 200ms after it, so the two windows are as nearly the
-// same passage of music as the transition allows. The 200ms guard covers the
-// ALSA device queue the gain is applied in front of. Wider windows drift into
-// the track's own dynamics; narrower ones run out of RMS windows to average.
+// A volume step measured across itself: 400ms ending at the click against
+// 400ms starting 200ms after it. The guard covers the ALSA device queue the
+// gain is applied in front of; wider windows drift into the music's dynamics.
 const isVolume = (name) => name.startsWith("volume") || name.startsWith("ladder") || name.startsWith("silence-control");
 const volumeStep = (s) => {
   if (!isVolume(s.step)) return null;
@@ -91,9 +78,8 @@ const volumeStep = (s) => {
   const pre = bandDb(s.at - 400, s.at);
   const post = bandDb(s.at + 200, s.at + 600);
   if (pre.db === null || post.db === null || !Number.isFinite(pre.db) || !Number.isFinite(post.db)) return null;
-  // A step to or from zero has no decibel prediction — the ratio is 0 or
-  // infinite — so it is reported as a level, not as a delta. That is the
-  // negative control's whole point and it belongs in its own block.
+  // A step to or from zero has no decibel prediction; the negative control
+  // block reports it as a level.
   const predictable = prevVol !== null && prevVol > 0 && want > 0;
   return {
     from: prevVol, to: want,
@@ -122,10 +108,8 @@ for (let i = 0; i < steps.length; i++) {
     const prev = lastStateAt(t);
     const wasName = prev?.item?.name ?? null;
     const wasPos = prev?.progress_ms ?? 0;
-    // A skip is EITHER a different track OR the same track restarted —
-    // Previous restarts when more than a few seconds have elapsed, which is
-    // Spotify's semantics and not a failure (app/app.go: "Previous may
-    // restart the current track rather than move off it").
+    // A skip is EITHER a different track OR the same track restarted:
+    // Previous restarts after a few seconds, per Spotify's semantics.
     const f = firstFrame(t, (f) => f.event === "playback:state" &&
       (f.data?.item?.name !== wasName || (f.data?.progress_ms ?? 0) + 1500 < wasPos));
     const u = firstSample(t, (x) => (wasName !== null && !x.barText.includes(wasName)) ||
@@ -166,9 +150,8 @@ for (const r of rows) {
     fmt(r.audio?.peak).padStart(7), "dB",
   );
 }
-// The negative control, read back as the three channels disagreeing on
-// purpose. This block is the one that decides whether the rest of the table
-// means anything.
+// The negative control: the three channels disagreeing on purpose. This
+// decides whether the rest of the table means anything.
 const ctl = rows.findIndex((r) => r.step === "silence-control-volume-0");
 if (ctl >= 0) {
   const s = steps[ctl];
@@ -190,12 +173,8 @@ if (ctl >= 0) {
   console.log(`  VERDICT: channels 1 and 2 pass a silent pipeline; channel 3 ${caught ? "CATCHES it" : "DID NOT CATCH IT — the audio channel is not measuring this app"}`);
 }
 
-// The ladder, read from the settled dwell of each rung rather than from a
-// 400ms straddle of the click. The straddle is the only estimator available
-// for a one-off step, but it is at the mercy of whatever the music is doing
-// in those 800ms — run 4 has it reporting -0.56 dB for a 55 -> 100 step that
-// the dwell levels show plainly. The ladder exists so the same gain change
-// can be measured against a full two-second window on both sides, four times.
+// The ladder, read from each rung's settled dwell rather than the 400ms
+// straddle, which is at the mercy of the music in those 800ms.
 const rungs = rows.map((r, i) => ({ ...r, i })).filter((r) => r.step.startsWith("ladder"));
 if (rungs.length > 1) {
   console.log("");

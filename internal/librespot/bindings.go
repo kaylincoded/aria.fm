@@ -7,19 +7,15 @@ import (
 )
 
 // Event-type tags. Must match the LRS_EVENT_* constants in
-// librespot-ffi/src/events.rs — keep these two lists in sync.
-// scripts/check-librespot-events.sh relates the two lists against the
-// version pinned in librespot-ffi.version, because nothing else can: a tag
-// the Rust side emits and this list never declares arrives as "unknown", and
-// the unknown branch is where a credential blob once got printed to the log
-// (aria.fm-d15g).
+// librespot-ffi/src/events.rs; scripts/check-librespot-events.sh checks them
+// against the pinned version. An undeclared tag arrives as "unknown", which
+// is where a credential blob can leak into the log (aria.fm-d15g).
 const (
 	EventInitialized = 1
-	// Tags 2 and 4 were ZEROCONF_STARTED / STOPPED in the old speaker-mode
-	// scaffold and are the same thing again since ffi 0.1.6: mDNS discovery,
-	// so the phone's Spotify app can hand this device a session
-	// (aria.fm-xzbk.3). Aria does not call lrs_discovery_start yet — they are
-	// bound so that the day it does, the events have somewhere to land.
+	// Tags 2 and 4 are mDNS discovery (ffi >= 0.1.6), so the phone's Spotify
+	// app can hand this device a session (aria.fm-xzbk.3). Nothing calls
+	// lrs_discovery_start yet; they are bound so the events have somewhere
+	// to land.
 	EventDiscoveryStarted    = 2
 	EventCredentialsReceived = 3
 	EventDiscoveryStopped    = 4
@@ -28,9 +24,8 @@ const (
 	EventPlaybackEnded       = 7
 	EventPlayerPaused        = 8
 	EventPlayerPlaying       = 9
-	// Full PlayerEvent forwarding, ffi >= 0.1.2 (aria.fm-2ve): visibility
-	// into stops, load failures, and session-level signals that previously
-	// died in the Rust side's catch-all arm.
+	// Full PlayerEvent forwarding, ffi >= 0.1.2 (aria.fm-2ve): stops, load
+	// failures, and session-level signals.
 	EventPlayerStopped       = 10
 	EventPlayerEndOfTrack    = 11
 	EventPlayerUnavailable   = 12
@@ -64,12 +59,10 @@ type raw struct {
 	init                  func() int32
 	registerEventCallback func(uintptr)
 	registerPCMCallback   func(uintptr)
-	// The last three are the normalisation arguments added in librespot-ffi
-	// 0.1.7, and the two f64 are the first non-integer arguments in this
-	// surface. Resolving the symbol does not prove they arrive intact — a
-	// wrong calling convention is a wrong value, not a missing symbol — so
-	// cmd/ffi-smoke step 5 makes the real call against the real cdylib and
-	// checks a NaN pregain is rejected.
+	// The last three are the normalization arguments (ffi >= 0.1.7). A wrong
+	// calling convention for the f64s is a wrong value, not a missing symbol,
+	// so cmd/ffi-smoke step 5 makes the real call and checks a NaN pregain is
+	// rejected.
 	startWithToken func(name string, accessToken string, cacheDir string, audioCacheLimitBytes uint64, normalisation int32, pregainDB float64, thresholdDBFS float64) int32
 	// Same shape as startWithToken with a serialized librespot Credentials
 	// object in the token's place (ffi >= 0.1.6).
@@ -109,8 +102,8 @@ func bind(handle uintptr) *raw {
 	purego.RegisterLibFunc(&r.getLyrics, handle, "lrs_get_lyrics")
 	purego.RegisterLibFunc(&r.authedGet, handle, "lrs_authed_get")
 	// Optional: present only in librespot-ffi >= 0.1.3. Bound leniently so a
-	// newer aria still loads against an older pinned cdylib — the symbol just
-	// stays nil and GetAutoplayContext reports it unsupported.
+	// newer build still loads against an older pinned cdylib; the symbol stays
+	// nil and GetAutoplayContext reports it unsupported.
 	optionalBind(&r.getAutoplayContext, handle, "lrs_get_autoplay_context")
 	// Optional: present only in librespot-ffi >= 0.1.6. Absent on an older
 	// pinned cdylib, where SetAutoplay reports it unsupported and the
@@ -121,9 +114,8 @@ func bind(handle uintptr) *raw {
 	// and the caller restarts the session to apply the change instead.
 	optionalBind(&r.setNormalisation, handle, "lrs_set_normalisation")
 	// Optional: present only in librespot-ffi >= 0.1.6 (aria.fm-xzbk.3).
-	// Absent on an older pinned cdylib, where the stored-credential path
-	// reports itself unsupported and sign-in falls back to the OAuth grant
-	// it has always used.
+	// Absent, the stored-credential path reports itself unsupported and
+	// sign-in falls back to the OAuth grant.
 	optionalBind(&r.startWithCredentials, handle, "lrs_start_with_credentials")
 	optionalBind(&r.discoveryStart, handle, "lrs_discovery_start")
 	optionalBind(&r.discoveryStop, handle, "lrs_discovery_stop")

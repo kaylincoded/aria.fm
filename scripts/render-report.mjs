@@ -1,4 +1,4 @@
-// Renders a markdown report into a standalone, aria-themed HTML page.
+// Renders a markdown report into a standalone, aria.fm-themed HTML page.
 // Usage: bun scripts/render-report.mjs <input.md> <output.html>
 import { readFileSync, writeFileSync } from "node:fs";
 

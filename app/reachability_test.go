@@ -8,20 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/webapi"
+	"aria.fm/provider/spotify/auth"
 )
 
-// What these tests defend, in one sentence: an app whose every request to
-// Spotify is timing out must say so within the ticket's 15 seconds, and must
-// not say it at any of the four moments when it would be lying.
-//
-// aria.fm-a8t sat open and unproven for four months because nothing automated
-// could tell the difference between "the network is fine" and "the network is
-// gone and nobody noticed" — both render as a quiet, healthy-looking app. The
-// five live runs in docs/verification/aria.fm-a8t.md finally measured it
-// (discovery latency 357.7s, 530.8s, and never), and a live run is not
-// something CI can do. This is the part that CI can.
+// An app whose every request to Spotify is timing out must say so within
+// aria.fm-a8t's 15 seconds, and must not say it at any of the four moments
+// when it would be wrong. The live runs are in docs/verification/aria.fm-a8t.md.
 
 // --- the policy ------------------------------------------------------------
 
@@ -114,9 +107,8 @@ func TestDecideReach(t *testing.T) {
 	}
 }
 
-// The window has to be inside the ticket's number with room for the poll
-// cadence, or the design cannot meet its own acceptance test. Asserted rather
-// than left to a comment, because the constant is the whole claim.
+// The window has to fit inside the ticket's 15s with room for the poll
+// cadence, or the design cannot meet its own acceptance test.
 func TestReachWindowFitsTheTicketsFifteenSeconds(t *testing.T) {
 	// Worst case: the cut lands the instant after a successful poll returns,
 	// so the staleness clock starts one poll interval before anything is
@@ -126,9 +118,8 @@ func TestReachWindowFitsTheTicketsFifteenSeconds(t *testing.T) {
 	if worst > 15*time.Second {
 		t.Errorf("worst-case discovery is %s, which misses aria.fm-a8t's ~15s requirement", worst)
 	}
-	// And it must fire BEFORE the HTTP timeout that produces the gap, or the
-	// first failed poll would have to return before anything could be said —
-	// which is the design that cannot hit 15s at all.
+	// It must also fire before the 15s HTTP timeout, or nothing can be said
+	// until the first failed poll returns.
 	if reachLostAfter >= 15*time.Second {
 		t.Errorf("reachLostAfter %s does not beat webapi's 15s HTTP timeout", reachLostAfter)
 	}
@@ -176,18 +167,14 @@ func TestReachPollingExpectedMirrorsThePollGuard(t *testing.T) {
 	for _, signedIn := range []bool{true, false} {
 		for _, st := range states {
 			got := reachPollingExpected(signedIn, st)
-			// pollPlayback fetches iff signed in AND connected. decidePoll can
-			// additionally skip for reasons that come AFTER the fetch (a
-			// non-nil fetchErr), so it is not the thing to compare against —
-			// the guard is.
+			// pollPlayback fetches iff signed in AND connected. decidePoll also
+			// skips on a fetchErr, after the fetch, so compare against the guard.
 			wantFetch := signedIn && st == SessionConnected
 			if got != wantFetch {
 				t.Errorf("reachPollingExpected(%v, %q) = %v, but pollPlayback would %s",
 					signedIn, st, got, map[bool]string{true: "fetch", false: "not fetch"}[wantFetch])
 			}
-			// And when the guard says no fetch, decidePoll must already be
-			// skipping — otherwise the two have drifted and the watchdog would
-			// be reporting an outage against silence pollPlayback chose.
+			// When the guard says no fetch, decidePoll must already be skipping.
 			if !wantFetch && decidePoll(pollInputs{signedIn: signedIn, sessionState: st}) != pollSkip {
 				t.Errorf("decidePoll does not skip for (%v, %q) although no fetch happens", signedIn, st)
 			}
@@ -247,16 +234,9 @@ func (h *reachHarness) reachEvents() []ReachStatePayload {
 	return out
 }
 
-// THE REGRESSION. This is run 3 in miniature: a live authenticated session,
-// audio playing, and every Spotify host blackholed — so the session stays
-// `connected` (librespot has not noticed, and will not for minutes) while
-// every Web API poll times out at 15s. The real run produced zero frames of
-// any kind in fifteen minutes. This asserts the frontend is told inside the
-// ticket's window instead.
-//
-// Without the fix there is no reach:state at all and this fails on the very
-// first assertion, which is the point: the defect's signature is silence, and
-// a test for silence has to assert that something was said.
+// The regression (aria.fm-o8dt): every Spotify host blackholed, so the
+// session stays `connected` (librespot won't notice for minutes) while every
+// Web API poll times out at 15s. The frontend must be told inside the window.
 func TestOutageIsReportedWithinFifteenSeconds(t *testing.T) {
 	h := newReachHarness(t)
 
@@ -268,9 +248,8 @@ func TestOutageIsReportedWithinFifteenSeconds(t *testing.T) {
 		t.Fatalf("before the cut, reach = %q, want %q", got, ReachOK)
 	}
 
-	// The cable comes out. Nothing answers again. emitLoop's polls now take
-	// 15s each and return context.DeadlineExceeded — the literal line in the
-	// server log that opened this bug.
+	// The cable comes out. emitLoop's polls now take 15s each and return
+	// context.DeadlineExceeded.
 	cutAt := h.now
 	deadline := fmt.Errorf("webapi: GET /v1/me/player: %w", context.DeadlineExceeded)
 
@@ -309,11 +288,9 @@ func TestOutageIsReportedWithinFifteenSeconds(t *testing.T) {
 		t.Error("the payload carries no timestamp for the last good answer, " +
 			"so the frontend cannot age the reading it is still showing")
 	}
-	// The frame goes out at ~11s, BEFORE the first poll into the blackhole
-	// has returned — a 15s HTTP timeout cannot report inside 15s. So the
-	// corroborating detail arrives after the banner does, and is read off the
-	// snapshot rather than off the transition frame. This ordering is the
-	// reason the window is 10s and not "one failed poll".
+	// The frame goes out at ~11s, before the first timed-out poll returns, so
+	// the failure detail arrives after the banner and is read off the snapshot
+	// rather than the transition frame.
 	snap := h.app.GetReachState()
 	if snap.Failures == 0 {
 		t.Error("an outage of timed-out polls filed no failures")
@@ -362,11 +339,9 @@ func TestRecoveryIsReportedToo(t *testing.T) {
 	}
 }
 
-// The four moments this axis must stay quiet. Each one is a way the fix could
-// have been worse than the bug: a banner that cries outage while the user is
-// signed out, or while the session banner is already describing the same
-// event, is a UI claiming the wrong condition — which is the specific thing
-// aria.fm-o8dt says not to do.
+// The four moments this axis must stay quiet: a banner claiming an outage
+// while signed out, or while the session banner already describes the event,
+// claims the wrong condition (aria.fm-o8dt).
 func TestReachStaysQuietWhenItCannotKnow(t *testing.T) {
 	t.Run("signed out", func(t *testing.T) {
 		h := newReachHarness(t)
@@ -450,8 +425,7 @@ func TestBaselineResetsAcrossASessionGap(t *testing.T) {
 }
 
 // pollPlayback must file the outcome even though decidePoll throws the error
-// away. This is the exact seam the bug lived at: the knowledge existed and
-// stopped here.
+// away.
 func TestPollPlaybackFilesTheOutcome(t *testing.T) {
 	h := newReachHarness(t)
 	h.app.recordPollOutcome(false, nil) // guards meant no request was made
@@ -464,9 +438,8 @@ func TestPollPlaybackFilesTheOutcome(t *testing.T) {
 	}
 }
 
-// Run 4's entry, refused. The hang itself is not fixed here (aria.fm-l4h5);
-// what is fixed is the app walking into it while it already knows the network
-// is gone, and reporting success for having done so.
+// A restart during a known outage is refused rather than walking into the
+// teardown hang (aria.fm-l4h5) and reporting success.
 func TestRestartIsRefusedIntoAKnownOutage(t *testing.T) {
 	h := newReachHarness(t)
 	lrs := &fakePlayer{}

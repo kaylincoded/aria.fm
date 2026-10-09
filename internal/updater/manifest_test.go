@@ -12,10 +12,9 @@ import (
 	"aead.dev/minisign"
 )
 
-// The manifest decides which bytes get swapped over a running binary, so
-// these cover the selection AND the refusal paths. An unsigned or tampered
-// manifest is a redirection primitive for anyone who can write to the
-// registry (aria.fm-x6ja).
+// These cover the selection AND the refusal paths: an unsigned or tampered
+// manifest would let anyone who can write to the registry redirect the update
+// (aria.fm-x6ja).
 
 func testManifest() manifest {
 	return manifest{
@@ -126,8 +125,7 @@ func TestFetchManifestVerifies(t *testing.T) {
 	}
 }
 
-// A manifest whose bytes changed after signing must be refused. This is the
-// whole reason it is signed.
+// A manifest whose bytes changed after signing must be refused.
 func TestFetchManifestRefusesATamperedBody(t *testing.T) {
 	srv, pub := signedManifestServer(t, testManifest(), true)
 	defer srv.Close()
@@ -192,9 +190,7 @@ func TestInstallKindDistinguishesLinuxInstalls(t *testing.T) {
 }
 
 // swapKeyAndURLChecks points the verification key and the asset-URL pins at a
-// test server for the duration of one test. The pins exist so an update can
-// only come from this project's own releases; relaxing them here is the only
-// way to exercise the verify path against a server we control.
+// test server for the duration of one test.
 func swapKeyAndURLChecks(t *testing.T, key string, srv *httptest.Server) func() {
 	t.Helper()
 	oldKey, oldHost, oldPrefix, oldScheme := updatePublicKey, assetHost, assetPathPrefix, assetScheme
@@ -219,10 +215,9 @@ func TestDownloadsBaseFromAnyLink(t *testing.T) {
 	}
 }
 
-// With a manifest, macOS stops being a silent no-op and becomes a declared,
-// honest refusal. That is the actual close of aria.fm-dsvh: not "macOS can
-// update" — it cannot yet, the dmg has no in-place strategy — but "macOS is
-// told the truth", which is the part that cost users anything.
+// A dmg is described but unapplyable, which must read differently from
+// not-found (aria.fm-dsvh). macOS installs apply the zip instead
+// (aria.fm-qcdr).
 func TestMacOSGetsAnHonestAnswerRatherThanSilence(t *testing.T) {
 	m := testManifest()
 
@@ -235,8 +230,7 @@ func TestMacOSGetsAnHonestAnswerRatherThanSilence(t *testing.T) {
 		t.Fatal("the dmg is marked applyable, but replacing an Apple-unsigned " +
 			".app in place reintroduces the Gatekeeper failure")
 	}
-	// The distinction the whole bug turned on: found-and-unapplyable is a
-	// different answer from not-found, and both differ from up-to-date.
+	// Found-and-unapplyable, not-found and up-to-date are distinct answers.
 	if _, foundBSD := m.selectArtifact("freebsd", "amd64", "tarball"); foundBSD {
 		t.Fatal("selection is not actually matching on declared fields")
 	}
@@ -245,10 +239,8 @@ func TestMacOSGetsAnHonestAnswerRatherThanSilence(t *testing.T) {
 // The legacy matcher must stay reachable: every tag through v0.7.3 predates
 // manifests, and those releases have to keep updating.
 func TestLegacyMatcherStillResolvesAnAppImageRelease(t *testing.T) {
-	// An AppImage install is a linux-only shape: isAppImageInstall() checks
-	// runtime.GOOS, so setting APPIMAGE elsewhere proves nothing — the guard
-	// still says no and pickAsset takes a different branch entirely. Ran red
-	// on darwin for exactly that reason before this guard existed.
+	// isAppImageInstall() checks runtime.GOOS, so APPIMAGE proves nothing
+	// elsewhere.
 	if runtime.GOOS != "linux" {
 		t.Skipf("AppImage installs exist only on linux; runtime.GOOS is %s", runtime.GOOS)
 	}

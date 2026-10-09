@@ -105,7 +105,7 @@ func (r *errReader) Read(p []byte) (int, error) {
 	return 0, r.err
 }
 
-// testWatchdog builds a watchdog whose every side effect is captured.
+// watchdogProbe captures a watchdog's side effects.
 type watchdogProbe struct {
 	mu       sync.Mutex
 	logs     []string
@@ -281,9 +281,8 @@ func TestRunBoundedShutdown(t *testing.T) {
 }
 
 // TestWatchdogRunExitsOnRealPipeEOF drives the watchdog against a genuine os
-// pipe, so the EOF it reacts to is the kernel's and not a strings.Reader's —
-// that is the exact signal the Electron shell's stdin lifeline produces when it
-// dies.
+// pipe, so the EOF is the kernel's: the signal a dying Electron shell
+// produces.
 func TestWatchdogRunExitsOnRealPipeEOF(t *testing.T) {
 	r, w, err := os.Pipe()
 	if err != nil {

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# netcut.sh — blackhole aria's Spotify traffic for a fixed window, then restore.
+# netcut.sh — blackhole aria.fm's Spotify traffic for a fixed window, then restore.
 #
 # Simulates losing connectivity WITHOUT taking the whole machine offline, so the
-# UI's behaviour during an outage can be observed while the rest of the desktop
-# (and whatever you're reading this in) keeps working.
+# UI's behavior during an outage can be observed while the rest of the desktop
+# keeps working.
 #
 # Two things get dropped:
 #   tcp/4070          — librespot's access-point connection, i.e. the Connect
@@ -15,8 +15,7 @@
 #
 # Egress only, in a table of its own (inet ariacut) so teardown is one delete
 # and your existing ruleset is never touched. Cleanup runs on EVERY exit path
-# including Ctrl-C and SIGTERM — a test tool that can strand your networking is
-# worse than no test tool.
+# including Ctrl-C and SIGTERM.
 #
 # Usage:
 #   sudo scripts/netcut.sh [seconds] [ap|all]
@@ -42,9 +41,8 @@ TABLE="ariacut"
 DURATION="${1:-30}"
 MODE="${2:-all}"
 
-# Hosts whose addresses get blocked on 443 in "all" mode. The access point is
-# handled by port instead: its hostname is region-assigned at connect time
-# (ap-guc3, ap-gue1, ...) so resolving one name would miss the one in use.
+# Blocked on 443 in "all" mode. The access point is blocked by port instead:
+# its hostname is region-assigned at connect time.
 HOSTS=(
   api.spotify.com
   accounts.spotify.com
@@ -81,7 +79,6 @@ blocked=0
 if [[ "$MODE" == "all" ]]; then
   v4=() ; v6=()
   for host in "${HOSTS[@]}"; do
-    # getent gives v4 and v6 in one shot and honours the system resolver.
     while read -r addr _; do
       case "$addr" in
         *:*) v6+=("$addr") ;;
@@ -90,8 +87,7 @@ if [[ "$MODE" == "all" ]]; then
     done < <(getent ahosts "$host" 2>/dev/null | awk '{print $1}' | sort -u)
   done
 
-  # Resolution itself needs the network. If it fails there is nothing to add —
-  # say so rather than silently cutting less than advertised.
+  # Resolution needs the network; warn rather than silently cut less.
   if ((${#v4[@]})); then
     nft add rule inet "$TABLE" out ip daddr "{ $(IFS=,; echo "${v4[*]}") }" tcp dport 443 drop
     blocked=$((blocked + ${#v4[@]}))

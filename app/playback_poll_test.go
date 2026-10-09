@@ -4,14 +4,13 @@ import (
 	"errors"
 	"testing"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
+	"aria.fm/provider/spotify/auth"
 )
 
-// decidePoll is pollPlayback's whole policy. Four of its eight branches exist
-// because of a specific filed bug, and until now the only thing protecting
-// them was the comment next to each one (aria.fm-3a7s).
+// decidePoll is pollPlayback's whole policy; four of its branches each fix a
+// filed bug (aria.fm-3a7s).
 
 func pollOnDevice(id string) *types.PlaybackState {
 	ps := &types.PlaybackState{IsPlaying: true, Item: &types.Track{URI: "spotify:track:a", Name: "A"}}
@@ -133,9 +132,8 @@ func TestDecidePollChecksTheDeviceBeforeTheList(t *testing.T) {
 	}
 }
 
-// The local player stopped on the SAME track the cloud reports is not an
-// exhausted queue — it is an ordinary pause, and blanking it would throw the
-// bar away mid-track.
+// Stopped on the same track the cloud reports is an ordinary pause, not an
+// exhausted queue; blanking it would throw the bar away mid-track.
 func TestDecidePollStoppedOnTheSameTrackIsNotExhaustion(t *testing.T) {
 	in := connected()
 	in.playerStopped = true

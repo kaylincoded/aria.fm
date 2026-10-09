@@ -10,19 +10,13 @@ import (
 	"math"
 )
 
-// Frost renditions (aria.fm-zdr6). The track-list panels on artist and
-// album pages show a heavily blurred copy of the hero behind their rows,
-// clipped to the panel. Blurring it in CSS meant a full-window Gaussian
-// on every scroll frame; this does the Gaussian ONCE, here, and the
-// frontend renders the result as a plain image. Cached on disk beside the
-// original as <hash>.frost, so each hero pays for it a single time.
+// Frost renditions (aria.fm-zdr6): the blurred hero behind artist and album
+// track lists, blurred once here instead of by CSS on every scroll frame, and
+// cached beside the original as <hash>.frost.
 //
-// The look to match is CSS blur(24px) on the hero rendered ~1125px tall:
-// a radius of ~2% of the image. Done at a reduced working width the
-// kernel is small and the encode is tiny; upscaling a properly blurred
-// image stays smooth because the blur already removed everything the
-// upscale could alias on (a plain thumbnail upscale keeps its JPEG
-// speckle — measured, and rejected).
+// Matches CSS blur(24px) on a ~1125px-tall hero, a radius of ~2% of the
+// image. Working at a small width keeps the kernel and encode cheap; a blurred
+// image upscales smoothly, where a plain thumbnail keeps its JPEG speckle.
 const (
 	frostWidth   = 320   // working width the rendition is produced at
 	frostSigma   = 0.021 // Gaussian sigma as a fraction of the longer side
@@ -51,9 +45,8 @@ func FrostRendition(data []byte) ([]byte, error) {
 }
 
 // downsample box-averages src to the given width (aspect preserved). Never
-// upsamples: a source narrower than width is copied as-is. Area averaging,
-// not point sampling, so the result carries no aliasing for the blur to
-// smear into false detail.
+// upsamples: a source narrower than width is copied as-is. Area averaging
+// leaves no aliasing for the blur to smear into false detail.
 func downsample(src image.Image, width int) *image.RGBA {
 	sb := src.Bounds()
 	sw, sh := sb.Dx(), sb.Dy()

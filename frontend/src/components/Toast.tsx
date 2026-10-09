@@ -20,20 +20,14 @@ import {
   X,
 } from "lucide-react";
 
-// "warn" is recoverable trouble that is being worked on — the backend is
-// away, a retry is running. It carries a leading icon where nothing else
-// does, because it is the one kind that persists long enough to be read at
-// a glance from across the room (aria.fm-ry1t).
+// "warn" is recoverable trouble being worked on (the backend is away, a
+// retry is running) (aria.fm-ry1t).
 export type ToastKind = "error" | "info" | "warn";
 
-// Icons are named, not passed as nodes: half the callers live in plain .ts
-// modules (lib/menus/*) that cannot hold JSX, and a string keeps the toast
-// API usable from all of them (aria.fm-ry1t).
-//
-// Errors all share one icon deliberately — a failure's glyph has a single
-// job, to flag that something went wrong, and the message says what. The
-// confirmations are the ones worth distinguishing, because there the icon
-// tells you WHICH thing succeeded before you have read a word.
+// Icons are named, not passed as nodes, because callers in plain .ts modules
+// (lib/menus/*) cannot hold JSX (aria.fm-ry1t). Errors share one icon
+// deliberately; confirmations get distinct ones because the icon tells you
+// WHICH thing succeeded.
 export type ToastIcon =
   | "check"
   | "queue"
@@ -58,8 +52,6 @@ const ICONS: Record<ToastIcon, { Glyph: typeof Check; className: string }> = {
 };
 
 // What a toast shows when the caller names no icon: the kind's own glyph.
-// A confirmation that doesn't opt into something more specific still reads
-// as "it worked" via the same green check the context menus use.
 const DEFAULT_ICON: Record<ToastKind, ToastIcon> = {
   error: "error",
   warn: "warn",
@@ -67,15 +59,11 @@ const DEFAULT_ICON: Record<ToastKind, ToastIcon> = {
 };
 
 // ToastHandle lets whoever raised a toast change or retract it afterwards
-// (aria.fm-vaqs). Both are no-ops once the toast is gone, so a handle can
-// be held and used later without checking it still points at something on
-// screen. This is also what an error toast needs to be withdrawn when the
-// failure it reports recovers (aria.fm-bjpa).
+// (aria.fm-vaqs), e.g. withdrawing an error once the failure recovers
+// (aria.fm-bjpa). Both are no-ops once the toast is gone.
 export interface ToastHandle {
-  // Replace the text (and optionally the kind) in place. A toast already
-  // on a countdown gets its full time again so the new copy is readable
-  // for as long as the old would have been; a sticky one that has not seen
-  // the user yet stays sticky.
+  // Replace the text (and optionally the kind) in place. A running
+  // countdown restarts; a sticky one that has not seen the user stays sticky.
   update: (msg: string, kind?: ToastKind, icon?: ToastIcon) => void;
   dismiss: () => void;
 }
@@ -95,20 +83,14 @@ interface Toast {
 interface ToastCtx {
   push: (msg: string, kind?: ToastKind, icon?: ToastIcon) => ToastHandle;
   // pushSticky is for a message someone away from the machine must still
-  // find when they come back — music that stopped while they were on
-  // another workspace, say. It persists until the user shows up (pointer
-  // move, key press, window focus), and even then presence only starts the
-  // usual countdown rather than dismissing outright: a stray twitch as
-  // someone sits down must not erase a message they haven't read
-  // (aria.fm-vaqs). Manual dismiss always works, and the caller retracts it
-  // through the handle when the condition it describes has passed.
+  // find when they come back. Presence (pointer move, key press, window
+  // focus) only starts the usual countdown rather than dismissing, so a
+  // stray twitch can't erase an unread message (aria.fm-vaqs).
   pushSticky: (msg: string, kind?: ToastKind, icon?: ToastIcon) => ToastHandle;
 }
 
-// The shape every module that only needs to RAISE a toast depends on —
-// the menu builders, playlist ops, addToPlaylist. Declared once here so
-// widening the signature (as the icon argument just did) doesn't mean
-// editing eight interfaces (aria.fm-ry1t).
+// The shape every module that only needs to RAISE a toast depends on,
+// declared once so widening the signature touches one place (aria.fm-ry1t).
 export type ToastFn = (
   msg: string,
   kind?: ToastKind,
@@ -182,8 +164,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             if (x.id !== id) return x;
             const nextKind = kind ?? x.kind;
             // An explicit icon wins; otherwise a kind change carries the new
-            // kind's default, since keeping the old kind's glyph is how you
-            // end up with a red cross on a success message.
+            // kind's default glyph.
             const nextIcon =
               icon ?? (kind && kind !== x.kind ? DEFAULT_ICON[kind] : x.icon);
             return { ...x, msg, kind: nextKind, icon: nextIcon };
@@ -206,9 +187,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       sticky: boolean,
       icon?: ToastIcon,
     ): ToastHandle => {
-      // dedupe identical toast still on screen — common when emitLoop
-      // re-fires the same transient backend error every 2s. The handle then
-      // refers to the one already showing.
+      // Dedupe an identical toast still on screen (emitLoop re-fires the same
+      // transient backend error every 2s). The handle refers to that one.
       const dup = toastsRef.current.find(
         (x) => x.msg === msg && x.kind === kind,
       );
@@ -241,8 +221,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   );
 
   // Presence: while any sticky toast is still waiting, the first sign of
-  // the user starts its countdown (aria.fm-vaqs). Listeners are only
-  // attached for that window, so an idle app pays nothing for this.
+  // the user starts its countdown (aria.fm-vaqs). Listeners are attached only
+  // for that window.
   const awaitingPresence = toasts.some((t) => t.sticky && !t.armed);
   useEffect(() => {
     if (!awaitingPresence) return;
@@ -286,10 +266,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             }`}
           >
             <div className="flex items-start gap-2">
-              {/* Leading slot, where a context menu puts its checkmark. Only
-                  the glyph carries the state colour — amber or red body text
-                  on a toast that lingers reads as alarm, and most of these
-                  are ordinary confirmations. */}
+              {/* Only the glyph carries the state color: colored body text on
+                  a lingering toast reads as alarm. */}
               {(() => {
                 const { Glyph, className } = ICONS[t.icon];
                 return (
@@ -316,6 +294,6 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-// Returned for an empty message, which push has always dropped silently;
-// callers get a handle either way so they never have to null-check one.
+// Returned for an empty message, which push drops silently, so callers never
+// null-check a handle.
 const NOOP_HANDLE: ToastHandle = { update: () => {}, dismiss: () => {} };

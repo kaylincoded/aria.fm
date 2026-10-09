@@ -28,16 +28,16 @@ export function routeKey(r: Route): string {
   return `${r.kind}:${r.id}`;
 }
 
-// SessionLifecycle is the high-level state of Aria's controller-mode
+// SessionLifecycle is the high-level state of the app's controller-mode
 // librespot session. Drives the connection banner + sidebar pill.
 //
-//   idle           signed out / pre-session
-//   connecting     StartWithToken running, awaiting SESSION_CONNECTED
-//   connected      Aria is the active Spotify device
+//   idle             signed out / pre-session
+//   connecting       StartWithToken running, awaiting SESSION_CONNECTED
+//   connected        this device is the active Spotify device
 //   reconnecting     session dropped; backoff retry in flight
 //   disconnected     backoff exhausted; user must trigger manual retry
-//   premium-required terminal: account is Spotify Free (aria needs Premium)
-//   not-registered   terminal: account not on aria's Spotify dev-app allowlist
+//   premium-required terminal: account is Spotify Free (aria.fm needs Premium)
+//   not-registered   terminal: account not on aria.fm's Spotify dev-app allowlist
 export type SessionLifecycle =
   | "idle"
   | "connecting"
@@ -64,14 +64,10 @@ export interface CachePart {
 }
 
 // CacheStats mirrors pkg/types.CacheStats. enabled=false when no cache root
-// was resolved at startup — readouts hide themselves.
+// was resolved at startup; readouts hide themselves.
 //
-// used_bytes and file_count are TOTALS across every part, not the audio cache
-// alone. They were audio-only while the Preferences panel labelled them
-// "used", which hid 634 MB of cover art and a metadata database behind a
-// number that looked complete (aria.fm-5eld). limit_bytes remains the AUDIO
-// cap — the only one the user sets — so anything comparing used against limit
-// must use the audio part, not the total.
+// used_bytes and file_count are TOTALS across every part (aria.fm-5eld), but
+// limit_bytes is the AUDIO cap, so compare it against the audio part only.
 export interface CacheStats {
   enabled: boolean;
   used_bytes: number;
@@ -134,15 +130,12 @@ export interface Settings {
   playback?: PlaybackSettings;
 }
 
-// PlaybackSettings mirrors internal/settings.PlaybackSettings — how playback
-// behaves, as opposed to how it sounds (aria.fm-bq4w).
+// PlaybackSettings mirrors internal/settings.PlaybackSettings (aria.fm-bq4w).
 //   autoplay: "off" stops when the album, playlist or queue ends; "on" keeps
-//     playing similar tracks; absent follows the Spotify account's own
-//     setting, which is what aria.fm did before this was configurable.
-//   normalisation: loudness normalisation. "off" (or absent) leaves the stream
-//     at unity, which is what every build through librespot-ffi 0.1.6 did;
-//     "auto" uses album gain in an album context and track gain otherwise;
-//     "album" and "track" pin one of the two (aria.fm-ny3l).
+//     playing similar tracks; absent follows the Spotify account's setting.
+//   normalisation: loudness normalization. "off" (or absent) leaves the
+//     stream at unity; "auto" uses album gain in an album context and track
+//     gain otherwise; "album" and "track" pin one (aria.fm-ny3l).
 export type AutoplayMode = "" | "off" | "on";
 
 export type NormalisationMode = "" | "off" | "auto" | "album" | "track";
@@ -180,10 +173,8 @@ export interface AudioSettings {
 // UpdateInfo mirrors updater.UpdateInfo — the result of a version check.
 export interface UpdateInfo {
   available: boolean;
-  // Which of the three outcomes produced this result. "no_asset" means a
-  // newer release exists but nothing in it can be applied to this install —
-  // it is NOT the same as being up to date, and must never be worded as if
-  // it were (aria.fm-dsvh).
+  // "no_asset": a newer release exists but nothing in it applies to this
+  // install. Never word it as up to date (aria.fm-dsvh).
   status: "up_to_date" | "available" | "no_asset";
   version: string;
   notes: string;

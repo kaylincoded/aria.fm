@@ -1,15 +1,10 @@
 #!/usr/bin/env bash
 # signin-proof-run.test.sh — fixture table for the C-2 run script.
 #
-# The run it drives can be performed once per sitting: it costs a keyring
-# clear and an interactive re-sign-in to get back (aria.fm-8bm). So the parts
-# that can be wrong without a human noticing — the guard that keeps two live
-# runs apart, the parsing that turns three phase files into an observation
-# record, the arithmetic that decides the contract — are checked here, against
-# fixtures, as many times as anyone likes.
-#
-# NOTHING HERE TOUCHES A KEYRING, starts the app, or records a screen. That is
-# the point: the expensive half of the run is the half a test must not need.
+# The real run costs a keyring clear and an interactive re-sign-in
+# (aria.fm-8bm), so its lock guard, parsing and verdict are checked here
+# against fixtures. Nothing here touches a keyring, starts the app, or
+# records a screen.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 ROOT="$PWD"
@@ -24,10 +19,8 @@ ok()   { pass=$((pass + 1)); printf 'ok    %s\n' "$1"; }
 bad()  { fail=$((fail + 1)); printf 'FAIL  %s\n      %s\n' "$1" "${2:-}"; }
 check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "got '$2', want '$3'"; fi; }
 
-# Prerequisites, named rather than assumed. jq and flock are what the cases
-# below need; a missing one would otherwise present as a mysterious wrong exit
-# code from the script under test, which is the least useful way for a CI
-# container to differ from a desktop.
+# A missing tool would otherwise show up as a wrong exit code from the script
+# under test.
 for tool in jq flock; do
   command -v "$tool" >/dev/null || { echo "$tool is required by this test" >&2; exit 2; }
 done
@@ -39,9 +32,8 @@ if [ ! -x "$BIN" ]; then
 fi
 
 # --------------------------------------------------------------- guards ---
-# The lock guard is the one that protects another agent's run as well as this
-# one, and it is red-provable for free: the lock is free right now, which is
-# the condition it refuses on.
+# The lock guard is red-provable for free: the lock is free right now, which
+# is the condition it refuses on.
 out=$(ARIA_LIVE_LOCK="$TMP/free.lock" bash "$SCRIPT" --no-record 2>&1); rc=$?
 check "refuses when the live lock is not held" "$rc" "2"
 case "$out" in
@@ -49,10 +41,8 @@ case "$out" in
   *) bad "says which lock and how to take it" "$out" ;;
 esac
 
-# And it must get PAST that guard when the lock is held, or the guard is
-# simply a wall. Held here by a subshell that owns the fd, exactly as
-# live-lock.sh does it; the run then stops at the next missing precondition
-# rather than at the lock.
+# And it must get PAST the guard when the lock is held (by a subshell owning
+# the fd, as live-lock.sh does); the run then stops at the next precondition.
 out=$( ( exec 9>"$TMP/held.lock"; flock 9; \
          ARIA_LIVE_LOCK="$TMP/held.lock" bash "$SCRIPT" --no-record --out "$TMP/nope" 2>&1 ) ); rc=$?
 case "$out" in
@@ -74,9 +64,8 @@ check "missing ports file -> []" "$(ports_json "$TMP/absent.ports")" "[]"
 printf '5588\n5588\n8888\n' > "$TMP/both.ports"
 check "ports are deduplicated and sorted" "$(ports_json "$TMP/both.ports" | tr -d ' \n')" "[5588,8888]"
 
-# markers_json: the app's own sign-in announcements, matched literally. The
-# librespot marker carries a U+2014 in a sibling line, so the whole set is
-# exercised rather than assumed ASCII.
+# markers_json: the app's own sign-in announcements, matched literally,
+# including the consent marker's U+2014.
 cat > "$TMP/good.log" <<'LOG'
 2026/09/18 14:02:20 aria: SignIn succeeded (web api grant)
 2026/09/18 14:02:31 aria: SignIn succeeded (librespot grant)
@@ -93,9 +82,7 @@ check "the consent-on-restart marker is matched with its em dash" \
   "$got" "aria: startSession: no librespot grant yet — opening consent"
 check "a log with no markers -> []" "$(markers_json "$TMP/absent.log" | tr -d ' \n')" "[]"
 
-# events_json: session:state frames are flattened to their lifecycle value,
-# because "session:state" five times says nothing and "connected" says
-# everything.
+# events_json: session:state frames are flattened to their lifecycle value.
 cat > "$TMP/e.jsonl" <<'LOG'
 {"at":"t","event":"session:state","state":"connecting"}
 {"at":"t","event":"connect:connected"}
@@ -109,9 +96,8 @@ check "events carry the lifecycle value" \
 check "connect:connected survives assembly" \
   "$(events_json "$TMP/e.jsonl" | jq -r 'index("connect:connected") != null')" "true"
 
-# active_device: the device that produced the sound, not the one that happens
-# to be selected. A paused frame naming a device must not be read as
-# "this device was playing".
+# active_device: the device that produced the sound, not merely the selected
+# one. A paused frame names no playing device.
 check "the playing device is reported" "$(active_device "$TMP/e.jsonl")" "aria.fm (nova)"
 cat > "$TMP/paused.jsonl" <<'LOG'
 {"at":"t","event":"playback:state","device":"aria.fm (nova)","is_playing":false}
@@ -120,11 +106,8 @@ check "a paused frame does not name a playing device" "$(active_device "$TMP/pau
 check "no events -> no device" "$(active_device "$TMP/absent.jsonl")" ""
 
 # ------------------------------------------------- assembly -> verdict ----
-# The whole pipeline, minus the app: three phases' worth of fixture files are
-# assembled exactly as the script assembles them, and handed to the verdict.
-# Assembly goes through the run script's OWN assemble_run, sourced above. A
-# local reimplementation would agree with itself and with nothing else, and
-# assembly is exactly where a renamed field turns every clause into a default.
+# The whole pipeline minus the app, through the run script's OWN assemble_run
+# (sourced above): a local reimplementation would hide a renamed field.
 assemble() { assemble_run "$1" "$2" "$3" 0 0; }
 
 snapshot() { printf '{"service":"aria.fm","entries":%s,"foreign":[],"total":%s}\n' "$1" "$2"; }
@@ -144,23 +127,15 @@ cat > "$GOOD/restart.events.jsonl" <<'LOG'
 {"at":"t","event":"playback:state","device":"aria.fm (nova)","is_playing":true}
 LOG
 
-# The playback events are librespot's own (app/librespot_events.go), so they
-# cannot arrive without the second grant. A fixture that omitted them would
-# make the intended run fail P2 — which it should, and which is why the
-# fixture carries them rather than the clause being relaxed to accept a
-# playback:state frame alone.
+# The playback events are librespot's own (app/librespot_events.go) and need
+# the second grant; P2 requires them, not a playback:state frame alone.
 assemble "$GOOD" "/home/k/Videos/c2.mp4" "aria.fm (nova)" > "$TMP/good.run.json"
 "$BIN" verdict -in "$TMP/good.run.json" > "$TMP/good.verdict" 2>&1
 check "the intended run passes every clause" "$?" "0"
 
-# THE RUN THIS SCRIPT EXISTS TO CATCH.
-#
-# Grant 1 was obtained and persisted. The Web API works. The library loads.
-# App.IsSignedIn() returns true, because it consults the Web API grant and
-# nothing else. The user approved the first consent screen and closed the
-# browser on the second, and nothing in the app says anything is wrong.
-#
-# If the assembled record passes, the rig is decoration.
+# THE RUN THIS SCRIPT EXISTS TO CATCH: grant 1 only. The library loads and
+# App.IsSignedIn() is true (it checks only the Web API grant), but the user
+# closed the browser on the second consent.
 BAD="$TMP/impostor"; mkdir -p "$BAD"
 snapshot '{"spotify":1,"spotify-librespot":1}' 2 > "$BAD/keyring-before.json"
 snapshot '{}' 0                                 > "$BAD/keyring-after-clear.json"

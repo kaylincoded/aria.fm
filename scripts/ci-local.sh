@@ -1,17 +1,10 @@
 #!/usr/bin/env bash
 # ci-local.sh — run the real CI job here, in the real CI image.
 #
-# Two pushes in a row went red on this project for the same reason: a gate
-# that passed on this machine and failed in the container. The coverage floors
-# were seeded on go1.27.1 while CI runs go1.26.8, and jsdom crashed on the Node
-# that golang:1.26-trixie ships. Neither was visible locally, and both cost a
-# red pipeline on main.
-#
-# gitlab-ci-local parses .gitlab-ci.yml itself and runs the job in the image
-# the file names, so it cannot drift from what GitLab does. It is not GitLab —
-# service containers, cross-stage artifacts and runner config can differ — but
-# the check job is one container running one script, and that it reproduces
-# faithfully.
+# Catches gates that pass on this machine but fail in the CI container (Go and
+# Node versions differ). gitlab-ci-local runs the job in the image
+# .gitlab-ci.yml names; service containers, cross-stage artifacts and runner
+# config can still differ, but the check job is one container and one script.
 #
 # Usage:  scripts/ci-local.sh            # the check job
 #         scripts/ci-local.sh --list     # what jobs exist

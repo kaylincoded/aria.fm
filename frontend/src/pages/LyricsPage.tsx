@@ -24,11 +24,9 @@ type Status =
 // render as a plain centered list.
 //
 // Position model: server playback:state ticks every 2s; locally we
-// interpolate at 100ms while is_playing, freezing on pause (player:paused
-// already clamps is_playing via App.tsx). Active line index = largest i
-// where lines[i].startTimeMs <= virtualProgressMs. Auto-scroll uses
-// scrollIntoView({block:'center'}); manual scroll pauses auto for 5s so
-// the user can read ahead without fighting the scroll.
+// interpolate while is_playing, freezing on pause. Active line = largest i
+// where lines[i].startTimeMs <= the interpolated position. Manual scroll
+// pauses auto-follow for AUTO_RESUME_MS so the user can read ahead.
 export function LyricsPage({ track, progressMs, isPlaying, onClose }: Props) {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const cacheRef = useRef<Map<string, Lyrics | null>>(new Map());
@@ -205,11 +203,9 @@ const SCROLL_DURATION_MS = 900;
 const SCROLL_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 
 // scrollEase — SCROLL_EASE evaluated in JS (bisection on the bezier's
-// x-axis), so the auto-follow scroll can ride the exact same curve as the
-// per-line opacity/transform fades. Native scrollIntoView({smooth}) uses
-// Chromium's own distance-based curve (~200ms for a one-line hop), which
-// visibly SNAPPED against the 900ms line fades — the two motions must
-// share one clock and one curve to read as a single gesture.
+// x-axis), so the auto-follow scroll rides the same curve as the line fades.
+// Native smooth scroll uses Chromium's own ~200ms curve, which snaps against
+// the 900ms fades.
 function scrollEase(x: number): number {
   if (x <= 0) return 0;
   if (x >= 1) return 1;
@@ -225,11 +221,7 @@ function scrollEase(x: number): number {
   }
   return by((lo + hi) / 2);
 }
-// AUTO_RESUME_MS — after a manual scroll, how long auto-follow stays
-// disabled before snapping back to the active line. 5s is enough to
-// scroll-and-read without the auto-follow yanking the viewport away
-// mid-read; short enough that the user doesn't have to do anything
-// special to resume.
+// AUTO_RESUME_MS — how long auto-follow stays off after a manual scroll.
 const AUTO_RESUME_MS = 5000;
 
 function LyricsLines({
@@ -257,13 +249,9 @@ function LyricsLines({
     [lyrics.syncType, startMs],
   );
 
-  // Active-line state. Only updates when the line boundary actually
-  // changes — driven by requestAnimationFrame from a refs-only virtual
-  // clock so the component does NOT re-render at tick rate. The previous
-  // setInterval(100ms) + setState approach forced 10Hz reconciliation
-  // that blocked the compositor; this approach setStates only on
-  // boundary crossings (≈ once per lyric line), letting the GPU run the
-  // transform + opacity transitions at full monitor refresh.
+  // Active-line state, driven by rAF from a refs-only virtual clock and set
+  // only on line-boundary crossings, so the component does not re-render at
+  // tick rate and the compositor runs the transitions undisturbed.
   const lastEmitRef = useRef({ posMs: progressMs, at: performance.now() });
   const [activeIndex, setActiveIndex] = useState(() =>
     synced ? findActiveIndex(startMs, progressMs) : -1,
@@ -310,13 +298,10 @@ function LyricsLines({
     return () => cancelAnimationFrame(raf);
   }, [synced, isPlaying, startMs]);
 
-  // Native-scroll auto-follow. The viewport uses overflow-y-auto so the
-  // user can scroll freely; the active line is re-centred with the
-  // browser-native smooth scroll (scrollIntoView), which animates on the
-  // compositor. The previous custom JS animator wrote scrollTop every
-  // frame (hundreds of scroll events) and read offsetTop/offsetHeight
-  // (forced synchronous layout), which pegged the main thread at 1440p —
-  // see docs/research/webkit-hyprland-performance.md (aria.fm-6z7).
+  // The viewport is a native overflow-y-auto scroller so the user can scroll
+  // freely; recenter() below drives auto-follow. Per-frame layout reads peg
+  // the main thread at 1440p; see docs/research/webkit-hyprland-performance.md
+  // (aria.fm-6z7).
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<Array<HTMLParagraphElement | null>>([]);
   // Wall-clock until which onScroll events are still the tail of our
@@ -342,15 +327,9 @@ function LyricsLines({
     }
   };
 
-  // recenter scrolls the focus line to the viewport centre.
-  //
-  // Smooth path: a rAF animator on the SAME duration and curve as the
-  // per-line fades (SCROLL_DURATION_MS / scrollEase), so scroll and
-  // brightness move as one gesture — native scrollIntoView({smooth}) uses
-  // its own fast distance-based curve and snapped against the 900ms fades.
-  // Layout is read ONCE up front (the old animator this page removed —
-  // aria.fm-6z7 — pegged the main thread with per-frame offsetTop reads);
-  // the loop only writes scrollTop.
+  // recenter scrolls the focus line to the viewport center. The smooth path
+  // animates on the line fades' duration and curve (see scrollEase). Layout
+  // is read once up front and the loop only writes scrollTop (aria.fm-6z7).
   const recenter = (instant: boolean) => {
     const viewport = viewportRef.current;
     const target = lineRefs.current[focusIndex];
@@ -486,10 +465,8 @@ function LyricsLines({
     );
   }
 
-  // SYNCED path: native-scroll auto-follow. Opacity / per-line lift are
-  // still inline styles for cheap reconciliation; the container uses
-  // overflow-y-auto + scrollTo({behavior:'smooth'}) for the auto-follow
-  // motion. Manual scroll pauses auto for AUTO_RESUME_MS.
+  // SYNCED path. Opacity and per-line lift are inline styles for cheap
+  // reconciliation; recenter() drives the auto-follow.
   return (
     <div
       ref={viewportRef}
@@ -506,7 +483,7 @@ function LyricsLines({
       }}
     >
       {/* Top/bottom padding = ~50vh so the first and last line can both
-          reach the viewport center via scrollTo. */}
+          reach the viewport center. */}
       <div
         className="mx-auto max-w-2xl px-8 flex flex-col gap-5 text-center"
         style={{
@@ -544,13 +521,9 @@ function LyricsLines({
                 opacity: distanceOpacity(dist),
                 transform: `translate3d(0, ${distanceLift(dist)}px, 0) scale(${distanceScale(dist)})`,
                 transition: `opacity ${SCROLL_DURATION_MS}ms ${SCROLL_EASE}, transform ${SCROLL_DURATION_MS}ms ${SCROLL_EASE}`,
-                // Promote ONLY the visible focus band. A permanent
-                // will-change on every line gives a 50–100-line song that many
-                // permanently-promoted compositor layers, all composited every
-                // frame UI-process-side — which pegs the main thread at 1440p
-                // (CPU-bound compositing, GPU idle). Far lines aren't animating
-                // perceptibly, so they don't need a layer; transform/opacity
-                // transitions on band lines still auto-promote while running.
+                // Promote only the focus band: will-change on every line means
+                // one compositor layer per line, which pegs the main thread at
+                // 1440p. Running transitions still auto-promote.
                 willChange: dist <= 2 ? "opacity, transform" : "auto",
                 backfaceVisibility: "hidden",
               }}
@@ -605,11 +578,8 @@ function distanceOpacity(dist: number | null): number {
   return 0.22;
 }
 
-// distanceScale gives the active line a subtle lift (Apple Music does
-// this — the current lyric is ~3-4% larger and rises a hair). The motion
-// is barely perceptible per-frame but the eye reads it as "this line is
-// alive," which masks any micro-stutter in the opacity fade and makes
-// the whole thing feel native. Pure compositor (transform), zero paint.
+// distanceScale gives the active line a subtle lift, which also masks
+// micro-stutter in the opacity fade. Pure compositor (transform), no paint.
 function distanceScale(dist: number | null): number {
   if (dist === null) return 1;
   if (dist <= 0) return 1.04;

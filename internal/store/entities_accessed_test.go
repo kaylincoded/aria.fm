@@ -6,13 +6,9 @@ import (
 	"testing"
 )
 
-// GetEntities bumps accessed_at for its hits in ONE statement (aria.fm-o6l).
-// Collapsing an N-statement loop into a single UPDATE is exactly the kind of
-// change that can quietly bump the wrong rows, or none, so the behaviour is
-// pinned rather than assumed from the diff.
-//
-// accessed_at has no reader in the tree, which is why this test reads the
-// column directly: there is no higher-level behaviour to assert through.
+// GetEntities bumps accessed_at for its hits in one statement (aria.fm-o6l).
+// accessed_at has no reader in the tree, so these tests read the column
+// directly.
 func readAccessed(t *testing.T, s *Store, kind, id string) int64 {
 	t.Helper()
 	var at int64
@@ -36,10 +32,8 @@ func seedEntities(t *testing.T, n int) (*Store, []string) {
 			t.Fatal(err)
 		}
 	}
-	// unixepoch() has one-second resolution, so a bump landing in the same
-	// second as the insert is indistinguishable from no bump at all. Backdate
-	// the seed rows instead of sleeping: the assertion is then about the
-	// UPDATE running, not about how long the test waited.
+	// unixepoch() has one-second resolution, so backdate the seed rows
+	// instead of sleeping to make a bump visible.
 	if _, err := s.db.Exec("UPDATE tracks SET accessed_at = accessed_at - 600"); err != nil {
 		t.Fatal(err)
 	}
@@ -67,10 +61,8 @@ func TestGetEntitiesBumpsEveryHit(t *testing.T) {
 	}
 }
 
-// The batched UPDATE names its ids explicitly. A version that dropped the
-// WHERE clause, or widened it, would bump rows nobody read — which is worse
-// than not bumping at all, because it would make an eviction pass keep cold
-// entries and evict warm ones.
+// Bumping rows nobody read is worse than not bumping: an eviction pass would
+// keep cold entries and evict warm ones.
 func TestGetEntitiesLeavesUnreadRowsAlone(t *testing.T) {
 	s, ids := seedEntities(t, 10)
 	read, untouched := ids[:3], ids[3:]
@@ -105,15 +97,9 @@ func TestGetEntityBumpsTheRowItReturns(t *testing.T) {
 	}
 }
 
-// A miss must not write anything.
-//
-// WHAT THIS DOES NOT CATCH, stated because it was measured rather than
-// guessed: passing the REQUESTED ids to bumpAccessed instead of the hits
-// survives this test. The UPDATE would match no rows, so total_changes() does
-// not move and every assertion here still passes. The difference is a wasted
-// statement on the cold-start miss path, not a wrong row — and this test sees
-// rows, not statements. Counting statements would mean wrapping the driver,
-// which is a larger change than the cost it would guard.
+// A miss must not write anything. This sees rows, not statements: passing the
+// requested ids to bumpAccessed instead of the hits would still pass, since
+// the UPDATE matches nothing.
 func TestGetEntitiesWithNoHitsWritesNothing(t *testing.T) {
 	s, _ := seedEntities(t, 3)
 	var beforeChanges int64

@@ -9,19 +9,10 @@ import (
 	"testing"
 )
 
-// The release job in .gitlab-ci.yml decides what a release is named. pickAsset
-// decides what this install will accept. Nothing related the two, so when CI
-// grew mac dmgs the matcher went on failing silently and nothing noticed —
-// twice, counting the AppImage case (aria.fm-bwq, then aria.fm-dsvh).
-//
-// TestPickAssetDarwinFindsNothing promised to be that tripwire: "the day a
-// release grows a darwin-named asset this test fails". It never did, because
-// it hardcoded three asset names from v0.6.0 instead of reading what CI
-// publishes. A gate whose input is frozen cannot detect a change in that input.
-//
-// This file derives the names from .gitlab-ci.yml. If CI renames an asset, the
-// derivation changes and the expectations below have to be revisited
-// (aria.fm-djul).
+// The release job in .gitlab-ci.yml names the assets; pickAsset decides what
+// this install accepts. This file derives the names from .gitlab-ci.yml so a
+// CI rename breaks a test instead of silently breaking self-update
+// (aria.fm-bwq, aria.fm-dsvh, aria.fm-djul).
 
 const ciFile = "../../.gitlab-ci.yml"
 
@@ -90,10 +81,9 @@ func TestReleaseAssetNamesDerivationWorks(t *testing.T) {
 }
 
 // fixtureRelease builds a release carrying exactly what CI publishes, in the
-// order the GitLab API returns it: aliases come back before the versioned
-// links, which is load-bearing — pickAsset returns the first match, so any
-// future name-based widening would select an alias whose .minisig does not
-// exist (w3-release-integrity's "alias links are a trap").
+// order the GitLab API returns it: aliases before versioned links. pickAsset
+// returns the first match, so a name-based widening would select an alias
+// whose .minisig does not exist.
 func fixtureRelease(t *testing.T) gitlabRelease {
 	t.Helper()
 	files, aliases := releaseAssetNames(t)
@@ -133,15 +123,9 @@ type installShape struct {
 	gap        string
 }
 
-// TestAssetResolution is the tripwire the old darwin test claimed to be. It
-// asserts what every shipped install shape resolves to, against the names CI
-// actually publishes.
-//
-// Three shapes resolve to nothing today. That is a live defect, not a design:
-// both are recorded against aria.fm-dsvh and fixed by w3-release-integrity-07,
-// which replaces substring matching with a signed manifest. Until then this
-// test pins the broken state *explicitly and by name*, so the failure is
-// written down instead of being indistinguishable from being up to date.
+// TestAssetResolution asserts what every shipped install shape resolves to
+// via pickAsset, against the names CI actually publishes. Shapes that resolve
+// to nothing are known defects (aria.fm-dsvh), pinned by name with a gap.
 func TestAssetResolution(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("pickAsset branches on runtime.GOOS for windows, bypassing assetMatch")
@@ -179,11 +163,7 @@ func TestAssetResolution(t *testing.T) {
 	for _, s := range shapes {
 		t.Run(s.name, func(t *testing.T) {
 			// isAppImageInstall() is gated on runtime.GOOS == "linux", so an
-			// AppImage case cannot be simulated anywhere else: APPIMAGE is set,
-			// the guard still says no, and pickAsset takes the generic branch.
-			// Same reason the whole test skips on windows. Found by running the
-			// darwin P0 gate, where these were the only two red rows in the
-			// suite (aria.fm-c0s3).
+			// AppImage case cannot be simulated elsewhere (aria.fm-c0s3).
 			if s.appImage != "" && runtime.GOOS != "linux" {
 				t.Skipf("AppImage installs exist only on linux; runtime.GOOS is %s", runtime.GOOS)
 			}
@@ -219,7 +199,6 @@ func TestAssetResolution(t *testing.T) {
 // Alias links are returned by the API before the versioned ones, and their
 // URLs are version-less. A future name-based widening that returns the first
 // match would pick an alias, and derive a .minisig URL that does not exist.
-// Pinning the ordering keeps that trap visible to whoever writes the fix.
 func TestAliasLinksPrecedeVersionedLinks(t *testing.T) {
 	r := fixtureRelease(t)
 	lastAlias, firstVersioned := -1, -1

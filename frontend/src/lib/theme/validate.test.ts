@@ -4,18 +4,9 @@ import type { ThemeDocument } from "./schema";
 import { THEME_TOKENS, type ThemeToken } from "./tokens";
 import { AA_TEXT, validateTheme, validateTokens } from "./validate";
 
-// aria.fm-l0cr. The validator's job is to refuse a palette that cannot be
-// read or cannot be stacked, on any of the four provider paths.
-//
-// Its harder job is to hold the line between two kinds of number that look
-// identical in a table and are not. A TARGET is a relationship derive()
-// reproduces on every ground — card is 1.0979 from the background whatever
-// the background is — and can be asserted tightly. A FLOOR is an
-// accessibility minimum on a pair the THEME chose. aria.fm's foreground sits
-// 20.12 from its background, but that is near-white on pure black; the ten
-// catalog palettes land between 6.66 and 11.34, so a floor of 20.10 would
-// reject every one of them. These tests pin that distinction, because getting
-// it wrong is the failure that would have shipped.
+// aria.fm-l0cr. The validator refuses a palette that cannot be read or
+// stacked. These tests pin the TARGET/FLOOR distinction described in
+// validate.ts: targets are asserted tightly, text pairs only against WCAG AA.
 
 const doc = (over: Partial<ThemeDocument> = {}): ThemeDocument => ({
   schema: 1,
@@ -57,10 +48,8 @@ describe("the catalog", () => {
 
 describe("floors are accessibility minima, not aria.fm's own numbers", () => {
   it("does not demand aria.fm's 20.12 foreground contrast of anyone", () => {
-    // THE regression. Everforest reads 7.38 and Rosé Pine Dawn 6.66; both are
-    // comfortably legible and both would fail a floor set from aria.fm's
-    // measurement. The same error put "primary on background 5.61" and the
-    // accent chroma clamp into the plan as floors.
+    // Everforest reads 7.38 and Rosé Pine Dawn 6.66; both are legible and
+    // both would fail a floor taken from aria.fm's own 20.12.
     for (const [name, bg, fg] of [
       ["Everforest", "#2d353b", "#d3c6aa"],
       ["Rosé Pine Dawn", "#faf4ed", "#575279"],
@@ -143,8 +132,7 @@ describe("the brand and completeness", () => {
 
 describe("derive's own warnings", () => {
   it("become violations rather than being dropped", () => {
-    // Silent failure is a defect in its own right: a target the engine missed
-    // reaches the user as "one colour looks a bit off" with nothing to point at.
+    // A target the engine missed must surface, not pass silently.
     const r = validateTheme(doc({ anchors: { background: "#7f7f7f", foreground: "#ffffff" } }));
     expect(r.ok).toBe(false);
     expect(r.violations.some((v) => v.kind === "unreachable")).toBe(true);

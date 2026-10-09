@@ -16,32 +16,19 @@ import (
 
 // goKeyringAttrs is the exact attribute set github.com/zalando/go-keyring
 // writes on every item (keyring_unix.go: {"username": user, "service":
-// service}). An item under our service carrying anything else was not
-// written by the app.
+// service}). Extra attributes do not identify the writer: libsecret adds
+// xdg:schema whoever stores (aria.fm-yomx).
 var goKeyringAttrs = map[string]bool{"username": true, "service": true}
 
 // inventory reads the Secret Service and returns entry NAMES and item
-// COUNTS. It never opens a session and never calls GetSecret, so there is no
-// code path here that could print a value even if something asked it to.
+// COUNTS. It never opens a session and never calls GetSecret, so no code
+// path here can print a value.
 //
-// IT SEARCHES BY SERVICE ALONE, and that is the whole design.
-//
-// The Secret Service matches a search by attribute SUBSET, so searching for
-// {service: aria.fm} returns every item under the service whatever else it
-// carries — including one written by a different tool with an extra
-// attribute, which a {service, username} search written to mirror the app
-// would also return but which a "does the app think it is signed in" check
-// would not. go-keyring's Get and Delete both act on SearchItems()[0], one
-// arbitrary match, so:
-//
-//   - "the app says it is signed out" is satisfied while an item remains,
-//   - a clear through the app removes ONE item of N, and
-//   - the item the app reads back afterwards may not be the one it wrote.
-//
-// Counting items under the service is the only reading that sees all three.
-// It is also the reading that needs no assumption about what a foreign item's
-// extra attributes are called, which matters because the point of the check
-// is to catch something we did not put there.
+// It searches by service alone. The Secret Service matches by attribute
+// subset, and go-keyring's Get and Delete act on one arbitrary match
+// (SearchItems()[0]), so duplicates are invisible to the app: it can report
+// signed out while an item remains, delete one item of N, or read back an
+// item it did not write. Only a count under the service sees all of that.
 func inventory(service string) (*signinproof.KeyringSnapshot, error) {
 	svc, err := ss.NewSecretService()
 	if err != nil {
@@ -133,29 +120,20 @@ func runNames(args []string) error {
 		}
 		fmt.Printf("  entry %-24q x%d%s\n", n, snap.Entries[n], note)
 	}
-	// Deliberately NOT printed as "not written by aria.fm". libsecret adds
-	// xdg:schema on store whoever stores, so the attribute set identifies no
-	// writer at all — the claim was wrong and it failed a sound sign-in
-	// (aria.fm-yomx). The duplicate count above is the reading that carries
-	// the warning, because that is what the app cannot see past.
+	// Foreign attributes are not reported as a foreign writer: libsecret adds
+	// xdg:schema whoever stores (aria.fm-yomx). The duplicate count carries
+	// the warning.
 	return nil
 }
 
 // runClear removes EVERY item under the service.
 //
-// It exists because no other clear is correct. `secret-tool clear` matches
-// on its own attribute set (libsecret adds a schema attribute), so it will
-// not touch go-keyring's items; the app's own SignOut is keyring.Delete,
-// which is SearchItems()[0] and removes one item of however many there are.
-// Either one can leave a shadow behind, and a shadow makes the whole run lie:
-// the sign-in appears to start from nothing and the entry the app reads
-// afterwards may be the stale one.
+// No other clear is complete: `secret-tool clear` matches on its own schema
+// attribute and misses go-keyring's items, and the app's SignOut removes only
+// SearchItems()[0]. A leftover item makes the run start from a stale entry.
 //
-// THIS COSTS A RE-SIGN-IN. aria.fm-8bm records that losing the grant costs
-// exactly that, and this does it deliberately. So it is gated twice — a flag
-// and an environment variable — and neither default does anything. An agent
-// that ran this to "test the flow" would have destroyed the user's session
-// for nothing; the gates are aimed at that, not at typos.
+// This costs a re-sign-in (aria.fm-8bm), so it is gated by both a flag and an
+// environment variable, aimed at agents running it to "test the flow".
 func runClear(args []string) error {
 	fs := flag.NewFlagSet("clear", flag.ExitOnError)
 	service := fs.String("service", "", "keyring service to clear (required; no default on purpose)")
@@ -185,9 +163,7 @@ func runClear(args []string) error {
 	if err := svc.Unlock(collection.Path()); err != nil {
 		return err
 	}
-	// Re-search and delete until nothing matches, rather than deleting the
-	// list we already have: the set can change under us, and "deleted the
-	// items I saw" is not "there are no items".
+	// Re-search until nothing matches: the set can change under us.
 	for range make([]struct{}, 64) {
 		paths, err := svc.SearchItems(collection, map[string]string{"service": *service})
 		if err != nil {
