@@ -14,8 +14,9 @@ function notify(): void {
   for (const fn of listeners) {
     try {
       fn();
-    } catch {
-      // A misbehaving listener must not block the others.
+    } catch (err) {
+      // Keep notifying the rest, but don't hide the bug.
+      console.error("radioState listener threw:", err);
     }
   }
 }

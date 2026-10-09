@@ -16,8 +16,9 @@ function notify(): void {
   for (const fn of listeners) {
     try {
       fn();
-    } catch {
-      // one bad listener shouldn't block the rest
+    } catch (err) {
+      // Keep notifying the rest, but don't hide the bug.
+      console.error("hintPrefs listener threw:", err);
     }
   }
 }
