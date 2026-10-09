@@ -1,8 +1,6 @@
-// Package cache resolves the on-disk root for librespot's encrypted audio
-// + soft-mixer volume caches and reports usage stats for the sidebar
-// readout. The cache itself is owned by librespot (LRU-evicted by its
-// FsSizeLimiter at the cap configured via settings.CacheSettings); this
-// package only computes the path and walks the audio dir for the UI.
+// Package cache resolves the on-disk cache root and its layout, and reports
+// usage stats for the sidebar readout. The audio cache itself is owned and
+// LRU-evicted by librespot at the cap in settings.CacheSettings.
 package cache
 
 import (
@@ -12,7 +10,7 @@ import (
 	"path/filepath"
 )
 
-// dirName is the subdir under os.UserCacheDir() that holds Aria's caches.
+// dirName is the subdir under os.UserCacheDir() that holds the app's caches.
 const dirName = "aria.fm"
 
 // Resolve returns the absolute cache root (e.g. ~/.cache/aria.fm) and
@@ -36,9 +34,8 @@ func Resolve() (string, error) {
 	return root, nil
 }
 
-// AudioDir returns the audio subdir under root. Splits the convention out
-// so callers don't hardcode the layout — must match the path librespot-ffi
-// builds inside run_playback.
+// AudioDir returns the audio subdir under root. Must match the path
+// librespot-ffi builds inside run_playback.
 func AudioDir(root string) string {
 	if root == "" {
 		return ""
@@ -47,8 +44,7 @@ func AudioDir(root string) string {
 }
 
 // ImagesDir returns the cover-art cache subdir under root, the one
-// internal/imgproxy writes. Split out for the same reason as AudioDir: the
-// layout lives here, not in every caller (aria.fm-5eld).
+// internal/imgproxy writes (aria.fm-5eld).
 func ImagesDir(root string) string {
 	if root == "" {
 		return ""
@@ -56,10 +52,8 @@ func ImagesDir(root string) string {
 	return filepath.Join(root, "images")
 }
 
-// MetadataFiles returns the SQLite metadata cache and its sidecars. The -wal
-// can be a substantial fraction of the total and the -shm is small but real;
-// reporting only the .db would understate what is on disk, which is the
-// failure this whole ticket is about.
+// MetadataFiles returns the SQLite metadata cache and its -wal/-shm
+// sidecars, which count toward what is on disk (aria.fm-5eld).
 func MetadataFiles(root string) []string {
 	if root == "" {
 		return nil
@@ -69,9 +63,7 @@ func MetadataFiles(root string) []string {
 }
 
 // FileUsage sums the sizes of the named files, skipping any that do not
-// exist. Unlike Usage it takes paths rather than a directory, because the
-// metadata cache is a handful of files inside a directory full of other
-// things.
+// exist.
 func FileUsage(paths ...string) (bytes uint64, count int) {
 	for _, p := range paths {
 		if p == "" {
@@ -87,13 +79,9 @@ func FileUsage(paths ...string) (bytes uint64, count int) {
 	return bytes, count
 }
 
-// Usage walks the audio cache directory, summing file sizes and counting
-// entries. Cheap enough to call from a Wails method on demand: at the 8
-// GiB cap, even ~3.5 MB tracks produce ~2300 entries, and a syscall.Stat
-// per entry dominates at sub-millisecond per file.
-//
-// Returns (0, 0, nil) when dir doesn't exist yet — the cache hasn't been
-// populated.
+// Usage walks a cache directory, summing file sizes and counting entries.
+// Cheap enough to call on demand (~2300 entries at the 8 GiB audio cap).
+// Returns (0, 0, nil) when the dir doesn't exist yet.
 func Usage(audioDir string) (bytes uint64, count int, err error) {
 	if audioDir == "" {
 		return 0, 0, nil

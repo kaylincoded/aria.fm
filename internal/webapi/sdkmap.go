@@ -9,13 +9,12 @@ import (
 )
 
 // Mapping from the Web API's decoded shapes to the Providers SDK's types
-// (aria.fm-lf48.3.2). This is the provider's side of the contract living in
-// aria.fm until the Web API client moves into the Spotify provider (M4), and
-// it moves with it.
+// (aria.fm-lf48.3.2). It moves into the Spotify provider with the Web API
+// client (M4).
 //
-// A ref's id is the Spotify URI ("spotify:track:…"). It is opaque to the
-// core and the frontend, and it is also what the URI-based Play still takes
-// until playback moves to refs (lf48.3.5).
+// A ref's id is the Spotify URI ("spotify:track:…"): opaque to the core and
+// the frontend, and what the URI-based Play takes until playback moves to refs
+// (lf48.3.5).
 
 // ProviderID is the provider id stamped on every ref this client issues.
 const ProviderID = "spotify"

@@ -10,12 +10,10 @@ import {
 
 interface Props {
   session: SessionStatePayload | null;
-  // The reachability axis: whether the backend can reach SPOTIFY, as opposed
-  // to whether its librespot session is up (aria.fm-o8dt). Five live outages
-  // established that these come apart by minutes — the session stayed
-  // `connected` through a fifteen-minute total blackout — so a strip driven
-  // by `session` alone had nothing to render for the whole of an outage.
-  // Which one wins is decided in lib/reachability.ts, where it is asserted.
+  // Whether the backend can reach SPOTIFY, as opposed to whether its
+  // librespot session is up (aria.fm-o8dt). These come apart by minutes: the
+  // session can stay `connected` through a total blackout. Precedence lives
+  // in lib/reachability.ts.
   reach: ReachStatePayload | null;
   onRetry: () => void;
   busy?: boolean;
@@ -32,19 +30,14 @@ interface Props {
 //                  flashes the spinner).
 //
 // From reachability (`reach`), which is not a session state at all:
-//   unreachable  — the backend is alive and Spotify does not answer it. This
-//                  is the one that was missing, and it is the one an actual
-//                  cable pull produces: through all five outages in
-//                  docs/verification/aria.fm-a8t.md the session sat at
-//                  `connected` and this strip is what had nothing to show.
-//                  No reveal delay — see stripKind.
+//   unreachable  — the backend is alive and Spotify does not answer it,
+//                  which is what a cable pull produces while the session
+//                  still reads `connected` (aria.fm-a8t). No reveal delay;
+//                  see stripKind.
 //
 // idle/connected with Spotify answering renders nothing.
 //
-// Threshold note: observed cold-start connecting windows are ~2s
-// (FFI bring-up + token fetch + session:state propagation). Set the
-// reveal floor above that so the typical path stays silent; genuinely
-// slow connects still surface after the threshold.
+// Cold-start connecting takes ~2s, so the reveal floor sits above that.
 export function ConnectionBanner({
   session,
   reach,
@@ -55,17 +48,14 @@ export function ConnectionBanner({
     session?.state === "connecting",
     3000,
   );
-  // Reconnecting is delayed too — a fast reconnect (Spirc terminate +
-  // re-auth typically takes 2-4s, and the resumeAfterReconnect path
-  // restores audio at the saved position) should be invisible. Only
-  // surface the banner if the reconnect is actually dragging on.
+  // A fast reconnect (typically 2-4s, resuming at the saved position) should
+  // be invisible.
   const showReconnecting = useDelayedFlag(
     session?.state === "reconnecting",
     4000,
   );
 
-  // The unreachable strip re-renders once a second so its age keeps counting
-  // up. Only while it is actually showing — an idle app pays nothing.
+  // Ticks once a second only while the unreachable strip shows its age.
   const unreachable = reach?.state === "lost";
   const now = useTicker(unreachable);
 
@@ -221,13 +211,8 @@ function useDelayedFlag(flag: boolean, ms: number): boolean {
 }
 
 // useTicker returns a wall-clock reading that advances once a second while
-// `on`, so an age rendered from it stays true as an outage goes on.
-//
-// The alternative — having the backend send an age — is the mistake this
-// whole change is about. An age is only correct at the instant it is sent,
-// and a receiver repeating one is doing what the now-playing bar did for 152
-// seconds in aria.fm-tebo's 150s run. The backend sends the instant; the
-// clock that ages it belongs to whoever is rendering.
+// `on`. The backend sends an instant, not an age: an age is stale the moment
+// it is sent, so the renderer owns the clock (aria.fm-tebo).
 function useTicker(on: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

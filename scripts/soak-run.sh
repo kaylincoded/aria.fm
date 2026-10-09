@@ -11,52 +11,22 @@
 # Exit 75 from live-lock.sh means the lock was not obtained. That is a retry,
 # never a failed verification.
 #
-# WHAT THIS ADDS TO scripts/transport-proof-run.sh, WHICH IT IS OTHERWISE A
-# SIBLING OF. Three things, each because an hour is not two minutes:
+# Differences from its sibling scripts/transport-proof-run.sh:
 #
-#   1. TWO RECORDERS ON THE SAME MONITOR. One writes audio.wav, exactly as the
-#      C-1 rig does, and is reduced afterwards by the same ffmpeg pipeline —
-#      that is the authoritative channel and the artifact. The other streams
-#      raw PCM into scripts/soak-rms.mjs, which prints a dB figure per 100 ms
-#      as it goes. The second exists because a tripwire that only fires after
-#      the run is not a tripwire: the screenshot and the log tail that make an
-#      incident diagnosable have to be taken while it is happening. They are
-#      independently built, so soak-verify.mjs can cross-check them, and an
-#      instrument that agrees with a differently-built instrument is much
-#      harder to be wrong about than one that agrees with itself.
-#   2. A DISK CHECK BEFORE, NOT A SURPRISE AFTER. An hour of s16le 48 kHz
-#      stereo is about 700 MB. Finding that out at minute fifty is finding it
-#      out twice.
-#   3. THE APP IS NOT REBUILT INSIDE THE LOCK. Same rule as the C-1 rig, and
-#      it matters more here: the window is thirty times longer and other
-#      agents are queued behind it.
+#   1. TWO RECORDERS ON THE SAME MONITOR. audio.wav, reduced afterwards by
+#      ffmpeg, is the authoritative channel. A second raw stream feeds
+#      scripts/soak-rms.mjs live, so the tripwire can grab evidence while an
+#      incident is happening; soak-verify.mjs cross-checks the two.
+#   2. A DISK CHECK FIRST: an hour of s16le 48 kHz stereo is about 700 MB.
+#   3. THE APP IS NOT REBUILT INSIDE THE LOCK; others are queued behind it.
 #
-# WHY IT CAN ALSO DRIVE A REHEARSAL. --no-app and --stream-binary let the
-# whole script run against a stub server and a tone generator, with no lock,
-# no Spotify account and no real app (scripts/soak-rehearse.sh). Sixty minutes
-# of the shared instance is too expensive to spend discovering that a path in
-# this file was never executed, so the rehearsal executes them all.
+# --no-app and --stream-binary let scripts/soak-rehearse.sh run every path
+# against a stub server and a tone, with no lock or Spotify account.
 set -euo pipefail
 
-# RUN FROM A SNAPSHOT OF ITSELF, ALWAYS.
-#
-# bash reads a script incrementally, by byte offset, while it executes it. Edit
-# the file mid-run and the next read lands in the middle of a different line:
-# the red rehearsal of this rig died at "line 213: syntax error near unexpected
-# token `('" the instant the observer finished, because a one-line edit
-# upstream had shifted every offset after it. Everything before that point had
-# already succeeded; the post-run steps — stopping the recorders, resolving the
-# sink, reducing the wav to rms.txt — simply never ran, and the artifact came
-# out with its authoritative audio channel missing.
-#
-# That is a five-minute rehearsal losing its tail. The same accident during a
-# sixty-minute run under a lock three agents queue on costs the hour twice. So
-# the first thing this script does is copy itself somewhere nobody is editing
-# and hand over to that copy. ROOT is passed across, because the copy's $0 is
-# in /tmp and would otherwise resolve the repo to the wrong place.
-#
-# The node programs do not need this: node reads a module once, in full, at
-# import.
+# Run from a snapshot of itself: bash reads a script by byte offset as it
+# executes, so an edit mid-run lands the next read mid-line and kills the
+# post-run steps. ROOT is passed across because the copy's $0 is in /tmp.
 if [ -z "${SOAK_SNAPSHOT:-}" ]; then
   _snap="$(mktemp -t soak-run.XXXXXXXX.sh)"
   cat "$0" > "$_snap"
@@ -155,10 +125,7 @@ else
   : > "$OUT/app.log"
 fi
 
-# Either probe counts. aria-server answers POST /api/GetVersion (the probe
-# the C-1 rig uses) and also serves the bundle at /; the rehearsal stub only
-# does the latter. Accepting both keeps one readiness check for both callers
-# rather than two that can drift apart.
+# Either probe counts: the rehearsal stub serves / but not /api/GetVersion.
 ready() {
   curl -sf -o /dev/null -X POST -H 'Content-Type: application/json' -d '[]' "$ORIGIN/api/GetVersion" && return 0
   curl -sf -o /dev/null "$ORIGIN/" && return 0
@@ -170,9 +137,8 @@ say "server answering on $ORIGIN"
 
 # 3. The audio route: a null sink that exists only for this run, the stream
 #    under test moved onto it, and recorders on that sink's monitor. NOT
-#    `pw-record --target=<node>`, which falls back to the default source
-#    without saying so and gave the C-1 rig's run 1 ninety-five seconds of
-#    microphone (scripts/audio-probe-selftest.sh is the standing guard).
+#    `pw-record --target=<node>`, which silently falls back to the default
+#    source, i.e. the microphone (scripts/audio-probe-selftest.sh guards this).
 for i in $(seq 1 120); do
   SINK_INPUT="$(pactl -f json list sink-inputs 2>/dev/null | python3 -c '
 import json,sys
@@ -204,17 +170,11 @@ parec --device="$PROBE_SINK.monitor" --format=s16le --rate=48000 --channels=2 \
   --file-format=wav "$OUT/audio.wav" > "$OUT/parec-wav.log" 2>&1 &
 WAVPID=$!
 
-# The live tripwire. Its own parec, so a failure in one recorder cannot take
-# the other with it, and so the two are genuinely independent readings of the
-# same monitor rather than two views of one buffer.
-#
-# THROUGH A FIFO, NOT A PIPELINE, for two reasons that both cost a rehearsal
-# to find. A backgrounded `( a | b ) &` yields only the subshell's pid, so
-# the trap kills the subshell and leaves parec and node running — they
-# outlived the first rehearsal by two minutes and kept recording. And
-# --latency-msec matters: parec's default buffering meant the first bytes
-# reached the analyser seconds after it started, so a tripwire meant to fire
-# within three seconds was structurally late.
+# The live tripwire, on its own parec so the two readings are independent.
+# Through a FIFO, not a pipeline: a backgrounded `( a | b ) &` yields only the
+# subshell's pid, so the trap would leave parec and node running.
+# --latency-msec keeps parec's default buffering from delaying the tripwire
+# by seconds.
 FIFO="$OUT/raw.fifo"
 rm -f "$FIFO"; mkfifo "$FIFO"
 node "$ROOT/scripts/soak-rms.mjs" "--t0=$AUDIO_T0" < "$FIFO" > "$OUT/rms-live.jsonl" &
@@ -227,9 +187,7 @@ sleep 2
 kill -0 "$WAVPID" 2>/dev/null || { say "FATAL: the wav recorder died immediately"; cat "$OUT/parec-wav.log"; exit 1; }
 kill -0 "$RAWPID" 2>/dev/null || { say "FATAL: the live PCM recorder died immediately"; cat "$OUT/parec-raw.log"; exit 1; }
 kill -0 "$RMSPID" 2>/dev/null || { say "FATAL: the live RMS analyser died immediately"; exit 1; }
-# Wait for the stream to actually carry something rather than assume it does.
-# "The process is alive" is the check that lets a recorder which never
-# produces a byte pass for a working one.
+# A live process is not proof of a working recorder; wait for actual output.
 for i in $(seq 1 20); do [ -s "$OUT/rms-live.jsonl" ] && break; sleep 1; done
 [ -s "$OUT/rms-live.jsonl" ] || { say "FATAL: the live RMS stream produced nothing in 20s"; cat "$OUT/parec-raw.log"; exit 1; }
 say "live RMS flowing after $(wc -l < "$OUT/rms-live.jsonl") window(s)"
@@ -244,15 +202,9 @@ RC=${PIPESTATUS[0]}
 set -e
 say "observer exit $RC"
 
-# Did the stream stay on the probe sink for the whole run? If it was reopened
-# it would have landed back on the default sink and the capture would read
-# silence for a reason that has nothing to do with playback. Say so rather
-# than let an hour of it be read as the bug.
-# pactl reports a sink-input's sink as an INDEX, not a name, so this has to
-# resolve the probe sink's index to compare like with like. Comparing the
-# index against "$PROBE_SINK" warned that the stream had wandered off on
-# every single clean run, which is the kind of warning that gets ignored and
-# then misses the one time it is true.
+# Did the stream stay on the probe sink? A reopened stream lands on the
+# default sink and the capture reads silence unrelated to playback.
+# pactl reports a sink-input's sink as an INDEX, so resolve the probe's index.
 PROBE_IDX="$(pactl list short sinks | awk -v s="$PROBE_SINK" '$2==s{print $1}')"
 STILL="$(pactl -f json list sink-inputs | python3 -c '
 import json,sys

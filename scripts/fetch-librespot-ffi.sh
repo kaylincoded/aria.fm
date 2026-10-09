@@ -1,49 +1,29 @@
 #!/usr/bin/env bash
-# Fetch the pinned librespot-ffi cdylib for a target platform, so builds
-# don't recompile the Rust crate. librespot-ffi lives in its own repo now
-# (gitlab.com/cmdly/librespot-ffi) and publishes cdylibs to its generic
-# package registry; the version is pinned in librespot-ffi.version, and each
-# artifact's sha256 in librespot-ffi.sha256 (regenerate that file with
-# scripts/pin-librespot-ffi.sh when bumping the version).
+# Fetch the pinned librespot-ffi cdylib (version in librespot-ffi.version,
+# sha256 in librespot-ffi.sha256) from the gitlab.com/cmdly/librespot-ffi
+# package registry, so builds don't recompile the Rust crate. Regenerate the
+# sha256 file with scripts/pin-librespot-ffi.sh when bumping the version.
 #
-# Usage: scripts/fetch-librespot-ffi.sh [linux|windows|darwin]   (default: linux)
-#   linux   — liblibrespot_ffi-linux-<arch>.so -> internal/librespot/embedded/librespot_ffi.so,
-#             a compile-time go:embed dependency for every linux build
-#             (internal/librespot/loader_linux.go), so this runs before
-#             `go build`/`go test` — wired into the librespot:stage Task.
-#             Takes an optional arch (x86_64|aarch64) like darwin does,
-#             defaulting to the HOST arch — so `task dev`/`task test` on an
-#             arm64 box (Fedora Asahi) stages the right cdylib with no flags,
-#             while an x86 CI runner keeps getting x86_64. Cross-builds must
-#             pass it explicitly (package-electron.sh does).
-#   windows — librespot_ffi.dll -> internal/librespot/embedded/librespot_ffi.dll,
-#             a runtime file (no go:embed on windows) that packaging ships
-#             next to aria-server.exe for the loader's exe-adjacent lookup.
-#   darwin  — liblibrespot_ffi.dylib -> internal/librespot/embedded/librespot_ffi.dylib,
-#             a compile-time go:embed dependency like linux
-#             (internal/librespot/loader_darwin.go). Takes an arch
-#             (arm64|x86_64), defaulting to the HOST arch when run on macOS so
-#             `task dev`/`task test` work in a plain mac checkout; a universal
-#             build passes it explicitly, once per sidecar. Cross-staging
-#             darwin from a non-darwin host has no host arch to fall back on
-#             and must pass one, or stage a local dylib via LIBRESPOT_FFI_LIB.
-#             librespot-ffi CI does publish darwin artifacts now, but its
-#             build-darwin lane is allow_failure — so a tag can still land
-#             without them, and the fetch failure below prints that hint.
+# Usage: scripts/fetch-librespot-ffi.sh [linux|windows|darwin] [arch]   (default: linux)
+#   linux   -> internal/librespot/embedded/librespot_ffi.so, a go:embed
+#             dependency, so this must run before `go build`/`go test`
+#             (librespot:stage Task). Arch (x86_64|aarch64) defaults to the
+#             host's; cross-builds must pass it.
+#   windows -> internal/librespot/embedded/librespot_ffi.dll, a runtime file
+#             shipped next to aria-server.exe.
+#   darwin  -> internal/librespot/embedded/librespot_ffi.dylib, a go:embed
+#             dependency. Arch (arm64|x86_64) defaults to the host's only on
+#             macOS; cross-staging must pass one. librespot-ffi's darwin CI lane
+#             is allow_failure, so a tag can land without darwin artifacts.
 #
-# Local FFI development: export LIBRESPOT_FFI_LIB=/path/to/<artifact> to stage
-# a local build (e.g. from a checkout of the librespot-ffi repo) instead of
-# downloading the pinned release. LIBRESPOT_FFI_SO is kept as a linux-only
-# back-compat alias.
+# LIBRESPOT_FFI_LIB=/path/to/<artifact> stages a local build instead of the
+# pinned release. LIBRESPOT_FFI_SO is a linux-only back-compat alias.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TARGET="${1:-${TARGET_GOOS:-linux}}"
-# darwin takes a second arg (arm64|x86_64): a universal mac build lipo's one
-# sidecar per arch, each go:embed'ing its own-arch cdylib, so the registry must
-# publish liblibrespot_ffi-darwin-{arm64,x86_64}.dylib. Local/VM builds stage
-# per-arch via LIBRESPOT_FFI_LIB_ARM64 / LIBRESPOT_FFI_LIB_X86_64 (the plain
-# LIBRESPOT_FFI_LIB still works for a single-arch smoke build).
+# A universal mac build lipo's one sidecar per arch, each embedding its
+# own-arch cdylib, so darwin is staged once per arch.
 ARCH="${2:-}"
 
 # hash_file prints a sha256 of $1, or nothing if no hasher is available.
@@ -66,9 +46,8 @@ norm_arch() {
   esac
 }
 
-# LEGACY_ARTIFACT is the pre-arch-suffix name, tried as a fallback so pinned
-# librespot-ffi versions published before the linux lanes were split still
-# resolve (the registry now publishes both names for x86_64).
+# LEGACY_ARTIFACT is the pre-arch-suffix name, a fallback for pinned versions
+# that predate the per-arch linux artifacts.
 LEGACY_ARTIFACT=""
 # GATE_ARCH selects which ISA family check_isa looks for; see check_isa.
 GATE_ARCH="x86_64"
@@ -82,92 +61,39 @@ case "$TARGET" in
         ARTIFACT="liblibrespot_ffi-linux-x86_64.so"
         LEGACY_ARTIFACT="liblibrespot_ffi.so" ;;
       aarch64)
-        # No legacy fallback: the unsuffixed name has always been x86_64, so
-        # falling back to it here would silently embed a wrong-arch cdylib
-        # that only fails at dlopen on the user's machine.
+        # No legacy fallback: the unsuffixed name has always been x86_64.
         ARTIFACT="liblibrespot_ffi-linux-aarch64.so" ;;
     esac ;;
   windows) ARTIFACT="librespot_ffi.dll";       DEST="internal/librespot/embedded/librespot_ffi.dll" ;;
   darwin)
     DEST="internal/librespot/embedded/librespot_ffi.dylib"
-    # Default to the HOST arch when running ON macOS, for the same reason the
-    # linux branch does: `task dev`/`task test`/`task build` stage via
-    # librespot:stage with TARGET={{OS}} and no arch, so without this a plain
-    # mac checkout cannot run any of them. macOS spells uname -m arm64/x86_64
-    # already — the exact registry spellings — so no normalization is needed.
-    #
-    # Guarded on the host being darwin rather than defaulting unconditionally:
-    # cross-staging darwin from a linux builder would otherwise pick up the
-    # BUILDER's arch, which is a silent wrong-arch embed rather than a default.
-    # Those callers (package-electron.sh) pass the arch explicitly; anything
-    # else still gets the "needs an arch" error below.
+    # Default to the host arch only on macOS: librespot:stage passes no arch,
+    # and a linux builder's arch would be a silent wrong-arch embed.
+    # macOS uname -m already uses the registry spellings.
     if [ -z "$ARCH" ] && [ "$(uname -s)" = "Darwin" ]; then
       ARCH="$(uname -m)"
     fi
     case "$ARCH" in
       arm64)  ARTIFACT="liblibrespot_ffi-darwin-arm64.dylib";  GATE_ARCH="aarch64" ;;
       x86_64) ARTIFACT="liblibrespot_ffi-darwin-x86_64.dylib"; GATE_ARCH="x86_64" ;;
-      # Reachable only when cross-staging from a non-darwin host, where the
-      # arch is unknowable; valid solely via LIBRESPOT_FFI_LIB. Gate on the
-      # host arch, which is the arch a locally built dylib will have.
+      # Cross-staging with no arch: valid only via LIBRESPOT_FFI_LIB, so gate
+      # on the host arch, which a locally built dylib will have.
       "")     ARTIFACT="";                                     GATE_ARCH="$(norm_arch "$(uname -m)")" ;;
       *) echo "unsupported darwin arch: ${ARCH} (want arm64|x86_64)" >&2; exit 2 ;;
     esac ;;
   *) echo "unsupported target: ${TARGET} (want linux|windows|darwin)" >&2; exit 2 ;;
 esac
 mkdir -p "$(dirname "$DEST")"
-# Records what the currently staged DEST actually is, so a repeat run can skip
-# the download. Keyed on VERSION + ARTIFACT + sha256 — all three, because:
-#   version   a pin bump must re-fetch;
-#   artifact  DEST is one path shared by both darwin arches, so a universal
-#             build staging arm64 then x86_64 at the SAME version must NOT
-#             hit the cache — that is exactly how the arm64 half ends up
-#             shipping x86_64 code;
-#   sha256    catches a hand-swapped or truncated dylib, since a cache hit
-#             skips the ISA gate below.
+# Records what DEST holds so a repeat run can skip the download. Keyed on
+# version + artifact + sha256: both darwin arches share DEST, so the artifact
+# name keeps a universal build from shipping x86_64 in the arm64 half, and the
+# hash catches a swapped dylib, since a cache hit skips the ISA gate.
 STAMP="$(dirname "$DEST")/.$(basename "$DEST").stamp"
 
-# check_isa refuses cdylibs built for a wider ISA than their target's baseline
-# before they get embedded/shipped: a std/dep compiled for a wider ISA SIGILLs
-# on baseline consumer parts. A CachyOS znver4-built std once put ungated
-# AVX-512 in a locally staged cdylib and crashed an AVX2-only machine at first
-# FFI call (aria.fm-783). librespot-ffi CI runs the same gate before
-# publishing; this is the embed-side backstop, and the only gate for
-# LIBRESPOT_FFI_LIB local staging.
-#
-# The gate is per-architecture (GATE_ARCH), because the instruction families
-# differ and a single grep cannot cover both:
-#
-#   x86_64   AVX-512, spotted by zmm register operands.
-#   aarch64  SVE/SVE2, spotted by predicate-setup and vector load/store
-#            mnemonics. Baseline is ARMv8.0-A, so an artifact built with
-#            -mcpu=apple-m2 or +sve faults on a Cortex-A72 / RPi 4.
-#
-# Deliberately NOT matched on aarch64: bare z-register operands (z0.s, z1.d).
-# Linear disassembly decodes data embedded in .text as instructions, and the
-# SVE encoding space is dense enough that ordinary data yields phantom hits —
-# /usr/bin/go on Fedora aarch64 produces 6, despite containing no SVE at all.
-# Predicate setup and vector memory ops are the discriminating signal.
-#
-# Before this split the zmm grep ran against every artifact and passed
-# vacuously on the ARM ones — a green gate that checked nothing.
-#
-# Caveat worth knowing: runtime-dispatched SVE is already common in shipped
-# aarch64 libraries (measured on Fedora 44 aarch64 — electron 42 carries 1209
-# SVE instructions, libcrypto.so.3 carries 129). This gate stays clean only
-# because the cdylib links OpenSSL dynamically, keeping those kernels out of
-# our artifact; a vendored/static OpenSSL would trip it as a false positive.
-# The fix then is a symbol allowlist, not dropping the gate.
-# elf_arch <file> — print this ELF's architecture in our vocabulary, or nothing
-# for a non-ELF or an architecture we don't gate.
-#
-# Reads e_machine straight out of the ELF header rather than asking objdump,
-# because objdump's answer depends on the HOST: GNU binutils only names
-# architectures its BFD was built with, so an x86 runner reads a perfectly good
-# aarch64 cdylib as the generic 'elf64-little'. That cost a release — the
-# v0.6.5 build:linux-arm64 lane rejected a correct artifact with
-# "is 'elf64-little' but was requested as aarch64". Parsing the file is
-# host-independent and needs nothing but od.
+# elf_arch <file> prints this ELF's architecture in GATE_ARCH vocabulary, or
+# nothing for a non-ELF or an architecture we don't gate. Parses the header
+# because objdump only names architectures the host's BFD supports (an x86
+# runner reads an aarch64 cdylib as 'elf64-little').
 elf_arch() {
   local magic lo hi m
   magic="$(od -An -c -N4 "$1" 2>/dev/null | tr -d ' \n')"
@@ -182,21 +108,10 @@ elf_arch() {
   esac
 }
 
-# macho_arch <file> — the Mach-O counterpart of elf_arch: print this dylib's
-# architecture in our vocabulary, or nothing for a shape we don't gate.
-#
-# Same reasoning as elf_arch, and the reason that function exists at all: the
-# disassembler's "file format" line is the HOST's opinion, not the file's. On
-# darwin the gap is wider than on linux, because the fallback disassembler is
-# otool, and `otool -f` prints the FAT header — nothing at all for the thin
-# dylibs we publish. So on a mac with no llvm-objdump the format-string check
-# further down sees an empty string and asserts nothing: a green gate that
-# cannot see, which is the same failure mode the elf_arch commit removed for
-# ELF. Parsing the header needs nothing but od and is host-independent.
-#
-# Thin 64-bit Mach-O only (MH_MAGIC_64, little-endian on disk). A fat wrapper
-# (0xcafebabe) and 32-bit (0xcefaedfe) are shapes librespot-ffi does not
-# publish; they yield nothing here and fall through to the old fallback.
+# macho_arch <file> is the Mach-O counterpart of elf_arch. `otool -f` prints
+# nothing for a thin dylib, so without this a mac with no llvm-objdump would
+# assert nothing about the arch. Thin 64-bit little-endian only; fat and 32-bit
+# shapes yield nothing and fall through to the disassembler check.
 macho_arch() {
   local magic b0 b1 b2 b3 cpu
   magic="$(od -An -tx1 -N4 "$1" 2>/dev/null | tr -d ' \n')"
@@ -212,9 +127,8 @@ macho_arch() {
   esac
 }
 
-# artifact_arch <file> — the architecture of a staged artifact, whatever its
-# container, in GATE_ARCH vocabulary. Empty means "not a shape we can identify
-# from its header", which is the only case that still needs the disassembler.
+# artifact_arch <file> prints the artifact's arch in GATE_ARCH vocabulary, or
+# nothing when its header can't be identified.
 artifact_arch() {
   local a
   a="$(elf_arch "$1")"
@@ -223,20 +137,25 @@ artifact_arch() {
   return 0
 }
 
+# check_isa refuses a cdylib that is the wrong arch or uses a wider ISA than
+# the target baseline, which SIGILLs on baseline consumer CPUs (aria.fm-783).
+# librespot-ffi CI runs the same gate at publish; this is the embed-side
+# backstop and the only gate for LIBRESPOT_FFI_LIB staging.
+#
+#   x86_64   AVX-512, spotted by zmm register operands.
+#   aarch64  SVE/SVE2, spotted by predicate-setup and vector load/store
+#            mnemonics. Baseline is ARMv8.0-A (Cortex-A72 / RPi 4).
+#
+# Bare z-register operands are not matched on aarch64: linear disassembly
+# decodes data in .text as instructions and yields phantom SVE hits.
+#
+# The gate stays clean only because the cdylib links OpenSSL dynamically;
+# shipped aarch64 libcrypto carries runtime-dispatched SVE. A static OpenSSL
+# would need a symbol allowlist, not dropping the gate.
 check_isa() {
-  # Assert the artifact IS the architecture we are about to gate it as, BEFORE
-  # choosing a disassembler. This reads the ELF header directly (see elf_arch),
-  # so it needs no tooling and cannot be skipped.
-  #
-  # Order matters: the disassembler selection below returns early when no
-  # capable objdump exists, and while this check sat after it the assertion was
-  # unreachable in exactly the cross-build case it exists to protect — an
-  # aarch64 lane on an x86 runner with no cross-binutils staged whatever it was
-  # given, wrong arch and all, and only failed at dlopen on the user's machine.
-  #
-  # Inputs whose header we cannot read (PE, a fat Mach-O) yield nothing here
-  # and fall through to the format-string check further down, which does need a
-  # disassembler.
+  # Before choosing a disassembler: that step returns early when none is
+  # available, and the arch check must still run in that cross-build case.
+  # Unreadable headers (PE, fat Mach-O) fall through to the format check below.
   local actual
   actual="$(artifact_arch "$1")"
   if [ -n "$actual" ] && [ "$actual" != "$GATE_ARCH" ]; then
@@ -245,9 +164,8 @@ check_isa() {
     exit 1
   fi
 
-  # binutils objdump only parses ELF — a Mach-O dylib needs llvm-objdump, or
-  # otool when this runs on macOS itself (LIBRESPOT_FFI_LIB staging in the
-  # test VM). Either disassembler feeds the same grep (aria.fm-783).
+  # binutils objdump only parses ELF; a Mach-O dylib needs llvm-objdump, or
+  # otool when this runs on macOS itself (aria.fm-783).
   local -a disasm
   if [ "$TARGET" = "darwin" ]; then
     if command -v llvm-objdump >/dev/null; then
@@ -259,17 +177,9 @@ check_isa() {
       return 0
     fi
   else
-    # Plain objdump can only disassemble architectures its BFD supports, which
-    # in practice means the host's. Staging an aarch64 cdylib on an x86 runner
-    # (the build:linux-arm64 cross-build) therefore needs the cross binutils;
-    # without them objdump emits nothing useful and the grep below would count
-    # zero matches and pass vacuously — a gate that is green precisely because
-    # it cannot see.
-    #
-    # Skipping is the honest outcome when no capable disassembler exists. This
-    # gate is a staging-side backstop; librespot-ffi's own CI runs the same
-    # check with the matching cross-objdump before publishing, so the artifact
-    # has already been gated once at the source.
+    # Plain objdump only disassembles the host's arch; on a foreign arch it
+    # would count zero matches and pass vacuously. Skip instead, since
+    # librespot-ffi CI already gated the artifact with a cross-objdump.
     local host_arch cross
     host_arch="$(norm_arch "$(uname -m)")"
     if [ "$GATE_ARCH" = "$host_arch" ]; then
@@ -296,11 +206,8 @@ check_isa() {
       pattern='zmm'
       isa='AVX-512' ;;
     aarch64)
-      # inc[bhwd]/dec[bhwd] are deliberately absent even though they are real
-      # SVE mnemonics: x86 AT&T syntax spells its increment/decrement forms
-      # incb/incw/decb/decw, so including them makes an x86 artifact "contain
-      # SVE". Any real SVE codegen carries ptrue/whilelo/ld1*/st1* anyway, so
-      # dropping them costs no detection.
+      # inc[bhwd]/dec[bhwd] are omitted: x86 AT&T syntax uses the same
+      # spellings, and real SVE codegen always carries ptrue/whilelo/ld1*/st1*.
       pattern='\b(ptrue|pfalse|whilelo|whilelt|whilels|whilele|whilehi|whilehs|rdvl|addvl|addpl|cnt[bhwd]|ld1r?[bhwd]|ldnf1[bhwd]|ldff1[bhwd]|st1[bhwd]|stnt1[bhwd])\b'
       isa='SVE/SVE2' ;;
     *)
@@ -309,14 +216,9 @@ check_isa() {
       exit 2 ;;
   esac
 
-  # Assert the artifact IS the architecture we are about to gate it as. Without
-  # this, a wrong-arch cdylib (staged via LIBRESPOT_FFI_LIB, or a registry
-  # mixup) gets embedded and only fails at dlopen on the user's machine.
-  #
-  # For ELF and Mach-O this reads the header directly, which is exact and
-  # host-independent — see elf_arch/macho_arch. The objdump format string is
-  # NOT usable here: it reports what the host's BFD can name, not what the file
-  # is, and `otool -f` does not report it at all for a thin dylib.
+  # The header check repeats the one above. The format-string fallback is only
+  # for headers we can't parse, since it reports what the host can name, not
+  # what the file is.
   local actual
   actual="$(artifact_arch "$1")"
   if [ -n "$actual" ]; then
@@ -326,13 +228,10 @@ check_isa() {
       exit 1
     fi
   else
-    # Non-ELF (Mach-O, PE) or an architecture we don't gate. Fall back to the
-    # disassembler's format line, which is all Mach-O offers; still best-effort,
-    # since that output varies by disassembler.
+    # Best-effort: the format line varies by disassembler.
     local fmt
-    # head -1 closing the pipe SIGPIPEs sed/objdump; under set -o pipefail that
-    # non-zero exit would abort the whole fetch (set -e) — the format string is
-    # already captured by then, so swallow it (aria.fm release 0.6.6 mac build).
+    # head -1 SIGPIPEs sed/objdump, which pipefail would turn into an abort;
+    # the format string is already captured, so swallow it.
     fmt="$("${disasm[0]}" -f "$1" 2>/dev/null | sed -n 's/.*file format //p' | head -1 || true)"
     if [ -n "$fmt" ]; then
       case "${GATE_ARCH}|${fmt}" in
@@ -361,11 +260,8 @@ SRC="${LIBRESPOT_FFI_LIB:-}"
 if [ -z "$SRC" ] && [ "$TARGET" = "linux" ]; then
   SRC="${LIBRESPOT_FFI_SO:-}"
 fi
-# darwin universal builds stage one dylib PER ARCH (package-electron.sh calls
-# this once per sidecar): a single LIBRESPOT_FFI_LIB would embed the same
-# dylib in both sidecars and the arm64 half would ship x86_64 code. The
-# arch-suffixed vars win over the generic one so a VM/local build can run
-# package-electron.sh mac end-to-end (v0.5.8 was hand-staged without these).
+# Per-arch vars win for darwin: one LIBRESPOT_FFI_LIB would embed the same
+# dylib in both universal sidecars.
 if [ "$TARGET" = "darwin" ]; then
   case "$ARCH" in
     arm64)  SRC="${LIBRESPOT_FFI_LIB_ARM64:-$SRC}" ;;
@@ -375,10 +271,8 @@ fi
 if [ -n "$SRC" ]; then
   echo "==> staging local cdylib: ${SRC}"
   cp "$SRC" "$DEST"
-  # Drop the stamp: a locally staged dylib has no registry identity, and
-  # leaving a stale one would let the NEXT plain run see a "cache hit" and
-  # keep this local build while reporting the pinned version — silently
-  # testing the wrong cdylib.
+  # A stale stamp would let the next plain run keep this local build while
+  # reporting the pinned version.
   rm -f "$STAMP"
   check_isa "$DEST"
   exit 0
@@ -390,15 +284,13 @@ if [ -z "$ARTIFACT" ]; then
   exit 2
 fi
 VER="$(tr -d '[:space:]' < librespot-ffi.version)"
-# LIBRESPOT_FFI_BASE_URL points the download elsewhere (the fixture table uses
-# a file:// registry). Safe to honor: whatever it serves still has to match
-# the pinned sha256.
+# LIBRESPOT_FFI_BASE_URL points the download elsewhere (the tests use a
+# file:// registry). Safe: whatever it serves must still match the pin.
 BASE="${LIBRESPOT_FFI_BASE_URL:-https://gitlab.com/api/v4/projects/cmdly%2Flibrespot-ffi/packages/generic/librespot-ffi/${VER}}"
 
 # Every registry artifact must match the sha256 pinned in librespot-ffi.sha256
-# (aria.fm-kpfi). Without the pin, whatever the registry served under ${VER}
-# was embedded into every build. The pin file names the version it was
-# written for, so a bump that forgets to regenerate it fails here instead.
+# (aria.fm-kpfi). The pin file names its version, so a bump that forgets to
+# regenerate it fails here.
 PINS="librespot-ffi.sha256"
 PINS_VER="$(sed -n 's/^# version: *//p' "$PINS" 2>/dev/null | tr -d '[:space:]')"
 if [ "$PINS_VER" != "$VER" ]; then
@@ -427,14 +319,10 @@ verify_pin() {
   echo "==> sha256 matches the pin for $1"
 }
 
-# Already staged? Skip the download AND the ISA gate. The gate is the
-# expensive half (it disassembles the whole cdylib — ~3.5s vs ~0.04s to
-# checksum it), and re-running it proves nothing: these exact bytes passed it
-# when the stamp was written, and the sha256 in the stamp is what confirms
-# they are still those bytes. The staged bytes must also match the pin: a
-# stamp is just a file, and one rewritten to match changed bytes must not
-# keep them (aria.fm-kpfi). `task dev`/`test`/`build` all stage on every
-# invocation, so this is the difference between a ~4s tax on each and none.
+# A cache hit skips the download and the ISA gate (~3.5s of disassembly on
+# every `task dev`/`test`/`build`); the stamped sha256 proves these bytes
+# already passed it. They must also match the pin, since a stamp is just a
+# file that could be rewritten to match changed bytes (aria.fm-kpfi).
 STAMP_WANT=""
 if [ -f "$DEST" ] && [ -f "$STAMP" ]; then
   DEST_HASH="$(hash_file "$DEST")"
@@ -460,22 +348,16 @@ stamp_dest() {
 }
 
 echo "==> fetching librespot-ffi ${VER} (${ARTIFACT})"
-# -s without -S on the first attempt: a 404 here is the expected path when a
-# pinned older version predates the arch split, and curl's raw "(22) The
-# requested URL returned error: 404" reads as a build failure. The branches
-# below report the real outcome.
+# -s without -S: a 404 is expected for versions that predate the arch split,
+# and curl's raw error reads as a build failure.
 if ! curl --fail -sL "${BASE}/${ARTIFACT}" -o "$DEST"; then
-  # Versions tagged before the linux lanes were split publish only the
-  # unsuffixed liblibrespot_ffi.so. Retry under that name so a pinned older
-  # version keeps building. x86_64 only — see the LEGACY_ARTIFACT note above
-  # for why aarch64 must not fall back.
+  # x86_64 only; see LEGACY_ARTIFACT.
   if [ -n "$LEGACY_ARTIFACT" ] && curl --fail -sSL "${BASE}/${LEGACY_ARTIFACT}" -o "$DEST"; then
     echo "==> ${ARTIFACT} not published for ${VER}; used legacy name ${LEGACY_ARTIFACT}"
     verify_pin "$LEGACY_ARTIFACT"
     check_isa "$DEST"
-    # Stamped under the REQUESTED name, not the legacy one, so this path
-    # caches too. Safe because a registry version is immutable: if ${VER}
-    # resolved to the legacy artifact once, it always will.
+    # Stamped under the requested name so this path caches too; safe because
+    # registry versions are immutable.
     stamp_dest "$ARTIFACT"
     echo "==> ${DEST} ($(du -h "$DEST" | cut -f1))"
     exit 0

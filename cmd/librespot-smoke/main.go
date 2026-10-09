@@ -35,8 +35,7 @@ import (
 )
 
 // expectedBytesPerSec is the realtime byte rate for s16le interleaved
-// stereo at 44.1 kHz — the format the CallbackSink hands us. Used as the
-// reference for the throughput counter and pacing memory.
+// stereo at 44.1 kHz, the format the CallbackSink delivers.
 const expectedBytesPerSec = 44100 * 2 * 2 // 176400
 
 func main() {
@@ -83,8 +82,7 @@ func main() {
 		log.Fatalf("Init: %v", err)
 	}
 
-	// Smoke binary doesn't exercise caching — pass "" to run uncached.
-	// Cap is irrelevant when cacheDir is empty.
+	// Uncached: an empty cacheDir makes the cap irrelevant.
 	if err := s.StartWithToken("Aria-dev", token, "", 0, librespot.Normalisation{}); err != nil {
 		log.Fatalf("StartWithToken: %v", err)
 	}

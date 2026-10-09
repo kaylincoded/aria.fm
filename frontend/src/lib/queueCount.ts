@@ -6,15 +6,9 @@ import type { Queue } from "../types/spotify";
 // How many tracks the user has queued by hand and not yet heard, including
 // any parked while there was no session (aria.fm-bq4w).
 //
-// Deliberately not the length of the queue. Starting an album makes "up next"
-// the rest of that album, and letting it finish makes it twenty autoplay
-// picks — neither is something the user put there, and a badge counting them
-// is a number nobody can act on. Autoplay itself is a setting now
-// (Preferences ▸ Playback).
-//
-// Lives outside the player bar because the count belongs to the queue, not to
-// a particular bar: the same badge shows on the idle strip and on the full
-// transport, and neither should own the subscription.
+// Deliberately not the queue length: the rest of an album or autoplay picks
+// are not something the user put there. Lives outside the player bar because
+// the same badge shows on the idle strip and the full transport.
 export function useQueueCount(): number {
   const [count, setCount] = useState(0);
   useEffect(() => {

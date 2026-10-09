@@ -13,13 +13,8 @@ import (
 // fakeAPI is a scripted stand-in for *webapi.Client, covering the whole
 // spotifyAPI surface (aria.fm-q2w8).
 //
-// It exists because this package's methods are mostly thin: they pick a
-// client call, pass their arguments to it, and return what comes back. The
-// only thing that can be wrong in code shaped like that is WHICH call and
-// WHICH arguments, so the fake records both and the tests assert on the
-// recording. A fake that returned canned values without recording the call
-// would pass every one of those tests against a method that dialled the
-// wrong endpoint.
+// Most methods here just forward to one client call, so what can go wrong is
+// which call and which arguments. The fake records both for tests to assert on.
 //
 // Returns are keyed by method name: ret[m] is type-asserted to the method's
 // return type (a missing or mistyped entry yields the zero value), err[m] is
@@ -54,9 +49,8 @@ func (f *fakeAPI) fails(m string, err error) *fakeAPI {
 	return f
 }
 
-// log returns the recorded calls as "Method(arg, arg)" strings, which is what
-// the assertions compare against — a readable diff beats a struct dump when
-// the failure is "you called GetAlbum instead of GetArtist".
+// log returns the recorded calls as "Method(arg, arg)" strings, for readable
+// assertion diffs.
 func (f *fakeAPI) log() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -90,9 +84,8 @@ func (f *fakeAPI) record(m string, args ...any) {
 	f.mu.Unlock()
 }
 
-// fakeRet records the call and returns the scripted (value, error) pair. A
-// method cannot be generic in Go, so every value-returning method below
-// funnels through this.
+// fakeRet records the call and returns the scripted (value, error) pair. It is
+// a function because Go methods cannot be generic.
 func fakeRet[T any](f *fakeAPI, m string, args ...any) (T, error) {
 	f.record(m, args...)
 	v, _ := f.ret[m].(T)

@@ -8,19 +8,10 @@ import (
 	"aria.fm/docs/releases"
 )
 
-// aria.fm-a6ij. v0.7.6 shipped a What's New modal where one bullet had a
-// description and three did not, and nothing anywhere noticed.
-//
-// The shape is invisible from this side. The frontend splits each bullet on
-// " — " into a headline and a body (WhatsNew.tsx, splitBullet), and takes the
-// leading emoji off the front (splitLeadingEmoji). Neither is written down in
-// the YAML: a bullet without the separator is not malformed, it just renders
-// as a bare headline beside siblings that have two lines. Package whatsnew
-// parses the front-matter and hands the strings through untouched, so every
-// existing test here passes on notes that render wrong.
-//
-// These walk the authored files rather than a fixture, because the defect was
-// in an authored file and a fixture would not have contained it.
+// aria.fm-a6ij. The frontend splits each bullet on " — " into a headline and
+// a body (WhatsNew.tsx, splitBullet) and takes the leading emoji off the
+// front (splitLeadingEmoji). The YAML doesn't encode that shape, so these
+// walk the authored files and enforce it.
 
 const sep = " — "
 
@@ -49,14 +40,9 @@ func authored(t *testing.T) map[string][]string {
 	return out
 }
 
-// THE regression. A bullet without a description renders as a bare line
-// beside siblings that have two, which reads as missing copy — because it is.
-//
-// Required rather than merely consistent, which is the stricter of the two and
-// the one that matches how these are written: the separator is an ordinary em
-// dash, so a bullet gets a description whenever its sentence happens to
-// contain one. Three releases drifted that way before anything noticed. If
-// every bullet must have one, there is nothing for the punctuation to decide.
+// Every bullet needs a description, not just consistency between siblings:
+// the separator is an ordinary em dash, so requiring it leaves nothing for
+// incidental punctuation to decide.
 func TestEveryBulletHasADescription(t *testing.T) {
 	for version, bullets := range authored(t) {
 		var missing []string
@@ -85,8 +71,7 @@ func TestEveryBulletLeadsWithAnEmoji(t *testing.T) {
 				continue
 			}
 			// Letters, digits and ASCII punctuation are text, not an emoji.
-			// Deliberately loose: the point is to catch a bullet that starts
-			// with a WORD, not to police which emoji is allowed.
+			// Loose on purpose: it catches a bullet that starts with a word.
 			if unicode.IsLetter(r[0]) || unicode.IsDigit(r[0]) || r[0] < 128 {
 				t.Errorf("%s: bullet does not lead with an emoji, so the icon column "+
 					"is empty for it: %q", version, b)

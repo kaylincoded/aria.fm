@@ -5,8 +5,6 @@ import (
 	"aria.fm/internal/settings"
 )
 
-// Split out of app.go by aria.fm-q2w8. Moved verbatim.
-
 // --- Parametric EQ (aria.fm-q47y) ---
 //
 // The EQ is a 10-band RBJ peaking-biquad cascade on the local s16le

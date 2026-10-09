@@ -10,14 +10,9 @@
 // generator feeding the audio route, which is how the negative control gets
 // exercised without a Spotify account.
 //
-// WHY A STUB AT ALL, GIVEN THAT STUBS ARE THE THING THIS PROJECT KEEPS
-// WARNING ABOUT. It is not standing in for the system under test in any
-// claim: no soak result is computed from it and no contract is discharged by
-// it. It is standing in for the system under test while the INSTRUMENT is
-// tested — the same role the 440 Hz tone plays in
-// scripts/audio-probe-selftest.sh. The alternative is discovering at minute
-// fifty-five of a shared-instance hour that a code path in soak-run.sh had
-// never executed.
+// No soak result is ever computed from this stub. It exists to exercise the
+// INSTRUMENT, like the 440 Hz tone in scripts/audio-probe-selftest.sh, so a
+// dead code path in soak-run.sh shows up before the real hour, not during it.
 import http from "node:http";
 import crypto from "node:crypto";
 

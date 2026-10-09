@@ -1,8 +1,4 @@
-// Package webapi is a minimal Spotify Web API client.
-//
-// Scope is intentionally narrow: only the endpoints Aria's M0 slice needs
-// (track metadata + playback control). Endpoints get added as the
-// surrounding milestones (M1 library, M2 search/playlists) come online.
+// Package webapi is the Spotify Web API client.
 package webapi
 
 import (
@@ -264,9 +260,7 @@ func (c *Client) GetAlbumTracks(ctx context.Context, id string, parent *types.Al
 // GetAlbumTracksAll returns every album track from fromOffset to the end in
 // one call. The parent album is fetched exactly once (deduped via albumSF)
 // and the remaining pages are fetched concurrently, bounded by
-// pageConcurrency. This replaces the old caller-driven loop that re-fetched
-// the whole album header on every page (the GetAlbumTracks N+1) and paged
-// serially across the Wails bridge. Returns nil when nothing remains.
+// pageConcurrency. Returns nil when nothing remains.
 func (c *Client) GetAlbumTracksAll(ctx context.Context, id string, fromOffset int) ([]types.Track, error) {
 	parent, err := c.getAlbumDedup(ctx, id)
 	if err != nil {
@@ -416,7 +410,7 @@ func (c *Client) GetPlaybackState(ctx context.Context) (*types.PlaybackState, er
 
 // GetDevices returns the list of devices known to Spotify for this user
 // (any device that has registered against the account recently, including
-// Aria's own librespot session).
+// this app's own librespot session).
 func (c *Client) GetDevices(ctx context.Context) ([]types.Device, error) {
 	var resp struct {
 		Devices []types.Device `json:"devices"`
@@ -670,7 +664,6 @@ const libraryPageSize = 50
 // GetSavedAlbumsAll returns the user's entire saved-albums library in one
 // call, unwrapped to []Album. The first page is fetched to learn the total,
 // then the remaining pages are fetched concurrently and assembled in order.
-// Replaces the frontend's serial page-accumulate-and-notify loop.
 func (c *Client) GetSavedAlbumsAll(ctx context.Context) ([]types.Album, error) {
 	first, err := c.GetSavedAlbums(ctx, libraryPageSize, 0)
 	if err != nil {
@@ -803,9 +796,8 @@ func (c *Client) GetPlaylistTracks(ctx context.Context, id string, limit, offset
 
 // GetPlaylistTracksAll returns every playlist track from fromOffset up to
 // total in one call, fetching the remaining pages concurrently (bounded by
-// pageConcurrency) instead of the caller chaining one page at a time across
-// the bridge. total is the caller's known Playlist.Tracks.Total. Returns
-// nil when nothing remains.
+// pageConcurrency). total is the caller's known Playlist.Tracks.Total.
+// Returns nil when nothing remains.
 func (c *Client) GetPlaylistTracksAll(ctx context.Context, id string, fromOffset, total int) ([]types.PlaylistTrack, error) {
 	const pageSize = 100 // /v1/playlists/{id}/tracks caps at 100 per call.
 	return collectPaged(ctx, fromOffset, total, pageSize, func(ctx context.Context, off int) ([]types.PlaylistTrack, error) {
@@ -817,7 +809,7 @@ func (c *Client) GetPlaylistTracksAll(ctx context.Context, id string, fromOffset
 	})
 }
 
-// clampPlaylistLimit honours the 100-per-call window /v1/playlists/{id}/
+// clampPlaylistLimit honors the 100-per-call window /v1/playlists/{id}/
 // tracks accepts (vs the 50 most other endpoints use). Zero or negative
 // inputs default to 100.
 func clampPlaylistLimit(l int) int {
@@ -1214,15 +1206,10 @@ const retryDelay = 500 * time.Millisecond
 // frontend toast already promises a friendly "try again" message.
 const maxAttempts = 2
 
-// maxRetryAfter caps how long a Retry-After will actually be honoured
-// (aria.fm-j71).
-//
-// Retrying sooner than the server asked is what compounds rate limiting, so
-// a short Retry-After is obeyed. But every call here is behind a user action
-// — a click that is waiting on a result — and blocking a click for the 30s
-// Spotify sometimes asks for is worse than failing it. Past this cap the
-// request gives up immediately and returns the 429, rather than either
-// ignoring the header or hanging the UI.
+// maxRetryAfter caps how long a Retry-After will be honored (aria.fm-j71).
+// Every call here is behind a waiting click, and blocking it for the 30s
+// Spotify sometimes asks for is worse than failing it, so past the cap the
+// request returns the 429 immediately.
 const maxRetryAfter = 5 * time.Second
 
 // parseRetryAfter reads an RFC 9110 Retry-After value: either a whole number
@@ -1256,19 +1243,10 @@ func parseRetryAfter(h string, now time.Time) (time.Duration, bool) {
 // retryWait decides how long to wait before the next attempt, and whether to
 // make one at all, given the server's Retry-After (0 when it sent none).
 //
-// A fixed 500ms retry into an active rate limit is another request the limiter
-// counts, which is how a 429 becomes a longer 429 — so a Retry-After is
-// obeyed. Three rules, and each exists for a different reason:
-//
-//   - No header, or a zero/past one: the fixed backoff. "Now" from the server
-//     still does not mean hammering it.
-//   - Shorter than the fixed backoff: the fixed backoff. Only an HTTP-date can
-//     land here, since seconds granularity cannot express less than a second;
-//     a date 200ms out must not make us retry faster than we would have
-//     without any header at all.
-//   - Longer than the cap: do not retry. Every call here is behind a click
-//     that is waiting, and blocking it for the 30s Spotify sometimes asks for
-//     is worse than failing it (aria.fm-j71).
+// Retrying sooner than the server asked turns a 429 into a longer 429, so a
+// Retry-After is obeyed, but never below the fixed backoff (a zero, past or
+// sub-second HTTP-date must not mean hammering). Past maxRetryAfter there is
+// no retry (aria.fm-j71).
 func retryWait(retryAfter time.Duration) (time.Duration, bool) {
 	if retryAfter > maxRetryAfter {
 		return 0, false
@@ -1279,10 +1257,10 @@ func retryWait(retryAfter time.Duration) (time.Duration, bool) {
 	return retryAfter, true
 }
 
-// doRaw issues the request, logging every attempt to the wails dev
-// terminal and retrying once on transient server errors (5xx) and
-// rate-limit (429). The request body is marshalled once outside the
-// retry loop so each attempt sends an identical payload.
+// doRaw issues the request, logging every attempt and retrying once on
+// transient server errors (5xx) and rate-limit (429). The request body is
+// marshaled once outside the retry loop so each attempt sends an identical
+// payload.
 func (c *Client) doRaw(ctx context.Context, method, path string, body, out any) (int, error) {
 	var raw []byte
 	if body != nil {
@@ -1313,7 +1291,7 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body, out any) 
 			return status, err
 		}
 
-		// Honour ctx cancellation so an unmounting page doesn't keep
+		// Honor ctx cancellation so an unmounting page doesn't keep
 		// the backoff alive past its useful life.
 		select {
 		case <-ctx.Done():
@@ -1324,9 +1302,8 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body, out any) 
 	return lastStatus, lastErr
 }
 
-// doOnce performs a single HTTP attempt — no retry. Logs one line per
-// call to the wails dev terminal so the post-mortem on any Spotify
-// issue starts from a clear timeline of what we hit and what came back.
+// doOnce performs a single HTTP attempt, no retry. Logs one line per call
+// so a post-mortem on any Spotify issue starts from a clear timeline.
 // The second return is the server's Retry-After as a duration, or 0 when it
 // sent none — doRaw needs the header, and a status code cannot carry it.
 func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, out any) (int, time.Duration, error) {
@@ -1364,7 +1341,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 		return 0, retryAfter, fmt.Errorf("webapi: %s %s: %w", method, path, err)
 	}
 	defer resp.Body.Close()
-	// Read it here, before any branch: a Retry-After is worth honouring on a
+	// Read it here, before any branch: a Retry-After is worth honoring on a
 	// 503 as much as on a 429, and both land below.
 	if d, ok := parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()); ok {
 		retryAfter = d
@@ -1398,7 +1375,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 
 // classifyError maps a non-2xx Spotify response onto the transient-device
 // sentinels where the shape warrants it, and returns the *APIError as-is
-// otherwise. Two shapes are recognised:
+// otherwise. Two shapes are recognized:
 //
 //   - reason NO_ACTIVE_DEVICE, on any path → ErrNoActiveDevice.
 //   - a bare 404 on a device-scoped player path → ErrDeviceNotFound. The

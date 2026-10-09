@@ -1,15 +1,9 @@
 #!/usr/bin/env bash
 # pushed-files.test.sh — fixture table for "what is this push actually adding?"
 #
-# The gate this feeds decides whether to spend minutes running CI in a
-# container. The expensive failure is not a false "check this" — that only
-# costs time. It is a false "nothing to check": it is invisible, it reads as a
-# fast pass, and it is what actually happened. Every first push of a branch
-# skipped the container, because `git diff <sha>` with one argument compares
-# the working tree rather than the commit (aria.fm-72ck).
-#
-# So the cases below lean on the shapes that wrongly produce an empty answer,
-# and every one of them runs against a real repository with a real remote.
+# The costly failure is a false "nothing to check", which reads as a fast pass
+# (aria.fm-72ck). The cases lean on shapes that wrongly produce an empty
+# answer, each against a real repository with a real remote.
 
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -20,12 +14,8 @@ pass=0; fail=0
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
-# Fixture repos run with NO hooks and NO identity from the developer's global
-# config. This machine has a global core.hooksPath carrying a conventional-
-# commit linter, which rejected "base" and left every fixture repo empty — and
-# an empty fixture repo makes the script look like it returns nothing, which
-# is the exact bug under test. A test that can be broken by whoever runs it is
-# not a test.
+# Fixture repos ignore the developer's global hooks and identity: a global
+# commit linter would leave them empty, which mimics the bug under test.
 NOHOOKS="$TMP/nohooks"; mkdir -p "$NOHOOKS"
 git_q() {
   git -c user.email=t@t -c user.name=t -c commit.gpgsign=false \
@@ -66,9 +56,8 @@ check() {
 }
 
 # --- the regression --------------------------------------------------------
-# A branch the remote has never seen, pushed from a CLEAN tree. This is the
-# case that silently reported nothing for months: the answer must be the
-# branch's own commits, not the (empty) difference against the working tree.
+# A branch the remote has never seen, pushed from a clean tree: the answer is
+# the branch's own commits, not the empty diff against the working tree.
 r=$(new_repo newbranch)
 (
   cd "$r" || exit 1
@@ -77,8 +66,7 @@ r=$(new_repo newbranch)
   echo b > docs/b.md && git_q add -A && git_q commit -m two
 )
 tip=$(git -C "$r" rev-parse feature)
-# The clean tree IS the case: `git diff <sha>` is empty precisely because
-# there is nothing uncommitted, so a dirty fixture would hide the bug.
+# A dirty fixture would hide the bug.
 if [ -n "$(git -C "$r" status --porcelain)" ]; then
   echo "FAIL  fixture repo is dirty — this case only means something on a clean tree"
   git -C "$r" status --porcelain | sed 's/^/        /'
@@ -89,7 +77,7 @@ check "a new branch reports the commits it adds" "$r" \
 " \
   "frontend/src/a.ts docs/b.md"
 
-# Two commits deep, so this is not passing by accident on a one-commit branch.
+# Both commits must appear, not just the tip.
 check "a new branch reports ALL of its commits, not just the tip" "$r" \
   "refs/heads/feature $tip refs/heads/feature $ZERO
 " \
@@ -115,11 +103,8 @@ check "pushing what the remote already has reports nothing" "$r" \
 " \
   ""
 
-# A remote tip we have never fetched must not read as an empty push. Before,
-# `git diff <unknown-sha>..<tip>` failed and the 2>/dev/null swallowed the
-# error into "nothing to check". The fallback answers from the remote-tracking
-# refs instead, which here still know about one.ts — so the expected answer is
-# what is genuinely new, not everything.
+# An unfetched remote tip must not read as an empty push. The tracking refs
+# still know one.ts, so only two.ts is new.
 check "an unfetched remote tip falls back to the tracking refs, not to nothing" "$r" \
   "refs/heads/main $tip refs/heads/main dead0beefdead0beefdead0beefdead0beefdead
 " \
@@ -171,9 +156,7 @@ check "a root commit reports its whole tree" "$d/work" \
   "frontend/root.ts"
 
 # --- filtering is the hook's job, not this script's -------------------------
-# This prints paths; .githooks/pre-push decides which of them are worth a
-# container run. A docs-only branch must still be REPORTED here, or the hook
-# is deciding on a list that already lied to it.
+# .githooks/pre-push does the filtering, so docs must still be reported here.
 r=$(new_repo docsonly)
 (
   cd "$r" || exit 1

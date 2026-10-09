@@ -4,21 +4,10 @@
 #
 #   scripts/audio-probe-selftest.sh
 #
-# WHY THIS FILE EXISTS. Run 1 of the C-1 rig recorded 95 seconds of audio with
-# `pw-record --target=<aria-server's stream node>` and produced a plausible
-# waveform with loud and quiet stretches in it. It was the default source — a
-# microphone. pw-record does not capture a Stream/Output/Audio node's output
-# through --target; it silently falls back, and nothing in the run logged a
-# word about it. The numbers were real, the instrument was pointed at the
-# wrong thing, and the only reason it was caught is that the loud stretches
-# did not line up with the steps that caused them.
-#
-# That is the same failure aria.fm-tebo's first harness had (an age-stamped
-# reading it could not vouch for) and the same one C-1 itself is about (a
-# check that passes for a reason other than the one claimed). So the
-# instrument gets a test, and the test runs a KNOWN signal through the exact
-# path a run uses: a null sink, an application stream moved onto it, and
-# parec on that sink's monitor.
+# `pw-record --target=<stream node>` silently falls back to the default source
+# (a microphone) for a Stream/Output/Audio node. So this runs a known signal
+# through the exact path a run uses: a null sink, an application stream moved
+# onto it, and parec on that sink's monitor.
 #
 # PASS means a continuous 440 Hz tone comes back at a steady level, and that
 # silence comes back as silence. FAIL means do not run the rig.
@@ -47,9 +36,8 @@ MOD="$(pactl load-module module-null-sink sink_name=$SINK sink_properties=device
 say "null sink loaded (module $MOD)"
 
 # 1. NEGATIVE CONTROL. Nothing is playing into the sink, so the monitor must
-#    read digital silence. An instrument that reports noise here is picking up
-#    something that is not the stream under test — which is exactly the run-1
-#    failure, and it would show up as a pause window that is never silent.
+#    read digital silence; noise means it hears something other than the
+#    stream under test.
 timeout 4 parec --device="$SINK.monitor" --format=s16le --rate=48000 --channels=2 \
   --file-format=wav "$TMP/silence.wav" >/dev/null 2>&1 || true
 SIL="$(ffmpeg -v error -i "$TMP/silence.wav" -af astats=metadata=1:reset=0 -f null - 2>&1 \
@@ -62,10 +50,8 @@ case "$SIL" in
   *) say "FAIL: an idle null sink should read silence, got '${SIL:-none}'"; exit 1 ;;
 esac
 
-# 2. POSITIVE CONTROL. A known continuous tone must come back continuous. The
-#    run-1 capture failed this shape test without anyone running it: it had
-#    ~3s gaps of digital silence in the middle of stretches where the app was
-#    demonstrably playing.
+# 2. POSITIVE CONTROL. A known continuous tone must come back continuous,
+#    with no silent windows.
 pw-play --target="$(pactl list short sinks | awk -v s="$SINK" '$2==s{print $1}')" "$TMP/tone.wav" &
 TONE=$!
 sleep 1

@@ -3,22 +3,13 @@ import assert from "node:assert/strict";
 
 import { OUTAGE_BANNERS, bannerSpan, dropAt, outageEnd, reachTransitions, render, timeline, unreachableAt } from "./outage-timeline.mjs";
 
-// What these tests are defending, in one sentence: a run that never showed a
-// banner and a run that showed one instantly must not produce the same
-// numbers, and a run that ended mid-banner must not be read as a run whose
-// banner went away.
-//
-// aria.fm-a8t was closed once on the strength of nobody having looked. The
-// second way to close it wrongly is to look through an instrument that reports
-// "fine" for a shape it cannot represent, which is how the first three
-// observation runs (aria.fm-tebo's two, and run 1 here) each produced the
-// words "nothing happened" for three different reasons.
+// A run that never showed a banner and one that showed it instantly must not
+// produce the same numbers, and a run that ended mid-banner must not read as
+// one whose banner went away (aria.fm-a8t).
 
-// THE REAL RUN, with its real epoch timestamps. 2026-09-18, 300s total
-// blackout with audio playing: the librespot session did not report itself
-// down until 357.7s after the cut — 57.7s AFTER the network was already back —
-// so what the reconnect then did says nothing about behaviour during an
-// outage. 811 samples at 2Hz, not one of them carrying a banner.
+// A real recording: a 300s blackout with audio playing, where the session
+// reported itself down only after the network was back. No sample carried a
+// banner.
 const CUT_AT = 1789792071057;
 const REAL_RUN_1 = {
   cutAt: CUT_AT,
@@ -119,18 +110,9 @@ test("the banner reading comes from the DOM, not from what the backend sent", ()
   assert.equal(tl.banner.shown, false);
 });
 
-// THE SECOND BLIND SPOT, from run 2 on 2026-09-18, with its real durations.
-//
-// ConnectionBanner can render three things, and the sampler looked for two.
-// When the reconnect attempt ran into a dead network it did not sit in
-// `reconnecting` — it sat in `connecting` for 69.8 seconds, because the token
-// fetch it starts with hangs until the network comes back. `reconnecting` held
-// for 2.0s, well under the component's own 4000ms reveal delay, so the state
-// with the attempt counter was never going to be shown at all.
-//
-// A run that cannot see `connecting` therefore reports a clean "no banner" for
-// a screen that may have had one on it for over a minute. The reduction must
-// carry that kind through untouched rather than recognising a fixed pair.
+// Real durations: a reconnect into a dead network sits in `connecting` (its
+// token fetch hangs) while `reconnecting` lasts less than the 4000ms reveal
+// delay. The reduction must carry the `connecting` kind through untouched.
 test("a connecting banner counts, and survives the reduction under its own name", () => {
   const DROP = 530_800;
   const tl = timeline({
@@ -156,11 +138,9 @@ test("a connecting banner counts, and survives the reduction under its own name"
   assert.equal(tl.bannerClearedAfterReconnectMs, 700);
 });
 
-// Both negatives below are real, and both come from run 5 on 2026-09-18.
-// A negative offset here is not a glitch to be swallowed: it says the banner
-// was raised by something other than the drop, and cleared by something other
-// than the reconnect. Rendering either as a plain negative duration invites a
-// reader to dismiss it as a measurement error.
+// Both negatives are from a real run: the banner was raised by something
+// other than the drop and cleared by something other than the reconnect. They
+// must render in words, not as bare negative durations.
 test("a banner raised before the drop, and cleared before the reconnect, both read as such", () => {
   const tl = timeline({
     cutAt: 0,
@@ -182,9 +162,8 @@ test("a banner raised before the drop, and cleared before the reconnect, both re
   const out = render(tl);
   assert.match(out, /6\.9s BEFORE the drop was reported/);
   assert.match(out, /1\.5s BEFORE the reconnect — so the reconnect is not what cleared it/);
-  // Only the summary block: a transition timestamp is legitimately signed
-  // ("t-0.1s" — the teardown happens a moment before the cut), but a DURATION
-  // must never render with a leading minus.
+  // Only the summary block: a transition timestamp may be signed ("t-0.1s"),
+  // but a DURATION must never render with a leading minus.
   const summary = out.split("session:state transitions:")[0];
   assert.ok(!/-\d/.test(summary), `no bare negative durations in the summary, got:\n${summary}`);
   assert.match(out, /t-0\.1s\s+connecting/); // the signed timestamp survives
@@ -192,15 +171,11 @@ test("a banner raised before the drop, and cleared before the reconnect, both re
 
 // === the reachability axis (aria.fm-o8dt) ===
 //
-// Runs 1-3 are the acceptance test as written, and all three produced the
-// same reading for three different reasons: nothing on screen. Underneath it
-// was always one reason — the only signal the UI had was the librespot
-// session, which does not move during an outage. These pin the reduction of
-// the signal that was added so that it can.
+// The librespot session does not move during an outage, so reach:state is the
+// signal these pin.
 
-// RUN 3, the fifteen-minute total blackout with audio playing, as it was
-// actually recorded: 120 timed-out polls in the server log, and not one
-// session:state frame in the whole window.
+// A real fifteen-minute blackout with audio playing, recorded without
+// reach:state: not one session:state frame in the whole window.
 const RUN_3_BEFORE_THE_FIX = {
   cutAt: 0,
   secs: 900,
@@ -223,9 +198,7 @@ test("run 3, as it was: fifteen minutes of blackout and nothing said", () => {
   assert.equal(tl.unreachableAfterCutMs, null);
   assert.equal(tl.banner.shown, false);
   assert.equal(tl.actionable.shown, false);
-  // And the report says so in words rather than leaving a reader to notice an
-  // absent row. A gate that renders silence as a blank is how this went
-  // unnoticed for four months.
+  // The report states the silence in words, not as an absent row.
   assert.match(
     render(tl),
     /none — the backend never said anything about whether it could reach Spotify/,
@@ -258,9 +231,7 @@ test("the same cut, reported: inside the ticket's ~15s, measured from the cable"
     tl.unreachableAfterCutMs <= 15_000,
     `discovery was ${tl.unreachableAfterCutMs}ms, and the ticket says ~15s`,
   );
-  // From the cable, which is what the ticket asks and what runs 1-3 could
-  // never answer: their only candidate instant was a session drop that landed
-  // 357.7s later, then 530.8s later, then never.
+  // Measured from the cut, with no session drop at all.
   assert.equal(tl.dropAfterCutMs, null);
   assert.equal(tl.banner.shown, true);
   assert.equal(tl.actionable.shown, true);
@@ -276,11 +247,9 @@ test("the banner clears when the network comes back", () => {
 });
 
 test("the library survives, and the clock stops claiming a position", () => {
-  // Two constraints in one fixture. aria.fm-qdud is the bug where a
-  // connectivity loss blanks the surface and loses the library's scroll — a
-  // fix that introduced it would be worse than the bug being fixed. And the
-  // now-playing bar sitting on 0:04 of 8:01 with the network gone is the
-  // other half of aria.fm-o8dt, in the same screenshot as the missing banner.
+  // Two constraints: a connectivity loss must not blank the library or lose
+  // its scroll (aria.fm-qdud), and the clock must not keep claiming a
+  // position during the outage (aria.fm-o8dt).
   for (const s of RUN_3_WITH_THE_FIX.samples) {
     assert.equal(s.rows, 35);
     assert.equal(s.scrollTop, 1500);
@@ -293,10 +262,8 @@ test("the library survives, and the clock stops claiming a position", () => {
 });
 
 test("an unreachable strip counts as actionable; a bare connecting strip does not", () => {
-  // The distinction the a8t record is emphatic about. For almost the whole of
-  // run 5 the screen read "Connecting to Spotify…" — no attempt count, no
-  // countdown, no retry. Scoring that as "the banner appeared" is how a run
-  // that told the user nothing would pass.
+  // A bare "Connecting to Spotify…" has no attempt count, countdown or
+  // retry, so it must not score as "the banner appeared".
   assert.ok(OUTAGE_BANNERS.has("unreachable"));
   assert.ok(!OUTAGE_BANNERS.has("connecting"));
 

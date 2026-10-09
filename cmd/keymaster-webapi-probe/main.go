@@ -1,11 +1,11 @@
 // Command keymaster-webapi-probe checks whether ONE token minted by
-// librespot's first-party client-id can serve Aria's whole Web API
-// surface, not just the librespot session — i.e. whether the two-token
+// librespot's first-party client-id can serve aria.fm's whole Web API
+// surface, not just the librespot session, i.e. whether the two-token
 // split is avoidable.
 //
 // It mints a throwaway token (in memory; the keyring is never touched)
 // carrying auth.DefaultScopes, reports which scopes Spotify actually
-// granted, then exercises the reads and writes Aria makes. Every write is
+// granted, then exercises the reads and writes aria.fm makes. Every write is
 // probed against current state and restored afterwards, so the account is
 // left exactly as found.
 //
@@ -55,7 +55,7 @@ type check struct {
 
 func main() {
 	// -token reuses a bearer instead of minting one: it saves a consent
-	// click on re-runs, and pointing it at Aria's own token tells a
+	// click on re-runs, and pointing it at aria.fm's own token tells a
 	// client-id-scoped rate limit apart from an account-wide one.
 	existing := flag.String("token", "", "use this bearer instead of running the consent flow")
 	flag.Parse()

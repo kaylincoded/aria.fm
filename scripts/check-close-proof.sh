@@ -2,29 +2,14 @@
 # check-close-proof.sh — fail when a newly-closed issue arrives without a
 # proof token in its close reason (aria.fm-jj1k, w6-proof-enforcement-09).
 #
-# scripts/proof-gate.sh already refuses such a close at the moment it is made,
-# as a PreToolUse hook. This is the backstop behind it, for the cases a local
-# hook cannot cover: a hook that was not installed, an agent or person working
-# without it, or a close made somewhere else and exported later.
+# The CI backstop behind scripts/proof-gate.sh, for closes made without that
+# hook. It only sees closes whose .beads/issues.jsonl export was pushed.
 #
-# WHAT IT CAN AND CANNOT SEE. bd writes to Dolt independently of git, so a
-# close only becomes visible here once .beads/issues.jsonl is exported, staged
-# and pushed. This job therefore catches closes that were PUSHED, not closes
-# that happened. That is a real limit, not a bug — say so rather than implying
-# the pipeline sees everything.
+# Gate issues are excluded: `bd gate resolve` closes them with an empty reason,
+# and the evidence belongs on the issue being gated.
 #
-# GATES ARE EXCLUDED. `bd gate resolve` closes the gate issue itself with an
-# empty reason, so without this every gate resolution would fail the pipeline
-# and the gate convention (AGENTS.md, standing constraint 2) would be
-# unusable. A gate is infrastructure, not work: the evidence belongs on the
-# issue it was gating, which this check still covers. Found the honest way —
-# this check failed on a gate created while demonstrating that convention.
-#
-# ONLY NEW CLOSES. Enforcing retroactively over the whole history would fail
-# every pipeline forever and be switched off within a day, which is how a gate
-# becomes decoration. The comparison is against the merge target, so an issue
-# closed long ago is never re-examined; the backfill of old bare closes is its
-# own piece of work (aria.fm-eazm).
+# Only closes new relative to the merge target are checked; old bare closes are
+# aria.fm-eazm.
 #
 # Usage: scripts/check-close-proof.sh [base-ref]      default: origin/main
 
@@ -46,11 +31,8 @@ if [ ! -f "$EXPORT" ]; then
 fi
 
 if ! git rev-parse --verify --quiet "$BASE" >/dev/null; then
-  # Without the base there is nothing to diff against, so every close looks
-  # pre-existing and the check passes over anything. Locally that is a note;
-  # in CI it is a failure, because a gate that quietly stops examining
-  # anything is indistinguishable from a gate that passes — and this whole
-  # workstream exists because that had already happened elsewhere.
+  # Without the base nothing is compared and everything passes, so CI fails
+  # rather than silently checking nothing.
   if [ -n "${CI:-}" ]; then
     bad "base ref '$BASE' is not available in this checkout"
     note "      Nothing could be compared, so nothing was checked. Fetch the target"
@@ -69,9 +51,8 @@ trap 'rm -f "$before" "$after"' EXIT
 git show "$BASE:$EXPORT" > "$before" 2>/dev/null || : > "$before"
 cp "$EXPORT" "$after"
 
-# One line per issue that is closed in HEAD and was NOT closed in the base,
-# with the token verdict computed in python because close reasons are free
-# text and contain newlines, quotes and the odd em dash.
+# One line per issue closed in HEAD but not in the base. Python, because close
+# reasons are free text with newlines and quotes.
 findings=$(python3 - "$before" "$after" <<'PY'
 import json, sys
 

@@ -8,16 +8,9 @@ import (
 	"aria.fm/provider/spotify/auth"
 )
 
-// pollPlayback is the 2s heartbeat that turns Spotify's view of the world
-// into what the now-playing bar shows. It was the single largest uncovered
-// function in the repo — 99 statements at 0% — and it is almost entirely
-// decisions: eight of them, each with a guard and an action, interleaved with
-// mutex handling, HTTP and goroutines.
-//
-// Splitting the decisions out makes them assertable. Four of the eight exist
-// because of a specific filed bug, and the comments explaining them were the
-// only thing standing between the next reader and re-breaking one
-// (aria.fm-3a7s).
+// pollPlayback is the 2s heartbeat that turns Spotify's view into what the
+// now-playing bar shows. Its decisions live here, free of side effects, so
+// they can be asserted; several exist because of a filed bug (aria.fm-3a7s).
 
 // pollDecision is what a single poll concluded.
 type pollDecision int
@@ -83,9 +76,9 @@ type pollInputs struct {
 
 // decidePoll is pollPlayback's whole policy, with no side effects.
 //
-// Order matters and is not arbitrary: the remote-device check must precede
-// the list-ended checks, or a finished list on someone else's device blanks
-// for the wrong reason and the log says so.
+// Order matters: the remote-device check must precede the list-ended checks,
+// or a finished list on another device blanks for the wrong reason and the
+// log says so.
 func decidePoll(in pollInputs) pollDecision {
 	if !in.signedIn {
 		return pollSkip

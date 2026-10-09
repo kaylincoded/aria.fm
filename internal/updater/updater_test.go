@@ -46,13 +46,10 @@ func env(t *testing.T, key, val string) func() {
 	}
 }
 
-// TestPickAssetAppImageAmd64 pins aria.fm-bwq: under an AppImage install
-// (APPIMAGE set), pickAsset must choose the x86_64 AppImage — the current
-// release asset set has no bare 'linux' binary, and the tar.gz is excluded
-// as an archive, so the generic .AppImage is the applyable asset. Linux
-// only: the AppImage path is gated on GOOS=linux, so this runs on the
-// linux CI host, not on darwin (whose behavior is covered by the real
-// darwin test run).
+// TestPickAssetAppImageAmd64 pins aria.fm-bwq: under an AppImage install,
+// pickAsset must choose the x86_64 AppImage, since the release has no bare
+// 'linux' binary and the tar.gz is an archive. Linux only: the AppImage path
+// is gated on GOOS=linux.
 func TestPickAssetAppImageAmd64(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("AppImage install detection is linux-only")
@@ -149,7 +146,7 @@ func TestUpdateTargetAppImage(t *testing.T) {
 }
 
 // TestUpdateTargetExecutable: outside an AppImage the target stays the
-// running executable (symlink-resolved), i.e. the historical swap path.
+// running executable (symlink-resolved).
 func TestUpdateTargetExecutable(t *testing.T) {
 	defer env(t, "APPIMAGE", "")()
 	exe, err := os.Executable()
@@ -168,11 +165,6 @@ func TestUpdateTargetExecutable(t *testing.T) {
 	}
 }
 
-// TestPickAssetDarwinFindsNothing was removed: it promised to fail "the day a
-// release grows a darwin-named asset", then hardcoded three asset names from
-// v0.6.0, so the dmgs arriving in the release changed nothing about whether it
-// passed. Its replacement derives the names from .gitlab-ci.yml and is in
-// asset_conformance_test.go (aria.fm-djul).
 func TestValidateAssetURL(t *testing.T) {
 	cases := []struct {
 		name string

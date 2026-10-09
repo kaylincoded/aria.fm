@@ -1,19 +1,14 @@
 // Package mpris publishes an org.mpris.MediaPlayer2 D-Bus service so the
-// Linux desktop environment can control Aria via media keys, lockscreen
+// Linux desktop environment can control aria.fm via media keys, lockscreen
 // widgets, Bluetooth play buttons, and other MPRIS-aware tooling.
 //
-// Hand-rolled on top of godbus/dbus — no third-party MPRIS wrapper. The
-// surface is intentionally small: we expose the bare org.mpris.MediaPlayer2
-// + .Player interfaces with the properties that the GNOME / KDE / waybar
-// shell widgets actually read. Tracklist + Playlists interfaces are not
-// implemented (Aria's tracklist semantics don't map cleanly to MPRIS, and
-// nothing in practice consumes them).
+// Hand-rolled on godbus/dbus, exposing only org.mpris.MediaPlayer2 + .Player
+// with the properties shell widgets actually read. Tracklist and Playlists
+// are not implemented: the semantics don't map and nothing consumes them.
 //
 // The D-Bus server is linux-only (server.go); other platforms compile a
-// stub (server_stub.go) whose NewServer returns an error that app startup
-// logs and ignores (bead aria.fm-hj7). Windows SMTC + macOS
-// MPNowPlayingInfoCenter live behind separate platform packages in the
-// future (M5 finish).
+// stub whose NewServer returns an error that startup logs and ignores
+// (bead aria.fm-hj7). macOS uses internal/nowplaying instead.
 package mpris
 
 import (
@@ -21,9 +16,8 @@ import (
 )
 
 // Callbacks fires on incoming MPRIS method calls + on writable-property
-// changes. nil callbacks are skipped silently — the matching D-Bus call
-// still succeeds but does nothing, which keeps the iface advertising the
-// capability without crashing if Aria starts before its handlers wire up.
+// changes. A nil callback makes the D-Bus call a successful no-op, so the
+// capability stays advertised before handlers are wired.
 type Callbacks struct {
 	Play        func()
 	Pause       func()

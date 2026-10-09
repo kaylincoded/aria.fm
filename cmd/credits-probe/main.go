@@ -1,15 +1,11 @@
-// Command credits-probe answers one question before any UI is built for it:
-// can aria.fm get track credits at all?
-//
-// Spotify's PUBLIC Web API has no credits endpoint. The credits the desktop
-// app shows — performed by, written by, produced by, and the source line —
-// come from an internal spclient view. aria already has the door open for
-// lyrics (librespot's authenticated GET), so the question is whether the same
-// door reaches this.
+// Command credits-probe checks whether aria.fm can fetch track credits.
+// The public Web API has no credits endpoint; the desktop app's credits come
+// from an internal spclient view, reached here through librespot's
+// authenticated GET (the same path lyrics use).
 //
 // Self-authenticates from the keyring like cmd/spclient-probe (run
-// cmd/auth-smoke once to sign in), brings up a controller-mode session
-// because spclient needs one live, and prints whatever comes back.
+// cmd/auth-smoke once to sign in) and brings up a session because spclient
+// needs one live.
 //
 //	go run ./cmd/credits-probe <trackId|track name>
 package main
@@ -32,9 +28,7 @@ import (
 
 var base62 = regexp.MustCompile(`^[A-Za-z0-9]{22}$`)
 
-// The endpoint the web player uses. Recorded here rather than in a comment
-// elsewhere because it is the whole finding: if this 404s or 403s, the
-// feature is not a UI task.
+// The endpoint the web player uses.
 const creditsURL = "https://spclient.wg.spotify.com/track-credits-view/v0/experimental/%s/credits"
 
 func main() {
@@ -56,10 +50,8 @@ func main() {
 	if !authMgr.IsSignedIn() {
 		log.Fatal("not signed in — run: go run ./cmd/auth-smoke")
 	}
-	// The SECOND grant. librespot has its own client-id, keyring entry and
-	// refresh cycle (auth.SessionClientID) — handing it the Web API token
-	// gets INVALID_CREDENTIALS from the access point, which is what the
-	// first run of this probe did.
+	// The second grant: librespot has its own client-id (auth.SessionClientID),
+	// and the Web API token gets INVALID_CREDENTIALS from the access point.
 	sessionAuthMgr, err := auth.New(auth.Config{
 		ClientID:    auth.SessionClientID,
 		RedirectURI: auth.SessionRedirectURI,

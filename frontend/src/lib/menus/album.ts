@@ -14,10 +14,8 @@ export interface AlbumMenuCallbacks {
   toast: ToastFn;
 }
 
-// buildAlbumMenu produces the right-click items for an album. The
-// "Add to queue" item (which would loop over the album's tracks) is
-// deliberately deferred to M2.4 alongside the playlist queue work —
-// pulling it in here requires reasoning about partial track-list pages.
+// buildAlbumMenu produces the right-click items for an album. There is no
+// "Add to queue" yet: it would have to handle partial track-list pages.
 export function buildAlbumMenu(
   album: Album,
   cb: AlbumMenuCallbacks,

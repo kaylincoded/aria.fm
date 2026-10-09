@@ -9,14 +9,12 @@
 # temporary PipeWire null sink: nothing is audible, and time-to-first-audio
 # is read off the sink itself, from outside the app.
 #
-# The gate is --base. Spotify's own latency drifts by more than 10% over an
-# hour, so a phase isn't compared with numbers taken earlier: the base commit
-# and the working tree are built side by side and sampled alternately in one
-# session, so both see the same network. compare gates on aria.fm's own time
-# where it can be split from the service's (each server runs with
-# ARIA_TIMING=1 and logs it per call), and on first audio end to end, with
-# Holm's correction across the gated metrics (aria.fm-lf48.17). Both builds
-# need the timing lines, so the base must be a commit that has them.
+# The gate is --base. Spotify's latency drifts by more than 10% over an hour,
+# so the base commit and the working tree are built side by side and sampled
+# alternately in one session. compare gates on aria.fm's own time where it can
+# be split from the service's (ARIA_TIMING=1 logs it per call), and on first
+# audio end to end, with Holm's correction across the gated metrics
+# (aria.fm-lf48.17). The base must be a commit that has the timing lines.
 #
 # It plays a track on your account, which takes over Spotify Connect for a
 # few seconds per sample. Close aria.fm first: a second server would appear as

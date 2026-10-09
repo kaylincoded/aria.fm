@@ -341,10 +341,9 @@ func libraryLoad(c *client, phase string, m map[string]float64) error {
 	return nil
 }
 
-// errNoAudio is a Play the server accepted that never produced sound. The
-// one cause seen so far: each harness server registers the same Connect
-// device id, and the service can deliver to the previous, killed server's
-// connection before it notices that one is gone.
+// errNoAudio is a Play the server accepted that never produced sound. Each
+// harness server registers the same Connect device id, so the service can
+// deliver to the previous, killed server's connection.
 var errNoAudio = errors.New("no audio reached the sink within 15s of Play")
 
 // exitNoAudio tells scripts/perf-harness.sh to retry the sample.
@@ -559,17 +558,11 @@ func jitterCmd(args []string) error {
 const budget = 0.10
 
 // gated are the metrics the D12 gate decides on (aria.fm-lf48.17); every
-// other metric is a diagnostic. D12 is about the cost of aria.fm's own work,
-// so where the time can be split, the gate looks at aria.fm's share only
-// ("local": the server's wall time minus the time any upstream request was in
-// flight). Round trips are mostly the service's time, which drifts by more
-// than the budget between runs: an unchanged search path once failed on
-// the service's latency alone.
-//
-// The budget stays the one the listener feels: aria.fm's own time may grow by
-// at most 10% of the whole end-to-end time (budgetOf, the base's median).
-// First audio can't be split here (its traffic isn't the Web API's), so it
-// gates end to end.
+// other metric is a diagnostic. Where time can be split, the gate looks only
+// at aria.fm's share ("local": server wall time minus upstream time), since
+// the service's latency drifts by more than the budget between runs. That
+// share may grow by at most 10% of the end-to-end median named by budgetOf.
+// First audio can't be split, so it gates end to end.
 var gated = []struct{ metric, budgetOf string }{
 	{"search.cold.local", "search.cold"},
 	{"search.warm.local", "search.warm"},

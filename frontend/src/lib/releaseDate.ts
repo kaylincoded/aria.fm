@@ -1,17 +1,9 @@
-// Spotify's release_date is not a date. It is a string of one of three
-// shapes — "1981", "1981-12" or "1981-12-25" — and release_date_precision
-// says which ("year" | "month" | "day"). Older catalogue is routinely
-// year-only (aria.fm-px0i).
+// Spotify's release_date is "1981", "1981-12" or "1981-12-25", and
+// release_date_precision says which (aria.fm-px0i). Everything here says only
+// as much as it was told: `new Date("1981")` would render "January 1, 1981".
 //
-// So formatting is not a formatting problem, it is a truthfulness one.
-// `new Date("1981")` parses, and toLocaleDateString would happily render it
-// as "January 1, 1981" — a month and a day Spotify never claimed. Every
-// function here is written to say only as much as it was told.
-//
-// Parsed by hand rather than through Date. A bare "1981-12-25" is treated as
-// UTC midnight, which in any timezone behind UTC renders as the 24th; adding
-// a time to force local parsing is a second thing to get wrong. The parts are
-// already in the string.
+// Parsed by hand rather than through Date: a bare "1981-12-25" is UTC
+// midnight, which renders as the 24th in any timezone behind UTC.
 
 export type ReleasePrecision = "year" | "month" | "day";
 
@@ -21,9 +13,8 @@ const MONTHS = [
 ];
 
 /**
- * How much of the date is usable. Prefers Spotify's own precision, and falls
- * back to counting the parts when it is absent — a response that predates the
- * field being plumbed through, or any other caller that omits it.
+ * How much of the date is usable. Prefers Spotify's own precision and falls
+ * back to counting the parts when it is absent.
  */
 export function precisionOf(
   date: string | undefined,
@@ -56,8 +47,7 @@ export function releaseYear(date: string | undefined): string | undefined {
  *   year   "1981"
  *
  * Returns undefined rather than a partial guess when the string is not a
- * shape we recognise — the caller renders nothing, which is what it did
- * before this existed.
+ * shape we recognize; the caller renders nothing.
  */
 export function formatReleaseDate(
   date: string | undefined,

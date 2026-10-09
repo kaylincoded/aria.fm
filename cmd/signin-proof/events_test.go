@@ -30,8 +30,8 @@ func TestSummariseExtractsTheTwoFieldsTheContractTurnsOn(t *testing.T) {
 		frame: `{"event":"session:state","data":{"state":"connected","attempt":0}}`,
 		want:  eventRecord{Event: "session:state", State: "connected"},
 	}, {
-		// The device name is the field that separates "Aria is playing"
-		// from "the user's phone is playing and Aria can see it".
+		// The device name separates "aria.fm is playing" from "the user's
+		// phone is playing and aria.fm can see it".
 		name:  "playback:state carries the active device",
 		frame: `{"event":"playback:state","data":{"device":{"name":"aria.fm (nova)"},"is_playing":true}}`,
 		want:  eventRecord{Event: "playback:state", Device: "aria.fm (nova)", Play: boolp(true)},
@@ -69,9 +69,8 @@ func TestSummariseDropsNoiseAndNonsense(t *testing.T) {
 	}
 }
 
-// A payload is not supposed to carry credential material and does not today.
-// The capture must not depend on that staying true, because the artifact
-// outlives the assumption.
+// No payload carries credential material today; the capture must not rely on
+// that, because the artifact outlives the assumption.
 func TestSummariseRedactsPayloadFields(t *testing.T) {
 	tok := "BQDxLpKQrT7mVn2ZcW9aYbHsGf4eJdRu6XiNo1PvCkAtElOy3ZgMqSwBhUrIzTnFdVxJeKpCbLaYoQmWsRtUvNxZyAbCd"
 	got := summarise([]byte(`{"event":"playback:state","data":{"device":{"name":"` + tok + `"}}}`))

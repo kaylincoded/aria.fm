@@ -66,10 +66,8 @@ export function SearchPage({
   const inputRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
 
-  // Focus the input whenever Search becomes the visible view (initial mount
-  // and every return to the tab). autoFocus alone can't do this: the page is
-  // never unmounted, so it would only fire once — and on a display:none
-  // element at that. rAF defers the focus to after the display flip paints.
+  // Focus on every return to the tab. autoFocus can't: the page never
+  // unmounts. rAF defers the focus until after the display flip paints.
   useEffect(() => {
     if (!visible) return;
     const raf = requestAnimationFrame(() => inputRef.current?.focus());
@@ -119,7 +117,6 @@ export function SearchPage({
     <div className="px-6 py-6">
       <header className="mb-6">
         <h1 className="text-2xl font-light mb-4">Search</h1>
-        {/* Full-bleed input — spans the content column edge to edge. */}
         <div className="relative">
           <SearchIcon
             size={16}

@@ -100,18 +100,10 @@ func TestVerify(t *testing.T) {
 	}
 }
 
-// A KNOWN ANSWER, so the two implementations cannot drift apart.
-//
-// The shell verifies this proof in Node (electron/server-identity.js) and the
-// server produces it in Go. Nothing at runtime compares the two, so a change
-// to either side — a different hash, hashing the secret as hex bytes rather
-// than as its ASCII, a trailing newline in the input — would leave both suites
-// green and the handshake permanently failing, which in a packaged build
-// means a window that never loads.
-//
-// The constant was computed by a THIRD implementation (python hmac) rather
-// than by either side under test, so it cannot encode a bug in the code it
-// checks. electron/server-identity.test.js asserts the same constant.
+// A known answer, so the Go server and the Node verifier
+// (electron/server-identity.js) cannot drift apart while both suites stay
+// green. Computed by a third implementation (python hmac);
+// electron/server-identity.test.js asserts the same constant.
 const knownAnswer = "df1a09ec975204b7127bb8ab1f4734f91707de56ac034d206454a558db08e60c"
 
 func TestProofMatchesTheCrossLanguageKnownAnswer(t *testing.T) {

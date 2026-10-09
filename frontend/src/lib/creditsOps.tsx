@@ -3,11 +3,8 @@ import { CreditsModal } from "../components/CreditsModal";
 import type { Track } from "../types/spotify";
 
 // Module-level trigger for the credits modal (aria.fm-mtcj), registered by
-// the mounted provider — the same shape as requestNewPlaylist in
-// playlistOps, and for the same reason: three separate components build
-// track menus (TrackRow, CommandPalette, NowPlayingBar), and threading a
-// callback through all three to reach a modal at the root is three chances
-// to forget one.
+// the mounted provider. Like requestNewPlaylist, it saves threading a
+// callback through every component that builds a track menu.
 let openCreditsFor: ((track: Track) => void) | null = null;
 
 export function requestCredits(track: Track): void {

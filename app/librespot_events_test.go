@@ -12,8 +12,7 @@ import (
 )
 
 // Every FFI event constant must map to a topic, and every topic must be one
-// the frontend actually listens for. Both halves have been wrong in this
-// codebase's history, and neither was checked (aria.fm-2obp).
+// the frontend actually listens for (aria.fm-2obp).
 
 func TestLibrespotEventNames(t *testing.T) {
 	cases := []struct {
@@ -49,9 +48,8 @@ func TestLibrespotEventNames(t *testing.T) {
 // name on the wire no handler expects, and the caller's log line is the only
 // evidence anyone would have.
 func TestLibrespotEventUnknownHasNoName(t *testing.T) {
-	// 2 and 4 are NOT in this list any more: they are discovery, bound since
-	// aria.fm-d15g. Every tag the pinned FFI defines is bound, so the cases
-	// left here are tags no version has ever emitted.
+	// Every tag the pinned FFI defines is bound (2 and 4 are discovery,
+	// aria.fm-d15g), so these are tags no version emits.
 	for _, e := range []int{0, 17, 42, -1, 1000} {
 		if got := librespotEventName(e); got != "" {
 			t.Errorf("librespotEventName(%d) = %q, want \"\"", e, got)
@@ -130,10 +128,8 @@ func allLibrespotEvents() []int {
 }
 
 // The credential blob must not survive into a log line or onto the wire.
-//
-// This is the regression: librespot-ffi 0.1.7 emits tag 16 after every
-// successful login, carrying the STORED_SPOTIFY_CREDENTIALS blob, and every
-// `task dev` run wrote it to the terminal in full (aria.fm-d15g).
+// librespot-ffi emits tag 16 after every successful login, carrying the
+// STORED_SPOTIFY_CREDENTIALS blob (aria.fm-d15g).
 func TestSafePayloadRedactsCredentials(t *testing.T) {
 	const secret = "QWdEZHEwVFZhaGlkZTdLcGtRclhTdmdXSnJKQWpJX0ZLWmRs"
 	payload := `{"username":"31fakeuseridforscrubtests000","auth_type":1,"auth_data":"` + secret + `"}`
@@ -156,9 +152,8 @@ func TestSafePayloadRedactsCredentials(t *testing.T) {
 		if err := json.Unmarshal([]byte(got), &fields); err != nil {
 			t.Errorf("event %d: safePayload produced invalid JSON %q: %v", e, got, err)
 		}
-		// Readable in a terminal, not HTML-escaped. The first live run of
-		// this fix logged "\u003credacted\u003e", because encoding/json
-		// escapes < and > by default (aria.fm-d15g).
+		// Readable in a terminal: encoding/json escapes < and > by default
+		// (aria.fm-d15g).
 		if !strings.Contains(got, "<redacted>") {
 			t.Errorf("event %d: want a readable <redacted> marker, got %s", e, got)
 		}
@@ -189,9 +184,8 @@ func TestSafePayloadPassesNonSecrets(t *testing.T) {
 	}
 }
 
-// An event no build binds is an event nobody has read. Its payload is
-// withheld whatever it contains — which is the only rule that would have
-// stopped tag 16 leaking before anyone knew tag 16 existed.
+// An event no build binds is an event nobody has classified, so its payload
+// is withheld whatever it contains.
 func TestSafePayloadWithholdsUnknownEventPayloads(t *testing.T) {
 	const secret = "auth_data_that_no_one_classified"
 	got := safePayload(31337, `{"auth_data":"`+secret+`"}`)
@@ -214,9 +208,7 @@ func TestSafePayloadWithholdsUnparseableCredentials(t *testing.T) {
 }
 
 // Nothing in the handler may reach a log line or the WebSocket with the raw
-// payload. The redaction above is only worth as much as this: one direct use
-// of `payload` puts the blob back in the log, and it would read like every
-// other logging call in the file.
+// payload; one direct use of `payload` would undo the redaction above.
 func TestHandlerNeverUsesTheRawPayload(t *testing.T) {
 	src, err := os.ReadFile("app.go")
 	if err != nil {
@@ -228,11 +220,8 @@ func TestHandlerNeverUsesTheRawPayload(t *testing.T) {
 			t.Errorf("handleLibrespotEvent passes the raw payload: %s", forbidden)
 		}
 	}
-	// Stronger than the two literals above, and the part that survives a
-	// rewrite: the parameter may be passed to exactly one function. Any
-	// other call handed `payload` — a new log line, a metric, a crash
-	// reporter — fails here. The scan is only honest if it finds the
-	// safePayload calls at all.
+	// The part that survives a rewrite: payload may be passed only to
+	// safePayload. Finding no safePayload calls means the scan is broken.
 	safeCalls := strings.Count(body, "safePayload(eventType, payload)")
 	if safeCalls < 2 {
 		t.Fatalf("found %d safePayload calls in handleLibrespotEvent; the scan is broken", safeCalls)

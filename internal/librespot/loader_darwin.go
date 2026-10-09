@@ -22,18 +22,12 @@ import (
 const quarantineAttr = "com.apple.quarantine"
 
 // embeddedLib is the librespot-ffi cdylib baked into the binary at build
-// time, mirroring the linux delivery (aria.fm-tkl D1). The Taskfile
-// build/test tasks stage the dylib into embedded/librespot_ffi.dylib
-// before `go build`; that path is .gitignored, so a darwin build requires
-// the stage to run first (go:embed is a compile-time dependency — no way
-// to make it optional without a build tag, which we deliberately dropped).
+// time (aria.fm-tkl D1). The Taskfile stages embedded/librespot_ffi.dylib
+// (.gitignored) before `go build`.
 //
-// Embed+extract is the *lower-risk* delivery on darwin, not just the
-// symmetrical one: bytes written by our own process carry no
-// com.apple.quarantine xattr, so dlopen of the extracted dylib sidesteps
-// Gatekeeper library validation entirely. An extraResource dylib inside
-// the .app would inherit the app's quarantine and become a
-// signing/translocation liability.
+// Bytes written by our own process carry no com.apple.quarantine xattr, so
+// dlopen of the extracted dylib sidesteps Gatekeeper library validation; a
+// dylib inside the .app would inherit the app's quarantine.
 //
 //go:embed embedded/librespot_ffi.dylib
 var embeddedLib []byte
@@ -50,15 +44,6 @@ func Locate() (string, error) {
 	}
 	return extractEmbedded()
 }
-
-// extractEmbedded writes the embedded cdylib to the user cache dir under
-// a content-hash filename and returns that path. dlopen needs a real
-// filesystem path, so the bytes have to land on disk.
-//
-// The hash in the name does two jobs: a new app version drops a new file
-// instead of clobbering one a running process may still have mmap'd (the
-// reason embedding makes self-update tractable), and an unchanged version
-// reuses the copy extracted on a prior launch, once its bytes are checked.
 
 // machoArch reports the architecture of a thin 64-bit Mach-O, spelled as a
 // GOARCH, or "" for any other shape (a fat wrapper, a truncated file, not a
@@ -93,24 +78,13 @@ func darwinArchFlag(goarch string) string {
 	return goarch
 }
 
-// assertEmbeddedArch refuses a cdylib built for the other darwin arch.
+// assertEmbeddedArch refuses a cdylib built for the other darwin arch. The
+// staging stamp is keyed on the artifact name, so a universal build leaves an
+// arm64 checkout holding an x86_64 dylib that the next plain build bakes in
+// (aria.fm-erpd); otherwise the symptom is an opaque dlopen error.
 //
-// This is the one staging mistake nothing upstream can catch. The staging
-// stamp is keyed on the artifact NAME, so it is perfectly CONSISTENT with a
-// wrong-arch dylib — the tree was, after all, deliberately staged that way for
-// the other half of a universal build — and go:embed takes whatever is in the
-// tree at compile time without restaging. A mac universal build therefore
-// leaves an arm64 checkout holding an x86_64 dylib, and the next plain
-// `go test ./...` or `go build` bakes it in (aria.fm-erpd).
-//
-// Without this the symptom is dlopen's "incompatible architecture" deep in a
-// test failure or a launch, which names neither the staging step nor the
-// command that fixes it. Checking the eight header bytes we already hold costs
-// nothing and turns it into a diagnosis.
-//
-// The comparison is against GOARCH, not the host: the amd64 half of a
-// universal build is SUPPOSED to carry the x86_64 dylib, and runs under
-// Rosetta on Apple silicon, where x86_64 is exactly what dlopen needs.
+// Compared against GOARCH, not the host: the amd64 half of a universal build
+// runs under Rosetta and needs the x86_64 dylib.
 func assertEmbeddedArch(b []byte) error {
 	got := machoArch(b)
 	if got == "" || got == runtime.GOARCH {
@@ -125,6 +99,11 @@ func assertEmbeddedArch(b []byte) error {
 		got, runtime.GOARCH, darwinArchFlag(runtime.GOARCH))
 }
 
+// extractEmbedded writes the embedded cdylib to the user cache dir under a
+// content-hash filename and returns that path (dlopen needs a real file). The
+// hash means a new version never clobbers a file a running process may have
+// mmap'd, and an unchanged version reuses the prior launch's copy once its
+// bytes are checked.
 func extractEmbedded() (string, error) {
 	if len(embeddedLib) == 0 {
 		return "", errors.New("librespot: embedded cdylib is empty — stage internal/librespot/embedded/librespot_ffi.dylib before building (the Taskfile build tasks do this)")

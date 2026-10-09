@@ -1,14 +1,10 @@
-// The aria monogram — the same "a." the desktop app icon uses
-// (electron/build/aria-monogram.svg), inlined so it takes theme colours and
-// needs no fetch. Two-tone like the wordmark: the letterform follows
-// currentColor, the dot is the brand rose. Geometry is copied verbatim,
-// transform included; re-export from the source SVG rather than hand-tuning
-// it if the mark ever changes (aria.fm-b0a4).
-// dotShift tracks the dot in by that many glyph units, for renderings large
-// enough that the mark's own metrics stop reading as kerning (aria.fm-h9f9):
-// optical spacing doesn't scale, so the 130-unit gap that reads as a period
-// at 20px reads as two separate objects at 600px. The icon and the sidebar
-// pass nothing and keep aria-monogram.svg's metrics exactly.
+// The aria.fm monogram: the app icon's "a." (electron/build/aria-monogram.svg),
+// inlined so it takes theme colors and needs no fetch. The letterform follows
+// currentColor, the dot is the brand rose. Re-export from the source SVG
+// rather than hand-tuning the geometry (aria.fm-b0a4).
+// dotShift tracks the dot in by that many glyph units for large renderings
+// (aria.fm-h9f9): optical spacing doesn't scale, and the gap that reads as a
+// period at 20px reads as two objects at 600px.
 export function Monogram({
   size = 20,
   className,

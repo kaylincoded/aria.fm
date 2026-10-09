@@ -6,32 +6,21 @@
 //   node scripts/cachecap-observe.mjs <out.json> [targetGiB] [restoreGiB]
 //
 // Needs a running aria-server on 127.0.0.1:34115 with a signed-in, connected
-// librespot session. Run it under scripts/live-lock.sh: settings.json is the
-// file this asserts on, so a second instance writing it does not slow the run
-// down, it makes the reading untrue.
+// librespot session. Run it under scripts/live-lock.sh: another instance
+// writing settings.json makes the reading untrue.
 //
-// WHAT IS BEING ASSERTED. aria.fm-80l was closed on a banner. The banner is
-// the weakest link in the chain and the only one the frontend can produce on
-// its own, so it is worth nothing by itself. The chain is:
+// The banner proves nothing on its own; the frontend can show it without the
+// backend. Each link is asserted separately:
 //
 //   slider moves -> Apply -> connect:ended (librespot PLAYBACK_ENDED)
 //     -> fast restart with NO reconnect backoff
 //     -> audio_limit_bytes ON DISK matches the slider
 //     -> session:state returns to connected
 //
-// and every link is asserted separately below.
-//
-// A READING FROM THE UI IS NOT A READING FROM DISK. The whole failure mode
-// named on the ticket — "a banner that blinks while the setting does not
-// persist" — is invisible to anything that asks the app what the setting is,
-// because the component sets its own local state on a successful Apply. So
-// the cap is read with fs.readFileSync, out of process, and the backend's own
-// answer (GetSettings / GetCacheStats) is recorded ALONGSIDE it under a
-// different name rather than in place of it. If the two ever disagree, that
-// disagreement is the finding.
-// Resolved out of THIS worktree rather than an absolute path into the main
-// checkout (which scripts/outage-observe.mjs hardcodes): a proof run should
-// not silently depend on a sibling checkout's node_modules.
+// The cap is read from disk out of process, because the component sets its own
+// state on Apply. The backend's answer (GetSettings / GetCacheStats) is
+// recorded alongside under a different name; a disagreement is the finding.
+// Resolved from this worktree so a run never depends on a sibling checkout.
 import { chromium } from "../frontend/node_modules/playwright/index.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -49,10 +38,8 @@ const SETTINGS_PATH =
   process.env.ARIA_SETTINGS_PATH ||
   path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "aria.fm", "settings.json");
 
-// The Electron shell's capture of the sidecar's stdout/stderr. librespot-ffi
-// logs the cache cap it was constructed with, so this file is where the
-// restarted session states its own cap, in a process that is neither this
-// harness nor the Go server being asked to change it.
+// The Electron shell's capture of the sidecar's output. librespot-ffi logs the
+// cap it was constructed with, an independent witness to the restart.
 const SIDECAR_LOG =
   process.env.ARIA_SIDECAR_LOG ||
   path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "aria.fm", "logs", "aria-sidecar.log");
@@ -66,7 +53,7 @@ const note = (s) => {
 };
 
 const failures = [];
-/** Record an assertion. Both outcomes are recorded; only failures abort nothing. */
+/** Record an assertion. Failures are collected, never thrown. */
 const assertions = [];
 function check(name, ok, detail) {
   assertions.push({ name, ok, detail });
@@ -119,8 +106,7 @@ page.on("console", (m) => {
 });
 
 // Frame recorder, same shape as scripts/outage-observe.mjs: wrap WebSocket
-// before the app loads so nothing is inferred from the DOM that the socket
-// can state directly.
+// before the app loads so events come from the socket, not the DOM.
 await page.addInitScript(() => {
   window.__frames = [];
   const OrigWS = window.WebSocket;
@@ -137,10 +123,8 @@ await page.addInitScript(() => {
   Patched.prototype = OrigWS.prototype;
   window.WebSocket = Patched;
 
-  // Toast text is sampled live at 4Hz because the Apply toast is transient —
-  // a single check after the fact would miss it and report "no banner" for a
-  // banner that fired and went. This is the ONE reading the original close
-  // relied on, so it is recorded properly and then given no weight.
+  // Sampled at 4Hz because the Apply toast is transient. Recorded, but it
+  // carries no weight.
   window.__toasts = [];
   setInterval(() => {
     const t = document.body.innerText || "";
@@ -178,10 +162,8 @@ note(`BEFORE (disk): audio_limit_bytes=${before.limitBytes} sha256=${before.sha2
 await page.goto(ORIGIN, { waitUntil: "domcontentloaded" });
 await page.waitForTimeout(8000);
 
-// A cap change against a session that is not live is a different code path:
-// requestSessionRestart no-ops and the cap is merely persisted. That path is
-// real but it is not the one the ticket describes, so refuse rather than
-// quietly verify the easy half.
+// Without a live session requestSessionRestart no-ops and the cap is only
+// persisted. That is not the path under test, so refuse.
 const sess = await api("GetSessionState");
 note(`GetSessionState -> ${JSON.stringify(sess.body)}`);
 if (sess.body?.state !== "connected") {
@@ -191,8 +173,7 @@ if (sess.body?.state !== "connected") {
   process.exit(2);
 }
 
-// The backend's own answer, recorded next to the disk reading, never instead
-// of it.
+// Recorded next to the disk reading, never instead of it.
 const settingsBefore = await api("GetSettings");
 const statsBefore = await api("GetCacheStats");
 note(`BEFORE (backend): GetSettings.cache=${JSON.stringify(settingsBefore.body?.cache)} GetCacheStats.limit_bytes=${statsBefore.body?.limit_bytes}`);
@@ -235,12 +216,11 @@ async function dragSlider(toGiB) {
 }
 
 // ---------------------------------------------------------------------------
-// PHASE 1 — the negative control.
+// PHASE 1: the negative control.
 //
 // Move the slider and DO NOT press Apply. If settings.json changes here, the
-// disk assertion in phase 2 proves nothing, because it would pass for any
-// interaction at all. A check that has only ever been green cannot be told
-// apart from one that cannot fail (docs/verification/README.md).
+// phase 2 disk assertion would pass for any interaction at all
+// (docs/verification/README.md).
 // ---------------------------------------------------------------------------
 note(`--- phase 1: drag to ${TARGET_GIB} GiB, do NOT press Apply ---`);
 await dragSlider(TARGET_GIB);
@@ -335,18 +315,10 @@ check(
   `GetSettings=${settingsAfter.body?.cache?.audio_limit_bytes} GetCacheStats.limit_bytes=${statsAfter.body?.limit_bytes} disk=${diskState().limitBytes}`,
 );
 
-// The rest of settings.json must survive the atomic rewrite. A cap that
-// persists by dropping the user's EQ or their last_seen_version is not a
-// pass, and nothing in the UI would show it.
-//
-// Keys the file did not have before are NOT a change: the store marshals the
-// whole Settings struct, so a binary newer than the file on disk writes out
-// every field the schema has gained since, at its zero value. That is the
-// documented no-migration path (PlaybackSettings in internal/settings), and
-// the first run of this harness reported exactly that as a failure —
-// `playback.normalisation: ""` appearing on a file written before the field
-// existed. What must hold is narrower and is what this asserts: every value
-// that WAS there is still there, unchanged.
+// The rest of settings.json must survive the atomic rewrite. New keys are not
+// a change: the store marshals the whole Settings struct, so a newer binary
+// writes fields the file lacked at their zero value (the no-migration path in
+// internal/settings). Every value that WAS there must be unchanged.
 const diskAfter = diskState();
 const afterJSON = JSON.parse(fs.readFileSync(SETTINGS_PATH).toString());
 
@@ -384,12 +356,8 @@ check(
     : `no pre-existing value changed${added.length ? ` (new schema fields written at zero value: ${added.join(", ")})` : ""}`,
 );
 
-// The link nothing above actually reaches: that the RESTARTED librespot came
-// up under the new cap, rather than the cap merely sitting in a JSON file the
-// next session might read. librespot-ffi logs the figure it was constructed
-// with, so this is the Rust library's own account, captured by the Electron
-// shell into its sidecar log — a third process, neither the harness nor the
-// Go server that was asked to make the change.
+// The RESTARTED librespot came up under the new cap, not just a JSON file the
+// next session might read. Read from the sidecar log (see SIDECAR_LOG).
 function capLinesSince(offset) {
   if (!fs.existsSync(SIDECAR_LOG)) return { available: false, lines: [] };
   const fd = fs.openSync(SIDECAR_LOG, "r");

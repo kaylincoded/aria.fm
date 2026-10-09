@@ -11,21 +11,16 @@ import (
 	"aria.fm/internal/whatsnew"
 )
 
-// The Preferences surface: autoplay, normalisation, hotkey hints, and the
-// What's New modal's show/dismiss bookkeeping. Each setter persists through
-// settings.Store and then applies the change to the live session.
-//
-// Split out of app.go by aria.fm-q2w8. Moved verbatim.
+// The Preferences surface: autoplay, normalization, hotkey hints, theme, and
+// the What's New modal's show/dismiss bookkeeping. Each setter persists
+// through settings.Store and then applies the change to the live session.
 
 // SetAutoplay persists whether Spotify keeps playing similar tracks once a
 // context runs out — "" to follow the account, "off", or "on"
 // (Preferences ▸ Playback, aria.fm-bq4w).
 //
-// Applied to the running session, with no restart and nothing interrupted
-// (aria.fm-oy56). librespot used to fix this into its Session at build time,
-// which is why this restarted; the patched build carries a live override
-// instead. Against a cdylib that predates it, applyAutoplay reports the
-// setter unsupported and the restart is still the mechanism.
+// Applied live without a restart (aria.fm-oy56); against a cdylib without the
+// live setter it falls back to a session restart.
 func (a *App) SetAutoplay(mode string) error {
 	switch mode {
 	case "", "off", "on":
@@ -43,18 +38,13 @@ func (a *App) SetAutoplay(mode string) error {
 	return a.requestSessionRestart(false)
 }
 
-// SetNormalisation sets loudness normalisation — "" or "off" to leave the
+// SetNormalisation sets loudness normalization: "" or "off" to leave the
 // stream at unity, "auto", "album" or "track" (Preferences ▸ Playback,
 // aria.fm-ny3l).
 //
-// Applied to the running player, with no restart and nothing interrupted
-// (aria.fm-oy56). The factor is recomputed for the track already loaded, so
-// the change is heard on that track rather than the next one.
-//
-// The value travels as an argument to the FFI start call as well, so a session
-// that starts later carries it without this being called again. Requires
-// librespot-ffi >= 0.1.7 for the argument and >= 0.1.8 for the live setter;
-// against a cdylib with only the former, the restart is still the mechanism.
+// Applied live to the loaded track (aria.fm-oy56). The value is also an FFI
+// start argument, so later sessions carry it. Needs librespot-ffi >= 0.1.8
+// for the live setter; older builds fall back to a restart.
 func (a *App) SetNormalisation(mode string) error {
 	switch mode {
 	case "", "off", "auto", "album", "track":
@@ -73,8 +63,8 @@ func (a *App) SetNormalisation(mode string) error {
 }
 
 // applyNormalisation hands the current preference to the running player and
-// reports whether it landed. False means nothing was applied — no session, or
-// a cdylib without the setter — and the caller falls back to the restart.
+// reports whether it landed. False (no session, or no setter in this cdylib)
+// means the caller falls back to the restart.
 func (a *App) applyNormalisation() bool {
 	if a.librespot == nil || !a.hasLiveSession() {
 		return false
@@ -91,9 +81,8 @@ func (a *App) applyNormalisation() bool {
 }
 
 // applyAutoplay hands the preference to librespot and reports whether it took
-// effect on the running session. Called before a session starts, where it
-// seeds the value and returns false because there is nothing running yet, and
-// again on change, where true means the caller need not restart anything.
+// effect on a running session. Before a session starts it only seeds the
+// value and returns false; true means the caller need not restart.
 func (a *App) applyAutoplay(mode string) bool {
 	if a.librespot == nil {
 		return false
@@ -111,9 +100,7 @@ func (a *App) applyAutoplay(mode string) bool {
 		log.Printf("aria: autoplay preference not applied: %v", err)
 		return false
 	}
-	// The call landing is not the same as it being live: before 0.1.8 the
-	// setter only seeded the next session. A live session is what makes it
-	// take effect now.
+	// Before 0.1.8 the setter only seeded the next session.
 	return a.hasLiveSession()
 }
 
@@ -134,18 +121,16 @@ func (a *App) SetHotkeyHints(mode string) error {
 
 // GetWhatsNew returns the user-facing release notes authored for the
 // running version, or nil when none exist (including 0.0.0-dev builds).
-// This is the on-demand path — Preferences shows it regardless of the
-// auto-show toggle or whether the modal was already dismissed.
+// On-demand: it ignores the auto-show toggle and dismissal.
 func (a *App) GetWhatsNew() *whatsnew.Notes {
 	return whatsnew.For(a.GetVersion())
 }
 
 // PendingWhatsNew returns the notes to auto-show on this launch, or nil
 // when the modal should stay silent: auto-show disabled, no notes
-// authored for this version, or this version already seen. A fresh
-// install (settings.json created this run) seeds last_seen_version here
-// so the modal never greets a first run — the seed happens regardless
-// of the toggle, so enabling it later doesn't surface a stale release.
+// authored for this version, or this version already seen. A fresh install
+// seeds last_seen_version regardless of the toggle, so the modal never greets
+// a first run and enabling it later doesn't surface a stale release.
 func (a *App) PendingWhatsNew() *whatsnew.Notes {
 	if a.settings == nil {
 		return nil
@@ -199,11 +184,9 @@ var themeRef = regexp.MustCompile(`^(?:aria|omarchy|(?:builtin|custom):[a-z0-9]+
 // detected; "builtin:<slug>" and "custom:<slug>" name a shipped or
 // user-authored theme.
 //
-// The catalog is the frontend's, so this validates the shape and not the
-// slug. Rejecting a name this build has not heard of would make a settings
-// file written by a newer build unloadable by an older one, for no gain: an
-// unresolvable theme falls back to the native palette at apply time, which is
-// both visible and harmless.
+// Validates shape, not slug: the catalog is the frontend's, rejecting unknown
+// names would break settings written by a newer build, and an unresolvable
+// theme falls back to the native palette harmlessly.
 func (a *App) SetTheme(ref string) error {
 	if !themeRef.MatchString(ref) {
 		return fmt.Errorf("app: invalid theme reference %q", ref)

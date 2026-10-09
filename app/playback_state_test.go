@@ -8,10 +8,7 @@ import (
 )
 
 // freezePlayback and blankPlayback decide what the now-playing bar does when
-// playback stops out from under the app. Both sat at 0% coverage while being
-// exactly the logic behind two filed bugs. Neither needs a new seam — Emitter
-// has always been an interface; nothing had used it from a test
-// (aria.fm-3tj5).
+// playback stops out from under the app (aria.fm-3tj5).
 
 type recordingEmitter struct {
 	mu     sync.Mutex

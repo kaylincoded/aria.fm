@@ -12,17 +12,9 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// Radio is the largest feature in this package that had never been executed
-// by a test. Not because the logic is subtle — because every path through it
-// dereferenced a concrete *webapi.Client, so reaching any of it needed a live
-// Spotify session, a real librespot cdylib and a registered Connect device.
-// With spotifyAPI it is drivable in milliseconds (aria.fm-q2w8).
-//
-// The cases below are chosen for what fails SILENTLY. A station that plays
-// the wrong batch size, a page that caches under the wrong key, a top-up that
-// fires on every poll instead of at the low-water mark, a continuation that
-// re-serves tracks the user just heard: all of those play music, and none of
-// them errors.
+// Radio driven through the spotifyAPI fakes (aria.fm-q2w8). The cases target
+// what fails silently: wrong batch sizes, wrong cache keys, top-ups on every
+// poll, repeats. All of those still play music without an error.
 
 // radioPlayer is a fakePlayer that can answer the autoplay-context fetch.
 type radioPlayer struct {
@@ -118,9 +110,8 @@ func TestStartRadioPlaysTheFirstBatchOnAriasDevice(t *testing.T) {
 	if err := a.StartRadio("spotify:artist:r1"); err != nil {
 		t.Fatalf("StartRadio: %v", err)
 	}
-	// The device id is not decoration: /play without it goes to whatever
-	// Spotify last considered active, which is how radio started on the
-	// user's phone.
+	// /play without a device id goes to whatever Spotify last considered
+	// active, such as the user's phone.
 	if n := f.count("Play"); n != 1 {
 		t.Fatalf("Play called %d times, want 1", n)
 	}
@@ -181,7 +172,7 @@ func TestStartRadioNeedsADeviceBeforeItPlays(t *testing.T) {
 	a, _ := radioApp(t, f, p)
 	a.ariaDeviceID = ""
 
-	// waitForDevice's 2s timeout is not worth spending here; a cancelled
+	// waitForDevice's 2s timeout is not worth spending here; a canceled
 	// context takes the same branch the timeout does.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -504,10 +495,9 @@ func TestMaybeExtendRadioWaitsForTheLowWaterMark(t *testing.T) {
 	// loop into a stream of AddToQueue writes.
 	full := make([]types.Track, radioLowWater)
 	f := newFakeAPI().returns("GetQueue", &types.Queue{Queue: full})
-	// The station has to have plenty left after StartRadio's first batch.
-	// With a station that is already exhausted, an early return and a
-	// top-up that finds nothing to take are indistinguishable from here —
-	// the mutation sentinel caught this test passing for that reason.
+	// The station must have plenty left after StartRadio's first batch;
+	// with an exhausted one, an early return and an empty top-up look the
+	// same from here.
 	p := &radioPlayer{ctxJSON: autoplayContext("", uris(120, "t")...)}
 	a, _ := radioApp(t, f, p)
 	if err := a.StartRadio("spotify:artist:r1"); err != nil {

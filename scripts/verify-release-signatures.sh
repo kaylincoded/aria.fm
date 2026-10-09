@@ -2,14 +2,7 @@
 # verify-release-signatures.sh — prove every published artifact is signed, by
 # asking the registry what it actually holds.
 #
-# C-5's stated failure mode is a hand-maintained asset list that drifts.
-# sign-release.sh carries one (three entries, commented "the exact names CI
-# uploads"), and its own verification sweep iterates that same array — so it
-# verifies exactly what it just signed and is structurally incapable of
-# noticing the artifacts it skipped. At v0.7.3 it skipped four: both dmgs and
-# both linux tarballs.
-#
-# This script shares no list with the signing script. It enumerates the
+# Shares no list with sign-release.sh (contract C-5): it enumerates the
 # registry's package_files, fetches each artifact and its .minisig, and
 # verifies against the key compiled into the updater. One line per file.
 #
@@ -23,10 +16,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 # --self-test is offline: can this script still read the trust anchor out of
-# the source? That is the one failure mode here CI can catch, and it is the
-# one that actually happened — the declaration changed from const to var and
-# this script's grep silently found nothing, taking the release flow's only
-# independent check with it.
+# the source? That is the one failure mode here CI can catch.
 if [ "${1:-}" = "--self-test" ]; then
   key=$(grep -oP '(const|var) updatePublicKey = "\K[^"]+' internal/updater/verify.go)
   if [ -z "$key" ]; then
@@ -56,15 +46,9 @@ for tool in curl jq minisign; do
   command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 2; }
 done
 
-# The trust anchor is the one the shipped binary uses, read out of the source
-# rather than retyped — a sweep against a different key would prove nothing
-# about what users can install.
-# Matches whether it is declared const or var. It was a const until the
-# manifest work made it a var so a test could point verification at a
-# throwaway key, and this grep silently found nothing — which broke the one
-# check in the release flow that can catch an unsigned artifact. The sweep
-# needs a published release so it cannot run in CI; --self-test below is the
-# part that can.
+# The shipped binary's trust anchor, read from source rather than retyped: a
+# sweep against a different key proves nothing. Matches const or var (a test
+# needs it to be a var); --self-test above guards this grep in CI.
 PUBKEY=$(grep -oP '(const|var) updatePublicKey = "\K[^"]+' internal/updater/verify.go)
 if [ -z "$PUBKEY" ]; then
   echo "could not read updatePublicKey from internal/updater/verify.go" >&2
@@ -103,14 +87,9 @@ done
 echo "registry: ${#ARTIFACTS[@]} artifact(s), ${#SIGS[@]} signature(s)"
 echo
 
-# --list is the cheap mode: it asks only whether a .minisig was published, and
-# never downloads or verifies anything. IT STILL HAS TO FAIL. It exited 0 while
-# printing UNSIGNED four times for v0.7.2, which makes it a check that cannot
-# discriminate — wire it into a gate and the gate is decorative. The exit code
-# is the part a caller reads.
-#
-# Passing --list is still not a substitute for the full sweep: a published
-# .minisig that does not verify against the shipped key looks "signed" here.
+# --list only checks that a .minisig was published, but still exits nonzero on
+# a missing one so it can gate. Not a substitute for the full sweep: a
+# .minisig that does not verify looks "signed" here.
 if [ "$MODE" = "--list" ]; then
   unsigned=0
   for f in "${ARTIFACTS[@]}"; do
@@ -164,19 +143,13 @@ for f in "${ARTIFACTS[@]}"; do
   rm -f "$WORK/$f" "$WORK/$sig"
 done
 
-# Every link the release ADVERTISES must also resolve. The registry listing
-# and the release's asset links are different things: CI creates the mac dmg
-# links unconditionally, and when build:mac does not produce the files the
-# release page offers downloads that 404. Nothing above would see that —
-# package_files only lists what exists — so a release can be "fully signed"
-# and still hand people dead links.
+# Every link the release ADVERTISES must also resolve. CI pre-creates the mac
+# dmg links, and package_files only lists what exists, so a "fully signed"
+# release can still offer dead links.
 echo
 echo "checking every advertised link resolves..."
 dead=0
-# Tab-separated with the URL first: link names contain spaces ("Windows
-# installer (latest alias)"), so a space-split read tore them in half and
-# every alias reported 000 for a URL that was actually the second word of its
-# own name.
+# Tab-separated with the URL first: link names contain spaces.
 while IFS=$'\t' read -r url name; do
   [ -n "$url" ] || continue
   code=$(curl -sS -o /dev/null -w '%{http_code}' -L --max-time 30 "$url" 2>/dev/null)

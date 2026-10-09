@@ -2,8 +2,7 @@
 # Bump packaging/aur to a released version: fetch the release tarball,
 # recompute its sha256, rewrite the PKGBUILD, and regenerate .SRCINFO.
 # Run locally after a release tag's CI has published the assets; then
-# commit packaging/aur and push to the AUR (the publish step needs the
-# maintainer's AUR SSH key, so it's not automated here).
+# commit packaging/aur and publish with scripts/publish-aur.sh.
 #
 # Usage: scripts/bump-aur.sh <version>   # e.g. 0.2.0 or v0.2.0
 set -euo pipefail
@@ -17,10 +16,8 @@ BASE="https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-f
 # spellings match the release asset names exactly — no mapping table.
 ARCHES=(x86_64 aarch64)
 
-# Hash each arch up front, before touching the PKGBUILD: a release missing one
-# of the two tarballs must abort with the file untouched rather than leave it
-# half-bumped (a new pkgver against a stale sum, which fails at makepkg time
-# with a confusing integrity error instead of here with a clear one).
+# Hash both arches before touching the PKGBUILD, so a missing tarball aborts
+# with the file untouched rather than half-bumped.
 declare -A SUMS
 for a in "${ARCHES[@]}"; do
   asset="${BASE}/aria-fm-v${PKGVER}-linux-${a}.tar.gz"
@@ -41,9 +38,7 @@ sed -i -E \
   -e "s/^sha256sums_aarch64=.*/sha256sums_aarch64=('${SUMS[aarch64]}')/" \
   "$PKGBUILD"
 
-# Fail loudly if a sums line did not get rewritten — an upstream rename of the
-# variables would otherwise leave the old hashes in place and silently publish
-# a PKGBUILD pinned to the previous release's bytes.
+# A renamed sums variable would otherwise silently keep the previous hashes.
 for a in "${ARCHES[@]}"; do
   grep -q "^sha256sums_${a}=('${SUMS[$a]}')\$" "$PKGBUILD" || {
     echo "error: sha256sums_${a} was not updated in ${PKGBUILD}" >&2

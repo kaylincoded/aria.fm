@@ -1,14 +1,9 @@
 import { useEffect } from "react";
 import { LogOut } from "lucide-react";
 
-// Sign out sits in the sidebar footer a few pixels from the settings gear,
-// and used to fire on the first click — no undo, and getting back in means a
-// full OAuth round trip through the browser. This is the guard (aria.fm-so1).
-//
-// Deliberately the same shape as playlistOps' DeleteConfirm: same scrim,
-// same panel, same Cancel-then-action button order, so a confirmation looks
-// like a confirmation everywhere in the app. Not styled destructive, though
-// — nothing is destroyed, you just have to sign in again.
+// Sign out sits a few pixels from the settings gear and getting back in is a
+// full browser OAuth round trip, so it confirms first (aria.fm-so1). Same
+// shape as playlistOps' DeleteConfirm, but not styled destructive.
 export function SignOutConfirm({
   onCancel,
   onConfirm,

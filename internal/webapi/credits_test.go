@@ -2,11 +2,8 @@ package webapi
 
 import "testing"
 
-// aria.fm-mtcj. Credits come from an spclient view whose own path says
-// "experimental", so the parser's job is as much about what it refuses to
-// believe as what it reads. The body below is the real one, trimmed: captured
-// from the live endpoint by cmd/credits-probe for
-// spotify:track:79RJg6MqIJlBuedcMqB9F0.
+// aria.fm-mtcj. The body below is a trimmed live response from
+// cmd/credits-probe for spotify:track:79RJg6MqIJlBuedcMqB9F0.
 
 const liveBody = `{
   "trackUri": "spotify:track:79RJg6MqIJlBuedcMqB9F0",
@@ -53,9 +50,8 @@ func TestParseTrackCreditsReadsTheLiveShape(t *testing.T) {
 	}
 }
 
-// "This track has no credits" is an ordinary answer. Reporting it as an error
-// would put a failure toast in front of the user for a track that is simply
-// not credited, which is most of the long tail.
+// "This track has no credits" is an ordinary answer for most of the long
+// tail, not an error to toast.
 func TestParseTrackCreditsNoCreditsIsNotAnError(t *testing.T) {
 	for _, body := range []string{
 		`{}`,

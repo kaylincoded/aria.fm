@@ -1,6 +1,5 @@
-// Tiny JSON-over-HTTP transport for the Go server, the eventual replacement
-// for the Wails Call.ByName bridge in backend.ts. Each backend method maps to
-// a POST to /api/<Method>; the single positional/object payload is sent as the
+// Tiny JSON-over-HTTP transport for the Go server, used by backend.ts. Each
+// backend method maps to a POST to /api/<Method>; the payload is sent as the
 // JSON body and the response body is parsed back as T.
 //
 // BASE is the server origin. It defaults to "" so the bundle is same-origin
@@ -44,11 +43,9 @@ export async function rpc<T>(method: string, args?: unknown): Promise<T> {
       body: JSON.stringify(args ?? null),
     });
   } catch (e) {
-    // fetch rejects with a bare TypeError ("Failed to fetch") when nothing
-    // answers on the port. While the event socket is down that has one known
-    // cause — the backend process is gone (aria.fm-ry1t) — so name it rather
-    // than let the transport's wording reach a toast. A network failure with
-    // the socket up is something else and keeps its own message.
+    // A bare TypeError while the event socket is also down means the backend
+    // process is gone (aria.fm-ry1t), so say that instead of "Failed to
+    // fetch".
     if (linkStatus() === "closed") {
       throw new Error("The aria.fm background service isn't running right now.", {
         cause: e,
@@ -61,8 +58,6 @@ export async function rpc<T>(method: string, args?: unknown): Promise<T> {
     // The whole page is cut off, not just this call: flip the link state so
     // the app shows why instead of a signed-out screen that can't work.
     markUnauthorized();
-    // Say what actually happened instead of surfacing a bare status: no
-    // credential reached this page, or it belongs to a previous launch.
     throw new Error(
       credential
         ? "aria.fm's background service didn't accept this window's credential. Restart aria.fm."

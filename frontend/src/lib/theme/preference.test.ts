@@ -5,13 +5,8 @@ import { AA_TEXT } from "./validate";
 import { NATIVE_THEME, resolveTheme, themeChoices } from "./preference";
 import type { ThemeDocument } from "./schema";
 
-// aria.fm-dxxs. Resolving the stored preference.
-//
-// The failure these exist to prevent is a silent fallback: a user picks a
-// theme, gets aria.fm's, and has nothing to read. It happens for real — a
-// settings file written by a newer build, a custom theme deleted from under
-// the preference, omarchy selected on a machine that no longer has it. Every
-// fallback here carries a reason.
+// aria.fm-dxxs. Resolving the stored preference: every fallback must carry a
+// reason, never happen silently.
 
 const custom = (slug: string, name: string, bg = "#101014"): ThemeDocument => ({
   schema: 1,
@@ -56,8 +51,8 @@ describe("resolveTheme", () => {
 
 describe("every fallback says why", () => {
   it("when a built-in slug is unknown to this build", () => {
-    // A settings file written by a newer build. Go deliberately accepts the
-    // shape without knowing the slug, so this is the layer that notices.
+    // A settings file written by a newer build. Go accepts the shape without
+    // knowing the slug, so this is the layer that notices.
     const r = resolveTheme("builtin:some-future-theme");
     expect(r.application.kind).toBe("native");
     expect(r.fallbackReason).toMatch(/no built-in theme called "some-future-theme"/);
@@ -79,8 +74,7 @@ describe("every fallback says why", () => {
   });
 
   it("when the palette resolves but cannot be rendered", () => {
-    // Mid-grey cannot put muted text 7.37:1 from itself. Showing it anyway
-    // would be a palette with a hole in it and no explanation.
+    // Mid-gray cannot put muted text 7.37:1 from itself.
     const ctx = { custom: new Map([["grey", custom("grey", "Grey", "#7f7f7f")]]) };
     const r = resolveTheme("custom:grey", ctx);
     expect(r.application.kind).toBe("native");
@@ -96,7 +90,7 @@ describe("themeChoices", () => {
   });
 
   it("does not offer omarchy unless a desktop theme was detected", () => {
-    // Opting out is free because it is opting IN.
+    // Omarchy is opt-in, never the default.
     expect(themeChoices().some((r) => r.ref === "omarchy")).toBe(false);
     const omarchy = custom("kanso", "Kanso", "#090e13");
     const rows = themeChoices({ omarchy });
@@ -110,14 +104,8 @@ describe("themeChoices", () => {
   });
 
   it("gives every tile enough contrast to actually show a palette", () => {
-    // THE regression (aria.fm-gqjo). The old swatch was five cells of the
-    // surface ramp, which sits between 1.098 and 1.348 of the ground BY
-    // DESIGN — so every theme rendered as the same row of near-identical
-    // darks and Catppuccin, Nord and Dracula were indistinguishable.
-    //
-    // A tile has to carry the ground AND the text on it. Asserting that pair
-    // is legible is what stops the preview collapsing back into a legend of
-    // the one part of a palette engineered not to vary.
+    // aria.fm-gqjo: a tile must carry the ground AND legible text on it, not
+    // just the surface ramp, which barely varies between themes by design.
     for (const row of themeChoices({ custom: new Map([["mine", custom("mine", "Mine")]]) })) {
       const p = row.preview;
       for (const [k, v] of Object.entries(p)) {

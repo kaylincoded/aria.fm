@@ -1,15 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
-// The Electron shell tier, in its own config (aria.fm-6uaj).
-//
-// Separate from playwright.config.ts because that one starts two web servers
-// every run — vite preview and a real aria-server — and this tier needs
-// neither: the shell spawns its own fixture sidecar on the port it hardcodes.
-// Sharing a config would mean a browser-tier server racing the shell for
-// :34115 and a spec failing for a reason that has nothing to do with Electron.
-//
-// Serial, single worker: the shell's port is hardcoded, so two shells cannot
-// run at once. That is a property of the app, not a choice here.
+// The Electron shell tier (aria.fm-6uaj). Kept apart from playwright.config.ts,
+// whose web servers would race the shell's own sidecar for :34115. Single
+// worker because that port is hardcoded, so two shells cannot run at once.
 export default defineConfig({
   testDir: "./e2e-shell",
   fullyParallel: false,

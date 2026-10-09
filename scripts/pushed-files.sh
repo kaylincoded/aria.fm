@@ -1,17 +1,9 @@
 #!/usr/bin/env sh
 # pushed-files.sh — every path a push would ADD to the remote, one per line.
 #
-# Split out of .githooks/pre-push so it can be tested against real
-# repositories (scripts/pushed-files.test.sh). The hook decides whether the
-# container run is worth its minutes; this decides what the hook is looking
-# at, and this is the half that was wrong.
-#
-# THE BUG THIS EXISTS NOT TO REPEAT (aria.fm-72ck): the hook built
-# range="$local_sha" for a new branch and passed it to `git diff --name-only`.
-# With ONE argument git diffs the WORKING TREE against that commit, which on a
-# clean tree is empty — so every FIRST push of a branch reported "nothing to
-# check" and skipped the container entirely. The push that most needs checking
-# was the only one guaranteed not to get it, and it looked like a fast pass.
+# Used by .githooks/pre-push; tested against real repositories by
+# scripts/pushed-files.test.sh. Must never report an empty set for a first
+# push of a branch (aria.fm-72ck).
 #
 # Reads git's pre-push stdin format:
 #   <local ref> <local sha> <remote ref> <remote sha>
@@ -31,12 +23,9 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
   # deletions does not fall through to the empty-stdin branch below.
   zero "$local_sha" && continue
 
-  # Ask by EXCLUSION rather than by assembling a range by hand: "reachable
-  # from what I am pushing, but not from what the remote already has". One
-  # expression covers a new branch, an update to an existing one, and a remote
-  # tip we have not fetched — and unlike `git diff <sha>` it cannot quietly
-  # degrade into a working-tree comparison when it is handed something
-  # unexpected.
+  # Ask by EXCLUSION rather than building a range: one expression covers a new
+  # branch, an update, and an unfetched remote tip, and unlike one-argument
+  # `git diff <sha>` it cannot degrade into a working-tree comparison.
   excl="--remotes=origin"
   if ! zero "${remote_sha:-0}" && git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
     excl="$remote_sha"
@@ -58,9 +47,8 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
   fi
 done
 
-# Nothing on stdin at all (a manual run, say) means nobody told us what is
-# being pushed. Look at the last commit rather than reporting an empty push:
-# a wrong "nothing to check" is the failure this file is named after.
+# Nothing on stdin (a manual run): look at the last commit rather than
+# reporting an empty push.
 if [ "$saw_ref" -eq 0 ]; then
   git diff --name-only HEAD~1 HEAD 2>/dev/null
 fi

@@ -2,11 +2,9 @@
 # probe-surface.sh — build the server, start it on a scratch loopback port,
 # drive cmd/surface-probe against it, tear it down, and keep the transcript.
 #
-# The probe is the evidence; this is what makes producing it repeatable and
-# what stops it lying about which build it describes. It defaults to a
-# -tags production binary because that is the shipped thing: a dev build
-# serves frontend/dist from the working directory, while the release serves an
-# embedded copy, and "we built it" is not "it is being served" (aria.fm-ogie).
+# Defaults to a -tags production binary because that is what ships: a dev
+# build serves frontend/dist from disk, the release an embedded copy
+# (aria.fm-ogie).
 #
 # Usage: scripts/probe-surface.sh [--dev] [--port N] [--keep]
 
@@ -43,8 +41,7 @@ cleanup() {
   fi
   [ "$KEEP" -eq 1 ] || rm -rf "$WORK"
 }
-# Trap every exit path, including an interrupted run — an orphaned server
-# holding a port is how the next run produces confusing results.
+# Trap every exit path so no orphaned server holds a port.
 trap cleanup EXIT INT TERM
 
 # A free ephemeral port, so the probe never collides with a running aria.fm.
@@ -68,10 +65,8 @@ else
   go build -o "$BIN" ./cmd/aria-server || exit 2
 fi
 
-# One API credential for both sides (aria.fm-hl3n.6): the server refuses every
-# /api call and /ws upgrade without it, and the probe checks both that it is
-# required and that it works. Random per run; it lives only in this process's
-# environment and the two children's.
+# One API credential for both sides (aria.fm-hl3n.6); the probe checks that it
+# is required and that it works. Random per run, held only in the environment.
 export ARIA_API_CREDENTIAL="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 
 echo "starting on $ADDR..."
@@ -90,16 +85,9 @@ if [ "$ready" -ne 1 ]; then
   exit 2
 fi
 
-# NOT the place for scripts/verify-served-bundle.sh, and the reason is worth
-# writing down: this script re-stages internal/webui/dist from frontend/dist
-# immediately before building, so the binary it starts is fresh against disk BY
-# CONSTRUCTION. A served-bundle check here can never fail — tried it, then
-# deliberately rebuilt the frontend behind a stale embed, and the probe still
-# reported 28 passed.
-#
-# A check placed where it cannot fail is decoration that reads like rigour.
-# That one belongs against a server someone ELSE started: `task dev`, a
-# packaged install, the app already running on :34115 (aria.fm-aca8).
+# No scripts/verify-served-bundle.sh here: this binary is fresh against disk
+# by construction, so the check could never fail. It belongs against a server
+# someone ELSE started (aria.fm-aca8).
 
 mkdir -p artifacts
 SHA=$(git rev-parse --short HEAD 2>/dev/null || echo nogit)
@@ -123,8 +111,7 @@ echo
 echo "transcript: $TXT"
 echo "json:       $JSON"
 
-# Also record the server's own log next to the transcript — a probe row that
-# says 403 is more useful beside the line where the server said why.
+# Keep the server log beside the transcript to explain any failing row.
 cp "$WORK/server.log" "artifacts/probe-surface-${SHA}.server.log" 2>/dev/null
 
 exit "$probe_status"

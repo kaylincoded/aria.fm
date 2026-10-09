@@ -30,21 +30,13 @@ type watchdogVerdict struct {
 
 // classifyStdinEnd decides what the end of the stdin read means.
 //
-// EOF is proof of death: the write end of the pipe stays open exactly as long
-// as the shell holds it, so EOF arrives however the shell goes away — SIGKILL
-// included, where no signal ever reaches us. A read ERROR proves nothing. The
-// fd can break while the shell is perfectly healthy, and exiting on that trades
-// a rare orphaned sidecar for a self-inflicted brick of a running app. So an
-// error is only fatal once the parent pid confirms the death independently.
-//
-// startPPID/nowPPID are os.Getppid() sampled at startup and at the read's end.
-// On unix a dead parent reparents us (to pid 1, or to the nearest subreaper),
-// so the value changes. On windows it never does — our process entry records
-// the creating pid statically and keeps it after the parent dies — so the
-// confirmation always fails there and a read error is never fatal. That is the
-// safe direction to be wrong in, and it costs nothing real: windows delivers a
-// broken shell pipe as ERROR_BROKEN_PIPE, which Go's reader reports as EOF, so
-// actual shell deaths take the EOF path there too.
+// EOF is proof of death, SIGKILL included: the write end stays open exactly as
+// long as the shell holds it. A read ERROR proves nothing, since the fd can
+// break under a healthy shell, so it is fatal only once the parent pid has
+// changed too (startPPID/nowPPID are os.Getppid() at startup and at the read's
+// end). On unix a dead parent reparents us. On windows the ppid never changes,
+// so a read error is never fatal there; real shell deaths still arrive as EOF
+// (ERROR_BROKEN_PIPE).
 func classifyStdinEnd(err error, startPPID, nowPPID int) watchdogVerdict {
 	if err == nil || errors.Is(err, io.EOF) {
 		return watchdogVerdict{
@@ -66,9 +58,8 @@ func classifyStdinEnd(err error, startPPID, nowPPID int) watchdogVerdict {
 	}
 }
 
-// watchdog holds the shell-lifetime watchdog's dependencies. They are injected
-// rather than called directly so the exit decision is reachable from a test
-// without a real pipe, a real parent, or a real os.Exit.
+// watchdog holds the shell-lifetime watchdog's dependencies, injected so the
+// exit decision is testable without a real pipe, parent, or os.Exit.
 type watchdog struct {
 	stdin     io.Reader
 	getppid   func() int
@@ -99,10 +90,8 @@ func (w watchdog) run() {
 		return
 	}
 
-	// The pipe is dead but the shell is not, so the primary signal is gone for
-	// good — a broken fd does not heal, and re-reading it would spin. Degrade
-	// to polling the parent pid, which still catches the shell dying later on
-	// every platform that reparents us.
+	// A broken fd does not heal and re-reading it would spin, so fall back to
+	// polling the parent pid.
 	w.logf("aria-server: stdin watchdog degraded to polling the parent pid every %s", w.pollEvery)
 	nowPPID := w.pollParent(startPPID)
 	w.logf("aria-server: stdin watchdog: parent pid changed %d -> %d after %s — exiting (watchdog)",
@@ -123,14 +112,9 @@ func (w watchdog) pollParent(startPPID int) int {
 }
 
 // runBoundedShutdown runs cleanup on its own goroutine and reports whether it
-// finished within grace.
-//
-// Every step of the interrupt cleanup can block indefinitely — audioPlayer.Close
-// waits on oto, which parks forever on a sink-less audio device (aria.fm-pak) —
-// and iris's interrupt listener neither bounds its tasks nor exits the process
-// afterwards, so a stuck cleanup left the sidecar alive with :34115 held and
-// /health still answering 200. Callers exit regardless of the result; the
-// return value only decides how loud the log line is.
+// finished within grace. Cleanup can block forever (audioPlayer.Close parks on
+// a sink-less audio device, aria.fm-pak) and iris neither bounds it nor exits,
+// so callers exit regardless; the result only sets how loud the log line is.
 func runBoundedShutdown(cleanup func(), grace time.Duration) bool {
 	done := make(chan struct{})
 	go func() {

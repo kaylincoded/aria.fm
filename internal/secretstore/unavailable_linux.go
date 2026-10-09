@@ -13,20 +13,11 @@ import (
 
 // keyringUnavailable reports whether err means "there is no usable Secret
 // Service on this session", as opposed to "the keyring worked and said no".
-//
-// On Linux go-keyring talks to the freedesktop Secret Service over D-Bus
-// (gnome-keyring, kwallet, KeePassXC's integration, ...). That service is not
-// guaranteed to exist: a minimal WM session, a headless-ish login, a container,
-// and — the case that surfaced this — a Flatpak sandbox without
+// A minimal WM session, a container, or a Flatpak without
 // --talk-name=org.freedesktop.secrets all leave the name unowned.
 //
-// Before this check, every such failure propagated out of store.load(), failed
-// auth.New, and killed sidecar startup, so the app could not open at all. That
-// presented as a broken build rather than a missing keyring, because the only
-// visible symptom was the sidecar never binding its port.
-//
 // Classified by D-Bus error name rather than message text, since the messages
-// are localised and vary between bus implementations.
+// are localized and vary between bus implementations.
 func keyringUnavailable(err error) bool {
 	if err == nil {
 		return false
@@ -44,9 +35,8 @@ func keyringUnavailable(err error) bool {
 			"org.freedesktop.DBus.Error.Spawn.ServiceNotFound",
 			"org.freedesktop.DBus.Error.Spawn.ExecFailed",
 			"org.freedesktop.DBus.Error.Spawn.ChildExited",
-			// The bus refused us the name outright. Distinct from a locked
-			// keyring, which answers on the wire and is NOT treated as
-			// unavailable — see below.
+			// The bus refused us the name outright. A locked keyring
+			// answers on the wire and is NOT treated as unavailable.
 			"org.freedesktop.DBus.Error.AccessDenied",
 			"org.freedesktop.DBus.Error.NotSupported":
 			return true
@@ -54,40 +44,24 @@ func keyringUnavailable(err error) bool {
 		return false
 	}
 
-	// No DBUS_SESSION_BUS_ADDRESS, so godbus falls back to autolaunching a bus
-	// by exec'ing dbus-launch — which a minimal image simply does not have:
-	//
-	//   exec: "dbus-launch": executable file not found in $PATH
-	//
-	// godbus returns that raw *exec.Error unwrapped, so it carries neither a
-	// D-Bus name nor a godbus message. Caught by type: the only subprocess the
-	// keyring path ever spawns is the bus autolaunch, so an exec failure here
-	// can only mean "no session bus is obtainable".
-	//
-	// This is not a corner case — it is the default state of any bare
-	// container, and it is how aria.fm's own CI runs.
+	// No DBUS_SESSION_BUS_ADDRESS and no dbus-launch to autolaunch one (any
+	// bare container, including CI). godbus returns a raw *exec.Error, and the
+	// bus autolaunch is the only subprocess this path spawns.
 	var execErr *exec.Error
 	if errors.As(err, &execErr) {
 		return true
 	}
 
-	// The bus address is set but nothing is listening there — a stale
-	// DBUS_SESSION_BUS_ADDRESS, or a sandbox that did not bind the socket.
-	// godbus surfaces the raw dial failure, so this arrives as *net.OpError
-	// ("dial unix /run/user/1000/bus: connect: no such file or directory")
-	// with no D-Bus name and no godbus message to match.
-	//
-	// Matched by type rather than on "no such file or directory", which as a
-	// substring would also swallow unrelated I/O failures and silently present
-	// a signed-in user as signed out.
+	// A stale bus address or unbound socket arrives as a raw *net.OpError.
+	// Matched by type, not on "no such file or directory", which would also
+	// swallow unrelated I/O failures.
 	var opErr *net.OpError
 	if errors.As(err, &opErr) {
 		return true
 	}
 
-	// No bus address could be determined at all. godbus returns a plain
-	// errors.New here, so the message is the only signal available. These are
-	// the literal strings godbus v5 constructs (conn.go, conn_other.go).
+	// No bus address at all: godbus returns a plain errors.New, so match the
+	// literal strings godbus v5 constructs (conn.go, conn_other.go).
 	msg := err.Error()
 	for _, s := range []string{
 		"dbus: couldn't determine address of session bus",

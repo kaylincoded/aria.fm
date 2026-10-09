@@ -1,19 +1,13 @@
 import { LogIn } from "lucide-react";
 import { Monogram } from "./Monogram";
 
-// The signed-out stage (aria.fm-h9f9): the first screen anyone sees, drawn as
-// one composed surface instead of the signed-in chrome with the furniture
-// switched off. The screen it replaces rendered EmptyState — the same
-// component that says "no search results" — inside a live shell whose sidebar
-// could not be used, which reads as a broken app rather than an invitation.
-// Before sign-in there is no chrome, because there is no app yet.
+// The signed-out stage (aria.fm-h9f9): one composed surface with no app
+// chrome, since a disabled shell reads as a broken app.
 //
-// The brand band is the fixed point: the same 40px band, 16px inset and 20px
-// wordmark the Sidebar uses, so when sign-in lands the sidebar unfolds beneath
-// a mark that has not moved.
+// The brand band matches the Sidebar's geometry exactly, so when sign-in
+// lands the sidebar unfolds beneath a mark that has not moved.
 //
-// Pure: renders from props and reports intent through onSignIn. No backend
-// call lives here.
+// Pure: renders from props and reports intent through onSignIn.
 
 export interface SignInStageProps {
   version: string;
@@ -21,22 +15,9 @@ export interface SignInStageProps {
   onSignIn: () => void;
 }
 
-// Copy sits in one table so a future state can't drift from this one by a
-// word.
-//
-// The sub does exactly one job: set the Premium expectation before someone
-// spends a captcha and an emailed code discovering the block. It deliberately
-// says nothing about Connect or devices — that's how aria works, not what the
-// person at this screen has to decide, and describing it raises the questions
-// it looks like it's answering.
-//
-// The fine print names both consents, in order, and says what the second one
-// is called. That is not the same as explaining the plumbing: the second
-// screen is branded "Spotify for Desktop", a name the person has no reason to
-// expect, so being told only that it "allows playback" leaves them approving
-// something that looks unrelated — every reason to abort a sign-in that is
-// working correctly. Naming it is what stops that, and saying the flow ends
-// back in aria.fm is what stops them going looking for the Spotify app.
+// The sub sets the Premium expectation before someone spends a captcha and an
+// emailed code discovering the block. It deliberately says nothing about
+// Connect or devices.
 const COPY = {
   headline: "Bring your Spotify here.",
   sub: "You'll need a Spotify Premium account.",
@@ -59,17 +40,12 @@ export function SignInStage({ version, busy, onSignIn }: SignInStageProps) {
       </div>
 
       <main className="relative flex min-h-0 flex-1 items-center px-[clamp(32px,10%,132px)]">
-        {/* The mark is ground, not a second object: at half this size it
-            competed with the headline for the same horizontal band. Both
-            offsets are shares of its OWN box, because transform percentages
-            resolve against the element rather than the container —
+        {/* The mark is ground, not a second object. Transform percentages
+            resolve against its OWN box:
             X: dotShift moves ink but not the SVG box (95 * 0.264630 = 25.14
-               of a 256 viewBox = 9.82% of the rendered width), so without it
-               the mark sits left of what its right edge implies.
-            Y: sized from width but pinned by `top` (a share of height), it
-               stopped bleeding as the window narrowed and became a floating
-               object again. Anchored to the bottom, the crop holds at every
-               aspect ratio. */}
+               of a 256 viewBox = 9.82% of the rendered width).
+            Y: anchored to the bottom so the crop holds at every aspect
+               ratio. */}
         <Monogram
           dotShift={95}
           className="signin-mark pointer-events-none absolute bottom-0 right-[1%] h-auto w-[min(56%,690px)] translate-x-[9.82%] translate-y-[31%]"

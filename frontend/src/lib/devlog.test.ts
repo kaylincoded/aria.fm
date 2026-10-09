@@ -8,18 +8,14 @@ vi.mock("./rpc", () => ({
   },
 }));
 
-// aria.fm-m9p: console.info was piped to the backend in every build. warn,
-// error and the unhandled-* listeners stay on everywhere — those are what a
-// user's log needs when something went wrong — but info is chatter with no
-// value after the fact.
+// aria.fm-m9p: warn, error and the unhandled-* listeners pipe to the backend
+// in every build; info only in dev.
 describe("installDevLog", () => {
   const original = { warn: console.warn, error: console.error, info: console.info };
 
-  // installDevLog registers two window listeners. It needs nothing else from a
-  // DOM, so a two-line stub keeps this file on the node environment rather
-  // than pulling in jsdom — which, per vitest.config.ts, drags in undici and
-  // crashes on the Node in CI's container. The stub is the smaller and more
-  // honest of the two: this test is about console piping, not about a DOM.
+  // installDevLog only registers two window listeners, so a stub keeps this
+  // file off jsdom, which crashes on the Node in CI's container (see
+  // vitest.config.ts).
   const listeners: Array<[string, unknown]> = [];
   beforeEach(() => {
     calls.length = 0;
@@ -42,9 +38,8 @@ describe("installDevLog", () => {
     installDevLog();
   }
 
-  // Both builds explicitly. The first version of this test ran only under
-  // vitest's default DEV=true and still called itself "regardless of build" —
-  // gating warn on DEV survived it untouched.
+  // Both builds explicitly: vitest defaults to DEV=true, which would hide a
+  // DEV gate on warn.
   it.each([true, false])("pipes warn and error with DEV=%s", async (dev) => {
     vi.stubEnv("DEV", dev);
     await install();
@@ -87,8 +82,7 @@ describe("installDevLog", () => {
     vi.unstubAllEnvs();
   });
 
-  // The unhandled-* listeners are the whole reason this bridge exists in a
-  // packaged build: they catch what the user cannot see at all.
+  // The unhandled-* listeners catch what a packaged build's user cannot see.
   it("registers the unhandled error listeners in every build", async () => {
     vi.stubEnv("DEV", false);
     await install();

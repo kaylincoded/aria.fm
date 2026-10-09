@@ -48,10 +48,8 @@ test('a source checkout with its own electron reads from the tree', () => {
   );
 });
 
-// The regression. Arch's /usr/bin/electron44 exports
-// ELECTRON_FORCE_IS_PACKAGED=true, so a checkout without a local electron dist
-// gets isPackaged=true while still being a source tree. Before aria.fm-67cq
-// this resolved to resourcesPath and `task dev` died on a missing sidecar.
+// Arch's /usr/bin/electron44 exports ELECTRON_FORCE_IS_PACKAGED=true, so a
+// checkout without a local electron dist gets isPackaged=true (aria.fm-67cq).
 test('a source checkout on distro electron still reads from the tree', () => {
   assert.strictEqual(
     resolveServerBin({
@@ -65,9 +63,8 @@ test('a source checkout on distro electron still reads from the tree', () => {
 });
 
 // ELECTRON_FORCE_IS_PACKAGED is a presence check inside Electron: "" and
-// "false" both still read as packaged. Anything that tried to fix this by
-// setting the variable rather than unsetting it would look right and change
-// nothing, so the resolution must not depend on the variable's value at all.
+// "false" both still read as packaged, so the resolution must not depend on
+// the variable's value at all.
 test('the decision ignores the forcing variable itself', () => {
   for (const forced of ['true', 'false', '']) {
     assert.strictEqual(

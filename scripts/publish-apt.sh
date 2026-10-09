@@ -2,21 +2,14 @@
 # publish-apt.sh — build the static apt repository served at https://aria.fm/apt
 # from a PUBLISHED release's .deb artifacts.
 #
-# Like bump-aur.sh and publish-copr.sh, this runs LOCALLY after the tag
-# pipeline, never in CI, for the same reason: the signing key stays off the
-# runners. What it emits is a few kilobytes of metadata to commit into
-# cmdly/aria.fm-site; the .deb bytes themselves are never copied anywhere.
+# Runs LOCALLY after the tag pipeline, never in CI, so the signing key stays
+# off the runners. It emits metadata to commit into cmdly/aria.fm-site.
 #
-# WHY NO POOL. A real apt repo keeps the packages under pool/ beside the
-# metadata. Hosting ~200 MB of Electron per release on Pages — whose job
-# artifacts are pinned to expire_in: never so the legal pages cannot go dark —
-# would grow without bound. Instead the site redirects
+# NO POOL: Pages artifacts never expire, so hosting the debs there would grow
+# without bound. The site instead redirects
 #   /apt/pool/main/a/aria-fm/*  ->  the release downloads, 302
-# and GitLab serves the bytes it already stores. apt follows redirects, so it
-# never knows the difference. The redirect is a splat and needs no per-release
-# edit, because /-/releases/permalink/latest/downloads/ resolves the VERSIONED
-# filename too (checked: aria-fm_0.8.0_amd64.deb answers 200 through it), and
-# the Packages file this script writes always names the current version.
+# and apt follows. The splat needs no per-release edit because
+# /-/releases/permalink/latest/downloads/ also resolves VERSIONED filenames.
 #
 # Usage:
 #   scripts/publish-apt.sh <version> [--out DIR] [--gpg-key KEYID]
@@ -57,7 +50,6 @@ for arch in "${ARCHES[@]}"; do
   curl -fsSL -o "${tmp}/${f}"          "${DOWNLOADS}/${f}"        || { echo "no published ${f}" >&2; exit 1; }
   curl -fsSL -o "${tmp}/${f}.minisig"  "${DOWNLOADS}/${f}.minisig" || { echo "no signature for ${f} — sign the release first" >&2; exit 1; }
   # Verified against the project's own trust anchor before anything is written.
-  # A repo built from an artifact nobody vouched for is worse than no repo.
   minisign -Vm "${tmp}/${f}" -x "${tmp}/${f}.minisig" -p "$PUBKEY" >/dev/null \
     || { echo "SIGNATURE FAILED for ${f}" >&2; exit 1; }
   echo "    ${f}  verified"
@@ -94,8 +86,7 @@ print(f"SHA1: {hashlib.sha1(data).hexdigest()}")
 print(f"SHA256: {hashlib.sha256(data).hexdigest()}")
 print()
 PY
-  # -n so the gzip carries no mtime: byte-identical output for identical input,
-  # which keeps a regenerated tree from showing a spurious diff.
+  # -n: no mtime, so a regenerated tree shows no spurious diff.
   gzip -9 -n -c "${OUT}/dists/stable/main/binary-${arch}/Packages" \
     > "${OUT}/dists/stable/main/binary-${arch}/Packages.gz"
   echo "    binary-${arch}/Packages"
@@ -134,11 +125,8 @@ if [ -n "$GPGKEY" ]; then
   gpg --batch --yes --default-key "$GPGKEY" -abs \
       -o "${OUT}/dists/stable/Release.gpg" "${OUT}/dists/stable/Release"
   gpg --batch --yes --export --armor "$GPGKEY" > "${OUT}/key.asc"
-  # A deb822 .sources with the key inline, which is what the site tells people
-  # to fetch. It collapses setup from three commands to two — no
-  # /etc/apt/keyrings step, no gpg --dearmor — and was checked to work on
-  # bookworm, trixie, Ubuntu 22.04 and 24.04. The classic two-file recipe is
-  # still in the README for anything older than apt 2.4.
+  # A deb822 .sources with the key inline, which the site tells people to
+  # fetch. Needs apt 2.4+; the README keeps the two-file recipe for older apt.
   python3 - "${OUT}/key.asc" > "${OUT}/aria-fm.sources" <<'INNER'
 import sys
 key = open(sys.argv[1], encoding="utf-8").read().rstrip("\n").split("\n")

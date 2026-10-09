@@ -5,20 +5,14 @@
 # session, runs scripts/outage-observe.mjs against it, then stops the server
 # and leaves the server log next to the observation.
 #
-# WHY THIS EXISTS. The observation harness needs a running app, and the running
-# app and the harness must be inside ONE live-lock hold: taking the lock twice
-# from nested processes deadlocks on the same flock, and taking it only for the
-# harness would leave the app itself unserialized, which is the thing the lock
-# is for (see scripts/live-lock.sh). So the lock wraps this script, and this
-# script owns the app's whole lifetime.
+# The app and the harness must share ONE live-lock hold (nested flocks
+# deadlock), so the lock wraps this script and it owns the app's lifetime.
 #
 # USAGE (always under the lock):
 #   scripts/live-lock.sh -- scripts/outage-run.sh <out.json> <all|ap> <secs> [--play] [--tail=N]
 #
-# The server log path is <out.json>.server.log. A run that produced no
-# 'context deadline exceeded' during the cut window is a cut that quietly did
-# nothing, and the log is how that is told apart from a real null result
-# (aria.fm-tebo).
+# The server log goes to <out.json>.server.log. No 'context deadline exceeded'
+# during the cut window means the cut quietly did nothing (aria.fm-tebo).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,10 +21,8 @@ shift
 LOG="${OUT}.server.log"
 BIN="$ROOT/build/bin/aria-server"
 
-# The lock must already be held — by our parent, via live-lock.sh. If flock can
-# take it right now then nobody holds it, which means this run is not
-# serialized against the other live verifications and its result would not be
-# trustworthy. Refuse rather than produce a reading that looks fine.
+# The lock must already be held by our parent. If flock can take it now,
+# nobody holds it and this run would be unserialized.
 LOCK="${ARIA_LIVE_LOCK:-/tmp/aria-fm-live-verify.lock}"
 if flock -n "$LOCK" true 2>/dev/null; then
   echo "outage-run: the live lock is NOT held — run me under scripts/live-lock.sh --" >&2

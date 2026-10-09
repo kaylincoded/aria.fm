@@ -1,24 +1,15 @@
 #!/usr/bin/env sh
 # pre-push — do not push something the container would reject.
 #
-# Two pushes in a row went red on main because a gate passed on a developer
-# machine and failed in CI: coverage floors seeded on go1.27.1 against CI's
-# go1.26.8, and jsdom crashing on the Node golang:1.26-trixie ships. Both were
-# invisible until the pipeline ran. scripts/ci-local.sh runs the real job in
-# the real image, so this hook is just "run it before you find out the slow
-# way".
-#
-# It is deliberately NOT advisory. The audit's standing finding is that a habit
-# protects only the sessions that remember it; a gate protects the rest. The
-# escape is explicit and greppable rather than silent:
+# scripts/ci-local.sh runs the real CI job in the real image, catching gates
+# that pass locally but fail on CI's toolchain. It blocks rather than advises;
+# the escapes are explicit:
 #
 #   SKIP_CI_LOCAL=1 git push        # skip the container run, on purpose
 #   git push --no-verify            # skip every hook
 #
-# beads owns core.hooksPath, and bd does not chain to .git/hooks,
-# .beads/hooks/pre-push.d or .githooks — tested, none of them fire. So this
-# directory is the hooks path (see scripts/install-hooks.sh) and this script
-# invokes the beads shim itself rather than relying on undocumented chaining.
+# bd does not chain to any other hooks directory, so this directory is the
+# hooks path (scripts/install-hooks.sh) and this script runs the beads shim.
 
 set -u
 REPO=$(git rev-parse --show-toplevel)
@@ -28,7 +19,7 @@ cd "$REPO" || exit 1
 if command -v bd >/dev/null 2>&1; then
   BD_GIT_HOOK=1 bd hooks run pre-push "$@" </dev/null
   bd_exit=$?
-  # 3 means the database is not initialised; the shim treats that as fine.
+  # 3 means the database is not initialized; the shim treats that as fine.
   if [ "$bd_exit" -ne 0 ] && [ "$bd_exit" -ne 3 ]; then
     exit "$bd_exit"
   fi
@@ -46,16 +37,9 @@ if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
   exit 0
 fi
 
-# A linked worktree's .git is a FILE pointing into the MAIN checkout's
-# .git/worktrees/..., and that path is not mounted into the container. git
-# inside the image then cannot resolve the repository at all — "fatal: not a
-# git repository" — and every step that touches history fails with it.
-#
-# That is a property of the CHECKOUT, not of the change being pushed, so it is
-# a skip with a reason rather than a refusal: making it a refusal would block
-# every push from every worktree and teach everyone to export SKIP_CI_LOCAL=1
-# permanently, which is the same hole with the lid left off. It is still a
-# hole, and it is tracked as aria.fm-6uv3.
+# A linked worktree's git dir lives in the main checkout, which isn't mounted
+# into the container, so git can't resolve there. That's a property of the
+# checkout, not the change, so skip rather than refuse (gap: aria.fm-6uv3).
 if [ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ]; then
   main_checkout=$(dirname "$(git rev-parse --git-common-dir)")
   echo "pre-push: linked worktree — skipping the container run (aria.fm-6uv3)." >&2
@@ -65,21 +49,11 @@ if [ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ]; then
   exit 0
 fi
 
-# What is actually being pushed? scripts/pushed-files.sh reads git's pre-push
-# stdin format and prints every path the push would ADD to the remote.
-#
-# It lives in its own file because this is the half that was silently wrong.
-# The version inlined here built range="$local_sha" for a new branch and gave
-# it to `git diff --name-only`, which with one argument compares the WORKING
-# TREE to that commit — empty on a clean tree. So every FIRST push of a branch
-# printed "nothing to check" below and skipped the container: the push that
-# most needs the gate was the only one guaranteed not to get it, and it looked
-# like a fast pass (aria.fm-72ck). It is table-tested now, against real
-# repositories, in scripts/pushed-files.test.sh.
+# Every path the push would add to the remote, from git's pre-push stdin.
+# Kept separate so scripts/pushed-files.test.sh can table-test it (aria.fm-72ck).
 changed=$(scripts/pushed-files.sh)
 
-# Documentation cannot break the build, and this run costs minutes. Anything
-# else — code, CI config, scripts, lockfiles — gets checked.
+# Documentation cannot break the build, and this run costs minutes.
 code=$(printf '%s\n' "$changed" | grep -v '^$' | grep -vE '^(docs/|README|CHANGELOG|\.beads/issues\.jsonl$|.*\.md$)' | head -20)
 
 if [ -z "$code" ]; then

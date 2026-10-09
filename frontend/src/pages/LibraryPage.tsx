@@ -54,16 +54,11 @@ const LIBRARY_TABS: { tab: LibraryTab; label: string }[] = [
 
 interface Props {
   scrollRoot: React.RefObject<HTMLElement | null>;
-  // True when nav.current.kind === "library". LibraryPage stays
-  // mounted across navigation (display:none) to preserve scroll
-  // position + pagination, so we use this transition to know when
-  // to refetch the top of the list and pick up tracks the user has
-  // saved since they last visited.
+  // LibraryPage stays mounted (display:none) to keep scroll and pagination;
+  // becoming visible refetches the top to pick up newly saved tracks.
   visible: boolean;
-  // Current session lifecycle state. The initial library fetch can race
-  // session bring-up at cold start (the web API token isn't ready yet) and
-  // fail; when the session reaches "connected" we retry a failed initial
-  // load so the list recovers without a restart.
+  // The initial fetch can race session bring-up at cold start and fail;
+  // reaching "connected" retries a failed initial load.
   sessionState: string;
   currentTrackUri?: string;
   isCurrentTrackPlaying?: boolean;
@@ -105,10 +100,8 @@ export function LibraryPage({
     backend.GetSavedTracks,
     {
       pageSize: PAGE_SIZE,
-      // Every track /v1/me/tracks returns is by definition Liked, so seed the
-      // librarySet cache up-front. Without this, the right-click menu on a
-      // Liked Songs row would label the toggle "Save to Liked Songs" until the
-      // per-id contains roundtrip resolves.
+      // Every track here is Liked, so seed librarySet now; otherwise the row
+      // menu says "Save to Liked Songs" until the contains roundtrip resolves.
       onPage: (page) =>
         preloadAsSaved(
           "track",
@@ -163,12 +156,9 @@ export function LibraryPage({
     setScrollEl(scrollRoot.current);
   }, [scrollRoot]);
 
-  // Warm the other tabs' caches only after the first Songs page settles.
-  // Firing them in the same commit as the visible fetch put ~9-10 requests
-  // (albums + playlists each fan out at concurrency 4) into the same rate
-  // window — and, on cold boots, the same token-refresh chain — as the one
-  // request the user is watching. The ensure* caches dedupe, and each grid
-  // re-ensures on tab mount, so tabs stay lazy-safe if clicked first.
+  // Warm the other tabs' caches only after the first Songs page settles, so
+  // their fan-out doesn't share a rate window with the visible request. Each
+  // grid re-ensures on tab mount, so a tab clicked first still loads.
   useEffect(() => {
     loadMore().finally(() => {
       ensureSavedAlbums();
@@ -177,10 +167,8 @@ export function LibraryPage({
     });
   }, [loadMore]);
 
-  // When the Library tab becomes visible after being hidden (page
-  // stays mounted via display:none for scroll-position preservation),
-  // refetch the top page so freshly-saved tracks show up. Initial
-  // mount is covered by loadMore(); guard skips the duplicate fetch.
+  // On becoming visible, refetch the top page. Initial mount is covered by
+  // loadMore(); the guard skips the duplicate fetch.
   useEffect(() => {
     if (!visible) return;
     const s = pager.getState();
@@ -211,10 +199,8 @@ export function LibraryPage({
     }
   }, [sessionState, pager]);
 
-  // Drop rows from the visible list the moment librarySet emits that
-  // they've been unsaved (right-click → Remove from Liked Songs).
-  // Without this, the row stays in the list until the user navigates
-  // away and back to force a re-fetch.
+  // Drop rows the moment librarySet reports them unsaved, and keep the total
+  // in step.
   useEffect(
     () =>
       subscribeLibrary(() =>
@@ -223,8 +209,6 @@ export function LibraryPage({
     [pager],
   );
 
-  // Infinite scroll is now driven by Virtuoso's endReached (see render);
-  // the old sentinel IntersectionObserver is gone with virtualization.
 
   // "/" focuses the filter while Library is the visible view (kbd chip in
   // the idle input is the discovery hint). Skips editable targets so the
@@ -265,12 +249,9 @@ export function LibraryPage({
 
   const filtering = filterQ.length > 0;
 
-  // Songs match pool: the whole-library cache once it lands, unioned with
-  // the paged list (which holds anything saved since — refreshTop prepends
-  // there first). Rows the user just unsaved are dropped via the same
-  // librarySet check the visible list uses. No loading state: matches from
-  // the streamed pages show immediately and the pool silently widens when
-  // the full fetch lands (libTick re-renders us).
+  // Songs match pool: the whole-library cache unioned with the paged list,
+  // which holds anything saved since. No loading state: streamed matches show
+  // at once and the pool widens when the full fetch lands (libTick).
   const songMatches = useMemo(() => {
     if (!filtering) return [];
     const all = peekAllSavedTracks();
@@ -313,20 +294,10 @@ export function LibraryPage({
   const showEmpty = !filtering && items.length === 0 && loaded && !loading && !failed;
 
   /**
-   * Change tab, and go back to the top.
-   *
-   * All four tabs share <main> as their scroller, so switching only swapped
-   * the content under a scrollTop nobody reset: scrolling deep into
-   * Playlists and tapping Albums dropped you at the same pixel offset in a
-   * list you had never scrolled. The offset was meaningless in the list it
-   * landed in and, past its end, showed nothing at all.
-   *
-   * Done on the click rather than in an effect on `tab`, so it fires for a
-   * deliberate tab change and stays out of the way of the nav's scroll
-   * restore, which puts you back where you were when you return to Library.
-   *
-   * Originally 4dccb40, on the redesigned header; reapplied here on the
-   * header the revert restored (aria.fm-reop).
+   * Change tab and scroll to the top: all four tabs share <main> as their
+   * scroller, so the old offset is meaningless in the new list. Done on the
+   * click, not in an effect on `tab`, to stay out of the nav's scroll
+   * restore (aria.fm-reop).
    */
   const selectTab = (next: LibraryTab) => {
     setTab(next);
@@ -338,11 +309,8 @@ export function LibraryPage({
     setShuffling(true);
     try {
       if (filtering) {
-        // Shuffle matches: Fisher–Yates over the filtered set, then play the
-        // list as its own context. Capped at 100 URIs — /v1/me/player/play
-        // takes the list in the request body, documents no max, and large
-        // lists fail unpredictably. 100 is a defensive floor until the real
-        // limit is measured (aria.fm-vg8).
+        // Capped at 100 URIs: /v1/me/player/play documents no max and large
+        // lists fail unpredictably. Defensive until measured (aria.fm-vg8).
         const uris = songMatches.map((it) => it.track.uri);
         for (let i = uris.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
@@ -403,18 +371,12 @@ export function LibraryPage({
             )}
         </header>
 
-        {/* Below sm the tabs and the filter stop sharing a row: four
-            uppercase tabs plus a 208px input don't fit, and ml-auto pushed
-            the tabs off the edge rather than wrapping (aria.fm-b0a4). The
-            tab row scrolls horizontally on its own; the filter goes full
+        {/* Below sm the tabs and the filter stop sharing a row: four tabs
+            plus a 208px input don't fit (aria.fm-b0a4). The filter goes full
             width underneath. */}
         <nav className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-1">
-          {/* Four short labels fit on one line at every width the app
-              supports — they only stopped fitting because each carried
-              desktop-sized padding and letter-spacing into a phone-width
-              window (aria.fm-b0a4). Tightening those is enough; wrapping or
-              scrolling would both be answers to a problem that shouldn't
-              exist. */}
+          {/* Four short labels fit on one line at every supported width once
+              the padding and letter-spacing tighten below sm (aria.fm-b0a4). */}
           <div className="flex items-center gap-1">
           {LIBRARY_TABS.map(({ tab: t, label }) => (
             <button
@@ -673,12 +635,9 @@ function filterCaption(
   }
 }
 
-// Per-tab subtitle. Always returns a non-empty string so the header
-// keeps a constant height across tabs. Counts use the API's `total`
-// (known from the first page), shown only once that page has arrived —
-// so the number is correct + stable from the start instead of climbing
-// as the remaining pages stream in. Until the first page lands, a plain
-// label holds the line.
+// Per-tab subtitle, never empty so the header height stays constant. Counts
+// use the API's `total` once the first page is in, so the number doesn't
+// climb as pages stream; until then a plain label holds the line.
 function tabCaption(
   tab: LibraryTab,
   trackTotal: number,

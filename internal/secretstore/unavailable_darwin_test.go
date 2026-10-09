@@ -24,19 +24,16 @@ func exitErr(t *testing.T, code int) error {
 	return err
 }
 
-// The case the P0 gate hit: a locked login keychain in an ssh session. It must
-// classify as "no keyring here" so startup comes up signed out rather than
-// exiting before it binds a port (aria.fm-0fp9).
+// A locked login keychain in an ssh session must classify as "no keyring
+// here" so startup comes up signed out (aria.fm-0fp9).
 func TestLockedKeychainIsUnavailableNotFatal(t *testing.T) {
 	if !keyringUnavailable(exitErr(t, errSecInteractionNotAllowed)) {
 		t.Fatal("exit 36 (errSecInteractionNotAllowed) must count as an unavailable keyring")
 	}
 }
 
-// Narrow on purpose. Everything else stays fatal, because "the keychain is
-// broken" and "there is no keychain in this session" want different
-// behaviour, and silently starting signed out on a real failure strands
-// someone signing in repeatedly with no explanation.
+// Narrow on purpose: a broken keychain must stay fatal, not silently start
+// signed out.
 func TestOtherSecurityFailuresStayFatal(t *testing.T) {
 	for _, code := range []int{1, 2, 44, 45, 51, 128} {
 		if keyringUnavailable(exitErr(t, code)) {

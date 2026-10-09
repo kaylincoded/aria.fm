@@ -25,9 +25,8 @@ import (
 //	}
 //
 // Every field is optional. The path carries "experimental", so this is
-// decoded defensively and a response missing everything yields empty
-// credits rather than an error — "no credits for this track" is a normal
-// answer and the UI says so.
+// decoded defensively: a response missing everything is "no credits", not
+// an error.
 type wireCredits struct {
 	TrackURI    string `json:"trackUri"`
 	TrackTitle  string `json:"trackTitle"`
@@ -61,9 +60,7 @@ func ParseTrackCredits(raw []byte) (*types.TrackCredits, error) {
 	for _, rc := range w.RoleCredits {
 		role := types.CreditRole{Title: rc.RoleTitle}
 		for _, a := range rc.Artists {
-			// A credit with no name is not a credit. Spotify has never
-			// sent one, but the alternative is a blank row in a list of
-			// names, which reads as a rendering bug.
+			// A nameless credit would render as a blank row.
 			if a.Name == "" {
 				continue
 			}

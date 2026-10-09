@@ -4,49 +4,26 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// aria.fm-6uaj (w1-frontend-proof-08) — the Electron shell, actually launched.
+// aria.fm-6uaj (w1-frontend-proof-08): the Electron shell, actually launched,
+// covering the sidecar spawn, loadURL, preload bridge and shutdown.
 //
-// Every other tier stops at the bundle. This one covers what only exists in
-// the shell: the sidecar spawn, the loadURL that follows, the preload bridge,
-// and shutdown. None of it had ever been executed by a test.
+// The UNPACKAGED shell, because decideLoad is permissive there and a fixture
+// sidecar can satisfy it. Consequence: this tier cannot assert the health
+// gate, since the unpackaged shell waits out HEALTH_TIMEOUT_MS and loads
+// anyway. The packaged refusal is covered by electron/shell-guard.test.js.
 //
-// The UNPACKAGED shell, deliberately. decideLoad is permissive for an
-// unpackaged build and demands an owned live sidecar when packaged
-// (electron/shell-guard.js), so the unpackaged path is the one a fixture
-// sidecar can satisfy — no Spotify account, no keyring, no Go binary.
-//
-// WHAT THIS TIER CANNOT ASSERT, found by breaking it rather than assumed: the
-// health gate. An earlier version of this file claimed the window "only
-// appears after /health answered". Removing /health from the fixture entirely
-// left all three specs GREEN — 15s slower, and otherwise identical, because
-// the unpackaged shell waits out HEALTH_TIMEOUT_MS and then loads anyway (dev
-// builds must tolerate a hand-started server). The gate is real for PACKAGED
-// builds, where decideLoad refuses, and that refusal is covered by
-// electron/shell-guard.test.js. It is not covered here, and a spec saying
-// otherwise would have been the most convincing kind of false green.
-//
-// Playwright's Electron support is documented experimental, and the version
-// pairing here (electron ^42) is far above its stated floor but not on its
-// verified list. If this tier starts failing for reasons that have nothing to
-// do with the shell, that is the first thing to suspect.
+// Playwright's Electron support is experimental and electron ^42 is not on its
+// verified list; suspect that first if this tier fails for non-shell reasons.
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../..");
 const SHELL = path.join(REPO, "electron");
 const FIXTURE = path.join(HERE, "fixture-sidecar.mjs");
 
-// Electron is a dependency of electron/, not of frontend/, and Playwright
-// resolves it relative to the config — which lives here. Without an explicit
-// path it reports "Electron executablePath not found" and suggests installing
-// a second copy under frontend/, which would be a second version to keep in
-// step with the one that actually ships.
-//
-// path.txt is electron-the-npm-package's own record of where it put the
-// binary, and reading it beats hardcoding a layout — when it exists. It does
-// not always: on macOS here the installer produced dist/Electron.app and no
-// path.txt at all (this npm blocks postinstall scripts, so install.js is run
-// by hand and the two do not write the same files). Fall back to the
-// per-platform layout rather than failing on a bookkeeping file.
+// Electron is a dependency of electron/, not frontend/, so point Playwright at
+// that copy rather than install a second one. path.txt is the npm package's
+// record of the binary, but a hand-run install.js (postinstall blocked) may
+// not write it, so fall back to the per-platform layout.
 function electronExecutable(): string {
   const pkg = path.join(SHELL, "node_modules", "electron");
   const recorded = path.join(pkg, "path.txt");
@@ -83,10 +60,8 @@ function portInUse(port: number): Promise<boolean> {
   });
 }
 
-// electron/main.js hardcodes 34115 with no env override, so a developer
-// running aria.fm would have this suite silently attach to the REAL app: a
-// green run describing a process the test never started, which is precisely
-// the failure this whole workstream exists to remove. Refuse instead.
+// electron/main.js hardcodes 34115 with no env override, so a running aria.fm
+// would have this suite silently attach to the real app. Refuse instead.
 test.beforeAll(async () => {
   if (await portInUse(PORT)) {
     throw new Error(
@@ -122,23 +97,14 @@ test("the shell spawns its sidecar and renders what that sidecar served", async 
     // bundle looks like, and it would satisfy a title check.
     await expect(window.locator("#root")).not.toBeEmpty({ timeout: 30_000 });
 
-    // The version the FIXTURE reports, rendered in the sidebar. This is the
-    // assertion that makes the spec about the whole path rather than about a
-    // page existing: the string can only be here if the renderer called
-    // /api/GetVersion, over the shell's own origin, against the sidecar this
-    // test started — and it is a value no default would invent.
-    //
-    // The sidebar starts collapsed at the shell's default window width, which
-    // hides it, so expand first. That also exercises a real interaction
-    // through the shell's own window rather than a headless viewport.
+    // The FIXTURE's version string can only render if the renderer called
+    // /api/GetVersion against the sidecar this test started. The sidebar
+    // starts collapsed at the default window width, so expand first.
     const expand = window.getByRole("button", { name: "Expand sidebar" });
     if (await expand.isVisible().catch(() => false)) await expand.click();
     await expect(window.getByText("v0.0.0-shell-e2e")).toBeVisible({ timeout: 30_000 });
 
-    // And the app is in its healthy state, not its degraded one. The fixture
-    // has to serve a real WebSocket upgrade for this: refuse it and the app
-    // renders "Waiting for the aria.fm background service" over a disabled
-    // transport — a plausible-looking app that a weaker assertion accepts.
+    // Healthy, not degraded: this needs the fixture's real WebSocket upgrade.
     await expect(window.getByText(/Waiting for the aria\.fm background service/)).toHaveCount(0);
   } finally {
     await app.close();
@@ -172,27 +138,16 @@ test("closing the shell leaves nothing holding the port", async () => {
 
   await app.close();
 
-  // Observed from outside the shell's process tree, by connecting to the port
-  // like any other client would. A sidecar outliving its shell and squatting
-  // 34115 is a live failure mode this repo already carries machinery for
-  // (electron/main.js reclaims orphans on the next launch), so asking the app
-  // whether it cleaned up after itself would be the weakest possible check.
+  // Observed from outside the shell's process tree, by connecting like any
+  // client would, rather than asking the app whether it cleaned up.
   await expect
     .poll(async () => await portInUse(PORT), { timeout: 15_000 })
     .toBe(false);
 });
 
-// aria.fm-36u: the shell requires the responder on its port to prove it holds
-// this launch's secret before rendering anything. Asserted HERE rather than
-// only in unit tests because the two halves live in different languages and
-// different processes — electron/server-identity.js mints the secret and
-// verifies, cmd/aria-server (and this suite's fixture) answers — and nothing
-// else compares them at runtime.
-//
-// The unpackaged shell does NOT enforce the result, so a broken handshake
-// would not fail any other spec here: the window would still open, with one
-// log line saying the check failed. That is exactly the shape of a gate that
-// cannot fail, so the log line is the assertion.
+// aria.fm-36u: the identity handshake spans two processes and nothing else
+// compares them at runtime. The unpackaged shell does not enforce the result,
+// so the log line is the assertion.
 test("the sidecar proves its identity to the shell before the window loads", async () => {
   const app = await launch();
   const lines: string[] = [];
@@ -232,14 +187,9 @@ test("the shell exposes a restart bridge the renderer can reach", async () => {
     // whole object rather than extending it is visible here too.
     expect(shape.zoom).toBe("function");
 
-    // And the channel is actually handled in the main process. An invoke with
-    // no ipcMain.handle rejects with "No handler registered", which is exactly
-    // the failure a preload-only change produces — the function exists, the
-    // button appears, and pressing it does nothing.
-    //
-    // NOT calling ariaShell.restart(): that would quit the app mid-test. This
-    // asks the same question of a channel that does not exist, and requires
-    // the error to name the missing handler rather than something else.
+    // NOT calling ariaShell.restart(): that would quit the app mid-test, so
+    // the main-process handler for app:restart is not asserted here. This only
+    // checks the bridge exposes no undeclared member.
     const missing = await window.evaluate(async () => {
       try {
         await (window as unknown as {
@@ -256,11 +206,10 @@ test("the shell exposes a restart bridge the renderer can reach", async () => {
   }
 });
 
-// aria.fm-hl3n.4: a link or window.open never becomes an app window (which
-// would carry the preload bridge to whatever page it loaded). https goes to
-// the system browser; anything else is refused; the app window never
-// navigates away from the sidecar's origin. shell.openExternal is replaced
-// with a recorder in the main process so the test opens no real browser.
+// aria.fm-hl3n.4: a link never becomes an app window, which would carry the
+// preload bridge to whatever it loaded. https goes to the system browser,
+// anything else is refused, and the app window keeps the sidecar's origin.
+// shell.openExternal is stubbed so no real browser opens.
 test("links never open app windows or navigate the app away", async () => {
   const app = await launch();
   try {

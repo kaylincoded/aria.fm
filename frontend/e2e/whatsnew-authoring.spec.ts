@@ -3,18 +3,10 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { installBackend, installSocket, signedInDefaults } from "./fixtures/backend";
 
-// aria.fm-a6ij. v0.7.6 shipped a modal where one bullet had a description and
-// three were bare lines, and it reached users because this modal is awkward to
-// see in development: it keys off the running version, and a dev build is
-// 0.0.0-dev, which has no authored notes.
-//
-// internal/whatsnew guards the AUTHORING — every bullet carries a description.
-// This guards the other half: that an authored description actually renders as
-// a second line. Between the two there is no way for the shipped modal to look
-// like 0.7.6's again without a test going red.
-//
-// Reads the real files rather than a fixture. A fixture would agree with itself
-// forever; the defect was in authored copy, and the next one will be too.
+// aria.fm-a6ij. The modal is hard to see in development (a dev build has no
+// authored notes), so this renders every authored release. internal/whatsnew
+// guards that every bullet has a description; this guards that it renders as
+// a second line. Reads the real files, since the defects live in authored copy.
 
 const RELEASES = join(import.meta.dirname, "..", "..", "docs", "releases");
 
@@ -66,16 +58,14 @@ for (const release of releases) {
     await expect(items).toHaveCount(release.bullets.length);
 
     for (let i = 0; i < release.bullets.length; i++) {
-      // The emoji is a direct child of the li; the headline and the body are
-      // the two spans in the text column beside it. One span means a bullet
-      // rendered as a bare line — the 0.7.6 defect, seen from the outside.
+      // The headline and the body are the two spans beside the emoji. One span
+      // means a bullet rendered as a bare line.
       const lines = items.nth(i).locator("div > span");
       await expect(
         lines,
         `${release.version} bullet ${i + 1} renders as a bare line: ${release.bullets[i]}`,
       ).toHaveCount(2);
-      // And neither line may be empty, which would render as a headline above
-      // a blank row.
+      // And neither line may be empty.
       await expect(lines.nth(0)).not.toBeEmpty();
       await expect(lines.nth(1)).not.toBeEmpty();
     }

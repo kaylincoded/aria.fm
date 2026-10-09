@@ -3,21 +3,10 @@
 // can be launched and driven with no Spotify account, no keyring, no network
 // and no aria-server build (aria.fm-6uaj, w1-frontend-proof-08).
 //
-// The shell resolves its sidecar through ARIA_SERVER_BIN (electron/main.js),
-// spawns it, and refuses to show a window until /health answers. So a fake
-// that answers /health, serves the built bundle and stubs the mount RPCs is
-// enough to exercise the whole shell path: spawn, health gate, decideLoad,
-// loadURL, preload bridge, and shutdown.
-//
-// What it deliberately is NOT: a second implementation of the backend. It
-// answers the handful of calls the app makes before first paint and returns
-// 501 for anything else, so a spec that quietly depends on a method nobody
-// stubbed fails loudly instead of rendering half a page.
-//
-// It holds stdin open and exits on EOF, matching the real server's watchdog
-// (aria.fm-9zr): the shell keeps stdin as a pipe precisely so the sidecar dies
-// with it, and a fixture without that behaviour would orphan on every run and
-// squat the port the next run needs.
+// It answers only the calls the app makes before first paint and returns 501
+// for anything else, so a spec depending on an unstubbed method fails loudly.
+// It exits on stdin EOF like the real server's watchdog (aria.fm-9zr), or it
+// would orphan on every run and squat the port.
 
 import http from "node:http";
 import crypto from "node:crypto";
@@ -82,15 +71,9 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
 
   if (url.pathname === "/health") {
-    // {"ok":true}, the same shape cmd/aria-server answers with — the shell
-    // only checks for a 200, but matching it keeps the fixture honest.
-    //
-    // And the identity challenge (aria.fm-36u). The fixture answers it for
-    // real, using the secret the shell put in OUR environment at spawn,
-    // because a fixture that skipped it would leave the handshake exercised
-    // nowhere: the shell tier runs unpackaged, where a failed check is logged
-    // and not enforced, so the suite would stay green whether the handshake
-    // worked or not.
+    // Answers the identity challenge (aria.fm-36u) for real: the shell tier
+    // runs unpackaged, where a failed check is not enforced, so skipping it
+    // would leave the handshake exercised nowhere.
     const nonce = url.searchParams.get("nonce");
     const secret = process.env.ARIA_SHELL_SECRET;
     const body = { ok: true };
@@ -103,10 +86,9 @@ const server = http.createServer((req, res) => {
 
   if (url.pathname.startsWith("/api/")) {
     const name = url.pathname.slice("/api/".length);
-    // Like aria-server (aria.fm-hl3n.6): the shell hands the sidecar this
-    // launch's credential in its environment, and every call must carry it.
-    // Comparing against that env value makes this smoke test prove the whole
-    // chain: shell mints → sidecar env → renderer over IPC → bearer header.
+    // Like aria-server (aria.fm-hl3n.6), every call must carry this launch's
+    // credential. Checking it against the env value proves the whole chain:
+    // shell mints → sidecar env → renderer over IPC → bearer header.
     if (!credentialOK(req.headers["authorization"], "bearer")) {
       res.writeHead(401, { "content-type": "application/json" });
       return res.end(JSON.stringify({ error: `fixture sidecar: ${name} without the api credential`, code: "api_credential" }));
@@ -149,11 +131,8 @@ function credentialOK(header, kind) {
 
 // A real WebSocket handshake, hand-rolled to keep this file dependency-free.
 //
-// Refusing the upgrade is not neutral: the app treats a dead socket as the
-// backend being down and renders "Waiting for the aria.fm background service"
-// over a disabled transport. That is a plausible-looking app, which makes it
-// exactly the wrong thing for a smoke test to accept. Nothing is ever sent
-// over the socket — it only has to exist.
+// Refusing the upgrade renders the app's backend-down state, which looks
+// plausible to a smoke test. Nothing is ever sent; the socket only has to exist.
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 server.on("upgrade", (req, socket) => {
   const key = req.headers["sec-websocket-key"];

@@ -12,11 +12,9 @@ import (
 )
 
 // Downloaded update artifacts are minisign-verified before they are swapped
-// in or launched (aria.fm-rvu). The secret key lives OFFLINE with the
-// maintainer — CI never holds it — so a compromised pipeline, registry, or
-// release cannot mint a signature this build accepts. The signature is
-// published beside each asset as <name>.minisig by scripts/sign-release.sh,
-// which runs locally after CI uploads the artifacts.
+// in or launched (aria.fm-rvu). The secret key lives OFFLINE, never in CI, so
+// a compromised pipeline or registry cannot mint a signature this build
+// accepts. scripts/sign-release.sh publishes <name>.minisig beside each asset.
 
 // updatePublicKey is the base64 key line (second line) of the minisign
 // public key file. Empty means this build carries no trust anchor, and

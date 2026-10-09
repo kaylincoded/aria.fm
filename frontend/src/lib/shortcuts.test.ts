@@ -29,9 +29,8 @@ describe("matchesShortcut", () => {
 });
 
 describe("shortcutKeys", () => {
-  // The point of the table: a hint shows exactly the keys that fire it.
-  // Pressing what the caps display must trigger that same shortcut, on
-  // either modifier.
+  // The point of the table: pressing what a hint's caps display fires that
+  // shortcut, on either modifier.
   it.each(Object.keys(SHORTCUTS) as ShortcutId[])(
     "%s: pressing the keys its hint shows fires it",
     (id) => {

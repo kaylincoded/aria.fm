@@ -2,21 +2,11 @@
 # memory-caveat-sweep.sh — find caveats parked in memory blobs instead of on a
 # ticket (aria.fm-f7n4, w6-proof-enforcement-07).
 #
-# The delivery audit found five features closed while their implementation
-# notes still named a test nobody had run. Those notes live in bd's memory
-# store (kv.memory.*), outside the repo and outside any ticket's lifecycle, so
-# nothing makes them surface again.
+# bd's memory store (kv.memory.*) sits outside any ticket's lifecycle, so a
+# caveat parked there never resurfaces.
 #
-# THE SWEEP REPORTS ITS OWN PATTERNS, on purpose. The original audit regex
-# matched six blobs, and it was written by someone who already knew what the
-# five looked like — a search shaped around its expected answer. The
-# kv.memory.aria-fm-g5sw-* blob literally contains "OPEN SPIKE" and did not
-# match it. So the patterns are printed with the results: judge the coverage,
-# do not trust the count.
-#
-# A match is not a finding. Plenty of these are honest descriptions of work
-# that is genuinely done. The output is a reading list, and the question for
-# each line is: is this caveat also on a ticket?
+# The patterns are printed with the results so coverage can be judged, not
+# just the count. A match is a reading task: is this caveat also on a ticket?
 #
 # Usage: scripts/memory-caveat-sweep.sh [--keys-only]
 
@@ -25,10 +15,8 @@ cd "$(dirname "$0")/.."
 
 command -v bd >/dev/null || { echo "bd not on PATH" >&2; exit 2; }
 
-# Each entry is a SQL LIKE pattern, matched case-insensitively against the blob
-# body. Deliberately wider than the audit's regex, and deliberately including
-# phrases that produce false positives — a sweep tuned to avoid noise is tuned
-# to avoid findings.
+# SQL LIKE patterns, matched case-insensitively. Deliberately wide; false
+# positives are accepted over missed caveats.
 PATTERNS=(
   'not yet verified'
   'not verified'

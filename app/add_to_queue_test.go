@@ -8,30 +8,17 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// aria.fm-2kfk. Commit 4f6c4b4 removed AddToQueue and parkQueueAdd while
-// adding the hand-queued counters they feed. The frontend never stopped
-// calling POST /api/AddToQueue, and nothing noticed: the route is registered
-// by reflection over *App's exported methods, so deleting one deletes an
-// endpoint silently.
-//
-// The behavioural half of this proof — that the click actually queues a track
-// — needs the E2E harness that does not exist yet (w1-frontend-proof-05), and
-// the general form of the surface check is w2-backend-seams-01. This test
-// covers the specific regression that shipped.
+// aria.fm-2kfk: routes are registered by reflection over *App's exported
+// methods, so deleting one deletes an endpoint silently.
 
 func TestAddToQueueIsExportedOnApp(t *testing.T) {
-	// registerAPI walks reflect.TypeOf((*app.App)) and mounts POST
-	// /api/<MethodName> for each exported method, so presence in the
-	// method set is what makes the endpoint exist.
 	if _, ok := reflect.TypeOf((*App)(nil)).MethodByName("AddToQueue"); !ok {
 		t.Fatal("*App has no exported AddToQueue — POST /api/AddToQueue does not exist, " +
 			"and frontend/src/lib/backend.ts still calls it")
 	}
 }
 
-// The counters 4f6c4b4 introduced are only meaningful if something records an
-// add. Before this fix noteUserQueuedLocked had no caller at all, so the
-// badge could never be anything but zero.
+// The hand-queued counters only mean something if an add is recorded.
 func TestUserQueuedCounterHasEffect(t *testing.T) {
 	a := &App{}
 	a.mu.Lock()

@@ -1,27 +1,19 @@
 #!/usr/bin/env bash
 # check-provider-boundary.sh — the Spotify-specific surface may only shrink.
 #
-# ADR 0001's boundary rule says aria.fm itself carries no provider-specific
-# logic; everything specific to a service lives in that provider's own repo.
-# Today the whole app is wired to one provider, so the rule starts as a count
-# to work down rather than a line already held. This is that count, as a
-# ratchet (aria.fm-lf48.12), in the same spirit as check-coverage.sh: a number
-# nobody gates on is a number that drifts.
+# ADR 0001 says aria.fm itself carries no provider-specific logic. The app is
+# still wired to one provider, so the rule is a count to work down, kept as a
+# ratchet (aria.fm-lf48.12) like check-coverage.sh.
 #
-# What it counts: tracked lines in the product tree (app internal pkg cmd
-# frontend/src electron) that match a provider identifier, case-insensitively,
-# anywhere in the line — spotifyAPI and librespot_ffi count, on purpose.
-#
-# "Liked Songs" is aria.fm's own name for the Like collection, not a Spotify
-# leak, and matches no pattern here. It needs no allowlist.
+# It counts tracked lines in SCOPE matching PATTERN case-insensitively anywhere
+# in the line, so spotifyAPI and librespot_ffi count on purpose.
 #
 # The floor in scripts/provider-boundary-floor.txt must EQUAL the count:
-#   count > floor   new provider coupling crept in — fail
-#   count < floor   coupling was removed, but the floor wasn't lowered in the
-#                   same commit — fail, and say which number to write
-# The second case is deliberate. A phase that removes coupling records the new
-# floor in its own diff, so every reduction is visible in review and the floor
-# can never sit above the real count with slack to re-grow into.
+#   count > floor   new provider coupling crept in: fail
+#   count < floor   coupling was removed but the floor wasn't lowered in the
+#                   same commit: fail, and say which number to write
+# The second case keeps every reduction visible in review and leaves no slack
+# for coupling to re-grow into.
 #
 # Usage:
 #   scripts/check-provider-boundary.sh            # gate against the floor

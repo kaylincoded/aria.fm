@@ -1,14 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { installBackend, installSocket, signedInDefaults } from "./fixtures/backend";
 
-// aria.fm-qdud: connectivity loss blanked the library and lost scroll
-// position. LibraryPage never clears its own items — the list was destroyed
-// by UNMOUNT, because a terminal session state swapped the whole subtree out
-// through a ternary and React takes every child's state with it.
-//
-// Induced through the session state the app actually reacts to, never by
-// reaching into a component (w4/w5's rule: the drop is induced at the
-// interface, not by calling a setter).
+// aria.fm-qdud: a session state change must not UNMOUNT the library, which
+// would lose its loaded pages and scroll position. The drop is induced through
+// session:state, never by reaching into a component.
 
 const tracks = (n: number) =>
   Array.from({ length: n }, (_, i) => ({
@@ -30,11 +25,8 @@ const libraryFixture = {
   GetPlaylists: { items: [], total: 0, limit: 50, offset: 0 },
 };
 
-// What distinguishes "kept" from "rebuilt" is NOT whether the rows are
-// visible afterwards — an unmounted LibraryPage remounts and refetches, and
-// the rows come back looking identical while the scroll position and every
-// loaded page beyond the first are gone. The observable difference is the
-// refetch itself.
+// A remounted LibraryPage refetches and looks identical, so the refetch is
+// the observable difference, not whether rows are visible.
 test("a terminal account state does not remount the library", async ({ page }) => {
   const log = await installBackend(page, libraryFixture);
   const socket = await installSocket(page);
@@ -45,7 +37,7 @@ test("a terminal account state does not remount the library", async ({ page }) =
   const before = log.calls.filter((c) => c === "GetSavedTracks").length;
   expect(before).toBeGreaterThan(0); // the fixture is actually feeding the page
 
-  // Force the state that used to swap the whole subtree out.
+  // A terminal state that puts up the covering prompt.
   await socket.emit("session:state", { state: "premium-required", attempt: 0, next_retry_ms: 0 });
   await expect(page.getByText(/premium/i).first()).toBeVisible({ timeout: 5_000 });
 
@@ -79,16 +71,10 @@ test("scroll position survives a terminal account state", async ({ page }) => {
   expect(restored).toBe(scrolled);
 });
 
-// The two cases above induce a TERMINAL account state (premium-required),
-// which is what aria.fm-jabx fixed. Neither covers the scenario in the
-// report, which was an ordinary connectivity blip: reconnecting, then
-// disconnected, then back. That path renders a different affordance (the slim
-// ConnectionBanner rather than the covering prompt), so a regression there
-// would not be caught by either test above.
-//
-// The banner is asserted as well as the rows, because "the library survived"
-// is only half the contract — the outage still has to be VISIBLE. A version
-// that silently ignored the state entirely would pass a rows-only assertion.
+// The cases above cover a TERMINAL state (aria.fm-jabx). An ordinary blip
+// (reconnecting, disconnected, back) renders the ConnectionBanner instead, so
+// it needs its own test. The banner is asserted too: the outage must still be
+// VISIBLE.
 test("a connectivity blip keeps the library and shows the banner", async ({ page }) => {
   const log = await installBackend(page, libraryFixture);
   const socket = await installSocket(page);
@@ -105,10 +91,9 @@ test("a connectivity blip keeps the library and shows the banner", async ({ page
   const scrolled = await scroller.evaluate((el) => el.scrollTop);
   expect(scrolled).toBeGreaterThan(0);
 
-  // The drop, as the backend reports it: the reconnect scheduler's first
-  // attempt, then giving up. app/app.go takes this path for a network-level
-  // token failure (status 0 is transient, not ErrRefreshTokenRevoked), so
-  // this is the state sequence a real outage produces.
+  // The state sequence a real outage produces: the reconnect scheduler's
+  // first attempt, then giving up (a network-level token failure is
+  // transient, not ErrRefreshTokenRevoked).
   await socket.emit("session:state", {
     state: "reconnecting",
     attempt: 1,

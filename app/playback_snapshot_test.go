@@ -6,10 +6,9 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// aria.fm-6g5g. pollPlayback emits playback:state only on a CHANGE, so a
-// client that connects between changes is told nothing and renders no
-// now-playing bar (aria.fm-i3mb). CurrentPlaybackSnapshot hands it the state
-// the app is already holding.
+// aria.fm-6g5g. pollPlayback emits playback:state only on a change, so a
+// client that connects between changes needs CurrentPlaybackSnapshot
+// (aria.fm-i3mb).
 
 func TestCurrentPlaybackSnapshotReturnsHeldState(t *testing.T) {
 	a := &App{}
@@ -46,8 +45,7 @@ func TestCurrentPlaybackSnapshotNilWhenNothingHeld(t *testing.T) {
 	}
 }
 
-// The caller must not be able to mutate what the app is holding. Handing out
-// the live pointer would let one HTTP request corrupt every later reader.
+// The caller must not be able to mutate what the app is holding.
 func TestCurrentPlaybackSnapshotIsACopy(t *testing.T) {
 	a := &App{}
 	a.mu.Lock()
@@ -63,9 +61,7 @@ func TestCurrentPlaybackSnapshotIsACopy(t *testing.T) {
 	}
 }
 
-// The point of the method: it works when GetPlaybackState would not. During a
-// dropout pollPlayback deliberately holds the last-known state rather than
-// blanking, and a cold-loading client still needs to see it.
+// It must work during a dropout, when GetPlaybackState would not.
 func TestCurrentPlaybackSnapshotServesDuringADropout(t *testing.T) {
 	a := &App{}
 	a.mu.Lock()

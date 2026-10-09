@@ -22,50 +22,37 @@ import { FadeImg } from "./FadeImg";
 
 interface Props {
   track: Track;
-  // This row is the currently-loaded track — drives pink title, active
-  // row background, and hides the track-number gutter. Independent of
-  // whether audio is actually playing right now.
+  // This row is the currently-loaded track, whether or not audio is playing.
   isCurrent?: boolean;
   // Audio is currently playing for this track. Only meaningful when
-  // isCurrent is also true. Controls the default-vs-hover overlay
-  // logic on the cover slot (Volume → Pause vs Play on hover).
+  // isCurrent is also true.
   isPlaying?: boolean;
-  // Marks this row as the one whose play was just initiated but hasn't
-  // started yet — show a spinner where the play-button overlay would
-  // be. Cleared by App when playback transitions.
+  // A play was just initiated on this row but hasn't started yet. Cleared by
+  // App when playback transitions.
   isPending?: boolean;
   dense?: boolean;
-  // When provided, replaces the cover-art slot with a fixed-width number
-  // column. Used by AlbumPage so every row has the same square gutter as
-  // a cover would occupy, keeping alignment with library/search rows.
+  // When provided, replaces the cover-art slot with a number column of the
+  // same width (AlbumPage).
   trackNumber?: number;
-  // Hides the artists sub-line. Album pages set this since every row
-  // shares the album's artists and re-rendering them on each track is
-  // noise.
+  // Hides the artists sub-line (album pages, where every row shares them).
   hideArtists?: boolean;
-  // Hides the dedicated album column. Album pages set this since every
-  // row is in the same album.
+  // Hides the album column (album pages).
   hideAlbum?: boolean;
   // Let a long title use a second line instead of an ellipsis. Only safe
-  // for lists that are not virtualised (album, artist, playlist, station) —
-  // the library's Virtuoso list needs a stable row height (aria.fm-b0a4).
+  // for lists that are not virtualized: the library's Virtuoso list needs a
+  // stable row height (aria.fm-b0a4).
   wrapTitle?: boolean;
   // Click on a non-current row → onPlay (start new playback).
   onPlay?: (uri: string) => void;
-  // Click on the current row → onTogglePlayback (pause if playing,
-  // resume from current position if paused). When omitted, current-row
-  // clicks fall through to onPlay (which would restart from 0:00 —
-  // avoid by always passing this for library/search/album/etc).
+  // Click on the current row → onTogglePlayback. When omitted, current-row
+  // clicks fall through to onPlay, which restarts from 0:00.
   onTogglePlayback?: () => void;
   onAddToQueue?: (uri: string) => void;
-  // Set on rows in long, scrollable lists (Library, Album, Playlist,
-  // Search). Applies `content-visibility: auto` so the webview skips
-  // layout/paint for off-screen rows — cheap windowing without removing
-  // them from the DOM (pagination, warming, scroll position all unaffected).
+  // Set on rows in long lists: `content-visibility: auto` skips layout/paint
+  // for off-screen rows without removing them from the DOM.
   lazyOffscreen?: boolean;
-  // Normalized (normQuery) Library-filter query. When set, the matched
-  // substring in title/artists/album renders emphasized by weight — never
-  // color (the rose stays reserved for playback intent, aria.fm-m9v.7.7).
+  // Normalized Library-filter query. Matches are emphasized by weight, never
+  // color: the rose is reserved for playback intent (aria.fm-m9v.7.7).
   highlight?: string;
 }
 
@@ -77,10 +64,9 @@ const OFFSCREEN_STYLE: React.CSSProperties = {
   containIntrinsicSize: "auto 3.25rem",
 };
 
-// The current row's rest-state indicator: three bars that bounce while
-// audio plays and hold static heights while paused — the playing state
-// reads without relying on the pink title alone (aria.fm-6al). Bar
-// heights/animation live in globals.css next to the .slider styles.
+// The current row's rest-state indicator: bars that bounce while playing and
+// hold while paused, so the state doesn't rely on color alone (aria.fm-6al).
+// Animation lives in globals.css.
 function EqGlyph({ playing }: { playing: boolean }) {
   return (
     <div
@@ -99,14 +85,8 @@ function EqGlyph({ playing }: { playing: boolean }) {
   );
 }
 
-// Reusable row for Library, Search-tracks, and Queue. Hover state reveals
-// inline actions; clicking the cover or title plays the track.
-//
-// Memoized (see export below): on a long list, an App-level re-render
-// (e.g. the 2s playback tick) would otherwise re-render every row. The
-// custom comparator lets only the rows whose state actually changed
-// (isCurrent/isPlaying/isPending) re-render — which is why the callback
-// props must be referentially stable at the call sites.
+// Reusable track row. Memoized so the playback tick doesn't re-render every
+// row; callback props must be referentially stable at the call sites.
 function TrackRowImpl({
   track,
   isCurrent,
@@ -132,27 +112,20 @@ function TrackRowImpl({
   // (lib/legacy.ts, until lf48.3.5).
   const uri = legacyUri(track.refs);
   const albumId = legacyId(track.album?.refs);
-  // Per-row scroll prefetch REMOVED (aria.fm-75t). The in-view observer
-  // fired warm() for every row crossing the viewport, which on a fast
-  // library scroll became a storm of hundreds of network calls competing
-  // with paint on the render thread (75–131 ms/s paint — see
-  // docs/research/webkit-hyprland-performance.md). Entity getters are now
-  // store-backed (SQLite read-through), so detail pages read local rows on
-  // nav; hover (onMouseEnter) still warms intentionally.
+  // No per-row scroll prefetch (aria.fm-75t): a fast scroll made it a storm
+  // of network calls competing with paint. Hover warms instead.
 
-  // The gutter holds a 40px cover on desktop; at phone width that is 40px
-  // spent on art the title needs more (aria.fm-b0a4).
+  // Smaller cover at phone width, where the title needs the room
+  // (aria.fm-b0a4).
   const size = dense ? "w-8 h-8 sm:w-9 sm:h-9" : "w-9 h-9 sm:w-10 sm:h-10";
-  // Current row gets weight on top of the pink — the title still reads as
-  // "playing" where color alone wouldn't carry (globals.css maps 600-700
-  // to Creato's real Bold cut, so semibold doesn't faux-bold).
+  // Weight on top of the pink, since color alone doesn't carry (globals.css
+  // maps 600-700 to Creato's real Bold cut, so semibold doesn't faux-bold).
   const titleColor = isCurrent
     ? "text-primary font-semibold"
     : "text-foreground";
 
   const handlePlay = () => {
-    // Current track click → toggle pause/resume in place. Without this
-    // guard, clicking the active row would restart it from 0:00.
+    // Without this, clicking the active row would restart it from 0:00.
     if (isCurrent && onTogglePlayback) {
       onTogglePlayback();
       return;
@@ -163,34 +136,21 @@ function TrackRowImpl({
     e.stopPropagation();
     onAddToQueue?.(uri);
   };
-  // stopPropagation keeps the row's onClick (play) from firing when the
-  // user is targeting an inline link instead of the row body. hintX
-  // stashes the partial projection so the detail page's first paint
-  // shows real name/cover instead of skeleton.
+  // stopPropagation keeps inline links from also playing the row. hintX
+  // stashes a partial projection so the detail page's first paint isn't a
+  // skeleton.
   const goArtist = (a: ArtistCredit) => (e: React.MouseEvent) => {
     e.stopPropagation();
     hintArtist(a);
     nav.navigate({ kind: "artist", id: legacyId(a.refs) });
   };
-  // The title links exactly where the album column is shown — the same
-  // `!dense && !hideAlbum` the column itself uses, so a row is never
-  // internally inconsistent about whether its album is reachable.
-  //
-  // That rules out two places deliberately. AlbumPage (hideAlbum) is already
-  // looking at the album, so a link would push a duplicate route. The queue
-  // panel (dense) exists to play from a position, and e2e/queue.spec.ts
-  // clicks a track NAME to do it — turning that into navigation would break
-  // both the test and the panel's whole job.
+  // The title links exactly where the album column is shown. AlbumPage
+  // (hideAlbum) would push a duplicate route, and the queue panel (dense)
+  // plays from a clicked track NAME (e2e/queue.spec.ts relies on it).
   const titleLinksToAlbum = !dense && !hideAlbum && !!albumId;
-  // The title navigates to a TRACK, not to an album, so it leaves the
-  // one-shot focus hint AlbumPage consumes to scroll that row into view —
-  // the same hand-off CommandPalette's track rows use (aria.fm-rp5q).
-  // Without it, clicking a song near the end of a long album drops you at
-  // the top with no sign of the song you asked for.
-  //
-  // The album COLUMN deliberately does not set it: that link means "take me
-  // to the album", and centring a row would be answering a question nobody
-  // asked.
+  // The title leaves the one-shot focus hint AlbumPage consumes to scroll
+  // the track into view, like CommandPalette's track rows (aria.fm-rp5q).
+  // The album COLUMN deliberately does not: it means "take me to the album".
   const goTrack = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (track.album) hintAlbum(track.album);
@@ -203,17 +163,12 @@ function TrackRowImpl({
     nav.navigate({ kind: "album", id: albumId });
   };
   const handleContextMenu = (e: React.MouseEvent) => {
-    // Pass a factory (not a static array) so the menu re-renders with
-    // the new label/checkmark the moment the librarySet cache flips —
-    // first open of a not-yet-known track briefly shows "Save to Liked
-    // Songs" and then switches to "Remove from Liked Songs ✓" the
-    // instant the background CheckSavedTracks call resolves.
+    // A factory, not a static array, so the menu re-renders when the
+    // librarySet cache resolves the track's saved state.
     ctxMenu.open(e, () =>
       buildTrackMenu(track, {
         navArtist: (id) => {
-          // Warm the artist's projection before the page mounts so its
-          // first paint already has a name + hero — same trick the
-          // inline artist link uses.
+          // Hint the artist before the page mounts, like the inline link.
           const hit = track.artists.find((x) => legacyId(x.refs) === id);
           if (hit) hintArtist(hit);
           nav.navigate({ kind: "artist", id });
@@ -231,13 +186,8 @@ function TrackRowImpl({
   return (
     <div
       ref={rowRef}
-      // The only handle a test has on a track row. Measured before adding it:
-      // getByRole("row") and getByRole("listitem") both return 0 — a row is a
-      // plain div inside a Virtuoso list, so it is not ambiguous in the
-      // accessibility tree, it is absent from it. Matching on the track name
-      // instead returns 2 (the row, and the now-playing bar showing the same
-      // track), which is how a spec ends up asserting against the transport
-      // while believing it is asserting against the list (aria.fm-01xx).
+      // The only handle a test has on a track row: it has no a11y role, and
+      // matching the track name also hits the now-playing bar (aria.fm-01xx).
       data-testid="track-row"
       style={lazyOffscreen ? OFFSCREEN_STYLE : undefined}
       className={`group relative flex items-center gap-2 sm:gap-3 px-1.5 sm:px-2 py-1.5 rounded ${
@@ -257,10 +207,8 @@ function TrackRowImpl({
       )}
       <div className={`relative ${size} flex-shrink-0`}>
         {trackNumber !== undefined ? (
-          // Number column for album rows. Hidden when this is the
-          // current track (Volume/Pause overlay takes its slot), on
-          // hover (play/pause/play icon overlays), and while pending
-          // (spinner takes the gutter).
+          // Number column for album rows. Hidden when current, on hover, and
+          // while pending, where an overlay takes its slot.
           <div
             className={`${size} flex items-center justify-center text-xs tabular-nums font-mono text-muted-foreground/70 ${
               isCurrent || isPending ? "opacity-0" : "group-hover:opacity-0"
@@ -279,15 +227,12 @@ function TrackRowImpl({
           <div className={`${size} rounded-sm bg-secondary`} />
         )}
         {isPending ? (
-          // Spinner overrides every other overlay — bridges the gap
-          // between click and the playback-transition event.
+          // Spinner overrides every other overlay until playback transitions.
           <div className={`absolute inset-0 flex items-center justify-center rounded-sm ${trackNumber !== undefined ? "" : "bg-scrim-artwork/60"}`}>
             <Loader2 size={14} className="text-primary animate-spin" />
           </div>
         ) : isCurrent && isPlaying ? (
-          // Active track, audio playing. Default: animated equalizer bars.
-          // Hover swaps to Pause — clicking the row pauses without
-          // restarting.
+          // Playing: animated bars, Pause on hover.
           <>
             <div className={`absolute inset-0 flex items-center justify-center rounded-sm transition group-hover:opacity-0 ${trackNumber !== undefined ? "" : "bg-scrim-artwork/50"}`}>
               <EqGlyph playing />
@@ -297,10 +242,8 @@ function TrackRowImpl({
             </div>
           </>
         ) : isCurrent && onTogglePlayback ? (
-          // Paused current track: static equalizer bars at REST (not
-          // hover-gated) so the row doesn't go blank — its number is hidden
-          // because it's current. Hover swaps to Play; click resumes (via
-          // onTogglePlayback).
+          // Paused current track: static bars at rest so the row doesn't go
+          // blank (its number is hidden). Play on hover.
           <>
             <div className={`absolute inset-0 flex items-center justify-center rounded-sm transition group-hover:opacity-0 ${trackNumber !== undefined ? "" : "bg-scrim-artwork/50"}`}>
               <EqGlyph playing={false} />
@@ -310,8 +253,7 @@ function TrackRowImpl({
             </div>
           </>
         ) : onPlay ? (
-          // Non-current playable row: Play on hover; the track number (or
-          // cover) shows at rest. Click starts new playback.
+          // Non-current playable row: Play on hover.
           <div className={`absolute inset-0 flex items-center justify-center rounded-sm opacity-0 group-hover:opacity-100 transition ${trackNumber !== undefined ? "" : "bg-scrim-artwork/60"}`}>
             <Play size={14} className={trackNumber !== undefined ? "text-foreground" : "text-on-artwork"} fill="currentColor" />
           </div>
@@ -319,29 +261,15 @@ function TrackRowImpl({
       </div>
 
       <div className="min-w-0 flex-1">
-        {/* The title is a link to the album (aria.fm-rp5q). The artists
-            sub-line and the album column were already links, so the most
-            obvious thing in the row to click was the one thing that was not
-            one — and right-click ▸ Go to album was the only way out of a
-            song into its context.
-
-            Not a link to the SONG: there is no track route. If a song page
-            ever lands, this retargets in one line.
-
-            Suppressed when hideAlbum is set, which only AlbumPage does:
-            linking to the album already on screen would push a duplicate
-            route onto the stack. */}
+        {/* The title links to the album (aria.fm-rp5q): there is no track
+            route. */}
         {titleLinksToAlbum ? (
           <button
             onClick={goTrack}
             onMouseEnter={() => warmAlbum(albumId)}
-            // A hover tooltip is not an answer on touch, but it costs nothing
-            // and helps the pointer case where the name is still clipped.
             title={track.title}
-            // NOT `block`: that made the link fill the whole title column and
-            // swallow row clicks meant for play. Sized to its text, like the
-            // album column's link, so the empty space beside a short title
-            // still belongs to the row.
+            // NOT `block`: sized to its text so the space beside a short title
+            // still plays the row.
             className={`text-left max-w-full text-sm ${titleColor} hover:underline transition ${
               wrapTitle ? "line-clamp-2 break-words" : "truncate"
             }`}
@@ -396,11 +324,9 @@ function TrackRowImpl({
       {onAddToQueue && (
         <button
           onClick={handleAddToQueue}
-          // hidden, not just transparent, below md (aria.fm-b0a4): the
-          // button is hover-only, but opacity-0 still reserves ~26px of every
-          // row — enough to truncate the title early at narrow widths, for an
-          // affordance a touch/narrow user can't reach anyway. The row's
-          // context menu carries the same verb.
+          // hidden, not just transparent, below md (aria.fm-b0a4): opacity-0
+          // still reserves width the title needs. The context menu has the
+          // same verb.
           className="hidden md:block p-1.5 text-muted-foreground/80 hover:text-foreground opacity-0 group-hover:opacity-100 transition"
           aria-label="Add to queue"
           title="Add to queue"
@@ -416,12 +342,9 @@ function TrackRowImpl({
   );
 }
 
-// track is compared by reference: list state holds stable Track refs across
-// parent re-renders, so an unchanged row's track object is identical. Pages
-// still holding legacy tracks convert them with lib/legacy's sdkTrack, which
-// returns the same object for the same legacy track. The
-// callback props are compared by reference too — call sites must pass
-// stable handlers (useCallback) for the memo to actually bail.
+// All props compare by reference: list state holds stable Track refs (and
+// lib/legacy's sdkTrack returns the same object for the same legacy track),
+// and call sites must pass stable handlers (useCallback) for the memo to bail.
 export const TrackRow = memo(TrackRowImpl, (a, b) => {
   return (
     a.track === b.track &&

@@ -5,9 +5,8 @@
 import type { HotkeyHintMode } from "../types/ui";
 import { isDarwinShell } from "./platform";
 
-// Default "hold": caps render only while Ctrl/⌘ is down — the modifier-HUD
-// pattern. Always-on caps made the sidebar read as a keyboard manual
-// (Sally consult, 2026-07-11).
+// Default "hold": caps render only while Ctrl/⌘ is down. Always-on caps made
+// the sidebar read as a keyboard manual.
 let mode: HotkeyHintMode = "hold";
 let modifierHeld = false;
 

@@ -41,10 +41,8 @@ interface Props {
   currentTrackUri?: string;
   isCurrentTrackPlaying?: boolean;
   pendingPlayUri?: string | null;
-  // Top tracks span multiple albums — no single context URI works, so
-  // we send the explicit URI list with offset. Spotify treats the list
-  // as the context, so Next advances through the rest of the popular
-  // tracks instead of stranding playback after one song.
+  // Top tracks span albums, so no single context URI works; Spotify treats
+  // the explicit URI list as the context, so Next walks the popular tracks.
   onPlayTrackList: (uris: string[], offsetUri?: string) => void;
   onPlayInContext: (contextUri: string, trackUri?: string) => void;
   onTogglePlayback?: () => void;
@@ -68,41 +66,29 @@ export function ArtistPage({
   const nav = useNav();
   const toast = useToast();
   const ctxMenu = useContextMenu();
-  // Lazy init prefers the fully-resolved entity (warmed on TrackRow
-  // mount, so it's usually already there before any click). Falls back
-  // to the partial hint stashed by the calling page, then to null
-  // (which shows skeleton).
+  // Prefer the fully-resolved entity (warmed on TrackRow mount), then the
+  // partial hint stashed by the calling page; null shows the skeleton.
   const [artist, setArtist] = useState<Artist | null>(
     () => peekArtist(id) ?? peekArtistHint(id) ?? null,
   );
   const [topTracks, setTopTracks] = useState<Track[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [related, setRelated] = useState<Artist[]>([]);
-  // Everything below the header commits in one frame, once both catalog
-  // fetches have settled. Sections used to render as each landed, and the
-  // order they landed in was wrong: related artists come from SQLite and
-  // beat the uncached top-tracks/albums round trips, so when the artist
-  // itself was cached (back from an album, hover-prefetch) "Fans also like"
-  // rendered first, at the top, then got shoved down. No placeholders stand
-  // in for the sections meanwhile — over a hero photo they read as damage,
-  // and the wait is two parallel calls (aria.fm-2ew3). Settled, not
-  // non-empty: an artist with no releases still gets the page.
+  // Everything below the header commits in one frame once both catalog
+  // fetches settle, so the faster related-artists answer can't render first
+  // and get shoved down. No placeholders: over a hero photo they read as
+  // damage (aria.fm-2ew3). Settled, not non-empty: an artist with no
+  // releases still gets the page.
   const [catalogPending, setCatalogPending] = useState(2);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAllTopTracks, setShowAllTopTracks] = useState(false);
   const [monthlyListeners, setMonthlyListeners] = useState<number | null>(null);
 
-  // Load the four independent surfaces, each committing as soon as it
-  // lands — the cached ones (artist from the entity LRU, related from
-  // SQLite) must not wait on the always-uncached top-tracks/albums round
-  // trips, and on cold navs the REST results must not wait on the slower
-  // pathfinder flight behind GetArtistRelated. Loading and error track
-  // the artist fetch alone: the header is enough to confirm the route
-  // landed, and each section below renders only once its data arrives.
-  // Related artists are fail-soft all the way down (GetArtistRelated
-  // never rejects; the extra catch covers transport errors): empty just
-  // means the "Fans also like" section doesn't render.
+  // The header commits as soon as the artist lands; loading and error track
+  // that fetch alone. The sections wait on catalogPending, and the catalog
+  // never waits on the slower pathfinder flight behind GetArtistRelated.
+  // Related artists are fail-soft: empty means the section doesn't render.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -160,9 +146,8 @@ export function ArtistPage({
   }, [id, toast]);
 
   // Monthly listeners come from the pathfinder GraphQL (needs a live
-  // librespot session). On failure — no session, or a rotated query hash —
-  // we silently keep the follower-count fallback. Reset per-artist so a
-  // stale value never bleeds across navigation.
+  // librespot session). On failure the genres stand alone. Reset per artist
+  // so a stale value never bleeds across navigation.
   useEffect(() => {
     setMonthlyListeners(null);
     let cancelled = false;
@@ -182,15 +167,9 @@ export function ArtistPage({
   // above the early returns so the hook order is stable across load states.
   useRegisterHeroBackdrop(heroKey, artist?.images?.[0]?.url);
 
-  // These hooks MUST run unconditionally — above the early returns below — so
-  // the hook order is identical whether the artist has loaded or not. A cold
-  // navigation (e.g. from the command palette) mounts this page with
-  // artist=null first, then re-renders once the fetch resolves; if the hooks
-  // sat after the `if (!artist) return`, that transition would change the hook
-  // count and crash the render (Rules of Hooks).
-  //
-  // Memoized so a playback tick re-render doesn't allocate new arrays — which
-  // would re-render the memoized top-track TrackRows for no reason.
+  // Above the early returns: a cold navigation mounts with artist=null, and
+  // hooks after `if (!artist) return` would change the hook count. Memoized so
+  // a playback tick doesn't re-render the memoized TrackRows.
   const topTracksToShow = useMemo(
     () =>
       showAllTopTracks ? topTracks : topTracks.slice(0, TOP_TRACKS_VISIBLE),
@@ -205,9 +184,8 @@ export function ArtistPage({
 
   if (!artist) {
     if (loading) {
-      // Mirror the loaded header (label / big name / sub-line) over the
-      // backdrop — NOT an opaque gray hero slab, which has no counterpart in
-      // the real layout and flashed as a grey block on cold navs (aria.fm-d7z).
+      // Mirror the loaded header over the backdrop, not an opaque hero slab
+      // with no counterpart in the real layout (aria.fm-d7z).
       return (
         <div>
           {/* Each bar sits inside a box the height of the real text line
@@ -280,14 +258,10 @@ export function ArtistPage({
           <h1 className="text-4xl sm:text-6xl font-light leading-tight tracking-tight mt-1">
             {artist.name}
           </h1>
-          {/* Genres are on the artist object, so they show with the name.
-              Monthly listeners (only — never followers) come from the slower
-              pathfinder query and join the END of the line when they land,
-              fading in, so nothing already on screen shifts (aria.fm-2ew3).
-              The line always renders, holding its height, and a "0" never
-              flashes: the count is hidden until a real value arrives. With a
-              warm cache the backend answers at once and both paint together.
-              If the query never resolves the genres simply stand alone. */}
+          {/* Monthly listeners (never followers) come from the slower
+              pathfinder query and fade in at the END of the line so nothing
+              on screen shifts (aria.fm-2ew3). The line always holds its
+              height, and the count stays hidden until a real value arrives. */}
           {(() => {
             const genres = artist.genres?.slice(0, 3).join(", ") ?? "";
             const hasListeners = monthlyListeners != null;
@@ -602,11 +576,9 @@ function AlbumCard({
 }) {
   const cover = useTrackArt(album.images?.[1]?.url ?? album.images?.[0]?.url);
   const year = releaseYear(album.release_date);
-  // Warm the entity + high-res hero during hover (same trick as
-  // RelatedArtistCard) so clicking the card lands on AlbumPage with the
-  // hero already in cache. Hover-gated, NOT on mount: a 50-card grid
-  // firing 640px fetches + main-thread palette extractions per card
-  // starved the visible thumbnails on cold navs.
+  // Warm the entity + high-res hero on hover so AlbumPage lands with it
+  // cached. Not on mount: a 50-card grid of 640px fetches and palette
+  // extractions starves the visible thumbnails on cold navs.
   return (
     <div
       onClick={onClick}

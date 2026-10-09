@@ -13,10 +13,8 @@ import { CATALOG } from "./catalog";
 import { derive } from "./derive";
 import { THEME_TOKENS } from "./tokens";
 
-// aria.fm-86ex. No DOM in these: vitest runs in the "node" environment here
-// because jsdom crashes on the Node in CI's container (vitest.config.ts), so
-// the module works against a StyleTarget that CSSStyleDeclaration satisfies
-// and a fake satisfies too.
+// aria.fm-86ex. No DOM: vitest runs in the "node" environment
+// (vitest.config.ts), so these drive a fake StyleTarget.
 
 function fakeTarget() {
   const props = new Map<string, string>();
@@ -61,9 +59,7 @@ describe("applyTokens", () => {
   });
 
   it("refuses a palette with a hole in it", () => {
-    // Writing a partial set leaves the PREVIOUS theme's value in place, which
-    // reads as one colour that refuses to change — a bug that only shows up
-    // on the second theme someone picks.
+    // A partial set would leave the previous theme's value in place.
     const partial = { ...tokensFor("nord") } as Record<string, string>;
     delete partial.border;
     const { target } = fakeTarget();
@@ -83,8 +79,7 @@ describe("applyTokens", () => {
 
 describe("the native palette", () => {
   it("is selected by removing overrides, not by applying aria.fm as a theme", () => {
-    // docs/theming.md: routing the native palette through the engine would
-    // let the app's own identity drift with the engine. globals.css owns it.
+    // docs/theming.md: globals.css owns the native palette.
     const { target, props } = fakeTarget();
     applyToTarget(target, { kind: "tokens", tokens: tokensFor("dracula"), mode: "dark" });
     expect(props.size).toBeGreaterThan(0);
@@ -110,8 +105,8 @@ describe("the native palette", () => {
 
 describe("color-scheme", () => {
   it("is set so native controls follow the palette", () => {
-    // globals.css pins dark. A light theme that does not say otherwise gets
-    // the browser's dark scrollbars and form widgets on a cream page.
+    // globals.css pins dark; a light theme must say otherwise or it gets dark
+    // native widgets.
     const { target, props } = fakeTarget();
     applyToTarget(target, { kind: "tokens", tokens: tokensFor("nord"), mode: "light" });
     expect(props.get("color-scheme")).toBe("light");
@@ -147,8 +142,8 @@ describe("applyTheme", () => {
   });
 
   it("keeps the theme when the crossfade itself fails", async () => {
-    // A failed ANIMATION must not look like a failed theme change. The swap
-    // happened inside the callback before the promise rejected.
+    // A failed animation must not look like a failed theme change; the swap
+    // already happened inside the callback.
     const { target, props } = fakeTarget();
     const host: TransitionHost = {
       documentElement: { style: target },

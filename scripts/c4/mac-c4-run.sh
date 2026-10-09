@@ -2,38 +2,23 @@
 # mac-c4-run.sh -- the C-4 contract on macOS: an install at N-1 updates itself
 # to N, in place, and the result IS the published artifact.
 #
-# The macOS lane was driven by hand over ssh for aria.fm-8l18. That left the
-# only record of it in prose, which is the shape this effort exists to stop
-# producing: a run nobody can repeat is a claim, not a check. This is that run
-# as a command (aria.fm-dsvh).
+# A repeatable form of the aria.fm-8l18 manual run (aria.fm-dsvh).
 #
-# WHAT IT DOES, and why each step is the way it is:
+#   1. Copies the .app out of the published N-1 dmg with ditto; cp -R drops the
+#      xattrs and resource forks a signed bundle seals.
+#   2. Places cmd/update-probe inside that bundle, because runningAppBundle()
+#      resolves the bundle from os.Executable().
+#   3. Runs the probe red twice first: told it is at 9.9.9, and run from
+#      outside a bundle.
+#   4. Applies, then compares the result by hash against the published N zip;
+#      the version string comes from the same release that could be wrong.
+#   5. Checks the signature with the requirement form. A bare `codesign
+#      --verify` passes an ad-hoc signature (aria.fm-9fwz).
 #
-#   1. Downloads the PUBLISHED N-1 dmg and copies the .app out of it with
-#      ditto. Not cp -R: a signed bundle seals extended attributes and
-#      resource forks, and a copy that drops them fails verification for a
-#      reason that has nothing to do with the update.
-#   2. Builds cmd/update-probe and places it INSIDE that bundle, because
-#      runningAppBundle() resolves the bundle from os.Executable(). A probe
-#      run from anywhere else correctly refuses to replace anything, which
-#      this script also proves rather than assuming.
-#   3. Runs the probe twice red before it runs it green -- told it is already
-#      at 9.9.9, and run from outside a bundle.
-#   4. Applies, then identifies the result BY HASH against an independently
-#      downloaded copy of the published N zip. "The version string changed" is
-#      a weaker claim than "these are the same bytes", and the version string
-#      is written by the same release that would be wrong.
-#   5. Checks the signature with the REQUIREMENT form. A bare `codesign
-#      --verify` returns 0 on an ad-hoc signature (aria.fm-9fwz), so it cannot
-#      tell a notarized bundle from one Apple would refuse.
+# It never touches /Applications; the work directory is removed on exit unless
+# --keep is passed.
 #
-# It never touches /Applications. Everything happens in a work directory that
-# is removed on the next run, so the machine's real install is not a
-# participant.
-#
-# ASCII ONLY. The Windows lane lost a run to an em dash: PowerShell read the
-# file as ANSI, the character became mojibake, and the quoting broke around
-# it. Different shell, same class of bug, and the cost of avoiding it is zero.
+# Keep this file ASCII only; non-ASCII has broken quoting in the Windows lane.
 #
 # Usage:
 #   scripts/c4/mac-c4-run.sh                 # 0.7.4 -> whatever is latest
@@ -121,10 +106,8 @@ CHECK="$("$PROBE" -from "$FROM" 2>&1 | tail -1)"
 echo "      $CHECK"
 TO="$(printf '%s' "$CHECK" | sed -n 's/.*"version":"v\([^"]*\)".*/\1/p')"
 URL="$(printf '%s' "$CHECK" | sed -n 's/.*"download_url":"\([^"]*\)".*/\1/p')"
-# Caught by running this script red, with FROM set to the current release:
-# every later step then failed for the same one reason, and the cascade of
-# five FAIL lines buried it. There is no N to update to, which is a misuse of
-# the script rather than a result about the updater -- say so once and stop.
+# FROM is already the current release: a misuse, not an updater result, so
+# stop once instead of cascading FAIL lines.
 case "$CHECK" in
   *'"status":"up_to_date"'*)
     echo
@@ -149,10 +132,8 @@ case "$APPLY" in
 esac
 AFTER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$LIVE/Contents/Info.plist" 2>/dev/null)"
 echo "      BEFORE ${BEFORE}  ->  AFTER ${AFTER}"
-# BOTH halves, and the second one is not redundant. Asserting only that the
-# bundle is now vN passes when the bundle was ALREADY vN and nothing happened
-# -- which is exactly what a red run of this script produced, a green PASS on
-# an update that never ran. "It changed, and it changed to N" is the claim.
+# Both halves: "is now vN" alone passes when the bundle already was vN and
+# nothing ran.
 if [ "$AFTER" = "$TO" ] && [ "$AFTER" != "$BEFORE" ]; then
   ok "the bundle on disk changed from v${BEFORE} to v${TO}"
 elif [ "$AFTER" = "$BEFORE" ]; then

@@ -6,14 +6,9 @@ import (
 	"testing"
 )
 
-// The cost being measured is the write-on-read in GetEntities: every cache HIT
-// bumps accessed_at, on a connection capped to one writer with WAL fsync per
-// commit. A warm batch of 50 is an ordinary page load — an album grid, a
-// playlist's tracks — so this is the common path, not a stress case.
-//
-// On a file-backed database, not ":memory:": an in-memory database has no
-// journal to fsync, which is exactly the cost in question. Benchmarking this
-// against ":memory:" would report a number that flatters the current code.
+// Measures the write-on-read in GetEntities: every cache hit bumps
+// accessed_at. A warm batch of 50 is an ordinary page load. File-backed, not
+// ":memory:", because the journal fsync is the cost in question.
 func benchStore(b *testing.B, n int) (*Store, []string) {
 	b.Helper()
 	s, err := Open(filepath.Join(b.TempDir(), "bench.db"))
@@ -41,9 +36,8 @@ func BenchmarkGetEntities50Hits(b *testing.B) {
 	}
 }
 
-// A read that hits nothing does no bumping at all, so it isolates the query
-// itself from the write-on-read. The gap between the two benchmarks IS the
-// cost of the bump.
+// A read that hits nothing does no bumping, so the gap between this and the
+// hits benchmark is the cost of the bump.
 func BenchmarkGetEntities50Misses(b *testing.B) {
 	s, _ := benchStore(b, 50)
 	miss := make([]string, 50)

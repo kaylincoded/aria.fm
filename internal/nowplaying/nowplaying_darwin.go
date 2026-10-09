@@ -19,14 +19,11 @@ import (
 // CGo, so the CGO_ENABLED=0 universal cross-build is unaffected.
 //
 // THREADING: MediaPlayer and TransformProcessType require the MAIN thread and
-// a running CFRunLoop (validated in the aria.fm-npm spike — a secondary-thread
-// run loop neither claims Now Playing nor delivers remote commands). So Run()
-// must be called on the process's main thread (cmd/aria-server hands it over
-// after starting the HTTP server in a goroutine), performs all setup there,
-// and pumps the run loop. Update() runs on other goroutines, so it never
-// touches Objective-C directly — it stashes the snapshot and wakes the run
-// loop, which applies it on the main thread (Objective-C + autorelease pools
-// are thread-bound; the first cut crashed doing objc off the main thread).
+// a running CFRunLoop; a secondary-thread run loop neither claims Now Playing
+// nor delivers remote commands (aria.fm-npm). So Run() must be called on the
+// main thread and pumps the run loop. Update() never touches Objective-C
+// (autorelease pools are thread-bound): it stashes the snapshot and wakes the
+// run loop, which applies it on the main thread.
 
 // MPNowPlayingPlaybackState values.
 const (

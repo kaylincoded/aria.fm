@@ -1,9 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { installBackend, installSocket, FIXTURE_CREDENTIAL } from "./fixtures/backend";
 
-// Proves the harness itself, before any product scenario relies on it. The
-// scenarios are w1-frontend-proof-05/-06; this file is the thing that says
-// they would be running against something real.
+// Proves the harness itself, before any product scenario relies on it.
 
 test("the built bundle boots against the fixture backend", async ({ page }) => {
   const log = await installBackend(page);

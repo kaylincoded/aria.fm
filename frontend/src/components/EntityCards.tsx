@@ -32,13 +32,8 @@ export function AlbumCard({
 }) {
   const cover = useTrackArt(artUrl(album.artwork, "large"));
   const year = releaseYearOf(album.releaseDate);
-  // Hover matches the artist page's album grid (aria.fm-x8xt). The same
-  // object was hovering two different ways depending on which page it was
-  // on: here the cover zoomed, there a panel lifted behind the whole tile.
-  // The panel won — it reads as "this card is the target" rather than as the
-  // artwork moving, and it does not push the image under its own rounded
-  // corners. Both grids were already identical, so the card was the whole
-  // difference.
+  // Hover matches the artist page's album grid (aria.fm-x8xt): a panel behind
+  // the tile, not a cover zoom.
   return (
     <button
       onClick={onClick}

@@ -124,8 +124,8 @@ func TestCompare(t *testing.T) {
 		want int
 	}{
 		{"unchanged", nil, statusOK},
-		// The case that started this (aria.fm-lf48.17): the service got
-		// slower, aria.fm didn't. End-to-end is a diagnostic now.
+		// The service got slower, aria.fm didn't: end-to-end is only a
+		// diagnostic (aria.fm-lf48.17).
 		{"upstream 15% slower, local flat", map[string][]float64{"search.warm": shift(total600, 90)}, statusOK},
 		// 200ms of aria.fm's own time is far past 10% of a 600ms call.
 		{"200ms injected into aria.fm's time", map[string][]float64{"search.warm.local": shift(local12, 200)}, statusRegression},

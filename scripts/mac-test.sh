@@ -1,19 +1,11 @@
 #!/usr/bin/env bash
 # Drive the Mac through the darwin P0 smoke set (aria.fm-tkl,
 # macos-support-plan §4.2) from the linux host, over ssh. This is the
-# release-gate half of the darwin test strategy (§4.5): merge-time
-# protection is linux CI only (P0-1 cross-compile gates); everything that
-# needs a real darwin kernel — go test, dlopen, CoreAudio, hdiutil — runs
-# here.
+# release-gate half of the darwin test strategy (§4.5): everything that needs
+# a real darwin kernel (go test, dlopen, CoreAudio, hdiutil) runs here.
 #
-# It used to target a disposable OSX-KVM VM. There is no VM: the Mac is the
-# darwin host and always was, and it is where every dmg is cut.
-#
-# IT SYNCS INTO ITS OWN DIRECTORY, and that is not a detail. ~/Projects/aria.fm
-# on that machine is a working dmg workspace — normally on a detached HEAD at
-# the tag being cut, with local edits and a stash. This script rsyncs
-# --delete, so pointing it there would destroy someone's work in progress. The
-# scratch path below belongs to the harness alone (aria.fm-c0s3).
+# It syncs into its own directory (aria.fm-c0s3). ~/Projects/aria.fm on the Mac
+# is a live dmg workspace with local edits, and this script rsyncs --delete.
 #
 # Usage: scripts/mac-test.sh [path-to-dmg]
 #   without a dmg — source-tree P0 set (P0-2/3/4/7)
@@ -26,7 +18,7 @@
 # under ~/toolchain/{go,node} or homebrew, and bun in the default location.
 # No librespot-ffi checkout is needed — the pinned cdylib is downloaded.
 # shellcheck disable=SC2016  # guest snippets are single-quoted on purpose:
-# their $-expressions must expand on the VM, not on the host.
+# their $-expressions must expand on the Mac, not on the host.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -36,19 +28,15 @@ if [ -n "$DMG" ] && [ ! -f "$DMG" ]; then
   exit 2
 fi
 
-# MAC_HOST/MAC_PORT override for a different darwin host; VM_HOST/VM_PORT are
-# still honoured so an existing invocation does not silently change target.
+# VM_HOST/VM_PORT are still honored so an existing invocation keeps its target.
 MAC_HOST="${MAC_HOST:-${VM_HOST:-macbook.local}}"
 MAC_PORT="${MAC_PORT:-${VM_PORT:-2222}}"
 
 # The harness's own tree. Never ~/Projects/aria.fm — see the header.
 REMOTE_DIR="${MAC_REMOTE_DIR:-src/aria.fm-p0gate}"
 
-# Every guest command runs under bash -s (the guest login shell is zsh) with
-# the pinned toolchain PATH and the same strict mode as this script.
-# REMOTE_DIR is injected here rather than interpolated into each snippet:
-# guest commands are single-quoted so their $-expressions expand on the Mac,
-# which means a host-side variable has to arrive as part of the environment.
+# Guest commands run under bash -s (the login shell is zsh). Snippets are
+# single-quoted, so host-side REMOTE_DIR is injected through this preamble.
 GUEST_PREAMBLE="export PATH=\"\$HOME/toolchain/go/bin:\$HOME/toolchain/node/bin:\$HOME/.bun/bin:\$HOME/.cargo/bin:/opt/homebrew/bin:\$PATH\"; REMOTE_DIR=${REMOTE_DIR}; set -euo pipefail"
 run_guest() {
   printf '%s\n' "$GUEST_PREAMBLE" "$1" |
@@ -82,17 +70,9 @@ rsync -az --delete -e "ssh -o BatchMode=yes -p ${MAC_PORT}" \
   ./ "${MAC_HOST}:${REMOTE_DIR}/"
 
 echo "==> stage librespot-ffi dylib (pinned published build for this host arch)"
-# Downloads the pinned cdylib rather than compiling one. The VM-era version of
-# this step required a librespot-ffi checkout and ran `cargo build --release`,
-# because that VM had to produce its own artifact with the rustup-pinned
-# toolchain. On a real Mac the published dylib IS the artifact releases embed,
-# and fetch-librespot-ffi.sh defaults to the HOST arch on macOS — so this
-# stages an arm64 dylib on Apple Silicon without a multi-minute Rust build on
-# someone's laptop. It still goes through fetch-librespot-ffi.sh, so the
-# Mach-O ISA gate (D3) stays structurally unskippable.
-#
-# To test a local FFI build instead, export LIBRESPOT_FFI_LIB=/path/to/dylib
-# before running this; the fetch script stages that in place of the download.
+# The published dylib is the artifact releases embed. Going through
+# fetch-librespot-ffi.sh keeps the Mach-O ISA gate (D3) unskippable.
+# LIBRESPOT_FFI_LIB=/path/to/dylib stages a local FFI build instead.
 if ! run_guest '
 cd ~/"$REMOTE_DIR"
 bash scripts/fetch-librespot-ffi.sh darwin
@@ -116,9 +96,8 @@ else
 fi
 
 echo "==> build production sidecar"
-# rsync excludes dist, so the frontend go:embed dir (internal/webui/dist)
-# must be restaged in the guest before a -tags production build — same copy
-# package-electron.sh does host-side.
+# rsync excludes dist, so the go:embed dir (internal/webui/dist) is restaged
+# in the guest, as package-electron.sh does host-side.
 BUILD_OK=1
 if ! run_guest '
 cd ~/"$REMOTE_DIR"
@@ -204,32 +183,13 @@ fi
 fi
 
 echo "==> P0-5: Electron shell E2E (frontend/e2e-shell)"
-# The SAME specs the linux runner executes (aria.fm-6uaj), run against a
-# darwin Electron build. Not a second mac-only harness: two harnesses drift,
-# and the point of this row is that mac gets the same assertions rather than
-# its own weaker ones.
+# The same specs the linux runner executes (aria.fm-6uaj, aria.fm-c0s3), so
+# mac gets the same assertions rather than a drifting second harness.
 #
-# This row was a hardcoded TODO that reported without executing — the exact
-# pattern the delivery audit exists to remove, and one the frontend contract
-# check has been naming out loud in every run (aria.fm-c0s3).
-#
-# Two assumptions the original TODO carried, both wrong when finally measured
-# on a real darwin host (macOS 26.5, Apple Silicon, 2026-09-13):
-#
-#   1. "It cannot run from an ssh-only session." It can. A plain ssh run
-#      opened a window and passed, as long as the user is logged in
-#      graphically. `launchctl asuser` is NOT the answer — it needs root and
-#      fails with "Could not switch to audit session: Operation not
-#      permitted" for an ordinary user.
-#   2. That `npm ci` leaves a usable Electron. It does not: this npm blocks
-#      postinstall, and running install.js by hand still produced a 236K stub
-#      of an .app whose framework was missing — while the cached zip was
-#      intact. Extracting that zip directly is what produced a working
-#      binary, so the harness does it rather than trusting the installer.
-# NOT `if !`. The first version of this row inherited a `!` from the branch it
-# replaced and recorded PASS when the specs FAILED — a row reporting green over
-# a red run, which is the exact thing this row was written to stop. Caught by
-# reading the transcript against the table rather than trusting the table.
+# This works over plain ssh as long as the user is logged in graphically
+# (`launchctl asuser` needs root). `npm ci` does not leave a usable Electron:
+# npm blocks postinstall and install.js yields a stub .app with no framework,
+# so the cached zip is extracted directly.
 if run_guest "
 cd ~/"$REMOTE_DIR"
 ( cd electron && npm ci >/dev/null 2>&1 || true )
@@ -259,35 +219,16 @@ fi
 
 echo "==> P0-7: audio-smoke (oto/AudioQueue API path)"
 # A pass means "the oto/CoreAudio API path works", never "audio quality OK"
-# (plan R4), so a non-zero exit is an API-path regression and the P0 table
-# requires exit 0.
+# (plan R4). The guard is tone + 30s because the constructor alone takes ~15s
+# over ssh.
 #
-# The hang guard was tone duration + 2s, written for a VM with a virtual HDA
-# device. Over ssh on a real Mac the constructor alone takes 15.1s — measured,
-# and 7.4ms on a desktop — so a 1-second tone finished well past the guard and
-# this row reported a hang that was really an init cost. Ceiling is now the
-# tone plus 30s.
-# And it cannot be validated over ssh at all, which is the honest state of
-# this row rather than a timeout to tune. Measured: the tone starts ("Playing
-# 1.00s of 440 Hz") and the process never finishes, because an ssh session has
-# no audio session to play into — CoreAudio accepts the samples and never
-# drains. Same shape as the sink-less virtual device the VM used to show.
-#
-# So this row SKIPs when the harness is driving over ssh, and says what is
-# therefore unproven. It is not a pass: the oto/CoreAudio path is NOT covered
-# by this gate.
-#
-# And running THIS SCRIPT on the Mac does not help either — run_guest always
-# goes over ssh, so the guest command lands in an ssh session no matter where
-# the script itself was started. The check has to be run directly, in a real
-# terminal on that machine:
+# Over ssh there is no audio session: the tone starts and never drains. Since
+# run_guest always uses ssh, this row SKIPs as UNPROVEN, even when the script
+# runs on the Mac. Run it in a real terminal on that machine instead:
 #
 #     cd <checkout> && go run ./cmd/audio-smoke -seconds 1
 #
-# It plays a one-second tone and should exit promptly; sitting there after the
-# tone is the failure this row is looking for. Reported as a gap rather than
-# hidden, because a green table quietly containing an unrun audio check is the
-# thing this gate exists to stop being.
+# It should exit promptly after the tone; hanging is the failure.
 if run_guest 'test -z "${SSH_CONNECTION:-}"'; then
   AUDIO_LOCAL=1
 else

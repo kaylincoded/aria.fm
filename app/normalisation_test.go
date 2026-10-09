@@ -8,10 +8,8 @@ import (
 	"aria.fm/internal/settings"
 )
 
-// The normalisation preference reaches librespot through exactly one argument
-// on the FFI start call. Nothing else observes it, so a break between the
-// settings file and that argument is silent — the setting appears to save, and
-// playback sounds the same as it did (aria.fm-ny3l).
+// The normalization preference reaches librespot only through one argument on
+// the FFI start call, so a break is silent (aria.fm-ny3l).
 
 func TestNormalisationPreferenceMapping(t *testing.T) {
 	for _, tc := range []struct {
@@ -47,9 +45,7 @@ func TestNormalisationPreferenceMapping(t *testing.T) {
 	}
 }
 
-// A nil settings store is a supported state — cmd/aria-server logs
-// "preferences will not persist" and carries on — and every other settings
-// read in app.go is nil-guarded for it.
+// A nil settings store is a supported state.
 func TestNormalisationPreferenceWithoutAStore(t *testing.T) {
 	a := &App{}
 	if got := a.normalisationPreference(); got.Mode != librespot.NormalisationOff {
@@ -57,13 +53,8 @@ func TestNormalisationPreferenceWithoutAStore(t *testing.T) {
 	}
 }
 
-// The mapping being right is not the same as it arriving. This drives the REAL
-// start path — the reconnect lifecycle, through production code — and reads
-// what the player was actually handed.
-//
-// Deliberately not a test that calls StartWithToken itself: that witnesses the
-// argument the test just passed, not the one app.go passes, and would stay
-// green if the production call site handed over a zero Normalisation.
+// Drives the real start path and reads what the player was handed, so it
+// fails if the production call site passes a zero Normalisation.
 func TestNormalisationReachesTheStartCall(t *testing.T) {
 	a, clk, _, lrs := lifecycleApp(t)
 	st, err := settings.NewStore(t.TempDir())

@@ -16,13 +16,9 @@ interface Props {
   className?: string;
 }
 
-// LikeButton toggles a track's Liked Songs membership. Hollow when not
-// saved, solid pink when saved — always visible, never hover-revealed,
-// so shape carries the state on every row (aria.fm-6al). Backed by the
-// shared librarySet cache, so toggling from any surface (this button,
-// the right-click menu, the now-playing bar) flips every other instance
-// live. Saved-state is read synchronously and refined by a background
-// contains-fetch when cold.
+// LikeButton toggles a track's Liked Songs membership. Always visible, never
+// hover-revealed, so shape carries the state on every row (aria.fm-6al).
+// Backed by the shared librarySet cache, so every surface stays in sync.
 export function LikeButton({ trackId, size = 16, className = "" }: Props) {
   const toast = useToast();
   const [saved, setSaved] = useState<boolean | undefined>(() =>

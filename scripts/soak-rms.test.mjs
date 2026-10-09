@@ -1,12 +1,8 @@
 // soak-rms.test.mjs — prove the live audio tripwire measures amplitude
 // (aria.fm-0fdd).
 //
-// scripts/audio-probe-selftest.sh proves the ROUTE: that the bytes reaching
-// the recorder came from the application's stream and not from a microphone.
-// It does not prove the arithmetic downstream of it. This does, against
-// signals whose correct answer is known in closed form, because a soak's
-// central claim ("the app was still emitting audio at minute sixty") is
-// exactly one number produced by this file.
+// scripts/audio-probe-selftest.sh proves the ROUTE; this proves the
+// arithmetic, against signals whose answer is known in closed form.
 //
 // A full-scale sine has RMS 1/sqrt(2), i.e. -3.01 dBFS. Half scale is -9.03.
 // Digital silence has no logarithm and must come back as null, not as 0 and

@@ -68,10 +68,9 @@ export type LibraryHit =
   | { kind: "playlist"; item: Playlist };
 
 // paletteLibraryHits ranks library matches for the palette: kind priority
-// (tracks > artists > albums > playlists — listening intent first), prefix
-// match beats substring within a kind, capped (P3: 3 rows, no show-more).
-// q must be normQuery'd; pools are the M2.7 caches, pre-filtered by the
-// caller where needed (e.g. dropping just-unsaved tracks).
+// (tracks > artists > albums > playlists), then prefix before substring
+// within a kind, capped. q must be normQuery'd; pools are the library caches,
+// pre-filtered by the caller where needed (e.g. dropping just-unsaved tracks).
 export function paletteLibraryHits(
   q: string,
   pools: {

@@ -1,33 +1,13 @@
 // The built-in themes (aria.fm-homx).
 //
-// TIER B, NOT TIER A — a reversal from the plan, made on measurement.
+// Built-ins are Tier B: they supply ground, text and accent (the accent kept
+// inert for aria.fm-8tg5.1), and derive() supplies the surface ramp. Editor
+// palettes' own surfaces are far more separated than aria.fm's (Catppuccin's
+// surface0 is 1.305 against its base; aria.fm's card is 1.098), so shipping
+// them would change the app's proportions rather than its palette.
 //
-// The plan said every built-in would author all 24 tokens by hand so that,
-// for example, Catppuccin's own surface0..2 were used rather than synthesised.
-// Measured against Catppuccin's own base, that ramp is:
-//
-//     surface0  1.305     aria.fm's card          1.098
-//     surface1  1.798     aria.fm's secondary     1.171
-//     surface2  2.457     aria.fm's border        1.348
-//     overlay0  3.358     aria.fm's border-hover  2.274
-//
-// Catppuccin's surfaces are built for an editor, where panels are meant to
-// read as separate objects. aria.fm's are built to almost disappear. Shipping
-// Catppuccin's ramp does not give you Catppuccin — it gives you a
-// differently-proportioned aria.fm, and the proportions are aria.fm's design
-// rather than the palette's to set.
-//
-// So a built-in supplies what is genuinely the theme's: its ground, its text,
-// and its accent (kept, inert, for aria.fm-8tg5.1). derive() supplies the
-// relationships, which are aria.fm's. Tier A stays in the schema for anyone
-// who wants total control over their own theme.
-//
-// One thing the measurement did endorse: Catppuccin's subtext0 sits 7.367
-// from its base and aria.fm's muted-foreground target is 7.370936. Two
-// designers arrived at the same place independently.
-//
-// Every anchor below is sourced, not recalled. `sourcedFrom` says exactly
-// where each pair came from, and docs/THEME-CREDITS.md is generated from it.
+// `sourcedFrom` records where each anchor came from; docs/THEME-CREDITS.md is
+// generated from it.
 
 import type { ThemeDocument } from "./schema";
 

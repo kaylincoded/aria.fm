@@ -38,8 +38,7 @@ fixture() {
 check() {
   local want="$1" desc="$2" dir="$3"; shift 3
   # An empty or non-fixture path would let the gate fall back to the real
-  # repo and "pass" without testing anything — which is how the first draft
-  # of this file reported 8 passes from broken fixtures.
+  # repo and "pass" without testing anything.
   case "$dir" in
     "$WORK"/?*) ;;
     *) printf 'FAIL  %-58s fixture path %q is not under the scratch dir\n' "$desc" "$dir"; fail=$((fail + 1)); return ;;

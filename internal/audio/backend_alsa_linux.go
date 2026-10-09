@@ -2,19 +2,10 @@
 
 // Audio sink for Linux, talking to ALSA through purego.
 //
-// Why not oto here: oto's unix driver is `#cgo pkg-config: alsa` with
-// `#include <alsa/asoundlib.h>` and a build constraint of
-// `!android && !darwin && !js && !windows && !nintendosdk && !playstation5` —
-// there is no tag that selects a non-cgo path. Depending on it makes the whole
-// sidecar a cgo binary on linux, which means CGO_ENABLED=0 fails outright and
-// any linux/arm64 build needs a C cross-toolchain plus a foreign-arch ALSA
-// sysroot (gcc-aarch64-linux-gnu + libc6-dev-arm64-cross + libasound2-dev:arm64).
-// That cost lands on every packaging path forever.
-//
-// dlopen'ing libasound at runtime is the same shape aria already uses for the
-// librespot cdylib (internal/librespot): no build-time dependency, no headers,
-// no cross sysroot, and `CGO_ENABLED=0 GOARCH=arm64 go build` just works.
-// libasound.so.2 is present on any Linux with working audio, and PipeWire and
+// Not oto: its unix driver is `#cgo pkg-config: alsa` with no build tag that
+// selects a non-cgo path, which would make the sidecar a cgo binary and force
+// a C cross-toolchain plus ALSA sysroot into every linux/arm64 build.
+// dlopen'ing libasound at runtime mirrors internal/librespot. PipeWire and
 // PulseAudio both ship ALSA plugins, so "default" routes through whichever
 // sound server is running rather than seizing the raw device.
 package audio
@@ -58,7 +49,7 @@ const (
 	errESTRPIPE = 86 // device suspended
 )
 
-// libasound entry points. Only the handful aria needs; all are real exported
+// libasound entry points. Only the handful we need; all are real exported
 // functions, not macros or inlines, so purego can bind them directly.
 var alsa struct {
 	once sync.Once
@@ -120,8 +111,7 @@ func alsaErr(op string, code int32) error {
 // alsaBackend streams s16le stereo from src to an ALSA PCM device.
 //
 // Backpressure comes for free: snd_pcm_writei blocks until the device has room,
-// so the reader goroutine stops pulling from src, so Player.Write blocks on the
-// pipe — the same throttling path oto provided.
+// so the reader stops pulling from src and Player.Write blocks on the pipe.
 type alsaBackend struct {
 	src io.Reader
 
@@ -137,15 +127,13 @@ type alsaBackend struct {
 	stopped bool
 
 	// needPrepare is set when the stream was dropped (reset, or a pause the
-	// device could not honour) and must be re-prepared before the next write.
+	// device could not honor) and must be re-prepared before the next write.
 	needPrepare bool
 
-	// epoch counts resets. The reader snapshots it before pulling from src and
-	// carries that snapshot down to writeAll; a mismatch means a reset landed
-	// while those bytes were in hand, so by backend.go's reset contract they
-	// are stale and must not reach the device. Bumped under devMu, and read
-	// under devMu in writeAll, so the bump is ordered with the drop it
-	// accompanies.
+	// epoch counts resets. The reader carries a snapshot down to writeAll; a
+	// mismatch means a reset landed while those bytes were in hand, so they
+	// are stale. Bumped and checked under devMu, so the bump is ordered with
+	// the drop it accompanies.
 	epoch atomic.Uint64
 
 	started atomic.Bool
@@ -184,13 +172,9 @@ func (b *alsaBackend) start() {
 // run is the single consumer of src. It is the only goroutine that reads from
 // src, so no locking is needed around the read itself.
 //
-// It takes one Read per iteration rather than io.ReadFull. ReadFull parks
-// holding whatever partial chunk it has already taken from the pipe, and
-// producers do not hand over exact multiples of alsaChunkBytes — so on pause,
-// when librespot stops feeding, the goroutine sat on up to a chunk of pre-pause
-// PCM that reset() could not see and that was written verbatim ahead of the
-// next track's first bytes (aria.fm-27lt). A plain Read blocks with nothing in
-// hand, which is the state reset() needs it to be in.
+// One Read per iteration, not io.ReadFull: ReadFull parks holding a partial
+// chunk that reset() cannot see, which then plays ahead of the next track
+// (aria.fm-27lt). A plain Read blocks with nothing in hand.
 func (b *alsaBackend) run() {
 	const frameBytes = ChannelCount * 2
 	buf := make([]byte, alsaChunkBytes)
@@ -219,11 +203,9 @@ func (b *alsaBackend) run() {
 		read, err := b.src.Read(buf[n:])
 		n += read
 
-		// Snapshot after the read, not before: a reset that lands while this
-		// goroutine is parked in Read must not condemn the bytes the read then
-		// returns, which are the next track's, not the last one's. What the
-		// snapshot protects is the window from here to the end of writeAll,
-		// where the bytes are in hand and reset cannot see them.
+		// Snapshot after the read: a reset while parked in Read must not
+		// condemn the bytes it then returns, which are the next track's. The
+		// snapshot guards the window from here to the end of writeAll.
 		gen := b.epoch.Load()
 
 		if n > 0 {
@@ -257,7 +239,7 @@ func (b *alsaBackend) waitRunnable() bool {
 	return !b.stopped
 }
 
-// writeAll pushes buf to the device, recovering from underruns and honouring
+// writeAll pushes buf to the device, recovering from underruns and honoring
 // short writes. gen is the reset generation buf was read under; a reset that
 // lands mid-buffer makes the remainder stale and it is dropped.
 func (b *alsaBackend) writeAll(buf []byte, gen uint64) error {
@@ -270,8 +252,6 @@ func (b *alsaBackend) writeAll(buf []byte, gen uint64) error {
 		}
 		if b.epoch.Load() != gen {
 			// reset() dropped the device queue since these bytes were read.
-			// Re-preparing and writing the rest of them would put back exactly
-			// what the reset was called to throw away.
 			b.devMu.Unlock()
 			return nil
 		}

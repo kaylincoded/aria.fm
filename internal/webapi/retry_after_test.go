@@ -11,9 +11,8 @@ import (
 	"time"
 )
 
-// aria.fm-j71: doRaw retried 429 and 5xx on a fixed 500ms and ignored
-// Spotify's Retry-After. Retrying sooner than the server asked is another
-// request the rate limiter counts, which is how a 429 becomes a longer one.
+// aria.fm-j71: doRaw must honor Spotify's Retry-After. Retrying sooner than
+// the server asked is how a 429 becomes a longer one.
 
 func TestParseRetryAfter(t *testing.T) {
 	now := time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC)
@@ -54,8 +53,7 @@ func TestParseRetryAfter(t *testing.T) {
 }
 
 // scriptedRT answers with a scripted sequence and records when each request
-// arrived, so the GAP between attempts can be asserted — which is the whole
-// behaviour under test.
+// arrived, so the GAP between attempts can be asserted.
 type scriptedRT struct {
 	mu       sync.Mutex
 	times    []time.Time
@@ -121,16 +119,9 @@ func TestRetryAfterIsHonouredWhenLongerThanTheFixedBackoff(t *testing.T) {
 	}
 }
 
-// The decision itself, as a table. Driving these through doRaw would mean
-// sleeping for each case, and the sub-second row cannot be produced through
-// doRaw at all in a deterministic way — Retry-After in seconds cannot express
-// less than a second, so only an HTTP-date lands there.
-//
-// That row is the reason this function exists as a function. An earlier
-// version inlined the rules in doRaw, and a mutation that let the header
-// shorten the backoff SURVIVED the whole suite: with seconds granularity
-// nothing could ever reach the floor, so the branch was unreachable through
-// the only door the tests had.
+// The decision itself, as a table. The sub-second row cannot be produced
+// through doRaw deterministically (only an HTTP-date expresses less than a
+// second), which is why retryWait is its own function.
 func TestRetryWait(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -185,7 +176,7 @@ func TestRetryAfterBeyondTheCapDoesNotRetry(t *testing.T) {
 	}
 }
 
-// No header at all: unchanged behaviour, one retry after the fixed backoff.
+// No header at all: unchanged behavior, one retry after the fixed backoff.
 func TestNoRetryAfterKeepsTheFixedBackoff(t *testing.T) {
 	rt := &scriptedRT{statuses: []int{500, 200}}
 	c := clientWith(rt)

@@ -1,19 +1,13 @@
 import { ChevronLeft, Menu, Search } from "lucide-react";
 import { useNav } from "../lib/nav";
 
-// Thin header strip above the page content. Every control in it is a bare
-// glyph with no fill, so they all wear .icon-press (globals.css): brighten
-// and shrink on press, fast down, settling back slow — the same press the
-// sidebar's footer icons answer with (aria.fm-jkcs). The back arrow pops one entry
-// off the nav stack; ESC and Alt+Left mirror it (App.tsx keybinds).
+// Thin header strip above the page content. Its controls are bare glyphs,
+// so they wear .icon-press like the sidebar's footer icons (aria.fm-jkcs).
+// ESC and Alt+Left mirror the back arrow (App.tsx keybinds).
 //
-// The strip's height (h-10 + border) is ALWAYS reserved, even on primary
-// pages where there's nothing to go back to — only the button itself is
-// gated on canBack. If the strip mounted/unmounted with canBack instead,
-// the content region below would gain/lose 40px the instant nav state
-// flips, jerking the whole page up a frame before the transition runs
-// (most visible popping a detail route back to Library). Keeping the
-// geometry constant lets the cross-fade carry the whole change.
+// The strip's height is ALWAYS reserved and only the button is gated on
+// canBack; otherwise the page jumps 40px the instant nav state flips, before
+// the cross-fade runs.
 export function BackBar({
   onOpenNav,
   onSearch,
@@ -26,8 +20,7 @@ export function BackBar({
     <div className="flex-shrink-0 h-10 px-3 flex items-center gap-1 border-b border-border/40 bg-background">
       {/* Below xs the sidebar is off-canvas, so this strip carries the only
           way back to it (aria.fm-b0a4). Same darwin drag-region carve-out as
-          the back button — the mac shell lays an invisible drag strip over
-          the top 50px and it would otherwise eat the tap. */}
+          the back button. */}
       {onOpenNav && (
         <button
           onClick={onOpenNav}
@@ -40,13 +33,9 @@ export function BackBar({
           </span>
         </button>
       )}
-      {/* Search in the top bar, at exactly the widths where the sidebar is
-          off-canvas (aria.fm-b0a4). Deliberately breaks the "one way to do
-          a thing" rule: with the drawer closed, search is two taps behind a
-          hamburger, and a reachable search affordance in the top bar is a
-          baseline expectation on phones — more so if this ever ships to
-          Android or iOS. Above xs the sidebar's own Search row is visible,
-          so this would just be a second door to the same room. */}
+      {/* Search in the top bar only where the sidebar is off-canvas
+          (aria.fm-b0a4): a deliberate second door, because phones expect
+          search reachable without opening the drawer. */}
       {onSearch && (
         <button
           onClick={onSearch}
@@ -62,13 +51,9 @@ export function BackBar({
       {canBack && (
         <button
           onClick={back}
-          // The macOS shell (electron/preload.js) lays an invisible
-          // -webkit-app-region:drag strip over the top 50px; this button sits
-          // inside it. Under [data-aria-shell=darwin], carve the button out of
-          // the drag region (no-drag) and raise it above the strip so the hole
-          // wins in paint order — otherwise the strip eats the click and the
-          // back nav is dead on mac (aria.fm-bck). Linux/windows/browser never
-          // get the attribute, so they keep the plain button.
+          // The macOS shell (electron/preload.js) lays an invisible drag
+          // strip over the top 50px. Carve the button out (no-drag) and raise
+          // it above the strip, or the strip eats the click (aria.fm-bck).
           className="flex items-center gap-1 px-2 py-1 -ml-1 text-xs text-muted-foreground hover:text-foreground icon-press rounded [[data-aria-shell=darwin]_&]:relative [[data-aria-shell=darwin]_&]:z-[1] [[data-aria-shell=darwin]_&]:[-webkit-app-region:no-drag]"
           aria-label="Back"
           title="Back (Esc)"

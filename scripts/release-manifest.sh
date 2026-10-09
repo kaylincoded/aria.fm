@@ -2,26 +2,17 @@
 # release-manifest.sh — describe a release's artifacts, derived from what the
 # registry actually holds.
 #
-# The updater's asset selection has broken twice from the same root: it
-# substring-matches a platform name against link names nobody enforces at
-# publish time (aria.fm-bwq on linux, then aria.fm-dsvh on macOS). Both times
-# the failure was silent, because "no asset matched" and "no newer release"
-# were the same answer.
-#
-# A manifest replaces the guess with a declaration. The generator reads
-# package_files, classifies each name through an explicit table, and refuses
-# to emit anything if a published file matches no rule — so an unrecognised
-# artifact stops the release on the maintainer's machine instead of being
-# silently unreachable on a user's (aria.fm-9lbw).
+# A manifest replaces the updater's substring match on link names
+# (aria.fm-bwq, aria.fm-dsvh) with a declaration. It refuses to emit anything
+# if a published file matches no rule, so an unrecognized artifact stops the
+# release instead of being silently unreachable for users (aria.fm-9lbw).
 #
 # Usage:
 #   scripts/release-manifest.sh <tag>            # print the manifest
 #   scripts/release-manifest.sh <tag> --check    # classify only; exit 1 on a gap
 #   scripts/release-manifest.sh --self-test      # the table, offline
 #
-# Exit codes are distinguishable on purpose, because the caller needs to tell
-# "this release does not exist yet" from "this release contains something I
-# cannot describe" — they call for completely different actions:
+# Exit codes:
 #   0  fine
 #   1  a published file matches no classification rule
 #   2  bad usage, or a missing tool
@@ -45,44 +36,27 @@ done
 
 # classify maps a published filename to "os arch kind applyable".
 #
-# applyable=false is a positive statement, not an omission: it says the
-# updater knows about this artifact and cannot apply it, which is what lets
-# the app report "a newer release exists but this install cannot update
-# itself" rather than "you are up to date".
-#
-# The dmgs are false because replacing an Apple-unsigned .app in place
-# reintroduces the Gatekeeper failure macos-support-plan.md documents; the
-# tarballs are false because renaming one over a running binary is not an
-# apply strategy. Both become true when their story changes, and the
-# conformance test in internal/updater notices when that happens.
+# applyable=false means the updater knows the artifact but cannot apply it,
+# so the app can say "a newer release exists but this install cannot update
+# itself" rather than "you are up to date". The conformance test in
+# internal/updater pins these values.
 classify() {
   case "$1" in
     aria-fm-setup-*.exe)          echo "windows amd64 installer true" ;;
-    # ORDER MATTERS. The arm64 AppImage also matches the generic AppImage
-    # pattern below, so it has to be tested first — reversed, every arm64
-    # install would be handed the x86_64 build and told it was correct. The
-    # self-test below pins this; it is not a style preference.
+    # Order matters: the arm64 AppImage also matches the generic pattern, so it
+    # must come first (pinned by the self-test).
     aria.fm-*-arm64.AppImage)     echo "linux arm64 appimage true" ;;
     aria.fm-*.AppImage)           echo "linux amd64 appimage true" ;;
     aria-fm-*-linux-x86_64.tar.gz)  echo "linux amd64 tarball false" ;;
     aria-fm-*-linux-aarch64.tar.gz) echo "linux arm64 tarball false" ;;
-    # Debian naming, not this project's: name_version_arch.deb with an
-    # underscore and a Debian arch token, because that is what apt and
-    # dpkg-scanpackages expect to parse. electron-builder produces exactly
-    # these two — amd64 for x64 and arm64 for arm64 — which was read out of
-    # getArtifactArchName in builder-util rather than assumed.
-    #
-    # applyable=false: the in-app updater cannot replace a dpkg-managed
-    # install without fighting the package manager, the same reason the
-    # tarball is false. apt is the update channel for these.
+    # Debian naming (name_version_arch.deb), as apt expects; electron-builder
+    # emits exactly these two arch tokens. apt is the update channel, so the
+    # in-app updater doesn't fight the package manager.
     aria-fm_*_amd64.deb)          echo "linux amd64 deb false" ;;
     aria-fm_*_arm64.deb)          echo "linux arm64 deb false" ;;
     # The zip of the .app is what an in-place macOS update applies
-    # (aria.fm-qcdr): a dmg is read-only and mounting one to copy out of it is
-    # not an atomic replace, so the dmg stays applyable=false and is the
-    # download-and-drag artifact. ORDER MATTERS here too — the zip patterns
-    # must precede nothing else, but keep them beside the dmgs so the pair is
-    # obvious to whoever edits this next.
+    # (aria.fm-qcdr); copying out of a mounted dmg is not an atomic replace,
+    # so the dmg is the download-and-drag artifact.
     aria-fm-*-mac-arm64.zip)      echo "darwin arm64 zip true" ;;
     aria-fm-*-mac-universal.zip)  echo "darwin universal zip true" ;;
     aria-fm-*-mac-arm64.dmg)      echo "darwin arm64 dmg false" ;;

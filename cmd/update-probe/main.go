@@ -1,25 +1,19 @@
-// update-probe performs a C-4 update run and reports what happened, so the
-// per-platform runs (aria.fm-8l18) are a command rather than a description.
+// Command update-probe performs a C-4 update run and reports what happened
+// (aria.fm-8l18).
 //
 //	update-probe -from 0.7.3            # check only
 //	update-probe -from 0.7.3 -apply     # check, verify and apply
 //
-// It drives the SAME internal/updater code the app uses — the manifest fetch
-// and its signature check, artifact selection for this install shape, the
-// artifact's own minisign verification, and the platform's apply strategy. A
-// probe that reimplemented any of that would be testing itself.
-//
-// Output is one JSON object on stdout so a run can be recorded verbatim
-// instead of retyped:
+// It drives the same internal/updater code the app uses: manifest fetch and
+// signature check, artifact selection, minisign verification, and the
+// platform's apply strategy. Output is one JSON object on stdout:
 //
 //	{"os":"windows","arch":"amd64","from":"0.7.3","available":true,
 //	 "version":"v0.7.4","status":"available","method":"installer",
 //	 "applied":true,"result":"C:\\Users\\...\\aria-fm-setup-123.exe"}
 //
-// ON WINDOWS "applied" MEANS THE INSTALLER WAS LAUNCHED, not that the upgrade
-// finished: applyViaInstaller hands off to NSIS and returns. The installed
-// version afterwards is the thing to check, and this probe deliberately does
-// not claim it.
+// On Windows "applied" means the installer was launched, not that the upgrade
+// finished; check the installed version afterwards.
 package main
 
 import (

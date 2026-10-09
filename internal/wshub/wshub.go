@@ -1,8 +1,7 @@
 // Package wshub is a small WebSocket fan-out hub. It accepts client
 // connections and broadcasts JSON-framed events to all of them. It
-// implements app.Emitter (Emit == Broadcast) so the headless HTTP server
-// can push the same events the Wails runtime would have emitted to the
-// frontend.
+// implements app.Emitter (Emit == Broadcast) so the HTTP server can push app
+// events to the frontend.
 //
 // The wire frame is {"event": <name>, "data": <payload>}, matching what a
 // Wails-style frontend event listener expects.
@@ -29,8 +28,8 @@ type frame struct {
 }
 
 // client wraps a single live connection with a buffered send channel so a
-// slow reader can't block the broadcaster. When the buffer overflows the
-// client is dropped.
+// slow reader can't block the broadcaster. When the buffer is full, frames
+// for that client are dropped; the client stays connected.
 type client struct {
 	conn *websocket.Conn
 	send chan []byte
@@ -122,13 +121,11 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		// The client offers apicred.Protocol plus a credential-bearing
-		// protocol; select only the plain one, so the credential is never
-		// echoed back in the response.
+		// Select only the plain protocol, never the credential-bearing one,
+		// so the credential is not echoed back in the response.
 		Subprotocols: []string{apicred.Protocol},
-		// Defense-in-depth alongside the explicit check above: the packaged
-		// renderer loads http://127.0.0.1:34115, so its Origin is known and
-		// stable — pin the upgrade to the same allowed hosts.
+		// Defense in depth alongside the explicit check above: pin the
+		// upgrade to the same allowed hosts.
 		OriginPatterns: h.allowedOrigins,
 	})
 	if err != nil {

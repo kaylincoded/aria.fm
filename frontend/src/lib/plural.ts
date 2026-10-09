@@ -1,10 +1,4 @@
-// Counts with the right noun. "1 tracks" shipped on every album with a single
-// track — which is every single, so it was on screen constantly (aria.fm-o27b).
-//
-// Seven call sites each interpolated a count and a hardcoded plural noun, so
-// each was independently wrong and none of them looked wrong: the bug only
-// appears at exactly one, and the sample data everyone develops against has
-// more than one of everything.
+// Counts with the right noun (aria.fm-o27b).
 
 /**
  * `count` followed by the noun, agreeing in number:
@@ -16,8 +10,7 @@
  * The plural form defaults to the singular plus "s"; pass one explicitly for
  * anything that does not inflect that way.
  *
- * Grouped with toLocaleString because every call site was already doing it, or
- * should have been — a four-figure library reads badly without it.
+ * Grouped with toLocaleString: a four-figure library reads badly without it.
  */
 export function plural(count: number, singular: string, pluralForm?: string): string {
   const word = count === 1 ? singular : (pluralForm ?? `${singular}s`);
