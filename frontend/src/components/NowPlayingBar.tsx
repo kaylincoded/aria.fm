@@ -40,6 +40,7 @@ import { useToast } from "./Toast";
 import type { Album, PlaybackState, RepeatState } from "../types/spotify";
 import { FadeImg } from "./FadeImg";
 import { sdkAlbum, sdkArtist, sdkTrack } from "../lib/legacy";
+import { logRejection } from "../lib/logRejection";
 
 // What the transport is allowed to do (aria.fm-ry1t):
 //   live     — a backend process holds this playback; everything works
@@ -182,7 +183,7 @@ export function NowPlayingBar({
   const volumeInteractRef = useRef(0);
 
   useEffect(() => {
-    backend.GetLocalVolume().then(setLocalVolume).catch(() => {});
+    backend.GetLocalVolume().then(setLocalVolume).catch(logRejection("GetLocalVolume"));
     const off = Events.On("volume:local", (ev) => {
       if (Date.now() - volumeInteractRef.current < 1000) return;
       const v = typeof ev.data === "number" ? ev.data : Number(ev.data);

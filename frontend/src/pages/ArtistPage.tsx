@@ -33,6 +33,7 @@ import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
 import type { Album, Artist, Track } from "../types/spotify";
 import { sdkAlbum, sdkArtist, sdkTrack } from "../lib/legacy";
+import { logRejection } from "../lib/logRejection";
 
 interface Props {
   id: string;
@@ -156,7 +157,7 @@ export function ArtistPage({
       .then((n) => {
         if (!cancelled && n > 0) setMonthlyListeners(n);
       })
-      .catch(() => {});
+      .catch(logRejection("GetArtistMonthlyListeners"));
     return () => {
       cancelled = true;
     };

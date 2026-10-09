@@ -12,6 +12,7 @@ import type {
   Playlist,
   SavedTrack,
 } from "../types/spotify";
+import { logRejection } from "./logRejection";
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -60,7 +61,7 @@ export function ensureCurrentUserID(): void {
       currentUserID = id;
       notify();
     })
-    .catch(() => {})
+    .catch(logRejection("GetCurrentUserID"))
     .finally(() => {
       userIDInFlight = false;
     });

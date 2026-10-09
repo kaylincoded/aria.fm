@@ -26,6 +26,7 @@ import { scrollRowToCenter } from "../lib/scroll";
 import type { Album, Track } from "../types/spotify";
 import { FadeImg } from "../components/FadeImg";
 import { sdkAlbum, sdkTrack } from "../lib/legacy";
+import { logRejection } from "../lib/logRejection";
 
 interface Props {
   id: string;
@@ -174,7 +175,7 @@ export function AlbumPage({
       .then((a) => {
         if (!cancelled) setArtistHero(a.images?.[0]?.url);
       })
-      .catch(() => {});
+      .catch(logRejection("getArtistCached"));
     return () => {
       cancelled = true;
     };
