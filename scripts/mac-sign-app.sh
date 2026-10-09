@@ -38,18 +38,22 @@ echo "signing $count mach-o binaries"
 
 # Deepest first: a container's signature covers its contents, so signing a
 # framework before the dylib inside it invalidates the framework.
+# Process substitution, not a pipe: a piped loop runs in a subshell and its
+# fail=1 never reaches the check below.
 fail=0
-awk '{print gsub(/\//,"/") "\t" $0}' "$machos" | sort -rn | cut -f2- |
 while IFS= read -r f; do
   codesign --force --options runtime --timestamp --sign "$ID" "$f" >/dev/null 2>&1 ||
     { echo "FAILED: $f" >&2; fail=1; }
-done
+done < <(awk '{print gsub(/\//,"/") "\t" $0}' "$machos" | sort -rn | cut -f2-)
 rm -f "$machos"
 
 # Then the nested bundles, then the app itself.
 for h in "$APP/Contents/Frameworks/"*.app "$APP/Contents/Frameworks/"*.framework; do
-  [ -e "$h" ] && codesign --force --options runtime --timestamp --sign "$ID" "$h" >/dev/null 2>&1
+  [ -e "$h" ] || continue
+  codesign --force --options runtime --timestamp --sign "$ID" "$h" >/dev/null 2>&1 ||
+    { echo "FAILED: $h" >&2; fail=1; }
 done
+[ "$fail" -eq 0 ] || { echo "FAIL  some binaries did not sign; see FAILED lines above" >&2; exit 1; }
 codesign --force --options runtime --timestamp --sign "$ID" "$APP" || exit 1
 
 echo "ok    signed $APP"
