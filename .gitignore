@@ -3,6 +3,7 @@
 .dolt/
 *.db
 .beads-credential-key
+.beads/
 
 # Go build output
 /aria
