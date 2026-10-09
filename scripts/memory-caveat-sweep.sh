@@ -9,9 +9,18 @@
 # just the count. A match is a reading task: is this caveat also on a ticket?
 #
 # Usage: scripts/memory-caveat-sweep.sh [--keys-only]
+#   --keys-only  print only the matching memory keys, one per line, for piping
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
+
+keys_only=0
+for arg in "$@"; do
+  case "$arg" in
+    --keys-only) keys_only=1 ;;
+    *) echo "usage: $0 [--keys-only]" >&2; exit 2 ;;
+  esac
+done
 
 command -v bd >/dev/null || { echo "bd not on PATH" >&2; exit 2; }
 
@@ -39,6 +48,14 @@ PATTERNS=(
 )
 
 q() { bd --readonly sql "$1" 2>/dev/null; }
+
+ANY_PATTERN=$(for pat in "${PATTERNS[@]}"; do printf "LOWER(value) LIKE '%%%s%%' OR " "$pat"; done | sed 's/ OR $//')
+
+if [ "$keys_only" -eq 1 ]; then
+  q "SELECT DISTINCT \`key\` FROM config WHERE \`key\` LIKE 'kv.memory.%' AND ($ANY_PATTERN) ORDER BY \`key\`" |
+    awk -F'|' 'NR>2 { gsub(/^[ \t]+|[ \t]+$/,"",$1); if ($1 ~ /^kv\.memory\./) print substr($1, 11) }'
+  exit 0
+fi
 
 total=$(q "SELECT COUNT(*) FROM config WHERE \`key\` LIKE 'kv.memory.%'" | sed -n '3p' | tr -d ' ')
 
@@ -70,9 +87,7 @@ done
 [ "$found" -eq 1 ] || echo "  (none)"
 
 echo
-matched=$(q "SELECT COUNT(DISTINCT \`key\`) FROM config WHERE \`key\` LIKE 'kv.memory.%' AND ($(
-  for pat in "${PATTERNS[@]}"; do printf "LOWER(value) LIKE '%%%s%%' OR " "$pat"; done | sed 's/ OR $//'
-))" | sed -n '3p' | tr -d ' ')
+matched=$(q "SELECT COUNT(DISTINCT \`key\`) FROM config WHERE \`key\` LIKE 'kv.memory.%' AND ($ANY_PATTERN)" | sed -n '3p' | tr -d ' ')
 echo "${matched:-0} of ${total} blobs matched at least one pattern."
 echo
 echo "A match is a reading task, not a verdict. For each: is this caveat also"
