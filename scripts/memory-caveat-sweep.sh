@@ -61,12 +61,13 @@ for pat in "${PATTERNS[@]}"; do
           awk -F'|' 'NR>2 { for (i=1;i<=NF;i++) gsub(/^[ \t]+|[ \t]+$/,"",$i)
                             if ($1 ~ /^kv\.memory\./) print $1 "\t" $2 }')
   [ -z "$rows" ] && continue
+  found=1
   printf '\n  [%s]\n' "$pat"
-  printf '%s\n' "$rows" | while IFS=$'\t' read -r key ctx; do
+  while IFS=$'\t' read -r key ctx; do
     printf '    %-52s %s\n' "${key#kv.memory.}" "…${ctx}…"
-    found=1
-  done
+  done <<< "$rows"
 done
+[ "$found" -eq 1 ] || echo "  (none)"
 
 echo
 matched=$(q "SELECT COUNT(DISTINCT \`key\`) FROM config WHERE \`key\` LIKE 'kv.memory.%' AND ($(
