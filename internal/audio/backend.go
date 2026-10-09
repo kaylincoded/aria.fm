@@ -19,15 +19,10 @@ type backend interface {
 	resume()
 
 	// reset discards audio already handed to the device, so the next resume
-	// starts from fresh source bytes rather than replaying the queue.
-	//
-	// "Already handed to the device" includes anything the backend has read
-	// from the source and not yet emitted — its own staging buffer counts, not
-	// just the device queue. A backend that drops the device ring but then
-	// plays out a chunk it was already holding still replays pre-reset audio,
-	// which is audible as a click at the head of the next track (aria.fm-27lt,
-	// and aria.fm-zh8 before it). No byte read from the source before a reset
-	// may reach the device after it.
+	// starts from fresh source bytes rather than replaying the queue. That
+	// includes the backend's own staging buffer: no byte read from the source
+	// before a reset may reach the device after it, or the next track starts
+	// with a click (aria.fm-27lt, aria.fm-zh8).
 	reset()
 
 	// setVolume applies a 0..1 software gain at the sink.

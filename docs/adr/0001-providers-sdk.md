@@ -183,6 +183,12 @@ implements it or declares that its controller already reports.
 
 ### 12. Runtimes
 
+> **Superseded in part (2026-10-02):** community providers run as WebAssembly
+> modules in a pure-Go runtime, not as sidecar processes. See the SDK repo's
+> ADR 0002 (aria.fm-hl3n.3). Until that runtime exists with its isolation
+> verified, community providers are disabled. Official providers are
+> unchanged (in-process).
+
 - **Official providers run in-process** (Go, linked into the app), plus any
   renderer components they ship as npm packages.
 - **Community providers run as sidecar processes** speaking a versioned

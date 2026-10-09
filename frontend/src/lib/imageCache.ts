@@ -1,11 +1,9 @@
 import type { Album, Artist } from "../types/spotify";
 import { warmPalette } from "./palette";
 
-// Cover-art access. Images are served by the Go image-proxy service (see
-// internal/imgproxy) from a same-origin route, backed by an on-disk cache
-// and long-lived Cache-Control so the WebView caches them too. The frontend
-// just points <img src> at that route — no blob fetching, no IndexedDB, no
-// in-memory LRU on the JS side (the proxy + WebView cache own all of that).
+// Cover-art access. Images are served by the Go image proxy (internal/imgproxy)
+// from a same-origin route with an on-disk cache and long-lived
+// Cache-Control; the frontend just points <img src> at it.
 //
 // ROUTE must match imgproxy.Route on the Go side. The proxy redirects any
 // non-Spotify host (e.g. off-Spotify avatars) or fetch failure straight to
@@ -54,12 +52,8 @@ function warm(url: string | undefined): void {
   });
 }
 
-// useTrackArt returns a renderable <img src> for a Spotify image URL.
-//
-// It is synchronous now: the URL points at the Go image proxy, which serves
-// the bytes (disk-cached) or redirects to the CDN. This replaces the old
-// fetch-to-blob path that also worked around a WebKitGTK blob-decode quirk —
-// a normal same-origin HTTP response sidesteps that entirely.
+// useTrackArt returns a renderable <img src> for a Spotify image URL, via
+// the image proxy.
 export function useTrackArt(url: string | undefined): string | undefined {
   return proxied(url);
 }
@@ -70,11 +64,8 @@ export function warmImage(url: string | undefined): void {
   warm(url);
 }
 
-// warmHero warms both the hero image bytes AND the ambient palette (keyed by
-// the same proxied url the backdrop derives its color field from). Pre-warming
-// the palette is what keeps the hero reveal fluid: without it the color only
-// extracts after the page mounts, so the shader blooms up from its default
-// slate a beat after the photo and text land.
+// warmHero warms both the hero image and the ambient palette (keyed by the
+// same proxied url), so the backdrop color doesn't land a beat after the photo.
 function warmHero(url: string | undefined): void {
   warm(url);
   idle(() => warmPalette(proxied(url)));

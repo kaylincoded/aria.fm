@@ -1,20 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { installBackend, installSocket, signedInDefaults } from "./fixtures/backend";
 
-// Drives a REAL aria-server, because the nonce exists nowhere else: vite
-// preview serves index.html verbatim, placeholder and all, and serves no
-// policy. playwright.config starts one as a second webServer, so this never
-// skips — an earlier version skipped when nothing was listening, and
-// check-frontend-contract.sh rejected it for exactly the right reason: in CI
-// it would have skipped every time and reported green without executing.
+// Drives a REAL aria-server, because vite preview serves index.html verbatim
+// with no policy. playwright.config starts one as a second webServer; this
+// must never skip, or CI reports green without executing.
 const SERVER = process.env.ARIA_PROBE_ORIGIN ?? "http://127.0.0.1:34230";
 
-// aria.fm-x1a1. A real session reported style-src-elem on the first dialog it
-// opened: react-style-singleton, three deps behind Radix's scroll-lock,
-// appends a <style> and reads __webpack_nonce__ to label it, which Vite never
-// defines. Proven both ways against the same server and the same dialog —
-// without the nonce script the report is
-// [{"directive":"style-src-elem","blocked":"inline"}]; with it, empty.
+// aria.fm-x1a1. react-style-singleton (behind Radix's scroll-lock) appends a
+// <style> on dialog open and labels it with __webpack_nonce__, which Vite
+// never defines.
 test("opening a dialog no longer violates style-src", async ({ page }) => {
   await installBackend(page, signedInDefaults);
   await installSocket(page);

@@ -1,9 +1,7 @@
-// Package store is aria's local SQLite metadata cache. It mirrors the
-// db.embeddable.music schema (tracks/albums/artists/playlists with cache
-// timestamps) so the frontend can read prepared local data via Go bindings
-// instead of orchestrating Spotify fetches on the webview render thread — the
-// fix for the library-scroll prefetch storm documented in
-// docs/research/webkit-hyprland-performance.md (aria.fm-kjs).
+// Package store is the local SQLite metadata cache. It mirrors the
+// db.embeddable.music schema so the frontend reads prepared local data
+// instead of orchestrating Spotify fetches on the webview render thread
+// (aria.fm-kjs, docs/research/webkit-hyprland-performance.md).
 package store
 
 import (

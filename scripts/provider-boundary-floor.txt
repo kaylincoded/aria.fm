@@ -1,0 +1,9 @@
+# Provider-specific lines left in aria.fm's product tree, counted by
+# scripts/check-provider-boundary.sh. This number only goes down, and it must
+# equal the current count. The Providers SDK migration (aria.fm-lf48) closes
+# when it reads 0.
+#
+# Lower it with `scripts/check-provider-boundary.sh --lower` in the same
+# commit that removes the coupling. Raising it needs a reason in the commit
+# message and a reviewer who agrees.
+1551

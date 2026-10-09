@@ -32,6 +32,7 @@ import { Toggle } from "./Toggle";
 import { useToast } from "./Toast";
 import { WhatsNewContent } from "./WhatsNew";
 import { FadeImg } from "./FadeImg";
+import { logRejection } from "../lib/logRejection";
 
 const REPO_URL = "https://gitlab.com/cmdly/aria.fm";
 const PRIVACY_URL = "https://aria.fm/privacy.html";
@@ -44,11 +45,9 @@ interface Props {
 }
 
 // PreferencesModal is the in-app full-screen overlay that hosts the
-// tabbed prefs UI. Opens on the first (General) tab.
+// tabbed prefs UI. Opens on the General tab.
 //
-// Loads settings + cache stats + settings.json path on open; remounting
-// (re-opening) re-fetches so external changes (e.g. the user edited the
-// file directly) show up.
+// Re-fetches settings on every open so external edits to the file show up.
 export function PreferencesModal({ open, onClose }: Props) {
   const [tab, setTab] = useState<Tab>("general");
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -67,7 +66,7 @@ export function PreferencesModal({ open, onClose }: Props) {
     backend
       .GetCacheStats()
       .then(setStats)
-      .catch(() => {});
+      .catch(logRejection("GetCacheStats"));
     backend
       .SettingsPath()
       .then(setSettingsPath)
@@ -99,16 +98,10 @@ export function PreferencesModal({ open, onClose }: Props) {
         className="relative w-[720px] max-w-[90vw] h-[520px] max-h-[90vh] bg-card border border-border rounded-lg shadow-2xl flex flex-col sm:flex-row overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* A 176px rail beside the content leaves ~230px for settings text on
-            a phone, which wrapped body copy to one word per line. Below sm
-            the rail lays down as a strip across the top: full width for the
-            content, and the rail's empty tail below five tabs disappears
-            with it (aria.fm-b0a4).
-
-            items-center is the strip's, and has to be released for the
-            column: stretched, the tabs fill the rail and their icons share
-            one axis, and the active fill spans the row it selects instead of
-            floating as a chip sized to its own label (aria.fm-p5no). */}
+        {/* Below sm the rail becomes a strip across the top, leaving the
+            content full width on a phone (aria.fm-b0a4). items-center is the
+            strip's only: in the column, stretched tabs share one icon axis
+            and the active fill spans the row (aria.fm-p5no). */}
         <nav className="flex-shrink-0 bg-secondary/30 border-b sm:border-b-0 sm:border-r border-border flex flex-row items-center gap-1 sm:flex-col sm:items-stretch sm:w-44 sm:gap-0.5 py-2 sm:py-3 px-2">
           {/* The rail's own caption. A horizontal strip is self-evident and
               the pane's name is already in the header beside it. */}
@@ -122,9 +115,8 @@ export function PreferencesModal({ open, onClose }: Props) {
           <TabButton tab="account" current={tab} onClick={setTab} icon={<UserIcon size={14} />} label="Account" />
           <TabButton tab="cache" current={tab} onClick={setTab} icon={<HardDrive size={14} />} label="Cache" />
           <TabButton tab="about" current={tab} onClick={setTab} icon={<Info size={14} />} label="About" />
-          {/* Below sm the strip is the modal's top row, so close belongs
-              here — top-right, where a dialog's close always is. The header
-              below carries it at sm+, where the header is the top row. */}
+          {/* Below sm the strip is the modal's top row, so close lives here;
+              at sm+ the header carries it. */}
           <button
             onClick={onClose}
             className="sm:hidden ml-auto self-center p-1 text-muted-foreground/80 hover:text-foreground transition"
@@ -134,14 +126,9 @@ export function PreferencesModal({ open, onClose }: Props) {
           </button>
         </nav>
 
-        {/* min-h-0 as well as min-w-0: at sm+ the dialog is a ROW and the width
-            guard is the one that matters, but below sm it is a COLUMN, and
-            without min-h-0 this child refuses to shrink below its content's
-            min-content height. The Playback tab is the one with enough content
-            to hit it — narrow enough and the EQ block wraps taller than the
-            520px dialog — so the column overflowed and the dialog's
-            overflow-hidden cut the settings-path footer in half
-            (aria.fm-34hv). */}
+        {/* min-h-0 as well as min-w-0: below sm the dialog is a COLUMN, and
+            without min-h-0 a tall tab (Playback's EQ) overflows and the
+            settings-path footer gets cut off (aria.fm-34hv). */}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           {/* Hidden below sm: the active tab names itself in the strip, so
               this row would repeat it and cost 44px of a phone's height. */}
@@ -165,10 +152,10 @@ export function PreferencesModal({ open, onClose }: Props) {
                 stats={stats}
                 onChanged={(next) => {
                   setSettings(next);
-                  backend.GetCacheStats().then(setStats).catch(() => {});
+                  backend.GetCacheStats().then(setStats).catch(logRejection("GetCacheStats"));
                 }}
                 onCleared={() => {
-                  backend.GetCacheStats().then(setStats).catch(() => {});
+                  backend.GetCacheStats().then(setStats).catch(logRejection("GetCacheStats"));
                 }}
               />
             )}
@@ -240,11 +227,8 @@ function TabButton({
       }`}
     >
       {icon}
-      {/* Only the active tab is labelled below sm. Five labels can't fit
-          across a phone, but an icon strip with nothing named makes you
-          decode glyphs — naming just the current one costs one label's
-          width and doubles as the pane title, which is why the header row
-          above can go away entirely at that size. */}
+      {/* Only the active tab is labeled below sm: five labels don't fit
+          across a phone, and the one label doubles as the pane title. */}
       <span className={`${active ? "inline" : "hidden"} sm:inline`}>{label}</span>
     </button>
   );
@@ -374,10 +358,8 @@ function CacheTab({
             <div>
               used {formatBytes(stats.used_bytes)} · {stats.file_count} files
             </div>
-            {/* The breakdown, because a single total is a number the user
-                cannot act on: 600 MB of cover art and 600 MB of audio call
-                for different responses, and until now neither was visible
-                at all (aria.fm-5eld). */}
+            {/* The breakdown: cover art and audio call for different
+                responses, so a single total isn't actionable (aria.fm-5eld). */}
             {stats.parts?.length ? (
               <ul className="mt-1 text-muted-foreground/60">
                 {stats.parts.map((p) => (
@@ -449,12 +431,9 @@ function formatBytes(n: number): string {
 }
 
 // AccountTab shows the signed-in user's profile + a sign-out shortcut.
-// Loads /v1/me on mount; the rest of the app already holds the session,
-// so this is a read-only view plus the logout action.
 function AccountTab() {
-  // Seed from the session cache (fetched + avatar-warmed at launch) so the
-  // tab paints instantly. The direct fetch below only runs on the cold path
-  // — the launch fetch failed — and doubles as its retry.
+  // Seed from the session cache (fetched at launch) so the tab paints
+  // instantly. The direct fetch below runs only if the launch fetch failed.
   const [profile, setProfile] = useState<AccountProfile | null>(
     () => peekAccountProfile() ?? null,
   );
@@ -572,17 +551,10 @@ function AccountTab() {
   );
 }
 
-// GeneralTab hosts app-level preferences: the auto-check-for-updates
-// toggle and the hotkey-hints mode.
-// Display scale (aria.fm-js84). The keyboard already does this — mod +/-/0 —
-// but a chord nobody is told about is a feature only its author has. The row
-// is the discoverable half: it names the setting, shows the current value,
-// and carries the way back to 100%.
+// Display scale (aria.fm-js84): the discoverable half of the mod +/-/0 chords.
 //
-// Reset lives in a fixed-width slot rather than appearing beside the stepper,
-// so the stepper doesn't jump sideways the moment you leave the default. It
-// shows only off-default: at 100% there is nothing to reset, and a permanent
-// dead control teaches people to ignore that spot.
+// Reset sits in a fixed-width slot so the stepper doesn't jump when it
+// appears, and shows only off-default.
 function DisplayScaleRow() {
   const [factor, setFactor] = useState(zoom.get());
   useEffect(() => zoom.subscribe(setFactor), []);
@@ -627,8 +599,7 @@ function DisplayScaleRow() {
               <Minus size={13} />
             </span>
           </button>
-          {/* Tabular width: the readout is 80%–150%, and a value that
-              re-centres the buttons on every step reads as a wobble. */}
+          {/* Tabular width so the buttons don't re-center on every step. */}
           <span className="w-11 text-center text-xs tabular-nums text-foreground/90">
             {zoom.label(factor)}
           </span>
@@ -650,14 +621,9 @@ function DisplayScaleRow() {
 
 // Preferences ▸ Appearance (aria.fm-dxxs).
 //
-// The list is the whole interface: aria.fm first, then the built-ins, then
-// anything the user authored, then Omarchy — and Omarchy only when a desktop
-// theme was actually detected. Opting out of it is free because it is opting
-// in (docs/theming.md).
-//
-// Selecting applies immediately rather than on a Save button. A palette is
-// something you judge by looking at it, and the whole app is behind this
-// modal.
+// The list: aria.fm first, then the built-ins, then anything the user
+// authored, then Omarchy only when a desktop theme was detected
+// (docs/theming.md). Selecting applies immediately, with no Save button.
 function AppearanceTab({
   settings,
   onChanged,
@@ -667,8 +633,8 @@ function AppearanceTab({
 }) {
   const toast = useToast();
   const current = settings?.ui?.theme ?? NATIVE_THEME;
-  // aria.fm-q6ub has not landed, so there is no omarchy document to offer and
-  // no custom store to read; both arrive through this same context.
+  // No omarchy document or custom store yet (aria.fm-q6ub); both will arrive
+  // through this context.
   const choices = useMemo(() => themeChoices(), []);
 
   // A stored theme this build cannot resolve already fell back at startup.
@@ -704,12 +670,9 @@ function AppearanceTab({
         </p>
       ) : null}
 
-      {/* A grid of tiles, each a miniature aria.fm (aria.fm-gqjo). The old
-          row showed the surface ramp as a strip of cells — and that ramp is
-          engineered to be nearly invisible, so four of its five cells were
-          the same colour on every theme and the palettes were
-          indistinguishable. A tile shows the ground carrying text and the
-          rose, which is the palette doing its actual job. */}
+      {/* A grid of tiles, each a miniature aria.fm (aria.fm-gqjo): the ground
+          carrying text and the rose tells palettes apart, where the
+          near-invisible surface ramp didn't. */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {choices.map((c) => {
           const active = c.ref === current;
@@ -777,6 +740,8 @@ function AppearanceTab({
   );
 }
 
+// GeneralTab hosts app-level preferences: display scale, update checks,
+// What's New, and the hotkey-hints mode.
 function GeneralTab({
   settings,
   onChanged,
@@ -884,10 +849,8 @@ function GeneralTab({
             palette.
           </span>
         </div>
-        {/* Segmented control: a recessed track holding all three options,
-            selected segment raised — the same physical track-and-thumb
-            grammar as the Toggle above it. Loose text options read as a tab
-            strip, which is view chrome, not a value picker. */}
+        {/* Segmented control, the same track-and-thumb grammar as the Toggle
+            above; loose text options would read as a tab strip. */}
         <div
           className="mt-0.5 flex flex-shrink-0 rounded-lg border border-border bg-background/60 p-0.5"
           role="radiogroup"
@@ -931,9 +894,9 @@ function AboutTab() {
   const toast = useToast();
 
   useEffect(() => {
-    backend.GetVersion().then(setVersion).catch(() => {});
-    backend.IsManagedInstall().then(setManaged).catch(() => {});
-    backend.GetWhatsNew().then(setNotes).catch(() => {});
+    backend.GetVersion().then(setVersion).catch(logRejection("GetVersion"));
+    backend.IsManagedInstall().then(setManaged).catch(logRejection("IsManagedInstall"));
+    backend.GetWhatsNew().then(setNotes).catch(logRejection("GetWhatsNew"));
   }, []);
 
   const check = async () => {
@@ -1056,10 +1019,8 @@ function AboutTab() {
                   ? "Update installed."
                   : "Update installed — restart aria.fm to finish."}
             </span>
-            {/* On macOS the bundle was replaced underneath the running
-                process, so a restart is the only way the new version takes
-                effect (aria.fm-qcdr). Offer it rather than leaving the user
-                to do it by hand and wonder whether it worked. */}
+            {/* On macOS the bundle was replaced under the running process, so
+                only a restart applies the update (aria.fm-qcdr). */}
             {info?.method !== "installer" && canRestart() && (
               <button
                 onClick={() => void restartShell()}
@@ -1109,13 +1070,10 @@ function AboutTab() {
   );
 }
 
-// PlaybackTab hosts the local audio-pipeline knobs: the 10-band
-// parametric EQ (aria.fm-q47y). Presets + band frequencies come from the
-// Go backend (the canonical spec); this tab only renders them. Slider
-// drags update local state immediately and persist on a trailing-edge
-// debounce — SetEQ writes settings.json on every call, and a 60 Hz drag
-// would hammer the disk (same lesson as the volume slider's
-// scheduleVolumePersist).
+// PlaybackTab hosts the playback and audio-pipeline knobs, including the
+// 10-band parametric EQ (aria.fm-q47y), whose presets and band frequencies
+// come from the Go backend. Slider drags persist on a trailing-edge
+// debounce: SetEQ writes settings.json on every call.
 function PlaybackTab({
   settings,
   onChanged,
@@ -1134,8 +1092,8 @@ function PlaybackTab({
   const gains = eq?.gains ?? Array(10).fill(0);
 
   useEffect(() => {
-    backend.GetEQPresets().then(setPresets).catch(() => {});
-    backend.GetEQBands().then(setBands).catch(() => {});
+    backend.GetEQPresets().then(setPresets).catch(logRejection("GetEQPresets"));
+    backend.GetEQBands().then(setBands).catch(logRejection("GetEQBands"));
   }, []);
   useEffect(() => () => {
     if (persistTimer.current) clearTimeout(persistTimer.current);
@@ -1176,18 +1134,13 @@ function PlaybackTab({
   const bandLabel = (f: number) =>
     f >= 1000 ? `${f / 1000}k` : `${Math.round(f)}`;
 
-  // "" (follow the account) reads as on, because that is what the account
-  // does for all but a handful of people — and the toggle has to say what
-  // will happen, not what is stored.
+  // "" (follow the account) reads as on, which is what almost every account
+  // does; the toggle says what will happen, not what is stored.
   const autoplay = (settings?.playback?.autoplay ?? "") !== "off";
 
-  // Absent reads as off: that is what every build through librespot-ffi 0.1.6
-  // did, and the toggle has to say what will happen rather than what is
-  // stored. On maps to "auto" — album gain in an album, track gain otherwise
-  // — which is what the Spotify clients do. The album/track split is not
-  // exposed; it is a preference almost nobody holds, and a two-way switch
-  // that answers "should this sound even?" is the honest shape of the
-  // question.
+  // Absent reads as off, the stored default. On maps to "auto" (album gain in
+  // an album, track gain otherwise), as the Spotify clients do; the
+  // album/track split is deliberately not exposed.
   const normalisation = (settings?.playback?.normalisation ?? "off") !== "off";
 
   const toggleNormalisation = async () => {
@@ -1305,12 +1258,8 @@ function PlaybackTab({
             </div>
             {gains.map((g, i) => {
               // Map dB (-12…+12) to a percent span from the 0 dB midpoint.
-              // The tooltip hangs on this wrapper, not on the input. .eq-fader
-              // sets direction:rtl — the recipe that puts max at the top of a
-              // vertical range input — and a native title tooltip inherits the
-              // element's base direction, so bidi reordering rendered
-              // "500 Hz: -2.0 dB" as "Hz: -2.0 dB 500". The wrapper is plain
-              // LTR; hovering the frequency label now shows it too.
+              // The tooltip hangs on this LTR wrapper: .eq-fader is
+              // direction:rtl, which bidi-reorders a native title tooltip.
               const off = (g / 24) * 100;
               const from = 50 + Math.min(0, off);
               const to = 50 + Math.max(0, off);
@@ -1348,25 +1297,12 @@ function PlaybackTab({
 }
 
 
-// PresetSelect is a listbox styled like the app's context menus, replacing the
-// native <select> the EQ preset used to be.
+// PresetSelect is a listbox styled like the app's context menus. A native
+// <select> popup is an OS-level menu that can't be themed (`color-scheme:
+// dark` doesn't take on this Linux Chromium build). `appearance: base-select`
+// is deliberately not used yet: its behavior still varies.
 //
-// The native control was the only one in the app, and it was the only surface
-// that didn't look like aria: the popup is an OS-level menu, so it rendered
-// square with a system-blue selection over an otherwise black, fully rounded
-// UI. `color-scheme: dark` is the documented lever for that popup and it does
-// not take on this Linux Chromium build, and even where it works it cannot
-// give the list rounded corners or a brand-coloured selection. <option> is not
-// styleable the way ordinary elements are, so matching the design system means
-// not using the native picker at all.
-//
-// Chromium 135+ can style the real thing via `appearance: base-select`, which
-// would keep native semantics for free. Deliberately not used: it is new
-// enough that behaviour still varies, and this component is small.
-//
-// Styling tracks ContextMenu.tsx (bg-card, border-border, rounded-md with
-// inset 6px-radius rows, shadow-2xl, hover:bg-foreground/5) so the two read
-// as the same control.
+// Styling tracks ContextMenu.tsx so the two read as the same control.
 function PresetSelect({
   value,
   options,
@@ -1379,9 +1315,8 @@ function PresetSelect({
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  // Dismiss on Escape or on a click outside. Both listeners are only mounted
-  // while open, so a closed select costs nothing. Escape is captured so it
-  // closes the list rather than the whole Preferences modal.
+  // Dismiss on Escape or a click outside, mounted only while open. Escape is
+  // captured so it closes the list rather than the Preferences modal.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -1423,13 +1358,9 @@ function PresetSelect({
         <div
           role="listbox"
           aria-label="EQ preset"
-          // No max-height/overflow: the list is a bounded set — the nine
-          // presets in eq.Presets() plus an optional "Custom" row — which at
-          // ~28px a row is comfortably shorter than the modal. An arbitrary cap
-          // here clipped it by about a row, so the only thing scrolling revealed
-          // was the container's own padding. If the Go preset table ever grows
-          // past what fits, that is the point to add real placement logic
-          // rather than to reinstate a magic number.
+          // No max-height: the nine presets in eq.Presets() plus an optional
+          // "Custom" row fit the modal. If the Go table outgrows it, add real
+          // placement logic rather than a magic cap.
           className="absolute right-0 z-10 mt-1 min-w-full rounded-md border border-border bg-card p-1.5 text-xs text-foreground shadow-2xl"
         >
           {options.map((name) => {
@@ -1444,9 +1375,8 @@ function PresetSelect({
                   onChange(name);
                   setOpen(false);
                 }}
-                // Selected uses a tinted brand wash rather than a solid fill —
-                // at full saturation a highlight bar this size shouts, and the
-                // rest of the app tints (active library row) instead of filling.
+                // Selected uses a tinted wash, like the rest of the app, not a
+                // solid fill.
                 className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-[6px] px-2.5 py-1.5 text-left ${
                   selected
                     ? "bg-primary/15 text-primary"

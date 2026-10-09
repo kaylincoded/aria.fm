@@ -4,15 +4,10 @@
 // continuation, de-duplicating across pages so the queue never repeats a
 // track it already served.
 //
-// The station's tracks are generated on demand by Spotify's autoplay engine
-// — a plain fetch of the seed_to_playlist station URI yields an empty shell,
-// so the autoplay context (bead aria.fm-ocrt) is the only source. Playback
-// itself is the caller's job: hand the returned track URIs to
-// me/player/play (URIs[]) and top up as the queue drains.
-//
-// All network I/O goes through the injected Backend, so the paging/dedup
-// state machine is exercised in tests with recorded fixtures and no live
-// session.
+// A plain fetch of the seed_to_playlist station URI yields an empty shell,
+// so the autoplay context (aria.fm-ocrt) is the only source of tracks.
+// Playback is the caller's job: hand the track URIs to me/player/play
+// (URIs[]) and top up as the queue drains.
 package radio
 
 import (

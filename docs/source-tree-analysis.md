@@ -77,6 +77,7 @@ aria.fm/
 │                                 #   bump-aur.sh, publish-aur.sh, publish-copr.sh, release-notes.sh, netcut.sh, …
 ├── Taskfile.yml                  # dev / build / test / lint / librespot:stage / frontend:*
 ├── librespot-ffi.version         # pinned prebuilt cdylib release (gitlab.com/cmdly/librespot-ffi)
+├── librespot-ffi.sha256          # sha256 of each artifact at that release; the fetch refuses anything else
 ├── aria-fm-release.pub           # minisign public key the updater verifies against
 └── go.mod, .gitlab-ci.yml, .copr/Makefile
 ```

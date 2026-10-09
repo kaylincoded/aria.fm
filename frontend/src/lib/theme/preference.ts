@@ -7,12 +7,9 @@
 //   "custom:<slug>"     a user's theme, from <config>/aria.fm/themes/
 //   "omarchy"           follow the desktop (Linux, aria.fm-q6ub)
 //
-// Nothing here throws and nothing falls back in silence. A reference that
-// cannot be resolved returns the native palette AND says why, because the
-// alternative is a user who picked a theme, got aria.fm's, and has nothing to
-// read. That happens for real: a settings file written by a newer build,
-// a custom theme file deleted from under the preference, or omarchy selected
-// on a machine that no longer has it.
+// Nothing here throws or falls back silently: an unresolvable reference (a
+// newer build's setting, a deleted custom theme, omarchy gone) returns the
+// native palette AND says why.
 
 import type { ThemeApplication } from "./apply";
 import { CATALOG } from "./catalog";
@@ -45,8 +42,8 @@ const native = (resolved: string, fallbackReason?: string): Resolution => ({
 function fromDocument(doc: ThemeDocument, ref: string): Resolution {
   const { tokens, warnings } = derive(doc);
   if (warnings.length) {
-    // derive() could not place every token. Rendering it anyway would show a
-    // palette with a hole in it and no explanation.
+    // derive() could not place every token; don't render a palette with a
+    // hole in it.
     return native(
       NATIVE_THEME,
       `${doc.name} could not be rendered: ${warnings[0].message}`,
@@ -103,12 +100,9 @@ export function resolveTheme(
 /**
  * Everything a preview tile needs to look like a tiny aria.fm.
  *
- * NOT the surface ramp as a row of cells (aria.fm-gqjo). Four of those five
- * sit between 1.098 and 1.348 contrast of the ground by design — aria.fm's
- * surfaces are meant to be nearly invisible — so a legend of them is the same
- * five dark squares on every theme, and Catppuccin, Nord and Dracula become
- * indistinguishable. What separates palettes at a glance is the ground, the
- * TEXT on it, and the accent.
+ * NOT the surface ramp as a row of cells (aria.fm-gqjo): the surfaces are
+ * nearly invisible by design, so every theme would look the same. What
+ * separates palettes is the ground, the text on it, and the accent.
  */
 export interface ThemePreview {
   background: string;
@@ -136,8 +130,8 @@ export function themeChoices(ctx: ResolveContext = {}): ThemeChoice[] {
       ref: NATIVE_THEME,
       name: "aria.fm",
       mode: "dark",
-      // The native palette is globals.css's, not derive()'s, so it is named
-      // here rather than computed — same reason resolveTheme returns "native".
+      // The native palette is globals.css's, not derive()'s, so it is listed
+      // here rather than computed.
       preview: {
         background: "#000000",
         card: "#0f0f0f",
@@ -156,8 +150,8 @@ export function themeChoices(ctx: ResolveContext = {}): ThemeChoice[] {
   for (const [slug, doc] of ctx.custom ?? []) {
     rows.push({ ref: `custom:${slug}`, name: doc.name, mode: doc.mode, preview: previewFor(doc) });
   }
-  // Only when a desktop theme was actually detected, and never selected for
-  // anyone: opting out is free because it is opting IN (docs/theming.md).
+  // Only when a desktop theme was detected, and never selected by default
+  // (docs/theming.md).
   if (ctx.omarchy) {
     rows.push({
       ref: "omarchy",

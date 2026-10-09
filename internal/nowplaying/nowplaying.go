@@ -1,19 +1,14 @@
 // Package nowplaying publishes playback metadata and receives media-key /
 // Control Center commands on platforms with a system "Now Playing" surface.
 //
-// It is the macOS sibling of the internal/mpris package: MPRIS covers the
-// Linux D-Bus desktop, this covers macOS's MPNowPlayingInfoCenter (the
-// Control Center / lock-screen widget) and MPRemoteCommandCenter (hardware
-// media keys, AirPods, Bluetooth transport buttons). The audio-producing
-// process owns both surfaces, and on macOS that is the aria-server sidecar
-// (it drives CoreAudio via oto) — so this lives in the Go core, not the
-// Electron shell (bead aria.fm-npm).
+// It is the macOS sibling of internal/mpris: MPNowPlayingInfoCenter and
+// MPRemoteCommandCenter. The audio-producing process owns both surfaces, and
+// on macOS that is the aria-server sidecar, so this lives in the Go core, not
+// the Electron shell (aria.fm-npm).
 //
-// darwin compiles nowplaying_darwin.go (a purego/objc implementation — no
-// CGo, matching the librespot + oto approach so the CGO_ENABLED=0 universal
-// cross-build keeps working). Every other platform compiles the no-op stub
-// in nowplaying_stub.go, whose NewServer returns an error that app startup
-// logs and ignores, exactly like mpris on non-linux.
+// darwin uses purego/objc (no CGo, so the CGO_ENABLED=0 universal cross-build
+// keeps working). Other platforms get a stub whose NewServer errors, which app
+// startup logs and ignores.
 package nowplaying
 
 // Status is the coarse playback state the OS widget reflects.

@@ -41,21 +41,19 @@ var ErrSetAutoplayUnsupported = errors.New("librespot: setting autoplay not supp
 
 // ErrSetNormalisationUnsupported signals that the loaded cdylib predates the
 // lrs_set_normalisation export (librespot-ffi < 0.1.8). The setting still
-// applies, but only from the next session — the caller has to restart to
-// honour it (aria.fm-oy56).
+// applies, but only from the next session; the caller has to restart to
+// honor it (aria.fm-oy56).
 var ErrSetNormalisationUnsupported = errors.New("librespot: setting normalisation live not supported by this librespot-ffi build")
 
 // ErrInvalidArgument is LRS_ERR_INVALID_ARG: the cdylib rejected an argument
-// rather than acting on it. Exported so cmd/ffi-smoke can tell it apart from
-// ErrNotInitialized, which is what makes an offline argument-marshalling check
-// possible — librespot-ffi validates arguments BEFORE the init gate, so a
-// deliberately bad argument and a good one produce different codes with no
-// network and no session.
+// rather than acting on it. librespot-ffi validates arguments before the init
+// gate, so cmd/ffi-smoke tells this apart from ErrNotInitialized to check
+// argument marshalling offline.
 var ErrInvalidArgument = errors.New("librespot: invalid argument")
 
 // ErrCredentialsUnsupported signals that the loaded cdylib predates
 // lrs_start_with_credentials (librespot-ffi 0.1.6). The caller falls back to
-// the OAuth grant rather than failing: a stored credential is an optimisation
+// the OAuth grant rather than failing: a stored credential is an optimization
 // over a browser consent, never the only way in (aria.fm-xzbk.3).
 var ErrCredentialsUnsupported = errors.New("librespot: starting from stored credentials not supported by this librespot-ffi build")
 
@@ -70,8 +68,7 @@ var ErrNotInitialized = errors.New("librespot: not initialized")
 type AutoplayMode int32
 
 const (
-	// AutoplayAccount defers to the account's own setting — what librespot
-	// did before this was configurable.
+	// AutoplayAccount defers to the account's own setting.
 	AutoplayAccount AutoplayMode = -1
 	// AutoplayOff stops when the album, playlist or queue ends.
 	AutoplayOff AutoplayMode = 0
@@ -79,21 +76,17 @@ const (
 	AutoplayOn AutoplayMode = 1
 )
 
-// NormalisationMode is how librespot normalises playback loudness
+// NormalisationMode is how librespot normalizes playback loudness
 // (librespot-ffi >= 0.1.7, aria.fm-3v0o).
 //
-// Why this exists: aria.fm pins the Connect volume to u16::MAX and attenuates
-// locally, so without normalisation the decoded stream runs at unity all the
-// way through librespot's convert stage. Lossy decode routinely overshoots
-// 0 dBFS on a loud master, and at unity that overshoot hard-clamps upstream of
-// our own volume control — turning the volume down cannot undo it. Spotify's
-// client normalises toward -14 LUFS, which on a loud master is a NEGATIVE
-// gain, and that negative gain is the headroom.
+// aria.fm pins the Connect volume to u16::MAX and attenuates locally, so
+// without normalization a loud master's decode overshoot hard-clamps upstream
+// of our volume control. Normalizing toward -14 LUFS is a negative gain on a
+// loud master, and that is the headroom.
 type NormalisationMode int32
 
 const (
-	// NormalisationOff leaves the stream at unity: the behaviour of every
-	// librespot-ffi through 0.1.6, and what a build still does when the
+	// NormalisationOff leaves the stream at unity; also the default when the
 	// preference is unset.
 	NormalisationOff NormalisationMode = 0
 	// NormalisationAuto uses album gain in an album context and track gain
@@ -117,7 +110,7 @@ const NormalisationPregainDefault = 0.0
 const NormalisationThresholdDefault = 0.0
 
 // Normalisation is the three arguments the FFI start calls take. The zero
-// value is off, which is the pre-0.1.7 behaviour.
+// value is off.
 type Normalisation struct {
 	Mode          NormalisationMode
 	PregainDB     float64
@@ -191,7 +184,7 @@ func (s *Session) Version() string {
 // RegisterEventHandler installs the Go callback for FFI events. Replaces
 // any prior handler. Pass nil to unregister.
 //
-// Internally wires a purego.NewCallback trampoline once per Session.
+// Each call registers a new purego.NewCallback trampoline.
 func (s *Session) RegisterEventHandler(fn EventHandler) {
 	s.mu.Lock()
 	s.handler = fn
@@ -210,8 +203,8 @@ func (s *Session) Init() error {
 }
 
 // StartWithToken launches the Spotify Connect session in controller mode
-// using the user's OAuth access token. Aria registers under `name` and
-// becomes the active playback device on the account — no Zeroconf, no
+// using the user's OAuth access token. This device registers under `name` and
+// becomes the active playback device on the account, with no Zeroconf or
 // device-picker handshake. Non-blocking; events drive the rest.
 //
 // cacheDir, when non-empty, enables librespot's audio + volume cache rooted
@@ -251,8 +244,7 @@ func (s *Session) StartWithToken(name, accessToken, cacheDir string, audioCacheL
 //
 // The argument is a login secret. It is never logged here, and callers must
 // keep it out of their own logs and off the wire: see safePayload in
-// app/librespot_events.go, which exists because it once was not
-// (aria.fm-d15g).
+// app/librespot_events.go (aria.fm-d15g).
 //
 // Returns ErrCredentialsUnsupported against a cdylib older than 0.1.6, and
 // ErrInvalidArgument when the JSON is not a Credentials object or carries an
@@ -336,11 +328,9 @@ func (s *Session) DiscoveryStop() error {
 // librespot's spclient. trackIDB62 is the bare base62 track id (NOT a
 // "spotify:track:" URI).
 //
-// Goes through librespot's own session.spclient().get_lyrics which
-// already wires the login5 bearer AND the `client-token` header that
-// color-lyrics requires alongside the user token — a hand-rolled HTTP
-// call from Go would have to reproduce both, and getting the client-token
-// shape right is a separate protocol on its own.
+// Goes through librespot's session.spclient().get_lyrics, which supplies the
+// login5 bearer and the `client-token` header color-lyrics requires; a
+// hand-rolled Go call would have to reproduce both.
 //
 // Returns ErrSessionNotReady when no session is connected yet.
 // Returns ErrLyricsNotFound when Spotify has no lyrics for the track
@@ -446,20 +436,11 @@ func (s *Session) GetAutoplayContext(seedURI string) ([]byte, error) {
 	}
 }
 
-// SetVolume sets playback volume locally via Spirc. percent is in 0-100;
-// internally converted to librespot's native u16 scale. Routes through
-// Spirc so the SoftMixer, Connect state (visible to Spotify cloud + other
-// clients), and on-disk volume cache update in lockstep.
-//
-// Returns ErrSessionNotReady when no librespot session is running —
-// caller should fall back to the Web API path in that case.
 // SetAutoplay decides whether Spotify keeps playing similar tracks once a
-// context runs out (aria.fm-bq4w).
-//
-// Applies to the RUNNING session from librespot-ffi 0.1.8 on, with no restart
-// (aria.fm-oy56); before that it took effect only from the next session. Safe
-// to call before the session starts, which is still the normal path — the host
-// seeds the preference and then connects.
+// context runs out (aria.fm-bq4w). Applies to the running session from
+// librespot-ffi 0.1.8 (aria.fm-oy56), only from the next session before that.
+// Normally called before the session starts: the host seeds the preference
+// and then connects.
 //
 // Returns ErrSetAutoplayUnsupported against a cdylib older than 0.1.6, where
 // the account's own setting stands.
@@ -473,17 +454,14 @@ func (s *Session) SetAutoplay(mode AutoplayMode) error {
 	return nil
 }
 
-// SetNormalisation applies a loudness-normalisation change to the RUNNING
-// player, with no restart and no interruption to what is playing
-// (aria.fm-oy56). The factor is recomputed for the track already loaded, so
-// the change is heard on that track rather than the next one.
-//
-// Takes the same Normalisation the start calls take, so there is one shape for
-// the setting and one place it is built (App.normalisationPreference).
+// SetNormalisation applies a loudness-normalization change to the running
+// player with no restart (aria.fm-oy56); the change is heard on the track
+// already loaded. Takes the same Normalisation the start calls take
+// (built by App.normalisationPreference).
 //
 // Returns ErrSetNormalisationUnsupported against a cdylib older than 0.1.8.
-// That is not a failure to save: the preference is already persisted, and the
-// caller's fallback is the session restart that used to be the only mechanism.
+// The preference is already persisted; the caller falls back to a session
+// restart.
 func (s *Session) SetNormalisation(norm Normalisation) error {
 	if s.r.setNormalisation == nil {
 		return ErrSetNormalisationUnsupported
@@ -495,6 +473,12 @@ func (s *Session) SetNormalisation(norm Normalisation) error {
 	return nil
 }
 
+// SetVolume sets playback volume locally via Spirc. percent is in 0-100,
+// converted to librespot's native u16 scale. Routes through Spirc so the
+// SoftMixer, Connect state, and on-disk volume cache update in lockstep.
+//
+// Returns ErrSessionNotReady when no librespot session is running; the
+// caller should fall back to the Web API path.
 func (s *Session) SetVolume(percent int) error {
 	switch {
 	case percent < 0:

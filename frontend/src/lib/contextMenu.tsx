@@ -8,19 +8,15 @@ import {
 } from "react";
 import { ContextMenu } from "../components/ContextMenu";
 
-// A single entry in a context menu — either an actionable item or a
-// horizontal separator. Items can carry a one-level submenu (the
-// component intentionally doesn't recurse beyond that; Spotify's menus
-// never nest deeper than ▸ → leaf list).
+// A single entry in a context menu: an actionable item or a separator. Items
+// can carry a one-level submenu; deeper nesting is intentionally unsupported.
 export type ContextMenuItem = ContextMenuActionItem | ContextMenuSeparator;
 
 export interface ContextMenuActionItem {
   kind?: "item";
   label: string;
-  // Optional leading icon column (e.g. ContextMenu's own icon library or
-  // a lucide-react glyph). Distinct from the `leading: 'check'` slot,
-  // which paints a green ✓ when the item represents a currently-on
-  // toggle state.
+  // Optional leading icon. Distinct from `leading: 'check'`, which paints a
+  // ✓ for a toggle that is currently on.
   icon?: ReactNode;
   leading?: "check";
   trailing?: "submenu" | "external";
@@ -34,10 +30,8 @@ export interface ContextMenuSeparator {
   kind: "separator";
 }
 
-// Minimal subset of a contextmenu/MouseEvent that open() actually needs.
-// Lets callers pass either a React.MouseEvent or a synthetic { clientX,
-// clientY } pair (handy when opening from a non-event flow, e.g. a
-// keyboard shortcut on a focused row).
+// Minimal subset of a MouseEvent that open() needs, so callers can also pass
+// a synthetic { clientX, clientY } (e.g. from a keyboard shortcut).
 export interface ContextMenuOpenSource {
   clientX: number;
   clientY: number;
@@ -45,11 +39,8 @@ export interface ContextMenuOpenSource {
   stopPropagation?: () => void;
 }
 
-// Items source: either a static array (snapshot) or a factory function
-// (re-evaluated whenever librarySet emits a change). Factory form is
-// what lets a right-click menu show "Save to Liked Songs" the moment
-// it opens and then flip to "Remove from Liked Songs ✓" live as the
-// background contains-fetch resolves — no close-and-reopen required.
+// Items source: a static array or a factory re-evaluated whenever librarySet
+// changes, so an open menu updates live as saved-state fetches resolve.
 export type ContextMenuItemsSource =
   | ContextMenuItem[]
   | (() => ContextMenuItem[]);

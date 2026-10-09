@@ -6,10 +6,9 @@ import { Vibrant } from "node-vibrant/browser";
 // §3.1). We pull a small, stable set of stops from the now-front cover and
 // feed them to the gradient as uniforms.
 //
-// Covers come from the same-origin Go image proxy (/img?u=...), so the
-// canvas node-vibrant draws into is NOT tainted — pixel reads succeed without
-// any CORS dance. Extraction is downscaled (maxDimension 96) and cached by
-// src string, so each album is sampled at most once per session.
+// Covers come from the same-origin image proxy, so the canvas is not tainted
+// and pixel reads succeed. Results are cached by src, so each cover is
+// sampled at most once per session.
 
 // Normalized linear-ish 0..1 RGB triplet (GLSL-ready).
 export type RGB = [number, number, number];

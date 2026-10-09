@@ -6,36 +6,24 @@
 //   "pull the network cable mid-playback -> banner appears within ~15s"
 //   "restore network -> banner clears"
 //
-// Both are deltas, and which instant they are measured FROM is the whole
-// question. With audio playing, the network going away and the librespot
-// session noticing are minutes apart — the read-ahead buffer and the on-disk
-// cache keep the music going — so "within 15s of the cut" and "within 15s of
-// the drop" are different claims with different answers. This module reports
-// both, separately, and never collapses them into one verdict.
+// With audio playing, the cut and the session noticing it are minutes apart
+// (the buffer and cache keep the music going), so "15s after the cut" and
+// "15s after the drop" are different claims. Both are reported separately.
 //
-// Rules it will not break:
-//   - The banner reading comes from the in-page DOM samples, which are read
-//     live at 2Hz. Frames say what the backend SENT; only the DOM says what a
-//     person would have seen.
-//   - "cleared" requires a sample that saw the banner gone AFTER a sample that
-//     saw it. A run that ended while the banner was still up did not observe a
-//     clear, and says so rather than reporting the last sample as one.
+// Rules:
+//   - The banner reading comes from the 2Hz DOM samples. Frames say what the
+//     backend SENT; only the DOM says what a person saw.
+//   - "cleared" requires a sample without the banner AFTER one with it. A run
+//     that ended with the banner up reports no clear.
 
 /** Session lifecycle states that mean the link is not up. */
 export const DOWN_STATES = new Set(["reconnecting", "disconnected"]);
 
 /**
- * The banner kinds that tell the user something.
- *
- * `unreachable` is the one aria.fm-o8dt's fix added, and for a plain cable
- * pull it is the ONLY one reachable: the librespot session stays `connected`
- * throughout, so none of the session-driven kinds can fire. Runs 1-3 showed
- * no banner at all for exactly that reason.
- *
- * `connecting` is deliberately NOT in here. It was on screen for almost the
- * whole of run 5 and it carries no attempt count, no countdown and nothing to
- * do — scoring it as "the banner appeared" is how a run that told the user
- * nothing useful would pass.
+ * The banner kinds that tell the user something. `unreachable`
+ * (aria.fm-o8dt) is the only one a plain cable pull reaches, since the
+ * session stays `connected`. `connecting` is excluded: it has no attempt
+ * count, countdown or action, so it must not score as "the banner appeared".
  */
 export const OUTAGE_BANNERS = new Set(["unreachable", "reconnecting", "disconnected"]);
 
@@ -64,12 +52,8 @@ export function reachTransitions(frames) {
 }
 
 /**
- * When the frontend was first told the backend could not reach Spotify.
- *
- * This is the instant aria.fm-a8t's "~15s" is actually about, and before the
- * fix there was no frame that could carry it: the whole defect was that the
- * backend knew (a timed-out poll every 15 seconds, in its own log) and said
- * nothing.
+ * When the frontend was first told the backend could not reach Spotify: the
+ * instant aria.fm-a8t's "~15s" is about.
  */
 export function unreachableAt(frames) {
   const t = reachTransitions(frames).find((x) => x.state === "lost");
@@ -104,10 +88,8 @@ export function reconnectedAt(frames) {
 
 /**
  * What a person watching the window would have seen, from the 2Hz samples.
- *
- * `shown` is false when no sample ever carried a banner — and in that case
- * every derived time is null rather than 0, because "it appeared at offset 0"
- * and "it never appeared" must not render the same way.
+ * When no sample carried a banner, every time is null rather than 0 so
+ * "appeared at offset 0" and "never appeared" stay distinct.
  */
 export function bannerSpan(samples, kinds = null) {
   const seen = samples.filter((s) => s.banner && (!kinds || kinds.has(s.banner)));
@@ -132,13 +114,8 @@ export function bannerSpan(samples, kinds = null) {
 const delta = (from, to) => (from === null || to === null ? null : to - from);
 
 /**
- * When the outage actually ended, and how.
- *
- * An outage ends either because it was lifted early or because the cut ran out
- * its clock. Both are real endings, and a run that only knows about the first
- * cannot say whether a late drop happened during the outage or after it — which
- * is the exact distinction three inconclusive runs turned on. So the expiry
- * counts too.
+ * When the outage ended: lifted early, or the cut expired. The expiry counts
+ * so a late drop can be placed inside or after the outage.
  */
 export function outageEnd(run) {
   if (run.restoredAt) return { t: run.restoredAt, how: "restored early, on the drop" };
@@ -157,15 +134,8 @@ export function timeline(run) {
   const restored = run.restoredAt ?? null;
   const back = reconnectedAt(frames);
   const end = outageEnd(run);
-  // Two spans, deliberately.
-  //
-  // `banner` is every strip that was physically on screen, which is what a
-  // record of the run has to be able to quote. `actionable` narrows to the
-  // kinds that tell the user something — and the gap between them is a
-  // finding in its own right. For almost the whole of run 5 the strip on
-  // screen read "Connecting to Spotify…": no attempt count, no countdown, no
-  // explanation, nothing to do. The one with the affordances was up for 1.0
-  // second.
+  // `banner` is every strip on screen; `actionable` narrows to OUTAGE_BANNERS.
+  // The gap between them is a finding of its own.
   const banner = bannerSpan(samples);
   const actionable = bannerSpan(samples, OUTAGE_BANNERS);
   const unreachable = unreachableAt(frames);
@@ -181,10 +151,8 @@ export function timeline(run) {
     actionable,
     actionableAfterCutMs: delta(cut, actionable.firstAt),
     actionableAfterDropMs: delta(drop, actionable.firstAt),
-    // THE NUMBER THE TICKET ASKS FOR. How long after the cable came out the
-    // frontend was told the backend could not reach Spotify. Measured live
-    // before the fix as 357.7s, 530.8s, and never — and those are session
-    // drops, because there was no other signal to measure.
+    // THE NUMBER THE TICKET ASKS FOR: how long after the cut the frontend
+    // was told Spotify was unreachable.
     unreachableAt: unreachable,
     unreachableAfterCutMs: delta(cut, unreachable),
     reachableAgainAt: reachBack,
@@ -192,14 +160,12 @@ export function timeline(run) {
     // The two claims, kept apart.
     bannerAfterCutMs: delta(cut, banner.firstAt),
     bannerAfterDropMs: delta(drop, banner.firstAt),
-    // How long the app played on regardless — the buffer's contribution, and
-    // the reason the first number is not the second.
+    // How long the buffer kept the app playing after the cut.
     dropAfterCutMs: delta(cut, drop),
     reconnectAfterRestoreMs: delta(restored, back),
     bannerClearedAfterReconnectMs: delta(back, banner.clearedAt),
-    // A drop that happened after the network was already back is the shape
-    // that made three earlier runs unable to answer anything: the reconnect
-    // then succeeds immediately because there is nothing wrong any more.
+    // A drop after the network is back reconnects instantly and answers
+    // nothing about the outage.
     outageEndedAt: end.t,
     outageEndedHow: end.how,
     reconnectAfterOutageEndMs: delta(end.t, back),
@@ -210,15 +176,10 @@ export function timeline(run) {
 const secs = (ms) => (ms === null ? "n/a" : `${(ms / 1000).toFixed(1)}s`);
 
 /**
- * A signed offset, rendered so the sign cannot be read as a typo.
- *
- * Run 5 produced two negative ones and both are real: the banner went up 6.9s
- * BEFORE the first `reconnecting` frame (the teardown put the session into
- * `connecting`, which raises its own strip), and it came down 1.5s BEFORE the
- * reconnect landed (entering `reconnecting` hides the strip again under the
- * 4000ms reveal delay, so the clear was not the reconnect's doing). Printing
- * "-6.9s after the drop" invites both to be read as measurement errors and
- * dismissed, when each one names a distinct piece of the behaviour.
+ * A signed offset, rendered in words so a negative one is not read as a
+ * measurement error. Negatives are real: `connecting` raises its own strip
+ * before the drop, and entering `reconnecting` hides it under the 4000ms
+ * reveal delay before the reconnect lands.
  */
 const rel = (ms, after, before) =>
   ms === null ? "n/a" : ms >= 0 ? `${secs(ms)} ${after}` : `${secs(-ms)} ${before}`;
@@ -252,9 +213,7 @@ export function render(tl) {
   L.push("");
   L.push("session:state transitions:");
   for (const x of tl.transitions) {
-    // A transition can precede the cut — with --cut-on-restart the teardown
-    // is deliberately a moment earlier — so the sign lives in the label
-    // rather than turning "t+" into "t+ -".
+    // With --cut-on-restart a transition can precede the cut.
     const d = delta(tl.cutAt, x.t);
     const at = d === null ? "t+?" : d < 0 ? `t-${secs(-d)}` : `t+${secs(d)}`;
     L.push(`  ${at.padStart(9)}  ${x.state}${x.state === "reconnecting" ? ` attempt ${x.attempt}/${x.maxAttempts} next_retry ${x.nextRetryInMs}ms` : ""}`);

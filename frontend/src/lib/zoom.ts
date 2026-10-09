@@ -1,19 +1,12 @@
 // Display scale (aria.fm-js84).
 //
-// Zoom belongs to the screen you're sitting at, not to the account — a
-// 4K laptop and a 1080p desktop signed into the same aria want different
-// numbers — so it persists in localStorage next to the sidebar mode, not in
-// backend settings.
+// Zoom belongs to the screen, not the account, so it persists in localStorage
+// rather than backend settings.
 //
-// The mechanism is the shell's own zoom factor (webFrame), not a CSS
-// transform: real zoom shrinks the layout viewport, so 100vh keeps meaning
-// "the window" and the hero, the frost panel and the h-screen root all stay
-// honest. A CSS `zoom` on :root would multiply those instead, and the app
-// would grow past its own window at 125%.
-//
-// Outside the Electron shell (browser-served dev) there is nothing to drive:
-// the browser's native Ctrl +/- already does exactly this, better. Callers
-// check supported() and leave the platform's own zoom alone.
+// It uses the shell's zoom factor (webFrame), not CSS: real zoom shrinks the
+// layout viewport so 100vh still means the window, where a CSS `zoom` on
+// :root would grow the app past its window. Outside the Electron shell the
+// browser's own Ctrl +/- does this; callers check supported().
 
 const KEY = "aria.zoom";
 

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"aria.fm/internal/apicred"
 	"aria.fm/internal/wshub"
 )
 
@@ -28,8 +30,8 @@ func TestSummariseExtractsTheTwoFieldsTheContractTurnsOn(t *testing.T) {
 		frame: `{"event":"session:state","data":{"state":"connected","attempt":0}}`,
 		want:  eventRecord{Event: "session:state", State: "connected"},
 	}, {
-		// The device name is the field that separates "Aria is playing"
-		// from "the user's phone is playing and Aria can see it".
+		// The device name separates "aria.fm is playing" from "the user's
+		// phone is playing and aria.fm can see it".
 		name:  "playback:state carries the active device",
 		frame: `{"event":"playback:state","data":{"device":{"name":"aria.fm (nova)"},"is_playing":true}}`,
 		want:  eventRecord{Event: "playback:state", Device: "aria.fm (nova)", Play: boolp(true)},
@@ -67,9 +69,8 @@ func TestSummariseDropsNoiseAndNonsense(t *testing.T) {
 	}
 }
 
-// A payload is not supposed to carry credential material and does not today.
-// The capture must not depend on that staying true, because the artifact
-// outlives the assumption.
+// No payload carries credential material today; the capture must not rely on
+// that, because the artifact outlives the assumption.
 func TestSummariseRedactsPayloadFields(t *testing.T) {
 	tok := "BQDxLpKQrT7mVn2ZcW9aYbHsGf4eJdRu6XiNo1PvCkAtElOy3ZgMqSwBhUrIzTnFdVxJeKpCbLaYoQmWsRtUvNxZyAbCd"
 	got := summarise([]byte(`{"event":"playback:state","data":{"device":{"name":"` + tok + `"}}}`))
@@ -81,12 +82,13 @@ func TestSummariseRedactsPayloadFields(t *testing.T) {
 	}
 }
 
-// End to end against the app's real hub, including its cross-origin rule.
-// The rig attaches with no Origin header, which localorigin.Allowed permits;
-// if that ever changes, this fails here rather than in the middle of the
-// user's one run.
+// End to end against the app's real hub, including its cross-origin rule and
+// its credential check (aria.fm-hl3n.6). The rig attaches with no Origin
+// header and the run's credential; if either rule changes, this fails here
+// rather than in the middle of the user's one run.
 func TestEventsCaptureAttachesToTheRealHub(t *testing.T) {
-	hub := wshub.New("127.0.0.1:34115")
+	const credential = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	hub := wshub.New(func(r *http.Request) bool { return apicred.Valid(r, credential) }, "127.0.0.1:34115")
 	srv := httptest.NewServer(hub)
 	defer srv.Close()
 
@@ -94,7 +96,9 @@ func TestEventsCaptureAttachesToTheRealHub(t *testing.T) {
 	url := "ws://" + strings.TrimPrefix(srv.URL, "http://") + "/ws"
 
 	done := make(chan error, 1)
-	go func() { done <- runEvents([]string{"-url", url, "-out", out, "-connect-timeout", "10s"}) }()
+	go func() {
+		done <- runEvents([]string{"-url", url, "-out", out, "-connect-timeout", "10s", "-credential", credential})
+	}()
 
 	// Broadcast until a frame lands in the file: the capture has to be
 	// attached before the hub will fan anything out to it, and there is no

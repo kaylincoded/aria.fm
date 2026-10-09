@@ -3,7 +3,7 @@
 # signed and notarized (aria.fm-9fwz).
 #
 # Run on the Mac: scripts/verify-mac-signature.sh <artifact> [artifact...]
-# An artifact may be a .dmg, a .app, or a bare mach-o binary.
+# An artifact may be a .dmg, .zip, .app, or a bare mach-o binary.
 #
 # WHY THIS EXISTS. Three checks that look like verification are not:
 #
@@ -15,19 +15,15 @@
 #                                        errSecInternalComponent and the
 #                                        release continues
 #
-# So this asserts four things that an unsigned or half-signed artifact cannot
-# satisfy, and names which one failed:
+# So this asserts, and names which one failed:
 #
-#   1. the Developer ID ANCHOR, by requirement, not by "valid on disk"
-#   2. the hardened runtime flag        — notarization refuses without it
-#   3. a secure timestamp               — notarization refuses without it
-#   4. EVERY nested mach-o, individually — this is the one that catches what
-#      --deep misses: an executable in Contents/Resources is not a bundle, and
-#      aria.fm ships the Go sidecar exactly there
+#   1. the Developer ID anchor, by requirement
+#   2. the hardened runtime flag (code only; notarization requires it)
+#   3. a secure timestamp (notarization requires it)
+#   4. every nested mach-o individually: --deep skips executables outside
+#      bundle locations, and the Go sidecar lives in Contents/Resources
 #
-# For a dmg it additionally requires a STAPLED notarization ticket, because a
-# ticket that only exists on Apple's servers leaves a first launch dependent on
-# the network.
+# A dmg also needs a stapled ticket, so first launch doesn't need the network.
 #
 # Exit 0 only if every artifact passes every applicable check.
 
@@ -40,13 +36,8 @@ fail=0
 ok()   { printf '  ok    %s\n' "$1"; }
 bad()  { printf '  FAIL  %s\n' "$1" >&2; fail=1; }
 
-# check_one <path> <label> [runtime] — the assertions against a single artifact.
-#
-# The hardened runtime is asserted for CODE only. A .dmg is a container, not
-# something that executes, so it carries no runtime flag and demanding one
-# refuses a perfectly good notarized image — which this gate did, on an
-# artifact Apple had already accepted. A gate that fails a good artifact costs
-# exactly as much trust as one that passes a bad one.
+# check_one <path> <label> [runtime] runs the assertions on one artifact.
+# Pass runtime=no for a .dmg: it doesn't execute and carries no runtime flag.
 check_one() {
   local p="$1" label="$2" want_runtime="${3:-yes}" out
 
@@ -72,9 +63,8 @@ check_one() {
   esac
 }
 
-# every mach-o inside a bundle, individually. The first line of `file` only:
-# a universal binary prints one extra line per architecture, and matching the
-# whole output silently finds nothing.
+# First line of `file` only: a universal binary prints one extra line per
+# architecture, and matching the whole output finds nothing.
 check_nested() {
   local root="$1" n=0 bad_n=0 f
   while IFS= read -r -d '' f; do
@@ -102,10 +92,8 @@ check_nested() {
 
 check_app() { check_one "$1" "app"; check_nested "$1"; }
 
-# A .zip is NOT a signable container — codesign does not sign zip files, so
-# asking one to satisfy a code requirement is asking a meaningless question and
-# getting a meaningless FAIL. What matters is the .app inside it, and whether
-# the notarization ticket was stapled to that app BEFORE it was zipped.
+# codesign does not sign zips; what matters is the .app inside and whether its
+# ticket was stapled before zipping.
 check_zip() {
   local zip="$1" tmp app
   tmp=$(mktemp -d)
@@ -121,8 +109,7 @@ check_zip() {
     return 1
   fi
   check_app "$app"
-  # Stapled to the APP, since a zip cannot carry a ticket itself. Without this
-  # an in-place update would need Apple's servers at the moment it swaps.
+  # Without a stapled ticket an in-place update needs Apple's servers to swap.
   if xcrun stapler validate "$app" >/dev/null 2>&1; then
     ok "zip: the .app inside carries a stapled ticket"
   else
@@ -175,10 +162,7 @@ check_dmg() {
 
 checked=0
 for a in "$@"; do
-  # An unexpanded glob arrives as its own literal text. Saying "does not exist"
-  # about `dist/electron/*v0.7.5*.dmg` describes the wrong problem: nothing is
-  # missing, nothing MATCHED. Hit while verifying a build whose dmgs carried a
-  # different version string from its zips.
+  # An unexpanded glob means nothing matched, which "does not exist" misstates.
   case "$a" in
     *'*'*)
       bad "no artifact matched $a — either the build did not produce it, or the version string differs"
@@ -196,8 +180,7 @@ for a in "$@"; do
   echo
 done
 
-# Nothing verified is not success. A glob that matched nothing, or an empty
-# argument list, would otherwise exit 0 and read as a pass.
+# Nothing verified is not success.
 if [ "$checked" -eq 0 ]; then
   echo "REFUSED — no artifacts were verified at all." >&2
   exit 1

@@ -123,8 +123,7 @@ func TestGetAlbumTracksAll_FetchesParentOnceAndOrders(t *testing.T) {
 			t.Fatalf("track[%d].ID = %q, want %q (pages assembled out of order?)", i, tr.ID, want)
 		}
 	}
-	// Parent album must be fetched exactly once across all concurrent pages
-	// (the old N+1 fetched it per page).
+	// Parent album must be fetched exactly once across all concurrent pages.
 	if n := atomic.LoadInt32(&rt.albumHits); n != 1 {
 		t.Errorf("album header fetched %d times, want 1 (N+1 regression)", n)
 	}

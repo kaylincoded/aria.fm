@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { KeyCaps } from "./KeyCaps";
+import type { ShortcutId } from "../lib/shortcuts";
 import { ContextMenu } from "./ContextMenu";
 import * as backend from "../lib/backend";
 import type { ContextMenuItem } from "../lib/contextMenu";
@@ -46,29 +47,36 @@ import {
 } from "../lib/userContext";
 import { useToast } from "./Toast";
 import type { Route } from "../types/ui";
+import type { Artist } from "../types/spotify";
 import type {
-  Album,
-  Artist,
-  Playlist,
-  SearchResults,
-  Track,
-} from "../types/spotify";
+  Album as SdkAlbum,
+  ArtistCredit,
+  Artist as SdkArtist,
+  Playlist as SdkPlaylist,
+  Track as SdkTrack,
+} from "@aria-fm/sdk";
+import { artUrl } from "../lib/entity";
+import {
+  legacyId,
+  legacyTrack,
+  legacyUri,
+  sdkAlbum,
+  sdkArtist,
+  sdkPlaylist,
+  sdkTrack,
+} from "../lib/legacy";
+import { groupResults, type GroupedResults } from "../lib/searchResults";
 import { FadeImg } from "./FadeImg";
 
-// Global command palette (Ctrl/⌘+K). A speed surface distinct from the Search
-// page: from any view, type and Enter to play a track in place or jump to an
-// album/artist, plus a Commands group for navigation/playback actions. Server
-// results come from the same backend.Search the Search page uses; we set
-// shouldFilter={false} and render exactly what we want (server-filtered
-// results + locally-filtered commands).
+// Global command palette (Ctrl/⌘+K): a speed surface over the same
+// backend.Search the Search page uses, plus a Commands group. cmdk runs with
+// shouldFilter={false}; results are server-filtered and commands filtered
+// locally.
 //
-// "In your library" (aria.fm-6ze): when the query matches the user's own
-// saved tracks / followed artists / albums / playlists, a pinned group
-// renders FIRST — computed synchronously from the M2.7 caches on the same
-// keystroke, while the catalog search is still debouncing. Row grammar (P9):
-// header = section, thumb shape = species, subtitle = identity, trailing
-// slot = verbs only — which is also why the catalog rows' old User/Disc3/
-// ListMusic type badges are gone.
+// "In your library" (aria.fm-6ze): matches from the user's own library render
+// FIRST, computed synchronously from the library caches on the same keystroke
+// while the catalog search debounces. Row grammar (P9): header = section,
+// thumb shape = species, subtitle = identity, trailing slot = verbs only.
 
 interface Props {
   open: boolean;
@@ -116,23 +124,27 @@ function Thumb({ url, rounded }: { url?: string; rounded?: string }) {
   );
 }
 
-// Inline artist links in a row's subtitle — same contract as TrackRow: the
-// row body is one target, each artist name is its own. stopPropagation keeps
-// the click from reaching cmdk's Item onClick (which would activate the row).
+// An artist from your library (legacy) or from a search (SDK credit). Its id
+// is what routes and the entity cache take (lib/legacy, until lf48.3.5).
+type AnyArtist = Artist | ArtistCredit;
+const artistId = (a: AnyArtist) => ("$typeName" in a ? legacyId(a.refs) : a.id);
+
+// Inline artist links in a row's subtitle, same contract as TrackRow.
+// stopPropagation keeps the click from activating the cmdk row.
 function ArtistLinks({
   artists,
   q,
   onGo,
 }: {
-  artists?: Artist[];
+  artists?: readonly AnyArtist[];
   q?: string;
-  onGo: (a: Artist) => void;
+  onGo: (a: AnyArtist) => void;
 }) {
   if (!artists?.length) return null;
   return (
     <>
       {artists.map((a, i) => (
-        <span key={a.id}>
+        <span key={artistId(a) || a.name}>
           {i > 0 && ", "}
           <button
             className="transition hover:text-foreground hover:underline"
@@ -140,7 +152,7 @@ function ArtistLinks({
               e.stopPropagation();
               onGo(a);
             }}
-            onMouseEnter={() => warmArtist(a.id)}
+            onMouseEnter={() => warmArtist(artistId(a))}
           >
             <Emph text={a.name} q={q} muted />
           </button>
@@ -165,14 +177,11 @@ export function CommandPalette({
   onSignOut,
 }: Props) {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResults | null>(null);
+  const [results, setResults] = useState<GroupedResults | null>(null);
   const [loading, setLoading] = useState(false);
-  // Controlled cmdk selection. cmdk preserves the selected item by VALUE
-  // across re-renders, which breaks P8 when groups mount asynchronously: a
-  // fast typist can catch the instant where the exit row is the only item,
-  // cmdk selects it, and the library hits then mount ABOVE a selection that
-  // never re-evaluates — Enter would navigate instead of playing. We own the
-  // value and re-anchor it (below) when library hits arrive.
+  // Controlled cmdk selection (P8). cmdk keeps the selection by VALUE, so
+  // library hits mounting above an early selection would leave Enter on the
+  // wrong row; we re-anchor it (below) when hits arrive.
   const [selValue, setSelValue] = useState("");
   // True once the user has arrowed through the list for the current query —
   // after that, re-anchoring would steal a selection they chose. Reset on
@@ -182,22 +191,18 @@ export function CommandPalette({
   const inputRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
   const playlistOps = usePlaylistOps();
-  // Right-click menu for a result row. The palette owns this instance rather
-  // than going through the app-wide ContextMenuProvider: that one renders at
-  // the React root, which is OUTSIDE cmdk's Radix dialog portal — the menu
-  // would paint under the palette, its pointerdown would read as an
-  // outside-dismiss, and the dialog's focus scope would fight it. Rendered as
-  // a child of the dialog, none of that applies (which is also why the
-  // dialog's centering can't use a transform any more — see contentClassName).
+  // The palette owns its row context menu: the app-wide provider renders
+  // OUTSIDE cmdk's Radix dialog portal, where it would paint underneath,
+  // trigger outside-dismiss, and fight the focus scope. See also
+  // contentClassName.
   const [menu, setMenu] = useState<{
     x: number;
     y: number;
     factory: () => ContextMenuItem[];
   } | null>(null);
 
-  // Fresh query each time the palette opens. Opening also warms the library
-  // caches the pinned group reads — one fetch per kind per session (they all
-  // dedupe), started at open so the first keystroke already has data.
+  // Fresh query each time the palette opens. Opening also warms the
+  // (deduped) library caches so the first keystroke already has data.
   useEffect(() => {
     setMenu(null);
     if (open) {
@@ -216,12 +221,9 @@ export function CommandPalette({
     }
   }, [open]);
 
-  // Take the caret back when the window is focused again. Switching
-  // workspaces (or to another app) blurs the input, and Chromium doesn't
-  // restore focus to it on return — so the palette looks focused, sitting
-  // there with a caret drawn, while the keyboard is talking to the document:
-  // Ctrl+A then selects the whole page instead of the query, highlighting the
-  // interface behind the modal (aria.fm-6ze).
+  // Take the caret back on window focus: Chromium doesn't restore it after a
+  // workspace switch, and Ctrl+A would then select the page behind the modal
+  // (aria.fm-6ze).
   useEffect(() => {
     if (!open) return;
     const refocus = () => {
@@ -243,13 +245,9 @@ export function CommandPalette({
     return subscribeUser(() => setLibTick((n) => n + 1));
   }, [open]);
 
-  // While a row menu is open it owns the keyboard. Its handlers sit on
-  // document (capture) while cmdk's sit on the Command root, so untouched
-  // both would run: ArrowDown would step the menu AND move the palette
-  // selection, Enter would fire a menu item AND activate the row behind it.
-  // Stopping propagation at document keeps the event from ever reaching
-  // React's root listener; the menu's own document listener still sees it
-  // (stopPropagation doesn't affect other listeners on the same node).
+  // While a row menu is open it owns the keyboard. Stopping propagation at
+  // document keeps keys from reaching cmdk via React's root listener; the
+  // menu's own document listener still sees them.
   useEffect(() => {
     if (!menu) return;
     const swallow = (e: KeyboardEvent) => {
@@ -260,10 +258,7 @@ export function CommandPalette({
   }, [menu]);
 
   // Re-anchor the selection to the first library hit whenever hits (re)appear
-  // for the current query — unless the user has arrowed somewhere themselves.
-  // This is the P8 guarantee: a fast typist can otherwise catch cmdk
-  // auto-selecting whatever mounted first (exit row, catalog row) and the
-  // selection sticks by value as the library group mounts above it.
+  // for the current query, unless the user has arrowed somewhere (P8).
   useEffect(() => {
     if (!open || userNavRef.current) return;
     const t = query.trim();
@@ -306,7 +301,7 @@ export function CommandPalette({
           PER_KIND,
           0,
         );
-        if (id === reqIdRef.current) setResults(r);
+        if (id === reqIdRef.current) setResults(groupResults(r));
       } catch (e) {
         if (id === reqIdRef.current) toast.push(formatError(e));
       } finally {
@@ -323,12 +318,9 @@ export function CommandPalette({
     onClose();
   };
 
-  // Right-click a result row and you get exactly the menu that entity shows
-  // in the Library — same builders, so save/follow, radio, add-to-playlist,
-  // copy link and the rest stay defined in one place. Anything that leaves
-  // the palette (navigation, a modal) goes through run() so the palette
-  // isn't left hanging over the destination; the in-place verbs (save,
-  // queue, copy link) leave it open.
+  // Same menu builders as the Library. Anything that leaves the palette
+  // (navigation, a modal) goes through run() so the palette closes; in-place
+  // verbs leave it open.
   const openMenu = (e: React.MouseEvent, factory: () => ContextMenuItem[]) => {
     e.preventDefault();
     e.stopPropagation();
@@ -340,11 +332,11 @@ export function CommandPalette({
   const navRadio = (seed: string) =>
     run(() => onNavigate({ kind: "station", seed }));
 
-  const trackMenu = (t: Track) => () =>
+  const trackMenu = (t: SdkTrack) => () =>
     buildTrackMenu(t, {
       navArtist: (id) =>
         run(() => {
-          const hit = t.artists.find((x) => x.id === id);
+          const hit = t.artists.find((x) => legacyId(x.refs) === id);
           if (hit) hintArtist(hit);
           onNavigate({ kind: "artist", id });
         }),
@@ -356,17 +348,17 @@ export function CommandPalette({
       navRadio,
       toast: menuToast,
       // Through run(), or the palette stays open behind the modal.
-      viewCredits: (t) => run(() => requestCredits(t)),
+      viewCredits: (t) => run(() => requestCredits(legacyTrack(t))),
     });
 
-  const artistMenu = (a: Artist) => () =>
+  const artistMenu = (a: SdkArtist) => () =>
     buildArtistMenu(a, { navRadio, toast: menuToast });
 
-  const albumMenu = (al: Album) => () =>
+  const albumMenu = (al: SdkAlbum) => () =>
     buildAlbumMenu(al, {
       navArtist: (id) =>
         run(() => {
-          const hit = al.artists?.find((x) => x.id === id);
+          const hit = al.artists.find((x) => legacyId(x.refs) === id);
           if (hit) hintArtist(hit);
           onNavigate({ kind: "artist", id });
         }),
@@ -374,9 +366,8 @@ export function CommandPalette({
       toast: menuToast,
     });
 
-  const playlistMenu = (p: Playlist) => () =>
+  const playlistMenu = (p: SdkPlaylist) => () =>
     buildPlaylistMenu(p, {
-      currentUserID: peekCurrentUserID(),
       navRadio,
       toast: menuToast,
       // Both open a modal that lives at the app root — the palette has to
@@ -385,39 +376,37 @@ export function CommandPalette({
       onDelete: (pl) => run(() => playlistOps.deletePlaylist(pl)),
     });
 
-  // Inline artist link target: warm the projection so the artist page's first
-  // paint has a name + hero, then leave — same trick the Library rows use.
-  const goArtist = (a: Artist) =>
+  // Hint the artist so its page's first paint has a name + hero, like the
+  // Library rows.
+  const goArtist = (a: AnyArtist) =>
     run(() => {
       hintArtist(a);
-      onNavigate({ kind: "artist", id: a.id });
+      onNavigate({ kind: "artist", id: artistId(a) });
     });
 
-  // Static commands, filtered locally by the typed query (server search only
-  // covers the catalog; these are app actions/navigation). Play/Pause was
-  // cut (the transport owns playback; a palette round-trip is slower than
-  // Space) and Go to Search is gone — the palette IS search now. `keys`
-  // renders hint caps and mirrors the real global chords in App.tsx.
+  // Static commands, filtered locally. No Play/Pause (Space is faster) and no
+  // Go to Search (the palette is search). `shortcut` renders hint caps from
+  // the same table the global handler matches on.
   const commands: {
     id: string;
     label: string;
     icon: typeof Library;
     run: () => void;
-    keys?: string[];
+    shortcut?: ShortcutId;
   }[] = [
     {
       id: "go-library",
       label: "Go to Library",
       icon: Library,
       run: () => onGoPrimary("library"),
-      keys: ["mod", "L"],
+      shortcut: "library",
     },
     {
       id: "open-queue",
       label: "Open Queue",
       icon: ListMusic,
       run: onOpenQueue,
-      keys: ["mod", "."],
+      shortcut: "queue",
     },
     { id: "shuffle", label: "Shuffle Library", icon: Shuffle, run: onShuffle },
     {
@@ -425,7 +414,7 @@ export function CommandPalette({
       label: "Open Preferences",
       icon: Settings,
       run: onOpenPreferences,
-      keys: ["mod", ","],
+      shortcut: "preferences",
     },
     { id: "sign-out", label: "Sign out", icon: LogOut, run: onSignOut },
   ];
@@ -434,9 +423,8 @@ export function CommandPalette({
     ? commands.filter((c) => c.label.toLowerCase().includes(q))
     : commands;
 
-  // "In your library" — synchronous over the M2.7 caches, on this very
-  // render (P2). Tracks the user just unsaved are dropped via the same
-  // librarySet check the Library page uses.
+  // "In your library", synchronous over the library caches on this render
+  // (P2). Just-unsaved tracks are dropped via librarySet.
   const qn = q.length >= 2 ? normQuery(q) : "";
   const libHits = qn
     ? paletteLibraryHits(qn, {
@@ -462,25 +450,20 @@ export function CommandPalette({
       playActions.set(`lib-track-${t.id}`, () => onPlayLibraryTrack(t.uri));
     }
 
-  // Defensive: Spotify search can return null/empty entries (notably
-  // playlists); the server compacts them, but guard here too so a stray empty
-  // id never renders a blank row or collides React/cmdk keys. Catalog rows
-  // already shown in the library group are dropped (P4) — the library copy
-  // wins because it carries the better behavior.
-  const tracks = (results?.tracks?.items ?? []).filter(
-    (t) => t?.id && !libIds.has(t.id),
-  );
-  const artists = (results?.artists?.items ?? []).filter(
-    (a) => a?.id && !libIds.has(a.id),
-  );
-  const albums = (results?.albums?.items ?? []).filter(
-    (a) => a?.id && !libIds.has(a.id),
-  );
-  const playlists = (results?.playlists?.items ?? []).filter(
-    (p) => p?.id && !libIds.has(p.id),
-  );
+  // Spotify search can return null/empty entries (notably playlists); the
+  // server compacts them, but guard here too against blank rows and key
+  // collisions. Catalog rows already in the library group are dropped (P4).
+  const fresh = <T extends { refs: SdkTrack["refs"] }>(items: T[] | undefined) =>
+    (items ?? []).filter((x) => {
+      const id = legacyId(x.refs);
+      return id && !libIds.has(id);
+    });
+  const tracks = fresh(results?.tracks);
+  const artists = fresh(results?.artists);
+  const albums = fresh(results?.albums);
+  const playlists = fresh(results?.playlists);
   for (const t of tracks)
-    playActions.set(`track-${t.id}`, () => onPlayTrack(t.uri));
+    playActions.set(`track-${legacyId(t.refs)}`, () => onPlayTrack(legacyUri(t.refs)));
 
   return (
     <Command.Dialog
@@ -495,16 +478,13 @@ export function CommandPalette({
       onValueChange={setSelValue}
       loop
       overlayClassName="fixed inset-0 z-[60] bg-scrim/70 backdrop-blur-sm"
-      // Centered with inset-x-0 + mx-auto, NOT left-1/2 + -translate-x-1/2:
-      // a transform on an ancestor becomes the containing block for any
-      // position:fixed descendant, which would anchor the row context menu
-      // to this box instead of the viewport.
+      // Centered with inset-x-0 + mx-auto, NOT a transform: a transformed
+      // ancestor would anchor the fixed row context menu to this box.
       contentClassName="fixed inset-x-0 top-[14vh] z-[60] mx-auto w-[92vw] max-w-xl overflow-hidden rounded-xl border border-border bg-card shadow-2xl"
     >
-      {/* cmdk gives Radix's DialogContent an aria-label but no Title or
-          Description, and Radix logs an a11y error on every open without
-          them. Both are visually hidden: the input is the visible label
-          (aria.fm-135s). */}
+      {/* Radix logs an a11y error without a Title and Description, which
+          cmdk doesn't provide. Visually hidden: the input is the visible
+          label (aria.fm-135s). */}
       <RadixDialog.Title className="sr-only">Command palette</RadixDialog.Title>
       <RadixDialog.Description className="sr-only">
         Search tracks, artists, albums and playlists, or jump to a page.
@@ -539,9 +519,7 @@ export function CommandPalette({
           placeholder="Search tracks, artists, albums — or jump to…"
           className="w-full border-b border-border bg-transparent pl-4 pr-10 py-3.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
         />
-        {/* Clear × — same affordance as the Library filter pill. Refocus the
-            input explicitly: the button click steals focus, and a palette
-            whose keyboard flow dies after × is worse than no ×. */}
+        {/* Clear ×. Refocus the input explicitly: the click steals focus. */}
         {query && (
           <button
             onClick={() => {
@@ -580,10 +558,8 @@ export function CommandPalette({
                     key={`lib-${t.id}`}
                     value={`lib-track-${t.id}`}
                     // Activate = NAVIGATE to the track (album page, scrolled
-                    // to its row) — revised 2026-07-11: the Search page makes
-                    // play-vs-navigate legible via the cover-art overlay, but
-                    // a palette row gives no such cue, so the row goes to the
-                    // track and playing is the explicit button behind it.
+                    // to its row): a palette row has no play-vs-navigate cue,
+                    // so playing is the explicit button.
                     onSelect={() =>
                       run(() => {
                         if (t.album) {
@@ -593,7 +569,7 @@ export function CommandPalette({
                         }
                       })
                     }
-                    onContextMenu={(e) => openMenu(e, trackMenu(t))}
+                    onContextMenu={(e) => openMenu(e, trackMenu(sdkTrack(t)))}
                     className="group flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
                   >
                     <Thumb url={t.album?.images?.[0]?.url} />
@@ -644,7 +620,7 @@ export function CommandPalette({
                     onSelect={() =>
                       run(() => onNavigate({ kind: "artist", id: a.id }))
                     }
-                    onContextMenu={(e) => openMenu(e, artistMenu(a))}
+                    onContextMenu={(e) => openMenu(e, artistMenu(sdkArtist(a)))}
                     className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
                   >
                     <Thumb url={a.images?.[0]?.url} rounded="rounded-full" />
@@ -663,7 +639,7 @@ export function CommandPalette({
                     onSelect={() =>
                       run(() => onNavigate({ kind: "album", id: al.id }))
                     }
-                    onContextMenu={(e) => openMenu(e, albumMenu(al))}
+                    onContextMenu={(e) => openMenu(e, albumMenu(sdkAlbum(al)))}
                     className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
                   >
                     <Thumb url={al.images?.[0]?.url} />
@@ -694,7 +670,9 @@ export function CommandPalette({
                   onSelect={() =>
                     run(() => onNavigate({ kind: "playlist", id: p.id }))
                   }
-                  onContextMenu={(e) => openMenu(e, playlistMenu(p))}
+                  onContextMenu={(e) =>
+                    openMenu(e, playlistMenu(sdkPlaylist(p, peekCurrentUserID())))
+                  }
                   className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
                 >
                   <Thumb url={p.images?.[0]?.url} />
@@ -727,7 +705,7 @@ export function CommandPalette({
                 >
                   <Icon size={16} className="text-muted-foreground" />
                   <span>{c.label}</span>
-                  {c.keys && <KeyCaps keys={c.keys} />}
+                  {c.shortcut && <KeyCaps shortcut={c.shortcut} />}
                 </Command.Item>
               );
             })}
@@ -736,27 +714,31 @@ export function CommandPalette({
 
         {tracks.length > 0 && (
           <Command.Group heading="Tracks">
-            {tracks.map((t) => (
+            {tracks.map((t) => {
+              const id = legacyId(t.refs);
+              const uri = legacyUri(t.refs);
+              const albumId = legacyId(t.album?.refs);
+              return (
               <Command.Item
-                key={t.id}
-                value={`track-${t.id}`}
+                key={id}
+                value={`track-${id}`}
                 // Navigate to the track, same contract as the library rows
                 // above; the explicit Play button is the playback affordance.
                 onSelect={() =>
                   run(() => {
-                    if (t.album) {
+                    if (t.album && albumId) {
                       hintAlbum(t.album);
-                      hintFocusTrack(t.album.id, t.uri);
-                      onNavigate({ kind: "album", id: t.album.id });
+                      hintFocusTrack(albumId, uri);
+                      onNavigate({ kind: "album", id: albumId });
                     }
                   })
                 }
                 onContextMenu={(e) => openMenu(e, trackMenu(t))}
                 className="group flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
               >
-                <Thumb url={t.album?.images?.[0]?.url} />
+                <Thumb url={artUrl(t.album?.artwork ?? t.artwork, "large")} />
                 <div className="flex min-w-0 flex-col">
-                  <span className="truncate text-sm">{t.name}</span>
+                  <span className="truncate text-sm">{t.title}</span>
                   <span className="truncate text-xs text-muted-foreground">
                     <ArtistLinks artists={t.artists} onGo={goArtist} />
                   </span>
@@ -767,7 +749,7 @@ export function CommandPalette({
                   title={`Play (${isDarwinShell() ? "⌘" : "Ctrl"}+Enter)`}
                   onClick={(e) => {
                     e.stopPropagation();
-                    run(() => onPlayTrack(t.uri));
+                    run(() => onPlayTrack(uri));
                   }}
                 >
                   <Play size={15} />
@@ -778,13 +760,14 @@ export function CommandPalette({
                   title="Add to queue"
                   onClick={(e) => {
                     e.stopPropagation();
-                    run(() => onQueueTrack(t.uri));
+                    run(() => onQueueTrack(uri));
                   }}
                 >
                   <ListPlus size={15} />
                 </button>
               </Command.Item>
-            ))}
+              );
+            })}
           </Command.Group>
         )}
 
@@ -792,10 +775,10 @@ export function CommandPalette({
           <Command.Group heading="Artists">
             {artists.map((a) => (
               <Command.Item
-                key={a.id}
-                value={`artist-${a.id}`}
+                key={legacyId(a.refs)}
+                value={`artist-${legacyId(a.refs)}`}
                 onSelect={() =>
-                  run(() => onNavigate({ kind: "artist", id: a.id }))
+                  run(() => onNavigate({ kind: "artist", id: legacyId(a.refs) }))
                 }
                 onContextMenu={(e) => openMenu(e, artistMenu(a))}
                 className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
@@ -803,7 +786,7 @@ export function CommandPalette({
                 {/* No trailing type icon (P9): the group header says Artists
                     and the round thumb says person; the right edge is for
                     verbs only. Same rule for albums/playlists below. */}
-                <Thumb url={a.images?.[0]?.url} rounded="rounded-full" />
+                <Thumb url={artUrl(a.artwork, "large")} rounded="rounded-full" />
                 <span className="truncate text-sm">{a.name}</span>
               </Command.Item>
             ))}
@@ -814,21 +797,20 @@ export function CommandPalette({
           <Command.Group heading="Albums">
             {albums.map((al) => (
               <Command.Item
-                key={al.id}
-                value={`album-${al.id}`}
+                key={legacyId(al.refs)}
+                value={`album-${legacyId(al.refs)}`}
                 onSelect={() =>
-                  run(() => onNavigate({ kind: "album", id: al.id }))
+                  run(() => onNavigate({ kind: "album", id: legacyId(al.refs) }))
                 }
                 onContextMenu={(e) => openMenu(e, albumMenu(al))}
                 className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
               >
-                <Thumb url={al.images?.[0]?.url} />
-                {/* Artist subtitle, no type word: the group header already
-                    says Albums (P9). Without it a title alone — "Good
-                    Enough", "Wild Things" — names nothing findable. */}
+                <Thumb url={artUrl(al.artwork, "large")} />
+                {/* Artist subtitle, no type word: the group header says
+                    Albums (P9), and a title alone names nothing findable. */}
                 <div className="flex min-w-0 flex-col">
-                  <span className="truncate text-sm">{al.name}</span>
-                  {al.artists && al.artists.length > 0 && (
+                  <span className="truncate text-sm">{al.title}</span>
+                  {al.artists.length > 0 && (
                     <span className="truncate text-xs text-muted-foreground">
                       <ArtistLinks artists={al.artists} onGo={goArtist} />
                     </span>
@@ -843,34 +825,28 @@ export function CommandPalette({
           <Command.Group heading="Playlists">
             {playlists.map((p) => (
               <Command.Item
-                key={p.id}
-                value={`playlist-${p.id}`}
+                key={legacyId(p.refs)}
+                value={`playlist-${legacyId(p.refs)}`}
                 onSelect={() =>
-                  run(() => onNavigate({ kind: "playlist", id: p.id }))
+                  run(() => onNavigate({ kind: "playlist", id: legacyId(p.refs) }))
                 }
                 onContextMenu={(e) => openMenu(e, playlistMenu(p))}
                 className="flex items-center gap-3 rounded-md px-2 py-2 text-foreground"
               >
-                <Thumb url={p.images?.[0]?.url} />
-                <span className="truncate text-sm">{p.name}</span>
+                <Thumb url={artUrl(p.artwork, "large")} />
+                <span className="truncate text-sm">{p.title}</span>
               </Command.Item>
             ))}
           </Command.Group>
         )}
 
-        {/* P10: deep-dive exit — pinned to the scrollport bottom while
-            results scroll under it; present whenever a query is live,
-            including zero results (the dead end is when the door matters
-            most). It must stay INSIDE the list: cmdk's keyboard navigation
-            only sees the sizer's descendants — the sizer itself is
-            display:contents (globals.css) so this sticky item is contained
-            by the scroller and can actually reach its bottom edge. Negative
-            margins bleed it over the list's p-2; opaque bg so rows vanish
-            at its border instead of peeking around it.
+        {/* P10: deep-dive exit, sticky at the scrollport bottom, including at
+            zero results. It must stay INSIDE the list for cmdk's keyboard
+            navigation; the sizer is display:contents (globals.css) so the
+            sticky item can reach the scroller's bottom edge.
             Gated until it has company (library hits or a settled catalog):
-            rendered alone during the first flight, cmdk would auto-select it
-            as the only item and Enter would navigate instead of play — the
-            P8 bug the selection re-anchor exists to prevent. */}
+            alone, cmdk would auto-select it and Enter would navigate instead
+            of play (P8). */}
         {q.length >= 2 && (libHits.length > 0 || results !== null) && (
           <Command.Item
             value="see-all-results"

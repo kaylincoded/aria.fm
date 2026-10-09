@@ -2,10 +2,8 @@ package main
 
 import "testing"
 
-// ARIA_SERVER_ADDR lets a probe drive a real listener without colliding with a
-// running aria.fm (aria.fm-hvdl). The override is only defensible because it
-// cannot widen the bind surface — this server's entire posture is that it is
-// reachable from this machine and nowhere else. These cases are the argument.
+// ARIA_SERVER_ADDR (aria.fm-hvdl) must never widen the bind surface beyond
+// loopback.
 func TestResolveAddr(t *testing.T) {
 	cases := []struct {
 		env     string

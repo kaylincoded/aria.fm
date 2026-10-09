@@ -4,18 +4,14 @@ import (
 	"encoding/json"
 	"log"
 
+	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
+	sdk "aria.fm/sdk/schema/v1alpha1"
 )
 
-// Read-only catalog metadata — albums, artists, search — and the local
-// entity cache in front of it.
-//
-// The batch fetchers are the part with behaviour worth pinning: GetAlbums and
-// GetArtists partition the requested ids into cache hits and misses, fetch
-// only the misses, write the results back, and return the union in the
-// caller's order. catalog_test.go asserts that partition (aria.fm-q2w8).
-//
-// Split out of app.go by aria.fm-q2w8. Moved verbatim.
+// Read-only catalog metadata (albums, artists, search) and the local entity
+// cache in front of it. The batch fetchers fetch only cache misses and return
+// results in the caller's order (aria.fm-q2w8).
 
 // GetAlbum returns full album metadata + the first page of tracks. Spotify
 // inlines up to ~50; longer albums need GetAlbumTracks calls for the rest.
@@ -39,9 +35,7 @@ func (a *App) GetAlbum(id string) (*types.Album, error) {
 }
 
 // GetAlbumTracksAll returns every album track from offset to the end in a
-// single call. The backend fetches the parent album once (deduped) and the
-// remaining pages concurrently — replacing the old per-page call that
-// re-fetched the whole album header on every page.
+// single call.
 func (a *App) GetAlbumTracksAll(id string, offset int) ([]types.Track, error) {
 	return a.api.GetAlbumTracksAll(a.ctx, id, offset)
 }
@@ -67,12 +61,11 @@ func (a *App) GetArtist(id string) (*types.Artist, error) {
 	return ar, nil
 }
 
-// GetArtistMonthlyListeners and GetArtistRelated live in overview.go —
-// both ride the single pathfinder queryArtistOverview flight.
+// GetArtistMonthlyListeners and GetArtistRelated live in overview.go; both
+// ride the single pathfinder queryArtistOverview flight.
 
-// GetArtists batches up to 50 artists into a single Spotify call —
-// what the frontend warm-queue uses to keep eager TrackRow prefetching
-// under Spotify's per-app rate limit.
+// GetArtists batches up to 50 artists into a single Spotify call, which keeps
+// the frontend's eager TrackRow prefetching under the per-app rate limit.
 func (a *App) GetArtists(ids []string) ([]types.Artist, error) {
 	if a.metaStore == nil {
 		return a.api.GetArtists(a.ctx, ids)
@@ -151,9 +144,8 @@ func (a *App) GetAlbums(ids []string) ([]types.Album, error) {
 	return out, nil
 }
 
-// cacheEntity marshals v and upserts it into the local metadata cache
-// (best-effort; nil-store-safe). Failures are non-fatal — the live API result
-// is still returned to the caller.
+// cacheEntity upserts v into the local metadata cache. Best-effort and
+// nil-store-safe.
 func (a *App) cacheEntity(kind, id, name string, v any) {
 	if a.metaStore == nil || id == "" {
 		return
@@ -181,8 +173,8 @@ func (a *App) GetArtistTopTracks(id string) ([]types.Track, error) {
 // is a comma-separated subset of {album,single,appears_on,compilation};
 // empty means all four. The page is scoped to the user's market: without
 // it Spotify returns per-market duplicate releases that burn the 50-item
-// window and silently truncate real releases past it. Best-effort — an
-// unresolvable market still returns a valid (noisier) page.
+// window and silently truncate real releases past it. An unresolvable market
+// still returns a valid, noisier page.
 func (a *App) GetArtistAlbums(id, includeGroups string, limit, offset int) (*types.AlbumsPage, error) {
 	market, err := a.getSpotifyUserCountry()
 	if err != nil {
@@ -193,6 +185,16 @@ func (a *App) GetArtistAlbums(id, includeGroups string, limit, offset int) (*typ
 
 // Search queries Spotify's catalog. kinds is a subset of
 // {"track","album","artist","playlist"}; empty means all four.
-func (a *App) Search(query string, kinds []string, limit, offset int) (*types.SearchResults, error) {
-	return a.api.Search(a.ctx, query, kinds, limit, offset)
+func (a *App) Search(query string, kinds []string, limit, offset int) (*sdk.SearchResponse, error) {
+	r, err := a.api.Search(a.ctx, query, kinds, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	// Ownership needs the listener's id. Only the cached one: a search
+	// adds no request of its own, and the id is fetched at startup. Until
+	// it is known, owned playlists show the public menu.
+	a.mu.RLock()
+	uid := a.spotifyUserID
+	a.mu.RUnlock()
+	return webapi.SDKSearch(r, uid), nil
 }

@@ -1,8 +1,7 @@
 // Package wshub is a small WebSocket fan-out hub. It accepts client
 // connections and broadcasts JSON-framed events to all of them. It
-// implements app.Emitter (Emit == Broadcast) so the headless HTTP server
-// can push the same events the Wails runtime would have emitted to the
-// frontend.
+// implements app.Emitter (Emit == Broadcast) so the HTTP server can push app
+// events to the frontend.
 //
 // The wire frame is {"event": <name>, "data": <payload>}, matching what a
 // Wails-style frontend event listener expects.
@@ -18,6 +17,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"aria.fm/internal/apicred"
 	"aria.fm/internal/localorigin"
 )
 
@@ -28,8 +28,8 @@ type frame struct {
 }
 
 // client wraps a single live connection with a buffered send channel so a
-// slow reader can't block the broadcaster. When the buffer overflows the
-// client is dropped.
+// slow reader can't block the broadcaster. When the buffer is full, frames
+// for that client are dropped; the client stays connected.
 type client struct {
 	conn *websocket.Conn
 	send chan []byte
@@ -43,15 +43,25 @@ type Hub struct {
 	// allowedOrigins are the host:port values a browser Origin may present to
 	// connect. A cross-origin page must not be able to open the event stream.
 	allowedOrigins []string
+
+	// authorize must approve a connection before it is upgraded: the event
+	// stream carries playback and session state, so it needs the same
+	// credential as /api (aria.fm-hl3n.6).
+	authorize func(*http.Request) bool
 }
 
 // New constructs an empty Hub that accepts WebSocket connections only from the
 // given allowed origin hosts (host:port), plus non-browser clients that send
 // no Origin header.
-func New(allowedOrigins ...string) *Hub {
+func New(authorize func(*http.Request) bool, allowedOrigins ...string) *Hub {
+	if authorize == nil {
+		// Fail closed: a hub nobody gave a credential check accepts no one.
+		authorize = func(*http.Request) bool { return false }
+	}
 	return &Hub{
 		clients:        make(map[*client]struct{}),
 		allowedOrigins: allowedOrigins,
+		authorize:      authorize,
 	}
 }
 
@@ -105,10 +115,17 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.authorize(r) {
+		http.Error(w, "missing or invalid api credential", http.StatusUnauthorized)
+		return
+	}
+
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		// Defense-in-depth alongside the explicit check above: the packaged
-		// renderer loads http://127.0.0.1:34115, so its Origin is known and
-		// stable — pin the upgrade to the same allowed hosts.
+		// Select only the plain protocol, never the credential-bearing one,
+		// so the credential is not echoed back in the response.
+		Subprotocols: []string{apicred.Protocol},
+		// Defense in depth alongside the explicit check above: pin the
+		// upgrade to the same allowed hosts.
 		OriginPatterns: h.allowedOrigins,
 	})
 	if err != nil {

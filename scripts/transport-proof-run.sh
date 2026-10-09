@@ -11,27 +11,15 @@
 # Exit 75 from live-lock.sh means the lock was not obtained. That is a retry,
 # never a failed verification.
 #
-# WHY THE PCM CAPTURE IS A SEPARATE CHANNEL AND NOT AN APP METRIC.
-# C-1 forbids "a test that passes when the audio pipeline is silent". Every
-# number the app can report about its own audio is reported by the thing under
-# test, and docs/verification/aria.fm-a8t.md run 1 is the standing proof that
-# the app's idea of playing and the speaker's idea of playing come apart: 300
-# seconds of cached audio played through a total network blackout. So the
-# audio evidence is taken from PipeWire.
+# The audio evidence comes from PipeWire, not an app metric: C-1 forbids "a
+# test that passes when the audio pipeline is silent", and the app's idea of
+# playing can diverge from the speaker's (docs/verification/aria.fm-a8t.md).
 #
-# HOW, and why not the obvious way. `pw-record --target=<aria's stream node>`
-# looks like it captures that application's output. It does not — it falls
-# back to the default source without saying so, and run 1 of this rig recorded
-# ninety-five seconds of microphone under the impression it was recording the
-# player. What works is the route this script takes: a null sink that exists
-# only for the run, aria-server's stream moved onto it, and parec on that
-# sink's monitor. That is aria-server's PCM and nothing else's — not the
-# default sink, which would also carry every other application on the machine.
-# scripts/audio-probe-selftest.sh proves the route with a known tone, and this
-# script refuses to run if it fails.
-#
-# The stream is moved back and the null sink unloaded on every exit path,
-# including a kill.
+# Route: a null sink for this run only, aria-server's stream moved onto it,
+# parec on its monitor. Not `pw-record --target=<node>`, which silently falls
+# back to the default source (the microphone). scripts/audio-probe-selftest.sh
+# proves the route with a known tone; the stream is moved back and the sink
+# unloaded on every exit path.
 set -euo pipefail
 
 OUT="${1:?usage: transport-proof-run.sh <outdir> [dwell-seconds]}"
@@ -48,10 +36,8 @@ SINK_INPUT=""
 PARECPID=""
 APPPID=""
 
-# The app is torn down by pattern, not by pid: `npm start` is three processes
-# deep to the Electron main, which in turn owns the aria-server sidecar, and
-# killing the npm wrapper leaves both behind holding 34115 for the next agent
-# in the queue.
+# Torn down by pattern, not pid: killing the `npm start` wrapper leaves
+# Electron and the sidecar holding 34115.
 stop_app() {
   pkill -f 'electron/node_modules/electron/dist/electron \.' 2>/dev/null || true
   pkill -x aria-server 2>/dev/null || true
@@ -81,17 +67,15 @@ bash "$ROOT/scripts/audio-probe-selftest.sh" > "$OUT/audio-selftest.log" 2>&1 \
   || { say "FATAL: audio probe self-test failed — see $OUT/audio-selftest.log"; exit 1; }
 say "audio probe self-test PASS"
 
-# 1. One instance only. The lock makes this safe; it does not make it
-#    automatic, and a leftover instance from another worktree is a different
-#    build of the very code under test.
+# 1. One instance only: a leftover instance from another worktree is a
+#    different build of the code under test.
 say "port 34115 before:"; ss -ltnp 2>/dev/null | grep 34115 || say "  free"
 stop_app
 for i in $(seq 1 30); do ss -ltn 2>/dev/null | grep -q ':34115 ' || break; sleep 1; done
 ss -ltn 2>/dev/null | grep -q ':34115 ' && { say "FATAL: 34115 still held"; exit 1; }
 
-# 2. This worktree's build. Not `task dev`: the frontend, the cdylib and the
-#    Go binary are staged by the caller, and rebuilding them inside the lock
-#    spends a window three agents are queued on.
+# 2. This worktree's build, staged by the caller. Not `task dev`: rebuilding
+#    inside the lock wastes a window others are queued on.
 say "binary: $(ls -l "$ROOT/build/bin/aria-server" | awk '{print $5, $6, $7, $8}')  commit $(git -C "$ROOT" rev-parse --short HEAD)"
 ( cd "$ROOT/electron" && exec npm start ) > "$OUT/app.log" 2>&1 &
 APPPID=$!
@@ -105,11 +89,8 @@ curl -sf -o /dev/null -X POST -H 'Content-Type: application/json' -d '[]' "$ORIG
   || { say "FATAL: aria-server never answered on $ORIGIN"; exit 1; }
 say "aria-server answering"
 
-# 3. The audio route. aria-server's stream exists once it has opened the ALSA
-#    device, which is session bring-up, not first play — so it is normally
-#    there well before anything is asked of the transport. Wait for it rather
-#    than assume it: a capture that starts late loses the loud baseline the
-#    pause window is compared against.
+# 3. The audio route. aria-server's stream appears at session bring-up; wait
+#    for it, since a late capture loses the baseline the pause is compared to.
 for i in $(seq 1 90); do
   SINK_INPUT="$(pactl -f json list sink-inputs 2>/dev/null | python3 -c '
 import json,sys
@@ -152,10 +133,8 @@ RC=${PIPESTATUS[0]}
 set -e
 say "observer exit $RC"
 
-# Did the stream stay on the probe sink for the whole run? If librespot
-# reopened the device the stream would have landed back on the default sink
-# and the capture would read silence for reasons that have nothing to do with
-# the transport. Say so rather than let it be read as a pause.
+# Did the stream stay on the probe sink? If librespot reopened the device it
+# lands on the default sink, and the capture's silence is not a pause.
 STILL="$(pactl -f json list sink-inputs | python3 -c '
 import json,sys
 i=sys.argv[1]

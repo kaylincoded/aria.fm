@@ -1,7 +1,5 @@
 // Command signin-proof is the instrument half of contract C-2's proof
-// artifact (aria.fm-tdrn). It does the parts of the run that have a right
-// answer, so the human's part is a recording and a few clicks rather than a
-// design session.
+// artifact (aria.fm-tdrn): the parts of the run that have a right answer.
 //
 // Subcommands:
 //
@@ -12,11 +10,9 @@
 //	events -out FILE  record the app event stream (the grant-2 witness)
 //	verdict -in FILE  decide contract C-2 from an observation record
 //
-// WHAT IT WILL NOT DO. No path in this binary reads a secret VALUE. `names`
-// asks the Secret Service for item paths and their attributes and never calls
-// GetSecret; `redact` has no way to emit its input unchanged. That is a
-// property of the code rather than of a careful operator, which is the only
-// kind of guarantee the audit found still standing a month later.
+// No path in this binary reads a secret value: `names` reads item paths and
+// attributes and never calls GetSecret, and `redact` cannot emit its input
+// unchanged. never_reads_a_value_test.go enforces this.
 package main
 
 import (

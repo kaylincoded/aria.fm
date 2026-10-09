@@ -42,7 +42,9 @@ place to find out.
 
 - [ ] `docs/releases/<tag>.md` is written (step 1).
 - [ ] `librespot-ffi.version` points at a librespot-ffi release that publishes
-      a cdylib for **every** arch this release ships (step 2).
+      a cdylib for **every** arch this release ships (step 2), and
+      `librespot-ffi.sha256` was regenerated for it with
+      `scripts/pin-librespot-ffi.sh`.
 - [ ] `main` is green — `check` and `frontend-proof` both (step 3).
 - [ ] The offline minisign key exists at
       `~/.config/aria-fm-signing/aria-fm-release.key`, and **whoever is cutting the

@@ -25,6 +25,8 @@ import { formatError } from "../lib/format";
 import { scrollRowToCenter } from "../lib/scroll";
 import type { Album, Track } from "../types/spotify";
 import { FadeImg } from "../components/FadeImg";
+import { sdkAlbum, sdkTrack } from "../lib/legacy";
+import { logRejection } from "../lib/logRejection";
 
 interface Props {
   id: string;
@@ -51,15 +53,12 @@ export function AlbumPage({
   const nav = useNav();
   const toast = useToast();
   const ctxMenu = useContextMenu();
-  // Lazy init prefers the fully-resolved entity (warmed eagerly on
-  // TrackRow mount, usually already there before any click). Falls back
-  // to the partial hint stashed by the calling page, then to null.
+  // Prefer the fully-resolved entity (warmed on TrackRow mount), then the
+  // partial hint stashed by the calling page.
   const [album, setAlbum] = useState<Album | null>(
     () => peekAlbum(id) ?? peekAlbumHint(id) ?? null,
   );
-  // Tracks live in album.tracks.items once the value is resolved. Lazy
-  // init also pulls them from the peeked entity so the body lights up
-  // on first paint when the warm path is hot.
+  // Seeded from the peeked entity so the body paints on first render when warm.
   const [tracks, setTracks] = useState<Track[]>(
     () => peekAlbum(id)?.tracks?.items ?? [],
   );
@@ -67,22 +66,17 @@ export function AlbumPage({
   const [paging, setPaging] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Scroll a target track into view once when the album opens. The target
-  // is a pending focus-track hint when a surface navigated to a specific
-  // TRACK (palette rows), else the currently-playing track, so landing here
-  // from the now-playing bar lands on the track you're hearing (Spotify /
-  // Apple Music behaviour). currentRowRef attaches to the matching row;
-  // didScrollRef gates it to a single fire per album so it doesn't yank
-  // the scroll as playback advances.
+  // Scroll once per album to the focus-track hint (palette rows) or else the
+  // current track. didScrollRef keeps it from yanking the scroll as playback
+  // advances.
   const currentRowRef = useRef<HTMLDivElement | null>(null);
   const didScrollRef = useRef(false);
   // Consumed once per mount — detail pages remount per navigation.
   const [focusUri] = useState(() => takeFocusTrack(id));
 
-  // Initial fetch — GetAlbum returns metadata + the first inline page of
-  // tracks (~50 max). album.tracks.total tells us whether more pagination
-  // is needed; loadMore() pulls the rest. Routed through entityCache so
-  // back-button / re-visit / hover-prefetch all skip the RPC.
+  // GetAlbum returns metadata plus the first inline page of tracks (~50 max);
+  // the effect below pulls the rest. Routed through entityCache so re-visits
+  // and hover-prefetch skip the RPC.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -106,11 +100,8 @@ export function AlbumPage({
     };
   }, [id]);
 
-  // For albums >50 tracks (rare — usually compilations/box sets), pull the
-  // rest in a single backend call once the inline first page is in. The
-  // backend fetches the remaining pages concurrently, so this fires once
-  // per album instead of the old per-page cascade. restLoadedRef gates it
-  // to a single fire per id.
+  // Albums over 50 tracks: pull the rest in one backend call (it fetches the
+  // remaining pages concurrently). restLoadedRef gates it to once per id.
   const restLoadedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!album?.tracks) return;
@@ -145,8 +136,6 @@ export function AlbumPage({
     didScrollRef.current = false;
   }, [id]);
 
-  // Once tracks are in and the target track belongs to this album,
-  // scroll its row into view (centered). Fires at most once per album.
   useEffect(() => {
     if (didScrollRef.current) return;
     const target = focusUri ?? currentTrackUri;
@@ -167,10 +156,8 @@ export function AlbumPage({
     [album, onPlayInContext],
   );
 
-  // Resolve the album's primary artist photo for the page backdrop. Album
-  // artist objects come back without images, so fetch (cached) the full
-  // artist. Seeds synchronously from the entity cache when it's already warm
-  // (e.g. arrived here from the artist page or a warmed track row).
+  // Album artist objects come back without images, so the backdrop photo
+  // needs the full (cached) artist.
   const primaryArtistId = album?.artists?.[0]?.id;
   const [artistHero, setArtistHero] = useState<string | undefined>(undefined);
   useEffect(() => {
@@ -188,7 +175,7 @@ export function AlbumPage({
       .then((a) => {
         if (!cancelled) setArtistHero(a.images?.[0]?.url);
       })
-      .catch(() => {});
+      .catch(logRejection("getArtistCached"));
     return () => {
       cancelled = true;
     };
@@ -196,10 +183,8 @@ export function AlbumPage({
 
   const cover = useTrackArt(album?.images?.[0]?.url);
 
-  // Feed the album's primary-artist photo to the shared backdrop behind the
-  // detail stack (rendered once by PageStack — see HeroBackdrop.tsx). Sharing
-  // the artist's hero is what lets artist <-> album navigation keep the
-  // backdrop perfectly still. Above the early returns for stable hook order.
+  // Sharing the artist's hero keeps the backdrop still across artist <-> album
+  // navigation (see HeroBackdrop.tsx). Above the early returns for hook order.
   useRegisterHeroBackdrop(heroKey, artistHero);
 
   // Only show full skeleton when we have zero data — hint cache or
@@ -235,7 +220,7 @@ export function AlbumPage({
 
   const openAlbumMenu = (e: React.MouseEvent) =>
     ctxMenu.open(e, () =>
-      buildAlbumMenu(album, {
+      buildAlbumMenu(sdkAlbum(album), {
         navArtist: (id) => {
           const hit = album.artists?.find((a) => a.id === id);
           if (hit) hintArtist(hit);
@@ -258,11 +243,9 @@ export function AlbumPage({
             )}
           </div>
           <div className="flex flex-col justify-end gap-2 min-w-0 flex-1">
-            {/* Hero secondary text is foreground-alpha, NOT the muted token
-                (aria.fm-jwpx): muted-foreground is 60% grey calibrated for the
-                near-black page background, and the header sits in the hero's
-                least-scrimmed band — over a light cover photo a further /70
-                knockdown lands ~42% white on light grey. The shadow does the
+            {/* Hero secondary text is foreground-alpha, not the muted token
+                (aria.fm-jwpx): muted-foreground is calibrated for the near-black
+                page and washes out over a light cover. The shadow does the
                 contrast work; alpha only sets hierarchy. */}
             <p className="hero-text-shadow text-[10px] uppercase tracking-widest text-foreground/55">
               {album.album_type ?? "album"}
@@ -329,7 +312,7 @@ export function AlbumPage({
               >
                 <TrackRow
                   wrapTitle
-                  track={t}
+                  track={sdkTrack(t)}
                   trackNumber={t.track_number || i + 1}
                   hideArtists={isSingleArtistAlbum(album, t)}
                   hideAlbum
@@ -367,9 +350,8 @@ function isSingleArtistAlbum(album: Album, track: Track): boolean {
   return albumIds.every((id, i) => id === trackIds[i]);
 }
 
-// Album total length: "1h 23m" / "42m" / "0:48" forms. Mirrors Spotify's
-// detail-page convention rather than fmtTime's m:ss (which gets unwieldy
-// for hour-long releases).
+// Album total length: "1h 23m" / "42m 05s" / "48s". Spotify's detail-page
+// convention rather than fmtTime's m:ss, which gets unwieldy past an hour.
 function fmtAlbumDuration(ms: number): string {
   const total = Math.floor(ms / 1000);
   const h = Math.floor(total / 3600);

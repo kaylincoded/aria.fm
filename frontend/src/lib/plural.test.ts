@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { plural } from "./plural";
 
-// aria.fm-o27b. Every album with one track said "1 tracks" — which is every
-// single, so it was on screen constantly and went unnoticed for as long as it
-// did because development data always has more than one of everything.
+// aria.fm-o27b: a count of one must take the singular ("1 track").
 
 describe("plural", () => {
   it("agrees in number at the boundary", () => {

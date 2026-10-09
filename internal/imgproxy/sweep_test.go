@@ -7,10 +7,8 @@ import (
 	"time"
 )
 
-// aria.fm-92k. The image cache grew to 634 MB in two months with nothing to
-// trim it. These tests are about the trimming being correct — deleting the
-// right files, stopping at the right point, and doing nothing when there is
-// nothing to do.
+// aria.fm-92k: the sweep deletes the right files, stops at the right point,
+// and does nothing when there is nothing to do.
 
 func at(mins int) time.Time {
 	return time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC).Add(time.Duration(mins) * time.Minute)
@@ -30,10 +28,8 @@ func TestPlanSweepDoesNothingUnderTheCap(t *testing.T) {
 	}
 }
 
-// Exactly at the cap is under it: a cache sitting perfectly still must not
-// shed a file on every sweep. Pins the behaviour, not the early-return line —
-// planSweep's loop guard reaches the same answer on its own, so the early out
-// can be mutated without failing anything. See the note on it.
+// Exactly at the cap is under it: a still cache must not shed a file on every
+// sweep.
 func TestPlanSweepLeavesACacheExactlyAtTheCap(t *testing.T) {
 	entries := []entry{{path: "a", size: 500, mod: at(0)}, {path: "b", size: 500, mod: at(1)}}
 	if doomed, _, _ := planSweep(entries, 1000); doomed != nil {
@@ -41,8 +37,7 @@ func TestPlanSweepLeavesACacheExactlyAtTheCap(t *testing.T) {
 	}
 }
 
-// Oldest first, and it stops as soon as the total fits — deleting more than
-// needed throws away hits for nothing.
+// Oldest first, and it stops as soon as the total fits.
 func TestPlanSweepEvictsOldestFirstAndStops(t *testing.T) {
 	entries := []entry{
 		{path: "newest", size: 400, mod: at(30)},
@@ -85,8 +80,7 @@ func TestPlanSweepEvictsAsManyAsNeeded(t *testing.T) {
 	}
 }
 
-// A cap of zero means empty it, not "do nothing" — the degenerate case a
-// `<=` in the wrong place turns into a no-op.
+// A cap of zero means empty it, not "do nothing".
 func TestPlanSweepWithAZeroCapEmptiesTheCache(t *testing.T) {
 	entries := []entry{{path: "a", size: 1, mod: at(0)}}
 	doomed, _, after := planSweep(entries, 0)
@@ -156,9 +150,7 @@ func TestSweepIgnoresDirectories(t *testing.T) {
 	}
 }
 
-// StartSweeper's first sweep is immediate, and that is the half that matters:
-// the interesting install is one that has been accumulating since before the
-// sweep existed, and it must not wait six hours to act.
+// StartSweeper's first sweep is immediate, not six hours in.
 func TestStartSweeperSweepsImmediatelyAndStops(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"a", "b", "c"} {
@@ -187,9 +179,7 @@ func TestStartSweeperSweepsImmediatelyAndStops(t *testing.T) {
 	close(done)
 }
 
-// With no disk cache there is no goroutine and nothing to stop. Closing a
-// channel nobody selects on is harmless; starting a ticker that sweeps a
-// directory named "" would not be.
+// With no disk cache there is no goroutine and nothing to stop.
 func TestStartSweeperWithoutADiskCacheDoesNothing(t *testing.T) {
 	s := &Service{dir: ""}
 	done := make(chan struct{})
@@ -197,9 +187,8 @@ func TestStartSweeperWithoutADiskCacheDoesNothing(t *testing.T) {
 	close(done)
 }
 
-// A file that cannot be removed must not be counted as removed, and the
-// reported "after" must not claim space that is still occupied — the plan
-// assumed the file would go.
+// A file that cannot be removed must not be counted as removed, and "after"
+// must not claim its space.
 func TestSweepReportsHonestlyWhenARemovalFails(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can unlink from a read-only directory")

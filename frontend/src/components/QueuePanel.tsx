@@ -7,25 +7,21 @@ import type { PlaybackState, Queue } from "../types/spotify";
 import { EmptyState } from "./EmptyState";
 import { TrackRow } from "./TrackRow";
 import { useToast } from "./Toast";
+import { sdkTrack } from "../lib/legacy";
 
 interface Props {
   open: boolean;
   onClose: () => void;
-  // Live playback, so the Now playing row can say what it actually is. The
-  // queue snapshot carries the track but not whether it's paused — reading
-  // pause state off the snapshot would leave the eq bars bouncing over a
-  // stopped player.
+  // Live playback: the queue snapshot doesn't carry pause state, so the eq
+  // bars would bounce over a stopped player.
   playback: PlaybackState | null;
   onTogglePlayback: () => void;
 }
 
 // QueuePanel renders the now-playing track plus the upcoming queue.
 //
-// Updates come from two sources:
-//   1. `queue:state` events emitted by the backend when the playing track
-//      URI changes (cheap; doesn't fire on every progress tick).
-//   2. A one-shot fetch when the panel opens, so a user toggling it gets
-//      a current snapshot even if no track-change event has fired yet.
+// Updates come from `queue:state` events (track changes and queue writes, not
+// progress ticks) plus a one-shot fetch when the panel opens.
 export function QueuePanel({
   open,
   onClose,
@@ -93,11 +89,9 @@ export function QueuePanel({
                   Now playing
                 </h3>
                 {/* isCurrent only when the player agrees with the snapshot:
-                    the queue endpoint lags a track change by up to a poll,
-                    and a row that claims to be current while the bar plays
-                    something else is worse than a plain row. */}
+                    the queue endpoint lags a track change by up to a poll. */}
                 <TrackRow
-                  track={queue.currently_playing}
+                  track={sdkTrack(queue.currently_playing)}
                   dense
                   isCurrent={playback?.item?.uri === queue.currently_playing.uri}
                   isPlaying={
@@ -120,7 +114,7 @@ export function QueuePanel({
                 <ul className="space-y-0.5">
                   {queue.queue.map((t, i) => (
                     <li key={`${t.uri}-${i}`}>
-                      <TrackRow track={t} dense onPlay={playFrom} />
+                      <TrackRow track={sdkTrack(t)} dense onPlay={playFrom} />
                     </li>
                   ))}
                 </ul>

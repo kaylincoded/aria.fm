@@ -3,27 +3,16 @@
 //
 //   parec --raw ... | node scripts/soak-rms.mjs --t0=<epochMs> > rms-live.jsonl
 //
-// WHY THIS EXISTS RATHER THAN ffmpeg. The C-1 rig computes RMS from the
-// finished wav after the run (scripts/transport-proof-run.sh step 5), which is
-// the right thing for the artifact and useless during it. A soak needs to know
-// at minute 34 that the app has gone silent, because that is when the
-// screenshot and the log tail are worth taking — an hour later the moment is
-// gone. ffmpeg can print astats metadata to a file, but it buffers it through
-// avio, so a tail of that file lags by an unbounded amount and can be empty
-// for minutes. This writes a line per window and flushes it.
+// Not ffmpeg: a soak must notice silence while it happens, and ffmpeg's astats
+// output is buffered through avio, so tailing it can lag for minutes. This
+// writes and flushes a line per window.
 //
-// It is NOT the authoritative measurement. audio.wav is recorded by a separate
-// parec and reduced by the same ffmpeg pipeline the C-1 artifact used; that is
-// what the verdict is computed from. This stream is the live tripwire, and
-// soak-verify.mjs cross-checks the two against each other — an instrument that
-// agrees with a differently-built instrument is much harder to be wrong about
-// than one that agrees with itself.
+// It is the live tripwire, NOT the authoritative measurement: the verdict
+// comes from a separately recorded audio.wav, and soak-verify.mjs
+// cross-checks the two.
 //
-// THE CLOCK. Window timestamps come from --t0 plus the number of samples
-// consumed, NOT from Date.now() at the moment a chunk is read. A pipe read can
-// be late by a scheduling quantum; the PCM cannot. Stamping by sample count
-// means a window's time is where it sits in the recording, which is the only
-// thing the other channels can be lined up against.
+// Timestamps come from --t0 plus samples consumed, not Date.now(): a pipe read
+// can be late, but a window's position in the recording cannot.
 import process from "node:process";
 
 const arg = (k, d) => {
@@ -54,9 +43,7 @@ function windowDb(buf) {
   return rms === 0 ? null : 20 * Math.log10(rms);
 }
 
-// A downstream that goes away (the run ended, the shell pipeline closed) is
-// an ordinary end, not a crash. Without this the recorder's last act is an
-// unhandled EPIPE stack trace in the middle of the artifact's logs.
+// A closed downstream is an ordinary end, not a crash.
 process.stdout.on("error", (e) => { if (e.code === "EPIPE") process.exit(0); throw e; });
 
 process.stdin.on("data", (chunk) => {

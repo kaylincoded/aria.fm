@@ -7,8 +7,7 @@ import (
 	"testing"
 )
 
-// aria.fm-5eld: "Clear cache" removed the audio directory and left the
-// metadata database untouched while calling itself a cache clear.
+// aria.fm-5eld: "Clear cache" must clear the metadata database too.
 
 func TestClearRemovesEveryEntityKind(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "t.db"))
@@ -43,9 +42,7 @@ func TestClearRemovesEveryEntityKind(t *testing.T) {
 	}
 }
 
-// Clearing must shrink the FILE, not just the row count. Without the VACUUM
-// SQLite keeps the freed pages, the user presses Clear, sees the number
-// barely move, and is right to distrust it.
+// Clearing must shrink the file, not just the row count.
 func TestClearShrinksTheFileOnDisk(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "t.db")
 	s, err := Open(path)

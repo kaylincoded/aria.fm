@@ -6,17 +6,11 @@ import { useImgRetry } from "./FadeImg";
 // (aria.fm-6al): a soft fill, a hairline, and a frosted copy of the hero
 // showing through the rows.
 //
-// The frost is the image proxy's pre-blurred rendition of the hero
-// (aria.fm-zdr6) — a plain <img>, no CSS filter, no backdrop-filter. It's
-// absolutely positioned INSIDE the panel, so the panel's overflow clips it
-// (the earlier position:fixed copy was never clipped and painted a blurred
-// full-window layer on every frame, aria.fm-wmj1). To read as a window
-// onto the hero rather than a picture stuck to the panel, it's sized and
-// placed to coincide with the hero layer behind the page — the card's box,
-// 100vh tall from its top — and re-anchored on every scroll of the page
-// with a transform, which the compositor moves without layout or paint.
-// The panel's fill stays translucent, so the real hero shows through as
-// well; the frost is the faint soft echo laid over that.
+// The frost is the image proxy's pre-blurred hero (aria.fm-zdr6): a plain
+// <img>, no CSS filter or backdrop-filter. It sits INSIDE the panel so the
+// panel's overflow clips it (a position:fixed copy painted a full-window
+// blurred layer every frame, aria.fm-wmj1), and is transformed on scroll to
+// line up with the hero layer behind the page.
 const FROST_OPACITY = 0.12;
 
 interface Props {

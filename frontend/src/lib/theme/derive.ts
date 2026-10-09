@@ -1,15 +1,11 @@
 // A theme document in, twenty-four CSS values out (aria.fm-0lnu).
 //
-// The design principle is re-derive, do not substitute (docs/theming.md).
-// aria.fm's palette is not a set of colours, it is a set of contrast
-// relationships to the ground. A theme supplies the ground, the text and its
-// hue; the relationships are aria.fm's and do not move.
+// Re-derive, do not substitute (docs/theming.md): aria.fm's palette is a set
+// of contrast relationships to the ground. A theme supplies the ground, the
+// text and its hue; the relationships stay aria.fm's.
 //
-// The acceptance test for every rule in this file is self-reproduction: fed
-// aria.fm's own palette it must return aria.fm's own hex values. A rule that
-// cannot regenerate the value a human already chose is not a candidate — that
-// filter already killed one approach (mixing primary into the ground at 29.7%
-// gives #29050b against the hand-authored #211214).
+// Every rule must pass self-reproduction: fed aria.fm's own palette, it
+// returns aria.fm's own hex values.
 //
 // Pure: no DOM, no I/O, no clock.
 
@@ -25,16 +21,14 @@ import type { ThemeDocument } from "./schema";
 import { THEME_TOKENS, type ThemeToken } from "./tokens";
 
 /**
- * The brand. Not themeable, not derived — see docs/theming.md. Held here
- * because mark-dot takes its hue, so the mark follows the brand rather than
- * drifting from it.
+ * The brand. Not themeable, not derived (docs/theming.md). Held here because
+ * mark-dot takes its hue.
  */
 export const BRAND_PRIMARY = "#eb4763";
 
 /**
  * Measured from aria.fm's own palette against its own background, at full
- * precision. Two decimals is not enough: rounding alone moved `card` off
- * #0f0f0f by one unit the first time this was fitted.
+ * precision; two decimals moves `card` off #0f0f0f.
  */
 const RATIO: Readonly<Partial<Record<ThemeToken, number>>> = {
   card: 1.097926,
@@ -79,10 +73,8 @@ export interface DeriveWarning {
 export interface DeriveResult {
   tokens: Record<ThemeToken, string>;
   /**
-   * Targets the ground could not reach. Empty for every palette in the
-   * catalog. Never silently swallowed: a ground so light that muted text
-   * cannot reach 7.37 against it is a real problem with the theme, and the
-   * validator and the editor both surface these.
+   * Targets the ground could not reach. Empty for every catalog palette;
+   * the validator and the editor surface these.
    */
   warnings: DeriveWarning[];
 }
@@ -91,8 +83,7 @@ export interface DeriveResult {
 const RATIO_EPSILON = 0.02;
 
 export function derive(doc: ThemeDocument): DeriveResult {
-  // Tier A authored every value by hand; there is nothing to derive, and
-  // second-guessing a human's palette is not this function's job.
+  // Tier A authored every value by hand; there is nothing to derive.
   if (doc.tier === "A") {
     if (!doc.tokens) {
       throw new Error("derive: tier A document reached derive() without tokens");
@@ -113,9 +104,7 @@ export function derive(doc: ThemeDocument): DeriveResult {
 
   tokens.background = doc.anchors.background;
   tokens.foreground = doc.anchors.foreground;
-  // A surface's own foreground is the page's: aria.fm's card-foreground,
-  // popover-foreground, secondary-foreground and accent-foreground are all
-  // #fafafa, the same value as foreground.
+  // A surface's own foreground is the page's, as in aria.fm's palette.
   tokens["card-foreground"] = doc.anchors.foreground;
   tokens["popover-foreground"] = doc.anchors.foreground;
   tokens["secondary-foreground"] = doc.anchors.foreground;
@@ -129,10 +118,9 @@ export function derive(doc: ThemeDocument): DeriveResult {
   tokens["destructive-foreground"] = STATUS_DEFAULTS["destructive-foreground"];
 
   for (const [token, target] of Object.entries(RATIO) as [ThemeToken, number][]) {
-    // Surfaces carry the GROUND's hue and chroma, so a tinted theme stays
-    // tinted all the way up its ramp. mark-dot is the exception: it takes the
-    // brand's hue at a fraction of its chroma, which is what makes the
-    // monogram's dot read as a trace of rose rather than as more of the page.
+    // Surfaces carry the ground's hue and chroma, so a tinted theme stays
+    // tinted up its ramp. mark-dot takes the brand's hue at a fraction of its
+    // chroma instead.
     const isMarkDot = token === "mark-dot";
     const fit = fitToContrast(
       ground,
@@ -151,9 +139,8 @@ export function derive(doc: ThemeDocument): DeriveResult {
     }
   }
 
-  // Cheap insurance against a token being added to the vocabulary and never
-  // wired up here: the caller writes these straight onto :root, where a
-  // missing one is invisible until someone looks at the wrong screen.
+  // Catches a token added to the vocabulary but never wired up here; a
+  // missing one on :root is otherwise invisible.
   for (const t of THEME_TOKENS) {
     if (tokens[t] === undefined) {
       throw new Error(`derive: no rule produces ${t}; add it to derive.ts`);

@@ -1,14 +1,8 @@
 // Restarting the shell to finish an applied update (aria.fm-qcdr).
 //
-// On macOS an update replaces the whole .app bundle while the app is running,
-// so the process keeps executing from an inode that no longer has a name.
-// Nothing about the running instance picks up the new version — only a restart
-// does. Telling the user "restart to finish" and leaving it there means an
-// update that is installed and silently not in effect.
-//
-// Same shape as lib/zoom.ts: the capability lives on window.ariaShell, so it
-// is absent in a browser-served dev session and callers check first rather
-// than assuming a shell is there.
+// On macOS an update replaces the .app bundle while the app runs, and only a
+// restart picks up the new version. Like lib/zoom.ts, the capability lives on
+// window.ariaShell and is absent in a browser-served dev session.
 
 interface RestartShell {
   restart?: () => Promise<boolean>;

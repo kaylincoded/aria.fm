@@ -13,13 +13,9 @@ import type { ThemeDocument } from "./schema";
 import { THEME_TOKENS, type ThemeToken } from "./tokens";
 
 // aria.fm-0lnu. The engine's acceptance test is self-reproduction: fed
-// aria.fm's own palette, derive() must return aria.fm's own hex values.
-//
-// That filter is not ceremony. It already killed an approach that looked
-// right — mixing primary into the ground at 29.7% gives #29050b against the
-// hand-authored #211214 — and it caught the rule this file now implements
-// being expressed as a lightness delta rather than a contrast ratio, which
-// reproduces perfectly against black and drifts on every other ground.
+// aria.fm's own palette, derive() must return aria.fm's own hex values. The
+// other-ground tests catch a lightness delta, which reproduces against black
+// and drifts elsewhere.
 
 const doc = (over: Partial<ThemeDocument> = {}): ThemeDocument => ({
   schema: 1,
@@ -64,8 +60,8 @@ describe("derive, against aria.fm's own palette", () => {
 
   it("returns the hand-authored monogram values", () => {
     expect(tokens.mark).toBe("#131313");
-    // #211214 authored; the solver lands one unit of blue away, which is the
-    // quantisation of a ratio search and not a different colour.
+    // #211214 authored; the solver lands one unit of blue away, which is
+    // quantization, not a different color.
     expect(tokens["mark-dot"]).toMatch(/^#21121[34]$/);
   });
 
@@ -93,9 +89,8 @@ describe("the brand and the artwork family", () => {
   });
 
   it("holds the artwork family across every palette, light included", () => {
-    // aria.fm-3qjt: these sit over album art, whose colours aria.fm never
-    // controls. A scrim that flips with the theme makes a glyph over a bright
-    // cover unreadable.
+    // aria.fm-3qjt: these sit over album art, so they don't flip with the
+    // theme.
     for (const [, bg, fg] of CATALOG) {
       const { tokens } = derive(doc({ anchors: { background: bg, foreground: fg } }));
       expect(tokens.scrim).toBe("#000000");
@@ -118,12 +113,9 @@ describe("the brand and the artwork family", () => {
 });
 
 describe("derive, across the catalog", () => {
-  // The output is 8-bit hex, and near the ground one channel step is worth more
-  // than the tolerance a bare toBeCloseTo would imply: on Nord, #414754 gives
-  // 1.3406 and its neighbours give 1.3197 and 1.3618, so 1.348 is simply not
-  // representable. Asserting a tight ratio there would be asserting something
-  // no correct implementation can deliver. What IS the contract is that the
-  // value chosen is the closest one sRGB has, so that is what this checks.
+  // Near the ground one 8-bit channel step can exceed a tight tolerance (on
+  // Nord, 1.348 is not representable), so the contract checked is that the
+  // chosen value is the closest one sRGB has.
   function assertNearestRepresentable(
     tokens: Record<ThemeToken, string>,
     token: ThemeToken,
@@ -147,13 +139,11 @@ describe("derive, across the catalog", () => {
   it("holds aria.fm's contrast relationships on every ground", () => {
     for (const [name, bg, fg] of CATALOG) {
       const { tokens } = derive(doc({ anchors: { background: bg, foreground: fg } }));
-      // The ramp is the thing being preserved. 1.10 on black and 1.10 on
-      // #2d353b is the whole point; a lightness delta gives 1.10 and 2.03.
+      // The ratio is preserved; a lightness delta gives 1.10 and 2.03.
       assertNearestRepresentable(tokens, "card", 1.097926, `${name} card`);
       assertNearestRepresentable(tokens, "border", 1.347782, `${name} border`);
       assertNearestRepresentable(tokens, "muted-foreground", 7.370936, `${name} muted-foreground`);
-      // And still in the right neighbourhood, which is what a lightness delta
-      // would have failed: it puts card at 2.03 on Everforest.
+      // A lightness delta puts card at 2.03 on Everforest.
       expect(tokenContrast(tokens, "card", "background"), `${name} card`).toBeCloseTo(1.098, 1);
       expect(tokenContrast(tokens, "border", "background"), `${name} border`).toBeCloseTo(1.348, 1);
     }
@@ -176,11 +166,8 @@ describe("derive, across the catalog", () => {
       doc({ anchors: { background: "#1e1e2e", foreground: "#cdd6f4" } }),
     );
     const groundH = rgbToOklch(parseHex("#1e1e2e")).h;
-    // 3 degrees, not 1: the solver carries the hue exactly (283.91 at every
-    // step, measured), but this ground's chroma is 0.030 and hue is
-    // ill-conditioned that close to the achromatic axis — one 8-bit channel
-    // step rotates it a couple of degrees. The drift is quantisation, not the
-    // ramp wandering off the theme.
+    // 3 degrees, not 1: at chroma 0.030 hue is ill-conditioned, and one 8-bit
+    // channel step rotates it a couple of degrees.
     for (const t of ["card", "secondary", "border"] as ThemeToken[]) {
       expect(Math.abs(rgbToOklch(parseHex(tokens[t])).h - groundH), t).toBeLessThan(3);
     }
@@ -231,8 +218,8 @@ describe("polarity", () => {
 
 describe("derive, when the ground runs out of room", () => {
   it("says so rather than returning a colour that misses quietly", () => {
-    // Mid-grey cannot put muted text 7.37:1 away from itself in either
-    // direction. Silent failure is a defect in its own right.
+    // Mid-gray cannot put muted text 7.37:1 away from itself in either
+    // direction, and that must be reported.
     const { warnings } = derive(
       doc({ anchors: { background: "#7f7f7f", foreground: "#ffffff" } }),
     );

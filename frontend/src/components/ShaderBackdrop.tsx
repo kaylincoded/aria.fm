@@ -7,17 +7,14 @@ import type { Palette, RGB } from "../lib/palette";
 // graph) drifts a slow, organic color field sampled from the now-playing
 // cover, so the detail backdrop "breathes" the album's palette.
 //
-// One WebGL context, mounted once for the life of the component (which itself
-// only lives while a detail route is on screen — HeroBackdropLayer owns it).
-// Uniforms are mutated via refs; the renderer is never recreated on prop
-// change. Colors lerp toward their target each frame so a track change
-// cross-fades the field instead of cutting.
+// One WebGL context for the life of the component; uniforms are mutated via
+// refs and the renderer is never recreated on prop change.
 //
 // Perf guardrails (§5): DPR capped at 1.5 (fractional Wayland scaling reports
 // 2x+, invisible for a soft gradient); rAF paused on document.hidden and
 // window blur (Wayland can fully occlude); time delta clamped so a
 // backgrounded tab can't make the field jump on resume. prefers-reduced-motion
-// freezes the field to a single static frame (still colored — just not moving).
+// freezes the field to a single static frame.
 
 // --- defaults: a calm deep slate, used before a palette resolves ---
 const DEFAULT: Palette = {
@@ -211,18 +208,14 @@ export function ShaderBackdrop({ colors, blendMode, opacity = 1 }: Props) {
     const resize = () => {
       const w = container.clientWidth || 1;
       const h = container.clientHeight || 1;
-      // Re-read the ratio instead of keeping the one captured at
-      // construction: display scale moves devicePixelRatio, and a stale dpr
-      // leaves the field rendering at the old resolution — soft at 125%,
-      // wastefully oversampled at 80% (aria.fm-js84).
+      // Re-read the ratio: display scale moves devicePixelRatio
+      // (aria.fm-js84).
       renderer.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       renderer.setSize(w, h);
       program.uniforms.uRes.value = [gl.drawingBufferWidth, gl.drawingBufferHeight];
-      // Resizing reallocates the drawing buffer, and a fresh buffer is blank
-      // — opaque black here, since the context is alpha:false. The compositor
-      // can present that before the next rAF paints, which read as a dark
-      // flash across the hero on every zoom step. Paint the new buffer in the
-      // same frame so there is never an empty one to show (aria.fm-js84).
+      // A resized buffer is opaque black (alpha:false) and can be presented
+      // before the next rAF, flashing the hero. Paint it in the same frame
+      // (aria.fm-js84).
       renderer.render({ scene: mesh });
     };
     resize();
@@ -312,9 +305,8 @@ export function ShaderBackdrop({ colors, blendMode, opacity = 1 }: Props) {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
       ro.disconnect();
-      // Release the GL context explicitly — Chromium hard-caps live contexts
-      // and silently drops the oldest, so we don't leak across detail-route
-      // enter/exit cycles.
+      // Release the GL context explicitly: Chromium hard-caps live contexts
+      // and silently drops the oldest.
       const lose = gl.getExtension("WEBGL_lose_context");
       lose?.loseContext();
       if (canvas.parentNode === container) container.removeChild(canvas);

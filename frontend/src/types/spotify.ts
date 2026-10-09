@@ -27,8 +27,8 @@ export interface Album {
   images?: Image[];
   artists?: Artist[];
   release_date?: string;
-  // "year" | "month" | "day" — how much of release_date is real. Older
-  // catalogue is routinely year-only (aria.fm-px0i).
+  // "year" | "month" | "day": how much of release_date is real. Older
+  // catalog is routinely year-only (aria.fm-px0i).
   release_date_precision?: string;
   album_type?: string;
   total_tracks?: number;
@@ -80,9 +80,8 @@ export interface Playlist {
   images?: Image[];
   owner: UserRef;
   public: boolean;
-  // Carries only `total` on list/search endpoints (items absent in
-  // payload → undefined on the TS side). Detail endpoint returns the
-  // first inline page of items + next/offset for pagination.
+  // Only `total` on list/search endpoints; the detail endpoint adds the
+  // first page of items.
   tracks?: PlaylistTracksPage;
 }
 
@@ -236,7 +235,6 @@ export interface SearchResults {
   playlists?: PlaylistsPage;
 }
 
-export type SearchKind = "track" | "album" | "artist" | "playlist";
 
 // Frontend-facing input DTO for backend.Play. Mirrors types.PlayRequest
 // on the Go side. Set context_uri OR uris (not both). Leaving both unset
@@ -266,10 +264,9 @@ export interface Lyrics {
   syncType: "LINE_SYNCED" | "UNSYNCED" | string;
 }
 
-// TrackCredits mirrors pkg/types.TrackCredits (aria.fm-mtcj). Not from the
-// public Web API, which has no credits at all — an internal spclient view
-// whose path says "experimental", so every field is optional and a track
-// with none is a normal answer rather than a failure.
+// TrackCredits mirrors pkg/types.TrackCredits (aria.fm-mtcj). It comes from
+// an "experimental" internal spclient view, so every field is optional and a
+// track with no credits is a normal answer.
 export interface CreditArtist {
   name?: string;
   // Absent for contributors with no Spotify artist page, which is common

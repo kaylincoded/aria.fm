@@ -15,23 +15,17 @@ import (
 
 // The C-4 contract: an install at N-1 can update itself to N (aria.fm-8l18).
 //
-// This is the REAL run, not a fixture — it fetches the published v0.7.4
-// manifest from the live registry, verifies its minisign signature with the
-// key the shipping binary embeds, selects the artifact for this install shape,
-// downloads it, verifies THAT signature, and swaps it over a real v0.7.3
-// AppImage. Nothing is stubbed; the only thing standing in for a user is the
-// APPIMAGE environment variable that tells the updater what it is running as.
+// The REAL run, nothing stubbed: the published v0.7.4 manifest and artifact,
+// both minisign-verified with the embedded key, swapped over a real v0.7.3
+// AppImage. Only APPIMAGE stands in for a user.
 //
-// Skipped unless ARIA_C4_RUN=1, because it needs the network and moves ~250 MB.
-// It is an executable procedure rather than a gate: CI must not depend on
-// gitlab.com being reachable, and a release run is a deliberate act.
+// Skipped unless ARIA_C4_RUN=1 (network, ~250 MB); CI must not depend on
+// gitlab.com.
 //
 //	ARIA_C4_RUN=1 go test -run TestC4 -v -timeout 20m ./internal/updater/
 //
-// WHAT IT DOES NOT PROVE. That the swapped AppImage RUNS. Executing it needs
-// FUSE and a display, and a green "the bytes are in place" is not the same
-// claim as "the app launches" — so the artifact is identified by its hash
-// against the published file, and launching it stays a human step.
+// It does not prove the swapped AppImage RUNS (that needs FUSE and a
+// display); launching it stays a human step.
 func TestC4AppImageUpdateRun(t *testing.T) {
 	if os.Getenv("ARIA_C4_RUN") != "1" {
 		t.Skip("set ARIA_C4_RUN=1 to perform a real update against the live registry")

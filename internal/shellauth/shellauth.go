@@ -2,25 +2,18 @@
 // on the loopback port is the sidecar the shell itself launched
 // (aria.fm-36u).
 //
-// THE THREAT. The shell renders whatever HTML is served on 127.0.0.1:34115.
-// An attacker who kills aria-server, or who wins the startup race, can bind
-// that port and serve a phishing page inside a window the user trusts.
-// electron/shell-guard.js already refuses, in packaged builds, to load a
-// listener the shell did not spawn — but that is process bookkeeping, not
-// proof: it cannot tell a squatter from our child once the child is gone.
+// The threat: the shell renders whatever is served on 127.0.0.1:34115, so a
+// process that kills aria-server or wins the startup race can serve a
+// phishing page in a trusted window. electron/shell-guard.js's process
+// bookkeeping cannot tell a squatter from our child once the child is gone.
 //
-// THE SHAPE. The shell generates a per-launch secret and hands it to the
-// sidecar in its environment at spawn. Before loading anything, the shell
-// sends a fresh random nonce and requires the responder to return
-// HMAC-SHA256(secret, nonce). An impostor that can bind the port but cannot
-// read the child's environment cannot produce it.
+// The shell hands the sidecar a per-launch secret in its environment, then
+// challenges with a fresh nonce and requires HMAC-SHA256(secret, nonce).
 //
-// WHAT THIS DOES NOT DEFEND. A full same-user attacker reads /proc/<pid>/environ
-// (or the keyring, or replaces the binary) and wins regardless; the ticket
-// says so and this package does not pretend otherwise. What it closes is the
-// gap below that: a process that can bind a loopback port but cannot read
-// another process's environment — a sandboxed app, a compromised dependency,
-// a zombie listener, another local user on a shared host.
+// Not defended: a full same-user attacker who can read /proc/<pid>/environ.
+// What it closes is a process that can bind a loopback port but cannot read
+// another process's environment (a sandboxed app, a compromised dependency,
+// a zombie listener, another local user).
 package shellauth
 
 import (

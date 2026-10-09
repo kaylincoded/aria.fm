@@ -1,14 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { formatReleaseDate, precisionOf, releaseYear } from "./releaseDate";
 
-// aria.fm-px0i. The album page showed a bare year because release_date was
-// sliced to four characters. Showing the full date is only possible when
-// Spotify says there IS a full date: release_date is "1981", "1981-12" or
-// "1981-12-25", and release_date_precision says which.
-//
-// The failure these exist to prevent is not a wrong format, it is an invented
-// one — rendering "1981" as "January 1, 1981", a month and a day nobody
-// claimed.
+// aria.fm-px0i. The failure these prevent is an invented date: rendering
+// "1981" as "January 1, 1981", a month and a day nobody claimed.
 
 describe("formatReleaseDate", () => {
   it("renders the fullest form it was actually given", () => {
@@ -18,8 +12,7 @@ describe("formatReleaseDate", () => {
   });
 
   it("never invents a month or a day", () => {
-    // THE regression. Date("1981") parses fine and toLocaleDateString would
-    // render a January the first that Spotify never said existed.
+    // Date("1981") parses fine and toLocaleDateString would render January 1.
     expect(formatReleaseDate("1981", "year")).not.toMatch(/January/);
     expect(formatReleaseDate("1981-12", "month")).not.toMatch(/\d{1,2},/);
   });

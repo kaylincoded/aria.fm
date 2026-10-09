@@ -1,20 +1,12 @@
 'use strict';
 
-// Pure helpers for reclaiming an orphaned aria-server that still holds the
-// app's port after an unclean shutdown — e.g. the shell was SIGKILLed / OOM-
-// killed / lost power and its child sidecar outlived it, leaving :34115 bound.
-// The next launch's own sidecar then can't bind and dies, and the load guard
-// (shell-guard.js) fails closed, bricking the app until the user manually kills
-// the orphan. See main.js `reclaimOrphanSidecar()` for the orchestration.
+// Pure helpers for reclaiming an orphaned aria-server that still holds :34115
+// after an unclean shutdown; main.js `reclaimOrphanSidecar()` orchestrates.
 //
-// Security note (aria.fm-9d8): reclaiming is safe because the shell holds the
-// single-instance lock, so any aria-server on our port is necessarily an orphan
-// of ours — never a concurrent legitimate instance. We still only ever KILL a
-// process whose executable is our sidecar binary, and we never RENDER a page
-// from a process we didn't spawn (that stronger guarantee stays in shell-guard).
-//
-// These functions are pure — parsing kernel/tool output and deciding identity
-// are where the bugs hide, so they are unit-tested without a live process.
+// Security note (aria.fm-9d8): the shell holds the single-instance lock, so any
+// aria-server on our port is an orphan of ours. We only KILL a process whose
+// executable is our sidecar binary, and never RENDER a page from a process we
+// didn't spawn (shell-guard.js).
 
 // listeningInodesForPort parses the socket inodes of LISTEN sockets bound to
 // `port` out of the contents of /proc/net/tcp (or /proc/net/tcp6) on Linux.

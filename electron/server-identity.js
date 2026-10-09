@@ -1,24 +1,13 @@
 'use strict';
 
 // Proves the responder on 127.0.0.1:34115 is the sidecar WE spawned
-// (aria.fm-36u, safeguard #2).
+// (aria.fm-36u, safeguard #2; shell-guard.js is #1). The shell hands the
+// sidecar a per-launch secret in its environment and requires
+// HMAC-SHA256(secret, freshNonce) before loading anything.
 //
-// electron/shell-guard.js is safeguard #1: in packaged builds, refuse to load
-// unless we launched a sidecar and it is still alive. That is bookkeeping
-// about our own process, and it cannot tell our child from a squatter once
-// the child is gone — nor can the health poll, since {"ok":true} is trivially
-// faked.
-//
-// So the shell mints a per-launch secret, hands it to the sidecar in its
-// environment at spawn (never on the command line, which is world-readable in
-// /proc and in `ps`), and before loading anything requires the responder to
-// return HMAC-SHA256(secret, freshNonce). An attacker who can bind the port
-// but cannot read our child's environment cannot answer.
-//
-// This does NOT stop a full same-user attacker, who can read the environment,
-// the keyring, or simply replace the binary. It closes the band below that:
-// a sandboxed app, a compromised dependency, a zombie listener, another local
-// user on a shared host.
+// This does NOT stop a same-user attacker, who can read the environment or
+// replace the binary. It stops a sandboxed app, a compromised dependency, a
+// zombie listener, or another local user on a shared host.
 
 const crypto = require('crypto');
 
@@ -39,10 +28,8 @@ function makeNonce() {
  * Constant-time check that `proof` is the HMAC the holder of `secret` would
  * produce for `nonce`.
  *
- * timingSafeEqual throws on a length mismatch, so lengths are compared first —
- * and both sides are compared as raw buffers of a fixed expected width rather
- * than as strings, so a truncated or over-long proof is a mismatch rather than
- * an exception.
+ * timingSafeEqual throws on a length mismatch, so lengths are compared first:
+ * a truncated or over-long proof is a mismatch, not an exception.
  */
 function verifyProof(secret, nonce, proof) {
   if (typeof secret !== 'string' || typeof nonce !== 'string' || typeof proof !== 'string') {
@@ -57,15 +44,9 @@ function verifyProof(secret, nonce, proof) {
 /**
  * Whether to load, given the outcome of the challenge.
  *
- * The policy mirrors decideLoad deliberately: a packaged build fails closed, a
- * dev build does not. In dev the server is routinely started by hand — by
- * `task dev`, by a test harness, by a developer in another terminal — and that
- * server never received our secret, so it CANNOT pass. Failing closed there
- * would break the normal development loop to defend against an attacker who,
- * on a developer's own machine, has already lost the relevant game.
- *
- * `spawnedOwnSidecar` false means we never handed anyone a secret, so there is
- * nothing to verify and the question belongs to decideLoad, not here.
+ * Mirrors decideLoad: a packaged build fails closed, a dev build does not,
+ * because a hand-started dev server never received our secret.
+ * `spawnedOwnSidecar` false leaves nothing to verify; decideLoad owns that case.
  *
  * @param {{packaged: boolean, spawnedOwnSidecar: boolean, verified: boolean, error?: string}} state
  * @returns {{load: boolean, reason: string}}

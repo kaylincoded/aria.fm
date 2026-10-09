@@ -5,17 +5,10 @@ import { catalogHandlers, playingTrack, tracks } from "./fixtures/catalog";
 // Contract C-1's renderer half: the transport controls reach the backend, and
 // the bar reflects what the backend says rather than only what was clicked.
 //
-// The distinction matters more here than anywhere else in the app, because
-// every transport action is OPTIMISTIC — App.tsx flips is_playing locally and
-// then calls Pause/Resume. So "the button now says Resume" is true whether or
-// not a single byte left the page, and a spec asserting only that would pass
-// against a completely disconnected transport. Every scenario below asserts
-// the CALL, and the ones about display assert against state the click could
-// not have produced.
-//
-// The honest limit, unchanged from the fixture tier generally: this proves the
-// renderer given these frames. It does not prove the Go side sends them, and
-// nothing here may be described as satisfying C-1 on its own (aria.fm-ld52).
+// Every transport action is OPTIMISTIC (App.tsx flips is_playing locally), so
+// every scenario asserts the CALL, and display scenarios assert state the
+// click could not have produced. Nothing here satisfies C-1 on its own
+// (aria.fm-ld52).
 
 test("pause reaches the backend, not just the button", async ({ page }) => {
   const log = await installBackend(page, catalogHandlers);
@@ -46,8 +39,7 @@ test("resume reaches the backend", async ({ page }) => {
   await resume.click();
 
   await expect.poll(() => log.calls).toContain("Resume");
-  // Not Pause. A toggle that calls the wrong side of itself still looks right
-  // on screen, because the optimistic flip happens either way.
+  // Not Pause: the optimistic flip looks right either way.
   expect(log.calls).not.toContain("Pause");
 });
 
@@ -83,10 +75,7 @@ test("shuffle and repeat send the state they are switching TO", async ({ page })
   await expect.poll(() => log.calls).toContain("SetRepeat");
 });
 
-// The bar must follow the backend, not the last thing clicked. A transport
-// that only ever renders its own optimism drifts silently out of step with
-// what is actually playing — which is how a paused device ends up showing a
-// ticking progress bar.
+// The bar must follow the backend, not the last thing clicked.
 test("a playback:state event overrides what the click optimistically showed", async ({ page }) => {
   await installBackend(page, catalogHandlers);
   const socket = await installSocket(page);
@@ -97,8 +86,7 @@ test("a playback:state event overrides what the click optimistically showed", as
   await pause.click();
   await expect(page.getByRole("button", { name: "Resume" }).first()).toBeVisible();
 
-  // The device says it is still playing — a real case: the pause failed, or
-  // something else resumed it. The bar has to believe the device.
+  // The pause failed or something else resumed: believe the device.
   await socket.emit("playback:state", { ...playingTrack, is_playing: true });
   await expect(page.getByRole("button", { name: "Pause" }).first()).toBeVisible({
     timeout: 5_000,
@@ -112,10 +100,7 @@ test("the bar renders the track the backend names, not the one it started with",
   const socket = await installSocket(page);
   await page.goto("/");
 
-  // Scoped to the bar. Both fixture tracks are also rows in the library list
-  // behind it, so an unscoped getByText passes whether or not the bar ever
-  // updates — caught by mutating the playback:state handler to a no-op, which
-  // left this spec green until it was scoped.
+  // Scoped to the bar: both fixture tracks are also library rows behind it.
   const bar = page.getByRole("contentinfo");
   await expect(bar.getByText("Sweep Track 1")).toBeVisible({ timeout: 10_000 });
 

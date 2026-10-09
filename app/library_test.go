@@ -9,16 +9,9 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// library.go is forty methods that each pick one Web API call and hand it
-// their arguments. The bug that shape produces is not a logic error, it is a
-// copy-paste: RemoveSavedAlbums that calls RemoveSavedTracks, FollowPlaylist
-// that passes public=true, CheckSavedAlbums that forwards the wrong slice.
-// None of that fails to compile and none of it is visible in a diff review of
-// forty near-identical bodies.
-//
-// So the assertion is the outgoing call, not the returned value. Each row
-// below states the exact call the method must make, and the fake records what
-// it actually made (aria.fm-q2w8).
+// library.go is dozens of near-identical delegations, so the likely bug is a
+// copy-paste (RemoveSavedAlbums calling RemoveSavedTracks). These tests assert
+// the outgoing call, not the returned value (aria.fm-q2w8).
 
 func libApp(f *fakeAPI) *App {
 	return &App{ctx: context.Background(), api: f}
@@ -65,9 +58,8 @@ func TestLibraryDelegationsCallWhatTheySay(t *testing.T) {
 		{"FollowArtists", func(a *App) { a.FollowArtists(ids) }, "FollowArtists([a b])"},
 		{"UnfollowArtists", func(a *App) { a.UnfollowArtists(ids) }, "UnfollowArtists([a b])"},
 
-		// public=false is the documented behaviour ("matches the desktop
-		// client's default Add to library"), and it is a bare literal at the
-		// call site with nothing else asserting it.
+		// public=false matches the desktop client's default Add to library,
+		// and nothing else asserts the bare literal at the call site.
 		{"FollowPlaylist", func(a *App) { a.FollowPlaylist("p1") }, "FollowPlaylist(p1, false)"},
 		{"UnfollowPlaylist", func(a *App) { a.UnfollowPlaylist("p1") }, "UnfollowPlaylist(p1)"},
 	}
@@ -114,9 +106,8 @@ func TestGetSavedTracksPassesThroughThePage(t *testing.T) {
 // --- the cached /v1/me identity -------------------------------------------
 
 func TestUserIDFetchesOnceAndMemoises(t *testing.T) {
-	// getSpotifyUserID gates GetArtistTopTracks and every playlist write. A
-	// regression here is not a wrong answer, it is a /v1/me round trip on
-	// every call — invisible in behaviour and expensive in rate limit.
+	// getSpotifyUserID gates GetArtistTopTracks and every playlist write;
+	// a regression is a silent /v1/me round trip on every call.
 	f := newFakeAPI().returns("GetCurrentUser", &webapi.CurrentUser{ID: "kaylin", Country: "US"})
 	a := libApp(f)
 
@@ -168,7 +159,7 @@ func TestUserIDFetchFailureIsNotCached(t *testing.T) {
 }
 
 func TestCacheUserProfileIgnoresAnEmptyIdentity(t *testing.T) {
-	// A /v1/me that came back without an id would otherwise memoise "" and
+	// A /v1/me that came back without an id would otherwise memoize "" and
 	// then never refetch, because the memo check is `id != ""`.
 	a := libApp(newFakeAPI())
 	a.cacheUserProfile(nil)

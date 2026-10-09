@@ -2,33 +2,30 @@
 # memory-caveat-sweep.sh — find caveats parked in memory blobs instead of on a
 # ticket (aria.fm-f7n4, w6-proof-enforcement-07).
 #
-# The delivery audit found five features closed while their implementation
-# notes still named a test nobody had run. Those notes live in bd's memory
-# store (kv.memory.*), outside the repo and outside any ticket's lifecycle, so
-# nothing makes them surface again.
+# bd's memory store (kv.memory.*) sits outside any ticket's lifecycle, so a
+# caveat parked there never resurfaces.
 #
-# THE SWEEP REPORTS ITS OWN PATTERNS, on purpose. The original audit regex
-# matched six blobs, and it was written by someone who already knew what the
-# five looked like — a search shaped around its expected answer. The
-# kv.memory.aria-fm-g5sw-* blob literally contains "OPEN SPIKE" and did not
-# match it. So the patterns are printed with the results: judge the coverage,
-# do not trust the count.
-#
-# A match is not a finding. Plenty of these are honest descriptions of work
-# that is genuinely done. The output is a reading list, and the question for
-# each line is: is this caveat also on a ticket?
+# The patterns are printed with the results so coverage can be judged, not
+# just the count. A match is a reading task: is this caveat also on a ticket?
 #
 # Usage: scripts/memory-caveat-sweep.sh [--keys-only]
+#   --keys-only  print only the matching memory keys, one per line, for piping
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
+keys_only=0
+for arg in "$@"; do
+  case "$arg" in
+    --keys-only) keys_only=1 ;;
+    *) echo "usage: $0 [--keys-only]" >&2; exit 2 ;;
+  esac
+done
+
 command -v bd >/dev/null || { echo "bd not on PATH" >&2; exit 2; }
 
-# Each entry is a SQL LIKE pattern, matched case-insensitively against the blob
-# body. Deliberately wider than the audit's regex, and deliberately including
-# phrases that produce false positives — a sweep tuned to avoid noise is tuned
-# to avoid findings.
+# SQL LIKE patterns, matched case-insensitively. Deliberately wide; false
+# positives are accepted over missed caveats.
 PATTERNS=(
   'not yet verified'
   'not verified'
@@ -52,6 +49,14 @@ PATTERNS=(
 
 q() { bd --readonly sql "$1" 2>/dev/null; }
 
+ANY_PATTERN=$(for pat in "${PATTERNS[@]}"; do printf "LOWER(value) LIKE '%%%s%%' OR " "$pat"; done | sed 's/ OR $//')
+
+if [ "$keys_only" -eq 1 ]; then
+  q "SELECT DISTINCT \`key\` FROM config WHERE \`key\` LIKE 'kv.memory.%' AND ($ANY_PATTERN) ORDER BY \`key\`" |
+    awk -F'|' 'NR>2 { gsub(/^[ \t]+|[ \t]+$/,"",$1); if ($1 ~ /^kv\.memory\./) print substr($1, 11) }'
+  exit 0
+fi
+
 total=$(q "SELECT COUNT(*) FROM config WHERE \`key\` LIKE 'kv.memory.%'" | sed -n '3p' | tr -d ' ')
 
 echo "memory caveat sweep — $(date -u +%Y-%m-%d)"
@@ -73,17 +78,16 @@ for pat in "${PATTERNS[@]}"; do
           awk -F'|' 'NR>2 { for (i=1;i<=NF;i++) gsub(/^[ \t]+|[ \t]+$/,"",$i)
                             if ($1 ~ /^kv\.memory\./) print $1 "\t" $2 }')
   [ -z "$rows" ] && continue
+  found=1
   printf '\n  [%s]\n' "$pat"
-  printf '%s\n' "$rows" | while IFS=$'\t' read -r key ctx; do
+  while IFS=$'\t' read -r key ctx; do
     printf '    %-52s %s\n' "${key#kv.memory.}" "…${ctx}…"
-    found=1
-  done
+  done <<< "$rows"
 done
+[ "$found" -eq 1 ] || echo "  (none)"
 
 echo
-matched=$(q "SELECT COUNT(DISTINCT \`key\`) FROM config WHERE \`key\` LIKE 'kv.memory.%' AND ($(
-  for pat in "${PATTERNS[@]}"; do printf "LOWER(value) LIKE '%%%s%%' OR " "$pat"; done | sed 's/ OR $//'
-))" | sed -n '3p' | tr -d ' ')
+matched=$(q "SELECT COUNT(DISTINCT \`key\`) FROM config WHERE \`key\` LIKE 'kv.memory.%' AND ($ANY_PATTERN)" | sed -n '3p' | tr -d ' ')
 echo "${matched:-0} of ${total} blobs matched at least one pattern."
 echo
 echo "A match is a reading task, not a verdict. For each: is this caveat also"

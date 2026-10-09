@@ -1,10 +1,8 @@
 // The token vocabulary a theme document speaks (aria.fm-mr9y).
 //
-// This list is a CONTRACT with globals.css, not a copy of it. tokens.test.ts
-// reads the @theme block and fails if the two drift, because a token that
-// exists in CSS but not here can never be themed, and one that exists here but
-// not in CSS is a field the engine writes into the void. Neither failure is
-// visible on the default palette, which is exactly why it is gated.
+// A contract with globals.css: tokens.test.ts reads the @theme block and
+// fails if the two drift, since neither direction shows on the default
+// palette.
 
 /** Tokens a theme document may set. */
 export const THEME_TOKENS = [
@@ -35,14 +33,10 @@ export const THEME_TOKENS = [
 ] as const;
 
 /**
- * Tokens a theme may NOT set. The rose is aria.fm's identity, in the same
- * category as the Spotify green (docs/theming.md, "The brand is not
- * themeable"). Held fixed it cleared the 3:1 floor on all ten catalog
- * palettes; adapting it clipped six of them out of sRGB gamut, silently.
- *
- * A document naming one of these is rejected rather than ignored — a theme
- * author who wrote it meant it, and silence would leave them guessing.
- * aria.fm-8tg5.1 is the opt-in switch that lets the theme's accent through.
+ * Tokens a theme may NOT set (docs/theming.md, "The brand is not
+ * themeable"). Held fixed, the rose clears 3:1 on every catalog palette.
+ * A document naming one is rejected, not ignored. aria.fm-8tg5.1 is the
+ * opt-in that lets the theme's accent through.
  */
 export const BRAND_TOKENS = [
   "primary",
@@ -58,11 +52,8 @@ export type BrandToken = (typeof BRAND_TOKENS)[number];
  * Whether a token flips when the theme's mode does.
  *
  * "follows" — walks the other way on a light ground, like every surface.
- * "fixed"   — does not, because what sits behind it is not the page
- *             (aria.fm-3qjt). scrim-artwork darkens album art, whose colours
- *             aria.fm never controls, and on-artwork is the glyph drawn on top
- *             of that scrim. Flip either with the theme and a glyph over a
- *             bright cover becomes unreadable.
+ * "fixed"   — does not, because what sits behind it is album art, not the
+ *             page (aria.fm-3qjt).
  */
 export type Polarity = "follows" | "fixed";
 

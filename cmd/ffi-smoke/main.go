@@ -35,19 +35,16 @@ func main() {
 	play := flag.Bool("play", false, "credentialed playback probe (P1-1) — not implemented yet (aria.fm-ev7)")
 	flag.Parse()
 
-	// Step 1: locate. Open() below re-runs Locate internally (cheap —
-	// the linux extract is content-hashed and reused), but calling it
-	// standalone first lets a locate failure be reported as its own step
-	// and prints the resolved path for diagnostics.
+	// Step 1: locate. Open() re-runs it, but calling it first reports a
+	// locate failure as its own step and prints the resolved path.
 	path, err := librespot.Locate()
 	if err != nil {
 		log.Fatalf("locate: %v", err)
 	}
 	fmt.Printf("locate: %s\n", path)
 
-	// Steps 2+3: dlopen + resolve the full lrs_* ABI. Open binds every
-	// symbol the production wrapper uses (bindings.go is the single
-	// source of truth — no duplicated symbol list here, aria.fm-tkl).
+	// Steps 2+3: dlopen + resolve the full lrs_* ABI. bindings.go is the
+	// single source of truth for the symbol list (aria.fm-tkl).
 	s, err := open()
 	if err != nil {
 		log.Fatalf("dlopen/symbols: %v", err)
@@ -71,22 +68,11 @@ func main() {
 		fmt.Printf("version matches pin (%s).\n", want)
 	}
 
-	// Step 5: argument marshalling. Resolving lrs_start_with_token proves the
-	// symbol exists, NOT that its arguments arrive intact — and 0.1.7 added
-	// the first non-integer arguments in this surface (two f64). A wrong
-	// calling convention would show up as a wrong value, not as a missing
-	// symbol, so nothing above would see it.
-	//
-	// This is checkable offline because librespot-ffi validates arguments
-	// BEFORE the init gate: with lrs_init deliberately not called, a bad
-	// argument answers INVALID_ARG and a good one answers NOT_INITIALIZED.
-	// Two different codes from the same un-initialised state is what makes it
-	// a real check rather than a smoke that always sees the same answer.
-	//
-	// NaN is the probe because it is a specific bit pattern that the Rust side
-	// tests for (`pregain_db.is_finite()`). If the f64 did not cross properly
-	// the value would land as something finite — almost certainly 0.0 — sail
-	// past validation, and report NOT_INITIALIZED instead.
+	// Step 5: argument marshalling. A resolved symbol doesn't prove its f64
+	// arguments arrive intact. librespot-ffi validates arguments before the
+	// init gate, so with lrs_init not called a bad argument answers
+	// INVALID_ARG and a good one NOT_INITIALIZED. NaN is the probe because the
+	// Rust side rejects it; a mangled f64 would land finite and pass.
 	if err := s.StartWithToken("aria-ffi-smoke", "not-a-token", "", 0, librespot.Normalisation{
 		Mode:      librespot.NormalisationAuto,
 		PregainDB: math.NaN(),
@@ -105,19 +91,10 @@ func main() {
 	fmt.Println("argument marshalling: f64 normalisation arguments cross intact.")
 
 	// Step 6: the stored-credential and discovery symbols (aria.fm-xzbk.3).
-	//
-	// These three are bound LENIENTLY — a missing symbol leaves a nil fn
-	// pointer and the wrappers report "unsupported" — so that a newer Aria
-	// still loads against an older cdylib. That leniency is exactly why they
-	// need a smoke step: on the PINNED cdylib their absence would be a silent
-	// downgrade to the second consent screen on every launch, and nothing
-	// above would notice, because dlopen never failed.
-	//
-	// Offline, same trick as step 5: librespot-ffi parses the credential JSON
-	// before the init gate, so with lrs_init deliberately not called, junk
-	// answers INVALID_ARG and a well-formed blob answers NOT_INITIALIZED. Two
-	// different codes from one un-initialised state is what makes it a check.
-	// (The blob below is syntactically valid and authenticates nobody.)
+	// They are bound leniently, so a missing one on the pinned cdylib would
+	// silently bring back the second consent screen. Same trick as step 5:
+	// junk JSON answers INVALID_ARG, a well-formed blob NOT_INITIALIZED. (The
+	// blob below authenticates nobody.)
 	if err := s.StartWithCredentials("aria-ffi-smoke", "not-json", "", 0, librespot.Normalisation{}); !errors.Is(err, librespot.ErrInvalidArgument) {
 		log.Fatalf("stored credentials: junk JSON returned %v, want %v — "+
 			"%s", err, librespot.ErrInvalidArgument, credentialsHint(err))
@@ -131,11 +108,8 @@ func main() {
 	}
 	fmt.Println("stored credentials: lrs_start_with_credentials present and validating.")
 
-	// Discovery, same gate in the other order: lrs_discovery_start checks the
-	// runtime FIRST, so an un-initialised call resolves the symbol and
-	// returns NOT_INITIALIZED without advertising anything on the LAN — which
-	// is the point. A smoke tool must not announce a Spotify device on the
-	// user's network as a side effect of checking that a symbol exists.
+	// lrs_discovery_start checks the runtime first, so an un-initialized call
+	// returns NOT_INITIALIZED without advertising a device on the LAN.
 	if err := s.DiscoveryStart("aria-ffi-smoke"); !errors.Is(err, librespot.ErrNotInitialized) {
 		log.Fatalf("discovery: lrs_discovery_start returned %v, want %v — %s",
 			err, librespot.ErrNotInitialized, credentialsHint(err))
@@ -145,14 +119,9 @@ func main() {
 	}
 	fmt.Println("discovery: lrs_discovery_start/stop present.")
 
-	// Live normalisation (aria.fm-oy56). optionalBind means an absent symbol
-	// is not a load failure — SetNormalisation just reports it unsupported and
-	// the app falls back to restarting the session. That fallback is correct
-	// and silent, so nothing else here would notice a cdylib that shipped
-	// without the export while the pin claimed 0.1.8.
-	//
-	// With no player running the call is a no-op that still resolves the
-	// symbol, which is exactly what is being checked.
+	// Live normalization (aria.fm-oy56). The symbol is optional and its
+	// absence falls back silently to a session restart, so check it here.
+	// With no player running the call is a no-op.
 	if err := s.SetNormalisation(librespot.Normalisation{
 		Mode:          librespot.NormalisationAuto,
 		PregainDB:     librespot.NormalisationPregainDefault,
@@ -165,13 +134,8 @@ func main() {
 	fmt.Println("live normalisation: lrs_set_normalisation present.")
 
 	if *play {
-		// The loading-side API makes session start a few lines
-		// (RegisterEventHandler → Init → StartWithToken), but P1-1 also
-		// needs a stored token pulled from the keyring and a playback
-		// trigger to make this device active — that automation is
-		// tracked as aria.fm-ev7. cmd/librespot-smoke covers the
-		// interactive variant today (ARIA_ACCESS_TOKEN + play a track
-		// from another client).
+		// TODO(aria.fm-ev7): needs a keyring token and a playback trigger.
+		// cmd/librespot-smoke covers the interactive variant.
 		log.Fatal("-play: not implemented — see aria.fm-ev7 (P1-1); use cmd/librespot-smoke for interactive playback")
 	}
 
@@ -179,10 +143,8 @@ func main() {
 	os.Exit(0)
 }
 
-// credentialsHint explains the one failure mode that is not a bug in this
-// repo: a pinned cdylib that predates the symbol. Worth saying out loud,
-// because the lenient binding turns it into an "unsupported" error rather
-// than the missing-symbol panic every other ABI drift produces.
+// credentialsHint explains a pinned cdylib that predates the symbol, which
+// the lenient binding reports as "unsupported" rather than a panic.
 func credentialsHint(err error) string {
 	if errors.Is(err, librespot.ErrCredentialsUnsupported) || errors.Is(err, librespot.ErrDiscoveryUnsupported) {
 		return "the symbol is absent from this cdylib — the pin predates librespot-ffi 0.1.6, " +

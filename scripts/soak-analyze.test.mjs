@@ -1,15 +1,10 @@
 // soak-analyze.test.mjs — the red proofs for the soak verdict (aria.fm-0fdd).
 //
-// A soak is the run most exposed to the defect this whole audit was about: it
-// sits for an hour and prints "no problem", and a run whose checks were never
-// wired up prints exactly the same thing. There is no loud failure to notice
-// its absence. So every check in soak-analyze.mjs gets a test that BREAKS the
-// synthetic run in the specific way that check exists to catch, and asserts
-// the check goes red. A check with no red test here is a check nobody has
-// seen fail.
+// A soak with unwired checks prints the same "no problem" as a clean one, so
+// every check in soak-analyze.mjs gets a test that breaks the synthetic run in
+// the way that check exists to catch, and asserts it goes red.
 //
-// The green baseline is deliberately a full-size run — 65 minutes of frames,
-// samples and 100 ms RMS windows — because several of the checks are about
+// The green baseline is a full 65-minute run because several checks are about
 // duration and coverage and would be vacuous on a toy.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -61,8 +56,7 @@ const statusOf = (r, id) => r.checks.find((c) => c.id === id)?.status;
 const detailOf = (r, id) => r.checks.find((c) => c.id === id)?.detail;
 
 // ---------------------------------------------------------------------------
-// GREEN. If this does not pass, every red test below is meaningless: they
-// would all be failing for the baseline's reasons rather than their own.
+// GREEN. If this fails, every red test below fails for the wrong reason.
 // ---------------------------------------------------------------------------
 test("green: a clean 65-minute soak passes every check except the one nothing exercised", () => {
   const r = analyze(goodRun());
@@ -70,8 +64,7 @@ test("green: a clean 65-minute soak passes every check except the one nothing ex
   assert.deepEqual(unexpected.map((c) => `${c.id}: ${c.detail}`), [], "a clean run must be clean");
   assert.equal(r.verdict, STATUSES.PASS);
   assert.ok(r.assertedMinutes >= 60, `asserted ${r.assertedMinutes} min`);
-  // And the one that must NOT read as a pass: nothing went wrong, so nothing
-  // about recovery was shown. A soak that runs clean does not prove recovery.
+  // A clean soak does not prove recovery.
   assert.equal(statusOf(r, "C6-recovery"), STATUSES.NOT_EXERCISED);
 });
 
@@ -84,8 +77,7 @@ test("red I0: a recorder that dies at minute three cannot read as a quiet app", 
   b.rms = b.rms.filter((r) => r.t < T0 + 3 * MIN);
   const r = analyze(b);
   assert.equal(statusOf(r, "I0-audio"), STATUSES.FAIL);
-  // And the consequence that matters: the silence check must NOT claim a pass
-  // off an instrument that was not running, and must not claim a fail either.
+  // The silence check must claim neither pass nor fail off a dead instrument.
   assert.equal(statusOf(r, "C2-silent-while-playing"), STATUSES.INCONCLUSIVE);
   assert.equal(r.verdict, STATUSES.FAIL);
 });
@@ -148,8 +140,7 @@ test("red C2: THE BUG — the app goes silent at minute forty while still claimi
   assert.equal(inc.length, 1);
   assert.ok(inc[0].to - inc[0].from > 20 * MIN, "the incident should run to the end of the soak");
   assert.equal(r.verdict, STATUSES.FAIL);
-  // And the end-state assertion has to catch it independently — the soak must
-  // not be able to end silent and still report a good ending.
+  // The end-state assertion must catch it independently.
   assert.equal(statusOf(r, "C5-end-state"), STATUSES.FAIL);
 });
 
@@ -167,24 +158,16 @@ test("red C2: a three-second dropout counts; a half-second track gap does not", 
 });
 
 // ---------------------------------------------------------------------------
-// The track-transition split, added AFTER the 62-minute soak of 2026-09-19
-// measured what a transition on this app actually costs: 0.6s to 5.0s of
-// digital silence across nineteen of them, against a threshold whose comment
-// had asserted "a few hundred milliseconds". Three transitions therefore
-// tripped a check meant for a thirty-minute stop.
-//
-// A change made after seeing which way it moves a verdict deserves more
-// suspicion than usual, so the tests below spend most of their effort on the
-// case where the change could do damage: a stop that BEGINS at a track
-// boundary and never ends is the canonical shape of aria.fm-2ve ("the track
-// ended and the next one never came"), and it must still fail.
+// The track-transition split (transitions measured at 0.6s to 5.0s of
+// digital silence). Most of these tests guard the case where the split could
+// do damage: a stop that BEGINS at a track boundary and never ends is the
+// canonical shape of aria.fm-2ve, and it must still fail.
 // ---------------------------------------------------------------------------
 
 test("transition split: a five-second gap ENDED by player:end-of-track is a transition, not a stop", () => {
   const b = goodRun();
   const eot = T0 + 11 * TRACK_MS; // a boundary the fixture already emits
-  // The event lands at the END of the gap, which is where the real thing
-  // lands: measured within +/-0.4s of the silence ending, fifteen times.
+  // The event lands at the END of the gap, as measured on real runs.
   b.rms = b.rms.map((r) => (r.t > eot - 5000 && r.t <= eot ? { ...r, db: -Infinity } : r));
   const r = analyze(b);
   assert.equal(statusOf(r, "C2-silent-while-playing"), STATUSES.PASS);
@@ -263,21 +246,16 @@ test("red C4: a bar showing the play glyph while the backend plays is caught", (
 });
 
 test("red C4: the tebo failure itself — a bar that echoes a backend which went quiet is NOT scored as agreement", () => {
-  // aria.fm-tebo: the harness printed playing=true for 152s in which no frame
-  // arrived. Here the backend goes quiet and the bar keeps showing the last
-  // track. The UI check must not award a pass by comparing the bar to a stale
-  // frame; the liveness check is what must catch this.
+  // The backend goes quiet and the bar keeps showing the last track
+  // (aria.fm-tebo). The UI check must not pass by comparing against a stale
+  // frame; the liveness check must catch this.
   const b = goodRun();
   const from = T0 + 35 * MIN;
   b.frames = b.frames.filter((f) => !(f.event === "playback:state" && f.t > from && f.t < from + 152000));
   const r = analyze(b);
   assert.equal(statusOf(r, "C3b-state-liveness"), STATUSES.FAIL);
-  // The substance: the 152 seconds nobody vouched for are NOT in the asserted
-  // total. They are not scored as playback merely because a frame before them
-  // and a frame after them both said playing. (They do not drag a 65-minute
-  // run under the 60-minute bar, which is why this is asserted on the total
-  // rather than on C1's verdict — the earlier draft of this test asserted the
-  // latter and passed for the wrong reason.)
+  // The unvouched seconds are NOT in the asserted total. Asserted on the
+  // total, not C1's verdict, because they don't drag 65 minutes under 60.
   const clean = analyze(goodRun()).assertedMinutes;
   assert.ok(clean - r.assertedMinutes > 2.3,
     `stale span still counted: clean ${clean} min vs ${r.assertedMinutes} min`);
@@ -301,11 +279,8 @@ test("red C5: a run whose last frame is two minutes old ends on an unvouchable r
 });
 
 test("red C6: an incident with no STOP event on the wire IS the swallow, and end-of-track does not rescue it", () => {
-  // This is the case the first draft of soak-analyze.mjs got wrong. The
-  // synthetic run fires player:end-of-track at every natural boundary, so a
-  // ten-minute outage window contains two or three of them. Counting any of
-  // the three named events as "the stop surfaced" scored a completely silent
-  // swallow as the recovery path working.
+  // A ten-minute outage window contains natural end-of-track events; counting
+  // them as "the stop surfaced" would score a silent swallow as recovery.
   const b = goodRun();
   // The stop lands exactly on a track boundary, so a player:end-of-track sits
   // right at its start. That is both the realistic shape (the track ended and
@@ -321,10 +296,8 @@ test("red C6: an incident with no STOP event on the wire IS the swallow, and end
 });
 
 test("red C2b: playback pausing itself mid-soak is an unrequested halt", () => {
-  // The OTHER shape of aria.fm-2ve: the FFI event does arrive, freezePlayback
-  // runs, and the backend honestly reports is_playing=false. C2 cannot see
-  // this at all — the backend is no longer claiming to play — so a check that
-  // only looked for "silent while claiming to play" would call this clean.
+  // The OTHER shape of aria.fm-2ve: the event arrives and the backend
+  // reports is_playing=false. C2 cannot see this, since nothing claims to play.
   const b = goodRun();
   const from = T0 + 45 * MIN;
   b.frames = b.frames.map((f) => (f.event === "playback:state" && f.t >= from
@@ -363,10 +336,8 @@ test("green C6: an incident that DID surface as player:stopped reads as the reco
 });
 
 // ---------------------------------------------------------------------------
-// The span algebra the checks are built out of. Cheap to get subtly wrong and
-// invisible when it is: an off-by-one in subtractSpans turns a coverage hole
-// into full coverage, which is the failure that would make everything above
-// pass vacuously.
+// The span algebra. An off-by-one in subtractSpans would turn a coverage hole
+// into full coverage and make everything above pass vacuously.
 // ---------------------------------------------------------------------------
 test("span algebra", () => {
   assert.deepEqual(mergeSpans([{ from: 0, to: 10 }, { from: 5, to: 20 }, { from: 40, to: 50 }]),

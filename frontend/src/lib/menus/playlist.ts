@@ -1,49 +1,48 @@
 import type { ToastFn } from "../../components/Toast";
-import type { Playlist } from "../../types/spotify";
+import type { Playlist } from "@aria-fm/sdk";
+import type { Playlist as LegacyPlaylist } from "../../types/spotify";
+import { legacyId, legacyPlaylist, legacyUri } from "../legacy";
 import * as backend from "../backend";
 import { formatError } from "../format";
 import type { ContextMenuItem } from "../contextMenu";
 import { goToRadioItem, startRadioItem } from "./radio";
 import * as lib from "../librarySet";
-import { copyToClipboard, playlistURL } from "../spotifyURL";
+import { copyToClipboard } from "../clipboard";
 
 export interface PlaylistMenuCallbacks {
-  // The signed-in user's Spotify ID. When set and matching the
-  // playlist's owner, "Save / Unsave" is hidden (your own playlists
-  // are implicitly in your library, and Spotify rejects follow on
-  // playlists you own) and the owner ops (Edit / Delete) appear
-  // instead. Pass undefined to fall back to the public surface.
-  currentUserID?: string;
   navRadio?: (seedUri: string) => void;
   toast: ToastFn;
   // Owner-only ops, supplied by usePlaylistOps(). When omitted the
-  // Edit / Delete rows are skipped even for an owned playlist.
-  onEdit?: (p: Playlist) => void;
-  onDelete?: (p: Playlist) => void;
+  // Edit / Delete rows are skipped even for an owned playlist. They take
+  // the legacy shape: the playlist editor is legacy until lf48.3.4.
+  onEdit?: (p: LegacyPlaylist) => void;
+  onDelete?: (p: LegacyPlaylist) => void;
 }
 
-// buildPlaylistMenu produces the playlist context menu. Owned playlists
-// get Edit details + Delete (and no save toggle); others get the
-// save/unsave toggle. Both get a share link.
+// buildPlaylistMenu produces the playlist context menu. The listener's own
+// playlists (ownedByListener, decided by the provider) get Edit details +
+// Delete and no save toggle: they're in the library by being theirs. Others
+// get the save toggle. Both get a share link.
 export function buildPlaylistMenu(
   playlist: Playlist,
   cb: PlaylistMenuCallbacks,
 ): ContextMenuItem[] {
-  const saved = lib.isSaved("playlist", playlist.id);
-  const isOwn =
-    !!cb.currentUserID && playlist.owner?.id === cb.currentUserID;
+  const id = legacyId(playlist.refs);
+  const uri = legacyUri(playlist.refs);
+  const saved = lib.isSaved("playlist", id);
+  const isOwn = playlist.ownedByListener;
 
   const items: ContextMenuItem[] = [];
 
   if (isOwn) {
     if (cb.onEdit) {
-      items.push({ label: "Edit details", onSelect: () => cb.onEdit!(playlist) });
+      items.push({ label: "Edit details", onSelect: () => cb.onEdit!(legacyPlaylist(playlist)) });
     }
     if (cb.onDelete) {
       items.push({
         label: "Delete playlist",
         danger: true,
-        onSelect: () => cb.onDelete!(playlist),
+        onSelect: () => cb.onDelete!(legacyPlaylist(playlist)),
       });
     }
     if (items.length > 0) items.push({ kind: "separator" });
@@ -52,16 +51,16 @@ export function buildPlaylistMenu(
       label: saved ? "Remove from your library" : "Save to your library",
       leading: saved ? "check" : undefined,
       onSelect: async () => {
-        const cur = lib.isSaved("playlist", playlist.id) ?? false;
-        lib.setSaved("playlist", playlist.id, !cur);
+        const cur = lib.isSaved("playlist", id) ?? false;
+        lib.setSaved("playlist", id, !cur);
         try {
           if (cur) {
-            await backend.UnfollowPlaylist(playlist.id);
+            await backend.UnfollowPlaylist(id);
           } else {
-            await backend.FollowPlaylist(playlist.id);
+            await backend.FollowPlaylist(id);
           }
         } catch (e) {
-          lib.invalidate("playlist", playlist.id);
+          lib.invalidate("playlist", id);
           cb.toast(formatError(e, "Could not update library"));
         }
       },
@@ -70,15 +69,14 @@ export function buildPlaylistMenu(
   }
 
   // Radio applies to owned and followed playlists alike.
-  items.push(startRadioItem(playlist.uri, cb.toast));
-  if (cb.navRadio) items.push(goToRadioItem(playlist.uri, cb.navRadio));
-  items.push({ kind: "separator" });
-
-  items.push({
+  items.push(startRadioItem(uri, cb.toast));
+  if (cb.navRadio) items.push(goToRadioItem(uri, cb.navRadio));
+  const link = playlist.share?.url;
+  if (link) items.push({ kind: "separator" }, {
     label: "Copy link to playlist",
     trailing: "external",
     onSelect: async () => {
-      const ok = await copyToClipboard(playlistURL(playlist.id));
+      const ok = await copyToClipboard(link);
       cb.toast(
         ok ? "Link copied to clipboard" : "Could not copy link",
         ok ? "info" : "error",
@@ -88,7 +86,7 @@ export function buildPlaylistMenu(
   });
 
   if (!isOwn && saved === undefined) {
-    void lib.fetchSaved("playlist", playlist.id);
+    void lib.fetchSaved("playlist", id);
   }
 
   return items;

@@ -2,14 +2,9 @@ import { expect, test } from "@playwright/test";
 import { installBackend, installSocket } from "./fixtures/backend";
 import { catalogHandlers } from "./fixtures/catalog";
 
-// aria.fm-al4i: sign out was a single click in the sidebar footer, a few
-// pixels from the settings gear, with no undo — recovering means a full OAuth
-// round trip through the browser.
-//
-// The fix is a confirmation dialog, and the only assertion that matters is
-// the negative one: clicking the sidebar button must NOT sign you out. A spec
-// that only checked "a dialog appears" would pass against a dialog that fires
-// SignOut anyway, which is the failure worth guarding (aria.fm-j74d).
+// aria.fm-al4i: sign out sits next to the settings gear and has no undo, so
+// it asks for confirmation. The assertion that matters is the negative one:
+// clicking the sidebar button must NOT call SignOut (aria.fm-j74d).
 
 test("the sidebar button asks, and does not sign out on its own", async ({ page }) => {
   const log = await installBackend(page, catalogHandlers);
@@ -46,9 +41,7 @@ test("Cancel leaves the session alone", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Library", exact: true }).first()).toBeVisible();
 });
 
-// Cancel is focused on open, so the reflex of hitting Enter or Space on a
-// dialog you did not expect cancels rather than confirms. That is the
-// difference between a confirmation and a speed bump.
+// Cancel is focused on open, so a reflexive Enter or Space cancels.
 test("Cancel holds focus when the dialog opens", async ({ page }) => {
   await installBackend(page, catalogHandlers);
   await installSocket(page);

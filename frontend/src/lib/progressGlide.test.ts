@@ -41,11 +41,9 @@ describe("readClock", () => {
   });
 });
 
-// The reconcile is the constraint the whole thing turns on: a glide that
-// drifts from the real position and then jumps at the poll is worse than the
-// staircase it replaced, because it is wrong for two seconds at a time rather
-// than merely stepped. So the poll always wins — the only question is whether
-// it wins by landing or by converging.
+// A glide that drifts from the real position and then jumps at the poll is
+// wrong for two seconds at a time. So the poll always wins; the only question
+// is whether it wins by landing or by converging.
 describe("reconcile", () => {
   it("lands immediately on a disagreement too big to be drift", () => {
     // Playing along at 10s when the poll says 40s: someone seeked.
@@ -79,12 +77,8 @@ describe("reconcile", () => {
   });
 
   it("lands on a track change even when the gap is small enough to absorb", () => {
-    // The gap has to be under SNAP_MS or this proves nothing: a track change
-    // usually jumps far enough to snap on size alone, and then `hard` is
-    // never the reason. Here the old track was 400ms in and the new one
-    // starts at 0 — a difference the drift path would happily glide away,
-    // leaving the new song's first half-second showing the old one's
-    // position. Identity is not a magnitude.
+    // The gap must be under SNAP_MS, or size alone would snap and `hard`
+    // would never be the reason. Identity is not a magnitude.
     const c = startClock(0, 0, true);
     expect(readClock(c, 400, DUR)).toBe(400);
     const next = reconcile(c, 0, 400, true, true, DUR);
@@ -146,10 +140,9 @@ describe("seekClock", () => {
 
 describe("fillTransform", () => {
   it("resolves a single frame of playback", () => {
-    // The whole point of the glide: if one frame at 1x rounds to the same
-    // transform as the last, the bar is stepping again — just in smaller
-    // steps. (Whether the PAINT then resolves it is a pixel question, and
-    // lives in e2e/progress-glide.spec.ts.)
+    // If one frame at 1x rounds to the same transform as the last, the bar
+    // is stepping again. (Paint resolution is checked in
+    // e2e/progress-glide.spec.ts.)
     expect(fillTransform(42_000, DUR)).not.toBe(fillTransform(42_016, DUR));
   });
 
@@ -162,10 +155,7 @@ describe("fillTransform", () => {
 
 describe("thumbTransform", () => {
   it("resolves a single frame of playback", () => {
-    // The thumb has to clear the same bar the fill does. It used to ride the
-    // input's value, which is quantised to whole seconds twice over, so a
-    // frame of travel moved it not at all and a second of travel moved it
-    // about nine pixels at once (aria.fm-v27k).
+    // The thumb has to clear the same bar the fill does (aria.fm-v27k).
     expect(thumbTransform(42_000, DUR)).not.toBe(thumbTransform(42_016, DUR));
   });
 

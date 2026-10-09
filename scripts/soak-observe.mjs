@@ -8,53 +8,25 @@
 // Needs a running aria-server with a live signed-in session and the live lock
 // held by whoever invoked it. scripts/soak-run.sh is that caller.
 //
-// WHAT THIS IS FOR, AND WHY IT IS NOT transport-observe.mjs WITH A BIGGER
-// NUMBER. C-1's rig (aria.fm-e45f) drives six commands in two minutes and
-// asks whether each produced the right change. aria.fm-2ve is the opposite
-// shape: nothing is commanded, everything is supposed to keep working, and
-// the failure is that after about thirty minutes it silently does not —
-// librespot-ffi swallowing PlayerEvent::Stopped/Unavailable/EndOfTrack so
-// nothing surfaces and nothing recovers. The question is not "did the command
-// land" but "is it STILL true", asked continuously, for longer than the bug
-// takes to appear.
+// aria.fm-2ve is playback left alone silently stopping after about thirty
+// minutes (librespot-ffi swallowing Stopped/Unavailable/EndOfTrack). So the
+// question is "is it STILL true", asked continuously.
 //
-// THE TRAP THIS RUN IS MOST EXPOSED TO. A soak that sits for an hour and
-// reports "no problem" is indistinguishable, from the outside, from a soak
-// whose checks were never wired up. There is no failing assertion to notice
-// the absence of. Three things are done about that, and they are the design:
+// A soak with unwired checks looks identical to a clean one, so:
+//   1. Every judgement is made by scripts/soak-analyze.mjs, whose checks each
+//      have a red test.
+//   2. A negative control (SetVolume(0), as in aria.fm-e45f) runs before AND
+//      after the body. The closing one proves the audio channel was still
+//      listening at the end.
+//   3. Live readings go through scripts/outage-view.mjs, which withholds
+//      anything past the freshness window.
 //
-//   1. THE INSTRUMENT IS TESTED SEPARATELY FROM THE RUN. Every judgement is
-//      made by scripts/soak-analyze.mjs, whose every check has a red test in
-//      scripts/soak-analyze.test.mjs that breaks a synthetic run in the exact
-//      way that check exists to catch. A check nobody has seen fail is not
-//      evidence.
-//   2. THE RUN CARRIES ITS OWN NEGATIVE CONTROL, TWICE. Before the body and
-//      again after it, the app is made to silence its own pipeline with
-//      SetVolume(0) — the same control aria.fm-e45f used, for the same
-//      reason. The one at the END is the load-bearing one: it is what
-//      distinguishes "the audio channel heard sixty minutes of music" from
-//      "the audio channel died at minute three and nothing noticed". An hour
-//      of quiet evidence is worth nothing without it.
-//   3. NO READING IS REPORTED THAT CANNOT BE VOUCHED FOR. The live log goes
-//      through scripts/outage-view.mjs, which exists because aria.fm-tebo's
-//      harness printed `playing=true` for 152 seconds in which no frame
-//      arrived — it echoed the last thing it heard, which is what the
-//      now-playing bar was doing and what the run was supposed to catch. Past
-//      the freshness window a reading here is withheld, not repeated.
+// Stills, not video: Playwright assembles video at context close, the one
+// moment losing it costs the whole run. Stills are on disk immediately, and
+// the clock overlay ties each to its row in the log.
 //
-// WHY SCREENSHOTS AND NOT A VIDEO. C-1's artifact is a screen recording,
-// which is right for two minutes. An hour of 1280x800 video is a large file
-// that Playwright assembles at context close — i.e. the one moment where
-// losing it costs the whole run, and the moment aria.fm-tebo's run 2 already
-// lost eight minutes of lock to. Stills every 30 seconds, plus a still at
-// every incident and every phase edge, are reviewable, cheap, and survive a
-// crash because they are on disk the instant they are taken. The on-screen
-// clock overlay is kept, so any still still names its own row in the log.
-//
-// WHY THE BODY ISSUES NO COMMANDS. The bug is about playback left alone.
-// Poking the transport every few minutes would keep waking paths that the
-// bug may depend on being idle, and would make "it stopped" ambiguous between
-// the app and the harness. Between the two controls, this process only reads.
+// The body issues no commands: poking the transport could wake paths the bug
+// depends on being idle, and would make "it stopped" ambiguous.
 import { chromium } from "../frontend/node_modules/playwright/index.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -116,9 +88,8 @@ page.on("pageerror", (e) => appendJson(eventsFd, { k: "pageerror", t: Date.now()
 page.on("crash", () => { appendJson(eventsFd, { k: "pagecrash", t: Date.now() }); note("PAGE CRASHED"); });
 
 await page.addInitScript(({ sampleMs }) => {
-  // Buffers the driver drains and empties every couple of seconds. An hour of
-  // frames and samples held in the page would be tens of megabytes of live
-  // objects inside the thing being observed.
+  // Drained every couple of seconds so an hour of data never piles up inside
+  // the page being observed.
   window.__frames = [];
   window.__samples = [];
   window.__wsEvents = [];
@@ -226,12 +197,8 @@ function readRms() {
 }
 
 /**
- * What the audio channel can say about now.
- *
- * Three outcomes, and keeping them apart is the whole point: AUDIBLE, SILENT,
- * and UNKNOWN. A recorder that has stopped producing windows looks exactly
- * like an app that has stopped producing sound if you only ask "were any of
- * the last N windows loud". It is UNKNOWN, and it is reported as such.
+ * What the audio channel can say about now: AUDIBLE, SILENT, or UNKNOWN. A
+ * recorder that stopped producing windows is UNKNOWN, not SILENT.
  */
 function audioView(now) {
   const last = rmsRecent[rmsRecent.length - 1];
@@ -300,12 +267,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * The negative control: the app silences its own pipeline through a code path
- * it ships, and channel 3 must see it. Run before the body and again after.
- *
- * Returns what the audio channel read during the muted window and after the
- * restore. A control that does NOT go silent means the recorder is not
- * listening to this app, and every quiet minute between the two controls is
- * worth nothing.
+ * it ships, and channel 3 must see it. If it does not go silent, the recorder
+ * is not listening to this app.
  */
 async function negativeControl(tag, restoreTo) {
   await setStep(`control-${tag}`);
@@ -351,8 +314,7 @@ try {
   const volumeAtStart = boot.volume ?? 64;
   await shoot("boot");
 
-  // SEED. Not part of what is measured — it is how a session gets something
-  // to play. The same call transport-observe.mjs uses.
+  // SEED: give the session something to play. Not measured.
   beginPhase("seed");
   await setStep("seed");
   const seed = await page.evaluate(async () => {
@@ -368,8 +330,8 @@ try {
   }
   if (!playing) throw new Error("NOT PLAYING after 60s — refusing to soak a session that never started");
 
-  // Level the gain before the body so the whole hour is at one volume and a
-  // level change later cannot be mistaken for the app getting quieter.
+  // One volume for the whole body, so a level change cannot read as the app
+  // getting quieter.
   await setVolume(100);
   await sleep(4000);
 
@@ -414,9 +376,8 @@ try {
   }
   await shoot("soak-end");
 
-  // CONTROL, CLOSE. The load-bearing one. If the recorder had died at minute
-  // three, everything above would look exactly the same and this is what says
-  // so.
+  // CONTROL, CLOSE. The load-bearing one: a recorder that died mid-body looks
+  // identical above, and this is what says so.
   beginPhase("control-close");
   await drain(); readRms();
   controls.close = await negativeControl("close", volumeAtStart);
@@ -437,8 +398,8 @@ try {
   writeRun({ controls });
   fs.closeSync(eventsFd); fs.closeSync(logFd); fs.closeSync(incidentsFd);
   note(`frames ${state.frames}  samples ${state.samples}  shots ${state.shots}  incidents ${state.incidents}`);
-  // Nothing after this line can change a result, and aria.fm-tebo's run 2 sat
-  // in browser.close() for eight minutes holding the lock.
+  // Nothing after this can change a result, and close() can hang for minutes
+  // while holding the lock.
   await Promise.race([ctx.close().catch(() => {}), sleep(10000)]);
   await Promise.race([browser.close().catch(() => {}), sleep(10000)]);
   process.exit(state.exitCode);

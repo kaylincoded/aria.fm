@@ -1,4 +1,4 @@
-// Package audio is Aria's local audio output. It exposes a byte-pipe
+// Package audio is the app's local audio output. It exposes a byte-pipe
 // interface: callers Write s16le interleaved stereo @ 44.1 kHz packets, the
 // platform backend consumes from the pipe at hardware rate, and Write blocks
 // when the pipe is full. That blocking is the backpressure path that throttles
@@ -19,7 +19,7 @@ import (
 	"aria.fm/internal/audio/eq"
 )
 
-// Format constants for the only audio shape Aria's playback path emits.
+// Format constants for the only audio shape the playback path emits.
 // Match the Rust CallbackSink output (see librespot-ffi/src/callback_sink.rs).
 const (
 	SampleRate   = 44100
@@ -52,14 +52,10 @@ func New() (*Player, error) {
 	return &Player{be: be, pipeW: w, eq: eq.New(SampleRate)}, nil
 }
 
-// Write pushes PCM bytes through the EQ (a no-op bypass when all bands are
-// flat) into the pipe the backend reads from. Blocks until the backend drains
-// enough space. Returns io.ErrClosedPipe after Close.
-//
-// The EQ stage sits upstream of the pipe, so it is independent of which
-// platform backend consumes from the other end (see backend.go).
-//
-// Safe to call from any goroutine (io.Pipe is concurrency-safe).
+// Write pushes PCM bytes through the EQ (a bypass when all bands are flat)
+// into the pipe the backend reads from. Blocks until the backend drains
+// enough space. Returns io.ErrClosedPipe after Close. Safe to call from any
+// goroutine.
 func (p *Player) Write(b []byte) (int, error) {
 	p.eq.ProcessS16LE(b)
 	return p.pipeW.Write(b)
@@ -87,14 +83,10 @@ func (p *Player) Pause() {
 	p.be.pause()
 }
 
-// Drain clears audio already queued in the device and pauses the player. Aria
-// calls this on librespot's PlayerEvent::Paused so the next Resume starts
-// from fresh PCM rather than replaying ~100ms of pre-pause samples that
-// otherwise sit in the queue (aria.fm-zh8).
-//
-// io.Pipe is unbuffered so no separate pipe drain is needed; the only stale
-// audio lives in the backend's device queue. The EQ's delay lines are cleared
-// too, so filter state from before the pause can't thump into fresh PCM.
+// Drain clears audio already queued in the device and the EQ's delay lines.
+// Called on librespot's PlayerEvent::Paused so the next Resume doesn't replay
+// ~100ms of pre-pause samples (aria.fm-zh8). io.Pipe is unbuffered, so the
+// backend is the only place stale audio lives.
 func (p *Player) Drain() {
 	p.be.reset()
 	p.eq.Reset()
@@ -105,13 +97,10 @@ func (p *Player) Resume() {
 	p.be.resume()
 }
 
-// SetVolume applies a 0.0-1.0 gain at the audio device layer. This is
-// post-decode, post-ring-buffer — the change is audible immediately, unlike
-// librespot's SoftMixer which only affects samples that haven't been decoded
-// yet (still leaves ~500ms of pre-buffered PCM at the old level). Callers
-// should still update librespot's Spirc.set_volume in parallel so the Connect
-// state + cache stay in sync; this just kills the audible delay on the local
-// audio.
+// SetVolume applies a 0.0-1.0 gain at the audio device layer, so the change
+// is audible immediately; librespot's SoftMixer leaves ~500ms of buffered PCM
+// at the old level. Callers should still call Spirc.set_volume so the Connect
+// state stays in sync.
 func (p *Player) SetVolume(gain float64) {
 	if gain < 0 {
 		gain = 0

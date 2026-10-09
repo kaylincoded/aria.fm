@@ -29,6 +29,7 @@ import {
 } from "../lib/userContext";
 import { EmptyState } from "../components/EmptyState";
 import { KeyCaps } from "../components/KeyCaps";
+import { matchesShortcut } from "../lib/shortcuts";
 import {
   LibraryAlbums,
   LibraryArtists,
@@ -38,7 +39,9 @@ import { SkeletonRows } from "../components/Skeleton";
 import { Virtuoso } from "react-virtuoso";
 import { TrackRow } from "../components/TrackRow";
 import { useToast } from "../components/Toast";
+import { useSavedTracksPager } from "../lib/useSavedTracksPager";
 import type { SavedTrack } from "../types/spotify";
+import { sdkTrack } from "../lib/legacy";
 
 type LibraryTab = "songs" | "albums" | "artists" | "playlists";
 
@@ -51,16 +54,11 @@ const LIBRARY_TABS: { tab: LibraryTab; label: string }[] = [
 
 interface Props {
   scrollRoot: React.RefObject<HTMLElement | null>;
-  // True when nav.current.kind === "library". LibraryPage stays
-  // mounted across navigation (display:none) to preserve scroll
-  // position + pagination, so we use this transition to know when
-  // to refetch the top of the list and pick up tracks the user has
-  // saved since they last visited.
+  // LibraryPage stays mounted (display:none) to keep scroll and pagination;
+  // becoming visible refetches the top to pick up newly saved tracks.
   visible: boolean;
-  // Current session lifecycle state. The initial library fetch can race
-  // session bring-up at cold start (the web API token isn't ready yet) and
-  // fail; when the session reaches "connected" we retry a failed initial
-  // load so the list recovers without a restart.
+  // The initial fetch can race session bring-up at cold start and fail;
+  // reaching "connected" retries a failed initial load.
   sessionState: string;
   currentTrackUri?: string;
   isCurrentTrackPlaying?: boolean;
@@ -81,14 +79,6 @@ interface Props {
 
 const PAGE_SIZE = 50;
 
-// react-virtuoso keeps its size/key cache keyed by each item's *logical*
-// index (firstItemIndex + array position). Prepending freshly-saved tracks in
-// refreshTop shifts every existing item's array position, so firstItemIndex
-// must drop by the number prepended to hold those logical indices steady —
-// otherwise the cache desyncs and rows duplicate (aria.fm-tvt). Start high so
-// there's always headroom to decrement.
-const VIRTUOSO_START_INDEX = 100_000;
-
 export function LibraryPage({
   scrollRoot,
   visible,
@@ -103,11 +93,32 @@ export function LibraryPage({
   onPlayUris,
   onSearchCatalog,
 }: Props) {
-  const [items, setItems] = useState<SavedTrack[]>([]);
-  // Logical index of items[0] for Virtuoso; decremented on each prepend so the
-  // list survives refreshTop merging freshly-saved tracks in (aria.fm-tvt).
-  const [firstItemIndex, setFirstItemIndex] = useState(VIRTUOSO_START_INDEX);
-  const [total, setTotal] = useState(0);
+  const toast = useToast();
+  // Liked Songs paging: items, cursor, total and load status live in one
+  // store so every writer keeps them consistent (aria.fm-br8o).
+  const { items, firstItemIndex, total, status, pager } = useSavedTracksPager(
+    backend.GetSavedTracks,
+    {
+      pageSize: PAGE_SIZE,
+      // Every track here is Liked, so seed librarySet now; otherwise the row
+      // menu says "Save to Liked Songs" until the contains roundtrip resolves.
+      onPage: (page) =>
+        preloadAsSaved(
+          "track",
+          page.map((it) => it.track.id),
+        ),
+      // A paging failure (the list is already on screen) gets a toast; an
+      // initial-load failure surfaces as the inline retry block instead, so
+      // it isn't double-reported and the user has an obvious way to recover.
+      onError: (e, { initial }) => {
+        if (!initial) toast.push(formatError(e));
+      },
+    },
+  );
+  const loadMore = pager.loadMore;
+  const loading = status === "loading";
+  const failed = status === "failed";
+  const loaded = status === "loaded" || failed;
   const [shuffling, setShuffling] = useState(false);
   const [tab, setTab] = useState<LibraryTab>("songs");
   // Bump on userContext changes so the per-tab count caption (and the
@@ -137,22 +148,6 @@ export function LibraryPage({
     const t = window.setTimeout(() => setFilterQ(q), 120);
     return () => window.clearTimeout(t);
   }, [filterText]);
-  const [loading, setLoading] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  // True when the most recent fetch errored. Distinguishes a genuinely
-  // empty library (show the empty state) from a load that failed (show a
-  // retry affordance + auto-recover) — without it, a cold-start fetch
-  // failure left "No saved tracks yet" stuck until the app was restarted.
-  const [failed, setFailed] = useState(false);
-  const failedRef = useRef(false);
-  const toast = useToast();
-
-  // Refs let loadMore stay stable across renders (no items.length in deps,
-  // which would re-create the function and re-fire the observer on every
-  // page append).
-  const offsetRef = useRef(0);
-  const totalRef = useRef(0);
-  const inFlightRef = useRef(false);
   // Virtuoso virtualizes against the shared <main> scroller. The parent ref is
   // only attached after commit, so capture it into state via an effect to
   // trigger the Virtuoso mount once the element actually exists.
@@ -160,65 +155,10 @@ export function LibraryPage({
   useEffect(() => {
     setScrollEl(scrollRoot.current);
   }, [scrollRoot]);
-  // itemsRef shadows items[] so the librarySet subscriber below can
-  // diff the current list without re-binding when items changes.
-  const itemsRef = useRef<SavedTrack[]>([]);
-  useEffect(() => {
-    itemsRef.current = items;
-  }, [items]);
 
-  const loadMore = useCallback(async () => {
-    if (inFlightRef.current) return;
-    if (totalRef.current > 0 && offsetRef.current >= totalRef.current) return;
-    inFlightRef.current = true;
-    setLoading(true);
-    try {
-      const page = await backend.GetSavedTracks(PAGE_SIZE, offsetRef.current);
-      offsetRef.current += page.items.length;
-      totalRef.current = page.total;
-      // De-dupe by id before appending. Liked Songs is ordered newest-first,
-      // so saving a track shifts everything down a server-offset and the next
-      // offset-paged fetch re-returns a boundary track we already hold; without
-      // this filter that duplicate reaches items[], collides on the uri key,
-      // and react-virtuoso renders it repeating (aria.fm-tvt). Mirrors the
-      // dedupe refreshTop already does on prepend. Offset still advances by the
-      // raw page size so the fetch cursor keeps moving forward.
-      setItems((prev) => {
-        const existing = new Set(prev.map((it) => it.track.id));
-        const fresh = page.items.filter((it) => !existing.has(it.track.id));
-        return fresh.length > 0 ? [...prev, ...fresh] : prev;
-      });
-      // Every track returned from /v1/me/tracks is by definition Liked,
-      // so seed the librarySet cache up-front. Without this, the right-
-      // click menu on a Liked Songs row would label the toggle "Save to
-      // Liked Songs" until the per-id contains roundtrip resolves.
-      preloadAsSaved(
-        "track",
-        page.items.map((it) => it.track.id),
-      );
-      setTotal(page.total);
-      failedRef.current = false;
-      setFailed(false);
-    } catch (e) {
-      failedRef.current = true;
-      setFailed(true);
-      // A paging failure (the list is already on screen) gets a toast; an
-      // initial-load failure surfaces as the inline retry block instead, so
-      // it isn't double-reported and the user has an obvious way to recover.
-      if (offsetRef.current > 0) toast.push(formatError(e));
-    } finally {
-      inFlightRef.current = false;
-      setLoading(false);
-      setLoaded(true);
-    }
-  }, [toast]);
-
-  // Warm the other tabs' caches only after the first Songs page settles.
-  // Firing them in the same commit as the visible fetch put ~9-10 requests
-  // (albums + playlists each fan out at concurrency 4) into the same rate
-  // window — and, on cold boots, the same token-refresh chain — as the one
-  // request the user is watching. The ensure* caches dedupe, and each grid
-  // re-ensures on tab mount, so tabs stay lazy-safe if clicked first.
+  // Warm the other tabs' caches only after the first Songs page settles, so
+  // their fan-out doesn't share a rate window with the visible request. Each
+  // grid re-ensures on tab mount, so a tab clicked first still loads.
   useEffect(() => {
     loadMore().finally(() => {
       ensureSavedAlbums();
@@ -227,54 +167,19 @@ export function LibraryPage({
     });
   }, [loadMore]);
 
-  // refreshTop pulls the first page of /v1/me/tracks and merges any
-  // ids we don't already have into the top of items[]. Used when the
-  // page becomes visible again — Spotify orders Liked Songs by
-  // date-saved-desc so anything the user saved while elsewhere in
-  // the app lives at offset 0..49. Errors are logged, not toasted —
-  // this runs in the background and shouldn't interrupt the user.
-  const refreshTop = useCallback(async () => {
-    try {
-      const page = await backend.GetSavedTracks(PAGE_SIZE, 0);
-      preloadAsSaved(
-        "track",
-        page.items.map((it) => it.track.id),
-      );
-      const prev = itemsRef.current;
-      const existing = new Set(prev.map((it) => it.track.id));
-      const fresh = page.items.filter((it) => !existing.has(it.track.id));
-      if (fresh.length > 0) {
-        // Decrement firstItemIndex by the prepend count in the same commit as
-        // the setItems, so Virtuoso's per-index size/key cache stays aligned.
-        // Without this the freshly-saved tracks desync the cache and the list
-        // duplicates rows (aria.fm-tvt).
-        setFirstItemIndex((i) => i - fresh.length);
-        setItems([...fresh, ...prev]);
-      }
-      totalRef.current = page.total;
-      setTotal(page.total);
-    } catch (e) {
-      console.warn(
-        "LibraryPage refreshTop:",
-        e instanceof Error ? e.message : e,
-      );
-    }
-  }, []);
-
-  // When the Library tab becomes visible after being hidden (page
-  // stays mounted via display:none for scroll-position preservation),
-  // refetch the top page so freshly-saved tracks show up. Initial
-  // mount is covered by loadMore(); guard skips the duplicate fetch.
+  // On becoming visible, refetch the top page. Initial mount is covered by
+  // loadMore(); the guard skips the duplicate fetch.
   useEffect(() => {
     if (!visible) return;
-    if (offsetRef.current === 0) {
+    const s = pager.getState();
+    if (s.items.length === 0) {
       // Nothing loaded yet. If the initial load failed, retry it now that
       // the user is back on the page; otherwise the mount effect owns it.
-      if (failedRef.current) loadMore();
+      if (s.status === "failed") pager.loadMore();
       return;
     }
-    refreshTop();
-  }, [visible, refreshTop, loadMore]);
+    pager.refreshTop();
+  }, [visible, pager]);
 
   // Auto-recover a failed initial load when the session comes up. The cold-
   // start fetch can fire before the web API token is ready; once the session
@@ -283,37 +188,27 @@ export function LibraryPage({
   useEffect(() => {
     const prev = prevSessionRef.current;
     prevSessionRef.current = sessionState;
+    const s = pager.getState();
     if (
       sessionState === "connected" &&
       prev !== "connected" &&
-      failedRef.current &&
-      offsetRef.current === 0
+      s.status === "failed" &&
+      s.items.length === 0
     ) {
-      loadMore();
+      pager.loadMore();
     }
-  }, [sessionState, loadMore]);
+  }, [sessionState, pager]);
 
-  // Drop rows from the visible list the moment librarySet emits that
-  // they've been unsaved (right-click → Remove from Liked Songs).
-  // Without this, the row stays in items[] until the user navigates
-  // away and back to force a re-fetch. Total counter is decremented
-  // by the same delta so the header stays in sync.
-  useEffect(() => {
-    return subscribeLibrary(() => {
-      const prev = itemsRef.current;
-      const filtered = prev.filter(
-        (it) => libIsSaved("track", it.track.id) !== false,
-      );
-      if (filtered.length === prev.length) return;
-      const removed = prev.length - filtered.length;
-      setItems(filtered);
-      totalRef.current = Math.max(0, totalRef.current - removed);
-      setTotal(totalRef.current);
-    });
-  }, []);
+  // Drop rows the moment librarySet reports them unsaved, and keep the total
+  // in step.
+  useEffect(
+    () =>
+      subscribeLibrary(() =>
+        pager.removeUnsaved((id) => libIsSaved("track", id) !== false),
+      ),
+    [pager],
+  );
 
-  // Infinite scroll is now driven by Virtuoso's endReached (see render);
-  // the old sentinel IntersectionObserver is gone with virtualization.
 
   // "/" focuses the filter while Library is the visible view (kbd chip in
   // the idle input is the discovery hint). Skips editable targets so the
@@ -322,7 +217,7 @@ export function LibraryPage({
   useEffect(() => {
     if (!visible) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!matchesShortcut(e, "filter")) return;
       const t = e.target as HTMLElement | null;
       if (
         t &&
@@ -354,12 +249,9 @@ export function LibraryPage({
 
   const filtering = filterQ.length > 0;
 
-  // Songs match pool: the whole-library cache once it lands, unioned with
-  // the paged list (which holds anything saved since — refreshTop prepends
-  // there first). Rows the user just unsaved are dropped via the same
-  // librarySet check the visible list uses. No loading state: matches from
-  // the streamed pages show immediately and the pool silently widens when
-  // the full fetch lands (libTick re-renders us).
+  // Songs match pool: the whole-library cache unioned with the paged list,
+  // which holds anything saved since. No loading state: streamed matches show
+  // at once and the pool widens when the full fetch lands (libTick).
   const songMatches = useMemo(() => {
     if (!filtering) return [];
     const all = peekAllSavedTracks();
@@ -402,20 +294,10 @@ export function LibraryPage({
   const showEmpty = !filtering && items.length === 0 && loaded && !loading && !failed;
 
   /**
-   * Change tab, and go back to the top.
-   *
-   * All four tabs share <main> as their scroller, so switching only swapped
-   * the content under a scrollTop nobody reset: scrolling deep into
-   * Playlists and tapping Albums dropped you at the same pixel offset in a
-   * list you had never scrolled. The offset was meaningless in the list it
-   * landed in and, past its end, showed nothing at all.
-   *
-   * Done on the click rather than in an effect on `tab`, so it fires for a
-   * deliberate tab change and stays out of the way of the nav's scroll
-   * restore, which puts you back where you were when you return to Library.
-   *
-   * Originally 4dccb40, on the redesigned header; reapplied here on the
-   * header the revert restored (aria.fm-reop).
+   * Change tab and scroll to the top: all four tabs share <main> as their
+   * scroller, so the old offset is meaningless in the new list. Done on the
+   * click, not in an effect on `tab`, to stay out of the nav's scroll
+   * restore (aria.fm-reop).
    */
   const selectTab = (next: LibraryTab) => {
     setTab(next);
@@ -427,11 +309,8 @@ export function LibraryPage({
     setShuffling(true);
     try {
       if (filtering) {
-        // Shuffle matches: Fisher–Yates over the filtered set, then play the
-        // list as its own context. Capped at 100 URIs — /v1/me/player/play
-        // takes the list in the request body, documents no max, and large
-        // lists fail unpredictably. 100 is a defensive floor until the real
-        // limit is measured (aria.fm-vg8).
+        // Capped at 100 URIs: /v1/me/player/play documents no max and large
+        // lists fail unpredictably. Defensive until measured (aria.fm-vg8).
         const uris = songMatches.map((it) => it.track.uri);
         for (let i = uris.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
@@ -492,18 +371,12 @@ export function LibraryPage({
             )}
         </header>
 
-        {/* Below sm the tabs and the filter stop sharing a row: four
-            uppercase tabs plus a 208px input don't fit, and ml-auto pushed
-            the tabs off the edge rather than wrapping (aria.fm-b0a4). The
-            tab row scrolls horizontally on its own; the filter goes full
+        {/* Below sm the tabs and the filter stop sharing a row: four tabs
+            plus a 208px input don't fit (aria.fm-b0a4). The filter goes full
             width underneath. */}
         <nav className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-1">
-          {/* Four short labels fit on one line at every width the app
-              supports — they only stopped fitting because each carried
-              desktop-sized padding and letter-spacing into a phone-width
-              window (aria.fm-b0a4). Tightening those is enough; wrapping or
-              scrolling would both be answers to a problem that shouldn't
-              exist. */}
+          {/* Four short labels fit on one line at every supported width once
+              the padding and letter-spacing tighten below sm (aria.fm-b0a4). */}
           <div className="flex items-center gap-1">
           {LIBRARY_TABS.map(({ tab: t, label }) => (
             <button
@@ -562,7 +435,7 @@ export function LibraryPage({
                   filterFocused ? "opacity-0" : "opacity-100"
                 }`}
               >
-                <KeyCaps keys={["/"]} chordless />
+                <KeyCaps shortcut="filter" />
               </span>
             )}
           </div>
@@ -588,7 +461,7 @@ export function LibraryPage({
                 itemContent={(_, it) => (
                   <div className="pb-0.5">
                     <TrackRow
-                      track={it.track}
+                      track={sdkTrack(it.track)}
                       isCurrent={currentTrackUri === it.track.uri}
                       isPlaying={
                         currentTrackUri === it.track.uri &&
@@ -648,7 +521,7 @@ export function LibraryPage({
               itemContent={(_, it) => (
                 <div className="pb-0.5">
                   <TrackRow
-                    track={it.track}
+                    track={sdkTrack(it.track)}
                     isCurrent={currentTrackUri === it.track.uri}
                     isPlaying={
                       currentTrackUri === it.track.uri &&
@@ -762,12 +635,9 @@ function filterCaption(
   }
 }
 
-// Per-tab subtitle. Always returns a non-empty string so the header
-// keeps a constant height across tabs. Counts use the API's `total`
-// (known from the first page), shown only once that page has arrived —
-// so the number is correct + stable from the start instead of climbing
-// as the remaining pages stream in. Until the first page lands, a plain
-// label holds the line.
+// Per-tab subtitle, never empty so the header height stays constant. Counts
+// use the API's `total` once the first page is in, so the number doesn't
+// climb as pages stream; until then a plain label holds the line.
 function tabCaption(
   tab: LibraryTab,
   trackTotal: number,

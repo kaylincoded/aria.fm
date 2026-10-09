@@ -32,7 +32,7 @@ type Server struct {
 
 // NewServer connects to the session bus, requests the MPRIS bus name, and
 // exports the MediaPlayer2 + .Player interfaces. identity is the
-// human-readable name shown in MPRIS clients (e.g. "Aria"). busSuffix is
+// human-readable name shown in MPRIS clients (e.g. "aria.fm"). busSuffix is
 // appended after "org.mpris.MediaPlayer2." (e.g. "aria" →
 // "org.mpris.MediaPlayer2.aria"). If the name is already owned, a
 // ".instance<pid>" suffix is appended per the MPRIS spec.
@@ -74,10 +74,7 @@ func NewServer(busSuffix, identity string, initial State, cbs Callbacks) (*Serve
 		_ = conn.Close()
 		return nil, fmt.Errorf("mpris: export root: %w", err)
 	}
-	// Exported via a method table (rather than conn.Export reflecting method
-	// names) so the spec-mandated "Seek" D-Bus method can map to the Go
-	// method seekRelative — a Go method literally named Seek would collide
-	// with io.Seeker and trip go vet's stdmethods check.
+	// A method table so the spec's "Seek" can map to seekRelative (see there).
 	if err := conn.ExportMethodTable(map[string]any{
 		"Next":        player.Next,
 		"Previous":    player.Previous,
@@ -215,10 +212,9 @@ func (p *playerHandler) Play() *dbus.Error {
 	return nil
 }
 
-// seekRelative backs the MPRIS Player.Seek D-Bus method. The Go method is
-// deliberately NOT named Seek: that would collide with io.Seeker and trip
-// go vet's stdmethods check. It's exported under the spec-mandated "Seek"
-// name via the ExportMethodTable in NewServer instead.
+// seekRelative backs the MPRIS Player.Seek D-Bus method. Not named Seek, which
+// would trip go vet's io.Seeker stdmethods check; NewServer's method table
+// exports it as "Seek".
 func (p *playerHandler) seekRelative(offset int64) *dbus.Error {
 	if p.cbs.Seek != nil {
 		p.cbs.Seek(offset)
@@ -243,12 +239,15 @@ func (p *playerHandler) OpenUri(uri string) *dbus.Error {
 func propSpec(identity string, initial State, cbs Callbacks) map[string]map[string]*prop.Prop {
 	// Root interface — mostly static descriptors.
 	root := map[string]*prop.Prop{
-		"CanQuit":             readOnlyProp(true),
-		"CanRaise":            readOnlyProp(true),
-		"HasTrackList":        readOnlyProp(false),
-		"Identity":            readOnlyProp(identity),
-		"DesktopEntry":        readOnlyProp("aria.fm"),
-		"SupportedUriSchemes": readOnlyProp([]string{"spotify"}),
+		"CanQuit":      readOnlyProp(true),
+		"CanRaise":     readOnlyProp(true),
+		"HasTrackList": readOnlyProp(false),
+		"Identity":     readOnlyProp(identity),
+		"DesktopEntry": readOnlyProp("aria.fm"),
+		// None: nothing acts on OpenUri yet, so advertising a scheme would
+		// be a false promise. Schemes will come from the provider
+		// (aria.fm-lf48.3.1).
+		"SupportedUriSchemes": readOnlyProp([]string{}),
 		"SupportedMimeTypes":  readOnlyProp([]string{}),
 	}
 
@@ -272,7 +271,7 @@ func propSpec(identity string, initial State, cbs Callbacks) map[string]map[stri
 			Value:    1.0,
 			Writable: true,
 			Emit:     prop.EmitTrue,
-			Callback: nil, // rate-change ignored; Aria doesn't support it
+			Callback: nil, // rate-change ignored; not supported
 		},
 		"Shuffle": {
 			Value:    initial.Shuffle,

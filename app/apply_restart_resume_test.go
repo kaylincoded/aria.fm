@@ -7,15 +7,11 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// aria.fm-hk2b. Every user-initiated session restart — Preferences ▸ Playback
-// normalisation and autoplay, the cache-cap Apply, Clear cache — stops the
-// FFI and comes back through fastRestart, which skips scheduleReconnect. A
-// resumeSnapshot was only ever captured inside scheduleReconnect, so
-// resumeAfterReconnect found nothing to do and the music simply ended. The
-// user saw a toggle that silently stopped playback.
-//
-// These drive requestSessionRestart, which is the one place all four call
-// sites converge.
+// aria.fm-hk2b: user-initiated restarts (normalization, autoplay, cache-cap
+// Apply, Clear cache) come back through fastRestart, which skips
+// scheduleReconnect, so requestSessionRestart must take the resume snapshot
+// itself. These drive requestSessionRestart, where all four call sites
+// converge.
 
 // playingApp is a live session with a track on it: the state a user is in when
 // they open Preferences and flip something.

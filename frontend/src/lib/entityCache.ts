@@ -2,18 +2,10 @@ import * as backend from "./backend";
 import { prefetchAlbumCovers, prefetchArtistImages } from "./imageCache";
 import type { Album, Artist, Playlist } from "../types/spotify";
 
-// Session-scoped cache for entity-detail fetches. Two maps per type:
-//
-//   values   — fully-resolved entities, sync-accessible via peekX().
-//              These are what detail pages render their header from on
-//              first paint when warm-on-mount prefetching has already
-//              completed the fetch.
-//   pending  — in-flight promises, indexed by id for dedup.
-//
-// Why both: a Promise<T> doesn't expose its resolved value
-// synchronously, but detail pages render first and ask questions later.
-// peekX() returns undefined → falls back to peekXHint() (partial
-// projection) → falls back to skeleton.
+// Session-scoped cache for entity-detail fetches. Two maps per type: values
+// (resolved entities, readable synchronously via peekX() for first paint) and
+// pending (in-flight promises, for dedup). Detail pages fall back from
+// peekX() to peekXHint() to a skeleton.
 
 const ALBUM_CAP = 80;
 const ARTIST_CAP = 80;
@@ -95,11 +87,8 @@ export function getArtistCached(id: string): Promise<Artist> {
   return p;
 }
 
-// Playlists aren't warm-prefetched (no equivalent of TrackRow hover for
-// playlists yet — they live behind SearchPage tiles + an eventual
-// "Your Library / Playlists" tab) so this cache only gets populated on
-// PlaylistPage mount + cached for back-button revisits within the same
-// session.
+// Playlists aren't warm-prefetched, so this cache fills on PlaylistPage
+// mount and serves back-button revisits.
 export function getPlaylistCached(id: string): Promise<Playlist> {
   const cached = playlistValues.get(id);
   if (cached) {
@@ -121,19 +110,12 @@ export function getPlaylistCached(id: string): Promise<Playlist> {
   return p;
 }
 
-// warmAlbum / warmArtist fire-and-forget prefetch. Eagerly called on
-// TrackRow mount so artists/albums referenced by any visible row get
-// their full detail (and hero/cover blobs) into cache before the user
-// can click.
+// warmAlbum / warmArtist fire-and-forget prefetch, called on TrackRow mount so
+// visible rows' artists/albums are cached before the user can click.
 //
-// These go through a debounced batch queue rather than firing one
-// Web API request per id — eager TrackRow warming on a 650-track
-// library produces hundreds of unique ids in seconds, which would slam
-// Spotify's per-app rate limit (429s within ~150 calls/window). The
-// queue coalesces into /v1/artists?ids= (50 per call) and
-// /v1/albums?ids= (20 per call) so we use 5-10 API calls instead of
-// 500. dedup vs already-cached or already-pending ids happens in the
-// queue, not on the caller.
+// They go through a debounced batch queue: one request per id would hit
+// Spotify's per-app rate limit on a large library. The queue coalesces into
+// /v1/artists?ids= and /v1/albums?ids= and skips cached or pending ids.
 
 // Pending queues. Ids are popped in chunks every FLUSH_DELAY_MS.
 const artistQueue = new Set<string>();
@@ -167,9 +149,8 @@ async function flushArtistQueue() {
   for (const id of ids) artistQueue.delete(id);
   // Re-schedule if there's overflow so big bursts drain over time.
   if (artistQueue.size > 0) scheduleArtistFlush();
-  // Each id needs an inflight Promise so concurrent getArtistCached
-  // calls for the same id dedup correctly. We expose a single promise
-  // that resolves to *this batch's* slice for that id.
+  // Each id gets an in-flight promise so concurrent getArtistCached calls
+  // dedup against this batch.
   let resolveBatch: (artists: Artist[]) => void;
   let rejectBatch: (err: unknown) => void;
   const batchP = new Promise<Artist[]>((res, rej) => {
@@ -264,8 +245,7 @@ export function primeArtist(artist: Artist): void {
   promoteAndTrim(artistValues, artist.id, ARTIST_CAP);
 }
 
-// invalidate escape hatches for Save/Unsave or Follow/Unfollow flows
-// in M2.4+.
+// invalidate escape hatches for Save/Unsave or Follow/Unfollow flows.
 export function invalidateAlbum(id: string): void {
   albumValues.delete(id);
   albumPending.delete(id);

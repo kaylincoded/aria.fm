@@ -10,16 +10,8 @@ import {
   renderPlayback,
 } from "./outage-view.mjs";
 
-// The regression these tests exist for, in its own words:
-//
-// While observing aria.fm-tebo, the harness printed `playing=true` for all 152
-// seconds of an outage in which no playback:state frame arrived. It was
-// reading the last frame it had — exactly what the now-playing bar does, and
-// exactly the behaviour the run was supposed to catch. The measuring
-// instrument reproduced the defect it was measuring.
-//
-// Every test below is about one rule: a value older than the freshness window
-// is not reported as current, under any name a caller could misread.
+// One rule (aria.fm-tebo): a value older than the freshness window is not
+// reported as current, under any name a caller could misread.
 
 const frame = (t, isPlaying, progress = 0) => ({
   t,
@@ -27,11 +19,8 @@ const frame = (t, isPlaying, progress = 0) => ({
   data: { is_playing: isPlaying, progress_ms: progress },
 });
 
-// THE REGRESSION, with the real numbers. These are the actual epoch
-// timestamps recorded during the 150s outage on 2026-09-13: two frames two
-// seconds apart, then a 152,006 ms silence, then the jump forward. Audio was
-// genuinely playing the whole time — that is not the point. The point is that
-// nothing had told the observer so for two and a half minutes.
+// Real timestamps from a recorded outage: two frames, then a 152,006 ms
+// silence. Audio was playing, but nothing told the observer so.
 const REAL_OUTAGE = [
   frame(1789342677659, true, 388),
   frame(1789342679526, true, 2386),
@@ -39,15 +28,13 @@ const REAL_OUTAGE = [
 const REAL_NEXT_FRAME_AT = 1789342831532; // +152,006 ms
 
 test("the recorded 152s silence is never reported as playing", () => {
-  // Sampled one second before the next frame finally arrived — the moment the
-  // old harness printed playing=true for the 30th time.
+  // Sampled one second before the next frame arrived.
   const view = playbackView(REAL_OUTAGE, REAL_NEXT_FRAME_AT - 1000);
 
   assert.equal(view.isPlaying, null, "a 151s-old frame was reported as the current state");
   assert.equal(view.known, false);
   assert.equal(view.stale, true);
-  // The last heard value is still available — under a name that cannot be
-  // read as the present tense.
+  // Still available, under a name that cannot be read as present tense.
   assert.equal(view.lastKnownIsPlaying, true);
   assert.ok(view.ageMs > 150_000, `ageMs was ${view.ageMs}`);
 
@@ -126,9 +113,7 @@ test("other topics do not stand in for playback:state", () => {
   assert.equal(lastFrame(frames, "playback:state").t, now - 120_000);
 });
 
-// The other half of what the outage looked like: the socket stayed up and
-// carried nothing but heartbeats. A harness that only watched for frames it
-// expected would have seen an idle-looking but healthy connection.
+// During an outage the socket stays up and carries nothing but heartbeats.
 test("a window of nothing but heartbeats is recognisable as such", () => {
   const base = 1_000_000;
   const frames = [

@@ -10,20 +10,16 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// rotateAtBytes is the startup-rotation threshold. With one .1
-// generation kept, on-disk logs cap at roughly 2× this (plus whatever a
-// single very long session appends past the threshold before its next
-// restart — rotation happens at startup only, because the Rust logger
-// holds the raw file handle and can't follow a mid-session swap).
+// rotateAtBytes is the startup-rotation threshold; with one .1 generation,
+// logs cap at roughly 2x this. Rotation is startup-only because the Rust
+// logger holds the raw file handle and can't follow a mid-session swap.
 const rotateAtBytes = 10 << 20
 
-// setupLogging routes the sidecar's stderr — Go log AND the librespot
-// cdylib's env_logger — into a size-rotated file under
+// setupLogging routes the sidecar's stderr (Go log AND the librespot
+// cdylib's env_logger) into a size-rotated file under
 // %LOCALAPPDATA%\aria.fm\logs. The release sidecar is a GUI-subsystem
-// binary spawned by the GUI Electron shell, so its std handles point
-// nowhere: without this, every log line (including the aria.fm-2ve stop
-// diagnostics) is dropped on windows. Best-effort — a failure falls
-// back to the (void) default rather than blocking startup.
+// binary, so its std handles point nowhere and every log line would be
+// dropped. Best-effort: a failure never blocks startup.
 func setupLogging() {
 	base, err := os.UserCacheDir() // %LOCALAPPDATA%
 	if err != nil {

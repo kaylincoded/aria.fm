@@ -100,7 +100,6 @@ aria.fm/app	45
 aria.fm/cmd/aria-server	23.6
 aria.fm/internal/audio	4.9
 aria.fm/internal/audio/eq	93
-aria.fm/internal/auth	49.4
 aria.fm/internal/imgproxy	83.7
 aria.fm/internal/librespot	12
 aria.fm/internal/localorigin	100

@@ -7,16 +7,9 @@ import (
 )
 
 // The credential and discovery calls, driven against stub fn pointers rather
-// than a cdylib (aria.fm-xzbk.3).
-//
-// Every one of these arms is a decision the app layer branches on — keep the
-// credential, discard it, fall back to the consent screen — and the FFI
-// return code is the only input. Getting one wrong means either a dead
-// credential replayed forever or a working one thrown away; neither is
-// visible in a log that says "reconnecting".
-//
-// These need no library: raw is a struct of fn pointers, so a Session with
-// stubs in place exercises the mapping exactly as the real one does.
+// than a cdylib (aria.fm-xzbk.3). The app keeps, discards, or falls back on
+// the credential based solely on these return codes, and a wrong mapping is
+// invisible in the log.
 
 func stubSession(code int32) (*Session, *int) {
 	calls := 0

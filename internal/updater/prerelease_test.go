@@ -3,9 +3,7 @@ package updater
 import "testing"
 
 // A release candidate must not be offered to people who did not ask for one
-// (aria.fm-8l18). Before this, parseSemver("v0.7.5-rc1") returned {0,7,5} —
-// leadingInt stopped at the digits and the suffix vanished — so tagging an rc
-// would have pushed it to every stable install as an ordinary update.
+// (aria.fm-8l18), so parseSemver must keep the suffix.
 
 func TestParseSemverKeepsThePreReleaseSuffix(t *testing.T) {
 	cases := []struct {
@@ -74,9 +72,8 @@ func TestSemverGreaterIsAReleasePolicy(t *testing.T) {
 	}
 }
 
-// The asymmetry is the point: an rc is not an update to its own release, and
-// the release IS an update to the rc. A comparison that got this backwards
-// would strand every rc tester on the candidate forever.
+// An rc is not an update to its own release, but the release IS an update to
+// the rc, or testers are stranded on the candidate.
 func TestFinalReleaseSupersedesItsOwnCandidate(t *testing.T) {
 	rc := parseSemver("v0.7.5-rc1")
 	final := parseSemver("v0.7.5")

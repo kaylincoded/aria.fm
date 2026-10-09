@@ -7,20 +7,16 @@ import (
 	"testing"
 	"time"
 
-	"aria.fm/internal/auth"
 	"aria.fm/internal/librespot"
+	"aria.fm/provider/spotify/auth"
 )
 
-// The second consent screen is the part of sign-in that reads as a mistake:
-// the user has already approved Spotify once, and is asked again. A
-// credential kept from the last session removes it (aria.fm-xzbk.3).
-//
-// These drive the real startSessionAsync — the same function the app runs —
-// through the player, authenticator and credential seams.
+// A credential kept from the last session removes the second consent screen
+// (aria.fm-xzbk.3). These drive the real startSessionAsync through the
+// player, authenticator and credential seams.
 
-// fakeCreds is a credentialStore in memory. It records what it was asked to
-// do, because "did the app discard the user's credential?" is the question
-// most of these tests are actually asking.
+// fakeCreds is an in-memory credentialStore that records its calls; most of
+// these tests ask whether the app discarded the credential.
 type fakeCreds struct {
 	mu        sync.Mutex
 	blob      string
@@ -165,9 +161,8 @@ func TestMalformedCredentialIsDiscardedAndTheTokenPathRuns(t *testing.T) {
 	}
 }
 
-// An FFI too old to replay credentials says nothing about the credential.
-// Discarding it here would cost the user their stored login for a reason
-// that will be gone at the next pin bump.
+// An FFI too old to replay credentials says nothing about the credential, so
+// it must be kept.
 func TestOldFFIFallsBackButKeepsTheCredential(t *testing.T) {
 	a, lrs, _, creds := credApp(t)
 	creds.blob = testCredentialBlob
@@ -186,10 +181,8 @@ func TestOldFFIFallsBackButKeepsTheCredential(t *testing.T) {
 	}
 }
 
-// The rejection that matters is asynchronous: a revoked credential returns
-// OK from the start call and is refused later, on the event channel. If that
-// verdict did not reach the keyring, the app would replay the dead blob on
-// every launch and never fall back.
+// A revoked credential returns OK from the start call and is refused later on
+// the event channel; that verdict must still discard it.
 func TestCredentialRefusedBySpotifyIsDiscarded(t *testing.T) {
 	a, _, _, creds := credApp(t)
 	creds.blob = testCredentialBlob
@@ -203,9 +196,8 @@ func TestCredentialRefusedBySpotifyIsDiscarded(t *testing.T) {
 	}
 }
 
-// ...but once the Access Point has accepted it, the credential is proven,
-// and the next error is the network's fault. Discarding it there would
-// re-introduce the consent screen on the first flaky connection.
+// ...but once the Access Point has accepted it, the next error is the
+// network's fault and the credential stays.
 func TestProvenCredentialSurvivesALaterError(t *testing.T) {
 	a, _, _, creds := credApp(t)
 	creds.blob = testCredentialBlob
@@ -235,9 +227,8 @@ func TestTokenStartedSessionNeverTouchesTheCredential(t *testing.T) {
 	}
 }
 
-// The credential the FFI hands back is what makes the NEXT launch quiet, so
-// it has to be stored verbatim — the redacted form is for the log only
-// (aria.fm-d15g).
+// The credential must be stored verbatim; the redacted form is for the log
+// only (aria.fm-d15g).
 func TestCredentialsStoredEventPersistsTheRawBlob(t *testing.T) {
 	a, _, _, creds := credApp(t)
 
@@ -261,9 +252,7 @@ func TestEmptyCredentialPayloadIsNotStored(t *testing.T) {
 	}
 }
 
-// Signing out has to take the credential with it. It is not a token and
-// nothing expires it: left behind, it is a working key to the account of
-// someone who asked to be signed out.
+// Signing out has to take the credential with it: nothing expires it.
 func TestSignOutClearsTheStoredCredential(t *testing.T) {
 	a, _, _, creds := credApp(t)
 	creds.blob = testCredentialBlob
@@ -280,8 +269,7 @@ func TestSignOutClearsTheStoredCredential(t *testing.T) {
 	}
 }
 
-// A keyring that cannot be read is not a reason to fail: that machine signs
-// in the way every machine did before this existed.
+// A keyring that cannot be read falls back to the OAuth grant.
 func TestUnreadableKeyringFallsBackToTheGrant(t *testing.T) {
 	a, lrs, _, creds := credApp(t)
 	creds.loadErr = auth.ErrKeyringUnavailable
@@ -296,9 +284,8 @@ func TestUnreadableKeyringFallsBackToTheGrant(t *testing.T) {
 	}
 }
 
-// Something stored that is not a credential is cleared on sight, for the
-// same reason a malformed one is: it can only ever fail, and while it sits
-// there the fallback never runs.
+// Something stored that is not a credential is cleared on sight: it can only
+// fail, and while it sits there the fallback never runs.
 func TestUnusableStoredValueIsCleared(t *testing.T) {
 	a, lrs, _, creds := credApp(t)
 	// Wrapped, the way the real store returns it: errors.Is must still see it.
