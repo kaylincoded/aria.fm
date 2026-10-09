@@ -521,178 +521,36 @@ function AppContent({
       await backend.RetryConnect();
     });
 
-  // Transport actions optimistically mutate local playback state so the UI
-  // flips instantly. The next playback:state emit (≤2s) reconciles, and
-  // runQuiet surfaces any backend error. (Play/pause is below, after
-  // markPending, which its carried-snapshot path needs.)
-  const handlePrev = () => runQuiet(() => backend.Previous());
-  const handleNext = () => runQuiet(() => backend.Next());
-  const handleSeek = (ms: number) => runQuiet(() => backend.Seek(ms));
-  const handleVolume = (percent: number) =>
-    runQuiet(() => backend.SetVolume(percent));
-
-  const handleSetShuffle = (on: boolean) => {
-    setPlayback((p) => (p ? { ...p, shuffle_state: on } : p));
-    runQuiet(() => backend.SetShuffle(on));
-  };
-
-  const handleSetRepeat = (state: RepeatState) => {
-    setPlayback((p) => (p ? { ...p, repeat_state: state } : p));
-    runQuiet(() => backend.SetRepeat(state));
-  };
-
-  // pendingPlayUri marks the URI the user just initiated playback on so
-  // visible row / Play-button surfaces can render a spinner during the
-  // gap between click and the first playback-transition event
-  // (~150-400ms, longer on cold network). Cleared by the effect below;
-  // a 3s safety timer evicts a stuck value if the play never lands.
-  const [pendingPlayUri, setPendingPlayUri] = useState<string | null>(null);
-  // Snapshot of playback.item.uri at the moment pendingPlayUri was set.
-  // The clear effect compares against this so it can detect a real
-  // transition — necessary because is_playing may already be true if
-  // a different track was playing when the user clicked, which would
-  // otherwise clear the spinner immediately.
-  const pendingSnapshotRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!pendingPlayUri) return;
-    const cur = playback?.item?.uri ?? null;
-    // Clear when EITHER the expected track is now playing (direct
-    // track click) OR the playing item changed since pending was set
-    // (context plays — Spotify reports the album's first track URI on
-    // transition, never the album URI itself).
-    const transitioned = cur !== null && cur !== pendingSnapshotRef.current;
-    const matched = cur === pendingPlayUri && playback?.is_playing;
-    if (matched || transitioned) {
-      setPendingPlayUri(null);
-      return;
-    }
-    const t = window.setTimeout(() => setPendingPlayUri(null), 3000);
-    return () => window.clearTimeout(t);
-  }, [pendingPlayUri, playback?.item?.uri, playback?.is_playing]);
-
-  // markPending captures the current playback item before flipping the
-  // pending state so the clear effect has the right reference point.
-  // Reading from playbackRef (kept in sync above) so we get the latest
-  // value even when this helper is called inside a closure with stale
-  // playback prop bindings.
-  const markPending = useCallback((uri: string) => {
-    pendingSnapshotRef.current = playbackRef.current?.item?.uri ?? null;
-    setPendingPlayUri(uri);
-  }, []);
-
-  // One transport call at a time, latest intent wins (aria.fm-e5ok). Held
-  // in a ref so the controller — and the in-flight flag inside it —
-  // survives re-renders; a fresh one per render would guard nothing.
-  const playToggleRef = useRef(
-    createPlayToggle((want: boolean) => (want ? backend.Resume() : backend.Pause())),
-  );
-
-  const handleTogglePlayback = useCallback(() => {
-    // Read latest playback via ref so this stays stable across ticks.
-    const pb = playbackRef.current;
-    // Parked: no backend to send it to (aria.fm-ry1t). The bar's button is
-    // disabled too; this catches the keyboard path.
-    if (transportRef.current === "down") return;
-    if (carriedRef.current && pb?.item) {
-      // Restart the carried snapshot through the new backend: same track,
-      // same position, inside its album/playlist where it had one. Resume
-      // would be wrong here — the new process has nothing loaded to
-      // un-pause. Resuming by hand is the other retraction of the outage
-      // toast (aria.fm-vaqs).
-      clearOutageToast();
-      setCarried(false);
-      setPlayback({ ...pb, is_playing: true });
-      markPending(pb.item.uri);
-      runQuiet(async () => {
-        try {
-          await backend.Play(restartRequest(pb));
-        } catch (e) {
-          // Nothing started: put the snapshot back so the bar doesn't tick
-          // over silence, and leave play as the way to try again.
-          setPlayback((p) => (p ? { ...p, is_playing: false } : p));
-          setCarried(true);
-          throw e;
-        }
-      });
-      return;
-    }
-    // wasPlaying reads the optimistic value a previous click may have
-    // just written, which is what we want: the user is toggling from what
-    // the bar shows them, not from the state the backend has caught up to.
-    const wasPlaying = pb?.is_playing ?? false;
-    const want = !wasPlaying;
-    setPlayback((p) => (p ? { ...p, is_playing: want } : p));
-    // The bar follows every click; the wire does not. request() collapses
-    // clicks arriving during an outstanding call into one remembered
-    // intent and reconciles once it settles (aria.fm-e5ok).
-    runQuiet(() => playToggleRef.current.request(want));
-  }, [runQuiet, markPending, clearOutageToast]);
-
-  // Each play helper sets pendingPlayUri to the surface the user just
-  // clicked. For context plays without a track offset (e.g. album/
-  // playlist Play button) we use the context URI as the key so that
-  // header-level button can render its own spinner; track-row clicks
-  // use the specific track URI.
-  const handlePlayTrack = useCallback(
-    (uri: string) => {
-      markPending(uri);
-      return runQuiet(() => backend.Play({ uris: [uri] }));
-    },
-    [markPending, runQuiet],
-  );
-  // Library plays use the Liked Songs context so Next/Previous auto-advance
-  // through the user's library after the clicked track finishes. Search
-  // results stay on the single-URI path — no context to advance through.
-  const handlePlayFromLibrary = useCallback(
-    (uri: string) => {
-      markPending(uri);
-      return runQuiet(() => backend.PlayFromLibrary(uri));
-    },
-    [markPending, runQuiet],
-  );
-  // Shuffle the whole Liked Songs collection. No single URI to mark
-  // pending; the Library button owns its own spinner via the awaited
-  // promise.
-  const handleShuffleLibrary = useCallback(
-    () => runQuiet(() => backend.ShuffleLibrary()),
-    [runQuiet],
-  );
-  // Used by detail pages where row click should start at THIS track but
-  // keep the album/playlist context so Next advances through it.
-  const handlePlayInContext = useCallback(
-    (contextUri: string, trackUri?: string) => {
-      markPending(trackUri ?? contextUri);
-      return runQuiet(() =>
-        backend.Play({ context_uri: contextUri, offset_uri: trackUri }),
-      );
-    },
-    [markPending, runQuiet],
-  );
-  // For finite track lists with no natural context URI — e.g. an artist's
-  // top tracks, which span multiple albums. Spotify treats the URI list
-  // as the playback context so Next advances through the rest. Without
-  // this, clicking a single top-track sends only that one URI; the track
-  // ends with no successor and Spotify enters a stuck state.
-  const handlePlayTrackList = useCallback(
-    (uris: string[], offsetUri?: string) => {
-      markPending(offsetUri ?? uris[0]);
-      return runQuiet(() => backend.Play({ uris, offset_uri: offsetUri }));
-    },
-    [markPending, runQuiet],
-  );
-  const handleAddToQueue = useCallback(
-    (uri: string) => runQuiet(() => backend.AddToQueue(uri)),
-    [runQuiet],
-  );
-  // "Shuffle matches" on the Library filter: play an already-shuffled URI
-  // list as its own context (no offset — the first shuffled track opens).
-  const handlePlayUris = useCallback(
-    (uris: string[]) => {
-      markPending(uris[0]);
-      return runQuiet(() => backend.Play({ uris }));
-    },
-    [markPending, runQuiet],
-  );
+  // Live playback for handlers that must not re-bind on every progress tick:
+  // the play commands below and the keymap read it through this ref.
+  const playbackRef = useRef(playback);
+  playbackRef.current = playback;
+  const {
+    handlePrev,
+    handleNext,
+    handleSeek,
+    handleVolume,
+    handleSetShuffle,
+    handleSetRepeat,
+    pendingPlayUri,
+    handleTogglePlayback,
+    handlePlayTrack,
+    handlePlayFromLibrary,
+    handleShuffleLibrary,
+    handlePlayInContext,
+    handlePlayTrackList,
+    handleAddToQueue,
+    handlePlayUris,
+  } = usePlaybackCommands({
+    playback,
+    setPlayback,
+    playbackRef,
+    runQuiet,
+    carriedRef,
+    transportRef,
+    setCarried,
+    clearOutageToast,
+  });
   // Library filter escape hatch: carry the query to the Search page. The
   // nonce lets the same text be handed over twice in a row.
   const [searchSeed, setSearchSeed] = useState<{ q: string; n: number } | null>(
@@ -710,8 +568,6 @@ function AppContent({
   // listener doesn't need to re-bind on every progress tick or nav push.
   // Skips when focus is in an editable element so search input typing
   // isn't hijacked.
-  const playbackRef = useRef(playback);
-  playbackRef.current = playback;
   const navRef = useRef(nav);
   navRef.current = nav;
   const overlayRef = useRef({ preferencesOpen, lyricsOpen, queueOpen, commandOpen, whatsNewOpen: false });
@@ -1161,6 +1017,220 @@ function AppContent({
 
     </div>
   );
+}
+
+// Transport and play commands, moved out of AppContent unchanged
+// (aria.fm-3j7i). It lives in this module rather than its own file because
+// it is typed on the provider's PlaybackState and restartRequest below;
+// it can move once playback state is on the SDK's types.
+function usePlaybackCommands({
+  playback,
+  setPlayback,
+  playbackRef,
+  runQuiet,
+  carriedRef,
+  transportRef,
+  setCarried,
+  clearOutageToast,
+}: {
+  playback: PlaybackState | null;
+  setPlayback: React.Dispatch<React.SetStateAction<PlaybackState | null>>;
+  playbackRef: React.RefObject<PlaybackState | null>;
+  runQuiet: (fn: () => Promise<void>) => Promise<void>;
+  carriedRef: React.RefObject<boolean>;
+  transportRef: React.RefObject<TransportMode>;
+  setCarried: React.Dispatch<React.SetStateAction<boolean>>;
+  clearOutageToast: () => void;
+}) {
+  // Transport actions optimistically mutate local playback state so the UI
+  // flips instantly. The next playback:state emit (≤2s) reconciles, and
+  // runQuiet surfaces any backend error. (Play/pause is below, after
+  // markPending, which its carried-snapshot path needs.)
+  const handlePrev = () => runQuiet(() => backend.Previous());
+  const handleNext = () => runQuiet(() => backend.Next());
+  const handleSeek = (ms: number) => runQuiet(() => backend.Seek(ms));
+  const handleVolume = (percent: number) =>
+    runQuiet(() => backend.SetVolume(percent));
+
+  const handleSetShuffle = (on: boolean) => {
+    setPlayback((p) => (p ? { ...p, shuffle_state: on } : p));
+    runQuiet(() => backend.SetShuffle(on));
+  };
+
+  const handleSetRepeat = (state: RepeatState) => {
+    setPlayback((p) => (p ? { ...p, repeat_state: state } : p));
+    runQuiet(() => backend.SetRepeat(state));
+  };
+
+  // pendingPlayUri marks the URI the user just initiated playback on so
+  // visible row / Play-button surfaces can render a spinner during the
+  // gap between click and the first playback-transition event
+  // (~150-400ms, longer on cold network). Cleared by the effect below;
+  // a 3s safety timer evicts a stuck value if the play never lands.
+  const [pendingPlayUri, setPendingPlayUri] = useState<string | null>(null);
+  // Snapshot of playback.item.uri at the moment pendingPlayUri was set.
+  // The clear effect compares against this so it can detect a real
+  // transition — necessary because is_playing may already be true if
+  // a different track was playing when the user clicked, which would
+  // otherwise clear the spinner immediately.
+  const pendingSnapshotRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingPlayUri) return;
+    const cur = playback?.item?.uri ?? null;
+    // Clear when EITHER the expected track is now playing (direct
+    // track click) OR the playing item changed since pending was set
+    // (context plays — Spotify reports the album's first track URI on
+    // transition, never the album URI itself).
+    const transitioned = cur !== null && cur !== pendingSnapshotRef.current;
+    const matched = cur === pendingPlayUri && playback?.is_playing;
+    if (matched || transitioned) {
+      setPendingPlayUri(null);
+      return;
+    }
+    const t = window.setTimeout(() => setPendingPlayUri(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [pendingPlayUri, playback?.item?.uri, playback?.is_playing]);
+
+  // markPending captures the current playback item before flipping the
+  // pending state so the clear effect has the right reference point.
+  // Reading from playbackRef (kept in sync above) so we get the latest
+  // value even when this helper is called inside a closure with stale
+  // playback prop bindings.
+  const markPending = useCallback((uri: string) => {
+    pendingSnapshotRef.current = playbackRef.current?.item?.uri ?? null;
+    setPendingPlayUri(uri);
+  }, []);
+
+  // One transport call at a time, latest intent wins (aria.fm-e5ok). Held
+  // in a ref so the controller — and the in-flight flag inside it —
+  // survives re-renders; a fresh one per render would guard nothing.
+  const playToggleRef = useRef(
+    createPlayToggle((want: boolean) => (want ? backend.Resume() : backend.Pause())),
+  );
+
+  const handleTogglePlayback = useCallback(() => {
+    // Read latest playback via ref so this stays stable across ticks.
+    const pb = playbackRef.current;
+    // Parked: no backend to send it to (aria.fm-ry1t). The bar's button is
+    // disabled too; this catches the keyboard path.
+    if (transportRef.current === "down") return;
+    if (carriedRef.current && pb?.item) {
+      // Restart the carried snapshot through the new backend: same track,
+      // same position, inside its album/playlist where it had one. Resume
+      // would be wrong here — the new process has nothing loaded to
+      // un-pause. Resuming by hand is the other retraction of the outage
+      // toast (aria.fm-vaqs).
+      clearOutageToast();
+      setCarried(false);
+      setPlayback({ ...pb, is_playing: true });
+      markPending(pb.item.uri);
+      runQuiet(async () => {
+        try {
+          await backend.Play(restartRequest(pb));
+        } catch (e) {
+          // Nothing started: put the snapshot back so the bar doesn't tick
+          // over silence, and leave play as the way to try again.
+          setPlayback((p) => (p ? { ...p, is_playing: false } : p));
+          setCarried(true);
+          throw e;
+        }
+      });
+      return;
+    }
+    // wasPlaying reads the optimistic value a previous click may have
+    // just written, which is what we want: the user is toggling from what
+    // the bar shows them, not from the state the backend has caught up to.
+    const wasPlaying = pb?.is_playing ?? false;
+    const want = !wasPlaying;
+    setPlayback((p) => (p ? { ...p, is_playing: want } : p));
+    // The bar follows every click; the wire does not. request() collapses
+    // clicks arriving during an outstanding call into one remembered
+    // intent and reconciles once it settles (aria.fm-e5ok).
+    runQuiet(() => playToggleRef.current.request(want));
+  }, [runQuiet, markPending, clearOutageToast]);
+
+  // Each play helper sets pendingPlayUri to the surface the user just
+  // clicked. For context plays without a track offset (e.g. album/
+  // playlist Play button) we use the context URI as the key so that
+  // header-level button can render its own spinner; track-row clicks
+  // use the specific track URI.
+  const handlePlayTrack = useCallback(
+    (uri: string) => {
+      markPending(uri);
+      return runQuiet(() => backend.Play({ uris: [uri] }));
+    },
+    [markPending, runQuiet],
+  );
+  // Library plays use the Liked Songs context so Next/Previous auto-advance
+  // through the user's library after the clicked track finishes. Search
+  // results stay on the single-URI path — no context to advance through.
+  const handlePlayFromLibrary = useCallback(
+    (uri: string) => {
+      markPending(uri);
+      return runQuiet(() => backend.PlayFromLibrary(uri));
+    },
+    [markPending, runQuiet],
+  );
+  // Shuffle the whole Liked Songs collection. No single URI to mark
+  // pending; the Library button owns its own spinner via the awaited
+  // promise.
+  const handleShuffleLibrary = useCallback(
+    () => runQuiet(() => backend.ShuffleLibrary()),
+    [runQuiet],
+  );
+  // Used by detail pages where row click should start at THIS track but
+  // keep the album/playlist context so Next advances through it.
+  const handlePlayInContext = useCallback(
+    (contextUri: string, trackUri?: string) => {
+      markPending(trackUri ?? contextUri);
+      return runQuiet(() =>
+        backend.Play({ context_uri: contextUri, offset_uri: trackUri }),
+      );
+    },
+    [markPending, runQuiet],
+  );
+  // For finite track lists with no natural context URI — e.g. an artist's
+  // top tracks, which span multiple albums. Spotify treats the URI list
+  // as the playback context so Next advances through the rest. Without
+  // this, clicking a single top-track sends only that one URI; the track
+  // ends with no successor and Spotify enters a stuck state.
+  const handlePlayTrackList = useCallback(
+    (uris: string[], offsetUri?: string) => {
+      markPending(offsetUri ?? uris[0]);
+      return runQuiet(() => backend.Play({ uris, offset_uri: offsetUri }));
+    },
+    [markPending, runQuiet],
+  );
+  const handleAddToQueue = useCallback(
+    (uri: string) => runQuiet(() => backend.AddToQueue(uri)),
+    [runQuiet],
+  );
+  // "Shuffle matches" on the Library filter: play an already-shuffled URI
+  // list as its own context (no offset — the first shuffled track opens).
+  const handlePlayUris = useCallback(
+    (uris: string[]) => {
+      markPending(uris[0]);
+      return runQuiet(() => backend.Play({ uris }));
+    },
+    [markPending, runQuiet],
+  );
+  return {
+    handlePrev,
+    handleNext,
+    handleSeek,
+    handleVolume,
+    handleSetShuffle,
+    handleSetRepeat,
+    pendingPlayUri,
+    handleTogglePlayback,
+    handlePlayTrack,
+    handlePlayFromLibrary,
+    handleShuffleLibrary,
+    handlePlayInContext,
+    handlePlayTrackList,
+    handleAddToQueue,
+    handlePlayUris,
+  };
 }
 
 // restartRequest is the frontend half of app.resumeOptions (aria.fm-2ve) for
