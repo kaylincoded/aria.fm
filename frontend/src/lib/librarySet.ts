@@ -39,8 +39,9 @@ function notify(): void {
   for (const fn of listeners) {
     try {
       fn();
-    } catch {
-      // Don't let a misbehaving listener block the others.
+    } catch (err) {
+      // Keep notifying the rest, but don't hide the bug.
+      console.error("librarySet listener threw:", err);
     }
   }
 }

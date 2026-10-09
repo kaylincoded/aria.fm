@@ -28,8 +28,9 @@ function notify(): void {
   for (const fn of listeners) {
     try {
       fn();
-    } catch {
-      // don't let one listener block the rest
+    } catch (err) {
+      // Keep notifying the rest, but don't hide the bug.
+      console.error("userContext listener threw:", err);
     }
   }
 }
