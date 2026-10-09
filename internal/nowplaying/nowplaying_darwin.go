@@ -138,10 +138,10 @@ type Server struct {
 	cbs  Callbacks
 	keys nowPlayingKeys
 
-	mu        sync.Mutex
-	center    objc.ID // set on the main thread in Run
-	runLoop   uintptr
-	stopped   bool
+	mu      sync.Mutex
+	center  objc.ID // set on the main thread in Run
+	runLoop uintptr
+	stopped bool
 	pending State
 	dirty   bool
 	// Artwork bytes fetched off-thread; guarded by mu, consumed on the main
@@ -154,8 +154,8 @@ type Server struct {
 	blocks []objc.Block
 
 	// Main-thread-only artwork state.
-	artURL  string   // URL the current artwork is for (or being fetched)
-	artwork objc.ID  // retained MPMediaItemArtwork, or 0
+	artURL  string  // URL the current artwork is for (or being fetched)
+	artwork objc.ID // retained MPMediaItemArtwork, or 0
 }
 
 // NewServer loads the frameworks and wires callbacks. It does NOT touch
