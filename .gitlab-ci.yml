@@ -295,7 +295,7 @@ build:
     # builds the production aria-server sidecar (embedded cdylib+frontend) and
     # bundles it in an Electron app → AUR tarball + AppImage.
     - ./scripts/package-electron.sh "$CI_COMMIT_TAG" linux
-    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria-fm/${CI_COMMIT_TAG}"
+    - PKG="${CI_API_V4_URL}/projects/$(printf '%s' "$CI_PROJECT_PATH" | sed 's#/#%2F#g')/packages/generic/aria-fm/${CI_COMMIT_TAG}"
     - TARBALL_PATH="$(ls dist/aria-fm-*-linux-x86_64.tar.gz)"
     - APPIMAGE_PATH="$(ls dist/electron/*.AppImage)"
     # Debian package, for apt users who want neither an AppImage nor a
@@ -345,7 +345,7 @@ build:linux-arm64:
   script:
     - export PATH="$HOME/.bun/bin:$PATH"
     - TARGET_ARCH=aarch64 ./scripts/package-electron.sh "$CI_COMMIT_TAG" linux
-    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria-fm/${CI_COMMIT_TAG}"
+    - PKG="${CI_API_V4_URL}/projects/$(printf '%s' "$CI_PROJECT_PATH" | sed 's#/#%2F#g')/packages/generic/aria-fm/${CI_COMMIT_TAG}"
     - TARBALL_PATH="$(ls dist/aria-fm-*-linux-aarch64.tar.gz)"
     # electron-builder suffixes the arch only for non-x64 targets, so this is
     # aria.fm-<ver>-arm64.AppImage while the x86_64 job's is unsuffixed.
@@ -383,7 +383,11 @@ release:
     - job: build:windows
       artifacts: false
   script:
-    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria-fm/${CI_COMMIT_TAG}"
+    # Links address the project by its path, not CI_PROJECT_ID: a numeric ID
+    # dies with the project, and recreating it on 2026-10-08 left every
+    # release link returning 401 (aria.fm-iiq1). sed rather than ${var//}
+    # because release-cli's image runs busybox sh.
+    - PKG="${CI_API_V4_URL}/projects/$(printf '%s' "$CI_PROJECT_PATH" | sed 's#/#%2F#g')/packages/generic/aria-fm/${CI_COMMIT_TAG}"
     - TARBALL="aria-fm-${CI_COMMIT_TAG}-linux-x86_64.tar.gz"
     - APPIMAGE="aria.fm-${CI_COMMIT_TAG#v}.AppImage"
     # arm64 counterparts from build:linux-arm64. electron-builder suffixes the
@@ -503,7 +507,7 @@ build:windows:
   script:
     - export PATH="/usr/local/go/bin:$HOME/.bun/bin:$PATH"
     - ./scripts/package-electron.sh "$CI_COMMIT_TAG" win
-    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria-fm/${CI_COMMIT_TAG}"
+    - PKG="${CI_API_V4_URL}/projects/$(printf '%s' "$CI_PROJECT_PATH" | sed 's#/#%2F#g')/packages/generic/aria-fm/${CI_COMMIT_TAG}"
     - WIN="aria-fm-setup-${CI_COMMIT_TAG}.exe"
     - mv "dist/electron/aria.fm Setup ${CI_COMMIT_TAG#v}.exe" "dist/electron/${WIN}"
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "dist/electron/${WIN}" "${PKG}/${WIN}"
@@ -554,7 +558,7 @@ build:mac:
   script:
     - export PATH="$HOME/.bun/bin:$PATH"
     - ./scripts/package-electron.sh "$CI_COMMIT_TAG" mac
-    - PKG="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/aria-fm/${CI_COMMIT_TAG}"
+    - PKG="${CI_API_V4_URL}/projects/$(printf '%s' "$CI_PROJECT_PATH" | sed 's#/#%2F#g')/packages/generic/aria-fm/${CI_COMMIT_TAG}"
     - ARM_DMG="aria-fm-${CI_COMMIT_TAG}-mac-arm64.dmg"
     - UNI_DMG="aria-fm-${CI_COMMIT_TAG}-mac-universal.dmg"
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "dist/electron/${ARM_DMG}" "${PKG}/${ARM_DMG}"
