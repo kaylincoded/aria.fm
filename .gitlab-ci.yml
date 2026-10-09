@@ -69,6 +69,11 @@ check:
     # ungated :focus-visible outline rings a mouse-focused control once a held
     # modifier makes Chromium call it keyboard focus (aria.fm-tylo).
     - scripts/check-focus-rings.sh
+    # Every runtime module in electron/ is in package.json's build.files.
+    # check-asar.sh proves it on a built app, but only a tag builds one, so a
+    # module left out passed every push and broke the v0.8.1 release build
+    # instead (aria.fm-a0uz).
+    - scripts/check-electron-files.sh
     # The Go<->Rust seam: every LRS_EVENT_* tag the pinned librespot-ffi
     # defines must be bound in internal/librespot/bindings.go, by the same
     # name. Unbound tags arrive as "unknown librespot event" and are dropped
