@@ -1,5 +1,8 @@
 # embeddable.music engineering scope — External Live Queues
 
+> **Update 2026-10-10 (D45):** heavy lifting moves to a dedicated, higher-resource host. New task `emb-h1` (embeddable.music-ref-2d1.1.5) gates the yt-dlp spike, capacity, soak and matcher-worker tasks; Fly-specific wording below is superseded. `emb-sec1` (g1m) is fixed, deployed and closed.
+
+
 Companion to `prd.md` (final, 2026-10-10), `addendum.md` and `.decision-log.md` (D1–D44 binding). Covers only the embeddable.music side: **embeddable.bot** (`gitlab.com/cmdly/embeddable.bot`, the Session Bot) and **api.embeddable.music** (`gitlab.com/cmdly/api.embeddable.music`). The Discord provider and aria.fm work are out of scope here, apart from the dependency notes in §3.
 
 Survey date 2026-10-09, read-only. Checkouts: `~/Projects/embeddable.music-ref/embeddable.bot` @ `5e020b5`, `~/Projects/embeddable.music-ref/api.embeddable.music` @ `6c9de7b`. File:line references are to those commits.
