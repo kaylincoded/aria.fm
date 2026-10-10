@@ -1,0 +1,491 @@
+<title>Live Queue Key Screens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&display=swap">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: hsl(0 0% 0%);
+    --fg: hsl(0 0% 98%);
+    --card: hsl(0 0% 6%);
+    --muted: hsl(0 0% 9%);
+    --secondary: hsl(0 0% 9%);
+    --muted-fg: hsl(0 0% 60%);
+    --accent: hsl(0 0% 12%);
+    --border: hsl(0 0% 14%);
+    --border-hover: hsl(0 0% 28%);
+    --primary: hsl(350 80% 60%);
+    --primary-soft: hsl(350 80% 60% / .14);
+    --warning: hsl(38 92% 55%);
+    --destructive: hsl(0 70% 50%);
+    --page: hsl(350 6% 5%);
+    --note: hsl(350 8% 8%);
+    --font: "Creato Display", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--page); }
+  body { margin: 0; background: var(--page); color: var(--fg); font-family: var(--font); font-size: 14px; padding: 32px 16px 64px; }
+  .wrap { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  header.intro { display: grid; gap: 10px; max-width: 72ch; }
+  .eyebrow { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted-fg); margin: 0; }
+  h1 { font-weight: 300; font-size: clamp(26px, 4vw, 38px); margin: 0; text-wrap: balance; letter-spacing: -.01em; }
+  h1 em { font-style: normal; color: var(--primary); white-space: nowrap; }
+  .intro p { margin: 0; color: hsl(0 0% 76%); line-height: 1.55; }
+  h2.screen { font-weight: 300; font-size: 22px; margin: 18px 0 0; letter-spacing: -.01em; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  h2.screen small { font-size: 12px; color: var(--muted-fg); font-family: var(--mono); }
+  .lede { margin: 0; color: hsl(0 0% 72%); line-height: 1.55; max-width: 80ch; font-size: 13px; }
+  code { font-family: var(--mono); font-size: 11px; color: var(--muted-fg); }
+  svg.i { width: 14px; height: 14px; flex: none; }
+  button { font: inherit; }
+  button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+  /* Scenario switcher (as in the main mock) */
+  .switch { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .switch span { font-size: 12px; color: var(--muted-fg); margin-right: 4px; }
+  .switch button { font-size: 12px; color: var(--fg); background: var(--card); border: 1px solid var(--border); padding: 7px 12px; border-radius: 999px; cursor: pointer; }
+  .switch button:hover { border-color: var(--border-hover); }
+  .switch button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); }
+
+  .cap { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted-fg); margin: 0 0 8px; display: flex; gap: 8px; align-items: center; }
+  .cap b { color: var(--fg); font-weight: 500; letter-spacing: .12em; }
+  .cap code { letter-spacing: 0; text-transform: none; margin-left: auto; }
+
+  /* ---------- Screen 1: Preferences modal (mirrors PreferencesModal.tsx) ---------- */
+  .stage { overflow-x: auto; border-radius: 14px; border: 1px solid var(--border); background: radial-gradient(120% 90% at 30% 0%, hsl(350 30% 9%) 0%, var(--bg) 70%); padding: 28px 16px; }
+  .modal { width: 720px; min-height: 520px; margin: 0 auto; background: var(--card); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 30px 80px rgba(0,0,0,.7); display: flex; overflow: hidden; }
+  .rail { width: 176px; flex: none; background: hsl(0 0% 9% / .3); border-right: 1px solid var(--border); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .rail .rc { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 4px; font-family: var(--mono); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: hsl(0 0% 60% / .6); }
+  .rail .rc svg { width: 12px; height: 12px; }
+  .tabbtn { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 4px; font-size: 14px; color: var(--muted-fg); background: none; border: 0; cursor: default; text-align: left; }
+  .tabbtn[aria-current="page"] { background: var(--secondary); color: var(--fg); }
+  .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .pane > header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid var(--border); }
+  .pane > header h3 { margin: 0; font-size: 14px; font-weight: 500; color: hsl(0 0% 98% / .9); }
+  .xbtn { background: none; border: 0; color: hsl(0 0% 60% / .8); padding: 4px; display: inline-grid; place-items: center; cursor: pointer; }
+  .xbtn svg { width: 16px; height: 16px; }
+  .body { padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 22px; }
+  .sect { font-family: var(--mono); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: hsl(0 0% 60% / .6); margin: 0 0 10px; }
+
+  /* Existing streaming account (condensed AccountTab) */
+  .acct { display: flex; align-items: center; gap: 14px; }
+  .acct .pic { width: 48px; height: 48px; border-radius: 50%; background: linear-gradient(135deg, hsl(200 45% 52%), hsl(250 40% 26%)); box-shadow: 0 8px 20px rgba(0,0,0,.4); flex: none; }
+  .acct .nm { font-size: 16px; }
+  .acct .em { font-size: 12px; color: hsl(0 0% 60% / .8); }
+  dl.kv { margin: 10px 0 12px; font-size: 13px; }
+  dl.kv div { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--border); }
+  dl.kv dt { color: hsl(0 0% 60% / .8); }
+  dl.kv dd { margin: 0; color: hsl(0 0% 98% / .9); }
+  dl.kv dd.mono { font-family: var(--mono); font-size: 11.5px; }
+
+  /* U24/U27 slim outline buttons */
+  .pbtn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid hsl(0 0% 100% / .14); background: hsl(0 0% 0% / .35); color: hsl(0 0% 88%); cursor: pointer; white-space: nowrap; }
+  .pbtn:hover { border-color: hsl(0 0% 100% / .28); color: var(--fg); background: hsl(0 0% 100% / .03); }
+  .pbtn.pri { border-color: hsl(0 0% 100% / .32); color: var(--fg); }
+  .pbtn.pri:hover { border-color: hsl(0 0% 100% / .5); }
+  .pbtn svg { width: 14px; height: 14px; flex: none; }
+
+  /* Provider row */
+  .prov { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: hsl(0 0% 100% / .015); }
+  .prov .lead { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; position: relative; flex: none; }
+  .prov .lead.mark { background: var(--secondary); color: hsl(0 0% 98% / .85); }
+  .prov .lead.mark svg { width: 20px; height: 20px; }
+  .prov .lead.av { color: #fff; font-size: 15px; font-weight: 600; background: hsl(330 50% 46%); }
+  .prov .lead.av.dim { opacity: .45; }
+  /* Identity mark badge on the avatar: monochrome, currentColor (U5) */
+  .prov .lead .badge { position: absolute; right: -3px; bottom: -3px; width: 18px; height: 18px; border-radius: 50%; background: var(--card); color: hsl(0 0% 98% / .85); display: grid; place-items: center; border: 1px solid var(--border); }
+  .prov .lead .badge svg { width: 11px; height: 11px; }
+  .prov .main { min-width: 0; display: grid; gap: 4px; }
+  .prov .hd { display: flex; align-items: center; gap: 7px; font-size: 13.5px; min-width: 0; }
+  .prov .hd .dc { width: 14px; height: 14px; color: hsl(0 0% 98% / .85); flex: none; }
+  .prov .hd .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prov .hd .handle { color: var(--muted-fg); font-size: 12px; white-space: nowrap; }
+  .tier { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px 1px 5px; color: var(--muted-fg); letter-spacing: .02em; white-space: nowrap; flex: none; }
+  .tier svg { width: 10px; height: 10px; }
+  .prov .purpose { font-size: 12.5px; color: hsl(0 0% 80%); line-height: 1.45; margin: 0; }
+  .prov .scopes { font-size: 11px; color: var(--muted-fg); margin: 0; line-height: 1.45; }
+  .prov .scopes code { font-size: 10.5px; }
+  .prov .warnline { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--warning); margin: 0; }
+  .prov .warnline svg { width: 14px; height: 14px; }
+  .prov .act { align-self: center; display: flex; gap: 8px; }
+  .prov .confirm { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .prov .confirm p { margin: 0 auto 0 0; font-size: 12px; color: hsl(0 0% 85%); }
+  .prov .confirm p small { display: block; color: var(--muted-fg); font-size: 11px; }
+
+  .prov .hd { flex-wrap: wrap; row-gap: 2px; }
+  .state .prov { grid-template-columns: 40px minmax(0, 1fr); }
+  .state .prov .act { grid-column: 2; align-self: start; margin-top: 8px; }
+  .states { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 18px; }
+  .state { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+
+  /* ---------- Screen 2: narrow now-playing bar (mirrors NowPlayingBar.tsx below md) ---------- */
+  .narrow-stage { display: grid; grid-template-columns: minmax(0, 642px) minmax(0, 1fr); gap: 24px; align-items: start; }
+  @media (max-width: 960px) { .narrow-stage { grid-template-columns: minmax(0, 1fr); } }
+  .frame-scroll { overflow-x: auto; border-radius: 14px; border: 1px solid var(--border); }
+  .app { position: relative; width: 640px; height: 440px; background: var(--bg); display: grid; grid-template-rows: 1fr 80px; overflow: hidden; }
+  .content { position: relative; padding: 22px 18px 0; overflow: hidden; background: radial-gradient(120% 80% at 40% 0%, hsl(350 40% 14%) 0%, hsl(350 30% 6%) 45%, var(--bg) 80%); }
+  .content .top { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .content .wm { font-size: 17px; font-weight: 300; }
+  .content .wm b { color: var(--primary); font-weight: 300; }
+  .content h4 { font-weight: 300; font-size: 30px; margin: 4px 0 2px; letter-spacing: -.02em; }
+  .content .sub { font-size: 11px; color: var(--muted-fg); margin-bottom: 14px; }
+  .tr { display: grid; grid-template-columns: 22px 1fr 40px; gap: 10px; padding: 8px 6px; font-size: 13px; border-radius: 8px; }
+  .tr .n, .tr .d { color: var(--muted-fg); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tr .d { font-family: var(--mono); text-align: right; }
+  .tr .a { display: block; color: var(--muted-fg); font-size: 11px; }
+
+  footer.np { position: relative; background: var(--card); border-top: 1px solid var(--border); display: flex; align-items: center; gap: 12px; padding: 0 12px; }
+  .seek { position: absolute; inset: 0 0 auto 0; height: 2px; background: hsl(0 0% 18%); cursor: not-allowed; }
+  .seek i { position: absolute; inset: 0 auto 0 0; width: 38%; background: var(--primary); }
+  .np .left { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
+  .np .art { width: 56px; height: 56px; border-radius: 6px; flex: none; background: linear-gradient(135deg, hsl(15 60% 55%), hsl(330 55% 22%)); }
+  .np .meta { min-width: 0; }
+  .np .t { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .via { font-size: 11px; color: var(--muted-fg); display: flex; gap: 5px; align-items: center; white-space: nowrap; overflow: hidden; min-width: 0; }
+  .via .artist { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+  .via .req { flex: 0 0 auto; display: inline-flex; gap: 5px; align-items: center; }
+  .avc { width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; font-size: 7px; font-weight: 600; color: #fff; background: hsl(265 55% 45%); flex: none; }
+  .transport { position: relative; display: flex; align-items: center; gap: 8px; flex: none; }
+  .tb { background: none; border: 0; color: var(--fg); padding: 4px; display: inline-grid; place-items: center; }
+  .tb svg { width: 18px; height: 18px; }
+  /* House PARKED: 40% opacity, not-allowed, focusable via aria-disabled */
+  .parked { opacity: .4; cursor: not-allowed; }
+  .tb.pp { width: 32px; height: 32px; border-radius: 50%; background: hsl(0 0% 22%); color: hsl(0 0% 80%); }
+  .tb.pp svg { width: 14px; height: 14px; }
+  .tb.more { color: var(--muted-fg); cursor: pointer; }
+  .tb.more[aria-expanded="true"] { color: var(--primary); }
+  .tip { position: absolute; background: hsl(0 0% 14%); color: var(--fg); font-size: 11px; padding: 5px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s, transform .12s; z-index: 70; }
+  .ptool { position: relative; display: inline-grid; }
+  .ptool .tip { left: 0; top: calc(100% + 2px); transform: translateY(-2px); }
+  .ptool:hover .tip, .ptool:focus-within .tip, .sheet.demo-tip .ptool.first .tip { opacity: 1; transform: none; }
+  .transport .ttip { right: 0; bottom: calc(100% + 18px); transform: translateY(2px); }
+  .transport .pz:hover ~ .ttip, .transport .pz:focus ~ .ttip { opacity: 1; transform: none; }
+
+  .catcher { position: absolute; inset: 0; z-index: 40; }
+  .sheet { position: absolute; right: 8px; bottom: calc(80px + 8px); z-index: 50; width: 240px; border-radius: 16px; border: 1px solid var(--border); background: var(--card); padding: 12px; box-shadow: 0 25px 50px -12px rgba(0,0,0,.8); display: grid; gap: 10px; }
+  .sheet[hidden], .catcher[hidden] { display: none; }
+  .sheet .lbl { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: hsl(0 0% 60% / .8); margin: 0 0 -4px 2px; }
+  /* Output switch, full sheet width (same segments as the wide bar) */
+  .seg { display: flex; align-items: stretch; border: 1px solid var(--border); border-radius: 999px; padding: 2px; gap: 2px; min-width: 0; background: hsl(0 0% 4%); }
+  .seg button { font-size: 11px; display: inline-flex; gap: 6px; align-items: center; border: 0; background: none; color: var(--muted-fg); padding: 5px 10px; border-radius: 999px; cursor: pointer; min-width: 0; transition: color .12s, background-color .12s; }
+  .seg button:hover { color: var(--fg); }
+  .seg button svg { width: 14px; height: 14px; flex: none; }
+  .seg button[aria-checked="true"] { background: var(--accent); color: var(--fg); cursor: default; }
+  .seg .vcopt { flex: 1; }
+  .seg .vcopt[aria-checked="true"] svg { color: var(--primary); }
+  .seg .chname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sheet hr { border: 0; border-top: 1px solid hsl(0 0% 14% / .7); margin: 0 -12px; }
+  .icons { display: flex; align-items: center; justify-content: space-around; }
+  .ib { background: none; border: 0; padding: 8px; color: var(--muted-fg); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+  .ib:hover { color: var(--fg); }
+  .ib svg { width: 16px; height: 16px; }
+  .ib.parked:hover { color: var(--muted-fg); }
+  .qbadge { border-radius: 999px; background: var(--secondary); padding: 1px 6px; font-size: 10px; line-height: 16px; color: hsl(0 0% 98% / .8); font-variant-numeric: tabular-nums; }
+  .vol { display: flex; align-items: center; gap: 8px; padding: 0 4px; color: var(--muted-fg); }
+  .vol svg { width: 14px; height: 14px; flex: none; }
+  .vol .vt { flex: 1; height: 4px; border-radius: 2px; background: linear-gradient(90deg, hsl(0 0% 75%) 70%, hsl(0 0% 18%) 70%); }
+
+  .anno { display: grid; gap: 12px; }
+  .anno .c { background: var(--note); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+  .anno h5 { margin: 0 0 4px; font-size: 13px; font-weight: 500; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .anno p { margin: 0; font-size: 12px; color: hsl(0 0% 74%); line-height: 1.5; }
+
+  /* Notes footer */
+  .notes { border-top: 1px solid var(--border); padding-top: 18px; display: grid; gap: 10px; }
+  .notes h3 { margin: 0; font-weight: 300; font-size: 18px; }
+  .notes ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 8px 22px; }
+  .notes li { font-size: 12px; color: hsl(0 0% 74%); line-height: 1.5; padding: 8px 0; border-bottom: 1px solid hsl(0 0% 14% / .6); }
+  .notes li code { color: var(--fg); margin-right: 6px; }
+  .notes .flag { color: var(--warning); }
+  .live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* U46 plugin card (Preferences → Plugins) */
+  .plugin { border: 1px solid var(--border); border-radius: 12px; background: hsl(0 0% 100% / .015); padding: 16px 16px 12px; display: grid; gap: 10px; }
+  .pl-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .pl-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+  .wmk { font-family: "Fraunces", Georgia, "Times New Roman", serif; font-weight: 600; letter-spacing: -0.025em; font-size: 20px; line-height: 1; white-space: nowrap; }
+  .wmk .e { color: hsl(335 82% 65%); } .wmk .m { color: var(--fg); }
+  .pl-kind { font-size: 13px; color: var(--muted-fg); white-space: nowrap; }
+  .pl-desc { margin: 0; font-size: 12.5px; line-height: 1.5; color: hsl(0 0% 80%); max-width: 56ch; }
+  .pl-acct { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: hsl(0 0% 100% / .025); border: 1px solid hsl(0 0% 100% / .05); }
+  .pl-av { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; position: relative; color: #fff; font-size: 13px; font-weight: 600; background: hsl(330 50% 46%); }
+  .pl-av.mark { background: var(--secondary); color: hsl(0 0% 98% / .85); }
+  .pl-av.mark svg { width: 16px; height: 16px; }
+  .pl-av .badge { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; border-radius: 50%; background: var(--card); color: hsl(0 0% 98% / .85); display: grid; place-items: center; border: 1px solid var(--border); }
+  .pl-av .badge svg { width: 10px; height: 10px; }
+  .pl-who { display: grid; gap: 2px; min-width: 0; }
+  .pl-who .nm { font-size: 13px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pl-who .handle { color: var(--muted-fg); font-size: 12px; }
+  .pl-who .sub { font-size: 11.5px; color: var(--muted-fg); display: flex; gap: 6px; align-items: center; }
+  .pl-who .sub.warn { color: var(--warning); }
+  .pl-who .sub svg { width: 13px; height: 13px; flex: none; }
+  .pl-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); }
+  .pl-confirm p { margin: 0 auto 0 0; font-size: 12px; color: hsl(0 0% 85%); }
+  .pl-confirm p small { display: block; color: var(--muted-fg); font-size: 11px; }
+  .pl-meta { margin: 0; font-size: 11px; color: var(--muted-fg); line-height: 1.45; }
+  .pl-meta code { font-size: 10.5px; }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="dc" viewBox="0 0 24 24"><path fill="currentColor" d="M19.6 5.2A17 17 0 0 0 15.4 4l-.5 1a15.6 15.6 0 0 0-5.8 0l-.5-1a17 17 0 0 0-4.2 1.2C1.7 9.2 1 13.1 1.3 17a17 17 0 0 0 5.2 2.6l1.1-1.7a11 11 0 0 1-1.7-.8l.4-.3a12.2 12.2 0 0 0 11.4 0l.4.3c-.5.3-1.1.6-1.7.8l1.1 1.7a17 17 0 0 0 5.2-2.6c.4-4.5-.7-8.4-3.1-11.8ZM8.7 14.6c-1 0-1.9-1-1.9-2.1s.8-2.1 1.9-2.1 1.9 1 1.9 2.1-.8 2.1-1.9 2.1Zm6.6 0c-1 0-1.9-1-1.9-2.1s.8-2.1 1.9-2.1 1.9 1 1.9 2.1-.8 2.1-1.9 2.1Z"/></symbol>
+  <symbol id="monitor" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></g></symbol>
+  <symbol id="vcspeaker" viewBox="0 0 24 24"><path fill="currentColor" d="M11.38 3.08A1 1 0 0 1 12 4v16a1 1 0 0 1-1.7.7L5.58 16H3a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1h2.58l4.72-4.7a1 1 0 0 1 1.08-.22Z"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.4 5.6a9 9 0 0 1 0 12.8"/></g></symbol>
+  <symbol id="mic" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 8-9.04 9.06a2.82 2.82 0 1 0 3.98 3.98L16 12"/><circle cx="17" cy="7" r="5"/></g></symbol>
+  <symbol id="listmusic" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15V6M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM12 12H3M16 6H3M12 18H3"/></g></symbol>
+  <symbol id="vol2" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5ZM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></g></symbol>
+  <symbol id="shuffle" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></g></symbol>
+  <symbol id="repeat" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></g></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g></symbol>
+  <symbol id="prev" viewBox="0 0 24 24"><path fill="currentColor" d="M6 5h2v14H6zM20 5v14L9 12z"/></symbol>
+  <symbol id="next" viewBox="0 0 24 24"><path fill="currentColor" d="M16 5h2v14h-2zM4 5v14l11-7z"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path fill="currentColor" d="M7 5h4v14H7zM13 5h4v14h-4z"/></symbol>
+  <symbol id="logout" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></g></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="warn" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></g></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></g></symbol>
+  <symbol id="cog" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></g></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+  <symbol id="palette" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4.5 4H16a2 2 0 0 0-1.5 3.3A1.6 1.6 0 0 1 12 22Z"/><circle cx="7.5" cy="10.5" r=".6"/><circle cx="11" cy="7" r=".6"/><circle cx="15.5" cy="8" r=".6"/></g></symbol>
+  <symbol id="music" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></g></symbol>
+  <symbol id="puzzle" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M10 3.5a2 2 0 0 1 4 0V5h3.5a1.5 1.5 0 0 1 1.5 1.5V10h-1.5a2 2 0 0 0 0 4H19v3.5a1.5 1.5 0 0 1-1.5 1.5H14v-1.5a2 2 0 0 0-4 0V19H6.5A1.5 1.5 0 0 1 5 17.5V14h1.5a2 2 0 0 0 0-4H5V6.5A1.5 1.5 0 0 1 6.5 5H10z"/></symbol>
+  <symbol id="user" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="4"/><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/></g></symbol>
+  <symbol id="drive" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z"/><path d="M6 16h.01M10 16h.01"/></g></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></g></symbol>
+</svg>
+
+<div class="wrap">
+  <header class="intro">
+    <p class="eyebrow">aria.fm · External Live Queues · key screens (U36)</p>
+    <h1>Discord in Preferences, and the <em>narrow bar</em> while mirroring</h1>
+    <p>Two screens the main mock doesn't cover. The first is the embeddable.music plugin in Preferences → Plugins, in each of its states. The second is the now-playing bar below the md breakpoint during Mirrored Playback, where the right cluster is hidden and the output switch moves into the More controls sheet. Tokens, buttons and glyphs match <code>mockups/live-queue-ux.html</code>. Everything is sample data.</p>
+  </header>
+
+  <!-- ================= Screen 1 ================= -->
+  <section aria-labelledby="s1h" style="display:grid;gap:14px">
+    <h2 class="screen" id="s1h">1 · Preferences → Plugins <small>FR-1 · ADR 0001 §12</small></h2>
+    <p class="lede">The existing streaming account stays first. Discord sits under it as a <b>provider account</b>, one row signed in and out separately (FR-1). The row always shows the provider's identity mark and its trust tier. Pick a state to see it in the dialog; the same three states are laid out side by side below.</p>
+    <div class="switch" role="group" aria-label="Discord row state">
+      <span>Discord row</span>
+      <button type="button" data-st="out" aria-pressed="false">Signed out</button>
+      <button type="button" data-st="in" aria-pressed="true">Signed in</button>
+      <button type="button" data-st="confirm" aria-pressed="false">Sign-out confirm</button>
+      <button type="button" data-st="expired" aria-pressed="false">Expired</button>
+    </div>
+
+    <div class="stage">
+      <div class="modal" role="dialog" aria-label="Preferences">
+        <nav class="rail" aria-label="Preferences sections">
+          <div class="rc"><svg aria-hidden="true"><use href="#cog"/></svg><span>preferences</span></div>
+          <button class="tabbtn" type="button" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#sliders"/></svg>General</button>
+          <button class="tabbtn" type="button" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#palette"/></svg>Appearance</button>
+          <button class="tabbtn" type="button" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#music"/></svg>Playback</button>
+          <button class="tabbtn" type="button" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#user"/></svg>Account</button>
+          <button class="tabbtn" type="button" tabindex="-1" aria-current="page"><svg class="i" aria-hidden="true"><use href="#puzzle"/></svg>Plugins</button>
+          <button class="tabbtn" type="button" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#drive"/></svg>Cache</button>
+          <button class="tabbtn" type="button" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#info"/></svg>About</button>
+        </nav>
+        <div class="pane">
+          <header><h3>Plugins</h3><button class="xbtn" type="button" aria-label="Close preferences"><svg aria-hidden="true"><use href="#x"/></svg></button></header>
+          <div class="body">
+            <section aria-labelledby="sp">
+              <p class="sect" id="sp">Installed</p>
+              <div id="liveRow"></div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="states">
+      <div class="state"><p class="cap"><b>a</b> Signed out <code>FR-1 · U14</code></p><div data-row="out"></div></div>
+      <div class="state"><p class="cap"><b>b</b> Signed in <code>FR-1 · §12</code></p><div data-row="in"></div></div>
+      <div class="state"><p class="cap"><b>c</b> Sign-in expired <code>FR-1 · U28</code></p><div data-row="expired"></div></div>
+    </div>
+  </section>
+
+  <!-- ================= Screen 2 ================= -->
+  <section aria-labelledby="s2h" style="display:grid;gap:14px">
+    <h2 class="screen" id="s2h">2 · Narrow window, Mirrored Playback <small>&lt; md · FR-13 · D18</small></h2>
+    <p class="lede">At 640 px the bar keeps its one height (80 px) and its seek line on the top edge. The right cluster is hidden, so the output switch goes into the <b>More controls</b> sheet, at the top, since it's the control that matters most while mirroring. The sheet opens above the More button, right-aligned, as <code>NowPlayingBar.tsx</code> does today.</p>
+
+    <div class="narrow-stage">
+      <div>
+        <p class="cap"><b>Sheet open</b> app frame 640 × 440 <code>U36</code></p>
+        <div class="frame-scroll">
+          <div class="app" id="app">
+            <div class="content">
+              <div class="top"><span class="wm">aria<b>.fm</b></span></div>
+              <p class="eyebrow" style="font-size:10px">Album</p>
+              <h4>Melodrama</h4>
+              <div class="sub">Lorde · 2017 · 11 songs</div>
+              <div class="tr"><span class="n">1</span><span>Green Light<span class="a">Lorde</span></span><span class="d">3:54</span></div>
+              <div class="tr"><span class="n">2</span><span>Sober<span class="a">Lorde</span></span><span class="d">3:17</span></div>
+              <div class="tr"><span class="n">3</span><span>Homemade Dynamite<span class="a">Lorde</span></span><span class="d">3:09</span></div>
+              <div class="tr"><span class="n">4</span><span>The Louvre<span class="a">Lorde</span></span><span class="d">4:31</span></div>
+            </div>
+
+            <div class="catcher" id="catcher"></div>
+            <div class="sheet demo-tip" id="sheet" role="group" aria-label="More controls">
+              <p class="lbl" id="ptlbl">Play through</p>
+              <div class="seg" role="radiogroup" aria-labelledby="ptlbl">
+                <button type="button" role="radio" id="to-local" aria-checked="false" title="This device (local playback)" aria-label="This device, local playback"><svg aria-hidden="true"><use href="#monitor"/></svg></button>
+                <button type="button" role="radio" id="to-stream" class="vcopt" aria-checked="true" title="✌️・ｖｉｂｉｎｇ (stream playback)" aria-label="✌️・ｖｉｂｉｎｇ, voice channel, stream playback"><svg aria-hidden="true"><use href="#vcspeaker"/></svg><span class="chname">✌️・ｖｉｂｉｎｇ</span></button>
+              </div>
+              <hr>
+              <div class="icons">
+                <span class="ptool first"><button type="button" class="ib parked" aria-disabled="true" aria-label="Shuffle, controlled in the voice channel"><svg aria-hidden="true"><use href="#shuffle"/></svg></button><span class="tip" role="tooltip">Voice channel playback is controlled in Discord</span></span>
+                <span class="ptool"><button type="button" class="ib parked" aria-disabled="true" aria-label="Repeat off, controlled in the voice channel"><svg aria-hidden="true"><use href="#repeat"/></svg></button><span class="tip" role="tooltip">Voice channel playback is controlled in Discord</span></span>
+                <button type="button" class="ib" aria-label="Toggle lyrics" aria-pressed="false"><svg aria-hidden="true"><use href="#mic"/></svg></button>
+                <button type="button" class="ib" aria-label="Toggle queue, 4 waiting"><svg aria-hidden="true"><use href="#listmusic"/></svg><span class="qbadge">4</span></button>
+              </div>
+              <div class="vol"><svg aria-hidden="true"><use href="#vol2"/></svg><span class="vt" role="slider" aria-label="Volume" aria-valuenow="70" aria-valuemin="0" aria-valuemax="100" tabindex="0"></span></div>
+            </div>
+
+            <footer class="np">
+              <span class="seek" aria-disabled="true" title="Voice channel playback is controlled in Discord"><i></i></span>
+              <div class="left">
+                <span class="art" aria-hidden="true"></span>
+                <div class="meta">
+                  <div class="t">Ribs</div>
+                  <div class="via"><span class="artist">Lorde</span><span aria-hidden="true">·</span><span class="req"><span class="avc" aria-hidden="true">D</span>Dee 🌙</span></div>
+                </div>
+              </div>
+              <div class="transport">
+                <button type="button" class="tb parked pz" aria-disabled="true" aria-label="Previous"><svg aria-hidden="true"><use href="#prev"/></svg></button>
+                <button type="button" class="tb pp parked pz" aria-disabled="true" aria-label="Pause"><svg aria-hidden="true"><use href="#pause"/></svg></button>
+                <button type="button" class="tb parked pz" aria-disabled="true" aria-label="Next"><svg aria-hidden="true"><use href="#next"/></svg></button>
+                <span class="tip ttip" role="tooltip">Voice channel playback is controlled in Discord</span>
+                <button type="button" class="tb more" id="moreBtn" aria-label="More controls" aria-expanded="true" aria-controls="sheet"><svg aria-hidden="true"><use href="#more"/></svg></button>
+              </div>
+            </footer>
+            <span class="live" id="live" aria-live="polite"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="anno">
+        <div class="c"><h5>Output switch first <code>D18 · FR-13</code></h5><p>The same two segments as the wide bar: the monitor alone for This device, and the speaker plus the channel name for the voice channel. Here it spans the sheet, so the name gets the full 240 px less padding before it truncates. While mirroring the channel segment is checked and its speaker is rose. Choosing This device resumes local playback and closes nothing; the sheet stays open so you can see the change.</p></div>
+        <div class="c"><h5>Shuffle and repeat parked, not hidden <code>DESIGN Do's · FR-21</code></h5><p>They keep their slots in the house PARKED look (40%, not-allowed) and stay focusable with <code>aria-disabled</code>. Hover or focus shows the reason. The tooltip on shuffle is pinned open in this render so it's visible at rest; it lets go when you point at the sheet.</p></div>
+        <div class="c"><h5>Lyrics, queue, volume live <code>NowPlayingBar · aria.fm-b0a4</code></h5><p>These don't act on the channel, so they work normally. Queue keeps its badge. Volume stays a slider. Lyrics and Queue close the sheet as they do now.</p></div>
+        <div class="c"><h5>Bar footprint unchanged <code>DESIGN Do's</code></h5><p>Art, "Ribs", and "Lorde · Dee 🌙" with the 14 px requester avatar, which truncates last. Previous, pause and next are parked in place with the <code>control.external</code> reason. The More button turns rose while open, the house <code>accent(moreOpen)</code>. Escape or a click outside closes the sheet.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= Notes ================= -->
+  <section class="notes" aria-labelledby="nh">
+    <h3 id="nh">What each choice traces to</h3>
+    <ul>
+      <li><code>FR-1</code>Sign in and out of Discord from Preferences, separate from the streaming account. The row says tokens are held in the system keyring. An expired grant shows a reason and a fix, never an empty row.</li>
+      <li><code>ADR 0001 §12</code>Provider rows carry the trust tier ("Official", from the PRD's §6.3 statement for the Discord provider) and the identity mark. The tier chip shows in every state, signed out included.</li>
+      <li><code>U5</code>The Discord mark is a monochrome glyph in currentColor in the row header, the avatar badge and the Sign in buttons. No brand color.</li>
+      <li><code>U24 · U27</code>Every button is a 28 px slim outline pill with no white fill. Sign in is the brighter primary outline. The existing streaming Sign out is shown in the same style. <span class="flag">[ASSUMPTION]</span> Today it is a square-cornered bordered button, so this extends U27 to it.</li>
+      <li><code>U14</code>Each text button has a leading icon: the Discord mark for Sign in with Discord and Sign in again, log-out for Sign out, × for Cancel.</li>
+      <li><code>U28 · FR-1</code>The expired line uses the warning triangle and warning color. The avatar dims instead of disappearing, so you can tell which account expired.</li>
+      <li><code>PreferencesModal</code>Sign-out confirm reuses the inline confirm pattern of Clear cache (confirm and cancel in place, no dialog). The line says what you'll lose: the Voice channel tab (FR-1, FR-10).</li>
+      <li><code>Scopes</code>Purpose first, then the scopes in plain words with the OAuth names in mono: identity and server list (<code>identify</code>, <code>guilds</code>).</li>
+      <li><code>U36</code>Narrow bar layout follows NowPlayingBar below md: right cluster hidden, More controls sheet (rounded-lg, border, bg-card, p-3, w-60) anchored above More, right-aligned.</li>
+      <li><code>D18 · FR-13</code>The output switch is in the sheet only while a session is connected, and the channel segment is checked during Mirrored Playback.</li>
+      <li><code>Reason copy</code><span class="flag">[RECONCILE]</span> Shuffle and repeat say "Voice channel playback is controlled in Discord", as requested. The transport and seek line use the catalog's <code>control.external</code>, "Voice channel playback is controlled in Discord." One of the two strings should win.</li>
+      <li><code>Standing constraint 6</code>This is a desktop rendering of a narrow window. It is not evidence of how the sheet behaves on a phone; only real hardware settles that.</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+(() => {
+  const use = (id, cls = "") => `<svg class="${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
+  const tier = `<span class="tier" title="Trust tier: Official">${use("shield")}Official</span>`;
+  const purpose = `<p class="purpose">Play into voice channels with embeddable.music</p>`;
+  const scopes = (extra = "") => `<p class="scopes">Identity and server list (<code>identify</code>, <code>guilds</code>)${extra}</p>`;
+  const badge = `<span class="badge">${use("dc")}</span>`;
+
+  // U46: a plugin card in the modal's own language. The wordmark leads (provider asset, U8);
+  // "bot for Discord" follows on the same baseline; the Discord account is a sub-row.
+  const WMK = `<span class="wmk" role="img" aria-label="embeddable.music"><span class="e">embeddable</span><span class="m">.music</span></span>`;
+  function row(st) {
+    const head = `<div class="pl-head">
+        <div class="pl-title">${WMK}<span class="pl-kind">bot for Discord</span></div>${tier}
+      </div>
+      <p class="pl-desc">Play songs from aria.fm into your Discord voice channels, and see who queued what.</p>`;
+    const meta = (extra = "") => `<p class="pl-meta">Uses your Discord identity and server list (<code>identify</code>, <code>guilds</code>)${extra}</p>`;
+    let acct;
+    if (st === "out") {
+      acct = `<div class="pl-acct">
+          <span class="pl-av mark" aria-hidden="true">${use("dc")}</span>
+          <div class="pl-who"><span class="nm">Not signed in</span><span class="sub">Sign in with Discord to use the bot from aria.fm.</span></div>
+          <button class="pbtn pri" type="button" data-go="in">${use("dc")}Sign in with Discord</button>
+        </div>`;
+    } else if (st === "expired") {
+      acct = `<div class="pl-acct">
+          <span class="pl-av" aria-hidden="true">K${badge}</span>
+          <div class="pl-who"><span class="nm">kaylin 🌸 <span class="handle">@kaylin.fm</span></span><span class="sub warn">${use("warn")}Your Discord sign-in has expired.</span></div>
+          <button class="pbtn pri" type="button" data-go="in">${use("dc")}Sign in again</button>
+        </div>`;
+    } else {
+      const confirming = st === "confirm";
+      acct = `<div class="pl-acct">
+          <span class="pl-av" aria-hidden="true">K${badge}</span>
+          <div class="pl-who"><span class="nm">kaylin 🌸 <span class="handle">@kaylin.fm</span></span><span class="sub">Signed in with Discord</span></div>
+          ${confirming ? "" : `<button class="pbtn" type="button" data-go="confirm">${use("logout")}Sign out</button>`}
+        </div>
+        ${confirming ? `<div class="pl-confirm" role="group" aria-label="Confirm sign out of Discord">
+          <p>Sign out of Discord?<small>The Voice channel tab will ask you to sign in again.</small></p>
+          <button class="pbtn" type="button" data-go="in">${use("x")}Cancel</button>
+          <button class="pbtn pri" type="button" data-go="out">${use("logout")}Sign out</button>
+        </div>` : ""}`;
+    }
+    return `<article class="plugin">${head}${acct}${meta(st === "in" || st === "confirm" ? " · kept in your system keyring" : "")}</article>`;
+  }
+
+  const live = document.getElementById("liveRow");
+  const sw = document.querySelectorAll(".switch [data-st]");
+  function setState(st) {
+    live.innerHTML = row(st);
+    sw.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.st === st)));
+  }
+  sw.forEach((b) => b.addEventListener("click", () => setState(b.dataset.st)));
+  live.addEventListener("click", (e) => {
+    const go = e.target.closest("[data-go]");
+    if (!go) return;
+    setState(go.dataset.go);
+    const next = live.querySelector("[data-go]");
+    if (next) next.focus();
+  });
+  document.querySelectorAll("[data-row]").forEach((el) => { el.innerHTML = row(el.dataset.row); });
+  // Static comparison rows are illustrative only.
+  document.querySelectorAll("[data-row] button").forEach((b) => { b.tabIndex = -1; });
+  setState("in");
+
+  // ---- Screen 2: More controls sheet ----
+  const sheet = document.getElementById("sheet");
+  const catcher = document.getElementById("catcher");
+  const more = document.getElementById("moreBtn");
+  const announce = document.getElementById("live");
+  function setOpen(open) {
+    sheet.hidden = !open;
+    catcher.hidden = !open;
+    more.setAttribute("aria-expanded", String(open));
+  }
+  more.addEventListener("click", () => setOpen(sheet.hidden));
+  catcher.addEventListener("click", () => setOpen(false));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !sheet.hidden) { setOpen(false); more.focus(); }
+  });
+  sheet.addEventListener("pointerenter", () => sheet.classList.remove("demo-tip"), { once: true });
+  sheet.addEventListener("focusin", () => sheet.classList.remove("demo-tip"), { once: true });
+
+  // Output switch: radiogroup with arrow keys; focus moves to the other segment after switching.
+  const radios = [document.getElementById("to-local"), document.getElementById("to-stream")];
+  function pick(i) {
+    radios.forEach((r, n) => { r.setAttribute("aria-checked", String(n === i)); r.tabIndex = n === i ? 0 : -1; });
+    announce.textContent = i === 0 ? "Playing on this device" : "Playing in ✌️・ｖｉｂｉｎｇ";
+  }
+  radios.forEach((r, i) => {
+    r.addEventListener("click", () => { pick(i); radios[1 - i].focus(); });
+    r.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); const j = 1 - i; pick(j); radios[j].focus(); }
+    });
+  });
+  pick(1);
+})();
+</script>
