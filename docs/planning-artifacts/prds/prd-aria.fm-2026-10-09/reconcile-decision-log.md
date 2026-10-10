@@ -1,0 +1,79 @@
+# Reconciliation: decision log D1–D32 against prd.md and addendum.md
+
+Reviewed 2026-10-09. Sources: `.decision-log.md`, `prd.md`, `addendum.md`. Line numbers refer to `prd.md` unless marked `A` (addendum).
+
+Status key: **PRD** = captured correctly in the PRD · **ADD** = captured in the addendum · **SET ASIDE** = superseded, process-only or UX-level, with the reason given · **PARTIAL** = captured, but stale or conflicting text remains (see the fix numbers) · **MISSING** · **CONTRADICTED**.
+
+## 1. Decision status
+
+| # | Decision (short) | Status | Where / notes |
+|---|---|---|---|
+| D1 | No user-account automation | PRD + ADD | NFR-1 (l.301); A3 |
+| D2 | Third-party bots not controllable; own bot chosen | PRD + ADD | §2.2, §5 Non-Goals (l.311); A3 |
+| D3 | Expand embeddable.bot | PRD + ADD | Glossary Session Bot (l.63), §1 (l.23); A4 |
+| D4 | Boundary rule, generic SDK role | PRD + ADD | §4.7, FR-20 (l.290); A5. FR-20's grep rule conflicts with embeddable.music copy that D30–D32 require (fix 14) |
+| D5 | Reuse YT Music matcher, exact-or-refuse | PRD + ADD | FR-7, FR-8; A1. The "pending confirmation" note was resolved by D8 |
+| D6 | Stakes: footer-note selling point, launch-lite rigor | PRD (partial) | §1 l.23, §6.1 footer assumption (l.332). "Launch-lite rigor" isn't stated anywhere, which is acceptable |
+| D7 | Working mode: hybrid | SET ASIDE | Process decision, not product content |
+| D8 | No match: candidates to the queuer, Topic + duration ranking | PRD + ADD | FR-9 (l.166); A2 |
+| D9 | Own tracks + mods; skip-others is a vote | PRD | FR-17 |
+| D10 | Pause local, mirror the VC with latency correction | PRD + ADD | FR-6, FR-13, FR-14; A5 position sync. Glossary wording is stale (fix 9) |
+| D11 | Existing embeddable infra | PRD | NFR-4 |
+| D12 | Journey intake | PRD | §1, UJ-2 |
+| D13 | Transport not-allowed (queue half superseded by D19/D27) | PARTIAL | Transport half: FR-15, Non-Goals l.312. The superseded queue half leaves stale text at l.173, l.191–192, l.328 (fixes 1–3) |
+| D14 | Attribution: avatar + display name on hover | PRD | FR-11 (l.187) |
+| D15 | Scope isolation | PRD | FR-3, UJ-3 edge case, NFR-3 |
+| D16 | "Play in voice channel" / "Play in {channel}" + Discord icon; not "Add to voice channel" | PRD | FR-4, Glossary l.73. "Add to voice channel" appears nowhere. The append assumption is now stated as fact in FR-23 (fix 11). Bot-idle labelling conflicts with the Voice Session definition (fix 8) |
+| D17 | UJ-1..3 confirmed; gaps drafted as assumptions | PRD | §2.3, §9 |
+| D18 | Explicit playback switch (replaces "Your music is paused") | PRD | FR-13 (l.234). "Your music is paused" appears nowhere. Its form was superseded by D24, but its behavior (selects tab) stands |
+| D19 | Permission-aware removal in v1 | PARTIAL | FR-12 body correct; heading, §4.4 description and §6.1 still say read-only (fixes 1–3); FR-21's "shows instead of hiding" contradicts the hide rule (fix 5) |
+| D20 | Channel name inside the button | SET ASIDE | Superseded by D21 → D22 → D23 → D24. No residue found |
+| D21 | Channel name as "Playing in …" status label beside the button | SET ASIDE | Superseded by D22. "Playing in" appears nowhere. Its principle (buttons carry the action only) survives, applied in FR-2 (l.98) |
+| D22 | NowPlayingBar idiom; no pills/prefixes; sub-line keeps artist · Requester | SET ASIDE (UX) | Toggle form superseded by D23/D24. "No pill buttons" and the sizing (p-1.5, 14 px) are UX-spec detail, absent from the PRD by design. Sub-line Requester: FR-13 l.230 |
+| D23 | One toggle = speaker + channel name; monitor dropped | SET ASIDE | Superseded by D24 (monitor restored) |
+| D24 | Two-segment toggle [monitor \| speaker + channel], radiogroup | PRD | FR-13 l.234 |
+| D25 | Output group with volume, divider, ≥40 px clear of duration | PARTIAL | Content is in FR-13 l.234, but the citation reads "(D18, D22–D24)", which omits D25 (fix 12) |
+| D26 | Tab label "Voice channel", no live dot, no channel name | PARTIAL | FR-10 l.180 correct. OQ-1 still asks about the tab title (fix 10); FR-23's "label carries a count" conflicts with "constant label" (fix 13) |
+| D27 | Drag handles, drag-to-tab, queue-row menus; reorder in v1 | PARTIAL | FR-4, FR-22, FR-23, Non-Goals, §6.2 updated. §6.1 not updated (fix 3); FR-20 contract lacks remove/reorder (fix 6); FR-16 has no Discord reorder command although FR-11 and FR-22 assume one (fix 4) |
+| D28 | Adding never switches tabs; no hover-open; multi-select a non-goal | PRD | FR-5 l.129, FR-23 l.215–220, Non-Goals l.318. UJ-1 climax implies the tab is in view (fix 15, minor) |
+| D29 | Member reorder slot-preserving; resolves OQ-8 | PRD | FR-22 l.207–208. OQ-8 was removed with no "resolved" note, leaving a numbering gap (fix 7) |
+| D30 | Three bot-absent states; invite link; no `/play` suggestion; OQ-9 | PARTIAL | FR-2 l.98–101, FR-10 l.179, FR-16 l.259, OQ-9. NFR-2's failure list is stale (fix 16); Glossary Voice Session vs. bot-idle (fix 8); A5 lookup and scope don't support it (fixes 17, 18) |
+| D31 | Copy invite link always offered; Add is primary for admins | PRD (minor gap) | FR-2 l.98 gives both buttons but not the primary/secondary order (fix 19) |
+| D32 | Admin scope in helper text, not the button | PRD (minor gap) | FR-2 l.98 paraphrases; the exact helper string isn't quoted (fix 19) |
+
+**Counts:** PRD/ADD captured 20 (D1–D5, D8–D12, D14–D18, D24, D28, D29, D31, D32; D6 partial-but-acceptable is counted here too) · PARTIAL (stale or conflicting residue) 6 (D13, D19, D25, D26, D27, D30) · SET ASIDE 5 (D7, D20, D21, D22, D23) · MISSING 0 as whole decisions (missing sub-parts are listed in fixes 4, 6, 18) · CONTRADICTED 0 as whole decisions (contradicting stale text is listed in fixes 1–3, 5, 20).
+
+## 2. Structural checks
+
+- **Assumptions Index vs inline tags:** 16 inline `[ASSUMPTION]` tags (l.96, 125, 130, 138, 140, 158, 169, 187, 199, 241, 249, 268, 279, 297, 303, 332) and 16 index entries (l.374–389). They pair one-to-one with **no mismatch in either direction**. Two entries are stale in content, though: FR-5 "appends" is now asserted as fact by FR-23 l.221 (fix 11), and FR-21's tag text cites FR-12 controls that no longer exist in a disabled state (fix 5).
+- **OQ numbering:** the list runs OQ-1..OQ-6, **OQ-9**, OQ-7 (l.363–370). OQ-8 is absent (resolved by D29) with no tombstone. As a Markdown ordered list the rendered numerals become 1–8, so "7." renders beside OQ-9 and "8." beside OQ-7 (fix 7).
+- **FR numbering:** FR-1..FR-23 are unique and all exist. They aren't sequential in document order: FR-22 and FR-23 sit between FR-12 and FR-13 (l.201, l.211). This is acceptable for stable IDs, but should be noted (fix 21).
+- **References:** every FR-n and NFR-n referenced (FR-1..FR-23, NFR-1..NFR-7) resolves to a defined item. No dangling references were found.
+- **FR-21 capability list vs FR-12/FR-22:** remove and reorder are declared per item (consistent), but FR-21's headline rule ("shows instead of hiding the control") contradicts FR-12 l.195 ("never shown and then refused") and FR-22 l.207 ("a handle appears only on entries the user may move"). Skip/seek/pause reason text differs from FR-15 (fix 5).
+
+## 3. Fixes (numbered, concrete)
+
+1. **§4.4 description, l.173.** It says: "In v1 it can't be edited." This contradicts D19/D27. It should say: "In v1 the user can remove and reorder entries where the control policy allows it (FR-12, FR-22); playback itself can't be controlled from aria.fm (FR-15)."
+2. **FR-12 heading and lead, l.191–192.** They say: "Permission-aware removal; otherwise read-only in v1" and "The tab has no other edit controls in v1." Both contradict FR-22 reorder. Heading: "FR-12: Permission-aware removal". Lead: "…any entry as mod/admin. Reorder is FR-22; there is no skip or transport control in the tab. (D19)"
+3. **§6.1 In Scope, l.328.** It says: "Voice channel tab, read-only." Replace it with "Voice channel tab with permission-aware remove (FR-12) and slot-preserving reorder (FR-22)", and add the missing D27 bullets: "Drag handles and reorder in both queue tabs (FR-22)", "Drag a track onto the Voice channel tab (FR-23)", "Play in voice channel on Queue panel rows (FR-4)". D27 claims MVP scope was updated, but only §6.2 was.
+4. **FR-16 commands, l.256 (MISSING).** FR-11 l.186 ("…skips and reorders made from Discord appear within 2 s") and FR-22 l.209 ("a reorder from Discord give[s] the same result") assume a Discord reorder command, but FR-16 lists only `/play`, `/queue`, `/skip`, `/remove`, `/leave`. Add `/move <from> <to>` (subject to FR-22's slot rule), or delete the Discord-reorder claims in FR-11 and FR-22.
+5. **FR-21 lead and assumption, l.293, l.296–297 (CONTRADICTION).** It says: "…which aria.fm shows instead of hiding the control." and "[ASSUMPTION; FR-12/15 controls exist but are disabled]". FR-12 and FR-22 *hide* per-item controls. It should say: "Session-level capabilities that are 'no' are shown disabled with the reason (FR-15 transport). Per-item capabilities (remove, reorder) hide the control on rows where they are 'no', so nothing is shown and then refused (FR-12, FR-22)." Change the tag to "[ASSUMPTION; FR-15 transport controls exist but are disabled]" and update the matching §9 entry. Also align the reason string: FR-21 says "controlled in the voice channel", FR-15 says "Voice channel playback is controlled in Discord". Pick one.
+6. **FR-20 role contract, l.286 (MISSING).** It lists "…the add action, and Match Candidates" only. Add: remove and reorder actions; per-entry capabilities for the requesting user; the Voice Session state set from FR-2/D30 (no session, bot idle, bot not permitted, connected); and a provider-supplied invite URL. Without these, FR-12/22/2 can't be built through the role.
+7. **§8 OQ order, l.363–370.** OQ-9 sits between OQ-6 and OQ-7, and OQ-8 vanished silently. Move OQ-9 after OQ-7, and add "OQ-8 — Reorder fairness for members. *Resolved by D29 (FR-22).*". Better still, use a bulleted list so rendered numerals can't disagree with the IDs.
+8. **Glossary Voice Session (l.64) and Play in voice channel (l.73) vs the bot-idle state.** Voice Session is defined as presence "where the Session Bot is connected", yet FR-2 l.100 bot-idle shows "Play in {channel}" enabled and "Neither is shown as 'no Voice Session'". Under the glossary that's a no-Voice-Session state with the label rule l.73 ("Play in voice channel with no Voice Session") violated. Redefine it: "Voice Session — the signed-in user's presence in a voice channel of a server the Session Bot is a member of. Its bot state is connected, idle, or not permitted (FR-2)." Then check FR-13 l.234 "While the user has a Voice Session…" (the output switch should appear only when the bot is connected and playing) and FR-1/FR-10 for consistency.
+9. **Glossary Mirrored Playback, l.71.** It says: "…while local playback is paused." FR-13 says "paused or idle" and is now user-selected through the output switch. It should say: "…while the output switch is set to the voice channel and local playback is paused or idle (FR-13)."
+10. **OQ-1, l.363.** It says: "User-facing feature name (tab title "Voice channel"? marketing name?)." D26 settled the tab title. It should say: "User-facing feature/marketing name. The tab title is settled as 'Voice channel' (D26)."
+11. **FR-5 assumption, l.125, and §9 l.375.** It says: "[ASSUMPTION: appends, like `/play`; does not interrupt Now Playing]". FR-23 l.212/221 states as fact that drops play "exactly as Play in voice channel would" and are "always appended to the end". Either confirm it (remove the tag and the §9 entry, citing D27/D28) or tag FR-23 l.221 as the same assumption. Today FR-23 asserts what FR-5 calls unconfirmed.
+12. **FR-13 citation, l.234.** It says: "(D18, D22–D24)". It should say: "(D18, D22–D25)". The 40 px clearance and output-group placement come from D25.
+13. **FR-23 count vs FR-10 constant label, l.217 vs l.180.** It says: "its label carries a count of upcoming entries". D26 wants the label "constant across states", with no live indicator. It should say: "a count badge of upcoming entries sits beside the 'Voice channel' label (the label text itself is unchanged, FR-10)". Also state whether the badge persists or appears only after an add.
+14. **Boundary rule vs embeddable.music copy, FR-20 l.290 vs FR-2 l.98, FR-4 l.121.** FR-20 bans strings naming Discord or embeddable in the core/frontend. FR-2/FR-4 require copy such as "Add embeddable.music to a server" and "Join a voice channel in a server that has embeddable.music". State that these strings (and the invite URL) come from the provider manifest or reason codes, not the aria.fm frontend, and reconcile this with ADR 0001 §6 ("aria.fm owns action wording") the same way D16 did.
+15. **UJ-1 climax, l.46 (minor, D28).** It says: "The **Voice channel tab** in the Queue panel shows her track…". Under D28 adding doesn't switch tabs. It should say: "The Voice channel tab pulses and a toast confirms the add. When she opens the tab, her track is there as a Queue Entry under her avatar."
+16. **NFR-2, l.302 (stale after D30).** It says: "(signed out, no Voice Session, bot not in channel, bot offline, rate limited, no match)". "Bot not in channel" is now the *enabled* bot-idle state. It should say: "(signed out, no Voice Session including servers without embeddable.music, bot not permitted in the channel, bot offline/unreachable, rate limited, no match)".
+17. **Addendum A5 Backend, A l.43.** It says: "voice-session lookup (user id → guild/channel where the bot is)". For D30's bot-idle and not-permitted states, the lookup must return the user's channel in *any* guild the bot is a member of, plus the bot's Connect/Speak/View permission there. Update it, and cross-reference OQ-9.
+18. **Addendum A5 Identity, A l.42 (MISSING for D30/D31).** It says: "Scope `identify` suffices to know *who*". FR-2 shows "Add embeddable.music to a server" only to "Users with Manage Server in at least one server", and `identify` can't tell aria.fm that. Add the `guilds` scope (or show the Add button to everyone and let Discord's picker filter it), and say which.
+19. **FR-2 invite copy, l.98 (D31/D32 precision).** Add the hierarchy: "**Add embeddable.music to a server** (primary) and **Copy invite link** (secondary)". Quote D32's helper text exactly: "You can add it to any server where you're an owner or admin."
+20. **Non-Goal l.317 vs FR-4 l.117 / FR-23 l.223.** It says: "Mixing Live Queue entries into aria.fm's local queue." FR-4 gives Voice channel rows "Add to queue (to the local queue)", which is exactly that, and FR-23 drops onto "Up next" add to the local queue. Either narrow the non-goal ("Automatically merging the Live Queue into the local queue. Copying a single entry with Add to queue is allowed.") or drop the inverse action. The inverse action has no source decision in the log, so confirm it with Kaylin.
+21. **FR order (minor).** FR-22 and FR-23 sit between FR-12 and FR-13. Keep the IDs stable, but add a line in §0: "FR IDs are stable, not sequential: FR-22/23 were added in §4.4 (D27)."
+22. **NFR-7, l.307 (D30 copy rule).** It says: "…never bare 'aria'." Add: "…and never 'the embeddable bot' or 'embeddable.bot' (the internal codename, Glossary Session Bot)". D30 requires "embeddable.music" in full.
+23. **FR-18 state, l.275 (MISSING for D19/D29).** FR-12 relies on "entries the Session Bot reports the user may remove" and FR-22 on the bot enforcing the slot rule, but FR-18's state list has no per-viewer permissions. Add "per-entry may-remove / may-move flags for the receiving user".
+24. **FR-1 vs FR-10 (minor), l.89 vs l.179.** FR-1 says signing out "removes the Voice channel tab's contents" and FR-10 says "signed out (tab hidden)". Pick one; the D26 constant-label model suggests hiding the tab.

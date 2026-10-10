@@ -38,6 +38,7 @@ rewritten, and `performance-analysis.md` is kept as a dated snapshot.
 - [Performance research 2026-07-13](./perf-research-2026-07-13.md) — home-page and artist-page latency plan
 - `research/` — the WebKitGTK measurement and the Wails → Iris + Electron migration scope that led to 0.3.0
 - `planning-artifacts/` — macOS support plan, UX designs
+- [External Live Queues PRD](./planning-artifacts/prds/prd-aria.fm-2026-10-09/prd.md) — play into a Discord voice channel via the embeddable.music bot; addendum, decision log, reviews and interactive mock alongside
 
 ## Elsewhere in the repo
 
