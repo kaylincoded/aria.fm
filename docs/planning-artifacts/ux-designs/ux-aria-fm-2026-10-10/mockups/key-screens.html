@@ -418,14 +418,14 @@
     } else if (st === "expired") {
       acct = `<div class="pl-acct">
           <span class="pl-av" aria-hidden="true">K${badge}</span>
-          <div class="pl-who"><span class="nm">kaylin 🌸 <span class="handle">@kaylin.fm</span></span><span class="sub warn">${use("warn")}Your Discord sign-in has expired.</span></div>
+          <div class="pl-who"><span class="nm">kaylin aurora 🌸 <span class="handle">@dva_la_vida_loca</span></span><span class="sub warn">${use("warn")}Your Discord sign-in has expired.</span></div>
           <button class="pbtn pri" type="button" data-go="in">${use("dc")}Sign in again</button>
         </div>`;
     } else {
       const confirming = st === "confirm";
       acct = `<div class="pl-acct">
           <span class="pl-av" aria-hidden="true">K${badge}</span>
-          <div class="pl-who"><span class="nm">kaylin 🌸 <span class="handle">@kaylin.fm</span></span><span class="sub">Signed in with Discord</span></div>
+          <div class="pl-who"><span class="nm">kaylin aurora 🌸 <span class="handle">@dva_la_vida_loca</span></span><span class="sub">Signed in with Discord</span></div>
           ${confirming ? "" : `<button class="pbtn" type="button" data-go="confirm">${use("logout")}Sign out</button>`}
         </div>
         ${confirming ? `<div class="pl-confirm" role="group" aria-label="Confirm sign out of Discord">
