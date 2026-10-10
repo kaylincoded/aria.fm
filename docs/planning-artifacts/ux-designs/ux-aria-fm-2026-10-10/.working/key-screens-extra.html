@@ -210,6 +210,9 @@
   .pl-av { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; position: relative; color: #fff; font-size: 13px; font-weight: 600; background: hsl(330 50% 46%); }
   .pl-av.mark { background: var(--secondary); color: hsl(0 0% 98% / .85); }
   .pl-av.mark svg { width: 16px; height: 16px; }
+  /* U49: signed out = neutral user glyph in a subtle outlined circle (the Discord mark already sits on the button) */
+  .pl-av.anon { background: transparent; border: 1px solid hsl(0 0% 100% / .16); color: var(--muted-fg); }
+  .pl-av.anon svg { width: 16px; height: 16px; }
   .pl-av .badge { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; border-radius: 50%; background: var(--card); color: hsl(0 0% 98% / .85); display: grid; place-items: center; border: 1px solid var(--border); }
   .pl-av .badge svg { width: 10px; height: 10px; }
   .pl-who { display: grid; gap: 2px; min-width: 0; }
@@ -411,7 +414,7 @@
     let acct;
     if (st === "out") {
       acct = `<div class="pl-acct">
-          <span class="pl-av mark" aria-hidden="true">${use("dc")}</span>
+          <span class="pl-av anon" aria-hidden="true">${use("user")}</span>
           <div class="pl-who"><span class="nm">Not signed in</span><span class="sub">Sign in with Discord to use the bot from aria.fm.</span></div>
           <button class="pbtn pri" type="button" data-go="in">${use("dc")}Sign in with Discord</button>
         </div>`;

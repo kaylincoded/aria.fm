@@ -380,7 +380,7 @@ House `Toast` (`bg-card`, `{rounded.md}`, `{typography.toast}`):
 User-facing, this feature is a **plugin**, not a provider (U47). Preferences gets a **Plugins** tab in the rail (puzzle icon) after Account, and the streaming account stays under Account. Each installed plugin is one card in the modal's own language: a `{colors.border}` hairline, 12 px radius, faint fill and 16 px padding.
 - **Title row.** The provider **wordmark** leads (≈20 px, the provider's SVG asset), followed on the same baseline by its kind in muted 13 px text: "bot for Discord". The trust-tier chip (Official) sits on the right.
 - **Description.** One line in 12.5 px muted foreground.
-- **Account sub-row.** A tinted inset row with a 32 px Discord avatar (or the mark when signed out) wearing the monochrome identity-mark badge, then name + handle + a status line. The slim outline action sits on the right: **Sign in with Discord**, **Sign out** (with an inline confirm), or **Sign in again**. In the expired state the status line is in `{colors.warning}` with a triangle.
+- **Account sub-row.** A tinted inset row with a 32 px Discord avatar (signed out: a muted user glyph in a subtle 1 px outlined circle, U49) wearing the monochrome identity-mark badge, then name + handle + a status line. The slim outline action sits on the right: **Sign in with Discord**, **Sign out** (with an inline confirm), or **Sign in again**. In the expired state the status line is in `{colors.warning}` with a triangle.
 - **Meta.** One 11 px muted line naming the scopes, plus "kept in your system keyring" when signed in.
 
 ## Do's and Don'ts
