@@ -16,7 +16,7 @@ This PRD defines a feature spanning **aria.fm** (desktop music client) and **emb
 
 **Copy convention.** Quoted copy is shown *rendered*. Any word naming the provider platform, its bot or its places (Discord, embeddable.music, a channel name, "server") is provider data interpolated into an aria.fm-owned template (FR-20, FR-21). aria.fm's code never contains those words.
 
-Builds on `docs/adr/0001-providers-sdk.md`, which this feature needs amended (§6.3, A6), and the UX baseline in `docs/planning-artifacts/ux-designs/ux-aria-fm-2026-07-07/`. Agreed UX: `mockups/voice-channel-mockups.html` (v19).
+Builds on `docs/adr/0001-providers-sdk.md`, which this feature needs amended (§6.3, A6), and the UX baseline in `docs/planning-artifacts/ux-designs/ux-aria-fm-2026-07-07/`. Agreed UX: `mockups/voice-channel-mockups.html` (v19), now superseded by the feature's UX spec, `docs/planning-artifacts/ux-designs/ux-aria-fm-2026-10-10/` (`DESIGN.md`, `EXPERIENCE.md`). **From D53 on, `EXPERIENCE.md` Voice and Tone is the source of truth for rendered copy**; A7 keeps the reason codes and points there, and on any conflict the UX spec wins.
 
 ## 1. Vision
 
@@ -81,7 +81,7 @@ The bot is embeddable.music's, expanded to play audio, so each product becomes a
 - **Topic upload** — a YouTube upload from an auto-generated `"<Artist> - Topic"` channel: the album audio, not a video. Labelled "Album audio" in user-facing copy.
 - **Mirrored Playback** — aria.fm's now-playing bar and progress slider showing the Live Queue's Now Playing entry and its position, while the output switch is set to the voice channel and local playback is paused or idle (FR-13).
 - **Output switch** — the now-playing bar's two-segment control, **this device** | **{channel name}**, that chooses between local playback and Mirrored Playback (FR-13). A UI term only; it is not an Output in ADR 0001 §8's sense.
-- **"Up next" tab** — the existing local queue, shown as the first tab of aria.fm's Queue panel.
+- **Your queue tab** — the existing local queue, shown as the first tab of aria.fm's Queue panel. Both tabs divide into the sections "Now playing" and "Up next" (D51).
 - **Voice channel tab** — the new tab at the top of aria.fm's Queue panel that shows the Live Queue for the current Voice Session.
 - **Play in voice channel** — the aria.fm track action that adds a track to the Live Queue. Its label is "Play in voice channel" with no Voice Session, and "Play in {channel name}" with one.
 - **Live Queue role** — a new, provider-neutral role in the Providers SDK that exposes Voice Sessions, Live Queues and the Play in voice channel action.
@@ -101,8 +101,8 @@ The user signs in and out of Discord from Preferences, as a provider account, in
 **Consequences (testable):**
 - Sign-in uses the system browser and needs no secret shipped in the aria.fm binary.
 - The core's secret store (OS keyring) holds the tokens; the Discord provider never touches the keyring (ADR 0001 §9).
-- Signing out hides the Voice channel tab and reverts the action label to "Play in voice channel" within 2 s.
-- An expired or revoked grant shows a re-sign-in prompt with a reason, never a silently empty tab.
+- Signing out turns the Voice channel tab to its signed-out card (**Sign in with Discord**, D46) and reverts the action label to "Play in voice channel" within 2 s.
+- An expired or revoked grant shows a re-sign-in prompt with a reason in the tab's card, never a silently empty tab. It raises no toast; the card is the one surface (UX U29).
 
 #### FR-2: Detect the Voice Session
 aria.fm reflects the user's current Voice Session: server, voice channel and sub-state (§3).
@@ -110,7 +110,7 @@ aria.fm reflects the user's current Voice Session: server, voice channel and sub
 **Consequences (testable):**
 - Joining a voice channel in a server with the Session Bot shows the Voice Session in aria.fm within 3 s. [ASSUMPTION: 3 s target]
 - Leaving or moving channels updates aria.fm within 3 s, and the previous channel's Live Queue disappears. A sub-state change (for example the bot leaving, or becoming busy elsewhere) also shows within 3 s.
-- Voice presence comes from the Session Bot (A5), so "no Voice Session" also covers "in a server without embeddable.music". That state says so, shows the signed-in Discord avatar and name (so a user on the wrong account can tell), and offers the bot's invite link (D30–D32, A7.3). Users the provider reports as able to install it (Discord: Manage Server in at least one server) get **Add embeddable.music to a server** (primary, opens Discord's add-app screen) and **Copy invite link**, with the owner/admin scope in helper text, not the button label. Everyone else gets **Copy invite link**. It never suggests `/play`, which doesn't exist in a server without the bot. The install URL and may-install flag are provider data (FR-20).
+- Voice presence comes from the Session Bot (A5), so "no Voice Session" also covers "in a server without embeddable.music". When any of the user's servers have the Session Bot, that state names them ("IN {n} OF YOUR SERVERS"), listing each server's icon and name, and the disabled Play in reason names them too ("Join a voice channel in {A} or {B}."). This needs the `guilds` scope, intersected server-side with the bot's servers (D48). The state shows a small account line, "Signed in as {avatar} {display name}" with a **Switch account** text button, so a user on the wrong account can tell and fix it. It offers the bot's invite link (A7.3): every user gets **Add embeddable.music to a server** (primary, opens Discord's add-app screen) and **Copy invite link**, with the owner/admin scope in the helper text, not the button label. aria.fm doesn't gate them on a detected role, because any user may administer some server. Both sit behind a single **Add bot to server** button (**Add to another server** when shared servers are listed) and appear, with the divider and helper, only once the user opts in (D47, UX U16/U17). Rendered copy: `EXPERIENCE.md` (D53). It never suggests `/play`, which doesn't exist in a server without the bot. The install URL is provider data (FR-20).
 - In a server with the Session Bot, each other sub-state has its own copy and reason code (FR-10, FR-21); none is shown as "no Voice Session":
   - **Idle:** Play in voice channel is **enabled** and names the channel. Using it runs the matcher, then brings the bot in and starts the track (FR-16).
   - **Not permitted:** disabled; the reason says a server admin must allow embeddable.music to Connect and Speak there, and users who can manage the channel get the concrete fix as provider help content (FR-20). **Gated:** this consequence stays open behind a `bd gate` naming OQ-9's real-server test. If OQ-9 resolves negatively, the "no Voice Session" copy must admit the ambiguity ("…or embeddable.music can't see this channel").
@@ -132,13 +132,13 @@ aria.fm shows only the Live Queue of the voice channel the user is in. Realizes 
 **Description:** Every track action surface offers **Play in voice channel**, which appends the track to the Live Queue with the user as Requester. Realizes UJ-1, UJ-2.
 
 #### FR-4: Action placement and label
-Play in voice channel appears on every single-track action surface (library, search, album, artist, playlist, "Up next" rows and their right-click menu, the now-playing bar) with the Discord provider's identity mark (§6.3). Live Queue entries don't offer it. (D27)
+Play in voice channel appears on every single-track action surface (library, search, album, artist, playlist, Your queue rows and their right-click menu, the now-playing bar) with the Discord provider's identity mark (§6.3). Live Queue entries don't offer it. (D27)
 
 **Consequences (testable):**
 - Each surface's menu has exactly the items and order in A8.1. On Voice channel rows, Add to queue, Save to Liked Songs and Go to album follow FR-26; Remove from {channel} follows FR-12.
 - With a Voice Session in ✌️・ｖｉｂｉｎｇ, the label reads exactly "Play in ✌️・ｖｉｂｉｎｇ" in every sub-state. It renders the name's Unicode (emoji, full-width characters) correctly and truncates with an ellipsis, never wrapping, per A8.2's rendering rules.
 - With no Voice Session, the label reads "Play in voice channel", the action is disabled, and the reason ("Join a voice channel in a server that has embeddable.music.") shows inline beneath it. Other sub-states follow FR-2. The action is never hidden (AGENTS standing constraint 5; ADR 0001 §5).
-- The action is enabled only in the connected and idle sub-states.
+- The action is enabled only in the connected and idle sub-states. After a failed rejoin (FR-25) the Voice Session is idle and the tab shows its disconnected card; the action stays enabled and summons. Signed out, the item's behavior is OQ-7, owned by UX (`EXPERIENCE.md` proposes it enabled, starting sign-in).
 - It applies to music tracks only. On podcast episodes, audiobook chapters and local files it is disabled with the reason "Only songs can be played in a voice channel."
 - aria.fm owns the label template and the action's glyph; the identity mark and channel name are provider data (FR-20).
 
@@ -191,7 +191,7 @@ With no confirmed Song Match, the Requester chooses from ranked Match Candidates
 - The aria.fm picker shows the known duration and, per candidate, kind label, channel, duration and duration difference, with within-tolerance differences shown distinctly (A7.4). Its primary action, "Play in {channel}", queues the selection as a chosen Song Match.
 - The picker opens with the top-ranked candidate pre-selected and focus on the candidate list, not the primary button. Arrow keys change the selection; Enter confirms the highlighted candidate. (D39)
 - Cancel and Escape behave identically: nothing is added, and a toast says "Nothing was queued".
-- The picker shows the time remaining. On timeout it closes, adds nothing, and posts a notification that stays until dismissed. [ASSUMPTION: 60 s timeout]
+- The aria.fm picker has no time limit and shows no countdown: it waits until the Requester chooses, cancels, or leaves the channel (D52). The Discord-side ephemeral picker times out, adds nothing, and posts a notification that stays until dismissed. [ASSUMPTION: 60 s Discord-side timeout]
 - Pickers are serialized: a later add needing a pick waits behind the open one. A chosen track is appended when chosen, after anything added meanwhile.
 - A picker lives only as long as its Voice Session in that channel. Leaving or moving closes it with "You left {channel}; nothing was added"; it is never retargeted.
 - With zero playable candidates, nothing is added: "No playable version found for {track}". The Discord-side picker does the same.
@@ -200,16 +200,16 @@ With no confirmed Song Match, the Requester chooses from ranked Match Candidates
 
 ### 4.4 Voice channel tab
 
-**Description:** The Queue panel gains tabs: "Up next" first, then **Voice channel** whenever the user is signed in with Discord, showing Now Playing and upcoming Queue Entries with Requester avatars. Users remove and reorder where policy allows (FR-12, FR-22); playback isn't controllable from aria.fm (FR-15). Realizes UJ-1, UJ-2, UJ-3.
+**Description:** The Queue panel gains tabs: **Your queue** first, then **Voice channel** whenever the Discord provider is enabled (D46, D51), showing Now Playing and upcoming Queue Entries with Requester avatars. Users remove and reorder where policy allows (FR-12, FR-22); playback isn't controllable from aria.fm (FR-15). Realizes UJ-1, UJ-2, UJ-3.
 
 #### FR-10: Tab presence
-The Voice channel tab is visible whenever the user is signed in with Discord, with a state for each case.
+The Voice channel tab is visible whenever the Discord provider is enabled, whether or not the user is signed in, with a state for each case (D46).
 
 **Consequences (testable):**
-- Each state in A7.1 — from signed out (tab hidden) to playback source unavailable — has distinct copy and maps to exactly one reason code (FR-21). The no-Voice-Session state carries FR-2's invite block; reconnecting marks the contents stale (FR-14).
-- The tab reads "Voice channel" with the provider's identity mark in every state, with no live indicator and no channel name (the name is in the output switch, FR-13). The mark is dimmed with no Voice Session or when the bot can't play in the user's channel (not permitted, busy elsewhere, at capacity). (D26)
+- Each state in A7.1, from signed out (the promo card with **Sign in with Discord**, D46) to playback source unavailable, has distinct copy and maps to exactly one reason code (FR-21). The no-Voice-Session state carries FR-2's invite block; reconnecting marks the contents stale (FR-14).
+- The tab reads "Voice channel" with the provider's identity mark in every state, with no live indicator and no channel name (the name is in the output switch, FR-13). The mark is monochrome `currentColor` and never encodes state (UX U5). (D26)
 - While connected, a count badge of upcoming entries sits beside the unchanging label. It is hidden at 0, shows "99+" above 99, has the accessible name "{n} upcoming", and pulses once on each add (FR-23).
-- Three permission gates are independent capabilities: mod tier (FR-17 remove/move), may-install (FR-2 invite) and may-fix-channel (FR-2 fix). Holding one never implies another.
+- Two permission gates are independent capabilities: mod tier (FR-17 remove/move) and may-fix-channel (FR-2 fix); the invite actions are shown to everyone with no gate (D47). Holding one never implies another.
 
 #### FR-11: Live Queue contents
 The tab shows the Live Queue in the Session Bot's order and updates live.
@@ -227,7 +227,7 @@ The user can remove a Queue Entry where the control policy (FR-17) allows: their
 
 **Consequences (testable):**
 - A remove control (×) appears on hover and keyboard focus only on entries the Session Bot reports the user may remove. Elsewhere it is hidden, never shown and then refused.
-- Every upcoming row's right-click menu offers "Remove from {channel}". Where removal isn't allowed, the item is disabled with the reason inline: "Only the person who added it or a mod can remove it." (D37; satisfies ADR 0001 §5)
+- Every upcoming row's right-click menu offers "Remove from {channel}". Where removal isn't allowed, the item is disabled with the reason inline: "Only the person who added it, or a mod, can remove it." (D37; satisfies ADR 0001 §5)
 - Permissions come from the latest capability update (FR-18). If the Session Bot refuses a removal because a capability changed in flight, the row is restored with the reason; aria.fm never removes locally alone.
 - Removal is immediate, with no confirmation. Its toast offers **Undo** for about 5 s, which restores the entry to the slot it held. (D40)
 - The Now Playing entry has no remove control or menu item; ending it early is a skip, which stays in Discord (FR-17).
@@ -235,11 +235,11 @@ The user can remove a Queue Entry where the control policy (FR-17) allows: their
 - Clicking an entry doesn't play it locally. [ASSUMPTION]
 
 #### FR-26: Local actions on Voice channel rows
-Add to queue, Save to Liked Songs and Go to album on a Voice channel row (including Now Playing, and dragging a row onto "Up next") act on the user's own streaming provider's copy of the track, not the YouTube source. (D35)
+Add to queue, Save to Liked Songs and Go to album on a Voice channel row (including Now Playing, and dragging a row onto Your queue) act on the user's own streaming provider's copy of the track, not the YouTube source. (D35)
 
 **Consequences (testable):**
 - The entry is re-resolved to the user's active streaming provider: ISRC first, then title, primary artist and duration with FR-8's strictness.
-- With no match, the items are disabled with the reason inline: "Not found on {streaming provider}." With no streaming provider signed in, the reason says to sign in to one. A drop on "Up next" is refused with the same reason.
+- With no match, the items are disabled with the reason inline: "Not found on {streaming provider}." With no streaming provider signed in, the reason says to sign in to one. A drop on Your queue is refused with the same reason.
 - During re-resolution, the items are disabled with "Finding it on {streaming provider}…". An item is never enabled and then fails.
 - The local queue only ever receives the streaming provider's track, so it stays single-provider (ADR 0001 §8).
 
@@ -247,7 +247,7 @@ Add to queue, Save to Liked Songs and Go to album on a Voice channel row (includ
 Both queue tabs support reordering with a drag handle on each row's left edge. (D27)
 
 **Consequences (testable):**
-- The handle appears on hover and keyboard focus. From a focused handle, keyboard steps move the row, so reordering never requires a pointer (keys, boundary announcement, step batching: A8.4).
+- The handle appears on hover and keyboard focus. From a focused handle, keyboard steps move the row, so reordering never requires a pointer (keys, boundary announcement, step batching: A8.4). Row menus offer **Move up**, **Move down** and **Move to top** under the same rules, so reordering never requires dragging either (A8.1; WCAG 2.5.7).
 - A drop indicator shows exactly where the row will land before release.
 - In the Voice channel tab, handles appear only on entries the user may move, and the Session Bot enforces the rule. **Members may reorder only their own entries, and only among the positions those entries already hold.** Others' entries keep their positions, so no one moves ahead in line. Mods move any entry anywhere. (D29)
 - During a member's drag, entries they may not displace are dimmed and refuse the drop; keyboard steps jump between their own positions.
@@ -256,15 +256,16 @@ Both queue tabs support reordering with a drag handle on each row's left edge. (
 - A reorder from aria.fm and the same `/move` from Discord give every member the same result within 2 s (FR-11, FR-16).
 
 #### FR-23: Drag a track onto the Voice channel tab
-A track dropped on the Voice channel tab, from "Up next" or any track list, plays in the voice channel exactly as **Play in voice channel** would (FR-5, FR-9). (D27)
+A track dropped on the Voice channel tab, from Your queue or any track list, plays in the voice channel exactly as **Play in voice channel** would (FR-5, FR-9). (D27)
 
 **Consequences (testable):**
+- While the Queue panel is open, every track list in the app (artist Popular, album and playlist tracklists, search results, library) shows a drag handle on each row: the track number swaps to a grip on hover. When the panel is closed, handles disappear and rows are not draggable (D49).
 - During a valid drag over the tab, the tab highlights as a drop target and the cursor shows copy, not move. Hovering never opens the tab.
 - **Dropping never switches tabs**, so sequential drags need no navigation (D28). Drops and menu sends are acknowledged in place (A8.5): the tab pulses and its badge (FR-10) goes up; the source row stays put (adding is a copy) and briefly shows a "Sent to {channel}" mark; a toast names the track and channel, offering **View** only when the tab isn't showing. Adds close together collapse into one toast per channel.
 - The only interruption is the Match Candidates picker (FR-9); closing it returns the user to the tab they were on.
-- Dropped tracks are always appended; positioned insertion is reorder (FR-22), once the track is queued.
+- Dropped onto the tab, a track is appended. Dropped into the open Voice channel list, it lands where the drop indicator shows, in one motion (D50). The indicator follows FR-22's fairness rule: a member's new pick can land only beside their own picks, taking a place within their own run of slots, and anywhere else falls back to the end, so no one jumps the line. A mod can drop anywhere. The placement carries through the matcher and the Match Candidates picker. Dropping into Your queue lands anywhere.
 - The tab accepts drops only in the connected and idle sub-states; otherwise the cursor shows not-allowed. The target re-evaluates on every Voice Session change, including mid-drag. The Session Bot refuses a drop that races a change (FR-5 channel ID), with copy.
-- A track dropped on "Up next" joins the local queue; a Voice channel row dropped there follows FR-26.
+- A track dropped on Your queue joins the local queue; a Voice channel row dropped there follows FR-26.
 
 ### 4.5 Mirrored Playback
 
@@ -277,7 +278,7 @@ When the Voice Session is connected, the Live Queue is playing, the output switc
 - Voice-channel track changes reach the bar within 1 s.
 - The left sub-line reads "{artist} · {Requester avatar} {Requester display name}" (server display name, FR-11).
 - While connected, the bar shows the output switch beside volume, clear of the duration readout at every supported width, with both segments always visible and the current one filled (layout, truncation and accessible names: A8.3). It is absent in every other sub-state. (D18, D22–D25)
-- *This device* resumes local playback, exits Mirrored Playback and selects "Up next". The channel segment pauses local playback, enters Mirrored Playback and selects the Voice channel tab. Assistive tech sees a two-option radio group; after switching, focus moves to the other segment.
+- *This device* resumes local playback, exits Mirrored Playback and selects Your queue. The channel segment pauses local playback, enters Mirrored Playback and selects the Voice channel tab. Assistive tech sees a two-option radio group; after switching, focus stays on the option just chosen and the outcome is announced (UX accessibility review M1).
 - Starting local playback any other way also exits Mirrored Playback; the Voice channel tab keeps updating.
 - If the Live Queue runs out while mirroring, the channel segment stays selected and the bar reads "Nothing playing in {channel}", never falling back silently to the local track.
 - If the Voice Session ends while mirroring (the user or bot leaves, FR-19), the bar reverts to the paused local track or to empty, a toast says "Left {channel}", and the switch disappears.
@@ -375,7 +376,7 @@ The SDK defines a Live Queue role covering:
 - the Live Queue snapshot and change stream: entries with entry IDs, Requester refs, add origin, Now Playing, position timestamps, Live Queue version and heartbeat;
 - per-entry capabilities for the requesting user;
 - the actions add (carrying the channel ID), remove, move and candidate choice, with Match Candidates;
-- provider data for copy: agent name, platform name, place (channel) name and container (server) noun; the identity mark; the install URL and may-install flag; and help content for fixes the user can make;
+- provider data for copy: agent name, platform name, place (channel) name and container (server) noun; the identity mark; the install URL; and help content for fixes the user can make;
 - reason codes with typed parameters (FR-21).
 
 **Consequences (testable):**
@@ -400,7 +401,7 @@ The provider reports every Live Queue action it can't perform as a capability "n
 - **NFR-6 Proof.** Isolation and permissions (FR-3, FR-12, FR-17, FR-22), sync accuracy (FR-14) and match quality (FR-8) are proven in a real Discord server, with a real second account, from outside the system that produced them (AGENTS standing constraints 3, 4, 6). Device or mock proofs don't close these. The procedures in A10.1–A10.3 are part of this NFR: guard-removed failing runs before every permission probe; sync read from pixels or an external recording, never app logs, over at least 20 tracks on real hardware per desktop OS [ASSUMPTION: at least 20 tracks]; and a match-quality set frozen with independent labels before any matcher change. FR-2's not-permitted state stays behind its `bd gate` until verified in a real server (OQ-9).
 - **NFR-7 Branding.** User-facing copy, including the provider's manifest and parameters, says aria.fm and embeddable.music in full: never bare "aria", "the embeddable bot" or "embeddable.bot" (the internal codename, §3).
 - **NFR-8 Proof discipline across repositories.** The AGENTS proof rules (gates, close tokens, verification records, coverage floors, named human-owned steps) apply in aria.fm, the Discord provider's repository and embeddable.music, as listed in A10.4.
-- **NFR-9 Accessibility.** Every pointer interaction has a keyboard equivalent (FR-22, FR-23 via Play in). Toasts are announced as status messages. Disabled reasons are reachable by keyboard and screen reader. With reduced motion requested, the tab pulse, sent-marker fade and equalizer animation don't animate.
+- **NFR-9 Accessibility.** Every pointer interaction has a keyboard equivalent (FR-22, FR-23 via Play in), and every drag has a single-pointer alternative (FR-22 row-menu Move items). The aria.fm surfaces impose no time limit a user can't pause (FR-9, D52). Toasts are announced as status messages. Disabled reasons are reachable by keyboard and screen reader. With reduced motion requested, the tab pulse, sent-marker fade and equalizer animation don't animate.
 
 ## 5. Non-Goals (Explicit)
 
@@ -419,7 +420,7 @@ The provider reports every Live Queue action it can't perform as a capability "n
 
 - Discord sign-in in Preferences (§4.1), given the Providers-in-Preferences epic.
 - Voice Session detection with all sub-states, and isolation.
-- Play in voice channel on single tracks, including "Up next" rows (FR-4).
+- Play in voice channel on single tracks, including Your queue rows (FR-4).
 - Song Match hardening and Match Candidates, in aria.fm and Discord.
 - Voice channel tab with permission-aware remove and undo (FR-12) and slot-preserving reorder (FR-22). Kaylin chose remove and reorder for v1 in the mock review (D19, D27, D29; A9).
 - Drag handles and reorder in both queue tabs (FR-22); drag onto the Voice channel tab (FR-23).
@@ -500,7 +501,7 @@ Medium and low edge cases not folded into this draft, by ID in `review-edge-case
 - §4.2 FR-6 — Local playback isn't auto-resumed on leaving.
 - §4.2 FR-6 — Single tracks only; no albums/playlists/insert positions in v1.
 - §4.3 FR-8 — Duration tolerance set in architecture (e.g. ±3 s).
-- §4.3 FR-9 — 60 s candidate-picker timeout.
+- §4.3 FR-9 — 60 s timeout on the Discord-side candidate picker (the aria.fm picker has none, D52).
 - §4.4 FR-11 — Requester shown as avatar + name tooltip.
 - §4.4 FR-12 — Clicking an entry doesn't play it locally.
 - §4.5 FR-14 — p95 ≤ 250 ms sync target.
