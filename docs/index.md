@@ -39,6 +39,7 @@ rewritten, and `performance-analysis.md` is kept as a dated snapshot.
 - `research/` — the WebKitGTK measurement and the Wails → Iris + Electron migration scope that led to 0.3.0
 - `planning-artifacts/` — macOS support plan, UX designs
 - [External Live Queues PRD](./planning-artifacts/prds/prd-aria.fm-2026-10-09/prd.md) — play into a Discord voice channel via the embeddable.music bot; addendum, decision log, reviews and interactive mock alongside
+- [External Live Queues UX spec](./planning-artifacts/ux-designs/ux-aria-fm-2026-10-10/EXPERIENCE.md) — DESIGN.md + EXPERIENCE.md, interactive mock and key screens in `mockups/`
 
 ## Elsewhere in the repo
 
