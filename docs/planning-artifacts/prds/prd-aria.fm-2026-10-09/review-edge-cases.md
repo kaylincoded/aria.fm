@@ -156,6 +156,7 @@ Severity scale: **critical** = breaks a stated privacy or fairness invariant, or
 - Scenario: one user drops 200 tracks in a row, or the queue grows without bound.
 - Why unhandled: there's no per-user cap or maximum queue length, so SM-C2's domination concern has no guard.
 - Resolution: set a per-Requester pending-entry cap and a queue maximum, each refused with copy.
+- **Resolved by D56** (2026-10-11): 25 per add, 50 pending per Requester, 500 per Live Queue; partial adds say what was left out.
 
 **EC-27 · FR-11 / FR-23 · low**
 - Scenario: the tab count badge at 0, or above 99.
@@ -245,6 +246,7 @@ Severity scale: **critical** = breaks a stated privacy or fairness invariant, or
 - Scenario: the bot is paused, resumed or seeked.
 - Why unhandled: FR-14 relies on "the bot pauses, resumes", but FR-16 defines no `/pause`, `/resume` or `/seek`, and FR-17 doesn't say who may use them. FR-13's mirroring condition ("Live Queue is playing") may drop out of Mirrored Playback whenever the bot pauses.
 - Resolution: either add `/pause`, `/resume` and `/seek` to FR-16/FR-17 or state that they don't exist in v1. Keep mirroring active (slider frozen) while the bot is paused.
+- **Resolved by D55** (2026-10-11): `/pause` and `/resume` added, usable by any member in the channel; `/seek` stays out.
 
 **EC-44 · FR-14 / FR-10 / NFR-2 · high**
 - Scenario: aria.fm's own network drops, the laptop sleeps and resumes, or the change stream dies silently.

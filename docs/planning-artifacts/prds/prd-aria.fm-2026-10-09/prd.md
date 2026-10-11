@@ -307,7 +307,7 @@ Transport controls show state but don't act on the voice channel in v1. (D13, D3
 **Description:** embeddable.music's bot learns to join a voice channel and play a Live Queue (most code exists unwired, A4), takes slash commands from Discord-only users, and publishes the state aria.fm shows.
 
 #### FR-16: Voice commands
-Members can `/play` (link or search text), `/queue`, `/skip`, `/remove` and `/move`. `/leave` is mod-only. (D34, D36)
+Members can `/play` (link or search text), `/queue`, `/skip`, `/pause`, `/resume`, `/remove` and `/move`. `/leave` is mod-only. (D34, D36, D55)
 
 **Consequences (testable):**
 - `/play` and Play in voice channel require the member to be in a voice channel. With the bot idle and permitted there, the add runs the matcher (FR-7–FR-9) **before** the bot joins; the first confirmed or chosen track starts as Now Playing, and aria.fm shows "embeddable.music joined {channel} and is playing “{track}”" with **View**. Otherwise the bot refuses with a specific reason: busy elsewhere in this server, not permitted (missing View Channel/Connect/Speak), or at capacity.
@@ -316,7 +316,8 @@ Members can `/play` (link or search text), `/queue`, `/skip`, `/remove` and `/mo
 - `/remove` removes immediately. The bot's reply carries an **Undo** button that, for about 5 s, restores the entry to the slot it held, as in FR-12. (D40)
 - `/move <entry> <position>` follows FR-22's rule exactly: members move only their own entries, among the positions those entries hold; mods move any entry anywhere. A refused move says why.
 - `/leave` from a member without mod tier is refused with a reason. Any leave (`/leave`, a mod disconnect, or FR-19) discards the Live Queue. A restart or redeploy isn't a leave (FR-25).
-- Spotify and Apple Music album or playlist links are refused in v1, saying only single tracks can be played (§6.2).
+- Spotify and Apple Music album or playlist links add their tracks, within the D56 caps (25 per add, 50 pending per Requester, 500 per Live Queue). Over a cap, the add keeps what fits and says what was left out and why. (D56)
+- When each track starts, the bot posts a now-playing message to the voice channel's text chat with title, artists and Requester. (D57)
 - Every add records the Requester's Discord user ID at add time.
 
 #### FR-17: Control policy
@@ -327,6 +328,7 @@ Members can remove their own Queue Entries; mods control any entry; skipping som
 - The Session Bot evaluates mod tier at each edit, not from a sign-in cache.
 - A skip of someone else's entry passes when votes reach a strict majority of the non-bot members currently in the channel. Votes are recomputed as members join or leave, and reset when the track changes. [ASSUMPTION: majority]
 - The Requester or a mod skips immediately.
+- Any member in the bot's voice channel may `/pause` or `/resume`. [ASSUMPTION: no vote] (D55)
 - A Requester who leaves the channel keeps their entries, which still play. They can't remove or move them from aria.fm until they rejoin, because state goes only to members in the channel (FR-18).
 
 #### FR-19: Leaves when idle, and moderator moves
@@ -432,7 +434,7 @@ The provider reports every Live Queue action it can't perform as a capability "n
 
 ### 6.2 Out of Scope for MVP
 
-- Albums and playlists to voice channel (v2; likely the first ask).
+- Albums and playlists from aria.fm's Play in voice channel (v2; likely the first ask). The bot itself accepts them from Discord and the embeddable.music Activity, capped (D56).
 - Vote-skip from aria.fm (v2, once v1 shows how people use the tab).
 - Server-configurable control policies (v2).
 - Other platforms' live queues (a later provider implementing the same role).
@@ -493,7 +495,7 @@ None blocks the next phase (D43). Each names its owner and revisit point.
 
 ### 8.1 Deferred edge cases
 
-Medium and low edge cases not folded into this draft, by ID in `review-edge-cases.md`: EC-09 (two aria.fm clients on one Discord account), EC-12 (Stage, AFK and full channels), EC-19 (Requester renames mid-session), EC-26 (per-Requester and queue-length caps), EC-42 (pause on add after the user chose *this device*), EC-43 (`/pause`, `/resume`, `/seek` and who may use them), EC-45 (clock steps and noisy offset estimates), EC-46 (volume's effect during Mirrored Playback). Also deferred: a mod server-muting the Session Bot (outside D41).
+Medium and low edge cases not folded into this draft, by ID in `review-edge-cases.md`: EC-09 (two aria.fm clients on one Discord account), EC-12 (Stage, AFK and full channels), EC-19 (Requester renames mid-session), EC-42 (pause on add after the user chose *this device*), EC-45 (clock steps and noisy offset estimates), EC-46 (volume's effect during Mirrored Playback). Also deferred: a mod server-muting the Session Bot (outside D41).
 
 ## 9. Assumptions Index
 

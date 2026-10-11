@@ -293,10 +293,10 @@ The tasks below assume this shape. Each piece is labelled as a recommendation so
 **emb-q3 · `/play` (link or search text) through the matcher, summoning when idle** · bot · FR-5, FR-7, FR-9, FR-16, D16 · M · deps emb-v4, emb-m2, emb-q2, emb-q7
 - `/play` requires the member to be in a voice channel. Its add carries that channel ID.
 - When idle and permitted: run the matcher **before** joining (FR-16, FR-9 last bullet). The first confirmed or chosen track becomes Now Playing.
-- Spotify and Apple album or playlist links are refused with the single-tracks copy. Record the Requester ID and origin=`discord`. Apply the kill switch (emb-f3).
+- Spotify and Apple album or playlist links add their tracks within the D56 caps (25 per add, 50 pending per Requester, 500 per Live Queue); a partial add says what was left out and why. Record the Requester ID and origin=`discord`. Apply the kill switch (emb-f3).
 - **Acceptance:**
   - Test server, from account B: a Spotify link to a track with a known music video plays the album-audio source from the emb-m0 labels (check the played video ID from B's client "Now Playing" plus the Live Queue snapshot taken by an external probe).
-  - Album link → refusal copy.
+  - Album link with 40 tracks → 25 added and the over-cap copy (D56).
   - Not in voice → refusal.
   - Failing run: the current resolver plays the MV for the same link.
 
@@ -316,10 +316,18 @@ The tasks below assume this shape. Each piece is labelled as a recommendation so
   - Failing run: today's `/skip` skips unconditionally.
 
 **emb-q6 · Retire or hide non-PRD music commands** · bot · FR-16, FR-15, EC-43, §8.1 · S · deps emb-v1
-- `/join`, `/stop`, `/pause`, `/resume`, `/previous`, `/clear`, `/shuffle`, `/loop`, `/dj`, `/blacklist` and `/nowplaying` aren't in FR-16.
-- `/loop` and `/shuffle` break slot preservation (D29); `/previous` conflicts with a history-free model. `/pause`, `/resume` and `/seek` are deferred to EC-43.
+- `/join`, `/stop`, `/previous`, `/clear`, `/shuffle`, `/loop`, `/dj`, `/blacklist` and `/nowplaying` aren't in FR-16. `/pause` and `/resume` are kept (D55; see emb-q8).
+- `/loop` and `/shuffle` break slot preservation (D29); `/previous` conflicts with a history-free model. `/seek` stays out (D55).
 - Recommendation: don't register them in v1. Kaylin decides on `/nowplaying` (harmless).
 - **Acceptance:** the registered command list, fetched from Discord's API by an external `curl` with the bot token, equals the PRD set. Shown failing first on a build that registers everything.
+
+**emb-q8 · `/pause`, `/resume` and the now-playing message** · bot · FR-16, FR-17, D55, D57 · S · deps emb-q1, emb-q7, emb-p1
+- `/pause` and `/resume` for any member in the bot's voice channel (D55). The snapshot's `now_playing.paused_at` carries the state, and a delta publishes on each change so clients freeze progress.
+- On each track start, post a now-playing message to the voice channel's text chat: title, artists, Requester display name (emb-q7), and the rendered image once embeddable.music-ref-s57.6 lands (D57).
+- **Acceptance:**
+  - Test server, account B (not the Requester): `/pause` pauses for everyone in the channel, and the external stream probe sees `paused_at` set; `/resume` clears it.
+  - Each of three queued tracks produces exactly one now-playing message, naming its Requester.
+  - Failing run: today's build posts no message on track start.
 
 **emb-q7 · Requester identity: server display name and avatar, "Former member"** · both · FR-11, FR-13, NFR-3 · S · deps none
 - Port `memberinfo.go`'s precedence (`:109-127`) to a shared resolver used by the bot (Discord replies) and the published state.
@@ -393,6 +401,8 @@ The tasks below assume this shape. Each piece is labelled as a recommendation so
   - deltas with version;
   - per-recipient `may_remove` / `may_move` flags;
   - `heartbeat` (≤ 1 s cadence; aria.fm's stale window is 5 s);
+  - `vote.tally{entry, votes, needed}` while a skip vote is open (emb-q5), so the embeddable.music Activity can show it;
+  - a delta when `paused_at` changes (D55);
   - `play.failed`, `source.unavailable`, `session.agent_moved`, `session.rejoin_failed`.
 - **Membership is re-checked before every event**, and the subscription closes on that user's voice-state change before the next event (FR-18). Capability changes (mod tier) push within 2 s.
 - **Acceptance:** an external probe holds a stream as account A. A mod moves A to another channel; the probe receives no event published after the move (diff of server publish log vs probe receive log, with timestamps). Failing run: a build with the per-event check removed delivers post-move events. These are the A10.1 probes 4 and 3 at the bot layer.
