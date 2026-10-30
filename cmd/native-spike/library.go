@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math/rand/v2"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -18,37 +19,30 @@ var libraryTabs = map[string]func(s *shell, c *ui.Context, w float32, q string){
 // the content below scrolls.
 func (s *shell) libraryPage(c *ui.Context, _ route, w float32) {
 	k := &s.k
-	px := float32(16)
-	if w >= bpSM {
-		px = 24
+	px := libraryPadX(w)
+	s.libraryShown()
+	s.retrySavedTracksOnConnect()
+	s.sweepUnsaved()
+	if s.songs.loaded {
+		// Warm the other tabs' caches only after the first Songs page
+		// settles, so their fan-out doesn't share a rate window with the
+		// visible request.
+		s.warmLibraryTabs()
 	}
+	q := s.filterQuery(c)
+	s.matchPools(q)
 	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c).Shrink(0).Padding(24, px, 16, px).Background(k.background).Children(func() {
 			ui.Row(c).Margin(0, 0, 24, 0).AlignItems(ui.End).Justify(ui.SpaceBetween).Gap(16).Children(func() {
 				ui.Column(c).Gap(4).Children(func() {
 					ui.Text(c, "Library").FontSize(text2XL).FontWeight(300)
-					caption := "Liked Songs"
-					if s.songs.total > 0 {
-						caption += " · " + plural(s.songs.total, "track")
+					caption := s.tabCaption()
+					if q != "" {
+						caption = s.filterCaption()
 					}
 					ui.Text(c, caption).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).FontFeatures("tnum")
 				})
-				if s.tab == "songs" && len(s.songs.tracks) > 0 {
-					b := ui.ButtonBase(c.Key("shuffle-library")).PaddingX(16).PaddingY(8).Radius(roundFull).Label("Shuffle").Cursor(ui.CursorPointer)
-					bg := k.primary
-					if b.Hovered() {
-						bg = withAlpha(k.primary, 0.9)
-					}
-					if b.Clicked() {
-						s.do("shuffle", "Could not shuffle", s.b.ShuffleLibrary)
-					}
-					b.Background(bg).Children(func() {
-						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, icon("shuffle")).FontSize(14).TextColor(k.primaryFg)
-							ui.Text(c, "Shuffle").FontSize(textSM).TextColor(k.primaryFg)
-						})
-					})
-				}
+				s.shuffleButton(c, q)
 			})
 			tabsRow := ui.Row(c).Gap(4).AlignItems(ui.Center)
 			if w < bpSM {
@@ -57,7 +51,7 @@ func (s *shell) libraryPage(c *ui.Context, _ route, w float32) {
 			tabsRow.Children(func() {
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 					for _, t := range [][2]string{{"songs", "Songs"}, {"albums", "Albums"}, {"artists", "Artists"}, {"playlists", "Playlists"}} {
-						s.tabButton(c, t[0], t[1], w)
+						s.tabButton(c, t[0], t[1], w, q)
 					}
 				})
 				if w >= bpSM {
@@ -66,20 +60,101 @@ func (s *shell) libraryPage(c *ui.Context, _ route, w float32) {
 				s.libraryFilter(c, w)
 			})
 		})
-		q := normQuery(strings.TrimSpace(s.songs.filter))
-		ui.Scroll(c).Grow(1).Padding(4, px, 24, px).Children(func() {
-			if s.tab == "songs" {
-				s.songsTab(c, w, q)
-			} else if fn := libraryTabs[s.tab]; fn != nil {
-				fn(s, c, w, q)
+		if s.tab == "songs" {
+			s.songsTab(c, w, q)
+		} else if fn := libraryTabs[s.tab]; fn != nil {
+			fn(s, c, w, q)
+		}
+		// After the content: a list takes the focus only once it is built.
+		s.takeListFocus(c)
+	})
+}
+
+// libraryPadX is the page's px-4 sm:px-6, which the header and every tab's
+// content share.
+func libraryPadX(w float32) float32 {
+	if w >= bpSM {
+		return 24
+	}
+	return 16
+}
+
+// shuffleButton shuffles Liked Songs, or, while the filter is live, the
+// matches — which have no context URI, so the list itself becomes the
+// context.
+func (s *shell) shuffleButton(c *ui.Context, q string) {
+	k := &s.k
+	p := &s.songs
+	if s.tab != "songs" {
+		return
+	}
+	if q != "" && len(p.matches) == 0 || q == "" && len(p.tracks) == 0 {
+		return
+	}
+	label := "Shuffle"
+	if q != "" {
+		label = "Shuffle matches"
+	}
+	b := ui.ButtonBase(c.Key("shuffle-library")).Shrink(0).PaddingX(16).PaddingY(8).Radius(roundFull).
+		Label(label).Disabled(p.shuffling).Cursor(ui.CursorPointer)
+	bg := k.primary
+	if b.Hovered() {
+		bg = withAlpha(k.primary, 0.9)
+	}
+	if b.Clicked() {
+		s.shuffleLibrary(q)
+	}
+	b.Background(bg).Opacity(dim(p.shuffling, 0.6)).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			if p.shuffling {
+				ui.Spinner(c).Size(14, 14).TextColor(k.primaryFg)
+			} else {
+				ui.Icon(c, icon("shuffle")).FontSize(14).TextColor(k.primaryFg)
 			}
+			ui.Text(c, label).FontSize(textSM).TextColor(k.primaryFg)
 		})
 	})
 }
 
-func (s *shell) tabButton(c *ui.Context, id, label string, w float32) {
+// shuffleLibrary is LibraryPage's handleShuffle.
+func (s *shell) shuffleLibrary(q string) {
+	p := &s.songs
+	if p.shuffling {
+		return
+	}
+	p.shuffling = true
+	done := func() { s.update(func() { s.songs.shuffling = false }) }
+	if q == "" {
+		s.do("shuffle", "Could not shuffle", func() error {
+			defer done()
+			return s.b.ShuffleLibrary()
+		})
+		return
+	}
+	uris := make([]string, 0, len(p.matches))
+	for _, t := range p.matches {
+		uris = append(uris, t.URI)
+	}
+	rand.Shuffle(len(uris), func(i, j int) { uris[i], uris[j] = uris[j], uris[i] })
+	// Capped at 100 URIs: /v1/me/player/play documents no max and large
+	// lists fail unpredictably. Defensive until measured (aria.fm-vg8).
+	uris = uris[:min(len(uris), 100)]
+	if len(uris) == 0 {
+		done()
+		return
+	}
+	s.playURI(uris[0], func() error {
+		defer done()
+		return s.b.Play(types.PlayRequest{URIs: uris})
+	})
+}
+
+// tabButton is one of the four tab labels. A tab the filter matches
+// nothing in dims — the non-numeric cross-section cue; the only count
+// shown is the header's, scoped to the active tab.
+func (s *shell) tabButton(c *ui.Context, id, label string, w float32, q string) {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("tab-" + id)).PaddingY(4).Radius(rounded).Label(label).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key("tab-" + id)).Shrink(0).PaddingY(4).Radius(rounded).Label(label).Cursor(ui.CursorPointer)
 	spacing := float32(0.3) // tracking-wide
 	if w >= bpSM {
 		b.PaddingX(12)
@@ -95,83 +170,236 @@ func (s *shell) tabButton(c *ui.Context, id, label string, w float32) {
 	case b.Hovered():
 		ink = withAlpha(k.foreground, 0.9)
 	}
+	if q != "" && s.matchCount(id) == 0 {
+		b.Opacity(0.4)
+	}
 	if b.Clicked() {
-		s.tab = id
+		s.selectTab(id)
 	}
 	b.Children(func() { ui.Text(c, strings.ToUpper(label)).FontSize(textXS).LetterSpacing(spacing).TextColor(ink) })
 }
 
+// selectTab changes tab and scrolls to the top: all four tabs share one
+// scroller in the frontend, so the old offset is meaningless in the new
+// list. Done on the click, not on the tab changing, to stay out of the
+// nav's scroll restore (aria.fm-reop).
+func (s *shell) selectTab(next string) {
+	if next == s.tab {
+		return
+	}
+	s.tab = next
+	switch next {
+	case "songs":
+		s.songs.list.ScrollTo(0, ui.Start)
+		s.songs.filtered.ScrollTo(0, ui.Start)
+	default:
+		s.tabList(next).ScrollTo(0, ui.Start)
+	}
+}
+
 // libraryFilter is the Library's quiet pill input, scoping the tabs.
+// Search (the sidebar's) asks the catalog; this asks your shelves.
 func (s *shell) libraryFilter(c *ui.Context, w float32) {
 	k := &s.k
-	box := ui.Row(c).Height(30).Radius(roundFull).Background(k.card).BorderWidth(1).BorderColor(k.border).
+	p := &s.songs
+	focused := p.box.Focused(c)
+	// "/" focuses the filter while the Library is the visible page. It
+	// skips the field itself and anything else taking text, so the filter
+	// never steals a keystroke from another input.
+	if !focused && !s.textEntryOpen() && c.Shortcut(0, ui.KeySlash) {
+		p.box.Focus(c)
+	}
+	box := ui.Row(c).Height(30).Radius(roundFull).Background(k.card).BorderWidth(1).
 		PaddingX(12).Gap(8).AlignItems(ui.Center)
+	border := k.border
+	if focused {
+		border = withAlpha(k.mutedForeground, 0.4)
+	}
+	box.BorderColor(border)
 	if w >= bpSM {
 		box.Width(208)
 	}
 	box.Children(func() {
 		ui.Icon(c, icon("search")).FontSize(13).TextColor(withAlpha(k.mutedForeground, 0.8))
-		ui.TextInput(c.Key("filter"), &s.songs.filter).Placeholder("Filter library").Label("Filter library").
-			Grow(1).FontSize(13).Background(ui.Color{}).BorderWidth(0).Padding(0)
-		if s.songs.filter != "" {
-			if s.glyphPad(c, "clear-filter", "x", "Clear filter", 13, 0, k.mutedForeground).Clicked() {
-				s.songs.filter = ""
+		in := ui.TextInput(c.Key("filter"), &p.filter).Placeholder("Filter library").Label("Filter library").
+			Grow(1).FontSize(13).Background(ui.Color{}).BorderWidth(0).Padding(0).Bind(&p.box)
+		// Escape in the input is two-stage: the first press clears the
+		// query (results snap back), the second hands the focus back to
+		// the list under it.
+		if in.Shortcut(0, ui.KeyEscape) {
+			if p.filter != "" {
+				s.clearFilter()
+			} else {
+				s.songs.focusList = true
 			}
+		}
+		switch {
+		case p.filter != "":
+			if s.glyphPad(c, "clear-filter", "x", "Clear filter", 13, 0, k.mutedForeground).Clicked() {
+				s.clearFilter()
+				p.box.Focus(c)
+			}
+		default:
+			// The hint fades out the moment the field is focused: a hint
+			// for a thing you're already doing is noise.
+			s.libraryFilterHint(c).Opacity(dim(focused, 0))
 		}
 	})
 }
 
-// songsTab is the Songs tab: a TrackRow for each liked track.
-func (s *shell) songsTab(c *ui.Context, w float32, q string) {
+// libraryFilterHint is the KeyCaps cap in the idle input: one key, its own
+// cap, in the Linear/Notion grammar every other hint uses.
+func (s *shell) libraryFilterHint(c *ui.Context) ui.Element {
 	k := &s.k
-	switch {
-	case s.songs.failed:
-		ui.Column(c).PaddingY(64).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Couldn't load your library.").FontSize(textSM).TextColor(k.mutedForeground)
-			msg := "Waiting for the connection — this will retry on its own."
-			if s.acct.session == "connected" {
-				msg = "Something went wrong fetching your saved tracks."
-			}
-			ui.Text(c, msg).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7))
-		})
-		return
-	case !s.songs.loaded:
-		s.skeletonRows(c, 8)
+	// A translucent foreground, not a fixed gray: a solid gray reads sunken
+	// on a lighter row. The minimum width keeps a one-character key
+	// rectangular instead of a near-circle.
+	return ui.Box(c.Key("filter-hint")).Radius(roundSM).BorderWidth(1).BorderColor(k.border).
+		Background(withAlpha(k.foreground, 0.05)).PaddingX(4).MinWidth(18).Children(func() {
+		ui.Text(c, "/").Font(fontMono).FontSize(text10).FillWidth().TextAlign(ui.Center).
+			TextColor(withAlpha(k.mutedForeground, 0.7))
+	})
+}
+
+func (s *shell) clearFilter() {
+	p := &s.songs
+	p.filter, p.filterQ, p.pending = "", "", ""
+}
+
+// takeListFocus hands the keyboard focus to the tab's list, which is where
+// blurring the filter leaves it. It runs after the content, since a list
+// takes the focus only once it has been built.
+func (s *shell) takeListFocus(c *ui.Context) {
+	if !s.songs.focusList {
 		return
 	}
+	var took bool
+	switch {
+	case s.tab != "songs":
+		took = s.tabList(s.tab).Focus(c)
+	case s.songs.filterQ != "":
+		took = s.songs.filtered.Focus(c)
+	default:
+		took = s.songs.list.Focus(c)
+	}
+	if took {
+		s.songs.focusList = false
+	}
+}
+
+// textEntryOpen reports whether something over the page is taking text, so
+// the filter's unchorded "/" stays out of it.
+func (s *shell) textEntryOpen() bool {
+	return s.paletteOpen || s.preferencesOpen || s.newPlaylistOpen || s.confirmSignOut || s.creditsFor != nil
+}
+
+// songsTab is the Songs tab: a TrackRow for each liked track, windowed, so
+// a library of thousands of tracks costs only the rows in view.
+func (s *shell) songsTab(c *ui.Context, w float32, q string) {
+	k := &s.k
+	p := &s.songs
+	px := libraryPadX(w)
+	if q != "" {
+		s.trackList(c, &p.filtered, w, p.matches, p.filterQ, false, func() { s.noMatches(c) })
+		return
+	}
+	rows := make([]*types.Track, len(p.tracks))
+	for i := range p.tracks {
+		rows[i] = &p.tracks[i]
+	}
+	// The list is asked for more as it nears its end, as Virtuoso's
+	// endReached does.
+	if _, last := p.list.Visible(); len(rows) > 0 && last >= len(rows)-1 {
+		s.loadMoreSavedTracks()
+	}
+	s.trackList(c, &p.list, w, rows, "", p.loading, func() {
+		switch {
+		case p.failed:
+			ui.Column(c).PaddingY(64).Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "Couldn't load your library.").FontSize(textSM).TextColor(k.mutedForeground)
+				msg := "Waiting for the connection — this will retry on its own."
+				if s.acct.session == "connected" {
+					msg = "Something went wrong fetching your saved tracks."
+				}
+				ui.Text(c, msg).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7)).TextAlign(ui.Center)
+				b := ui.ButtonBase(c.Key("retry")).PaddingX(16).PaddingY(8).Radius(roundFull).
+					Label("Try again").Cursor(ui.CursorPointer)
+				bg := k.secondary
+				if b.Hovered() {
+					bg = withAlpha(k.secondary, 0.8)
+				}
+				if b.Clicked() {
+					s.loadMoreSavedTracks()
+				}
+				b.Background(bg).Children(func() {
+					ui.Text(c, "Try again").FontSize(textSM).TextColor(k.foreground)
+				})
+			})
+		case !p.loaded:
+			ui.Column(c).Padding(4, px, 24, px).Children(func() { s.skeletonRows(c, 8) })
+		default:
+			s.emptyState(c, "heart", "No saved tracks yet",
+				"Tap the heart on any track and it'll show up here.", nil)
+		}
+	})
+}
+
+// trackList is the Songs tab's windowed list: the rows, the gap under each
+// (pb-0.5), and the "Loading…" line under a list that is fetching another
+// page.
+func (s *shell) trackList(c *ui.Context, st *ui.ListState, w float32, rows []*types.Track, highlight string, loading bool, empty func()) {
+	k := &s.k
+	px := libraryPadX(w)
 	cur := ""
 	if s.st.track != nil {
 		cur = s.st.track.URI
 	}
-	ui.Column(c).Gap(2).Children(func() {
-		for i := range s.songs.tracks {
-			t := &s.songs.tracks[i]
-			if q != "" && !strings.Contains(normQuery(t.Name+" "+artistNames(t.Artists)+" "+t.Album.Name), q) {
-				continue
-			}
-			s.trackRow(c, "row-"+t.URI, t, trackRowOpts{
-				current:      cur == t.URI,
-				playing:      cur == t.URI && s.st.playing,
-				pending:      s.pendingPlayURI == t.URI,
-				highlight:    q,
-				onPlay:       func(uri string) { s.playURI(uri, func() error { return s.b.PlayFromLibrary(uri) }) },
-				onAddToQueue: s.addToQueue,
-			}, w)
+	n := len(rows)
+	if loading && n > 0 {
+		n++
+	}
+	st.Key = func(i int) any {
+		if i < len(rows) {
+			return rows[i].URI
+		}
+		return "loading"
+	}
+	ui.List(c, st, n, func(i int) {
+		if i >= len(rows) {
+			ui.Text(c, "Loading…").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
+				PaddingY(12).FillWidth().TextAlign(ui.Center)
+			return
+		}
+		t := rows[i]
+		s.trackRow(c, "row-"+t.URI, t, trackRowOpts{
+			current:      cur == t.URI,
+			playing:      cur == t.URI && s.st.playing,
+			pending:      s.pendingPlayURI == t.URI,
+			highlight:    highlight,
+			onPlay:       func(uri string) { s.playURI(uri, func() error { return s.b.PlayFromLibrary(uri) }) },
+			onAddToQueue: s.addToQueue,
+		}, w)
+	}).Grow(1).Padding(4, px, 24, px).Gap(2).Children(func() {
+		if n == 0 && empty != nil {
+			empty()
 		}
 	})
 }
 
-// setLikedSongs takes the first page of Liked Songs: every track on it is
-// saved, which the library set learns once, as preloadAsSaved does.
+// setLikedSongs takes the first page of Liked Songs into the pager, as its
+// own first fetch would: every track on it is saved, which the library set
+// learns once.
 func (s *shell) setLikedSongs(page *types.SavedTracksPage) {
-	s.songs.loaded, s.songs.total = true, page.Total
-	s.songs.tracks = s.songs.tracks[:0]
-	ids := make([]string, 0, len(page.Items))
+	p := &s.songs
+	p.tracks = p.tracks[:0]
 	for _, it := range page.Items {
-		s.songs.tracks = append(s.songs.tracks, it.Track)
-		ids = append(ids, it.Track.ID)
+		p.tracks = append(p.tracks, it.Track)
 	}
-	s.preloadSaved(libTrack, ids)
+	p.offset, p.total = len(page.Items), page.Total
+	p.loaded, p.started, p.inFlight = true, true, false
+	p.seq++
+	p.rev++
+	s.takeSavedPage(page.Items)
 }
 
 // skeletonRows is Skeleton.tsx's SkeletonRows: placeholder rows while a

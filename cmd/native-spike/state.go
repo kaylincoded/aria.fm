@@ -3,6 +3,8 @@ package main
 import (
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"aria.fm/pkg/types"
 )
 
@@ -60,11 +62,73 @@ type account struct {
 	cacheCap  uint64
 }
 
-// likedSongs is the Library page's Songs tab: the first page of Liked Songs.
+// likedSongs is the Library page's Songs tab and the state the other tabs
+// share with it: lib/savedTracksPager.ts's store (the paged Liked Songs
+// list, its cursor, total and status), the library filter, and each tab's
+// place, which survives a detail page as the frontend's mounted
+// LibraryPage does. Its methods are in pager.go and librarytabs.go
+// (aria.fm-epux.5).
 type likedSongs struct {
 	tracks []types.Track
 	total  int
 	loaded bool
 	failed bool
 	filter string
+
+	// loading is the pager's "loading" status, which shows the footer
+	// under a list that already has rows; inFlight guards the fetch and
+	// offset is its cursor.
+	loading  bool
+	inFlight bool
+	offset   int
+	// seq counts the seedings of the store: a fetch that was out when one
+	// happened lands stale, and must not advance the cursor.
+	seq int
+	// rev counts the changes to tracks, so the filter's pools are built
+	// again only when they have to be (LibraryPage's useMemo deps).
+	rev int
+	// started and visit are the visible effect's: whether the initial
+	// fetch has been made, and the nav generation this visit began at.
+	started bool
+	visit   int
+	// wasConnected is the session state the connect-retry effect last saw.
+	wasConnected bool
+	// sweptRev is the library set's rev the unsaved sweep last ran at.
+	sweptRev int
+
+	// filterQ is the debounced, normalized query the pools run on — empty
+	// is not filtering; pending is the query the pause is counting out and
+	// filterAt when it ends. box focuses the input for "/".
+	filterQ  string
+	pending  string
+	filterAt time.Time
+	box      ui.Handle
+	// matches is the Songs match pool and picks the indices each grid
+	// tab matched, with the pools they were built from.
+	matches   []*types.Track
+	picks     map[string][]int
+	matchedAt matchKey
+	// focusList asks the tab's list for the keyboard focus at the end of
+	// the frame, as the filter's second Escape does.
+	focusList bool
+	// shuffling disables the header button while a shuffle play lands.
+	shuffling bool
+
+	// list, filtered and grids keep each tab's scroll and its rows' state.
+	list     ui.ListState
+	filtered ui.ListState
+	grids    map[string]*ui.ListState
+}
+
+// matchKey is what the match pools were built from: rebuilding is worth it
+// only when one of these moved.
+type matchKey struct {
+	q         string
+	rev       int
+	all       int
+	lib       int
+	built     bool
+	albums    int
+	artists   int
+	playlists int
 }
