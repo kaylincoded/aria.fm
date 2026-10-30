@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// tokens is the slice of aria.fm's palette the Now Playing view draws with,
+// tokens is aria.fm's palette, the tokens every surface draws with,
 // named as the theme engine names them (docs/theming.md). The values are the
 // default palette's :root literals in frontend/src/globals.css; a real port
 // would feed derive()'s output here instead (aria.fm-bw5s).
