@@ -98,18 +98,6 @@ func loadLive(a *app.App, s *shell, update func(func())) {
 		update(func() { s.acct = acct })
 	}()
 	go func() {
-		page, err := a.GetSavedTracks(50, 0)
-		update(func() {
-			s.songs.loaded = true
-			if err != nil {
-				s.songs.failed = true
-				log.Printf("native: liked songs: %v", err)
-				return
-			}
-			s.setLikedSongs(page)
-		})
-	}()
-	go func() {
 		if q, err := a.GetQueue(); err == nil && q != nil {
 			update(func() { s.queued = q.Queued; s.setQueue(q) })
 		}

@@ -265,16 +265,16 @@ func (s *shell) albumSection(c *ui.Context, title string, albums []types.Album, 
 		ui.Text(c, title).FontSize(textLG).FontWeight(300).Margin(0, 0, 16, 0)
 		ui.Grid(c).Columns(gridColumns(w)).Gap(16).Children(func() {
 			for i := range albums {
-				s.albumCard(c, "album-"+albums[i].ID, &albums[i])
+				s.artistAlbumCard(c, "album-"+albums[i].ID, &albums[i])
 			}
 		})
 	})
 }
 
-// albumCard is ArtistPage's AlbumCard: the cover with a Play button that
+// artistAlbumCard is ArtistPage.tsx's own AlbumCard, not EntityCards'; it ArtistPage's AlbumCard: the cover with a Play button that
 // appears under the pointer, the name, and the year with the release type.
 // Hover is a panel behind the tile, not a cover zoom (aria.fm-x8xt).
-func (s *shell) albumCard(c *ui.Context, key string, a *types.Album) {
+func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 	k := &s.k
 	card := ui.Column(c.Key(key)).Padding(8).Radius(rounded).Cursor(ui.CursorPointer)
 	hover := card.Hovered()
@@ -403,20 +403,6 @@ func (s *shell) relatedArtistCard(c *ui.Context, key string, a *types.Artist) {
 			}
 		})
 	})
-}
-
-// gridColumns is ArtistPage's GRID_BREAKPOINTS, mirrored off the window
-// width so a grid renders complete rows only — never a ragged final row.
-func gridColumns(w float32) int {
-	switch {
-	case w >= bpLG:
-		return 5
-	case w >= bpMD:
-		return 4
-	case w >= bpSM:
-		return 3
-	}
-	return 2
 }
 
 // midArt is the medium image a card shows: images[1], the medium avatar or
