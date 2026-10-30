@@ -1,0 +1,312 @@
+package main
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/pkg/types"
+)
+
+// trackRowOpts are TrackRow.tsx's props past the track.
+type trackRowOpts struct {
+	current, playing, pending bool
+	dense                     bool
+	trackNumber               int // 0: show the artwork
+	hideArtists, hideAlbum    bool
+	wrapTitle                 bool
+	// onPlay plays the row; nil makes a row that doesn't play.
+	onPlay func(uri string)
+	// onAddToQueue shows the add-to-queue button from md.
+	onAddToQueue func(uri string)
+	// highlight emphasizes a filter's match (lib/libraryFilter's Emph).
+	highlight string
+}
+
+// trackRow is TrackRow.tsx: artwork or the track number with the
+// play/pause/equalizer overlay, the title linking to the album, the
+// artists linking to theirs, the album from md, the heart, add-to-queue
+// from md, the duration; right-click for the track menu.
+func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOpts, w float32) {
+	k := &s.k
+	sm, md := w >= bpSM, w >= bpMD
+	row := ui.ButtonBase(c.Key(key)).PaddingY(6).Radius(rounded).Label(t.Name)
+	if sm {
+		row.PaddingX(8)
+	} else {
+		row.PaddingX(6)
+	}
+	if o.onPlay != nil || o.current {
+		row.Cursor(ui.CursorPointer)
+	}
+	hover := row.Hovered()
+	switch {
+	case o.current && hover:
+		row.Background(withAlpha(k.primary, 0.15))
+	case o.current:
+		row.Background(withAlpha(k.primary, 0.10))
+	case hover:
+		row.Background(withAlpha(k.secondary, 0.4))
+	}
+	if row.Clicked() {
+		switch {
+		case o.current:
+			s.togglePlay()
+		case o.onPlay != nil:
+			o.onPlay(t.URI)
+		}
+	}
+	if row.RightClicked() {
+		s.openMenu(row, s.trackMenu(t))
+	}
+	row.Children(func() {
+		gap := float32(8)
+		if sm {
+			gap = 12
+		}
+		size := float32(36)
+		switch {
+		case o.dense && sm:
+			size = 36
+		case o.dense:
+			size = 32
+		case sm:
+			size = 40
+		}
+		ui.Row(c).Grow(1).Gap(gap).AlignItems(ui.Center).Children(func() {
+			if o.current {
+				ui.Box(c).Absolute().Left(-8).Top(4).Bottom(4).Width(2).Radius(roundFull).Background(k.primary)
+			}
+			s.rowLead(c, t, o, size, hover)
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				titleInk := k.foreground
+				if o.current {
+					titleInk = k.primary
+				}
+				linked := !o.dense && !o.hideAlbum && t.Album.ID != ""
+				if linked {
+					b := ui.ButtonBase(c.Key("title")).Justify(ui.Start).MinWidth(0).Label(t.Name).Tooltip(t.Name).Cursor(ui.CursorPointer)
+					if b.Clicked() {
+						s.navAlbum(t.Album.ID)
+					}
+					if b.RightClicked() {
+						s.openMenu(b, s.trackMenu(t))
+					}
+					b.Children(func() { s.rowTitle(c, t.Name, o, titleInk, b.Hovered()) })
+				} else {
+					s.rowTitle(c, t.Name, o, titleInk, false)
+				}
+				if !o.hideArtists {
+					// The row's menu, as a right-click on a link bubbles to the row.
+					s.artistLinks(c, "artists", t.Artists, k.mutedForeground, o.highlight,
+						func(*types.Artist) []menuItem { return s.trackMenu(t) })
+				}
+			})
+			if !o.dense && !o.hideAlbum && md {
+				ui.Row(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					b := ui.ButtonBase(c.Key("album")).Justify(ui.Start).MinWidth(0).Label(t.Album.Name).Cursor(ui.CursorPointer)
+					if b.Clicked() {
+						s.navAlbum(t.Album.ID)
+					}
+					if b.RightClicked() {
+						s.openMenu(b, s.trackMenu(t))
+					}
+					ink := k.mutedForeground
+					if b.Hovered() {
+						ink = k.foreground
+					}
+					b.Children(func() {
+						l := emph(c, t.Album.Name, o.highlight, ink, true).FontSize(textXS).SingleLine().MinWidth(0)
+						if b.Hovered() {
+							l.Underline()
+						}
+					})
+				})
+			}
+			s.likeButton(c, "like", t.ID, 14, 6)
+			if o.onAddToQueue != nil && md {
+				b := s.glyphPad(c, "add-queue", "list-plus", "Add to queue", 14, 6, withAlpha(k.mutedForeground, 0.8))
+				b.Opacity(dim(!hover, 0))
+				if b.Clicked() {
+					o.onAddToQueue(t.URI)
+				}
+			}
+			dw := float32(40)
+			if sm {
+				dw = 48
+			}
+			ui.Text(c, fmtTime(t.DurationMs)).Width(dw).TextAlign(ui.End).Font(fontMono).FontSize(textXS).
+				TextColor(k.mutedForeground).FontFeatures("tnum").Shrink(0)
+		})
+	})
+}
+
+func (s *shell) rowTitle(c *ui.Context, title string, o trackRowOpts, ink ui.Color, hover bool) {
+	l := emph(c, title, o.highlight, ink, false).FontSize(textSM).MinWidth(0)
+	if o.current {
+		l.FontWeight(700)
+	}
+	if o.wrapTitle {
+		l.MaxLines(2)
+	} else {
+		l.SingleLine()
+	}
+	if hover {
+		l.Underline()
+	}
+}
+
+// rowLead is the row's leading square: the number or the artwork, and over
+// it the spinner, the equalizer, or play/pause on hover.
+func (s *shell) rowLead(c *ui.Context, t *types.Track, o trackRowOpts, size float32, hover bool) {
+	k := &s.k
+	numbered := o.trackNumber > 0
+	ui.Box(c).Size(size, size).Shrink(0).Children(func() {
+		switch {
+		case numbered:
+			ui.Text(c, itoa(o.trackNumber)).Size(size, size).TextAlign(ui.Center).AlignSelf(ui.Center).
+				Font(fontMono).FontSize(textXS).FontFeatures("tnum").TextColor(withAlpha(k.mutedForeground, 0.7)).
+				Opacity(dim(o.current || o.pending || hover, 0))
+		default:
+			if bmp := s.art.get(artURL(t.Album.Images, "small")); bmp != nil {
+				ui.Image(c, bmp).Size(size, size).Fit(ui.Cover).Radius(roundSM)
+			} else {
+				ui.Box(c).Size(size, size).Radius(roundSM).Background(k.secondary)
+			}
+		}
+		layer := func(scrimA float32, fn func()) {
+			l := ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(roundSM).Justify(ui.Center).AlignItems(ui.Center)
+			if !numbered {
+				l.Background(withAlpha(k.scrimArtwork, scrimA))
+			}
+			l.Children(fn)
+		}
+		onArt := k.onArtwork
+		if numbered {
+			onArt = k.foreground
+		}
+		switch {
+		case o.pending:
+			layer(0.6, func() { ui.Spinner(c).Size(14, 14).TextColor(k.primary) })
+		case o.current && !hover:
+			layer(0.5, func() { s.eqGlyph(c, o.playing) })
+		case o.current && o.playing:
+			layer(0.6, func() { ui.Icon(c, solidIcon("pause")).FontSize(14).TextColor(onArt) })
+		case o.current || (hover && o.onPlay != nil):
+			layer(0.6, func() { ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(onArt) })
+		}
+	})
+}
+
+// eqGlyph is TrackRow's EqGlyph: three bars, moving while playing.
+func (s *shell) eqGlyph(c *ui.Context, playing bool) {
+	k := &s.k
+	ui.Row(c).Height(14).Gap(2).AlignItems(ui.End).Children(func() {
+		for i := range 3 {
+			h := float32(5)
+			if playing {
+				// .eq-bar-live: each bar rises and falls on its own phase.
+				ph := float64(c.Now().UnixMilli()%900)/900 + float64(i)*0.33
+				h = 4 + 10*float32(0.5+0.5*sinTurn(ph))
+				c.AnimationFrame()
+			}
+			ui.Box(c).Key(i).Size(3, h).Radius(roundFull).Background(k.primary)
+		}
+	})
+}
+
+// artistLinks are a track's artists, comma separated, each a link to the
+// artist; a right-click opens menu's items for the artist.
+func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui.Color, highlight string, menu func(*types.Artist) []menuItem) {
+	k := &s.k
+	ui.Row(c).Key(key).MinWidth(0).Clip().Children(func() {
+		for i := range as {
+			a := &as[i]
+			if i > 0 {
+				ui.Text(c, ", ").FontSize(textXS).TextColor(ink).Shrink(0)
+			}
+			b := ui.ButtonBase(c.Key(i)).MinWidth(0).Label(a.Name).Cursor(ui.CursorPointer)
+			if b.Clicked() {
+				s.navArtist(a.ID)
+			}
+			if b.RightClicked() {
+				s.openMenu(b, menu(a))
+			}
+			c2 := ink
+			if b.Hovered() {
+				c2 = k.foreground
+			}
+			b.Children(func() {
+				l := emph(c, a.Name, highlight, c2, true).FontSize(textXS).SingleLine().MinWidth(0)
+				if b.Hovered() {
+					l.Underline()
+				}
+			})
+		}
+	})
+}
+
+// likeButton is LikeButton.tsx: the heart, filled in the brand color when
+// the track is in Liked Songs, known through the library set.
+func (s *shell) likeButton(c *ui.Context, key, trackID string, size, pad float32) {
+	k := &s.k
+	s.ensureKnown(libTrack, trackID)
+	saved, _ := s.isSaved(libTrack, trackID)
+	label := "Save to Liked Songs"
+	if saved {
+		label = "Remove from Liked Songs"
+	}
+	b := ui.ButtonBase(c.Key(key)).Padding(pad).Shrink(0).Label(label).Tooltip(label).KeepFocus().Cursor(ui.CursorPointer)
+	ink, glyph := withAlpha(k.mutedForeground, 0.8), icon("heart")
+	switch {
+	case saved && b.Hovered():
+		ink, glyph = withAlpha(k.primary, 0.9), solidIcon("heart")
+	case saved:
+		ink, glyph = k.primary, solidIcon("heart")
+	case b.Hovered():
+		ink = k.foreground
+	}
+	if b.Clicked() {
+		s.toggleSaved(libTrack, trackID, "Could not update Liked Songs")
+	}
+	b.Children(func() { ui.Icon(c, glyph).FontSize(size).TextColor(ink) })
+}
+
+// glyph is a bare icon button, brightening to the foreground under the
+// pointer.
+func (s *shell) glyph(c *ui.Context, key, name, label string, size float32, ink ui.Color, filled bool) ui.Element {
+	return s.glyphButton(c, key, name, label, size, 4, ink, filled)
+}
+
+func (s *shell) glyphPad(c *ui.Context, key, name, label string, size, pad float32, ink ui.Color) ui.Element {
+	return s.glyphButton(c, key, name, label, size, pad, ink, false)
+}
+
+func (s *shell) glyphButton(c *ui.Context, key, name, label string, size, pad float32, ink ui.Color, filled bool) ui.Element {
+	k := &s.k
+	b := ui.ButtonBase(c.Key(key)).Padding(pad).Radius(rounded).Label(label).Tooltip(label).KeepFocus().Cursor(ui.CursorPointer)
+	if b.Hovered() {
+		ink = k.foreground
+	}
+	g := icon(name)
+	if filled {
+		g = solidIcon(name)
+	}
+	b.Children(func() { ui.Icon(c, g).FontSize(size).TextColor(ink) })
+	return b
+}
+
+// toggle is shuffle's and repeat's button: the brand color when on.
+func (s *shell) toggle(c *ui.Context, key, glyph, label string, on bool, size float32, disabled bool) bool {
+	k := &s.k
+	b := ui.ButtonBase(c.Key(key)).Padding(4).Label(label).Tooltip(label).Disabled(disabled).KeepFocus().Cursor(ui.CursorPointer)
+	ink := k.mutedForeground
+	switch {
+	case on && b.Hovered():
+		ink = withAlpha(k.primary, 0.9)
+	case on:
+		ink = k.primary
+	case b.Hovered():
+		ink = k.foreground
+	}
+	b.Opacity(dim(disabled, 0.4)).Children(func() { ui.Icon(c, icon(glyph)).FontSize(size).TextColor(ink) })
+	return b.Clicked()
+}

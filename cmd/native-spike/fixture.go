@@ -1,0 +1,163 @@
+package main
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"math"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/pkg/types"
+)
+
+// fixture is a Backend with canned data: no session, no network, so the UI
+// can be looked at and tested without a Spotify account or a running
+// aria.fm. It embeds a nil Backend: a method no override covers panics,
+// which names what a new page needs added here. calls, when set, records
+// what the UI asked for.
+type fixture struct {
+	Backend
+	calls chan string
+	saved map[string]bool
+}
+
+func newFixture() *fixture {
+	f := &fixture{saved: map[string]bool{}}
+	for _, t := range fixtureSongs {
+		f.saved[t.ID] = true
+	}
+	return f
+}
+
+func (f *fixture) record(s string) {
+	if f.calls != nil {
+		select {
+		case f.calls <- s:
+		default:
+		}
+	}
+}
+
+func (f *fixture) Resume() error                     { f.record("play"); return nil }
+func (f *fixture) Pause() error                      { f.record("pause"); return nil }
+func (f *fixture) Next() error                       { f.record("next"); return nil }
+func (f *fixture) Previous() error                   { f.record("previous"); return nil }
+func (f *fixture) Seek(int) error                    { f.record("seek"); return nil }
+func (f *fixture) SetVolume(int) error               { f.record("volume"); return nil }
+func (f *fixture) SetShuffle(bool) error             { f.record("shuffle"); return nil }
+func (f *fixture) SetRepeat(string) error            { f.record("repeat"); return nil }
+func (f *fixture) ShuffleLibrary() error             { f.record("shuffle-library"); return nil }
+func (f *fixture) PlayFromLibrary(string) error      { f.record("play-library"); return nil }
+func (f *fixture) AddToQueue(string) error           { f.record("queue"); return nil }
+func (f *fixture) StartRadio(string) error           { f.record("radio"); return nil }
+func (f *fixture) GetCurrentUserID() (string, error) { return "listener", nil }
+func (f *fixture) AddTracksToPlaylist(string, []string) error {
+	f.record("add-to-playlist")
+	return nil
+}
+func (f *fixture) GetMyPlaylistsAll() ([]types.Playlist, error) {
+	return []types.Playlist{
+		{ID: "pl-1", Name: "Late Night Drive", URI: "spotify:playlist:pl-1", Owner: types.UserRef{ID: "listener"}},
+		{ID: "pl-2", Name: "Gym", URI: "spotify:playlist:pl-2", Owner: types.UserRef{ID: "listener"}},
+	}, nil
+}
+func (f *fixture) SaveTracks(ids []string) error {
+	f.record("like")
+	for _, id := range ids {
+		f.saved[id] = true
+	}
+	return nil
+}
+func (f *fixture) RemoveSavedTracks(ids []string) error {
+	f.record("unlike")
+	for _, id := range ids {
+		delete(f.saved, id)
+	}
+	return nil
+}
+func (f *fixture) CheckSavedTracks(ids []string) ([]bool, error) {
+	out := make([]bool, len(ids))
+	for i, id := range ids {
+		out[i] = f.saved[id]
+	}
+	return out, nil
+}
+func (f *fixture) CheckSavedAlbums(ids []string) ([]bool, error) { return make([]bool, len(ids)), nil }
+func (f *fixture) CheckFollowingArtists(ids []string) ([]bool, error) {
+	return make([]bool, len(ids)), nil
+}
+func (f *fixture) CheckSavedPlaylist(string) (bool, error) { return false, nil }
+func (f *fixture) GetSavedTracks(limit, offset int) (*types.SavedTracksPage, error) {
+	page := &types.SavedTracksPage{Total: 412}
+	for _, t := range fixtureSongs {
+		page.Items = append(page.Items, types.SavedTrack{Track: t})
+	}
+	return page, nil
+}
+
+// fixtureSongs is the fixture's Liked Songs.
+var fixtureSongs = []types.Track{
+	fixtureTrack("Sleeptalk", "Sleeptalk (Deluxe)", 223_000, 0),
+	fixtureTrack("Crawl Back To My Coffin", "Creature In The Black Night", 242_000, 1),
+	fixtureTrack("Without Me", "Dark Sun", 224_000, 2),
+	fixtureTrack("Pale Moonlight", "Creature In The Black Night", 220_000, 1),
+	fixtureTrack("Neon Grave", "Dark Sun", 240_000, 2),
+	fixtureTrack("Dreamstate", "Dark Sun", 218_000, 2),
+	fixtureTrack("Burial Plot", "Sleeptalk (Deluxe)", 205_000, 0),
+	fixtureTrack("Midnight Lucidity", "Creature In The Black Night", 231_000, 1),
+}
+
+// fixtureHues tint each fixture album's cover.
+var fixtureHues = []float64{215, 345, 25}
+
+func fixtureTrack(name, album string, ms, cover int) types.Track {
+	id := fmt.Sprintf("fx-%d-%s", cover, name)
+	return types.Track{
+		ID:         id,
+		URI:        "spotify:track:" + id,
+		Name:       name,
+		DurationMs: ms,
+		Artists:    []types.Artist{{ID: "ar-dayseeker", URI: "spotify:artist:ar-dayseeker", Name: "Dayseeker"}},
+		Album: types.Album{
+			ID: fmt.Sprintf("al-%d", cover), URI: fmt.Sprintf("spotify:album:al-%d", cover), Name: album,
+			Images: []types.Image{{URL: fmt.Sprintf("fixture:cover:%d", cover)}},
+		},
+	}
+}
+
+// fixtureCover is a stand-in cover: a gradient in hue with a pale disc.
+func fixtureCover(hue float64) *ui.Bitmap {
+	const n = 160
+	img := image.NewRGBA(image.Rect(0, 0, n, n))
+	for y := range n {
+		for x := range n {
+			t := float64(y) / n
+			c := hsl(hue+40*t, 55, 18+30*t)
+			r, g, b := float64(c.R), float64(c.G), float64(c.B)
+			if d := math.Hypot(float64(x-n/2), float64(y)-n*0.4); d < 26 {
+				k := 1 - d/26
+				r, g, b = r+(255-r)*k, g+(240-g)*k, b+(230-b)*k
+			}
+			img.Set(x, y, color.RGBA{uint8(r), uint8(g), uint8(b), 255})
+		}
+	}
+	return ui.NewBitmap(img)
+}
+
+// loadFixture fills s as a signed-in session would: the library loaded and
+// Pale Moonlight 2:30 in and playing, unless idle.
+func loadFixture(s *shell, now time.Time, idle bool) {
+	for i, h := range fixtureHues {
+		s.art.put(fmt.Sprintf("fixture:cover:%d", i), fixtureCover(h))
+	}
+	s.acct = account{signedIn: true, session: "connected", version: "0.5.0", cacheUsed: 96_800_000, cacheCap: 8 << 30}
+	page, _ := s.b.GetSavedTracks(50, 0)
+	s.setLikedSongs(page)
+	s.st.volume = 70
+	if idle {
+		return
+	}
+	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: true, ProgressMs: 150_000, RepeatState: "off"}, now)
+}

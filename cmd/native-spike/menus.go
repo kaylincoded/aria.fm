@@ -1,0 +1,236 @@
+package main
+
+import (
+	"aria.fm/pkg/types"
+)
+
+// The frontend's context menus, lib/menus/*.ts, item for item. A menu is
+// built when it opens, from what the library set knows; what it doesn't
+// know yet it asks about, for the next time.
+
+func (s *shell) trackMenu(t *types.Track) []menuItem {
+	id, uri := t.ID, t.URI
+	saved, known := s.isSaved(libTrack, id)
+	uid, _ := peek[string](s, "user:id")
+	own := []menuItem{{label: "+ New playlist", onSelect: func() { s.requestNewPlaylist([]string{uri}) }}}
+	lists, _, _ := load(s, "user:playlists", func(b Backend) ([]types.Playlist, error) { return b.GetMyPlaylistsAll() })
+	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+	first := true
+	for _, p := range lists {
+		if uid != "" && p.Owner.ID != uid {
+			continue
+		}
+		if first {
+			own = append(own, menuSep())
+			first = false
+		}
+		p := p
+		own = append(own, menuItem{label: p.Name, onSelect: func() { s.addURIsToPlaylist(p.ID, p.Name, []string{uri}) }})
+	}
+
+	label := "Save to Liked Songs"
+	if saved {
+		label = "Remove from Liked Songs"
+	}
+	items := []menuItem{
+		{label: label, check: saved, onSelect: func() { s.toggleSaved(libTrack, id, "Could not update Liked Songs") }},
+		{label: "Add to playlist", trailing: "submenu", submenu: own},
+		{label: "Add to queue", onSelect: func() { s.addToQueue(uri) }},
+		s.startRadioItem(uri),
+		s.goToRadioItem(uri),
+		menuSep(),
+	}
+	switch len(t.Artists) {
+	case 0:
+	case 1:
+		a := t.Artists[0]
+		items = append(items, menuItem{label: "Go to artist", onSelect: func() { s.navArtist(a.ID) }})
+	default:
+		var sub []menuItem
+		for _, a := range t.Artists {
+			a := a
+			sub = append(sub, menuItem{label: a.Name, onSelect: func() { s.navArtist(a.ID) }})
+		}
+		items = append(items, menuItem{label: "Go to artist", trailing: "submenu", submenu: sub})
+	}
+	if albumID := t.Album.ID; albumID != "" {
+		items = append(items, menuItem{label: "Go to album", onSelect: func() { s.navAlbum(albumID) }})
+	}
+	if s.creditsAvailable() {
+		tt := *t
+		items = append(items, menuItem{label: "View credits", onSelect: func() { s.requestCredits(&tt) }})
+	}
+	items = append(items, menuSep())
+	if id != "" {
+		items = append(items, s.copyLinkItem("Copy link to song", trackURL(id)))
+	}
+	if !known {
+		s.ensureKnown(libTrack, id)
+	}
+	return items
+}
+
+func (s *shell) albumMenu(a *types.Album) []menuItem {
+	id, uri := a.ID, a.URI
+	saved, known := s.isSaved(libAlbum, id)
+	label := "Save to your library"
+	if saved {
+		label = "Remove from your library"
+	}
+	items := []menuItem{
+		{label: label, check: saved, onSelect: func() { s.toggleSaved(libAlbum, id, "Could not update library") }},
+		s.startRadioItem(uri),
+		s.goToRadioItem(uri),
+		menuSep(),
+	}
+	switch len(a.Artists) {
+	case 0:
+	case 1:
+		ar := a.Artists[0]
+		items = append(items, menuItem{label: "Go to artist", onSelect: func() { s.navArtist(ar.ID) }})
+	default:
+		var sub []menuItem
+		for _, ar := range a.Artists {
+			ar := ar
+			sub = append(sub, menuItem{label: ar.Name, onSelect: func() { s.navArtist(ar.ID) }})
+		}
+		items = append(items, menuItem{label: "Go to artist", trailing: "submenu", submenu: sub})
+	}
+	items = append(items, menuSep())
+	if id != "" {
+		items = append(items, s.copyLinkItem("Copy link to album", albumURL(id)))
+	}
+	if !known {
+		s.ensureKnown(libAlbum, id)
+	}
+	return items
+}
+
+func (s *shell) artistMenu(a *types.Artist) []menuItem {
+	id, uri := a.ID, a.URI
+	followed, known := s.isSaved(libArtist, id)
+	label := "Follow"
+	if followed {
+		label = "Unfollow"
+	}
+	items := []menuItem{
+		{label: label, check: followed, onSelect: func() { s.toggleSaved(libArtist, id, "Could not update follow") }},
+		s.startRadioItem(uri),
+		s.goToRadioItem(uri),
+	}
+	if id != "" {
+		items = append(items, menuSep(), s.copyLinkItem("Copy link to artist", artistURL(id)))
+	}
+	if !known {
+		s.ensureKnown(libArtist, id)
+	}
+	return items
+}
+
+// playlistMenu is buildPlaylistMenu; onEdit and onDelete are offered for
+// the listener's own playlists when given.
+func (s *shell) playlistMenu(p *types.Playlist, onEdit, onDelete func()) []menuItem {
+	id, uri := p.ID, p.URI
+	uid, _ := peek[string](s, "user:id")
+	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+	own := uid != "" && p.Owner.ID == uid
+	var items []menuItem
+	if own {
+		if onEdit != nil {
+			items = append(items, menuItem{label: "Edit details", onSelect: onEdit})
+		}
+		if onDelete != nil {
+			items = append(items, menuItem{label: "Delete playlist", danger: true, onSelect: onDelete})
+		}
+		if len(items) > 0 {
+			items = append(items, menuSep())
+		}
+	} else {
+		saved, known := s.isSaved(libPlaylist, id)
+		label := "Save to your library"
+		if saved {
+			label = "Remove from your library"
+		}
+		items = append(items,
+			menuItem{label: label, check: saved, onSelect: func() { s.toggleSaved(libPlaylist, id, "Could not update library") }},
+			menuSep())
+		if !known {
+			s.ensureKnown(libPlaylist, id)
+		}
+	}
+	items = append(items, s.startRadioItem(uri), s.goToRadioItem(uri))
+	if id != "" {
+		items = append(items, menuSep(), s.copyLinkItem("Copy link to playlist", playlistURL(id)))
+	}
+	return items
+}
+
+// startRadioItem and goToRadioItem are lib/menus/radio.ts.
+func (s *shell) startRadioItem(seed string) menuItem {
+	return menuItem{label: "Start radio", onSelect: func() {
+		b := s.b
+		go func() {
+			err := b.StartRadio(seed)
+			s.update(func() {
+				if err != nil {
+					s.toast(formatError(err, "Could not start radio"), toastError, "")
+				} else {
+					s.toast("Starting radio…", toastInfo, "spinner")
+				}
+			})
+		}()
+	}}
+}
+
+func (s *shell) goToRadioItem(seed string) menuItem {
+	return menuItem{label: "Go to radio", onSelect: func() { s.navRadio(seed) }}
+}
+
+func (s *shell) copyLinkItem(label, link string) menuItem {
+	return menuItem{label: label, trailing: "external", onSelect: func() {
+		s.pendingClipboard = link
+		s.toast("Link copied to clipboard", toastInfo, "link")
+	}}
+}
+
+// addToQueue is App.tsx's handleAddToQueue.
+func (s *shell) addToQueue(uri string) {
+	b := s.b
+	go func() {
+		err := b.AddToQueue(uri)
+		s.update(func() {
+			if err != nil {
+				s.toast(formatError(err, "Could not add to queue"), toastError, "")
+			} else {
+				s.toast("Added to queue", toastInfo, "queue")
+			}
+		})
+	}()
+}
+
+// addURIsToPlaylist is lib/addToPlaylist.ts.
+func (s *shell) addURIsToPlaylist(id, name string, uris []string) {
+	b := s.b
+	go func() {
+		err := b.AddTracksToPlaylist(id, uris)
+		s.update(func() {
+			if err != nil {
+				s.toast(formatError(err, "Couldn't add to playlist"), toastError, "")
+			} else {
+				s.toast("Added to "+name, toastInfo, "")
+			}
+		})
+	}()
+}
+
+// requestNewPlaylist opens playlistOps' new-playlist dialog for uris; the
+// dialog is drawn by the playlist track (aria.fm-epux.2) as an overlay.
+func (s *shell) requestNewPlaylist(uris []string) {
+	s.newPlaylistURIs = uris
+	s.newPlaylistOpen = true
+}
+
+// creditsAvailable and requestCredits are lib/creditsOps: the credits
+// modal is an overlay its track draws (aria.fm-epux.8).
+func (s *shell) creditsAvailable() bool        { return overlays["credits"] != nil }
+func (s *shell) requestCredits(t *types.Track) { s.creditsFor = t }
