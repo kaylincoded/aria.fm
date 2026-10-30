@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/settings"
 	"aria.fm/pkg/types"
 )
 
@@ -21,6 +22,11 @@ type fixture struct {
 	Backend
 	calls chan string
 	saved map[string]bool
+	// settings is the file the Preferences panes read and write
+	// (fixture_prefs.go), nil until something asks for it.
+	settings *settings.Settings
+	// failSet makes the Preferences setters fail, for the rollback path.
+	failSet bool
 }
 
 func newFixture() *fixture {

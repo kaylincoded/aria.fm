@@ -251,7 +251,9 @@ func (s *shell) globalShortcuts(c *ui.Context) {
 	if c.Shortcut(0, ui.KeySpace) {
 		s.togglePlay()
 	}
-	if c.Shortcut(0, ui.KeyEscape) && s.nav.canBack() && !s.menu.open {
+	// Escape pops the nav stack only when no overlay is consuming it
+	// (aria.fm-df1h), so one press never closes two things.
+	if c.Shortcut(0, ui.KeyEscape) && s.nav.canBack() && !s.menu.open && !s.preferencesOpen {
 		s.nav.back()
 	}
 }
