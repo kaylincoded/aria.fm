@@ -111,7 +111,7 @@ func loadLive(a *app.App, s *shell, update func(func())) {
 	}()
 	go func() {
 		if q, err := a.GetQueue(); err == nil && q != nil {
-			update(func() { s.queued = q.Queued })
+			update(func() { s.queued = q.Queued; s.setQueue(q) })
 		}
 		if seed := a.ActiveRadioSeed(); seed != "" {
 			update(func() { s.radioOn, s.radioSeed = true, seed })
@@ -158,6 +158,8 @@ func (e *emitter) Emit(event string, data any) {
 			if q != nil {
 				e.s.queued = q.Queued
 			}
+			// The queue panel shows the snapshot itself, not just its count.
+			e.s.setQueue(q)
 		})
 	case "radio:started":
 		seed, _ := data.(string)

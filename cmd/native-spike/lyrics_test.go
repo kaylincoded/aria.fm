@@ -1,0 +1,200 @@
+package main
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/pkg/types"
+)
+
+// lyricsStateOf is the page's own state, for asserting what the frame put
+// there: the active line, where the scroller is, and whether auto-follow is
+// paused.
+func lyricsStateOf(s *shell) *lyricsState {
+	return featureState(s, "lyrics", func() *lyricsState { return &lyricsState{active: -1, lastFocus: -1} })
+}
+
+// openLyrics is the transport's mic toggle.
+func openLyrics(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if err := tt.Click("Lyrics"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+}
+
+// playing puts a track on the player at ms, as a playback:state would.
+func playing(s *shell, tt *ui.Tester, track *types.Track, ms int) {
+	s.st.apply(&types.PlaybackState{Item: track, IsPlaying: true, ProgressMs: ms, RepeatState: "off"}, tt.Now())
+	settle(tt)
+}
+
+// The synced path: the lines are there, the active one follows the clock,
+// and the footer names the provider.
+func TestLyricsFollowProgress(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	openLyrics(t, tt)
+	if !s.lyricsOpen {
+		t.Fatal("the mic toggle didn't open lyrics")
+	}
+	if got := next(t, calls); got != "lyrics" {
+		t.Errorf("opening lyrics called %q", got)
+	}
+	for _, want := range []string{"Pale moonlight on the water", "Counting all the ways I lost you", "MUSIXMATCH · SYNCED"} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q among %q", want, tt.Texts())
+		}
+	}
+	// The BackBar is gone while lyrics are up, and the close button is the
+	// visible way out (aria.fm-df1h).
+	if _, ok := tt.Find("Close lyrics"); !ok {
+		t.Error("no way out of the lyrics page")
+	}
+	st := lyricsStateOf(s)
+	// 2:30 into the fixture's track: the line that started at 2:24.5.
+	if st.active != 23 {
+		t.Fatalf("at 2:30 the active line is %d, want 23", st.active)
+	}
+	was := st.scroll.Y
+	tt.Advance(20 * time.Second)
+	settle(tt)
+	if st.active <= 23 {
+		t.Errorf("twenty seconds on the active line is still %d", st.active)
+	}
+	if st.scroll.Y == was {
+		t.Errorf("the lyrics didn't follow: still at %v", st.scroll.Y)
+	}
+}
+
+// A manual scroll pauses auto-follow for AUTO_RESUME_MS, then it resumes.
+func TestLyricsManualScrollPausesFollow(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	openLyrics(t, tt)
+	st := lyricsStateOf(s)
+	// Settle past the tail of the first placement, so the wheel reads as the
+	// listener's rather than as our own scroll.
+	tt.Advance(2 * time.Second)
+	settle(tt)
+	tt.Scroll(640, 400, 0, -240)
+	settle(tt)
+	if !st.autoPaused {
+		t.Fatalf("scrolling didn't pause auto-follow (Y %v)", st.scroll.Y)
+	}
+	parked := st.scroll.Y
+	// The line changes while paused, and the page stays where it was put.
+	tt.Advance(lyricsAutoResume / 2)
+	settle(tt)
+	if !st.autoPaused {
+		t.Error("auto-follow resumed early")
+	}
+	if st.scroll.Y != parked {
+		t.Errorf("paused, the page moved from %v to %v", parked, st.scroll.Y)
+	}
+	tt.Advance(lyricsAutoResume)
+	settle(tt)
+	if st.autoPaused {
+		t.Error("auto-follow never resumed")
+	}
+}
+
+// UNSYNCED lyrics are a plain centered list: no follow, and the footer says so.
+func TestLyricsUnsynced(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	playing(s, tt, &fixtureSongs[0], 30_000)
+	openLyrics(t, tt)
+	for _, want := range []string{"You talk in your sleep again", "MUSIXMATCH · UNSYNCED"} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q among %q", want, tt.Texts())
+		}
+	}
+	if st := lyricsStateOf(s); st.synced {
+		t.Error("an UNSYNCED blob took the synced path")
+	}
+}
+
+// Nothing playing, no lyrics, and a failed fetch each have their own state;
+// Retry fetches again.
+func TestLyricsEmptyStates(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 800, true)
+	s.lyricsOpen = true
+	settle(tt)
+	if !tt.HasText("Nothing playing") || !tt.HasText("Start a track to see its lyrics here.") {
+		t.Errorf("idle, texts %q", tt.Texts())
+	}
+	playing(s, tt, &fixtureSongs[4], 1_000) // Neon Grave: Spotify has none
+	if !tt.HasText("No lyrics available") || !tt.HasText("Spotify doesn't have lyrics for this track.") {
+		t.Errorf("without lyrics, texts %q", tt.Texts())
+	}
+	playing(s, tt, &fixtureSongs[5], 1_000) // Dreamstate: the fetch fails
+	if !tt.HasText("Lyrics failed to load") || !tt.HasText("spotify 502: lyrics are unavailable right now") {
+		t.Errorf("after a failure, texts %q", tt.Texts())
+	}
+	drain(calls)
+	if err := tt.Click("Retry"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := next(t, calls); got != "lyrics" {
+		t.Errorf("Retry called %q", got)
+	}
+}
+
+// The close button closes the page, and the shell draws the BackBar again.
+func TestLyricsClose(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	openLyrics(t, tt)
+	if err := tt.Click("Close lyrics"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if s.lyricsOpen {
+		t.Error("the close button left the lyrics up")
+	}
+	if !tt.HasText("Library") {
+		t.Errorf("the page didn't come back: %q", tt.Texts())
+	}
+}
+
+// drain empties the calls the fixture has recorded so far.
+func drain(calls chan string) {
+	for {
+		select {
+		case <-calls:
+		default:
+			return
+		}
+	}
+}
+
+// TestLyricsScreenshots writes the page at the widths the layout changes at.
+func TestLyricsScreenshots(t *testing.T) {
+	for _, sz := range []struct{ w, h int }{{1600, 900}, {1100, 760}, {800, 700}, {622, 685}, {420, 760}} {
+		s, tt, _ := newTestShell(t, sz.w, sz.h, false)
+		// Below md the mic moves into the bar's More sheet; the toggle it
+		// sets is the same one.
+		s.lyricsOpen = true
+		tt.Advance(time.Second)
+		settle(tt)
+		shot(t, tt, fmt.Sprintf("lyrics-%dx%d", sz.w, sz.h))
+	}
+	// The states, at one width each.
+	s, tt, _ := newTestShell(t, 1100, 760, false)
+	playing(s, tt, &fixtureSongs[0], 30_000)
+	openLyrics(t, tt)
+	settle(tt)
+	shot(t, tt, "lyrics-unsynced")
+
+	s, tt, _ = newTestShell(t, 1100, 760, false)
+	playing(s, tt, &fixtureSongs[5], 1_000)
+	openLyrics(t, tt)
+	settle(tt)
+	shot(t, tt, "lyrics-error")
+
+	s, tt, _ = newTestShell(t, 1100, 760, true)
+	s.lyricsOpen = true
+	settle(tt)
+	shot(t, tt, "lyrics-idle")
+}
