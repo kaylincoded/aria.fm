@@ -52,11 +52,32 @@ func fmtTime(ms int) string {
 	return fmt.Sprintf("%d:%02d", sec/60, sec%60)
 }
 
+// plural is lib/plural.ts: the count and the noun agreeing in number,
+// grouped — a four-figure library reads badly without it.
 func plural(n int, noun string) string {
 	if n == 1 {
 		return "1 " + noun
 	}
-	return fmt.Sprintf("%d %ss", n, noun)
+	return comma(n) + " " + noun + "s"
+}
+
+// comma groups a count in threes, as JavaScript's toLocaleString does for
+// the frontend's captions.
+func comma(n int) string {
+	s := itoa(n)
+	neg := strings.HasPrefix(s, "-")
+	s = strings.TrimPrefix(s, "-")
+	var b strings.Builder
+	for i, d := range s {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(d)
+	}
+	if neg {
+		return "-" + b.String()
+	}
+	return b.String()
 }
 
 func fmtBytes(n uint64) string {
