@@ -51,7 +51,7 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 				s.detailSkeleton(c, w)
 				return
 			}
-			s.emptyState(c, "Couldn't load album", formatError(err, ""))
+			s.emptyState(c, "error", nil, 0, "Couldn't load album", formatError(err, ""), nil)
 		})
 		return
 	}

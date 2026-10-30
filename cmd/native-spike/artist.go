@@ -73,14 +73,15 @@ func (s *shell) artistPage(c *ui.Context, r route, w float32) {
 	}
 	s.registerHero(r.key(), heroURL)
 
-	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+	scroll := ui.Scroll(c).Grow(1).MinHeight(0)
+	scroll.Children(func() {
 		if artist == nil {
 			if !artistDone {
 				s.artistHeaderSkeleton(c, w)
 				return
 			}
 			ui.Column(c).PaddingX(24).PaddingY(24).Children(func() {
-				s.emptyState(c, "Couldn't load artist", formatError(artistErr, ""))
+				s.emptyState(c, "error", nil, 0, "Couldn't load artist", formatError(artistErr, ""), nil)
 			})
 			return
 		}
@@ -94,7 +95,7 @@ func (s *shell) artistPage(c *ui.Context, r route, w float32) {
 		}
 		ui.Column(c).PaddingX(px).PaddingY(24).Gap(40).Children(func() {
 			if len(top) > 0 {
-				s.popularSection(c, st, artist, top, heroURL, w)
+				s.popularSection(c, st, artist, top, heroURL, scroll, w)
 			}
 			g := groupAlbums(albums)
 			for _, sec := range []struct {
@@ -173,7 +174,7 @@ func (s *shell) artistHeaderSkeleton(c *ui.Context, w float32) {
 
 // popularSection is the artist's top tracks: the Play pill plays them as an
 // explicit URI list, since tracks spanning albums have no single context.
-func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, top []types.Track, heroURL string, w float32) {
+func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, top []types.Track, heroURL string, scroll ui.Element, w float32) {
 	k := &s.k
 	uris := make([]string, 0, len(top))
 	for i := range top {
@@ -211,7 +212,7 @@ func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 		if s.st.track != nil {
 			cur = s.st.track.URI
 		}
-		s.frostPanel(c, "popular-panel", heroURL, 8, func() {
+		s.frostPanel(c, "popular-panel", heroURL, scroll, 8, func() {
 			ui.Column(c).Gap(2).Children(func() {
 				for i := range shown {
 					t := &shown[i]
