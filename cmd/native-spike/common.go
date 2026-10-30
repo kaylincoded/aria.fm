@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/pkg/types"
 )
 
 // emph is lib/libraryFilter's Emph: text with the first match of q set
@@ -34,3 +36,43 @@ func normQuery(s string) string { return strings.ToLower(s) }
 
 // sinTurn is sin of a fraction of a turn.
 func sinTurn(t float64) float64 { return math.Sin(2 * math.Pi * t) }
+
+// emptyState is EmptyState.tsx: a title and the hint under it, centered.
+func (s *shell) emptyState(c *ui.Context, title, hint string) {
+	k := &s.k
+	ui.Column(c.Key("empty")).PaddingX(24).PaddingY(64).Gap(12).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		ui.Text(c, title).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.8)).TextAlign(ui.Center)
+		if hint != "" {
+			ui.Text(c, hint).FontSize(textXS).LineHeight(1.625).MaxWidth(384).
+				TextColor(withAlpha(k.mutedForeground, 0.6)).TextAlign(ui.Center)
+		}
+	})
+}
+
+// playInContext is App.tsx's handlePlayInContext: start at trackURI but keep
+// the album or playlist context, so Next advances through it.
+func (s *shell) playInContext(contextURI, trackURI string) {
+	pending := trackURI
+	if pending == "" {
+		pending = contextURI
+	}
+	s.playURI(pending, func() error {
+		return s.b.Play(types.PlayRequest{ContextURI: contextURI, OffsetURI: trackURI})
+	})
+}
+
+// playTrackList is App.tsx's handlePlayTrackList, for a list with no context
+// URI of its own (an artist's top tracks). A single URI would end with no
+// successor and leave Spotify stuck, so the whole list is the context.
+func (s *shell) playTrackList(uris []string, offsetURI string) {
+	if len(uris) == 0 {
+		return
+	}
+	pending := offsetURI
+	if pending == "" {
+		pending = uris[0]
+	}
+	s.playURI(pending, func() error {
+		return s.b.Play(types.PlayRequest{URIs: uris, OffsetURI: offsetURI})
+	})
+}

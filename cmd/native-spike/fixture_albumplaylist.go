@@ -28,7 +28,7 @@ var fixtureAlbumMeta = map[string]struct {
 	"al-2": {"single", "2022", "year", 3},
 }
 
-func (f *fixture) GetAlbum(id string) (*types.Album, error) {
+func (f *fixture) albumTrackAlbum(id string) (*types.Album, error) {
 	f.record("album")
 	// al-hint is what a list or search response carries: no track list at
 	// all, which the page must survive.
@@ -64,16 +64,11 @@ func (f *fixture) GetAlbumTracksAll(id string, offset int) ([]types.Track, error
 	return all[offset:], nil
 }
 
-func (f *fixture) GetArtist(id string) (*types.Artist, error) {
+func (f *fixture) albumTrackArtist(id string) (*types.Artist, error) {
 	f.record("artist")
 	a := fixtureArtist
 	a.ID, a.URI = id, "spotify:artist:"+id
 	return &a, nil
-}
-
-func (f *fixture) Play(req types.PlayRequest) error {
-	f.record("play-context")
-	return nil
 }
 
 // fixtureAlbumPage is how many tracks GetAlbum returns inline, as
