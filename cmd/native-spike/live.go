@@ -14,6 +14,7 @@ import (
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/secretstore"
 	"aria.fm/internal/settings"
+	"aria.fm/internal/updater"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
 	"aria.fm/provider/spotify"
@@ -87,16 +88,28 @@ func openApp() (*app.App, error) {
 // beside the main thread.
 func loadLive(a *app.App, s *shell, update func(func())) {
 	go func() {
+		ss := a.GetSessionState()
 		acct := account{
 			signedIn: a.IsSignedIn(),
-			session:  string(a.GetSessionState().State),
+			session:  string(ss.State),
 			version:  a.GetVersion(),
 		}
 		if cs := a.GetCacheStats(); cs.Enabled {
 			acct.cacheUsed, acct.cacheCap = cs.UsedBytes, cs.LimitBytes
 		}
-		update(func() { s.acct = acct })
+		// reach:state is emitted only on change, so seed the second axis
+		// too or the strip would wait for the next poll (aria.fm-o8dt).
+		reach := a.GetReachState()
+		at := time.Now()
+		update(func() {
+			s.acct = acct
+			s.conn.reach = reach
+			s.applySession(ss, at)
+		})
 	}()
+	// The backend owns the What's New gate; nothing pending means stay
+	// silent (aria.fm-7lx1).
+	s.pendingWhatsNew()
 	go func() {
 		if q, err := a.GetQueue(); err == nil && q != nil {
 			update(func() { s.queued = q.Queued; s.setQueue(q) })
@@ -134,11 +147,48 @@ func (e *emitter) Emit(event string, data any) {
 		})
 	case "session:state":
 		if p, ok := data.(app.SessionStatePayload); ok {
+			at := time.Now()
 			e.update(func() {
-				e.s.acct.session = string(p.State)
+				e.s.applySession(p, at)
 				e.s.acct.signedIn = e.a.IsSignedIn()
 			})
 		}
+	case "reach:state":
+		if p, ok := data.(app.ReachStatePayload); ok {
+			e.update(func() { e.s.conn.reach = p })
+		}
+	case "connect:revoked":
+		// The refresh token is dead (revoked, or a password change). Drop to
+		// the sign-in stage and say so — retrying cannot recover it.
+		msg := "Session expired — please sign in again."
+		if t, ok := data.(string); ok && t != "" {
+			msg = t
+		}
+		e.update(func() {
+			e.s.acct.signedIn = false
+			e.s.toast(msg, toastError, "")
+		})
+	case "connect:error":
+		// ConnectionBanner covers the transient states; toast only when
+		// idle or connected, where the error is genuinely unexpected.
+		msg, _ := data.(string)
+		e.update(func() {
+			if cur := e.s.acct.session; cur != "" && cur != "idle" && cur != "connected" {
+				return
+			}
+			if msg == "" {
+				msg = "connect error"
+			}
+			e.s.toast(msg, toastError, "")
+		})
+	case "update:available":
+		// Auto-check-on-launch found a newer release. An unobtrusive nudge;
+		// the install itself lives in Preferences ▸ About.
+		v := ""
+		if info, ok := data.(*updater.UpdateInfo); ok && info != nil && info.Version != "" {
+			v = info.Version + " "
+		}
+		e.update(func() { e.s.toast("Update "+v+"available — Preferences ▸ About", toastInfo, "") })
 	case "queue:state":
 		q, _ := data.(*types.Queue)
 		e.update(func() {
@@ -163,4 +213,18 @@ func (e *emitter) Emit(event string, data any) {
 			})
 		}
 	}
+}
+
+// applySession takes a session:state payload. The lifecycle's own clock
+// starts over only when the lifecycle changes, which is what reveals the
+// connecting and reconnecting strips; the countdown's restarts whenever the
+// backend names a new wait (banner.go).
+func (s *shell) applySession(p app.SessionStatePayload, at time.Time) {
+	if s.acct.session != string(p.State) {
+		s.acct.session, s.conn.stateSince = string(p.State), at
+	}
+	if s.conn.nextRetryMs != p.NextRetryInMs {
+		s.conn.nextRetryMs, s.conn.retrySince = p.NextRetryInMs, at
+	}
+	s.conn.attempt, s.conn.maxAttempts = p.Attempt, p.MaxAttempts
 }

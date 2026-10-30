@@ -21,6 +21,9 @@ type fixture struct {
 	Backend
 	calls chan string
 	saved map[string]bool
+	// conn is the account and connectivity the fixture reports, which a
+	// test sets before the shell asks (fixture_states.go).
+	conn fixtureConn
 }
 
 func newFixture() *fixture {
@@ -153,6 +156,9 @@ func loadFixture(s *shell, now time.Time, idle bool) {
 		put(s.art)
 	}
 	s.acct = account{signedIn: true, session: "connected", version: "0.5.0", cacheUsed: 96_800_000, cacheCap: 8 << 30}
+	// The session has been settled since before the window opened, and the
+	// reachability axis reads whatever the fixture holds (aria.fm-epux.8).
+	s.conn.stateSince, s.conn.reach = now, s.b.GetReachState()
 	page, _ := s.b.GetSavedTracks(50, 0)
 	s.setLikedSongs(page)
 	s.st.volume = 70
