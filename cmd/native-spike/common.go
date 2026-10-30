@@ -1,7 +1,6 @@
 package main
 
 import (
-	"math"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -31,6 +30,3 @@ func emph(c *ui.Context, text, q string, ink ui.Color, muted bool) ui.Element {
 
 // normQuery is lib/libraryFilter's: case folded, so a match ignores case.
 func normQuery(s string) string { return strings.ToLower(s) }
-
-// sinTurn is sin of a fraction of a turn.
-func sinTurn(t float64) float64 { return math.Sin(2 * math.Pi * t) }
