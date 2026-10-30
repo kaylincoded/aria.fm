@@ -109,6 +109,10 @@ var fixtureSongs = []types.Track{
 	fixtureTrack("Midnight Lucidity", "Creature In The Black Night", 231_000, 1),
 }
 
+// fixtureArt is the artwork a track's own fixture file registers past the
+// album covers, appended in its init.
+var fixtureArt []func(*artwork)
+
 // fixtureHues tint each fixture album's cover.
 var fixtureHues = []float64{215, 345, 25}
 
@@ -151,6 +155,9 @@ func fixtureCover(hue float64) *ui.Bitmap {
 func loadFixture(s *shell, now time.Time, idle bool) {
 	for i, h := range fixtureHues {
 		s.art.put(fmt.Sprintf("fixture:cover:%d", i), fixtureCover(h))
+	}
+	for _, put := range fixtureArt {
+		put(s.art)
 	}
 	s.acct = account{signedIn: true, session: "connected", version: "0.5.0", cacheUsed: 96_800_000, cacheCap: 8 << 30}
 	page, _ := s.b.GetSavedTracks(50, 0)
