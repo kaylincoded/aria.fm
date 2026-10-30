@@ -224,6 +224,9 @@ func registerOverlay(name string, fn func(s *shell, c *ui.Context, w float32)) {
 func (s *shell) pageStack(c *ui.Context, w float32) {
 	r := s.nav.current()
 	ui.Box(c).Grow(1).MinHeight(0).Clip().Children(func() {
+		// The hero photo behind the detail pages, painted once for the whole
+		// stack rather than per page (aria.fm-epux.3, hero.go).
+		s.heroBackdrop(c, r)
 		fn := pages[r.kind]
 		if fn == nil {
 			s.detailPlaceholder(c, r)
