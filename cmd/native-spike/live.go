@@ -1,0 +1,176 @@
+package main
+
+import (
+	"fmt"
+	"log"
+	"log/slog"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"aria.fm/app"
+	"aria.fm/internal/audio"
+	"aria.fm/internal/cache"
+	"aria.fm/internal/librespot"
+	"aria.fm/internal/secretstore"
+	"aria.fm/internal/settings"
+	"aria.fm/internal/webapi"
+	"aria.fm/pkg/types"
+	"aria.fm/provider/spotify"
+	"aria.fm/sdk/host"
+	"aria.fm/sdk/manifest"
+)
+
+// linkedSigner is cmd/aria-server's: the fingerprint of aria-fm-release.pub,
+// which official linked providers are bound to.
+const linkedSigner = "sha256:477280596d2ec0723fe539f395ada2831bfcf9920d09a01475049a36e5ac3a7d"
+
+// openApp builds app.App as cmd/aria-server does, minus the HTTP server, the
+// WebSocket hub and the shell watchdog: in a native window App's events go
+// straight to the view, in-process.
+func openApp() (*app.App, error) {
+	// Before the cdylib starts threads of its own (aria.fm-0in3). Unix only;
+	// the spike is a Linux and macOS build.
+	signal.Ignore(syscall.SIGPIPE)
+
+	official := map[string]string{spotify.ID: linkedSigner}
+	bindings, _, err := manifest.NewBindings(official, nil)
+	if err != nil {
+		return nil, err
+	}
+	registry, err := host.NewRegistry(host.Config{Bindings: bindings, Secrets: secretstore.Keyring{}, Log: slog.Default()})
+	if err != nil {
+		return nil, err
+	}
+	var sp *spotify.Provider
+	reg := spotify.Registration(linkedSigner)
+	newSpotify := reg.New
+	reg.New = func(svc host.Services) (any, error) {
+		v, err := newSpotify(svc)
+		sp, _ = v.(*spotify.Provider)
+		return v, err
+	}
+	spH, err := registry.Register(reg)
+	if err != nil {
+		return nil, fmt.Errorf("register %s: %w", spotify.ID, err)
+	}
+
+	authMgr, sessionAuthMgr := sp.WebAPI, sp.Session
+	var lrs *librespot.Session
+	if s, err := librespot.Open(); err != nil {
+		log.Printf("native: librespot.Open: %v", err)
+	} else {
+		lrs = s
+	}
+	var out *audio.Player
+	if p, err := audio.New(); err != nil {
+		log.Printf("native: audio.New: %v", err)
+	} else {
+		out = p
+	}
+	cacheRoot, err := cache.Resolve()
+	if err != nil {
+		cacheRoot = ""
+	}
+	store, err := settings.NewStore("")
+	if err != nil {
+		store = nil
+	}
+	a := app.New(authMgr, sessionAuthMgr, webapi.New(authMgr), lrs, out, cacheRoot, store)
+	if signIn, ok := spH.Auth(); ok {
+		app.ConnectSignIn(a, signIn, sp.Credentials)
+	}
+	return a, nil
+}
+
+// loadLive fills the sidebar's diagnostics and the Library's first page,
+// beside the main thread.
+func loadLive(a *app.App, s *shell, update func(func())) {
+	go func() {
+		acct := account{
+			signedIn: a.IsSignedIn(),
+			session:  string(a.GetSessionState().State),
+			version:  a.GetVersion(),
+		}
+		if cs := a.GetCacheStats(); cs.Enabled {
+			acct.cacheUsed, acct.cacheCap = cs.UsedBytes, cs.LimitBytes
+		}
+		update(func() { s.acct = acct })
+	}()
+	go func() {
+		page, err := a.GetSavedTracks(50, 0)
+		update(func() {
+			s.songs.loaded = true
+			if err != nil {
+				s.songs.failed = true
+				log.Printf("native: liked songs: %v", err)
+				return
+			}
+			s.setLikedSongs(page)
+		})
+	}()
+	go func() {
+		if q, err := a.GetQueue(); err == nil && q != nil {
+			update(func() { s.queued = q.Queued })
+		}
+		if seed := a.ActiveRadioSeed(); seed != "" {
+			update(func() { s.radioOn, s.radioSeed = true, seed })
+		}
+	}()
+	go func() {
+		if ps, err := a.GetPlaybackState(); err == nil && ps != nil {
+			at := time.Now()
+			update(func() { s.st.apply(ps, at) })
+		}
+	}()
+}
+
+// emitter is app.Emitter delivering App's events to the window's main
+// thread.
+type emitter struct {
+	update func(func())
+	s      *shell
+	a      *app.App
+}
+
+func (e *emitter) Emit(event string, data any) {
+	switch event {
+	case "playback:state":
+		ps, _ := data.(*types.PlaybackState)
+		at := time.Now()
+		e.update(func() {
+			e.s.st.apply(ps, at)
+			if t := e.s.st.track; t != nil && e.s.pendingPlayURI == t.URI {
+				e.s.pendingPlayURI = ""
+			}
+		})
+	case "session:state":
+		if p, ok := data.(app.SessionStatePayload); ok {
+			e.update(func() {
+				e.s.acct.session = string(p.State)
+				e.s.acct.signedIn = e.a.IsSignedIn()
+			})
+		}
+	case "queue:state":
+		q, _ := data.(*types.Queue)
+		e.update(func() {
+			e.s.queued = 0
+			if q != nil {
+				e.s.queued = q.Queued
+			}
+		})
+	case "radio:started":
+		seed, _ := data.(string)
+		e.update(func() { e.s.radioOn, e.s.radioSeed = true, seed })
+	case "radio:stopped":
+		e.update(func() { e.s.radioOn, e.s.radioSeed = false, "" })
+	case "volume:local":
+		if v, ok := data.(int); ok {
+			e.update(func() {
+				if !e.s.st.dragging {
+					e.s.st.volume = float64(v)
+				}
+			})
+		}
+	}
+}
