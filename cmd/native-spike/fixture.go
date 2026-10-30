@@ -25,7 +25,7 @@ type fixture struct {
 
 func newFixture() *fixture {
 	f := &fixture{saved: map[string]bool{}}
-	for _, t := range fixtureSongs {
+	for _, t := range fixtureSavedAll() {
 		f.saved[t.ID] = true
 	}
 	return f
@@ -57,12 +57,7 @@ func (f *fixture) AddTracksToPlaylist(string, []string) error {
 	f.record("add-to-playlist")
 	return nil
 }
-func (f *fixture) GetMyPlaylistsAll() ([]types.Playlist, error) {
-	return []types.Playlist{
-		{ID: "pl-1", Name: "Late Night Drive", URI: "spotify:playlist:pl-1", Owner: types.UserRef{ID: "listener"}},
-		{ID: "pl-2", Name: "Gym", URI: "spotify:playlist:pl-2", Owner: types.UserRef{ID: "listener"}},
-	}, nil
-}
+func (f *fixture) GetMyPlaylistsAll() ([]types.Playlist, error) { return fixturePlaylists, nil }
 func (f *fixture) SaveTracks(ids []string) error {
 	f.record("like")
 	for _, id := range ids {
@@ -90,14 +85,11 @@ func (f *fixture) CheckFollowingArtists(ids []string) ([]bool, error) {
 }
 func (f *fixture) CheckSavedPlaylist(string) (bool, error) { return false, nil }
 func (f *fixture) GetSavedTracks(limit, offset int) (*types.SavedTracksPage, error) {
-	page := &types.SavedTracksPage{Total: 412}
-	for _, t := range fixtureSongs {
-		page.Items = append(page.Items, types.SavedTrack{Track: t})
-	}
-	return page, nil
+	return fixtureSavedTracks(limit, offset), nil
 }
 
-// fixtureSongs is the fixture's Liked Songs.
+// fixtureSongs are the named tracks the fixture's Liked Songs opens with;
+// fixtureSavedAll (fixture_librarytabs.go) carries the rest.
 var fixtureSongs = []types.Track{
 	fixtureTrack("Sleeptalk", "Sleeptalk (Deluxe)", 223_000, 0),
 	fixtureTrack("Crawl Back To My Coffin", "Creature In The Black Night", 242_000, 1),
@@ -113,8 +105,9 @@ var fixtureSongs = []types.Track{
 // album covers, appended in its init.
 var fixtureArt []func(*artwork)
 
-// fixtureHues tint each fixture album's cover.
-var fixtureHues = []float64{215, 345, 25}
+// fixtureHues tint each fixture cover: the first three are the Liked
+// Songs albums', the rest the library tabs' cards (aria.fm-epux.5).
+var fixtureHues = []float64{215, 345, 25, 190, 285, 55, 160, 320, 95, 240}
 
 func fixtureTrack(name, album string, ms, cover int) types.Track {
 	id := fmt.Sprintf("fx-%d-%s", cover, name)
