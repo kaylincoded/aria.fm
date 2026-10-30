@@ -270,18 +270,6 @@ func TestPaletteLibraryAboveCommands(t *testing.T) {
 	}
 }
 
-// drain takes the calls a warm-up made, so what follows reads the next one
-// the test's own action causes.
-func drain(calls chan string) {
-	for {
-		select {
-		case <-calls:
-		default:
-			return
-		}
-	}
-}
-
 // TestPaletteScreenshots writes the palette at the widths it is sized
 // against: 92vw up to a 576 cap.
 func TestPaletteScreenshots(t *testing.T) {

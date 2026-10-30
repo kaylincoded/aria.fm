@@ -173,31 +173,8 @@ func legacyDate(d *sdk.Date) (date, precision string) {
 	return y, "year"
 }
 
-func pad2(n int) string {
-	if n < 10 {
-		return "0" + itoa(n)
-	}
-	return itoa(n)
-}
-
 var albumTypeNames = map[sdk.AlbumType]string{
 	sdk.AlbumType_ALBUM_TYPE_ALBUM:       "album",
 	sdk.AlbumType_ALBUM_TYPE_SINGLE:      "single",
 	sdk.AlbumType_ALBUM_TYPE_COMPILATION: "compilation",
-}
-
-// releaseYear is lib/entity.ts's releaseYearOf over the legacy string: the
-// year of a release date, or 0 when the provider doesn't know it.
-func releaseYear(date string) int {
-	if len(date) < 4 {
-		return 0
-	}
-	y := 0
-	for _, r := range date[:4] {
-		if r < '0' || r > '9' {
-			return 0
-		}
-		y = y*10 + int(r-'0')
-	}
-	return y
 }

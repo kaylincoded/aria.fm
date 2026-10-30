@@ -4,47 +4,14 @@ import (
 	"fmt"
 	"strings"
 
-	"aria.fm/pkg/types"
 	sdk "aria.fm/sdk/schema/v1alpha1"
 )
 
 // The fixture's answers for the Search page and the command palette
-// (aria.fm-epux.4): the listener's whole library, and a canned catalog the
-// provider "finds" for any query, so the page and the palette can be looked
-// at without an account.
-
-func (f *fixture) GetSavedTracksAll() ([]types.SavedTrack, error) {
-	out := make([]types.SavedTrack, 0, len(fixtureSongs))
-	for _, t := range fixtureSongs {
-		out = append(out, types.SavedTrack{Track: t})
-	}
-	return out, nil
-}
-
-func (f *fixture) GetFollowedArtistsAll() ([]types.Artist, error) {
-	return []types.Artist{
-		{ID: "ar-dayseeker", URI: "spotify:artist:ar-dayseeker", Name: "Dayseeker",
-			Images: []types.Image{{URL: "fixture:cover:1"}}},
-		{ID: "ar-sleeptoken", URI: "spotify:artist:ar-sleeptoken", Name: "Sleep Token",
-			Images: []types.Image{{URL: "fixture:cover:0"}}},
-	}, nil
-}
-
-func (f *fixture) GetSavedAlbumsAll() ([]types.Album, error) {
-	out := make([]types.Album, 0, len(fixtureHues))
-	for i, name := range []string{"Sleeptalk (Deluxe)", "Creature In The Black Night", "Dark Sun"} {
-		out = append(out, types.Album{
-			ID: fmt.Sprintf("al-%d", i), URI: fmt.Sprintf("spotify:album:al-%d", i), Name: name,
-			Images:  []types.Image{{URL: fmt.Sprintf("fixture:cover:%d", i)}},
-			Artists: []types.Artist{{ID: "ar-dayseeker", URI: "spotify:artist:ar-dayseeker", Name: "Dayseeker"}},
-			// The Search page's album card shows the release year.
-			ReleaseDate: []string{"2019-11-01", "2021-09-10", "2024-03-22"}[i],
-		})
-	}
-	return out, nil
-}
-
-func (f *fixture) Play(types.PlayRequest) error { f.record("play-track"); return nil }
+// (aria.fm-epux.4): a canned catalog the provider "finds", so the page and
+// the palette can be looked at without an account. The listener's own
+// library — the saved tracks, albums, artists and playlists the palette
+// pins above it — is the Library tabs' (fixture_librarytabs.go).
 
 // Search matches the canned catalog on the title, the artists and the
 // album, as a stub provider: enough of each kind for the four tabs and the

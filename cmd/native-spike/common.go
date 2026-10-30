@@ -3,34 +3,153 @@ package main
 import (
 	"math"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/text/unicode/norm"
+
+	"aria.fm/pkg/types"
 )
 
 // emph is lib/libraryFilter's Emph: text with the first match of q set
 // apart — semibold, or for muted text medium in the foreground color. q is
 // already normalized, as normQuery leaves it.
 func emph(c *ui.Context, text, q string, ink ui.Color, muted bool) ui.Element {
-	i := -1
-	if q != "" {
-		i = strings.Index(normQuery(text), q)
-	}
-	if i < 0 {
+	spans := emphSpans(text, q, ink, muted)
+	if len(spans) == 1 {
 		return ui.Text(c, text).TextColor(ink)
 	}
-	hi := ui.Span{Text: text[i : i+len(q)], Color: ink, Weight: 600}
+	return ui.RichText(c, spans...)
+}
+
+// emphSpans is emph's spans, for the lines that carry something after the
+// emphasized text — a card's release year after its artists.
+func emphSpans(text, q string, ink ui.Color, muted bool) []ui.Span {
+	i, j := foldIndex(text, q)
+	if i < 0 {
+		return []ui.Span{{Text: text, Color: ink}}
+	}
+	hi := ui.Span{Text: text[i:j], Color: ink, Weight: 600}
 	if muted {
 		hi.Color, hi.Weight = ariaTokens.foreground, 500
 	}
-	return ui.RichText(c,
-		ui.Span{Text: text[:i], Color: ink},
-		hi,
-		ui.Span{Text: text[i+len(q):], Color: ink},
-	)
+	return []ui.Span{{Text: text[:i], Color: ink}, hi, {Text: text[j:], Color: ink}}
 }
 
-// normQuery is lib/libraryFilter's: case folded, so a match ignores case.
-func normQuery(s string) string { return strings.ToLower(s) }
+// normQuery is lib/libraryFilter's: lowercased, NFD with the combining
+// marks dropped, and the Latin letters that decompose to nothing folded by
+// hand, so "Beyoncé" matches a typed "beyonce" and "Lø Spirit" a typed
+// "lo spirit" (aria.fm-d6m).
+func normQuery(s string) string {
+	s = strings.ToLower(s)
+	if isASCII(s) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		b.WriteString(foldRune(r))
+	}
+	return b.String()
+}
+
+// foldIndex finds q in text's normalized form and returns the bounds of
+// the run that matched in text itself. Folding moves the offsets — a
+// stripped mark is bytes the normalized string doesn't have — so the match
+// is walked back to the source rune that produced it rather than sliced at
+// the normalized index, which in Go would cut a rune in half. q must
+// already be normQuery'd. It returns -1 for no match.
+func foldIndex(text, q string) (start, end int) {
+	if q == "" {
+		return -1, -1
+	}
+	if isASCII(text) {
+		i := strings.Index(strings.ToLower(text), q)
+		if i < 0 {
+			return -1, -1
+		}
+		return i, i + len(q)
+	}
+	// at[i] is the offset in text of the rune that wrote normalized byte i,
+	// and after[i] the offset just past that rune.
+	var folded strings.Builder
+	at, after := make([]int, 0, len(text)+1), make([]int, 0, len(text)+1)
+	for i, r := range text {
+		f := foldRune(unicode.ToLower(r))
+		folded.WriteString(f)
+		for range len(f) {
+			at, after = append(at, i), append(after, i+utf8.RuneLen(r))
+		}
+	}
+	i := strings.Index(folded.String(), q)
+	if i < 0 {
+		return -1, -1
+	}
+	return at[i], after[i+len(q)-1]
+}
+
+// latinFold are the precomposed Latin letters with no canonical NFD
+// decomposition, which the combining-mark strip therefore leaves intact.
+var latinFold = map[rune]string{
+	'ø': "o", 'đ': "d", 'ð': "d", 'ł': "l", 'ħ': "h",
+	'ŧ': "t", 'ı': "i", 'ß': "ss", 'æ': "ae", 'œ': "oe", 'þ': "th",
+}
+
+// foldRune is normQuery for one rune, already lowercased.
+func foldRune(r rune) string {
+	if r < utf8.RuneSelf {
+		return string(r)
+	}
+	if f, ok := latinFold[r]; ok {
+		return f
+	}
+	var b strings.Builder
+	for _, d := range norm.NFD.String(string(r)) {
+		if unicode.Is(unicode.Mn, d) {
+			continue
+		}
+		b.WriteRune(d)
+	}
+	return b.String()
+}
+
+func isASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
 
 // sinTurn is sin of a fraction of a turn.
 func sinTurn(t float64) float64 { return math.Sin(2 * math.Pi * t) }
+
+// playInContext is App.tsx's handlePlayInContext: start at trackURI but keep
+// the album or playlist context, so Next advances through it.
+func (s *shell) playInContext(contextURI, trackURI string) {
+	pending := trackURI
+	if pending == "" {
+		pending = contextURI
+	}
+	s.playURI(pending, func() error {
+		return s.b.Play(types.PlayRequest{ContextURI: contextURI, OffsetURI: trackURI})
+	})
+}
+
+// playTrackList is App.tsx's handlePlayTrackList, for a list with no context
+// URI of its own (an artist's top tracks). A single URI would end with no
+// successor and leave Spotify stuck, so the whole list is the context.
+func (s *shell) playTrackList(uris []string, offsetURI string) {
+	if len(uris) == 0 {
+		return
+	}
+	pending := offsetURI
+	if pending == "" {
+		pending = uris[0]
+	}
+	s.playURI(pending, func() error {
+		return s.b.Play(types.PlayRequest{URIs: uris, OffsetURI: offsetURI})
+	})
+}

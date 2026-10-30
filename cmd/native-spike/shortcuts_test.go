@@ -166,8 +166,8 @@ func TestHintModes(t *testing.T) {
 	// An unknown mode normalizes to the default.
 	s.setHintMode("sideways")
 	settle(tt)
-	if s.hints().mode != "hold" {
-		t.Errorf("an unknown mode left %q", s.hints().mode)
+	if s.hintPrefs().mode != "hold" {
+		t.Errorf("an unknown mode left %q", s.hintPrefs().mode)
 	}
 }
 
