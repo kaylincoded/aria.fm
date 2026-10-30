@@ -76,3 +76,9 @@ func pageState[T any](s *shell, r route, mk func() *T) *T {
 	s.pageStates[r.key()] = v
 	return v
 }
+
+// featureState is pageState for state that belongs to no route: a dialog,
+// a panel, a tab. name is the feature's own, as "palette".
+func featureState[T any](s *shell, name string, mk func() *T) *T {
+	return pageState(s, route{kind: "feature:" + name}, mk)
+}
