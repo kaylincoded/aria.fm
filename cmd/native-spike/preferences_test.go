@@ -1,0 +1,413 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// openPrefs opens the modal the way the sidebar does and lets its fetches
+// land.
+func openPrefs(t *testing.T, w, h int) (*shell, *ui.Tester, chan string) {
+	t.Helper()
+	s, tt, calls := newTestShell(t, w, h, false)
+	s.preferencesOpen = true
+	settle(tt)
+	return s, tt, calls
+}
+
+// clickToggle presses the switch at the right end of the preference row
+// named title. A row's name is both the text beside it and the switch's own
+// accessible name, as PreferencesModal.tsx writes them, so Find lands on
+// the text; the switch is the 36×20 pill against the pane's right padding.
+func clickToggle(t *testing.T, tt *ui.Tester, w float32, title string) {
+	t.Helper()
+	r, ok := tt.Find(title)
+	if !ok {
+		t.Fatalf("no row named %q: %q", title, tt.Texts())
+	}
+	dialog := min(720, w*0.9)
+	tt.ClickAt((w-dialog)/2+dialog-20-18, r.Y+r.H/2)
+}
+
+// labeledCount is how many elements carry s exactly: a tab shows twice
+// when its label is drawn beside its glyph, once when only its
+// accessible name is there.
+func labeledCount(tt *ui.Tester, s string) int {
+	n := 0
+	for _, text := range tt.Texts() {
+		if text == s {
+			n++
+		}
+	}
+	return n
+}
+
+func TestPreferencesOpensOnGeneral(t *testing.T) {
+	_, tt, _ := openPrefs(t, 1280, 800)
+	for _, want := range []string{
+		"PREFERENCES", "General", "Appearance", "Playback", "Account", "Cache", "About",
+		"Display scale", "100%", "Check for updates on launch", "Show What's New after updates",
+		"Hotkey hints", "Always", "Never",
+		"/HOME/LISTENER/.CONFIG/ARIA.FM/SETTINGS.JSON",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q among %q", want, tt.Texts())
+		}
+	}
+}
+
+// Ctrl+, opens and closes it, as lib/useGlobalShortcuts does.
+func TestPreferencesChordToggles(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	tt.Key(ui.Cmd, ui.KeyComma)
+	settle(tt)
+	if !s.preferencesOpen || !tt.HasText("Display scale") {
+		t.Fatalf("the chord didn't open it: open %v, texts %q", s.preferencesOpen, tt.Texts())
+	}
+	tt.Key(ui.Cmd, ui.KeyComma)
+	settle(tt)
+	if s.preferencesOpen || tt.HasText("Display scale") {
+		t.Errorf("the chord didn't close it: open %v", s.preferencesOpen)
+	}
+	// And Escape closes it too.
+	s.preferencesOpen = true
+	settle(tt)
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if s.preferencesOpen {
+		t.Error("Escape left it open")
+	}
+}
+
+func TestGeneralTogglesPersist(t *testing.T) {
+	s, tt, calls := openPrefs(t, 1280, 800)
+	clickToggle(t, tt, 1280, "Check for updates on launch")
+	if got := next(t, calls); got != "set-auto-check" {
+		t.Errorf("the toggle called %q", got)
+	}
+	settle(tt)
+	if s.prefs().settings.Update.AutoCheck {
+		t.Error("auto-check still on after toggling")
+	}
+	if err := tt.Click("Never"); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(t, calls); got != "set-hotkey-hints:never" {
+		t.Errorf("the hint mode called %q", got)
+	}
+}
+
+// A failing backend puts the old value back and says so.
+func TestToggleRollsBackOnFailure(t *testing.T) {
+	s, tt, _ := openPrefs(t, 1280, 800)
+	s.b.(*fixture).failSet = true
+	clickToggle(t, tt, 1280, "Check for updates on launch")
+	settle(tt)
+	if !s.prefs().settings.Update.AutoCheck {
+		t.Error("the failed save kept the new value")
+	}
+	if !tt.HasText("Couldn't save setting: nope") {
+		t.Errorf("no toast for the failure: %q", tt.Texts())
+	}
+}
+
+func TestDisplayScaleStepsAndResets(t *testing.T) {
+	s, tt, _ := openPrefs(t, 1280, 800)
+	if err := tt.Click("Increase display scale"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := s.zoom().factor; got != 1.1 {
+		t.Fatalf("one step in left the scale at %v", got)
+	}
+	// The HUD announces it, and Reset only shows off-default.
+	if !tt.HasText("Scale:") || !tt.HasText("110%") {
+		t.Errorf("no readout after a step: %q", tt.Texts())
+	}
+	if err := tt.Click("Reset"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := s.zoom().factor; got != defaultZoom {
+		t.Errorf("Reset left the scale at %v", got)
+	}
+	if _, ok := tt.Find("Reset"); ok {
+		t.Error("Reset still shows at the default scale")
+	}
+}
+
+// The chords move the scale wherever the focus is, and clamp at the ends.
+func TestZoomChords(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	tt.Key(ui.Cmd, ui.KeyEqual)
+	settle(tt)
+	if got := s.zoom().factor; got != 1.1 {
+		t.Fatalf("mod+= left the scale at %v", got)
+	}
+	for range 5 {
+		tt.Key(ui.Cmd, ui.KeyMinus)
+		settle(tt)
+	}
+	if got := s.zoom().factor; got != zoomSteps[0] {
+		t.Fatalf("five steps down left the scale at %v, want the ladder's floor", got)
+	}
+	tt.Key(ui.Cmd, ui.Key0)
+	settle(tt)
+	if got := s.zoom().factor; got != defaultZoom {
+		t.Errorf("mod+0 left the scale at %v", got)
+	}
+}
+
+func TestCacheTabAppliesAndClears(t *testing.T) {
+	s, tt, calls := openPrefs(t, 1280, 800)
+	if err := tt.Click("Cache"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	for _, want := range []string{"Audio cache limit", "8 GiB", "0 — UNLIMITED", "50 GIB", "Storage",
+		"used 92.3 MiB · 1284 files", "audio 84.1 MiB / 8.0 GiB", "/home/listener/.cache/aria.fm"} {
+		if !tt.HasText(want) {
+			t.Errorf("Cache lacks %q: %q", want, tt.Texts())
+		}
+	}
+	// Apply is dead until the slider moves.
+	p := s.prefs()
+	if err := tt.Click("Apply"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	p.draftGiB = 20
+	settle(tt)
+	if !tt.HasText("20 GiB") {
+		t.Errorf("the readout didn't follow the slider: %q", tt.Texts())
+	}
+	if err := tt.Click("Apply"); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(t, calls); got != "cache-limit" {
+		t.Fatalf("Apply called %q", got)
+	}
+	settle(tt)
+	if !tt.HasText("Cache cap applied — restarting session") {
+		t.Errorf("no toast after Apply: %q", tt.Texts())
+	}
+	// Clear asks first.
+	if err := tt.Click("Clear cache"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("Remove all cached audio, cover art and metadata? Active playback will restart.") {
+		t.Fatalf("Clear cache didn't ask: %q", tt.Texts())
+	}
+	if err := tt.Click("Confirm"); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(t, calls); got != "clear-cache" {
+		t.Errorf("Confirm called %q", got)
+	}
+	settle(tt)
+	if !tt.HasText("Cache cleared") {
+		t.Errorf("no toast after Confirm: %q", tt.Texts())
+	}
+}
+
+func TestPlaybackTabEQ(t *testing.T) {
+	s, tt, calls := openPrefs(t, 1280, 800)
+	if err := tt.Click("Playback"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	for _, want := range []string{"Autoplay similar songs", "Volume normalisation", "Equalizer"} {
+		if !tt.HasText(want) {
+			t.Errorf("Playback lacks %q: %q", want, tt.Texts())
+		}
+	}
+	// The faders only exist once the EQ is on.
+	if tt.HasText("Preset") {
+		t.Error("the fader strip shows while the EQ is off")
+	}
+	clickToggle(t, tt, 1280, "Equalizer")
+	settle(tt)
+	for _, want := range []string{"Preset", "Flat", "+12", "−12", "31", "16k"} {
+		if !tt.HasText(want) {
+			t.Errorf("the EQ lacks %q: %q", want, tt.Texts())
+		}
+	}
+	// SetEQ writes settings.json on every call, so it waits for the
+	// trailing edge of the 250ms debounce and not a frame sooner.
+	if len(calls) != 0 {
+		t.Errorf("the EQ wrote before its debounce: %q", <-calls)
+	}
+	tt.Advance(300 * time.Millisecond)
+	settle(tt)
+	if got := next(t, calls); got != "set-eq:flat" {
+		t.Errorf("turning the EQ on called %q", got)
+	}
+	if err := tt.Click("EQ preset"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Rock"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	settle(tt)
+	if got := next(t, calls); got != "set-eq:rock" {
+		t.Errorf("choosing Rock called %q", got)
+	}
+	if got := s.prefs().gains[0]; got != 4 {
+		t.Errorf("Rock left the first band at %v, want its preset's 4", got)
+	}
+}
+
+func TestAutoplayAndNormalisation(t *testing.T) {
+	_, tt, calls := openPrefs(t, 1280, 800)
+	if err := tt.Click("Playback"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	clickToggle(t, tt, 1280, "Autoplay similar songs")
+	if got := next(t, calls); got != "set-autoplay:off" {
+		t.Errorf("autoplay called %q", got)
+	}
+	clickToggle(t, tt, 1280, "Volume normalisation")
+	if got := next(t, calls); got != "set-normalisation:auto" {
+		t.Errorf("normalisation called %q", got)
+	}
+}
+
+func TestAccountTab(t *testing.T) {
+	_, tt, _ := openPrefs(t, 1280, 800)
+	if err := tt.Click("Account"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	for _, want := range []string{"Kaylin", "listener@example.com", "Plan", "Premium", "Country", "US", "User ID", "listener"} {
+		if !tt.HasText(want) {
+			t.Errorf("Account lacks %q: %q", want, tt.Texts())
+		}
+	}
+}
+
+// The tab's own Sign out, at a width where the sidebar's — which carries
+// the same name — is off-canvas.
+func TestAccountSignsOut(t *testing.T) {
+	s, tt, calls := openPrefs(t, 420, 760)
+	if err := tt.Click("Account"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Sign out"); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(t, calls); got != "sign-out" {
+		t.Fatalf("Sign out called %q", got)
+	}
+	settle(tt)
+	if !tt.HasText("Signing out…") {
+		t.Errorf("the button doesn't say it is working: %q", tt.Texts())
+	}
+	if s.confirmSignOut {
+		t.Error("the sidebar's sign-out dialog opened instead")
+	}
+}
+
+func TestAboutTab(t *testing.T) {
+	_, tt, calls := openPrefs(t, 1280, 800)
+	if err := tt.Click("About"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	for _, want := range []string{"aria.fm", "v0.5.0", "A native Spotify desktop client, built on librespot. MIT licensed.",
+		"Repository", "gitlab.com/cmdly/aria.fm", "License", "MIT", "Privacy", "aria.fm/privacy",
+		"Check for updates", "What's new in v0.5.0"} {
+		if !tt.HasText(want) {
+			t.Errorf("About lacks %q: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Check for updates"); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(t, calls); got != "check-update" {
+		t.Fatalf("the check called %q", got)
+	}
+	settle(tt)
+	if !tt.HasText("v0.6.0 available") {
+		t.Fatalf("the check reported nothing: %q", tt.Texts())
+	}
+	if err := tt.Click("Download & install"); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(t, calls); got != "apply-update" {
+		t.Errorf("the install called %q", got)
+	}
+	settle(tt)
+	if !tt.HasText("Update installed — restart aria.fm to finish.") {
+		t.Errorf("no outcome after installing: %q", tt.Texts())
+	}
+	// The notes entry point opens them inline.
+	if err := tt.Click("What's new in v0.5.0"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	// The bullet splits at the spaced em-dash: a claim line and its sub.
+	if !tt.HasText("ten palettes, or follow your desktop.") {
+		t.Errorf("the notes didn't open: %q", tt.Texts())
+	}
+}
+
+// Below sm the rail is a strip across the top, only the active tab is
+// labeled, and close lives in the strip.
+func TestNarrowPreferences(t *testing.T) {
+	_, tt, _ := openPrefs(t, 420, 760)
+	if tt.HasText("PREFERENCES") {
+		t.Error("the rail caption shows below sm")
+	}
+	if n := labeledCount(tt, "Appearance"); n != 1 {
+		t.Errorf("an inactive tab is labeled below sm (%d elements say \"Appearance\")", n)
+	}
+	if n := labeledCount(tt, "General"); n != 2 {
+		t.Errorf("the active tab isn't labeled (%d elements say \"General\")", n)
+	}
+	// The header is gone too, so close lives in the strip.
+	if _, ok := tt.Find("Close preferences"); !ok {
+		t.Error("no way to close it below sm")
+	}
+}
+
+// TestPreferencesScreenshots writes a frame per tab and per width into
+// $SPIKE_SHOTS, for looking at.
+func TestPreferencesScreenshots(t *testing.T) {
+	for _, w := range []int{1600, 1100, 800, 622, 420} {
+		h := 900
+		if w < 800 {
+			h = 760
+		}
+		for _, tab := range []string{"general", "appearance", "playback", "cache", "account", "about"} {
+			s, tt, _ := openPrefs(t, w, h)
+			s.prefs().tab = tab
+			if tab == "playback" {
+				s.prefs().settings.Audio.EQ.Enabled = true
+			}
+			settle(tt)
+			shot(t, tt, fmt.Sprintf("prefs-%s-%d", tab, w))
+		}
+	}
+	// And the picker with a light theme selected, which the tiles label.
+	s, tt, _ := openPrefs(t, 1100, 900)
+	s.prefs().tab = "appearance"
+	s.theme().ctx.omarchy = &themeDoc{
+		schema: schemaVersion, slug: "omarchy", name: "Spirited Away", mode: "dark", tier: "C", source: "omarchy",
+		anchors: themeAnchors{background: "#000107", foreground: "#cadbe1"},
+	}
+	s.chooseTheme(s.prefs(), "builtin:catppuccin-mocha")
+	settle(tt)
+	shot(t, tt, "prefs-appearance-themed-1100")
+	if !strings.Contains(strings.Join(tt.Texts(), " "), "Omarchy: Spirited Away") {
+		t.Errorf("the detected desktop theme isn't offered: %q", tt.Texts())
+	}
+}
