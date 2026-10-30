@@ -32,7 +32,13 @@ type tokens struct {
 	destructiveFg   ui.Color
 	scrim           ui.Color
 	scrimArtwork    ui.Color
-	onArtwork       ui.Color
+	// mark and markDot are the signed-out stage's monogram: ground, not a
+	// second object, so the letterform sits a shade off the background and
+	// the dot takes a trace of rose rather than the full brand value, which
+	// would answer the CTA as the only other warm object (aria.fm-epux.8).
+	mark      ui.Color
+	markDot   ui.Color
+	onArtwork ui.Color
 	// success is the green the frontend writes as a literal (#1db954): a
 	// menu's check, the check toast.
 	success ui.Color
@@ -60,6 +66,8 @@ var ariaTokens = tokens{
 	destructiveFg:   hsl(0, 0, 98),
 	scrim:           hsl(0, 0, 0),
 	scrimArtwork:    hsl(0, 0, 0),
+	mark:            hsl(0, 0, 7.5),
+	markDot:         hsl(350, 30, 10),
 	onArtwork:       hsl(0, 0, 100),
 	success:         ui.Hex("#1db954"),
 }

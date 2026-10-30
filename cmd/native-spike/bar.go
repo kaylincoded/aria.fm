@@ -12,6 +12,11 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 	k := &s.k
 	t := s.st.track
 	idle := t == nil
+	// What the transport is allowed to do (reach.go, aria.fm-o8dt): parked
+	// is every control that needs a player with this track loaded, and down
+	// additionally parks play and volume, which a reachable backend can
+	// serve even with nothing loaded.
+	parked, down := s.parked(), s.transportMode() == transportDown
 	md, lg := w >= bpMD, w >= bpLG
 	h := float32(barH)
 	border := ui.Color{}
@@ -25,7 +30,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 	ui.Row(c).Height(h).Shrink(0).PaddingX(pad).Gap(gap).AlignItems(ui.Center).
 		Background(k.card).BorderWidth(1, 0, 0, 0).BorderColor(border).Children(func() {
 		if !idle {
-			s.seekLine(c)
+			s.seekLine(c, parked)
 		}
 
 		// Left cell: the track, or the status label.
@@ -99,7 +104,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 				cell.Grow(1).Basis(0).MinWidth(0)
 			}
 			cell.Children(func() {
-				ui.Column(c).Grow(1).MaxWidth(672).AlignItems(ui.Center).Children(func() { s.transport(c, md, idle) })
+				ui.Column(c).Grow(1).MaxWidth(672).AlignItems(ui.Center).Children(func() { s.transport(c, md, idle, parked, down) })
 			})
 		}
 
@@ -115,8 +120,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 			}
 			right.Children(func() {
 				if lg && !idle {
-					ui.Text(c, fmtTime(s.st.positionMs(c.Now()))+" / "+fmtTime(t.DurationMs)).Font(fontMono).
-						FontSize(text10).FontFeatures("tnum").TextColor(withAlpha(k.mutedForeground, 0.8)).Margin(0, 4, 0, 0).SingleLine()
+					s.positionReadout(c, t)
 				}
 				if !idle {
 					ink := k.mutedForeground
@@ -129,12 +133,12 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 				}
 				s.queueButton(c, "queue", 14, 6)
 				ui.Icon(c, icon("volume-2")).FontSize(14).TextColor(k.mutedForeground).Shrink(0)
-				s.volume(c, 96)
+				s.volume(c, 96, down)
 			})
 		}
 	})
 	if s.moreOpen && !idle && !md {
-		s.moreSheet(c)
+		s.moreSheet(c, parked, down)
 	}
 }
 
@@ -167,8 +171,11 @@ func (s *shell) queueButton(c *ui.Context, key string, size, pad float32) {
 	})
 }
 
-func (s *shell) transport(c *ui.Context, md, idle bool) {
+func (s *shell) transport(c *ui.Context, md, idle, parked, down bool) {
 	k := &s.k
+	// A parked control must not look live: the frontend overrides the hover
+	// spring on :disabled for the same reason.
+	off := idle || parked
 	gap := float32(8)
 	if md {
 		gap = 16
@@ -179,32 +186,35 @@ func (s *shell) transport(c *ui.Context, md, idle bool) {
 			if s.st.shuffle {
 				label = "Disable shuffle"
 			}
-			if s.toggle(c, "shuffle", "shuffle", label, s.st.shuffle, 14, idle) {
+			if s.toggle(c, "shuffle", "shuffle", label, s.st.shuffle, 14, off) {
 				s.setShuffle(!s.st.shuffle)
 			}
 		}
-		if s.glyph(c, "previous", "skip-back", "Previous", 18, withAlpha(k.foreground, 0.8), true).Disabled(idle).Clicked() {
+		if s.glyph(c, "previous", "skip-back", "Previous", 18, withAlpha(k.foreground, 0.8), true).Disabled(off).Opacity(dim(off, 0.4)).Clicked() {
 			s.run("previous", s.b.Previous)
 		}
 		label, glyph := "Resume", "play"
 		if s.st.playing {
 			label, glyph = "Pause", "pause"
 		}
-		play := ui.ButtonBase(c.Key("play")).Padding(8).Radius(roundFull).Label(label).KeepFocus().Cursor(ui.CursorPointer)
+		play := ui.ButtonBase(c.Key("play")).Padding(8).Radius(roundFull).Label(label).Disabled(down).KeepFocus().Cursor(ui.CursorPointer)
+		if down {
+			play.Tooltip("Waiting for the aria.fm background service")
+		}
 		bg := k.primary
 		if play.Hovered() {
 			bg = withAlpha(k.primary, 0.9)
 		}
-		play.Background(bg)
+		play.Background(bg).Opacity(dim(down, 0.4))
 		if play.Clicked() {
 			s.togglePlay()
 		}
 		play.Children(func() { ui.Icon(c, solidIcon(glyph)).FontSize(16).TextColor(k.primaryFg) })
-		if s.glyph(c, "next", "skip-forward", "Next", 18, withAlpha(k.foreground, 0.8), true).Disabled(idle).Clicked() {
+		if s.glyph(c, "next", "skip-forward", "Next", 18, withAlpha(k.foreground, 0.8), true).Disabled(off).Opacity(dim(off, 0.4)).Clicked() {
 			s.run("next", s.b.Next)
 		}
 		if md {
-			if s.toggle(c, "repeat", repeatGlyph(s.st.repeat), "Repeat "+orOff(s.st.repeat), repeatOn(s.st.repeat), 14, idle) {
+			if s.toggle(c, "repeat", repeatGlyph(s.st.repeat), "Repeat "+orOff(s.st.repeat), repeatOn(s.st.repeat), 14, off) {
 				s.cycleRepeat()
 			}
 		} else if s.toggle(c, "more", "more-horizontal", "More controls", s.moreOpen, 18, false) {
@@ -215,7 +225,7 @@ func (s *shell) transport(c *ui.Context, md, idle bool) {
 
 // moreSheet is the compact bar's overflow: every control the narrow layout
 // can't seat inline.
-func (s *shell) moreSheet(c *ui.Context) {
+func (s *shell) moreSheet(c *ui.Context, parked, down bool) {
 	k := &s.k
 	catcher := ui.ButtonBase(c.Key("more-catcher")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Label("Close")
 	if catcher.Clicked() {
@@ -228,10 +238,10 @@ func (s *shell) moreSheet(c *ui.Context) {
 			if s.st.shuffle {
 				label = "Disable shuffle"
 			}
-			if s.toggle(c, "sheet-shuffle", "shuffle", label, s.st.shuffle, 16, false) {
+			if s.toggle(c, "sheet-shuffle", "shuffle", label, s.st.shuffle, 16, parked) {
 				s.setShuffle(!s.st.shuffle)
 			}
-			if s.toggle(c, "sheet-repeat", repeatGlyph(s.st.repeat), "Repeat "+orOff(s.st.repeat), repeatOn(s.st.repeat), 16, false) {
+			if s.toggle(c, "sheet-repeat", repeatGlyph(s.st.repeat), "Repeat "+orOff(s.st.repeat), repeatOn(s.st.repeat), 16, parked) {
 				s.cycleRepeat()
 			}
 			if s.toggle(c, "sheet-lyrics", "mic-2", "Toggle lyrics", s.lyricsOpen, 16, false) {
@@ -242,21 +252,21 @@ func (s *shell) moreSheet(c *ui.Context) {
 		})
 		ui.Row(c).PaddingX(4).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon("volume-2")).FontSize(14).TextColor(k.mutedForeground)
-			s.volume(c, 0)
+			s.volume(c, 0, down)
 		})
 	})
 }
 
 // seekLine is the bar's top edge: a 2px rule with the played part in the
 // brand color, 3px and a dot under the pointer, over a 14px grab band.
-func (s *shell) seekLine(c *ui.Context) {
+func (s *shell) seekLine(c *ui.Context, parked bool) {
 	k := &s.k
 	dur := max(s.st.track.DurationMs, 1)
 	if !s.st.dragging {
 		s.st.seeking = float64(s.st.positionMs(c.Now()))
 	}
 	sl := ui.SliderBase(c.Key("seek"), &s.st.seeking, 0, float64(dur)).Step(1000).
-		Absolute().Top(0).Left(0).Right(0).Height(14).Label("Seek")
+		Absolute().Top(0).Left(0).Right(0).Height(14).Label("Seek").Disabled(parked)
 	hot := sl.Hovered() || sl.Dragging()
 	at := float32(s.st.seeking / float64(dur))
 	sl.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -283,9 +293,10 @@ func (s *shell) seekLine(c *ui.Context) {
 
 // volume is .slider-quiet: a 4px track, muted fill brightening to the
 // foreground under the pointer. width 0 grows to fill.
-func (s *shell) volume(c *ui.Context, width float32) {
+func (s *shell) volume(c *ui.Context, width float32, down bool) {
 	k := &s.k
-	sl := ui.SliderBase(c.Key("volume"), &s.st.volume, 0, 100).Height(24).PaddingX(5).Label("Volume")
+	sl := ui.SliderBase(c.Key("volume"), &s.st.volume, 0, 100).Height(24).PaddingX(5).Label("Volume").
+		Disabled(down).Opacity(dim(down, 0.4))
 	if width > 0 {
 		sl.Width(width).Shrink(0)
 	} else {
