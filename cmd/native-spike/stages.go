@@ -79,7 +79,7 @@ func (s *shell) signInStage(c *ui.Context, w float32) {
 				})
 			})
 		})
-		ui.Row(c).Shrink(0).PaddingX(px).Padding(0, 0, 22, 0).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Shrink(0).Padding(0, px, 22, px).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, s.acct.version).FontSize(11.5).TextColor(withAlpha(k.mutedForeground, 0.55))
 		})
 	})
