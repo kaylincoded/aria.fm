@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/settings"
 	"aria.fm/pkg/types"
 )
 
@@ -24,6 +25,11 @@ type fixture struct {
 	// conn is the account and connectivity the fixture reports, which a
 	// test sets before the shell asks (fixture_states.go).
 	conn fixtureConn
+	// settings is the file the Preferences panes read and write
+	// (fixture_prefs.go), nil until something asks for it.
+	settings *settings.Settings
+	// failSet makes the Preferences setters fail, for the rollback path.
+	failSet bool
 }
 
 func newFixture() *fixture {

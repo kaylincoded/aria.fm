@@ -62,13 +62,13 @@ func TestPaletteCommands(t *testing.T) {
 	}
 	// Find is exact, so it sees the caps and not the Preferences tooltip
 	// that spells the same chord out.
-	if _, ok := tt.Find(modCap); ok {
+	if _, ok := tt.Find(modKeyName()); ok {
 		t.Error("hold mode showed the caps with no modifier held")
 	}
 	// Hold mode: the caps appear while the modifier is down.
 	tt.HoldModifiers(ui.Cmd)
 	settle(tt)
-	if _, ok := tt.Find(modCap); !ok {
+	if _, ok := tt.Find(modKeyName()); !ok {
 		t.Errorf("caps held down: %q", tt.Texts())
 	}
 	if _, ok := tt.Find("L"); !ok {

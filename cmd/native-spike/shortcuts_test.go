@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/app"
 )
 
 // The keymap, key by key (lib/useGlobalShortcuts.ts).
@@ -141,7 +143,7 @@ func TestHintModes(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	// The default is hold: the chorded caps wait for the modifier, and the
 	// filter's unchorded "/" shows without one.
-	if _, ok := tt.Find(modCap); ok {
+	if _, ok := tt.Find(modKeyName()); ok {
 		t.Errorf("a chorded cap showed with no modifier held: %q", tt.Texts())
 	}
 	if _, ok := tt.Find("/"); !ok {
@@ -149,7 +151,7 @@ func TestHintModes(t *testing.T) {
 	}
 	s.setHintMode("always")
 	settle(tt)
-	if _, ok := tt.Find(modCap); !ok {
+	if _, ok := tt.Find(modKeyName()); !ok {
 		t.Errorf("always: no caps without the modifier: %q", tt.Texts())
 	}
 	s.setHintMode("never")
@@ -159,7 +161,7 @@ func TestHintModes(t *testing.T) {
 	}
 	tt.HoldModifiers(ui.Cmd)
 	settle(tt)
-	if _, ok := tt.Find(modCap); ok {
+	if _, ok := tt.Find(modKeyName()); ok {
 		t.Error("never: a cap showed with the modifier held")
 	}
 	tt.HoldModifiers(0)
@@ -182,5 +184,63 @@ func TestPaletteOwnsTheKeyboard(t *testing.T) {
 	}
 	if s.paletteState().query != " n" {
 		t.Errorf("the palette's field holds %q", s.paletteState().query)
+	}
+}
+
+// Parked, the transport keys stand down: the backend can't be reached, so
+// seeking or skipping would be an order nothing can carry out
+// (aria.fm-ry1t). Space still toggles — the web's handler doesn't gate it.
+func TestParkedTransportKeysStandDown(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	s.conn.reach = app.ReachStatePayload{State: app.ReachLost, LastOKUnixMs: tt.Now().UnixMilli() - 12_000}
+	settle(tt)
+	if !s.parked() {
+		t.Fatal("the transport isn't parked")
+	}
+	at := s.st.progress
+	for _, k := range []ui.Key{ui.KeyN, ui.KeyP, ui.KeyLeft, ui.KeyRight} {
+		tt.Key(0, k)
+	}
+	settle(tt)
+	select {
+	case got := <-calls:
+		t.Errorf("a parked transport key called %q", got)
+	default:
+	}
+	if s.st.progress != at {
+		t.Errorf("the position moved to %d from %d", s.st.progress, at)
+	}
+	tt.Key(0, ui.KeySpace)
+	settle(tt)
+	if got := next(t, calls); got != "pause" {
+		t.Errorf("Space called %q while parked", got)
+	}
+}
+
+// Preferences ▸ Hotkey hints is the one source the caps read: choosing a
+// mode shows in the sidebar at once, without reopening anything.
+func TestHintModeFollowsPreferences(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.preferencesOpen = true
+	settle(tt)
+	if err := tt.Click("Always"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	s.preferencesOpen = false
+	settle(tt)
+	if _, ok := tt.Find(modKeyName()); !ok {
+		t.Errorf("always: the caps don't show with no modifier held: %q", tt.Texts())
+	}
+	s.preferencesOpen = true
+	settle(tt)
+	if err := tt.Click("Never"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	s.preferencesOpen = false
+	settle(tt)
+	if _, ok := tt.Find("/"); ok {
+		t.Error("never: the filter's hint is still there")
 	}
 }

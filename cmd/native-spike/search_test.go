@@ -169,3 +169,23 @@ func TestSearchScreenshots(t *testing.T) {
 		shot(t, tt, fmt.Sprintf("search-albums-%dx%d", sz[0], sz[1]))
 	}
 }
+
+// The Library filter's escape hatch and the palette's exit row are one
+// seam: the query is carried over and the Search page opens on it.
+func TestSearchCatalogSeam(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	// A query the shelves don't match is where the fork shows.
+	typeFilter(t, tt, "eden")
+	if err := tt.Click("Search the catalog instead"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if r := s.nav.current(); r.kind != "search" {
+		t.Fatalf("the escape hatch went to %+v", r)
+	}
+	tt.Advance(searchDebounce + 20*time.Millisecond)
+	settle(tt)
+	if !tt.HasText("The Summoning") {
+		t.Errorf("the Search page didn't take the query: %q", tt.Texts())
+	}
+}

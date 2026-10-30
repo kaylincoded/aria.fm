@@ -1,0 +1,263 @@
+package main
+
+import (
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/settings"
+)
+
+// Turning the stored ui.theme string into something to apply
+// (lib/theme/preference.ts, aria.fm-dxxs).
+//
+// One self-describing value:
+//
+//	"aria"              the native palette — globals.css's own, not derived
+//	"builtin:<slug>"    a shipped theme
+//	"custom:<slug>"     a user's theme, from <config>/aria.fm/themes/
+//	"omarchy"           follow the desktop (Linux, aria.fm-q6ub)
+//
+// Nothing here fails silently: an unresolvable reference (a newer build's
+// setting, a deleted custom theme, omarchy gone) returns the native palette
+// AND says why.
+
+const nativeTheme = "aria"
+
+// themeApplication is what a caller wants applied: a theme's palette, or
+// nothing (the native one).
+type themeApplication struct {
+	native bool
+	k      tokens
+	mode   string // "dark" | "light"
+}
+
+type resolution struct {
+	application themeApplication
+	// resolved is the theme actually in use, which may not be the one
+	// asked for; fallbackReason is set only when the two differ, and is
+	// shown to the user.
+	resolved       string
+	fallbackReason string
+}
+
+// resolveContext is what a build can offer past the catalog: the parsed
+// custom themes by slug, and the live Omarchy palette.
+type resolveContext struct {
+	custom  map[string]themeDoc
+	omarchy *themeDoc
+}
+
+func nativeResolution(resolved, fallbackReason string) resolution {
+	return resolution{
+		application:    themeApplication{native: true, k: ariaTokens, mode: "dark"},
+		resolved:       resolved,
+		fallbackReason: fallbackReason,
+	}
+}
+
+func fromDocument(doc themeDoc, ref string) resolution {
+	derived, warnings, err := derive(doc)
+	if err != nil {
+		return nativeResolution(nativeTheme, doc.name+" could not be rendered: "+err.Error())
+	}
+	if len(warnings) > 0 {
+		// derive could not place every token; don't render a palette with a
+		// hole in it.
+		return nativeResolution(nativeTheme, doc.name+" could not be rendered: "+warnings[0].message)
+	}
+	k, err := paletteFrom(derived)
+	if err != nil {
+		return nativeResolution(nativeTheme, doc.name+" could not be rendered: "+err.Error())
+	}
+	return resolution{application: themeApplication{k: k, mode: doc.mode}, resolved: ref}
+}
+
+func resolveTheme(ref string, ctx resolveContext) resolution {
+	if ref == "" || ref == nativeTheme {
+		return nativeResolution(nativeTheme, "")
+	}
+	if ref == "omarchy" {
+		if ctx.omarchy == nil {
+			return nativeResolution(nativeTheme, "Omarchy is selected but no desktop theme was found. Using aria.fm's palette.")
+		}
+		return fromDocument(*ctx.omarchy, ref)
+	}
+
+	provider, slug, ok := strings.Cut(ref, ":")
+	if !ok {
+		provider, slug = "", ""
+	}
+	switch provider {
+	case "builtin":
+		entry, found := catalogBySlug(slug)
+		if !found {
+			return nativeResolution(nativeTheme, `This build has no built-in theme called "`+slug+`". Using aria.fm's palette.`)
+		}
+		return fromDocument(entry.doc, ref)
+	case "custom":
+		doc, found := ctx.custom[slug]
+		if !found {
+			return nativeResolution(nativeTheme, `Your theme "`+slug+`" is no longer on disk. Using aria.fm's palette.`)
+		}
+		return fromDocument(doc, ref)
+	}
+	return nativeResolution(nativeTheme, `"`+ref+`" is not a theme aria.fm understands.`)
+}
+
+// themePreview is everything a preview tile needs to look like a tiny
+// aria.fm.
+//
+// NOT the surface ramp as a row of cells (aria.fm-gqjo): the surfaces are
+// nearly invisible by design, so every theme would look the same. What
+// separates palettes is the ground, the text on it, and the accent.
+type themePreview struct {
+	background      ui.Color
+	card            ui.Color
+	secondary       ui.Color
+	border          ui.Color
+	foreground      ui.Color
+	mutedForeground ui.Color
+	// primary is always the brand rose — it is in every theme, which is
+	// the point.
+	primary ui.Color
+}
+
+type themeChoice struct {
+	ref     string
+	name    string
+	mode    string
+	preview themePreview
+}
+
+// themeChoices is every theme the picker should offer, in display order:
+// aria.fm first, then the built-ins, then anything the user authored, then
+// Omarchy only when a desktop theme was detected (docs/theming.md).
+func themeChoices(ctx resolveContext) []themeChoice {
+	rows := []themeChoice{{
+		ref:  nativeTheme,
+		name: "aria.fm",
+		mode: "dark",
+		// The native palette is globals.css's, not derive's, so it is
+		// listed here rather than computed.
+		preview: themePreview{
+			background:      ui.Hex("#000000"),
+			card:            ui.Hex("#0f0f0f"),
+			secondary:       ui.Hex("#171717"),
+			border:          ui.Hex("#242424"),
+			foreground:      ui.Hex("#fafafa"),
+			mutedForeground: ui.Hex("#999999"),
+			primary:         ui.Hex(brandPrimary),
+		},
+	}}
+	for _, e := range catalog {
+		rows = append(rows, themeChoice{ref: "builtin:" + e.doc.slug, name: e.doc.name, mode: e.doc.mode, preview: previewFor(e.doc)})
+	}
+	// Sorted, so the list does not reorder itself between frames.
+	for _, slug := range slices.Sorted(maps.Keys(ctx.custom)) {
+		doc := ctx.custom[slug]
+		rows = append(rows, themeChoice{ref: "custom:" + slug, name: doc.name, mode: doc.mode, preview: previewFor(doc)})
+	}
+	// Only when a desktop theme was detected, and never selected by default
+	// (docs/theming.md).
+	if ctx.omarchy != nil {
+		rows = append(rows, themeChoice{
+			ref:     "omarchy",
+			name:    "Omarchy: " + ctx.omarchy.name,
+			mode:    ctx.omarchy.mode,
+			preview: previewFor(*ctx.omarchy),
+		})
+	}
+	return rows
+}
+
+func previewFor(doc themeDoc) themePreview {
+	derived, _, err := derive(doc)
+	if err != nil {
+		// A document the picker lists but derive refuses: show the ground
+		// it claimed rather than a blank tile.
+		return themePreview{background: ui.Hex(doc.anchors.background), primary: ui.Hex(brandPrimary)}
+	}
+	return themePreview{
+		background:      ui.Hex(derived["background"]),
+		card:            ui.Hex(derived["card"]),
+		secondary:       ui.Hex(derived["secondary"]),
+		border:          ui.Hex(derived["border"]),
+		foreground:      ui.Hex(derived["foreground"]),
+		mutedForeground: ui.Hex(derived["muted-foreground"]),
+		primary:         ui.Hex(brandPrimary),
+	}
+}
+
+// themeEngine is the live side of the engine: what is selected, what a
+// build can offer past the catalog, and the follower that runs while
+// Omarchy is selected. It is featureState rather than a shell field, so a
+// theme is one new file and no edit to the shared shell.
+type themeEngine struct {
+	ref  string
+	ctx  resolveContext
+	mode string
+	// fallback is resolveTheme's reason, when the theme in use is not the
+	// one stored. Appearance shows it rather than leaving the list looking
+	// like nothing is selected.
+	fallback string
+	booted   bool
+	// stopOmarchy ends the desktop follower; nil when it is not running.
+	stopOmarchy chan struct{}
+}
+
+func (s *shell) theme() *themeEngine {
+	return featureState(s, "theme", func() *themeEngine {
+		return &themeEngine{ref: nativeTheme, mode: "dark"}
+	})
+}
+
+// applyTheme resolves a reference and puts the palette on the window —
+// derive's output replacing s.k, which lib/theme/apply.ts does by writing
+// --color-* onto :root. The crossfade it does with a View Transition is
+// the motion track's (aria.fm-epux.9); here the swap is instant.
+func (s *shell) applyTheme(ref string) {
+	t := s.theme()
+	r := resolveTheme(ref, t.ctx)
+	t.ref, t.mode, t.fallback = ref, r.application.mode, r.fallbackReason
+	s.k = r.application.k
+	s.followDesktop(ref == "omarchy")
+}
+
+// followDesktop starts or stops the Omarchy follower, which runs only
+// while Omarchy is selected.
+func (s *shell) followDesktop(on bool) {
+	t := s.theme()
+	switch {
+	case on && t.stopOmarchy == nil:
+		stop := make(chan struct{})
+		t.stopOmarchy = stop
+		go s.followOmarchy(stop)
+	case !on && t.stopOmarchy != nil:
+		close(t.stopOmarchy)
+		t.stopOmarchy = nil
+	}
+}
+
+// bootTheme applies the stored theme once the settings have landed. The
+// Preferences overlay calls it every frame, open or not, because the theme
+// is the app's and not the modal's: the modal is only where it is chosen.
+func (s *shell) bootTheme() {
+	t := s.theme()
+	if t.booted {
+		return
+	}
+	if doc, ok := readOmarchy(); ok {
+		t.ctx.omarchy = &doc
+	}
+	cfg, done, _ := load(s, "settings", func(b Backend) (settings.Settings, error) {
+		return b.GetSettings(), nil
+	})
+	if !done {
+		return
+	}
+	t.booted = true
+	s.applyTheme(cfg.UI.Theme)
+}

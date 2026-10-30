@@ -127,7 +127,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 					if !rail {
 						s.keyCaps(c, "preferences-caps", scPreferences)
 					}
-					if s.glyph(c, "preferences", "settings", "Preferences ("+modCap+"+,)", 13, withAlpha(k.mutedForeground, 0.7), false).Clicked() {
+					if s.glyph(c, "preferences", "settings", "Preferences ("+modKeyName()+"+,)", 13, withAlpha(k.mutedForeground, 0.7), false).Clicked() {
 						s.preferencesOpen = true
 					}
 				})
