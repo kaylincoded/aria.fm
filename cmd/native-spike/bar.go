@@ -87,7 +87,13 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 				})
 				s.artistLinks(c, "bar-artist", t.Artists, withAlpha(k.mutedForeground, 0.8), "", s.artistMenu)
 			})
-			s.likeButton(c, "bar-like", t.ID, 16, 4)
+			// The hint sits beside the heart from md, as its cell does.
+			ui.Row(c).Gap(6).Shrink(0).AlignItems(ui.Center).Children(func() {
+				if md {
+					s.keyCaps(c, "bar-like-caps", scLikeCurrent)
+				}
+				s.likeButton(c, "bar-like", t.ID, 16, 4)
+			})
 		})
 
 		// Transport. Idle, it is gone below md and invisible above.
