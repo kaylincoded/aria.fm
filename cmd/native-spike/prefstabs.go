@@ -501,7 +501,6 @@ func (s *shell) applyUpdate(p *prefs) {
 	}()
 }
 
-
 // playbackTab hosts the playback and audio-pipeline knobs, including the
 // 10-band parametric EQ (aria.fm-q47y), whose presets and band frequencies
 // come from the Go backend. Slider drags persist on a trailing-edge
