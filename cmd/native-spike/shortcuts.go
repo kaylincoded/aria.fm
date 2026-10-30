@@ -1,7 +1,6 @@
 package main
 
 import (
-	"runtime"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -170,14 +169,9 @@ func (s *shell) hintPrefs() *hintPrefs {
 	return featureState(s, "hint-prefs", func() *hintPrefs { return &hintPrefs{mode: "hold"} })
 }
 
-// setHintMode seeds from GetSettings at boot and applies a Preferences
-// change; an unknown value normalizes to the default.
-func (s *shell) setHintMode(m string) {
-	if m != "always" && m != "never" {
-		m = "hold"
-	}
-	s.hintPrefs().mode = m
-}
+// setHintMode seeds from GetSettings and applies a Preferences change; an
+// unknown value normalizes to the default, as hintMode reads it.
+func (s *shell) setHintMode(m string) { s.hintPrefs().mode = hintMode(m) }
 
 // hintsVisible is hintPrefs' of the same name. The hold modifier is ⌘ on
 // macOS and Ctrl elsewhere, which is what ui.Cmd is, so Linux's Super never
@@ -207,7 +201,7 @@ func (s *shell) keyCaps(c *ui.Context, key string, id shortcutID) ui.Element {
 	k := &s.k
 	keys := []string{sc.cap}
 	if sc.mod {
-		keys = []string{modCap, sc.cap}
+		keys = []string{modKeyName(), sc.cap}
 	}
 	return ui.Row(c).Key(key).Gap(4).AlignItems(ui.Center).Children(func() {
 		for i, name := range keys {
@@ -223,12 +217,3 @@ func (s *shell) keyCaps(c *ui.Context, key string, id shortcutID) ui.Element {
 		}
 	})
 }
-
-// modCap is how a hint writes the platform's modifier, as isDarwinShell
-// decides it in the frontend.
-var modCap = func() string {
-	if runtime.GOOS == "darwin" {
-		return "⌘"
-	}
-	return "Ctrl"
-}()

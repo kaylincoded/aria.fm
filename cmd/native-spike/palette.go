@@ -337,7 +337,7 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 			}
 			// The verbs belong to the selected row alone (P9).
 			if r.onPlay != nil {
-				b := s.glyphPad(c, "play", "play", "Play ("+modCap+"+Enter)", 15, 6, k.mutedForeground)
+				b := s.glyphPad(c, "play", "play", "Play ("+modKeyName()+"+Enter)", 15, 6, k.mutedForeground)
 				b.Opacity(dim(!selected, 0))
 				if b.Clicked() {
 					s.runPalette(r.onPlay)
