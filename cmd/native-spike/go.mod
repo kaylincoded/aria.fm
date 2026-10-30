@@ -7,6 +7,7 @@ require (
 	aria.fm/provider/spotify v0.0.0-20261002232101-c7435717d9a6
 	aria.fm/sdk v0.0.0-20261003022240-6cc6e4eeb783
 	github.com/egoist/mygo v0.7.3
+	golang.org/x/text v0.43.0
 )
 
 require (
@@ -29,7 +30,6 @@ require (
 	golang.org/x/net v0.59.0 // indirect
 	golang.org/x/sync v0.24.0 // indirect
 	golang.org/x/sys v0.48.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	modernc.org/libc v1.73.4 // indirect
