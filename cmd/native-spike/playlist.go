@@ -3,7 +3,6 @@ package main
 import (
 	"html"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -104,7 +103,7 @@ func (s *shell) playlistPage(c *ui.Context, r route, w float32) {
 						current:      cur == t.URI,
 						playing:      cur == t.URI && s.st.playing,
 						pending:      s.pendingPlayURI == t.URI,
-						onPlay:       func(uri string) { s.playContext(p.URI, uri) },
+						onPlay:       func(uri string) { s.playInContext(p.URI, uri) },
 						onAddToQueue: s.addToQueue,
 					}, w)
 				})
@@ -183,25 +182,6 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 		})
 	})
 }
-
-// thinIcon is a lucide glyph at a stroke width of its own, as the TSX
-// passes strokeWidth to one: icons.go draws every other glyph at lucide's
-// default 2.
-func thinIcon(name string, width float32) *ui.SVG {
-	key := name + "@" + ftoa(width)
-	if svg, ok := strokedIcons[key]; ok {
-		return svg
-	}
-	body, ok := lucideGen[name]
-	if !ok {
-		panic("native: no lucide glyph " + name)
-	}
-	svg := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="` + ftoa(width) + `" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
-	strokedIcons[key] = svg
-	return svg
-}
-
-func ftoa(v float32) string { return strconv.FormatFloat(float64(v), 'g', -1, 32) }
 
 // plainDescription is PlaylistPage's decodePlaylistDescription: Spotify's
 // descriptions are HTML-flavored, so reduce them to plain text rather

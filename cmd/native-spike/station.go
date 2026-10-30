@@ -1,8 +1,6 @@
 package main
 
 import (
-	"strconv"
-
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/pkg/types"
@@ -181,23 +179,3 @@ func (s *shell) playStationFrom(seed string, uris []string, uri string) {
 	}
 	s.do("play-station", "Could not play track", func() error { return s.b.PlayStation(seed, ordered) })
 }
-
-// thinIcon is a lucide glyph at another stroke width, as <Radio
-// strokeWidth={1.25}> draws it; icon() is lucide's own 2.
-func thinIcon(name string, width float32) *ui.SVG {
-	key := name + ":" + fmtFloat(width)
-	if svg, ok := thinIcons[key]; ok {
-		return svg
-	}
-	body, ok := lucideGen[name]
-	if !ok {
-		panic("native: no lucide glyph " + name + " (run tools/genicons.py after importing it in the frontend)")
-	}
-	svg := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="` + fmtFloat(width) + `" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
-	thinIcons[key] = svg
-	return svg
-}
-
-var thinIcons = map[string]*ui.SVG{}
-
-func fmtFloat(v float32) string { return strconv.FormatFloat(float64(v), 'g', -1, 32) }

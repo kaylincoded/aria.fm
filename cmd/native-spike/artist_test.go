@@ -112,9 +112,9 @@ func TestArtistAlbumCardPlaysAndNavigates(t *testing.T) {
 	if err := h.tt.Click("Play Creature In The Black Night"); err != nil {
 		t.Fatal(err)
 	}
-	if got := next(t, h.calls); got != "play-uris" {
-		t.Errorf("album Play called %q", got)
-	}
+	// In the album's context: the shared fixture tells the two kinds of
+	// Play apart (fixture_shared.go).
+	awaitCall(t, h.calls, "play-context")
 	settle(h.tt)
 	if err := h.tt.Click("Creature In The Black Night"); err != nil {
 		t.Fatal(err)

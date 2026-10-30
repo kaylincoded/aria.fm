@@ -404,46 +404,6 @@ func (s *shell) relatedArtistCard(c *ui.Context, key string, a *types.Artist) {
 	})
 }
 
-// emptyState is EmptyState.tsx with the title and hint this page gives it.
-func (s *shell) emptyState(c *ui.Context, title, hint string) {
-	k := &s.k
-	ui.Column(c.Key("empty")).PaddingX(24).PaddingY(64).Gap(12).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Text(c, title).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.8)).TextAlign(ui.Center)
-		if hint != "" {
-			ui.Text(c, hint).FontSize(textXS).LineHeight(1.625).MaxWidth(384).
-				TextColor(withAlpha(k.mutedForeground, 0.6)).TextAlign(ui.Center)
-		}
-	})
-}
-
-// playInContext is App.tsx's handlePlayInContext: start at trackURI but keep
-// the album or playlist context, so Next advances through it.
-func (s *shell) playInContext(contextURI, trackURI string) {
-	pending := trackURI
-	if pending == "" {
-		pending = contextURI
-	}
-	s.playURI(pending, func() error {
-		return s.b.Play(types.PlayRequest{ContextURI: contextURI, OffsetURI: trackURI})
-	})
-}
-
-// playTrackList is App.tsx's handlePlayTrackList, for a list with no context
-// URI of its own (an artist's top tracks). A single URI would end with no
-// successor and leave Spotify stuck, so the whole list is the context.
-func (s *shell) playTrackList(uris []string, offsetURI string) {
-	if len(uris) == 0 {
-		return
-	}
-	pending := offsetURI
-	if pending == "" {
-		pending = uris[0]
-	}
-	s.playURI(pending, func() error {
-		return s.b.Play(types.PlayRequest{URIs: uris, OffsetURI: offsetURI})
-	})
-}
-
 // gridColumns is ArtistPage's GRID_BREAKPOINTS, mirrored off the window
 // width so a grid renders complete rows only — never a ragged final row.
 func gridColumns(w float32) int {

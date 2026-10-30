@@ -1,6 +1,10 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	"strconv"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // The frontend's lucide glyphs come from icons_gen.go, made from
 // lucide-react by the frontend's own imports (tools/genicons.py), so a glyph
@@ -29,5 +33,22 @@ func glyph(name string, filled bool) *ui.SVG {
 	}
 	svg := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="` + fill + `" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
 	set[name] = svg
+	return svg
+}
+
+// thinIcon is a glyph at a stroke width other than lucide's 2, as
+// strokeWidth={1.25} draws it.
+func thinIcon(name string, width float32) *ui.SVG {
+	w := strconv.FormatFloat(float64(width), 'g', -1, 32)
+	key := name + "@" + w
+	if svg, ok := strokedIcons[key]; ok {
+		return svg
+	}
+	body, ok := lucideGen[name]
+	if !ok {
+		panic("native: no lucide glyph " + name + " (run tools/genicons.py after importing it in the frontend)")
+	}
+	svg := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="` + w + `" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
+	strokedIcons[key] = svg
 	return svg
 }

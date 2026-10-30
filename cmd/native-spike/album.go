@@ -143,7 +143,7 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 							current:      cur == t.URI,
 							playing:      cur == t.URI && s.st.playing,
 							pending:      s.pendingPlayURI == t.URI,
-							onPlay:       func(uri string) { s.playContext(a.URI, uri) },
+							onPlay:       func(uri string) { s.playInContext(a.URI, uri) },
 							onAddToQueue: s.addToQueue,
 						}, w)
 					})
@@ -257,7 +257,7 @@ func (s *shell) playButton(c *ui.Context, contextURI string) {
 		bg = withAlpha(k.primary, 0.9)
 	}
 	if b.Clicked() {
-		s.playContext(contextURI, "")
+		s.playInContext(contextURI, "")
 	}
 	b.Background(bg).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -268,18 +268,6 @@ func (s *shell) playButton(c *ui.Context, contextURI string) {
 			}
 			ui.Text(c, "Play").FontSize(textSM).TextColor(k.primaryFg)
 		})
-	})
-}
-
-// playContext is App.tsx's handlePlayInContext: a row or a hero's Play
-// button, started in the album's or playlist's context URI.
-func (s *shell) playContext(contextURI, trackURI string) {
-	pending := trackURI
-	if pending == "" {
-		pending = contextURI
-	}
-	s.playURI(pending, func() error {
-		return s.b.Play(types.PlayRequest{ContextURI: contextURI, OffsetURI: trackURI})
 	})
 }
 
@@ -314,18 +302,6 @@ func (s *shell) detailSkeleton(c *ui.Context, w float32) {
 		})
 	})
 	s.skeletonRows(c, 10)
-}
-
-// emptyState is EmptyState.tsx: a title and the hint under it, centered.
-func (s *shell) emptyState(c *ui.Context, title, hint string) {
-	k := &s.k
-	ui.Column(c).Padding(64, 24, 64, 24).Gap(12).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Text(c, title).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.8)).TextAlign(ui.Center)
-		if hint != "" {
-			ui.Text(c, hint).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.6)).
-				MaxWidth(384).LineHeight(1.625).TextAlign(ui.Center)
-		}
-	})
 }
 
 // albumRowKey is the key an album row is kept under: the track's id, or

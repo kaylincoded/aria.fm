@@ -28,7 +28,7 @@ func init() {
 
 const fixtureHeroURL = "fixture:hero:dayseeker"
 
-func (f *fixture) GetArtist(id string) (*types.Artist, error) {
+func (f *fixture) artistTrackArtist(id string) (*types.Artist, error) {
 	if id != fixtureArtistID {
 		if a, ok := fixtureRelated[id]; ok {
 			return &a, nil
@@ -88,10 +88,9 @@ func (f *fixture) GetStation(seedURI string) (*types.StationView, error) {
 }
 
 func (f *fixture) PlayStation(string, []string) error { f.record("play-station"); return nil }
-func (f *fixture) Play(types.PlayRequest) error       { f.record("play-uris"); return nil }
 func (f *fixture) FollowArtists([]string) error       { f.record("follow"); return nil }
 func (f *fixture) UnfollowArtists([]string) error     { f.record("unfollow"); return nil }
-func (f *fixture) GetAlbum(id string) (*types.Album, error) {
+func (f *fixture) artistTrackAlbum(id string) (*types.Album, error) {
 	for _, a := range fixtureDiscography {
 		if a.ID == id {
 			return &a, nil
