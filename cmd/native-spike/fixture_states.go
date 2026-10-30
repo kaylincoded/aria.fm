@@ -34,7 +34,6 @@ func (f *fixture) RetryConnect() error { f.record("retry-connect"); return nil }
 func (f *fixture) PendingWhatsNew() *whatsnew.Notes { return f.conn.notes }
 func (f *fixture) GetWhatsNew() *whatsnew.Notes     { return fixtureNotes }
 func (f *fixture) DismissWhatsNew() error           { f.record("dismiss-whats-new"); return nil }
-func (f *fixture) SetWhatsNewAutoShow(bool) error   { f.record("whats-new-auto-show"); return nil }
 
 func (f *fixture) GetTrackCredits(string) (*types.TrackCredits, error) {
 	f.record("credits")
