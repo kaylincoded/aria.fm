@@ -1,0 +1,210 @@
+package main
+
+import (
+	"fmt"
+	"testing"
+)
+
+// openArtist navigates to the fixture artist and lets its five fetches land.
+func openArtist(t *testing.T, w, h int) (*shell, *testerShell) {
+	t.Helper()
+	s, tt, calls := newTestShell(t, w, h, false)
+	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	settle(tt)
+	return s, &testerShell{tt: tt, calls: calls}
+}
+
+func TestArtistPageShowsHeaderAndSections(t *testing.T) {
+	_, h := openArtist(t, 1280, 800)
+	for _, want := range []string{
+		"ARTIST",
+		"Dayseeker",
+		// Three genres only, and the monthly listeners at the end of the line.
+		"post-hardcore, metalcore, alternative metal · 1.3M monthly listeners",
+		"Popular", "Play", "Show all 10",
+		"Albums", "Singles & EPs", "Compilations", "Fans also like",
+		"Sleeptalk (Deluxe)", "Without Me", "The Deep End", "Holding Absence",
+	} {
+		if !h.tt.HasText(want) {
+			t.Errorf("no %q among %q", want, h.tt.Texts())
+		}
+	}
+	// Collapsed, only the first five popular tracks show.
+	if h.tt.HasText("Six Feet Of Static") {
+		t.Errorf("collapsed Popular shows a sixth track: %q", h.tt.Texts())
+	}
+	// The two Dark Sun releases collapse into one card: the later European
+	// pressing never gets a Play button of its own.
+	if h.tt.HasText("Play Dark Sun") == false {
+		t.Errorf("no Dark Sun card: %q", h.tt.Texts())
+	}
+	if _, ok := h.tt.Find("Play Dark Sun"); !ok {
+		t.Error("the Dark Sun card has no Play button")
+	}
+}
+
+// dedupeAlbums collapses releases Spotify duplicates per market, keeping the
+// earliest date, and orders what is left newest first.
+func TestDedupeAlbums(t *testing.T) {
+	got := dedupeAlbums(fixtureDiscography)
+	want := []string{"Dark Sun", "Without Me", "Crash & Burn", "Creature In The Black Night", "The Deep End", "Sleeptalk (Deluxe)"}
+	if len(got) != len(want) {
+		t.Fatalf("kept %d albums, want %d: %+v", len(got), len(want), got)
+	}
+	for i, name := range want {
+		if got[i].Name != name {
+			t.Errorf("album %d is %q, want %q", i, got[i].Name, name)
+		}
+	}
+	// The earlier of the two Dark Sun pressings is the one kept.
+	if got[0].ID != "al-2" {
+		t.Errorf("kept Dark Sun %q, want the 2024-10-04 pressing", got[0].ID)
+	}
+}
+
+// fmtFollowers is the monthly-listener count, short.
+func TestFmtFollowers(t *testing.T) {
+	for n, want := range map[int64]string{0: "0", 942: "942", 1_284_000: "1.3M", 12_500: "12.5K", 999: "999"} {
+		if got := fmtFollowers(n); got != want {
+			t.Errorf("fmtFollowers(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestArtistShowAllTopTracks(t *testing.T) {
+	_, h := openArtist(t, 1280, 2600)
+	if err := h.tt.Click("Show all 10"); err != nil {
+		t.Fatal(err)
+	}
+	settle(h.tt)
+	if !h.tt.HasText("Six Feet Of Static") || !h.tt.HasText("Show less") {
+		t.Errorf("after Show all: %q", h.tt.Texts())
+	}
+	if err := h.tt.Click("Show less"); err != nil {
+		t.Fatal(err)
+	}
+	settle(h.tt)
+	if h.tt.HasText("Six Feet Of Static") {
+		t.Errorf("Show less kept the tail: %q", h.tt.Texts())
+	}
+}
+
+// The Popular Play button plays the top tracks as an explicit URI list, and
+// keys its spinner on the first of them.
+func TestArtistPlaysTopTracks(t *testing.T) {
+	s, h := openArtist(t, 1280, 800)
+	if err := h.tt.Click("Play"); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(t, h.calls); got != "play-uris" {
+		t.Errorf("Play called %q", got)
+	}
+	settle(h.tt)
+	if s.pendingPlayURI != fixtureTopTracks[0].URI {
+		t.Errorf("pending %q, want the first top track", s.pendingPlayURI)
+	}
+}
+
+// An album card's own Play button plays the album in context, not the card's
+// click, which navigates.
+func TestArtistAlbumCardPlaysAndNavigates(t *testing.T) {
+	s, h := openArtist(t, 1280, 2600)
+	if err := h.tt.Click("Play Creature In The Black Night"); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(t, h.calls); got != "play-uris" {
+		t.Errorf("album Play called %q", got)
+	}
+	settle(h.tt)
+	if err := h.tt.Click("Creature In The Black Night"); err != nil {
+		t.Fatal(err)
+	}
+	settle(h.tt)
+	if r := s.nav.current(); r.kind != "album" || r.id != "al-1" {
+		t.Fatalf("the album card went to %+v", r)
+	}
+}
+
+// "Fans also like" is two complete rows collapsed, four with Show all, and a
+// card opens that artist.
+func TestArtistRelatedShowAllAndOpen(t *testing.T) {
+	s, h := openArtist(t, 1280, 2600)
+	// Five columns at 1280: ten of the twelve show collapsed.
+	if h.tt.HasText("Spiritbox") {
+		t.Errorf("collapsed Fans also like shows an eleventh: %q", h.tt.Texts())
+	}
+	if err := h.tt.Click("Show all"); err != nil {
+		t.Fatal(err)
+	}
+	settle(h.tt)
+	if !h.tt.HasText("Spiritbox") || !h.tt.HasText("Polaris") {
+		t.Errorf("after Show all: %q", h.tt.Texts())
+	}
+	if err := h.tt.Click("Holding Absence"); err != nil {
+		t.Fatal(err)
+	}
+	settle(h.tt)
+	if r := s.nav.current(); r.kind != "artist" || r.id != "ar-holding-absence" {
+		t.Fatalf("a related card went to %+v", r)
+	}
+}
+
+// Right-clicking the header opens the artist menu, whose Go to radio takes
+// the station page.
+func TestArtistHeaderMenu(t *testing.T) {
+	s, h := openArtist(t, 1280, 800)
+	if err := h.tt.RightClick("Dayseeker"); err != nil {
+		t.Fatal(err)
+	}
+	settle(h.tt)
+	for _, want := range []string{"Follow", "Start radio", "Go to radio", "Copy link to artist"} {
+		if !h.tt.HasText(want) {
+			t.Errorf("artist menu lacks %q: %q", want, h.tt.Texts())
+		}
+	}
+	if err := h.tt.Click("Go to radio"); err != nil {
+		t.Fatal(err)
+	}
+	settle(h.tt)
+	if r := s.nav.current(); r.kind != "station" || r.id != fixtureStationSeed {
+		t.Fatalf("Go to radio went to %+v", r)
+	}
+}
+
+// An artist the backend doesn't know draws the empty state, not a skeleton
+// that never resolves.
+func TestArtistLoadFailure(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.navigate(route{kind: "artist", id: "ar-nope"})
+	settle(tt)
+	if !tt.HasText("Couldn't load artist") {
+		t.Errorf("a missing artist: %q", tt.Texts())
+	}
+	shot(t, tt, "artist-error-1280")
+}
+
+// The page feeds its hero to the shared backdrop, which holds the previous
+// one while the next artist's photo resolves.
+func TestArtistRegistersHeroBackdrop(t *testing.T) {
+	s, h := openArtist(t, 1280, 800)
+	key := route{kind: "artist", id: fixtureArtistID}.key()
+	if got := s.hero().urls[key]; got != fixtureHeroURL {
+		t.Errorf("registered hero %q, want %q", got, fixtureHeroURL)
+	}
+	if s.hero().shown != fixtureHeroURL {
+		t.Errorf("the layer shows %q", s.hero().shown)
+	}
+	// A hero-bearing route with nothing registered yet holds what is up.
+	s.navigate(route{kind: "artist", id: "ar-spiritbox"})
+	h.tt.Frame()
+	if s.hero().shown != fixtureHeroURL {
+		t.Errorf("mid-load the layer dropped to %q", s.hero().shown)
+	}
+}
+
+func TestArtistScreenshots(t *testing.T) {
+	for _, sz := range []struct{ w, h int }{{1600, 900}, {1100, 760}, {800, 700}, {622, 685}, {420, 760}} {
+		_, h := openArtist(t, sz.w, sz.h)
+		shot(t, h.tt, fmt.Sprintf("artist-%dx%d", sz.w, sz.h))
+	}
+}
