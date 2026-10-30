@@ -25,6 +25,10 @@ type nav struct {
 	stack []route
 	// dir is the last move, "push" or "pop", for the page stack's motion.
 	dir string
+	// gen counts the moves: a primary page compares it with the one it
+	// last drew at to tell a new visit from a redraw, which is what the
+	// frontend reads its `visible` prop for (aria.fm-epux.5).
+	gen int
 }
 
 func newNav() nav { return nav{stack: []route{{kind: "library"}}} }
@@ -35,12 +39,12 @@ func (n *nav) canBack() bool    { return len(n.stack) > 1 }
 func (n *nav) details() []route { return n.stack[1:] }
 
 func (n *nav) navigate(r route) {
-	n.dir = "push"
+	n.dir, n.gen = "push", n.gen+1
 	n.stack = append(n.stack, r)
 }
 
 func (n *nav) back() {
-	n.dir = "pop"
+	n.dir, n.gen = "pop", n.gen+1
 	if len(n.stack) > 1 {
 		n.stack = n.stack[:len(n.stack)-1]
 	}
@@ -48,7 +52,7 @@ func (n *nav) back() {
 
 // reset returns to a primary route, dropping every detail page.
 func (n *nav) reset(kind string) {
-	n.dir = "pop"
+	n.dir, n.gen = "pop", n.gen+1
 	if len(n.stack) == 1 && n.stack[0].kind == kind {
 		return
 	}

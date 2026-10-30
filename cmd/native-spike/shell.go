@@ -66,11 +66,22 @@ type shell struct {
 
 	// now is the clock of the frame being built, which the handlers that
 	// run inside it anchor to.
-	now   time.Time
-	st    nowPlaying
-	acct  account
-	songs likedSongs
-	tab   string
+	now time.Time
+	// navTransitioning is lib/nav's transitioning, which App.tsx passes to
+	// PageStack as `animating`: true while a push or pop is in flight. The
+	// frontend reads it to drop the cards' scrollbars while they
+	// translate, which this port has no equivalent for (aria.fm-epux.9),
+	// so it is the one place that knows a slide is running and nothing
+	// drawn reads it yet. The test harness waits on it.
+	navTransitioning bool
+	st               nowPlaying
+	acct             account
+	songs            likedSongs
+	tab              string
+	// conn is the link to aria.fm's service and the two connectivity axes,
+	// which the stages, ConnectionBanner and the bar's transport read
+	// (reach.go, aria.fm-epux.8).
+	conn conn
 
 	// sidebarRail is the user's collapse preference; under md the sidebar
 	// is a rail regardless.
@@ -173,11 +184,19 @@ func (s *shell) view(c *ui.Context) {
 		c.After(s.st.clk.untilTick(c.Now(), float64(s.st.durationMs())))
 	}
 	ui.Column(c).Fill().Background(k.background).TextColor(k.foreground).Font(fontSans).Children(func() {
+		// Signed out, or with no credential for the service, the stage
+		// takes the whole window with no chrome (stages.go). Toasts live
+		// above App, so they survive.
+		if s.stage(c, w) {
+			s.drawToasts(c)
+			return
+		}
 		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			if w >= bpXS {
 				s.sidebar(c, s.sidebarRail || w < bpMD, false)
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				s.connectionBanner(c, w)
 				if !s.lyricsOpen {
 					s.backBar(c, w)
 					s.pageStack(c, w)
@@ -237,15 +256,48 @@ func registerOverlay(name string, fn func(s *shell, c *ui.Context, w float32)) {
 func (s *shell) pageStack(c *ui.Context, w float32) {
 	details := s.nav.details()
 	covered := len(details) > 0
+	m := featureState(s, "stack", func() *stackMotion { return &stackMotion{} })
+	s.navTransitioning = false
 	ui.Box(c).Grow(1).MinHeight(0).Clip().Children(func() {
 		// The base fades only; only the cards move (App.tsx). Once it has
 		// finished fading out it is hidden rather than merely transparent,
 		// which is what the frontend's cover does for the pointer and for
 		// assistive technology both, and it keeps its state either way.
+		blocked := s.blockedState()
 		base := s.card(c, "base")
 		base.Opacity(base.AnimateTo("fade", at(covered, 0, 1), pageFade))
-		base.Disabled(covered).Hidden(covered && base.Settled("fade")).
+		settled := base.Settled("fade")
+		s.navTransitioning = s.navTransitioning || !settled
+		base.Disabled(covered || blocked != "").Hidden(covered && settled).
 			Children(func() { s.page(c, s.nav.stack[0], w) })
+		// A terminal account state covers the primary rather than hiding
+		// it, so the library underneath keeps its scroll (aria.fm-qdud).
+		// A sibling of the base, as it is of <main>: a child would fade
+		// out with the base rather than stay put over it. Only over the
+		// primary, as aria.fm-epux.8 landed it — a detail page replaces
+		// the prompt rather than sliding over it.
+		if blocked != "" && !covered {
+			s.accountBlocked(c, blocked)
+		}
+
+		// The hero photo behind the detail pages, painted once for the
+		// whole stack rather than per page (aria.fm-epux.3, hero.go), and
+		// over the base, as HeroBackdropLayer sits over <main>. It takes
+		// the page stack's own clock — the frontend passes it the same
+		// `transition` and `visible` the cards ride — so a push does not
+		// cut an opaque backdrop in over the base halfway through its
+		// fade. The route it draws is held while it leaves, as
+		// PageStack's backdropKey is, or it would lose its photo on the
+		// way out.
+		if covered {
+			m.backdrop = s.nav.current()
+		}
+		if m.backdrop.kind != "" {
+			hero := ui.Box(c).Key("hero-layer").Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough()
+			hero.Opacity(hero.AnimateTo("fade", at(covered, 1, 0), pageFade))
+			hero.Hidden(!covered && hero.Settled("fade")).
+				Children(func() { s.heroBackdrop(c, m.backdrop) })
+		}
 
 		// The front card is the topmost one: it is interactive, opaque and
 		// at rest. Everything under it has faded out.
@@ -256,11 +308,18 @@ func (s *shell) pageStack(c *ui.Context, w float32) {
 				card.Transition(pageTransition)
 			}
 			card.Opacity(card.AnimateTo("fade", at(front, 1, 0), pageFade))
-			card.Disabled(!front).Hidden(!front && card.Settled("fade")).
+			settled := card.Settled("fade") && !card.Transitioning()
+			s.navTransitioning = s.navTransitioning || !settled
+			card.Disabled(!front).Hidden(!front && settled).
 				Children(func() { s.page(c, r, w) })
 		}
 	})
 }
+
+// stackMotion is what the page stack keeps between frames: the route the
+// hero layer draws, held while that layer fades out, as PageStack holds
+// its backdropKey for the card it is losing.
+type stackMotion struct{ backdrop route }
 
 // card is one layer of the page stack: the whole content area, clipped,
 // drawing nothing of its own — the window's background is the background.

@@ -22,6 +22,9 @@ type librarySet struct {
 	// does: one CheckSavedTracks per 50, after the frame that asked.
 	trackQueue []string
 	flushing   bool
+	// rev counts the changes to saved, which is what lib/librarySet.ts's
+	// subscribers are told about (aria.fm-epux.5).
+	rev int
 }
 
 func newLibrarySet() librarySet {
@@ -38,11 +41,15 @@ func (s *shell) isSaved(k libKind, id string) (saved, known bool) {
 	return saved, known
 }
 
-func (s *shell) setSaved(k libKind, id string, v bool) { s.lib.saved[k][id] = v }
+func (s *shell) setSaved(k libKind, id string, v bool) {
+	s.lib.saved[k][id] = v
+	s.lib.rev++
+}
 
 func (s *shell) invalidateSaved(k libKind, id string) {
 	delete(s.lib.saved[k], id)
 	delete(s.lib.inflight[k], id)
+	s.lib.rev++
 }
 
 // preloadSaved marks ids saved, as a library listing proves them.
@@ -50,6 +57,7 @@ func (s *shell) preloadSaved(k libKind, ids []string) {
 	for _, id := range ids {
 		s.lib.saved[k][id] = true
 	}
+	s.lib.rev++
 }
 
 // ensureKnown asks, once, whether id is saved: tracks batched, the rest one
@@ -96,6 +104,7 @@ func (s *shell) ensureKnown(k libKind, id string) {
 			if err == nil {
 				s.lib.saved[k][id] = v
 			}
+			s.lib.rev++
 		})
 	}()
 }
@@ -115,6 +124,7 @@ func (s *shell) flushTrackChecks() {
 						s.lib.saved[libTrack][id] = res[j]
 					}
 				}
+				s.lib.rev++
 			})
 		}
 	}()

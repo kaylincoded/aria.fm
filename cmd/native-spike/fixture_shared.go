@@ -1,0 +1,37 @@
+package main
+
+import "aria.fm/pkg/types"
+
+// Fixture methods more than one track's fixtures answer: each track keeps
+// its own data, and these ask each in turn.
+
+func (f *fixture) Play(req types.PlayRequest) error {
+	if req.ContextURI != "" {
+		f.record("play-context")
+	} else {
+		f.record("play-uris")
+	}
+	return nil
+}
+
+// GetAlbum answers from the album track's albums, then the artist's
+// discography.
+func (f *fixture) GetAlbum(id string) (*types.Album, error) {
+	if _, ok := fixtureAlbumMeta[id]; ok || id == "al-hint" {
+		return f.albumTrackAlbum(id)
+	}
+	if a, err := f.artistTrackAlbum(id); err == nil {
+		return a, nil
+	}
+	return f.albumTrackAlbum(id)
+}
+
+// GetArtist answers the artist page's artist and its related ones; an
+// unknown id is the 404 the artist page's failure state needs.
+func (f *fixture) GetArtist(id string) (*types.Artist, error) {
+	a, err := f.artistTrackArtist(id)
+	if err != nil && id == fixtureArtist.ID {
+		return f.albumTrackArtist(id)
+	}
+	return a, err
+}

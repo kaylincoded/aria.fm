@@ -165,9 +165,14 @@ func (s *shell) rowLead(c *ui.Context, t *types.Track, o trackRowOpts, size floa
 	lead.Children(func() {
 		switch {
 		case numbered:
-			ui.Text(c, itoa(o.trackNumber)).Size(size, size).TextAlign(ui.Center).AlignSelf(ui.Center).
-				Font(fontMono).FontSize(textXS).FontFeatures("tnum").TextColor(withAlpha(k.mutedForeground, 0.7)).
-				Opacity(dim(o.current || o.pending || hover, 0))
+			// The number column is centered in its square, as the row's
+			// artwork is (aria.fm-epux.2): TextAlign alone leaves it at
+			// the top of the box.
+			ui.Row(c).Size(size, size).Justify(ui.Center).AlignItems(ui.Center).
+				Opacity(dim(o.current || o.pending || hover, 0)).Children(func() {
+				ui.Text(c, itoa(o.trackNumber)).Font(fontMono).FontSize(textXS).
+					FontFeatures("tnum").TextColor(withAlpha(k.mutedForeground, 0.7))
+			})
 		default:
 			bmp := s.art.get(artURL(t.Album.Images, "small"))
 			o := imgFade(c, lead, bmp != nil)

@@ -18,6 +18,7 @@ func newCountingShell(t *testing.T, w, h int) (*shell, *ui.Tester, *int) {
 	t.Helper()
 	registerFonts()
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
+	testShell = s
 	builds := 0
 	tt := ui.NewTester(func(c *ui.Context) { builds++; s.view(c) }, w, h)
 	loadFixture(s, tt.Now(), false)
@@ -25,10 +26,24 @@ func newCountingShell(t *testing.T, w, h int) (*shell, *ui.Tester, *int) {
 	return s, tt, &builds
 }
 
+// settleMotion is settle plus the clock, for a test that wants the motion
+// it started to have finished. settle itself does not move the clock: a
+// playing bar asks for frames for ever, so the walk has to be capped by
+// wall time rather than by what is still moving, and every test reading a
+// clock of its own would drift by that cap on every call. The cap is the
+// longest transition in the app, the bar's collapse (OUT_MS + SHRINK_MS).
+func settleMotion(tt *ui.Tester) {
+	settle(tt)
+	for i := 0; i < 30 && tt.FramePending(); i++ {
+		tt.Advance(16 * time.Millisecond)
+	}
+	tt.Frame()
+}
+
 // reduce makes the desktop ask for less motion.
 func reduce(tt *ui.Tester) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
-	settle(tt)
+	settleMotion(tt)
 }
 
 // seekFill is how far the played part of the seek line reaches, in pixels:
@@ -59,13 +74,6 @@ func seekFill(t *testing.T, tt *ui.Tester) int {
 func near(got color.RGBA, want ui.Color) bool {
 	d := func(a, b uint8) int { return int(a) - int(b) }
 	return abs(d(got.R, want.R)) <= 2 && abs(d(got.G, want.G)) <= 2 && abs(d(got.B, want.B)) <= 2 && got.A > 250
-}
-
-func abs(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
 }
 
 // The seek line glides on the frames between view builds: over a second of
@@ -138,61 +146,79 @@ func TestReducedMotionSeekLineSteps(t *testing.T) {
 // A push slides the detail card in from the right while the base fades
 // out; once it has landed the base is gone from the window altogether, and
 // a pop brings it back.
+//
+// The cross-fade is read as a dip: both layers are part-way through, and
+// with ordinary alpha — MyGo has no plus-lighter, which is what the
+// frontend sums them with — the page passes below either end on the way.
+// A cut would step from one end straight to the other.
 func TestPageStackSlidesAndFades(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	base := "Liked Songs · 412 tracks"
+	const base = "Liked Songs · 412 tracks"
+	// The album page's own line, which the library does not carry.
+	const card = "October 2015 · 14 tracks · 49m 30s"
 	if !tt.HasText(base) {
 		t.Fatalf("no base to start from: %q", tt.Texts())
 	}
+	// Warm the album, so the push being measured waits for no load and
+	// every frame of it is the slide. settle finishes a slide in flight,
+	// which is exactly what this test must not let it do.
+	s.navigate(route{kind: "album", id: "al-1"})
+	settle(tt)
+	s.nav.back()
+	settle(tt)
 	baseLum := contentLum(t, tt)
+
 	s.navigate(route{kind: "album", id: "al-1"})
 	tt.Frame()
-	// Mid-slide: both are on screen and the card is still nudged right.
-	tt.Advance(60 * time.Millisecond)
+	tt.Advance(30 * time.Millisecond)
 	tt.Frame()
-	mid, ok := tt.Find("Coming soon")
+	mid, ok := tt.Find(card)
 	if !ok {
-		t.Fatal("the card never appeared")
+		t.Fatalf("the card never appeared: %q", tt.Texts())
 	}
 	if !tt.HasText(base) {
 		t.Error("the base left before the card arrived")
 	}
-	midLum := contentLum(t, tt)
+	pushLum := contentLum(t, tt)
 	shot(t, tt, "motion-push-mid")
-	settle(tt)
-	rest, ok := tt.Find("Coming soon")
+
+	settleMotion(tt)
+	rest, ok := tt.Find(card)
 	if !ok {
 		t.Fatal("the card is gone")
 	}
+	cardLum := contentLum(t, tt)
 	if mid.X <= rest.X || mid.X-rest.X > pageShift {
 		t.Errorf("the card came from %v and rests at %v; the nudge is %d", mid.X, rest.X, pageShift)
 	}
 	if tt.HasText(base) {
-		t.Errorf("the base is still in the window under the card: %q", tt.Texts())
+		t.Error("the base is still in the window under the card")
 	}
-	if landed := contentLum(t, tt); midLum <= landed || midLum >= baseLum {
-		t.Errorf("mid-push the page reads %.2f, outside the card's %.2f and the base's %.2f: that is a cut, not a fade", midLum, landed, baseLum)
+	if pushLum >= baseLum || pushLum >= cardLum {
+		t.Errorf("mid-push the page reads %.2f between the base's %.2f and the card's %.2f: that is a cut, not a cross-fade", pushLum, baseLum, cardLum)
 	}
-	cardLum := contentLum(t, tt)
+
 	s.nav.back()
 	tt.Frame()
-	tt.Advance(60 * time.Millisecond)
+	tt.Advance(30 * time.Millisecond)
 	tt.Frame()
 	// The leaving card is a copy MyGo keeps, inert and so unfindable by
-	// name; what it is doing is read off the window instead. The base is
-	// back but still part way in, so the page is dimmer than either end.
+	// name; what it is doing is read off the window instead.
 	if !tt.HasText(base) {
 		t.Error("the base did not come back under the leaving card")
 	}
 	popLum := contentLum(t, tt)
 	shot(t, tt, "motion-pop-mid")
-	settle(tt)
+	settleMotion(tt)
 	rested := contentLum(t, tt)
-	if popLum >= rested || popLum <= cardLum {
-		t.Errorf("mid-pop the page reads %.2f, outside the card's %.2f and the base's %.2f: that is a cut, not a fade", popLum, cardLum, rested)
+	if popLum >= rested || popLum >= cardLum {
+		t.Errorf("mid-pop the page reads %.2f between the card's %.2f and the base's %.2f: that is a cut, not a cross-fade", popLum, cardLum, rested)
 	}
-	if tt.HasText("Coming soon") {
-		t.Errorf("after the pop: %q", tt.Texts())
+	if math.Abs(rested-baseLum) > 0.5 {
+		t.Errorf("the pop settled at %.2f where the base started at %.2f", rested, baseLum)
+	}
+	if tt.HasText(card) {
+		t.Error("the card is still in the window after the pop")
 	}
 }
 
@@ -202,6 +228,13 @@ func TestPageStackSlidesAndFades(t *testing.T) {
 func TestReducedMotionPageChangeIsInstant(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	reduce(tt)
+	// Warmed first, as in TestPageStackSlidesAndFades: settle finishes a
+	// slide, so the push being measured gets none of it.
+	s.navigate(route{kind: "album", id: "al-1"})
+	settle(tt)
+	s.nav.back()
+	settle(tt)
+
 	s.navigate(route{kind: "album", id: "al-1"})
 	tt.Frame()
 	tt.Advance(16 * time.Millisecond)
@@ -209,12 +242,12 @@ func TestReducedMotionPageChangeIsInstant(t *testing.T) {
 	if tt.HasText("Liked Songs · 412 tracks") {
 		t.Errorf("the base is still fading under the card: %q", tt.Texts())
 	}
-	card, ok := tt.Find("Coming soon")
+	card, ok := tt.Find("October 2015 · 14 tracks · 49m 30s")
 	if !ok {
-		t.Fatal("the card did not arrive in one frame")
+		t.Fatalf("the card did not arrive in one frame: %q", tt.Texts())
 	}
 	one := rectLum(t, tt, card)
-	settle(tt)
+	settleMotion(tt)
 	if rested := rectLum(t, tt, card); math.Abs(one-rested) > 0.5 {
 		t.Errorf("one frame into the push the card reads %.2f and settles at %.2f: that is a fade, not a cut", one, rested)
 	}
@@ -224,11 +257,11 @@ func TestReducedMotionPageChangeIsInstant(t *testing.T) {
 	tt.Frame()
 	tt.Advance(16 * time.Millisecond)
 	tt.Frame()
-	if tt.HasText("Coming soon") {
+	if tt.HasText("October 2015 · 14 tracks · 49m 30s") {
 		t.Errorf("the card is still leaving: %q", tt.Texts())
 	}
 	one = rectLum(t, tt, card)
-	settle(tt)
+	settleMotion(tt)
 	if rested := rectLum(t, tt, card); math.Abs(one-rested) > 0.5 {
 		t.Errorf("one frame into the pop the window reads %.2f where it settles at %.2f: the card is still leaving", one, rested)
 	}
@@ -308,7 +341,7 @@ func TestBarCollapseWaitsForItsContent(t *testing.T) {
 		t.Errorf("the height began at %dpx before the content had left", h)
 	}
 	shot(t, tt, "motion-bar-collapsing")
-	settle(tt)
+	settleMotion(tt)
 	if h := barHeight(t, tt); h < stripH-2 || h > stripH+2 {
 		t.Errorf("the collapsed strip is %dpx, want %d", h, stripH)
 	}
@@ -332,7 +365,7 @@ func TestBarGrowsBeforeItsContent(t *testing.T) {
 		t.Errorf("40ms in the bar is still %dpx; the container opens first", h)
 	}
 	shot(t, tt, "motion-bar-growing")
-	settle(tt)
+	settleMotion(tt)
 	if h := barHeight(t, tt); h < barH-2 || h > barH+2 {
 		t.Errorf("the grown bar is %dpx, want %d", h, barH)
 	}
