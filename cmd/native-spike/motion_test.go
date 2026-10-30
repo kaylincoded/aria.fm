@@ -196,8 +196,9 @@ func TestPageStackSlidesAndFades(t *testing.T) {
 	}
 }
 
-// Under reduced motion a page change is instant: no slide, nothing left
-// over from the frame before.
+// Under reduced motion a page change is a cut: the frontend's media query
+// sets `transition: none`, so one frame later the window already reads
+// what it will read at rest — the base, and the card over it.
 func TestReducedMotionPageChangeIsInstant(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	reduce(tt)
@@ -208,12 +209,28 @@ func TestReducedMotionPageChangeIsInstant(t *testing.T) {
 	if tt.HasText("Liked Songs · 412 tracks") {
 		t.Errorf("the base is still fading under the card: %q", tt.Texts())
 	}
+	card, ok := tt.Find("Coming soon")
+	if !ok {
+		t.Fatal("the card did not arrive in one frame")
+	}
+	one := rectLum(t, tt, card)
+	settle(tt)
+	if rested := rectLum(t, tt, card); math.Abs(one-rested) > 0.5 {
+		t.Errorf("one frame into the push the card reads %.2f and settles at %.2f: that is a fade, not a cut", one, rested)
+	}
+
+	// And the leaving card, which MyGo would otherwise fade in place.
 	s.nav.back()
 	tt.Frame()
 	tt.Advance(16 * time.Millisecond)
 	tt.Frame()
 	if tt.HasText("Coming soon") {
 		t.Errorf("the card is still leaving: %q", tt.Texts())
+	}
+	one = rectLum(t, tt, card)
+	settle(tt)
+	if rested := rectLum(t, tt, card); math.Abs(one-rested) > 0.5 {
+		t.Errorf("one frame into the pop the window reads %.2f where it settles at %.2f: the card is still leaving", one, rested)
 	}
 }
 
@@ -233,6 +250,27 @@ func barHeight(t *testing.T, tt *ui.Tester) int {
 		n++
 	}
 	return n
+}
+
+// rectLum is the mean brightness of one box of the window, for reading a
+// single element's opacity off the pixels: contentLum over the whole page
+// is too coarse for a card holding three lines of text.
+func rectLum(t *testing.T, tt *ui.Tester, r ui.Rect) float64 {
+	t.Helper()
+	img := tt.Image()
+	b := img.Bounds()
+	sum, n := 0.0, 0
+	for y := int(r.Y); y < int(r.Y+r.H) && y < b.Max.Y; y++ {
+		for x := int(r.X); x < int(r.X+r.W) && x < b.Max.X; x++ {
+			p := img.RGBAAt(x, y)
+			sum += 0.299*float64(p.R) + 0.587*float64(p.G) + 0.114*float64(p.B)
+			n++
+		}
+	}
+	if n == 0 {
+		t.Fatalf("nothing to read at %v", r)
+	}
+	return sum / float64(n)
 }
 
 // contentLum is the mean brightness of the page area — the sidebar and the
