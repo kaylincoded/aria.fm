@@ -243,7 +243,7 @@ func (s *shell) accountBlocked(c *ui.Context, state string) {
 	ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.background).
 		Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Padding(64, 24, 64, 24).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, thinIcon("alert-triangle")).FontSize(48).TextColor(withAlpha(k.mutedForeground, 0.4))
+			ui.Icon(c, thinIcon("alert-triangle", 1.25)).FontSize(48).TextColor(withAlpha(k.mutedForeground, 0.4))
 			ui.Text(c, title).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.8)).TextAlign(ui.Center)
 			ui.Text(c, hint).FontSize(textXS).LineHeight(1.625).TextColor(withAlpha(k.mutedForeground, 0.6)).
 				MaxWidth(384).TextAlign(ui.Center)
@@ -337,23 +337,6 @@ const (
 	monogramLetter = "M283 -480Q381 -480 440 -399Q440 -398 441 -396Q441 -396 441 -396Q441 -415 441 -474Q442 -474 443 -476Q459 -476 510 -476Q510 -475 512 -474Q512 -356 512 -1Q511 -1 510 0Q493 0 443 0Q442 0 441 -1Q441 -21 441 -79Q441 -79 441 -79Q387 4 278 4Q278 4 278 4Q278 4 277 4Q180 4 107 -73Q46 -147 46 -235Q46 -237 46 -240Q46 -335 113 -408Q184 -480 283 -480ZM116 -240Q116 -239 116 -237Q116 -153 183 -99Q225 -66 276 -66Q385 -66 427 -172Q437 -204 437 -235Q437 -238 437 -245Q437 -289 410 -336Q363 -409 284 -409Q179 -409 131 -309Q116 -273 116 -240Z"
 	monogramDot    = "M691.52 -100Q691.52 -100 692.52 -100Q714.52 -100 730.52 -83Q742.52 -68 742.52 -52Q742.52 -51 742.52 -49Q742.52 -28 723.52 -12Q709.52 0 691.52 0Q672.52 0 657.52 -14Q642.52 -30 642.52 -48Q642.52 -49 642.52 -52Q642.52 -71 658.52 -87Q673.52 -100 691.52 -100Z"
 )
-
-// thinIcon is a lucide glyph at strokeWidth 1.25, which EmptyState's large
-// icons are drawn at; icons.go's icon draws lucide's own 2.
-func thinIcon(name string) *ui.SVG {
-	if svg, ok := thinIcons[name]; ok {
-		return svg
-	}
-	body, ok := lucideGen[name]
-	if !ok {
-		panic("native: no lucide glyph " + name)
-	}
-	svg := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
-	thinIcons[name] = svg
-	return svg
-}
-
-var thinIcons = map[string]*ui.SVG{}
 
 // chWidth is CSS's ch unit: n times the advance of "0" in the app's sans at
 // that size, which the stage's max-w-[46ch] and its siblings measure with.
