@@ -38,7 +38,16 @@ func newTestShell(t *testing.T, w, h int, idle bool) (*shell, *ui.Tester, chan s
 }
 
 // settle runs the frames and the finished background work until neither
-// leaves more: what the window shows once loads have landed.
+// leaves more: what the window shows once loads have landed and motion
+// has finished.
+//
+// The clock moves in display steps while a frame is pending, so a
+// transition in flight — the page stack's slide, the bar's grow — finishes
+// here instead of leaving the test looking at a half-played frame. A
+// playing bar asks for frames for ever (aria.fm-epux.9), so the walk is
+// capped at the longest of them: the bar's collapse, OUT_MS + SHRINK_MS.
+const settleSteps = 30
+
 func settle(tt *ui.Tester) {
 	tt.Frame()
 	quiet := 0
@@ -51,6 +60,9 @@ func settle(tt *ui.Tester) {
 		case <-time.After(20 * time.Millisecond):
 			quiet++
 		}
+	}
+	for i := 0; i < settleSteps && tt.FramePending(); i++ {
+		tt.Advance(16 * time.Millisecond)
 	}
 	tt.Frame()
 }
