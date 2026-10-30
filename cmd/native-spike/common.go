@@ -37,18 +37,6 @@ func normQuery(s string) string { return strings.ToLower(s) }
 // sinTurn is sin of a fraction of a turn.
 func sinTurn(t float64) float64 { return math.Sin(2 * math.Pi * t) }
 
-// emptyState is EmptyState.tsx: a title and the hint under it, centered.
-func (s *shell) emptyState(c *ui.Context, title, hint string) {
-	k := &s.k
-	ui.Column(c.Key("empty")).PaddingX(24).PaddingY(64).Gap(12).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Text(c, title).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.8)).TextAlign(ui.Center)
-		if hint != "" {
-			ui.Text(c, hint).FontSize(textXS).LineHeight(1.625).MaxWidth(384).
-				TextColor(withAlpha(k.mutedForeground, 0.6)).TextAlign(ui.Center)
-		}
-	})
-}
-
 // playInContext is App.tsx's handlePlayInContext: start at trackURI but keep
 // the album or playlist context, so Next advances through it.
 func (s *shell) playInContext(contextURI, trackURI string) {

@@ -18,14 +18,6 @@ const (
 	photoBlur = 0
 )
 
-// The frost panel's, from FrostPanel.tsx and internal/imgproxy/frost.go:
-// the proxy's rendition is a Gaussian of 2.1% of the hero's longer side,
-// which here is the blur the panel's own copy is drawn with.
-const (
-	frostOpacity = 0.12
-	frostSigma   = 0.021
-)
-
 // heroState is HeroBackdrop.tsx's registry and the layer's bookkeeping. It
 // belongs to no route, so it is feature state.
 type heroState struct {
@@ -101,26 +93,5 @@ func (s *shell) heroBackdrop(c *ui.Context, r route) {
 				{Color: k.background, At: 1},
 			},
 		})
-	})
-}
-
-// frostPanel is FrostPanel.tsx: the translucent panel a track list sits in
-// over the hero backdrop (aria.fm-6al) — a soft fill, a hairline, and a
-// frosted copy of the hero showing through the rows, lined up with the
-// photo behind the page. pad is the panel's padding; heroURL is the same
-// image the page registered, so the frost always matches the backdrop.
-func (s *shell) frostPanel(c *ui.Context, key, heroURL string, pad float32, body func()) {
-	k := &s.k
-	panel := ui.Box(c.Key(key)).Radius(rounded).Clip().
-		BorderWidth(1).BorderColor(withAlpha(k.border, 0.5)).Background(withAlpha(k.card, 0.4))
-	// Both boxes are the previous frame's, in window DIPs, so the difference
-	// places the frost over the hero however the page is scrolled.
-	box, media := panel.LayoutBounds(), s.hero().box
-	panel.Children(func() {
-		if bmp := s.art.get(heroURL); bmp != nil && media.W > 0 && box.W > 0 {
-			ui.Image(c, bmp).Absolute().Left(media.X-box.X).Top(media.Y-box.Y).Size(media.W, media.H).
-				Fit(ui.Cover).Opacity(frostOpacity).Blur(frostSigma * max(media.W, media.H)).PassThrough()
-		}
-		ui.Column(c).Padding(pad).Children(body)
 	})
 }

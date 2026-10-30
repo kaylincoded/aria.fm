@@ -39,7 +39,7 @@ func (s *shell) playlistPage(c *ui.Context, r route, w float32) {
 				s.detailSkeleton(c, w)
 				return
 			}
-			s.emptyState(c, "Couldn't load playlist", formatError(err, ""))
+			s.emptyState(c, "error", nil, 0, "Couldn't load playlist", formatError(err, ""), nil)
 		})
 		return
 	}
