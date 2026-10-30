@@ -1,0 +1,186 @@
+package main
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// The keymap, key by key (lib/useGlobalShortcuts.ts).
+
+func TestSpaceTogglesPlayback(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	tt.Key(0, ui.KeySpace)
+	settle(tt)
+	if got := next(t, calls); got != "pause" || s.st.playing {
+		t.Errorf("Space: call %q, playing %v", got, s.st.playing)
+	}
+	tt.Key(0, ui.KeySpace)
+	settle(tt)
+	if got := next(t, calls); got != "play" || !s.st.playing {
+		t.Errorf("Space again: call %q, playing %v", got, s.st.playing)
+	}
+}
+
+func TestTransportKeys(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	tt.Key(0, ui.KeyN)
+	settle(tt)
+	if got := next(t, calls); got != "next" {
+		t.Errorf("n called %q", got)
+	}
+	tt.Key(0, ui.KeyP)
+	settle(tt)
+	if got := next(t, calls); got != "previous" {
+		t.Errorf("p called %q", got)
+	}
+	// The arrows seek five seconds either way, from where the clock is.
+	at := s.st.positionMs(tt.Now())
+	tt.Key(0, ui.KeyLeft)
+	settle(tt)
+	if got := next(t, calls); got != "seek" || s.st.progress != at-5000 {
+		t.Errorf("Left: call %q, progress %d, want %d", got, s.st.progress, at-5000)
+	}
+	tt.Key(0, ui.KeyRight)
+	settle(tt)
+	if got := next(t, calls); got != "seek" || s.st.progress != at {
+		t.Errorf("Right: call %q, progress %d, want %d", got, s.st.progress, at)
+	}
+}
+
+// Ctrl+S is Liked Songs membership for the PLAYING track, whatever the page
+// shows; Ctrl+, opens Preferences.
+func TestLikeCurrentAndPreferencesChords(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	id := s.st.track.ID
+	if saved, _ := s.isSaved(libTrack, id); !saved {
+		t.Fatalf("the fixture's playing track isn't saved")
+	}
+	tt.Key(ui.Cmd, ui.KeyS)
+	settle(tt)
+	if got := next(t, calls); got != "unlike" {
+		t.Errorf("Ctrl+S called %q", got)
+	}
+	if saved, _ := s.isSaved(libTrack, id); saved {
+		t.Error("the playing track is still saved")
+	}
+	tt.Key(ui.Cmd, ui.KeyComma)
+	settle(tt)
+	if !s.preferencesOpen {
+		t.Error("Ctrl+, didn't open Preferences")
+	}
+}
+
+// Escape and Alt+Left pop the nav stack; neither does while an overlay is
+// over the page.
+func TestBackKeys(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.navAlbum("al-1")
+	settle(tt)
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if s.nav.canBack() {
+		t.Errorf("Escape left the stack at %+v", s.nav.current())
+	}
+	s.navAlbum("al-1")
+	settle(tt)
+	tt.Key(ui.Alt, ui.KeyLeft)
+	settle(tt)
+	if s.nav.canBack() {
+		t.Errorf("Alt+Left left the stack at %+v", s.nav.current())
+	}
+	// The queue panel is over the page: it answers Escape itself.
+	s.navAlbum("al-1")
+	s.queueOpen = true
+	settle(tt)
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if !s.nav.canBack() {
+		t.Error("Escape popped the stack from under the queue panel")
+	}
+}
+
+// "/" focuses the Library's filter, and the field then takes the key as
+// text — which is the guard the web writes out as an editable-target check.
+func TestFilterShortcut(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	if tt.Focused("Filter library") {
+		t.Fatal("the filter had the focus before anything was pressed")
+	}
+	tt.Key(0, ui.KeySlash)
+	settle(tt)
+	if !tt.Focused("Filter library") {
+		t.Fatalf("\"/\" didn't focus the filter: %q", tt.Texts())
+	}
+	tt.Type("/dark")
+	settle(tt)
+	if s.songs.filter != "/dark" {
+		t.Errorf("the focused filter holds %q, so it didn't take the keys as text", s.songs.filter)
+	}
+}
+
+// A field that takes text swallows the bare transport keys, so typing never
+// pauses the music (aria.fm-yvdb).
+func TestTypingSwallowsTransportKeys(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	tt.Key(0, ui.KeySlash)
+	settle(tt)
+	tt.Type("n p ")
+	settle(tt)
+	if !s.st.playing {
+		t.Error("typing into the filter paused the music")
+	}
+	if s.songs.filter != "n p " {
+		t.Errorf("the filter holds %q", s.songs.filter)
+	}
+}
+
+// The hotkey-hint preference decides whether the caps show at all.
+func TestHintModes(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	// The default is hold: the chorded caps wait for the modifier, and the
+	// filter's unchorded "/" shows without one.
+	if _, ok := tt.Find(modCap); ok {
+		t.Errorf("a chorded cap showed with no modifier held: %q", tt.Texts())
+	}
+	if _, ok := tt.Find("/"); !ok {
+		t.Errorf("the filter's unchorded hint is missing: %q", tt.Texts())
+	}
+	s.setHintMode("always")
+	settle(tt)
+	if _, ok := tt.Find(modCap); !ok {
+		t.Errorf("always: no caps without the modifier: %q", tt.Texts())
+	}
+	s.setHintMode("never")
+	settle(tt)
+	if _, ok := tt.Find("/"); ok {
+		t.Error("never: the unchorded hint still showed")
+	}
+	tt.HoldModifiers(ui.Cmd)
+	settle(tt)
+	if _, ok := tt.Find(modCap); ok {
+		t.Error("never: a cap showed with the modifier held")
+	}
+	tt.HoldModifiers(0)
+	// An unknown mode normalizes to the default.
+	s.setHintMode("sideways")
+	settle(tt)
+	if s.hints().mode != "hold" {
+		t.Errorf("an unknown mode left %q", s.hints().mode)
+	}
+}
+
+// While the palette is open the keymap stands down: it owns the keyboard.
+func TestPaletteOwnsTheKeyboard(t *testing.T) {
+	s, tt, _ := openPalette(t, 1280, 800, "")
+	tt.Type(" n")
+	settle(tt)
+	tt.Advance(100 * time.Millisecond)
+	if !s.st.playing {
+		t.Error("a space typed into the palette paused the music")
+	}
+	if s.paletteState().query != " n" {
+		t.Errorf("the palette's field holds %q", s.paletteState().query)
+	}
+}

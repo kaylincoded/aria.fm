@@ -1,0 +1,229 @@
+package main
+
+import (
+	"runtime"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// lib/shortcuts.ts, lib/useGlobalShortcuts.ts, lib/hintPrefs.ts and
+// KeyCaps.tsx: every chord the UI advertises, defined once, the keymap that
+// answers them, and the caps that name them (aria.fm-0f8p).
+
+// shortcutID is lib/shortcuts.ts's ShortcutId.
+type shortcutID string
+
+const (
+	scPalette     shortcutID = "palette"
+	scLibrary     shortcutID = "library"
+	scQueue       shortcutID = "queue"
+	scLikeCurrent shortcutID = "likeCurrent"
+	scPreferences shortcutID = "preferences"
+	scFilter      shortcutID = "filter"
+)
+
+// chord is one row of SHORTCUTS: mod is Ctrl or ⌘, which ui.Cmd already
+// resolves per platform; cap is the key as a hint shows it.
+type chord struct {
+	mod bool
+	key ui.Key
+	cap string
+}
+
+var shortcuts = map[shortcutID]chord{
+	scPalette:     {mod: true, key: ui.KeyK, cap: "K"},
+	scLibrary:     {mod: true, key: ui.KeyL, cap: "L"},
+	scQueue:       {mod: true, key: ui.KeyPeriod, cap: "."},
+	scLikeCurrent: {mod: true, key: ui.KeyS, cap: "S"},
+	scPreferences: {mod: true, key: ui.KeyComma, cap: ","},
+	// Unchorded: with a modifier held, "/" means something else.
+	scFilter: {mod: false, key: ui.KeySlash, cap: "/"},
+}
+
+// chordSource is what a chord is asked of: the window, or an element inside
+// the palette's modal, where the window's shortcuts wait.
+type chordSource interface {
+	Shortcut(mods ui.Modifiers, key ui.Key) bool
+}
+
+func pressed(src chordSource, id shortcutID) bool {
+	s := shortcuts[id]
+	if s.mod {
+		return src.Shortcut(ui.Cmd, s.key)
+	}
+	return src.Shortcut(0, s.key)
+}
+
+// keymap is useGlobalShortcuts' handler. The order of its guards is the
+// behavior: the chords that fire even while typing, then Escape's precedence
+// over the overlays, then the bare transport keys (aria.fm-3j7i).
+//
+// Two of the web guards have no code here. A focused control that takes text
+// swallows bare keys on its own in MyGo — Context.Shortcut skips a key the
+// focus handled — so neither the TYPING_INPUT_TYPES allowlist nor the
+// focused-slider arrow guard has anything to do.
+func (s *shell) keymap(c *ui.Context) {
+	if !s.acct.signedIn {
+		return
+	}
+	if s.overlayChords(c) {
+		return
+	}
+	// While the palette is open it owns the keyboard. Its modal already
+	// holds the window's shortcuts back; this says so where the web does.
+	if s.paletteOpen {
+		return
+	}
+	if pressed(c, scPreferences) {
+		s.preferencesOpen = !s.preferencesOpen
+		return
+	}
+	// Alt+Left goes back, but not while an overlay hides the page.
+	if c.Shortcut(ui.Alt, ui.KeyLeft) && s.nav.canBack() && !s.overlaid() {
+		s.nav.back()
+		return
+	}
+	// Lyrics takes Escape before the nav stack, except under overlays that
+	// handle Escape themselves, so one press never closes two things
+	// (aria.fm-df1h).
+	if c.Shortcut(0, ui.KeyEscape) && !s.menu.open && !s.preferencesOpen {
+		switch {
+		case s.lyricsOpen:
+			s.lyricsOpen = false
+		case s.nav.canBack() && !s.queueOpen:
+			s.nav.back()
+		}
+		return
+	}
+	if c.Shortcut(0, ui.KeySpace) {
+		s.togglePlay()
+	}
+	// No seek/skip while the transport is parked (aria.fm-ry1t). The spike
+	// has no reachability yet (aria.fm-epux.8), so the transport is live.
+	if t := s.st.track; t != nil {
+		if c.Shortcut(0, ui.KeyLeft) {
+			s.seekTo(max(0, s.st.positionMs(c.Now())-5000), c.Now())
+		}
+		if c.Shortcut(0, ui.KeyRight) {
+			s.seekTo(min(t.DurationMs, s.st.positionMs(c.Now())+5000), c.Now())
+		}
+	}
+	if c.Shortcut(0, ui.KeyN) {
+		s.run("next", s.b.Next)
+	}
+	if c.Shortcut(0, ui.KeyP) {
+		s.run("previous", s.b.Previous)
+	}
+}
+
+// overlayChords are the four chords that fire wherever the keyboard is, the
+// palette included: they sit above the typing guard in the web handler, and
+// the palette advertises three of them, so they have to work while it is
+// open. src is the window outside the palette and its panel within.
+func (s *shell) overlayChords(src chordSource) bool {
+	switch {
+	case pressed(src, scPalette):
+		if !s.preferencesOpen {
+			s.paletteOpen = !s.paletteOpen
+		}
+	case pressed(src, scLibrary):
+		s.paletteOpen = false
+		s.lyricsOpen = false
+		s.nav.reset("library")
+	case pressed(src, scQueue):
+		s.paletteOpen = false
+		s.queueOpen = !s.queueOpen
+	case pressed(src, scLikeCurrent):
+		// Liked Songs membership for the PLAYING track.
+		if t := s.st.track; t != nil && t.ID != "" {
+			s.toggleSaved(libTrack, t.ID, "Could not update Liked Songs")
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// overlaid reports whether an overlay is hiding the page, which Alt+Left and
+// Escape both wait for.
+func (s *shell) overlaid() bool {
+	return s.preferencesOpen || s.lyricsOpen || s.queueOpen
+}
+
+// seekTo is the keymap's seek, which moves the bar's clock at once as the
+// seek slider does.
+func (s *shell) seekTo(ms int, now time.Time) {
+	s.st.progress, s.st.at = ms, now
+	s.run("seek", func() error { return s.b.Seek(ms) })
+}
+
+// hintPrefs is lib/hintPrefs.ts: when the hotkey caps show. "hold" is the
+// default — always-on caps made the sidebar read as a keyboard manual.
+type hintPrefs struct {
+	mode string // "always" | "hold" | "never"
+}
+
+func (s *shell) hints() *hintPrefs {
+	return featureState(s, "hints", func() *hintPrefs { return &hintPrefs{mode: "hold"} })
+}
+
+// setHintMode seeds from GetSettings at boot and applies a Preferences
+// change; an unknown value normalizes to the default.
+func (s *shell) setHintMode(m string) {
+	if m != "always" && m != "never" {
+		m = "hold"
+	}
+	s.hints().mode = m
+}
+
+// hintsVisible is hintPrefs' of the same name. The hold modifier is ⌘ on
+// macOS and Ctrl elsewhere, which is what ui.Cmd is, so Linux's Super never
+// triggers hints. Hold mode can't teach an unchorded key (the library
+// filter's "/"), so a chordless hint stays visible there.
+func (s *shell) hintsVisible(c *ui.Context, chordless bool) bool {
+	mode := s.hints().mode
+	if chordless {
+		return mode != "never"
+	}
+	return mode == "always" || (mode == "hold" && c.Modifiers()&ui.Cmd != 0)
+}
+
+// keyCaps is KeyCaps.tsx: hotkey caps in the Linear/Notion grammar, each key
+// its own cap with a quiet "+" between. The keys come from the shared table,
+// so a hint always names the chord the keymap answers. The TSX pushes them
+// right with ml-auto; here the caller places a ui.Spacer, as the row it sits
+// in decides.
+func (s *shell) keyCaps(c *ui.Context, key string, id shortcutID) {
+	sc := shortcuts[id]
+	if !s.hintsVisible(c, !sc.mod) {
+		return
+	}
+	k := &s.k
+	keys := []string{sc.cap}
+	if sc.mod {
+		keys = []string{modCap, sc.cap}
+	}
+	ui.Row(c).Key(key).Gap(4).AlignItems(ui.Center).Children(func() {
+		for i, name := range keys {
+			if i > 0 {
+				ui.Text(c, "+").FontSize(text10).TextColor(withAlpha(k.mutedForeground, 0.5))
+			}
+			// The background is translucent foreground, not a fixed gray: a
+			// solid gray reads sunken on a selected row's lighter accent.
+			// MinWidth keeps single-character keys rectangular.
+			ui.Text(c, name).Key(i).MinWidth(18).PaddingX(4).Radius(rounded).TextAlign(ui.Center).
+				Background(withAlpha(k.foreground, 0.05)).BorderWidth(1).BorderColor(k.border).
+				Font(fontMono).FontSize(text10).TextColor(withAlpha(k.mutedForeground, 0.7))
+		}
+	})
+}
+
+// modCap is how a hint writes the platform's modifier, as isDarwinShell
+// decides it in the frontend.
+var modCap = func() string {
+	if runtime.GOOS == "darwin" {
+		return "⌘"
+	}
+	return "Ctrl"
+}()

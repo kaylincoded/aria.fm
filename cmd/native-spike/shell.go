@@ -246,15 +246,10 @@ func (s *shell) detailPlaceholder(c *ui.Context, r route) {
 	})
 }
 
-// globalShortcuts is lib/useGlobalShortcuts.ts's keys that need no page.
-func (s *shell) globalShortcuts(c *ui.Context) {
-	if c.Shortcut(0, ui.KeySpace) {
-		s.togglePlay()
-	}
-	if c.Shortcut(0, ui.KeyEscape) && s.nav.canBack() && !s.menu.open {
-		s.nav.back()
-	}
-}
+// globalShortcuts is lib/useGlobalShortcuts.ts's keys that need no page,
+// ported whole in shortcuts.go beside the table they come from
+// (aria.fm-epux.4).
+func (s *shell) globalShortcuts(c *ui.Context) { s.keymap(c) }
 
 // navArtist and the rest are the callbacks the frontend's menus and links
 // take, as one place to navigate from.

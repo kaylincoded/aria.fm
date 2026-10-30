@@ -111,12 +111,24 @@ func (s *shell) libraryFilter(c *ui.Context, w float32) {
 	}
 	box.Children(func() {
 		ui.Icon(c, icon("search")).FontSize(13).TextColor(withAlpha(k.mutedForeground, 0.8))
-		ui.TextInput(c.Key("filter"), &s.songs.filter).Placeholder("Filter library").Label("Filter library").
+		in := ui.TextInput(c.Key("filter"), &s.songs.filter).Placeholder("Filter library").Label("Filter library").
 			Grow(1).FontSize(13).Background(ui.Color{}).BorderWidth(0).Padding(0)
-		if s.songs.filter != "" {
+		// "/" focuses the filter while the Library is the visible view. The
+		// web skips the key on an editable target; here a focused input
+		// takes it as text, so Shortcut never sees it (aria.fm-epux.4).
+		if pressed(c, scFilter) {
+			in.Focus()
+		}
+		switch {
+		case s.songs.filter != "":
 			if s.glyphPad(c, "clear-filter", "x", "Clear filter", 13, 0, k.mutedForeground).Clicked() {
 				s.songs.filter = ""
 			}
+		case !in.Focused():
+			// The hint goes where the clear × would be, and not while the
+			// field has the focus: a hint for the thing you are doing is
+			// noise.
+			s.keyCaps(c, "filter-caps", scFilter)
 		}
 	})
 }
