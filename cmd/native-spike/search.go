@@ -10,7 +10,10 @@ import (
 	sdk "aria.fm/sdk/schema/v1alpha1"
 )
 
-func init() { registerPage("search", (*shell).searchPage) }
+func init() {
+	registerPage("search", (*shell).searchPage)
+	searchSeed = seedSearch
+}
 
 // SearchPage.tsx: a field over four per-kind tabs, the results of one
 // backend.Search under them. The query debounces; a response that is no
@@ -44,29 +47,32 @@ type searchState struct {
 	seed int
 }
 
-// searchSeed is App.tsx's: a query carried to the Search page from
-// elsewhere — the palette's "See all results", the Library filter's "Search
-// the catalog instead". The nonce distinguishes repeat hand-offs of the
-// same text.
-type searchSeed struct {
+// seedQuery is App.tsx's searchSeed: a query carried to the Search page
+// from elsewhere — the palette's "See all results", the Library filter's
+// "Search the catalog instead". The nonce distinguishes repeat hand-offs of
+// the same text.
+type seedQuery struct {
 	q string
 	n int
 }
 
-// seeAllResults is handleSearchCatalog: carry the query over, then go to the
-// Search page, dropping every detail page.
-func (s *shell) seeAllResults(q string) {
-	seed := featureState(s, "searchseed", func() *searchSeed { return &searchSeed{} })
+// searchSeed is the seam librarytabs.go leaves for this page: searchCatalog
+// hands the query over here and then resets the nav to "search".
+func seedSearch(s *shell, q string) {
+	seed := featureState(s, "searchseed", func() *seedQuery { return &seedQuery{} })
 	seed.q, seed.n = q, seed.n+1
 	s.lyricsOpen = false
-	s.nav.reset("search")
 }
+
+// seeAllResults is handleSearchCatalog, which the Library filter's escape
+// hatch calls too.
+func (s *shell) seeAllResults(q string) { s.searchCatalog(q) }
 
 func (s *shell) searchPage(c *ui.Context, r route, w float32) {
 	k := &s.k
 	p := pageState(s, r, func() *searchState { return &searchState{kind: "track"} })
 	// A handed-over query is applied wholesale, keyed on the nonce.
-	if seed := featureState(s, "searchseed", func() *searchSeed { return &searchSeed{} }); seed.n != p.seed {
+	if seed := featureState(s, "searchseed", func() *seedQuery { return &seedQuery{} }); seed.n != p.seed {
 		p.seed, p.query, p.typedAt = seed.n, seed.q, c.Now()
 	}
 	trimmed := strings.TrimSpace(p.query)
@@ -87,12 +93,12 @@ func (s *shell) searchPage(c *ui.Context, r route, w float32) {
 		})
 		switch {
 		case trimmed == "":
-			s.emptyState(c, "search", "Search Spotify",
-				"Find tracks, albums, artists, or playlists. Results update as you type.")
+			s.emptyState(c, "search", thinIcon("search", 1.25), 40, "Search Spotify",
+				"Find tracks, albums, artists, or playlists. Results update as you type.", nil)
 		case showSkeleton && p.kind == "track":
 			s.skeletonRows(c, 6)
 		case showSkeleton:
-			s.skeletonGrid(c, 10, p.kind == "artist", w)
+			s.skeletonGrid(c, w, 10, p.kind == "artist")
 		case p.have:
 			s.searchTab(c, p, trimmed, w)
 		}
@@ -212,47 +218,28 @@ func (s *shell) searchTab(c *ui.Context, p *searchState, query string, w float32
 			s.noResults(c, "albums", query)
 			return
 		}
-		s.grid(c, "search-albums", w, func() {
-			for i := range p.results.albums {
-				a := &p.results.albums[i]
-				s.albumCard(c, "al-"+a.ID, a, cardOpts{
-					onClick: func() { s.navAlbum(a.ID) },
-					menu:    func() []menuItem { return s.albumMenu(a) },
-				})
-			}
+		// The cards carry their own click, hint and menu, as EntityCards'
+		// do on the Library's tabs (aria.fm-epux.5).
+		s.cardRows(c, "search-albums", w, len(p.results.albums), func(i int) {
+			s.albumCard(c, &p.results.albums[i], "")
 		})
 	case "artist":
 		if len(p.results.artists) == 0 {
 			s.noResults(c, "artists", query)
 			return
 		}
-		s.grid(c, "search-artists", w, func() {
-			for i := range p.results.artists {
-				a := &p.results.artists[i]
-				s.artistCard(c, "ar-"+a.ID, a, cardOpts{
-					onClick: func() { s.navArtist(a.ID) },
-					menu:    func() []menuItem { return s.artistMenu(a) },
-				})
-			}
+		s.cardRows(c, "search-artists", w, len(p.results.artists), func(i int) {
+			s.artistCard(c, &p.results.artists[i], "")
 		})
 	default:
 		if len(p.results.playlists) == 0 {
 			s.noResults(c, "playlists", query)
 			return
 		}
-		s.grid(c, "search-playlists", w, func() {
-			for i := range p.results.playlists {
-				pl := &p.results.playlists[i]
-				s.playlistCard(c, "pl-"+pl.ID, pl, cardOpts{
-					onClick: func() { s.navPlaylist(pl.ID) },
-					// Ownership arrives with the result (ownedByListener), and
-					// playlistMenu reads it off the owner. Edit and delete
-					// open playlistOps' dialogs, which the playlist track
-					// draws (aria.fm-epux.2); until those exist an owned
-					// playlist shows the rest of its menu.
-					menu: func() []menuItem { return s.playlistMenu(pl, nil, nil) },
-				})
-			}
+		// Ownership arrives with the result (ownedByListener), which the
+		// card's menu reads off the owner to offer Edit and Delete.
+		s.cardRows(c, "search-playlists", w, len(p.results.playlists), func(i int) {
+			s.playlistCard(c, &p.results.playlists[i], "")
 		})
 	}
 }
@@ -264,55 +251,6 @@ func (s *shell) playTrack(uri string) {
 
 // noResults is SearchPage's NoResults.
 func (s *shell) noResults(c *ui.Context, kind, query string) {
-	s.emptyState(c, "search-x", "No "+kind+" for “"+query+"”",
-		"Try a different spelling, or switch tabs to look in another category.")
-}
-
-// emptyState is EmptyState.tsx: the glyph, the line and the hint under it,
-// centered.
-func (s *shell) emptyState(c *ui.Context, glyph, title, hint string) {
-	k := &s.k
-	ui.Column(c).PaddingX(24).PaddingY(64).Gap(12).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		if glyph != "" {
-			ui.Icon(c, thinIcon(glyph)).FontSize(40).TextColor(withAlpha(k.mutedForeground, 0.4))
-		}
-		ui.Text(c, title).FontSize(textSM).TextAlign(ui.Center).TextColor(withAlpha(k.foreground, 0.8))
-		if hint != "" {
-			ui.Text(c, hint).FontSize(textXS).TextAlign(ui.Center).MaxWidth(384).LineHeight(1.625).
-				TextColor(withAlpha(k.mutedForeground, 0.6))
-		}
-	})
-}
-
-// thinIcon is a lucide glyph drawn at strokeWidth 1.25, the weight the
-// empty states give their 40px glyph; icons.go bakes 2 into the shared ones.
-func thinIcon(name string) *ui.SVG {
-	if svg, ok := thinIcons[name]; ok {
-		return svg
-	}
-	svg := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">` + lucideGen[name] + `</svg>`))
-	thinIcons[name] = svg
-	return svg
-}
-
-var thinIcons = map[string]*ui.SVG{}
-
-// skeletonGrid is Skeleton.tsx's: placeholder cards in the results grid's
-// own shape, so nothing jumps when the real ones land.
-func (s *shell) skeletonGrid(c *ui.Context, n int, round bool, w float32) {
-	k := &s.k
-	radius := float32(rounded)
-	if round {
-		radius = roundFull
-	}
-	s.grid(c, "skeleton", w, func() {
-		for i := range n {
-			ui.Column(c).Key(i).Children(func() {
-				ui.Box(c).AspectRatio(1).Radius(radius).Background(k.secondary).
-					Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1))
-				ui.Box(c).Height(12).WidthPercent(75).Radius(rounded).Background(k.secondary).Margin(8, 0, 0, 0)
-				ui.Box(c).Height(10).WidthPercent(50).Radius(rounded).Background(withAlpha(k.secondary, 0.6)).Margin(6, 0, 0, 0)
-			})
-		}
-	})
+	s.emptyState(c, "search-x", thinIcon("search-x", 1.25), 40, "No "+kind+" for "+quoted(query),
+		"Try a different spelling, or switch tabs to look in another category.", nil)
 }

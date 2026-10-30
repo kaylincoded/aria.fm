@@ -68,6 +68,10 @@ type shell struct {
 	acct  account
 	songs likedSongs
 	tab   string
+	// conn is the link to aria.fm's service and the two connectivity axes,
+	// which the stages, ConnectionBanner and the bar's transport read
+	// (reach.go, aria.fm-epux.8).
+	conn conn
 
 	// sidebarRail is the user's collapse preference; under md the sidebar
 	// is a rail regardless.
@@ -163,11 +167,19 @@ func (s *shell) view(c *ui.Context) {
 		c.After(250 * time.Millisecond)
 	}
 	ui.Column(c).Fill().Background(k.background).TextColor(k.foreground).Font(fontSans).Children(func() {
+		// Signed out, or with no credential for the service, the stage
+		// takes the whole window with no chrome (stages.go). Toasts live
+		// above App, so they survive.
+		if s.stage(c, w) {
+			s.drawToasts(c)
+			return
+		}
 		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			if w >= bpXS {
 				s.sidebar(c, s.sidebarRail || w < bpMD, false)
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				s.connectionBanner(c, w)
 				if !s.lyricsOpen {
 					s.backBar(c, w)
 					s.pageStack(c, w)
@@ -224,12 +236,21 @@ func registerOverlay(name string, fn func(s *shell, c *ui.Context, w float32)) {
 func (s *shell) pageStack(c *ui.Context, w float32) {
 	r := s.nav.current()
 	ui.Box(c).Grow(1).MinHeight(0).Clip().Children(func() {
+		// The hero photo behind the detail pages, painted once for the whole
+		// stack rather than per page (aria.fm-epux.3, hero.go).
+		s.heroBackdrop(c, r)
 		fn := pages[r.kind]
 		if fn == nil {
 			s.detailPlaceholder(c, r)
 			return
 		}
 		ui.Column(c).Key(r.key()).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() { fn(s, c, r, w) })
+		// A terminal account state covers the primary rather than hiding
+		// it, so the library underneath keeps its scroll (aria.fm-qdud);
+		// a detail page slides over the prompt in turn.
+		if blocked := s.blockedState(); blocked != "" && r.primary() {
+			s.accountBlocked(c, blocked)
+		}
 	})
 }
 

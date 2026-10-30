@@ -99,8 +99,10 @@ func (s *shell) keymap(c *ui.Context) {
 	if c.Shortcut(0, ui.KeySpace) {
 		s.togglePlay()
 	}
-	// No seek/skip while the transport is parked (aria.fm-ry1t). The spike
-	// has no reachability yet (aria.fm-epux.8), so the transport is live.
+	// No seek or skip while the transport is parked (aria.fm-ry1t).
+	if s.parked() {
+		return
+	}
 	if t := s.st.track; t != nil {
 		if c.Shortcut(0, ui.KeyLeft) {
 			s.seekTo(max(0, s.st.positionMs(c.Now())-5000), c.Now())
@@ -164,8 +166,8 @@ type hintPrefs struct {
 	mode string // "always" | "hold" | "never"
 }
 
-func (s *shell) hints() *hintPrefs {
-	return featureState(s, "hints", func() *hintPrefs { return &hintPrefs{mode: "hold"} })
+func (s *shell) hintPrefs() *hintPrefs {
+	return featureState(s, "hint-prefs", func() *hintPrefs { return &hintPrefs{mode: "hold"} })
 }
 
 // setHintMode seeds from GetSettings at boot and applies a Preferences
@@ -174,7 +176,7 @@ func (s *shell) setHintMode(m string) {
 	if m != "always" && m != "never" {
 		m = "hold"
 	}
-	s.hints().mode = m
+	s.hintPrefs().mode = m
 }
 
 // hintsVisible is hintPrefs' of the same name. The hold modifier is ⌘ on
@@ -182,7 +184,7 @@ func (s *shell) setHintMode(m string) {
 // triggers hints. Hold mode can't teach an unchorded key (the library
 // filter's "/"), so a chordless hint stays visible there.
 func (s *shell) hintsVisible(c *ui.Context, chordless bool) bool {
-	mode := s.hints().mode
+	mode := s.hintPrefs().mode
 	if chordless {
 		return mode != "never"
 	}
@@ -194,17 +196,20 @@ func (s *shell) hintsVisible(c *ui.Context, chordless bool) bool {
 // so a hint always names the chord the keymap answers. The TSX pushes them
 // right with ml-auto; here the caller places a ui.Spacer, as the row it sits
 // in decides.
-func (s *shell) keyCaps(c *ui.Context, key string, id shortcutID) {
+// It returns the row it drew, so a caller can fade it as the library
+// filter's does; a hidden hint is the zero element, which takes the same
+// calls and draws nothing.
+func (s *shell) keyCaps(c *ui.Context, key string, id shortcutID) ui.Element {
 	sc := shortcuts[id]
 	if !s.hintsVisible(c, !sc.mod) {
-		return
+		return ui.Element{}
 	}
 	k := &s.k
 	keys := []string{sc.cap}
 	if sc.mod {
 		keys = []string{modCap, sc.cap}
 	}
-	ui.Row(c).Key(key).Gap(4).AlignItems(ui.Center).Children(func() {
+	return ui.Row(c).Key(key).Gap(4).AlignItems(ui.Center).Children(func() {
 		for i, name := range keys {
 			if i > 0 {
 				ui.Text(c, "+").FontSize(text10).TextColor(withAlpha(k.mutedForeground, 0.5))

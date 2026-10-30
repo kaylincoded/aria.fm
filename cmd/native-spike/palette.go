@@ -425,7 +425,7 @@ func (s *shell) paletteRows(c *ui.Context, p *paletteState) []paletteRow {
 		query := strings.TrimSpace(p.query)
 		rows = append(rows, paletteRow{
 			value:    "see-all-results",
-			title:    "See all results for “" + query + "”",
+			title:    "See all results for " + quoted(query),
 			exit:     true,
 			onSelect: func() { s.seeAllResults(query) },
 		})
@@ -482,7 +482,11 @@ func (s *shell) libraryRows(q string) ([]paletteRow, map[string]bool) {
 			// Activating NAVIGATES to the track (its album page): a palette
 			// row has no play-versus-navigate cue, so playing is the
 			// explicit verb.
-			r.onSelect = func() { s.navAlbum(t.Album.ID) }
+			r.onSelect = func() {
+				s.hintAlbum(&t.Album)
+				hintFocusTrack(t.Album.ID, t.URI)
+				s.navAlbum(t.Album.ID)
+			}
 			// Library tracks play in the Liked Songs context, so Next keeps
 			// advancing afterward — the Library page's rows do the same (P6).
 			r.onPlay = func() { s.playURI(t.URI, func() error { return s.b.PlayFromLibrary(t.URI) }) }
@@ -492,7 +496,7 @@ func (s *shell) libraryRows(q string) ([]paletteRow, map[string]bool) {
 			a := *h.artist
 			r.value, r.title, r.thumb, r.round = "lib-artist-"+a.ID, a.Name, artURL(a.Images, "large"), true
 			r.menu = func() []menuItem { return s.artistMenu(&a) }
-			r.onSelect = func() { s.navArtist(a.ID) }
+			r.onSelect = func() { s.hintArtist(&a); s.navArtist(a.ID) }
 			ids[a.ID] = true
 		case h.album != nil:
 			al := *h.album
@@ -502,7 +506,7 @@ func (s *shell) libraryRows(q string) ([]paletteRow, map[string]bool) {
 			// isn't redundant (P9).
 			r.subtitle, r.artists = "Album · ", al.Artists
 			r.menu = func() []menuItem { return s.albumMenu(&al) }
-			r.onSelect = func() { s.navAlbum(al.ID) }
+			r.onSelect = func() { s.hintAlbum(&al); s.navAlbum(al.ID) }
 			ids[al.ID] = true
 		default:
 			pl := *h.playlist
@@ -511,8 +515,11 @@ func (s *shell) libraryRows(q string) ([]paletteRow, map[string]bool) {
 			if pl.Tracks != nil {
 				r.subtitle = "Playlist · " + plural(pl.Tracks.Total, "track")
 			}
-			r.menu = func() []menuItem { return s.playlistMenu(&pl, nil, nil) }
-			r.onSelect = func() { s.navPlaylist(pl.ID) }
+			r.menu = func() []menuItem {
+				return s.playlistMenu(&pl, func() { s.runPalette(func() { s.editPlaylist(&pl) }) },
+					func() { s.runPalette(func() { s.deletePlaylist(&pl) }) })
+			}
+			r.onSelect = func() { s.hintPlaylist(&pl); s.navPlaylist(pl.ID) }
 			ids[pl.ID] = true
 		}
 		rows = append(rows, r)
@@ -572,10 +579,14 @@ func (s *shell) catalogRows(c *ui.Context, p *paletteState, q string, inLibrary 
 		rows = append(rows, paletteRow{
 			value: "track-" + t.ID, group: group("Tracks"), title: t.Name,
 			thumb: artURL(t.Album.Images, "large"), artists: t.Artists,
-			menu:     func() []menuItem { return s.trackMenu(&t) },
-			onSelect: func() { s.navAlbum(t.Album.ID) },
-			onPlay:   func() { s.playTrack(t.URI) },
-			onQueue:  func() { s.addToQueue(t.URI) },
+			menu: func() []menuItem { return s.trackMenu(&t) },
+			onSelect: func() {
+				s.hintAlbum(&t.Album)
+				hintFocusTrack(t.Album.ID, t.URI)
+				s.navAlbum(t.Album.ID)
+			},
+			onPlay:  func() { s.playTrack(t.URI) },
+			onQueue: func() { s.addToQueue(t.URI) },
 		})
 	}
 	for i := range p.results.artists {
@@ -589,7 +600,7 @@ func (s *shell) catalogRows(c *ui.Context, p *paletteState, q string, inLibrary 
 			value: "artist-" + a.ID, group: group("Artists"), title: a.Name,
 			thumb: artURL(a.Images, "large"), round: true,
 			menu:     func() []menuItem { return s.artistMenu(&a) },
-			onSelect: func() { s.navArtist(a.ID) },
+			onSelect: func() { s.hintArtist(&a); s.navArtist(a.ID) },
 		})
 	}
 	for i := range p.results.albums {
@@ -603,7 +614,7 @@ func (s *shell) catalogRows(c *ui.Context, p *paletteState, q string, inLibrary 
 			value: "album-" + al.ID, group: group("Albums"), title: al.Name,
 			thumb: artURL(al.Images, "large"), artists: al.Artists,
 			menu:     func() []menuItem { return s.albumMenu(&al) },
-			onSelect: func() { s.navAlbum(al.ID) },
+			onSelect: func() { s.hintAlbum(&al); s.navAlbum(al.ID) },
 		})
 	}
 	for i := range p.results.playlists {
@@ -614,10 +625,13 @@ func (s *shell) catalogRows(c *ui.Context, p *paletteState, q string, inLibrary 
 		rows = append(rows, paletteRow{
 			value: "playlist-" + pl.ID, group: group("Playlists"), title: pl.Name,
 			thumb: artURL(pl.Images, "large"),
-			menu:  func() []menuItem { return s.playlistMenu(&pl, nil, nil) },
-			// Edit and delete open playlistOps' dialogs, which the playlist
-			// track draws (aria.fm-epux.2).
-			onSelect: func() { s.navPlaylist(pl.ID) },
+			// Edit and delete open a dialog at the app's root, so the
+			// palette has to get out of the way first.
+			menu: func() []menuItem {
+				return s.playlistMenu(&pl, func() { s.runPalette(func() { s.editPlaylist(&pl) }) },
+					func() { s.runPalette(func() { s.deletePlaylist(&pl) }) })
+			},
+			onSelect: func() { s.hintPlaylist(&pl); s.navPlaylist(pl.ID) },
 		})
 	}
 	return rows
