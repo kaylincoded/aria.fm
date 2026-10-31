@@ -34,7 +34,14 @@ func TestParseSemverKeepsThePreReleaseSuffix(t *testing.T) {
 	}
 }
 
-func TestSemverGreaterIsAReleasePolicy(t *testing.T) {
+// offered is the release policy for an install on its default channel:
+// would a check that finds only candidate offer it?
+func offered(candidate, installed string) bool {
+	_, newer := pickRelease([]gitlabRelease{{TagName: candidate}}, parseSemver(installed), EffectiveChannel("", installed))
+	return newer
+}
+
+func TestTheDefaultChannelIsAReleasePolicy(t *testing.T) {
 	cases := []struct {
 		name, candidate, installed string
 		want                       bool
@@ -52,7 +59,8 @@ func TestSemverGreaterIsAReleasePolicy(t *testing.T) {
 
 		// Someone who opted into a pre-release gets everything newer,
 		// which is what makes an rc testable by its testers.
-		{"an rc install is offered the next rc", "v0.7.5-rc2", "0.7.5-rc1", false},
+		{"an rc install is offered the next rc", "v0.7.5-rc2", "0.7.5-rc1", true},
+		{"an rc install is not offered an older rc", "v0.7.5-rc1", "0.7.5-rc2", false},
 		{"an rc install is offered the final release", "v0.7.5", "0.7.5-rc1", true},
 		{"a dev build is offered a stable release", "v0.7.4", "0.0.0-dev", true},
 		{"a dev build is offered an rc", "v0.7.5-rc1", "0.0.0-dev", true},
@@ -63,9 +71,9 @@ func TestSemverGreaterIsAReleasePolicy(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := semverGreater(parseSemver(c.candidate), parseSemver(c.installed))
+			got := offered(c.candidate, c.installed)
 			if got != c.want {
-				t.Fatalf("semverGreater(%s, %s) = %v, want %v",
+				t.Fatalf("offered(%s, %s) = %v, want %v",
 					c.candidate, c.installed, got, c.want)
 			}
 		})
@@ -75,12 +83,10 @@ func TestSemverGreaterIsAReleasePolicy(t *testing.T) {
 // An rc is not an update to its own release, but the release IS an update to
 // the rc, or testers are stranded on the candidate.
 func TestFinalReleaseSupersedesItsOwnCandidate(t *testing.T) {
-	rc := parseSemver("v0.7.5-rc1")
-	final := parseSemver("v0.7.5")
-	if !semverGreater(final, rc) {
+	if !offered("v0.7.5", "0.7.5-rc1") {
 		t.Error("the final release is not offered to someone running its rc")
 	}
-	if semverGreater(rc, final) {
+	if offered("v0.7.5-rc1", "0.7.5") {
 		t.Error("the rc is offered to someone already on the final release")
 	}
 }

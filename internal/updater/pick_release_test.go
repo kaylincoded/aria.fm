@@ -38,7 +38,7 @@ func releasesServer(t *testing.T, tags ...string) {
 // then reported "up to date".
 func TestACandidateDoesNotHideAStableUpdate(t *testing.T) {
 	releasesServer(t, "v0.9.0-rc1", "v0.8.2", "v0.8.1")
-	info, err := CheckForUpdate(context.Background(), "0.8.1")
+	info, err := CheckForUpdate(context.Background(), "0.8.1", ChannelStable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestACandidateDoesNotHideAStableUpdate(t *testing.T) {
 // candidate it will never be offered.
 func TestUpToDateNamesTheNewestStableRelease(t *testing.T) {
 	releasesServer(t, "v0.9.0-rc1", "v0.8.2")
-	info, err := CheckForUpdate(context.Background(), "0.8.2")
+	info, err := CheckForUpdate(context.Background(), "0.8.2", ChannelStable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,28 +68,58 @@ func TestPickReleaseOrdersByVersionNotPublishDate(t *testing.T) {
 		}
 		return out
 	}
+	stable, beta := ChannelStable, ChannelBeta
 	cases := []struct {
 		name      string
 		tags      []string
 		installed string
+		ch        Channel
 		want      string
 		newer     bool
 	}{
 		{"a fix published after a later minor is not chosen over it",
-			[]string{"v0.8.3", "v0.9.0", "v0.8.2"}, "0.8.2", "v0.9.0", true},
-		{"stable install skips candidates", []string{"v0.9.0-rc2", "v0.9.0-rc1", "v0.8.2"}, "0.8.1", "v0.8.2", true},
-		{"stable install, nothing newer", []string{"v0.9.0-rc1", "v0.8.2"}, "0.8.2", "v0.8.2", false},
-		{"rc install gets its final", []string{"v0.9.0", "v0.9.0-rc2"}, "0.9.0-rc2", "v0.9.0", true},
-		{"rc install is not moved to an older stable", []string{"v0.8.3", "v0.9.0-rc1"}, "0.9.0-rc1", "v0.9.0-rc1", false},
-		{"only candidates out: report the newest", []string{"v0.9.0-rc1"}, "0.8.2", "v0.9.0-rc1", false},
+			[]string{"v0.8.3", "v0.9.0", "v0.8.2"}, "0.8.2", stable, "v0.9.0", true},
+		{"stable skips candidates", []string{"v0.9.0-rc2", "v0.9.0-rc1", "v0.8.2"}, "0.8.1", stable, "v0.8.2", true},
+		{"stable, nothing newer", []string{"v0.9.0-rc1", "v0.8.2"}, "0.8.2", stable, "v0.8.2", false},
+		{"only candidates out: report the newest", []string{"v0.9.0-rc1"}, "0.8.2", stable, "v0.9.0-rc1", false},
+
+		// The beta channel (aria.fm-pekr.2).
+		{"beta offers a stable install the candidate", []string{"v0.9.0-rc1", "v0.8.2"}, "0.8.2", beta, "v0.9.0-rc1", true},
+		{"beta offers the next candidate", []string{"v0.9.0-rc2", "v0.9.0-rc1"}, "0.9.0-rc1", beta, "v0.9.0-rc2", true},
+		{"beta still offers a release above every candidate", []string{"v0.9.0", "v0.9.0-rc2"}, "0.9.0-rc2", beta, "v0.9.0", true},
+		{"beta on the newest candidate is up to date", []string{"v0.9.0-rc2", "v0.8.3"}, "0.9.0-rc2", beta, "v0.9.0-rc2", false},
+
+		// Leaving beta never downgrades.
+		{"stable on a candidate gets its final", []string{"v0.9.0", "v0.9.0-rc2"}, "0.9.0-rc2", stable, "v0.9.0", true},
+		{"stable on a candidate waits for it", []string{"v0.9.0-rc3", "v0.8.3"}, "0.9.0-rc2", stable, "v0.8.3", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, newer := pickRelease(rels(c.tags...), parseSemver(c.installed))
+			got, newer := pickRelease(rels(c.tags...), parseSemver(c.installed), c.ch)
 			if got.TagName != c.want || newer != c.newer {
 				t.Fatalf("got %s (newer %v), want %s (newer %v)", got.TagName, newer, c.want, c.newer)
 			}
 		})
+	}
+}
+
+func TestEffectiveChannel(t *testing.T) {
+	cases := []struct {
+		chosen, version string
+		want            Channel
+	}{
+		{"", "0.8.2", ChannelStable},
+		{"", "0.9.0-rc1", ChannelBeta},
+		{"", "0.0.0-dev", ChannelBeta},
+		{"", "0.8.1-12-gabc1234", ChannelBeta},
+		{"stable", "0.9.0-rc1", ChannelStable},
+		{"beta", "0.8.2", ChannelBeta},
+		{"nightly", "0.8.2", ChannelStable}, // unknown: as unset
+	}
+	for _, c := range cases {
+		if got := EffectiveChannel(c.chosen, c.version); got != c.want {
+			t.Errorf("EffectiveChannel(%q, %q) = %q, want %q", c.chosen, c.version, got, c.want)
+		}
 	}
 }
 
