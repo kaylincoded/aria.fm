@@ -45,8 +45,8 @@ echo "==> packaging aria.fm ${VERSION} (${PLATFORM}) — native"
 
 # A release build must come from the commit the tag points at, and only the
 # REMOTE is authoritative: a local tag can be stale after an upstream re-cut.
-# Skipped when VERSION is not a release tag shape.
-if printf '%s' "$VERSION" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+# Skipped when VERSION is not a release or release-candidate tag shape.
+if printf '%s' "$VERSION" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
   # `|| true`: under set -e a failed lookup would end the build silently
   # (aria.fm-suq4). A reachable remote that disagrees with HEAD still refuses.
   remote_sha="$(git ls-remote origin "refs/tags/${VERSION}^{}" 2>/dev/null | awk '{print $1}' || true)"

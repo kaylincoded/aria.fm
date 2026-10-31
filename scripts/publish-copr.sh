@@ -28,6 +28,13 @@ cd "$(dirname "$0")/.."
 
 RAW="${1:?usage: publish-copr.sh <version>   (e.g. 0.6.6)}"
 PKGVER="${RAW#v}"
+
+# No beta channel for COPR yet (aria.fm-pekr.10): a candidate published to the
+# stable project would reach every Fedora user who updates.
+case "$PKGVER" in *-*)
+  echo "publish-copr: v$PKGVER is a pre-release; COPR has no beta channel (aria.fm-pekr.10)." >&2
+  exit 2 ;;
+esac
 PROJECT="cmdly/aria-fm"
 GLAB_REPO="cmdly/aria.fm"
 SPEC=packaging/rpm/aria-fm.spec

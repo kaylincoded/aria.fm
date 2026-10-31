@@ -190,12 +190,49 @@ build:linux-arm64:
 # else the tag's README changelog entry, plus a compare link — resolved
 # BEFORE release-cli create runs, while permalink/latest is still the
 # previous release.
+# A release candidate (a tag with a pre-release suffix, v0.9.0-rc1) must not
+# become "latest" (aria.fm-pekr.5). GitLab has no prerelease flag:
+# /-/releases/permalink/latest, which the site's download buttons and version
+# stamp read, is simply the newest released_at, and a future released_at
+# ("upcoming") sorts AHEAD of published releases. So a candidate is dated one
+# second before the current latest release instead. That also keeps it out
+# of the one release Electron builds before 0.8.2 read when they check for
+# updates; newer updaters read twenty and order them by version, so they
+# still find it on the beta channel.
+#
+# The release-cli image has no curl, so the date is worked out here and
+# handed to release as a dotenv variable. With no latest release to date
+# behind, the job fails rather than publish a candidate as latest.
+release:date:
+  image: golang:1.27-trixie
+  stage: build
+  rules:
+    - if: "$CI_COMMIT_TAG"
+  script:
+    - |
+      case "$CI_COMMIT_TAG" in
+      *-*)
+        latest="$(curl -fsSL "${CI_API_V4_URL}/projects/$(printf '%s' "$CI_PROJECT_PATH" | sed 's#/#%2F#g')/releases/permalink/latest" \
+          | grep -o '"released_at":"[^"]*"' | head -1 | cut -d'"' -f4)"
+        [ -n "$latest" ] || { echo "no latest release to date ${CI_COMMIT_TAG} behind" >&2; exit 1; }
+        s="$(date -u -d "$latest" +%s)"
+        echo "RELEASED_AT=$(date -u -d "@$((s - 1))" +%Y-%m-%dT%H:%M:%SZ)" > release.env
+        echo "${CI_COMMIT_TAG} is a candidate: dated before ${latest}" ;;
+      *)
+        echo "RELEASED_AT=" > release.env ;;
+      esac
+  artifacts:
+    reports:
+      dotenv: release.env
+
 release:
   stage: release
   image: registry.gitlab.com/gitlab-org/release-cli:latest
   rules:
     - if: "$CI_COMMIT_TAG"
   needs:
+    - job: release:date
+      artifacts: true
     - job: build
       artifacts: false
     - job: build:linux-arm64
@@ -258,6 +295,7 @@ release:
       release-cli create \
         --name "aria.fm ${CI_COMMIT_TAG}" \
         --tag-name "${CI_COMMIT_TAG}" \
+        ${RELEASED_AT:+--released-at "$RELEASED_AT"} \
         --description release-notes.md \
         --assets-link "{\"name\":\"${TARBALL}\",\"url\":\"${PKG}/${TARBALL}\",\"filepath\":\"/${TARBALL}\",\"link_type\":\"other\"}" \
         --assets-link "{\"name\":\"${APPIMAGE}\",\"url\":\"${PKG}/${APPIMAGE}\",\"filepath\":\"/${APPIMAGE}\",\"link_type\":\"other\"}" \
@@ -289,8 +327,10 @@ trigger:site:
   # The release + its assets are already published by the time this runs; a
   # website-redeploy hiccup shouldn't paint the whole release pipeline red.
   allow_failure: true
+  # Not for a release candidate: the site stamps the latest version and
+  # links its downloads, and a candidate is neither (aria.fm-pekr.5).
   rules:
-    - if: "$CI_COMMIT_TAG"
+    - if: '$CI_COMMIT_TAG && $CI_COMMIT_TAG !~ /-/'
   needs:
     - job: release
       artifacts: false
