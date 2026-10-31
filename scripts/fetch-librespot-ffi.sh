@@ -20,6 +20,8 @@
 # pinned release. LIBRESPOT_FFI_SO is a linux-only back-compat alias.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Reads from gitlab.com authenticate when they can (aria.fm-a4dg).
+. scripts/gitlab-curl.sh
 
 TARGET="${1:-${TARGET_GOOS:-linux}}"
 # A universal mac build lipo's one sidecar per arch, each embedding its
@@ -350,9 +352,9 @@ stamp_dest() {
 echo "==> fetching librespot-ffi ${VER} (${ARTIFACT})"
 # -s without -S: a 404 is expected for versions that predate the arch split,
 # and curl's raw error reads as a build failure.
-if ! curl --fail -sL "${BASE}/${ARTIFACT}" -o "$DEST"; then
+if ! gitlab_curl --fail -sL "${BASE}/${ARTIFACT}" -o "$DEST"; then
   # x86_64 only; see LEGACY_ARTIFACT.
-  if [ -n "$LEGACY_ARTIFACT" ] && curl --fail -sSL "${BASE}/${LEGACY_ARTIFACT}" -o "$DEST"; then
+  if [ -n "$LEGACY_ARTIFACT" ] && gitlab_curl --fail -sSL "${BASE}/${LEGACY_ARTIFACT}" -o "$DEST"; then
     echo "==> ${ARTIFACT} not published for ${VER}; used legacy name ${LEGACY_ARTIFACT}"
     verify_pin "$LEGACY_ARTIFACT"
     check_isa "$DEST"

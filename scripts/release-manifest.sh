@@ -22,6 +22,8 @@
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# Reads from gitlab.com authenticate when they can (aria.fm-a4dg).
+. scripts/gitlab-curl.sh
 
 if [ "${1:-}" = "--self-test" ]; then SELFTEST=1; else SELFTEST=0; fi
 TAG="${1:?usage: release-manifest.sh <tag> [--check] | --self-test}"
@@ -107,14 +109,14 @@ if [ "$SELFTEST" -eq 1 ]; then
   exit "$fail"
 fi
 
-pkg_id=$(curl -fsSL "${API}/packages?package_type=generic&per_page=100" 2>/dev/null |
+pkg_id=$(gitlab_curl -fsSL "${API}/packages?package_type=generic&per_page=100" 2>/dev/null |
   jq -r --arg v "$TAG" '.[] | select(.version == $v) | .id' | head -1)
 if [ -z "$pkg_id" ]; then
   echo "FAIL  nothing published under ${TAG} — cut the tag first." >&2
   exit 3
 fi
 
-mapfile -t files < <(curl -fsSL "${API}/packages/${pkg_id}/package_files?per_page=100" 2>/dev/null |
+mapfile -t files < <(gitlab_curl -fsSL "${API}/packages/${pkg_id}/package_files?per_page=100" 2>/dev/null |
   jq -r '.[].file_name' | sort -u)
 if [ "${#files[@]}" -eq 0 ]; then
   echo "FAIL  nothing published under ${TAG} — the package exists but is empty." >&2

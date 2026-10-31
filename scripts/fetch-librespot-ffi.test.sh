@@ -40,7 +40,7 @@ BAD_SHA=$(sha "$TMP/bad.so")
 new_repo() {
   local d="$TMP/$1"
   mkdir -p "$d/scripts" "$d/registry"
-  cp "$ROOT/scripts/fetch-librespot-ffi.sh" "$d/scripts/"
+  cp "$ROOT/scripts/fetch-librespot-ffi.sh" "$ROOT/scripts/gitlab-curl.sh" "$d/scripts/"
   echo "$VER" > "$d/librespot-ffi.version"
   cp "$2" "$d/registry/$ART"
   printf '%s\n' "$3" > "$d/librespot-ffi.sha256"
