@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"fmt"
 	"testing"
 )
@@ -207,4 +209,31 @@ func TestArtistScreenshots(t *testing.T) {
 		_, h := openArtist(t, sz.w, sz.h)
 		shot(t, h.tt, fmt.Sprintf("artist-%dx%d", sz.w, sz.h))
 	}
+}
+
+// The popular rows sit in the frost panel, and the frost must stay under
+// them: hovered by the pointer where it is and clicked there, as a listener
+// does, not by label. An element for the frost painted over the rows and
+// took their pointer (aria.fm-epux.3).
+func TestPopularRowsTakeThePointerOverTheFrost(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 900, false)
+	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	settle(tt)
+	tt.Frame() // the frost is placed from the frame before's layout
+	r, ok := tt.Find("Burial Plot")
+	if !ok {
+		t.Fatalf("no popular row: %q", tt.Texts())
+	}
+	// The duration, at the row's right end: the row's own, where the title
+	// and the album are links of their own.
+	x, y := r.X+r.W-20, r.Y+r.H/2
+	tt.Move(x, y)
+	tt.Frame()
+	if tt.Cursor() != ui.CursorPointer {
+		t.Errorf("hovering a popular row: cursor %v, want the pointer", tt.Cursor())
+	}
+	shot(t, tt, "artist-popular-hover")
+	tt.ClickAt(x, y)
+	awaitCall(t, calls, "play-uris")
 }
