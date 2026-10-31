@@ -316,8 +316,14 @@ func (s *shell) glyphPad(c *ui.Context, key, name, label string, size, pad float
 }
 
 func (s *shell) glyphButton(c *ui.Context, key, name, label string, size, pad float32, ink ui.Color, filled bool) ui.Element {
+	return s.glyphTip(c, key, name, label, size, pad, ink, filled, false)
+}
+
+// glyphTip is glyphButton with its tip beside it (tip) rather than above.
+func (s *shell) glyphTip(c *ui.Context, key, name, label string, size, pad float32, ink ui.Color, filled, beside bool) ui.Element {
 	k := &s.k
-	b := ui.ButtonBase(c.Key(key)).Padding(pad).Radius(rounded).Label(label).Tooltip(label).KeepFocus()
+	b := ui.ButtonBase(c.Key(key)).Padding(pad).Radius(rounded).Label(label).KeepFocus()
+	s.tip(c, b, label, beside)
 	if b.Hovered() {
 		ink = k.foreground
 	}

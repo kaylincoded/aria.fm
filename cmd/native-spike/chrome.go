@@ -38,13 +38,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 				}
 			case rail:
 				b := ui.ButtonBase(c.Key("expand")).Size(32, 32).Radius(roundMD).Label("Expand sidebar")
-				if s.stripOn {
-					// Just under the title band: tip beside it, not up
-					// under the traffic lights.
-					s.sideTooltip(c, b, "Expand sidebar")
-				} else {
-					b.Tooltip("Expand sidebar")
-				}
+				s.tip(c, b, "Expand sidebar", true)
 				if b.Hovered() {
 					b.Background(k.secondary)
 				}
@@ -118,7 +112,8 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 				row.Justify(ui.SpaceBetween)
 			}
 			row.Children(func() {
-				out := ui.ButtonBase(c.Key("sign-out")).Label("Sign out").Tooltip("Sign out")
+				out := ui.ButtonBase(c.Key("sign-out")).Label("Sign out")
+				s.tip(c, out, "Sign out", rail)
 				ink := withAlpha(k.mutedForeground, 0.8)
 				if out.Hovered() {
 					ink = withAlpha(k.foreground, 0.9)
@@ -138,7 +133,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 					if !rail {
 						s.keyCaps(c, "preferences-caps", scPreferences)
 					}
-					if s.glyph(c, "preferences", "settings", "Preferences ("+modKeyName()+"+,)", 13, withAlpha(k.mutedForeground, 0.7), false).Clicked() {
+					if s.glyphTip(c, "preferences", "settings", "Preferences ("+modKeyName()+"+,)", 13, 4, withAlpha(k.mutedForeground, 0.7), false, rail).Clicked() {
 						s.preferencesOpen = true
 					}
 				})
@@ -154,7 +149,7 @@ func (s *shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail
 	k := &s.k
 	b := ui.ButtonBase(c.Key("nav-" + label)).PaddingY(6).Radius(rounded).Label(label).Disabled(!s.acct.signedIn)
 	if rail {
-		b.PaddingX(8).Tooltip(label)
+		s.tip(c, b.PaddingX(8), label, true)
 	} else {
 		b.PaddingX(12)
 	}
@@ -274,3 +269,23 @@ func sessionLabel(state string) string {
 // openPalette opens the command palette, which its track draws
 // (aria.fm-epux.4).
 func (s *shell) openPalette() { s.paletteOpen = true }
+
+// tip gives e its tooltip: beside it, to its right, in the rail, where a tip
+// above would cover the rail control above it (and, under the macOS title
+// band, go up under the traffic lights); above it, MyGo's Tooltip,
+// anywhere else.
+func (s *shell) tip(c *ui.Context, e ui.Element, text string, beside bool) ui.Element {
+	if !beside {
+		return e.Tooltip(text)
+	}
+	k := &s.k
+	e.Description(text)
+	// Tooltip's look: the theme's inverse, its padding, radius and shadow.
+	ui.TooltipBase(c, e, func(tip ui.Element) {
+		tip.MaxWidth(320).Padding(5, 8).Radius(5).Background(k.foreground).TextColor(k.background).
+			FontSize(textXS+1).Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2))
+		tip.Children(func() { ui.Text(c, text) })
+		tip.AttachTo(e, ui.AnchorRight, ui.AnchorLeft).MarginStart(6)
+	})
+	return e
+}

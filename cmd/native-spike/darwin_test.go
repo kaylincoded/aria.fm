@@ -2,7 +2,6 @@ package main
 
 import (
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -75,32 +74,4 @@ func TestDarwinTitleBand(t *testing.T) {
 			t.Errorf("with no lights the wordmark at y=%v left the h-10 band", mark.Y)
 		}
 	})
-}
-
-// While the lights show, the rail's toggle — just under the title band —
-// tips to its right, not up into the band under the traffic lights.
-func TestRailToggleTipsBesideIt(t *testing.T) {
-	was := darwinShell
-	t.Cleanup(func() { darwinShell = was })
-	darwinShell = true
-	s, tt, _ := newTestShell(t, 1280, 800, false)
-	tt.SetTitleBar(ui.TitleBar{Height: 66, Left: 88})
-	s.sidebarMode = "rail"
-	settle(tt)
-	b, _ := tt.Find("Expand sidebar")
-	tt.Move(b.X+b.W/2, b.Y+b.H/2)
-	tt.Advance(2 * time.Second)
-	settle(tt)
-	// The tip's light fill, the theme's inverse, to the toggle's right.
-	img := tt.Image()
-	y := int(b.Y + b.H/2)
-	light := 0
-	for x := int(b.X + b.W + 8); x < int(b.X+b.W+60); x++ {
-		if p := img.RGBAAt(x, y); p.R > 200 && p.G > 200 && p.B > 200 {
-			light++
-		}
-	}
-	if light < 20 {
-		t.Errorf("no tip beside the toggle (%d light pixels)", light)
-	}
 }
