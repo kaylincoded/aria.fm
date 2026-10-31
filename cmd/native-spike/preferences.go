@@ -605,10 +605,10 @@ func (s *shell) chooseTheme(p *prefs, ref string) {
 		return
 	}
 	p.settings.UI.Theme = ref
-	s.applyTheme(ref)
+	s.fadeTheme(ref)
 	s.prefsSave("SetTheme", "Couldn't save theme", func() {
 		p.settings.UI.Theme = previous
-		s.applyTheme(previous)
+		s.fadeTheme(previous)
 	}, func() error { return s.b.SetTheme(ref) })
 }
 

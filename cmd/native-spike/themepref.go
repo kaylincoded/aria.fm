@@ -196,6 +196,8 @@ func previewFor(doc themeDoc) themePreview {
 // Omarchy is selected. It is featureState rather than a shell field, so a
 // theme is one new file and no edit to the shared shell.
 type themeEngine struct {
+	// fade is a picked theme's cross-fade in flight (themefade.go).
+	fade *themeFade
 	ref  string
 	ctx  resolveContext
 	mode string

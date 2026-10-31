@@ -55,7 +55,16 @@ type chordSource interface {
 func pressed(src chordSource, id shortcutID) bool {
 	s := shortcuts[id]
 	if s.mod {
-		return src.Shortcut(ui.Ctrl, s.key) || src.Shortcut(ui.Super, s.key)
+		if src.Shortcut(ui.Ctrl, s.key) || src.Shortcut(ui.Super, s.key) {
+			return true
+		}
+		// matchesShortcut compares the key upper-cased and never asks about
+		// Shift, so a letter chord fires with it held. Shift turns "." and
+		// "," into ">" and "<", which never matched.
+		if c := s.cap; len(c) == 1 && c[0] >= 'A' && c[0] <= 'Z' {
+			return src.Shortcut(ui.Ctrl|ui.Shift, s.key) || src.Shortcut(ui.Super|ui.Shift, s.key)
+		}
+		return false
 	}
 	return src.Shortcut(0, s.key)
 }
