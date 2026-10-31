@@ -32,7 +32,7 @@ then needs a row.
 | 6 | `electron/main.js` macOS app menu | **fixed** (`appmenu.go`, same template and About panel; untested on a Mac). Was: About, the aria.fm website, Hide/Hide Others/Show All, Quit (Cmd-Q), Edit (undo, redo, cut, copy, paste, select all) and Window (minimize, close, front). Depends on what MyGo exposes. |
 | 7 | `lib/shellRestart.ts` | **fixed** (`prefstabs.go`: "Update installed." and Restart now, through MyGo's `App.Relaunch`). |
 | 8 | `lib/devlog.ts`, `lib/logRejection.ts` | **fixed** (`logquiet.go`: one log per label per minute, for `load`, `run`, `do` and transport failures). |
-| 9 | Follow-ups aria.fm-epux.10 to .13 | .10 **fixed**: `vibrant.go` ports node-vibrant 4.0.4 (MMCQ + default generator) and matches its output on the golden images in `testdata/vibrant`; the hero now has the palette floor and the shader field. .11, .12 and .13 still open (aria.fm-cb0f.11). |
+| 9 | Follow-ups aria.fm-epux.10 to .13 | .10 and .12 **fixed** (.12: `uiprefs.go` keeps the sidebar mode and zoom in ui.json, beside settings.json): `vibrant.go` ports node-vibrant 4.0.4 (MMCQ + default generator) and matches its output on the golden images in `testdata/vibrant`; the hero now has the palette floor and the shader field. .11 and .13 still open (aria.fm-cb0f.11). |
 | 10 | `pages/AlbumPage.tsx` hero | **fixed**, found while wiring .10: the album page never registered its artist hero, so album pages had no backdrop photo. |
 
 ## frontend/src
@@ -138,7 +138,7 @@ then needs a row.
 | `userContext.ts` | `libset.go`, `menus.go` (`user:id`) | ported |
 | `useSavedTracksPager.ts` | `pager.go` | ported |
 | `wsEvents.ts` | none | N/A: the WebSocket transport; events arrive through `emitter`. The `unauthorized` link status goes with apiCredential |
-| `zoom.ts` | `zoom.go` | ported; persistence is aria.fm-epux.12 |
+| `zoom.ts` | `zoom.go`, `uiprefs.go` | ported, persisted in ui.json (aria.fm-epux.12) |
 | **types** | | |
 | `types/spotify.ts` | `aria.fm/pkg/types` | N/A: the Go types are the source these mirrored |
 | `types/ui.ts` | `shell.go`, `nav.go` | ported |

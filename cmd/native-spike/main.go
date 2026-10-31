@@ -11,6 +11,7 @@ package main
 import (
 	"flag"
 	"log"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -54,6 +55,10 @@ func main() {
 			s = newShell(a, update)
 			s.art.images = images
 			s.relaunch = mygo.App.Relaunch
+			if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
+				s.uiPrefs = loadUIPrefs(filepath.Join(dir, "ui.json"))
+				s.applyUIPrefs()
+			}
 			s.st.volume = float64(a.GetLocalVolume())
 		}
 		win = mygo.NewWindow(mygo.WindowOptions{

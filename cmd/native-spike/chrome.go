@@ -41,6 +41,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 				}
 				if b.Clicked() {
 					s.sidebarMode = "expanded"
+					s.saveUIPrefs()
 				}
 				b.Children(func() { ui.Icon(c, icon("panel-left")).FontSize(16).TextColor(k.foreground) })
 			default:
@@ -52,6 +53,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 				}
 				if b.Clicked() {
 					s.sidebarMode = "rail"
+					s.saveUIPrefs()
 				}
 				b.Children(func() { ui.Icon(c, icon("panel-left")).FontSize(16).TextColor(ink) })
 			}
