@@ -278,3 +278,32 @@ func TestPaletteScreenshots(t *testing.T) {
 		shot(t, tt, fmt.Sprintf("palette-%dx%d", sz[0], sz[1]))
 	}
 }
+
+// A playlist the listener owns offers Edit and Delete from the palette,
+// which open playlistOps' dialogs at the app's root — so the palette gets
+// out of the way first.
+func TestPalettePlaylistMenu(t *testing.T) {
+	// Slowcore Sunday, not Late Night Drive: the playlist dialog's test
+	// renames that one through the UI, and the rename reaches the fixture's
+	// own slice, so the name a later test sees depends on the order.
+	s, tt, _ := openPalette(t, 1280, 800, "slowcore")
+	if !tt.HasText("Slowcore Sunday") {
+		t.Fatalf("no owned playlist among %q", tt.Texts())
+	}
+	if err := tt.RightClick("Slowcore Sunday"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	for _, want := range []string{"Edit details", "Delete playlist"} {
+		if !tt.HasText(want) {
+			t.Errorf("the owned playlist's menu lacks %q: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Edit details"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if s.paletteOpen {
+		t.Error("the palette stayed open behind the dialog")
+	}
+}

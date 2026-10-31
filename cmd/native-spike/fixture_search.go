@@ -87,10 +87,16 @@ var (
 		{Refs: sdkRef(sdk.EntityKind_ENTITY_KIND_ARTIST, "spotify:artist:ar-vowws"), Name: "VOWWS", Artwork: sdkArt("fixture:cover:2")},
 		{Refs: sdkRef(sdk.EntityKind_ENTITY_KIND_ARTIST, "spotify:artist:ar-nightverses"), Name: "Night Verses", Artwork: sdkArt("fixture:cover:0")},
 	}
+	// Several albums answer one query, so the results grid has rows to
+	// pack rather than a single card.
 	fixtureCatalogAlbums = []*sdk.Album{
 		catalogAlbum("ca-1", "Take Me Back To Eden", "ar-sleeptoken", "Sleep Token", 2023, 0),
 		catalogAlbum("ca-2", "Gloom", "ar-hiatus", "Hiatus Kaiyote", 2022, 1),
 		catalogAlbum("ca-3", "Nightjar", "ar-vowws", "VOWWS", 2020, 2),
+		catalogAlbum("ca-4", "Night Cartography", "ar-hiatus", "Hiatus Kaiyote", 2021, 0),
+		catalogAlbum("ca-5", "The Night Pilot", "ar-nightverses", "Night Verses", 2018, 1),
+		catalogAlbum("ca-6", "Nightswimming", "ar-vowws", "VOWWS", 2016, 2),
+		catalogAlbum("ca-7", "Last Night On Earth", "ar-sleeptoken", "Sleep Token", 2019, 0),
 	}
 	fixtureCatalogPlaylists = []*sdk.Playlist{
 		{Refs: sdkRef(sdk.EntityKind_ENTITY_KIND_PLAYLIST, "spotify:playlist:cp-1"), Title: "Night Shift",

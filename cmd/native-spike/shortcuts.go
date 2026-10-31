@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/settings"
 )
 
 // lib/shortcuts.ts, lib/useGlobalShortcuts.ts, lib/hintPrefs.ts and
@@ -163,15 +165,34 @@ func (s *shell) seekTo(ms int, now time.Time) {
 // default — always-on caps made the sidebar read as a keyboard manual.
 type hintPrefs struct {
 	mode string // "always" | "hold" | "never"
+	// set is true once the stored value has been read or Preferences has
+	// chosen one, so the seed below happens once and never overwrites a
+	// choice made since.
+	set bool
 }
 
+// hintPrefs is the live mode every KeyCaps reads. It seeds itself from the
+// stored setting the first time that lands, as App.tsx seeds it at boot
+// from GetSettings; Preferences sets it after that.
 func (s *shell) hintPrefs() *hintPrefs {
-	return featureState(s, "hint-prefs", func() *hintPrefs { return &hintPrefs{mode: "hold"} })
+	p := featureState(s, "hint-prefs", func() *hintPrefs { return &hintPrefs{mode: "hold"} })
+	if !p.set {
+		cfg, done, err := load(s, "settings", func(b Backend) (settings.Settings, error) {
+			return b.GetSettings(), nil
+		})
+		if done && err == nil {
+			p.mode, p.set = hintMode(cfg.UI.HotkeyHints), true
+		}
+	}
+	return p
 }
 
-// setHintMode seeds from GetSettings and applies a Preferences change; an
-// unknown value normalizes to the default, as hintMode reads it.
-func (s *shell) setHintMode(m string) { s.hintPrefs().mode = hintMode(m) }
+// setHintMode applies a Preferences change; an unknown value normalizes to
+// the default, as hintMode reads it.
+func (s *shell) setHintMode(m string) {
+	p := s.hintPrefs()
+	p.mode, p.set = hintMode(m), true
+}
 
 // hintsVisible is hintPrefs' of the same name. The hold modifier is ⌘ on
 // macOS and Ctrl elsewhere, which is what ui.Cmd is, so Linux's Super never
