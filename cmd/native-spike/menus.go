@@ -35,7 +35,7 @@ func (s *shell) trackMenu(t *types.Track) []menuItem {
 	items := []menuItem{
 		{label: label, check: saved, onSelect: func() { s.toggleSaved(libTrack, id, "Could not update Liked Songs") }},
 		{label: "Add to playlist", trailing: "submenu", submenu: own},
-		{label: "Add to queue", onSelect: func() { s.addToQueue(uri) }},
+		{label: "Add to queue", onSelect: func() { s.menuAddToQueue(uri) }},
 		s.startRadioItem(uri),
 		s.goToRadioItem(uri),
 		menuSep(),
@@ -70,7 +70,15 @@ func (s *shell) trackMenu(t *types.Track) []menuItem {
 	return items
 }
 
-func (s *shell) albumMenu(a *types.Album) []menuItem {
+func (s *shell) albumMenu(a *types.Album) []menuItem { return s.buildAlbumMenu(a, true) }
+
+// albumPageMenu is AlbumPage's own: built without navRadio, so no "Go to
+// radio" (the page is the album, and its radio is a click on Start radio).
+func (s *shell) albumPageMenu(a *types.Album) []menuItem { return s.buildAlbumMenu(a, false) }
+
+// buildAlbumMenu is buildAlbumMenu; goToRadio is whether the caller passed
+// navRadio.
+func (s *shell) buildAlbumMenu(a *types.Album, goToRadio bool) []menuItem {
 	id, uri := a.ID, a.URI
 	saved, known := s.isSaved(libAlbum, id)
 	label := "Save to your library"
@@ -80,9 +88,11 @@ func (s *shell) albumMenu(a *types.Album) []menuItem {
 	items := []menuItem{
 		{label: label, check: saved, onSelect: func() { s.toggleSaved(libAlbum, id, "Could not update library") }},
 		s.startRadioItem(uri),
-		s.goToRadioItem(uri),
-		menuSep(),
 	}
+	if goToRadio {
+		items = append(items, s.goToRadioItem(uri))
+	}
+	items = append(items, menuSep())
 	switch len(a.Artists) {
 	case 0:
 	case 1:
@@ -193,8 +203,15 @@ func (s *shell) copyLinkItem(label, link string) menuItem {
 	}}
 }
 
-// addToQueue is App.tsx's handleAddToQueue.
+// addToQueue is App.tsx's handleAddToQueue, a row's button and the
+// palette's: runQuiet, so nothing is said when it works.
 func (s *shell) addToQueue(uri string) {
+	b := s.b
+	s.runQuiet("queue", func() error { return b.AddToQueue(uri) })
+}
+
+// menuAddToQueue is the track menu's own "Add to queue", which confirms.
+func (s *shell) menuAddToQueue(uri string) {
 	b := s.b
 	go func() {
 		err := b.AddToQueue(uri)
