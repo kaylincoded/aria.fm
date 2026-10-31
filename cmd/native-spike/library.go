@@ -206,7 +206,7 @@ func (s *shell) libraryFilter(c *ui.Context, w float32) {
 	// "/" focuses the filter while the Library is the visible page. It
 	// skips the field itself and anything else taking text, so the filter
 	// never steals a keystroke from another input.
-	if !focused && !s.textEntryOpen() && c.Shortcut(0, ui.KeySlash) {
+	if !focused && !s.textEntryOpen() && pressed(c, scFilter) {
 		p.box.Focus(c)
 	}
 	box := ui.Row(c).Height(30).Radius(roundFull).Background(k.card).BorderWidth(1).
@@ -242,22 +242,8 @@ func (s *shell) libraryFilter(c *ui.Context, w float32) {
 		default:
 			// The hint fades out the moment the field is focused: a hint
 			// for a thing you're already doing is noise.
-			s.libraryFilterHint(c).Opacity(dim(focused, 0))
+			s.keyCaps(c, "filter-caps", scFilter).Opacity(dim(focused, 0))
 		}
-	})
-}
-
-// libraryFilterHint is the KeyCaps cap in the idle input: one key, its own
-// cap, in the Linear/Notion grammar every other hint uses.
-func (s *shell) libraryFilterHint(c *ui.Context) ui.Element {
-	k := &s.k
-	// A translucent foreground, not a fixed gray: a solid gray reads sunken
-	// on a lighter row. The minimum width keeps a one-character key
-	// rectangular instead of a near-circle.
-	return ui.Box(c.Key("filter-hint")).Radius(roundSM).BorderWidth(1).BorderColor(k.border).
-		Background(withAlpha(k.foreground, 0.05)).PaddingX(4).MinWidth(18).Children(func() {
-		ui.Text(c, "/").Font(fontMono).FontSize(text10).FillWidth().TextAlign(ui.Center).
-			TextColor(withAlpha(k.mutedForeground, 0.7))
 	})
 }
 

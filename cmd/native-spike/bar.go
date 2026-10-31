@@ -105,9 +105,16 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 					})
 					s.artistLinks(c, "bar-artist", t.Artists, withAlpha(k.mutedForeground, 0.8), "", s.artistMenu)
 				})
-				heart := ui.Row(c).Key("bar-heart").Shrink(0).AlignItems(ui.Center)
+				heart := ui.Row(c).Key("bar-heart").Gap(6).Shrink(0).AlignItems(ui.Center)
 				barCell(c, heart, idle, 100*time.Millisecond)
-				heart.Children(func() { s.likeButton(c, "bar-like", t.ID, 16, 4) })
+				heart.Children(func() {
+					// The hint shares the heart's cell from md, as its own
+					// span does (aria.fm-epux.4).
+					if md {
+						s.keyCaps(c, "bar-like-caps", scLikeCurrent)
+					}
+					s.likeButton(c, "bar-like", t.ID, 16, 4)
+				})
 			})
 		})
 

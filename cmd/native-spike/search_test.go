@@ -1,0 +1,225 @@
+package main
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// typeSearch types q into the focused field and waits out the debounce, as
+// a listener does: the field has the focus from AutoFocus.
+func typeSearch(tt *ui.Tester, q string, debounce time.Duration) {
+	tt.Type(q)
+	settle(tt)
+	tt.Advance(debounce + 20*time.Millisecond)
+	settle(tt)
+}
+
+func openSearch(t *testing.T, w, h int) (*shell, *ui.Tester, chan string) {
+	t.Helper()
+	s, tt, calls := newTestShell(t, w, h, false)
+	s.nav.reset("search")
+	settle(tt)
+	return s, tt, calls
+}
+
+// Before a query the page is the empty state; two characters start a search
+// and the Tracks tab shows what came back.
+func TestSearchEmptyThenResults(t *testing.T) {
+	s, tt, calls := openSearch(t, 1280, 800)
+	for _, want := range []string{"Search", "Search Spotify", "Find tracks, albums, artists, or playlists. Results update as you type."} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q among %q", want, tt.Texts())
+		}
+	}
+	typeSearch(tt, "night", searchDebounce)
+	if got := next(t, calls); got != "search" {
+		t.Errorf("the page asked for %q, not a search", got)
+	}
+	shot(t, tt, "search-1280")
+	for _, want := range []string{"Night Terror", "Nightjar", "VOWWS"} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q among %q", want, tt.Texts())
+		}
+	}
+	if p := pageState(s, route{kind: "search"}, func() *searchState { return nil }); p.sent != "night" {
+		t.Errorf("sent %q", p.sent)
+	}
+}
+
+// One character asks nothing of the backend, and the debounce holds the
+// request back until the typing stops.
+func TestSearchDebounces(t *testing.T) {
+	s, tt, _ := openSearch(t, 1280, 800)
+	tt.Type("n")
+	settle(tt)
+	tt.Advance(time.Second)
+	settle(tt)
+	p := pageState(s, route{kind: "search"}, func() *searchState { return nil })
+	if p.sent != "" {
+		t.Errorf("one character searched for %q", p.sent)
+	}
+	tt.Type("ight")
+	settle(tt)
+	tt.Advance(searchDebounce / 2)
+	settle(tt)
+	if p.sent != "" {
+		t.Errorf("searched %q before the debounce elapsed", p.sent)
+	}
+	tt.Advance(searchDebounce)
+	settle(tt)
+	if p.sent != "night" {
+		t.Errorf("after the debounce, sent %q", p.sent)
+	}
+}
+
+// The tabs switch between the four kinds; each grid shows its own cards.
+func TestSearchTabs(t *testing.T) {
+	_, tt, _ := openSearch(t, 1280, 800)
+	typeSearch(tt, "night", searchDebounce)
+	for _, tab := range []struct{ label, want string }{
+		{"ARTISTS", "Night Verses"},
+		{"ALBUMS", "Nightjar"},
+		{"PLAYLISTS", "Night Shift"},
+	} {
+		if err := tt.Click(tab.label); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if !tt.HasText(tab.want) {
+			t.Errorf("%s tab lacks %q: %q", tab.label, tab.want, tt.Texts())
+		}
+	}
+	shot(t, tt, "search-playlists-1280")
+	// The albums grid names the artist and the release year.
+	if err := tt.Click("ALBUMS"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("VOWWS · 2020") {
+		t.Errorf("album card lacks its artist and year: %q", tt.Texts())
+	}
+}
+
+// Clicking a result card navigates; a right-click opens the kind's menu.
+func TestSearchCardNavigatesAndMenus(t *testing.T) {
+	s, tt, _ := openSearch(t, 1280, 800)
+	typeSearch(tt, "night", searchDebounce)
+	if err := tt.Click("ARTISTS"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.RightClick("Night Verses"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	for _, want := range []string{"Follow", "Start radio", "Copy link to artist"} {
+		if !tt.HasText(want) {
+			t.Errorf("artist menu lacks %q: %q", want, tt.Texts())
+		}
+	}
+	s.closeMenu()
+	settle(tt)
+	if err := tt.Click("Night Verses"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if r := s.nav.current(); r.kind != "artist" || r.id != "ar-nightverses" {
+		t.Fatalf("the card went to %+v", r)
+	}
+}
+
+// A query with no results of the active kind says so, naming the kind.
+func TestSearchNoResults(t *testing.T) {
+	_, tt, _ := openSearch(t, 1280, 800)
+	typeSearch(tt, "zzz", searchDebounce)
+	if !tt.HasText("No tracks for “zzz”") {
+		t.Errorf("empty search: %q", tt.Texts())
+	}
+	if !tt.HasText("Try a different spelling, or switch tabs to look in another category.") {
+		t.Errorf("no hint under the empty state: %q", tt.Texts())
+	}
+	shot(t, tt, "search-empty-1280")
+}
+
+// The clear × empties the field and the results go with it.
+func TestSearchClear(t *testing.T) {
+	_, tt, _ := openSearch(t, 1280, 800)
+	typeSearch(tt, "night", searchDebounce)
+	if err := tt.Click("Clear search"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if tt.HasText("Night Terror") || !tt.HasText("Search Spotify") {
+		t.Errorf("after clearing: %q", tt.Texts())
+	}
+}
+
+// TestSearchScreenshots writes the page at the widths the grid changes at.
+func TestSearchScreenshots(t *testing.T) {
+	for _, sz := range [][2]int{{1600, 900}, {1100, 760}, {800, 700}, {622, 685}, {420, 760}} {
+		_, tt, _ := openSearch(t, sz[0], sz[1])
+		typeSearch(tt, "night", searchDebounce)
+		if err := tt.Click("ALBUMS"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		shot(t, tt, fmt.Sprintf("search-albums-%dx%d", sz[0], sz[1]))
+	}
+}
+
+// The Library filter's escape hatch and the palette's exit row are one
+// seam: the query is carried over and the Search page opens on it.
+func TestSearchCatalogSeam(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	// A query the shelves don't match is where the fork shows.
+	typeFilter(t, tt, "eden")
+	if err := tt.Click("Search the catalog instead"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if r := s.nav.current(); r.kind != "search" {
+		t.Fatalf("the escape hatch went to %+v", r)
+	}
+	tt.Advance(searchDebounce + 20*time.Millisecond)
+	settle(tt)
+	if !tt.HasText("The Summoning") {
+		t.Errorf("the Search page didn't take the query: %q", tt.Texts())
+	}
+}
+
+// The results grid packs its rows at the breakpoints EntityCards' Grid
+// does: five across from lg, two below xs.
+func TestSearchGridColumns(t *testing.T) {
+	cardY := func(tt *ui.Tester, title string) float32 {
+		t.Helper()
+		r, ok := tt.Find(title)
+		if !ok {
+			t.Fatalf("no card %q among %q", title, tt.Texts())
+		}
+		return r.Y
+	}
+	// Five albums answer "night", so a 5-column grid puts them on one row.
+	_, tt, _ := openSearch(t, 1600, 900)
+	typeSearch(tt, "night", searchDebounce)
+	if err := tt.Click("ALBUMS"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	first, fifth := cardY(tt, "Nightjar"), cardY(tt, "Last Night On Earth")
+	if first != fifth {
+		t.Errorf("at 1600 the fifth card is at %v, not beside the first at %v", fifth, first)
+	}
+	// Below xs the grid is two across, so the third card is a row down.
+	_, tt, _ = openSearch(t, 420, 760)
+	typeSearch(tt, "night", searchDebounce)
+	if err := tt.Click("ALBUMS"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if top, wrapped := cardY(tt, "Nightjar"), cardY(tt, "The Night Pilot"); wrapped <= top {
+		t.Errorf("at 420 the third card is at %v, not under the first at %v", wrapped, top)
+	}
+}
