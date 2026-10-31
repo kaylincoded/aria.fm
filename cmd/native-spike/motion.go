@@ -344,3 +344,28 @@ func (k clock) untilTick(now time.Time, durationMs float64) time.Duration {
 	}
 	return d
 }
+
+// sectionsIn is globals.css's .sections-in: each section of a page fades
+// in and rises 6px over 300ms ease-out, the second 60ms after the first,
+// the third 120ms, the fourth 180ms and every later one 240ms. since is
+// when this section was first built; i is its place among them.
+// MyGo plays an Enter only in a parent that was there the frame before, and
+// the sections arrive with their parent, so this keeps its own clock.
+const sectionInMS = 300 * time.Millisecond
+
+func sectionIn(c *ui.Context, e ui.Element, since time.Time, i int) ui.Element {
+	if reduceMotion(c) || since.IsZero() {
+		return e
+	}
+	delay := time.Duration(min(i, 4)) * 60 * time.Millisecond
+	t := float64(c.Now().Sub(since)-delay) / float64(sectionInMS)
+	if t >= 1 {
+		return e
+	}
+	c.AnimationFrame()
+	p := float32(0)
+	if t > 0 {
+		p = float32(1 - (1-t)*(1-t)*(1-t)) // close to ease-out's curve
+	}
+	return e.Opacity(p).Translate(0, 6*(1-p))
+}

@@ -34,20 +34,34 @@ func (s *shell) frostPanel(c *ui.Context, key, heroURL string, scroller ui.Eleme
 	stage := scroller.Bounds()
 	bmp := s.art.frost(heroURL)
 	_, wh := c.Size()
-	panel.Children(func() {
-		if bmp != nil && stage.W > 0 {
-			// The hero layer's media box: as wide as the scroller, 100vh
-			// tall, top-anchored, cropped the same way (object-position
-			// center 20%), placed at the scroller's corner in the panel's
-			// own coordinates.
-			ui.Box(c.Key("frost")).Absolute().Left(stage.X-box.X).Top(stage.Y-box.Y).
-				Size(stage.W, wh).Clip().Opacity(frostOpacity).Children(func() {
-				iw, ih := bmp.Size()
-				scale := max(stage.W/float32(iw), wh/float32(ih))
-				dw, dh := float32(iw)*scale, float32(ih)*scale
-				ui.Image(c, bmp).Absolute().Left((stage.W-dw)/2).Top((wh-dh)*0.2).Size(dw, dh)
+	// FrostPanel fades its copy in over 300ms once it has loaded. Here it
+	// waits for its placement too: both boxes are the last frame's, so on
+	// the panel's first frame there is nothing to line the frost up with,
+	// and drawing it then is the jump.
+	ready := bmp != nil && stage.W > 0 && box.W > 0
+	fade := imgFade(c, panel, ready)
+	if ready {
+		// Painted as the panel's background, under its rows, as the
+		// TSX's <img> sits under the relative content div: an element
+		// for it would paint over the rows and take their clicks and
+		// hover, since MyGo stacks absolute children above the flow.
+		//
+		// The hero layer's media box: as wide as the scroller, 100vh
+		// tall, top-anchored, cropped the same way (object-position
+		// center 20%), placed at the scroller's corner relative to the
+		// panel.
+		iw, ih := bmp.Size()
+		scale := max(stage.W/float32(iw), wh/float32(ih))
+		dw, dh := float32(iw)*scale, float32(ih)*scale
+		dx, dy := stage.X-box.X+(stage.W-dw)/2, stage.Y-box.Y+(wh-dh)*0.2
+		tint := ui.RGBA(255, 255, 255, frostOpacity*fade)
+		panel.Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Clip(r, rounded, func() {
+				p.ImageRegion(bmp, ui.Rect{}, ui.Rect{X: r.X + dx, Y: r.Y + dy, W: dw, H: dh}, ui.ImageOptions{Tint: tint})
 			})
-		}
+		})
+	}
+	panel.Children(func() {
 		ui.Column(c.Key("content")).Padding(pad).Children(fn)
 	})
 }

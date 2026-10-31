@@ -3,6 +3,7 @@ package main
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -28,6 +29,10 @@ type artistState struct {
 	showAllRelated bool
 	toldTop        bool
 	toldAlbums     bool
+	// sectionsAt is when each section first showed: a CSS animation
+	// starts as its element mounts, so a section landing late (related
+	// artists) arrives on its own clock, not the first one's.
+	sectionsAt map[string]time.Time
 }
 
 // artistPage is ArtistPage.tsx: the header over the hero backdrop, the
@@ -93,9 +98,24 @@ func (s *shell) artistPage(c *ui.Context, r route, w float32) {
 		if w >= bpSM {
 			px = 24
 		}
+		if st.sectionsAt == nil {
+			st.sectionsAt = map[string]time.Time{}
+		}
+		// .sections-in: each section is its own child, arriving on its own
+		// beat (sectionIn).
+		n := 0
+		section := func(key string, fn func()) {
+			since, ok := st.sectionsAt[key]
+			if !ok {
+				since = c.Now()
+				st.sectionsAt[key] = since
+			}
+			sectionIn(c, ui.Column(c.Key(key)), since, n).Children(fn)
+			n++
+		}
 		ui.Column(c).PaddingX(px).PaddingY(24).Gap(40).Children(func() {
 			if len(top) > 0 {
-				s.popularSection(c, st, artist, top, heroURL, scroll, w)
+				section("popular", func() { s.popularSection(c, st, artist, top, heroURL, scroll, w) })
 			}
 			g := groupAlbums(albums)
 			for _, sec := range []struct {
@@ -103,12 +123,14 @@ func (s *shell) artistPage(c *ui.Context, r route, w float32) {
 				albums []types.Album
 			}{{"Albums", g.albums}, {"Singles & EPs", g.singles}, {"Compilations", g.compilations}} {
 				if len(sec.albums) > 0 {
-					s.albumSection(c, sec.title, sec.albums, w)
+					section(sec.title, func() { s.albumSection(c, sec.title, sec.albums, w) })
 				}
 			}
 			// Discovery trailhead — deliberately the LAST section: the
 			// "where next?" beat lands after the catalog.
-			s.relatedArtistsSection(c, st, related, w)
+			if len(related) > 0 {
+				section("related", func() { s.relatedArtistsSection(c, st, related, w) })
+			}
 		})
 	})
 }
