@@ -98,6 +98,9 @@ type shell struct {
 	pendingPlayURI string
 	// playTog is the play/pause toggle's in-flight guard (playtoggle.go).
 	playTog playToggle
+	// profileAsked and avatarWarmed are warmAccount's: the profile was
+	// asked for this sign-in, and its avatar after it landed.
+	profileAsked, avatarWarmed bool
 	// queued is how many tracks the listener queued by hand (queue:state's
 	// Queued), the queue button's badge.
 	queued int
@@ -185,6 +188,7 @@ func (s *shell) view(c *ui.Context) {
 		c.WriteClipboard(s.pendingClipboard)
 		s.pendingClipboard = ""
 	}
+	s.warmAccount()
 	// The bar's clock moves only while something plays; paused, the window
 	// asks for no frames at all. The seek line glides from its own Draw,
 	// which paints without building the view, so the only thing a frame is

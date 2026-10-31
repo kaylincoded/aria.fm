@@ -128,6 +128,8 @@ func TestTrackMenu(t *testing.T) {
 		}
 	}
 	// Start radio is the menu's alone ("Add to queue" is every row's too).
+	// The pointer rests on the row's title link, which warms its album.
+	drain(calls)
 	if err := tt.Click("Start radio"); err != nil {
 		t.Fatal(err)
 	}

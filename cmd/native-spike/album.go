@@ -233,10 +233,7 @@ func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32) {
 			ink := withAlpha(k.foreground, 0.85)
 			if b.Hovered() {
 				ink = k.foreground
-				// warmArtist: the page under the pointer is fetched
-				// before it is asked for.
-				id := a.ID
-				load(s, "artist:"+id, func(bk Backend) (*types.Artist, error) { return bk.GetArtist(id) })
+				s.warmArtist(a.ID)
 			}
 			b.Children(func() {
 				l := ui.Text(c, a.Name).FontSize(textSM).TextColor(ink).SingleLine().MinWidth(0)
