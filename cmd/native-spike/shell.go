@@ -199,6 +199,9 @@ func (s *shell) view(c *ui.Context) {
 	// the player, seeking — is anchored to the same instant the view was
 	// drawn at (aria.fm-epux.9).
 	s.now = c.Now()
+	// A picked theme's cross-fade sets this frame's tokens before anything
+	// reads them (themefade.go).
+	s.stepThemeFade(c)
 	if s.pendingClipboard != "" {
 		c.WriteClipboard(s.pendingClipboard)
 		s.pendingClipboard = ""

@@ -195,16 +195,13 @@ then needs a row.
 | whatsnew-authoring (2) | `TestEveryAuthoredReleaseRenders` |
 | csp-nonce, csp-redirect, csp-sweep, harness, e2e-shell (17) | N/A: CSP, the fixture HTTP harness and the Electron shell have no native counterpart |
 
-## Deliberate deviations (need a decision)
+## Deliberate deviations
 
-Behavior the native port does differently from the TSX on purpose, found by the audit. Each needs a decision: keep it, or port the TSX as it is.
+Behavior the native port does differently from the TSX on purpose, each decided by the user. Three more were found and ported as the TSX has them instead: Shift with a chord fires it (`pressed`), a theme picked in Preferences cross-fades (`themefade.go`), and the playlist menu's copy link turned out to match already (both build it from the id).
 
 | Where | TSX | Native |
 |---|---|---|
-| Navigating while lyrics are open | Nothing closes lyrics: Ctrl/⌘+L, a palette pick or a link changes the page underneath and lyrics stay on top | `navigate` and `seedSearch` close lyrics, so the page you asked for shows |
-| ←/→ seek | Steps 5s from the last polled `progress_ms` (up to 2s stale) | Steps from the interpolated position the seek line shows |
-| Chords with Shift held | `matchesShortcut` ignores Shift: Ctrl+Shift+K opens the palette | MyGo matches modifiers exactly: Ctrl+Shift+K does nothing |
-| Theme swap | Cross-fades through a view transition | Instant |
-| Playlist menu "Copy link" | Copies `share.url`, shown only when there is one | Copies a constructed open.spotify.com URL whenever there's an id |
+| Navigating while lyrics are open (**decided: native**) | Nothing closes lyrics: Ctrl/⌘+L, a palette pick or a link changes the page underneath and lyrics stay on top | `navigate` and `seedSearch` close lyrics, so the page you asked for shows |
+| ←/→ seek (**decided: native**) | Steps 5s from the last polled `progress_ms` (up to 2s stale) | Steps from the interpolated position the seek line shows |
 | macOS title band (**decided: native**) | `pt-10 pb-2` on the sidebar's band only: it grows to ~76px while the back bar stays 40, so their rules miss; collapsed, the lights overhang the 56px rail | One 52px title band whenever the lights show: expanded, the wordmark sits beside the lights and the back bar matches its height; collapsed, the band runs across the window with Back right of the lights and the rail below. Full screen is the usual h-10 (`darwin.go`) |
 | Navigating to the page already in front (**decided: native**) | `navigate` pushes unconditionally: ten clicks on the playing artist while on that artist stack ten copies, each needing a Back | A no-op: no push, no slide (`nav.go`) |

@@ -301,3 +301,25 @@ func TestLikeCurrentFailureIsQuiet(t *testing.T) {
 		t.Errorf("toasts %+v, want formatError's words alone", s.toasts.items)
 	}
 }
+
+// lib/shortcuts.ts compares the key, upper-cased, and never Shift: Ctrl or
+// ⌘ with Shift still fires a letter chord. Shift changes "." and ","
+// themselves, so those never match with it.
+func TestChordsIgnoreShift(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyK)
+	settle(tt)
+	if !s.paletteOpen {
+		t.Error("Ctrl+Shift+K didn't open the palette")
+	}
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyL)
+	settle(tt)
+	if s.paletteOpen {
+		t.Error("Ctrl+Shift+L didn't take the palette down for the Library")
+	}
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyPeriod)
+	settle(tt)
+	if s.queueOpen {
+		t.Error("Ctrl+Shift+. opened the queue; Shift makes it >")
+	}
+}
