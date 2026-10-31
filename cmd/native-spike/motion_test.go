@@ -81,7 +81,20 @@ func near(got color.RGBA, want ui.Color) bool {
 // timestamp beside it, which is the only thing there a frame is needed for
 // (aria.fm-yvdb).
 func TestSeekLineGlidesWithoutBuildingTheView(t *testing.T) {
-	_, tt, builds := newCountingShell(t, 1280, 800)
+	s, tt, builds := newCountingShell(t, 1280, 800)
+	// Off the library, which carries the playing track's row and so its
+	// equalizer: that glyph asks for frames of its own (it is painted, for
+	// the same reason this line is), and a window it is drawn in would
+	// glide whether or not the line ever asked for anything. al-2 holds
+	// three tracks, none of them the one playing.
+	s.navigate(route{kind: "album", id: "al-2"})
+	settle(tt)
+	// al-2 is Without Me / Neon Grave / Dreamstate, and the library it
+	// covers is hidden once the slide is over, so no row on screen is the
+	// one playing. (The bar names the track too; the bar draws no glyph.)
+	if tt.HasText("Liked Songs · 412 tracks") {
+		t.Fatalf("the library is still in the window, and with it the playing track's row: %q", tt.Texts())
+	}
 	was := seekFill(t, tt)
 	if was <= 0 {
 		t.Fatalf("no seek line painted")
@@ -98,6 +111,23 @@ func TestSeekLineGlidesWithoutBuildingTheView(t *testing.T) {
 	// One tick for the timestamp; a view built per frame would be sixty.
 	if *builds > 2 {
 		t.Errorf("the view was built %d times in a second of gliding", *builds)
+	}
+
+	// A second is also long enough to hold that one tick, and a line that
+	// only moved when the timestamp did would travel the same distance in
+	// one step. So measure again inside a window with no build in it at
+	// all: whatever moves there was painted without the view.
+	for i := 0; i < 70 && *builds == 0; i++ {
+		tt.Advance(16 * time.Millisecond) // step over the next tick
+	}
+	*builds = 0
+	was = seekFill(t, tt)
+	tt.Advance(400 * time.Millisecond)
+	if *builds != 0 {
+		t.Fatalf("a tick landed in the measured window (%d builds); it is not a clean read", *builds)
+	}
+	if got := seekFill(t, tt); got-was < 1 {
+		t.Errorf("400ms with no view built moved the line %dpx (from %d): it is not gliding, it is stepping", got-was, was)
 	}
 }
 
