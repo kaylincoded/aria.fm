@@ -82,6 +82,7 @@ func (s *shell) setZoom(next float32, now time.Time) {
 	z := s.zoom()
 	z.factor = nearestZoomStep(next)
 	z.announced = now
+	s.saveUIPrefs()
 }
 
 func zoomLabel(f float32) string { return itoa(int(f*100+0.5)) + "%" }

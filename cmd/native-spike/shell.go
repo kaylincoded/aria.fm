@@ -97,6 +97,9 @@ type shell struct {
 	pendingPlayURI string
 	// playTog is the play/pause toggle's in-flight guard (playtoggle.go).
 	playTog playToggle
+	// uiPrefs is ui.json, the sidebar and zoom choices (uiprefs.go); nil
+	// keeps them for this run only.
+	uiPrefs *uiPrefs
 	// relaunch restarts the app (MyGo's App.Relaunch), lib/shellRestart's
 	// restartShell; nil where there is no shell to ask (canRestart false).
 	relaunch func()
