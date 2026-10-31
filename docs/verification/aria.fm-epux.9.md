@@ -32,10 +32,10 @@ cd cmd/native-spike && SPIKE_SHOTS=<dir> go test -count=1 ./...
 go vet ./... && gofmt -l .
 ```
 
-20 tests, all green; `go vet` and `gofmt -l` clean. Screenshots at 1600,
-1100, 800, 622 (loaded and idle) and 420 wide, plus four mid-motion frames:
-`motion-push-mid`, `motion-pop-mid`, `motion-bar-growing`,
-`motion-bar-collapsing`.
+130 tests (134 with subtests) across the merged spike, all green; `go vet`
+and `gofmt -l` clean. Screenshots at 1600, 1100, 800, 622 (loaded and idle)
+and 420 wide, plus four mid-motion frames: `motion-push-mid`,
+`motion-pop-mid`, `motion-bar-growing`, `motion-bar-collapsing`.
 
 ## Demonstrated failing first
 
@@ -56,11 +56,55 @@ reverted with `git checkout`.
 | 9 | controls stop growing under the pointer | `TestControlSpringGrowsUnderThePointer` |
 | 10 | `eq-bounce` loses its ease and its turn | `TestEqBounce` |
 | 11 | a paused bar keeps asking for frames | `TestPausedAsksForNoFrames` |
+| 12 | the base is hidden at once instead of fading out | `TestPageStackSlidesAndFades` — "the base left before the card arrived" |
+| 13 | the hero backdrop cuts in instead of riding the page clock | `TestPageStackSlidesAndFades` — "mid-pop the page reads 9.51 between the card's 10.86 and the base's 5.68" |
 
-Mutation 5 is the one worth keeping: the first version of that test read
-`contentLum` over the whole page, which a three-line placeholder card moves
-by less than its threshold, so the mutation passed. The test was sharpened
-to read the card's own box before the guard it covers was believed.
+Three of these had to be sharpened before they caught anything, which is
+the whole reason for running them:
+
+- **5** first read `contentLum` over the whole page, which a three-line
+  placeholder card moves by less than its threshold. It reads the card's
+  own box now.
+- **1** first measured the line over a whole second — the same distance a
+  bar that only moved when the timestamp did would travel, in one step. It
+  now measures a second window with **no view build in it at all**, having
+  stepped past the next tick to get one. It also had to move off the
+  Library: the equalizer glyph asks for paint frames of its own, for the
+  same reason the line does, so a window holding the playing track's row
+  glides whether or not the line ever asks for anything.
+- **2 and 5** both stopped catching anything once `settle` learned to
+  finish a slide. The tests warm the page first and then drive the push
+  they measure frame by frame.
+
+## After the merge (aria.fm-epux.2, .3, .5, .6, .7, .8)
+
+The page stack grew two neighbours, and one shared decision was reversed.
+
+- **The hero layer takes the page stack's clock.** `HeroBackdropLayer` is
+  handed PageStack's own `transition` and `visible`; the port had it cut in
+  and out. Over a cross-fading base an opaque backdrop appearing in one
+  frame hides the fade entirely, so it now rides `pageFade` and holds the
+  route it is drawing while it leaves, as `backdropKey` does. Mutation 13.
+- **The blocked prompt is a sibling of the base**, so it stays put over the
+  library rather than fading with it, and is drawn only over a primary
+  route, which is where aria.fm-epux.8 put it. The frontend gives that
+  prompt `z-30` against the card group's `z-1`, so there it covers a detail
+  page too; that difference is .8's to settle, not this track's.
+- **`settle` no longer walks the clock by wall time.** The first version
+  capped the walk at the longest transition and ran it whenever a frame was
+  pending — which a playing bar always leaves pending. Every test reading a
+  clock of its own drifted by that cap on every call, and
+  `TestBannerReconnecting`'s countdown lost a second to it. It now waits on
+  `navTransitioning`, which is `lib/nav`'s `transitioning` as App.tsx passes
+  it to PageStack as `animating`: a test with nothing sliding pays no clock
+  at all. `settleMotion` waits on the rest, for the tests that measure it.
+
+That last one is also why the base is `Hidden` once its fade is over rather
+than left transparent. The frontend does not do this — `<main>` is left at
+`opacity: 0` with no `aria-hidden` — but a covered page that is still
+findable hands `tt.Find` the wrong one of two identical labels, and five of
+the merged tracks' tests clicked the library's copy of a row instead of the
+detail page's.
 
 ## What does not match the TSX, and why
 
