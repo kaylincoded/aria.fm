@@ -113,10 +113,10 @@ func (s *shell) keymap(c *ui.Context) {
 		}
 	}
 	if c.Shortcut(0, ui.KeyN) {
-		s.run("next", s.b.Next)
+		s.runQuiet("next", s.b.Next)
 	}
 	if c.Shortcut(0, ui.KeyP) {
-		s.run("previous", s.b.Previous)
+		s.runQuiet("previous", s.b.Previous)
 	}
 }
 
@@ -158,7 +158,7 @@ func (s *shell) overlaid() bool {
 // position at once, as the seek line's own commit does (motion.go).
 func (s *shell) seekTo(ms int, now time.Time) {
 	s.st.clk = s.st.clk.seekTo(float64(ms), now, float64(s.st.durationMs()))
-	s.run("seek", func() error { return s.b.Seek(ms) })
+	s.runQuiet("seek", func() error { return s.b.Seek(ms) })
 }
 
 // hintPrefs is lib/hintPrefs.ts: when the hotkey caps show. "hold" is the
