@@ -206,3 +206,4 @@ Behavior the native port does differently from the TSX on purpose, found by the 
 | Chords with Shift held | `matchesShortcut` ignores Shift: Ctrl+Shift+K opens the palette | MyGo matches modifiers exactly: Ctrl+Shift+K does nothing |
 | Theme swap | Cross-fades through a view transition | Instant |
 | Playlist menu "Copy link" | Copies `share.url`, shown only when there is one | Copies a constructed open.spotify.com URL whenever there's an id |
+| macOS, sidebar collapsed (**decided: native**) | The inset traffic lights overhang the 56px rail, across its divider and the back bar's corner | The back bar becomes one full-width title strip, as tall as the controls' band (`ui.TitleBar`), with its controls right of the lights; the rail starts below it. Full screen and the expanded sidebar are unchanged (`darwin.go`) |
