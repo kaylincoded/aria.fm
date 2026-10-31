@@ -2,7 +2,7 @@
 
 <p align="center">
   <b>A native Spotify desktop client.</b><br />
-  A Go core (an HTTP/WebSocket server plus in-process librespot) behind an Electron shell.<br />
+  One Go executable: a native UI, the player core and librespot in the same process.<br />
   Transport commands skip the Web API, so play, pause and seek round-trip in tens of milliseconds.
 </p>
 
@@ -13,9 +13,8 @@
 </p>
 
 <p align="center">
-  <img alt="Go 1.26" src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" />
-  <img alt="Electron 42" src="https://img.shields.io/badge/Electron-42-47848f?style=flat-square&logo=electron&logoColor=white" />
-  <img alt="React 19" src="https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=white" />
+  <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white" />
+  <img alt="MyGo 0.7" src="https://img.shields.io/badge/MyGo-0.7-7c8da0?style=flat-square" />
   <img alt="librespot 0.8" src="https://img.shields.io/badge/librespot-0.8-1db954?style=flat-square&logo=spotify&logoColor=white" />
 </p>
 
@@ -42,7 +41,8 @@
 - **Offline cache.** librespot's encrypted-chunk cache with a configurable LRU cap, plus a capped cover-art cache that trims oldest-first.
 - **Linux system integration.** An MPRIS service, so media keys, the lockscreen and the desktop volume sliders route into the same FFI path the in-app controls use. macOS gets `MPNowPlayingInfoCenter` and media keys.
 - **Fits any window.** A three-state sidebar (labeled, 56px icon rail, off-canvas below 520px), a single-row player bar, and narrow widths that relocate controls into a `⋯` sheet rather than dropping them.
-- **Session resilience.** Auto-reconnect with backoff, retry on transient Spotify 5xx, and a strip that says so when the backend can't reach Spotify at all. The Electron shell supervises the sidecar and restarts it within about a second, keeping the renderer's scroll, tab and filter across the restart.
+- **Native, one process.** The whole interface is drawn natively with [MyGo](https://github.com/egoist/mygo) and calls the player core directly: no webview, no local HTTP server, no Node runtime. One executable per platform, and it builds cgo-free everywhere.
+- **Session resilience.** Auto-reconnect with backoff, retry on transient Spotify 5xx, and a strip that says so when aria.fm can't reach Spotify at all.
 - **License-clean.** MIT throughout, including the librespot crate. No GPL-adjacent Spotify client was used as an influence source.
 
 ## Install
@@ -113,16 +113,21 @@ chmod +x aria.fm-*.AppImage && ./aria.fm-*.AppImage
 
 # or the tarball
 tar xzf aria-fm-*-linux-x86_64.tar.gz
-cd aria-fm-*-linux-x86_64 && ./aria-shell
+cd aria-fm-*-linux-x86_64 && ./aria-fm
 ```
+
+The AppImage needs no libfuse2. The tarball and the packages need GTK 3 and
+ALSA at runtime, plus a Secret Service keyring (gnome-keyring, KWallet) for
+the sign-in token.
 
 Every release also carries version-less `latest` alias links.
 
 ### Windows
 
 Download `aria-fm-setup-v<version>.exe` from the
-[releases page](https://gitlab.com/cmdly/aria.fm/-/releases) and run it. It's an
-assisted per-machine installer that lets you pick the install directory. It carries no
+[releases page](https://gitlab.com/cmdly/aria.fm/-/releases) and run it. It
+installs per user, into `%LOCALAPPDATA%\Programs\aria.fm`, so it needs no
+administrator rights. It carries no
 Authenticode signature, so SmartScreen shows an unknown-publisher warning on
 first run: **More info → Run anyway**.
 
@@ -140,30 +145,25 @@ round-trip on first launch. A Homebrew cask exists in
 
 ## Architecture
 
-The Electron `main` process spawns `aria-server` as a sidecar, waits for
-`/health`, then loads the server-hosted UI in a `BrowserWindow`. On Linux this
-moved the webview from WebKitGTK, which topped out around 60fps on the test
-panel, to Chromium, which runs at the display's full refresh rate. One shell now
-covers all three platforms.
+aria.fm is a single Go executable. `cmd/aria.fm` draws the interface with
+MyGo's native `ui` package and calls the `app.App` service in the same
+process. There is no webview, no local HTTP or WebSocket server and no
+JavaScript runtime. The librespot cdylib is loaded into the same process
+through purego, so nothing on any platform needs cgo.
 
 ```mermaid
 flowchart TB
-    subgraph shell["Electron shell"]
-        ui["React renderer<br/>(Chromium)"]
-    end
-
-    subgraph sidecar["aria-server · Go"]
-        iris["Iris HTTP/WS server"]
-        core["app<br/>transport · library · playlists<br/>lyrics · radio · settings"]
+    subgraph proc["aria.fm · one Go process"]
+        ui["Native UI<br/>cmd/aria.fm (MyGo ui)"]
+        core["app.App<br/>transport · library · playlists<br/>lyrics · radio · settings"]
     end
 
     lib["librespot 0.8<br/>Rust cdylib, in-process"]
     ap["Spotify access point<br/>audio + Spirc"]
     api["Spotify Web API"]
 
-    ui -->|"POST /api/&lt;Method&gt;"| iris
-    iris -.->|"/ws events"| ui
-    iris --> core
+    ui -->|"method calls"| core
+    core -.->|"events, on the UI thread"| ui
     core -->|"purego FFI"| lib
     core -->|"HTTPS"| api
     lib <-->|"TLS"| ap
@@ -187,91 +187,78 @@ flowchart LR
 
 ```
 aria.fm/
-├── app/                # App core: the Go surface exposed to the UI
+├── app/                # App core: the service the UI calls, session FSM, poll loop
 ├── cmd/
-│   ├── aria-server/    # Headless entry: Iris HTTP/WS server hosting `app`
-│   └── *-smoke, *-probe  # Manual diagnostics (audio, auth, FFI, Web API, radio)
+│   ├── aria.fm/        # The desktop app: main(), the native UI, its tests
+│   │                   #   (PORTING.md: how it was ported; PARITY.md: the parity ledger)
+│   └── *-smoke, *-probe  # Manual diagnostics (audio, auth, FFI, Web API, radio, updater)
 ├── internal/
-│   ├── audio/          # oto/v3 player: post-decode gain, drain-on-pause
+│   ├── audio/          # local output (oto/v3, purego ALSA): post-decode gain, drain-on-pause
 │   │   └── eq/         # 10-band peaking-biquad equalizer on the s16le path
-│   ├── auth/           # OAuth + login5 token exchange
-│   ├── cache/          # encrypted-chunk LRU on top of librespot's cache
-│   ├── imgproxy/       # cover-art proxy with an SSRF allowlist
-│   ├── library/        # Liked Songs, saved albums, followed artists
-│   ├── librespot/      # purego bridge to librespot-ffi (cdylib go:embed'd)
-│   ├── localorigin/    # same-origin guard for /api + /ws
-│   ├── lyrics/         # color-lyrics fetch via spclient
+│   ├── cache/          # cache root, layout and usage stats (librespot owns the audio LRU)
+│   ├── imgproxy/       # cover-art fetch with a host allowlist and a capped disk cache
+│   ├── librespot/      # purego bridge to librespot-ffi (cdylib go:embed'd on linux/darwin)
 │   ├── mpris/          # godbus MPRIS player (Linux)
 │   ├── nowplaying/     # macOS Now Playing (MPNowPlayingInfoCenter) + media keys
-│   ├── playback/       # Connect device gating + play/queue helpers
 │   ├── radio/          # autoplay station resolve + endless paging/dedup
-│   ├── search/         # Web API search
+│   ├── secretstore/    # OS keyring backend for provider secrets
 │   ├── settings/       # JSON-persisted prefs (volume, cache cap, theme, …)
 │   ├── store/          # SQLite metadata cache (warm library loads)
 │   ├── updater/        # minisign-verified self-updater (GitLab releases)
-│   ├── webapi/         # Typed Spotify Web API client
-│   ├── webui/          # go:embed of the built frontend (production builds)
-│   ├── whatsnew/       # "What's New" bullets from docs/releases front-matter
-│   └── wshub/          # WebSocket fan-out hub that pushes events to the UI
-├── pkg/types/          # Wire-format DTOs (mirrored on the JS side)
-├── frontend/           # React 19 + TS 7 + Tailwind 4 + Vite 8 + Bun
-│   └── src/lib/theme/  # theme catalog, derived ramps, contrast validation
-├── electron/           # Electron shell; spawns + supervises aria-server
-├── packaging/          # AUR · RPM/COPR · deb/apt · Flatpak · Homebrew cask
+│   ├── upstream/       # time spent waiting on Spotify, for the perf gate
+│   ├── webapi/         # Typed Spotify Web API client, lyrics, credits
+│   └── whatsnew/       # "What's New" bullets from docs/releases front-matter
+├── pkg/types/          # Shared DTOs between app and the UI
+├── mygo.json           # MyGo packaging config (name, identifier, icons, out dir)
+├── packaging/          # AUR · RPM/COPR · Flatpak · Homebrew cask, icons, metainfo
 └── docs/releases/      # Per-tag notes; front-matter feeds in-app What's New
 ```
 
-### The HTTP/WS boundary
+Spotify sign-in and the provider registration come from two separate modules,
+`aria.fm/provider/spotify` and `aria.fm/sdk`; see
+[`docs/adr/0001-providers-sdk.md`](docs/adr/0001-providers-sdk.md).
 
-Every exported `App` method is reachable at `POST /api/<Method>` with positional
-JSON args, and events stream over a `/ws` WebSocket. The frontend calls through
-hand-written typed wrappers in `frontend/src/lib/backend.ts`, and the DTOs in
-`pkg/types/spotify.go` are mirrored by hand in `frontend/src/types/spotify.ts`.
-Server-side dispatch is reflective (one registrar wires every method), but the
-surface the UI touches stays typed on both ends.
+### The UI boundary
 
-Because dispatch is reflective, deleting an exported method deletes an HTTP
-endpoint with no compile error on either side of the wire. Two CI gates cover
-that seam: `TestAPISurfaceMatchesGolden` pins the route table, and
-`TestFrontendRPCNamesAreRegistered` resolves every `rpc<T>("Name")` in
-`backend.ts` against the registered methods.
+`cmd/aria.fm/backend.go` declares `Backend`: every `app.App` method the UI
+calls, with App's own signatures. The live app satisfies it as it is, and the
+UI tests substitute a fixture. Calls that can block on the network run off the
+main thread. App's events reach the window through an `app.Emitter` that hands
+each one to the UI thread. Both sides share the Go types in `pkg/types`, so a
+changed DTO or a removed method is a compile error rather than a silent break.
 
 ## Stack
 
 | Layer        | Tech                                                                       |
 |--------------|----------------------------------------------------------------------------|
-| Audio        | librespot 0.8, oto/v3, purego (cgo-free FFI)                               |
-| Core         | Go 1.26, Iris HTTP/WS server (`cmd/aria-server`)                           |
-| Shell        | Electron 42 (Chromium), electron-builder 26                                |
-| Frontend     | React 19, TypeScript 7 (tsgo), Tailwind 4, Vite 8, Bun; react-virtuoso, cmdk, ogl |
+| Audio        | librespot 0.8, oto/v3, purego (cgo-free FFI and ALSA)                      |
+| Core         | Go 1.27 (`app/`, `internal/`)                                              |
+| UI           | [MyGo](https://github.com/egoist/mygo) 0.7 native `ui` package (`cmd/aria.fm`); GTK 3 on Linux, loaded through purego |
 | System bus   | godbus/dbus/v5 (MPRIS, Linux)                                              |
-| Build        | [go-task](https://taskfile.dev); the frontend is `go:embed`'d into the sidecar and the librespot-ffi cdylib is fetched prebuilt from [its own repo](https://gitlab.com/cmdly/librespot-ffi) |
+| Storage      | modernc.org/sqlite (metadata cache), zalando/go-keyring (tokens)           |
+| Build        | [go-task](https://taskfile.dev); `mygo build` packages every platform; the librespot-ffi cdylib is fetched prebuilt from [its own repo](https://gitlab.com/cmdly/librespot-ffi) |
 
 ## Build
 
 Tasks live in `Taskfile.yml` and need [go-task](https://taskfile.dev);
 [`docs/development-guide.md`](docs/development-guide.md) has the longer version.
+There is no Node, Bun or npm step anywhere.
 
 ```bash
-# One-time: frontend deps + Electron shell deps
-task frontend:install                  # bun install (frontend/)
-(cd electron && npm install)
-
-# Dev: build the frontend, stage the pinned cdylib, build a dev aria-server,
-# then launch the shell, which spawns the sidecar and loads its UI.
+# Dev: stage the pinned cdylib, build build/bin/aria.fm, run it.
 task dev
+task dev VERSION=v0.7.4                # report a version (previews What's New)
+
+# The UI with canned data: no account, no network.
+go run ./cmd/aria.fm -fixture
 
 # Tests / lint
 task test                              # stages the cdylib, then go test ./...
 task lint                              # golangci-lint run ./...
-task frontend:lint
 
-# Production sidecar for the current OS (-tags production: frontend + cdylib
-# embedded). linux:build / darwin:build / windows:build pick a target.
+# Release packages for the current OS (scripts/package-native.sh).
 task build
-
-# Release: production sidecar packaged via electron-builder.
-scripts/package-electron.sh            # linux (default); also: mac | win
+scripts/package-native.sh v0.9.0 linux # also: win | mac (mac only on a Mac)
 
 # Stage the cdylib on its own (needed before a bare `go build`).
 task librespot:stage                   # scripts/fetch-librespot-ffi.sh
@@ -281,16 +268,14 @@ task librespot:stage                   # scripts/fetch-librespot-ffi.sh
 
 ```mermaid
 flowchart LR
-    ffi["librespot-ffi cdylib<br/>pinned in librespot-ffi.version"] --> embed
-    fe["frontend<br/>bun run build"] --> embed["go build -tags production<br/>go:embed frontend + cdylib"]
-    embed --> bin["aria-server<br/>one self-contained binary"]
-    bin --> eb["electron-builder"]
+    ffi["librespot-ffi cdylib<br/>pinned in librespot-ffi.version"] --> build
+    src["cmd/aria.fm + app + internal"] --> build["mygo build<br/>(scripts/package-native.sh)"]
 
-    eb --> tar["tar.gz"]
-    eb --> appimage["AppImage"]
-    eb --> deb[".deb"]
-    eb --> dmg["dmg + zip"]
-    eb --> nsis["NSIS .exe"]
+    build --> tar["tar.gz"]
+    build --> appimage["AppImage"]
+    build --> deb[".deb"]
+    build --> nsis["NSIS .exe"]
+    build --> dmg["dmg + zip<br/>(signed, notarized)"]
 
     tar --> aur["AUR"]
     tar --> copr["RPM · COPR"]
@@ -298,26 +283,42 @@ flowchart LR
     deb --> apt["aria.fm/apt"]
 ```
 
-The AUR, RPM and Flatpak packages all repack the published tarball rather than
-building from source, since it already contains the shell, its bundled Chromium, and
-the sidecar. The `.deb` is the exception: it is an electron-builder target
-produced beside the AppImage. See [`packaging/README.md`](packaging/README.md)
-for the invariants each one depends on.
+`scripts/package-native.sh [VERSION] [linux|win|mac]` stamps the version into
+`mygo.json`, links it into `aria.fm/app.version`, runs `mygo build` for the
+target, and renames the outputs to the release asset names:
 
-A dev `go build` serves `frontend/dist` from disk. A `-tags production` build
-`go:embed`s the frontend into the binary and embeds the cdylib, which is
-extracted to the cache dir and `dlopen`'d at launch. The loader takes only that
-embedded copy or an explicit `ARIA_LIBRESPOT_FFI=/path/to/lib` override. It
-never walks the filesystem looking for a sibling dev build. That self-containment is
-also what makes the self-updater straightforward: one file to replace, and the
-new binary carries its own cdylib rather than overwriting a `.so` already mapped
-into the running process.
+| Target | Output under `dist/` |
+|---|---|
+| linux | `aria-fm-<tag>-linux-<x86_64\|aarch64>.tar.gz`, `aria.fm-<ver>.AppImage` (`-arm64` on aarch64), `aria-fm_<ver>_<amd64\|arm64>.deb` |
+| win | `aria-fm-setup-<tag>.exe` (needs `makensis`) |
+| mac | `mac/aria-fm-<tag>-mac-{arm64,universal}.{dmg,zip}`, signed, notarized and stapled, then checked by `scripts/verify-mac-signature.sh` |
+
+`TARGET_ARCH=aarch64` cross-builds the Linux arm64 set. The asset names are
+the ones the Electron builds used, which is what lets the self-updater move an
+existing install onto the native app. The AppImage is built with a pinned
+appimagetool and static type2 runtime; the `.deb` installs to `/opt/aria-fm`
+with `/usr/bin/aria-fm`.
+
+The AUR, RPM and Flatpak packages all repack the published tarball rather than
+building from source. The `.deb` is the exception: it comes out of `mygo build`
+beside the AppImage. See [`packaging/README.md`](packaging/README.md) for the
+invariants each one depends on.
+
+On Linux and macOS the cdylib is `go:embed`'d, extracted to the cache dir and
+`dlopen`'d at launch; on Windows it ships as `librespot_ffi.dll` beside
+`aria.fm.exe`. The loader takes only that copy or an explicit
+`ARIA_LIBRESPOT_FFI=/path/to/lib` override. It never walks the filesystem
+looking for a sibling dev build. That self-containment is also what makes the
+self-updater straightforward: one file to replace, and the new binary carries
+its own cdylib rather than overwriting a `.so` already mapped into the running
+process.
 
 Because `go:embed` resolves at compile time, a bare `go build` on Linux needs
 `internal/librespot/embedded/librespot_ffi.so` in place first. The Taskfile's
-build and test tasks fetch it for you; otherwise, run
-`scripts/fetch-librespot-ffi.sh` once. To iterate on the FFI locally, point the
-fetch at a local build with `LIBRESPOT_FFI_LIB=/path/to/artifact`.
+dev and test tasks fetch it for you, as does a fresh `wt` worktree's pre-start
+hook; otherwise, run `scripts/fetch-librespot-ffi.sh` once. To iterate on the
+FFI locally, point the fetch at a local build with
+`LIBRESPOT_FFI_LIB=/path/to/artifact`.
 
 ## Status
 
@@ -325,6 +326,10 @@ fetch at a local build with `LIBRESPOT_FFI_LIB=/path/to/artifact`.
 and aarch64 through the AUR, a Fedora COPR, an apt repository, an AppImage and a
 tarball, plus a Flatpak manifest to build locally; Windows through an NSIS
 installer; macOS through a signed and notarized dmg. See [Install](#install).
+
+v0.8.1 and earlier were an Electron shell around a Go sidecar. The next release
+is the first built from this tree: the same features, drawn natively in one
+Go process.
 
 0.8.1 is a security and bug-fix release: other programs on your computer can no
 longer control the app, and links open in your browser rather than inside it.
@@ -361,7 +366,9 @@ show and episode detail pages.
 - [`docs/release-history.md`](docs/release-history.md): every version, newest first
 - [`docs/releases/`](docs/releases/): per-tag notes; the source of each GitLab release description and of in-app What's New
 - [`packaging/README.md`](packaging/README.md): AUR / RPM+COPR / deb+apt / Flatpak / Homebrew invariants and gotchas
-- [`electron/README.md`](electron/README.md): the shell, sidecar lifecycle, environment variables
+- [`docs/RELEASING.md`](docs/RELEASING.md): the ordered release sequence, signing and per-platform verification
+- [`cmd/aria.fm/PORTING.md`](cmd/aria.fm/PORTING.md): how the UI was ported to MyGo, and the rules a UI change follows
+- [`cmd/aria.fm/PARITY.md`](cmd/aria.fm/PARITY.md): the parity ledger against the old interface, deliberate deviations included
 
 ## Privacy
 

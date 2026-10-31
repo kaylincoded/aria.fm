@@ -10,7 +10,7 @@
 #             (librespot:stage Task). Arch (x86_64|aarch64) defaults to the
 #             host's; cross-builds must pass it.
 #   windows -> internal/librespot/embedded/librespot_ffi.dll, a runtime file
-#             shipped next to aria-server.exe.
+#             shipped next to aria.fm.exe.
 #   darwin  -> internal/librespot/embedded/librespot_ffi.dylib, a go:embed
 #             dependency. Arch (arm64|x86_64) defaults to the host's only on
 #             macOS; cross-staging must pass one. librespot-ffi's darwin CI lane

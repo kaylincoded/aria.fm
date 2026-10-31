@@ -1,59 +1,118 @@
 # Architecture — aria.fm
 
-**Updated:** 2026-09-03 (against v0.7.0) · **Pattern:** Electron/Chromium shell ↔ Go sidecar over a local HTTP/WS server, with a runtime-loaded Rust playback engine.
+**Updated:** 2026-10-31 (the native cut-over, aria.fm-i24e) · **Pattern:** one Go process: a native UI drawn with MyGo, calling the `app.App` service in-process, with a runtime-loaded Rust playback engine.
 
 ## Executive summary
 
-aria.fm is two processes. The **Electron shell** (`electron/main.js`) spawns
-`aria-server` as a sidecar, waits for `GET /health` on `127.0.0.1:34115`, and
-loads the server-hosted UI in a `BrowserWindow`; it also supervises the
-sidecar (restart on death, orphan reclaim, log capture) and refuses to load a
-page it did not itself put on that port. The **Go sidecar**
-(`cmd/aria-server`) is the hub: an Iris server exposes every exported
-`app.App` method as `POST /api/<Method>` and pushes events over `/ws`. `App`
-owns the subsystem handles, runs a 2-second playback poll loop, and drives the
+aria.fm is one Go executable, `cmd/aria.fm`. Its whole UI is drawn with
+MyGo's native `ui` package (`github.com/egoist/mygo`, v0.7.3): no webview, no
+HTTP server, no WebSocket, no Node or Bun. The UI calls `app.App` methods
+directly and receives App's events through an `app.Emitter` that hands each
+one to the window's main thread. `App` owns the subsystem handles, runs a
+2-second playback poll loop and a reachability watchdog, and drives the
 session-lifecycle state machine. Spotify playback itself runs inside a **Rust
 cdylib** (librespot 0.8, from the separate `librespot-ffi` repo) loaded at
-runtime via `purego`. Audio leaves librespot as raw PCM through a C callback,
-crosses into Go, passes the EQ, and is written to a platform sink (oto on
-mac/win, a purego ALSA backend on linux). The UI is a React/TypeScript app
-served by the sidecar — from `frontend/dist` in dev, from `internal/webui`'s
-`go:embed` in production.
+runtime through `purego`. Audio leaves librespot as raw PCM through a C
+callback, crosses into Go, passes the EQ, and is written to a platform sink
+(oto on mac/win, a purego ALSA backend on linux). The build is cgo-free on
+every platform (purego for the cdylib, ALSA and GTK), so every target
+cross-compiles from one Linux host.
+
+Until the cut-over the same backend sat behind an Electron shell and a
+React/TypeScript frontend talking to a loopback sidecar (`cmd/aria-server`).
+The UI was ported from that TSX 1:1, and the release asset names still follow
+the ones electron-builder gave them so installs in the field keep updating.
 
 ## Component map
 
 ```
-┌──────────────────────────────────────────────────────────────────────┐
-│ Electron shell (electron/main.js)                                      │
-│   spawn + /health gate · shell-guard (fail closed) · sidecar-supervisor │
-│   sidecar-reclaim (orphans) · sidecar-log (rotated file) · IPC chrome  │
-│   ┌────────────────────────────────────────────────────────────────┐   │
-│   │ Chromium renderer — frontend/src (React 19 / TS)                │   │
-│   │   lib/rpc.ts  POST /api/<Method>   lib/wsEvents.ts  /ws         │   │
-│   └───────────────▲───────────────────────────────┬────────────────┘   │
-└───────────────────┼───────────────────────────────┼────────────────────┘
-      { event, data } frames                        │ JSON array of positional args
-                    │                               ▼
-┌───────────────────┴──────────────────────────────────────────────────┐
-│ aria-server (cmd/aria-server/main.go) — Iris on 127.0.0.1:34115        │
-│   /api/* (reflection over App, originGuard)  /ws (wshub)  /health      │
-│   /img (imgproxy, SSRF allowlist)  static UI (dist or go:embed)        │
-│ ┌────────────────────────────────────────────────────────────────────┐ │
-│ │ app/app.go — the service                                            │ │
-│ │  • frontend-callable methods  • emitLoop (2s poll)  • session FSM   │ │
-│ │  • reconnect backoff / fastRestart  • radio + station cache         │ │
-│ │  • MPRIS / Now Playing bridge  • volume + settings persistence       │ │
-│ └──┬─────────┬──────────┬──────────────┬──────────┬────────┬──────────┘ │
-└────┼─────────┼──────────┼──────────────┼──────────┼────────┼────────────┘
-     ▼         ▼          ▼              ▼          ▼        ▼
- auth.Manager webapi   librespot.Session audio.Player store  mpris / nowplaying
- (PKCE ×2,    (Web API, (purego → cdylib) (eq → sink) (sqlite) (D-Bus / MPNowPlaying)
-  keyring)     retries)       │
-                              ▼
-               librespot-ffi cdylib (Rust, librespot 0.8) — embedded, extracted to
-               the cache dir, dlopen'd · Spirc transport · autoplay · lyrics ·
-               CallbackSink → PCM callback → audio.Player
+┌──────────────────────────────────────────────────────────────────────────┐
+│ aria.fm (cmd/aria.fm) — one process                                       │
+│ ┌──────────────────────────────────────────────────────────────────────┐ │
+│ │ MyGo window, main thread                                               │ │
+│ │   shell.view: sidebar · page stack (nav) · now-playing bar · panels    │ │
+│ │   overlays · stages (sign-in / credential) · toasts · palette          │ │
+│ │   state is main-thread only; win.Update(fn) is the way in              │ │
+│ └───────▲───────────────────────────────────────────────┬──────────────┘ │
+│         │ emitter.Emit → win.Update(fn)                  │ Backend calls   │
+│         │ load(...) results → win.Update(fn)             │ off the main    │
+│         │                                                │ thread (load,   │
+│         │                                                ▼ s.run, s.do)    │
+│ ┌───────┴──────────────────────────────────────────────────────────────┐ │
+│ │ app.App (app/) — the service                                          │ │
+│ │  • UI-callable methods  • emitLoop (2s poll)  • reachLoop             │ │
+│ │  • session FSM, reconnect backoff / fastRestart  • radio + stations   │ │
+│ │  • MPRIS / Now Playing bridge  • volume + settings persistence        │ │
+│ └──┬────────┬─────────┬──────────────┬────────────┬───────┬──────────┬──┘ │
+└────┼────────┼─────────┼──────────────┼────────────┼───────┼──────────┼────┘
+     ▼        ▼         ▼              ▼            ▼       ▼          ▼
+ provider/  webapi   librespot.Session audio.Player store   mpris /   updater,
+ spotify    (Web API, (purego → cdylib) (eq → sink) (sqlite) nowplaying imgproxy,
+ (PKCE ×2,   retries)       │                                (D-Bus /   settings,
+  secrets                   ▼                                MPNowPlaying) cache …
+  via sdk host)  librespot-ffi cdylib (Rust, librespot 0.8) — embedded on
+                 linux/darwin and extracted to the cache dir, a .dll beside
+                 the exe on windows · Spirc transport · autoplay · lyrics ·
+                 CallbackSink → PCM callback → audio.Player
 ```
+
+## Startup (`cmd/aria.fm/main.go`, `live.go`)
+
+1. `mygo.App.RequestSingleInstanceLock()`: a second launch hands over to the
+   first, which comes to the front (`OnSecondInstance`). The `-fixture` mode
+   skips the lock and runs beside the real app on canned data, with no
+   account or network.
+2. `setupLogging()` (`applog*.go`) opens `aria.log` in MyGo's logs directory
+   (`~/.config/aria.fm/logs` on Linux, `~/Library/Logs/aria.fm` on macOS),
+   rotating it to `aria.log.1` at open once it passes 10 MB. Without a
+   terminal the file takes over fds 1 and 2, which also catches the cdylib's
+   own logger and Go crash reports.
+3. In `WhenReady`, `openApp()` builds `app.App`: it registers the Spotify
+   provider with the Providers SDK host (`aria.fm/sdk/host`, secrets in
+   `internal/secretstore`), opens the librespot session and the audio player
+   (either may fail and stay `nil`), resolves the cache root, opens
+   `settings`, and calls `app.New`. Cover art goes through an in-process
+   `imgproxy.Service` (disk cache, provider-declared host allowlist,
+   background sweeper).
+4. The window is created (1280×800, min 360×480; on macOS a hidden title bar
+   with inset traffic lights) and the app menu is set. UI preferences
+   (sidebar mode, zoom) load from `ui.json` in MyGo's user-data directory,
+   beside `settings.json`.
+5. `a.SetEmitter(&emitter{...})`, then `go a.Startup()` (librespot event and
+   PCM callbacks, session start if signed in, saved volume and EQ, MPRIS /
+   Now Playing, `emitLoop`, `reachLoop`, auto-update check), then
+   `loadLive` seeds session, reachability, cache usage, queue, radio seed
+   and the last playback snapshot from goroutines. `OnQuit` runs
+   `a.Shutdown`.
+
+## UI layer (`cmd/aria.fm`)
+
+- **Threading.** Everything the view reads belongs to the main thread.
+  Anything that may block (every `Backend` call) runs beside it:
+  `load(s, key, fn)` fetches a value once and redraws when it lands;
+  `s.run` / `s.do` fire an action (`do` toasts the failure). Results come
+  back through `win.Update(fn)`.
+- **`Backend`** (`backend.go`) is the interface of every `app.App` method the
+  UI calls, with App's own signatures, so the live app satisfies it and the
+  fixture and tests stand in for it.
+- **Events.** `emitter.Emit` (`live.go`) switches on the topic and applies
+  it to UI state inside `update`: `playback:state`, `player:playing` /
+  `player:paused` / `player:stopped`, `session:state`, `reach:state`,
+  `connect:connected` / `connect:error` / `connect:revoked`,
+  `update:available`, `queue:state`, `radio:started` / `radio:stopped`,
+  `volume:local`. Other topics App emits are ignored.
+- **Structure.** `shell.go` is the signed-in layout; `nav.go` the route
+  stack; pages register themselves (`registerPage`, `registerPanel`,
+  `registerOverlay`) from their own files; `stages.go` draws the signed-out
+  and credential-less windows. The theme engine and palettes (`theme*.go`,
+  `omarchy.go`), the album-art shader backdrop and frosted panels
+  (`shader.go`, `frost.go`, `backdropblur.go`), motion, zoom, shortcuts,
+  context menus and the command palette all live in this package. Fonts are
+  `go:embed`ed from `cmd/aria.fm/fonts`.
+- **Provenance.** Each surface is a port of a TSX component from the deleted
+  frontend. `cmd/aria.fm/PORTING.md` is how the port was done and where new
+  code goes; `cmd/aria.fm/PARITY.md` is the per-file parity ledger against
+  the old TSX, including deliberate deviations.
 
 ## Key flows
 
@@ -64,7 +123,9 @@ device, per the last poll snapshot). If yes → `librespot.Session` Spirc call
 (`webapi.Client`), which retries once on 5xx/429 and handles the "no active
 device → transfer then retry" race. A 404 from a player endpoint during a
 dealer reconnect is treated as a device race and retried (`play_recovery.go`),
-not reported as missing content.
+not reported as missing content. In the UI, `playtoggle.go` keeps one
+Resume/Pause call in flight and collapses clicks made meanwhile to the latest
+intent.
 
 ### Audio
 The cdylib decodes to s16le stereo @ 44.1 kHz; its `CallbackSink` invokes the
@@ -79,13 +140,16 @@ audibility; the cloud-side volume is pinned to 100%.
 
 ### Playback state → UI
 `emitLoop` polls `/v1/me/player` every 2s, diffs against the last snapshot,
-and broadcasts `playback:state` over `/ws` + pushes MPRIS / Now Playing state.
-Track changes additionally refresh the queue out-of-band. Local FFI events
-(`player:playing` / `player:paused`) update the integrations immediately
-without waiting for the next poll. Other topics: `session:state`,
-`connect:connected` / `connect:error` / `connect:revoked`, `radio:started` /
-`radio:stopped`, `update:available`. Frames are `{ event, data }`;
-`lib/wsEvents.ts` keeps its handler map across reconnects.
+emits `playback:state` and pushes MPRIS / Now Playing state. Track changes
+additionally refresh the queue out of band. Local FFI events
+(`player:playing` / `player:paused` / `player:stopped`) reach the bar at
+once, and for a short window the bar trusts them over the next polls.
+
+### Reachability
+`reachLoop` is a second connectivity axis beside the session lifecycle
+(`app/reachability.go`): the librespot session can play from read-ahead and
+the disk cache through an outage, so failed Web API polls are the timely
+signal. It emits `reach:state` only on a change; the UI seeds it at startup.
 
 ### Session lifecycle
 A state machine: `idle → connecting → connected`, with `reconnecting`
@@ -95,45 +159,43 @@ pre-drop snapshot (track URI + position) resumes playback from cached audio.
 User-initiated restarts (Preferences Apply / Clear Cache) and
 playback-ended events route through `fastRestart` instead of the backoff.
 
-### Sidecar lifecycle (shell side)
-`main.js` spawns the sidecar with piped stdio and `ARIA_SHELL_WATCHDOG=1`; the
-sidecar reads its stdin to EOF and exits when the shell goes away (a read
-*error* is not EOF and does not exit — 0.6.7). If the sidecar dies, the
-supervisor respawns it under an attempt ceiling and re-runs the `/health`
-gate while the renderer stays put, so scroll / tab / filter survive (0.7.0).
-On launch, an orphaned `aria-server` still holding `:34115` from an unclean
-exit is reclaimed — safe because the shell holds the single-instance lock.
-In a packaged build the shell loads only when it owns the sidecar (fail
-closed against a port squatter); `originGuard` / `internal/localorigin`
-reject cross-origin `/api` and `/ws` traffic on the server side.
-
 ### Auth
-OAuth PKCE. Two `auth.Manager`s — one for the Web API, one for the librespot
-session — run the browser handshake against a local callback listener on
-`127.0.0.1:8888`, store refresh tokens in the OS keyring (`go-keyring`), and
-hand fresh access tokens to `webapi.Client` and `librespot.StartWithToken`.
-A Spotify Free account is caught pre-flight and shown a block screen rather
-than a mid-session librespot crash (0.6.0).
+OAuth PKCE, two grants, owned by the Spotify provider module
+(`aria.fm/provider/spotify`, its `auth` package): one for the Web API, one
+for the librespot session, each a browser handshake against a local callback
+listener. Tokens are kept in the provider's secrets, which the SDK host
+stores in the OS keyring (`internal/secretstore`, `go-keyring`), and handed
+to `webapi.Client` and the librespot session. `app.ConnectSignIn` wires the
+provider's sign-in service into App. A Spotify Free account is caught
+pre-flight and shown a block screen rather than a mid-session librespot
+crash.
 
 ### Radio
 `internal/radio` resolves a station for any track / album / artist / playlist
-through `lrs_get_autoplay_context` (librespot-ffi ≥ 0.1.3) and pages the
-autoplay continuation with cross-page de-duplication as the queue drains.
-`app/station_cache.go` snapshots 100 tracks per seed so a station page is
-stable on revisit.
+through `lrs_get_autoplay_context` and pages the autoplay continuation with
+cross-page de-duplication as the queue drains. `app/station_cache.go`
+snapshots 100 tracks per seed so a station page is stable on revisit.
+
+### Self-update
+`internal/updater` checks the GitLab releases API, picks the asset for this
+platform and architecture, and verifies its minisign signature against
+`aria-fm-release.pub` before applying. Linux replaces the running binary or
+`$APPIMAGE` in place (effective on next launch); macOS swaps the whole `.app`
+from the release zip; Windows downloads and launches the NSIS installer. The
+UI offers a restart through MyGo's `App.Relaunch`.
 
 ## Concurrency model
 
+- MyGo's main thread owns all UI state; other goroutines reach it only
+  through `win.Update`.
 - One audio context per process (enforced by `sync.Once`).
 - `app.App` guards shared state (`lastState`, session fields, device ID,
   volume timer) with a single `sync.RWMutex`.
 - FFI callbacks (`eventTrampoline`, `pcmTrampoline`) run on Rust threads
   crossed into Go; they must return quickly and hand heavy work to goroutines.
-- Background goroutines: `emitLoop`, `autoCheckUpdates`, per-reconnect backoff
-  timers, `resolveAriaDeviceID`, queue refresh, radio top-up, the stdin
-  watchdog.
-- `wshub.Hub` fans out to every `/ws` client; slow clients are dropped rather
-  than blocking the broadcaster.
+- Background goroutines: `emitLoop`, `reachLoop`, `autoCheckUpdates`,
+  per-reconnect backoff timers, queue refresh, radio top-up, the imgproxy
+  sweeper, the UI's 30-second cache-usage refresh, and every `load` / `run`.
 
 ## Degradation contract
 
@@ -143,26 +205,46 @@ method in `app.go` guards these so the UI surface shrinks but never crashes.
 
 ## Testing strategy
 
-Go unit tests live beside their packages (`go test ./...` via `task test`,
-which stages the cdylib first): `app` (overview, play recovery, station
-cache, whatsnew), `cmd/aria-server` (API dispatch, lifecycle), `audio`
-(ALSA backend, eq), `auth`, `imgproxy`, `librespot` loaders, `localorigin`,
-`radio`, `settings`, `store`, `updater` (asset pick, minisign verify),
-`webapi` (errors, paging), `whatsnew`, `wshub`. The Electron shell's pure
-modules have `node --test` suites (`cd electron && npm test`). `cmd/*-smoke`
-and `cmd/*-probe` are manual diagnostics. The frontend has lint
-(`task frontend:lint`) but no automated test suite.
+Go tests live beside their packages; `go test ./...` at the root runs them
+all (`task test` stages the cdylib first). `cmd/aria.fm` carries the bulk:
+layout tests that draw real frames through a test harness
+(`harness_test.go`; set `ARIA_SHOTS=<dir>` to write PNGs of what they draw),
+end-to-end tests against a fake backend, and parity tests against the old
+TSX behavior. They take about 2.5 minutes, and on Linux they need Pango and
+fontconfig for real text layout (CI installs `libpangocairo-1.0-0`,
+`libpangoft2-1.0-0` and `fonts-dejavu-core`). The `cmd/*-smoke` and
+`cmd/*-probe` programs are manual diagnostics. CI also runs the behavior
+gates listed in `AGENTS.md` and cross-compiles darwin amd64/arm64 and windows
+amd64.
 
 ## Build & packaging
 
-`Taskfile.yml` orchestrates: `frontend:build` (Bun) → `librespot:stage`
-(fetch the pinned cdylib into `internal/librespot/embedded/`) → `go build
--tags production`. `scripts/package-electron.sh` wraps that plus
-electron-builder (AppImage + tarball on linux for x86_64 and aarch64, NSIS
-on windows, dmg universal + arm64 on mac) and `scripts/check-asar.sh`. CI is
-GitLab (`.gitlab-ci.yml`: check → build → release; `build:windows` on
-`electronuserland/builder:wine`, `build:mac` on a tag-only macOS runner, and
-a `trigger:site` for aria.fm). Distribution: AUR `aria-fm-bin`, COPR
-`cmdly/aria-fm`, a Flatpak manifest, and the release assets, all repacking
-the same tarball — see `packaging/README.md`. Releases are signed with
+`task dev` stages the cdylib, builds `build/bin/aria.fm` from `./cmd/aria.fm`
+and runs it (`task dev VERSION=v0.7.4` links a version in). Releases are
+built by `scripts/package-native.sh [VERSION] [linux|mac|win]`, which stamps
+the version into `mygo.json` (name `aria.fm`, slug `aria-fm`, identifier
+`fm.aria.desktop`, out `dist/native`), links `aria.fm/app.version`, runs
+`mygo build`, and renames the outputs to the release asset names:
+
+- **linux**: `aria-fm-<tag>-linux-<x86_64|aarch64>.tar.gz`,
+  `aria.fm-<ver>[-arm64].AppImage` (appimagetool and the static type2
+  runtime, both sha256-pinned; no libfuse2 needed), and
+  `aria-fm_<ver>_<amd64|arm64>.deb` (installs `/opt/aria-fm`,
+  `/usr/bin/aria-fm`). `TARGET_ARCH=aarch64` cross-builds.
+- **win**: `aria-fm-setup-<tag>.exe`, MyGo's NSIS installer (needs
+  `makensis`), a per-user install under `%LOCALAPPDATA%\Programs\aria.fm`,
+  with `librespot_ffi.dll` beside `aria.fm.exe`. Unsigned.
+- **mac** (on a Mac only): `dist/mac/aria-fm-<tag>-mac-{arm64,universal}.{dmg,zip}`,
+  signed with the Developer ID, notarized and stapled by
+  `scripts/mac-notarize.sh`, then checked by `scripts/verify-mac-signature.sh`.
+  The universal app embeds a lipo'd dylib.
+
+A release-tag build refuses to run from a commit other than the one the
+remote tag points at. CI is GitLab (`.gitlab-ci.yml`: check → build →
+release; `build`, `build:linux-arm64` and `build:windows` run on
+`golang:1.27-trixie` plus nsis, each uploading to the generic package
+registry). There is no mac CI job: the dmgs are cut on a Mac and uploaded by
+hand. Distribution: AUR `aria-fm-bin`, COPR `cmdly/aria-fm`, apt, a Flatpak
+manifest on `org.gnome.Platform`, a Homebrew cask, and the release assets;
+see `packaging/README.md` and `docs/RELEASING.md`. Releases are signed with
 minisign (`aria-fm-release.pub`); the updater verifies before applying.
