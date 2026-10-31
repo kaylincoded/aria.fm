@@ -209,3 +209,63 @@ func TestSeekClickSeeksOnce(t *testing.T) {
 		t.Errorf("one click on the seek line sent %d seeks, want 1", seeks)
 	}
 }
+
+// Space is the transport's after a click anywhere: on the seek line, which
+// must not keep the focus, and on a button, which must not be clicked
+// again by it. Typed into the filter, it is a space.
+func TestSpacePausesWhateverWasClicked(t *testing.T) {
+	expectPause := func(t *testing.T, s *shell, tt *ui.Tester, calls chan string, what string) {
+		t.Helper()
+		tt.Key(0, ui.KeySpace)
+		settle(tt)
+		if s.st.playing {
+			t.Errorf("Space after clicking %s didn't pause", what)
+		}
+		for {
+			select {
+			case c := <-calls:
+				if c != "pause" && c != "seek" {
+					t.Errorf("Space after clicking %s also did %q", what, c)
+				}
+				continue
+			case <-time.After(50 * time.Millisecond):
+			}
+			break
+		}
+	}
+
+	t.Run("seek line", func(t *testing.T) {
+		s, tt, calls := newTestShell(t, 1280, 800, false)
+		r, _ := tt.Find("Seek")
+		tt.ClickAt(r.X+r.W*0.4, r.Y+r.H/2)
+		settle(tt)
+		if tt.Focused("Seek") {
+			t.Error("a click left the seek line holding the focus")
+		}
+		expectPause(t, s, tt, calls, "the seek line")
+	})
+
+	t.Run("a button", func(t *testing.T) {
+		s, tt, calls := newTestShell(t, 1280, 800, false)
+		if err := tt.Click("Shuffle"); err != nil { // the Library's, a plain button
+			t.Fatal(err)
+		}
+		settle(tt)
+		for len(calls) > 0 {
+			<-calls
+		}
+		expectPause(t, s, tt, calls, "Shuffle")
+	})
+
+	t.Run("typing in the filter", func(t *testing.T) {
+		s, tt, _ := newTestShell(t, 1280, 800, false)
+		if err := tt.Click("Filter library"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Type("pale moon")
+		settle(tt)
+		if s.songs.filter != "pale moon" || !s.st.playing {
+			t.Errorf("typing a space in the filter: filter %q, playing %v", s.songs.filter, s.st.playing)
+		}
+	})
+}

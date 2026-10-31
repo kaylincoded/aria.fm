@@ -338,9 +338,14 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 	}
 	// cursor: pointer, as .slider gives it.
 	sl := ui.SliderBase(c.Key("seek"), &s.st.seeking, 0, dur).Step(1000).Cursor(ui.CursorPointer).
-		Absolute().Top(0).Left(0).Right(0).Height(14).Label("Seek").Disabled(idle || parked)
+		Absolute().Top(0).Left(0).Right(0).Height(14).Label("Seek").Disabled(idle || parked).
+		// A click doesn't leave the line holding the focus — commitSeek
+		// blurs it: Space belongs to the transport. Tabbed to, it shows
+		// focus as hover does, the line thickening, never a ring
+		// (.slider-edge:focus-visible).
+		KeepFocus().FocusRing(false)
 	barCell(c, sl, idle, 160*time.Millisecond)
-	hot := sl.Hovered() || sl.Dragging()
+	hot := sl.Hovered() || sl.Dragging() || sl.FocusVisible()
 	// Read out of the frame, so the Draw closes over values and not over
 	// the shell: it runs on frames that build no view.
 	clk, drag, held := s.st.clk, s.st.dragging, s.st.seeking

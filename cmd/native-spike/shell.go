@@ -112,6 +112,11 @@ type shell struct {
 	// pendingClipboard is written to the clipboard at the next frame: menu
 	// actions run without the frame's context.
 	pendingClipboard string
+	// spacePressed is Space this frame, claimed on the root (view).
+	spacePressed bool
+	// focusRing is the theme the ring was last set for, so the theme is
+	// set again only when the ring's token changes.
+	focusRing ui.Color
 }
 
 func (s *shell) queueCount() int   { return s.queued }
@@ -170,7 +175,6 @@ func (s *shell) view(c *ui.Context) {
 	// the player, seeking — is anchored to the same instant the view was
 	// drawn at (aria.fm-epux.9).
 	s.now = c.Now()
-	s.globalShortcuts(c)
 	if s.pendingClipboard != "" {
 		c.WriteClipboard(s.pendingClipboard)
 		s.pendingClipboard = ""
@@ -183,7 +187,19 @@ func (s *shell) view(c *ui.Context) {
 	if s.st.clk.running && !s.st.dragging {
 		c.After(s.st.clk.untilTick(c.Now(), float64(s.st.durationMs())))
 	}
-	ui.Column(c).Fill().Background(k.background).TextColor(k.foreground).Font(fontSans).Children(func() {
+	root := ui.Column(c).Fill().Background(k.background).TextColor(k.foreground).Font(fontSans)
+	// Space is the transport's wherever the focus is, as the web's window
+	// keydown handler takes it before any button: claimed on the root, an
+	// element around every focus, it reaches no focused button or slider
+	// (a focused one would take it before the window's shortcuts, and the
+	// last thing clicked would be clicked again). A text input still types
+	// it. An element's shortcut answers only with the focus inside it, so
+	// with nothing focused — the app just opened, or after a click that
+	// keeps no focus, as the seek line's — the window takes it.
+	s.spacePressed = root.Shortcut(0, ui.KeySpace) || c.Shortcut(0, ui.KeySpace)
+	s.globalShortcuts(c)
+	s.focusTheme(c)
+	root.Children(func() {
 		// Signed out, or with no credential for the service, the stage
 		// takes the whole window with no chrome (stages.go). Toasts live
 		// above App, so they survive.
@@ -363,4 +379,19 @@ func (s *shell) navRadio(seed string)  { s.navigate(route{kind: "station", id: s
 func (s *shell) navigate(r route) {
 	s.lyricsOpen = false
 	s.nav.navigate(r)
+}
+
+// focusTheme rings keyboard focus as globals.css does: in --color-ring at
+// 60%, not MyGo's blue. MyGo already rings only focus that came from the
+// keyboard and drops it on a click, which is main.tsx's data-keyboard-nav
+// gate.
+func (s *shell) focusTheme(c *ui.Context) {
+	ring := withAlpha(s.k.ring, 0.6)
+	if ring == s.focusRing {
+		return
+	}
+	t := *c.Theme()
+	t.Focus = ring
+	c.SetTheme(&t)
+	s.focusRing = ring
 }
