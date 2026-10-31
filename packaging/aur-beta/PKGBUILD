@@ -1,0 +1,68 @@
+# Maintainer: Kaylin Aurora <kaylin@cmdly.dev>
+pkgname=aria-fm-beta-bin
+# The release candidate this packages, as tagged; pkgver is the same
+# version as pacman spells it (no hyphen: 0.9.0rc1, which vercmp sorts
+# below 0.9.0, so the final release is an upgrade). Both are written by
+# scripts/bump-aur.sh from the tag.
+_tag=v0.9.0-rc1
+pkgver=0.9.0rc1
+pkgrel=1
+pkgdesc="Beta builds of aria.fm, the native Spotify desktop client — Go, a native UI, and librespot over FFI"
+arch=('x86_64' 'aarch64')
+url="https://gitlab.com/cmdly/aria.fm"
+license=('MIT')
+# The app is one cgo-free Go executable with the librespot cdylib embedded.
+# Everything native it uses it dlopens through purego, so none of it shows in
+# its NEEDED list: GTK 3 for windows, menus and input (its libepoxy is the
+# OpenGL the UI draws with), and alsa-lib for audio output. PipeWire and
+# PulseAudio users still need alsa-lib — their ALSA plugins live behind the
+# same libasound.
+#
+# openssl is NOT a dependency: librespot-ffi uses rustls, so the cdylib links
+# no libssl/libcrypto. Trust roots are read from the system store, which is
+# ca-certificates on Arch — already pulled in by the base system.
+depends=('gtk3' 'alsa-lib' 'hicolor-icon-theme')
+# The beta and stable packages stand in for each other and never coexist,
+# so "yay -S aria-fm-bin" from here, or "yay -S aria-fm-beta-bin" from the
+# stable package, is the whole switch: the helper offers to remove the
+# other (aria.fm-pekr.9). Preferences shows that command.
+provides=('aria.fm' 'aria-fm-bin')
+conflicts=('aria.fm' 'aria-fm-bin')
+# The executable is prebuilt and already stripped.
+options=('!strip')
+# Per-arch prebuilt tarballs. Arch's $CARCH spellings (x86_64/aarch64) are
+# exactly the ones the release assets use, so the arch appears in the URL and
+# in the extracted directory name with no mapping table.
+#
+# The download is renamed per arch: both tarballs would otherwise land in
+# makepkg's shared SRCDEST under one name, and a cached x86_64 tarball would be
+# reused for an aarch64 build (and vice versa) — a wrong-arch package that only
+# fails when the user runs it.
+source_x86_64=("aria-fm-${pkgver}-x86_64.tar.gz::https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/${_tag}/aria-fm-${_tag}-linux-x86_64.tar.gz")
+source_aarch64=("aria-fm-${pkgver}-aarch64.tar.gz::https://gitlab.com/api/v4/projects/cmdly%2Faria.fm/packages/generic/aria-fm/${_tag}/aria-fm-${_tag}-linux-aarch64.tar.gz")
+# No release candidate is published yet: bump-aur.sh writes real hashes
+# from the first one. Until then this package does not build, by design.
+sha256sums_x86_64=('0000000000000000000000000000000000000000000000000000000000000000')
+# Both sums are written by scripts/bump-aur.sh from the PUBLISHED tarballs, not
+# from a local build — the bytes users fetch are the bytes that must be pinned.
+# Never 'SKIP' here: that disables verification entirely, so a truncated or
+# wrong-arch download would build silently. A stale hash fails loudly instead.
+sha256sums_aarch64=('0000000000000000000000000000000000000000000000000000000000000000')
+
+package() {
+  cd "${srcdir}/aria-fm-${_tag}-linux-${CARCH}"
+
+  install -Dm755 aria-fm "${pkgdir}/usr/bin/aria-fm"
+  # The command the Electron packages installed, kept so muscle memory and
+  # scripts that ran `aria` still work.
+  ln -s aria-fm "${pkgdir}/usr/bin/aria"
+  install -Dm644 aria-fm.desktop "${pkgdir}/usr/share/applications/aria-fm.desktop"
+  # Icon under the name the desktop file references (Icon=aria-fm).
+  install -Dm644 aria-fm.png "${pkgdir}/usr/share/icons/hicolor/512x512/apps/aria-fm.png"
+  install -Dm644 fm.aria.Client.metainfo.xml "${pkgdir}/usr/share/metainfo/fm.aria.Client.metainfo.xml"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  # Who installed this copy (aria.fm-pekr.8): Preferences reads it to show
+  # the command that moves the install to the beta package and back.
+  install -d "${pkgdir}/usr/share/aria-fm"
+  echo "aur ${pkgname}" > "${pkgdir}/usr/share/aria-fm/install-source"
+}
