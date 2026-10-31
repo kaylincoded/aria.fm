@@ -330,3 +330,22 @@ func TestPauseHoldsAgainstStalePolls(t *testing.T) {
 		t.Error("past the window, a poll should stand")
 	}
 }
+
+// A track's artists read "Ninth Key, Ekoh, Lø Spirit": a comma and a space
+// between names. A text element's trailing space takes no width, which ran
+// them together as "Ninth Key'Ekoh".
+func TestArtistNamesAreSpaced(t *testing.T) {
+	s, tt, _ := newTestShell(t, 900, 300, true)
+	tr := fixtureSongs[0]
+	tr.Name = "DARK TIME SUNSHINE"
+	tr.Artists = []types.Artist{{ID: "a1", Name: "Ninth Key"}, {ID: "a2", Name: "Ekoh"}, {ID: "a3", Name: "Lø Spirit"}}
+	s.songs.tracks = []types.Track{tr}
+	settle(tt)
+	shot(t, tt, "artists-comma")
+	a, _ := tt.Find("Ninth Key")
+	b, _ := tt.Find("Ekoh")
+	// A comma and a space at 12px are some 6 DIPs; a comma alone, 3.
+	if gap := b.X - (a.X + a.W); gap < 5 {
+		t.Errorf("%.1f DIPs between two artists: the comma's space is missing", gap)
+	}
+}

@@ -238,11 +238,18 @@ func (s *shell) eqGlyph(c *ui.Context, playing bool) {
 // artist; a right-click opens menu's items for the artist.
 func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui.Color, highlight string, menu func(*types.Artist) []menuItem) {
 	k := &s.k
-	ui.Row(c).Key(key).MinWidth(0).Clip().Children(func() {
+	// One line of text in the TSX — names and ", " inline. Here each name
+	// is its own button, so the row lines them up on their baselines (a
+	// centered comma rode up into an apostrophe), and the space after the
+	// comma is a margin of a space's width: a text element's trailing
+	// space, plain or non-breaking, takes no width, which ran the names
+	// together ("Ninth Key'Ekoh").
+	space := spaceWidth(c, textXS)
+	ui.Row(c).Key(key).MinWidth(0).Clip().AlignItems(ui.Baseline).Children(func() {
 		for i := range as {
 			a := &as[i]
 			if i > 0 {
-				ui.Text(c, ", ").FontSize(textXS).TextColor(ink).Shrink(0)
+				ui.Text(c, ",").FontSize(textXS).TextColor(ink).Shrink(0).Margin(0, space, 0, 0)
 			}
 			b := ui.ButtonBase(c.Key(i)).MinWidth(0).Label(a.Name)
 			if b.Clicked() {
