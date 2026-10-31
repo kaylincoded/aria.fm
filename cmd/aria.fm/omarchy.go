@@ -158,7 +158,7 @@ func omarchyThemeColorAll(path string) map[string]string {
 }
 
 // omarchyPoll is how often the follower looks for a swap. A poll rather
-// than an inotify watch on the parent directory: the spike adds no
+// than an inotify watch on the parent directory: the app adds no
 // dependency for it, and the cost of a stat a second is nothing beside a
 // frame.
 const omarchyPoll = time.Second

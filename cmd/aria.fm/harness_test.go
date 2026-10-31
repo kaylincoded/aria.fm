@@ -15,7 +15,7 @@ import (
 //	s, tt, calls := newTestShell(t, 1280, 800, false)
 //	s.navigate(route{kind: "album", id: "al-1"})
 //	settle(tt)                      // let loads land and the frame redraw
-//	shot(t, tt, "album-1280")       // writes $SPIKE_SHOTS/album-1280.png
+//	shot(t, tt, "album-1280")       // writes $ARIA_SHOTS/album-1280.png
 //
 // The fixture (fixture.go) answers the backend; add the methods a new page
 // calls there.
@@ -92,11 +92,11 @@ func next(t *testing.T, calls chan string) string {
 	}
 }
 
-// shot writes the last frame to $SPIKE_SHOTS/<name>.png, when that is set,
+// shot writes the last frame to $ARIA_SHOTS/<name>.png, when that is set,
 // for looking at.
 func shot(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
-	dir := os.Getenv("SPIKE_SHOTS")
+	dir := os.Getenv("ARIA_SHOTS")
 	if dir == "" {
 		return
 	}

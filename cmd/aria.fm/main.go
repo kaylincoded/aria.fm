@@ -1,11 +1,10 @@
-// Native-spike is aria.fm's shell — Sidebar, BackBar, the Library's Songs
-// tab and NowPlayingBar — drawn with MyGo's native UI
-// (github.com/egoist/mygo/ui): no Electron, no webview, the player in the
-// same process (aria.fm-bw5s). A throwaway: it answers whether the native
-// path holds up, and is not part of any build.
+// aria.fm is the desktop app: the whole UI drawn with MyGo's native UI
+// (github.com/egoist/mygo/ui), the player in the same process — no
+// Electron, no webview. It began as the spike aria.fm-bw5s and replaced the
+// Electron shell and its TypeScript frontend (aria.fm-i24e).
 //
-//	go run .            # the real player; quit aria.fm first, they share the device
-//	go run . -fixture   # a canned track, no account or network
+//	go run ./cmd/aria.fm            # the real player; quit any other aria.fm first, they share the device
+//	go run ./cmd/aria.fm -fixture   # canned data, no account or network
 package main
 
 import (
@@ -50,7 +49,7 @@ func main() {
 			var err error
 			var images *imgproxy.Service
 			if a, images, err = openApp(); err != nil {
-				log.Fatalf("native-spike: %v", err)
+				log.Fatalf("aria.fm: %v", err)
 			}
 			s = newShell(a, update)
 			s.art.images = images

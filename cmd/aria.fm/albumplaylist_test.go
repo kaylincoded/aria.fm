@@ -286,7 +286,7 @@ func TestNewPlaylistFromTrackMenu(t *testing.T) {
 }
 
 // TestDetailScreenshots writes the two pages at the widths the layout
-// changes at into $SPIKE_SHOTS, for looking at.
+// changes at into $ARIA_SHOTS, for looking at.
 func TestDetailScreenshots(t *testing.T) {
 	for _, sz := range []struct{ w, h int }{{1600, 900}, {1100, 760}, {800, 700}, {622, 685}, {420, 760}} {
 		for _, p := range []route{{kind: "album", id: "al-1"}, {kind: "playlist", id: "pl-1"}} {

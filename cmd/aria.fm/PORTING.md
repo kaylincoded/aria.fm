@@ -1,6 +1,6 @@
 # Porting frontend/src to MyGo native UI
 
-Epic aria.fm-epux. This module (`cmd/native-spike`, its own `go.mod`, Go
+Epic aria.fm-epux. This package (`cmd/aria.fm`, in the root module, Go
 1.27) draws aria.fm's whole UI with MyGo's native `ui` package
 (github.com/egoist/mygo/ui): no Electron, no webview, `app.App` in-process.
 
@@ -79,7 +79,7 @@ Every page gets a `<track>_test.go`:
 s, tt, calls := newTestShell(t, 1280, 800, false) // fixture, signed in, playing
 s.navigate(route{kind: "album", id: "al-1"})
 settle(tt)                                         // loads land, frames redraw
-shot(t, tt, "album-1280")                          // $SPIKE_SHOTS/album-1280.png
+shot(t, tt, "album-1280")                          // $ARIA_SHOTS/album-1280.png
 ```
 
 Assert texts (`tt.HasText`), clicks (`tt.Click(label)`, `tt.RightClick`),
@@ -87,7 +87,7 @@ backend calls (`next(t, calls)`), and look at screenshots at 1600, 1100,
 800, 622 and 420 wide next to the real component. Run:
 
 ```sh
-SPIKE_SHOTS=/tmp/shots go test -count=1 ./...
+ARIA_SHOTS=/tmp/shots go test -count=1 ./...
 ```
 
 `go vet ./...` and `gofmt -l .` must be clean.

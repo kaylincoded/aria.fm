@@ -33,7 +33,7 @@ const linkedSigner = "sha256:477280596d2ec0723fe539f395ada2831bfcf9920d09a014750
 // straight to the view, in-process.
 func openApp() (*app.App, *imgproxy.Service, error) {
 	// Before the cdylib starts threads of its own (aria.fm-0in3). Unix only;
-	// the spike is a Linux and macOS build.
+	// the app is a Linux and macOS build.
 	signal.Ignore(syscall.SIGPIPE)
 
 	official := map[string]string{spotify.ID: linkedSigner}

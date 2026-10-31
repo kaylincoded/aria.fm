@@ -14,7 +14,7 @@
 #   - a Linux runner is available to the project;
 #   - the public project's generic package registry is downloadable
 #     without auth (the self-updater fetches the asset unauthenticated);
-#   - the golang:1.26 image tag exists (pin a digest if it drifts).
+#   - the golang:1.27 image tag exists (pin a digest if it drifts).
 
 stages:
   - check
@@ -24,7 +24,7 @@ stages:
 # Bun (frontend) layered on the Go image. Needs:
 #   - ALSA headers for the oto audio build (libasound2-dev)
 .linux-toolchain: &linux-toolchain
-  image: golang:1.26-trixie
+  image: golang:1.27-trixie
   before_script:
     - apt-get update
     # No Rust toolchain: the librespot-ffi cdylib is fetched prebuilt (see
@@ -511,7 +511,7 @@ build:windows:
   retry: 2
   before_script:
     # The wine image ships node + electron-builder + Wine, but not Go or Bun.
-    - curl -fsSL https://go.dev/dl/go1.26.5.linux-amd64.tar.gz | tar -C /usr/local -xz
+    - curl -fsSL https://go.dev/dl/go1.27.3.linux-amd64.tar.gz | tar -C /usr/local -xz
     - curl -fsSL https://bun.sh/install | bash
   script:
     - export PATH="/usr/local/go/bin:$HOME/.bun/bin:$PATH"
