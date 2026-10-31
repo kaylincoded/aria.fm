@@ -53,12 +53,17 @@ func fmtTime(ms int) string {
 }
 
 // plural is lib/plural.ts: the count and the noun agreeing in number,
-// grouped — a four-figure library reads badly without it.
-func plural(n int, noun string) string {
+// grouped — a four-figure library reads badly without it. The plural form
+// is the noun plus "s" unless one is given, for anything irregular.
+func plural(n int, noun string, pluralForm ...string) string {
 	if n == 1 {
 		return "1 " + noun
 	}
-	return comma(n) + " " + noun + "s"
+	word := noun + "s"
+	if len(pluralForm) > 0 {
+		word = pluralForm[0]
+	}
+	return comma(n) + " " + word
 }
 
 // comma groups a count in threes, as JavaScript's toLocaleString does for
@@ -107,14 +112,35 @@ func artistNames(as []types.Artist) string {
 }
 
 // artURL picks an image by size, as lib/entity.ts's artUrl does: "small" is
-// the smallest Spotify lists (it lists them largest first), "large" the
-// largest.
+// the narrowest, "large" the widest, when every image has a width; otherwise
+// the provider's order is taken as largest first.
 func artURL(imgs []types.Image, size string) string {
 	if len(imgs) == 0 {
 		return ""
 	}
-	if size == "large" {
-		return imgs[0].URL
+	sized := true
+	for _, i := range imgs {
+		sized = sized && i.Width > 0
 	}
-	return imgs[len(imgs)-1].URL
+	if !sized {
+		if size == "large" {
+			return imgs[0].URL
+		}
+		return imgs[len(imgs)-1].URL
+	}
+	// A stable sort's ends: the first of the narrowest, the last of the
+	// widest.
+	lo, hi := imgs[0], imgs[0]
+	for _, i := range imgs[1:] {
+		if i.Width < lo.Width {
+			lo = i
+		}
+		if i.Width >= hi.Width {
+			hi = i
+		}
+	}
+	if size == "large" {
+		return hi.URL
+	}
+	return lo.URL
 }

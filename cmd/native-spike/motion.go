@@ -330,6 +330,17 @@ func (k clock) seekTo(positionMs float64, now time.Time, durationMs float64) clo
 	return startClock(min(max(positionMs, 0), max(0, durationMs)), now, k.running)
 }
 
+// seekFrac is how much of the seek line is played, 0 to 1: the one
+// position fillTransform and thumbTransform both slide by, so the dot
+// never separates from the end of the line it sits on (aria.fm-v27k). No
+// track is an empty line, and nothing outside the track is drawn.
+func seekFrac(positionMs, durationMs float64) float64 {
+	if durationMs <= 0 {
+		return 0
+	}
+	return min(max(positionMs/durationMs, 0), 1)
+}
+
 // untilTick is how long until the timestamp beside the bar changes. The
 // frontend renders only when Math.floor(ms / 1000) does, and a
 // reduced-motion bar steps on that same beat and nothing finer.

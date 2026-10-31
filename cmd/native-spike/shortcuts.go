@@ -24,8 +24,9 @@ const (
 	scFilter      shortcutID = "filter"
 )
 
-// chord is one row of SHORTCUTS: mod is Ctrl or ⌘, which ui.Cmd already
-// resolves per platform; cap is the key as a hint shows it.
+// chord is one row of SHORTCUTS: mod is Ctrl or ⌘, either of which fires
+// it, though the caps name only the host's own; cap is the key as a hint
+// shows it.
 type chord struct {
 	mod bool
 	key ui.Key
@@ -48,10 +49,13 @@ type chordSource interface {
 	Shortcut(mods ui.Modifiers, key ui.Key) bool
 }
 
+// pressed answers a mod chord on Ctrl or ⌘ (Super) alike, on every
+// platform, as matchesShortcut does; ui.Cmd alone would take only the
+// host's own.
 func pressed(src chordSource, id shortcutID) bool {
 	s := shortcuts[id]
 	if s.mod {
-		return src.Shortcut(ui.Cmd, s.key)
+		return src.Shortcut(ui.Ctrl, s.key) || src.Shortcut(ui.Super, s.key)
 	}
 	return src.Shortcut(0, s.key)
 }
