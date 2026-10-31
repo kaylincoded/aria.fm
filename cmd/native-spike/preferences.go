@@ -123,7 +123,7 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 			if w < bpSM {
 				stack = ui.Column
 			}
-			stack(c).Key("prefs").Width(min(720, w*0.9)).Height(min(520, h*0.9)).
+			stack(c).Key("prefs").Label("Preferences").Width(min(720, w*0.9)).Height(min(520, h*0.9)).
 				AlignItems(ui.Stretch).Radius(rounded).Background(k.card).
 				BorderWidth(1).BorderColor(k.border).
 				Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Clip().Children(func() {
