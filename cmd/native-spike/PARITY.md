@@ -25,7 +25,7 @@ then needs a row.
 | # | Source | What's missing |
 |---|---|---|
 | 1 | `lib/playToggle.ts` | **fixed** (aria.fm-cb0f.12, `playtoggle.go`). Was: the in-flight guard (aria.fm-e5ok): one Resume/Pause call at a time, and clicks made while it's in flight collapse to the latest intent. `togglePlay` in `bar.go` sends one call per click, so rapid clicks race again. |
-| 2 | `lib/imageCache.ts` | **partial.** Covers go through `internal/imgproxy` in the TS, which has an on-disk cache. `art.go` downloads the raw URL every launch with no disk cache. The frost rendition is ported (`frost.go`). `warmImage` / `prefetchAlbumCovers` / `prefetchArtistImages` aren't ported; `album.go` warms the artist page's data, not its images. |
+| 2 | `lib/imageCache.ts` | **disk cache fixed** (aria.fm-cb0f.16): `art.go` and `frost.go` go through `imgproxy.Service.Image` / `FrostImage` (same cache directory, allowlist, sweeper; an unproxied URL loads directly, as the 302). **Still open:** hover warming and cover prefetch, aria.fm-cb0f.17. |
 | 3 | `lib/inView.ts` | **gap, verify.** TrackRow warms track detail only for rows near the viewport. Find out whether the native `trackRow` fetches detail at all, and how many rows trigger it. |
 | 4 | `electron/main.js` single-instance lock | **fixed** (aria.fm-cb0f.13, MyGo's `RequestSingleInstanceLock` in `main.go`; the fixture skips it). Was: Two native instances both start librespot and the backend. The TS shell refuses the second launch and focuses the first. |
 | 5 | `electron/sidecar-log.js` | **fixed** (aria.fm-cb0f.14, `applog.go`: `aria.log` in MyGo's logs directory, rotated at open, fds 1/2 redirected without a terminal, `debug.SetCrashOutput` always). Was: Started from a desktop entry, stdout/stderr go to /dev/null, so a native panic leaves no trace. The TS shell tees the sidecar's output to a log file (aria.fm-zj0k). The native app needs a log file of its own. |
@@ -95,7 +95,7 @@ then needs a row.
 | `format.ts` | `format.go` | ported |
 | `hintPrefs.ts` | `shortcuts.go`, `preferences.go` | ported |
 | `hints.ts` | `shortcuts.go` | ported |
-| `imageCache.ts` | `art.go`, `frost.go` | partial (gap 2) |
+| `imageCache.ts` | `art.go`, `frost.go`, `imgproxy/direct.go` | partial: cache ported; prefetch is aria.fm-cb0f.17 |
 | `inView.ts` | none | gap (gap 3) |
 | `legacy.ts` | `format.go`, `searchresults.go` | ported where used; re-check once aria.fm-lf48.3.5 deletes it on the TS side |
 | `libraryFilter.tsx` | `library.go`, `librarytabs.go` | ported |

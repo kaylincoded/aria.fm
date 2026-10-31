@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"io"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -94,6 +96,21 @@ func (a *artwork) frost(url string) *ui.Bitmap {
 }
 
 func (a *artwork) fetchFrost(url string) *ui.Bitmap {
+	if a.images != nil {
+		// The proxy's ?frost=1, cached beside the cover. An unproxied URL
+		// has no rendition, as the web's 404: the panel goes without.
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		frosted, err := a.images.FrostImage(ctx, url)
+		if err != nil {
+			return nil
+		}
+		bmp, err := ui.DecodeBitmap(frosted)
+		if err != nil {
+			return nil
+		}
+		return bmp
+	}
 	resp, err := a.client.Get(url)
 	if err != nil {
 		return nil

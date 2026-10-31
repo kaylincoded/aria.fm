@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
+	"aria.fm/internal/imgproxy"
 )
 
 func main() {
@@ -46,10 +47,12 @@ func main() {
 			loadFixture(s, time.Now(), false)
 		} else {
 			var err error
-			if a, err = openApp(); err != nil {
+			var images *imgproxy.Service
+			if a, images, err = openApp(); err != nil {
 				log.Fatalf("native-spike: %v", err)
 			}
 			s = newShell(a, update)
+			s.art.images = images
 			s.st.volume = float64(a.GetLocalVolume())
 		}
 		win = mygo.NewWindow(mygo.WindowOptions{

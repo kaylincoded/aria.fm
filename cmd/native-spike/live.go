@@ -5,12 +5,14 @@ import (
 	"log"
 	"log/slog"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
 	"aria.fm/app"
 	"aria.fm/internal/audio"
 	"aria.fm/internal/cache"
+	"aria.fm/internal/imgproxy"
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/secretstore"
 	"aria.fm/internal/settings"
@@ -29,7 +31,7 @@ const linkedSigner = "sha256:477280596d2ec0723fe539f395ada2831bfcf9920d09a014750
 // openApp builds app.App as cmd/aria-server does, minus the HTTP server, the
 // WebSocket hub and the shell watchdog: in a native window App's events go
 // straight to the view, in-process.
-func openApp() (*app.App, error) {
+func openApp() (*app.App, *imgproxy.Service, error) {
 	// Before the cdylib starts threads of its own (aria.fm-0in3). Unix only;
 	// the spike is a Linux and macOS build.
 	signal.Ignore(syscall.SIGPIPE)
@@ -37,11 +39,11 @@ func openApp() (*app.App, error) {
 	official := map[string]string{spotify.ID: linkedSigner}
 	bindings, _, err := manifest.NewBindings(official, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	registry, err := host.NewRegistry(host.Config{Bindings: bindings, Secrets: secretstore.Keyring{}, Log: slog.Default()})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var sp *spotify.Provider
 	reg := spotify.Registration(linkedSigner)
@@ -53,7 +55,7 @@ func openApp() (*app.App, error) {
 	}
 	spH, err := registry.Register(reg)
 	if err != nil {
-		return nil, fmt.Errorf("register %s: %w", spotify.ID, err)
+		return nil, nil, fmt.Errorf("register %s: %w", spotify.ID, err)
 	}
 
 	authMgr, sessionAuthMgr := sp.WebAPI, sp.Session
@@ -81,7 +83,20 @@ func openApp() (*app.App, error) {
 	if signIn, ok := spH.Auth(); ok {
 		app.ConnectSignIn(a, signIn, sp.Credentials)
 	}
-	return a, nil
+	// Cover art comes through imgproxy's disk cache, fetching only from the
+	// hosts the providers declare (aria.fm-9mnj); the sweeper caps it, at
+	// startup and every few hours (aria.fm-92k).
+	var domains []string
+	for _, prov := range registry.All() {
+		for _, d := range prov.Manifest.GetNetworkDomains() {
+			if !slices.Contains(domains, d) {
+				domains = append(domains, d)
+			}
+		}
+	}
+	images := imgproxy.New(cacheRoot, domains)
+	images.StartSweeper(make(chan struct{}), imgproxy.DefaultMaxBytes)
+	return a, images, nil
 }
 
 // loadLive fills the sidebar's diagnostics and the Library's first page,
