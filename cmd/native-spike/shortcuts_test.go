@@ -37,17 +37,18 @@ func TestTransportKeys(t *testing.T) {
 	if got := next(t, calls); got != "previous" {
 		t.Errorf("p called %q", got)
 	}
-	// The arrows seek five seconds either way, from where the clock is.
+	// The arrows seek five seconds either way, from where the clock is,
+	// and the bar's own clock lands there at once.
 	at := s.st.positionMs(tt.Now())
 	tt.Key(0, ui.KeyLeft)
 	settle(tt)
-	if got := next(t, calls); got != "seek" || s.st.progress != at-5000 {
-		t.Errorf("Left: call %q, progress %d, want %d", got, s.st.progress, at-5000)
+	if got, pos := next(t, calls), s.st.positionMs(tt.Now()); got != "seek" || pos != at-5000 {
+		t.Errorf("Left: call %q, position %d, want %d", got, pos, at-5000)
 	}
 	tt.Key(0, ui.KeyRight)
 	settle(tt)
-	if got := next(t, calls); got != "seek" || s.st.progress != at {
-		t.Errorf("Right: call %q, progress %d, want %d", got, s.st.progress, at)
+	if got, pos := next(t, calls), s.st.positionMs(tt.Now()); got != "seek" || pos != at {
+		t.Errorf("Right: call %q, position %d, want %d", got, pos, at)
 	}
 }
 
@@ -197,7 +198,7 @@ func TestParkedTransportKeysStandDown(t *testing.T) {
 	if !s.parked() {
 		t.Fatal("the transport isn't parked")
 	}
-	at := s.st.progress
+	at := s.st.positionMs(tt.Now())
 	for _, k := range []ui.Key{ui.KeyN, ui.KeyP, ui.KeyLeft, ui.KeyRight} {
 		tt.Key(0, k)
 	}
@@ -207,8 +208,8 @@ func TestParkedTransportKeysStandDown(t *testing.T) {
 		t.Errorf("a parked transport key called %q", got)
 	default:
 	}
-	if s.st.progress != at {
-		t.Errorf("the position moved to %d from %d", s.st.progress, at)
+	if pos := s.st.positionMs(tt.Now()); pos != at {
+		t.Errorf("the position moved to %d from %d", pos, at)
 	}
 	tt.Key(0, ui.KeySpace)
 	settle(tt)
