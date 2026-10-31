@@ -49,7 +49,7 @@ type Backend interface {
 	GetLocalVolume() int
 	GetLyrics(trackURI string) (*types.Lyrics, error)
 	GetMyPlaylistsAll() ([]types.Playlist, error)
-	GetPlaybackState() (*types.PlaybackState, error)
+	CurrentPlaybackSnapshot() (*types.PlaybackState, error)
 	GetPlaylist(id string) (*types.Playlist, error)
 	GetPlaylistTracksAll(id string, offset, total int) ([]types.PlaylistTrack, error)
 	GetQueue() (*types.Queue, error)
