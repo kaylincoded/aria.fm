@@ -33,6 +33,7 @@ GetCurrentUserID
 GetEQBands
 GetEQPresets
 GetFollowedArtistsAll
+GetInstallSource
 GetLocalVolume
 GetLyrics
 GetMyPlaylistsAll
