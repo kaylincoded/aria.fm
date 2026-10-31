@@ -62,7 +62,7 @@ func (s *shell) queuePanel(c *ui.Context, w float32) {
 				ui.Icon(c, icon("list-music")).FontSize(14).TextColor(withAlpha(k.foreground, 0.9))
 				ui.Text(c, "Queue").FontSize(textSM).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
 			})
-			b := ui.ButtonBase(c.Key("close-queue")).Padding(4).Radius(rounded).Label("Close queue").Cursor(ui.CursorPointer)
+			b := ui.ButtonBase(c.Key("close-queue")).Padding(4).Radius(rounded).Label("Close queue")
 			ink := withAlpha(k.mutedForeground, 0.8)
 			if b.Hovered() {
 				ink = k.foreground

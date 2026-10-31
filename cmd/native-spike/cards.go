@@ -142,7 +142,7 @@ func releaseYearOf(d string) string {
 // photo shows the empty circle.
 func (s *shell) artistCard(c *ui.Context, a *types.Artist, q string) {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("artist-" + a.ID)).Justify(ui.Start).Label(a.Name).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key("artist-" + a.ID)).Justify(ui.Start).Label(a.Name)
 	if b.Clicked() {
 		s.hintArtist(a)
 		s.navArtist(a.ID)
@@ -164,7 +164,7 @@ func (s *shell) artistCard(c *ui.Context, a *types.Artist, q string) {
 // playlistCard is PlaylistCard: the cover, the title, and who it is by.
 func (s *shell) playlistCard(c *ui.Context, p *types.Playlist, q string) {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("playlist-" + p.ID)).Justify(ui.Start).Label(p.Name).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key("playlist-" + p.ID)).Justify(ui.Start).Label(p.Name)
 	if b.Clicked() {
 		s.hintPlaylist(p)
 		s.navPlaylist(p.ID)

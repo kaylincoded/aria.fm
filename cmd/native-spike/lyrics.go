@@ -78,7 +78,7 @@ func (s *shell) lyricsPage(c *ui.Context, _ route, w float32) {
 		// put as the lyrics follow the track, and right-4 clears the
 		// scrollbar rather than sitting under it.
 		b := ui.ButtonBase(c.Key("close-lyrics")).Absolute().Right(16).Top(12).Padding(6).Radius(roundMD).
-			Label("Close lyrics").Tooltip("Close lyrics").Cursor(ui.CursorPointer)
+			Label("Close lyrics").Tooltip("Close lyrics")
 		ink := withAlpha(k.mutedForeground, 0.7)
 		if b.Hovered() {
 			ink = k.foreground
@@ -115,7 +115,7 @@ func (s *shell) lyricsBody(c *ui.Context, w float32) {
 	case err != nil:
 		s.lyricsShell(c, "error", func() {
 			s.emptyState(c, "empty", thinIcon("music-2", 1.25), 40, "Lyrics failed to load", err.Error(), func() {
-				b := ui.ButtonBase(c.Key("retry")).PaddingX(12).PaddingY(6).Radius(rounded).Label("Retry").Cursor(ui.CursorPointer)
+				b := ui.ButtonBase(c.Key("retry")).PaddingX(12).PaddingY(6).Radius(rounded).Label("Retry")
 				bg := k.secondary
 				if b.Hovered() {
 					bg = withAlpha(k.secondary, 0.8)

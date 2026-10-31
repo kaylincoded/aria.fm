@@ -85,7 +85,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 				}
 				linked := !o.dense && !o.hideAlbum && t.Album.ID != ""
 				if linked {
-					b := ui.ButtonBase(c.Key("title")).Justify(ui.Start).MinWidth(0).Label(t.Name).Tooltip(t.Name).Cursor(ui.CursorPointer)
+					b := ui.ButtonBase(c.Key("title")).Justify(ui.Start).MinWidth(0).Label(t.Name).Tooltip(t.Name)
 					if b.Clicked() {
 						s.navAlbum(t.Album.ID)
 					}
@@ -104,7 +104,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 			})
 			if !o.dense && !o.hideAlbum && md {
 				ui.Row(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					b := ui.ButtonBase(c.Key("album")).Justify(ui.Start).MinWidth(0).Label(t.Album.Name).Cursor(ui.CursorPointer)
+					b := ui.ButtonBase(c.Key("album")).Justify(ui.Start).MinWidth(0).Label(t.Album.Name)
 					if b.Clicked() {
 						s.navAlbum(t.Album.ID)
 					}
@@ -244,7 +244,7 @@ func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui
 			if i > 0 {
 				ui.Text(c, ", ").FontSize(textXS).TextColor(ink).Shrink(0)
 			}
-			b := ui.ButtonBase(c.Key(i)).MinWidth(0).Label(a.Name).Cursor(ui.CursorPointer)
+			b := ui.ButtonBase(c.Key(i)).MinWidth(0).Label(a.Name)
 			if b.Clicked() {
 				s.navArtist(a.ID)
 			}
@@ -275,7 +275,7 @@ func (s *shell) likeButton(c *ui.Context, key, trackID string, size, pad float32
 	if saved {
 		label = "Remove from Liked Songs"
 	}
-	b := ui.ButtonBase(c.Key(key)).Padding(pad).Shrink(0).Label(label).Tooltip(label).KeepFocus().Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key(key)).Padding(pad).Shrink(0).Label(label).Tooltip(label).KeepFocus()
 	ink, glyph := withAlpha(k.mutedForeground, 0.8), icon("heart")
 	switch {
 	case saved && b.Hovered():
@@ -305,7 +305,7 @@ func (s *shell) glyphPad(c *ui.Context, key, name, label string, size, pad float
 
 func (s *shell) glyphButton(c *ui.Context, key, name, label string, size, pad float32, ink ui.Color, filled bool) ui.Element {
 	k := &s.k
-	b := ui.ButtonBase(c.Key(key)).Padding(pad).Radius(rounded).Label(label).Tooltip(label).KeepFocus().Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key(key)).Padding(pad).Radius(rounded).Label(label).Tooltip(label).KeepFocus()
 	if b.Hovered() {
 		ink = k.foreground
 	}
@@ -323,7 +323,7 @@ func (s *shell) glyphButton(c *ui.Context, key, name, label string, size, pad fl
 // do not (aria.fm-epux.9).
 func (s *shell) toggle(c *ui.Context, key, glyph, label string, on bool, size float32, disabled bool) ui.Element {
 	k := &s.k
-	b := ui.ButtonBase(c.Key(key)).Padding(4).Label(label).Tooltip(label).Disabled(disabled).KeepFocus().Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key(key)).Padding(4).Label(label).Tooltip(label).Disabled(disabled).KeepFocus()
 	ink := k.mutedForeground
 	switch {
 	case on && b.Hovered():

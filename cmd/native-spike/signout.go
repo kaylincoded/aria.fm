@@ -27,7 +27,7 @@ func (s *shell) signOutConfirm(c *ui.Context, w float32) {
 			FontSize(textSM).TextColor(withAlpha(k.mutedForeground, 0.9))
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 			cancel := ui.ButtonBase(c.Key("cancel")).PaddingX(12).PaddingY(6).Radius(rounded).
-				Label("Cancel").AutoFocus().Cursor(ui.CursorPointer)
+				Label("Cancel").AutoFocus()
 			ink := withAlpha(k.mutedForeground, 0.8)
 			if cancel.Hovered() {
 				ink = k.foreground
@@ -42,7 +42,7 @@ func (s *shell) signOutConfirm(c *ui.Context, w float32) {
 				label = "Signing out…"
 			}
 			out := ui.ButtonBase(c.Key("confirm")).PaddingX(16).PaddingY(6).Radius(roundFull).
-				Label(label).Disabled(s.conn.busy).Cursor(ui.CursorPointer)
+				Label(label).Disabled(s.conn.busy)
 			bg := k.primary
 			if out.Hovered() {
 				bg = withAlpha(k.primary, 0.9)

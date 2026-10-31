@@ -171,7 +171,7 @@ func (s *shell) searchField(c *ui.Context, p *searchState) {
 
 func (s *shell) searchTabButton(c *ui.Context, p *searchState, id, label string) {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("search-tab-" + id)).PaddingX(12).PaddingY(4).Radius(rounded).Label(label).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key("search-tab-" + id)).PaddingX(12).PaddingY(4).Radius(rounded).Label(label)
 	ink := withAlpha(k.mutedForeground, 0.8)
 	switch {
 	case p.kind == id:

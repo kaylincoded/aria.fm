@@ -78,7 +78,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 				barCell(c, col, idle, 100*time.Millisecond)
 				col.Children(func() {
 					if s.radioActive() {
-						r := ui.ButtonBase(c.Key("bar-radio")).Justify(ui.Start).Label("Go to radio").Tooltip("Go to radio").Cursor(ui.CursorPointer).Margin(0, 0, 2, 0)
+						r := ui.ButtonBase(c.Key("bar-radio")).Justify(ui.Start).Label("Go to radio").Tooltip("Go to radio").Margin(0, 0, 2, 0)
 						if r.Clicked() {
 							s.navRadio(s.radioSeed)
 						}
@@ -90,7 +90,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 						})
 					}
 					title := ui.ButtonBase(c.Key("bar-title")).Justify(ui.Start).MinWidth(0).
-						Label("Go to album " + t.Album.Name).Tooltip("Go to album " + t.Album.Name).Cursor(ui.CursorPointer)
+						Label("Go to album " + t.Album.Name).Tooltip("Go to album " + t.Album.Name)
 					if title.Clicked() {
 						s.navAlbum(t.Album.ID)
 					}
@@ -178,7 +178,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 func (s *shell) barArtwork(c *ui.Context, t *types.Track, idle bool) {
 	k := &s.k
 	art := ui.ButtonBase(c.Key("bar-art")).Size(56, 56).Shrink(0).Radius(roundSM).Clip().
-		Label("Go to album " + t.Album.Name).Tooltip(t.Album.Name).Cursor(ui.CursorPointer)
+		Label("Go to album " + t.Album.Name).Tooltip(t.Album.Name)
 	barArt(c, art, idle)
 	if art.Clicked() {
 		s.navAlbum(t.Album.ID)
@@ -206,7 +206,7 @@ func (s *shell) queueButton(c *ui.Context, key string, size, pad float32) {
 	if n > 0 {
 		label += ", " + itoa(n) + " waiting"
 	}
-	b := ui.ButtonBase(c.Key(key)).Padding(pad).Radius(rounded).Label(label).Tooltip("Queue").Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key(key)).Padding(pad).Radius(rounded).Label(label).Tooltip("Queue")
 	ink := k.mutedForeground
 	if b.Hovered() {
 		ink = k.foreground
@@ -254,7 +254,7 @@ func (s *shell) transport(c *ui.Context, md, idle, parked, down bool) {
 		if s.st.playing {
 			label, glyph = "Pause", "pause"
 		}
-		play := ui.ButtonBase(c.Key("play")).Padding(8).Radius(roundFull).Label(label).Disabled(down).KeepFocus().Cursor(ui.CursorPointer)
+		play := ui.ButtonBase(c.Key("play")).Padding(8).Radius(roundFull).Label(label).Disabled(down).KeepFocus()
 		if down {
 			play.Tooltip("Waiting for the aria.fm background service")
 		}
@@ -336,8 +336,8 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 	if !s.st.dragging {
 		s.st.seeking = float64(s.st.positionMs(c.Now()))
 	}
-	sl := ui.SliderBase(c.Key("seek"), &s.st.seeking, 0, dur).Step(1000).
-		Absolute().Top(0).Left(0).Right(0).Height(14).Label("Seek").Disabled(idle || parked)
+	sl := ui.SliderBase(c.Key("seek"), &s.st.seeking, 0, dur).Step(1000).Cursor(ui.CursorPointer). // .slider
+													Absolute().Top(0).Left(0).Right(0).Height(14).Label("Seek").Disabled(idle || parked)
 	barCell(c, sl, idle, 160*time.Millisecond)
 	hot := sl.Hovered() || sl.Dragging()
 	// Read out of the frame, so the Draw closes over values and not over
@@ -395,8 +395,8 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 // foreground under the pointer. width 0 grows to fill.
 func (s *shell) volume(c *ui.Context, width float32, down bool) {
 	k := &s.k
-	sl := ui.SliderBase(c.Key("volume"), &s.st.volume, 0, 100).Height(24).PaddingX(5).Label("Volume").
-		Disabled(down).Opacity(dim(down, 0.4))
+	sl := ui.SliderBase(c.Key("volume"), &s.st.volume, 0, 100).Height(24).PaddingX(5).Label("Volume").Cursor(ui.CursorPointer). // .slider
+																	Disabled(down).Opacity(dim(down, 0.4))
 	if width > 0 {
 		sl.Width(width).Shrink(0)
 	} else {

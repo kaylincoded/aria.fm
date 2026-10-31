@@ -96,7 +96,7 @@ func (s *shell) shuffleButton(c *ui.Context, q string) {
 		label = "Shuffle matches"
 	}
 	b := ui.ButtonBase(c.Key("shuffle-library")).Shrink(0).PaddingX(16).PaddingY(8).Radius(roundFull).
-		Label(label).Disabled(p.shuffling).Cursor(ui.CursorPointer)
+		Label(label).Disabled(p.shuffling)
 	bg := k.primary
 	if b.Hovered() {
 		bg = withAlpha(k.primary, 0.9)
@@ -154,7 +154,7 @@ func (s *shell) shuffleLibrary(q string) {
 // shown is the header's, scoped to the active tab.
 func (s *shell) tabButton(c *ui.Context, id, label string, w float32, q string) {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("tab-" + id)).Shrink(0).PaddingY(4).Radius(rounded).Label(label).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key("tab-" + id)).Shrink(0).PaddingY(4).Radius(rounded).Label(label)
 	spacing := float32(0.3) // tracking-wide
 	if w >= bpSM {
 		b.PaddingX(12)
@@ -309,7 +309,7 @@ func (s *shell) songsTab(c *ui.Context, w float32, q string) {
 				}
 				ui.Text(c, msg).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7)).TextAlign(ui.Center)
 				b := ui.ButtonBase(c.Key("retry")).PaddingX(16).PaddingY(8).Radius(roundFull).
-					Label("Try again").Cursor(ui.CursorPointer)
+					Label("Try again")
 				bg := k.secondary
 				if b.Hovered() {
 					bg = withAlpha(k.secondary, 0.8)

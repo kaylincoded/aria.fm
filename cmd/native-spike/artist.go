@@ -205,7 +205,7 @@ func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 	ui.Column(c.Key("popular")).Children(func() {
 		ui.Row(c).Margin(0, 0, 16, 0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			ui.Text(c, "Popular").FontSize(textLG).FontWeight(300)
-			b := ui.ButtonBase(c.Key("play-top")).PaddingX(16).PaddingY(6).Radius(roundFull).Label("Play").Cursor(ui.CursorPointer)
+			b := ui.ButtonBase(c.Key("play-top")).PaddingX(16).PaddingY(6).Radius(roundFull).Label("Play")
 			bg := k.primary
 			if b.Hovered() {
 				bg = withAlpha(k.primary, 0.9)
@@ -272,7 +272,7 @@ func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 func (s *shell) outlinePill(c *ui.Context, key, label string) ui.Element {
 	k := &s.k
 	b := ui.ButtonBase(c.Key(key)).AlignSelf(ui.Start).PaddingX(16).PaddingY(6).Radius(roundFull).
-		BorderWidth(1).Background(withAlpha(k.card, 0.25)).Label(label).Cursor(ui.CursorPointer)
+		BorderWidth(1).Background(withAlpha(k.card, 0.25)).Label(label)
 	ink, edge := k.mutedForeground, k.border
 	if b.Hovered() {
 		ink, edge = k.foreground, withAlpha(k.mutedForeground, 0.6)
@@ -325,7 +325,7 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 			}
 			b := ui.ButtonBase(c.Key("play")).Absolute().Right(8).Bottom(8).Size(36, 36).Radius(roundFull).
 				Background(k.primary).Justify(ui.Center).AlignItems(ui.Center).
-				Label("Play " + a.Name).Cursor(ui.CursorPointer).Opacity(dim(!hover && !pending, 0))
+				Label("Play " + a.Name).Opacity(dim(!hover && !pending, 0))
 			if b.Clicked() {
 				s.playInContext(a.URI, "")
 			}
@@ -390,7 +390,7 @@ func (s *shell) relatedArtistsSection(c *ui.Context, st *artistState, artists []
 // hot path).
 func (s *shell) relatedArtistCard(c *ui.Context, key string, a *types.Artist) {
 	k := &s.k
-	b := ui.ButtonBase(c.Key(key)).MinWidth(0).Padding(8).Radius(roundXL).Label(a.Name).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key(key)).MinWidth(0).Padding(8).Radius(roundXL).Label(a.Name)
 	hover := b.Hovered()
 	if hover {
 		b.Background(withAlpha(k.secondary, 0.4))
