@@ -32,7 +32,7 @@ then needs a row.
 | 6 | `electron/main.js` macOS app menu | **fixed** (`appmenu.go`, same template and About panel; untested on a Mac). Was: About, the aria.fm website, Hide/Hide Others/Show All, Quit (Cmd-Q), Edit (undo, redo, cut, copy, paste, select all) and Window (minimize, close, front). Depends on what MyGo exposes. |
 | 7 | `lib/shellRestart.ts` | **fixed** (`prefstabs.go`: "Update installed." and Restart now, through MyGo's `App.Relaunch`). |
 | 8 | `lib/devlog.ts`, `lib/logRejection.ts` | **fixed** (`logquiet.go`: one log per label per minute, for `load`, `run`, `do` and transport failures). |
-| 9 | Follow-ups aria.fm-epux.10 to .13 | .10, .11 and .12 **fixed** (.11: the queue panel is drawn at the window's root, over the bar; .12: `uiprefs.go` keeps the sidebar mode and zoom in ui.json, beside settings.json): `vibrant.go` ports node-vibrant 4.0.4 (MMCQ + default generator) and matches its output on the golden images in `testdata/vibrant`; the hero now has the palette floor and the shader field. .13 still open (aria.fm-cb0f.11). |
+| 9 | Follow-ups aria.fm-epux.10 to .13 | .10, .11 and .12 **fixed** (.11: the queue panel is drawn at the window's root, over the bar; .12: `uiprefs.go` keeps the sidebar mode and zoom in ui.json, beside settings.json): `vibrant.go` ports node-vibrant 4.0.4 (MMCQ + default generator) and matches its output on the golden images in `testdata/vibrant`; the hero now has the palette floor and the shader field. .13 partly fixed (the 20% crop anchor, `coverAnchored`); the rest needs MyGo itself: text shadow, blend modes, backdrop blur, balanced wrapping, a public `Inert` (see the bead) (aria.fm-cb0f.11). |
 | 10 | `pages/AlbumPage.tsx` hero | **fixed**, found while wiring .10: the album page never registered its artist hero, so album pages had no backdrop photo. |
 
 ## frontend/src
@@ -55,7 +55,7 @@ then needs a row.
 | `EntityCards.tsx` | `cards.go` | ported |
 | `FadeImg.tsx` | `motion.go` | ported (fade-in) |
 | `FrostPanel.tsx` | `frost.go` | ported |
-| `HeroBackdrop.tsx` | `hero.go` | ported: palette floor (a stretched bitmap, as MyGo v0.7.3 has no radial gradient), photo, shader field screened at 0.5, scrim; the 700ms cross-fade between heroes and the photo's 500ms fade-in, as paint-only poses (aria.fm-cb0f.20). `object-position: center 20%` is still the plain center crop (aria.fm-epux.13) |
+| `HeroBackdrop.tsx` | `hero.go` | ported: palette floor (a stretched bitmap, as MyGo v0.7.3 has no radial gradient), photo, shader field screened at 0.5, scrim; the 700ms cross-fade between heroes and the photo's 500ms fade-in, as paint-only poses (aria.fm-cb0f.20). `object-position: center 20%` via `coverAnchored`, shared with the frost |
 | `KeyCaps.tsx` | `shortcuts.go` | ported |
 | `LibraryGrids.tsx` | `librarytabs.go` | ported |
 | `LikeButton.tsx` | `trackrow.go` | ported |
