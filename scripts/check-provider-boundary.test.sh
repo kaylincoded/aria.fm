@@ -20,7 +20,7 @@ fixture() {
   # Two statements: in one `local`, $name would expand before it's assigned.
   local name="$1" floor="$2" lines="$3"
   local dir="$WORK/$name"
-  mkdir -p "$dir/scripts" "$dir/app" "$dir/internal" "$dir/pkg" "$dir/cmd" "$dir/frontend/src" "$dir/electron"
+  mkdir -p "$dir/scripts" "$dir/app" "$dir/internal" "$dir/pkg" "$dir/cmd"
   git -C "$dir" init -q
   printf '# fixture floor\n%s\n' "$floor" > "$dir/scripts/provider-boundary-floor.txt"
   : > "$dir/app/a.go"
@@ -29,8 +29,8 @@ fixture() {
     if ((i % 2)); then echo "var x$i = librespotThing()" >> "$dir/app/a.go"
     else echo "// calls the Spotify Web API $i" >> "$dir/internal/b.go"; fi
   done
-  echo "// Liked Songs is aria.fm vocabulary, not a provider name" > "$dir/frontend/src/c.ts"
-  echo "plain line" > "$dir/pkg/d.go"; echo "x" > "$dir/cmd/e.go"; echo "y" > "$dir/electron/f.js"
+  echo "// Liked Songs is aria.fm vocabulary, not a provider name" > "$dir/cmd/c.go"
+  echo "plain line" > "$dir/pkg/d.go"; echo "x" > "$dir/cmd/e.go"
   git -C "$dir" add -A
   echo "$dir"
 }
@@ -65,7 +65,7 @@ d=$(fixture nofloor 4 4); rm -f "$d/scripts/provider-boundary-floor.txt"
                                check 2 "floor file missing" "$d"
 d=$(fixture badfloor 4 4); printf '# only comments\n' > "$d/scripts/provider-boundary-floor.txt"
                                check 2 "floor file without a number" "$d"
-d=$(fixture noscope 4 4); rm -rf "$d/electron"
+d=$(fixture noscope 4 4); rm -rf "$d/pkg"
                                check 2 "a scope directory vanished" "$d"
 
 echo "--- case and vocabulary ---"

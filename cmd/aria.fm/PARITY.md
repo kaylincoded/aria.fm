@@ -167,6 +167,8 @@ then needs a row.
 
 ## Scripted checks
 
+The TSX these read was deleted in the cut-over (aria.fm-i24e.3). To rerun one, extract it from the last commit that had it: `git archive 0519d06 frontend/src | tar -x -C /tmp/aria-tsx`, then pass `/tmp/aria-tsx/frontend/src` in place of `../../frontend/src`.
+
 | Check | Script | Result |
 |---|---|---|
 | Icons (aria.fm-cb0f.3) | `python3 tools/parity_icons.py ../../frontend/src` | 49 icons, all with a glyph and named in Go. Found: the five `Loader2` spinners were MyGo's spoked `ui.Spinner`, and the toast's spinner didn't turn; now `loaderSpin` everywhere |
