@@ -1,0 +1,256 @@
+package main
+
+import (
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/pkg/types"
+	sdk "aria.fm/sdk/schema/v1alpha1"
+)
+
+func init() {
+	registerPage("search", (*shell).searchPage)
+	searchSeed = seedSearch
+}
+
+// SearchPage.tsx: a field over four per-kind tabs, the results of one
+// backend.Search under them. The query debounces; a response that is no
+// longer the current query is never shown, which the cache's per-query key
+// gives for free.
+
+const (
+	searchDebounce = 300 * time.Millisecond
+	searchPageSize = 20
+)
+
+var searchTabs = [][2]string{{"track", "Tracks"}, {"album", "Albums"}, {"artist", "Artists"}, {"playlist", "Playlists"}}
+
+// searchState is the page's own: what is typed, which tab, and the last
+// results that landed — kept while a newer query is in flight, as the
+// frontend keeps the previous ones on screen.
+type searchState struct {
+	query   string
+	focused bool
+	kind    string
+	results groupedResults
+	have    bool
+	// typedAt is when the query last changed, which the debounce counts
+	// from; sent is the query the results came from, and errKey the one
+	// already toasted, so a failure says so once.
+	typedAt time.Time
+	sent    string
+	errKey  string
+	// seed is the nonce of the query last handed over, so the same text can
+	// be handed over twice (searchSeed).
+	seed int
+}
+
+// seedQuery is App.tsx's searchSeed: a query carried to the Search page
+// from elsewhere — the palette's "See all results", the Library filter's
+// "Search the catalog instead". The nonce distinguishes repeat hand-offs of
+// the same text.
+type seedQuery struct {
+	q string
+	n int
+}
+
+// searchSeed is the seam librarytabs.go leaves for this page: searchCatalog
+// hands the query over here and then resets the nav to "search".
+func seedSearch(s *shell, q string) {
+	seed := featureState(s, "searchseed", func() *seedQuery { return &seedQuery{} })
+	seed.q, seed.n = q, seed.n+1
+	s.lyricsOpen = false
+}
+
+// seeAllResults is handleSearchCatalog, which the Library filter's escape
+// hatch calls too.
+func (s *shell) seeAllResults(q string) { s.searchCatalog(q) }
+
+func (s *shell) searchPage(c *ui.Context, r route, w float32) {
+	k := &s.k
+	p := pageState(s, r, func() *searchState { return &searchState{kind: "track"} })
+	// A handed-over query is applied wholesale, keyed on the nonce.
+	if seed := featureState(s, "searchseed", func() *seedQuery { return &seedQuery{} }); seed.n != p.seed {
+		p.seed, p.query, p.typedAt = seed.n, seed.q, c.Now()
+	}
+	trimmed := strings.TrimSpace(p.query)
+	loading := s.runSearch(c, p, trimmed)
+	// The skeleton is only the first wait: once results are on screen they
+	// stay while the next query loads.
+	showSkeleton := len(trimmed) >= 2 && loading && !p.have
+
+	ui.Scroll(c).Grow(1).PaddingX(24).PaddingY(24).Children(func() {
+		ui.Column(c).Margin(0, 0, 24, 0).Children(func() {
+			ui.Text(c, "Search").FontSize(text2XL).FontWeight(300).Margin(0, 0, 16, 0)
+			s.searchField(c, p)
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Margin(16, 0, 0, 0).Children(func() {
+				for _, t := range searchTabs {
+					s.searchTabButton(c, p, t[0], t[1])
+				}
+			})
+		})
+		switch {
+		case trimmed == "":
+			s.emptyState(c, "search", thinIcon("search", 1.25), 40, "Search Spotify",
+				"Find tracks, albums, artists, or playlists. Results update as you type.", nil)
+		case showSkeleton && p.kind == "track":
+			s.skeletonRows(c, 6)
+		case showSkeleton:
+			s.skeletonGrid(c, w, 10, p.kind == "artist")
+		case p.have:
+			s.searchTab(c, p, trimmed, w)
+		}
+	})
+	_ = k
+}
+
+// runSearch is the page's debounce and fetch. The timer is the frame clock:
+// the frame the debounce comes due is asked for, and the query's own cache
+// key means a response that arrives for an older query is never read.
+func (s *shell) runSearch(c *ui.Context, p *searchState, trimmed string) (loading bool) {
+	if len(trimmed) < 2 {
+		p.have, p.sent, p.results = false, "", groupedResults{}
+		return false
+	}
+	if wait := searchDebounce - c.Now().Sub(p.typedAt); wait > 0 && trimmed != p.sent {
+		// Not loading yet: the web sets that flag inside the timer, so the
+		// skeleton waits out the debounce as well.
+		c.After(wait)
+		return false
+	}
+	p.sent = trimmed
+	uid, _ := peek[string](s, "user:id")
+	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+	key := "search:" + itoa(searchPageSize) + ":" + trimmed
+	r, done, err := load(s, key, func(b Backend) (*sdk.SearchResponse, error) {
+		return b.Search(trimmed, searchKinds, searchPageSize, 0)
+	})
+	if !done {
+		return true
+	}
+	if err != nil {
+		if p.errKey != key {
+			p.errKey = key
+			s.toast(formatError(err, ""), toastError, "")
+		}
+		return false
+	}
+	p.results, p.have = groupResults(r, uid), true
+	return false
+}
+
+// searchField is the page's input: the glyph inside it, and the clear ×
+// which shows while the field is focused as well as while it holds text.
+func (s *shell) searchField(c *ui.Context, p *searchState) {
+	k := &s.k
+	ui.Row(c).Height(38).Radius(rounded).Background(k.card).BorderWidth(1).BorderColor(k.border).
+		PaddingX(12).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Icon(c, icon("search")).FontSize(16).TextColor(withAlpha(k.mutedForeground, 0.8)).Shrink(0)
+		in := ui.TextInput(c.Key("search-query"), &p.query).
+			Placeholder("Artists, albums, tracks, playlists…").Label("Search").
+			Grow(1).MinWidth(0).FontSize(textSM).Background(ui.Color{}).BorderWidth(0).Padding(0).
+			// autoFocus can't do this on the web, where the page never
+			// unmounts; here the page is built afresh on every return to the
+			// tab, so the field is type-ready as it appears.
+			AutoFocus()
+		if in.Changed() {
+			p.typedAt = c.Now()
+		}
+		p.focused = in.Focused()
+		if p.focused || p.query != "" {
+			// right-2 against the field's own pl-9/pr-9 inset.
+			if s.glyphPad(c, "clear-search", "x", "Clear search", 14, 4, k.mutedForeground).Margin(0, -4, 0, 0).Clicked() {
+				p.query, p.typedAt = "", c.Now()
+				in.Focus()
+			}
+		}
+	})
+}
+
+func (s *shell) searchTabButton(c *ui.Context, p *searchState, id, label string) {
+	k := &s.k
+	b := ui.ButtonBase(c.Key("search-tab-" + id)).PaddingX(12).PaddingY(4).Radius(rounded).Label(label)
+	ink := withAlpha(k.mutedForeground, 0.8)
+	switch {
+	case p.kind == id:
+		b.Background(k.secondary)
+		ink = k.foreground
+	case b.Hovered():
+		ink = withAlpha(k.foreground, 0.9)
+	}
+	if b.Clicked() {
+		p.kind = id
+	}
+	b.Children(func() {
+		ui.Text(c, strings.ToUpper(label)).FontSize(textXS).LetterSpacing(1.2).TextColor(ink)
+	})
+}
+
+// searchTab is SearchTab: the active kind's results, or the empty state
+// naming the kind that has none.
+func (s *shell) searchTab(c *ui.Context, p *searchState, query string, w float32) {
+	cur := ""
+	if s.st.track != nil {
+		cur = s.st.track.URI
+	}
+	switch p.kind {
+	case "track":
+		if len(p.results.tracks) == 0 {
+			s.noResults(c, "tracks", query)
+			return
+		}
+		ui.Column(c).Gap(2).Children(func() {
+			for i := range p.results.tracks {
+				t := &p.results.tracks[i]
+				s.trackRow(c, "search-"+t.URI, t, trackRowOpts{
+					current:      cur == t.URI,
+					playing:      cur == t.URI && s.st.playing,
+					pending:      s.pendingPlayURI == t.URI,
+					onPlay:       s.playTrack,
+					onAddToQueue: s.addToQueue,
+				}, w)
+			}
+		})
+	case "album":
+		if len(p.results.albums) == 0 {
+			s.noResults(c, "albums", query)
+			return
+		}
+		// The cards carry their own click, hint and menu, as EntityCards'
+		// do on the Library's tabs (aria.fm-epux.5).
+		s.cardRows(c, "search-albums", w, len(p.results.albums), func(i int) {
+			s.albumCard(c, &p.results.albums[i], "")
+		})
+	case "artist":
+		if len(p.results.artists) == 0 {
+			s.noResults(c, "artists", query)
+			return
+		}
+		s.cardRows(c, "search-artists", w, len(p.results.artists), func(i int) {
+			s.artistCard(c, &p.results.artists[i], "")
+		})
+	default:
+		if len(p.results.playlists) == 0 {
+			s.noResults(c, "playlists", query)
+			return
+		}
+		// Ownership arrives with the result (ownedByListener), which the
+		// card's menu reads off the owner to offer Edit and Delete.
+		s.cardRows(c, "search-playlists", w, len(p.results.playlists), func(i int) {
+			s.playlistCard(c, &p.results.playlists[i], "")
+		})
+	}
+}
+
+// playTrack is App.tsx's handlePlayTrack: one track, no context.
+func (s *shell) playTrack(uri string) {
+	s.playURI(uri, func() error { return s.b.Play(types.PlayRequest{URIs: []string{uri}}) })
+}
+
+// noResults is SearchPage's NoResults.
+func (s *shell) noResults(c *ui.Context, kind, query string) {
+	s.emptyState(c, "search-x", thinIcon("search-x", 1.25), 40, "No "+kind+" for "+quoted(query),
+		"Try a different spelling, or switch tabs to look in another category.", nil)
+}

@@ -1,0 +1,304 @@
+package main
+
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// sidebar is Sidebar.tsx: 224px with labels, a 56px rail of icons, or the
+// drawer below xs.
+func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
+	k := &s.k
+	width := float32(sidebarW)
+	if rail {
+		width = railW
+	}
+	ui.Column(c).Width(width).Shrink(0).Background(k.card).BorderWidth(0, 1, 0, 0).BorderColor(k.border).Children(func() {
+		// Brand band: BackBar's geometry, so both share one rule.
+		band := ui.Row(c).Shrink(0).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.border)
+		// Under the title strip the rail's band is no longer at the
+		// window's top.
+		if rail {
+			s.brandBand(band, 0, !s.stripOn).Justify(ui.Center)
+		} else {
+			s.brandBand(band, 16, true).Justify(ui.SpaceBetween)
+		}
+		band.Children(func() {
+			if !rail {
+				ui.Row(c).Children(func() {
+					ui.Text(c, "aria").Font(fontWordmark).FontSize(textXL).LetterSpacing(-0.5)
+					ui.Text(c, ".fm").Font(fontWordmark).FontSize(textXL).LetterSpacing(-0.5).TextColor(k.primary)
+				})
+			}
+			switch {
+			case drawer:
+				if s.glyph(c, "close-nav", "x", "Close navigation", 16, k.mutedForeground, false).Clicked() {
+					s.navOpen = false
+				}
+			case rail:
+				b := ui.ButtonBase(c.Key("expand")).Size(32, 32).Radius(roundMD).Label("Expand sidebar")
+				s.tip(c, b, "Expand sidebar", true)
+				if b.Hovered() {
+					b.Background(k.secondary)
+				}
+				if b.Clicked() {
+					s.sidebarMode = "expanded"
+					s.saveUIPrefs()
+				}
+				// Rail brand: the mark IS the toggle. At 56px there is room
+				// for one control, so the monogram becomes the expand glyph
+				// on hover and keyboard focus.
+				glyph := b.Hovered() || b.FocusVisible()
+				b.Children(func() {
+					if glyph {
+						ui.Icon(c, icon("panel-left")).FontSize(16).TextColor(k.foreground)
+						return
+					}
+					mark := monogram(k.foreground, k.primary, 0)
+					ui.Box(c.Key("monogram")).Size(22, 22).Draw(func(p *ui.Painter, r ui.Rect) {
+						p.Image(mark, r, ui.FillBox)
+					})
+				})
+			default:
+				b := ui.ButtonBase(c.Key("collapse")).Size(28, 28).Radius(roundMD).Label("Collapse sidebar").Tooltip("Collapse sidebar")
+				ink := k.mutedForeground
+				if b.Hovered() {
+					b.Background(k.secondary)
+					ink = k.foreground
+				}
+				if b.Clicked() {
+					s.sidebarMode = "rail"
+					s.saveUIPrefs()
+				}
+				b.Children(func() { ui.Icon(c, icon("panel-left")).FontSize(16).TextColor(ink) })
+			}
+		})
+
+		nav := ui.Column(c).Grow(1).PaddingY(12).Gap(2)
+		if rail {
+			nav.PaddingX(6)
+		} else {
+			nav.PaddingX(8)
+		}
+		deep := s.nav.canBack()
+		nav.Children(func() {
+			if s.navRow(c, "Library", "library", scLibrary, rail, s.nav.primary() == "library" && !deep, s.nav.primary() == "library" && deep) {
+				s.lyricsOpen, s.navOpen = false, false
+				s.nav.reset("library")
+			}
+			// The Search row opens the command palette (aria.fm-6ze).
+			// The caps name the same action the click performs.
+			if s.navRow(c, "Search", "search", scPalette, rail, s.nav.primary() == "search" && !deep, s.nav.primary() == "search" && deep) {
+				s.navOpen = false
+				s.openPalette()
+			}
+		})
+
+		foot := ui.Column(c).PaddingY(12).Gap(8).BorderWidth(1, 0, 0, 0).BorderColor(k.border)
+		if rail {
+			foot.PaddingX(8).AlignItems(ui.Center)
+		} else {
+			foot.PaddingX(16)
+		}
+		foot.Children(func() {
+			if !rail {
+				auth := "—"
+				if s.acct.signedIn {
+					auth = "ok"
+				}
+				diag := func(t string, a float32) {
+					ui.Text(c, strings.ToUpper(t)).Font(fontMono).FontSize(text10).LetterSpacing(1).
+						TextColor(withAlpha(k.mutedForeground, a)).SingleLine()
+				}
+				diag("auth:"+auth+" · "+sessionLabel(s.acct.session), 0.8)
+				if s.acct.signedIn && s.acct.cacheCap > 0 {
+					diag("cache "+fmtBytes(s.acct.cacheUsed)+" / "+fmtBytes(s.acct.cacheCap), 0.6)
+				}
+				ui.Text(c, "v"+strings.TrimPrefix(s.acct.version, "v")).Font(fontMono).FontSize(text10).LetterSpacing(1).
+					TextColor(withAlpha(k.mutedForeground, 0.5))
+			}
+			row := ui.Row(c).AlignItems(ui.Center)
+			if rail {
+				row = ui.Column(c).Gap(8).AlignItems(ui.Center)
+			} else {
+				row.Justify(ui.SpaceBetween)
+			}
+			row.Children(func() {
+				out := ui.ButtonBase(c.Key("sign-out")).Label("Sign out")
+				s.tip(c, out, "Sign out", rail)
+				ink := withAlpha(k.mutedForeground, 0.8)
+				if out.Hovered() {
+					ink = withAlpha(k.foreground, 0.9)
+				}
+				if out.Clicked() {
+					s.confirmSignOut = true
+				}
+				out.Children(func() {
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, icon("log-out")).FontSize(12).TextColor(ink)
+						if !rail {
+							ui.Text(c, "sign out").FontSize(textXS).TextColor(ink)
+						}
+					})
+				})
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					if !rail {
+						s.keyCaps(c, "preferences-caps", scPreferences)
+					}
+					if s.glyphTip(c, "preferences", "settings", "Preferences ("+modKeyName()+"+,)", 13, 4, withAlpha(k.mutedForeground, 0.7), false, rail).Clicked() {
+						s.preferencesOpen = true
+					}
+				})
+			})
+		})
+	})
+}
+
+// navRow is Sidebar.tsx's NavButton: the page you are on fills with accent;
+// its section, under a detail page, is lit without the fill. It reports a
+// click.
+func (s *shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail, active, ancestor bool) bool {
+	k := &s.k
+	b := ui.ButtonBase(c.Key("nav-" + label)).PaddingY(6).Radius(rounded).Label(label).Disabled(!s.acct.signedIn)
+	if rail {
+		s.tip(c, b.PaddingX(8), label, true)
+	} else {
+		b.PaddingX(12)
+	}
+	ink := k.mutedForeground
+	switch {
+	case active:
+		b.Background(k.accent)
+		ink = k.foreground
+	case ancestor:
+		ink = k.foreground
+		if b.Hovered() {
+			b.Background(k.secondary)
+		}
+	case b.Hovered():
+		b.Background(k.secondary)
+		ink = k.foreground
+	}
+	if !s.acct.signedIn {
+		b.Opacity(0.3)
+	}
+	// The selected fill and the glyph with it move on the page stack's
+	// clock, not a transition of their own, so a nav-driven change does
+	// not read as a separate event from the page sliding in (.nav-row,
+	// aria.fm-jkcs).
+	if !reduceMotion(c) {
+		b.Transition(navFill)
+		ink = b.AnimateColor("ink", ink, pageFade)
+	}
+	b.Children(func() {
+		row := ui.Row(c).Grow(1).Gap(10).AlignItems(ui.Center)
+		if rail {
+			row.Justify(ui.Center)
+		}
+		row.Children(func() {
+			ui.Icon(c, icon(glyph)).FontSize(16).TextColor(ink)
+			if !rail {
+				ui.Text(c, label).FontSize(textSM).TextColor(ink)
+				// The hotkey hint belongs to the labeled layouts: the rail
+				// has no room for it (aria.fm-b0a4).
+				ui.Spacer(c)
+				s.keyCaps(c, "caps", caps)
+			}
+		})
+	})
+	return b.Clicked()
+}
+
+// backBar is BackBar.tsx: its height is always reserved, so the page never
+// jumps as Back appears; below xs it holds the way to the off-canvas
+// sidebar, and a second door to search.
+//
+// As the title strip (titleStrip) it spans the window, its controls right
+// of the traffic lights; controls is false while lyrics cover the page,
+// when the strip stays and is empty.
+func (s *shell) backBar(c *ui.Context, w float32, controls bool) {
+	k := &s.k
+	bar := ui.Row(c).Height(bandH).Shrink(0).PaddingX(12).Gap(4).AlignItems(ui.Center).
+		Background(k.background).BorderWidth(0, 0, 1, 0).BorderColor(withAlpha(k.border, 0.4))
+	if s.lightsOn {
+		// The title band (darwin.go): its height, a drag handle the Back
+		// control paints over, and clear of the lights where it starts at
+		// the window's left edge.
+		bar.Height(titleBandH).DragWindow()
+		if s.stripOn || w < bpXS {
+			bar.Padding(0, 12, 0, s.lightsLeft+12)
+		}
+	}
+	bar.Children(func() {
+		if !controls {
+			return
+		}
+		if w < bpXS {
+			// aria-label "Open navigation", title "Navigation".
+			if s.glyph(c, "open-nav", "menu", "Navigation", 16, k.mutedForeground, false).Label("Open navigation").Clicked() {
+				s.navOpen = true
+			}
+		}
+		if s.nav.canBack() {
+			b := ui.ButtonBase(c.Key("back")).PaddingX(8).PaddingY(4).Radius(rounded).Label("Back").Tooltip("Back (Esc)")
+			ink := k.mutedForeground
+			if b.Hovered() {
+				ink = k.foreground
+			}
+			if b.Clicked() {
+				s.nav.back()
+			}
+			b.Children(func() {
+				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, icon("chevron-left")).FontSize(16).TextColor(ink)
+					ui.Text(c, "Back").FontSize(textXS).TextColor(ink)
+				})
+			})
+		}
+		if w < bpXS {
+			ui.Spacer(c)
+			if s.glyph(c, "bar-search", "search", "Search", 16, k.mutedForeground, false).Clicked() {
+				s.openPalette()
+			}
+		}
+	})
+}
+
+func sessionLabel(state string) string {
+	switch state {
+	case "", "idle":
+		return "off"
+	case "connected":
+		return "ready"
+	case "premium-required":
+		return "premium req'd"
+	case "not-registered":
+		return "not registered"
+	}
+	return state
+}
+
+// openPalette opens the command palette, which its track draws
+// (aria.fm-epux.4).
+func (s *shell) openPalette() { s.paletteOpen = true }
+
+// tip gives e its tooltip: beside it, to its right, in the rail, where a tip
+// above would cover the rail control above it (and, under the macOS title
+// band, go up under the traffic lights); above it, MyGo's Tooltip,
+// anywhere else.
+func (s *shell) tip(c *ui.Context, e ui.Element, text string, beside bool) ui.Element {
+	if !beside {
+		return e.Tooltip(text)
+	}
+	k := &s.k
+	e.Description(text)
+	// Tooltip's look: the theme's inverse, its padding, radius and shadow.
+	ui.TooltipBase(c, e, func(tip ui.Element) {
+		tip.MaxWidth(320).Padding(5, 8).Radius(5).Background(k.foreground).TextColor(k.background).
+			FontSize(textXS+1).Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2))
+		tip.Children(func() { ui.Text(c, text) })
+		tip.AttachTo(e, ui.AnchorRight, ui.AnchorLeft).MarginStart(6)
+	})
+	return e
+}
