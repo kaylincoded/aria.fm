@@ -227,20 +227,9 @@ func (s *shell) view(c *ui.Context) {
 			if fn := panels["queue"]; fn != nil {
 				fn(s, c, w)
 			}
+			s.navDrawer(c, w)
 		})
 		s.nowPlayingBar(c, w)
-		// Below xs the sidebar opens over everything from the BackBar's
-		// hamburger, behind a scrim that closes it.
-		if s.navOpen && w < bpXS {
-			scrim := ui.ButtonBase(c.Key("scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-				Background(withAlpha(k.scrim, 0.6)).Label("Close navigation")
-			if scrim.Clicked() {
-				s.navOpen = false
-			}
-			ui.Box(c).Absolute().Top(0).Left(0).Bottom(0).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
-				s.sidebar(c, false, true)
-			})
-		}
 		for _, name := range overlayOrder {
 			if fn := overlays[name]; fn != nil {
 				fn(s, c, w)
@@ -409,4 +398,32 @@ func (s *shell) focusTheme(c *ui.Context) {
 // sidebar without touching the preference.
 func (s *shell) sidebarCollapsed(w float32) bool {
 	return s.sidebarMode == "rail" || (s.sidebarMode != "expanded" && w < bpMD)
+}
+
+// navDrawer is App.tsx's off-canvas nav below xs: the full sidebar over the
+// content row — not the bar, which stays live under it — at the row's full
+// height, so its footer sits at the bottom, behind a scrim that closes it.
+// Past xs the open state drops, or the drawer springs back on the next
+// narrowing.
+func (s *shell) navDrawer(c *ui.Context, w float32) {
+	if w >= bpXS {
+		s.navOpen = false
+	}
+	if !s.navOpen {
+		return
+	}
+	k := &s.k
+	ui.Row(c).Key("nav-drawer").Absolute().Top(0).Left(0).Right(0).Bottom(0).AlignItems(ui.Stretch).Children(func() {
+		scrim := ui.ButtonBase(c.Key("scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
+			Background(withAlpha(k.scrim, 0.6)).Label("Close navigation")
+		if scrim.Clicked() {
+			s.navOpen = false
+		}
+		// Absolute too, so it stacks over the scrim; stretched by its own
+		// top and bottom.
+		ui.Row(c).Key("drawer").Absolute().Top(0).Left(0).Bottom(0).AlignItems(ui.Stretch).
+			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
+			s.sidebar(c, false, true)
+		})
+	})
 }
