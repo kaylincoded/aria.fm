@@ -76,6 +76,17 @@ func TestNarrowDrawer(t *testing.T) {
 	if !tt.HasText("sign out") {
 		t.Errorf("drawer didn't open: %q", tt.Texts())
 	}
+	shot(t, tt, "drawer-420")
+	// Full height over the content row: its footer at the bottom, just
+	// above the bar, which the drawer leaves uncovered and live.
+	out, _ := tt.Find("Sign out")
+	bar, _ := tt.Find("Pause")
+	if gap := bar.Y - (out.Y + out.H); gap < 0 || gap > 120 {
+		t.Errorf("drawer footer sits %v above the bar's controls; the drawer should run the content row's full height", gap)
+	}
+	if err := tt.Click("Pause"); err != nil {
+		t.Errorf("the bar under an open drawer: %v", err)
+	}
 }
 
 // An artist's name is a link to the artist; Back returns.
