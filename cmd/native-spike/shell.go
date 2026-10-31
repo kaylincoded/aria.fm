@@ -117,6 +117,7 @@ type shell struct {
 	// focusRing is the theme the ring was last set for, so the theme is
 	// set again only when the ring's token changes.
 	focusRing ui.Color
+	themeInk  ui.Color
 }
 
 func (s *shell) queueCount() int   { return s.queued }
@@ -381,17 +382,22 @@ func (s *shell) navigate(r route) {
 	s.nav.navigate(r)
 }
 
-// focusTheme rings keyboard focus as globals.css does: in --color-ring at
-// 60%, not MyGo's blue. MyGo already rings only focus that came from the
-// keyboard and drops it on a click, which is main.tsx's data-keyboard-nav
-// gate.
+// focusTheme puts the app's look on MyGo's theme, which is what anything
+// outside the root draws with: ui.Overlay builds the palette, the dialogs,
+// the context menu and the toasts above the window, not inside the root,
+// so the root's Font and TextColor never reached them and they fell back
+// to the theme's — the system sans. Creato Display and the foreground go
+// on the theme for them, and keyboard focus rings in --color-ring at 60%
+// as globals.css rings it, not MyGo's blue. MyGo already rings only focus
+// that came from the keyboard and drops it on a click, which is main.tsx's
+// data-keyboard-nav gate.
 func (s *shell) focusTheme(c *ui.Context) {
-	ring := withAlpha(s.k.ring, 0.6)
-	if ring == s.focusRing {
+	ring, ink := withAlpha(s.k.ring, 0.6), s.k.foreground
+	if ring == s.focusRing && ink == s.themeInk && c.Theme().Font == fontSans {
 		return
 	}
 	t := *c.Theme()
-	t.Focus = ring
+	t.Focus, t.Font, t.Text = ring, fontSans, ink
 	c.SetTheme(&t)
-	s.focusRing = ring
+	s.focusRing, s.themeInk = ring, ink
 }
