@@ -129,9 +129,10 @@ func (s *shell) zoomHud(c *ui.Context, _ float32) {
 	ui.Overlay(c, func() {
 		w, _ := c.Size()
 		ui.Row(c).Key("zoom-hud").Absolute().Top(12).Left(0).Width(w).Justify(ui.Center).Children(func() {
-			ui.Row(c).PaddingX(14).PaddingY(6).Gap(6).Radius(roundFull).AlignItems(ui.Center).
-				Background(withAlpha(k.card, 0.9)).BorderWidth(1).BorderColor(k.border).
-				Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Children(func() {
+			// bg-card/90 over a backdrop-blur-md (backdropblur.go).
+			pill := ui.Row(c).PaddingX(14).PaddingY(6).Gap(6).Radius(roundFull).AlignItems(ui.Center).
+				BorderWidth(1).BorderColor(k.border).Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1))
+			backdropBlur(pill, 12, withAlpha(k.card, 0.9), -1).Children(func() {
 				// Labeled: a bare "125%" could be volume or anything else.
 				ui.Text(c, "Scale:").FontSize(textXS).TextColor(k.mutedForeground)
 				ui.Text(c, zoomLabel(z.factor)).FontSize(textXS).FontFeatures("tnum").TextColor(withAlpha(k.foreground, 0.9))
