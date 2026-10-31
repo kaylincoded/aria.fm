@@ -96,10 +96,8 @@ type SessionStatePayload struct {
 	NextRetryInMs int64            `json:"next_retry_in_ms"` // ms until next attempt; 0 when not scheduled
 }
 
-// Emitter is the seam through which App pushes events to the frontend,
-// decoupling event emission from Wails. The Wails entrypoint passes an
-// adapter that forwards to the Wails runtime; the headless HTTP server
-// passes a WebSocket hub (internal/wshub).
+// Emitter is the seam through which App pushes events to the UI. The native
+// app (cmd/aria.fm) passes an adapter that delivers them on the UI thread.
 type Emitter interface {
 	Emit(event string, data any)
 }
