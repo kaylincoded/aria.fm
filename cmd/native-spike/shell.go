@@ -363,11 +363,11 @@ func (s *shell) detailPlaceholder(c *ui.Context, r route) {
 	k := &s.k
 	ui.Column(c).PaddingX(24).PaddingY(24).Children(func() {
 		ui.Column(c).Margin(0, 0, 24, 0).Children(func() {
-			ui.Text(c, strings.ToUpper(r.kind)).FontSize(text10).LetterSpacing(1.5).TextColor(withAlpha(k.mutedForeground, 0.6))
+			ui.Text(c, strings.ToUpper(r.kind)).FontSize(text10).LetterSpacing(0.1 * text10).TextColor(withAlpha(k.mutedForeground, 0.6))
 			ui.Text(c, "Coming soon").FontSize(text2XL).FontWeight(300).Margin(4, 0, 0, 0)
-			ui.Text(c, r.id).Font(fontMono).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).Margin(4, 0, 0, 0)
+			ui.Text(c, "id: "+r.id).Font(fontMono).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).Margin(4, 0, 0, 0)
 		})
-		ui.Text(c, "This view isn't implemented yet.").FontSize(textSM).TextColor(k.mutedForeground)
+		ui.Text(c, "This "+r.kind+" page lands in a follow-up. Press Esc or Alt+← to go back.").FontSize(textSM).TextColor(k.mutedForeground)
 	})
 }
 
