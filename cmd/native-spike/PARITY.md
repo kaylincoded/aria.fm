@@ -24,11 +24,11 @@ then needs a row.
 
 | # | Source | What's missing |
 |---|---|---|
-| 1 | `lib/playToggle.ts` | **gap.** The in-flight guard (aria.fm-e5ok): one Resume/Pause call at a time, and clicks made while it's in flight collapse to the latest intent. `togglePlay` in `bar.go` sends one call per click, so rapid clicks race again. |
+| 1 | `lib/playToggle.ts` | **fixed** (aria.fm-cb0f.12, `playtoggle.go`). Was: the in-flight guard (aria.fm-e5ok): one Resume/Pause call at a time, and clicks made while it's in flight collapse to the latest intent. `togglePlay` in `bar.go` sends one call per click, so rapid clicks race again. |
 | 2 | `lib/imageCache.ts` | **partial.** Covers go through `internal/imgproxy` in the TS, which has an on-disk cache. `art.go` downloads the raw URL every launch with no disk cache. The frost rendition is ported (`frost.go`). `warmImage` / `prefetchAlbumCovers` / `prefetchArtistImages` aren't ported; `album.go` warms the artist page's data, not its images. |
 | 3 | `lib/inView.ts` | **gap, verify.** TrackRow warms track detail only for rows near the viewport. Find out whether the native `trackRow` fetches detail at all, and how many rows trigger it. |
-| 4 | `electron/main.js` single-instance lock | **gap.** Two native instances both start librespot and the backend. The TS shell refuses the second launch and focuses the first. |
-| 5 | `electron/sidecar-log.js` | **gap.** Started from a desktop entry, stdout/stderr go to /dev/null, so a native panic leaves no trace. The TS shell tees the sidecar's output to a log file (aria.fm-zj0k). The native app needs a log file of its own. |
+| 4 | `electron/main.js` single-instance lock | **fixed** (aria.fm-cb0f.13, MyGo's `RequestSingleInstanceLock` in `main.go`; the fixture skips it). Was: Two native instances both start librespot and the backend. The TS shell refuses the second launch and focuses the first. |
+| 5 | `electron/sidecar-log.js` | **fixed** (aria.fm-cb0f.14, `applog.go`: `aria.log` in MyGo's logs directory, rotated at open, fds 1/2 redirected without a terminal, `debug.SetCrashOutput` always). Was: Started from a desktop entry, stdout/stderr go to /dev/null, so a native panic leaves no trace. The TS shell tees the sidecar's output to a log file (aria.fm-zj0k). The native app needs a log file of its own. |
 | 6 | `electron/main.js` macOS app menu | **gap.** About, the aria.fm website, Hide/Hide Others/Show All, Quit (Cmd-Q), Edit (undo, redo, cut, copy, paste, select all) and Window (minimize, close, front). Depends on what MyGo exposes. |
 | 7 | `lib/shellRestart.ts` | **partial.** On macOS the TS offers "restart to finish the update" (aria.fm-qcdr). `prefstabs.go` tells the listener to restart by hand. Accept it, or relaunch with `os.Executable`. |
 | 8 | `lib/devlog.ts`, `lib/logRejection.ts` | **partial.** `load.go` logs every failed load, but without logRejection's one-minute mute per label, so a poll during an outage logs every tick. |
@@ -39,7 +39,7 @@ then needs a row.
 | Source | Go | Status |
 |---|---|---|
 | `main.tsx` | `main.go` | ported (window, fonts, startup) |
-| `App.tsx` | `shell.go`, `live.go`, `bar.go`, `chrome.go` | ported, apart from playToggle (gap 1) |
+| `App.tsx` | `shell.go`, `live.go`, `bar.go`, `chrome.go`, `playtoggle.go` | ported; `runQuiet` is `playtoggle.go` (transport failures toast; they were only logged) |
 | `globals.css` | `theme.go`, `motion.go`, `shell.go` + `PORTING.md` rules | ported; class-by-class check rides on the copy and screenshot checks |
 | `vite-env.d.ts` | none | N/A: Vite typings |
 | `assets/fonts/*` | `fonts.go` | ported (Creato Display 300/400/500/700, Louis George Café) |
@@ -59,7 +59,7 @@ then needs a row.
 | `LibraryGrids.tsx` | `librarytabs.go` | ported |
 | `LikeButton.tsx` | `trackrow.go` | ported |
 | `Monogram.tsx` | `stages.go` | ported |
-| `NowPlayingBar.tsx` | `bar.go` | ported, apart from playToggle (gap 1) |
+| `NowPlayingBar.tsx` | `bar.go` | ported |
 | `PageStack.tsx` | `nav.go`, `shell.go`, `motion.go` | ported |
 | `PreferencesModal.tsx` | `preferences.go`, `prefstabs.go` | ported; shellRestart partial (gap 7) |
 | `QueuePanel.tsx` | `queue.go` | ported; covering the bar is aria.fm-epux.11 |
@@ -111,7 +111,7 @@ then needs a row.
 | `palette.ts` | `palette.go`, `hero.go` | partial: extraction is aria.fm-epux.10 |
 | `platform.ts` | `shortcuts.go`, `preferences.go` | ported (`runtime.GOOS`) |
 | `playlistOps.tsx` | `playlistops.go` | ported |
-| `playToggle.ts` | none | **gap** (gap 1) |
+| `playToggle.ts` | `playtoggle.go` | ported, vitest cases included |
 | `plural.ts` | `format.go` | ported |
 | `progressGlide.ts` | `bar.go`, `motion.go` | ported |
 | `queueCount.ts` | `bar.go`, `queue.go` | ported (aria.fm-bq4w) |
@@ -147,7 +147,7 @@ then needs a row.
 | Source | Go | Status |
 |---|---|---|
 | `main.js`: window (1280×800, black background) | `main.go` | ported. Native adds a 360×480 minimum size the TS doesn't have |
-| `main.js`: single-instance lock | none | **gap** (gap 4) |
+| `main.js`: single-instance lock | `main.go` | ported (gap 4) |
 | `main.js`: macOS app menu | none | **gap** (gap 6) |
 | `main.js`: `win:minimize` / `maximize` / `close` / `fullscreen` IPC | none | N/A: window controls for a custom title bar the renderer never grew; the native window has system decorations |
 | `main.js`: `win:zoom` | `zoom.go` | ported (same steps, 0.8 to 1.5; the IPC's 0.5 to 3 clamp guarded a renderer call that no longer exists) |
@@ -160,6 +160,6 @@ then needs a row.
 | `server-bin.js` | none | N/A: no sidecar binary to find |
 | `server-identity.js` | none | N/A: the HMAC proof that the loopback server is ours; there's no loopback server |
 | `shell-guard.js` | none | N/A: same as above (aria.fm-9d8) |
-| `sidecar-log.js` | none | **gap** (gap 5): the log file still matters |
+| `sidecar-log.js` | `applog.go` | ported (gap 5); the 80-line tail for exit reports has no use without a supervisor |
 | `sidecar-reclaim.js` | none | N/A: no port to reclaim. The single-instance lock (gap 4) replaces it |
 | `sidecar-supervisor.js` | none | N/A: no sidecar to respawn. A backend panic takes the whole process down instead; decide whether that needs anything beyond the log file |
