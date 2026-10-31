@@ -5,9 +5,9 @@
 # -b1h) each need a running aria.fm with a real signed-in session, and they are
 # being worked in parallel worktrees. Exactly one such run may exist at a time:
 #
-#   - cmd/aria-server binds 127.0.0.1:34115 and nothing else by default; a
-#     second instance fails to bind rather than picking another port.
-#   - ~/.config/aria.fm is one Electron profile, shared by every checkout.
+#   - The app holds a single-instance lock; a second launch quits rather
+#     than starting a session of its own.
+#   - ~/.config/aria.fm is one profile, shared by every checkout.
 #     settings.json is the very thing aria.fm-80l asserts on, so a second
 #     instance writing it invalidates the reading.
 #   - There is one Spotify account and one active device.
@@ -20,7 +20,7 @@
 #
 # USAGE.
 #   scripts/live-lock.sh -- task dev
-#   scripts/live-lock.sh --timeout 1800 -- node scripts/outage-observe.mjs out.json ap 120 --play
+#   scripts/live-lock.sh --timeout 1800 -- scripts/signin-proof-run.sh
 #   scripts/live-lock.sh --status
 #
 # The lock is released when the command exits, including on kill -9, because it

@@ -102,9 +102,9 @@ func reachAgeMs(reach app.ReachStatePayload, now time.Time) (ms int64, known boo
 	return max(0, now.UnixMilli()-reach.LastOKUnixMs), true
 }
 
-// reachBannerLabel is the sentence on the strip, verbatim: the observation
-// harness (scripts/outage-observe.mjs) classifies by matching this line, so
-// the wording is part of a contract. It says "retrying" because the backend
+// reachBannerLabel is the sentence on the strip, verbatim, as the Electron
+// UI had it: the outage harness that classified by matching it went with
+// that UI (aria.fm-i24e.4), but a rebuilt one would match the same line. It says "retrying" because the backend
 // is, every two seconds; a retry button would offer what is already
 // happening.
 func reachBannerLabel(ageMs int64, known bool) string {
