@@ -356,8 +356,15 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 		if hot {
 			lh = 3
 		}
-		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: lh}, k.border, 0)
-		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * at, H: lh}, k.primary, 0)
+		// Parked, the line dims with the input, as .slider-edge:disabled +
+		// .seek-fill does: it is no longer part of the input, so the
+		// input's own :disabled opacity wouldn't reach it (aria.fm-ry1t).
+		a := float32(1)
+		if parked {
+			a = 0.4
+		}
+		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: lh}, withAlpha(k.border, a), 0)
+		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * at, H: lh}, withAlpha(k.primary, a), 0)
 		// No dot at rest — a bead riding a hairline reads as debris.
 		if hot {
 			p.Fill(ui.Rect{X: r.X + r.W*at - 5, Y: r.Y + lh/2 - 5, W: 10, H: 10}, k.foreground, 5)
