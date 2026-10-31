@@ -1,12 +1,19 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	"fmt"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // route is types/ui.ts's Route: the two primaries, and the detail pages
 // pushed over them.
 type route struct {
 	kind string // "library" | "search" | "album" | "artist" | "playlist" | "station" | "show" | "episode"
 	id   string // the entity id; for "station", the seed URI
+	// dup counts the copies of this route already below it in the stack,
+	// set by navigate: album → artist → the same album is two pages.
+	dup int
 }
 
 func (r route) primary() bool { return r.kind == "library" || r.kind == "search" }
@@ -17,6 +24,18 @@ func (r route) key() string {
 		return r.kind
 	}
 	return r.kind + ":" + r.id
+}
+
+// slot is the page's own identity in the stack: key, told apart from an
+// earlier copy of the same route. A card and the state it keeps (its
+// scroll handle above all, which MyGo lets one control hold) belong to the
+// slot, so two copies of one album never share them — sharing one handle
+// between two controls panics.
+func (r route) slot() string {
+	if r.dup == 0 {
+		return r.key()
+	}
+	return fmt.Sprintf("%s#%d", r.key(), r.dup)
 }
 
 // nav is lib/nav.tsx: a stack whose bottom is a primary route and whose
@@ -47,6 +66,12 @@ func (n *nav) navigate(r route) {
 		return
 	}
 	n.dir, n.gen = "push", n.gen+1
+	r.dup = 0
+	for _, below := range n.stack {
+		if below.key() == r.key() {
+			r.dup++
+		}
+	}
 	n.stack = append(n.stack, r)
 }
 
@@ -80,11 +105,11 @@ func registerPage(kind string, fn pageFunc) { pages[kind] = fn }
 // first time the route shows. It lives as long as the shell, as the
 // frontend's mounted PageStack cards and entity caches do.
 func pageState[T any](s *shell, r route, mk func() *T) *T {
-	if v, ok := s.pageStates[r.key()].(*T); ok {
+	if v, ok := s.pageStates[r.slot()].(*T); ok {
 		return v
 	}
 	v := mk()
-	s.pageStates[r.key()] = v
+	s.pageStates[r.slot()] = v
 	return v
 }
 

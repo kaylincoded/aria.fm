@@ -27,3 +27,37 @@ func TestNavigateToTheFrontPageIsANoOp(t *testing.T) {
 		t.Errorf("stack %v", n.stack)
 	}
 }
+
+// The same album twice in the stack, as album → artist → that album makes
+// it, is two pages: each keeps its own card and its own scroll handle.
+// Sharing them panicked MyGo mid-build ("Handle bound to two controls in
+// one build") and took playback down with the process.
+func TestTheSameAlbumTwiceInTheStack(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.navigate(route{kind: "album", id: "al-2"})
+	settle(tt)
+	s.navigate(route{kind: "album", id: "al-1"})
+	settle(tt)
+	s.navigate(route{kind: "album", id: "al-2"})
+	settle(tt)
+	if got := len(s.nav.stack); got != 4 {
+		t.Fatalf("stack %v", s.nav.stack)
+	}
+	front, first := s.nav.current(), s.nav.stack[1]
+	if front.slot() == first.slot() {
+		t.Fatalf("both copies hold slot %q", front.slot())
+	}
+	under := pageState(s, first, func() *albumState { return nil })
+	over := pageState(s, front, func() *albumState { return nil })
+	if under == nil || over == nil || under == over {
+		t.Errorf("the two copies share their state: %p %p", under, over)
+	}
+	// Back to the first copy, which still draws.
+	s.nav.back()
+	settle(tt)
+	s.nav.back()
+	settle(tt)
+	if s.nav.current().slot() != "album:al-2" || !tt.HasText("Dark Sun") {
+		t.Errorf("back at %q, texts %q", s.nav.current().slot(), tt.Texts())
+	}
+}

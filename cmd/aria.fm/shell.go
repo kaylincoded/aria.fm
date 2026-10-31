@@ -348,7 +348,7 @@ func (s *shell) pageStack(c *ui.Context, w float32) {
 		// at rest. Everything under it has faded out.
 		for i, r := range details {
 			front := i == len(details)-1
-			card := s.card(c, r.key())
+			card := s.card(c, r.slot())
 			if !reduceMotion(c) {
 				card.Transition(pageTransition)
 			}
