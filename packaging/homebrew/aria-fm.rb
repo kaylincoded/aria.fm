@@ -46,15 +46,16 @@ cask "aria-fm" do
   app "aria.fm.app"
 
   # Paths derived from the code, not guessed:
-  #   Application Support — Electron userData and the Go sidecar's settings
-  #     dir both land here. app.getName() resolves to CFBundleName ("aria.fm"),
-  #     and internal/settings uses os.UserConfigDir()/aria.fm, which on macOS
-  #     is the same directory.
+  #   Application Support — internal/settings uses os.UserConfigDir()/aria.fm,
+  #     and the app's own ui.json sits beside it (MyGo's userData path for
+  #     an app named "aria.fm"). The Electron releases kept their profile
+  #     here too.
   #   Caches              — internal/cache uses os.UserCacheDir()/aria.fm.
-  #   Logs                — electron/main.js uses app.getPath('logs').
+  #   Logs                — MyGo's logs path, ~/Library/Logs/<app name>.
   #   Preferences / Saved Application State — keyed by CFBundleIdentifier,
-  #     which is fm.aria.desktop (electron-builder's appId; see "Identifiers"
-  #     in packaging/README.md for why that differs from the flatpak app ID).
+  #     which is fm.aria.desktop (mygo.json's identifier, kept from the
+  #     Electron releases; see "Identifiers" in packaging/README.md for why
+  #     that differs from the flatpak app ID).
   #
   # The Spotify token is NOT here. It lives in the login keychain via
   # go-keyring, which zap cannot reach — sign out in the app first if you want

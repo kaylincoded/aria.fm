@@ -1,12 +1,13 @@
-# aria.fm CI — Linux + Windows (macOS packaging deferred).
+# aria.fm CI — Linux + Windows (macOS dmgs are cut on the MacBook).
 #
 #   check    on every push/MR: fetch the prebuilt librespot-ffi cdylib,
-#            frontend typecheck/build, go test, darwin cross-compile gates,
-#            electron shell tests. No Rust toolchain — the cdylib is built
-#            once in its own repo (gitlab.com/cmdly/librespot-ffi) and
-#            fetched here (see scripts/fetch-librespot-ffi.sh).
-#   build    on a tag: package Linux (tarball + AppImage) and the Windows
-#            NSIS installer, uploading each to the generic package registry.
+#            go test, the behavior gates, darwin and windows cross-compile
+#            gates. No Rust toolchain — the cdylib is built once in its own
+#            repo (gitlab.com/cmdly/librespot-ffi) and fetched here (see
+#            scripts/fetch-librespot-ffi.sh).
+#   build    on a tag: package Linux (tarball, AppImage, deb) and the
+#            Windows installer with scripts/package-native.sh, uploading
+#            each to the generic package registry.
 #   release  on a tag: create a GitLab release whose asset links point at
 #            the uploaded packages, so the in-app self-updater finds them.
 #
@@ -21,32 +22,27 @@ stages:
   - build
   - release
 
-# Bun (frontend) layered on the Go image. Needs:
-#   - ALSA headers for the oto audio build (libasound2-dev)
+# The Go image plus what packaging and the gates call: jq (mygo.json is
+# stamped with the version), nsis (the Windows installer), file and xz.
+# No C toolchain and no audio headers: the app is cgo-free throughout
+# (purego for the cdylib, ALSA and GTK).
 .linux-toolchain: &linux-toolchain
   image: golang:1.27-trixie
   before_script:
     - apt-get update
-    # No Rust toolchain: the librespot-ffi cdylib is fetched prebuilt (see
-    # scripts/fetch-librespot-ffi.sh). The only Go-side native dep left is
-    # oto audio (libasound2-dev/alsa); node/npm are for electron-builder
-    # (Electron shell packaging). The Wails GUI cgo libs
-    # (gtk4/webkitgtk-6.0/libsoup3) are gone — aria-server no longer
-    # link-depends on Wails.
-    - apt-get install -y --no-install-recommends curl unzip build-essential pkg-config ca-certificates libasound2-dev nodejs npm jq
-    - curl -fsSL https://bun.sh/install | bash
-    - export PATH="$HOME/.bun/bin:$PATH"
+    - apt-get install -y --no-install-recommends curl unzip ca-certificates jq file nsis
 
 check:
   <<: *linux-toolchain
   stage: check
   script:
-    - export PATH="$HOME/.bun/bin:$PATH"
+    # MyGo's text engine on Linux is Pango, dlopened. Without it MyGo falls
+    # back to a stub that sets every rune half an em wide, and the layout
+    # tests in cmd/aria.fm measure that instead of the app's fonts.
+    - apt-get install -y --no-install-recommends libpangocairo-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core
     # cdylib is a compile-time go:embed dep on linux — fetch the pinned
     # prebuilt before any go build/test (no cargo here anymore).
     - scripts/fetch-librespot-ffi.sh
-    # Frontend first: main.go embeds frontend/dist, so the Go build needs it.
-    - (cd frontend && bun install --frozen-lockfile && bun run build)
     # go test compiles everything + runs the high-confidence vet subset.
     # Full `go vet ./...` is skipped: it flags long-accepted warnings
     # (godbus Seek signature, FFI unsafe.Pointer) that aren't bugs.
@@ -55,25 +51,6 @@ check:
     # demonstrated failing before it was allowed to pass; a check that has
     # only ever been green cannot be told apart from one that cannot fail.
     #
-    # The frontend↔Go seam: WS topics the frontend subscribes to must exist
-    # in Go, and no committed spec may be skipped. The RPC-name half of the
-    # same seam is TestFrontendRPCNamesAreRegistered, inside go test above.
-    - scripts/check-frontend-contract.sh
-    # The CSS<->TypeScript seam: globals.css's @theme block and
-    # frontend/src/lib/theme/tokens.ts must name the same --color-* set. A
-    # token in only one of them is silent on the default palette — it either
-    # cannot be themed at all, or it is a field the editor offers and derive()
-    # computes into a custom property no rule reads (aria.fm-mr9y).
-    - scripts/check-theme-tokens.sh
-    # Every focus ring in globals.css sits behind body[data-keyboard-nav]. An
-    # ungated :focus-visible outline rings a mouse-focused control once a held
-    # modifier makes Chromium call it keyboard focus (aria.fm-tylo).
-    - scripts/check-focus-rings.sh
-    # Every runtime module in electron/ is in package.json's build.files.
-    # check-asar.sh proves it on a built app, but only a tag builds one, so a
-    # module left out passed every push and broke the v0.8.1 release build
-    # instead (aria.fm-a0uz).
-    - scripts/check-electron-files.sh
     # The Go<->Rust seam: every LRS_EVENT_* tag the pinned librespot-ffi
     # defines must be bound in internal/librespot/bindings.go, by the same
     # name. Unbound tags arrive as "unknown librespot event" and are dropped
@@ -110,26 +87,6 @@ check:
     # decides the contract) exactly the parts that need a test nobody has to
     # schedule. Touches no keyring, starts no app, records no screen.
     - scripts/signin-proof-run.test.sh
-    # The outage harness's staleness rules (aria.fm-o8dt). Pure functions, no
-    # network and no browser — the harness they belong to needs a live server
-    # and root, but the logic that made it lie does not.
-    - node --test scripts/outage-view.test.mjs
-    # And the reduction of a recording to the timings aria.fm-a8t claims. The
-    # failure it pins is the one that keeps producing false "nothing happened"
-    # answers: a run whose banner never appeared and a run whose banner
-    # appeared at once must not reduce to the same numbers.
-    - node --test scripts/outage-timeline.test.mjs
-    # The soak verdict's arithmetic (aria.fm-0fdd). A soak is the run most
-    # exposed to a check that was never wired up: it sits for an hour and
-    # prints "no problem", which is what a broken harness prints too. Every
-    # check in soak-analyze.mjs has a red case here that breaks a synthetic
-    # run in the way that check exists to catch.
-    - node --test scripts/soak-analyze.test.mjs
-    # And the live audio tripwire's arithmetic, against signals whose answer
-    # is known in closed form. audio-probe-selftest.sh proves the ROUTE (that
-    # the bytes came from the app and not a microphone); this proves what is
-    # computed from them.
-    - node --test scripts/soak-rms.test.mjs
     # The same rule, enforced where a local hook cannot reach: any issue this
     # branch closes has to carry a proof token. Backstop behind the hook, not
     # a replacement — bd writes to Dolt independently of git, so this sees
@@ -153,143 +110,15 @@ check:
     # grep silently stopped matching when updatePublicKey changed from const
     # to var, taking the release flow's only independent check with it.
     - scripts/verify-release-signatures.sh --self-test
-    # The unit tier stays here: it is sub-second and needs nothing the rest of
-    # this job has not already installed. The browser tier moved to the
-    # frontend-proof job below, which needs a browser download this one does
-    # not (aria.fm-m79r).
-    - (cd frontend && bun run test:unit)
-    # aria-server is still built here: probe-surface.sh needs one, and a
-    # missing binary should fail as a build error rather than inside a spec.
-    - go build -o build/bin/aria-server ./cmd/aria-server
-    # The external probe: a real -tags production binary, started on a scratch
-    # port and interrogated over HTTP by a separate process that shares no
-    # code with it. Everything above this line asks the server about itself;
-    # this asks it the way a browser would, which is the only way the
-    # ENFORCING header, the /img proxy's SSRF refusals and the /csp-report
-    # sink can be checked against the thing that actually ships rather than
-    # against a handler under httptest (aria.fm-sn1f).
-    #
-    # -tags production matters here: a dev build serves frontend/dist off
-    # disk, the release embeds it, and "we built it" is not "it is being
-    # served". The probe exits non-zero on any FAIL row.
-    - scripts/probe-surface.sh
-    # darwin compile gates (aria.fm-tkl): purego is cgo-free, so both mac
-    # arches cross-compile from this linux runner — the only merge-time
-    # darwin protection until a mac runner exists. loader_darwin.go go:embeds
-    # the dylib; an empty placeholder satisfies the embed (the loader
-    # hard-errors on empty bytes at runtime, never at compile time).
-    # -tags production also go:embeds the frontend (internal/webui/dist),
-    # which is gitignored — stage it from the frontend build above, the
-    # same copy package-electron.sh does.
-    - rm -rf internal/webui/dist && cp -r frontend/dist internal/webui/dist
+    # Cross-compile gates (aria.fm-tkl): the app is cgo-free, so every
+    # shipped platform compiles from this linux runner — the only merge-time
+    # darwin and windows protection. loader_darwin.go go:embeds the dylib; an
+    # empty placeholder satisfies the embed (the loader hard-errors on empty
+    # bytes at runtime, never at compile time). Windows embeds nothing.
     - touch internal/librespot/embedded/librespot_ffi.dylib
-    - GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -tags production ./...
-    - GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -tags production ./...
-    # Electron shell tests (node --test, cross-platform shell-guard) —
-    # previously only run locally (aria.fm-tkl).
-    - (cd electron && npm ci && npm test)
-  artifacts:
-    # on_failure would lose exactly the run worth reading. A probe transcript
-    # names the commit, the build tags and the binary's hash, so it describes
-    # a specific build rather than "a pipeline" — and the failing one is the
-    # evidence, not a by-product.
-    when: always
-    expire_in: 30 days
-    paths:
-      - artifacts/
-
-# The browser tier, in its own job on purpose.
-#
-# Separate from check: because it runs in parallel rather than extending that
-# job's wall clock; because it needs a Playwright browser download check: does
-# not; and because a red frontend-proof beside a green check: reads correctly
-# on the pipeline graph — behaviour failed, compilation did not.
-#
-# No allow_failure. The audit's finding was that no proof artifact was ever
-# REQUIRED, and an advisory gate is the same non-requirement wearing a nicer
-# badge (aria.fm-m79r).
-#
-# It rebuilds the frontend rather than taking check:'s copy. That duplication
-# is known and belongs to aria.fm-qf4 ("build the frontend once per pipeline"),
-# which is open and covers both jobs — solving it here would fork the answer.
-frontend-proof:
-  <<: *linux-toolchain
-  stage: check
-  variables:
-    # Playwright downloads browsers here; the cache key below is pinned to
-    # this path and to the version in the lockfile.
-    PLAYWRIGHT_BROWSERS_PATH: "$CI_PROJECT_DIR/.cache/ms-playwright"
-    # Where electron's installer puts the downloaded binary, so the ~100 MB
-    # download is paid once per lockfile rather than once per pipeline.
-    ELECTRON_CACHE: "$CI_PROJECT_DIR/.cache/electron"
-  cache:
-    # Keyed on both lockfiles: each upgrade changes the binary its tier
-    # expects, and a stale cache would either be ignored (slow) or used with
-    # the wrong revision (confusing). Tie the key to the things that decide.
-    key:
-      files:
-        - frontend/bun.lock
-        - electron/package-lock.json
-    paths:
-      - .cache/ms-playwright
-      - .cache/electron
-  script:
-    - export PATH="$HOME/.bun/bin:$PATH"
-    # The cdylib is a compile-time go:embed dependency of aria-server, which
-    # this job starts for the CSP nonce spec.
-    - scripts/fetch-librespot-ffi.sh
-    - (cd frontend && bun install --frozen-lockfile && bun run build)
-    # A real aria-server, because the nonce and the enforcing policy exist
-    # nowhere else: vite preview serves index.html verbatim and no headers at
-    # all. playwright.config starts it as a second webServer, so building it
-    # here makes a missing binary fail loudly rather than turning a spec into
-    # a skip — and a spec that skips in CI reports without executing.
-    - go build -o build/bin/aria-server ./cmd/aria-server
-    - (cd frontend && bunx playwright install --with-deps chromium)
-    - (cd frontend && bun run test:e2e)
-    # The Electron shell tier (aria.fm-6uaj). It launches a real Electron
-    # binary, so it needs the shell's own node_modules and a display — hence
-    # xvfb-run, which nothing else in this job requires.
-    #
-    # Serial with the browser tier on purpose: electron/main.js hardcodes port
-    # 34115, and the suite refuses to run when something already holds it. Two
-    # tiers racing for that port would produce failures about the port rather
-    # than about the shell.
-    # Electron links GTK directly, which the Go image does not carry and
-    # `playwright install --with-deps chromium` does not pull in either — the
-    # binary launches and dies on libgtk-3.so.0. xauth is separate: xvfb-run
-    # shells out to it and fails with a bare "xauth command not found".
-    # Debian trixie ships the t64 ABI names; the fallback covers an older base.
-    - apt-get install -y --no-install-recommends xvfb xauth libnss3 libxss1 libxtst6 libatspi2.0-0 libdrm2 libgbm1 libnotify4 xdg-utils
-    - apt-get install -y --no-install-recommends libgtk-3-0t64 || apt-get install -y --no-install-recommends libgtk-3-0
-    # npm ci alone is not enough here: in this image electron's postinstall
-    # does not run (295 packages in 3s, no download), so node_modules/electron
-    # has no binary and no path.txt — and the shell tier fails on a missing
-    # file rather than on anything about the shell. Run the installer
-    # explicitly and let it fail loudly if the binary does not arrive.
-    - (cd electron && npm ci && node node_modules/electron/install.js)
-    - test -f electron/node_modules/electron/path.txt
-    - (cd frontend && xvfb-run -a bun run test:shell)
-  artifacts:
-    # always, not on_failure: the passing run's transcript is what a later
-    # failure gets compared against.
-    when: always
-    expire_in: 30 days
-    paths:
-      - frontend/playwright-report/
-      - frontend/test-results/
-      # Listed as a path as well as a report: reports: are parsed and shown in
-      # the MR widget but are not downloadable, and when the widget is empty
-      # the first question is whether the file was produced at all.
-      - frontend/junit.xml
-      - frontend/junit-shell.xml
-      - artifacts/
-    reports:
-      # Surfaces each failed spec by name on the merge request itself, rather
-      # than requiring someone to open a job log to find out what broke.
-      junit:
-        - frontend/junit.xml
-        - frontend/junit-shell.xml
+    - GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build ./...
+    - GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./...
+    - GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
 
 # build packages AND uploads to the generic package registry — the
 # toolchain image has curl, the minimal release-cli image doesn't.
@@ -299,22 +128,16 @@ build:
   rules:
     - if: "$CI_COMMIT_TAG"
   script:
-    - export PATH="$HOME/.bun/bin:$PATH"
-    # Electron shell packaging (replaces the retired Wails package-linux.sh):
-    # builds the production aria-server sidecar (embedded cdylib+frontend) and
-    # bundles it in an Electron app → AUR tarball + AppImage.
-    - ./scripts/package-electron.sh "$CI_COMMIT_TAG" linux
+    # The native app (cmd/aria.fm, embedded cdylib) as the AUR/RPM tarball,
+    # the self-updating AppImage and a Debian package, for apt users who want
+    # neither. The deb is named the Debian way (aria-fm_<ver>_amd64.deb)
+    # rather than this project's way, because apt and dpkg-scanpackages parse
+    # that shape.
+    - ./scripts/package-native.sh "$CI_COMMIT_TAG" linux
     - PKG="${CI_API_V4_URL}/projects/$(printf '%s' "$CI_PROJECT_PATH" | sed 's#/#%2F#g')/packages/generic/aria-fm/${CI_COMMIT_TAG}"
-    - TARBALL_PATH="$(ls dist/aria-fm-*-linux-x86_64.tar.gz)"
-    - APPIMAGE_PATH="$(ls dist/electron/*.AppImage)"
-    # Debian package, for apt users who want neither an AppImage nor a
-    # tarball. Named the Debian way (aria-fm_<ver>_amd64.deb) rather than this
-    # project's way, because apt and dpkg-scanpackages parse that shape.
-    - DEB_PATH="$(ls dist/electron/aria-fm_*_amd64.deb)"
-    # NOTE: the bare aria-linux-x86_64 self-update binary is no longer
-    # produced — the in-app updater fetched a single Go binary, which no
-    # longer matches the Electron app layout. Self-update for the Electron
-    # build is a separate task; until then the AUR/AppImage are the channels.
+    - TARBALL_PATH="dist/aria-fm-${CI_COMMIT_TAG}-linux-x86_64.tar.gz"
+    - APPIMAGE_PATH="dist/aria.fm-${CI_COMMIT_TAG#v}.AppImage"
+    - DEB_PATH="dist/aria-fm_${CI_COMMIT_TAG#v}_amd64.deb"
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$TARBALL_PATH" "${PKG}/$(basename "$TARBALL_PATH")"
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$APPIMAGE_PATH" "${PKG}/$(basename "$APPIMAGE_PATH")"
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$DEB_PATH" "${PKG}/$(basename "$DEB_PATH")"
@@ -322,46 +145,34 @@ build:
     expire_in: 1 week
     paths:
       - dist/aria-fm-*-linux-x86_64.tar.gz
-      - dist/electron/*.AppImage
-      - dist/electron/aria-fm_*_amd64.deb
+      - dist/aria.fm-*.AppImage
+      - dist/aria-fm_*_amd64.deb
 
 # Linux arm64 (aarch64) packaging — Asahi, arm64 servers, Raspberry Pi, and the
 # arch the flatpak/RPM packaging in packaging/ declares support for.
 #
 # Runs on the SAME x86 runner as `build:` above, as a cross-build. No arm64
-# runner is needed: the sidecar is cgo-free on every platform (purego for the
-# cdylib and for ALSA audio), so GOOS/GOARCH alone cross-compiles it, and
-# electron-builder downloads the arm64 Electron. package-electron.sh threads
-# TARGET_ARCH through all four places that need it (cdylib fetch, GOARCH,
-# electron-builder target, output dir) — see its header comment.
+# runner is needed: the app is cgo-free on every platform (purego for the
+# cdylib, ALSA and GTK), so GOARCH alone cross-compiles it, and the AppImage
+# takes the arm64 runtime. package-native.sh threads TARGET_ARCH through the
+# cdylib fetch, the mygo platform, the runtime and the asset names.
 #
-# NOT allow_failure, and IS in release's `needs`. The mirror-image mistake is
-# already documented on build:mac: a job that may silently produce nothing
-# while the release still publishes leaves dangling asset links. If this lane
-# breaks, the release should stop.
-#
-# PREREQUISITE: librespot-ffi must publish liblibrespot_ffi-linux-aarch64.so at
-# the version pinned in librespot-ffi.version. The linux-aarch64 lane exists in
-# that repo but is not yet in a tagged release, so this job fails at cdylib
-# fetch until the pin is bumped to a tag that has it. Fetch failure is
-# deliberate rather than falling back to x86_64, which would embed a wrong-arch
-# cdylib that only fails later at dlopen on the user's machine.
+# NOT allow_failure, and IS in release's `needs`: a job that may silently
+# produce nothing while the release still publishes leaves dangling asset
+# links. If this lane breaks, the release should stop.
 build:linux-arm64:
   <<: *linux-toolchain
   stage: build
   rules:
     - if: "$CI_COMMIT_TAG"
   script:
-    - export PATH="$HOME/.bun/bin:$PATH"
-    - TARGET_ARCH=aarch64 ./scripts/package-electron.sh "$CI_COMMIT_TAG" linux
+    - TARGET_ARCH=aarch64 ./scripts/package-native.sh "$CI_COMMIT_TAG" linux
     - PKG="${CI_API_V4_URL}/projects/$(printf '%s' "$CI_PROJECT_PATH" | sed 's#/#%2F#g')/packages/generic/aria-fm/${CI_COMMIT_TAG}"
-    - TARBALL_PATH="$(ls dist/aria-fm-*-linux-aarch64.tar.gz)"
-    # electron-builder suffixes the arch only for non-x64 targets, so this is
-    # aria.fm-<ver>-arm64.AppImage while the x86_64 job's is unsuffixed.
-    - APPIMAGE_PATH="$(ls dist/electron/*-arm64.AppImage)"
-    # Debian calls this arch arm64, the same token electron-builder uses, so
-    # unlike the AppImage there is no naming asymmetry with the x86_64 job.
-    - DEB_PATH="$(ls dist/electron/aria-fm_*_arm64.deb)"
+    - TARBALL_PATH="dist/aria-fm-${CI_COMMIT_TAG}-linux-aarch64.tar.gz"
+    # Suffixed with the arch while the x86_64 one is not: the names
+    # electron-builder gave them, which installs in the field look for.
+    - APPIMAGE_PATH="dist/aria.fm-${CI_COMMIT_TAG#v}-arm64.AppImage"
+    - DEB_PATH="dist/aria-fm_${CI_COMMIT_TAG#v}_arm64.deb"
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$TARBALL_PATH" "${PKG}/$(basename "$TARBALL_PATH")"
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$APPIMAGE_PATH" "${PKG}/$(basename "$APPIMAGE_PATH")"
     - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "$DEB_PATH" "${PKG}/$(basename "$DEB_PATH")"
@@ -369,8 +180,8 @@ build:linux-arm64:
     expire_in: 1 week
     paths:
       - dist/aria-fm-*-linux-aarch64.tar.gz
-      - dist/electron/*-arm64.AppImage
-      - dist/electron/aria-fm_*_arm64.deb
+      - dist/aria.fm-*-arm64.AppImage
+      - dist/aria-fm_*_arm64.deb
 
 # release only creates the GitLab release pointing at the already-
 # uploaded package URLs (deterministic from the tag), so it needs no
@@ -399,8 +210,9 @@ release:
     - PKG="${CI_API_V4_URL}/projects/$(printf '%s' "$CI_PROJECT_PATH" | sed 's#/#%2F#g')/packages/generic/aria-fm/${CI_COMMIT_TAG}"
     - TARBALL="aria-fm-${CI_COMMIT_TAG}-linux-x86_64.tar.gz"
     - APPIMAGE="aria.fm-${CI_COMMIT_TAG#v}.AppImage"
-    # arm64 counterparts from build:linux-arm64. electron-builder suffixes the
-    # arch only for non-x64, hence the asymmetry with APPIMAGE above.
+    # arm64 counterparts from build:linux-arm64. Only the arm64 AppImage
+    # carries its arch, as electron-builder named them; installs in the field
+    # look for those names.
     - ARM_TARBALL="aria-fm-${CI_COMMIT_TAG}-linux-aarch64.tar.gz"
     - ARM_APPIMAGE="aria.fm-${CI_COMMIT_TAG#v}-arm64.AppImage"
     # Debian naming: underscores, and a bare version with no leading v.
@@ -426,10 +238,10 @@ release:
     # releases — aria.fm-site hardcodes them as its download links, so the
     # alias names are a published contract: renaming one breaks the site.
     #
-    # The two macOS dmgs (arm64 + universal) are built by the build:mac job on a
-    # hosted mac runner and uploaded to ${PKG}. This job only creates their links:
-    # build:mac is allow_failure and NOT a `needs`, so a mac hiccup never blocks
-    # the linux/win release — the links just resolve once build:mac uploads. Both
+    # The two macOS dmgs (arm64 + universal) are cut on the MacBook and
+    # uploaded to ${PKG} by hand (see the note at the end of this file). This
+    # job only creates their links, so the mac never blocks the linux/win
+    # release — the links just resolve once the upload lands. Both
     # the versioned filepath and the /aria-fm-mac-{arm64,universal}.dmg aliases the
     # site links to are added here.
     #
@@ -487,88 +299,37 @@ trigger:site:
     branch: main
 
 # ---------------------------------------------------------------------------
-# Windows installer build + upload (feat/windows-compat).
+# Windows installer build + upload.
 #
-# The Go sidecar is cgo-free on EVERY platform (purego throughout: the
-# librespot cdylib, macOS NowPlaying, and — since the ALSA backend replaced
-# oto's cgo unix driver — linux audio too). So it cross-compiles to
-# windows/amd64, and equally to linux/arm64, from this Linux runner with
-# nothing but GOOS/GOARCH; the NSIS installer is produced by electron-builder under
-# Wine (electronuserland/builder:wine image) and uploaded to the generic
-# package registry beside the Linux assets. The installer ships unsigned
+# The app is cgo-free on EVERY platform, so it cross-compiles to
+# windows/amd64 from this Linux runner with nothing but GOOS/GOARCH, and
+# mygo build makes the NSIS installer with the image's makensis. It ships
+# librespot_ffi.dll beside aria.fm.exe. The installer ships unsigned
 # (aria.fm-0x2) — expect SmartScreen's unknown-publisher prompt on first run.
 # ---------------------------------------------------------------------------
-
-# Cross-builds the windows sidecar + NSIS installer, then uploads it under the
-# tag path the release job links to (the wine image ships curl).
 build:windows:
-  image: electronuserland/builder:wine
+  <<: *linux-toolchain
   stage: build
   rules:
     - if: "$CI_COMMIT_TAG"
-  # release hard-needs this job, so a Wine or toolchain-download flake would
-  # block the Linux release too — retry before giving up.
+  # release hard-needs this job, so a toolchain-download flake would block
+  # the Linux release too — retry before giving up.
   retry: 2
-  before_script:
-    # The wine image ships node + electron-builder + Wine, but not Go or Bun.
-    - curl -fsSL https://go.dev/dl/go1.27.3.linux-amd64.tar.gz | tar -C /usr/local -xz
-    - curl -fsSL https://bun.sh/install | bash
   script:
-    - export PATH="/usr/local/go/bin:$HOME/.bun/bin:$PATH"
-    - ./scripts/package-electron.sh "$CI_COMMIT_TAG" win
+    - ./scripts/package-native.sh "$CI_COMMIT_TAG" win
     - PKG="${CI_API_V4_URL}/projects/$(printf '%s' "$CI_PROJECT_PATH" | sed 's#/#%2F#g')/packages/generic/aria-fm/${CI_COMMIT_TAG}"
     - WIN="aria-fm-setup-${CI_COMMIT_TAG}.exe"
-    - mv "dist/electron/aria.fm Setup ${CI_COMMIT_TAG#v}.exe" "dist/electron/${WIN}"
-    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "dist/electron/${WIN}" "${PKG}/${WIN}"
+    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "dist/${WIN}" "${PKG}/${WIN}"
 
 # ---------------------------------------------------------------------------
-# macOS dmg build + upload — hosted (SaaS) Apple-silicon runner.
+# macOS: no CI job. The dmgs and zips are signed with the Developer ID in the
+# MacBook's signing keychain and notarized from there, so they are cut on
+# the MacBook with scripts/package-native.sh <tag> mac and uploaded from the
+# desktop (docs/RELEASING.md). The release job above creates their links
+# unconditionally; they resolve once the upload lands.
 #
-# Builds the native arm64 dmg AND a Universal dmg (Intel + Apple Silicon) via
-# package-electron.sh, then uploads both beside the linux/win assets. The
-# release job creates the mac download links unconditionally, so this job is
-# allow_failure and is NOT a `needs` of release: a mac-runner flake (these are
-# beta) never blocks the linux/win release — the mac links just 404 until a
-# successful run fills them.
-#
-# DO NOT retarget this at the `mlx-review` runner. It reports platform=darwin
-# and it IS the Apple-silicon machine, but it runs the DOCKER executor, so a
-# job sent there lands in a Linux container on that hardware and cannot
-# produce a mac artifact at all. Tried during the v0.8.0 cut (aria.fm-fwf8):
-# the job took the default alpine:latest image and died on `brew: not found`.
-# The GitLab runners API does not report the executor, so platform=darwin is
-# not enough to go on. A mac lane needs a SHELL-executor runner registered on
-# that machine; until one exists the options are the SaaS runner below, which
-# only runs when the namespace has minutes, or a hand-cut dmg.
-#
-# The cdylib prerequisite is MET as of librespot-ffi v0.1.8, which publishes
-# liblibrespot_ffi-darwin-arm64.dylib and -darwin-x86_64.dylib (this comment
-# previously said the registry did not carry them — aria.fm-tkl). The sidecar
-# go:embeds one per arch, and the universal build needs the x86_64 one
-# cross-fetched as well as the native arm64 one, so both must stay published
-# at whatever librespot-ffi.version pins.
+# DO NOT retarget a mac job at the `mlx-review` runner. It reports
+# platform=darwin and it IS the Apple-silicon machine, but it runs the DOCKER
+# executor, so a job sent there lands in a Linux container on that hardware
+# and cannot produce a mac artifact at all (aria.fm-fwf8).
 # ---------------------------------------------------------------------------
-build:mac:
-  stage: build
-  tags:
-    - saas-macos-medium-m1
-  image: macos-26-xcode-26
-  allow_failure: true
-  rules:
-    - if: "$CI_COMMIT_TAG"
-  before_script:
-    # The image ships Xcode (clang, lipo, otool) + Homebrew, but not Go or Bun.
-    # gettext: dmg-builder's prebuilt dmgbuild bundle links Homebrew libintl
-    # by absolute path — without it the dmg step dies (see
-    # scripts/fix-dmgbuild-gettext.sh for the brew-less VM equivalent).
-    - export HOMEBREW_NO_AUTO_UPDATE=1
-    - brew install go gettext
-    - curl -fsSL https://bun.sh/install | bash
-  script:
-    - export PATH="$HOME/.bun/bin:$PATH"
-    - ./scripts/package-electron.sh "$CI_COMMIT_TAG" mac
-    - PKG="${CI_API_V4_URL}/projects/$(printf '%s' "$CI_PROJECT_PATH" | sed 's#/#%2F#g')/packages/generic/aria-fm/${CI_COMMIT_TAG}"
-    - ARM_DMG="aria-fm-${CI_COMMIT_TAG}-mac-arm64.dmg"
-    - UNI_DMG="aria-fm-${CI_COMMIT_TAG}-mac-universal.dmg"
-    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "dist/electron/${ARM_DMG}" "${PKG}/${ARM_DMG}"
-    - curl --fail --header "JOB-TOKEN:${CI_JOB_TOKEN}" --upload-file "dist/electron/${UNI_DMG}" "${PKG}/${UNI_DMG}"
