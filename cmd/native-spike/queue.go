@@ -51,8 +51,7 @@ func (s *shell) queuePanel(c *ui.Context, w float32) {
 	}
 	// fixed top-0 right-0 h-full w-80 z-20: the panel lies over the page
 	// rather than squeezing it, which below sm would leave the page a sliver.
-	// The shell draws panels inside the content row, so it covers everything
-	// above the NowPlayingBar rather than the window.
+	// The shell draws it at the window's root, after the bar it covers.
 	ui.Column(c.Key("queue-panel")).Absolute().Top(0).Right(0).Bottom(0).Width(320).Background(k.card).
 		BorderWidth(0, 0, 0, 1).BorderColor(k.border).
 		Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {

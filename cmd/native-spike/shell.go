@@ -235,12 +235,14 @@ func (s *shell) view(c *ui.Context) {
 					fn(s, c, route{kind: "lyrics"}, w)
 				}
 			})
-			if fn := panels["queue"]; fn != nil {
-				fn(s, c, w)
-			}
 			s.navDrawer(c, w)
 		})
 		s.nowPlayingBar(c, w)
+		// The queue is fixed h-full z-20: the window's full height, over
+		// the bar, under the dialogs, menus and toasts (aria.fm-epux.11).
+		if fn := panels["queue"]; fn != nil {
+			fn(s, c, w)
+		}
 		for _, name := range overlayOrder {
 			if fn := overlays[name]; fn != nil {
 				fn(s, c, w)

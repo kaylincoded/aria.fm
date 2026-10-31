@@ -32,7 +32,7 @@ then needs a row.
 | 6 | `electron/main.js` macOS app menu | **fixed** (`appmenu.go`, same template and About panel; untested on a Mac). Was: About, the aria.fm website, Hide/Hide Others/Show All, Quit (Cmd-Q), Edit (undo, redo, cut, copy, paste, select all) and Window (minimize, close, front). Depends on what MyGo exposes. |
 | 7 | `lib/shellRestart.ts` | **fixed** (`prefstabs.go`: "Update installed." and Restart now, through MyGo's `App.Relaunch`). |
 | 8 | `lib/devlog.ts`, `lib/logRejection.ts` | **fixed** (`logquiet.go`: one log per label per minute, for `load`, `run`, `do` and transport failures). |
-| 9 | Follow-ups aria.fm-epux.10 to .13 | .10 and .12 **fixed** (.12: `uiprefs.go` keeps the sidebar mode and zoom in ui.json, beside settings.json): `vibrant.go` ports node-vibrant 4.0.4 (MMCQ + default generator) and matches its output on the golden images in `testdata/vibrant`; the hero now has the palette floor and the shader field. .11 and .13 still open (aria.fm-cb0f.11). |
+| 9 | Follow-ups aria.fm-epux.10 to .13 | .10, .11 and .12 **fixed** (.11: the queue panel is drawn at the window's root, over the bar; .12: `uiprefs.go` keeps the sidebar mode and zoom in ui.json, beside settings.json): `vibrant.go` ports node-vibrant 4.0.4 (MMCQ + default generator) and matches its output on the golden images in `testdata/vibrant`; the hero now has the palette floor and the shader field. .13 still open (aria.fm-cb0f.11). |
 | 10 | `pages/AlbumPage.tsx` hero | **fixed**, found while wiring .10: the album page never registered its artist hero, so album pages had no backdrop photo. |
 
 ## frontend/src
@@ -63,7 +63,7 @@ then needs a row.
 | `NowPlayingBar.tsx` | `bar.go` | ported |
 | `PageStack.tsx` | `nav.go`, `shell.go`, `motion.go` | ported |
 | `PreferencesModal.tsx` | `preferences.go`, `prefstabs.go` | ported |
-| `QueuePanel.tsx` | `queue.go` | ported; covering the bar is aria.fm-epux.11 |
+| `QueuePanel.tsx` | `queue.go` | ported |
 | `ShaderBackdrop.tsx` | `shader.go` | ported |
 | `Sidebar.tsx` | `chrome.go` | ported |
 | `SignInStage.tsx` | `stages.go` | ported |
