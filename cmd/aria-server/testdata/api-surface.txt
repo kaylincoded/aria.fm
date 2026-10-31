@@ -33,6 +33,7 @@ GetCurrentUserID
 GetEQBands
 GetEQPresets
 GetFollowedArtistsAll
+GetInstallSource
 GetLocalVolume
 GetLyrics
 GetMyPlaylistsAll
@@ -48,6 +49,7 @@ GetSessionState
 GetSettings
 GetStation
 GetTrackCredits
+GetUpdateChannel
 GetVersion
 GetWhatsNew
 IsManagedInstall
@@ -78,6 +80,7 @@ SetNormalisation
 SetRepeat
 SetShuffle
 SetTheme
+SetUpdateChannel
 SetVolume
 SetWhatsNewAutoShow
 SettingsPath

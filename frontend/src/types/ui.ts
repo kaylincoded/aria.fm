@@ -95,6 +95,26 @@ export interface UpdateSettings {
   // both keys; treat missing auto-show as on.
   whats_new_auto_show?: boolean;
   last_seen_version?: string;
+  // "stable" or "beta" once chosen (aria.fm-pekr.2); absent follows the
+  // channel the build came from. Read the effective one with
+  // GetUpdateChannel rather than from here.
+  channel?: string;
+}
+
+// The releases an install follows (aria.fm-pekr.2).
+export type UpdateChannel = "stable" | "beta";
+
+// InstallSource mirrors updater.InstallSource (aria.fm-pekr.8): who installed
+// this copy when the app did not. manager is "" for a self-updating install,
+// else "aur" | "copr" | "apt" | "flatpak" | "homebrew" | "unknown".
+// switch_command moves the install to other_package, for the user to run;
+// empty when the manager has no beta package yet or no helper was found.
+export interface InstallSource {
+  manager: string;
+  package: string;
+  channel: UpdateChannel;
+  other_package: string;
+  switch_command: string;
 }
 
 // WhatsNewNotes mirrors whatsnew.Notes — the user-facing announcement

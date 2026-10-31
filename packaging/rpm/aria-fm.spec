@@ -191,11 +191,16 @@ install -Dm644 aria.desktop %{buildroot}%{_datadir}/applications/aria.desktop
 install -Dm644 aria.png \
   %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/aria.png
 
+# Who installed this copy (aria.fm-pekr.8), read by Preferences.
+install -d %{buildroot}%{_datadir}/aria-fm
+echo "copr %{name}" > %{buildroot}%{_datadir}/aria-fm/install-source
+
 %files
 %license LICENSE
 %{_bindir}/aria
 %{_datadir}/applications/aria.desktop
 %{_datadir}/icons/hicolor/512x512/apps/aria.png
+%{_datadir}/aria-fm/install-source
 %dir %{instdir}
 # Modes come from the buildroot as-is, including the setuid bit set on
 # chrome-sandbox in %%install.

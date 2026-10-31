@@ -44,6 +44,9 @@ export const signedInDefaults: ApiHandlers = {
     update: { auto_check: false, whats_new_auto_show: true },
     ui: { hotkey_hints: "hold" },
   },
+  // A self-updating install on stable (aria.fm-pekr.3).
+  GetUpdateChannel: "stable",
+  GetInstallSource: { manager: "", package: "", channel: "stable", other_package: "", switch_command: "" },
   PendingWhatsNew: null,
   GetPlaybackState: null,
   GetQueue: null,
