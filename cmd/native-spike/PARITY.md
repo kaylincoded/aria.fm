@@ -175,6 +175,25 @@ then needs a row.
 | Menus (aria.fm-cb0f.7) | by hand, `lib/menus/*.ts` and every `build*Menu` call site against `menus.go` | Items, labels, checks, submenus, separators and failure prefixes match. Found and fixed: the album page's own menu showed "Go to radio" (its call site passes no `navRadio`); a row's and the palette's add-to-queue toasted "Added to queue", where App's `handleAddToQueue` is `runQuiet` and only the menu item confirms. Not portable: "Could not copy link" (the native clipboard write can't fail) |
 | Backend calls and events (aria.fm-cb0f.5) | `python3 tools/parity_backend.py ../../frontend/src` | 60 calls, 13 event topics. Found and fixed: `connect:connected` wasn't handled, and the sidebar's cache readout was read once at boot; it now refreshes on session up, every 30s and when Preferences closes, as App.tsx does. Known: no `GetAlbums` batching |
 | Copy (aria.fm-cb0f.2) | `python3 tools/parity_copy.py ../../frontend/src` (reviewed exceptions in `tools/parity_copy_ok.txt`) | 153 strings from JSX text, label attributes and toast calls, all in the Go. Found and fixed: the back bar's menu button had "Navigation" as its accessible name where BackBar says "Open navigation"; the palette lacked its dialog Description. Limit: strings built inside JS expressions aren't extracted |
+| Vitest suites (aria.fm-cb0f.8) | `*_parity_test.go`, one per suite | 20 suites, about 230 cases ported, all passing, none skipped. N/A: apiCredential, wsEvents, devlog, shellRestart (transport and Electron bridges); a handful of React/DOM-only cases, each named in its file. Found and fixed: a zero-length track painted a full seek line (`seekFrac`); `artURL` picked images by order, not width; mod chords answered only the host's modifier where the TSX takes Ctrl or ⌘ everywhere; `plural` lacked its plural-form argument |
+| Playwright specs (aria.fm-cb0f.9) | `*_e2e_test.go`, `coldload_test.go`, `wheelseek_test.go`, `whatsnew_authoring_test.go`, and the existing tests named below | See the map below. Found and fixed: the boot seed was a fresh Web API call that could overwrite a fresher event (now `CurrentPlaybackSnapshot`, never over an event); no wheel seek; the Preferences dialog had no accessible name |
+
+### Playwright spec map
+
+| Spec | Native |
+|---|---|
+| cold-load (3) | `TestColdLoadSeedsTheBar` |
+| transport (6) | `TestTransportReachesTheBackend`, `TestTheBarFollowsTheBackend` |
+| degraded (3) | `TestSessionDropsKeepTheLibrary` (terminal, blip), `TestAccountBlocked` |
+| seek-focus (6) | `TestSeekClickSeeksOnce`, `TestSpacePausesWhateverWasClicked`, `TestSpacePausesAfterASeekDrag`, `TestSpacePausesWithTheSeekLineFocused`, `TestArrowOnTheFocusedSeekLineStepsOnce`. The focused line's 3px thickening isn't asserted (it's `FocusRing(false)` and the hover treatment) |
+| progress-glide (14) | Behavior: `TestClockAbsorbsDriftAndSnapsOnASeek` and `glide_parity_test.go` (poll wins, track change, pause/resume), `TestWheelSeek`, `TestSeekDragOwnsTheBar` (vertical drag, held drag), `TestReducedMotionSeekLineSteps`, `TestSeekLineGlidesWithoutBuildingTheView` (moves every painted frame). N/A: sub-pixel transform strings, the dot not intercepting the grab (DOM layering), a lost `pointerup` (the tester can't lose one) |
+| palette (4) | `TestPaletteOpensFromSidebarAndChord`, `TestPaletteSeeAllResults`, `TestPaletteEnterNavigatesCtrlEnterPlays`, Escape in `palette_test.go` |
+| preferences (6) | `TestPreferencesScreenshots` (every tab), `TestPreferencesChordToggles`, `TestCacheTabAppliesAndClears`, `TestAutoplayAndNormalisation`, `TestClosingPreferencesRefreshesTheCacheReadout` (Escape), `TestSettingsPathStaysInsideTheDialog` |
+| queue (3) | `TestQueuePanelOpens`, `TestQueuePanelCloses`, `TestQueueRowPlaysFromThere` |
+| signout (4) | `TestSignOutConfirm`, `TestSignOutConfirmed` |
+| whatsnew-modal (5) | `whatsnew_e2e_test.go` |
+| whatsnew-authoring (2) | `TestEveryAuthoredReleaseRenders` |
+| csp-nonce, csp-redirect, csp-sweep, harness, e2e-shell (17) | N/A: CSP, the fixture HTTP harness and the Electron shell have no native counterpart |
 
 ## Deliberate deviations (need a decision)
 
@@ -184,3 +203,6 @@ Behavior the native port does differently from the TSX on purpose, found by the 
 |---|---|---|
 | Navigating while lyrics are open | Nothing closes lyrics: Ctrl/⌘+L, a palette pick or a link changes the page underneath and lyrics stay on top | `navigate` and `seedSearch` close lyrics, so the page you asked for shows |
 | ←/→ seek | Steps 5s from the last polled `progress_ms` (up to 2s stale) | Steps from the interpolated position the seek line shows |
+| Chords with Shift held | `matchesShortcut` ignores Shift: Ctrl+Shift+K opens the palette | MyGo matches modifiers exactly: Ctrl+Shift+K does nothing |
+| Theme swap | Cross-fades through a view transition | Instant |
+| Playlist menu "Copy link" | Copies `share.url`, shown only when there is one | Copies a constructed open.spotify.com URL whenever there's an id |
