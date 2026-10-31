@@ -59,13 +59,13 @@ then needs a row.
 | `KeyCaps.tsx` | `shortcuts.go` | ported |
 | `LibraryGrids.tsx` | `librarytabs.go` | ported |
 | `LikeButton.tsx` | `trackrow.go` | ported |
-| `Monogram.tsx` | `stages.go` | ported |
+| `Monogram.tsx` | `stages.go`, `chrome.go` | ported: the sign-in mark, and the collapsed rail's toggle (the monogram until hover or keyboard focus, then the expand glyph), which was missed at first |
 | `NowPlayingBar.tsx` | `bar.go` | ported |
 | `PageStack.tsx` | `nav.go`, `shell.go`, `motion.go` | ported |
 | `PreferencesModal.tsx` | `preferences.go`, `prefstabs.go` | ported |
 | `QueuePanel.tsx` | `queue.go` | ported |
 | `ShaderBackdrop.tsx` | `shader.go` | ported |
-| `Sidebar.tsx` | `chrome.go` | ported |
+| `Sidebar.tsx` | `chrome.go` | ported (the rail's monogram toggle added after review) |
 | `SignInStage.tsx` | `stages.go` | ported |
 | `SignOutConfirm.tsx` | `signout.go` | ported |
 | `Skeleton.tsx` | `cards.go`, `library.go` | ported |
