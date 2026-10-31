@@ -1,6 +1,6 @@
 // Package releases embeds the authored per-tag release notes so the
 // What's New modal can read them from a packaged binary. docs/ is never
-// staged into release tarballs (scripts/package-electron.sh), so a runtime
+// staged into release packages (scripts/package-native.sh), so a runtime
 // read would fail once shipped (aria.fm-7lx1). It lives under docs/ so the
 // files stay where .gitlab-ci.yml and scripts/release-notes.sh expect them.
 // Keep this package to the embed only.

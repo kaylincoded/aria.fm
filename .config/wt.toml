@@ -1,34 +1,17 @@
 # Worktrunk project hooks — what a fresh worktree needs before it can build.
 #
-# A new worktree is a clean checkout: no frontend/node_modules, no
-# electron/node_modules, and no staged cdylib. Every one of those is a
-# BUILD dependency here, not an optional convenience:
+# A new worktree is a clean checkout with no staged cdylib, and the cdylib is
+# a BUILD dependency here, not an optional convenience:
 #
-#   frontend/node_modules              `task build`/`task dev` run tsc first,
-#                                      and tsc lives there — without it the
-#                                      very first task fails with
-#                                      "tsc: command not found".
 #   internal/librespot/embedded/*.so   go:embed'ed on linux/darwin, so plain
 #                                      `go build ./...` and `go test ./...`
 #                                      fail to COMPILE without it ("pattern
 #                                      embedded/librespot_ffi.so: no matching
 #                                      files found"). The Taskfile stages it,
 #                                      but a bare go command does not.
-#   electron/node_modules              only `task dev` and the shell E2E
-#                                      need it, and it pulls ~120MB of
-#                                      Electron.
 #
-# So the first two block (pre-start) and Electron does not (post-start):
-# creating a worktree should not wait on a 120MB download that most sessions
-# never use. `wt switch -c` then lands in a tree where `go test ./...` and
-# `task build` work immediately.
-#
-# bun is not on PATH under a non-login shell on this machine — the CI job
-# exports the same prefix before calling it.
+# So it blocks (pre-start): `wt switch -c` then lands in a tree where
+# `go test ./...` and `task build` work immediately.
 
 [pre-start]
-frontend-deps = 'cd "{{ worktree_path }}/frontend" && PATH="$HOME/.bun/bin:$PATH" bun install --frozen-lockfile'
 librespot-ffi = 'cd "{{ worktree_path }}" && bash scripts/fetch-librespot-ffi.sh'
-
-[post-start]
-electron-deps = 'cd "{{ worktree_path }}/electron" && npm ci'

@@ -9,9 +9,8 @@ import (
 	"aria.fm/internal/librespot"
 )
 
-// librespotEventName maps an FFI event constant to the WebSocket topic the
-// frontend subscribes to. Every name is a string literal in the frontend,
-// checked by scripts/check-frontend-contract.sh (aria.fm-2obp).
+// librespotEventName maps an FFI event constant to the event topic the UI
+// handles (cmd/aria.fm's emitter switches on these names, aria.fm-2obp).
 //
 // An empty return means "unknown event": the caller logs the raw type and
 // emits nothing rather than put a topic on the wire no handler expects.
