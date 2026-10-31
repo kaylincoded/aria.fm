@@ -187,9 +187,6 @@ func (s *shell) settleSettings(p *prefs) {
 	}
 	p.loaded = true
 	p.settings = cfg
-	// Seed the hint mode, so the caps honor the preference from the first
-	// frame rather than from the first visit to this modal.
-	s.setHintMode(cfg.UI.HotkeyHints)
 	p.gains = append([]float64(nil), cfg.Audio.EQ.Gains...)
 	p.draftGiB = bytesToGiB(cfg.Cache.AudioLimitBytes)
 }

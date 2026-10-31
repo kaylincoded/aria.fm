@@ -189,3 +189,37 @@ func TestSearchCatalogSeam(t *testing.T) {
 		t.Errorf("the Search page didn't take the query: %q", tt.Texts())
 	}
 }
+
+// The results grid packs its rows at the breakpoints EntityCards' Grid
+// does: five across from lg, two below xs.
+func TestSearchGridColumns(t *testing.T) {
+	cardY := func(tt *ui.Tester, title string) float32 {
+		t.Helper()
+		r, ok := tt.Find(title)
+		if !ok {
+			t.Fatalf("no card %q among %q", title, tt.Texts())
+		}
+		return r.Y
+	}
+	// Five albums answer "night", so a 5-column grid puts them on one row.
+	_, tt, _ := openSearch(t, 1600, 900)
+	typeSearch(tt, "night", searchDebounce)
+	if err := tt.Click("ALBUMS"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	first, fifth := cardY(tt, "Nightjar"), cardY(tt, "Last Night On Earth")
+	if first != fifth {
+		t.Errorf("at 1600 the fifth card is at %v, not beside the first at %v", fifth, first)
+	}
+	// Below xs the grid is two across, so the third card is a row down.
+	_, tt, _ = openSearch(t, 420, 760)
+	typeSearch(tt, "night", searchDebounce)
+	if err := tt.Click("ALBUMS"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if top, wrapped := cardY(tt, "Nightjar"), cardY(tt, "The Night Pilot"); wrapped <= top {
+		t.Errorf("at 420 the third card is at %v, not under the first at %v", wrapped, top)
+	}
+}

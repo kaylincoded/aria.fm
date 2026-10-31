@@ -244,3 +244,25 @@ func TestHintModeFollowsPreferences(t *testing.T) {
 		t.Error("never: the filter's hint is still there")
 	}
 }
+
+// The stored preference is read once, at boot: a listener who chose
+// "always" sees the caps before opening Preferences at all.
+func TestHintModeSeedsFromSettings(t *testing.T) {
+	registerFonts()
+	f := newFixture()
+	f.GetSettings() // the fixture builds its settings on first ask
+	f.settings.UI.HotkeyHints = "always"
+	s := newShell(f, func(fn func()) { testUpdates <- fn })
+	tt := ui.NewTester(s.view, 1280, 800)
+	loadFixture(s, tt.Now(), false)
+	settle(tt)
+	if _, ok := tt.Find(modKeyName()); !ok {
+		t.Errorf("the stored mode wasn't read: %q", tt.Texts())
+	}
+	// And a choice made since is not overwritten by that seed.
+	s.setHintMode("never")
+	settle(tt)
+	if _, ok := tt.Find("/"); ok {
+		t.Error("the seed overwrote the mode chosen since")
+	}
+}
