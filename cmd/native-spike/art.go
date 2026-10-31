@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"time"
@@ -15,6 +16,15 @@ type artwork struct {
 	client *http.Client
 	slots  chan struct{}
 	m      map[string]*ui.Bitmap // nil while loading or after a failure
+	// images is imgproxy's disk cache, lib/imageCache's /img route; nil
+	// (the fixture) loads every URL directly.
+	images imageSource
+}
+
+// imageSource is *imgproxy.Service.
+type imageSource interface {
+	Image(ctx context.Context, raw string) ([]byte, error)
+	FrostImage(ctx context.Context, raw string) ([]byte, error)
 }
 
 func newArtwork(update func(func())) *artwork {
@@ -49,7 +59,24 @@ func (a *artwork) get(url string) *ui.Bitmap {
 	return nil
 }
 
+// fetch loads the cover at url through the image cache. Anything the cache
+// won't or can't serve loads directly, as the proxy's 302 sends the browser
+// to the CDN, so the cache never makes a cover fail that would have loaded.
 func (a *artwork) fetch(url string) *ui.Bitmap {
+	if a.images != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		data, err := a.images.Image(ctx, url)
+		cancel()
+		if err == nil {
+			if bmp, err := ui.DecodeBitmap(data); err == nil {
+				return bmp
+			}
+		}
+	}
+	return a.fetchDirect(url)
+}
+
+func (a *artwork) fetchDirect(url string) *ui.Bitmap {
 	resp, err := a.client.Get(url)
 	if err != nil {
 		return nil
