@@ -38,7 +38,14 @@ func (n *nav) primary() string  { return n.stack[0].kind }
 func (n *nav) canBack() bool    { return len(n.stack) > 1 }
 func (n *nav) details() []route { return n.stack[1:] }
 
+// navigate pushes r, unless it is the page already in front: clicking the
+// playing track's artist while on that artist would otherwise stack a copy
+// per click, each needing its own Back (decided over lib/nav.tsx, which
+// pushes unconditionally).
 func (n *nav) navigate(r route) {
+	if len(n.stack) > 0 && n.stack[len(n.stack)-1].key() == r.key() {
+		return
+	}
 	n.dir, n.gen = "push", n.gen+1
 	n.stack = append(n.stack, r)
 }
