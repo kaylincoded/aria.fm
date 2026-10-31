@@ -248,7 +248,7 @@ func (s *shell) transport(c *ui.Context, md, idle, parked, down bool) {
 			}
 		}
 		if controlSpring(c, s.glyph(c, "previous", "skip-back", "Previous", 18, withAlpha(k.foreground, 0.8), true).Disabled(off).Opacity(dim(off, 0.4))).Clicked() {
-			s.run("previous", s.b.Previous)
+			s.runQuiet("previous", s.b.Previous)
 		}
 		label, glyph := "Resume", "play"
 		if s.st.playing {
@@ -269,7 +269,7 @@ func (s *shell) transport(c *ui.Context, md, idle, parked, down bool) {
 		}
 		play.Children(func() { ui.Icon(c, solidIcon(glyph)).FontSize(16).TextColor(k.primaryFg) })
 		if controlSpring(c, s.glyph(c, "next", "skip-forward", "Next", 18, withAlpha(k.foreground, 0.8), true).Disabled(off).Opacity(dim(off, 0.4))).Clicked() {
-			s.run("next", s.b.Next)
+			s.runQuiet("next", s.b.Next)
 		}
 		if md {
 			if controlSpring(c, s.toggle(c, "repeat", repeatGlyph(s.st.repeat), "Repeat "+orOff(s.st.repeat), repeatOn(s.st.repeat), 14, off)).Clicked() {
@@ -399,7 +399,7 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 		s.st.dragging = false
 		ms := int(s.st.seeking)
 		s.st.clk = s.st.clk.seekTo(float64(ms), c.Now(), dur)
-		s.run("seek", func() error { return s.b.Seek(ms) })
+		s.runQuiet("seek", func() error { return s.b.Seek(ms) })
 	}
 }
 
@@ -439,7 +439,7 @@ func (s *shell) volume(c *ui.Context, width float32, down bool) {
 	})
 	if sl.Changed() {
 		v := int(s.st.volume + 0.5)
-		s.run("volume", func() error { return s.b.SetVolume(v) })
+		s.runQuiet("volume", func() error { return s.b.SetVolume(v) })
 	}
 }
 
@@ -448,28 +448,29 @@ func (s *shell) togglePlay() {
 	if s.st.track == nil {
 		return
 	}
+	// Parked with no backend to send it to (aria.fm-ry1t). The bar's
+	// button is disabled too; this catches the keyboard path.
+	if s.transportMode() == transportDown {
+		return
+	}
 	on := !s.st.playing
 	s.st.playing = on
 	// The bar freezes where it IS: a local pause is instant and the poll
 	// is up to two seconds behind it (lib/progressGlide's setRunning).
 	s.st.clk = s.st.clk.setRunning(on, s.now, float64(s.st.track.DurationMs))
-	s.run("play", func() error {
-		if on {
-			return s.b.Resume()
-		}
-		return s.b.Pause()
-	})
+	// One transport call at a time, latest intent wins (aria.fm-e5ok).
+	s.requestPlay(on)
 }
 
 func (s *shell) setShuffle(on bool) {
 	s.st.shuffle = on
-	s.run("shuffle", func() error { return s.b.SetShuffle(on) })
+	s.runQuiet("shuffle", func() error { return s.b.SetShuffle(on) })
 }
 
 func (s *shell) cycleRepeat() {
 	next := nextRepeat(s.st.repeat)
 	s.st.repeat = next
-	s.run("repeat", func() error { return s.b.SetRepeat(next) })
+	s.runQuiet("repeat", func() error { return s.b.SetRepeat(next) })
 }
 
 // playURI is App.tsx's handlePlayTrack for a row: the spinner shows until

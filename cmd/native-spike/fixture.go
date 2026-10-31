@@ -31,6 +31,10 @@ type fixture struct {
 	settings *settings.Settings
 	// failSet makes the Preferences setters fail, for the rollback path.
 	failSet bool
+	// transportGate, when set, holds Resume and Pause open until a test
+	// sends on it; transportErr fails the transport calls.
+	transportGate chan struct{}
+	transportErr  error
 }
 
 func newFixture() *fixture {
@@ -39,6 +43,16 @@ func newFixture() *fixture {
 		f.saved[t.ID] = true
 	}
 	return f
+}
+
+// transport records a transport call, then waits on transportGate (Resume
+// and Pause only) and returns transportErr.
+func (f *fixture) transport(name string) error {
+	f.record(name)
+	if f.transportGate != nil && (name == "play" || name == "pause") {
+		<-f.transportGate
+	}
+	return f.transportErr
 }
 
 func (f *fixture) record(s string) {
@@ -50,10 +64,10 @@ func (f *fixture) record(s string) {
 	}
 }
 
-func (f *fixture) Resume() error                     { f.record("play"); return nil }
-func (f *fixture) Pause() error                      { f.record("pause"); return nil }
-func (f *fixture) Next() error                       { f.record("next"); return nil }
-func (f *fixture) Previous() error                   { f.record("previous"); return nil }
+func (f *fixture) Resume() error                     { return f.transport("play") }
+func (f *fixture) Pause() error                      { return f.transport("pause") }
+func (f *fixture) Next() error                       { return f.transport("next") }
+func (f *fixture) Previous() error                   { return f.transport("previous") }
 func (f *fixture) Seek(int) error                    { f.record("seek"); return nil }
 func (f *fixture) SetVolume(int) error               { f.record("volume"); return nil }
 func (f *fixture) SetShuffle(bool) error             { f.record("shuffle"); return nil }

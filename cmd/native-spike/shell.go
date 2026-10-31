@@ -96,6 +96,8 @@ type shell struct {
 	// pendingPlayURI is the row a play was asked for and hasn't started,
 	// which shows a spinner.
 	pendingPlayURI string
+	// playTog is the play/pause toggle's in-flight guard (playtoggle.go).
+	playTog playToggle
 	// queued is how many tracks the listener queued by hand (queue:state's
 	// Queued), the queue button's badge.
 	queued int
