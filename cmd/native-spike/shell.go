@@ -328,8 +328,17 @@ func (s *shell) pageStack(c *ui.Context, w float32) {
 		if m.backdrop.kind != "" {
 			hero := ui.Box(c).Key("hero-layer").Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough()
 			hero.Opacity(hero.AnimateTo("fade", at(covered, 1, 0), pageFade))
-			hero.Hidden(!covered && hero.Settled("fade")).
-				Children(func() { s.heroBackdrop(c, m.backdrop) })
+			gone := !covered && hero.Settled("fade")
+			hero.Hidden(gone).Children(func() { s.heroBackdrop(c, m.backdrop) })
+			if gone {
+				// The last card has left: PageStack renders nothing and its
+				// HeroBackdropLayer unmounts, fade state and all, so the
+				// next hero has nothing to fade from and shows at once,
+				// rather than rising out of the last page's.
+				m.backdrop = route{}
+				h := s.hero()
+				h.fade, h.shown = heroFade{}, ""
+			}
 		}
 
 		// The front card is the topmost one: it is interactive, opaque and

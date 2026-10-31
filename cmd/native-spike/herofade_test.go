@@ -135,3 +135,27 @@ func TestCoverAnchored(t *testing.T) {
 		t.Errorf("wide overflow: %v, want it centered", got)
 	}
 }
+
+// Artist, back to the Library, another artist: the Library has no hero, so
+// the next one has nothing to fade from and shows at once — the first
+// artist's photo never comes back for the crossfade (HeroBackdropLayer
+// takes undefined from a route that registers none).
+func TestHeroDoesNotOutliveThePrimaryRoute(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	settle(tt)
+	tt.Advance(time.Second)
+	s.nav.back()
+	settle(tt)
+	tt.Advance(time.Second)
+	settle(tt)
+	s.navigate(route{kind: "artist", id: "ar-erra"})
+	frameWithoutClock(tt)
+	h := s.hero()
+	if h.fade.from == fixtureHeroURL {
+		t.Errorf("the new artist's hero fades in from the previous one's (%q)", h.fade.from)
+	}
+	if h.fade.to == "" || h.fade.to == fixtureHeroURL {
+		t.Errorf("the hero is %q, not ERRA's", h.fade.to)
+	}
+}
