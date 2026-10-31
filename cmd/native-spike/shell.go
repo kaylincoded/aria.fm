@@ -270,15 +270,6 @@ func (s *shell) pageStack(c *ui.Context, w float32) {
 		s.navTransitioning = s.navTransitioning || !settled
 		base.Disabled(covered || blocked != "").Hidden(covered && settled).
 			Children(func() { s.page(c, s.nav.stack[0], w) })
-		// A terminal account state covers the primary rather than hiding
-		// it, so the library underneath keeps its scroll (aria.fm-qdud).
-		// A sibling of the base, as it is of <main>: a child would fade
-		// out with the base rather than stay put over it. Only over the
-		// primary, as aria.fm-epux.8 landed it — a detail page replaces
-		// the prompt rather than sliding over it.
-		if blocked != "" && !covered {
-			s.accountBlocked(c, blocked)
-		}
 
 		// The hero photo behind the detail pages, painted once for the
 		// whole stack rather than per page (aria.fm-epux.3, hero.go), and
@@ -312,6 +303,15 @@ func (s *shell) pageStack(c *ui.Context, w float32) {
 			s.navTransitioning = s.navTransitioning || !settled
 			card.Disabled(!front).Hidden(!front && settled).
 				Children(func() { s.page(c, r, w) })
+		}
+
+		// A terminal account state covers the page stack rather than
+		// hiding it, so the library underneath keeps its scroll
+		// (aria.fm-qdud). It is a sibling drawn last, as App.tsx gives it
+		// z-30 against the card group's z-1: it covers the detail pages
+		// too, and a child of the base would fade out with it.
+		if blocked != "" {
+			s.accountBlocked(c, blocked)
 		}
 	})
 }
