@@ -28,12 +28,12 @@ import (
 // which official linked providers are bound to.
 const linkedSigner = "sha256:477280596d2ec0723fe539f395ada2831bfcf9920d09a01475049a36e5ac3a7d"
 
-// openApp builds app.App as cmd/aria-server does, minus the HTTP server, the
-// WebSocket hub and the shell watchdog: in a native window App's events go
+// openApp builds app.App as the old cmd/aria-server sidecar did, minus the
+// HTTP server, the WebSocket hub and the shell watchdog: App's events go
 // straight to the view, in-process.
 func openApp() (*app.App, *imgproxy.Service, error) {
-	// Before the cdylib starts threads of its own (aria.fm-0in3). Unix only;
-	// the app is a Linux and macOS build.
+	// Before the cdylib starts threads of its own (aria.fm-0in3). A no-op on
+	// Windows, which raises no SIGPIPE.
 	signal.Ignore(syscall.SIGPIPE)
 
 	official := map[string]string{spotify.ID: linkedSigner}
