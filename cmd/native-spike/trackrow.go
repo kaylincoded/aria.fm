@@ -85,7 +85,10 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 				}
 				linked := !o.dense && !o.hideAlbum && t.Album.ID != ""
 				if linked {
-					b := ui.ButtonBase(c.Key("title")).Justify(ui.Start).MinWidth(0).Label(t.Name).Tooltip(t.Name)
+					// NOT block: sized to its text, so its tooltip sits over
+					// the title and the space beside a short one still plays
+					// the row.
+					b := ui.ButtonBase(c.Key("title")).AlignSelf(ui.Start).Justify(ui.Start).MinWidth(0).Label(t.Name).Tooltip(t.Name)
 					if b.Clicked() {
 						s.navAlbum(t.Album.ID)
 					}
