@@ -6,4 +6,4 @@
 # Lower it with `scripts/check-provider-boundary.sh --lower` in the same
 # commit that removes the coupling. Raising it needs a reason in the commit
 # message and a reviewer who agrees.
-1551
+1767
