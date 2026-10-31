@@ -23,8 +23,10 @@ import type {
   EQPreset,
   AutoplayMode,
   HotkeyHintMode,
+  InstallSource,
   SessionStatePayload,
   Settings,
+  UpdateChannel,
   UpdateInfo,
   WhatsNewNotes,
   NormalisationMode,
@@ -48,6 +50,22 @@ export async function GetAccountProfile(): Promise<AccountProfile> {
 // non-writable dir) — the self-updater is disabled there.
 export async function IsManagedInstall(): Promise<boolean> {
   return rpc<boolean>("IsManagedInstall");
+}
+
+// The channel this install follows: the one chosen in Preferences, else the
+// one its build came from (aria.fm-pekr.2).
+export async function GetUpdateChannel(): Promise<UpdateChannel> {
+  return rpc<UpdateChannel>("GetUpdateChannel");
+}
+
+// Persists the channel and checks again on it.
+export async function SetUpdateChannel(channel: UpdateChannel): Promise<void> {
+  return rpc<void>("SetUpdateChannel", [channel]);
+}
+
+// Who installed this copy when the app did not (aria.fm-pekr.8).
+export async function GetInstallSource(): Promise<InstallSource> {
+  return rpc<InstallSource>("GetInstallSource");
 }
 
 export async function CheckForUpdate(): Promise<UpdateInfo> {
