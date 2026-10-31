@@ -9,11 +9,15 @@
 # Usage:  scripts/verify-release-signatures.sh <tag>        # e.g. v0.7.3
 #         scripts/verify-release-signatures.sh <tag> --list # names only, no download
 #
-# Needs curl, jq and minisign. No credentials — the project is public — and no
-# signing key: verifying is the half an agent can do (aria.fm-15wn).
+# Needs curl, jq and minisign. No credentials needed — the project is public —
+# though downloads use one when it is at hand, to stay off GitLab's anonymous
+# rate limit (scripts/gitlab-curl.sh, aria.fm-a4dg). No signing key:
+# verifying is the half an agent can do (aria.fm-15wn).
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# Reads from gitlab.com authenticate when they can (aria.fm-a4dg).
+. scripts/gitlab-curl.sh
 
 # --self-test is offline: can this script still read the trust anchor out of
 # the source? That is the one failure mode here CI can catch.
@@ -61,14 +65,14 @@ echo "tag:      $TAG"
 echo "key:      ${PUBKEY:0:16}…  (from internal/updater/verify.go)"
 
 # Find the generic-package id for this tag, then list its files.
-PKG_ID=$(curl -fsSL "${API}/packages?package_type=generic&per_page=100" 2>/dev/null |
+PKG_ID=$(gitlab_curl -fsSL "${API}/packages?package_type=generic&per_page=100" 2>/dev/null |
   jq -r --arg v "$TAG" '.[] | select(.version == $v) | .id' | head -1)
 if [ -z "$PKG_ID" ]; then
   echo "no generic package found for $TAG" >&2
   exit 1
 fi
 
-mapfile -t ALL < <(curl -fsSL "${API}/packages/${PKG_ID}/package_files?per_page=100" 2>/dev/null |
+mapfile -t ALL < <(gitlab_curl -fsSL "${API}/packages/${PKG_ID}/package_files?per_page=100" 2>/dev/null |
   jq -r '.[].file_name' | sort -u)
 if [ "${#ALL[@]}" -eq 0 ]; then
   echo "registry listed no files for $TAG" >&2
@@ -121,12 +125,12 @@ for f in "${ARTIFACTS[@]}"; do
     continue
   fi
 
-  if ! curl -fsSL -o "$WORK/$sig" "${BASE}/${sig}" 2>/dev/null; then
+  if ! gitlab_curl -fsSL -o "$WORK/$sig" "${BASE}/${sig}" 2>/dev/null; then
     printf 'FAIL  %-46s signature listed but not downloadable\n' "$f"
     fail=$((fail + 1))
     continue
   fi
-  if ! curl -fsSL -o "$WORK/$f" "${BASE}/${f}" 2>/dev/null; then
+  if ! gitlab_curl -fsSL -o "$WORK/$f" "${BASE}/${f}" 2>/dev/null; then
     printf 'FAIL  %-46s artifact not downloadable\n' "$f"
     fail=$((fail + 1))
     continue
@@ -152,12 +156,14 @@ dead=0
 # Tab-separated with the URL first: link names contain spaces.
 while IFS=$'\t' read -r url name; do
   [ -n "$url" ] || continue
+  # Plain curl, not gitlab_curl: this asks what a user's click gets, and a
+  # user is anonymous.
   code=$(curl -sS -o /dev/null -w '%{http_code}' -L --max-time 30 "$url" 2>/dev/null)
   case "$code" in
     200) printf 'PASS  %-46s link resolves\n' "$name" ;;
     *)   printf 'FAIL  %-46s link returns %s\n' "$name" "$code"; dead=$((dead + 1)) ;;
   esac
-done < <(curl -fsSL "${API}/releases/${TAG}" 2>/dev/null |
+done < <(gitlab_curl -fsSL "${API}/releases/${TAG}" 2>/dev/null |
   jq -r '.assets.links[] | "\(.direct_asset_url)\t\(.name)"')
 
 if [ "$dead" -gt 0 ]; then

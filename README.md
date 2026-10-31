@@ -322,17 +322,19 @@ FFI locally, point the fetch at a local build with
 
 ## Status
 
-**v0.8.1 is the current release, on Linux, Windows and macOS.** Linux ships x86_64
+**v0.8.2 is the current release, on Linux, Windows and macOS.** Linux ships x86_64
 and aarch64 through the AUR, a Fedora COPR, an apt repository, an AppImage and a
 tarball, plus a Flatpak manifest to build locally; Windows through an NSIS
 installer; macOS through a signed and notarized dmg. See [Install](#install).
 
-v0.8.1 and earlier were an Electron shell around a Go sidecar. The next release
+v0.8.2 and earlier were an Electron shell around a Go sidecar. The next release
 is the first built from this tree: the same features, drawn natively in one
 Go process.
 
-0.8.1 is a security and bug-fix release: other programs on your computer can no
-longer control the app, and links open in your browser rather than inside it.
+0.8.2 adds an update channel: choose Beta in Preferences to get release
+candidates before they ship. 0.8.1 was a security and bug-fix release: other
+programs on your computer can no longer control the app, and links open in your
+browser rather than inside it.
 0.8.0 added the theme engine: ten built-in palettes, each checked for contrast
 before it's offered. 0.7.7 added track credits, and 0.7.6 added volume
 normalization and made outages visible instead of leaving the interface
