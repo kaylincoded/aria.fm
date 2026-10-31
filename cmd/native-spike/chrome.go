@@ -37,7 +37,14 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 					s.navOpen = false
 				}
 			case rail:
-				b := ui.ButtonBase(c.Key("expand")).Size(32, 32).Radius(roundMD).Label("Expand sidebar").Tooltip("Expand sidebar")
+				b := ui.ButtonBase(c.Key("expand")).Size(32, 32).Radius(roundMD).Label("Expand sidebar")
+				if s.stripOn {
+					// Just under the title band: tip beside it, not up
+					// under the traffic lights.
+					s.sideTooltip(c, b, "Expand sidebar")
+				} else {
+					b.Tooltip("Expand sidebar")
+				}
 				if b.Hovered() {
 					b.Background(k.secondary)
 				}

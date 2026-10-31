@@ -56,3 +56,18 @@ func (s *shell) brandBand(e ui.Element, px float32, atTop bool) ui.Element {
 func (s *shell) titleStrip(w float32) bool {
 	return s.lightsOn && w >= bpXS && s.sidebarCollapsed(w)
 }
+
+// sideTooltip is Tooltip, MyGo's look and all, but to the element's right:
+// for a control just under the title band, whose tip would otherwise go up
+// into the band, under the traffic lights.
+func (s *shell) sideTooltip(c *ui.Context, e ui.Element, text string) ui.Element {
+	k := &s.k
+	e.Description(text)
+	ui.TooltipBase(c, e, func(tip ui.Element) {
+		tip.MaxWidth(320).Padding(5, 8).Radius(5).Background(k.foreground).TextColor(k.background).
+			FontSize(textXS+1).Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2))
+		tip.Children(func() { ui.Text(c, text) })
+		tip.AttachTo(e, ui.AnchorRight, ui.AnchorLeft).MarginStart(6)
+	})
+	return e
+}
