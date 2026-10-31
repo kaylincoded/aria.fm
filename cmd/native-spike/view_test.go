@@ -351,3 +351,16 @@ func TestArtistNamesAreSpaced(t *testing.T) {
 		t.Errorf("%.1f DIPs between two artists: the comma's space is missing", gap)
 	}
 }
+
+// show and episode have no page yet: App.tsx's DetailPlaceholder, word for
+// word.
+func TestDetailPlaceholder(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.navigate(route{kind: "show", id: "sh-1"})
+	settle(tt)
+	for _, want := range []string{"SHOW", "Coming soon", "id: sh-1", "This show page lands in a follow-up. Press Esc or Alt+← to go back."} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q: %q", want, tt.Texts())
+		}
+	}
+}

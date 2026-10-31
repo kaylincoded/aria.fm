@@ -170,3 +170,4 @@ then needs a row.
 | Check | Script | Result |
 |---|---|---|
 | Icons (aria.fm-cb0f.3) | `python3 tools/parity_icons.py ../../frontend/src` | 49 icons, all with a glyph and named in Go. Found: the five `Loader2` spinners were MyGo's spoked `ui.Spinner`, and the toast's spinner didn't turn; now `loaderSpin` everywhere |
+| Routes (aria.fm-cb0f.4) | `python3 tools/parity_routes.py ../../frontend/src` | 8 kinds: six pages, and show/episode on DetailPlaceholder as in the TSX (nothing navigates to them). Found: the placeholder's copy and tracking differed; now word for word |
