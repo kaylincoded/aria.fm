@@ -97,7 +97,7 @@ func (s *shell) keymap(c *ui.Context) {
 		}
 		return
 	}
-	if c.Shortcut(0, ui.KeySpace) {
+	if s.spacePressed {
 		s.togglePlay()
 	}
 	// No seek or skip while the transport is parked (aria.fm-ry1t).
