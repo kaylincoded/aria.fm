@@ -55,7 +55,7 @@ then needs a row.
 | `EntityCards.tsx` | `cards.go` | ported |
 | `FadeImg.tsx` | `motion.go` | ported (fade-in) |
 | `FrostPanel.tsx` | `frost.go` | ported |
-| `HeroBackdrop.tsx` | `hero.go` | ported: palette floor (a stretched bitmap, as MyGo v0.7.3 has no radial gradient), photo, shader field screened at 0.5, scrim. No cross-fade between two heroes yet |
+| `HeroBackdrop.tsx` | `hero.go` | ported: palette floor (a stretched bitmap, as MyGo v0.7.3 has no radial gradient), photo, shader field screened at 0.5, scrim; the 700ms cross-fade between heroes and the photo's 500ms fade-in, as paint-only poses (aria.fm-cb0f.20). `object-position: center 20%` is still the plain center crop (aria.fm-epux.13) |
 | `KeyCaps.tsx` | `shortcuts.go` | ported |
 | `LibraryGrids.tsx` | `librarytabs.go` | ported |
 | `LikeButton.tsx` | `trackrow.go` | ported |
