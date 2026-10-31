@@ -8,6 +8,7 @@ from source:
 | Path / channel                | Target                     | Artifact consumed                          |
 | ----------------------------- | -------------------------- | ------------------------------------------ |
 | `aur/PKGBUILD`                | Arch (AUR, `aria-fm-bin`)  | `aria-fm-v<ver>-linux-<arch>.tar.gz`       |
+| `aur-beta/PKGBUILD`           | Arch (AUR, `aria-fm-beta-bin`) | `aria-fm-v<ver>-rcN-linux-<arch>.tar.gz` |
 | `rpm/aria-fm.spec`            | Fedora / COPR              | `aria-fm-v<ver>-linux-<arch>.tar.gz`       |
 | `flatpak/fm.aria.Client.yml`  | Flatpak / Flathub          | `aria-fm-v<ver>-linux-<arch>.tar.gz`       |
 | apt (`https://aria.fm/apt`)   | Debian / Ubuntu            | `aria-fm_<ver>_<amd64\|arm64>.deb`         |
@@ -54,6 +55,28 @@ The AUR and RPM packages install it the same way:
 symlink so scripts and muscle memory that ran `aria` still work. The flatpak
 installs the executable as `/app/bin/aria-fm` and uses its own desktop entry
 (see "Flatpak specifics").
+
+Every package also writes `/usr/share/aria-fm/install-source`, one line
+naming the manager and the package (`aur aria-fm-bin`, `copr aria-fm`).
+Preferences reads it to show a package-managed install the command that moves
+it to the beta package and back, in place of the Stable / Beta control a
+self-updating install gets (aria.fm-pekr.8). The deb needs no marker: dpkg's
+own `/var/lib/dpkg/info/aria-fm.list` identifies it.
+
+## The AUR beta package
+
+`aur-beta/PKGBUILD` is `aria-fm-bin` for release candidates (aria.fm-pekr.9).
+`_tag` is the tag as cut (`v0.9.0-rc1`); `pkgver` is the same version as
+pacman spells it, `0.9.0rc1`, which `vercmp` sorts below `0.9.0`, so a final
+release reaches beta users as an upgrade. The two packages provide and conflict
+with each other (through the virtual `aria.fm`), so one install is the whole
+switch, in either direction: `yay -S aria-fm-beta-bin` asks to remove
+`aria-fm-bin`, and `yay -S aria-fm-bin` asks the reverse.
+
+`scripts/bump-aur.sh` and `scripts/publish-aur.sh` take the tag and choose the
+package from it: a tag with a pre-release suffix goes to `aur-beta`, any other
+to `aur`. Its hashes are zeros until the first candidate is published, so it
+does not build before then, by design.
 
 ## AppStream metadata
 
