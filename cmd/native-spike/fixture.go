@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -66,7 +67,13 @@ func (f *fixture) AddTracksToPlaylist(string, []string) error {
 	f.record("add-to-playlist")
 	return nil
 }
-func (f *fixture) GetMyPlaylistsAll() ([]types.Playlist, error) { return fixturePlaylists, nil }
+
+// GetMyPlaylistsAll hands out a copy, as a response would: the UI edits
+// what it holds in place (an optimistic rename), and that must not leak
+// into the next test's fixture.
+func (f *fixture) GetMyPlaylistsAll() ([]types.Playlist, error) {
+	return slices.Clone(fixturePlaylists), nil
+}
 func (f *fixture) SaveTracks(ids []string) error {
 	f.record("like")
 	for _, id := range ids {
