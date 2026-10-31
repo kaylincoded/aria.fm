@@ -24,6 +24,15 @@ cd "$(dirname "$0")/.."
 
 VER_IN="${1:?usage: publish-apt.sh <version> [--out DIR] [--gpg-key KEYID]}"; shift
 VER="${VER_IN#v}"; TAG="v${VER}"
+
+# No beta channel for apt yet (aria.fm-pekr.10). A candidate's deb is named
+# aria-fm_0.9.0-rc1_amd64.deb, which dpkg reads as revision rc1 of 0.9.0 and
+# sorts ABOVE the final 0.9.0: published here it would hold every apt user
+# on the candidate until the next version.
+case "$VER" in *-*)
+  echo "publish-apt: $TAG is a pre-release; apt has no beta channel (aria.fm-pekr.10)." >&2
+  exit 2 ;;
+esac
 OUT="dist/apt"; GPGKEY=""
 while [ $# -gt 0 ]; do
   case "$1" in
