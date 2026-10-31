@@ -29,7 +29,7 @@ then needs a row.
 | 3 | `lib/inView.ts` | **gap, verify.** TrackRow warms track detail only for rows near the viewport. Find out whether the native `trackRow` fetches detail at all, and how many rows trigger it. |
 | 4 | `electron/main.js` single-instance lock | **fixed** (aria.fm-cb0f.13, MyGo's `RequestSingleInstanceLock` in `main.go`; the fixture skips it). Was: Two native instances both start librespot and the backend. The TS shell refuses the second launch and focuses the first. |
 | 5 | `electron/sidecar-log.js` | **fixed** (aria.fm-cb0f.14, `applog.go`: `aria.log` in MyGo's logs directory, rotated at open, fds 1/2 redirected without a terminal, `debug.SetCrashOutput` always). Was: Started from a desktop entry, stdout/stderr go to /dev/null, so a native panic leaves no trace. The TS shell tees the sidecar's output to a log file (aria.fm-zj0k). The native app needs a log file of its own. |
-| 6 | `electron/main.js` macOS app menu | **gap.** About, the aria.fm website, Hide/Hide Others/Show All, Quit (Cmd-Q), Edit (undo, redo, cut, copy, paste, select all) and Window (minimize, close, front). Depends on what MyGo exposes. |
+| 6 | `electron/main.js` macOS app menu | **fixed** (`appmenu.go`, same template and About panel; untested on a Mac). Was: About, the aria.fm website, Hide/Hide Others/Show All, Quit (Cmd-Q), Edit (undo, redo, cut, copy, paste, select all) and Window (minimize, close, front). Depends on what MyGo exposes. |
 | 7 | `lib/shellRestart.ts` | **partial.** On macOS the TS offers "restart to finish the update" (aria.fm-qcdr). `prefstabs.go` tells the listener to restart by hand. Accept it, or relaunch with `os.Executable`. |
 | 8 | `lib/devlog.ts`, `lib/logRejection.ts` | **partial.** `load.go` logs every failed load, but without logRejection's one-minute mute per label, so a poll during an outage logs every tick. |
 | 9 | Follow-ups aria.fm-epux.10 to .13 | Palette extraction (.10), queue panel over the bar (.11), persisting zoom and sidebarMode (.12), MyGo gaps (.13). Tracked under aria.fm-cb0f.11. |
@@ -148,7 +148,7 @@ then needs a row.
 |---|---|---|
 | `main.js`: window (1280×800, black background) | `main.go` | ported. Native adds a 360×480 minimum size the TS doesn't have |
 | `main.js`: single-instance lock | `main.go` | ported (gap 4) |
-| `main.js`: macOS app menu | none | **gap** (gap 6) |
+| `main.js`: macOS app menu | `appmenu.go` | ported (gap 6) |
 | `main.js`: `win:minimize` / `maximize` / `close` / `fullscreen` IPC | none | N/A: window controls for a custom title bar the renderer never grew; the native window has system decorations |
 | `main.js`: `win:zoom` | `zoom.go` | ported (same steps, 0.8 to 1.5; the IPC's 0.5 to 3 clamp guarded a renderer call that no longer exists) |
 | `main.js`: `app:restart` | `prefstabs.go` | partial (gap 7) |
