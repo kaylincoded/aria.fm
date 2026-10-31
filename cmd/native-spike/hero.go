@@ -69,6 +69,9 @@ type heroState struct {
 	// box is the media box in window DIPs, which frostPanel lines its own
 	// copy of the hero up with.
 	box ui.Rect
+	// fade is the cross-fade between heroes and their photos' fade-ins
+	// (herofade.go).
+	fade heroFade
 }
 
 func (s *shell) hero() *heroState {
@@ -100,6 +103,9 @@ func (s *shell) heroBackdrop(c *ui.Context, r route) {
 		h.shown = url
 	}
 	_, wh := c.Size()
+	now, reduced := c.Now(), reduceMotion(c)
+	h.fade.want(url, now)
+	fromFade, toFade, again := h.fade.poses(now, reduced)
 	// From the same cover the photo uses (useAlbumPalette); the shader lerps
 	// toward new colors itself, so it needs no cross-fade.
 	pal := s.art.palette(url)
@@ -109,23 +115,14 @@ func (s *shell) heroBackdrop(c *ui.Context, r route) {
 		media := ui.Box(c.Key("media")).Absolute().Top(0).Left(0).Right(0).Height(wh).Clip()
 		h.box = media.LayoutBounds()
 		media.Children(func() {
-			if url == "" {
-				return // no hero registered: the layer is its dark backing
+			// The outgoing hero, full under the incoming one so only the
+			// top layer animates; with none incoming it fades out to the
+			// dark backing. Each is keyed by its URL, as the component's.
+			if h.fade.from != "" {
+				s.heroMedia(c, h.fade.from, fromFade, reduced)
 			}
-			// Opaque base: the palette floor and photo are 70%, so without
-			// it the backdrop would show through (aria.fm-wmj1).
-			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.background)
-			// The instant palette floor, never faded, so the photo's fade-in
-			// has no luminance dip (aria.fm-d7z): the accent glow up top
-			// settling to the dark base.
-			if floor := s.art.floor(url, pal); floor != nil {
-				ui.Image(c.Key("floor"), floor).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.FillBox).Opacity(photoOpacity)
-			}
-			if bmp := s.art.get(url); bmp != nil {
-				img := ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Opacity(photoOpacity)
-				if photoBlur > 0 {
-					img.Blur(photoBlur)
-				}
+			if h.fade.to != "" {
+				s.heroMedia(c, h.fade.to, toFade, reduced)
 			}
 		})
 		// Living color: the drifting album-palette field, screened over the
@@ -147,6 +144,52 @@ func (s *shell) heroBackdrop(c *ui.Context, r route) {
 				{Color: withAlpha(k.scrimArtwork, 0.7), At: 0.55},
 				{Color: k.background, At: 1},
 			},
+		})
+	})
+	if again > 0 {
+		c.After(again)
+	}
+}
+
+// heroMedia is HeroMedia: one hero's opaque base, its instant palette floor
+// and its photo fading up over them as its bytes arrive, the whole posed at
+// fade (0 opaque, 1 gone) for the cross-fade.
+func (s *shell) heroMedia(c *ui.Context, src string, fade float32, reduced bool) {
+	k := &s.k
+	layer := ui.Box(c.Key("hero-media:" + src)).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+	if reduced {
+		layer.Opacity(1 - fade)
+	} else {
+		layer.AnimatePose(ui.Pose{Fade: fade}, heroCrossfadeAnim)
+	}
+	layer.Children(func() {
+		// Opaque base: the palette floor and photo are 70%, so without it
+		// the outgoing hero would show through mid-fade (aria.fm-wmj1).
+		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.background)
+		// The instant palette floor, never faded, so the photo's fade-in
+		// has no luminance dip (aria.fm-d7z): the accent glow up top
+		// settling to the dark base.
+		if floor := s.art.floor(src, s.art.palette(src)); floor != nil {
+			ui.Image(c.Key("floor"), floor).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.FillBox).Opacity(photoOpacity)
+		}
+		// The photo's slot stands in before its bytes do, so a photo that
+		// arrives fades up; one already decoded when the slot is first
+		// built shows at once (the component's shownSrcs).
+		bmp := s.art.get(src)
+		slot := ui.Box(c.Key("photo")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+		photoFade := at(bmp != nil, 0, 1)
+		if reduced {
+			slot.Opacity(1 - photoFade)
+		} else {
+			slot.AnimatePose(ui.Pose{Fade: photoFade}, heroPhotoAnim)
+		}
+		slot.Children(func() {
+			if bmp != nil {
+				img := ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Opacity(photoOpacity)
+				if photoBlur > 0 {
+					img.Blur(photoBlur)
+				}
+			}
 		})
 	})
 }
