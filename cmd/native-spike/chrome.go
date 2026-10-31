@@ -164,6 +164,14 @@ func (s *shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail
 	if !s.acct.signedIn {
 		b.Opacity(0.3)
 	}
+	// The selected fill and the glyph with it move on the page stack's
+	// clock, not a transition of their own, so a nav-driven change does
+	// not read as a separate event from the page sliding in (.nav-row,
+	// aria.fm-jkcs).
+	if !reduceMotion(c) {
+		b.Transition(navFill)
+		ink = b.AnimateColor("ink", ink, pageFade)
+	}
 	b.Children(func() {
 		row := ui.Row(c).Grow(1).Gap(10).AlignItems(ui.Center)
 		if rail {

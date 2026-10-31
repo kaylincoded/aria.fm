@@ -31,14 +31,31 @@ func newTestShell(t *testing.T, w, h int, idle bool) (*shell, *ui.Tester, chan s
 	f := newFixture()
 	f.calls = calls
 	s := newShell(f, func(fn func()) { testUpdates <- fn })
+	testShell = s
 	tt := ui.NewTester(s.view, w, h)
 	loadFixture(s, tt.Now(), idle)
 	settle(tt)
 	return s, tt, calls
 }
 
+// testShell is the shell the last newTestShell made, which settle waits on.
+var testShell *shell
+
+// settleSteps caps the clock walk below at a page transition and a little:
+// a stale flag must not hang a test.
+const settleSteps = 20
+
 // settle runs the frames and the finished background work until neither
-// leaves more: what the window shows once loads have landed.
+// leaves more, then walks the clock while a page transition is in flight —
+// mid-slide the page underneath is still in the window, and a test that
+// looked then would find both its labels and the new page's (aria.fm-epux.9).
+//
+// The walk is bounded by navTransitioning, not by FramePending: a playing
+// bar asks for frames for ever, so a wall-clock cap would run on every
+// call and every test reading a clock of its own — a reconnect countdown,
+// a timestamp — would drift by it. A test with nothing sliding pays no
+// clock at all. settleMotion in motion_test.go is the one that waits on
+// the bar and the rest.
 func settle(tt *ui.Tester) {
 	tt.Frame()
 	quiet := 0
@@ -51,6 +68,9 @@ func settle(tt *ui.Tester) {
 		case <-time.After(20 * time.Millisecond):
 			quiet++
 		}
+	}
+	for i := 0; i < settleSteps && testShell != nil && testShell.navTransitioning; i++ {
+		tt.Advance(16 * time.Millisecond)
 	}
 	tt.Frame()
 }

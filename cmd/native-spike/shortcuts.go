@@ -154,10 +154,10 @@ func (s *shell) overlaid() bool {
 	return s.preferencesOpen || s.lyricsOpen || s.queueOpen
 }
 
-// seekTo is the keymap's seek, which moves the bar's clock at once as the
-// seek slider does.
+// seekTo is the keymap's seek, which lands the bar's clock on the new
+// position at once, as the seek line's own commit does (motion.go).
 func (s *shell) seekTo(ms int, now time.Time) {
-	s.st.progress, s.st.at = ms, now
+	s.st.clk = s.st.clk.seekTo(float64(ms), now, float64(s.st.durationMs()))
 	s.run("seek", func() error { return s.b.Seek(ms) })
 }
 
