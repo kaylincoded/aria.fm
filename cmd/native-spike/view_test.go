@@ -374,3 +374,25 @@ func TestOpenNavigationLabel(t *testing.T) {
 		t.Errorf("no Open navigation: %q", tt.Texts())
 	}
 }
+
+// TrackRow's title link is sized to its text, NOT block: its tooltip sits
+// over the title, not the middle of the row, and the space beside a short
+// title still plays the row. (The row is labeled with the title too, so the
+// link's box can't be read by name: the click says where it ends.)
+func TestRowTitleHugsItsText(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	row, ok := tt.Find("Sleeptalk")
+	if !ok {
+		t.Fatal("no Sleeptalk row")
+	}
+	drain(calls)
+	// The title's line, well right of "Sleeptalk" but inside its column.
+	tt.ClickAt(row.X+0.35*row.W, row.Y+16)
+	settle(tt)
+	if r := s.nav.current(); r.kind == "album" {
+		t.Fatal("a click beside the title opened the album instead of playing the row")
+	}
+	if got := takeCalls(tt, calls); !hasCall(got, "play-library") && !hasCall(got, "play") {
+		t.Errorf("a click beside the title didn't play the row: %q", got)
+	}
+}
