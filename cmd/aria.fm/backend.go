@@ -23,6 +23,9 @@ type Backend interface {
 	ChangePlaylistDetails(playlistID, name, description string, public bool) error
 	CheckFollowingArtists(ids []string) ([]bool, error)
 	CheckForUpdate() (*updater.UpdateInfo, error)
+	GetUpdateChannel() string
+	SetUpdateChannel(channel string) error
+	GetInstallSource() updater.InstallSource
 	CheckSavedAlbums(ids []string) ([]bool, error)
 	CheckSavedPlaylist(playlistID string) (bool, error)
 	CheckSavedTracks(ids []string) ([]bool, error)

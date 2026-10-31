@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"aria.fm/internal/settings"
+	"aria.fm/internal/updater"
 	"aria.fm/pkg/types"
 )
 
@@ -30,6 +31,8 @@ type fixture struct {
 	settings *settings.Settings
 	// failSet makes the Preferences setters fail, for the rollback path.
 	failSet bool
+	// source is who installed this copy, for the update channel row.
+	source updater.InstallSource
 	// transportGate, when set, holds Resume and Pause open until a test
 	// sends on it; transportErr fails the transport calls.
 	transportGate chan struct{}

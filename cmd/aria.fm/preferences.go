@@ -58,6 +58,10 @@ type prefs struct {
 	// sliders write into it in place.
 	gains []float64
 
+	// channel is the update channel as the control shows it, seeded from
+	// the backend and edited optimistically like settings.
+	channel string
+
 	// About.
 	checking, applying, applied bool
 	info                        *updater.UpdateInfo
@@ -168,7 +172,8 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 // re-fetched, so an external edit to settings.json appears here.
 func (s *shell) openPreferences(p *prefs) {
 	p.loaded = false
-	for _, key := range []string{"settings", "cache-stats", "settings-path"} {
+	p.channel = ""
+	for _, key := range []string{"settings", "cache-stats", "settings-path", "update-channel", "install-source"} {
 		s.forget(key)
 	}
 }
@@ -361,6 +366,8 @@ func (s *shell) generalTab(c *ui.Context, p *prefs) {
 				}
 			})
 
+		s.updateChannelRow(c, p)
+
 		whatsNewAuto := p.settings.Update.WhatsNewAutoShow
 		s.prefsRow(c, "whats-new-auto", "Show What's New after updates",
 			"A short summary of what changed, once per version. Always reachable from About.", func() {
@@ -376,6 +383,119 @@ func (s *shell) generalTab(c *ui.Context, p *prefs) {
 			"The key caps next to Library and Search, and in the command palette.", func() {
 				s.hintModes(c, p)
 			})
+	})
+}
+
+// installedBy names each package manager in "Installed …" (aria.fm-pekr.4).
+var installedBy = map[string]string{
+	"aur":      "from the AUR",
+	"copr":     "from COPR",
+	"apt":      "with apt",
+	"flatpak":  "as a Flatpak",
+	"homebrew": "with Homebrew",
+}
+
+const betaElsewhere = "Beta builds come as the AppImage, the macOS app and the Windows installer."
+
+// updateChannelRow is the Electron Preferences' update channel, as both
+// shipped it (aria.fm-pekr.3, aria.fm-pekr.4). A self-updating install gets
+// Stable / Beta; a package manager's install cannot follow that, so it gets
+// who installed it and, where the manager has a beta package, the command
+// that swaps it in, to copy and run in a terminal: the app never runs it.
+func (s *shell) updateChannelRow(c *ui.Context, p *prefs) {
+	channel, chDone, _ := load(s, "update-channel", func(b Backend) (string, error) { return b.GetUpdateChannel(), nil })
+	src, srcDone, _ := load(s, "install-source", func(b Backend) (updater.InstallSource, error) { return b.GetInstallSource(), nil })
+	if !chDone || !srcDone {
+		return
+	}
+	if p.channel == "" {
+		p.channel = channel
+	}
+
+	if src.Manager != "" {
+		s.managedChannelRow(c, src)
+		return
+	}
+	s.prefsRow(c, "update-channel", "Update channel",
+		"Beta gets release candidates before they ship. Going back to Stable keeps the version you have until a newer release.",
+		func() { s.channelChoice(c, p) })
+}
+
+// channelChoice is the Stable / Beta segmented control, hintModes' grammar.
+func (s *shell) channelChoice(c *ui.Context, p *prefs) {
+	k := &s.k
+	ui.Row(c).Key("update-channel-choice").Shrink(0).Padding(2).Radius(rounded).BorderWidth(1).BorderColor(k.border).
+		Background(withAlpha(k.background, 0.6)).Children(func() {
+		for _, ch := range []struct{ value, label string }{{"stable", "Stable"}, {"beta", "Beta"}} {
+			b := ui.ButtonBase(c.Key("channel-" + ch.value)).PaddingX(10).PaddingY(4).Radius(roundMD).
+				Label(ch.label)
+			ink := k.mutedForeground
+			switch {
+			case p.channel == ch.value:
+				b.Background(k.secondary)
+				ink = k.foreground
+			case b.Hovered():
+				ink = k.foreground
+			}
+			if b.Clicked() && p.channel != ch.value {
+				prev, next := p.channel, ch.value
+				p.channel = next
+				s.prefsSave("SetUpdateChannel", "Couldn't save setting",
+					func() { p.channel = prev },
+					func() error { return s.b.SetUpdateChannel(next) })
+			}
+			b.Children(func() { ui.Text(c, ch.label).FontSize(textXS).TextColor(ink).NoWrap() })
+		}
+	})
+}
+
+// managedChannelRow is the row for a package manager's install.
+func (s *shell) managedChannelRow(c *ui.Context, src updater.InstallSource) {
+	k := &s.k
+	by := installedBy[src.Manager]
+	onBeta := src.Channel == updater.ChannelBeta
+	var detail string
+	switch {
+	case src.OtherPackage != "" && src.SwitchCommand != "" && onBeta:
+		detail = "Installed " + by + " as " + src.Package + ", the beta. To go back to stable, run:"
+	case src.OtherPackage != "" && src.SwitchCommand != "":
+		detail = "Installed " + by + " as " + src.Package + ". To get beta builds, run:"
+	case src.OtherPackage != "" && onBeta:
+		detail = "Installed " + by + " as " + src.Package + ", the beta. Install " + src.OtherPackage + " to go back to stable."
+	case src.OtherPackage != "":
+		detail = "Installed " + by + " as " + src.Package + ". Install " + src.OtherPackage + " to get beta builds."
+	case by != "":
+		detail = "Installed " + by + ", which has no beta builds yet. " + betaElsewhere
+	default:
+		detail = "Installed by your package manager, which updates it. " + betaElsewhere
+	}
+	ui.Column(c).Key("update-channel").Gap(6).Children(func() {
+		// Title and description as prefsRow sets them, with no gap between.
+		ui.Column(c).Children(func() {
+			ui.Text(c, "Update channel").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.9))
+			ui.Text(c, detail).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7))
+		})
+		if src.SwitchCommand == "" {
+			return
+		}
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Grow(1).Basis(0).MinWidth(0).PaddingX(10).PaddingY(4).Radius(roundMD).
+				BorderWidth(1).BorderColor(k.border).Background(withAlpha(k.background, 0.6)).Children(func() {
+				ui.Text(c, src.SwitchCommand).Font(fontMono).FontSize(textXS).
+					TextColor(withAlpha(k.foreground, 0.9)).MaxLines(1).Ellipsis("…")
+			})
+			b := ui.ButtonBase(c.Key("copy-switch-command")).PaddingX(12).PaddingY(4).Radius(rounded).
+				BorderWidth(1).BorderColor(k.border).Label("Copy")
+			ink := withAlpha(k.mutedForeground, 0.9)
+			if b.Hovered() {
+				ink = k.foreground
+			}
+			if b.Clicked() {
+				s.pendingClipboard = src.SwitchCommand
+				s.toast("Command copied to clipboard", toastInfo, "switch-command")
+			}
+			b.Children(func() { ui.Text(c, "Copy").FontSize(textXS).TextColor(ink).NoWrap() })
+		})
 	})
 }
 

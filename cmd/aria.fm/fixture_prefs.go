@@ -57,6 +57,25 @@ func (f *fixture) SetHotkeyHints(mode string) error {
 	return nil
 }
 
+func (f *fixture) GetUpdateChannel() string {
+	f.GetSettings()
+	return string(updater.EffectiveChannel(f.settings.Update.Channel, "0.0.0"))
+}
+
+func (f *fixture) SetUpdateChannel(channel string) error {
+	f.record("set-channel:" + channel)
+	if f.failSet {
+		return errFixtureSet
+	}
+	f.GetSettings()
+	f.settings.Update.Channel = channel
+	return nil
+}
+
+// GetInstallSource is the zero source, a self-updating install, unless a
+// test sets f.source.
+func (f *fixture) GetInstallSource() updater.InstallSource { return f.source }
+
 func (f *fixture) SetAutoCheckUpdates(on bool) error {
 	f.record("set-auto-check")
 	if f.failSet {
