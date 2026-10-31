@@ -150,9 +150,10 @@ func (s *shell) banner(c *ui.Context, kind, glyph string, label func(ink ui.Colo
 	ui.Row(c).Key("banner").Shrink(0).PaddingX(16).PaddingY(8).Gap(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 		Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(border).FontSize(textXS).Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-			g := ui.Icon(c, icon(glyph)).FontSize(14).TextColor(ink).Shrink(0)
 			if glyph == "loader-2" {
-				g.Rotate(g.Loop("spin", time.Second, ui.Linear) * 360)
+				loaderSpin(c, 14, ink)
+			} else {
+				ui.Icon(c, icon(glyph)).FontSize(14).TextColor(ink).Shrink(0)
 			}
 			label(ink)
 		})

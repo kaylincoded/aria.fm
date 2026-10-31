@@ -264,7 +264,7 @@ func (s *shell) playButton(c *ui.Context, contextURI string) {
 	b.Background(bg).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			if s.pendingPlayURI == contextURI {
-				ui.Spinner(c).Size(14, 14).TextColor(k.primaryFg)
+				loaderSpin(c, 14, k.primaryFg)
 			} else {
 				ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(k.primaryFg)
 			}

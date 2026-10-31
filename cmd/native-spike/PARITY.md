@@ -164,3 +164,9 @@ then needs a row.
 | `sidecar-log.js` | `applog.go` | ported (gap 5); the 80-line tail for exit reports has no use without a supervisor |
 | `sidecar-reclaim.js` | none | N/A: no port to reclaim. The single-instance lock (gap 4) replaces it |
 | `sidecar-supervisor.js` | none | N/A: no sidecar to respawn. A backend panic takes the whole process down instead; decide whether that needs anything beyond the log file |
+
+## Scripted checks
+
+| Check | Script | Result |
+|---|---|---|
+| Icons (aria.fm-cb0f.3) | `python3 tools/parity_icons.py ../../frontend/src` | 49 icons, all with a glyph and named in Go. Found: the five `Loader2` spinners were MyGo's spoked `ui.Spinner`, and the toast's spinner didn't turn; now `loaderSpin` everywhere |

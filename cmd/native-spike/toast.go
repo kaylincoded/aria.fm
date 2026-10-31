@@ -171,7 +171,7 @@ func (s *shell) drawToasts(c *ui.Context) {
 				}
 				box.Children(func() {
 					glyph, color := s.toastGlyph(t.icon)
-					ui.Icon(c, icon(glyph)).FontSize(13).TextColor(color).Margin(2, 0, 0, 0).Shrink(0)
+					toastGlyphEl(c, glyph, color).Margin(2, 0, 0, 0)
 					ui.Text(c, t.msg).FontSize(textXS).TextColor(ink).Grow(1).Basis(0).MinWidth(0)
 					x := ui.ButtonBase(c.Key("dismiss")).Padding(2).Margin(-2).Label("Dismiss")
 					op := float32(0.7)
@@ -194,4 +194,13 @@ func (s *shell) armToast(id int, now time.Time) {
 			t.until = now.Add(toastStickyTTL)
 		}
 	}
+}
+
+// toastGlyphEl is the toast's leading glyph; the spinner icon spins
+// (animate-spin), the rest stand still.
+func toastGlyphEl(c *ui.Context, glyph string, ink ui.Color) ui.Element {
+	if glyph == "loader-2" {
+		return loaderSpin(c, 13, ink)
+	}
+	return ui.Icon(c, icon(glyph)).FontSize(13).TextColor(ink).Shrink(0)
 }

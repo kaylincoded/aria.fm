@@ -369,3 +369,14 @@ func sectionIn(c *ui.Context, e ui.Element, since time.Time, i int) ui.Element {
 	}
 	return e.Opacity(p).Translate(0, 6*(1-p))
 }
+
+// loaderSpin is lucide's Loader2 with animate-spin: the three-quarter arc
+// turning once a second, linearly. ui.Spinner is AppKit's spokes, which is
+// not the glyph the frontend shows.
+func loaderSpin(c *ui.Context, size float32, ink ui.Color) ui.Element {
+	g := ui.Icon(c, icon("loader-2")).FontSize(size).TextColor(ink).Shrink(0)
+	if !reduceMotion(c) {
+		g.Rotate(g.Loop("spin", time.Second, ui.Linear) * 360)
+	}
+	return g
+}

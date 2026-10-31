@@ -218,7 +218,7 @@ func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 					// playTrackList keys pending on uris[0] with no offset —
 					// match that here.
 					if s.pendingPlayURI != "" && s.pendingPlayURI == uris[0] {
-						ui.Spinner(c).Size(12, 12).TextColor(k.primaryFg)
+						loaderSpin(c, 12, k.primaryFg)
 					} else {
 						ui.Icon(c, solidIcon("play")).FontSize(12).TextColor(k.primaryFg)
 					}
@@ -331,7 +331,7 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 			}
 			b.Children(func() {
 				if pending {
-					ui.Spinner(c).Size(14, 14).TextColor(k.primaryFg)
+					loaderSpin(c, 14, k.primaryFg)
 				} else {
 					ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(k.primaryFg)
 				}
