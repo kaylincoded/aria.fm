@@ -26,7 +26,17 @@ import { peekAccountProfile } from "../lib/userContext";
 import { isDarwinShell } from "../lib/platform";
 import * as zoom from "../lib/zoom";
 import type { AccountProfile } from "../types/spotify";
-import type { CacheStats, EQPreset, HotkeyHintMode, Settings, UpdateInfo, WhatsNewNotes } from "../types/ui";
+import type {
+  CacheStats,
+  EQPreset,
+  HotkeyHintMode,
+  InstallSource,
+  Settings,
+  UpdateChannel,
+  UpdateInfo,
+  WhatsNewNotes,
+} from "../types/ui";
+import { copyToClipboard } from "../lib/clipboard";
 import { EmptyState } from "./EmptyState";
 import { Toggle } from "./Toggle";
 import { useToast } from "./Toast";
@@ -822,6 +832,8 @@ function GeneralTab({
         </div>
       </div>
 
+      <UpdateChannelRow />
+
       <div className="flex items-start justify-between gap-4">
         <div className="flex flex-col">
           <span className="text-sm text-foreground/90">
@@ -872,6 +884,135 @@ function GeneralTab({
             </button>
           ))}
         </div>
+      </div>
+    </div>
+  );
+}
+
+// How each package manager is named in "Installed …" (aria.fm-pekr.3).
+const INSTALLED_BY: Record<string, string> = {
+  aur: "from the AUR",
+  copr: "from COPR",
+  apt: "with apt",
+  flatpak: "as a Flatpak",
+  homebrew: "with Homebrew",
+};
+
+const BETA_ELSEWHERE =
+  "Beta builds come as the AppImage, the macOS app and the Windows installer.";
+
+// UpdateChannelRow is Preferences ▸ General's update channel (aria.fm-pekr.3).
+// A self-updating install gets Stable / Beta. A package manager's install
+// cannot follow that, so it gets what the manager needs instead: the command
+// that swaps in the other channel's package, to copy and run in a terminal
+// (the app never runs it: it needs sudo and the helper's prompts), or where
+// beta builds come from when the manager has none yet.
+function UpdateChannelRow() {
+  const toast = useToast();
+  const [channel, setChannel] = useState<UpdateChannel | null>(null);
+  const [source, setSource] = useState<InstallSource | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    backend.GetUpdateChannel().then(setChannel).catch(logRejection("GetUpdateChannel"));
+    backend.GetInstallSource().then(setSource).catch(logRejection("GetInstallSource"));
+  }, []);
+
+  const choose = async (next: UpdateChannel) => {
+    if (channel === null || next === channel) return;
+    const prev = channel;
+    setChannel(next);
+    try {
+      await backend.SetUpdateChannel(next);
+    } catch (e) {
+      setChannel(prev);
+      toast.push(formatError(e, "Couldn't save setting"));
+    }
+  };
+
+  const copy = async (text: string) => {
+    if (await copyToClipboard(text)) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } else {
+      toast.push("Couldn't copy the command");
+    }
+  };
+
+  if (channel === null || source === null) return null;
+
+  if (source.manager !== "") {
+    const by = INSTALLED_BY[source.manager];
+    const onBeta = source.channel === "beta";
+    let detail: string;
+    if (source.other_package && source.switch_command) {
+      detail = onBeta
+        ? `Installed ${by} as ${source.package}, the beta. To go back to stable, run:`
+        : `Installed ${by} as ${source.package}. To get beta builds, run:`;
+    } else if (source.other_package) {
+      detail = onBeta
+        ? `Installed ${by} as ${source.package}, the beta. Install ${source.other_package} to go back to stable.`
+        : `Installed ${by} as ${source.package}. Install ${source.other_package} to get beta builds.`;
+    } else if (by) {
+      detail = `Installed ${by}, which has no beta builds yet. ${BETA_ELSEWHERE}`;
+    } else {
+      detail = `Installed by your package manager, which updates it. ${BETA_ELSEWHERE}`;
+    }
+    return (
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm text-foreground/90">Update channel</span>
+        <span className="text-xs text-muted-foreground/70">{detail}</span>
+        {source.switch_command && (
+          <div className="flex items-center gap-2">
+            <code className="flex-1 min-w-0 truncate rounded-md border border-border bg-background/60 px-2.5 py-1 font-mono text-xs text-foreground/90 select-all">
+              {source.switch_command}
+            </code>
+            <button
+              onClick={() => void copy(source.switch_command)}
+              className="px-3 py-1 text-xs border border-border hover:border-border/80 text-muted-foreground/90 hover:text-foreground rounded transition"
+            >
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const CHANNELS: { value: UpdateChannel; label: string }[] = [
+    { value: "stable", label: "Stable" },
+    { value: "beta", label: "Beta" },
+  ];
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col">
+        <span className="text-sm text-foreground/90">Update channel</span>
+        <span className="text-xs text-muted-foreground/70">
+          Beta gets release candidates before they ship. Going back to Stable
+          keeps the version you have until a newer release.
+        </span>
+      </div>
+      {/* The same segmented control as Hotkey hints below. */}
+      <div
+        className="mt-0.5 flex flex-shrink-0 rounded-lg border border-border bg-background/60 p-0.5"
+        role="radiogroup"
+        aria-label="Update channel"
+      >
+        {CHANNELS.map(({ value, label }) => (
+          <button
+            key={value}
+            role="radio"
+            aria-checked={channel === value}
+            onClick={() => void choose(value)}
+            className={`px-2.5 py-1 text-xs rounded-md transition whitespace-nowrap ${
+              channel === value
+                ? "bg-secondary text-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
     </div>
   );

@@ -88,10 +88,16 @@ type UISettings struct {
 //   - LastSeenVersion: the app version whose notes were last shown (or
 //     seeded at install). Not a preference — bookkeeping so the modal
 //     fires once per version.
+//
+//   - Channel: the releases this install follows, "stable" or "beta"
+//     (aria.fm-pekr.2). Empty means none was chosen, and the install
+//     follows the channel its build came from (updater.EffectiveChannel),
+//     so older files need no migration. Unknown values read as empty.
 type UpdateSettings struct {
 	AutoCheck        bool   `json:"auto_check"`
 	WhatsNewAutoShow bool   `json:"whats_new_auto_show"`
 	LastSeenVersion  string `json:"last_seen_version"`
+	Channel          string `json:"channel,omitempty"`
 }
 
 // CacheSettings holds librespot audio-cache preferences.

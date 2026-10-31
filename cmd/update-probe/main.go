@@ -45,6 +45,7 @@ type report struct {
 func main() {
 	from := flag.String("from", "", "version this install reports as (required)")
 	apply := flag.Bool("apply", false, "actually apply the update")
+	channel := flag.String("channel", "", `"stable" or "beta" (default: the channel -from's build follows)`)
 	timeout := flag.Duration("timeout", 20*time.Minute, "overall timeout")
 	flag.Parse()
 
@@ -57,7 +58,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 
-	info, err := updater.CheckForUpdate(ctx, *from)
+	info, err := updater.CheckForUpdate(ctx, *from, updater.EffectiveChannel(*channel, *from))
 	if err != nil {
 		r.Error = err.Error()
 		emit(r, 1)
