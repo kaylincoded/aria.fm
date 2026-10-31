@@ -1,0 +1,207 @@
+package main
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"math"
+	"slices"
+	"sync/atomic"
+	"time"
+
+	"aria.fm/internal/settings"
+	"aria.fm/pkg/types"
+)
+
+// fixture is a Backend with canned data: no session, no network, so the UI
+// can be looked at and tested without a Spotify account or a running
+// aria.fm. It embeds a nil Backend: a method no override covers panics,
+// which names what a new page needs added here. calls, when set, records
+// what the UI asked for.
+type fixture struct {
+	Backend
+	calls chan string
+	saved map[string]bool
+	// conn is the account and connectivity the fixture reports, which a
+	// test sets before the shell asks (fixture_states.go).
+	conn fixtureConn
+	// settings is the file the Preferences panes read and write
+	// (fixture_prefs.go), nil until something asks for it.
+	settings *settings.Settings
+	// failSet makes the Preferences setters fail, for the rollback path.
+	failSet bool
+	// transportGate, when set, holds Resume and Pause open until a test
+	// sends on it; transportErr fails the transport calls.
+	transportGate chan struct{}
+	transportErr  error
+	// failSave fails SaveTracks and RemoveSavedTracks.
+	failSave error
+	// savedFetches counts GetSavedTracks pages asked for, which a library
+	// that remounts asks for again (e2e/degraded.spec.ts).
+	savedFetches atomic.Int32
+}
+
+func newFixture() *fixture {
+	f := &fixture{saved: map[string]bool{}}
+	for _, t := range fixtureSavedAll() {
+		f.saved[t.ID] = true
+	}
+	return f
+}
+
+// transport records a transport call, then waits on transportGate (Resume
+// and Pause only) and returns transportErr.
+func (f *fixture) transport(name string) error {
+	f.record(name)
+	if f.transportGate != nil && (name == "play" || name == "pause") {
+		<-f.transportGate
+	}
+	return f.transportErr
+}
+
+func (f *fixture) record(s string) {
+	if f.calls != nil {
+		select {
+		case f.calls <- s:
+		default:
+		}
+	}
+}
+
+func (f *fixture) Resume() error                     { return f.transport("play") }
+func (f *fixture) Pause() error                      { return f.transport("pause") }
+func (f *fixture) Next() error                       { return f.transport("next") }
+func (f *fixture) Previous() error                   { return f.transport("previous") }
+func (f *fixture) Seek(int) error                    { f.record("seek"); return nil }
+func (f *fixture) SetVolume(int) error               { f.record("volume"); return nil }
+func (f *fixture) SetShuffle(bool) error             { f.record("shuffle"); return nil }
+func (f *fixture) SetRepeat(string) error            { f.record("repeat"); return nil }
+func (f *fixture) ShuffleLibrary() error             { f.record("shuffle-library"); return nil }
+func (f *fixture) PlayFromLibrary(string) error      { f.record("play-library"); return nil }
+func (f *fixture) AddToQueue(string) error           { f.record("queue"); return nil }
+func (f *fixture) StartRadio(string) error           { f.record("radio"); return nil }
+func (f *fixture) GetCurrentUserID() (string, error) { return "listener", nil }
+func (f *fixture) AddTracksToPlaylist(string, []string) error {
+	f.record("add-to-playlist")
+	return nil
+}
+
+// GetMyPlaylistsAll hands out a copy, as a response would: the UI edits
+// what it holds in place (an optimistic rename), and that must not leak
+// into the next test's fixture.
+func (f *fixture) GetMyPlaylistsAll() ([]types.Playlist, error) {
+	return slices.Clone(fixturePlaylists), nil
+}
+func (f *fixture) SaveTracks(ids []string) error {
+	f.record("like")
+	if f.failSave != nil {
+		return f.failSave
+	}
+	for _, id := range ids {
+		f.saved[id] = true
+	}
+	return nil
+}
+func (f *fixture) RemoveSavedTracks(ids []string) error {
+	f.record("unlike")
+	if f.failSave != nil {
+		return f.failSave
+	}
+	for _, id := range ids {
+		delete(f.saved, id)
+	}
+	return nil
+}
+func (f *fixture) CheckSavedTracks(ids []string) ([]bool, error) {
+	out := make([]bool, len(ids))
+	for i, id := range ids {
+		out[i] = f.saved[id]
+	}
+	return out, nil
+}
+func (f *fixture) CheckSavedAlbums(ids []string) ([]bool, error) { return make([]bool, len(ids)), nil }
+func (f *fixture) CheckFollowingArtists(ids []string) ([]bool, error) {
+	return make([]bool, len(ids)), nil
+}
+func (f *fixture) CheckSavedPlaylist(string) (bool, error) { return false, nil }
+func (f *fixture) GetSavedTracks(limit, offset int) (*types.SavedTracksPage, error) {
+	f.savedFetches.Add(1)
+	return fixtureSavedTracks(limit, offset), nil
+}
+
+// fixtureSongs are the named tracks the fixture's Liked Songs opens with;
+// fixtureSavedAll (fixture_librarytabs.go) carries the rest.
+var fixtureSongs = []types.Track{
+	fixtureTrack("Sleeptalk", "Sleeptalk (Deluxe)", 223_000, 0),
+	fixtureTrack("Crawl Back To My Coffin", "Creature In The Black Night", 242_000, 1),
+	fixtureTrack("Without Me", "Dark Sun", 224_000, 2),
+	fixtureTrack("Pale Moonlight", "Creature In The Black Night", 220_000, 1),
+	fixtureTrack("Neon Grave", "Dark Sun", 240_000, 2),
+	fixtureTrack("Dreamstate", "Dark Sun", 218_000, 2),
+	fixtureTrack("Burial Plot", "Sleeptalk (Deluxe)", 205_000, 0),
+	fixtureTrack("Midnight Lucidity", "Creature In The Black Night", 231_000, 1),
+}
+
+// fixtureArt is the artwork a track's own fixture file registers past the
+// album covers, appended in its init.
+var fixtureArt []func(*artwork)
+
+// fixtureHues tint each fixture cover: the first three are the Liked
+// Songs albums', the rest the library tabs' cards (aria.fm-epux.5).
+var fixtureHues = []float64{215, 345, 25, 190, 285, 55, 160, 320, 95, 240}
+
+func fixtureTrack(name, album string, ms, cover int) types.Track {
+	id := fmt.Sprintf("fx-%d-%s", cover, name)
+	return types.Track{
+		ID:         id,
+		URI:        "spotify:track:" + id,
+		Name:       name,
+		DurationMs: ms,
+		Artists:    []types.Artist{{ID: "ar-dayseeker", URI: "spotify:artist:ar-dayseeker", Name: "Dayseeker"}},
+		Album: types.Album{
+			ID: fmt.Sprintf("al-%d", cover), URI: fmt.Sprintf("spotify:album:al-%d", cover), Name: album,
+			Images: []types.Image{{URL: fmt.Sprintf("fixture:cover:%d", cover)}},
+		},
+	}
+}
+
+// fixtureCoverImage is a stand-in cover: a gradient in hue with a pale disc.
+func fixtureCoverImage(hue float64) image.Image {
+	const n = 160
+	img := image.NewRGBA(image.Rect(0, 0, n, n))
+	for y := range n {
+		for x := range n {
+			t := float64(y) / n
+			c := hsl(hue+40*t, 55, 18+30*t)
+			r, g, b := float64(c.R), float64(c.G), float64(c.B)
+			if d := math.Hypot(float64(x-n/2), float64(y)-n*0.4); d < 26 {
+				k := 1 - d/26
+				r, g, b = r+(255-r)*k, g+(240-g)*k, b+(230-b)*k
+			}
+			img.Set(x, y, color.RGBA{uint8(r), uint8(g), uint8(b), 255})
+		}
+	}
+	return img
+}
+
+// loadFixture fills s as a signed-in session would: the library loaded and
+// Pale Moonlight 2:30 in and playing, unless idle.
+func loadFixture(s *shell, now time.Time, idle bool) {
+	for i, h := range fixtureHues {
+		s.art.putImage(fmt.Sprintf("fixture:cover:%d", i), fixtureCoverImage(h))
+	}
+	for _, put := range fixtureArt {
+		put(s.art)
+	}
+	s.acct = account{signedIn: true, session: "connected", version: "0.5.0", cacheUsed: 96_800_000, cacheCap: 8 << 30}
+	// The session has been settled since before the window opened, and the
+	// reachability axis reads whatever the fixture holds (aria.fm-epux.8).
+	s.conn.stateSince, s.conn.reach = now, s.b.GetReachState()
+	page, _ := s.b.GetSavedTracks(50, 0)
+	s.setLikedSongs(page)
+	s.st.volume = 70
+	if idle {
+		return
+	}
+	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: true, ProgressMs: 150_000, RepeatState: "off"}, now)
+}

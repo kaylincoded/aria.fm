@@ -1,0 +1,206 @@
+package main
+
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// toastKind is Toast.tsx's ToastKind.
+type toastKind string
+
+const (
+	toastError toastKind = "error"
+	toastWarn  toastKind = "warn"
+	toastInfo  toastKind = "info"
+)
+
+const (
+	toastTTL       = 5 * time.Second
+	toastStickyTTL = 8 * time.Second
+)
+
+// toastItem is one toast on screen; icon is one of Toast.tsx's ToastIcon
+// names, "" for the kind's default.
+type toastItem struct {
+	id     int
+	msg    string
+	kind   toastKind
+	icon   string
+	sticky bool
+	until  time.Time // zero while a sticky one waits for the listener
+}
+
+// toasts is the ToastProvider's list. It belongs to the main thread.
+type toasts struct {
+	items []toastItem
+	next  int
+}
+
+// toast pushes a message, as toast.push does; an identical one already
+// showing is refreshed instead of stacked. It returns the toast's id, for
+// updateToast and dismissToast.
+func (s *shell) toast(msg string, kind toastKind, icon string) int {
+	return s.addToast(msg, kind, icon, false)
+}
+
+// toastSticky is pushSticky: it waits for a sign of the listener before its
+// countdown starts.
+func (s *shell) toastSticky(msg string, kind toastKind, icon string) int {
+	return s.addToast(msg, kind, icon, true)
+}
+
+func (s *shell) addToast(msg string, kind toastKind, icon string, sticky bool) int {
+	if msg == "" {
+		return 0
+	}
+	if icon == "" {
+		icon = map[toastKind]string{toastError: "error", toastWarn: "warn", toastInfo: "check"}[kind]
+	}
+	for i := range s.toasts.items {
+		if t := &s.toasts.items[i]; t.msg == msg && t.kind == kind {
+			if !t.sticky {
+				t.until = time.Now().Add(toastTTL)
+			}
+			return t.id
+		}
+	}
+	s.toasts.next++
+	t := toastItem{id: s.toasts.next, msg: msg, kind: kind, icon: icon, sticky: sticky}
+	if !sticky {
+		t.until = time.Now().Add(toastTTL)
+	}
+	s.toasts.items = append(s.toasts.items, t)
+	return t.id
+}
+
+// updateToast changes a showing toast's message, kind or icon.
+func (s *shell) updateToast(id int, msg string, kind toastKind, icon string) {
+	for i := range s.toasts.items {
+		if t := &s.toasts.items[i]; t.id == id && msg != "" {
+			if kind != "" && kind != t.kind && icon == "" {
+				icon = map[toastKind]string{toastError: "error", toastWarn: "warn", toastInfo: "check"}[kind]
+			}
+			t.msg = msg
+			if kind != "" {
+				t.kind = kind
+			}
+			if icon != "" {
+				t.icon = icon
+			}
+		}
+	}
+}
+
+func (s *shell) dismissToast(id int) {
+	out := s.toasts.items[:0]
+	for _, t := range s.toasts.items {
+		if t.id != id {
+			out = append(out, t)
+		}
+	}
+	s.toasts.items = out
+}
+
+// toastGlyphs maps ToastIcon to its lucide glyph and color.
+func (s *shell) toastGlyph(icon string) (string, ui.Color) {
+	k := &s.k
+	switch icon {
+	case "check":
+		return "check", k.success
+	case "queue":
+		return "list-plus", withAlpha(k.foreground, 0.7)
+	case "link":
+		return "link-2", withAlpha(k.foreground, 0.7)
+	case "trash":
+		return "trash-2", withAlpha(k.foreground, 0.7)
+	case "cache":
+		return "database", withAlpha(k.foreground, 0.7)
+	case "download":
+		return "download", withAlpha(k.foreground, 0.7)
+	case "spinner":
+		return "loader-2", withAlpha(k.foreground, 0.7)
+	case "warn":
+		return "alert-triangle", k.warning
+	}
+	return "x-circle", k.destructive
+}
+
+// drawToasts is the toast stack: top right, newest last.
+func (s *shell) drawToasts(c *ui.Context) {
+	k := &s.k
+	now := c.Now()
+	// Expire, and arm sticky toasts at the first sign of the listener.
+	live := s.toasts.items[:0]
+	var soonest time.Time
+	for _, t := range s.toasts.items {
+		if t.sticky && t.until.IsZero() && c.Modifiers() != 0 {
+			t.until = now.Add(toastStickyTTL)
+		}
+		if !t.until.IsZero() && !now.Before(t.until) {
+			continue
+		}
+		if !t.until.IsZero() && (soonest.IsZero() || t.until.Before(soonest)) {
+			soonest = t.until
+		}
+		live = append(live, t)
+	}
+	s.toasts.items = live
+	if len(live) == 0 {
+		return
+	}
+	if !soonest.IsZero() {
+		c.After(soonest.Sub(now))
+	}
+	ui.Overlay(c, func() {
+		ui.Column(c).Absolute().Top(16).Right(16).Width(384).Gap(8).Children(func() {
+			for _, t := range live {
+				border, ink := k.border, k.foreground
+				switch t.kind {
+				case toastError:
+					border, ink = withAlpha(k.destructive, 0.6), k.destructive
+				case toastWarn:
+					border = withAlpha(k.warning, 0.5)
+				}
+				id := t.id
+				box := ui.Row(c).Key(id).PaddingX(12).PaddingY(8).Radius(roundMD).Background(k.card).
+					BorderWidth(1).BorderColor(border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).
+					Gap(8).AlignItems(ui.Start)
+				if t.sticky && t.until.IsZero() && box.Hovered() {
+					s.armToast(id, now)
+				}
+				box.Children(func() {
+					glyph, color := s.toastGlyph(t.icon)
+					toastGlyphEl(c, glyph, color).Margin(2, 0, 0, 0)
+					ui.Text(c, t.msg).FontSize(textXS).TextColor(ink).Grow(1).Basis(0).MinWidth(0)
+					x := ui.ButtonBase(c.Key("dismiss")).Padding(2).Margin(-2).Label("Dismiss")
+					op := float32(0.7)
+					if x.Hovered() {
+						op = 1
+					}
+					if x.Clicked() {
+						s.dismissToast(id)
+					}
+					x.Opacity(op).Children(func() { ui.Icon(c, icon("x")).FontSize(12).TextColor(ink) })
+				})
+			}
+		})
+	})
+}
+
+func (s *shell) armToast(id int, now time.Time) {
+	for i := range s.toasts.items {
+		if t := &s.toasts.items[i]; t.id == id && t.until.IsZero() {
+			t.until = now.Add(toastStickyTTL)
+		}
+	}
+}
+
+// toastGlyphEl is the toast's leading glyph; the spinner icon spins
+// (animate-spin), the rest stand still.
+func toastGlyphEl(c *ui.Context, glyph string, ink ui.Color) ui.Element {
+	if glyph == "loader-2" {
+		return loaderSpin(c, 13, ink)
+	}
+	return ui.Icon(c, icon(glyph)).FontSize(13).TextColor(ink).Shrink(0)
+}

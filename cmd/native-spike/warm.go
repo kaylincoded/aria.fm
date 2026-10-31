@@ -1,0 +1,63 @@
+package main
+
+import (
+	"aria.fm/internal/webapi"
+	"aria.fm/pkg/types"
+)
+
+// warmAlbum is lib/entityCache's warmAlbum: the album under the pointer is
+// fetched before it is asked for, and once it is in hand its cover too
+// (prefetchAlbumCovers), so the page lands with both. Called every hovered
+// frame; load and art.get fetch once each.
+func (s *shell) warmAlbum(id string) {
+	if id == "" {
+		return
+	}
+	a, _, _ := load(s, "album:"+id, func(b Backend) (*types.Album, error) { return b.GetAlbum(id) })
+	if a != nil {
+		s.warmHero(artURL(a.Images, "large"))
+	}
+}
+
+// warmArtist is warmArtist with prefetchArtistImages.
+func (s *shell) warmArtist(id string) {
+	if id == "" {
+		return
+	}
+	a, _, _ := load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
+	if a != nil {
+		s.warmHero(artURL(a.Images, "large"))
+	}
+}
+
+// warmAccount is App.tsx's ensureAccountProfile, run once signed in: the
+// profile is fetched, then its avatar (warmImage). A failure is dropped so
+// the Account tab, opened later, asks again, as a later ensure retries.
+func (s *shell) warmAccount() {
+	if !s.acct.signedIn {
+		s.profileAsked, s.avatarWarmed = false, false
+		return
+	}
+	if !s.profileAsked {
+		s.profileAsked = true
+		load(s, "account-profile", func(b Backend) (*webapi.CurrentUser, error) { return b.GetAccountProfile() })
+		return
+	}
+	e, ok := s.cache["account-profile"]
+	if s.avatarWarmed || !ok || !e.done {
+		return
+	}
+	s.avatarWarmed = true
+	if e.err != nil {
+		s.forget("account-profile")
+	} else if p, _ := e.v.(*webapi.CurrentUser); p != nil {
+		s.art.get(artURL(p.Images, "small"))
+	}
+}
+
+// warmHero is imageCache's: the photo and its palette together, so the
+// backdrop color doesn't land a beat after the photo.
+func (s *shell) warmHero(url string) {
+	s.art.get(url)
+	s.art.palette(url)
+}
