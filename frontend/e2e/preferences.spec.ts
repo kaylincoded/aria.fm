@@ -171,3 +171,62 @@ for (const width of [463, 520, 600, 900]) {
     expect(footerHeight).toBeGreaterThanOrEqual(footerNeeds);
   });
 }
+
+// The update channel (aria.fm-pekr.3). A self-updating install chooses
+// Stable or Beta, and the choice is written through.
+test("the update channel writes the choice through", async ({ page }) => {
+  let wrote: unknown[] | null = null;
+  await installBackend(page, {
+    ...catalogHandlers,
+    SetUpdateChannel: (args: unknown[]) => {
+      wrote = args;
+      return null;
+    },
+  });
+  await installSocket(page);
+  await page.goto("/");
+  await openPreferences(page);
+
+  const channel = modal(page).getByRole("radiogroup", { name: "Update channel" });
+  await expect(channel.getByRole("radio", { name: "Stable" })).toHaveAttribute("aria-checked", "true");
+  await channel.getByRole("radio", { name: "Beta" }).click();
+  await expect(channel.getByRole("radio", { name: "Beta" })).toHaveAttribute("aria-checked", "true");
+  await expect.poll(() => wrote).toEqual(["beta"]);
+});
+
+// A package manager's install has no toggle: it gets the command that swaps
+// in the beta package, to copy, never run.
+test("an AUR install shows the command to switch, not the toggle", async ({ page }) => {
+  await installBackend(page, {
+    ...catalogHandlers,
+    GetInstallSource: {
+      manager: "aur",
+      package: "aria-fm-bin",
+      channel: "stable",
+      other_package: "aria-fm-beta-bin",
+      switch_command: "yay -S aria-fm-beta-bin",
+    },
+  });
+  await installSocket(page);
+  await page.goto("/");
+  await openPreferences(page);
+
+  await expect(modal(page).getByText("Installed from the AUR as aria-fm-bin. To get beta builds, run:")).toBeVisible();
+  await expect(modal(page).getByText("yay -S aria-fm-beta-bin", { exact: true })).toBeVisible();
+  await expect(modal(page).getByRole("radiogroup", { name: "Update channel" })).toHaveCount(0);
+  await modal(page).getByRole("button", { name: "Copy", exact: true }).click();
+  await expect(modal(page).getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+});
+
+test("a manager with no beta package says where betas are", async ({ page }) => {
+  await installBackend(page, {
+    ...catalogHandlers,
+    GetInstallSource: { manager: "copr", package: "aria-fm", channel: "stable", other_package: "", switch_command: "" },
+  });
+  await installSocket(page);
+  await page.goto("/");
+  await openPreferences(page);
+
+  await expect(modal(page).getByText(/Installed from COPR, which has no beta builds yet\./)).toBeVisible();
+  await expect(modal(page).getByRole("radiogroup", { name: "Update channel" })).toHaveCount(0);
+});
