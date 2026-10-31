@@ -71,7 +71,7 @@ func TestNarrowDrawer(t *testing.T) {
 	if tt.HasText("sign out") {
 		t.Error("sidebar docked below xs")
 	}
-	if err := tt.Click("Navigation"); err != nil {
+	if err := tt.Click("Open navigation"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -362,5 +362,15 @@ func TestDetailPlaceholder(t *testing.T) {
 		if !tt.HasText(want) {
 			t.Errorf("no %q: %q", want, tt.Texts())
 		}
+	}
+}
+
+// Below xs the back bar's menu button is "Open navigation" to assistive
+// technology and "Navigation" as its tooltip, as BackBar's aria-label and
+// title.
+func TestOpenNavigationLabel(t *testing.T) {
+	_, tt, _ := newTestShell(t, 420, 760, false)
+	if _, ok := tt.Find("Open navigation"); !ok {
+		t.Errorf("no Open navigation: %q", tt.Texts())
 	}
 }

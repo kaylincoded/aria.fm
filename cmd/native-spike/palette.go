@@ -154,6 +154,8 @@ func (s *shell) paletteInput(c *ui.Context, p *paletteState, rows []paletteRow) 
 		BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
 		in := ui.TextInput(c.Key("palette-query"), &p.query).
 			Placeholder("Search tracks, artists, albums — or jump to…").Label("Command palette").
+			// The dialog's visually hidden Description (aria.fm-135s).
+			Description("Search tracks, artists, albums and playlists, or jump to a page.").
 			Grow(1).MinWidth(0).FontSize(textSM).Background(ui.Color{}).BorderWidth(0).Padding(0).AutoFocus()
 		if in.Changed() {
 			p.typedAt, p.userNav = c.Now(), false
