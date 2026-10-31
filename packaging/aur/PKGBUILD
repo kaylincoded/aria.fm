@@ -69,4 +69,8 @@ LAUNCHER
   # Icon under the name the desktop file references (Icon=aria).
   install -Dm644 aria.png "${pkgdir}/usr/share/icons/hicolor/512x512/apps/aria.png"
   install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  # Who installed this copy (aria.fm-pekr.8): Preferences reads it to show
+  # the command that moves the install to the beta package and back.
+  install -d "${pkgdir}/usr/share/aria-fm"
+  echo "aur ${pkgname}" > "${pkgdir}/usr/share/aria-fm/install-source"
 }

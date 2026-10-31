@@ -107,6 +107,14 @@ func (a *App) IsManagedInstall() bool {
 	return false
 }
 
+// GetInstallSource reports who installed this copy when it was not the app
+// itself (aria.fm-pekr.8): Preferences shows a package-managed install the
+// command that moves it to the other channel, in place of the Stable / Beta
+// control, which only a self-updating install can follow.
+func (a *App) GetInstallSource() updater.InstallSource {
+	return updater.DetectInstallSource(a.IsManagedInstall())
+}
+
 // SetAutoCheckUpdates persists the auto-check-on-launch preference
 // (Preferences ▸ General toggle).
 func (a *App) SetAutoCheckUpdates(on bool) error {
