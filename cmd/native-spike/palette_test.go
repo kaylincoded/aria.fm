@@ -307,3 +307,25 @@ func TestPalettePlaylistMenu(t *testing.T) {
 		t.Error("the palette stayed open behind the dialog")
 	}
 }
+
+// A press on the scrim beside the palette closes it, as the dialog's
+// pointer-down-outside does; a press inside it doesn't.
+func TestPaletteClosesOnPressOutside(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.openPalette()
+	settle(tt)
+	r, ok := tt.Find("Command palette")
+	if !ok {
+		t.Fatalf("no palette: %q", tt.Texts())
+	}
+	tt.ClickAt(r.X+20, r.Y+20)
+	settle(tt)
+	if !s.paletteOpen {
+		t.Fatal("a press inside the palette closed it")
+	}
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H+60)
+	settle(tt)
+	if s.paletteOpen {
+		t.Error("a press on the scrim left the palette open")
+	}
+}
