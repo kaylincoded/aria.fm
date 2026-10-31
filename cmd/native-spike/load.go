@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"time"
 )
 
@@ -34,7 +33,7 @@ func load[T any](s *shell, key string, fetch func(b Backend) (T, error)) (v T, d
 	go func() {
 		got, err := fetch(b)
 		if err != nil {
-			log.Printf("native: load %s: %v", key, err)
+			logQuiet("load "+key, err)
 		}
 		s.update(func() {
 			if s.cache[key] != e {

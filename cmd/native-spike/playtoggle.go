@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"strings"
 
 	"aria.fm/app"
@@ -88,7 +87,7 @@ func (s *shell) runQuiet(name string, fn func() error) {
 // while paused) and the next tick reconciles; the banner already covers an
 // unhealthy session, and a dead backend (aria.fm-ry1t).
 func (s *shell) quietFailure(name string, err error) {
-	log.Printf("native: %s: %v", name, err)
+	logQuiet(name, err)
 	msg := err.Error()
 	if strings.Contains(msg, "403") && strings.Contains(msg, "Restriction violated") {
 		return
