@@ -1,7 +1,6 @@
 package main
 
 import (
-	"math"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -122,9 +121,6 @@ func isASCII(s string) bool {
 	}
 	return true
 }
-
-// sinTurn is sin of a fraction of a turn.
-func sinTurn(t float64) float64 { return math.Sin(2 * math.Pi * t) }
 
 // playInContext is App.tsx's handlePlayInContext: start at trackURI but keep
 // the album or playlist context, so Next advances through it.

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/pkg/types"
@@ -159,7 +161,8 @@ func (s *shell) rowTitle(c *ui.Context, title string, o trackRowOpts, ink ui.Col
 func (s *shell) rowLead(c *ui.Context, t *types.Track, o trackRowOpts, size float32, hover bool) {
 	k := &s.k
 	numbered := o.trackNumber > 0
-	ui.Box(c).Size(size, size).Shrink(0).Children(func() {
+	lead := ui.Box(c).Size(size, size).Shrink(0)
+	lead.Children(func() {
 		switch {
 		case numbered:
 			// The number column is centered in its square, as the row's
@@ -171,8 +174,10 @@ func (s *shell) rowLead(c *ui.Context, t *types.Track, o trackRowOpts, size floa
 					FontFeatures("tnum").TextColor(withAlpha(k.mutedForeground, 0.7))
 			})
 		default:
-			if bmp := s.art.get(artURL(t.Album.Images, "small")); bmp != nil {
-				ui.Image(c, bmp).Size(size, size).Fit(ui.Cover).Radius(roundSM)
+			bmp := s.art.get(artURL(t.Album.Images, "small"))
+			o := imgFade(c, lead, bmp != nil)
+			if bmp != nil {
+				ui.Image(c, bmp).Size(size, size).Fit(ui.Cover).Radius(roundSM).Opacity(o)
 			} else {
 				ui.Box(c).Size(size, size).Radius(roundSM).Background(k.secondary)
 			}
@@ -201,19 +206,30 @@ func (s *shell) rowLead(c *ui.Context, t *types.Track, o trackRowOpts, size floa
 	})
 }
 
-// eqGlyph is TrackRow's EqGlyph: three bars, moving while playing.
+// eqGlyph is TrackRow's EqGlyph: the row's non-color playing cue. The
+// bars rest at staggered static heights (.eq-bar) so the paused state
+// still reads as "this row is loaded" — its number is hidden — and
+// .eq-bar-live bounces each of them a quarter-second behind the one
+// before. Reduced motion falls back to the static bars, as the media
+// query in globals.css does.
+//
+// Painted rather than laid out: .eq-bar-live animates scaleY only,
+// composited, with no layout and no React render, and a drawing that moves
+// from its own Draw paints without building the view (aria.fm-epux.9).
 func (s *shell) eqGlyph(c *ui.Context, playing bool) {
 	k := &s.k
-	ui.Row(c).Height(14).Gap(2).AlignItems(ui.End).Children(func() {
+	live := playing && !reduceMotion(c)
+	ui.Box(c).Size(eqW, eqH).Draw(func(p *ui.Painter, r ui.Rect) {
 		for i := range 3 {
-			h := float32(5)
-			if playing {
-				// .eq-bar-live: each bar rises and falls on its own phase.
-				ph := float64(c.Now().UnixMilli()%900)/900 + float64(i)*0.33
-				h = 4 + 10*float32(0.5+0.5*sinTurn(ph))
-				c.AnimationFrame()
+			g := eqRest[i]
+			if live {
+				g = eqBounce(p.Now(), time.Duration(i)*eqBeat)
 			}
-			ui.Box(c).Key(i).Size(3, h).Radius(roundFull).Background(k.primary)
+			h := eqH * g
+			p.Fill(ui.Rect{X: r.X + float32(i)*(eqBar+eqGap), Y: r.Y + eqH - h, W: eqBar, H: h}, k.primary, eqBar/2)
+		}
+		if live {
+			p.AnimationFrame()
 		}
 	})
 }
@@ -269,6 +285,8 @@ func (s *shell) likeButton(c *ui.Context, key, trackID string, size, pad float32
 	case b.Hovered():
 		ink = k.foreground
 	}
+	// A heart is a control you operate, so it springs (CONTROL_SPRING).
+	controlSpring(c, b)
 	if b.Clicked() {
 		s.toggleSaved(libTrack, trackID, "Could not update Liked Songs")
 	}
@@ -299,8 +317,11 @@ func (s *shell) glyphButton(c *ui.Context, key, name, label string, size, pad fl
 	return b
 }
 
-// toggle is shuffle's and repeat's button: the brand color when on.
-func (s *shell) toggle(c *ui.Context, key, glyph, label string, on bool, size float32, disabled bool) bool {
+// toggle is shuffle's and repeat's button: the brand color when on. It
+// returns the button rather than its click so the caller can hang motion
+// on it — the transport's copies wear CONTROL_SPRING and the More sheet's
+// do not (aria.fm-epux.9).
+func (s *shell) toggle(c *ui.Context, key, glyph, label string, on bool, size float32, disabled bool) ui.Element {
 	k := &s.k
 	b := ui.ButtonBase(c.Key(key)).Padding(4).Label(label).Tooltip(label).Disabled(disabled).KeepFocus().Cursor(ui.CursorPointer)
 	ink := k.mutedForeground
@@ -313,5 +334,5 @@ func (s *shell) toggle(c *ui.Context, key, glyph, label string, on bool, size fl
 		ink = k.foreground
 	}
 	b.Opacity(dim(disabled, 0.4)).Children(func() { ui.Icon(c, icon(glyph)).FontSize(size).TextColor(ink) })
-	return b.Clicked()
+	return b
 }
