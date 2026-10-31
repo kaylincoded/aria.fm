@@ -83,9 +83,12 @@ type shell struct {
 	// (reach.go, aria.fm-epux.8).
 	conn conn
 
-	// sidebarRail is the user's collapse preference; under md the sidebar
-	// is a rail regardless.
-	sidebarRail bool
+	// sidebarMode is App.tsx's: "auto" (a rail below md, expanded above,
+	// the default) until the user picks "rail" or "expanded", which then
+	// holds at every width — so the rail's expand button expands even a
+	// narrow window (aria.fm-b0a4). In memory: the web keeps it in
+	// localStorage, and the native app has no store yet (aria.fm-epux.12).
+	sidebarMode string
 	navOpen     bool
 	moreOpen    bool
 	queueOpen   bool
@@ -210,7 +213,7 @@ func (s *shell) view(c *ui.Context) {
 		}
 		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			if w >= bpXS {
-				s.sidebar(c, s.sidebarRail || w < bpMD, false)
+				s.sidebar(c, s.sidebarCollapsed(w), false)
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				s.connectionBanner(c, w)
@@ -400,4 +403,10 @@ func (s *shell) focusTheme(c *ui.Context) {
 	t.Focus, t.Font, t.Text = ring, fontSans, ink
 	c.SetTheme(&t)
 	s.focusRing, s.themeInk = ring, ink
+}
+
+// sidebarCollapsed is App.tsx's: derived, so a resize moves an "auto"
+// sidebar without touching the preference.
+func (s *shell) sidebarCollapsed(w float32) bool {
+	return s.sidebarMode == "rail" || (s.sidebarMode != "expanded" && w < bpMD)
 }
