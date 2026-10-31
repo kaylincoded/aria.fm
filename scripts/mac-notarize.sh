@@ -3,7 +3,8 @@
 #
 #   scripts/mac-notarize.sh <version-string>
 #
-# Run on the Mac, after scripts/package-electron.sh has produced the artifacts.
+# Run on the Mac by scripts/package-native.sh mac, which writes the artifacts
+# to dist/mac (ARIA_MAC_OUT overrides it).
 # Works over ssh: the signing keychain is unlocked per invocation.
 #
 # electron-builder signs the .app (the Go sidecar via "binaries") but neither
@@ -20,7 +21,7 @@ VER="${1:?usage: mac-notarize.sh <version-string>}"
 ID="${ARIA_SIGNING_IDENTITY:-Developer ID Application: … (JUY86U46YQ)}"
 KC="${ARIA_SIGNING_KEYCHAIN:-$HOME/Library/Keychains/aria-signing.keychain-db}"
 PROFILE="${ARIA_NOTARY_PROFILE:-aria-notary}"
-OUT="dist/electron"
+OUT="${ARIA_MAC_OUT:-dist/mac}"
 
 scripts/mac-signing-keychain.sh unlock || exit 1
 
