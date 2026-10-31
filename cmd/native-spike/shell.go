@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -98,6 +97,9 @@ type shell struct {
 	pendingPlayURI string
 	// playTog is the play/pause toggle's in-flight guard (playtoggle.go).
 	playTog playToggle
+	// relaunch restarts the app (MyGo's App.Relaunch), lib/shellRestart's
+	// restartShell; nil where there is no shell to ask (canRestart false).
+	relaunch func()
 	// profileAsked and avatarWarmed are warmAccount's: the profile was
 	// asked for this sign-in, and its avatar after it landed.
 	profileAsked, avatarWarmed bool
@@ -162,7 +164,7 @@ func newShell(b Backend, update func(func())) *shell {
 func (s *shell) run(name string, fn func() error) {
 	go func() {
 		if err := fn(); err != nil {
-			log.Printf("native: %s: %v", name, err)
+			logQuiet(name, err)
 		}
 	}()
 }
@@ -171,7 +173,7 @@ func (s *shell) run(name string, fn func() error) {
 func (s *shell) do(name, failMsg string, fn func() error) {
 	go func() {
 		if err := fn(); err != nil {
-			log.Printf("native: %s: %v", name, err)
+			logQuiet(name, err)
 			s.update(func() { s.toast(formatError(err, failMsg), toastError, "") })
 		}
 	}()
