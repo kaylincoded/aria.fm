@@ -439,3 +439,28 @@ func TestUpdateOffersRestart(t *testing.T) {
 		t.Errorf("relaunched %d times", relaunched)
 	}
 }
+
+// Closing Preferences re-reads the sidebar's cache readout: Apply and Clear
+// cache both change it (App.tsx's onClose).
+func TestClosingPreferencesRefreshesTheCacheReadout(t *testing.T) {
+	s, tt, _ := openPrefs(t, 1280, 800)
+	s.acct.cacheUsed = 1
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if s.preferencesOpen || s.acct.cacheUsed != 96_800_000 {
+		t.Errorf("open %v, readout %d: not refreshed on close", s.preferencesOpen, s.acct.cacheUsed)
+	}
+}
+
+// connect:connected refreshes it too, so the readout shows the warm cache
+// from the last run once the session is up.
+func TestSessionUpRefreshesTheCacheReadout(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.acct.cacheUsed = 1
+	e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
+	e.Emit("connect:connected", nil)
+	settle(tt)
+	if s.acct.cacheUsed != 96_800_000 {
+		t.Errorf("readout %d after connect:connected", s.acct.cacheUsed)
+	}
+}

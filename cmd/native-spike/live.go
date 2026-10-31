@@ -122,6 +122,13 @@ func loadLive(a *app.App, s *shell, update func(func())) {
 			s.applySession(ss, at)
 		})
 	}()
+	// The readout follows the cache as it fills, every 30s (App.tsx's
+	// cacheTimer).
+	go func() {
+		for range time.Tick(30 * time.Second) {
+			update(s.refreshCache)
+		}
+	}()
 	// The backend owns the What's New gate; nothing pending means stay
 	// silent (aria.fm-7lx1).
 	s.pendingWhatsNew()
@@ -178,6 +185,10 @@ func (e *emitter) Emit(event string, data any) {
 		if p, ok := data.(app.ReachStatePayload); ok {
 			e.update(func() { e.s.conn.reach = p })
 		}
+	case "connect:connected":
+		// Refresh on session bring-up so the readout shows the warm-cache
+		// size from the previous run.
+		e.update(e.s.refreshCache)
 	case "connect:revoked":
 		// The refresh token is dead (revoked, or a password change). Drop to
 		// the sign-in stage and say so — retrying cannot recover it.
