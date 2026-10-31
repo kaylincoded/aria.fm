@@ -1,6 +1,8 @@
 package main
 
 import (
+	"aria.fm/pkg/types"
+
 	"github.com/egoist/mygo/ui"
 
 	"fmt"
@@ -302,5 +304,29 @@ func TestRailExpandsBelowMd(t *testing.T) {
 	settle(tt)
 	if tt.HasText("sign out") {
 		t.Error("Collapse sidebar left it expanded")
+	}
+}
+
+// librespot's pause is the truth at once; the Web API's polls keep saying
+// playing for a couple of seconds after, and must not flip the bar back
+// (App.tsx's player-event authority window). Past the window, a poll
+// stands again.
+func TestPauseHoldsAgainstStalePolls(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
+	stale := func() *types.PlaybackState {
+		return &types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: true, ProgressMs: 152_000, RepeatState: "off"}
+	}
+	e.Emit("player:paused", nil)
+	settle(tt)
+	e.Emit("playback:state", stale()) // the poll that still says playing
+	settle(tt)
+	if s.st.playing || !tt.HasText("Resume") {
+		t.Errorf("a stale poll flipped the bar back to playing: playing %v", s.st.playing)
+	}
+	// After the window, the poll is the truth again.
+	s.st.apply(stale(), s.st.lastPlayerEvent.Add(playerAuthority+time.Second))
+	if !s.st.playing {
+		t.Error("past the window, a poll should stand")
 	}
 }

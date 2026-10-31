@@ -145,6 +145,12 @@ func (e *emitter) Emit(event string, data any) {
 				e.s.pendingPlayURI = ""
 			}
 		})
+	case "player:paused", "player:playing":
+		// The player's own word, at once; the next polls wait on it
+		// (nowPlaying.apply).
+		playing := event == "player:playing"
+		at := time.Now()
+		e.update(func() { e.s.st.playerEvent(playing, at) })
 	case "session:state":
 		if p, ok := data.(app.SessionStatePayload); ok {
 			at := time.Now()
