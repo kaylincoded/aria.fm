@@ -128,6 +128,13 @@ func (s *shell) commandPalette(c *ui.Context, w float32) {
 			if panel.OverlayShortcut(0, ui.KeyEscape) {
 				s.paletteOpen = false
 			}
+			// A press on the scrim closes it, as Radix's Dialog does on a
+			// pointer down outside its content. Not while a row's menu is
+			// open: that menu is its own overlay, and a press in it would
+			// read as outside the panel.
+			if panel.PressedOutside() && !s.menu.open {
+				s.paletteOpen = false
+			}
 			panel.Children(func() {
 				s.paletteInput(c, p, rows)
 				s.paletteList(c, p, rows, h)
