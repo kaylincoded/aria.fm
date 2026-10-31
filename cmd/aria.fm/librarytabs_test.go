@@ -280,7 +280,7 @@ func TestTabSwitchScrollsToTop(t *testing.T) {
 }
 
 // TestLibraryTabScreenshots writes each tab at the widths the grid changes
-// column count at into $SPIKE_SHOTS, for looking at.
+// column count at into $ARIA_SHOTS, for looking at.
 func TestLibraryTabScreenshots(t *testing.T) {
 	for _, sz := range []struct{ w, h int }{{1600, 900}, {1100, 760}, {800, 700}, {622, 685}, {420, 760}} {
 		for _, tab := range []string{"songs", "albums", "artists", "playlists"} {

@@ -380,7 +380,7 @@ func TestNarrowPreferences(t *testing.T) {
 }
 
 // TestPreferencesScreenshots writes a frame per tab and per width into
-// $SPIKE_SHOTS, for looking at.
+// $ARIA_SHOTS, for looking at.
 func TestPreferencesScreenshots(t *testing.T) {
 	for _, w := range []int{1600, 1100, 800, 622, 420} {
 		h := 900

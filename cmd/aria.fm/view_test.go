@@ -143,7 +143,7 @@ func TestTrackMenu(t *testing.T) {
 }
 
 // TestScreenshots writes frames at the widths the layout changes at into
-// $SPIKE_SHOTS, for looking at.
+// $ARIA_SHOTS, for looking at.
 func TestScreenshots(t *testing.T) {
 	for _, sz := range []struct {
 		w, h int

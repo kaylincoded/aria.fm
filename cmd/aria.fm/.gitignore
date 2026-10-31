@@ -1,0 +1,3 @@
+# The app's own binary: `go build` here drops it beside the source, and
+# 48 MB of it has no business in the history (aria.fm-epux.4).
+/aria.fm

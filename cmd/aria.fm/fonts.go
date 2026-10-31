@@ -35,7 +35,7 @@ func registerFonts() {
 			err = ui.RegisterFont(data, family)
 		}
 		if err != nil {
-			log.Printf("native-spike: font %s: %v", file, err)
+			log.Printf("aria.fm: font %s: %v", file, err)
 		}
 	}
 }

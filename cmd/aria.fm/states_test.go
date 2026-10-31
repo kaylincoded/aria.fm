@@ -546,7 +546,7 @@ func TestSplitBullet(t *testing.T) {
 }
 
 // TestStateScreenshots writes each surface at the widths the layout changes
-// at into $SPIKE_SHOTS, for looking at.
+// at into $ARIA_SHOTS, for looking at.
 func TestStateScreenshots(t *testing.T) {
 	widths := []struct{ w, h int }{{1600, 900}, {1100, 760}, {800, 700}, {622, 685}, {420, 760}}
 	for _, sz := range widths {
