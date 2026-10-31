@@ -23,6 +23,15 @@ func main() {
 	fixture := flag.Bool("fixture", false, "show a canned track instead of the real player")
 	flag.Parse()
 
+	mygo.App.SetName("aria.fm")
+	// One aria.fm at a time (Electron's requestSingleInstanceLock): a
+	// second launch would start a second backend and librespot device. It
+	// hands over to the first, which comes to the front. The fixture has
+	// neither, so it runs beside the real app.
+	if !*fixture && !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+	setupLogging()
 	registerFonts()
 	mygo.App.WhenReady(func() {
 		// The window exists before anything that updates it starts: App's
@@ -50,6 +59,12 @@ func main() {
 			MinHeight:       480,
 			BackgroundColor: "#000000",
 			Content:         ui.View(s.view),
+		})
+		mygo.App.OnSecondInstance(func([]string, string) {
+			if win.IsMinimized() {
+				win.Restore()
+			}
+			win.Focus()
 		})
 		if a != nil {
 			a.SetEmitter(&emitter{update: update, s: s, a: a})
