@@ -417,13 +417,14 @@ func TestAccountBlocked(t *testing.T) {
 			}
 		})
 	}
-	// A detail page slides over the prompt, as PageStack does.
+	// The prompt stays over a detail page too: App.tsx gives the cover
+	// z-30 and PageStack's root z-index 1, siblings in one container.
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.acct.session = sessionPremiumRequired
 	s.navAlbum("al-1")
 	settle(tt)
-	if tt.HasText("aria.fm needs Spotify Premium") {
-		t.Errorf("the prompt stayed over the detail page: %q", tt.Texts())
+	if !tt.HasText("aria.fm needs Spotify Premium") {
+		t.Errorf("a detail page slid over the prompt: %q", tt.Texts())
 	}
 }
 
