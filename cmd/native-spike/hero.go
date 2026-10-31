@@ -183,13 +183,30 @@ func (s *shell) heroMedia(c *ui.Context, src string, fade float32, reduced bool)
 		} else {
 			slot.AnimatePose(ui.Pose{Fade: photoFade}, heroPhotoAnim)
 		}
-		slot.Children(func() {
-			if bmp != nil {
-				img := ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Opacity(photoOpacity)
-				if photoBlur > 0 {
-					img.Blur(photoBlur)
-				}
+		if bmp != nil {
+			// object-cover at object-position center 20%, which ui.Cover
+			// (centered) can't say: painted, anchored as the frost is.
+			iw, ih := bmp.Size()
+			tint := ui.RGBA(255, 255, 255, photoOpacity)
+			slot.Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Clip(r, 0, func() {
+					p.ImageRegion(bmp, ui.Rect{}, coverAnchored(r, iw, ih, 0.2), ui.ImageOptions{Tint: tint})
+				})
+			})
+			if photoBlur > 0 {
+				slot.Blur(photoBlur)
 			}
-		})
+		}
 	})
+}
+
+// coverAnchored is where an iw × ih image goes to cover box as CSS's
+// object-fit: cover with object-position: center ay does: scaled to cover,
+// centered across, and its vertical overflow split ay above and the rest
+// below. HeroMedia's photo uses center 20%, and the frost panel crops its
+// copy the same way.
+func coverAnchored(box ui.Rect, iw, ih int, ay float32) ui.Rect {
+	scale := max(box.W/float32(iw), box.H/float32(ih))
+	dw, dh := float32(iw)*scale, float32(ih)*scale
+	return ui.Rect{X: box.X + (box.W-dw)/2, Y: box.Y + (box.H-dh)*ay, W: dw, H: dh}
 }

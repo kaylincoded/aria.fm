@@ -57,9 +57,7 @@ func (s *shell) frostPanel(c *ui.Context, key, heroURL string, scroller ui.Eleme
 		// scroller's corner, cropped the same way (object-position center
 		// 20%).
 		iw, ih := bmp.Size()
-		scale := max(stage.W/float32(iw), wh/float32(ih))
-		dw, dh := float32(iw)*scale, float32(ih)*scale
-		dst := ui.Rect{X: stage.X + (stage.W-dw)/2, Y: stage.Y + (wh-dh)*0.2, W: dw, H: dh}
+		dst := coverAnchored(ui.Rect{X: stage.X, Y: stage.Y, W: stage.W, H: wh}, iw, ih, 0.2)
 		tint := ui.RGBA(255, 255, 255, frostOpacity*fade)
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Clip(r, rounded, func() {

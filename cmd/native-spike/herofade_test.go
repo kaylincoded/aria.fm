@@ -118,3 +118,20 @@ func heroTint(tt *ui.Tester) float64 {
 	}
 	return sum / float64(n)
 }
+
+// object-position: center 20%: the hero covers its box with the image's
+// overflow split 20/80 top to bottom (and centered across), where ui.Cover
+// splits it evenly. The frost panel crops the same way, so the two line up.
+func TestCoverAnchored(t *testing.T) {
+	box := ui.Rect{X: 10, Y: 0, W: 1000, H: 800}
+	// A square image covering a wide box overflows vertically by 200.
+	got := coverAnchored(box, 1000, 1000, 0.2)
+	if got != (ui.Rect{X: 10, Y: -40, W: 1000, H: 1000}) {
+		t.Errorf("tall overflow: %v, want 20%% of the 200 above the box", got)
+	}
+	// A wide image overflows across, centered.
+	got = coverAnchored(ui.Rect{W: 400, H: 400}, 800, 400, 0.2)
+	if got != (ui.Rect{X: -200, Y: 0, W: 800, H: 400}) {
+		t.Errorf("wide overflow: %v, want it centered", got)
+	}
+}
