@@ -411,3 +411,31 @@ func TestPreferencesScreenshots(t *testing.T) {
 		t.Errorf("the detected desktop theme isn't offered: %q", tt.Texts())
 	}
 }
+
+// With a shell that can relaunch (Electron's app:restart, MyGo's
+// App.Relaunch), an installed update says so and offers Restart now
+// (aria.fm-qcdr) instead of leaving the restart to the listener.
+func TestUpdateOffersRestart(t *testing.T) {
+	s, tt, calls := openPrefs(t, 1280, 800)
+	relaunched := 0
+	s.relaunch = func() { relaunched++ }
+	if err := tt.Click("About"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	tt.Click("Check for updates")
+	next(t, calls)
+	settle(tt)
+	tt.Click("Download & install")
+	next(t, calls)
+	settle(tt)
+	if !tt.HasText("Update installed.") || tt.HasText("Update installed — restart aria.fm to finish.") {
+		t.Fatalf("outcome: %q", tt.Texts())
+	}
+	if err := tt.Click("Restart now"); err != nil {
+		t.Fatal(err)
+	}
+	if relaunched != 1 {
+		t.Errorf("relaunched %d times", relaunched)
+	}
+}

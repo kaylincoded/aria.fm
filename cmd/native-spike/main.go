@@ -53,6 +53,7 @@ func main() {
 			}
 			s = newShell(a, update)
 			s.art.images = images
+			s.relaunch = mygo.App.Relaunch
 			s.st.volume = float64(a.GetLocalVolume())
 		}
 		win = mygo.NewWindow(mygo.WindowOptions{
