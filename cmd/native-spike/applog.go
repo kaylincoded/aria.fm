@@ -51,10 +51,14 @@ func setupLogging() {
 	if err != nil {
 		return
 	}
-	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
 	if isTerminal(os.Stderr) {
+		// The terminal keeps the output; the file gets a copy of the log,
+		// and the crash report, which the runtime writes to the terminal.
+		_ = debug.SetCrashOutput(f, debug.CrashOptions{})
 		log.SetOutput(io.MultiWriter(os.Stderr, f))
 	} else {
+		// fd 2 is the file now, so the runtime's crash report lands there
+		// already: SetCrashOutput too would write it twice, interleaved.
 		redirectStd(f)
 		log.SetOutput(f)
 	}
