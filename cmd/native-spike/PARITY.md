@@ -172,6 +172,7 @@ then needs a row.
 | Icons (aria.fm-cb0f.3) | `python3 tools/parity_icons.py ../../frontend/src` | 49 icons, all with a glyph and named in Go. Found: the five `Loader2` spinners were MyGo's spoked `ui.Spinner`, and the toast's spinner didn't turn; now `loaderSpin` everywhere |
 | Routes (aria.fm-cb0f.4) | `python3 tools/parity_routes.py ../../frontend/src` | 8 kinds: six pages, and show/episode on DetailPlaceholder as in the TSX (nothing navigates to them). Found: the placeholder's copy and tracking differed; now word for word |
 | Shortcuts (aria.fm-cb0f.6) | by hand, clause by clause against `useGlobalShortcuts.ts` (behavior, not a table) | Found and fixed: What's New didn't hold the keymap (palette chord, Alt+←, Escape); Ctrl/⌘+S failures toasted with a prefix instead of through runQuiet. **Unverified:** Space ignoring key repeat (`e.repeat`); the tester can't send a repeat |
+| Menus (aria.fm-cb0f.7) | by hand, `lib/menus/*.ts` and every `build*Menu` call site against `menus.go` | Items, labels, checks, submenus, separators and failure prefixes match. Found and fixed: the album page's own menu showed "Go to radio" (its call site passes no `navRadio`); a row's and the palette's add-to-queue toasted "Added to queue", where App's `handleAddToQueue` is `runQuiet` and only the menu item confirms. Not portable: "Could not copy link" (the native clipboard write can't fail) |
 
 ## Deliberate deviations (need a decision)
 
