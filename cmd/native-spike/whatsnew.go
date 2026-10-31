@@ -166,3 +166,9 @@ func isPictographic(r rune) bool {
 	}
 	return false
 }
+
+// whatsNewOpen is App.tsx's whatsNew !== null: the modal is up, and the
+// keymap waits for it as for the other overlays.
+func (s *shell) whatsNewOpen() bool {
+	return featureState(s, "whats-new", func() *whatsNew { return &whatsNew{} }).open
+}

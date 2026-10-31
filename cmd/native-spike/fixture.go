@@ -33,6 +33,8 @@ type fixture struct {
 	// sends on it; transportErr fails the transport calls.
 	transportGate chan struct{}
 	transportErr  error
+	// failSave fails SaveTracks and RemoveSavedTracks.
+	failSave error
 }
 
 func newFixture() *fixture {
@@ -88,6 +90,9 @@ func (f *fixture) GetMyPlaylistsAll() ([]types.Playlist, error) {
 }
 func (f *fixture) SaveTracks(ids []string) error {
 	f.record("like")
+	if f.failSave != nil {
+		return f.failSave
+	}
 	for _, id := range ids {
 		f.saved[id] = true
 	}
@@ -95,6 +100,9 @@ func (f *fixture) SaveTracks(ids []string) error {
 }
 func (f *fixture) RemoveSavedTracks(ids []string) error {
 	f.record("unlike")
+	if f.failSave != nil {
+		return f.failSave
+	}
 	for _, id := range ids {
 		delete(f.saved, id)
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"aria.fm/internal/webapi"
 	"testing"
 	"time"
 
@@ -265,5 +266,38 @@ func TestHintModeSeedsFromSettings(t *testing.T) {
 	settle(tt)
 	if _, ok := tt.Find("/"); ok {
 		t.Error("the seed overwrote the mode chosen since")
+	}
+}
+
+// What's New is an overlay the keymap waits for, as App.tsx's whatsNewOpen
+// guards do: Ctrl/⌘+K doesn't open the palette over it, and neither
+// Escape nor Alt+Left pops the page from under it.
+func TestWhatsNewHoldsTheKeymap(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.navAlbum("al-1")
+	settle(tt)
+	featureState(s, "whats-new", func() *whatsNew { return &whatsNew{} }).open = true
+	settle(tt)
+	tt.Key(ui.Cmd, ui.KeyK)
+	settle(tt)
+	if s.paletteOpen {
+		t.Error("Ctrl/⌘+K opened the palette over What's New")
+	}
+	tt.Key(ui.Alt, ui.KeyLeft)
+	settle(tt)
+	if !s.nav.canBack() {
+		t.Error("Alt+Left popped the page from under What's New")
+	}
+}
+
+// Ctrl/⌘+S runs through runQuiet, as the web's handler does: a failure
+// toasts formatError's words alone, with no prefix.
+func TestLikeCurrentFailureIsQuiet(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.b.(*fixture).failSave = &webapi.APIError{Status: 502, Message: "bad gateway"}
+	tt.Key(ui.Cmd, ui.KeyS)
+	settle(tt)
+	if len(s.toasts.items) != 1 || s.toasts.items[0].msg != "Spotify is having a moment — try again in a sec." {
+		t.Errorf("toasts %+v, want formatError's words alone", s.toasts.items)
 	}
 }
