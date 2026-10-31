@@ -450,19 +450,37 @@ func (s *shell) updateControls(c *ui.Context, p *prefs) {
 
 		if p.applied {
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, appliedUpdateCopy(p.info)).FontSize(textXS).TextColor(k.success)
+				ui.Text(c, appliedUpdateCopy(p.info, s.relaunch != nil)).FontSize(textXS).TextColor(k.success)
+				// On macOS the bundle was replaced under the running
+				// process, so only a restart applies the update
+				// (aria.fm-qcdr).
+				if (p.info == nil || p.info.Method != "installer") && s.relaunch != nil {
+					b := ui.ButtonBase(c.Key("restart-now")).PaddingX(12).PaddingY(4).Radius(rounded).Label("Restart now")
+					bg := k.primary
+					if b.Hovered() {
+						bg = withAlpha(k.primary, 0.9)
+					}
+					if b.Clicked() {
+						s.relaunch()
+					}
+					b.Background(bg).Children(func() {
+						ui.Text(c, "Restart now").FontSize(textXS).TextColor(k.primaryFg)
+					})
+				}
 			})
 		}
 	})
 }
 
-// appliedUpdateCopy words the outcome. On macOS the bundle was replaced
-// under the running process, so only a restart applies the update
-// (aria.fm-qcdr) — and the native shell has no restartShell to offer, so
-// the restart is always the listener's to make.
-func appliedUpdateCopy(info *updater.UpdateInfo) string {
-	if info != nil && info.Method == "installer" {
+// appliedUpdateCopy words the outcome. With a shell that can restart, the
+// Restart now button beside it finishes the job; without one, the restart
+// is the listener's to make.
+func appliedUpdateCopy(info *updater.UpdateInfo, canRestart bool) string {
+	switch {
+	case info != nil && info.Method == "installer":
 		return "Installer launched — follow it to finish updating."
+	case canRestart:
+		return "Update installed."
 	}
 	return "Update installed — restart aria.fm to finish."
 }

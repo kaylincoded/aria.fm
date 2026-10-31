@@ -30,8 +30,8 @@ then needs a row.
 | 4 | `electron/main.js` single-instance lock | **fixed** (aria.fm-cb0f.13, MyGo's `RequestSingleInstanceLock` in `main.go`; the fixture skips it). Was: Two native instances both start librespot and the backend. The TS shell refuses the second launch and focuses the first. |
 | 5 | `electron/sidecar-log.js` | **fixed** (aria.fm-cb0f.14, `applog.go`: `aria.log` in MyGo's logs directory, rotated at open, fds 1/2 redirected without a terminal, `debug.SetCrashOutput` always). Was: Started from a desktop entry, stdout/stderr go to /dev/null, so a native panic leaves no trace. The TS shell tees the sidecar's output to a log file (aria.fm-zj0k). The native app needs a log file of its own. |
 | 6 | `electron/main.js` macOS app menu | **fixed** (`appmenu.go`, same template and About panel; untested on a Mac). Was: About, the aria.fm website, Hide/Hide Others/Show All, Quit (Cmd-Q), Edit (undo, redo, cut, copy, paste, select all) and Window (minimize, close, front). Depends on what MyGo exposes. |
-| 7 | `lib/shellRestart.ts` | **partial.** On macOS the TS offers "restart to finish the update" (aria.fm-qcdr). `prefstabs.go` tells the listener to restart by hand. Accept it, or relaunch with `os.Executable`. |
-| 8 | `lib/devlog.ts`, `lib/logRejection.ts` | **partial.** `load.go` logs every failed load, but without logRejection's one-minute mute per label, so a poll during an outage logs every tick. |
+| 7 | `lib/shellRestart.ts` | **fixed** (`prefstabs.go`: "Update installed." and Restart now, through MyGo's `App.Relaunch`). |
+| 8 | `lib/devlog.ts`, `lib/logRejection.ts` | **fixed** (`logquiet.go`: one log per label per minute, for `load`, `run`, `do` and transport failures). |
 | 9 | Follow-ups aria.fm-epux.10 to .13 | Palette extraction (.10), queue panel over the bar (.11), persisting zoom and sidebarMode (.12), MyGo gaps (.13). Tracked under aria.fm-cb0f.11. |
 
 ## frontend/src
@@ -61,7 +61,7 @@ then needs a row.
 | `Monogram.tsx` | `stages.go` | ported |
 | `NowPlayingBar.tsx` | `bar.go` | ported |
 | `PageStack.tsx` | `nav.go`, `shell.go`, `motion.go` | ported |
-| `PreferencesModal.tsx` | `preferences.go`, `prefstabs.go` | ported; shellRestart partial (gap 7) |
+| `PreferencesModal.tsx` | `preferences.go`, `prefstabs.go` | ported |
 | `QueuePanel.tsx` | `queue.go` | ported; covering the bar is aria.fm-epux.11 |
 | `ShaderBackdrop.tsx` | `shader.go` | ported |
 | `Sidebar.tsx` | `chrome.go` | ported |
@@ -88,7 +88,7 @@ then needs a row.
 | `clipboard.ts` | `shell.go` (`pendingClipboard`) | ported |
 | `contextMenu.tsx` | `menu.go` | ported |
 | `creditsOps.tsx` | `credits.go`, `menus.go` | ported |
-| `devlog.ts` | `load.go` logging | partial (gap 8); the console bridge itself is N/A |
+| `devlog.ts` | `applog.go`, `logquiet.go` | ported; the console bridge itself is N/A |
 | `entity.ts` | `format.go`, `cards.go`, `nav.go` | ported |
 | `entityCache.ts` | `load.go`, `warm.go` | ported. No 80-entry cap and no batching of hover warms into GetAlbums/GetArtists; the native cache keeps every entity for the session |
 | `events.ts` | `live.go` (`emitter`) | ported; event-by-event check is aria.fm-cb0f.5 |
@@ -100,7 +100,7 @@ then needs a row.
 | `legacy.ts` | `format.go`, `searchresults.go` | ported where used; re-check once aria.fm-lf48.3.5 deletes it on the TS side |
 | `libraryFilter.tsx` | `library.go`, `librarytabs.go` | ported |
 | `librarySet.ts` | `libset.go` | ported |
-| `logRejection.ts` | `load.go` | partial (gap 8) |
+| `logRejection.ts` | `logquiet.go` | ported |
 | `menus/album.ts` | `menus.go` | ported; item-by-item check is aria.fm-cb0f.7 |
 | `menus/artist.ts` | `menus.go` | ported; aria.fm-cb0f.7 |
 | `menus/playlist.ts` | `menus.go` | ported; aria.fm-cb0f.7 |
@@ -122,7 +122,7 @@ then needs a row.
 | `savedTracksPager.ts` | `pager.go` | ported |
 | `scroll.ts` | `library.go`, `album.go` | ported |
 | `searchResults.ts` | `searchresults.go` | ported |
-| `shellRestart.ts` | `prefstabs.go` | partial (gap 7) |
+| `shellRestart.ts` | `prefstabs.go`, `main.go` | ported |
 | `shortcuts.ts` | `shortcuts.go`, `shell.go` | ported; binding check is aria.fm-cb0f.6 |
 | `spotifyURL.ts` | `format.go` | ported |
 | `theme/apply.ts` | `themepref.go`, `theme.go` | ported |
@@ -151,7 +151,7 @@ then needs a row.
 | `main.js`: macOS app menu | `appmenu.go` | ported (gap 6) |
 | `main.js`: `win:minimize` / `maximize` / `close` / `fullscreen` IPC | none | N/A: window controls for a custom title bar the renderer never grew; the native window has system decorations |
 | `main.js`: `win:zoom` | `zoom.go` | ported (same steps, 0.8 to 1.5; the IPC's 0.5 to 3 clamp guarded a renderer call that no longer exists) |
-| `main.js`: `app:restart` | `prefstabs.go` | partial (gap 7) |
+| `main.js`: `app:restart` | `main.go` (`mygo.App.Relaunch`) | ported |
 | `main.js`: `openExternal` and `setWindowOpenHandler` | `ui.Link` in `prefstabs.go`, `whatsnew.go` | ported (the releases page, the repo and privacy links, the changelog) |
 | `main.js`: `before-quit` → stop the server | `main.go` (`mygo.App.OnQuit(a.Shutdown)`) | ported |
 | `api-credential.js` | none | N/A: no HTTP API |
