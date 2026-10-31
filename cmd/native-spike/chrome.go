@@ -16,11 +16,11 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 	}
 	ui.Column(c).Width(width).Shrink(0).Background(k.card).BorderWidth(0, 1, 0, 0).BorderColor(k.border).Children(func() {
 		// Brand band: BackBar's geometry, so both share one rule.
-		band := ui.Row(c).Height(bandH).Shrink(0).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.border)
+		band := ui.Row(c).Shrink(0).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.border)
 		if rail {
-			band.Justify(ui.Center)
+			brandBand(band, 0).Justify(ui.Center)
 		} else {
-			band.Justify(ui.SpaceBetween).PaddingX(16)
+			brandBand(band, 16).Justify(ui.SpaceBetween)
 		}
 		band.Children(func() {
 			if !rail {
@@ -198,8 +198,14 @@ func (s *shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail
 // sidebar, and a second door to search.
 func (s *shell) backBar(c *ui.Context, w float32) {
 	k := &s.k
-	ui.Row(c).Height(bandH).Shrink(0).PaddingX(12).Gap(4).AlignItems(ui.Center).
-		Background(k.background).BorderWidth(0, 0, 1, 0).BorderColor(withAlpha(k.border, 0.4)).Children(func() {
+	bar := ui.Row(c).Height(bandH).Shrink(0).PaddingX(12).Gap(4).AlignItems(ui.Center).
+		Background(k.background).BorderWidth(0, 0, 1, 0).BorderColor(withAlpha(k.border, 0.4))
+	if darwinShell {
+		// Under the preload's drag strip, which spans the window's top;
+		// the Back control paints over it and keeps its clicks.
+		bar.DragWindow()
+	}
+	bar.Children(func() {
 		if w < bpXS {
 			// aria-label "Open navigation", title "Navigation".
 			if s.glyph(c, "open-nav", "menu", "Navigation", 16, k.mutedForeground, false).Label("Open navigation").Clicked() {

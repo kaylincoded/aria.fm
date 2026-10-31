@@ -68,7 +68,10 @@ func main() {
 			MinWidth:        360,
 			MinHeight:       480,
 			BackgroundColor: "#000000",
-			Content:         ui.View(s.view),
+			// Electron's titleBarStyle "hiddenInset" on macOS: no title
+			// bar, the traffic lights over the content (darwin.go).
+			TitleBarStyle: titleBarStyle(),
+			Content:       ui.View(s.view),
 		})
 		mygo.App.SetMenu(appMenu(runtime.GOOS, s.b.GetVersion()))
 		mygo.App.OnSecondInstance(func([]string, string) {
