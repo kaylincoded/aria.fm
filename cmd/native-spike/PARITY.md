@@ -147,7 +147,7 @@ then needs a row.
 
 | Source | Go | Status |
 |---|---|---|
-| `main.js`: window (1280×800, black background) | `main.go` | ported. Native adds a 360×480 minimum size the TS doesn't have |
+| `main.js`: window (1280×800, black background, macOS `titleBarStyle: 'hiddenInset'`) | `main.go`, `darwin.go` | ported. The hidden inset title bar was missed at first and found on the Mac: `TitleBarHiddenInset`, the brand bands' darwin `pt-10 pb-2`, and the bands as drag handles for the preload's 50px strip. Native adds a 360×480 minimum size the TS doesn't have |
 | `main.js`: single-instance lock | `main.go` | ported (gap 4) |
 | `main.js`: macOS app menu | `appmenu.go` | ported (gap 6) |
 | `main.js`: `win:minimize` / `maximize` / `close` / `fullscreen` IPC | none | N/A: window controls for a custom title bar the renderer never grew; the native window has system decorations |
@@ -157,7 +157,7 @@ then needs a row.
 | `main.js`: `before-quit` → stop the server | `main.go` (`mygo.App.OnQuit(a.Shutdown)`) | ported |
 | `api-credential.js` | none | N/A: no HTTP API |
 | `navigation.js` | none | N/A: keeping the webview on origin; native has no webview |
-| `preload.js` | none | N/A: the renderer bridge |
+| `preload.js` | `darwin.go` | the bridge itself is N/A; its darwin half (the `data-aria-shell` stamp and the drag strip) is ported |
 | `server-bin.js` | none | N/A: no sidecar binary to find |
 | `server-identity.js` | none | N/A: the HMAC proof that the loopback server is ours; there's no loopback server |
 | `shell-guard.js` | none | N/A: same as above (aria.fm-9d8) |

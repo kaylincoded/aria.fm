@@ -109,7 +109,7 @@ func (s *shell) credentialStage(c *ui.Context, _ float32) {
 // window.
 func (s *shell) stageBand(c *ui.Context) {
 	k := &s.k
-	ui.Row(c).Height(bandH).Shrink(0).PaddingX(16).AlignItems(ui.Center).Children(func() {
+	brandBand(ui.Row(c).Shrink(0).AlignItems(ui.Center), 16).Children(func() {
 		ui.Row(c).Children(func() {
 			ui.Text(c, "aria").Font(fontWordmark).FontSize(textXL).LetterSpacing(-0.5)
 			ui.Text(c, ".fm").Font(fontWordmark).FontSize(textXL).LetterSpacing(-0.5).TextColor(k.primary)
