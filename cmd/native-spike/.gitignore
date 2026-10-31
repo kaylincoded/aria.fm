@@ -1,0 +1,3 @@
+# The spike's own binary: `go build ./...` drops it here, and 48 MB of it
+# has no business in the history (aria.fm-epux.4).
+/native-spike

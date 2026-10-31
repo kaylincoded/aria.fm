@@ -405,8 +405,9 @@ func (s *shell) hintModes(c *ui.Context, p *prefs) {
 			if b.Clicked() && p.loaded && current != m.mode {
 				next := m.mode
 				p.settings.UI.HotkeyHints = next
+				s.setHintMode(next) // live — every KeyCaps reacts at once
 				s.prefsSave("SetHotkeyHints", "Couldn't save setting",
-					func() { p.settings.UI.HotkeyHints = current },
+					func() { p.settings.UI.HotkeyHints = current; s.setHintMode(current) },
 					func() error { return s.b.SetHotkeyHints(next) })
 			}
 			b.Children(func() { ui.Text(c, m.label).FontSize(textXS).TextColor(ink).NoWrap() })

@@ -65,12 +65,13 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 		}
 		deep := s.nav.canBack()
 		nav.Children(func() {
-			if s.navRow(c, "Library", "library", rail, s.nav.primary() == "library" && !deep, s.nav.primary() == "library" && deep) {
+			if s.navRow(c, "Library", "library", scLibrary, rail, s.nav.primary() == "library" && !deep, s.nav.primary() == "library" && deep) {
 				s.lyricsOpen, s.navOpen = false, false
 				s.nav.reset("library")
 			}
 			// The Search row opens the command palette (aria.fm-6ze).
-			if s.navRow(c, "Search", "search", rail, s.nav.primary() == "search" && !deep, s.nav.primary() == "search" && deep) {
+			// The caps name the same action the click performs.
+			if s.navRow(c, "Search", "search", scPalette, rail, s.nav.primary() == "search" && !deep, s.nav.primary() == "search" && deep) {
 				s.navOpen = false
 				s.openPalette()
 			}
@@ -122,9 +123,14 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 						}
 					})
 				})
-				if s.glyph(c, "preferences", "settings", "Preferences (Ctrl+,)", 13, withAlpha(k.mutedForeground, 0.7), false).Clicked() {
-					s.preferencesOpen = true
-				}
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					if !rail {
+						s.keyCaps(c, "preferences-caps", scPreferences)
+					}
+					if s.glyph(c, "preferences", "settings", "Preferences ("+modKeyName()+"+,)", 13, withAlpha(k.mutedForeground, 0.7), false).Clicked() {
+						s.preferencesOpen = true
+					}
+				})
 			})
 		})
 	})
@@ -133,7 +139,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 // navRow is Sidebar.tsx's NavButton: the page you are on fills with accent;
 // its section, under a detail page, is lit without the fill. It reports a
 // click.
-func (s *shell) navRow(c *ui.Context, label, glyph string, rail, active, ancestor bool) bool {
+func (s *shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail, active, ancestor bool) bool {
 	k := &s.k
 	b := ui.ButtonBase(c.Key("nav-" + label)).PaddingY(6).Radius(rounded).Label(label).Disabled(!s.acct.signedIn).Cursor(ui.CursorPointer)
 	if rail {
@@ -175,6 +181,10 @@ func (s *shell) navRow(c *ui.Context, label, glyph string, rail, active, ancesto
 			ui.Icon(c, icon(glyph)).FontSize(16).TextColor(ink)
 			if !rail {
 				ui.Text(c, label).FontSize(textSM).TextColor(ink)
+				// The hotkey hint belongs to the labeled layouts: the rail
+				// has no room for it (aria.fm-b0a4).
+				ui.Spacer(c)
+				s.keyCaps(c, "caps", caps)
 			}
 		})
 	})

@@ -55,6 +55,27 @@ func (s *shell) cardGrid(c *ui.Context, st *ui.ListState, w float32, n int, card
 	})
 }
 
+// cardRows is Grid for a page that holds its own scroll and knows its
+// items are few — a search's page of twenty. The Library's tabs use
+// cardGrid instead, which builds only the rows in view (aria.fm-epux.4).
+func (s *shell) cardRows(c *ui.Context, key string, w float32, n int, card func(i int)) {
+	cols := gridColumns(w)
+	ui.Column(c.Key(key)).Gap(16).Children(func() {
+		for row := range (n + cols - 1) / cols {
+			ui.Row(c).Key(row).Gap(16).AlignItems(ui.Start).Children(func() {
+				for col := range cols {
+					i := row*cols + col
+					ui.Column(c).Key(col).Grow(1).Basis(0).MinWidth(0).Children(func() {
+						if i < n {
+							card(i)
+						}
+					})
+				}
+			})
+		}
+	})
+}
+
 // albumCard is AlbumCard: the cover over the title and the artists, with
 // the release year after them. Its hover is a panel behind the tile, not a
 // cover zoom, as the artist page's album grid is (aria.fm-x8xt).
@@ -190,27 +211,15 @@ func (s *shell) cardCover(c *ui.Context, url, alt string, radius float32, zoom b
 // tab's whole-library fetch is out.
 func (s *shell) skeletonGrid(c *ui.Context, w float32, n int, round bool) {
 	k := &s.k
-	cols := gridColumns(w)
 	radius := float32(rounded)
 	if round {
 		radius = roundFull
 	}
-	ui.Column(c).Gap(16).Children(func() {
-		for row := range (n + cols - 1) / cols {
-			ui.Row(c).Key(row).Gap(16).AlignItems(ui.Start).Children(func() {
-				for col := range cols {
-					ui.Column(c).Key(col).Grow(1).Basis(0).MinWidth(0).Children(func() {
-						if row*cols+col >= n {
-							return
-						}
-						ui.Box(c).AspectRatio(1).FillWidth().Radius(radius).Background(k.secondary).
-							Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1))
-						ui.Box(c).Height(12).WidthPercent(75).Radius(roundSM).Background(k.secondary).Margin(8, 0, 0, 0)
-						ui.Box(c).Height(10).WidthPercent(50).Radius(roundSM).Background(withAlpha(k.secondary, 0.6)).Margin(6, 0, 0, 0)
-					})
-				}
-			})
-		}
+	s.cardRows(c, "skeleton", w, n, func(int) {
+		ui.Box(c).AspectRatio(1).FillWidth().Radius(radius).Background(k.secondary).
+			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1))
+		ui.Box(c).Height(12).WidthPercent(75).Radius(roundSM).Background(k.secondary).Margin(8, 0, 0, 0)
+		ui.Box(c).Height(10).WidthPercent(50).Radius(roundSM).Background(withAlpha(k.secondary, 0.6)).Margin(6, 0, 0, 0)
 	})
 }
 
