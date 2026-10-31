@@ -112,7 +112,12 @@ if [ "$MODE" = "--list" ]; then
   exit 0
 fi
 
-BASE="https://gitlab.com/cmdly/aria.fm/-/releases/${TAG}/downloads"
+# The bytes come from the registry's API, the files every release link
+# redirects to. Not from the /-/releases/…/downloads web route: GitLab web
+# routes take no API token, so there the credential is refused and the
+# download counts as anonymous, rate limit and all (aria.fm-a4dg). Whether
+# those links resolve for a user is the link check's question, below.
+BASE="${API}/packages/generic/aria-fm/${TAG}"
 WORK=$(mktemp -d); trap 'rm -f "$KEYFILE"; rm -rf "$WORK"' EXIT
 
 pass=0; fail=0
@@ -152,7 +157,7 @@ done
 # release can still offer dead links.
 echo
 echo "checking every advertised link resolves..."
-dead=0
+dead=0 limited=0
 # Tab-separated with the URL first: link names contain spaces.
 while IFS=$'\t' read -r url name; do
   [ -n "$url" ] || continue
@@ -161,6 +166,10 @@ while IFS=$'\t' read -r url name; do
   code=$(curl -sS -o /dev/null -w '%{http_code}' -L --max-time 30 "$url" 2>/dev/null)
   case "$code" in
     200) printf 'PASS  %-46s link resolves\n' "$name" ;;
+    # GitLab's limit on anonymous traffic from this IP, not an answer about
+    # the link (aria.fm-a4dg): counted apart, so a sweep run on a busy day
+    # does not report a missing download that is there.
+    429) printf 'WAIT  %-46s rate-limited (429), not checked\n' "$name"; limited=$((limited + 1)) ;;
     *)   printf 'FAIL  %-46s link returns %s\n' "$name" "$code"; dead=$((dead + 1)) ;;
   esac
 done < <(gitlab_curl -fsSL "${API}/releases/${TAG}" 2>/dev/null |
@@ -176,6 +185,13 @@ if [ "$dead" -gt 0 ]; then
   echo "afterwards. Build and upload them, then re-run this. For anything else,"
   echo "the release is offering a download it does not have."
   fail=$((fail + dead))
+fi
+if [ "$limited" -gt 0 ]; then
+  echo
+  echo "${limited} link(s) were not checked: GitLab is rate-limiting anonymous"
+  echo "traffic from this IP (429). That says nothing about the release. Run this"
+  echo "again once the limit lifts; until then the sweep cannot pass."
+  fail=$((fail + limited))
 fi
 
 echo
