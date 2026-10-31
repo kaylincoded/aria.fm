@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -22,10 +23,42 @@ import (
 // as newer.
 var version = "0.0.0-dev"
 
-// CheckForUpdate queries the GitLab releases API for a newer version.
-// Backs the Preferences ▸ About "Check for updates" button.
+// CheckForUpdate queries the GitLab releases API for a newer version on
+// this install's channel. Backs the Preferences ▸ About "Check for
+// updates" button.
 func (a *App) CheckForUpdate() (*updater.UpdateInfo, error) {
-	return updater.CheckForUpdate(a.ctx, a.GetVersion())
+	return updater.CheckForUpdate(a.ctx, a.GetVersion(), a.updateChannel())
+}
+
+// updateChannel is the channel this install follows: the one chosen in
+// Preferences, else the one its build came from.
+func (a *App) updateChannel() updater.Channel {
+	return updater.EffectiveChannel(a.settings.Get().Update.Channel, a.GetVersion())
+}
+
+// GetUpdateChannel reports the channel this install follows, "stable" or
+// "beta" (aria.fm-pekr.2), for the Preferences Updates control.
+func (a *App) GetUpdateChannel() string {
+	return string(a.updateChannel())
+}
+
+// SetUpdateChannel persists the channel, "stable" or "beta", and checks
+// again on it, so switching to beta surfaces a waiting candidate at once.
+// Switching back to stable never downgrades: an install on a candidate
+// stays there until a release at least as new ships.
+func (a *App) SetUpdateChannel(ch string) error {
+	switch updater.Channel(ch) {
+	case updater.ChannelStable, updater.ChannelBeta:
+	default:
+		return fmt.Errorf("update channel %q: want %q or %q", ch, updater.ChannelStable, updater.ChannelBeta)
+	}
+	if err := a.settings.Update(func(s *settings.Settings) {
+		s.Update.Channel = ch
+	}); err != nil {
+		return err
+	}
+	go a.checkAndNotify()
+	return nil
 }
 
 // ApplyUpdate downloads the given release asset and applies it: on unix by
@@ -89,12 +122,22 @@ func (a *App) autoCheckUpdates() {
 	if !a.settings.Get().Update.AutoCheck {
 		return
 	}
+	a.checkAndNotify()
+}
+
+// checkAndNotify checks on this install's channel and emits
+// update:available when there is something to apply.
+func (a *App) checkAndNotify() {
+	// Before Startup there is no context to check under.
+	if a.ctx == nil {
+		return
+	}
 	// Package-manager installs update through the package manager; an
 	// in-app nudge the user can't act on would just be noise.
 	if a.IsManagedInstall() {
 		return
 	}
-	info, err := updater.CheckForUpdate(a.ctx, a.GetVersion())
+	info, err := a.CheckForUpdate()
 	if err != nil {
 		log.Printf("aria: auto update check: %v", err)
 		return

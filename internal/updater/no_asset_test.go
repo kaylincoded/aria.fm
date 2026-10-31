@@ -140,7 +140,7 @@ func TestCheckForUpdateTarballInstallReportsNoAsset(t *testing.T) {
 	defer swapKeyAndURLChecks(t, key, srv)()
 	defer swapProjectAPI(t, srv.URL)()
 
-	info, err := CheckForUpdate(context.Background(), "v0.1.0")
+	info, err := CheckForUpdate(context.Background(), "v0.1.0", ChannelStable)
 	if err != nil {
 		t.Fatalf("CheckForUpdate: %v", err)
 	}
@@ -160,7 +160,7 @@ func TestCheckForUpdateTarballInstallReportsNoAssetWithoutAManifest(t *testing.T
 	defer swapKeyAndURLChecks(t, key, srv)()
 	defer swapProjectAPI(t, srv.URL)()
 
-	info, err := CheckForUpdate(context.Background(), "v0.1.0")
+	info, err := CheckForUpdate(context.Background(), "v0.1.0", ChannelStable)
 	if err != nil {
 		t.Fatalf("CheckForUpdate: %v", err)
 	}

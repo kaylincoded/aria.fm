@@ -106,10 +106,35 @@ type gitlabRelease struct {
 // candidates between two releases.
 const releasesToRead = 20
 
+// Channel is which releases an install follows (aria.fm-pekr.2): stable
+// takes final releases only, beta pre-releases too.
+type Channel string
+
+const (
+	ChannelStable Channel = "stable"
+	ChannelBeta   Channel = "beta"
+)
+
+// EffectiveChannel is the channel an install follows: the one chosen in
+// Preferences, or, with none chosen, the one its build came from. A
+// pre-release or dev build follows beta, so a tester on an rc keeps getting
+// the next one, as every pre-release install did before channels; a release
+// follows stable.
+func EffectiveChannel(chosen, currentVersion string) Channel {
+	switch Channel(chosen) {
+	case ChannelStable, ChannelBeta:
+		return Channel(chosen)
+	}
+	if parseSemver(currentVersion).isPre() {
+		return ChannelBeta
+	}
+	return ChannelStable
+}
+
 // CheckForUpdate reads the newest releases and offers the highest version
-// the release policy (semverGreater) lets currentVersion update to. A dev
-// build ("0.0.0-dev") treats any release as newer.
-func CheckForUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, error) {
+// on channel ch that is newer than currentVersion. A dev build
+// ("0.0.0-dev") treats any release on its channel as newer.
+func CheckForUpdate(ctx context.Context, currentVersion string, ch Channel) (*UpdateInfo, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		projectAPI+"/releases?per_page="+strconv.Itoa(releasesToRead), nil)
 	if err != nil {
@@ -132,7 +157,7 @@ func CheckForUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, er
 		return &UpdateInfo{Available: false, Status: StatusUpToDate}, nil
 	}
 
-	latest, newer := pickRelease(rels, parseSemver(currentVersion))
+	latest, newer := pickRelease(rels, parseSemver(currentVersion), ch)
 	if !newer {
 		return &UpdateInfo{Available: false, Status: StatusUpToDate, Version: latest.TagName}, nil
 	}
@@ -327,32 +352,34 @@ func updateTarget() (string, error) {
 	return exe, nil
 }
 
-// pickRelease chooses among rels, in any order, the highest version this
-// install may run, and reports whether it is an update. Versions are
+// pickRelease chooses among rels, in any order, the highest version on
+// channel ch, and reports whether it is an update to current. Versions are
 // compared, not publish dates: a stable fix tagged after a candidate, or a
 // candidate after a stable release, must not decide what is "latest".
-// Pre-releases are left out for a stable install, as semverGreater would
-// refuse them; with nothing it may run, the newest release is returned for
-// the report.
-func pickRelease(rels []gitlabRelease, current semver) (gitlabRelease, bool) {
+// With nothing on the channel, the newest release is returned for the
+// report.
+//
+// Leaving beta never downgrades: on stable, an install running 0.9.0-rc2 is
+// offered 0.9.0 or later, and nothing older, however recent its tag.
+func pickRelease(rels []gitlabRelease, current semver, ch Channel) (gitlabRelease, bool) {
 	best, found := rels[0], false
 	var bestV semver
 	for _, r := range rels {
 		v := parseSemver(r.TagName)
-		if v.isPre() && !current.isPre() {
+		if v.isPre() && ch != ChannelBeta {
 			continue
 		}
 		if !found || compareSemver(v, bestV) > 0 {
 			best, bestV, found = r, v, true
 		}
 	}
-	return best, found && semverGreater(bestV, current)
+	return best, found && compareSemver(bestV, current) > 0
 }
 
 // compareSemver is a total order on versions, for choosing the highest: by
 // triple, then a release above its own pre-releases, then pre-releases by
 // their suffixes, numbers within them compared as numbers (rc2 < rc10).
-// What may be offered is semverGreater's question, not this one's.
+// What may be offered is the channel's question (pickRelease).
 func compareSemver(a, b semver) int {
 	for _, d := range []int{a.major - b.major, a.minor - b.minor, a.patch - b.patch} {
 		if d != 0 {
@@ -460,27 +487,4 @@ func leadingInt(s string) int {
 	}
 	n, _ := strconv.Atoi(s[:end])
 	return n
-}
-
-// semverGreater reports whether a is a version b should update TO.
-//
-// A release POLICY, not a total ordering: a stable install is only offered a
-// stable release, even though 0.7.5-rc1 sorts after 0.7.4. A pre-release
-// install ("0.0.0-dev", 0.7.5-rc1) is offered anything newer.
-func semverGreater(a, b semver) bool {
-	if a.isPre() && !b.isPre() {
-		return false
-	}
-	if a.major != b.major {
-		return a.major > b.major
-	}
-	if a.minor != b.minor {
-		return a.minor > b.minor
-	}
-	if a.patch != b.patch {
-		return a.patch > b.patch
-	}
-	// Same triple: a pre-release is NOT an update to the final release of the
-	// same version, and the final release IS an update to its own rc.
-	return b.isPre() && !a.isPre()
 }
