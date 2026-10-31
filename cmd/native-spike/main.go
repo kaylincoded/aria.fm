@@ -11,6 +11,7 @@ package main
 import (
 	"flag"
 	"log"
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -60,6 +61,7 @@ func main() {
 			BackgroundColor: "#000000",
 			Content:         ui.View(s.view),
 		})
+		mygo.App.SetMenu(appMenu(runtime.GOOS, s.b.GetVersion()))
 		mygo.App.OnSecondInstance(func([]string, string) {
 			if win.IsMinimized() {
 				win.Restore()
