@@ -46,7 +46,20 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 					s.sidebarMode = "expanded"
 					s.saveUIPrefs()
 				}
-				b.Children(func() { ui.Icon(c, icon("panel-left")).FontSize(16).TextColor(k.foreground) })
+				// Rail brand: the mark IS the toggle. At 56px there is room
+				// for one control, so the monogram becomes the expand glyph
+				// on hover and keyboard focus.
+				glyph := b.Hovered() || b.FocusVisible()
+				b.Children(func() {
+					if glyph {
+						ui.Icon(c, icon("panel-left")).FontSize(16).TextColor(k.foreground)
+						return
+					}
+					mark := monogram(k.foreground, k.primary, 0)
+					ui.Box(c.Key("monogram")).Size(22, 22).Draw(func(p *ui.Painter, r ui.Rect) {
+						p.Image(mark, r, ui.FillBox)
+					})
+				})
 			default:
 				b := ui.ButtonBase(c.Key("collapse")).Size(28, 28).Radius(roundMD).Label("Collapse sidebar").Tooltip("Collapse sidebar")
 				ink := k.mutedForeground

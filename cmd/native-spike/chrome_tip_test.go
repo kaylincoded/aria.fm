@@ -47,3 +47,36 @@ func TestRailControlsTipBeside(t *testing.T) {
 		darwinShell = was
 	}
 }
+
+// Sidebar.tsx's rail brand: the mark IS the toggle. The "a." monogram, its
+// dot in the brand color (--mono-dot falls back to it outside the sign-in
+// mark), until the pointer or the keyboard focus comes to
+// it, when it becomes the expand glyph.
+func TestRailToggleIsTheMonogram(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.sidebarMode = "rail"
+	settle(tt)
+	b, _ := tt.Find("Expand sidebar")
+	dot := func() int {
+		img := tt.Image()
+		n := 0
+		for y := int(b.Y); y < int(b.Y+b.H); y++ {
+			for x := int(b.X); x < int(b.X+b.W); x++ {
+				p := img.RGBAAt(x, y)
+				// The dot is ~2px at 22px: count rose, not the exact token.
+				if int(p.R) > int(p.G)+60 && int(p.R) > int(p.B)+30 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	if dot() < 1 {
+		t.Error("the rail's toggle shows no monogram dot at rest")
+	}
+	tt.Move(b.X+b.W/2, b.Y+b.H/2)
+	tt.Frame()
+	if dot() >= 1 {
+		t.Error("hovered, the toggle still shows the monogram, not the expand glyph")
+	}
+}
