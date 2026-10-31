@@ -201,7 +201,8 @@ func (s *shell) backBar(c *ui.Context, w float32) {
 	ui.Row(c).Height(bandH).Shrink(0).PaddingX(12).Gap(4).AlignItems(ui.Center).
 		Background(k.background).BorderWidth(0, 0, 1, 0).BorderColor(withAlpha(k.border, 0.4)).Children(func() {
 		if w < bpXS {
-			if s.glyph(c, "open-nav", "menu", "Navigation", 16, k.mutedForeground, false).Clicked() {
+			// aria-label "Open navigation", title "Navigation".
+			if s.glyph(c, "open-nav", "menu", "Navigation", 16, k.mutedForeground, false).Label("Open navigation").Clicked() {
 				s.navOpen = true
 			}
 		}
