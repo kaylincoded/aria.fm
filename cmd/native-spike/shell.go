@@ -101,6 +101,9 @@ type shell struct {
 	// send, and when (wheelSeek); wheelAt is zero with none pending.
 	wheelMS int
 	wheelAt time.Time
+	// lightsOn and lightsLeft are this frame's traffic lights (readLights).
+	lightsOn   bool
+	lightsLeft float32
 	// stripOn is this frame's titleStrip: the back bar runs across the top
 	// and the rail's band needs no inset.
 	stripOn bool
@@ -221,6 +224,7 @@ func (s *shell) view(c *ui.Context) {
 	s.spacePressed = root.Shortcut(0, ui.KeySpace) || c.Shortcut(0, ui.KeySpace)
 	s.globalShortcuts(c)
 	s.focusTheme(c)
+	s.readLights(c)
 	root.Children(func() {
 		// Signed out, or with no credential for the service, the stage
 		// takes the whole window with no chrome (stages.go). Toasts live
@@ -231,10 +235,10 @@ func (s *shell) view(c *ui.Context) {
 		}
 		// On macOS with the rail, the back bar is one title strip across
 		// the top, clear of the traffic lights (darwin.go).
-		strip, on := s.titleStrip(c, w)
+		on := s.titleStrip(w)
 		s.stripOn = on
 		if on {
-			s.backBar(c, w, &strip, !s.lyricsOpen)
+			s.backBar(c, w, !s.lyricsOpen)
 		}
 		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			if w >= bpXS {
@@ -244,7 +248,7 @@ func (s *shell) view(c *ui.Context) {
 				s.connectionBanner(c, w)
 				if !s.lyricsOpen {
 					if !on {
-						s.backBar(c, w, nil, true)
+						s.backBar(c, w, true)
 					}
 					s.pageStack(c, w)
 				} else if fn := pages["lyrics"]; fn != nil {

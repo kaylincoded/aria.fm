@@ -18,12 +18,11 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 		// Brand band: BackBar's geometry, so both share one rule.
 		band := ui.Row(c).Shrink(0).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.border)
 		// Under the title strip the rail's band is no longer at the
-		// window's top, so it needs no inset.
-		inset := darwinShell && !s.stripOn
+		// window's top.
 		if rail {
-			brandBand(band, 0, inset).Justify(ui.Center)
+			s.brandBand(band, 0, !s.stripOn).Justify(ui.Center)
 		} else {
-			brandBand(band, 16, inset).Justify(ui.SpaceBetween)
+			s.brandBand(band, 16, true).Justify(ui.SpaceBetween)
 		}
 		band.Children(func() {
 			if !rail {
@@ -200,20 +199,21 @@ func (s *shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail
 // jumps as Back appears; below xs it holds the way to the off-canvas
 // sidebar, and a second door to search.
 //
-// As the title strip (titleStrip) it spans the window, as tall as the
-// window controls' band, its controls starting right of them; controls is
-// false while lyrics cover the page, when the strip stays and is empty.
-func (s *shell) backBar(c *ui.Context, w float32, strip *ui.TitleBar, controls bool) {
+// As the title strip (titleStrip) it spans the window, its controls right
+// of the traffic lights; controls is false while lyrics cover the page,
+// when the strip stays and is empty.
+func (s *shell) backBar(c *ui.Context, w float32, controls bool) {
 	k := &s.k
 	bar := ui.Row(c).Height(bandH).Shrink(0).PaddingX(12).Gap(4).AlignItems(ui.Center).
 		Background(k.background).BorderWidth(0, 0, 1, 0).BorderColor(withAlpha(k.border, 0.4))
-	if strip != nil {
-		bar.Height(max(strip.Height, bandH)).Padding(0, 12, 0, strip.Left)
-	}
-	if darwinShell {
-		// Under the preload's drag strip, which spans the window's top;
-		// the Back control paints over it and keeps its clicks.
-		bar.DragWindow()
+	if s.lightsOn {
+		// The title band (darwin.go): its height, a drag handle the Back
+		// control paints over, and clear of the lights where it starts at
+		// the window's left edge.
+		bar.Height(titleBandH).DragWindow()
+		if s.stripOn || w < bpXS {
+			bar.Padding(0, 12, 0, s.lightsLeft+12)
+		}
 	}
 	bar.Children(func() {
 		if !controls {
