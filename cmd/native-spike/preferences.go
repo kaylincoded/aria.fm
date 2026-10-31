@@ -102,7 +102,7 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 		scrim := ui.ButtonBase(c.Key("prefs-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
 			Background(withAlpha(k.scrim, 0.75)).Label("Close preferences")
 		if scrim.Clicked() {
-			s.preferencesOpen = false
+			s.closePreferences()
 		}
 		if scrim.OverlayShortcut(0, ui.KeyEscape) {
 			// Escape closes the preset listbox before the modal, as the
@@ -110,7 +110,7 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 			if p.presetOpen {
 				p.presetOpen = false
 			} else {
-				s.preferencesOpen = false
+				s.closePreferences()
 			}
 		}
 		// PassThrough so a press beside the dialog reaches the scrim under
@@ -268,7 +268,7 @@ func (s *shell) prefsRail(c *ui.Context, p *prefs, w float32) {
 		if !sm {
 			ui.Spacer(c)
 			if s.prefsClose(c, "close-strip").Clicked() {
-				s.preferencesOpen = false
+				s.closePreferences()
 			}
 		}
 	})
@@ -286,7 +286,7 @@ func (s *shell) prefsHeader(c *ui.Context, p *prefs, w float32) {
 		BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
 		ui.Text(c, prefsTabTitle(p.tab)).FontSize(textSM).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
 		if s.prefsClose(c, "close-header").Clicked() {
-			s.preferencesOpen = false
+			s.closePreferences()
 		}
 	})
 }
@@ -610,4 +610,11 @@ func (s *shell) chooseTheme(p *prefs, ref string) {
 		p.settings.UI.Theme = previous
 		s.applyTheme(previous)
 	}, func() error { return s.b.SetTheme(ref) })
+}
+
+// closePreferences is the modal's onClose: Apply and Clear cache both
+// change the sidebar's readout, so it is read again.
+func (s *shell) closePreferences() {
+	s.preferencesOpen = false
+	s.refreshCache()
 }

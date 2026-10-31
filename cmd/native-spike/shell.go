@@ -440,3 +440,17 @@ func (s *shell) navDrawer(c *ui.Context, w float32) {
 		})
 	})
 }
+
+// refreshCache re-reads the sidebar's cache readout (App.tsx's
+// refreshCache), beside the main thread.
+func (s *shell) refreshCache() {
+	b := s.b
+	go func() {
+		cs := b.GetCacheStats()
+		s.update(func() {
+			if cs.Enabled {
+				s.acct.cacheUsed, s.acct.cacheCap = cs.UsedBytes, cs.LimitBytes
+			}
+		})
+	}()
+}
