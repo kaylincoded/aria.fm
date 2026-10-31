@@ -30,15 +30,19 @@ func (s *shell) frostPanel(c *ui.Context, key, heroURL string, scroller ui.Eleme
 	k := &s.k
 	panel := ui.Column(c.Key("frost-" + key)).Clip().Radius(rounded).
 		BorderWidth(1).BorderColor(withAlpha(k.border, 0.5)).Background(withAlpha(k.card, 0.4))
-	box := panel.Bounds()
+	// The scroller's box, not the panel's: the frost is the hero layer
+	// seen through the panel, so it stays where the scroller is while the
+	// panel scrolls across it, as FrostPanel's translate(-left, scrollTop -
+	// top) keeps it. The scroller's box doesn't move as its content
+	// scrolls, so the last frame's is this frame's; the panel's moves
+	// every frame of a scroll, and placing the frost from it drew it a
+	// frame behind — the flicker on scroll.
 	stage := scroller.Bounds()
 	bmp := s.art.frost(heroURL)
 	_, wh := c.Size()
-	// FrostPanel fades its copy in over 300ms once it has loaded. Here it
-	// waits for its placement too: both boxes are the last frame's, so on
-	// the panel's first frame there is nothing to line the frost up with,
-	// and drawing it then is the jump.
-	ready := bmp != nil && stage.W > 0 && box.W > 0
+	// FrostPanel fades its copy in over 300ms once it has loaded; here it
+	// also waits for the scroller's box, which a first frame doesn't have.
+	ready := bmp != nil && stage.W > 0
 	fade := imgFade(c, panel, ready)
 	if ready {
 		// Painted as the panel's background, under its rows, as the
@@ -46,18 +50,18 @@ func (s *shell) frostPanel(c *ui.Context, key, heroURL string, scroller ui.Eleme
 		// for it would paint over the rows and take their clicks and
 		// hover, since MyGo stacks absolute children above the flow.
 		//
-		// The hero layer's media box: as wide as the scroller, 100vh
-		// tall, top-anchored, cropped the same way (object-position
-		// center 20%), placed at the scroller's corner relative to the
-		// panel.
+		// The hero layer's media box, in the window's DIPs as the painter
+		// draws: as wide as the scroller, 100vh tall, top-anchored at the
+		// scroller's corner, cropped the same way (object-position center
+		// 20%).
 		iw, ih := bmp.Size()
 		scale := max(stage.W/float32(iw), wh/float32(ih))
 		dw, dh := float32(iw)*scale, float32(ih)*scale
-		dx, dy := stage.X-box.X+(stage.W-dw)/2, stage.Y-box.Y+(wh-dh)*0.2
+		dst := ui.Rect{X: stage.X + (stage.W-dw)/2, Y: stage.Y + (wh-dh)*0.2, W: dw, H: dh}
 		tint := ui.RGBA(255, 255, 255, frostOpacity*fade)
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Clip(r, rounded, func() {
-				p.ImageRegion(bmp, ui.Rect{}, ui.Rect{X: r.X + dx, Y: r.Y + dy, W: dw, H: dh}, ui.ImageOptions{Tint: tint})
+				p.ImageRegion(bmp, ui.Rect{}, dst, ui.ImageOptions{Tint: tint})
 			})
 		})
 	}
