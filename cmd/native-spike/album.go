@@ -218,11 +218,13 @@ func (s *shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 // foreground rather than the muted token, as the rest of the hero is.
 func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32) {
 	k := &s.k
-	ui.Row(c).Key("hero-artists").MinWidth(0).Clip().Children(func() {
+	// Baseline-aligned, the comma's space a margin: see artistLinks.
+	space := spaceWidth(c, textSM)
+	ui.Row(c).Key("hero-artists").MinWidth(0).Clip().AlignItems(ui.Baseline).Children(func() {
 		for i := range as {
 			a := &as[i]
 			if i > 0 {
-				ui.Text(c, ", ").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.85)).Shrink(0)
+				ui.Text(c, ",").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.85)).Shrink(0).Margin(0, space, 0, 0)
 			}
 			b := ui.ButtonBase(c.Key(i)).MinWidth(0).Label(a.Name)
 			if b.Clicked() {

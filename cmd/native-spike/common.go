@@ -149,3 +149,11 @@ func (s *shell) playTrackList(uris []string, offsetURI string) {
 		return s.b.Play(types.PlayRequest{URIs: uris, OffsetURI: offsetURI})
 	})
 }
+
+// spaceWidth is the advance of a space in the app's sans at size: what a
+// text's trailing space would have taken, had it taken any.
+func spaceWidth(c *ui.Context, size float32) float32 {
+	with, _ := c.MeasureText(0, ui.Span{Text: "a a", Font: fontSans, Size: size})
+	without, _ := c.MeasureText(0, ui.Span{Text: "aa", Font: fontSans, Size: size})
+	return with - without
+}
