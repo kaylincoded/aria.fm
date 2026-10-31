@@ -76,3 +76,25 @@ func TestTheBarFollowsTheBackend(t *testing.T) {
 		t.Errorf("the bar still shows %q", was)
 	}
 }
+
+// Playback that stops out from under the app (the session dropped a second
+// after it started): librespot says player:stopped and the backend freezes
+// the state as paused (aria.fm-2ve). The bar stops too — it doesn't keep
+// gliding as if playing because the stop came inside the window after
+// player:playing, where a poll would be ignored.
+func TestPlayerStoppedFreezesTheBar(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
+	e.Emit("player:playing", nil)
+	settle(tt)
+	frozen := &types.PlaybackState{IsPlaying: false, ProgressMs: 1000, Item: s.st.track}
+	e.Emit("playback:state", frozen)
+	e.Emit("player:stopped", nil)
+	settle(tt)
+	if s.st.playing {
+		t.Fatal("the bar still plays after player:stopped")
+	}
+	if _, ok := tt.Find("Resume"); !ok {
+		t.Error("no Resume on the bar")
+	}
+}

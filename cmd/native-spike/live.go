@@ -169,9 +169,12 @@ func (e *emitter) Emit(event string, data any) {
 				e.s.pendingPlayURI = ""
 			}
 		})
-	case "player:paused", "player:playing":
+	case "player:paused", "player:playing", "player:stopped":
 		// The player's own word, at once; the next polls wait on it
-		// (nowPlaying.apply).
+		// (nowPlaying.apply). Stopped is paused to the bar: playback ended
+		// out from under the app (a dropped session) and the backend froze
+		// it as paused (aria.fm-2ve), which, landing inside the window
+		// player:playing opened, the bar would otherwise ignore.
 		playing := event == "player:playing"
 		at := time.Now()
 		e.update(func() { e.s.st.playerEvent(playing, at) })
