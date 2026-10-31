@@ -608,8 +608,9 @@ func (s *shell) eqStrip(c *ui.Context, p *prefs, bands []float64) {
 
 func (s *shell) eqFader(c *ui.Context, p *prefs, i int, label string) {
 	k := &s.k
-	sl := ui.SliderBase(c.Key("band-"+itoa(i)), &p.gains[i], -12, 12).Step(0.5).Vertical().Cursor(ui.CursorPointer). // .eq-fader
-																Size(24, 120).PaddingY(6).Label(label + " Hz gain").Tooltip(eqTooltip(label, p.gains[i]))
+	// cursor: pointer, as .eq-fader gives it.
+	sl := ui.SliderBase(c.Key("band-"+itoa(i)), &p.gains[i], -12, 12).Step(0.5).Vertical().Cursor(ui.CursorPointer).
+		Size(24, 120).PaddingY(6).Label(label + " Hz gain").Tooltip(eqTooltip(label, p.gains[i]))
 	// Map dB (-12…+12) to a fraction of the track from the 0 dB midpoint.
 	off := float32(p.gains[i] / 24)
 	from, to := 0.5+min(0, off), 0.5+max(0, off)

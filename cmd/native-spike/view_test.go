@@ -175,3 +175,37 @@ func TestCursorStaysOnButtons(t *testing.T) {
 		t.Errorf("a playable row: cursor %v, want the hand (cursor-pointer)", tt.Cursor())
 	}
 }
+
+// A click on the seek line seeks once, however long the button is held:
+// the web bar commits on pointerup. Each frame of a held press used to send
+// its own Seek, and librespot restarted the same spot over and over.
+func TestSeekClickSeeksOnce(t *testing.T) {
+	_, tt, calls := newTestShell(t, 1280, 800, false)
+	r, ok := tt.Find("Seek")
+	if !ok {
+		t.Fatalf("no seek line: %q", tt.Texts())
+	}
+	x, y := r.X+r.W*0.25, r.Y+r.H/2
+	tt.Press(x, y)
+	for range 12 { // a click held for a moment, the clock running under it
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
+	}
+	tt.Release(x, y)
+	settle(tt)
+	seeks := 0
+	for {
+		select {
+		case c := <-calls:
+			if c == "seek" {
+				seeks++
+			}
+			continue
+		case <-time.After(100 * time.Millisecond):
+		}
+		break
+	}
+	if seeks != 1 {
+		t.Errorf("one click on the seek line sent %d seeks, want 1", seeks)
+	}
+}

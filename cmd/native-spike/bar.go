@@ -336,8 +336,9 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 	if !s.st.dragging {
 		s.st.seeking = float64(s.st.positionMs(c.Now()))
 	}
-	sl := ui.SliderBase(c.Key("seek"), &s.st.seeking, 0, dur).Step(1000).Cursor(ui.CursorPointer). // .slider
-													Absolute().Top(0).Left(0).Right(0).Height(14).Label("Seek").Disabled(idle || parked)
+	// cursor: pointer, as .slider gives it.
+	sl := ui.SliderBase(c.Key("seek"), &s.st.seeking, 0, dur).Step(1000).Cursor(ui.CursorPointer).
+		Absolute().Top(0).Left(0).Right(0).Height(14).Label("Seek").Disabled(idle || parked)
 	barCell(c, sl, idle, 160*time.Millisecond)
 	hot := sl.Hovered() || sl.Dragging()
 	// Read out of the frame, so the Draw closes over values and not over
@@ -380,8 +381,14 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 			p.AnimationFrame()
 		}
 	})
+	// A press holds the line as a drag does: MyGo applies the pointer to a
+	// pressed slider every frame, so with the clock writing the value back
+	// between frames a held click "changed" it each frame, and each change
+	// was a Seek — librespot restarted the same spot over and over. The
+	// web bar commits on pointerup (commitSeek), once; so does this, and
+	// the arrows, which change it without a press, commit at once.
 	switch {
-	case sl.Dragging():
+	case sl.Pressed() || sl.Dragging():
 		s.st.dragging = true
 	case s.st.dragging || sl.Changed():
 		s.st.dragging = false
@@ -395,8 +402,9 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 // foreground under the pointer. width 0 grows to fill.
 func (s *shell) volume(c *ui.Context, width float32, down bool) {
 	k := &s.k
-	sl := ui.SliderBase(c.Key("volume"), &s.st.volume, 0, 100).Height(24).PaddingX(5).Label("Volume").Cursor(ui.CursorPointer). // .slider
-																	Disabled(down).Opacity(dim(down, 0.4))
+	// cursor: pointer, as .slider gives it.
+	sl := ui.SliderBase(c.Key("volume"), &s.st.volume, 0, 100).Height(24).PaddingX(5).Label("Volume").Cursor(ui.CursorPointer).
+		Disabled(down).Opacity(dim(down, 0.4))
 	if width > 0 {
 		sl.Width(width).Shrink(0)
 	} else {
