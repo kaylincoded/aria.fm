@@ -72,6 +72,31 @@ has shipped.
 
 ---
 
+## Release candidates (the beta channel)
+
+A tag with a pre-release suffix, `v0.9.0-rc1`, is a release candidate. It
+reaches installs on the beta channel (aria.fm-pekr): self-updating installs
+whose Preferences say Beta, and Arch users of `aria-fm-beta-bin`. Cut it with
+the same steps as a release, with these differences:
+
+- **It never becomes "latest".** CI's `release:date` job dates the release one
+  second before the current latest one, so the site's download buttons, its
+  version stamp and updaters older than 0.8.2 keep pointing at the stable
+  release. `trigger:site` does not run (step 17 is skipped). If the job fails
+  with "no latest release to date … behind", do not publish around it.
+- **Step 13 publishes `aria-fm-beta-bin`.** `scripts/bump-aur.sh v0.9.0-rc1`
+  and `scripts/publish-aur.sh v0.9.0-rc1` pick `packaging/aur-beta` from the
+  tag; pkgver becomes `0.9.0rc1`. The first time, the AUR repo for
+  `aria-fm-beta-bin` has to be created by pushing to it.
+- **Steps 14 and 15 are skipped.** `publish-copr.sh` and `publish-apt.sh`
+  refuse candidate tags: neither has a beta channel yet (aria.fm-pekr.10), and
+  dpkg would sort `aria-fm_0.9.0-rc1` above the final 0.9.0.
+- **Flatpak and Homebrew are not bumped** for a candidate.
+- Release notes: `docs/releases/v0.9.0-rc1.md` when there is something to say
+  to testers; otherwise the generic fallback is fine.
+
+---
+
 ## 0. Pre-flight — [agent]
 
 Check all of these before cutting the tag. Each one is a thing that has
