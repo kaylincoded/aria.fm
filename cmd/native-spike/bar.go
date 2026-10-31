@@ -350,11 +350,21 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 		// focus as hover does, the line thickening, never a ring
 		// (.slider-edge:focus-visible).
 		KeepFocus().FocusRing(false)
+	if !idle && !parked {
+		sl.HandleInput(func(ev ui.InputEvent) bool {
+			if ev.Kind != ui.InputScroll || ev.DY == 0 {
+				return false
+			}
+			s.wheelSeek(ev.DY < 0, ev.Time)
+			return true
+		})
+	}
+	s.commitWheelSeek(c)
 	barCell(c, sl, idle, 160*time.Millisecond)
 	hot := sl.Hovered() || sl.Dragging() || sl.FocusVisible()
 	// Read out of the frame, so the Draw closes over values and not over
 	// the shell: it runs on frames that build no view.
-	clk, drag, held := s.st.clk, s.st.dragging, s.st.seeking
+	clk, drag, held, total := s.st.clk, s.st.dragging, s.st.seeking, float64(t.DurationMs)
 	reduced := reduceMotion(c)
 	sl.Draw(func(p *ui.Painter, r ui.Rect) {
 		// A drag is not where the player is, it is where the listener is
@@ -363,7 +373,9 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 		if !drag {
 			pos = clk.read(p.Now(), dur)
 		}
-		at := float32(pos / dur)
+		// The track's own length, not dur's floor of 1: with no length the
+		// line is empty, as fillTransform has it, not full.
+		at := float32(seekFrac(pos, total))
 		lh := float32(2)
 		if hot {
 			lh = 3
@@ -528,4 +540,39 @@ func dim(off bool, to float32) float32 {
 		return to
 	}
 	return 1
+}
+
+// NowPlayingBar's wheel seek: a notch is 5s, up forward.
+const (
+	seekWheelMS     = 5000
+	seekWheelCommit = 250 * time.Millisecond
+)
+
+// wheelSeek is wheelSeek: it reads the clock rather than the drawn value,
+// so notches between frames all count, lands the line at once, and sends
+// the seek only once the wheel has been still for 250ms — a spin is one
+// seek.
+func (s *shell) wheelSeek(forward bool, now time.Time) {
+	d := -seekWheelMS
+	if forward {
+		d = seekWheelMS
+	}
+	next := min(max(0, s.st.positionMs(now)+d), s.st.durationMs())
+	s.st.clk = s.st.clk.seekTo(float64(next), now, float64(s.st.durationMs()))
+	s.wheelMS, s.wheelAt = next, now.Add(seekWheelCommit)
+}
+
+// commitWheelSeek sends a wheel seek whose 250ms have passed, and asks to
+// be built again when they will.
+func (s *shell) commitWheelSeek(c *ui.Context) {
+	if s.wheelAt.IsZero() {
+		return
+	}
+	if left := s.wheelAt.Sub(c.Now()); left > 0 {
+		c.After(left)
+		return
+	}
+	ms := s.wheelMS
+	s.wheelAt = time.Time{}
+	s.runQuiet("seek", func() error { return s.b.Seek(ms) })
 }

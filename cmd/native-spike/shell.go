@@ -97,6 +97,10 @@ type shell struct {
 	pendingPlayURI string
 	// playTog is the play/pause toggle's in-flight guard (playtoggle.go).
 	playTog playToggle
+	// wheelMS and wheelAt are the seek a wheel over the seek line will
+	// send, and when (wheelSeek); wheelAt is zero with none pending.
+	wheelMS int
+	wheelAt time.Time
 	// uiPrefs is ui.json, the sidebar and zoom choices (uiprefs.go); nil
 	// keeps them for this run only.
 	uiPrefs *uiPrefs

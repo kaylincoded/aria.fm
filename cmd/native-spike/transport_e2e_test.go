@@ -1,0 +1,78 @@
+package main
+
+import (
+	"testing"
+
+	"aria.fm/pkg/types"
+)
+
+// e2e/transport.spec.ts: each control reaches the backend with its own
+// method, and the bar follows what the backend says, not the last click.
+
+func TestTransportReachesTheBackend(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	// pause reaches the backend, not just the button
+	tt.Click("Pause")
+	if got := next(t, calls); got != "pause" {
+		t.Fatalf("Pause called %q", got)
+	}
+	settle(tt)
+	if _, ok := tt.Find("Resume"); !ok {
+		t.Error("no Resume after pausing")
+	}
+	// resume reaches the backend
+	tt.Click("Resume")
+	if got := next(t, calls); got != "play" {
+		t.Fatalf("Resume called %q", got)
+	}
+	settle(tt)
+	// next and previous each call their own method
+	tt.Click("Next")
+	if got := next(t, calls); got != "next" {
+		t.Errorf("Next called %q", got)
+	}
+	tt.Click("Previous")
+	if got := next(t, calls); got != "previous" {
+		t.Errorf("Previous called %q", got)
+	}
+	// shuffle and repeat send the state they are switching TO
+	tt.Click("Enable shuffle")
+	if got := next(t, calls); got != "shuffle" || !s.st.shuffle {
+		t.Errorf("shuffle: %q, on %v", got, s.st.shuffle)
+	}
+	settle(tt)
+	if _, ok := tt.Find("Disable shuffle"); !ok {
+		t.Error("no Disable shuffle once on")
+	}
+	before := s.st.repeat
+	tt.Click("Repeat " + orOff(before))
+	if got := next(t, calls); got != "repeat" || s.st.repeat != nextRepeat(before) {
+		t.Errorf("repeat: %q, %q → %q", got, before, s.st.repeat)
+	}
+}
+
+func TestTheBarFollowsTheBackend(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	// a playback:state event overrides what the click optimistically showed
+	tt.Click("Pause")
+	next(t, calls)
+	settle(tt)
+	ps := &types.PlaybackState{IsPlaying: true, ProgressMs: 60_000, Item: s.st.track}
+	s.st.apply(ps, tt.Now())
+	settle(tt)
+	if _, ok := tt.Find("Pause"); !ok {
+		t.Error("the event's playing state didn't override the optimistic pause")
+	}
+	// the bar renders the track the backend names, not the one it started with
+	was := s.st.track.Name
+	other := *s.st.track
+	other.ID, other.URI, other.Name = "fx-other", "spotify:track:fx-other", "Sweep Track 2"
+	s.st.apply(&types.PlaybackState{IsPlaying: true, Item: &other}, tt.Now())
+	settle(tt)
+	if !tt.HasText("Sweep Track 2") {
+		t.Error("the bar doesn't show the track the backend named")
+	}
+	if tt.HasText(was) && s.st.track.Name == was {
+		t.Errorf("the bar still shows %q", was)
+	}
+}

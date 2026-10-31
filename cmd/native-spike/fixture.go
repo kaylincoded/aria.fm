@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"math"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"aria.fm/internal/settings"
@@ -35,6 +36,9 @@ type fixture struct {
 	transportErr  error
 	// failSave fails SaveTracks and RemoveSavedTracks.
 	failSave error
+	// savedFetches counts GetSavedTracks pages asked for, which a library
+	// that remounts asks for again (e2e/degraded.spec.ts).
+	savedFetches atomic.Int32
 }
 
 func newFixture() *fixture {
@@ -121,6 +125,7 @@ func (f *fixture) CheckFollowingArtists(ids []string) ([]bool, error) {
 }
 func (f *fixture) CheckSavedPlaylist(string) (bool, error) { return false, nil }
 func (f *fixture) GetSavedTracks(limit, offset int) (*types.SavedTracksPage, error) {
+	f.savedFetches.Add(1)
 	return fixtureSavedTracks(limit, offset), nil
 }
 

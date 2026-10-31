@@ -140,10 +140,12 @@ func loadLive(a *app.App, s *shell, update func(func())) {
 			update(func() { s.radioOn, s.radioSeed = true, seed })
 		}
 	}()
+	// Seeded from what the backend last heard, not a fresh Web API call:
+	// playback:state is emitted only on a change (aria.fm-31dr).
 	go func() {
-		if ps, err := a.GetPlaybackState(); err == nil && ps != nil {
+		if ps, err := a.CurrentPlaybackSnapshot(); err == nil && ps != nil {
 			at := time.Now()
-			update(func() { s.st.apply(ps, at) })
+			update(func() { s.seedPlayback(ps, at) })
 		}
 	}()
 }
@@ -259,4 +261,14 @@ func (s *shell) applySession(p app.SessionStatePayload, at time.Time) {
 		s.conn.nextRetryMs, s.conn.retrySince = p.NextRetryInMs, at
 	}
 	s.conn.attempt, s.conn.maxAttempts = p.Attempt, p.MaxAttempts
+}
+
+// seedPlayback is App.tsx's mount-time seed: it never clobbers a live event
+// that arrived first (setPlayback(prev => prev ?? ps)), the fresher of the
+// two.
+func (s *shell) seedPlayback(ps *types.PlaybackState, at time.Time) {
+	if s.st.track != nil {
+		return
+	}
+	s.st.apply(ps, at)
 }
