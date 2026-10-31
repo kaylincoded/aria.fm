@@ -50,10 +50,15 @@ func (s *shell) signInStage(c *ui.Context, w float32) {
 		s.stageBand(c)
 		ui.Column(c).Grow(1).MinHeight(0).Clip().Draw(s.signInMark).Children(func() {
 			ui.Row(c).Grow(1).PaddingX(px).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).MaxWidth(chWidth(c, 46, textBase)).Children(func() {
+				col := chWidth(c, 46, textBase)
+				ui.Column(c).MaxWidth(col).Children(func() {
 					headline := clampF(30, 0.039*w, 50)
+					// text-balance: wrapped, the lines come out near equal.
+					balanced := balancedWidth(c, min(col, w-2*px), ui.Span{
+						Text: signInHeadline, Font: fontSans, Size: headline, Weight: 300, LetterSpacing: -0.028 * headline,
+					})
 					ui.Text(c, signInHeadline).FontSize(headline).FontWeight(300).LineHeight(1.04).
-						LetterSpacing(-0.028*headline).Margin(0, 0, 18, 0)
+						LetterSpacing(-0.028*headline).MaxWidth(balanced).Margin(0, 0, 18, 0)
 					ui.Text(c, signInSub).FontSize(15).LineHeight(1.55).TextColor(k.mutedForeground).
 						MaxWidth(chWidth(c, 44, 15)).Margin(0, 0, 30, 0)
 					// inline-flex: the button hugs its label rather than
@@ -347,3 +352,25 @@ func chWidth(c *ui.Context, n int, size float32) float32 {
 
 // clampF is CSS's clamp().
 func clampF(lo, v, hi float32) float32 { return min(max(v, lo), hi) }
+
+// balancedWidth is CSS's text-wrap: balance for text set as spans in avail
+// DIPs: the narrowest width that wraps it into no more lines than avail
+// does, so the lines come out near equal rather than a full one and an
+// orphan. Text that fits on one line keeps avail.
+func balancedWidth(c *ui.Context, avail float32, spans ...ui.Span) float32 {
+	_, one := c.MeasureText(0, spans...)
+	_, h := c.MeasureText(avail, spans...)
+	if h <= one {
+		return avail
+	}
+	lo, hi := float32(0), avail
+	for hi-lo > 0.5 {
+		mid := (lo + hi) / 2
+		if _, mh := c.MeasureText(mid, spans...); mh <= h {
+			hi = mid
+		} else {
+			lo = mid
+		}
+	}
+	return min(avail, hi+1)
+}

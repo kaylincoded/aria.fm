@@ -105,10 +105,9 @@ func (s *shell) commandPalette(c *ui.Context, w float32) {
 	rows := s.paletteRows(c, p)
 
 	ui.Overlay(c, func() {
-		// The scrim is bg-scrim/70; its backdrop-blur-sm has no counterpart
-		// here — ui.Blur blurs an element, not what shows through it.
-		back := ui.Column(c).Key("palette").Absolute().Top(0).Left(0).Right(0).Bottom(0).
-			Background(withAlpha(k.scrim, 0.7)).Modal()
+		// The scrim: bg-scrim/70 over a backdrop-blur-sm (backdropblur.go).
+		back := ui.Column(c).Key("palette").Absolute().Top(0).Left(0).Right(0).Bottom(0).Modal()
+		backdropBlur(back, 4, withAlpha(k.scrim, 0.7), 0)
 		back.Children(func() {
 			// Centered on its own left, not by a transform: a transformed
 			// ancestor would anchor the row context menu to this box.
