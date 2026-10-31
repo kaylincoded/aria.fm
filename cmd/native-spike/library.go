@@ -107,7 +107,7 @@ func (s *shell) shuffleButton(c *ui.Context, q string) {
 	b.Background(bg).Opacity(dim(p.shuffling, 0.6)).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			if p.shuffling {
-				ui.Spinner(c).Size(14, 14).TextColor(k.primaryFg)
+				loaderSpin(c, 14, k.primaryFg)
 			} else {
 				ui.Icon(c, icon("shuffle")).FontSize(14).TextColor(k.primaryFg)
 			}

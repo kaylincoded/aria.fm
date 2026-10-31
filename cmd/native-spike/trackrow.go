@@ -199,7 +199,7 @@ func (s *shell) rowLead(c *ui.Context, t *types.Track, o trackRowOpts, size floa
 		}
 		switch {
 		case o.pending:
-			layer(0.6, func() { ui.Spinner(c).Size(14, 14).TextColor(k.primary) })
+			layer(0.6, func() { loaderSpin(c, 14, k.primary) })
 		case o.current && !hover:
 			layer(0.5, func() { s.eqGlyph(c, o.playing) })
 		case o.current && o.playing:
