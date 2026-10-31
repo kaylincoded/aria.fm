@@ -132,6 +132,9 @@ func (s *shell) flushTrackChecks() {
 
 // toggleSaved flips id optimistically and tells the backend, putting it
 // back and toasting failMsg if that fails.
+// toggleSaved flips k's saved state for id at once and asks the backend,
+// rolling back on a failure, which toasts under failMsg, or quietly (as
+// runQuiet) when failMsg is "".
 func (s *shell) toggleSaved(k libKind, id, failMsg string) {
 	cur, _ := s.isSaved(k, id)
 	s.setSaved(k, id, !cur)
@@ -167,6 +170,12 @@ func (s *shell) toggleSaved(k libKind, id, failMsg string) {
 		if err != nil {
 			s.update(func() {
 				s.invalidateSaved(k, id)
+				if failMsg == "" {
+					// runQuiet's caller (the Ctrl/⌘+S chord): its filters and
+					// formatError's words alone.
+					s.quietFailure(string(k)+" save", err)
+					return
+				}
 				s.toast(formatError(err, failMsg), toastError, "")
 			})
 		}

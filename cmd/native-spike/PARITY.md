@@ -171,3 +171,13 @@ then needs a row.
 |---|---|---|
 | Icons (aria.fm-cb0f.3) | `python3 tools/parity_icons.py ../../frontend/src` | 49 icons, all with a glyph and named in Go. Found: the five `Loader2` spinners were MyGo's spoked `ui.Spinner`, and the toast's spinner didn't turn; now `loaderSpin` everywhere |
 | Routes (aria.fm-cb0f.4) | `python3 tools/parity_routes.py ../../frontend/src` | 8 kinds: six pages, and show/episode on DetailPlaceholder as in the TSX (nothing navigates to them). Found: the placeholder's copy and tracking differed; now word for word |
+| Shortcuts (aria.fm-cb0f.6) | by hand, clause by clause against `useGlobalShortcuts.ts` (behavior, not a table) | Found and fixed: What's New didn't hold the keymap (palette chord, Alt+←, Escape); Ctrl/⌘+S failures toasted with a prefix instead of through runQuiet. **Unverified:** Space ignoring key repeat (`e.repeat`); the tester can't send a repeat |
+
+## Deliberate deviations (need a decision)
+
+Behavior the native port does differently from the TSX on purpose, found by the audit. Each needs a decision: keep it, or port the TSX as it is.
+
+| Where | TSX | Native |
+|---|---|---|
+| Navigating while lyrics are open | Nothing closes lyrics: Ctrl/⌘+L, a palette pick or a link changes the page underneath and lyrics stay on top | `navigate` and `seedSearch` close lyrics, so the page you asked for shows |
+| ←/→ seek | Steps 5s from the last polled `progress_ms` (up to 2s stale) | Steps from the interpolated position the seek line shows |

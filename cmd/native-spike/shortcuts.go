@@ -88,7 +88,7 @@ func (s *shell) keymap(c *ui.Context) {
 	// Lyrics takes Escape before the nav stack, except under overlays that
 	// handle Escape themselves, so one press never closes two things
 	// (aria.fm-df1h).
-	if c.Shortcut(0, ui.KeyEscape) && !s.menu.open && !s.preferencesOpen {
+	if c.Shortcut(0, ui.KeyEscape) && !s.menu.open && !s.preferencesOpen && !s.whatsNewOpen() {
 		switch {
 		case s.lyricsOpen:
 			s.lyricsOpen = false
@@ -127,7 +127,7 @@ func (s *shell) keymap(c *ui.Context) {
 func (s *shell) overlayChords(src chordSource) bool {
 	switch {
 	case pressed(src, scPalette):
-		if !s.preferencesOpen {
+		if !s.preferencesOpen && !s.whatsNewOpen() {
 			s.paletteOpen = !s.paletteOpen
 		}
 	case pressed(src, scLibrary):
@@ -140,7 +140,8 @@ func (s *shell) overlayChords(src chordSource) bool {
 	case pressed(src, scLikeCurrent):
 		// Liked Songs membership for the PLAYING track.
 		if t := s.st.track; t != nil && t.ID != "" {
-			s.toggleSaved(libTrack, t.ID, "Could not update Liked Songs")
+			s.toggleSaved(libTrack, t.ID, "") // runQuiet, as the web's
+
 		}
 	default:
 		return false
@@ -151,7 +152,7 @@ func (s *shell) overlayChords(src chordSource) bool {
 // overlaid reports whether an overlay is hiding the page, which Alt+Left and
 // Escape both wait for.
 func (s *shell) overlaid() bool {
-	return s.preferencesOpen || s.lyricsOpen || s.queueOpen
+	return s.preferencesOpen || s.whatsNewOpen() || s.lyricsOpen || s.queueOpen
 }
 
 // seekTo is the keymap's seek, which lands the bar's clock on the new
