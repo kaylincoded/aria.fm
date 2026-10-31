@@ -17,10 +17,13 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 	ui.Column(c).Width(width).Shrink(0).Background(k.card).BorderWidth(0, 1, 0, 0).BorderColor(k.border).Children(func() {
 		// Brand band: BackBar's geometry, so both share one rule.
 		band := ui.Row(c).Shrink(0).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.border)
+		// Under the title strip the rail's band is no longer at the
+		// window's top, so it needs no inset.
+		inset := darwinShell && !s.stripOn
 		if rail {
-			brandBand(band, 0).Justify(ui.Center)
+			brandBand(band, 0, inset).Justify(ui.Center)
 		} else {
-			brandBand(band, 16).Justify(ui.SpaceBetween)
+			brandBand(band, 16, inset).Justify(ui.SpaceBetween)
 		}
 		band.Children(func() {
 			if !rail {
@@ -196,16 +199,26 @@ func (s *shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail
 // backBar is BackBar.tsx: its height is always reserved, so the page never
 // jumps as Back appears; below xs it holds the way to the off-canvas
 // sidebar, and a second door to search.
-func (s *shell) backBar(c *ui.Context, w float32) {
+//
+// As the title strip (titleStrip) it spans the window, as tall as the
+// window controls' band, its controls starting right of them; controls is
+// false while lyrics cover the page, when the strip stays and is empty.
+func (s *shell) backBar(c *ui.Context, w float32, strip *ui.TitleBar, controls bool) {
 	k := &s.k
 	bar := ui.Row(c).Height(bandH).Shrink(0).PaddingX(12).Gap(4).AlignItems(ui.Center).
 		Background(k.background).BorderWidth(0, 0, 1, 0).BorderColor(withAlpha(k.border, 0.4))
+	if strip != nil {
+		bar.Height(max(strip.Height, bandH)).Padding(0, 12, 0, strip.Left)
+	}
 	if darwinShell {
 		// Under the preload's drag strip, which spans the window's top;
 		// the Back control paints over it and keeps its clicks.
 		bar.DragWindow()
 	}
 	bar.Children(func() {
+		if !controls {
+			return
+		}
 		if w < bpXS {
 			// aria-label "Open navigation", title "Navigation".
 			if s.glyph(c, "open-nav", "menu", "Navigation", 16, k.mutedForeground, false).Label("Open navigation").Clicked() {

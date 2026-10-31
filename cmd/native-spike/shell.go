@@ -101,6 +101,9 @@ type shell struct {
 	// send, and when (wheelSeek); wheelAt is zero with none pending.
 	wheelMS int
 	wheelAt time.Time
+	// stripOn is this frame's titleStrip: the back bar runs across the top
+	// and the rail's band needs no inset.
+	stripOn bool
 	// uiPrefs is ui.json, the sidebar and zoom choices (uiprefs.go); nil
 	// keeps them for this run only.
 	uiPrefs *uiPrefs
@@ -226,6 +229,13 @@ func (s *shell) view(c *ui.Context) {
 			s.drawToasts(c)
 			return
 		}
+		// On macOS with the rail, the back bar is one title strip across
+		// the top, clear of the traffic lights (darwin.go).
+		strip, on := s.titleStrip(c, w)
+		s.stripOn = on
+		if on {
+			s.backBar(c, w, &strip, !s.lyricsOpen)
+		}
 		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			if w >= bpXS {
 				s.sidebar(c, s.sidebarCollapsed(w), false)
@@ -233,7 +243,9 @@ func (s *shell) view(c *ui.Context) {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				s.connectionBanner(c, w)
 				if !s.lyricsOpen {
-					s.backBar(c, w)
+					if !on {
+						s.backBar(c, w, nil, true)
+					}
 					s.pageStack(c, w)
 				} else if fn := pages["lyrics"]; fn != nil {
 					fn(s, c, route{kind: "lyrics"}, w)
