@@ -22,6 +22,8 @@
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# Reads from gitlab.com authenticate when they can (aria.fm-a4dg).
+. scripts/gitlab-curl.sh
 
 TAG="${1:?usage: sign-release.sh vX.Y.Z [seckey-path|--dry-run]}"
 ARG2="${2:-}"
@@ -92,11 +94,11 @@ case "$?" in
 esac
 
 # ---- 2. what the registry actually holds ---------------------------------
-pkg_id=$(curl -fsSL "${API}/packages?package_type=generic&per_page=100" 2>/dev/null |
+pkg_id=$(gitlab_curl -fsSL "${API}/packages?package_type=generic&per_page=100" 2>/dev/null |
   jq -r --arg v "$TAG" '.[] | select(.version == $v) | .id' | head -1)
 [ -n "$pkg_id" ] || { echo "no generic package found for ${TAG}" >&2; exit 1; }
 
-mapfile -t artifacts < <(curl -fsSL "${API}/packages/${pkg_id}/package_files?per_page=100" 2>/dev/null |
+mapfile -t artifacts < <(gitlab_curl -fsSL "${API}/packages/${pkg_id}/package_files?per_page=100" 2>/dev/null |
   jq -r '.[].file_name' | grep -v '\.minisig$' | grep -v -- '-manifest\.json$' | sort -u)
 [ "${#artifacts[@]}" -gt 0 ] || { echo "registry listed no artifacts for ${TAG}" >&2; exit 1; }
 say "==> ${#artifacts[@]} artifact(s) to check"
@@ -110,7 +112,7 @@ pubkey="$(sed -n 's/^\(const\|var\) updatePublicKey = "\([^"]*\)".*/\2/p' intern
 [ -n "$pubkey" ] || { echo "could not read updatePublicKey from internal/updater/verify.go" >&2; exit 2; }
 
 # Signatures already published, for the skip check below.
-mapfile -t SIGS < <(curl -fsSL "${API}/packages/${pkg_id}/package_files?per_page=100" 2>/dev/null |
+mapfile -t SIGS < <(gitlab_curl -fsSL "${API}/packages/${pkg_id}/package_files?per_page=100" 2>/dev/null |
   jq -r '.[].file_name' | grep '\.minisig$' | sort -u)
 
 # publish_link creates a release asset link, skipping one that already exists
@@ -135,8 +137,8 @@ publish_link() { # name, url, filepath
 already_signed() { # filename
   local a="$1"
   printf '%s\n' "${SIGS[@]}" | grep -qxF "${a}.minisig" || return 1
-  curl -fsSL -o "${tmp}/chk-${a}.minisig" "${PKG}/${a}.minisig" 2>/dev/null || return 1
-  curl -fsSL -o "${tmp}/chk-${a}" "${PKG}/${a}" 2>/dev/null || return 1
+  gitlab_curl -fsSL -o "${tmp}/chk-${a}.minisig" "${PKG}/${a}.minisig" 2>/dev/null || return 1
+  gitlab_curl -fsSL -o "${tmp}/chk-${a}" "${PKG}/${a}" 2>/dev/null || return 1
   local ok=1
   minisign -V -P "$pubkey" -m "${tmp}/chk-${a}" -x "${tmp}/chk-${a}.minisig" >/dev/null 2>&1 && ok=0
   rm -f "${tmp}/chk-${a}" "${tmp}/chk-${a}.minisig"
@@ -155,7 +157,7 @@ sign_and_publish() { # filename
     return 0
   fi
   # Sign the exact bytes that were published, never a local rebuild.
-  curl -fsSL -o "${tmp}/${a}" "${PKG}/${a}" || { echo "download failed: ${a}" >&2; return 1; }
+  gitlab_curl -fsSL -o "${tmp}/${a}" "${PKG}/${a}" || { echo "download failed: ${a}" >&2; return 1; }
   minisign -S -s "$SECKEY" -m "${tmp}/${a}" -t "aria.fm ${TAG}" || return 1
   gl api --method PUT --input "${tmp}/${a}.minisig" \
     "projects/${PROJ}/packages/generic/aria-fm/${TAG}/${a}.minisig" >/dev/null || return 1
