@@ -92,6 +92,9 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 					if b.RightClicked() {
 						s.openMenu(b, s.trackMenu(t))
 					}
+					if b.Hovered() {
+						s.warmAlbum(t.Album.ID)
+					}
 					b.Children(func() { s.rowTitle(c, t.Name, o, titleInk, b.Hovered()) })
 				} else {
 					s.rowTitle(c, t.Name, o, titleInk, false)
@@ -113,6 +116,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 					}
 					ink := k.mutedForeground
 					if b.Hovered() {
+						s.warmAlbum(t.Album.ID)
 						ink = k.foreground
 					}
 					b.Children(func() {
@@ -261,6 +265,7 @@ func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui
 			c2 := ink
 			if b.Hovered() {
 				c2 = k.foreground
+				s.warmArtist(a.ID)
 			}
 			b.Children(func() {
 				l := emph(c, a.Name, highlight, c2, true).FontSize(textXS).SingleLine().MinWidth(0)

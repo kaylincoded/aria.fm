@@ -97,6 +97,9 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 					if title.RightClicked() {
 						s.openMenu(title, s.trackMenu(t))
 					}
+					if title.Hovered() {
+						s.warmAlbum(t.Album.ID)
+					}
 					title.Children(func() {
 						l := ui.Text(c, t.Name).FontSize(textSM).SingleLine().MinWidth(0)
 						if title.Hovered() {
@@ -185,6 +188,9 @@ func (s *shell) barArtwork(c *ui.Context, t *types.Track, idle bool) {
 	}
 	if art.RightClicked() {
 		s.openMenu(art, s.albumMenu(&t.Album))
+	}
+	if art.Hovered() {
+		s.warmAlbum(t.Album.ID)
 	}
 	art.Children(func() {
 		bmp := s.art.get(artURL(t.Album.Images, "small"))

@@ -346,6 +346,8 @@ func TestCreditsModal(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
+	// The pointer rests on the row's title link, which warms its album.
+	drain(calls)
 	if err := tt.Click("View credits"); err != nil {
 		t.Fatal(err)
 	}
