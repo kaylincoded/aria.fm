@@ -11,12 +11,15 @@ import (
 // nowPlaying is what the bar shows. It belongs to the window's main thread;
 // playback events reach it through Window.Update.
 type nowPlaying struct {
-	track   *types.Track
-	playing bool
-	shuffle bool
-	repeat  string // "off" | "context" | "track"
-	liked   bool
-	volume  float64
+	// lastPlayerEvent is when librespot last said it paused or played,
+	// which opens playerAuthority's window.
+	lastPlayerEvent time.Time
+	track           *types.Track
+	playing         bool
+	shuffle         bool
+	repeat          string // "off" | "context" | "track"
+	liked           bool
+	volume          float64
 	// clk is the playback clock the seek line is read from, which the poll
 	// reconciles rather than overwrites (motion.go, aria.fm-yvdb).
 	clk      clock
@@ -40,10 +43,39 @@ func (s *nowPlaying) positionMs(now time.Time) int {
 }
 
 // apply takes a playback:state event.
+// playerAuthority is App.tsx's PLAYER_EVENT_AUTH_WINDOW_MS: for this long
+// after librespot says it paused or played, its word stands over the Web
+// API's, which keeps reporting the old state for one emitLoop tick (2s)
+// plus its own propagation (aria.fm-4y6).
+const playerAuthority = 5 * time.Second
+
+// playerEvent takes librespot's player:paused or player:playing: the
+// player itself, at once, where a poll would take seconds to agree.
+func (s *nowPlaying) playerEvent(playing bool, at time.Time) {
+	s.lastPlayerEvent = at
+	if s.track == nil {
+		return
+	}
+	s.playing = playing
+	s.clk = s.clk.setRunning(playing, at, float64(s.track.DurationMs))
+}
+
 func (s *nowPlaying) apply(ps *types.PlaybackState, at time.Time) {
 	if ps == nil || ps.Item == nil {
 		*s = nowPlaying{volume: s.volume}
 		return
+	}
+	// Inside the authority window keep the local is_playing, and when
+	// paused the local position too: Spotify keeps advancing progress_ms
+	// for a second or two after a pause, which would step the bar (and the
+	// lyrics) on past where the music stopped.
+	if s.track != nil && !s.lastPlayerEvent.IsZero() && at.Sub(s.lastPlayerEvent) < playerAuthority {
+		local := *ps
+		local.IsPlaying = s.playing
+		if !s.playing {
+			local.ProgressMs = int(s.clk.read(at, float64(s.track.DurationMs)))
+		}
+		ps = &local
 	}
 	// A different track is an identity change, not a disagreement: there
 	// is no drift to walk off, only a different song.
