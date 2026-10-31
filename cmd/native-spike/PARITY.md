@@ -26,7 +26,7 @@ then needs a row.
 |---|---|---|
 | 1 | `lib/playToggle.ts` | **fixed** (aria.fm-cb0f.12, `playtoggle.go`). Was: the in-flight guard (aria.fm-e5ok): one Resume/Pause call at a time, and clicks made while it's in flight collapse to the latest intent. `togglePlay` in `bar.go` sends one call per click, so rapid clicks race again. |
 | 2 | `lib/imageCache.ts` | **disk cache fixed** (aria.fm-cb0f.16): `art.go` and `frost.go` go through `imgproxy.Service.Image` / `FrostImage` (same cache directory, allowlist, sweeper; an unproxied URL loads directly, as the 302). Hover warming and cover prefetch **fixed** (aria.fm-cb0f.17, `warm.go`): track rows, the bar, every artist link, the album hero, and the account profile and avatar at sign-in. |
-| 3 | `lib/inView.ts` | **gap, verify.** TrackRow warms track detail only for rows near the viewport. Find out whether the native `trackRow` fetches detail at all, and how many rows trigger it. |
+| 3 | `lib/inView.ts` | **N/A.** Dead in the TS: nothing has imported it since commit 4abc0f2 removed TrackRow's use. Delete it with the rest. |
 | 4 | `electron/main.js` single-instance lock | **fixed** (aria.fm-cb0f.13, MyGo's `RequestSingleInstanceLock` in `main.go`; the fixture skips it). Was: Two native instances both start librespot and the backend. The TS shell refuses the second launch and focuses the first. |
 | 5 | `electron/sidecar-log.js` | **fixed** (aria.fm-cb0f.14, `applog.go`: `aria.log` in MyGo's logs directory, rotated at open, fds 1/2 redirected without a terminal, `debug.SetCrashOutput` always). Was: Started from a desktop entry, stdout/stderr go to /dev/null, so a native panic leaves no trace. The TS shell tees the sidecar's output to a log file (aria.fm-zj0k). The native app needs a log file of its own. |
 | 6 | `electron/main.js` macOS app menu | **fixed** (`appmenu.go`, same template and About panel; untested on a Mac). Was: About, the aria.fm website, Hide/Hide Others/Show All, Quit (Cmd-Q), Edit (undo, redo, cut, copy, paste, select all) and Window (minimize, close, front). Depends on what MyGo exposes. |
@@ -70,7 +70,7 @@ then needs a row.
 | `Skeleton.tsx` | `cards.go`, `library.go` | ported |
 | `Toast.tsx` | `toast.go` | ported |
 | `Toggle.tsx` | `preferences.go` | ported |
-| `TrackRow.tsx` | `trackrow.go` | ported; viewport warming unverified (gap 3) |
+| `TrackRow.tsx` | `trackrow.go` | ported |
 | `WhatsNew.tsx` | `whatsnew.go` | ported |
 | `ZoomHud.tsx` | `zoom.go` | ported |
 | **pages** | | |
@@ -96,7 +96,7 @@ then needs a row.
 | `hintPrefs.ts` | `shortcuts.go`, `preferences.go` | ported |
 | `hints.ts` | `shortcuts.go` | ported |
 | `imageCache.ts` | `art.go`, `frost.go`, `warm.go`, `imgproxy/direct.go` | ported. The hero warm's palette half waits on aria.fm-epux.10 |
-| `inView.ts` | none | gap (gap 3) |
+| `inView.ts` | none | N/A: unused since 4abc0f2 (gap 3) |
 | `legacy.ts` | `format.go`, `searchresults.go` | ported where used; re-check once aria.fm-lf48.3.5 deletes it on the TS side |
 | `libraryFilter.tsx` | `library.go`, `librarytabs.go` | ported |
 | `librarySet.ts` | `libset.go` | ported |
