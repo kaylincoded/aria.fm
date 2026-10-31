@@ -65,7 +65,7 @@ func TestC4AppImageUpdateRun(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 
-	info, err := CheckForUpdate(ctx, fromVersion)
+	info, err := CheckForUpdate(ctx, fromVersion, EffectiveChannel("", fromVersion))
 	if err != nil {
 		t.Fatalf("CheckForUpdate: %v", err)
 	}

@@ -99,10 +99,44 @@ type gitlabRelease struct {
 	} `json:"assets"`
 }
 
-// CheckForUpdate fetches the newest release and compares its tag to
-// currentVersion. A dev build ("0.0.0-dev") treats any release as newer.
-func CheckForUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, projectAPI+"/releases?per_page=1", nil)
+// releasesToRead is how many of the newest releases a check considers. One
+// was not enough: a pre-release published after a stable one hid the stable
+// one from every stable install that had not checked in between, which then
+// reported "up to date" (aria.fm-pekr.1). Twenty covers any realistic run of
+// candidates between two releases.
+const releasesToRead = 20
+
+// Channel is which releases an install follows (aria.fm-pekr.2): stable
+// takes final releases only, beta pre-releases too.
+type Channel string
+
+const (
+	ChannelStable Channel = "stable"
+	ChannelBeta   Channel = "beta"
+)
+
+// EffectiveChannel is the channel an install follows: the one chosen in
+// Preferences, or, with none chosen, the one its build came from. A
+// pre-release or dev build follows beta, so a tester on an rc keeps getting
+// the next one, as every pre-release install did before channels; a release
+// follows stable.
+func EffectiveChannel(chosen, currentVersion string) Channel {
+	switch Channel(chosen) {
+	case ChannelStable, ChannelBeta:
+		return Channel(chosen)
+	}
+	if parseSemver(currentVersion).isPre() {
+		return ChannelBeta
+	}
+	return ChannelStable
+}
+
+// CheckForUpdate reads the newest releases and offers the highest version
+// on channel ch that is newer than currentVersion. A dev build
+// ("0.0.0-dev") treats any release on its channel as newer.
+func CheckForUpdate(ctx context.Context, currentVersion string, ch Channel) (*UpdateInfo, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		projectAPI+"/releases?per_page="+strconv.Itoa(releasesToRead), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -123,8 +157,8 @@ func CheckForUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, er
 		return &UpdateInfo{Available: false, Status: StatusUpToDate}, nil
 	}
 
-	latest := rels[0]
-	if !semverGreater(parseSemver(latest.TagName), parseSemver(currentVersion)) {
+	latest, newer := pickRelease(rels, parseSemver(currentVersion), ch)
+	if !newer {
 		return &UpdateInfo{Available: false, Status: StatusUpToDate, Version: latest.TagName}, nil
 	}
 
@@ -318,6 +352,90 @@ func updateTarget() (string, error) {
 	return exe, nil
 }
 
+// pickRelease chooses among rels, in any order, the highest version on
+// channel ch, and reports whether it is an update to current. Versions are
+// compared, not publish dates: a stable fix tagged after a candidate, or a
+// candidate after a stable release, must not decide what is "latest".
+// With nothing on the channel, the newest release is returned for the
+// report.
+//
+// Leaving beta never downgrades: on stable, an install running 0.9.0-rc2 is
+// offered 0.9.0 or later, and nothing older, however recent its tag.
+func pickRelease(rels []gitlabRelease, current semver, ch Channel) (gitlabRelease, bool) {
+	best, found := rels[0], false
+	var bestV semver
+	for _, r := range rels {
+		v := parseSemver(r.TagName)
+		if v.isPre() && ch != ChannelBeta {
+			continue
+		}
+		if !found || compareSemver(v, bestV) > 0 {
+			best, bestV, found = r, v, true
+		}
+	}
+	return best, found && compareSemver(bestV, current) > 0
+}
+
+// compareSemver is a total order on versions, for choosing the highest: by
+// triple, then a release above its own pre-releases, then pre-releases by
+// their suffixes, numbers within them compared as numbers (rc2 < rc10).
+// What may be offered is the channel's question (pickRelease).
+func compareSemver(a, b semver) int {
+	for _, d := range []int{a.major - b.major, a.minor - b.minor, a.patch - b.patch} {
+		if d != 0 {
+			return cmpSign(d)
+		}
+	}
+	switch {
+	case a.isPre() == b.isPre():
+		return comparePre(a.pre, b.pre)
+	case a.isPre():
+		return -1
+	}
+	return 1
+}
+
+// comparePre orders two pre-release suffixes, splitting each into runs of
+// digits and of everything else so the numbers in them compare as numbers.
+func comparePre(a, b string) int {
+	for a != "" && b != "" {
+		ra, rb := preRun(a), preRun(b)
+		a, b = a[len(ra):], b[len(rb):]
+		if digitsLen(ra) == len(ra) && digitsLen(rb) == len(rb) {
+			if d := leadingInt(ra) - leadingInt(rb); d != 0 {
+				return cmpSign(d)
+			}
+			continue
+		}
+		if c := strings.Compare(ra, rb); c != 0 {
+			return c
+		}
+	}
+	return cmpSign(len(a) - len(b))
+}
+
+// preRun is the leading run of digits, or of non-digits, of a non-empty s.
+func preRun(s string) string {
+	if n := digitsLen(s); n > 0 {
+		return s[:n]
+	}
+	n := 1
+	for n < len(s) && (s[n] < '0' || s[n] > '9') {
+		n++
+	}
+	return s[:n]
+}
+
+func cmpSign(d int) int {
+	switch {
+	case d > 0:
+		return 1
+	case d < 0:
+		return -1
+	}
+	return 0
+}
+
 // semver is a parsed major.minor.patch triple plus the pre-release suffix,
 // without which a release candidate is indistinguishable from the release
 // (aria.fm-8l18).
@@ -341,7 +459,7 @@ func parseSemver(s string) semver {
 	}
 	if len(parts) > 2 {
 		v.patch = leadingInt(parts[2])
-		// Kept verbatim: nothing orders two pre-releases, only detects one.
+		// Kept verbatim; comparePre orders two of them.
 		if rest := parts[2][digitsLen(parts[2]):]; rest != "" {
 			v.pre = strings.TrimLeft(rest, "-+")
 		}
@@ -369,27 +487,4 @@ func leadingInt(s string) int {
 	}
 	n, _ := strconv.Atoi(s[:end])
 	return n
-}
-
-// semverGreater reports whether a is a version b should update TO.
-//
-// A release POLICY, not a total ordering: a stable install is only offered a
-// stable release, even though 0.7.5-rc1 sorts after 0.7.4. A pre-release
-// install ("0.0.0-dev", 0.7.5-rc1) is offered anything newer.
-func semverGreater(a, b semver) bool {
-	if a.isPre() && !b.isPre() {
-		return false
-	}
-	if a.major != b.major {
-		return a.major > b.major
-	}
-	if a.minor != b.minor {
-		return a.minor > b.minor
-	}
-	if a.patch != b.patch {
-		return a.patch > b.patch
-	}
-	// Same triple: a pre-release is NOT an update to the final release of the
-	// same version, and the final release IS an update to its own rc.
-	return b.isPre() && !a.isPre()
 }

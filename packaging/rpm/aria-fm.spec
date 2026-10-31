@@ -98,6 +98,10 @@ install -Dm644 aria-fm.png \
 install -Dm644 fm.aria.Client.metainfo.xml \
   %{buildroot}%{_metainfodir}/fm.aria.Client.metainfo.xml
 
+# Who installed this copy (aria.fm-pekr.8), read by Preferences.
+install -d %{buildroot}%{_datadir}/aria-fm
+echo "copr %{name}" > %{buildroot}%{_datadir}/aria-fm/install-source
+
 %files
 %license LICENSE
 %{_bindir}/aria-fm
@@ -105,6 +109,7 @@ install -Dm644 fm.aria.Client.metainfo.xml \
 %{_datadir}/applications/aria-fm.desktop
 %{_datadir}/icons/hicolor/512x512/apps/aria-fm.png
 %{_metainfodir}/fm.aria.Client.metainfo.xml
+%{_datadir}/aria-fm/install-source
 
 %changelog
 * Fri Oct 9 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.8.1-1
