@@ -1,0 +1,165 @@
+# Parity ledger
+
+Bead aria.fm-cb0f.1, under the parity audit aria.fm-cb0f. One row per
+non-test source file in `frontend/src` and `electron/`, naming the Go file
+that ports it. Nothing here is deleted by the cut-over (aria.fm-i24e) until
+every row is **ported** or **N/A** with a reason.
+
+Status:
+
+- **ported**: the Go file says which TSX/TS it ports and the behavior was
+  spot-checked. The scripted checks (aria.fm-cb0f.2 to .10) still run over
+  it.
+- **partial**: ported, with a known piece missing (named in the row).
+- **gap**: not ported.
+- **N/A**: has no meaning without a webview or a sidecar; the reason is in
+  the row.
+
+The file list was generated with
+`find frontend/src electron -type f ! -name '*.test.*'` (fonts, licenses and
+`.gitkeep` left out). Rerun it before closing the audit; a file added since
+then needs a row.
+
+## Gaps and partials
+
+| # | Source | What's missing |
+|---|---|---|
+| 1 | `lib/playToggle.ts` | **gap.** The in-flight guard (aria.fm-e5ok): one Resume/Pause call at a time, and clicks made while it's in flight collapse to the latest intent. `togglePlay` in `bar.go` sends one call per click, so rapid clicks race again. |
+| 2 | `lib/imageCache.ts` | **partial.** Covers go through `internal/imgproxy` in the TS, which has an on-disk cache. `art.go` downloads the raw URL every launch with no disk cache. The frost rendition is ported (`frost.go`). `warmImage` / `prefetchAlbumCovers` / `prefetchArtistImages` aren't ported; `album.go` warms the artist page's data, not its images. |
+| 3 | `lib/inView.ts` | **gap, verify.** TrackRow warms track detail only for rows near the viewport. Find out whether the native `trackRow` fetches detail at all, and how many rows trigger it. |
+| 4 | `electron/main.js` single-instance lock | **gap.** Two native instances both start librespot and the backend. The TS shell refuses the second launch and focuses the first. |
+| 5 | `electron/sidecar-log.js` | **gap.** Started from a desktop entry, stdout/stderr go to /dev/null, so a native panic leaves no trace. The TS shell tees the sidecar's output to a log file (aria.fm-zj0k). The native app needs a log file of its own. |
+| 6 | `electron/main.js` macOS app menu | **gap.** About, the aria.fm website, Hide/Hide Others/Show All, Quit (Cmd-Q), Edit (undo, redo, cut, copy, paste, select all) and Window (minimize, close, front). Depends on what MyGo exposes. |
+| 7 | `lib/shellRestart.ts` | **partial.** On macOS the TS offers "restart to finish the update" (aria.fm-qcdr). `prefstabs.go` tells the listener to restart by hand. Accept it, or relaunch with `os.Executable`. |
+| 8 | `lib/devlog.ts`, `lib/logRejection.ts` | **partial.** `load.go` logs every failed load, but without logRejection's one-minute mute per label, so a poll during an outage logs every tick. |
+| 9 | Follow-ups aria.fm-epux.10 to .13 | Palette extraction (.10), queue panel over the bar (.11), persisting zoom and sidebarMode (.12), MyGo gaps (.13). Tracked under aria.fm-cb0f.11. |
+
+## frontend/src
+
+| Source | Go | Status |
+|---|---|---|
+| `main.tsx` | `main.go` | ported (window, fonts, startup) |
+| `App.tsx` | `shell.go`, `live.go`, `bar.go`, `chrome.go` | ported, apart from playToggle (gap 1) |
+| `globals.css` | `theme.go`, `motion.go`, `shell.go` + `PORTING.md` rules | ported; class-by-class check rides on the copy and screenshot checks |
+| `vite-env.d.ts` | none | N/A: Vite typings |
+| `assets/fonts/*` | `fonts.go` | ported (Creato Display 300/400/500/700, Louis George Café) |
+| **components** | | |
+| `BackBar.tsx` | `chrome.go` | ported |
+| `CommandPalette.tsx` | `palette.go` | ported |
+| `ConnectionBanner.tsx` | `banner.go`, `reach.go` | ported |
+| `ContextMenu.tsx` | `menu.go` | ported |
+| `CredentialStage.tsx` | `stages.go` | ported |
+| `CreditsModal.tsx` | `credits.go` | ported |
+| `EmptyState.tsx` | `empty.go` | ported |
+| `EntityCards.tsx` | `cards.go` | ported |
+| `FadeImg.tsx` | `motion.go` | ported (fade-in) |
+| `FrostPanel.tsx` | `frost.go` | ported |
+| `HeroBackdrop.tsx` | `hero.go` | ported; MyGo gaps tracked in aria.fm-epux.13 |
+| `KeyCaps.tsx` | `shortcuts.go` | ported |
+| `LibraryGrids.tsx` | `librarytabs.go` | ported |
+| `LikeButton.tsx` | `trackrow.go` | ported |
+| `Monogram.tsx` | `stages.go` | ported |
+| `NowPlayingBar.tsx` | `bar.go` | ported, apart from playToggle (gap 1) |
+| `PageStack.tsx` | `nav.go`, `shell.go`, `motion.go` | ported |
+| `PreferencesModal.tsx` | `preferences.go`, `prefstabs.go` | ported; shellRestart partial (gap 7) |
+| `QueuePanel.tsx` | `queue.go` | ported; covering the bar is aria.fm-epux.11 |
+| `ShaderBackdrop.tsx` | `shader.go` | ported |
+| `Sidebar.tsx` | `chrome.go` | ported |
+| `SignInStage.tsx` | `stages.go` | ported |
+| `SignOutConfirm.tsx` | `signout.go` | ported |
+| `Skeleton.tsx` | `cards.go`, `library.go` | ported |
+| `Toast.tsx` | `toast.go` | ported |
+| `Toggle.tsx` | `preferences.go` | ported |
+| `TrackRow.tsx` | `trackrow.go` | ported; viewport warming unverified (gap 3) |
+| `WhatsNew.tsx` | `whatsnew.go` | ported |
+| `ZoomHud.tsx` | `zoom.go` | ported |
+| **pages** | | |
+| `AlbumPage.tsx` | `album.go` | ported |
+| `ArtistPage.tsx` | `artist.go` | ported |
+| `LibraryPage.tsx` | `library.go`, `librarytabs.go`, `pager.go` | ported |
+| `LyricsPage.tsx` | `lyrics.go` | ported |
+| `PlaylistPage.tsx` | `playlist.go` (on `album.go`'s layout) | ported |
+| `SearchPage.tsx` | `search.go` | ported |
+| `StationPage.tsx` | `station.go` | ported |
+| **lib** | | |
+| `addToPlaylist.ts` | `playlistops.go`, `menus.go` | ported |
+| `apiCredential.ts` | none | N/A: the bearer token guards the loopback HTTP API, which the in-process app doesn't have |
+| `backend.ts` | `backend.go` | ported (the Backend interface); call-by-call check is aria.fm-cb0f.5 |
+| `clipboard.ts` | `shell.go` (`pendingClipboard`) | ported |
+| `contextMenu.tsx` | `menu.go` | ported |
+| `creditsOps.tsx` | `credits.go`, `menus.go` | ported |
+| `devlog.ts` | `load.go` logging | partial (gap 8); the console bridge itself is N/A |
+| `entity.ts` | `format.go`, `cards.go`, `nav.go` | ported |
+| `entityCache.ts` | `load.go` | ported |
+| `events.ts` | `live.go` (`emitter`) | ported; event-by-event check is aria.fm-cb0f.5 |
+| `format.ts` | `format.go` | ported |
+| `hintPrefs.ts` | `shortcuts.go`, `preferences.go` | ported |
+| `hints.ts` | `shortcuts.go` | ported |
+| `imageCache.ts` | `art.go`, `frost.go` | partial (gap 2) |
+| `inView.ts` | none | gap (gap 3) |
+| `legacy.ts` | `format.go`, `searchresults.go` | ported where used; re-check once aria.fm-lf48.3.5 deletes it on the TS side |
+| `libraryFilter.tsx` | `library.go`, `librarytabs.go` | ported |
+| `librarySet.ts` | `libset.go` | ported |
+| `logRejection.ts` | `load.go` | partial (gap 8) |
+| `menus/album.ts` | `menus.go` | ported; item-by-item check is aria.fm-cb0f.7 |
+| `menus/artist.ts` | `menus.go` | ported; aria.fm-cb0f.7 |
+| `menus/playlist.ts` | `menus.go` | ported; aria.fm-cb0f.7 |
+| `menus/radio.ts` | `menus.go` | ported; aria.fm-cb0f.7 |
+| `menus/track.ts` | `menus.go` | ported; aria.fm-cb0f.7 |
+| `motion.ts` | `motion.go` | ported |
+| `nav.tsx` | `nav.go` | ported; route check is aria.fm-cb0f.4 |
+| `palette.ts` | `palette.go`, `hero.go` | partial: extraction is aria.fm-epux.10 |
+| `platform.ts` | `shortcuts.go`, `preferences.go` | ported (`runtime.GOOS`) |
+| `playlistOps.tsx` | `playlistops.go` | ported |
+| `playToggle.ts` | none | **gap** (gap 1) |
+| `plural.ts` | `format.go` | ported |
+| `progressGlide.ts` | `bar.go`, `motion.go` | ported |
+| `queueCount.ts` | `bar.go`, `queue.go` | ported (aria.fm-bq4w) |
+| `radioState.ts` | `shell.go`, `live.go` | ported (`radio:started` / `radio:stopped`) |
+| `reachability.ts` | `reach.go` | ported |
+| `releaseDate.ts` | `releasedate.go` | ported |
+| `rpc.ts` | none | N/A: JSON-over-HTTP transport; the native app calls `app.App` directly |
+| `savedTracksPager.ts` | `pager.go` | ported |
+| `scroll.ts` | `library.go`, `album.go` | ported |
+| `searchResults.ts` | `searchresults.go` | ported |
+| `shellRestart.ts` | `prefstabs.go` | partial (gap 7) |
+| `shortcuts.ts` | `shortcuts.go`, `shell.go` | ported; binding check is aria.fm-cb0f.6 |
+| `spotifyURL.ts` | `format.go` | ported |
+| `theme/apply.ts` | `themepref.go`, `theme.go` | ported |
+| `theme/catalog.ts` | `themecatalog.go` | ported |
+| `theme/color.ts` | `themecolor.go` | ported |
+| `theme/derive.ts` | `themederive.go` | ported |
+| `theme/preference.ts` | `themepref.go` | ported |
+| `theme/schema.ts` | `themedoc.go` | ported |
+| `theme/tokens.ts` | `theme.go`, `themedoc.go` | ported |
+| `theme/validate.ts` | `themevalidate.go` | ported |
+| `useGlobalShortcuts.ts` | `shortcuts.go`, `shell.go` | ported |
+| `userContext.ts` | `libset.go`, `menus.go` (`user:id`) | ported |
+| `useSavedTracksPager.ts` | `pager.go` | ported |
+| `wsEvents.ts` | none | N/A: the WebSocket transport; events arrive through `emitter`. The `unauthorized` link status goes with apiCredential |
+| `zoom.ts` | `zoom.go` | ported; persistence is aria.fm-epux.12 |
+| **types** | | |
+| `types/spotify.ts` | `aria.fm/pkg/types` | N/A: the Go types are the source these mirrored |
+| `types/ui.ts` | `shell.go`, `nav.go` | ported |
+
+## electron/
+
+| Source | Go | Status |
+|---|---|---|
+| `main.js`: window (1280×800, black background) | `main.go` | ported. Native adds a 360×480 minimum size the TS doesn't have |
+| `main.js`: single-instance lock | none | **gap** (gap 4) |
+| `main.js`: macOS app menu | none | **gap** (gap 6) |
+| `main.js`: `win:minimize` / `maximize` / `close` / `fullscreen` IPC | none | N/A: window controls for a custom title bar the renderer never grew; the native window has system decorations |
+| `main.js`: `win:zoom` | `zoom.go` | ported (same steps, 0.8 to 1.5; the IPC's 0.5 to 3 clamp guarded a renderer call that no longer exists) |
+| `main.js`: `app:restart` | `prefstabs.go` | partial (gap 7) |
+| `main.js`: `openExternal` and `setWindowOpenHandler` | `ui.Link` in `prefstabs.go`, `whatsnew.go` | ported (the releases page, the repo and privacy links, the changelog) |
+| `main.js`: `before-quit` → stop the server | `main.go` (`mygo.App.OnQuit(a.Shutdown)`) | ported |
+| `api-credential.js` | none | N/A: no HTTP API |
+| `navigation.js` | none | N/A: keeping the webview on origin; native has no webview |
+| `preload.js` | none | N/A: the renderer bridge |
+| `server-bin.js` | none | N/A: no sidecar binary to find |
+| `server-identity.js` | none | N/A: the HMAC proof that the loopback server is ours; there's no loopback server |
+| `shell-guard.js` | none | N/A: same as above (aria.fm-9d8) |
+| `sidecar-log.js` | none | **gap** (gap 5): the log file still matters |
+| `sidecar-reclaim.js` | none | N/A: no port to reclaim. The single-instance lock (gap 4) replaces it |
+| `sidecar-supervisor.js` | none | N/A: no sidecar to respawn. A backend panic takes the whole process down instead; decide whether that needs anything beyond the log file |
