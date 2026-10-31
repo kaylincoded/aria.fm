@@ -97,6 +97,9 @@ check:
     # file:// registry holding the cdylib staged above, plus changed bytes, a
     # forged cache stamp, a missing pin and a stale pin file.
     - scripts/fetch-librespot-ffi.test.sh
+    # Which credential GitLab reads send, and that a refused one falls back
+    # to anonymous (aria.fm-a4dg). Anonymous reads got this IP rate-limited.
+    - scripts/gitlab-curl.test.sh
     # What the pre-push gate looks at. It answered "nothing" for every FIRST
     # push of a branch, so the gate skipped the container exactly when it
     # mattered and reported a fast pass (aria.fm-72ck). Runs here too because

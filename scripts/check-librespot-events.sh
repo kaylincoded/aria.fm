@@ -14,6 +14,8 @@
 # Exits non-zero on any mismatch, and when it cannot read the FFI table.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
+# Reads from gitlab.com authenticate when they can (aria.fm-a4dg).
+. scripts/gitlab-curl.sh
 
 fail=0
 bad() { printf 'FAIL  %s\n' "$*"; fail=1; }
@@ -34,7 +36,7 @@ if [ -n "${LIBRESPOT_FFI_SRC:-}" ]; then
   printf 'note  reading the event table from LIBRESPOT_FFI_SRC (%s), not the pinned %s\n' "$src" "$VERSION"
 else
   url="https://gitlab.com/api/v4/projects/cmdly%2Flibrespot-ffi/repository/files/src%2Fevents.rs/raw?ref=${VERSION}"
-  if ! curl -fsSL --retry 2 --max-time 30 "$url" -o "$events_rs"; then
+  if ! gitlab_curl -fsSL --retry 2 --max-time 30 "$url" -o "$events_rs"; then
     bad "could not fetch librespot-ffi ${VERSION} src/events.rs from GitLab"
     printf '      Set LIBRESPOT_FFI_SRC=/path/to/librespot-ffi to check against a local checkout.\n'
     exit 1
