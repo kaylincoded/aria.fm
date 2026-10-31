@@ -35,7 +35,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 					s.navOpen = false
 				}
 			case rail:
-				b := ui.ButtonBase(c.Key("expand")).Size(32, 32).Radius(roundMD).Label("Expand sidebar").Tooltip("Expand sidebar").Cursor(ui.CursorPointer)
+				b := ui.ButtonBase(c.Key("expand")).Size(32, 32).Radius(roundMD).Label("Expand sidebar").Tooltip("Expand sidebar")
 				if b.Hovered() {
 					b.Background(k.secondary)
 				}
@@ -44,7 +44,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 				}
 				b.Children(func() { ui.Icon(c, icon("panel-left")).FontSize(16).TextColor(k.foreground) })
 			default:
-				b := ui.ButtonBase(c.Key("collapse")).Size(28, 28).Radius(roundMD).Label("Collapse sidebar").Tooltip("Collapse sidebar").Cursor(ui.CursorPointer)
+				b := ui.ButtonBase(c.Key("collapse")).Size(28, 28).Radius(roundMD).Label("Collapse sidebar").Tooltip("Collapse sidebar")
 				ink := k.mutedForeground
 				if b.Hovered() {
 					b.Background(k.secondary)
@@ -107,7 +107,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 				row.Justify(ui.SpaceBetween)
 			}
 			row.Children(func() {
-				out := ui.ButtonBase(c.Key("sign-out")).Label("Sign out").Tooltip("Sign out").Cursor(ui.CursorPointer)
+				out := ui.ButtonBase(c.Key("sign-out")).Label("Sign out").Tooltip("Sign out")
 				ink := withAlpha(k.mutedForeground, 0.8)
 				if out.Hovered() {
 					ink = withAlpha(k.foreground, 0.9)
@@ -141,7 +141,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 // click.
 func (s *shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail, active, ancestor bool) bool {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("nav-" + label)).PaddingY(6).Radius(rounded).Label(label).Disabled(!s.acct.signedIn).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key("nav-" + label)).PaddingY(6).Radius(rounded).Label(label).Disabled(!s.acct.signedIn)
 	if rail {
 		b.PaddingX(8).Tooltip(label)
 	} else {
@@ -204,7 +204,7 @@ func (s *shell) backBar(c *ui.Context, w float32) {
 			}
 		}
 		if s.nav.canBack() {
-			b := ui.ButtonBase(c.Key("back")).PaddingX(8).PaddingY(4).Radius(rounded).Label("Back").Tooltip("Back (Esc)").Cursor(ui.CursorPointer)
+			b := ui.ButtonBase(c.Key("back")).PaddingX(8).PaddingY(4).Radius(rounded).Label("Back").Tooltip("Back (Esc)")
 			ink := k.mutedForeground
 			if b.Hovered() {
 				ink = k.foreground

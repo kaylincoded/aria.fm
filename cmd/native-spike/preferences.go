@@ -238,7 +238,7 @@ func (s *shell) prefsRail(c *ui.Context, p *prefs, w float32) {
 		for _, t := range prefsTabs {
 			active := p.tab == t.id
 			b := ui.ButtonBase(c.Key("tab-" + t.id)).PaddingX(12).PaddingY(6).Radius(rounded).
-				Label(t.label).Tooltip(t.label).Cursor(ui.CursorPointer)
+				Label(t.label).Tooltip(t.label)
 			ink := k.mutedForeground
 			switch {
 			case active:
@@ -329,7 +329,7 @@ func (s *shell) prefsRule(c *ui.Context, key string) {
 func (s *shell) toggleSwitch(c *ui.Context, key string, checked bool, label string) bool {
 	k := &s.k
 	b := ui.ButtonBase(c.Key(key)).Size(36, 20).Shrink(0).Radius(roundFull).
-		Label(label).Cursor(ui.CursorPointer)
+		Label(label)
 	x := float32(3)
 	if checked {
 		b.Background(k.primary)
@@ -393,7 +393,7 @@ func (s *shell) hintModes(c *ui.Context, p *prefs) {
 			{"never", "Never"},
 		} {
 			b := ui.ButtonBase(c.Key("hint-" + m.mode)).PaddingX(10).PaddingY(4).Radius(roundMD).
-				Label(m.label).Cursor(ui.CursorPointer)
+				Label(m.label)
 			ink := k.mutedForeground
 			switch {
 			case current == m.mode:
@@ -453,7 +453,7 @@ func (s *shell) displayScaleRow(c *ui.Context) {
 				if !zoomSupported() || z.factor == defaultZoom {
 					return
 				}
-				b := ui.ButtonBase(c.Key("zoom-reset")).Label("Reset").Cursor(ui.CursorPointer)
+				b := ui.ButtonBase(c.Key("zoom-reset")).Label("Reset")
 				ink := k.mutedForeground
 				if b.Hovered() {
 					ink = k.foreground
@@ -482,7 +482,7 @@ func (s *shell) zoomStepButton(c *ui.Context, key, glyph, label string, directio
 	k := &s.k
 	disabled := !zoomSupported() || atEnd
 	b := ui.ButtonBase(c.Key(key)).PaddingX(8).PaddingY(4).Radius(roundMD).Label(label).
-		Disabled(disabled).Cursor(ui.CursorPointer)
+		Disabled(disabled)
 	ink := k.mutedForeground
 	if b.Hovered() && !disabled {
 		ink = k.foreground
@@ -537,7 +537,7 @@ func (s *shell) appearanceTab(c *ui.Context, p *prefs, w float32) {
 
 func (s *shell) themeTile(c *ui.Context, p *prefs, choice themeChoice, active bool) {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("theme-" + choice.ref)).Label(choice.name).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c.Key("theme-" + choice.ref)).Label(choice.name)
 	if b.Clicked() {
 		s.chooseTheme(p, choice.ref)
 	}

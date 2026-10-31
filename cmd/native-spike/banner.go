@@ -66,7 +66,7 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 			}
 			ui.RichText(c, spans...).SingleLine().MinWidth(0)
 		}, func() {
-			b := ui.ButtonBase(c.Key("retry-now")).Label("retry now").Disabled(s.conn.busy).Cursor(ui.CursorPointer)
+			b := ui.ButtonBase(c.Key("retry-now")).Label("retry now").Disabled(s.conn.busy)
 			ink := withAlpha(k.foreground, 0.8)
 			if b.Hovered() {
 				ink = k.foreground
@@ -86,7 +86,7 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 			ui.Text(c, "Disconnected from Spotify. Check your network and retry.").TextColor(ink).SingleLine().MinWidth(0)
 		}, func() {
 			b := ui.ButtonBase(c.Key("retry-now")).PaddingX(10).PaddingY(4).Radius(rounded).
-				Label("Retry now").Disabled(s.conn.busy).Cursor(ui.CursorPointer)
+				Label("Retry now").Disabled(s.conn.busy)
 			bg := withAlpha(k.foreground, 0.1)
 			if b.Hovered() {
 				bg = withAlpha(k.foreground, 0.15)

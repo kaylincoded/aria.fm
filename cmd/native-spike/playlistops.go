@@ -104,7 +104,7 @@ func (s *shell) editDetailsDialog(c *ui.Context, op *playlistOps, w float32) {
 			// Toggle.tsx: the native checkbox renders as an unstyled
 			// square in WebKitGTK, so a boolean preference is this pill.
 			b := ui.ButtonBase(c.Key("public")).Size(36, 20).Radius(roundFull).Shrink(0).
-				Label("Public playlist").Cursor(ui.CursorPointer)
+				Label("Public playlist")
 			if b.Clicked() {
 				op.public = !op.public
 			}
@@ -211,7 +211,7 @@ func (s *shell) dialogButtons(c *ui.Context, op *playlistOps, label, busyLabel s
 		row.Margin(4, 0, 0, 0)
 	}
 	row.Children(func() {
-		b := ui.ButtonBase(c.Key("cancel")).PaddingX(12).PaddingY(6).Label("Cancel").Cursor(ui.CursorPointer)
+		b := ui.ButtonBase(c.Key("cancel")).PaddingX(12).PaddingY(6).Label("Cancel")
 		ink := withAlpha(k.mutedForeground, 0.8)
 		if b.Hovered() {
 			ink = k.foreground
@@ -230,7 +230,7 @@ func (s *shell) dialogButtons(c *ui.Context, op *playlistOps, label, busyLabel s
 			ink2, bg = k.destructiveFg, k.destructive
 		}
 		d := ui.ButtonBase(c.Key("confirm")).PaddingX(16).PaddingY(6).Radius(roundFull).
-			Label(label).Disabled(disabled).Cursor(ui.CursorPointer)
+			Label(label).Disabled(disabled)
 		if d.Hovered() && !disabled {
 			bg = withAlpha(bg, 0.9)
 		}

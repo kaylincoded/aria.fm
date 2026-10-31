@@ -54,7 +54,7 @@ func (s *shell) creditsModal(c *ui.Context, w float32) {
 				}
 			})
 			x := ui.ButtonBase(c.Key("close")).Padding(4).Radius(rounded).Shrink(0).
-				Label("Close credits").Cursor(ui.CursorPointer)
+				Label("Close credits")
 			ink := withAlpha(k.mutedForeground, 0.8)
 			if x.Hovered() {
 				ink = k.foreground

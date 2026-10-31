@@ -58,7 +58,7 @@ func (s *shell) whatsNewModal(c *ui.Context, w float32) {
 			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).
 			Font(fontSans).TextColor(k.foreground).Label("What's new in " + st.notes.Version)
 		x := ui.ButtonBase(c.Key("close")).Absolute().Top(12).Right(12).Padding(4).Radius(rounded).
-			Label("Close what's new").Cursor(ui.CursorPointer)
+			Label("Close what's new")
 		ink := withAlpha(k.mutedForeground, 0.8)
 		if x.Hovered() {
 			ink = k.foreground

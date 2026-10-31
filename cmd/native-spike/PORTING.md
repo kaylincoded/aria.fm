@@ -31,6 +31,9 @@ a design of your own, never drop a feature quietly.
   `.Font(fontMono)`; `tabular-nums` is `.FontFeatures("tnum")`;
   `font-light` 300, `font-medium` 500, `font-semibold`/`font-bold` 700
   (globals.css maps 600–700 to Creato's Bold cut).
+- Cursor: Tailwind v4's preflight leaves a `<button>` the arrow, so a
+  button or link gets **no** `Cursor(ui.CursorPointer)`. Only what the TSX
+  or globals.css gives `cursor-pointer` / `cursor: pointer` shows the hand.
 - `uppercase tracking-widest` = `strings.ToUpper` + `.LetterSpacing(0.1 × size)`.
 - Icons: `icon("kebab-name")` / `solidIcon(...)` for `fill="currentColor"`,
   named as the TSX imports them (`<Mic2>` → `"mic-2"`). A glyph not yet in

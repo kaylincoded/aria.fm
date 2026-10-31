@@ -173,7 +173,7 @@ func (s *shell) drawToasts(c *ui.Context) {
 					glyph, color := s.toastGlyph(t.icon)
 					ui.Icon(c, icon(glyph)).FontSize(13).TextColor(color).Margin(2, 0, 0, 0).Shrink(0)
 					ui.Text(c, t.msg).FontSize(textXS).TextColor(ink).Grow(1).Basis(0).MinWidth(0)
-					x := ui.ButtonBase(c.Key("dismiss")).Padding(2).Margin(-2).Label("Dismiss").Cursor(ui.CursorPointer)
+					x := ui.ButtonBase(c.Key("dismiss")).Padding(2).Margin(-2).Label("Dismiss")
 					op := float32(0.7)
 					if x.Hovered() {
 						op = 1

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"fmt"
 	"testing"
 	"time"
@@ -139,5 +141,37 @@ func TestScreenshots(t *testing.T) {
 			name += "-idle"
 		}
 		shot(t, tt, name)
+	}
+}
+
+// Buttons and links keep the arrow, as Tailwind v4's preflight leaves a
+// <button>; only what the frontend gives cursor-pointer (a playable row,
+// an album card, a palette row, the sliders) shows the hand.
+func TestCursorStaysOnButtons(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.navigate(route{kind: "album", id: "al-1"})
+	settle(tt)
+	at := func(label string) ui.Cursor {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("no %q among %q", label, tt.Texts())
+		}
+		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.Frame()
+		return tt.Cursor()
+	}
+	for _, label := range []string{"Back", "Pause", "Next", "Library", "Collapse sidebar", "Toggle queue", "Dayseeker"} {
+		if got := at(label); got == ui.CursorPointer {
+			t.Errorf("%s shows the hand; buttons keep the arrow", label)
+		}
+	}
+	s.nav.back()
+	settle(tt)
+	r, _ := tt.Find("Sleeptalk")
+	tt.Move(r.X+r.W-20, r.Y+r.H/2) // the row's duration, not its title link
+	tt.Frame()
+	if tt.Cursor() != ui.CursorPointer {
+		t.Errorf("a playable row: cursor %v, want the hand (cursor-pointer)", tt.Cursor())
 	}
 }

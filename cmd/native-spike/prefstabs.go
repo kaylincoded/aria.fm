@@ -55,7 +55,7 @@ func (s *shell) cacheTab(c *ui.Context, p *prefs) {
 				}
 				if dirty {
 					b := ui.ButtonBase(c.Key("cache-reset")).PaddingX(12).PaddingY(6).Label("Reset").
-						Disabled(p.busy).Cursor(ui.CursorPointer)
+						Disabled(p.busy)
 					ink := withAlpha(k.mutedForeground, 0.8)
 					if b.Hovered() {
 						ink = k.foreground
@@ -104,7 +104,7 @@ func (s *shell) cacheTab(c *ui.Context, p *prefs) {
 					ui.Text(c, "Remove all cached audio, cover art and metadata? Active playback will restart.").
 						FontSize(textXS).TextColor(withAlpha(k.foreground, 0.8)).Grow(1).Basis(0).MinWidth(0)
 					confirm := ui.ButtonBase(c.Key("cache-confirm")).PaddingX(12).PaddingY(4).Radius(rounded).
-						Label("Confirm").Disabled(p.busy).Cursor(ui.CursorPointer)
+						Label("Confirm").Disabled(p.busy)
 					bg := k.destructive
 					if confirm.Hovered() {
 						bg = withAlpha(k.destructive, 0.9)
@@ -116,7 +116,7 @@ func (s *shell) cacheTab(c *ui.Context, p *prefs) {
 						ui.Text(c, "Confirm").FontSize(textXS).TextColor(k.destructiveFg)
 					})
 					cancel := ui.ButtonBase(c.Key("cache-cancel")).PaddingX(12).PaddingY(4).Label("Cancel").
-						Disabled(p.busy).Cursor(ui.CursorPointer)
+						Disabled(p.busy)
 					ink := withAlpha(k.mutedForeground, 0.8)
 					if cancel.Hovered() {
 						ink = k.foreground
@@ -130,7 +130,7 @@ func (s *shell) cacheTab(c *ui.Context, p *prefs) {
 				disabled := p.busy || !statsDone || !stats.Enabled
 				b := ui.ButtonBase(c.Key("cache-clear")).AlignSelf(ui.Start).PaddingX(12).PaddingY(6).
 					Radius(rounded).BorderWidth(1).BorderColor(k.border).Label("Clear cache").
-					Disabled(disabled).Cursor(ui.CursorPointer)
+					Disabled(disabled)
 				ink := withAlpha(k.mutedForeground, 0.9)
 				if b.Hovered() && !disabled {
 					ink = k.foreground
@@ -275,7 +275,7 @@ func (s *shell) accountTab(c *ui.Context, p *prefs) {
 		})
 
 		b := ui.ButtonBase(c.Key("sign-out")).AlignSelf(ui.Start).PaddingX(16).PaddingY(6).Radius(rounded).
-			BorderWidth(1).BorderColor(k.border).Label("Sign out").Disabled(p.signingOut).Cursor(ui.CursorPointer)
+			BorderWidth(1).BorderColor(k.border).Label("Sign out").Disabled(p.signingOut)
 		ink := withAlpha(k.mutedForeground, 0.9)
 		if b.Hovered() && !p.signingOut {
 			ink = k.foreground
@@ -336,7 +336,7 @@ func (s *shell) aboutTab(c *ui.Context, p *prefs) {
 
 	if p.showNotes && notes != nil {
 		ui.Column(c).Gap(16).Children(func() {
-			b := ui.ButtonBase(c.Key("notes-back")).AlignSelf(ui.Start).Label("Back").Cursor(ui.CursorPointer)
+			b := ui.ButtonBase(c.Key("notes-back")).AlignSelf(ui.Start).Label("Back")
 			ink := withAlpha(k.mutedForeground, 0.8)
 			if b.Hovered() {
 				ink = k.foreground
@@ -357,7 +357,7 @@ func (s *shell) aboutTab(c *ui.Context, p *prefs) {
 				FontFeatures("tnum").TextColor(withAlpha(k.mutedForeground, 0.7))
 			if notes != nil {
 				b := ui.ButtonBase(c.Key("show-notes")).AlignSelf(ui.Start).Margin(6, 0, 0, 0).
-					Label("What's new in " + notes.Version).Cursor(ui.CursorPointer)
+					Label("What's new in " + notes.Version)
 				if b.Clicked() {
 					p.showNotes = true
 				}
@@ -408,7 +408,7 @@ func (s *shell) updateControls(c *ui.Context, p *prefs) {
 			}
 			disabled := p.checking || p.applying
 			b := ui.ButtonBase(c.Key("check-update")).PaddingX(16).PaddingY(6).Radius(rounded).
-				BorderWidth(1).BorderColor(k.border).Label(label).Disabled(disabled).Cursor(ui.CursorPointer)
+				BorderWidth(1).BorderColor(k.border).Label(label).Disabled(disabled)
 			ink := withAlpha(k.mutedForeground, 0.9)
 			if b.Hovered() && !disabled {
 				ink = k.foreground
@@ -608,8 +608,8 @@ func (s *shell) eqStrip(c *ui.Context, p *prefs, bands []float64) {
 
 func (s *shell) eqFader(c *ui.Context, p *prefs, i int, label string) {
 	k := &s.k
-	sl := ui.SliderBase(c.Key("band-"+itoa(i)), &p.gains[i], -12, 12).Step(0.5).Vertical().
-		Size(24, 120).PaddingY(6).Label(label + " Hz gain").Tooltip(eqTooltip(label, p.gains[i]))
+	sl := ui.SliderBase(c.Key("band-"+itoa(i)), &p.gains[i], -12, 12).Step(0.5).Vertical().Cursor(ui.CursorPointer). // .eq-fader
+																Size(24, 120).PaddingY(6).Label(label + " Hz gain").Tooltip(eqTooltip(label, p.gains[i]))
 	// Map dB (-12…+12) to a fraction of the track from the 0 dB midpoint.
 	off := float32(p.gains[i] / 24)
 	from, to := 0.5+min(0, off), 0.5+max(0, off)
@@ -792,7 +792,7 @@ func presetLabel(name string) string {
 func (s *shell) primaryButton(c *ui.Context, key, label string, size, radius float32, disabled bool) ui.Element {
 	k := &s.k
 	b := ui.ButtonBase(c.Key(key)).PaddingX(16).PaddingY(6).Radius(radius).Label(label).
-		Disabled(disabled).Cursor(ui.CursorPointer)
+		Disabled(disabled)
 	bg := k.primary
 	if b.Hovered() && !disabled {
 		bg = withAlpha(k.primary, 0.9)

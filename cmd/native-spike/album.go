@@ -224,7 +224,7 @@ func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32) {
 			if i > 0 {
 				ui.Text(c, ", ").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.85)).Shrink(0)
 			}
-			b := ui.ButtonBase(c.Key(i)).MinWidth(0).Label(a.Name).Cursor(ui.CursorPointer)
+			b := ui.ButtonBase(c.Key(i)).MinWidth(0).Label(a.Name)
 			if b.Clicked() {
 				s.navArtist(a.ID)
 			}
@@ -251,7 +251,7 @@ func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32) {
 func (s *shell) playButton(c *ui.Context, contextURI string) {
 	k := &s.k
 	b := ui.ButtonBase(c.Key("play-context")).PaddingX(16).PaddingY(8).Radius(roundFull).
-		Label("Play").Cursor(ui.CursorPointer)
+		Label("Play")
 	bg := k.primary
 	if b.Hovered() {
 		bg = withAlpha(k.primary, 0.9)

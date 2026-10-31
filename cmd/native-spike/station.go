@@ -39,7 +39,7 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 					ui.Text(c, formatError(err, "Could not load radio")).FontSize(textXS).
 						TextColor(withAlpha(k.mutedForeground, 0.7)).TextAlign(ui.Center)
 				})
-				b := ui.ButtonBase(c.Key("retry")).PaddingX(16).PaddingY(8).Radius(roundFull).Label("Try again").Cursor(ui.CursorPointer)
+				b := ui.ButtonBase(c.Key("retry")).PaddingX(16).PaddingY(8).Radius(roundFull).Label("Try again")
 				bg := k.secondary
 				if b.Hovered() {
 					bg = withAlpha(k.secondary, 0.8)
@@ -98,7 +98,7 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 				ui.Text(c, "An endless mix of similar tracks.").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.75))
 				ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 					b := ui.ButtonBase(c.Key("play-station")).PaddingX(16).PaddingY(8).Radius(roundFull).
-						Label("Play").Disabled(loading).Cursor(ui.CursorPointer)
+						Label("Play").Disabled(loading)
 					bg := k.primary
 					if b.Hovered() {
 						bg = withAlpha(k.primary, 0.9)

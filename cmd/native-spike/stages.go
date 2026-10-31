@@ -59,7 +59,7 @@ func (s *shell) signInStage(c *ui.Context, w float32) {
 					// inline-flex: the button hugs its label rather than
 					// taking the column's width.
 					b := ui.ButtonBase(c.Key("sign-in")).Height(bandH).Padding(0, 20, 0, 18).Radius(roundFull).
-						AlignSelf(ui.Start).Label(signInPrimary).Disabled(s.conn.busy).Cursor(ui.CursorPointer)
+						AlignSelf(ui.Start).Label(signInPrimary).Disabled(s.conn.busy)
 					bg := k.primary
 					if b.Hovered() {
 						bg = k.primaryHover
@@ -248,7 +248,7 @@ func (s *shell) accountBlocked(c *ui.Context, state string) {
 			ui.Text(c, hint).FontSize(textXS).LineHeight(1.625).TextColor(withAlpha(k.mutedForeground, 0.6)).
 				MaxWidth(384).TextAlign(ui.Center)
 			b := ui.ButtonBase(c.Key("blocked-sign-out")).PaddingX(16).PaddingY(8).Radius(roundMD).
-				Label("Sign out").Disabled(s.conn.busy).Cursor(ui.CursorPointer).Margin(4, 0, 0, 0)
+				Label("Sign out").Disabled(s.conn.busy).Margin(4, 0, 0, 0)
 			bg := k.secondary
 			if b.Hovered() {
 				bg = withAlpha(k.secondary, 0.8)
