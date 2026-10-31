@@ -7,8 +7,6 @@ import (
 	"image/color"
 	"math"
 
-	"github.com/egoist/mygo/ui"
-
 	"aria.fm/pkg/types"
 )
 
@@ -22,7 +20,7 @@ func init() {
 	// The hero the artist page registers with the backdrop, and the frost
 	// panel shows through its track list.
 	fixtureArt = append(fixtureArt, func(a *artwork) {
-		a.put(fixtureHeroURL, fixtureHeroImage())
+		a.putImage(fixtureHeroURL, fixtureHeroImage())
 	})
 }
 
@@ -172,7 +170,7 @@ func fixtureRelatedArtist(id, name string, cover int) types.Artist {
 // fixtureHeroImage is a stand-in hero photo: wider than tall, so the
 // backdrop's cover crop has something to crop, with a bright pool up top
 // where the header's text sits.
-func fixtureHeroImage() *ui.Bitmap {
+func fixtureHeroImage() image.Image {
 	const w, h = 960, 640
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := range h {
@@ -188,5 +186,5 @@ func fixtureHeroImage() *ui.Bitmap {
 			img.Set(x, y, color.RGBA{uint8(r), uint8(g), uint8(b), 255})
 		}
 	}
-	return ui.NewBitmap(img)
+	return img
 }
