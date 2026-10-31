@@ -15,7 +15,7 @@ func (s *shell) warmAlbum(id string) {
 	}
 	a, _, _ := load(s, "album:"+id, func(b Backend) (*types.Album, error) { return b.GetAlbum(id) })
 	if a != nil {
-		s.art.get(artURL(a.Images, "large"))
+		s.warmHero(artURL(a.Images, "large"))
 	}
 }
 
@@ -26,7 +26,7 @@ func (s *shell) warmArtist(id string) {
 	}
 	a, _, _ := load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
 	if a != nil {
-		s.art.get(artURL(a.Images, "large"))
+		s.warmHero(artURL(a.Images, "large"))
 	}
 }
 
@@ -53,4 +53,11 @@ func (s *shell) warmAccount() {
 	} else if p, _ := e.v.(*webapi.CurrentUser); p != nil {
 		s.art.get(artURL(p.Images, "small"))
 	}
+}
+
+// warmHero is imageCache's: the photo and its palette together, so the
+// backdrop color doesn't land a beat after the photo.
+func (s *shell) warmHero(url string) {
+	s.art.get(url)
+	s.art.palette(url)
 }

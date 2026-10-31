@@ -90,6 +90,9 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 			s.art.get(st.heroURL)
 		}
 	}
+	// Sharing the artist's hero keeps the backdrop still across artist <->
+	// album navigation (useRegisterHeroBackdrop).
+	s.registerHero(r.key(), st.heroURL)
 
 	cur := ""
 	if s.st.track != nil {

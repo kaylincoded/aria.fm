@@ -8,8 +8,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"aria.fm/internal/settings"
 	"aria.fm/pkg/types"
 )
@@ -154,8 +152,8 @@ func fixtureTrack(name, album string, ms, cover int) types.Track {
 	}
 }
 
-// fixtureCover is a stand-in cover: a gradient in hue with a pale disc.
-func fixtureCover(hue float64) *ui.Bitmap {
+// fixtureCoverImage is a stand-in cover: a gradient in hue with a pale disc.
+func fixtureCoverImage(hue float64) image.Image {
 	const n = 160
 	img := image.NewRGBA(image.Rect(0, 0, n, n))
 	for y := range n {
@@ -170,14 +168,14 @@ func fixtureCover(hue float64) *ui.Bitmap {
 			img.Set(x, y, color.RGBA{uint8(r), uint8(g), uint8(b), 255})
 		}
 	}
-	return ui.NewBitmap(img)
+	return img
 }
 
 // loadFixture fills s as a signed-in session would: the library loaded and
 // Pale Moonlight 2:30 in and playing, unless idle.
 func loadFixture(s *shell, now time.Time, idle bool) {
 	for i, h := range fixtureHues {
-		s.art.put(fmt.Sprintf("fixture:cover:%d", i), fixtureCover(h))
+		s.art.putImage(fmt.Sprintf("fixture:cover:%d", i), fixtureCoverImage(h))
 	}
 	for _, put := range fixtureArt {
 		put(s.art)

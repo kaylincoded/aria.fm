@@ -32,7 +32,8 @@ then needs a row.
 | 6 | `electron/main.js` macOS app menu | **fixed** (`appmenu.go`, same template and About panel; untested on a Mac). Was: About, the aria.fm website, Hide/Hide Others/Show All, Quit (Cmd-Q), Edit (undo, redo, cut, copy, paste, select all) and Window (minimize, close, front). Depends on what MyGo exposes. |
 | 7 | `lib/shellRestart.ts` | **fixed** (`prefstabs.go`: "Update installed." and Restart now, through MyGo's `App.Relaunch`). |
 | 8 | `lib/devlog.ts`, `lib/logRejection.ts` | **fixed** (`logquiet.go`: one log per label per minute, for `load`, `run`, `do` and transport failures). |
-| 9 | Follow-ups aria.fm-epux.10 to .13 | Palette extraction (.10), queue panel over the bar (.11), persisting zoom and sidebarMode (.12), MyGo gaps (.13). Tracked under aria.fm-cb0f.11. |
+| 9 | Follow-ups aria.fm-epux.10 to .13 | .10 **fixed**: `vibrant.go` ports node-vibrant 4.0.4 (MMCQ + default generator) and matches its output on the golden images in `testdata/vibrant`; the hero now has the palette floor and the shader field. .11, .12 and .13 still open (aria.fm-cb0f.11). |
+| 10 | `pages/AlbumPage.tsx` hero | **fixed**, found while wiring .10: the album page never registered its artist hero, so album pages had no backdrop photo. |
 
 ## frontend/src
 
@@ -54,7 +55,7 @@ then needs a row.
 | `EntityCards.tsx` | `cards.go` | ported |
 | `FadeImg.tsx` | `motion.go` | ported (fade-in) |
 | `FrostPanel.tsx` | `frost.go` | ported |
-| `HeroBackdrop.tsx` | `hero.go` | ported; MyGo gaps tracked in aria.fm-epux.13 |
+| `HeroBackdrop.tsx` | `hero.go` | ported: palette floor (a stretched bitmap, as MyGo v0.7.3 has no radial gradient), photo, shader field screened at 0.5, scrim. No cross-fade between two heroes yet |
 | `KeyCaps.tsx` | `shortcuts.go` | ported |
 | `LibraryGrids.tsx` | `librarytabs.go` | ported |
 | `LikeButton.tsx` | `trackrow.go` | ported |
@@ -74,7 +75,7 @@ then needs a row.
 | `WhatsNew.tsx` | `whatsnew.go` | ported |
 | `ZoomHud.tsx` | `zoom.go` | ported |
 | **pages** | | |
-| `AlbumPage.tsx` | `album.go` | ported |
+| `AlbumPage.tsx` | `album.go` | ported (hero registration fixed, gap 10) |
 | `ArtistPage.tsx` | `artist.go` | ported |
 | `LibraryPage.tsx` | `library.go`, `librarytabs.go`, `pager.go` | ported |
 | `LyricsPage.tsx` | `lyrics.go` | ported |
@@ -108,7 +109,7 @@ then needs a row.
 | `menus/track.ts` | `menus.go` | ported; aria.fm-cb0f.7 |
 | `motion.ts` | `motion.go` | ported |
 | `nav.tsx` | `nav.go` | ported; route check is aria.fm-cb0f.4 |
-| `palette.ts` | `palette.go`, `hero.go` | partial: extraction is aria.fm-epux.10 |
+| `palette.ts` | `vibrant.go`, `albumpalette.go` | ported; scaling is bilinear where the browser canvas's is its own, so a cover can differ by a pixel's worth of color |
 | `platform.ts` | `shortcuts.go`, `preferences.go` | ported (`runtime.GOOS`) |
 | `playlistOps.tsx` | `playlistops.go` | ported |
 | `playToggle.ts` | `playtoggle.go` | ported, vitest cases included |

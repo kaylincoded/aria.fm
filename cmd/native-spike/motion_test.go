@@ -184,21 +184,24 @@ func TestReducedMotionSeekLineSteps(t *testing.T) {
 func TestPageStackSlidesAndFades(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	const base = "Liked Songs · 412 tracks"
-	// The album page's own line, which the library does not carry.
-	const card = "October 2015 · 14 tracks · 49m 30s"
+	// A playlist's own line, which the library does not carry. A playlist,
+	// not an album: it has no hero (PlaylistPage registers none), so what
+	// the window reads mid-slide is the two pages' cross-fade alone, not
+	// the backdrop riding the same curve under a panel that dims it.
+	const card = "by Kaylin · 9 tracks · 30m 06s"
 	if !tt.HasText(base) {
 		t.Fatalf("no base to start from: %q", tt.Texts())
 	}
-	// Warm the album, so the push being measured waits for no load and
+	// Warm the playlist, so the push being measured waits for no load and
 	// every frame of it is the slide. settle finishes a slide in flight,
 	// which is exactly what this test must not let it do.
-	s.navigate(route{kind: "album", id: "al-1"})
+	s.navigate(route{kind: "playlist", id: "pl-1"})
 	settle(tt)
 	s.nav.back()
 	settle(tt)
 	baseLum := contentLum(t, tt)
 
-	s.navigate(route{kind: "album", id: "al-1"})
+	s.navigate(route{kind: "playlist", id: "pl-1"})
 	tt.Frame()
 	tt.Advance(30 * time.Millisecond)
 	tt.Frame()
