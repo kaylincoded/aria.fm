@@ -10,7 +10,7 @@ import (
 // (aria.fm-i24e.19.21): with playback null, `pb?.is_playing ?? false` is
 // false, so Space asks for Resume, which the backend turns into a play on
 // this device (app.Resume: playWithRetry with the device id alone) — Space
-// on a freshly opened app picks up what Spotify last had. The bar itself
+// on a freshly opened app picks up what the account last had. The bar itself
 // stays as it is until the backend says something is playing.
 func TestSpaceOnAnIdleBarSendsResume(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, true)

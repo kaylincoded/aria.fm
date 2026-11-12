@@ -581,7 +581,7 @@ func (s *shell) syncGlide(now time.Time) {
 // It has no guard for nothing being loaded, as the web's has none
 // (aria.fm-i24e.19.21): with no playback `pb?.is_playing ?? false` is
 // false, so Space on an idle bar asks for Resume, which the backend turns
-// into a play on this device, picking up what Spotify last had. The bar
+// into a play on this device, picking up what the account last had. The bar
 // has nothing to show for it until the backend says so — the web's
 // optimistic `p ? {...p, is_playing} : p` leaves a null playback null.
 func (s *shell) togglePlay() {
