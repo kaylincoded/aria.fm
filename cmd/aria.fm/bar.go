@@ -514,10 +514,88 @@ func (s *shell) cycleRepeat() {
 	s.runQuiet("repeat", func() error { return s.b.SetRepeat(next) })
 }
 
-// playURI is App.tsx's handlePlayTrack for a row: the spinner shows until
-// the track is the one playing.
-func (s *shell) playURI(uri string, play func() error) {
+// pendingPlay is what App.tsx keeps beside pendingPlayUri: from is
+// pendingSnapshotRef, the item that was playing when the play was asked
+// for, so a transition shows even when something was already playing; seen
+// is what the eviction's timer was last armed for, and until when it fires.
+type pendingPlay struct {
+	from  string
+	seen  pendingSeen
+	until time.Time
+}
+
+// pendingSeen is the effect's dependency list: the timer starts over when
+// one of these moves.
+type pendingSeen struct {
+	uri, playingURI string
+	playing         bool
+}
+
+// pendingPlayEvict is the 3s after which a play that never landed stops
+// spinning.
+const pendingPlayEvict = 3 * time.Second
+
+// playingURI is playback.item.uri, empty with nothing loaded.
+func (s *shell) playingURI() string {
+	if t := s.st.track; t != nil {
+		return t.URI
+	}
+	return ""
+}
+
+// markPending is App.tsx's markPending: the clicked surface spins from here
+// until the first playback transition.
+func (s *shell) markPending(uri string) {
 	s.pendingPlayURI = uri
+	s.pendingPlay.from = s.playingURI()
+}
+
+// settlePendingPlay is the first half of App.tsx's pendingPlayUri effect:
+// the spinner clears when the pending URI is the one playing, and on any
+// change of the playing item — a context play reports its first track's
+// URI, never the context's, so a URI match alone would leave an album's
+// Play spinning for as long as the album plays (aria.fm-i24e.19.4).
+func (s *shell) settlePendingPlay() {
+	if s.pendingPlayURI == "" {
+		return
+	}
+	cur := s.playingURI()
+	transitioned := cur != "" && cur != s.pendingPlay.from
+	matched := cur == s.pendingPlayURI && s.st.playing
+	if matched || transitioned {
+		s.pendingPlayURI = ""
+	}
+}
+
+// evictPendingPlay is the effect's other half, its 3s timer: a play that
+// succeeded and never became the playing item (an unavailable track, a
+// device that didn't take it) stops spinning. As the effect's cleanup and
+// re-run do, the timer starts over whenever the pending URI, the playing
+// item or is_playing moves without settling it. It runs in the view, which
+// is where the frame's clock is; paused, the window draws nothing on its
+// own, so it asks for the frame it fires on.
+func (s *shell) evictPendingPlay(c *ui.Context) {
+	s.settlePendingPlay()
+	p := &s.pendingPlay
+	if s.pendingPlayURI == "" {
+		p.seen = pendingSeen{}
+		return
+	}
+	if seen := (pendingSeen{s.pendingPlayURI, s.playingURI(), s.st.playing}); seen != p.seen {
+		p.seen, p.until = seen, c.Now().Add(pendingPlayEvict)
+	}
+	left := p.until.Sub(c.Now())
+	if left <= 0 {
+		s.pendingPlayURI, p.seen = "", pendingSeen{}
+		return
+	}
+	c.After(left)
+}
+
+// playURI is App.tsx's handlePlayTrack for a row: the spinner shows until
+// the first playback transition, or for 3s.
+func (s *shell) playURI(uri string, play func() error) {
+	s.markPending(uri)
 	s.do("play", "Could not play", func() error {
 		err := play()
 		if err != nil {

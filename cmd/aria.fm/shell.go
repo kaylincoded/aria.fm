@@ -98,8 +98,9 @@ type shell struct {
 	queueOpen   bool
 	lyricsOpen  bool
 	// pendingPlayURI is the row a play was asked for and hasn't started,
-	// which shows a spinner.
+	// which shows a spinner; pendingPlay is what clears it (bar.go).
 	pendingPlayURI string
+	pendingPlay    pendingPlay
 	// playTog is the play/pause toggle's in-flight guard (playtoggle.go).
 	playTog playToggle
 	// wheelMS and wheelAt are the seek a wheel over the seek line will
@@ -223,6 +224,7 @@ func (s *shell) view(c *ui.Context) {
 		s.pendingClipboard = ""
 	}
 	s.warmAccount()
+	s.evictPendingPlay(c)
 	// The bar's clock moves only while something plays; paused, the window
 	// asks for no frames at all. The seek line glides from its own Draw,
 	// which paints without building the view, so the only thing a frame is
