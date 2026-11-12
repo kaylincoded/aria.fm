@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
+	"aria.fm/internal/boot"
 	"aria.fm/internal/imgproxy"
 )
 
@@ -48,7 +49,7 @@ func main() {
 		} else {
 			var err error
 			var images *imgproxy.Service
-			if a, images, err = openApp(); err != nil {
+			if a, images, err = boot.Open(); err != nil {
 				log.Fatalf("aria.fm: %v", err)
 			}
 			s = newShell(a, update)
