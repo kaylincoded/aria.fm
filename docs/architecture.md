@@ -83,7 +83,9 @@ the ones electron-builder gave them so installs in the field keep updating.
    Chromium profile; the first launch removes what they left, by name, beside
    the main thread, and records it in `cutover.json` so it happens once
    (`electronprofile.go`). `Local Storage` stays until its sidebar mode and
-   zoom have been carried over (`aria.fm-i24e.6`).
+   zoom have been carried over (`aria.fm-i24e.6`). On Windows the same sweep
+   takes the Electron sidecar's log, `%LOCALAPPDATA%\aria.fm\logs\aria-server.log`
+   and its `.1`, which is outside that directory.
 5. `a.SetEmitter(&emitter{...})`; on macOS `startNowPlaying` hands the app a
    presenter on MyGo's `NowPlaying` (Control Center's entry and the media
    keys: registered on the main thread, delivered by AppKit's loop, their
