@@ -362,13 +362,28 @@ func clampF(lo, v, hi float32) float32 { return min(max(v, lo), hi) }
 // DIPs: the narrowest width that wraps it into no more lines than avail
 // does, so the lines come out near equal rather than a full one and an
 // orphan. Text that fits on one line keeps avail.
+//
+// Whether it fits is its own measure against avail, as CSS decides it. The
+// engine's line breaker allows a line a little past its measure (a 460.86
+// headline still sets on one line at 459.5), so asking it at avail would
+// call a headline that is a pixel too wide a fit (aria.fm-i24e.19.50).
 func balancedWidth(c *ui.Context, avail float32, spans ...ui.Span) float32 {
-	_, one := c.MeasureText(0, spans...)
-	_, h := c.MeasureText(avail, spans...)
+	natural, one := c.MeasureText(0, spans...)
+	if natural <= avail {
+		return avail
+	}
+	// The height it wraps to at avail: asked a little under, until the
+	// breaker agrees that it wraps.
+	wrapAt := avail
+	_, h := c.MeasureText(wrapAt, spans...)
+	for i := 0; h <= one && i < 16; i++ {
+		wrapAt -= 0.5
+		_, h = c.MeasureText(wrapAt, spans...)
+	}
 	if h <= one {
 		return avail
 	}
-	lo, hi := float32(0), avail
+	lo, hi := float32(0), wrapAt
 	for hi-lo > 0.5 {
 		mid := (lo + hi) / 2
 		if _, mh := c.MeasureText(mid, spans...); mh <= h {
