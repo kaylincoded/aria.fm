@@ -22,7 +22,7 @@ aria.fm/
 │   │   ├── uiprefs.go            #   ui.json: sidebar mode and zoom
 │   │   ├── fixture*.go           #   canned data for -fixture and the tests
 │   │   ├── *_test.go             #   harness_test.go draws real frames (ARIA_SHOTS=<dir> saves PNGs); e2e and parity tests
-│   │   ├── icons_gen.go          #   generated lucide glyphs (tools/genicons.py)
+│   │   ├── icons_gen.go          #   generated lucide glyphs (tools/icons.txt → genicons.py)
 │   │   ├── fonts/                #   Creato Display + Louis George Café, go:embed'ed, with their licenses
 │   │   ├── testdata/vibrant/     #   palette-extraction fixtures
 │   │   ├── tools/                #   genicons.py and the parity_*.py checkers

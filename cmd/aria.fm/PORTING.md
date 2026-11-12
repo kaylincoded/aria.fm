@@ -36,9 +36,9 @@ a design of your own, never drop a feature quietly.
   or globals.css gives `cursor-pointer` / `cursor: pointer` shows the hand.
 - `uppercase tracking-widest` = `strings.ToUpper` + `.LetterSpacing(0.1 × size)`.
 - Icons: `icon("kebab-name")` / `solidIcon(...)` for `fill="currentColor"`,
-  named as the TSX imports them (`<Mic2>` → `"mic-2"`). A glyph not yet in
-  `icons_gen.go`: run `python3 tools/genicons.py ../../frontend/src
-  /home/kaylin/Projects/aria.fm/frontend/node_modules/lucide-react/dist/esm/icons icons_gen.go`.
+  named in kebab case as lucide names them (`<Mic2>` → `"mic-2"`). A glyph
+  not yet in `icons_gen.go`: add its name to `tools/icons.txt` and run
+  `go generate` in `cmd/aria.fm` (`tools/genicons.py`, pinned lucide-react).
 
 ## Where things go
 
