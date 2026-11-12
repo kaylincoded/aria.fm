@@ -21,8 +21,9 @@ type flaky struct {
 	mu   sync.Mutex
 	down map[string]bool
 	n    map[string]int
-	// page answers GetSavedTracks when set.
-	page func(limit, offset int) (*types.SavedTracksPage, error)
+	// page answers GetSavedTracks when set, and checks CheckSavedTracks.
+	page   func(limit, offset int) (*types.SavedTracksPage, error)
+	checks func(ids []string) ([]bool, error)
 }
 
 var errUpstream = errors.New("503: upstream")
@@ -175,7 +176,20 @@ func (b *flaky) CheckSavedTracks(ids []string) ([]bool, error) {
 	if err := b.hit("CheckSavedTracks"); err != nil {
 		return nil, err
 	}
+	b.mu.Lock()
+	checks := b.checks
+	b.mu.Unlock()
+	if checks != nil {
+		return checks(ids)
+	}
 	return b.fixture.CheckSavedTracks(ids)
+}
+
+func (b *flaky) CheckSavedAlbums(ids []string) ([]bool, error) {
+	if err := b.hit("CheckSavedAlbums"); err != nil {
+		return nil, err
+	}
+	return b.fixture.CheckSavedAlbums(ids)
 }
 
 // newFlakyShell is newTestShell over a flaky backend. arm runs before the
@@ -234,4 +248,15 @@ func frames(tt *ui.Tester, n int) {
 	for range n {
 		settle(tt)
 	}
+}
+
+// newAskingTester is a window on s whose every frame also runs ask, after
+// the view: what a page, a row or an open menu does by being drawn.
+func newAskingTester(s *shell, ask func()) *ui.Tester {
+	tt := ui.NewTester(func(c *ui.Context) {
+		s.view(c)
+		ask()
+	}, 1280, 800)
+	loadFixture(s, tt.Now(), true)
+	return tt
 }

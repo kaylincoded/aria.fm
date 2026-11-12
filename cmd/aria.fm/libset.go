@@ -18,6 +18,13 @@ const (
 type librarySet struct {
 	saved    map[libKind]map[string]bool
 	inflight map[libKind]map[string]bool
+	// asked is, for an id that isn't known yet, who is asking and the
+	// frame each last asked on. A check that fails leaves the id unknown,
+	// and whoever was asking then goes on asking on every frame: this is
+	// what keeps them from being answered with another request each time,
+	// while a row or a menu that mounts later still gets one
+	// (aria.fm-i24e.19.3).
+	asked map[libKind]map[string]map[string]uint64
 	// trackQueue batches the tracks rows ask about, as ensureKnownTrack
 	// does: one CheckSavedTracks per 50, after the frame that asked.
 	trackQueue []string
@@ -28,9 +35,14 @@ type librarySet struct {
 }
 
 func newLibrarySet() librarySet {
-	l := librarySet{saved: map[libKind]map[string]bool{}, inflight: map[libKind]map[string]bool{}}
+	l := librarySet{
+		saved:    map[libKind]map[string]bool{},
+		inflight: map[libKind]map[string]bool{},
+		asked:    map[libKind]map[string]map[string]uint64{},
+	}
 	for _, k := range []libKind{libTrack, libAlbum, libArtist, libPlaylist} {
 		l.saved[k], l.inflight[k] = map[string]bool{}, map[string]bool{}
+		l.asked[k] = map[string]map[string]uint64{}
 	}
 	return l
 }
@@ -43,12 +55,14 @@ func (s *shell) isSaved(k libKind, id string) (saved, known bool) {
 
 func (s *shell) setSaved(k libKind, id string, v bool) {
 	s.lib.saved[k][id] = v
+	delete(s.lib.asked[k], id)
 	s.lib.rev++
 }
 
 func (s *shell) invalidateSaved(k libKind, id string) {
 	delete(s.lib.saved[k], id)
 	delete(s.lib.inflight[k], id)
+	delete(s.lib.asked[k], id)
 	s.lib.rev++
 }
 
@@ -56,17 +70,36 @@ func (s *shell) invalidateSaved(k libKind, id string) {
 func (s *shell) preloadSaved(k libKind, ids []string) {
 	for _, id := range ids {
 		s.lib.saved[k][id] = true
+		delete(s.lib.asked[k], id)
 	}
 	s.lib.rev++
 }
 
-// ensureKnown asks, once, whether id is saved: tracks batched, the rest one
-// at a time, as fetchSaved does.
+// ensureKnown asks whether id is saved, once for each mount of whatever
+// shows it: tracks batched, the rest one at a time, as fetchSaved does.
+//
+// It is called on every frame a heart is drawn, where LikeButton's effect
+// calls ensureKnownTrack once per mount. A check that fails leaves the id
+// unknown ("the next ensureKnownTrack re-queues them" — the next mount), so
+// the frame the failure draws must not be the one that asks again: with
+// the check failing, any heart on screen re-sent it every 50ms for ever
+// (aria.fm-i24e.19.3). An asker that was asking a frame ago is still
+// mounted and is not answered with another request; one that wasn't is.
 func (s *shell) ensureKnown(k libKind, id string) {
 	if id == "" {
 		return
 	}
-	if _, ok := s.lib.saved[k][id]; ok || s.lib.inflight[k][id] {
+	if _, ok := s.lib.saved[k][id]; ok {
+		return
+	}
+	who := s.lib.asked[k][id]
+	if who == nil {
+		who = map[string]uint64{}
+		s.lib.asked[k][id] = who
+	}
+	last, seen := who[s.asker]
+	who[s.asker] = s.frame
+	if s.lib.inflight[k][id] || seen && last+1 >= s.frame {
 		return
 	}
 	s.lib.inflight[k][id] = true
@@ -99,11 +132,20 @@ func (s *shell) ensureKnown(k libKind, id string) {
 		case libPlaylist:
 			v, err = b.CheckSavedPlaylist(id)
 		}
+		if err != nil {
+			logQuiet(string(k)+" saved check", err)
+		}
 		s.update(func() {
 			delete(s.lib.inflight[k], id)
-			if err == nil {
-				s.lib.saved[k][id] = v
+			if err != nil {
+				// Nothing is known that wasn't, so nobody is told, as
+				// lib/librarySet notifies on a change only: a reader that
+				// builds itself again when rev moves (an open menu) would
+				// ask again for what just failed.
+				return
 			}
+			s.lib.saved[k][id] = v
+			delete(s.lib.asked[k], id)
 			s.lib.rev++
 		})
 	}()
@@ -117,14 +159,24 @@ func (s *shell) flushTrackChecks() {
 		for i := 0; i < len(pending); i += 50 {
 			chunk := pending[i:min(i+50, len(pending))]
 			res, err := b.CheckSavedTracks(chunk)
+			if err != nil {
+				logQuiet("track saved check", err)
+			}
 			s.update(func() {
 				for j, id := range chunk {
 					delete(s.lib.inflight[libTrack], id)
-					if err == nil && j < len(res) {
-						s.lib.saved[libTrack][id] = res[j]
+					if err != nil {
+						// Left unknown, for the next mount to ask about.
+						continue
 					}
+					// An answer shorter than the question reads as not
+					// saved, as flushTrackChecks's !!res[idx] does.
+					s.lib.saved[libTrack][id] = j < len(res) && res[j]
+					delete(s.lib.asked[libTrack], id)
 				}
-				s.lib.rev++
+				if err == nil {
+					s.lib.rev++
+				}
 			})
 		}
 	}()
