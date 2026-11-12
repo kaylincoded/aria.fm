@@ -464,3 +464,47 @@ func TestSessionUpRefreshesTheCacheReadout(t *testing.T) {
 		t.Errorf("readout %d after connect:connected", s.acct.cacheUsed)
 	}
 }
+
+// Each Appearance tile is a miniature aria.fm whose sidebar is the tile's
+// left 30% from top to bottom: PreferencesModal.tsx's `flex h-[74px]`
+// stretches it, card ground and right rule and all (aria.fm-i24e.19.35).
+func TestThemeTileSidebarRunsTheTilesHeight(t *testing.T) {
+	for _, w := range []int{1280, 420} {
+		s, tt, _ := openPrefs(t, w, 800)
+		s.prefs().tab = "appearance"
+		settle(tt)
+		shot(t, tt, fmt.Sprintf("prefs-appearance-tiles-%d", w))
+		img := tt.Image()
+		dialog, _ := tt.Find("Preferences")
+		checked := 0
+		for _, choice := range themeChoices(s.theme().ctx) {
+			tile, ok := tt.Find(choice.name)
+			if !ok {
+				t.Fatalf("no tile for %q among %q", choice.name, tt.Texts())
+			}
+			// The grid scrolls: only the tiles the pane shows whole, above
+			// the settings-path footer.
+			if tile.Y+74 > dialog.Y+dialog.H-40 {
+				continue
+			}
+			checked++
+			// Inside the sidebar's 30%, clear of its three bars (which
+			// start 8 down) and of the tile's rounded corners.
+			x := int(tile.X) + 14
+			for _, at := range []struct {
+				where string
+				y     int
+			}{{"top", int(tile.Y) + 4}, {"bottom", int(tile.Y) + 74 - 5}} {
+				px := img.RGBAAt(x, at.y)
+				got := fmt.Sprintf("#%02x%02x%02x", px.R, px.G, px.B)
+				if want := hexOf(choice.preview.card); got != want {
+					t.Errorf("%d wide, %s: the tile's left edge near the %s is %s, want the miniature sidebar's card %s (the tile's ground is %s)",
+						w, choice.name, at.where, got, want, hexOf(choice.preview.background))
+				}
+			}
+		}
+		if checked < 6 {
+			t.Errorf("%d wide: only %d tiles were in view to check", w, checked)
+		}
+	}
+}
