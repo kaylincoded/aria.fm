@@ -901,3 +901,44 @@ func TestEQWithoutStoredGainsDrawsTenFlatFaders(t *testing.T) {
 		}
 	}
 }
+
+// A preference row short of room keeps its words whole. The label is a flex
+// item with min-width: auto in PreferencesModal.tsx, so it is never
+// narrower than its longest word and the control runs past the pane's edge
+// instead, where the label used to be squeezed to nothing and set a letter
+// a line (aria.fm-i24e.19.50). 360 is the window's minimum; at 150% it lays
+// out 240 wide.
+func TestPreferenceRowKeepsItsWordsWholeWhenNarrow(t *testing.T) {
+	for _, c := range []struct {
+		zoom  float32
+		title string
+	}{
+		{1.5, "Display scale"}, // beside the stepper and its Reset
+		{1, "Hotkey hints"},    // beside the three-way control
+		{1.5, "Hotkey hints"},
+	} {
+		s, tt, _ := openPrefs(t, 360, 480)
+		if c.zoom != 1 {
+			s.setZoom(c.zoom, tt.Now())
+			settle(tt)
+			tt.Advance(2 * zoomHold) // the readout leaves
+			settle(tt)
+		}
+		// Hotkey hints is the pane's last row: scrolled to.
+		if c.title == "Hotkey hints" {
+			tt.Scroll(180, 300, 0, 2000)
+			settle(tt)
+		}
+		shot(t, tt, fmt.Sprintf("prefs-general-360-at-%v-%s", c.zoom, strings.ReplaceAll(c.title, " ", "-")))
+		box, ok := tt.Find(c.title)
+		if !ok {
+			t.Fatalf("no %q row", c.title)
+		}
+		// The tester reports the window's pixels. Two words: two lines of
+		// text-sm at most, about 18 each, and at least the longer word wide.
+		lines := box.H / c.zoom / 18
+		if lines > 2.2 || box.W/c.zoom < 40 {
+			t.Errorf("at %v%% the %q label is %v wide and %.1f lines tall: its words are broken up", c.zoom*100, c.title, box.W/c.zoom, lines)
+		}
+	}
+}
