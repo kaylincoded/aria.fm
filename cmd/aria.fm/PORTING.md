@@ -36,6 +36,13 @@ a design of your own, never drop a feature quietly.
     draw a line shorter than the font's ascent plus descent, about 1.2 ×
     the size: for `leading-none`, give the line a box of its own height
     and center the text in it (the bar's RADIO label, What's New's emoji).
+    The same floor is under a run in a fallback font: the line is as
+    tall as the tallest run's font, so a CJK name raises a `text-sm` line
+    from 20 to 22 and a `text-xs` one from 16 to 18 (a browser keeps the
+    line the class gives). It is one `max` in MyGo's
+    `internal/text/layout.go` (`line.Height = max(m.lineHeight,
+    line.Ascent+line.Descent)`, still there in v0.8.3) and nothing an app
+    can set lifts it (aria.fm-i24e.23).
   - `body { letter-spacing: -0.01em }` is 0.16 DIPs on every text whatever
     its size (`bodyTracking`), inherited from the root. A `tracking-*`
     class replaces it: `.LetterSpacing(em × size)`. A `MeasureText` span
