@@ -365,6 +365,13 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 		KeepFocus().FocusRing(false).Bind(&s.seekBox)
 	if !idle && !parked {
 		sl.HandleInput(func(ev ui.InputEvent) bool {
+			// A key going up on the focused line, which is where an
+			// arrow's change commits (below). Taken, so that a frame
+			// follows and reads it.
+			if ev.Kind == ui.InputKeyUp {
+				s.st.keyUp = true
+				return true
+			}
 			if ev.Kind != ui.InputScroll || ev.DY == 0 {
 				return false
 			}
@@ -421,8 +428,14 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 	// pressed slider every frame, so with the clock writing the value back
 	// between frames a held click "changed" it each frame, and each change
 	// was a Seek — librespot restarted the same spot over and over. The
-	// web bar commits on pointerup (commitSeek), once; so does this, and
-	// the arrows, which change it without a press, commit at once.
+	// web bar commits on pointerup (commitSeek), once; so does this.
+	//
+	// The arrows on the focused line change it without a press, and commit
+	// as the web's do, on key-up (the input's onKeyUp): until then the
+	// change is held like a drag, so an arrow held down is one Seek where
+	// it was one per repeat (aria.fm-i24e.19.47). A key-up that never
+	// comes, because the focus left with the key still down, commits as
+	// the focus goes.
 	//
 	// Idle or parked the line commits nothing: the web's input is disabled
 	// then, a disabled input gets no pointerup, and commitSeek never runs.
@@ -430,13 +443,28 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 	// the transport (Spotify stopped answering) is let go of here; the
 	// still-pressed slider otherwise read as changed on each frame and sent
 	// a Seek for a track that was gone (aria.fm-i24e.19.47).
+	commit := false
 	switch {
 	case idle || parked:
-		s.st.dragging = false
+		s.st.dragging, s.st.keyScrub = false, false
 	case sl.Pressed() || sl.Dragging():
-		s.st.dragging = true
-	case s.st.dragging || sl.Changed():
-		s.st.dragging = false
+		s.st.dragging, s.st.keyScrub = true, false
+	case s.st.keyScrub:
+		commit = s.st.keyUp || !sl.Focused()
+	case s.st.dragging:
+		commit = true
+	case sl.Changed():
+		// A tap whose key-up came before this frame was built is already
+		// over.
+		if s.st.keyUp {
+			commit = true
+		} else {
+			s.st.dragging, s.st.keyScrub = true, true
+		}
+	}
+	s.st.keyUp = false
+	if commit {
+		s.st.dragging, s.st.keyScrub = false, false
 		ms := int(s.st.seeking)
 		s.st.clk = s.st.clk.seekTo(float64(ms), c.Now(), dur)
 		s.runQuiet("seek", func() error { return s.b.Seek(ms) })
