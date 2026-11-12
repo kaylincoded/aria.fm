@@ -60,9 +60,9 @@ var profileTree = []struct {
 	{"ui.json", false},
 	{"logs/aria.log", false},
 	{"window-state.json", false},
-	// Kept until aria.fm-i24e.6 has read the sidebar mode and zoom from it.
-	{"Local Storage/leveldb/000003.log", false},
-	{"Local Storage/leveldb/MANIFEST-000001", false},
+	// The sidebar mode and zoom, not carried over (aria.fm-i24e.6).
+	{"Local Storage/leveldb/000003.log", true},
+	{"Local Storage/leveldb/MANIFEST-000001", true},
 	// Not on the list: Chromium's temp files have random names, and the
 	// sweep goes by name, never by pattern.
 	{".org.chromium.Chromium.kPxiaq", false},
@@ -489,7 +489,7 @@ func TestTheSweepListIsNamesOnly(t *testing.T) {
 			t.Errorf("%q is not a plain name", e.name)
 		}
 	}
-	for _, mine := range []string{"settings.json", "ui.json", "logs", "aria.log", profileSweepFile, "window-state.json", "themes", "Local Storage"} {
+	for _, mine := range []string{"settings.json", "ui.json", "logs", "aria.log", profileSweepFile, "window-state.json", "themes"} {
 		if seen[mine] {
 			t.Errorf("%q is on the list; it is not the Electron app's to lose", mine)
 		}
@@ -528,4 +528,58 @@ func TestMainStartsTheSweepForTheRealAppOnly(t *testing.T) {
 	if !strings.Contains(real, "startProfileSweep(dir, logs)") || !strings.Contains(real, "mygo.App.Path(mygo.PathUserData)") {
 		t.Error("the real app does not start the sweep on its user-data directory")
 	}
+}
+
+// A profile the first list swept (version 1, which left "Local Storage" for
+// aria.fm-i24e.6) is swept once more, and that takes "Local Storage" and
+// nothing of what version 1 left on purpose. The import was decided
+// against, so nothing reads it first. With the Electron app on the profile
+// it waits, as every sweep does, and records nothing.
+func TestSweepTakesLocalStorageFromAProfileTheFirstListSwept(t *testing.T) {
+	dir := buildProfile(t, func(path string, electron bool) bool {
+		return !electron || strings.HasPrefix(path, "Local Storage/")
+	})
+	v1 := `{"electron_profile_sweep": 1, "at": "2026-11-01T10:00:00Z", "removed": ["Cache"], "freed_bytes": 10}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, profileSweepFile), []byte(v1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if profileSwept(dir) {
+		t.Fatal("a version 1 marker reads as swept: Local Storage would never be taken")
+	}
+
+	if runtime.GOOS != "windows" {
+		host, err := os.Hostname()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lock := filepath.Join(dir, singletonLock)
+		if err := os.Symlink(fmt.Sprintf("%s-%d", host, os.Getpid()), lock); err != nil {
+			t.Fatal(err)
+		}
+		if _, ran, err := sweepElectronProfile(dir, filepath.Join(dir, "logs")); !errors.Is(err, errElectronRunning) || ran {
+			t.Fatalf("with the Electron app on the profile: ran %v, err %v", ran, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "Local Storage", "leveldb", "000003.log")); err != nil {
+			t.Fatalf("Local Storage was touched under a running app: %v", err)
+		}
+		if raw, _ := os.ReadFile(filepath.Join(dir, profileSweepFile)); string(raw) != v1 {
+			t.Errorf("the marker changed under a running app: %s", raw)
+		}
+		if err := os.Remove(lock); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	res, ran, err := sweepElectronProfile(dir, filepath.Join(dir, "logs"))
+	if err != nil || !ran {
+		t.Fatalf("sweep over a version 1 marker: ran %v, err %v", ran, err)
+	}
+	if !slices.Equal(res.Removed, []string{"Local Storage"}) {
+		t.Errorf("removed %q, want Local Storage alone", res.Removed)
+	}
+	snap := snapshot(t, dir)
+	if m := readMarker(t, dir, snap); m.Version != 2 {
+		t.Errorf("marker version %d after the second list, want 2", m.Version)
+	}
+	diffTrees(t, snap, wantKept())
 }

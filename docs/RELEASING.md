@@ -119,8 +119,9 @@ has shipped.
   one worth proving: 0.8.1 (Electron) → the first native tag, per platform.
   The asset names are unchanged precisely so the 0.8.1 updater finds them.
   Two things do not carry over and belong in the release notes: the Electron
-  app's sidebar mode and zoom, which lived in its localStorage
-  (`aria.fm-i24e.6`), and the Windows install location above.
+  app's sidebar mode and zoom, which lived in its localStorage and are
+  removed with it, not imported (`aria.fm-i24e.6`), and the Windows install
+  location above.
 
 ---
 

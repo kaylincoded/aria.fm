@@ -89,8 +89,8 @@ the ones electron-builder gave them so installs in the field keep updating.
    beside `settings.json`. That directory was also the Electron releases'
    Chromium profile; the first launch removes what they left, by name, beside
    the main thread, and records it in `cutover.json` so it happens once
-   (`electronprofile.go`). `Local Storage` stays until its sidebar mode and
-   zoom have been carried over (`aria.fm-i24e.6`). On Windows the same sweep
+   (`electronprofile.go`). Its `Local Storage` (the sidebar mode and zoom)
+   is removed too, not carried over (`aria.fm-i24e.6`). On Windows the same sweep
    takes the Electron sidecar's log, `%LOCALAPPDATA%\aria.fm\logs\aria-server.log`
    and its `.1`, which is outside that directory.
    On Windows the app also reads the uninstall entry of the per-machine
