@@ -14,6 +14,8 @@ func init() { registerPage("playlist", (*shell).playlistPage) }
 
 // playlistState is PlaylistPage's per-route state.
 type playlistState struct {
+	// list is the page's place among its rows, and scroll its offset.
+	list   ui.ListState
 	scroll ui.ScrollState
 	// restSaid keeps the second fetch's failure to one toast, as the
 	// effect that toasts it runs once.
@@ -97,32 +99,34 @@ func (s *shell) playlistPage(c *ui.Context, r route, w float32) {
 	if s.st.track != nil {
 		cur = s.st.track.URI
 	}
-	ui.Scroll(c).TrackScroll(&st.scroll).Grow(1).Padding(24, px, 24, px).Children(func() {
-		s.playlistHero(c, p, totalMs, count, w)
-		ui.Column(c).Gap(2).Children(func() {
-			if len(visible) == 0 && !done {
-				s.skeletonRows(c, 8)
-			}
-			for i, t := range visible {
-				// A playlist may hold the same track twice, so the
-				// position stays in the key.
-				ui.Column(c).Key("t-" + t.URI + "-" + itoa(i)).Children(func() {
-					s.trackRow(c, "row", t, trackRowOpts{
-						wrapTitle:    true,
-						current:      cur == t.URI,
-						playing:      cur == t.URI && s.st.playing,
-						pending:      s.pendingPlayURI == t.URI,
-						onPlay:       func(uri string) { s.playInContext(p.URI, uri) },
-						onAddToQueue: s.addToQueue,
-					}, w)
-				})
-			}
-			if paging {
-				ui.Text(c, "Loading…").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
-					TextAlign(ui.Center).PaddingY(12).AlignSelf(ui.Stretch)
-			}
-		})
-	})
+	// The page is one windowed list: the hero, a row for each track, and
+	// what closes it (tracklist.go, aria.fm-i24e.19.9). A playlist may hold
+	// the same track twice, which the position in the list's key keeps
+	// apart.
+	var tail func()
+	switch {
+	case len(visible) == 0 && !done:
+		tail = func() { s.skeletonList(c, 8) }
+	case paging:
+		tail = func() {
+			ui.Text(c, "Loading…").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
+				TextAlign(ui.Center).PaddingY(12).FillWidth()
+		}
+	}
+	headedList(c, &st.list, len(visible),
+		func(i int) string { return visible[i].URI },
+		func() { s.playlistHero(c, p, totalMs, count, w) },
+		func(i int) {
+			t := visible[i]
+			s.trackRow(c, "row", t, trackRowOpts{
+				wrapTitle:    true,
+				current:      cur == t.URI,
+				playing:      cur == t.URI && s.st.playing,
+				pending:      s.pendingPlayURI == t.URI,
+				onPlay:       func(uri string) { s.playInContext(p.URI, uri) },
+				onAddToQueue: s.addToQueue,
+			}, w)
+		}, tail).TrackScroll(&st.scroll).Grow(1).Padding(24, px, 24, px).Gap(listGap)
 }
 
 // playlistHero is PlaylistPage's header. A right-click anywhere on it
@@ -134,7 +138,7 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 	if sm {
 		gap, cover = 24, 192
 	}
-	header := ui.Row(c).Key("header").Margin(0, 0, 32, 0).Gap(gap).AlignItems(ui.Stretch)
+	header := ui.Row(c).Key("header").Margin(0, 0, 32-listGap, 0).Gap(gap).AlignItems(ui.Stretch)
 	if header.RightClicked() {
 		s.openMenu(header, s.playlistMenu(p,
 			func() { s.editPlaylist(p) },

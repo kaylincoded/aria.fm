@@ -15,13 +15,16 @@ func init() { registerPage("album", (*shell).albumPage) }
 // the focus-track hint it consumes, the row it still has to center, and
 // the primary artist's photo the hero backdrop is drawn from.
 type albumState struct {
+	// list is the page's place among its rows, and scroll its offset.
+	list     ui.ListState
 	scroll   ui.ScrollState
 	focusURI string
 	// didScroll is didScrollRef: the list is aimed once per visit, so
 	// playback advancing doesn't yank it; center is the URI still waiting
-	// for its row to be laid out.
+	// to be centered, and aim the way there (listAim).
 	didScroll bool
 	center    string
+	aim       listAim
 	heroURL   string
 	// restSaid keeps the second fetch's failure to one toast, as the
 	// effect that toasts it runs once.
@@ -128,49 +131,85 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 		count = len(tracks)
 	}
 
-	scroll := ui.Scroll(c).TrackScroll(&st.scroll).Grow(1).Padding(24, px, 24, px)
-	scroll.Children(func() {
-		s.albumHero(c, a, totalMs, count, w)
-		// FrostPanel.tsx: the translucent card the rows sit on, so track
-		// text never sits directly on the hero backdrop. The frosted copy
-		// of the hero inside it is FrostPanel's own (aria.fm-epux.6).
-		ui.Column(c).Padding(8).Radius(rounded).Clip().Background(withAlpha(k.card, 0.4)).
-			BorderWidth(1).BorderColor(withAlpha(k.border, 0.5)).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
-				if len(tracks) == 0 && !done {
-					s.skeletonRows(c, 8)
-				}
-				for i := range tracks {
-					t := &tracks[i]
-					n := t.TrackNumber
-					if n == 0 {
-						n = i + 1
-					}
-					row := ui.Column(c).Key(albumRowKey(t))
-					row.Children(func() {
-						s.trackRow(c, "row", t, trackRowOpts{
-							trackNumber:  n,
-							hideArtists:  singleArtistAlbum(a, t),
-							hideAlbum:    true,
-							wrapTitle:    true,
-							current:      cur == t.URI,
-							playing:      cur == t.URI && s.st.playing,
-							pending:      s.pendingPlayURI == t.URI,
-							onPlay:       func(uri string) { s.playInContext(a.URI, uri) },
-							onAddToQueue: s.addToQueue,
-						}, w)
-					})
-					if st.center == t.URI && s.centerRow(c, &st.scroll, scroll, row, true) {
-						st.center = ""
-					}
-				}
-				if paging {
-					ui.Text(c, "Loading…").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
-						TextAlign(ui.Center).PaddingY(12).AlignSelf(ui.Stretch)
-				}
+	// The row waiting to be centered, by its place among the tracks.
+	st.aim.tick(st.scroll.Y)
+	aimAt := -1
+	if st.center != "" {
+		aimAt = slices.IndexFunc(tracks, func(t types.Track) bool { return t.URI == st.center })
+		if aimAt < 0 || st.aim.step(c, &st.scroll, &st.list, aimAt, 1, listGap) {
+			st.center = ""
+		}
+	}
+
+	// The page is one windowed list: the hero, a row for each track, and
+	// what closes it (tracklist.go, aria.fm-i24e.19.9). The rows sit on
+	// FrostPanel's translucent card, so track text never sits directly on
+	// the hero backdrop; a list has no element around its rows to be that
+	// card, so each row draws its slice of it.
+	n := len(tracks)
+	var tail func()
+	switch {
+	case n == 0 && !done:
+		tail = func() { s.albumPanel(c, true, true, func() { s.skeletonList(c, 8) }) }
+	case paging:
+		tail = func() {
+			s.albumPanel(c, n == 0, true, func() {
+				ui.Text(c, "Loading…").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
+					TextAlign(ui.Center).PaddingY(12).AlignSelf(ui.Stretch)
 			})
-		})
-	})
+		}
+	case n == 0:
+		// An album with no tracks keeps its empty card.
+		tail = func() { s.albumPanel(c, true, true, func() {}) }
+	}
+	list := headedList(c, &st.list, n,
+		func(i int) string { return albumRowKey(&tracks[i]) },
+		func() { s.albumHero(c, a, totalMs, count, w) },
+		func(i int) {
+			t := &tracks[i]
+			num := t.TrackNumber
+			if num == 0 {
+				num = i + 1
+			}
+			s.albumPanel(c, i == 0, i == n-1 && tail == nil, func() {
+				row := ui.Column(c).Key("track")
+				row.Children(func() {
+					s.trackRow(c, "row", t, trackRowOpts{
+						trackNumber:  num,
+						hideArtists:  singleArtistAlbum(a, t),
+						hideAlbum:    true,
+						wrapTitle:    true,
+						current:      cur == t.URI,
+						playing:      cur == t.URI && s.st.playing,
+						pending:      s.pendingPlayURI == t.URI,
+						onPlay:       func(uri string) { s.playInContext(a.URI, uri) },
+						onAddToQueue: s.addToQueue,
+					}, w)
+				})
+				st.aim.saw(i, aimAt, row.Bounds())
+			})
+		}, tail).TrackScroll(&st.scroll).Grow(1).Padding(24, px, 24, px)
+	st.aim.view = list.Bounds()
+}
+
+// albumPanel is one row's slice of the card the album's rows sit on:
+// FrostPanel's p-2 panel, rounded, with its soft fill and hairline. first
+// and last are the slices that carry its top and its bottom; the ones
+// between carry gap-0.5 under their row. Fills snap to whole pixels, so
+// the slices meet without a seam.
+func (s *shell) albumPanel(c *ui.Context, first, last bool, fn func()) {
+	k := &s.k
+	var top, bottom, topEdge, bottomEdge, topRound, bottomRound float32
+	bottom = listGap
+	if first {
+		top, topEdge, topRound = 8, 1, rounded
+	}
+	if last {
+		bottom, bottomEdge, bottomRound = 8, 1, rounded
+	}
+	ui.Column(c).Key("panel").Padding(top, 8, bottom, 8).Radius(topRound, topRound, bottomRound, bottomRound).Clip().
+		Background(withAlpha(k.card, 0.4)).BorderWidth(topEdge, 1, bottomEdge, 1).BorderColor(withAlpha(k.border, 0.5)).
+		Children(fn)
 }
 
 // albumHero is AlbumPage's header: the cover, the type, the name, the
@@ -282,28 +321,6 @@ func (s *shell) playButton(c *ui.Context, contextURI string) {
 			ui.Text(c, "Play").FontSize(textSM).TextColor(k.primaryFg)
 		})
 	})
-}
-
-// centerRow is lib/scroll.ts's scrollRowToCenter, a frame late: an
-// element's bounds are the last frame's, so the page asks for the frame
-// that will have them and moves then, and is told when it has. smooth is
-// the behavior the caller passes: "smooth" glides there, the default
-// ("auto") is there at once.
-func (s *shell) centerRow(c *ui.Context, st *ui.ScrollState, scroll, row ui.Element, smooth bool) bool {
-	rb, sb := row.Bounds(), scroll.Bounds()
-	if rb.H == 0 || sb.H == 0 {
-		c.AnimationFrame()
-		return false
-	}
-	top := max(0, st.Y+(rb.Y-sb.Y)-(sb.H-rb.H)/2)
-	if smooth {
-		st.ScrollTo(0, top, ui.Smooth)
-	} else {
-		// The container keeps the offset within its content, as scrollTo
-		// does.
-		st.Y = top
-	}
-	return true
 }
 
 // detailSkeleton is the hero and rows a detail page shows while it has

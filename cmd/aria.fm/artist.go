@@ -25,6 +25,9 @@ const (
 // toggles, and whether a catalog fetch's failure has been toasted. The
 // toasts are once each, as the TSX's catch arms are.
 type artistState struct {
+	// scroll is where the page is scrolled, kept here so it stands while
+	// the page is under another one and isn't built.
+	scroll         ui.ScrollState
 	showAllTop     bool
 	showAllRelated bool
 	toldTop        bool
@@ -83,7 +86,7 @@ func (s *shell) artistPage(c *ui.Context, r route, w float32) {
 	}
 	s.registerHero(r.key(), heroURL)
 
-	scroll := ui.Scroll(c).Grow(1).MinHeight(0)
+	scroll := ui.Scroll(c).TrackScroll(&st.scroll).Grow(1).MinHeight(0)
 	scroll.Children(func() {
 		if artist == nil {
 			if !artistDone {
