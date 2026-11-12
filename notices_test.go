@@ -2,6 +2,8 @@ package ariafm
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"os"
@@ -11,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 var update = flag.Bool("update", false, "rewrite THIRD-PARTY-NOTICES.txt from the module graph and the files it names")
@@ -330,6 +333,19 @@ func TestNoticesCarryEveryLinkedLicense(t *testing.T) {
 	// Attribution is the project's (Cmdly, in About); the notices are other
 	// people's terms. This project's own license is not one of them, so
 	// its copyright line is not in here.
+	if holder := licenseHolder(t); strings.Contains(Notices, holder) {
+		t.Errorf("the notices carry this project's own copyright holder; they are for third parties")
+	}
+	// Nor is the person LICENSE named before its holder was Cmdly, who is
+	// the one this check was written against (aria.fm-i24e.19.52).
+	if creditsName(Notices, formerHolder, formerHolderWords) {
+		t.Errorf("the notices credit the person LICENSE used to name; attribution is Cmdly's")
+	}
+}
+
+// licenseHolder is who LICENSE's copyright line names.
+func licenseHolder(t *testing.T) string {
+	t.Helper()
 	own, err := os.ReadFile(filepath.Join(repoRoot, "LICENSE"))
 	if err != nil {
 		t.Fatal(err)
@@ -338,8 +354,76 @@ func TestNoticesCarryEveryLinkedLicense(t *testing.T) {
 	if holder == nil {
 		t.Fatal("LICENSE has no copyright line to look for")
 	}
-	if strings.Contains(Notices, string(holder[1])) {
-		t.Errorf("the notices carry this project's own copyright holder; they are for third parties")
+	return string(holder[1])
+}
+
+// formerHolder is the SHA-256 of the name LICENSE's copyright line carried
+// until its holder became Cmdly (aria.fm-i24e.22): lower case, its
+// formerHolderWords words joined by single spaces. The notices check read
+// that name from LICENSE so that the source would name no one; with LICENSE
+// no longer carrying it, the digest is how the check still knows what to
+// look for, and the source still names no one.
+const (
+	formerHolder      = "a5b911686369a1e0d4e7b802953c64698923cbb34ac8564f2449ce2d8826050c"
+	formerHolderWords = 2
+)
+
+// creditsName reports whether text holds, as consecutive words in any case
+// and with anything but letters between them, the name whose digest this is.
+func creditsName(text, digest string, words int) bool {
+	tokens := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) })
+	for i := 0; i+words <= len(tokens); i++ {
+		sum := sha256.Sum256([]byte(strings.Join(tokens[i:i+words], " ")))
+		if hex.EncodeToString(sum[:]) == digest {
+			return true
+		}
+	}
+	return false
+}
+
+// The scan finds a name by its digest: one the notices do carry, a third
+// party's, is found, across a line break and in capitals too.
+func TestCreditsNameFindsANameByItsDigest(t *testing.T) {
+	sum := sha256.Sum256([]byte("paul lietar"))
+	digest := hex.EncodeToString(sum[:])
+	for text, want := range map[string]bool{
+		Notices:                          true,
+		"Copyright (c) 2015 Paul Lietar": true,
+		"maintained by PAUL\n    LIETAR <p@example.com>": true,
+		"Paul and Lietar":         false,
+		"Copyright (c) 2015 Paul": false,
+		"":                        false,
+	} {
+		if got := creditsName(text, digest, 2); got != want {
+			t.Errorf("creditsName(%.40q…) = %v, want %v", text, got, want)
+		}
+	}
+}
+
+// LICENSE is the MIT License with Cmdly as the copyright holder
+// (aria.fm-i24e.22): attribution is the project's wherever a user reads it,
+// and LICENSE ships in every package.
+func TestLicenseHolderIsCmdly(t *testing.T) {
+	if got := licenseHolder(t); got != "Cmdly" {
+		// Not printed: the line may name a person.
+		t.Errorf("LICENSE's copyright line names someone other than Cmdly")
+	}
+	own, err := os.ReadFile(filepath.Join(repoRoot, "LICENSE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if creditsName(string(own), formerHolder, formerHolderWords) {
+		t.Errorf("LICENSE names the person it used to; attribution is Cmdly's")
+	}
+	for _, want := range []string{
+		"MIT License\n",
+		"Permission is hereby granted, free of charge, to any person obtaining a copy",
+		"The above copyright notice and this permission notice shall be included in all",
+		"THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND",
+	} {
+		if !strings.Contains(string(own), want) {
+			t.Errorf("LICENSE lacks %q: the license text is the MIT License's", want)
+		}
 	}
 }
 
