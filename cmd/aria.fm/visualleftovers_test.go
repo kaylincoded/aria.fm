@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"aria.fm/pkg/types"
+	"github.com/egoist/mygo/ui"
 )
 
 // The small differences from the frontend the QA fix run measured and left
@@ -145,4 +146,60 @@ func TestAccountAvatarIsTheProfilesFirstImage(t *testing.T) {
 		t.Errorf("the avatar is drawn in %v: the first image is %v, the narrowest %v, the widest %v",
 			px, inks[first], inks[narrow], inks[wide])
 	}
+}
+
+// The playlist dialogs' fields (playlistOps.tsx:174, 267, 278) are
+// `bg-secondary/40 border border-border focus:border-muted-foreground/40`:
+// a quiet border that brightens a step with the focus and has no hover
+// state. MyGo's styled TextInput paints its own border over the element's
+// at paint time, the theme's accent with the focus (near white since the
+// accent became the foreground) and a mix toward the text under the
+// pointer; and its TextArea is never under 80 tall, where three text-sm
+// rows in py-2 and a border are 78.
+func TestPlaylistDialogFieldsWearTheirOwnBorder(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.editPlaylist(&types.Playlist{ID: "pl-1", Name: "Night Drive", Description: "For the road"})
+	settle(tt)
+	shot(t, tt, "leftover-dialog-fields")
+	k := &s.k
+	ground := over(withAlpha(k.secondary, 0.4), k.card)
+	focused, resting := over(withAlpha(k.mutedForeground, 0.4), ground), over(k.border, ground)
+	// The middle of a field's top border, on the pixel row it is drawn in
+	// (a dialog centered in the window can start on a half pixel).
+	edge := func(label string) color.RGBA {
+		r := found(t, tt, label)
+		return tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+0.5))
+	}
+	check := func(when, label string, want ui.Color) {
+		t.Helper()
+		if got := edge(label); !near(got, want) {
+			t.Errorf("%s, the %s field's border is %v: want %s (with the focus %s, without %s, the foreground %s)",
+				when, label, got, hexOf(want), hexOf(focused), hexOf(resting), hexOf(k.foreground))
+		}
+	}
+	// Name has the focus as the dialog opens (autoFocus).
+	check("as the dialog opens", "Name", focused)
+	check("as the dialog opens", "Description", resting)
+	if desc := found(t, tt, "Description"); !near1(desc.H, 78) {
+		t.Errorf("the description is %.1f tall: rows=3 of text-sm in py-2 and a border are 78", desc.H)
+	}
+	if name := found(t, tt, "Name"); !near1(name.H, 38) {
+		t.Errorf("the name field is %.1f tall: a text-sm line in py-2 and a border is 38", name.H)
+	}
+	// Under the pointer, without the focus: nothing changes.
+	desc := found(t, tt, "Description")
+	tt.Move(desc.X+desc.W/2, desc.Y+desc.H/2)
+	settle(tt)
+	check("under the pointer", "Description", resting)
+	tt.ClickAt(desc.X+desc.W/2, desc.Y+desc.H/2)
+	settle(tt)
+	shot(t, tt, "leftover-dialog-fields-description")
+	check("with the focus in the description", "Description", focused)
+	check("with the focus in the description", "Name", resting)
+
+	// The new-playlist prompt's one field.
+	s, tt, _ = newTestShell(t, 1280, 800, false)
+	s.newPlaylistOpen = true
+	settle(tt)
+	check("in the new-playlist prompt", "Name", focused)
 }
