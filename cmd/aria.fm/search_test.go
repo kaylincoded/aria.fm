@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image"
 	"testing"
 	"time"
 
@@ -247,5 +248,63 @@ func TestSearchRefocusesOnReturn(t *testing.T) {
 	settle(tt)
 	if p.query != "nights" {
 		t.Errorf("typing after the return gave %q", p.query)
+	}
+}
+
+// The first-load skeleton holds from the first request until the first
+// results: SearchPage.tsx sets `loading` when a request goes out and only
+// the current request's answer clears it, so a keystroke under a request
+// that is still out leaves it set through that keystroke's debounce
+// (:83-111; aria.fm-i24e.19.49).
+func TestSearchSkeletonHoldsWhileTyping(t *testing.T) {
+	s, tt, b := newHeldSearchShell(t, 1280, 800)
+	s.nav.reset("search")
+	settle(tt)
+	release := b.hold("ni")
+	defer release()
+	// The skeleton's placeholder bars are the secondary color; count them in
+	// the results area, clear of the field and the tabs.
+	bars := func() int {
+		img := tt.Image()
+		sc := float32(img.Bounds().Dx()) / 1280
+		area := image.Rect(int(260*sc), int(260*sc), int(700*sc), int(560*sc))
+		return countColor(img, area, s.k.secondary)
+	}
+	empty := bars()
+	// Before any request the debounce shows no skeleton: the web sets the
+	// flag inside the timer.
+	tt.Type("ni")
+	tt.Frame()
+	if n := bars(); n > empty {
+		t.Errorf("a skeleton (%d pixels) inside the first debounce, before anything was asked", n)
+	}
+	tt.Advance(searchDebounce + 20*time.Millisecond)
+	tt.Frame()
+	tt.Frame()
+	shot(t, tt, "search-skeleton-first-request-out")
+	loading := bars()
+	if loading <= empty {
+		t.Fatalf("no skeleton with the first request out (%d pixels, %d before any query)", loading, empty)
+	}
+	// One more letter while "ni" is still out.
+	tt.Type("g")
+	tt.Frame()
+	tt.Frame()
+	shot(t, tt, "search-skeleton-next-keystroke")
+	if typing := bars(); typing <= empty {
+		t.Errorf("the skeleton dropped out for the next keystroke's debounce while the first request is still out (%d pixels, %d with the request out)", typing, loading)
+	}
+	// "nig" lands: results replace the skeleton, though "ni" never answered.
+	tt.Advance(searchDebounce + 20*time.Millisecond)
+	settle(tt)
+	if !tt.HasText("Night Terror") || bars() > empty {
+		t.Errorf("after the second query's results: skeleton pixels %d, texts %q", bars(), tt.Texts())
+	}
+	// Under two characters nothing is loading.
+	p := pageState(s, route{kind: "search"}, func() *searchState { return nil })
+	p.query = "n"
+	settle(tt)
+	if p.loading || bars() > empty {
+		t.Errorf("one character: loading %v, skeleton pixels %d", p.loading, bars())
 	}
 }
