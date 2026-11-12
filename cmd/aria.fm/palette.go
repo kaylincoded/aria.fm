@@ -487,7 +487,7 @@ func (s *shell) paletteRows(c *ui.Context, p *paletteState) []paletteRow {
 	rows = append(rows, s.catalogRows(c, p, q, libIDs)...)
 	// The exit row is gated until it has company: alone, it would take the
 	// selection and Enter would navigate instead of play (P8).
-	if len(q) >= 2 && (len(lib) > 0 || p.have) {
+	if utf16Len(q) >= 2 && (len(lib) > 0 || p.have) {
 		query := strings.TrimSpace(p.query)
 		rows = append(rows, paletteRow{
 			value:    "see-all-results",
@@ -536,7 +536,7 @@ func (s *shell) anchorSelection(p *paletteState, rows []paletteRow, lib int) {
 // library caches on this frame (P2). A just-unsaved track is dropped.
 // It returns the ids it showed as well, which the catalog groups drop (P4).
 func (s *shell) libraryRows(q string) ([]paletteRow, map[string]bool) {
-	if len(q) < 2 {
+	if utf16Len(q) < 2 {
 		return nil, nil
 	}
 	tracks, artists, albums, playlists := s.warmLibrary()
@@ -725,7 +725,7 @@ func (s *shell) catalogRows(c *ui.Context, p *paletteState, q string, inLibrary 
 // stay until the next ones land: only a query under two characters clears
 // them.
 func (s *shell) runPaletteSearch(c *ui.Context, p *paletteState, q string) {
-	if len(q) < 2 {
+	if utf16Len(q) < 2 {
 		p.have, p.loading, p.sent, p.results = false, false, "", groupedResults{}
 		return
 	}
