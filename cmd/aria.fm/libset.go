@@ -107,14 +107,19 @@ func (s *shell) ensureKnown(k libKind, id string) {
 		s.lib.trackQueue = append(s.lib.trackQueue, id)
 		if !s.lib.flushing {
 			s.lib.flushing = true
+			epoch := s.epoch
 			go func() {
 				time.Sleep(50 * time.Millisecond)
-				s.update(s.flushTrackChecks)
+				s.update(func() {
+					if s.epoch == epoch {
+						s.flushTrackChecks()
+					}
+				})
 			}()
 		}
 		return
 	}
-	b := s.b
+	b, epoch := s.b, s.epoch
 	go func() {
 		var v bool
 		var err error
@@ -136,6 +141,9 @@ func (s *shell) ensureKnown(k libKind, id string) {
 			logQuiet(string(k)+" saved check", err)
 		}
 		s.update(func() {
+			if s.epoch != epoch {
+				return // the session it was asked for has ended
+			}
 			delete(s.lib.inflight[k], id)
 			if err != nil {
 				// Nothing is known that wasn't, so nobody is told, as
@@ -154,7 +162,7 @@ func (s *shell) ensureKnown(k libKind, id string) {
 func (s *shell) flushTrackChecks() {
 	pending := s.lib.trackQueue
 	s.lib.trackQueue, s.lib.flushing = nil, false
-	b := s.b
+	b, epoch := s.b, s.epoch
 	go func() {
 		for i := 0; i < len(pending); i += 50 {
 			chunk := pending[i:min(i+50, len(pending))]
@@ -163,6 +171,9 @@ func (s *shell) flushTrackChecks() {
 				logQuiet("track saved check", err)
 			}
 			s.update(func() {
+				if s.epoch != epoch {
+					return
+				}
 				for j, id := range chunk {
 					delete(s.lib.inflight[libTrack], id)
 					if err != nil {

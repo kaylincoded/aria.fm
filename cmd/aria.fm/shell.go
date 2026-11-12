@@ -118,6 +118,11 @@ type shell struct {
 	// relaunch restarts the app (MyGo's App.Relaunch), lib/shellRestart's
 	// restartShell; nil where there is no shell to ask (canRestart false).
 	relaunch func()
+	// wasSignedIn is the account as the last frame found it, and epoch
+	// counts the sessions ended (session.go): what was asked of the backend
+	// for one must not land in the next.
+	wasSignedIn bool
+	epoch       int
 	// profileAsked and avatarWarmed are warmAccount's: the profile was
 	// asked for this sign-in, and its avatar after it landed.
 	profileAsked, avatarWarmed bool
@@ -201,6 +206,7 @@ func (s *shell) view(c *ui.Context) {
 	k := &s.k
 	w, _ := c.Size()
 	s.frame++
+	s.watchSession()
 	// The frame's clock, so everything a handler does this frame — pausing
 	// the player, seeking — is anchored to the same instant the view was
 	// drawn at (aria.fm-epux.9).

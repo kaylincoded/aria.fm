@@ -62,13 +62,16 @@ func (s *shell) loadMoreSavedTracks() {
 // top, as the page becoming visible does. Background work: a failure is
 // logged and leaves the list as it was.
 func (s *shell) refreshSavedTracksTop() {
-	b := s.b
+	b, epoch := s.b, s.epoch
 	s.run("saved tracks refreshTop", func() error {
 		page, err := b.GetSavedTracks(savedTracksPageSize, 0)
 		if err != nil {
 			return err
 		}
 		s.update(func() {
+			if s.epoch != epoch {
+				return // another session's list by now
+			}
 			p := &s.songs
 			s.takeSavedPage(page.Items)
 			if fresh := p.notHeld(page.Items); len(fresh) > 0 {
