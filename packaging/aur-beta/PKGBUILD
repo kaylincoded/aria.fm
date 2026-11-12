@@ -1,4 +1,4 @@
-# Maintainer: Kaylin Aurora <kaylin@cmdly.dev>
+# Maintainer: Cmdly
 pkgname=aria-fm-beta-bin
 # The release candidate this packages, as tagged; pkgver is the same
 # version as pacman spells it (no hyphen: 0.9.0rc1, which vercmp sorts
