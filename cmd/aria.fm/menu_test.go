@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -467,5 +468,79 @@ func TestMenuSubmenuScrollsToItsLastPlaylist(t *testing.T) {
 	settle(tt)
 	if !tt.HasText("Added to " + last) {
 		t.Errorf("no toast after adding to the last playlist: %+v", s.toasts.items)
+	}
+}
+
+// ContextMenu.tsx:113-124 paints the menu hidden where it was asked for,
+// measures it, and nudges it into the viewport:
+//
+//	if (nx + r.width > vw - 4) nx = Math.max(4, vw - r.width - 4);
+//	if (ny + r.height > vh - 4) ny = Math.max(4, vh - r.height - 4);
+//
+// Here it was kept in from its 220 minimum and by 8, so a menu a long
+// label had widened to 280 ran up to 52 past the window's right edge
+// (aria.fm-i24e.33).
+func TestRootMenuIsKeptInsideTheWindowAsMeasured(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	const long = "Remove from the longest playlist name there is"
+	// A row is inside its card's 1px border and p-1.5.
+	card := func() (left, top, right, bottom float32) {
+		first, last := found(t, tt, long), found(t, tt, "Last")
+		return first.X - 7, first.Y - 7, first.X + first.W + 7, last.Y + last.H + 7
+	}
+	for _, at := range []struct {
+		where string
+		x, y  float32
+	}{
+		// Its 220 minimum would fit 8 clear of the edge; its own width
+		// doesn't.
+		{"where only its minimum width fits", 1280 - 8 - 220, 200},
+		{"in the window's bottom right corner", 1275, 795},
+	} {
+		wideMenu(s, at.x, at.y)
+		settle(tt)
+		shot(t, tt, "menu-clamp-"+strings.ReplaceAll(at.where, " ", "-"))
+		left, top, right, bottom := card()
+		if right-left < 280-0.5 {
+			t.Errorf("%s: the menu is %.1f wide; its long row makes the frontend's 280 wherever it opens", at.where, right-left)
+		}
+		if !near1(right, 1280-4) {
+			t.Errorf("%s: the menu's right edge is at x=%.1f of 1280 (%.1f wide, opened at %.0f); the frontend keeps it 4 inside, at 1276",
+				at.where, right, right-left, at.x)
+		}
+		if at.y+(bottom-top) > 800-4 && !near1(bottom, 800-4) {
+			t.Errorf("%s: the menu's bottom edge is at y=%.1f of 800; the frontend keeps it 4 inside, at 796", at.where, bottom)
+		}
+		s.closeMenu()
+		settle(tt)
+	}
+	// Between its minimum and its maximum the card is as wide as its widest
+	// row, whatever that row carries: a glyph, a chevron, an external mark.
+	build := func() []menuItem {
+		return []menuItem{
+			{label: "Add this one to a playlist of mine", icon: "list-plus", trailing: "submenu", submenu: []menuItem{{label: "One"}}},
+			{label: "Open it somewhere else", icon: "external-link", trailing: "external"},
+			menuSep(),
+			{label: "Saved", check: true},
+		}
+	}
+	s.menu = menuState{open: true, x: 1270, y: 200, build: build, items: build(), stamp: s.menuStamp(),
+		sub: -1, active: -1, hover: -1, asked: map[string]bool{}}
+	settle(tt)
+	shot(t, tt, "menu-clamp-mid-width")
+	row := found(t, tt, "Add this one to a playlist of mine")
+	if w := row.W + 14; w <= 225 || w >= 275 {
+		t.Fatalf("the menu is %.1f wide: not between its 220 minimum and its 280 maximum", w)
+	}
+	if right := row.X + row.W + 7; !near1(right, 1280-4) {
+		t.Errorf("a menu %.1f wide ends at x=%.1f of 1280; the frontend keeps it 4 inside, at 1276", row.W+14, right)
+	}
+	s.closeMenu()
+	settle(tt)
+	// One that fits stays at the pointer.
+	wideMenu(s, 300, 200)
+	settle(tt)
+	if left, top, _, _ := card(); !near1(left, 300) || !near1(top, 200) {
+		t.Errorf("a menu with room is at %.1f,%.1f; it was opened at 300,200", left, top)
 	}
 }

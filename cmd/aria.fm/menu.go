@@ -179,14 +179,18 @@ func (s *shell) drawMenu(c *ui.Context) {
 			s.closeMenu()
 			return
 		}
+		// Nudged into the window by its own size, 4 clear of the edge
+		// (ContextMenu.tsx:113-124 measures the card it has painted hidden).
+		// From its 220 minimum, a menu a long label had widened was cut
+		// short at the window's edge and ran past it (aria.fm-i24e.33).
 		const minW, maxW = 220, 280
 		x, y := m.x, m.y
-		h := menuHeight(m.items)
-		if x+minW > ww-8 {
-			x = max(8, ww-8-minW)
+		w, h := s.menuWidth(c, m.items, minW, maxW, false), menuHeight(m.items)
+		if x+w > ww-4 {
+			x = max(4, ww-w-4)
 		}
-		if y+h > wh-8 {
-			y = max(8, wh-8-h)
+		if y+h > wh-4 {
+			y = max(4, wh-h-4)
 		}
 		panel := s.menuPanel(c, "menu", m.items, minW, maxW, false).Absolute().Left(x).Top(y).FocusRing(false)
 		// The menu takes the keyboard, as ContextMenu's document-level
@@ -448,6 +452,33 @@ func (s *shell) menuPanel(c *ui.Context, key string, items []menuItem, minW, max
 }
 
 const menuRowH = 28 // py-1.5 around text-xs
+
+// menuWidth is how wide menuPanel lays the card out with nothing in its
+// way: its widest row in the card's border and p-1.5, between min-w and
+// max-w. The menu is placed by it before it is laid out, where the web
+// measures the card it has painted hidden; a card already against the
+// window's edge is laid out narrower, so its own box can't be asked.
+func (s *shell) menuWidth(c *ui.Context, items []menuItem, minW, maxW float32, nested bool) float32 {
+	var widest float32
+	for _, it := range items {
+		if it.sep {
+			continue
+		}
+		w, _ := c.MeasureText(0, ui.Span{Text: it.label, Font: fontSans, Size: textXS.px, LetterSpacing: bodyTracking})
+		w += 8 + 14 + 8 + 8 // px-2 around the check's column, gap-2, the label
+		if it.icon != "" {
+			w += 14 + 8
+		}
+		switch {
+		case it.trailing == "submenu" && !nested:
+			w += 8 + 12
+		case it.trailing == "external":
+			w += 8 + 10
+		}
+		widest = max(widest, w)
+	}
+	return min(max(widest+12+2, minW), maxW)
+}
 
 func menuHeight(items []menuItem) float32 {
 	return menuRowTop(items, len(items)) + 12 + 2
