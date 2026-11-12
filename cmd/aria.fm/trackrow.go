@@ -143,12 +143,19 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 					})
 				})
 			}
-			s.likeButton(c, "like", t.ID, 14, 6)
+			// A right-click on the row's own buttons is the row's, as the
+			// contextmenu event bubbles to it (aria.fm-i24e.19.48).
+			if like := s.likeButton(c, "like", t.ID, 14, 6); like.RightClicked() {
+				s.openTrackMenu(like, t)
+			}
 			if o.onAddToQueue != nil && md {
 				b := s.glyphPad(c, "add-queue", "list-plus", "Add to queue", 14, 6, withAlpha(k.mutedForeground, 0.8))
 				b.Opacity(dim(!hover, 0))
 				if b.Clicked() {
 					o.onAddToQueue(t.URI)
+				}
+				if b.RightClicked() {
+					s.openTrackMenu(b, t)
 				}
 			}
 			dw := float32(40)
@@ -296,8 +303,9 @@ func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui
 }
 
 // likeButton is LikeButton.tsx: the heart, filled in the brand color when
-// the track is in Liked Songs, known through the library set.
-func (s *shell) likeButton(c *ui.Context, key, trackID string, size, pad float32) {
+// the track is in Liked Songs, known through the library set. It returns
+// the button, for the caller whose right-click it is.
+func (s *shell) likeButton(c *ui.Context, key, trackID string, size, pad float32) ui.Element {
 	k := &s.k
 	s.ensureKnown(libTrack, trackID)
 	saved, _ := s.isSaved(libTrack, trackID)
@@ -321,6 +329,7 @@ func (s *shell) likeButton(c *ui.Context, key, trackID string, size, pad float32
 		s.toggleSaved(libTrack, trackID, "Could not update Liked Songs")
 	}
 	b.Children(func() { ui.Icon(c, glyph).FontSize(size).TextColor(ink) })
+	return b
 }
 
 // glyph is a bare icon button, brightening to the foreground under the
