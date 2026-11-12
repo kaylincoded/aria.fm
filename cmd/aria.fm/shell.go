@@ -250,7 +250,10 @@ func (s *shell) view(c *ui.Context) {
 	// it. An element's shortcut answers only with the focus inside it, so
 	// with nothing focused — the app just opened, or after a click that
 	// keeps no focus, as the seek line's — the window takes it.
-	s.spacePressed = bare(root, ui.KeySpace) || bare(c, ui.KeySpace)
+	//
+	// Only signed in: signed out the web binds no keys at all, and Space
+	// presses the stage's focused button (aria.fm-i24e.19.47).
+	s.spacePressed = s.acct.signedIn && (bare(root, ui.KeySpace) || bare(c, ui.KeySpace))
 	s.globalShortcuts(c)
 	s.focusTheme(c)
 	s.readLights(c)
