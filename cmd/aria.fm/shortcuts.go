@@ -81,6 +81,9 @@ func (s *shell) keymap(c *ui.Context) {
 	if !s.acct.signedIn {
 		return
 	}
+	// Asked before the guards below: a press they stand down is still a
+	// press the latch has to have seen.
+	space := s.spaceToggles(c)
 	if s.overlayChords(c) {
 		return
 	}
@@ -110,7 +113,7 @@ func (s *shell) keymap(c *ui.Context) {
 		}
 		return
 	}
-	if s.spacePressed {
+	if space {
 		s.togglePlay()
 	}
 	// No seek or skip while the transport is parked (aria.fm-ry1t).
@@ -131,6 +134,93 @@ func (s *shell) keymap(c *ui.Context) {
 	if c.Shortcut(0, ui.KeyP) {
 		s.runQuiet("previous", s.b.Previous)
 	}
+}
+
+// spaceLatch is useGlobalShortcuts' `if (e.repeat) break`: one toggle per
+// press of Space, however long it is held (aria.fm-i24e.19.17).
+//
+// The web reads the repeat off the event. MyGo v0.7.3 gives a shortcut
+// neither that flag (the Linux surface never sets it; the engine drops it
+// for shortcuts on the others) nor the key going up, which reaches only a
+// focused element that handles its own input. All the keymap sees of a held
+// key is its presses, so a repeat is told by when it comes: a keyboard's
+// repeats follow one another by its repeat interval, far closer than a hand
+// presses twice, and the first of them follows the press by its repeat
+// delay.
+//
+//   - A press within spaceRepeatGap of the last one is a repeat, and is
+//     dropped.
+//   - A press within spaceRepeatDelay of the last one may be a new press or
+//     a held key's first repeat, which only what follows can tell: it is
+//     held back for spaceRepeatGap, dropped if a repeat follows it, and
+//     toggles if none does.
+//   - Any other press toggles at once.
+//
+// So a deliberate second press soon after the first lands spaceRepeatGap
+// late, and a keyboard set to repeat slower than that still toggles on each
+// repeat, as every keyboard did before.
+type spaceLatch struct {
+	// last is the last press of Space, of either kind; pending is when a
+	// held-back press toggles, zero with none.
+	last, pending time.Time
+}
+
+const (
+	// spaceRepeatGap is longer than the repeat interval of a keyboard at
+	// its desktop's default (25 to 33ms on Linux and Windows, 90ms on
+	// macOS) and shorter than two presses of a hand.
+	spaceRepeatGap = 120 * time.Millisecond
+	// spaceRepeatDelay is the longest repeat delay a desktop offers (2s on
+	// GNOME, 1.8s on macOS, 1s on Windows).
+	spaceRepeatDelay = 2 * time.Second
+)
+
+// press takes a press of Space at now and reports whether it toggles at
+// once.
+func (l *spaceLatch) press(now time.Time) bool {
+	gap := now.Sub(l.last)
+	first := l.last.IsZero()
+	l.last, l.pending = now, time.Time{}
+	switch {
+	case first || gap > spaceRepeatDelay:
+		return true
+	case gap > spaceRepeatGap:
+		l.pending = now.Add(spaceRepeatGap)
+	}
+	return false
+}
+
+// due reports, once, that a held-back press has waited out the repeat it
+// might have been.
+func (l *spaceLatch) due(now time.Time) bool {
+	if l.pending.IsZero() || now.Before(l.pending) {
+		return false
+	}
+	l.pending = time.Time{}
+	return true
+}
+
+// wait is how long a held-back press has left, zero with none.
+func (l *spaceLatch) wait(now time.Time) time.Duration {
+	if l.pending.IsZero() {
+		return 0
+	}
+	return max(l.pending.Sub(now), time.Nanosecond)
+}
+
+// spaceToggles reports whether Space toggles playback this frame: a press
+// that is nobody's repeat, or one held back whose wait is over, for which
+// it asks for the frame.
+func (s *shell) spaceToggles(c *ui.Context) bool {
+	now := c.Now()
+	toggles := s.space.due(now)
+	if s.spacePressed && s.space.press(now) {
+		toggles = true
+	}
+	if left := s.space.wait(now); left > 0 {
+		c.After(left)
+	}
+	return toggles
 }
 
 // overlayChords are the four chords that fire wherever the keyboard is, the
