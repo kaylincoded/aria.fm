@@ -1,7 +1,12 @@
 package main
 
 import (
+	"image"
+	"image/color"
+	"image/draw"
 	"testing"
+
+	"aria.fm/pkg/types"
 )
 
 // The small differences from the frontend the QA fix run measured and left
@@ -94,5 +99,50 @@ func TestBackBarControlsStartWhereTheFrontendsDo(t *testing.T) {
 	shot(t, tt, "leftover-backbar-800")
 	if back := found(t, tt, "Back"); !near1(back.X, sidebarW+8) {
 		t.Errorf("at 800 wide Back is at x=%.1f, the frontend's at %d", back.X, sidebarW+8)
+	}
+}
+
+// Preferences ▸ Account draws `profile.images[0]` (PreferencesModal.tsx:443)
+// and sign-in warms the same URL (userContext.ts:187): the first image as
+// the provider lists them, which is its largest. This asked for the
+// narrowest, a 64px picture where there is one, and warmed that.
+func TestAccountAvatarIsTheProfilesFirstImage(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	// The first is neither the narrowest nor the widest here, so it is
+	// told from both.
+	first, narrow, wide := "fixture:avatar:first", "fixture:avatar:narrow", "fixture:avatar:wide"
+	s.b.(*fixture).avatar = []types.Image{
+		{URL: first, Width: 300, Height: 300},
+		{URL: narrow, Width: 64, Height: 64},
+		{URL: wide, Width: 640, Height: 640},
+	}
+	// Sign-in's warm, again, now that the profile has pictures.
+	s.forget("account-profile")
+	s.profileAsked, s.avatarWarmed = false, false
+	asked := func(url string) bool { _, ok := s.art.m[url]; return ok }
+	if !settleUntil(tt, func() bool { return asked(first) || asked(narrow) || asked(wide) }) {
+		t.Fatal("signing in warmed none of the profile's images")
+	}
+	if !asked(first) || asked(narrow) || asked(wide) {
+		t.Errorf("signing in warmed first %v, narrowest %v, widest %v; the frontend warms images[0] alone",
+			asked(first), asked(narrow), asked(wide))
+	}
+
+	inks := map[string]color.RGBA{first: {0x20, 0xc0, 0x40, 0xff}, narrow: {0xc0, 0x20, 0x20, 0xff}, wide: {0x20, 0x40, 0xc0, 0xff}}
+	for url, ink := range inks {
+		img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+		draw.Draw(img, img.Bounds(), image.NewUniform(ink), image.Point{}, draw.Src)
+		s.art.putImage(url, img)
+	}
+	s.preferencesOpen = true
+	s.prefs().tab = "account"
+	settle(tt)
+	shot(t, tt, "leftover-account-avatar")
+	// w-16 h-16, centered on the name and email beside it.
+	name := found(t, tt, "Kaylin")
+	px := tt.Image().RGBAAt(int(name.X)-16-32, int(name.Y)+int(name.H)/2)
+	if px != inks[first] {
+		t.Errorf("the avatar is drawn in %v: the first image is %v, the narrowest %v, the widest %v",
+			px, inks[first], inks[narrow], inks[wide])
 	}
 }

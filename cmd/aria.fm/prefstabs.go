@@ -269,7 +269,8 @@ func (s *shell) accountTab(c *ui.Context, p *prefs) {
 
 	ui.Column(c).Gap(24).Children(func() {
 		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			if bmp := s.art.get(artURL(profile.Images, "small")); bmp != nil {
+			// profile.images[0], the picture sign-in warmed (warmAccount).
+			if bmp := s.art.get(firstImage(profile.Images)); bmp != nil {
 				ui.Image(c, bmp).Size(64, 64).Fit(ui.Cover).Radius(roundFull).
 					Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.3))
 			} else {
@@ -869,4 +870,14 @@ func (s *shell) primaryButton(c *ui.Context, key, label string, size textSize, r
 		size.on(ui.Text(c, label)).TextColor(k.primaryFg)
 	})
 	return b
+}
+
+// firstImage is `images?.[0]?.url`: the first image as the provider lists
+// them, whatever its width, for the places the frontend takes it so and
+// not through artUrl (the account's avatar, aria.fm-i24e.23).
+func firstImage(imgs []types.Image) string {
+	if len(imgs) == 0 {
+		return ""
+	}
+	return imgs[0].URL
 }

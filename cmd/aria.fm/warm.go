@@ -55,7 +55,7 @@ func (s *shell) warmAccount() {
 	if e.err != nil {
 		s.forget("account-profile")
 	} else if p, _ := e.v.(*webapi.CurrentUser); p != nil {
-		s.art.get(artURL(p.Images, "small"))
+		s.art.get(firstImage(p.Images))
 	}
 }
 
