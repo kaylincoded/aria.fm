@@ -452,3 +452,75 @@ func TestRightToLeftTitleStaysAtTheLeft(t *testing.T) {
 		t.Errorf("artist row: the wrapped title's second line starts at x=%d; its cell starts at x=%d", left, cell)
 	}
 }
+
+// A row's artists are one `truncate` line of inline-block links. A link
+// that doesn't fit whole is dropped and the line ends with an ellipsis
+// ("…Forever, …"), not with a name cut mid-letter; the first name alone,
+// too long for the cell, is clipped (aria.fm-i24e.19.48).
+func TestArtistsThatDoNotFitEndWithAnEllipsis(t *testing.T) {
+	const first, second, third = "Somewhere Far Away Forever", "Seven Long Winters Collective", "Guest"
+	track := fixtureSongs[0]
+	track.ID, track.URI, track.Name = track.ID+"-two", track.URI+"-two", "Two Artists"
+	track.Artists = []types.Artist{{ID: "ar-a", Name: first}, {ID: "ar-b", Name: second}, {ID: "ar-c", Name: third}}
+	open := func(w int) (*shell, *ui.Tester) {
+		s, tt, _ := newTestShell(t, w, 800, true)
+		s.setLikedSongs(&types.SavedTracksPage{Items: []types.SavedTrack{{Track: track}}, Total: 1})
+		settle(tt)
+		return s, tt
+	}
+	has := func(tt *ui.Tester, text string) bool { _, ok := tt.Find(text); return ok }
+
+	// 420 wide: the first name fits, the second doesn't.
+	_, tt := open(420)
+	shot(t, tt, "row-artists-ellipsis-420")
+	if !has(tt, first) {
+		t.Fatalf("the first artist is gone: %q", tt.Texts())
+	}
+	if has(tt, second) {
+		r, _ := tt.Find(second)
+		t.Errorf("the second artist doesn't fit and is still drawn, cut at the cell's edge (its link is at x=%.0f, %.0f wide)", r.X, r.W)
+	}
+	if has(tt, third) {
+		t.Error("an artist after the one that didn't fit is drawn")
+	}
+	if !tt.HasText("…") {
+		t.Errorf("the cut line doesn't end with an ellipsis: %q", tt.Texts())
+	}
+
+	// Wide enough for all three: every name, no ellipsis.
+	_, tt = open(1280)
+	shot(t, tt, "row-artists-ellipsis-1280")
+	for _, name := range []string{first, second, third} {
+		if !has(tt, name) {
+			t.Errorf("1280 wide: %q is not drawn", name)
+		}
+	}
+	if tt.HasText("…") {
+		t.Error("1280 wide: every artist fits and the line still ends with an ellipsis")
+	}
+
+	// The now-playing bar's artist line is the same line: at 622 wide its
+	// cell holds the first two names, while the Library's row has room
+	// for all three.
+	s, tt := open(622)
+	s.st.apply(&types.PlaybackState{Item: &track, IsPlaying: true, RepeatState: "off"}, tt.Now())
+	settle(tt)
+	shot(t, tt, "bar-artists-ellipsis-622")
+	seen := map[string]int{}
+	for _, x := range tt.Texts() {
+		seen[x]++
+	}
+	// A link's name is on screen twice, as its label and as its text.
+	if seen[second] != 4 || seen[third] != 2 || seen["…"] != 1 {
+		t.Errorf("622 wide: the row should show all three artists and the bar cut after the second: %q ×%d, %q ×%d, ellipsis ×%d",
+			second, seen[second], third, seen[third], seen["…"])
+	}
+
+	// The window widens under a cut line: the names come back.
+	_, tt = open(420)
+	tt.SetSize(1280, 800)
+	settle(tt)
+	if !has(tt, second) || !has(tt, third) || tt.HasText("…") {
+		t.Errorf("after widening from 420 to 1280 the line is still cut: %q", tt.Texts())
+	}
+}
