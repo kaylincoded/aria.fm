@@ -43,6 +43,9 @@ type artwork struct {
 	limit int64
 	tick  uint64
 	frame uint64
+	// hold, while a list builds rows it may not show, makes get hand back
+	// what is decoded and start nothing (cardGrid).
+	hold bool
 	// failed are the loads that didn't come back, each on FadeImg's
 	// backoff, and asked the frame each key not yet in hand was last asked
 	// for on, which tells whether what draws it is still mounted
@@ -165,6 +168,9 @@ func (a *artwork) get(url string) *ui.Bitmap {
 			a.used(url)
 		}
 		return bmp
+	}
+	if a.hold {
+		return nil
 	}
 	a.m[url] = nil
 	a.start(url, func() (func(), bool) {

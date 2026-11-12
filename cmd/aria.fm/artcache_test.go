@@ -332,3 +332,80 @@ func TestArtCacheHoldsHoverWarmsToTheLimit(t *testing.T) {
 		t.Errorf("each hovered album leaves %.0f KB on the heap", per)
 	}
 }
+
+// gridOverscan is MyGo's listOverscan: the rows a List builds beyond each
+// edge of its view.
+const gridOverscan = 2
+
+// gridCovers is how many covers were fetched, how many the rows up to the last
+// one the albums grid shows hold, and how many with the overscan after it.
+func gridCovers(t *testing.T, s *shell, src *coverSource, n int) (fetched, shown, built int) {
+	t.Helper()
+	first, last := s.tabList("albums").Visible()
+	if last < first {
+		t.Fatal("the grid shows no row")
+	}
+	cols := gridColumns(1280)
+	src.mu.Lock()
+	defer src.mu.Unlock()
+	return len(src.n), min(n, (last+1)*cols), min(n, (last+1+gridOverscan)*cols)
+}
+
+// A Library grid asks for the covers of the rows it shows and of the list's
+// overscan. It asked for those of every row the list built on its first
+// frame, when no row had been measured and the list took each for 32 high:
+// 100 covers of a 120-album library at 1280×800, where three rows show
+// (aria.fm-i24e.24).
+func TestGridAsksOnlyForTheCoversOfTheRowsItShows(t *testing.T) {
+	const n = 120
+	s, tt, _ := newFlakyShell(t, 1280, 800, true, func(b *flaky) { b.albums = coverAlbums(n) })
+	src := serveCovers(s.art, 64)
+	s.selectTab("albums")
+	coversIn(t, tt, s.art)
+	fetched, shown, built := gridCovers(t, s, src, n)
+	if fetched < shown || fetched > built {
+		t.Errorf("opening the tab fetched %d covers: it shows %d and builds %d with the overscan", fetched, shown, built)
+	}
+	for i := range shown {
+		if url := fmt.Sprintf("cover://640/grid-%03d", i); s.art.m[url] == nil {
+			t.Fatalf("%s is on screen and not decoded", url)
+		}
+	}
+
+	// A notch of the wheel: the rows that came into the overscan, no more.
+	tt.Scroll(640, 500, 0, 300)
+	coversIn(t, tt, s.art)
+	before := built
+	fetched, shown, built = gridCovers(t, s, src, n)
+	if built <= before {
+		t.Fatalf("the scroll brought no row in (%d covers built before, %d after)", before, built)
+	}
+	if fetched < shown || fetched > built {
+		t.Errorf("after a scroll %d covers were fetched: the rows so far hold %d, %d with the overscan", fetched, shown, built)
+	}
+}
+
+// The same for a tab opened before its albums landed: the list has been laid
+// out, with no rows, and has still measured none when they arrive.
+func TestGridOpenedBeforeItsAlbumsLandAsksOnlyForItsRows(t *testing.T) {
+	const n = 120
+	s, tt, b := newFlakyShell(t, 1280, 800, true, func(b *flaky) {
+		b.albums = coverAlbums(n)
+		b.down["GetSavedAlbumsAll"] = true
+	})
+	src := serveCovers(s.art, 64)
+	s.selectTab("albums")
+	settle(tt)
+	if all, loaded := s.savedAlbums(); loaded || len(all) > 0 {
+		t.Fatal("the albums loaded with their call down")
+	}
+	b.fail(false, "GetSavedAlbumsAll")
+	s.selectTab("songs")
+	settle(tt)
+	s.selectTab("albums") // a new mount asks again
+	coversIn(t, tt, s.art)
+	fetched, shown, built := gridCovers(t, s, src, n)
+	if fetched < shown || fetched > built {
+		t.Errorf("the albums landing fetched %d covers: the grid shows %d and builds %d with the overscan", fetched, shown, built)
+	}
+}
