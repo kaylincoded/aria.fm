@@ -134,6 +134,9 @@ type App struct {
 	api       spotifyAPI
 	librespot player
 	audio     *audio.Player
+	// liveEQ takes the EQ in place of audio's; a field so a test can see
+	// what the player is handed without an audio device.
+	liveEQ    func(gains []float64)
 	cacheRoot string
 	settings  *settings.Store
 	metaStore *store.Store
@@ -158,7 +161,10 @@ type App struct {
 
 	// Trailing-edge throttle for persisting the slider's volume to
 	// settings.json — a 60Hz drag would otherwise hammer the disk.
+	// volumeSet: SetVolume ran this run, and pendingVolume is the volume in
+	// effect, saved yet or not.
 	pendingVolume      int
+	volumeSet          bool
 	volumePersistTimer *time.Timer
 
 	mu        sync.RWMutex
@@ -840,10 +846,20 @@ func (a *App) SetVolume(percent int) error {
 	return nil
 }
 
-// GetLocalVolume returns the persisted local playback volume in [0,100].
+// GetLocalVolume returns the local playback volume in [0,100]: the one set
+// this run, and until one is, the persisted one the run started from. Not
+// the store's once a volume has been set: the write trails the change by
+// the debounce, and one that fails leaves the store at the old value while
+// the sound stays at the new (aria.fm-i24e.21).
 // The slider reflects this, NOT PlaybackState.Device.VolumePercent, which is
 // the cloud-side volume pinned to 100%.
 func (a *App) GetLocalVolume() int {
+	a.mu.RLock()
+	v, set := a.pendingVolume, a.volumeSet
+	a.mu.RUnlock()
+	if set {
+		return v
+	}
 	if a.settings == nil {
 		return settings.DefaultVolumePercent
 	}
@@ -853,25 +869,29 @@ func (a *App) GetLocalVolume() int {
 // scheduleVolumePersist writes the latest volume to settings.json 300ms
 // after the last call, so a 60Hz drag doesn't hammer the disk.
 func (a *App) scheduleVolumePersist(percent int) {
+	a.mu.Lock()
+	a.pendingVolume, a.volumeSet = percent, true
 	if a.settings == nil {
+		a.mu.Unlock()
 		return
 	}
-	a.mu.Lock()
-	a.pendingVolume = percent
 	if a.volumePersistTimer != nil {
 		a.volumePersistTimer.Stop()
 	}
-	a.volumePersistTimer = time.AfterFunc(300*time.Millisecond, func() {
-		a.mu.Lock()
-		v := a.pendingVolume
-		a.mu.Unlock()
-		if err := a.settings.Update(func(s *settings.Settings) {
-			s.Audio.VolumePercent = v
-		}); err != nil {
-			log.Printf("app: persist volume: %v", err)
-		}
-	})
+	a.volumePersistTimer = time.AfterFunc(300*time.Millisecond, a.persistVolume)
 	a.mu.Unlock()
+}
+
+// persistVolume writes the volume last set to settings.json.
+func (a *App) persistVolume() {
+	a.mu.Lock()
+	v := a.pendingVolume
+	a.mu.Unlock()
+	if err := a.settings.Update(func(s *settings.Settings) {
+		s.Audio.VolumePercent = v
+	}); err != nil {
+		log.Printf("app: persist volume: %v", err)
+	}
 }
 
 // pinSpotifyVolume sets the cloud-side volume to 100% so the PCM arrives at
