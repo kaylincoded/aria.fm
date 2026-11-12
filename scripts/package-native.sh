@@ -189,8 +189,12 @@ scripts/mac-signing-keychain.sh unlock
 # universal build compiles both arches in one run: so the universal app
 # embeds a universal dylib, and the arm64 app the arm64 one.
 EMB="internal/librespot/embedded/librespot_ffi.dylib"
-scripts/fetch-librespot-ffi.sh darwin x86_64 && cp "$EMB" "$MAC/.x86_64.dylib"
-scripts/fetch-librespot-ffi.sh darwin arm64  && cp "$EMB" "$MAC/.arm64.dylib"
+# One command per line: set -e ignores a failure left of &&, so `fetch &&
+# cp` let a failed fetch through to die later at lipo (aria.fm-i24e.15).
+scripts/fetch-librespot-ffi.sh darwin x86_64
+cp "$EMB" "$MAC/.x86_64.dylib"
+scripts/fetch-librespot-ffi.sh darwin arm64
+cp "$EMB" "$MAC/.arm64.dylib"
 
 build_mac() {  # <mygo platform> <asset arch>
   local dir="$OUT/darwin-${1#darwin/}"
