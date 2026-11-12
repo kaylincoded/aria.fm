@@ -48,6 +48,9 @@ type nav struct {
 	// last drew at to tell a new visit from a redraw, which is what the
 	// frontend reads its `visible` prop for (aria.fm-epux.5).
 	gen int
+	// left are the slots of the pages that have left the stack and whose
+	// state the shell has yet to drop (dropLeftPages).
+	left []string
 }
 
 func newNav() nav { return nav{stack: []route{{kind: "library"}}} }
@@ -75,9 +78,12 @@ func (n *nav) navigate(r route) {
 	n.stack = append(n.stack, r)
 }
 
+// back pops the front page. PageStack unmounts a popped card, so what the
+// page kept goes with it (aria.fm-i24e.19.27).
 func (n *nav) back() {
 	n.dir, n.gen = "pop", n.gen+1
 	if len(n.stack) > 1 {
+		n.left = append(n.left, n.stack[len(n.stack)-1].slot())
 		n.stack = n.stack[:len(n.stack)-1]
 	}
 }
@@ -87,6 +93,9 @@ func (n *nav) reset(kind string) {
 	n.dir, n.gen = "pop", n.gen+1
 	if len(n.stack) == 1 && n.stack[0].kind == kind {
 		return
+	}
+	for _, r := range n.stack[1:] {
+		n.left = append(n.left, r.slot())
 	}
 	n.stack = []route{{kind: kind}}
 }
@@ -102,15 +111,31 @@ var pages = map[string]pageFunc{}
 func registerPage(kind string, fn pageFunc) { pages[kind] = fn }
 
 // pageState returns the state a page keeps between frames, made by mk the
-// first time the route shows. It lives as long as the shell, as the
-// frontend's mounted PageStack cards and entity caches do.
+// first time the route shows. A detail page's lives as long as its route is
+// in the stack, as a PageStack card's state lives while the card is
+// mounted: a page opened again after Back starts fresh, at the top, aiming
+// at the playing track again, with its Show all toggles closed. The two
+// primaries and the features are never unmounted, and keep theirs for the
+// session.
 func pageState[T any](s *shell, r route, mk func() *T) *T {
+	s.dropLeftPages()
 	if v, ok := s.pageStates[r.slot()].(*T); ok {
 		return v
 	}
 	v := mk()
 	s.pageStates[r.slot()] = v
 	return v
+}
+
+// dropLeftPages drops the state of the pages that have left the stack. The
+// nav records them as they go, so a page popped and pushed again inside one
+// frame still starts fresh; every reader of a page's state comes through
+// pageState, which calls this first.
+func (s *shell) dropLeftPages() {
+	for _, slot := range s.nav.left {
+		delete(s.pageStates, slot)
+	}
+	s.nav.left = s.nav.left[:0]
 }
 
 // featureState is pageState for state that belongs to no route: a dialog,
