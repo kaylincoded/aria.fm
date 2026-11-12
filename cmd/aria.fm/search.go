@@ -148,7 +148,7 @@ func (s *shell) searchPage(c *ui.Context, r route, w float32) {
 		tail = func() { s.searchTab(c, p, trimmed, w) }
 	}
 	page.Children(func() {
-		headedList(c, &p.list, len(tracks),
+		s.headedList(c, &p.list, len(tracks),
 			func(i int) string { return tracks[i].URI },
 			head,
 			func(i int) {

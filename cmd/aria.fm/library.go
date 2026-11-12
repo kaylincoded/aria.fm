@@ -376,7 +376,8 @@ func (s *shell) trackList(c *ui.Context, st *ui.ListState, w float32, rows []*ty
 		}
 		return "loading"
 	}
-	ui.List(c, st, n, func(i int) {
+	// The rows of a first frame ask for no cover (firstRows).
+	ui.List(c, st, n, s.art.firstRows(st, func(i int) {
 		if i >= len(rows) {
 			textXS.on(ui.Text(c, "Loading…")).TextColor(withAlpha(k.mutedForeground, 0.8)).
 				PaddingY(12).FillWidth().TextAlign(ui.Center)
@@ -391,7 +392,7 @@ func (s *shell) trackList(c *ui.Context, st *ui.ListState, w float32, rows []*ty
 			onPlay:       func(uri string) { s.playURI(uri, func() error { return s.b.PlayFromLibrary(uri) }) },
 			onAddToQueue: s.addToQueue,
 		}, w)
-	}).Grow(1).Padding(4, px+scrollGutter, 24, px).Gap(2).Children(func() {
+	})).Grow(1).Padding(4, px+scrollGutter, 24, px).Gap(2).Children(func() {
 		if n == 0 && empty != nil {
 			empty()
 		}

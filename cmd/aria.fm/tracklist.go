@@ -29,7 +29,11 @@ const listGap = 2
 // state, and a row's state follows its item as long as it keeps its place.
 // The callbacks run when the list builds a row, which may be while it lays
 // out, after the page has returned: they must close over what they need.
-func headedList(c *ui.Context, st *ui.ListState, n int, key func(i int) string, head func(), row func(i int), tail func()) ui.Element {
+//
+// A list that showed no row in the last frame takes each for 32 high, where
+// a track row is 56, and builds about twice the rows that show, each asking
+// for its cover: those rows ask for none (firstRows).
+func (s *shell) headedList(c *ui.Context, st *ui.ListState, n int, key func(i int) string, head func(), row func(i int), tail func()) ui.Element {
 	total := n + 1
 	if tail != nil {
 		total++
@@ -43,7 +47,7 @@ func headedList(c *ui.Context, st *ui.ListState, n int, key func(i int) string, 
 		}
 		return key(i-1) + "#" + itoa(i-1)
 	}
-	return ui.List(c, st, total, func(i int) {
+	return ui.List(c, st, total, s.art.firstRows(st, func(i int) {
 		switch {
 		case i == 0:
 			head()
@@ -52,7 +56,25 @@ func headedList(c *ui.Context, st *ui.ListState, n int, key func(i int) string, 
 		default:
 			row(i - 1)
 		}
-	})
+	}))
+}
+
+// firstRows wraps a list's row builder for a frame in which the list has
+// measured no row: it takes each for 32 high (ui.ListState sets its estimate
+// from the theme every frame) and builds the rows of a window that tall,
+// most of which won't show. Those rows draw the covers in hand and ask for
+// none; the frame after, which the list builds because its rows changed,
+// has the rows in view and asks for theirs (aria.fm-i24e.24, .32). Call it
+// before the list, which is what makes it measured.
+func (a *artwork) firstRows(st *ui.ListState, row func(i int)) func(i int) {
+	if first, last := st.Visible(); last >= first {
+		return row
+	}
+	return func(i int) {
+		a.hold = true
+		defer func() { a.hold = false }()
+		row(i)
+	}
 }
 
 // skeletonList is SkeletonRows in a track list's place, spaced as its rows
