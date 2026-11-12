@@ -274,9 +274,10 @@ func TestWindowedRowsKeepTheirBehavior(t *testing.T) {
 func TestHeadedListKeysCarryThePosition(t *testing.T) {
 	registerFonts()
 	var st ui.ListState
+	s := &shell{art: newArtwork(func(func()) {})}
 	clicked := map[int]int{}
 	tt := ui.NewTester(func(c *ui.Context) {
-		headedList(c, &st, 5,
+		s.headedList(c, &st, 5,
 			func(int) string { return "track:same" },
 			func() { ui.Text(c, "head") },
 			func(i int) {

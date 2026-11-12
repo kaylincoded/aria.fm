@@ -148,7 +148,7 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 				TextColor(withAlpha(k.mutedForeground, 0.8)).Margin(12, 0, 12, 0)
 		}
 	}
-	headedList(c, &st.list, len(tracks),
+	s.headedList(c, &st.list, len(tracks),
 		func(i int) string { return tracks[i].URI },
 		head,
 		func(i int) {

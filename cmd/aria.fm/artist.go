@@ -110,19 +110,11 @@ func (s *shell) artistPage(c *ui.Context, r route, w float32) {
 	if artist != nil && topDone && albumsDone {
 		rows = s.artistSections(c, st, rows, artist, top, albums, related, heroURL, w)
 	}
-	// A list that showed no row in the last frame takes each for 32 high
-	// and builds them all: those rows draw the covers in hand and ask for
-	// none, as cardGrid's do (aria.fm-i24e.24).
-	first, last := st.list.Visible()
-	unmeasured := last < first
+	// The rows of a first frame ask for no cover (firstRows).
 	st.list.Key = func(i int) any { return rows[i].key }
-	list := ui.List(c, &st.list, len(rows), func(i int) {
-		if unmeasured {
-			s.art.hold = true
-			defer func() { s.art.hold = false }()
-		}
+	list := ui.List(c, &st.list, len(rows), s.art.firstRows(&st.list, func(i int) {
 		rows[i].build()
-	}).TrackScroll(&st.scroll).Grow(1).MinHeight(0).Padding(0, scrollGutter, 0, 0)
+	})).TrackScroll(&st.scroll).Grow(1).MinHeight(0).Padding(0, scrollGutter, 0, 0)
 	st.view = list.Bounds()
 }
 

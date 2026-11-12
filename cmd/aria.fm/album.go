@@ -163,7 +163,7 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 		// An album with no tracks keeps its empty card.
 		tail = func() { s.albumPanel(c, st, true, true, func() {}) }
 	}
-	list := headedList(c, &st.list, n,
+	list := s.headedList(c, &st.list, n,
 		func(i int) string { return albumRowKey(&tracks[i]) },
 		func() { s.albumHero(c, a, totalMs, count, w) },
 		func(i int) {

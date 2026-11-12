@@ -113,7 +113,7 @@ func (s *shell) playlistPage(c *ui.Context, r route, w float32) {
 				TextAlign(ui.Center).PaddingY(12).FillWidth()
 		}
 	}
-	headedList(c, &st.list, len(visible),
+	s.headedList(c, &st.list, len(visible),
 		func(i int) string { return visible[i].URI },
 		func() { s.playlistHero(c, p, totalMs, count, w) },
 		func(i int) {

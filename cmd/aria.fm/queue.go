@@ -143,7 +143,7 @@ func (s *shell) queueSections(c *ui.Context, st *queuePanel, w float32) {
 	}
 	// text-sm is the body's, so its text-[10px] headings stand in that
 	// line: 10 × 20/14, not the 15 of the document's.
-	list := textSM.on(headedList(c.Key("queue-list"), &st.list, len(q.Queue),
+	list := textSM.on(s.headedList(c.Key("queue-list"), &st.list, len(q.Queue),
 		func(i int) string { return q.Queue[i].URI },
 		head,
 		func(i int) {

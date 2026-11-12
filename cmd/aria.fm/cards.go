@@ -39,19 +39,13 @@ func gridColumns(w float32) int {
 // a hundred fetched and decoded to open a tab. Those rows draw the covers
 // already in hand and ask for none; the frame after, which the list builds
 // because its rows changed, has the rows in view and asks for theirs
-// (aria.fm-i24e.24).
+// (aria.fm-i24e.24, firstRows).
 func (s *shell) cardGrid(c *ui.Context, st *ui.ListState, w float32, n int, card func(i int), empty func()) {
 	cols := gridColumns(w)
 	rows := (n + cols - 1) / cols
 	px := libraryPadX(w)
 	st.Key = func(row int) any { return row * cols }
-	first, last := st.Visible()
-	unmeasured := last < first
-	ui.List(c, st, rows, func(row int) {
-		if unmeasured {
-			s.art.hold = true
-			defer func() { s.art.hold = false }()
-		}
+	ui.List(c, st, rows, s.art.firstRows(st, func(row int) {
 		ui.Row(c).Gap(16).AlignItems(ui.Start).Children(func() {
 			for col := range cols {
 				i := row*cols + col
@@ -62,7 +56,7 @@ func (s *shell) cardGrid(c *ui.Context, st *ui.ListState, w float32, n int, card
 				})
 			}
 		})
-	}).Grow(1).Padding(4, px+scrollGutter, 24, px).Gap(16).Children(func() {
+	})).Grow(1).Padding(4, px+scrollGutter, 24, px).Gap(16).Children(func() {
 		if n == 0 && empty != nil {
 			empty()
 		}
