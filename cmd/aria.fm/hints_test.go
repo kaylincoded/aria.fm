@@ -54,13 +54,21 @@ func holdEntities(t *testing.T, s *shell) (release func()) {
 // the first frame and only the rows wait (aria.fm-i24e.19.24).
 func TestAlbumHeroPaintsFromTheHint(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, true)
-	release := holdEntities(t, s)
-	a := types.Album{
-		ID: "al-2", URI: "spotify:album:al-2", Name: "Dark Sun", AlbumType: "single",
-		Artists: []types.Artist{{ID: "ar-dayseeker", Name: "Dayseeker"}},
-		// A list response's shape: the total with no items.
-		Tracks: &types.AlbumTracksPage{Total: 3},
+	// What a card holds of the album: a list response's shape, the total
+	// with no items.
+	full, err := s.b.GetAlbum("al-2")
+	if err != nil {
+		t.Fatal(err)
 	}
+	a := types.Album{
+		ID: full.ID, URI: full.URI, Name: full.Name, AlbumType: full.AlbumType,
+		Artists: full.Artists,
+		Tracks:  &types.AlbumTracksPage{Total: 3},
+	}
+	if a.Name != "Dark Sun" || a.AlbumType != "single" || len(a.Artists) != 1 {
+		t.Fatalf("the fixture's album changed: %+v", a)
+	}
+	release := holdEntities(t, s)
 	s.hintAlbum(&a) // what albumCard does before it navigates
 	s.navAlbum("al-2")
 	restPage(tt)
@@ -88,7 +96,7 @@ func TestAlbumHeroPaintsFromTheHint(t *testing.T) {
 	}
 	awaitCall(t, calls, "play-context")
 	settle(tt)
-	if s.pendingPlayURI != "spotify:album:al-2" {
+	if s.pendingPlayURI != a.URI {
 		t.Errorf("Play on the hinted hero marked %q pending", s.pendingPlayURI)
 	}
 	release()
