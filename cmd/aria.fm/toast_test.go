@@ -163,7 +163,7 @@ func TestDismissingAToastLeavesTheOthersWhole(t *testing.T) {
 // countdown kept it up for as long as it repeated (aria.fm-i24e.19.50).
 func TestRepeatedToastKeepsItsCountdown(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	const msg = "spotify 503: try again"
+	const msg = "upstream 503: try again"
 	id := s.toast(msg, toastError, "")
 	settle(tt)
 	until := s.toasts.items[0].until
