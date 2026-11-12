@@ -744,9 +744,32 @@ func (s *shell) saveEQ(p *prefs) {
 		return
 	}
 	p.eqDue = time.Time{}
+	p.eqSaves++
+	seq := p.eqSaves
 	e := p.settings.Audio.EQ
 	gains := append([]float64(nil), e.Gains...)
-	s.do("SetEQ", "Couldn't save EQ", func() error { return s.b.SetEQ(e.Enabled, e.Preset, gains) })
+	b := s.b
+	go func() {
+		err := b.SetEQ(e.Enabled, e.Preset, gains)
+		if err == nil {
+			return
+		}
+		logQuiet("SetEQ", err)
+		// A failed save changes nothing (App.SetEQ), so what is stored is
+		// what plays: the switch, the preset and the faders go back to it,
+		// as every other control here does (prefsSave), unless a newer
+		// change has been made since, which is the user's latest word
+		// (aria.fm-i24e.33).
+		stored := b.GetSettings().Audio.EQ
+		s.update(func() {
+			if p.eqSaves == seq && p.eqDue.IsZero() {
+				stored.Gains = append([]float64(nil), stored.Gains...)
+				p.settings.Audio.EQ = stored
+				p.gains = eqGains(stored.Gains)
+			}
+			s.toast(formatError(err, "Couldn't save EQ"), toastError, "")
+		})
+	}()
 }
 
 // presetSelect is a listbox styled like the app's context menus, as the
