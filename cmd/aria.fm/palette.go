@@ -120,9 +120,10 @@ func (s *shell) commandPalette(c *ui.Context, w float32) {
 	rows := s.paletteRows(c, p)
 
 	ui.Overlay(c, func() {
-		// The scrim: bg-scrim/70 over a backdrop-blur-sm (backdropblur.go).
+		// The scrim: bg-scrim/70 over a backdrop-blur-sm, which is 8px in
+		// Tailwind v4 (backdropblur.go).
 		back := ui.Column(c).Key("palette").Absolute().Top(0).Left(0).Right(0).Bottom(0).Modal()
-		backdropBlur(back, 4, withAlpha(k.scrim, 0.7), 0)
+		backdropBlur(back, 8, withAlpha(k.scrim, 0.7), 0)
 		p.trackPointer(back)
 		back.Children(func() {
 			// Centered on its own left, not by a transform: a transformed
