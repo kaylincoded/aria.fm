@@ -314,6 +314,13 @@ func DownloadAndApply(ctx context.Context, url string) (string, error) {
 		return applyBundle(ctx, url)
 	}
 
+	// An AppImage that is no longer where it was started from: refused
+	// before the download, with the reason (aria.fm-i24e.33).
+	if image := RunningAppImage(); image != "" {
+		if err := AppImageInPlace(image); err != nil {
+			return "", err
+		}
+	}
 	target, err := updateTarget()
 	if err != nil {
 		return "", err

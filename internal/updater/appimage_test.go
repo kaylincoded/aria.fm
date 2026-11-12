@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -336,4 +337,114 @@ func TestApplyReplacesNothingWhenTheExecutableIsUnknown(t *testing.T) {
 	if left := names(t, filepath.Dir(tr.image)); len(left) != 1 {
 		t.Errorf("files left beside the image: %v", left)
 	}
+}
+
+// An AppImage moved, renamed or deleted while it runs: APPIMAGE still names
+// where it was. The update used to be downloaded and written there, a new
+// file at a path the user had moved away from, and "Restart now" started it,
+// while the file the user kept stayed the old version (aria.fm-i24e.33). It
+// is refused, before anything is fetched, with the reason.
+func TestApplyRefusesAnAppImageThatMovedAway(t *testing.T) {
+	requireLinux(t)
+	for _, c := range []struct {
+		name string
+		// gone makes the image at tr.image go, and returns where it is now
+		// ("" when it is nowhere).
+		gone func(*testing.T, imageTree) string
+	}{
+		{"moved to another directory", func(t *testing.T, tr imageTree) string {
+			to := filepath.Join(tr.root, "Tools", "aria.fm.AppImage")
+			if err := os.Rename(tr.image, to); err != nil {
+				t.Fatal(err)
+			}
+			return to
+		}},
+		{"deleted", func(t *testing.T, tr imageTree) string {
+			if err := os.Remove(tr.image); err != nil {
+				t.Fatal(err)
+			}
+			return ""
+		}},
+		{"moved, and a directory made where it was", func(t *testing.T, tr imageTree) string {
+			to := filepath.Join(tr.root, "Tools", "aria.fm.AppImage")
+			if err := os.Rename(tr.image, to); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(tr.image, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			return to
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tr := newImageTree(t)
+			fetched := 0
+			url := countingUpdateServer(t, []byte("aria.fm 9.9.9"), &fetched)
+			runAs(t, tr.exe, nil, tr.image, tr.mount)
+			now := c.gone(t, tr)
+			was, _ := os.Lstat(tr.image)
+			beside := names(t, filepath.Dir(tr.image))
+
+			// Still an AppImage install: the tarball's asset is not what
+			// this install would take once it is started again.
+			if got := installKind(); got != "appimage" {
+				t.Errorf("installKind() = %q for an AppImage whose file moved, want appimage", got)
+			}
+
+			replaced, err := DownloadAndApply(context.Background(), url)
+			if err == nil {
+				t.Fatalf("the update was applied to %q, where the AppImage no longer is", replaced)
+			}
+			var moved *AppImageMovedError
+			if !errors.As(err, &moved) || moved.Path != tr.image {
+				t.Errorf("DownloadAndApply failed with %v, want an AppImageMovedError for %q", err, tr.image)
+			}
+			for _, want := range []string{tr.image, "moved", "aria.fm"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal %q does not say %q", err, want)
+				}
+			}
+			if strings.HasPrefix(err.Error(), "updater:") {
+				t.Errorf("the refusal is what the toast shows and begins as a log line: %q", err)
+			}
+			if fetched != 0 {
+				t.Errorf("%d requests were made for an update that can't be applied", fetched)
+			}
+			after, _ := os.Lstat(tr.image)
+			if (was == nil) != (after == nil) || (after != nil && !os.SameFile(was, after)) {
+				t.Errorf("something was written at %q, where the AppImage used to be", tr.image)
+			}
+			if got := names(t, filepath.Dir(tr.image)); !slices.Equal(got, beside) {
+				t.Errorf("the directory the AppImage was in changed: %v, was %v", got, beside)
+			}
+			if now != "" && mustRead(t, now) != "aria.fm 0.9.0" {
+				t.Errorf("the moved AppImage was written to: %q", mustRead(t, now))
+			}
+		})
+	}
+}
+
+// countingUpdateServer is updateServer that counts the requests it serves.
+func countingUpdateServer(t *testing.T, payload []byte, n *int) string {
+	t.Helper()
+	url := updateServer(t, payload)
+	for _, c := range []*http.Client{httpClient, downloadClient} {
+		prev := c.Transport
+		c.Transport = countingTransport{prev, n}
+		t.Cleanup(func() { c.Transport = prev })
+	}
+	return url
+}
+
+type countingTransport struct {
+	next http.RoundTripper
+	n    *int
+}
+
+func (c countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	*c.n++
+	if c.next == nil {
+		return http.DefaultTransport.RoundTrip(r)
+	}
+	return c.next.RoundTrip(r)
 }
