@@ -53,7 +53,7 @@ then needs a row.
 | `CreditsModal.tsx` | `credits.go` | ported |
 | `EmptyState.tsx` | `empty.go` | ported |
 | `EntityCards.tsx` | `cards.go` | ported |
-| `FadeImg.tsx` | `motion.go` | ported (fade-in) |
+| `FadeImg.tsx` | `motion.go`, `artretry.go` | ported: the fade-in, and the failure backoff (400ms, 1.2s, 3s, a new mount starting over) for covers, with `useImgRetry`'s for the hero photo and the frost (aria.fm-i24e.19.29) |
 | `FrostPanel.tsx` | `frost.go` | ported |
 | `HeroBackdrop.tsx` | `hero.go` | ported: palette floor (a stretched bitmap, as MyGo v0.7.3 has no radial gradient), photo, shader field screened at 0.5, scrim; the 700ms cross-fade between heroes and the photo's 500ms fade-in, as paint-only poses (aria.fm-cb0f.20). `object-position: center 20%` via `coverAnchored`, shared with the frost |
 | `KeyCaps.tsx` | `shortcuts.go` | ported |

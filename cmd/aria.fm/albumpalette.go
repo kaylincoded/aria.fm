@@ -11,11 +11,15 @@ import (
 // useAlbumPalette), or nil while it is extracted or when the cover yields
 // none: the backdrop then holds its current colors rather than flashing.
 // Each cover is sampled once per session; calling it again only reads.
+// A cover that fails to load is tried again (artretry.go).
 func (a *artwork) palette(url string) *palette {
 	if url == "" {
 		return nil
 	}
 	if p, ok := a.palettes[url]; ok {
+		if p == nil {
+			a.asking("palette:" + url)
+		}
 		return p
 	}
 	a.palettes[url] = nil
@@ -25,21 +29,24 @@ func (a *artwork) palette(url string) *palette {
 		}
 		return a.palettes[url]
 	}
-	go func() {
-		a.slots <- struct{}{}
-		var pal *palette
-		if data := a.bytes(url); data != nil {
-			if img, _, err := image.Decode(bytes.NewReader(data)); err == nil {
-				if p, ok := albumPalette(img); ok {
-					pal = &p
-				}
-			}
+	// A cover that can't be loaded is asked for again, as lib/palette.ts
+	// caches no failed extraction; one that loads and yields no palette is
+	// an answer, and is not.
+	a.start("palette:"+url, func() (func(), bool) {
+		data := a.bytes(url)
+		if data == nil {
+			return nil, false
 		}
-		<-a.slots
-		if pal != nil {
-			a.update(func() { a.palettes[url] = pal })
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return nil, false
 		}
-	}()
+		p, ok := albumPalette(img)
+		if !ok {
+			return nil, true
+		}
+		return func() { a.palettes[url] = &p }, true
+	})
 	return nil
 }
 

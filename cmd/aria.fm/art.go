@@ -43,6 +43,13 @@ type artwork struct {
 	limit int64
 	tick  uint64
 	frame uint64
+	// failed are the loads that didn't come back, each on FadeImg's
+	// backoff, and asked the frame each key not yet in hand was last asked
+	// for on, which tells whether what draws it is still mounted
+	// (artretry.go). after is the timer the backoff waits on.
+	failed map[string]*artFail
+	asked  map[string]uint64
+	after  func(d time.Duration, fn func())
 	// images is imgproxy's disk cache, lib/imageCache's /img route; nil
 	// (the fixture) loads every URL directly.
 	images imageSource
@@ -67,6 +74,9 @@ func newArtwork(update func(func())) *artwork {
 		m:        map[string]*ui.Bitmap{},
 		held:     map[string]*artHeld{},
 		limit:    artCacheLimit,
+		failed:   map[string]*artFail{},
+		asked:    map[string]uint64{},
+		after:    artAfter,
 		palettes: map[string]*palette{},
 		sources:  map[string]image.Image{},
 	}
@@ -149,18 +159,21 @@ func (a *artwork) get(url string) *ui.Bitmap {
 		return nil
 	}
 	if bmp, ok := a.m[url]; ok {
-		a.used(url)
+		if bmp == nil {
+			a.asking(url)
+		} else {
+			a.used(url)
+		}
 		return bmp
 	}
 	a.m[url] = nil
-	go func() {
-		a.slots <- struct{}{}
+	a.start(url, func() (func(), bool) {
 		bmp := a.fetch(url)
-		<-a.slots
-		if bmp != nil {
-			a.update(func() { a.keep(url, bmp, false) })
+		if bmp == nil {
+			return nil, false
 		}
-	}()
+		return func() { a.keep(url, bmp, false) }, true
+	})
 	return nil
 }
 
