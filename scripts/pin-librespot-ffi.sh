@@ -8,6 +8,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# gitlab_curl: curl, authenticated to gitlab.com when a credential is at hand.
+# Six anonymous downloads in a row count against GitLab's per-address limit
+# for anonymous traffic, which has locked this machine out before
+# (aria.fm-a4dg); the fetch script has used the helper since, and this one
+# does now (aria.fm-i24e.33). A refused credential is retried without.
+# shellcheck source=scripts/gitlab-curl.sh
+. scripts/gitlab-curl.sh
+
 VER="$(tr -d '[:space:]' < librespot-ffi.version)"
 # LIBRESPOT_FFI_BASE_URL points the downloads elsewhere, as it does for the
 # fetch script (the test uses a file:// registry).
@@ -46,7 +54,7 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
   echo "# version: ${VER}"
   for a in "${ARTIFACTS[@]}"; do
     echo "==> ${a}" >&2
-    curl --fail -sSL "${BASE}/${a}" -o "$TMP/$a"
+    gitlab_curl --fail -sSL "${BASE}/${a}" -o "$TMP/$a"
     if command -v sha256sum >/dev/null; then
       sha256sum "$TMP/$a" | cut -d' ' -f1 | tr -d '\n'
     else
@@ -57,13 +65,16 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
   # Optional, and only "not published" may pass for absent: any other
   # failure would drop the crates' notices from the app without a word.
   echo "==> ${NOTICES_ARTIFACT}" >&2
+  # --fail, so that gitlab_curl retries a refused credential without it; a
+  # status then comes back as curl's exit 22. With a retry there are two
+  # statuses on stdout, and the last is the answer.
   rc=0
-  code="$(curl -sSL -o "$TMP/notices" -w '%{http_code}' "${BASE}/${NOTICES_ARTIFACT}")" || rc=$?
+  code="$(gitlab_curl --fail -sSL -o "$TMP/notices" -w '%{http_code}\n' "${BASE}/${NOTICES_ARTIFACT}" | tail -n 1)" || rc=$?
   case "${rc}:${code}" in
     0:200|0:000) [ -s "$TMP/notices" ] || { echo "error: ${NOTICES_ARTIFACT} is published empty" >&2; exit 1; }
                  echo "$(hash_file "$TMP/notices")  ${NOTICES_ARTIFACT}" ;;
     # 404 from the registry; 37 is curl's "no such file" for file://.
-    0:404|37:*)  rm -f "$TMP/notices" ;;
+    22:404|37:*) rm -f "$TMP/notices" ;;
     *) echo "error: fetching ${NOTICES_ARTIFACT}: curl exit ${rc}, HTTP ${code}" >&2; exit 1 ;;
   esac
 } > "$TMP/pins"
