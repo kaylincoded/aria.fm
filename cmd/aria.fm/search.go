@@ -86,7 +86,7 @@ func (s *shell) searchPage(c *ui.Context, r route, w float32) {
 	loading := s.runSearch(c, p, trimmed)
 	// The skeleton is only the first wait: once results are on screen they
 	// stay while the next query loads.
-	showSkeleton := len(trimmed) >= 2 && loading && !p.have
+	showSkeleton := utf16Len(trimmed) >= 2 && loading && !p.have
 
 	ui.Scroll(c).Grow(1).PaddingX(24).PaddingY(24).Children(func() {
 		ui.Column(c).Margin(0, 0, 24, 0).Children(func() {
@@ -117,7 +117,7 @@ func (s *shell) searchPage(c *ui.Context, r route, w float32) {
 // the frame the debounce comes due is asked for, and the query's own cache
 // key means a response that arrives for an older query is never read.
 func (s *shell) runSearch(c *ui.Context, p *searchState, trimmed string) (loading bool) {
-	if len(trimmed) < 2 {
+	if utf16Len(trimmed) < 2 {
 		p.have, p.sent, p.results, p.loading = false, "", groupedResults{}, false
 		return false
 	}

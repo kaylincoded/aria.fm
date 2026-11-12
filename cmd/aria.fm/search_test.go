@@ -361,3 +361,45 @@ func TestSearchFieldBorderLightensWhenFocused(t *testing.T) {
 			focused, mix(fg.R, bg.R), mix(fg.G, bg.G), mix(fg.B, bg.B), blurred)
 	}
 }
+
+// The two-character floor counts as the web's does: `.length`, UTF-16 code
+// units (SearchPage.tsx:84, CommandPalette.tsx:289). One accented letter or
+// one CJK character is one, and waits for a second; a character outside the
+// Basic Multilingual Plane is two by itself (aria.fm-i24e.19.49).
+func TestSearchFloorCountsUTF16Units(t *testing.T) {
+	for _, c := range []struct {
+		q     string
+		units int
+	}{
+		{"é", 1}, {"日", 1}, {"ß", 1},
+		{"éa", 2}, {"日本", 2}, {"é", 2}, {"🎵", 2},
+	} {
+		if got := utf16Len(c.q); got != c.units {
+			t.Errorf("utf16Len(%q) = %d, want %d", c.q, got, c.units)
+		}
+		want := 0
+		if c.units >= 2 {
+			want = 1
+		}
+		// The Search page.
+		s, tt, b := newHeldSearchShell(t, 1280, 800)
+		s.nav.reset("search")
+		settle(tt)
+		typeSearch(tt, c.q, searchDebounce)
+		if got := len(b.asked()); got != want {
+			t.Errorf("Search page, %q (%d UTF-16 units): %d searches sent, want %d", c.q, c.units, got, want)
+		}
+		// The palette: its catalog search, and the exit row that needs the
+		// same two.
+		s, tt, b = newHeldSearchShell(t, 1280, 800)
+		s.openPalette()
+		settle(tt)
+		typeSearch(tt, c.q, paletteDebounce)
+		if got := len(b.asked()); got != want {
+			t.Errorf("palette, %q (%d UTF-16 units): %d searches sent, want %d", c.q, c.units, got, want)
+		}
+		if got := tt.HasText("See all results for"); got != (want == 1) {
+			t.Errorf("palette, %q (%d UTF-16 units): exit row shown %v", c.q, c.units, got)
+		}
+	}
+}

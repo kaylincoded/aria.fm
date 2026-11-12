@@ -124,6 +124,20 @@ func foldRune(r rune) string {
 	return b.String()
 }
 
+// utf16Len is a string's `.length` in JavaScript: its UTF-16 code units,
+// two for a character outside the Basic Multilingual Plane. The web's
+// two-character floors count this way, so the native ones do.
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n++
+		if r > 0xFFFF {
+			n++
+		}
+	}
+	return n
+}
+
 func isASCII(s string) bool {
 	for i := range len(s) {
 		if s[i] >= utf8.RuneSelf {
