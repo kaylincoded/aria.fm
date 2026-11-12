@@ -726,3 +726,114 @@ func TestEQChangeIsSavedAfterATabChange(t *testing.T) {
 		t.Error("the debounce is still armed after its save")
 	}
 }
+
+// What a tab keeps to itself dies with the tab in PreferencesModal.tsx:
+// each pane unmounts when another is chosen and when the modal closes
+// (`if (!open) return null`), so a half-made Clear cache, the inline What's
+// New and an open preset list never greet the next visit
+// (aria.fm-i24e.19.50).
+func TestPreferencesForgetsTabStateOnCloseAndTabChange(t *testing.T) {
+	const confirm = "Remove all cached audio, cover art and metadata? Active playback will restart."
+	askToClear := func(s *shell, tt *ui.Tester) {
+		t.Helper()
+		s.prefs().tab = "cache"
+		settle(tt)
+		if err := tt.Click("Clear cache"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if !tt.HasText(confirm) {
+			t.Fatal("Clear cache didn't ask")
+		}
+	}
+	reopen := func(s *shell, tt *ui.Tester) {
+		t.Helper()
+		tt.Key(0, ui.KeyEscape)
+		settle(tt)
+		if s.preferencesOpen {
+			t.Fatal("Escape left Preferences open")
+		}
+		s.preferencesOpen = true
+		settle(tt)
+	}
+	away := func(s *shell, tt *ui.Tester, back string) {
+		t.Helper()
+		if err := tt.Click("General"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if err := tt.Click(back); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+	}
+
+	// Cache: the confirmation.
+	s, tt, calls := openPrefs(t, 1280, 800)
+	askToClear(s, tt)
+	reopen(s, tt)
+	if tt.HasText(confirm) || !tt.HasText("Clear cache") {
+		t.Errorf("reopened, Preferences ▸ Cache is still asking to confirm Clear cache, one click from wiping it")
+	}
+	askToClear(s, tt)
+	away(s, tt, "Cache")
+	if tt.HasText(confirm) {
+		t.Errorf("back on Cache after another tab, it is still asking to confirm Clear cache")
+	}
+	quiet(t, calls, "forgetting the confirmation cleared the cache")
+
+	// About: the inline What's New.
+	showNotes := func() {
+		t.Helper()
+		s.prefs().tab = "about"
+		settle(tt)
+		if err := tt.Click("What's new in v0.5.0"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if !tt.HasText("← Back") {
+			t.Fatal("the notes didn't open")
+		}
+	}
+	showNotes()
+	away(s, tt, "About")
+	if tt.HasText("← Back") {
+		t.Errorf("About still shows the What's New pane after leaving the tab")
+	}
+	showNotes()
+	reopen(s, tt)
+	if tt.HasText("← Back") || !tt.HasText("What's new in v0.5.0") {
+		t.Errorf("reopened, About still shows the What's New pane")
+	}
+
+	// Playback: the preset list.
+	s, tt, _ = eqOnPlayback(t)
+	openList := func() {
+		t.Helper()
+		if err := tt.Click("EQ preset"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if !tt.HasText("Rock") {
+			t.Fatal("the preset list didn't open")
+		}
+	}
+	openList()
+	away(s, tt, "Playback")
+	if tt.HasText("Rock") {
+		t.Errorf("back on Playback after another tab, the preset list is still open")
+	}
+	openList()
+	// The chord closes the modal with the list open; Escape would only
+	// close the list.
+	tt.Key(ui.Cmd, ui.KeyComma)
+	settle(tt)
+	if s.preferencesOpen {
+		t.Fatal("the chord left Preferences open")
+	}
+	s.preferencesOpen = true
+	settle(tt)
+	if tt.HasText("Rock") {
+		t.Errorf("reopened, the preset list is still open")
+	}
+}

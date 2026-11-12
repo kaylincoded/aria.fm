@@ -38,6 +38,9 @@ const (
 // `open` prop moves.
 type prefs struct {
 	tab string
+	// shownTab is the tab the last frame drew, so that a change of tab,
+	// however it was made, is seen (forgetTabState).
+	shownTab string
 	// settings is the local copy every row edits optimistically, seeded
 	// from the backend each time the modal opens.
 	settings settings.Settings
@@ -101,6 +104,10 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 	p.wasOpen = s.preferencesOpen
 	if !s.preferencesOpen {
 		return
+	}
+	if p.tab != p.shownTab {
+		p.forgetTabState()
+		p.shownTab = p.tab
 	}
 	s.settleSettings(p)
 
@@ -180,12 +187,22 @@ func (s *shell) openPreferences(p *prefs) {
 	// An EQ change still inside its debounce is written before the re-fetch
 	// below can replace the copy it would be written from.
 	s.saveEQ(p)
+	p.forgetTabState()
 	p.loaded = false
 	p.channel = ""
 	s.rereadOmarchy()
 	for _, key := range []string{"settings", "cache-stats", "settings-path", "update-channel", "install-source"} {
 		s.forget(key)
 	}
+}
+
+// forgetTabState drops what a pane keeps to itself: in the frontend each
+// pane unmounts when another is chosen and when the modal closes, and its
+// state goes with it. A Clear cache waiting on its confirmation, About's
+// inline What's New and an open preset list do not outlive the visit they
+// were made on (aria.fm-i24e.19.50).
+func (p *prefs) forgetTabState() {
+	p.confirmingClear, p.showNotes, p.presetOpen = false, false, false
 }
 
 // settleSettings seeds the local copy once the fetch lands. Every row edits
