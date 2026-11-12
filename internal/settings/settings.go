@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -336,14 +337,29 @@ func (s *Store) Get() Settings {
 	return s.settings
 }
 
-// Update applies fn under the write lock and persists the result. fn is
-// passed a pointer to the live Settings struct; mutations are atomic
-// from the caller's perspective.
+// Update applies fn under the write lock and persists the result. The edit
+// is atomic from the caller's perspective, the write included: when the
+// write fails Update returns the error and the store holds what it held
+// before, which is what the file holds (aria.fm-i24e.21). It used to keep
+// the edit, so Get answered with a value the caller had been told was not
+// saved, and the next write that worked saved it after all.
+//
+// fn is passed a copy, so nothing it does is seen before the write succeeds.
 func (s *Store) Update(fn func(*Settings)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fn(&s.settings)
-	return s.save()
+	prev, next := s.settings, s.settings
+	// The one reference in Settings (TestSettingsCopyIsDeep): fn may write
+	// into it in place, and the array is shared with prev and with every
+	// copy Get handed out.
+	next.Audio.EQ.Gains = slices.Clone(next.Audio.EQ.Gains)
+	fn(&next)
+	s.settings = next
+	if err := s.save(); err != nil {
+		s.settings = prev
+		return err
+	}
+	return nil
 }
 
 // Path returns the absolute path of the settings file. Used for the
@@ -418,7 +434,8 @@ func (s *Store) Provider(id string) json.RawMessage {
 }
 
 // SetProvider replaces a provider's settings, which must be a JSON object,
-// and persists them. Nil removes them.
+// and persists them. Nil removes them. As with Update, a write that fails
+// leaves the store as it was.
 func (s *Store) SetProvider(id string, raw json.RawMessage) error {
 	if id == "" {
 		return errors.New("settings: provider id required")
@@ -431,6 +448,7 @@ func (s *Store) SetProvider(id string, raw json.RawMessage) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	prev, had := s.providers[id]
 	if raw == nil {
 		delete(s.providers, id)
 	} else {
@@ -439,7 +457,15 @@ func (s *Store) SetProvider(id string, raw json.RawMessage) error {
 		}
 		s.providers[id] = compact(raw)
 	}
-	return s.save()
+	if err := s.save(); err != nil {
+		if had {
+			s.providers[id] = prev
+		} else {
+			delete(s.providers, id)
+		}
+		return err
+	}
+	return nil
 }
 
 // hasJSONKey reports whether the given dotted key path is present in
