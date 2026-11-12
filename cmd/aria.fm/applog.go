@@ -68,8 +68,9 @@ func sinkOf(std, logFile *os.File) stdSink {
 }
 
 // alsoTo is the log file with a copy for whoever holds the stream the app
-// was started with. The copy is best effort: a reader that went away must
-// not cost the file its lines.
+// was started with, a terminal included. The copy is best effort: a reader
+// that went away, or a terminal that was closed, must not cost the file its
+// lines.
 type alsoTo struct {
 	file io.Writer
 	also io.Writer
@@ -83,7 +84,8 @@ func (w alsoTo) Write(p []byte) (int, error) {
 
 // setupLogging sends the log, panics included, to the app's logs directory.
 // With a terminal, the terminal keeps the output and the file gets a copy
-// of the log and any crash. Otherwise the file takes over fds 1 and 2,
+// of the log and any crash, and goes on getting the log when the terminal
+// is closed. Otherwise the file takes over fds 1 and 2,
 // which also catches the librespot cdylib's env_logger; and when the stream
 // the app was started with goes somewhere (a pipe, a file, the journal),
 // that still gets the log and any crash, where it used to get nothing
@@ -101,8 +103,11 @@ func setupLogging() {
 	case sinkTerminal:
 		// The terminal keeps the output; the file gets a copy of the log,
 		// and the crash report, which the runtime writes to the terminal.
+		// Not io.MultiWriter, which stops at the first writer that fails:
+		// once the terminal is closed every line failed there and none
+		// reached the file, the quit's own included (aria.fm-i24e.33).
 		_ = debug.SetCrashOutput(f, debug.CrashOptions{})
-		log.SetOutput(io.MultiWriter(os.Stderr, f))
+		log.SetOutput(alsoTo{file: f, also: os.Stderr})
 	case sinkElsewhere:
 		// Kept before the file takes fd 2. The runtime writes a crash to
 		// fd 2, now the file, and to this as well: once each.
