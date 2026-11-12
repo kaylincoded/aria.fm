@@ -51,3 +51,6 @@ Thumbs.db
 
 # task dev's build
 /build/bin/
+
+# perf-harness run reports (scripts/perf-harness.sh)
+/artifacts/
