@@ -3,9 +3,10 @@ package main
 import (
 	"fmt"
 	"image"
-	"image/color"
 	"math"
+	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -143,8 +144,18 @@ func (s *shell) stageRoot(c *ui.Context) ui.Element {
 // pink gradient wash.
 //
 // MyGo draws no radial gradient, let alone an elliptical one, so the three
-// layers are composited once into a small bitmap and stretched over the
-// stage: a wash this smooth loses nothing to the scale (aria.fm-epux.8).
+// layers are composited once into a bitmap the size of the stage
+// (aria.fm-epux.8).
+//
+// The light is worked out on a grid an eighth as fine, where a wash this
+// smooth loses nothing, and over the stage's own opaque ground: the
+// vignette is the ground's color under the glows, and painted over the
+// ground it is the ground again, exactly. Each pixel of the bitmap is then
+// read off that grid and dithered on its own, as a browser dithers a
+// gradient: the glows peak at 8% alpha, some twenty 8-bit levels across the
+// whole stage, which ring undithered. Dithered on the coarse grid and
+// stretched, as this was, every dither cell is 8 pixels across and shows
+// as a mottle on a ground that isn't black (aria.fm-i24e.23).
 func signInLightMap(k *tokens, w, h float32) *ui.Bitmap {
 	// The palette is part of the key: the layers are painted in its
 	// background and primary, so another theme at the same size is another
@@ -158,39 +169,77 @@ func signInLightMap(k *tokens, w, h float32) *ui.Bitmap {
 	layers := []lightLayer{
 		// The vignette is the bottom layer, as CSS paints a
 		// background-image list back to front: transparent out to 26%,
-		// then the background closing in. On a black palette it only
-		// attenuates the glows at the corners; on a lighter one it frames.
+		// then the background closing in, under both glows.
 		{0.42, 0.46, 1100, 860, k.background, 0, 0.86, 0.26, 1},
 		{0.16, 0.74, 760, 520, k.primary, 0.04, 0, 0, 0.74},
 		{0.60, 0.62, 620, 480, k.primary, 0.08, 0, 0, 0.68},
 	}
-	// An eighth of the stage is a few thousand pixels of work, and
-	// invisible once stretched.
-	nx, ny := max(int(w/8), 1), max(int(h/8), 1)
-	img := image.NewRGBA(image.Rect(0, 0, nx, ny))
-	for py := range ny {
-		for px := range nx {
-			// The pixel's middle, back in the CSS pixels the radii are in.
-			x, y := (float32(px)+0.5)/float32(nx)*w, (float32(py)+0.5)/float32(ny)*h
-			var dr, dg, db, da float32
+	// The light at the grid's nodes, every cell-th CSS pixel and one row
+	// and column past the stage's edge, in 8-bit levels not yet rounded.
+	const cell = 8
+	nx, ny := max(int(w), 1), max(int(h), 1)
+	gx, gy := nx/cell+2, ny/cell+2
+	grid := make([][3]float32, gx*gy)
+	for j := range gy {
+		for i := range gx {
+			x, y := float32(i*cell), float32(j*cell)
+			at := [3]float32{float32(bg.R), float32(bg.G), float32(bg.B)}
 			for _, l := range layers {
 				t := float32(math.Hypot(float64((x-l.cx*w)/l.rx), float64((y-l.cy*h)/l.ry)))
 				a := l.alphaFrom + (l.alpha-l.alphaFrom)*clampF(0, (t-l.from)/(l.to-l.from), 1)
 				if a <= 0 {
 					continue
 				}
-				// Source over destination, premultiplied.
-				sr, sg, sb := float32(l.color.R)/255*a, float32(l.color.G)/255*a, float32(l.color.B)/255*a
-				dr, dg, db, da = sr+dr*(1-a), sg+dg*(1-a), sb+db*(1-a), a+da*(1-a)
+				// Source over an opaque destination, as a step from one
+				// toward the other: a layer of the ground's own color
+				// leaves it what it was to the last bit.
+				for ch, v := range [3]float32{float32(l.color.R), float32(l.color.G), float32(l.color.B)} {
+					at[ch] += (v - at[ch]) * a
+				}
 			}
-			// Ordered dither: the glows peak at 8% alpha, which is some
-			// twenty 8-bit levels across the whole stage, and rings where
-			// the browser's own gradients do not.
-			n := bayer4[py&3][px&3]
-			to := func(v float32) uint8 { return uint8(min(max(v, 0), 1)*255 + n) }
-			img.SetRGBA(px, py, color.RGBA{to(dr), to(dg), to(db), to(da)})
+			grid[j*gx+i] = at
 		}
 	}
+	img := image.NewRGBA(image.Rect(0, 0, nx, ny))
+	// A pixel row is read between the two rows of nodes it lies in, and
+	// then each of its pixels between two of those. The rows share
+	// nothing, so they are split among the processors: the map is made
+	// again for every size a resize passes through, and a large window is
+	// millions of pixels.
+	rows := func(from, to int) {
+		row := make([][3]float32, gx)
+		for py := from; py < to; py++ {
+			fy := (float32(py) + 0.5) / cell
+			j := int(fy)
+			ty := fy - float32(j)
+			above, below := grid[j*gx:(j+1)*gx], grid[(j+1)*gx:(j+2)*gx]
+			for i := range row {
+				for ch := range 3 {
+					row[i][ch] = above[i][ch] + (below[i][ch]-above[i][ch])*ty
+				}
+			}
+			out := img.Pix[py*img.Stride : py*img.Stride+nx*4]
+			for px := range nx {
+				fx := (float32(px) + 0.5) / cell
+				i := int(fx)
+				tx := fx - float32(i)
+				left, right := &row[i], &row[i+1]
+				// Ordered dither, a pixel to a cell.
+				n := bayer4[py&3][px&3]
+				o := out[px*4 : px*4+4 : px*4+4]
+				for ch := range 3 {
+					o[ch] = uint8(min(max(left[ch]+(right[ch]-left[ch])*tx, 0), 255) + n)
+				}
+				o[3] = 255
+			}
+		}
+	}
+	bands := min(runtime.GOMAXPROCS(0), 8, ny)
+	var wg sync.WaitGroup
+	for b := range bands {
+		wg.Go(func() { rows(ny*b/bands, ny*(b+1)/bands) })
+	}
+	wg.Wait()
 	signInLight, signInLightKey = ui.NewBitmap(img), key
 	return signInLight
 }
@@ -203,12 +252,13 @@ var (
 )
 
 // bayer4 is the 4×4 ordered-dither threshold matrix, as fractions of a
-// level.
+// level: the middles of sixteen equal steps, so that a value already on a
+// level stays on it.
 var bayer4 = [4][4]float32{
-	{0.0625, 0.5625, 0.1875, 0.6875},
-	{0.8125, 0.3125, 0.9375, 0.4375},
-	{0.25, 0.75, 0.125, 0.625},
-	{1.0, 0.5, 0.875, 0.375},
+	{0.03125, 0.53125, 0.15625, 0.65625},
+	{0.78125, 0.28125, 0.90625, 0.40625},
+	{0.21875, 0.71875, 0.09375, 0.59375},
+	{0.96875, 0.46875, 0.84375, 0.34375},
 }
 
 // lightLayer is one background-image layer of .signin-light: an ellipse of
