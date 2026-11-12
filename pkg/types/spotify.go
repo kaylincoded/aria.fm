@@ -1,5 +1,6 @@
-// Package types holds DTOs that cross the Go <-> frontend boundary. These
-// must be kept in sync with frontend/src/types/.
+// Package types holds the DTOs that cross the boundary between the player
+// core (app, internal) and the UI (cmd/aria.fm). Both sides are Go and
+// import this package, so there is no second copy to keep in sync.
 package types
 
 // Artist is the cross-boundary artist projection. The lightweight fields
@@ -50,7 +51,7 @@ type Album struct {
 	Tracks               *AlbumTracksPage `json:"tracks,omitempty"`
 }
 
-// Track is the cross-boundary track shape — what the frontend renders.
+// Track is the cross-boundary track shape — what the UI renders.
 type Track struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
@@ -95,7 +96,7 @@ type Playlist struct {
 // PlaylistTrack wraps a Track with the playlist-specific metadata
 // (when it was added and by whom). is_local marks tracks the owner
 // uploaded from their own machine — Spotify can't stream those, so
-// the frontend grays them out.
+// the UI grays them out.
 type PlaylistTrack struct {
 	AddedAt string  `json:"added_at,omitempty"`
 	AddedBy UserRef `json:"added_by"`
@@ -244,8 +245,8 @@ type AlbumsPage struct {
 // AlbumTracksPage is the paginated track list of an album
 // (GET /v1/albums/{id}/tracks). Spotify returns SimplifiedTrack here
 // without an Album field; webapi.GetAlbum hydrates each item's Album
-// from the parent so frontends can reuse the standard Track shape +
-// TrackRow component. The repeated album metadata gzips to near-zero
+// from the parent so the UI can reuse the standard Track shape and
+// track row. The repeated album metadata gzips to near-zero
 // at the wire level.
 type AlbumTracksPage struct {
 	Items    []Track `json:"items"`
@@ -275,7 +276,7 @@ type SearchResults struct {
 	Playlists *PlaylistsPage `json:"playlists,omitempty"`
 }
 
-// PlayRequest is the frontend-facing input DTO for app.App.Play.
+// PlayRequest is the input DTO the UI builds for app.App.Play.
 //
 // Set ContextURI for album/playlist/artist playback (with optional
 // OffsetURI or OffsetPosition). Set URIs for an explicit track list.
@@ -289,7 +290,7 @@ type PlayRequest struct {
 }
 
 // CacheStats reports the librespot audio-cache footprint. Surfaced to the
-// frontend by app.App.GetCacheStats and rendered in the sidebar footer.
+// UI by app.App.GetCacheStats and rendered in the sidebar footer.
 // LimitBytes is the user-configured cap from settings.CacheSettings
 // (0 = unlimited). Enabled is false when the cache root couldn't be
 // resolved at startup — the readout hides itself in that case.
@@ -319,7 +320,7 @@ type CachePart struct {
 // spclient.wg.spotify.com/color-lyrics/v2/track/{id} endpoint.
 //
 // Times are kept as strings of milliseconds (Spotify's wire format) —
-// the frontend parses on demand for line scrolling.
+// the UI parses on demand for line scrolling.
 type Lyrics struct {
 	Lines            []LyricsLine `json:"lines"`
 	Provider         string       `json:"provider"`

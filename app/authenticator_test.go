@@ -49,7 +49,7 @@ func TestPollPlaybackReturnsWhenSignedOut(t *testing.T) {
 	}
 }
 
-// IsSignedIn is the /api endpoint the frontend calls at mount.
+// IsSignedIn is what the UI asks first, before it draws a stage.
 func TestIsSignedInReadsTheAuthenticator(t *testing.T) {
 	for _, want := range []bool{true, false} {
 		a := &App{auth: &fakeAuth{signedIn: want}}

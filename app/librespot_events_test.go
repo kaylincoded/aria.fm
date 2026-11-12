@@ -12,7 +12,7 @@ import (
 )
 
 // Every FFI event constant must map to a topic, and every topic must be one
-// the frontend actually listens for (aria.fm-2obp).
+// the UI actually listens for (aria.fm-2obp).
 
 func TestLibrespotEventNames(t *testing.T) {
 	cases := []struct {
@@ -58,7 +58,7 @@ func TestLibrespotEventUnknownHasNoName(t *testing.T) {
 }
 
 // Two events mapping to the same topic would make them indistinguishable to
-// the frontend — a silent aliasing bug.
+// the UI — a silent aliasing bug.
 func TestLibrespotEventNamesAreDistinct(t *testing.T) {
 	seen := map[string]int{}
 	for _, e := range allLibrespotEvents() {

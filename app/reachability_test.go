@@ -236,7 +236,7 @@ func (h *reachHarness) reachEvents() []ReachStatePayload {
 
 // The regression (aria.fm-o8dt): every Spotify host blackholed, so the
 // session stays `connected` (librespot won't notice for minutes) while every
-// Web API poll times out at 15s. The frontend must be told inside the window.
+// Web API poll times out at 15s. The UI must be told inside the window.
 func TestOutageIsReportedWithinFifteenSeconds(t *testing.T) {
 	h := newReachHarness(t)
 
@@ -268,7 +268,7 @@ func TestOutageIsReportedWithinFifteenSeconds(t *testing.T) {
 
 	if lostAt.IsZero() {
 		t.Fatal("the app never reported the outage — this is aria.fm-o8dt exactly: " +
-			"every poll timing out, the session still `connected`, and the frontend told nothing")
+			"every poll timing out, the session still `connected`, and the UI told nothing")
 	}
 	discovery := lostAt.Sub(cutAt)
 	if discovery > 15*time.Second {
@@ -286,7 +286,7 @@ func TestOutageIsReportedWithinFifteenSeconds(t *testing.T) {
 	}
 	if last.LastOKUnixMs == 0 {
 		t.Error("the payload carries no timestamp for the last good answer, " +
-			"so the frontend cannot age the reading it is still showing")
+			"so the UI cannot age the reading it is still showing")
 	}
 	// The frame goes out at ~11s, before the first timed-out poll returns, so
 	// the failure detail arrives after the banner and is read off the snapshot

@@ -36,7 +36,7 @@ type TokenSource interface {
 }
 
 // ErrNoActiveDevice is returned when Spotify rejects a playback control
-// call because no device is currently active. Frontend should prompt the
+// call because no device is currently active. The UI should prompt the
 // user to start a device (or wait for the librespot engine to connect).
 var ErrNoActiveDevice = errors.New("webapi: no active device")
 
@@ -49,9 +49,9 @@ var ErrNoActiveDevice = errors.New("webapi: no active device")
 // 404 on a content path (/v1/tracks/...) stays a plain *APIError.
 var ErrDeviceNotFound = errors.New("webapi: device not found")
 
-// Error codes carried in the RPC error envelope so the frontend can pick
-// copy by kind rather than by sniffing the message (aria.fm-n7mc). Keep in
-// sync with frontend/src/lib/format.ts.
+// Error codes an error carries (ErrorCode) so the UI can pick copy by kind
+// rather than by sniffing the message (aria.fm-n7mc). formatError in
+// cmd/aria.fm/format.go is what reads them.
 const (
 	CodeNoActiveDevice = "no_active_device"
 	CodeDeviceNotFound = "device_not_found"
@@ -224,8 +224,8 @@ func (c *Client) GetTracks(ctx context.Context, ids []string) ([]types.Track, er
 
 // GetAlbum returns the full /v1/albums/{id} response. Spotify inlines the
 // first ~50 tracks as SimplifiedTrack objects (no Album field); we
-// hydrate Album on each so the frontend can render via the standard
-// TrackRow. Albums longer than that need GetAlbumTracks pagination —
+// hydrate Album on each so the UI can render via the standard
+// track row. Albums longer than that need GetAlbumTracks pagination —
 // the inline payload sets Tracks.Next when more remain.
 func (c *Client) GetAlbum(ctx context.Context, id string) (*types.Album, error) {
 	var a types.Album
@@ -291,7 +291,7 @@ func (c *Client) GetArtist(ctx context.Context, id string) (*types.Artist, error
 }
 
 // GetArtists returns up to 50 artists in a single Web API call. The
-// batched form is what the frontend warm-queue funnels into to stay
+// batched form is what a UI's hover warming funnels into to stay
 // under Spotify's per-app rate limit when eagerly prefetching every
 // artist referenced by visible tracks. ids longer than 50 returns an
 // error so callers must chunk upstream.
@@ -315,7 +315,7 @@ func (c *Client) GetArtists(ctx context.Context, ids []string) ([]types.Artist, 
 
 // GetAlbums returns up to 20 albums in a single Web API call. Spotify
 // caps this endpoint at 20 ids (lower than artists' 50 — albums have
-// inline track lists that bloat the response). The frontend warm-queue
+// inline track lists that bloat the response). A caller that batches
 // chunks accordingly.
 func (c *Client) GetAlbums(ctx context.Context, ids []string) ([]types.Album, error) {
 	if len(ids) == 0 {
@@ -332,8 +332,8 @@ func (c *Client) GetAlbums(ctx context.Context, ids []string) ([]types.Album, er
 	if err := c.do(ctx, http.MethodGet, "/v1/albums?"+q.Encode(), nil, &resp); err != nil {
 		return nil, err
 	}
-	// Hydrate the embedded tracks on each album so the frontend doesn't
-	// re-derive Track.Album from the parent on the JS side.
+	// Hydrate the embedded tracks on each album so the UI doesn't
+	// re-derive Track.Album from the parent.
 	for i := range resp.Albums {
 		if resp.Albums[i].Tracks != nil {
 			hydrateAlbumTracks(resp.Albums[i].Tracks.Items, &resp.Albums[i])
@@ -834,7 +834,7 @@ func clampPlaylistLimit(l int) int {
 }
 
 // validSearchKinds is the set of "type" values /v1/search accepts. We
-// validate so a typo in the frontend surfaces locally rather than as an
+// validate so a typo in a caller surfaces locally rather than as an
 // opaque 400 from Spotify.
 var validSearchKinds = map[string]struct{}{
 	"track": {}, "album": {}, "artist": {}, "playlist": {},
@@ -1213,7 +1213,7 @@ const retryDelay = 500 * time.Millisecond
 
 // maxAttempts is total attempts including the first try — so 2 means
 // one retry. Bumping past 2 burns user time on flapping failures; the
-// frontend toast already promises a friendly "try again" message.
+// UI's toast already promises a friendly "try again" message.
 const maxAttempts = 2
 
 // maxRetryAfter caps how long a Retry-After will be honored (aria.fm-j71).
@@ -1376,7 +1376,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 
 	apiErr := parseError(rawResp, resp.StatusCode)
 	// Log the full parsed APIError on any non-2xx — message + reason
-	// is the post-mortem evidence the frontend toast deliberately hides
+	// is the post-mortem evidence the UI's toast deliberately hides
 	// behind a friendly summary.
 	log.Printf("webapi: %s %s → %d (%s): %s", method, path, resp.StatusCode, dur, apiErr.Error())
 

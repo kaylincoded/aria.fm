@@ -227,7 +227,7 @@ func (a *App) startFromCredentials(credentials string) credentialStartOutcome {
 func (a *App) librespotGrantToken() (string, bool) {
 	// Installs that signed in before the grant split have no librespot
 	// grant. Collect it now, or the device silently never appears.
-	// TODO(ux): the frontend should own this prompt, not an unannounced tab.
+	// TODO(ux): the UI should own this prompt, not an unannounced tab.
 	if !a.sessionAuth.IsSignedIn() {
 		log.Printf("aria: startSession: no librespot grant yet — opening consent")
 		if err := a.sessionAuth.SignIn(a.ctx); err != nil {
@@ -336,7 +336,7 @@ func (a *App) SignOut() error {
 	return err
 }
 
-// RetryConnect is the frontend escape hatch for the disconnected state.
+// RetryConnect is the UI's escape hatch for the disconnected state.
 // Resets backoff and re-runs startSessionAsync. No-op if not signed in or
 // already connecting/connected.
 func (a *App) RetryConnect() error {
@@ -442,7 +442,7 @@ func (a *App) captureResumeLocked() bool {
 }
 
 // GetSessionState returns a snapshot of the current session lifecycle.
-// Frontend uses this on mount to sync state — session:state events emitted
+// The UI uses this at startup to sync state — session:state events emitted
 // during Startup would otherwise be lost before the listener attaches.
 func (a *App) GetSessionState() SessionStatePayload {
 	a.mu.RLock()
@@ -514,7 +514,7 @@ func (a *App) resumeAfterReconnect() {
 // === session lifecycle helpers ===
 
 // setSessionState mutates sessionState and broadcasts session:state to
-// the frontend. attempt + nextRetryInMs are populated for reconnecting.
+// the UI. attempt + nextRetryInMs are populated for reconnecting.
 func (a *App) setSessionState(state SessionLifecycle, attempt int, nextRetryInMs int64) {
 	a.mu.Lock()
 	a.sessionState = state

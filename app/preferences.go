@@ -184,7 +184,7 @@ var themeRef = regexp.MustCompile(`^(?:aria|omarchy|(?:builtin|custom):[a-z0-9]+
 // detected; "builtin:<slug>" and "custom:<slug>" name a shipped or
 // user-authored theme.
 //
-// Validates shape, not slug: the catalog is the frontend's, rejecting unknown
+// Validates shape, not slug: the catalog is the UI's, rejecting unknown
 // names would break settings written by a newer build, and an unresolvable
 // theme falls back to the native palette harmlessly.
 func (a *App) SetTheme(ref string) error {

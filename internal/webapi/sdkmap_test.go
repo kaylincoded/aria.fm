@@ -114,7 +114,7 @@ func TestSDKSearchPassesTheHostChecks(t *testing.T) {
 	}
 }
 
-// The wire form the frontend parses: protojson, camelCase, enums by name.
+// The wire form of a search result: protojson, camelCase, enums by name.
 func TestSDKSearchProtoJSON(t *testing.T) {
 	r := SDKSearch(searchFixture(), "me-id")
 	b, err := protojson.Marshal(r)

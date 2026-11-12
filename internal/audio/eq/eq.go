@@ -50,7 +50,7 @@ type Preset struct {
 }
 
 // presets is the canonical preset table. The Go backend owns this list —
-// the frontend renders whatever GetEQPresets returns, so adding a preset
+// the UI renders whatever GetEQPresets returns, so adding a preset
 // is a one-line change here with no UI work. Values follow the classic
 // 10-band genre curves (bass/treble shelves with genre-appropriate mid
 // contour), scaled to moderate travel.
