@@ -32,9 +32,6 @@ var goneOnPurpose = map[string][]string{
 		"scripts/check-theme-tokens.sh",  // "Two gates of the web frontend went with it"
 		"scripts/theme-contact-sheet.sh", // the same paragraph
 	},
-	"packaging/README.md": {
-		"packaging/deb", // "There is no `packaging/deb/`"
-	},
 }
 
 // The living documents name files that exist (aria.fm-i24e.19.52). After
