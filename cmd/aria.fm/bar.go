@@ -424,6 +424,10 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 // volumeWheelStep is NowPlayingBar's VOLUME_WHEEL_STEP.
 const volumeWheelStep = 5
 
+// volumeEchoWindow is how long after the listener touched the slider a
+// volume:local event is taken for its own echo and ignored.
+const volumeEchoWindow = time.Second
+
 // volume is .slider-quiet: a 4px track, muted fill brightening to the
 // foreground under the pointer. width 0 grows to fill.
 func (s *shell) volume(c *ui.Context, width float32, down bool) {
@@ -448,8 +452,7 @@ func (s *shell) volume(c *ui.Context, width float32, down bool) {
 				step = -step
 			}
 			s.st.volume = min(100, max(0, s.st.volume+step))
-			v := int(s.st.volume + 0.5)
-			s.runQuiet("volume", func() error { return s.b.SetVolume(v) })
+			s.sendVolume()
 			return true
 		})
 	}
@@ -479,9 +482,30 @@ func (s *shell) volume(c *ui.Context, width float32, down bool) {
 		p.Fill(ui.Rect{X: x0 + w*at - d/2, Y: y - d/2, W: d, H: d}, k.foreground, d/2)
 	})
 	if sl.Changed() {
-		v := int(s.st.volume + 0.5)
-		s.runQuiet("volume", func() error { return s.b.SetVolume(v) })
+		s.sendVolume()
 	}
+}
+
+// sendVolume is NowPlayingBar's handleVolume: the slider's value goes to
+// the player at once, and the touch is noted, so the echo SetVolume sends
+// back as volume:local (and any that is still on its way from the notch
+// before) can't step the slider back to where it was (takeVolume).
+func (s *shell) sendVolume() {
+	s.st.volumeTouched = time.Now()
+	v := int(s.st.volume + 0.5)
+	s.runQuiet("volume", func() error { return s.b.SetVolume(v) })
+}
+
+// takeVolume takes a volume:local event, which carries MPRIS and media-key
+// changes: the player's word, unless the listener touched the slider within
+// the last second, when it is the slider's own echo. Nothing else stands it
+// down; it used to be dropped while the seek line was held, a different
+// slider's drag (aria.fm-i24e.19.47).
+func (s *shell) takeVolume(v int, at time.Time) {
+	if at.Sub(s.st.volumeTouched) < volumeEchoWindow {
+		return
+	}
+	s.st.volume = float64(v)
 }
 
 // syncGlide runs the bar's clock while something plays and the transport
