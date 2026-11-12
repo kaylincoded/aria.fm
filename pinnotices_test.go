@@ -19,7 +19,7 @@ import (
 // where the app's notices are generated from; when it doesn't, there is no
 // pin line, and the copy scripts/gen-crate-notices.sh made for that version
 // stays. The script runs here on a temp copy of the three
-// files it touches, against a file:// registry: no network, and the real
+// files it touches and the helper it sources, against a file:// registry: no network, and the real
 // pin file is not written. (Here and not in internal/repocheck: lines that
 // name the playback library count as provider coupling under internal/.)
 
@@ -51,7 +51,7 @@ func pinTree(t *testing.T) (tree, registry string) {
 			t.Fatal(err)
 		}
 	}
-	for _, f := range []string{"scripts/pin-librespot-ffi.sh", "librespot-ffi.version", "librespot-ffi.sha256"} {
+	for _, f := range []string{"scripts/pin-librespot-ffi.sh", "scripts/gitlab-curl.sh", "librespot-ffi.version", "librespot-ffi.sha256"} {
 		if err := os.WriteFile(filepath.Join(tree, f), []byte(readRepo(t, f)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +71,9 @@ func runPin(t *testing.T, tree, registry string) (string, error) {
 	t.Helper()
 	cmd := exec.Command("bash", "scripts/pin-librespot-ffi.sh")
 	cmd.Dir = tree
-	cmd.Env = append(os.Environ(), "LIBRESPOT_FFI_BASE_URL=file://"+registry)
+	// Anonymous: a file:// registry takes no credential, and a test has no
+	// business reading the machine's GitLab login to find one.
+	cmd.Env = append(os.Environ(), "LIBRESPOT_FFI_BASE_URL=file://"+registry, "ARIA_GITLAB_ANON=1")
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
