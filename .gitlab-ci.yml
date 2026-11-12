@@ -44,8 +44,9 @@ check:
     # prebuilt before any go build/test (no cargo here anymore).
     - scripts/fetch-librespot-ffi.sh
     # go test compiles everything + runs the high-confidence vet subset.
-    # Full `go vet ./...` is skipped: it flags long-accepted warnings
-    # (godbus Seek signature, FFI unsafe.Pointer) that aren't bugs.
+    # Full `go vet ./...` is not a gate for this target; the cross gates at
+    # the end run it for darwin and windows, where nothing else type-checks
+    # the test files.
     - go test ./...
     # Behaviour gates, not build gates (aria.fm-obl4). Each of these was
     # demonstrated failing before it was allowed to pass; a check that has
@@ -118,10 +119,18 @@ check:
     # darwin and windows protection. loader_darwin.go go:embeds the dylib; an
     # empty placeholder satisfies the embed (the loader hard-errors on empty
     # bytes at runtime, never at compile time). Windows embeds nothing.
+    #
+    # go build skips _test.go files, and go test runs for linux only, so a
+    # test that names a linux-only symbol broke `go test` on the Mac and on
+    # Windows with every gate green (internal/mpris did). go vet type-checks
+    # the test files for the target too (aria.fm-i24e.19.52).
     - touch internal/librespot/embedded/librespot_ffi.dylib
     - GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build ./...
+    - GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go vet ./...
     - GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./...
+    - GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go vet ./...
     - GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
+    - GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
 
 # build packages AND uploads to the generic package registry — the
 # toolchain image has curl, the minimal release-cli image doesn't.
