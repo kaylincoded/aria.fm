@@ -90,7 +90,13 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 					// the row.
 					b := ui.ButtonBase(c.Key("title")).AlignSelf(ui.Start).Justify(ui.Start).MinWidth(0).MaxWidthPercent(100).Label(t.Name).Tooltip(t.Name)
 					if b.Clicked() {
+						// goTrack: the title leaves the hint that paints the
+						// album's header and the one-shot hint the album page
+						// centers on, as the palette's track rows do; the
+						// album column below deliberately leaves only the
+						// first (aria.fm-i24e.19.23).
 						s.hintAlbum(&t.Album)
+						hintFocusTrack(t.Album.ID, t.URI)
 						s.navAlbum(t.Album.ID)
 					}
 					if b.RightClicked() {
