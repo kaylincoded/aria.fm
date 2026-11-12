@@ -74,9 +74,18 @@ tasks:
       - go test -race -count=1 -timeout 60m ./...
 
   lint:
-    desc: Run linters
+    desc: Run linters (a pinned golangci-lint, built with this module's Go)
     cmds:
-      - golangci-lint run ./...
+      # go run builds the pinned release with the toolchain go.mod selects,
+      # and puts nothing in go.mod. A golangci-lint from PATH is refused when
+      # it was built with an older Go than the module's go line ("the Go
+      # language version (go1.26) used to build golangci-lint is lower than
+      # the targeted Go version", exit 3), and none was pinned anywhere.
+      # v2.14.0 is the first release that lints a go 1.27.3 module: 2.13
+      # announces go1.27 support but carries golang.org/x/tools 0.49, which
+      # cannot read this Go's export data and fails in typecheck
+      # (aria.fm-i24e.25). Not a CI gate.
+      - go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run ./...
 
   clean:
     desc: Clean build artifacts
