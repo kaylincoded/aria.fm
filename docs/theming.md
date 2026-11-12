@@ -224,7 +224,7 @@ emits them all. Landed in `aria.fm-m80n`, and everything depended on it.
 - **`#1db954`** (`tokens.success` in `theme.go`: toasts, Preferences, the
   context menu's checks). Spotify brand green. Survives every theme unchanged.
 - **The album-art palette** (`vibrant.go`, the node-vibrant port) and the
-  shader backdrop (`shader.go`). Album colour is *content*, not chrome. Only
+  shader backdrop (`shader.go`). Album color is *content*, not chrome. Only
   the base it blends into and the scrim over it are themed.
 - **The sign-in monogram's dot**, indirectly. It is derived from `primary`, so
   with `primary` fixed its chroma is always 0.199 and the proportional rule
@@ -354,7 +354,7 @@ Detection is file presence **and** `runtime.GOOS == "linux"`. Every other
 platform is untouched, and the watcher runs only while `omarchy` is selected.
 
 The window is created with `BackgroundColor: "#000000"` (`main.go`) — the
-pre-paint flash colour — so on a light theme it would flash black before first
+pre-paint flash color — so on a light theme it would flash black before first
 paint. Light mode (`aria.fm-4vgw`) has to read the resolved background at
 window create instead.
 
@@ -374,7 +374,7 @@ All of these run in `go test ./cmd/aria.fm`:
 | `TestOmarchyIsOfferedOnlyWhenDetected`, `TestParseOmarchyColors` | Omarchy offered where it was not found; a `colors.toml` read wrong |
 
 Two gates of the web frontend went with it: `scripts/check-theme-tokens.sh`
-(a colour utility compiled to a literal, a colour literal outside the
+(a color utility compiled to a literal, a color literal outside the
 allowlist; neither can happen without a stylesheet) and
 `scripts/theme-contact-sheet.sh`, which drove the Electron app across every
 theme × the key screens into one sheet. Its native counterpart is
