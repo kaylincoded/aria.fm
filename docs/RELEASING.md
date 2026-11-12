@@ -75,6 +75,17 @@ has shipped.
   Windows, so the same step records whether one window or two were left
   after the installer's last page, and what `aria.log` says about "the
   previous version".
+- **Linux: the hand-over from a running 0.8.x app has never met Electron
+  (`aria.fm-i24e.31`).** On Linux the native app finds a 0.8.x aria.fm still
+  running by the `SingletonLock` in `~/.config/aria.fm` and sends it SIGTERM
+  (`cmd/aria.fm/electronapp_linux.go`). The tests run that against a stand-in
+  process on a real kernel; that the Electron app quits on the signal and
+  stops its sidecar is read from its source, not seen. The step 16 Linux run
+  starts this release twice with 0.8.2 open, once as the AppImage beside the
+  0.8.2 AppImage and once after upgrading the installed package under the
+  running app, and records whether one window or two were left, whether
+  `pgrep -x aria-server` is empty, and what `aria.log` says about "the
+  previous version".
 - **On macOS, "Restart now" in the Electron app closes it and nothing comes
   back (`aria.fm-i24e.19.44`; suspected, not yet seen on a Mac).** The update
   itself is applied: the zip is verified and the bundle swapped. But Electron
