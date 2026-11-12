@@ -1,54 +1,101 @@
-import re, os, sys, json
-src = sys.argv[1]; L = sys.argv[2]; out = sys.argv[3]
-names = set()
-for root, _, files in os.walk(src):
-    for f in files:
-        if not f.endswith(('.ts', '.tsx')): continue
-        t = open(os.path.join(root, f)).read()
-        for m in re.finditer(r'import\s*\{([^}]*)\}\s*from\s*"lucide-react"', t, re.S):
-            for part in m.group(1).split(','):
-                part = part.strip()
-                if not part or part.startswith('type '): continue
-                names.add(part.split(' as ')[0].strip())
-def kebab(n):
-    n = n.removesuffix('Icon')
-    s = re.sub(r'(?<=[a-z0-9])([A-Z])', r'-\1', n)
-    s = re.sub(r'(?<=[A-Z])([A-Z][a-z])', r'-\1', s)
-    s = re.sub(r'(?<=[A-Za-z])([0-9])', r'-\1', s)
-    return s.lower()
-aliases = {}
-for f in os.listdir(L):
-    if f.endswith('.mjs') and not f.endswith('.map'):
-        aliases[f[:-4]] = f
-body = {}
-missing = []
-for n in sorted(names):
-    k = kebab(n)
-    parts = k.split('-'); cands = [k, k.replace('-2', '2'), '-'.join(parts[1:] + parts[:1])]
-    path = next((os.path.join(L, c + '.mjs') for c in cands if os.path.exists(os.path.join(L, c + '.mjs'))), None)
-    if not path:
-        missing.append((n, k)); continue
-    t = open(path).read()
-    t = open(os.path.realpath(path)).read()
-    m = re.search(r'__iconNode = (\[.*?\]);', t, re.S)
-    hops = 0
-    while not m and hops < 3:
-        ref = re.search(r"from '\./([\w-]+)\.mjs'", t) or re.search(r'from "\./([\w-]+)\.mjs"', t)
-        if not ref: break
-        t = open(os.path.join(L, ref.group(1) + '.mjs')).read()
-        m = re.search(r'__iconNode = (\[.*?\]);', t, re.S); hops += 1
-    if not m:
-        missing.append((n, k, 'alias')); continue
-    nodes = re.findall(r'\[\s*"(\w+)",\s*\{(.*?)\}\s*\]', m.group(1), re.S)
+#!/usr/bin/env python3
+"""Generate icons_gen.go: the lucide glyphs the native app draws.
+
+    cd cmd/aria.fm && go generate ./...      (or: python3 tools/genicons.py)
+
+The names are tools/icons.txt, one kebab-case lucide name per line ("mic-2",
+"more-horizontal"). To use a new glyph, add its name there and regenerate.
+Until aria.fm-i24e.10 they came from frontend/src's lucide-react imports,
+which went with the frontend.
+
+The shapes come from lucide-react 1.17.0 (ISC), the version the frontend
+locked, fetched from the npm registry and checked against the lockfile's
+sha512 before anything is read from it. The tarball is read in memory and
+never extracted. A name with no glyph fails the run; nothing is written.
+"""
+import base64
+import hashlib
+import io
+import json
+import os
+import pathlib
+import re
+import sys
+import tarfile
+import urllib.request
+
+VERSION = "1.17.0"
+URL = f"https://registry.npmjs.org/lucide-react/-/lucide-react-{VERSION}.tgz"
+SHA512 = "9FA9evdox/JQL5PT57fdA1x/yg8T7knJ98+zjTL3UfKza6pflQUUh3XtaQIHKvnsJw1lmsEyHVlt5jchYxOQ5w=="
+ICONS = "package/dist/esm/icons/"
+
+here = pathlib.Path(__file__).resolve().parent
+names = [l.strip() for l in (here / "icons.txt").read_text().splitlines()
+         if l.strip() and not l.startswith("#")]
+out = here.parent / "icons_gen.go"
+
+cache = pathlib.Path(os.environ.get("XDG_CACHE_HOME", pathlib.Path.home() / ".cache")) / "aria.fm-genicons"
+tgz = cache / f"lucide-react-{VERSION}.tgz"
+
+
+def verified(b):
+    return base64.b64encode(hashlib.sha512(b).digest()).decode() == SHA512
+
+
+data = tgz.read_bytes() if tgz.exists() else b""
+if not verified(data):
+    with urllib.request.urlopen(URL, timeout=60) as r:
+        data = r.read()
+    if not verified(data):
+        sys.exit(f"genicons: {URL} does not match the pinned sha512")
+    cache.mkdir(parents=True, exist_ok=True)
+    tgz.write_bytes(data)
+
+files = {}
+with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+    for m in tar.getmembers():
+        if m.isfile() and m.name.startswith(ICONS) and m.name.endswith(".mjs"):
+            files[m.name[len(ICONS):-4]] = tar.extractfile(m).read().decode()
+
+
+def nodes_of(name):
+    """The icon's __iconNode, following an alias module's re-export."""
+    t = files[name]
+    for _ in range(4):
+        m = re.search(r"__iconNode = (\[.*?\]);", t, re.S)
+        if m:
+            return m.group(1)
+        ref = re.search(r"""from ['"]\./([\w-]+)\.mjs['"]""", t)
+        if not ref or ref.group(1) not in files:
+            return None
+        t = files[ref.group(1)]
+    return None
+
+
+body, missing = {}, []
+for k in sorted(set(names)):
+    parts = k.split("-")
+    # lucide-react names some glyphs differently from their component:
+    # "mic-2" may be "mic2", and an alias may lead with its last word.
+    cands = [k, k.replace("-2", "2"), "-".join(parts[1:] + parts[:1])]
+    found = next((c for c in cands if c in files), None)
+    nodes = nodes_of(found) if found else None
+    if nodes is None:
+        missing.append(k)
+        continue
     els = []
-    for tag, attrs in nodes:
+    for tag, attrs in re.findall(r'\[\s*"(\w+)",\s*\{(.*?)\}\s*\]', nodes, re.S):
         kv = re.findall(r'(\w+):\s*"([^"]*)"', attrs)
-        els.append('<%s %s/>' % (tag, ' '.join('%s="%s"' % (a, v) for a, v in kv if a != 'key')))
-    body[k] = ''.join(els)
-with open(out, 'w') as o:
-    o.write('// Code generated from lucide-react (ISC) by the frontend\'s imports; DO NOT EDIT.\n\npackage main\n\n')
-    o.write('// lucideGen is every lucide glyph frontend/src imports, by kebab name.\nvar lucideGen = map[string]string{\n')
+        els.append("<%s %s/>" % (tag, " ".join('%s="%s"' % (a, v) for a, v in kv if a != "key")))
+    body[k] = "".join(els)
+
+if missing:
+    sys.exit(f"genicons: no lucide-react {VERSION} glyph for: {', '.join(missing)} (tools/icons.txt)")
+
+with open(out, "w") as o:
+    o.write(f"// Code generated by tools/genicons.py from tools/icons.txt and lucide-react {VERSION} (ISC); DO NOT EDIT.\n\npackage main\n\n")
+    o.write("// lucideGen is every glyph tools/icons.txt names, by kebab name.\nvar lucideGen = map[string]string{\n")
     for k in sorted(body):
-        o.write('\t%s: `%s`,\n' % (json.dumps(k), body[k]))
-    o.write('}\n')
-print(len(body), 'icons; missing:', missing)
+        o.write("\t%s: `%s`,\n" % (json.dumps(k), body[k]))
+    o.write("}\n")
+print(f"genicons: {len(body)} glyphs -> {out.name}")

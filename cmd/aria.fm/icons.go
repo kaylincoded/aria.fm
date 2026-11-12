@@ -6,10 +6,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The frontend's lucide glyphs come from icons_gen.go, made from
-// lucide-react by the frontend's own imports (tools/genicons.py), so a glyph
-// a page uses is named as its TSX names it, in kebab case: <Mic2> is
-// "mic-2", <MoreHorizontal> "more-horizontal".
+// The lucide glyphs come from icons_gen.go, which tools/genicons.py makes
+// from the names in tools/icons.txt and a pinned lucide-react
+// (aria.fm-i24e.10). A glyph is named in kebab case as the TSX named its
+// component: <Mic2> is "mic-2", <MoreHorizontal> "more-horizontal". To use a
+// new one, add its name to tools/icons.txt and run go generate.
+
+//go:generate python3 -I tools/genicons.py
+//go:generate gofmt -w icons_gen.go
 
 var strokedIcons, filledIcons = map[string]*ui.SVG{}, map[string]*ui.SVG{}
 
@@ -29,7 +33,7 @@ func glyph(name string, filled bool) *ui.SVG {
 	}
 	body, ok := lucideGen[name]
 	if !ok {
-		panic("native: no lucide glyph " + name + " (run tools/genicons.py after importing it in the frontend)")
+		panic("native: no lucide glyph " + name + " (add it to tools/icons.txt and run go generate)")
 	}
 	svg := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="` + fill + `" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
 	set[name] = svg
@@ -46,7 +50,7 @@ func thinIcon(name string, width float32) *ui.SVG {
 	}
 	body, ok := lucideGen[name]
 	if !ok {
-		panic("native: no lucide glyph " + name + " (run tools/genicons.py after importing it in the frontend)")
+		panic("native: no lucide glyph " + name + " (add it to tools/icons.txt and run go generate)")
 	}
 	svg := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="` + w + `" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
 	strokedIcons[key] = svg
