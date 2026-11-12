@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -103,6 +104,13 @@ func managedInstall(goos, exe string, getenv func(string) string) bool {
 	// file: probe where that lives (aria.fm-i24e.19.10).
 	if goos == "linux" {
 		if image := runningAppImage(exe, getenv); image != "" {
+			// Moved or renamed while it runs: there is no file to probe
+			// beside, and it is no package's. The updater refuses the
+			// update and says why (aria.fm-i24e.33).
+			var moved *updater.AppImageMovedError
+			if errors.As(updater.AppImageInPlace(image), &moved) {
+				return false
+			}
 			return !canWriteDir(filepath.Dir(image))
 		}
 	}

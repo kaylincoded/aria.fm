@@ -153,3 +153,22 @@ func TestRunningAppImage(t *testing.T) {
 		}
 	}
 }
+
+// An AppImage moved away while it runs is still a self-updating install:
+// the updater refuses the update and says why (updater.AppImageMovedError).
+// The probe looked beside where the image had been, so with that directory
+// gone or renamed the install read as a package manager's, and Preferences
+// told the user their package manager updates it (aria.fm-i24e.33).
+func TestAMovedAppImageIsNotAPackageInstall(t *testing.T) {
+	l := newInstallLayout(t)
+	for _, c := range []struct{ name, image string }{
+		{"its directory is gone too", filepath.Join(filepath.Dir(l.userDir), "Old Applications", "aria.fm-0.9.0.AppImage")},
+		{"gone from a directory the user can't write", filepath.Join(l.rootDir, "aria.fm-0.8.9.AppImage")},
+		{"gone from a directory the user can write", filepath.Join(l.userDir, "aria.fm-0.8.9.AppImage")},
+	} {
+		env := envOf(map[string]string{"APPIMAGE": c.image, "APPDIR": l.mount})
+		if managedInstall("linux", l.exe, env) {
+			t.Errorf("%s: an AppImage that moved away reads as package-managed", c.name)
+		}
+	}
+}

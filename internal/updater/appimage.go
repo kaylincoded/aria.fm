@@ -1,6 +1,9 @@
 package updater
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -55,7 +58,8 @@ func RunningAppImage() string {
 //
 // The image itself is returned with symlinks resolved, so that the rename
 // lands on the file and not on a link to it. One that is gone (moved while
-// the app runs) is returned as named.
+// the app runs) is returned as named: the install is still an AppImage, and
+// AppImageInPlace is what a caller about to write there asks first.
 func AppImageOf(exe string, getenv func(string) string) string {
 	image, appDir := getenv("APPIMAGE"), getenv("APPDIR")
 	if exe == "" || image == "" || appDir == "" || !filepath.IsAbs(image) {
@@ -77,4 +81,38 @@ func AppImageOf(exe string, getenv func(string) string) string {
 		return resolved
 	}
 	return filepath.Clean(image)
+}
+
+// AppImageMovedError is why an update is refused when the AppImage this
+// process was started from is no longer where it was: moved, renamed or
+// deleted while the app runs (aria.fm-i24e.33). The runtime set APPIMAGE
+// once, at start, and nothing tells the process where the file went. An
+// update applied anyway would be a new file at a path the user moved away
+// from, with the file they kept left at the old version.
+//
+// Its text is what the update toast shows, so it is written for the person
+// reading it and names the path.
+type AppImageMovedError struct {
+	// Path is where the image was when the app started.
+	Path string
+}
+
+func (e *AppImageMovedError) Error() string {
+	return "the AppImage aria.fm was started from is no longer at " + e.Path +
+		". It was moved, renamed or deleted while aria.fm was running: quit, start it from where it is now, and update again"
+}
+
+// AppImageInPlace reports whether image, as RunningAppImage or AppImageOf
+// named it, is still a file at that path: nil when it is, an
+// *AppImageMovedError when nothing or something else is there, and the
+// failure itself when the path can't be looked at.
+func AppImageInPlace(image string) error {
+	fi, err := os.Stat(image)
+	switch {
+	case err == nil && fi.Mode().IsRegular():
+		return nil
+	case err == nil, errors.Is(err, fs.ErrNotExist):
+		return &AppImageMovedError{Path: image}
+	}
+	return fmt.Errorf("updater: look at the running AppImage: %w", err)
 }
