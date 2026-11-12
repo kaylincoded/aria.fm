@@ -52,7 +52,7 @@ func main() {
 			if a, images, err = boot.Open(); err != nil {
 				log.Fatalf("aria.fm: %v", err)
 			}
-			s = newShell(a, update)
+			s = liveShell(a, update)
 			s.art.images = images
 			s.relaunch = restartNow(app.RunningAppImage(), mygo.App.Relaunch,
 				func(fn func()) { mygo.App.OnQuit(fn) }, mygo.App.Quit, startProcess)

@@ -9,9 +9,11 @@ import (
 
 // uiPrefs is what the frontend keeps in localStorage that the backend
 // doesn't: App.tsx's aria.sidebarMode and lib/zoom's zoom. It lives in
-// ui.json beside the backend's settings. aria.wasSignedIn has no port (an
-// in-process IsSignedIn answers before the first paint) and neither has the
-// API credential (no HTTP API). A default is stored as nothing at all.
+// ui.json beside the backend's settings. aria.wasSignedIn has no port:
+// in-process, IsSignedIn is a read of memory, and main asks it before the
+// window exists (liveShell), so the first frame knows without a
+// remembered guess (aria.fm-i24e.19.34). Neither has the API credential (no HTTP API). A
+// default is stored as nothing at all.
 type uiPrefs struct {
 	path string
 	file uiPrefsFile
