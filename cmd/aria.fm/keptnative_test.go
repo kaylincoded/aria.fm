@@ -7,8 +7,8 @@ import (
 )
 
 // Differences from the web the QA sweep found and judged harmless, kept as
-// the native app has them and recorded in PARITY.md as proposed deviations
-// (aria.fm-i24e.19.47). Each test holds the native side, so it stays a
+// the native app has them and recorded in PARITY.md as deliberate deviations
+// (aria.fm-i24e.19.47, decided in aria.fm-i24e.20). Each test holds the native side, so it stays a
 // decision rather than an accident: one that fails is one that changed.
 
 // Ctrl/⌘+, opens Preferences while a text field has the focus. On the web
