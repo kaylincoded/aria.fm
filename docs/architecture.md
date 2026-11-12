@@ -75,7 +75,9 @@ the ones electron-builder gave them so installs in the field keep updating.
    `imgproxy.Service` (disk cache, provider-declared host allowlist,
    background sweeper).
 4. The window is created (1280×800, min 360×480; on macOS a hidden title bar
-   with inset traffic lights) and the app menu is set. UI preferences
+   with inset traffic lights) and the app menu is set. Closing it quits,
+   except on macOS, where the app stays in the Dock with the player running
+   and the Dock icon opens a new window on the same shell (`window.go`). UI preferences
    (sidebar mode, zoom) load from `ui.json` in MyGo's user-data directory,
    beside `settings.json`. That directory was also the Electron releases'
    Chromium profile; the first launch removes what they left, by name, beside
