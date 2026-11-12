@@ -148,6 +148,7 @@ func (f *fixture) GetAccountProfile() (*webapi.CurrentUser, error) {
 		DisplayName: "Kaylin",
 		Email:       "listener@example.com",
 		Product:     "premium",
+		Images:      f.avatar,
 	}, nil
 }
 

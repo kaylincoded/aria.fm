@@ -33,6 +33,8 @@ type fixture struct {
 	failSet bool
 	// source is who installed this copy, for the update channel row.
 	source updater.InstallSource
+	// avatar is the account profile's images, in the provider's order.
+	avatar []types.Image
 	// transportGate, when set, holds Resume and Pause open until a test
 	// sends on it; transportErr fails the transport calls.
 	transportGate chan struct{}
