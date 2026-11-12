@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -98,6 +99,41 @@ var electronProfile = []struct {
 // which is the native app's too: aria.log beside them is ours.
 var electronLogs = []string{"aria-sidecar.log", "aria-sidecar.log.1", "crash.log"}
 
+// electronPlace is a directory outside the profile and the logs directory
+// that an Electron release wrote into: the files it kept there, by name.
+// The directory was that release's alone, so once those are gone and it is
+// empty it goes too; with anything else in it, it stays.
+type electronPlace struct {
+	dir   string
+	names []string
+}
+
+// electronServerLogs are the sidecar's own log and its one rotation
+// (cmd/aria-server/logging_windows.go, up to v0.8.2).
+var electronServerLogs = []string{"aria-server.log", "aria-server.log.1"}
+
+// electronElsewhere is what the Electron releases left outside the config
+// directory, for the system the app runs on.
+//
+// Windows only: the sidecar there was a GUI-subsystem program with nowhere
+// to print, so it logged to %LOCALAPPDATA%\aria.fm\logs\aria-server.log
+// itself (rotated at 10 MiB to .1). %LOCALAPPDATA%\aria.fm is the cache
+// directory, which the native app still uses; its logs are in MyGo's logs
+// directory under %APPDATA%, so nothing writes that file or that folder any
+// more (aria.fm-i24e.25). On Linux and macOS the shell captured the
+// sidecar's output into aria-sidecar.log (electronLogs) and there is no
+// such file, so the cache directory there is not looked at.
+func electronElsewhere(goos string, cacheDir func() (string, error)) []electronPlace {
+	if goos != "windows" {
+		return nil
+	}
+	base, err := cacheDir()
+	if err != nil || base == "" {
+		return nil
+	}
+	return []electronPlace{{dir: filepath.Join(base, "aria.fm", "logs"), names: electronServerLogs}}
+}
+
 const (
 	// singletonLock is Chromium's process singleton: a symlink to
 	// "<host>-<pid>" while an Electron aria.fm has this profile open.
@@ -130,16 +166,17 @@ func profileSwept(dir string) bool {
 	return json.Unmarshal(raw, &m) == nil && m.Version >= profileSweepVersion
 }
 
-// sweepElectronProfile removes the Electron profile from dir, and the
-// Electron shell's logs from logs, unless the marker says it has been done.
-// It returns what it removed; ran is false when there was nothing to do
-// (already swept, or no such directory).
+// sweepElectronProfile removes the Electron profile from dir, the Electron
+// shell's logs from logs, and what the Electron releases left in each of
+// elsewhere, unless the marker says it has been done. It returns what it
+// removed, entries outside dir and logs by their full path; ran is false
+// when there was nothing to do (already swept, or no such directory).
 //
 // It writes the marker only after a sweep with no failure, so a profile it
 // couldn't finish (a file still held open, a directory it may not write)
 // is tried again at the next launch. With an Electron aria.fm running on
 // the profile it touches nothing and returns errElectronRunning.
-func sweepElectronProfile(dir, logs string) (res profileSweep, ran bool, err error) {
+func sweepElectronProfile(dir, logs string, elsewhere ...electronPlace) (res profileSweep, ran bool, err error) {
 	if fi, statErr := os.Lstat(dir); statErr != nil || !fi.IsDir() {
 		return res, false, nil
 	}
@@ -179,8 +216,12 @@ func sweepElectronProfile(dir, logs string) (res profileSweep, ran bool, err err
 			return
 		}
 		rel := name
-		if parent != dir {
+		switch parent {
+		case dir:
+		case logs:
 			rel = filepath.Join(filepath.Base(parent), name)
+		default:
+			rel = path
 		}
 		res.Removed = append(res.Removed, rel)
 		res.FreedBytes += size
@@ -191,6 +232,28 @@ func sweepElectronProfile(dir, logs string) (res profileSweep, ran bool, err err
 	if logs != "" {
 		for _, name := range electronLogs {
 			remove(logs, name, kindFile)
+		}
+	}
+	for _, place := range elsewhere {
+		// A real directory, or it isn't the one the Electron release made:
+		// a link named like it is not followed to what it names.
+		fi, err := os.Lstat(place.dir)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				failed = append(failed, err)
+			}
+			continue
+		}
+		if !fi.IsDir() {
+			log.Printf("aria.fm: leaving %s: the Electron app kept a directory there, and this is %s", place.dir, describeMode(fi.Mode()))
+			continue
+		}
+		for _, name := range place.names {
+			remove(place.dir, name, kindFile)
+		}
+		// os.Remove takes a directory only when it is empty.
+		if left, err := os.ReadDir(place.dir); err == nil && len(left) == 0 && os.Remove(place.dir) == nil {
+			res.Removed = append(res.Removed, place.dir)
 		}
 	}
 	if len(failed) > 0 {
@@ -277,7 +340,7 @@ func electronRunning(dir string) bool {
 // here touches the UI.
 func startProfileSweep(dir, logs string) {
 	go func() {
-		res, ran, err := sweepElectronProfile(dir, logs)
+		res, ran, err := sweepElectronProfile(dir, logs, electronElsewhere(runtime.GOOS, os.UserCacheDir)...)
 		switch {
 		case errors.Is(err, errElectronRunning):
 			log.Printf("aria.fm: not removing the Electron profile in %s yet: %v", dir, err)
