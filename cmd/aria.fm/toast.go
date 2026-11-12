@@ -92,8 +92,12 @@ func (s *shell) updateToast(id int, msg string, kind toastKind, icon string) {
 	}
 }
 
+// dismissToast takes a toast off the list. Into a list of its own, not in
+// place: a toast's x is clicked from inside the loop that draws the list,
+// which would otherwise read on through entries shifted under it and build
+// one toast twice (aria.fm-i24e.19.50).
 func (s *shell) dismissToast(id int) {
-	out := s.toasts.items[:0]
+	out := make([]toastItem, 0, len(s.toasts.items))
 	for _, t := range s.toasts.items {
 		if t.id != id {
 			out = append(out, t)

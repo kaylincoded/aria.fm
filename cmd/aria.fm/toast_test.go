@@ -115,3 +115,42 @@ func TestToastStackSharesTheWidestToastsWidth(t *testing.T) {
 		t.Errorf("stack order: first at y=%v, last at y=%v, want the first at top-4 and the newest last", first.Y, last.Y)
 	}
 }
+
+// Dismissing a toast with more under it: the rest of that frame is still
+// drawn right, each toast once (aria.fm-i24e.19.50). The tester panics on
+// two elements under one key, which is what the app logged.
+func TestDismissingAToastLeavesTheOthersWhole(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.toast("one", toastInfo, "")
+	s.toast("two", toastError, "")
+	s.toast("three", toastWarn, "")
+	settle(tt)
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("clicking the first toast's Dismiss with two more under it: %v", r)
+			}
+		}()
+		// The first Dismiss in the frame is the first toast's.
+		if err := tt.Click("Dismiss"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+	}()
+	if tt.HasText("one") || !tt.HasText("two") || !tt.HasText("three") || len(s.toasts.items) != 2 {
+		t.Errorf("after dismissing the first of three: %+v", s.toasts.items)
+	}
+	// The two left close up: the second is now at top-4.
+	if box := toastBox(t, tt, "two"); box.Y != 16 {
+		t.Errorf("the toast left on top sits at y=%v, want top-4", box.Y)
+	}
+	// And the middle one of the two, from the middle of the list.
+	s.toast("four", toastInfo, "")
+	settle(tt)
+	three, _ := tt.Find("three")
+	tt.ClickAt(1280-16-1-12-6, three.Y+three.H/2)
+	settle(tt)
+	if got := labeledCount(tt, "Dismiss"); tt.HasText("three") || got != 2 {
+		t.Errorf("after dismissing the middle toast: %d left, %+v", got, s.toasts.items)
+	}
+}
