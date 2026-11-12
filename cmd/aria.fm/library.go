@@ -44,9 +44,17 @@ func (s *shell) libraryPage(c *ui.Context, _ route, w float32) {
 				})
 				s.shuffleButton(c, q)
 			})
-			tabsRow := ui.Row(c).Gap(4).AlignItems(ui.Center)
+			// One keyed element at every width, a row from sm and a column
+			// below it, and the filter keyed inside it: the web restacks
+			// the same elements with CSS, so the filter keeps the keyboard
+			// when the window crosses 640px. By position the filter was
+			// child 2 of a row above sm and child 1 of a column below, and
+			// MyGo dropped its focus on the way (aria.fm-i24e.19.41).
+			var tabsRow ui.Element
 			if w < bpSM {
-				tabsRow = ui.Column(c).Gap(8)
+				tabsRow = ui.Column(c.Key("library-tabs")).Gap(8)
+			} else {
+				tabsRow = ui.Row(c.Key("library-tabs")).Gap(4).AlignItems(ui.Center)
 			}
 			tabsRow.Children(func() {
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
@@ -210,7 +218,7 @@ func (s *shell) libraryFilter(c *ui.Context, w float32) {
 	if slash {
 		p.box.Focus(c)
 	}
-	box := ui.Row(c).Height(30).Radius(roundFull).Background(k.card).BorderWidth(1).
+	box := ui.Row(c.Key("library-filter")).Height(30).Radius(roundFull).Background(k.card).BorderWidth(1).
 		PaddingX(12).Gap(8).AlignItems(ui.Center)
 	border := k.border
 	if focused {
