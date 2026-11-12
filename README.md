@@ -39,7 +39,7 @@
 - **Volume normalization.** Optional loudness matching between tracks. It also buys back the headroom a locally attenuated stream would otherwise lack.
 - **10-band equalizer.** An RBJ peaking-biquad cascade on the local output path, nine presets, trimmed for headroom so a boosted curve can't clip. It only affects local output and never touches the stream Spotify sees.
 - **Offline cache.** librespot's encrypted-chunk cache with a configurable LRU cap, plus a capped cover-art cache that trims oldest-first.
-- **Linux system integration.** An MPRIS service, so media keys, the lockscreen and the desktop volume sliders route into the same FFI path the in-app controls use. macOS gets `MPNowPlayingInfoCenter` and media keys.
+- **Linux system integration.** An MPRIS service, so media keys, the lockscreen and the desktop volume sliders route into the same FFI path the in-app controls use. On macOS the app has a Now Playing entry in Control Center and answers the media keys, through MyGo's `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter` support.
 - **Fits any window.** A three-state sidebar (labeled, 56px icon rail, off-canvas below 520px), a single-row player bar, and narrow widths that relocate controls into a `⋯` sheet rather than dropping them.
 - **Native, one process.** The whole interface is drawn natively with [MyGo](https://github.com/egoist/mygo) and calls the player core directly: no webview, no local HTTP server, no Node runtime. One executable per platform, and it builds cgo-free everywhere.
 - **Session resilience.** Auto-reconnect with backoff, retry on transient Spotify 5xx, and a strip that says so when aria.fm can't reach Spotify at all.
@@ -199,7 +199,7 @@ aria.fm/
 │   ├── imgproxy/       # cover-art fetch with a host allowlist and a capped disk cache
 │   ├── librespot/      # purego bridge to librespot-ffi (cdylib go:embed'd on linux/darwin)
 │   ├── mpris/          # godbus MPRIS player (Linux)
-│   ├── nowplaying/     # macOS Now Playing (MPNowPlayingInfoCenter) + media keys
+│   ├── nowplaying/     # what macOS Now Playing shows and when (the system side is MyGo's)
 │   ├── radio/          # autoplay station resolve + endless paging/dedup
 │   ├── secretstore/    # OS keyring backend for provider secrets
 │   ├── settings/       # JSON-persisted prefs (volume, cache cap, theme, …)

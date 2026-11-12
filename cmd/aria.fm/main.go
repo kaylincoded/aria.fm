@@ -101,6 +101,8 @@ func main() {
 			// front as a second launch brings it, and the app's own quit.
 			app.ConnectWindow(a, func() { update(front.raise) }, mygo.App.Quit)
 			a.SetEmitter(withEventCapture(&emitter{update: update, s: s, a: a}))
+			// macOS: Now Playing and the media keys (nowplaying.go).
+			startNowPlaying(a, systemNowPlaying(), s.art.coverFetch)
 			go a.Startup()
 			loadLive(a, s, update)
 			mygo.App.OnQuit(a.Shutdown)

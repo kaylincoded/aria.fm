@@ -166,6 +166,7 @@ then needs a row.
 | `shell-guard.js` | none | N/A: same as above (aria.fm-9d8) |
 | `sidecar-log.js` | `applog.go` | ported (gap 5); the 80-line tail for exit reports has no use without a supervisor. The tee: with stderr a pipe, a file or the journal, that still gets the log and any crash while `aria.log` gets everything (aria.fm-i24e.19.51); the cdylib's own lines reach only the file |
 | `sidecar-reclaim.js` | none | N/A: no port to reclaim. The single-instance lock (gap 4) replaces it |
+| The sidecar's macOS Now Playing and media keys (`cmd/aria-server`'s last line, `RunNowPlaying`, pumping its own run loop as a UI-element process) | `nowplaying.go`, `internal/nowplaying` | ported (aria.fm-i24e.19.12), on MyGo's `NowPlaying`: the same controls (play, pause, next, previous, the scrubber), title, artist, album, cover and position. Was missing: nothing called it. Not run on a Mac |
 | `sidecar-supervisor.js` | none | N/A: no sidecar to respawn. A backend panic takes the whole process down instead; decide whether that needs anything beyond the log file |
 | `build/icon.png`, `build/icon.icns` | `packaging/icon/icon.png`, `packaging/icon/icon.icns` (`icon` and `macos.icon` in `mygo.json`) | ported: the same two files, byte for byte |
 | `build/icon.ico` | none | N/A as a file: mygo builds the Windows icon resource from `icon.png` |
