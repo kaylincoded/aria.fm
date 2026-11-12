@@ -101,6 +101,15 @@ func (s *shell) keymap(c *ui.Context) {
 		s.nav.back()
 		return
 	}
+	// The compact bar's More sheet takes Escape before anything else does,
+	// and alone: NowPlayingBar's listener captures the key and stops it, or
+	// the press would also close lyrics or pop the page under the sheet
+	// (aria.fm-i24e.19.18). Like that listener it goes by the open state,
+	// not by whether the sheet is drawn.
+	if s.moreOpen && c.Shortcut(0, ui.KeyEscape) {
+		s.moreOpen = false
+		return
+	}
 	// Lyrics takes Escape before the nav stack, except under overlays that
 	// handle Escape themselves, so one press never closes two things
 	// (aria.fm-df1h).
