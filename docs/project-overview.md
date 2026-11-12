@@ -73,5 +73,4 @@ cmd/*-smoke, *-probe    # standalone diagnostics
 
 [performance-analysis.md](./performance-analysis.md) is the 2026-05-26 audit
 (Wails era); [perf-research-2026-07-13.md](./perf-research-2026-07-13.md) is the
-later home-page / artist-page latency plan. Both predate the native UI. The
-perf gate is being rebuilt for it (aria.fm-i24e.8).
+later home-page / artist-page latency plan. Both predate the native UI. The perf gate was rebuilt for it, in-process: `scripts/perf-harness.sh` (aria.fm-i24e.8).

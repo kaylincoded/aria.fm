@@ -43,7 +43,7 @@
 - **Fits any window.** A three-state sidebar (labeled, 56px icon rail, off-canvas below 520px), a single-row player bar, and narrow widths that relocate controls into a `⋯` sheet rather than dropping them.
 - **Native, one process.** The whole interface is drawn natively with [MyGo](https://github.com/egoist/mygo) and calls the player core directly: no webview, no local HTTP server, no Node runtime. One executable per platform, and it builds cgo-free everywhere.
 - **Session resilience.** Auto-reconnect with backoff, retry on transient Spotify 5xx, and a strip that says so when aria.fm can't reach Spotify at all.
-- **License-clean.** MIT throughout, including the librespot crate. No GPL-adjacent Spotify client was used as an influence source.
+- **License-clean.** aria.fm is MIT. What it links and embeds is MIT, Apache-2.0, BSD or ISC almost throughout; the audio decoders inside the playback library are MPL-2.0, used unmodified. Every license is in `THIRD-PARTY-NOTICES.txt`, in every package and in Preferences ▸ About; the deb also carries it as its copyright file (`cmd/finish-deb`). No GPL-adjacent Spotify client was used as an influence source.
 
 ## Install
 

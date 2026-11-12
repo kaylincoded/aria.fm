@@ -18,6 +18,13 @@ var livingDocs = []string{
 	"docs/motion-and-shaders.md",
 	"packaging/README.md",
 	"packaging/flatpak/fm.aria.Client.yml",
+	"AGENTS.md",
+	"docs/architecture.md",
+	"docs/RELEASING.md",
+	"docs/index.md",
+	"docs/project-overview.md",
+	"docs/source-tree-analysis.md",
+	"docs/releases/README.md",
 }
 
 // repoPath finds a path into the tree written in prose: one of the
@@ -31,6 +38,12 @@ var goneOnPurpose = map[string][]string{
 	"docs/theming.md": {
 		"scripts/check-theme-tokens.sh",  // "Two gates of the web frontend went with it"
 		"scripts/theme-contact-sheet.sh", // the same paragraph
+	},
+	"docs/architecture.md": {
+		"cmd/aria-server", // "Until the cut-over the same backend sat behind …"
+	},
+	"docs/RELEASING.md": {
+		"docs/releases/v0.9.0-rc1.md", // an example: "when there is something to say to testers"
 	},
 }
 
@@ -135,5 +148,69 @@ func TestTheLockNotesAreForThePinnedMyGo(t *testing.T) {
 	// The line the notes tell a reader to look for is the one the app logs.
 	if !strings.Contains(read(t, "cmd/aria.fm/applog.go"), `log.Printf("aria.fm: logging to %s"`) {
 		t.Error("cmd/aria.fm/applog.go no longer logs \"aria.fm: logging to …\", which docs/architecture.md tells a reader to count")
+	}
+}
+
+// The living documents were read against the tree after the two fix runs
+// (aria.fm-i24e.19, aria.fm-i24e.21 to .25) and this round, and described
+// several things as they were before: where the backend is built, what the
+// log does with a terminal or a pipe, how an AppImage is updated, how long
+// the tests take, a perf gate "being rebuilt" that had been, and a license
+// claim the notices contradict (aria.fm-i24e.33). Each statement that was
+// false is held gone, and what replaced it held present, with the code it
+// describes checked where one line can say it.
+func TestDocsFollowTheFixRuns(t *testing.T) {
+	flat := func(rel string) string { return strings.Join(strings.Fields(read(t, rel)), " ") }
+	for _, c := range []struct {
+		doc    string
+		gone   []string
+		states []string
+	}{
+		{"docs/architecture.md",
+			[]string{"`openApp()`", "about 2.5 minutes", "The UI offers a restart through MyGo's `App.Relaunch`.", "Without a terminal the file takes over fds 1 and 2, which also catches"},
+			[]string{"`boot.Open()`", "`$APPDIR`", "`bootfail.go`", "`hangup_unix.go`", "`AppImageMovedError`", "`settings.Open`", "`cmd/finish-deb`", "can't update itself"}},
+		{"docs/RELEASING.md",
+			[]string{"about 2.5 minutes", "the AppImage replaces the file at `$APPIMAGE`;"},
+			[]string{"`$APPDIR`", "moved or renamed while it runs"}},
+		{"docs/development-guide.md",
+			[]string{"~2.5 min", "is being rebuilt", "Launched without a terminal, the file also takes stdout/stderr, so it catches"},
+			[]string{"settings.unreadable-", "`scripts/perf-harness.sh`", "a pipe, a file or the journal"}},
+		{"AGENTS.md", []string{"2.5 minutes"}, nil},
+		{"README.md", []string{"MIT throughout"}, []string{"`cmd/finish-deb`", "THIRD-PARTY-NOTICES.txt"}},
+		{"docs/source-tree-analysis.md",
+			[]string{"openApp", "mac-sign-app"},
+			[]string{"boot/", "repocheck/", "finish-deb/", "boot.Open"}},
+		{"docs/index.md", []string{"openApp"}, []string{"internal/boot"}},
+		{"docs/project-overview.md", []string{"is being rebuilt"}, []string{"`scripts/perf-harness.sh`"}},
+		{"docs/theming.md", []string{"(`main.go`) — the pre-paint"}, []string{"(`window.go`)"}},
+	} {
+		text := flat(c.doc)
+		for _, stale := range c.gone {
+			if strings.Contains(text, stale) {
+				t.Errorf("%s still says %q", c.doc, stale)
+			}
+		}
+		for _, want := range c.states {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", c.doc, want)
+			}
+		}
+	}
+
+	// The code those statements describe.
+	for file, has := range map[string]string{
+		"cmd/aria.fm/main.go":          "boot.Open()",
+		"cmd/aria.fm/window.go":        `BackgroundColor: "#000000"`,
+		"cmd/aria.fm/applog.go":        "alsoTo{file: f, also: os.Stderr}",
+		"internal/updater/appimage.go": "type AppImageMovedError struct",
+		"internal/boot/boot.go":        "settings.Open(",
+		"scripts/package-native.sh":    "go run ./cmd/finish-deb",
+	} {
+		if !strings.Contains(read(t, file), has) {
+			t.Errorf("%s no longer has %q, which the documents describe: read them again", file, has)
+		}
+	}
+	if exists("scripts/mac-sign-app.sh") || !exists("scripts/perf-harness.sh") || !exists("cmd/perf-harness") {
+		t.Error("the scripts the documents name, or leave out, are not as they were read")
 	}
 }

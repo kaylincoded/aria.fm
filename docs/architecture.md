@@ -91,9 +91,13 @@ the ones electron-builder gave them so installs in the field keep updating.
    between them.
 2. `setupLogging()` (`applog*.go`) opens `aria.log` in MyGo's logs directory
    (`~/.config/aria.fm/logs` on Linux, `~/Library/Logs/aria.fm` on macOS),
-   rotating it to `aria.log.1` at open once it passes 10 MB. Without a
-   terminal the file takes over fds 1 and 2, which also catches the cdylib's
-   own logger and Go crash reports.
+   rotating it to `aria.log.1` at open once it passes 10 MB. With a terminal, the terminal keeps the output and the file gets every
+   line and any crash, and goes on getting the lines when the terminal is
+   closed. Without one the file takes over fds 1 and 2, which also catches
+   the cdylib's own logger and Go crash reports; when stderr went to a pipe,
+   a file or the journal, that still gets a copy of the log and any crash.
+   On Unix a closed terminal's SIGHUP quits the app as SIGINT and SIGTERM do
+   (`hangup_unix.go`), so the quit runs its listeners.
    Before anything else starts, on Windows and Linux, `retireElectronApp`
    (`electronapp.go`) looks for a 0.8.x Electron aria.fm still running on the
    same config directory, as after its own update or a package upgraded
@@ -101,11 +105,15 @@ the ones electron-builder gave them so installs in the field keep updating.
    the process `SingletonLock` names, which Electron answers by quitting) and
    waits up to 10s for it to exit, so two players are not left on the
    account. It never ends a process.
-3. In `WhenReady`, `openApp()` builds `app.App`: it registers the Spotify
+3. In `WhenReady`, `boot.Open()` (`internal/boot`) builds `app.App`: it registers the Spotify
    provider with the Providers SDK host (`aria.fm/sdk/host`, secrets in
    `internal/secretstore`), opens the librespot session and the audio player
-   (either may fail and stay `nil`), resolves the cache root, opens
-   `settings`, and calls `app.New`. Cover art goes through an in-process
+   (either may fail and stay `nil`), resolves the cache root, opens `settings` through `settings.Open`, which
+   always returns a store (a `settings.json` that does not load is moved
+   aside and the app starts from the defaults, with a toast saying where the
+   old file is), and calls `app.New`. If the backend cannot be built at all,
+   an error dialog says so and names `aria.log` before the process exits
+   (`bootfail.go`). Cover art goes through an in-process
    `imgproxy.Service` (disk cache, provider-declared host allowlist,
    background sweeper).
 4. The window is created (1280×800, min 360×480; on macOS a hidden title bar
@@ -228,10 +236,18 @@ snapshots 100 tracks per seed so a station page is stable on revisit.
 ### Self-update
 `internal/updater` checks the GitLab releases API, picks the asset for this
 platform and architecture, and verifies its minisign signature against
-`aria-fm-release.pub` before applying. Linux replaces the running binary or
-`$APPIMAGE` in place (effective on next launch); macOS swaps the whole `.app`
-from the release zip; Windows downloads and launches the NSIS installer. The
-UI offers a restart through MyGo's `App.Relaunch`.
+`aria-fm-release.pub` before applying. Linux replaces the running binary in place, or, under an AppImage, the
+image file (effective on next launch). `$APPIMAGE` names that file only when
+the running executable is inside `$APPDIR`, the runtime's mount
+(`internal/updater/appimage.go`): a program started from another AppImage
+inherits both variables, and that program's file is never replaced. An
+AppImage moved or renamed while it runs is refused with an
+`AppImageMovedError` saying so, since nothing tells the process where it went;
+an install that cannot locate its own executable is reported as one that
+can't update itself. macOS swaps the whole `.app` from the release zip;
+Windows downloads and launches the NSIS installer. "Restart now" is MyGo's
+`App.Relaunch`, and under an AppImage it quits and starts the updated image
+file instead (`relaunch.go`).
 
 ## Concurrency model
 
@@ -259,7 +275,7 @@ all (`task test` stages the cdylib first). `cmd/aria.fm` carries the bulk:
 layout tests that draw real frames through a test harness
 (`harness_test.go`; set `ARIA_SHOTS=<dir>` to write PNGs of what they draw),
 end-to-end tests against a fake backend, and parity tests against the old
-TSX behavior. They take about 2.5 minutes, and on Linux they need Pango and
+TSX behavior. They take about 7 minutes, and on Linux they need Pango and
 fontconfig for real text layout (CI installs `libpangocairo-1.0-0`,
 `libpangoft2-1.0-0` and `fonts-dejavu-core`). The `cmd/*-smoke` and
 `cmd/*-probe` programs are manual diagnostics. CI also runs the behavior
@@ -279,7 +295,9 @@ the version into `mygo.json` (name `aria.fm`, slug `aria-fm`, identifier
   `aria.fm-<ver>[-arm64].AppImage` (appimagetool and the static type2
   runtime, both sha256-pinned; no libfuse2 needed), and
   `aria-fm_<ver>_<amd64|arm64>.deb` (installs `/opt/aria-fm`,
-  `/usr/bin/aria-fm`). `TARGET_ARCH=aarch64` cross-builds.
+  `/usr/bin/aria-fm`; finished by `cmd/finish-deb`, which adds the
+  postinst, the desktop entry's keys, `Section: sound`, a `Homepage` and the
+  copyright file). `TARGET_ARCH=aarch64` cross-builds.
 - **win**: `aria-fm-setup-<tag>.exe`, MyGo's NSIS installer (needs
   `makensis`), a per-user install under `%LOCALAPPDATA%\Programs\aria.fm`,
   with `librespot_ffi.dll` beside `aria.fm.exe`. Unsigned.

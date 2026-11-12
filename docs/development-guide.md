@@ -63,12 +63,17 @@ and opens no device, so it runs beside the real app.
 - **Log:** `aria.log` in MyGo's logs directory (`~/.config/aria.fm/logs` on
   Linux, `~/Library/Logs/aria.fm` on macOS), rotated to `aria.log.1` past
   10 MB. Launched without a terminal, the file also takes stdout/stderr, so it
-  catches the cdylib's output and Go crash reports.
+  gets the cdylib's output and Go crash reports, and when stderr was a pipe, a
+  file or the journal that still gets a copy. From a terminal, the terminal
+  shows the log and the file keeps getting it after the terminal closes.
 - **Settings:** `settings.json`, with UI-only prefs (sidebar mode, zoom) in
   `ui.json` beside it. `cutover.json` in the same directory records the
   one-time removal of the Electron releases' Chromium profile (`Cache`,
   `GPUCache`, `Cookies` and the rest, by exact name; `electronprofile.go`),
-  with what was removed. Delete it to have the next launch look again.
+  with what was removed. Delete it to have the next launch look again. A
+  `settings.json` that does not load is moved aside to
+  `settings.unreadable-<UTC time>.json` beside it, never deleted, and the app
+  starts from the defaults and says so.
 
 Useful env vars: `ARIA_LIBRESPOT_FFI` (load a local cdylib instead of the
 embedded one, for FFI iteration), `LIBRESPOT_FFI_LIB` (fetch script: stage a
@@ -124,7 +129,7 @@ and Linux desktop metadata.
 
 ```bash
 task test                 # stages cdylib, then go test ./...
-go test ./cmd/aria.fm     # the UI tests alone (~2.5 min)
+go test ./cmd/aria.fm     # the UI tests alone (~7 min)
 task test:race            # go test -race -count=1 -timeout 60m ./... (~30 min)
 task lint                 # a pinned golangci-lint through go run (below)
 ```
@@ -229,5 +234,6 @@ watch the app behave during an outage.
 audit; [perf-research-2026-07-13.md](./perf-research-2026-07-13.md) the
 later plan. Both predate the native UI, so their frontend findings describe
 the old React app. Before acting on either, capture a baseline (Go `pprof`).
-The automated perf gate went with the Electron harness and is being rebuilt
-(aria.fm-i24e.8).
+The perf gate was rebuilt in-process (aria.fm-i24e.8): `scripts/perf-harness.sh`
+drives `cmd/perf-harness` against the signed-in account; its header says how
+to run it and what it compares.
