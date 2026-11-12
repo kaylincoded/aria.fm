@@ -245,7 +245,7 @@ dylibs. Check, don't assume.
 on tags — its rules are push/MR — so a tag pipeline will happily package a
 commit whose tests never ran.
 
-`check` runs `go test ./...` (the `cmd/aria.fm` tests take about 2.5 minutes,
+`check` runs `go test ./...` (the `cmd/aria.fm` tests take about 7 minutes,
 and on Linux need Pango and fontconfig for real text layout), the behavior
 gates, and the darwin/windows cross-compiles. Locally, the same gates:
 `scripts/ci-local.sh` (wired as a pre-push hook; run `scripts/install-hooks.sh`
@@ -700,7 +700,10 @@ the first native release, N-1 is the Electron 0.8.1 — see "The first native
 release" above.
 
 Each platform applies differently, and each depends on the asset names staying
-what they are: the AppImage replaces the file at `$APPIMAGE`; macOS downloads
+what they are: the AppImage replaces the file at `$APPIMAGE`, which the
+updater trusts only when the running executable is inside `$APPDIR` (an
+AppImage moved or renamed while it runs is refused with a message, not
+updated at the path it left); macOS downloads
 the zip and swaps the `.app`; Windows downloads and runs the installer.
 
 Watch for the three distinct outcomes the updater separates — up to date,

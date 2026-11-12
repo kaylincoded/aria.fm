@@ -43,8 +43,7 @@ directory, no Electron, no HTTP API and no Node or Bun in the build.
 - **Backend calls never run on the main thread.** UI state belongs to it;
   use `load`, `s.run` or `s.do`, and come back through `update` /
   `win.Update`.
-- **Tests:** `go test ./...` at the root. The `cmd/aria.fm` tests take about
-  2.5 minutes, and on Linux they need Pango and fontconfig, or MyGo falls
+- **Tests:** `go test ./...` at the root. The `cmd/aria.fm` tests take about 7 minutes, and on Linux they need Pango and fontconfig, or MyGo falls
   back to a stub text engine and the layout tests measure that instead
   (CI installs `libpangocairo-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core`).
   `go test ./cmd/aria.fm -run <Name>` for one test.
