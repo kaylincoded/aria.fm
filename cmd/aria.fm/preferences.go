@@ -79,12 +79,10 @@ func (s *shell) prefs() *prefs {
 }
 
 // preferences draws the modal, and owns the chord that opens it. It runs
-// every frame, open or not: the theme the app wears is chosen here but
-// belongs to the app, so it boots from here too.
+// every frame the shell is drawn, open or not.
 func (s *shell) preferences(c *ui.Context, w float32) {
 	k := &s.k
 	p := s.prefs()
-	s.bootTheme()
 	// Cmd/Ctrl+, opens Preferences — Spotify/macOS standard. It toggles,
 	// as the frontend's does.
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {

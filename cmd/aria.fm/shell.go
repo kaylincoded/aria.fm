@@ -210,6 +210,10 @@ func (s *shell) view(c *ui.Context) {
 	// the player, seeking — is anchored to the same instant the view was
 	// drawn at (aria.fm-epux.9).
 	s.now = c.Now()
+	// The stored theme is the app's, whoever is signed in: it is applied
+	// before anything reads the tokens, the stages included, as App.tsx
+	// applies it on mount (aria.fm-i24e.19.30).
+	s.bootTheme()
 	// A picked theme's cross-fade sets this frame's tokens before anything
 	// reads them (themefade.go).
 	s.stepThemeFade(c)
@@ -245,6 +249,10 @@ func (s *shell) view(c *ui.Context) {
 		// takes the whole window with no chrome (stages.go). Toasts live
 		// above App, so they survive.
 		if s.stage(c, w) {
+			// Zoom works before sign-in, so its chords and its readout do
+			// too: App.tsx binds them outside the signed-in keymap and
+			// renders ZoomHud on both stages.
+			s.zoomHud(c, w)
 			s.drawToasts(c)
 			return
 		}
