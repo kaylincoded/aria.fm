@@ -42,10 +42,8 @@ func loadLive(a *app.App, s *shell, update func(func())) {
 	// The backend owns the What's New gate; nothing pending means stay
 	// silent (aria.fm-7lx1).
 	s.pendingWhatsNew()
+	s.seedQueue()
 	go func() {
-		if q, err := a.GetQueue(); err == nil && q != nil {
-			update(func() { s.queued = q.Queued; s.setQueue(q) })
-		}
 		if seed := a.ActiveRadioSeed(); seed != "" {
 			update(func() { s.radioOn, s.radioSeed = true, seed })
 		}
@@ -56,6 +54,21 @@ func loadLive(a *app.App, s *shell, update func(func())) {
 		if ps, err := a.CurrentPlaybackSnapshot(); err == nil && ps != nil {
 			at := time.Now()
 			update(func() { s.seedPlayback(ps, at) })
+		}
+	}()
+}
+
+// seedQueue is lib/queueCount's one read at mount, "so a queue built in an
+// earlier run shows up before the first queue:state event (which only
+// fires on a change)": the bar's badge is right as the window opens. Beside
+// the main thread, and only loadLive asks: the fixture the tests draw is
+// loaded without it, which is why a fixture frame shows no count where the
+// web, given the same fixture, shows its two (aria.fm-i24e.19.47).
+func (s *shell) seedQueue() {
+	b := s.b
+	go func() {
+		if q, err := b.GetQueue(); err == nil && q != nil {
+			s.update(func() { s.queued = q.Queued; s.setQueue(q) })
 		}
 	}()
 }
