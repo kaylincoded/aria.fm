@@ -251,9 +251,9 @@ func (s *shell) view(c *ui.Context) {
 		if s.stage(c, w) {
 			// Zoom works before sign-in, so its chords and its readout do
 			// too: App.tsx binds them outside the signed-in keymap and
-			// renders ZoomHud on both stages.
-			s.zoomHud(c, w)
+			// renders ZoomHud on both stages, over the toasts.
 			s.drawToasts(c)
+			s.zoomHud(c, w)
 			return
 		}
 		// On macOS with the rail, the back bar is one title strip across
@@ -286,15 +286,26 @@ func (s *shell) view(c *ui.Context) {
 		if fn := panels["queue"]; fn != nil {
 			fn(s, c, w)
 		}
-		for _, name := range overlayOrder {
-			if fn := overlays[name]; fn != nil {
-				fn(s, c, w)
+		// Toast.tsx's stack is z-50: over the dialogs, and under the palette
+		// (z-60), the sign-out confirm and the zoom readout (z-70) and the
+		// context menu (z-60), which dim it or cover it
+		// (aria.fm-i24e.19.50).
+		for _, over := range []bool{false, true} {
+			for _, name := range overlayOrder {
+				if fn := overlays[name]; fn != nil && overToasts[name] == over {
+					fn(s, c, w)
+				}
+			}
+			if !over {
+				s.drawToasts(c)
 			}
 		}
 		s.drawMenu(c)
-		s.drawToasts(c)
 	})
 }
+
+// overToasts names the overlays drawn after the toasts.
+var overToasts = map[string]bool{"palette": true, "sign-out": true, "zoom-hud": true}
 
 // panels are side panels beside the page (the queue); overlays are the
 // dialogs and stages drawn over everything (preferences, credits, sign-out,
