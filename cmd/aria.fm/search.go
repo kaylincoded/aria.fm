@@ -180,10 +180,16 @@ func (s *shell) runSearch(c *ui.Context, p *searchState, trimmed string) (loadin
 		c.After(wait)
 		return p.loading
 	}
-	p.sent = trimmed
+	key := "search:" + itoa(searchPageSize) + ":" + trimmed
+	if trimmed != p.sent {
+		// Every debounce asks the backend, as SearchPage's effect does: a
+		// query typed again is sent again, whatever its last answer was,
+		// and says so again if it fails (aria.fm-i24e.19.1).
+		s.forget(key)
+		p.sent, p.errKey = trimmed, ""
+	}
 	uid, _ := peek[string](s, "user:id")
 	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
-	key := "search:" + itoa(searchPageSize) + ":" + trimmed
 	r, done, err := load(s, key, func(b Backend) (*sdk.SearchResponse, error) {
 		return b.Search(trimmed, searchKinds, searchPageSize, 0)
 	})

@@ -30,6 +30,9 @@ func (s *shell) openArtistMenu(el ui.Element, a *types.Artist) {
 }
 
 func (s *shell) trackMenu(t *types.Track) []menuItem {
+	// A menu asks under its own name: each open is an ensure, so a list
+	// that failed for the last one is fetched again (load.go).
+	defer s.asking("menu")()
 	id, uri := t.ID, t.URI
 	saved, known := s.isSaved(libTrack, id)
 	uid, _ := peek[string](s, "user:id")
@@ -161,6 +164,7 @@ func (s *shell) artistMenu(a *types.Artist) []menuItem {
 // playlistMenu is buildPlaylistMenu; onEdit and onDelete are offered for
 // the listener's own playlists when given.
 func (s *shell) playlistMenu(p *types.Playlist, onEdit, onDelete func()) []menuItem {
+	defer s.asking("menu")()
 	id, uri := p.ID, p.URI
 	uid, _ := peek[string](s, "user:id")
 	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
