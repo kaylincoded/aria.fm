@@ -151,19 +151,43 @@ func (s *shell) cacheTab(c *ui.Context, p *prefs) {
 }
 
 // cacheSlider is the <input type="range" className="w-full accent-primary">:
-// a full-width track filled to the thumb in the brand colour.
+// Chromium's own range control, which the TSX leaves as it comes, drawn
+// here to its measure (aria.fm-i24e.19.37). The track is 8 tall with a
+// hairline around it, from 1 inside the box to 1 inside it, filled in the
+// accent up to the thumb. The thumb is 16px, its center traveling from 8
+// inside the box to 8 inside it, and its disc is painted half a pixel
+// inside that: 15 across.
 func (s *shell) cacheSlider(c *ui.Context, p *prefs) {
 	k := &s.k
-	sl := ui.SliderBase(c.Key("cache-limit"), &p.draftGiB, 0, 50).Step(1).Height(16).PaddingX(7).
+	sl := ui.SliderBase(c.Key("cache-limit"), &p.draftGiB, 0, 50).Step(1).Height(16).PaddingX(8).
 		Label("Audio cache limit").Disabled(p.busy)
 	at := float32(p.draftGiB / 50)
 	sl.Opacity(dim(p.busy, 0.5)).Draw(func(pt *ui.Painter, r ui.Rect) {
-		x0, w := r.X+7, r.W-14
 		y := r.Y + r.H/2
-		pt.Fill(ui.Rect{X: x0, Y: y - 2, W: w, H: 4}, k.secondary, 2)
-		pt.Fill(ui.Rect{X: x0, Y: y - 2, W: w * at, H: 4}, k.primary, 2)
-		pt.Fill(ui.Rect{X: x0 + w*at - 7, Y: y - 7, W: 14, H: 14}, k.primary, 7)
+		thumb := r.X + 8 + (r.W-16)*at
+		track := ui.Rect{X: r.X + 1, Y: y - 4, W: r.W - 2, H: 8}
+		rangeBar(pt, track, rangeTrack)
+		track.W = thumb - track.X
+		rangeBar(pt, track, k.primary)
+		pt.Fill(ui.Rect{X: thumb - 7.5, Y: y - 7.5, W: 15, H: 15}, k.primary, 7.5)
 	})
+}
+
+// rangeTrack and rangeEdge are the colors Chromium draws a range input's
+// track and its hairline in under the light scheme. The app is dark, but an
+// accent that does not stand 3:1 off the dark scheme's track flips the
+// control to the light one, and the brand rose, which is every theme's
+// accent, does not (2.99:1): the track is light on every theme.
+var (
+	rangeTrack = ui.Hex("#efefef")
+	rangeEdge  = ui.Hex("#767676")
+)
+
+// rangeBar is one run of the stock range's track: a pill in fill with the
+// hairline around it, which Chromium lays at half strength over the fill.
+func rangeBar(pt *ui.Painter, r ui.Rect, fill ui.Color) {
+	pt.Fill(r, lerpColor(fill, rangeEdge, 0.5), r.H/2)
+	pt.Fill(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, fill, r.H/2-1)
 }
 
 func (s *shell) applyCacheLimit(p *prefs) {
