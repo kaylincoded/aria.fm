@@ -266,3 +266,60 @@ func TestSubmenuHangsBesideTheMenuAsMeasured(t *testing.T) {
 		settle(tt)
 	}
 }
+
+// The palette's exit row is an item of the list (CommandPalette.tsx:854):
+// `sticky bottom-[-8px] -mx-2 -mb-2 mt-1.5` inside the `max-h-[52vh]
+// overflow-y-auto p-2` scroller, so the 52vh holds the rows and the exit
+// row both, the row pinned to the scroller's bottom edge, 6 under the last
+// row when nothing overflows. Here the scroller took the whole 52vh and
+// the exit row was drawn under it: the panel was 41 taller with a long
+// list (508 for 467 in a window 800 high) and 2 taller with a short one.
+func TestPaletteExitRowIsInsideTheLists52vh(t *testing.T) {
+	const band, border, exitH = 49, 1, 41 // py-3.5 text-sm and a rule; py-2.5 text-sm and a rule
+	for _, h := range []int{800, 500} {
+		_, tt, _ := openPalette(t, 1280, h, "night")
+		shot(t, tt, "leftover-palette-results-"+itoa(h))
+		panel := found(t, tt, "Command palette")
+		exit := found(t, tt, "See all results for “night”")
+		list := float32(h) * 0.52
+		if want := border + band + list + border; !near1(panel.H, want) {
+			t.Errorf("%d high: the palette is %.1f tall with a list that overflows, the frontend's %.1f", h, panel.H, want)
+		}
+		if !near1(exit.H, exitH) {
+			t.Errorf("%d high: the exit row is %.1f tall, the frontend's %d", h, exit.H, exitH)
+		}
+		if !near1(exit.Y+exit.H, panel.Y+border+band+list) {
+			t.Errorf("%d high: the exit row ends at y=%.1f; the list's 52vh ends at %.1f", h, exit.Y+exit.H, panel.Y+border+band+list)
+		}
+	}
+
+	// A row the arrows bring up from under the list's end is shown whole
+	// above the exit row. The frontend's ends under it: cmdk scrolls the
+	// row to the scroller's edge, which the sticky exit row covers
+	// (PARITY.md, kept native).
+	s, tt, _ := openPalette(t, 1280, 800, "night")
+	p := s.paletteState()
+	for i := 0; i < 12 && p.sel != "album-ca-3"; i++ {
+		tt.Key(0, ui.KeyDown)
+		settle(tt)
+	}
+	shot(t, tt, "leftover-palette-arrowed-to-the-fold")
+	row, exit := found(t, tt, "Nightjar"), found(t, tt, "See all results for “night”")
+	if p.sel != "album-ca-3" || row.H < 50 || row.Y+row.H > exit.Y {
+		t.Errorf("selected %q; its row is at y=%.1f, %.1f tall, and the exit row starts at %.1f: the selected row is not whole above it",
+			p.sel, row.Y, row.H, exit.Y)
+	}
+
+	// Nothing but the exit row: the list's p-2 above it, its mt-1.5, and
+	// the bottom padding its -mb-2 takes back.
+	_, tt, _ = openPalette(t, 1280, 800, "zzz")
+	shot(t, tt, "leftover-palette-exit-alone")
+	panel := found(t, tt, "Command palette")
+	exit = found(t, tt, "See all results for “zzz”")
+	if want := float32(border + band + 8 + 6 + exitH + border); !near1(panel.H, want) {
+		t.Errorf("the palette with the exit row alone is %.1f tall, the frontend's %.1f", panel.H, want)
+	}
+	if want := panel.Y + border + band + 8 + 6; !near1(exit.Y, want) {
+		t.Errorf("the exit row alone is at y=%.1f, the frontend's at %.1f", exit.Y, want)
+	}
+}
