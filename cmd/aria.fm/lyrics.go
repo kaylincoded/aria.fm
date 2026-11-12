@@ -208,8 +208,12 @@ func (s *shell) lyricsLines(c *ui.Context, uri string, ly *types.Lyrics, w float
 	if st.scroll.Y != st.lastY && now.After(st.programmaticUntil) {
 		st.autoPaused, st.resumeAt = true, now.Add(lyricsAutoResume)
 	}
+	// The pause ending recenters by itself, as the component's effect on
+	// [focusIndex, autoPaused] does: waiting for the next line would leave the
+	// page where the listener put it, for good while playback is paused.
+	resumed := false
 	if st.autoPaused && !now.Before(st.resumeAt) {
-		st.autoPaused = false
+		st.autoPaused, resumed = false, true
 	}
 
 	// Top and bottom padding of 50vh, so the first and last line can both
@@ -255,7 +259,7 @@ func (s *shell) lyricsLines(c *ui.Context, uri string, ly *types.Lyrics, w float
 		// The resize path: re-center at once rather than animating across a
 		// layout the listener just changed.
 		st.recenter(focus, now, true)
-	case !st.autoPaused && focus != st.lastFocus:
+	case !st.autoPaused && (focus != st.lastFocus || resumed):
 		st.recenter(focus, now, false)
 	}
 	st.lastFocus, st.lastY, st.gliding = focus, st.scroll.Y, st.scroll.Scrolling()
