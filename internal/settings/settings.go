@@ -330,11 +330,23 @@ func (s *Store) CreatedFresh() bool {
 	return s.createdFresh
 }
 
-// Get returns the current Settings by value (callers cannot mutate).
+// Get returns a copy of the current Settings that shares nothing with the
+// store: writing into it, the EQ's gains included, changes only the copy
+// (aria.fm-i24e.33). The gains used to come out as the store's own array, so
+// a band written into what Get returned was in the store with no save, and
+// in the file at the next save of anything else.
 func (s *Store) Get() Settings {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.settings
+	return detached(s.settings)
+}
+
+// detached returns v with every reference in it cloned, so the result and v
+// can be written independently. Settings has one (TestSettingsCopyIsDeep
+// fails when it gains another): the EQ's gains.
+func detached(v Settings) Settings {
+	v.Audio.EQ.Gains = slices.Clone(v.Audio.EQ.Gains)
+	return v
 }
 
 // Update applies fn under the write lock and persists the result. The edit
@@ -348,13 +360,12 @@ func (s *Store) Get() Settings {
 func (s *Store) Update(fn func(*Settings)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prev, next := s.settings, s.settings
-	// The one reference in Settings (TestSettingsCopyIsDeep): fn may write
-	// into it in place, and the array is shared with prev and with every
-	// copy Get handed out.
-	next.Audio.EQ.Gains = slices.Clone(next.Audio.EQ.Gains)
+	// fn may write into the gains in place, so it gets its own array; and it
+	// may leave a slice of the caller's there, so what is kept is detached
+	// again (aria.fm-i24e.33).
+	prev, next := s.settings, detached(s.settings)
 	fn(&next)
-	s.settings = next
+	s.settings = detached(next)
 	if err := s.save(); err != nil {
 		s.settings = prev
 		return err
