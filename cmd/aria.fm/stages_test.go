@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -228,6 +229,56 @@ func TestSignInHeadlineWrapsAtTheDefaultWindow(t *testing.T) {
 		// orphan, so the block is well under the column's 460.
 		if c.lines == 2 && box.W > 330 {
 			t.Errorf("%d wide: the wrapped headline is %v wide, not balanced", c.w, box.W)
+		}
+	}
+}
+
+// bareAria finds "aria" where the product's name, aria.fm, is meant: the
+// word on its own, not followed by ".fm".
+func bareAria(s string) bool {
+	for i := 0; ; {
+		j := strings.Index(s[i:], "aria")
+		if j < 0 {
+			return false
+		}
+		i += j
+		before := i == 0 || !isWordByte(s[i-1])
+		after := s[i+4:]
+		if before && !strings.HasPrefix(after, ".fm") && (after == "" || !isWordByte(after[0])) {
+			return true
+		}
+		i += 4
+	}
+}
+
+func isWordByte(b byte) bool {
+	return b == '_' || b == '-' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+}
+
+// The product is aria.fm in everything a listener reads. The account-blocked
+// prompt said "so aria can't stream on a Free account", carried over from
+// App.tsx:1180 (aria.fm-i24e.19.50).
+func TestAccountBlockedCopyNamesTheProduct(t *testing.T) {
+	for _, state := range []string{sessionPremiumRequired, sessionNotRegistered} {
+		s, tt, _ := newTestShell(t, 1280, 800, false)
+		s.acct.session = state
+		settle(tt)
+		seen := false
+		for _, text := range tt.Texts() {
+			// The wordmark is two runs, "aria" and ".fm", side by side.
+			if text == "aria" {
+				continue
+			}
+			seen = seen || strings.Contains(text, "aria.fm")
+			if bareAria(text) {
+				t.Errorf("%s: %q says \"aria\" where the product is aria.fm", state, text)
+			}
+		}
+		if !seen {
+			t.Errorf("%s: the prompt never names aria.fm", state)
+		}
+		if state == sessionPremiumRequired && !tt.HasText("so aria.fm can't stream on a Free account") {
+			t.Error("the Premium prompt does not say \"so aria.fm can't stream on a Free account\"")
 		}
 	}
 }

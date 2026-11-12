@@ -243,8 +243,10 @@ func (s *shell) signInMark(p *ui.Painter, r ui.Rect) {
 // forward.
 func (s *shell) accountBlocked(c *ui.Context, state string) {
 	k := &s.k
+	// App.tsx's hint says "so aria can't stream"; the product is aria.fm in
+	// everything a listener reads (aria.fm-i24e.19.50).
 	title, hint := "aria.fm needs Spotify Premium",
-		"This Spotify account is on the Free plan. Playback runs through Spotify's device protocol, which is Premium-only — so aria can't stream on a Free account. Sign in with a Premium account to continue."
+		"This Spotify account is on the Free plan. Playback runs through Spotify's device protocol, which is Premium-only — so aria.fm can't stream on a Free account. Sign in with a Premium account to continue."
 	if state != string(sessionPremiumRequired) {
 		title, hint = "This account isn't set up for aria.fm yet",
 			"aria.fm is in Spotify's limited-access mode, so each account has to be added to its allowlist first. Ask the maintainer to add your Spotify account, then sign in again."
