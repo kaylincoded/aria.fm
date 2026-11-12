@@ -147,7 +147,10 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 						s.keyCaps(c, "preferences-caps", scPreferences)
 					}
 					if s.glyphTip(c, "preferences", "settings", "Preferences ("+modKeyName()+"+,)", 13, 4, withAlpha(k.mutedForeground, 0.7), false, rail).Clicked() {
-						s.preferencesOpen = true
+						// The drawer's every action closes it (App.tsx:
+						// setPreferencesOpen(true); setNavOpen(false)); a
+						// docked sidebar has no navOpen to drop.
+						s.preferencesOpen, s.navOpen = true, false
 					}
 				})
 			})
