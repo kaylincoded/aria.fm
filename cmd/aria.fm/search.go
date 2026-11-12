@@ -33,6 +33,9 @@ var searchTabs = [][2]string{{"track", "Tracks"}, {"album", "Albums"}, {"artist"
 type searchState struct {
 	query   string
 	focused bool
+	// shown is whether Search was the page in front on the last frame: the
+	// field takes the focus on each return to it.
+	shown   bool
 	kind    string
 	results groupedResults
 	have    bool
@@ -155,6 +158,14 @@ func (s *shell) searchField(c *ui.Context, p *searchState) {
 			// unmounts; here the page is built afresh on every return to the
 			// tab, so the field is type-ready as it appears.
 			AutoFocus()
+		// And on every later return: the page stays built under a detail
+		// page, so coming Back to it mounts nothing. The web focuses on each
+		// edge of `visible`, which is the route in front being Search.
+		shown := s.nav.current().kind == "search"
+		if shown && !p.shown {
+			in.Focus()
+		}
+		p.shown = shown
 		if in.Changed() {
 			p.typedAt = c.Now()
 		}
