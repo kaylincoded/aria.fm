@@ -47,6 +47,7 @@ func main() {
 		log.Printf("aria.fm: ignoring options it doesn't know: %q", args.ignored)
 	}
 	registerFonts()
+	openNotices = openNoticesFile
 	mygo.App.WhenReady(func() {
 		// The window exists before anything that updates it starts: App's
 		// events and the library load call win.Update from their goroutines.

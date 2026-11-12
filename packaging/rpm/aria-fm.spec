@@ -104,6 +104,7 @@ echo "copr %{name}" > %{buildroot}%{_datadir}/aria-fm/install-source
 
 %files
 %license LICENSE
+%license THIRD-PARTY-NOTICES.txt
 %{_bindir}/aria-fm
 %{_bindir}/aria
 %{_datadir}/applications/aria-fm.desktop

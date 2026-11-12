@@ -382,6 +382,7 @@ func (s *shell) aboutTab(c *ui.Context, p *prefs) {
 		ui.Column(c).Children(func() {
 			s.definitionLink(c, "repository", "Repository", "gitlab.com/cmdly/aria.fm", prefsRepoURL)
 			s.definitionRow(c, "license", "License", "MIT", "")
+			s.noticesRow(c)
 			s.definitionLink(c, "privacy", "Privacy", "aria.fm/privacy", prefsPrivacyURL)
 		})
 	})

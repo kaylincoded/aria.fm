@@ -39,6 +39,7 @@ aria-fm-<tag>-linux-<arch>/
   aria-fm.png                    the 512x512 icon
   fm.aria.Client.metainfo.xml    AppStream metadata (below)
   LICENSE
+  THIRD-PARTY-NOTICES.txt        the licenses of what the executable links and embeds
 ```
 
 The AUR and RPM packages install it the same way:
@@ -49,7 +50,7 @@ The AUR and RPM packages install it the same way:
 | `aria-fm.desktop` | `/usr/share/applications/aria-fm.desktop` |
 | `aria-fm.png` | `/usr/share/icons/hicolor/512x512/apps/aria-fm.png` |
 | `fm.aria.Client.metainfo.xml` | `/usr/share/metainfo/fm.aria.Client.metainfo.xml` |
-| `LICENSE` | the package's license directory |
+| `LICENSE`, `THIRD-PARTY-NOTICES.txt` | the package's license directory |
 
 `/usr/bin/aria` is the command the Electron packages installed, kept as a
 symlink so scripts and muscle memory that ran `aria` still work. The flatpak
@@ -166,7 +167,10 @@ What it installs:
 - `/opt/aria-fm/aria-fm`, with `/usr/bin/aria-fm` linking to it (from
   `linux.command` in `mygo.json`);
 - `/usr/share/applications/aria-fm.desktop` (`Exec=/opt/aria-fm/aria-fm`) and
-  the icon under `/usr/share/icons/hicolor/`.
+  the icon under `/usr/share/icons/hicolor/`;
+- `/opt/aria-fm/LICENSE` and `/opt/aria-fm/THIRD-PARTY-NOTICES.txt`, which
+  `package-native.sh` stages into `resources/` for mygo to ship beside the
+  executable. mygo's deb has no `/usr/share/doc/aria-fm/copyright`.
 
 No `/usr/bin/aria` symlink, no metainfo, and no maintainer scripts. The
 package name is `aria-fm`, the same as the Electron deb's, so `apt upgrade`

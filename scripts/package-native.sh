@@ -20,6 +20,10 @@
 #          aria-fm_<ver>_<amd64|arm64>.deb
 #   win    aria-fm-setup-<tag>.exe
 #   mac    mac/aria-fm-<tag>-mac-{arm64,universal}.{dmg,zip}
+#
+# Every one of them carries LICENSE and THIRD-PARTY-NOTICES.txt as files
+# (aria.fm-i24e.19.52); the notices are also inside the executable, which is
+# what Preferences > About opens.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,6 +31,8 @@ VERSION="${1:-$(git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-d
 PLATFORM="${2:-linux}"
 BARE="${VERSION#v}"
 OUT="dist/native"
+NOTICES=THIRD-PARTY-NOTICES.txt
+NOTICES_NAME="$(basename "$NOTICES")"
 
 case "$PLATFORM" in linux|mac|win) ;; *)
   echo "unknown platform: $PLATFORM (want linux|mac|win)" >&2; exit 2 ;;
@@ -85,6 +91,7 @@ cleanup() {
   local rc=$?
   mv -f mygo.json.orig mygo.json
   rm -rf resources/windows-amd64
+  rm -f resources/LICENSE "resources/$NOTICES_NAME"
   case "$(uname -s)" in
     Darwin) scripts/fetch-librespot-ffi.sh darwin "$(uname -m)" >/dev/null || restage_warn "darwin $(uname -m)" ;;
     Linux)  scripts/fetch-librespot-ffi.sh linux "$(uname -m)"  >/dev/null || restage_warn "linux $(uname -m)" ;;
@@ -97,6 +104,17 @@ restage_warn() {
 }
 trap cleanup EXIT
 jq --arg v "$BARE" '.version = $v' mygo.json.orig > mygo.json
+
+# The app's license and the third-party notices, as files in every package.
+# mygo ships what is in resources/ with the app on every platform: beside the
+# executable in the deb (/opt/aria-fm) and the Windows install folder, in
+# Contents/Resources of the macOS bundle. The tarball and the AppImage are
+# assembled below and take them from the same two sources. The notices file
+# is committed and held current by TestNoticesAreCurrent (notices_test.go).
+[ -s "$NOTICES" ] || { echo "package-native: $NOTICES is missing or empty" >&2; exit 1; }
+mkdir -p resources
+install -m644 LICENSE resources/LICENSE
+install -m644 "$NOTICES" "resources/$NOTICES_NAME"
 
 # MYGO_LDFLAGS come after mygo's own -ldflags, so this -X lands.
 export MYGO_LDFLAGS="-X aria.fm/app.version=${VERSION}"
@@ -139,13 +157,13 @@ if [ "$PLATFORM" = "linux" ]; then
   cp "$BUILT"/aria-fm_*_"${GOARCH}".deb "dist/aria-fm_${BARE}_${GOARCH}.deb"
 
   # The tarball AUR and RPM build from: the executable, its desktop entry and
-  # icon, the AppStream metadata and the license, in one directory named
-  # after the archive.
+  # icon, the AppStream metadata, the license and the third-party notices, in
+  # one directory named after the archive.
   NAME="aria-fm-${VERSION}-linux-${ARCH}"
   STAGE="dist/${NAME}"
   rm -rf "$STAGE"; mkdir -p "$STAGE"
   install -m755 "$BUILT/aria-fm" "$STAGE/aria-fm"
-  install -m644 "$BUILT/aria-fm.desktop" "$BUILT/aria-fm.png" LICENSE "$STAGE/"
+  install -m644 "$BUILT/aria-fm.desktop" "$BUILT/aria-fm.png" LICENSE "$NOTICES" "$STAGE/"
   # One source of truth for the metadata: the flatpak's, with the desktop id
   # the packages install. The grep catches a sed that matched nothing.
   sed 's|<launchable type="desktop-id">fm\.aria\.Client\.desktop</launchable>|<launchable type="desktop-id">aria-fm.desktop</launchable>|' \
@@ -167,7 +185,7 @@ if [ "$PLATFORM" = "linux" ]; then
   rm -rf "$APPDIR"; mkdir -p "$APPDIR"
   install -m755 "$BUILT/aria-fm" "$APPDIR/aria-fm"
   ln -s aria-fm "$APPDIR/AppRun"
-  install -m644 "$BUILT/aria-fm.desktop" "$BUILT/aria-fm.png" "$APPDIR/"
+  install -m644 "$BUILT/aria-fm.desktop" "$BUILT/aria-fm.png" LICENSE "$NOTICES" "$APPDIR/"
   ln -s aria-fm.png "$APPDIR/.DirIcon"
   # Extract-and-run: CI containers have no FUSE to mount appimagetool with.
   APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$ARCH" "$TOOLS/appimagetool" --no-appstream \
