@@ -89,11 +89,21 @@ names the updater and the packaging repos expect. `mygo.json` at the repo root
 holds the app's name, slug (`aria-fm`), identifier (`fm.aria.desktop`), icons
 and Linux desktop metadata.
 
+- **Every package** carries `LICENSE` and `THIRD-PARTY-NOTICES.txt` as files:
+  the script stages both into `resources/`, which mygo ships beside the
+  executable (the deb's `/opt/aria-fm`, the Windows install folder) and in the
+  macOS bundle's `Contents/Resources`, and copies them into the tarball and
+  the AppImage. The notices are also embedded in the executable (`notices.go`
+  at the root), which is what Preferences ▸ About opens. They are a committed,
+  generated file: after changing a dependency, a font or
+  `docs/THEME-CREDITS.md`, run
+  `go test . -run TestNoticesAreCurrent -update`; the same test fails while the
+  file is stale.
 - **Linux:** the tarball holds `aria-fm`, `aria-fm.desktop`, `aria-fm.png`,
-  `fm.aria.Client.metainfo.xml` and `LICENSE`. The AppImage is built with
-  appimagetool 1.9.1 and the static type2 runtime, both sha256-pinned, so it
-  needs no libfuse2. The `.deb` installs to `/opt/aria-fm` with
-  `/usr/bin/aria-fm`.
+  `fm.aria.Client.metainfo.xml`, `LICENSE` and `THIRD-PARTY-NOTICES.txt`. The
+  AppImage is built with appimagetool 1.9.1 and the static type2 runtime, both
+  sha256-pinned, so it needs no libfuse2. The `.deb` installs to
+  `/opt/aria-fm` with `/usr/bin/aria-fm`.
 - **Windows:** MyGo's NSIS installer, per-user into
   `%LOCALAPPDATA%\Programs\aria.fm`, with `librespot_ffi.dll` beside
   `aria.fm.exe`. Unsigned.
