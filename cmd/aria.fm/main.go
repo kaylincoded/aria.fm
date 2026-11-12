@@ -1,0 +1,92 @@
+// aria.fm is the desktop app: the whole UI drawn with MyGo's native UI
+// (github.com/egoist/mygo/ui), the player in the same process — no
+// Electron, no webview. It began as the spike aria.fm-bw5s and replaced the
+// Electron shell and its TypeScript frontend (aria.fm-i24e).
+//
+//	go run ./cmd/aria.fm            # the real player; quit any other aria.fm first, they share the device
+//	go run ./cmd/aria.fm -fixture   # canned data, no account or network
+package main
+
+import (
+	"flag"
+	"log"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/app"
+	"aria.fm/internal/imgproxy"
+)
+
+func main() {
+	fixture := flag.Bool("fixture", false, "show a canned track instead of the real player")
+	flag.Parse()
+
+	mygo.App.SetName("aria.fm")
+	// One aria.fm at a time (Electron's requestSingleInstanceLock): a
+	// second launch would start a second backend and librespot device. It
+	// hands over to the first, which comes to the front. The fixture has
+	// neither, so it runs beside the real app.
+	if !*fixture && !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+	setupLogging()
+	registerFonts()
+	mygo.App.WhenReady(func() {
+		// The window exists before anything that updates it starts: App's
+		// events and the library load call win.Update from their goroutines.
+		var win *mygo.Window
+		update := func(fn func()) { win.Update(fn) }
+		var a *app.App
+		var s *shell
+		if *fixture {
+			s = newShell(newFixture(), update)
+			loadFixture(s, time.Now(), false)
+		} else {
+			var err error
+			var images *imgproxy.Service
+			if a, images, err = openApp(); err != nil {
+				log.Fatalf("aria.fm: %v", err)
+			}
+			s = newShell(a, update)
+			s.art.images = images
+			s.relaunch = mygo.App.Relaunch
+			if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
+				s.uiPrefs = loadUIPrefs(filepath.Join(dir, "ui.json"))
+				s.applyUIPrefs()
+			}
+			s.st.volume = float64(a.GetLocalVolume())
+		}
+		win = mygo.NewWindow(mygo.WindowOptions{
+			Title:           "aria.fm",
+			Width:           1280,
+			Height:          800,
+			MinWidth:        360,
+			MinHeight:       480,
+			BackgroundColor: "#000000",
+			// Electron's titleBarStyle "hiddenInset" on macOS: no title
+			// bar, the traffic lights over the content (darwin.go).
+			TitleBarStyle: titleBarStyle(),
+			Content:       ui.View(s.view),
+		})
+		mygo.App.SetMenu(appMenu(runtime.GOOS, s.b.GetVersion()))
+		mygo.App.OnSecondInstance(func([]string, string) {
+			if win.IsMinimized() {
+				win.Restore()
+			}
+			win.Focus()
+		})
+		if a != nil {
+			a.SetEmitter(&emitter{update: update, s: s, a: a})
+			go a.Startup()
+			loadLive(a, s, update)
+			mygo.App.OnQuit(a.Shutdown)
+		}
+	})
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}

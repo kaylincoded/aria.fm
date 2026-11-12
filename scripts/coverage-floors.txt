@@ -97,12 +97,10 @@
 # direction this file has seen three times before, so the margin is for the
 # next disagreement rather than for this one.
 aria.fm/app	45
-aria.fm/cmd/aria-server	23.6
 aria.fm/internal/audio	4.9
 aria.fm/internal/audio/eq	93
 aria.fm/internal/imgproxy	83.7
 aria.fm/internal/librespot	12
-aria.fm/internal/localorigin	100
 # First tests this package has ever had (aria.fm-6dr5). Local reads 14.9,
 # the container 13.6 — the floor is the min, per the rule at the top. The
 # pre-push hook caught this before it reached a pipeline, which is the
@@ -119,7 +117,6 @@ aria.fm/internal/whatsnew	95
 # well under it because the container counts differently and this package is
 # now mostly covered — the floor's job here is to stop a regression, not to
 # track the last decimal.
-aria.fm/internal/wshub	85
 # The C-2 rig's decision logic (aria.fm-tdrn). Local reads 98.9; floored at 95
 # for the container's statement counting, per the rule at the top. The two
 # uncovered statements are the sort helpers' empty branches.

@@ -1,0 +1,142 @@
+package main
+
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// Display scale (lib/zoom.ts and ZoomHud.tsx, aria.fm-js84).
+//
+// The chords are the discoverable half of Preferences ▸ General's stepper:
+// mod +/-/0 anywhere in the app. Native zoom is the window's, not CSS —
+// Context.SetZoom lays the view out in a window 1/z its size and draws it
+// at z the resolution, which is what the shell's webFrame zoom did for the
+// web client.
+
+func init() { registerOverlay("zoom-hud", (*shell).zoomHud) }
+
+// zoomSteps is Chromium's ladder, trimmed at both ends to the range where
+// this layout still holds together: the sidebar rail and the transport bar
+// have real minimum widths, and past 150% the now-playing bar starts eating
+// the page.
+var zoomSteps = []float32{0.8, 0.9, 1, 1.1, 1.25, 1.5}
+
+const defaultZoom float32 = 1
+
+// zoomHoldMS is how long the readout stays up after the last step.
+const zoomHold = 1500 * time.Millisecond
+
+// zoomState is the module state lib/zoom.ts keeps: the factor, and when it
+// last announced itself. announced is zero until the first change, so the
+// pill never shows on boot.
+type zoomState struct {
+	factor    float32
+	announced time.Time
+	// applied is the factor the window was last set to, so SetZoom is
+	// called on a change and not every frame.
+	applied float32
+}
+
+func (s *shell) zoom() *zoomState {
+	return featureState(s, "zoom", func() *zoomState {
+		return &zoomState{factor: defaultZoom, applied: defaultZoom}
+	})
+}
+
+// zoomSupported answers whether WE own zoom here. Always true natively:
+// there is no browser to hand it to, so the row's "your browser's own zoom
+// controls this" copy has no native case.
+func zoomSupported() bool { return true }
+
+func nearestZoomStep(f float32) float32 {
+	best := zoomSteps[0]
+	for _, s := range zoomSteps {
+		if abs32(s-f) < abs32(best-f) {
+			best = s
+		}
+	}
+	return best
+}
+
+// zoomStep moves one notch along the ladder. Clamps at the ends rather than
+// wrapping — a zoom control that jumps from 150% to 80% is a trap.
+func (s *shell) zoomStep(direction int, now time.Time) {
+	z := s.zoom()
+	i := 0
+	for j, step := range zoomSteps {
+		if step == nearestZoomStep(z.factor) {
+			i = j
+		}
+	}
+	next := zoomSteps[min(max(i+direction, 0), len(zoomSteps)-1)]
+	s.setZoom(next, now)
+}
+
+func (s *shell) zoomReset(now time.Time) { s.setZoom(defaultZoom, now) }
+
+// setZoom applies a factor and announces it. A keypress at either end of
+// the ladder, or mod+0 while already at 100%, still re-announces: silence
+// reads as a dropped keystroke, not as a limit (aria.fm-js84).
+func (s *shell) setZoom(next float32, now time.Time) {
+	z := s.zoom()
+	z.factor = nearestZoomStep(next)
+	z.announced = now
+	s.saveUIPrefs()
+}
+
+func zoomLabel(f float32) string { return itoa(int(f*100+0.5)) + "%" }
+
+func abs32(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// zoomHud is ZoomHud.tsx, and the chords that drive it. A keyboard zoom has
+// no visible control, so this pill shows the scale you landed on, then
+// leaves. Top center, the one band no other surface owns; its slide is the
+// motion track's (aria.fm-epux.9), so the end states are drawn here.
+func (s *shell) zoomHud(c *ui.Context, _ float32) {
+	k := &s.k
+	z := s.zoom()
+	now := c.Now()
+	switch {
+	case c.Shortcut(ui.Cmd, ui.KeyMinus):
+		s.zoomStep(-1, now)
+	case c.Shortcut(ui.Cmd, ui.KeyEqual), c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual):
+		// The + chord arrives at the key that carries it, as the browser's
+		// does: shifted or not, Ctrl/⌘ and the = key zoom in.
+		s.zoomStep(1, now)
+	case c.Shortcut(ui.Cmd, ui.Key0):
+		s.zoomReset(now)
+	}
+	if z.factor != z.applied {
+		z.applied = z.factor
+		c.SetZoom(z.factor)
+	}
+	if z.announced.IsZero() {
+		return
+	}
+	// Every step restarts the clock, so holding the chord down keeps the
+	// readout up and it dismisses once you stop, not mid-gesture.
+	left := zoomHold - now.Sub(z.announced)
+	if left <= 0 {
+		return
+	}
+	c.After(left)
+	ui.Overlay(c, func() {
+		w, _ := c.Size()
+		ui.Row(c).Key("zoom-hud").Absolute().Top(12).Left(0).Width(w).Justify(ui.Center).Children(func() {
+			// bg-card/90 over a backdrop-blur-md (backdropblur.go).
+			pill := ui.Row(c).PaddingX(14).PaddingY(6).Gap(6).Radius(roundFull).AlignItems(ui.Center).
+				BorderWidth(1).BorderColor(k.border).Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1))
+			backdropBlur(pill, 12, withAlpha(k.card, 0.9), -1).Children(func() {
+				// Labeled: a bare "125%" could be volume or anything else.
+				ui.Text(c, "Scale:").FontSize(textXS).TextColor(k.mutedForeground)
+				ui.Text(c, zoomLabel(z.factor)).FontSize(textXS).FontFeatures("tnum").TextColor(withAlpha(k.foreground, 0.9))
+			})
+		})
+	})
+}

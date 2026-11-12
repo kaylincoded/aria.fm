@@ -2,26 +2,18 @@ version: "3"
 
 tasks:
   dev:
-    desc: Run in development mode (disk-served frontend + Electron shell)
+    desc: Build and run the native app (cmd/aria.fm)
     cmds:
-      - task: frontend:build
       # Stage the host-OS artifact: loader_linux.go/loader_darwin.go go:embed
       # their cdylib, so a linux-only default breaks compile on other hosts
       # (aria.fm-tkl).
       - task: librespot:stage
         vars: { TARGET: "{{OS}}" }
-      # rm first: `go build -o` refuses to overwrite an output that isn't a Go
-      # object ("build output ... already exists and is not an object file"),
-      # and package-electron.sh lipo's a FAT universal binary into this exact
-      # path on mac. So any packaging run poisons the next `task dev` with an
-      # error that names neither packaging nor lipo. Same for the OS builds
-      # below, which share the path across GOOS values.
-      - rm -f build/bin/aria-server
-      # VERSION is injected the same way scripts/package-electron.sh does it,
-      # so a dev run can be told it is any version. Its one real use is
-      # previewing the What's New modal for an unreleased tag: the modal is
-      # gated on GetVersion() differing from settings' last_seen_version, and
-      # a dev build reports 0.0.0-dev forever, so the modal can never fire.
+      # VERSION is linked in the way scripts/package-native.sh does it, so a
+      # dev run can be told it is any version. Its one real use is previewing
+      # the What's New modal for an unreleased tag: the modal is gated on
+      # GetVersion() differing from settings' last_seen_version, and a dev
+      # build reports 0.0.0-dev forever, so the modal can never fire.
       #
       # Keep the leading v — git describe produces v0.7.3, settings stores it
       # that way, and whatsnew.For returns nil without it. A missing v shows
@@ -31,11 +23,11 @@ tasks:
       #
       # Seeing it a second time needs last_seen_version reset in
       # ~/.config/aria.fm/settings.json — dismissing the modal writes it.
-      - go build -ldflags="-X aria.fm/app.version={{.VERSION | default "0.0.0-dev"}}" -o build/bin/aria-server ./cmd/aria-server
-      - cd electron && npm start
+      - go build -ldflags="-X aria.fm/app.version={{.VERSION | default "0.0.0-dev"}}" -o build/bin/aria.fm ./cmd/aria.fm
+      - build/bin/aria.fm
 
   build:
-    desc: Build production binary for current OS
+    desc: Package the release for this OS (scripts/package-native.sh)
     cmds:
       - task: "{{OS}}:build"
 
@@ -47,49 +39,20 @@ tasks:
       # bead aria.fm-hj7
       - bash scripts/fetch-librespot-ffi.sh {{.TARGET | default "linux"}}
 
-  webui:stage:
-    desc: Stage the built frontend into the go:embed dir (internal/webui/dist)
-    cmds:
-      # -tags production go:embeds internal/webui/dist, which is gitignored.
-      # Without this, a fresh clone or worktree fails the build outright
-      # ("pattern all:dist: no matching files found"), and a long-lived
-      # checkout silently embeds whatever a past package-electron.sh run left
-      # behind — six days stale when aria.fm-l1k4 was found. rm first so a
-      # renamed asset cannot survive into the new bundle.
-      - rm -rf internal/webui/dist
-      - cp -r frontend/dist internal/webui/dist
-
   linux:build:
-    desc: Build for Linux
+    desc: Package for Linux (tarball, AppImage, deb under dist/)
     cmds:
-      - task: frontend:build
-      - task: librespot:stage
-      - task: webui:stage
-      - rm -f build/bin/aria-server
-      - GOOS=linux go build -tags production -ldflags="-s -w -X aria.fm/app.version={{.VERSION | default "0.0.0-dev"}}" -o build/bin/aria-server ./cmd/aria-server
+      - scripts/package-native.sh {{.VERSION | default ""}} linux
 
   darwin:build:
-    desc: Build for macOS
+    desc: Package for macOS (signed dmgs and zips under dist/mac/; on a Mac)
     cmds:
-      - task: frontend:build
-      - task: librespot:stage
-        vars: { TARGET: darwin }
-      - task: webui:stage
-      - rm -f build/bin/aria-server
-      - GOOS=darwin go build -tags production -ldflags="-s -w -X aria.fm/app.version={{.VERSION | default "0.0.0-dev"}}" -o build/bin/aria-server ./cmd/aria-server
+      - scripts/package-native.sh {{.VERSION | default ""}} mac
 
   windows:build:
-    desc: Build for Windows
+    desc: Package for Windows (installer under dist/; needs makensis)
     cmds:
-      - task: frontend:build
-      - task: librespot:stage
-        vars: { TARGET: windows }
-      - task: webui:stage
-      - rm -f build/bin/aria-server.exe
-      # -H windowsgui: build a GUI-subsystem binary so the Electron shell can
-      # spawn the sidecar without Windows popping a console window.
-      - GOOS=windows go build -tags production -ldflags="-s -w -H windowsgui -X aria.fm/app.version={{.VERSION | default "0.0.0-dev"}}" -o build/bin/aria-server.exe ./cmd/aria-server
-      - cp internal/librespot/embedded/librespot_ffi.dll build/bin/librespot_ffi.dll
+      - bash scripts/package-native.sh {{.VERSION | default ""}} win
 
   test:
     desc: Run Go tests
@@ -104,36 +67,7 @@ tasks:
     cmds:
       - golangci-lint run ./...
 
-  frontend:install:
-    desc: Install frontend dependencies
-    dir: frontend
-    cmds:
-      - bun install
-
-  frontend:dev:
-    desc: Run frontend dev server
-    dir: frontend
-    cmds:
-      - bun run dev
-
-  frontend:build:
-    desc: Build frontend
-    dir: frontend
-    cmds:
-      # As CI does: a branch switch can change the deps (aria.fm-0cq6), and
-      # with nothing to install this costs about 20ms.
-      - bun install --frozen-lockfile
-      - bun run build
-
-  frontend:lint:
-    desc: Lint frontend
-    dir: frontend
-    cmds:
-      - bun run lint
-
   clean:
     desc: Clean build artifacts
     cmds:
-      - rm -rf build/bin/
-      - rm -rf frontend/dist/
-      - rm -rf frontend/node_modules/
+      - rm -rf build/bin/ dist/

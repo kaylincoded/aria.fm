@@ -673,9 +673,15 @@ func (c *Client) GetSavedAlbumsAll(ctx context.Context) ([]types.Album, error) {
 	// apiece) and no library consumer reads it — the grids match on
 	// name/artists and AlbumPage refetches via GetAlbum. Drop it here so
 	// it never crosses the local boundary into the renderer's heap.
+	// A saved album Spotify no longer has comes back as "album": null,
+	// an empty Album here: dropped, or the library shows a blank card that
+	// can't be opened.
 	out := make([]types.Album, 0, first.Total)
 	for _, it := range first.Items {
 		a := it.Album
+		if a.ID == "" {
+			continue
+		}
 		a.Tracks = nil
 		out = append(out, a)
 	}
@@ -685,10 +691,14 @@ func (c *Client) GetSavedAlbumsAll(ctx context.Context) ([]types.Album, error) {
 			if err != nil {
 				return nil, err
 			}
-			albums := make([]types.Album, len(p.Items))
-			for i, it := range p.Items {
-				albums[i] = it.Album
-				albums[i].Tracks = nil
+			albums := make([]types.Album, 0, len(p.Items))
+			for _, it := range p.Items {
+				if it.Album.ID == "" {
+					continue // null, as above
+				}
+				a := it.Album
+				a.Tracks = nil
+				albums = append(albums, a)
 			}
 			return albums, nil
 		})

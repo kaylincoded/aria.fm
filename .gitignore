@@ -8,15 +8,19 @@
 # Go build output
 /aria
 /aria.exe
+/aria.fm
 /dist/
 *.test
 *.out
 
-# Wails build output — ignore everything under build/ except dev config
+# Build output — ignore everything under build/ except dev config
 /build/*
 !/build/config.yml
-/frontend/dist/
-/frontend/node_modules/
+
+# scripts/package-native.sh's copy of mygo.json while it stamps the version,
+# and mygo dev's development app.
+/mygo.json.orig
+/.mygo/
 
 # IDE / editor
 .idea/
@@ -36,28 +40,14 @@ Thumbs.db
 .env.local
 /config.local.*
 
-# Staged frontend for production go:embed (copied from frontend/dist)
-/internal/webui/dist/
-
-# Electron shell deps — reproducible via npm install (package script + CI run it)
-/electron/node_modules/
-
-
-# Probe transcripts are build-specific evidence, kept as CI artifacts.
-artifacts/
-
-# Playwright output
-frontend/playwright-report/
-frontend/test-results/
-
 # Stray binaries from `go build ./cmd/<x>` with no -o
 /aria-server
-/surface-probe
+/credits-probe
+/ffi-smoke
+/perf-harness
 
 # gitlab-ci-local scratch (container state + artifacts)
 .gitlab-ci-local/
 
-# Local server build for the browser tier
+# task dev's build
 /build/bin/
-frontend/junit.xml
-frontend/junit-shell.xml

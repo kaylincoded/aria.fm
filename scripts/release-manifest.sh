@@ -22,6 +22,8 @@
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# Reads from gitlab.com authenticate when they can (aria.fm-a4dg).
+. scripts/gitlab-curl.sh
 
 if [ "${1:-}" = "--self-test" ]; then SELFTEST=1; else SELFTEST=0; fi
 TAG="${1:?usage: release-manifest.sh <tag> [--check] | --self-test}"
@@ -89,6 +91,15 @@ if [ "$SELFTEST" -eq 1 ]; then
   expect "aria-fm-v9.9.9-mac-universal.dmg"    "darwin universal dmg false"
   expect "aria-fm-v9.9.9-mac-arm64.zip"        "darwin arm64 zip true"
   expect "aria-fm-v9.9.9-mac-universal.zip"    "darwin universal zip true"
+  # A release candidate's names carry the suffix (aria.fm-pekr.5); the beta
+  # channel needs every one of them classified like its release's.
+  expect "aria-fm-setup-v9.9.9-rc1.exe"        "windows amd64 installer true"
+  expect "aria.fm-9.9.9-rc1.AppImage"          "linux amd64 appimage true"
+  expect "aria.fm-9.9.9-rc1-arm64.AppImage"    "linux arm64 appimage true"
+  expect "aria-fm-v9.9.9-rc1-linux-x86_64.tar.gz" "linux amd64 tarball false"
+  expect "aria-fm_9.9.9-rc1_arm64.deb"         "linux arm64 deb false"
+  expect "aria-fm-v9.9.9-rc1-mac-arm64.zip"    "darwin arm64 zip true"
+  expect "aria-fm-v9.9.9-rc1-mac-universal.zip" "darwin universal zip true"
   # Anything the table does not know must be refused, not guessed at.
   expect "aria.fm-9.9.9.flatpak"               "UNCLASSIFIED"
   expect "aria-fm-v9.9.9-freebsd-amd64.tar.gz" "UNCLASSIFIED"
@@ -98,14 +109,14 @@ if [ "$SELFTEST" -eq 1 ]; then
   exit "$fail"
 fi
 
-pkg_id=$(curl -fsSL "${API}/packages?package_type=generic&per_page=100" 2>/dev/null |
+pkg_id=$(gitlab_curl -fsSL "${API}/packages?package_type=generic&per_page=100" 2>/dev/null |
   jq -r --arg v "$TAG" '.[] | select(.version == $v) | .id' | head -1)
 if [ -z "$pkg_id" ]; then
   echo "FAIL  nothing published under ${TAG} — cut the tag first." >&2
   exit 3
 fi
 
-mapfile -t files < <(curl -fsSL "${API}/packages/${pkg_id}/package_files?per_page=100" 2>/dev/null |
+mapfile -t files < <(gitlab_curl -fsSL "${API}/packages/${pkg_id}/package_files?per_page=100" 2>/dev/null |
   jq -r '.[].file_name' | sort -u)
 if [ "${#files[@]}" -eq 0 ]; then
   echo "FAIL  nothing published under ${TAG} — the package exists but is empty." >&2

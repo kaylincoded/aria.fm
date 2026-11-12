@@ -3,11 +3,13 @@
 #
 #   scripts/mac-notarize.sh <version-string>
 #
-# Run on the Mac, after scripts/package-electron.sh has produced the artifacts.
+# Run on the Mac by scripts/package-native.sh mac, which writes the artifacts
+# to dist/mac (ARIA_MAC_OUT overrides it).
 # Works over ssh: the signing keychain is unlocked per invocation.
 #
-# electron-builder signs the .app (the Go sidecar via "binaries") but neither
-# signs the DMG nor notarizes; both happen here.
+# mygo build signs the .app and the DMG with the Developer ID but does not
+# notarize here (package-native.sh passes -skip-notarize); the DMG is
+# re-signed with a timestamp and both are notarized and stapled here.
 #
 # A zip cannot carry a notarization ticket, so the ticket is stapled to the
 # .app and the zip rebuilt around it. Otherwise the app only passes Gatekeeper
@@ -20,7 +22,7 @@ VER="${1:?usage: mac-notarize.sh <version-string>}"
 ID="${ARIA_SIGNING_IDENTITY:-Developer ID Application: Kaylin Clotfelter (JUY86U46YQ)}"
 KC="${ARIA_SIGNING_KEYCHAIN:-$HOME/Library/Keychains/aria-signing.keychain-db}"
 PROFILE="${ARIA_NOTARY_PROFILE:-aria-notary}"
-OUT="dist/electron"
+OUT="${ARIA_MAC_OUT:-dist/mac}"
 
 scripts/mac-signing-keychain.sh unlock || exit 1
 

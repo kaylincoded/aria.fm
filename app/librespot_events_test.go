@@ -94,8 +94,7 @@ func TestEveryLibrespotConstantIsMapped(t *testing.T) {
 }
 
 // The topics are one half of a contract whose other half is a string literal
-// in the frontend. check-frontend-contract.sh walks it from the other
-// direction; this catches a rename before the script runs.
+// in cmd/aria.fm's emitter; this catches a rename that drops the namespace.
 func TestPlayerAndConnectTopicsAreNamespaced(t *testing.T) {
 	for _, e := range allLibrespotEvents() {
 		name := librespotEventName(e)

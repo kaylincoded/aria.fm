@@ -10,7 +10,7 @@ import (
 
 // Locate resolves the cdylib on windows: the explicit ARIA_LIBRESPOT_FFI
 // override when set, otherwise librespot_ffi.dll next to the executable —
-// scripts/package-electron.sh ships the DLL beside aria-server.exe.
+// scripts/package-native.sh ships the DLL beside aria.fm.exe.
 // No dev-tree fallback: the drive root is writable by other local users, so
 // a planted DLL could shadow the shipped one (aria.fm-hj7, aria.fm-aib).
 // No go:embed yet: librespot-ffi CI publishes no windows artifact at the

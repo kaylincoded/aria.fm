@@ -1,0 +1,24 @@
+{
+  "name": "aria.fm",
+  "slug": "aria-fm",
+  "identifier": "fm.aria.desktop",
+  "version": "0.0.0-dev",
+  "copyright": "Cmdly, MIT License",
+  "publisher": "Cmdly",
+  "icon": "packaging/icon/icon.png",
+  "main": "./cmd/aria.fm",
+  "out": "dist/native",
+  "macos": {
+    "icon": "packaging/icon/icon.icns",
+    "minimumSystemVersion": "12.0",
+    "infoPlist": { "LSApplicationCategoryType": "public.app-category.music" }
+  },
+  "linux": {
+    "maintainer": "Cmdly",
+    "comment": "Native Spotify desktop client",
+    "categories": ["AudioVideo", "Audio", "Player"],
+    "depends": ["libasound2t64 | libasound2"],
+    "webview": false,
+    "command": "aria-fm"
+  }
+}

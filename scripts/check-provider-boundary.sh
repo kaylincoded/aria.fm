@@ -27,7 +27,7 @@ set -uo pipefail
 cd "${PROVIDER_BOUNDARY_ROOT:-$(dirname "$0")/..}" || exit 2
 
 FLOOR_FILE="scripts/provider-boundary-floor.txt"
-SCOPE=(app internal pkg cmd frontend/src electron)
+SCOPE=(app internal pkg cmd)
 PATTERN='spotify|librespot|spclient|scdn'
 
 mode="gate"

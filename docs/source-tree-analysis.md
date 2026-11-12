@@ -1,97 +1,115 @@
 # Source Tree Analysis — aria.fm
 
-**Updated:** 2026-09-03 (against v0.7.0)
+**Updated:** 2026-10-31 (the native cut-over, aria.fm-i24e)
 
 ```
 aria.fm/
 ├── cmd/
-│   ├── aria-server/              # ENTRY POINT — main.go wires subsystems, builds the Iris app,
-│   │   │                         #   registers App over /api by reflection, serves UI + /ws + /img + /health
-│   │   ├── lifecycle.go          #   stdin watchdog (ARIA_SHELL_WATCHDOG), SIGTERM handling
-│   │   ├── logging_*.go          #   per-OS log setup
-│   │   └── mainthread_darwin.go  #   macOS main-thread pinning for MPNowPlayingInfoCenter
-│   └── *-smoke, *-probe          # standalone diagnostics (audio, auth, ffi, librespot, webapi, radio, spclient, keymaster)
-├── app/
-│   ├── app.go                    # THE SERVICE (~2900 LOC). Every frontend-callable method; session lifecycle FSM;
-│   │                             #   emitLoop (2s playback poll); reconnect backoff / fastRestart; MPRIS + Now Playing bridge
-│   ├── overview.go               # artist overview via pathfinder (monthly listeners, related artists), store-cached
-│   ├── play_recovery.go          # device-race 404 retry during dealer reconnect
-│   └── station_cache.go          # 100-track snapshot per radio seed
-├── internal/                     # Go subsystems (injected into App from main.go; librespot/audio/store may be nil)
+│   ├── aria.fm/                  # ENTRY POINT — the app: the whole UI in MyGo's native ui package, app.App in-process
+│   │   ├── main.go               #   single-instance lock, logging, fonts, window, menu; -fixture for canned data
+│   │   ├── live.go               #   openApp (provider registry, librespot, audio, settings, imgproxy → app.New),
+│   │   │                         #   loadLive (startup seeds), emitter (App events → win.Update on the main thread)
+│   │   ├── backend.go            #   Backend: every app.App method the UI calls (the live app, the fixture and tests satisfy it)
+│   │   ├── shell.go, nav.go      #   signed-in layout, route stack, run/do (backend calls off the main thread)
+│   │   ├── load.go, libset.go    #   fetch-once values that redraw when they land; saved / followed state
+│   │   ├── state.go, bar.go      #   now-playing state and the bar
+│   │   ├── stages.go, signout.go #   signed-out / credential-less windows, account-blocked prompt
+│   │   ├── album.go, artist.go, playlist.go, station.go, library*.go, search*.go, lyrics.go, queue.go, …
+│   │   │                         #   one file per page or panel, each registering itself (registerPage / Panel / Overlay)
+│   │   ├── theme*.go, omarchy.go #   theme engine, catalog, validation, Omarchy desktop theme
+│   │   ├── shader.go, frost.go, backdropblur.go, hero*.go, motion.go, zoom.go, …
+│   │   ├── applog*.go            #   aria.log in MyGo's logs dir, rotated at 10 MB, per-OS terminal detection
+│   │   ├── uiprefs.go            #   ui.json: sidebar mode and zoom
+│   │   ├── fixture*.go           #   canned data for -fixture and the tests
+│   │   ├── *_test.go             #   harness_test.go draws real frames (ARIA_SHOTS=<dir> saves PNGs); e2e and parity tests
+│   │   ├── icons_gen.go          #   generated lucide glyphs (tools/genicons.py)
+│   │   ├── fonts/                #   Creato Display + Louis George Café, go:embed'ed, with their licenses
+│   │   ├── testdata/vibrant/     #   palette-extraction fixtures
+│   │   ├── tools/                #   genicons.py and the parity_*.py checkers
+│   │   ├── PORTING.md            #   how the TSX was ported and where new UI code goes
+│   │   └── PARITY.md             #   per-file parity ledger against the deleted TSX, deliberate deviations included
+│   ├── signin-proof/             # the C-2 sign-in recording rig's Go half (keyring presence, redaction, verdict)
+│   └── *-smoke, *-probe, radio-*  # standalone diagnostics: audio, auth, ffi, librespot, webapi, credits, frost,
+│                                 #   keymaster(-webapi), spclient, update, autoplay-session, radio-autoplay/-probe/-verify
+├── app/                          # THE SERVICE. app.go: App, Emitter, startup/shutdown, emitLoop (2s poll), transport
+│   ├── session.go                #   session lifecycle FSM, reconnect backoff, fastRestart
+│   ├── reachability.go           #   reachLoop: Web API reachability as a second connectivity axis
+│   ├── library.go, catalog.go, queue.go, radio.go, autoplay.go, overview.go, preferences.go, updates.go, …
+│   ├── librespot_events.go       #   FFI event → topic mapping (player:*, connect:*)
+│   ├── mpris_bridge.go, mpris_state.go   # MPRIS / Now Playing state
+│   ├── play_recovery.go          #   device-race 404 retry during dealer reconnect
+│   └── station_cache.go          #   100-track snapshot per radio seed
+├── internal/                     # Go subsystems (injected into App; librespot/audio/store may be nil)
 │   ├── audio/                    # Player: io.Pipe-backed Write, post-buffer gain, drain-on-pause
 │   │   ├── backend.go            #   sink interface; backend_oto.go (mac/win) · backend_alsa_linux.go (purego ALSA)
 │   │   └── eq/                   #   10-band RBJ peaking-biquad cascade on the s16le path, presets, headroom trim
-│   ├── auth/                     # OAuth PKCE flow, token store (OS keyring), local callback server on :8888
-│   ├── cache/                    # librespot cache root; Usage() for the sidebar readout
-│   ├── imgproxy/                 # /img cover-art proxy with an SSRF allowlist
-│   ├── library/                  # Liked Songs, saved albums, followed artists (backend-owned paging)
+│   ├── cache/                    # cache root and layout; Usage() for the sidebar readout
+│   ├── imgproxy/                 # cover-art disk cache with a provider-declared host allowlist, frost images, sweeper
 │   ├── librespot/                # FFI binding to the cdylib (purego, no cgo)
 │   │   ├── session.go            #   Session handle, Spirc transport, autoplay, lyrics, event trampoline
 │   │   ├── pcm.go                #   PCM callback trampoline (realtime audio hot path)
 │   │   ├── bindings.go           #   raw FFI symbol binding
-│   │   ├── loader*.go            #   locate/dlopen: go:embed'd on linux/darwin (extracted to the cache dir),
-│   │   │                         #   exe-adjacent DLL via LoadLibraryEx on windows; ARIA_LIBRESPOT_FFI override only
-│   │   └── embedded/             #   staged cdylibs (.gitignored; task librespot:stage)
-│   ├── localorigin/              # same-origin guard for /api + /ws
-│   ├── lyrics/                   # color-lyrics fetch via spclient
+│   │   ├── loader*.go            #   go:embed'd on linux/darwin (extracted to the cache dir), exe-adjacent DLL on
+│   │   │                         #   windows; ARIA_LIBRESPOT_FFI is the only override
+│   │   └── embedded/             #   staged cdylibs (.gitignored; scripts/fetch-librespot-ffi.sh)
 │   ├── mpris/                    # MPRIS D-Bus service (linux; no-op stub elsewhere)
 │   ├── nowplaying/               # macOS MPNowPlayingInfoCenter + MPRemoteCommandCenter (stub elsewhere)
-│   ├── playback/                 # Connect device gating + play/queue helpers
 │   ├── radio/                    # autoplay station resolve + endless paging / dedup
-│   ├── search/                   # Web API search
-│   ├── settings/                 # settings.json (volume, cache cap, EQ, hotkey hints, auto-update, What's New)
-│   ├── store/                    # SQLite metadata cache (modernc, cgo-free) — warm library loads
-│   ├── updater/                  # GitLab releases check + minisign-verified self-update; AppImage swap, NSIS relaunch
-│   ├── webapi/                   # Spotify Web API client (typed; retry on 5xx/429; request log lines)
-│   ├── webui/                    # go:embed of frontend/dist for -tags production
-│   ├── whatsnew/                 # "What's New" bullets from docs/releases front-matter
-│   └── wshub/                    # WebSocket fan-out hub
-├── pkg/types/spotify.go          # Shared DTOs (Track, Album, PlaybackState, …) — mirrored in frontend types
-├── frontend/
-│   ├── src/
-│   │   ├── App.tsx               # ROOT. Nav stack, event subscriptions, playback state, What's New, palette
-│   │   ├── pages/                # Library, Search, Album, Artist, Playlist, Station, Lyrics
-│   │   ├── components/           # NowPlayingBar, TrackRow, LibraryGrids, Sidebar, QueuePanel, CommandPalette,
-│   │   │                         #   PreferencesModal, WhatsNew, ContextMenu, ShaderBackdrop, Toast, …
-│   │   ├── lib/
-│   │   │   ├── rpc.ts            #   POST /api/<Method> transport (JSON array of positional args)
-│   │   │   ├── wsEvents.ts       #   /ws subscription; { event, data } frames; reconnects with backoff
-│   │   │   ├── backend.ts        #   typed wrappers over rpc — the hand-written boundary
-│   │   │   ├── nav.tsx           #   hand-rolled router (no URL bar)
-│   │   │   ├── menus/            #   per-entity context-menu builders (track / album / artist / playlist)
-│   │   │   ├── userContext.ts, entityCache.ts, imageCache.ts, librarySet.ts, radioState.ts, libraryFilter.tsx
-│   │   │   └── motion.ts, palette.ts, hints.ts, platform.ts, spotifyURL.ts, …
-│   │   └── types/spotify.ts      # hand-mirrored DTOs (must match pkg/types/spotify.go); ui.ts for nav routes
-│   └── dist/                     # built assets: served from disk in dev, go:embed'd in production
-├── electron/
-│   ├── main.js                   # spawn sidecar, /health gate, BrowserWindow, IPC window controls, Wayland flags
-│   ├── preload.js                # window.ariaShell bridge
-│   ├── shell-guard.js            # fail-closed load decision (own sidecar only)
-│   ├── sidecar-supervisor.js     # restart policy (attempt ceiling + backoff)
-│   ├── sidecar-reclaim.js        # orphan reclaim on :34115
-│   ├── sidecar-log.js            # rotated sidecar log file
-│   └── package.json              # electron-builder config (AppImage / NSIS / dmg)
-├── docs/releases/                # per-tag notes (Go package: releases.go embeds them for whatsnew)
-├── packaging/                    # aur/PKGBUILD · rpm/aria-fm.spec (COPR) · flatpak/fm.aria.Client.yml
-├── scripts/                      # package-electron.sh, fetch-librespot-ffi.sh, check-asar.sh, sign-release.sh,
-│                                 #   bump-aur.sh, publish-aur.sh, publish-copr.sh, release-notes.sh, netcut.sh, …
-├── Taskfile.yml                  # dev / build / test / lint / librespot:stage / frontend:*
+│   ├── secretstore/              # OS keyring for provider secrets (go-keyring)
+│   ├── settings/                 # settings.json (volume, cache cap, EQ, playback, auto-update, What's New)
+│   ├── signinproof/              # the sign-in rig's redaction and verdict logic
+│   ├── store/                    # SQLite metadata cache (modernc, cgo-free) — warm library loads; migrations/
+│   ├── updater/                  # GitLab releases check, release manifest, minisign verify; AppImage/binary swap,
+│   │                             #   .app swap on macOS, NSIS installer on windows
+│   ├── upstream/                 # time spent waiting on remote services
+│   ├── webapi/                   # Spotify Web API client (typed; retry on 5xx/429; credits, lyrics)
+│   ├── whatsnew/                 # "What's New" bullets from docs/releases front matter
+│   └── library/, lyrics/, playback/, search/   # empty (.gitkeep only)
+├── pkg/types/spotify.go          # shared DTOs (Track, Album, PlaybackState, …)
+├── docs/
+│   ├── releases/                 # per-tag notes (Go package: releases.go embeds them for whatsnew)
+│   ├── adr/                      # 0001-providers-sdk.md
+│   └── …                         # architecture, theming, motion, RELEASING, development guide; verification/,
+│                                 #   planning-artifacts/, research/ are historical records
+├── packaging/                    # aur/ (PKGBUILD, .SRCINFO) · rpm/aria-fm.spec (COPR) · flatpak/ (manifest, .desktop,
+│                                 #   metainfo) · homebrew/aria-fm.rb · icon/ (png, icns) · screenshots/ · README.md
+├── scripts/                      # package-native.sh, fetch-librespot-ffi.sh, pin-librespot-ffi.sh, the CI gates,
+│                                 #   release (release-manifest, release-notes, sign-release, verify-release-signatures,
+│                                 #   bump-aur, publish-aur/apt/copr), mac signing (mac-sign-app, mac-notarize,
+│                                 #   mac-signing-keychain, verify-mac-signature), ci-local, install-hooks, c4/, …
+├── mygo.json                     # app description for `mygo build`: name, slug aria-fm, identifier, icons, main ./cmd/aria.fm
+├── Taskfile.yml                  # dev / build / test / lint / librespot:stage
 ├── librespot-ffi.version         # pinned prebuilt cdylib release (gitlab.com/cmdly/librespot-ffi)
 ├── librespot-ffi.sha256          # sha256 of each artifact at that release; the fetch refuses anything else
 ├── aria-fm-release.pub           # minisign public key the updater verifies against
-└── go.mod, .gitlab-ci.yml, .copr/Makefile
+├── .config/wt.toml               # worktree pre-start hook: stages the cdylib
+├── .githooks/pre-push            # bd hooks, then scripts/ci-local.sh
+└── go.mod, go.sum, .gitlab-ci.yml, .copr/Makefile, .gitlab/issue_templates/, resources/, README.md, AGENTS.md, LICENSE
 ```
+
+The Spotify provider (`aria.fm/provider/spotify`, including the OAuth PKCE
+`auth` package) and the Providers SDK (`aria.fm/sdk`) are separate Go modules
+required from `go.mod`, not directories in this tree.
 
 ## Entry points
 
-- **`cmd/aria-server/main.go`** — process entry. Constructs `auth` (×2), `webapi`, `librespot`, `audio`, `cache`, `settings`, `wshub`, injects them into `app.New(...)` (which opens `store`), registers every exported `App` method as `POST /api/<Method>`, mounts `/ws`, `/img`, `/health` and the UI, and listens on `127.0.0.1:34115`. `App.Startup()` then kicks off the librespot session (if signed in), MPRIS / Now Playing, the 2s `emitLoop`, and an auto-update check.
-- **`electron/main.js`** — desktop entry. Spawns the sidecar, gates on `/health`, opens the window.
-- **`app/app.go`** — every `rpc("Method", args)` from the frontend lands here.
-- **`frontend/src/App.tsx`** — UI root; subscribes to `playback:state`, `session:state`, `connect:*`, `player:*`, `radio:*`, `update:available`.
-- **librespot-ffi `src/lib.rs`** (separate repo) — the C-ABI surface the Go `librespot` package dlopens.
+- **`cmd/aria.fm/main.go`** — process entry. Takes the single-instance lock,
+  sets up logging and fonts, and in `WhenReady` calls `openApp()`
+  (`live.go`), which registers the Spotify provider with the SDK host, opens
+  `librespot`, `audio`, `cache` and `settings`, and calls `app.New(...)`
+  (which opens `store`). It then creates the window, installs the `emitter`,
+  starts `App.Startup()` (librespot session if signed in, MPRIS / Now
+  Playing, `emitLoop`, `reachLoop`, an auto-update check) and seeds the UI
+  with `loadLive`.
+- **`app/app.go`** — every `Backend` call from the UI lands on an `App`
+  method here or in a sibling file.
+- **`cmd/aria.fm/shell.go`** — UI root: `shell.view` draws the signed-in
+  layout, or a stage when signed out.
+- **librespot-ffi `src/lib.rs`** (separate repo) — the C-ABI surface the Go
+  `librespot` package dlopens.
 
 ## Critical hot paths
 
 - **Realtime audio:** cdylib `CallbackSink` → `pcm.go::pcmTrampoline` → `audio/player.go::Write` → `eq` → backend.
-- **Playback poll:** `app.go::emitLoop` (2s) → `webapi GetPlaybackState` → diff → `wshub.Broadcast`.
-- **Library/album/playlist load:** page effect → `backend.Get*` → `rpc` → `app.go` → `library` / `webapi` (paged in Go, `singleflight` deduped) with `store` for warm loads.
+- **Playback poll:** `app.go::emitLoop` (2s) → `webapi GetPlaybackState` → diff → `emitter.Emit("playback:state")` → `win.Update`.
+- **Library/album/playlist load:** page `load(s, key, …)` → `Backend.Get*` (off the main thread) → `app` → `webapi` (paged in Go, `singleflight` deduped) with `store` for warm loads → redraw.
