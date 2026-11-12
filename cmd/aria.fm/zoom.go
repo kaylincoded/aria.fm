@@ -102,14 +102,24 @@ func (s *shell) zoomHud(c *ui.Context, _ float32) {
 	k := &s.k
 	z := s.zoom()
 	now := c.Now()
+	// App.tsx takes every spelling: Ctrl or ⌘ on any host
+	// (`e.metaKey || e.ctrlKey`), and the key shifted or not, so "+" and
+	// "=" zoom in and "-" and "_" zoom out. A chord arrives at the key that
+	// carries it, as the browser's does.
+	chord := func(key ui.Key, shifted bool) bool {
+		for _, mod := range []ui.Modifiers{ui.Ctrl, ui.Super, ui.Ctrl | ui.Super} {
+			if c.Shortcut(mod, key) || (shifted && c.Shortcut(mod|ui.Shift, key)) {
+				return true
+			}
+		}
+		return false
+	}
 	switch {
-	case c.Shortcut(ui.Cmd, ui.KeyMinus):
+	case chord(ui.KeyMinus, true):
 		s.zoomStep(-1, now)
-	case c.Shortcut(ui.Cmd, ui.KeyEqual), c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual):
-		// The + chord arrives at the key that carries it, as the browser's
-		// does: shifted or not, Ctrl/⌘ and the = key zoom in.
+	case chord(ui.KeyEqual, true):
 		s.zoomStep(1, now)
-	case c.Shortcut(ui.Cmd, ui.Key0):
+	case chord(ui.Key0, false):
 		s.zoomReset(now)
 	}
 	if z.factor != z.applied {
