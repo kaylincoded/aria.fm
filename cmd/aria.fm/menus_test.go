@@ -315,7 +315,7 @@ func TestOpenPlaylistMenuLearnsItIsTheListeners(t *testing.T) {
 // the failure into a loop of checks.
 func TestOpenMenuDoesNotRepeatAFailedCheck(t *testing.T) {
 	s, tt, _, rb := rowsShell(t, 1280, 800, false)
-	rb.checkErr = errors.New("spotify 429: slow down")
+	rb.checkErr = errors.New("429: slow down")
 	s.navigate(route{kind: "album", id: "al-2"})
 	settle(tt)
 	if err := tt.RightClick("Dark Sun"); err != nil {
