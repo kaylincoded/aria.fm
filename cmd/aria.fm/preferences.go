@@ -75,6 +75,10 @@ type prefs struct {
 
 	// presetOpen is PresetSelect's listbox.
 	presetOpen bool
+
+	// copiedUntil is UpdateChannelRow's `copied`: while it is ahead, the
+	// switch command's Copy button reads "Copied".
+	copiedUntil time.Time
 }
 
 func (s *shell) prefs() *prefs {
@@ -203,6 +207,7 @@ func (s *shell) openPreferences(p *prefs) {
 // were made on (aria.fm-i24e.19.50).
 func (p *prefs) forgetTabState() {
 	p.confirmingClear, p.showNotes, p.presetOpen = false, false, false
+	p.copiedUntil = time.Time{}
 }
 
 // settleSettings seeds the local copy once the fetch lands. Every row edits
@@ -422,6 +427,9 @@ var installedBy = map[string]string{
 	"homebrew": "with Homebrew",
 }
 
+// copiedFor is how long the Copy button reads "Copied".
+const copiedFor = 1500 * time.Millisecond
+
 const betaElsewhere = "Beta builds come as the AppImage, the macOS app and the Windows installer."
 
 // updateChannelRow is the Electron Preferences' update channel, as both
@@ -440,7 +448,7 @@ func (s *shell) updateChannelRow(c *ui.Context, p *prefs) {
 	}
 
 	if src.Manager != "" {
-		s.managedChannelRow(c, src)
+		s.managedChannelRow(c, p, src)
 		return
 	}
 	s.prefsRow(c, "update-channel", "Update channel",
@@ -477,7 +485,7 @@ func (s *shell) channelChoice(c *ui.Context, p *prefs) {
 }
 
 // managedChannelRow is the row for a package manager's install.
-func (s *shell) managedChannelRow(c *ui.Context, src updater.InstallSource) {
+func (s *shell) managedChannelRow(c *ui.Context, p *prefs, src updater.InstallSource) {
 	k := &s.k
 	by := installedBy[src.Manager]
 	onBeta := src.Channel == updater.ChannelBeta
@@ -511,17 +519,25 @@ func (s *shell) managedChannelRow(c *ui.Context, src updater.InstallSource) {
 				ui.Text(c, src.SwitchCommand).Font(fontMono).FontSize(textXS).
 					TextColor(withAlpha(k.foreground, 0.9)).MaxLines(1).Ellipsis("…")
 			})
+			// The button says it was copied, for 1.5s, and nothing else
+			// does: `{copied ? "Copied" : "Copy"}`. A failed copy toasts in
+			// the frontend; a native clipboard write cannot fail.
+			label := "Copy"
+			if left := p.copiedUntil.Sub(c.Now()); left > 0 {
+				label = "Copied"
+				c.After(left)
+			}
 			b := ui.ButtonBase(c.Key("copy-switch-command")).PaddingX(12).PaddingY(4).Radius(rounded).
-				BorderWidth(1).BorderColor(k.border).Label("Copy")
+				BorderWidth(1).BorderColor(k.border).Label(label)
 			ink := withAlpha(k.mutedForeground, 0.9)
 			if b.Hovered() {
 				ink = k.foreground
 			}
 			if b.Clicked() {
 				s.pendingClipboard = src.SwitchCommand
-				s.toast("Command copied to clipboard", toastInfo, "switch-command")
+				p.copiedUntil = c.Now().Add(copiedFor)
 			}
-			b.Children(func() { ui.Text(c, "Copy").FontSize(textXS).TextColor(ink).NoWrap() })
+			b.Children(func() { ui.Text(c, label).FontSize(textXS).TextColor(ink).NoWrap() })
 		})
 	})
 }
