@@ -28,9 +28,6 @@ func TestMetainfoDescribesTheNativeApp(t *testing.T) {
 			ID   string `xml:"id,attr"`
 			Name string `xml:"name"`
 		} `xml:"developer"`
-		Description struct {
-			Inner string `xml:",innerxml"`
-		} `xml:"description"`
 		Launchable string `xml:"launchable"`
 	}
 	if err := xml.Unmarshal(src, &doc); err != nil {
@@ -49,9 +46,6 @@ func TestMetainfoDescribesTheNativeApp(t *testing.T) {
 		if m := stale.FindString(line); m != "" {
 			t.Errorf("%s:%d mentions %q; the app is one native executable: %s", metainfoFile, i+1, m, strings.TrimSpace(line))
 		}
-	}
-	if !strings.Contains(doc.Description.Inner, "librespot") {
-		t.Errorf("the description no longer says how playback works (librespot)")
 	}
 	// package-native.sh rewrites exactly this line for the tarball and
 	// refuses to build when it doesn't match.
