@@ -386,3 +386,69 @@ func TestPlayingRowEdgeBarSpansTheRow(t *testing.T) {
 		}
 	}
 }
+
+// rtlTitle reads right to left.
+const rtlTitle = "مرحبا بالعالم أغنية"
+
+// A title that reads right to left still starts at the left of its cell,
+// beside the row's number and over its artist line, as the TSX's does in a
+// left-to-right page (TrackRow.tsx:273-288): the plain title that fills
+// its cell, and the second line of a linked one that wraps
+// (aria.fm-i24e.19.48).
+func TestRightToLeftTitleStaysAtTheLeft(t *testing.T) {
+	// leftInk is the x of the leftmost bright pixel of the title in rows
+	// y0..y1 of the row's text cell, and its top and bottom.
+	scan := func(tt *ui.Tester, row ui.Rect, y0, y1 int) (left, top, bottom int) {
+		img := tt.Image()
+		cell := int(row.X) + 8 + 40 + 12
+		left, top, bottom = -1, -1, -1
+		for y := y0; y <= y1; y++ {
+			for x := cell - 2; x < int(row.X+row.W)-150; x++ {
+				if img.RGBAAt(x, y).R > 170 {
+					if left < 0 || x < left {
+						left = x
+					}
+					if top < 0 {
+						top = y
+					}
+					bottom = y
+					break
+				}
+			}
+		}
+		return left, top, bottom
+	}
+	const w = 1100
+
+	// The album page: a plain title, as wide as its cell.
+	s, tt, _, rb := rowsShell(t, w, 800, false)
+	rb.albumTitle = rtlTitle
+	s.navigate(route{kind: "album", id: "al-2"})
+	settle(tt)
+	shot(t, tt, "row-rtl-plain")
+	row, ok := tt.Find(rtlTitle)
+	if !ok {
+		t.Fatalf("no row: %q", tt.Texts())
+	}
+	cell := int(row.X) + 8 + 40 + 12
+	if left, _, _ := scan(tt, row, int(row.Y), int(row.Y+row.H)); left < 0 || left > cell+6 {
+		t.Errorf("album row: the right-to-left title starts at x=%d; its cell starts at x=%d", left, cell)
+	}
+
+	// Artist Popular: a linked title long enough to wrap.
+	long := rtlTitle + " " + rtlTitle + " " + rtlTitle + " " + rtlTitle
+	_, tt, _ = popularRows(t, w, 800, rowTrack(0, long, ""))
+	shot(t, tt, "row-rtl-wrapped")
+	row, ok = tt.Find(long)
+	if !ok {
+		t.Fatalf("no row: %q", tt.Texts())
+	}
+	cell = int(row.X) + 8 + 40 + 12
+	_, top, bottom := scan(tt, row, int(row.Y), int(row.Y+row.H))
+	if bottom-top < 22 {
+		t.Fatalf("the long title did not wrap: ink %d..%d", top, bottom)
+	}
+	if left, _, _ := scan(tt, row, (top+bottom)/2+3, bottom); left < 0 || left > cell+6 {
+		t.Errorf("artist row: the wrapped title's second line starts at x=%d; its cell starts at x=%d", left, cell)
+	}
+}
