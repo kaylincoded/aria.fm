@@ -464,14 +464,17 @@ func (s *shell) volume(c *ui.Context, width float32, down bool) {
 	}
 	g = sl.AnimateTo("thumb", g, ui.Animation{Duration: springMS, Ease: springEase})
 	sl.Draw(func(p *ui.Painter, r ui.Rect) {
+		// The track is the slider's whole width, and --fill a share of
+		// that; only the thumb's center keeps its radius from the ends
+		// (aria.fm-i24e.19.50).
 		x0, w := r.X+5, r.W-10
 		y := r.Y + r.H/2
 		fill := k.mutedForeground
 		if hot {
 			fill = k.foreground
 		}
-		p.Fill(ui.Rect{X: x0, Y: y - 2, W: w, H: 4}, k.secondary, 2)
-		p.Fill(ui.Rect{X: x0, Y: y - 2, W: w * at, H: 4}, fill, 2)
+		p.Fill(ui.Rect{X: r.X, Y: y - 2, W: r.W, H: 4}, k.secondary, 2)
+		p.Fill(ui.Rect{X: r.X, Y: y - 2, W: r.W * at, H: 4}, fill, 2)
 		d := 10 * g
 		p.Fill(ui.Rect{X: x0 + w*at - d/2, Y: y - d/2, W: d, H: d}, k.foreground, d/2)
 	})
