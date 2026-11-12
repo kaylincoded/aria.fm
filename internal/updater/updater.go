@@ -77,7 +77,7 @@ type UpdateInfo struct {
 }
 
 // applyMethod is what UpdateInfo.Method reports for this platform; the
-// frontend uses it to word the post-apply prompt (restart vs. follow
+// UI uses it to word the post-apply prompt (restart vs. follow
 // the launched installer).
 func applyMethod() string {
 	switch runtime.GOOS {

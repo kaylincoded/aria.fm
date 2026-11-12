@@ -167,7 +167,7 @@ func (a *App) recordPollOutcome(attempted bool, err error) {
 }
 
 // evaluateReach re-reads the inputs, applies decideReach, and emits only when
-// the answer changed; the frontend ages last_ok_unix_ms itself.
+// the answer changed; the UI ages last_ok_unix_ms itself.
 func (a *App) evaluateReach() {
 	now := a.now()
 	signedIn := a.auth.IsSignedIn()
@@ -244,8 +244,8 @@ func (a *App) reachPayloadLocked() ReachStatePayload {
 	}
 }
 
-// GetReachState returns a snapshot of the reachability axis. The frontend
-// calls it on mount for the same reason it calls GetSessionState: a
+// GetReachState returns a snapshot of the reachability axis. The UI
+// calls it at startup for the same reason it calls GetSessionState: a
 // reach:state emitted before the listener attached is gone, and an app that
 // loads mid-outage must not start out claiming health.
 func (a *App) GetReachState() ReachStatePayload {

@@ -2,9 +2,8 @@
 // Control Center commands on platforms with a system "Now Playing" surface.
 //
 // It is the macOS sibling of internal/mpris: MPNowPlayingInfoCenter and
-// MPRemoteCommandCenter. The audio-producing process owns both surfaces, and
-// on macOS that is the aria-server sidecar, so this lives in the Go core, not
-// the Electron shell (aria.fm-npm).
+// MPRemoteCommandCenter. The audio-producing process owns both surfaces
+// (aria.fm-npm), and that is the app itself.
 //
 // darwin uses purego/objc (no CGo, so the CGO_ENABLED=0 universal cross-build
 // keeps working). Other platforms get a stub whose NewServer errors, which app

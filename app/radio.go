@@ -205,8 +205,8 @@ func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 }
 
 // ActiveRadioSeed returns the seed URI of the active radio station, or "".
-// A freshly loaded frontend uses it to restore the RADIO indicator, since
-// radio:started does not fire on page load.
+// A UI that has just started uses it to restore the RADIO indicator, since
+// radio:started does not fire again for it.
 func (a *App) ActiveRadioSeed() string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()

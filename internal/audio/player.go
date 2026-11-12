@@ -7,7 +7,7 @@
 //
 // The sink itself is per-platform (see backend.go): oto on macOS/Windows, a
 // purego ALSA backend on Linux. The whole binary stays cgo-free on every
-// platform, which is what lets the sidecar cross-compile to linux/arm64 with
+// platform, which is what lets the app cross-compile to linux/arm64 with
 // CGO_ENABLED=0 and no C toolchain.
 package audio
 

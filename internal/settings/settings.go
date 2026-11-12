@@ -63,13 +63,13 @@ type PlaybackSettings struct {
 //   - HotkeyHints: when the hotkey hint caps (sidebar rows, palette
 //     commands) render. "always", "hold" (only while Ctrl/⌘ is held),
 //     or "never". Default is "hold": always-on caps turn the sidebar into
-//     a keyboard manual. The frontend treats empty/unknown as "hold".
+//     a keyboard manual. The UI treats empty/unknown as "hold".
 type UISettings struct {
 	HotkeyHints string `json:"hotkey_hints"`
 	// Theme is the selected palette (Preferences > Appearance, aria.fm-dxxs).
 	// One self-describing string: "aria" for the native palette, "omarchy" to
 	// follow the desktop, or "builtin:<slug>" / "custom:<slug>". The catalog
-	// lives in the frontend, so Go validates the SHAPE and not the slug;
+	// lives in the UI, so this validates the SHAPE and not the slug;
 	// rejecting an unknown name would make the file unloadable after a
 	// downgrade.
 	Theme string `json:"theme"`
@@ -169,7 +169,7 @@ type Store struct {
 	mu       sync.RWMutex
 	settings Settings
 	// providers holds each provider's own settings, under "providers.<id>"
-	// in settings.json (plan D9). Kept out of Settings, which the frontend
+	// in settings.json (plan D9). Kept out of Settings, which the UI
 	// reads and writes; they are opaque to the core (aria.fm-lf48.2).
 	providers    map[string]json.RawMessage
 	path         string

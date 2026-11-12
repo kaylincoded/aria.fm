@@ -88,7 +88,7 @@ var reconnectBackoff = []time.Duration{
 }
 
 // SessionStatePayload is the event payload emitted on every session:state
-// transition. Frontend uses it to render the connection banner.
+// transition. The UI uses it to render the connection banner.
 type SessionStatePayload struct {
 	State         SessionLifecycle `json:"state"`
 	Attempt       int              `json:"attempt"`          // 1-based on reconnecting; 0 otherwise
@@ -102,9 +102,9 @@ type Emitter interface {
 	Emit(event string, data any)
 }
 
-// App is the Wails service layer. Frontend-callable methods are exposed
-// via Call.ByName("aria.fm/app.App.Method", args). All subsystems are
-// injected from main.go so the boundaries stay testable.
+// App is the player core. The UI (cmd/aria.fm) calls its exported methods
+// directly, in-process, through its Backend interface. All subsystems are
+// injected (internal/boot) so the boundaries stay testable.
 //
 // Subsystems may be nil, and callers guard so the UI degrades instead of
 // crashing:
@@ -344,13 +344,13 @@ func ConnectSignIn(a *App, role sdk.AuthService, creds credentialStore) {
 
 // SetEmitter installs the event emitter. Call before Startup. Optional —
 // emitEvent is a no-op until an emitter is set, so a headless App without
-// a frontend still functions.
+// a UI still functions.
 func (a *App) SetEmitter(e Emitter) {
 	a.emit = e
 }
 
 // emitEvent forwards an event to the installed Emitter, if any. Nil-safe so
-// App can run headless (no frontend attached yet) without panicking.
+// App can run headless (no UI attached yet) without panicking.
 func (a *App) emitEvent(event string, data any) {
 	if a.emit != nil {
 		a.emit.Emit(event, data)
@@ -451,7 +451,7 @@ func (a *App) GetVersion() string {
 
 // GetCacheStats returns the cache footprint (audio, images, metadata) for
 // the sidebar readout. Walks the cache dirs on every call. Enabled=false
-// when no cache root was resolved at startup; the frontend hides the
+// when no cache root was resolved at startup; the UI hides the
 // readout.
 func (a *App) GetCacheStats() types.CacheStats {
 	limit := a.audioCacheLimit()
@@ -494,8 +494,8 @@ func (a *App) GetCacheStats() types.CacheStats {
 	}
 }
 
-// GetSettings returns the current Settings snapshot. Frontend calls
-// this on PreferencesModal mount.
+// GetSettings returns the current Settings snapshot. The UI calls
+// this when Preferences opens.
 func (a *App) GetSettings() settings.Settings {
 	if a.settings == nil {
 		return settings.Defaults()
@@ -1001,7 +1001,7 @@ func (a *App) GetTrackCredits(trackURI string) (*types.TrackCredits, error) {
 // === emitLoop + helpers ===
 
 // emitLoop polls Spotify's player state every 2s and emits playback:state
-// to the frontend on change.
+// to the UI on change.
 func (a *App) emitLoop() {
 	log.Println("emitLoop: started")
 	defer log.Println("emitLoop: stopped")
@@ -1151,7 +1151,7 @@ func (a *App) freezePlayback() {
 }
 
 // blankPlayback clears the now-playing UI when the active player is another
-// device (see pollPlayback). Emits an empty snapshot once — the frontend hides
+// device (see pollPlayback). Emits an empty snapshot once — the UI hides
 // the now-playing bar when there is no item — then dedups so remote playback
 // doesn't re-emit on every 2s poll. MPRIS is set to Stopped for the same reason
 // (media keys / lockscreen shouldn't show a track that's playing elsewhere).
@@ -1208,9 +1208,9 @@ func (a *App) stateChanged(next *types.PlaybackState) (bool, []byte) {
 }
 
 // handleLibrespotEvent forwards FFI events from the Rust side to the
-// frontend on the connect:* channel and drives the session lifecycle
+// UI on the connect:* channel and drives the session lifecycle
 // state machine. Payload is the JSON string the Rust emitter built —
-// frontend parses by event name.
+// the UI parses by event name.
 //
 // PLAYBACK_ENDED fires when spirc_task completes: the "session dropped"
 // signal, since librespot doesn't auto-reconnect. It schedules a reconnect

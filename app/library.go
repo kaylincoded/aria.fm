@@ -112,7 +112,7 @@ func (a *App) GetFollowedArtistsAll() ([]types.Artist, error) {
 }
 
 // GetCurrentUserID returns the signed-in user's Spotify ID (cached after
-// the first /v1/me fetch). The frontend uses it to decide whether a
+// the first /v1/me fetch). The UI uses it to decide whether a
 // playlist is owned by the user — owned playlists get edit/delete and
 // hide the save toggle.
 func (a *App) GetCurrentUserID() (string, error) {
@@ -210,7 +210,7 @@ func (a *App) UnfollowArtists(ids []string) error {
 
 // CheckSavedPlaylist reports whether the signed-in user follows (i.e.
 // has saved) the given playlist. Resolves the current user id locally
-// so the frontend doesn't have to thread it through.
+// so the UI doesn't have to thread it through.
 func (a *App) CheckSavedPlaylist(playlistID string) (bool, error) {
 	uid, err := a.getSpotifyUserID()
 	if err != nil {

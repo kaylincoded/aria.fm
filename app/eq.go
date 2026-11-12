@@ -12,7 +12,7 @@ import (
 // PCM heading to oto and has no Spotify-side meaning.
 
 // GetEQPresets returns the canonical preset list (Go owns the data; the
-// frontend renders whatever this returns).
+// UI renders whatever this returns).
 func (a *App) GetEQPresets() []eq.Preset {
 	return eq.Presets()
 }

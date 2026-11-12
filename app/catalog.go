@@ -65,7 +65,7 @@ func (a *App) GetArtist(id string) (*types.Artist, error) {
 // ride the single pathfinder queryArtistOverview flight.
 
 // GetArtists batches up to 50 artists into a single Spotify call, which keeps
-// the frontend's eager TrackRow prefetching under the per-app rate limit.
+// the UI's eager track-row prefetching under the per-app rate limit.
 func (a *App) GetArtists(ids []string) ([]types.Artist, error) {
 	if a.metaStore == nil {
 		return a.api.GetArtists(a.ctx, ids)
