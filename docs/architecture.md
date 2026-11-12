@@ -62,6 +62,33 @@ the ones electron-builder gave them so installs in the field keep updating.
    first, which comes to the front (`OnSecondInstance`). The `-fixture` mode
    skips the lock and runs beside the real app on canned data, with no
    account or network.
+
+   The lock is MyGo's, and it fails open: the call answers "only instance"
+   whenever it cannot take the lock, and MyGo offers nothing to ask
+   afterwards whether one is held, so the app cannot log it
+   (aria.fm-i24e.33). For a report of two aria.fm windows or two Connect
+   devices, these are the ways it happens.
+   Read from MyGo v0.7.3's `single_instance.go`:
+
+   - The lock is a Unix socket, `mygo-<uid>-<12 hex>.sock`, in the first of
+     `$XDG_RUNTIME_DIR`, the temp directory and `/tmp` where its path stays
+     under 100 bytes. Where it cannot be made, no lock is held: no writable
+     directory among those; on Windows a `%TEMP%` whose socket path reaches
+     100 bytes, which a user name of about 46 characters does; a Windows
+     before 10 1803, which has no Unix sockets.
+   - Two launches that do not share that directory do not share a lock: the
+     Flatpak and a host package on one machine (the sandbox has its own
+     runtime directory), a second Windows session with its own temp folder.
+   - A packaged build and a `go build` one have different keys: the app's
+     identifier is part of the key only when packaged.
+   - A first instance that does not answer within a second (stopped in a
+     debugger, suspended) loses its socket to the second launch.
+   - Five tries lost to another launch starting in the same moment.
+
+   On Linux, `ls $XDG_RUNTIME_DIR/mygo-$(id -u)-*.sock` shows whether a
+   running instance holds a lock. `aria.log` is shared, so two instances
+   show as two `aria.fm: logging to` lines with no `aria.fm shutting down`
+   between them.
 2. `setupLogging()` (`applog*.go`) opens `aria.log` in MyGo's logs directory
    (`~/.config/aria.fm/logs` on Linux, `~/Library/Logs/aria.fm` on macOS),
    rotating it to `aria.log.1` at open once it passes 10 MB. Without a
