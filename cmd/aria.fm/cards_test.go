@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"aria.fm/pkg/types"
 )
@@ -28,5 +29,39 @@ func TestPlaylistCardOwnerFallsBackToTheID(t *testing.T) {
 		if !tt.HasText(want) {
 			t.Errorf("no card reads %q: %q", want, tt.Texts())
 		}
+	}
+}
+
+// A card's cover carries its name as alt text (EntityCards.tsx:46-49,
+// 95-98, 133-136), which a browser never shows on hover: resting the
+// pointer on a cover brings up no tooltip repeating the name printed
+// under it (aria.fm-i24e.19.48).
+func TestCardCoverHasNoTooltip(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1100, 800, false)
+	s.selectTab("albums")
+	settle(tt)
+	name := fixtureAlbums[0].Name
+	card, ok := tt.Find(name)
+	if !ok {
+		t.Fatalf("no card for %q: %q", name, tt.Texts())
+	}
+	count := func() int {
+		n := 0
+		for _, x := range tt.Texts() {
+			if x == name {
+				n++
+			}
+		}
+		return n
+	}
+	before := count()
+	// The middle of the cover: the card is padded 8 and the cover square.
+	tt.Move(card.X+card.W/2, card.Y+8+(card.W-16)/2)
+	settle(tt)
+	tt.Advance(3 * time.Second)
+	settle(tt)
+	shot(t, tt, "card-cover-hover")
+	if after := count(); after != before {
+		t.Errorf("resting on the cover of %q put its name on screen %d times, %d before: a tooltip", name, after, before)
 	}
 }

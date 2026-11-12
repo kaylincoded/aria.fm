@@ -201,7 +201,9 @@ func (s *shell) cardCover(c *ui.Context, url, alt string, radius float32, zoom b
 		Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Justify(ui.Center).AlignItems(ui.Center)
 	box.Children(func() {
 		if bmp := s.art.get(url); bmp != nil {
-			img := ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Tooltip(alt)
+			// alt is the image's accessible name, not a tooltip: a browser
+			// shows no alt text on hover (aria.fm-i24e.19.48).
+			img := ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Label(alt)
 			if zoom {
 				img.Scale(1.05, 1.05)
 			}
