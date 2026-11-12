@@ -512,29 +512,26 @@ installs
 are the display: the UI draws with OpenGL, so it needs the GPU. Three more
 permissions are load-bearing and non-obvious:
 
-- **`--talk-name=org.freedesktop.secrets` is required for the app to start at
-  all.** The OAuth token is persisted through `github.com/zalando/go-keyring`
-  (`internal/auth/store.go`), which on Linux is the Secret Service D-Bus API.
-  `store.load()` maps only `keyring.ErrNotFound` to `ErrNotSignedIn` and
-  propagates everything else, so an unreachable secret service fails `auth.New`
-  and takes startup down with it:
+- **`--talk-name=org.freedesktop.secrets` is required to stay signed in.**
+  The sign-in tokens are persisted through `github.com/zalando/go-keyring`
+  (`internal/secretstore/keyring.go`, for the provider module's
+  `auth/store.go`), which on Linux is the Secret Service D-Bus API. Without
+  the permission the app starts signed out, logs that no keyring is
+  available, and a sign-in fails when it tries to save, naming the keyring.
 
-  ```
-  auth.New: auth: load persisted token: org.freedesktop.DBus.Error.ServiceUnknown
-  ```
-
-  It presents as a broken build, not a missing permission. This was observed in
-  a sandboxed run of the Electron build, whose backend was the same Go code,
-  before the permission was added.
-
-  Worth noting the same brittleness exists outside flatpak: any Linux session
-  without a running gnome-keyring/kwallet takes the same fatal path. Treating a
-  missing secret service as "not signed in" would be more robust, but that is an
-  app change, not a packaging one.
+  It used to be worse: an unreachable secret service failed `auth.New` and
+  took startup down with it
+  (`auth: load persisted token: org.freedesktop.DBus.Error.ServiceUnknown`),
+  which presented as a broken build. That was observed in a sandboxed run of
+  the Electron build, whose backend was the same Go code, before the
+  permission was added. The same holds outside flatpak: a Linux session
+  without a running gnome-keyring/kwallet starts signed out and cannot keep a
+  sign-in.
 
 - **`--share=network` is required for sign-in, not just for streaming.** The
-  app binds an OAuth callback listener on `127.0.0.1:8888`
-  (`internal/auth/defaults.go`) and opens the user's browser via `xdg-open`,
+  app binds its OAuth callback listeners on `127.0.0.1:8888` and
+  `127.0.0.1:5588` (the provider module's `auth/defaults.go`,
+  `aria.fm/provider/spotify`) and opens the user's browser via `xdg-open`,
   which the portal routes to a browser on the *host*. `--share=network` puts the
   sandbox in the host network namespace so both ends see the same loopback.
   Without it, sign-in fails at the callback — after credentials are entered.

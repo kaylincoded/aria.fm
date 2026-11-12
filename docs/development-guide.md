@@ -130,6 +130,14 @@ package, and a run that hits it ends in a goroutine dump and `FAIL` that looks
 like a broken test. `go test -race -timeout 60m ./cmd/aria.fm` for the UI
 package by itself. It is not a CI gate.
 
+`task lint` needs a golangci-lint built with a Go at least as new as the `go`
+line in `go.mod` (1.27.3 now). An older build stops before linting anything:
+"the Go language version (go1.26) used to build golangci-lint is lower than
+the targeted Go version (1.27.3)", exit 3. That is the installed tool, not the
+repo: rebuild it with the current toolchain
+(`go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`)
+or install a release built with it. It is not a CI gate either.
+
 The UI tests in `cmd/aria.fm` drive the real views against a fixture
 `Backend`; many are parity tests against the old interface (see
 `cmd/aria.fm/PARITY.md`). Set `ARIA_SHOTS=/some/dir` to have them write
@@ -140,8 +148,9 @@ CI's check job adds the repo gates, all runnable locally:
 `scripts/coverage-floors.txt`), `scripts/check-provider-boundary.sh` (the
 Spotify-specific line count in `app internal pkg cmd`, which may only go down),
 `scripts/proof-gate.sh`, `scripts/check-close-proof.sh`, the `*.test.sh`
-fixture tests beside them, and darwin/windows cross-compile builds
-(`GOOS=… CGO_ENABLED=0 go build ./...`). `scripts/ci-local.sh` runs the check
+fixture tests beside them, and the darwin/windows cross gates
+(`GOOS=… CGO_ENABLED=0 go build ./...`, then `go vet ./...` for the same
+target, which type-checks its test files). `scripts/ci-local.sh` runs the check
 job here, in the CI image (needs docker).
 
 Manual smoke / probe binaries (run directly):

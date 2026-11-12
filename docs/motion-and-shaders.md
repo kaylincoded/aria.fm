@@ -5,11 +5,21 @@
 > little things, the motion language, and a tasteful shader layer — without
 > sacrificing the 60fps floor or the calm of an app you stare at for hours.
 
-**Status:** proposal (aria.fm-46x). Research-backed; not yet implemented.
-**Stack reality:** React 18.3, Tailwind v4, Electron/Chromium on Wayland/Hyprland,
-react-virtuoso, cmdk. No `motion`/three/shader libs installed yet. Page
-transitions are currently hand-rolled (`PageStack.tsx`: translate3d + opacity,
-double-rAF, `onTransitionEnd`).
+**Status:** the proposal as written (aria.fm-46x), kept as the design record.
+It was written for the web frontend, and what was built from it (the motion
+tokens, the page stack's slide, the hero's cross-fade, the shader backdrop
+behind detail pages, the theme cross-fade) has since been ported to the native
+app with the rest of the interface (aria.fm-i24e). In `cmd/aria.fm/` that is
+`motion.go`, `nav.go`, `herofade.go`, `hero.go`, `shader.go`, `backdropblur.go`
+and `themefade.go`, drawn with MyGo's `ui` package: there is no React, no
+Tailwind, no Electron and no WebGL context in the app. Library choices and
+Chromium guardrails below (`motion`, `ogl`, the 16-context limit) are about the
+stack the proposal was written for; the timings, curves and restraint are what
+carried over.
+**Stack at the time of writing:** React 18.3, Tailwind v4, Electron/Chromium on
+Wayland/Hyprland, react-virtuoso, cmdk. No `motion`/three/shader libs
+installed. Page transitions hand-rolled (`PageStack.tsx`: translate3d +
+opacity, double-rAF, `onTransitionEnd`).
 **Hard constraints:** 60fps; honor `prefers-reduced-motion`; prior WebGL/blur
 perf scars (see `docs/research/webkit-hyprland-performance.md`); battery-aware.
 
