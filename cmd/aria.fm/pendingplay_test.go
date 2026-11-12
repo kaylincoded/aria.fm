@@ -70,7 +70,11 @@ func TestContextPlaySpinnerClears(t *testing.T) {
 func TestArtistAlbumCardSpinnerClears(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	drain(calls)
-	const album = "spotify:album:al-2"
+	a, err := s.b.GetAlbum("al-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	album := a.URI
 	s.playInContext(album, "")
 	settle(tt)
 	if s.pendingPlayURI != album {
