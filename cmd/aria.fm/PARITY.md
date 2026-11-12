@@ -152,7 +152,7 @@ then needs a row.
 | `main.js`: macOS app menu | `appmenu.go` | ported (gap 6) |
 | `main.js`: `win:minimize` / `maximize` / `close` / `fullscreen` IPC | none | N/A: window controls for a custom title bar the renderer never grew; the native window has system decorations |
 | `main.js`: `win:zoom` | `zoom.go` | ported (same steps, 0.8 to 1.5; the IPC's 0.5 to 3 clamp guarded a renderer call that no longer exists) |
-| `main.js`: `app:restart` | `main.go` (`mygo.App.Relaunch`) | ported |
+| `main.js`: `app:restart` | `main.go`, `relaunch.go` (`mygo.App.Relaunch`; under an AppImage the quit sequence ends by starting `$APPIMAGE`, as Relaunch would start the old executable in the old mount, aria.fm-i24e.19.11) | ported |
 | `main.js`: `openExternal` and `setWindowOpenHandler` | `ui.Link` in `prefstabs.go`, `whatsnew.go` | ported (the releases page, the repo and privacy links, the changelog) |
 | `main.js`: `before-quit` → stop the server | `main.go` (`mygo.App.OnQuit(a.Shutdown)`) | ported |
 | `api-credential.js` | none | N/A: no HTTP API |

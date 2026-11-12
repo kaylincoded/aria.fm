@@ -54,7 +54,8 @@ func main() {
 			}
 			s = newShell(a, update)
 			s.art.images = images
-			s.relaunch = mygo.App.Relaunch
+			s.relaunch = restartNow(app.RunningAppImage(), mygo.App.Relaunch,
+				func(fn func()) { mygo.App.OnQuit(fn) }, mygo.App.Quit, startProcess)
 			if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 				s.uiPrefs = loadUIPrefs(filepath.Join(dir, "ui.json"))
 				s.applyUIPrefs()
