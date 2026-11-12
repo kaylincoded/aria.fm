@@ -5,6 +5,13 @@ job feeds it through `scripts/release-notes.sh` into the GitLab release
 description. Write it **before cutting the tag**; if the file is missing,
 CI falls back to the tag's README changelog entry as a single bullet.
 
+Notes written ahead of a tag sit under the name the tag is expected to get,
+and that name is a working title until the tag exists: everything that reads
+these files looks for the exact tag, so a draft left under another number is
+silently not used. Rename it when the tag is decided. To keep that a rename
+and nothing more, a draft never states its own version (an asset is "the
+AppImage on this page", not its file name).
+
 Don't add a version heading (the release page title already carries it) or
 a compare link (the script appends `**Full changelog:** prev...tag` itself).
 
