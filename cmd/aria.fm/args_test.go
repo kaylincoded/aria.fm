@@ -37,7 +37,7 @@ func TestUnknownOptionsAreNotFatal(t *testing.T) {
 		{"help, short", []string{"-h"}, launchArgs{help: true}, nil},
 		// What isn't an option is MyGo's: a second launch hands it to the
 		// first instance.
-		{"a positional argument", []string{"spotify:track:1", "-fixture"}, launchArgs{fixture: true}, nil},
+		{"a positional argument", []string{"a-file.mp3", "-fixture"}, launchArgs{fixture: true}, nil},
 		{"after --", []string{"--", "--fixture"}, launchArgs{}, nil},
 		{"a lone dash", []string{"-"}, launchArgs{}, nil},
 	} {
