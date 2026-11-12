@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"aria.fm/internal/updater"
 	"github.com/egoist/mygo/ui"
@@ -79,11 +80,67 @@ func TestAURInstallShowsTheSwitchCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if !tt.HasText("Command copied to clipboard") {
+	// The button itself confirms, as UpdateChannelRow's does on main
+	// (`{copied ? "Copied" : "Copy"}`); it raises no toast.
+	if _, ok := tt.Find("Copied"); !ok {
 		t.Errorf("no confirmation: %q", tt.Texts())
 	}
 	if s.pendingClipboard != "" {
 		t.Errorf("the command never reached the clipboard: %q pending", s.pendingClipboard)
+	}
+}
+
+// Copying the switch command: the button reads "Copied" for 1.5s and then
+// "Copy" again, and nothing else announces it (UpdateChannelRow's copy on
+// main: setCopied(true), then false after 1500ms; a toast only for a
+// failure, which a native clipboard write has none of).
+func TestCopyingTheSwitchCommandSaysCopiedOnTheButton(t *testing.T) {
+	s, tt := openPrefsInstalledBy(t, updater.InstallSource{
+		Manager: "aur", Package: "aria-fm-bin", Channel: updater.ChannelStable,
+		OtherPackage: "aria-fm-beta-bin", SwitchCommand: "yay -S aria-fm-beta-bin",
+	})
+	if err := tt.Click("Copy"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	shot(t, tt, "prefs-update-channel-copied")
+	if got := tt.Clipboard(); got != "yay -S aria-fm-beta-bin" {
+		t.Errorf("the clipboard holds %q", got)
+	}
+	if len(s.toasts.items) != 0 {
+		t.Errorf("copying raised a toast, %q; the TSX's button says it", s.toasts.items[0].msg)
+	}
+	if _, ok := tt.Find("Copy"); ok {
+		t.Error("the button still reads Copy")
+	}
+	if _, ok := tt.Find("Copied"); !ok {
+		t.Errorf("the button does not read Copied: %q", tt.Texts()[len(tt.Texts())-12:])
+	}
+	tt.Advance(1400 * time.Millisecond)
+	settle(tt)
+	if _, ok := tt.Find("Copied"); !ok {
+		t.Error("Copied left before its 1.5s")
+	}
+	tt.Advance(200 * time.Millisecond)
+	settle(tt)
+	if _, ok := tt.Find("Copy"); !ok {
+		t.Errorf("1.6s on, the button does not read Copy again")
+	}
+	// A second copy starts the 1.5s again, and leaving the tab ends it.
+	if err := tt.Click("Copy"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Cache"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("General"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if _, ok := tt.Find("Copy"); !ok {
+		t.Error("back on General the button still reads Copied: the row remounts in the TSX")
 	}
 }
 
