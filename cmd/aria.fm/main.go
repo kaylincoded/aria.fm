@@ -22,11 +22,17 @@ import (
 	"aria.fm/internal/imgproxy"
 )
 
+// desktopID is the name of the desktop file the packages install
+// (aria-fm.desktop), and so the program name, the Wayland app id and the
+// StartupWMClass.
+const desktopID = "aria-fm"
+
 func main() {
 	fixture := flag.Bool("fixture", false, "show a canned track instead of the real player")
 	flag.Parse()
 
 	mygo.App.SetName("aria.fm")
+	setProgramName(desktopID)
 	// One aria.fm at a time (Electron's requestSingleInstanceLock): a
 	// second launch would start a second backend and librespot device. It
 	// hands over to the first, which comes to the front. The fixture has
