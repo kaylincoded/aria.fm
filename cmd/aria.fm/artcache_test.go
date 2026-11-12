@@ -409,3 +409,146 @@ func TestGridOpenedBeforeItsAlbumsLandAsksOnlyForItsRows(t *testing.T) {
 		t.Errorf("the albums landing fetched %d covers: the grid shows %d and builds %d with the overscan", fetched, shown, built)
 	}
 }
+
+// The palettes have a limit too (aria.fm-i24e.24): every cover a hero showed
+// or a pointer crossed kept its three colors, its URL and its place in the
+// retry books for the session. They are bounded as the bitmaps are: the ones
+// used longest ago go, never one the frame in front draws, and one that went
+// is extracted again when it is asked for.
+func TestPalettesStayUnderTheirLimit(t *testing.T) {
+	updates := make(chan func(), 4096)
+	a := newArtwork(func(fn func()) { updates <- fn })
+	src := serveCovers(a, 16)
+	const n = 2000
+	url := func(i int) string { return fmt.Sprintf("cover://%04d", i) }
+	for i := range n {
+		a.palette(url(i))
+	}
+	deadline := time.After(120 * time.Second)
+	for got := 0; got < n; got++ {
+		select {
+		case fn := <-updates:
+			fn()
+		case <-deadline:
+			t.Fatalf("only %d of %d palettes resolved", got, n)
+		}
+	}
+	if got := len(a.palettes); got != paletteLimit {
+		t.Errorf("%d palettes kept of %d covers walked, want the limit's %d", got, n, paletteLimit)
+	}
+	if len(a.asked) > paletteLimit || len(a.failed) > paletteLimit {
+		t.Errorf("the retry books hold %d asked and %d failed keys for %d palettes", len(a.asked), len(a.failed), len(a.palettes))
+	}
+	// The ones kept have their colors.
+	kept := ""
+	for u, h := range a.palettes {
+		if h.p == nil {
+			t.Fatalf("%s is kept with no palette", u)
+		}
+		kept = u
+	}
+	// One kept is read, not fetched again; one dropped is extracted again.
+	was := src.fetches(kept)
+	if a.palette(kept) == nil || src.fetches(kept) != was {
+		t.Errorf("a kept palette was fetched again (%d → %d fetches)", was, src.fetches(kept))
+	}
+	gone := ""
+	for i := range n {
+		if _, held := a.palettes[url(i)]; !held {
+			gone = url(i)
+			break
+		}
+	}
+	if a.palette(gone) != nil {
+		t.Fatalf("%s was dropped and still has a palette", gone)
+	}
+	await(t, updates, func() bool { return a.palettes[gone].p != nil })
+	if got := len(a.palettes); got > paletteLimit {
+		t.Errorf("%d palettes kept after one came back, over the limit of %d", got, paletteLimit)
+	}
+}
+
+// Least recently used goes first, and what the frame in front uses stays
+// whatever the limit.
+func TestPalettesDropTheLeastRecentlyUsed(t *testing.T) {
+	updates := make(chan func(), 64)
+	a := newArtwork(func(fn func()) { updates <- fn })
+	serveCovers(a, 16)
+	a.paletteLimit = 3
+	load := func(url string) {
+		t.Helper()
+		a.palette(url)
+		await(t, updates, func() bool { return a.palettes[url].p != nil })
+	}
+	load("a")
+	load("b")
+	load("c")
+	a.palette("a") // used again: b is now the oldest
+	load("d")
+	if _, held := a.palettes["b"]; held {
+		t.Error("the least recently used palette wasn't the one dropped")
+	}
+	for _, url := range []string{"a", "c", "d"} {
+		if a.palettes[url].p == nil {
+			t.Errorf("%q was dropped", url)
+		}
+	}
+
+	// A window: every frame draws a hero with a's palette, and a cover is
+	// warmed under it in each.
+	a.begin(6)
+	a.palette("a")
+	for i, url := range []string{"e", "f", "g", "h", "i"} {
+		a.begin(uint64(7 + i))
+		a.palette("a")
+		load(url)
+	}
+	if a.palettes["a"].p == nil {
+		t.Error("the palette the frame in front draws was dropped")
+	}
+	if got := len(a.palettes); got != 3 {
+		t.Errorf("%d palettes kept with a limit of 3", got)
+	}
+	// Two frames on, nothing draws it: it goes in its turn.
+	a.begin(13)
+	load("j")
+	load("k")
+	if _, held := a.palettes["a"]; held {
+		t.Error("a palette no frame draws any more outlived newer ones")
+	}
+}
+
+// The hero's palette stays while a pointer warms hundreds of covers under
+// it, and the walk leaves no more than the limit behind.
+func TestHeroPaletteStaysWhileOthersAreWalked(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	serveCovers(s.art, 16)
+	s.navigate(route{kind: "album", id: "al-1"})
+	settle(tt)
+	hero := s.hero().shown
+	if hero == "" || s.art.palettes[hero].p == nil {
+		t.Fatalf("no hero palette to keep (hero %q)", hero)
+	}
+	const n = 600
+	for i := range n {
+		s.art.palette(fmt.Sprintf("cover://walk/%04d", i))
+		if i%50 == 49 {
+			settle(tt) // frames go by, the hero drawn in each
+		}
+	}
+	for deadline := time.Now().Add(time.Minute); ; {
+		settle(tt)
+		if _, held := s.art.palettes[fmt.Sprintf("cover://walk/%04d", n-1)]; held && s.art.palettes[fmt.Sprintf("cover://walk/%04d", n-1)].p != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the last palette walked never resolved")
+		}
+	}
+	if s.art.palettes[hero].p == nil {
+		t.Error("the hero's palette was dropped while it was on screen")
+	}
+	if got := len(s.art.palettes); got > paletteLimit {
+		t.Errorf("%d palettes kept after walking %d covers, over the limit of %d", got, n, paletteLimit)
+	}
+}

@@ -57,10 +57,11 @@ type artwork struct {
 	// (the fixture) loads every URL directly.
 	images imageSource
 	// palettes are the covers' backdrop palettes by URL (albumpalette.go),
-	// nil while one resolves or when a cover yields none; sources are the
-	// fixture's covers as images, which it has no bytes for.
-	palettes map[string]*palette
-	sources  map[string]image.Image
+	// kept under paletteLimit as the bitmaps are under limit; sources are
+	// the fixture's covers as images, which it has no bytes for.
+	palettes     map[string]paletteHeld
+	paletteLimit int
+	sources      map[string]image.Image
 }
 
 // imageSource is *imgproxy.Service.
@@ -71,17 +72,18 @@ type imageSource interface {
 
 func newArtwork(update func(func())) *artwork {
 	return &artwork{
-		update:   update,
-		client:   &http.Client{Timeout: 15 * time.Second},
-		slots:    make(chan struct{}, 6),
-		m:        map[string]*ui.Bitmap{},
-		held:     map[string]*artHeld{},
-		limit:    artCacheLimit,
-		failed:   map[string]*artFail{},
-		asked:    map[string]uint64{},
-		after:    artAfter,
-		palettes: map[string]*palette{},
-		sources:  map[string]image.Image{},
+		update:       update,
+		client:       &http.Client{Timeout: 15 * time.Second},
+		slots:        make(chan struct{}, 6),
+		m:            map[string]*ui.Bitmap{},
+		held:         map[string]*artHeld{},
+		limit:        artCacheLimit,
+		failed:       map[string]*artFail{},
+		asked:        map[string]uint64{},
+		after:        artAfter,
+		palettes:     map[string]paletteHeld{},
+		paletteLimit: paletteLimit,
+		sources:      map[string]image.Image{},
 	}
 }
 
@@ -130,6 +132,7 @@ func (a *artwork) used(key string) {
 func (a *artwork) begin(n uint64) {
 	a.frame = n
 	a.trim()
+	a.trimPalettes()
 }
 
 // trim drops the bitmaps used longest ago until the cache is back under its
