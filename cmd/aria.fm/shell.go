@@ -150,6 +150,9 @@ type shell struct {
 	// space what tells a press from a held key's repeats (shortcuts.go).
 	spacePressed bool
 	space        spaceLatch
+	// barNow is the bar's height this frame, 80 down to 40 as it collapses
+	// (nowPlayingBar), which the nav drawer stops at.
+	barNow float32
 	// seekBox and volumeBox are the bar's two sliders, which the keymap
 	// asks about the focus (arrow, shortcuts.go).
 	seekBox, volumeBox ui.Handle
@@ -300,7 +303,6 @@ func (s *shell) view(c *ui.Context) {
 					fn(s, c, route{kind: "lyrics"}, w)
 				}
 			})
-			s.navDrawer(c, w)
 		})
 		s.nowPlayingBar(c, w)
 		// The queue is fixed h-full z-20: the window's full height, over
@@ -308,6 +310,9 @@ func (s *shell) view(c *ui.Context) {
 		if fn := panels["queue"]; fn != nil {
 			fn(s, c, w)
 		}
+		// The off-canvas nav is z-50 over the queue's z-20, so it is drawn
+		// after it (aria.fm-i24e.19.47).
+		s.navDrawer(c, w)
 		// Toast.tsx's stack is z-50: over the dialogs, and under the palette
 		// (z-60), the sign-out confirm and the zoom readout (z-70) and the
 		// context menu (z-60), which dim it or cover it
@@ -547,6 +552,14 @@ func (s *shell) sidebarCollapsed(w float32) bool {
 // height, so its footer sits at the bottom, behind a scrim that closes it.
 // Past xs the open state drops, or the drawer springs back on the next
 // narrowing.
+//
+// It is `absolute inset-0 z-50` in the content row, and the queue panel is
+// z-20, so where the two overlap the drawer and its scrim are on top. MyGo
+// stacks by drawing order alone, and the queue has to be drawn after the
+// bar it covers, so the drawer is drawn after both, at the window's root,
+// and stops where the bar starts this frame (barNow) instead of being a
+// child of the row. Nothing is above the row below xs: the title strip
+// needs xs.
 func (s *shell) navDrawer(c *ui.Context, w float32) {
 	if w >= bpXS {
 		s.navOpen = false
@@ -555,7 +568,7 @@ func (s *shell) navDrawer(c *ui.Context, w float32) {
 		return
 	}
 	k := &s.k
-	ui.Row(c).Key("nav-drawer").Absolute().Top(0).Left(0).Right(0).Bottom(0).AlignItems(ui.Stretch).Children(func() {
+	ui.Row(c).Key("nav-drawer").Absolute().Top(0).Left(0).Right(0).Bottom(s.barNow).AlignItems(ui.Stretch).Children(func() {
 		scrim := ui.ButtonBase(c.Key("scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
 			Background(withAlpha(k.scrim, 0.6)).Label("Close navigation")
 		if scrim.Clicked() {

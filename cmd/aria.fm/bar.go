@@ -54,6 +54,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 	bar := ui.Row(c).Shrink(0).PaddingX(pad).Gap(gap).AlignItems(ui.Center).
 		Background(k.card).BorderWidth(1, 0, 0, 0)
 	h = barBox(c, bar, idle, h, border)
+	s.barNow = h
 	bar.Children(func() {
 		if t != nil {
 			s.seekLine(c, t, idle, parked)
