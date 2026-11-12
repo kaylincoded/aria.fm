@@ -1,22 +1,30 @@
 // finish-deb finishes the Debian package `mygo build` writes
 // (scripts/package-native.sh runs it on the way to dist/).
 //
-// MyGo builds the .deb itself, from mygo.json, and has no setting for two
-// things this package needs (aria.fm-i24e.25):
+// MyGo builds the .deb itself, from mygo.json, and has no setting for four
+// things this package needs (aria.fm-i24e.25, aria.fm-i24e.33):
 //
 //   - maintainer scripts: packaging/deb/postinst clears what the Electron
 //     releases' package left registered;
 //   - keys in the desktop entry beyond the ones MyGo writes: the entry the
 //     tarball ships has Keywords and StartupWMClass, and the deb's, written
-//     separately inside MyGo, had neither.
+//     separately inside MyGo, had neither;
+//   - control fields: MyGo writes "Section: utils" for every app and no
+//     Homepage;
+//   - a copyright file, /usr/share/doc/<package>/copyright, which Debian
+//     policy asks of every package: made here, in the machine-readable
+//     format, from the repository's LICENSE and the third-party notices.
 //
 // It rewrites the package in place and changes nothing else in it: every
 // other member, header and byte of the two archives is carried over, and
-// md5sums is kept true for what changed.
+// md5sums and Installed-Size are kept true for what changed.
 //
 //	finish-deb -deb aria-fm_0.9.0_amd64.deb \
 //	    -script packaging/deb/postinst \
-//	    -keys-from dist/native/linux-amd64/aria-fm.desktop
+//	    -keys-from dist/native/linux-amd64/aria-fm.desktop \
+//	    -field 'Section: sound' -field 'Homepage: https://aria.fm' \
+//	    -license LICENSE -notices THIRD-PARTY-NOTICES.txt \
+//	    -upstream-name aria.fm -source https://gitlab.com/cmdly/aria.fm
 package main
 
 import (
@@ -37,14 +45,38 @@ import (
 
 func main() {
 	var o options
-	var scripts list
+	var scripts, fields list
+	var up upstream
 	deb := flag.String("deb", "", "the package to finish, rewritten in place")
 	keysFrom := flag.String("keys-from", "", "a desktop entry: every key of it the package's entry lacks is added")
 	flag.Var(&scripts, "script", "a maintainer script to add, named preinst, postinst, prerm or postrm (repeatable)")
+	flag.Var(&fields, "field", "a control field to set, \"Name: value\" (repeatable)")
+	license := flag.String("license", "", "the program's LICENSE (MIT): with -notices, the package gets a copyright file made from the two")
+	notices := flag.String("notices", "", "the third-party notices file, carried whole in the copyright file")
+	flag.StringVar(&up.name, "upstream-name", "", "the copyright file's Upstream-Name")
+	flag.StringVar(&up.contact, "upstream-contact", "", "the copyright file's Upstream-Contact (optional)")
+	flag.StringVar(&up.source, "source", "", "the copyright file's Source: where the program's source is")
 	flag.Parse()
 	if *deb == "" || flag.NArg() > 0 {
 		flag.Usage()
 		os.Exit(2)
+	}
+	o.fields = fields
+	if (*license == "") != (*notices == "") {
+		fatal(errors.New("a copyright file is made from -license and -notices together; only one was given"))
+	}
+	if *license != "" {
+		lic, err := os.ReadFile(*license)
+		if err != nil {
+			fatal(err)
+		}
+		not, err := os.ReadFile(*notices)
+		if err != nil {
+			fatal(err)
+		}
+		if o.copyright, err = copyrightFile(up, lic, not); err != nil {
+			fatal(fmt.Errorf("%s: %w", *license, err))
+		}
 	}
 	for _, p := range scripts {
 		body, err := os.ReadFile(p)
@@ -101,6 +133,12 @@ type options struct {
 	// keys are desktop-entry lines, "Key=value", added to the package's
 	// entry where it has no such key.
 	keys []string
+	// fields are control fields, "Name: value", set in the control file:
+	// replaced where the package has the field, added where it doesn't.
+	fields []string
+	// copyright, when not empty, is installed as the package's copyright
+	// file, /usr/share/doc/<package>/copyright.
+	copyright []byte
 }
 
 // maintainerScripts are the names dpkg runs.
@@ -183,6 +221,24 @@ func finish(deb []byte, o options) ([]byte, error) {
 		f.setData(s.body)
 		control = append(control, f)
 	}
+	if len(o.fields) > 0 || len(o.copyright) > 0 {
+		i := slices.IndexFunc(control, func(c tarFile) bool { return c.hdr.Name == "./control" })
+		if i < 0 {
+			return nil, errors.New("no control file in the control archive")
+		}
+		text, err := setFields(control[i].data, o.fields)
+		if err != nil {
+			return nil, err
+		}
+		if len(o.copyright) > 0 {
+			var name string
+			if files, text, name, err = installCopyright(files, text, o.copyright); err != nil {
+				return nil, err
+			}
+			sums[name] = o.copyright
+		}
+		control[i].setData(text)
+	}
 	if len(sums) > 0 {
 		i := slices.IndexFunc(control, func(c tarFile) bool { return c.hdr.Name == "./md5sums" })
 		if i < 0 {
@@ -198,6 +254,55 @@ func finish(deb []byte, o options) ([]byte, error) {
 		return nil, err
 	}
 	return writeAr(members), nil
+}
+
+// installCopyright puts text in files as the copyright file of the package
+// control describes, /usr/share/doc/<package>/copyright, with the
+// directories above it where the package has none, and adds its size to
+// the control file's Installed-Size. A copyright file already there (this
+// tool's, from an earlier run) is replaced. It returns both, and the file's
+// name in the archive.
+func installCopyright(files []tarFile, control, text []byte) ([]tarFile, []byte, string, error) {
+	pkg := fieldValue(control, "Package")
+	if pkg == "" || strings.ContainsAny(pkg, "/ \t") {
+		return nil, nil, "", fmt.Errorf("the control file names no package to file the copyright under (Package: %q)", pkg)
+	}
+	if len(files) == 0 {
+		return nil, nil, "", errors.New("the package installs nothing")
+	}
+	// Dated and owned as the rest of the package.
+	when := files[0].hdr.ModTime
+	name := "./usr/share/doc/" + pkg + "/copyright"
+	kib := func(n int) int { return (n + 1023) / 1024 }
+	grew := kib(len(text))
+	if i := slices.IndexFunc(files, func(f tarFile) bool { return f.hdr.Name == name }); i >= 0 {
+		if files[i].hdr.Typeflag != tar.TypeReg {
+			return nil, nil, "", fmt.Errorf("%s is in the package and is not a file", name)
+		}
+		grew -= kib(len(files[i].data))
+		files[i].setData(text)
+	} else {
+		dir := "./"
+		for _, part := range []string{"usr", "share", "doc", pkg} {
+			dir += part + "/"
+			if !slices.ContainsFunc(files, func(f tarFile) bool { return f.hdr.Name == dir }) {
+				files = append(files, tarFile{hdr: &tar.Header{Typeflag: tar.TypeDir, Name: dir, Mode: 0o755, Uname: "root", Gname: "root", ModTime: when}})
+			}
+		}
+		f := tarFile{hdr: &tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o644, Uname: "root", Gname: "root", ModTime: when}}
+		f.setData(text)
+		files = append(files, f)
+	}
+	// Installed-Size is an estimate in KiB; it follows what was added.
+	if was := fieldValue(control, "Installed-Size"); was != "" && grew != 0 {
+		n, err := strconv.Atoi(was)
+		if err != nil {
+			return nil, nil, "", fmt.Errorf("Installed-Size: %q is not a number", was)
+		}
+		lines := strings.Split(strings.TrimRight(string(control), "\n"), "\n")
+		control = []byte(strings.Join(setField(lines, "Installed-Size", "Installed-Size: "+strconv.Itoa(n+grew)), "\n") + "\n")
+	}
+	return files, control, name, nil
 }
 
 // entryKeys returns the "Key=value" lines of a desktop entry's main group.

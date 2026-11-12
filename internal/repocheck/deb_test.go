@@ -288,3 +288,47 @@ func TestTheDebIsFinishedWithItsScriptAndKeys(t *testing.T) {
 		t.Errorf("order in package-native.sh: the entry's keys at %d, the deb copied at %d, finished at %d; want them in that order", keys, copied, finish)
 	}
 }
+
+// MyGo files every app under "Section: utils", writes no Homepage and
+// installs no copyright file (aria.fm-i24e.33). finish-deb can set all
+// three (its own tests); this holds the release script to asking for them,
+// with the section the Electron releases' package was in, the homepage the
+// AppStream metadata gives, and the copyright file made from the two files
+// every other package ships.
+func TestTheDebIsFinishedWithItsSectionHomepageAndCopyright(t *testing.T) {
+	script := read(t, "scripts/package-native.sh")
+	finish := strings.Index(script, "\n  go run ./cmd/finish-deb -deb \"dist/aria-fm_${BARE}_${GOARCH}.deb\" \\\n")
+	if finish < 0 {
+		t.Fatal("scripts/package-native.sh does not run cmd/finish-deb on the deb it puts in dist/")
+	}
+	call, _, _ := strings.Cut(script[finish+1:], "\n\n")
+	for _, arg := range []string{
+		"-field 'Section: sound'",
+		"-field 'Homepage: https://aria.fm'",
+		"-license LICENSE",
+		`-notices "$NOTICES"`,
+		"-upstream-name aria.fm",
+		"-upstream-contact https://aria.fm/support",
+		"-source https://gitlab.com/cmdly/aria.fm",
+	} {
+		if !strings.Contains(call, arg) {
+			t.Errorf("the finish-deb call lacks %q:\n%s", arg, call)
+		}
+	}
+	// Every line of the call but the last continues it: an argument after
+	// a line with no backslash would be run as a command of its own.
+	lines := strings.Split(call, "\n")
+	for i, l := range lines {
+		if (i < len(lines)-1) != strings.HasSuffix(l, " \\") {
+			t.Errorf("line %d of the finish-deb call: %q", i+1, l)
+		}
+	}
+	// The homepage and the contact are the ones the AppStream metadata
+	// publishes, so the deb and the other packages name the same places.
+	meta := read(t, "packaging/flatpak/fm.aria.Client.metainfo.xml")
+	for _, url := range []string{`<url type="homepage">https://aria.fm</url>`, `<url type="bugtracker">https://aria.fm/support</url>`, `<url type="vcs-browser">https://gitlab.com/cmdly/aria.fm</url>`} {
+		if !strings.Contains(meta, url) {
+			t.Errorf("the metainfo no longer has %s; the deb's fields name what it had", url)
+		}
+	}
+}

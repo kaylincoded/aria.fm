@@ -160,8 +160,8 @@ The `.deb` is **not** a repack of the tarball: `mygo build` writes it from
 `mygo.json`, in the same `package-native.sh … linux` run that makes the
 tarball and the AppImage. The script copies it out under the Debian-shaped
 name `aria-fm_<ver>_<amd64|arm64>.deb` and then finishes it with
-`cmd/finish-deb`, because mygo has no setting for two things the package
-needs (aria.fm-i24e.25):
+`cmd/finish-deb`, because mygo has no setting for four things the package
+needs (aria.fm-i24e.25, aria.fm-i24e.33):
 
 - **`packaging/deb/postinst`**, the package's one maintainer script. The
   0.8.x packages (the Electron app) registered `/usr/bin/aria-shell` as an
@@ -177,10 +177,25 @@ needs (aria.fm-i24e.25):
   `package-native.sh` appends for the tarball never reached it. `finish-deb
   -keys-from` gives the deb's entry every key the tarball's has and it lacks;
   its `Exec` stays its own path.
+- **Two control fields.** mygo writes `Section: utils` for every app and no
+  `Homepage`. `finish-deb -field` sets `Section: sound`, where the 0.8.x
+  packages were and where a music player is looked for, and `Homepage:
+  https://aria.fm`, the one the metainfo gives.
+- **The copyright file**, `/usr/share/doc/aria-fm/copyright`, which Debian
+  policy asks of every package and mygo does not write. `finish-deb -license
+  LICENSE -notices THIRD-PARTY-NOTICES.txt` makes it at package time, in
+  Debian's machine-readable format (copyright-format 1.0): one `Files: *`
+  paragraph with LICENSE's holder and its text under the short name `Expat`,
+  and the whole of the notices as that paragraph's `Comment`. It is made, not
+  tracked, so it cannot fall behind either file; a LICENSE that is not the
+  MIT text under its usual title is refused rather than labeled.
 
 `finish-deb` rewrites the two archives inside the package and nothing else,
-and keeps `md5sums` true for the entry it changed. Its tests build a package
-in mygo's shape; `internal/repocheck/deb_test.go` runs the postinst on a temp
+and keeps `md5sums` and `Installed-Size` true for what it changed and added.
+What `lintian` still has to say about the control file is mygo's and left:
+`Maintainer: Cmdly` carries no address (there is none for Cmdly to give), and
+the extended description is mygo's one line.
+Its tests build a package in mygo's shape; `internal/repocheck/deb_test.go` runs the postinst on a temp
 root (dpkg's `DPKG_ROOT`) with a stand-in `update-alternatives`.
 
 What it installs:
@@ -191,7 +206,8 @@ What it installs:
   the icon under `/usr/share/icons/hicolor/`;
 - `/opt/aria-fm/LICENSE` and `/opt/aria-fm/THIRD-PARTY-NOTICES.txt`, which
   `package-native.sh` stages into `resources/` for mygo to ship beside the
-  executable. mygo's deb has no `/usr/share/doc/aria-fm/copyright`.
+  executable;
+- `/usr/share/doc/aria-fm/copyright`, from `finish-deb` (above).
 
 No `/usr/bin/aria` symlink and no metainfo. The package name is `aria-fm`,
 the same as the Electron deb's, so `apt upgrade` replaces the Electron
