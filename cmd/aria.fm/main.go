@@ -45,6 +45,15 @@ func main() {
 	// SIGINT and SIGTERM quit through MyGo; a closed terminal's SIGHUP
 	// gets the same quit (hangup_unix.go).
 	quitOnHangup(mygo.App.Quit)
+	if !args.fixture {
+		// Windows: an Electron aria.fm that is still running, as after its
+		// own update started the installer, is asked to close before this
+		// app starts a second player on the account (electronapp.go).
+		if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
+			self, _ := os.Executable()
+			retireElectronApp(systemElectronPeer(), dir, self)
+		}
+	}
 	if len(args.ignored) > 0 {
 		log.Printf("aria.fm: ignoring options it doesn't know: %q", args.ignored)
 	}
