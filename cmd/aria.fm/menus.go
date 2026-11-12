@@ -100,10 +100,12 @@ func (s *shell) trackMenu(t *types.Track) []menuItem {
 	return items
 }
 
-// albumMenu is the album menu of a card and of the bar's cover, whose
-// callers pass a navArtist that only navigates (LibraryGrids.tsx:95,
-// ArtistPage.tsx:228, NowPlayingBar.tsx:407).
-func (s *shell) albumMenu(a *types.Album) []menuItem { return s.buildAlbumMenu(a, true, false) }
+// albumMenu is the album menu of a card and of the bar's cover. Their
+// callers in the TSX pass a navArtist that only navigates
+// (LibraryGrids.tsx:95, ArtistPage.tsx:228, NowPlayingBar.tsx:407), so the
+// artist page opened on its skeleton; this one hints the artist as the
+// album page's and the palette's do (aria.fm-i24e.33, PARITY.md).
+func (s *shell) albumMenu(a *types.Album) []menuItem { return s.buildAlbumMenu(a, true, true) }
 
 // albumPageMenu is AlbumPage's own: built without navRadio, so no "Go to
 // radio" (the page is the album, and its radio is a click on Start radio).
