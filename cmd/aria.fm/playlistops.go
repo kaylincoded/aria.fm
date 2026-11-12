@@ -103,9 +103,7 @@ func (s *shell) editDetailsDialog(c *ui.Context, op *playlistOps, w float32) {
 		s.dialogField(c, "name", "Name", &op.name, true, nil)
 		ui.Column(c).Gap(4).Children(func() {
 			s.dialogLabel(c, "Description")
-			textSM.on(ui.TextArea(c.Key("desc"), &op.desc).Lines(3, 3).Label("Description").
-				PaddingX(12).PaddingY(8).Radius(rounded)).
-				Background(withAlpha(k.secondary, 0.4)).BorderWidth(1).BorderColor(k.border)
+			s.dialogInput(textSM.on(ui.TextAreaBase(c.Key("desc"), &op.desc).Lines(3, 3).Label("Description")))
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			textSM.on(ui.Text(c, "Public playlist")).TextColor(withAlpha(k.foreground, 0.9))
@@ -186,22 +184,29 @@ func (s *shell) dialogLabel(c *ui.Context, label string) {
 		TextColor(withAlpha(s.k.mutedForeground, 0.7))
 }
 
+// dialogInput is the look playlistOps.tsx gives its input and its textarea:
+// `px-3 py-2 bg-secondary/40 border border-border rounded
+// focus:border-muted-foreground/40`. in is one of MyGo's Base inputs: the
+// styled ones paint the theme's border over this one, the accent with the
+// focus and a brighter one under the pointer, and hold a text area to 80
+// tall (aria.fm-i24e.23).
+func (s *shell) dialogInput(in ui.Element) ui.Element {
+	k := &s.k
+	in.PaddingX(12).PaddingY(8).Radius(rounded).Background(withAlpha(k.secondary, 0.4)).BorderWidth(1)
+	if in.Focused() {
+		return in.BorderColor(withAlpha(k.mutedForeground, 0.4))
+	}
+	return in.BorderColor(k.border)
+}
+
 // dialogField is a labeled single-line input; it reports Enter, which the
 // new-playlist prompt takes as Create. With selectAll set, the field
 // selects what it holds once, and clears the flag.
 func (s *shell) dialogField(c *ui.Context, key, label string, value *string, focus bool, selectAll *bool) bool {
-	k := &s.k
 	submitted := false
 	ui.Column(c).Key(key + "-field").Gap(4).Children(func() {
 		s.dialogLabel(c, label)
-		in := textSM.on(ui.TextInput(c.Key(key), value).Label(label).
-			PaddingX(12).PaddingY(8).Radius(rounded)).
-			Background(withAlpha(k.secondary, 0.4)).BorderWidth(1)
-		if in.Focused() {
-			in.BorderColor(withAlpha(k.mutedForeground, 0.4))
-		} else {
-			in.BorderColor(k.border)
-		}
+		in := s.dialogInput(textSM.on(ui.TextInputBase(c.Key(key), value).Label(label)))
 		if focus {
 			in.AutoFocus()
 		}
