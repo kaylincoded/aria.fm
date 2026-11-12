@@ -737,13 +737,14 @@ func (s *shell) themeTile(c *ui.Context, p *prefs, choice themeChoice, active bo
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			// flex h-[74px]: the sidebar and the page both run the tile's
-			// height.
-			tile := ui.Row(c).Height(74).AlignItems(ui.Stretch).Radius(rounded).Clip().BorderWidth(1).Background(choice.preview.background)
+			// height. The 74 is inside the 1px border of the span around
+			// it, so the border box is 76 (aria.fm-i24e.23).
+			tile := ui.Row(c).Height(74 + 2).AlignItems(ui.Stretch).Radius(rounded).Clip().BorderWidth(1).Background(choice.preview.background)
 			switch {
 			case active:
-				// border-primary ring-1 ring-primary: the ring doubles the
-				// edge, which a single 2px border reads as here.
-				tile.BorderWidth(2).BorderColor(k.primary)
+				// border-primary ring-1 ring-primary: the ring is a 1px
+				// shadow outside the border, which takes no room.
+				tile.BorderColor(k.primary).Shadow(0, 0, 0, 1, k.primary)
 			case b.Hovered():
 				tile.BorderColor(k.borderHover)
 			default:
