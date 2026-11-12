@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -215,3 +216,80 @@ func TestFailedCoverIsNotRetriedOnceItsPageIsGone(t *testing.T) {
 
 // coverShown reports whether url is decoded, without asking for it.
 func coverShown(s *shell, url string) bool { return s.art.m[url] != nil }
+
+// A failure is kept while what draws it is mounted, and forgotten once it
+// isn't: the cache kept an entry in asked, in failed and in its map for
+// every URL whose budget ran out, for the session (aria.fm-i24e.32). The
+// cover asked for again later starts over, as it did.
+func TestFailuresAreForgottenOnceNothingAsksForThem(t *testing.T) {
+	updates := make(chan func(), 1024)
+	a := newArtwork(func(fn func()) { updates <- fn })
+	src := serveCovers(a, 32)
+	timer := &backoff{}
+	a.after = timer.after
+	a.scale = 1
+	src.down.Store(true)
+	url := func(i int) string { return fmt.Sprintf("cover://gone-%03d", i) }
+	frame := uint64(1)
+	// Page after page of covers, each up for a few frames while its loads
+	// fail and their retries are spent, then left. The last page stays.
+	const pages, per = 5, 10
+	for p := range pages {
+		for f := 0; f < 6; f++ {
+			a.begin(frame)
+			frame++
+			for i := p * per; i < (p+1)*per; i++ {
+				a.get(url(i))
+				a.frost(url(i))
+				a.palette(url(i))
+				a.sized(url(i), 200)
+			}
+			landed(updates)
+			for timer.fire() {
+			}
+			landed(updates)
+		}
+	}
+	a.begin(frame)
+	held := func() (failed, asked, nils int) {
+		for _, bmp := range a.m {
+			if bmp == nil {
+				nils++
+			}
+		}
+		return len(a.failed), len(a.asked), nils
+	}
+	failed, asked, nils := held()
+	// The last page asked on the frame before: its three loads a cover
+	// (the sized one shares the cover's) stay, and nothing of the others.
+	if failed > 3*per || asked > 3*per || nils > 2*per {
+		t.Errorf("after %d pages of failed covers the cache keeps %d failures, %d keys asked and %d empty entries; the page in view has %d covers",
+			pages, failed, asked, nils, per)
+	}
+	if failed < 3*per {
+		t.Errorf("the page in view kept %d failures of its %d", failed, 3*per)
+	}
+	// The page in view keeps its place in the backoff: no new attempts.
+	before := src.fetches(url(pages*per - 1))
+	for range 3 {
+		a.begin(frame)
+		frame++
+		for i := (pages - 1) * per; i < pages*per; i++ {
+			a.get(url(i))
+		}
+		landed(updates)
+	}
+	if got := src.fetches(url(pages*per - 1)); got != before {
+		t.Errorf("the cover in view was fetched %d more times while its block is final", got-before)
+	}
+	// A forgotten cover asked for again is loaded again, and shows.
+	src.down.Store(false)
+	a.begin(frame)
+	if a.get(url(0)) != nil {
+		t.Fatal("a forgotten cover was in hand")
+	}
+	landed(updates)
+	if a.get(url(0)) == nil {
+		t.Error("a forgotten cover asked for again didn't load")
+	}
+}
