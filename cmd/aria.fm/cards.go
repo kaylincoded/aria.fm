@@ -178,7 +178,11 @@ func (s *shell) playlistCard(c *ui.Context, p *types.Playlist, q string) {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			s.cardCover(c, artURL(p.Images, "large"), p.Name, rounded, b.Hovered(), nil)
 			emph(c, p.Name, q, k.foreground, false).FontSize(textSM).SingleLine().MinWidth(0).Margin(8, 0, 0, 0)
+			// display_name || id (lib/legacy.ts), then the dash.
 			owner := p.Owner.DisplayName
+			if owner == "" {
+				owner = p.Owner.ID
+			}
 			if owner == "" {
 				owner = "—"
 			}

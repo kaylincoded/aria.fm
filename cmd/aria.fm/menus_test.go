@@ -77,6 +77,15 @@ type rowsBackend struct {
 	createErr    error
 	addTracksErr error
 	creates      atomic.Int32
+	// playlists replaces the listener's playlists when set.
+	playlists []types.Playlist
+}
+
+func (b *rowsBackend) GetMyPlaylistsAll() ([]types.Playlist, error) {
+	if b.playlists != nil {
+		return slices.Clone(b.playlists), nil
+	}
+	return b.fixture.GetMyPlaylistsAll()
 }
 
 func (b *rowsBackend) CreatePlaylist(name, desc string) (*types.Playlist, error) {
