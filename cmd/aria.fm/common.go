@@ -44,9 +44,11 @@ func emphSpans(text, q string, ink ui.Color, muted bool) []ui.Span {
 }
 
 // normQuery is lib/libraryFilter's: lowercased, NFD with the combining
-// marks dropped, and the Latin letters that decompose to nothing folded by
-// hand, so "Beyoncé" matches a typed "beyonce" and "Lø Spirit" a typed
-// "lo spirit" (aria.fm-d6m).
+// marks of U+0300 to U+036F dropped, and the Latin letters that decompose to
+// nothing folded by hand, so "Beyoncé" matches a typed "beyonce" and
+// "Lø Spirit" a typed "lo spirit" (aria.fm-d6m). Marks outside that block
+// stay, decomposed as NFD leaves them: a dakuten or an anusvara is part of
+// the word.
 func normQuery(s string) string {
 	s = strings.ToLower(s)
 	if isASCII(s) {
@@ -112,7 +114,9 @@ func foldRune(r rune) string {
 	}
 	var b strings.Builder
 	for _, d := range norm.NFD.String(string(r)) {
-		if unicode.Is(unicode.Mn, d) {
+		// The web's strip is /[\u0300-\u036f]/g, the Combining Diacritical
+		// Marks block, not every nonspacing mark.
+		if d >= 0x0300 && d <= 0x036F {
 			continue
 		}
 		b.WriteRune(d)
