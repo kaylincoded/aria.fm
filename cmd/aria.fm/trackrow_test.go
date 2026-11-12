@@ -23,7 +23,7 @@ func popularRows(t *testing.T, w, h int, tracks ...types.Track) (*shell, *ui.Tes
 // rowTrack is a fixture track with its name and album name replaced.
 func rowTrack(i int, name, album string) types.Track {
 	t := fixtureTopTracks[i]
-	t.ID, t.URI = "row-"+itoa(i), "spotify:track:row-"+itoa(i)
+	t.ID, t.URI = t.ID+"-row", t.URI+"-row"
 	if name != "" {
 		t.Name = name
 	}
