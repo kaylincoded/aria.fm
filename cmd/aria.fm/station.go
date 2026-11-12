@@ -8,10 +8,16 @@ import (
 
 func init() { registerPage("station", (*shell).stationPage) }
 
-// stationState is what StationPage keeps between frames: whether the
-// current track has been scrolled to, which happens once per snapshot.
+// stationState is what StationPage keeps between frames: where the list is
+// scrolled, and what its centering effect last ran for.
 type stationState struct {
-	centered bool
+	scroll ui.ScrollState
+	// aimedView and aimedURI are the effect's dependencies as it last saw
+	// them, [station, currentTrackUri]; center is the row still waiting to
+	// be laid out so it can be centered, -1 with none.
+	aimedView *types.StationView
+	aimedURI  string
+	center    int
 }
 
 // stationPage is StationPage.tsx: the "Go to radio" browse view, a
@@ -20,7 +26,7 @@ type stationState struct {
 // dynamic, so this list is a preview, not a playlist.
 func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 	k := &s.k
-	st := pageState(s, r, func() *stationState { return &stationState{} })
+	st := pageState(s, r, func() *stationState { return &stationState{center: -1} })
 	seed := r.id
 	key := "station:" + seed
 	view, done, err := load(s, key, func(b Backend) (*types.StationView, error) { return b.GetStation(seed) })
@@ -44,10 +50,10 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 				if b.Hovered() {
 					bg = withAlpha(k.secondary, 0.8)
 				}
-				// Re-run the fetch for the same seed, as reloadKey does.
+				// Re-run the fetch for the same seed, as reloadKey does. The
+				// station that lands is a new one, which the centering reads.
 				if b.Clicked() {
 					s.forget(key)
-					st.centered = false
 				}
 				b.Background(bg).Children(func() {
 					ui.Text(c, "Try again").FontSize(textSM).TextColor(k.foreground)
@@ -73,6 +79,16 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 	if s.st.track != nil {
 		cur = s.st.track.URI
 	}
+	// The backend serves a cached snapshot, so the current track sits
+	// wherever it fell in the list (or is absent past row 100). The TSX's
+	// effect runs on [station, currentTrackUri] and centers the current row
+	// when there is one: on arrival, and again each time the radio moves on
+	// (aria.fm-i24e.19.25). Between changes the list is left where the
+	// listener put it.
+	if view != nil && cur != "" && (view != st.aimedView || cur != st.aimedURI) {
+		st.aimedView, st.aimedURI = view, cur
+		st.center = lastRowOf(tracks, cur)
+	}
 	// Play the station in the exact order shown, not a fresh StartRadio
 	// resolve, which would play a differently-ordered batch than the list.
 	uris := make([]string, 0, len(tracks))
@@ -80,7 +96,9 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 		uris = append(uris, tracks[i].URI)
 	}
 
-	ui.Scroll(c).Grow(1).MinHeight(0).PaddingX(24).PaddingY(24).Children(func() {
+	front := s.nav.current().slot() == r.slot()
+	scroll := ui.Scroll(c).TrackScroll(&st.scroll).Grow(1).MinHeight(0).PaddingX(24).PaddingY(24)
+	scroll.Children(func() {
 		ui.Row(c.Key("header")).Gap(24).Margin(0, 0, 32, 0).Children(func() {
 			ui.Box(c).Size(192, 192).Shrink(0).Radius(rounded).Clip().Background(k.secondary).
 				Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
@@ -135,11 +153,13 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 						onAddToQueue: s.addToQueue,
 					}, w)
 				})
-				// The backend serves a cached snapshot, so the current track
-				// sits wherever it fell in the list; show it once.
-				if isCur && !st.centered {
-					st.centered = true
-					row.ScrollIntoView()
+				// scrollRowToCenter with its default behavior: at once, where
+				// the album page's is smooth. A station under another page
+				// waits until it is in front again: its rows have no box to
+				// measure there, and asking for one would redraw the window
+				// every frame until the listener came back.
+				if st.center == i && front && s.centerRow(c, &st.scroll, scroll, row, false) {
+					st.center = -1
 				}
 			}
 			if !loading && len(tracks) == 0 {
@@ -148,6 +168,21 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 			}
 		})
 	})
+}
+
+// lastRowOf is the row currentRowRef ends up on: every current row sets
+// the ref as it renders, so with the same track twice in a snapshot the
+// last one holds it. -1 when the track isn't in the list.
+func lastRowOf(tracks []types.Track, uri string) int {
+	if uri == "" {
+		return -1
+	}
+	for i := len(tracks) - 1; i >= 0; i-- {
+		if tracks[i].URI == uri {
+			return i
+		}
+	}
+	return -1
 }
 
 // playStation is StationPage's startRadio: the station in the order shown.
