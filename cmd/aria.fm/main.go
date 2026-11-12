@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
 	"aria.fm/internal/boot"
@@ -50,9 +49,11 @@ func main() {
 	openNotices = openNoticesFile
 	mygo.App.WhenReady(func() {
 		// The window exists before anything that updates it starts: App's
-		// events and the library load call win.Update from their goroutines.
-		var win *mygo.Window
-		update := func(fn func()) { win.Update(fn) }
+		// events and the library load update it from their goroutines.
+		// front is that window: the first, or on macOS the one the Dock
+		// opened after it was closed (window.go).
+		front := &frontWindow{}
+		update := front.update
 		var a *app.App
 		var s *shell
 		if args.fixture {
@@ -90,30 +91,15 @@ func main() {
 			s.st.volume = float64(a.GetLocalVolume())
 			s.noticeSettings(a.SettingsRecovery())
 		}
-		win = mygo.NewWindow(mygo.WindowOptions{
-			Title:           "aria.fm",
-			Width:           1280,
-			Height:          800,
-			MinWidth:        360,
-			MinHeight:       480,
-			BackgroundColor: "#000000",
-			// Electron's titleBarStyle "hiddenInset" on macOS: no title
-			// bar, the traffic lights over the content (darwin.go).
-			TitleBarStyle: titleBarStyle(),
-			Content:       ui.View(s.view),
-		})
+		front.open = func() appWindow { return newMainWindow(s) }
+		front.raise()
 		mygo.App.SetMenu(appMenu(runtime.GOOS, s.b.GetVersion()))
-		raise := func() {
-			if win.IsMinimized() {
-				win.Restore()
-			}
-			win.Focus()
-		}
-		mygo.App.OnSecondInstance(func([]string, string) { raise() })
+		mygo.App.OnSecondInstance(func([]string, string) { front.raise() })
+		keepRunningWithoutWindows(runtime.GOOS, mygo.App, front)
 		if a != nil {
 			// MPRIS Raise and Quit, from a media applet: the window to the
 			// front as a second launch brings it, and the app's own quit.
-			app.ConnectWindow(a, func() { update(raise) }, mygo.App.Quit)
+			app.ConnectWindow(a, func() { update(front.raise) }, mygo.App.Quit)
 			a.SetEmitter(withEventCapture(&emitter{update: update, s: s, a: a}))
 			go a.Startup()
 			loadLive(a, s, update)

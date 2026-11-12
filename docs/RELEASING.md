@@ -56,6 +56,22 @@ has shipped.
   app still runnable. Until that bead is closed, the release notes must tell
   Windows users to uninstall the old version from Settings → Apps, and the
   step 16 Windows run must record what the user is left with.
+- **On macOS, "Restart now" in the Electron app closes it and nothing comes
+  back (`aria.fm-i24e.19.44`; suspected, not yet seen on a Mac).** The update
+  itself is applied: the zip is verified and the bundle swapped. But Electron
+  relaunches through a helper inside its own bundle
+  (`Contents/Frameworks/aria.fm Helper.app`), and by then the bundle at that
+  path is the native one, which has no `Frameworks`, so only the quit takes
+  effect. Nothing can be changed in the Electron builds already installed, so
+  the release notes say it: "macOS: open aria.fm again after this update",
+  under `### 🖥 Platform` in `docs/releases/v0.9.0.md` (the release page and
+  the site are where someone whose app just vanished will look; the What's New
+  modal only shows once the new app is open, which is too late for this). If
+  the step 16 run shows the app does come back, take the line out.
+
+  The step 16 macOS run for this release is done through the app's own
+  buttons (see "Then once through the app" there) and records what happened:
+  whether the app came back, and what About reports after reopening.
 - **The packaging manifests name 0.8.1 until they are bumped.** The AUR
   PKGBUILD, the RPM spec, the flatpak manifest and the Homebrew cask already
   describe the native tarball layout (`aria-fm`, `aria-fm.desktop`,
@@ -682,6 +698,30 @@ returns immediately, so `"applied": true` means *the installer was launched*
 and nothing more. The updater cannot witness its own handoff.
 
 Record the run in `docs/verification/<bead-id>.md`.
+
+### Then once through the app — [human]
+
+`cmd/update-probe` and `TestC4` call `internal/updater` directly. Everything
+the app puts in front of it is skipped: whether the install reads as
+package-managed (which hides the Check button altogether), Preferences ▸
+About's check and apply, and "Restart now". A probe run can pass on a
+platform where the app itself cannot update, or updates and does not come
+back (`aria.fm-i24e.19.10`, `.11`, `.44`).
+
+So on each platform, after the probe run, do it once the way a user does:
+
+1. Install N-1 and start it from its launcher, not a terminal.
+2. Preferences ▸ About ▸ **Check for updates**. It must offer N. "Updates are
+   managed by your package manager" on an AppImage, a dmg install or the
+   Windows installer is a failure of this step.
+3. Apply it, and click **Restart now** when it is offered.
+4. Record what happened without helping it: did the app come back by itself,
+   and what version does About report? If it did not come back, open it by
+   hand and record the version then.
+
+For the first native release the macOS run is expected to end at "did not
+come back"; that is the line in the release notes above. Any other platform
+not coming back is a bug in N.
 
 ### What the first real C-4 runs found
 
