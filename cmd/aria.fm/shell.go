@@ -150,6 +150,10 @@ type shell struct {
 	// space what tells a press from a held key's repeats (shortcuts.go).
 	spacePressed bool
 	space        spaceLatch
+	// windowBlurred is whether the window has lost the keyboard focus, as
+	// its OnBlur and OnFocus say (watchWindowFocus): what moves only to be
+	// looked at stops for it (shader.go).
+	windowBlurred bool
 	// uiTheme is MyGo's theme as the app sets it each frame (focusTheme).
 	uiTheme ui.Theme
 }

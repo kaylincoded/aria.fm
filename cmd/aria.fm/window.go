@@ -88,7 +88,7 @@ func keepRunningWithoutWindows(goos string, app appLifecycle, f *frontWindow) {
 // and on macOS no title bar, the traffic lights over the content
 // (darwin.go). The 360×480 minimum is the native app's own.
 func newMainWindow(s *shell) *mygo.Window {
-	return mygo.NewWindow(mygo.WindowOptions{
+	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:           "aria.fm",
 		Width:           1280,
 		Height:          800,
@@ -100,4 +100,8 @@ func newMainWindow(s *shell) *mygo.Window {
 		TitleBarStyle: titleBarStyle(),
 		Content:       ui.View(s.view),
 	})
+	// Each window tells the shell when it loses and regains the keyboard
+	// focus, which is what stops the hero's shader field (shader.go).
+	watchWindowFocus(w, s, s.update)
+	return w
 }
