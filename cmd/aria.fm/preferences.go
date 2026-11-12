@@ -63,6 +63,8 @@ type prefs struct {
 	eqDue time.Time
 	// eqSaves counts the EQ's saves, so a failure reverts only the newest.
 	eqSaves int
+	// railShown is the tab the strip below sm last brought into view.
+	railShown string
 	// gains is the strip's live value while a drag is in flight; the
 	// sliders write into it in place.
 	gains []float64
@@ -198,6 +200,7 @@ func (s *shell) openPreferences(p *prefs) {
 	// below can replace the copy it would be written from.
 	s.saveEQ(p)
 	p.forgetTabState()
+	p.railShown = ""
 	p.loaded = false
 	p.channel = ""
 	s.rereadOmarchy()
@@ -275,16 +278,7 @@ func (s *shell) prefsRail(c *ui.Context, p *prefs, w float32) {
 		rail.Gap(4).AlignItems(ui.Center).PaddingY(8).
 			BorderWidth(0, 0, 1, 0).BorderColor(k.border)
 	}
-	rail.Children(func() {
-		// The rail's own caption. A horizontal strip is self-evident and
-		// the pane's name is already in the header beside it.
-		if sm {
-			ui.Row(c).PaddingX(12).PaddingY(8).Margin(0, 0, 4, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, icon("settings")).FontSize(12).TextColor(withAlpha(k.mutedForeground, 0.6))
-				text10.on(ui.Text(c, "PREFERENCES").Font(fontMono)).LetterSpacing(1).
-					TextColor(withAlpha(k.mutedForeground, 0.6))
-			})
-		}
+	tabs := func() {
 		for _, t := range prefsTabs {
 			active := p.tab == t.id
 			b := ui.ButtonBase(c.Key("tab-" + t.id)).PaddingX(12).PaddingY(6).Radius(rounded).
@@ -301,6 +295,13 @@ func (s *shell) prefsRail(c *ui.Context, p *prefs, w float32) {
 			if b.Clicked() {
 				p.tab = t.id
 			}
+			// The strip scrolls: the tab chosen, by a click or from
+			// elsewhere (What's New opens About), is brought into view
+			// once (aria.fm-i24e.33).
+			if active && !sm && p.railShown != t.id {
+				b.ScrollIntoView()
+				p.railShown = t.id
+			}
 			b.Children(func() {
 				ui.Row(c).Grow(1).Gap(10).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, icon(t.glyph)).FontSize(14).TextColor(ink)
@@ -313,13 +314,28 @@ func (s *shell) prefsRail(c *ui.Context, p *prefs, w float32) {
 				})
 			})
 		}
-		// Below sm the strip is the modal's top row, so close lives here;
-		// at sm+ the header carries it.
-		if !sm {
-			ui.Spacer(c)
-			if s.prefsClose(c, "close-strip").Clicked() {
-				s.closePreferences()
-			}
+	}
+	rail.Children(func() {
+		// The rail's own caption. A horizontal strip is self-evident and
+		// the pane's name is already in the header beside it.
+		if sm {
+			ui.Row(c).PaddingX(12).PaddingY(8).Margin(0, 0, 4, 0).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, icon("settings")).FontSize(12).TextColor(withAlpha(k.mutedForeground, 0.6))
+				text10.on(ui.Text(c, "PREFERENCES").Font(fontMono)).LetterSpacing(1).
+					TextColor(withAlpha(k.mutedForeground, 0.6))
+			})
+			tabs()
+			return
+		}
+		// Below sm the tabs scroll across, as the pane scrolls down: in a
+		// narrow or zoomed window the TSX's `overflow-hidden` dialog cut
+		// Account, Cache and About off with no way to reach them
+		// (aria.fm-i24e.33, PARITY.md). The strip is the modal's top row,
+		// so close lives here, outside the scroller; at sm+ the header
+		// carries it.
+		ui.ScrollHorizontal(c.Key("rail-tabs")).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(tabs)
+		if s.prefsClose(c, "close-strip").Clicked() {
+			s.closePreferences()
 		}
 	})
 }
