@@ -104,7 +104,7 @@ release tarball and can be built locally with `flatpak-builder`; see
 
 ### Any Linux
 
-Grab the self-contained AppImage (it updates itself in place) or the tarball
+Grab the AppImage (one file, and it updates itself in place) or the tarball
 from the [releases page](https://gitlab.com/cmdly/aria.fm/-/releases).
 
 ```bash
@@ -116,9 +116,9 @@ tar xzf aria-fm-*-linux-x86_64.tar.gz
 cd aria-fm-*-linux-x86_64 && ./aria-fm
 ```
 
-The AppImage needs no libfuse2. The tarball and the packages need GTK 3 and
-ALSA at runtime, plus a Secret Service keyring (gnome-keyring, KWallet) for
-the sign-in token.
+The AppImage needs no libfuse2, but it holds only the executable: like the
+tarball and the packages it uses the system's GTK 3 and ALSA at runtime, plus
+a Secret Service keyring (gnome-keyring, KWallet) for the sign-in token.
 
 Every release also carries version-less `latest` alias links.
 

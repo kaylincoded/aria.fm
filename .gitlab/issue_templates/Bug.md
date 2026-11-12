@@ -22,14 +22,11 @@ Fill in what you can. A report missing some of this is still worth filing.
 
 <!--
 Where to find the version:
-  In the app:  Settings ▸ About
+  In the app:  Preferences ▸ About
   Flatpak:     flatpak info fm.aria.Client
-  Arch/AUR:    pacman -Qi aria-fm
+  Arch/AUR:    pacman -Qi aria-fm-bin
   Fedora:      rpm -q aria-fm
   Debian:      dpkg -s aria-fm
-
-aria-server takes no flags, so `aria-server --version` will not tell you —
-it just starts the server (aria.fm-1rwk).
 -->
 
 - aria.fm version:
@@ -46,14 +43,18 @@ it just starts the server (aria.fm-1rwk).
 ### Logs
 
 <!--
-The sidecar's output is where playback, sign-in and MPRIS failures show up.
+aria.fm keeps a log file, and playback, sign-in and MPRIS failures show up in
+it, as does a crash. It is there however the app was started:
 
-  Flatpak:  flatpak run fm.aria.Client
-  Others:   run aria.fm from a terminal
+  Linux:    ~/.config/aria.fm/logs/aria.log
+  Flatpak:  ~/.var/app/fm.aria.Client/config/aria.fm/logs/aria.log
+  macOS:    ~/Library/Logs/aria.fm/aria.log
+  Windows:  %APPDATA%\aria.fm\logs\aria.log
 
-Paste the output between the backticks. Please remove any line containing an
-access token or refresh token before posting — they grant access to your
-Spotify account.
+Reproduce the problem, then paste the last hundred lines or so between the
+backticks (`tail -n 100 <file>`). Please remove any line containing an access
+token or refresh token before posting — they grant access to your Spotify
+account.
 -->
 
 ```
