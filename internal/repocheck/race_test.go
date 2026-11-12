@@ -1,6 +1,7 @@
 package repocheck
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -23,24 +24,34 @@ func TestRaceRunsCarryATimeout(t *testing.T) {
 	// Wherever a file someone runs or follows names a race run, the same
 	// command has a -timeout. Records of past runs (docs/verification,
 	// docs/planning-artifacts) are history and are left as they were.
-	n := 0
+	n, without := raceRuns(t, root)
+	for _, line := range without {
+		t.Errorf("%s", line)
+	}
+	if n == 0 {
+		t.Errorf("found no race invocation at all; the check is not reading the files that hold one")
+	}
+}
+
+// raceRuns reads the tree at top for race-detector runs: how many it names,
+// and each one that has no -timeout, as "file:line runs … : the line".
+func raceRuns(t *testing.T, top string) (n int, without []string) {
+	t.Helper()
 	check := func(rel string) {
 		if strings.HasPrefix(rel, "docs/verification/") || strings.HasPrefix(rel, "docs/planning-artifacts/") ||
 			strings.HasPrefix(rel, "internal/repocheck/") {
 			return
 		}
-		for i, line := range strings.Split(read(t, rel), "\n") {
+		for i, line := range strings.Split(readIn(t, top, rel), "\n") {
 			if !strings.Contains(line, "go test") || !strings.Contains(line, "-race") {
 				continue
 			}
 			n++
 			if !strings.Contains(line, "-timeout") {
-				t.Errorf("%s:%d runs the race detector without -timeout: %s", rel, i+1, strings.TrimSpace(line))
+				without = append(without, fmt.Sprintf("%s:%d runs the race detector without -timeout: %s", rel, i+1, strings.TrimSpace(line)))
 			}
 		}
 	}
-	walk(t, check, ".md", ".yml", ".yaml", ".sh", ".toml", ".go")
-	if n == 0 {
-		t.Errorf("found no race invocation at all; the check is not reading the files that hold one")
-	}
+	walkTree(t, top, check, ".md", ".yml", ".yaml", ".sh", ".toml", ".go")
+	return n, without
 }
