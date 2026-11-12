@@ -77,9 +77,7 @@ func (e *emitter) Emit(event string, data any) {
 		at := time.Now()
 		e.update(func() {
 			e.s.st.apply(ps, at)
-			if t := e.s.st.track; t != nil && e.s.pendingPlayURI == t.URI {
-				e.s.pendingPlayURI = ""
-			}
+			e.s.settlePendingPlay()
 		})
 	case "player:paused", "player:playing", "player:stopped":
 		// The player's own word, at once; the next polls wait on it
