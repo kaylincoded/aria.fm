@@ -72,6 +72,26 @@ type rowsBackend struct {
 	// albumArtists replaces its artists.
 	albumTitle   string
 	albumArtists []types.Artist
+	// createErr and addTracksErr fail CreatePlaylist and
+	// AddTracksToPlaylist; creates counts the playlists asked for.
+	createErr    error
+	addTracksErr error
+	creates      atomic.Int32
+}
+
+func (b *rowsBackend) CreatePlaylist(name, desc string) (*types.Playlist, error) {
+	b.creates.Add(1)
+	if b.createErr != nil {
+		return nil, b.createErr
+	}
+	return b.fixture.CreatePlaylist(name, desc)
+}
+
+func (b *rowsBackend) AddTracksToPlaylist(id string, uris []string) error {
+	if b.addTracksErr != nil {
+		return b.addTracksErr
+	}
+	return b.fixture.AddTracksToPlaylist(id, uris)
 }
 
 func (b *rowsBackend) GetAlbum(id string) (*types.Album, error) {
