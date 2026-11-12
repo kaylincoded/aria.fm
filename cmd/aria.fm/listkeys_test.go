@@ -46,7 +46,9 @@ func TestListsSurviveARepeatedID(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			s, tt, _, rb := rowsShell(t, 1280, 800, true)
+			// Tall enough for the artist page's last section: it builds the
+			// rows in view (aria.fm-i24e.32).
+			s, tt, _, rb := rowsShell(t, 1280, 2600, true)
 			defer func() {
 				if r := recover(); r != nil {
 					t.Errorf("%.200v", r)
