@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -544,5 +545,81 @@ func TestPreferencesPaneScrollsSidewaysToAnOverrunControl(t *testing.T) {
 	settle(tt)
 	if after := found(t, tt, "Display scale"); after != before {
 		t.Errorf("1280 wide: a sideways scroll moved the pane's rows from %v to %v", before, after)
+	}
+}
+
+// The sign-in stage's light (globals.css's .signin-light) is two faint
+// rose glows over the stage's ground; its third layer, the vignette, is the
+// ground's own color under them and changes nothing. A browser draws the
+// gradients dithered a pixel at a time, which no eye resolves. Here the
+// light was composed, dithered and all, in a bitmap an eighth of the
+// stage's size and stretched: every dither cell came out 8 pixels across,
+// and each color channel and the alpha rounded on its own, so a ground
+// that is not black (Nord's #2e3440) showed a mottle of off-by-one blocks,
+// even where no light falls at all.
+func TestSignInLightLeavesNoTextureOnAnyGround(t *testing.T) {
+	for _, ref := range []string{"", "builtin:nord", "builtin:gruvbox-dark", "builtin:everforest"} {
+		f := newFixture()
+		if ref != "" {
+			f = fixtureWithTheme(ref)
+		}
+		s, tt := shellOverBackend(t, f, 1280, 800, func(s *shell) { s.acct.signedIn = false })
+		if !tt.HasText(signInHeadline) {
+			t.Fatalf("%q: not on the sign-in stage: %q", ref, tt.Texts())
+		}
+		name := strings.TrimPrefix(ref, "builtin:")
+		if name == "" {
+			name = "default"
+		}
+		shot(t, tt, "leftover-signin-light-"+name)
+		img, bg := tt.Image(), toRGBA(s.k.background)
+
+		// Above both glows (the nearer one ends at y=170 in a stage 800
+		// high) and under the wordmark's band there is only the ground.
+		off, worst := 0, bg
+		for y := 48; y < 160; y++ {
+			for x := 8; x < 1272; x++ {
+				if px := img.RGBAAt(x, y); px != bg {
+					off++
+					worst = px
+				}
+			}
+		}
+		if off > 0 {
+			t.Errorf("%s: %d pixels of the stage's top, where no light falls, are not the ground %v (one is %v)", name, off, bg, worst)
+		}
+
+		// Inside the larger glow, left of the mark and above the copy: the
+		// light falls off evenly there, so the mean of each 8×8 block steps
+		// evenly from one block to the next. A dither cell 8 pixels across
+		// makes whole blocks jump a level against their neighbors.
+		const x0, y0, cols, rows = 560, 184, 12, 10
+		mean := func(bx, by, ch int) float64 {
+			sum := 0
+			for y := y0 + by*8; y < y0+by*8+8; y++ {
+				for x := x0 + bx*8; x < x0+bx*8+8; x++ {
+					px := img.RGBAAt(x, y)
+					sum += int([3]uint8{px.R, px.G, px.B}[ch])
+				}
+			}
+			return float64(sum) / 64
+		}
+		var jump float64
+		lit := false
+		for ch := range 3 {
+			for by := range rows {
+				for bx := 1; bx < cols-1; bx++ {
+					a, b, c := mean(bx-1, by, ch), mean(bx, by, ch), mean(bx+1, by, ch)
+					jump = max(jump, math.Abs(a-2*b+c))
+					lit = lit || b != float64([3]uint8{bg.R, bg.G, bg.B}[ch])
+				}
+			}
+		}
+		if !lit {
+			t.Errorf("%s: no light at all where the larger glow should fall", name)
+		}
+		if jump > 0.5 {
+			t.Errorf("%s: inside the glow an 8×8 block's mean is %.2f of a level off the line between its neighbors': the dither shows as a texture (a per-pixel one stays under 0.5)", name, jump)
+		}
 	}
 }
