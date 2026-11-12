@@ -213,6 +213,29 @@ func onScreen(a *artwork) (cost int64, n int) {
 	return cost, n
 }
 
+// coversIn settles the window until no cover is still on its way. settle alone
+// calls the window quiet once 60ms pass with nothing landing, and a 640px
+// cover takes longer than that to decode under the race detector
+// (aria.fm-i24e.26).
+func coversIn(t *testing.T, tt *ui.Tester, a *artwork) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Minute); ; {
+		settle(tt)
+		loading := 0
+		for _, bmp := range a.m {
+			if bmp == nil {
+				loading++
+			}
+		}
+		if loading == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d covers were still loading after a minute", loading)
+		}
+	}
+}
+
 // A grid that shows more than the limit holds: every cover on screen stays
 // decoded and is fetched once, however long the window is left, and what
 // scrolls away is dropped. EntityCards.tsx asks for the large image
@@ -225,7 +248,7 @@ func TestArtCacheKeepsWhatIsOnScreenAndDropsTheRest(t *testing.T) {
 	s.art.limit = 4 * coverCost(640) // a row's worth: less than the window shows
 	before := heapMiB()
 	s.selectTab("albums")
-	settle(tt)
+	coversIn(t, tt, s.art)
 	shown, cards := onScreen(s.art)
 	if cards < 8 || shown <= s.art.limit {
 		t.Fatalf("the grid shows %d covers (%d MiB): not more than the limit, so nothing is tested", cards, shown>>20)
@@ -251,7 +274,7 @@ func TestArtCacheKeepsWhatIsOnScreenAndDropsTheRest(t *testing.T) {
 		tt.Scroll(640, 500, 0, 600)
 		alive(tt, 30*time.Millisecond)
 	}
-	settle(tt)
+	coversIn(t, tt, s.art)
 	if got := len(src.n); got != n {
 		t.Fatalf("scrolling to the end fetched %d of %d covers", got, n)
 	}
@@ -272,7 +295,7 @@ func TestArtCacheKeepsWhatIsOnScreenAndDropsTheRest(t *testing.T) {
 		t.Fatal("the first cover is still decoded at the end of the grid")
 	}
 	s.tabList("albums").ScrollTo(0, ui.Start)
-	settle(tt)
+	coversIn(t, tt, s.art)
 	shot(t, tt, "artcache-grid-back-at-the-top")
 	if s.art.m[first] == nil || src.fetches(first) != 2 {
 		t.Errorf("back at the top the first cover is decoded=%v after %d fetches, want it shown after 2", s.art.m[first] != nil, src.fetches(first))
