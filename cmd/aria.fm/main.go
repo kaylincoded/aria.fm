@@ -60,8 +60,18 @@ func main() {
 		} else {
 			var err error
 			var images *imgproxy.Service
+			// Before the window, on purpose, keyring read included: the
+			// first frame has to know who is signed in (liveShell), and
+			// that is what the read answers. A locked keyring's prompt
+			// therefore comes up before the window does, as the Electron
+			// shell waited for its sidecar before createWindow.
 			if a, images, err = boot.Open(); err != nil {
-				log.Fatalf("aria.fm: %v", err)
+				logPath := ""
+				if dir, derr := mygo.App.Path(mygo.PathLogs); derr == nil {
+					logPath = filepath.Join(dir, logName)
+				}
+				bootFailed(err, logPath, mygo.Dialog.Error, mygo.App.Exit)
+				return
 			}
 			s = liveShell(a, update)
 			s.art.images = images
