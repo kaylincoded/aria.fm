@@ -61,9 +61,9 @@ then needs a row.
 | `LikeButton.tsx` | `trackrow.go` | ported |
 | `Monogram.tsx` | `stages.go`, `chrome.go` | ported: the sign-in mark, and the collapsed rail's toggle (the monogram until hover or keyboard focus, then the expand glyph), which was missed at first |
 | `NowPlayingBar.tsx` | `bar.go` | ported |
-| `PageStack.tsx` | `nav.go`, `shell.go`, `motion.go` | ported |
+| `PageStack.tsx` | `nav.go`, `shell.go`, `motion.go` | ported. A card that has faded out under another isn't built (aria.fm-i24e.19.9), where a covered PageStack card stays mounted: what it keeps is in its `pageState`, its scroll included, so it comes back as it was left, and what its effects would do meanwhile (a late failure toast, the station centering on a new track) happens when it is in front again. A popped card's state goes with it (aria.fm-i24e.19.27) |
 | `PreferencesModal.tsx` | `preferences.go`, `prefstabs.go` | ported |
-| `QueuePanel.tsx` | `queue.go` | ported |
+| `QueuePanel.tsx` | `queue.go` | ported; its rows are a windowed list (`tracklist.go`, aria.fm-i24e.19.9) |
 | `ShaderBackdrop.tsx` | `shader.go` | ported |
 | `Sidebar.tsx` | `chrome.go` | ported (the rail's monogram toggle added after review) |
 | `SignInStage.tsx` | `stages.go` | ported |
@@ -75,13 +75,13 @@ then needs a row.
 | `WhatsNew.tsx` | `whatsnew.go` | ported |
 | `ZoomHud.tsx` | `zoom.go` | ported |
 | **pages** | | |
-| `AlbumPage.tsx` | `album.go` | ported (hero registration fixed, gap 10) |
+| `AlbumPage.tsx` | `album.go` | ported (hero registration fixed, gap 10). The page is one windowed list, the hero its first row (`tracklist.go`, aria.fm-i24e.19.9); the rows' card is drawn a slice a row |
 | `ArtistPage.tsx` | `artist.go` | ported |
 | `LibraryPage.tsx` | `library.go`, `librarytabs.go`, `pager.go` | ported |
 | `LyricsPage.tsx` | `lyrics.go` | ported |
-| `PlaylistPage.tsx` | `playlist.go` (on `album.go`'s layout) | ported |
-| `SearchPage.tsx` | `search.go` | ported |
-| `StationPage.tsx` | `station.go` | ported |
+| `PlaylistPage.tsx` | `playlist.go` (on `album.go`'s layout) | ported; a windowed list (`tracklist.go`) |
+| `SearchPage.tsx` | `search.go` | ported; a windowed list (`tracklist.go`) |
+| `StationPage.tsx` | `station.go` | ported; a windowed list (`tracklist.go`) |
 | **lib** | | |
 | `addToPlaylist.ts` | `playlistops.go`, `menus.go` | ported |
 | `apiCredential.ts` | none | N/A: the bearer token guards the loopback HTTP API, which the in-process app doesn't have |

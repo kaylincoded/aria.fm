@@ -356,8 +356,15 @@ func (s *shell) pageStack(c *ui.Context, w float32) {
 			card.Opacity(card.AnimateTo("fade", at(front, 1, 0), pageFade))
 			settled := card.Settled("fade") && !card.Transitioning()
 			s.navTransitioning = s.navTransitioning || !settled
-			card.Disabled(!front).Hidden(!front && settled).
-				Children(func() { s.page(c, r, w) })
+			card.Disabled(!front).Hidden(!front && settled)
+			// A card that has faded out under another is hidden, and its
+			// page isn't built: a long page one down the stack cost every
+			// frame of the one in front (aria.fm-i24e.19.9). What it keeps
+			// is in its pageState, its scroll with it, so it comes back as
+			// it was left.
+			if front || !settled {
+				card.Children(func() { s.page(c, r, w) })
+			}
 		}
 
 		// A terminal account state covers the page stack rather than

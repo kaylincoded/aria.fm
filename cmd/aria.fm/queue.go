@@ -20,6 +20,8 @@ type queuePanel struct {
 	// fetched is whether the fetch this opening asked for has been made, so
 	// opening the panel fetches once rather than every frame it is up.
 	fetched bool
+	// list is the place among the rows, for as long as the panel is open.
+	list ui.ListState
 }
 
 func queueState(s *shell) *queuePanel {
@@ -35,7 +37,8 @@ func (s *shell) queuePanel(c *ui.Context, w float32) {
 	k := &s.k
 	st := queueState(s)
 	if !s.queueOpen {
-		st.fetched = false
+		// The panel unmounts as it closes: it opens at the top again.
+		st.fetched, st.list = false, ui.ListState{}
 		return
 	}
 	if !st.fetched {
@@ -71,54 +74,62 @@ func (s *shell) queuePanel(c *ui.Context, w float32) {
 			}
 			b.Children(func() { ui.Icon(c, icon("x")).FontSize(16).TextColor(ink) })
 		})
-		ui.Scroll(c.Key("queue-body")).Grow(1).MinHeight(0).PaddingX(16).PaddingY(12).Children(func() {
-			if st.q == nil {
+		if st.q == nil {
+			ui.Scroll(c.Key("queue-body")).Grow(1).MinHeight(0).PaddingX(16).PaddingY(12).Children(func() {
 				s.emptyState(c, "queue-empty", thinIcon("list-music", 1.25), 32, "Nothing playing",
 					"Start a track from your library or search and the queue will fill in here.", nil)
-				return
-			}
-			s.queueSections(c, st.q, w)
-		})
+			})
+			return
+		}
+		s.queueSections(c, st, w)
 	})
 }
 
-func (s *shell) queueSections(c *ui.Context, q *types.Queue, w float32) {
+// queueSections is the panel's body, a windowed list (tracklist.go,
+// aria.fm-i24e.19.9): what is playing and the "Next up" heading as its
+// first row, then a row for each queued track.
+func (s *shell) queueSections(c *ui.Context, st *queuePanel, w float32) {
 	k := &s.k
+	q := st.q
 	cur := ""
 	if s.st.track != nil {
 		cur = s.st.track.URI
 	}
-	if q.CurrentlyPlaying != nil {
-		ui.Column(c.Key("now")).Margin(0, 0, 16, 0).Children(func() {
-			s.queueHeading(c, "Now playing")
-			// isCurrent only when the player agrees with the snapshot: the
-			// queue endpoint lags a track change by up to a poll.
-			s.trackRow(c, "now-row", q.CurrentlyPlaying, trackRowOpts{
-				dense:   true,
-				current: cur == q.CurrentlyPlaying.URI,
-				playing: cur == q.CurrentlyPlaying.URI && s.st.playing,
-				onPlay:  s.playQueueAt,
-			}, w)
+	head := func() {
+		if q.CurrentlyPlaying != nil {
+			ui.Column(c.Key("now")).Margin(0, 0, 16, 0).FillWidth().Children(func() {
+				s.queueHeading(c, "Now playing", 8)
+				// isCurrent only when the player agrees with the snapshot: the
+				// queue endpoint lags a track change by up to a poll.
+				s.trackRow(c, "now-row", q.CurrentlyPlaying, trackRowOpts{
+					dense:   true,
+					current: cur == q.CurrentlyPlaying.URI,
+					playing: cur == q.CurrentlyPlaying.URI && s.st.playing,
+					onPlay:  s.playQueueAt,
+				}, w)
+			})
+		}
+		ui.Column(c.Key("next")).Children(func() {
+			if len(q.Queue) == 0 {
+				s.queueHeading(c, "Next up (0)", 8)
+				ui.Text(c, "Queue is empty.").FontSize(textXS).Italic().TextColor(withAlpha(k.mutedForeground, 0.6))
+				return
+			}
+			// mb-2, less the list's gap under this row.
+			s.queueHeading(c, "Next up ("+itoa(len(q.Queue))+")", 8-listGap)
 		})
 	}
-	ui.Column(c.Key("next")).Children(func() {
-		s.queueHeading(c, "Next up ("+itoa(len(q.Queue))+")")
-		if len(q.Queue) == 0 {
-			ui.Text(c, "Queue is empty.").FontSize(textXS).Italic().TextColor(withAlpha(k.mutedForeground, 0.6))
-			return
-		}
-		ui.Column(c).Gap(2).Children(func() {
-			for i := range q.Queue {
-				t := &q.Queue[i]
-				s.trackRow(c, "q-"+t.URI+"-"+itoa(i), t, trackRowOpts{dense: true, onPlay: s.playQueueAt}, w)
-			}
-		})
-	})
+	headedList(c.Key("queue-list"), &st.list, len(q.Queue),
+		func(i int) string { return q.Queue[i].URI },
+		head,
+		func(i int) {
+			s.trackRow(c, "q", &q.Queue[i], trackRowOpts{dense: true, onPlay: s.playQueueAt}, w)
+		}, nil).Grow(1).MinHeight(0).PaddingX(16).PaddingY(12).Gap(listGap)
 }
 
-// queueHeading is the panel's section label.
-func (s *shell) queueHeading(c *ui.Context, label string) {
-	ui.Text(c.Key("heading"), strings.ToUpper(label)).Margin(0, 0, 8, 0).FontSize(text10).
+// queueHeading is the panel's section label, with the margin under it.
+func (s *shell) queueHeading(c *ui.Context, label string, under float32) {
+	ui.Text(c.Key("heading"), strings.ToUpper(label)).Margin(0, 0, under, 0).FontSize(text10).
 		LetterSpacing(1).TextColor(withAlpha(s.k.mutedForeground, 0.8))
 }
 

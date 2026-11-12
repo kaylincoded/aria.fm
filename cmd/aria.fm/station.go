@@ -11,13 +11,13 @@ func init() { registerPage("station", (*shell).stationPage) }
 // stationState is what StationPage keeps between frames: where the list is
 // scrolled, and what its centering effect last ran for.
 type stationState struct {
+	// list is the page's place among its rows, and scroll its offset.
+	list   ui.ListState
 	scroll ui.ScrollState
 	// aimedView and aimedURI are the effect's dependencies as it last saw
-	// them, [station, currentTrackUri]; center is the row still waiting to
-	// be laid out so it can be centered, -1 with none.
+	// them, [station, currentTrackUri].
 	aimedView *types.StationView
 	aimedURI  string
-	center    int
 }
 
 // stationPage is StationPage.tsx: the "Go to radio" browse view, a
@@ -26,7 +26,7 @@ type stationState struct {
 // dynamic, so this list is a preview, not a playlist.
 func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 	k := &s.k
-	st := pageState(s, r, func() *stationState { return &stationState{center: -1} })
+	st := pageState(s, r, func() *stationState { return &stationState{} })
 	seed := r.id
 	key := "station:" + seed
 	view, done, err := load(s, key, func(b Backend) (*types.StationView, error) { return b.GetStation(seed) })
@@ -84,10 +84,14 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 	// effect runs on [station, currentTrackUri] and centers the current row
 	// when there is one: on arrival, and again each time the radio moves on
 	// (aria.fm-i24e.19.25). Between changes the list is left where the
-	// listener put it.
+	// listener put it. scrollRowToCenter with its default behavior is
+	// there at once, where the album page's is smooth, and the list finds
+	// the row whether or not it is built (row 0 is the header).
 	if view != nil && cur != "" && (view != st.aimedView || cur != st.aimedURI) {
 		st.aimedView, st.aimedURI = view, cur
-		st.center = lastRowOf(tracks, cur)
+		if i := lastRowOf(tracks, cur); i >= 0 {
+			st.list.ScrollTo(1+i, ui.Center)
+		}
 	}
 	// Play the station in the exact order shown, not a fresh StartRadio
 	// resolve, which would play a differently-ordered batch than the list.
@@ -96,10 +100,10 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 		uris = append(uris, tracks[i].URI)
 	}
 
-	front := s.nav.current().slot() == r.slot()
-	scroll := ui.Scroll(c).TrackScroll(&st.scroll).Grow(1).MinHeight(0).PaddingX(24).PaddingY(24)
-	scroll.Children(func() {
-		ui.Row(c.Key("header")).Gap(24).Margin(0, 0, 32, 0).Children(func() {
+	// The page is one windowed list: the header, a row for each track, and
+	// what closes it (tracklist.go, aria.fm-i24e.19.9).
+	head := func() {
+		ui.Row(c.Key("header")).Gap(24).Margin(0, 0, 32-listGap, 0).Children(func() {
 			ui.Box(c).Size(192, 192).Shrink(0).Radius(rounded).Clip().Background(k.secondary).
 				Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 				if bmp := s.art.get(cover); bmp != nil {
@@ -133,41 +137,35 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 				})
 			})
 		})
-		ui.Column(c.Key("tracks")).Gap(2).Children(func() {
-			if len(tracks) == 0 && loading {
-				s.skeletonRows(c, 10)
-			}
-			for i := range tracks {
-				t := &tracks[i]
-				isCur := cur == t.URI
-				row := ui.Column(c.Key(i)).Children(func() {
-					s.trackRow(c, "row", t, trackRowOpts{
-						wrapTitle: true,
-						current:   isCur,
-						playing:   isCur && s.st.playing,
-						pending:   s.pendingPlayURI == t.URI,
-						// Play from the clicked track WITHIN the station,
-						// which keeps the radio context and its endless
-						// continuation; generic Play would clear it.
-						onPlay:       func(uri string) { s.playStationFrom(seed, uris, uri) },
-						onAddToQueue: s.addToQueue,
-					}, w)
-				})
-				// scrollRowToCenter with its default behavior: at once, where
-				// the album page's is smooth. A station under another page
-				// waits until it is in front again: its rows have no box to
-				// measure there, and asking for one would redraw the window
-				// every frame until the listener came back.
-				if st.center == i && front && s.centerRow(c, &st.scroll, scroll, row, false) {
-					st.center = -1
-				}
-			}
-			if !loading && len(tracks) == 0 {
-				ui.Text(c, "No tracks for this station.").FontSize(textSM).
-					TextColor(withAlpha(k.mutedForeground, 0.8)).Margin(12, 0, 12, 0)
-			}
-		})
-	})
+	}
+	var tail func()
+	switch {
+	case len(tracks) == 0 && loading:
+		tail = func() { s.skeletonList(c, 10) }
+	case len(tracks) == 0:
+		tail = func() {
+			ui.Text(c, "No tracks for this station.").FontSize(textSM).
+				TextColor(withAlpha(k.mutedForeground, 0.8)).Margin(12, 0, 12, 0)
+		}
+	}
+	headedList(c, &st.list, len(tracks),
+		func(i int) string { return tracks[i].URI },
+		head,
+		func(i int) {
+			t := &tracks[i]
+			isCur := cur == t.URI
+			s.trackRow(c, "row", t, trackRowOpts{
+				wrapTitle: true,
+				current:   isCur,
+				playing:   isCur && s.st.playing,
+				pending:   s.pendingPlayURI == t.URI,
+				// Play from the clicked track WITHIN the station, which
+				// keeps the radio context and its endless continuation;
+				// generic Play would clear it.
+				onPlay:       func(uri string) { s.playStationFrom(seed, uris, uri) },
+				onAddToQueue: s.addToQueue,
+			}, w)
+		}, tail).TrackScroll(&st.scroll).Grow(1).MinHeight(0).PaddingX(24).PaddingY(24).Gap(listGap)
 }
 
 // lastRowOf is the row currentRowRef ends up on: every current row sets
