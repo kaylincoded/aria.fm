@@ -156,11 +156,32 @@ captured at.
 
 ## Debian / Ubuntu
 
-The `.deb` is **not** a repack of the tarball and there is no file under
-`packaging/deb/`: `mygo build` writes it from `mygo.json`, in the same
-`package-native.sh … linux` run that makes the tarball and the AppImage, and
-the script copies it out under the Debian-shaped name
-`aria-fm_<ver>_<amd64|arm64>.deb`.
+The `.deb` is **not** a repack of the tarball: `mygo build` writes it from
+`mygo.json`, in the same `package-native.sh … linux` run that makes the
+tarball and the AppImage. The script copies it out under the Debian-shaped
+name `aria-fm_<ver>_<amd64|arm64>.deb` and then finishes it with
+`cmd/finish-deb`, because mygo has no setting for two things the package
+needs (aria.fm-i24e.25):
+
+- **`packaging/deb/postinst`**, the package's one maintainer script. The
+  0.8.x packages (the Electron app) registered `/usr/bin/aria-shell` as an
+  alternative for `/opt/aria.fm/aria-shell`, and their `postrm` hands
+  `update-alternatives --remove` the link instead of that path, so an upgrade
+  left the link dangling with its record in `/var/lib/dpkg/alternatives`. The
+  postinst removes exactly that once the old program is gone: through
+  `update-alternatives` where the record exists, and the bare links where it
+  doesn't. It goes by what is on disk, not by the version upgraded from, and
+  leaves an `aria-shell` that is a file or points anywhere else.
+- **The desktop entry's keys.** mygo writes the deb's entry separately from
+  the one in its build directory, so the `Keywords` and `StartupWMClass` that
+  `package-native.sh` appends for the tarball never reached it. `finish-deb
+  -keys-from` gives the deb's entry every key the tarball's has and it lacks;
+  its `Exec` stays its own path.
+
+`finish-deb` rewrites the two archives inside the package and nothing else,
+and keeps `md5sums` true for the entry it changed. Its tests build a package
+in mygo's shape; `internal/repocheck/deb_test.go` runs the postinst on a temp
+root (dpkg's `DPKG_ROOT`) with a stand-in `update-alternatives`.
 
 What it installs:
 
@@ -172,10 +193,10 @@ What it installs:
   `package-native.sh` stages into `resources/` for mygo to ship beside the
   executable. mygo's deb has no `/usr/share/doc/aria-fm/copyright`.
 
-No `/usr/bin/aria` symlink, no metainfo, and no maintainer scripts. The
-package name is `aria-fm`, the same as the Electron deb's, so `apt upgrade`
-replaces the Electron install in place; the Electron deb's command was
-`aria-shell`, which goes away with it.
+No `/usr/bin/aria` symlink and no metainfo. The package name is `aria-fm`,
+the same as the Electron deb's, so `apt upgrade` replaces the Electron
+install in place; the Electron deb's command was `aria-shell`, which goes
+away with it.
 
 **Dependencies.** mygo always writes `libgtk-3-0 | libgtk-3-0t64`;
 `linux.depends` in `mygo.json` adds `libasound2t64 | libasound2`. Both are

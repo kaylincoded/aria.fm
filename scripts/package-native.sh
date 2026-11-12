@@ -145,16 +145,23 @@ if [ "$PLATFORM" = "linux" ]; then
   # they are added to the one the tarball (AUR, RPM) and the AppImage ship.
   # Keywords: a search for "Spotify" finds the app, as with the Electron
   # packages. StartupWMClass: the program name main sets (cmd/aria.fm
-  # desktopID), so a shell that matches windows by class finds this entry.
-  # The deb is built inside mygo with its own copy and gets neither
+  # desktopID), so a shell that matches windows by class finds this entry
   # (aria.fm-i24e.19.51).
   desktop_key() { grep -q "^${2%%=*}=" "$1" || printf '%s\n' "$2" >> "$1"; }
   desktop_key "$BUILT/aria-fm.desktop" 'Keywords=Spotify;Music;Player;Streaming;'
   desktop_key "$BUILT/aria-fm.desktop" 'StartupWMClass=aria-fm'
 
+  # The deb is built inside mygo, with its own copy of the desktop entry and
+  # no maintainer scripts, and mygo has no setting for either. cmd/finish-deb
+  # gives that entry every key the one above has and it lacks (its Exec stays
+  # its own path), and adds packaging/deb/postinst, which clears the
+  # /usr/bin/aria-shell alternative the 0.8.x packages left (aria.fm-i24e.25).
   # Debian names the arch amd64/arm64, as GOARCH does. The glob: mygo writes a
   # prerelease's version the Debian way (0.9.0~rc1), a tag's as it is.
   cp "$BUILT"/aria-fm_*_"${GOARCH}".deb "dist/aria-fm_${BARE}_${GOARCH}.deb"
+  go run ./cmd/finish-deb -deb "dist/aria-fm_${BARE}_${GOARCH}.deb" \
+    -script packaging/deb/postinst \
+    -keys-from "$BUILT/aria-fm.desktop"
 
   # The tarball AUR and RPM build from: the executable, its desktop entry and
   # icon, the AppStream metadata, the license and the third-party notices, in

@@ -1,0 +1,52 @@
+#!/bin/sh
+# aria.fm's Debian package, after an install or an upgrade.
+# scripts/package-native.sh adds this file to the package MyGo builds
+# (cmd/finish-deb).
+#
+# What it is for (aria.fm-i24e.25): the 0.8.x packages, the Electron app,
+# registered the command /usr/bin/aria-shell as an alternative for
+# /opt/aria.fm/aria-shell. Their removal script, which dpkg runs on an
+# upgrade too, passes update-alternatives the link where it wants the
+# program, so it removes nothing. After the upgrade to this package
+# /opt/aria.fm is gone and what stays is
+#
+#   /usr/bin/aria-shell -> /etc/alternatives/aria-shell -> /opt/aria.fm/aria-shell
+#
+# pointing at nothing, with its record in /var/lib/dpkg/alternatives. This
+# removes exactly that, once the program it names is gone. It goes by what
+# is on disk, not by the version upgraded from, so it does the same on a
+# machine where the leftover has sat through several upgrades.
+set -e
+
+# dpkg sets DPKG_ROOT for an install into another root (dpkg --root); empty
+# on a normal one.
+root="${DPKG_ROOT:-}"
+old=/opt/aria.fm/aria-shell
+
+# points_at <link> <target>: the link is a symbolic link to exactly that.
+# The target is read, not followed, so the answer is the same in another
+# root.
+points_at() {
+    [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]
+}
+
+if [ "$1" = configure ] && [ ! -e "$root$old" ]; then
+    if [ -e "$root/var/lib/dpkg/alternatives/aria-shell" ] && command -v update-alternatives >/dev/null 2>&1; then
+        update-alternatives --remove aria-shell "$old" >/dev/null 2>&1 || true
+    fi
+    # Without update-alternatives the old package made a plain link, and a
+    # record removed by hand leaves the links behind. Each goes only if it
+    # points where the old package pointed it; an aria-shell that is a file,
+    # or a link to anything else, is someone else's.
+    if points_at "$root/etc/alternatives/aria-shell" "$old"; then
+        rm -f "$root/etc/alternatives/aria-shell"
+    fi
+    if points_at "$root/usr/bin/aria-shell" "$old"; then
+        rm -f "$root/usr/bin/aria-shell"
+    elif points_at "$root/usr/bin/aria-shell" /etc/alternatives/aria-shell &&
+        [ ! -e "$root/etc/alternatives/aria-shell" ] && [ ! -L "$root/etc/alternatives/aria-shell" ]; then
+        rm -f "$root/usr/bin/aria-shell"
+    fi
+fi
+
+exit 0
