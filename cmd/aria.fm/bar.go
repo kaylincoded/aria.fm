@@ -331,13 +331,15 @@ func (s *shell) moreSheet(c *ui.Context, parked, down bool) {
 			if s.st.shuffle {
 				label = "Disable shuffle"
 			}
-			if s.toggle(c, "sheet-shuffle", "shuffle", label, s.st.shuffle, 16, parked).Clicked() {
+			// The sheet's buttons are p-2, not the transport's p-1: 32
+			// square around a 16px glyph (aria.fm-i24e.23).
+			if s.toggle(c, "sheet-shuffle", "shuffle", label, s.st.shuffle, 16, parked).Padding(8).Clicked() {
 				s.setShuffle(!s.st.shuffle)
 			}
-			if s.toggle(c, "sheet-repeat", repeatGlyph(s.st.repeat), "Repeat "+orOff(s.st.repeat), repeatOn(s.st.repeat), 16, parked).Clicked() {
+			if s.toggle(c, "sheet-repeat", repeatGlyph(s.st.repeat), "Repeat "+orOff(s.st.repeat), repeatOn(s.st.repeat), 16, parked).Padding(8).Clicked() {
 				s.cycleRepeat()
 			}
-			if s.toggle(c, "sheet-lyrics", "mic-2", "Toggle lyrics", s.lyricsOpen, 16, false).Clicked() {
+			if s.toggle(c, "sheet-lyrics", "mic-2", "Toggle lyrics", s.lyricsOpen, 16, false).Padding(8).Clicked() {
 				s.lyricsOpen = !s.lyricsOpen
 				s.moreOpen = false
 			}
