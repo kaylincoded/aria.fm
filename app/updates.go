@@ -76,19 +76,20 @@ func (a *App) ApplyUpdate(downloadURL string) error {
 // manager owns it (a system prefix, or a directory the user can't write to),
 // where the self-updater would fail.
 func (a *App) IsManagedInstall() bool {
-	// Windows installs fail the write probe below, but the updater re-runs
-	// the installer, which elevates itself. Only Store (MSIX) packages under
-	// \WindowsApps\ are managed.
-	if runtime.GOOS == "windows" {
-		exe, err := os.Executable()
-		if err != nil {
-			return false
-		}
-		return strings.Contains(strings.ToLower(exe), `\windowsapps\`)
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		return false
+	}
+	return managedInstall(runtime.GOOS, exe, os.Getenv)
+}
+
+// managedInstall is IsManagedInstall for a given executable and environment.
+func managedInstall(goos, exe string, getenv func(string) string) bool {
+	// Windows installs fail the write probe below, but the updater re-runs
+	// the installer, which elevates itself. Only Store (MSIX) packages under
+	// \WindowsApps\ are managed.
+	if goos == "windows" {
+		return strings.Contains(strings.ToLower(exe), `\windowsapps\`)
 	}
 	if resolved, rerr := filepath.EvalSymlinks(exe); rerr == nil {
 		exe = resolved
@@ -96,15 +97,56 @@ func (a *App) IsManagedInstall() bool {
 	if strings.HasPrefix(exe, "/usr/") || strings.HasPrefix(exe, "/opt/") {
 		return true
 	}
-	dir := filepath.Dir(exe)
+	// An AppImage's executable is inside its read-only squashfs mount, so
+	// the probe beside it always failed and the one self-updating Linux
+	// install read as managed. What the updater replaces is the .AppImage
+	// file: probe where that lives (aria.fm-i24e.19.10).
+	if goos == "linux" {
+		if image := runningAppImage(exe, getenv); image != "" {
+			return !canWriteDir(filepath.Dir(image))
+		}
+	}
+	return !canWriteDir(filepath.Dir(exe))
+}
+
+// runningAppImage is the .AppImage file this process was started from, or ""
+// when it wasn't started from one. The AppImage runtime exports APPIMAGE (the
+// file) and APPDIR (where it mounted or extracted it), and children inherit
+// both: a deb or Flatpak install started from a terminal that is itself an
+// AppImage sees that program's values. So APPIMAGE counts only when exe, with
+// symlinks resolved, is inside APPDIR.
+func runningAppImage(exe string, getenv func(string) string) string {
+	image, appDir := getenv("APPIMAGE"), getenv("APPDIR")
+	if image == "" || appDir == "" {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(appDir); err == nil {
+		appDir = resolved
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	rel, err := filepath.Rel(appDir, exe)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	if abs, err := filepath.Abs(image); err == nil {
+		image = abs
+	}
+	return image
+}
+
+// canWriteDir reports whether a file can be made in dir, which is what
+// replacing a file there takes.
+func canWriteDir(dir string) bool {
 	probe, err := os.CreateTemp(dir, ".aria-wtest-")
 	if err != nil {
-		return true
+		return false
 	}
 	name := probe.Name()
 	probe.Close()
 	os.Remove(name)
-	return false
+	return true
 }
 
 // GetInstallSource reports who installed this copy when it was not the app
