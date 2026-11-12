@@ -73,7 +73,9 @@ and opens no device, so it runs beside the real app.
 Useful env vars: `ARIA_LIBRESPOT_FFI` (load a local cdylib instead of the
 embedded one, for FFI iteration), `LIBRESPOT_FFI_LIB` (fetch script: stage a
 local artifact instead of downloading), `ARIA_SHOTS` (UI tests write their
-screenshots to this directory when set).
+screenshots to this directory when set), `ARIA_ART_LOG` (the app logs what
+its artwork cache holds, drops and loads again, for tuning `artCacheLimit`;
+`cmd/aria.fm/artlog.go`).
 
 ## Build (packages)
 
