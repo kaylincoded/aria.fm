@@ -91,3 +91,14 @@ func TestFormatErrorNeverRendersUndefinedOrObjectObject(t *testing.T) {
 		}
 	}
 }
+
+// The two device errors name the product, aria.fm, where lib/format.ts
+// says "aria" (aria.fm-i24e.22).
+func TestDeviceErrorsNameTheProduct(t *testing.T) {
+	for _, err := range []error{webapi.ErrDeviceNotFound, webapi.ErrNoActiveDevice} {
+		msg := formatError(fmt.Errorf("play: %w", err), "Couldn't play")
+		if bareAria(msg) || !strings.Contains(msg, "aria.fm") {
+			t.Errorf("the toast for %q reads %q: the product is aria.fm", webapi.ErrorCode(err), msg)
+		}
+	}
+}
