@@ -148,10 +148,8 @@ type shell struct {
 	pendingClipboard string
 	// spacePressed is Space this frame, claimed on the root (view).
 	spacePressed bool
-	// focusRing is the theme the ring was last set for, so the theme is
-	// set again only when the ring's token changes.
-	focusRing ui.Color
-	themeInk  ui.Color
+	// uiTheme is MyGo's theme as the app sets it each frame (focusTheme).
+	uiTheme ui.Theme
 }
 
 func (s *shell) queueCount() int   { return s.queued }
@@ -475,15 +473,45 @@ func (s *shell) navigate(r route) {
 // as globals.css rings it, not MyGo's blue. MyGo already rings only focus
 // that came from the keyboard and drops it on a click, which is main.tsx's
 // data-keyboard-nav gate.
+//
+// It is also everything MyGo draws itself, and none of that may come from
+// the desktop (aria.fm-i24e.19.7). The theme a frame starts with is MyGo's
+// light or dark one, by the system's appearance, with the desktop's accent
+// and contrast settings on top; the app is dark-only (globals.css pins
+// color-scheme: dark) and paints from its own tokens. Copying that theme
+// and overriding three fields left the rest to the desktop: on a light one
+// a tooltip was the app's near-white ink on MyGo's white, a scroll bar
+// thumb black at 32% on black, a placeholder the desktop's secondary gray,
+// and a caret, a selection and an input's border took the desktop's accent.
+// So the theme is built from one fixed base and the tokens, every frame (a
+// frame always starts from MyGo's own):
+//
+//   - Inverse and InverseText, Element.Tooltip's fill and ink: the
+//     foreground and the background, the pair the rail's own tip wears
+//     (chrome.go).
+//   - Scrollbar: --color-border, globals.css's ::-webkit-scrollbar-thumb.
+//     Its 10px less the 2px transparent border each side is MyGo's 6.
+//   - TextMuted, a placeholder's ink: `placeholder:text-muted-foreground/60`
+//     on all three inputs that have one.
+//   - Accent, the caret: the web's caret-color is the input's own color.
+//   - Border, which an input's border mixes from on hover.
+//   - Background, the window's own before the root is painted over it.
+//
+// Selection has no rule in globals.css, so it stays MyGo's dark highlight
+// on every desktop. The desktop's text size is not appearance and still
+// arrives, in FontSize.
 func (s *shell) focusTheme(c *ui.Context) {
-	ring, ink := withAlpha(s.k.ring, 0.6), s.k.foreground
-	if ring == s.focusRing && ink == s.themeInk && c.Theme().Font == fontSans {
-		return
-	}
-	t := *c.Theme()
-	t.Focus, t.Font, t.Text = ring, fontSans, ink
-	c.SetTheme(&t)
-	s.focusRing, s.themeInk = ring, ink
+	k := &s.k
+	t := &s.uiTheme
+	*t = *ui.DarkTheme()
+	t.FontSize = c.Theme().FontSize
+	t.Font, t.Text, t.Background = fontSans, k.foreground, k.background
+	t.Focus = withAlpha(k.ring, 0.6)
+	t.Inverse, t.InverseText = k.foreground, k.background
+	t.Scrollbar = k.border
+	t.TextMuted = withAlpha(k.mutedForeground, 0.6)
+	t.Accent, t.Border = k.foreground, k.border
+	c.SetTheme(t)
 }
 
 // sidebarCollapsed is App.tsx's: derived, so a resize moves an "auto"
