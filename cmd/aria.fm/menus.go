@@ -248,6 +248,11 @@ func (s *shell) requestNewPlaylist(uris []string) {
 }
 
 // creditsAvailable and requestCredits are lib/creditsOps: the credits
-// modal is an overlay its track draws (aria.fm-epux.8).
-func (s *shell) creditsAvailable() bool        { return overlays["credits"] != nil }
-func (s *shell) requestCredits(t *types.Track) { s.creditsFor = t }
+// modal is an overlay its track draws (aria.fm-epux.8). Asked for from a
+// palette row's menu, the palette closes first, or it would stay open over
+// the modal (aria.fm-i24e.19.26).
+func (s *shell) creditsAvailable() bool { return overlays["credits"] != nil }
+func (s *shell) requestCredits(t *types.Track) {
+	s.paletteOpen = false
+	s.creditsFor = t
+}

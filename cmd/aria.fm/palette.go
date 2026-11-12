@@ -51,6 +51,10 @@ type paletteState struct {
 	// leaves the selection to the keyboard.
 	ptrX, ptrY         float32
 	ptrKnown, ptrMoved bool
+	// reveal asks the list to scroll the selected row into view on this
+	// frame: cmdk does when the keyboard moves the selection or it falls to
+	// the first row, and not when the pointer picks one.
+	reveal bool
 	// typedAt is when the query last changed, which the debounce counts
 	// from; sent is the query asked of the backend, errKey the one already
 	// toasted.
@@ -224,13 +228,13 @@ func (s *shell) paletteKey(p *paletteState, rows []paletteRow, key ui.TextKey) b
 	}
 	switch {
 	case key.Key == ui.KeyDown:
-		p.sel, p.userNav = step(rows, p.sel, 1), true
+		p.sel, p.userNav, p.reveal = step(rows, p.sel, 1), true, true
 	case key.Key == ui.KeyUp:
-		p.sel, p.userNav = step(rows, p.sel, -1), true
+		p.sel, p.userNav, p.reveal = step(rows, p.sel, -1), true, true
 	case key.Key == ui.KeyHome && len(rows) > 0:
-		p.sel, p.userNav = rows[0].value, true
+		p.sel, p.userNav, p.reveal = rows[0].value, true, true
 	case key.Key == ui.KeyEnd && len(rows) > 0:
-		p.sel, p.userNav = rows[len(rows)-1].value, true
+		p.sel, p.userNav, p.reveal = rows[len(rows)-1].value, true, true
 	case key.Key == ui.KeyEnter:
 		r := rowFor(rows, p.sel)
 		if r == nil {
@@ -256,7 +260,9 @@ func (s *shell) paletteKey(p *paletteState, rows []paletteRow, key ui.TextKey) b
 }
 
 // runPalette is the palette's run(): anything that leaves it closes it.
-// In-place verbs are the ones that don't call this.
+// In-place verbs are the ones that don't call this. What a row's menu or an
+// artist link does to leave (a navigation, the credits) closes the palette
+// where it happens: shell.navigate and requestCredits.
 func (s *shell) runPalette(fn func()) {
 	fn()
 	s.paletteOpen = false
@@ -319,6 +325,9 @@ func (s *shell) paletteList(c *ui.Context, p *paletteState, rows []paletteRow, h
 			s.paletteRow(c, p, &rows[i], i)
 		}
 	})
+	// Asked for once: on every frame it would keep the listener from
+	// scrolling the selection away.
+	p.reveal = false
 	if exit != nil {
 		s.paletteExit(c, p, exit)
 	}
@@ -327,8 +336,9 @@ func (s *shell) paletteList(c *ui.Context, p *paletteState, rows []paletteRow, h
 // paletteRow draws one row under its group's heading.
 func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int) {
 	k := &s.k
+	var heading ui.Element
 	if r.group != "" {
-		ui.Text(c, strings.ToUpper(r.group)).Key("h"+r.value).Padding(8, 8, 4, 8).
+		heading = ui.Text(c, strings.ToUpper(r.group)).Key("h"+r.value).Padding(8, 8, 4, 8).
 			FontSize(11).FontWeight(700).LetterSpacing(0.88).TextColor(k.mutedForeground)
 	}
 	selected := p.sel == r.value
@@ -339,6 +349,15 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 	row := ui.ButtonBase(c.Key(i)).PaddingX(8).PaddingY(py).Radius(roundMD).Label(r.title).Cursor(ui.CursorPointer)
 	// cmdk selects the row the pointer moves over, as well as the one the
 	// arrows land on.
+	if selected && p.reveal {
+		// cmdk's scrollSelectedIntoView: the group's heading first when the
+		// row is the group's first, then the row, each scrolled as little as
+		// shows it (block: "nearest").
+		if r.group != "" {
+			heading.ScrollIntoView()
+		}
+		row.ScrollIntoView()
+	}
 	if s.pointerSelects(c, p, row, r.value) {
 		selected = true
 	}
@@ -493,7 +512,9 @@ func (s *shell) paletteRows(c *ui.Context, p *paletteState) []paletteRow {
 //   - the selected row is gone: cmdk takes the first row then too.
 //
 // Between those it leaves the selection alone, whoever set it. The first
-// lib rows are the library group.
+// lib rows are the library group. In the first and last cases cmdk scrolls
+// the list to the row it took; the palette's own re-anchoring sets the value
+// from outside, which doesn't scroll.
 func (s *shell) anchorSelection(p *paletteState, rows []paletteRow, lib int) {
 	var hits strings.Builder
 	for i := range rows[:lib] {
@@ -505,7 +526,10 @@ func (s *shell) anchorSelection(p *paletteState, rows []paletteRow, lib int) {
 	switch {
 	case len(rows) == 0:
 		p.sel = ""
-	case queryChanged, hitsChanged && lib > 0 && !p.userNav, indexOfRow(rows, p.sel) < 0:
+	case queryChanged, indexOfRow(rows, p.sel) < 0:
+		// cmdk's selectFirstItem, which scrolls to the row it takes.
+		p.sel, p.reveal = rows[0].value, true
+	case hitsChanged && lib > 0 && !p.userNav:
 		p.sel = rows[0].value
 	}
 }
@@ -697,7 +721,9 @@ func (s *shell) catalogRows(c *ui.Context, p *paletteState, q string, inLibrary 
 
 // runPaletteSearch mirrors the Search page's debounce, at the palette's own
 // 180ms. Unlike the page it shows its loading state through the debounce,
-// as the web sets the flag before arming the timer.
+// as the web sets the flag before arming the timer. The results on screen
+// stay until the next ones land: only a query under two characters clears
+// them.
 func (s *shell) runPaletteSearch(c *ui.Context, p *paletteState, q string) {
 	if len(q) < 2 {
 		p.have, p.loading, p.sent, p.results = false, false, "", groupedResults{}
@@ -707,10 +733,9 @@ func (s *shell) runPaletteSearch(c *ui.Context, p *paletteState, q string) {
 		p.loading = true
 		if wait := paletteDebounce - c.Now().Sub(p.typedAt); wait > 0 {
 			c.After(wait)
-			p.have = false
 			return
 		}
-		p.sent, p.have = q, false
+		p.sent = q
 	}
 	uid, _ := peek[string](s, "user:id")
 	key := "search:" + itoa(palettePerKind) + ":" + q
