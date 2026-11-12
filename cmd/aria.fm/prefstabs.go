@@ -551,7 +551,6 @@ func (s *shell) applyUpdate(p *prefs) {
 func (s *shell) playbackTab(c *ui.Context, p *prefs) {
 	presets, _, _ := load(s, "eq-presets", func(b Backend) ([]eq.Preset, error) { return b.GetEQPresets(), nil })
 	bands, _, _ := load(s, "eq-bands", func(b Backend) ([]float64, error) { return b.GetEQBands(), nil })
-	s.flushEQ(c, p)
 
 	// "" (follow the account) reads as on, which is what almost every
 	// account does; the toggle says what will happen, not what is stored.
@@ -703,13 +702,23 @@ func (s *shell) commitEQ(c *ui.Context, p *prefs, enabled bool, preset string, g
 }
 
 // flushEQ is the trailing edge of the debounce: the frame that arrives
-// after the last change writes it.
+// after the last change writes it. The Preferences overlay runs it every
+// frame, so the write does not wait on the Playback tab being drawn again.
 func (s *shell) flushEQ(c *ui.Context, p *prefs) {
 	if p.eqDue.IsZero() {
 		return
 	}
 	if left := p.eqDue.Sub(c.Now()); left > 0 {
 		c.After(left)
+		return
+	}
+	s.saveEQ(p)
+}
+
+// saveEQ writes a change the debounce still holds, now; with none pending
+// it does nothing.
+func (s *shell) saveEQ(p *prefs) {
+	if p.eqDue.IsZero() {
 		return
 	}
 	p.eqDue = time.Time{}
