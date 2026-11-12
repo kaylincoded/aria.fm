@@ -8,11 +8,14 @@ import (
 // warmAlbum is lib/entityCache's warmAlbum: the album under the pointer is
 // fetched before it is asked for, and once it is in hand its cover too
 // (prefetchAlbumCovers), so the page lands with both. Called every hovered
-// frame; load and art.get fetch once each.
+// frame; load and art.get fetch once each. The hover is an asker of its own:
+// a warm that fails is asked again by the next hover and by the page the
+// link opens, never served to it (entityCache evicts a rejected warm).
 func (s *shell) warmAlbum(id string) {
 	if id == "" {
 		return
 	}
+	defer s.asking("warm")()
 	a, _, _ := load(s, "album:"+id, func(b Backend) (*types.Album, error) { return b.GetAlbum(id) })
 	if a != nil {
 		s.warmHero(artURL(a.Images, "large"))
@@ -24,6 +27,7 @@ func (s *shell) warmArtist(id string) {
 	if id == "" {
 		return
 	}
+	defer s.asking("warm")()
 	a, _, _ := load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
 	if a != nil {
 		s.warmHero(artURL(a.Images, "large"))

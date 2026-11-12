@@ -91,7 +91,7 @@ then needs a row.
 | `creditsOps.tsx` | `credits.go`, `menus.go` | ported |
 | `devlog.ts` | `applog.go`, `logquiet.go` | ported; the console bridge itself is N/A |
 | `entity.ts` | `format.go`, `cards.go`, `nav.go` | ported |
-| `entityCache.ts` | `load.go`, `warm.go` | ported. No 80-entry cap and no batching of hover warms into GetAlbums/GetArtists; the native cache keeps every entity for the session |
+| `entityCache.ts` | `load.go`, `warm.go` | ported. No 80-entry cap and no batching of hover warms into GetAlbums/GetArtists; the native cache keeps every entity for the session. A failed fetch is not kept: it is shown to the page that asked and fetched again by the next mount (visit, hover, menu, tab), as a rejection is evicted (aria.fm-i24e.19.1) |
 | `events.ts` | `live.go` (`emitter`) | ported; event-by-event check is aria.fm-cb0f.5 |
 | `format.ts` | `format.go` | ported |
 | `hintPrefs.ts` | `shortcuts.go`, `preferences.go` | ported |
@@ -135,7 +135,7 @@ then needs a row.
 | `theme/tokens.ts` | `theme.go`, `themedoc.go` | ported |
 | `theme/validate.ts` | `themevalidate.go` | ported |
 | `useGlobalShortcuts.ts` | `shortcuts.go`, `shell.go` | ported |
-| `userContext.ts` | `libset.go`, `menus.go` (`user:id`) | ported |
+| `userContext.ts` | `libset.go`, `librarytabs.go`, `menus.go` (`user:id`) | ported; a list that failed is asked for again by the next ensure (aria.fm-i24e.19.1) |
 | `useSavedTracksPager.ts` | `pager.go` | ported |
 | `wsEvents.ts` | none | N/A: the WebSocket transport; events arrive through `emitter`. The `unauthorized` link status goes with apiCredential |
 | `zoom.ts` | `zoom.go`, `uiprefs.go` | ported, persisted in ui.json (aria.fm-epux.12) |

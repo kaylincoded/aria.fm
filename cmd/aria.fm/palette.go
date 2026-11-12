@@ -736,6 +736,9 @@ func (s *shell) runPaletteSearch(c *ui.Context, p *paletteState, q string) {
 			return
 		}
 		p.sent = q
+		// Asked again each time, as the Search page does (aria.fm-i24e.19.1).
+		s.forget("search:" + itoa(palettePerKind) + ":" + q)
+		p.errKey = ""
 	}
 	uid, _ := peek[string](s, "user:id")
 	key := "search:" + itoa(palettePerKind) + ":" + q

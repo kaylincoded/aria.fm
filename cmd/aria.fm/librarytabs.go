@@ -23,6 +23,7 @@ func init() {
 }
 
 func (s *shell) albumsTab(c *ui.Context, w float32, q string) {
+	defer s.asking("tab:albums")()
 	all, loaded := s.savedAlbums()
 	items := all
 	if q != "" {
@@ -44,6 +45,7 @@ func (s *shell) albumsTab(c *ui.Context, w float32, q string) {
 }
 
 func (s *shell) artistsTab(c *ui.Context, w float32, q string) {
+	defer s.asking("tab:artists")()
 	all, loaded := s.followedArtists()
 	items := all
 	if q != "" {
@@ -65,6 +67,7 @@ func (s *shell) artistsTab(c *ui.Context, w float32, q string) {
 }
 
 func (s *shell) playlistsTab(c *ui.Context, w float32, q string) {
+	defer s.asking("tab:playlists")()
 	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
 	all, loaded := s.userPlaylists()
 	items := all
@@ -125,7 +128,10 @@ var searchSeed func(s *shell, q string)
 
 // The whole-library caches lib/userContext.ts holds, one fetch per kind.
 // A failed fetch reads as still loading, as the frontend's does between
-// mounts: it leaves `loaded` false so a later ensure retries.
+// mounts: it leaves `loaded` false so a later ensure retries. The ensures
+// are the frontend's: each grid's on mount (a tab asks under its own name,
+// so picking it again is a new asker to load), the palette's as it opens,
+// a track menu's, and the page's own once the first Songs page settles.
 
 func (s *shell) savedAlbums() ([]types.Album, bool) {
 	v, done, err := load(s, "user:albums", func(b Backend) ([]types.Album, error) { return b.GetSavedAlbumsAll() })
@@ -180,10 +186,13 @@ func (s *shell) filterQuery(c *ui.Context) string {
 	}
 	// The filter matches against the WHOLE collection, not just the pages
 	// the list has streamed.
-	load(s, "user:tracks", func(b Backend) ([]types.SavedTrack, error) { return b.GetSavedTracksAll() })
 	if q != p.pending {
 		p.pending, p.filterAt = q, c.Now().Add(filterDebounce)
+		// ensureAllSavedTracks runs on every change of the text, so a
+		// fetch that failed is asked for again by the next keystroke.
+		s.retry("user:tracks")
 	}
+	load(s, "user:tracks", func(b Backend) ([]types.SavedTrack, error) { return b.GetSavedTracksAll() })
 	if q != p.filterQ {
 		if wait := p.filterAt.Sub(c.Now()); wait > 0 {
 			c.After(wait)

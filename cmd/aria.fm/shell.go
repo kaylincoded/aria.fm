@@ -56,8 +56,13 @@ type shell struct {
 	k      tokens
 	art    *artwork
 
-	nav        nav
-	cache      map[string]*loaded
+	nav   nav
+	cache map[string]*loaded
+	// frame counts the views built and asker names who is asking load for
+	// what, which together tell a failed fetch's new askers from the ones
+	// still showing it (load.go, aria.fm-i24e.19.1).
+	frame      uint64
+	asker      string
 	pageStates map[string]any
 	lib        librarySet
 	toasts     toasts
@@ -195,6 +200,7 @@ func (s *shell) do(name, failMsg string, fn func() error) {
 func (s *shell) view(c *ui.Context) {
 	k := &s.k
 	w, _ := c.Size()
+	s.frame++
 	// The frame's clock, so everything a handler does this frame — pausing
 	// the player, seeking — is anchored to the same instant the view was
 	// drawn at (aria.fm-epux.9).
@@ -392,6 +398,9 @@ func (s *shell) card(c *ui.Context, key string) ui.Element {
 // page draws a route, or says that nothing draws it yet.
 func (s *shell) page(c *ui.Context, r route, w float32) {
 	if fn := pages[r.kind]; fn != nil {
+		// The page's slot asks for its loads, so a page opened anew fetches
+		// again what failed for an earlier one (load.go).
+		defer s.asking(r.slot())()
 		fn(s, c, r, w)
 		return
 	}
