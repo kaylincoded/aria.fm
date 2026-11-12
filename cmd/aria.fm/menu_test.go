@@ -160,8 +160,13 @@ func TestMenuSubmenuFromTheKeyboard(t *testing.T) {
 		}
 		row, _ := tt.Find("Add to playlist")
 		first, _ := tt.Find("+ New playlist")
-		if first.Y != row.Y {
-			t.Errorf("%s: the submenu's first row is at y=%v, its parent row at y=%v", how, first.Y, row.Y)
+		// The submenu's card starts at its parent row's top
+		// (ContextMenu.tsx:150, `top: rowRect.top`), so its first row,
+		// under the card's border and p-1.5, is 7 below it. This asked
+		// for the two rows level, which the frontend's are not
+		// (aria.fm-i24e.23).
+		if first.Y-7 != row.Y {
+			t.Errorf("%s: the submenu's card starts at y=%v, its parent row at y=%v", how, first.Y-7, row.Y)
 		}
 		if first.X <= row.X {
 			t.Errorf("%s: the submenu at x=%v is not beside the menu's row at x=%v", how, first.X, row.X)
