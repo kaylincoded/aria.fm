@@ -196,10 +196,17 @@ func (s *shell) run(name string, fn func() error) {
 
 // do is run with a toast for the failure, prefixed as formatError does.
 func (s *shell) do(name, failMsg string, fn func() error) {
+	epoch := s.epoch
 	go func() {
 		if err := fn(); err != nil {
 			logQuiet(name, err)
-			s.update(func() { s.toast(formatError(err, failMsg), toastError, "") })
+			s.update(func() {
+				// The session that made the call: one that has ended
+				// toasts over nobody (aria.fm-i24e.33).
+				if s.epoch == epoch {
+					s.toast(formatError(err, failMsg), toastError, "")
+				}
+			})
 		}
 	}()
 }

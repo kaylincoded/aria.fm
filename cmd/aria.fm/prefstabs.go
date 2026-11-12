@@ -745,7 +745,7 @@ func (s *shell) saveEQ(p *prefs) {
 	}
 	p.eqDue = time.Time{}
 	p.eqSaves++
-	seq := p.eqSaves
+	seq, epoch := p.eqSaves, s.epoch
 	e := p.settings.Audio.EQ
 	gains := append([]float64(nil), e.Gains...)
 	b := s.b
@@ -762,6 +762,12 @@ func (s *shell) saveEQ(p *prefs) {
 		// (aria.fm-i24e.33).
 		stored := b.GetSettings().Audio.EQ
 		s.update(func() {
+			// Saved at a session's end (resetSession), it is that
+			// session's: the next one's Preferences and toasts aren't
+			// its to touch (aria.fm-i24e.33).
+			if s.epoch != epoch {
+				return
+			}
 			if p.eqSaves == seq && p.eqDue.IsZero() {
 				stored.Gains = append([]float64(nil), stored.Gains...)
 				p.settings.Audio.EQ = stored

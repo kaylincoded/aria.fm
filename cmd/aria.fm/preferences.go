@@ -238,9 +238,16 @@ func (s *shell) settleSettings(p *prefs) {
 // the backend hears about it beside the main thread, and a failure puts the
 // old value back with a toast.
 func (s *shell) prefsSave(name, failMsg string, revert func(), call func() error) {
+	epoch := s.epoch
 	go func() {
 		if err := call(); err != nil {
 			s.update(func() {
+				// A failure answered after the session that made the
+				// call has ended is nobody's: no toast over the sign-in
+				// stage or the next account (aria.fm-i24e.33).
+				if s.epoch != epoch {
+					return
+				}
 				revert()
 				s.toast(formatError(err, failMsg), toastError, "")
 			})
