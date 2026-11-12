@@ -52,12 +52,12 @@ var components = []component{
 		files: []string{"packaging/licenses/go.txt"},
 	},
 	{
-		name: "librespot",
+		// noticeComponents finishes what, with where the crates linked
+		// with it are listed.
+		name: librespotName,
 		what: "The Spotify playback library inside the librespot-ffi library the app loads " +
 			"(gitlab.com/cmdly/librespot-ffi, part of this project and under its license; " +
-			"built from the fork at gitlab.com/cmdly/librespot). librespot-ffi also links " +
-			"the Rust crates in its Cargo.lock, each under its own license: " +
-			"https://gitlab.com/cmdly/librespot-ffi/-/blob/main/Cargo.lock",
+			"built from the fork at gitlab.com/cmdly/librespot).",
 		url:   "https://github.com/librespot-org/librespot",
 		files: []string{"packaging/licenses/librespot.txt"},
 	},
@@ -88,6 +88,66 @@ var components = []component{
 		what:  "The built-in themes take a palette and a name from the projects credited here.",
 		files: []string{"docs/THEME-CREDITS.md"},
 	},
+}
+
+const (
+	librespotName = "librespot"
+	// crateNoticesName heads the crates' section.
+	crateNoticesName = "Rust crates in librespot-ffi"
+	// crateNotices is the license texts of the Rust crates the librespot-ffi
+	// library is built from: 287 at v0.1.9, which this repository never
+	// sees, since it fetches the finished library. The file is made from
+	// the pinned tag's Cargo.lock by scripts/gen-crate-notices.sh
+	// (cargo-about), or taken by scripts/pin-librespot-ffi.sh from the copy
+	// a librespot-ffi version publishes beside its libraries, and is
+	// tracked, so the notices are generated from the tree alone.
+	crateNotices = "packaging/licenses/librespot-ffi-crates.txt"
+	// crateNoticesArtifact is the published copy's name in librespot-ffi's
+	// package registry, and in librespot-ffi.sha256 once a version has one.
+	crateNoticesArtifact = "librespot-ffi-THIRD-PARTY-NOTICES.txt"
+)
+
+// crateNoticesHeading is the first line of crateNotices for a librespot-ffi
+// version: what ties the file to the version the tree pins.
+func crateNoticesHeading(ffiVersion string) string {
+	return "librespot-ffi " + ffiVersion + ": third-party Rust crates"
+}
+
+// noticeComponents is components with the librespot entry pointing at the
+// crates' section, and that section after it, for the librespot-ffi version
+// this tree pins.
+func noticeComponents(ffiVersion string) []component {
+	out := make([]component, 0, len(components)+1)
+	for _, c := range components {
+		if c.name != librespotName {
+			out = append(out, c)
+			continue
+		}
+		c.what += " librespot-ffi also links Rust crates, each under its own license: their notices " +
+			"are below, under \"" + crateNoticesName + "\"."
+		out = append(out, c, component{
+			name: crateNoticesName,
+			what: "Compiled into the librespot-ffi library the app loads. The list and the license " +
+				"texts are generated from the Cargo.lock of librespot-ffi " + ffiVersion + ".",
+			url:   "https://gitlab.com/cmdly/librespot-ffi",
+			files: []string{crateNotices},
+		})
+	}
+	return out
+}
+
+// ffiVersion is the librespot-ffi version this tree pins.
+func ffiVersion(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(repoRoot, "librespot-ffi.version"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := strings.TrimSpace(string(b))
+	if v == "" {
+		t.Fatal("librespot-ffi.version is empty")
+	}
+	return v
 }
 
 // module is one Go module the app links, with the license files found at
@@ -205,14 +265,15 @@ func generate(t *testing.T) string {
 	b.WriteString("It includes the software, fonts and artwork listed below, each under the terms\n")
 	b.WriteString("that follow its name.\n\n")
 	b.WriteString("Contents\n\n")
-	for _, c := range components {
+	parts := noticeComponents(ffiVersion(t))
+	for _, c := range parts {
 		fmt.Fprintf(&b, "  %s\n", c.name)
 	}
 	mods := linkedModules(t)
 	for _, m := range mods {
 		fmt.Fprintf(&b, "  %s %s\n", m.path, m.version)
 	}
-	for _, c := range components {
+	for _, c := range parts {
 		b.WriteString("\n" + rule)
 		b.WriteString(c.name + "\n")
 		b.WriteString(wrap(c.what, 80))
@@ -479,5 +540,140 @@ func TestWriteNotices(t *testing.T) {
 	// Again, over the old copy: an upgrade's notices replace the last.
 	if _, err := WriteNotices(dir); err != nil {
 		t.Errorf("second write: %v", err)
+	}
+}
+
+// The notices carry the license of every Rust crate in the librespot-ffi
+// library (aria.fm-i24e.25). They listed none and pointed at a Cargo.lock: a
+// reader took the file for the whole of what the app ships. Read from the
+// embedded text, which is what a user's copy says.
+func TestNoticesCarryTheCrateLicenses(t *testing.T) {
+	body := text(t, filepath.Join(repoRoot, crateNotices))
+	if !strings.Contains(Notices, "\n"+crateNoticesName+"\n") {
+		t.Fatalf("the notices have no %q section", crateNoticesName)
+	}
+	if !strings.Contains(Notices, body) {
+		t.Errorf("the notices do not carry %s whole", crateNotices)
+	}
+	if !strings.Contains(Notices, "\n  "+crateNoticesName+"\n") {
+		t.Errorf("the contents do not list %q", crateNoticesName)
+	}
+	// What the playback library is built on, each with terms of its own,
+	// and the one license in the tree that is not a permissive one.
+	for _, want := range []string{
+		"\ntokio ", "\nrustls ", "\nring ", "\nsymphonia ", "\nlibrespot-core ",
+		"Mozilla Public License 2.0 (MPL-2.0)", "Apache License 2.0 (Apache-2.0)",
+	} {
+		if !strings.Contains(Notices, want) {
+			t.Errorf("the notices lack %q", strings.TrimSpace(want))
+		}
+	}
+}
+
+// The generator puts the crates' section right after librespot's entry,
+// which points at it, and leaves the list kept by hand as it was.
+func TestNoticeComponentsPlaceTheCrates(t *testing.T) {
+	find := func(parts []component, name string) (component, int) {
+		for i, c := range parts {
+			if c.name == name {
+				return c, i
+			}
+		}
+		return component{}, -1
+	}
+	parts := noticeComponents("v9.9.9")
+	lib, at := find(parts, librespotName)
+	crates, next := find(parts, crateNoticesName)
+	if at < 0 || next != at+1 {
+		t.Fatalf("librespot at %d, the crates' section at %d; want it right after", at, next)
+	}
+	if len(crates.files) != 1 || crates.files[0] != crateNotices || !strings.Contains(crates.what, "librespot-ffi v9.9.9") {
+		t.Errorf("the crates' section: %+v", crates)
+	}
+	if !strings.Contains(lib.what, crateNoticesName) {
+		t.Errorf("librespot's entry does not point at the crates' section: %q", lib.what)
+	}
+	if len(parts) != len(components)+1 {
+		t.Errorf("%d components, want the %d listed and the crates", len(parts), len(components))
+	}
+	if c, _ := find(components, librespotName); strings.Contains(c.what, "Rust crates") {
+		t.Errorf("noticeComponents wrote into components: %q", c.what)
+	}
+}
+
+// crateLine is a line of the crates' list: name, version, and the license
+// expression the crate declares.
+var crateLine = regexp.MustCompile(`^(\S+) (\d\S*) \((.+)\)$`)
+
+// The crates' notices are the pinned version's, and whole (aria.fm-i24e.25).
+//
+// The first line names the librespot-ffi version the list was made for, and
+// must be the one librespot-ffi.version pins: a bump that does not
+// regenerate the list fails here, with what to run. Every crate in the
+// list has a version and a license expression, and stands under at least
+// one license text; nothing is listed as unknown. Where the pinned version
+// publishes its own copy (a line in librespot-ffi.sha256), the file is that
+// copy, byte for byte.
+func TestCrateNoticesAreThePinnedVersions(t *testing.T) {
+	version := ffiVersion(t)
+	raw, err := os.ReadFile(filepath.Join(repoRoot, crateNotices))
+	if err != nil {
+		t.Fatalf("%v\nthe third-party notices need it: scripts/gen-crate-notices.sh makes it for %s", err, version)
+	}
+	lines := strings.Split(string(raw), "\n")
+	if want := crateNoticesHeading(version); lines[0] != want {
+		t.Fatalf("%s begins %q; librespot-ffi.version pins %s, so it must begin %q.\n"+
+			"The list is another version's: run scripts/pin-librespot-ffi.sh, then scripts/gen-crate-notices.sh "+
+			"if that version publishes none, then go test . -run TestNoticesAreCurrent -update",
+			crateNotices, lines[0], version, want)
+	}
+
+	// The list, then the license sections: a rule, "Name (SPDX-id)", the
+	// crates under it indented, a rule, the text.
+	crates := map[string]string{}
+	covered := map[string]bool{}
+	rule := strings.Repeat("-", 80)
+	sections := 0
+	for i, line := range lines {
+		if m := crateLine.FindStringSubmatch(line); m != nil && sections == 0 {
+			crates[m[1]+" "+m[2]] = m[3]
+			continue
+		}
+		if line != rule || i+2 >= len(lines) || !strings.HasSuffix(lines[i+1], ")") || strings.HasPrefix(lines[i+1], " ") {
+			continue
+		}
+		sections++
+		for j := i + 2; j < len(lines) && strings.HasPrefix(lines[j], "  "); j++ {
+			covered[strings.TrimSpace(lines[j])] = true
+		}
+	}
+	if len(crates) < 100 || sections < 5 {
+		t.Fatalf("%s lists %d crates and %d license texts; the library is built from a few hundred", crateNotices, len(crates), sections)
+	}
+	for crate, expr := range crates {
+		if strings.TrimSpace(expr) == "" || strings.Contains(expr, "Unknown") || strings.Contains(expr, "Ignore") {
+			t.Errorf("%s has no license expression: %q", crate, expr)
+		}
+		if !covered[crate] {
+			t.Errorf("%s is listed and stands under no license text", crate)
+		}
+	}
+	for crate := range covered {
+		if _, ok := crates[crate]; !ok {
+			t.Errorf("%s stands under a license text and is not in the list", crate)
+		}
+	}
+
+	pins, err := os.ReadFile(filepath.Join(repoRoot, "librespot-ffi.sha256"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(pins), "\n") {
+		if f := strings.Fields(line); len(f) == 2 && !strings.HasPrefix(line, "#") && f[1] == crateNoticesArtifact {
+			if got := fmt.Sprintf("%x", sha256.Sum256(raw)); got != f[0] {
+				t.Errorf("%s has sha256 %s; %s publishes %s with %s, and the published copy is the one to ship (scripts/pin-librespot-ffi.sh writes it)",
+					crateNotices, got, version, crateNoticesArtifact, f[0])
+			}
+		}
 	}
 }

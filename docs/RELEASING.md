@@ -123,7 +123,11 @@ place to find out.
 - [ ] `librespot-ffi.version` points at a librespot-ffi release that publishes
       a cdylib for **every** arch this release ships (step 2), and
       `librespot-ffi.sha256` was regenerated for it with
-      `scripts/pin-librespot-ffi.sh`.
+      `scripts/pin-librespot-ffi.sh`, then the Rust crates' license list
+      for that version if it publishes none
+      (`scripts/gen-crate-notices.sh`), then the notices
+      (`go test . -run TestNoticesAreCurrent -update`). `go test .` fails
+      until all three agree (`packaging/README.md`, "Third-party notices").
 - [ ] `main` is green — the `check` job (step 3).
 - [ ] The offline minisign key exists at
       `~/.config/aria-fm-signing/aria-fm-release.key`, and **whoever is cutting the

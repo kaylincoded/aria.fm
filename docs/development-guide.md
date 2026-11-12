@@ -100,8 +100,8 @@ and Linux desktop metadata.
   macOS bundle's `Contents/Resources`, and copies them into the tarball and
   the AppImage. The notices are also embedded in the executable (`notices.go`
   at the root), which is what Preferences ▸ About opens. They are a committed,
-  generated file: after changing a dependency, a font or
-  `docs/THEME-CREDITS.md`, run
+  generated file: after changing a dependency, a font,
+  `docs/THEME-CREDITS.md` or the pinned librespot-ffi version, run
   `go test . -run TestNoticesAreCurrent -update`; the same test fails while the
   file is stale.
 - **Linux:** the tarball holds `aria-fm`, `aria-fm.desktop`, `aria-fm.png`,
