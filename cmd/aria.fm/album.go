@@ -150,8 +150,8 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 							onAddToQueue: s.addToQueue,
 						}, w)
 					})
-					if st.center == t.URI {
-						s.centerRow(c, &st.scroll, scroll, row, &st.center)
+					if st.center == t.URI && s.centerRow(c, &st.scroll, scroll, row, true) {
+						st.center = ""
 					}
 				}
 				if paging {
@@ -275,15 +275,24 @@ func (s *shell) playButton(c *ui.Context, contextURI string) {
 
 // centerRow is lib/scroll.ts's scrollRowToCenter, a frame late: an
 // element's bounds are the last frame's, so the page asks for the frame
-// that will have them and moves then. done is cleared once it has moved.
-func (s *shell) centerRow(c *ui.Context, st *ui.ScrollState, scroll, row ui.Element, done *string) {
+// that will have them and moves then, and is told when it has. smooth is
+// the behavior the caller passes: "smooth" glides there, the default
+// ("auto") is there at once.
+func (s *shell) centerRow(c *ui.Context, st *ui.ScrollState, scroll, row ui.Element, smooth bool) bool {
 	rb, sb := row.Bounds(), scroll.Bounds()
 	if rb.H == 0 || sb.H == 0 {
 		c.AnimationFrame()
-		return
+		return false
 	}
-	st.ScrollTo(0, max(0, st.Y+(rb.Y-sb.Y)-(sb.H-rb.H)/2), ui.Smooth)
-	*done = ""
+	top := max(0, st.Y+(rb.Y-sb.Y)-(sb.H-rb.H)/2)
+	if smooth {
+		st.ScrollTo(0, top, ui.Smooth)
+	} else {
+		// The container keeps the offset within its content, as scrollTo
+		// does.
+		st.Y = top
+	}
+	return true
 }
 
 // detailSkeleton is the hero and rows a detail page shows while it has

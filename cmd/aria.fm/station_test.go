@@ -3,8 +3,11 @@ package main
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/pkg/types"
 )
 
 // testerShell pairs the tester with the fixture's call log, which the
@@ -39,9 +42,11 @@ func TestStationPageShowsSnapshot(t *testing.T) {
 	}
 }
 
-// The header Play starts the station in the order shown, and says so.
+// The header Play starts the station in the order shown, and says so. The
+// window is tall enough for the whole snapshot: in a shorter one the page
+// opens centered on the playing row, with the header scrolled away.
 func TestStationPlayStartsInOrder(t *testing.T) {
-	_, h := openStation(t, fixtureStationSeed, 1280, 800)
+	_, h := openStation(t, fixtureStationSeed, 1280, 1400)
 	if err := h.tt.Click("Play"); err != nil {
 		t.Fatal(err)
 	}
@@ -128,5 +133,154 @@ func TestStationScreenshots(t *testing.T) {
 	for _, sz := range []struct{ w, h int }{{1600, 900}, {1100, 760}, {800, 700}, {622, 685}, {420, 760}} {
 		_, h := openStation(t, fixtureStationSeed, sz.w, sz.h)
 		shot(t, h.tt, fmt.Sprintf("station-%dx%d", sz.w, sz.h))
+	}
+}
+
+// rowMiddle is where the row named name sits, by its middle.
+func rowMiddle(t *testing.T, tt *ui.Tester, name string) float32 {
+	t.Helper()
+	r, ok := tt.Find(name)
+	if !ok {
+		t.Fatalf("no %q row: %q", name, tt.Texts())
+	}
+	return r.Y + r.H/2
+}
+
+// StationPage.tsx:50-55 centers the playing row (scrollRowToCenter) when
+// the station loads and again each time the track changes, where the port
+// nudged it to the edge once and then left it (aria.fm-i24e.19.25).
+func TestStationCentersThePlayingRow(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1100, 800, false)
+	r := route{kind: "station", id: fixtureStationSeed}
+	s.navigate(r)
+	restPage(tt)
+	// The page is 680 high under the 40px back bar: its middle is y=380.
+	if mid := rowMiddle(t, tt, "Pale Moonlight"); mid < 330 || mid > 430 {
+		t.Errorf("playing row not centered on arrival: y=%.0f, the page's middle is 380", mid)
+	}
+	shot(t, tt, "station-centered-1100")
+	// The station moves on to Hollow Hymn, row 10 of 12. Two rows from the
+	// end there isn't the content to center it in a page this tall, and
+	// scrollTo stops at the end of the content: the list goes as far as it
+	// can.
+	st := pageState(s, r, func() *stationState { return nil })
+	playing(s, tt, &fixtureTopTracks[9], 1000)
+	restPage(tt)
+	if mid := rowMiddle(t, tt, "Hollow Hymn"); st.scroll.Y != st.scroll.MaxY || mid > 720 {
+		t.Errorf("the list did not go to its end for a playing row near it: Y %.0f of %.0f, row at y=%.0f", st.scroll.Y, st.scroll.MaxY, mid)
+	}
+	shot(t, tt, "station-after-track-change-1100")
+
+	// In a page short enough for the row to reach the middle, it does: 300
+	// high under the back bar, middle y=190.
+	s, tt, _ = newTestShell(t, 1100, 420, false)
+	s.navigate(r)
+	restPage(tt)
+	if mid := rowMiddle(t, tt, "Pale Moonlight"); mid < 180 || mid > 200 {
+		t.Errorf("playing row not centered on arrival in a short page: y=%.0f, the page's middle is 190", mid)
+	}
+	playing(s, tt, &fixtureTopTracks[9], 1000)
+	restPage(tt)
+	if mid := rowMiddle(t, tt, "Hollow Hymn"); mid < 180 || mid > 200 {
+		t.Errorf("new playing row not centered after the track changed: y=%.0f, the page's middle is 190", mid)
+	}
+	shot(t, tt, "station-after-track-change-420h")
+}
+
+// StationPage's effect runs on [station, currentTrackUri]: every track
+// change brings the new current row into view.
+func TestStationFollowsThePlayingTrack(t *testing.T) {
+	const wh = 420
+	s, h := openStation(t, fixtureStationSeed, 1280, wh)
+	tt := h.tt
+	view, _ := s.b.GetStation(fixtureStationSeed)
+	next := view.Tracks[9] // Hollow Hymn: in this station alone
+	inView := func(name string) bool {
+		r, ok := tt.Find(name)
+		return ok && r.H >= 50 && r.Y >= 0 && r.Y+r.H <= wh
+	}
+	restPage(tt)
+	if !inView(s.st.track.Name) {
+		t.Errorf("the playing row, %q, is out of view on arrival", s.st.track.Name)
+	}
+	if inView(next.Name) {
+		t.Fatalf("%q is already in view; nothing to follow", next.Name)
+	}
+	pagesEmitter(s).Emit("playback:state", &types.PlaybackState{Item: &next, IsPlaying: true, RepeatState: "off"})
+	restPage(tt)
+	if s.st.track.URI != next.URI {
+		t.Fatalf("the bar did not move on: %q", s.st.track.Name)
+	}
+	shot(t, tt, "station-follow")
+	if !inView(next.Name) {
+		t.Errorf("the station moved on to %q and the list did not bring it into view", next.Name)
+	}
+}
+
+// The aim is the effect's, on a change of the station or the track, not a
+// hold: between changes the list is the listener's to scroll.
+func TestStationAimsOnlyWhenTheTrackChanges(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1100, 500, false)
+	r := route{kind: "station", id: fixtureStationSeed}
+	s.navigate(r)
+	restPage(tt)
+	st := pageState(s, r, func() *stationState { return nil })
+	aimed := st.scroll.Y
+	if aimed <= 0 {
+		t.Fatalf("the station did not scroll to the playing row: Y %v of %v", aimed, st.scroll.MaxY)
+	}
+	tt.Wheel(700, 300, 0, -400)
+	restPage(tt)
+	if st.scroll.Y >= aimed {
+		t.Fatalf("the wheel did not move the list: Y %v", st.scroll.Y)
+	}
+	// The clock ticks, the listener pauses: the track is the same one.
+	s.st.playerEvent(false, tt.Now())
+	restPage(tt)
+	if st.scroll.Y >= aimed {
+		t.Errorf("the list went back to the playing row with no change of track: Y %v", st.scroll.Y)
+	}
+	// A track that isn't in the snapshot moves nothing.
+	away := st.scroll.Y
+	elsewhere := fixtureTrack("Elsewhere", "Dark Sun", 200_000, 2)
+	playing(s, tt, &elsewhere, 0)
+	restPage(tt)
+	if st.scroll.Y != away {
+		t.Errorf("a track outside the station moved the list: Y %v, was %v", st.scroll.Y, away)
+	}
+}
+
+// The same track twice in a snapshot: the ref lands on the last row that
+// is current, which is the one the TSX centers.
+func TestStationAimIsTheLastCurrentRow(t *testing.T) {
+	tracks := []types.Track{{URI: "a"}, {URI: "b"}, {URI: "a"}, {URI: "c"}}
+	for uri, want := range map[string]int{"a": 2, "b": 1, "c": 3, "d": -1, "": -1} {
+		if got := lastRowOf(tracks, uri); got != want {
+			t.Errorf("lastRowOf(%q) = %d, want %d", uri, got, want)
+		}
+	}
+}
+
+// A station under another page chases nothing: the track changes, the row
+// to center has no box there, and the window is left at rest. Back in
+// front, the list is on the new row.
+func TestBuriedStationWaitsToCenter(t *testing.T) {
+	s, tt, builds := newCountingShell(t, 1100, 420)
+	r := route{kind: "station", id: fixtureStationSeed}
+	s.navigate(r)
+	restPage(tt)
+	s.navigate(route{kind: "artist", id: "ar-holding-absence"})
+	restPage(tt)
+	s.st.apply(&types.PlaybackState{Item: &fixtureTopTracks[9], IsPlaying: false, RepeatState: "off"}, tt.Now())
+	restPage(tt)
+	before := *builds
+	tt.Advance(5 * time.Second)
+	if n := *builds - before; n > 10 {
+		t.Errorf("the view was built %d times in 5 idle, paused seconds with a station waiting to center under another page", n)
+	}
+	s.nav.back()
+	restPage(tt)
+	if mid := rowMiddle(t, tt, "Hollow Hymn"); mid < 180 || mid > 200 {
+		t.Errorf("back on the station, the playing row is at y=%.0f; the page's middle is 190", mid)
 	}
 }
