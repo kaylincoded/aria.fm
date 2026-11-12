@@ -146,8 +146,10 @@ type shell struct {
 	// pendingClipboard is written to the clipboard at the next frame: menu
 	// actions run without the frame's context.
 	pendingClipboard string
-	// spacePressed is Space this frame, claimed on the root (view).
+	// spacePressed is Space this frame, claimed on the root (view), and
+	// space what tells a press from a held key's repeats (shortcuts.go).
 	spacePressed bool
+	space        spaceLatch
 	// uiTheme is MyGo's theme as the app sets it each frame (focusTheme).
 	uiTheme ui.Theme
 }

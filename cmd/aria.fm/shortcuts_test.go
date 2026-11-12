@@ -19,6 +19,12 @@ func TestSpaceTogglesPlayback(t *testing.T) {
 	if got := next(t, calls); got != "pause" || s.st.playing {
 		t.Errorf("Space: call %q, playing %v", got, s.st.playing)
 	}
+	// A second press, not the first one held: the keymap is given neither
+	// the key going up nor its repeat flag, so it tells the two apart by
+	// when they come, and the tester's clock stands still between presses
+	// (aria.fm-i24e.19.17; TestSpacePressedTwiceTogglesTwice has the press
+	// that comes sooner).
+	tt.Advance(spaceRepeatDelay + time.Second)
 	tt.Key(0, ui.KeySpace)
 	settle(tt)
 	if got := next(t, calls); got != "play" || !s.st.playing {
