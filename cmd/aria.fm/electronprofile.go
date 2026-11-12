@@ -327,23 +327,34 @@ func electronRunning(dir string) bool {
 	if profileHeldOpen != nil && profileHeldOpen(dir) {
 		return true
 	}
-	target, err := os.Readlink(filepath.Join(dir, singletonLock))
-	if err != nil {
+	lockHost, pid, ok := singletonOwner(dir)
+	if !ok {
 		return false
 	}
-	// "<hostname>-<pid>"; a hostname may hold dashes.
-	i := strings.LastIndexByte(target, '-')
-	if i < 0 {
-		return false
-	}
-	pid, err := strconv.Atoi(target[i+1:])
-	if err != nil || pid <= 0 {
-		return false
-	}
-	if host, err := os.Hostname(); err == nil && host != target[:i] {
+	if host, err := os.Hostname(); err == nil && host != lockHost {
 		return true
 	}
 	return processAlive(pid)
+}
+
+// singletonOwner reads dir's SingletonLock: the machine and the process
+// Chromium wrote into it. ok is false with no lock or one that doesn't read
+// as "<hostname>-<pid>".
+func singletonOwner(dir string) (host string, pid int, ok bool) {
+	target, err := os.Readlink(filepath.Join(dir, singletonLock))
+	if err != nil {
+		return "", 0, false
+	}
+	// A hostname may hold dashes.
+	i := strings.LastIndexByte(target, '-')
+	if i < 0 {
+		return "", 0, false
+	}
+	pid, err = strconv.Atoi(target[i+1:])
+	if err != nil || pid <= 0 {
+		return "", 0, false
+	}
+	return target[:i], pid, true
 }
 
 // startProfileSweep runs the sweep beside the main thread (a gigabyte of

@@ -141,8 +141,9 @@ func TestOnlyTheInstalledElectronAppIsAsked(t *testing.T) {
 	}
 }
 
-// Nothing on the profile, no profile directory known, or a system with no
-// such singleton to read (every one but Windows): nothing is asked.
+// Nothing on the profile, no profile directory known, or a system where the
+// two can't come to run side by side (macOS; electronapp_other.go): nothing
+// is asked.
 func TestNoElectronAppNothingAsked(t *testing.T) {
 	p := &fakePeer{}
 	if retireElectronApp(p, testProfile, nativeExe) || len(p.asked) != 0 {
@@ -155,8 +156,9 @@ func TestNoElectronAppNothingAsked(t *testing.T) {
 	if retireElectronApp(nil, testProfile, nativeExe) {
 		t.Error("with no peer: reported an app still running")
 	}
-	if peer := systemElectronPeer(); (peer != nil) != (runtime.GOOS == "windows") {
-		t.Errorf("systemElectronPeer() = %v on %s; the singleton window is Windows'", peer, runtime.GOOS)
+	asks := runtime.GOOS == "windows" || runtime.GOOS == "linux"
+	if peer := systemElectronPeer(); (peer != nil) != asks {
+		t.Errorf("systemElectronPeer() = %v on %s; Windows and Linux have one, by the singleton window and by SingletonLock", peer, runtime.GOOS)
 	}
 }
 

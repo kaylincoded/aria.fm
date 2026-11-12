@@ -46,9 +46,10 @@ func main() {
 	// gets the same quit (hangup_unix.go).
 	quitOnHangup(mygo.App.Quit)
 	if !args.fixture {
-		// Windows: an Electron aria.fm that is still running, as after its
-		// own update started the installer, is asked to close before this
-		// app starts a second player on the account (electronapp.go).
+		// Windows and Linux: an Electron aria.fm that is still running, as
+		// after its own update started the installer or a package was
+		// upgraded under it, is asked to close before this app starts a
+		// second player on the account (electronapp.go).
 		if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 			self, _ := os.Executable()
 			retireElectronApp(systemElectronPeer(), dir, self)
