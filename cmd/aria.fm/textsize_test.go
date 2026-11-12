@@ -314,7 +314,8 @@ func TestStageHeadlinesStandInTheFrontendsLines(t *testing.T) {
 		zoom  float32 // the app's own: 1, or 1.1 after one mod+=
 		lines []string
 	}
-	signInTwo := []string{"Bring your", "Spotify here."}
+	// The sign-in headline breaks after "Bring your"; the rest is its second line.
+	signInTwo := []string{"Bring your", strings.TrimPrefix(signInHeadline, "Bring your ")}
 	credentialTwo := []string{"This window isn't", "connected to aria.fm."}
 	stages := []struct {
 		stage    int // of stageCases
