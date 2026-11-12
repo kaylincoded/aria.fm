@@ -231,3 +231,43 @@ func measureSans(text string, size float32) float32 {
 	tt.Frame()
 	return w
 }
+
+// TrackRow's goTrack leaves the one-shot focus hint before it navigates, so
+// the album opens on the track whose title was clicked; the album column
+// deliberately does not, as it means "take me to the album"
+// (TrackRow.tsx:151-164, aria.fm-i24e.19.23).
+func TestTitleClickOpensTheAlbumOnThatTrack(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 620, true)
+	// The library's first rows. Find gives the row (its label is the
+	// track's name); the title's own button starts after the row's
+	// padding, cover and gap.
+	row, ok := tt.Find("Sleeptalk")
+	if !ok {
+		t.Fatalf("no Sleeptalk among %q", tt.Texts())
+	}
+	tt.ClickAt(row.X+8+40+12+10, row.Y+16)
+	settle(tt)
+	cur := s.nav.current()
+	if cur.kind != "album" || cur.id != "al-0" {
+		t.Fatalf("the title went to %+v", cur)
+	}
+	st := pageState(s, cur, func() *albumState { return &albumState{} })
+	if st.focusURI != "spotify:track:fx-0-Sleeptalk" {
+		t.Errorf("the album page got no focus hint for the clicked title: focusURI %q", st.focusURI)
+	}
+
+	// The album column of another album's row: no hint.
+	s.nav.back()
+	settle(tt)
+	if err := tt.Click("Dark Sun"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	cur = s.nav.current()
+	if cur.kind != "album" || cur.id != "al-2" {
+		t.Fatalf("the album column went to %+v", cur)
+	}
+	if st := pageState(s, cur, func() *albumState { return &albumState{} }); st.focusURI != "" {
+		t.Errorf("the album column left a focus hint: focusURI %q", st.focusURI)
+	}
+}
