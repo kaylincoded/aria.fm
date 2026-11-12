@@ -381,7 +381,7 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 		s.openMenu(row, r.menu)
 	}
 	row.Children(func() {
-		ui.Row(c).Grow(1).Gap(12).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Grow(1).MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
 			switch {
 			case r.icon != "":
 				ui.Icon(c, icon(r.icon)).FontSize(16).TextColor(k.mutedForeground)
@@ -397,13 +397,27 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 				if r.subtitle != "" || len(r.artists) > 0 {
 					ui.Row(c).MinWidth(0).Clip().Children(func() {
 						if r.subtitle != "" {
-							textXS.on(ui.Text(c, r.subtitle)).TextColor(k.mutedForeground).Shrink(0)
+							// One line with the names after it. A text's
+							// trailing space takes no width and is where
+							// "Album · " broke in two, so the space is a
+							// margin, as it is after an artist's comma.
+							sub := textXS.on(ui.Text(c, strings.TrimRight(r.subtitle, " "))).TextColor(k.mutedForeground).
+								SingleLine().Shrink(0)
+							if strings.HasSuffix(r.subtitle, " ") {
+								sub.Margin(0, spaceWidth(c, textXS.px), 0, 0)
+							}
 						}
 						// The same contract as a TrackRow's artists: each
 						// one a link, and the row's own menu on a
-						// right-click.
-						s.artistLinks(c, "artists", r.artists, k.mutedForeground, q,
-							func(el ui.Element, _ *types.Artist) { s.openMenu(el, r.menu) })
+						// right-click. The line is `truncate`: it takes
+						// the room the subtitle leaves and no more, so the
+						// names that don't fit give way to an ellipsis
+						// (artistLinks) where the row's edge used to cut
+						// them (aria.fm-i24e.23).
+						ui.Column(c).Key("by").MinWidth(0).Shrink(1).Children(func() {
+							s.artistLinks(c, "artists", r.artists, k.mutedForeground, q,
+								func(el ui.Element, _ *types.Artist) { s.openMenu(el, r.menu) })
+						})
 					})
 				}
 			})
