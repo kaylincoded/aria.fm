@@ -24,30 +24,36 @@ func scrolledArtist(t *testing.T, s *shell, tt *ui.Tester) float32 {
 	settle(tt)
 	tt.Advance(time.Second)
 	settle(tt)
-	top := headerY(t, tt)
 	w, h := 1280, 800
-	for range 12 {
+	for range 2 {
 		tt.Scroll(float32(w)*0.6, float32(h)/2, 0, 300)
 		settle(tt)
 	}
 	tt.Advance(time.Second)
 	settle(tt)
-	y := headerY(t, tt)
-	if y == top {
-		t.Fatalf("setup: the artist page didn't scroll (header still at y=%v)", y)
+	if artistOffset(s) == 0 {
+		t.Fatal("setup: the artist page didn't scroll")
 	}
-	return y
+	return headerY(t, tt)
 }
 
-// headerY is where the artist page's "ARTIST" eyebrow is, which moves with
-// the page's scroll.
+// headerY is where the artist page's "Singles & EPs" heading is, which
+// moves with the page's scroll and is in the window once it is scrolled.
+// It was the "ARTIST" eyebrow, which the scroll took out of the window: the
+// page built it all the same, and Find gave the zero box of a clipped
+// element, the same wherever the page was (aria.fm-i24e.32).
 func headerY(t *testing.T, tt *ui.Tester) float32 {
 	t.Helper()
-	r, ok := tt.Find("ARTIST")
-	if !ok {
-		t.Fatalf("no artist header: %q", tt.Texts())
+	r, ok := tt.Find("Singles & EPs")
+	if !ok || r.H == 0 {
+		t.Fatalf("no Singles & EPs heading in the window: %q", tt.Texts())
 	}
 	return r.Y
+}
+
+// artistOffset is how far the artist page is scrolled.
+func artistOffset(s *shell) float32 {
+	return pageState(s, route{kind: "artist", id: "ar-dayseeker"}, func() *artistState { return &artistState{} }).scroll.Y
 }
 
 func resize(tt *ui.Tester, w, h int) {
@@ -60,10 +66,12 @@ func resize(tt *ui.Tester, w, h int) {
 func TestResizeAcrossTheSidebarBreakpointKeepsThePage(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, true)
 	y0 := scrolledArtist(t, s, tt)
-	// Within the wide layout the scroll holds.
+	// Within the wide layout the scroll holds: the page's offset, as the
+	// grids above the heading reflow at another width.
+	at := artistOffset(s)
 	resize(tt, 1100, 800)
-	if y := headerY(t, tt); y != y0 {
-		t.Fatalf("setup: a resize to 1100 moved the header %v → %v", y0, y)
+	if y := artistOffset(s); y != at {
+		t.Fatalf("setup: a resize to 1100 moved the page's offset %v → %v", at, y)
 	}
 	// Across 520 and back.
 	resize(tt, 500, 800)
@@ -156,6 +164,7 @@ func TestDarwinTitleStripKeepsThePage(t *testing.T) {
 	s.sidebarMode = "expanded"
 	settle(tt)
 	y0 := scrolledArtist(t, s, tt)
+	at := artistOffset(s)
 	if s.stripOn {
 		t.Fatal("setup: the title strip is on with the sidebar expanded")
 	}
@@ -166,13 +175,14 @@ func TestDarwinTitleStripKeepsThePage(t *testing.T) {
 	if !s.stripOn {
 		t.Fatal("setup: no title strip with the rail")
 	}
-	rail := headerY(t, tt)
+	// The rail widens the page, which reflows its grids: its offset holds.
+	rail := artistOffset(s)
 	s.sidebarMode = "expanded"
 	settle(tt)
 	tt.Advance(time.Second)
 	settle(tt)
-	if y := headerY(t, tt); y != y0 || rail != y0 {
-		t.Errorf("the page's header was at y=%v, %v with the title strip on, and %v after it went: the page started over", y0, rail, y)
+	if y := headerY(t, tt); y != y0 || rail != at {
+		t.Errorf("the page's heading was at y=%v and is at %v after the title strip came and went, its offset %v and %v with the strip on: the page started over", y0, y, at, rail)
 	}
 }
 

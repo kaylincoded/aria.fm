@@ -25,9 +25,16 @@ const (
 type artistState struct {
 	// scroll is where the page is scrolled, kept here so it stands while
 	// the page is under another one and isn't built.
-	scroll         ui.ScrollState
-	list           ui.ListState
-	view           ui.Rect // the list's box, the frame before's
+	scroll ui.ScrollState
+	list   ui.ListState
+	view   ui.Rect // the list's box, the frame before's
+	// width and offset are the page's width and where it was scrolled to
+	// at it, and reflowed that the last frame was laid out at another
+	// width: a list keeps its place by a row, which a new width reflows,
+	// and the page keeps the offset as the scroll container it was did
+	// (aria.fm-i24e.32).
+	width, offset  float32
+	reflowed       bool
 	showAllTop     bool
 	showAllRelated bool
 	toldTop        bool
@@ -110,6 +117,23 @@ func (s *shell) artistPage(c *ui.Context, r route, w float32) {
 	if artist != nil && topDone && albumsDone {
 		rows = s.artistSections(c, st, rows, artist, top, albums, related, heroURL, w)
 	}
+	// Another width reflows the grids, and a list holds the row at its
+	// top where it was: the rows above come back other heights, and a
+	// window narrowed past 520 and widened again came back 20 DIPs off.
+	// The page keeps its offset instead, as the scroll container it was
+	// did: the frame laid out at the new width moves the list, and the
+	// one after puts the offset back.
+	switch {
+	case st.width != 0 && st.width != w:
+		st.reflowed = true
+		c.AnimationFrame()
+	case st.reflowed:
+		st.reflowed = false
+		st.scroll.Y = st.offset
+	default:
+		st.offset = st.scroll.Y
+	}
+	st.width = w
 	// The rows of a first frame ask for no cover (firstRows).
 	st.list.Key = func(i int) any { return rows[i].key }
 	list := ui.List(c, &st.list, len(rows), s.art.firstRows(&st.list, func(i int) {
