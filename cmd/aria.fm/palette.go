@@ -613,8 +613,10 @@ func (s *shell) libraryRows(q string) ([]paletteRow, map[string]bool) {
 // is faster) and no Go to Search (the palette is search).
 func (s *shell) commandRows(q string) []paletteRow {
 	all := []paletteRow{
+		// Asking for a page closes lyrics, as the chord and the sidebar's
+		// row do (PARITY.md, "Navigating while lyrics are open").
 		{value: "cmd-go-library", title: "Go to Library", icon: "library", caps: scLibrary,
-			onSelect: func() { s.nav.reset("library") }},
+			onSelect: func() { s.lyricsOpen = false; s.nav.reset("library") }},
 		{value: "cmd-open-queue", title: "Open Queue", icon: "list-music", caps: scQueue,
 			onSelect: func() { s.queueOpen = true }},
 		{value: "cmd-shuffle", title: "Shuffle Library", icon: "shuffle",

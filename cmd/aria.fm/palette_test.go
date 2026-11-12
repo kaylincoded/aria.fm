@@ -783,3 +783,26 @@ func TestPaletteKeepsResultsWhileTyping(t *testing.T) {
 		t.Errorf("one character left the old results up: %q", paletteTexts(tt))
 	}
 }
+
+// "Go to Library" from the palette, with lyrics open: asking for a page
+// closes lyrics (PARITY.md, "Navigating while lyrics are open"), as Ctrl+L
+// and the sidebar's Library do (aria.fm-i24e.19.49).
+func TestPaletteGoToLibraryClosesLyrics(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.navigate(route{kind: "album", id: "al-1"})
+	settle(tt)
+	s.lyricsOpen = true
+	settle(tt)
+	s.openPalette()
+	settle(tt)
+	if err := tt.Click("Go to Library"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if r := s.nav.current(); r.kind != "library" || s.paletteOpen {
+		t.Fatalf("after Go to Library: route %+v, palette open %v", r, s.paletteOpen)
+	}
+	if s.lyricsOpen {
+		t.Error("\"Go to Library\" from the palette left lyrics covering the Library")
+	}
+}
