@@ -508,3 +508,106 @@ func TestThemeTileSidebarRunsTheTilesHeight(t *testing.T) {
 		}
 	}
 }
+
+// cacheSliderBox is where the Cache tab's limit slider sits: the pane's
+// content box across (the dialog less its 1px border, its 176 rail and 20
+// of padding each side), 16 tall, 8 above the captions under it.
+func cacheSliderBox(t *testing.T, tt *ui.Tester) ui.Rect {
+	t.Helper()
+	dialog, ok := tt.Find("Preferences")
+	caption, ok2 := tt.Find("0 — UNLIMITED")
+	if !ok || !ok2 {
+		t.Fatalf("no Cache tab: %q", tt.Texts())
+	}
+	left, right := dialog.X+1+176+20, dialog.X+dialog.W-1-20
+	return ui.Rect{X: left, Y: caption.Y - 8 - 16, W: right - left, H: 16}
+}
+
+// The cache limit is PreferencesModal.tsx:312-321's
+// <input type="range" className="w-full accent-primary">, Chromium's own
+// control. Measured off its render of that tab (aria.fm-i24e.19.37), where
+// the input is x 477..979, y 234..250: a light #efefef track 8 tall with a
+// gray hairline, from 1 inside the box to 1 inside it (478..978, 238..246);
+// the brand's fill up to the thumb; a 16px thumb whose center travels from
+// 8 inside the box to 8 inside it, painted as a disc 15 across.
+func TestCacheSliderIsTheStockRange(t *testing.T) {
+	s, tt, _ := openPrefs(t, 1280, 800)
+	s.prefs().tab = "cache"
+	settle(tt)
+	shot(t, tt, "prefs-cache-slider-1280")
+	box := cacheSliderBox(t, tt)
+	if box.X != 477 || box.W != 502 {
+		t.Fatalf("the slider's box is %v, want x 477..979 as in Chromium's render", box)
+	}
+	img := tt.Image()
+	at := func(x, y float32) string {
+		px := img.RGBAAt(int(x), int(y))
+		return fmt.Sprintf("#%02x%02x%02x", px.R, px.G, px.B)
+	}
+	cy := box.Y + 8
+	rose, card, light := hexOf(s.k.primary), hexOf(s.k.card), "#efefef"
+	// 8 GiB of 50: the thumb's center.
+	thumb := box.X + 8 + (box.W-16)*8/50
+	for _, c := range []struct {
+		what string
+		x, y float32
+		want string
+	}{
+		{"the unfilled track", box.X + box.W*0.75, cy, light},
+		{"the track's top row but one", box.X + box.W*0.75, cy - 3, light},
+		{"the track's bottom row but one", box.X + box.W*0.75, cy + 2, light},
+		{"above the 8px track", box.X + box.W*0.75, cy - 5, card},
+		{"below the 8px track", box.X + box.W*0.75, cy + 4, card},
+		{"the track 4 from the box's right edge", box.X + box.W - 4, cy, light},
+		{"the box's last pixel, past the track", box.X + box.W - 1, cy, card},
+		{"the fill 4 from the box's left edge", box.X + 4, cy, rose},
+		{"the box's first pixel, before the track", box.X, cy, card},
+		{"the fill left of the thumb", thumb - 20, cy, rose},
+		{"the thumb's center", thumb, cy, rose},
+		{"the thumb 7 above its center", thumb, cy - 7, rose},
+		{"the thumb 7 below its center", thumb, cy + 6, rose},
+		{"the thumb 4 left of its center, above the track", thumb - 4, cy - 5, rose},
+		{"above the 16px thumb", thumb, cy - 9, card},
+		{"below the 16px thumb", thumb, cy + 8, card},
+		{"right of the thumb, on the track", thumb + 10, cy, light},
+	} {
+		if got := at(c.x, c.y); got != c.want {
+			t.Errorf("%s (%v, %v) is %s, want %s", c.what, c.x, c.y, got, c.want)
+		}
+	}
+	// The hairline around the track: Chromium's #767676 at half strength
+	// over what it borders.
+	if got := at(box.X+box.W*0.75, cy-4); got != "#b2b2b2" && got != "#b3b3b3" {
+		t.Errorf("the track's top edge is %s, want the hairline #b2b2b2", got)
+	}
+
+	// The thumb's travel maps onto the pointer: the two ends of the box are
+	// the two ends of the range, and the middle is the middle.
+	p := s.prefs()
+	for _, c := range []struct {
+		x    float32
+		want float64
+	}{{box.X + 8, 0}, {box.X + box.W - 8, 50}, {box.X + box.W/2, 25}, {box.X + 1, 0}, {box.X + box.W - 1, 50}} {
+		tt.ClickAt(c.x, cy)
+		settle(tt)
+		if p.draftGiB != c.want {
+			t.Errorf("a click at x=%v set %v GiB, want %v", c.x, p.draftGiB, c.want)
+		}
+	}
+	// At either end the thumb is whole inside the box.
+	for _, end := range []struct {
+		gib   float64
+		x     float32
+		where string
+	}{{0, box.X + 8, "left"}, {50, box.X + box.W - 8, "right"}} {
+		p.draftGiB = end.gib
+		settle(tt)
+		shot(t, tt, fmt.Sprintf("prefs-cache-slider-%v", end.gib))
+		img = tt.Image()
+		for _, dx := range []float32{-6, 0, 5} {
+			if got := at(end.x+dx, cy); got != rose {
+				t.Errorf("at %v GiB the thumb's pixel %v from its center is %s, want %s: the thumb sits against the box's %s edge", end.gib, dx, got, rose, end.where)
+			}
+		}
+	}
+}
