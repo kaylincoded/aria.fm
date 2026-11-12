@@ -145,22 +145,23 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 	// what closes it (tracklist.go, aria.fm-i24e.19.9). The rows sit on
 	// FrostPanel's translucent card, so track text never sits directly on
 	// the hero backdrop; a list has no element around its rows to be that
-	// card, so each row draws its slice of it.
+	// card, so each row draws its slice of it, the frosted copy of the
+	// artist's hero included (AlbumPage.tsx:301, aria.fm-i24e.19.48).
 	n := len(tracks)
 	var tail func()
 	switch {
 	case n == 0 && !done:
-		tail = func() { s.albumPanel(c, true, true, func() { s.skeletonList(c, 8) }) }
+		tail = func() { s.albumPanel(c, st, true, true, func() { s.skeletonList(c, 8) }) }
 	case paging:
 		tail = func() {
-			s.albumPanel(c, n == 0, true, func() {
+			s.albumPanel(c, st, n == 0, true, func() {
 				ui.Text(c, "Loading…").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
 					TextAlign(ui.Center).PaddingY(12).AlignSelf(ui.Stretch)
 			})
 		}
 	case n == 0:
 		// An album with no tracks keeps its empty card.
-		tail = func() { s.albumPanel(c, true, true, func() {}) }
+		tail = func() { s.albumPanel(c, st, true, true, func() {}) }
 	}
 	list := headedList(c, &st.list, n,
 		func(i int) string { return albumRowKey(&tracks[i]) },
@@ -171,7 +172,7 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 			if num == 0 {
 				num = i + 1
 			}
-			s.albumPanel(c, i == 0, i == n-1 && tail == nil, func() {
+			s.albumPanel(c, st, i == 0, i == n-1 && tail == nil, func() {
 				row := ui.Column(c).Key("track")
 				row.Children(func() {
 					s.trackRow(c, "row", t, trackRowOpts{
@@ -193,11 +194,12 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 }
 
 // albumPanel is one row's slice of the card the album's rows sit on:
-// FrostPanel's p-2 panel, rounded, with its soft fill and hairline. first
-// and last are the slices that carry its top and its bottom; the ones
-// between carry gap-0.5 under their row. Fills snap to whole pixels, so
-// the slices meet without a seam.
-func (s *shell) albumPanel(c *ui.Context, first, last bool, fn func()) {
+// FrostPanel's p-2 panel, rounded, with its soft fill and hairline, and
+// under them the part of the frosted hero that shows through this slice.
+// first and last are the slices that carry its top and its bottom; the
+// ones between carry gap-0.5 under their row. Fills snap to whole pixels,
+// so the slices meet without a seam.
+func (s *shell) albumPanel(c *ui.Context, st *albumState, first, last bool, fn func()) {
 	k := &s.k
 	var top, bottom, topEdge, bottomEdge, topRound, bottomRound float32
 	bottom = listGap
@@ -207,9 +209,49 @@ func (s *shell) albumPanel(c *ui.Context, first, last bool, fn func()) {
 	if last {
 		bottom, bottomEdge, bottomRound = 8, 1, rounded
 	}
-	ui.Column(c).Key("panel").Padding(top, 8, bottom, 8).Radius(topRound, topRound, bottomRound, bottomRound).Clip().
-		Background(withAlpha(k.card, 0.4)).BorderWidth(topEdge, 1, bottomEdge, 1).BorderColor(withAlpha(k.border, 0.5)).
-		Children(fn)
+	panel := ui.Column(c).Key("panel").Padding(top, 8, bottom, 8).Radius(topRound, topRound, bottomRound, bottomRound).Clip().
+		Background(withAlpha(k.card, 0.4)).BorderWidth(topEdge, 1, bottomEdge, 1).BorderColor(withAlpha(k.border, 0.5))
+	s.frostSlice(c, panel, st.heroURL, st.aim.view, topRound, bottomRound)
+	panel.Children(fn)
+}
+
+// frostSlice paints, under one slice of the album's panel, the frosted
+// hero as frostPanel paints it under a panel that is one element
+// (frost.go): the hero layer's own box seen through the slice, so the
+// slices of a panel show one picture and it stays put as they scroll
+// across it. stage is the list's box, which the hero layer is aligned to;
+// top and bottom are the slice's corner radii.
+func (s *shell) frostSlice(c *ui.Context, slice ui.Element, heroURL string, stage ui.Rect, top, bottom float32) {
+	bmp := s.art.frost(heroURL)
+	_, wh := c.Size()
+	// A slice built after the frost has loaded shows it at once (imgFade):
+	// a row scrolled into view doesn't fade in again.
+	ready := bmp != nil && stage.W > 0
+	fade := imgFade(c, slice, ready)
+	if !ready {
+		return
+	}
+	iw, ih := bmp.Size()
+	dst := coverAnchored(ui.Rect{X: stage.X, Y: stage.Y, W: stage.W, H: wh}, iw, ih, 0.2)
+	tint := ui.RGBA(255, 255, 255, frostOpacity*fade)
+	slice.Draw(func(p *ui.Painter, r ui.Rect) {
+		// A clip has one radius for all four corners, so a slice round at
+		// one end only is the slice's own rectangle and, inside it, a
+		// rounded one that runs past its square end.
+		shape := r
+		switch {
+		case top > 0 && bottom == 0:
+			shape.H += top
+		case bottom > 0 && top == 0:
+			shape.Y -= bottom
+			shape.H += bottom
+		}
+		p.Clip(r, 0, func() {
+			p.Clip(shape, max(top, bottom), func() {
+				p.ImageRegion(bmp, ui.Rect{}, dst, ui.ImageOptions{Tint: tint})
+			})
+		})
+	})
 }
 
 // albumHero is AlbumPage's header: the cover, the type, the name, the
