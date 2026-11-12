@@ -364,12 +364,13 @@ func TestTrackMenuGoToEntriesLeaveHints(t *testing.T) {
 	}
 }
 
-// An album menu's Go to artist hints where the TSX's caller does: on the
-// album page (AlbumPage.tsx:224-228) and on the palette's album rows
-// (CommandPalette.tsx:359-364). The Library's cards, the artist page's and
-// the bar's cover pass a navArtist that only navigates
-// (LibraryGrids.tsx:95, ArtistPage.tsx:228, NowPlayingBar.tsx:407).
-func TestAlbumMenuGoToArtistHintsWhereTheTSXDoes(t *testing.T) {
+// An album menu's Go to artist hints the artist: on the album page
+// (AlbumPage.tsx:224-228) and on the palette's album rows
+// (CommandPalette.tsx:359-364) as in the TSX, and from the Library's cards,
+// the artist page's and the bar's cover, whose TSX callers pass a navArtist
+// that only navigates (LibraryGrids.tsx:95, ArtistPage.tsx:228,
+// NowPlayingBar.tsx:407; aria.fm-i24e.33, decided native).
+func TestAlbumMenuGoToArtistHints(t *testing.T) {
 	s, _, _ := newTestShell(t, 1280, 800, true)
 	album := func(artist string) *types.Album {
 		return &types.Album{ID: "al-of-" + artist, URI: "uri:al-of-" + artist, Name: "By " + artist,
@@ -388,13 +389,12 @@ func TestAlbumMenuGoToArtistHintsWhereTheTSXDoes(t *testing.T) {
 	goTo(s.albumPageMenu(album("ar-page")))
 	goTo(s.paletteAlbumMenu(album("ar-palette")))
 	goTo(s.albumMenu(album("ar-card")))
-	for _, id := range []string{"ar-page", "ar-palette"} {
+	// A card's and the bar cover's hint too, where the TSX's don't
+	// (aria.fm-i24e.33, decided native).
+	for _, id := range []string{"ar-page", "ar-palette", "ar-card"} {
 		if h := s.peekHintArtist(id); h == nil || h.Name != "Name of "+id {
 			t.Errorf("Go to artist left no hint for %s: %+v", id, h)
 		}
-	}
-	if h := s.peekHintArtist("ar-card"); h != nil {
-		t.Errorf("a card's album menu hinted its artist, which the TSX's doesn't: %+v", h)
 	}
 }
 
