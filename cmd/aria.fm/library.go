@@ -32,7 +32,7 @@ func (s *shell) libraryPage(c *ui.Context, _ route, w float32) {
 	q := s.filterQuery(c)
 	s.matchPools(q)
 	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Shrink(0).Padding(24, px, 16, px).Background(k.background).Children(func() {
+		ui.Column(c).Shrink(0).Padding(24, px+scrollGutter, 16, px).Background(k.background).Children(func() {
 			ui.Row(c).Margin(0, 0, 24, 0).AlignItems(ui.End).Justify(ui.SpaceBetween).Gap(16).Children(func() {
 				ui.Column(c).Gap(4).Children(func() {
 					text2XL.on(ui.Text(c, "Library")).FontWeight(300)
@@ -391,7 +391,7 @@ func (s *shell) trackList(c *ui.Context, st *ui.ListState, w float32, rows []*ty
 			onPlay:       func(uri string) { s.playURI(uri, func() error { return s.b.PlayFromLibrary(uri) }) },
 			onAddToQueue: s.addToQueue,
 		}, w)
-	}).Grow(1).Padding(4, px, 24, px).Gap(2).Children(func() {
+	}).Grow(1).Padding(4, px+scrollGutter, 24, px).Gap(2).Children(func() {
 		if n == 0 && empty != nil {
 			empty()
 		}

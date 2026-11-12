@@ -45,7 +45,7 @@ func (s *shell) playlistPage(c *ui.Context, r route, w float32) {
 		px = 24
 	}
 	if p == nil {
-		ui.Scroll(c).Grow(1).Padding(24, px, 24, px).Children(func() {
+		ui.Scroll(c).Grow(1).Padding(24, px+scrollGutter, 24, px).Children(func() {
 			if !done {
 				s.detailSkeleton(c, w)
 				return
@@ -126,7 +126,7 @@ func (s *shell) playlistPage(c *ui.Context, r route, w float32) {
 				onPlay:       func(uri string) { s.playInContext(p.URI, uri) },
 				onAddToQueue: s.addToQueue,
 			}, w)
-		}, tail).TrackScroll(&st.scroll).Grow(1).Padding(24, px, 24, px).Gap(listGap)
+		}, tail).TrackScroll(&st.scroll).Grow(1).Padding(24, px+scrollGutter, 24, px).Gap(listGap)
 }
 
 // playlistHero is PlaylistPage's header. A right-click anywhere on it

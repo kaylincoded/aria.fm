@@ -84,7 +84,7 @@ func (s *shell) artistPage(c *ui.Context, r route, w float32) {
 	}
 	s.registerHero(r.key(), heroURL)
 
-	scroll := ui.Scroll(c).TrackScroll(&st.scroll).Grow(1).MinHeight(0)
+	scroll := ui.Scroll(c).TrackScroll(&st.scroll).Grow(1).MinHeight(0).Padding(0, scrollGutter, 0, 0)
 	scroll.Children(func() {
 		if artist == nil {
 			if !artistDone {

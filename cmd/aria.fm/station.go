@@ -33,7 +33,7 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 	loading := !done
 
 	if done && err != nil {
-		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+		ui.Scroll(c).Grow(1).MinHeight(0).Padding(0, scrollGutter, 0, 0).Children(func() {
 			ui.Column(c.Key("station-error")).PaddingX(24).PaddingY(96).Gap(16).
 				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 				ui.Box(c).Size(64, 64).Radius(roundFull).Background(k.secondary).
@@ -165,7 +165,7 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 				onPlay:       func(uri string) { s.playStationFrom(seed, uris, uri) },
 				onAddToQueue: s.addToQueue,
 			}, w)
-		}, tail).TrackScroll(&st.scroll).Grow(1).MinHeight(0).PaddingX(24).PaddingY(24).Gap(listGap)
+		}, tail).TrackScroll(&st.scroll).Grow(1).MinHeight(0).Padding(24, 24+scrollGutter, 24, 24).Gap(listGap)
 }
 
 // lastRowOf is the row currentRowRef ends up on: every current row sets

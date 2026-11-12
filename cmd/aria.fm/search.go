@@ -160,7 +160,7 @@ func (s *shell) searchPage(c *ui.Context, r route, w float32) {
 					onPlay:       s.playTrack,
 					onAddToQueue: s.addToQueue,
 				}, w)
-			}, tail).Grow(1).MinHeight(0).PaddingX(24).PaddingY(24).Gap(listGap)
+			}, tail).Grow(1).MinHeight(0).Padding(24, 24+scrollGutter, 24, 24).Gap(listGap)
 	})
 	_ = k
 }
