@@ -252,7 +252,7 @@ func TestTitleClickOpensTheAlbumOnThatTrack(t *testing.T) {
 		t.Fatalf("the title went to %+v", cur)
 	}
 	st := pageState(s, cur, func() *albumState { return &albumState{} })
-	if st.focusURI != "spotify:track:fx-0-Sleeptalk" {
+	if st.focusURI != fixtureSongs[0].URI { // Sleeptalk's
 		t.Errorf("the album page got no focus hint for the clicked title: focusURI %q", st.focusURI)
 	}
 
