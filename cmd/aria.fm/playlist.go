@@ -140,9 +140,11 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 	}
 	header := ui.Row(c).Key("header").Margin(0, 0, 32-listGap, 0).Gap(gap).AlignItems(ui.Stretch)
 	if header.RightClicked() {
-		s.openMenu(header, s.playlistMenu(p,
-			func() { s.editPlaylist(p) },
-			func() { s.deletePlaylist(p) }))
+		s.openMenu(header, func() []menuItem {
+			return s.playlistMenu(p,
+				func() { s.editPlaylist(p) },
+				func() { s.deletePlaylist(p) })
+		})
 	}
 	header.Children(func() {
 		ui.Row(c).Size(cover, cover).Shrink(0).Radius(rounded).Clip().Background(k.secondary).

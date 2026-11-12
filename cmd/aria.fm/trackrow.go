@@ -57,7 +57,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 		}
 	}
 	if row.RightClicked() {
-		s.openMenu(row, s.trackMenu(t))
+		s.openTrackMenu(row, t)
 	}
 	row.Children(func() {
 		gap := float32(8)
@@ -94,7 +94,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 						s.navAlbum(t.Album.ID)
 					}
 					if b.RightClicked() {
-						s.openMenu(b, s.trackMenu(t))
+						s.openTrackMenu(b, t)
 					}
 					if b.Hovered() {
 						s.warmAlbum(t.Album.ID)
@@ -106,7 +106,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 				if !o.hideArtists {
 					// The row's menu, as a right-click on a link bubbles to the row.
 					s.artistLinks(c, "artists", t.Artists, k.mutedForeground, o.highlight,
-						func(*types.Artist) []menuItem { return s.trackMenu(t) })
+						func(el ui.Element, _ *types.Artist) { s.openTrackMenu(el, t) })
 				}
 			})
 			if !o.dense && !o.hideAlbum && md {
@@ -119,7 +119,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 						s.navAlbum(t.Album.ID)
 					}
 					if b.RightClicked() {
-						s.openMenu(b, s.trackMenu(t))
+						s.openTrackMenu(b, t)
 					}
 					ink := k.mutedForeground
 					if b.Hovered() {
@@ -246,8 +246,9 @@ func (s *shell) eqGlyph(c *ui.Context, playing bool) {
 }
 
 // artistLinks are a track's artists, comma separated, each a link to the
-// artist; a right-click opens menu's items for the artist.
-func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui.Color, highlight string, menu func(*types.Artist) []menuItem) {
+// artist; a right-click on one calls menu, which opens the menu it is to
+// show at the pointer over the link.
+func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui.Color, highlight string, menu func(el ui.Element, a *types.Artist)) {
 	k := &s.k
 	// One line of text in the TSX — names and ", " inline. Here each name
 	// is its own button, so the row lines them up on their baselines (a
@@ -268,7 +269,7 @@ func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui
 				s.navArtist(a.ID)
 			}
 			if b.RightClicked() {
-				s.openMenu(b, menu(a))
+				menu(b, a)
 			}
 			c2 := ink
 			if b.Hovered() {

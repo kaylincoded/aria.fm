@@ -224,7 +224,7 @@ func (s *shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 	}
 	header := ui.Row(c).Key("header").Margin(0, 0, 32, 0).Gap(gap).AlignItems(ui.Stretch)
 	if header.RightClicked() {
-		s.openMenu(header, s.albumPageMenu(a))
+		s.openMenu(header, func() []menuItem { return s.albumPageMenu(a) })
 	}
 	header.Children(func() {
 		ui.Box(c).Size(cover, cover).Shrink(0).Radius(rounded).Clip().Background(k.secondary).

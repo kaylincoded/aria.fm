@@ -1,12 +1,33 @@
 package main
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"aria.fm/pkg/types"
 )
 
-// The frontend's context menus, lib/menus/*.ts, item for item. A menu is
-// built when it opens, from what the library set knows; what it doesn't
-// know yet it asks about, for the next time.
+// The frontend's context menus, lib/menus/*.ts, item for item. Each is a
+// factory: it builds from what the library set and the user context know,
+// asks about what they don't, and is run again by the open menu when the
+// answer lands (refreshMenu).
+
+// openTrackMenu, openAlbumMenu and openArtistMenu open the menu of a row,
+// a card or a link at the pointer over el. The factory holds a copy of the
+// entity, as the list it came from can be replaced while the menu is open.
+func (s *shell) openTrackMenu(el ui.Element, t *types.Track) {
+	tc := *t
+	s.openMenu(el, func() []menuItem { return s.trackMenu(&tc) })
+}
+
+func (s *shell) openAlbumMenu(el ui.Element, a *types.Album) {
+	ac := *a
+	s.openMenu(el, func() []menuItem { return s.albumMenu(&ac) })
+}
+
+func (s *shell) openArtistMenu(el ui.Element, a *types.Artist) {
+	ac := *a
+	s.openMenu(el, func() []menuItem { return s.artistMenu(&ac) })
+}
 
 func (s *shell) trackMenu(t *types.Track) []menuItem {
 	id, uri := t.ID, t.URI
@@ -65,7 +86,7 @@ func (s *shell) trackMenu(t *types.Track) []menuItem {
 		items = append(items, s.copyLinkItem("Copy link to song", trackURL(id)))
 	}
 	if !known {
-		s.ensureKnown(libTrack, id)
+		s.menuEnsure(libTrack, id)
 	}
 	return items
 }
@@ -111,7 +132,7 @@ func (s *shell) buildAlbumMenu(a *types.Album, goToRadio bool) []menuItem {
 		items = append(items, s.copyLinkItem("Copy link to album", albumURL(id)))
 	}
 	if !known {
-		s.ensureKnown(libAlbum, id)
+		s.menuEnsure(libAlbum, id)
 	}
 	return items
 }
@@ -132,7 +153,7 @@ func (s *shell) artistMenu(a *types.Artist) []menuItem {
 		items = append(items, menuSep(), s.copyLinkItem("Copy link to artist", artistURL(id)))
 	}
 	if !known {
-		s.ensureKnown(libArtist, id)
+		s.menuEnsure(libArtist, id)
 	}
 	return items
 }
@@ -165,7 +186,7 @@ func (s *shell) playlistMenu(p *types.Playlist, onEdit, onDelete func()) []menuI
 			menuItem{label: label, check: saved, onSelect: func() { s.toggleSaved(libPlaylist, id, "Could not update library") }},
 			menuSep())
 		if !known {
-			s.ensureKnown(libPlaylist, id)
+			s.menuEnsure(libPlaylist, id)
 		}
 	}
 	items = append(items, s.startRadioItem(uri), s.goToRadioItem(uri))

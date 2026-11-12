@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/pkg/types"
 )
 
 // menuItem is lib/contextMenu's ContextMenuItem: an action, or a separator
@@ -23,11 +25,19 @@ type menuItem struct {
 func menuSep() menuItem { return menuItem{sep: true} }
 
 // menuState is ContextMenuProvider's: one menu open at a time, at the
-// pointer, its items built when it opens.
+// pointer. It keeps the factory that builds its items, not only the items:
+// ContextMenu.tsx re-runs it whenever the library set or the user context
+// changes, so a saved check, the listener's id or their playlists landing
+// after the menu opened show in it (aria.fm-i24e.19.6).
 type menuState struct {
 	open  bool
 	x, y  float32
+	build func() []menuItem
 	items []menuItem
+	// stamp is what the items were last built from.
+	stamp menuStamp
+	// asked are the saved checks this menu has started (menuEnsure).
+	asked map[string]bool
 	// sub is the open submenu's parent row, -1 for none; subY its top.
 	sub  int
 	subY float32
@@ -36,22 +46,90 @@ type menuState struct {
 	opened time.Time
 }
 
-// openMenu opens items at the pointer over el, as ctxMenu.open does at the
-// mouse event; an empty menu doesn't open.
-func (s *shell) openMenu(el ui.Element, items []menuItem) {
-	if len(items) == 0 {
-		return
+// menuStamp is what librarySet's and userContext's subscribers are told
+// about, as far as a menu reads it: the library set's revision, and whether
+// the listener's id and their playlists have landed. A fetch that failed
+// lands nothing, so it moves none of them and re-runs no factory.
+type menuStamp struct {
+	rev       int
+	uid       string
+	playlists int // how many are listed, -1 before the list lands
+}
+
+func (s *shell) menuStamp() menuStamp {
+	st := menuStamp{rev: s.lib.rev, playlists: -1}
+	st.uid, _ = peek[string](s, "user:id")
+	if lists, ok := peek[[]types.Playlist](s, "user:playlists"); ok {
+		st.playlists = len(lists)
 	}
+	return st
+}
+
+// openMenu opens the menu build makes at the pointer over el, as
+// ctxMenu.open does at the mouse event; an empty menu doesn't open. build
+// is kept and run again as what it reads changes (refreshMenu), so it must
+// hold what it needs by value: the list its row came from may be replaced
+// while the menu is open.
+func (s *shell) openMenu(el ui.Element, build func() []menuItem) {
 	b := el.Bounds()
 	px, py, _ := el.PointerPosition()
-	s.menu = menuState{open: true, x: b.X + px, y: b.Y + py, items: items, sub: -1, active: -1, opened: time.Now()}
+	prev := s.menu
+	// The new menu is in place before its first build, so the checks that
+	// build starts are counted as this menu's.
+	s.menu = menuState{open: true, x: b.X + px, y: b.Y + py, build: build, sub: -1, active: -1,
+		opened: time.Now(), asked: map[string]bool{}}
+	s.menu.items = build()
+	s.menu.stamp = s.menuStamp()
+	if len(s.menu.items) == 0 {
+		s.menu = prev
+	}
 }
 
 func (s *shell) closeMenu() { s.menu.open = false }
 
+// refreshMenu is ContextMenu's refresh: the open menu's factory runs again
+// when the library set or the user context has changed since its items
+// were built. The active row and the open submenu keep their index, as
+// activeIdx and parentIdx do.
+func (s *shell) refreshMenu() {
+	m := &s.menu
+	if !m.open || m.build == nil {
+		return
+	}
+	st := s.menuStamp()
+	if st == m.stamp {
+		return
+	}
+	m.stamp = st
+	m.items = m.build()
+	if m.active >= len(m.items) {
+		m.active = -1
+	}
+	if len(m.items) == 0 {
+		s.closeMenu()
+	}
+}
+
+// menuEnsure is a menu factory's lib.fetchSaved: it asks whether id is
+// saved, once for the menu that is open. librarySet tells its subscribers
+// about changes only, so a check that fails re-runs nothing there; here a
+// failed check still moves the revision, and the factory it re-runs must
+// not send the same check again for as long as it keeps failing.
+func (s *shell) menuEnsure(k libKind, id string) {
+	if m := &s.menu; m.open && m.asked != nil {
+		key := string(k) + ":" + id
+		if m.asked[key] {
+			return
+		}
+		m.asked[key] = true
+	}
+	s.ensureKnown(k, id)
+}
+
 // drawMenu is ContextMenu.tsx: a card at the pointer, kept inside the
 // window, with one level of submenus opening beside their row.
 func (s *shell) drawMenu(c *ui.Context) {
+	s.refreshMenu()
 	if !s.menu.open {
 		return
 	}

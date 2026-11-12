@@ -1,7 +1,12 @@
 package main
 
 import (
+	"errors"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // Two ways to queue a track, as in the TSX: a row's button and the palette
@@ -47,5 +52,209 @@ func TestAlbumPageMenuHasNoGoToRadio(t *testing.T) {
 	}
 	if has(s.albumPageMenu(a)) {
 		t.Error("the album page's own menu offers Go to radio")
+	}
+}
+
+// rowsBackend is the fixture with the answers and failures a test of the
+// rows, menus and playlist prompts asks for.
+type rowsBackend struct {
+	*fixture
+	albumsSaved     bool
+	artistsFollowed bool
+	checkErr        error
+	albumChecks     atomic.Int32
+}
+
+func (b *rowsBackend) CheckSavedAlbums(ids []string) ([]bool, error) {
+	b.albumChecks.Add(1)
+	if b.checkErr != nil {
+		return nil, b.checkErr
+	}
+	out := make([]bool, len(ids))
+	for i := range out {
+		out[i] = b.albumsSaved
+	}
+	return out, nil
+}
+
+func (b *rowsBackend) CheckFollowingArtists(ids []string) ([]bool, error) {
+	out := make([]bool, len(ids))
+	for i := range out {
+		out[i] = b.artistsFollowed
+	}
+	return out, nil
+}
+
+func rowsShell(t *testing.T, w, h int, idle bool) (*shell, *ui.Tester, chan string, *rowsBackend) {
+	t.Helper()
+	s, tt, calls := newTestShell(t, w, h, idle)
+	rb := &rowsBackend{fixture: s.b.(*fixture)}
+	s.b = rb
+	return s, tt, calls, rb
+}
+
+func rowsLabels(items []menuItem) []string {
+	var out []string
+	for _, it := range items {
+		if it.sep {
+			out = append(out, "---")
+			continue
+		}
+		out = append(out, it.label)
+	}
+	return out
+}
+
+func rowsItem(items []menuItem, label string) *menuItem {
+	for i := range items {
+		if items[i].label == label {
+			return &items[i]
+		}
+	}
+	return nil
+}
+
+// ContextMenu.tsx re-runs the menu's factory on every librarySet change, so
+// "Save to your library" turns into "✓ Remove from your library" as soon as
+// the check lands. Nothing but the menu asks about an album, so the first
+// menu of the session for any album opens before the answer
+// (aria.fm-i24e.19.6).
+func TestOpenAlbumMenuFollowsTheSavedCheck(t *testing.T) {
+	s, tt, calls, rb := rowsShell(t, 1280, 800, false)
+	rb.albumsSaved = true // the listener HAS this album
+	s.navigate(route{kind: "album", id: "al-2"})
+	settle(tt)
+	if err := tt.RightClick("Dark Sun"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt) // CheckSavedAlbums lands
+	if saved, known := s.isSaved(libAlbum, "al-2"); !saved || !known {
+		t.Fatalf("the check did not land: saved %v known %v", saved, known)
+	}
+	shot(t, tt, "album-menu-after-check")
+	if !tt.HasText("Remove from your library") {
+		t.Errorf("the album is saved and the open menu still offers %q", "Save to your library")
+	}
+	if it := rowsItem(s.menu.items, "Remove from your library"); it == nil || !it.check {
+		t.Errorf("the open menu has no checked Remove row: %q", rowsLabels(s.menu.items))
+	}
+	if !tt.HasText("Save to your library") {
+		return
+	}
+	if err := tt.Click("Save to your library"); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		got := next(t, calls)
+		if got == "unsave-album" {
+			t.Errorf("clicking %q REMOVED the album from the library (called %s)", "Save to your library", got)
+			return
+		}
+		if got == "save-album" {
+			return
+		}
+	}
+}
+
+// The same for an artist the listener follows: the header's first menu.
+func TestOpenArtistMenuFollowsTheFollowCheck(t *testing.T) {
+	s, tt, calls, rb := rowsShell(t, 1280, 800, false)
+	rb.artistsFollowed = true
+	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	settle(tt)
+	if err := tt.RightClick("ARTIST"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if tt.HasText("Unfollow") {
+		return
+	}
+	t.Errorf("the artist is followed and the open menu still offers Follow: %q", rowsLabels(s.menu.items))
+	if err := tt.Click("Follow"); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		got := next(t, calls)
+		if got == "unfollow" {
+			t.Errorf("clicking Follow UNFOLLOWED the artist")
+			return
+		}
+		if got == "follow" {
+			return
+		}
+	}
+}
+
+// track.ts: "The open menu re-renders once the lazy load arrives." The
+// session's first track menu opens before the playlists are listed.
+func TestOpenTrackMenuFillsItsPlaylists(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.forget("user:playlists") // a session whose first menu this is
+	if err := tt.RightClick("Neon Grave"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt) // GetMyPlaylistsAll lands
+	if err := tt.Click("Add to playlist"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	shot(t, tt, "track-menu-playlists-landed")
+	if !tt.HasText("Late Night Drive") {
+		sub := rowsItem(s.menu.items, "Add to playlist")
+		t.Errorf("the playlists landed and the open menu's submenu is still %q", rowsLabels(sub.submenu))
+	}
+}
+
+// The owned-playlist test follows too: a playlist menu opened before the
+// listener's id is known reads as someone else's, and turns into the
+// owner's (Edit details, Delete playlist) when the id lands, as
+// userContext's notify re-runs the factory.
+func TestOpenPlaylistMenuLearnsItIsTheListeners(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.navigate(route{kind: "playlist", id: "pl-1"})
+	settle(tt)
+	s.forget("user:id") // a session that hasn't asked who the listener is
+	if err := tt.RightClick("Late Night Drive"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.menu.open {
+		t.Fatal("no menu")
+	}
+	if rowsItem(s.menu.items, "Edit details") != nil {
+		t.Fatalf("fixture: the menu knew the owner at open: %q", rowsLabels(s.menu.items))
+	}
+	settle(tt) // GetCurrentUserID lands
+	if !tt.HasText("Edit details") || !tt.HasText("Delete playlist") {
+		t.Errorf("the listener's id landed and the open menu is still %q", rowsLabels(s.menu.items))
+	}
+}
+
+// A check that fails changes nothing, and nothing re-runs the factory for
+// it (librarySet notifies on a change only): the open menu must not turn
+// the failure into a loop of checks.
+func TestOpenMenuDoesNotRepeatAFailedCheck(t *testing.T) {
+	s, tt, _, rb := rowsShell(t, 1280, 800, false)
+	rb.checkErr = errors.New("spotify 429: slow down")
+	s.navigate(route{kind: "album", id: "al-2"})
+	settle(tt)
+	if err := tt.RightClick("Dark Sun"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(time.Second)
+pump:
+	for {
+		select {
+		case fn := <-testUpdates:
+			fn()
+			tt.Frame()
+		case <-deadline:
+			break pump
+		}
+	}
+	if !s.menu.open {
+		t.Fatal("the menu closed")
+	}
+	if n := rb.albumChecks.Load(); n > 2 {
+		t.Errorf("a failing CheckSavedAlbums was asked %d times in 1s of an open menu", n)
 	}
 }
