@@ -10,8 +10,16 @@ import (
 
 // barMotion is what NowPlayingBar keeps across the collapse: the last
 // thing that was loaded, held so the player layer can fade OUT still
-// wearing its artwork and title (lastTrack/lastPlayback).
-type barMotion struct{ last *types.Track }
+// wearing its artwork and title (lastTrack), and its play button, shuffle
+// and repeat as they were (lastPlayback) — the instant playback blanked
+// they turned to Resume and lost their accents while still fading
+// (aria.fm-i24e.19.47).
+type barMotion struct {
+	last    *types.Track
+	playing bool
+	shuffle bool
+	repeat  string
+}
 
 // nowPlayingBar is NowPlayingBar.tsx: an 80px bar while a track is loaded,
 // a 40px status strip when not, with the seek line along its top edge. One
@@ -24,6 +32,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 	m := featureState(s, "bar", func() *barMotion { return &barMotion{} })
 	if s.st.track != nil {
 		m.last = s.st.track
+		m.playing, m.shuffle, m.repeat = s.st.playing, s.st.shuffle, s.st.repeat
 	}
 	t := m.last
 	idle := s.st.track == nil
@@ -131,7 +140,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 			}
 			barCell(c, cell, idle, 120*time.Millisecond)
 			cell.Children(func() {
-				ui.Column(c).Grow(1).MaxWidth(672).AlignItems(ui.Center).Children(func() { s.transport(c, md, idle, parked, down) })
+				ui.Column(c).Grow(1).MaxWidth(672).AlignItems(ui.Center).Children(func() { s.transport(c, m, md, idle, parked, down) })
 			})
 		}
 
@@ -232,7 +241,10 @@ func (s *shell) queueButton(c *ui.Context, key string, size, pad float32) {
 	})
 }
 
-func (s *shell) transport(c *ui.Context, md, idle, parked, down bool) {
+// transport is the bar's row of controls. m is what they show: the player's
+// state while something is loaded, and what it last was while the bar fades
+// out. What a click sends still starts from the player's own.
+func (s *shell) transport(c *ui.Context, m *barMotion, md, idle, parked, down bool) {
 	k := &s.k
 	// A parked control must not look live: the frontend overrides the hover
 	// spring on :disabled for the same reason.
@@ -246,10 +258,10 @@ func (s *shell) transport(c *ui.Context, md, idle, parked, down bool) {
 		// wears lib/motion's CONTROL_SPRING (aria.fm-ahn).
 		if md {
 			label := "Enable shuffle"
-			if s.st.shuffle {
+			if m.shuffle {
 				label = "Disable shuffle"
 			}
-			if controlSpring(c, s.toggle(c, "shuffle", "shuffle", label, s.st.shuffle, 14, off)).Clicked() {
+			if controlSpring(c, s.toggle(c, "shuffle", "shuffle", label, m.shuffle, 14, off)).Clicked() {
 				s.setShuffle(!s.st.shuffle)
 			}
 		}
@@ -257,7 +269,7 @@ func (s *shell) transport(c *ui.Context, md, idle, parked, down bool) {
 			s.runQuiet("previous", s.b.Previous)
 		}
 		label, glyph := "Resume", "play"
-		if s.st.playing {
+		if m.playing {
 			label, glyph = "Pause", "pause"
 		}
 		play := ui.ButtonBase(c.Key("play")).Padding(8).Radius(roundFull).Label(label).Disabled(down).KeepFocus()
@@ -278,7 +290,7 @@ func (s *shell) transport(c *ui.Context, md, idle, parked, down bool) {
 			s.runQuiet("next", s.b.Next)
 		}
 		if md {
-			if controlSpring(c, s.toggle(c, "repeat", repeatGlyph(s.st.repeat), "Repeat "+orOff(s.st.repeat), repeatOn(s.st.repeat), 14, off)).Clicked() {
+			if controlSpring(c, s.toggle(c, "repeat", repeatGlyph(m.repeat), "Repeat "+orOff(m.repeat), repeatOn(m.repeat), 14, off)).Clicked() {
 				s.cycleRepeat()
 			}
 		} else if controlSpring(c, s.toggle(c, "more", "more-horizontal", "More controls", s.moreOpen, 18, false)).Clicked() {
