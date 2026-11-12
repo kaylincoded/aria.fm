@@ -223,3 +223,29 @@ func TestSearchGridColumns(t *testing.T) {
 		t.Errorf("at 420 the third card is at %v, not under the first at %v", wrapped, top)
 	}
 }
+
+// The Search field takes the focus on every return to the page, a return
+// from a detail page included: SearchPage.tsx:69-75 focuses on each edge of
+// `visible`, which is nav.current.kind === "search" (aria.fm-i24e.19.49).
+func TestSearchRefocusesOnReturn(t *testing.T) {
+	s, tt, _ := openSearch(t, 1280, 800)
+	p := pageState(s, route{kind: "search"}, func() *searchState { return nil })
+	if !p.focused {
+		t.Fatal("the field isn't focused on arrival")
+	}
+	typeSearch(tt, "night", searchDebounce)
+	s.navigate(route{kind: "album", id: "al-1"})
+	settle(tt)
+	s.nav.back()
+	settle(tt)
+	tt.Frame()
+	if !p.focused {
+		t.Fatal("returning to Search from a detail page leaves the field unfocused; the web refocuses it on every return")
+	}
+	// Type-ready: the keys go to the field, after what it held.
+	tt.Type("s")
+	settle(tt)
+	if p.query != "nights" {
+		t.Errorf("typing after the return gave %q", p.query)
+	}
+}
