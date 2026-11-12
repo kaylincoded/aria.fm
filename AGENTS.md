@@ -172,7 +172,7 @@ outside git; reference them by path and sha256.
 | `scripts/proof-gate.test.sh` | The close-discipline gate's own fixture table. |
 | `scripts/fetch-librespot-ffi.test.sh` | A cdylib download that does not match its pinned sha256, a forged cache stamp, a missing or stale pin. |
 | `scripts/pushed-files.test.sh` | The pre-push hook misjudging what a push contains (it once answered "nothing" for every first push of a branch). |
-| `scripts/signin-proof-run.test.sh` | The sign-in rig's fixture table. Only the fixtures run: the live run still drives the deleted `aria-server` and is broken until aria.fm-i24e.9. |
+| `scripts/signin-proof-run.test.sh` | The sign-in rig's fixture table. The live run (`scripts/signin-proof-run.sh`) drives the native app, with its event capture on `$ARIA_EVENTS` (aria.fm-i24e.9). |
 | `scripts/check-close-proof.sh` | An issue this branch closes without a proof token. |
 | `scripts/release-manifest.sh --self-test` | A reordered asset classification (the arm64 AppImage also matches the generic pattern). |
 | `scripts/verify-release-signatures.sh --self-test` | The signature sweep no longer able to read the trust anchor out of the source. |

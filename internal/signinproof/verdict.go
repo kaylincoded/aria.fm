@@ -7,17 +7,20 @@ import (
 )
 
 // Log markers: the exact strings app/session.go writes on the sign-in path,
-// so a rename on either side fails a test rather than a run.
+// so a rename on either side fails a test rather than a run
+// (markers_test.go). One SignIn runs both consents through the provider: the
+// first (the Web API grant) is done when it opens the second, and it
+// succeeds only once the second (the session grant) is in.
 const (
-	MarkerWebAPIGrant    = "aria: SignIn succeeded (web api grant)"
-	MarkerLibrespotGrant = "aria: SignIn succeeded (librespot grant)"
+	MarkerWebAPIGrant    = "aria: SignIn: first consent done, opening the next"
+	MarkerSessionGrant = "aria: SignIn succeeded"
 	// MarkerConsentOnRestart is librespotGrantToken (app/session.go) opening
 	// a browser because the librespot grant is missing. On a cold restart
 	// that is the "browser round-trip" contract C-2 forbids.
 	MarkerConsentOnRestart = "aria: startSession: no librespot grant yet — opening consent"
 )
 
-// Consent loopback ports, from internal/auth/defaults.go. auth.SignIn binds
+// Consent loopback ports, from the provider's auth/defaults.go. auth.SignIn binds
 // the port before opening the browser, so a bind reliably signals that a
 // consent round-trip started.
 const (
@@ -25,7 +28,7 @@ const (
 	ConsentPortLibrespot = 5588
 )
 
-// Keyring entry names, from internal/auth/{store,defaults}.go. Entry NAMES
+// Keyring entry names, from the provider's auth/{store,defaults}.go. Entry NAMES
 // are the only keyring state this rig ever handles; no code path in this
 // package or its binary reads a secret value.
 const (
@@ -188,9 +191,9 @@ func Decide(r Run) Verdict {
 		"after the clear: %s (before: %s)", describe(r.AfterClear), describe(r.BeforeClear))
 
 	// D1 — both grants obtained.
-	bothMarkers := r.SignIn.has(MarkerWebAPIGrant) && r.SignIn.has(MarkerLibrespotGrant)
+	bothMarkers := r.SignIn.has(MarkerWebAPIGrant) && r.SignIn.has(MarkerSessionGrant)
 	add("D1", "sign-in obtained BOTH grants — Web API and librespot session", bothMarkers,
-		"web-api marker=%v librespot marker=%v", r.SignIn.has(MarkerWebAPIGrant), r.SignIn.has(MarkerLibrespotGrant))
+		"web-api marker=%v librespot marker=%v", r.SignIn.has(MarkerWebAPIGrant), r.SignIn.has(MarkerSessionGrant))
 
 	// D2 — each grant in its own entry, exactly once, unshadowed.
 	//

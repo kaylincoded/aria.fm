@@ -1,9 +1,12 @@
 package main
 
 import (
+	"log"
+	"os"
 	"time"
 
 	"aria.fm/app"
+	"aria.fm/internal/signinproof"
 	"aria.fm/internal/updater"
 	"aria.fm/pkg/types"
 )
@@ -183,4 +186,31 @@ func (s *shell) seedPlayback(ps *types.PlaybackState, at time.Time) {
 		return
 	}
 	s.st.apply(ps, at)
+}
+
+// withEventCapture also appends every event to $ARIA_EVENTS when it is set:
+// the sign-in proof rig's witness of which grant made playback happen
+// (signinproof.EventsEnv, aria.fm-i24e.9). Unset, e is used as it is.
+func withEventCapture(e app.Emitter) app.Emitter {
+	path := os.Getenv(signinproof.EventsEnv)
+	if path == "" {
+		return e
+	}
+	sink, err := signinproof.OpenEventSink(path)
+	if err != nil {
+		log.Printf("native: %s: %v — no event capture", signinproof.EventsEnv, err)
+		return e
+	}
+	log.Printf("native: capturing events to %s", path)
+	return captureEmitter{e, sink}
+}
+
+type captureEmitter struct {
+	next app.Emitter
+	sink *signinproof.EventSink
+}
+
+func (c captureEmitter) Emit(event string, data any) {
+	c.sink.Record(event, data)
+	c.next.Emit(event, data)
 }

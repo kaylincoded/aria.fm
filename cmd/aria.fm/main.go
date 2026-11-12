@@ -81,7 +81,7 @@ func main() {
 			win.Focus()
 		})
 		if a != nil {
-			a.SetEmitter(&emitter{update: update, s: s, a: a})
+			a.SetEmitter(withEventCapture(&emitter{update: update, s: s, a: a}))
 			go a.Startup()
 			loadLive(a, s, update)
 			mygo.App.OnQuit(a.Shutdown)
