@@ -223,8 +223,11 @@ func (s *shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 		gap, cover = 24, 192
 	}
 	header := ui.Row(c).Key("header").Margin(0, 0, 32, 0).Gap(gap).AlignItems(ui.Stretch)
+	// The header's onContextMenu, which a right-click on the artist links
+	// and on Play bubbles to as well (aria.fm-i24e.19.48).
+	menu := func(el ui.Element) { s.openMenu(el, func() []menuItem { return s.albumPageMenu(a) }) }
 	if header.RightClicked() {
-		s.openMenu(header, func() []menuItem { return s.albumPageMenu(a) })
+		menu(header)
 	}
 	header.Children(func() {
 		ui.Box(c).Size(cover, cover).Shrink(0).Radius(rounded).Clip().Background(k.secondary).
@@ -253,14 +256,16 @@ func (s *shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 			} else {
 				title.MaxLines(2)
 			}
-			s.heroArtists(c, a.Artists, w)
+			s.heroArtists(c, a.Artists, w, menu)
 			ui.Text(c, strings.Join(nonEmpty(
 				formatReleaseDate(a.ReleaseDate, a.ReleaseDatePrecision),
 				plural(count, "track"),
 				fmtDetailDuration(totalMs),
 			), " · ")).FontSize(textXS).TextColor(withAlpha(k.foreground, 0.65)).FontFeatures("tnum")
 			ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-				s.playButton(c, a.URI)
+				if play := s.playButton(c, a.URI); play.RightClicked() {
+					menu(play)
+				}
 			})
 		})
 	})
@@ -271,7 +276,9 @@ func (s *shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 // wrap, as the div they are inline in does (AlbumPage.tsx:256-272): an
 // album credited to several artists shows every one, on as many lines as
 // it takes (aria.fm-i24e.19.39).
-func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32) {
+//
+// menu opens the header's menu at a link, for a right-click on one.
+func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32, menu func(el ui.Element)) {
 	k := &s.k
 	// Baseline-aligned, the comma's space a margin: see artistLinks. A name
 	// and the comma after it are one item, so a line never starts with a
@@ -285,6 +292,9 @@ func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32) {
 				if b.Clicked() {
 					s.hintArtist(a)
 					s.navArtist(a.ID)
+				}
+				if b.RightClicked() {
+					menu(b)
 				}
 				ink := withAlpha(k.foreground, 0.85)
 				if b.Hovered() {
@@ -306,8 +316,9 @@ func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32) {
 }
 
 // playButton is the hero's Play: it starts the album or playlist in its
-// own context, so the rest of it follows.
-func (s *shell) playButton(c *ui.Context, contextURI string) {
+// own context, so the rest of it follows. It returns the button, whose
+// right-click is the header's.
+func (s *shell) playButton(c *ui.Context, contextURI string) ui.Element {
 	k := &s.k
 	b := ui.ButtonBase(c.Key("play-context")).PaddingX(16).PaddingY(8).Radius(roundFull).
 		Label("Play")
@@ -328,6 +339,7 @@ func (s *shell) playButton(c *ui.Context, contextURI string) {
 			ui.Text(c, "Play").FontSize(textSM).TextColor(k.primaryFg)
 		})
 	})
+	return b
 }
 
 // detailSkeleton is the hero and rows a detail page shows while it has

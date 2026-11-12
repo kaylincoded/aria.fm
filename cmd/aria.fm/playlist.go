@@ -139,12 +139,17 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 		gap, cover = 24, 192
 	}
 	header := ui.Row(c).Key("header").Margin(0, 0, 32-listGap, 0).Gap(gap).AlignItems(ui.Stretch)
-	if header.RightClicked() {
-		s.openMenu(header, func() []menuItem {
+	// The header's onContextMenu, which a right-click on Play bubbles to
+	// as well (aria.fm-i24e.19.48).
+	menu := func(el ui.Element) {
+		s.openMenu(el, func() []menuItem {
 			return s.playlistMenu(p,
 				func() { s.editPlaylist(p) },
 				func() { s.deletePlaylist(p) })
 		})
+	}
+	if header.RightClicked() {
+		menu(header)
 	}
 	header.Children(func() {
 		ui.Row(c).Size(cover, cover).Shrink(0).Radius(rounded).Clip().Background(k.secondary).
@@ -192,7 +197,9 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 				fmtDetailDuration(totalMs),
 			), " · ")).FontSize(textXS).TextColor(withAlpha(k.foreground, 0.65)).FontFeatures("tnum")
 			ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-				s.playButton(c, p.URI)
+				if play := s.playButton(c, p.URI); play.RightClicked() {
+					menu(play)
+				}
 			})
 		})
 	})

@@ -271,3 +271,71 @@ func TestTitleClickOpensTheAlbumOnThatTrack(t *testing.T) {
 		t.Errorf("the album column left a focus hint: focusURI %q", st.focusURI)
 	}
 }
+
+// A contextmenu event bubbles: on a row's heart, its add-to-queue button,
+// its duration or its number it reaches the row's onContextMenu and opens
+// the track's menu; on a hero's artist link, its Play button or its label
+// it reaches the header's and opens the page's (aria.fm-i24e.19.48).
+func TestRightClickOnARowsControlsOpensTheRowMenu(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, true)
+	s.navigate(route{kind: "album", id: "al-2"})
+	settle(tt)
+	row, ok := tt.Find("Neon Grave")
+	if !ok {
+		t.Fatal("no row")
+	}
+	dur, ok := tt.Find("4:00")
+	if !ok {
+		t.Fatalf("no duration: %q", tt.Texts())
+	}
+	y := row.Y + row.H/2
+	// Right to left inside the row: duration (48), gap 12, add-to-queue
+	// (26), gap 12, heart (26).
+	spots := []struct {
+		name string
+		x    float32
+	}{
+		{"the duration", dur.X + dur.W/2},
+		{"the add-to-queue button", dur.X - 12 - 13},
+		{"the heart", dur.X - 12 - 26 - 12 - 13},
+		{"the row's number", row.X + 8 + 20},
+		{"empty row space", row.X + row.W/2},
+	}
+	for _, sp := range spots {
+		s.closeMenu()
+		settle(tt)
+		tt.RightClickAt(sp.x, y)
+		settle(tt)
+		if !s.menu.open {
+			t.Errorf("a right-click on %s opened no menu", sp.name)
+			continue
+		}
+		if rowsItem(s.menu.items, "Add to queue") == nil {
+			t.Errorf("a right-click on %s opened %q, not the track's menu", sp.name, rowsLabels(s.menu.items))
+		}
+	}
+	s.closeMenu()
+	settle(tt)
+	heroMenu := func(page, label, want string) {
+		t.Helper()
+		if err := tt.RightClick(label); err != nil {
+			t.Errorf("%s hero %q: %v", page, label, err)
+			return
+		}
+		settle(tt)
+		switch {
+		case !s.menu.open:
+			t.Errorf("a right-click on the %s hero's %q opened no menu", page, label)
+		case rowsItem(s.menu.items, want) == nil:
+			t.Errorf("a right-click on the %s hero's %q opened %q, not the %s's menu", page, label, rowsLabels(s.menu.items), page)
+		}
+		s.closeMenu()
+		settle(tt)
+	}
+	for _, label := range []string{"Dayseeker", "Play", "SINGLE"} {
+		heroMenu("album", label, "Copy link to album")
+	}
+	s.navigate(route{kind: "playlist", id: "pl-1"})
+	settle(tt)
+	heroMenu("playlist", "Play", "Copy link to playlist")
+}
