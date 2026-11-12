@@ -290,7 +290,6 @@ func (s *shell) textEntryOpen() bool {
 func (s *shell) songsTab(c *ui.Context, w float32, q string) {
 	k := &s.k
 	p := &s.songs
-	px := libraryPadX(w)
 	if q != "" {
 		s.trackList(c, &p.filtered, w, p.matches, p.filterQ, false, func() { s.noMatches(c) })
 		return
@@ -328,7 +327,9 @@ func (s *shell) songsTab(c *ui.Context, w float32, q string) {
 				})
 			})
 		case !p.loaded:
-			ui.Column(c).Padding(4, px, 24, px).Children(func() { s.skeletonRows(c, 8) })
+			// Inside the list's own padding already: the skeleton stands
+			// where the rows will (aria.fm-i24e.19.48).
+			s.skeletonRows(c, 8)
 		default:
 			s.emptyState(c, "empty", thinIcon("heart", 1.25), 40, "No saved tracks yet",
 				"Tap the heart on any track and it'll show up here.", nil)
@@ -394,17 +395,28 @@ func (s *shell) setLikedSongs(page *types.SavedTracksPage) {
 	s.takeSavedPage(page.Items)
 }
 
-// skeletonRows is Skeleton.tsx's SkeletonRows: placeholder rows while a
-// list loads.
+// skeletonRows is Skeleton.tsx's SkeletonRows: placeholder rows in the
+// shape of a TrackRow while a list loads, 2 apart. Each is SkeletonRow's
+// five boxes: the cover, a title bar half the text column wide over a
+// third-width one at 60%, and at 40% the album bar (from md) and the
+// duration bar (aria.fm-i24e.19.48).
 func (s *shell) skeletonRows(c *ui.Context, n int) {
 	k := &s.k
-	for i := range n {
-		ui.Row(c).Key(i).Height(52).PaddingX(8).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(40, 40).Radius(roundSM).Background(k.secondary)
-			ui.Column(c).Gap(6).Children(func() {
-				ui.Box(c).Size(180, 10).Radius(roundFull).Background(k.secondary)
-				ui.Box(c).Size(110, 8).Radius(roundFull).Background(k.secondary)
+	w, _ := c.Size()
+	faint := withAlpha(k.secondary, 0.4)
+	ui.Column(c).Key("skeleton-rows").Gap(2).Children(func() {
+		for i := range n {
+			ui.Row(c).Key(i).PaddingX(8).PaddingY(6).Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(40, 40).Shrink(0).Radius(roundSM).Background(k.secondary)
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(6).Children(func() {
+					ui.Box(c).Height(12).WidthPercent(50).Radius(roundFull).Background(k.secondary)
+					ui.Box(c).Height(10).WidthPercent(100.0 / 3).Radius(roundFull).Background(withAlpha(k.secondary, 0.6))
+				})
+				if w >= bpMD {
+					ui.Box(c).Size(128, 12).Shrink(0).Radius(roundFull).Background(faint)
+				}
+				ui.Box(c).Size(40, 12).Shrink(0).Radius(roundFull).Background(faint)
 			})
-		})
-	}
+		}
+	})
 }
