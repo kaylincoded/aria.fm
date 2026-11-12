@@ -16,14 +16,11 @@ var oldShell = regexp.MustCompile(`(?i)frontend|wails|sidecar`)
 var history = regexp.MustCompile(`(?i)\b(old|was|were|did|had|used to|went|gone|began|former|formerly|electron|tsx|web frontend|no longer)\b`)
 
 // otherMeaning are the files where "sidecar" is a file kept beside another
-// file, which is still what they do, and the two log lines that are
-// fixtures or evidence rather than description.
+// file, which is still what they do.
 var otherMeaning = map[string]string{
-	"internal/cache/cache.go":             "sidecar",
-	"internal/imgproxy/imgproxy.go":       "sidecar",
-	"internal/imgproxy/sniff_test.go":     "sidecar",
-	"app/session.go":                      `log.Printf("aria: SignIn invoked from frontend")`,
-	"internal/signinproof/redact_test.go": "aria: SignIn invoked from frontend",
+	"internal/cache/cache.go":         "sidecar",
+	"internal/imgproxy/imgproxy.go":   "sidecar",
+	"internal/imgproxy/sniff_test.go": "sidecar",
 }
 
 // The player core's comments describe the app it is part of

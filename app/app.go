@@ -309,7 +309,7 @@ func New(
 	var metaStore *store.Store
 	if cacheRoot != "" {
 		if s, err := store.Open(filepath.Join(cacheRoot, "metadata.db")); err != nil {
-			log.Printf("aria: store.Open: %v — metadata cache disabled", err)
+			log.Printf("aria.fm: store.Open: %v — metadata cache disabled", err)
 		} else {
 			metaStore = s
 		}
@@ -407,7 +407,7 @@ func (a *App) audioCacheLimit() uint64 {
 }
 
 func (a *App) Startup() {
-	log.Println("aria starting up")
+	log.Println("aria.fm starting up")
 	if a.librespot != nil {
 		a.librespot.RegisterEventHandler(a.handleLibrespotEvent)
 		if a.audio != nil {
@@ -416,7 +416,7 @@ func (a *App) Startup() {
 			})
 		}
 		if err := a.librespot.Init(); err != nil {
-			log.Printf("aria: librespot.Init: %v", err)
+			log.Printf("aria.fm: librespot.Init: %v", err)
 		}
 		// Already signed in: start the playback session without a user
 		// gesture.
@@ -438,7 +438,7 @@ func (a *App) Startup() {
 }
 
 func (a *App) Shutdown() {
-	log.Println("aria shutting down")
+	log.Println("aria.fm shutting down")
 	if a.mpris != nil {
 		_ = a.mpris.Close()
 	}
@@ -467,14 +467,14 @@ func (a *App) GetCacheStats() types.CacheStats {
 	audioDir := cache.AudioDir(a.cacheRoot)
 	audioBytes, audioCount, err := cache.Usage(audioDir)
 	if err != nil {
-		log.Printf("aria: GetCacheStats: walk %q: %v", audioDir, err)
+		log.Printf("aria.fm: GetCacheStats: walk %q: %v", audioDir, err)
 	}
 
 	// Cover art and the metadata database count too (aria.fm-5eld).
 	imagesDir := cache.ImagesDir(a.cacheRoot)
 	imageBytes, imageCount, err := cache.Usage(imagesDir)
 	if err != nil {
-		log.Printf("aria: GetCacheStats: walk %q: %v", imagesDir, err)
+		log.Printf("aria.fm: GetCacheStats: walk %q: %v", imagesDir, err)
 	}
 	metaBytes, metaCount := cache.FileUsage(cache.MetadataFiles(a.cacheRoot)...)
 
@@ -585,14 +585,14 @@ func (a *App) ClearCache() error {
 func (a *App) clearNonAudioCaches() {
 	if dir := cache.ImagesDir(a.cacheRoot); dir != "" {
 		if err := os.RemoveAll(dir); err != nil {
-			log.Printf("aria: ClearCache: remove image cache: %v", err)
+			log.Printf("aria.fm: ClearCache: remove image cache: %v", err)
 		} else if err := os.MkdirAll(dir, 0o755); err != nil {
-			log.Printf("aria: ClearCache: recreate image cache dir: %v", err)
+			log.Printf("aria.fm: ClearCache: recreate image cache dir: %v", err)
 		}
 	}
 	if a.metaStore != nil {
 		if err := a.metaStore.Clear(); err != nil {
-			log.Printf("aria: ClearCache: clear metadata cache: %v", err)
+			log.Printf("aria.fm: ClearCache: clear metadata cache: %v", err)
 		}
 	}
 }
@@ -1165,7 +1165,7 @@ func (a *App) freezePlayback() {
 	a.cloudActive = false
 	a.mu.Unlock()
 
-	log.Printf("aria: playback stopped with %q loaded — freezing as paused (aria.fm-2ve)", frozen.Item.Name)
+	log.Printf("aria.fm: playback stopped with %q loaded — freezing as paused (aria.fm-2ve)", frozen.Item.Name)
 	a.emitEvent("playback:state", &frozen)
 	a.pushMPRISState(&frozen)
 }
@@ -1242,7 +1242,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	if name == "" {
 		// Never log an unknown event's raw payload: it may carry a
 		// credential (aria.fm-d15g).
-		log.Printf("aria: unknown librespot event type=%d %s — the pinned librespot-ffi emits a tag this build does not bind (scripts/check-librespot-events.sh)",
+		log.Printf("aria.fm: unknown librespot event type=%d %s — the pinned librespot-ffi emits a tag this build does not bind (scripts/check-librespot-events.sh)",
 			eventType, safePayload(eventType, payload))
 		return
 	}
