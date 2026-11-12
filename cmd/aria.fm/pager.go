@@ -160,15 +160,27 @@ func (s *shell) retrySavedTracksOnConnect() {
 
 // libraryShown is LibraryPage's visible effect. The first visit owns the
 // initial fetch; every visit after it refetches the top page, so tracks
-// liked meanwhile show up. nav's gen counts the moves, which is what makes
-// a return to the Library a new visit (aria.fm-epux.5).
+// liked meanwhile show up (aria.fm-epux.5).
+//
+// A visit is the Library coming back into view: App.tsx gives the page
+// visible={nav.current.kind === "library"}, so it is the stack returning to
+// the Library from a detail page, or the primary switching back to it from
+// Search, and not each push and pop above it. Library → album → album →
+// Back → Back refetched four times here where the web does once, on the
+// return (aria.fm-i24e.19.28). This page is built under a detail page but
+// not under Search, nor under lyrics, which hide nothing from the
+// frontend's page; so the leaving is read at the top of every frame
+// (beginFrame) and only the coming back here.
 func (s *shell) libraryShown() {
 	p := &s.songs
-	if p.started && p.visit == s.nav.gen {
+	visible := s.nav.current().kind == "library"
+	was := p.visible
+	p.visible = visible
+	if !visible || was {
 		return
 	}
 	first := !p.started
-	p.started, p.visit = true, s.nav.gen
+	p.started = true
 	switch {
 	case first, p.failed && len(p.tracks) == 0:
 		s.loadMoreSavedTracks()

@@ -465,11 +465,14 @@ func (s *shell) paletteExit(c *ui.Context, p *paletteState, r *paletteRow) {
 }
 
 // warmLibrary is the four ensure* calls the palette makes as it opens: the
-// caches are deduped, so asking each frame fetches once.
+// caches are deduped, so asking each frame fetches once. They are the
+// Library's own (lib/userContext holds one cache per kind for the grids,
+// the filter and the palette), so a library the Library has loaded isn't
+// fetched again here, nor the other way round (aria.fm-i24e.19.28).
 func (s *shell) warmLibrary() (tracks []types.SavedTrack, artists []types.Artist, albums []types.Album, playlists []types.Playlist) {
-	tracks, _, _ = load(s, "library:tracks", func(b Backend) ([]types.SavedTrack, error) { return b.GetSavedTracksAll() })
-	artists, _, _ = load(s, "library:artists", func(b Backend) ([]types.Artist, error) { return b.GetFollowedArtistsAll() })
-	albums, _, _ = load(s, "library:albums", func(b Backend) ([]types.Album, error) { return b.GetSavedAlbumsAll() })
+	tracks, _, _ = load(s, "user:tracks", func(b Backend) ([]types.SavedTrack, error) { return b.GetSavedTracksAll() })
+	artists, _, _ = load(s, "user:artists", func(b Backend) ([]types.Artist, error) { return b.GetFollowedArtistsAll() })
+	albums, _, _ = load(s, "user:albums", func(b Backend) ([]types.Album, error) { return b.GetSavedAlbumsAll() })
 	playlists, _, _ = load(s, "user:playlists", func(b Backend) ([]types.Playlist, error) { return b.GetMyPlaylistsAll() })
 	// The playlist menu hides Save/Unsave and offers Edit/Delete for
 	// playlists the listener owns — both need the signed-in listener's id.

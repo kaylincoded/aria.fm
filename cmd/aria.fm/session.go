@@ -61,8 +61,7 @@ func (s *shell) resetSession() {
 			delete(s.pageStates, slot)
 		}
 	}
-	// The stack, back at the Library; gen moves on, so nothing reads the
-	// new session as a redraw of the old one's visit.
+	// The stack, back at the Library; gen, which counts its moves, goes on.
 	s.nav = nav{stack: []route{{kind: "library"}}, gen: s.nav.gen + 1}
 	s.navTransitioning = false
 	// The bar and what rides on it.

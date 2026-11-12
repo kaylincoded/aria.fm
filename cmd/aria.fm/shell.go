@@ -205,9 +205,7 @@ func (s *shell) do(name, failMsg string, fn func() error) {
 func (s *shell) view(c *ui.Context) {
 	k := &s.k
 	w, _ := c.Size()
-	s.frame++
-	s.art.begin(s.frame)
-	s.watchSession()
+	s.beginFrame()
 	// The frame's clock, so everything a handler does this frame — pausing
 	// the player, seeking — is anchored to the same instant the view was
 	// drawn at (aria.fm-epux.9).
