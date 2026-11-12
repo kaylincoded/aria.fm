@@ -73,7 +73,7 @@ func (a *App) applyNormalisation() bool {
 		// Unsupported is the expected answer on an older pinned cdylib and
 		// says nothing is wrong; anything else is worth the line.
 		if !errors.Is(err, librespot.ErrSetNormalisationUnsupported) {
-			log.Printf("aria: normalisation not applied live: %v", err)
+			log.Printf("aria.fm: normalisation not applied live: %v", err)
 		}
 		return false
 	}
@@ -97,7 +97,7 @@ func (a *App) applyAutoplay(mode string) bool {
 	if err := a.librespot.SetAutoplay(m); err != nil {
 		// An older pinned cdylib has no such export; the account's own
 		// setting stands and there is nothing the user can do about it here.
-		log.Printf("aria: autoplay preference not applied: %v", err)
+		log.Printf("aria.fm: autoplay preference not applied: %v", err)
 		return false
 	}
 	// Before 0.1.8 the setter only seeded the next session.

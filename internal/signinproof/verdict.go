@@ -12,12 +12,12 @@ import (
 // first (the Web API grant) is done when it opens the second, and it
 // succeeds only once the second (the session grant) is in.
 const (
-	MarkerWebAPIGrant  = "aria: SignIn: first consent done, opening the next"
-	MarkerSessionGrant = "aria: SignIn succeeded"
+	MarkerWebAPIGrant  = "aria.fm: SignIn: first consent done, opening the next"
+	MarkerSessionGrant = "aria.fm: SignIn succeeded"
 	// MarkerConsentOnRestart is librespotGrantToken (app/session.go) opening
 	// a browser because the librespot grant is missing. On a cold restart
 	// that is the "browser round-trip" contract C-2 forbids.
-	MarkerConsentOnRestart = "aria: startSession: no librespot grant yet — opening consent"
+	MarkerConsentOnRestart = "aria.fm: startSession: no librespot grant yet — opening consent"
 )
 
 // Consent loopback ports, from the provider's auth/defaults.go. auth.SignIn binds

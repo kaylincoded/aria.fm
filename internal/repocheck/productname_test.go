@@ -12,8 +12,8 @@ import (
 )
 
 // The product is aria.fm. "aria" on its own, where the product is meant, is
-// not its name: two toasts said it, as the TSX they were ported from did
-// (aria.fm-i24e.22).
+// not its name: two toasts said it, as the TSX they were ported from did,
+// and every line the player core logs began "aria:" (aria.fm-i24e.22).
 
 var ariaWord = regexp.MustCompile(`(?i)aria`)
 
@@ -71,9 +71,9 @@ func TestBareName(t *testing.T) {
 	}
 }
 
-// productNameGo are the directories whose string literals a listener reads:
-// the UI's copy.
-var productNameGo = []string{"cmd/aria.fm/"}
+// productNameGo are the directories whose string literals someone reads:
+// the UI's copy, and what the app and its packages write to aria.log.
+var productNameGo = []string{"cmd/aria.fm/", "app/", "internal/", "pkg/"}
 
 // nameAsValue lists, by file, the literals where the word is a value and
 // not copy. Each was looked at.
@@ -82,9 +82,17 @@ var nameAsValue = map[string][]string{
 	// in the accent color.
 	"cmd/aria.fm/chrome.go": {"aria"},
 	"cmd/aria.fm/stages.go": {"aria"},
-	// The native palette's id in settings.json's ui.theme.
-	"cmd/aria.fm/themepref.go":     {"aria"},
-	"cmd/aria.fm/fixture_prefs.go": {"aria"},
+	// The native palette's id in settings.json's ui.theme, and the pattern
+	// a theme reference is held to.
+	"cmd/aria.fm/themepref.go":      {"aria"},
+	"cmd/aria.fm/fixture_prefs.go":  {"aria"},
+	"internal/settings/settings.go": {"aria"},
+	"app/preferences.go":            {`^(?:aria|omarchy|(?:builtin|custom):[a-z0-9]+(?:-[a-z0-9]+)*)$`},
+	// The MPRIS bus name's last element: org.mpris.MediaPlayer2.aria.
+	"app/mpris_bridge.go": {"aria"},
+	// An event's name.
+	"app/app.go":                     {"aria:heartbeat"},
+	"internal/signinproof/events.go": {"aria:heartbeat"},
 }
 
 // productNameProse are the files a user reads as text: the README, the
@@ -117,12 +125,25 @@ func TestTheProductIsNeverBareAria(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// An argument of filepath.Join is a path's element, a directory's
+		// name: <cache>/aria/lib.
+		pathElement := map[token.Pos]bool{}
 		ast.Inspect(f, func(n ast.Node) bool {
 			if _, ok := n.(*ast.ImportSpec); ok {
 				return false
 			}
+			if call, ok := n.(*ast.CallExpr); ok {
+				if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Join" {
+					if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "filepath" {
+						for _, arg := range call.Args {
+							pathElement[arg.Pos()] = true
+						}
+					}
+				}
+				return true
+			}
 			lit, ok := n.(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
+			if !ok || lit.Kind != token.STRING || pathElement[lit.Pos()] {
 				return true
 			}
 			s, err := strconv.Unquote(lit.Value)

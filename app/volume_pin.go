@@ -70,7 +70,7 @@ func (a *App) maybePinSpotifyVolume(ps *types.PlaybackState) {
 	a.lastVolumePin = time.Now()
 	a.mu.Unlock()
 
-	log.Printf("aria: Spotify-side volume is %d%% on this device — pinning to %d%% so local volume is the only attenuation",
+	log.Printf("aria.fm: Spotify-side volume is %d%% on this device — pinning to %d%% so local volume is the only attenuation",
 		ps.Device.VolumePercent, volumePinTarget)
 	go a.pinSpotifyVolume()
 }
