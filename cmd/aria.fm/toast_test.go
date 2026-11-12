@@ -1,0 +1,117 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// Toast.tsx's stack is `fixed top-4 right-4 flex flex-col gap-2 max-w-sm`:
+// 384 is a maximum, so the stack is as wide as its widest toast, never wider
+// than the window lets it be from right-4, and every toast in it stretches
+// to that width.
+
+// toastBox is the box of the toast carrying msg, worked out from its text:
+// the 1px border, 12 of padding, the 13px glyph and an 8 gap come before
+// it; an 8 gap, the 12px x (pulled 2 into its own padding), 12 of padding
+// and the border after.
+func toastBox(t *testing.T, tt *ui.Tester, msg string) ui.Rect {
+	t.Helper()
+	return toastBoxAt(t, tt, msg, 1)
+}
+
+// toastBoxAt is toastBox in a window at zoom z, where the tester reports
+// rects in the window's own pixels.
+func toastBoxAt(t *testing.T, tt *ui.Tester, msg string, z float32) ui.Rect {
+	t.Helper()
+	text, ok := tt.Find(msg)
+	if !ok {
+		t.Fatalf("no toast %q among %q", msg, tt.Texts())
+	}
+	left := text.X - (1+12+13+8)*z
+	right := text.X + text.W + (8+12+12+1)*z
+	return ui.Rect{X: left, Y: text.Y - (1+8)*z, W: right - left, H: text.H + 2*(1+8)*z}
+}
+
+func TestToastStaysInsideANarrowWindow(t *testing.T) {
+	const msg = "Couldn't save setting: write settings.json.tmp: permission denied"
+	for _, w := range []int{360, 400, 420} {
+		s, tt, _ := newTestShell(t, w, 640, false)
+		s.toast(msg, toastError, "")
+		settle(tt)
+		shot(t, tt, "toast-long-"+itoa(w))
+		box := toastBox(t, tt, msg)
+		if box.X < 0 {
+			t.Errorf("at %d wide the toast starts at x=%v, off the window's left edge: Toast.tsx's max-w-sm shrinks to the window", w, box.X)
+		}
+		// right-4, and as wide as the window allows up to 384.
+		if want := float32(min(384, w-16)); box.W != want || box.X+box.W != float32(w-16) {
+			t.Errorf("at %d wide the toast spans %v..%v (%v wide), want %v wide ending at %d", w, box.X, box.X+box.W, box.W, want, w-16)
+		}
+	}
+}
+
+// The window the stack shrinks to is the laid-out one: 590px at 150% is
+// 393 DIPs, narrower than the 400 a 384 stack needs.
+func TestToastStaysInsideAZoomedWindow(t *testing.T) {
+	const msg = "Couldn't save setting: write settings.json.tmp: permission denied"
+	s, tt, _ := newTestShell(t, 590, 640, false)
+	s.setZoom(1.5, tt.Now())
+	s.toast(msg, toastError, "")
+	settle(tt)
+	shot(t, tt, "toast-long-590-at-150")
+	box := toastBoxAt(t, tt, msg, 1.5)
+	if box.X < 0 {
+		t.Errorf("at 590 wide and 150%% the toast starts at x=%v, off the window's left edge", box.X)
+	}
+	// right-4 at 150% is 24 of the window's pixels.
+	if got, want := box.X+box.W, float32(590-24); got < want-0.5 || got > want+0.5 {
+		t.Errorf("the toast ends at x=%v, want right-4 at 150%% (%v)", got, want)
+	}
+}
+
+func TestShortToastHugsItsText(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.toast("Cache cleared", toastInfo, "cache")
+	settle(tt)
+	shot(t, tt, "toast-short-1280")
+	box := toastBox(t, tt, "Cache cleared")
+	if got := box.X + box.W; got != 1280-16 {
+		t.Errorf("the toast ends at x=%v, want right-4 (%d)", got, 1280-16)
+	}
+	if box.W >= 384 {
+		t.Errorf("a short toast is %v wide; max-w-sm is a maximum, not a width: Toast.tsx's hugs its text", box.W)
+	}
+	// Hugging: a shorter message is a narrower toast.
+	s2, tt2, _ := newTestShell(t, 1280, 800, false)
+	s2.toast("Saved", toastInfo, "")
+	settle(tt2)
+	if shorter := toastBox(t, tt2, "Saved"); shorter.W >= box.W {
+		t.Errorf("\"Saved\" is %v wide and \"Cache cleared\" %v: the toast does not follow its text", shorter.W, box.W)
+	}
+}
+
+// The stack is a column, so its toasts stretch to the widest of them.
+func TestToastStackSharesTheWidestToastsWidth(t *testing.T) {
+	const long = "Could not play: the track is not available in your market and the fallback also failed to resolve"
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.toast("Added to queue", toastInfo, "queue")
+	s.toast("Link copied", toastInfo, "link")
+	settle(tt)
+	a, b := toastBox(t, tt, "Added to queue"), toastBox(t, tt, "Link copied")
+	if a.X != b.X || a.W != b.W || a.W >= 384 {
+		t.Errorf("two short toasts: %v and %v, want one width, the wider one's text", a, b)
+	}
+	s.toast(long, toastError, "")
+	settle(tt)
+	shot(t, tt, "toast-stack-1280")
+	for _, msg := range []string{"Added to queue", "Link copied", long} {
+		if box := toastBox(t, tt, msg); box.X != 1280-16-384 || box.W != 384 {
+			t.Errorf("%q spans %v..%v, want the stack's 384 from right-4", msg, box.X, box.X+box.W)
+		}
+	}
+	first, last := toastBox(t, tt, "Added to queue"), toastBox(t, tt, long)
+	if first.Y != 16 || last.Y <= first.Y {
+		t.Errorf("stack order: first at y=%v, last at y=%v, want the first at top-4 and the newest last", first.Y, last.Y)
+	}
+}
