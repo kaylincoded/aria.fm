@@ -196,7 +196,8 @@ func loadFixture(s *shell, now time.Time, idle bool) {
 	for _, put := range fixtureArt {
 		put(s.art)
 	}
-	s.acct = account{signedIn: true, session: "connected", version: "0.5.0", cacheUsed: 96_800_000, cacheCap: 8 << 30}
+	s.acct = account{signedIn: true, session: "connected", version: "0.5.0"}
+	s.acct.setCache(s.b.GetCacheStats())
 	// The session has been settled since before the window opened, and the
 	// reachability axis reads whatever the fixture holds (aria.fm-epux.8).
 	s.conn.stateSince, s.conn.reach = now, s.b.GetReachState()

@@ -112,7 +112,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 						TextColor(withAlpha(k.mutedForeground, a)).SingleLine()
 				}
 				diag("auth:"+auth+" · "+sessionLabel(s.acct.session), 0.8)
-				if s.acct.signedIn && s.acct.cacheCap > 0 {
+				if s.acct.signedIn && s.acct.cacheOn {
 					diag("cache "+fmtBytes(s.acct.cacheUsed)+" / "+fmtBytes(s.acct.cacheCap), 0.6)
 				}
 				ui.Text(c, "v"+strings.TrimPrefix(s.acct.version, "v")).Font(fontMono).FontSize(text10).LetterSpacing(1).
