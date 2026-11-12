@@ -421,6 +421,9 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 	}
 }
 
+// volumeWheelStep is NowPlayingBar's VOLUME_WHEEL_STEP.
+const volumeWheelStep = 5
+
 // volume is .slider-quiet: a 4px track, muted fill brightening to the
 // foreground under the pointer. width 0 grows to fill.
 func (s *shell) volume(c *ui.Context, width float32, down bool) {
@@ -432,6 +435,23 @@ func (s *shell) volume(c *ui.Context, width float32, down bool) {
 		sl.Width(width).Shrink(0)
 	} else {
 		sl.Grow(1)
+	}
+	// NowPlayingBar's wheelVolume (aria.fm-cb0f.23): 5 points an event, up
+	// louder, sent at once (the path is local FFI, so no debounce).
+	if !down {
+		sl.HandleInput(func(ev ui.InputEvent) bool {
+			if ev.Kind != ui.InputScroll || ev.DY == 0 {
+				return false
+			}
+			step := float64(volumeWheelStep)
+			if ev.DY > 0 {
+				step = -step
+			}
+			s.st.volume = min(100, max(0, s.st.volume+step))
+			v := int(s.st.volume + 0.5)
+			s.runQuiet("volume", func() error { return s.b.SetVolume(v) })
+			return true
+		})
 	}
 	at := float32(s.st.volume / 100)
 	hot := sl.Hovered() || sl.Dragging()
