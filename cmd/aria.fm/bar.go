@@ -503,20 +503,27 @@ func (s *shell) syncGlide(now time.Time) {
 }
 
 // togglePlay is App.tsx's handleTogglePlayback.
+//
+// It has no guard for nothing being loaded, as the web's has none
+// (aria.fm-i24e.19.21): with no playback `pb?.is_playing ?? false` is
+// false, so Space on an idle bar asks for Resume, which the backend turns
+// into a play on this device, picking up what Spotify last had. The bar
+// has nothing to show for it until the backend says so — the web's
+// optimistic `p ? {...p, is_playing} : p` leaves a null playback null.
 func (s *shell) togglePlay() {
-	if s.st.track == nil {
-		return
-	}
 	// Parked with no backend to send it to (aria.fm-ry1t). The bar's
 	// button is disabled too; this catches the keyboard path.
 	if s.transportMode() == transportDown {
 		return
 	}
 	on := !s.st.playing
-	s.st.playing = on
-	// The bar freezes where it IS: a local pause is instant and the poll
-	// is up to two seconds behind it (lib/progressGlide's setRunning).
-	s.syncGlide(s.now)
+	if s.st.track != nil {
+		s.st.playing = on
+		// The bar freezes where it IS: a local pause is instant and the
+		// poll is up to two seconds behind it (lib/progressGlide's
+		// setRunning).
+		s.syncGlide(s.now)
+	}
 	// One transport call at a time, latest intent wins (aria.fm-e5ok).
 	s.requestPlay(on)
 }
