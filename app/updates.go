@@ -218,3 +218,7 @@ func (a *App) checkAndNotify() {
 			"self-update cannot proceed here", info.Version)
 	}
 }
+
+// Version is the build's version, for a caller with no App yet (the
+// command line's --version).
+func Version() string { return version }
