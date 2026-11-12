@@ -45,6 +45,14 @@ func (s *shell) watchSession() {
 // signed in. What is still in flight for it lands on nobody: a load by its
 // entry, the pager by its seq, the rest by epoch.
 func (s *shell) resetSession() {
+	// An EQ change still inside its debounce is written before the state
+	// that holds it goes: the session that made the change saves it,
+	// here, once, and nothing stays armed to write an old pane's copy
+	// under the next account's Preferences (aria.fm-i24e.24; a close and a
+	// tab change are aria.fm-i24e.19.42's). It is saved before the epoch
+	// moves on, so that a failure is this session's and toasts over
+	// nobody (aria.fm-i24e.33).
+	s.saveEQ(s.prefs())
 	s.epoch++
 	// Everything fetched, the profile and the user id among it.
 	s.cache = map[string]*loaded{}
@@ -54,13 +62,8 @@ func (s *shell) resetSession() {
 	s.lib = newLibrarySet()
 	// Every page's state and every panel's, the queue's snapshot among
 	// them. Preferences is cleared in place first, for whoever still holds
-	// it: its Sign out leaves signingOut set when it succeeds. An EQ change
-	// still inside its debounce is written before the state that holds it
-	// goes: the session that made the change saves it, here, once, and
-	// nothing stays armed to write an old pane's copy under the next
-	// account's Preferences (aria.fm-i24e.24; a close and a tab change are
-	// aria.fm-i24e.19.42's).
-	s.saveEQ(s.prefs())
+	// it: its Sign out leaves signingOut set when it succeeds; its EQ
+	// change was saved above.
 	*s.prefs() = prefs{tab: "general"}
 	for slot := range s.pageStates {
 		if !sessionKeeps[slot] {
