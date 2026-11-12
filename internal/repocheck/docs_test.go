@@ -110,3 +110,30 @@ func TestDocsSayWhatTheNativeAppDoes(t *testing.T) {
 		t.Errorf("docs/development-guide.md does not say what task lint needs")
 	}
 }
+
+// MyGo's single-instance lock answers "only instance" whenever it cannot
+// take the lock, and offers nothing to ask afterwards whether it holds one,
+// so the app cannot log a lock that failed open (aria.fm-i24e.33). What is
+// left is the list of ways it does, in docs/architecture.md, for whoever
+// reads a report of two instances. The list was read from one version of
+// MyGo's single_instance.go: this fails when go.mod moves to another, until
+// the file has been read again and the paragraph says so.
+func TestTheLockNotesAreForThePinnedMyGo(t *testing.T) {
+	m := regexp.MustCompile(`(?m)^\s*github\.com/egoist/mygo (v\S+)`).FindStringSubmatch(read(t, "go.mod"))
+	if m == nil {
+		t.Fatal("go.mod no longer requires github.com/egoist/mygo")
+	}
+	doc := read(t, "docs/architecture.md")
+	if want := "Read from MyGo " + m[1] + "'s `single_instance.go`"; !strings.Contains(doc, want) {
+		t.Errorf("docs/architecture.md does not say %q: where the single-instance lock fails open is described from another version of MyGo, or not at all. Read that file in the version go.mod has and bring the list up to date", want)
+	}
+	for _, way := range []string{"$XDG_RUNTIME_DIR", "100 bytes", "Flatpak", "`go build`", "within a second", "`aria.fm: logging to`"} {
+		if !strings.Contains(doc, way) {
+			t.Errorf("docs/architecture.md's notes on the lock no longer mention %s", way)
+		}
+	}
+	// The line the notes tell a reader to look for is the one the app logs.
+	if !strings.Contains(read(t, "cmd/aria.fm/applog.go"), `log.Printf("aria.fm: logging to %s"`) {
+		t.Error("cmd/aria.fm/applog.go no longer logs \"aria.fm: logging to …\", which docs/architecture.md tells a reader to count")
+	}
+}
