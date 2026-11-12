@@ -110,6 +110,17 @@ if [ "$PLATFORM" = "linux" ]; then
   mygo build -platform "linux/$GOARCH"
   BUILT="$OUT/linux-$GOARCH"
 
+  # mygo writes the desktop entry and has no setting for these two keys, so
+  # they are added to the one the tarball (AUR, RPM) and the AppImage ship.
+  # Keywords: a search for "Spotify" finds the app, as with the Electron
+  # packages. StartupWMClass: the program name main sets (cmd/aria.fm
+  # desktopID), so a shell that matches windows by class finds this entry.
+  # The deb is built inside mygo with its own copy and gets neither
+  # (aria.fm-i24e.19.51).
+  desktop_key() { grep -q "^${2%%=*}=" "$1" || printf '%s\n' "$2" >> "$1"; }
+  desktop_key "$BUILT/aria-fm.desktop" 'Keywords=Spotify;Music;Player;Streaming;'
+  desktop_key "$BUILT/aria-fm.desktop" 'StartupWMClass=aria-fm'
+
   # Debian names the arch amd64/arm64, as GOARCH does. The glob: mygo writes a
   # prerelease's version the Debian way (0.9.0~rc1), a tag's as it is.
   cp "$BUILT"/aria-fm_*_"${GOARCH}".deb "dist/aria-fm_${BARE}_${GOARCH}.deb"
