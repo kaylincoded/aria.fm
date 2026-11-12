@@ -167,10 +167,12 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 }
 
 // openPreferences is the modal's open effect: every value it shows is
-// re-fetched, so an external edit to settings.json appears here.
+// re-fetched, so an external edit to settings.json appears here, and so
+// does the theme the desktop wears now (aria.fm-i24e.19.33).
 func (s *shell) openPreferences(p *prefs) {
 	p.loaded = false
 	p.channel = ""
+	s.rereadOmarchy()
 	for _, key := range []string{"settings", "cache-stats", "settings-path", "update-channel", "install-source"} {
 		s.forget(key)
 	}

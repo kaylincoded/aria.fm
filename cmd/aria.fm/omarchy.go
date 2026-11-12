@@ -174,27 +174,60 @@ func omarchyKey(doc themeDoc) string {
 // it on change only — a swap rewrites every file under current/, so the
 // palette itself is what says whether anything moved.
 //
+// applied is the key of the palette the app wears as the follower starts,
+// "" for none, and the first read is made at once: what is compared is what
+// was applied, not the file as it happens to be now, so a desktop that
+// moved between the last read and the pick is caught on the spot instead of
+// never (aria.fm-i24e.19.33).
+//
 // It runs only while omarchy is selected (docs/theming.md).
-func (s *shell) followOmarchy(stop <-chan struct{}) {
-	last, _ := readOmarchy()
-	key := omarchyKey(last)
+func (s *shell) followOmarchy(stop <-chan struct{}, applied string) {
+	key := applied
 	for {
+		if doc, ok := readOmarchy(); ok && omarchyKey(doc) != key {
+			key = omarchyKey(doc)
+			s.update(func() {
+				t := s.theme()
+				if t.ref != "omarchy" {
+					return // the listener moved on while this was in flight
+				}
+				t.ctx.omarchy = &doc
+				s.applyTheme("omarchy")
+				// A pick's cross-fade still in flight ends on the desktop's
+				// palette, not on the one it set out for.
+				if t.fade != nil {
+					t.fade.to = s.k
+				}
+			})
+		}
 		select {
 		case <-stop:
 			return
 		case <-time.After(omarchyPoll):
 		}
-		doc, ok := readOmarchy()
-		if !ok || omarchyKey(doc) == key {
-			continue
-		}
-		key = omarchyKey(doc)
-		s.update(func() {
-			if s.theme().ref != "omarchy" {
-				return // the listener moved on while this was in flight
-			}
-			s.theme().ctx.omarchy = &doc
-			s.applyTheme("omarchy")
-		})
 	}
+}
+
+// rereadOmarchy reads the desktop palette again, beside the main thread,
+// for the picker: the theme the desktop wore at boot is not the one it
+// wears when Preferences opens, and one may have appeared or gone since.
+// While Omarchy is selected the follower keeps it current, and holds the
+// palette in use when the desktop's goes away, so this leaves it alone.
+func (s *shell) rereadOmarchy() {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	go func() {
+		doc, ok := readOmarchy()
+		s.update(func() {
+			t := s.theme()
+			switch {
+			case t.ref == "omarchy":
+			case ok:
+				t.ctx.omarchy = &doc
+			default:
+				t.ctx.omarchy = nil
+			}
+		})
+	}()
 }
