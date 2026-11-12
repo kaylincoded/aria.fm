@@ -108,7 +108,7 @@ func (s *shell) lyricsBody(c *ui.Context, w float32) {
 	case !done:
 		s.lyricsShell(c, "loading", func() {
 			ui.Row(c).PaddingY(64).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, strings.ToUpper("loading…")).FontSize(textXS).LetterSpacing(1.2).
+				textXS.on(ui.Text(c, strings.ToUpper("loading…"))).LetterSpacing(1.2).
 					TextColor(withAlpha(k.mutedForeground, 0.6))
 			})
 		})
@@ -126,7 +126,7 @@ func (s *shell) lyricsBody(c *ui.Context, w float32) {
 				b.Background(bg).Children(func() {
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, icon("refresh-cw")).FontSize(12).TextColor(k.foreground)
-						ui.Text(c, "Retry").FontSize(textXS)
+						textXS.on(ui.Text(c, "Retry"))
 					})
 				})
 			})
@@ -302,11 +302,11 @@ func (st *lyricsState) recenter(focus int, now time.Time, instant bool) {
 // motion come from the pose, as they come from inline styles in the DOM so
 // they are composited rather than restyled.
 func lyricsLine(c *ui.Context, i int, text string, w float32) ui.Element {
-	size := float32(textXL)
+	size := textXL
 	if w >= bpMD {
 		size = text2XL
 	}
-	return ui.Text(c.Key(i), text).FontSize(size).LineHeight(1.625).FontWeight(500).TextAlign(ui.Center)
+	return size.on(ui.Text(c.Key(i), text)).LineHeight(1.625).FontWeight(500).TextAlign(ui.Center)
 }
 
 // lyricsProvider is the footer naming where the lyrics came from and whether
@@ -316,8 +316,7 @@ func (s *shell) lyricsProvider(c *ui.Context, ly *types.Lyrics, sync string) {
 	if provider == "" {
 		provider = "lyrics"
 	}
-	ui.Text(c.Key("provider"), strings.ToUpper(provider+" · "+sync)).Margin(40, 0, 0, 0).
-		FontSize(text10).LetterSpacing(1).TextColor(withAlpha(s.k.mutedForeground, 0.4)).TextAlign(ui.Center)
+	text10.on(ui.Text(c.Key("provider"), strings.ToUpper(provider+" · "+sync)).Margin(40, 0, 0, 0)).LetterSpacing(1).TextColor(withAlpha(s.k.mutedForeground, 0.4)).TextAlign(ui.Center)
 }
 
 // findActiveLine is findActiveIndex: the largest i where startMs[i] <= ms, by

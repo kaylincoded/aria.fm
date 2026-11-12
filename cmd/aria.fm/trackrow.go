@@ -93,6 +93,16 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 					// the title and the space beside a short one still plays
 					// the row.
 					b := ui.ButtonBase(c.Key("title")).AlignSelf(ui.Start).Justify(ui.Start).MinWidth(0).MaxWidthPercent(100).Label(t.Name).Tooltip(t.Name)
+					if !o.wrapTitle {
+						// The button is inline in its column, so it sits in
+						// one of the column's own lines: the body's 24px,
+						// with the 20px title 2 under its top. That is
+						// what makes a linked row 52 tall under a 36px
+						// cover. A wrapping title is line-clamp's box, a
+						// block, and has no line around it.
+						above, below := textBase.holding(textSM)
+						b.Margin(above, 0, below, 0)
+					}
 					if b.Clicked() {
 						// goTrack: the title leaves the hint that paints the
 						// album's header and the one-shot hint the album page
@@ -140,7 +150,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 						ink = k.foreground
 					}
 					b.Children(func() {
-						l := emph(c, t.Album.Name, o.highlight, ink, true).FontSize(textXS).SingleLine().MinWidth(0)
+						l := textXS.on(emph(c, t.Album.Name, o.highlight, ink, true)).SingleLine().MinWidth(0)
 						if b.Hovered() {
 							l.Underline()
 						}
@@ -166,7 +176,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 			if sm {
 				dw = 48
 			}
-			ui.Text(c, fmtTime(t.DurationMs)).Width(dw).TextAlign(ui.End).Font(fontMono).FontSize(textXS).
+			textXS.on(ui.Text(c, fmtTime(t.DurationMs)).Width(dw).TextAlign(ui.End).Font(fontMono)).
 				TextColor(k.mutedForeground).FontFeatures("tnum").Shrink(0)
 		})
 	})
@@ -182,7 +192,7 @@ func (s *shell) rowTitle(c *ui.Context, title string, o trackRowOpts, ink ui.Col
 		// (aria.fm-i24e.19.48).
 		l.Direction(ui.RightToLeft).TextAlign(ui.End)
 	}
-	l.FontSize(textSM).MinWidth(0)
+	textSM.on(l).MinWidth(0)
 	if o.current {
 		l.FontWeight(700)
 	}
@@ -225,7 +235,7 @@ func (s *shell) rowLead(c *ui.Context, t *types.Track, o trackRowOpts, size floa
 			// the top of the box.
 			ui.Row(c).Size(size, size).Justify(ui.Center).AlignItems(ui.Center).
 				Opacity(dim(o.current || o.pending || hover, 0)).Children(func() {
-				ui.Text(c, itoa(o.trackNumber)).Font(fontMono).FontSize(textXS).
+				textXS.on(ui.Text(c, itoa(o.trackNumber)).Font(fontMono)).
 					FontFeatures("tnum").TextColor(withAlpha(k.mutedForeground, 0.7))
 			})
 		default:
@@ -306,7 +316,7 @@ func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui
 	// comma is a margin of a space's width: a text element's trailing
 	// space, plain or non-breaking, takes no width, which ran the names
 	// together ("Ninth Key'Ekoh").
-	space := spaceWidth(c, textXS)
+	space := spaceWidth(c, textXS.px)
 	line := ui.Column(c).Key(key).MinWidth(0).Clip()
 	shown, tail, full := s.artistsThatFit(c, line, as, ink, highlight, space)
 	line.Children(func() {
@@ -317,7 +327,7 @@ func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui
 			for i := range as[:shown] {
 				a := &as[i]
 				if i > 0 {
-					ui.Text(c, ",").FontSize(textXS).TextColor(ink).Shrink(0).Margin(0, space, 0, 0)
+					textXS.on(ui.Text(c, ",")).TextColor(ink).Shrink(0).Margin(0, space, 0, 0)
 				}
 				b := ui.ButtonBase(c.Key(i)).MinWidth(0).Label(a.Name)
 				if b.Clicked() {
@@ -333,7 +343,7 @@ func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui
 					s.warmArtist(a.ID)
 				}
 				b.Children(func() {
-					l := emph(c, a.Name, highlight, c2, true).FontSize(textXS).SingleLine().MinWidth(0)
+					l := textXS.on(emph(c, a.Name, highlight, c2, true)).SingleLine().MinWidth(0)
 					if b.Hovered() {
 						l.Underline()
 					}
@@ -341,10 +351,10 @@ func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui
 			}
 			switch tail {
 			case artistsTailComma:
-				ui.Text(c, ",").FontSize(textXS).TextColor(ink).Shrink(0).Margin(0, space, 0, 0)
-				ui.Text(c, "…").FontSize(textXS).TextColor(ink).Shrink(0)
+				textXS.on(ui.Text(c, ",")).TextColor(ink).Shrink(0).Margin(0, space, 0, 0)
+				textXS.on(ui.Text(c, "…")).TextColor(ink).Shrink(0)
 			case artistsTailBare:
-				ui.Text(c, "…").FontSize(textXS).TextColor(ink).Shrink(0)
+				textXS.on(ui.Text(c, "…")).TextColor(ink).Shrink(0)
 			}
 		})
 	})
@@ -368,7 +378,7 @@ func (s *shell) artistsThatFit(c *ui.Context, line ui.Element, as []types.Artist
 	}
 	width := func(spans ...ui.Span) float32 {
 		for i := range spans {
-			spans[i].Font, spans[i].Size = fontSans, textXS
+			spans[i].Font, spans[i].Size, spans[i].LetterSpacing = fontSans, textXS.px, bodyTracking
 		}
 		w, _ := c.MeasureText(0, spans...)
 		return w
@@ -452,6 +462,15 @@ func (s *shell) glyphPad(c *ui.Context, key, name, label string, size, pad float
 
 func (s *shell) glyphButton(c *ui.Context, key, name, label string, size, pad float32, ink ui.Color, filled bool) ui.Element {
 	return s.glyphTip(c, key, name, label, size, pad, ink, filled, false)
+}
+
+// glyphInLine is an .icon-press button whose glyph is wrapped in `.press`
+// and which is not a flex container: the glyph stands on the baseline of
+// the body's line (textSize.standing), so the button is that line and its
+// padding tall whatever the glyph's size.
+func (s *shell) glyphInLine(c *ui.Context, key, name, label string, size, pad float32, ink ui.Color, beside bool) ui.Element {
+	above, below := textBase.standing(size)
+	return s.glyphTip(c, key, name, label, size, pad, ink, false, beside).Padding(pad+above, pad, pad+below, pad)
 }
 
 // glyphTip is glyphButton with its tip beside it (tip) rather than above.

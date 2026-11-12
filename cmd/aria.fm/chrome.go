@@ -27,8 +27,8 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 		band.Children(func() {
 			if !rail {
 				ui.Row(c).Children(func() {
-					ui.Text(c, "aria").Font(fontWordmark).FontSize(textXL).LetterSpacing(-0.5)
-					ui.Text(c, ".fm").Font(fontWordmark).FontSize(textXL).LetterSpacing(-0.5).TextColor(k.primary)
+					textXL.on(ui.Text(c, "aria").Font(fontWordmark)).LetterSpacing(-0.5)
+					textXL.on(ui.Text(c, ".fm").Font(fontWordmark)).LetterSpacing(-0.5).TextColor(k.primary)
 				})
 			}
 			switch {
@@ -108,24 +108,30 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 					auth = "ok"
 				}
 				diag := func(t string, a float32) {
-					ui.Text(c, strings.ToUpper(t)).Font(fontMono).FontSize(text10).LetterSpacing(1).
+					text10.on(ui.Text(c, strings.ToUpper(t)).Font(fontMono)).LetterSpacing(1).
 						TextColor(withAlpha(k.mutedForeground, a)).SingleLine()
 				}
 				diag("auth:"+auth+" · "+sessionLabel(s.acct.session), 0.8)
 				if s.acct.signedIn && s.acct.cacheOn {
 					diag("cache "+fmtBytes(s.acct.cacheUsed)+" / "+fmtBytes(s.acct.cacheCap), 0.6)
 				}
-				ui.Text(c, "v"+strings.TrimPrefix(s.acct.version, "v")).Font(fontMono).FontSize(text10).LetterSpacing(1).
+				text10.on(ui.Text(c, "v"+strings.TrimPrefix(s.acct.version, "v")).Font(fontMono)).LetterSpacing(1).
 					TextColor(withAlpha(k.mutedForeground, 0.5))
 			}
-			row := ui.Row(c).AlignItems(ui.Center)
+			// One element, a column in the rail: a row built first and
+			// then replaced stayed in the footer, empty, and the footer's
+			// gap after it stood in for the rail button's p-1 below.
+			var row ui.Element
 			if rail {
 				row = ui.Column(c).Gap(8).AlignItems(ui.Center)
 			} else {
-				row.Justify(ui.SpaceBetween)
+				row = ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 			}
 			row.Children(func() {
 				out := ui.ButtonBase(c.Key("sign-out")).Label("Sign out")
+				if rail {
+					out.Padding(4)
+				}
 				s.tip(c, out, "Sign out", rail)
 				ink := withAlpha(k.mutedForeground, 0.8)
 				if out.Hovered() {
@@ -138,7 +144,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, icon("log-out")).FontSize(12).TextColor(ink)
 						if !rail {
-							ui.Text(c, "sign out").FontSize(textXS).TextColor(ink)
+							textXS.on(ui.Text(c, "sign out")).TextColor(ink)
 						}
 					})
 				})
@@ -146,7 +152,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 					if !rail {
 						s.keyCaps(c, "preferences-caps", scPreferences)
 					}
-					if s.glyphTip(c, "preferences", "settings", "Preferences ("+modKeyName()+"+,)", 13, 4, withAlpha(k.mutedForeground, 0.7), false, rail).Clicked() {
+					if s.glyphInLine(c, "preferences", "settings", "Preferences ("+modKeyName()+"+,)", 13, 4, withAlpha(k.mutedForeground, 0.7), rail).Clicked() {
 						// The drawer's every action closes it (App.tsx:
 						// setPreferencesOpen(true); setNavOpen(false)); a
 						// docked sidebar has no navOpen to drop.
@@ -163,7 +169,8 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 // click.
 func (s *shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail, active, ancestor bool) bool {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("nav-" + label)).PaddingY(6).Radius(rounded).Label(label).Disabled(!s.acct.signedIn)
+	// text-sm is the button's, so the key caps in it take its line too.
+	b := textSM.on(ui.ButtonBase(c.Key("nav-" + label))).PaddingY(6).Radius(rounded).Label(label).Disabled(!s.acct.signedIn)
 	if rail {
 		s.tip(c, b.PaddingX(8), label, true)
 	} else {
@@ -202,7 +209,7 @@ func (s *shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail
 		row.Children(func() {
 			ui.Icon(c, icon(glyph)).FontSize(16).TextColor(ink)
 			if !rail {
-				ui.Text(c, label).FontSize(textSM).TextColor(ink)
+				ui.Text(c, label).TextColor(ink)
 				// The hotkey hint belongs to the labeled layouts: the rail
 				// has no room for it (aria.fm-b0a4).
 				ui.Spacer(c)
@@ -239,7 +246,7 @@ func (s *shell) backBar(c *ui.Context, w float32, controls bool) {
 		}
 		if w < bpXS {
 			// aria-label "Open navigation", title "Navigation".
-			if s.glyph(c, "open-nav", "menu", "Navigation", 16, k.mutedForeground, false).Label("Open navigation").Clicked() {
+			if s.glyphInLine(c, "open-nav", "menu", "Navigation", 16, 4, k.mutedForeground, false).Label("Open navigation").Clicked() {
 				s.navOpen = true
 			}
 		}
@@ -255,13 +262,13 @@ func (s *shell) backBar(c *ui.Context, w float32, controls bool) {
 			b.Children(func() {
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, icon("chevron-left")).FontSize(16).TextColor(ink)
-					ui.Text(c, "Back").FontSize(textXS).TextColor(ink)
+					textXS.on(ui.Text(c, "Back")).TextColor(ink)
 				})
 			})
 		}
 		if w < bpXS {
 			ui.Spacer(c)
-			if s.glyph(c, "bar-search", "search", "Search", 16, k.mutedForeground, false).Clicked() {
+			if s.glyphInLine(c, "bar-search", "search", "Search", 16, 4, k.mutedForeground, false).Clicked() {
 				s.openPalette()
 			}
 		}
@@ -298,8 +305,8 @@ func (s *shell) tip(c *ui.Context, e ui.Element, text string, beside bool) ui.El
 	e.Description(text)
 	// Tooltip's look: the theme's inverse, its padding, radius and shadow.
 	ui.TooltipBase(c, e, func(tip ui.Element) {
-		tip.MaxWidth(320).Padding(5, 8).Radius(5).Background(k.foreground).TextColor(k.background).
-			FontSize(textXS+1).Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2))
+		textPx(13).on(tip.MaxWidth(320).Padding(5, 8).Radius(5).Background(k.foreground).TextColor(k.background)).
+			Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2))
 		tip.Children(func() { ui.Text(c, text) })
 		tip.AttachTo(e, ui.AnchorRight, ui.AnchorLeft).MarginStart(6)
 	})

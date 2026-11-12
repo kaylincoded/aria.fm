@@ -17,8 +17,6 @@ const (
 	albumPageSize   = 50
 	topTracksShown  = 5
 	artistNameTight = -0.025 // tracking-tight, as a share of the font size
-	// text-6xl, which only the artist header uses.
-	text6XL = 60
 )
 
 // artistState is what ArtistPage keeps between frames: the two Show all
@@ -153,13 +151,13 @@ func (s *shell) artistHeader(c *ui.Context, a *types.Artist, listeners int64, w 
 		s.openArtistMenu(hdr, a)
 	}
 	hdr.Children(func() {
-		ui.Text(c, "ARTIST").FontSize(text10).LetterSpacing(0.1 * text10).TextColor(withAlpha(k.foreground, 0.55))
-		size := float32(text4XL)
+		text10.on(ui.Text(c, "ARTIST")).LetterSpacing(0.1 * text10.px).TextColor(withAlpha(k.foreground, 0.55))
+		size := text4XL
 		if w >= bpSM {
 			size = text6XL
 		}
-		ui.Text(c, a.Name).FontSize(size).FontWeight(300).LineHeight(1.25).
-			LetterSpacing(artistNameTight*size).Margin(4, 0, 0, 0)
+		size.on(ui.Text(c, a.Name)).FontWeight(300).LineHeight(1.25).
+			LetterSpacing(artistNameTight*size.px).Margin(4, 0, 0, 0)
 		// The count fades in at the END of the line so nothing on screen
 		// shifts (aria.fm-2ew3); the line always holds its height, which
 		// a non-breaking space keeps when it would otherwise be empty.
@@ -173,7 +171,7 @@ func (s *shell) artistHeader(c *ui.Context, a *types.Artist, listeners int64, w 
 		case genres == "":
 			line = " "
 		}
-		ui.Text(c, line).FontSize(textXS).FontFeatures("tnum").
+		textXS.on(ui.Text(c, line)).FontFeatures("tnum").
 			TextColor(withAlpha(k.foreground, 0.65)).Margin(8, 0, 0, 0)
 	})
 }
@@ -212,7 +210,7 @@ func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 	}
 	ui.Column(c.Key("popular")).Children(func() {
 		ui.Row(c).Margin(0, 0, 16, 0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, "Popular").FontSize(textLG).FontWeight(300)
+			textLG.on(ui.Text(c, "Popular")).FontWeight(300)
 			b := ui.ButtonBase(c.Key("play-top")).PaddingX(16).PaddingY(6).Radius(roundFull).Label("Play")
 			bg := k.primary
 			if b.Hovered() {
@@ -230,7 +228,7 @@ func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 					} else {
 						ui.Icon(c, solidIcon("play")).FontSize(12).TextColor(k.primaryFg)
 					}
-					ui.Text(c, "Play").FontSize(textXS).TextColor(k.primaryFg)
+					textXS.on(ui.Text(c, "Play")).TextColor(k.primaryFg)
 				})
 			})
 		})
@@ -285,14 +283,14 @@ func (s *shell) outlinePill(c *ui.Context, key, label string) ui.Element {
 	if b.Hovered() {
 		ink, edge = k.foreground, withAlpha(k.mutedForeground, 0.6)
 	}
-	b.BorderColor(edge).Children(func() { ui.Text(c, label).FontSize(textXS).TextColor(ink) })
+	b.BorderColor(edge).Children(func() { textXS.on(ui.Text(c, label)).TextColor(ink) })
 	return b
 }
 
 // albumSection is one release group of the discography.
 func (s *shell) albumSection(c *ui.Context, title string, albums []types.Album, w float32) {
 	ui.Column(c.Key("section-" + title)).Children(func() {
-		ui.Text(c, title).FontSize(textLG).FontWeight(300).Margin(0, 0, 16, 0)
+		textLG.on(ui.Text(c, title)).FontWeight(300).Margin(0, 0, 16, 0)
 		ui.Grid(c).Columns(gridColumns(w)).Gap(16).Children(func() {
 			for i := range albums {
 				s.artistAlbumCard(c, "album-"+itoa(i)+"-"+albums[i].ID, &albums[i])
@@ -346,7 +344,7 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 				}
 			})
 		})
-		ui.Text(c, a.Name).FontSize(textSM).SingleLine()
+		textSM.on(ui.Text(c, a.Name)).SingleLine()
 		sub := releaseYear(a.ReleaseDate)
 		switch a.AlbumType {
 		case "single":
@@ -354,7 +352,7 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 		case "compilation":
 			sub += " · Compilation"
 		}
-		ui.Text(c, sub).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).SingleLine()
+		textXS.on(ui.Text(c, sub)).TextColor(withAlpha(k.mutedForeground, 0.8)).SingleLine()
 	})
 }
 
@@ -375,7 +373,7 @@ func (s *shell) relatedArtistsSection(c *ui.Context, st *artistState, artists []
 	}
 	ui.Column(c.Key("related")).Children(func() {
 		ui.Row(c).Margin(0, 0, 16, 0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, "Fans also like").FontSize(textLG).FontWeight(300)
+			textLG.on(ui.Text(c, "Fans also like")).FontWeight(300)
 			if len(artists) > collapsed {
 				label := "Show all"
 				if st.showAllRelated {
@@ -429,7 +427,7 @@ func (s *shell) relatedArtistCard(c *ui.Context, key string, a *types.Artist) {
 					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
 				}
 			})
-			name := ui.Text(c, a.Name).FontSize(textSM).TextAlign(ui.Center).SingleLine().MinWidth(0).Margin(12, 0, 0, 0)
+			name := textSM.on(ui.Text(c, a.Name)).TextAlign(ui.Center).SingleLine().MinWidth(0).Margin(12, 0, 0, 0)
 			if hover {
 				name.Underline()
 			}

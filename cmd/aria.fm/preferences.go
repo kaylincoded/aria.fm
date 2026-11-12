@@ -135,7 +135,7 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 		}
 		// PassThrough so a press beside the dialog reaches the scrim under
 		// it, which closes.
-		ui.Row(c).Key("prefs-center").Absolute().Top(0).Left(0).Right(0).Bottom(0).
+		s.body(ui.Row(c)).Key("prefs-center").Absolute().Top(0).Left(0).Right(0).Bottom(0).
 			Justify(ui.Center).AlignItems(ui.Center).PassThrough().Children(func() {
 			// Below sm the rail becomes a strip across the top, leaving the
 			// content full width on a phone (aria.fm-b0a4).
@@ -174,7 +174,7 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 						return b.SettingsPath(), nil
 					}); done && path != "" {
 						ui.Row(c).Shrink(0).PaddingX(20).PaddingY(8).BorderWidth(1, 0, 0, 0).BorderColor(k.border).Children(func() {
-							ui.Text(c, strings.ToUpper(path)).Font(fontMono).FontSize(text10).LetterSpacing(1).
+							text10.on(ui.Text(c, strings.ToUpper(path)).Font(fontMono)).LetterSpacing(1).
 								TextColor(withAlpha(k.mutedForeground, 0.5)).SingleLine().MinWidth(0)
 						})
 					}
@@ -268,7 +268,7 @@ func (s *shell) prefsRail(c *ui.Context, p *prefs, w float32) {
 		if sm {
 			ui.Row(c).PaddingX(12).PaddingY(8).Margin(0, 0, 4, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, icon("settings")).FontSize(12).TextColor(withAlpha(k.mutedForeground, 0.6))
-				ui.Text(c, "PREFERENCES").Font(fontMono).FontSize(text10).LetterSpacing(1).
+				text10.on(ui.Text(c, "PREFERENCES").Font(fontMono)).LetterSpacing(1).
 					TextColor(withAlpha(k.mutedForeground, 0.6))
 			})
 		}
@@ -295,7 +295,7 @@ func (s *shell) prefsRail(c *ui.Context, p *prefs, w float32) {
 					// don't fit across a phone, and the one label doubles
 					// as the pane title.
 					if active || sm {
-						ui.Text(c, t.label).FontSize(textSM).TextColor(ink)
+						textSM.on(ui.Text(c, t.label)).TextColor(ink)
 					}
 				})
 			})
@@ -321,7 +321,7 @@ func (s *shell) prefsHeader(c *ui.Context, p *prefs, w float32) {
 	k := &s.k
 	ui.Row(c).Shrink(0).PaddingX(20).PaddingY(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 		BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
-		ui.Text(c, prefsTabTitle(p.tab)).FontSize(textSM).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
+		textSM.on(ui.Text(c, prefsTabTitle(p.tab))).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
 		if s.prefsClose(c, "close-header").Clicked() {
 			s.closePreferences()
 		}
@@ -353,8 +353,8 @@ func (s *shell) prefsRow(c *ui.Context, key, title, desc string, control func())
 	k := &s.k
 	ui.Row(c).Key(key).Gap(16).AlignItems(ui.Start).Justify(ui.SpaceBetween).Children(func() {
 		ui.Column(c).Grow(1).Basis(0).MinWidth(prefsLabelFloor(c, title, desc)).Children(func() {
-			ui.Text(c, title).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.9))
-			ui.Text(c, desc).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7))
+			textSM.on(ui.Text(c, title)).TextColor(withAlpha(k.foreground, 0.9))
+			textXS.on(ui.Text(c, desc)).TextColor(withAlpha(k.mutedForeground, 0.7))
 		})
 		ui.Row(c).Shrink(0).Margin(2, 0, 0, 0).Children(control)
 	})
@@ -371,9 +371,9 @@ func prefsLabelFloor(c *ui.Context, title, desc string) float32 {
 	for _, part := range []struct {
 		text string
 		size float32
-	}{{title, textSM}, {desc, textXS}} {
+	}{{title, textSM.px}, {desc, textXS.px}} {
 		for _, word := range strings.Fields(part.text) {
-			w, _ := c.MeasureText(0, ui.Span{Text: word, Font: fontSans, Size: part.size})
+			w, _ := c.MeasureText(0, ui.Span{Text: word, Font: fontSans, Size: part.size, LetterSpacing: bodyTracking})
 			floor = max(floor, w)
 		}
 	}
@@ -507,7 +507,7 @@ func (s *shell) channelChoice(c *ui.Context, p *prefs) {
 					func() { p.channel = prev },
 					func() error { return s.b.SetUpdateChannel(next) })
 			}
-			b.Children(func() { ui.Text(c, ch.label).FontSize(textXS).TextColor(ink).NoWrap() })
+			b.Children(func() { textXS.on(ui.Text(c, ch.label)).TextColor(ink).NoWrap() })
 		}
 	})
 }
@@ -535,8 +535,8 @@ func (s *shell) managedChannelRow(c *ui.Context, p *prefs, src updater.InstallSo
 	ui.Column(c).Key("update-channel").Gap(6).Children(func() {
 		// Title and description as prefsRow sets them, with no gap between.
 		ui.Column(c).Children(func() {
-			ui.Text(c, "Update channel").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.9))
-			ui.Text(c, detail).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7))
+			textSM.on(ui.Text(c, "Update channel")).TextColor(withAlpha(k.foreground, 0.9))
+			textXS.on(ui.Text(c, detail)).TextColor(withAlpha(k.mutedForeground, 0.7))
 		})
 		if src.SwitchCommand == "" {
 			return
@@ -544,7 +544,7 @@ func (s *shell) managedChannelRow(c *ui.Context, p *prefs, src updater.InstallSo
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Grow(1).Basis(0).MinWidth(0).PaddingX(10).PaddingY(4).Radius(roundMD).
 				BorderWidth(1).BorderColor(k.border).Background(withAlpha(k.background, 0.6)).Children(func() {
-				ui.Text(c, src.SwitchCommand).Font(fontMono).FontSize(textXS).
+				textXS.on(ui.Text(c, src.SwitchCommand).Font(fontMono)).
 					TextColor(withAlpha(k.foreground, 0.9)).MaxLines(1).Ellipsis("…")
 			})
 			// The button says it was copied, for 1.5s, and nothing else
@@ -565,7 +565,7 @@ func (s *shell) managedChannelRow(c *ui.Context, p *prefs, src updater.InstallSo
 				s.pendingClipboard = src.SwitchCommand
 				p.copiedUntil = c.Now().Add(copiedFor)
 			}
-			b.Children(func() { ui.Text(c, label).FontSize(textXS).TextColor(ink).NoWrap() })
+			b.Children(func() { textXS.on(ui.Text(c, label)).TextColor(ink).NoWrap() })
 		})
 	})
 }
@@ -601,7 +601,7 @@ func (s *shell) hintModes(c *ui.Context, p *prefs) {
 					func() { p.settings.UI.HotkeyHints = current; s.setHintMode(current) },
 					func() error { return s.b.SetHotkeyHints(next) })
 			}
-			b.Children(func() { ui.Text(c, m.label).FontSize(textXS).TextColor(ink).NoWrap() })
+			b.Children(func() { textXS.on(ui.Text(c, m.label)).TextColor(ink).NoWrap() })
 		}
 	})
 }
@@ -652,7 +652,7 @@ func (s *shell) displayScaleRow(c *ui.Context) {
 				if b.Clicked() {
 					s.zoomReset(c.Now())
 				}
-				b.Children(func() { ui.Text(c, "Reset").FontSize(textXS).TextColor(ink) })
+				b.Children(func() { textXS.on(ui.Text(c, "Reset")).TextColor(ink) })
 			})
 			// Same recessed track as the hotkey-hint segmented control,
 			// holding a stepper instead of options: minus, the live value,
@@ -661,7 +661,7 @@ func (s *shell) displayScaleRow(c *ui.Context) {
 				Background(withAlpha(k.background, 0.6)).AlignItems(ui.Center).Children(func() {
 				s.zoomStepButton(c, "zoom-out", "minus", "Decrease display scale", -1, z.factor <= zoomSteps[0])
 				// Tabular width so the buttons don't re-center on every step.
-				ui.Text(c, zoomLabel(z.factor)).Width(44).TextAlign(ui.Center).FontSize(textXS).
+				textXS.on(ui.Text(c, zoomLabel(z.factor)).Width(44).TextAlign(ui.Center)).
 					FontFeatures("tnum").TextColor(withAlpha(k.foreground, 0.9))
 				s.zoomStepButton(c, "zoom-in", "plus", "Increase display scale", 1, z.factor >= zoomSteps[len(zoomSteps)-1])
 			})
@@ -672,7 +672,10 @@ func (s *shell) displayScaleRow(c *ui.Context) {
 func (s *shell) zoomStepButton(c *ui.Context, key, glyph, label string, direction int, atEnd bool) {
 	k := &s.k
 	disabled := !zoomSupported() || atEnd
-	b := ui.ButtonBase(c.Key(key)).PaddingX(8).PaddingY(4).Radius(roundMD).Label(label).
+	// px-2 py-1 around `.press`, which stands on the baseline of the
+	// button's line: 24 and the padding tall, not the 13px glyph's 21.
+	above, below := textBase.standing(13)
+	b := ui.ButtonBase(c.Key(key)).Padding(4+above, 8, 4+below, 8).Radius(roundMD).Label(label).
 		Disabled(disabled)
 	ink := k.mutedForeground
 	if b.Hovered() && !disabled {
@@ -698,9 +701,8 @@ func (s *shell) appearanceTab(c *ui.Context, p *prefs, w float32) {
 	}
 	ui.Column(c).Gap(16).Children(func() {
 		ui.Column(c).Children(func() {
-			ui.Text(c, "Theme").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.9))
-			ui.Text(c, "Pick the vibe that matches your personality (or desktop theme).").
-				FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7))
+			textSM.on(ui.Text(c, "Theme")).TextColor(withAlpha(k.foreground, 0.9))
+			textXS.on(ui.Text(c, "Pick the vibe that matches your personality (or desktop theme).")).TextColor(withAlpha(k.mutedForeground, 0.7))
 		})
 		// A stored theme this build cannot resolve already fell back at
 		// startup. Say so here rather than leaving the list looking like
@@ -708,7 +710,7 @@ func (s *shell) appearanceTab(c *ui.Context, p *prefs, w float32) {
 		if t.fallback != "" {
 			ui.Row(c).PaddingX(12).PaddingY(8).Radius(roundMD).BorderWidth(1).
 				BorderColor(withAlpha(k.warning, 0.5)).Background(withAlpha(k.warning, 0.1)).Children(func() {
-				ui.Text(c, t.fallback).FontSize(textXS).TextColor(withAlpha(k.foreground, 0.8)).Grow(1).MinWidth(0)
+				textXS.on(ui.Text(c, t.fallback)).TextColor(withAlpha(k.foreground, 0.8)).Grow(1).MinWidth(0)
 			})
 		}
 		// A grid of tiles, each a miniature aria.fm (aria.fm-gqjo): the
@@ -774,9 +776,9 @@ func (s *shell) themeTile(c *ui.Context, p *prefs, choice themeChoice, active bo
 				})
 			})
 			ui.Row(c).Margin(6, 0, 0, 0).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, choice.name).FontSize(textXS).TextColor(withAlpha(k.foreground, 0.9)).SingleLine().MinWidth(0)
+				textXS.on(ui.Text(c, choice.name)).TextColor(withAlpha(k.foreground, 0.9)).SingleLine().MinWidth(0)
 				if choice.mode == "light" {
-					ui.Text(c, "LIGHT").FontSize(9).LetterSpacing(0.9).TextColor(withAlpha(k.mutedForeground, 0.6))
+					textPx(9).on(ui.Text(c, "LIGHT")).LetterSpacing(0.9).TextColor(withAlpha(k.mutedForeground, 0.6))
 				}
 				if active {
 					ui.Spacer(c)

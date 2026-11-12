@@ -937,8 +937,8 @@ func TestPreferenceRowKeepsItsWordsWholeWhenNarrow(t *testing.T) {
 			t.Fatalf("no %q row", c.title)
 		}
 		// The tester reports the window's pixels. Two words: two lines of
-		// text-sm at most, about 18 each, and at least the longer word wide.
-		lines := box.H / c.zoom / 18
+		// text-sm at most, 20 each, and at least the longer word wide.
+		lines := box.H / c.zoom / textSM.line
 		if lines > 2.2 || box.W/c.zoom < 40 {
 			t.Errorf("at %v%% the %q label is %v wide and %.1f lines tall: its words are broken up", c.zoom*100, c.title, box.W/c.zoom, lines)
 		}

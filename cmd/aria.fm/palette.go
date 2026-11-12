@@ -122,7 +122,7 @@ func (s *shell) commandPalette(c *ui.Context, w float32) {
 	ui.Overlay(c, func() {
 		// The scrim: bg-scrim/70 over a backdrop-blur-sm, which is 8px in
 		// Tailwind v4 (backdropblur.go).
-		back := ui.Column(c).Key("palette").Absolute().Top(0).Left(0).Right(0).Bottom(0).Modal()
+		back := s.body(ui.Column(c)).Key("palette").Absolute().Top(0).Left(0).Right(0).Bottom(0).Modal()
 		backdropBlur(back, 8, withAlpha(k.scrim, 0.7), 0)
 		p.trackPointer(back)
 		back.Children(func() {
@@ -199,11 +199,11 @@ func (s *shell) paletteInput(c *ui.Context, p *paletteState, rows []paletteRow) 
 	k := &s.k
 	ui.Row(c).Shrink(0).PaddingX(16).PaddingY(14).Gap(8).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
-		in := ui.TextInput(c.Key("palette-query"), &p.query).
+		in := textSM.on(ui.TextInput(c.Key("palette-query"), &p.query).
 			Placeholder("Search tracks, artists, albums — or jump to…").Label("Command palette").
 			// The dialog's visually hidden Description (aria.fm-135s).
 			Description("Search tracks, artists, albums and playlists, or jump to a page.").
-			Grow(1).MinWidth(0).FontSize(textSM).Background(ui.Color{}).BorderWidth(0).Padding(0).AutoFocus()
+			Grow(1).MinWidth(0)).Background(ui.Color{}).BorderWidth(0).Padding(0).AutoFocus()
 		if in.Changed() {
 			p.typedAt, p.userNav = c.Now(), false
 			s.closeMenu()
@@ -212,8 +212,10 @@ func (s *shell) paletteInput(c *ui.Context, p *paletteState, rows []paletteRow) 
 		// arrows, Enter, and Ctrl/⌘+Enter to play the selected track.
 		in.OnTextKey(func(key ui.TextKey) bool { return s.paletteKey(p, rows, key) })
 		if p.query != "" {
-			// right-2.5 against the field's pr-10.
-			if s.glyphPad(c, "palette-clear", "x", "Clear search", 14, 4, k.mutedForeground).Margin(0, -6, 0, 0).Clicked() {
+			// right-2.5 against the field's pr-10, and absolute: its 22px
+			// are over the field's 20px line, not a reason for the band to
+			// grow by the difference.
+			if s.glyphPad(c, "palette-clear", "x", "Clear search", 14, 4, k.mutedForeground).Margin(-1, -6, -1, 0).Clicked() {
 				p.query, p.typedAt, p.userNav = "", c.Now(), false
 				in.Focus()
 			}
@@ -312,13 +314,13 @@ func (s *shell) paletteList(c *ui.Context, p *paletteState, rows []paletteRow, h
 			if p.loading {
 				msg = "Searching…"
 			}
-			ui.Text(c, msg).PaddingY(32).Grow(1).TextAlign(ui.Center).FontSize(textSM).TextColor(k.mutedForeground)
+			textSM.on(ui.Text(c, msg).PaddingY(32).Grow(1).TextAlign(ui.Center)).TextColor(k.mutedForeground)
 			return
 		}
 		// The catalog's in-flight state, shown while library hits are
 		// already on screen: the empty line only covers the zero-row case.
 		if p.loading && !p.have && len(rows) > 0 {
-			ui.Text(c, "Searching…").PaddingY(12).Grow(1).TextAlign(ui.Center).FontSize(textXS).TextColor(k.mutedForeground)
+			textXS.on(ui.Text(c, "Searching…").PaddingY(12).Grow(1).TextAlign(ui.Center)).TextColor(k.mutedForeground)
 		}
 		for i := range rows {
 			s.paletteRow(c, p, &rows[i], i)
@@ -337,8 +339,8 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 	k := &s.k
 	var heading ui.Element
 	if r.group != "" {
-		heading = ui.Text(c, strings.ToUpper(r.group)).Key("h"+r.value).Padding(8, 8, 4, 8).
-			FontSize(11).FontWeight(700).LetterSpacing(0.88).TextColor(k.mutedForeground)
+		heading = textPx(11).on(ui.Text(c, strings.ToUpper(r.group)).Key("h"+r.value).Padding(8, 8, 4, 8)).
+			FontWeight(700).LetterSpacing(0.88).TextColor(k.mutedForeground)
 	}
 	selected := p.sel == r.value
 	py := float32(8)
@@ -382,11 +384,11 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 				if r.emph {
 					q = normQuery(strings.TrimSpace(p.query))
 				}
-				emph(c, r.title, q, k.foreground, false).FontSize(textSM).SingleLine().MinWidth(0)
+				textSM.on(emph(c, r.title, q, k.foreground, false)).SingleLine().MinWidth(0)
 				if r.subtitle != "" || len(r.artists) > 0 {
 					ui.Row(c).MinWidth(0).Clip().Children(func() {
 						if r.subtitle != "" {
-							ui.Text(c, r.subtitle).FontSize(textXS).TextColor(k.mutedForeground).Shrink(0)
+							textXS.on(ui.Text(c, r.subtitle)).TextColor(k.mutedForeground).Shrink(0)
 						}
 						// The same contract as a TrackRow's artists: each
 						// one a link, and the row's own menu on a
@@ -458,9 +460,9 @@ func (s *shell) paletteExit(c *ui.Context, p *paletteState, r *paletteRow) {
 	row.Children(func() {
 		ui.Row(c).Grow(1).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon("search")).FontSize(15).TextColor(ink)
-			ui.Text(c, r.title).FontSize(textSM).TextColor(ink).SingleLine().MinWidth(0).Shrink(1)
+			textSM.on(ui.Text(c, r.title)).TextColor(ink).SingleLine().MinWidth(0).Shrink(1)
 			ui.Spacer(c)
-			ui.Text(c, "→").FontSize(textSM).TextColor(withAlpha(k.mutedForeground, 0.6))
+			textSM.on(ui.Text(c, "→")).TextColor(withAlpha(k.mutedForeground, 0.6))
 		})
 	})
 }

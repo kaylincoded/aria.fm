@@ -50,16 +50,16 @@ func (s *shell) signInStage(c *ui.Context, w float32) {
 		s.stageBand(c)
 		ui.Column(c).Grow(1).MinHeight(0).Clip().Draw(s.signInMark).Children(func() {
 			ui.Row(c).Grow(1).PaddingX(px).AlignItems(ui.Center).Children(func() {
-				col := chWidth(c, 46, textBase)
+				col := chWidth(c, 46, textBase.px)
 				ui.Column(c).MaxWidth(col).Children(func() {
 					headline := clampF(30, 0.039*w, 50)
 					// text-balance: wrapped, the lines come out near equal.
 					balanced := balancedWidth(c, min(col, w-2*px), ui.Span{
 						Text: signInHeadline, Font: fontSans, Size: headline, Weight: 300, LetterSpacing: -0.028 * headline,
 					})
-					ui.Text(c, signInHeadline).FontSize(headline).FontWeight(300).LineHeight(1.04).
+					textPx(headline).on(ui.Text(c, signInHeadline)).FontWeight(300).LineHeight(1.04).
 						LetterSpacing(-0.028*headline).MaxWidth(balanced).Margin(0, 0, 18, 0)
-					ui.Text(c, signInSub).FontSize(15).LineHeight(1.55).TextColor(k.mutedForeground).
+					textPx(15).on(ui.Text(c, signInSub)).LineHeight(1.55).TextColor(k.mutedForeground).
 						MaxWidth(chWidth(c, 44, 15)).Margin(0, 0, 30, 0)
 					// inline-flex: the button hugs its label rather than
 					// taking the column's width.
@@ -75,17 +75,17 @@ func (s *shell) signInStage(c *ui.Context, w float32) {
 					b.Background(bg).Opacity(dim(s.conn.busy, 0.4)).Children(func() {
 						ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 							ui.Icon(c, icon("log-in")).FontSize(15).TextColor(k.primaryFg)
-							ui.Text(c, signInPrimary).FontSize(textSM).FontWeight(500).
-								LetterSpacing(-0.01 * textSM).TextColor(k.primaryFg)
+							textSM.on(ui.Text(c, signInPrimary)).FontWeight(500).
+								LetterSpacing(-0.01 * textSM.px).TextColor(k.primaryFg)
 						})
 					})
-					ui.Text(c, signInFine).FontSize(textXS).LineHeight(1.5).
-						TextColor(withAlpha(k.mutedForeground, 0.7)).MaxWidth(chWidth(c, 42, textXS)).Margin(16, 0, 0, 0)
+					textXS.on(ui.Text(c, signInFine)).LineHeight(1.5).
+						TextColor(withAlpha(k.mutedForeground, 0.7)).MaxWidth(chWidth(c, 42, textXS.px)).Margin(16, 0, 0, 0)
 				})
 			})
 		})
 		ui.Row(c).Shrink(0).Padding(0, px, 22, px).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, s.acct.version).FontSize(11.5).TextColor(withAlpha(k.mutedForeground, 0.55))
+			textPx(11.5).on(ui.Text(c, s.acct.version)).TextColor(withAlpha(k.mutedForeground, 0.55))
 		})
 	})
 }
@@ -100,10 +100,9 @@ func (s *shell) credentialStage(c *ui.Context, _ float32) {
 		s.stageBand(c)
 		ui.Column(c).Grow(1).PaddingX(48).Justify(ui.Center).Children(func() {
 			ui.Column(c).MaxWidth(576).Children(func() {
-				ui.Text(c, "This window isn't connected to aria.fm.").FontSize(text3XL).
-					FontWeight(400).LetterSpacing(-0.025 * text3XL)
-				ui.Text(c, "Open aria.fm from the app. If you started its server yourself, use the link it printed.").
-					FontSize(textBase).TextColor(k.mutedForeground).Margin(16, 0, 0, 0)
+				text3XL.on(ui.Text(c, "This window isn't connected to aria.fm.")).
+					FontWeight(400).LetterSpacing(-0.025 * text3XL.px)
+				textBase.on(ui.Text(c, "Open aria.fm from the app. If you started its server yourself, use the link it printed.")).TextColor(k.mutedForeground).Margin(16, 0, 0, 0)
 			})
 		})
 	})
@@ -116,8 +115,8 @@ func (s *shell) stageBand(c *ui.Context) {
 	k := &s.k
 	s.brandBand(ui.Row(c).Shrink(0).AlignItems(ui.Center), 16, true).Children(func() {
 		ui.Row(c).Children(func() {
-			ui.Text(c, "aria").Font(fontWordmark).FontSize(textXL).LetterSpacing(-0.5)
-			ui.Text(c, ".fm").Font(fontWordmark).FontSize(textXL).LetterSpacing(-0.5).TextColor(k.primary)
+			textXL.on(ui.Text(c, "aria").Font(fontWordmark)).LetterSpacing(-0.5)
+			textXL.on(ui.Text(c, ".fm").Font(fontWordmark)).LetterSpacing(-0.5).TextColor(k.primary)
 		})
 	})
 }
@@ -256,8 +255,8 @@ func (s *shell) accountBlocked(c *ui.Context, state string) {
 		Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Padding(64, 24, 64, 24).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, thinIcon("alert-triangle", 1.25)).FontSize(48).TextColor(withAlpha(k.mutedForeground, 0.4))
-			ui.Text(c, title).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.8)).TextAlign(ui.Center)
-			ui.Text(c, hint).FontSize(textXS).LineHeight(1.625).TextColor(withAlpha(k.mutedForeground, 0.6)).
+			textSM.on(ui.Text(c, title)).TextColor(withAlpha(k.foreground, 0.8)).TextAlign(ui.Center)
+			textXS.on(ui.Text(c, hint)).LineHeight(1.625).TextColor(withAlpha(k.mutedForeground, 0.6)).
 				MaxWidth(384).TextAlign(ui.Center)
 			b := ui.ButtonBase(c.Key("blocked-sign-out")).PaddingX(16).PaddingY(8).Radius(roundMD).
 				Label("Sign out").Disabled(s.conn.busy).Margin(4, 0, 0, 0)
@@ -271,7 +270,7 @@ func (s *shell) accountBlocked(c *ui.Context, state string) {
 			b.Background(bg).Opacity(dim(s.conn.busy, 0.4)).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, icon("log-out")).FontSize(14).TextColor(k.foreground)
-					ui.Text(c, "Sign out").FontSize(textSM).TextColor(k.foreground)
+					textSM.on(ui.Text(c, "Sign out")).TextColor(k.foreground)
 				})
 			})
 		})

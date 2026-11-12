@@ -82,7 +82,7 @@ func (s *shell) queuePanel(c *ui.Context, w float32) {
 			BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, icon("list-music")).FontSize(14).TextColor(withAlpha(k.foreground, 0.9))
-				ui.Text(c, "Queue").FontSize(textSM).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
+				textSM.on(ui.Text(c, "Queue")).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
 			})
 			b := ui.ButtonBase(c.Key("close-queue")).Padding(4).Radius(rounded).Label("Close queue")
 			ink := withAlpha(k.mutedForeground, 0.8)
@@ -132,24 +132,26 @@ func (s *shell) queueSections(c *ui.Context, st *queuePanel, w float32) {
 		ui.Column(c.Key("next")).Children(func() {
 			if len(q.Queue) == 0 {
 				s.queueHeading(c, "Next up (0)", 8)
-				ui.Text(c, "Queue is empty.").FontSize(textXS).Italic().TextColor(withAlpha(k.mutedForeground, 0.6))
+				textXS.on(ui.Text(c, "Queue is empty.")).Italic().TextColor(withAlpha(k.mutedForeground, 0.6))
 				return
 			}
 			// mb-2, less the list's gap under this row.
 			s.queueHeading(c, "Next up ("+itoa(len(q.Queue))+")", 8-listGap)
 		})
 	}
-	headedList(c.Key("queue-list"), &st.list, len(q.Queue),
+	// text-sm is the body's, so its text-[10px] headings stand in that
+	// line: 10 × 20/14, not the 15 of the document's.
+	textSM.on(headedList(c.Key("queue-list"), &st.list, len(q.Queue),
 		func(i int) string { return q.Queue[i].URI },
 		head,
 		func(i int) {
 			s.trackRow(c, "q", &q.Queue[i], trackRowOpts{dense: true, onPlay: s.playQueueAt}, w)
-		}, nil).Grow(1).MinHeight(0).PaddingX(16).PaddingY(12).Gap(listGap)
+		}, nil)).Grow(1).MinHeight(0).PaddingX(16).PaddingY(12).Gap(listGap)
 }
 
 // queueHeading is the panel's section label, with the margin under it.
 func (s *shell) queueHeading(c *ui.Context, label string, under float32) {
-	ui.Text(c.Key("heading"), strings.ToUpper(label)).Margin(0, 0, under, 0).FontSize(text10).
+	text10.on(ui.Text(c.Key("heading"), strings.ToUpper(label)).Margin(0, 0, under, 0)).
 		LetterSpacing(1).TextColor(withAlpha(s.k.mutedForeground, 0.8))
 }
 

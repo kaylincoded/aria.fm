@@ -107,7 +107,7 @@ func (s *shell) noMatches(c *ui.Context) {
 				s.searchCatalog(query)
 			}
 			b.BorderColor(border).Children(func() {
-				ui.Text(c, "Search the catalog instead").FontSize(textSM).TextColor(k.foreground)
+				textSM.on(ui.Text(c, "Search the catalog instead")).TextColor(k.foreground)
 			})
 		})
 }

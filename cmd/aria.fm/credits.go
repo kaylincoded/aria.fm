@@ -40,16 +40,15 @@ func (s *shell) creditsModal(c *ui.Context, w float32) {
 		// A fixed height, not a max, so the dialog doesn't jump when the
 		// credits replace "Loading…"; the max only so a short window cannot
 		// push it off screen.
-		panel.Width(440).MaxWidth(0.9*w).Height(460).MaxHeight(0.85*wh).Radius(rounded).
+		s.body(panel).Width(440).MaxWidth(0.9*w).Height(460).MaxHeight(0.85*wh).Radius(rounded).
 			Background(k.card).BorderWidth(1).BorderColor(k.border).
-			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Clip().
-			Font(fontSans).TextColor(k.foreground).Label("Credits")
+			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Clip().Label("Credits")
 		ui.Row(c).Shrink(0).PaddingX(20).PaddingY(16).Gap(16).AlignItems(ui.Start).Justify(ui.SpaceBetween).
 			BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, "Credits").FontSize(textSM).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
+				textSM.on(ui.Text(c, "Credits")).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
 				if title != "" {
-					ui.Text(c, title).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7)).
+					textXS.on(ui.Text(c, title)).TextColor(withAlpha(k.mutedForeground, 0.7)).
 						SingleLine().MinWidth(0).Margin(2, 0, 0, 0)
 				}
 			})
@@ -78,7 +77,7 @@ func (s *shell) creditsModal(c *ui.Context, w float32) {
 					msg = "Spotify has no credits for this track."
 				}
 				ui.Column(c).Grow(1).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, msg).FontSize(textXS).TextColor(ink).TextAlign(ui.Center)
+					textXS.on(ui.Text(c, msg)).TextColor(ink).TextAlign(ui.Center)
 				})
 				return
 			}
@@ -88,7 +87,7 @@ func (s *shell) creditsModal(c *ui.Context, w float32) {
 				}
 				if len(credits.SourceNames) > 0 {
 					ui.Column(c).Padding(4, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(k.border).Children(func() {
-						ui.Text(c, strings.Join(credits.SourceNames, " · ")).FontSize(11).
+						textPx(11).on(ui.Text(c, strings.Join(credits.SourceNames, " · "))).
 							TextColor(withAlpha(k.mutedForeground, 0.6)).Margin(12, 0, 0, 0)
 					})
 				}
@@ -108,14 +107,14 @@ func (s *shell) creditsModal(c *ui.Context, w float32) {
 func (s *shell) creditRole(c *ui.Context, key int, role types.CreditRole) {
 	k := &s.k
 	ui.Column(c).Key(key).Children(func() {
-		ui.Text(c, strings.ToUpper(role.Title)).Font(fontMono).FontSize(text10).LetterSpacing(0.1 * text10).
+		text10.on(ui.Text(c, strings.ToUpper(role.Title)).Font(fontMono)).LetterSpacing(0.1 * text10.px).
 			TextColor(withAlpha(k.mutedForeground, 0.6))
 		ui.Column(c).Gap(6).Margin(8, 0, 0, 0).Children(func() {
 			for i, a := range role.Artists {
 				ui.Row(c).Key(i).AlignItems(ui.Baseline).Children(func() {
-					ui.Text(c, a.Name).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.9))
+					textSM.on(ui.Text(c, a.Name)).TextColor(withAlpha(k.foreground, 0.9))
 					if len(a.Subroles) > 0 {
-						ui.Text(c, strings.Join(a.Subroles, ", ")).FontSize(textXS).
+						textXS.on(ui.Text(c, strings.Join(a.Subroles, ", "))).
 							TextColor(withAlpha(k.mutedForeground, 0.6)).Margin(0, 0, 0, 8)
 					}
 				})

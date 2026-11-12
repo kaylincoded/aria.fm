@@ -109,7 +109,7 @@ func (s *shell) playlistPage(c *ui.Context, r route, w float32) {
 		tail = func() { s.skeletonList(c, 8) }
 	case paging:
 		tail = func() {
-			ui.Text(c, "Loading…").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
+			textXS.on(ui.Text(c, "Loading…")).TextColor(withAlpha(k.mutedForeground, 0.8)).
 				TextAlign(ui.Center).PaddingY(12).FillWidth()
 		}
 	}
@@ -169,20 +169,20 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 			if p.Public {
 				kind = "playlist"
 			}
-			ui.Text(c, strings.ToUpper(kind)).FontSize(text10).LetterSpacing(1).
+			text10.on(ui.Text(c, strings.ToUpper(kind))).LetterSpacing(1).
 				TextColor(withAlpha(k.foreground, 0.55))
-			size := float32(text2XL)
+			size := text2XL
 			if sm {
 				size = text4XL
 			}
-			title := ui.Text(c, p.Name).FontSize(size).FontWeight(300).LineHeight(1.25).MinWidth(0)
+			title := size.on(ui.Text(c, p.Name)).FontWeight(300).LineHeight(1.25).MinWidth(0)
 			if sm {
 				title.SingleLine()
 			} else {
 				title.MaxLines(2)
 			}
 			if desc := plainDescription(p.Description); desc != "" {
-				ui.Text(c, desc).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.75)).MaxLines(2)
+				textSM.on(ui.Text(c, desc)).TextColor(withAlpha(k.foreground, 0.75)).MaxLines(2)
 			}
 			owner := p.Owner.DisplayName
 			if owner == "" {
@@ -191,11 +191,11 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 			if owner == "" {
 				owner = "—"
 			}
-			ui.Text(c, strings.Join(nonEmpty(
+			textXS.on(ui.Text(c, strings.Join(nonEmpty(
 				"by "+owner,
 				plural(count, "track"),
 				fmtDetailDuration(totalMs),
-			), " · ")).FontSize(textXS).TextColor(withAlpha(k.foreground, 0.65)).FontFeatures("tnum")
+			), " · "))).TextColor(withAlpha(k.foreground, 0.65)).FontFeatures("tnum")
 			ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 				if play := s.playButton(c, p.URI); play.RightClicked() {
 					menu(play)

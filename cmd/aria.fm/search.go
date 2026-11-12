@@ -117,7 +117,7 @@ func (s *shell) searchPage(c *ui.Context, r route, w float32) {
 	p.shown = shown
 	head := func() {
 		ui.Column(c).Margin(0, 0, 24-listGap, 0).FillWidth().Children(func() {
-			ui.Text(c, "Search").FontSize(text2XL).FontWeight(300).Margin(0, 0, 16, 0)
+			text2XL.on(ui.Text(c, "Search")).FontWeight(300).Margin(0, 0, 16, 0)
 			s.searchField(c, p, autoFocus)
 			ui.Row(c).Gap(4).AlignItems(ui.Center).Margin(16, 0, 0, 0).Children(func() {
 				for _, t := range searchTabs {
@@ -221,9 +221,9 @@ func (s *shell) searchField(c *ui.Context, p *searchState, autoFocus bool) {
 	ui.Row(c).Height(38).Radius(rounded).Background(k.card).BorderWidth(1).BorderColor(border).
 		PaddingX(12).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, icon("search")).FontSize(16).TextColor(withAlpha(k.mutedForeground, 0.8)).Shrink(0)
-		in := ui.TextInput(c.Key("search-query"), &p.query).
+		in := textSM.on(ui.TextInput(c.Key("search-query"), &p.query).
 			Placeholder("Artists, albums, tracks, playlists…").Label("Search").
-			Grow(1).MinWidth(0).FontSize(textSM).Background(ui.Color{}).BorderWidth(0).Padding(0)
+			Grow(1).MinWidth(0)).Background(ui.Color{}).BorderWidth(0).Padding(0)
 		// autoFocus can't do this on the web, where the page never
 		// unmounts; here the page is built afresh on every return to the
 		// tab, so the field is type-ready as it appears.
@@ -268,7 +268,7 @@ func (s *shell) searchTabButton(c *ui.Context, p *searchState, id, label string)
 		p.kind = id
 	}
 	b.Children(func() {
-		ui.Text(c, strings.ToUpper(label)).FontSize(textXS).LetterSpacing(1.2).TextColor(ink)
+		textXS.on(ui.Text(c, strings.ToUpper(label))).LetterSpacing(1.2).TextColor(ink)
 	})
 }
 

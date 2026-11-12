@@ -207,7 +207,7 @@ func (s *shell) positionReadout(c *ui.Context, t *types.Track) {
 	if !vouched {
 		label, ink = unvouchedTime, withAlpha(k.mutedForeground, 0.45)
 	}
-	el := ui.Text(c, label+" / "+fmtTime(t.DurationMs)).Font(fontMono).FontSize(text10).
+	el := text10.on(ui.Text(c, label+" / "+fmtTime(t.DurationMs)).Font(fontMono)).
 		FontFeatures("tnum").TextColor(ink).Margin(0, 4, 0, 0).SingleLine()
 	if !vouched {
 		// App.tsx passes no age here, so the tooltip names the position

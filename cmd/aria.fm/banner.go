@@ -75,7 +75,7 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 				s.retryConnect()
 			}
 			b.Opacity(dim(s.conn.busy, 0.4)).Children(func() {
-				l := ui.Text(c, "retry now").FontSize(textXS).TextColor(ink)
+				l := textXS.on(ui.Text(c, "retry now")).TextColor(ink)
 				if b.Hovered() {
 					l.Underline()
 				}
@@ -97,7 +97,7 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 			b.Background(bg).Opacity(dim(s.conn.busy, 0.4)).Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, icon("rotate-cw")).FontSize(12).TextColor(k.destructive)
-					ui.Text(c, "Retry now").FontSize(textXS).TextColor(k.destructive)
+					textXS.on(ui.Text(c, "Retry now")).TextColor(k.destructive)
 				})
 			})
 		})
@@ -147,8 +147,8 @@ func (s *shell) banner(c *ui.Context, kind, glyph string, label func(ink ui.Colo
 	case "warn":
 		bg, border, ink = withAlpha(k.primary, 0.1), withAlpha(k.primary, 0.3), k.foreground
 	}
-	ui.Row(c).Key("banner").Shrink(0).PaddingX(16).PaddingY(8).Gap(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-		Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(border).FontSize(textXS).Children(func() {
+	textXS.on(ui.Row(c).Key("banner").Shrink(0).PaddingX(16).PaddingY(8).Gap(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).
+		Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(border)).Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
 			if glyph == "loader-2" {
 				loaderSpin(c, 14, ink)

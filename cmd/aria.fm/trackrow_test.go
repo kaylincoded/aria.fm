@@ -203,7 +203,7 @@ func TestAlbumHeroArtistsWrap(t *testing.T) {
 				t.Errorf("%d wide: %q is at x=%.0f..%.0f, cut off by the window's edge", w, a.Name, r.X, r.X+r.W)
 			}
 			// The whole name is drawn: its link is as wide as its text.
-			if textW := measureSans(a.Name, textSM); r.W+1 < textW {
+			if textW := measureSans(a.Name, textSM.px); r.W+1 < textW {
 				t.Errorf("%d wide: %q is %.0f wide in a link %.0f wide: cut short", w, a.Name, textW, r.W)
 			}
 		}
@@ -221,12 +221,13 @@ func TestAlbumHeroArtistsWrap(t *testing.T) {
 	}
 }
 
-// measureSans is the width of text on one line in the app's sans at size.
+// measureSans is the width of text on one line in the app's sans at size,
+// in the body's tracking, as the app draws it.
 func measureSans(text string, size float32) float32 {
 	registerFonts()
 	var w float32
 	tt := ui.NewTester(func(c *ui.Context) {
-		w, _ = c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: size})
+		w, _ = c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: size, LetterSpacing: bodyTracking})
 	}, 100, 100)
 	tt.Frame()
 	return w

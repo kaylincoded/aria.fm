@@ -19,18 +19,9 @@ const (
 	bpLG = 1024
 )
 
-// Tailwind sizes the ported classes name, in DIPs.
+// Tailwind's radii and the shell's fixed measures, in DIPs. The text
+// sizes are in textsize.go, with the line heights they carry.
 const (
-	text10   = 10
-	textXS   = 12
-	textSM   = 14
-	textBase = 16
-	textLG   = 18
-	textXL   = 20
-	text2XL  = 24
-	text3XL  = 30
-	text4XL  = 36
-	text5XL  = 48
 	// The theme sets --radius to 1rem, and plain `rounded` reads it
 	// (compiled: .rounded{border-radius:var(--radius)}), so it is 16px,
 	// a pill on anything short; the steps derive from it.
@@ -244,7 +235,7 @@ func (s *shell) view(c *ui.Context) {
 	if s.st.clk.running && !s.st.dragging {
 		c.After(s.st.clk.untilTick(c.Now(), float64(s.st.durationMs())))
 	}
-	root := ui.Column(c).Fill().Background(k.background).TextColor(k.foreground).Font(fontSans)
+	root := s.body(ui.Column(c).Fill().Background(k.background))
 	// Space is the transport's wherever the focus is, as the web's window
 	// keydown handler takes it before any button: claimed on the root, an
 	// element around every focus, it reaches no focused button or slider
@@ -463,11 +454,11 @@ func (s *shell) detailPlaceholder(c *ui.Context, r route) {
 	k := &s.k
 	ui.Column(c).PaddingX(24).PaddingY(24).Children(func() {
 		ui.Column(c).Margin(0, 0, 24, 0).Children(func() {
-			ui.Text(c, strings.ToUpper(r.kind)).FontSize(text10).LetterSpacing(0.1 * text10).TextColor(withAlpha(k.mutedForeground, 0.6))
-			ui.Text(c, "Coming soon").FontSize(text2XL).FontWeight(300).Margin(4, 0, 0, 0)
-			ui.Text(c, "id: "+r.id).Font(fontMono).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).Margin(4, 0, 0, 0)
+			text10.on(ui.Text(c, strings.ToUpper(r.kind))).LetterSpacing(0.1 * text10.px).TextColor(withAlpha(k.mutedForeground, 0.6))
+			text2XL.on(ui.Text(c, "Coming soon")).FontWeight(300).Margin(4, 0, 0, 0)
+			textXS.on(ui.Text(c, "id: "+r.id).Font(fontMono)).TextColor(withAlpha(k.mutedForeground, 0.8)).Margin(4, 0, 0, 0)
 		})
-		ui.Text(c, "This "+r.kind+" page lands in a follow-up. Press Esc or Alt+← to go back.").FontSize(textSM).TextColor(k.mutedForeground)
+		textSM.on(ui.Text(c, "This "+r.kind+" page lands in a follow-up. Press Esc or Alt+← to go back.")).TextColor(k.mutedForeground)
 	})
 }
 

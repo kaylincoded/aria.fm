@@ -40,13 +40,13 @@ func (s *shell) noticesRow(c *ui.Context) {
 	k := &s.k
 	ui.Row(c).Key("notices").PaddingY(8).Justify(ui.SpaceBetween).Gap(16).
 		BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
-		ui.Text(c, "Third-party notices").FontSize(textSM).TextColor(withAlpha(k.mutedForeground, 0.8))
+		textSM.on(ui.Text(c, "Third-party notices")).TextColor(withAlpha(k.mutedForeground, 0.8))
 		b := ui.ButtonBase(c.Key("open-notices")).Label("View third-party notices")
 		if b.Clicked() {
 			s.showNotices()
 		}
 		b.Children(func() {
-			l := ui.Text(c, "View").FontSize(textSM).TextColor(k.primary)
+			l := textSM.on(ui.Text(c, "View")).TextColor(k.primary)
 			if b.Hovered() {
 				l.Underline()
 			}
