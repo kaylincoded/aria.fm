@@ -440,7 +440,7 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 	// Idle or parked the line commits nothing: the web's input is disabled
 	// then, a disabled input gets no pointerup, and commitSeek never runs.
 	// A press that outlives the track (the last one ended under a scrub) or
-	// the transport (Spotify stopped answering) is let go of here; the
+	// the transport (the service stopped answering) is let go of here; the
 	// still-pressed slider otherwise read as changed on each frame and sent
 	// a Seek for a track that was gone (aria.fm-i24e.19.47).
 	commit := false

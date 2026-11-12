@@ -55,7 +55,7 @@ func TestSeekHeldWhilePlaybackEnds(t *testing.T) {
 	}
 }
 
-// The transport parks (Spotify stops answering) under a held line.
+// The transport parks (the service stops answering) under a held line.
 func TestSeekHeldWhileParking(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	rec := &pbSeeks{Backend: s.b}

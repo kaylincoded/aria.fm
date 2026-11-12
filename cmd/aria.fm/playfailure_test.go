@@ -33,9 +33,9 @@ func toastMessages(s *shell) []string {
 
 func TestPlayFailureCopy(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	err := errors.New("spotify 502: bad gateway")
+	err := errors.New("502: bad gateway")
 	s.b = &pbFailingPlay{Backend: s.b, err: err}
-	s.playInContext("spotify:album:al-2", "")
+	s.playInContext(fixtureSongs[2].Album.URI, "")
 	settle(tt)
 	got := toastMessages(s)
 	if len(got) != 1 || got[0] != formatError(err, "") {
@@ -59,10 +59,10 @@ func TestPlayFailureIsQuietWhenTheBannerCoversIt(t *testing.T) {
 		set  func(s *shell)
 		err  error
 	}{
-		{"reconnecting", func(s *shell) { s.acct.session = "reconnecting" }, errors.New("spotify 502: bad gateway")},
-		{"disconnected", func(s *shell) { s.acct.session = "disconnected" }, errors.New("spotify 502: bad gateway")},
+		{"reconnecting", func(s *shell) { s.acct.session = "reconnecting" }, errors.New("502: bad gateway")},
+		{"disconnected", func(s *shell) { s.acct.session = "disconnected" }, errors.New("502: bad gateway")},
 		{"backend down", func(s *shell) { s.conn.backendDown = true }, errors.New("connection refused")},
-		{"restriction", func(s *shell) {}, errors.New("spotify 403: Player command failed: Restriction violated")},
+		{"restriction", func(s *shell) {}, errors.New("403: Player command failed: Restriction violated")},
 	} {
 		s, tt, _ := newTestShell(t, 1280, 800, false)
 		s.b = &pbFailingPlay{Backend: s.b, err: tc.err}
