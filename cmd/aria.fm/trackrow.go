@@ -90,6 +90,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 					// the row.
 					b := ui.ButtonBase(c.Key("title")).AlignSelf(ui.Start).Justify(ui.Start).MinWidth(0).Label(t.Name).Tooltip(t.Name)
 					if b.Clicked() {
+						s.hintAlbum(&t.Album)
 						s.navAlbum(t.Album.ID)
 					}
 					if b.RightClicked() {
@@ -112,6 +113,9 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 				ui.Row(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 					b := ui.ButtonBase(c.Key("album")).Justify(ui.Start).MinWidth(0).Label(t.Album.Name)
 					if b.Clicked() {
+						if t.Album.ID != "" {
+							s.hintAlbum(&t.Album)
+						}
 						s.navAlbum(t.Album.ID)
 					}
 					if b.RightClicked() {
@@ -260,6 +264,7 @@ func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui
 			}
 			b := ui.ButtonBase(c.Key(i)).MinWidth(0).Label(a.Name)
 			if b.Clicked() {
+				s.hintArtist(a)
 				s.navArtist(a.ID)
 			}
 			if b.RightClicked() {

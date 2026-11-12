@@ -39,6 +39,16 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 		st.focusURI, st.didScroll = uri, false
 	}
 	a, done, err := load(s, "album:"+r.id, func(b Backend) (*types.Album, error) { return b.GetAlbum(r.id) })
+	// peekAlbum(id) ?? peekAlbumHint(id): while the fetch is out, the hint
+	// the previous page stashed paints the hero, and the rows wait as
+	// skeletons (aria.fm-i24e.19.24). The tracks are the fetch's alone: the
+	// TSX seeds them from the resolved entity, never from the hint.
+	hinted := false
+	if a == nil && !done {
+		if h := s.peekHintAlbum(r.id); h != nil {
+			a, hinted = h, true
+		}
+	}
 	px := float32(16)
 	if w >= bpSM {
 		px = 24
@@ -59,13 +69,13 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 	// A list or search response leaves tracks out altogether; only
 	// GetAlbum's detail fetch fills them in.
 	var tracks []types.Track
-	if a.Tracks != nil {
+	if a.Tracks != nil && !hinted {
 		tracks = a.Tracks.Items
 	}
 	// Albums over one page: the rest comes in one call, which fetches the
 	// remaining pages concurrently.
 	paging := false
-	if a.Tracks != nil && len(tracks) < a.Tracks.Total {
+	if a.Tracks != nil && !hinted && len(tracks) < a.Tracks.Total {
 		have := len(tracks)
 		rest, restDone, restErr := load(s, "album-rest:"+r.id, func(b Backend) ([]types.Track, error) {
 			return b.GetAlbumTracksAll(r.id, have)
@@ -231,6 +241,7 @@ func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32) {
 			}
 			b := ui.ButtonBase(c.Key(i)).MinWidth(0).Label(a.Name)
 			if b.Clicked() {
+				s.hintArtist(a)
 				s.navArtist(a.ID)
 			}
 			ink := withAlpha(k.foreground, 0.85)
