@@ -211,12 +211,13 @@ var artSurfaces = []struct {
 // artHeldMiB is what one screen of each surface holds decoded at 1600 wide,
 // in MiB, by how many of the window's pixels a DIP is: was with every cover
 // kept whole, whatever the display (aria.fm-i24e.24), and now with each kept
-// at the size it is drawn (aria.fm-i24e.32). At two pixels a DIP the artist
-// page's cards are drawn larger than the 300px rendition they ask for, so
-// those are whole as before.
+// at the size it is drawn (aria.fm-i24e.32). The artist page is also
+// windowed now: it built all 63 of its cards' bitmaps (19.5 MiB at one pixel
+// a DIP, 30.8 at two, where its cards are drawn larger than the 300px
+// rendition they ask for and are whole), and builds the 18 near the window.
 var artHeldMiB = map[string]map[float32]struct{ was, now float64 }{
 	"Library > Albums":       {1: {52.1, 7.0}, 2: {52.1, 28.1}},
-	"an artist page":         {1: {30.8, 19.5}, 2: {30.8, 30.8}},
+	"an artist page":         {1: {30.8, 6.9}, 2: {30.8, 9.6}},
 	"the palette, searching": {1: {41.7, 0.4}, 2: {41.7, 0.4}},
 }
 

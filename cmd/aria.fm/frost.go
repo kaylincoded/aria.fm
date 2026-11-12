@@ -27,9 +27,10 @@ const frostOpacity = 0.12
 
 // frostPanel draws fn inside the panel. heroURL is the same images[0] the
 // page registers as its backdrop, so the frost always matches it, and
-// scroller the page's scroll container, which the hero layer is aligned to.
+// stage the box of the page's scroll container, which the hero layer is
+// aligned to.
 // pad is the panel's own padding (the className's p-2 and the like).
-func (s *shell) frostPanel(c *ui.Context, key, heroURL string, scroller ui.Element, pad float32, fn func()) {
+func (s *shell) frostPanel(c *ui.Context, key, heroURL string, stage ui.Rect, pad float32, fn func()) {
 	k := &s.k
 	panel := ui.Column(c.Key("frost-" + key)).Clip().Radius(rounded).
 		BorderWidth(1).BorderColor(withAlpha(k.border, 0.5)).Background(withAlpha(k.card, 0.4))
@@ -40,7 +41,6 @@ func (s *shell) frostPanel(c *ui.Context, key, heroURL string, scroller ui.Eleme
 	// scrolls, so the last frame's is this frame's; the panel's moves
 	// every frame of a scroll, and placing the frost from it drew it a
 	// frame behind — the flicker on scroll.
-	stage := scroller.Bounds()
 	bmp := s.art.frost(heroURL)
 	_, wh := c.Size()
 	// FrostPanel fades its copy in over 300ms once it has loaded; here it

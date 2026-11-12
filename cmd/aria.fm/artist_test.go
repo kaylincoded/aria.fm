@@ -16,8 +16,10 @@ func openArtist(t *testing.T, w, h int) (*shell, *testerShell) {
 	return s, &testerShell{tt: tt, calls: calls}
 }
 
+// The window is tall enough to show every section: the page builds the rows
+// in view (aria.fm-i24e.32), and at 800 high the last sections are below it.
 func TestArtistPageShowsHeaderAndSections(t *testing.T) {
-	_, h := openArtist(t, 1280, 800)
+	_, h := openArtist(t, 1280, 2600)
 	for _, want := range []string{
 		"ARTIST",
 		"Dayseeker",
