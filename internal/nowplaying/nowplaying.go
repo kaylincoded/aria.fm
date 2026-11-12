@@ -1,14 +1,18 @@
-// Package nowplaying publishes playback metadata and receives media-key /
-// Control Center commands on platforms with a system "Now Playing" surface.
+// Package nowplaying decides what the system's "Now Playing" surface shows
+// and when it has to be told: macOS's Control Center and menu bar entry,
+// and with it the media keys and headset buttons (MPNowPlayingInfoCenter,
+// MPRemoteCommandCenter). It is the macOS sibling of internal/mpris.
 //
-// It is the macOS sibling of internal/mpris: MPNowPlayingInfoCenter and
-// MPRemoteCommandCenter. The audio-producing process owns both surfaces
-// (aria.fm-npm), and that is the app itself.
-//
-// darwin uses purego/objc (no CGo, so the CGO_ENABLED=0 universal cross-build
-// keeps working). Other platforms get a stub whose NewServer errors, which app
-// startup logs and ignores.
+// The package is pure Go and talks to the system through Center. The app's
+// window toolkit owns the macOS side (MyGo's NowPlaying, wired up in
+// cmd/aria.fm): it registers the remote commands on the main thread and
+// AppKit's own loop delivers them. An earlier implementation here pumped a
+// CFRunLoop of its own and turned the process into a UI element
+// (TransformProcessType), which was right for a windowless helper and would
+// take the Dock icon from an app (aria.fm-i24e.19.12).
 package nowplaying
+
+import "time"
 
 // Status is the coarse playback state the OS widget reflects.
 type Status int
@@ -19,30 +23,52 @@ const (
 	StatusPaused
 )
 
-// Callbacks fires on incoming remote commands (media keys, Control Center,
-// Bluetooth). nil callbacks are skipped — the command still reports success
-// to the OS so the transport control stays enabled, it just does nothing.
-// Mirrors mpris.Callbacks minus the D-Bus-specific window verbs.
+// Callbacks are what the system's media controls ask for: the media keys,
+// Control Center, a headset. They arrive on the main thread, so each one
+// returns at once and does its work elsewhere. A nil callback is skipped.
 type Callbacks struct {
-	Play       func()
-	Pause      func()
-	TogglePlay func() // hardware play/pause keys send a single toggle
-	Next       func()
-	Previous   func()
+	Play     func()
+	Pause    func()
+	Next     func()
+	Previous func()
 	// Seek is an ABSOLUTE seek to positionMicros, from Control Center's
-	// scrubber (changePlaybackPositionCommand).
+	// scrubber.
 	Seek func(positionMicros int64)
 }
 
-// State is a full snapshot pushed via Update. Callers provide a complete
-// snapshot each push; the implementation diffs and only touches the OS when
-// something changed.
+// State is a full snapshot pushed via Presenter.Update. Callers provide a
+// complete snapshot each push; the Presenter diffs and only touches the OS
+// when something changed. A State with no Title is nothing playing here.
 type State struct {
 	Status         Status
 	Title          string
 	Artist         string
 	Album          string
-	ArtURL         string // http(s) artwork URL; fetched + decoded lazily
+	ArtURL         string // http(s) artwork URL; fetched once per URL
 	DurationMicros int64
 	PositionMicros int64
+}
+
+// Info is what Center.Set shows: a track, where playback is in it, and its
+// cover once that has been fetched.
+type Info struct {
+	Title, Artist, Album string
+	// Artwork is the cover's bytes, PNG or JPEG; nil until fetched.
+	Artwork  []byte
+	Duration time.Duration
+	Position time.Duration
+	Status   Status
+}
+
+// Center is the system's Now Playing surface. The system advances the
+// position itself while Status is StatusPlaying, so it is told again only
+// when playback jumps or its status changes.
+type Center interface {
+	// Set shows info, replacing what was shown.
+	Set(info Info)
+	// SetPlayback changes the status and position of what is shown.
+	SetPlayback(status Status, position time.Duration)
+	// Clear removes the entry: the controls no longer show the app and
+	// the media keys go to other apps.
+	Clear()
 }

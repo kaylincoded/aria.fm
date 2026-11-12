@@ -141,9 +141,9 @@ type App struct {
 	// raiseWindow and quitApp are the host's (ConnectWindow), nil without a
 	// window.
 	raiseWindow, quitApp func()
-	// nowplaying is created on the main thread by RunNowPlaying (darwin) but
-	// read from the emitLoop goroutine, so it's atomic.
-	nowplaying atomic.Pointer[nowplaying.Server]
+	// nowplaying is handed over by AttachNowPlaying (darwin) and read from
+	// the emitLoop goroutine, so it's atomic.
+	nowplaying atomic.Pointer[nowplaying.Presenter]
 
 	// Collapses concurrent pathfinder queryArtistOverview fetches for the
 	// same artist (monthly listeners + related artists ride one flight).

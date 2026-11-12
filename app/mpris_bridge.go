@@ -13,7 +13,8 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-// MPRIS and macOS Now Playing wiring: owns the servers and pushes to them.
+// MPRIS and macOS Now Playing wiring: owns the MPRIS server, is handed the
+// Now Playing presenter, and pushes to both.
 // The state mapping lives in mpris_state.go.
 
 // startMPRIS brings up the MPRIS D-Bus service for media keys and lockscreen
@@ -100,22 +101,16 @@ func ConnectWindow(a *App, raise, quit func()) {
 	a.raiseWindow, a.quitApp = raise, quit
 }
 
-// RunNowPlaying brings up the macOS Now Playing surface (MPNowPlayingInfoCenter
-// widget + MPRemoteCommandCenter media keys) and BLOCKS, pumping its run loop.
-// It MUST be called on the process's main thread — MediaPlayer and
-// TransformProcessType are main-thread-only (bead aria.fm-npm). cmd/aria-server
-// hands over the main thread after starting the HTTP server in a goroutine.
-//
-// On non-darwin the stub's NewServer errors; this logs "disabled" and then
-// blocks forever so main() still parks on it uniformly. The command callbacks
-// reuse the same App actions MPRIS drives.
-func (a *App) RunNowPlaying() {
-	cbs := nowplaying.Callbacks{
-		Play:       func() { go a.runQuietBackground(a.Resume) },
-		Pause:      func() { go a.runQuietBackground(a.Pause) },
-		TogglePlay: func() { go a.runQuietBackground(a.togglePlayback) },
-		Next:       func() { go a.runQuietBackground(a.Next) },
-		Previous:   func() { go a.runQuietBackground(a.Previous) },
+// NowPlayingCallbacks are the transport actions the system's media controls
+// drive on macOS (media keys, Control Center, a headset): the same App
+// actions MPRIS drives on Linux. They are called on the main thread, so
+// each one hands its work to a goroutine and returns.
+func (a *App) NowPlayingCallbacks() nowplaying.Callbacks {
+	return nowplaying.Callbacks{
+		Play:     func() { go a.runQuietBackground(a.Resume) },
+		Pause:    func() { go a.runQuietBackground(a.Pause) },
+		Next:     func() { go a.runQuietBackground(a.Next) },
+		Previous: func() { go a.runQuietBackground(a.Previous) },
 		Seek: func(micros int64) {
 			ms := int(micros / 1000)
 			if ms < 0 {
@@ -124,18 +119,20 @@ func (a *App) RunNowPlaying() {
 			go a.runQuietBackground(func() error { return a.Seek(ms) })
 		},
 	}
-	server, err := nowplaying.NewServer("aria.fm", cbs)
-	if err != nil {
-		// Non-darwin (or setup failure): park the main thread so the process
-		// and its HTTP goroutine stay alive, but unpark on Shutdown (a.cancel)
-		// so signal-driven shutdown still exits cleanly.
-		log.Printf("nowplaying: disabled (%v)", err)
-		<-a.ctx.Done()
-		return
+}
+
+// AttachNowPlaying gives the App the system's Now Playing surface to keep
+// current, and shows it what is playing now. The window toolkit owns the
+// surface, so cmd/aria.fm builds the presenter and hands it over before
+// Startup; without one (every platform but macOS) nothing is pushed.
+func (a *App) AttachNowPlaying(p *nowplaying.Presenter) {
+	a.nowplaying.Store(p)
+	a.mu.RLock()
+	ps := a.lastState
+	a.mu.RUnlock()
+	if ps != nil {
+		a.pushNowPlayingState(ps)
 	}
-	a.nowplaying.Store(server)
-	log.Println("nowplaying: macOS Now Playing + remote commands active")
-	server.Run() // blocks on the main thread until Shutdown → Close
 }
 
 // pushMPRISState translates the latest Spotify playback snapshot into
@@ -152,8 +149,8 @@ func (a *App) pushMPRISState(ps *types.PlaybackState) {
 }
 
 // pushNowPlayingState translates the latest Spotify playback snapshot into
-// the macOS Now Playing surface. No-op when disabled (non-darwin, or setup
-// failed). Mirrors pushMPRISState's translation.
+// the macOS Now Playing surface. No-op when none is attached (non-darwin).
+// Mirrors pushMPRISState's translation.
 func (a *App) pushNowPlayingState(ps *types.PlaybackState) {
 	np := a.nowplaying.Load()
 	if np == nil {

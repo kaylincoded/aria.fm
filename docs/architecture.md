@@ -84,9 +84,13 @@ the ones electron-builder gave them so installs in the field keep updating.
    the main thread, and records it in `cutover.json` so it happens once
    (`electronprofile.go`). `Local Storage` stays until its sidebar mode and
    zoom have been carried over (`aria.fm-i24e.6`).
-5. `a.SetEmitter(&emitter{...})`, then `go a.Startup()` (librespot event and
-   PCM callbacks, session start if signed in, saved volume and EQ, MPRIS /
-   Now Playing, `emitLoop`, `reachLoop`, auto-update check), then
+5. `a.SetEmitter(&emitter{...})`; on macOS `startNowPlaying` hands the app a
+   presenter on MyGo's `NowPlaying` (Control Center's entry and the media
+   keys: registered on the main thread, delivered by AppKit's loop, their
+   commands calling the same transport methods as MPRIS); then
+   `go a.Startup()` (librespot event and PCM callbacks, session start if
+   signed in, saved volume and EQ, MPRIS on Linux, `emitLoop`, `reachLoop`,
+   auto-update check), then
    `loadLive` seeds session, reachability, cache usage, queue, radio seed
    and the last playback snapshot from goroutines. `OnQuit` runs
    `a.Shutdown`.
