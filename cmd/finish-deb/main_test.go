@@ -423,3 +423,29 @@ func keysOf(m map[string]tarFile) []string {
 	slices.Sort(out)
 	return out
 }
+
+// The package installs one desktop entry (aria.fm-i24e.25: the Electron
+// packages' ids are not kept as extra entries). A package with two is not
+// one this tool would know which to finish, and it says so.
+func TestFinishRefusesAPackageWithTwoDesktopEntries(t *testing.T) {
+	two := append(slices.Clone(fixtureData), fixtureFile{name: "usr/share/applications/aria-shell.desktop", data: mygoEntry, mode: 0o644})
+	members, err := readAr(fixtureDeb(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	members[2].data = fixtureTarGz(t, two)
+	if _, err := finish(writeAr(members), options{keys: entryKeys(tarballEntry)}); err == nil || !strings.Contains(err.Error(), "more than one desktop entry") {
+		t.Errorf("a package with two desktop entries: err = %v", err)
+	}
+	// And the one it finishes still has one.
+	_, after, _ := finished(t)
+	n := 0
+	for _, name := range after.names {
+		if strings.HasPrefix(name, "./usr/share/applications/") && strings.HasSuffix(name, ".desktop") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the finished package installs %d desktop entries: %q", n, after.names)
+	}
+}

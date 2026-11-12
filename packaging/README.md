@@ -362,6 +362,38 @@ Two things that will bite whoever edits this file:
 - `verified:` is not decoration. The download host is `gitlab.com` and the
   homepage is `aria.fm`, and Homebrew requires the assertion when they differ.
 
+## Launcher pins
+
+A launcher pinned to a dock or panel is stored as a desktop id (GNOME's
+favorites, Plasma's `applications:<id>` launchers), and a pin whose id no
+installed entry has is dropped. The ids changed with the native release:
+
+| Package | Electron (up to 0.8.2) | Native | A pin made on 0.8.x |
+| --- | --- | --- | --- |
+| deb | `aria-shell.desktop`, `StartupWMClass=aria.fm` | `aria-fm.desktop`, `StartupWMClass=aria-fm` | dropped at the upgrade |
+| tarball, AUR, RPM | `aria.desktop`, no `StartupWMClass` | `aria-fm.desktop`, `StartupWMClass=aria-fm` | dropped at the upgrade |
+| Flatpak | `fm.aria.Client.desktop`, `StartupWMClass=aria-fm` | the same | stays |
+| AppImage | none installed (an integration tool makes its own, from the file name) | the same | the tool's business |
+| macOS | bundle `fm.aria.desktop` at `/Applications/aria.fm.app` | the same | stays |
+| Windows | a shortcut to `aria.fm.exe` under Program Files | a shortcut to `aria.fm.exe` under `%LOCALAPPDATA%\Programs` | starts the old install while it is there (aria.fm-i24e.11) |
+
+**The decision (aria.fm-i24e.25): the old pin goes, and the release notes say
+to pin again.** Each package installs exactly one desktop entry,
+`aria-fm.desktop`; `TestEveryPackageInstallsOneDesktopEntry` holds the
+recipes to it. Two ways to carry a pin over were weighed and turned down:
+
+- **The old id itself.** There are two old ids, and one program cannot answer
+  to both: the window's app id, the program name and the MPRIS `DesktopEntry`
+  are all `aria-fm` (aria.fm-i24e.19.51), and a Wayland shell or a portal
+  looks for the entry named after that id. Renaming the native entry back
+  per package would undo that and leave three ids.
+- **A second, hidden entry under the old id** (`NoDisplay=true`, the same
+  `Exec` and icon). The old pin would stay and open the app, but the running
+  window belongs to `aria-fm.desktop`, so while the app runs a dock would
+  show it as a second icon beside the dead pin until the user pinned that one
+  and removed the other. That is two steps and a confusing dock instead of
+  one step, for an upgrade that happens once.
+
 ## Identifiers
 
 There are four, they are not the same, and that is correct. Aligning them was
@@ -372,7 +404,7 @@ accident.
 | --- | --- | --- | --- |
 | Flatpak app ID | `fm.aria.Client` | `flatpak/fm.aria.Client.yml` | Flathub, and the AppStream component `<id>` everywhere |
 | App identifier | `fm.aria.desktop` | `identifier` in `mygo.json` | macOS `CFBundleIdentifier`, Windows uninstall key name |
-| Desktop file | `aria-fm.desktop` | mygo, from `slug` in `mygo.json` | tarball, AUR, RPM and deb; the flatpak installs `fm.aria.Client.desktop` instead |
+| Desktop file | `aria-fm.desktop` | mygo, from `slug` in `mygo.json` | tarball, AUR, RPM and deb; the flatpak installs `fm.aria.Client.desktop` instead. The Electron packages' ids are gone ("Launcher pins") |
 | MPRIS bus name | `org.mpris.MediaPlayer2.aria` | `internal/mpris` | the session bus |
 
 **Why the first two are not merged.** `fm.aria.desktop` was the Electron
