@@ -95,7 +95,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 						s.navAlbum(t.Album.ID)
 					}
 					if title.RightClicked() {
-						s.openMenu(title, s.trackMenu(t))
+						s.openTrackMenu(title, t)
 					}
 					if title.Hovered() {
 						s.warmAlbum(t.Album.ID)
@@ -106,7 +106,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 							l.Underline()
 						}
 					})
-					s.artistLinks(c, "bar-artist", t.Artists, withAlpha(k.mutedForeground, 0.8), "", s.artistMenu)
+					s.artistLinks(c, "bar-artist", t.Artists, withAlpha(k.mutedForeground, 0.8), "", s.openArtistMenu)
 				})
 				heart := ui.Row(c).Key("bar-heart").Gap(6).Shrink(0).AlignItems(ui.Center)
 				barCell(c, heart, idle, 100*time.Millisecond)
@@ -187,7 +187,7 @@ func (s *shell) barArtwork(c *ui.Context, t *types.Track, idle bool) {
 		s.navAlbum(t.Album.ID)
 	}
 	if art.RightClicked() {
-		s.openMenu(art, s.albumMenu(&t.Album))
+		s.openAlbumMenu(art, &t.Album)
 	}
 	if art.Hovered() {
 		s.warmAlbum(t.Album.ID)

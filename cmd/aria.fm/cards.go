@@ -91,7 +91,7 @@ func (s *shell) albumCard(c *ui.Context, a *types.Album, q string) {
 		s.navAlbum(a.ID)
 	}
 	if b.RightClicked() {
-		s.openMenu(b, s.albumMenu(a))
+		s.openAlbumMenu(b, a)
 	}
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
@@ -148,7 +148,7 @@ func (s *shell) artistCard(c *ui.Context, a *types.Artist, q string) {
 		s.navArtist(a.ID)
 	}
 	if b.RightClicked() {
-		s.openMenu(b, s.artistMenu(a))
+		s.openArtistMenu(b, a)
 	}
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
@@ -170,7 +170,9 @@ func (s *shell) playlistCard(c *ui.Context, p *types.Playlist, q string) {
 		s.navPlaylist(p.ID)
 	}
 	if b.RightClicked() {
-		s.openMenu(b, s.playlistMenu(p, func() { s.editPlaylist(p) }, func() { s.deletePlaylist(p) }))
+		s.openMenu(b, func() []menuItem {
+			return s.playlistMenu(p, func() { s.editPlaylist(p) }, func() { s.deletePlaylist(p) })
+		})
 	}
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {

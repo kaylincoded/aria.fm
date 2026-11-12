@@ -366,7 +366,7 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 		s.runPalette(r.onSelect)
 	}
 	if row.RightClicked() && r.menu != nil {
-		s.openMenu(row, r.menu())
+		s.openMenu(row, r.menu)
 	}
 	row.Children(func() {
 		ui.Row(c).Grow(1).Gap(12).AlignItems(ui.Center).Children(func() {
@@ -391,7 +391,7 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 						// one a link, and the row's own menu on a
 						// right-click.
 						s.artistLinks(c, "artists", r.artists, k.mutedForeground, q,
-							func(*types.Artist) []menuItem { return r.menu() })
+							func(el ui.Element, _ *types.Artist) { s.openMenu(el, r.menu) })
 					})
 				}
 			})

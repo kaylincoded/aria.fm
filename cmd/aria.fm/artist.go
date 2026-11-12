@@ -150,7 +150,7 @@ func (s *shell) artistHeader(c *ui.Context, a *types.Artist, listeners int64, w 
 	k := &s.k
 	hdr := ui.Column(c.Key("header")).Padding(44, 24, 20, 24)
 	if hdr.RightClicked() {
-		s.openMenu(hdr, s.artistMenu(a))
+		s.openArtistMenu(hdr, a)
 	}
 	hdr.Children(func() {
 		ui.Text(c, "ARTIST").FontSize(text10).LetterSpacing(0.1 * text10).TextColor(withAlpha(k.foreground, 0.55))
@@ -322,7 +322,7 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 		s.navAlbum(a.ID)
 	}
 	if card.RightClicked() {
-		s.openMenu(card, s.albumMenu(a))
+		s.openAlbumMenu(card, a)
 	}
 	pending := s.pendingPlayURI != "" && s.pendingPlayURI == a.URI
 	card.Children(func() {
@@ -414,7 +414,7 @@ func (s *shell) relatedArtistCard(c *ui.Context, key string, a *types.Artist) {
 		s.navArtist(a.ID)
 	}
 	if b.RightClicked() {
-		s.openMenu(b, s.artistMenu(a))
+		s.openArtistMenu(b, a)
 	}
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
