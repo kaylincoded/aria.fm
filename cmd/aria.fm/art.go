@@ -11,12 +11,22 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// artCacheLimit is how much decoded artwork the cache keeps: about fifteen
+// artCacheLimit is how much decoded artwork the cache keeps: about thirty
 // covers of 640×640 with their smaller levels. What the frame in front
 // draws is never dropped to meet it, so it bounds what is kept of the
 // covers that have left the window, not what a window can show
 // (aria.fm-i24e.19.8).
-const artCacheLimit = 32 << 20
+//
+// It was 32 MiB, a first guess. Measured at 1600 wide on an account's
+// shapes (artroom_test.go), one screen of Library > Albums holds 52 MiB
+// decoded, the palette's search results 42 and an artist page 31: every
+// call site asks for the size its TSX does, the largest for a card and for
+// the palette's 32px thumbnail, and a 640px cover is 2.2 MiB however small
+// it is drawn. Under what one screen holds, the limit kept nothing that
+// had left the window. 64 holds a screen of each with something over. What
+// a real library's scrolling and its hovers want of it is still to be
+// measured on one (aria.fm-i24e.24).
+const artCacheLimit = 64 << 20
 
 // artwork holds covers by URL, decoded once each. Its map belongs to the main
 // thread; downloads run beside it, a few at a time.
@@ -62,6 +72,8 @@ type artwork struct {
 	palettes     map[string]paletteHeld
 	paletteLimit int
 	sources      map[string]image.Image
+	// log counts what the limit costs, for ARIA_ART_LOG (artlog.go).
+	log artLog
 }
 
 // imageSource is *imgproxy.Service.
@@ -84,6 +96,7 @@ func newArtwork(update func(func())) *artwork {
 		palettes:     map[string]paletteHeld{},
 		paletteLimit: paletteLimit,
 		sources:      map[string]image.Image{},
+		log:          newArtLog(),
 	}
 }
 
@@ -130,6 +143,7 @@ func (a *artwork) used(key string) {
 // before last used and this one doesn't is no longer on screen, and goes if
 // the cache is over its limit.
 func (a *artwork) begin(n uint64) {
+	a.report()
 	a.frame = n
 	a.trim()
 	a.trimPalettes()
@@ -156,6 +170,7 @@ func (a *artwork) trim() {
 		a.size -= a.held[key].cost
 		delete(a.held, key)
 		delete(a.m, key)
+		a.log.drop(key)
 	}
 }
 

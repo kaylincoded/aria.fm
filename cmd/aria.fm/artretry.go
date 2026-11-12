@@ -33,6 +33,7 @@ type artFail struct {
 // start runs job for key, a few at a time, and takes its failure.
 func (a *artwork) start(key string, job artJob) {
 	a.asked[key] = a.frame
+	a.log.load(key)
 	go func() {
 		a.slots <- struct{}{}
 		keep, ok := job()

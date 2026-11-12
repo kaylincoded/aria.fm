@@ -313,6 +313,10 @@ func TestArtCacheHoldsHoverWarmsToTheLimit(t *testing.T) {
 		}
 	})
 	serveCovers(s.art, 640)
+	// The 512 KB a hover below is 60 hovers held to 32 MiB, the limit this
+	// was written under; the default has since been measured and raised
+	// (aria.fm-i24e.24).
+	s.art.limit = 32 << 20
 	before := heapMiB()
 	const n = 60
 	for i := range n {
@@ -550,5 +554,75 @@ func TestHeroPaletteStaysWhileOthersAreWalked(t *testing.T) {
 	}
 	if got := len(s.art.palettes); got > paletteLimit {
 		t.Errorf("%d palettes kept after walking %d covers, over the limit of %d", got, n, paletteLimit)
+	}
+}
+
+// ARIA_ART_LOG's line: what the last frame drew, what is kept, what the
+// limit took and what had to be loaded a second time.
+func TestArtLogCountsWhatTheLimitCosts(t *testing.T) {
+	updates := make(chan func(), 64)
+	a := newArtwork(func(fn func()) { updates <- fn })
+	if a.log.on {
+		t.Fatalf("the log is on without %s", artLogEnv)
+	}
+	serveCovers(a, 512)
+	a.limit = 2 * coverCost(512)
+	var lines []string
+	clock := time.Unix(1000, 0)
+	a.log.on, a.log.now, a.log.say = true, func() time.Time { return clock }, func(s string) { lines = append(lines, s) }
+	load := func(url string) {
+		t.Helper()
+		a.get(url)
+		await(t, updates, func() bool { return a.m[url] != nil })
+	}
+	said := func(want ...string) {
+		t.Helper()
+		if fmt.Sprint(lines) != fmt.Sprint(want) {
+			t.Fatalf("the log said\n%q, want\n%q", lines, want)
+		}
+	}
+	a.begin(1) // nothing held: nothing to say
+	load("a")
+	load("b")
+	clock = clock.Add(2 * time.Second)
+	a.begin(2)
+	first := "native: art: 2 on screen (2.7 MiB, peak 2.7), 2 kept (2.7 of 2 MiB), 0 dropped, 0 loaded again"
+	said(first)
+	a.begin(3) // a and b have left the window
+	load("c")  // takes a
+	load("a")  // takes b, and is a load again
+	clock = clock.Add(2 * time.Second)
+	a.begin(4)
+	second := "native: art: 2 on screen (2.7 MiB, peak 2.7), 2 kept (2.7 of 2 MiB), 2 dropped, 1 loaded again"
+	said(first, second)
+	// Nothing new: nothing said.
+	clock = clock.Add(2 * time.Second)
+	a.begin(5)
+	said(first, second)
+	load("d") // takes c
+	a.begin(6)
+	third := "native: art: 1 on screen (1.3 MiB, peak 2.7), 2 kept (2.7 of 2 MiB), 3 dropped, 1 loaded again"
+	said(first, second, third)
+	// Something new within the second: not yet.
+	load("e")
+	clock = clock.Add(100 * time.Millisecond)
+	a.begin(7)
+	said(first, second, third)
+	clock = clock.Add(time.Second)
+	a.begin(8)
+	if len(lines) != 4 {
+		t.Fatalf("a second on, the log didn't say what changed: %q", lines)
+	}
+
+	// Off, as it is unless the variable is set, it counts nothing.
+	off := newArtwork(func(fn func()) { updates <- fn })
+	serveCovers(off, 64)
+	off.limit = coverCost(64)
+	for _, url := range []string{"a", "b", "a"} {
+		off.get(url)
+		await(t, updates, func() bool { return off.m[url] != nil })
+	}
+	if off.log.dropped != 0 || off.log.again != 0 || len(off.log.gone) != 0 {
+		t.Errorf("off, the log counted %d dropped, %d again and kept %d keys", off.log.dropped, off.log.again, len(off.log.gone))
 	}
 }
