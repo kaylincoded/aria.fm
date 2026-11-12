@@ -67,9 +67,15 @@ has shipped.
   `%LOCALAPPDATA%\Programs\aria.fm`, an HKCU uninstall key, no elevation. An
   Electron install that self-updates launches the new installer, which puts
   the native app beside the old one — two Start menu entries, and the Electron
-  app still runnable. Until that bead is closed, the release notes must tell
-  Windows users to uninstall the old version from Settings → Apps, and the
-  step 16 Windows run must record what the user is left with. The native app
+  app still runnable. The native app says so once, in a notice that names
+  the old version and Settings ▸ Apps (`cmd/aria.fm/oldinstall.go`); its
+  registry read has never run on Windows, and the installer hook that would
+  remove the old install is a draft that is not shipped
+  (`packaging/README.md`, "Windows: the per-machine Electron install", with
+  both manual tests). So the release notes must tell Windows users to
+  uninstall the old version from Settings → Apps, and the step 16 Windows
+  run must record what the user is left with and whether the notice came
+  up. The native app
   asks a still-running 0.8.x app to close when it starts
   (`aria.fm-i24e.25`, `cmd/aria.fm/electronapp.go`); that has never run on
   Windows, so the same step records whether one window or two were left

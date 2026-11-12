@@ -93,6 +93,9 @@ the ones electron-builder gave them so installs in the field keep updating.
    zoom have been carried over (`aria.fm-i24e.6`). On Windows the same sweep
    takes the Electron sidecar's log, `%LOCALAPPDATA%\aria.fm\logs\aria-server.log`
    and its `.1`, which is outside that directory.
+   On Windows the app also reads the uninstall entry of the per-machine
+   0.8.x install, which the per-user installer leaves in place, and says
+   once that it is still there and where to remove it (`oldinstall.go`).
 5. `a.SetEmitter(&emitter{...})`; on macOS `startNowPlaying` hands the app a
    presenter on MyGo's `NowPlaying` (Control Center's entry and the media
    keys: registered on the main thread, delivered by AppKit's loop, their

@@ -103,6 +103,10 @@ func main() {
 			}
 			s.st.volume = float64(a.GetLocalVolume())
 			s.noticeSettings(a.SettingsRecovery())
+			// Windows: the per-machine 0.8.x install the per-user
+			// installer left beside this one (oldinstall.go).
+			old, found := findOldInstall(machineUninstallEntry)
+			s.noticeOldInstall(old, found)
 		}
 		front.open = func() appWindow { return newMainWindow(s) }
 		front.raise()

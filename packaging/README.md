@@ -472,7 +472,8 @@ tidiness. (It would not break the update chain: `internal/updater/apply_darwin.g
 pins the Developer ID requirement to the *team* identifier, `subject.OU`, not
 to the bundle.) On Windows the key name is kept too, but the first native
 installer is per-user (HKCU) where Electron's was per-machine (HKLM), so it
-does not upgrade the old entry either way — `aria.fm-i24e.11`.
+does not upgrade the old entry either way — `aria.fm-i24e.11`; see "Windows:
+the per-machine Electron install" below.
 
 Changing the *flatpak* ID instead is free today, since nothing is published —
 but `fm.aria.Client` is the idiomatic one of the pair, and an ID ending in
@@ -495,6 +496,131 @@ declared through `<launchable>` instead.
 
 The running window's class is `aria-fm` (`WM_CLASS`, measured under XWayland),
 which is what the flatpak's desktop entry names in `StartupWMClass`.
+
+## Windows: the per-machine Electron install
+
+The 0.8.x installer was electron-builder's NSIS one with `perMachine: true`;
+the native one is mygo's, per user. So the upgrade installs beside the old
+app and removes nothing of it (aria.fm-i24e.11):
+
+| | Electron (up to 0.8.2) | Native |
+| --- | --- | --- |
+| Folder | `C:\Program Files\aria.fm` (the installer let it be changed) | `%LOCALAPPDATA%\Programs\aria.fm` |
+| Uninstall entry | `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\788db0e7-d915-59cd-8f13-b900c46771d2`, 64-bit view | `HKCU\…\Uninstall\fm.aria.desktop` |
+| Uninstaller | `Uninstall aria.fm.exe` in the folder; `UninstallString` is `"…\Uninstall aria.fm.exe" /allusers`, `QuietUninstallString` the same with `/S` | `Uninstall.exe` |
+| Shortcuts | `aria.fm.lnk` in the all-users Start menu and desktop | `aria.fm.lnk` in the user's |
+| Elevation | yes, a UAC prompt | none |
+
+The key's name is not written anywhere in the 0.8.x sources: electron-builder
+derives it, a version 5 UUID of the `appId` (`fm.aria.desktop`) in its own
+namespace `50e065bc-3134-11e6-9bab-38c9862bdaf3`, with no braces
+(`TestTheElectronUninstallKeyIsDerivedFromTheAppID` computes it; the same
+came out of electron-builder 26.8.1's own `UUID.v5`, the version 0.8.2 was
+built with). Its install folder is also recorded at
+`HKLM\Software\788db0e7-d915-59cd-8f13-b900c46771d2`, value `InstallLocation`.
+
+**What ships: the app says so, once.** On Windows the native app reads that
+uninstall entry at startup (`cmd/aria.fm/oldinstall.go`; it opens the key to
+query three values and nothing else) and, if it is there, shows one notice:
+"The old aria.fm (version 0.8.2) is still installed beside this one, with its
+own Start menu entry. To remove it, open Windows Settings ▸ Apps and
+uninstall the aria.fm entry that says 0.8.2." Both entries in Settings are
+named aria.fm, so the version is what tells them apart. `ui.json` remembers
+that it was said (`oldInstallNoticed`). The registry read has never run on
+Windows; the test is below.
+
+**What does not ship: an installer hook that removes it.** mygo's
+`windows.installerInclude` would let the native installer run the old
+uninstaller from a `customInstall` macro. `mygo.json` sets no include, and a
+test holds it to that, because the hook cannot be shown safe without running
+it, and nothing here can run an installer:
+
+- The old uninstaller ends the running app by force. With PowerShell
+  available it stops every process whose path is under its own folder; where
+  PowerShell is missing or restricted by policy it falls back to the image
+  name, `aria.fm.exe`, which is the native app's name too (electron-builder
+  26.8.1, `CHECK_APP_RUNNING`). During an update the old app is still open
+  (it started the installer), so the hook would kill it where the native app
+  asks it to close (aria.fm-i24e.25).
+- It deletes shortcuts named exactly as the ones the native installer has
+  just made, `aria.fm.lnk`. They should be the all-users copies; that has
+  not been seen.
+- Elevation from an installer that declares itself per-user means a UAC
+  prompt in the middle of an update, for `Uninstall aria.fm.exe`, a program
+  the user did not start.
+- NSIS uninstallers copy themselves to a temp folder and return at once
+  unless given `_?=<folder>`, so whether the installer's wait covers the
+  uninstall depends on a switch nobody has tried here.
+
+A draft, for whoever is at a Windows machine. **It has never been compiled
+or run.** It asks before it does anything, does nothing in a silent install,
+and runs only the uninstaller the old installer registered, in the folder it
+registered, if that folder still holds the old app's sidecar:
+
+```nsis
+; Draft, never run: remove the per-machine 0.8.x install (aria.fm-i24e.11).
+!macro customInstall
+  Push $0
+  IfSilent electron_done
+  SetRegView 64
+  ReadRegStr $0 HKLM "Software\788db0e7-d915-59cd-8f13-b900c46771d2" "InstallLocation"
+  SetRegView lastused
+  StrCmp $0 "" electron_done
+  IfFileExists "$0\Uninstall aria.fm.exe" 0 electron_done
+  IfFileExists "$0\resources\aria-server.exe" 0 electron_done
+  MessageBox MB_YESNO|MB_ICONQUESTION "The previous aria.fm is still installed in $0. Remove it now? Windows will ask for permission." IDNO electron_done
+  ; The runas verb raises the UAC prompt; declining it leaves everything as it was.
+  ExecShellWait "runas" "$0\Uninstall aria.fm.exe" "/allusers /S _?=$0"
+  electron_done:
+  Pop $0
+!macroend
+```
+
+To try it: save it as a file in the repo, name that file in `mygo.json` as
+`"windows": {"installerInclude": "<path>"}`, build the installer on Windows,
+and run the second test below on a machine with 0.8.2 installed. Only a run
+that passes every step is a reason to ship it, and the notice stays either
+way (a declined prompt leaves the old install in place).
+
+Removing it by hand needs no hook: Settings ▸ Apps, or from an elevated
+prompt `"C:\Program Files\aria.fm\Uninstall aria.fm.exe" /allusers /S`.
+
+**Test 1, the notice** (Windows 10 or 11, 0.8.2 installed for all users):
+
+1. Install the native build with its installer and start it. Expect the
+   notice quoted above, top right, within a few seconds of the window, with
+   the version Settings ▸ Apps shows for the old entry. It stays until the
+   pointer is over it or a modifier key is pressed, then eight seconds more,
+   or until its × is clicked.
+2. `type "%APPDATA%\aria.fm\ui.json"` holds `"oldInstallNoticed":true`.
+3. Quit and start again: no notice. Change the zoom (Ctrl +), restart: still
+   none, and the zoom is kept.
+4. Settings ▸ Apps: uninstall the aria.fm entry that says 0.8.2, with the
+   native app open. Record whether the old uninstaller asks to close
+   aria.fm and whether the native window survives (the image-name fallback
+   above). Afterwards `C:\Program Files\aria.fm` is gone, one aria.fm is
+   left in the Start menu, and the native app still starts.
+5. On a machine that never had 0.8.x: no notice, and no
+   `oldInstallNoticed` in `ui.json`.
+
+**Test 2, the draft hook** (only if someone means to ship it):
+
+1. With 0.8.2 installed and open, start the native installer from the old
+   app's own update. Expect the question, then a UAC prompt naming
+   `Uninstall aria.fm.exe`. Accept.
+2. The installer waits until the old uninstall is over, then finishes.
+   `C:\Program Files\aria.fm` and the `HKLM` key are gone; the user's Start
+   menu and desktop still have `aria.fm.lnk`, pointing into
+   `%LOCALAPPDATA%\Programs\aria.fm`; the native app starts from the finish
+   page and `%APPDATA%\aria.fm\settings.json` is as it was.
+3. Again from a fresh 0.8.2, answering No to the question, and again
+   declining the UAC prompt: the native install completes and the old one is
+   untouched both times.
+4. `setup.exe /S` on a machine with 0.8.2: no question, no prompt, the old
+   install untouched.
+5. With the native app already installed and running, run the installer
+   again (a reinstall): the running native app is closed by mygo's own
+   step and by nothing else.
 
 ## Shared invariants
 
