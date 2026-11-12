@@ -564,7 +564,7 @@ func (s *shell) takeVolume(v int, at time.Time) {
 // (aria.fm-a8t, aria.fm-i24e.19.19). With reachability lost the readout
 // already withheld the time, and the line under it ran on. is_playing
 // itself is the player's and is left alone: the line freezes where it is,
-// starts again from there when Spotify answers, and the next poll
+// starts again from there when the service answers, and the next poll
 // reconciles. It is the hook's setRunning effect, so it runs wherever
 // either input can have moved: a playback or player event, a toggle, and
 // every frame, which is where a change of reachability arrives.
