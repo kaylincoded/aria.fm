@@ -944,3 +944,81 @@ func TestPreferenceRowKeepsItsWordsWholeWhenNarrow(t *testing.T) {
 		}
 	}
 }
+
+// awaitEQ is the next SetEQ the UI makes, however long its goroutine takes
+// to be run.
+func awaitEQ(t *testing.T, calls chan string) string {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case c := <-calls:
+			if strings.HasPrefix(c, "set-eq:") {
+				return c
+			}
+		case <-deadline:
+			t.Fatal("no SetEQ was sent")
+			return ""
+		}
+	}
+}
+
+// An EQ change still inside its 250ms when the session ends is saved as it
+// ends (aria.fm-i24e.24). aria.fm-i24e.19.42 saves on a close and on a tab
+// change; the end of a session replaces Preferences' state where it stands
+// (resetSession, aria.fm-i24e.19.5), and the change went with it, by every
+// way of signing out. The save is the ending session's: written once, from
+// what that session's pane held, with nothing left armed for the next
+// account's Preferences to write.
+func TestEQChangeIsSavedWhenTheSessionEnds(t *testing.T) {
+	for _, way := range signedOutBy {
+		t.Run(way.name, func(t *testing.T) {
+			s, tt, calls := eqOnPlayback(t)
+			pickRock(t, tt, calls)
+			held := s.prefs()
+			due := held.eqDue
+			if due.IsZero() {
+				t.Fatal("choosing Rock armed no save")
+			}
+			way.do(s)
+			for deadline := time.Now().Add(10 * time.Second); s.acct.signedIn || s.wasSignedIn; {
+				settle(tt)
+				if time.Now().After(deadline) {
+					t.Fatalf("%s didn't end the session", way.name)
+				}
+			}
+			if s.preferencesOpen || !tt.HasText(signInHeadline) {
+				t.Fatalf("%s left the session up: %q", way.name, tt.Texts())
+			}
+			if !tt.Now().Before(due) {
+				t.Fatal("the debounce ran out before the session ended: nothing is tested")
+			}
+			if got := awaitEQ(t, calls); got != "set-eq:rock" {
+				t.Fatalf("the session's end saved %q, want the Rock that was chosen", got)
+			}
+			if got := s.b.GetSettings().Audio.EQ; got.Preset != "rock" || len(got.Gains) != 10 || got.Gains[0] != 4 {
+				t.Errorf("settings hold %+v, want Rock and its gains", got)
+			}
+			// Nothing is left waiting, signed out or signed in again.
+			if !s.prefs().eqDue.IsZero() || !held.eqDue.IsZero() {
+				t.Error("a save is still armed after the session ended")
+			}
+			tt.Advance(2 * time.Second)
+			settle(tt)
+			s.acct.signedIn = true // the next account
+			settle(tt)
+			s.preferencesOpen = true
+			s.prefs().tab = "playback"
+			settle(tt)
+			tt.Advance(2 * time.Second)
+			settle(tt)
+			if got := eqCalls(calls); len(got) != 0 {
+				t.Errorf("the EQ was written again after the session that changed it: %q", got)
+			}
+			// The setting is the app's: the next pane reads what was saved.
+			if got := s.prefs().settings.Audio.EQ.Preset; got != "rock" {
+				t.Errorf("the next session's Preferences reads the preset %q, want the saved rock", got)
+			}
+		})
+	}
+}
