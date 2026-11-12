@@ -148,7 +148,8 @@ The UI tests in `cmd/aria.fm` drive the real views against a fixture
 `cmd/aria.fm/PARITY.md`). Set `ARIA_SHOTS=/some/dir` to have them write
 screenshots for a visual check.
 
-CI's check job adds the repo gates, all runnable locally:
+CI's check job adds `go vet ./...` for linux (the whole of vet; `go test` runs
+a subset) and the repo gates, all runnable locally:
 `scripts/check-librespot-events.sh`, `scripts/check-coverage.sh` (floors in
 `scripts/coverage-floors.txt`), `scripts/check-provider-boundary.sh` (the
 Spotify-specific line count in `app internal pkg cmd`, which may only go down),

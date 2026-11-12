@@ -166,6 +166,7 @@ outside git; reference them by path and sha256.
 | Gate | What it refuses |
 |---|---|
 | `go test ./...` | Every package's tests, including the `cmd/aria.fm` layout, end-to-end and parity tests (Pango-backed text layout on the Linux runner). |
+| `go vet ./...` | What the whole of vet finds for the runner's own target, linux; `go test` runs a subset of it, and the cross gates below run the full one for darwin and windows only (aria.fm-i24e.25). |
 | `scripts/check-librespot-events.sh` | An FFI event tag the pinned librespot-ffi emits that `internal/librespot/bindings.go` does not bind (it would arrive as "unknown librespot event" and be dropped), or one bound to the wrong number. |
 | `scripts/check-coverage.sh` | A package below its floor in `scripts/coverage-floors.txt`; a floored package that stops reporting coverage; a floored package whose tests were deleted. Lowering a floor is a one-line diff that needs a reason in the commit message. |
 | `scripts/check-provider-boundary.sh` (and its `.test.sh` fixture table) | Provider-specific lines in `app internal pkg cmd` that differ from the floor in `scripts/provider-boundary-floor.txt`, in either direction (ADR 0001). A reduction lowers the floor in the same commit with `--lower`; raising it needs a reason. |

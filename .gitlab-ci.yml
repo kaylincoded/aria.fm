@@ -43,11 +43,15 @@ check:
     # cdylib is a compile-time go:embed dep on linux — fetch the pinned
     # prebuilt before any go build/test (no cargo here anymore).
     - scripts/fetch-librespot-ffi.sh
-    # go test compiles everything + runs the high-confidence vet subset.
-    # Full `go vet ./...` is not a gate for this target; the cross gates at
-    # the end run it for darwin and windows, where nothing else type-checks
-    # the test files.
+    # go test compiles everything and runs the high-confidence subset of
+    # vet (atomic, bool, buildtags, directive, errorsas, ifaceassert,
+    # nilfunc, printf, stringintconv, tests). The rest of it (copylocks,
+    # lostcancel, unusedresult, structtag, unreachable and so on) ran for
+    # darwin and windows in the cross gates at the end and for the target
+    # that ships from this runner not at all, so a finding in a linux-only
+    # file passed every gate (aria.fm-i24e.25).
     - go test ./...
+    - go vet ./...
     # Behaviour gates, not build gates (aria.fm-obl4). Each of these was
     # demonstrated failing before it was allowed to pass; a check that has
     # only ever been green cannot be told apart from one that cannot fail.

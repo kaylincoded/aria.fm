@@ -56,3 +56,22 @@ func TestMPRISTestsCompileOffLinux(t *testing.T) {
 		}
 	}
 }
+
+// The check job runs the whole of go vet for linux too (aria.fm-i24e.25).
+// It ran `go test ./...`, whose built-in vet is a subset, and the full one
+// only under GOOS=darwin and GOOS=windows: a linux-only file (the MPRIS
+// server, the GTK program name, the ALSA backend) was never seen by
+// copylocks, lostcancel or unusedresult. After go test, which like vet
+// needs the embedded cdylib fetched first and already is.
+func TestTheCheckJobVetsLinux(t *testing.T) {
+	ci := read(t, ".gitlab-ci.yml")
+	vet := strings.Index(ci, "\n    - go vet ./...\n")
+	if vet < 0 {
+		t.Fatal(".gitlab-ci.yml's check job has no `go vet ./...` for the runner's own target")
+	}
+	test := strings.Index(ci, "\n    - go test ./...\n")
+	build := strings.Index(ci, "\nbuild:\n")
+	if test < 0 || build < 0 || !(test < vet && vet < build) {
+		t.Errorf("`go vet ./...` is at %d; want it in the check job after `go test ./...` (%d) and before the build job (%d)", vet, test, build)
+	}
+}
