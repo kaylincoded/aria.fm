@@ -43,10 +43,11 @@ const (
 // from v0.5 to v0.8.2, with the rest of Chromium's fixed names for the
 // same directory.
 //
-// NOT here, on purpose: "Local Storage". It holds the sidebar mode and the
-// zoom the Electron app remembered, which aria.fm-i24e.6 is to carry into
-// ui.json. When that lands, add it here and raise profileSweepVersion, and
-// the next launch takes it.
+// "Local Storage" holds the sidebar mode and the zoom the Electron app
+// remembered. They are not carried into ui.json: both start at their
+// defaults after the switch, which one click and a key press restore
+// (aria.fm-i24e.6). It was kept out of the first list while that was open,
+// so it came in with version 2.
 var electronProfile = []struct {
 	name string
 	kind entryKind
@@ -62,6 +63,7 @@ var electronProfile = []struct {
 	{"GPUCache", kindDir},
 	{"GrShaderCache", kindDir},
 	{"IndexedDB", kindDir},
+	{"Local Storage", kindDir},
 	// Windows: the network service's own directory (its Cookies live here).
 	{"Network", kindDir},
 	{"Partitions", kindDir},
@@ -141,8 +143,8 @@ const (
 	// profileSweepFile records that the sweep ran, so it runs once.
 	profileSweepFile = "cutover.json"
 	// profileSweepVersion is the list's; a marker from an older list lets
-	// the sweep run once more.
-	profileSweepVersion = 1
+	// the sweep run once more. 2: "Local Storage" (aria.fm-i24e.6).
+	profileSweepVersion = 2
 )
 
 // profileSweep is cutover.json: when the sweep ran and what it took.
