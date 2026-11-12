@@ -11,15 +11,22 @@ import (
 // ui.Blur blurs an element, not what is behind it; a shader reading its
 // backdrop is given it blurred (Options.BackdropBlur, a standard deviation
 // in DIPs, as CSS's blur length is).
+//
+// The backdrop MyGo captures already holds the element's own Background,
+// the tint, so the shader lays nothing more over it: tinting again left the
+// palette's black/70 at ~91% black (aria.fm-i24e.17). Blurring a backdrop
+// under a flat tint equals tinting the blurred backdrop, so this is CSS's
+// order of operations.
 var backdropBlurField = shader.MustCompile(`package main
 
-var Tint vec4 // the element's background: rgb, and its alpha
-
 func Fragment(dst vec4, pos vec2) vec4 {
-	back := backdropSample(pos).rgb
-	return vec4(mix(back, Tint.rgb, Tint.a), 1.0)
+	return vec4(backdropSample(pos).rgb, 1.0)
 }
 `)
+
+// accelerated is p.Accelerated, a variable so a test can run the GPU path:
+// MyGo's Tester never reports acceleration.
+var accelerated = func(p *ui.Painter) bool { return p.Accelerated() }
 
 // backdropBlur gives e CSS's backdrop blur of sigma DIPs under bg, its
 // background, which it also keeps as Background: where the frame draws on
@@ -27,9 +34,8 @@ func Fragment(dst vec4, pos vec2) vec4 {
 // box), and the plain translucent background shows, as before. radius < 0
 // rounds the box to a pill.
 func backdropBlur(e ui.Element, sigma float32, bg ui.Color, radius float32) ui.Element {
-	tint := []float32{float32(bg.R) / 255, float32(bg.G) / 255, float32(bg.B) / 255, float32(bg.A) / 255}
 	return e.Background(bg).Draw(func(p *ui.Painter, r ui.Rect) {
-		if !p.Accelerated() {
+		if !accelerated(p) {
 			return
 		}
 		rad := radius
@@ -37,7 +43,6 @@ func backdropBlur(e ui.Element, sigma float32, bg ui.Color, radius float32) ui.E
 			rad = min(r.W, r.H) / 2
 		}
 		backdropBlurField.Draw(p, r, shader.Options{
-			Uniforms:     map[string]any{"Tint": tint},
 			Radius:       rad,
 			BackdropBlur: sigma,
 		})
