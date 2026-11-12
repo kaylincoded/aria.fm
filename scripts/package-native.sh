@@ -156,12 +156,23 @@ if [ "$PLATFORM" = "linux" ]; then
   # gives that entry every key the one above has and it lacks (its Exec stays
   # its own path), and adds packaging/deb/postinst, which clears the
   # /usr/bin/aria-shell alternative the 0.8.x packages left (aria.fm-i24e.25).
+  # mygo also files every app under "Section: utils", writes no Homepage and
+  # installs no copyright file: finish-deb sets the section the 0.8.x packages
+  # were in and the homepage the metainfo gives, and makes
+  # /usr/share/doc/aria-fm/copyright, in Debian's machine-readable format,
+  # from LICENSE and the notices (aria.fm-i24e.33).
   # Debian names the arch amd64/arm64, as GOARCH does. The glob: mygo writes a
   # prerelease's version the Debian way (0.9.0~rc1), a tag's as it is.
   cp "$BUILT"/aria-fm_*_"${GOARCH}".deb "dist/aria-fm_${BARE}_${GOARCH}.deb"
   go run ./cmd/finish-deb -deb "dist/aria-fm_${BARE}_${GOARCH}.deb" \
     -script packaging/deb/postinst \
-    -keys-from "$BUILT/aria-fm.desktop"
+    -keys-from "$BUILT/aria-fm.desktop" \
+    -field 'Section: sound' \
+    -field 'Homepage: https://aria.fm' \
+    -license LICENSE -notices "$NOTICES" \
+    -upstream-name aria.fm \
+    -upstream-contact https://aria.fm/support \
+    -source https://gitlab.com/cmdly/aria.fm
 
   # The tarball AUR and RPM build from: the executable, its desktop entry and
   # icon, the AppStream metadata, the license and the third-party notices, in
