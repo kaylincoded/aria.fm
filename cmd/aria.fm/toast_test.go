@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -189,5 +190,93 @@ func TestRepeatedToastKeepsItsCountdown(t *testing.T) {
 	}
 	if again := s.toast(msg, toastError, ""); again == id || len(s.toasts.items) != 1 {
 		t.Errorf("after it left, the repeat did not raise a new toast: %+v", s.toasts.items)
+	}
+}
+
+// Toast.tsx's stack is z-50. The dialogs under it (Preferences z-30, What's
+// New and the playlist dialogs z-40, Credits z-50 and earlier in the tree)
+// leave a toast readable; the palette and the context menu (z-60) and the
+// sign-out confirm and the zoom readout (z-70) are over it
+// (aria.fm-i24e.19.50).
+func TestToastsDrawUnderThePaletteAndTheSignOutConfirm(t *testing.T) {
+	const msg = "Could not play: nope"
+	// The toast's border, mid-way along its top edge: destructive at 60%.
+	edge := func(tt *ui.Tester) (r, g, b uint8) {
+		box := toastBox(t, tt, msg)
+		px := tt.Image().RGBAAt(int(box.X+box.W/2), int(box.Y))
+		return px.R, px.G, px.B
+	}
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.toast(msg, toastError, "")
+	settle(tt)
+	plainR, _, _ := edge(tt)
+	if plainR < 100 {
+		t.Fatalf("the toast's edge reads red %d with nothing over it: the probe is off the border", plainR)
+	}
+
+	for _, over := range []struct {
+		name string
+		open func(s *shell)
+	}{
+		{"palette", func(s *shell) { s.openPalette() }},
+		{"sign-out", func(s *shell) { s.confirmSignOut = true }},
+	} {
+		s, tt, _ := newTestShell(t, 1280, 800, false)
+		s.toast(msg, toastError, "")
+		over.open(s)
+		settle(tt)
+		tt.Advance(400 * time.Millisecond)
+		settle(tt)
+		shot(t, tt, "toast-under-"+over.name)
+		// Under a scrim of 60% and more, the edge keeps well under half
+		// its red.
+		if r, _, _ := edge(tt); r > plainR/2 {
+			t.Errorf("with the %s open the toast's edge is still red %d of %d: the toast is drawn over the scrim, where Toast.tsx's z-50 is under it", over.name, r, plainR)
+		}
+	}
+
+	// A dialog below z-50 leaves the toast on top.
+	s, tt, _ = newTestShell(t, 1280, 800, false)
+	s.toast(msg, toastError, "")
+	s.preferencesOpen = true
+	settle(tt)
+	if r, _, _ := edge(tt); r != plainR {
+		t.Errorf("with Preferences open the toast's edge is red %d, want %d: Preferences is z-30, under the toasts", r, plainR)
+	}
+}
+
+// The frame's texts come in the order they are built, which is the order
+// they stack in.
+func textIndex(tt *ui.Tester, s string) int {
+	for i, x := range tt.Texts() {
+		if x == s {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestToastsDrawUnderTheMenuAndTheZoomReadout(t *testing.T) {
+	const msg = "Could not play: nope"
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.toast(msg, toastError, "")
+	if err := tt.RightClick("Neon Grave"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if toast, menu := textIndex(tt, msg), textIndex(tt, "Start radio"); toast < 0 || menu < 0 || toast > menu {
+		t.Errorf("the toast is built at %d and the context menu at %d: ContextMenu.tsx is z-60, over the toasts", toast, menu)
+	}
+
+	for _, signedIn := range []bool{true, false} {
+		s, tt, _ = newTestShell(t, 360, 640, false)
+		s.acct.signedIn = signedIn
+		s.toast(msg, toastError, "")
+		s.setZoom(1.1, tt.Now())
+		settle(tt)
+		shot(t, tt, fmt.Sprintf("toast-under-zoom-hud-%v", signedIn))
+		if toast, hud := textIndex(tt, msg), textIndex(tt, "Scale:"); toast < 0 || hud < 0 || toast > hud {
+			t.Errorf("signed in %v: the toast is built at %d and the zoom readout at %d: ZoomHud.tsx is z-70, over the toasts", signedIn, toast, hud)
+		}
 	}
 }
