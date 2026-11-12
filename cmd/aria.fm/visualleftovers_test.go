@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
 	"math"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -123,7 +126,11 @@ func TestAccountAvatarIsTheProfilesFirstImage(t *testing.T) {
 	// Sign-in's warm, again, now that the profile has pictures.
 	s.forget("account-profile")
 	s.profileAsked, s.avatarWarmed = false, false
-	asked := func(url string) bool { _, ok := s.art.m[url]; return ok }
+	// Asked is fetched: a warm whose load fails is not kept once nothing
+	// asks for it (artwork.forget), so the map can't tell.
+	rec := &fetchedImages{}
+	s.art.images = rec
+	asked := rec.fetched
 	if !settleUntil(tt, func() bool { return asked(first) || asked(narrow) || asked(wide) }) {
 		t.Fatal("signing in warmed none of the profile's images")
 	}
@@ -716,4 +723,31 @@ func TestPagesKeepTheScrollbarsGutter(t *testing.T) {
 			}
 		}
 	}
+}
+
+// fetchedImages is an image cache that has nothing and remembers what it
+// was asked for.
+type fetchedImages struct {
+	mu   sync.Mutex
+	urls map[string]bool
+}
+
+func (f *fetchedImages) Image(_ context.Context, raw string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.urls == nil {
+		f.urls = map[string]bool{}
+	}
+	f.urls[raw] = true
+	return nil, errors.New("image cache: nothing here")
+}
+
+func (f *fetchedImages) FrostImage(ctx context.Context, raw string) ([]byte, error) {
+	return f.Image(ctx, "frost:"+raw)
+}
+
+func (f *fetchedImages) fetched(url string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.urls[url]
 }
