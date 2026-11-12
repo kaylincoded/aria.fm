@@ -308,3 +308,56 @@ func TestSearchSkeletonHoldsWhileTyping(t *testing.T) {
 		t.Errorf("one character: loading %v, skeleton pixels %d", p.loading, bars())
 	}
 }
+
+// searchFieldBorder is the color of the Search field's top border at the
+// window's middle: the first pixel down from the title that isn't the
+// page's background.
+func searchFieldBorder(t *testing.T, s *shell, tt *ui.Tester) ui.Color {
+	t.Helper()
+	img := tt.Image()
+	sc := float32(img.Bounds().Dx()) / 1280
+	bg := s.k.background
+	for y := int(100 * sc); y < int(125*sc); y++ {
+		if px := img.RGBAAt(int(700*sc), y); px.R != bg.R || px.G != bg.G || px.B != bg.B {
+			return ui.RGB(px.R, px.G, px.B)
+		}
+	}
+	t.Fatal("no field border between y 100 and 125")
+	return ui.Color{}
+}
+
+// Focused, the Search field's border lightens to muted-foreground at 40%:
+// "border border-border … focus:border-muted-foreground/40"
+// (SearchPage.tsx:133), as the Library filter's does (aria.fm-i24e.19.49).
+func TestSearchFieldBorderLightensWhenFocused(t *testing.T) {
+	s, tt, _ := openSearch(t, 1280, 800)
+	p := pageState(s, route{kind: "search"}, func() *searchState { return nil })
+	if !p.focused {
+		t.Fatal("the field isn't focused on arrival")
+	}
+	settle(tt)
+	shot(t, tt, "search-field-focused")
+	focused := searchFieldBorder(t, s, tt)
+	// A tab takes the focus away.
+	if err := tt.Click("ALBUMS"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if p.focused {
+		t.Fatal("clicking a tab left the focus in the field")
+	}
+	shot(t, tt, "search-field-blurred")
+	blurred := searchFieldBorder(t, s, tt)
+	if blurred != s.k.border {
+		t.Errorf("unfocused, the border is %v, not the border token %v", blurred, s.k.border)
+	}
+	// muted-foreground at 40% over the field's own bg-card, which a CSS
+	// border is painted on: #464646 in the web's default theme.
+	mix := func(fg, bg uint8) int { return int(float32(bg) + (float32(fg)-float32(bg))*0.4 + 0.5) }
+	near := func(got uint8, want int) bool { return int(got)-want <= 2 && want-int(got) <= 2 }
+	fg, bg := s.k.mutedForeground, s.k.card
+	if !near(focused.R, mix(fg.R, bg.R)) || !near(focused.G, mix(fg.G, bg.G)) || !near(focused.B, mix(fg.B, bg.B)) {
+		t.Errorf("focused, the border is %v; muted-foreground at 40%% over the card is about {%d %d %d} (unfocused it is %v)",
+			focused, mix(fg.R, bg.R), mix(fg.G, bg.G), mix(fg.B, bg.B), blurred)
+	}
+}

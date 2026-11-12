@@ -155,7 +155,12 @@ func (s *shell) runSearch(c *ui.Context, p *searchState, trimmed string) (loadin
 // which shows while the field is focused as well as while it holds text.
 func (s *shell) searchField(c *ui.Context, p *searchState) {
 	k := &s.k
-	ui.Row(c).Height(38).Radius(rounded).Background(k.card).BorderWidth(1).BorderColor(k.border).
+	// focus:border-muted-foreground/40, as the Library filter's pill.
+	border := k.border
+	if p.focused {
+		border = withAlpha(k.mutedForeground, 0.4)
+	}
+	ui.Row(c).Height(38).Radius(rounded).Background(k.card).BorderWidth(1).BorderColor(border).
 		PaddingX(12).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, icon("search")).FontSize(16).TextColor(withAlpha(k.mutedForeground, 0.8)).Shrink(0)
 		in := ui.TextInput(c.Key("search-query"), &p.query).
@@ -176,7 +181,11 @@ func (s *shell) searchField(c *ui.Context, p *searchState) {
 		if in.Changed() {
 			p.typedAt = c.Now()
 		}
-		p.focused = in.Focused()
+		if f := in.Focused(); f != p.focused {
+			// The border above was drawn for the frame before.
+			p.focused = f
+			c.AnimationFrame()
+		}
 		if p.focused || p.query != "" {
 			// right-2 against the field's own pl-9/pr-9 inset.
 			if s.glyphPad(c, "clear-search", "x", "Clear search", 14, 4, k.mutedForeground).Margin(0, -4, 0, 0).Clicked() {
