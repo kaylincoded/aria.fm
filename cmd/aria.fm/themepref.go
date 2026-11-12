@@ -236,7 +236,11 @@ func (s *shell) followDesktop(on bool) {
 	case on && t.stopOmarchy == nil:
 		stop := make(chan struct{})
 		t.stopOmarchy = stop
-		go s.followOmarchy(stop)
+		applied := ""
+		if t.ctx.omarchy != nil {
+			applied = omarchyKey(*t.ctx.omarchy)
+		}
+		go s.followOmarchy(stop, applied)
 	case !on && t.stopOmarchy != nil:
 		close(t.stopOmarchy)
 		t.stopOmarchy = nil
