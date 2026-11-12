@@ -208,28 +208,62 @@ var artSurfaces = []struct {
 	}},
 }
 
-// One screen of each surface at 1600 wide fits the limit, so there is room in
-// it for something that has left the window. At 32 MiB there was none on two
-// of the three: a 640px cover is 2.2 MiB decoded, the Albums grid builds 24
-// of them (52 MiB) and the palette 19 for its 32px thumbnails (42 MiB), so
-// the cache held what was on screen and nothing else, and a row scrolled
-// away was decoded again on the way back.
+// artHeldMiB is what one screen of each surface holds decoded at 1600 wide,
+// in MiB, by how many of the window's pixels a DIP is: was with every cover
+// kept whole, whatever the display (aria.fm-i24e.24), and now with each kept
+// at the size it is drawn (aria.fm-i24e.32). At two pixels a DIP the artist
+// page's cards are drawn larger than the 300px rendition they ask for, so
+// those are whole as before.
+var artHeldMiB = map[string]map[float32]struct{ was, now float64 }{
+	"Library > Albums":       {1: {52.1, 7.0}, 2: {52.1, 28.1}},
+	"an artist page":         {1: {30.8, 19.5}, 2: {30.8, 30.8}},
+	"the palette, searching": {1: {41.7, 0.4}, 2: {41.7, 0.4}},
+}
+
+// One screen of each surface at 1600 wide fits what the cache keeps room
+// for, with as much again for what has left the window or all the limit
+// allows. The limit was one number: 32 MiB held no screen of two of the
+// three, a 640px cover being 2.2 MiB decoded, the Albums grid building 24
+// of them (52 MiB) and the palette 19 for its 32px thumbnails (42 MiB), and
+// 64 held each with 12 over. A screen now costs what its pixels do, 7 MiB of
+// Albums at one pixel a DIP and 28 at two, and the room follows it: 16 MiB
+// (artCacheFloor) where 64 was kept before, twice the screen where that is
+// more, and never over the 64 (artCacheLimit).
 func TestArtCacheLimitHoldsAScreenOfEachSurface(t *testing.T) {
-	for _, size := range [][2]int{{1600, 900}, {1600, 1000}} {
-		for _, surface := range artSurfaces {
-			s, tt := newRoomyShell(t, size[0], size[1])
-			surface.show(t, s, tt)
-			coversIn(t, tt, s.art)
-			shot(t, tt, fmt.Sprintf("artroom-%d-%s", size[1], surface.name))
-			cost, n := onScreen(s.art)
-			mib := func(b int64) float64 { return float64(b) / (1 << 20) }
-			t.Logf("%d×%d %s: %d bitmaps on screen, %.1f MiB of the limit's %d", size[0], size[1], surface.name, n, mib(cost), artCacheLimit>>20)
-			if n < 5 {
-				t.Errorf("%s shows %d bitmaps: the surface didn't come up, so nothing is measured", surface.name, n)
-			}
-			if cost > artCacheLimit {
-				t.Errorf("%d×%d %s holds %.1f MiB on screen, over the limit of %d MiB: the cache keeps nothing that has left the window",
-					size[0], size[1], surface.name, mib(cost), artCacheLimit>>20)
+	mib := func(b int64) float64 { return float64(b) / (1 << 20) }
+	for _, scale := range []float32{1, 2} {
+		for _, size := range [][2]int{{1600, 900}, {1600, 1000}} {
+			for _, surface := range artSurfaces {
+				s, tt := newRoomyShell(t, size[0], size[1])
+				tt.SetScale(scale)
+				settle(tt)
+				surface.show(t, s, tt)
+				coversIn(t, tt, s.art)
+				shot(t, tt, fmt.Sprintf("artroom-%d-%gx-%s", size[1], scale, surface.name))
+				cost, n := onScreen(s.art)
+				room := s.art.room()
+				at := fmt.Sprintf("%d×%d at %gx, %s", size[0], size[1], scale, surface.name)
+				t.Logf("%s: %d bitmaps on screen, %.1f MiB, room for %.1f", at, n, mib(cost), mib(room))
+				if n < 5 {
+					t.Errorf("%s shows %d bitmaps: the surface didn't come up, so nothing is measured", at, n)
+				}
+				want := artHeldMiB[surface.name][scale]
+				if got := mib(cost); got > want.now+0.3 || got < want.now-0.3 {
+					t.Errorf("%s holds %.1f MiB on screen: it is %.1f with each cover at the size it is drawn, and was %.1f with each kept whole",
+						at, got, want.now, want.was)
+				}
+				if cost > room {
+					t.Errorf("%s holds %.1f MiB on screen, over the %.1f the cache keeps: nothing that has left the window stays",
+						at, mib(cost), mib(room))
+				}
+				if room-cost < cost && room < artCacheLimit {
+					t.Errorf("%s holds %.1f MiB on screen and the cache keeps %.1f: less room than another screen, and under its limit of %d",
+						at, mib(cost), mib(room), artCacheLimit>>20)
+				}
+				if 2*cost <= artCacheFloor && room != artCacheFloor {
+					t.Errorf("%s holds %.1f MiB on screen and the cache keeps %.1f, want the floor's %d where 64 was kept",
+						at, mib(cost), mib(room), artCacheFloor>>20)
+				}
 			}
 		}
 	}

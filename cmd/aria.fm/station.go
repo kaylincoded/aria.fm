@@ -106,7 +106,7 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 		ui.Row(c.Key("header")).Gap(24).Margin(0, 0, 32-listGap, 0).Children(func() {
 			ui.Box(c).Size(192, 192).Shrink(0).Radius(rounded).Clip().Background(k.secondary).
 				Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				if bmp := s.art.get(cover); bmp != nil {
+				if bmp := s.art.sized(cover, 192); bmp != nil {
 					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
 				} else {
 					ui.Icon(c, thinIcon("radio", 1.25)).FontSize(48).TextColor(withAlpha(k.mutedForeground, 0.4))

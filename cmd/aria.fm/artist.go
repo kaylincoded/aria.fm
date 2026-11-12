@@ -324,10 +324,11 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 	}
 	pending := s.pendingPlayURI != "" && s.pendingPlayURI == a.URI
 	card.Children(func() {
-		ui.Box(c.Key("cover")).AspectRatio(1).Radius(rounded).Clip().Background(k.secondary).
+		cover := ui.Box(c.Key("cover")).AspectRatio(1).Radius(rounded).Clip().Background(k.secondary).
 			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1)).
-			Margin(0, 0, 8, 0).Children(func() {
-			if bmp := s.art.get(midArt(a.Images)); bmp != nil {
+			Margin(0, 0, 8, 0)
+		cover.Children(func() {
+			if bmp := s.art.sized(midArt(a.Images), cover.LayoutBounds().W); bmp != nil {
 				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
 			}
 			b := ui.ButtonBase(c.Key("play")).Absolute().Right(8).Bottom(8).Size(36, 36).Radius(roundFull).
@@ -422,8 +423,9 @@ func (s *shell) relatedArtistCard(c *ui.Context, key string, a *types.Artist) {
 				}
 				return e.Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1))
 			}
-			shadow(ui.Box(c.Key("avatar")).AspectRatio(1).Radius(roundFull).Clip().Background(k.secondary)).Children(func() {
-				if bmp := s.art.get(midArt(a.Images)); bmp != nil {
+			avatar := shadow(ui.Box(c.Key("avatar")).AspectRatio(1).Radius(roundFull).Clip().Background(k.secondary))
+			avatar.Children(func() {
+				if bmp := s.art.sized(midArt(a.Images), avatar.LayoutBounds().W); bmp != nil {
 					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
 				}
 			})

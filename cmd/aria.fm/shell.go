@@ -246,6 +246,8 @@ func (s *shell) view(c *ui.Context) {
 		c.After(s.st.clk.untilTick(c.Now(), float64(s.st.durationMs())))
 	}
 	root := s.body(ui.Column(c).Fill().Background(k.background))
+	// The painter tells the artwork cache the window's scale (artsize.go).
+	s.art.watch(root)
 	// Space is the transport's wherever the focus is, as the web's window
 	// keydown handler takes it before any button: claimed on the root, an
 	// element around every focus, it reaches no focused button or slider

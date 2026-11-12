@@ -239,13 +239,14 @@ func coversIn(t *testing.T, tt *ui.Tester, a *artwork) {
 // A grid that shows more than the limit holds: every cover on screen stays
 // decoded and is fetched once, however long the window is left, and what
 // scrolls away is dropped. EntityCards.tsx asks for the large image
-// (artUrl(album.artwork, "large")), so the card does too: the fix is the
-// limit, not a smaller picture.
+// (artUrl(album.artwork, "large")), so the card does too: the URL is the
+// TSX's, and what is kept of it is the 171 pixels a card draws at this width
+// (aria.fm-i24e.32), so the limit that is a row's worth is four of those.
 func TestArtCacheKeepsWhatIsOnScreenAndDropsTheRest(t *testing.T) {
 	const n = 120
 	s, tt, _ := newFlakyShell(t, 1280, 800, true, func(b *flaky) { b.albums = coverAlbums(n) })
 	src := serveCovers(s.art, 640)
-	s.art.limit = 4 * coverCost(640) // a row's worth: less than the window shows
+	s.art.limit = 4 * coverCost(171) // a row's worth: less than the window shows
 	before := heapMiB()
 	s.selectTab("albums")
 	coversIn(t, tt, s.art)

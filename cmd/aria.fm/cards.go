@@ -109,7 +109,7 @@ func (s *shell) albumCard(c *ui.Context, a *types.Album, q string) {
 	}
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			s.cardCover(c, artURL(a.Images, "large"), a.Name, rounded, false, func() {
+			s.cardCover(c, artURL(a.Images, "large"), a.Name, rounded, false, false, func() {
 				ui.Icon(c, thinIcon("disc-3", 1.25)).FontSize(28).TextColor(withAlpha(k.mutedForeground, 0.4))
 			})
 			textSM.on(emph(c, a.Name, q, k.foreground, false)).SingleLine().MinWidth(0).Margin(8, 0, 0, 0)
@@ -165,7 +165,7 @@ func (s *shell) artistCard(c *ui.Context, a *types.Artist, q string) {
 	}
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			s.cardCover(c, artURL(a.Images, "large"), a.Name, roundFull, b.Hovered(), nil)
+			s.cardCover(c, artURL(a.Images, "large"), a.Name, roundFull, true, b.Hovered(), nil)
 			textSM.on(emph(c, a.Name, q, k.foreground, false)).SingleLine().
 				FillWidth().TextAlign(ui.Center).Margin(8, 0, 0, 0)
 			textXS.on(ui.Text(c, "Artist")).TextColor(withAlpha(k.mutedForeground, 0.8)).
@@ -189,7 +189,7 @@ func (s *shell) playlistCard(c *ui.Context, p *types.Playlist, q string) {
 	}
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			s.cardCover(c, artURL(p.Images, "large"), p.Name, rounded, b.Hovered(), nil)
+			s.cardCover(c, artURL(p.Images, "large"), p.Name, rounded, true, b.Hovered(), nil)
 			textSM.on(emph(c, p.Name, q, k.foreground, false)).SingleLine().MinWidth(0).Margin(8, 0, 0, 0)
 			// display_name || id (lib/legacy.ts), then the dash.
 			owner := p.Owner.DisplayName
@@ -206,19 +206,25 @@ func (s *shell) playlistCard(c *ui.Context, p *types.Playlist, q string) {
 }
 
 // cardCover is a card's square: the artwork, or the secondary panel under
-// whatever fallback draws. zoom is the cards whose cover scales on the
-// card's hover (group-hover:scale-105).
-func (s *shell) cardCover(c *ui.Context, url, alt string, radius float32, zoom bool, fallback func()) {
+// whatever fallback draws. zooms is the cards whose cover scales on the
+// card's hover (group-hover:scale-105), and hover whether it is hovered: the
+// cover is decoded for the square as the hover shows it, so the pointer finds
+// it sharp and decodes nothing (aria.fm-i24e.32).
+func (s *shell) cardCover(c *ui.Context, url, alt string, radius float32, zooms, hover bool, fallback func()) {
 	k := &s.k
 	box := ui.Box(c).Key("cover").AspectRatio(1).FillWidth().Radius(radius).Background(k.secondary).Clip().
 		Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Justify(ui.Center).AlignItems(ui.Center)
 	box.Children(func() {
-		if bmp := s.art.get(url); bmp != nil {
+		side := box.LayoutBounds().W
+		if zooms {
+			side *= cardZoom
+		}
+		if bmp := s.art.sized(url, side); bmp != nil {
 			// alt is the image's accessible name, not a tooltip: a browser
 			// shows no alt text on hover (aria.fm-i24e.19.48).
 			img := ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Label(alt)
-			if zoom {
-				img.Scale(1.05, 1.05)
+			if zooms && hover {
+				img.Scale(cardZoom, cardZoom)
 			}
 			return
 		}
@@ -227,6 +233,9 @@ func (s *shell) cardCover(c *ui.Context, url, alt string, radius float32, zoom b
 		}
 	})
 }
+
+// cardZoom is group-hover:scale-105.
+const cardZoom = 1.05
 
 // skeletonGrid is Skeleton.tsx's SkeletonGrid: placeholder cards while a
 // tab's whole-library fetch is out.
