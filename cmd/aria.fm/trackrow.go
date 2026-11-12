@@ -292,6 +292,12 @@ func (s *shell) eqGlyph(c *ui.Context, playing bool) {
 // artistLinks are a track's artists, comma separated, each a link to the
 // artist; a right-click on one calls menu, which opens the menu it is to
 // show at the pointer over the link.
+//
+// The TSX line is `truncate` over inline-block links: a link that doesn't
+// fit whole is dropped and the line ends with an ellipsis ("…Forever, …"),
+// while the first, when it alone is too long, is clipped. So the names
+// that fit in the line's width are drawn and the rest are not
+// (aria.fm-i24e.19.48).
 func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui.Color, highlight string, menu func(el ui.Element, a *types.Artist)) {
 	k := &s.k
 	// One line of text in the TSX — names and ", " inline. Here each name
@@ -301,33 +307,107 @@ func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui
 	// space, plain or non-breaking, takes no width, which ran the names
 	// together ("Ninth Key'Ekoh").
 	space := spaceWidth(c, textXS)
-	ui.Row(c).Key(key).MinWidth(0).Clip().AlignItems(ui.Baseline).Children(func() {
-		for i := range as {
-			a := &as[i]
-			if i > 0 {
-				ui.Text(c, ",").FontSize(textXS).TextColor(ink).Shrink(0).Margin(0, space, 0, 0)
-			}
-			b := ui.ButtonBase(c.Key(i)).MinWidth(0).Label(a.Name)
-			if b.Clicked() {
-				s.hintArtist(a)
-				s.navArtist(a.ID)
-			}
-			if b.RightClicked() {
-				menu(b, a)
-			}
-			c2 := ink
-			if b.Hovered() {
-				c2 = k.foreground
-				s.warmArtist(a.ID)
-			}
-			b.Children(func() {
-				l := emph(c, a.Name, highlight, c2, true).FontSize(textXS).SingleLine().MinWidth(0)
-				if b.Hovered() {
-					l.Underline()
+	line := ui.Column(c).Key(key).MinWidth(0).Clip()
+	shown, tail, full := s.artistsThatFit(c, line, as, ink, highlight, space)
+	line.Children(func() {
+		// As wide as every name, so the line asks for the room they all
+		// need whatever it is showing, and is given what there is.
+		ui.Box(c).Key("room").Width(full).Height(0)
+		ui.Row(c).Key("names").AlignItems(ui.Baseline).Children(func() {
+			for i := range as[:shown] {
+				a := &as[i]
+				if i > 0 {
+					ui.Text(c, ",").FontSize(textXS).TextColor(ink).Shrink(0).Margin(0, space, 0, 0)
 				}
-			})
-		}
+				b := ui.ButtonBase(c.Key(i)).MinWidth(0).Label(a.Name)
+				if b.Clicked() {
+					s.hintArtist(a)
+					s.navArtist(a.ID)
+				}
+				if b.RightClicked() {
+					menu(b, a)
+				}
+				c2 := ink
+				if b.Hovered() {
+					c2 = k.foreground
+					s.warmArtist(a.ID)
+				}
+				b.Children(func() {
+					l := emph(c, a.Name, highlight, c2, true).FontSize(textXS).SingleLine().MinWidth(0)
+					if b.Hovered() {
+						l.Underline()
+					}
+				})
+			}
+			switch tail {
+			case artistsTailComma:
+				ui.Text(c, ",").FontSize(textXS).TextColor(ink).Shrink(0).Margin(0, space, 0, 0)
+				ui.Text(c, "…").FontSize(textXS).TextColor(ink).Shrink(0)
+			case artistsTailBare:
+				ui.Text(c, "…").FontSize(textXS).TextColor(ink).Shrink(0)
+			}
+		})
 	})
+}
+
+// What ends an artist line that was cut: nothing, ", …" after the last
+// name that fits, or "…" alone where that is all there is room for.
+const (
+	artistsTailNone = iota
+	artistsTailComma
+	artistsTailBare
+)
+
+// artistsThatFit is how many of as fit on line, what ends the line when
+// that isn't all of them, and the width all of them would take. The line's
+// width is the last frame's; a line that has none yet shows every name and
+// asks for the frame that measures it.
+func (s *shell) artistsThatFit(c *ui.Context, line ui.Element, as []types.Artist, ink ui.Color, highlight string, space float32) (shown, tail int, full float32) {
+	if len(as) < 2 {
+		return len(as), artistsTailNone, 0
+	}
+	width := func(spans ...ui.Span) float32 {
+		for i := range spans {
+			spans[i].Font, spans[i].Size = fontSans, textXS
+		}
+		w, _ := c.MeasureText(0, spans...)
+		return w
+	}
+	sep := width(ui.Span{Text: ","}) + space
+	names := make([]float32, len(as))
+	for i := range as {
+		names[i] = width(emphSpans(as[i].Name, highlight, ink, true)...)
+		full += names[i]
+	}
+	full += sep * float32(len(as)-1)
+	avail := line.LayoutBounds().W
+	if avail <= 0 {
+		if asked := ui.Local(line, "measured", func() bool { return false }); !*asked {
+			*asked = true
+			c.Invalidate()
+		}
+		return len(as), artistsTailNone, full
+	}
+	// Half a DIP of slack: the line's width and the sum of its parts round
+	// apart.
+	const slack = 0.5
+	if full <= avail+slack {
+		return len(as), artistsTailNone, full
+	}
+	ell := width(ui.Span{Text: "…"})
+	x := names[0]
+	shown = 1
+	for shown < len(as) && x+sep+names[shown]+sep+ell <= avail+slack {
+		x += sep + names[shown]
+		shown++
+	}
+	switch {
+	case x+sep+ell <= avail+slack:
+		tail = artistsTailComma
+	case x+ell <= avail+slack:
+		tail = artistsTailBare
+	}
+	return shown, tail, full
 }
 
 // likeButton is LikeButton.tsx: the heart, filled in the brand color when
