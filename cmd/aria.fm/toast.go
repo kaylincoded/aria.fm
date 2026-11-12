@@ -38,7 +38,7 @@ type toasts struct {
 }
 
 // toast pushes a message, as toast.push does; an identical one already
-// showing is refreshed instead of stacked. It returns the toast's id, for
+// showing stands for it instead of stacking. It returns the toast's id, for
 // updateToast and dismissToast.
 func (s *shell) toast(msg string, kind toastKind, icon string) int {
 	return s.addToast(msg, kind, icon, false)
@@ -58,10 +58,10 @@ func (s *shell) addToast(msg string, kind toastKind, icon string, sticky bool) i
 		icon = map[toastKind]string{toastError: "error", toastWarn: "warn", toastInfo: "check"}[kind]
 	}
 	for i := range s.toasts.items {
+		// Toast.tsx's add: the duplicate's handle, and its countdown left
+		// alone, so an error re-fired every 2s still leaves at 5s rather
+		// than staying for as long as it repeats.
 		if t := &s.toasts.items[i]; t.msg == msg && t.kind == kind {
-			if !t.sticky {
-				t.until = time.Now().Add(toastTTL)
-			}
 			return t.id
 		}
 	}

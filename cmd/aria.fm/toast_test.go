@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -152,5 +153,41 @@ func TestDismissingAToastLeavesTheOthersWhole(t *testing.T) {
 	settle(tt)
 	if got := labeledCount(tt, "Dismiss"); tt.HasText("three") || got != 2 {
 		t.Errorf("after dismissing the middle toast: %d left, %+v", got, s.toasts.items)
+	}
+}
+
+// Toast.tsx's add(): an identical toast still on screen "returns the handle
+// and leaves the countdown alone" (190-195), so an error re-fired every 2s
+// leaves 5s after it first showed and comes back, where refreshing the
+// countdown kept it up for as long as it repeated (aria.fm-i24e.19.50).
+func TestRepeatedToastKeepsItsCountdown(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	const msg = "spotify 503: try again"
+	id := s.toast(msg, toastError, "")
+	settle(tt)
+	until := s.toasts.items[0].until
+	if until.IsZero() {
+		t.Fatal("the toast has no countdown")
+	}
+	time.Sleep(15 * time.Millisecond)
+	if again := s.toast(msg, toastError, ""); again != id {
+		t.Errorf("the repeat is toast %d, want the one showing (%d)", again, id)
+	}
+	settle(tt)
+	if len(s.toasts.items) != 1 {
+		t.Fatalf("the repeat stacked: %+v", s.toasts.items)
+	}
+	if got := s.toasts.items[0].until; !got.Equal(until) {
+		t.Errorf("the repeat moved the toast's end by %v; Toast.tsx leaves a duplicate's countdown alone", got.Sub(until))
+	}
+	// So it leaves on time whatever was re-fired meanwhile, and the next
+	// repeat is a toast of its own.
+	tt.Advance(toastTTL + time.Second)
+	settle(tt)
+	if tt.HasText(msg) {
+		t.Error("the toast is still up past its 5s")
+	}
+	if again := s.toast(msg, toastError, ""); again == id || len(s.toasts.items) != 1 {
+		t.Errorf("after it left, the repeat did not raise a new toast: %+v", s.toasts.items)
 	}
 }
