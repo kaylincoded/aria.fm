@@ -63,7 +63,9 @@ func (s *shell) creditsModal(c *ui.Context, w float32) {
 			}
 			x.Children(func() { ui.Icon(c, icon("x")).FontSize(16).TextColor(ink) })
 		})
-		ui.Scroll(c).Grow(1).MinHeight(0).PaddingX(20).PaddingY(16).Children(func() {
+		body := ui.Scroll(c).Grow(1).MinHeight(0).PaddingX(20).PaddingY(16)
+		body.PaddingEnd(20 + s.gutterWhileOverflowing(c, "credits", body))
+		body.Children(func() {
 			if !done || err != nil || credits == nil {
 				// The one-line states sit centered; pinned to the top of a
 				// 460px box they read as a rendering failure.

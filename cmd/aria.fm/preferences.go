@@ -384,10 +384,12 @@ func (s *shell) prefsClose(c *ui.Context, key string) ui.Element {
 func (s *shell) prefsPane(c *ui.Context, p *prefs, w float32, tab func()) {
 	const px = 20
 	pane := ui.ScrollBoth(c).Grow(1).MinHeight(0).PaddingX(px).PaddingY(16)
+	gutter := s.gutterWhileOverflowing(c, "prefs-pane", pane)
+	pane.PaddingEnd(px + gutter)
 	// The pane's content width: the last frame's, or on the first frame
 	// what the dialog's classes come to (max-w-[90vw] less its border, and
 	// from sm the w-44 rail).
-	room := pane.LayoutBounds().W - 2*px
+	room := pane.LayoutBounds().W - 2*px - gutter
 	if room <= 0 {
 		room = min(720, w*0.9) - 2
 		if w >= bpSM {

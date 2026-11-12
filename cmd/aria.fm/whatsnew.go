@@ -91,7 +91,9 @@ func (s *shell) whatsNewContent(c *ui.Context, notes *whatsnew.Notes) {
 		textLG.on(ui.Text(c, "What's new in "+notes.Version).Shrink(0)).FontWeight(300).TextColor(k.foreground)
 		// The padding keeps the scrollbar off the text. No max height here:
 		// the parent supplies the bound.
-		ui.Scroll(c).Grow(1).MinHeight(0).Padding(0, 12, 0, 0).Children(func() {
+		list := ui.Scroll(c).Grow(1).MinHeight(0).Padding(0, 12, 0, 0)
+		list.PaddingEnd(12 + s.gutterWhileOverflowing(c, "whats-new", list))
+		list.Children(func() {
 			ui.Column(c).Gap(16).Children(func() {
 				for i, b := range notes.Bullets {
 					emoji, headline, body := splitBullet(b)

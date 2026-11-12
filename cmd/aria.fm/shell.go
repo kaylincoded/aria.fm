@@ -59,6 +59,9 @@ type shell struct {
 	toasts     toasts
 	menu       menuState
 
+	// gutters are the scrollers gutterWhileOverflowing keeps (chrome.go).
+	gutters map[string]*overflowScroll
+
 	// now is the clock of the frame being built, which the handlers that
 	// run inside it anchor to.
 	now time.Time

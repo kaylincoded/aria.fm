@@ -230,6 +230,58 @@ func (s *shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail
 // to its right padding, and the bar is drawn in it (aria.fm-i24e.23).
 const scrollGutter = 10
 
+// overflowScroll is the ScrollState of a scroller that gutterWhileOverflowing
+// keeps, and the frame it was last built in.
+type overflowScroll struct {
+	scroll ui.ScrollState
+	built  uint64
+}
+
+// gutterWhileOverflowing is the room the frontend's other scrollers give
+// their 10px scrollbar: `overflow-y-auto` without `scrollbar-gutter`, so the
+// bar takes room only while there is something to scroll (the queue panel,
+// the palette's list, the Preferences pane, credits, What's New, lyrics).
+// MyGo's bar floats and takes none, so the content was 10 wider than the
+// frontend's whenever it overflowed (aria.fm-i24e.33). It returns what to
+// add to el's right padding this frame, and keeps el's scrolling under key
+// (from the top again whenever el wasn't built the frame before, as a
+// mounted element starts there).
+func (s *shell) gutterWhileOverflowing(c *ui.Context, key string, el ui.Element) float32 {
+	if s.gutters == nil {
+		s.gutters = map[string]*overflowScroll{}
+	}
+	g := s.gutters[key]
+	if g == nil {
+		g = &overflowScroll{}
+		s.gutters[key] = g
+	}
+	if g.built+1 != s.frame {
+		g.scroll = ui.ScrollState{}
+	}
+	g.built = s.frame
+	return overflowGutter(c, el, &g.scroll)
+}
+
+// overflowGutter is gutterWhileOverflowing for a scroller that keeps its
+// own ScrollState in st. Whether the content overflows is known once the
+// frame is laid out, so the frame is built with the last frame's answer,
+// and one whose layout says otherwise asks for another frame at once: the
+// gutter follows the content one frame late, where Chromium lays the bar
+// out with it.
+func overflowGutter(c *ui.Context, el ui.Element, st *ui.ScrollState) float32 {
+	el.TrackScroll(st)
+	on := st.MaxY > 0.5
+	el.Draw(func(*ui.Painter, ui.Rect) {
+		if (st.MaxY > 0.5) != on {
+			c.Invalidate()
+		}
+	})
+	if on {
+		return scrollGutter
+	}
+	return 0
+}
+
 // backBar is BackBar.tsx: its height is always reserved, so the page never
 // jumps as Back appears; below xs it holds the way to the off-canvas
 // sidebar, and a second door to search.

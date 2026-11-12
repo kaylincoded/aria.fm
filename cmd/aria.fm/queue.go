@@ -95,7 +95,9 @@ func (s *shell) queuePanel(c *ui.Context, w float32) {
 			b.Children(func() { ui.Icon(c, icon("x")).FontSize(16).TextColor(ink) })
 		})
 		if st.q == nil {
-			ui.Scroll(c.Key("queue-body")).Grow(1).MinHeight(0).PaddingX(16).PaddingY(12).Children(func() {
+			body := ui.Scroll(c.Key("queue-body")).Grow(1).MinHeight(0).PaddingX(16).PaddingY(12)
+			body.PaddingEnd(16 + s.gutterWhileOverflowing(c, "queue-body", body))
+			body.Children(func() {
 				s.emptyState(c, "queue-empty", thinIcon("list-music", 1.25), 32, "Nothing playing",
 					"Start a track from your library or search and the queue will fill in here.", nil)
 			})
@@ -141,12 +143,13 @@ func (s *shell) queueSections(c *ui.Context, st *queuePanel, w float32) {
 	}
 	// text-sm is the body's, so its text-[10px] headings stand in that
 	// line: 10 × 20/14, not the 15 of the document's.
-	textSM.on(headedList(c.Key("queue-list"), &st.list, len(q.Queue),
+	list := textSM.on(headedList(c.Key("queue-list"), &st.list, len(q.Queue),
 		func(i int) string { return q.Queue[i].URI },
 		head,
 		func(i int) {
 			s.trackRow(c, "q", &q.Queue[i], trackRowOpts{dense: true, onPlay: s.playQueueAt}, w)
 		}, nil)).Grow(1).MinHeight(0).PaddingX(16).PaddingY(12).Gap(listGap)
+	list.PaddingEnd(16 + s.gutterWhileOverflowing(c, "queue-list", list))
 }
 
 // queueHeading is the panel's section label, with the margin under it.
