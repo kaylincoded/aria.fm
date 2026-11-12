@@ -49,10 +49,10 @@ func TestNewPlaylistTypingReplacesTheDefaultName(t *testing.T) {
 // gone: there is no Create left to press a second time.
 func TestCreatePlaylistWhenSeedingFails(t *testing.T) {
 	s, tt, _, rb := rowsShell(t, 1280, 800, false)
-	rb.addTracksErr = errors.New("spotify 500: nope")
+	rb.addTracksErr = errors.New("nope")
 	s.trackMenu(s.st.track) // lists the playlists
 	settle(tt)
-	s.requestNewPlaylist([]string{"spotify:track:x"})
+	s.requestNewPlaylist([]string{fixtureSongs[0].URI})
 	settle(tt)
 	if err := tt.Click("Create"); err != nil {
 		t.Fatal(err)
@@ -80,10 +80,10 @@ func TestCreatePlaylistWhenSeedingFails(t *testing.T) {
 // The modal closes when the create itself fails too: the toast says why.
 func TestCreatePlaylistFailureClosesThePrompt(t *testing.T) {
 	s, tt, _, rb := rowsShell(t, 1280, 800, false)
-	rb.createErr = errors.New("spotify 500: nope")
+	rb.createErr = errors.New("nope")
 	s.trackMenu(s.st.track)
 	settle(tt)
-	s.requestNewPlaylist([]string{"spotify:track:x"})
+	s.requestNewPlaylist([]string{fixtureSongs[0].URI})
 	settle(tt)
 	if err := tt.Click("Create"); err != nil {
 		t.Fatal(err)
