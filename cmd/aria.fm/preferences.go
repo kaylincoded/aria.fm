@@ -91,6 +91,13 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 	if s.preferencesOpen && !p.wasOpen {
 		s.openPreferences(p)
 	}
+	// The EQ's debounced save belongs to the change, not to the tab it was
+	// made on: it runs out here whichever tab is drawn, and a close, however
+	// it was asked for, ends the wait (aria.fm-i24e.19.42).
+	if !s.preferencesOpen && p.wasOpen {
+		s.saveEQ(p)
+	}
+	s.flushEQ(c, p)
 	p.wasOpen = s.preferencesOpen
 	if !s.preferencesOpen {
 		return
@@ -170,6 +177,9 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 // re-fetched, so an external edit to settings.json appears here, and so
 // does the theme the desktop wears now (aria.fm-i24e.19.33).
 func (s *shell) openPreferences(p *prefs) {
+	// An EQ change still inside its debounce is written before the re-fetch
+	// below can replace the copy it would be written from.
+	s.saveEQ(p)
 	p.loaded = false
 	p.channel = ""
 	s.rereadOmarchy()

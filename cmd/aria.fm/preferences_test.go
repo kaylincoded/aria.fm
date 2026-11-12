@@ -611,3 +611,118 @@ func TestCacheSliderIsTheStockRange(t *testing.T) {
 		}
 	}
 }
+
+// eqCalls drains what the fixture was asked and keeps the SetEQ calls.
+func eqCalls(calls chan string) []string {
+	var out []string
+	for len(calls) > 0 {
+		if c := <-calls; strings.HasPrefix(c, "set-eq:") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// eqOnPlayback opens Preferences on Playback with the EQ on and its first
+// save behind it.
+func eqOnPlayback(t *testing.T) (*shell, *ui.Tester, chan string) {
+	t.Helper()
+	s, tt, calls := openPrefs(t, 1280, 800)
+	if err := tt.Click("Playback"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	clickToggle(t, tt, 1280, "Equalizer")
+	settle(tt)
+	tt.Advance(300 * time.Millisecond)
+	settle(tt)
+	if got := eqCalls(calls); len(got) != 1 || got[0] != "set-eq:flat" {
+		t.Fatalf("turning the EQ on called %q", got)
+	}
+	return s, tt, calls
+}
+
+// pickRock chooses the Rock preset and stops inside the 250ms debounce.
+func pickRock(t *testing.T, tt *ui.Tester, calls chan string) {
+	t.Helper()
+	if err := tt.Click("EQ preset"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Rock"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := eqCalls(calls); len(got) != 0 {
+		t.Fatalf("the EQ wrote before its debounce: %q", got)
+	}
+}
+
+// An EQ change is saved however Preferences is left inside the debounce
+// (aria.fm-i24e.19.42): the save used to run only from the Playback tab's
+// own frames, so a close or a tab change inside the 250ms dropped it.
+func TestEQChangeIsSavedWhenPreferencesCloses(t *testing.T) {
+	for _, leave := range []struct {
+		name string
+		do   func(s *shell, tt *ui.Tester)
+	}{
+		{"Escape", func(s *shell, tt *ui.Tester) { tt.Key(0, ui.KeyEscape) }},
+		{"the scrim", func(s *shell, tt *ui.Tester) { tt.ClickAt(100, 400) }},
+		{"the chord", func(s *shell, tt *ui.Tester) { tt.Key(ui.Cmd, ui.KeyComma) }},
+	} {
+		t.Run(leave.name, func(t *testing.T) {
+			s, tt, calls := eqOnPlayback(t)
+			pickRock(t, tt, calls)
+			leave.do(s, tt)
+			settle(tt)
+			if s.preferencesOpen {
+				t.Fatalf("%s left Preferences open", leave.name)
+			}
+			// Closing ends the gesture: nothing is left to wait for.
+			if got := eqCalls(calls); len(got) != 1 || got[0] != "set-eq:rock" {
+				t.Errorf("Rock chosen and Preferences closed by %s inside the debounce: SetEQ calls %q, want the one save", leave.name, got)
+			}
+			tt.Advance(2 * time.Second)
+			settle(tt)
+			if got := eqCalls(calls); len(got) != 0 {
+				t.Errorf("a second save went out after the close: %q", got)
+			}
+			if got := s.b.GetSettings().Audio.EQ; got.Preset != "rock" || len(got.Gains) != 10 || got.Gains[0] != 4 {
+				t.Errorf("settings hold %+v, want Rock and its gains", got)
+			}
+			// Reopened, the pane reads what was saved and writes nothing.
+			s.preferencesOpen = true
+			settle(tt)
+			tt.Advance(time.Second)
+			settle(tt)
+			if !tt.HasText("Rock") {
+				t.Errorf("reopened, the preset shown is not Rock (settings hold %q)", s.prefs().settings.Audio.EQ.Preset)
+			}
+			if got := eqCalls(calls); len(got) != 0 {
+				t.Errorf("reopening wrote the EQ again: %q", got)
+			}
+		})
+	}
+}
+
+// Another tab inside the debounce: the Playback tab is no longer drawn, and
+// the save still goes out when the 250ms are up.
+func TestEQChangeIsSavedAfterATabChange(t *testing.T) {
+	s, tt, calls := eqOnPlayback(t)
+	pickRock(t, tt, calls)
+	if err := tt.Click("Cache"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := eqCalls(calls); len(got) != 0 {
+		t.Errorf("a tab change is not the end of the debounce: %q", got)
+	}
+	tt.Advance(300 * time.Millisecond)
+	settle(tt)
+	if got := eqCalls(calls); len(got) != 1 || got[0] != "set-eq:rock" {
+		t.Errorf("Rock chosen, then the Cache tab inside the debounce: SetEQ calls %q, want the one save", got)
+	}
+	if !s.prefs().eqDue.IsZero() {
+		t.Error("the debounce is still armed after its save")
+	}
+}
