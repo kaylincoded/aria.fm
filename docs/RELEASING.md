@@ -43,10 +43,24 @@ site's download links and the self-updater all look for them.
 
 ## The first native release
 
-The first release cut from the native app has three things no later release
+The first release cut from the native app has a few things no later release
 will. Read this before step 0 of that release, and delete the section once it
 has shipped.
 
+- **Its notes are drafted under a number nobody has chosen yet
+  (`aria.fm-i24e.25`).** The fix run wrote this release's notes into
+  `docs/releases/` as the file named for the version this document uses in
+  its examples. That number is a working title. The release job, the
+  site's release page and the What's New modal all find notes by the exact
+  tag (`docs/releases/<tag>.md`), and a file under any other name is passed
+  over without a word: the release page falls back to the README changelog
+  line. So when the tag is decided, `git mv` the draft to `<tag>.md` if the
+  two differ, in the commit of step 1. The notes do not state their own
+  version anywhere, so the rename is the whole change;
+  `TestPendingReleaseNotesDoNotStateTheirVersion` keeps it that way. The same
+  goes for the placeholder in `packaging/aur-beta/` (`_tag`, `pkgver`,
+  `.SRCINFO`), which `scripts/bump-aur.sh <tag>` rewrites from the first
+  candidate.
 - **Windows installs side by side, not over the old one (`aria.fm-i24e.11`).**
   The Electron installer was per-machine: `Program Files`, an HKLM uninstall
   key, a UAC prompt. mygo's NSIS installer is per-user:
@@ -64,7 +78,7 @@ has shipped.
   path is the native one, which has no `Frameworks`, so only the quit takes
   effect. Nothing can be changed in the Electron builds already installed, so
   the release notes say it: "macOS: open aria.fm again after this update",
-  under `### 🖥 Platform` in `docs/releases/v0.9.0.md` (the release page and
+  under `### 🖥 Platform` in this release's notes (the release page and
   the site are where someone whose app just vanished will look; the What's New
   modal only shows once the new app is open, which is too late for this). If
   the step 16 run shows the app does come back, take the line out.
