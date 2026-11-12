@@ -401,8 +401,16 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 							// trailing space takes no width and is where
 							// "Album · " broke in two, so the space is a
 							// margin, as it is after an artist's comma.
+							// Alone on its line ("Playlist · 12 tracks") it
+							// is the `truncate` span itself, and ends with an
+							// ellipsis where it doesn't fit (aria.fm-i24e.33);
+							// ahead of the names it keeps its width and they
+							// give way.
 							sub := textXS.on(ui.Text(c, strings.TrimRight(r.subtitle, " "))).TextColor(k.mutedForeground).
 								SingleLine().Shrink(0)
+							if len(r.artists) == 0 {
+								sub.Shrink(1).MinWidth(0).Ellipsis("…")
+							}
 							if strings.HasSuffix(r.subtitle, " ") {
 								sub.Margin(0, spaceWidth(c, textXS.px), 0, 0)
 							}
