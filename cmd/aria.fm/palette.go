@@ -40,6 +40,17 @@ type paletteState struct {
 	// userNav is true once the listener has arrowed through the list for
 	// this query — after that, re-anchoring would steal a row they chose.
 	userNav bool
+	// anchorQuery and anchorHits are the query and the library hits the
+	// selection was last anchored for. It is re-anchored when one of them
+	// changes and at no other time, so a row the pointer picked keeps the
+	// selection (aria.fm-i24e.19.15).
+	anchorQuery, anchorHits string
+	// ptrX and ptrY are where the pointer was on the last frame, in the
+	// window, once ptrKnown; ptrMoved is whether it has moved since. cmdk
+	// selects a row on pointermove, so a pointer at rest over the list
+	// leaves the selection to the keyboard.
+	ptrX, ptrY         float32
+	ptrKnown, ptrMoved bool
 	// typedAt is when the query last changed, which the debounce counts
 	// from; sent is the query asked of the backend, errKey the one already
 	// toasted.
@@ -108,6 +119,7 @@ func (s *shell) commandPalette(c *ui.Context, w float32) {
 		// The scrim: bg-scrim/70 over a backdrop-blur-sm (backdropblur.go).
 		back := ui.Column(c).Key("palette").Absolute().Top(0).Left(0).Right(0).Bottom(0).Modal()
 		backdropBlur(back, 4, withAlpha(k.scrim, 0.7), 0)
+		p.trackPointer(back)
 		back.Children(func() {
 			// Centered on its own left, not by a transform: a transformed
 			// ancestor would anchor the row context menu to this box.
@@ -144,6 +156,37 @@ func (s *shell) commandPalette(c *ui.Context, w float32) {
 
 func (s *shell) paletteState() *paletteState {
 	return featureState(s, "palette", func() *paletteState { return &paletteState{} })
+}
+
+// trackPointer notes whether the pointer has moved since the last frame.
+// The scrim covers the window from its origin, so the point it reports is
+// the window's, and asking for it gets the palette a frame for every move.
+// The frame the palette opens on only records where the pointer is: one that
+// was already resting there has not moved.
+func (p *paletteState) trackPointer(scrim ui.Element) {
+	x, y, _ := scrim.PointerPosition()
+	if scrim.Bounds().W == 0 {
+		// Not laid out yet, so the point isn't the window's.
+		p.ptrMoved = false
+		return
+	}
+	p.ptrMoved = p.ptrKnown && (x != p.ptrX || y != p.ptrY)
+	p.ptrX, p.ptrY, p.ptrKnown = x, y, true
+}
+
+// pointerSelects is cmdk's onPointerMove on a Command.Item: the row under
+// the pointer takes the selection when the pointer moves over it, and not
+// while it rests there. The rows above were drawn with the old selection,
+// so the frame after this one draws the highlight where it now is.
+func (s *shell) pointerSelects(c *ui.Context, p *paletteState, row ui.Element, value string) bool {
+	if !p.ptrMoved || s.menu.open || !row.Hovered() {
+		return false
+	}
+	if p.sel != value {
+		p.sel = value
+		c.AnimationFrame()
+	}
+	return true
 }
 
 // paletteInput is Command.Input: the field with the clear × over it.
@@ -296,8 +339,7 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 	row := ui.ButtonBase(c.Key(i)).PaddingX(8).PaddingY(py).Radius(roundMD).Label(r.title).Cursor(ui.CursorPointer)
 	// cmdk selects the row the pointer moves over, as well as the one the
 	// arrows land on.
-	if row.Hovered() && !s.menu.open {
-		p.sel = r.value
+	if s.pointerSelects(c, p, row, r.value) {
 		selected = true
 	}
 	if selected {
@@ -385,8 +427,7 @@ func (s *shell) paletteExit(c *ui.Context, p *paletteState, r *paletteRow) {
 	selected := p.sel == r.value
 	row := ui.ButtonBase(c.Key("see-all")).PaddingX(16).PaddingY(10).Shrink(0).Label(r.title).
 		Cursor(ui.CursorPointer).Background(k.card).BorderWidth(1, 0, 0, 0).BorderColor(withAlpha(k.border, 0.6))
-	if row.Hovered() && !s.menu.open {
-		p.sel = r.value
+	if s.pointerSelects(c, p, row, r.value) {
 		selected = true
 	}
 	if row.Clicked() {
@@ -438,24 +479,33 @@ func (s *shell) paletteRows(c *ui.Context, p *paletteState) []paletteRow {
 			onSelect: func() { s.seeAllResults(query) },
 		})
 	}
-	s.anchorSelection(p, rows)
+	s.anchorSelection(p, rows, len(lib))
 	return rows
 }
 
-// anchorSelection keeps the selection on a row that is there. cmdk takes the
-// first row by default, and the palette re-anchors to the first library hit
-// whenever hits (re)appear for the query, unless the listener has arrowed
-// somewhere (P8).
-func (s *shell) anchorSelection(p *paletteState, rows []paletteRow) {
-	if len(rows) == 0 {
+// anchorSelection keeps the selection on a row that is there, and moves it
+// when cmdk and the palette's own effect would:
+//
+//   - the query changed: cmdk takes the first row on every change of its
+//     search, which is the first library hit when there is one;
+//   - library hits appeared or changed for the query (a cache landed), unless
+//     the listener has arrowed somewhere (P8);
+//   - the selected row is gone: cmdk takes the first row then too.
+//
+// Between those it leaves the selection alone, whoever set it. The first
+// lib rows are the library group.
+func (s *shell) anchorSelection(p *paletteState, rows []paletteRow, lib int) {
+	var hits strings.Builder
+	for i := range rows[:lib] {
+		hits.WriteString(rows[i].value)
+		hits.WriteByte(0)
+	}
+	queryChanged, hitsChanged := p.query != p.anchorQuery, hits.String() != p.anchorHits
+	p.anchorQuery, p.anchorHits = p.query, hits.String()
+	switch {
+	case len(rows) == 0:
 		p.sel = ""
-		return
-	}
-	if !p.userNav && strings.HasPrefix(rows[0].value, "lib-") {
-		p.sel = rows[0].value
-		return
-	}
-	if indexOfRow(rows, p.sel) < 0 {
+	case queryChanged, hitsChanged && lib > 0 && !p.userNav, indexOfRow(rows, p.sel) < 0:
 		p.sel = rows[0].value
 	}
 }

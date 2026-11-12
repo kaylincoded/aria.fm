@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -327,5 +328,152 @@ func TestPaletteClosesOnPressOutside(t *testing.T) {
 	settle(tt)
 	if s.paletteOpen {
 		t.Error("a press on the scrim left the palette open")
+	}
+}
+
+// paletteLit reports whether the palette row at (x, y) is drawn selected:
+// its background there is the accent.
+func paletteLit(s *shell, tt *ui.Tester, x, y float32) bool {
+	img := tt.Image()
+	sc := float32(img.Bounds().Dx()) / 1280
+	px := img.RGBAAt(int(x*sc), int(y*sc))
+	want := s.k.accent
+	return px.R == want.R && px.G == want.G && px.B == want.B
+}
+
+// paletteRowLit is paletteLit for the row labeled title, sampled in its left
+// padding at mid-height, clear of the rounded corners.
+func paletteRowLit(t *testing.T, s *shell, tt *ui.Tester, title string) bool {
+	t.Helper()
+	r, ok := tt.Find(title)
+	if !ok {
+		t.Fatalf("no row %q among %q", title, tt.Texts())
+	}
+	return paletteLit(s, tt, r.X+4, r.Y+r.H/2)
+}
+
+// firstLibraryRowLit is paletteLit for the row under the "In your library"
+// heading. Its title is a saved song's, which the Library page under the
+// palette shows too, so it is found from the heading instead: the row starts
+// where the heading ends and is 48 tall.
+func firstLibraryRowLit(t *testing.T, s *shell, tt *ui.Tester) bool {
+	t.Helper()
+	h, ok := tt.Find("IN YOUR LIBRARY")
+	if !ok {
+		t.Fatalf("no library group among %q", tt.Texts())
+	}
+	return paletteLit(s, tt, h.X+4, h.Y+h.H+24)
+}
+
+// cmdk selects a row on pointer MOVE (Command.Item's onPointerMove): a
+// pointer at rest over the list leaves the selection to the arrow keys
+// (aria.fm-i24e.19.15).
+func TestPaletteArrowsWithThePointerResting(t *testing.T) {
+	s, tt, _ := openPalette(t, 1280, 800, "night")
+	p := s.paletteState()
+	r, ok := tt.Find("Night Terror")
+	if !ok {
+		t.Fatalf("no row: %q", tt.Texts())
+	}
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	settle(tt)
+	hovered := p.sel
+	if !strings.HasPrefix(hovered, "track-") {
+		t.Fatalf("moving the pointer over a row selected %q", hovered)
+	}
+	tt.Key(0, ui.KeyDown)
+	settle(tt)
+	afterDown := p.sel
+	if afterDown == hovered {
+		t.Errorf("Down did nothing while the pointer rests on a row: the hovered row takes the selection back every frame")
+	}
+	tt.Key(0, ui.KeyDown)
+	settle(tt)
+	if p.sel == afterDown || p.sel == hovered {
+		t.Errorf("a second Down left the selection at %q (hovered %q, after one Down %q)", p.sel, hovered, afterDown)
+	}
+	// Moving the pointer again, within the same row, takes the selection
+	// back: that is a pointermove over the item.
+	tt.Move(r.X+r.W/2+6, r.Y+r.H/2)
+	settle(tt)
+	if p.sel != hovered {
+		t.Errorf("the pointer moving over its row selected %q, not %q", p.sel, hovered)
+	}
+}
+
+// The pointer sits where the palette opens (Ctrl+K from anywhere): it must
+// not own the selection before it moves (aria.fm-i24e.19.15).
+func TestPaletteOpensUnderARestingPointer(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	// Rest the pointer where the Commands list will be, then open by chord.
+	tt.Move(640, 230)
+	settle(tt)
+	tt.Key(ui.Cmd, ui.KeyK)
+	settle(tt)
+	p := s.paletteState()
+	first := p.sel
+	tt.Key(0, ui.KeyDown)
+	settle(tt)
+	second := p.sel
+	tt.Key(0, ui.KeyDown)
+	settle(tt)
+	if first != "cmd-go-library" {
+		t.Errorf("the palette opened with %q selected, not its first row: a pointer that never moved picked it", first)
+	}
+	if second == p.sel {
+		t.Errorf("the arrow keys can't leave the row under the resting pointer (%q)", p.sel)
+	}
+}
+
+// With library hits showing, the row the pointer moved to is the one
+// selected row: the first library hit doesn't stay lit beside it, because
+// the selection is re-anchored when the query or the hits change and not on
+// every frame (CommandPalette.tsx's effect on [open, query, libTick];
+// aria.fm-i24e.19.15).
+func TestPaletteHoverSelectsOneRow(t *testing.T) {
+	s, tt, _ := openPalette(t, 1280, 800, "night")
+	p := s.paletteState()
+	if !firstLibraryRowLit(t, s, tt) {
+		t.Fatal("the first library hit isn't drawn selected to begin with")
+	}
+	r, _ := tt.Find("Night Terror")
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	settle(tt)
+	shot(t, tt, "palette-hover-one-row")
+	if !strings.HasPrefix(p.sel, "track-") {
+		t.Fatalf("moving the pointer over a catalog row selected %q", p.sel)
+	}
+	if !paletteRowLit(t, s, tt, "Night Terror") {
+		t.Error("the row under the moved pointer isn't drawn selected")
+	}
+	if firstLibraryRowLit(t, s, tt) {
+		t.Error("two rows are drawn selected: the first library hit kept its highlight while the pointer selected another row")
+	}
+	// And it holds: nothing re-anchors on a later frame.
+	tt.Advance(time.Second)
+	settle(tt)
+	if !strings.HasPrefix(p.sel, "track-") || firstLibraryRowLit(t, s, tt) {
+		t.Errorf("a later frame re-anchored the selection to %q", p.sel)
+	}
+}
+
+// cmdk takes the first row whenever the search changes (its store's
+// setState("search") schedules selectFirstItem), so a selection arrowed to
+// under one query doesn't carry into the next (aria.fm-i24e.19.15).
+func TestPaletteQueryChangeSelectsTheFirstRow(t *testing.T) {
+	s, tt, _ := openPalette(t, 1280, 800, "")
+	p := s.paletteState()
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyDown)
+	settle(tt)
+	if p.sel != "cmd-preferences" {
+		t.Fatalf("three Downs from the top reached %q", p.sel)
+	}
+	// "o" keeps Go to Library, Open Queue, Open Preferences and Sign out.
+	tt.Type("o")
+	settle(tt)
+	if p.sel != "cmd-go-library" {
+		t.Errorf("after the query changed the selection is %q, not the first row", p.sel)
 	}
 }
