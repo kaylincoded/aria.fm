@@ -152,8 +152,12 @@ func (s *shell) drawToasts(c *ui.Context) {
 	if !soonest.IsZero() {
 		c.After(soonest.Sub(now))
 	}
+	w, _ := c.Size()
 	ui.Overlay(c, func() {
-		ui.Column(c).Absolute().Top(16).Right(16).Width(384).Gap(8).Children(func() {
+		// max-w-sm: 384 is the most the stack takes, not what it takes. It
+		// is as wide as its widest toast, and from right-4 it has the rest
+		// of the window to be that in (aria.fm-i24e.19.32).
+		ui.Column(c).Absolute().Top(16).Right(16).MaxWidth(min(384, w-16)).Gap(8).Children(func() {
 			for _, t := range live {
 				border, ink := k.border, k.foreground
 				switch t.kind {
