@@ -362,6 +362,62 @@ Two things that will bite whoever edits this file:
 - `verified:` is not decoration. The download host is `gitlab.com` and the
   homepage is `aria.fm`, and Homebrew requires the assertion when they differ.
 
+## Third-party notices, and the Rust crates
+
+`THIRD-PARTY-NOTICES.txt` at the repository's root is generated
+(`go test . -run TestNoticesAreCurrent -update`) from the Go module graph of
+the five shipped targets and from the license texts in `packaging/licenses/`
+and `cmd/aria.fm/fonts/`. It is embedded in the executable and shipped as a
+file in every package.
+
+**The Rust crates.** The librespot-ffi library the app loads is built from
+287 Rust crates at v0.1.9 (373 packages in its `Cargo.lock`, the rest being
+build scripts' and tests' dependencies and other platforms'), each under its
+own license. This repository fetches the finished library
+(`scripts/fetch-librespot-ffi.sh`) and never sees a crate, so their notices
+are a tracked file, `librespot-ffi-crates.txt` in `packaging/licenses/`,
+which the notices carry whole under "Rust crates in librespot-ffi"
+(aria.fm-i24e.25). Its first line names the librespot-ffi version it was
+made for, and `TestCrateNoticesAreThePinnedVersions` fails when that is not
+the version `librespot-ffi.version` pins: a bump has to bring a new list.
+
+It gets there one of two ways:
+
+- **Made here**, which is how v0.1.9's was: `scripts/gen-crate-notices.sh`
+  clones librespot-ffi at the pinned tag and runs
+  [cargo-about](https://github.com/EmbarkStudios/cargo-about) 0.9.3 on it
+  with `scripts/crate-notices/about.toml` and `about.hbs`. `--locked` keeps
+  it to the crates `Cargo.lock` names; `--fail` stops on a crate whose
+  license is unknown or not in the configuration's `accepted` list, instead
+  of leaving it out. It covers the five targets a library is published for
+  and leaves out build and dev dependencies. It needs the network and a Rust
+  toolchain (`cargo install --locked --features cli cargo-about@0.9.3`), and
+  builds nothing: only text comes out.
+- **Published by librespot-ffi**, once its tag pipeline does it: a sixth
+  file in the same generic package and version as the libraries,
+  `librespot-ffi-THIRD-PARTY-NOTICES.txt`, made the same way.
+  `scripts/pin-librespot-ffi.sh` then pins its sha256 in
+  `librespot-ffi.sha256` with the libraries' and writes it over the tracked
+  copy: the published one is the one to ship. For a version that publishes
+  none the pin script keeps a copy made here for that version and removes
+  one left from another.
+
+**What the accepted list says about the app.** Almost everything is MIT,
+Apache-2.0, ISC, BSD or Unicode-3.0. Two entries are worth knowing:
+
+- **MPL-2.0**: the eight `symphonia` crates (the audio decoders) are
+  MPL-2.0 only, and `priority-queue` (`LGPL-3.0-or-later OR MPL-2.0`) is
+  taken under MPL-2.0. It is a file-level copyleft: the app may ship them
+  under its own terms as long as their source stays available under the
+  MPL, and it does, since they are linked unmodified from crates.io and the
+  notices name each with its version. A patch to one of those crates would
+  have to be published.
+- **CDLA-Permissive-2.0**: `webpki-roots`, Mozilla's root certificates as
+  data.
+
+`webpki` 0.22.4 has no license field and a license file a text matcher
+misreads; `about.toml` clarifies it as ISC against that file's checksum.
+
 ## Launcher pins
 
 A launcher pinned to a dock or panel is stored as a desktop id (GNOME's

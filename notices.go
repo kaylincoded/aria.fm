@@ -12,8 +12,13 @@
 // notices reach all of them; Preferences ▸ About opens this text. Every
 // package gets NoticesFile as a file too (scripts/package-native.sh).
 //
+// The Rust crates the librespot-ffi library is built from are in them too,
+// from a tracked list made for the pinned version of that library
+// (scripts/gen-crate-notices.sh; packaging/README.md, "Third-party
+// notices").
+//
 // THIRD-PARTY-NOTICES.txt is generated. After changing a dependency, a font,
-// or docs/THEME-CREDITS.md:
+// docs/THEME-CREDITS.md or the pinned librespot-ffi version:
 //
 //	go test . -run TestNoticesAreCurrent -update
 //
