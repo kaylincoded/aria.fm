@@ -11,7 +11,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"time"
 )
 
 // DefaultAudioLimitBytes is the audio-cache cap applied when no
@@ -172,6 +174,119 @@ type Store struct {
 	providers    map[string]json.RawMessage
 	path         string
 	createdFresh bool
+	// recovery is what Open did in place of a normal load; frozen, when set,
+	// is why save must not write (aria.fm-i24e.19.13).
+	recovery *Recovery
+	frozen   error
+}
+
+// Recovery is what Open did when settings.json could not be loaded or
+// written, for the app to tell the user once (aria.fm-i24e.19.13).
+type Recovery struct {
+	// Path is where settings.json lives, "" when no config dir resolved.
+	Path string
+	// Err is the failure that led here.
+	Err error
+	// Unreadable: a settings.json was there and did not load.
+	Unreadable bool
+	// MovedTo is where that file is now. Empty when there was none, or when
+	// it could not be moved and so sits untouched at Path.
+	MovedTo string
+	// Unsaved: nothing can be written this run, so the store holds the
+	// defaults in memory and every Update reports a failure.
+	Unsaved bool
+}
+
+// Open is NewStore for a host that has to come up whatever is on disk: it
+// always returns a store (aria.fm-i24e.19.13). A settings.json that does not
+// load is moved aside, never deleted and never written over, and the store
+// starts from the defaults; a config dir that cannot be written gives a store
+// that holds the defaults in memory. Recovery says which, if either.
+func Open(configDir string) *Store {
+	s := &Store{settings: Defaults()}
+	if configDir == "" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			err = fmt.Errorf("settings: resolve config dir: %w", err)
+			s.frozen = err
+			s.recovery = &Recovery{Err: err, Unsaved: true}
+			return s
+		}
+		configDir = filepath.Join(base, dirName)
+	}
+	s.path = filepath.Join(configDir, "settings.json")
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		err = fmt.Errorf("settings: create config dir %q: %w", configDir, err)
+		s.frozen = err
+		s.recovery = &Recovery{Path: s.path, Err: err, Unsaved: true}
+		return s
+	}
+	err := s.load()
+	if err == nil {
+		return s
+	}
+	rec := &Recovery{Path: s.path}
+	if !errors.Is(err, fs.ErrNotExist) {
+		// load may have stopped halfway (the providers namespace decodes
+		// second): nothing of an unloadable file is kept.
+		s.settings, s.providers = Defaults(), nil
+		rec.Unreadable = true
+		rec.Err = fmt.Errorf("settings: load %q: %w", s.path, err)
+		moved, merr := moveAside(s.path)
+		if merr != nil {
+			// It stays where it is, so nothing may be written over it.
+			s.frozen = fmt.Errorf("settings: %q could not be read or moved aside: %w", s.path, merr)
+			rec.Unsaved = true
+			s.recovery = rec
+			return s
+		}
+		rec.MovedTo = moved
+	}
+	// As a fresh install: What's New seeds last_seen_version from this, so
+	// neither a new user nor one whose file was just set aside is greeted
+	// with a changelog (aria.fm-7lx1).
+	s.createdFresh = true
+	if err := s.save(); err != nil {
+		rec.Unsaved = true
+		if rec.Err == nil {
+			rec.Err = fmt.Errorf("settings: write defaults %q: %w", s.path, err)
+		}
+	}
+	if rec.Unreadable || rec.Unsaved {
+		s.recovery = rec
+	}
+	return s
+}
+
+// Recovery reports what Open had to do instead of loading settings.json, nil
+// when it loaded, or was created, as usual.
+func (s *Store) Recovery() *Recovery {
+	return s.recovery
+}
+
+// moveAside renames an unloadable settings.json to a sibling that no later
+// save touches, and returns the new path. The name keeps .json so the file
+// still opens as what it is.
+func moveAside(path string) (string, error) {
+	base := strings.TrimSuffix(path, ".json") + ".unreadable-" + time.Now().UTC().Format("20060102T150405Z")
+	for n := 1; n <= 100; n++ {
+		to := base + ".json"
+		if n > 1 {
+			to = fmt.Sprintf("%s-%d.json", base, n)
+		}
+		// os.Rename replaces an existing file: an earlier one set aside in
+		// the same second must survive too.
+		if _, err := os.Lstat(to); err == nil {
+			continue
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		if err := renameFile(path, to); err != nil {
+			return "", err
+		}
+		return to, nil
+	}
+	return "", fmt.Errorf("no free name beside %q", path)
 }
 
 // NewStore loads settings from configDir/settings.json (creating the
@@ -347,6 +462,9 @@ func hasJSONKey(data []byte, section, key string) bool {
 }
 
 func (s *Store) save() error {
+	if s.frozen != nil {
+		return s.frozen
+	}
 	data, err := json.MarshalIndent(s.settings, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode: %w", err)

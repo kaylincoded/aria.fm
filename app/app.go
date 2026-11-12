@@ -509,6 +509,30 @@ func (a *App) SettingsPath() string {
 	return a.settings.Path()
 }
 
+// SettingsRecovery reports what the settings store did instead of loading
+// settings.json: an unloadable file set aside, or a config dir that cannot
+// be written. Nil when it loaded as usual. The window shows it once
+// (aria.fm-i24e.19.13).
+func (a *App) SettingsRecovery() *settings.Recovery {
+	if a.settings == nil {
+		return nil
+	}
+	return a.settings.Recovery()
+}
+
+// errNoSettings is what a setter answers when there is no store to save to.
+var errNoSettings = errors.New("settings store unavailable")
+
+// updateSettings persists an edit. Every setter without a guard of its own
+// goes through it, so none dereferences a missing store
+// (aria.fm-i24e.19.13).
+func (a *App) updateSettings(fn func(*settings.Settings)) error {
+	if a.settings == nil {
+		return errNoSettings
+	}
+	return a.settings.Update(fn)
+}
+
 // UpdateCacheLimit persists a new audio-cache cap (in bytes; 0 =
 // unlimited) and restarts a live session so it comes up under the new cap.
 // With no session running, the cap takes effect on the next sign-in.

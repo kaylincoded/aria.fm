@@ -60,6 +60,7 @@ func main() {
 				s.applyUIPrefs()
 			}
 			s.st.volume = float64(a.GetLocalVolume())
+			s.noticeSettings(a.SettingsRecovery())
 		}
 		win = mygo.NewWindow(mygo.WindowOptions{
 			Title:           "aria.fm",
