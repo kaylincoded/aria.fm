@@ -149,7 +149,9 @@ func (s *shell) lyricsBody(c *ui.Context, w float32) {
 // lyricsShell is ScrollShell: the states scroll, so a long error message is
 // reachable.
 func (s *shell) lyricsShell(c *ui.Context, key string, fn func()) {
-	ui.Scroll(c.Key("shell-" + key)).Grow(1).MinHeight(0).Children(fn)
+	el := ui.Scroll(c.Key("shell-" + key)).Grow(1).MinHeight(0)
+	el.PaddingEnd(s.gutterWhileOverflowing(c, "lyrics-shell-"+key, el))
+	el.Children(fn)
 }
 
 // lyricsLines is LyricsLines: the UNSYNCED list, or the synced field with
@@ -176,7 +178,9 @@ func (s *shell) lyricsLines(c *ui.Context, uri string, ly *types.Lyrics, w float
 
 	if !st.synced {
 		// UNSYNCED path: classic static scroll. No transforms, no focus.
-		ui.Scroll(c.Key("lyrics-plain")).Grow(1).MinHeight(0).Children(func() {
+		plain := ui.Scroll(c.Key("lyrics-plain")).Grow(1).MinHeight(0)
+		plain.PaddingEnd(s.gutterWhileOverflowing(c, "lyrics-plain", plain))
+		plain.Children(func() {
 			ui.Column(c).AlignSelf(ui.Center).MaxWidth(672).PaddingX(32).PaddingY(48).Gap(20).Children(func() {
 				for i := range ly.Lines {
 					text := strings.TrimSpace(ly.Lines[i].Words)
@@ -220,7 +224,8 @@ func (s *shell) lyricsLines(c *ui.Context, uri string, ly *types.Lyrics, w float
 	// reach the viewport's center.
 	_, wh := c.Size()
 	pad := wh / 2
-	vp := ui.Scroll(c.Key("lyrics-synced")).TrackScroll(&st.scroll).Grow(1).MinHeight(0)
+	vp := ui.Scroll(c.Key("lyrics-synced")).Grow(1).MinHeight(0)
+	vp.PaddingEnd(overflowGutter(c, vp, &st.scroll))
 	vp.Children(func() {
 		ui.Column(c).AlignSelf(ui.Center).MaxWidth(672).Padding(pad, 32, pad, 32).Gap(20).Children(func() {
 			for i := range ly.Lines {

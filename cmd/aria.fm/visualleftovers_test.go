@@ -505,15 +505,18 @@ func TestPreferencesPaneScrollsSidewaysToAnOverrunControl(t *testing.T) {
 		}
 		// The scroll ends where the furthest control does, the hotkey
 		// hints' three-way one at the foot of the tab: flush with the
-		// pane's edge, none of the pane's px-5 after it, as Chromium ends
-		// a scroller on what overflows its content box (run headless on
-		// this markup). Its last segment is 2 inside the control's border
-		// and padding.
+		// pane's scrollport, none of the pane's px-5 after it, as Chromium
+		// ends a scroller on what overflows its content box (run headless
+		// on this markup). The pane overflows downward too, so the
+		// scrollport is the pane less its 10px scrollbar (globals.css), the
+		// room it gives that bar while it has something to scroll
+		// (aria.fm-i24e.33). Its last segment is 2 inside the control's
+		// border and padding.
 		tt.Scroll(dialog.X+dialog.W/2, dialog.Y+dialog.H/2, 0, 2000)
 		settle(tt)
 		shot(t, tt, "leftover-prefs-360-scrolled-to-hints-at-"+itoa(int(zoom*100)))
 		last := found(t, tt, "Never")
-		if edge := dialog.X + dialog.W - zoom; !near1(last.X+last.W+3*zoom, edge) {
+		if edge := dialog.X + dialog.W - zoom - scrollGutter*zoom; !near1(last.X+last.W+3*zoom, edge) {
 			t.Errorf("at %v%% the furthest control ends at x=%.1f at the end of the sideways scroll; the pane's edge is at %.1f",
 				zoom*100, last.X+last.W+3*zoom, edge)
 		}

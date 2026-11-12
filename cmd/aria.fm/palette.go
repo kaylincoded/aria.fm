@@ -317,6 +317,7 @@ func (s *shell) paletteList(c *ui.Context, p *paletteState, rows []paletteRow, h
 	if exit != nil {
 		list.MaxHeight(h*0.52-paletteExitH).Padding(8, 8, 6, 8)
 	}
+	list.PaddingEnd(8 + s.gutterWhileOverflowing(c, "palette-list", list))
 	list.Children(func() {
 		if len(rows) == 0 && exit == nil {
 			msg := "No results."
