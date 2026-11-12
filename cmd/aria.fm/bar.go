@@ -113,6 +113,9 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 					title := ui.ButtonBase(c.Key("bar-title")).Justify(ui.Start).MinWidth(0).
 						Label("Go to album " + t.Album.Name).Tooltip("Go to album " + t.Album.Name)
 					if title.Clicked() {
+						// hintAlbum(shownTrack.album): the page's header is
+						// there on its first frame (aria.fm-i24e.24).
+						s.hintAlbum(&t.Album)
 						s.navAlbum(t.Album.ID)
 					}
 					if title.RightClicked() {
@@ -205,6 +208,7 @@ func (s *shell) barArtwork(c *ui.Context, t *types.Track, idle bool) {
 		Label("Go to album " + t.Album.Name).Tooltip(t.Album.Name)
 	barArt(c, art, idle)
 	if art.Clicked() {
+		s.hintAlbum(&t.Album)
 		s.navAlbum(t.Album.ID)
 	}
 	if art.RightClicked() {

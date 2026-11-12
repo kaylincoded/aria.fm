@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -264,4 +265,168 @@ func TestDetailPageLinksLeaveHints(t *testing.T) {
 	if h := s.peekHintArtist(a.Artists[0].ID); h == nil || h.Name != a.Artists[0].Name {
 		t.Errorf("the album hero's artist link left no hint: %+v", h)
 	}
+}
+
+// hintedFrame draws the one frame after a click that navigated, with the
+// page's fetch still out: what the listener sees first.
+func hintedFrame(t *testing.T, s *shell, tt *ui.Tester, what, kind, id string, texts ...string) {
+	t.Helper()
+	tt.Frame()
+	if r := s.nav.current(); r.kind != kind || r.id != id {
+		t.Fatalf("%s went to %+v, want the %s %s", what, r, kind, id)
+	}
+	// Whole texts, not parts of them: the Library under the page has an
+	// ALBUMS tab and the same albums' names in its rows, and only a hero
+	// says ALBUM or ARTIST.
+	shown := tt.Texts()
+	for _, want := range texts {
+		if !slices.Contains(shown, want) {
+			t.Errorf("%s: the first frame of the %s page shows no %q while its fetch is out (the TSX paints the hinted header): %q", what, kind, want, shown)
+		}
+	}
+}
+
+// NowPlayingBar.tsx:399-447: the bar's cover and its title both
+// hintAlbum(shownTrack.album) before they navigate, so the album page's
+// header is there on its first frame (aria.fm-i24e.24). They left none, and
+// the page opened on its whole skeleton unless the hover's warm had landed.
+func TestBarAlbumLinksLeaveHints(t *testing.T) {
+	track := fixtureSongs[3] // what the fixture plays
+	for _, link := range []string{"the cover", "the title"} {
+		s, tt, _ := newTestShell(t, 1280, 800, false)
+		holdEntities(t, s) // the hover's warm is held with the page's fetch
+		restPage(tt)
+		// The two share a label; the cover is the first, and the title sits
+		// past it on the cell's first line.
+		cover, ok := tt.Find("Go to album " + track.Album.Name)
+		if !ok {
+			t.Fatalf("the bar has no link to %q: %q", track.Album.Name, tt.Texts())
+		}
+		x, y := cover.X+cover.W/2, cover.Y+cover.H/2
+		if link == "the title" {
+			x, y = cover.X+cover.W+12+10, cover.Y+19
+		}
+		tt.ClickAt(x, y)
+		hintedFrame(t, s, tt, "the bar's "+link[4:], "album", track.Album.ID, "ALBUM")
+		if h := s.peekHintAlbum(track.Album.ID); h == nil || h.Name != track.Album.Name {
+			t.Errorf("%s left no album hint: %+v", link, h)
+		}
+		restPage(tt)
+		shot(t, tt, "hint-from-the-bar-"+link[4:])
+	}
+}
+
+// TrackRow.tsx:170-179, and the same in NowPlayingBar.tsx:451-459 and
+// CommandPalette.tsx:337-347: a track menu's Go to artist hints the artist
+// it found among the track's, and its Go to album the track's album.
+func TestTrackMenuGoToEntriesLeaveHints(t *testing.T) {
+	track := fixtureSongs[4] // Neon Grave, on Dark Sun: not the one playing
+	for _, c := range []struct {
+		item, kind, id string
+		texts          []string
+	}{
+		{"Go to album", "album", track.Album.ID, []string{"ALBUM"}},
+		{"Go to artist", "artist", track.Artists[0].ID, []string{"ARTIST"}},
+	} {
+		s, tt, _ := newTestShell(t, 1280, 800, true)
+		holdEntities(t, s)
+		restPage(tt)
+		if err := tt.RightClick(track.Name); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if err := tt.Click(c.item); err != nil {
+			t.Fatalf("%v (the menu: %q)", err, tt.Texts())
+		}
+		hintedFrame(t, s, tt, "a row's "+c.item, c.kind, c.id, c.texts...)
+		restPage(tt)
+		shot(t, tt, "hint-from-the-menu-"+c.kind)
+	}
+
+	// A track of several artists: the submenu's entry hints the one chosen.
+	s, _, _ := newTestShell(t, 1280, 800, true)
+	two := track
+	two.Artists = []types.Artist{track.Artists[0], {ID: "ar-guest", URI: "uri:ar-guest", Name: "A Guest"}}
+	for _, it := range s.trackMenu(&two) {
+		if it.label != "Go to artist" {
+			continue
+		}
+		if len(it.submenu) != 2 {
+			t.Fatalf("Go to artist lists %d artists", len(it.submenu))
+		}
+		it.submenu[1].onSelect()
+	}
+	if h := s.peekHintArtist("ar-guest"); h == nil || h.Name != "A Guest" {
+		t.Errorf("the submenu's artist left no hint: %+v", h)
+	}
+	if h := s.peekHintArtist(track.Artists[0].ID); h != nil {
+		t.Errorf("the artist not chosen was hinted: %+v", h)
+	}
+}
+
+// An album menu's Go to artist hints where the TSX's caller does: on the
+// album page (AlbumPage.tsx:224-228) and on the palette's album rows
+// (CommandPalette.tsx:359-364). The Library's cards, the artist page's and
+// the bar's cover pass a navArtist that only navigates
+// (LibraryGrids.tsx:95, ArtistPage.tsx:228, NowPlayingBar.tsx:407).
+func TestAlbumMenuGoToArtistHintsWhereTheTSXDoes(t *testing.T) {
+	s, _, _ := newTestShell(t, 1280, 800, true)
+	album := func(artist string) *types.Album {
+		return &types.Album{ID: "al-of-" + artist, URI: "uri:al-of-" + artist, Name: "By " + artist,
+			Artists: []types.Artist{{ID: artist, URI: "uri:" + artist, Name: "Name of " + artist}}}
+	}
+	goTo := func(items []menuItem) {
+		t.Helper()
+		for _, it := range items {
+			if it.label == "Go to artist" {
+				it.onSelect()
+				return
+			}
+		}
+		t.Fatal("the album menu has no Go to artist")
+	}
+	goTo(s.albumPageMenu(album("ar-page")))
+	goTo(s.paletteAlbumMenu(album("ar-palette")))
+	goTo(s.albumMenu(album("ar-card")))
+	for _, id := range []string{"ar-page", "ar-palette"} {
+		if h := s.peekHintArtist(id); h == nil || h.Name != "Name of "+id {
+			t.Errorf("Go to artist left no hint for %s: %+v", id, h)
+		}
+	}
+	if h := s.peekHintArtist("ar-card"); h != nil {
+		t.Errorf("a card's album menu hinted its artist, which the TSX's doesn't: %+v", h)
+	}
+}
+
+// heldArtists is the fixture with GetArtist alone held: an album page loads
+// and the artist its hero warms, and its menu goes to, does not.
+type heldArtists struct {
+	*fixture
+	gate chan struct{}
+}
+
+func (h *heldArtists) GetArtist(id string) (*types.Artist, error) {
+	<-h.gate
+	return h.fixture.GetArtist(id)
+}
+
+// And through the window: the album page's own menu.
+func TestAlbumPageMenuGoToArtistPaintsTheHeader(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, true)
+	h := &heldArtists{fixture: s.b.(*fixture), gate: make(chan struct{})}
+	s.b = h
+	t.Cleanup(func() { close(h.gate) })
+	s.navigate(route{kind: "album", id: "al-2"})
+	restPage(tt)
+	if _, done := peek[*types.Artist](s, "artist:ar-dayseeker"); done {
+		t.Fatal("the artist is already loaded: the page would paint without a hint")
+	}
+	if err := tt.RightClick("Dark Sun"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Go to artist"); err != nil {
+		t.Fatalf("%v (the menu: %q)", err, tt.Texts())
+	}
+	hintedFrame(t, s, tt, "the album page's Go to artist", "artist", "ar-dayseeker", "ARTIST")
 }

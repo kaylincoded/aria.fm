@@ -64,21 +64,27 @@ func (s *shell) trackMenu(t *types.Track) []menuItem {
 		s.goToRadioItem(uri),
 		menuSep(),
 	}
+	// Every caller's navArtist and navAlbum hint before they navigate
+	// (TrackRow.tsx:170-179, NowPlayingBar.tsx:451-459,
+	// CommandPalette.tsx:337-347): the artist found among the track's, and
+	// the track's album, so the page opens on its header and not on the
+	// whole skeleton (aria.fm-i24e.24).
+	goArtist := func(a types.Artist) func() {
+		return func() { s.hintArtist(&a); s.navArtist(a.ID) }
+	}
 	switch len(t.Artists) {
 	case 0:
 	case 1:
-		a := t.Artists[0]
-		items = append(items, menuItem{label: "Go to artist", onSelect: func() { s.navArtist(a.ID) }})
+		items = append(items, menuItem{label: "Go to artist", onSelect: goArtist(t.Artists[0])})
 	default:
 		var sub []menuItem
 		for _, a := range t.Artists {
-			a := a
-			sub = append(sub, menuItem{label: a.Name, onSelect: func() { s.navArtist(a.ID) }})
+			sub = append(sub, menuItem{label: a.Name, onSelect: goArtist(a)})
 		}
 		items = append(items, menuItem{label: "Go to artist", trailing: "submenu", submenu: sub})
 	}
-	if albumID := t.Album.ID; albumID != "" {
-		items = append(items, menuItem{label: "Go to album", onSelect: func() { s.navAlbum(albumID) }})
+	if album := t.Album; album.ID != "" {
+		items = append(items, menuItem{label: "Go to album", onSelect: func() { s.hintAlbum(&album); s.navAlbum(album.ID) }})
 	}
 	if s.creditsAvailable() {
 		tt := *t
@@ -94,15 +100,24 @@ func (s *shell) trackMenu(t *types.Track) []menuItem {
 	return items
 }
 
-func (s *shell) albumMenu(a *types.Album) []menuItem { return s.buildAlbumMenu(a, true) }
+// albumMenu is the album menu of a card and of the bar's cover, whose
+// callers pass a navArtist that only navigates (LibraryGrids.tsx:95,
+// ArtistPage.tsx:228, NowPlayingBar.tsx:407).
+func (s *shell) albumMenu(a *types.Album) []menuItem { return s.buildAlbumMenu(a, true, false) }
 
 // albumPageMenu is AlbumPage's own: built without navRadio, so no "Go to
 // radio" (the page is the album, and its radio is a click on Start radio).
-func (s *shell) albumPageMenu(a *types.Album) []menuItem { return s.buildAlbumMenu(a, false) }
+// Its navArtist hints the artist (AlbumPage.tsx:224-228).
+func (s *shell) albumPageMenu(a *types.Album) []menuItem { return s.buildAlbumMenu(a, false, true) }
+
+// paletteAlbumMenu is the palette's album rows', whose navArtist hints too
+// (CommandPalette.tsx:359-364).
+func (s *shell) paletteAlbumMenu(a *types.Album) []menuItem { return s.buildAlbumMenu(a, true, true) }
 
 // buildAlbumMenu is buildAlbumMenu; goToRadio is whether the caller passed
-// navRadio.
-func (s *shell) buildAlbumMenu(a *types.Album, goToRadio bool) []menuItem {
+// navRadio, and hint whether its navArtist hints the artist it goes to
+// (aria.fm-i24e.24).
+func (s *shell) buildAlbumMenu(a *types.Album, goToRadio, hint bool) []menuItem {
 	id, uri := a.ID, a.URI
 	saved, known := s.isSaved(libAlbum, id)
 	label := "Save to your library"
@@ -117,16 +132,22 @@ func (s *shell) buildAlbumMenu(a *types.Album, goToRadio bool) []menuItem {
 		items = append(items, s.goToRadioItem(uri))
 	}
 	items = append(items, menuSep())
+	goArtist := func(ar types.Artist) func() {
+		return func() {
+			if hint {
+				s.hintArtist(&ar)
+			}
+			s.navArtist(ar.ID)
+		}
+	}
 	switch len(a.Artists) {
 	case 0:
 	case 1:
-		ar := a.Artists[0]
-		items = append(items, menuItem{label: "Go to artist", onSelect: func() { s.navArtist(ar.ID) }})
+		items = append(items, menuItem{label: "Go to artist", onSelect: goArtist(a.Artists[0])})
 	default:
 		var sub []menuItem
 		for _, ar := range a.Artists {
-			ar := ar
-			sub = append(sub, menuItem{label: ar.Name, onSelect: func() { s.navArtist(ar.ID) }})
+			sub = append(sub, menuItem{label: ar.Name, onSelect: goArtist(ar)})
 		}
 		items = append(items, menuItem{label: "Go to artist", trailing: "submenu", submenu: sub})
 	}

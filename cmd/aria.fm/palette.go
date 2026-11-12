@@ -591,7 +591,7 @@ func (s *shell) libraryRows(q string) ([]paletteRow, map[string]bool) {
 			// square thumbs collide with playlists — the one place the label
 			// isn't redundant (P9).
 			r.subtitle, r.artists = "Album · ", al.Artists
-			r.menu = func() []menuItem { return s.albumMenu(&al) }
+			r.menu = func() []menuItem { return s.paletteAlbumMenu(&al) }
 			r.onSelect = func() { s.hintAlbum(&al); s.navAlbum(al.ID) }
 			ids[al.ID] = true
 		default:
@@ -701,7 +701,7 @@ func (s *shell) catalogRows(c *ui.Context, p *paletteState, q string, inLibrary 
 		rows = append(rows, paletteRow{
 			value: "album-" + al.ID, group: group("Albums"), title: al.Name,
 			thumb: artURL(al.Images, "large"), artists: al.Artists,
-			menu:     func() []menuItem { return s.albumMenu(&al) },
+			menu:     func() []menuItem { return s.paletteAlbumMenu(&al) },
 			onSelect: func() { s.hintAlbum(&al); s.navAlbum(al.ID) },
 		})
 	}
