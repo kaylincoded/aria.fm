@@ -246,7 +246,7 @@ func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 			ui.Column(c).Gap(2).Children(func() {
 				for i := range shown {
 					t := &shown[i]
-					s.trackRow(c, "top-"+t.URI, t, trackRowOpts{
+					s.trackRow(c, "top-"+itoa(i)+"-"+t.URI, t, trackRowOpts{
 						wrapTitle:    true,
 						trackNumber:  i + 1,
 						hideArtists:  true,
@@ -295,7 +295,7 @@ func (s *shell) albumSection(c *ui.Context, title string, albums []types.Album, 
 		ui.Text(c, title).FontSize(textLG).FontWeight(300).Margin(0, 0, 16, 0)
 		ui.Grid(c).Columns(gridColumns(w)).Gap(16).Children(func() {
 			for i := range albums {
-				s.artistAlbumCard(c, "album-"+albums[i].ID, &albums[i])
+				s.artistAlbumCard(c, "album-"+itoa(i)+"-"+albums[i].ID, &albums[i])
 			}
 		})
 	})
@@ -388,7 +388,7 @@ func (s *shell) relatedArtistsSection(c *ui.Context, st *artistState, artists []
 		})
 		ui.Grid(c).Columns(cols).Gap(16).Children(func() {
 			for i := range shown {
-				s.relatedArtistCard(c, "related-"+shown[i].ID, &shown[i])
+				s.relatedArtistCard(c, "related-"+itoa(i)+"-"+shown[i].ID, &shown[i])
 			}
 		})
 	})

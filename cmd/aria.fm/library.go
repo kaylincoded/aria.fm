@@ -353,7 +353,7 @@ func (s *shell) trackList(c *ui.Context, st *ui.ListState, w float32, rows []*ty
 	}
 	st.Key = func(i int) any {
 		if i < len(rows) {
-			return rows[i].URI
+			return trackKey(rows, i)
 		}
 		return "loading"
 	}
@@ -393,6 +393,28 @@ func (s *shell) setLikedSongs(page *types.SavedTracksPage) {
 	p.seq++
 	p.rev++
 	s.takeSavedPage(page.Items)
+}
+
+// trackKey is the key of row i in a windowed list of tracks: its URI, and,
+// where a row shortly before it has the same URI, how many of those there
+// are. The URI alone keeps a row its identity as the list changes around
+// it. The count tells apart a track listed twice, or two with no URI at
+// all, which would otherwise share one row's state: a hover lights both
+// and a click fires both (aria.fm-i24e.19.48). Only rows built together
+// need keys of their own, and a window never holds as many rows as this
+// looks back over.
+func trackKey(rows []*types.Track, i int) string {
+	const lookBack = 128
+	uri, n := rows[i].URI, 0
+	for j := i - 1; j >= 0 && j >= i-lookBack; j-- {
+		if rows[j].URI == uri {
+			n++
+		}
+	}
+	if n == 0 {
+		return uri
+	}
+	return uri + "#" + itoa(n)
 }
 
 // skeletonRows is Skeleton.tsx's SkeletonRows: placeholder rows in the
