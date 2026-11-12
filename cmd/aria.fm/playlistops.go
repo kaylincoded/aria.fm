@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -18,6 +20,8 @@ type playlistOps struct {
 	// since menus.go's "+ New playlist" raised newPlaylistOpen.
 	armed   bool
 	newName string
+	// selectName is whether the prompt still has to select that name.
+	selectName bool
 
 	editing *types.Playlist
 	name    string
@@ -58,6 +62,7 @@ func (s *shell) playlistOpsOverlay(c *ui.Context, w float32) {
 	switch {
 	case s.newPlaylistOpen && !op.armed:
 		op.armed, op.newName, op.busy = true, "New Playlist", false
+		op.selectName = true
 	case !s.newPlaylistOpen:
 		op.armed = false
 	}
@@ -72,7 +77,10 @@ func (s *shell) newPlaylistDialog(c *ui.Context, op *playlistOps, w float32) {
 	open := true
 	s.dialog(c, &open, "New playlist", 420, w, func() {
 		s.dialogTitle(c, "New playlist")
-		create := s.dialogField(c, "name", "Name", &op.newName, true)
+		// autoFocus and onFocus={select()}: the default name is selected
+		// as the prompt arrives, so typing replaces it
+		// (aria.fm-i24e.19.22).
+		create := s.dialogField(c, "name", "Name", &op.newName, true, &op.selectName)
 		s.dialogButtons(c, op, "Create", "Creating…", op.newName == "", false,
 			func() { s.newPlaylistOpen = false },
 			func() { s.createPlaylist(op) })
@@ -92,7 +100,7 @@ func (s *shell) editDetailsDialog(c *ui.Context, op *playlistOps, w float32) {
 	open := true
 	s.dialog(c, &open, "Edit playlist details", 460, w, func() {
 		s.dialogTitle(c, "Edit details")
-		s.dialogField(c, "name", "Name", &op.name, true)
+		s.dialogField(c, "name", "Name", &op.name, true, nil)
 		ui.Column(c).Gap(4).Children(func() {
 			s.dialogLabel(c, "Description")
 			ui.TextArea(c.Key("desc"), &op.desc).Lines(3, 3).Label("Description").
@@ -180,8 +188,9 @@ func (s *shell) dialogLabel(c *ui.Context, label string) {
 }
 
 // dialogField is a labeled single-line input; it reports Enter, which the
-// new-playlist prompt takes as Create.
-func (s *shell) dialogField(c *ui.Context, key, label string, value *string, focus bool) bool {
+// new-playlist prompt takes as Create. With selectAll set, the field
+// selects what it holds once, and clears the flag.
+func (s *shell) dialogField(c *ui.Context, key, label string, value *string, focus bool, selectAll *bool) bool {
 	k := &s.k
 	submitted := false
 	ui.Column(c).Key(key + "-field").Gap(4).Children(func() {
@@ -196,6 +205,10 @@ func (s *shell) dialogField(c *ui.Context, key, label string, value *string, foc
 		}
 		if focus {
 			in.AutoFocus()
+		}
+		if selectAll != nil && *selectAll {
+			*selectAll = false
+			in.SetTextSelection(0, utf8.RuneCountInString(*value))
 		}
 		submitted = in.Submitted()
 	})
@@ -243,9 +256,13 @@ func (s *shell) dialogButtons(c *ui.Context, op *playlistOps, label, busyLabel s
 	})
 }
 
-// createPlaylist is lib/addToPlaylist.ts's addCreatedPlaylistWithUris: a
-// private playlist seeded with the URIs, pushed into the cached list so
-// the submenu and the Library tab show it right away.
+// createPlaylist is NewPlaylistModal's create over lib/addToPlaylist.ts's
+// addCreatedPlaylistWithUris: a private playlist, pushed into the cached
+// list the moment it exists so the submenu and the Library tab show it,
+// then seeded with the URIs. The helper never throws and the modal closes
+// when it returns, so the prompt closes whatever happened: left open over
+// a playlist whose seeding failed, its Create would make a second one
+// (aria.fm-i24e.19.22).
 func (s *shell) createPlaylist(op *playlistOps) {
 	name := strings.TrimSpace(op.newName)
 	if name == "" || op.busy {
@@ -256,17 +273,23 @@ func (s *shell) createPlaylist(op *playlistOps) {
 	b := s.b
 	go func() {
 		p, err := b.CreatePlaylist(name, "")
-		if err == nil && len(uris) > 0 {
-			err = b.AddTracksToPlaylist(p.ID, uris)
+		if err == nil && p == nil {
+			err = errors.New("no playlist returned")
+		}
+		if err == nil {
+			created := *p
+			s.update(func() { s.addCreatedPlaylist(created) })
+			if len(uris) > 0 {
+				err = b.AddTracksToPlaylist(p.ID, uris)
+			}
 		}
 		s.update(func() {
 			op.busy = false
 			if err != nil {
 				s.toast(formatError(err, "Couldn't create playlist"), toastError, "")
-				return
+			} else {
+				s.toast(`Created "`+p.Name+`"`, toastInfo, "")
 			}
-			s.addCreatedPlaylist(*p)
-			s.toast(`Created "`+p.Name+`"`, toastInfo, "")
 			s.newPlaylistOpen, s.newPlaylistURIs = false, nil
 		})
 	}()
