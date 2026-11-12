@@ -267,31 +267,38 @@ func (s *shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 }
 
 // heroArtists are a detail hero's artist links: text-sm, set in the
-// foreground rather than the muted token, as the rest of the hero is.
+// foreground rather than the muted token, as the rest of the hero is. They
+// wrap, as the div they are inline in does (AlbumPage.tsx:256-272): an
+// album credited to several artists shows every one, on as many lines as
+// it takes (aria.fm-i24e.19.39).
 func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32) {
 	k := &s.k
-	// Baseline-aligned, the comma's space a margin: see artistLinks.
+	// Baseline-aligned, the comma's space a margin: see artistLinks. A name
+	// and the comma after it are one item, so a line never starts with a
+	// comma.
 	space := spaceWidth(c, textSM)
-	ui.Row(c).Key("hero-artists").MinWidth(0).Clip().AlignItems(ui.Baseline).Children(func() {
+	ui.Row(c).Key("hero-artists").MinWidth(0).Wrap().AlignItems(ui.Baseline).Children(func() {
 		for i := range as {
 			a := &as[i]
-			if i > 0 {
-				ui.Text(c, ",").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.85)).Shrink(0).Margin(0, space, 0, 0)
-			}
-			b := ui.ButtonBase(c.Key(i)).MinWidth(0).Label(a.Name)
-			if b.Clicked() {
-				s.hintArtist(a)
-				s.navArtist(a.ID)
-			}
-			ink := withAlpha(k.foreground, 0.85)
-			if b.Hovered() {
-				ink = k.foreground
-				s.warmArtist(a.ID)
-			}
-			b.Children(func() {
-				l := ui.Text(c, a.Name).FontSize(textSM).TextColor(ink).SingleLine().MinWidth(0)
+			ui.Row(c).Key(i).MaxWidthPercent(100).AlignItems(ui.Baseline).Children(func() {
+				b := ui.ButtonBase(c.Key("link")).MinWidth(0).Shrink(1).Label(a.Name)
+				if b.Clicked() {
+					s.hintArtist(a)
+					s.navArtist(a.ID)
+				}
+				ink := withAlpha(k.foreground, 0.85)
 				if b.Hovered() {
-					l.Underline()
+					ink = k.foreground
+					s.warmArtist(a.ID)
+				}
+				b.Children(func() {
+					l := ui.Text(c, a.Name).FontSize(textSM).TextColor(ink).SingleLine().MinWidth(0)
+					if b.Hovered() {
+						l.Underline()
+					}
+				})
+				if i < len(as)-1 {
+					ui.Text(c, ",").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.85)).Shrink(0).Margin(0, space, 0, 0)
 				}
 			})
 		}

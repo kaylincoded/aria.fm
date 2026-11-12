@@ -74,3 +74,160 @@ func TestAlbumColumnStaysInItsCell(t *testing.T) {
 		}
 	}
 }
+
+// unbreakable is a title with no break point: 135 letters.
+const unbreakable = "Pneumonoultramicroscopicsilicovolcanoconiosis" +
+	"Pneumonoultramicroscopicsilicovolcanoconiosis" +
+	"Pneumonoultramicroscopicsilicovolcanoconiosis"
+
+// A wrapping row's title is `line-clamp-2 break-words`: a title that is
+// one unbroken run breaks inside the word and stops at two lines, in its
+// own cell. The linked title (a button sized to its text) and the plain
+// one both do (aria.fm-i24e.19.39).
+func TestUnbreakableTitleBreaksAndClampsInAWrappingRow(t *testing.T) {
+	for _, w := range []int{1100, 622, 420} {
+		// Artist Popular: the title links to the album.
+		_, tt, _ := popularRows(t, w, 800,
+			rowTrack(0, unbreakable, ""),
+			rowTrack(1, "Short", ""),
+		)
+		shot(t, tt, "row-unbreakable-linked-"+itoa(w))
+		checkWrappedTitle(t, tt, "artist Popular", w, fmtTime(fixtureTopTracks[0].DurationMs))
+
+		// The album page: the title is plain text.
+		s, tt, _, rb := rowsShell(t, w, 800, false)
+		rb.albumTitle = unbreakable
+		s.navigate(route{kind: "album", id: "al-2"})
+		settle(tt)
+		shot(t, tt, "row-unbreakable-plain-"+itoa(w))
+		checkWrappedTitle(t, tt, "album", w, "3:44")
+	}
+}
+
+// checkWrappedTitle holds the row titled unbreakable to its cells: the
+// duration (dur) still inside the row, the title on two lines, and none of
+// it drawn across the gap before the heart.
+func checkWrappedTitle(t *testing.T, tt *ui.Tester, page string, w int, dur string) {
+	t.Helper()
+	// The row's label is its track's name, and the row is drawn before the
+	// title inside it, so Find gives the row.
+	row, ok := tt.Find(unbreakable)
+	if !ok {
+		t.Fatalf("%s %d: no row: %q", page, w, tt.Texts())
+	}
+	d, ok := tt.Find(dur)
+	if !ok {
+		t.Fatalf("%s %d: no duration %s: %q", page, w, dur, tt.Texts())
+	}
+	if d.Y < row.Y || d.Y > row.Y+row.H {
+		t.Fatalf("%s %d: %s at y=%.0f is not the row's (y=%.0f..%.0f)", page, w, dur, d.Y, row.Y, row.Y+row.H)
+	}
+	if d.X+d.W > row.X+row.W {
+		t.Errorf("%s %d wide: the title pushed the duration out of the row: it ends at x=%.0f, the row at x=%.0f",
+			page, w, d.X+d.W, row.X+row.W)
+	}
+	img := tt.Image()
+	ink := func(r ui.Rect) (top, bottom int, any bool) {
+		top, bottom = -1, -1
+		for y := int(r.Y); y < int(r.Y+r.H); y++ {
+			for x := int(r.X); x < int(r.X+r.W); x++ {
+				if img.RGBAAt(x, y).R > 170 {
+					if top < 0 {
+						top = y
+					}
+					bottom = y
+					break
+				}
+			}
+		}
+		return top, bottom, top >= 0
+	}
+	// The heart is the 26-wide button before the duration, past the
+	// add-to-queue button from 768; the gap before it is the row's (12 from
+	// 640, 8 below).
+	gap := float32(8)
+	if w >= bpSM {
+		gap = 12
+	}
+	heart := d.X - gap - 26
+	if w >= bpMD {
+		heart -= 26 + gap
+	}
+	if _, _, any := ink(ui.Rect{X: heart - gap + 2, Y: row.Y, W: gap - 4, H: row.H}); any {
+		t.Errorf("%s %d wide: the title is drawn across the gap before the heart (x=%.0f)", page, w, heart-gap)
+	}
+	// The title starts after the row's padding, its 40 (36) lead and a gap.
+	lead := float32(36 + 6)
+	if w >= bpSM {
+		lead = 40 + 8
+	}
+	top, bottom, any := ink(ui.Rect{X: row.X + lead + gap, Y: row.Y, W: 80, H: row.H})
+	if !any {
+		t.Fatalf("%s %d: no title drawn", page, w)
+	}
+	// A line of text-sm is about 11 of ink; two lines span a line height
+	// more, three would span two more.
+	if h := bottom - top + 1; h < 24 || h > 40 {
+		t.Errorf("%s %d wide: the title's ink is %dpx tall, want two lines (about 28 to 34)", page, w, h)
+	}
+}
+
+// AlbumPage's hero lists the album's artists in a wrapping div
+// (AlbumPage.tsx:256-272): an album credited to several shows every one of
+// them, on as many lines as that takes, each a link that can be reached
+// (aria.fm-i24e.19.39).
+func TestAlbumHeroArtistsWrap(t *testing.T) {
+	artists := []types.Artist{
+		{ID: "ar-h1", Name: "The Midnight Collective Orchestra"},
+		{ID: "ar-h2", Name: "Somewhere Far Away From Here"},
+		{ID: "ar-h3", Name: "Dayseeker"},
+		{ID: "ar-h4", Name: "A Featured Guest With A Long Name"},
+		{ID: "ar-h5", Name: "Another Collaborator Entirely"},
+		{ID: "ar-h6", Name: "Last One Listed"},
+	}
+	for _, w := range []int{1100, 622, 420} {
+		s, tt, _, rb := rowsShell(t, w, 800, false)
+		rb.albumArtists = artists
+		s.navigate(route{kind: "album", id: "al-2"})
+		settle(tt)
+		shot(t, tt, "album-hero-artists-"+itoa(w))
+		lines := map[float32]bool{}
+		for _, a := range artists {
+			r, ok := tt.Find(a.Name)
+			if !ok {
+				t.Errorf("%d wide: no link for %q", w, a.Name)
+				continue
+			}
+			lines[r.Y] = true
+			if r.X+r.W > float32(w) || r.W < 20 {
+				t.Errorf("%d wide: %q is at x=%.0f..%.0f, cut off by the window's edge", w, a.Name, r.X, r.X+r.W)
+			}
+			// The whole name is drawn: its link is as wide as its text.
+			if textW := measureSans(a.Name, textSM); r.W+1 < textW {
+				t.Errorf("%d wide: %q is %.0f wide in a link %.0f wide: cut short", w, a.Name, textW, r.W)
+			}
+		}
+		if len(lines) < 2 {
+			t.Errorf("%d wide: six artists on %d line(s)", w, len(lines))
+		}
+		// The last one is a link that works.
+		if err := tt.Click("Last One Listed"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if r := s.nav.current(); r.kind != "artist" || r.id != "ar-h6" {
+			t.Errorf("%d wide: the last artist's link went to %+v", w, r)
+		}
+	}
+}
+
+// measureSans is the width of text on one line in the app's sans at size.
+func measureSans(text string, size float32) float32 {
+	registerFonts()
+	var w float32
+	tt := ui.NewTester(func(c *ui.Context) {
+		w, _ = c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: size})
+	}, 100, 100)
+	tt.Frame()
+	return w
+}
