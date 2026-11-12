@@ -384,10 +384,14 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 		KeepFocus().FocusRing(false).Bind(&s.seekBox)
 	if !idle && !parked {
 		sl.HandleInput(func(ev ui.InputEvent) bool {
-			// A key going up on the focused line, which is where an
-			// arrow's change commits (below). Taken, so that a frame
-			// follows and reads it.
-			if ev.Kind == ui.InputKeyUp {
+			// An arrow going up on the focused line, which is where its
+			// change commits (below). Taken, so that a frame follows and
+			// reads it. Only an arrow: the input's onKeyUp commits on
+			// ArrowLeft and ArrowRight, so a modifier let go of first
+			// (Shift+→ with Shift up before →) doesn't commit a step the
+			// arrow, still held, goes on adding to (aria.fm-i24e.33). ↑ and
+			// ↓ commit too, where the web's never do (PARITY.md).
+			if ev.Kind == ui.InputKeyUp && isArrow(ev.Key) {
 				s.st.keyUp = true
 				return true
 			}
@@ -399,12 +403,11 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 		})
 	}
 	s.commitWheelSeek(c)
-	// Shift with an arrow steps the line as the arrow alone does, to be
-	// committed on key-up the same way (shiftedArrow).
+	// An arrow with modifiers steps the line as the arrow alone does, to be
+	// committed on key-up the same way (modifiedArrow).
 	shifted := false
-	if d := shiftedArrow(sl); d != 0 && !idle && !parked {
-		const step = 1000
-		s.st.seeking = min(dur, max(0, math.Round((s.st.seeking+d*step)/step)*step))
+	if d := modifiedArrow(sl); d != 0 && !idle && !parked {
+		s.st.seeking = stepSlider(s.st.seeking, d, 1000, 0, dur)
 		shifted = true
 	}
 	barCell(c, sl, idle, 160*time.Millisecond)
@@ -559,8 +562,8 @@ func (s *shell) volume(c *ui.Context, width float32, down bool) {
 		p.Fill(ui.Rect{X: x0 + w*at - d/2, Y: y - d/2, W: d, H: d}, k.foreground, d/2)
 	})
 	changed := sl.Changed()
-	if d := shiftedArrow(sl); d != 0 {
-		if v := min(100, max(0, s.st.volume+d)); v != s.st.volume {
+	if d := modifiedArrow(sl); d != 0 {
+		if v := stepSlider(s.st.volume, d, 1, 0, 100); v != s.st.volume {
 			s.st.volume, changed = v, true
 		}
 	}
@@ -569,20 +572,52 @@ func (s *shell) volume(c *ui.Context, width float32, down bool) {
 	}
 }
 
-// shiftedArrow is the way a Shift+arrow pressed on the focused slider sl
-// points: 1 for → and ↑, -1 for ← and ↓, 0 for none. A browser's range input
-// steps on an arrow whatever modifiers are held (Chromium's steps one step
-// with Shift, as with none), and the keymap leaves a focused range its
-// arrows; MyGo's slider answers only the bare ones, so the shifted ones are
-// stepped here (aria.fm-i24e.23).
-func shiftedArrow(sl ui.Element) float64 {
-	switch {
-	case sl.Shortcut(ui.Shift, ui.KeyRight), sl.Shortcut(ui.Shift, ui.KeyUp):
-		return 1
-	case sl.Shortcut(ui.Shift, ui.KeyLeft), sl.Shortcut(ui.Shift, ui.KeyDown):
-		return -1
+// modifiedArrow is the way an arrow pressed with modifiers on the focused
+// slider sl points: 1 for → and ↑, -1 for ← and ↓, 0 for none. Chromium
+// steps a range input one step on an arrow whatever modifiers are held
+// (Shift, Ctrl, Alt, Meta and their combinations), and the keymap leaves a
+// focused range its arrows before anything else, Alt+← included
+// (useGlobalShortcuts.ts:127, ahead of :138). MyGo's slider answers only the
+// bare ones, so the others are stepped here, for every slider: the bar's
+// two and Preferences' cache limit and EQ faders (aria.fm-i24e.23,
+// aria.fm-i24e.33). Asked of the slider, they reach it before the window's
+// own shortcuts: the focused element's come first.
+func modifiedArrow(sl ui.Element) float64 {
+	for _, m := range sliderMods {
+		switch {
+		case sl.Shortcut(m, ui.KeyRight), sl.Shortcut(m, ui.KeyUp):
+			return 1
+		case sl.Shortcut(m, ui.KeyLeft), sl.Shortcut(m, ui.KeyDown):
+			return -1
+		}
 	}
 	return 0
+}
+
+// sliderMods is every set of modifiers but none.
+var sliderMods = func() []ui.Modifiers {
+	var out []ui.Modifiers
+	keys := []ui.Modifiers{ui.Shift, ui.Ctrl, ui.Alt, ui.Super}
+	for set := 1; set < 1<<len(keys); set++ {
+		var m ui.Modifiers
+		for i, k := range keys {
+			if set&(1<<i) != 0 {
+				m |= k
+			}
+		}
+		out = append(out, m)
+	}
+	return out
+}()
+
+func isArrow(k ui.Key) bool {
+	return k == ui.KeyLeft || k == ui.KeyRight || k == ui.KeyUp || k == ui.KeyDown
+}
+
+// stepSlider is v moved d steps of step within lo and hi, on a step, as a
+// range input's value is.
+func stepSlider(v, d, step, lo, hi float64) float64 {
+	return min(hi, max(lo, math.Round((v+d*step)/step)*step))
 }
 
 // sendVolume is NowPlayingBar's handleVolume: the slider's value goes to
