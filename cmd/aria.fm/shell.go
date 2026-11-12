@@ -416,6 +416,10 @@ func (s *shell) navPlaylist(id string) { s.navigate(route{kind: "playlist", id: 
 func (s *shell) navRadio(seed string)  { s.navigate(route{kind: "station", id: seed}) }
 func (s *shell) navigate(r route) {
 	s.lyricsOpen = false
+	// A navigation asked for from the palette (a row's menu, an artist link)
+	// closes it, as the TSX's run() does, whether or not the stack then
+	// changes (aria.fm-i24e.19.26).
+	s.paletteOpen = false
 	s.nav.navigate(r)
 }
 

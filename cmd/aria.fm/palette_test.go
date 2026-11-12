@@ -3,10 +3,13 @@ package main
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	sdk "aria.fm/sdk/schema/v1alpha1"
 )
 
 // openPalette opens the palette the way the sidebar's Search row does and
@@ -475,5 +478,308 @@ func TestPaletteQueryChangeSelectsTheFirstRow(t *testing.T) {
 	settle(tt)
 	if p.sel != "cmd-go-library" {
 		t.Errorf("after the query changed the selection is %q, not the first row", p.sel)
+	}
+}
+
+// paletteTexts is the texts of the palette alone: the frame's, from the
+// dialog on, without the page it covers.
+func paletteTexts(tt *ui.Tester) []string {
+	all := tt.Texts()
+	for i, s := range all {
+		if s == "Command palette" {
+			return all[i:]
+		}
+	}
+	return nil
+}
+
+// heldSearch is the fixture with a hold on chosen searches: a query that has
+// a channel in held doesn't answer until the channel closes, so a test can
+// look at the frames a request is out for. sent counts every search asked.
+type heldSearch struct {
+	*fixture
+	mu   sync.Mutex
+	held map[string]chan struct{}
+	sent []string
+}
+
+func (h *heldSearch) Search(query string, kinds []string, limit, offset int) (*sdk.SearchResponse, error) {
+	h.mu.Lock()
+	h.sent = append(h.sent, query)
+	gate := h.held[query]
+	h.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	return h.fixture.Search(query, kinds, limit, offset)
+}
+
+// hold makes searches for query wait, and returns what lets them go.
+func (h *heldSearch) hold(query string) (release func()) {
+	gate := make(chan struct{})
+	h.mu.Lock()
+	h.held[query] = gate
+	h.mu.Unlock()
+	var once sync.Once
+	return func() { once.Do(func() { close(gate) }) }
+}
+
+func (h *heldSearch) asked() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.sent...)
+}
+
+// newHeldSearchShell is newTestShell over a heldSearch.
+func newHeldSearchShell(t *testing.T, w, h int) (*shell, *ui.Tester, *heldSearch) {
+	t.Helper()
+	registerFonts()
+	f := newFixture()
+	f.calls = make(chan string, 4096)
+	b := &heldSearch{fixture: f, held: map[string]chan struct{}{}}
+	s := newShell(b, func(fn func()) { testUpdates <- fn })
+	testShell = s
+	tt := ui.NewTester(s.view, w, h)
+	loadFixture(s, tt.Now(), false)
+	settle(tt)
+	return s, tt, b
+}
+
+// The items of a palette row's menu that leave the palette close it: the
+// TSX builds them through run(), "or the palette stays open behind the
+// modal" (CommandPalette.tsx:332-385; aria.fm-i24e.19.26).
+func TestPaletteRowMenuExitsCloseIt(t *testing.T) {
+	for _, c := range []struct{ row, item, lands string }{
+		{"Night Terror", "Go to artist", "artist"},
+		{"Night Terror", "Go to album", "album"},
+		{"Night Terror", "Go to radio", "station"},
+		{"Night Terror", "View credits", "credits"},
+		{"Night Verses", "Go to radio", "station"},
+		{"Nightjar", "Go to artist", "artist"},
+	} {
+		s, tt, _ := openPalette(t, 1280, 800, "night")
+		if err := tt.RightClick(c.row); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if err := tt.Click(c.item); err != nil {
+			t.Errorf("%s ▸ %s: %v (menu %q)", c.row, c.item, err, paletteTexts(tt))
+			continue
+		}
+		settle(tt)
+		if c.lands == "credits" {
+			if s.creditsFor == nil {
+				t.Errorf("%s ▸ %s asked for no credits", c.row, c.item)
+			}
+		} else if got := s.nav.current().kind; got != c.lands {
+			t.Errorf("%s ▸ %s went to %q, want %q", c.row, c.item, got, c.lands)
+		}
+		if s.paletteOpen {
+			t.Errorf("%s ▸ %s left the palette open over what it opened", c.row, c.item)
+		}
+		if c.lands == "credits" {
+			shot(t, tt, "palette-menu-view-credits")
+		}
+	}
+}
+
+// An artist's name in a palette row is a link, and following it closes the
+// palette (goArtist is run(); aria.fm-i24e.19.26).
+func TestPaletteArtistLinkClosesIt(t *testing.T) {
+	s, tt, _ := openPalette(t, 1280, 800, "night")
+	if err := tt.Click("VOWWS"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if got := s.nav.current().kind; got != "artist" {
+		t.Errorf("the artist link went to %+v", s.nav.current())
+	}
+	if s.paletteOpen {
+		t.Error("the palette stayed open after an artist link")
+	}
+	artist := s.nav.current()
+	// The same from the page it leads to, where the navigation itself is a
+	// no-op: run() closes the palette whatever fn did.
+	s.openPalette()
+	settle(tt)
+	s.navigate(artist)
+	settle(tt)
+	if s.paletteOpen {
+		t.Error("a navigation to the page already in front left the palette open")
+	}
+}
+
+// paletteListSpan is the palette's scrollport, top to bottom: from under
+// the field's rule to the exit row's top edge. Call it before anything
+// scrolls, with a query whose first group is the library's.
+func paletteListSpan(t *testing.T, tt *ui.Tester, exit string) (x, top, bottom float32) {
+	t.Helper()
+	h, ok := tt.Find("IN YOUR LIBRARY")
+	e, ok2 := tt.Find(exit)
+	if !ok || !ok2 {
+		t.Fatalf("no library heading or exit row among %q", tt.Texts())
+	}
+	// The list is p-2, and the heading its first child.
+	return h.X, h.Y - 8, e.Y
+}
+
+// litRows is how tall the selected row's highlight shows between top and
+// bottom, in DIPs. It is read 350 DIPs into the rows, which is past every
+// title of the "night" results and short of the trailing verbs, so the whole
+// height of a row is its background there.
+func litRows(s *shell, tt *ui.Tester, x, top, bottom float32) float32 {
+	img := tt.Image()
+	sc := float32(img.Bounds().Dx()) / 1280
+	want := s.k.accent
+	n := 0
+	for y := int(top * sc); y < int(bottom*sc); y++ {
+		px := img.RGBAAt(int((x+350)*sc), y)
+		if px.R == want.R && px.G == want.G && px.B == want.B {
+			n++
+		}
+	}
+	return float32(n) / sc
+}
+
+// cmdk scrolls the selected row into view as the keyboard moves it
+// (scrollSelectedIntoView, block: "nearest"), and the group's heading with
+// it when the row is the group's first (aria.fm-i24e.19.26).
+func TestPaletteArrowScrollsTheSelectionIntoView(t *testing.T) {
+	// Over an album page, to keep the Library's own labels out of Find's
+	// way.
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.navigate(route{kind: "album", id: "al-1"})
+	settle(tt)
+	if _, ok := tt.Find("IN YOUR LIBRARY"); ok {
+		t.Fatal("the page under the palette has an \"IN YOUR LIBRARY\" of its own")
+	}
+	s.openPalette()
+	settle(tt)
+	tt.Type("night")
+	settle(tt)
+	tt.Advance(paletteDebounce + 20*time.Millisecond)
+	settle(tt)
+	p := s.paletteState()
+	const exit = "See all results for “night”"
+	x, top, bottom := paletteListSpan(t, tt, exit)
+	home, _ := tt.Find("IN YOUR LIBRARY")
+	first := p.sel
+
+	// Down through every row: the highlight is whole inside the list at each
+	// step. A row is 48 tall.
+	steps := 0
+	for ; steps < 40 && p.sel != "see-all-results"; steps++ {
+		if got := litRows(s, tt, x, top, bottom); got < 47 {
+			shot(t, tt, "palette-selection-out-of-view")
+			t.Fatalf("after %d Downs the selection %q shows %.0f of its 48 DIPs inside the list (y %.0f to %.0f): the list didn't scroll to it",
+				steps, p.sel, got, top, bottom)
+		}
+		tt.Key(0, ui.KeyDown)
+		settle(tt)
+	}
+	if p.sel != "see-all-results" {
+		t.Fatalf("never reached the exit row: %q", p.sel)
+	}
+	if steps < 9 {
+		t.Fatalf("only %d rows: the list never had to scroll", steps)
+	}
+	shot(t, tt, "palette-arrowed-to-the-end")
+
+	// Up from the end, row by row, to the first row of the first group. The
+	// list has scrolled away from it, and its heading comes back into view
+	// with it: a row alone, scrolled as little as shows it, would stop with
+	// the heading cut off above.
+	for i := 0; i < 40 && p.sel != first; i++ {
+		tt.Key(0, ui.KeyUp)
+		settle(tt)
+		if got := litRows(s, tt, x, top, bottom); got < 47 {
+			t.Fatalf("after %d Ups the selection %q shows %.0f of its 48 DIPs inside the list", i+1, p.sel, got)
+		}
+	}
+	if p.sel != first {
+		t.Fatalf("Up never returned to %q: %q", first, p.sel)
+	}
+	// A box scrolled out of the list reads as empty, at the list's edge.
+	whole := func() bool {
+		h, _ := tt.Find("IN YOUR LIBRARY")
+		return h.H >= home.H-0.5 && h.Y >= top-0.5 && h.Y+h.H <= bottom+0.5
+	}
+	if !whole() {
+		shot(t, tt, "palette-heading-out-of-view")
+		h, _ := tt.Find("IN YOUR LIBRARY")
+		t.Errorf("with the first row of its group selected the heading isn't whole in the list: %+v, the list is y %.0f to %.0f", h, top, bottom)
+	}
+
+	// Up wraps to the exit row, and once more reaches the last row, which
+	// scrolls the list to its end; Home brings the first heading back.
+	tt.Key(0, ui.KeyUp)
+	tt.Key(0, ui.KeyUp)
+	settle(tt)
+	if whole() {
+		t.Fatalf("the list is still at its top with %q selected", p.sel)
+	}
+	tt.Key(0, ui.KeyHome)
+	settle(tt)
+	if p.sel != first || !whole() {
+		h, _ := tt.Find("IN YOUR LIBRARY")
+		t.Errorf("Home selected %q and left the first heading at %+v", p.sel, h)
+	}
+	shot(t, tt, "palette-home-after-the-end")
+}
+
+// The last results stay on screen while the next query debounces and loads:
+// CommandPalette.tsx clears `results` only under two characters
+// (:286-312; aria.fm-i24e.19.26).
+func TestPaletteKeepsResultsWhileTyping(t *testing.T) {
+	s, tt, b := newHeldSearchShell(t, 1280, 800)
+	s.openPalette()
+	settle(tt)
+	tt.Type("night")
+	settle(tt)
+	tt.Advance(paletteDebounce + 20*time.Millisecond)
+	settle(tt)
+	p := s.paletteState()
+	if !tt.HasText("Night Verses") || !p.have {
+		t.Fatalf("no catalog rows: %q", paletteTexts(tt))
+	}
+	// "night t" is Night Terror alone: the artist Night Verses is in the
+	// results on screen and not in the ones on their way.
+	release := b.hold("night t")
+	defer release()
+
+	// Two more characters: inside the debounce the previous groups are
+	// still up.
+	tt.Type(" t")
+	tt.Frame()
+	if !tt.HasText("Night Verses") || !tt.HasText("TRACKS") || !tt.HasText("See all results for “night t”") {
+		t.Errorf("a keystroke blanked the catalog groups for its debounce: %q", paletteTexts(tt))
+	}
+	if !p.loading {
+		t.Error("not loading while the next query debounces")
+	}
+	// The debounce over and the request out: still the previous groups.
+	tt.Advance(paletteDebounce + 20*time.Millisecond)
+	settle(tt)
+	if asked := b.asked(); len(asked) == 0 || asked[len(asked)-1] != "night t" {
+		t.Fatalf("the new query wasn't asked: %q", asked)
+	}
+	if !tt.HasText("Night Verses") || !p.loading {
+		t.Errorf("the catalog groups went while the next request was out (loading %v): %q", p.loading, paletteTexts(tt))
+	}
+	if tt.HasText("Searching…") {
+		t.Errorf("\"Searching…\" over results that are still up: %q", paletteTexts(tt))
+	}
+	shot(t, tt, "palette-results-held-while-loading")
+	// The response lands and replaces them.
+	release()
+	settle(tt)
+	if p.loading || tt.HasText("Night Verses") || !tt.HasText("Night Terror") {
+		t.Errorf("after the response (loading %v): %q", p.loading, paletteTexts(tt))
+	}
+	// Under two characters the results go at once.
+	p.query = "n"
+	settle(tt)
+	if p.have || tt.HasText("Night Terror") {
+		t.Errorf("one character left the old results up: %q", paletteTexts(tt))
 	}
 }
