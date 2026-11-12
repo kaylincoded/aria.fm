@@ -308,7 +308,16 @@ func (s *shell) paletteList(c *ui.Context, p *paletteState, rows []paletteRow, h
 	if n := len(rows); n > 0 && rows[n-1].exit {
 		exit, rows = &rows[n-1], rows[:n-1]
 	}
-	ui.Scroll(c).MaxHeight(h * 0.52).Padding(8).Children(func() {
+	// max-h-[52vh] overflow-y-auto p-2. The exit row is an item of this
+	// list, sticky at its bottom edge (`sticky bottom-[-8px] -mx-2 -mb-2
+	// mt-1.5`): the 52vh holds it too, and the rows scroll in what is left
+	// over it, ending 6 above it where its margin takes the place of the
+	// list's bottom padding (aria.fm-i24e.23).
+	list := ui.Scroll(c).MaxHeight(h * 0.52).Padding(8)
+	if exit != nil {
+		list.MaxHeight(h*0.52-paletteExitH).Padding(8, 8, 6, 8)
+	}
+	list.Children(func() {
 		if len(rows) == 0 && exit == nil {
 			msg := "No results."
 			if p.loading {
@@ -439,9 +448,13 @@ func (s *shell) paletteThumb(c *ui.Context, r *paletteRow) {
 	})
 }
 
+// paletteExitH is the exit row's height: py-2.5 around a text-sm line,
+// under its 1px rule.
+const paletteExitH = 1 + 10 + 20 + 10
+
 // paletteExit is the deep-dive exit (P10): a fast lane never dead-ends. It
-// sits at the list's bottom edge, under the scrollport, and stays in the
-// keyboard's order.
+// sits at the list's bottom edge, under the scrollport and inside the
+// list's 52vh, and stays in the keyboard's order.
 func (s *shell) paletteExit(c *ui.Context, p *paletteState, r *paletteRow) {
 	k := &s.k
 	selected := p.sel == r.value

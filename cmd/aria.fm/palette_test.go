@@ -396,7 +396,14 @@ func TestPaletteArrowsWithThePointerResting(t *testing.T) {
 		t.Errorf("a second Down left the selection at %q (hovered %q, after one Down %q)", p.sel, hovered, afterDown)
 	}
 	// Moving the pointer again, within the same row, takes the selection
-	// back: that is a pointermove over the item.
+	// back: that is a pointermove over the item. The row is looked up
+	// again: the second Down scrolled the list to show its row whole above
+	// the exit row, which is inside the list's 52vh as the frontend's is
+	// (aria.fm-i24e.23), and that is more than the half row this assumed
+	// the list would stay within.
+	if r, ok = tt.Find("Night Terror"); !ok {
+		t.Fatalf("no row: %q", tt.Texts())
+	}
 	tt.Move(r.X+r.W/2+6, r.Y+r.H/2)
 	settle(tt)
 	if p.sel != hovered {
@@ -557,7 +564,12 @@ func TestPaletteRowMenuExitsCloseIt(t *testing.T) {
 		{"Night Verses", "Go to radio", "station"},
 		{"Nightjar", "Go to artist", "artist"},
 	} {
-		s, tt, _ := openPalette(t, 1280, 800, "night")
+		// A window tall enough to show every row: at 800 high the Nightjar
+		// row starts under the exit row, where this used to press its
+		// lower half showing past the list's end. The exit row is inside
+		// the list's 52vh, as CommandPalette.tsx:854 has it, so there a
+		// press lands on the exit row in the frontend too (aria.fm-i24e.23).
+		s, tt, _ := openPalette(t, 1280, 1000, "night")
 		if err := tt.RightClick(c.row); err != nil {
 			t.Fatal(err)
 		}
