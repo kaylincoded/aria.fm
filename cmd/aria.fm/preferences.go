@@ -224,7 +224,7 @@ func (s *shell) settleSettings(p *prefs) {
 	}
 	p.loaded = true
 	p.settings = cfg
-	p.gains = append([]float64(nil), cfg.Audio.EQ.Gains...)
+	p.gains = eqGains(cfg.Audio.EQ.Gains)
 	p.draftGiB = bytesToGiB(cfg.Cache.AudioLimitBytes)
 }
 
