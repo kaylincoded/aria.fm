@@ -73,7 +73,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 		case sm:
 			size = 40
 		}
-		ui.Row(c).Grow(1).Gap(gap).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Grow(1).MinWidth(0).Gap(gap).AlignItems(ui.Center).Children(func() {
 			if o.current {
 				ui.Box(c).Absolute().Left(-8).Top(4).Bottom(4).Width(2).Radius(roundFull).Background(k.primary)
 			}
@@ -88,7 +88,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 					// NOT block: sized to its text, so its tooltip sits over
 					// the title and the space beside a short one still plays
 					// the row.
-					b := ui.ButtonBase(c.Key("title")).AlignSelf(ui.Start).Justify(ui.Start).MinWidth(0).Label(t.Name).Tooltip(t.Name)
+					b := ui.ButtonBase(c.Key("title")).AlignSelf(ui.Start).Justify(ui.Start).MinWidth(0).MaxWidthPercent(100).Label(t.Name).Tooltip(t.Name)
 					if b.Clicked() {
 						s.hintAlbum(&t.Album)
 						s.navAlbum(t.Album.ID)
@@ -161,7 +161,7 @@ func (s *shell) rowTitle(c *ui.Context, title string, o trackRowOpts, ink ui.Col
 		l.FontWeight(700)
 	}
 	if o.wrapTitle {
-		l.MaxLines(2)
+		l.MaxLines(2).MaxWidthPercent(100)
 	} else {
 		l.SingleLine()
 	}

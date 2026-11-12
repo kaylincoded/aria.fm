@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -67,6 +68,28 @@ type rowsBackend struct {
 	albumChecks     atomic.Int32
 	// top replaces the fixture artist's top tracks when set.
 	top []types.Track
+	// albumTitle renames the first track of every album fetched, and
+	// albumArtists replaces its artists.
+	albumTitle   string
+	albumArtists []types.Artist
+}
+
+func (b *rowsBackend) GetAlbum(id string) (*types.Album, error) {
+	a, err := b.fixture.GetAlbum(id)
+	if err != nil {
+		return a, err
+	}
+	out := *a
+	if b.albumArtists != nil {
+		out.Artists = b.albumArtists
+	}
+	if b.albumTitle != "" && a.Tracks != nil && len(a.Tracks.Items) > 0 {
+		page := *a.Tracks
+		page.Items = slices.Clone(a.Tracks.Items)
+		page.Items[0].Name = b.albumTitle
+		out.Tracks = &page
+	}
+	return &out, nil
 }
 
 func (b *rowsBackend) GetArtistTopTracks(id string) ([]types.Track, error) {
