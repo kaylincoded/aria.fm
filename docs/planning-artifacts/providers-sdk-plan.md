@@ -189,9 +189,12 @@ removing a provider is a one-line, greppable diff.
   phase's base commit and its head side by side and samples them alternately
   in one session.
 - It gates on **aria.fm's own time** wherever that can be split from the
-  service's: the server's wall time for a call minus the time any upstream
-  request was in flight (`internal/upstream`, logged per call with
-  `ARIA_TIMING=1`). The gated metrics are local time for cold and warm
+  service's: the wall time of an `app.App` call minus the time any upstream
+  request was in flight (`internal/upstream`, read in-process around each
+  call since the native port, aria.fm-i24e.8; the server logged it per call
+  with `ARIA_TIMING=1` before). The base must be a commit that has
+  `internal/boot`: older ones measured the deleted HTTP server, and the
+  script refuses them. The gated metrics are local time for cold and warm
   search, local time for the library calls made one at a time, and cold and
   warm first audio end to end (librespot's traffic isn't the Web API's).
 - The budget is the one the listener feels: a gated metric may grow by at
