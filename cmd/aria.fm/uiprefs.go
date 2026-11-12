@@ -22,6 +22,9 @@ type uiPrefs struct {
 type uiPrefsFile struct {
 	SidebarMode string  `json:"sidebarMode,omitempty"`
 	Zoom        float32 `json:"zoom,omitempty"`
+	// OldInstallNoticed: the listener has been told that the 0.8.x install
+	// is still on the machine (oldinstall.go), which is said once.
+	OldInstallNoticed bool `json:"oldInstallNoticed,omitempty"`
 }
 
 // loadUIPrefs reads path; a missing or unreadable file is no preference.
@@ -62,7 +65,8 @@ func (s *shell) saveUIPrefs() {
 	if p == nil {
 		return
 	}
-	p.file = uiPrefsFile{}
+	// What isn't the shell's to restate is carried over as it was.
+	p.file = uiPrefsFile{OldInstallNoticed: p.file.OldInstallNoticed}
 	if s.sidebarMode != "auto" {
 		p.file.SidebarMode = s.sidebarMode
 	}
