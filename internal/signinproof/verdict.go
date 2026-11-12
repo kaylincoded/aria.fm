@@ -12,7 +12,7 @@ import (
 // first (the Web API grant) is done when it opens the second, and it
 // succeeds only once the second (the session grant) is in.
 const (
-	MarkerWebAPIGrant    = "aria: SignIn: first consent done, opening the next"
+	MarkerWebAPIGrant  = "aria: SignIn: first consent done, opening the next"
 	MarkerSessionGrant = "aria: SignIn succeeded"
 	// MarkerConsentOnRestart is librespotGrantToken (app/session.go) opening
 	// a browser because the librespot grant is missing. On a cold restart

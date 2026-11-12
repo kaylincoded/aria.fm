@@ -32,9 +32,9 @@ func TestRunScriptMarkersMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, m := range map[string]string{
-		"M_WEBAPI":    MarkerWebAPIGrant,
+		"M_WEBAPI":  MarkerWebAPIGrant,
 		"M_SESSION": MarkerSessionGrant,
-		"M_CONSENT":   MarkerConsentOnRestart,
+		"M_CONSENT": MarkerConsentOnRestart,
 	} {
 		if !strings.Contains(string(src), "\n"+name+"='"+m+"'\n") {
 			t.Errorf("signin-proof-run.sh: %s is not '%s'", name, m)
