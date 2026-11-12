@@ -152,6 +152,7 @@ func (f *fixture) GetAccountProfile() (*webapi.CurrentUser, error) {
 }
 
 func (f *fixture) GetVersion() string     { return "v0.5.0" }
+func (f *fixture) IsSignedIn() bool       { return true }
 func (f *fixture) IsManagedInstall() bool { return false }
 
 func (f *fixture) CheckForUpdate() (*updater.UpdateInfo, error) {
