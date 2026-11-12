@@ -266,11 +266,20 @@ func (s *shell) view(c *ui.Context) {
 		if on {
 			s.backBar(c, w, !s.lyricsOpen)
 		}
-		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		// The row, the content column and the page stack inside it are
+		// keyed, so each is the same element whatever is drawn before it
+		// this frame: the title strip above the row, the sidebar beside the
+		// column (gone below xs), the connection banner and the back bar
+		// over the stack. By position the column was child 1 above 520px
+		// and child 0 below, and MyGo dropped all it kept under it: a
+		// page's scroll, the keyboard focus, and the page it had drawn,
+		// which lingered beside the new one for its exit
+		// (aria.fm-i24e.19.41).
+		ui.Row(c.Key("content-row")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			if w >= bpXS {
 				s.sidebar(c, s.sidebarCollapsed(w), false)
 			}
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			ui.Column(c.Key("content")).Grow(1).MinWidth(0).Children(func() {
 				s.connectionBanner(c, w)
 				if !s.lyricsOpen {
 					if !on {
@@ -337,7 +346,7 @@ func (s *shell) pageStack(c *ui.Context, w float32) {
 	covered := len(details) > 0
 	m := featureState(s, "stack", func() *stackMotion { return &stackMotion{} })
 	s.navTransitioning = false
-	ui.Box(c).Grow(1).MinHeight(0).Clip().Children(func() {
+	ui.Box(c.Key("page-stack")).Grow(1).MinHeight(0).Clip().Children(func() {
 		// The base fades only; only the cards move (App.tsx). Once it has
 		// finished fading out it is hidden rather than merely transparent,
 		// which is what the frontend's cover does for the pointer and for
