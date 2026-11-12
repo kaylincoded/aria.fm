@@ -203,3 +203,66 @@ func TestPlaylistDialogFieldsWearTheirOwnBorder(t *testing.T) {
 	settle(tt)
 	check("in the new-playlist prompt", "Name", focused)
 }
+
+// wideMenu opens a context menu at x, y whose first row is long enough to
+// widen it past its 220 minimum, with a submenu on its second.
+func wideMenu(s *shell, x, y float32) {
+	build := func() []menuItem {
+		return []menuItem{
+			{label: "Remove from the longest playlist name there is"},
+			{label: "Add to playlist", trailing: "submenu", submenu: []menuItem{{label: "First in the submenu"}, {label: "Second"}}},
+			{label: "Last"},
+		}
+	}
+	s.menu = menuState{open: true, x: x, y: y, build: build, items: build(), stamp: s.menuStamp(),
+		sub: -1, active: -1, hover: -1, asked: map[string]bool{}}
+}
+
+// ContextMenu.tsx:284-288 hangs the submenu off the menu as measured:
+// `left: pos.x + rootW + 4, top: submenu.top`, the parent row's top, and
+// flipped `right: innerWidth - (pos.x - 4)`. Here it was put at the menu's
+// 220 minimum less 4, so it lay over a wider menu by up to 64 (the menu
+// grows to 280), and a flipped one over it by as much as it was wider than
+// its own 200 minimum.
+func TestSubmenuHangsBesideTheMenuAsMeasured(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	for _, at := range []struct {
+		where string
+		x     float32
+		flip  bool
+	}{
+		{"with room to its right", 300, false},
+		// rowRect.right + 220 + 8 > innerWidth - 4: no room, so it flips.
+		{"near the window's right edge", 880, true},
+	} {
+		wideMenu(s, at.x, 200)
+		settle(tt)
+		s.openSubmenu(1)
+		settle(tt)
+		shot(t, tt, "leftover-submenu-flip-"+map[bool]string{false: "no", true: "yes"}[at.flip])
+		long := found(t, tt, "Remove from the longest playlist name there is")
+		parent := found(t, tt, "Add to playlist")
+		first := found(t, tt, "First in the submenu")
+		// A row is inside its card's 1px border and p-1.5.
+		menuLeft, menuRight := long.X-7, long.X+long.W+7
+		subLeft, subRight, subTop := first.X-7, first.X+first.W+7, first.Y-7
+		if menuRight-menuLeft <= 240 {
+			t.Fatalf("%s: the menu is %.1f wide, too near its 220 minimum to tell", at.where, menuRight-menuLeft)
+		}
+		if s.menu.subFlip != at.flip {
+			t.Fatalf("%s: flipped %v, the frontend %v (the menu's row ends at x=%.1f of 1280)", at.where, s.menu.subFlip, at.flip, long.X+long.W)
+		}
+		if at.flip {
+			if !near1(subRight, menuLeft-4) {
+				t.Errorf("%s: the submenu ends at x=%.1f and the menu starts at %.1f; the frontend leaves 4 between them", at.where, subRight, menuLeft)
+			}
+		} else if !near1(subLeft, menuRight+4) {
+			t.Errorf("%s: the submenu starts at x=%.1f and the menu ends at %.1f; the frontend leaves 4 between them", at.where, subLeft, menuRight)
+		}
+		if !near1(subTop, parent.Y) {
+			t.Errorf("%s: the submenu's top is at y=%.1f; the frontend's is its parent row's top, %.1f", at.where, subTop, parent.Y)
+		}
+		s.closeMenu()
+		settle(tt)
+	}
+}

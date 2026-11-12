@@ -212,13 +212,21 @@ func (s *shell) drawMenu(c *ui.Context) {
 		}
 		overSub := false
 		if m.sub >= 0 && m.sub < len(m.items) && len(m.items[m.sub].submenu) > 0 && !m.items[m.sub].disabled {
-			const subMin = 200
-			sx := x + minW - 4
-			m.subFlip = sx+subMin > ww-8
-			if m.subFlip {
-				sx = x - subMin + 4 // flip left
+			// The menu as it was measured, which a long label widens past
+			// its minimum (rootW; the minimum stands in on the frame before
+			// there is a measure, as FALLBACK_W does). The submenu hangs 4
+			// clear of it at its parent row's top, the row being under the
+			// card's border and p-1.5; with no room for a menu's width
+			// right of that row it flips, its right edge 4 clear of the
+			// menu's left, whatever its own width (ContextMenu.tsx:149 and
+			// 284-288, aria.fm-i24e.23).
+			const subMin, rowInset = 200, 1 + 6
+			rootW := float32(minW)
+			if b := panel.Bounds(); b.W > 0 {
+				rootW = b.W
 			}
-			sy := y + menuRowTop(m.items, m.sub)
+			m.subFlip = x+rootW-rowInset+minW+8 > ww-4
+			sy := y + rowInset + menuRowTop(m.items, m.sub)
 			sh := menuHeight(m.items[m.sub].submenu)
 			if sy+sh > wh-8 {
 				sy = max(8, wh-8-sh)
@@ -226,8 +234,13 @@ func (s *shell) drawMenu(c *ui.Context) {
 			// Taller than the window (a listener with many playlists), the
 			// submenu keeps to it and scrolls; the web's runs off the
 			// bottom, out of reach (aria.fm-i24e.19.48, PARITY.md).
-			sub := s.menuPanel(c, "submenu", m.items[m.sub].submenu, subMin, 260, true).Absolute().Left(sx).Top(sy).
+			sub := s.menuPanel(c, "submenu", m.items[m.sub].submenu, subMin, 260, true).Absolute().Top(sy).
 				MaxHeight(wh - 16)
+			if m.subFlip {
+				sub.Right(ww - (x - 4))
+			} else {
+				sub.Left(x + rootW + 4)
+			}
 			overSub = sub.Hovered()
 		}
 		s.menuPointer(c, panel, m.seen, overSub, now)
