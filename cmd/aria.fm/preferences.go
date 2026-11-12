@@ -61,6 +61,8 @@ type prefs struct {
 	// slider drag persists on a trailing-edge debounce, since SetEQ writes
 	// settings.json on every call.
 	eqDue time.Time
+	// eqSaves counts the EQ's saves, so a failure reverts only the newest.
+	eqSaves int
 	// gains is the strip's live value while a drag is in flight; the
 	// sliders write into it in place.
 	gains []float64

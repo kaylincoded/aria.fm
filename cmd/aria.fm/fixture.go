@@ -31,6 +31,8 @@ type fixture struct {
 	settings *settings.Settings
 	// failSet makes the Preferences setters fail, for the rollback path.
 	failSet bool
+	// holdEQ, when set, keeps SetEQ from answering until it is closed.
+	holdEQ chan struct{}
 	// source is who installed this copy, for the update channel row.
 	source updater.InstallSource
 	// avatar is the account profile's images, in the provider's order.
