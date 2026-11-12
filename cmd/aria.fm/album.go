@@ -155,7 +155,7 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 	case paging:
 		tail = func() {
 			s.albumPanel(c, st, n == 0, true, func() {
-				ui.Text(c, "Loading…").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
+				textXS.on(ui.Text(c, "Loading…")).TextColor(withAlpha(k.mutedForeground, 0.8)).
 					TextAlign(ui.Center).PaddingY(12).AlignSelf(ui.Stretch)
 			})
 		}
@@ -286,24 +286,24 @@ func (s *shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 			if kind == "" {
 				kind = "album"
 			}
-			ui.Text(c, strings.ToUpper(kind)).FontSize(text10).LetterSpacing(1).
+			text10.on(ui.Text(c, strings.ToUpper(kind))).LetterSpacing(1).
 				TextColor(withAlpha(k.foreground, 0.55))
-			size := float32(text2XL)
+			size := text2XL
 			if sm {
 				size = text4XL
 			}
-			title := ui.Text(c, a.Name).FontSize(size).FontWeight(300).LineHeight(1.25).MinWidth(0)
+			title := size.on(ui.Text(c, a.Name)).FontWeight(300).LineHeight(1.25).MinWidth(0)
 			if sm {
 				title.SingleLine()
 			} else {
 				title.MaxLines(2)
 			}
 			s.heroArtists(c, a.Artists, w, menu)
-			ui.Text(c, strings.Join(nonEmpty(
+			textXS.on(ui.Text(c, strings.Join(nonEmpty(
 				formatReleaseDate(a.ReleaseDate, a.ReleaseDatePrecision),
 				plural(count, "track"),
 				fmtDetailDuration(totalMs),
-			), " · ")).FontSize(textXS).TextColor(withAlpha(k.foreground, 0.65)).FontFeatures("tnum")
+			), " · "))).TextColor(withAlpha(k.foreground, 0.65)).FontFeatures("tnum")
 			ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 				if play := s.playButton(c, a.URI); play.RightClicked() {
 					menu(play)
@@ -325,7 +325,7 @@ func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32, menu fu
 	// Baseline-aligned, the comma's space a margin: see artistLinks. A name
 	// and the comma after it are one item, so a line never starts with a
 	// comma.
-	space := spaceWidth(c, textSM)
+	space := spaceWidth(c, textSM.px)
 	ui.Row(c).Key("hero-artists").MinWidth(0).Wrap().AlignItems(ui.Baseline).Children(func() {
 		for i := range as {
 			a := &as[i]
@@ -344,13 +344,13 @@ func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32, menu fu
 					s.warmArtist(a.ID)
 				}
 				b.Children(func() {
-					l := ui.Text(c, a.Name).FontSize(textSM).TextColor(ink).SingleLine().MinWidth(0)
+					l := textSM.on(ui.Text(c, a.Name)).TextColor(ink).SingleLine().MinWidth(0)
 					if b.Hovered() {
 						l.Underline()
 					}
 				})
 				if i < len(as)-1 {
-					ui.Text(c, ",").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.85)).Shrink(0).Margin(0, space, 0, 0)
+					textSM.on(ui.Text(c, ",")).TextColor(withAlpha(k.foreground, 0.85)).Shrink(0).Margin(0, space, 0, 0)
 				}
 			})
 		}
@@ -378,7 +378,7 @@ func (s *shell) playButton(c *ui.Context, contextURI string) ui.Element {
 			} else {
 				ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(k.primaryFg)
 			}
-			ui.Text(c, "Play").FontSize(textSM).TextColor(k.primaryFg)
+			textSM.on(ui.Text(c, "Play")).TextColor(k.primaryFg)
 		})
 	})
 	return b

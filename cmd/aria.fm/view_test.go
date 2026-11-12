@@ -346,8 +346,9 @@ func TestArtistNamesAreSpaced(t *testing.T) {
 	shot(t, tt, "artists-comma")
 	a, _ := tt.Find("Ninth Key")
 	b, _ := tt.Find("Ekoh")
-	// A comma and a space at 12px are some 6 DIPs; a comma alone, 3.
-	if gap := b.X - (a.X + a.W); gap < 5 {
+	// A comma and a space at 12px are 5.3 DIPs, 4.9 in the body's tracking
+	// (0.16 off each); a comma alone, 2.
+	if gap := b.X - (a.X + a.W); gap < 4 {
 		t.Errorf("%.1f DIPs between two artists: the comma's space is missing", gap)
 	}
 }

@@ -378,9 +378,8 @@ func (s *shell) menuPanel(c *ui.Context, key string, items []menuItem, minW, max
 	if nested {
 		card = ui.Scroll(c)
 	}
-	return card.Key(key).MinWidth(minW).MaxWidth(maxW).Padding(6).Radius(roundMD).
-		Background(k.card).BorderWidth(1).BorderColor(k.border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).
-		FontSize(textXS).TextColor(k.foreground).Children(func() {
+	return textXS.on(s.body(card).Key(key).MinWidth(minW).MaxWidth(maxW).Padding(6).Radius(roundMD).
+		Background(k.card).BorderWidth(1).BorderColor(k.border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))).Children(func() {
 		for i, it := range items {
 			if it.sep {
 				ui.Box(c).Key(i).Height(1).Margin(4, -6, 4, -6).Background(withAlpha(k.border, 0.6))

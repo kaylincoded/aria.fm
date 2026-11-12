@@ -35,12 +35,12 @@ func (s *shell) libraryPage(c *ui.Context, _ route, w float32) {
 		ui.Column(c).Shrink(0).Padding(24, px, 16, px).Background(k.background).Children(func() {
 			ui.Row(c).Margin(0, 0, 24, 0).AlignItems(ui.End).Justify(ui.SpaceBetween).Gap(16).Children(func() {
 				ui.Column(c).Gap(4).Children(func() {
-					ui.Text(c, "Library").FontSize(text2XL).FontWeight(300)
+					text2XL.on(ui.Text(c, "Library")).FontWeight(300)
 					caption := s.tabCaption()
 					if q != "" {
 						caption = s.filterCaption()
 					}
-					ui.Text(c, caption).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).FontFeatures("tnum")
+					textXS.on(ui.Text(c, caption)).TextColor(withAlpha(k.mutedForeground, 0.8)).FontFeatures("tnum")
 				})
 				s.shuffleButton(c, q)
 			})
@@ -119,7 +119,7 @@ func (s *shell) shuffleButton(c *ui.Context, q string) {
 			} else {
 				ui.Icon(c, icon("shuffle")).FontSize(14).TextColor(k.primaryFg)
 			}
-			ui.Text(c, label).FontSize(textSM).TextColor(k.primaryFg)
+			textSM.on(ui.Text(c, label)).TextColor(k.primaryFg)
 		})
 	})
 }
@@ -184,7 +184,7 @@ func (s *shell) tabButton(c *ui.Context, id, label string, w float32, q string) 
 	if b.Clicked() {
 		s.selectTab(id)
 	}
-	b.Children(func() { ui.Text(c, strings.ToUpper(label)).FontSize(textXS).LetterSpacing(spacing).TextColor(ink) })
+	b.Children(func() { textXS.on(ui.Text(c, strings.ToUpper(label))).LetterSpacing(spacing).TextColor(ink) })
 }
 
 // selectTab changes tab and scrolls to the top: all four tabs share one
@@ -218,7 +218,9 @@ func (s *shell) libraryFilter(c *ui.Context, w float32) {
 	if slash {
 		p.box.Focus(c)
 	}
-	box := ui.Row(c.Key("library-filter")).Height(30).Radius(roundFull).Background(k.card).BorderWidth(1).
+	// py-1.5 around the input's own line: text-[13px] in the body's 1.5,
+	// 19.5, which with the border is the 33.5 the field stands.
+	box := ui.Row(c.Key("library-filter")).PaddingY(6).Radius(roundFull).Background(k.card).BorderWidth(1).
 		PaddingX(12).Gap(8).AlignItems(ui.Center)
 	border := k.border
 	if focused {
@@ -230,8 +232,8 @@ func (s *shell) libraryFilter(c *ui.Context, w float32) {
 	}
 	box.Children(func() {
 		ui.Icon(c, icon("search")).FontSize(13).TextColor(withAlpha(k.mutedForeground, 0.8))
-		in := ui.TextInput(c.Key("filter"), &p.filter).Placeholder("Filter library").Label("Filter library").
-			Grow(1).FontSize(13).Background(ui.Color{}).BorderWidth(0).Padding(0).Bind(&p.box)
+		in := textPx(13).on(ui.TextInput(c.Key("filter"), &p.filter).Placeholder("Filter library").Label("Filter library")).
+			Grow(1).Background(ui.Color{}).BorderWidth(0).Padding(0).Bind(&p.box)
 		if slash {
 			// focus() then select(), as the web's handler: typing replaces
 			// what the field held. The end is kept within the text.
@@ -324,12 +326,12 @@ func (s *shell) songsTab(c *ui.Context, w float32, q string) {
 		switch {
 		case p.failed:
 			ui.Column(c).PaddingY(64).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Couldn't load your library.").FontSize(textSM).TextColor(k.mutedForeground)
+				textSM.on(ui.Text(c, "Couldn't load your library.")).TextColor(k.mutedForeground)
 				msg := "Waiting for the connection — this will retry on its own."
 				if s.acct.session == "connected" {
 					msg = "Something went wrong fetching your saved tracks."
 				}
-				ui.Text(c, msg).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7)).TextAlign(ui.Center)
+				textXS.on(ui.Text(c, msg)).TextColor(withAlpha(k.mutedForeground, 0.7)).TextAlign(ui.Center)
 				b := ui.ButtonBase(c.Key("retry")).PaddingX(16).PaddingY(8).Radius(roundFull).
 					Label("Try again")
 				bg := k.secondary
@@ -340,7 +342,7 @@ func (s *shell) songsTab(c *ui.Context, w float32, q string) {
 					s.loadMoreSavedTracks()
 				}
 				b.Background(bg).Children(func() {
-					ui.Text(c, "Try again").FontSize(textSM).TextColor(k.foreground)
+					textSM.on(ui.Text(c, "Try again")).TextColor(k.foreground)
 				})
 			})
 		case !p.loaded:
@@ -376,7 +378,7 @@ func (s *shell) trackList(c *ui.Context, st *ui.ListState, w float32, rows []*ty
 	}
 	ui.List(c, st, n, func(i int) {
 		if i >= len(rows) {
-			ui.Text(c, "Loading…").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
+			textXS.on(ui.Text(c, "Loading…")).TextColor(withAlpha(k.mutedForeground, 0.8)).
 				PaddingY(12).FillWidth().TextAlign(ui.Center)
 			return
 		}

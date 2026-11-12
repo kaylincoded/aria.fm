@@ -76,7 +76,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 			label := ui.Row(c).Key("bar-label").Absolute().Top(0).Left(0).Right(0).Bottom(0).AlignItems(ui.Center)
 			barLabel(c, label, idle)
 			label.Children(func() {
-				ui.Text(c, "Nothing playing").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.6)).SingleLine()
+				textXS.on(ui.Text(c, "Nothing playing")).TextColor(withAlpha(k.mutedForeground, 0.6)).SingleLine()
 			})
 			if t == nil {
 				return
@@ -88,15 +88,26 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 				barCell(c, col, idle, 100*time.Millisecond)
 				col.Children(func() {
 					if s.radioActive() {
-						r := ui.ButtonBase(c.Key("bar-radio")).Justify(ui.Start).Label("Go to radio").Tooltip("Go to radio").Margin(0, 0, 2, 0)
-						if r.Clicked() {
-							s.navRadio(s.radioSeed)
-						}
-						r.Children(func() {
-							l := ui.Text(c, "RADIO").FontSize(text10).FontWeight(700).LetterSpacing(0.25).TextColor(withAlpha(k.primary, 0.9))
-							if r.Hovered() {
-								l.Underline()
+						// The button is inline in the cell, so it stands in one
+						// of the cell's lines, the body's 24px: its own
+						// leading-none line is 10px with the baselines
+						// meeting, 8 under the top (mb-0.5 is inside what is
+						// left below). MyGo won't draw a line shorter than
+						// its glyphs, so the label is centered where that
+						// 10px line's middle is, 13 down, however tall it is
+						// drawn.
+						above, below := textBase.holding(textSize{text10.px, text10.px})
+						ui.Row(c.Key("bar-radio-line")).Height(textBase.line).Padding(above-below, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+							r := ui.ButtonBase(c.Key("bar-radio")).Justify(ui.Start).Label("Go to radio").Tooltip("Go to radio")
+							if r.Clicked() {
+								s.navRadio(s.radioSeed)
 							}
+							r.Children(func() {
+								l := text10.on(ui.Text(c, "RADIO")).LineHeight(1).FontWeight(700).LetterSpacing(0.25).TextColor(withAlpha(k.primary, 0.9))
+								if r.Hovered() {
+									l.Underline()
+								}
+							})
 						})
 					}
 					title := ui.ButtonBase(c.Key("bar-title")).Justify(ui.Start).MinWidth(0).
@@ -111,7 +122,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 						s.warmAlbum(t.Album.ID)
 					}
 					title.Children(func() {
-						l := ui.Text(c, t.Name).FontSize(textSM).SingleLine().MinWidth(0)
+						l := textSM.on(ui.Text(c, t.Name)).SingleLine().MinWidth(0)
 						if title.Hovered() {
 							l.Underline()
 						}
@@ -235,7 +246,8 @@ func (s *shell) queueButton(c *ui.Context, key string, size, pad float32) {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon("list-music")).FontSize(size).TextColor(ink)
 			if n > 0 {
-				ui.Text(c, formatQueueCount(n)).FontSize(text10).FontFeatures("tnum").TextColor(withAlpha(k.foreground, 0.8)).
+				// leading-4: a 16px line whatever the size.
+				text10.on(ui.Text(c, formatQueueCount(n))).LineHeight(16 / text10.px).FontFeatures("tnum").TextColor(withAlpha(k.foreground, 0.8)).
 					Background(k.secondary).Radius(roundFull).PaddingX(6).PaddingY(1)
 			}
 		})

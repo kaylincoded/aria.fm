@@ -307,7 +307,10 @@ func barHeight(t *testing.T, tt *ui.Tester) int {
 	t.Helper()
 	img := tt.Image()
 	b := img.Bounds()
-	x := b.Max.X / 4
+	// The page's left padding, beside the sidebar: a quarter of the way
+	// across is a Library row's title, which ends a few pixels above the
+	// bar and read as more of it.
+	x := sidebarW + 12
 	n := 0
 	for y := b.Max.Y - 1; y > b.Min.Y; y-- {
 		if near(img.RGBAAt(x, y), ariaTokens.background) {

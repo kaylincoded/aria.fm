@@ -17,8 +17,38 @@ a design of your own, never drop a feature quietly.
 ## Reading the TSX as DIPs
 
 - Tailwind spacing: 1 unit = 4 DIPs (`p-3` = 12, `gap-1.5` = 6).
-- Text: `text-[10px]` 10, `xs` 12, `sm` 14, `base` 16, `lg` 18, `xl` 20,
-  `2xl` 24, `3xl` 30, `4xl` 36, `5xl` 48 (constants in `shell.go`).
+- Text: a `text-*` class is a size **and its line height**, and the two go
+  on together with `textSize.on` (`textsize.go`), never with `FontSize`:
+  `textSM.on(ui.Text(c, "…"))`. Size/line in DIPs: `xs` 12/16, `sm` 14/20,
+  `base` 16/24, `lg` 18/28, `xl` 20/28, `2xl` 24/32, `3xl` 30/36, `4xl`
+  36/40, `6xl` 60/60. MyGo hugs the glyphs otherwise (14px text is 18
+  tall), and everything stacked comes out a few pixels tight.
+  `TestTextIsSizedThroughTextSize` fails on a `FontSize` anywhere else
+  (an icon's is its size and stays).
+  - The line is a ratio and inherits as one, in MyGo as in CSS. So
+    `text-[10px]` is `text10.on(…)` / `textPx(n).on(…)`, the size alone:
+    15 tall under the body's 1.5, 14.3 under a `text-sm` ancestor. Put the
+    class on the element the TSX puts it on (the button, the list's body),
+    not on each text inside it, or what inherits from it gets the wrong
+    line.
+  - `leading-*` is a `.LineHeight(ratio)` after `on` (`leading-tight`
+    1.25, `snug` 1.375, `relaxed` 1.625, `leading-4` 16/size). MyGo won't
+    draw a line shorter than the font's ascent plus descent, about 1.2 ×
+    the size: for `leading-none`, give the line a box of its own height
+    and center the text in it (the bar's RADIO label, What's New's emoji).
+  - `body { letter-spacing: -0.01em }` is 0.16 DIPs on every text whatever
+    its size (`bodyTracking`), inherited from the root. A `tracking-*`
+    class replaces it: `.LetterSpacing(em × size)`. A `MeasureText` span
+    takes `LetterSpacing: bodyTracking` to measure what is drawn.
+  - The root has all of this through `s.body(…)`. An overlay
+    (`ui.Overlay`, `ui.DialogBase`) is built outside the root, so its
+    first element takes `s.body(…)` too.
+  - Inline boxes sit in a line. A `<button>` or `.press` left inline in a
+    block (no `flex` on the parent) stands on the baseline of the parent's
+    line, and the line shows around it: an icon-only `.icon-press` button
+    is 24 and its padding tall (`glyphInLine`, `textBase.standing(h)`), a
+    `text-sm` link in a plain `<div>` has 2 above and below
+    (`textBase.holding(textSM)`). A flex or grid parent has no such line.
 - Radius: the theme sets `--radius: 1rem`, so **`rounded` and `rounded-lg`
   are 16**, `rounded-md` 12, `rounded-sm` 8, `rounded-xl` 20,
   `rounded-full` a pill (`rounded`, `roundMD`, `roundSM`, `roundXL`,
@@ -34,7 +64,8 @@ a design of your own, never drop a feature quietly.
 - Cursor: Tailwind v4's preflight leaves a `<button>` the arrow, so a
   button or link gets **no** `Cursor(ui.CursorPointer)`. Only what the TSX
   or globals.css gives `cursor-pointer` / `cursor: pointer` shows the hand.
-- `uppercase tracking-widest` = `strings.ToUpper` + `.LetterSpacing(0.1 × size)`.
+- `uppercase tracking-widest` = `strings.ToUpper` + `.LetterSpacing(0.1 × size)`
+  (`0.1 * text10.px`).
 - Icons: `icon("kebab-name")` / `solidIcon(...)` for `fill="currentColor"`,
   named in kebab case as lucide names them (`<Mic2>` → `"mic-2"`). A glyph
   not yet in `icons_gen.go`: add its name to `tools/icons.txt` and run

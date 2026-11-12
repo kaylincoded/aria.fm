@@ -98,9 +98,8 @@ func (s *shell) albumCard(c *ui.Context, a *types.Album, q string) {
 			s.cardCover(c, artURL(a.Images, "large"), a.Name, rounded, false, func() {
 				ui.Icon(c, thinIcon("disc-3", 1.25)).FontSize(28).TextColor(withAlpha(k.mutedForeground, 0.4))
 			})
-			emph(c, a.Name, q, k.foreground, false).FontSize(textSM).SingleLine().MinWidth(0).Margin(8, 0, 0, 0)
-			ui.RichText(c, albumLineSpans(a, q, withAlpha(k.mutedForeground, 0.8))...).
-				FontSize(textXS).SingleLine().MinWidth(0)
+			textSM.on(emph(c, a.Name, q, k.foreground, false)).SingleLine().MinWidth(0).Margin(8, 0, 0, 0)
+			textXS.on(ui.RichText(c, albumLineSpans(a, q, withAlpha(k.mutedForeground, 0.8))...)).SingleLine().MinWidth(0)
 		})
 	})
 }
@@ -153,9 +152,9 @@ func (s *shell) artistCard(c *ui.Context, a *types.Artist, q string) {
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			s.cardCover(c, artURL(a.Images, "large"), a.Name, roundFull, b.Hovered(), nil)
-			emph(c, a.Name, q, k.foreground, false).FontSize(textSM).SingleLine().
+			textSM.on(emph(c, a.Name, q, k.foreground, false)).SingleLine().
 				FillWidth().TextAlign(ui.Center).Margin(8, 0, 0, 0)
-			ui.Text(c, "Artist").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
+			textXS.on(ui.Text(c, "Artist")).TextColor(withAlpha(k.mutedForeground, 0.8)).
 				SingleLine().FillWidth().TextAlign(ui.Center)
 		})
 	})
@@ -177,7 +176,7 @@ func (s *shell) playlistCard(c *ui.Context, p *types.Playlist, q string) {
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			s.cardCover(c, artURL(p.Images, "large"), p.Name, rounded, b.Hovered(), nil)
-			emph(c, p.Name, q, k.foreground, false).FontSize(textSM).SingleLine().MinWidth(0).Margin(8, 0, 0, 0)
+			textSM.on(emph(c, p.Name, q, k.foreground, false)).SingleLine().MinWidth(0).Margin(8, 0, 0, 0)
 			// display_name || id (lib/legacy.ts), then the dash.
 			owner := p.Owner.DisplayName
 			if owner == "" {
@@ -186,7 +185,7 @@ func (s *shell) playlistCard(c *ui.Context, p *types.Playlist, q string) {
 			if owner == "" {
 				owner = "—"
 			}
-			ui.Text(c, "by "+owner).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
+			textXS.on(ui.Text(c, "by "+owner)).TextColor(withAlpha(k.mutedForeground, 0.8)).
 				SingleLine().MinWidth(0)
 		})
 	})

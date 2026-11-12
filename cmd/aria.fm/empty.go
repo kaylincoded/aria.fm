@@ -13,9 +13,9 @@ func (s *shell) emptyState(c *ui.Context, key string, glyph *ui.SVG, size float3
 		if glyph != nil {
 			ui.Icon(c, glyph).FontSize(size).TextColor(withAlpha(k.mutedForeground, 0.4))
 		}
-		ui.Text(c, title).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.8)).TextAlign(ui.Center)
+		textSM.on(ui.Text(c, title)).TextColor(withAlpha(k.foreground, 0.8)).TextAlign(ui.Center)
 		if hint != "" {
-			ui.Text(c, hint).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.6)).
+			textXS.on(ui.Text(c, hint)).TextColor(withAlpha(k.mutedForeground, 0.6)).
 				MaxWidth(384).LineHeight(1.625).TextAlign(ui.Center)
 		}
 		if action != nil {

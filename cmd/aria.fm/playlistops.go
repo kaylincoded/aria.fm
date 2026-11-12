@@ -103,12 +103,12 @@ func (s *shell) editDetailsDialog(c *ui.Context, op *playlistOps, w float32) {
 		s.dialogField(c, "name", "Name", &op.name, true, nil)
 		ui.Column(c).Gap(4).Children(func() {
 			s.dialogLabel(c, "Description")
-			ui.TextArea(c.Key("desc"), &op.desc).Lines(3, 3).Label("Description").
-				PaddingX(12).PaddingY(8).Radius(rounded).FontSize(textSM).
+			textSM.on(ui.TextArea(c.Key("desc"), &op.desc).Lines(3, 3).Label("Description").
+				PaddingX(12).PaddingY(8).Radius(rounded)).
 				Background(withAlpha(k.secondary, 0.4)).BorderWidth(1).BorderColor(k.border)
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, "Public playlist").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.9))
+			textSM.on(ui.Text(c, "Public playlist")).TextColor(withAlpha(k.foreground, 0.9))
 			// Toggle.tsx: the native checkbox renders as an unstyled
 			// square in WebKitGTK, so a boolean preference is this pill.
 			b := ui.ButtonBase(c.Key("public")).Size(36, 20).Radius(roundFull).Shrink(0).
@@ -148,13 +148,13 @@ func (s *shell) deleteConfirmDialog(c *ui.Context, op *playlistOps, w float32) {
 	s.dialog(c, &open, "Delete playlist", 400, w, func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon("trash-2")).FontSize(16).TextColor(k.destructive)
-			ui.Text(c, "Delete playlist").FontSize(textSM).FontWeight(500).TextColor(k.destructive)
+			textSM.on(ui.Text(c, "Delete playlist")).FontWeight(500).TextColor(k.destructive)
 		})
-		ui.RichText(c,
+		textSM.on(ui.RichText(c,
 			ui.Span{Text: "Delete ", Color: withAlpha(k.mutedForeground, 0.9)},
 			ui.Span{Text: name, Color: k.foreground},
 			ui.Span{Text: "? This removes it from your library. Spotify keeps it recoverable for a while from the web player.", Color: withAlpha(k.mutedForeground, 0.9)},
-		).FontSize(textSM).LineHeight(1.5)
+		))
 		s.dialogButtons(c, op, "Delete", "Deleting…", false, false,
 			func() { op.deleting = nil },
 			func() { s.confirmDeletePlaylist(op) })
@@ -170,20 +170,19 @@ func (s *shell) dialog(c *ui.Context, open *bool, label string, width, w float32
 	k := &s.k
 	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
 		backdrop.Background(withAlpha(k.scrim, 0.75))
-		panel.Width(min(width, w*0.9)).Padding(20).Gap(16).Radius(rounded).
+		s.body(panel).Width(min(width, w*0.9)).Padding(20).Gap(16).Radius(rounded).
 			Background(k.card).BorderWidth(1).BorderColor(k.border).
-			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Label(label).
-			TextColor(k.foreground).Font(fontSans)
+			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Label(label)
 		body()
 	})
 }
 
 func (s *shell) dialogTitle(c *ui.Context, title string) {
-	ui.Text(c, title).FontSize(textSM).FontWeight(500).TextColor(withAlpha(s.k.foreground, 0.9))
+	textSM.on(ui.Text(c, title)).FontWeight(500).TextColor(withAlpha(s.k.foreground, 0.9))
 }
 
 func (s *shell) dialogLabel(c *ui.Context, label string) {
-	ui.Text(c, strings.ToUpper(label)).FontSize(text10).LetterSpacing(1).
+	text10.on(ui.Text(c, strings.ToUpper(label))).LetterSpacing(1).
 		TextColor(withAlpha(s.k.mutedForeground, 0.7))
 }
 
@@ -195,8 +194,8 @@ func (s *shell) dialogField(c *ui.Context, key, label string, value *string, foc
 	submitted := false
 	ui.Column(c).Key(key + "-field").Gap(4).Children(func() {
 		s.dialogLabel(c, label)
-		in := ui.TextInput(c.Key(key), value).Label(label).
-			PaddingX(12).PaddingY(8).Radius(rounded).FontSize(textSM).
+		in := textSM.on(ui.TextInput(c.Key(key), value).Label(label).
+			PaddingX(12).PaddingY(8).Radius(rounded)).
 			Background(withAlpha(k.secondary, 0.4)).BorderWidth(1)
 		if in.Focused() {
 			in.BorderColor(withAlpha(k.mutedForeground, 0.4))
@@ -232,7 +231,7 @@ func (s *shell) dialogButtons(c *ui.Context, op *playlistOps, label, busyLabel s
 		if b.Clicked() {
 			cancel()
 		}
-		b.Children(func() { ui.Text(c, "Cancel").FontSize(textXS).TextColor(ink) })
+		b.Children(func() { textXS.on(ui.Text(c, "Cancel")).TextColor(ink) })
 
 		text, disabled := label, op.busy || blocked
 		if op.busy {
@@ -251,7 +250,7 @@ func (s *shell) dialogButtons(c *ui.Context, op *playlistOps, label, busyLabel s
 			confirm()
 		}
 		d.Background(bg).Opacity(dim(disabled, 0.4)).Children(func() {
-			ui.Text(c, text).FontSize(textXS).TextColor(ink2)
+			textXS.on(ui.Text(c, text)).TextColor(ink2)
 		})
 	})
 }

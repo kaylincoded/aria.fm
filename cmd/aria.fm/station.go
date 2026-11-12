@@ -41,8 +41,8 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 					ui.Icon(c, thinIcon("radio", 1.25)).FontSize(28).TextColor(withAlpha(k.mutedForeground, 0.5))
 				})
 				ui.Column(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "Couldn't load this radio").FontSize(textSM).FontWeight(500).TextColor(k.foreground)
-					ui.Text(c, formatError(err, "Could not load radio")).FontSize(textXS).
+					textSM.on(ui.Text(c, "Couldn't load this radio")).FontWeight(500).TextColor(k.foreground)
+					textXS.on(ui.Text(c, formatError(err, "Could not load radio"))).
 						TextColor(withAlpha(k.mutedForeground, 0.7)).TextAlign(ui.Center)
 				})
 				b := ui.ButtonBase(c.Key("retry")).PaddingX(16).PaddingY(8).Radius(roundFull).Label("Try again")
@@ -56,7 +56,7 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 					s.forget(key)
 				}
 				b.Background(bg).Children(func() {
-					ui.Text(c, "Try again").FontSize(textSM).TextColor(k.foreground)
+					textSM.on(ui.Text(c, "Try again")).TextColor(k.foreground)
 				})
 			})
 		})
@@ -115,9 +115,9 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 			// Hero text: the same rule as the album and artist headers
 			// (aria.fm-jwpx) — foreground alpha over the artwork.
 			ui.Column(c).Grow(1).MinWidth(0).Gap(8).Justify(ui.End).Children(func() {
-				ui.Text(c, "RADIO").FontSize(text10).LetterSpacing(0.1 * text10).TextColor(withAlpha(k.foreground, 0.55))
-				ui.Text(c, name).FontSize(text4XL).FontWeight(300).LineHeight(1.25).SingleLine().MinWidth(0)
-				ui.Text(c, "An endless mix of similar tracks.").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.75))
+				text10.on(ui.Text(c, "RADIO")).LetterSpacing(0.1 * text10.px).TextColor(withAlpha(k.foreground, 0.55))
+				text4XL.on(ui.Text(c, name)).FontWeight(300).LineHeight(1.25).SingleLine().MinWidth(0)
+				textSM.on(ui.Text(c, "An endless mix of similar tracks.")).TextColor(withAlpha(k.foreground, 0.75))
 				ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 					b := ui.ButtonBase(c.Key("play-station")).PaddingX(16).PaddingY(8).Radius(roundFull).
 						Label("Play").Disabled(loading)
@@ -131,7 +131,7 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 					b.Background(bg).Opacity(dim(loading, 0.5)).Children(func() {
 						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 							ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(k.primaryFg)
-							ui.Text(c, "Play").FontSize(textSM).TextColor(k.primaryFg)
+							textSM.on(ui.Text(c, "Play")).TextColor(k.primaryFg)
 						})
 					})
 				})
@@ -144,7 +144,7 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 		tail = func() { s.skeletonList(c, 10) }
 	case len(tracks) == 0:
 		tail = func() {
-			ui.Text(c, "No tracks for this station.").FontSize(textSM).
+			textSM.on(ui.Text(c, "No tracks for this station.")).
 				TextColor(withAlpha(k.mutedForeground, 0.8)).Margin(12, 0, 12, 0)
 		}
 	}
