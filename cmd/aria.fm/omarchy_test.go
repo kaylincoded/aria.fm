@@ -15,6 +15,14 @@ import (
 // gives the reader a state directory of its own: none reads the theme of
 // the machine it runs on.
 
+// noDesktopTheme is where the suite's reader looks unless a test says
+// otherwise: a state directory that is never made, so nothing is there.
+// The reader's root is XDG_STATE_HOME, which is what a test sets
+// (fakeDesktop, with t.Setenv, which puts this back).
+var noDesktopTheme = filepath.Join(os.TempDir(), "aria.fm-tests-no-desktop-theme")
+
+func init() { os.Setenv("XDG_STATE_HOME", noDesktopTheme) }
+
 // fakeDesktop points the reader at an empty state directory and hands back
 // what a desktop does to it: set swaps a theme in the way omarchy-theme-set
 // does (rm -rf current/theme, mv the next one in, then write theme.name),
@@ -209,5 +217,24 @@ func TestOmarchySelectedSurvivesTheThemeGoingAway(t *testing.T) {
 	}
 	if !tt.HasText("Omarchy: Nord") {
 		t.Errorf("the tile was not renamed: %q", omarchyTiles(tt))
+	}
+}
+
+// No test reads the desktop theme of the machine it runs on: the grid in
+// Appearance, and every screenshot of it, would differ between an Omarchy
+// desktop and CI (aria.fm-i24e.19.50). The suite's reader starts with no
+// desktop theme at all (noDesktopTheme, below); a test that wants one makes
+// it with fakeDesktop.
+func TestTheSuiteSeesNoDesktopThemeOfItsOwnMachine(t *testing.T) {
+	if doc, ok := readOmarchy(); ok {
+		t.Fatalf("the reader found %q under %s: a test would see this machine's desktop theme", doc.name, omarchyCurrent())
+	}
+	s, tt, _ := openPrefs(t, 1280, 800)
+	openAppearance(s, tt)
+	if got := omarchyTiles(tt); len(got) != 0 {
+		t.Errorf("Appearance offers %q with no desktop theme set up by the test", got)
+	}
+	if s.theme().ctx.omarchy != nil {
+		t.Errorf("the theme engine holds a desktop theme: %q", s.theme().ctx.omarchy.name)
 	}
 }
