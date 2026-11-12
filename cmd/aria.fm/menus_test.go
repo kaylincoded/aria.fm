@@ -79,6 +79,24 @@ type rowsBackend struct {
 	creates      atomic.Int32
 	// playlists replaces the listener's playlists when set.
 	playlists []types.Playlist
+	// artistAlbums and related replace the fixture artist's discography
+	// and related artists when set.
+	artistAlbums []types.Album
+	related      []types.Artist
+}
+
+func (b *rowsBackend) GetArtistAlbums(id, includeGroups string, limit, offset int) (*types.AlbumsPage, error) {
+	if b.artistAlbums != nil {
+		return &types.AlbumsPage{Items: b.artistAlbums, Total: len(b.artistAlbums)}, nil
+	}
+	return b.fixture.GetArtistAlbums(id, includeGroups, limit, offset)
+}
+
+func (b *rowsBackend) GetArtistRelated(id string) []types.Artist {
+	if b.related != nil {
+		return b.related
+	}
+	return b.fixture.GetArtistRelated(id)
 }
 
 func (b *rowsBackend) GetMyPlaylistsAll() ([]types.Playlist, error) {
