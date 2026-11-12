@@ -8,8 +8,8 @@
 package main
 
 import (
-	"flag"
 	"log"
+	"os"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -28,8 +28,10 @@ import (
 const desktopID = "aria-fm"
 
 func main() {
-	fixture := flag.Bool("fixture", false, "show a canned track instead of the real player")
-	flag.Parse()
+	args := parseArgs(os.Args[1:])
+	if answerArgs(args, os.Stdout) {
+		return
+	}
 
 	mygo.App.SetName("aria.fm")
 	setProgramName(desktopID)
@@ -37,10 +39,13 @@ func main() {
 	// second launch would start a second backend and librespot device. It
 	// hands over to the first, which comes to the front. The fixture has
 	// neither, so it runs beside the real app.
-	if !*fixture && !mygo.App.RequestSingleInstanceLock() {
+	if !args.fixture && !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
 	setupLogging()
+	if len(args.ignored) > 0 {
+		log.Printf("aria.fm: ignoring options it doesn't know: %q", args.ignored)
+	}
 	registerFonts()
 	mygo.App.WhenReady(func() {
 		// The window exists before anything that updates it starts: App's
@@ -49,7 +54,7 @@ func main() {
 		update := func(fn func()) { win.Update(fn) }
 		var a *app.App
 		var s *shell
-		if *fixture {
+		if args.fixture {
 			s = newShell(newFixture(), update)
 			loadFixture(s, time.Now(), false)
 		} else {
