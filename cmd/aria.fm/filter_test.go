@@ -34,3 +34,40 @@ func TestSlashSelectsTheFilterText(t *testing.T) {
 		t.Errorf("\"/\" focused the filter without selecting its text: typing gave %q, the web gives \"x\"", s.songs.filter)
 	}
 }
+
+// normQuery drops the combining marks the web's does and no others:
+// lib/libraryFilter.tsx:28-33 is toLowerCase, NFD, then a strip of U+0300
+// to U+036F. Marks outside that block carry meaning in their scripts and
+// stay, so Japanese, Hindi and Hebrew don't match more loosely here than
+// there (aria.fm-i24e.19.49).
+func TestFilterFoldsOnlyTheWebsMarks(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		// Kept, in the decomposed form NFD leaves them in.
+		{"がぎぐ", "がぎぐ"},      // dakuten, U+3099
+		{"パン", "パン"},          // handakuten, U+309A
+		{"हिंदी", "हिंदी"},     // anusvara, U+0902
+		{"שָׁלוֹם", "שָׁלוֹם"}, // Hebrew points, U+05B8 and on
+		// Dropped: the Latin block's marks, precomposed or not.
+		{"Beyoncé", "beyonce"},
+		{"Björk", "bjork"},
+		{"Lø Spirit", "lo spirit"},
+		{"Straße", "strasse"},
+	} {
+		if got := normQuery(c.in); got != c.want {
+			t.Errorf("normQuery(%q) = %q (%+q), the web gives %q (%+q)", c.in, got, got, c.want, c.want)
+		}
+	}
+	if has("ばなな", normQuery("はなな")) {
+		t.Error("a typed \"はなな\" matches \"ばなな\": the filter drops Japanese voicing marks, which the web's does not")
+	}
+	if !has("ばなな", normQuery("ばな")) {
+		t.Error("a typed \"ばな\" doesn't match \"ばなな\"")
+	}
+	// The emphasized run is still cut on the source's own runes.
+	if i, j := foldIndex("東京ばなな", normQuery("ばな")); i != 6 || j != 12 {
+		t.Errorf("foldIndex found \"ばな\" in \"東京ばなな\" at %d to %d, want 6 to 12", i, j)
+	}
+	if i, j := foldIndex("Beyoncé Live", normQuery("ce l")); i != 5 || j != 10 {
+		t.Errorf("foldIndex found \"ce l\" in \"Beyoncé Live\" at %d to %d, want 5 to 10", i, j)
+	}
+}
