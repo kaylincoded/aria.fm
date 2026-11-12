@@ -53,13 +53,16 @@ func (s *shell) signInStage(c *ui.Context, w float32) {
 			ui.Row(c).Grow(1).PaddingX(px).AlignItems(ui.Center).Children(func() {
 				col := chWidth(c, 46, textBase.px)
 				ui.Column(c).MaxWidth(col).Children(func() {
-					headline := clampF(30, 0.039*w, 50)
+					// text-[clamp(30px,3.9vw,50px)] leading-[1.04], set a line
+					// at a time: MyGo's own line is taller than the leading
+					// (setLines).
+					size := clampF(30, 0.039*w, 50)
+					headline := ui.Span{Font: fontSans, Weight: 300, LetterSpacing: -0.028 * size, Color: k.foreground}
+					measured := headline
+					measured.Text, measured.Size = signInHeadline, size
 					// text-balance: wrapped, the lines come out near equal.
-					balanced := balancedWidth(c, min(col, w-2*px), ui.Span{
-						Text: signInHeadline, Font: fontSans, Size: headline, Weight: 300, LetterSpacing: -0.028 * headline,
-					})
-					textPx(headline).on(ui.Text(c, signInHeadline)).FontWeight(300).LineHeight(1.04).
-						LetterSpacing(-0.028*headline).MaxWidth(balanced).Margin(0, 0, 18, 0)
+					balanced := balancedWidth(c, min(col, w-2*px), measured)
+					textSize{size, 1.04 * size}.setLines(c, signInHeadline, balanced, headline).Margin(0, 0, 18, 0)
 					textPx(15).on(ui.Text(c, signInSub)).LineHeight(1.55).TextColor(k.mutedForeground).
 						MaxWidth(chWidth(c, 44, 15)).Margin(0, 0, 30, 0)
 					// inline-flex: the button hugs its label rather than
@@ -95,14 +98,17 @@ func (s *shell) signInStage(c *ui.Context, w float32) {
 // no valid credential for aria.fm's background service: every call would be
 // refused, so the sign-in button couldn't work. No button — nothing in this
 // window can fix it.
-func (s *shell) credentialStage(c *ui.Context, _ float32) {
+func (s *shell) credentialStage(c *ui.Context, w float32) {
 	k := &s.k
+	const px, col = 48, 576 // px-12, max-w-xl
 	s.stageRoot(c).Children(func() {
 		s.stageBand(c)
-		ui.Column(c).Grow(1).PaddingX(48).Justify(ui.Center).Children(func() {
-			ui.Column(c).MaxWidth(576).Children(func() {
-				text3XL.on(ui.Text(c, "This window isn't connected to aria.fm.")).
-					FontWeight(400).LetterSpacing(-0.025 * text3XL.px)
+		ui.Column(c).Grow(1).PaddingX(px).Justify(ui.Center).Children(func() {
+			ui.Column(c).MaxWidth(col).Children(func() {
+				// text-3xl is 30 in a 36px line, a pixel under MyGo's own
+				// (setLines).
+				text3XL.setLines(c, "This window isn't connected to aria.fm.", min(col, w-2*px),
+					ui.Span{Font: fontSans, Weight: 400, LetterSpacing: -0.025 * text3XL.px, Color: k.foreground})
 				textBase.on(ui.Text(c, "Open aria.fm from the app. If you started its server yourself, use the link it printed.")).TextColor(k.mutedForeground).Margin(16, 0, 0, 0)
 			})
 		})
