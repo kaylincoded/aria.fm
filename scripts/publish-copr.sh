@@ -110,7 +110,7 @@ short = date.today().strftime("%Y-%m-%d")
 
 s = open(spec).read()
 s = re.sub(r"^Version:\s+.*$", f"Version:        {ver}", s, count=1, flags=re.M)
-entry = f"* {long} Kaylin Aurora <kaylin@cmdly.dev> - {ver}-1\n- Update to {ver}.\n\n"
+entry = f"* {long} Cmdly - {ver}-1\n- Update to {ver}.\n\n"
 s = re.sub(r"^%changelog\n", "%changelog\n" + entry, s, count=1, flags=re.M)
 open(spec, "w").write(s)
 
