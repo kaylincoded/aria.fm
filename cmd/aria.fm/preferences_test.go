@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/settings"
 )
 
 // openPrefs opens the modal the way the sidebar does and lets its fetches
@@ -835,5 +837,67 @@ func TestPreferencesForgetsTabStateOnCloseAndTabChange(t *testing.T) {
 	settle(tt)
 	if tt.HasText("Rock") {
 		t.Errorf("reopened, the preset list is still open")
+	}
+}
+
+// eqFaders is how many band faders the Playback tab shows.
+func eqFaders(tt *ui.Tester) int {
+	n := 0
+	for _, x := range tt.Texts() {
+		if strings.HasSuffix(x, " Hz gain") {
+			n++
+		}
+	}
+	return n
+}
+
+// The EQ on with no gains stored, which a hand-edited or older settings.json
+// can hold: PreferencesModal.tsx reads `eq?.gains ?? Array(10).fill(0)`, ten
+// flat faders, where the strip drew none (aria.fm-i24e.19.50). A list that
+// is there is drawn as it is, short or not.
+func TestEQWithoutStoredGainsDrawsTenFlatFaders(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		gains []float64
+		want  int
+	}{
+		{"no gains", nil, 10},
+		{"three gains", []float64{1, 2, 3}, 3},
+		{"ten gains", make([]float64, 10), 10},
+	} {
+		f := newFixture()
+		f.GetSettings()
+		f.settings.Audio.EQ = settings.EQSettings{Enabled: true, Preset: "rock", Gains: c.gains}
+		s, tt := shellOverBackend(t, f, 1280, 800, func(s *shell) {
+			s.preferencesOpen = true
+			s.prefs().tab = "playback"
+		})
+		shot(t, tt, "prefs-eq-"+strings.ReplaceAll(c.name, " ", "-"))
+		if !tt.HasText("Preset") {
+			t.Fatalf("%s: the EQ is not on: %+v", c.name, s.prefs().settings.Audio.EQ)
+		}
+		if got := eqFaders(tt); got != c.want {
+			t.Errorf("%s: the EQ is on and the strip has %d faders, want %d", c.name, got, c.want)
+		}
+		if c.gains != nil {
+			continue
+		}
+		// They are real faders: flat, and a preset fills them.
+		for i, g := range s.prefs().gains {
+			if g != 0 {
+				t.Errorf("band %d starts at %v dB, want flat", i, g)
+			}
+		}
+		if err := tt.Click("EQ preset"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if err := tt.Click("Pop"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if got := eqFaders(tt); got != 10 {
+			t.Errorf("after choosing Pop the strip has %d faders", got)
+		}
 	}
 }

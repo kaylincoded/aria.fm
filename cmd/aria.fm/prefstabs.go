@@ -690,6 +690,17 @@ func bandLabel(f float64) string {
 	return itoa(int(f + 0.5))
 }
 
+// eqGains is the strip's copy of the stored gains. A list that isn't
+// there, in a settings.json written by hand or before the EQ, reads as
+// every band flat (`eq?.gains ?? Array(10).fill(0)`), so the EQ can be on
+// and still have its faders.
+func eqGains(stored []float64) []float64 {
+	if stored == nil {
+		return make([]float64, eq.BandCount)
+	}
+	return append([]float64(nil), stored...)
+}
+
 // commitEQ shows the change at once and arms the debounce.
 func (s *shell) commitEQ(c *ui.Context, p *prefs, enabled bool, preset string, gains []float64) {
 	if !p.loaded {
