@@ -239,11 +239,13 @@ func (p *playerHandler) OpenUri(uri string) *dbus.Error {
 func propSpec(identity string, initial State, cbs Callbacks) map[string]map[string]*prop.Prop {
 	// Root interface — mostly static descriptors.
 	root := map[string]*prop.Prop{
-		"CanQuit":      readOnlyProp(true),
-		"CanRaise":     readOnlyProp(true),
+		// What the host wired, not a promise: with no window to raise,
+		// saying so would offer a click that does nothing.
+		"CanQuit":      readOnlyProp(cbs.Quit != nil),
+		"CanRaise":     readOnlyProp(cbs.Raise != nil),
 		"HasTrackList": readOnlyProp(false),
 		"Identity":     readOnlyProp(identity),
-		"DesktopEntry": readOnlyProp("aria.fm"),
+		"DesktopEntry": readOnlyProp(desktopEntry(os.Getenv)),
 		// None: nothing acts on OpenUri yet, so advertising a scheme would
 		// be a false promise. Schemes will come from the provider
 		// (aria.fm-lf48.3.1).

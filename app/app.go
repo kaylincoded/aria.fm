@@ -138,6 +138,9 @@ type App struct {
 	settings  *settings.Store
 	metaStore *store.Store
 	mpris     *mpris.Server
+	// raiseWindow and quitApp are the host's (ConnectWindow), nil without a
+	// window.
+	raiseWindow, quitApp func()
 	// nowplaying is created on the main thread by RunNowPlaying (darwin) but
 	// read from the emitLoop goroutine, so it's atomic.
 	nowplaying atomic.Pointer[nowplaying.Server]

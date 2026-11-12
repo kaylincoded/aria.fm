@@ -87,13 +87,17 @@ func main() {
 			Content:       ui.View(s.view),
 		})
 		mygo.App.SetMenu(appMenu(runtime.GOOS, s.b.GetVersion()))
-		mygo.App.OnSecondInstance(func([]string, string) {
+		raise := func() {
 			if win.IsMinimized() {
 				win.Restore()
 			}
 			win.Focus()
-		})
+		}
+		mygo.App.OnSecondInstance(func([]string, string) { raise() })
 		if a != nil {
+			// MPRIS Raise and Quit, from a media applet: the window to the
+			// front as a second launch brings it, and the app's own quit.
+			app.ConnectWindow(a, func() { update(raise) }, mygo.App.Quit)
 			a.SetEmitter(withEventCapture(&emitter{update: update, s: s, a: a}))
 			go a.Startup()
 			loadLive(a, s, update)
