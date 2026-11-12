@@ -150,6 +150,9 @@ type shell struct {
 	// space what tells a press from a held key's repeats (shortcuts.go).
 	spacePressed bool
 	space        spaceLatch
+	// seekBox and volumeBox are the bar's two sliders, which the keymap
+	// asks about the focus (arrow, shortcuts.go).
+	seekBox, volumeBox ui.Handle
 	// windowBlurred is whether the window has lost the keyboard focus, as
 	// its OnBlur and OnFocus say (watchWindowFocus): what moves only to be
 	// looked at stops for it (shader.go).
@@ -247,7 +250,7 @@ func (s *shell) view(c *ui.Context) {
 	// it. An element's shortcut answers only with the focus inside it, so
 	// with nothing focused — the app just opened, or after a click that
 	// keeps no focus, as the seek line's — the window takes it.
-	s.spacePressed = root.Shortcut(0, ui.KeySpace) || c.Shortcut(0, ui.KeySpace)
+	s.spacePressed = bare(root, ui.KeySpace) || bare(c, ui.KeySpace)
 	s.globalShortcuts(c)
 	s.focusTheme(c)
 	s.readLights(c)

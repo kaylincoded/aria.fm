@@ -349,7 +349,7 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 		// blurs it: Space belongs to the transport. Tabbed to, it shows
 		// focus as hover does, the line thickening, never a ring
 		// (.slider-edge:focus-visible).
-		KeepFocus().FocusRing(false)
+		KeepFocus().FocusRing(false).Bind(&s.seekBox)
 	if !idle && !parked {
 		sl.HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind != ui.InputScroll || ev.DY == 0 {
@@ -443,7 +443,7 @@ func (s *shell) volume(c *ui.Context, width float32, down bool) {
 	k := &s.k
 	// cursor: pointer, as .slider gives it.
 	sl := ui.SliderBase(c.Key("volume"), &s.st.volume, 0, 100).Height(24).PaddingX(5).Label("Volume").Cursor(ui.CursorPointer).
-		Disabled(down).Opacity(dim(down, 0.4))
+		Disabled(down).Opacity(dim(down, 0.4)).Bind(&s.volumeBox)
 	if width > 0 {
 		sl.Width(width).Shrink(0)
 	} else {

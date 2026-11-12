@@ -69,6 +69,27 @@ func pressed(src chordSource, id shortcutID) bool {
 	return src.Shortcut(0, s.key)
 }
 
+// bare answers a key the keymap takes unchorded. The web handler stands
+// those down for meta, ctrl and alt only (`if (e.metaKey || e.ctrlKey ||
+// e.altKey) return;`), so Shift passes: Shift+N is "N", which is Next, and
+// Shift with Space, the arrows or Escape leaves e.key what it was. MyGo's
+// Shortcut matches its modifiers exactly, so each is asked both ways
+// (aria.fm-i24e.19.47).
+func bare(src chordSource, key ui.Key) bool {
+	return src.Shortcut(0, key) || src.Shortcut(ui.Shift, key)
+}
+
+// arrow is bare for the seek keys, less the web's "a focused slider does
+// own its arrow keys" guard. MyGo's slider takes a plain arrow before the
+// window sees it, which is that guard; it leaves a shifted one, so the
+// keymap stands down for it itself.
+func (s *shell) arrow(c *ui.Context, key ui.Key) bool {
+	if c.Shortcut(0, key) {
+		return true
+	}
+	return c.Shortcut(ui.Shift, key) && !s.seekBox.Focused(c) && !s.volumeBox.Focused(c)
+}
+
 // keymap is useGlobalShortcuts' handler. The order of its guards is the
 // behavior: the chords that fire even while typing, then Escape's precedence
 // over the overlays, then the bare transport keys (aria.fm-3j7i).
@@ -106,14 +127,14 @@ func (s *shell) keymap(c *ui.Context) {
 	// the press would also close lyrics or pop the page under the sheet
 	// (aria.fm-i24e.19.18). Like that listener it goes by the open state,
 	// not by whether the sheet is drawn.
-	if s.moreOpen && c.Shortcut(0, ui.KeyEscape) {
+	if s.moreOpen && bare(c, ui.KeyEscape) {
 		s.moreOpen = false
 		return
 	}
 	// Lyrics takes Escape before the nav stack, except under overlays that
 	// handle Escape themselves, so one press never closes two things
 	// (aria.fm-df1h).
-	if c.Shortcut(0, ui.KeyEscape) && !s.menu.open && !s.preferencesOpen && !s.whatsNewOpen() {
+	if bare(c, ui.KeyEscape) && !s.menu.open && !s.preferencesOpen && !s.whatsNewOpen() {
 		switch {
 		case s.lyricsOpen:
 			s.lyricsOpen = false
@@ -130,17 +151,17 @@ func (s *shell) keymap(c *ui.Context) {
 		return
 	}
 	if t := s.st.track; t != nil {
-		if c.Shortcut(0, ui.KeyLeft) {
+		if s.arrow(c, ui.KeyLeft) {
 			s.seekTo(max(0, s.st.positionMs(c.Now())-5000), c.Now())
 		}
-		if c.Shortcut(0, ui.KeyRight) {
+		if s.arrow(c, ui.KeyRight) {
 			s.seekTo(min(t.DurationMs, s.st.positionMs(c.Now())+5000), c.Now())
 		}
 	}
-	if c.Shortcut(0, ui.KeyN) {
+	if bare(c, ui.KeyN) {
 		s.runQuiet("next", s.b.Next)
 	}
-	if c.Shortcut(0, ui.KeyP) {
+	if bare(c, ui.KeyP) {
 		s.runQuiet("previous", s.b.Previous)
 	}
 }
