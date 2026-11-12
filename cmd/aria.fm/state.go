@@ -20,6 +20,10 @@ type nowPlaying struct {
 	repeat          string // "off" | "context" | "track"
 	liked           bool
 	volume          float64
+	// volumeTouched is when the listener last moved the volume slider, by
+	// the wall clock the events arrive on (NowPlayingBar's
+	// volumeInteractRef).
+	volumeTouched time.Time
 	// clk is the playback clock the seek line is read from, which the poll
 	// reconciles rather than overwrites (motion.go, aria.fm-yvdb).
 	clk      clock
@@ -62,7 +66,7 @@ func (s *nowPlaying) playerEvent(playing bool, at time.Time) {
 
 func (s *nowPlaying) apply(ps *types.PlaybackState, at time.Time) {
 	if ps == nil || ps.Item == nil {
-		*s = nowPlaying{volume: s.volume}
+		*s = nowPlaying{volume: s.volume, volumeTouched: s.volumeTouched}
 		return
 	}
 	// Inside the authority window keep the local is_playing, and when

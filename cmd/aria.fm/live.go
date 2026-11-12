@@ -155,11 +155,8 @@ func (e *emitter) Emit(event string, data any) {
 		e.update(func() { e.s.radioOn, e.s.radioSeed = false, "" })
 	case "volume:local":
 		if v, ok := data.(int); ok {
-			e.update(func() {
-				if !e.s.st.dragging {
-					e.s.st.volume = float64(v)
-				}
-			})
+			at := time.Now()
+			e.update(func() { e.s.takeVolume(v, at) })
 		}
 	}
 }
