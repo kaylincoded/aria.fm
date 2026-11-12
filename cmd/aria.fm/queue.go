@@ -22,6 +22,10 @@ type queuePanel struct {
 	fetched bool
 	// list is the place among the rows, for as long as the panel is open.
 	list ui.ListState
+	// hadContent is App.tsx's queueHadContent: whether there has been
+	// anything to show since the panel opened, so it closes when a queue
+	// drains but not when it was empty on open (aria.fm-bq4w).
+	hadContent bool
 }
 
 func queueState(s *shell) *queuePanel {
@@ -33,9 +37,25 @@ func queueState(s *shell) *queuePanel {
 // nothing playing, as the event's null does.
 func (s *shell) setQueue(q *types.Queue) { queueState(s).q = q }
 
+// closeDrainedQueue is App.tsx's queueHadContent effect: the last track
+// ended and nothing is queued behind it, so the session is over, the panel
+// has nothing left to show and closes itself (aria.fm-i24e.19.20). It read
+// "Nothing playing" over a collapsed bar until someone closed it.
+func (s *shell) closeDrainedQueue(st *queuePanel) {
+	if s.queueCount() > 0 || s.st.track != nil {
+		st.hadContent = true
+		return
+	}
+	if st.hadContent && s.queueOpen {
+		s.queueOpen = false
+	}
+	st.hadContent = false
+}
+
 func (s *shell) queuePanel(c *ui.Context, w float32) {
 	k := &s.k
 	st := queueState(s)
+	s.closeDrainedQueue(st)
 	if !s.queueOpen {
 		// The panel unmounts as it closes: it opens at the top again.
 		st.fetched, st.list = false, ui.ListState{}
