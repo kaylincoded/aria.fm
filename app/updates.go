@@ -76,6 +76,13 @@ func (a *App) ApplyUpdate(downloadURL string) error {
 // IsManagedInstall reports whether the binary lives somewhere a package
 // manager owns it (a system prefix, or a directory the user can't write to),
 // where the self-updater would fail.
+//
+// An executable that can't be located is not known to be anyone's, so the
+// answer is no and the update controls show. What they then say agrees with
+// that (aria.fm-i24e.33): the updater reports such an install as one that
+// can't update itself, on a check and on an apply alike
+// (updater.UnknownExecutableError), where the apply used to fail with
+// "locate executable" after the check had offered the update.
 func (a *App) IsManagedInstall() bool {
 	exe, err := os.Executable()
 	if err != nil {

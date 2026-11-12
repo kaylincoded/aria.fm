@@ -165,6 +165,19 @@ func CheckForUpdate(ctx context.Context, currentVersion string, ch Channel) (*Up
 		return &UpdateInfo{Available: false, Status: StatusUpToDate, Version: latest.TagName}, nil
 	}
 
+	// An install that can't locate itself can apply nothing, whatever the
+	// release declares for the kind it reads as (aria.fm-i24e.33).
+	if err := locatesItself(); err != nil {
+		log.Printf("updater: %s is newer than %s, but %v; reporting no_asset", latest.TagName, currentVersion, err)
+		return &UpdateInfo{
+			Available: false,
+			Status:    StatusNoAsset,
+			Version:   latest.TagName,
+			Notes:     latest.Description,
+			Method:    applyMethod(),
+		}, nil
+	}
+
 	// Prefer the signed manifest over filename inference (aria.fm-x6ja).
 	if url, applyable, ok := resolveFromManifest(ctx, latest); ok {
 		if !applyable {
@@ -309,6 +322,9 @@ func DownloadAndApply(ctx context.Context, url string) (string, error) {
 	if runtime.GOOS == "windows" {
 		return applyViaInstaller(ctx, url)
 	}
+	if err := locatesItself(); err != nil {
+		return "", err
+	}
 	if runtime.GOOS == "darwin" {
 		// A Mac install is a directory, not a file: see apply_darwin.go.
 		return applyBundle(ctx, url)
@@ -353,12 +369,26 @@ func updateTarget() (string, error) {
 	}
 	exe, err := executable()
 	if err != nil {
-		return "", fmt.Errorf("updater: locate executable: %w", err)
+		return "", &UnknownExecutableError{Err: err}
 	}
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
 	return exe, nil
+}
+
+// locatesItself is nil when the process knows which file it runs from, which
+// replacing an install in place starts from everywhere but on Windows, where
+// the installer does the replacing. Otherwise an *UnknownExecutableError:
+// what a check reports as "can't update itself" and an apply refuses with.
+func locatesItself() error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	if _, err := executable(); err != nil {
+		return &UnknownExecutableError{Err: err}
+	}
+	return nil
 }
 
 // pickRelease chooses among rels, in any order, the highest version on

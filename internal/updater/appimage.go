@@ -116,3 +116,21 @@ func AppImageInPlace(image string) error {
 	}
 	return fmt.Errorf("updater: look at the running AppImage: %w", err)
 }
+
+// UnknownExecutableError is why an install is not updated when the process
+// can't tell which file it runs from (os.Executable failed): there is
+// nothing it could name to replace (aria.fm-i24e.33). A check reports such
+// an install as one that can't update itself, and the apply refuses with
+// this, so the two say the same thing. Its text is what the update toast
+// shows.
+type UnknownExecutableError struct {
+	// Err is what locating the executable failed with.
+	Err error
+}
+
+func (e *UnknownExecutableError) Error() string {
+	return "aria.fm can't tell where it is installed (" + e.Err.Error() +
+		"), so it can't update itself. Download the new version from the releases page"
+}
+
+func (e *UnknownExecutableError) Unwrap() error { return e.Err }
