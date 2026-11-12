@@ -484,6 +484,24 @@ func (s *shell) volume(c *ui.Context, width float32, down bool) {
 	}
 }
 
+// syncGlide runs the bar's clock while something plays and the transport
+// can vouch for it: NowPlayingBar gives the glide `is_playing && transport
+// !== "stale"`, "or the glide would invent progress through an outage"
+// (aria.fm-a8t, aria.fm-i24e.19.19). With reachability lost the readout
+// already withheld the time, and the line under it ran on. is_playing
+// itself is the player's and is left alone: the line freezes where it is,
+// starts again from there when Spotify answers, and the next poll
+// reconciles. It is the hook's setRunning effect, so it runs wherever
+// either input can have moved: a playback or player event, a toggle, and
+// every frame, which is where a change of reachability arrives.
+func (s *shell) syncGlide(now time.Time) {
+	if s.st.track == nil {
+		return
+	}
+	run := s.st.playing && s.transportMode() != transportStale
+	s.st.clk = s.st.clk.setRunning(run, now, float64(s.st.track.DurationMs))
+}
+
 // togglePlay is App.tsx's handleTogglePlayback.
 func (s *shell) togglePlay() {
 	if s.st.track == nil {
@@ -498,7 +516,7 @@ func (s *shell) togglePlay() {
 	s.st.playing = on
 	// The bar freezes where it IS: a local pause is instant and the poll
 	// is up to two seconds behind it (lib/progressGlide's setRunning).
-	s.st.clk = s.st.clk.setRunning(on, s.now, float64(s.st.track.DurationMs))
+	s.syncGlide(s.now)
 	// One transport call at a time, latest intent wins (aria.fm-e5ok).
 	s.requestPlay(on)
 }

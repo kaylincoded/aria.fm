@@ -230,6 +230,7 @@ func (s *shell) view(c *ui.Context) {
 	// which paints without building the view, so the only thing a frame is
 	// needed for here is the timestamp beside it — once a second, which is
 	// the finest anything legible there changes (aria.fm-yvdb).
+	s.syncGlide(c.Now())
 	if s.st.clk.running && !s.st.dragging {
 		c.After(s.st.clk.untilTick(c.Now(), float64(s.st.durationMs())))
 	}
