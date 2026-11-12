@@ -662,11 +662,17 @@ func (s *shell) evictPendingPlay(c *ui.Context) {
 	c.After(left)
 }
 
-// playURI is App.tsx's handlePlayTrack for a row: the spinner shows until
-// the first playback transition, or for 3s.
+// playURI is App.tsx's play helpers (handlePlayTrack and the rest): the
+// clicked surface is marked pending, and the call is runQuiet, so a failure
+// toasts as it reads, with no prefix, and says nothing where the banner
+// already does (quietFailure). It was a prefixed toast, "Could not play: …",
+// outage or not (aria.fm-i24e.19.47).
+//
+// A failure also stops the spinner at once, where the web leaves it to its
+// 3s timer: the play is known not to be coming.
 func (s *shell) playURI(uri string, play func() error) {
 	s.markPending(uri)
-	s.do("play", "Could not play", func() error {
+	s.runQuiet("play", func() error {
 		err := play()
 		if err != nil {
 			s.update(func() {
