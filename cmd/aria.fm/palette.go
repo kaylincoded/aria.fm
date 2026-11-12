@@ -241,11 +241,9 @@ func (s *shell) paletteKey(p *paletteState, rows []paletteRow, key ui.TextKey) b
 			return false
 		}
 		// Ctrl/⌘+Enter plays the selected track directly; plain Enter
-		// navigates to it.
-		if key.Mods&ui.Cmd != 0 {
-			if r.onPlay == nil {
-				return false
-			}
+		// navigates to it. A row with nothing to play is activated by
+		// either, as cmdk's own Enter doesn't look at the modifiers.
+		if key.Mods&ui.Cmd != 0 && r.onPlay != nil {
 			s.runPalette(r.onPlay)
 			return true
 		}

@@ -806,3 +806,34 @@ func TestPaletteGoToLibraryClosesLyrics(t *testing.T) {
 		t.Error("\"Go to Library\" from the palette left lyrics covering the Library")
 	}
 }
+
+// Ctrl/⌘+Enter on a row with nothing to play activates it: the TSX takes the
+// chord only when the selected row has a play action
+// (CommandPalette.tsx:501-508), and otherwise cmdk's own Enter runs, which
+// doesn't look at the modifiers (aria.fm-i24e.19.49).
+func TestPaletteCtrlEnterOnARowWithNothingToPlay(t *testing.T) {
+	s, tt, _ := openPalette(t, 1280, 800, "")
+	p := s.paletteState()
+	tt.Key(0, ui.KeyDown)
+	settle(tt)
+	if p.sel != "cmd-open-queue" {
+		t.Fatalf("selection %q", p.sel)
+	}
+	tt.Key(ui.Cmd, ui.KeyEnter)
+	settle(tt)
+	if s.paletteOpen || !s.queueOpen {
+		t.Errorf("Ctrl+Enter on a command row: palette open %v, queue open %v (the web activates the row)", s.paletteOpen, s.queueOpen)
+	}
+
+	// An artist row has nothing to play either: the chord opens the artist.
+	s, tt, _ = openPalette(t, 1280, 800, "night verses")
+	p = s.paletteState()
+	if p.sel != "artist-ar-nightverses" {
+		t.Fatalf("selection %q among %q", p.sel, paletteTexts(tt))
+	}
+	tt.Key(ui.Cmd, ui.KeyEnter)
+	settle(tt)
+	if r := s.nav.current(); r.kind != "artist" || s.paletteOpen {
+		t.Errorf("Ctrl+Enter on an artist row: route %+v, palette open %v", r, s.paletteOpen)
+	}
+}
