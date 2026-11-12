@@ -483,7 +483,8 @@ func TestPollAriaDevice(t *testing.T) {
 	})
 	// resolveAriaDeviceID and awaitAriaDevice can overlap during a
 	// reconnect; every poller writes the cache under a.mu while readers
-	// hit deviceID(). Run under -race to prove it.
+	// hit deviceID(). Run under -race to prove it (go test -race -timeout
+	// 5m ./app; task test:race for the whole tree).
 	t.Run("concurrent pollers converge", func(t *testing.T) {
 		a := &App{}
 		l := &listerFake{responses: [][]types.Device{onlyPhone, ariaListed("aria-1")}}

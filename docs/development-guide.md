@@ -110,8 +110,15 @@ and Linux desktop metadata.
 ```bash
 task test                 # stages cdylib, then go test ./...
 go test ./cmd/aria.fm     # the UI tests alone (~2.5 min)
+task test:race            # go test -race -count=1 -timeout 60m ./... (~30 min)
 task lint                 # golangci-lint run ./...
 ```
+
+Under the race detector `cmd/aria.fm` alone takes about 28 minutes, so a
+`-race` run always carries a `-timeout`: `go test`'s default is 10 minutes a
+package, and a run that hits it ends in a goroutine dump and `FAIL` that looks
+like a broken test. `go test -race -timeout 60m ./cmd/aria.fm` for the UI
+package by itself. It is not a CI gate.
 
 The UI tests in `cmd/aria.fm` drive the real views against a fixture
 `Backend`; many are parity tests against the old interface (see

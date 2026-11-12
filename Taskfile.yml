@@ -62,6 +62,17 @@ tasks:
         vars: { TARGET: "{{OS}}" }
       - go test ./...
 
+  test:race:
+    desc: Run Go tests under the race detector (about half an hour)
+    cmds:
+      - task: librespot:stage
+        vars: { TARGET: "{{OS}}" }
+      # cmd/aria.fm alone takes about 28 minutes under the detector. go
+      # test's default limit is 10 minutes a package, and hitting it prints a
+      # goroutine dump and FAIL, which reads like a failed test rather than a
+      # slow one (aria.fm-i24e.19.52). An hour fits a loaded machine.
+      - go test -race -count=1 -timeout 60m ./...
+
   lint:
     desc: Run linters
     cmds:
