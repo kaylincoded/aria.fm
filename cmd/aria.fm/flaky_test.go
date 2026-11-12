@@ -24,6 +24,9 @@ type flaky struct {
 	// page answers GetSavedTracks when set, and checks CheckSavedTracks.
 	page   func(limit, offset int) (*types.SavedTracksPage, error)
 	checks func(ids []string) ([]bool, error)
+	// album answers GetAlbum when set, and albums GetSavedAlbumsAll.
+	album  func(id string) (*types.Album, error)
+	albums []types.Album
 }
 
 var errUpstream = errors.New("503: upstream")
@@ -78,6 +81,9 @@ func (b *flaky) GetSavedAlbumsAll() ([]types.Album, error) {
 	if err := b.hit("GetSavedAlbumsAll"); err != nil {
 		return nil, err
 	}
+	if b.albums != nil {
+		return b.albums, nil
+	}
 	return b.fixture.GetSavedAlbumsAll()
 }
 
@@ -112,6 +118,9 @@ func (b *flaky) GetAccountProfile() (*webapi.CurrentUser, error) {
 func (b *flaky) GetAlbum(id string) (*types.Album, error) {
 	if err := b.hit("GetAlbum"); err != nil {
 		return nil, err
+	}
+	if b.album != nil {
+		return b.album(id)
 	}
 	return b.fixture.GetAlbum(id)
 }

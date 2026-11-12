@@ -79,6 +79,7 @@ func (a *artwork) frost(url string) *ui.Bitmap {
 	}
 	key := "frost:" + url
 	if bmp, ok := a.m[key]; ok {
+		a.used(key)
 		return bmp
 	}
 	a.m[key] = nil
@@ -87,7 +88,7 @@ func (a *artwork) frost(url string) *ui.Bitmap {
 		bmp := a.fetchFrost(url)
 		<-a.slots
 		if bmp != nil {
-			a.update(func() { a.m[key] = bmp })
+			a.update(func() { a.keep(key, bmp, false) })
 		}
 	}()
 	return nil

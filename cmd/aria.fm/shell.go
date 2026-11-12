@@ -206,6 +206,7 @@ func (s *shell) view(c *ui.Context) {
 	k := &s.k
 	w, _ := c.Size()
 	s.frame++
+	s.art.begin(s.frame)
 	s.watchSession()
 	// The frame's clock, so everything a handler does this frame — pausing
 	// the player, seeking — is anchored to the same instant the view was

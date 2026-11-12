@@ -51,16 +51,17 @@ func (a *artwork) putImage(url string, img image.Image) {
 }
 
 // floor is the hero's palette floor for url (paletteGradient), made once
-// per cover; nil without a palette.
+// per cover and again if the cache let it go; nil without a palette.
 func (a *artwork) floor(url string, p *palette) *ui.Bitmap {
 	if p == nil {
 		return nil
 	}
 	key := "floor:" + url
 	if bmp, ok := a.m[key]; ok {
+		a.used(key)
 		return bmp
 	}
 	bmp := paletteGradient(*p)
-	a.m[key] = bmp
+	a.keep(key, bmp, false)
 	return bmp
 }
