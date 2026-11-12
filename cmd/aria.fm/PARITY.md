@@ -154,6 +154,7 @@ then needs a row.
 | `main.js`: `win:zoom` | `zoom.go` | ported (same steps, 0.8 to 1.5; the IPC's 0.5 to 3 clamp guarded a renderer call that no longer exists) |
 | `main.js`: `app:restart` | `main.go`, `relaunch.go` (`mygo.App.Relaunch`; under an AppImage the quit sequence ends by starting `$APPIMAGE`, as Relaunch would start the old executable in the old mount, aria.fm-i24e.19.11) | ported |
 | `main.js`: `openExternal` and `setWindowOpenHandler` | `ui.Link` in `prefstabs.go`, `whatsnew.go` | ported (the releases page, the repo and privacy links, the changelog) |
+| `main.js`: Electron's `userData` (the Chromium profile: `Cache`, `Code Cache`, `GPUCache`, `Cookies`, `Partitions`, `Session Storage` and the rest; `sidecar.pid`; `aria-sidecar.log` and `crash.log` in the logs directory) | `electronprofile.go` | N/A to port: nothing reads it. It shares the directory with `settings.json` and `ui.json`, so the first native launch removes it once, by exact name and kind, and records that in `cutover.json` (aria.fm-i24e.19.45). `Local Storage` is kept until its sidebar mode and zoom are carried over (aria.fm-i24e.6) |
 | `main.js`: `before-quit` → stop the server | `main.go` (`mygo.App.OnQuit(a.Shutdown)`) | ported |
 | `api-credential.js` | none | N/A: no HTTP API |
 | `navigation.js` | none | N/A: keeping the webview on origin; native has no webview |

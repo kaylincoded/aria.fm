@@ -65,7 +65,10 @@ and opens no device, so it runs beside the real app.
   10 MB. Launched without a terminal, the file also takes stdout/stderr, so it
   catches the cdylib's output and Go crash reports.
 - **Settings:** `settings.json`, with UI-only prefs (sidebar mode, zoom) in
-  `ui.json` beside it.
+  `ui.json` beside it. `cutover.json` in the same directory records the
+  one-time removal of the Electron releases' Chromium profile (`Cache`,
+  `GPUCache`, `Cookies` and the rest, by exact name; `electronprofile.go`),
+  with what was removed. Delete it to have the next launch look again.
 
 Useful env vars: `ARIA_LIBRESPOT_FFI` (load a local cdylib instead of the
 embedded one, for FFI iteration), `LIBRESPOT_FFI_LIB` (fetch script: stage a

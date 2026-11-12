@@ -1,0 +1,291 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The Electron releases kept their Chromium profile in the directory the
+// native app keeps settings.json and ui.json in (Electron's userData is
+// MyGo's: ~/.config/aria.fm, ~/Library/Application Support/aria.fm,
+// %APPDATA%\aria.fm). Nothing reads it any more and nothing removed it: on
+// the desktop it was 1.1 GB, most of it Cache (aria.fm-i24e.19.45).
+//
+// The first native launch removes it, once. What it removes is a list of
+// names, each with the kind of thing Chromium keeps under that name. An
+// entry that isn't on the list, or is on it and isn't that kind of thing (a
+// symlink where a directory should be), is left exactly as it is: the
+// directory is the user's, and the app's own files live in it.
+
+// entryKind is what an entry must be on disk to be removed.
+type entryKind int
+
+const (
+	kindFile entryKind = iota
+	kindDir
+	// kindLink is Chromium's singleton trio: symlinks whose targets are a
+	// host-pid, a cookie and a socket path. The link is removed, never
+	// what it names.
+	kindLink
+)
+
+// electronProfile is the Chromium profile of the Electron releases, by
+// name: what Electron 42 wrote into userData, as found in a profile used
+// from v0.5 to v0.8.2, with the rest of Chromium's fixed names for the
+// same directory.
+//
+// NOT here, on purpose: "Local Storage". It holds the sidebar mode and the
+// zoom the Electron app remembered, which aria.fm-i24e.6 is to carry into
+// ui.json. When that lands, add it here and raise profileSweepVersion, and
+// the next launch takes it.
+var electronProfile = []struct {
+	name string
+	kind entryKind
+}{
+	{"blob_storage", kindDir},
+	{"Cache", kindDir},
+	{"Code Cache", kindDir},
+	{"Crashpad", kindDir},
+	{"DawnCache", kindDir},
+	{"DawnGraphiteCache", kindDir},
+	{"DawnWebGPUCache", kindDir},
+	{"Dictionaries", kindDir},
+	{"GPUCache", kindDir},
+	{"GrShaderCache", kindDir},
+	{"IndexedDB", kindDir},
+	// Windows: the network service's own directory (its Cookies live here).
+	{"Network", kindDir},
+	{"Partitions", kindDir},
+	{"Service Worker", kindDir},
+	{"Session Storage", kindDir},
+	{"ShaderCache", kindDir},
+	{"Shared Dictionary", kindDir},
+	{"shared_proto_db", kindDir},
+	{"VideoDecodeStats", kindDir},
+	{"WebStorage", kindDir},
+
+	{"Cookies", kindFile},
+	{"Cookies-journal", kindFile},
+	{"DevToolsActivePort", kindFile},
+	{"DIPS", kindFile},
+	{"Local State", kindFile},
+	// Windows: the process singleton there, a file held open while the
+	// Electron app runs, so removing it fails until that app has quit.
+	{"lockfile", kindFile},
+	{"Network Persistent State", kindFile},
+	{"Preferences", kindFile},
+	{"SharedStorage", kindFile},
+	{"TransportSecurity", kindFile},
+	{"Trust Tokens", kindFile},
+	{"Trust Tokens-journal", kindFile},
+	// The shell's record of its sidecar's pid (electron/main.js).
+	{"sidecar.pid", kindFile},
+
+	{singletonLock, kindLink},
+	{"SingletonCookie", kindLink},
+	{"SingletonSocket", kindLink},
+}
+
+// electronLogs are the Electron shell's own files in the logs directory,
+// which is the native app's too: aria.log beside them is ours.
+var electronLogs = []string{"aria-sidecar.log", "aria-sidecar.log.1", "crash.log"}
+
+const (
+	// singletonLock is Chromium's process singleton: a symlink to
+	// "<host>-<pid>" while an Electron aria.fm has this profile open.
+	singletonLock = "SingletonLock"
+	// profileSweepFile records that the sweep ran, so it runs once.
+	profileSweepFile = "cutover.json"
+	// profileSweepVersion is the list's; a marker from an older list lets
+	// the sweep run once more.
+	profileSweepVersion = 1
+)
+
+// profileSweep is cutover.json: when the sweep ran and what it took.
+type profileSweep struct {
+	Version    int       `json:"electron_profile_sweep"`
+	At         time.Time `json:"at"`
+	Removed    []string  `json:"removed"`
+	FreedBytes int64     `json:"freed_bytes"`
+}
+
+// errElectronRunning says an Electron aria.fm still has the profile open.
+var errElectronRunning = errors.New("an Electron aria.fm is still running on this profile")
+
+// profileSwept reports whether dir's marker says this list was swept.
+func profileSwept(dir string) bool {
+	raw, err := os.ReadFile(filepath.Join(dir, profileSweepFile))
+	if err != nil {
+		return false
+	}
+	var m profileSweep
+	return json.Unmarshal(raw, &m) == nil && m.Version >= profileSweepVersion
+}
+
+// sweepElectronProfile removes the Electron profile from dir, and the
+// Electron shell's logs from logs, unless the marker says it has been done.
+// It returns what it removed; ran is false when there was nothing to do
+// (already swept, or no such directory).
+//
+// It writes the marker only after a sweep with no failure, so a profile it
+// couldn't finish (a file still held open, a directory it may not write)
+// is tried again at the next launch. With an Electron aria.fm running on
+// the profile it touches nothing and returns errElectronRunning.
+func sweepElectronProfile(dir, logs string) (res profileSweep, ran bool, err error) {
+	if fi, statErr := os.Lstat(dir); statErr != nil || !fi.IsDir() {
+		return res, false, nil
+	}
+	if profileSwept(dir) {
+		return res, false, nil
+	}
+	if electronRunning(dir) {
+		return res, false, errElectronRunning
+	}
+	res.Version = profileSweepVersion
+	res.Removed = []string{}
+	var failed []error
+	remove := func(parent, name string, kind entryKind) {
+		path := filepath.Join(parent, name)
+		fi, err := os.Lstat(path)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				failed = append(failed, err)
+			}
+			return
+		}
+		// Lstat, so a symlink is a symlink here whatever it points at.
+		mode := fi.Mode()
+		switch {
+		case kind == kindDir && mode.IsDir(),
+			kind == kindFile && mode.IsRegular(),
+			kind == kindLink && mode&fs.ModeSymlink != 0:
+		default:
+			log.Printf("aria.fm: leaving %s: the Electron app kept a %s there, and this is %s", path, kind, describeMode(mode))
+			return
+		}
+		size := treeSize(path)
+		// RemoveAll unlinks a symlink it meets inside the tree; it never
+		// descends through one.
+		if err := os.RemoveAll(path); err != nil {
+			failed = append(failed, err)
+			return
+		}
+		rel := name
+		if parent != dir {
+			rel = filepath.Join(filepath.Base(parent), name)
+		}
+		res.Removed = append(res.Removed, rel)
+		res.FreedBytes += size
+	}
+	for _, e := range electronProfile {
+		remove(dir, e.name, e.kind)
+	}
+	if logs != "" {
+		for _, name := range electronLogs {
+			remove(logs, name, kindFile)
+		}
+	}
+	if len(failed) > 0 {
+		return res, true, fmt.Errorf("%d entries could not be removed, will retry next launch: %w", len(failed), errors.Join(failed...))
+	}
+	res.At = time.Now().UTC().Truncate(time.Second)
+	raw, err := json.MarshalIndent(res, "", "  ")
+	if err != nil {
+		return res, true, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, profileSweepFile), append(raw, '\n'), 0o644); err != nil {
+		return res, true, fmt.Errorf("the sweep finished but could not be recorded: %w", err)
+	}
+	return res, true, nil
+}
+
+func (k entryKind) String() string {
+	switch k {
+	case kindDir:
+		return "directory"
+	case kindLink:
+		return "symlink"
+	}
+	return "file"
+}
+
+// describeMode names what an entry is, for the log.
+func describeMode(mode fs.FileMode) string {
+	switch {
+	case mode&fs.ModeSymlink != 0:
+		return "a symlink"
+	case mode.IsDir():
+		return "a directory"
+	case mode.IsRegular():
+		return "a file"
+	}
+	return "something else (" + mode.Type().String() + ")"
+}
+
+// treeSize is the bytes under path, counting a symlink as itself.
+func treeSize(path string) int64 {
+	var n int64
+	_ = filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if fi, err := d.Info(); err == nil {
+			n += fi.Size()
+		}
+		return nil
+	})
+	return n
+}
+
+// electronRunning reports whether an Electron aria.fm has dir open: its
+// SingletonLock names a process that is alive on this machine, or one on
+// another machine, which can't be asked (a home directory on a network
+// share). A lock left by a crash names a dead process and is swept with
+// the rest. Where the lock isn't a symlink (Windows keeps a file named
+// lockfile, held open while the app runs) this is false, and the open file
+// fails the sweep instead, which leaves it to the next launch.
+func electronRunning(dir string) bool {
+	target, err := os.Readlink(filepath.Join(dir, singletonLock))
+	if err != nil {
+		return false
+	}
+	// "<hostname>-<pid>"; a hostname may hold dashes.
+	i := strings.LastIndexByte(target, '-')
+	if i < 0 {
+		return false
+	}
+	pid, err := strconv.Atoi(target[i+1:])
+	if err != nil || pid <= 0 {
+		return false
+	}
+	if host, err := os.Hostname(); err == nil && host != target[:i] {
+		return true
+	}
+	return processAlive(pid)
+}
+
+// startProfileSweep runs the sweep beside the main thread (a gigabyte of
+// cache takes a moment to unlink) and says in the log what it did. Nothing
+// here touches the UI.
+func startProfileSweep(dir, logs string) {
+	go func() {
+		res, ran, err := sweepElectronProfile(dir, logs)
+		switch {
+		case errors.Is(err, errElectronRunning):
+			log.Printf("aria.fm: not removing the Electron profile in %s yet: %v", dir, err)
+		case err != nil:
+			log.Printf("aria.fm: removing the Electron profile in %s: %v", dir, err)
+		case ran && len(res.Removed) > 0:
+			log.Printf("aria.fm: removed the Electron profile left in %s: %d entries, %.1f MiB (%s)",
+				dir, len(res.Removed), float64(res.FreedBytes)/(1<<20), strings.Join(res.Removed, ", "))
+		}
+	}()
+}
