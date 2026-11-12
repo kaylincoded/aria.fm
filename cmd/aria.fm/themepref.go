@@ -243,9 +243,10 @@ func (s *shell) followDesktop(on bool) {
 	}
 }
 
-// bootTheme applies the stored theme once the settings have landed. The
-// Preferences overlay calls it every frame, open or not, because the theme
-// is the app's and not the modal's: the modal is only where it is chosen.
+// bootTheme applies the stored theme once the settings have landed. view
+// calls it every frame, before anything reads the tokens and whoever is
+// signed in, because the theme is the app's and not the modal's: the modal
+// is only where it is chosen, and the stages wear it too.
 func (s *shell) bootTheme() {
 	t := s.theme()
 	if t.booted {

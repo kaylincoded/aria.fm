@@ -147,7 +147,12 @@ func (s *shell) stageRoot(c *ui.Context) ui.Element {
 // layers are composited once into a small bitmap and stretched over the
 // stage: a wash this smooth loses nothing to the scale (aria.fm-epux.8).
 func signInLightMap(k *tokens, w, h float32) *ui.Bitmap {
-	key := fmt.Sprintf("%d-%d", int(w), int(h))
+	// The palette is part of the key: the layers are painted in its
+	// background and primary, so another theme at the same size is another
+	// bitmap (aria.fm-i24e.19.30).
+	bg, glow := k.background, k.primary
+	key := fmt.Sprintf("%d-%d-%02x%02x%02x%02x-%02x%02x%02x%02x", int(w), int(h),
+		bg.R, bg.G, bg.B, bg.A, glow.R, glow.G, glow.B, glow.A)
 	if key == signInLightKey {
 		return signInLight
 	}
