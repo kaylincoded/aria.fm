@@ -136,6 +136,21 @@ func runningAppImage(exe string, getenv func(string) string) string {
 	return image
 }
 
+// RunningAppImage is the .AppImage file this process was started from, or ""
+// when it wasn't started from one: what "Restart now" has to start after an
+// update, in place of the executable inside the old mount
+// (aria.fm-i24e.19.11).
+func RunningAppImage() string {
+	if runtime.GOOS != "linux" {
+		return ""
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return runningAppImage(exe, os.Getenv)
+}
+
 // canWriteDir reports whether a file can be made in dir, which is what
 // replacing a file there takes.
 func canWriteDir(dir string) bool {
