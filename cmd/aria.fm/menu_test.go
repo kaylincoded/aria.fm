@@ -417,7 +417,7 @@ func TestMenuSubmenuScrollsToItsLastPlaylist(t *testing.T) {
 	for i := range 40 {
 		id := "pl-many-" + itoa(i)
 		rb.playlists = append(rb.playlists, types.Playlist{
-			ID: id, URI: "spotify:playlist:" + id, Name: "Playlist number " + itoa(i+1),
+			ID: id, Name: "Playlist number " + itoa(i+1),
 			Owner: types.UserRef{ID: "listener", DisplayName: "Kaylin"},
 		})
 	}
