@@ -320,7 +320,7 @@ func TestCoveredPageIsNotBuiltAndKeepsItsPlace(t *testing.T) {
 		mark string // something on the page once it is scrolled
 	}{
 		{route{kind: "playlist", id: "pl-1"}, "Midnight Lucidity"},
-		{route{kind: "artist", id: fixtureArtistID}, "Fans also like"},
+		{route{kind: "artist", id: fixtureArtistID}, "Show all 10"},
 		{route{kind: "station", id: fixtureStationSeed}, "Hollow Hymn"},
 		{route{kind: "album", id: "al-1"}, "Deep Cut 9"},
 	} {
