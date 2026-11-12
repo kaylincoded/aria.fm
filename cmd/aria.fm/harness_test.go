@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -32,6 +33,7 @@ func newTestShell(t *testing.T, w, h int, idle bool) (*shell, *ui.Tester, chan s
 	f.calls = calls
 	s := newShell(f, func(fn func()) { testUpdates <- fn })
 	testShell = s
+	settlesFor(t)
 	tt := ui.NewTester(s.view, w, h)
 	loadFixture(s, tt.Now(), idle)
 	settle(tt)
@@ -40,6 +42,36 @@ func newTestShell(t *testing.T, w, h int, idle bool) (*shell, *ui.Tester, chan s
 
 // testShell is the shell the last newTestShell made, which settle waits on.
 var testShell *shell
+
+// testT is the running test, where its shell came from newTestShell: the
+// one a settle that can't end is failed in.
+var testT testing.TB
+
+// settlesFor names t as the test settle fails, until it ends.
+func settlesFor(t testing.TB) {
+	testT = t
+	t.Cleanup(func() {
+		if testT == t {
+			testT = nil
+		}
+	})
+}
+
+// settleLimit is how long settle lets background work go on landing before
+// it calls the test stuck. Work that ends, however much of it, goes quiet
+// well inside it; work that re-arms itself never does.
+var settleLimit = 30 * time.Second
+
+// settleStuck ends a settle that can't: it fails the running test, or,
+// where the test made its shell some other way, panics with the same words
+// so the trace names it. Either way the suite fails instead of spinning
+// until go test's timeout (aria.fm-i24e.19.2).
+var settleStuck = func(msg string) {
+	if testT != nil {
+		testT.Fatal(msg)
+	}
+	panic(msg)
+}
 
 // settleSteps caps the clock walk below at a page transition and a little:
 // a stale flag must not hang a test.
@@ -56,15 +88,26 @@ const settleSteps = 20
 // a timestamp — would drift by it. A test with nothing sliding pays no
 // clock at all. settleMotion in motion_test.go is the one that waits on
 // the bar and the rest.
+//
+// Background work that re-arms itself — a fetch asked for again by the
+// frame its own failure drew — never goes quiet. settle gives it
+// settleLimit and then fails the test (settleStuck); alive is the helper
+// for measuring such work.
 func settle(tt *ui.Tester) {
 	tt.Frame()
 	quiet := 0
+	start := time.Now()
 	for quiet < 3 {
 		select {
 		case fn := <-testUpdates:
 			fn()
 			tt.Frame()
 			quiet = 0
+			if time.Since(start) > settleLimit {
+				settleStuck(fmt.Sprintf("settle: background work was still landing after %v, so it re-arms itself: "+
+					"something is asked for again by the frame its own answer drew. alive() runs the window for a set time to count it.", settleLimit))
+				return
+			}
 		case <-time.After(20 * time.Millisecond):
 			quiet++
 		}
@@ -107,5 +150,60 @@ func shot(t *testing.T, tt *ui.Tester, name string) {
 	defer f.Close()
 	if err := png.Encode(f, tt.Image()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// settle used to wait for ever on work that re-arms itself, so a request
+// loop hung the suite until go test's timeout instead of failing the test
+// that found it (aria.fm-i24e.19.2).
+func TestSettleFailsWhenBackgroundWorkReArmsItself(t *testing.T) {
+	_, tt, _ := newTestShell(t, 640, 480, true)
+	defer func(d time.Duration, f func(string)) { settleLimit, settleStuck = d, f }(settleLimit, settleStuck)
+	type stuck string
+	settleLimit = 300 * time.Millisecond
+	settleStuck = func(msg string) { panic(stuck(msg)) }
+	// Each piece of work that lands sends the next, as a fetch retried
+	// from the frame its failure drew does.
+	stop := make(chan struct{})
+	var rearm func()
+	rearm = func() {
+		go func() {
+			select {
+			case <-stop:
+			case testUpdates <- rearm:
+			}
+		}()
+	}
+	rearm()
+	var said string
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				msg, ok := r.(stuck)
+				if !ok {
+					panic(r)
+				}
+				said = string(msg)
+			}
+		}()
+		settle(tt)
+	}()
+	close(stop)
+	discardUpdates()
+	if said == "" {
+		t.Fatal("settle returned as if the work had gone quiet")
+	}
+	// Work that ends is still waited out, however long one settle takes.
+	n := 0
+	var more func()
+	more = func() {
+		if n++; n < 50 {
+			go func() { testUpdates <- more }()
+		}
+	}
+	more()
+	settle(tt)
+	if n != 50 {
+		t.Errorf("settle left work unfinished: %d of 50 pieces landed", n)
 	}
 }
