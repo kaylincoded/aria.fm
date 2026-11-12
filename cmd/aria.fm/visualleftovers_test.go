@@ -4,7 +4,9 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"strings"
 	"testing"
+	"time"
 
 	"aria.fm/pkg/types"
 	"github.com/egoist/mygo/ui"
@@ -321,5 +323,84 @@ func TestPaletteExitRowIsInsideTheLists52vh(t *testing.T) {
 	}
 	if want := panel.Y + border + band + 8 + 6; !near1(exit.Y, want) {
 		t.Errorf("the exit row alone is at y=%.1f, the frontend's at %.1f", exit.Y, want)
+	}
+}
+
+// A palette row's artists are a `truncate` line (CommandPalette.tsx:580,
+// 656: `<span className="truncate text-xs …">` around ArtistLinks, after
+// "Album · " in an album's): the names that fit are drawn and the line
+// ends with an ellipsis, as a track row's does. Here the line sat in a row
+// beside the subtitle and was never narrower than all its names, so every
+// name was drawn and the row's edge cut the last one mid-letter.
+func TestPaletteArtistLineEndsWithAnEllipsis(t *testing.T) {
+	const first, second, third = "Somewhere Far Away Forever", "Seven Long Winters Collective", "Guest"
+	artists := []types.Artist{{ID: "ar-a", Name: first}, {ID: "ar-b", Name: second}, {ID: "ar-c", Name: third}}
+	track := fixtureSongs[0]
+	track.ID, track.URI, track.Name, track.Artists = "tr-wintering", track.URI+"-wintering", "Wintering Song", artists
+	album := types.Album{ID: "al-wintering", Name: "Wintering Album", Artists: artists}
+	open := func(w int, q string) *ui.Tester {
+		s, tt, _ := newTestShell(t, w, 800, false)
+		s.cache["user:tracks"] = &loaded{v: []types.SavedTrack{{Track: track}}, done: true}
+		s.cache["user:albums"] = &loaded{v: []types.Album{album}, done: true}
+		s.openPalette()
+		settle(tt)
+		tt.Type(q)
+		settle(tt)
+		tt.Advance(paletteDebounce + 20*time.Millisecond)
+		settle(tt)
+		return tt
+	}
+	has := func(tt *ui.Tester, text string) bool { _, ok := tt.Find(text); return ok }
+	// The row is a 32px thumbnail in py-2 beside a text-sm line over one
+	// text-xs line: 52. "Album · " ahead of the names is part of that one
+	// line; its trailing space, which a text gives no width, was where it
+	// broke in two ("Album" over "·"), at every width.
+	oneLine := func(tt *ui.Tester, where, title string) {
+		t.Helper()
+		if row := found(t, tt, title); !near1(row.H, 52) {
+			t.Errorf("%s is %.1f tall, the frontend's 52", where, row.H)
+		}
+		for _, text := range paletteTexts(tt) {
+			if strings.HasPrefix(text, "Album ·") {
+				if r := found(t, tt, text); !near1(r.H, 16) {
+					t.Errorf("%s: %q is %.1f tall, more than its one text-xs line of 16", where, text, r.H)
+				}
+			}
+		}
+	}
+	for _, c := range []struct{ kind, q, title string }{
+		{"a track", "wintering song", track.Name},
+		{"an album", "wintering album", album.Name},
+	} {
+		// 360 wide: the panel is 331, and the first name fits beside the
+		// thumbnail where the second does not.
+		tt := open(360, c.q)
+		shot(t, tt, "leftover-palette-artists-360-"+strings.Fields(c.kind)[1])
+		row := found(t, tt, c.title)
+		if !has(tt, first) {
+			t.Fatalf("%s's row: the first artist is gone: %q", c.kind, paletteTexts(tt))
+		}
+		for _, name := range []string{second, third} {
+			if r, ok := tt.Find(name); ok {
+				t.Errorf("%s's row: %q doesn't fit and is still drawn, from x=%.0f to %.0f in a row that ends at %.0f",
+					c.kind, name, r.X, r.X+r.W, row.X+row.W)
+			}
+		}
+		if !has(tt, "…") {
+			t.Errorf("%s's row: the cut artist line doesn't end with an ellipsis: %q", c.kind, paletteTexts(tt))
+		}
+		oneLine(tt, c.kind+"'s row, 360 wide", c.title)
+
+		// Wide enough for all three: every name, no ellipsis.
+		tt = open(1280, c.q)
+		oneLine(tt, c.kind+"'s row, 1280 wide", c.title)
+		for _, name := range []string{first, second, third} {
+			if !has(tt, name) {
+				t.Errorf("%s's row, 1280 wide: %q is not drawn", c.kind, name)
+			}
+		}
+		if has(tt, "…") {
+			t.Errorf("%s's row, 1280 wide: every artist fits and the line still ends with an ellipsis", c.kind)
+		}
 	}
 }
