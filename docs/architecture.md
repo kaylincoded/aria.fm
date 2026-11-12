@@ -67,6 +67,11 @@ the ones electron-builder gave them so installs in the field keep updating.
    rotating it to `aria.log.1` at open once it passes 10 MB. Without a
    terminal the file takes over fds 1 and 2, which also catches the cdylib's
    own logger and Go crash reports.
+   Before anything else starts, on Windows, `retireElectronApp`
+   (`electronapp.go`) looks for a 0.8.x Electron aria.fm still running on the
+   same config directory, as after its own update, asks its window to close
+   and waits up to 10s for it to exit, so two players are not left on the
+   account. It never ends a process.
 3. In `WhenReady`, `openApp()` builds `app.App`: it registers the Spotify
    provider with the Providers SDK host (`aria.fm/sdk/host`, secrets in
    `internal/secretstore`), opens the librespot session and the audio player

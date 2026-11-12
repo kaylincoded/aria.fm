@@ -69,7 +69,12 @@ has shipped.
   the native app beside the old one — two Start menu entries, and the Electron
   app still runnable. Until that bead is closed, the release notes must tell
   Windows users to uninstall the old version from Settings → Apps, and the
-  step 16 Windows run must record what the user is left with.
+  step 16 Windows run must record what the user is left with. The native app
+  asks a still-running 0.8.x app to close when it starts
+  (`aria.fm-i24e.25`, `cmd/aria.fm/electronapp.go`); that has never run on
+  Windows, so the same step records whether one window or two were left
+  after the installer's last page, and what `aria.log` says about "the
+  previous version".
 - **On macOS, "Restart now" in the Electron app closes it and nothing comes
   back (`aria.fm-i24e.19.44`; suspected, not yet seen on a Mac).** The update
   itself is applied: the zip is verified and the bundle swapped. But Electron

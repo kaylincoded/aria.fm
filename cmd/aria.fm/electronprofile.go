@@ -308,14 +308,25 @@ func treeSize(path string) int64 {
 	return n
 }
 
+// profileHeldOpen reports whether a Chromium process has the profile in dir
+// open, where the system has its own way to tell and SingletonLock is not
+// it: Windows sets this (electronapp_windows.go), where the singleton is a
+// window titled with the profile's path. nil elsewhere.
+var profileHeldOpen func(dir string) bool
+
 // electronRunning reports whether an Electron aria.fm has dir open: its
 // SingletonLock names a process that is alive on this machine, or one on
 // another machine, which can't be asked (a home directory on a network
 // share). A lock left by a crash names a dead process and is swept with
-// the rest. Where the lock isn't a symlink (Windows keeps a file named
-// lockfile, held open while the app runs) this is false, and the open file
-// fails the sweep instead, which leaves it to the next launch.
+// the rest. Where the lock isn't a symlink (Windows) the system's own
+// answer is asked, profileHeldOpen: an old app that was asked to close at
+// startup and has not gone (electronapp.go) keeps its profile, and a file
+// it holds open would fail the sweep half way through otherwise
+// (aria.fm-i24e.25).
 func electronRunning(dir string) bool {
+	if profileHeldOpen != nil && profileHeldOpen(dir) {
+		return true
+	}
 	target, err := os.Readlink(filepath.Join(dir, singletonLock))
 	if err != nil {
 		return false
