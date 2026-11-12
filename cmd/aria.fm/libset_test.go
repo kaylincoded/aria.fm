@@ -75,6 +75,15 @@ func TestShortSavedCheckAnswerIsNotAskedAgain(t *testing.T) {
 		b.checks = func(ids []string) ([]bool, error) { return []bool{true}, nil }
 	})
 	s.navigate(route{kind: "album", id: "al-0"})
+	// The answer in hand first, then the second in which it must not be
+	// asked for again: under the race detector the question only goes out
+	// about a second after the page opens (aria.fm-i24e.26).
+	for deadline := time.Now().Add(30 * time.Second); b.count("CheckSavedTracks") == 0 || len(s.lib.inflight[libTrack]) > 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("the saved check never came back")
+		}
+		settle(tt)
+	}
 	alive(tt, time.Second)
 	if n := b.count("CheckSavedTracks"); n != 1 {
 		t.Fatalf("a short answer was asked for %d times in a second, want 1", n)

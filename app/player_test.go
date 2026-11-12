@@ -1,6 +1,7 @@
 package app
 
 import (
+	"sync"
 	"testing"
 
 	"aria.fm/internal/librespot"
@@ -30,7 +31,12 @@ func TestNewKeepsANonNilSession(t *testing.T) {
 }
 
 // fakePlayer is the scriptable stand-in the reconnect lifecycle test drives.
+//
+// The reconnect schedule starts the session on a goroutine of its own, so
+// the starts are recorded under mu, and a test that waits for one reads
+// started, or the fields with mu held (aria.fm-i24e.26).
 type fakePlayer struct {
+	mu         sync.Mutex
 	startErr   error
 	startCalls int
 	stopCalls  int
@@ -57,15 +63,26 @@ type fakePlayer struct {
 
 func (f *fakePlayer) Init() error { return nil }
 func (f *fakePlayer) StartWithToken(_, _, _ string, _ uint64, norm librespot.Normalisation) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.startCalls++
 	f.lastNorm = norm
 	return f.startErr
+}
+
+// started is how many times StartWithToken has run.
+func (f *fakePlayer) started() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.startCalls
 }
 
 // startCredErr/credStartCalls drive the stored-credential path
 // (aria.fm-xzbk.3); lastCredentials records the blob so a test can assert it
 // was passed through byte-for-byte, which is what the FFI requires.
 func (f *fakePlayer) StartWithCredentials(_, credentials, _ string, _ uint64, norm librespot.Normalisation) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.credStartCalls++
 	f.lastCredentials = credentials
 	f.lastNorm = norm

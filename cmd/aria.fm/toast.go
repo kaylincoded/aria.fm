@@ -28,7 +28,11 @@ type toastItem struct {
 	kind   toastKind
 	icon   string
 	sticky bool
-	until  time.Time // zero while a sticky one waits for the listener
+	// until is when it leaves, on the frame clock: the frame that first
+	// draws a toast starts its countdown, so the end is told by the clock it
+	// was set from (aria.fm-i24e.26). Zero before that frame, and while a
+	// sticky one waits for the listener.
+	until time.Time
 }
 
 // toasts is the ToastProvider's list. It belongs to the main thread.
@@ -66,12 +70,8 @@ func (s *shell) addToast(msg string, kind toastKind, icon string, sticky bool) i
 		}
 	}
 	s.toasts.next++
-	t := toastItem{id: s.toasts.next, msg: msg, kind: kind, icon: icon, sticky: sticky}
-	if !sticky {
-		t.until = time.Now().Add(toastTTL)
-	}
-	s.toasts.items = append(s.toasts.items, t)
-	return t.id
+	s.toasts.items = append(s.toasts.items, toastItem{id: s.toasts.next, msg: msg, kind: kind, icon: icon, sticky: sticky})
+	return s.toasts.next
 }
 
 // updateToast changes a showing toast's message, kind or icon.
@@ -134,10 +134,14 @@ func (s *shell) toastGlyph(icon string) (string, ui.Color) {
 func (s *shell) drawToasts(c *ui.Context) {
 	k := &s.k
 	now := c.Now()
-	// Expire, and arm sticky toasts at the first sign of the listener.
+	// Start each new toast's countdown, expire, and arm sticky toasts at the
+	// first sign of the listener.
 	live := s.toasts.items[:0]
 	var soonest time.Time
 	for _, t := range s.toasts.items {
+		if !t.sticky && t.until.IsZero() {
+			t.until = now.Add(toastTTL)
+		}
 		if t.sticky && t.until.IsZero() && c.Modifiers() != 0 {
 			t.until = now.Add(toastStickyTTL)
 		}
