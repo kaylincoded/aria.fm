@@ -81,6 +81,11 @@ func main() {
 			if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 				s.uiPrefs = loadUIPrefs(filepath.Join(dir, "ui.json"))
 				s.applyUIPrefs()
+				// The Electron releases' Chromium profile is in this
+				// directory too; the first native launch removes it
+				// (electronprofile.go).
+				logs, _ := mygo.App.Path(mygo.PathLogs)
+				startProfileSweep(dir, logs)
 			}
 			s.st.volume = float64(a.GetLocalVolume())
 			s.noticeSettings(a.SettingsRecovery())
