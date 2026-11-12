@@ -31,7 +31,7 @@ func (a *App) replayAfterNext() replayDecision {
 // Spotify's own picks. Empty means the account decides, which is almost always
 // yes, so only an explicit "off" stops.
 func (a *App) autoplayWanted() bool {
-	return a.settings.Get().Playback.Autoplay != "off"
+	return a.autoplayPreference() != "off"
 }
 
 // continueWithAutoplay picks up where a track list ran out, playing the

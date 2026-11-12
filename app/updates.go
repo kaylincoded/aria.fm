@@ -33,7 +33,7 @@ func (a *App) CheckForUpdate() (*updater.UpdateInfo, error) {
 // updateChannel is the channel this install follows: the one chosen in
 // Preferences, else the one its build came from.
 func (a *App) updateChannel() updater.Channel {
-	return updater.EffectiveChannel(a.settings.Get().Update.Channel, a.GetVersion())
+	return updater.EffectiveChannel(a.GetSettings().Update.Channel, a.GetVersion())
 }
 
 // GetUpdateChannel reports the channel this install follows, "stable" or
@@ -52,7 +52,7 @@ func (a *App) SetUpdateChannel(ch string) error {
 	default:
 		return fmt.Errorf("update channel %q: want %q or %q", ch, updater.ChannelStable, updater.ChannelBeta)
 	}
-	if err := a.settings.Update(func(s *settings.Settings) {
+	if err := a.updateSettings(func(s *settings.Settings) {
 		s.Update.Channel = ch
 	}); err != nil {
 		return err
@@ -118,7 +118,7 @@ func (a *App) GetInstallSource() updater.InstallSource {
 // SetAutoCheckUpdates persists the auto-check-on-launch preference
 // (Preferences ▸ General toggle).
 func (a *App) SetAutoCheckUpdates(on bool) error {
-	return a.settings.Update(func(s *settings.Settings) {
+	return a.updateSettings(func(s *settings.Settings) {
 		s.Update.AutoCheck = on
 	})
 }
@@ -127,7 +127,7 @@ func (a *App) SetAutoCheckUpdates(on bool) error {
 // preference is on, emitting update:available so the UI can surface an
 // unobtrusive notice. Fire-and-forget; failures are logged only.
 func (a *App) autoCheckUpdates() {
-	if !a.settings.Get().Update.AutoCheck {
+	if !a.GetSettings().Update.AutoCheck {
 		return
 	}
 	a.checkAndNotify()

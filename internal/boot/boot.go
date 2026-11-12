@@ -77,11 +77,7 @@ func Open() (*app.App, *imgproxy.Service, error) {
 	if err != nil {
 		cacheRoot = ""
 	}
-	store, err := settings.NewStore("")
-	if err != nil {
-		store = nil
-	}
-	a := app.New(authMgr, sessionAuthMgr, webapi.New(authMgr), lrs, out, cacheRoot, store)
+	a := app.New(authMgr, sessionAuthMgr, webapi.New(authMgr), lrs, out, cacheRoot, openSettings(""))
 	if signIn, ok := spH.Auth(); ok {
 		app.ConnectSignIn(a, signIn, sp.Credentials)
 	}
@@ -99,4 +95,23 @@ func Open() (*app.App, *imgproxy.Service, error) {
 	images := imgproxy.New(cacheRoot, domains)
 	images.StartSweeper(make(chan struct{}), imgproxy.DefaultMaxBytes)
 	return a, images, nil
+}
+
+// openSettings is the settings store, which always exists: a settings.json
+// that does not load is set aside and the app starts from the defaults,
+// where a nil store took it down at every launch (aria.fm-i24e.19.13). The
+// window tells the user what happened, from App.SettingsRecovery.
+func openSettings(configDir string) *settings.Store {
+	store := settings.Open(configDir)
+	if rec := store.Recovery(); rec != nil {
+		switch {
+		case rec.MovedTo != "":
+			log.Printf("native: %v; kept as %s, starting from the defaults", rec.Err, rec.MovedTo)
+		case rec.Unreadable:
+			log.Printf("native: %v; it could not be moved aside, so it is left untouched and settings are not saved this run", rec.Err)
+		default:
+			log.Printf("native: %v; settings are not saved this run", rec.Err)
+		}
+	}
+	return store
 }

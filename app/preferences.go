@@ -27,7 +27,7 @@ func (a *App) SetAutoplay(mode string) error {
 	default:
 		return fmt.Errorf("app: invalid autoplay mode %q", mode)
 	}
-	if err := a.settings.Update(func(s *settings.Settings) {
+	if err := a.updateSettings(func(s *settings.Settings) {
 		s.Playback.Autoplay = mode
 	}); err != nil {
 		return err
@@ -51,7 +51,7 @@ func (a *App) SetNormalisation(mode string) error {
 	default:
 		return fmt.Errorf("app: invalid normalisation mode %q", mode)
 	}
-	if err := a.settings.Update(func(s *settings.Settings) {
+	if err := a.updateSettings(func(s *settings.Settings) {
 		s.Playback.Normalisation = mode
 	}); err != nil {
 		return err
@@ -112,7 +112,7 @@ func (a *App) SetHotkeyHints(mode string) error {
 	default:
 		return fmt.Errorf("app: invalid hotkey hints mode %q", mode)
 	}
-	return a.settings.Update(func(s *settings.Settings) {
+	return a.updateSettings(func(s *settings.Settings) {
 		s.UI.HotkeyHints = mode
 	})
 }
@@ -191,7 +191,7 @@ func (a *App) SetTheme(ref string) error {
 	if !themeRef.MatchString(ref) {
 		return fmt.Errorf("app: invalid theme reference %q", ref)
 	}
-	return a.settings.Update(func(s *settings.Settings) {
+	return a.updateSettings(func(s *settings.Settings) {
 		s.UI.Theme = ref
 	})
 }
