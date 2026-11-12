@@ -190,6 +190,7 @@ func newFlakyShell(t *testing.T, w, h int, idle bool, arm func(b *flaky)) (*shel
 	}
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
+	settlesFor(t)
 	tt := ui.NewTester(s.view, w, h)
 	loadFixture(s, tt.Now(), idle)
 	settle(tt)
