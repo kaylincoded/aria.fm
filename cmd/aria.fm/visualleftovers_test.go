@@ -65,3 +65,34 @@ func TestMoreSheetButtonsAreTheFrontendsSize(t *testing.T) {
 		}
 	}
 }
+
+// BackBar.tsx: the strip is `px-3 gap-1`, and both the hamburger (below xs)
+// and Back wear `-ml-1`. So the hamburger starts 8 in, not 12, and Back
+// starts where the hamburger ends (the margin takes the gap back), or 8
+// into the strip where there is no hamburger. Neither had the margin here:
+// the hamburger was at 12 and Back at 40 for 32 (236 for 232 at 800 wide).
+func TestBackBarControlsStartWhereTheFrontendsDo(t *testing.T) {
+	s, tt, _ := newTestShell(t, 420, 800, false)
+	s.navAlbum("al-1")
+	settleMotion(tt)
+	shot(t, tt, "leftover-backbar-420")
+	menu := found(t, tt, "Open navigation")
+	if !near1(menu.X, 8) || !near1(menu.W, 24) {
+		t.Errorf("below xs the hamburger is at x=%.1f, %.1f wide; the frontend's is at 8, 24 wide", menu.X, menu.W)
+	}
+	if back := found(t, tt, "Back"); !near1(back.X, 32) {
+		t.Errorf("below xs Back is at x=%.1f, the frontend's at 32", back.X)
+	}
+	// The search door at the far end has no such margin: px-3 from the edge.
+	if search := found(t, tt, "Search"); !near1(search.X+search.W, 420-12) {
+		t.Errorf("below xs Search ends at x=%.1f, the frontend's at %d", search.X+search.W, 420-12)
+	}
+
+	s, tt, _ = newTestShell(t, 800, 800, false)
+	s.navAlbum("al-1")
+	settleMotion(tt)
+	shot(t, tt, "leftover-backbar-800")
+	if back := found(t, tt, "Back"); !near1(back.X, sidebarW+8) {
+		t.Errorf("at 800 wide Back is at x=%.1f, the frontend's at %d", back.X, sidebarW+8)
+	}
+}

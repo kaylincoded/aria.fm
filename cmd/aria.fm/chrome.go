@@ -245,13 +245,15 @@ func (s *shell) backBar(c *ui.Context, w float32, controls bool) {
 			return
 		}
 		if w < bpXS {
-			// aria-label "Open navigation", title "Navigation".
-			if s.glyphInLine(c, "open-nav", "menu", "Navigation", 16, 4, k.mutedForeground, false).Label("Open navigation").Clicked() {
+			// aria-label "Open navigation", title "Navigation". -ml-1, as
+			// Back below: the glyph, not the button's padding, stands on
+			// the strip's px-3 (aria.fm-i24e.23).
+			if s.glyphInLine(c, "open-nav", "menu", "Navigation", 16, 4, k.mutedForeground, false).Label("Open navigation").MarginStart(-4).Clicked() {
 				s.navOpen = true
 			}
 		}
 		if s.nav.canBack() {
-			b := ui.ButtonBase(c.Key("back")).PaddingX(8).PaddingY(4).Radius(rounded).Label("Back").Tooltip("Back (Esc)")
+			b := ui.ButtonBase(c.Key("back")).PaddingX(8).PaddingY(4).MarginStart(-4).Radius(rounded).Label("Back").Tooltip("Back (Esc)")
 			ink := k.mutedForeground
 			if b.Hovered() {
 				ink = k.foreground
