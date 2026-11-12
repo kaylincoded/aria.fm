@@ -68,7 +68,7 @@ func TestStaleSeekLineFreezes(t *testing.T) {
 	now, pos2 := pbSeekRun(tt), s.st.positionMs(tt.Now())
 	shot(t, tt, "stale-1-30s-later")
 	if now-was > 2 || pos2 != pos {
-		t.Errorf("the seek line moved %dpx (%dms) through 30s of a Spotify outage; TSX freezes it", now-was, pos2-pos)
+		t.Errorf("the seek line moved %dpx (%dms) through a 30s outage; TSX freezes it", now-was, pos2-pos)
 	}
 	if !s.st.playing {
 		t.Errorf("the outage paused the bar: is_playing is the player's, only the glide stops")
