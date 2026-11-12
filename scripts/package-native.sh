@@ -32,6 +32,18 @@ case "$PLATFORM" in linux|mac|win) ;; *)
   echo "unknown platform: $PLATFORM (want linux|mac|win)" >&2; exit 2 ;;
 esac
 
+# A release ships without MyGo's inspector of native UI and the development
+# handle checks that come with it. `mygo build` links them out with -tags
+# mygo_noinspector, unless MYGO_INSPECTOR=1 is in the environment, which a
+# release must not inherit; no_inspector then reads the tag back out of what
+# was built, so a change in mygo can't drop it unseen (aria.fm-i24e.19.51).
+[ "${MYGO_INSPECTOR:-}" != "1" ] || {
+  echo "package-native: MYGO_INSPECTOR=1 keeps MyGo's inspector in the build; unset it for a release" >&2; exit 2; }
+no_inspector() {  # <executable>
+  go version -m "$1" | grep -qE 'build[[:space:]]+-tags=([^[:space:]]*,)?mygo_noinspector(,|$)' || {
+    echo "package-native: $1 was not built with -tags mygo_noinspector; MyGo's inspector would ship" >&2; exit 1; }
+}
+
 # AppImage tooling, pinned by sha256 like the cdylib: appimagetool runs on the
 # build host (x86_64 in CI), the runtime is the target arch's. The static
 # type2 runtime needs no libfuse2 on the user's machine.
@@ -109,6 +121,7 @@ if [ "$PLATFORM" = "linux" ]; then
   rm -rf "$OUT/linux-$GOARCH"
   mygo build -platform "linux/$GOARCH"
   BUILT="$OUT/linux-$GOARCH"
+  no_inspector "$BUILT/aria-fm"
 
   # mygo writes the desktop entry and has no setting for these two keys, so
   # they are added to the one the tarball (AUR, RPM) and the AppImage ship.
