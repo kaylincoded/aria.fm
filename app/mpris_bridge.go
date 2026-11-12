@@ -20,6 +20,27 @@ import (
 // widgets. Linux-only; failure (no D-Bus session, headless tests) is logged
 // and non-fatal.
 func (a *App) startMPRIS() {
+	cbs := a.mprisCallbacks()
+	server, err := mpris.NewServer("aria", "aria.fm", mpris.State{
+		PlaybackStatus: "Stopped",
+		LoopStatus:     "None",
+		Volume:         1.0,
+		CanPlay:        true,
+		CanPause:       true,
+		CanGoNext:      true,
+		CanGoPrevious:  true,
+		CanSeek:        true,
+	}, cbs)
+	if err != nil {
+		log.Printf("mpris: disabled (%v)", err)
+		return
+	}
+	a.mpris = server
+	log.Println("mpris: D-Bus service published as org.mpris.MediaPlayer2.aria")
+}
+
+// mprisCallbacks is what an MPRIS client can ask of the app.
+func (a *App) mprisCallbacks() mpris.Callbacks {
 	cbs := mpris.Callbacks{
 		Play:      func() { go a.runQuietBackground(a.Resume) },
 		Pause:     func() { go a.runQuietBackground(a.Pause) },
@@ -63,27 +84,20 @@ func (a *App) startMPRIS() {
 			state := loopStatusToRepeat(status)
 			go a.runQuietBackground(func() error { return a.SetRepeat(state) })
 		},
-		// The Electron shell owns the window; the Go core has no handle to it.
-		Raise: func() {},
-		Quit:  func() {},
+		// The host's window (ConnectWindow); nil, and so not offered, where
+		// there is none.
+		Raise: a.raiseWindow,
+		Quit:  a.quitApp,
 	}
+	return cbs
+}
 
-	server, err := mpris.NewServer("aria", "aria.fm", mpris.State{
-		PlaybackStatus: "Stopped",
-		LoopStatus:     "None",
-		Volume:         1.0,
-		CanPlay:        true,
-		CanPause:       true,
-		CanGoNext:      true,
-		CanGoPrevious:  true,
-		CanSeek:        true,
-	}, cbs)
-	if err != nil {
-		log.Printf("mpris: disabled (%v)", err)
-		return
-	}
-	a.mpris = server
-	log.Println("mpris: D-Bus service published as org.mpris.MediaPlayer2.aria")
+// ConnectWindow gives the app the host's window, for an MPRIS client's
+// Raise and Quit: raise brings it to the front, quit ends the app as its own
+// Quit does. Call before Startup. A function, not a method, as ConnectSignIn
+// is. Both are called off the main thread.
+func ConnectWindow(a *App, raise, quit func()) {
+	a.raiseWindow, a.quitApp = raise, quit
 }
 
 // RunNowPlaying brings up the macOS Now Playing surface (MPNowPlayingInfoCenter
