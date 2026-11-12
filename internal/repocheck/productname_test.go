@@ -72,8 +72,11 @@ func TestBareName(t *testing.T) {
 }
 
 // productNameGo are the directories whose string literals someone reads:
-// the UI's copy, and what the app and its packages write to aria.log.
-var productNameGo = []string{"cmd/aria.fm/", "app/", "internal/", "pkg/"}
+// the UI's copy, what the app and its packages write to aria.log, and what
+// the probes and tools under cmd/ print, or leave on the account they are
+// run against: one created a playlist named with the bare word
+// (aria.fm-i24e.33).
+var productNameGo = []string{"cmd/", "app/", "internal/", "pkg/"}
 
 // nameAsValue lists, by file, the literals where the word is a value and
 // not copy. Each was looked at.
