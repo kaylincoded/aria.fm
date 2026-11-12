@@ -26,6 +26,15 @@ func (s *shell) playlistPage(c *ui.Context, r route, w float32) {
 	k := &s.k
 	st := pageState(s, r, func() *playlistState { return &playlistState{} })
 	p, done, err := load(s, "playlist:"+r.id, func(b Backend) (*types.Playlist, error) { return b.GetPlaylist(r.id) })
+	// peekPlaylist(id) ?? peekPlaylistHint(id): while the fetch is out, the
+	// hint the previous page stashed paints the hero, and the rows wait as
+	// skeletons (aria.fm-i24e.19.24). The items are the fetch's alone.
+	hinted := false
+	if p == nil && !done {
+		if h := s.peekHintPlaylist(r.id); h != nil {
+			p, hinted = h, true
+		}
+	}
 	// The signed-in user id, so the menu can tell whether this playlist is
 	// owned (Edit and Delete rather than Save).
 	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
@@ -47,11 +56,11 @@ func (s *shell) playlistPage(c *ui.Context, r route, w float32) {
 	// A list or search response carries only the total; the detail fetch
 	// fills in the first page of items.
 	var items []types.PlaylistTrack
-	if p.Tracks != nil {
+	if p.Tracks != nil && !hinted {
 		items = p.Tracks.Items
 	}
 	paging := false
-	if p.Tracks != nil && len(items) < p.Tracks.Total {
+	if p.Tracks != nil && !hinted && len(items) < p.Tracks.Total {
 		have, total := len(items), p.Tracks.Total
 		rest, restDone, restErr := load(s, "playlist-rest:"+r.id, func(b Backend) ([]types.PlaylistTrack, error) {
 			return b.GetPlaylistTracksAll(r.id, have, total)

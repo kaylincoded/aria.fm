@@ -47,6 +47,11 @@ func (s *shell) artistPage(c *ui.Context, r route, w float32) {
 	// shoved down (aria.fm-2ew3). Related artists are fail-soft: empty means
 	// the section doesn't render, and they never hold the catalog up.
 	artist, artistDone, artistErr := load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
+	// peekArtist(id) ?? peekArtistHint(id): while the fetch is out, the
+	// hint the previous page stashed paints the header (aria.fm-i24e.19.24).
+	if artist == nil && !artistDone {
+		artist = s.peekHintArtist(id)
+	}
 	top, topDone, topErr := load(s, "artist:top:"+id, func(b Backend) ([]types.Track, error) { return b.GetArtistTopTracks(id) })
 	albums, albumsDone, albumsErr := load(s, "artist:albums:"+id, func(b Backend) ([]types.Album, error) {
 		page, err := b.GetArtistAlbums(id, "album,single,compilation", albumPageSize, 0)
@@ -310,6 +315,7 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 		s.art.get(artURL(a.Images, "large"))
 	}
 	if card.Clicked() {
+		s.hintAlbum(a)
 		s.navAlbum(a.ID)
 	}
 	if card.RightClicked() {
@@ -401,6 +407,7 @@ func (s *shell) relatedArtistCard(c *ui.Context, key string, a *types.Artist) {
 		s.art.get(artURL(a.Images, "large"))
 	}
 	if b.Clicked() {
+		s.hintArtist(a)
 		s.navArtist(a.ID)
 	}
 	if b.RightClicked() {
