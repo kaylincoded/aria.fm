@@ -124,10 +124,11 @@ type likedSongs struct {
 	// rev counts the changes to tracks, so the filter's pools are built
 	// again only when they have to be (LibraryPage's useMemo deps).
 	rev int
-	// started and visit are the visible effect's: whether the initial
-	// fetch has been made, and the nav generation this visit began at.
+	// started and visible are the visible effect's (libraryShown): whether
+	// the initial fetch has been made, and whether the Library has been
+	// the page in front since it last came into view.
 	started bool
-	visit   int
+	visible bool
 	// wasConnected is the session state the connect-retry effect last saw.
 	wasConnected bool
 	// sweptRev is the library set's rev the unsaved sweep last ran at.

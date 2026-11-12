@@ -399,6 +399,8 @@ func (s *shell) setLikedSongs(page *types.SavedTracksPage) {
 	}
 	p.offset, p.total = len(page.Items), page.Total
 	p.loaded, p.started, p.inFlight = true, true, false
+	// The seed is the first visit's fetch, already made.
+	p.visible = true
 	p.seq++
 	p.rev++
 	s.takeSavedPage(page.Items)
