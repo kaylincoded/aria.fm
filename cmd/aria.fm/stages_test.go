@@ -194,8 +194,8 @@ func TestSignInLightFollowsThePalette(t *testing.T) {
 // column, text-balance. It is 9.23 times its size wide and the column is
 // 460, so it fits up to 49.83px, a window of 1277. At the window's default
 // 1280 it is 49.92px and measures 460.86: it does not fit, and Chromium
-// wraps and balances it to "Bring your / Spotify here.", as it does at
-// every width from there up. The engine's line breaker gives a line some
+// wraps and balances it onto two lines, "Bring your" over the rest, as it
+// does at every width from there up. The engine's line breaker gives a line some
 // slack past its measure, and at 1278 to 1281 the headline stayed on one
 // line (aria.fm-i24e.19.50).
 func TestSignInHeadlineWrapsAtTheDefaultWindow(t *testing.T) {
