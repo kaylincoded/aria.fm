@@ -165,9 +165,10 @@ func TestUnsavedStoreKeepsTheDefaults(t *testing.T) {
 	}
 }
 
-// Update hands fn a copy and clones what the copy shares with the store. A
-// slice, map or pointer added to Settings needs the same there, or an edit
-// in place would reach the store before its write succeeds.
+// Update hands fn a copy, Get hands its caller one, and detached clones what
+// a copy shares with the store. A slice, map or pointer added to Settings
+// needs the same there, or an edit in place would reach the store before its
+// write succeeds, or with no write at all.
 func TestSettingsCopyIsDeep(t *testing.T) {
 	var refs []string
 	var walk func(reflect.Type, string)
@@ -183,6 +184,6 @@ func TestSettingsCopyIsDeep(t *testing.T) {
 	}
 	walk(reflect.TypeOf(Settings{}), "Settings")
 	if want := []string{"Settings.Audio.EQ.Gains"}; !reflect.DeepEqual(refs, want) {
-		t.Errorf("Settings shares %v between copies; Store.Update clones %v", refs, want)
+		t.Errorf("Settings shares %v between copies; detached clones %v", refs, want)
 	}
 }
