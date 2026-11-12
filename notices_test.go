@@ -328,9 +328,18 @@ func TestNoticesCarryEveryLinkedLicense(t *testing.T) {
 		}
 	}
 	// Attribution is the project's (Cmdly, in About); the notices are other
-	// people's terms and name no one from this project.
-	if strings.Contains(Notices, "Kaylin") {
-		t.Errorf("the notices name a person from this project")
+	// people's terms. This project's own license is not one of them, so
+	// its copyright line is not in here.
+	own, err := os.ReadFile(filepath.Join(repoRoot, "LICENSE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := regexp.MustCompile(`(?m)^Copyright \(c\) \d{4} (.+)$`).FindSubmatch(own)
+	if holder == nil {
+		t.Fatal("LICENSE has no copyright line to look for")
+	}
+	if strings.Contains(Notices, string(holder[1])) {
+		t.Errorf("the notices carry this project's own copyright holder; they are for third parties")
 	}
 }
 
