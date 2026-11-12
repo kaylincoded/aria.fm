@@ -75,7 +75,10 @@ func loadFrameworks() error {
 		purego.RegisterLibFunc(&cfRunLoopWakeUp, cf, "CFRunLoopWakeUp")
 		purego.RegisterLibFunc(&transformProcessType, as, "TransformProcessType")
 		if sym, err := purego.Dlsym(cf, "kCFRunLoopDefaultMode"); err == nil && sym != 0 {
-			kCFRunLoopDefaultMode = *(*uintptr)(unsafe.Pointer(sym))
+			// sym is the address of the exported constant; read through
+			// a pointer to the variable, which is the form go vet accepts
+			// for an address that came back as a uintptr.
+			kCFRunLoopDefaultMode = **(**uintptr)(unsafe.Pointer(&sym))
 		}
 	})
 	return loadErr
@@ -97,7 +100,7 @@ func loadKeys() (nowPlayingKeys, error) {
 		if err != nil || sym == 0 {
 			return 0
 		}
-		return *(*objc.ID)(unsafe.Pointer(sym))
+		return **(**objc.ID)(unsafe.Pointer(&sym))
 	}
 	return nowPlayingKeys{
 		title:    key("MPMediaItemPropertyTitle"),
