@@ -1,0 +1,407 @@
+package main
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// The context menu's keyboard and submenu handling, against
+// ContextMenu.tsx:224-272 (its document-level keydown listener) and
+// :336-352 (the rows' hover) (aria.fm-i24e.19.16).
+
+// openRowMenu right-clicks the row named label on the page the shell
+// shows, and fails the test if no menu opens.
+func openRowMenu(t *testing.T, s *shell, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.RightClick(label); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !s.menu.open {
+		t.Fatalf("no menu after a right-click on %q", label)
+	}
+}
+
+// menuRowIndex is the index of the open menu's row labelled label.
+func menuRowIndex(t *testing.T, s *shell, label string) int {
+	t.Helper()
+	for i, it := range s.menu.items {
+		if !it.sep && it.label == label {
+			return i
+		}
+	}
+	t.Fatalf("the menu has no %q row: %q", label, rowsLabels(s.menu.items))
+	return -1
+}
+
+// menuRowRect is where the open menu's row labelled label is drawn. A page
+// can hold the same label (every library row has an "Add to queue"
+// button), so the row is placed from "Start radio", which only a menu has:
+// rows are 28 high and separators 9.
+func menuRowRect(t *testing.T, s *shell, tt *ui.Tester, label string) ui.Rect {
+	t.Helper()
+	anchor, ok := tt.Find("Start radio")
+	if !ok {
+		t.Fatalf("no Start radio row to place the menu by: %q", tt.Texts())
+	}
+	top := func(i int) float32 {
+		var y float32
+		for _, it := range s.menu.items[:i] {
+			if it.sep {
+				y += 9
+			} else {
+				y += 28
+			}
+		}
+		return y
+	}
+	anchor.Y += top(menuRowIndex(t, s, label)) - top(menuRowIndex(t, s, "Start radio"))
+	return anchor
+}
+
+// walkTo presses key until the menu's active row is want, and fails the
+// test if a lap of the menu doesn't get there.
+func walkTo(t *testing.T, s *shell, tt *ui.Tester, key ui.Key, want int) {
+	t.Helper()
+	for range len(s.menu.items) + 1 {
+		if s.menu.active == want {
+			return
+		}
+		press(tt, key)
+	}
+	if s.menu.active != want {
+		t.Fatalf("the arrows never reached row %d: active %d", want, s.menu.active)
+	}
+}
+
+// press sends one key and lets the frames settle.
+func press(tt *ui.Tester, key ui.Key) {
+	tt.Key(0, key)
+	settle(tt)
+}
+
+// A menu opened by a right-click on a page takes the keyboard although
+// nothing in it was clicked: Escape closes the menu and nothing else, the
+// arrows walk it.
+func TestMenuTakesTheKeyboardOnAPage(t *testing.T) {
+	for _, page := range []string{"library", "album"} {
+		s, tt, _ := newTestShell(t, 1280, 800, false)
+		if page == "album" {
+			s.navigate(route{kind: "album", id: "al-2"})
+			settle(tt)
+		}
+		openRowMenu(t, s, tt, "Neon Grave")
+		press(tt, ui.KeyDown)
+		if s.menu.active != 0 {
+			t.Errorf("%s: ArrowDown left the menu's active row at %d, want 0", page, s.menu.active)
+		}
+		press(tt, ui.KeyEscape)
+		if s.menu.open {
+			t.Errorf("%s: Escape left the menu open", page)
+		}
+		if page == "album" && s.nav.current().kind != "album" {
+			t.Errorf("%s: Escape popped the page", page)
+		}
+	}
+}
+
+// stepActionable: the arrows skip separators and wrap, and from no row at
+// all ArrowUp lands on the last row. Enter runs the active row and closes
+// the menu.
+func TestMenuArrowsAndEnter(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	openRowMenu(t, s, tt, "Neon Grave")
+	last := menuRowIndex(t, s, "Copy link to song")
+	press(tt, ui.KeyUp)
+	if s.menu.active != last {
+		t.Errorf("ArrowUp from no row: active %d, want the last row %d", s.menu.active, last)
+	}
+	press(tt, ui.KeyDown)
+	if s.menu.active != 0 {
+		t.Errorf("ArrowDown from the last row: active %d, want 0 (wraps)", s.menu.active)
+	}
+	// Go to radio is the last row above the first separator.
+	walkTo(t, s, tt, ui.KeyDown, menuRowIndex(t, s, "Go to radio"))
+	press(tt, ui.KeyDown)
+	if got := s.menu.items[s.menu.active]; got.sep || got.label != "Go to artist" {
+		t.Errorf("ArrowDown over the separator landed on %+v", got.label)
+	}
+	// Enter on Add to queue.
+	walkTo(t, s, tt, ui.KeyUp, menuRowIndex(t, s, "Add to queue"))
+	drain(calls)
+	press(tt, ui.KeyEnter)
+	awaitCall(t, calls, "queue")
+	settle(tt)
+	if s.menu.open {
+		t.Error("Enter ran the row and left the menu open")
+	}
+}
+
+// ArrowRight opens the active row's submenu beside that row, ArrowLeft
+// closes it, Enter opens it too, and Escape closes the submenu before the
+// menu. The pointer never visits the menu, so the submenu's place comes
+// from the row the keys chose.
+func TestMenuSubmenuFromTheKeyboard(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	openRowMenu(t, s, tt, "Neon Grave")
+	parent := menuRowIndex(t, s, "Add to playlist")
+	walkTo(t, s, tt, ui.KeyDown, parent)
+	if tt.HasText("+ New playlist") {
+		t.Fatal("the submenu is open before any key asked for it")
+	}
+	besideItsRow := func(how string) {
+		t.Helper()
+		if s.menu.sub != parent || !tt.HasText("+ New playlist") {
+			t.Fatalf("%s did not open the submenu: sub %d, texts %q", how, s.menu.sub, tt.Texts())
+		}
+		row, _ := tt.Find("Add to playlist")
+		first, _ := tt.Find("+ New playlist")
+		if first.Y != row.Y {
+			t.Errorf("%s: the submenu's first row is at y=%v, its parent row at y=%v", how, first.Y, row.Y)
+		}
+		if first.X <= row.X {
+			t.Errorf("%s: the submenu at x=%v is not beside the menu's row at x=%v", how, first.X, row.X)
+		}
+	}
+	press(tt, ui.KeyRight)
+	besideItsRow("ArrowRight")
+	shot(t, tt, "menu-submenu-by-keyboard")
+
+	press(tt, ui.KeyLeft)
+	if s.menu.sub >= 0 || tt.HasText("+ New playlist") {
+		t.Errorf("ArrowLeft left the submenu open (sub %d)", s.menu.sub)
+	}
+	if !s.menu.open {
+		t.Fatal("ArrowLeft closed the whole menu")
+	}
+
+	press(tt, ui.KeyEnter)
+	besideItsRow("Enter")
+	if !s.menu.open {
+		t.Fatal("Enter on a submenu's row closed the menu")
+	}
+
+	press(tt, ui.KeyEscape)
+	if !s.menu.open {
+		t.Fatal("Escape closed the whole menu while its submenu was open")
+	}
+	if s.menu.sub >= 0 {
+		t.Errorf("Escape left the submenu open (sub %d)", s.menu.sub)
+	}
+	press(tt, ui.KeyEscape)
+	if s.menu.open {
+		t.Error("the second Escape left the menu open")
+	}
+}
+
+// A row is chosen as the pointer enters it (onMouseEnter), not for as long
+// as the pointer rests there: the arrows move on from under a still
+// pointer.
+func TestMenuRestingPointerDoesNotPinTheActiveRow(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	openRowMenu(t, s, tt, "Neon Grave")
+	queue := menuRowIndex(t, s, "Add to queue")
+	r := menuRowRect(t, s, tt, "Add to queue")
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	settle(tt)
+	if s.menu.active != queue {
+		t.Fatalf("the pointer on Add to queue made row %d active, want %d", s.menu.active, queue)
+	}
+	press(tt, ui.KeyDown)
+	settle(tt)
+	if s.menu.active != queue+1 {
+		t.Errorf("ArrowDown under a resting pointer: active %d, want %d", s.menu.active, queue+1)
+	}
+	press(tt, ui.KeyDown)
+	settle(tt)
+	if s.menu.active != queue+2 {
+		t.Errorf("a second ArrowDown: active %d, want %d", s.menu.active, queue+2)
+	}
+	shot(t, tt, "menu-arrows-past-resting-pointer")
+}
+
+// glide moves the pointer from one point to another over 200ms in ten
+// steps, as a hand does: the menu samples the pointer's travel to tell where
+// it is heading, which one jump doesn't show.
+func glide(tt *ui.Tester, x0, y0, x1, y1 float32) {
+	const steps = 10
+	for i := 1; i <= steps; i++ {
+		f := float32(i) / steps
+		tt.Advance(20 * time.Millisecond)
+		tt.Move(x0+(x1-x0)*f, y0+(y1-y0)*f)
+	}
+	settle(tt)
+}
+
+// The submenu's hover timing: it opens 120ms after the pointer reaches its
+// row (SUBMENU_OPEN_MS); a move straight to another row closes it at once;
+// a move toward the submenu that crosses another row keeps it for 220ms
+// (SUBMENU_CLOSE_MS), long enough to arrive, and arriving keeps it.
+func TestMenuSubmenuHoverGrace(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	openRowMenu(t, s, tt, "Neon Grave")
+	parent, _ := tt.Find("Add to playlist")
+	below := menuRowRect(t, s, tt, "Add to queue")
+	x, y := parent.X+parent.W/2, parent.Y+parent.H/2
+	by := below.Y + below.H/2
+	hoverParent := func() {
+		t.Helper()
+		tt.Move(x-40, y)
+		settle(tt)
+		if tt.HasText("+ New playlist") {
+			t.Fatal("the submenu opened the moment the pointer reached its row; the TSX waits 120ms")
+		}
+		tt.Advance(100 * time.Millisecond)
+		settle(tt)
+		if tt.HasText("+ New playlist") {
+			t.Fatal("the submenu opened before 120ms")
+		}
+		tt.Advance(40 * time.Millisecond)
+		settle(tt)
+		if !tt.HasText("+ New playlist") {
+			t.Fatalf("the submenu is not open 140ms after the pointer reached its row: %q", tt.Texts())
+		}
+	}
+
+	// Straight down to the next row: no travel toward the submenu.
+	hoverParent()
+	glide(tt, x-40, y, x-40, by)
+	if tt.HasText("+ New playlist") {
+		t.Error("a move straight down to another row left the submenu open")
+	}
+
+	// Toward the submenu, crossing the row below on the way: 70px right
+	// and one row down, which enters that row halfway.
+	hoverParent()
+	glide(tt, x-40, y, x+30, by)
+	if s.menu.active != menuRowIndex(t, s, "Add to queue") {
+		t.Fatalf("the pointer did not cross onto Add to queue: active %d", s.menu.active)
+	}
+	if !tt.HasText("+ New playlist") {
+		t.Fatal("crossing another row on the way to the submenu closed it at once; the TSX waits 220ms")
+	}
+	tt.Advance(80 * time.Millisecond) // about 180ms after the crossing
+	settle(tt)
+	if !tt.HasText("+ New playlist") {
+		t.Error("the submenu closed before its 220ms grace was up")
+	}
+	// The pointer arrives in the submenu inside the grace: it stays.
+	first, _ := tt.Find("+ New playlist")
+	tt.Move(first.X+first.W/2, first.Y+first.H/2)
+	settle(tt)
+	tt.Advance(400 * time.Millisecond)
+	settle(tt)
+	if !tt.HasText("+ New playlist") {
+		t.Error("the submenu closed with the pointer in it")
+	}
+	shot(t, tt, "menu-submenu-kept-for-the-pointer")
+
+	// Out of the menu altogether, from the submenu: gone 220ms later, and
+	// not before.
+	tt.Move(first.X+first.W+200, first.Y+first.H/2)
+	settle(tt)
+	tt.Advance(150 * time.Millisecond)
+	settle(tt)
+	if !tt.HasText("+ New playlist") {
+		t.Error("the submenu closed less than 220ms after the pointer left it")
+	}
+	tt.Advance(100 * time.Millisecond)
+	settle(tt)
+	if tt.HasText("+ New playlist") {
+		t.Error("the submenu is still open 250ms after the pointer left it")
+	}
+	if !s.menu.open {
+		t.Error("the menu closed with its submenu")
+	}
+}
+
+// The menu's keys are the menu's whatever had the focus when it opened. A
+// row that was clicked holds the focus: without the menu taking the keys,
+// Enter would press that row again and the arrows would scroll the page
+// under the menu.
+func TestMenuKeysBeatAFocusedRow(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	// Click a row where nothing but the row is (left of its duration): it
+	// plays, and the row has the focus.
+	dur, ok := tt.Find("3:43")
+	if !ok {
+		t.Fatalf("no Sleeptalk duration: %q", tt.Texts())
+	}
+	tt.ClickAt(dur.X-200, dur.Y+dur.H/2)
+	awaitCall(t, calls, "play-library")
+	settle(tt)
+	openRowMenu(t, s, tt, "Neon Grave")
+	before, _ := tt.Find("Sleeptalk")
+	queue := menuRowIndex(t, s, "Add to queue")
+	for range queue + 1 {
+		press(tt, ui.KeyDown)
+	}
+	if s.menu.active != queue {
+		t.Fatalf("ArrowDown ×%d with a row focused: active %d, want %d", queue+1, s.menu.active, queue)
+	}
+	if after, _ := tt.Find("Sleeptalk"); after.Y != before.Y {
+		t.Errorf("the arrows scrolled the page under the menu: Sleeptalk moved from y=%v to y=%v", before.Y, after.Y)
+	}
+	drain(calls)
+	press(tt, ui.KeyEnter)
+	if got := next(t, calls); got != "queue" {
+		t.Errorf("Enter with a row focused called %q, want the menu's %q", got, "queue")
+	}
+	settle(tt)
+	if s.menu.open {
+		t.Error("Enter left the menu open")
+	}
+}
+
+// What the menu has no use for still reaches the global keymap, as the web
+// listener only swallows Escape: Space toggles playback under an open
+// menu, and ArrowRight on a row without a submenu seeks.
+func TestMenuLeavesTheKeysItDoesNotUse(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	openRowMenu(t, s, tt, "Neon Grave")
+	press(tt, ui.KeyDown) // the first row: no submenu
+	drain(calls)
+	wasPlaying := s.st.playing
+	press(tt, ui.KeySpace)
+	settle(tt)
+	if s.st.playing == wasPlaying {
+		t.Errorf("Space under an open menu did not toggle playback (playing %v)", s.st.playing)
+	}
+	if !s.menu.open {
+		t.Error("Space closed the menu")
+	}
+	drain(calls)
+	press(tt, ui.KeyRight)
+	awaitCall(t, calls, "seek")
+	if !s.menu.open || s.menu.sub >= 0 {
+		t.Errorf("ArrowRight on a row without a submenu: open %v, sub %d", s.menu.open, s.menu.sub)
+	}
+}
+
+// The panel holds the focus only while the menu is open: closing the menu
+// hands it back to whatever had it, as the web menu never took it.
+func TestMenuGivesTheFocusBack(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	if err := tt.Click("Filter library"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.Focused("Filter library") {
+		t.Fatal("the filter did not take the focus")
+	}
+	openRowMenu(t, s, tt, "Neon Grave")
+	press(tt, ui.KeyDown)
+	if s.menu.active != 0 {
+		t.Errorf("ArrowDown with the filter focused: active %d, want 0", s.menu.active)
+	}
+	press(tt, ui.KeyEscape)
+	if s.menu.open {
+		t.Fatal("Escape left the menu open")
+	}
+	settle(tt)
+	if !tt.Focused("Filter library") {
+		t.Error("closing the menu did not give the focus back to the filter")
+	}
+}
