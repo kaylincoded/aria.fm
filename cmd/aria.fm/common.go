@@ -11,6 +11,13 @@ import (
 	"aria.fm/pkg/types"
 )
 
+// themeForeground is text-foreground for the frame being built: the active
+// theme's foreground, which the shell sets as each frame starts (view),
+// after a theme's cross-fade has stepped. Emph steps a muted line's match
+// up to it, and the spans are built by callers that hold no shell
+// (aria.fm-i24e.19.36).
+var themeForeground = ariaTokens.foreground
+
 // emph is lib/libraryFilter's Emph: text with the first match of q set
 // apart — semibold, or for muted text medium in the foreground color. q is
 // already normalized, as normQuery leaves it.
@@ -31,7 +38,7 @@ func emphSpans(text, q string, ink ui.Color, muted bool) []ui.Span {
 	}
 	hi := ui.Span{Text: text[i:j], Color: ink, Weight: 600}
 	if muted {
-		hi.Color, hi.Weight = ariaTokens.foreground, 500
+		hi.Color, hi.Weight = themeForeground, 500
 	}
 	return []ui.Span{{Text: text[:i], Color: ink}, hi, {Text: text[j:], Color: ink}}
 }

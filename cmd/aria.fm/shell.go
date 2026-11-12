@@ -202,6 +202,7 @@ func (s *shell) view(c *ui.Context) {
 	// A picked theme's cross-fade sets this frame's tokens before anything
 	// reads them (themefade.go).
 	s.stepThemeFade(c)
+	themeForeground = s.k.foreground
 	if s.pendingClipboard != "" {
 		c.WriteClipboard(s.pendingClipboard)
 		s.pendingClipboard = ""
