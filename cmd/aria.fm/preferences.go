@@ -41,6 +41,10 @@ type prefs struct {
 	// shownTab is the tab the last frame drew, so that a change of tab,
 	// however it was made, is seen (forgetTabState).
 	shownTab string
+	// overrun is how far the furthest row's control reaches from the
+	// pane's left edge in the frame being built, and overran what it came
+	// to in the last one, which the pane scrolls sideways to (prefsPane).
+	overrun, overran float32
 	// settings is the local copy every row edits optimistically, seeded
 	// from the backend each time the modal opens.
 	settings settings.Settings
@@ -154,7 +158,7 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 				// (aria.fm-34hv).
 				ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 					s.prefsHeader(c, p, w)
-					ui.Scroll(c).Grow(1).MinHeight(0).PaddingX(20).PaddingY(16).Children(func() {
+					s.prefsPane(c, p, w, func() {
 						switch p.tab {
 						case "general":
 							s.generalTab(c, p)
@@ -342,6 +346,48 @@ func (s *shell) prefsClose(c *ui.Context, key string) ui.Element {
 	return s.glyphPad(c, key, "x", "Close preferences", 16, 4, withAlpha(k.mutedForeground, 0.8))
 }
 
+// prefsPane is the tab's scroller: `flex-1 min-h-0 overflow-y-auto px-5
+// py-4`. overflow-y: auto makes overflow-x auto as well, so the pane also
+// scrolls sideways, as far as the control of a row that has run past its
+// edge (prefsRow): in the minimum window zoomed in that is how the
+// display-scale stepper's + is reached (aria.fm-i24e.23).
+//
+// MyGo's two-way scroller lays its children out as wide as they like, which
+// would unwrap every sentence in the pane. So the tab is built in a column
+// of the pane's own width, and what scrolls sideways is a strut beside it,
+// as wide as the furthest control ran in the last frame.
+func (s *shell) prefsPane(c *ui.Context, p *prefs, w float32, tab func()) {
+	const px = 20
+	pane := ui.ScrollBoth(c).Grow(1).MinHeight(0).PaddingX(px).PaddingY(16)
+	// The pane's content width: the last frame's, or on the first frame
+	// what the dialog's classes come to (max-w-[90vw] less its border, and
+	// from sm the w-44 rail).
+	room := pane.LayoutBounds().W - 2*px
+	if room <= 0 {
+		room = min(720, w*0.9) - 2
+		if w >= bpSM {
+			room -= 176
+		}
+		room -= 2 * px
+	}
+	p.overran, p.overrun = p.overrun, 0
+	pane.Children(func() {
+		ui.Column(c).Key("tab").Width(room).Children(tab)
+		// What overflows a scroller's content box has none of its padding
+		// after it: at the end of the scroll the furthest control is flush
+		// with the pane's edge, and one that ends inside the right padding
+		// scrolls nothing (Chromium, run headless on this markup).
+		if p.overran > room+px+0.5 {
+			ui.Box(c).Key("overrun").Width(p.overran - px).Height(0)
+		}
+	})
+	if p.overrun != p.overran {
+		// The rows have a new furthest edge (another tab, another zoom):
+		// the next frame scrolls to it.
+		c.Invalidate()
+	}
+}
+
 // prefsRow is the shape of a preference: its name and a sentence under it
 // on the left, its control on the right.
 //
@@ -351,13 +397,23 @@ func (s *shell) prefsClose(c *ui.Context, key string) ui.Element {
 // label squeezed to nothing set one letter a line (aria.fm-i24e.19.50).
 func (s *shell) prefsRow(c *ui.Context, key, title, desc string, control func()) {
 	k := &s.k
-	ui.Row(c).Key(key).Gap(16).AlignItems(ui.Start).Justify(ui.SpaceBetween).Children(func() {
+	row := ui.Row(c).Key(key).Gap(16).AlignItems(ui.Start).Justify(ui.SpaceBetween)
+	var ctl ui.Element
+	row.Children(func() {
 		ui.Column(c).Grow(1).Basis(0).MinWidth(prefsLabelFloor(c, title, desc)).Children(func() {
 			textSM.on(ui.Text(c, title)).TextColor(withAlpha(k.foreground, 0.9))
 			textXS.on(ui.Text(c, desc)).TextColor(withAlpha(k.mutedForeground, 0.7))
 		})
-		ui.Row(c).Shrink(0).Margin(2, 0, 0, 0).Children(control)
+		ctl = ui.Row(c).Shrink(0).Margin(2, 0, 0, 0)
+		ctl.Children(control)
 	})
+	// How far the control reaches from the row's left edge, which is the
+	// pane's: past the pane's width, it is what the pane scrolls sideways
+	// to (prefsPane).
+	if at, in := ctl.LayoutBounds(), row.LayoutBounds(); at.W > 0 {
+		p := s.prefs()
+		p.overrun = max(p.overrun, at.X+at.W-in.X)
+	}
 }
 
 // prefsLabelFloor is a row label's min-content width: its widest word, the

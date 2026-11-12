@@ -467,3 +467,82 @@ func TestShiftArrowStepsTheFocusedSlider(t *testing.T) {
 		t.Error("after the key-up the seek line is still held")
 	}
 }
+
+// Preferences' pane is `flex-1 min-h-0 overflow-y-auto px-5 py-4`
+// (PreferencesModal.tsx:148), and overflow-y: auto makes the other axis
+// auto too: a row whose control runs past the pane's edge, as the
+// display-scale stepper does in the 360 minimum window zoomed in, is
+// reached by scrolling the pane sideways. Here the pane scrolled one way
+// only and the stepper's + was cut off for good.
+func TestPreferencesPaneScrollsSidewaysToAnOverrunControl(t *testing.T) {
+	for _, zoom := range []float32{1.5} {
+		s, tt, _ := openPrefs(t, 360, 480)
+		s.setZoom(zoom, tt.Now())
+		settle(tt)
+		tt.Advance(2 * zoomHold) // the readout leaves
+		settle(tt)
+		dialog := found(t, tt, "Preferences")
+		// Whole inside the dialog's border, in the window's pixels.
+		whole := func(label string) bool {
+			r, ok := tt.Find(label)
+			return ok && r.W > 0 && r.X >= dialog.X && r.X+r.W <= dialog.X+dialog.W-1
+		}
+		if whole("Increase display scale") {
+			t.Fatalf("at %v%% the stepper's + already fits: nothing to scroll to", zoom*100)
+		}
+		label := found(t, tt, "Display scale")
+		// A sideways scroll with the pointer over the pane, further than
+		// there is to go.
+		tt.Scroll(dialog.X+dialog.W/2, dialog.Y+dialog.H/2, 2000, 0)
+		settle(tt)
+		shot(t, tt, "leftover-prefs-360-scrolled-at-"+itoa(int(zoom*100)))
+		if !whole("Increase display scale") {
+			r, _ := tt.Find("Increase display scale")
+			t.Errorf("at %v%% the pane scrolled sideways leaves the stepper's + at x=%.1f, %.1f wide, in a dialog that ends at %.1f: it can't be reached",
+				zoom*100, r.X, r.W, dialog.X+dialog.W)
+			continue
+		}
+		// The scroll ends where the furthest control does, the hotkey
+		// hints' three-way one at the foot of the tab: flush with the
+		// pane's edge, none of the pane's px-5 after it, as Chromium ends
+		// a scroller on what overflows its content box (run headless on
+		// this markup). Its last segment is 2 inside the control's border
+		// and padding.
+		tt.Scroll(dialog.X+dialog.W/2, dialog.Y+dialog.H/2, 0, 2000)
+		settle(tt)
+		shot(t, tt, "leftover-prefs-360-scrolled-to-hints-at-"+itoa(int(zoom*100)))
+		last := found(t, tt, "Never")
+		if edge := dialog.X + dialog.W - zoom; !near1(last.X+last.W+3*zoom, edge) {
+			t.Errorf("at %v%% the furthest control ends at x=%.1f at the end of the sideways scroll; the pane's edge is at %.1f",
+				zoom*100, last.X+last.W+3*zoom, edge)
+		}
+		tt.Scroll(dialog.X+dialog.W/2, dialog.Y+dialog.H/2, 0, -2000)
+		settle(tt)
+		// Scrolled back, the label is where and as it was: the row is laid
+		// out in the pane's width, not in the room there is to scroll.
+		tt.Scroll(dialog.X+dialog.W/2, dialog.Y+dialog.H/2, -2000, 0)
+		settle(tt)
+		if back := found(t, tt, "Display scale"); back != label {
+			t.Errorf("at %v%% the label was %v before the scroll and is %v after scrolling back", zoom*100, label, back)
+		}
+		tt.Scroll(dialog.X+dialog.W/2, dialog.Y+dialog.H/2, 2000, 0)
+		settle(tt)
+		// The stepper still works where it now is (+ is at its limit).
+		if err := tt.Click("Decrease display scale"); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if got := s.zoom().factor; got != 1.25 {
+			t.Errorf("the stepper scrolled into view took the zoom from 1.5 to %v, want 1.25", got)
+		}
+	}
+
+	// With room for every row, there is nowhere to scroll sideways to.
+	_, tt, _ := openPrefs(t, 1280, 800)
+	dialog, before := found(t, tt, "Preferences"), found(t, tt, "Display scale")
+	tt.Scroll(dialog.X+dialog.W/2, dialog.Y+dialog.H/2, 2000, 0)
+	settle(tt)
+	if after := found(t, tt, "Display scale"); after != before {
+		t.Errorf("1280 wide: a sideways scroll moved the pane's rows from %v to %v", before, after)
+	}
+}
