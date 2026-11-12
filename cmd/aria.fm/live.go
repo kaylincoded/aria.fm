@@ -77,6 +77,7 @@ func (e *emitter) Emit(event string, data any) {
 		at := time.Now()
 		e.update(func() {
 			e.s.st.apply(ps, at)
+			e.s.syncGlide(at)
 			e.s.settlePendingPlay()
 		})
 	case "player:paused", "player:playing", "player:stopped":
@@ -87,7 +88,10 @@ func (e *emitter) Emit(event string, data any) {
 		// player:playing opened, the bar would otherwise ignore.
 		playing := event == "player:playing"
 		at := time.Now()
-		e.update(func() { e.s.st.playerEvent(playing, at) })
+		e.update(func() {
+			e.s.st.playerEvent(playing, at)
+			e.s.syncGlide(at)
+		})
 	case "session:state":
 		if p, ok := data.(app.SessionStatePayload); ok {
 			at := time.Now()
