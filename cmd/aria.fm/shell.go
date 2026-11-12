@@ -452,7 +452,7 @@ func (s *shell) page(c *ui.Context, r route, w float32) {
 // detailPlaceholder is App.tsx's DetailPlaceholder: a route no page draws.
 func (s *shell) detailPlaceholder(c *ui.Context, r route) {
 	k := &s.k
-	ui.Column(c).PaddingX(24).PaddingY(24).Children(func() {
+	ui.Column(c).Padding(24, 24+scrollGutter, 24, 24).Children(func() {
 		ui.Column(c).Margin(0, 0, 24, 0).Children(func() {
 			text10.on(ui.Text(c, strings.ToUpper(r.kind))).LetterSpacing(0.1 * text10.px).TextColor(withAlpha(k.mutedForeground, 0.6))
 			text2XL.on(ui.Text(c, "Coming soon")).FontWeight(300).Margin(4, 0, 0, 0)

@@ -220,6 +220,16 @@ func (s *shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail
 	return b.Clicked()
 }
 
+// scrollGutter is the room a page keeps free at its right edge for the
+// scrollbar, whether or not it has anything to scroll. The frontend's
+// scrollbars are 10px (globals.css, `*::-webkit-scrollbar { width: 10px
+// }`), and the two kinds of container a page scrolls in, App.tsx's <main>
+// (Library and Search, headers included) and a PageStack card (every detail
+// page), are `scrollbar-gutter: stable`. MyGo's scrollbar floats over the
+// content and takes no room of its own, so each page's scroller adds this
+// to its right padding, and the bar is drawn in it (aria.fm-i24e.23).
+const scrollGutter = 10
+
 // backBar is BackBar.tsx: its height is always reserved, so the page never
 // jumps as Back appears; below xs it holds the way to the off-canvas
 // sidebar, and a second door to search.

@@ -62,7 +62,7 @@ func (s *shell) cardGrid(c *ui.Context, st *ui.ListState, w float32, n int, card
 				})
 			}
 		})
-	}).Grow(1).Padding(4, px, 24, px).Gap(16).Children(func() {
+	}).Grow(1).Padding(4, px+scrollGutter, 24, px).Gap(16).Children(func() {
 		if n == 0 && empty != nil {
 			empty()
 		}

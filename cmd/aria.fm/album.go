@@ -59,7 +59,7 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 	// Only the full skeleton when there is nothing at all: the entity cache
 	// usually has the album the moment the page opens.
 	if a == nil {
-		ui.Scroll(c).Grow(1).Padding(24, px, 24, px).Children(func() {
+		ui.Scroll(c).Grow(1).Padding(24, px+scrollGutter, 24, px).Children(func() {
 			if !done {
 				s.detailSkeleton(c, w)
 				return
@@ -189,7 +189,7 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 				})
 				st.aim.saw(i, aimAt, row.Bounds())
 			})
-		}, tail).TrackScroll(&st.scroll).Grow(1).Padding(24, px, 24, px)
+		}, tail).TrackScroll(&st.scroll).Grow(1).Padding(24, px+scrollGutter, 24, px)
 	st.aim.view = list.Bounds()
 }
 

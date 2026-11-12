@@ -623,3 +623,94 @@ func TestSignInLightLeavesNoTextureOnAnyGround(t *testing.T) {
 		}
 	}
 }
+
+// Every page scrolls in a container that keeps a scrollbar's width free
+// whether or not it has anything to scroll: App.tsx's <main> (Library,
+// Search) and each PageStack card are `scrollbar-gutter: stable`, and
+// globals.css makes a scrollbar 10px (`*::-webkit-scrollbar { width: 10px
+// }`). So a page's content, its header included, ends 10 short of the
+// window's edge plus its own padding. MyGo's scrollbar floats over the
+// content and takes no room, and nothing held the 10 for it: every row ran
+// 10 further right, and a grid's cards were 2 (five columns) to 5 (two)
+// wider, each row of them that much taller.
+//
+// The numbers are the frontend's, read off its DOM on this fixture.
+func TestPagesKeepTheScrollbarsGutter(t *testing.T) {
+	check := func(what string, got, want float32) {
+		t.Helper()
+		if !near1(got, want) {
+			t.Errorf("%s is %.2f, the frontend's is %.2f", what, got, want)
+		}
+	}
+
+	// The Library's album grid at every width its columns or its padding
+	// change at: the first card's left edge, a card's width, and where the
+	// row ends.
+	for _, c := range []struct {
+		w, cols     int
+		left, cardW float32
+	}{
+		{1600, 5, 248, 250.797},
+		{1280, 5, 248, 186.797},
+		{1100, 5, 248, 150.797},
+		{800, 4, 248, 117.5},
+		{622, 2, 72, 254},
+		{420, 2, 16, 181},
+	} {
+		s, tt, _ := newTestShell(t, c.w, 800, false)
+		s.tab = "albums"
+		settleMotion(tt)
+		shot(t, tt, "leftover-gutter-albums-"+itoa(c.w))
+		albums, _ := s.b.GetSavedAlbumsAll()
+		first, last := found(t, tt, albums[0].Name), found(t, tt, albums[c.cols-1].Name)
+		at := itoa(c.w) + " wide, " + itoa(c.cols) + " columns: "
+		check(at+"the first album card's left edge", first.X, c.left)
+		check(at+"an album card's width", first.W, c.cardW)
+		check(at+"the right edge of the row of cards", last.X+last.W, c.left+float32(c.cols)*c.cardW+float32(c.cols-1)*16)
+		if first.Y != last.Y {
+			t.Errorf("%s%q and %q are not one row", at, albums[0].Name, albums[c.cols-1].Name)
+		}
+	}
+
+	// A track row's last cell, the duration (w-10 sm:w-12, right-aligned),
+	// on each page that has rows, wide and narrow.
+	search := func(s *shell, tt *ui.Tester) {
+		s.navigate(route{kind: "search"})
+		settleMotion(tt)
+		typeSearch(tt, "night", searchDebounce)
+		settleMotion(tt)
+	}
+	nav := func(r route) func(*shell, *ui.Tester) {
+		return func(s *shell, tt *ui.Tester) { s.navigate(r); settleMotion(tt) }
+	}
+	for _, c := range []struct {
+		page, duration string
+		open           func(*shell, *ui.Tester)
+		at1280, at420  float32
+	}{
+		{"Liked Songs", "3:43", func(*shell, *ui.Tester) {}, 1238, 388},
+		{"an album", "4:02", nav(route{kind: "album", id: "al-1"}), 1229, 379},
+		{"a playlist", "3:43", nav(route{kind: "playlist", id: "pl-1"}), 1238, 388},
+		{"a station", "3:43", nav(route{kind: "station", id: fixtureStationSeed}), 1238, 380},
+		{"an artist", "3:43", nav(route{kind: "artist", id: fixtureArtistID}), 1229, 379},
+		{"Search", "3:39", search, 1238, 380},
+	} {
+		for _, w := range []int{1280, 420} {
+			s, tt, _ := newTestShell(t, w, 800, false)
+			c.open(s, tt)
+			shot(t, tt, "leftover-gutter-"+strings.ReplaceAll(c.page, " ", "-")+"-"+itoa(w))
+			want := c.at1280
+			if w == 420 {
+				want = c.at420
+			}
+			d := found(t, tt, c.duration)
+			check(itoa(w)+" wide, "+c.page+": the right edge of a row's duration", d.X+d.W, want)
+			if c.page == "Liked Songs" {
+				// The Library's header is inside the same scroller: its
+				// px-4 sm:px-6, then the gutter.
+				shuffle := found(t, tt, "Shuffle")
+				check(itoa(w)+" wide: Shuffle's right edge", shuffle.X+shuffle.W, float32(w)-libraryPadX(float32(w))-10)
+			}
+		}
+	}
+}
