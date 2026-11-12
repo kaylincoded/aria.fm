@@ -956,19 +956,6 @@ func (a *App) SetShuffle(on bool) error {
 		func(ctx context.Context, id string) error { return a.api.SetShuffle(ctx, on, id) })
 }
 
-// LogFrontend pipes frontend console output to the backend log, since the
-// WebKitGTK build doesn't expose DevTools.
-func (a *App) LogFrontend(level, msg string) {
-	switch level {
-	case "error":
-		log.Printf("frontend ERROR: %s", msg)
-	case "warn":
-		log.Printf("frontend WARN: %s", msg)
-	default:
-		log.Printf("frontend %s: %s", level, msg)
-	}
-}
-
 // GetLyrics fetches synced lyrics for a track. trackURI is a Spotify URI
 // like "spotify:track:<id>" (bare ID accepted too). Returns (nil, nil)
 // when Spotify has no lyrics for the track. Requires a live librespot

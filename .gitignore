@@ -41,7 +41,6 @@ Thumbs.db
 /config.local.*
 
 # Stray binaries from `go build ./cmd/<x>` with no -o
-/aria-server
 /credits-probe
 /ffi-smoke
 /perf-harness
