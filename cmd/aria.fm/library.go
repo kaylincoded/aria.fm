@@ -206,7 +206,8 @@ func (s *shell) libraryFilter(c *ui.Context, w float32) {
 	// "/" focuses the filter while the Library is the visible page. It
 	// skips the field itself and anything else taking text, so the filter
 	// never steals a keystroke from another input.
-	if !focused && !s.textEntryOpen() && pressed(c, scFilter) {
+	slash := !focused && !s.textEntryOpen() && pressed(c, scFilter)
+	if slash {
 		p.box.Focus(c)
 	}
 	box := ui.Row(c).Height(30).Radius(roundFull).Background(k.card).BorderWidth(1).
@@ -223,6 +224,11 @@ func (s *shell) libraryFilter(c *ui.Context, w float32) {
 		ui.Icon(c, icon("search")).FontSize(13).TextColor(withAlpha(k.mutedForeground, 0.8))
 		in := ui.TextInput(c.Key("filter"), &p.filter).Placeholder("Filter library").Label("Filter library").
 			Grow(1).FontSize(13).Background(ui.Color{}).BorderWidth(0).Padding(0).Bind(&p.box)
+		if slash {
+			// focus() then select(), as the web's handler: typing replaces
+			// what the field held. The end is kept within the text.
+			in.SetTextSelection(0, len(p.filter))
+		}
 		// Escape in the input is two-stage: the first press clears the
 		// query (results snap back), the second hands the focus back to
 		// the list under it.
