@@ -344,16 +344,44 @@ func (s *shell) prefsClose(c *ui.Context, key string) ui.Element {
 
 // prefsRow is the shape of a preference: its name and a sentence under it
 // on the left, its control on the right.
+//
+// The label is a flex item with min-width: auto, never narrower than its
+// longest word: a row short of room (the minimum window, zoomed in) keeps
+// its words whole and lets the control run past the pane's edge, where a
+// label squeezed to nothing set one letter a line (aria.fm-i24e.19.50).
 func (s *shell) prefsRow(c *ui.Context, key, title, desc string, control func()) {
 	k := &s.k
 	ui.Row(c).Key(key).Gap(16).AlignItems(ui.Start).Justify(ui.SpaceBetween).Children(func() {
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+		ui.Column(c).Grow(1).Basis(0).MinWidth(prefsLabelFloor(c, title, desc)).Children(func() {
 			ui.Text(c, title).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.9))
 			ui.Text(c, desc).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7))
 		})
 		ui.Row(c).Shrink(0).Margin(2, 0, 0, 0).Children(control)
 	})
 }
+
+// prefsLabelFloor is a row label's min-content width: its widest word, the
+// name's at text-sm or the sentence's at text-xs. Measured once per label.
+func prefsLabelFloor(c *ui.Context, title, desc string) float32 {
+	key := title + "\x00" + desc
+	if w, ok := prefsLabelFloors[key]; ok {
+		return w
+	}
+	var floor float32
+	for _, part := range []struct {
+		text string
+		size float32
+	}{{title, textSM}, {desc, textXS}} {
+		for _, word := range strings.Fields(part.text) {
+			w, _ := c.MeasureText(0, ui.Span{Text: word, Font: fontSans, Size: part.size})
+			floor = max(floor, w)
+		}
+	}
+	prefsLabelFloors[key] = floor
+	return floor
+}
+
+var prefsLabelFloors = map[string]float32{}
 
 // prefsRule is the <hr className="border-border"> between sections.
 func (s *shell) prefsRule(c *ui.Context, key string) {
