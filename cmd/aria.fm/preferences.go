@@ -663,7 +663,9 @@ func (s *shell) themeTile(c *ui.Context, p *prefs, choice themeChoice, active bo
 	}
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			tile := ui.Row(c).Height(74).Radius(rounded).Clip().BorderWidth(1).Background(choice.preview.background)
+			// flex h-[74px]: the sidebar and the page both run the tile's
+			// height.
+			tile := ui.Row(c).Height(74).AlignItems(ui.Stretch).Radius(rounded).Clip().BorderWidth(1).Background(choice.preview.background)
 			switch {
 			case active:
 				// border-primary ring-1 ring-primary: the ring doubles the
