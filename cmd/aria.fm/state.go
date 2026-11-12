@@ -132,6 +132,9 @@ type likedSongs struct {
 	wasConnected bool
 	// sweptRev is the library set's rev the unsaved sweep last ran at.
 	sweptRev int
+	// end is the arrival at the list's end that last asked for a page
+	// (songsTab), so the end asks once and not on every frame it shows.
+	end endMark
 
 	// filterQ is the debounced, normalized query the pools run on — empty
 	// is not filtering; pending is the query the pause is counting out and
@@ -155,6 +158,14 @@ type likedSongs struct {
 	list     ui.ListState
 	filtered ui.ListState
 	grids    map[string]*ui.ListState
+}
+
+// endMark is the Liked Songs list as it stood when its end came into view:
+// the rows it had and the pager's cursor. at is false with the end out of
+// view.
+type endMark struct {
+	rows, offset int
+	at           bool
 }
 
 // matchKey is what the match pools were built from: rebuilding is worth it

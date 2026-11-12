@@ -298,9 +298,18 @@ func (s *shell) songsTab(c *ui.Context, w float32, q string) {
 	for i := range p.tracks {
 		rows[i] = &p.tracks[i]
 	}
-	// The list is asked for more as it nears its end, as Virtuoso's
-	// endReached does.
-	if _, last := p.list.Visible(); len(rows) > 0 && last >= len(rows)-1 {
+	// The list is asked for more when its end comes into view, as
+	// Virtuoso's endReached is: on the edge, once, and again only when the
+	// list or the cursor has moved under an end still in view (the next
+	// page landed). Asked on every frame the end showed, a page that failed
+	// was fetched again by the frame its own failure drew, without end, and
+	// so was an empty page under a total the server never fills
+	// (aria.fm-i24e.19.2). Leaving the end and coming back asks again.
+	_, last := p.list.Visible()
+	if len(rows) == 0 || last < len(rows)-1 {
+		p.end = endMark{}
+	} else if m := (endMark{rows: len(rows), offset: p.offset, at: true}); m != p.end {
+		p.end = m
 		s.loadMoreSavedTracks()
 	}
 	s.trackList(c, &p.list, w, rows, "", p.loading, func() {
