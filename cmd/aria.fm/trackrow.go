@@ -2,6 +2,7 @@ package main
 
 import (
 	"time"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 
@@ -172,7 +173,16 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 }
 
 func (s *shell) rowTitle(c *ui.Context, title string, o trackRowOpts, ink ui.Color, hover bool) {
-	l := emph(c, title, o.highlight, ink, false).FontSize(textSM).MinWidth(0)
+	l := emph(c, title, o.highlight, ink, false)
+	if readsRightToLeft(title) {
+		// A title that reads right to left starts at the left of its cell
+		// all the same, as in the TSX's left-to-right page. MyGo starts
+		// such a paragraph at the right of a left-to-right element; of an
+		// element laid out right to left, its end is the left
+		// (aria.fm-i24e.19.48).
+		l.Direction(ui.RightToLeft).TextAlign(ui.End)
+	}
+	l.FontSize(textSM).MinWidth(0)
 	if o.current {
 		l.FontWeight(700)
 	}
@@ -184,6 +194,21 @@ func (s *shell) rowTitle(c *ui.Context, title string, o trackRowOpts, ink ui.Col
 	if hover {
 		l.Underline()
 	}
+}
+
+// readsRightToLeft reports whether MyGo lays s out as a right-to-left
+// paragraph, which it decides as Unicode's bidirectional algorithm does by
+// default: by the first letter.
+func readsRightToLeft(s string) bool {
+	for _, r := range s {
+		switch {
+		case unicode.In(r, unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko, unicode.Samaritan, unicode.Mandaic, unicode.Adlam):
+			return true
+		case unicode.IsLetter(r):
+			return false
+		}
+	}
+	return false
 }
 
 // rowLead is the row's leading square: the number or the artwork, and over
