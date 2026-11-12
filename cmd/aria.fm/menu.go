@@ -223,7 +223,11 @@ func (s *shell) drawMenu(c *ui.Context) {
 			if sy+sh > wh-8 {
 				sy = max(8, wh-8-sh)
 			}
-			sub := s.menuPanel(c, "submenu", m.items[m.sub].submenu, subMin, 260, true).Absolute().Left(sx).Top(sy)
+			// Taller than the window (a listener with many playlists), the
+			// submenu keeps to it and scrolls; the web's runs off the
+			// bottom, out of reach (aria.fm-i24e.19.48, PARITY.md).
+			sub := s.menuPanel(c, "submenu", m.items[m.sub].submenu, subMin, 260, true).Absolute().Left(sx).Top(sy).
+				MaxHeight(wh - 16)
 			overSub = sub.Hovered()
 		}
 		s.menuPointer(c, panel, m.seen, overSub, now)
@@ -369,7 +373,12 @@ func (s *shell) menuPanel(c *ui.Context, key string, items []menuItem, minW, max
 	if !nested {
 		m.seen = -1
 	}
-	return ui.Column(c).Key(key).MinWidth(minW).MaxWidth(maxW).Padding(6).Radius(roundMD).
+	// The submenu is a scroller, for when it is taller than the window.
+	card := ui.Column(c)
+	if nested {
+		card = ui.Scroll(c)
+	}
+	return card.Key(key).MinWidth(minW).MaxWidth(maxW).Padding(6).Radius(roundMD).
 		Background(k.card).BorderWidth(1).BorderColor(k.border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).
 		FontSize(textXS).TextColor(k.foreground).Children(func() {
 		for i, it := range items {

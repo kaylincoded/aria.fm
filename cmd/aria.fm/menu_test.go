@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/pkg/types"
 )
 
 // The context menu's keyboard and submenu handling, against
@@ -403,5 +405,62 @@ func TestMenuGivesTheFocusBack(t *testing.T) {
 	settle(tt)
 	if !tt.Focused("Filter library") {
 		t.Error("closing the menu did not give the focus back to the filter")
+	}
+}
+
+// A listener with more playlists than the window is tall can still reach
+// the last of them in "Add to playlist": the submenu stays inside the
+// window and scrolls (aria.fm-i24e.19.48; the web menu runs off the bottom
+// and the rest can't be reached, PARITY.md).
+func TestMenuSubmenuScrollsToItsLastPlaylist(t *testing.T) {
+	s, tt, calls, rb := rowsShell(t, 1280, 800, false)
+	for i := range 40 {
+		id := "pl-many-" + itoa(i)
+		rb.playlists = append(rb.playlists, types.Playlist{
+			ID: id, URI: "spotify:playlist:" + id, Name: "Playlist number " + itoa(i+1),
+			Owner: types.UserRef{ID: "listener", DisplayName: "Kaylin"},
+		})
+	}
+	s.forget("user:playlists")
+	openRowMenu(t, s, tt, "Neon Grave")
+	if err := tt.Click("Add to playlist"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	first, ok := tt.Find("+ New playlist")
+	if !ok {
+		t.Fatalf("no submenu: %q", tt.Texts())
+	}
+	if first.Y < 0 || first.Y > 800 {
+		t.Fatalf("the submenu's first row is at y=%v", first.Y)
+	}
+	shot(t, tt, "menu-submenu-many-playlists")
+	// Scroll down inside the submenu until the last playlist is in the
+	// window, or give up.
+	const last = "Playlist number 40"
+	inWindow := func() bool {
+		r, ok := tt.Find(last)
+		return ok && r.H >= 28 && r.Y >= 0 && r.Y+r.H <= 800 // the whole row
+	}
+	for range 30 {
+		if inWindow() {
+			break
+		}
+		tt.Scroll(first.X+first.W/2, 400, 0, 120)
+		settle(tt)
+	}
+	if !inWindow() {
+		r, _ := tt.Find(last)
+		t.Fatalf("the last of 40 playlists can't be reached: it is at y=%v in a window 800 high", r.Y)
+	}
+	shot(t, tt, "menu-submenu-many-playlists-scrolled")
+	drain(calls)
+	if err := tt.Click(last); err != nil {
+		t.Fatal(err)
+	}
+	awaitCall(t, calls, "add-to-playlist")
+	settle(tt)
+	if !tt.HasText("Added to " + last) {
+		t.Errorf("no toast after adding to the last playlist: %+v", s.toasts.items)
 	}
 }
