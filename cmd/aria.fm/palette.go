@@ -465,7 +465,7 @@ func (s *shell) paletteThumb(c *ui.Context, r *paletteRow) {
 	}
 	box := ui.Box(c).Key("thumb").Size(32, 32).Shrink(0).Radius(radius).Background(k.secondary).Clip()
 	box.Children(func() {
-		if bmp := s.art.get(r.thumb); bmp != nil {
+		if bmp := s.art.sized(r.thumb, 32); bmp != nil {
 			ui.Image(c, bmp).Size(32, 32).Fit(ui.Cover)
 		}
 	})

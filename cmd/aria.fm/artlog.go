@@ -90,7 +90,7 @@ func (a *artwork) report() {
 	}
 	mib := func(b int64) float64 { return float64(b) / (1 << 20) }
 	line := fmt.Sprintf("native: art: %d on screen (%.1f MiB, peak %.1f), %d kept (%.1f of %d MiB), %d dropped, %d loaded again",
-		n, mib(shown), mib(l.peak), kept, mib(a.size), a.limit>>20, l.dropped, l.again)
+		n, mib(shown), mib(l.peak), kept, mib(a.size), a.room()>>20, l.dropped, l.again)
 	if line == l.said {
 		return
 	}

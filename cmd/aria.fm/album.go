@@ -274,7 +274,7 @@ func (s *shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 	header.Children(func() {
 		ui.Box(c).Size(cover, cover).Shrink(0).Radius(rounded).Clip().Background(k.secondary).
 			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
-			if bmp := s.art.get(artURL(a.Images, "large")); bmp != nil {
+			if bmp := s.art.sized(artURL(a.Images, "large"), cover); bmp != nil {
 				ui.Image(c, bmp).Size(cover, cover).Fit(ui.Cover)
 			}
 		})

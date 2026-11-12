@@ -11,22 +11,35 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// artCacheLimit is how much decoded artwork the cache keeps: about thirty
-// covers of 640×640 with their smaller levels. What the frame in front
-// draws is never dropped to meet it, so it bounds what is kept of the
-// covers that have left the window, not what a window can show
-// (aria.fm-i24e.19.8).
+// artCacheLimit is the most decoded artwork the cache keeps, whatever the
+// window shows: about thirty covers of 640×640 with their smaller levels.
+// What the frame in front draws is never dropped to meet it, so it bounds
+// what is kept of the covers that have left the window, not what a window
+// can show (aria.fm-i24e.19.8).
 //
-// It was 32 MiB, a first guess. Measured at 1600 wide on an account's
-// shapes (artroom_test.go), one screen of Library > Albums holds 52 MiB
-// decoded, the palette's search results 42 and an artist page 31: every
-// call site asks for the size its TSX does, the largest for a card and for
-// the palette's 32px thumbnail, and a 640px cover is 2.2 MiB however small
-// it is drawn. Under what one screen holds, the limit kept nothing that
-// had left the window. 64 holds a screen of each with something over. What
-// a real library's scrolling and its hovers want of it is still to be
-// measured on one (aria.fm-i24e.24).
+// It was 32 MiB, a first guess, and then 64, measured when every cover was
+// kept whole: one screen of Library > Albums at 1600 wide held 52 MiB, the
+// palette's search results 42 and an artist page 31, and under what one
+// screen holds the limit kept nothing that had left the window
+// (aria.fm-i24e.24).
+//
+// A cover is now kept at the size it is drawn (artsize.go), so what a screen
+// holds follows the window's pixels: the same three surfaces at 1600 wide
+// are 7.0, 0.4 and 19.5 MiB on a display of one pixel a DIP, 28.1, 0.4 and
+// 30.8 on one of two, and a window wide enough or a display dense enough
+// that every cover is drawn at its full size is back at the 52. No one
+// number is a screen and some room for all of those: 64 would keep nine
+// screens of the first, and anything under 54 none of the last. So the room
+// follows what the window has drawn: twice the most a frame has held, a
+// screen and as much again for what has left it, no less than artCacheFloor
+// and no more than this, which still holds a screen of whole covers with
+// something over (room, aria.fm-i24e.32).
 const artCacheLimit = 64 << 20
+
+// artCacheFloor is the least the cache keeps room for: a window whose frames
+// hold little, a bar's cover and a page of rows, still warms a hero for every
+// link the pointer crosses, 2.2 MiB each, and seven of those stay.
+const artCacheFloor = 16 << 20
 
 // artwork holds covers by URL, decoded once each. Its map belongs to the main
 // thread; downloads run beside it, a few at a time.
@@ -48,14 +61,28 @@ type artwork struct {
 	// in this frame or the last one is on screen and stays, whatever the
 	// limit, or a window showing more than the limit would drop and load
 	// its covers in turn for ever. Zero, with no window, nothing is.
+	// shown is what the bitmaps this frame has used cost so far, and peak
+	// the most a frame of this window has used, which room goes by.
 	held  map[string]*artHeld
 	size  int64
 	limit int64
 	tick  uint64
 	frame uint64
+	shown int64
+	peak  int64
 	// hold, while a list builds rows it may not show, makes get hand back
 	// what is decoded and start nothing (cardGrid).
 	hold bool
+	// scale is how many of the window's pixels a DIP is, which the painter
+	// tells (watch); 0 before the first frame is painted. growing are the
+	// covers being decoded again for a larger box than the one in hand
+	// serves, each with the size asked; waited the covers asked for by a box
+	// with no size yet, in this frame and the last, and nudged the frame that
+	// asked for another on their account (artsize.go).
+	scale   float32
+	growing map[string]int
+	waited  [2]map[string]bool
+	nudged  uint64
 	// failed are the loads that didn't come back, each on FadeImg's
 	// backoff, and asked the frame each key not yet in hand was last asked
 	// for on, which tells whether what draws it is still mounted
@@ -90,6 +117,8 @@ func newArtwork(update func(func())) *artwork {
 		m:            map[string]*ui.Bitmap{},
 		held:         map[string]*artHeld{},
 		limit:        artCacheLimit,
+		growing:      map[string]int{},
+		waited:       [2]map[string]bool{{}, {}},
 		failed:       map[string]*artFail{},
 		asked:        map[string]uint64{},
 		after:        artAfter,
@@ -107,6 +136,9 @@ type artHeld struct {
 	// pinned bitmaps were put, not fetched: there is nowhere to load them
 	// from again, so they stay.
 	pinned bool
+	// px is the short side a cover was scaled to for the box that asked,
+	// 0 for a picture kept as it decodes (artsize.go).
+	px int
 }
 
 // put holds a bitmap under url, as the fixture's covers are.
@@ -134,9 +166,22 @@ func (a *artwork) keep(key string, bmp *ui.Bitmap, pinned bool) {
 // used notes that key's bitmap was asked for, which is what keeps it.
 func (a *artwork) used(key string) {
 	if h := a.held[key]; h != nil {
+		if h.frame != a.frame {
+			a.shown += h.cost
+		}
 		a.tick++
 		h.tick, h.frame = a.tick, a.frame
 	}
+}
+
+// room is what the cache is kept under: twice the most a frame of this
+// window has drawn, within artCacheFloor and limit. With no window there is
+// no frame to go by, and it is limit.
+func (a *artwork) room() int64 {
+	if a.frame == 0 {
+		return a.limit
+	}
+	return min(a.limit, max(artCacheFloor, 2*a.peak))
 }
 
 // begin opens frame n, the shell's count of the views built: what the frame
@@ -145,14 +190,20 @@ func (a *artwork) used(key string) {
 func (a *artwork) begin(n uint64) {
 	a.report()
 	a.frame = n
+	a.peak, a.shown = max(a.peak, a.shown), 0
 	a.trim()
 	a.trimPalettes()
+	if len(a.waited[0])+len(a.waited[1]) > 0 {
+		a.waited[0], a.waited[1] = a.waited[1], a.waited[0]
+		clear(a.waited[0])
+	}
 }
 
 // trim drops the bitmaps used longest ago until the cache is back under its
 // limit, leaving the ones on screen.
 func (a *artwork) trim() {
-	if a.size <= a.limit {
+	room := a.room()
+	if a.size <= room {
 		return
 	}
 	var old []string
@@ -164,54 +215,48 @@ func (a *artwork) trim() {
 	}
 	sort.Slice(old, func(i, j int) bool { return a.held[old[i]].tick < a.held[old[j]].tick })
 	for _, key := range old {
-		if a.size <= a.limit {
+		if a.size <= room {
 			return
 		}
 		a.size -= a.held[key].cost
 		delete(a.held, key)
 		delete(a.m, key)
+		if _, ok := a.growing[key]; ok {
+			delete(a.growing, key)
+			delete(a.asked, "grow:"+key)
+			delete(a.failed, "grow:"+key)
+		}
 		a.log.drop(key)
 	}
 }
 
-// get returns the cover at url, or nil while it downloads or when it can't.
+// get returns the cover at url as large as it is, or nil while it downloads
+// or when it can't: the hero's photo, and what a hover warms for one. A box
+// smaller than the picture asks with sized (artsize.go).
 func (a *artwork) get(url string) *ui.Bitmap {
 	if url == "" {
 		return nil
 	}
-	if bmp, ok := a.m[url]; ok {
-		if bmp == nil {
-			a.asking(url)
-		} else {
-			a.used(url)
-		}
-		return bmp
-	}
-	if a.hold {
-		return nil
-	}
-	a.m[url] = nil
-	a.start(url, func() (func(), bool) {
-		bmp := a.fetch(url)
-		if bmp == nil {
-			return nil, false
-		}
-		return func() { a.keep(url, bmp, false) }, true
-	})
-	return nil
+	return a.ask(url, 0)
 }
 
-// fetch loads and decodes the cover at url.
-func (a *artwork) fetch(url string) *ui.Bitmap {
+// fetch loads the cover at url and decodes it scaled to px, 0 or a picture
+// no larger for whole, and reports which it came to.
+func (a *artwork) fetch(url string, px int) (*ui.Bitmap, int) {
 	data := a.bytes(url)
 	if data == nil {
-		return nil
+		return nil, 0
+	}
+	if px > 0 {
+		if bmp, ok := scaled(data, px); ok {
+			return bmp, px
+		}
 	}
 	bmp, err := ui.DecodeBitmap(data)
 	if err != nil {
-		return nil
+		return nil, 0
 	}
-	return bmp
+	return bmp, 0
 }
 
 // bytes loads the cover at url through the image cache. Anything the cache

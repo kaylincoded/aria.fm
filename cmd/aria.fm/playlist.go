@@ -155,7 +155,7 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 		ui.Row(c).Size(cover, cover).Shrink(0).Radius(rounded).Clip().Background(k.secondary).
 			Justify(ui.Center).AlignItems(ui.Center).
 			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
-			if bmp := s.art.get(artURL(p.Images, "large")); bmp != nil {
+			if bmp := s.art.sized(artURL(p.Images, "large"), cover); bmp != nil {
 				ui.Image(c, bmp).Size(cover, cover).Fit(ui.Cover)
 			} else {
 				ui.Icon(c, thinIcon("list-music", 1.25)).FontSize(48).TextColor(withAlpha(k.mutedForeground, 0.4))
