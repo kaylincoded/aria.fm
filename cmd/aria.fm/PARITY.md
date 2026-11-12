@@ -161,7 +161,7 @@ then needs a row.
 | `server-bin.js` | none | N/A: no sidecar binary to find |
 | `server-identity.js` | none | N/A: the HMAC proof that the loopback server is ours; there's no loopback server |
 | `shell-guard.js` | none | N/A: same as above (aria.fm-9d8) |
-| `sidecar-log.js` | `applog.go` | ported (gap 5); the 80-line tail for exit reports has no use without a supervisor |
+| `sidecar-log.js` | `applog.go` | ported (gap 5); the 80-line tail for exit reports has no use without a supervisor. The tee: with stderr a pipe, a file or the journal, that still gets the log and any crash while `aria.log` gets everything (aria.fm-i24e.19.51); the cdylib's own lines reach only the file |
 | `sidecar-reclaim.js` | none | N/A: no port to reclaim. The single-instance lock (gap 4) replaces it |
 | `sidecar-supervisor.js` | none | N/A: no sidecar to respawn. A backend panic takes the whole process down instead; decide whether that needs anything beyond the log file |
 
