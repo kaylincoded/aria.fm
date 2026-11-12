@@ -39,6 +39,10 @@ type searchState struct {
 	kind    string
 	results groupedResults
 	have    bool
+	// loading is the web's flag: set when a request goes out, and cleared
+	// by the answer to the current query or by a query under two characters.
+	// A keystroke under a request that is still out leaves it set.
+	loading bool
 	// typedAt is when the query last changed, which the debounce counts
 	// from; sent is the query the results came from, and errKey the one
 	// already toasted, so a failure says so once.
@@ -114,14 +118,15 @@ func (s *shell) searchPage(c *ui.Context, r route, w float32) {
 // key means a response that arrives for an older query is never read.
 func (s *shell) runSearch(c *ui.Context, p *searchState, trimmed string) (loading bool) {
 	if len(trimmed) < 2 {
-		p.have, p.sent, p.results = false, "", groupedResults{}
+		p.have, p.sent, p.results, p.loading = false, "", groupedResults{}, false
 		return false
 	}
 	if wait := searchDebounce - c.Now().Sub(p.typedAt); wait > 0 && trimmed != p.sent {
-		// Not loading yet: the web sets that flag inside the timer, so the
-		// skeleton waits out the debounce as well.
+		// The web sets its flag inside the timer, so the first skeleton
+		// waits out the debounce; a request already out keeps the flag
+		// through this one, since only the current query's answer clears it.
 		c.After(wait)
-		return false
+		return p.loading
 	}
 	p.sent = trimmed
 	uid, _ := peek[string](s, "user:id")
@@ -131,8 +136,10 @@ func (s *shell) runSearch(c *ui.Context, p *searchState, trimmed string) (loadin
 		return b.Search(trimmed, searchKinds, searchPageSize, 0)
 	})
 	if !done {
+		p.loading = true
 		return true
 	}
+	p.loading = false
 	if err != nil {
 		if p.errKey != key {
 			p.errKey = key
