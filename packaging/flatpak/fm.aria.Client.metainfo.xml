@@ -9,15 +9,16 @@
   <project_license>MIT</project_license>
 
   <developer id="dev.cmdly">
-    <name>Kaylin Aurora</name>
+    <name>Cmdly</name>
   </developer>
 
   <description>
     <p>
-      aria.fm is a native desktop client for Spotify, built as a Go sidecar
-      paired with an Electron shell. Playback runs through librespot over a
-      Rust FFI layer rather than the web player, so audio is handled natively
-      instead of in a browser tab.
+      aria.fm is a native desktop client for Spotify: one program that draws
+      its own interface and plays the music in the same process. Playback
+      runs through librespot over a Rust FFI layer rather than the web
+      player, so there is no browser engine inside and play, pause and seek
+      answer in tens of milliseconds.
     </p>
     <p>Features:</p>
     <ul>
@@ -70,7 +71,8 @@
     <internet>always</internet>
   </requires>
 
-  <!-- Chromium renders the UI; both desktop sizes are comfortable. -->
+  <!-- The window goes down to 360 wide and the layout follows it; 768 and up
+       is the comfortable size. -->
   <recommends>
     <display_length compare="ge">768</display_length>
   </recommends>
