@@ -15,7 +15,7 @@ import (
 func TestBootFailureIsShown(t *testing.T) {
 	var steps []string
 	var title, detail string
-	bootFailed(errors.New("register spotify: manifest signature mismatch"), "/home/listener/.config/aria.fm/logs/aria.log",
+	bootFailed(errors.New("register provider: manifest signature mismatch"), "/home/listener/.config/aria.fm/logs/aria.log",
 		func(tl, d string) { steps = append(steps, "show"); title, detail = tl, d },
 		func(code int) { steps = append(steps, "exit "+itoa(code)) })
 	if !slices.Equal(steps, []string{"show", "exit 1"}) {
@@ -24,7 +24,7 @@ func TestBootFailureIsShown(t *testing.T) {
 	if title != "aria.fm could not start" {
 		t.Errorf("title %q", title)
 	}
-	for _, want := range []string{"will not open", "register spotify: manifest signature mismatch", "/home/listener/.config/aria.fm/logs/aria.log"} {
+	for _, want := range []string{"will not open", "register provider: manifest signature mismatch", "/home/listener/.config/aria.fm/logs/aria.log"} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("the box lacks %q:\n%s", want, detail)
 		}
