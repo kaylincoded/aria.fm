@@ -175,3 +175,35 @@ func TestDarwinTitleStripKeepsThePage(t *testing.T) {
 		t.Errorf("the page's header was at y=%v, %v with the title strip on, and %v after it went: the page started over", y0, rail, y)
 	}
 }
+
+// The Library's tabs and filter are a row from 640px and a column below it.
+// The web restacks the same elements, so a filter being typed into keeps
+// the keyboard when the window crosses 640px (and 520px with it) and comes
+// back. QA's repro crossed both from 1280 wide; the test above starts at
+// 600 and covers 520px alone (aria.fm-i24e.19.41).
+func TestLibraryFilterKeepsTheKeyboardAcross640(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	settle(tt)
+	tt.Key(0, ui.KeySlash)
+	settle(tt)
+	tt.Type("s")
+	settle(tt)
+	resize(tt, 500, 800)
+	tt.Type("l")
+	settle(tt)
+	resize(tt, 1280, 800)
+	tt.Type("e")
+	settle(tt)
+	if s.songs.filter != "sle" {
+		t.Errorf("typing into the focused library filter from 1280 wide through 640px and 520px and back: the box holds %q, not \"sle\" (focus lost)", s.songs.filter)
+	}
+	resize(tt, 700, 800)
+	tt.Type("e")
+	settle(tt)
+	resize(tt, 600, 800)
+	tt.Type("p")
+	settle(tt)
+	if s.songs.filter != "sleep" {
+		t.Errorf("typing across 640px alone (700 to 600 wide): the box holds %q, not \"sleep\"", s.songs.filter)
+	}
+}
