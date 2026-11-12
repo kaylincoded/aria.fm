@@ -126,7 +126,7 @@ and Linux desktop metadata.
 task test                 # stages cdylib, then go test ./...
 go test ./cmd/aria.fm     # the UI tests alone (~2.5 min)
 task test:race            # go test -race -count=1 -timeout 60m ./... (~30 min)
-task lint                 # golangci-lint run ./...
+task lint                 # a pinned golangci-lint through go run (below)
 ```
 
 Under the race detector `cmd/aria.fm` alone takes about 28 minutes, so a
@@ -136,12 +136,27 @@ like a broken test. `go test -race -timeout 60m ./cmd/aria.fm` for the UI
 package by itself. It is not a CI gate.
 
 `task lint` needs a golangci-lint built with a Go at least as new as the `go`
-line in `go.mod` (1.27.3 now). An older build stops before linting anything:
-"the Go language version (go1.26) used to build golangci-lint is lower than
-the targeted Go version (1.27.3)", exit 3. That is the installed tool, not the
-repo: rebuild it with the current toolchain
-(`go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`)
-or install a release built with it. It is not a CI gate either.
+line in `go.mod` (1.27.3 now), so it does not use an installed one. It runs
+
+```bash
+go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run ./...
+```
+
+which builds that release with the toolchain `go.mod` selects (the first run
+downloads it and takes a few minutes; later ones use the build cache) and
+adds nothing to `go.mod`. An installed linter built with an older Go stops
+before linting anything: "the Go language version (go1.26) used to build
+golangci-lint is lower than the targeted Go version (1.27.3)", exit 3.
+v2.14.0 is the first release that lints this module: 2.13 announces Go 1.27
+support but its `golang.org/x/tools` (0.49) cannot read go1.27.3's export
+data, and every package fails in `typecheck`. When the `go` line moves to a
+new Go minor, expect to move this pin with it.
+
+There is no `.golangci.yml`, so it runs the default linters (errcheck, govet,
+ineffassign, staticcheck, unused). It is not a CI gate: on the tree it was
+first run on it reports 145 findings (errcheck 111, staticcheck 26, unused 6,
+ineffassign 2; 84 of them in test files), the largest group unchecked errors
+from `Close` (39), and none has been triaged.
 
 The UI tests in `cmd/aria.fm` drive the real views against a fixture
 `Backend`; many are parity tests against the old interface (see

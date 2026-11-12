@@ -254,7 +254,7 @@ go run ./cmd/aria.fm -fixture
 
 # Tests / lint
 task test                              # stages the cdylib, then go test ./...
-task lint                              # golangci-lint run ./...
+task lint                              # golangci-lint v2.14.0 through go run; nothing to install
 
 # Release packages for the current OS (scripts/package-native.sh).
 task build
