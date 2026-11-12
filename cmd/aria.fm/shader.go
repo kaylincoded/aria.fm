@@ -181,10 +181,25 @@ func (s *shell) shaderBackdrop(c *ui.Context, key string, colors *palette, scree
 		st.target = *colors
 	}
 	reduced := c.Preferences().ReduceMotion
+	// "rAF paused on document.hidden and window blur": MyGo already holds
+	// the frames of a window nothing of which shows, and the blur is the
+	// shell's to tell (watchWindowFocus). Unfocused, the field is painted
+	// as it stood and asks for nothing, where it used to run the GPU at the
+	// display's rate behind whatever the listener was doing instead
+	// (aria.fm-i24e.19.43).
+	blurred := s.windowBlurred
 	// pointer-events-none: the field is behind the page and takes nothing.
 	ui.Box(c.Key("shader-" + key)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Draw(func(p *ui.Painter, r ui.Rect) {
-		if !p.Accelerated() {
+		if !fieldAccelerated(p) {
 			return // the static photo/scrim fallback, as without WebGL
+		}
+		if blurred {
+			// No tick: the clock and the colors hold, and the delta starts
+			// over when the loop does, as onFocus's `last = 0`, so the
+			// field doesn't jump on the way back.
+			st.last = time.Time{}
+			st.draw(p, r, screen, opacity)
+			return
 		}
 		now := p.Now()
 		dt := 0.016
@@ -202,14 +217,7 @@ func (s *shell) shaderBackdrop(c *ui.Context, key string, colors *palette, scree
 			k = min(float32(dt)*2.5, 1)
 		}
 		settled := st.lerp(k)
-		ambientField.Draw(p, r, shader.Options{Uniforms: map[string]any{
-			"Time":    st.time,
-			"ColorA":  st.cur.a[:],
-			"ColorB":  st.cur.b[:],
-			"ColorC":  st.cur.c[:],
-			"Opacity": opacity,
-			"Screen":  boolFloat(screen),
-		}})
+		st.draw(p, r, screen, opacity)
 		// Reduced motion: stop once the colors have settled — a new palette
 		// starts the frames again, as the component's wake does.
 		if reduced && settled {
@@ -217,6 +225,36 @@ func (s *shell) shaderBackdrop(c *ui.Context, key string, colors *palette, scree
 		}
 		p.AnimationFrame()
 	})
+}
+
+// draw paints the field as it stands.
+func (f *shaderField) draw(p *ui.Painter, r ui.Rect, screen bool, opacity float32) {
+	ambientField.Draw(p, r, shader.Options{Uniforms: map[string]any{
+		"Time":    f.time,
+		"ColorA":  f.cur.a[:],
+		"ColorB":  f.cur.b[:],
+		"ColorC":  f.cur.c[:],
+		"Opacity": opacity,
+		"Screen":  boolFloat(screen),
+	}})
+}
+
+// fieldAccelerated is Painter.Accelerated: whether the field draws at all.
+// A variable so a test can have it draw on the CPU and see what it asks for.
+var fieldAccelerated = (*ui.Painter).Accelerated
+
+// windowFocusEvents is what watchWindowFocus listens to of a mygo.Window.
+type windowFocusEvents interface {
+	OnFocus(fn func()) (off func())
+	OnBlur(fn func()) (off func())
+}
+
+// watchWindowFocus is ShaderBackdrop.tsx's window blur and focus listeners:
+// it keeps shell.windowBlurred, through update so the frame that follows is
+// built with it. The listeners run on the main thread.
+func watchWindowFocus(w windowFocusEvents, s *shell, update func(func())) {
+	w.OnBlur(func() { update(func() { s.windowBlurred = true }) })
+	w.OnFocus(func() { update(func() { s.windowBlurred = false }) })
 }
 
 // lerp walks each color channel k of the way to its target, and reports
