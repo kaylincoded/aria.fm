@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"sync/atomic"
+	"time"
 
 	"aead.dev/minisign"
 )
@@ -54,19 +56,90 @@ func downloadVerified(ctx context.Context, url, dir, pattern string) (string, er
 		return "", fmt.Errorf("updater: fetch signature: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	body, err := openDownload(ctx, url)
 	if err != nil {
 		return "", err
 	}
-	resp, err := httpClient.Do(req)
+	defer body.Close()
+	return verifiedCopy(pub, sig, body, dir, pattern)
+}
+
+// downloadStall is how long a download may go without a byte, from the
+// request on, before it is given up. A var so tests need not wait a minute.
+var downloadStall = 60 * time.Second
+
+// downloadClient fetches the asset itself and has no Timeout: a client's
+// Timeout covers reading the body, so httpClient's 60s failed every update
+// that took longer than a minute to arrive, however steadily
+// (aria.fm-i24e.19.51). What bounds a download instead is openDownload's
+// stall watch, and the caller's context.
+var downloadClient = &http.Client{}
+
+// openDownload starts the GET of an asset and returns its body. Reading
+// fails once no data has arrived for downloadStall, the wait for the
+// response included; a download still arriving is never cut off.
+func openDownload(ctx context.Context, url string) (io.ReadCloser, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	d := &assetBody{cancel: cancel, after: downloadStall}
+	d.watch = time.AfterFunc(d.after, func() {
+		d.stalled.Store(true)
+		cancel()
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return "", fmt.Errorf("updater: download: %w", err)
+		d.Close()
+		return nil, err
 	}
-	defer resp.Body.Close()
+	resp, err := downloadClient.Do(req)
+	if err != nil {
+		d.Close()
+		return nil, fmt.Errorf("updater: download: %w", d.explain(err))
+	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("updater: download status %d", resp.StatusCode)
+		resp.Body.Close()
+		d.Close()
+		return nil, fmt.Errorf("updater: download status %d", resp.StatusCode)
 	}
-	return verifiedCopy(pub, sig, resp.Body, dir, pattern)
+	d.body = resp.Body
+	return d, nil
+}
+
+// assetBody is an asset's body under the stall watch.
+type assetBody struct {
+	body    io.ReadCloser
+	watch   *time.Timer
+	after   time.Duration
+	cancel  context.CancelFunc
+	stalled atomic.Bool
+}
+
+func (d *assetBody) Read(p []byte) (int, error) {
+	n, err := d.body.Read(p)
+	if n > 0 {
+		d.watch.Reset(d.after)
+	}
+	if err != nil && err != io.EOF {
+		err = d.explain(err)
+	}
+	return n, err
+}
+
+// explain names the stall when that is what ended the request, which
+// otherwise reads as a bare "context canceled".
+func (d *assetBody) explain(err error) error {
+	if d.stalled.Load() {
+		return fmt.Errorf("no data for %s: %w", d.after, err)
+	}
+	return err
+}
+
+func (d *assetBody) Close() error {
+	d.watch.Stop()
+	d.cancel()
+	if d.body != nil {
+		return d.body.Close()
+	}
+	return nil
 }
 
 // verifiedCopy streams body through minisign's digesting reader into a temp

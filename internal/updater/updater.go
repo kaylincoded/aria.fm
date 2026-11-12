@@ -42,6 +42,9 @@ var (
 	archMatch  = runtime.GOARCH
 )
 
+// httpClient serves the small requests: the release list, the manifest and
+// a signature. Its Timeout covers the whole exchange, body included, which
+// is why the asset itself goes through downloadClient (verify.go).
 var httpClient = &http.Client{Timeout: 60 * time.Second}
 
 // Status distinguishes the two ways a check can come back with nothing to
