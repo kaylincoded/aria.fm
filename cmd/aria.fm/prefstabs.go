@@ -160,6 +160,9 @@ func (s *shell) cacheSlider(c *ui.Context, p *prefs) {
 	k := &s.k
 	sl := ui.SliderBase(c.Key("cache-limit"), &p.draftGiB, 0, 50).Step(1).Height(16).PaddingX(8).
 		Label("Audio cache limit").Disabled(p.busy)
+	if d := modifiedArrow(sl); d != 0 && !p.busy {
+		p.draftGiB = stepSlider(p.draftGiB, d, 1, 0, 50)
+	}
 	at := float32(p.draftGiB / 50)
 	sl.Opacity(dim(p.busy, 0.5)).Draw(func(pt *ui.Painter, r ui.Rect) {
 		y := r.Y + r.H/2
@@ -665,7 +668,13 @@ func (s *shell) eqFader(c *ui.Context, p *prefs, i int, label string) {
 		pt.Fill(ui.Rect{X: x - 2, Y: y0 + h*(1-to), W: 4, H: h * (to - from)}, k.primary, 2)
 		pt.Fill(ui.Rect{X: x - 6, Y: y0 + h*(1-to-from) + h/2 - 6, W: 12, H: 12}, k.foreground, 6)
 	})
-	if sl.Changed() {
+	changed := sl.Changed()
+	if d := modifiedArrow(sl); d != 0 {
+		if v := stepSlider(p.gains[i], d, 0.5, -12, 12); v != p.gains[i] {
+			p.gains[i], changed = v, true
+		}
+	}
+	if changed {
 		s.commitEQ(c, p, p.settings.Audio.EQ.Enabled, "custom", p.gains)
 	}
 }
