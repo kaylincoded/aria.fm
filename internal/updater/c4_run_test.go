@@ -17,7 +17,8 @@ import (
 //
 // The REAL run, nothing stubbed: the published v0.7.4 manifest and artifact,
 // both minisign-verified with the embedded key, swapped over a real v0.7.3
-// AppImage. Only APPIMAGE stands in for a user.
+// AppImage. Only the environment of a running AppImage (asAppImage) stands
+// in for a user.
 //
 // Skipped unless ARIA_C4_RUN=1 (network, ~250 MB); CI must not depend on
 // gitlab.com.
@@ -57,9 +58,9 @@ func TestC4AppImageUpdateRun(t *testing.T) {
 
 	// Present as an AppImage install. isAppImageInstall() keys off this, and
 	// updateTarget() replaces exactly this path.
-	t.Setenv("APPIMAGE", target)
+	asAppImage(t, target)
 	if !isAppImageInstall() {
-		t.Fatal("APPIMAGE is set but isAppImageInstall() says no — the run would replace the test binary")
+		t.Fatal("presented as an AppImage but isAppImageInstall() says no — the run would replace the test binary")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)

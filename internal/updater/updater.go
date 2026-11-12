@@ -212,13 +212,13 @@ func CheckForUpdate(ctx context.Context, currentVersion string, ch Channel) (*Up
 }
 
 // isAppImageInstall reports whether the running app is an AppImage on
-// linux. The AppImage runtime exports APPIMAGE as the .AppImage file
-// path; under it os.Executable() resolves into the read-only squashfs
-// mount under /tmp/.mount_*, which a rename-over swap can't touch. Only
-// AppImage installs can apply an AppImage asset — a bare-binary install
-// can't, and vice versa.
+// linux (RunningAppImage: a bare $APPIMAGE is not enough, a child of any
+// AppImage has one). Under an AppImage os.Executable() resolves into the
+// read-only squashfs mount under /tmp/.mount_*, which a rename-over swap
+// can't touch. Only AppImage installs can apply an AppImage asset — a
+// bare-binary install can't, and vice versa.
 func isAppImageInstall() bool {
-	return runtime.GOOS == "linux" && os.Getenv("APPIMAGE") != ""
+	return RunningAppImage() != ""
 }
 
 // pickAsset is the legacy name matcher for pre-manifest releases. On windows
@@ -335,17 +335,16 @@ func DownloadAndApply(ctx context.Context, url string) (string, error) {
 	return target, nil
 }
 
-// updateTarget is the file DownloadAndApply replaces: the $APPIMAGE path
-// when running as an AppImage (see isAppImageInstall), else the running
-// executable with symlinks resolved.
+// updateTarget is the file DownloadAndApply replaces: the image this
+// process runs from when it is an AppImage (RunningAppImage, the same answer
+// isAppImageInstall gives), else the running executable with symlinks
+// resolved. Never a path taken from the environment on its word: $APPIMAGE
+// alone may name another program's file (aria.fm-i24e.21).
 func updateTarget() (string, error) {
-	if appImage := os.Getenv("APPIMAGE"); appImage != "" {
-		if abs, err := filepath.Abs(appImage); err == nil {
-			appImage = abs
-		}
-		return appImage, nil
+	if image := RunningAppImage(); image != "" {
+		return image, nil
 	}
-	exe, err := os.Executable()
+	exe, err := executable()
 	if err != nil {
 		return "", fmt.Errorf("updater: locate executable: %w", err)
 	}

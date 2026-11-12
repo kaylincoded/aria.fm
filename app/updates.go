@@ -109,31 +109,13 @@ func managedInstall(goos, exe string, getenv func(string) string) bool {
 	return !canWriteDir(filepath.Dir(exe))
 }
 
-// runningAppImage is the .AppImage file this process was started from, or ""
-// when it wasn't started from one. The AppImage runtime exports APPIMAGE (the
-// file) and APPDIR (where it mounted or extracted it), and children inherit
-// both: a deb or Flatpak install started from a terminal that is itself an
-// AppImage sees that program's values. So APPIMAGE counts only when exe, with
-// symlinks resolved, is inside APPDIR.
+// runningAppImage is the .AppImage file a process with this executable and
+// environment was started from, or "" when it wasn't started from one. The
+// updater owns the answer (updater.AppImageOf), so the probe here, the file
+// an update replaces and the file "Restart now" starts are always the same
+// one (aria.fm-i24e.21).
 func runningAppImage(exe string, getenv func(string) string) string {
-	image, appDir := getenv("APPIMAGE"), getenv("APPDIR")
-	if image == "" || appDir == "" {
-		return ""
-	}
-	if resolved, err := filepath.EvalSymlinks(appDir); err == nil {
-		appDir = resolved
-	}
-	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = resolved
-	}
-	rel, err := filepath.Rel(appDir, exe)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return ""
-	}
-	if abs, err := filepath.Abs(image); err == nil {
-		image = abs
-	}
-	return image
+	return updater.AppImageOf(exe, getenv)
 }
 
 // RunningAppImage is the .AppImage file this process was started from, or ""
@@ -141,14 +123,7 @@ func runningAppImage(exe string, getenv func(string) string) string {
 // update, in place of the executable inside the old mount
 // (aria.fm-i24e.19.11).
 func RunningAppImage() string {
-	if runtime.GOOS != "linux" {
-		return ""
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return ""
-	}
-	return runningAppImage(exe, os.Getenv)
+	return updater.RunningAppImage()
 }
 
 // canWriteDir reports whether a file can be made in dir, which is what
