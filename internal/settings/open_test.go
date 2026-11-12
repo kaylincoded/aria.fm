@@ -39,7 +39,7 @@ func TestOpenMovesAnUnloadableFileAside(t *testing.T) {
 			if got := s.Get(); !reflect.DeepEqual(got, Defaults()) {
 				t.Errorf("store holds %+v, want the defaults", got)
 			}
-			if raw := s.Provider("spotify"); raw != nil {
+			if raw := s.Provider("example"); raw != nil {
 				t.Errorf("provider settings survived an unloadable file: %s", raw)
 			}
 			rec := s.Recovery()
@@ -162,7 +162,7 @@ func TestOpenUnwritableConfigDir(t *testing.T) {
 		if err := s.Update(func(s *Settings) { s.UI.Theme = "omarchy" }); err == nil {
 			t.Error("Update reported success with nowhere to write")
 		}
-		if err := s.SetProvider("spotify", []byte(`{"a":1}`)); err == nil {
+		if err := s.SetProvider("example", []byte(`{"a":1}`)); err == nil {
 			t.Error("SetProvider reported success with nowhere to write")
 		}
 		if got, _ := os.ReadFile(dir); string(got) != "not a directory" {
