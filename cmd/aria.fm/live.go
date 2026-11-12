@@ -21,9 +21,7 @@ func loadLive(a *app.App, s *shell, update func(func())) {
 			session:  string(ss.State),
 			version:  a.GetVersion(),
 		}
-		if cs := a.GetCacheStats(); cs.Enabled {
-			acct.cacheUsed, acct.cacheCap = cs.UsedBytes, cs.LimitBytes
-		}
+		acct.setCache(a.GetCacheStats())
 		// reach:state is emitted only on change, so seed the second axis
 		// too or the strip would wait for the next poll (aria.fm-o8dt).
 		reach := a.GetReachState()

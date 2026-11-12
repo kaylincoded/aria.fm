@@ -92,11 +92,30 @@ func (s *nowPlaying) apply(ps *types.PlaybackState, at time.Time) {
 
 // account is the sidebar footer's diagnostics.
 type account struct {
-	signedIn  bool
-	session   string // the SessionLifecycle string
-	version   string
+	signedIn bool
+	session  string // the SessionLifecycle string
+	version  string
+	// cacheOn, cacheUsed and cacheCap are the cache readout (setCache).
+	cacheOn   bool
 	cacheUsed uint64
 	cacheCap  uint64
+}
+
+// setCache takes a GetCacheStats answer as Sidebar.tsx reads it: the AUDIO
+// part against the audio cap, `cachePart(cacheStats, "audio")?.used_bytes
+// ?? cacheStats.used_bytes`. UsedBytes is the total across audio, images
+// and metadata, and a total over the audio limit would read as being over
+// budget whenever cover art grew (aria.fm-5eld, aria.fm-i24e.19.31). The
+// line shows while the cache is enabled, whatever the cap: 0 is unlimited,
+// and reads "0 B" as it does on the web.
+func (a *account) setCache(cs types.CacheStats) {
+	a.cacheOn, a.cacheUsed, a.cacheCap = cs.Enabled, cs.UsedBytes, cs.LimitBytes
+	for _, p := range cs.Parts {
+		if p.Name == "audio" {
+			a.cacheUsed = p.UsedBytes
+			break
+		}
+	}
 }
 
 // likedSongs is the Library page's Songs tab and the state the other tabs

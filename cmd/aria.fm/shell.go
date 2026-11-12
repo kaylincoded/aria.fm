@@ -557,10 +557,6 @@ func (s *shell) refreshCache() {
 	b := s.b
 	go func() {
 		cs := b.GetCacheStats()
-		s.update(func() {
-			if cs.Enabled {
-				s.acct.cacheUsed, s.acct.cacheCap = cs.UsedBytes, cs.LimitBytes
-			}
-		})
+		s.update(func() { s.acct.setCache(cs) })
 	}()
 }

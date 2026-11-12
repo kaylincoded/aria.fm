@@ -449,7 +449,9 @@ func TestClosingPreferencesRefreshesTheCacheReadout(t *testing.T) {
 	s.acct.cacheUsed = 1
 	tt.Key(0, ui.KeyEscape)
 	settle(tt)
-	if s.preferencesOpen || s.acct.cacheUsed != 96_800_000 {
+	// The audio part, which is what the sidebar reads (Sidebar.tsx:213),
+	// not the 96.8 MB total across audio, images and metadata.
+	if s.preferencesOpen || s.acct.cacheUsed != 88_200_000 {
 		t.Errorf("open %v, readout %d: not refreshed on close", s.preferencesOpen, s.acct.cacheUsed)
 	}
 }
@@ -462,7 +464,7 @@ func TestSessionUpRefreshesTheCacheReadout(t *testing.T) {
 	e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
 	e.Emit("connect:connected", nil)
 	settle(tt)
-	if s.acct.cacheUsed != 96_800_000 {
+	if s.acct.cacheUsed != 88_200_000 { // the audio part, as above
 		t.Errorf("readout %d after connect:connected", s.acct.cacheUsed)
 	}
 }
