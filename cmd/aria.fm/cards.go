@@ -32,12 +32,26 @@ func gridColumns(w float32) int {
 // width, as CSS grid's does, and whatever empty builds shows while there
 // are no items at all — the tab's skeleton, its empty state, or the
 // filter's NoMatches.
+//
+// A list that showed no row in the last frame has measured none, and takes
+// each for 32 high until it has: on that one frame it builds some twenty
+// rows of cards where three show, and every card built asked for its cover,
+// a hundred fetched and decoded to open a tab. Those rows draw the covers
+// already in hand and ask for none; the frame after, which the list builds
+// because its rows changed, has the rows in view and asks for theirs
+// (aria.fm-i24e.24).
 func (s *shell) cardGrid(c *ui.Context, st *ui.ListState, w float32, n int, card func(i int), empty func()) {
 	cols := gridColumns(w)
 	rows := (n + cols - 1) / cols
 	px := libraryPadX(w)
 	st.Key = func(row int) any { return row * cols }
+	first, last := st.Visible()
+	unmeasured := last < first
 	ui.List(c, st, rows, func(row int) {
+		if unmeasured {
+			s.art.hold = true
+			defer func() { s.art.hold = false }()
+		}
 		ui.Row(c).Gap(16).AlignItems(ui.Start).Children(func() {
 			for col := range cols {
 				i := row*cols + col
