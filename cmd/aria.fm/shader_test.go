@@ -109,7 +109,7 @@ func TestFrostPanel(t *testing.T) {
 			sc := ui.Scroll(c.Key("page")).Grow(1).Padding(24)
 			scroller = sc
 			sc.Children(func() {
-				s.frostPanel(c, "demo", "fixture:hero", scroller, 8, func() {
+				s.frostPanel(c, "demo", "fixture:hero", scroller.Bounds(), 8, func() {
 					for i := range 4 {
 						s.trackRow(c, "row-"+itoa(i), &fixtureSongs[i], trackRowOpts{}, 900)
 					}

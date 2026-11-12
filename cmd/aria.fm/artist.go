@@ -26,6 +26,8 @@ type artistState struct {
 	// scroll is where the page is scrolled, kept here so it stands while
 	// the page is under another one and isn't built.
 	scroll         ui.ScrollState
+	list           ui.ListState
+	view           ui.Rect // the list's box, the frame before's
 	showAllTop     bool
 	showAllRelated bool
 	toldTop        bool
@@ -84,8 +86,14 @@ func (s *shell) artistPage(c *ui.Context, r route, w float32) {
 	}
 	s.registerHero(r.key(), heroURL)
 
-	scroll := ui.Scroll(c).TrackScroll(&st.scroll).Grow(1).MinHeight(0).Padding(0, scrollGutter, 0, 0)
-	scroll.Children(func() {
+	// The page is one windowed list (aria.fm-i24e.32): the header, the
+	// popular tracks, and each release group and "Fans also like" as a row
+	// for its title and a row for each row of its grid, so a frame builds
+	// the cards in view and not the 70 of a large catalog. Sections were
+	// children of a ui.Scroll, every card built on every frame. As the
+	// track pages do (tracklist.go), the list is the scroller itself.
+	var rows []artistRow
+	head := func() {
 		if artist == nil {
 			if !artistDone {
 				s.artistHeaderSkeleton(c, w)
@@ -97,48 +105,116 @@ func (s *shell) artistPage(c *ui.Context, r route, w float32) {
 			return
 		}
 		s.artistHeader(c, artist, listeners, w)
-		if !topDone || !albumsDone {
-			return
+	}
+	rows = append(rows, artistRow{key: "head", build: head})
+	if artist != nil && topDone && albumsDone {
+		rows = s.artistSections(c, st, rows, artist, top, albums, related, heroURL, w)
+	}
+	// A list that showed no row in the last frame takes each for 32 high
+	// and builds them all: those rows draw the covers in hand and ask for
+	// none, as cardGrid's do (aria.fm-i24e.24).
+	first, last := st.list.Visible()
+	unmeasured := last < first
+	st.list.Key = func(i int) any { return rows[i].key }
+	list := ui.List(c, &st.list, len(rows), func(i int) {
+		if unmeasured {
+			s.art.hold = true
+			defer func() { s.art.hold = false }()
 		}
-		px := float32(16)
-		if w >= bpSM {
-			px = 24
-		}
-		if st.sectionsAt == nil {
-			st.sectionsAt = map[string]time.Time{}
-		}
-		// .sections-in: each section is its own child, arriving on its own
-		// beat (sectionIn).
-		n := 0
-		section := func(key string, fn func()) {
-			since, ok := st.sectionsAt[key]
-			if !ok {
-				since = c.Now()
-				st.sectionsAt[key] = since
+		rows[i].build()
+	}).TrackScroll(&st.scroll).Grow(1).MinHeight(0).Padding(0, scrollGutter, 0, 0)
+	st.view = list.Bounds()
+}
+
+// artistRow is one row of the artist page's list: its key, which keeps its
+// place and its state as rows come and go above it, and what builds it.
+type artistRow struct {
+	key   string
+	build func()
+}
+
+// artistSections appends the page's sections to rows, each section's rows
+// with the gaps and the padding the column of sections had: px either side,
+// 24 above the first and under the last, 40 between sections, 16 under a
+// title and between a grid's rows. Each row of a section arrives on that
+// section's beat (sectionIn), as the section did.
+func (s *shell) artistSections(c *ui.Context, st *artistState, rows []artistRow, a *types.Artist, top []types.Track, albums []types.Album, related []types.Artist, heroURL string, w float32) []artistRow {
+	px := float32(16)
+	if w >= bpSM {
+		px = 24
+	}
+	if st.sectionsAt == nil {
+		st.sectionsAt = map[string]time.Time{}
+	}
+	type section struct {
+		key   string
+		parts []func()
+		gaps  []float32 // under each part, inside the section
+	}
+	var secs []section
+	if len(top) > 0 {
+		secs = append(secs, section{key: "popular", parts: []func(){func() { s.popularSection(c, st, a, top, heroURL, w) }}, gaps: []float32{0}})
+	}
+	cols := gridColumns(w)
+	grid := func(sec *section, n int, card func(i int)) {
+		for r := range (n + cols - 1) / cols {
+			if r > 0 {
+				sec.gaps[len(sec.gaps)-1] = 16
 			}
-			sectionIn(c, ui.Column(c.Key(key)), since, n).Children(fn)
-			n++
+			sec.parts = append(sec.parts, func() {
+				ui.Grid(c).Columns(cols).Gap(16).Children(func() {
+					for i := r * cols; i < min(n, (r+1)*cols); i++ {
+						card(i)
+					}
+				})
+			})
+			sec.gaps = append(sec.gaps, 0)
 		}
-		ui.Column(c).PaddingX(px).PaddingY(24).Gap(40).Children(func() {
-			if len(top) > 0 {
-				section("popular", func() { s.popularSection(c, st, artist, top, heroURL, scroll, w) })
+	}
+	g := groupAlbums(albums)
+	for _, grp := range []struct {
+		title  string
+		albums []types.Album
+	}{{"Albums", g.albums}, {"Singles & EPs", g.singles}, {"Compilations", g.compilations}} {
+		if len(grp.albums) == 0 {
+			continue
+		}
+		title, al := grp.title, grp.albums
+		sec := section{key: title, parts: []func(){func() { textLG.on(ui.Text(c, title)).FontWeight(300) }}, gaps: []float32{16}}
+		grid(&sec, len(al), func(i int) { s.artistAlbumCard(c, "album-"+itoa(i)+"-"+al[i].ID, &al[i]) })
+		secs = append(secs, sec)
+	}
+	// Discovery trailhead — deliberately the LAST section: the "where
+	// next?" beat lands after the catalog.
+	if len(related) > 0 {
+		shown := s.relatedShown(st, related, w)
+		sec := section{key: "related", parts: []func(){func() { s.relatedArtistsTitle(c, st, related, w) }}, gaps: []float32{16}}
+		grid(&sec, len(shown), func(i int) { s.relatedArtistCard(c, "related-"+itoa(i)+"-"+shown[i].ID, &shown[i]) })
+		secs = append(secs, sec)
+	}
+	for n, sec := range secs {
+		since, ok := st.sectionsAt[sec.key]
+		if !ok {
+			since = c.Now()
+			st.sectionsAt[sec.key] = since
+		}
+		for j, part := range sec.parts {
+			padTop, bottom := float32(0), sec.gaps[j]
+			if n == 0 && j == 0 {
+				padTop = 24
 			}
-			g := groupAlbums(albums)
-			for _, sec := range []struct {
-				title  string
-				albums []types.Album
-			}{{"Albums", g.albums}, {"Singles & EPs", g.singles}, {"Compilations", g.compilations}} {
-				if len(sec.albums) > 0 {
-					section(sec.title, func() { s.albumSection(c, sec.title, sec.albums, w) })
+			if j == len(sec.parts)-1 {
+				bottom = 40
+				if n == len(secs)-1 {
+					bottom = 24
 				}
 			}
-			// Discovery trailhead — deliberately the LAST section: the
-			// "where next?" beat lands after the catalog.
-			if len(related) > 0 {
-				section("related", func() { s.relatedArtistsSection(c, st, related, w) })
-			}
-		})
-	})
+			rows = append(rows, artistRow{key: sec.key + "#" + itoa(j), build: func() {
+				sectionIn(c, ui.Column(c.Key(sec.key)), since, n).Padding(padTop, px, bottom, px).Children(part)
+			}})
+		}
+	}
+	return rows
 }
 
 // artistHeader is ArtistPage's <header>: content-sized with matching
@@ -202,7 +278,7 @@ func (s *shell) artistHeaderSkeleton(c *ui.Context, w float32) {
 
 // popularSection is the artist's top tracks: the Play pill plays them as an
 // explicit URI list, since tracks spanning albums have no single context.
-func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, top []types.Track, heroURL string, scroll ui.Element, w float32) {
+func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, top []types.Track, heroURL string, w float32) {
 	k := &s.k
 	uris := make([]string, 0, len(top))
 	for i := range top {
@@ -240,7 +316,7 @@ func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 		if s.st.track != nil {
 			cur = s.st.track.URI
 		}
-		s.frostPanel(c, "popular-panel", heroURL, scroll, 8, func() {
+		s.frostPanel(c, "popular-panel", heroURL, st.view, 8, func() {
 			ui.Column(c).Gap(2).Children(func() {
 				for i := range shown {
 					t := &shown[i]
@@ -285,18 +361,6 @@ func (s *shell) outlinePill(c *ui.Context, key, label string) ui.Element {
 	}
 	b.BorderColor(edge).Children(func() { textXS.on(ui.Text(c, label)).TextColor(ink) })
 	return b
-}
-
-// albumSection is one release group of the discography.
-func (s *shell) albumSection(c *ui.Context, title string, albums []types.Album, w float32) {
-	ui.Column(c.Key("section-" + title)).Children(func() {
-		textLG.on(ui.Text(c, title)).FontWeight(300).Margin(0, 0, 16, 0)
-		ui.Grid(c).Columns(gridColumns(w)).Gap(16).Children(func() {
-			for i := range albums {
-				s.artistAlbumCard(c, "album-"+itoa(i)+"-"+albums[i].ID, &albums[i])
-			}
-		})
-	})
 }
 
 // artistAlbumCard is ArtistPage.tsx's own AlbumCard, not EntityCards'; it ArtistPage's AlbumCard: the cover with a Play button that
@@ -357,39 +421,34 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 	})
 }
 
-// relatedArtistsSection is "Fans also like": collapsed to exactly two
+// relatedShown is what "Fans also like" shows: collapsed to exactly two
 // complete rows, Show all revealing up to four, so no row is ever ragged at
 // any width. Fail-soft — an empty list renders nothing.
-func (s *shell) relatedArtistsSection(c *ui.Context, st *artistState, artists []types.Artist, w float32) {
-	if len(artists) == 0 {
-		return
-	}
+func (s *shell) relatedShown(st *artistState, artists []types.Artist, w float32) []types.Artist {
 	cols := gridColumns(w)
-	collapsed := cols * 2
 	shown := artists
 	if limit := cols * 4; st.showAllRelated && len(shown) > limit {
 		shown = shown[:limit]
-	} else if !st.showAllRelated && len(shown) > collapsed {
-		shown = shown[:collapsed]
+	} else if !st.showAllRelated && len(shown) > cols*2 {
+		shown = shown[:cols*2]
 	}
-	ui.Column(c.Key("related")).Children(func() {
-		ui.Row(c).Margin(0, 0, 16, 0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			textLG.on(ui.Text(c, "Fans also like")).FontWeight(300)
-			if len(artists) > collapsed {
-				label := "Show all"
-				if st.showAllRelated {
-					label = "Show less"
-				}
-				if s.outlinePill(c, "show-all-related", label).Clicked() {
-					st.showAllRelated = !st.showAllRelated
-				}
+	return shown
+}
+
+// relatedArtistsTitle is the title row of "Fans also like", with its Show
+// all when there are more than two rows.
+func (s *shell) relatedArtistsTitle(c *ui.Context, st *artistState, artists []types.Artist, w float32) {
+	ui.Row(c.Key("related")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		textLG.on(ui.Text(c, "Fans also like")).FontWeight(300)
+		if len(artists) > gridColumns(w)*2 {
+			label := "Show all"
+			if st.showAllRelated {
+				label = "Show less"
 			}
-		})
-		ui.Grid(c).Columns(cols).Gap(16).Children(func() {
-			for i := range shown {
-				s.relatedArtistCard(c, "related-"+itoa(i)+"-"+shown[i].ID, &shown[i])
+			if s.outlinePill(c, "show-all-related", label).Clicked() {
+				st.showAllRelated = !st.showAllRelated
 			}
-		})
+		}
 	})
 }
 
