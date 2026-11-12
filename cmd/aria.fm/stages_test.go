@@ -188,3 +188,46 @@ func TestSignInLightFollowsThePalette(t *testing.T) {
 		t.Fatalf("the corner did not move with the palette at all (%s): the test reads the wrong pixel", want)
 	}
 }
+
+// SignInStage.tsx's headline is clamp(30px, 3.9vw, 50px) in a max-w-[46ch]
+// column, text-balance. It is 9.23 times its size wide and the column is
+// 460, so it fits up to 49.83px, a window of 1277. At the window's default
+// 1280 it is 49.92px and measures 460.86: it does not fit, and Chromium
+// wraps and balances it to "Bring your / Spotify here.", as it does at
+// every width from there up. The engine's line breaker gives a line some
+// slack past its measure, and at 1278 to 1281 the headline stayed on one
+// line (aria.fm-i24e.19.50).
+func TestSignInHeadlineWrapsAtTheDefaultWindow(t *testing.T) {
+	for _, c := range []struct {
+		w     int
+		lines int
+	}{
+		// 1277 to 1279 are within half a pixel of the column either way,
+		// closer than two text engines agree, and are left out.
+		{1270, 1}, // 49.53px: 457.3 in 460
+		{1280, 2}, // 49.92px: 460.86, as Chromium renders it
+		{1281, 2}, // 49.96px: 461.2
+		{1283, 2}, // 50px, the clamp's ceiling: 461.6
+		{1600, 2},
+	} {
+		_, tt := shellOverBackend(t, newFixture(), c.w, 800, func(s *shell) { s.acct.signedIn = false })
+		box, ok := tt.Find(signInHeadline)
+		if !ok {
+			t.Fatalf("%d wide: no headline", c.w)
+		}
+		if c.w == 1280 {
+			shot(t, tt, "stage-sign-in-headline-1280")
+		}
+		// A line is the font's own 1.2 here (MyGo sets no line shorter
+		// than the font's ascent and descent), so 60 at 50px.
+		size := clampF(30, 0.039*float32(c.w), 50)
+		if lines := int(box.H/(1.2*size) + 0.5); lines != c.lines {
+			t.Errorf("%d wide: the headline is %v tall at %.2fpx, %d lines, want %d", c.w, box.H, size, lines, c.lines)
+		}
+		// Balanced: two lines of near-equal length, not a full line and an
+		// orphan, so the block is well under the column's 460.
+		if c.lines == 2 && box.W > 330 {
+			t.Errorf("%d wide: the wrapped headline is %v wide, not balanced", c.w, box.W)
+		}
+	}
+}
