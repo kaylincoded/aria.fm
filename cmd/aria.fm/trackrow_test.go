@@ -339,3 +339,50 @@ func TestRightClickOnARowsControlsOpensTheRowMenu(t *testing.T) {
 	settle(tt)
 	heroMenu("playlist", "Play", "Copy link to playlist")
 }
+
+// The playing row's leading edge bar is `absolute left-0 top-1 bottom-1
+// w-0.5` on the row itself (TrackRow.tsx:202-207): flush with the row's
+// left edge at every width, and 4 short of its top and bottom
+// (aria.fm-i24e.19.48).
+func TestPlayingRowEdgeBarSpansTheRow(t *testing.T) {
+	for _, w := range []int{1100, 420} {
+		s, tt, _ := newTestShell(t, w, 800, false)
+		row, ok := tt.Find("Pale Moonlight")
+		if !ok {
+			t.Fatalf("%d: no playing row: %q", w, tt.Texts())
+		}
+		shot(t, tt, "row-edge-bar-"+itoa(w))
+		img := tt.Image()
+		p := s.k.primary
+		isBar := func(x, y int) bool {
+			c := img.RGBAAt(x, y)
+			near := func(a, b uint8) bool { return int(a) > int(b)-40 && int(a) < int(b)+40 }
+			return near(c.R, p.R) && near(c.G, p.G) && near(c.B, p.B)
+		}
+		// Where the bar is: the first primary column within 6px of the
+		// row's left edge, on the row's middle line.
+		mid := int(row.Y + row.H/2)
+		left := -100
+		for x := int(row.X) - 6; x <= int(row.X)+6; x++ {
+			if isBar(x, mid) {
+				left = x
+				break
+			}
+		}
+		if left != int(row.X) {
+			t.Errorf("%d wide: the edge bar starts at x=%d, the row at x=%.0f", w, left, row.X)
+			continue
+		}
+		top, bottom := mid, mid
+		for isBar(left, top-1) {
+			top--
+		}
+		for isBar(left, bottom+1) {
+			bottom++
+		}
+		got, want := float32(bottom-top+1), row.H-8
+		if got < want-2 || got > want+1 {
+			t.Errorf("%d wide: the edge bar is %.0f tall in a row %.0f tall, want %.0f (4 short of each end)", w, got, row.H, want)
+		}
+	}
+}

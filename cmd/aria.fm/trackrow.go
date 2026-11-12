@@ -30,12 +30,12 @@ type trackRowOpts struct {
 func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOpts, w float32) {
 	k := &s.k
 	sm, md := w >= bpSM, w >= bpMD
-	row := ui.ButtonBase(c.Key(key)).PaddingY(6).Radius(rounded).Label(t.Name)
+	const padY = 6
+	padX := float32(6)
 	if sm {
-		row.PaddingX(8)
-	} else {
-		row.PaddingX(6)
+		padX = 8
 	}
+	row := ui.ButtonBase(c.Key(key)).PaddingX(padX).PaddingY(padY).Radius(rounded).Label(t.Name)
 	if o.onPlay != nil || o.current {
 		row.Cursor(ui.CursorPointer)
 	}
@@ -75,7 +75,10 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 		}
 		ui.Row(c).Grow(1).MinWidth(0).Gap(gap).AlignItems(ui.Center).Children(func() {
 			if o.current {
-				ui.Box(c).Absolute().Left(-8).Top(4).Bottom(4).Width(2).Radius(roundFull).Background(k.primary)
+				// `absolute left-0 top-1 bottom-1` on the ROW. This box is
+				// placed from the row's content box, so the row's own
+				// padding comes off each inset (aria.fm-i24e.19.48).
+				ui.Box(c).Absolute().Left(-padX).Top(4 - padY).Bottom(4 - padY).Width(2).Radius(roundFull).Background(k.primary)
 			}
 			s.rowLead(c, t, o, size, hover)
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
