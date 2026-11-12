@@ -27,9 +27,9 @@ func signInLogFixture() string {
 		`2026/09/18 14:02:19 auth: callback hit /callback?code=` + fakeCode + `&state=7f3a9c`,
 		`2026/09/18 14:02:20 auth: token exchange ok`,
 		`2026/09/18 14:02:20 DEBUG tok=&auth.Token{AccessToken:"` + fakeAccess + `", RefreshToken:"` + fakeRefresh + `", Scope:"streaming"}`,
-		`2026/09/18 14:02:20 aria: SignIn succeeded (web api grant)`,
+		`2026/09/18 14:02:20 aria: SignIn: first consent done, opening the next`,
 		`2026/09/18 14:02:20 auth: listening for callback on 127.0.0.1:5588`,
-		`2026/09/18 14:02:31 aria: SignIn succeeded (librespot grant)`,
+		`2026/09/18 14:02:31 aria: SignIn succeeded`,
 		`2026/09/18 14:02:31 auth: POST body grant_type=refresh_token&refresh_token=` + fakeRefresh,
 		`2026/09/18 14:02:32 spclient: GET /connect-state Authorization: Bearer ` + fakeAccess,
 		`2026/09/18 14:02:33 aria: startSession: get access token: context deadline exceeded`,
@@ -89,7 +89,7 @@ func TestRedactKeepsWhatTheReviewerNeeds(t *testing.T) {
 	out := RedactLines(signInLogFixture())
 	for _, keep := range []string{
 		MarkerWebAPIGrant,
-		MarkerLibrespotGrant,
+		MarkerSessionGrant,
 		// The two client ids are 32 hex chars and non-secret; the 40-char
 		// threshold spares them.
 		"1c4416e8bb8a4a09979dd5d7638c83a6",
