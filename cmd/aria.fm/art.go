@@ -86,7 +86,8 @@ type artwork struct {
 	// failed are the loads that didn't come back, each on FadeImg's
 	// backoff, and asked the frame each key not yet in hand was last asked
 	// for on, which tells whether what draws it is still mounted
-	// (artretry.go). after is the timer the backoff waits on.
+	// (artretry.go); a failure nothing asks for is forgotten (forget).
+	// after is the timer the backoff waits on.
 	failed map[string]*artFail
 	asked  map[string]uint64
 	after  func(d time.Duration, fn func())
@@ -193,6 +194,7 @@ func (a *artwork) begin(n uint64) {
 	a.peak, a.shown = max(a.peak, a.shown), 0
 	a.trim()
 	a.trimPalettes()
+	a.forget()
 	if len(a.waited[0])+len(a.waited[1]) > 0 {
 		a.waited[0], a.waited[1] = a.waited[1], a.waited[0]
 		clear(a.waited[0])

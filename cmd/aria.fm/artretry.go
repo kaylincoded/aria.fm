@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // A cover that fails to load (aria.fm-i24e.19.29).
 //
@@ -90,4 +93,29 @@ func (a *artwork) asking(key string) {
 	}
 	delete(a.failed, key)
 	a.start(key, f.job)
+}
+
+// forget drops the failures nothing has asked for since the frame before
+// last, with what was kept of them: the key asked, its nil in the map, and
+// a larger decode it was for. Each kept an entry for the session, one per
+// URL whose budget ran out (aria.fm-i24e.32). Nothing is lost by it: such a
+// key asked for again is a new mount, which starts over with the full
+// budget whether its failure was kept (asking) or not (a first load); and a
+// wait still out for it finds its failure gone and starts nothing (fail).
+// What is drawn asks on every frame, so what shows keeps its failure and
+// its place in the backoff.
+func (a *artwork) forget() {
+	for key := range a.failed {
+		if a.asked[key]+1 >= a.frame {
+			continue
+		}
+		delete(a.failed, key)
+		delete(a.asked, key)
+		if bmp, ok := a.m[key]; ok && bmp == nil {
+			delete(a.m, key)
+		}
+		if url, ok := strings.CutPrefix(key, "grow:"); ok {
+			delete(a.growing, url)
+		}
+	}
 }
