@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -398,6 +399,14 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 		})
 	}
 	s.commitWheelSeek(c)
+	// Shift with an arrow steps the line as the arrow alone does, to be
+	// committed on key-up the same way (shiftedArrow).
+	shifted := false
+	if d := shiftedArrow(sl); d != 0 && !idle && !parked {
+		const step = 1000
+		s.st.seeking = min(dur, max(0, math.Round((s.st.seeking+d*step)/step)*step))
+		shifted = true
+	}
 	barCell(c, sl, idle, 160*time.Millisecond)
 	hot := sl.Hovered() || sl.Dragging() || sl.FocusVisible()
 	// Read out of the frame, so the Draw closes over values and not over
@@ -471,7 +480,7 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 		commit = s.st.keyUp || !sl.Focused()
 	case s.st.dragging:
 		commit = true
-	case sl.Changed():
+	case sl.Changed() || shifted:
 		// A tap whose key-up came before this frame was built is already
 		// over.
 		if s.st.keyUp {
@@ -549,9 +558,31 @@ func (s *shell) volume(c *ui.Context, width float32, down bool) {
 		d := 10 * g
 		p.Fill(ui.Rect{X: x0 + w*at - d/2, Y: y - d/2, W: d, H: d}, k.foreground, d/2)
 	})
-	if sl.Changed() {
+	changed := sl.Changed()
+	if d := shiftedArrow(sl); d != 0 {
+		if v := min(100, max(0, s.st.volume+d)); v != s.st.volume {
+			s.st.volume, changed = v, true
+		}
+	}
+	if changed {
 		s.sendVolume()
 	}
+}
+
+// shiftedArrow is the way a Shift+arrow pressed on the focused slider sl
+// points: 1 for → and ↑, -1 for ← and ↓, 0 for none. A browser's range input
+// steps on an arrow whatever modifiers are held (Chromium's steps one step
+// with Shift, as with none), and the keymap leaves a focused range its
+// arrows; MyGo's slider answers only the bare ones, so the shifted ones are
+// stepped here (aria.fm-i24e.23).
+func shiftedArrow(sl ui.Element) float64 {
+	switch {
+	case sl.Shortcut(ui.Shift, ui.KeyRight), sl.Shortcut(ui.Shift, ui.KeyUp):
+		return 1
+	case sl.Shortcut(ui.Shift, ui.KeyLeft), sl.Shortcut(ui.Shift, ui.KeyDown):
+		return -1
+	}
+	return 0
 }
 
 // sendVolume is NowPlayingBar's handleVolume: the slider's value goes to

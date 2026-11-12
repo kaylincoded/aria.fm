@@ -404,3 +404,66 @@ func TestPaletteArtistLineEndsWithAnEllipsis(t *testing.T) {
 		}
 	}
 }
+
+// Shift with an arrow on a focused slider steps it, as the arrow alone
+// does. Chromium's range input takes an arrow whatever modifiers are held
+// (run headless, 153: Shift, Ctrl or Alt with any arrow moves a range one
+// step and fires input and change), and useGlobalShortcuts leaves a focused
+// range its arrows (`inputType === "range" && e.key.startsWith("Arrow")`),
+// so the volume moves a point and the seek line a second, committed on
+// key-up like any arrow's. MyGo's slider answers the bare arrows only, and
+// a shifted one did nothing at all.
+func TestShiftArrowStepsTheFocusedSlider(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1280, 800, false)
+	rec := &pbSeeks{Backend: s.b}
+	s.b = rec
+
+	r := found(t, tt, "Volume")
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	settle(tt)
+	pbQuiet(calls)
+	if !tt.Focused("Volume") {
+		t.Fatal("setup: the volume slider doesn't have the focus")
+	}
+	for _, c := range []struct {
+		name string
+		key  ui.Key
+		by   float64
+	}{{"→", ui.KeyRight, 1}, {"←", ui.KeyLeft, -1}, {"↑", ui.KeyUp, 1}, {"↓", ui.KeyDown, -1}} {
+		was := s.st.volume
+		tt.Key(ui.Shift, c.key)
+		settle(tt)
+		if got := pbQuiet(calls); s.st.volume != was+c.by || !hasCall(got, "volume") {
+			t.Errorf("Shift+%s on the focused volume slider: volume %v to %v, calls %q; a browser steps it by %v and the frontend sends it",
+				c.name, was, s.st.volume, got, c.by)
+		}
+	}
+	if len(rec.seeks) != 0 {
+		t.Errorf("Shift with an arrow on the volume slider seeked: %v", rec.seeks)
+	}
+
+	s, tt, calls = newTestShell(t, 1280, 800, false)
+	rec = &pbSeeks{Backend: s.b}
+	s.b = rec
+	focusSeek(t, tt)
+	pbQuiet(calls)
+	at := s.st.positionMs(tt.Now())
+	tt.Key(ui.Shift, ui.KeyRight)
+	settle(tt)
+	pbQuiet(calls)
+	// The slider's own step, once, from where it stood: not the keymap's
+	// five seconds, and not nothing.
+	if len(rec.seeks) != 1 || rec.seeks[0] < at+1000 || rec.seeks[0] >= at+2000 {
+		t.Fatalf("Shift+→ on the focused seek line from %d sent seeks %v; a browser steps it one second, committed on key-up", at, rec.seeks)
+	}
+	rec.seeks = nil
+	tt.Key(ui.Shift, ui.KeyLeft)
+	settle(tt)
+	pbQuiet(calls)
+	if len(rec.seeks) != 1 || rec.seeks[0] < at || rec.seeks[0] >= at+1000 {
+		t.Errorf("Shift+← on the focused seek line sent seeks %v; want one second back, to %d", rec.seeks, at)
+	}
+	if s.st.dragging {
+		t.Error("after the key-up the seek line is still held")
+	}
+}
