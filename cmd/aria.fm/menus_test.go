@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/pkg/types"
 )
 
 // Two ways to queue a track, as in the TSX: a row's button and the palette
@@ -63,6 +65,15 @@ type rowsBackend struct {
 	artistsFollowed bool
 	checkErr        error
 	albumChecks     atomic.Int32
+	// top replaces the fixture artist's top tracks when set.
+	top []types.Track
+}
+
+func (b *rowsBackend) GetArtistTopTracks(id string) ([]types.Track, error) {
+	if b.top != nil {
+		return b.top, nil
+	}
+	return b.fixture.GetArtistTopTracks(id)
 }
 
 func (b *rowsBackend) CheckSavedAlbums(ids []string) ([]bool, error) {

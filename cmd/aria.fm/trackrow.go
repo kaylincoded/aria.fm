@@ -111,7 +111,10 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 			})
 			if !o.dense && !o.hideAlbum && md {
 				ui.Row(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					b := ui.ButtonBase(c.Key("album")).Justify(ui.Start).MinWidth(0).Label(t.Album.Name)
+					// The button shrinks with its cell (truncate max-w-full):
+					// a main-axis child that didn't would draw a long name
+					// over the heart and the duration (aria.fm-i24e.19.14).
+					b := ui.ButtonBase(c.Key("album")).Justify(ui.Start).MinWidth(0).Shrink(1).Label(t.Album.Name)
 					if b.Clicked() {
 						if t.Album.ID != "" {
 							s.hintAlbum(&t.Album)
