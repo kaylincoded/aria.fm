@@ -2,7 +2,7 @@
 Type=Application
 Name=aria.fm
 Comment=Native Spotify desktop client
-Exec=aria
+Exec=aria-fm
 Icon=fm.aria.Client
 Categories=AudioVideo;Audio;Player;
 Keywords=Spotify;Music;Player;Streaming;

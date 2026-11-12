@@ -10,7 +10,7 @@
 #         scripts/ci-local.sh --list     # what jobs exist
 #         scripts/ci-local.sh <job>      # some other job
 #
-# Requires docker. First run pulls golang:1.26-trixie (~1 GB) and takes a few
+# Requires docker. First run pulls golang:1.27-trixie (~1 GB) and takes a few
 # minutes; later runs reuse it.
 
 set -uo pipefail

@@ -14,21 +14,49 @@ bd dolt push          # Push beads data to remote
 
 ## Working in a worktree
 
-A fresh `wt switch --create` worktree is a clean checkout, and three build
-inputs are not in git: `frontend/node_modules` (tsc — without it the first
-Taskfile step fails with `tsc: command not found`),
-`internal/librespot/embedded/librespot_ffi.so` (go:embed'ed, so bare
-`go build`/`go test` do not COMPILE without it), and `electron/node_modules`.
+A fresh `wt switch --create` worktree is a clean checkout, and one build
+input is not in git: `internal/librespot/embedded/librespot_ffi.so` (the
+librespot-ffi cdylib, go:embed'ed on linux and darwin, so bare
+`go build`/`go test` do not COMPILE without it).
 
-`.config/wt.toml` installs them — the first two blocking, Electron in the
-background because it pulls ~120MB most sessions never use. Project hooks
+`.config/wt.toml` stages it in a blocking pre-start hook. Project hooks
 require the user's approval once per machine (`wt config approvals add`); an
-agent must not approve them. Without approval, stage them by hand:
+agent must not approve them. Without approval, stage it by hand:
 
 ```bash
-(cd frontend && bun install --frozen-lockfile)   # bun may need ~/.bun/bin on PATH
 bash scripts/fetch-librespot-ffi.sh
 ```
+
+## Working on the app (`cmd/aria.fm`)
+
+aria.fm is one Go executable: `cmd/aria.fm` draws the whole UI with MyGo's
+native `ui` package and calls `app.App` in-process. There is no frontend
+directory, no Electron, no HTTP API and no Node or Bun in the build.
+`docs/architecture.md` describes the structure.
+
+- **Read `cmd/aria.fm/PORTING.md` before writing UI code.** The UI is a 1:1
+  port of the deleted TSX; PORTING.md says how the TSX maps onto MyGo and
+  where a new page, panel, overlay, backend call or toast goes.
+- **`cmd/aria.fm/PARITY.md` is the parity ledger** against the old TSX, one
+  row per source file, deliberate deviations included. A change that departs
+  from the old behavior on purpose gets a row there with its bead id.
+- **Backend calls never run on the main thread.** UI state belongs to it;
+  use `load`, `s.run` or `s.do`, and come back through `update` /
+  `win.Update`.
+- **Tests:** `go test ./...` at the root. The `cmd/aria.fm` tests take about
+  2.5 minutes, and on Linux they need Pango and fontconfig, or MyGo falls
+  back to a stub text engine and the layout tests measure that instead
+  (CI installs `libpangocairo-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core`).
+  `go test ./cmd/aria.fm -run <Name>` for one test.
+- **`ARIA_SHOTS=<dir>`** makes the harness tests write a PNG of each frame
+  they check (`shot(t, …)` in `harness_test.go`). Look at them; a passing
+  layout test is not evidence the screen looks right.
+- **`go run ./cmd/aria.fm -fixture`** draws canned data with no account or
+  network. Without `-fixture` it is the real player: it takes the
+  single-instance lock and starts a Spotify Connect device on the signed-in
+  account, so it collides with an aria.fm the user already has open.
+- Logs: `aria.log` in MyGo's logs directory (`~/.config/aria.fm/logs` on
+  Linux, `~/Library/Logs/aria.fm` on macOS).
 
 ## Non-Interactive Shell Commands
 
@@ -137,19 +165,26 @@ outside git; reference them by path and sha256.
 
 | Gate | What it refuses |
 |---|---|
-| `go test ./...` | Includes `TestAPISurfaceMatchesGolden` — the `/api` route table exists nowhere else, since routes are reflected off `*app.App`. Deleting an exported method deletes an endpoint with no compile error. |
-| | And `TestFrontendRPCNamesAreRegistered` — every `rpc<T>("Name")` in `backend.ts` must resolve to a registered method. |
-| `scripts/check-frontend-contract.sh` | A WebSocket topic the frontend subscribes to that Go never names; a committed spec carrying `test.skip`/`.only`/`.fixme`. |
+| `go test ./...` | Every package's tests, including the `cmd/aria.fm` layout, end-to-end and parity tests (Pango-backed text layout on the Linux runner). |
 | `scripts/check-librespot-events.sh` | An FFI event tag the pinned librespot-ffi emits that `internal/librespot/bindings.go` does not bind (it would arrive as "unknown librespot event" and be dropped), or one bound to the wrong number. |
 | `scripts/check-coverage.sh` | A package below its floor in `scripts/coverage-floors.txt`; a floored package that stops reporting coverage; a floored package whose tests were deleted. Lowering a floor is a one-line diff that needs a reason in the commit message. |
+| `scripts/check-provider-boundary.sh` (and its `.test.sh` fixture table) | Provider-specific lines in `app internal pkg cmd` that differ from the floor in `scripts/provider-boundary-floor.txt`, in either direction (ADR 0001). A reduction lowers the floor in the same commit with `--lower`; raising it needs a reason. |
+| `scripts/proof-gate.test.sh` | The close-discipline gate's own fixture table. |
+| `scripts/fetch-librespot-ffi.test.sh` | A cdylib download that does not match its pinned sha256, a forged cache stamp, a missing or stale pin. |
+| `scripts/pushed-files.test.sh` | The pre-push hook misjudging what a push contains (it once answered "nothing" for every first push of a branch). |
+| `scripts/signin-proof-run.test.sh` | The sign-in rig's fixture table. Only the fixtures run: the live run still drives the deleted `aria-server` and is broken until aria.fm-i24e.9. |
+| `scripts/check-close-proof.sh` | An issue this branch closes without a proof token. |
+| `scripts/release-manifest.sh --self-test` | A reordered asset classification (the arm64 AppImage also matches the generic pattern). |
+| `scripts/verify-release-signatures.sh --self-test` | The signature sweep no longer able to read the trust anchor out of the source. |
+| Cross-compile | `GOOS=darwin` (amd64, arm64) and `GOOS=windows` builds with `CGO_ENABLED=0`, the only merge-time darwin and windows protection. |
 
 Run by hand, not in CI:
 
 - `scripts/ci-local.sh` runs the **real CI job in the real CI image**, via
-  gitlab-ci-local + docker. Two pushes went red because a check passed on a
-  developer machine and failed in the container — go1.27.1 vs go1.26.8
-  statement counting, and jsdom crashing on the Node that `golang:1.26-trixie`
-  ships. Neither was visible locally.
+  gitlab-ci-local (run through `bunx`, so the machine needs bun) + docker.
+  Pushes have gone red because a check passed on a developer machine and
+  failed in the container (go1.27.1 against go1.26.8 statement counting was
+  one), and none of it was visible locally.
 
   **This is wired as a pre-push hook**, so it runs whether or not anyone
   remembers it. Run `scripts/install-hooks.sh` once after cloning — hooks are
@@ -167,23 +202,20 @@ Run by hand, not in CI:
   `publish-copr.sh` both refuse to run until it passes — publishing to a
   package repo is an announcement, and nothing is announced until every
   published asset verifies.
-- `scripts/probe-surface.sh` builds, starts a server on a scratch loopback
-  port, and drives `cmd/surface-probe` against it from outside the process.
-- `scripts/verify-served-bundle.sh <origin>` answers the question a build log
-  cannot: is the bundle being served the one on disk?
 
 ### Things that are not true of this repo
 
-- A production build embeds the frontend into the Go binary. **A build log is
-  not evidence the new bundle is being served; the served hash is.**
 - Release signing uses a password-protected minisign key held offline.
   **Agents structurally cannot sign.** Any step needing a signature is
   human-owned, and so is anything needing real macOS/Windows hardware, root,
   or interactive OAuth consent.
-- `Taskfile.yml` is largely aspirational. The real flow is
-  `cd frontend && bun run build`, then
-  `go build -tags production -o build/bin/aria-server ./cmd/aria-server`,
-  then `cd electron && npm start`.
+- The macOS dmgs are not built in CI. They are cut on a Mac with
+  `scripts/package-native.sh <tag> mac` (Developer ID signing, notarization,
+  `scripts/verify-mac-signature.sh`) and uploaded by hand.
+- The build commands are the Taskfile's: `task dev` (stage the cdylib,
+  `go build -o build/bin/aria.fm ./cmd/aria.fm`, run it; `task dev
+  VERSION=v0.7.4` links a version in), `task test`, and `task build`
+  (`scripts/package-native.sh` for the host OS).
 - The product is **aria.fm**. Never bare "aria" in anything a user reads.
 - Attribute decisions to bead ids in comments, never to people.
 
@@ -205,19 +237,18 @@ scripts/check-coverage.sh --reseed    # rewrite the floors from measurement
 ```
 
 **But reseed from the container, not from your machine.** The floors were
-seeded in CI's image, and a developer machine measures HIGHER — go1.27.1
-against the container's go1.26.8 counts statements differently, by more than
-the script's epsilon:
+seeded in CI's image, and a developer machine can measure differently: when
+they were seeded, go1.27.1 on the desktop and go1.26.8 in the container
+counted statements differently, by more than the script's epsilon:
 
 | package | desktop | container |
 |---|---|---|
 | `app` | 27.4 | 26.7 |
-| `internal/auth` | 59.8 | 59.2 |
 | `internal/imgproxy` | 88.7 | 87.0 |
 | `internal/mpris` | 14.9 | 13.6 |
 
-So a local `--reseed` writes floors CI cannot meet, and the next push fails on
-half a dozen packages that did not regress. Prefer raising the one floor you
+So a local `--reseed` can write floors CI cannot meet, and the next push
+fails on packages that did not regress. Prefer raising the one floor you
 earned, by hand. The pre-push hook runs the real job in the real image, so a
 push is the cheapest way to find out what the container actually measures.
 

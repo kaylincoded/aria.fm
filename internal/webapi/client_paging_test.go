@@ -175,9 +175,10 @@ func TestGetPlaylistTracksAll_Orders(t *testing.T) {
 // /v1/me/following endpoints for the whole-library *All loaders.
 type libraryRT struct {
 	albumTotal   int
-	trackTotal   int   // /v1/me/tracks collection size
-	artistPages  int   // number of /following pages before the cursor empties
-	followingHit int32 // count of /v1/me/following requests
+	nullAlbums   map[int]bool // saved-album rows whose album is null
+	trackTotal   int          // /v1/me/tracks collection size
+	artistPages  int          // number of /following pages before the cursor empties
+	followingHit int32        // count of /v1/me/following requests
 }
 
 func (rt *libraryRT) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -190,7 +191,7 @@ func (rt *libraryRT) RoundTrip(r *http.Request) (*http.Response, error) {
 	case "/v1/me/albums":
 		off, _ := strconv.Atoi(q.Get("offset"))
 		lim, _ := strconv.Atoi(q.Get("limit"))
-		return jsonResp(savedAlbumsPageJSON(off, lim, rt.albumTotal)), nil
+		return jsonResp(savedAlbumsPageJSON(off, lim, rt.albumTotal, rt.nullAlbums)), nil
 	case "/v1/me/following":
 		// Cursor walk: page index encoded in `after` ("" -> page 0).
 		n := atomic.AddInt32(&rt.followingHit, 1)
@@ -218,13 +219,17 @@ func savedTracksPageJSON(off, lim, total int) string {
 	return fmt.Sprintf(`{"total":%d,"items":%s}`, total, b.String())
 }
 
-func savedAlbumsPageJSON(off, lim, total int) string {
+func savedAlbumsPageJSON(off, lim, total int, null map[int]bool) string {
 	end := min(off+lim, total)
 	var b strings.Builder
 	b.WriteByte('[')
 	for i := off; i < end; i++ {
 		if i > off {
 			b.WriteByte(',')
+		}
+		if null[i] {
+			b.WriteString(`{"added_at":"","album":null}`)
+			continue
 		}
 		fmt.Fprintf(&b, `{"added_at":"","album":{"id":"alb%d","name":"A%d","uri":"spotify:album:alb%d"}}`, i, i, i)
 	}
@@ -276,6 +281,26 @@ func TestGetSavedAlbumsAll_OrdersAndUnwraps(t *testing.T) {
 	for i, a := range got {
 		if want := fmt.Sprintf("alb%d", i); a.ID != want {
 			t.Fatalf("album[%d].ID = %q, want %q (out of order or bad unwrap)", i, a.ID, want)
+		}
+	}
+}
+
+// A saved album Spotify no longer has comes back as "album": null. It is
+// dropped, not passed on as an empty album the library would show as a
+// blank card that can't be opened (GetAlbum("") is "missing ids").
+func TestGetSavedAlbumsAll_DropsNullAlbums(t *testing.T) {
+	rt := &libraryRT{albumTotal: 130, nullAlbums: map[int]bool{3: true, 75: true}}
+	c := newStubClient(rt)
+	got, err := c.GetSavedAlbumsAll(context.Background())
+	if err != nil {
+		t.Fatalf("GetSavedAlbumsAll: %v", err)
+	}
+	if len(got) != 128 {
+		t.Fatalf("len = %d, want 128", len(got))
+	}
+	for i, a := range got {
+		if a.ID == "" {
+			t.Fatalf("album[%d] has no id", i)
 		}
 	}
 }

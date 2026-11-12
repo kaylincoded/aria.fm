@@ -1,0 +1,740 @@
+package main
+
+import (
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/settings"
+	"aria.fm/internal/updater"
+)
+
+func init() { registerOverlay("preferences", (*shell).preferences) }
+
+// PreferencesModal.tsx: the in-app overlay that hosts the tabbed prefs UI.
+// Opens on the General tab.
+//
+// Re-fetches settings on every open so external edits to the file show up.
+
+// prefsTabs is the rail, in order: the id the pane keys off, its glyph and
+// its label, which is also the header's title.
+var prefsTabs = []struct{ id, glyph, label string }{
+	{"general", "sliders", "General"},
+	{"appearance", "palette", "Appearance"},
+	{"playback", "music", "Playback"},
+	{"account", "user", "Account"},
+	{"cache", "hard-drive", "Cache"},
+	{"about", "info", "About"},
+}
+
+const (
+	prefsRepoURL    = "https://gitlab.com/cmdly/aria.fm"
+	prefsPrivacyURL = "https://aria.fm/privacy.html"
+)
+
+// prefs is everything the modal keeps between frames. The tab survives a
+// close, as the frontend's does: the component stays mounted and only its
+// `open` prop moves.
+type prefs struct {
+	tab string
+	// settings is the local copy every row edits optimistically, seeded
+	// from the backend each time the modal opens.
+	settings settings.Settings
+	loaded   bool
+	wasOpen  bool
+
+	// Cache: the slider is in GiB integers, where 0 is Unlimited; values
+	// are persisted in bytes.
+	draftGiB        float64
+	confirmingClear bool
+	busy            bool
+
+	// Playback: the EQ's presets and band frequencies come from Go, and a
+	// slider drag persists on a trailing-edge debounce, since SetEQ writes
+	// settings.json on every call.
+	eqDue time.Time
+	// gains is the strip's live value while a drag is in flight; the
+	// sliders write into it in place.
+	gains []float64
+
+	// channel is the update channel as the control shows it, seeded from
+	// the backend and edited optimistically like settings.
+	channel string
+
+	// About.
+	checking, applying, applied bool
+	info                        *updater.UpdateInfo
+	showNotes                   bool
+
+	// Account.
+	signingOut bool
+
+	// presetOpen is PresetSelect's listbox.
+	presetOpen bool
+}
+
+func (s *shell) prefs() *prefs {
+	return featureState(s, "preferences", func() *prefs { return &prefs{tab: "general"} })
+}
+
+// preferences draws the modal, and owns the chord that opens it. It runs
+// every frame, open or not: the theme the app wears is chosen here but
+// belongs to the app, so it boots from here too.
+func (s *shell) preferences(c *ui.Context, w float32) {
+	k := &s.k
+	p := s.prefs()
+	s.bootTheme()
+	// Cmd/Ctrl+, opens Preferences — Spotify/macOS standard. It toggles,
+	// as the frontend's does.
+	if c.Shortcut(ui.Cmd, ui.KeyComma) {
+		s.preferencesOpen = !s.preferencesOpen
+	}
+	if s.preferencesOpen && !p.wasOpen {
+		s.openPreferences(p)
+	}
+	p.wasOpen = s.preferencesOpen
+	if !s.preferencesOpen {
+		return
+	}
+	s.settleSettings(p)
+
+	_, h := c.Size()
+	ui.Overlay(c, func() {
+		// The scrim is its own element under the dialog rather than its
+		// parent: a background paints over its children here.
+		scrim := ui.ButtonBase(c.Key("prefs-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
+			Background(withAlpha(k.scrim, 0.75)).Label("Close preferences")
+		if scrim.Clicked() {
+			s.closePreferences()
+		}
+		if scrim.OverlayShortcut(0, ui.KeyEscape) {
+			// Escape closes the preset listbox before the modal, as the
+			// frontend captures it there.
+			if p.presetOpen {
+				p.presetOpen = false
+			} else {
+				s.closePreferences()
+			}
+		}
+		// PassThrough so a press beside the dialog reaches the scrim under
+		// it, which closes.
+		ui.Row(c).Key("prefs-center").Absolute().Top(0).Left(0).Right(0).Bottom(0).
+			Justify(ui.Center).AlignItems(ui.Center).PassThrough().Children(func() {
+			// Below sm the rail becomes a strip across the top, leaving the
+			// content full width on a phone (aria.fm-b0a4).
+			stack := ui.Row
+			if w < bpSM {
+				stack = ui.Column
+			}
+			stack(c).Key("prefs").Label("Preferences").Width(min(720, w*0.9)).Height(min(520, h*0.9)).
+				AlignItems(ui.Stretch).Radius(rounded).Background(k.card).
+				BorderWidth(1).BorderColor(k.border).
+				Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Clip().Children(func() {
+				s.prefsRail(c, p, w)
+				// MinHeight(0) as well as MinWidth(0): below sm the dialog
+				// is a COLUMN, and without it a tall tab (Playback's EQ)
+				// overflows and the settings-path footer gets cut off
+				// (aria.fm-34hv).
+				ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+					s.prefsHeader(c, p, w)
+					ui.Scroll(c).Grow(1).MinHeight(0).PaddingX(20).PaddingY(16).Children(func() {
+						switch p.tab {
+						case "general":
+							s.generalTab(c, p)
+						case "appearance":
+							s.appearanceTab(c, p, w)
+						case "playback":
+							s.playbackTab(c, p)
+						case "account":
+							s.accountTab(c, p)
+						case "cache":
+							s.cacheTab(c, p)
+						case "about":
+							s.aboutTab(c, p)
+						}
+					})
+					if path, done, _ := load(s, "settings-path", func(b Backend) (string, error) {
+						return b.SettingsPath(), nil
+					}); done && path != "" {
+						ui.Row(c).Shrink(0).PaddingX(20).PaddingY(8).BorderWidth(1, 0, 0, 0).BorderColor(k.border).Children(func() {
+							ui.Text(c, strings.ToUpper(path)).Font(fontMono).FontSize(text10).LetterSpacing(1).
+								TextColor(withAlpha(k.mutedForeground, 0.5)).SingleLine().MinWidth(0)
+						})
+					}
+				})
+			})
+		})
+	})
+}
+
+// openPreferences is the modal's open effect: every value it shows is
+// re-fetched, so an external edit to settings.json appears here.
+func (s *shell) openPreferences(p *prefs) {
+	p.loaded = false
+	p.channel = ""
+	for _, key := range []string{"settings", "cache-stats", "settings-path", "update-channel", "install-source"} {
+		s.forget(key)
+	}
+}
+
+// settleSettings seeds the local copy once the fetch lands. Every row edits
+// that copy and calls the backend; a failure puts the old value back.
+func (s *shell) settleSettings(p *prefs) {
+	if p.loaded {
+		return
+	}
+	cfg, done, _ := load(s, "settings", func(b Backend) (settings.Settings, error) {
+		return b.GetSettings(), nil
+	})
+	if !done {
+		return
+	}
+	p.loaded = true
+	p.settings = cfg
+	p.gains = append([]float64(nil), cfg.Audio.EQ.Gains...)
+	p.draftGiB = bytesToGiB(cfg.Cache.AudioLimitBytes)
+}
+
+// prefsSave is the shape every row in here has: the change shows at once,
+// the backend hears about it beside the main thread, and a failure puts the
+// old value back with a toast.
+func (s *shell) prefsSave(name, failMsg string, revert func(), call func() error) {
+	go func() {
+		if err := call(); err != nil {
+			s.update(func() {
+				revert()
+				s.toast(formatError(err, failMsg), toastError, "")
+			})
+		}
+	}()
+}
+
+// prefsRail is the tab rail: a column at sm and up, a strip across the top
+// of the dialog below it.
+func (s *shell) prefsRail(c *ui.Context, p *prefs, w float32) {
+	k := &s.k
+	sm := w >= bpSM
+	// items-center is the strip's only: in the column, stretched tabs
+	// share one icon axis and the active fill spans the row (aria.fm-p5no).
+	stack := ui.Row
+	if sm {
+		stack = ui.Column
+	}
+	rail := stack(c).Key("rail").Shrink(0).PaddingX(8).
+		Background(withAlpha(k.secondary, 0.3))
+	if sm {
+		rail.Width(176).Gap(2).AlignItems(ui.Stretch).PaddingY(12).
+			BorderWidth(0, 1, 0, 0).BorderColor(k.border)
+	} else {
+		rail.Gap(4).AlignItems(ui.Center).PaddingY(8).
+			BorderWidth(0, 0, 1, 0).BorderColor(k.border)
+	}
+	rail.Children(func() {
+		// The rail's own caption. A horizontal strip is self-evident and
+		// the pane's name is already in the header beside it.
+		if sm {
+			ui.Row(c).PaddingX(12).PaddingY(8).Margin(0, 0, 4, 0).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, icon("settings")).FontSize(12).TextColor(withAlpha(k.mutedForeground, 0.6))
+				ui.Text(c, "PREFERENCES").Font(fontMono).FontSize(text10).LetterSpacing(1).
+					TextColor(withAlpha(k.mutedForeground, 0.6))
+			})
+		}
+		for _, t := range prefsTabs {
+			active := p.tab == t.id
+			b := ui.ButtonBase(c.Key("tab-" + t.id)).PaddingX(12).PaddingY(6).Radius(rounded).
+				Label(t.label).Tooltip(t.label)
+			ink := k.mutedForeground
+			switch {
+			case active:
+				b.Background(k.secondary)
+				ink = k.foreground
+			case b.Hovered():
+				b.Background(withAlpha(k.secondary, 0.6))
+				ink = k.foreground
+			}
+			if b.Clicked() {
+				p.tab = t.id
+			}
+			b.Children(func() {
+				ui.Row(c).Grow(1).Gap(10).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, icon(t.glyph)).FontSize(14).TextColor(ink)
+					// Only the active tab is labeled below sm: five labels
+					// don't fit across a phone, and the one label doubles
+					// as the pane title.
+					if active || sm {
+						ui.Text(c, t.label).FontSize(textSM).TextColor(ink)
+					}
+				})
+			})
+		}
+		// Below sm the strip is the modal's top row, so close lives here;
+		// at sm+ the header carries it.
+		if !sm {
+			ui.Spacer(c)
+			if s.prefsClose(c, "close-strip").Clicked() {
+				s.closePreferences()
+			}
+		}
+	})
+}
+
+// prefsHeader is the pane's title row. Hidden below sm: the active tab
+// names itself in the strip, so this would repeat it and cost 44px of a
+// phone's height.
+func (s *shell) prefsHeader(c *ui.Context, p *prefs, w float32) {
+	if w < bpSM {
+		return
+	}
+	k := &s.k
+	ui.Row(c).Shrink(0).PaddingX(20).PaddingY(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).
+		BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
+		ui.Text(c, prefsTabTitle(p.tab)).FontSize(textSM).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
+		if s.prefsClose(c, "close-header").Clicked() {
+			s.closePreferences()
+		}
+	})
+}
+
+func prefsTabTitle(id string) string {
+	for _, t := range prefsTabs {
+		if t.id == id {
+			return t.label
+		}
+	}
+	return ""
+}
+
+func (s *shell) prefsClose(c *ui.Context, key string) ui.Element {
+	k := &s.k
+	return s.glyphPad(c, key, "x", "Close preferences", 16, 4, withAlpha(k.mutedForeground, 0.8))
+}
+
+// prefsRow is the shape of a preference: its name and a sentence under it
+// on the left, its control on the right.
+func (s *shell) prefsRow(c *ui.Context, key, title, desc string, control func()) {
+	k := &s.k
+	ui.Row(c).Key(key).Gap(16).AlignItems(ui.Start).Justify(ui.SpaceBetween).Children(func() {
+		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+			ui.Text(c, title).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.9))
+			ui.Text(c, desc).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7))
+		})
+		ui.Row(c).Shrink(0).Margin(2, 0, 0, 0).Children(control)
+	})
+}
+
+// prefsRule is the <hr className="border-border"> between sections.
+func (s *shell) prefsRule(c *ui.Context, key string) {
+	ui.Box(c).Key(key).Height(1).Shrink(0).Background(s.k.border)
+}
+
+// toggleSwitch is Toggle.tsx: a 36×20 pill whose 14px knob slides. The
+// frontend uses it instead of a checkbox anywhere a boolean preference
+// shows up; its slide is the motion track's (aria.fm-epux.9).
+func (s *shell) toggleSwitch(c *ui.Context, key string, checked bool, label string) bool {
+	k := &s.k
+	b := ui.ButtonBase(c.Key(key)).Size(36, 20).Shrink(0).Radius(roundFull).
+		Label(label)
+	x := float32(3)
+	if checked {
+		b.Background(k.primary)
+		x = 18
+	} else {
+		b.Background(k.secondary).BorderWidth(1).BorderColor(k.border)
+	}
+	b.Children(func() {
+		ui.Box(c).Absolute().Left(x).Top(3).Size(14, 14).Radius(roundFull).Background(k.primaryFg).
+			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.3))
+	})
+	return b.Clicked()
+}
+
+// generalTab hosts app-level preferences: display scale, update checks,
+// What's New, and the hotkey-hints mode.
+func (s *shell) generalTab(c *ui.Context, p *prefs) {
+	ui.Column(c).Gap(16).Children(func() {
+		s.displayScaleRow(c)
+
+		autoCheck := p.settings.Update.AutoCheck
+		s.prefsRow(c, "auto-check", "Check for updates on launch",
+			"Quietly checks GitLab releases when aria.fm starts. Manual checks in About work either way.", func() {
+				if s.toggleSwitch(c, "auto-check-toggle", autoCheck, "Check for updates on launch") && p.loaded {
+					p.settings.Update.AutoCheck = !autoCheck
+					s.prefsSave("SetAutoCheckUpdates", "Couldn't save setting",
+						func() { p.settings.Update.AutoCheck = autoCheck },
+						func() error { return s.b.SetAutoCheckUpdates(!autoCheck) })
+				}
+			})
+
+		s.updateChannelRow(c, p)
+
+		whatsNewAuto := p.settings.Update.WhatsNewAutoShow
+		s.prefsRow(c, "whats-new-auto", "Show What's New after updates",
+			"A short summary of what changed, once per version. Always reachable from About.", func() {
+				if s.toggleSwitch(c, "whats-new-toggle", whatsNewAuto, "Show What's New after updates") && p.loaded {
+					p.settings.Update.WhatsNewAutoShow = !whatsNewAuto
+					s.prefsSave("SetWhatsNewAutoShow", "Couldn't save setting",
+						func() { p.settings.Update.WhatsNewAutoShow = whatsNewAuto },
+						func() error { return s.b.SetWhatsNewAutoShow(!whatsNewAuto) })
+				}
+			})
+
+		s.prefsRow(c, "hotkey-hints", "Hotkey hints",
+			"The key caps next to Library and Search, and in the command palette.", func() {
+				s.hintModes(c, p)
+			})
+	})
+}
+
+// installedBy names each package manager in "Installed …" (aria.fm-pekr.4).
+var installedBy = map[string]string{
+	"aur":      "from the AUR",
+	"copr":     "from COPR",
+	"apt":      "with apt",
+	"flatpak":  "as a Flatpak",
+	"homebrew": "with Homebrew",
+}
+
+const betaElsewhere = "Beta builds come as the AppImage, the macOS app and the Windows installer."
+
+// updateChannelRow is the Electron Preferences' update channel, as both
+// shipped it (aria.fm-pekr.3, aria.fm-pekr.4). A self-updating install gets
+// Stable / Beta; a package manager's install cannot follow that, so it gets
+// who installed it and, where the manager has a beta package, the command
+// that swaps it in, to copy and run in a terminal: the app never runs it.
+func (s *shell) updateChannelRow(c *ui.Context, p *prefs) {
+	channel, chDone, _ := load(s, "update-channel", func(b Backend) (string, error) { return b.GetUpdateChannel(), nil })
+	src, srcDone, _ := load(s, "install-source", func(b Backend) (updater.InstallSource, error) { return b.GetInstallSource(), nil })
+	if !chDone || !srcDone {
+		return
+	}
+	if p.channel == "" {
+		p.channel = channel
+	}
+
+	if src.Manager != "" {
+		s.managedChannelRow(c, src)
+		return
+	}
+	s.prefsRow(c, "update-channel", "Update channel",
+		"Beta gets release candidates before they ship. Going back to Stable keeps the version you have until a newer release.",
+		func() { s.channelChoice(c, p) })
+}
+
+// channelChoice is the Stable / Beta segmented control, hintModes' grammar.
+func (s *shell) channelChoice(c *ui.Context, p *prefs) {
+	k := &s.k
+	ui.Row(c).Key("update-channel-choice").Shrink(0).Padding(2).Radius(rounded).BorderWidth(1).BorderColor(k.border).
+		Background(withAlpha(k.background, 0.6)).Children(func() {
+		for _, ch := range []struct{ value, label string }{{"stable", "Stable"}, {"beta", "Beta"}} {
+			b := ui.ButtonBase(c.Key("channel-" + ch.value)).PaddingX(10).PaddingY(4).Radius(roundMD).
+				Label(ch.label)
+			ink := k.mutedForeground
+			switch {
+			case p.channel == ch.value:
+				b.Background(k.secondary)
+				ink = k.foreground
+			case b.Hovered():
+				ink = k.foreground
+			}
+			if b.Clicked() && p.channel != ch.value {
+				prev, next := p.channel, ch.value
+				p.channel = next
+				s.prefsSave("SetUpdateChannel", "Couldn't save setting",
+					func() { p.channel = prev },
+					func() error { return s.b.SetUpdateChannel(next) })
+			}
+			b.Children(func() { ui.Text(c, ch.label).FontSize(textXS).TextColor(ink).NoWrap() })
+		}
+	})
+}
+
+// managedChannelRow is the row for a package manager's install.
+func (s *shell) managedChannelRow(c *ui.Context, src updater.InstallSource) {
+	k := &s.k
+	by := installedBy[src.Manager]
+	onBeta := src.Channel == updater.ChannelBeta
+	var detail string
+	switch {
+	case src.OtherPackage != "" && src.SwitchCommand != "" && onBeta:
+		detail = "Installed " + by + " as " + src.Package + ", the beta. To go back to stable, run:"
+	case src.OtherPackage != "" && src.SwitchCommand != "":
+		detail = "Installed " + by + " as " + src.Package + ". To get beta builds, run:"
+	case src.OtherPackage != "" && onBeta:
+		detail = "Installed " + by + " as " + src.Package + ", the beta. Install " + src.OtherPackage + " to go back to stable."
+	case src.OtherPackage != "":
+		detail = "Installed " + by + " as " + src.Package + ". Install " + src.OtherPackage + " to get beta builds."
+	case by != "":
+		detail = "Installed " + by + ", which has no beta builds yet. " + betaElsewhere
+	default:
+		detail = "Installed by your package manager, which updates it. " + betaElsewhere
+	}
+	ui.Column(c).Key("update-channel").Gap(6).Children(func() {
+		// Title and description as prefsRow sets them, with no gap between.
+		ui.Column(c).Children(func() {
+			ui.Text(c, "Update channel").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.9))
+			ui.Text(c, detail).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7))
+		})
+		if src.SwitchCommand == "" {
+			return
+		}
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Grow(1).Basis(0).MinWidth(0).PaddingX(10).PaddingY(4).Radius(roundMD).
+				BorderWidth(1).BorderColor(k.border).Background(withAlpha(k.background, 0.6)).Children(func() {
+				ui.Text(c, src.SwitchCommand).Font(fontMono).FontSize(textXS).
+					TextColor(withAlpha(k.foreground, 0.9)).MaxLines(1).Ellipsis("…")
+			})
+			b := ui.ButtonBase(c.Key("copy-switch-command")).PaddingX(12).PaddingY(4).Radius(rounded).
+				BorderWidth(1).BorderColor(k.border).Label("Copy")
+			ink := withAlpha(k.mutedForeground, 0.9)
+			if b.Hovered() {
+				ink = k.foreground
+			}
+			if b.Clicked() {
+				s.pendingClipboard = src.SwitchCommand
+				s.toast("Command copied to clipboard", toastInfo, "switch-command")
+			}
+			b.Children(func() { ui.Text(c, "Copy").FontSize(textXS).TextColor(ink).NoWrap() })
+		})
+	})
+}
+
+// hintModes is the hotkey-hints segmented control, the same track-and-thumb
+// grammar as the Toggle above; loose text options would read as a tab
+// strip.
+func (s *shell) hintModes(c *ui.Context, p *prefs) {
+	k := &s.k
+	current := hintMode(p.settings.UI.HotkeyHints)
+	ui.Row(c).Shrink(0).Padding(2).Radius(rounded).BorderWidth(1).BorderColor(k.border).
+		Background(withAlpha(k.background, 0.6)).Children(func() {
+		for _, m := range []struct{ mode, label string }{
+			{"always", "Always"},
+			{"hold", "While holding " + modKeyName()},
+			{"never", "Never"},
+		} {
+			b := ui.ButtonBase(c.Key("hint-" + m.mode)).PaddingX(10).PaddingY(4).Radius(roundMD).
+				Label(m.label)
+			ink := k.mutedForeground
+			switch {
+			case current == m.mode:
+				b.Background(k.secondary)
+				ink = k.foreground
+			case b.Hovered():
+				ink = k.foreground
+			}
+			if b.Clicked() && p.loaded && current != m.mode {
+				next := m.mode
+				p.settings.UI.HotkeyHints = next
+				s.setHintMode(next) // live — every KeyCaps reacts at once
+				s.prefsSave("SetHotkeyHints", "Couldn't save setting",
+					func() { p.settings.UI.HotkeyHints = current; s.setHintMode(current) },
+					func() error { return s.b.SetHotkeyHints(next) })
+			}
+			b.Children(func() { ui.Text(c, m.label).FontSize(textXS).TextColor(ink).NoWrap() })
+		}
+	})
+}
+
+// hintMode reads the stored value the way lib/hintPrefs does: anything
+// unknown, including the empty default, is "hold".
+func hintMode(raw string) string {
+	switch raw {
+	case "always", "hold", "never":
+		return raw
+	}
+	return "hold"
+}
+
+// modKeyName is the modifier the hints and the zoom chords name, as
+// isDarwinShell decides it for the web client.
+func modKeyName() string {
+	if ui.Cmd == ui.Super {
+		return "⌘"
+	}
+	return "Ctrl"
+}
+
+// displayScaleRow is the discoverable half of the mod +/-/0 chords
+// (aria.fm-js84).
+//
+// Reset sits in a fixed-width slot so the stepper doesn't jump when it
+// appears, and shows only off-default.
+func (s *shell) displayScaleRow(c *ui.Context) {
+	k := &s.k
+	z := s.zoom()
+	mod := modKeyName()
+	desc := "Everything grows together — text, art and controls. " + mod + " + and " + mod + " − anywhere in the app."
+	if !zoomSupported() {
+		desc = "Your browser's own zoom controls this when aria.fm runs in a tab."
+	}
+	s.prefsRow(c, "display-scale", "Display scale", desc, func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Width(56).Justify(ui.End).Children(func() {
+				if !zoomSupported() || z.factor == defaultZoom {
+					return
+				}
+				b := ui.ButtonBase(c.Key("zoom-reset")).Label("Reset")
+				ink := k.mutedForeground
+				if b.Hovered() {
+					ink = k.foreground
+				}
+				if b.Clicked() {
+					s.zoomReset(c.Now())
+				}
+				b.Children(func() { ui.Text(c, "Reset").FontSize(textXS).TextColor(ink) })
+			})
+			// Same recessed track as the hotkey-hint segmented control,
+			// holding a stepper instead of options: minus, the live value,
+			// plus.
+			ui.Row(c).Padding(2).Radius(rounded).BorderWidth(1).BorderColor(k.border).
+				Background(withAlpha(k.background, 0.6)).AlignItems(ui.Center).Children(func() {
+				s.zoomStepButton(c, "zoom-out", "minus", "Decrease display scale", -1, z.factor <= zoomSteps[0])
+				// Tabular width so the buttons don't re-center on every step.
+				ui.Text(c, zoomLabel(z.factor)).Width(44).TextAlign(ui.Center).FontSize(textXS).
+					FontFeatures("tnum").TextColor(withAlpha(k.foreground, 0.9))
+				s.zoomStepButton(c, "zoom-in", "plus", "Increase display scale", 1, z.factor >= zoomSteps[len(zoomSteps)-1])
+			})
+		})
+	})
+}
+
+func (s *shell) zoomStepButton(c *ui.Context, key, glyph, label string, direction int, atEnd bool) {
+	k := &s.k
+	disabled := !zoomSupported() || atEnd
+	b := ui.ButtonBase(c.Key(key)).PaddingX(8).PaddingY(4).Radius(roundMD).Label(label).
+		Disabled(disabled)
+	ink := k.mutedForeground
+	if b.Hovered() && !disabled {
+		ink = k.foreground
+	}
+	if b.Clicked() && !disabled {
+		s.zoomStep(direction, c.Now())
+	}
+	b.Opacity(dim(disabled, 0.3)).Children(func() { ui.Icon(c, icon(glyph)).FontSize(13).TextColor(ink) })
+}
+
+// appearanceTab is Preferences ▸ Appearance (aria.fm-dxxs).
+//
+// The list: aria.fm first, then the built-ins, then anything the user
+// authored, then Omarchy only when a desktop theme was detected
+// (docs/theming.md). Selecting applies immediately, with no Save button.
+func (s *shell) appearanceTab(c *ui.Context, p *prefs, w float32) {
+	k := &s.k
+	t := s.theme()
+	current := p.settings.UI.Theme
+	if current == "" {
+		current = nativeTheme
+	}
+	ui.Column(c).Gap(16).Children(func() {
+		ui.Column(c).Children(func() {
+			ui.Text(c, "Theme").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.9))
+			ui.Text(c, "Pick the vibe that matches your personality (or desktop theme).").
+				FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7))
+		})
+		// A stored theme this build cannot resolve already fell back at
+		// startup. Say so here rather than leaving the list looking like
+		// nothing is selected.
+		if t.fallback != "" {
+			ui.Row(c).PaddingX(12).PaddingY(8).Radius(roundMD).BorderWidth(1).
+				BorderColor(withAlpha(k.warning, 0.5)).Background(withAlpha(k.warning, 0.1)).Children(func() {
+				ui.Text(c, t.fallback).FontSize(textXS).TextColor(withAlpha(k.foreground, 0.8)).Grow(1).MinWidth(0)
+			})
+		}
+		// A grid of tiles, each a miniature aria.fm (aria.fm-gqjo): the
+		// ground carrying text and the rose tells palettes apart, where the
+		// near-invisible surface ramp didn't.
+		columns := 2
+		if w >= bpSM {
+			columns = 3
+		}
+		ui.Grid(c).Columns(columns).Gap(12).Children(func() {
+			for _, choice := range themeChoices(t.ctx) {
+				s.themeTile(c, p, choice, choice.ref == current)
+			}
+		})
+	})
+}
+
+func (s *shell) themeTile(c *ui.Context, p *prefs, choice themeChoice, active bool) {
+	k := &s.k
+	b := ui.ButtonBase(c.Key("theme-" + choice.ref)).Label(choice.name)
+	if b.Clicked() {
+		s.chooseTheme(p, choice.ref)
+	}
+	b.Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			tile := ui.Row(c).Height(74).Radius(rounded).Clip().BorderWidth(1).Background(choice.preview.background)
+			switch {
+			case active:
+				// border-primary ring-1 ring-primary: the ring doubles the
+				// edge, which a single 2px border reads as here.
+				tile.BorderWidth(2).BorderColor(k.primary)
+			case b.Hovered():
+				tile.BorderColor(k.borderHover)
+			default:
+				tile.BorderColor(k.border)
+			}
+			tile.Children(func() {
+				// the sidebar
+				ui.Column(c).WidthPercent(30).Gap(6).Padding(8).Background(choice.preview.card).
+					BorderWidth(0, 1, 0, 0).BorderColor(choice.preview.border).Children(func() {
+					ui.Box(c).Size(32, 4).Radius(roundFull).Background(withAlpha(choice.preview.foreground, 0.85))
+					ui.Box(c).Size(24, 4).Radius(roundFull).Background(withAlpha(choice.preview.mutedForeground, 0.6))
+					ui.Box(c).Size(28, 4).Radius(roundFull).Background(withAlpha(choice.preview.mutedForeground, 0.35))
+				})
+				// the page
+				ui.Column(c).Grow(1).MinWidth(0).Gap(6).Padding(8).Children(func() {
+					ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+						ui.Box(c).Size(40, 6).Radius(roundFull).Background(withAlpha(choice.preview.foreground, 0.9))
+						// the rose is in every tile, because it is in every theme
+						ui.Box(c).Size(28, 10).Radius(roundFull).Background(choice.preview.primary)
+					})
+					ui.Column(c).Margin(2, 0, 0, 0).Gap(4).Children(func() {
+						for i, o := range []float32{0.8, 0.55, 0.4} {
+							ui.Row(c).Key(i).Gap(4).AlignItems(ui.Center).Children(func() {
+								ui.Box(c).Size(8, 8).Radius(2).Background(choice.preview.secondary)
+								ui.Box(c).Height(4).WidthPercent(float32(72 - i*14)).Radius(roundFull).
+									Background(withAlpha(choice.preview.mutedForeground, o))
+							})
+						}
+					})
+				})
+			})
+			ui.Row(c).Margin(6, 0, 0, 0).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, choice.name).FontSize(textXS).TextColor(withAlpha(k.foreground, 0.9)).SingleLine().MinWidth(0)
+				if choice.mode == "light" {
+					ui.Text(c, "LIGHT").FontSize(9).LetterSpacing(0.9).TextColor(withAlpha(k.mutedForeground, 0.6))
+				}
+				if active {
+					ui.Spacer(c)
+					ui.Icon(c, icon("check")).FontSize(12).Shrink(0).TextColor(k.primary)
+				}
+			})
+		})
+	})
+}
+
+// chooseTheme applies a theme at once and persists it; a failure puts the
+// previous one back, palette and all.
+func (s *shell) chooseTheme(p *prefs, ref string) {
+	previous := p.settings.UI.Theme
+	if previous == "" {
+		previous = nativeTheme
+	}
+	if !p.loaded || ref == previous {
+		return
+	}
+	p.settings.UI.Theme = ref
+	s.fadeTheme(ref)
+	s.prefsSave("SetTheme", "Couldn't save theme", func() {
+		p.settings.UI.Theme = previous
+		s.fadeTheme(previous)
+	}, func() error { return s.b.SetTheme(ref) })
+}
+
+// closePreferences is the modal's onClose: Apply and Clear cache both
+// change the sidebar's readout, so it is read again.
+func (s *shell) closePreferences() {
+	s.preferencesOpen = false
+	s.refreshCache()
+}
