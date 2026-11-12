@@ -42,6 +42,9 @@ func main() {
 		return
 	}
 	setupLogging()
+	// SIGINT and SIGTERM quit through MyGo; a closed terminal's SIGHUP
+	// gets the same quit (hangup_unix.go).
+	quitOnHangup(mygo.App.Quit)
 	if len(args.ignored) > 0 {
 		log.Printf("aria.fm: ignoring options it doesn't know: %q", args.ignored)
 	}
