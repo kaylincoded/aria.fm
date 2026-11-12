@@ -43,6 +43,12 @@ a design of your own, never drop a feature quietly.
     `internal/text/layout.go` (`line.Height = max(m.lineHeight,
     line.Ascent+line.Descent)`, still there in v0.8.3) and nothing an app
     can set lifts it (aria.fm-i24e.23).
+    Two known texts are set around it: the sign-in headline
+    (`leading-[1.04]`) and the credential stage's (`text-3xl`) go through
+    `textSize.setLines`, which breaks the text where the engine does and
+    paints each line in a box of the class's line height, the baseline
+    where Chromium puts it (aria.fm-i24e.28). It is for those two, not a
+    way to size text.
   - `body { letter-spacing: -0.01em }` is 0.16 DIPs on every text whatever
     its size (`bodyTracking`), inherited from the root. A `tracking-*`
     class replaces it: `.LetterSpacing(em × size)`. A `MeasureText` span

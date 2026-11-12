@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -292,3 +293,128 @@ func TestInlineBoxesSitOnTheLinesBaseline(t *testing.T) {
 
 func first(a, _ float32) float32  { return a }
 func second(_, b float32) float32 { return b }
+
+// The two stage headlines stand in the frontend's lines (setLines), where
+// MyGo's own line was the font's ascent plus descent: 60 a line for the
+// sign-in headline's 52 (leading-[1.04] at 50px) and 37 for the credential
+// stage's 36 (text-3xl), so the second line and everything under it sat
+// low (aria.fm-i24e.28).
+//
+// The baseline is read off the frame: the lowest row of ink under a letter
+// with a flat foot. Where it must be, and where the lines break, is what
+// Chromium 153 draws for the same markup and stylesheet in each of these
+// windows: the top of the line rounded to a pixel, then the half-leading
+// and the ascent (textSize.baseline). Zoomed, that is worked out at the
+// zoomed size; on a scaled display it is the unscaled row times the scale.
+func TestStageHeadlinesStandInTheFrontendsLines(t *testing.T) {
+	const credential = "This window isn't connected to aria.fm."
+	type window struct {
+		w, h  int
+		scale float32 // the display's
+		zoom  float32 // the app's own: 1, or 1.1 after one mod+=
+		lines []string
+	}
+	signInTwo := []string{"Bring your", "Spotify here."}
+	credentialTwo := []string{"This window isn't", "connected to aria.fm."}
+	stages := []struct {
+		stage    int // of stageCases
+		text     string
+		size     func(w float32) textSize
+		weight   int
+		tracking float32 // em
+		windows  []window
+	}{
+		{0, signInHeadline, func(w float32) textSize {
+			px := clampF(30, 0.039*w, 50)
+			return textSize{px, 1.04 * px}
+		}, 300, -0.028, []window{
+			{1600, 900, 1, 1, signInTwo}, {1280, 800, 1, 1, signInTwo}, {1100, 760, 1, 1, nil}, {800, 700, 1, 1, nil},
+			{622, 685, 1, 1, nil}, {420, 760, 1, 1, nil}, {360, 480, 1, 1, nil},
+			{1280, 800, 2, 1, signInTwo}, {1600, 900, 1.5, 1, signInTwo}, {1600, 900, 1, 1.1, signInTwo},
+		}},
+		{1, credential, func(float32) textSize { return text3XL }, 400, -0.025, []window{
+			{1600, 900, 1, 1, nil}, {1100, 760, 1, 1, nil}, {800, 700, 1, 1, nil}, {622, 685, 1, 1, nil},
+			{420, 760, 1, 1, credentialTwo}, {360, 480, 1, 1, credentialTwo},
+			{420, 760, 2, 1, credentialTwo}, {1280, 800, 1, 1.1, nil}, {420, 760, 1, 1.1, credentialTwo},
+		}},
+	}
+	halfUp := func(v float32) float32 { return float32(math.Floor(float64(v) + 0.5)) }
+	for _, st := range stages {
+		sc := stageCases[st.stage]
+		for _, win := range st.windows {
+			lines := win.lines
+			if lines == nil {
+				lines = []string{st.text}
+			}
+			t.Run(fmt.Sprintf("%s-%dx%d@%vx-zoom%v", sc.name, win.w, win.h, win.scale, win.zoom), func(t *testing.T) {
+				s, tt := shellOverBackend(t, newFixture(), win.w, win.h, sc.enter)
+				if win.scale != 1 {
+					tt.SetScale(win.scale)
+				}
+				if win.zoom != 1 {
+					tt.Key(ui.Cmd, ui.KeyEqual)
+				}
+				settle(tt)
+				if got := s.zoom().applied; got != win.zoom {
+					t.Fatalf("the window is zoomed %v, not %v", got, win.zoom)
+				}
+				shot(t, tt, fmt.Sprintf("headline-%s-%d@%vx-zoom%v", sc.name, win.w, win.scale, win.zoom))
+				// The class in the page's own pixels, and the page's as the
+				// tester's Find gives them: zoomed.
+				css := st.size(float32(win.w) / win.zoom)
+				z := textSize{css.px * win.zoom, css.line * win.zoom}
+				box := found(t, tt, st.text)
+				if want := float32(len(lines)) * z.line; math.Abs(float64(box.H-want)) > 0.05 {
+					t.Errorf("the headline is %.2f tall: %d lines of %.2f are %.2f", box.H, len(lines), z.line, want)
+				}
+				width := func(text string) float32 {
+					var w float32
+					m := ui.NewTester(func(c *ui.Context) {
+						w, _ = c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: css.px, Weight: st.weight, LetterSpacing: st.tracking * css.px})
+					}, 100, 100)
+					m.Frame()
+					return w * win.zoom
+				}
+				lum := func(c ui.Color) float32 { return 0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B) }
+				ground := lum(s.k.background)
+				ink := (lum(s.k.foreground) - ground) / 2
+				img := tt.Image()
+				var baselines []int
+				for i, line := range lines {
+					at := strings.IndexAny(line, "BTHhnm")
+					if at < 0 {
+						t.Fatalf("no letter with a flat foot in %q", line)
+					}
+					x0 := (box.X + width(line[:at])) * win.scale
+					x1 := x0 + (width(line[:at+1])-width(line[:at]))*win.scale
+					top := halfUp(box.Y + float32(i)*z.line)
+					want := int(halfUp((top + z.baseline()) * win.scale))
+					foot := -1
+					for y := int(top * win.scale); y < int((top+z.line)*win.scale)+4 && y < img.Bounds().Dy(); y++ {
+						for x := int(x0) + 1; x < int(x1); x++ {
+							px := img.RGBAAt(x, y)
+							if lum(ui.Color{R: px.R, G: px.G, B: px.B})-ground > ink {
+								foot = y
+								break
+							}
+						}
+					}
+					if foot < 0 {
+						t.Fatalf("line %d: no %q where %q would start a line at %.0f,%.0f: the headline doesn't break there", i+1, line[at:at+1], line, x0, top*win.scale)
+					}
+					if foot+1 != want {
+						t.Errorf("line %d (%q): its baseline is on row %d, the frontend's on %d (%v under the line's top at %v)",
+							i+1, line, foot+1, want, z.baseline(), top)
+					}
+					baselines = append(baselines, foot+1)
+				}
+				if len(baselines) == 2 {
+					want := int(halfUp((halfUp(box.Y+z.line)+z.baseline())*win.scale) - halfUp((halfUp(box.Y)+z.baseline())*win.scale))
+					if pitch := baselines[1] - baselines[0]; pitch != want {
+						t.Errorf("the lines are %d apart, the frontend's %d (a line height of %.2f)", pitch, want, z.line*win.scale)
+					}
+				}
+			})
+		}
+	}
+}

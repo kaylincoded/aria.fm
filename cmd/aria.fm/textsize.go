@@ -2,6 +2,8 @@ package main
 
 import (
 	"math"
+	"strings"
+	"unicode/utf16"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -26,7 +28,8 @@ import (
 // An explicit leading-* is a LineHeight after on, which replaces the
 // step's. MyGo won't draw a line shorter than the font's ascent plus
 // descent (about 1.2 × the size for Creato Display), which is where
-// leading-none and the sign-in headline's leading-[1.04] stop short.
+// leading-none stops short, and why the two stage headlines are set by
+// setLines instead.
 type textSize struct {
 	px   float32 // font-size, in DIPs
 	line float32 // line-height at that size, in DIPs; 0 inherits the ratio
@@ -66,6 +69,74 @@ func (z textSize) baseline() float32 {
 	round := func(v float32) float32 { return float32(math.Round(float64(v))) }
 	ascent, descent := round(0.95*z.px), round(0.238*z.px)
 	return float32(math.Floor(float64(z.line-ascent-descent)/2)) + ascent
+}
+
+// setLines is the one exception to on: it draws text in lines exactly
+// z.line apart, which no setting asks of MyGo. A line there is never
+// shorter than its fonts' ascent plus descent
+//
+//	line.Height = max(m.lineHeight, line.Ascent+line.Descent)
+//
+// (internal/text/layout.go, v0.7.3 and still in v0.8.3), and on Linux the
+// two are whole pixels rounded up. So the sign-in headline's
+// leading-[1.04] came out 60 a line at 50px for the frontend's 52, and the
+// credential stage's text-3xl 37 for 36 (aria.fm-i24e.28). It is for a
+// known text in a known place, those two headlines, and not another way to
+// size text. The same floor under a run in a fallback font (a CJK name in
+// a text-sm row) stays MyGo's.
+//
+// The lines are the engine's own: the text is shaped at wrap, the width it
+// would wrap at as an element, and broken where the engine breaks it. Each
+// line then has a box z.line tall, with its baseline where Chromium puts
+// one, as read off its renders of both stages (aria.fm-i24e.28):
+//
+//   - the leading, negative here, is split above and below the font's
+//     ascent and descent (baseline), at the size the text is zoomed to: a
+//     zoomed page is a larger font, with its own rounded ascent;
+//   - the top of the text is rounded to a pixel of the zoomed page before
+//     it is painted, and the baseline is a whole ascent under that;
+//   - a display's scale magnifies the result: at 2x the baseline is twice
+//     where it is at 1x, not the larger font's own.
+//
+// MyGo snaps the baseline it is given instead, each system's engine its
+// own way (down on Linux, up on macOS), so it is handed one that is on a
+// device pixel already.
+//
+// What comes back is one box the lines are painted into, labeled with the
+// whole text: a single heading to assistive technology and to a test's
+// HasText, as the <h2> is. sp carries the font, weight, tracking and
+// color; its Text and Size are set here.
+func (z textSize) setLines(c *ui.Context, text string, wrap float32, sp ui.Span) ui.Element {
+	sp.Text, sp.Size = text, z.px
+	type line struct {
+		sp   ui.Span
+		rise float32 // from the top of the line as MyGo draws it to its baseline
+	}
+	var lines []line
+	var width float32
+	units := utf16.Encode([]rune(text))
+	for _, l := range ui.ShapeRichText([]ui.Span{sp}, ui.Font{Family: sp.Font, Size: z.px, Weight: sp.Weight}, wrap).Lines() {
+		ls := sp
+		// The space a line was broken at takes no room.
+		ls.Text = strings.TrimRight(string(utf16.Decode(units[l.Start:l.End])), " ")
+		w, h := c.MeasureText(0, ls)
+		width = max(width, w)
+		// MyGo centers a line's ascent and descent in its height.
+		lines = append(lines, line{ls, (h-l.Ascent-l.Descent)/2 + l.Ascent})
+	}
+	zoom := c.Zoom()
+	halfUp := func(v float32) float32 { return float32(math.Floor(float64(v) + 0.5)) }
+	return ui.Column(c).Label(text).Shrink(0).Width(width).Height(float32(len(lines)) * z.line).
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			// r is in the content's DIPs: zoom of the page's pixels to
+			// one, and scale device pixels.
+			scale := p.Scale()
+			under := textSize{z.px * zoom, z.line * zoom}.baseline()
+			for i, l := range lines {
+				onPage := halfUp((r.Y+float32(i)*z.line)*zoom) + under
+				p.RichText(r.X, halfUp(onPage*scale/zoom)/scale-l.rise, 0, l.sp)
+			}
+		})
 }
 
 // standing is the room above and below an inline box h tall that stands on
