@@ -14,7 +14,7 @@ func TestClearRemovesEveryEntityKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	kinds := make([]string, 0, len(entityTables))
 	for k := range entityTables {
@@ -49,7 +49,7 @@ func TestClearShrinksTheFileOnDisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	blob := `{"data":"` + string(make([]byte, 4096)) + `"}`
 	for i := 0; i < 400; i++ {
@@ -78,7 +78,7 @@ func TestClearIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	if err := s.Clear(); err != nil {
 		t.Fatalf("first Clear: %v", err)
 	}

@@ -1350,7 +1350,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 		log.Printf("webapi: %s %s → ERR (%s): %v", method, path, dur, err)
 		return 0, retryAfter, fmt.Errorf("webapi: %s %s: %w", method, path, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	// Read it here, before any branch: a Retry-After is worth honoring on a
 	// 503 as much as on a 429, and both land below.
 	if d, ok := parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()); ok {
