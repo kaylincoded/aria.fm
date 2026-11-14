@@ -84,7 +84,7 @@ func TestArtworkLoadsUnproxiedURLsDirectly(t *testing.T) {
 	var direct atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		direct.Add(1)
-		w.Write(data)
+		_, _ = w.Write(data)
 	}))
 	defer srv.Close()
 	updates := make(chan func(), 8)

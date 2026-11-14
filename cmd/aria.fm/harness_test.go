@@ -147,7 +147,11 @@ func shot(t *testing.T, tt *ui.Tester, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if err := png.Encode(f, tt.Image()); err != nil {
 		t.Fatal(err)
 	}

@@ -14,6 +14,6 @@ func leakDescriptor(t *testing.T) {
 	if err := syscall.Pipe(p[:]); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { syscall.Close(p[0]); syscall.Close(p[1]) })
+	t.Cleanup(func() { _ = syscall.Close(p[0]); _ = syscall.Close(p[1]) })
 	t.Setenv("ARIA_TEST_INHERITED_FD", strconv.Itoa(p[1]))
 }

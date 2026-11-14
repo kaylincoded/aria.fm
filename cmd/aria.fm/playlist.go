@@ -39,7 +39,7 @@ func (s *shell) playlistPage(c *ui.Context, r route, w float32) {
 	}
 	// The signed-in user id, so the menu can tell whether this playlist is
 	// owned (Edit and Delete rather than Save).
-	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+	_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
 	px := float32(16)
 	if w >= bpSM {
 		px = 24

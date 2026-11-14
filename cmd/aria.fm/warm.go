@@ -44,7 +44,7 @@ func (s *shell) warmAccount() {
 	}
 	if !s.profileAsked {
 		s.profileAsked = true
-		load(s, "account-profile", func(b Backend) (*webapi.CurrentUser, error) { return b.GetAccountProfile() })
+		_, _, _ = load(s, "account-profile", func(b Backend) (*webapi.CurrentUser, error) { return b.GetAccountProfile() })
 		return
 	}
 	e, ok := s.cache["account-profile"]

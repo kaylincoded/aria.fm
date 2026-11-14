@@ -425,10 +425,14 @@ func TestUpdateOffersRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	tt.Click("Check for updates")
+	if err := tt.Click("Check for updates"); err != nil {
+		t.Fatal(err)
+	}
 	next(t, calls)
 	settle(tt)
-	tt.Click("Download & install")
+	if err := tt.Click("Download & install"); err != nil {
+		t.Fatal(err)
+	}
 	next(t, calls)
 	settle(tt)
 	if !tt.HasText("Update installed.") || tt.HasText("Update installed — restart aria.fm to finish.") {

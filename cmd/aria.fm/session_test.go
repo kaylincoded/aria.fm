@@ -103,7 +103,7 @@ func TestSignOutEndsTheSession(t *testing.T) {
 			// A session in use: a page open over the Library, a filter, a
 			// tab, the queue and lyrics open, a play pending, radio on,
 			// the user id and the profile in hand.
-			load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+			_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
 			typeFilter(t, tt, "sleep")
 			s.selectTab("albums")
 			s.navigate(route{kind: "album", id: "al-0"})
@@ -174,7 +174,7 @@ func TestSignOutEndsTheSession(t *testing.T) {
 			if !tt.HasText("Liked Songs · 1 track") {
 				t.Errorf("the caption isn't the second account's: %q", tt.Texts())
 			}
-			load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+			_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
 			s.preferencesOpen = true
 			s.prefs().tab = "account"
 			settle(tt)
@@ -256,7 +256,7 @@ func TestAnswersForAnEndedSessionAreDropped(t *testing.T) {
 	s.refreshSavedTracksTop()
 	s.invalidateSaved(libTrack, fixtureSongs[0].ID)
 	s.ensureKnown(libTrack, fixtureSongs[0].ID)
-	load(s, "probe", func(b Backend) (*types.SavedTracksPage, error) { return b.GetSavedTracks(50, 0) })
+	_, _, _ = load(s, "probe", func(b Backend) (*types.SavedTracksPage, error) { return b.GetSavedTracks(50, 0) })
 	settle(tt)
 
 	s.signOut()

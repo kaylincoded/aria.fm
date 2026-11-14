@@ -41,12 +41,12 @@ func openPty(t *testing.T) (master *os.File, slave string) {
 		t.Skipf("no pseudo-terminals here: %v", err)
 	}
 	if err := unix.IoctlSetPointerInt(int(m.Fd()), unix.TIOCSPTLCK, 0); err != nil {
-		m.Close()
+		_ = m.Close()
 		t.Skipf("unlock the pty: %v", err)
 	}
 	n, err := unix.IoctlGetInt(int(m.Fd()), unix.TIOCGPTN)
 	if err != nil {
-		m.Close()
+		_ = m.Close()
 		t.Skipf("name the pty: %v", err)
 	}
 	return m, fmt.Sprintf("/dev/pts/%d", n)
@@ -59,7 +59,7 @@ func openPty(t *testing.T) (master *os.File, slave string) {
 // could no longer show it (aria.fm-i24e.33).
 func TestTheLogOutlivesTheTerminal(t *testing.T) {
 	master, slavePath := openPty(t)
-	defer master.Close()
+	defer func() { _ = master.Close() }()
 	slave, err := os.OpenFile(slavePath, os.O_RDWR|unix.O_NOCTTY, 0)
 	if err != nil {
 		t.Skipf("open the pty's other end: %v", err)
@@ -68,7 +68,7 @@ func TestTheLogOutlivesTheTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stdinW.Close()
+	defer func() { _ = stdinW.Close() }()
 
 	dir := t.TempDir()
 	cmd := exec.Command(os.Args[0], "-test.run", "^TestLoggingTerminalChild$")
@@ -77,8 +77,8 @@ func TestTheLogOutlivesTheTerminal(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	slave.Close()
-	stdinR.Close()
+	_ = slave.Close()
+	_ = stdinR.Close()
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 	t.Cleanup(func() { _ = cmd.Process.Kill() })
@@ -111,7 +111,7 @@ func TestTheLogOutlivesTheTerminal(t *testing.T) {
 
 	// The terminal goes: with the master closed, a write to the other end
 	// fails. Then the child is let on to its later lines.
-	master.Close()
+	_ = master.Close()
 	if _, err := stdinW.WriteString("go on\n"); err != nil {
 		t.Fatal(err)
 	}

@@ -101,7 +101,7 @@ func TestUnwritableConfigDirIsAnnounced(t *testing.T) {
 	if err := os.Chmod(dir, 0o555); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chmod(dir, 0o755)
+	defer func() { _ = os.Chmod(dir, 0o755) }()
 	_, tt, rec := noticeFor(t, dir, true)
 	if rec == nil || !rec.Unsaved {
 		t.Fatalf("Recovery = %+v", rec)

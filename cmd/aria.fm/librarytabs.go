@@ -68,7 +68,7 @@ func (s *shell) artistsTab(c *ui.Context, w float32, q string) {
 
 func (s *shell) playlistsTab(c *ui.Context, w float32, q string) {
 	defer s.asking("tab:playlists")()
-	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+	_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
 	all, loaded := s.userPlaylists()
 	items := all
 	if q != "" {
@@ -192,7 +192,7 @@ func (s *shell) filterQuery(c *ui.Context) string {
 		// fetch that failed is asked for again by the next keystroke.
 		s.retry("user:tracks")
 	}
-	load(s, "user:tracks", func(b Backend) ([]types.SavedTrack, error) { return b.GetSavedTracksAll() })
+	_, _, _ = load(s, "user:tracks", func(b Backend) ([]types.SavedTrack, error) { return b.GetSavedTracksAll() })
 	if q != p.filterQ {
 		if wait := p.filterAt.Sub(c.Now()); wait > 0 {
 			c.After(wait)
