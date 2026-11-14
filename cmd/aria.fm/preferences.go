@@ -473,23 +473,35 @@ func (s *shell) prefsRule(c *ui.Context, key string) {
 
 // toggleSwitch is Toggle.tsx: a 36×20 pill whose 14px knob slides. It
 // stands in for a checkbox anywhere a boolean preference shows up.
+//
+// The pill's color and the knob move on Tailwind's default transition,
+// as the TSX's transition-colors and transition-transform do, and are
+// instant while the desktop asks for less motion (motion.go).
 func (s *shell) toggleSwitch(c *ui.Context, key string, checked bool, label string) bool {
 	k := &s.k
 	b := ui.ButtonBase(c.Key(key)).Size(36, 20).Shrink(0).Radius(roundFull).
 		Label(label)
-	x := float32(3)
+	x, fill := float32(3), k.secondary
 	if checked {
-		b.Background(k.primary)
-		x = 18
+		x, fill = 18, k.primary
 	} else {
-		b.Background(k.secondary).BorderWidth(1).BorderColor(k.border)
+		b.BorderWidth(1).BorderColor(k.border)
 	}
+	if !reduceMotion(c) {
+		x = b.AnimateTo("knob", x, toggleMotion)
+		fill = b.AnimateColor("fill", fill, toggleMotion)
+	}
+	b.Background(fill)
 	b.Children(func() {
 		ui.Box(c).Absolute().Left(x).Top(3).Size(14, 14).Radius(roundFull).Background(k.primaryFg).
 			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.3))
 	})
 	return b.Clicked()
 }
+
+// toggleMotion is Tailwind's default transition: 150ms on
+// cubic-bezier(0.4, 0, 0.2, 1).
+var toggleMotion = ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(0.4, 0, 0.2, 1)}
 
 // generalTab hosts app-level preferences: display scale, update checks,
 // What's New, and the hotkey-hints mode.

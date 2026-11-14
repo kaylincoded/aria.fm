@@ -107,26 +107,9 @@ func (s *shell) editDetailsDialog(c *ui.Context, op *playlistOps, w float32) {
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			textSM.on(ui.Text(c, "Public playlist")).TextColor(withAlpha(k.foreground, 0.9))
-			// Toggle.tsx's pill, which v0.8.2 drew because a native
-			// checkbox rendered as an unstyled square in WebKitGTK.
-			b := ui.ButtonBase(c.Key("public")).Size(36, 20).Radius(roundFull).Shrink(0).
-				Label("Public playlist")
-			if b.Clicked() {
+			if s.toggleSwitch(c, "public", op.public, "Public playlist") {
 				op.public = !op.public
 			}
-			if op.public {
-				b.Background(k.primary)
-			} else {
-				b.Background(k.secondary).BorderWidth(1).BorderColor(k.border)
-			}
-			b.AlignItems(ui.Center).Children(func() {
-				x := float32(3)
-				if op.public {
-					x = 18
-				}
-				ui.Box(c).Absolute().Left(x).Size(14, 14).Radius(roundFull).Background(k.primaryFg).
-					Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.25))
-			})
 		})
 		s.dialogButtons(c, op, "Save", "Saving…", op.name == "", true,
 			func() { op.editing = nil },
