@@ -709,7 +709,7 @@ func (s *shell) catalogRows(c *ui.Context, p *paletteState, q string, inLibrary 
 				hintFocusTrack(t.Album.ID, t.URI)
 				s.navAlbum(t.Album.ID)
 			},
-			onPlay:  func() { s.playTrack(t.URI) },
+			onPlay:  func() { s.playTrack(t.URI, t.Album.URI) },
 			onQueue: func() { s.addToQueue(t.URI) },
 		})
 	}
