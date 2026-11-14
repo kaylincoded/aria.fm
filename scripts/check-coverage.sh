@@ -9,6 +9,9 @@
 #   scripts/check-coverage.sh                 # gate against the floors
 #   scripts/check-coverage.sh --show          # print measured coverage, gate nothing
 #   scripts/check-coverage.sh --reseed        # rewrite floors from measurement
+#   scripts/check-coverage.sh --from-log FILE # gate a run already made with
+#                                             # go test -cover ./... (CI's own,
+#                                             # so the suite runs once; aria.fm-i24e.37)
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -21,18 +24,35 @@ PROFILE="${COVERAGE_PROFILE:-$(mktemp -t aria-cover.XXXXXX)}"
 EPSILON=0.05
 
 mode="gate"
+fromlog=""
 case "${1:-}" in
   --show)   mode="show" ;;
   --reseed) mode="reseed" ;;
+  --from-log) fromlog="${2:?--from-log needs the log of a go test -cover run}" ;;
   "")       ;;
   *) echo "unknown argument: $1" >&2; exit 2 ;;
 esac
 
-echo "running the suite with coverage (go $(go env GOVERSION))..."
-if ! go test ./... -count=1 -coverprofile="$PROFILE" > "$PROFILE.log" 2>&1; then
-  echo "FAIL  the test suite did not pass; coverage is not meaningful until it does"
-  grep -E '^(FAIL|---)' "$PROFILE.log" | head -20
-  exit 1
+if [ -n "$fromlog" ]; then
+  # A run someone else made: CI's go test -cover ./..., which already failed
+  # the job if a test failed. Read its per-package lines; run nothing.
+  if [ ! -s "$fromlog" ]; then
+    echo "FAIL  $fromlog is missing or empty; no coverage was read"
+    exit 1
+  fi
+  if grep -qE '^(FAIL|--- FAIL)' "$fromlog"; then
+    echo "FAIL  the run in $fromlog did not pass; coverage is not meaningful until it does"
+    grep -E '^(FAIL|--- FAIL)' "$fromlog" | head -20
+    exit 1
+  fi
+  cp "$fromlog" "$PROFILE.log"
+else
+  echo "running the suite with coverage (go $(go env GOVERSION))..."
+  if ! go test ./... -count=1 -timeout 40m -coverprofile="$PROFILE" > "$PROFILE.log" 2>&1; then
+    echo "FAIL  the test suite did not pass; coverage is not meaningful until it does"
+    grep -E '^(FAIL|---)' "$PROFILE.log" | head -20
+    exit 1
+  fi
 fi
 
 # pkg -> measured percent, from the per-package summary lines.

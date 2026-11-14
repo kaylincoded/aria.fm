@@ -87,3 +87,39 @@ func TestWholeTreeTestRunsCarryATimeout(t *testing.T) {
 		t.Errorf(".gitlab-ci.yml's check job does not ask for the self-hosted runner (tags: [self-hosted])")
 	}
 }
+
+// The check job runs the suite once (aria.fm-i24e.37). check-coverage.sh
+// used to run the whole of it again with -coverprofile right after go test
+// had: eight more minutes for the same tests. go test now carries -cover,
+// and the coverage gate reads that run's output.
+func TestTheCheckJobRunsTheSuiteOnce(t *testing.T) {
+	ci := read(t, ".gitlab-ci.yml")
+	start := strings.Index(ci, "\ncheck:\n")
+	if start < 0 {
+		t.Fatal(".gitlab-ci.yml has no check job")
+	}
+	job := ci[start+1:]
+	if end := regexp.MustCompile(`\n[a-z][a-z0-9_-]*:\n`).FindStringIndex(job); end != nil {
+		job = job[:end[0]]
+	}
+	runs, coverRun := 0, ""
+	for _, line := range strings.Split(job, "\n") {
+		code := strings.TrimSpace(line)
+		if strings.HasPrefix(code, "#") || !strings.Contains(code, "go test") || !strings.Contains(code, "./...") {
+			continue
+		}
+		runs++
+		if strings.Contains(code, "-cover") {
+			coverRun = code
+		}
+	}
+	if runs != 1 {
+		t.Errorf("the check job runs the whole suite %d times; want once", runs)
+	}
+	if coverRun == "" {
+		t.Errorf("the check job's go test carries no -cover, so the coverage gate would have to run the suite again")
+	}
+	if !strings.Contains(job, "scripts/check-coverage.sh --from-log ") {
+		t.Errorf("the check job's coverage gate does not read go test's run (scripts/check-coverage.sh --from-log <log>): it runs the suite a second time")
+	}
+}
