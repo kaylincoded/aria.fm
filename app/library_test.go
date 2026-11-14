@@ -251,7 +251,7 @@ func TestCheckSavedPlaylistAsksAboutTheSignedInUser(t *testing.T) {
 
 func TestCheckSavedPlaylistReadsFalseFromAnEmptyAnswer(t *testing.T) {
 	// Spotify answers with a parallel array; an empty one is not "saved".
-	// Indexing it without this check panics on the bridge goroutine.
+	// Indexing it without this check panics the caller's goroutine.
 	f := newFakeAPI().
 		returns("GetCurrentUser", &webapi.CurrentUser{ID: "kaylin"}).
 		returns("CheckUsersFollowPlaylist", []bool{})

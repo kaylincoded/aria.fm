@@ -19,7 +19,7 @@ import (
 // IsManagedInstall gates the update UI.
 
 // version is the build version. Release builds override it via
-// -ldflags "-X aria.fm/app.version=vX.Y.Z" (see scripts/package-linux.sh
+// -ldflags "-X aria.fm/app.version=vX.Y.Z" (see scripts/package-native.sh
 // + CI). The dev default makes the self-updater treat any real release
 // as newer.
 var version = "0.0.0-dev"

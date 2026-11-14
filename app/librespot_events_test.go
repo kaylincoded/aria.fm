@@ -44,8 +44,8 @@ func TestLibrespotEventNames(t *testing.T) {
 	}
 }
 
-// An unknown event must produce no topic at all. Inventing one would put a
-// name on the wire no handler expects, and the caller's log line is the only
+// An unknown event must produce no topic at all. Inventing one would emit an
+// event no handler expects, and the caller's log line is the only
 // evidence anyone would have.
 func TestLibrespotEventUnknownHasNoName(t *testing.T) {
 	// Every tag the pinned FFI defines is bound (2 and 4 are discovery,
@@ -126,7 +126,7 @@ func allLibrespotEvents() []int {
 	}
 }
 
-// The credential blob must not survive into a log line or onto the wire.
+// The credential blob must not survive into a log line or an emitted event.
 // librespot-ffi emits tag 16 after every successful login, carrying the
 // STORED_SPOTIFY_CREDENTIALS blob (aria.fm-d15g).
 func TestSafePayloadRedactsCredentials(t *testing.T) {
@@ -206,7 +206,7 @@ func TestSafePayloadWithholdsUnparseableCredentials(t *testing.T) {
 	}
 }
 
-// Nothing in the handler may reach a log line or the WebSocket with the raw
+// Nothing in the handler may reach a log line or an emitted event with the raw
 // payload; one direct use of `payload` would undo the redaction above.
 func TestHandlerNeverUsesTheRawPayload(t *testing.T) {
 	src, err := os.ReadFile("app.go")
