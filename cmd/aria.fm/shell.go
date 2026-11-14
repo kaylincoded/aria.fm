@@ -59,6 +59,9 @@ type shell struct {
 	toasts     toasts
 	menu       menuState
 
+	// rig is the rig log's probe, nil unless $ARIA_RIG_LOG is set (rig.go).
+	rig *rigProbe
+
 	// gutters are the scrollers gutterWhileOverflowing keeps (chrome.go).
 	gutters map[string]*overflowScroll
 
@@ -218,6 +221,9 @@ func (s *shell) view(c *ui.Context) {
 	k := &s.k
 	w, _ := c.Size()
 	s.beginFrame()
+	// The rig log's reading of this frame, when it is on (rig.go).
+	s.rig.begin(c.Now(), s.acct.signedIn)
+	defer s.rig.commit()
 	// The frame's clock, so everything a handler does this frame — pausing
 	// the player, seeking — is anchored to the same instant the view was
 	// drawn at (aria.fm-epux.9).

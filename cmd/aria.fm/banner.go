@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -51,8 +52,10 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 		// (aria.fm-tebo).
 		c.After(time.Second)
 		age, known := reachAgeMs(s.conn.reach, now)
+		label := reachBannerLabel(age, known)
+		s.rig.banner(kind, label)
 		s.banner(c, "warn", "cloud-off", func(ink ui.Color) {
-			ui.Text(c, reachBannerLabel(age, known)).TextColor(ink).SingleLine().MinWidth(0)
+			ui.Text(c, label).TextColor(ink).SingleLine().MinWidth(0)
 		}, nil)
 	case stripReconnecting:
 		s.banner(c, "warn", "loader-2", func(ink ui.Color) {
@@ -63,6 +66,13 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 			}
 			if secs, ok := s.retryCountdown(now); ok {
 				spans = append(spans, ui.Span{Text: " · next try in " + itoa(secs) + "s", Color: quiet})
+			}
+			if s.rig != nil {
+				var text strings.Builder
+				for _, sp := range spans {
+					text.WriteString(sp.Text)
+				}
+				s.rig.banner(kind, text.String())
 			}
 			ui.RichText(c, spans...).SingleLine().MinWidth(0)
 		}, func() {
@@ -82,8 +92,10 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 			})
 		})
 	case stripDisconnected:
+		label := "Disconnected from Spotify. Check your network and retry."
+		s.rig.banner(kind, label)
 		s.banner(c, "error", "wifi-off", func(ink ui.Color) {
-			ui.Text(c, "Disconnected from Spotify. Check your network and retry.").TextColor(ink).SingleLine().MinWidth(0)
+			ui.Text(c, label).TextColor(ink).SingleLine().MinWidth(0)
 		}, func() {
 			b := ui.ButtonBase(c.Key("retry-now")).PaddingX(10).PaddingY(4).Radius(rounded).
 				Label("Retry now").Disabled(s.conn.busy)
@@ -102,8 +114,10 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 			})
 		})
 	case stripConnecting:
+		label := "Connecting to Spotify…"
+		s.rig.banner(kind, label)
 		s.banner(c, "muted", "loader-2", func(ink ui.Color) {
-			ui.Text(c, "Connecting to Spotify…").TextColor(ink).SingleLine().MinWidth(0)
+			ui.Text(c, label).TextColor(ink).SingleLine().MinWidth(0)
 		}, nil)
 	}
 }

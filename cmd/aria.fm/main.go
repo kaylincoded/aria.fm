@@ -69,6 +69,7 @@ func main() {
 		update := front.update
 		var a *app.App
 		var s *shell
+		var rigEvents func(app.Emitter) app.Emitter
 		if args.fixture {
 			s = newShell(newFixture(), update)
 			loadFixture(s, time.Now(), false)
@@ -89,6 +90,9 @@ func main() {
 				return
 			}
 			s = liveShell(a, update)
+			// The live proof rigs' log, when $ARIA_RIG_LOG asks for it
+			// (rig.go, aria.fm-i24e.12).
+			rigEvents = openRigLog(s)
 			s.art.images = images
 			s.relaunch = restartNow(app.RunningAppImage(), mygo.App.Relaunch,
 				func(fn func()) { mygo.App.OnQuit(fn) }, mygo.App.Quit, startProcess)
@@ -117,7 +121,7 @@ func main() {
 			// MPRIS Raise and Quit, from a media applet: the window to the
 			// front as a second launch brings it, and the app's own quit.
 			app.ConnectWindow(a, func() { update(front.raise) }, mygo.App.Quit)
-			a.SetEmitter(withEventCapture(&emitter{update: update, s: s, a: a}))
+			a.SetEmitter(withEventCapture(rigEvents(&emitter{update: update, s: s, a: a})))
 			// macOS: Now Playing and the media keys (nowplaying.go).
 			startNowPlaying(a, systemNowPlaying(), s.art.coverFetch)
 			go a.Startup()

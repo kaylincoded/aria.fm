@@ -37,6 +37,9 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 	}
 	t := m.last
 	idle := s.st.track == nil
+	if !idle {
+		s.rig.track(t)
+	}
 	// What the transport is allowed to do (reach.go, aria.fm-o8dt): parked
 	// is every control that needs a player with this track loaded.
 	parked := s.parked()
@@ -288,6 +291,9 @@ func (s *shell) transport(c *ui.Context, m *barMotion, md, idle, parked bool) {
 		if m.playing {
 			label, glyph = "Pause", "pause"
 		}
+		if !idle {
+			s.rig.play(label)
+		}
 		play := ui.ButtonBase(c.Key("play")).Padding(8).Radius(roundFull).Label(label).KeepFocus()
 		bg := k.primary
 		if play.Hovered() {
@@ -507,6 +513,7 @@ const volumeEchoWindow = time.Second
 // foreground under the pointer. width 0 grows to fill.
 func (s *shell) volume(c *ui.Context, width float32) {
 	k := &s.k
+	s.rig.volume(s.st.volume)
 	// cursor: pointer, as .slider gives it.
 	sl := ui.SliderBase(c.Key("volume"), &s.st.volume, 0, 100).Height(24).PaddingX(5).Label("Volume").Cursor(ui.CursorPointer).
 		Bind(&s.volumeBox)
