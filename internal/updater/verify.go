@@ -60,7 +60,7 @@ func downloadVerified(ctx context.Context, url, dir, pattern string) (string, er
 	if err != nil {
 		return "", err
 	}
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	return verifiedCopy(pub, sig, body, dir, pattern)
 }
 
@@ -87,17 +87,17 @@ func openDownload(ctx context.Context, url string) (io.ReadCloser, error) {
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		d.Close()
+		_ = d.Close()
 		return nil, err
 	}
 	resp, err := downloadClient.Do(req)
 	if err != nil {
-		d.Close()
+		_ = d.Close()
 		return nil, fmt.Errorf("updater: download: %w", d.explain(err))
 	}
 	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		d.Close()
+		_ = resp.Body.Close()
+		_ = d.Close()
 		return nil, fmt.Errorf("updater: download status %d", resp.StatusCode)
 	}
 	d.body = resp.Body
@@ -154,8 +154,8 @@ func verifiedCopy(pub minisign.PublicKey, sig []byte, body io.Reader, dir, patte
 	}
 	tmpName := tmp.Name()
 	fail := func(step string, err error) (string, error) {
-		tmp.Close()
-		os.Remove(tmpName)
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
 		return "", fmt.Errorf("updater: %s: %w", step, err)
 	}
 
@@ -166,7 +166,7 @@ func verifiedCopy(pub minisign.PublicKey, sig []byte, body io.Reader, dir, patte
 		return fail("verify update", errors.New("minisign signature mismatch"))
 	}
 	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
+		_ = os.Remove(tmpName)
 		return "", fmt.Errorf("updater: close update: %w", err)
 	}
 	return tmpName, nil
@@ -182,7 +182,7 @@ func fetchSmall(ctx context.Context, url string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("status %d", resp.StatusCode)
 	}

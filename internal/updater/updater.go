@@ -147,7 +147,7 @@ func CheckForUpdate(ctx context.Context, currentVersion string, ch Channel) (*Up
 	if err != nil {
 		return nil, fmt.Errorf("updater: fetch releases: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("updater: releases API status %d", resp.StatusCode)
 	}
@@ -348,11 +348,11 @@ func DownloadAndApply(ctx context.Context, url string) (string, error) {
 		return "", err
 	}
 	if err := os.Chmod(tmpName, 0o755); err != nil {
-		os.Remove(tmpName)
+		_ = os.Remove(tmpName)
 		return "", fmt.Errorf("updater: chmod update: %w", err)
 	}
 	if err := swapBinary(tmpName, target); err != nil { //nolint:staticcheck // SA4023 on windows only: its swapBinary always fails, and DownloadAndApply never reaches here there (it returns through applyViaInstaller)
-		os.Remove(tmpName)
+		_ = os.Remove(tmpName)
 		return "", fmt.Errorf("updater: swap binary: %w", err)
 	}
 	return target, nil

@@ -123,7 +123,11 @@ func writeZip(t *testing.T, path string, entries map[string]string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	zw := zip.NewWriter(f)
 	for name, body := range entries {
 		w, err := zw.Create(name)
