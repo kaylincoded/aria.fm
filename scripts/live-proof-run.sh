@@ -286,14 +286,7 @@ audio_route() {
     || fail_run "audio probe self-test failed — see $OUT/audio-selftest.log"
   local i
   for i in $(seq 60); do
-    SINK_INPUT="$(pactl -f json list sink-inputs 2>/dev/null | python3 -c '
-import json,sys
-try: d=json.load(sys.stdin)
-except Exception: sys.exit(0)
-for si in d:
-    if si.get("properties",{}).get("application.process.binary")=="aria-fm":
-        print(si["index"]); break
-')"
+    SINK_INPUT="$(pactl -f json list sink-inputs 2>/dev/null | python3 "$ROOT/scripts/aria-sink-input.py")"
     [ -n "$SINK_INPUT" ] && break
     sleep 1
   done
