@@ -717,13 +717,10 @@ func (s *shell) displayScaleRow(c *ui.Context) {
 	z := s.zoom()
 	mod := modKeyName()
 	desc := "Everything grows together — text, art and controls. " + mod + " + and " + mod + " − anywhere in the app."
-	if !zoomSupported() {
-		desc = "Your browser's own zoom controls this when aria.fm runs in a tab."
-	}
 	s.prefsRow(c, "display-scale", "Display scale", desc, func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Width(56).Justify(ui.End).Children(func() {
-				if !zoomSupported() || z.factor == defaultZoom {
+				if z.factor == defaultZoom {
 					return
 				}
 				b := ui.ButtonBase(c.Key("zoom-reset")).Label("Reset")
@@ -753,7 +750,7 @@ func (s *shell) displayScaleRow(c *ui.Context) {
 
 func (s *shell) zoomStepButton(c *ui.Context, key, glyph, label string, direction int, atEnd bool) {
 	k := &s.k
-	disabled := !zoomSupported() || atEnd
+	disabled := atEnd
 	// px-2 py-1 around `.press`, which stands on the baseline of the
 	// button's line: 24 and the padding tall, not the 13px glyph's 21.
 	above, below := textBase.standing(13)
