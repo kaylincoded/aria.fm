@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -69,7 +70,12 @@ func TestTheCheckJobVetsLinux(t *testing.T) {
 	if vet < 0 {
 		t.Fatal(".gitlab-ci.yml's check job has no `go vet ./...` for the runner's own target")
 	}
-	test := strings.Index(ci, "\n    - go test ./...\n")
+	// The test line carries a -timeout (aria.fm-i24e.36); its position is
+	// what matters here, so match the command, not its flags.
+	test := -1
+	if m := regexp.MustCompile(`\n    - go test (-timeout \S+ )?\./\.\.\.\n`).FindStringIndex(ci); m != nil {
+		test = m[0]
+	}
 	build := strings.Index(ci, "\nbuild:\n")
 	if test < 0 || build < 0 || test >= vet || vet >= build {
 		t.Errorf("`go vet ./...` is at %d; want it in the check job after `go test ./...` (%d) and before the build job (%d)", vet, test, build)

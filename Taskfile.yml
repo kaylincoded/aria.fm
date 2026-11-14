@@ -60,7 +60,9 @@ tasks:
       # Host-OS artifact, same as dev — go test compiles the go:embed loaders.
       - task: librespot:stage
         vars: { TARGET: "{{OS}}" }
-      - go test ./...
+      # cmd/aria.fm alone takes about nine minutes, near go test's
+      # 10-minute default (aria.fm-i24e.36).
+      - go test -timeout 40m ./...
 
   test:race:
     desc: Run Go tests under the race detector (about half an hour)
