@@ -18,8 +18,11 @@ type nowPlaying struct {
 	playing         bool
 	shuffle         bool
 	repeat          string // "off" | "context" | "track"
-	liked           bool
-	volume          float64
+	// shuffleChosen and repeatChosen are when the listener last set each,
+	// which opens modeAuthority's window over the polls.
+	shuffleChosen, repeatChosen time.Time
+	liked                       bool
+	volume                      float64
 	// volumeTouched is when the listener last moved the volume slider, by
 	// the wall clock the events arrive on (NowPlayingBar's
 	// volumeInteractRef).
@@ -57,6 +60,38 @@ func (s *nowPlaying) positionMs(now time.Time) int {
 // plus its own propagation (aria.fm-4y6).
 const playerAuthority = 5 * time.Second
 
+// modeAuthority is how long a shuffle or repeat the listener chose stands
+// over polls that still report the old one: GET /me/player lags a PUT by a
+// second or two, and taking its word flipped the button back, so turning
+// shuffle off took about three clicks (aria.fm-1772). The same length as
+// playerAuthority, for the same lag.
+const modeAuthority = playerAuthority
+
+// chooseShuffle and chooseRepeat are the listener's click: shown at once,
+// and held over the polls until one agrees or modeAuthority passes.
+func (s *nowPlaying) chooseShuffle(on bool, at time.Time) {
+	s.shuffle, s.shuffleChosen = on, at
+}
+
+func (s *nowPlaying) chooseRepeat(r string, at time.Time) {
+	s.repeat, s.repeatChosen = r, at
+}
+
+// keepChosen is what a poll leaves of a mode the listener chose: the choice
+// while the poll disagrees inside the window, and the poll's word once it
+// agrees or the window is over, which also ends the hold, so a change made
+// on another device shows on the next poll.
+func keepChosen[T comparable](local, polled T, chosen *time.Time, at time.Time) T {
+	if chosen.IsZero() {
+		return polled
+	}
+	if polled != local && at.Sub(*chosen) < modeAuthority {
+		return local
+	}
+	*chosen = time.Time{}
+	return polled
+}
+
 // playerEvent takes librespot's player:paused or player:playing: the
 // player itself, at once, where a poll would take seconds to agree.
 func (s *nowPlaying) playerEvent(playing bool, at time.Time) {
@@ -93,8 +128,8 @@ func (s *nowPlaying) apply(ps *types.PlaybackState, at time.Time) {
 	}
 	s.track = ps.Item
 	s.playing = ps.IsPlaying
-	s.shuffle = ps.ShuffleState
-	s.repeat = ps.RepeatState
+	s.shuffle = keepChosen(s.shuffle, ps.ShuffleState, &s.shuffleChosen, at)
+	s.repeat = keepChosen(s.repeat, ps.RepeatState, &s.repeatChosen, at)
 	s.clk = s.clk.reconcile(float64(ps.ProgressMs), at, ps.IsPlaying, hard, float64(ps.Item.DurationMs))
 }
 
