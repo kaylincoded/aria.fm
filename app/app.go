@@ -339,10 +339,11 @@ func New(
 }
 
 // ConnectSignIn connects the sign-in provider's Auth role and its librespot
-// credential store. A function, not a method: every exported method on App is
-// an HTTP endpoint, and this must never be one. The store is reached directly
-// until playback moves into the provider (aria.fm-lf48); its failures are
-// non-fatal and handled in credentials.go.
+// credential store. A function, not a method: it is the host's wiring, done
+// once at startup by internal/boot, and stays out of the method set the
+// window calls. The store is reached directly until playback
+// moves into the provider (aria.fm-lf48); its failures are non-fatal and
+// handled in credentials.go.
 func ConnectSignIn(a *App, role sdk.AuthService, creds credentialStore) {
 	a.signIn = role
 	a.sessionCreds = creds
@@ -603,8 +604,8 @@ func (a *App) GetPlaybackState() (*types.PlaybackState, error) {
 }
 
 // CurrentPlaybackSnapshot returns the state the app is already holding, with
-// no round-trip to Spotify. pollPlayback emits only on change, so a client
-// that connects between changes needs this to render the bar (aria.fm-31dr).
+// no round-trip to Spotify. pollPlayback emits only on change, so a window
+// that opens between changes needs this to render the bar (aria.fm-31dr).
 // Not GetPlaybackState: that fails during a dropout, exactly when the held
 // state matters.
 func (a *App) CurrentPlaybackSnapshot() (*types.PlaybackState, error) {
@@ -835,7 +836,7 @@ func (a *App) SetVolume(percent int) error {
 	}
 	a.scheduleVolumePersist(percent)
 	// Echo so MPRIS and media-key changes move the slider; the slider
-	// ignores its own echo via volumeInteractRef.
+	// ignores its own echo (takeVolume in cmd/aria.fm/bar.go).
 	a.emitEvent("volume:local", percent)
 	return nil
 }
@@ -1220,10 +1221,11 @@ func (a *App) stateChanged(next *types.PlaybackState) (bool, []byte) {
 	return !bytes.Equal(prevJSON, nb), nb
 }
 
-// handleLibrespotEvent forwards FFI events from the Rust side to the
-// UI on the connect:* channel and drives the session lifecycle
-// state machine. Payload is the JSON string the Rust emitter built —
-// the UI parses by event name.
+// handleLibrespotEvent forwards FFI events from the Rust side to the UI,
+// under their event names (connect:*, player:*), and
+// drives the session lifecycle state machine. The payload is the JSON
+// string the Rust emitter built, redacted by safePayload before it goes
+// anywhere.
 //
 // PLAYBACK_ENDED fires when spirc_task completes: the "session dropped"
 // signal, since librespot doesn't auto-reconnect. It schedules a reconnect
@@ -1352,7 +1354,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.discardCredentialsIfUnproven("refused by Spotify")
 		a.scheduleReconnect()
 	}
-	// Both the log and the wire get the redacted form (aria.fm-d15g).
+	// Both the log and the UI's event get the redacted form (aria.fm-d15g).
 	safe := safePayload(eventType, payload)
 	log.Printf("librespot event: %s payload=%s", name, safe)
 	a.emitEvent(name, safe)

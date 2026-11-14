@@ -7,11 +7,12 @@ import (
 	"aria.fm/internal/librespot"
 )
 
-// An interface holding a nil pointer is not itself nil. cmd/aria-server
-// passes a nil *librespot.Session when Open fails, and New must not turn that
-// into a non-nil interface that defeats every `a.librespot == nil` guard.
+// An interface holding a nil pointer is not itself nil. A host that keeps a
+// nil *librespot.Session when Open fails must be able to pass it to New, and
+// New must not turn that into a non-nil interface that defeats every
+// `a.librespot == nil` guard.
 func TestNewLeavesLibrespotNilWhenTheSessionIsNil(t *testing.T) {
-	var lrs *librespot.Session // exactly what main.go holds when Open fails
+	var lrs *librespot.Session // exactly what internal/boot holds when Open fails
 
 	a := New(nil, nil, nil, lrs, nil, t.TempDir(), nil)
 

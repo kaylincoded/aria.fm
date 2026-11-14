@@ -13,7 +13,7 @@ import (
 // handles (cmd/aria.fm's emitter switches on these names, aria.fm-2obp).
 //
 // An empty return means "unknown event": the caller logs the raw type and
-// emits nothing rather than put a topic on the wire no handler expects.
+// emits nothing rather than send an event no handler expects.
 func librespotEventName(eventType int) string {
 	switch eventType {
 	case librespot.EventInitialized:
@@ -70,7 +70,7 @@ func credentialBearing(eventType int) bool {
 	return false
 }
 
-// safePayload is what may be logged and broadcast for an event.
+// safePayload is what may be logged and emitted for an event.
 //
 // Deny-by-default: an unknown FFI tag once carried a live credential into the
 // log (aria.fm-d15g), so an unknown event contributes only its size. For a
