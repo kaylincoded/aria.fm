@@ -56,6 +56,10 @@ func main() {
 		err = runOutage(args)
 	case "await":
 		err = runAwait(args)
+	case "soak":
+		err = runSoak(args)
+	case "rms":
+		err = runRMS(args)
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 		return
