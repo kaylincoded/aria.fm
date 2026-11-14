@@ -148,8 +148,9 @@ checks): linux/amd64, darwin/amd64, darwin/arm64 and windows/amd64, with
 `CGO_ENABLED=0` and an empty `librespot_ffi.dylib` (or `.so`) stand-in for
 the loader that is not the host's, as the cross gates use.
 
-It needs a golangci-lint built with a Go at least as new as the `go` line in
-`go.mod` (1.27.3 now), so it does not use an installed one. It builds
+`task lint` needs a golangci-lint built with a Go at least as new as the
+`go` line in `go.mod` (1.27.3 now), so it does not use an installed one. It
+builds
 
 ```bash
 GOBIN="$PWD/build/tools" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
