@@ -193,6 +193,7 @@ aria.fm/
 │   │                   #   (PORTING.md: how it was ported; PARITY.md: the parity ledger)
 │   └── *-smoke, *-probe  # Manual diagnostics (audio, auth, FFI, Web API, radio, updater)
 ├── internal/
+│   ├── boot/           # boot.Open: builds app.App from the subsystems below
 │   ├── audio/          # local output (oto/v3, purego ALSA): post-decode gain, drain-on-pause
 │   │   └── eq/         # 10-band peaking-biquad equalizer on the s16le path
 │   ├── cache/          # cache root, layout and usage stats (librespot owns the audio LRU)
@@ -201,8 +202,10 @@ aria.fm/
 │   ├── mpris/          # godbus MPRIS player (Linux)
 │   ├── nowplaying/     # what macOS Now Playing shows and when (the system side is MyGo's)
 │   ├── radio/          # autoplay station resolve + endless paging/dedup
+│   ├── repocheck/      # tests only: checks over the repository's own files
 │   ├── secretstore/    # OS keyring backend for provider secrets
 │   ├── settings/       # JSON-persisted prefs (volume, cache cap, theme, …)
+│   ├── signinproof/    # the sign-in proof rig's redaction and verdict logic
 │   ├── store/          # SQLite metadata cache (warm library loads)
 │   ├── updater/        # minisign-verified self-updater (GitLab releases)
 │   ├── upstream/       # time spent waiting on Spotify, for the perf gate
