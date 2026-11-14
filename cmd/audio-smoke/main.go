@@ -30,7 +30,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("audio.New: %v", err)
 	}
-	defer p.Close()
+	defer func() { _ = p.Close() }()
 
 	fmt.Printf("Playing %.2fs of %.0f Hz at amp=%.2f (s16le %dHz %dch)…\n",
 		*seconds, *freq, *amp, audio.SampleRate, audio.ChannelCount)
