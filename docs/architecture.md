@@ -167,8 +167,7 @@ the ones electron-builder gave them so installs in the field keep updating.
   context menus and the command palette all live in this package. Fonts are
   `go:embed`ed from `cmd/aria.fm/fonts`.
 - **Provenance.** Each surface is a port of a TSX component of the 0.8.x
-  app's React frontend (`frontend/src` at tag `v0.8.2`; it is not in this
-  tree). `cmd/aria.fm/PORTING.md` is how the port was done and where new
+  app's React frontend, which is not in this tree: it is at tag `v0.8.2`. `cmd/aria.fm/PORTING.md` is how the port was done and where new
   code goes; `cmd/aria.fm/PARITY.md` is the per-file parity ledger against
   the old TSX, including deliberate deviations.
 
