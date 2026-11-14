@@ -64,7 +64,7 @@ func (b *otoBackend) resume() { b.p.Play() }
 // oto/v3 Reset is tagged Deprecated as of 3.4.0 — kept as the lowest-risk drain
 // mechanic; if oto removes it, switch to close+recreate of the underlying
 // Player tied to the process-wide Context.
-func (b *otoBackend) reset() { b.p.Reset() }
+func (b *otoBackend) reset() { b.p.Reset() } //nolint:staticcheck // SA1019: Reset is the only call that drains oto's staged buffer; see above
 
 func (b *otoBackend) setVolume(gain float64) { b.p.SetVolume(gain) }
 func (b *otoBackend) isPlaying() bool        { return b.p.IsPlaying() }

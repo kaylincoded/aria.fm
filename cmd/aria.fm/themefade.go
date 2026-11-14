@@ -12,7 +12,7 @@ import (
 // the new one's on the same curve, which for flat colors is the same blend.
 // The boot-time apply (animate: false) and reduced motion are instant.
 
-const themeFadeMS = 250 * time.Millisecond
+const themeFadeDur = 250 * time.Millisecond
 
 // themeFadeEase is CSS's ease, the view transition's default.
 var themeFadeEase = ui.CubicBezier(0.25, 0.1, 0.25, 1)
@@ -40,7 +40,7 @@ func (s *shell) stepThemeFade(c *ui.Context) {
 	if f == nil {
 		return
 	}
-	p := float32(c.Now().Sub(f.at)) / float32(themeFadeMS)
+	p := float32(c.Now().Sub(f.at)) / float32(themeFadeDur)
 	if p >= 1 || reduceMotion(c) {
 		s.k, t.fade = f.to, nil
 		return

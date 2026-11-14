@@ -64,7 +64,7 @@ func TestSkeletonRowsAreTheFiveBoxes(t *testing.T) {
 		}
 		// 60% and 40% of the secondary: each dimmer than the one before.
 		title, sub, dur := at(colL+10, titleY), at(colL+10, subY), at(w-8-20, mid)
-		if !(title > sub && sub > dur) {
+		if title <= sub || sub <= dur {
 			t.Errorf("%d wide: the bars' strengths are %d, %d, %d; want full, 60%% and 40%%", w, title, sub, dur)
 		}
 		// The second row starts 52 + 2 down.

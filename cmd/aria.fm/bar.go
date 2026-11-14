@@ -545,7 +545,7 @@ func (s *shell) volume(c *ui.Context, width float32, down bool) {
 	if sl.Dragging() && !reduceMotion(c) {
 		g = 1.1
 	}
-	g = sl.AnimateTo("thumb", g, ui.Animation{Duration: springMS, Ease: springEase})
+	g = sl.AnimateTo("thumb", g, ui.Animation{Duration: springDur, Ease: springEase})
 	sl.Draw(func(p *ui.Painter, r ui.Rect) {
 		// The track is the slider's whole width, and --fill a share of
 		// that; only the thumb's center keeps its radius from the ends

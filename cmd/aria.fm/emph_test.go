@@ -64,7 +64,7 @@ func TestEmphFollowsAThemeFade(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1100, 800, false)
 	from := s.k.foreground
 	s.fadeTheme("builtin:solarized-dark")
-	tt.Advance(themeFadeMS / 2)
+	tt.Advance(themeFadeDur / 2)
 	tt.Frame()
 	mid := s.k.foreground
 	if mid == from || s.theme().fade == nil {

@@ -217,7 +217,7 @@ func TestMainRetiresTheElectronAppBeforeStarting(t *testing.T) {
 	call := strings.Index(main, "retireElectronApp(systemElectronPeer(), dir, self)")
 	ready := strings.Index(main, "mygo.App.WhenReady(")
 	lock := strings.Index(main, "mygo.App.RequestSingleInstanceLock()")
-	if call < 0 || ready < 0 || lock < 0 || !(lock < call && call < ready) {
+	if call < 0 || ready < 0 || lock < 0 || lock >= call || call >= ready {
 		t.Fatalf("main.go: the single-instance lock at %d, retireElectronApp at %d, WhenReady at %d; want them in that order", lock, call, ready)
 	}
 	guard := strings.LastIndex(main[:call], "if !args.fixture {")

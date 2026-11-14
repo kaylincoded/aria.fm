@@ -193,7 +193,7 @@ func TestMainLooksForTheOldInstall(t *testing.T) {
 	load := strings.Index(real, "s.uiPrefs = loadUIPrefs(")
 	find := strings.Index(real, "findOldInstall(machineUninstallEntry)")
 	notice := strings.Index(real, "s.noticeOldInstall(old, found)")
-	if load < 0 || find < 0 || notice < 0 || !(load < find && find < notice) {
+	if load < 0 || find < 0 || notice < 0 || load >= find || find >= notice {
 		t.Errorf("main.go: ui.json loaded at %d, findOldInstall at %d, noticeOldInstall at %d; want them in that order", load, find, notice)
 	}
 

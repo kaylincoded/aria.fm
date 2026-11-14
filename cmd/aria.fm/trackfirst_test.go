@@ -32,7 +32,7 @@ func (b *coveredLong) GetPlaylist(id string) (*types.Playlist, error) {
 func TestTrackListAsksOnlyForTheCoversItShows(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, true)
 	b := &coveredLong{&longBackend{fixture: s.b.(*fixture), n: 200}}
-	b.fixture.calls = make(chan string, 256)
+	b.calls = make(chan string, 256)
 	s.b = b
 	s.art.images = &sizedCovers{}
 	s.art.client = &http.Client{Transport: offline{}}

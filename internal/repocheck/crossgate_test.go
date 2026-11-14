@@ -71,7 +71,7 @@ func TestTheCheckJobVetsLinux(t *testing.T) {
 	}
 	test := strings.Index(ci, "\n    - go test ./...\n")
 	build := strings.Index(ci, "\nbuild:\n")
-	if test < 0 || build < 0 || !(test < vet && vet < build) {
+	if test < 0 || build < 0 || test >= vet || vet >= build {
 		t.Errorf("`go vet ./...` is at %d; want it in the check job after `go test ./...` (%d) and before the build job (%d)", vet, test, build)
 	}
 }

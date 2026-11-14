@@ -351,7 +351,7 @@ func DownloadAndApply(ctx context.Context, url string) (string, error) {
 		os.Remove(tmpName)
 		return "", fmt.Errorf("updater: chmod update: %w", err)
 	}
-	if err := swapBinary(tmpName, target); err != nil {
+	if err := swapBinary(tmpName, target); err != nil { //nolint:staticcheck // SA4023 on windows only: its swapBinary always fails, and DownloadAndApply never reaches here there (it returns through applyViaInstaller)
 		os.Remove(tmpName)
 		return "", fmt.Errorf("updater: swap binary: %w", err)
 	}
