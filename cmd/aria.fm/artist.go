@@ -392,7 +392,7 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 		// them cached. Not on mount: a 50-card grid of fetches starves the
 		// visible thumbnails on cold navigations.
 		id := a.ID
-		load(s, "album:"+id, func(b Backend) (*types.Album, error) { return b.GetAlbum(id) })
+		_, _, _ = load(s, "album:"+id, func(b Backend) (*types.Album, error) { return b.GetAlbum(id) })
 		s.art.get(artURL(a.Images, "large"))
 	}
 	if card.Clicked() {
@@ -480,7 +480,7 @@ func (s *shell) relatedArtistCard(c *ui.Context, key string, a *types.Artist) {
 		// Warm the entity and the hero during hover so the destination
 		// artist page paints instantly, as the album cards do.
 		id := a.ID
-		load(s, "artist:"+id, func(bk Backend) (*types.Artist, error) { return bk.GetArtist(id) })
+		_, _, _ = load(s, "artist:"+id, func(bk Backend) (*types.Artist, error) { return bk.GetArtist(id) })
 		s.art.get(artURL(a.Images, "large"))
 	}
 	if b.Clicked() {

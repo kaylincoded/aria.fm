@@ -515,7 +515,7 @@ func (s *shell) warmLibrary() (tracks []types.SavedTrack, artists []types.Artist
 	playlists, _, _ = load(s, "user:playlists", func(b Backend) ([]types.Playlist, error) { return b.GetMyPlaylistsAll() })
 	// The playlist menu hides Save/Unsave and offers Edit/Delete for
 	// playlists the listener owns — both need the signed-in listener's id.
-	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+	_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
 	return tracks, artists, albums, playlists
 }
 

@@ -81,7 +81,7 @@ func (win32Peer) profileOwner(dir string) (runningApp, bool) {
 	if err != nil {
 		return runningApp{}, false
 	}
-	defer windows.CloseHandle(proc)
+	defer func() { _ = windows.CloseHandle(proc) }()
 	var image [windows.MAX_LONG_PATH]uint16
 	size := uint32(len(image))
 	if err := windows.QueryFullProcessImageName(proc, 0, &image[0], &size); err != nil || size == 0 {
@@ -129,7 +129,7 @@ func (win32Peer) exited(pid int, d time.Duration) bool {
 		// may not be waited on is not known to have gone.
 		return err == windows.ERROR_INVALID_PARAMETER
 	}
-	defer windows.CloseHandle(proc)
+	defer func() { _ = windows.CloseHandle(proc) }()
 	event, err := windows.WaitForSingleObject(proc, uint32(d/time.Millisecond))
 	return err == nil && event == windows.WAIT_OBJECT_0
 }

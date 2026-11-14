@@ -66,14 +66,14 @@ func parseArgs(args []string) launchArgs {
 func answerArgs(a launchArgs, out io.Writer) bool {
 	switch {
 	case a.help:
-		fmt.Fprintf(out, "aria.fm %s\n\nUsage: aria-fm [options]\n\n"+
+		_, _ = fmt.Fprintf(out, "aria.fm %s\n\nUsage: aria-fm [options]\n\n"+
 			"  --fixture   show canned data instead of the real player\n"+
 			"  --version   print the version and exit\n"+
 			"  --help      print this and exit\n\n"+
 			"Options aria.fm doesn't know are ignored.\n", app.Version())
 		return true
 	case a.version:
-		fmt.Fprintf(out, "aria.fm %s\n", app.Version())
+		_, _ = fmt.Fprintf(out, "aria.fm %s\n", app.Version())
 		return true
 	}
 	return false

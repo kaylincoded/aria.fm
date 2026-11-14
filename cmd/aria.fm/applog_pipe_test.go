@@ -44,7 +44,7 @@ func TestStderrElsewhereStillGetsTheLog(t *testing.T) {
 		cmd.Env = append(os.Environ(), "ARIA_TEST_LOGDIR="+dir)
 		w, read := stderr(dir)
 		if w != nil {
-			defer w.Close()
+			defer func() { _ = w.Close() }()
 			cmd.Stdout, cmd.Stderr = w, w
 		}
 		var piped bytes.Buffer

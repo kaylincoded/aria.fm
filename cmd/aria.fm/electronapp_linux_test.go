@@ -148,7 +148,9 @@ func TestALockThatNamesNobodyToAsk(t *testing.T) {
 	}{
 		{"no lock", func(f *fakeProc) {}, false},
 		{"a lock that is a file, not Chromium's link", func(f *fakeProc) {
-			os.WriteFile(filepath.Join(f.profile, singletonLock), []byte("studio-pc-4242"), 0o644)
+			if err := os.WriteFile(filepath.Join(f.profile, singletonLock), []byte("studio-pc-4242"), 0o644); err != nil {
+				f.t.Fatal(err)
+			}
 			f.process(4242, optShell, 1, "aria-shell")
 		}, false},
 		{"a lock with no pid", func(f *fakeProc) { f.lock("studio-pc"); f.process(4242, optShell, 1, "aria-shell") }, false},
@@ -251,8 +253,12 @@ func TestTheSidecarIsFoundAsTheShellsChild(t *testing.T) {
 	// Another user's process: its exe can't be read.
 	f.process(5000, "", 1, "systemd")
 	// Not a process at all.
-	os.MkdirAll(filepath.Join(f.peer.proc, "self"), 0o755)
-	os.WriteFile(filepath.Join(f.peer.proc, "uptime"), []byte("1 1\n"), 0o444)
+	if err := os.MkdirAll(filepath.Join(f.peer.proc, "self"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.peer.proc, "uptime"), []byte("1 1\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
 
 	if !f.peer.runsAsChild(4242, optSidecar) {
 		t.Error("the shell's sidecar, removed from the disk and still running, was not found")

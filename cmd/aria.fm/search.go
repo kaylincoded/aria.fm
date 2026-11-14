@@ -189,7 +189,7 @@ func (s *shell) runSearch(c *ui.Context, p *searchState, trimmed string) (loadin
 		p.sent, p.errKey = trimmed, ""
 	}
 	uid, _ := peek[string](s, "user:id")
-	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+	_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
 	r, done, err := load(s, key, func(b Backend) (*sdk.SearchResponse, error) {
 		return b.Search(trimmed, searchKinds, searchPageSize, 0)
 	})

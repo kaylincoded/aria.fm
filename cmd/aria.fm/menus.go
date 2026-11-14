@@ -38,7 +38,7 @@ func (s *shell) trackMenu(t *types.Track) []menuItem {
 	uid, _ := peek[string](s, "user:id")
 	own := []menuItem{{label: "+ New playlist", onSelect: func() { s.requestNewPlaylist([]string{uri}) }}}
 	lists, _, _ := load(s, "user:playlists", func(b Backend) ([]types.Playlist, error) { return b.GetMyPlaylistsAll() })
-	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+	_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
 	first := true
 	for _, p := range lists {
 		if uid != "" && p.Owner.ID != uid {
@@ -190,7 +190,7 @@ func (s *shell) playlistMenu(p *types.Playlist, onEdit, onDelete func()) []menuI
 	defer s.asking("menu")()
 	id, uri := p.ID, p.URI
 	uid, _ := peek[string](s, "user:id")
-	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+	_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
 	own := uid != "" && p.Owner.ID == uid
 	var items []menuItem
 	if own {

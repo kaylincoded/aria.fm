@@ -21,7 +21,7 @@ import (
 // (fakeDesktop, with t.Setenv, which puts this back).
 var noDesktopTheme = filepath.Join(os.TempDir(), "aria.fm-tests-no-desktop-theme")
 
-func init() { os.Setenv("XDG_STATE_HOME", noDesktopTheme) }
+func init() { _ = os.Setenv("XDG_STATE_HOME", noDesktopTheme) }
 
 // fakeDesktop points the reader at an empty state directory and hands back
 // what a desktop does to it: set swaps a theme in the way omarchy-theme-set
@@ -64,7 +64,7 @@ func fakeDesktop(t *testing.T) (set func(name, background, foreground string), c
 		if err := os.RemoveAll(filepath.Join(current, "theme")); err != nil {
 			t.Fatal(err)
 		}
-		os.Remove(filepath.Join(current, "theme.name"))
+		_ = os.Remove(filepath.Join(current, "theme.name"))
 	}
 	return set, clear
 }

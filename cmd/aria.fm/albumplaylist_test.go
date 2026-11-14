@@ -225,7 +225,7 @@ func TestPlaylistDelete(t *testing.T) {
 	s.navigate(route{kind: "playlist", id: "pl-1"})
 	settle(tt)
 	// Warm the cached list the menu and the Library tab read.
-	load(s, "user:playlists", func(b Backend) ([]types.Playlist, error) { return b.GetMyPlaylistsAll() })
+	_, _, _ = load(s, "user:playlists", func(b Backend) ([]types.Playlist, error) { return b.GetMyPlaylistsAll() })
 	settle(tt)
 	s.deletePlaylist(&types.Playlist{ID: "pl-1", Name: "Late Night Drive"})
 	settle(tt)
