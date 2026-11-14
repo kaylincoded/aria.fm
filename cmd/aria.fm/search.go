@@ -154,7 +154,7 @@ func (s *shell) searchPage(c *ui.Context, r route, w float32) {
 					current:      cur == t.URI,
 					playing:      cur == t.URI && s.st.playing,
 					pending:      s.pendingPlayURI == t.URI,
-					onPlay:       s.playTrack,
+					onPlay:       func(uri string) { s.playTrack(uri, t.Album.URI) },
 					onAddToQueue: s.addToQueue,
 				}, w)
 			}, tail).Grow(1).MinHeight(0).Padding(24, 24+scrollGutter, 24, 24).Gap(listGap)
@@ -307,9 +307,18 @@ func (s *shell) searchTab(c *ui.Context, p *searchState, query string, w float32
 	}
 }
 
-// playTrack is App.tsx's handlePlayTrack: one track, no context.
-func (s *shell) playTrack(uri string) {
-	s.playURI(uri, func() error { return s.b.Play(types.PlayRequest{URIs: []string{uri}}) })
+// playTrack plays one track picked out of the catalog. App.tsx's
+// handlePlayTrack sent it alone, with no context; the player refuses that
+// on a session with nothing loaded yet, so the palette's play did nothing
+// on a fresh launch. With its album known it plays in that album, starting
+// at the track (aria.fm-dcvh); App.Play makes the same replay when the
+// album isn't.
+func (s *shell) playTrack(uri, albumURI string) {
+	req := types.PlayRequest{URIs: []string{uri}}
+	if albumURI != "" {
+		req = types.PlayRequest{ContextURI: albumURI, OffsetURI: uri}
+	}
+	s.playURI(uri, func() error { return s.b.Play(req) })
 }
 
 // noResults is SearchPage's NoResults.
