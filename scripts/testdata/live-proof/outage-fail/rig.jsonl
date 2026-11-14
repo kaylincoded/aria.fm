@@ -1,0 +1,297 @@
+{"t":1794699960000,"k":"event","event":"session:state","data":{"state":"connecting","max_attempts":4}}
+{"t":1794699962000,"k":"event","event":"connect:connected"}
+{"t":1794699962000,"k":"event","event":"session:state","data":{"state":"connected","max_attempts":4}}
+{"t":1794699963000,"k":"event","event":"reach:state","data":{"state":"ok","last_ok_unix_ms":1794699962900}}
+{"t":1794699970000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":4000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699970000,"k":"ui","ui":{"frame":1794699970000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:04 / 8:01"}}
+{"t":1794699970500,"k":"ui","ui":{"frame":1794699970000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:04 / 8:01"}}
+{"t":1794699971000,"k":"ui","ui":{"frame":1794699971000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:05 / 8:01"}}
+{"t":1794699971500,"k":"ui","ui":{"frame":1794699971000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:05 / 8:01"}}
+{"t":1794699972000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":6000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699972000,"k":"ui","ui":{"frame":1794699972000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:06 / 8:01"}}
+{"t":1794699972500,"k":"ui","ui":{"frame":1794699972000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:06 / 8:01"}}
+{"t":1794699973000,"k":"ui","ui":{"frame":1794699973000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:07 / 8:01"}}
+{"t":1794699973500,"k":"ui","ui":{"frame":1794699973000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:07 / 8:01"}}
+{"t":1794699974000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":8000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699974000,"k":"ui","ui":{"frame":1794699974000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:08 / 8:01"}}
+{"t":1794699974500,"k":"ui","ui":{"frame":1794699974000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:08 / 8:01"}}
+{"t":1794699975000,"k":"ui","ui":{"frame":1794699975000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:09 / 8:01"}}
+{"t":1794699975500,"k":"ui","ui":{"frame":1794699975000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:09 / 8:01"}}
+{"t":1794699976000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":10000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699976000,"k":"ui","ui":{"frame":1794699976000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:10 / 8:01"}}
+{"t":1794699976500,"k":"ui","ui":{"frame":1794699976000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:10 / 8:01"}}
+{"t":1794699977000,"k":"ui","ui":{"frame":1794699977000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:11 / 8:01"}}
+{"t":1794699977500,"k":"ui","ui":{"frame":1794699977000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:11 / 8:01"}}
+{"t":1794699978000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":12000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699978000,"k":"ui","ui":{"frame":1794699978000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:12 / 8:01"}}
+{"t":1794699978500,"k":"ui","ui":{"frame":1794699978000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:12 / 8:01"}}
+{"t":1794699979000,"k":"ui","ui":{"frame":1794699979000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:13 / 8:01"}}
+{"t":1794699979500,"k":"ui","ui":{"frame":1794699979000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:13 / 8:01"}}
+{"t":1794699980000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":14000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699980000,"k":"ui","ui":{"frame":1794699980000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:14 / 8:01"}}
+{"t":1794699980500,"k":"ui","ui":{"frame":1794699980000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:14 / 8:01"}}
+{"t":1794699981000,"k":"ui","ui":{"frame":1794699981000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:15 / 8:01"}}
+{"t":1794699981500,"k":"ui","ui":{"frame":1794699981000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:15 / 8:01"}}
+{"t":1794699982000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":16000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699982000,"k":"ui","ui":{"frame":1794699982000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:16 / 8:01"}}
+{"t":1794699982500,"k":"ui","ui":{"frame":1794699982000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:16 / 8:01"}}
+{"t":1794699983000,"k":"ui","ui":{"frame":1794699983000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:17 / 8:01"}}
+{"t":1794699983500,"k":"ui","ui":{"frame":1794699983000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:17 / 8:01"}}
+{"t":1794699984000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":18000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699984000,"k":"ui","ui":{"frame":1794699984000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:18 / 8:01"}}
+{"t":1794699984500,"k":"ui","ui":{"frame":1794699984000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:18 / 8:01"}}
+{"t":1794699985000,"k":"ui","ui":{"frame":1794699985000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:19 / 8:01"}}
+{"t":1794699985500,"k":"ui","ui":{"frame":1794699985000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:19 / 8:01"}}
+{"t":1794699986000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":20000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699986000,"k":"ui","ui":{"frame":1794699986000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:20 / 8:01"}}
+{"t":1794699986500,"k":"ui","ui":{"frame":1794699986000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:20 / 8:01"}}
+{"t":1794699987000,"k":"ui","ui":{"frame":1794699987000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:21 / 8:01"}}
+{"t":1794699987500,"k":"ui","ui":{"frame":1794699987000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:21 / 8:01"}}
+{"t":1794699988000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":22000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699988000,"k":"ui","ui":{"frame":1794699988000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:22 / 8:01"}}
+{"t":1794699988500,"k":"ui","ui":{"frame":1794699988000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:22 / 8:01"}}
+{"t":1794699989000,"k":"ui","ui":{"frame":1794699989000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:23 / 8:01"}}
+{"t":1794699989500,"k":"ui","ui":{"frame":1794699989000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:23 / 8:01"}}
+{"t":1794699990000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":24000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699990000,"k":"ui","ui":{"frame":1794699990000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:24 / 8:01"}}
+{"t":1794699990500,"k":"ui","ui":{"frame":1794699990000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:24 / 8:01"}}
+{"t":1794699991000,"k":"ui","ui":{"frame":1794699991000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:25 / 8:01"}}
+{"t":1794699991500,"k":"ui","ui":{"frame":1794699991000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:25 / 8:01"}}
+{"t":1794699992000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":26000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699992000,"k":"ui","ui":{"frame":1794699992000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:26 / 8:01"}}
+{"t":1794699992500,"k":"ui","ui":{"frame":1794699992000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:26 / 8:01"}}
+{"t":1794699993000,"k":"ui","ui":{"frame":1794699993000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:27 / 8:01"}}
+{"t":1794699993500,"k":"ui","ui":{"frame":1794699993000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:27 / 8:01"}}
+{"t":1794699994000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":28000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699994000,"k":"ui","ui":{"frame":1794699994000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:28 / 8:01"}}
+{"t":1794699994500,"k":"ui","ui":{"frame":1794699994000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:28 / 8:01"}}
+{"t":1794699995000,"k":"ui","ui":{"frame":1794699995000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:29 / 8:01"}}
+{"t":1794699995500,"k":"ui","ui":{"frame":1794699995000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:29 / 8:01"}}
+{"t":1794699996000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":30000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699996000,"k":"ui","ui":{"frame":1794699996000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:30 / 8:01"}}
+{"t":1794699996500,"k":"ui","ui":{"frame":1794699996000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:30 / 8:01"}}
+{"t":1794699997000,"k":"ui","ui":{"frame":1794699997000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:31 / 8:01"}}
+{"t":1794699997500,"k":"ui","ui":{"frame":1794699997000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:31 / 8:01"}}
+{"t":1794699998000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":32000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794699998000,"k":"ui","ui":{"frame":1794699998000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:32 / 8:01"}}
+{"t":1794699998500,"k":"ui","ui":{"frame":1794699998000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:32 / 8:01"}}
+{"t":1794699999000,"k":"ui","ui":{"frame":1794699999000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:33 / 8:01"}}
+{"t":1794699999500,"k":"ui","ui":{"frame":1794699999000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:33 / 8:01"}}
+{"t":1794700000000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":34000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700000000,"k":"ui","ui":{"frame":1794700000000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:34 / 8:01"}}
+{"t":1794700000500,"k":"ui","ui":{"frame":1794700000000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:34 / 8:01"}}
+{"t":1794700001000,"k":"ui","ui":{"frame":1794700001000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:35 / 8:01"}}
+{"t":1794700001500,"k":"ui","ui":{"frame":1794700001000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:35 / 8:01"}}
+{"t":1794700002000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":36000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700002000,"k":"ui","ui":{"frame":1794700002000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:36 / 8:01"}}
+{"t":1794700002500,"k":"ui","ui":{"frame":1794700002000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:36 / 8:01"}}
+{"t":1794700003000,"k":"ui","ui":{"frame":1794700003000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:37 / 8:01"}}
+{"t":1794700003500,"k":"ui","ui":{"frame":1794700003000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:37 / 8:01"}}
+{"t":1794700004000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":38000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700004000,"k":"ui","ui":{"frame":1794700004000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:38 / 8:01"}}
+{"t":1794700004500,"k":"ui","ui":{"frame":1794700004000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:38 / 8:01"}}
+{"t":1794700005000,"k":"ui","ui":{"frame":1794700005000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:39 / 8:01"}}
+{"t":1794700005500,"k":"ui","ui":{"frame":1794700005000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:39 / 8:01"}}
+{"t":1794700006000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":40000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700006000,"k":"ui","ui":{"frame":1794700006000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:40 / 8:01"}}
+{"t":1794700006500,"k":"ui","ui":{"frame":1794700006000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:40 / 8:01"}}
+{"t":1794700007000,"k":"ui","ui":{"frame":1794700007000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:41 / 8:01"}}
+{"t":1794700007500,"k":"ui","ui":{"frame":1794700007000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:41 / 8:01"}}
+{"t":1794700008000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":42000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700008000,"k":"ui","ui":{"frame":1794700008000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:42 / 8:01"}}
+{"t":1794700008500,"k":"ui","ui":{"frame":1794700008000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:42 / 8:01"}}
+{"t":1794700009000,"k":"ui","ui":{"frame":1794700009000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:43 / 8:01"}}
+{"t":1794700009500,"k":"ui","ui":{"frame":1794700009000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:43 / 8:01"}}
+{"t":1794700010000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":44000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700010000,"k":"ui","ui":{"frame":1794700010000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:44 / 8:01"}}
+{"t":1794700010500,"k":"ui","ui":{"frame":1794700010000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:44 / 8:01"}}
+{"t":1794700011000,"k":"ui","ui":{"frame":1794700011000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:45 / 8:01"}}
+{"t":1794700011500,"k":"ui","ui":{"frame":1794700011000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:45 / 8:01"}}
+{"t":1794700012000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":46000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700012000,"k":"ui","ui":{"frame":1794700012000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:46 / 8:01"}}
+{"t":1794700012500,"k":"ui","ui":{"frame":1794700012000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:46 / 8:01"}}
+{"t":1794700013000,"k":"ui","ui":{"frame":1794700013000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:47 / 8:01"}}
+{"t":1794700013500,"k":"ui","ui":{"frame":1794700013000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:47 / 8:01"}}
+{"t":1794700014000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":48000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700014000,"k":"ui","ui":{"frame":1794700014000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:48 / 8:01"}}
+{"t":1794700014500,"k":"ui","ui":{"frame":1794700014000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:48 / 8:01"}}
+{"t":1794700015000,"k":"ui","ui":{"frame":1794700015000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:49 / 8:01"}}
+{"t":1794700015500,"k":"ui","ui":{"frame":1794700015000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:49 / 8:01"}}
+{"t":1794700016000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":50000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700016000,"k":"ui","ui":{"frame":1794700016000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:50 / 8:01"}}
+{"t":1794700016500,"k":"ui","ui":{"frame":1794700016000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:50 / 8:01"}}
+{"t":1794700017000,"k":"ui","ui":{"frame":1794700017000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:51 / 8:01"}}
+{"t":1794700017500,"k":"ui","ui":{"frame":1794700017000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:51 / 8:01"}}
+{"t":1794700018000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":52000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700018000,"k":"ui","ui":{"frame":1794700018000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:52 / 8:01"}}
+{"t":1794700018500,"k":"ui","ui":{"frame":1794700018000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:52 / 8:01"}}
+{"t":1794700019000,"k":"ui","ui":{"frame":1794700019000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:53 / 8:01"}}
+{"t":1794700019500,"k":"ui","ui":{"frame":1794700019000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:53 / 8:01"}}
+{"t":1794700020000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":54000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700020000,"k":"ui","ui":{"frame":1794700020000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:54 / 8:01"}}
+{"t":1794700020500,"k":"ui","ui":{"frame":1794700020000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:54 / 8:01"}}
+{"t":1794700021000,"k":"ui","ui":{"frame":1794700021000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:55 / 8:01"}}
+{"t":1794700021500,"k":"ui","ui":{"frame":1794700021000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:55 / 8:01"}}
+{"t":1794700022000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":56000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700022000,"k":"ui","ui":{"frame":1794700022000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:56 / 8:01"}}
+{"t":1794700022500,"k":"ui","ui":{"frame":1794700022000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:56 / 8:01"}}
+{"t":1794700023000,"k":"ui","ui":{"frame":1794700023000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:57 / 8:01"}}
+{"t":1794700023500,"k":"ui","ui":{"frame":1794700023000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:57 / 8:01"}}
+{"t":1794700024000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":58000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700024000,"k":"ui","ui":{"frame":1794700024000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:58 / 8:01"}}
+{"t":1794700024500,"k":"ui","ui":{"frame":1794700024000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:58 / 8:01"}}
+{"t":1794700025000,"k":"ui","ui":{"frame":1794700025000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:59 / 8:01"}}
+{"t":1794700025500,"k":"ui","ui":{"frame":1794700025000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"0:59 / 8:01"}}
+{"t":1794700026000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":60000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700026000,"k":"ui","ui":{"frame":1794700026000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:00 / 8:01"}}
+{"t":1794700026500,"k":"ui","ui":{"frame":1794700026000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:00 / 8:01"}}
+{"t":1794700027000,"k":"ui","ui":{"frame":1794700027000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:01 / 8:01"}}
+{"t":1794700027500,"k":"ui","ui":{"frame":1794700027000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:01 / 8:01"}}
+{"t":1794700028000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":62000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700028000,"k":"ui","ui":{"frame":1794700028000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:02 / 8:01"}}
+{"t":1794700028500,"k":"ui","ui":{"frame":1794700028000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:02 / 8:01"}}
+{"t":1794700029000,"k":"ui","ui":{"frame":1794700029000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:03 / 8:01"}}
+{"t":1794700029500,"k":"ui","ui":{"frame":1794700029000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:03 / 8:01"}}
+{"t":1794700030000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":64000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700030000,"k":"ui","ui":{"frame":1794700030000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:04 / 8:01"}}
+{"t":1794700030500,"k":"ui","ui":{"frame":1794700030000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:04 / 8:01"}}
+{"t":1794700031000,"k":"ui","ui":{"frame":1794700031000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:05 / 8:01"}}
+{"t":1794700031500,"k":"ui","ui":{"frame":1794700031000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:05 / 8:01"}}
+{"t":1794700032000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":66000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700032000,"k":"ui","ui":{"frame":1794700032000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:06 / 8:01"}}
+{"t":1794700032500,"k":"ui","ui":{"frame":1794700032000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:06 / 8:01"}}
+{"t":1794700033000,"k":"ui","ui":{"frame":1794700033000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:07 / 8:01"}}
+{"t":1794700033500,"k":"ui","ui":{"frame":1794700033000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:07 / 8:01"}}
+{"t":1794700034000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":68000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700034000,"k":"ui","ui":{"frame":1794700034000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:08 / 8:01"}}
+{"t":1794700034500,"k":"ui","ui":{"frame":1794700034000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:08 / 8:01"}}
+{"t":1794700035000,"k":"ui","ui":{"frame":1794700035000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:09 / 8:01"}}
+{"t":1794700035500,"k":"ui","ui":{"frame":1794700035000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:09 / 8:01"}}
+{"t":1794700036000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":70000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700036000,"k":"ui","ui":{"frame":1794700036000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:10 / 8:01"}}
+{"t":1794700036500,"k":"ui","ui":{"frame":1794700036000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:10 / 8:01"}}
+{"t":1794700037000,"k":"ui","ui":{"frame":1794700037000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:11 / 8:01"}}
+{"t":1794700037500,"k":"ui","ui":{"frame":1794700037000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:11 / 8:01"}}
+{"t":1794700038000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":72000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700038000,"k":"ui","ui":{"frame":1794700038000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:12 / 8:01"}}
+{"t":1794700038500,"k":"ui","ui":{"frame":1794700038000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:12 / 8:01"}}
+{"t":1794700039000,"k":"ui","ui":{"frame":1794700039000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:13 / 8:01"}}
+{"t":1794700039500,"k":"ui","ui":{"frame":1794700039000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:13 / 8:01"}}
+{"t":1794700040000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":74000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700040000,"k":"ui","ui":{"frame":1794700040000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:14 / 8:01"}}
+{"t":1794700040500,"k":"ui","ui":{"frame":1794700040000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:14 / 8:01"}}
+{"t":1794700041000,"k":"ui","ui":{"frame":1794700041000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:15 / 8:01"}}
+{"t":1794700041400,"k":"event","event":"reach:state","data":{"state":"lost","last_ok_unix_ms":1794699998600,"failures":3,"last_error":"context deadline exceeded"}}
+{"t":1794700041500,"k":"ui","ui":{"frame":1794700041000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 42s ago.","time":"1:15 / 8:01"}}
+{"t":1794700042000,"k":"ui","ui":{"frame":1794700042000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 43s ago.","time":"1:16 / 8:01"}}
+{"t":1794700042500,"k":"ui","ui":{"frame":1794700042000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 43s ago.","time":"1:16 / 8:01"}}
+{"t":1794700043000,"k":"ui","ui":{"frame":1794700043000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 44s ago.","time":"1:17 / 8:01"}}
+{"t":1794700043500,"k":"ui","ui":{"frame":1794700043000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 44s ago.","time":"1:17 / 8:01"}}
+{"t":1794700044000,"k":"ui","ui":{"frame":1794700044000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 45s ago.","time":"1:18 / 8:01"}}
+{"t":1794700044500,"k":"ui","ui":{"frame":1794700044000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 45s ago.","time":"1:18 / 8:01"}}
+{"t":1794700045000,"k":"ui","ui":{"frame":1794700045000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 46s ago.","time":"1:19 / 8:01"}}
+{"t":1794700045500,"k":"ui","ui":{"frame":1794700045000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 46s ago.","time":"1:19 / 8:01"}}
+{"t":1794700046000,"k":"ui","ui":{"frame":1794700046000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 47s ago.","time":"1:20 / 8:01"}}
+{"t":1794700046500,"k":"ui","ui":{"frame":1794700046000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 47s ago.","time":"1:20 / 8:01"}}
+{"t":1794700047000,"k":"ui","ui":{"frame":1794700047000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 48s ago.","time":"1:21 / 8:01"}}
+{"t":1794700047500,"k":"ui","ui":{"frame":1794700047000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 48s ago.","time":"1:21 / 8:01"}}
+{"t":1794700048000,"k":"ui","ui":{"frame":1794700048000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 49s ago.","time":"1:22 / 8:01"}}
+{"t":1794700048500,"k":"ui","ui":{"frame":1794700048000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 49s ago.","time":"1:22 / 8:01"}}
+{"t":1794700049000,"k":"ui","ui":{"frame":1794700049000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 50s ago.","time":"1:23 / 8:01"}}
+{"t":1794700049500,"k":"ui","ui":{"frame":1794700049000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 50s ago.","time":"1:23 / 8:01"}}
+{"t":1794700050000,"k":"ui","ui":{"frame":1794700050000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 51s ago.","time":"1:24 / 8:01"}}
+{"t":1794700050500,"k":"ui","ui":{"frame":1794700050000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 51s ago.","time":"1:24 / 8:01"}}
+{"t":1794700051000,"k":"ui","ui":{"frame":1794700051000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 52s ago.","time":"1:25 / 8:01"}}
+{"t":1794700051500,"k":"ui","ui":{"frame":1794700051000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 52s ago.","time":"1:25 / 8:01"}}
+{"t":1794700052000,"k":"ui","ui":{"frame":1794700052000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 53s ago.","time":"1:26 / 8:01"}}
+{"t":1794700052500,"k":"ui","ui":{"frame":1794700052000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 53s ago.","time":"1:26 / 8:01"}}
+{"t":1794700053000,"k":"ui","ui":{"frame":1794700053000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 54s ago.","time":"1:27 / 8:01"}}
+{"t":1794700053500,"k":"ui","ui":{"frame":1794700053000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 54s ago.","time":"1:27 / 8:01"}}
+{"t":1794700054000,"k":"ui","ui":{"frame":1794700054000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 55s ago.","time":"1:28 / 8:01"}}
+{"t":1794700054500,"k":"ui","ui":{"frame":1794700054000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 55s ago.","time":"1:28 / 8:01"}}
+{"t":1794700055000,"k":"ui","ui":{"frame":1794700055000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 56s ago.","time":"1:29 / 8:01"}}
+{"t":1794700055500,"k":"ui","ui":{"frame":1794700055000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 56s ago.","time":"1:29 / 8:01"}}
+{"t":1794700056000,"k":"ui","ui":{"frame":1794700056000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 57s ago.","time":"1:30 / 8:01"}}
+{"t":1794700056500,"k":"ui","ui":{"frame":1794700056000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 57s ago.","time":"1:30 / 8:01"}}
+{"t":1794700057000,"k":"ui","ui":{"frame":1794700057000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 58s ago.","time":"1:31 / 8:01"}}
+{"t":1794700057500,"k":"ui","ui":{"frame":1794700057000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 58s ago.","time":"1:31 / 8:01"}}
+{"t":1794700058000,"k":"ui","ui":{"frame":1794700058000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 59s ago.","time":"1:32 / 8:01"}}
+{"t":1794700058500,"k":"ui","ui":{"frame":1794700058000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 59s ago.","time":"1:32 / 8:01"}}
+{"t":1794700059000,"k":"ui","ui":{"frame":1794700059000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 1m ago.","time":"1:33 / 8:01"}}
+{"t":1794700059500,"k":"ui","ui":{"frame":1794700059000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 1m ago.","time":"1:33 / 8:01"}}
+{"t":1794700060000,"k":"ui","ui":{"frame":1794700060000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 1m 1s ago.","time":"1:34 / 8:01"}}
+{"t":1794700060500,"k":"ui","ui":{"frame":1794700060000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 1m 1s ago.","time":"1:34 / 8:01"}}
+{"t":1794700061000,"k":"ui","ui":{"frame":1794700061000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 1m 2s ago.","time":"1:35 / 8:01"}}
+{"t":1794700061500,"k":"ui","ui":{"frame":1794700061000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 1m 2s ago.","time":"1:35 / 8:01"}}
+{"t":1794700062000,"k":"ui","ui":{"frame":1794700062000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"banner":"unreachable","banner_text":"Can't reach Spotify — retrying. Last response 1m 3s ago.","time":"1:36 / 8:01"}}
+{"t":1794700062500,"k":"event","event":"reach:state","data":{"state":"ok","last_ok_unix_ms":1794700062400}}
+{"t":1794700062500,"k":"ui","ui":{"frame":1794700062000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:36 / 8:01"}}
+{"t":1794700063000,"k":"ui","ui":{"frame":1794700063000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:37 / 8:01"}}
+{"t":1794700063500,"k":"ui","ui":{"frame":1794700063000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:37 / 8:01"}}
+{"t":1794700064000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":98000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700064000,"k":"ui","ui":{"frame":1794700064000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:38 / 8:01"}}
+{"t":1794700064500,"k":"ui","ui":{"frame":1794700064000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:38 / 8:01"}}
+{"t":1794700065000,"k":"ui","ui":{"frame":1794700065000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:39 / 8:01"}}
+{"t":1794700065500,"k":"ui","ui":{"frame":1794700065000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:39 / 8:01"}}
+{"t":1794700066000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":100000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700066000,"k":"ui","ui":{"frame":1794700066000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:40 / 8:01"}}
+{"t":1794700066500,"k":"ui","ui":{"frame":1794700066000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:40 / 8:01"}}
+{"t":1794700067000,"k":"ui","ui":{"frame":1794700067000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:41 / 8:01"}}
+{"t":1794700067500,"k":"ui","ui":{"frame":1794700067000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:41 / 8:01"}}
+{"t":1794700068000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":102000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700068000,"k":"ui","ui":{"frame":1794700068000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:42 / 8:01"}}
+{"t":1794700068500,"k":"ui","ui":{"frame":1794700068000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:42 / 8:01"}}
+{"t":1794700069000,"k":"ui","ui":{"frame":1794700069000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:43 / 8:01"}}
+{"t":1794700069500,"k":"ui","ui":{"frame":1794700069000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:43 / 8:01"}}
+{"t":1794700070000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":104000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700070000,"k":"ui","ui":{"frame":1794700070000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:44 / 8:01"}}
+{"t":1794700070500,"k":"ui","ui":{"frame":1794700070000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:44 / 8:01"}}
+{"t":1794700071000,"k":"ui","ui":{"frame":1794700071000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:45 / 8:01"}}
+{"t":1794700071500,"k":"ui","ui":{"frame":1794700071000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:45 / 8:01"}}
+{"t":1794700072000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":106000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700072000,"k":"ui","ui":{"frame":1794700072000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:46 / 8:01"}}
+{"t":1794700072500,"k":"ui","ui":{"frame":1794700072000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:46 / 8:01"}}
+{"t":1794700073000,"k":"ui","ui":{"frame":1794700073000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:47 / 8:01"}}
+{"t":1794700073500,"k":"ui","ui":{"frame":1794700073000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:47 / 8:01"}}
+{"t":1794700074000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":108000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700074000,"k":"ui","ui":{"frame":1794700074000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:48 / 8:01"}}
+{"t":1794700074500,"k":"ui","ui":{"frame":1794700074000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:48 / 8:01"}}
+{"t":1794700075000,"k":"ui","ui":{"frame":1794700075000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:49 / 8:01"}}
+{"t":1794700075500,"k":"ui","ui":{"frame":1794700075000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:49 / 8:01"}}
+{"t":1794700076000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":110000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700076000,"k":"ui","ui":{"frame":1794700076000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:50 / 8:01"}}
+{"t":1794700076500,"k":"ui","ui":{"frame":1794700076000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:50 / 8:01"}}
+{"t":1794700077000,"k":"ui","ui":{"frame":1794700077000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:51 / 8:01"}}
+{"t":1794700077500,"k":"ui","ui":{"frame":1794700077000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:51 / 8:01"}}
+{"t":1794700078000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":112000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700078000,"k":"ui","ui":{"frame":1794700078000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:52 / 8:01"}}
+{"t":1794700078500,"k":"ui","ui":{"frame":1794700078000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:52 / 8:01"}}
+{"t":1794700079000,"k":"ui","ui":{"frame":1794700079000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:53 / 8:01"}}
+{"t":1794700079500,"k":"ui","ui":{"frame":1794700079000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:53 / 8:01"}}
+{"t":1794700080000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":114000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700080000,"k":"ui","ui":{"frame":1794700080000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:54 / 8:01"}}
+{"t":1794700080500,"k":"ui","ui":{"frame":1794700080000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:54 / 8:01"}}
+{"t":1794700081000,"k":"ui","ui":{"frame":1794700081000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:55 / 8:01"}}
+{"t":1794700081500,"k":"ui","ui":{"frame":1794700081000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:55 / 8:01"}}
+{"t":1794700082000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":116000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700082000,"k":"ui","ui":{"frame":1794700082000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:56 / 8:01"}}
+{"t":1794700082500,"k":"ui","ui":{"frame":1794700082000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:56 / 8:01"}}
+{"t":1794700083000,"k":"ui","ui":{"frame":1794700083000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:57 / 8:01"}}
+{"t":1794700083500,"k":"ui","ui":{"frame":1794700083000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:57 / 8:01"}}
+{"t":1794700084000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":118000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700084000,"k":"ui","ui":{"frame":1794700084000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:58 / 8:01"}}
+{"t":1794700084500,"k":"ui","ui":{"frame":1794700084000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:58 / 8:01"}}
+{"t":1794700085000,"k":"ui","ui":{"frame":1794700085000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:59 / 8:01"}}
+{"t":1794700085500,"k":"ui","ui":{"frame":1794700085000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"1:59 / 8:01"}}
+{"t":1794700086000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":120000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700086000,"k":"ui","ui":{"frame":1794700086000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"2:00 / 8:01"}}
+{"t":1794700086500,"k":"ui","ui":{"frame":1794700086000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"2:00 / 8:01"}}
+{"t":1794700087000,"k":"ui","ui":{"frame":1794700087000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"2:01 / 8:01"}}
+{"t":1794700087500,"k":"ui","ui":{"frame":1794700087000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"2:01 / 8:01"}}
+{"t":1794700088000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":122000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700088000,"k":"ui","ui":{"frame":1794700088000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"2:02 / 8:01"}}
+{"t":1794700088500,"k":"ui","ui":{"frame":1794700088000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"2:02 / 8:01"}}
+{"t":1794700089000,"k":"ui","ui":{"frame":1794700089000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"2:03 / 8:01"}}
+{"t":1794700089500,"k":"ui","ui":{"frame":1794700089000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"2:03 / 8:01"}}
+{"t":1794700090000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":124000,"item":{"name":"Coyote","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","duration_ms":481000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794700090000,"k":"ui","ui":{"frame":1794700090000,"signed_in":true,"title":"Coyote","artists":"Medium Build","play":"Pause","volume":64,"time":"2:04 / 8:01"}}
