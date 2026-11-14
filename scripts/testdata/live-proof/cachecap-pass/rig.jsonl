@@ -1,0 +1,50 @@
+{"t":1794729980000,"k":"event","event":"session:state","data":{"state":"connecting","max_attempts":4}}
+{"t":1794729982000,"k":"event","event":"connect:connected"}
+{"t":1794729982000,"k":"event","event":"session:state","data":{"state":"connected","max_attempts":4}}
+{"t":1794729985000,"k":"ui","ui":{"frame":1794729985000,"signed_in":true}}
+{"t":1794729985500,"k":"ui","ui":{"frame":1794729985500,"signed_in":true}}
+{"t":1794729986000,"k":"ui","ui":{"frame":1794729986000,"signed_in":true}}
+{"t":1794729986500,"k":"ui","ui":{"frame":1794729986500,"signed_in":true}}
+{"t":1794729987000,"k":"ui","ui":{"frame":1794729987000,"signed_in":true}}
+{"t":1794729987500,"k":"ui","ui":{"frame":1794729987500,"signed_in":true}}
+{"t":1794729988000,"k":"ui","ui":{"frame":1794729988000,"signed_in":true}}
+{"t":1794729988500,"k":"ui","ui":{"frame":1794729988500,"signed_in":true}}
+{"t":1794729989000,"k":"ui","ui":{"frame":1794729989000,"signed_in":true}}
+{"t":1794729989500,"k":"ui","ui":{"frame":1794729989500,"signed_in":true}}
+{"t":1794729990000,"k":"ui","ui":{"frame":1794729990000,"signed_in":true}}
+{"t":1794729990500,"k":"ui","ui":{"frame":1794729990500,"signed_in":true}}
+{"t":1794729991000,"k":"ui","ui":{"frame":1794729991000,"signed_in":true}}
+{"t":1794729991500,"k":"ui","ui":{"frame":1794729991500,"signed_in":true}}
+{"t":1794729992000,"k":"ui","ui":{"frame":1794729992000,"signed_in":true}}
+{"t":1794729992500,"k":"ui","ui":{"frame":1794729992500,"signed_in":true}}
+{"t":1794729993000,"k":"ui","ui":{"frame":1794729993000,"signed_in":true}}
+{"t":1794729993500,"k":"ui","ui":{"frame":1794729993500,"signed_in":true}}
+{"t":1794729994000,"k":"ui","ui":{"frame":1794729994000,"signed_in":true}}
+{"t":1794729994500,"k":"ui","ui":{"frame":1794729994500,"signed_in":true}}
+{"t":1794729995000,"k":"ui","ui":{"frame":1794729995000,"signed_in":true}}
+{"t":1794729995500,"k":"ui","ui":{"frame":1794729995500,"signed_in":true}}
+{"t":1794729996000,"k":"ui","ui":{"frame":1794729996000,"signed_in":true}}
+{"t":1794729996500,"k":"ui","ui":{"frame":1794729996500,"signed_in":true}}
+{"t":1794729997000,"k":"ui","ui":{"frame":1794729997000,"signed_in":true}}
+{"t":1794729997500,"k":"ui","ui":{"frame":1794729997500,"signed_in":true}}
+{"t":1794729998000,"k":"ui","ui":{"frame":1794729998000,"signed_in":true}}
+{"t":1794729998500,"k":"ui","ui":{"frame":1794729998500,"signed_in":true}}
+{"t":1794729999000,"k":"ui","ui":{"frame":1794729999000,"signed_in":true}}
+{"t":1794729999500,"k":"ui","ui":{"frame":1794729999500,"signed_in":true}}
+{"t":1794730000000,"k":"cmd","cmd":{"name":"cache-limit","arg":24696061952,"ms":14}}
+{"t":1794730000000,"k":"ui","ui":{"frame":1794730000000,"signed_in":true}}
+{"t":1794730000380,"k":"event","event":"connect:ended"}
+{"t":1794730000420,"k":"event","event":"session:state","data":{"state":"connecting","max_attempts":4}}
+{"t":1794730000500,"k":"ui","ui":{"frame":1794730000500,"signed_in":true,"toasts":["Cache cap applied — restarting session"]}}
+{"t":1794730001000,"k":"ui","ui":{"frame":1794730001000,"signed_in":true,"toasts":["Cache cap applied — restarting session"]}}
+{"t":1794730001500,"k":"ui","ui":{"frame":1794730001500,"signed_in":true,"toasts":["Cache cap applied — restarting session"]}}
+{"t":1794730002000,"k":"ui","ui":{"frame":1794730002000,"signed_in":true,"toasts":["Cache cap applied — restarting session"]}}
+{"t":1794730002010,"k":"event","event":"connect:connected"}
+{"t":1794730002010,"k":"event","event":"session:state","data":{"state":"connected","max_attempts":4}}
+{"t":1794730002500,"k":"ui","ui":{"frame":1794730002500,"signed_in":true,"toasts":["Cache cap applied — restarting session"]}}
+{"t":1794730003000,"k":"ui","ui":{"frame":1794730003000,"signed_in":true,"toasts":["Cache cap applied — restarting session"]}}
+{"t":1794730003500,"k":"ui","ui":{"frame":1794730003500,"signed_in":true,"toasts":["Cache cap applied — restarting session"]}}
+{"t":1794730004000,"k":"ui","ui":{"frame":1794730004000,"signed_in":true}}
+{"t":1794730004500,"k":"ui","ui":{"frame":1794730004500,"signed_in":true}}
+{"t":1794730005000,"k":"ui","ui":{"frame":1794730005000,"signed_in":true}}
+{"t":1794730005500,"k":"ui","ui":{"frame":1794730005500,"signed_in":true}}

@@ -153,8 +153,10 @@ func (a *App) startSessionAsync() {
 		}
 	}
 
+	limit := a.audioCacheLimit()
+	logSessionCap(limit)
 	if err := a.librespot.StartWithToken(connectDeviceName(), token, a.cacheRoot,
-		a.audioCacheLimit(), a.normalisationPreference()); err != nil {
+		limit, a.normalisationPreference()); err != nil {
 		log.Printf("aria.fm: startSession: %v", err)
 		if errors.Is(err, librespot.ErrAlreadyRunning) {
 			// A live session won't re-emit SESSION_CONNECTED, so reflect it
@@ -165,6 +167,15 @@ func (a *App) startSessionAsync() {
 		// Reconnect quietly — the banner shows the state.
 		a.scheduleReconnect()
 	}
+}
+
+// logSessionCap says which audio-cache cap a session is being started
+// under: the cache-capacity rig's witness that a restart after Apply came
+// up under the new cap, not just that settings.json changed
+// (aria.fm-i24e.12). The rig greps aria.log for this line
+// (liveproof.CapMarker).
+func logSessionCap(limit uint64) {
+	log.Printf("aria.fm: startSession: audio cache cap %d bytes", limit)
 }
 
 // credentialStartOutcome says what the caller should do after a
@@ -186,8 +197,10 @@ const (
 // startFromCredentials replays a stored credential. The blob is never logged,
 // including in errors.
 func (a *App) startFromCredentials(credentials string) credentialStartOutcome {
+	limit := a.audioCacheLimit()
+	logSessionCap(limit)
 	err := a.librespot.StartWithCredentials(connectDeviceName(), credentials, a.cacheRoot,
-		a.audioCacheLimit(), a.normalisationPreference())
+		limit, a.normalisationPreference())
 	switch {
 	case err == nil:
 		// Accepted locally. The Access Point has NOT weighed in yet: a

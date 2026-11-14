@@ -132,3 +132,11 @@ func (o Opt) MarshalJSON() ([]byte, error) {
 	}
 	return []byte(fmt.Sprint(o.V)), nil
 }
+
+// String is the number, or "none".
+func (o Opt) String() string {
+	if !o.OK {
+		return "none"
+	}
+	return fmt.Sprint(o.V)
+}

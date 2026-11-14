@@ -62,6 +62,8 @@ func main() {
 		err = runRMS(args)
 	case "transport":
 		err = runTransport(args)
+	case "cachecap":
+		err = runCacheCap(args)
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 		return
