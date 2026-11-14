@@ -30,7 +30,6 @@ type transportAPI interface {
 	SetRepeat(ctx context.Context, state, deviceID string) error
 	SetShuffle(ctx context.Context, on bool, deviceID string) error
 	GetPlaybackState(ctx context.Context) (*types.PlaybackState, error)
-	GetCurrentlyPlaying(ctx context.Context) (*types.Track, error)
 	GetDevices(ctx context.Context) ([]types.Device, error)
 	TransferPlayback(ctx context.Context, deviceID string, play bool) error
 }

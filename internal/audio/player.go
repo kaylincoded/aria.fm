@@ -71,12 +71,6 @@ func (p *Player) SetEQ(gains []float64) {
 	p.eq.SetGains(g)
 }
 
-// ResetEQ zeroes the EQ delay lines (called on Drain) so stale filter
-// state can't thump into fresh PCM after a pause/seek.
-func (p *Player) ResetEQ() {
-	p.eq.Reset()
-}
-
 // Pause halts playback without closing the pipe. Resume picks up at the
 // next available byte.
 func (p *Player) Pause() {

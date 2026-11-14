@@ -52,9 +52,6 @@ func Open(path string) (*Store, error) {
 // Close releases the underlying connection.
 func (s *Store) Close() error { return s.db.Close() }
 
-// DB exposes the handle for the query/sync layer (internal/store callers).
-func (s *Store) DB() *sql.DB { return s.db }
-
 // migrate applies every embedded migration not yet recorded in
 // schema_migrations, each in its own transaction, in lexical order.
 func (s *Store) migrate() error {
