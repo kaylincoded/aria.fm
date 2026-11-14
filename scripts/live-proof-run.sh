@@ -16,7 +16,11 @@
 # A RUN (always under the lock; the account, the device and the profile are
 # shared by every checkout):
 #
-#   scripts/live-lock.sh -- scripts/live-proof-run.sh outage [--secs 60] [--mode ap]
+#   scripts/live-lock.sh -- scripts/live-proof-run.sh outage [--secs 60] [--mode all|ap]
+#              (all, the default, cuts the session and the Web API: the app
+#              reads reachability off its Web API polls, so an ap-only cut,
+#              which leaves the Web API reachable, is not an outage it
+#              reports, and the verdict's "reported unreachable" cannot pass)
 #   scripts/live-lock.sh --timeout 5400 -- scripts/live-proof-run.sh soak [--minutes 62]
 #   scripts/live-lock.sh -- scripts/live-proof-run.sh transport [--dwell 8]
 #   scripts/live-lock.sh -- scripts/live-proof-run.sh cachecap [--target-gib 23]
@@ -57,7 +61,7 @@ esac
 OUT=""
 MODE_RUN="live"
 REPLAY=""
-SECS=60; CUT_MODE=ap; RESTORE_ON_DROP=""; TAIL=45
+SECS=60; CUT_MODE=all; RESTORE_ON_DROP=""; TAIL=45
 MINUTES=62
 DWELL=8
 TARGET_GIB=23
