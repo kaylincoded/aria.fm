@@ -160,7 +160,9 @@ func TestTransportFailureToasts(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	f := s.b.(*fixture)
 	f.transportErr = &webapi.APIError{Status: 502, Message: "bad gateway"}
-	tt.Click("Next")
+	if err := tt.Click("Next"); err != nil {
+		t.Fatal(err)
+	}
 	settle(tt)
 	if !tt.HasText("Spotify is having a moment — try again in a sec.") {
 		t.Fatal("no toast for a failed skip")
@@ -169,7 +171,9 @@ func TestTransportFailureToasts(t *testing.T) {
 	s, tt, _ = newTestShell(t, 1280, 800, false)
 	f = s.b.(*fixture)
 	f.transportErr = &webapi.APIError{Status: 403, Message: "Player command failed: Restriction violated"}
-	tt.Click("Next")
+	if err := tt.Click("Next"); err != nil {
+		t.Fatal(err)
+	}
 	settle(tt)
 	if len(s.toasts.items) != 0 {
 		t.Fatalf("toasted a restriction race: %q", s.toasts.items[0].msg)

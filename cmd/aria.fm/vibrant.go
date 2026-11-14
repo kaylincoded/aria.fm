@@ -454,7 +454,7 @@ func hslToRgb(h, s, l float64) [3]float64 {
 func vibrantFilter(pix []uint8) {
 	for i := 0; i+3 < len(pix); i += 4 {
 		r, g, b, a := pix[i], pix[i+1], pix[i+2], pix[i+3]
-		if !(a >= 125 && !(r > 250 && g > 250 && b > 250)) {
+		if a < 125 || (r > 250 && g > 250 && b > 250) {
 			pix[i+3] = 0
 		}
 	}

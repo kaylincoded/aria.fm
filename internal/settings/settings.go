@@ -11,7 +11,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
+	"time"
 )
 
 // DefaultAudioLimitBytes is the audio-cache cap applied when no
@@ -61,13 +64,13 @@ type PlaybackSettings struct {
 //   - HotkeyHints: when the hotkey hint caps (sidebar rows, palette
 //     commands) render. "always", "hold" (only while Ctrl/⌘ is held),
 //     or "never". Default is "hold": always-on caps turn the sidebar into
-//     a keyboard manual. The frontend treats empty/unknown as "hold".
+//     a keyboard manual. The UI treats empty/unknown as "hold".
 type UISettings struct {
 	HotkeyHints string `json:"hotkey_hints"`
 	// Theme is the selected palette (Preferences > Appearance, aria.fm-dxxs).
 	// One self-describing string: "aria" for the native palette, "omarchy" to
 	// follow the desktop, or "builtin:<slug>" / "custom:<slug>". The catalog
-	// lives in the frontend, so Go validates the SHAPE and not the slug;
+	// lives in the UI, so this validates the SHAPE and not the slug;
 	// rejecting an unknown name would make the file unloadable after a
 	// downgrade.
 	Theme string `json:"theme"`
@@ -167,11 +170,124 @@ type Store struct {
 	mu       sync.RWMutex
 	settings Settings
 	// providers holds each provider's own settings, under "providers.<id>"
-	// in settings.json (plan D9). Kept out of Settings, which the frontend
+	// in settings.json (plan D9). Kept out of Settings, which the UI
 	// reads and writes; they are opaque to the core (aria.fm-lf48.2).
 	providers    map[string]json.RawMessage
 	path         string
 	createdFresh bool
+	// recovery is what Open did in place of a normal load; frozen, when set,
+	// is why save must not write (aria.fm-i24e.19.13).
+	recovery *Recovery
+	frozen   error
+}
+
+// Recovery is what Open did when settings.json could not be loaded or
+// written, for the app to tell the user once (aria.fm-i24e.19.13).
+type Recovery struct {
+	// Path is where settings.json lives, "" when no config dir resolved.
+	Path string
+	// Err is the failure that led here.
+	Err error
+	// Unreadable: a settings.json was there and did not load.
+	Unreadable bool
+	// MovedTo is where that file is now. Empty when there was none, or when
+	// it could not be moved and so sits untouched at Path.
+	MovedTo string
+	// Unsaved: nothing can be written this run, so the store holds the
+	// defaults in memory and every Update reports a failure.
+	Unsaved bool
+}
+
+// Open is NewStore for a host that has to come up whatever is on disk: it
+// always returns a store (aria.fm-i24e.19.13). A settings.json that does not
+// load is moved aside, never deleted and never written over, and the store
+// starts from the defaults; a config dir that cannot be written gives a store
+// that holds the defaults in memory. Recovery says which, if either.
+func Open(configDir string) *Store {
+	s := &Store{settings: Defaults()}
+	if configDir == "" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			err = fmt.Errorf("settings: resolve config dir: %w", err)
+			s.frozen = err
+			s.recovery = &Recovery{Err: err, Unsaved: true}
+			return s
+		}
+		configDir = filepath.Join(base, dirName)
+	}
+	s.path = filepath.Join(configDir, "settings.json")
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		err = fmt.Errorf("settings: create config dir %q: %w", configDir, err)
+		s.frozen = err
+		s.recovery = &Recovery{Path: s.path, Err: err, Unsaved: true}
+		return s
+	}
+	err := s.load()
+	if err == nil {
+		return s
+	}
+	rec := &Recovery{Path: s.path}
+	if !errors.Is(err, fs.ErrNotExist) {
+		// load may have stopped halfway (the providers namespace decodes
+		// second): nothing of an unloadable file is kept.
+		s.settings, s.providers = Defaults(), nil
+		rec.Unreadable = true
+		rec.Err = fmt.Errorf("settings: load %q: %w", s.path, err)
+		moved, merr := moveAside(s.path)
+		if merr != nil {
+			// It stays where it is, so nothing may be written over it.
+			s.frozen = fmt.Errorf("settings: %q could not be read or moved aside: %w", s.path, merr)
+			rec.Unsaved = true
+			s.recovery = rec
+			return s
+		}
+		rec.MovedTo = moved
+	}
+	// As a fresh install: What's New seeds last_seen_version from this, so
+	// neither a new user nor one whose file was just set aside is greeted
+	// with a changelog (aria.fm-7lx1).
+	s.createdFresh = true
+	if err := s.save(); err != nil {
+		rec.Unsaved = true
+		if rec.Err == nil {
+			rec.Err = fmt.Errorf("settings: write defaults %q: %w", s.path, err)
+		}
+	}
+	if rec.Unreadable || rec.Unsaved {
+		s.recovery = rec
+	}
+	return s
+}
+
+// Recovery reports what Open had to do instead of loading settings.json, nil
+// when it loaded, or was created, as usual.
+func (s *Store) Recovery() *Recovery {
+	return s.recovery
+}
+
+// moveAside renames an unloadable settings.json to a sibling that no later
+// save touches, and returns the new path. The name keeps .json so the file
+// still opens as what it is.
+func moveAside(path string) (string, error) {
+	base := strings.TrimSuffix(path, ".json") + ".unreadable-" + time.Now().UTC().Format("20060102T150405Z")
+	for n := 1; n <= 100; n++ {
+		to := base + ".json"
+		if n > 1 {
+			to = fmt.Sprintf("%s-%d.json", base, n)
+		}
+		// os.Rename replaces an existing file: an earlier one set aside in
+		// the same second must survive too.
+		if _, err := os.Lstat(to); err == nil {
+			continue
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		if err := renameFile(path, to); err != nil {
+			return "", err
+		}
+		return to, nil
+	}
+	return "", fmt.Errorf("no free name beside %q", path)
 }
 
 // NewStore loads settings from configDir/settings.json (creating the
@@ -214,21 +330,47 @@ func (s *Store) CreatedFresh() bool {
 	return s.createdFresh
 }
 
-// Get returns the current Settings by value (callers cannot mutate).
+// Get returns a copy of the current Settings that shares nothing with the
+// store: writing into it, the EQ's gains included, changes only the copy
+// (aria.fm-i24e.33). The gains used to come out as the store's own array, so
+// a band written into what Get returned was in the store with no save, and
+// in the file at the next save of anything else.
 func (s *Store) Get() Settings {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.settings
+	return detached(s.settings)
 }
 
-// Update applies fn under the write lock and persists the result. fn is
-// passed a pointer to the live Settings struct; mutations are atomic
-// from the caller's perspective.
+// detached returns v with every reference in it cloned, so the result and v
+// can be written independently. Settings has one (TestSettingsCopyIsDeep
+// fails when it gains another): the EQ's gains.
+func detached(v Settings) Settings {
+	v.Audio.EQ.Gains = slices.Clone(v.Audio.EQ.Gains)
+	return v
+}
+
+// Update applies fn under the write lock and persists the result. The edit
+// is atomic from the caller's perspective, the write included: when the
+// write fails Update returns the error and the store holds what it held
+// before, which is what the file holds (aria.fm-i24e.21). It used to keep
+// the edit, so Get answered with a value the caller had been told was not
+// saved, and the next write that worked saved it after all.
+//
+// fn is passed a copy, so nothing it does is seen before the write succeeds.
 func (s *Store) Update(fn func(*Settings)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fn(&s.settings)
-	return s.save()
+	// fn may write into the gains in place, so it gets its own array; and it
+	// may leave a slice of the caller's there, so what is kept is detached
+	// again (aria.fm-i24e.33).
+	prev, next := s.settings, detached(s.settings)
+	fn(&next)
+	s.settings = detached(next)
+	if err := s.save(); err != nil {
+		s.settings = prev
+		return err
+	}
+	return nil
 }
 
 // Path returns the absolute path of the settings file. Used for the
@@ -303,7 +445,8 @@ func (s *Store) Provider(id string) json.RawMessage {
 }
 
 // SetProvider replaces a provider's settings, which must be a JSON object,
-// and persists them. Nil removes them.
+// and persists them. Nil removes them. As with Update, a write that fails
+// leaves the store as it was.
 func (s *Store) SetProvider(id string, raw json.RawMessage) error {
 	if id == "" {
 		return errors.New("settings: provider id required")
@@ -316,6 +459,7 @@ func (s *Store) SetProvider(id string, raw json.RawMessage) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	prev, had := s.providers[id]
 	if raw == nil {
 		delete(s.providers, id)
 	} else {
@@ -324,7 +468,15 @@ func (s *Store) SetProvider(id string, raw json.RawMessage) error {
 		}
 		s.providers[id] = compact(raw)
 	}
-	return s.save()
+	if err := s.save(); err != nil {
+		if had {
+			s.providers[id] = prev
+		} else {
+			delete(s.providers, id)
+		}
+		return err
+	}
+	return nil
 }
 
 // hasJSONKey reports whether the given dotted key path is present in
@@ -347,6 +499,9 @@ func hasJSONKey(data []byte, section, key string) bool {
 }
 
 func (s *Store) save() error {
+	if s.frozen != nil {
+		return s.frozen
+	}
 	data, err := json.MarshalIndent(s.settings, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode: %w", err)

@@ -96,7 +96,7 @@ func (s *Store) GetEntities(kind string, ids []string) (map[string]string, error
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	hits := make([]string, 0, len(ids))
 	for rows.Next() {
 		var id, data string

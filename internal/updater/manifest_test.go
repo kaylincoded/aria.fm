@@ -179,9 +179,9 @@ func TestInstallKindDistinguishesLinuxInstalls(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("install kinds only diverge on linux")
 	}
-	defer env(t, "APPIMAGE", "/opt/aria.fm.AppImage")()
+	asAppImage(t, "/opt/aria.fm.AppImage")
 	if got := installKind(); got != "appimage" {
-		t.Errorf("installKind() = %q under $APPIMAGE, want appimage", got)
+		t.Errorf("installKind() = %q under an AppImage, want appimage", got)
 	}
 	defer env(t, "APPIMAGE", "")()
 	if got := installKind(); got != "tarball" {
@@ -244,7 +244,7 @@ func TestLegacyMatcherStillResolvesAnAppImageRelease(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skipf("AppImage installs exist only on linux; runtime.GOOS is %s", runtime.GOOS)
 	}
-	defer env(t, "APPIMAGE", "/opt/aria.fm.AppImage")()
+	asAppImage(t, "/opt/aria.fm.AppImage")
 	oldAsset, oldArch := assetMatch, archMatch
 	assetMatch, archMatch = "linux", "amd64"
 	defer func() { assetMatch, archMatch = oldAsset, oldArch }()

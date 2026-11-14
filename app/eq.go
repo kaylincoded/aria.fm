@@ -12,7 +12,7 @@ import (
 // PCM heading to oto and has no Spotify-side meaning.
 
 // GetEQPresets returns the canonical preset list (Go owns the data; the
-// frontend renders whatever this returns).
+// UI renders whatever this returns).
 func (a *App) GetEQPresets() []eq.Preset {
 	return eq.Presets()
 }
@@ -27,29 +27,40 @@ func (a *App) GetEQBands() []float64 {
 // only. Gains are clamped to ±eq.MaxGainDB by the filter itself; a short
 // gains slice leaves trailing bands flat. enabled=false bypasses the
 // cascade entirely (bit-identical passthrough).
+//
+// Saved first, as every other setter is: a save that fails returns its
+// error with the sound, the store and the file all as they were. Applied
+// first, a failed save left the new curve playing over a store that held
+// the old one (aria.fm-i24e.21).
 func (a *App) SetEQ(enabled bool, preset string, gains []float64) error {
 	if preset == "" {
 		preset = "custom"
 	}
 	next := settings.EQSettings{Enabled: enabled, Preset: preset, Gains: gains}
-	a.applyEQ(next)
-	if a.settings == nil {
-		return nil
+	if a.settings != nil {
+		if err := a.settings.Update(func(s *settings.Settings) {
+			s.Audio.EQ = next
+		}); err != nil {
+			return err
+		}
 	}
-	return a.settings.Update(func(s *settings.Settings) {
-		s.Audio.EQ = next
-	})
+	a.applyEQ(next)
+	return nil
 }
 
 // applyEQ pushes a settings EQ config into the live audio path. Disabled
 // pushes flat gains (full bypass) so stale curves never linger.
 func (a *App) applyEQ(cfg settings.EQSettings) {
-	if a.audio == nil {
-		return
+	set := a.liveEQ
+	if set == nil {
+		if a.audio == nil {
+			return
+		}
+		set = a.audio.SetEQ
 	}
 	if !cfg.Enabled {
-		a.audio.SetEQ(nil)
+		set(nil)
 		return
 	}
-	a.audio.SetEQ(cfg.Gains)
+	set(cfg.Gains)
 }

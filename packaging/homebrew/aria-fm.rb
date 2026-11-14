@@ -12,8 +12,8 @@
 # See "Homebrew" in packaging/README.md for how to bump this per release, and
 # for the tap-vs-homebrew-cask decision.
 cask "aria-fm" do
-  # Apple Silicon takes the native arm64 dmg (137 MiB); everything else takes
-  # the universal one (230 MiB), because there is no x86_64-only build. The
+  # Apple Silicon takes the arm64 dmg, the smaller download; everything else
+  # takes the universal one, because there is no x86_64-only build. The
   # site's own download button makes the same split.
   arch arm: "arm64", intel: "universal"
 

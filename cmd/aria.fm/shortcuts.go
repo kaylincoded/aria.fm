@@ -12,7 +12,8 @@ import (
 // KeyCaps.tsx: every chord the UI advertises, defined once, the keymap that
 // answers them, and the caps that name them (aria.fm-0f8p).
 
-// shortcutID is lib/shortcuts.ts's ShortcutId.
+// shortcutID names a row of the shortcut table (lib/shortcuts.ts's
+// ShortcutId).
 type shortcutID string
 
 const (
@@ -69,11 +70,32 @@ func pressed(src chordSource, id shortcutID) bool {
 	return src.Shortcut(0, s.key)
 }
 
+// bare answers a key the keymap takes unchorded. The web handler stands
+// those down for meta, ctrl and alt only (`if (e.metaKey || e.ctrlKey ||
+// e.altKey) return;`), so Shift passes: Shift+N is "N", which is Next, and
+// Shift with Space, the arrows or Escape leaves e.key what it was. MyGo's
+// Shortcut matches its modifiers exactly, so each is asked both ways
+// (aria.fm-i24e.19.47).
+func bare(src chordSource, key ui.Key) bool {
+	return src.Shortcut(0, key) || src.Shortcut(ui.Shift, key)
+}
+
+// arrow is bare for the seek keys, less v0.8.2's "a focused slider does
+// own its arrow keys" guard. MyGo's slider takes a plain arrow before the
+// window sees it, which is that guard; it leaves a shifted one, so the
+// keymap stands down for it itself.
+func (s *shell) arrow(c *ui.Context, key ui.Key) bool {
+	if c.Shortcut(0, key) {
+		return true
+	}
+	return c.Shortcut(ui.Shift, key) && !s.seekBox.Focused(c) && !s.volumeBox.Focused(c)
+}
+
 // keymap is useGlobalShortcuts' handler. The order of its guards is the
 // behavior: the chords that fire even while typing, then Escape's precedence
 // over the overlays, then the bare transport keys (aria.fm-3j7i).
 //
-// Two of the web guards have no code here. A focused control that takes text
+// Two of v0.8.2's guards have no code here. A focused control that takes text
 // swallows bare keys on its own in MyGo — Context.Shortcut skips a key the
 // focus handled — so neither the TYPING_INPUT_TYPES allowlist nor the
 // focused-slider arrow guard has anything to do.
@@ -81,11 +103,14 @@ func (s *shell) keymap(c *ui.Context) {
 	if !s.acct.signedIn {
 		return
 	}
+	// Asked before the guards below: a press they stand down is still a
+	// press the latch has to have seen.
+	space := s.spaceToggles(c)
 	if s.overlayChords(c) {
 		return
 	}
 	// While the palette is open it owns the keyboard. Its modal already
-	// holds the window's shortcuts back; this says so where the web does.
+	// holds the window's shortcuts back; this says so where v0.8.2 did.
 	if s.paletteOpen {
 		return
 	}
@@ -98,10 +123,19 @@ func (s *shell) keymap(c *ui.Context) {
 		s.nav.back()
 		return
 	}
+	// The compact bar's More sheet takes Escape before anything else does,
+	// and alone: NowPlayingBar's listener captures the key and stops it, or
+	// the press would also close lyrics or pop the page under the sheet
+	// (aria.fm-i24e.19.18). Like that listener it goes by the open state,
+	// not by whether the sheet is drawn.
+	if s.moreOpen && bare(c, ui.KeyEscape) {
+		s.moreOpen = false
+		return
+	}
 	// Lyrics takes Escape before the nav stack, except under overlays that
 	// handle Escape themselves, so one press never closes two things
 	// (aria.fm-df1h).
-	if c.Shortcut(0, ui.KeyEscape) && !s.menu.open && !s.preferencesOpen && !s.whatsNewOpen() {
+	if bare(c, ui.KeyEscape) && !s.menu.open && !s.preferencesOpen && !s.whatsNewOpen() {
 		switch {
 		case s.lyricsOpen:
 			s.lyricsOpen = false
@@ -110,7 +144,7 @@ func (s *shell) keymap(c *ui.Context) {
 		}
 		return
 	}
-	if s.spacePressed {
+	if space {
 		s.togglePlay()
 	}
 	// No seek or skip while the transport is parked (aria.fm-ry1t).
@@ -118,23 +152,110 @@ func (s *shell) keymap(c *ui.Context) {
 		return
 	}
 	if t := s.st.track; t != nil {
-		if c.Shortcut(0, ui.KeyLeft) {
+		if s.arrow(c, ui.KeyLeft) {
 			s.seekTo(max(0, s.st.positionMs(c.Now())-5000), c.Now())
 		}
-		if c.Shortcut(0, ui.KeyRight) {
+		if s.arrow(c, ui.KeyRight) {
 			s.seekTo(min(t.DurationMs, s.st.positionMs(c.Now())+5000), c.Now())
 		}
 	}
-	if c.Shortcut(0, ui.KeyN) {
+	if bare(c, ui.KeyN) {
 		s.runQuiet("next", s.b.Next)
 	}
-	if c.Shortcut(0, ui.KeyP) {
+	if bare(c, ui.KeyP) {
 		s.runQuiet("previous", s.b.Previous)
 	}
 }
 
+// spaceLatch is useGlobalShortcuts' `if (e.repeat) break`: one toggle per
+// press of Space, however long it is held (aria.fm-i24e.19.17).
+//
+// The web reads the repeat off the event. MyGo v0.7.3 gives a shortcut
+// neither that flag (the Linux surface never sets it; the engine drops it
+// for shortcuts on the others) nor the key going up, which reaches only a
+// focused element that handles its own input. All the keymap sees of a held
+// key is its presses, so a repeat is told by when it comes: a keyboard's
+// repeats follow one another by its repeat interval, far closer than a hand
+// presses twice, and the first of them follows the press by its repeat
+// delay.
+//
+//   - A press within spaceRepeatGap of the last one is a repeat, and is
+//     dropped.
+//   - A press within spaceRepeatDelay of the last one may be a new press or
+//     a held key's first repeat, which only what follows can tell: it is
+//     held back for spaceRepeatGap, dropped if a repeat follows it, and
+//     toggles if none does.
+//   - Any other press toggles at once.
+//
+// So a deliberate second press soon after the first lands spaceRepeatGap
+// late, and a keyboard set to repeat slower than that still toggles on each
+// repeat, as every keyboard did before.
+type spaceLatch struct {
+	// last is the last press of Space, of either kind; pending is when a
+	// held-back press toggles, zero with none.
+	last, pending time.Time
+}
+
+const (
+	// spaceRepeatGap is longer than the repeat interval of a keyboard at
+	// its desktop's default (25 to 33ms on Linux and Windows, 90ms on
+	// macOS) and shorter than two presses of a hand.
+	spaceRepeatGap = 120 * time.Millisecond
+	// spaceRepeatDelay is the longest repeat delay a desktop offers (2s on
+	// GNOME, 1.8s on macOS, 1s on Windows).
+	spaceRepeatDelay = 2 * time.Second
+)
+
+// press takes a press of Space at now and reports whether it toggles at
+// once.
+func (l *spaceLatch) press(now time.Time) bool {
+	gap := now.Sub(l.last)
+	first := l.last.IsZero()
+	l.last, l.pending = now, time.Time{}
+	switch {
+	case first || gap > spaceRepeatDelay:
+		return true
+	case gap > spaceRepeatGap:
+		l.pending = now.Add(spaceRepeatGap)
+	}
+	return false
+}
+
+// due reports, once, that a held-back press has waited out the repeat it
+// might have been.
+func (l *spaceLatch) due(now time.Time) bool {
+	if l.pending.IsZero() || now.Before(l.pending) {
+		return false
+	}
+	l.pending = time.Time{}
+	return true
+}
+
+// wait is how long a held-back press has left, zero with none.
+func (l *spaceLatch) wait(now time.Time) time.Duration {
+	if l.pending.IsZero() {
+		return 0
+	}
+	return max(l.pending.Sub(now), time.Nanosecond)
+}
+
+// spaceToggles reports whether Space toggles playback this frame: a press
+// that is nobody's repeat, or one held back whose wait is over, for which
+// it asks for the frame.
+func (s *shell) spaceToggles(c *ui.Context) bool {
+	now := c.Now()
+	toggles := s.space.due(now)
+	if s.spacePressed && s.space.press(now) {
+		toggles = true
+	}
+	if left := s.space.wait(now); left > 0 {
+		c.After(left)
+	}
+	return toggles
+}
+
 // overlayChords are the four chords that fire wherever the keyboard is, the
-// palette included: they sit above the typing guard in the web handler, and
+// palette included: they sat above the typing guard in v0.8.2's handler, and
 // the palette advertises three of them, so they have to work while it is
 // open. src is the window outside the palette and its panel within.
 func (s *shell) overlayChords(src chordSource) bool {
@@ -153,7 +274,7 @@ func (s *shell) overlayChords(src chordSource) bool {
 	case pressed(src, scLikeCurrent):
 		// Liked Songs membership for the PLAYING track.
 		if t := s.st.track; t != nil && t.ID != "" {
-			s.toggleSaved(libTrack, t.ID, "") // runQuiet, as the web's
+			s.toggleSaved(libTrack, t.ID, "") // runQuiet, as v0.8.2's
 
 		}
 	default:
@@ -241,14 +362,14 @@ func (s *shell) keyCaps(c *ui.Context, key string, id shortcutID) ui.Element {
 	return ui.Row(c).Key(key).Gap(4).AlignItems(ui.Center).Children(func() {
 		for i, name := range keys {
 			if i > 0 {
-				ui.Text(c, "+").FontSize(text10).TextColor(withAlpha(k.mutedForeground, 0.5))
+				text10.on(ui.Text(c, "+")).TextColor(withAlpha(k.mutedForeground, 0.5))
 			}
 			// The background is translucent foreground, not a fixed gray: a
 			// solid gray reads sunken on a selected row's lighter accent.
 			// MinWidth keeps single-character keys rectangular.
-			ui.Text(c, name).Key(i).MinWidth(18).PaddingX(4).Radius(rounded).TextAlign(ui.Center).
+			text10.on(ui.Text(c, name).Key(i).MinWidth(18).PaddingX(4).Radius(rounded).TextAlign(ui.Center).
 				Background(withAlpha(k.foreground, 0.05)).BorderWidth(1).BorderColor(k.border).
-				Font(fontMono).FontSize(text10).TextColor(withAlpha(k.mutedForeground, 0.7))
+				Font(fontMono)).TextColor(withAlpha(k.mutedForeground, 0.7))
 		}
 	})
 }

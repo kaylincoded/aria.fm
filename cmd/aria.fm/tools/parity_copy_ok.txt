@@ -3,3 +3,4 @@
 0 — unlimited	prefstabs.go: "0 — UNLIMITED", uppercased as the span's `uppercase` class renders it
 50 GiB	prefstabs.go: "50 GIB", uppercased as the span's `uppercase` class renders it
 Preferences (Ctrl+,)	chrome.go: "Preferences ("+modKeyName()+"+,)", ⌘ on macOS as KeyCaps shows it
+Couldn't copy the command	preferences.go: not drawn; the TSX toasts a failed browser clipboard write, and the native write (pendingClipboard) cannot fail

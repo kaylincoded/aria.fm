@@ -43,19 +43,67 @@ site's download links and the self-updater all look for them.
 
 ## The first native release
 
-The first release cut from the native app has three things no later release
+The first release cut from the native app has a few things no later release
 will. Read this before step 0 of that release, and delete the section once it
 has shipped.
 
+- **Its tag is v0.9.0** (decided in `aria.fm-i24e.35`). Its notes are
+  already drafted in `docs/releases/` under that tag's name, which is what
+  the release job, the site's release page and the What's New modal look
+  for (`docs/releases/<tag>.md`; a file under any other name is passed over
+  without a word). Should the number change after all, `git mv` the draft
+  to `<tag>.md` in the commit of step 1: the notes do not state their own
+  version anywhere, so the rename is the whole change, and
+  `TestPendingReleaseNotesDoNotStateTheirVersion` keeps it that way. The
+  placeholder in `packaging/aur-beta/` (`_tag`, `pkgver`, `.SRCINFO`) is
+  rewritten by `scripts/bump-aur.sh <tag>` from the first candidate.
 - **Windows installs side by side, not over the old one (`aria.fm-i24e.11`).**
   The Electron installer was per-machine: `Program Files`, an HKLM uninstall
   key, a UAC prompt. mygo's NSIS installer is per-user:
   `%LOCALAPPDATA%\Programs\aria.fm`, an HKCU uninstall key, no elevation. An
   Electron install that self-updates launches the new installer, which puts
   the native app beside the old one — two Start menu entries, and the Electron
-  app still runnable. Until that bead is closed, the release notes must tell
-  Windows users to uninstall the old version from Settings → Apps, and the
-  step 16 Windows run must record what the user is left with.
+  app still runnable. The native app says so once, in a notice that names
+  the old version and Settings ▸ Apps (`cmd/aria.fm/oldinstall.go`); its
+  registry read has never run on Windows, and the installer hook that would
+  remove the old install is a draft that is not shipped
+  (`packaging/README.md`, "Windows: the per-machine Electron install", with
+  both manual tests). So the release notes must tell Windows users to
+  uninstall the old version from Settings → Apps, and the step 16 Windows
+  run must record what the user is left with and whether the notice came
+  up. The native app
+  asks a still-running 0.8.x app to close when it starts
+  (`aria.fm-i24e.25`, `cmd/aria.fm/electronapp.go`); that has never run on
+  Windows, so the same step records whether one window or two were left
+  after the installer's last page, and what `aria.log` says about "the
+  previous version".
+- **Linux: the hand-over from a running 0.8.x app has never met Electron
+  (`aria.fm-i24e.31`).** On Linux the native app finds a 0.8.x aria.fm still
+  running by the `SingletonLock` in `~/.config/aria.fm` and sends it SIGTERM
+  (`cmd/aria.fm/electronapp_linux.go`). The tests run that against a stand-in
+  process on a real kernel; that the Electron app quits on the signal and
+  stops its sidecar is read from its source, not seen. The step 16 Linux run
+  starts this release twice with 0.8.2 open, once as the AppImage beside the
+  0.8.2 AppImage and once after upgrading the installed package under the
+  running app, and records whether one window or two were left, whether
+  `pgrep -x aria-server` is empty, and what `aria.log` says about "the
+  previous version".
+- **On macOS, "Restart now" in the Electron app closes it and nothing comes
+  back (`aria.fm-i24e.19.44`; suspected, not yet seen on a Mac).** The update
+  itself is applied: the zip is verified and the bundle swapped. But Electron
+  relaunches through a helper inside its own bundle
+  (`Contents/Frameworks/aria.fm Helper.app`), and by then the bundle at that
+  path is the native one, which has no `Frameworks`, so only the quit takes
+  effect. Nothing can be changed in the Electron builds already installed, so
+  the release notes say it: "macOS: open aria.fm again after this update",
+  under `### 🖥 Platform` in this release's notes (the release page and
+  the site are where someone whose app just vanished will look; the What's New
+  modal only shows once the new app is open, which is too late for this). If
+  the step 16 run shows the app does come back, take the line out.
+
+  The step 16 macOS run for this release is done through the app's own
+  buttons (see "Then once through the app" there) and records what happened:
+  whether the app came back, and what About reports after reopening.
 - **The packaging manifests name 0.8.1 until they are bumped.** The AUR
   PKGBUILD, the RPM spec, the flatpak manifest and the Homebrew cask already
   describe the native tarball layout (`aria-fm`, `aria-fm.desktop`,
@@ -67,8 +115,9 @@ has shipped.
   one worth proving: 0.8.1 (Electron) → the first native tag, per platform.
   The asset names are unchanged precisely so the 0.8.1 updater finds them.
   Two things do not carry over and belong in the release notes: the Electron
-  app's sidebar mode and zoom, which lived in its localStorage
-  (`aria.fm-i24e.6`), and the Windows install location above.
+  app's sidebar mode and zoom, which lived in its localStorage and are
+  removed with it, not imported (`aria.fm-i24e.6`), and the Windows install
+  location above.
 
 ---
 
@@ -107,7 +156,11 @@ place to find out.
 - [ ] `librespot-ffi.version` points at a librespot-ffi release that publishes
       a cdylib for **every** arch this release ships (step 2), and
       `librespot-ffi.sha256` was regenerated for it with
-      `scripts/pin-librespot-ffi.sh`.
+      `scripts/pin-librespot-ffi.sh`, then the Rust crates' license list
+      for that version if it publishes none
+      (`scripts/gen-crate-notices.sh`), then the notices
+      (`go test . -run TestNoticesAreCurrent -update`). `go test .` fails
+      until all three agree (`packaging/README.md`, "Third-party notices").
 - [ ] `main` is green — the `check` job (step 3).
 - [ ] The offline minisign key exists at
       `~/.config/aria-fm-signing/aria-fm-release.key`, and **whoever is cutting the
@@ -188,7 +241,7 @@ dylibs. Check, don't assume.
 on tags — its rules are push/MR — so a tag pipeline will happily package a
 commit whose tests never ran.
 
-`check` runs `go test ./...` (the `cmd/aria.fm` tests take about 2.5 minutes,
+`check` runs `go test ./...` (the `cmd/aria.fm` tests take about 7 minutes,
 and on Linux need Pango and fontconfig for real text layout), the behavior
 gates, and the darwin/windows cross-compiles. Locally, the same gates:
 `scripts/ci-local.sh` (wired as a pre-push hook; run `scripts/install-hooks.sh`
@@ -643,7 +696,10 @@ the first native release, N-1 is the Electron 0.8.1 — see "The first native
 release" above.
 
 Each platform applies differently, and each depends on the asset names staying
-what they are: the AppImage replaces the file at `$APPIMAGE`; macOS downloads
+what they are: the AppImage replaces the file at `$APPIMAGE`, which the
+updater trusts only when the running executable is inside `$APPDIR` (an
+AppImage moved or renamed while it runs is refused with a message, not
+updated at the path it left); macOS downloads
 the zip and swaps the `.app`; Windows downloads and runs the installer.
 
 Watch for the three distinct outcomes the updater separates — up to date,
@@ -682,6 +738,30 @@ returns immediately, so `"applied": true` means *the installer was launched*
 and nothing more. The updater cannot witness its own handoff.
 
 Record the run in `docs/verification/<bead-id>.md`.
+
+### Then once through the app — [human]
+
+`cmd/update-probe` and `TestC4` call `internal/updater` directly. Everything
+the app puts in front of it is skipped: whether the install reads as
+package-managed (which hides the Check button altogether), Preferences ▸
+About's check and apply, and "Restart now". A probe run can pass on a
+platform where the app itself cannot update, or updates and does not come
+back (`aria.fm-i24e.19.10`, `.11`, `.44`).
+
+So on each platform, after the probe run, do it once the way a user does:
+
+1. Install N-1 and start it from its launcher, not a terminal.
+2. Preferences ▸ About ▸ **Check for updates**. It must offer N. "Updates are
+   managed by your package manager" on an AppImage, a dmg install or the
+   Windows installer is a failure of this step.
+3. Apply it, and click **Restart now** when it is offered.
+4. Record what happened without helping it: did the app come back by itself,
+   and what version does About report? If it did not come back, open it by
+   hand and record the version then.
+
+For the first native release the macOS run is expected to end at "did not
+come back"; that is the line in the release notes above. Any other platform
+not coming back is a bug in N.
 
 ### What the first real C-4 runs found
 

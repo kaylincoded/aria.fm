@@ -3,7 +3,7 @@
 // Audio sink for Linux, talking to ALSA through purego.
 //
 // Not oto: its unix driver is `#cgo pkg-config: alsa` with no build tag that
-// selects a non-cgo path, which would make the sidecar a cgo binary and force
+// selects a non-cgo path, which would make the app a cgo binary and force
 // a C cross-toolchain plus ALSA sysroot into every linux/arm64 build.
 // dlopen'ing libasound at runtime mirrors internal/librespot. PipeWire and
 // PulseAudio both ship ALSA plugins, so "default" routes through whichever

@@ -12,7 +12,9 @@ import (
 func TestTransportReachesTheBackend(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	// pause reaches the backend, not just the button
-	tt.Click("Pause")
+	if err := tt.Click("Pause"); err != nil {
+		t.Fatal(err)
+	}
 	if got := next(t, calls); got != "pause" {
 		t.Fatalf("Pause called %q", got)
 	}
@@ -21,22 +23,30 @@ func TestTransportReachesTheBackend(t *testing.T) {
 		t.Error("no Resume after pausing")
 	}
 	// resume reaches the backend
-	tt.Click("Resume")
+	if err := tt.Click("Resume"); err != nil {
+		t.Fatal(err)
+	}
 	if got := next(t, calls); got != "play" {
 		t.Fatalf("Resume called %q", got)
 	}
 	settle(tt)
 	// next and previous each call their own method
-	tt.Click("Next")
+	if err := tt.Click("Next"); err != nil {
+		t.Fatal(err)
+	}
 	if got := next(t, calls); got != "next" {
 		t.Errorf("Next called %q", got)
 	}
-	tt.Click("Previous")
+	if err := tt.Click("Previous"); err != nil {
+		t.Fatal(err)
+	}
 	if got := next(t, calls); got != "previous" {
 		t.Errorf("Previous called %q", got)
 	}
 	// shuffle and repeat send the state they are switching TO
-	tt.Click("Enable shuffle")
+	if err := tt.Click("Enable shuffle"); err != nil {
+		t.Fatal(err)
+	}
 	if got := next(t, calls); got != "shuffle" || !s.st.shuffle {
 		t.Errorf("shuffle: %q, on %v", got, s.st.shuffle)
 	}
@@ -45,7 +55,9 @@ func TestTransportReachesTheBackend(t *testing.T) {
 		t.Error("no Disable shuffle once on")
 	}
 	before := s.st.repeat
-	tt.Click("Repeat " + orOff(before))
+	if err := tt.Click("Repeat " + orOff(before)); err != nil {
+		t.Fatal(err)
+	}
 	if got := next(t, calls); got != "repeat" || s.st.repeat != nextRepeat(before) {
 		t.Errorf("repeat: %q, %q → %q", got, before, s.st.repeat)
 	}
@@ -54,7 +66,9 @@ func TestTransportReachesTheBackend(t *testing.T) {
 func TestTheBarFollowsTheBackend(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	// a playback:state event overrides what the click optimistically showed
-	tt.Click("Pause")
+	if err := tt.Click("Pause"); err != nil {
+		t.Fatal(err)
+	}
 	next(t, calls)
 	settle(tt)
 	ps := &types.PlaybackState{IsPlaying: true, ProgressMs: 60_000, Item: s.st.track}

@@ -167,7 +167,11 @@ func TestAssetResolution(t *testing.T) {
 			if s.appImage != "" && runtime.GOOS != "linux" {
 				t.Skipf("AppImage installs exist only on linux; runtime.GOOS is %s", runtime.GOOS)
 			}
-			defer env(t, "APPIMAGE", s.appImage)()
+			if s.appImage != "" {
+				asAppImage(t, s.appImage)
+			} else {
+				defer env(t, "APPIMAGE", "")()
+			}
 			oldAsset, oldArch := assetMatch, archMatch
 			assetMatch, archMatch = s.goos, s.goarch
 			defer func() { assetMatch, archMatch = oldAsset, oldArch }()

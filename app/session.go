@@ -28,13 +28,13 @@ const signInPoll = 250 * time.Millisecond
 // to call when already signed in; it replaces the grants. Spotify's two
 // consents run one after the other (aria.fm-lf48.2).
 func (a *App) SignIn() error {
-	log.Printf("aria: SignIn invoked from frontend")
+	log.Printf("aria.fm: SignIn invoked")
 	if a.signIn == nil {
 		return errors.New("no sign-in provider")
 	}
 	begin, err := a.signIn.BeginSignIn(a.ctx, &sdk.BeginSignInRequest{Method: sdk.AuthMethod_AUTH_METHOD_OAUTH_BROWSER})
 	if err != nil {
-		log.Printf("aria: SignIn failed: %v", err)
+		log.Printf("aria.fm: SignIn failed: %v", err)
 		return err
 	}
 	if err := a.openConsent(begin.GetOpenUrl()); err != nil {
@@ -52,20 +52,20 @@ poll:
 			Result: &sdk.CompleteSignInRequest_Poll{Poll: true},
 		})
 		if err != nil {
-			log.Printf("aria: SignIn failed: %v", err)
+			log.Printf("aria.fm: SignIn failed: %v", err)
 			return err
 		}
 		if resp.GetAccount() != nil {
 			break poll
 		}
 		if next := resp.GetOpenUrl(); next != "" {
-			log.Printf("aria: SignIn: first consent done, opening the next")
+			log.Printf("aria.fm: SignIn: first consent done, opening the next")
 			if err := a.openConsent(next); err != nil {
 				return err
 			}
 		}
 	}
-	log.Printf("aria: SignIn succeeded")
+	log.Printf("aria.fm: SignIn succeeded")
 	if a.librespot != nil {
 		// Fresh sign-in resets reconnect bookkeeping so any in-flight
 		// backoff from a previous session can't fire stale.
@@ -83,10 +83,10 @@ func (a *App) openConsent(u string) error {
 	if u == "" {
 		return errors.New("sign-in: the provider's consent page was refused")
 	}
-	log.Printf("aria: SignIn: awaiting consent — if no browser opens, visit:\n%s", u)
+	log.Printf("aria.fm: SignIn: awaiting consent — if no browser opens, visit:\n%s", u)
 	go func() {
 		if err := a.openURL(u); err != nil {
-			log.Printf("aria: SignIn: open browser failed (open the URL above manually): %v", err)
+			log.Printf("aria.fm: SignIn: open browser failed (open the URL above manually): %v", err)
 		}
 	}()
 	return nil
@@ -153,9 +153,11 @@ func (a *App) startSessionAsync() {
 		}
 	}
 
+	limit := a.audioCacheLimit()
+	logSessionCap(limit)
 	if err := a.librespot.StartWithToken(connectDeviceName(), token, a.cacheRoot,
-		a.audioCacheLimit(), a.normalisationPreference()); err != nil {
-		log.Printf("aria: startSession: %v", err)
+		limit, a.normalisationPreference()); err != nil {
+		log.Printf("aria.fm: startSession: %v", err)
 		if errors.Is(err, librespot.ErrAlreadyRunning) {
 			// A live session won't re-emit SESSION_CONNECTED, so reflect it
 			// now instead of leaving the banner stuck at "connecting".
@@ -165,6 +167,15 @@ func (a *App) startSessionAsync() {
 		// Reconnect quietly — the banner shows the state.
 		a.scheduleReconnect()
 	}
+}
+
+// logSessionCap says which audio-cache cap a session is being started
+// under: the cache-capacity rig's witness that a restart after Apply came
+// up under the new cap, not just that settings.json changed
+// (aria.fm-i24e.12). The rig greps aria.log for this line
+// (liveproof.CapMarker).
+func logSessionCap(limit uint64) {
+	log.Printf("aria.fm: startSession: audio cache cap %d bytes", limit)
 }
 
 // credentialStartOutcome says what the caller should do after a
@@ -186,15 +197,17 @@ const (
 // startFromCredentials replays a stored credential. The blob is never logged,
 // including in errors.
 func (a *App) startFromCredentials(credentials string) credentialStartOutcome {
+	limit := a.audioCacheLimit()
+	logSessionCap(limit)
 	err := a.librespot.StartWithCredentials(connectDeviceName(), credentials, a.cacheRoot,
-		a.audioCacheLimit(), a.normalisationPreference())
+		limit, a.normalisationPreference())
 	switch {
 	case err == nil:
 		// Accepted locally. The Access Point has NOT weighed in yet: a
 		// revoked credential returns OK here and is refused later, on the
 		// event channel.
 		a.noteCredentialStartUnproven(true)
-		log.Println("aria: startSession: using stored librespot credentials — no consent needed")
+		log.Println("aria.fm: startSession: using stored librespot credentials — no consent needed")
 		return credentialStartOK
 
 	case errors.Is(err, librespot.ErrAlreadyRunning):
@@ -203,18 +216,18 @@ func (a *App) startFromCredentials(credentials string) credentialStartOutcome {
 
 	case errors.Is(err, librespot.ErrCredentialsUnsupported):
 		// The cdylib is too old, not the credential: keep the blob.
-		log.Println("aria: startSession: this librespot-ffi cannot replay stored credentials — using the OAuth grant")
+		log.Println("aria.fm: startSession: this librespot-ffi cannot replay stored credentials — using the OAuth grant")
 		return credentialStartFallback
 
 	case errors.Is(err, librespot.ErrInvalidArgument):
 		// Unparseable every time; keeping it leaves a dead secret in the
 		// keyring and a permanent silent fallback.
-		log.Println("aria: startSession: stored librespot credentials rejected as malformed")
+		log.Println("aria.fm: startSession: stored librespot credentials rejected as malformed")
 		a.discardSessionCredentials("malformed")
 		return credentialStartFallback
 
 	default:
-		log.Printf("aria: startSession: %v", err)
+		log.Printf("aria.fm: startSession: %v", err)
 		a.scheduleReconnect()
 		return credentialStartHandled
 	}
@@ -227,11 +240,11 @@ func (a *App) startFromCredentials(credentials string) credentialStartOutcome {
 func (a *App) librespotGrantToken() (string, bool) {
 	// Installs that signed in before the grant split have no librespot
 	// grant. Collect it now, or the device silently never appears.
-	// TODO(ux): the frontend should own this prompt, not an unannounced tab.
+	// TODO(ux): the UI should own this prompt, not an unannounced tab.
 	if !a.sessionAuth.IsSignedIn() {
-		log.Printf("aria: startSession: no librespot grant yet — opening consent")
+		log.Printf("aria.fm: startSession: no librespot grant yet — opening consent")
 		if err := a.sessionAuth.SignIn(a.ctx); err != nil {
-			log.Printf("aria: startSession: librespot grant sign-in failed: %v", err)
+			log.Printf("aria.fm: startSession: librespot grant sign-in failed: %v", err)
 			a.setSessionState(SessionIdle, 0, 0)
 			a.emitEvent("connect:revoked", "aria.fm needs one more Spotify permission to play audio — please sign in again.")
 			return "", false
@@ -244,7 +257,7 @@ func (a *App) librespotGrantToken() (string, bool) {
 		if errors.Is(err, auth.ErrRefreshTokenRevoked) {
 			// Retrying can't recover a dead refresh token; prompt a fresh
 			// sign-in instead of looping.
-			log.Printf("aria: startSession: refresh token revoked — signing out for re-auth")
+			log.Printf("aria.fm: startSession: refresh token revoked — signing out for re-auth")
 			_ = a.auth.SignOut()
 			_ = a.sessionAuth.SignOut()
 			a.resetReconnect()
@@ -254,7 +267,7 @@ func (a *App) librespotGrantToken() (string, bool) {
 		}
 		// Transient (postToken already retried). The ConnectionBanner shows
 		// the reconnect, so no toast for a blip.
-		log.Printf("aria: startSession: get access token: %v", err)
+		log.Printf("aria.fm: startSession: get access token: %v", err)
 		a.scheduleReconnect()
 		return "", false
 	}
@@ -262,7 +275,7 @@ func (a *App) librespotGrantToken() (string, bool) {
 		// Defense in depth behind the auth guards (aria.fm-9est): a blank
 		// grant handed to spirc authenticates as nobody and the session
 		// fails in a way that reads like a network blip.
-		log.Printf("aria: startSession: empty librespot access token")
+		log.Printf("aria.fm: startSession: empty librespot access token")
 		a.scheduleReconnect()
 		return "", false
 	}
@@ -279,15 +292,15 @@ func (a *App) preflightAccount() (SessionLifecycle, bool) {
 		var apiErr *webapi.APIError
 		if errors.As(err, &apiErr) && apiErr.Status == 403 &&
 			strings.Contains(strings.ToLower(apiErr.Message), "not registered") {
-			log.Printf("aria: preflight: account not registered for this Spotify app")
+			log.Printf("aria.fm: preflight: account not registered for this Spotify app")
 			return SessionNotRegistered, false
 		}
-		log.Printf("aria: preflight: /v1/me check inconclusive, proceeding: %v", err)
+		log.Printf("aria.fm: preflight: /v1/me check inconclusive, proceeding: %v", err)
 		return SessionConnecting, true
 	}
 	a.cacheUserProfile(me)
 	if !strings.EqualFold(me.Product, "premium") {
-		log.Printf("aria: preflight: account product=%q — aria requires premium", me.Product)
+		log.Printf("aria.fm: preflight: account product=%q — aria.fm requires premium", me.Product)
 		return SessionPremiumRequired, false
 	}
 	return SessionConnecting, true
@@ -306,7 +319,7 @@ func (a *App) SignOut() error {
 	// "connecting".
 	if a.librespot != nil {
 		if err := a.librespot.Stop(); err != nil {
-			log.Printf("aria: SignOut: librespot.Stop: %v", err)
+			log.Printf("aria.fm: SignOut: librespot.Stop: %v", err)
 		}
 	}
 
@@ -336,7 +349,7 @@ func (a *App) SignOut() error {
 	return err
 }
 
-// RetryConnect is the frontend escape hatch for the disconnected state.
+// RetryConnect is the UI's escape hatch for the disconnected state.
 // Resets backoff and re-runs startSessionAsync. No-op if not signed in or
 // already connecting/connected.
 func (a *App) RetryConnect() error {
@@ -408,7 +421,7 @@ func (a *App) requestSessionRestart(withClear bool) error {
 	captured := a.captureResumeLocked()
 	a.mu.Unlock()
 	if err := a.librespot.Stop(); err != nil {
-		log.Printf("aria: requestSessionRestart: librespot.Stop: %v", err)
+		log.Printf("aria.fm: requestSessionRestart: librespot.Stop: %v", err)
 		a.mu.Lock()
 		a.pendingApplyRestart = false
 		a.pendingClearAudio = false
@@ -442,7 +455,7 @@ func (a *App) captureResumeLocked() bool {
 }
 
 // GetSessionState returns a snapshot of the current session lifecycle.
-// Frontend uses this on mount to sync state — session:state events emitted
+// The UI uses this at startup to sync state — session:state events emitted
 // during Startup would otherwise be lost before the listener attaches.
 func (a *App) GetSessionState() SessionStatePayload {
 	a.mu.RLock()
@@ -495,7 +508,7 @@ func (a *App) resumeAfterReconnect() {
 		return
 	}
 	if id := a.waitForDevice(3 * time.Second); id == "" {
-		log.Printf("aria: resume after reconnect: no active device after 3s, skipping")
+		log.Printf("aria.fm: resume after reconnect: no active device after 3s, skipping")
 		return
 	}
 	opts := resumeOptions(snap.trackURI, snap.positionMs, snap.context)
@@ -505,16 +518,16 @@ func (a *App) resumeAfterReconnect() {
 	// isn't registered yet, which playWithRecovery waits out. It also clears
 	// playerStopped before the request (aria.fm-bq4w).
 	if err := a.playWithRetry(opts); err != nil {
-		log.Printf("aria: resume after reconnect: %v", err)
+		log.Printf("aria.fm: resume after reconnect: %v", err)
 		return
 	}
-	log.Printf("aria: resume after reconnect: %s @ %dms", snap.trackURI, snap.positionMs)
+	log.Printf("aria.fm: resume after reconnect: %s @ %dms", snap.trackURI, snap.positionMs)
 }
 
 // === session lifecycle helpers ===
 
 // setSessionState mutates sessionState and broadcasts session:state to
-// the frontend. attempt + nextRetryInMs are populated for reconnecting.
+// the UI. attempt + nextRetryInMs are populated for reconnecting.
 func (a *App) setSessionState(state SessionLifecycle, attempt int, nextRetryInMs int64) {
 	a.mu.Lock()
 	a.sessionState = state
@@ -536,10 +549,10 @@ func (a *App) fastRestart(clearAudio bool) {
 	if clearAudio && a.cacheRoot != "" {
 		audioDir := cache.AudioDir(a.cacheRoot)
 		if err := os.RemoveAll(audioDir); err != nil {
-			log.Printf("aria: fastRestart: remove %q: %v", audioDir, err)
+			log.Printf("aria.fm: fastRestart: remove %q: %v", audioDir, err)
 		}
 		if _, err := cache.Resolve(); err != nil {
-			log.Printf("aria: fastRestart: recreate cache dirs: %v", err)
+			log.Printf("aria.fm: fastRestart: recreate cache dirs: %v", err)
 		}
 		// Same clear as the live-session path, so "Clear cache" empties the
 		// same things whether or not music was playing (aria.fm-5eld).
@@ -593,7 +606,7 @@ func (a *App) scheduleReconnect() {
 		return
 	}
 	a.setSessionState(SessionReconnecting, attempt+1, delay.Milliseconds())
-	log.Printf("aria: reconnect attempt %d/%d in %s", attempt+1, len(reconnectBackoff), delay)
+	log.Printf("aria.fm: reconnect attempt %d/%d in %s", attempt+1, len(reconnectBackoff), delay)
 
 	go func() {
 		select {

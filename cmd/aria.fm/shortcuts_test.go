@@ -19,6 +19,12 @@ func TestSpaceTogglesPlayback(t *testing.T) {
 	if got := next(t, calls); got != "pause" || s.st.playing {
 		t.Errorf("Space: call %q, playing %v", got, s.st.playing)
 	}
+	// A second press, not the first one held: the keymap is given neither
+	// the key going up nor its repeat flag, so it tells the two apart by
+	// when they come, and the tester's clock stands still between presses
+	// (aria.fm-i24e.19.17; TestSpacePressedTwiceTogglesTwice has the press
+	// that comes sooner).
+	tt.Advance(spaceRepeatDelay + time.Second)
 	tt.Key(0, ui.KeySpace)
 	settle(tt)
 	if got := next(t, calls); got != "play" || !s.st.playing {
@@ -106,7 +112,7 @@ func TestBackKeys(t *testing.T) {
 }
 
 // "/" focuses the Library's filter, and the field then takes the key as
-// text — which is the guard the web writes out as an editable-target check.
+// text — which is the guard the 0.8.x app writes out as an editable-target check.
 func TestFilterShortcut(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	if tt.Focused("Filter library") {
@@ -191,7 +197,7 @@ func TestPaletteOwnsTheKeyboard(t *testing.T) {
 
 // Parked, the transport keys stand down: the backend can't be reached, so
 // seeking or skipping would be an order nothing can carry out
-// (aria.fm-ry1t). Space still toggles — the web's handler doesn't gate it.
+// (aria.fm-ry1t). Space still toggles — the 0.8.x app's handler doesn't gate it.
 func TestParkedTransportKeysStandDown(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	s.conn.reach = app.ReachStatePayload{State: app.ReachLost, LastOKUnixMs: tt.Now().UnixMilli() - 12_000}
@@ -290,7 +296,7 @@ func TestWhatsNewHoldsTheKeymap(t *testing.T) {
 	}
 }
 
-// Ctrl/⌘+S runs through runQuiet, as the web's handler does: a failure
+// Ctrl/⌘+S runs through runQuiet, as the 0.8.x app's handler does: a failure
 // toasts formatError's words alone, with no prefix.
 func TestLikeCurrentFailureIsQuiet(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)

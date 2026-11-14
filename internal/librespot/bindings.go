@@ -37,7 +37,7 @@ const (
 	// object whose auth_data is a bearer-equivalent: it logs the account in
 	// with no OAuth token at all. Treat it like a password — see
 	// credentialBearing in app/librespot_events.go, which keeps it out of
-	// the log and off the wire.
+	// the log and out of the event the UI receives.
 	EventCredentialsStored = 16
 	EventError             = 99
 )

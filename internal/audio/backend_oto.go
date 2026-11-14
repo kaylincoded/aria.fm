@@ -50,8 +50,8 @@ func newBackend(r io.Reader) (backend, error) {
 
 // start runs Play on a goroutine. oto's Windows driver runs Play()
 // synchronously, pre-filling its buffer from the source, and our io.Pipe
-// stays empty until playback streams PCM, so an inline Play() wedges server
-// startup on Windows. Done everywhere for parity.
+// stays empty until playback streams PCM, so an inline Play() wedges the
+// app's startup on Windows. Done everywhere for parity.
 func (b *otoBackend) start() { go b.p.Play() }
 
 func (b *otoBackend) pause()  { b.p.Pause() }
@@ -64,7 +64,7 @@ func (b *otoBackend) resume() { b.p.Play() }
 // oto/v3 Reset is tagged Deprecated as of 3.4.0 — kept as the lowest-risk drain
 // mechanic; if oto removes it, switch to close+recreate of the underlying
 // Player tied to the process-wide Context.
-func (b *otoBackend) reset() { b.p.Reset() }
+func (b *otoBackend) reset() { b.p.Reset() } //nolint:staticcheck // SA1019: Reset is the only call that drains oto's staged buffer; see above
 
 func (b *otoBackend) setVolume(gain float64) { b.p.SetVolume(gain) }
 func (b *otoBackend) isPlaying() bool        { return b.p.IsPlaying() }

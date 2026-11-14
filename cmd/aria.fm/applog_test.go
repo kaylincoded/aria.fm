@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// The log rotates at open, one .1 generation, as Electron's sidecar-log and
-// aria-server's logging_windows do (aria.fm-zj0k): on disk it caps at about
+// The log rotates at open, one .1 generation, as the 0.8.x app's sidecar-log
+// and aria-server's logging_windows did (aria.fm-zj0k): on disk it caps at about
 // twice the threshold.
 func TestOpenLogRotatesAtOpen(t *testing.T) {
 	dir := t.TempDir()
@@ -23,8 +23,12 @@ func TestOpenLogRotatesAtOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.WriteString("fresh\n")
-	f.Close()
+	if _, err := f.WriteString("fresh\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if got, _ := os.ReadFile(path); string(got) != "fresh\n" {
 		t.Errorf("log holds %q", got)
 	}
@@ -43,8 +47,12 @@ func TestOpenLogAppendsUnderTheThreshold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.WriteString("after\n")
-	f.Close()
+	if _, err := f.WriteString("after\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if got, _ := os.ReadFile(path); string(got) != "before\nafter\n" {
 		t.Errorf("log holds %q", got)
 	}

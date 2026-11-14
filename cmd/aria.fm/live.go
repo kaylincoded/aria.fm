@@ -1,103 +1,15 @@
 package main
 
 import (
-	"fmt"
 	"log"
-	"log/slog"
-	"os/signal"
-	"slices"
-	"syscall"
+	"os"
 	"time"
 
 	"aria.fm/app"
-	"aria.fm/internal/audio"
-	"aria.fm/internal/cache"
-	"aria.fm/internal/imgproxy"
-	"aria.fm/internal/librespot"
-	"aria.fm/internal/secretstore"
-	"aria.fm/internal/settings"
+	"aria.fm/internal/signinproof"
 	"aria.fm/internal/updater"
-	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
-	"aria.fm/provider/spotify"
-	"aria.fm/sdk/host"
-	"aria.fm/sdk/manifest"
 )
-
-// linkedSigner is cmd/aria-server's: the fingerprint of aria-fm-release.pub,
-// which official linked providers are bound to.
-const linkedSigner = "sha256:477280596d2ec0723fe539f395ada2831bfcf9920d09a01475049a36e5ac3a7d"
-
-// openApp builds app.App as the old cmd/aria-server sidecar did, minus the
-// HTTP server, the WebSocket hub and the shell watchdog: App's events go
-// straight to the view, in-process.
-func openApp() (*app.App, *imgproxy.Service, error) {
-	// Before the cdylib starts threads of its own (aria.fm-0in3). A no-op on
-	// Windows, which raises no SIGPIPE.
-	signal.Ignore(syscall.SIGPIPE)
-
-	official := map[string]string{spotify.ID: linkedSigner}
-	bindings, _, err := manifest.NewBindings(official, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	registry, err := host.NewRegistry(host.Config{Bindings: bindings, Secrets: secretstore.Keyring{}, Log: slog.Default()})
-	if err != nil {
-		return nil, nil, err
-	}
-	var sp *spotify.Provider
-	reg := spotify.Registration(linkedSigner)
-	newSpotify := reg.New
-	reg.New = func(svc host.Services) (any, error) {
-		v, err := newSpotify(svc)
-		sp, _ = v.(*spotify.Provider)
-		return v, err
-	}
-	spH, err := registry.Register(reg)
-	if err != nil {
-		return nil, nil, fmt.Errorf("register %s: %w", spotify.ID, err)
-	}
-
-	authMgr, sessionAuthMgr := sp.WebAPI, sp.Session
-	var lrs *librespot.Session
-	if s, err := librespot.Open(); err != nil {
-		log.Printf("native: librespot.Open: %v", err)
-	} else {
-		lrs = s
-	}
-	var out *audio.Player
-	if p, err := audio.New(); err != nil {
-		log.Printf("native: audio.New: %v", err)
-	} else {
-		out = p
-	}
-	cacheRoot, err := cache.Resolve()
-	if err != nil {
-		cacheRoot = ""
-	}
-	store, err := settings.NewStore("")
-	if err != nil {
-		store = nil
-	}
-	a := app.New(authMgr, sessionAuthMgr, webapi.New(authMgr), lrs, out, cacheRoot, store)
-	if signIn, ok := spH.Auth(); ok {
-		app.ConnectSignIn(a, signIn, sp.Credentials)
-	}
-	// Cover art comes through imgproxy's disk cache, fetching only from the
-	// hosts the providers declare (aria.fm-9mnj); the sweeper caps it, at
-	// startup and every few hours (aria.fm-92k).
-	var domains []string
-	for _, prov := range registry.All() {
-		for _, d := range prov.Manifest.GetNetworkDomains() {
-			if !slices.Contains(domains, d) {
-				domains = append(domains, d)
-			}
-		}
-	}
-	images := imgproxy.New(cacheRoot, domains)
-	images.StartSweeper(make(chan struct{}), imgproxy.DefaultMaxBytes)
-	return a, images, nil
-}
 
 // loadLive fills the sidebar's diagnostics and the Library's first page,
 // beside the main thread.
@@ -109,9 +21,7 @@ func loadLive(a *app.App, s *shell, update func(func())) {
 			session:  string(ss.State),
 			version:  a.GetVersion(),
 		}
-		if cs := a.GetCacheStats(); cs.Enabled {
-			acct.cacheUsed, acct.cacheCap = cs.UsedBytes, cs.LimitBytes
-		}
+		acct.setCache(a.GetCacheStats())
 		// reach:state is emitted only on change, so seed the second axis
 		// too or the strip would wait for the next poll (aria.fm-o8dt).
 		reach := a.GetReachState()
@@ -132,10 +42,8 @@ func loadLive(a *app.App, s *shell, update func(func())) {
 	// The backend owns the What's New gate; nothing pending means stay
 	// silent (aria.fm-7lx1).
 	s.pendingWhatsNew()
+	s.seedQueue()
 	go func() {
-		if q, err := a.GetQueue(); err == nil && q != nil {
-			update(func() { s.queued = q.Queued; s.setQueue(q) })
-		}
 		if seed := a.ActiveRadioSeed(); seed != "" {
 			update(func() { s.radioOn, s.radioSeed = true, seed })
 		}
@@ -146,6 +54,21 @@ func loadLive(a *app.App, s *shell, update func(func())) {
 		if ps, err := a.CurrentPlaybackSnapshot(); err == nil && ps != nil {
 			at := time.Now()
 			update(func() { s.seedPlayback(ps, at) })
+		}
+	}()
+}
+
+// seedQueue is lib/queueCount's one read at mount, "so a queue built in an
+// earlier run shows up before the first queue:state event (which only
+// fires on a change)": the bar's badge is right as the window opens. Beside
+// the main thread, and only loadLive asks: the fixture the tests draw is
+// loaded without it, which is why a fixture frame shows no count where the
+// web, given the same fixture, shows its two (aria.fm-i24e.19.47).
+func (s *shell) seedQueue() {
+	b := s.b
+	go func() {
+		if q, err := b.GetQueue(); err == nil && q != nil {
+			s.update(func() { s.queued = q.Queued; s.setQueue(q) })
 		}
 	}()
 }
@@ -165,9 +88,8 @@ func (e *emitter) Emit(event string, data any) {
 		at := time.Now()
 		e.update(func() {
 			e.s.st.apply(ps, at)
-			if t := e.s.st.track; t != nil && e.s.pendingPlayURI == t.URI {
-				e.s.pendingPlayURI = ""
-			}
+			e.s.syncGlide(at)
+			e.s.settlePendingPlay()
 		})
 	case "player:paused", "player:playing", "player:stopped":
 		// The player's own word, at once; the next polls wait on it
@@ -177,7 +99,10 @@ func (e *emitter) Emit(event string, data any) {
 		// player:playing opened, the bar would otherwise ignore.
 		playing := event == "player:playing"
 		at := time.Now()
-		e.update(func() { e.s.st.playerEvent(playing, at) })
+		e.update(func() {
+			e.s.st.playerEvent(playing, at)
+			e.s.syncGlide(at)
+		})
 	case "session:state":
 		if p, ok := data.(app.SessionStatePayload); ok {
 			at := time.Now()
@@ -243,11 +168,8 @@ func (e *emitter) Emit(event string, data any) {
 		e.update(func() { e.s.radioOn, e.s.radioSeed = false, "" })
 	case "volume:local":
 		if v, ok := data.(int); ok {
-			e.update(func() {
-				if !e.s.st.dragging {
-					e.s.st.volume = float64(v)
-				}
-			})
+			at := time.Now()
+			e.update(func() { e.s.takeVolume(v, at) })
 		}
 	}
 }
@@ -274,4 +196,31 @@ func (s *shell) seedPlayback(ps *types.PlaybackState, at time.Time) {
 		return
 	}
 	s.st.apply(ps, at)
+}
+
+// withEventCapture also appends every event to $ARIA_EVENTS when it is set:
+// the sign-in proof rig's witness of which grant made playback happen
+// (signinproof.EventsEnv, aria.fm-i24e.9). Unset, e is used as it is.
+func withEventCapture(e app.Emitter) app.Emitter {
+	path := os.Getenv(signinproof.EventsEnv)
+	if path == "" {
+		return e
+	}
+	sink, err := signinproof.OpenEventSink(path)
+	if err != nil {
+		log.Printf("native: %s: %v — no event capture", signinproof.EventsEnv, err)
+		return e
+	}
+	log.Printf("native: capturing events to %s", path)
+	return captureEmitter{e, sink}
+}
+
+type captureEmitter struct {
+	next app.Emitter
+	sink *signinproof.EventSink
+}
+
+func (c captureEmitter) Emit(event string, data any) {
+	c.sink.Record(event, data)
+	c.next.Emit(event, data)
 }

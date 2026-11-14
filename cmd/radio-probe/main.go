@@ -69,7 +69,7 @@ func main() {
 
 	// Resolve the seed URI. A bare name resolves to an artist; a spotify:
 	// URI or 22-char id is taken as-is (defaulting a bare id to a track).
-	seedURI := arg
+	var seedURI string
 	switch {
 	case strings.HasPrefix(arg, "spotify:"):
 		seedURI = arg

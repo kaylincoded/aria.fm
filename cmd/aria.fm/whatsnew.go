@@ -37,11 +37,6 @@ func (s *shell) pendingWhatsNew() {
 	})
 }
 
-// setWhatsNewAutoShow is Preferences ▸ About's toggle.
-func (s *shell) setWhatsNewAutoShow(on bool) {
-	s.do("whats-new-auto-show", "Could not save", func() error { return s.b.SetWhatsNewAutoShow(on) })
-}
-
 func (s *shell) whatsNewModal(c *ui.Context, w float32) {
 	k := &s.k
 	st := featureState(s, "whats-new", func() *whatsNew { return &whatsNew{} })
@@ -53,10 +48,9 @@ func (s *shell) whatsNewModal(c *ui.Context, w float32) {
 		backdrop.Background(withAlpha(k.scrim, 0.75))
 		// Height is bounded too: notes can be any length, and in a short
 		// window the centered modal would clip at both ends.
-		panel.Width(440).MaxWidth(0.9*w).MaxHeight(0.9*wh).PaddingX(24).PaddingY(24).Radius(rounded).
+		s.body(panel).Width(440).MaxWidth(0.9*w).MaxHeight(0.9*wh).PaddingX(24).PaddingY(24).Radius(rounded).
 			Background(k.card).BorderWidth(1).BorderColor(k.border).
-			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).
-			Font(fontSans).TextColor(k.foreground).Label("What's new in " + st.notes.Version)
+			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Label("What's new in " + st.notes.Version)
 		x := ui.ButtonBase(c.Key("close")).Absolute().Top(12).Right(12).Padding(4).Radius(rounded).
 			Label("Close what's new")
 		ink := withAlpha(k.mutedForeground, 0.8)
@@ -89,21 +83,29 @@ func (s *shell) whatsNewContent(c *ui.Context, notes *whatsnew.Notes) {
 	ui.Column(c).Grow(1).MinHeight(0).Gap(20).Children(func() {
 		// Outside the scroller so the heading stays put and the scrollbar
 		// doesn't pass under the close button.
-		ui.Text(c, "What's new in "+notes.Version).Shrink(0).FontSize(textLG).FontWeight(300).TextColor(k.foreground)
+		textLG.on(ui.Text(c, "What's new in "+notes.Version).Shrink(0)).FontWeight(300).TextColor(k.foreground)
 		// The padding keeps the scrollbar off the text. No max height here:
 		// the parent supplies the bound.
-		ui.Scroll(c).Grow(1).MinHeight(0).Padding(0, 12, 0, 0).Children(func() {
+		list := ui.Scroll(c).Grow(1).MinHeight(0).Padding(0, 12, 0, 0)
+		list.PaddingEnd(12 + s.gutterWhileOverflowing(c, "whats-new", list))
+		list.Children(func() {
 			ui.Column(c).Gap(16).Children(func() {
 				for i, b := range notes.Bullets {
 					emoji, headline, body := splitBullet(b)
 					ui.Row(c).Key(i).Gap(12).AlignItems(ui.Start).Children(func() {
 						if emoji != "" {
-							ui.Text(c, emoji).FontSize(textXL).LineHeight(1).Shrink(0).Margin(2, 0, 0, 0)
+							// leading-none: a 20px line. An emoji's glyphs
+							// are taller than that and MyGo won't draw a
+							// line shorter than its glyphs, so the line is
+							// this box and the glyph is centered on it.
+							ui.Row(c).Height(textXL.px).Shrink(0).Margin(2, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+								textXL.on(ui.Text(c, emoji)).LineHeight(1)
+							})
 						}
 						ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-							ui.Text(c, headline).FontSize(textBase).FontWeight(300).LineHeight(1.375).TextColor(k.foreground)
+							textBase.on(ui.Text(c, headline)).FontWeight(300).LineHeight(1.375).TextColor(k.foreground)
 							if body != "" {
-								ui.Text(c, body).FontSize(textSM).LineHeight(1.625).TextColor(withAlpha(k.mutedForeground, 0.85))
+								textSM.on(ui.Text(c, body)).LineHeight(1.625).TextColor(withAlpha(k.mutedForeground, 0.85))
 							}
 						})
 					})
@@ -112,7 +114,7 @@ func (s *shell) whatsNewContent(c *ui.Context, notes *whatsnew.Notes) {
 		})
 		// Link is already the accent color, underlined under the pointer,
 		// which is what text-primary hover:underline asks for.
-		ui.Link(c, "Full changelog", notes.ChangelogURL).Shrink(0).FontSize(textXS).TextColor(k.primary)
+		textXS.on(ui.Link(c, "Full changelog", notes.ChangelogURL).Shrink(0)).TextColor(k.primary)
 	})
 }
 
@@ -130,8 +132,8 @@ func splitBullet(bullet string) (emoji, headline, body string) {
 // splitLeadingEmoji takes the pictographic run the bullet opens with,
 // variation selectors and zero-width joiners included. Go's regexp has no
 // Extended_Pictographic class, so the ranges below stand in for it: they
-// cover the emoji blocks plus the older dingbats and symbols the frontend's
-// \p{Extended_Pictographic} matches in practice.
+// cover the emoji blocks plus the older dingbats and symbols the 0.8.x
+// app's \p{Extended_Pictographic} matched in practice.
 func splitLeadingEmoji(bullet string) (emoji, rest string) {
 	n := 0
 	for _, r := range bullet {

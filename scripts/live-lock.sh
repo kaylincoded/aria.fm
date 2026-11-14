@@ -21,6 +21,7 @@
 # USAGE.
 #   scripts/live-lock.sh -- task dev
 #   scripts/live-lock.sh --timeout 1800 -- scripts/signin-proof-run.sh
+#   scripts/live-lock.sh --timeout 5400 -- scripts/live-proof-run.sh soak
 #   scripts/live-lock.sh --status
 #
 # The lock is released when the command exits, including on kill -9, because it

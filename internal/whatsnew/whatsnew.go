@@ -1,6 +1,6 @@
 // Package whatsnew extracts the user-facing "What's New" bullets
 // authored as YAML front-matter in docs/releases/<tag>.md (see
-// docs/releases/README.md) and serves them to the frontend. The notes
+// docs/releases/README.md) and serves them to the UI. The notes
 // are embedded at build time via docs/releases — never read from disk —
 // so packaged builds behave exactly like dev (aria.fm-7lx1).
 //

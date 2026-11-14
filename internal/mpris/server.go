@@ -239,11 +239,13 @@ func (p *playerHandler) OpenUri(uri string) *dbus.Error {
 func propSpec(identity string, initial State, cbs Callbacks) map[string]map[string]*prop.Prop {
 	// Root interface — mostly static descriptors.
 	root := map[string]*prop.Prop{
-		"CanQuit":      readOnlyProp(true),
-		"CanRaise":     readOnlyProp(true),
+		// What the host wired, not a promise: with no window to raise,
+		// saying so would offer a click that does nothing.
+		"CanQuit":      readOnlyProp(cbs.Quit != nil),
+		"CanRaise":     readOnlyProp(cbs.Raise != nil),
 		"HasTrackList": readOnlyProp(false),
 		"Identity":     readOnlyProp(identity),
-		"DesktopEntry": readOnlyProp("aria.fm"),
+		"DesktopEntry": readOnlyProp(desktopEntry(os.Getenv)),
 		// None: nothing acts on OpenUri yet, so advertising a scheme would
 		// be a false promise. Schemes will come from the provider
 		// (aria.fm-lf48.3.1).
@@ -408,4 +410,15 @@ func playerIntrospect() introspect.Interface {
 			{Name: "CanControl", Type: "b", Access: "read"},
 		},
 	}
+}
+
+// desktopEntry is the app's desktop file without ".desktop", which an MPRIS
+// client uses to find the player's icon and launcher: aria-fm.desktop from
+// the packages and the AppImage, and under Flatpak the app id, which is
+// what its desktop file is named.
+func desktopEntry(getenv func(string) string) string {
+	if id := getenv("FLATPAK_ID"); id != "" {
+		return id
+	}
+	return "aria-fm"
 }

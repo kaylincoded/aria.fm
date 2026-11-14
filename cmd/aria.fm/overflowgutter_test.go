@@ -1,0 +1,127 @@
+package main
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/whatsnew"
+	"aria.fm/pkg/types"
+)
+
+// The scrollers the 0.8.x app writes `overflow-y-auto` without
+// `scrollbar-gutter` (QueuePanel.tsx:77, CommandPalette.tsx:537,
+// PreferencesModal.tsx:148, CreditsModal.tsx:93, WhatsNew.tsx:38,
+// LyricsPage.tsx) give their 10px scrollbar (globals.css) room only while
+// they have something to scroll: their content is 10 narrower then. MyGo's
+// bar floats, so here the content kept its whole width (aria.fm-i24e.33).
+// Each surface is opened with content that fits and with content that
+// overflows, and a full-width element in it is measured.
+func TestScrollersGiveTheirBarRoomOnlyWhileTheyOverflow(t *testing.T) {
+	playlists := func(n int) []types.Playlist {
+		var out []types.Playlist
+		for i := range n {
+			out = append(out, types.Playlist{ID: "pl-w" + itoa(i), Name: "Wintering " + itoa(i+1)})
+		}
+		return out
+	}
+	one := &whatsnew.Notes{Version: "v0.7.4", Bullets: []string{"✨ Bullet number 1 — with a supporting line long enough to wrap onto a second row in the modal"}}
+	for _, c := range []struct {
+		surface, key, label string
+		open                func(t *testing.T, overflow bool) (*shell, *ui.Tester)
+		// centered: the content is a centered column of a fixed width,
+		// which moves half the bar's room to the left rather than
+		// narrowing.
+		centered bool
+	}{
+		{"the queue panel", "queue-list", "Hollow Static", func(t *testing.T, overflow bool) (*shell, *ui.Tester) {
+			h := 800
+			if overflow {
+				h = 330
+			}
+			s, tt, _ := newTestShell(t, 1280, h, false)
+			s.queueOpen = true
+			settle(tt)
+			return s, tt
+		}, false},
+		{"the Preferences pane", "prefs-pane", "Check for updates on launch", func(t *testing.T, overflow bool) (*shell, *ui.Tester) {
+			h := 800
+			if overflow {
+				h = 330
+			}
+			s, tt, _ := openPrefs(t, 1280, h)
+			return s, tt
+		}, false},
+		{"What's New", "whats-new", "Bullet number 1", func(t *testing.T, overflow bool) (*shell, *ui.Tester) {
+			n := one
+			if overflow {
+				n = manyBulletNotes()
+			}
+			return openWhatsNew(t, 1400, 580, n)
+		}, false},
+		{"the palette's list", "palette-list", "Wintering 1", func(t *testing.T, overflow bool) (*shell, *ui.Tester) {
+			n := 1
+			if overflow {
+				n = 6
+			}
+			s, tt, _ := newTestShell(t, 1280, 400, false)
+			s.cache["user:playlists"] = &loaded{v: playlists(n), done: true}
+			s.openPalette()
+			settle(tt)
+			tt.Type("wintering")
+			settle(tt)
+			tt.Advance(paletteDebounce + 20*time.Millisecond)
+			settle(tt)
+			return s, tt
+		}, false},
+		{"the credits", "credits", "PERFORMERS", func(t *testing.T, overflow bool) (*shell, *ui.Tester) {
+			h := 800
+			if overflow {
+				h = 300
+			}
+			s, tt, _ := newTestShell(t, 1280, h, false)
+			tr := fixtureSongs[0]
+			s.creditsFor = &tr
+			settle(tt)
+			return s, tt
+		}, false},
+		{"the lyrics", "lyrics-plain", "You talk in your sleep again", func(t *testing.T, overflow bool) (*shell, *ui.Tester) {
+			h := 900
+			if overflow {
+				h = 300
+			}
+			s, tt, _ := newTestShell(t, 1280, h, false)
+			playing(s, tt, &fixtureSongs[0], 30_000)
+			openLyrics(t, tt)
+			settle(tt)
+			return s, tt
+		}, true},
+	} {
+		var width, center [2]float32
+		for i, overflow := range []bool{false, true} {
+			s, tt := c.open(t, overflow)
+			g := s.gutters[c.key]
+			if g == nil || (g.scroll.MaxY > 0) != overflow {
+				t.Fatalf("setup, %s: overflowing is %v, want %v (%+v)", c.surface, g != nil && g.scroll.MaxY > 0, overflow, g)
+			}
+			r, ok := tt.Find(c.label)
+			if !ok {
+				t.Fatalf("%s: no %q: %q", c.surface, c.label, tt.Texts())
+			}
+			width[i], center[i] = r.W, r.X+r.W/2
+			shot(t, tt, "gutter-"+c.key+map[bool]string{false: "-fits", true: "-overflows"}[overflow])
+		}
+		if c.centered {
+			if !near1(center[1], center[0]-scrollGutter/2) || !near1(width[1], width[0]) {
+				t.Errorf("%s: %q is centered on x=%.1f when it fits and on %.1f when it overflows (%.1f and %.1f wide); the 0.8.x app's moves %d left, half its scrollbar's room",
+					c.surface, c.label, center[0], center[1], width[0], width[1], scrollGutter/2)
+			}
+			continue
+		}
+		if !near1(width[1], width[0]-scrollGutter) {
+			t.Errorf("%s: %q is %.1f wide when it fits and %.1f when it overflows; the 0.8.x app's is %d narrower then, its scrollbar's room",
+				c.surface, c.label, width[0], width[1], scrollGutter)
+		}
+	}
+}

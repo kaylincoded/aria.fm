@@ -1,7 +1,7 @@
 // Package store is the local SQLite metadata cache. It mirrors the
-// db.embeddable.music schema so the frontend reads prepared local data
-// instead of orchestrating Spotify fetches on the webview render thread
-// (aria.fm-kjs, docs/research/webkit-hyprland-performance.md).
+// db.embeddable.music schema so the UI reads prepared local data instead
+// of orchestrating Spotify fetches while it draws (aria.fm-kjs; the case was
+// first made for a webview, docs/research/webkit-hyprland-performance.md).
 package store
 
 import (
@@ -51,9 +51,6 @@ func Open(path string) (*Store, error) {
 
 // Close releases the underlying connection.
 func (s *Store) Close() error { return s.db.Close() }
-
-// DB exposes the handle for the query/sync layer (internal/store callers).
-func (s *Store) DB() *sql.DB { return s.db }
 
 // migrate applies every embedded migration not yet recorded in
 // schema_migrations, each in its own transaction, in lexical order.

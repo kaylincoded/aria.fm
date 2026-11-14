@@ -32,21 +32,29 @@ func (s *shell) libraryPage(c *ui.Context, _ route, w float32) {
 	q := s.filterQuery(c)
 	s.matchPools(q)
 	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Shrink(0).Padding(24, px, 16, px).Background(k.background).Children(func() {
+		ui.Column(c).Shrink(0).Padding(24, px+scrollGutter, 16, px).Background(k.background).Children(func() {
 			ui.Row(c).Margin(0, 0, 24, 0).AlignItems(ui.End).Justify(ui.SpaceBetween).Gap(16).Children(func() {
 				ui.Column(c).Gap(4).Children(func() {
-					ui.Text(c, "Library").FontSize(text2XL).FontWeight(300)
+					text2XL.on(ui.Text(c, "Library")).FontWeight(300)
 					caption := s.tabCaption()
 					if q != "" {
 						caption = s.filterCaption()
 					}
-					ui.Text(c, caption).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).FontFeatures("tnum")
+					textXS.on(ui.Text(c, caption)).TextColor(withAlpha(k.mutedForeground, 0.8)).FontFeatures("tnum")
 				})
 				s.shuffleButton(c, q)
 			})
-			tabsRow := ui.Row(c).Gap(4).AlignItems(ui.Center)
+			// One keyed element at every width, a row from sm and a column
+			// below it, and the filter keyed inside it: the 0.8.x app
+			// restacked the same elements with CSS, so the filter keeps the
+			// keyboard when the window crosses 640px. By position the filter was
+			// child 2 of a row above sm and child 1 of a column below, and
+			// MyGo dropped its focus on the way (aria.fm-i24e.19.41).
+			var tabsRow ui.Element
 			if w < bpSM {
-				tabsRow = ui.Column(c).Gap(8)
+				tabsRow = ui.Column(c.Key("library-tabs")).Gap(8)
+			} else {
+				tabsRow = ui.Row(c.Key("library-tabs")).Gap(4).AlignItems(ui.Center)
 			}
 			tabsRow.Children(func() {
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
@@ -111,7 +119,7 @@ func (s *shell) shuffleButton(c *ui.Context, q string) {
 			} else {
 				ui.Icon(c, icon("shuffle")).FontSize(14).TextColor(k.primaryFg)
 			}
-			ui.Text(c, label).FontSize(textSM).TextColor(k.primaryFg)
+			textSM.on(ui.Text(c, label)).TextColor(k.primaryFg)
 		})
 	})
 }
@@ -176,12 +184,12 @@ func (s *shell) tabButton(c *ui.Context, id, label string, w float32, q string) 
 	if b.Clicked() {
 		s.selectTab(id)
 	}
-	b.Children(func() { ui.Text(c, strings.ToUpper(label)).FontSize(textXS).LetterSpacing(spacing).TextColor(ink) })
+	b.Children(func() { textXS.on(ui.Text(c, strings.ToUpper(label))).LetterSpacing(spacing).TextColor(ink) })
 }
 
 // selectTab changes tab and scrolls to the top: all four tabs share one
-// scroller in the frontend, so the old offset is meaningless in the new
-// list. Done on the click, not on the tab changing, to stay out of the
+// scroller, as they did in the 0.8.x app, so the old offset is meaningless
+// in the new list. Done on the click, not on the tab changing, to stay out of the
 // nav's scroll restore (aria.fm-reop).
 func (s *shell) selectTab(next string) {
 	if next == s.tab {
@@ -206,10 +214,13 @@ func (s *shell) libraryFilter(c *ui.Context, w float32) {
 	// "/" focuses the filter while the Library is the visible page. It
 	// skips the field itself and anything else taking text, so the filter
 	// never steals a keystroke from another input.
-	if !focused && !s.textEntryOpen() && pressed(c, scFilter) {
+	slash := !focused && !s.textEntryOpen() && pressed(c, scFilter)
+	if slash {
 		p.box.Focus(c)
 	}
-	box := ui.Row(c).Height(30).Radius(roundFull).Background(k.card).BorderWidth(1).
+	// py-1.5 around the input's own line: text-[13px] in the body's 1.5,
+	// 19.5, which with the border is the 33.5 the field stands.
+	box := ui.Row(c.Key("library-filter")).PaddingY(6).Radius(roundFull).Background(k.card).BorderWidth(1).
 		PaddingX(12).Gap(8).AlignItems(ui.Center)
 	border := k.border
 	if focused {
@@ -221,8 +232,13 @@ func (s *shell) libraryFilter(c *ui.Context, w float32) {
 	}
 	box.Children(func() {
 		ui.Icon(c, icon("search")).FontSize(13).TextColor(withAlpha(k.mutedForeground, 0.8))
-		in := ui.TextInput(c.Key("filter"), &p.filter).Placeholder("Filter library").Label("Filter library").
-			Grow(1).FontSize(13).Background(ui.Color{}).BorderWidth(0).Padding(0).Bind(&p.box)
+		in := textPx(13).on(ui.TextInput(c.Key("filter"), &p.filter).Placeholder("Filter library").Label("Filter library")).
+			Grow(1).Background(ui.Color{}).BorderWidth(0).Padding(0).Bind(&p.box)
+		if slash {
+			// focus() then select(), as v0.8.2's handler: typing replaces
+			// what the field held. The end is kept within the text.
+			in.SetTextSelection(0, len(p.filter))
+		}
 		// Escape in the input is two-stage: the first press clears the
 		// query (results snap back), the second hands the focus back to
 		// the list under it.
@@ -284,7 +300,6 @@ func (s *shell) textEntryOpen() bool {
 func (s *shell) songsTab(c *ui.Context, w float32, q string) {
 	k := &s.k
 	p := &s.songs
-	px := libraryPadX(w)
 	if q != "" {
 		s.trackList(c, &p.filtered, w, p.matches, p.filterQ, false, func() { s.noMatches(c) })
 		return
@@ -293,21 +308,30 @@ func (s *shell) songsTab(c *ui.Context, w float32, q string) {
 	for i := range p.tracks {
 		rows[i] = &p.tracks[i]
 	}
-	// The list is asked for more as it nears its end, as Virtuoso's
-	// endReached does.
-	if _, last := p.list.Visible(); len(rows) > 0 && last >= len(rows)-1 {
+	// The list is asked for more when its end comes into view, as
+	// Virtuoso's endReached is: on the edge, once, and again only when the
+	// list or the cursor has moved under an end still in view (the next
+	// page landed). Asked on every frame the end showed, a page that failed
+	// was fetched again by the frame its own failure drew, without end, and
+	// so was an empty page under a total the server never fills
+	// (aria.fm-i24e.19.2). Leaving the end and coming back asks again.
+	_, last := p.list.Visible()
+	if len(rows) == 0 || last < len(rows)-1 {
+		p.end = endMark{}
+	} else if m := (endMark{rows: len(rows), offset: p.offset, at: true}); m != p.end {
+		p.end = m
 		s.loadMoreSavedTracks()
 	}
 	s.trackList(c, &p.list, w, rows, "", p.loading, func() {
 		switch {
 		case p.failed:
 			ui.Column(c).PaddingY(64).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Couldn't load your library.").FontSize(textSM).TextColor(k.mutedForeground)
+				textSM.on(ui.Text(c, "Couldn't load your library.")).TextColor(k.mutedForeground)
 				msg := "Waiting for the connection — this will retry on its own."
 				if s.acct.session == "connected" {
 					msg = "Something went wrong fetching your saved tracks."
 				}
-				ui.Text(c, msg).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7)).TextAlign(ui.Center)
+				textXS.on(ui.Text(c, msg)).TextColor(withAlpha(k.mutedForeground, 0.7)).TextAlign(ui.Center)
 				b := ui.ButtonBase(c.Key("retry")).PaddingX(16).PaddingY(8).Radius(roundFull).
 					Label("Try again")
 				bg := k.secondary
@@ -318,11 +342,13 @@ func (s *shell) songsTab(c *ui.Context, w float32, q string) {
 					s.loadMoreSavedTracks()
 				}
 				b.Background(bg).Children(func() {
-					ui.Text(c, "Try again").FontSize(textSM).TextColor(k.foreground)
+					textSM.on(ui.Text(c, "Try again")).TextColor(k.foreground)
 				})
 			})
 		case !p.loaded:
-			ui.Column(c).Padding(4, px, 24, px).Children(func() { s.skeletonRows(c, 8) })
+			// Inside the list's own padding already: the skeleton stands
+			// where the rows will (aria.fm-i24e.19.48).
+			s.skeletonRows(c, 8)
 		default:
 			s.emptyState(c, "empty", thinIcon("heart", 1.25), 40, "No saved tracks yet",
 				"Tap the heart on any track and it'll show up here.", nil)
@@ -346,13 +372,14 @@ func (s *shell) trackList(c *ui.Context, st *ui.ListState, w float32, rows []*ty
 	}
 	st.Key = func(i int) any {
 		if i < len(rows) {
-			return rows[i].URI
+			return trackKey(rows, i)
 		}
 		return "loading"
 	}
-	ui.List(c, st, n, func(i int) {
+	// The rows of a first frame ask for no cover (firstRows).
+	ui.List(c, st, n, s.art.firstRows(st, func(i int) {
 		if i >= len(rows) {
-			ui.Text(c, "Loading…").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
+			textXS.on(ui.Text(c, "Loading…")).TextColor(withAlpha(k.mutedForeground, 0.8)).
 				PaddingY(12).FillWidth().TextAlign(ui.Center)
 			return
 		}
@@ -365,7 +392,7 @@ func (s *shell) trackList(c *ui.Context, st *ui.ListState, w float32, rows []*ty
 			onPlay:       func(uri string) { s.playURI(uri, func() error { return s.b.PlayFromLibrary(uri) }) },
 			onAddToQueue: s.addToQueue,
 		}, w)
-	}).Grow(1).Padding(4, px, 24, px).Gap(2).Children(func() {
+	})).Grow(1).Padding(4, px+scrollGutter, 24, px).Gap(2).Children(func() {
 		if n == 0 && empty != nil {
 			empty()
 		}
@@ -383,22 +410,57 @@ func (s *shell) setLikedSongs(page *types.SavedTracksPage) {
 	}
 	p.offset, p.total = len(page.Items), page.Total
 	p.loaded, p.started, p.inFlight = true, true, false
+	// The seed is the first visit's fetch, already made.
+	p.visible = true
 	p.seq++
 	p.rev++
 	s.takeSavedPage(page.Items)
 }
 
-// skeletonRows is Skeleton.tsx's SkeletonRows: placeholder rows while a
-// list loads.
+// trackKey is the key of row i in a windowed list of tracks: its URI, and,
+// where a row shortly before it has the same URI, how many of those there
+// are. The URI alone keeps a row its identity as the list changes around
+// it. The count tells apart a track listed twice, or two with no URI at
+// all, which would otherwise share one row's state: a hover lights both
+// and a click fires both (aria.fm-i24e.19.48). Only rows built together
+// need keys of their own, and a window never holds as many rows as this
+// looks back over.
+func trackKey(rows []*types.Track, i int) string {
+	const lookBack = 128
+	uri, n := rows[i].URI, 0
+	for j := i - 1; j >= 0 && j >= i-lookBack; j-- {
+		if rows[j].URI == uri {
+			n++
+		}
+	}
+	if n == 0 {
+		return uri
+	}
+	return uri + "#" + itoa(n)
+}
+
+// skeletonRows is Skeleton.tsx's SkeletonRows: placeholder rows in the
+// shape of a TrackRow while a list loads, 2 apart. Each is SkeletonRow's
+// five boxes: the cover, a title bar half the text column wide over a
+// third-width one at 60%, and at 40% the album bar (from md) and the
+// duration bar (aria.fm-i24e.19.48).
 func (s *shell) skeletonRows(c *ui.Context, n int) {
 	k := &s.k
-	for i := range n {
-		ui.Row(c).Key(i).Height(52).PaddingX(8).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(40, 40).Radius(roundSM).Background(k.secondary)
-			ui.Column(c).Gap(6).Children(func() {
-				ui.Box(c).Size(180, 10).Radius(roundFull).Background(k.secondary)
-				ui.Box(c).Size(110, 8).Radius(roundFull).Background(k.secondary)
+	w, _ := c.Size()
+	faint := withAlpha(k.secondary, 0.4)
+	ui.Column(c).Key("skeleton-rows").Gap(2).Children(func() {
+		for i := range n {
+			ui.Row(c).Key(i).PaddingX(8).PaddingY(6).Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(40, 40).Shrink(0).Radius(roundSM).Background(k.secondary)
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(6).Children(func() {
+					ui.Box(c).Height(12).WidthPercent(50).Radius(roundFull).Background(k.secondary)
+					ui.Box(c).Height(10).WidthPercent(100.0 / 3).Radius(roundFull).Background(withAlpha(k.secondary, 0.6))
+				})
+				if w >= bpMD {
+					ui.Box(c).Size(128, 12).Shrink(0).Radius(roundFull).Background(faint)
+				}
+				ui.Box(c).Size(40, 12).Shrink(0).Radius(roundFull).Background(faint)
 			})
-		})
-	}
+		}
+	})
 }

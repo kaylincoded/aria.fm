@@ -76,28 +76,6 @@ func TestSignInStageBusy(t *testing.T) {
 	quiet(t, calls, "the sign-in button acted while busy")
 }
 
-// No credential for the service: say so, and offer no button, since nothing
-// in this window can fix it.
-func TestCredentialStage(t *testing.T) {
-	s, tt, _ := newTestShell(t, 1280, 800, true)
-	s.conn.unauthorized = true
-	settle(tt)
-	for _, want := range []string{"This window isn't connected to aria.fm.", "use the link it printed"} {
-		if !tt.HasText(want) {
-			t.Errorf("no %q among %q", want, tt.Texts())
-		}
-	}
-	if _, ok := tt.Find(signInPrimary); ok {
-		t.Error("the credential stage offers a sign-in button")
-	}
-	// It wins over the signed-out stage, as App.tsx tests the link first.
-	s.acct.signedIn = false
-	settle(tt)
-	if tt.HasText(signInHeadline) {
-		t.Error("the signed-out stage drew over the credential stage")
-	}
-}
-
 // A connected session with Spotify answering draws no strip at all.
 func TestBannerSilentWhenHealthy(t *testing.T) {
 	_, tt, _ := newTestShell(t, 1280, 800, false)
@@ -212,26 +190,12 @@ func TestTransportParksWhenStale(t *testing.T) {
 		t.Fatal(err)
 	}
 	quiet(t, calls, "Next acted while parked")
-	// Play is parked only by a dead backend, which a reachable one is not.
+	// Play is not parked: the backend serves it without Spotify's word.
 	if err := tt.Click("Pause"); err != nil {
 		t.Fatal(err)
 	}
 	if got := next(t, calls); got != "pause" {
 		t.Errorf("a Spotify outage parked play: %q", got)
-	}
-}
-
-// A dead backend parks play and volume too; its last word about Spotify is
-// as stale as everything else it said.
-func TestTransportParksWhenBackendDown(t *testing.T) {
-	s, tt, calls := newTestShell(t, 1600, 900, false)
-	s.conn.backendDown = true
-	settle(tt)
-	for _, control := range []string{"Pause", "Next", "Volume"} {
-		if err := tt.Click(control); err != nil {
-			t.Fatal(err)
-		}
-		quiet(t, calls, control+" acted with the backend down")
 	}
 }
 
@@ -480,17 +444,14 @@ func TestStripIsUnambiguous(t *testing.T) {
 
 func TestTransportFor(t *testing.T) {
 	for _, tc := range []struct {
-		down, carried, lost bool
-		want                transportMode
+		lost bool
+		want transportMode
 	}{
-		{false, false, false, transportLive},
-		{false, false, true, transportStale},
-		{false, true, true, transportCarried},
-		{true, true, true, transportDown},
-		{true, false, false, transportDown},
+		{false, transportLive},
+		{true, transportStale},
 	} {
-		if got := transportFor(tc.down, tc.carried, tc.lost); got != tc.want {
-			t.Errorf("transportFor(%v, %v, %v) = %q", tc.down, tc.carried, tc.lost, got)
+		if got := transportFor(tc.lost); got != tc.want {
+			t.Errorf("transportFor(%v) = %q", tc.lost, got)
 		}
 	}
 }
@@ -513,10 +474,8 @@ func TestFmtAgeAndBannerLabel(t *testing.T) {
 }
 
 func TestProgressReading(t *testing.T) {
-	for _, m := range []transportMode{transportLive, transportDown, transportCarried} {
-		if ms, last, vouched := progressReading(150_000, m); !vouched || ms != 150_000 || last != 150_000 {
-			t.Errorf("%q: %d %d %v", m, ms, last, vouched)
-		}
+	if ms, last, vouched := progressReading(150_000, transportLive); !vouched || ms != 150_000 || last != 150_000 {
+		t.Errorf("live: %d %d %v", ms, last, vouched)
 	}
 	ms, last, vouched := progressReading(150_000, transportStale)
 	if vouched || ms != 0 || last != 150_000 {
@@ -555,7 +514,6 @@ func TestStateScreenshots(t *testing.T) {
 			set  func(s *shell, tt *ui.Tester)
 		}{
 			{"signin", func(s *shell, tt *ui.Tester) { s.acct.signedIn = false }},
-			{"credential", func(s *shell, tt *ui.Tester) { s.conn.unauthorized = true }},
 			{"banner-reconnecting", func(s *shell, tt *ui.Tester) {
 				s.applySession(app.SessionStatePayload{
 					State: app.SessionReconnecting, Attempt: 3, MaxAttempts: 6, NextRetryInMs: 8000,

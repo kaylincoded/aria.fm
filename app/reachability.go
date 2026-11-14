@@ -47,12 +47,12 @@ const reachLostAfter = 10 * time.Second
 const reachTick = time.Second
 
 // ReachStatePayload is the event payload emitted on every reach:state
-// transition, and the RPC shape GetReachState returns.
+// transition, and what GetReachState returns.
 type ReachStatePayload struct {
 	State ReachState `json:"state"`
 	// LastOKUnixMs is the wall clock of the last poll Spotify answered, or 0
 	// if it has never answered in this session. A timestamp rather than an
-	// age so the renderer can age it against its own clock (aria.fm-tebo).
+	// age so the UI can age it against its own clock (aria.fm-tebo).
 	LastOKUnixMs int64 `json:"last_ok_unix_ms"`
 	// Failures is the number of consecutive polls that did not get an answer.
 	Failures int `json:"failures"`
@@ -167,7 +167,7 @@ func (a *App) recordPollOutcome(attempted bool, err error) {
 }
 
 // evaluateReach re-reads the inputs, applies decideReach, and emits only when
-// the answer changed; the frontend ages last_ok_unix_ms itself.
+// the answer changed; the UI ages last_ok_unix_ms itself.
 func (a *App) evaluateReach() {
 	now := a.now()
 	signedIn := a.auth.IsSignedIn()
@@ -244,10 +244,10 @@ func (a *App) reachPayloadLocked() ReachStatePayload {
 	}
 }
 
-// GetReachState returns a snapshot of the reachability axis. The frontend
-// calls it on mount for the same reason it calls GetSessionState: a
-// reach:state emitted before the listener attached is gone, and an app that
-// loads mid-outage must not start out claiming health.
+// GetReachState returns a snapshot of the reachability axis. The window
+// seeds its connection strip from it as it opens, as it does from
+// GetSessionState: reach:state is emitted only on a change, and a window
+// that opens mid-outage must not start out claiming health.
 func (a *App) GetReachState() ReachStatePayload {
 	a.mu.RLock()
 	defer a.mu.RUnlock()

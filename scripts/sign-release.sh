@@ -28,7 +28,7 @@ cd "$(dirname "$0")/.."
 TAG="${1:?usage: sign-release.sh vX.Y.Z [seckey-path|--dry-run]}"
 ARG2="${2:-}"
 DRY=0
-# NOT ~/.config/aria.fm: that is the Electron app's userData directory, which
+# NOT ~/.config/aria.fm: that is the app's own config directory, which
 # clearing app data or reinstalling can wipe.
 SECKEY="$HOME/.config/aria-fm-signing/aria-fm-release.key"
 RESIGN=0
@@ -54,7 +54,7 @@ if [ "$DRY" -eq 0 ] && [ ! -f "$SECKEY" ]; then
   OLD="$HOME/.config/aria.fm/aria-fm-release.key"
   if [ -f "$OLD" ]; then
     echo "" >&2
-    echo "It is still at the OLD path, inside the Electron app's profile:" >&2
+    echo "It is still at the OLD path, inside the app's config directory:" >&2
     echo "  ${OLD}" >&2
     echo "Move it out — that directory is app data and is not a safe home for a" >&2
     echo "signing key:" >&2

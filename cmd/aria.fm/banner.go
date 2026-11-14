@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -51,8 +52,10 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 		// (aria.fm-tebo).
 		c.After(time.Second)
 		age, known := reachAgeMs(s.conn.reach, now)
+		label := reachBannerLabel(age, known)
+		s.rig.banner(kind, label)
 		s.banner(c, "warn", "cloud-off", func(ink ui.Color) {
-			ui.Text(c, reachBannerLabel(age, known)).TextColor(ink).SingleLine().MinWidth(0)
+			ui.Text(c, label).TextColor(ink).SingleLine().MinWidth(0)
 		}, nil)
 	case stripReconnecting:
 		s.banner(c, "warn", "loader-2", func(ink ui.Color) {
@@ -63,6 +66,13 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 			}
 			if secs, ok := s.retryCountdown(now); ok {
 				spans = append(spans, ui.Span{Text: " · next try in " + itoa(secs) + "s", Color: quiet})
+			}
+			if s.rig != nil {
+				var text strings.Builder
+				for _, sp := range spans {
+					text.WriteString(sp.Text)
+				}
+				s.rig.banner(kind, text.String())
 			}
 			ui.RichText(c, spans...).SingleLine().MinWidth(0)
 		}, func() {
@@ -75,15 +85,17 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 				s.retryConnect()
 			}
 			b.Opacity(dim(s.conn.busy, 0.4)).Children(func() {
-				l := ui.Text(c, "retry now").FontSize(textXS).TextColor(ink)
+				l := textXS.on(ui.Text(c, "retry now")).TextColor(ink)
 				if b.Hovered() {
 					l.Underline()
 				}
 			})
 		})
 	case stripDisconnected:
+		label := "Disconnected from Spotify. Check your network and retry."
+		s.rig.banner(kind, label)
 		s.banner(c, "error", "wifi-off", func(ink ui.Color) {
-			ui.Text(c, "Disconnected from Spotify. Check your network and retry.").TextColor(ink).SingleLine().MinWidth(0)
+			ui.Text(c, label).TextColor(ink).SingleLine().MinWidth(0)
 		}, func() {
 			b := ui.ButtonBase(c.Key("retry-now")).PaddingX(10).PaddingY(4).Radius(rounded).
 				Label("Retry now").Disabled(s.conn.busy)
@@ -97,13 +109,15 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 			b.Background(bg).Opacity(dim(s.conn.busy, 0.4)).Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, icon("rotate-cw")).FontSize(12).TextColor(k.destructive)
-					ui.Text(c, "Retry now").FontSize(textXS).TextColor(k.destructive)
+					textXS.on(ui.Text(c, "Retry now")).TextColor(k.destructive)
 				})
 			})
 		})
 	case stripConnecting:
+		label := "Connecting to Spotify…"
+		s.rig.banner(kind, label)
 		s.banner(c, "muted", "loader-2", func(ink ui.Color) {
-			ui.Text(c, "Connecting to Spotify…").TextColor(ink).SingleLine().MinWidth(0)
+			ui.Text(c, label).TextColor(ink).SingleLine().MinWidth(0)
 		}, nil)
 	}
 }
@@ -136,7 +150,7 @@ func (s *shell) retryCountdown(now time.Time) (int, bool) {
 // banner is ConnectionBanner's Banner: the strip itself, in one of three
 // tones, with its glyph, its label and an optional action at the end. An
 // error strip draws the warning triangle whatever glyph it was given, as
-// the frontend's ternary does.
+// v0.8.2's ConnectionBanner chose it.
 func (s *shell) banner(c *ui.Context, kind, glyph string, label func(ink ui.Color), action func()) {
 	k := &s.k
 	bg, border, ink := withAlpha(k.secondary, 0.4), k.border, k.mutedForeground
@@ -147,8 +161,8 @@ func (s *shell) banner(c *ui.Context, kind, glyph string, label func(ink ui.Colo
 	case "warn":
 		bg, border, ink = withAlpha(k.primary, 0.1), withAlpha(k.primary, 0.3), k.foreground
 	}
-	ui.Row(c).Key("banner").Shrink(0).PaddingX(16).PaddingY(8).Gap(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-		Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(border).FontSize(textXS).Children(func() {
+	textXS.on(ui.Row(c).Key("banner").Shrink(0).PaddingX(16).PaddingY(8).Gap(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).
+		Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(border)).Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
 			if glyph == "loader-2" {
 				loaderSpin(c, 14, ink)

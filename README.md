@@ -39,11 +39,11 @@
 - **Volume normalization.** Optional loudness matching between tracks. It also buys back the headroom a locally attenuated stream would otherwise lack.
 - **10-band equalizer.** An RBJ peaking-biquad cascade on the local output path, nine presets, trimmed for headroom so a boosted curve can't clip. It only affects local output and never touches the stream Spotify sees.
 - **Offline cache.** librespot's encrypted-chunk cache with a configurable LRU cap, plus a capped cover-art cache that trims oldest-first.
-- **Linux system integration.** An MPRIS service, so media keys, the lockscreen and the desktop volume sliders route into the same FFI path the in-app controls use. macOS gets `MPNowPlayingInfoCenter` and media keys.
+- **Linux system integration.** An MPRIS service, so media keys, the lockscreen and the desktop volume sliders route into the same FFI path the in-app controls use. On macOS the app has a Now Playing entry in Control Center and answers the media keys, through MyGo's `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter` support.
 - **Fits any window.** A three-state sidebar (labeled, 56px icon rail, off-canvas below 520px), a single-row player bar, and narrow widths that relocate controls into a `⋯` sheet rather than dropping them.
 - **Native, one process.** The whole interface is drawn natively with [MyGo](https://github.com/egoist/mygo) and calls the player core directly: no webview, no local HTTP server, no Node runtime. One executable per platform, and it builds cgo-free everywhere.
 - **Session resilience.** Auto-reconnect with backoff, retry on transient Spotify 5xx, and a strip that says so when aria.fm can't reach Spotify at all.
-- **License-clean.** MIT throughout, including the librespot crate. No GPL-adjacent Spotify client was used as an influence source.
+- **License-clean.** aria.fm is MIT. What it links and embeds is MIT, Apache-2.0, BSD or ISC almost throughout; the audio decoders inside the playback library are MPL-2.0, used unmodified. Every license is in `THIRD-PARTY-NOTICES.txt`, in every package and in Preferences ▸ About; the deb also carries it as its copyright file (`cmd/finish-deb`). No GPL-adjacent Spotify client was used as an influence source.
 
 ## Install
 
@@ -104,7 +104,7 @@ release tarball and can be built locally with `flatpak-builder`; see
 
 ### Any Linux
 
-Grab the self-contained AppImage (it updates itself in place) or the tarball
+Grab the AppImage (one file, and it updates itself in place) or the tarball
 from the [releases page](https://gitlab.com/cmdly/aria.fm/-/releases).
 
 ```bash
@@ -116,9 +116,9 @@ tar xzf aria-fm-*-linux-x86_64.tar.gz
 cd aria-fm-*-linux-x86_64 && ./aria-fm
 ```
 
-The AppImage needs no libfuse2. The tarball and the packages need GTK 3 and
-ALSA at runtime, plus a Secret Service keyring (gnome-keyring, KWallet) for
-the sign-in token.
+The AppImage needs no libfuse2, but it holds only the executable: like the
+tarball and the packages it uses the system's GTK 3 and ALSA at runtime, plus
+a Secret Service keyring (gnome-keyring, KWallet) for the sign-in token.
 
 Every release also carries version-less `latest` alias links.
 
@@ -193,16 +193,19 @@ aria.fm/
 │   │                   #   (PORTING.md: how it was ported; PARITY.md: the parity ledger)
 │   └── *-smoke, *-probe  # Manual diagnostics (audio, auth, FFI, Web API, radio, updater)
 ├── internal/
+│   ├── boot/           # boot.Open: builds app.App from the subsystems below
 │   ├── audio/          # local output (oto/v3, purego ALSA): post-decode gain, drain-on-pause
 │   │   └── eq/         # 10-band peaking-biquad equalizer on the s16le path
 │   ├── cache/          # cache root, layout and usage stats (librespot owns the audio LRU)
 │   ├── imgproxy/       # cover-art fetch with a host allowlist and a capped disk cache
 │   ├── librespot/      # purego bridge to librespot-ffi (cdylib go:embed'd on linux/darwin)
 │   ├── mpris/          # godbus MPRIS player (Linux)
-│   ├── nowplaying/     # macOS Now Playing (MPNowPlayingInfoCenter) + media keys
+│   ├── nowplaying/     # what macOS Now Playing shows and when (the system side is MyGo's)
 │   ├── radio/          # autoplay station resolve + endless paging/dedup
+│   ├── repocheck/      # tests only: checks over the repository's own files
 │   ├── secretstore/    # OS keyring backend for provider secrets
 │   ├── settings/       # JSON-persisted prefs (volume, cache cap, theme, …)
+│   ├── signinproof/    # the sign-in proof rig's redaction and verdict logic
 │   ├── store/          # SQLite metadata cache (warm library loads)
 │   ├── updater/        # minisign-verified self-updater (GitLab releases)
 │   ├── upstream/       # time spent waiting on Spotify, for the perf gate
@@ -254,7 +257,7 @@ go run ./cmd/aria.fm -fixture
 
 # Tests / lint
 task test                              # stages the cdylib, then go test ./...
-task lint                              # golangci-lint run ./...
+task lint                              # golangci-lint v2.14.0, four targets; a CI gate at zero findings
 
 # Release packages for the current OS (scripts/package-native.sh).
 task build
@@ -353,7 +356,7 @@ The feature baseline:
 - Ten themes under Preferences ▸ Appearance; 10-band equalizer and volume normalization under Playback
 - Offline audio cache and cover-art cache, both capped, both reported and clearable from Preferences
 - Linux MPRIS (media keys, lockscreen, desktop volume); macOS Now Playing widget and media keys
-- Queue panel; a What's New summary after each update, always reachable from Settings
+- Queue panel; a What's New summary after each update, always reachable from Preferences
 - Self-update on AppImage, Windows and macOS; package-manager installs update through their package manager
 
 Full history: [`docs/release-history.md`](docs/release-history.md).

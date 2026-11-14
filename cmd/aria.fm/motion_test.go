@@ -179,7 +179,7 @@ func TestReducedMotionSeekLineSteps(t *testing.T) {
 //
 // The cross-fade is read as a dip: both layers are part-way through, and
 // with ordinary alpha — MyGo has no plus-lighter, which is what the
-// frontend sums them with — the page passes below either end on the way.
+// 0.8.x app summed them with — the page passes below either end on the way.
 // A cut would step from one end straight to the other.
 func TestPageStackSlidesAndFades(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
@@ -255,7 +255,7 @@ func TestPageStackSlidesAndFades(t *testing.T) {
 	}
 }
 
-// Under reduced motion a page change is a cut: the frontend's media query
+// Under reduced motion a page change is a cut: the 0.8.x app's media query
 // sets `transition: none`, so one frame later the window already reads
 // what it will read at rest — the base, and the card over it.
 func TestReducedMotionPageChangeIsInstant(t *testing.T) {
@@ -307,7 +307,10 @@ func barHeight(t *testing.T, tt *ui.Tester) int {
 	t.Helper()
 	img := tt.Image()
 	b := img.Bounds()
-	x := b.Max.X / 4
+	// The page's left padding, beside the sidebar: a quarter of the way
+	// across is a Library row's title, which ends a few pixels above the
+	// bar and read as more of it.
+	x := sidebarW + 12
 	n := 0
 	for y := b.Max.Y - 1; y > b.Min.Y; y-- {
 		if near(img.RGBAAt(x, y), ariaTokens.background) {
@@ -368,7 +371,7 @@ func TestBarCollapseWaitsForItsContent(t *testing.T) {
 	s.st.apply(nil, tt.Now())
 	tt.Frame()
 	// OUT_MS is the whole departure; the height has not begun.
-	tt.Advance(outMS - 20*time.Millisecond)
+	tt.Advance(outDur - 20*time.Millisecond)
 	tt.Frame()
 	if h := barHeight(t, tt); h < barH-2 {
 		t.Errorf("the height began at %dpx before the content had left", h)
@@ -426,14 +429,14 @@ func TestControlSpringGrowsUnderThePointer(t *testing.T) {
 		t.Fatal("no transport")
 	}
 	tt.Move(rest.X+rest.W/2, rest.Y+rest.H/2)
-	tt.Advance(springMS)
+	tt.Advance(springDur)
 	tt.Frame()
 	grown, _ := tt.Find("Pause")
 	if grown.W <= rest.W*1.1 {
 		t.Errorf("hovered, the button is %v wide against %v at rest; CONTROL_SPRING grows it to 1.15", grown.W, rest.W)
 	}
 	tt.Move(0, 0)
-	tt.Advance(springMS)
+	tt.Advance(springDur)
 	tt.Frame()
 	back, _ := tt.Find("Pause")
 	if math.Abs(float64(back.W-rest.W)) > 0.5 {
@@ -446,7 +449,7 @@ func TestReducedMotionControlDoesNotSpring(t *testing.T) {
 	reduce(tt)
 	rest, _ := tt.Find("Pause")
 	tt.Move(rest.X+rest.W/2, rest.Y+rest.H/2)
-	tt.Advance(springMS)
+	tt.Advance(springDur)
 	tt.Frame()
 	if got, _ := tt.Find("Pause"); math.Abs(float64(got.W-rest.W)) > 0.5 {
 		t.Errorf("reduced motion still grew the button from %v to %v", rest.W, got.W)

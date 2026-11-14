@@ -31,8 +31,12 @@ type fixture struct {
 	settings *settings.Settings
 	// failSet makes the Preferences setters fail, for the rollback path.
 	failSet bool
+	// holdEQ, when set, keeps SetEQ from answering until it is closed.
+	holdEQ chan struct{}
 	// source is who installed this copy, for the update channel row.
 	source updater.InstallSource
+	// avatar is the account profile's images, in the provider's order.
+	avatar []types.Image
 	// transportGate, when set, holds Resume and Pause open until a test
 	// sends on it; transportErr fails the transport calls.
 	transportGate chan struct{}
@@ -145,8 +149,8 @@ var fixtureSongs = []types.Track{
 	fixtureTrack("Midnight Lucidity", "Creature In The Black Night", 231_000, 1),
 }
 
-// fixtureArt is the artwork a track's own fixture file registers past the
-// album covers, appended in its init.
+// fixtureArt is the artwork a page's fixture file registers past the album
+// covers, appended in its init.
 var fixtureArt []func(*artwork)
 
 // fixtureHues tint each fixture cover: the first three are the Liked
@@ -196,7 +200,8 @@ func loadFixture(s *shell, now time.Time, idle bool) {
 	for _, put := range fixtureArt {
 		put(s.art)
 	}
-	s.acct = account{signedIn: true, session: "connected", version: "0.5.0", cacheUsed: 96_800_000, cacheCap: 8 << 30}
+	s.acct = account{signedIn: true, session: "connected", version: "0.5.0"}
+	s.acct.setCache(s.b.GetCacheStats())
 	// The session has been settled since before the window opened, and the
 	// reachability axis reads whatever the fixture holds (aria.fm-epux.8).
 	s.conn.stateSince, s.conn.reach = now, s.b.GetReachState()

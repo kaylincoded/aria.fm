@@ -21,7 +21,7 @@
 #   2. the hardened runtime flag (code only; notarization requires it)
 #   3. a secure timestamp (notarization requires it)
 #   4. every nested mach-o individually: --deep skips executables outside
-#      bundle locations, and the Go sidecar lives in Contents/Resources
+#      the standard bundle locations, such as one in Contents/Resources
 #
 # A dmg also needs a stapled ticket, so first launch doesn't need the network.
 #

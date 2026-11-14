@@ -239,21 +239,29 @@ func TestRampIsFittedByRatio(t *testing.T) {
 }
 
 // Detection is file presence AND linux; nothing selects Omarchy on its own.
+// The desktop theme is one the test stages, not the one this machine wears
+// (aria.fm-i24e.19.50).
 func TestOmarchyIsOfferedOnlyWhenDetected(t *testing.T) {
 	if got := themeChoices(resolveContext{}); got[len(got)-1].ref == "omarchy" {
 		t.Error("Omarchy is offered with no desktop theme detected")
 	}
-	doc, ok := readOmarchy()
 	if runtime.GOOS != "linux" {
-		if ok {
+		if _, ok := readOmarchy(); ok {
 			t.Error("a desktop theme was read off something that is not linux")
 		}
 		return
 	}
-	if !ok {
-		t.Skip("no Omarchy theme on this machine")
+	set, clear := fakeDesktop(t)
+	if doc, ok := readOmarchy(); ok {
+		t.Fatalf("a desktop theme was read with none staged: %+v", doc)
 	}
-	if !hexPattern.MatchString(doc.anchors.background) || doc.tier != "C" || doc.source != "omarchy" {
+	set("tokyo-night", tokyoNightBG, tokyoNightFG)
+	doc, ok := readOmarchy()
+	if !ok {
+		t.Fatal("the staged desktop theme was not read")
+	}
+	if doc.anchors.background != tokyoNightBG || doc.anchors.foreground != tokyoNightFG ||
+		doc.name != "Tokyo Night" || doc.mode != "dark" || doc.tier != "C" || doc.source != "omarchy" {
 		t.Fatalf("the desktop theme read as %+v", doc)
 	}
 	v, err := validateTheme(doc)
@@ -261,12 +269,16 @@ func TestOmarchyIsOfferedOnlyWhenDetected(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, violation := range v {
-		t.Errorf("the live desktop palette fails: %s — %s", violation.field, violation.message)
+		t.Errorf("the staged desktop palette fails: %s — %s", violation.field, violation.message)
 	}
 	choices := themeChoices(resolveContext{omarchy: &doc})
 	last := choices[len(choices)-1]
-	if last.ref != "omarchy" || !strings.HasPrefix(last.name, "Omarchy: ") {
+	if last.ref != "omarchy" || last.name != "Omarchy: Tokyo Night" {
 		t.Errorf("the detected theme is listed as %+v", last)
+	}
+	clear()
+	if _, ok := readOmarchy(); ok {
+		t.Error("a desktop theme is still read after it went away")
 	}
 }
 

@@ -14,6 +14,8 @@ func init() { registerPage("playlist", (*shell).playlistPage) }
 
 // playlistState is PlaylistPage's per-route state.
 type playlistState struct {
+	// list is the page's place among its rows, and scroll its offset.
+	list   ui.ListState
 	scroll ui.ScrollState
 	// restSaid keeps the second fetch's failure to one toast, as the
 	// effect that toasts it runs once.
@@ -26,15 +28,24 @@ func (s *shell) playlistPage(c *ui.Context, r route, w float32) {
 	k := &s.k
 	st := pageState(s, r, func() *playlistState { return &playlistState{} })
 	p, done, err := load(s, "playlist:"+r.id, func(b Backend) (*types.Playlist, error) { return b.GetPlaylist(r.id) })
+	// peekPlaylist(id) ?? peekPlaylistHint(id): while the fetch is out, the
+	// hint the previous page stashed paints the hero, and the rows wait as
+	// skeletons (aria.fm-i24e.19.24). The items are the fetch's alone.
+	hinted := false
+	if p == nil && !done {
+		if h := s.peekHintPlaylist(r.id); h != nil {
+			p, hinted = h, true
+		}
+	}
 	// The signed-in user id, so the menu can tell whether this playlist is
 	// owned (Edit and Delete rather than Save).
-	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+	_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
 	px := float32(16)
 	if w >= bpSM {
 		px = 24
 	}
 	if p == nil {
-		ui.Scroll(c).Grow(1).Padding(24, px, 24, px).Children(func() {
+		ui.Scroll(c).Grow(1).Padding(24, px+scrollGutter, 24, px).Children(func() {
 			if !done {
 				s.detailSkeleton(c, w)
 				return
@@ -47,11 +58,11 @@ func (s *shell) playlistPage(c *ui.Context, r route, w float32) {
 	// A list or search response carries only the total; the detail fetch
 	// fills in the first page of items.
 	var items []types.PlaylistTrack
-	if p.Tracks != nil {
+	if p.Tracks != nil && !hinted {
 		items = p.Tracks.Items
 	}
 	paging := false
-	if p.Tracks != nil && len(items) < p.Tracks.Total {
+	if p.Tracks != nil && !hinted && len(items) < p.Tracks.Total {
 		have, total := len(items), p.Tracks.Total
 		rest, restDone, restErr := load(s, "playlist-rest:"+r.id, func(b Backend) ([]types.PlaylistTrack, error) {
 			return b.GetPlaylistTracksAll(r.id, have, total)
@@ -88,32 +99,34 @@ func (s *shell) playlistPage(c *ui.Context, r route, w float32) {
 	if s.st.track != nil {
 		cur = s.st.track.URI
 	}
-	ui.Scroll(c).TrackScroll(&st.scroll).Grow(1).Padding(24, px, 24, px).Children(func() {
-		s.playlistHero(c, p, totalMs, count, w)
-		ui.Column(c).Gap(2).Children(func() {
-			if len(visible) == 0 && !done {
-				s.skeletonRows(c, 8)
-			}
-			for i, t := range visible {
-				// A playlist may hold the same track twice, so the
-				// position stays in the key.
-				ui.Column(c).Key("t-" + t.URI + "-" + itoa(i)).Children(func() {
-					s.trackRow(c, "row", t, trackRowOpts{
-						wrapTitle:    true,
-						current:      cur == t.URI,
-						playing:      cur == t.URI && s.st.playing,
-						pending:      s.pendingPlayURI == t.URI,
-						onPlay:       func(uri string) { s.playInContext(p.URI, uri) },
-						onAddToQueue: s.addToQueue,
-					}, w)
-				})
-			}
-			if paging {
-				ui.Text(c, "Loading…").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
-					TextAlign(ui.Center).PaddingY(12).AlignSelf(ui.Stretch)
-			}
-		})
-	})
+	// The page is one windowed list: the hero, a row for each track, and
+	// what closes it (tracklist.go, aria.fm-i24e.19.9). A playlist may hold
+	// the same track twice, which the position in the list's key keeps
+	// apart.
+	var tail func()
+	switch {
+	case len(visible) == 0 && !done:
+		tail = func() { s.skeletonList(c, 8) }
+	case paging:
+		tail = func() {
+			textXS.on(ui.Text(c, "Loading…")).TextColor(withAlpha(k.mutedForeground, 0.8)).
+				TextAlign(ui.Center).PaddingY(12).FillWidth()
+		}
+	}
+	s.headedList(c, &st.list, len(visible),
+		func(i int) string { return visible[i].URI },
+		func() { s.playlistHero(c, p, totalMs, count, w) },
+		func(i int) {
+			t := visible[i]
+			s.trackRow(c, "row", t, trackRowOpts{
+				wrapTitle:    true,
+				current:      cur == t.URI,
+				playing:      cur == t.URI && s.st.playing,
+				pending:      s.pendingPlayURI == t.URI,
+				onPlay:       func(uri string) { s.playInContext(p.URI, uri) },
+				onAddToQueue: s.addToQueue,
+			}, w)
+		}, tail).TrackScroll(&st.scroll).Grow(1).Padding(24, px+scrollGutter, 24, px).Gap(listGap)
 }
 
 // playlistHero is PlaylistPage's header. A right-click anywhere on it
@@ -125,17 +138,24 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 	if sm {
 		gap, cover = 24, 192
 	}
-	header := ui.Row(c).Key("header").Margin(0, 0, 32, 0).Gap(gap).AlignItems(ui.Stretch)
+	header := ui.Row(c).Key("header").Margin(0, 0, 32-listGap, 0).Gap(gap).AlignItems(ui.Stretch)
+	// The header's onContextMenu, which a right-click on Play bubbles to
+	// as well (aria.fm-i24e.19.48).
+	menu := func(el ui.Element) {
+		s.openMenu(el, func() []menuItem {
+			return s.playlistMenu(p,
+				func() { s.editPlaylist(p) },
+				func() { s.deletePlaylist(p) })
+		})
+	}
 	if header.RightClicked() {
-		s.openMenu(header, s.playlistMenu(p,
-			func() { s.editPlaylist(p) },
-			func() { s.deletePlaylist(p) }))
+		menu(header)
 	}
 	header.Children(func() {
 		ui.Row(c).Size(cover, cover).Shrink(0).Radius(rounded).Clip().Background(k.secondary).
 			Justify(ui.Center).AlignItems(ui.Center).
 			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
-			if bmp := s.art.get(artURL(p.Images, "large")); bmp != nil {
+			if bmp := s.art.sized(artURL(p.Images, "large"), cover); bmp != nil {
 				ui.Image(c, bmp).Size(cover, cover).Fit(ui.Cover)
 			} else {
 				ui.Icon(c, thinIcon("list-music", 1.25)).FontSize(48).TextColor(withAlpha(k.mutedForeground, 0.4))
@@ -149,20 +169,20 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 			if p.Public {
 				kind = "playlist"
 			}
-			ui.Text(c, strings.ToUpper(kind)).FontSize(text10).LetterSpacing(1).
+			text10.on(ui.Text(c, strings.ToUpper(kind))).LetterSpacing(1).
 				TextColor(withAlpha(k.foreground, 0.55))
-			size := float32(text2XL)
+			size := text2XL
 			if sm {
 				size = text4XL
 			}
-			title := ui.Text(c, p.Name).FontSize(size).FontWeight(300).LineHeight(1.25).MinWidth(0)
+			title := size.on(ui.Text(c, p.Name)).FontWeight(300).LineHeight(1.25).MinWidth(0)
 			if sm {
 				title.SingleLine()
 			} else {
 				title.MaxLines(2)
 			}
 			if desc := plainDescription(p.Description); desc != "" {
-				ui.Text(c, desc).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.75)).MaxLines(2)
+				textSM.on(ui.Text(c, desc)).TextColor(withAlpha(k.foreground, 0.75)).MaxLines(2)
 			}
 			owner := p.Owner.DisplayName
 			if owner == "" {
@@ -171,13 +191,15 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 			if owner == "" {
 				owner = "—"
 			}
-			ui.Text(c, strings.Join(nonEmpty(
+			textXS.on(ui.Text(c, strings.Join(nonEmpty(
 				"by "+owner,
 				plural(count, "track"),
 				fmtDetailDuration(totalMs),
-			), " · ")).FontSize(textXS).TextColor(withAlpha(k.foreground, 0.65)).FontFeatures("tnum")
+			), " · "))).TextColor(withAlpha(k.foreground, 0.65)).FontFeatures("tnum")
 			ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-				s.playButton(c, p.URI)
+				if play := s.playButton(c, p.URI); play.RightClicked() {
+					menu(play)
+				}
 			})
 		})
 	})

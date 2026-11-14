@@ -33,15 +33,23 @@ func env(t *testing.T, key, val string) func() {
 	t.Helper()
 	prev, ok := os.LookupEnv(key)
 	if val == "" {
-		os.Unsetenv(key)
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
 	} else {
-		os.Setenv(key, val)
+		if err := os.Setenv(key, val); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return func() {
 		if ok {
-			os.Setenv(key, prev)
+			if err := os.Setenv(key, prev); err != nil {
+				t.Error(err)
+			}
 		} else {
-			os.Unsetenv(key)
+			if err := os.Unsetenv(key); err != nil {
+				t.Error(err)
+			}
 		}
 	}
 }
@@ -54,7 +62,7 @@ func TestPickAssetAppImageAmd64(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("AppImage install detection is linux-only")
 	}
-	defer env(t, "APPIMAGE", "/home/u/aria.fm-0.6.6.AppImage")()
+	asAppImage(t, "/home/u/aria.fm-0.6.6.AppImage")
 	old := archMatch
 	archMatch = "amd64"
 	defer func() { archMatch = old }()
@@ -76,7 +84,7 @@ func TestPickAssetAppImageArm64(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("AppImage install detection is linux-only")
 	}
-	defer env(t, "APPIMAGE", "/home/u/aria.fm-0.6.6-arm64.AppImage")()
+	asAppImage(t, "/home/u/aria.fm-0.6.6-arm64.AppImage")
 	old := archMatch
 	archMatch = "arm64"
 	defer func() { archMatch = old }()
@@ -135,7 +143,8 @@ func TestPickAssetBareLinuxNoBareAsset(t *testing.T) {
 // $APPIMAGE file (atomic rename over it), not the executable — which
 // resolves into the read-only squashfs mount under /tmp/.mount_*.
 func TestUpdateTargetAppImage(t *testing.T) {
-	defer env(t, "APPIMAGE", "/opt/aria.fm-1.0.0.AppImage")()
+	requireLinux(t)
+	asAppImage(t, "/opt/aria.fm-1.0.0.AppImage")
 	target, err := updateTarget()
 	if err != nil {
 		t.Fatalf("updateTarget: %v", err)

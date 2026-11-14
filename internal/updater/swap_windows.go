@@ -26,12 +26,12 @@ func applyViaInstaller(ctx context.Context, url string) (string, error) {
 	verb, _ := windows.UTF16PtrFromString("open")
 	file, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		os.Remove(path)
+		_ = os.Remove(path)
 		return "", fmt.Errorf("updater: installer path: %w", err)
 	}
 	cwd, _ := windows.UTF16PtrFromString(filepath.Dir(path))
 	if err := windows.ShellExecute(0, verb, file, nil, cwd, windows.SW_SHOWNORMAL); err != nil {
-		os.Remove(path)
+		_ = os.Remove(path)
 		return "", fmt.Errorf("updater: launch installer: %w", err)
 	}
 	return path, nil

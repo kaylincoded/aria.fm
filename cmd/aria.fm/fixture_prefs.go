@@ -109,6 +109,12 @@ func (f *fixture) SetNormalisation(mode string) error {
 
 func (f *fixture) SetEQ(enabled bool, preset string, gains []float64) error {
 	f.record("set-eq:" + preset)
+	if f.holdEQ != nil {
+		<-f.holdEQ
+	}
+	if f.failSet {
+		return errFixtureSet
+	}
 	f.GetSettings()
 	f.settings.Audio.EQ = settings.EQSettings{Enabled: enabled, Preset: preset, Gains: gains}
 	return nil
@@ -148,10 +154,12 @@ func (f *fixture) GetAccountProfile() (*webapi.CurrentUser, error) {
 		DisplayName: "Kaylin",
 		Email:       "listener@example.com",
 		Product:     "premium",
+		Images:      f.avatar,
 	}, nil
 }
 
 func (f *fixture) GetVersion() string     { return "v0.5.0" }
+func (f *fixture) IsSignedIn() bool       { return true }
 func (f *fixture) IsManagedInstall() bool { return false }
 
 func (f *fixture) CheckForUpdate() (*updater.UpdateInfo, error) {

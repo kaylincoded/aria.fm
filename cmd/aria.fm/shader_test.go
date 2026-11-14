@@ -27,7 +27,7 @@ var fixturePalette = palette{
 // draws on the CPU, where the component itself stands aside, so this draws
 // the compiled shader straight into a small rectangle. It proves the GLSL
 // ported (MustCompile only checks the source) and gives a frame to compare
-// with the web canvas.
+// with the 0.8.x app's canvas.
 func TestShaderFieldDraws(t *testing.T) {
 	registerFonts()
 	stops := fixturePalette
@@ -109,7 +109,7 @@ func TestFrostPanel(t *testing.T) {
 			sc := ui.Scroll(c.Key("page")).Grow(1).Padding(24)
 			scroller = sc
 			sc.Children(func() {
-				s.frostPanel(c, "demo", "fixture:hero", scroller, 8, func() {
+				s.frostPanel(c, "demo", "fixture:hero", scroller.Bounds(), 8, func() {
 					for i := range 4 {
 						s.trackRow(c, "row-"+itoa(i), &fixtureSongs[i], trackRowOpts{}, 900)
 					}

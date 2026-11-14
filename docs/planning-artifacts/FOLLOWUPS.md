@@ -42,7 +42,8 @@ larger on 2026-09-18 (3789) than when the audit named it (3602).
 **`e45f` closed on 2026-09-19.** C-1 is covered:
 `docs/verification/aria.fm-e45f.md`, a recording plus the frame log plus an
 independent capture of the PCM the app emitted, all over the same window. The
-rig is `scripts/transport-proof-run.sh`. It cost four lock windows of about two
+rig was `scripts/transport-proof-run.sh` (retired with the Electron app; the native
+rebuild is `scripts/live-proof-run.sh transport`, aria.fm-i24e.12). It cost four lock windows of about two
 minutes each, two of which were spent finding out that the first run's audio
 channel was recording a microphone and its seek never moved. Checking C-1 back
 against the three bare closes the backfill triage routed through it also cost

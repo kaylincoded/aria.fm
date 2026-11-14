@@ -118,7 +118,7 @@ func main() {
 
 	fmt.Printf("\n=== verdict ===\n")
 	if bad == 0 && len(missing) == 0 {
-		fmt.Println("A single keymaster token covers Aria's full Web API surface.")
+		fmt.Println("A single keymaster token covers aria.fm's full Web API surface.")
 	} else {
 		fmt.Printf("%d call(s) failed, %d scope(s) withheld — the two-token split is required.\n", bad, len(missing))
 	}
@@ -223,7 +223,7 @@ func (c *client) playlistWrite() check {
 	}
 
 	create, _ := json.Marshal(map[string]any{
-		"name":        "aria keymaster probe (safe to delete)",
+		"name":        "aria.fm keymaster probe (safe to delete)",
 		"public":      false,
 		"description": "temporary scope check; removed automatically",
 	})
@@ -239,7 +239,7 @@ func (c *client) playlistWrite() check {
 	}
 
 	add, _ := json.Marshal(map[string]any{"uris": []string{"spotify:track:" + probeTrackID}})
-	code, body = c.do("POST", "/v1/playlists/"+pl.ID+"/tracks", add)
+	code, _ = c.do("POST", "/v1/playlists/"+pl.ID+"/tracks", add)
 	addNote := "create+add"
 	if code/100 != 2 {
 		addNote = fmt.Sprintf("create ok, add %d", code)

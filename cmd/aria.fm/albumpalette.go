@@ -3,44 +3,107 @@ package main
 import (
 	"bytes"
 	"image"
+	"sort"
 
 	"github.com/egoist/mygo/ui"
 )
 
+// paletteLimit is how many covers' palettes are kept. A hero draws one, two
+// while it cross-fades, and the rest are what the pointer warmed on its way
+// (warmHero): every one used to stay for the session, with its URL and its
+// place in the retry books. A palette is three colors, so the limit is a
+// count and a generous one; what it costs to lose one is the cover fetched
+// from the image cache and sampled again (aria.fm-i24e.24).
+const paletteLimit = 256
+
+// paletteHeld is one cover's palette in the cache: p is nil while it
+// resolves or when the cover yields none, and tick and frame are when it was
+// last asked for, as a bitmap's are (artHeld).
+type paletteHeld struct {
+	p           *palette
+	tick, frame uint64
+}
+
 // palette returns the backdrop palette of the cover at url (lib/palette.ts's
 // useAlbumPalette), or nil while it is extracted or when the cover yields
 // none: the backdrop then holds its current colors rather than flashing.
-// Each cover is sampled once per session; calling it again only reads.
+// Each cover is sampled once while its palette is kept; calling it again
+// only reads. A cover that fails to load is tried again (artretry.go).
 func (a *artwork) palette(url string) *palette {
 	if url == "" {
 		return nil
 	}
-	if p, ok := a.palettes[url]; ok {
-		return p
+	if h, ok := a.palettes[url]; ok {
+		if h.p == nil {
+			a.asking("palette:" + url)
+		}
+		a.tick++
+		h.tick, h.frame = a.tick, a.frame
+		a.palettes[url] = h
+		return h.p
 	}
-	a.palettes[url] = nil
+	a.holdPalette(url, nil)
 	if img, ok := a.sources[url]; ok {
-		if p, ok := albumPalette(img); ok {
-			a.palettes[url] = &p
+		p, ok := albumPalette(img)
+		if ok {
+			a.holdPalette(url, &p)
+			return &p
 		}
-		return a.palettes[url]
+		return nil
 	}
-	go func() {
-		a.slots <- struct{}{}
-		var pal *palette
-		if data := a.bytes(url); data != nil {
-			if img, _, err := image.Decode(bytes.NewReader(data)); err == nil {
-				if p, ok := albumPalette(img); ok {
-					pal = &p
-				}
-			}
+	// A cover that can't be loaded is asked for again, as lib/palette.ts
+	// caches no failed extraction; one that loads and yields no palette is
+	// an answer, and is not.
+	a.start("palette:"+url, func() (func(), bool) {
+		data := a.bytes(url)
+		if data == nil {
+			return nil, false
 		}
-		<-a.slots
-		if pal != nil {
-			a.update(func() { a.palettes[url] = pal })
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return nil, false
 		}
-	}()
+		p, ok := albumPalette(img)
+		if !ok {
+			return nil, true
+		}
+		return func() { a.holdPalette(url, &p) }, true
+	})
 	return nil
+}
+
+// holdPalette keeps p as url's palette, used now, and drops what the limit
+// no longer has room for.
+func (a *artwork) holdPalette(url string, p *palette) {
+	a.tick++
+	a.palettes[url] = paletteHeld{p: p, tick: a.tick, frame: a.frame}
+	a.trimPalettes()
+}
+
+// trimPalettes drops the palettes asked for longest ago until no more than
+// the limit are kept, leaving the ones the frame in front uses, as trim does
+// the bitmaps. A dropped one takes its place in the retry books with it,
+// and is extracted again when it is next asked for.
+func (a *artwork) trimPalettes() {
+	if len(a.palettes) <= a.paletteLimit {
+		return
+	}
+	var old []string
+	for url, h := range a.palettes {
+		if a.frame > 0 && h.frame+1 >= a.frame {
+			continue
+		}
+		old = append(old, url)
+	}
+	sort.Slice(old, func(i, j int) bool { return a.palettes[old[i]].tick < a.palettes[old[j]].tick })
+	for _, url := range old {
+		if len(a.palettes) <= a.paletteLimit {
+			return
+		}
+		delete(a.palettes, url)
+		delete(a.asked, "palette:"+url)
+		delete(a.failed, "palette:"+url)
+	}
 }
 
 // putImage holds a cover the fixture drew, as put does, and the image its
@@ -51,16 +114,17 @@ func (a *artwork) putImage(url string, img image.Image) {
 }
 
 // floor is the hero's palette floor for url (paletteGradient), made once
-// per cover; nil without a palette.
+// per cover and again if the cache let it go; nil without a palette.
 func (a *artwork) floor(url string, p *palette) *ui.Bitmap {
 	if p == nil {
 		return nil
 	}
 	key := "floor:" + url
 	if bmp, ok := a.m[key]; ok {
+		a.used(key)
 		return bmp
 	}
 	bmp := paletteGradient(*p)
-	a.m[key] = bmp
+	a.keep(key, bmp, false)
 	return bmp
 }

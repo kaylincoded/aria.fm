@@ -11,15 +11,16 @@ import (
 )
 
 // formatError is lib/format.ts's: the error a listener reads, by its code
-// or Spotify status where it has one, prefixed. The copy is the frontend's,
-// verbatim.
+// or Spotify status where it has one, prefixed. The copy is the 0.8.x app's,
+// verbatim but for the product's name: where that said "aria" this says
+// aria.fm (aria.fm-i24e.22; PARITY.md).
 func formatError(err error, prefix string) string {
 	summary := func() string {
 		switch webapi.ErrorCode(err) {
 		case webapi.CodeDeviceNotFound:
-			return "Spotify lost sight of aria for a moment — try again in a sec."
+			return "Spotify lost sight of aria.fm for a moment — try again in a sec."
 		case webapi.CodeNoActiveDevice:
-			return "aria isn't showing up as a Spotify device yet — give it a sec."
+			return "aria.fm isn't showing up as a Spotify device yet — give it a sec."
 		}
 		var api *webapi.APIError
 		if errors.As(err, &api) {
@@ -66,8 +67,8 @@ func plural(n int, noun string, pluralForm ...string) string {
 	return comma(n) + " " + word
 }
 
-// comma groups a count in threes, as JavaScript's toLocaleString does for
-// the frontend's captions.
+// comma groups a count in threes, as JavaScript's toLocaleString did for
+// the 0.8.x app's captions.
 func comma(n int) string {
 	s := itoa(n)
 	neg := strings.HasPrefix(s, "-")

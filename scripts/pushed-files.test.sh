@@ -31,7 +31,7 @@ new_repo() {
   (
     cd "$d/work" || exit 1
     git_q remote add origin "$d/origin.git"
-    mkdir -p docs frontend/src
+    mkdir -p docs cmd/app
     echo base > base.txt
     git_q add -A && git_q commit -m base
     git_q push -u origin main
@@ -62,7 +62,7 @@ r=$(new_repo newbranch)
 (
   cd "$r" || exit 1
   git_q checkout -b feature
-  echo a > frontend/src/a.ts && git_q add -A && git_q commit -m one
+  echo a > cmd/app/a.go && git_q add -A && git_q commit -m one
   echo b > docs/b.md && git_q add -A && git_q commit -m two
 )
 tip=$(git -C "$r" rev-parse feature)
@@ -72,26 +72,26 @@ if [ -n "$(git -C "$r" status --porcelain)" ]; then
   git -C "$r" status --porcelain | sed 's/^/        /'
   fail=$((fail + 1))
 fi
-# Two commits deep: a.ts is only in the first, so a tip-only answer fails too.
+# Two commits deep: a.go is only in the first, so a tip-only answer fails too.
 check "a new branch reports ALL of its commits, not just the tip" "$r" \
   "refs/heads/feature $tip refs/heads/feature $ZERO
 " \
-  "frontend/src/a.ts docs/b.md"
+  "cmd/app/a.go docs/b.md"
 
 # --- ordinary updates ------------------------------------------------------
 r=$(new_repo update)
 (
   cd "$r" || exit 1
-  echo one > frontend/src/one.ts && git_q add -A && git_q commit -m one
+  echo one > cmd/app/one.go && git_q add -A && git_q commit -m one
   git_q push origin main
-  echo two > frontend/src/two.ts && git_q add -A && git_q commit -m two
+  echo two > cmd/app/two.go && git_q add -A && git_q commit -m two
 )
 remote=$(git -C "$r" rev-parse origin/main)
 tip=$(git -C "$r" rev-parse main)
 check "an update to a known branch reports only what is new" "$r" \
   "refs/heads/main $tip refs/heads/main $remote
 " \
-  "frontend/src/two.ts"
+  "cmd/app/two.go"
 
 check "pushing what the remote already has reports nothing" "$r" \
   "refs/heads/main $remote refs/heads/main $remote
@@ -99,11 +99,11 @@ check "pushing what the remote already has reports nothing" "$r" \
   ""
 
 # An unfetched remote tip must not read as an empty push. The tracking refs
-# still know one.ts, so only two.ts is new.
+# still know one.go, so only two.go is new.
 check "an unfetched remote tip falls back to the tracking refs, not to nothing" "$r" \
   "refs/heads/main $tip refs/heads/main dead0beefdead0beefdead0beefdead0beefdead
 " \
-  "frontend/src/two.ts"
+  "cmd/app/two.go"
 
 # --- deletions -------------------------------------------------------------
 check "a branch deletion adds nothing" "$r" \
@@ -116,13 +116,13 @@ r=$(new_repo multi)
 (
   cd "$r" || exit 1
   git_q checkout -b one
-  mkdir -p frontend/src && echo x > frontend/src/x.ts
+  mkdir -p cmd/app && echo x > cmd/app/x.go
   git_q add -A && git_q commit -m x
   git_q checkout main
   git_q checkout -b two
   # git prunes a directory once its last tracked file leaves with the branch,
-  # so frontend/src is gone again here.
-  mkdir -p frontend/src && echo y > frontend/src/y.ts
+  # so cmd/app is gone again here.
+  mkdir -p cmd/app && echo y > cmd/app/y.go
   git_q add -A && git_q commit -m y
 )
 t1=$(git -C "$r" rev-parse one); t2=$(git -C "$r" rev-parse two)
@@ -130,7 +130,7 @@ check "several refs in one push are unioned" "$r" \
   "refs/heads/one $t1 refs/heads/one $ZERO
 refs/heads/two $t2 refs/heads/two $ZERO
 " \
-  "frontend/src/x.ts frontend/src/y.ts"
+  "cmd/app/x.go cmd/app/y.go"
 
 # --- a root commit ---------------------------------------------------------
 # No parent to diff against, and an origin with no refs at all. Everything in
@@ -141,14 +141,14 @@ git -c init.defaultBranch=main init -q "$d/work"
 (
   cd "$d/work" || exit 1
   git_q remote add origin "$d/origin.git"
-  mkdir -p frontend
-  echo r > frontend/root.ts && git_q add -A && git_q commit -m root
+  mkdir -p cmd
+  echo r > cmd/root.go && git_q add -A && git_q commit -m root
 )
 tip=$(git -C "$d/work" rev-parse main)
 check "a root commit reports its whole tree" "$d/work" \
   "refs/heads/main $tip refs/heads/main $ZERO
 " \
-  "frontend/root.ts"
+  "cmd/root.go"
 
 # --- filtering is the hook's job, not this script's -------------------------
 # .githooks/pre-push does the filtering, so docs must still be reported here.

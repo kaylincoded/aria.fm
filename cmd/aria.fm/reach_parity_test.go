@@ -10,7 +10,7 @@ import (
 )
 
 // lib/reachability.test.ts, case for case, against reach.go
-// (aria.fm-cb0f.8). The frontend's null session and null reach are the
+// (aria.fm-cb0f.8). The 0.8.x app's null session and null reach are the
 // zero values here: an empty lifecycle and an empty ReachState, and
 // reachAgeMs's null is known false.
 
@@ -228,34 +228,15 @@ func TestReachAgeNeverGoesNegative(t *testing.T) {
 
 // transportMode: is stale when the backend is up and Spotify is not reachable
 func TestReachTransportIsStaleWhenSpotifyIsUnreachable(t *testing.T) {
-	if got := transportFor(false, false, true); got != transportStale {
+	if got := transportFor(true); got != transportStale {
 		t.Errorf("got %q, want stale", got)
 	}
 }
 
 // transportMode: is live when everything is fine
 func TestReachTransportIsLiveWhenEverythingIsFine(t *testing.T) {
-	if got := transportFor(false, false, false); got != transportLive {
+	if got := transportFor(false); got != transportLive {
 		t.Errorf("got %q, want live", got)
-	}
-}
-
-// transportMode: lets a dead backend subsume a Spotify outage
-func TestReachTransportLetsADeadBackendSubsumeAnOutage(t *testing.T) {
-	// If the process is gone, its last word about Spotify is as stale as
-	// everything else it said.
-	if got := transportFor(true, false, true); got != transportDown {
-		t.Errorf("down, not carried: got %q, want down", got)
-	}
-	if got := transportFor(true, true, true); got != transportDown {
-		t.Errorf("down and carried: got %q, want down", got)
-	}
-}
-
-// transportMode: keeps carried ahead of stale
-func TestReachTransportKeepsCarriedAheadOfStale(t *testing.T) {
-	if got := transportFor(false, true, true); got != transportCarried {
-		t.Errorf("got %q, want carried", got)
 	}
 }
 
@@ -278,11 +259,9 @@ func TestReachProgressWithholdsThePositionDuringAnOutage(t *testing.T) {
 
 // progressReading: vouches for the position in every other mode
 func TestReachProgressVouchesInEveryOtherMode(t *testing.T) {
-	for _, mode := range []transportMode{transportLive, transportDown, transportCarried} {
-		ms, _, vouched := progressReading(154_396, mode)
-		if ms != 154_396 || !vouched {
-			t.Errorf("%s: ms %d vouched %v, want 154396 vouched", mode, ms, vouched)
-		}
+	ms, _, vouched := progressReading(154_396, transportLive)
+	if ms != 154_396 || !vouched {
+		t.Errorf("live: ms %d vouched %v, want 154396 vouched", ms, vouched)
 	}
 }
 

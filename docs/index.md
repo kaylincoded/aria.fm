@@ -17,7 +17,7 @@
 
 | | |
 |---|---|
-| **Entry point** | `cmd/aria.fm/main.go` → `live.go` (`openApp` wires the subsystems) → `app/app.go` (the service) |
+| **Entry point** | `cmd/aria.fm/main.go` → `internal/boot` (`boot.Open` wires the subsystems) → `app/app.go` (the service) |
 | **UI** | `cmd/aria.fm`: `shell.go` (layout, breakpoints), `backend.go` (the `Backend` interface over `app.App`), one file per surface; `PORTING.md` and `PARITY.md` beside them |
 | **Playback engine** | [gitlab.com/cmdly/librespot-ffi](https://gitlab.com/cmdly/librespot-ffi) (Rust cdylib, librespot 0.8), pinned in `librespot-ffi.version`, fetched prebuilt and `go:embed`'d |
 | **Shared DTOs** | `pkg/types/` (Go on both sides) |

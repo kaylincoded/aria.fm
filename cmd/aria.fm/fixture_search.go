@@ -61,7 +61,7 @@ func catalogHit(q, title, album string, artists []*sdk.ArtistCredit) bool {
 }
 
 // sdkRef is the one place the fixture knows a Spotify ref's id is its URI,
-// as lib/legacy.ts is in the frontend.
+// as lib/legacy.ts was in the 0.8.x app.
 func sdkRef(kind sdk.EntityKind, uri string) []*sdk.EntityRef {
 	return []*sdk.EntityRef{{Provider: "spotify", Kind: kind, Id: uri, Scope: sdk.RefScope_REF_SCOPE_CATALOG}}
 }

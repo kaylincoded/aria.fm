@@ -133,10 +133,6 @@ func (f *fakeAPI) GetPlaybackState(_ context.Context) (*types.PlaybackState, err
 	return fakeRet[*types.PlaybackState](f, "GetPlaybackState")
 }
 
-func (f *fakeAPI) GetCurrentlyPlaying(_ context.Context) (*types.Track, error) {
-	return fakeRet[*types.Track](f, "GetCurrentlyPlaying")
-}
-
 func (f *fakeAPI) GetDevices(_ context.Context) ([]types.Device, error) {
 	return fakeRet[[]types.Device](f, "GetDevices")
 }

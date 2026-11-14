@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -18,7 +19,7 @@ import (
 // IsManagedInstall gates the update UI.
 
 // version is the build version. Release builds override it via
-// -ldflags "-X aria.fm/app.version=vX.Y.Z" (see scripts/package-linux.sh
+// -ldflags "-X aria.fm/app.version=vX.Y.Z" (see scripts/package-native.sh
 // + CI). The dev default makes the self-updater treat any real release
 // as newer.
 var version = "0.0.0-dev"
@@ -33,7 +34,7 @@ func (a *App) CheckForUpdate() (*updater.UpdateInfo, error) {
 // updateChannel is the channel this install follows: the one chosen in
 // Preferences, else the one its build came from.
 func (a *App) updateChannel() updater.Channel {
-	return updater.EffectiveChannel(a.settings.Get().Update.Channel, a.GetVersion())
+	return updater.EffectiveChannel(a.GetSettings().Update.Channel, a.GetVersion())
 }
 
 // GetUpdateChannel reports the channel this install follows, "stable" or
@@ -52,7 +53,7 @@ func (a *App) SetUpdateChannel(ch string) error {
 	default:
 		return fmt.Errorf("update channel %q: want %q or %q", ch, updater.ChannelStable, updater.ChannelBeta)
 	}
-	if err := a.settings.Update(func(s *settings.Settings) {
+	if err := a.updateSettings(func(s *settings.Settings) {
 		s.Update.Channel = ch
 	}); err != nil {
 		return err
@@ -67,7 +68,7 @@ func (a *App) SetUpdateChannel(ch string) error {
 func (a *App) ApplyUpdate(downloadURL string) error {
 	_, err := updater.DownloadAndApply(a.ctx, downloadURL)
 	if err != nil {
-		log.Printf("aria: ApplyUpdate: %v", err)
+		log.Printf("aria.fm: ApplyUpdate: %v", err)
 	}
 	return err
 }
@@ -75,20 +76,28 @@ func (a *App) ApplyUpdate(downloadURL string) error {
 // IsManagedInstall reports whether the binary lives somewhere a package
 // manager owns it (a system prefix, or a directory the user can't write to),
 // where the self-updater would fail.
+//
+// An executable that can't be located is not known to be anyone's, so the
+// answer is no and the update controls show. What they then say agrees with
+// that (aria.fm-i24e.33): the updater reports such an install as one that
+// can't update itself, on a check and on an apply alike
+// (updater.UnknownExecutableError), where the apply used to fail with
+// "locate executable" after the check had offered the update.
 func (a *App) IsManagedInstall() bool {
-	// Windows installs fail the write probe below, but the updater re-runs
-	// the installer, which elevates itself. Only Store (MSIX) packages under
-	// \WindowsApps\ are managed.
-	if runtime.GOOS == "windows" {
-		exe, err := os.Executable()
-		if err != nil {
-			return false
-		}
-		return strings.Contains(strings.ToLower(exe), `\windowsapps\`)
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		return false
+	}
+	return managedInstall(runtime.GOOS, exe, os.Getenv)
+}
+
+// managedInstall is IsManagedInstall for a given executable and environment.
+func managedInstall(goos, exe string, getenv func(string) string) bool {
+	// Windows installs fail the write probe below, but the updater re-runs
+	// the installer, which elevates itself. Only Store (MSIX) packages under
+	// \WindowsApps\ are managed.
+	if goos == "windows" {
+		return strings.Contains(strings.ToLower(exe), `\windowsapps\`)
 	}
 	if resolved, rerr := filepath.EvalSymlinks(exe); rerr == nil {
 		exe = resolved
@@ -96,15 +105,53 @@ func (a *App) IsManagedInstall() bool {
 	if strings.HasPrefix(exe, "/usr/") || strings.HasPrefix(exe, "/opt/") {
 		return true
 	}
-	dir := filepath.Dir(exe)
+	// An AppImage's executable is inside its read-only squashfs mount, so
+	// the probe beside it always failed and the one self-updating Linux
+	// install read as managed. What the updater replaces is the .AppImage
+	// file: probe where that lives (aria.fm-i24e.19.10).
+	if goos == "linux" {
+		if image := runningAppImage(exe, getenv); image != "" {
+			// Moved or renamed while it runs: there is no file to probe
+			// beside, and it is no package's. The updater refuses the
+			// update and says why (aria.fm-i24e.33).
+			var moved *updater.AppImageMovedError
+			if errors.As(updater.AppImageInPlace(image), &moved) {
+				return false
+			}
+			return !canWriteDir(filepath.Dir(image))
+		}
+	}
+	return !canWriteDir(filepath.Dir(exe))
+}
+
+// runningAppImage is the .AppImage file a process with this executable and
+// environment was started from, or "" when it wasn't started from one. The
+// updater owns the answer (updater.AppImageOf), so the probe here, the file
+// an update replaces and the file "Restart now" starts are always the same
+// one (aria.fm-i24e.21).
+func runningAppImage(exe string, getenv func(string) string) string {
+	return updater.AppImageOf(exe, getenv)
+}
+
+// RunningAppImage is the .AppImage file this process was started from, or ""
+// when it wasn't started from one: what "Restart now" has to start after an
+// update, in place of the executable inside the old mount
+// (aria.fm-i24e.19.11).
+func RunningAppImage() string {
+	return updater.RunningAppImage()
+}
+
+// canWriteDir reports whether a file can be made in dir, which is what
+// replacing a file there takes.
+func canWriteDir(dir string) bool {
 	probe, err := os.CreateTemp(dir, ".aria-wtest-")
 	if err != nil {
-		return true
+		return false
 	}
 	name := probe.Name()
-	probe.Close()
-	os.Remove(name)
-	return false
+	_ = probe.Close()
+	_ = os.Remove(name)
+	return true
 }
 
 // GetInstallSource reports who installed this copy when it was not the app
@@ -118,7 +165,7 @@ func (a *App) GetInstallSource() updater.InstallSource {
 // SetAutoCheckUpdates persists the auto-check-on-launch preference
 // (Preferences ▸ General toggle).
 func (a *App) SetAutoCheckUpdates(on bool) error {
-	return a.settings.Update(func(s *settings.Settings) {
+	return a.updateSettings(func(s *settings.Settings) {
 		s.Update.AutoCheck = on
 	})
 }
@@ -127,7 +174,7 @@ func (a *App) SetAutoCheckUpdates(on bool) error {
 // preference is on, emitting update:available so the UI can surface an
 // unobtrusive notice. Fire-and-forget; failures are logged only.
 func (a *App) autoCheckUpdates() {
-	if !a.settings.Get().Update.AutoCheck {
+	if !a.GetSettings().Update.AutoCheck {
 		return
 	}
 	a.checkAndNotify()
@@ -147,17 +194,21 @@ func (a *App) checkAndNotify() {
 	}
 	info, err := a.CheckForUpdate()
 	if err != nil {
-		log.Printf("aria: auto update check: %v", err)
+		log.Printf("aria.fm: auto update check: %v", err)
 		return
 	}
 	switch {
 	case info.Available:
-		log.Printf("aria: update available: %s", info.Version)
+		log.Printf("aria.fm: update available: %s", info.Version)
 		a.emitEvent("update:available", info)
 	case info.Status == updater.StatusNoAsset:
 		// No toast, but the log must distinguish this from being current
 		// (aria.fm-dsvh).
-		log.Printf("aria: update %s exists but no asset applies to this install — "+
+		log.Printf("aria.fm: update %s exists but no asset applies to this install — "+
 			"self-update cannot proceed here", info.Version)
 	}
 }
+
+// Version is the build's version, for a caller with no App yet (the
+// command line's --version).
+func Version() string { return version }

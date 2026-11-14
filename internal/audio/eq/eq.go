@@ -1,14 +1,16 @@
 // Package eq implements aria.fm's 10-band parametric equalizer: a cascade of
 // RBJ audio-EQ-cookbook peaking biquads at the ISO octave center
 // frequencies, applied in-place to interleaved s16le stereo PCM before it
-// reaches the oto pipe.
+// reaches the audio pipe (internal/audio).
 //
 // Pure Go, stdlib-only, no platform dependencies — the filter runs
 // identically on darwin/linux/windows because it never touches an audio
-// API (oto remains the only platform layer, downstream of this package).
+// API (internal/audio's backends are the only platform layer, downstream
+// of this package).
 //
 // Concurrency: ProcessS16LE runs on the librespot PCM callback thread;
-// SetGains runs on HTTP handler goroutines. Coefficients are swapped
+// SetGains runs on whichever goroutine applies the preference (App.SetEQ,
+// off the window's main thread). Coefficients are swapped
 // atomically per buffer; filter state is only touched by ProcessS16LE and
 // is therefore single-threaded by contract (same contract as
 // Player.Write, which is the only caller).
@@ -50,7 +52,7 @@ type Preset struct {
 }
 
 // presets is the canonical preset table. The Go backend owns this list —
-// the frontend renders whatever GetEQPresets returns, so adding a preset
+// the UI renders whatever GetEQPresets returns, so adding a preset
 // is a one-line change here with no UI work. Values follow the classic
 // 10-band genre curves (bass/treble shelves with genre-appropriate mid
 // contour), scaled to moderate travel.
@@ -71,18 +73,6 @@ func Presets() []Preset {
 	out := make([]Preset, len(presets))
 	copy(out, presets)
 	return out
-}
-
-// PresetByName looks up a preset by name (case-sensitive, lowercase by
-// convention). Returns false for unknown names — callers treat that as
-// "custom" (user-authored gains).
-func PresetByName(name string) (Preset, bool) {
-	for _, p := range presets {
-		if p.Name == name {
-			return p, true
-		}
-	}
-	return Preset{}, false
 }
 
 // biquad holds normalized Direct-Form-I coefficients (a0 == 1).

@@ -17,14 +17,24 @@ const (
 	albumPageSize   = 50
 	topTracksShown  = 5
 	artistNameTight = -0.025 // tracking-tight, as a share of the font size
-	// text-6xl, which only the artist header uses.
-	text6XL = 60
 )
 
 // artistState is what ArtistPage keeps between frames: the two Show all
 // toggles, and whether a catalog fetch's failure has been toasted. The
 // toasts are once each, as the TSX's catch arms are.
 type artistState struct {
+	// scroll is where the page is scrolled, kept here so it stands while
+	// the page is under another one and isn't built.
+	scroll ui.ScrollState
+	list   ui.ListState
+	view   ui.Rect // the list's box, the frame before's
+	// width and offset are the page's width and where it was scrolled to
+	// at it, and reflowed that the last frame was laid out at another
+	// width: a list keeps its place by a row, which a new width reflows,
+	// and the page keeps the offset as the scroll container it was did
+	// (aria.fm-i24e.32).
+	width, offset  float32
+	reflowed       bool
 	showAllTop     bool
 	showAllRelated bool
 	toldTop        bool
@@ -47,6 +57,11 @@ func (s *shell) artistPage(c *ui.Context, r route, w float32) {
 	// shoved down (aria.fm-2ew3). Related artists are fail-soft: empty means
 	// the section doesn't render, and they never hold the catalog up.
 	artist, artistDone, artistErr := load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
+	// peekArtist(id) ?? peekArtistHint(id): while the fetch is out, the
+	// hint the previous page stashed paints the header (aria.fm-i24e.19.24).
+	if artist == nil && !artistDone {
+		artist = s.peekHintArtist(id)
+	}
 	top, topDone, topErr := load(s, "artist:top:"+id, func(b Backend) ([]types.Track, error) { return b.GetArtistTopTracks(id) })
 	albums, albumsDone, albumsErr := load(s, "artist:albums:"+id, func(b Backend) ([]types.Album, error) {
 		page, err := b.GetArtistAlbums(id, "album,single,compilation", albumPageSize, 0)
@@ -78,8 +93,14 @@ func (s *shell) artistPage(c *ui.Context, r route, w float32) {
 	}
 	s.registerHero(r.key(), heroURL)
 
-	scroll := ui.Scroll(c).Grow(1).MinHeight(0)
-	scroll.Children(func() {
+	// The page is one windowed list (aria.fm-i24e.32): the header, the
+	// popular tracks, and each release group and "Fans also like" as a row
+	// for its title and a row for each row of its grid, so a frame builds
+	// the cards in view and not the 70 of a large catalog. Sections were
+	// children of a ui.Scroll, every card built on every frame. As the
+	// track pages do (tracklist.go), the list is the scroller itself.
+	var rows []artistRow
+	head := func() {
 		if artist == nil {
 			if !artistDone {
 				s.artistHeaderSkeleton(c, w)
@@ -91,48 +112,125 @@ func (s *shell) artistPage(c *ui.Context, r route, w float32) {
 			return
 		}
 		s.artistHeader(c, artist, listeners, w)
-		if !topDone || !albumsDone {
-			return
-		}
-		px := float32(16)
-		if w >= bpSM {
-			px = 24
-		}
-		if st.sectionsAt == nil {
-			st.sectionsAt = map[string]time.Time{}
-		}
-		// .sections-in: each section is its own child, arriving on its own
-		// beat (sectionIn).
-		n := 0
-		section := func(key string, fn func()) {
-			since, ok := st.sectionsAt[key]
-			if !ok {
-				since = c.Now()
-				st.sectionsAt[key] = since
+	}
+	rows = append(rows, artistRow{key: "head", build: head})
+	if artist != nil && topDone && albumsDone {
+		rows = s.artistSections(c, st, rows, artist, top, albums, related, heroURL, w)
+	}
+	// Another width reflows the grids, and a list holds the row at its
+	// top where it was: the rows above come back other heights, and a
+	// window narrowed past 520 and widened again came back 20 DIPs off.
+	// The page keeps its offset instead, as the scroll container it was
+	// did: the frame laid out at the new width moves the list, and the
+	// one after puts the offset back.
+	switch {
+	case st.width != 0 && st.width != w:
+		st.reflowed = true
+		c.AnimationFrame()
+	case st.reflowed:
+		st.reflowed = false
+		st.scroll.Y = st.offset
+	default:
+		st.offset = st.scroll.Y
+	}
+	st.width = w
+	// The rows of a first frame ask for no cover (firstRows).
+	st.list.Key = func(i int) any { return rows[i].key }
+	list := ui.List(c, &st.list, len(rows), s.art.firstRows(&st.list, func(i int) {
+		rows[i].build()
+	})).TrackScroll(&st.scroll).Grow(1).MinHeight(0).Padding(0, scrollGutter, 0, 0)
+	st.view = list.Bounds()
+}
+
+// artistRow is one row of the artist page's list: its key, which keeps its
+// place and its state as rows come and go above it, and what builds it.
+type artistRow struct {
+	key   string
+	build func()
+}
+
+// artistSections appends the page's sections to rows, each section's rows
+// with the gaps and the padding the column of sections had: px either side,
+// 24 above the first and under the last, 40 between sections, 16 under a
+// title and between a grid's rows. Each row of a section arrives on that
+// section's beat (sectionIn), as the section did.
+func (s *shell) artistSections(c *ui.Context, st *artistState, rows []artistRow, a *types.Artist, top []types.Track, albums []types.Album, related []types.Artist, heroURL string, w float32) []artistRow {
+	px := float32(16)
+	if w >= bpSM {
+		px = 24
+	}
+	if st.sectionsAt == nil {
+		st.sectionsAt = map[string]time.Time{}
+	}
+	type section struct {
+		key   string
+		parts []func()
+		gaps  []float32 // under each part, inside the section
+	}
+	var secs []section
+	if len(top) > 0 {
+		secs = append(secs, section{key: "popular", parts: []func(){func() { s.popularSection(c, st, a, top, heroURL, w) }}, gaps: []float32{0}})
+	}
+	cols := gridColumns(w)
+	grid := func(sec *section, n int, card func(i int)) {
+		for r := range (n + cols - 1) / cols {
+			if r > 0 {
+				sec.gaps[len(sec.gaps)-1] = 16
 			}
-			sectionIn(c, ui.Column(c.Key(key)), since, n).Children(fn)
-			n++
+			sec.parts = append(sec.parts, func() {
+				ui.Grid(c).Columns(cols).Gap(16).Children(func() {
+					for i := r * cols; i < min(n, (r+1)*cols); i++ {
+						card(i)
+					}
+				})
+			})
+			sec.gaps = append(sec.gaps, 0)
 		}
-		ui.Column(c).PaddingX(px).PaddingY(24).Gap(40).Children(func() {
-			if len(top) > 0 {
-				section("popular", func() { s.popularSection(c, st, artist, top, heroURL, scroll, w) })
+	}
+	g := groupAlbums(albums)
+	for _, grp := range []struct {
+		title  string
+		albums []types.Album
+	}{{"Albums", g.albums}, {"Singles & EPs", g.singles}, {"Compilations", g.compilations}} {
+		if len(grp.albums) == 0 {
+			continue
+		}
+		title, al := grp.title, grp.albums
+		sec := section{key: title, parts: []func(){func() { textLG.on(ui.Text(c, title)).FontWeight(300) }}, gaps: []float32{16}}
+		grid(&sec, len(al), func(i int) { s.artistAlbumCard(c, "album-"+itoa(i)+"-"+al[i].ID, &al[i]) })
+		secs = append(secs, sec)
+	}
+	// Discovery trailhead — deliberately the LAST section: the "where
+	// next?" beat lands after the catalog.
+	if len(related) > 0 {
+		shown := s.relatedShown(st, related, w)
+		sec := section{key: "related", parts: []func(){func() { s.relatedArtistsTitle(c, st, related, w) }}, gaps: []float32{16}}
+		grid(&sec, len(shown), func(i int) { s.relatedArtistCard(c, "related-"+itoa(i)+"-"+shown[i].ID, &shown[i]) })
+		secs = append(secs, sec)
+	}
+	for n, sec := range secs {
+		since, ok := st.sectionsAt[sec.key]
+		if !ok {
+			since = c.Now()
+			st.sectionsAt[sec.key] = since
+		}
+		for j, part := range sec.parts {
+			padTop, bottom := float32(0), sec.gaps[j]
+			if n == 0 && j == 0 {
+				padTop = 24
 			}
-			g := groupAlbums(albums)
-			for _, sec := range []struct {
-				title  string
-				albums []types.Album
-			}{{"Albums", g.albums}, {"Singles & EPs", g.singles}, {"Compilations", g.compilations}} {
-				if len(sec.albums) > 0 {
-					section(sec.title, func() { s.albumSection(c, sec.title, sec.albums, w) })
+			if j == len(sec.parts)-1 {
+				bottom = 40
+				if n == len(secs)-1 {
+					bottom = 24
 				}
 			}
-			// Discovery trailhead — deliberately the LAST section: the
-			// "where next?" beat lands after the catalog.
-			if len(related) > 0 {
-				section("related", func() { s.relatedArtistsSection(c, st, related, w) })
-			}
-		})
-	})
+			rows = append(rows, artistRow{key: sec.key + "#" + itoa(j), build: func() {
+				sectionIn(c, ui.Column(c.Key(sec.key)), since, n).Padding(padTop, px, bottom, px).Children(part)
+			}})
+		}
+	}
+	return rows
 }
 
 // artistHeader is ArtistPage's <header>: content-sized with matching
@@ -142,16 +240,16 @@ func (s *shell) artistHeader(c *ui.Context, a *types.Artist, listeners int64, w 
 	k := &s.k
 	hdr := ui.Column(c.Key("header")).Padding(44, 24, 20, 24)
 	if hdr.RightClicked() {
-		s.openMenu(hdr, s.artistMenu(a))
+		s.openArtistMenu(hdr, a)
 	}
 	hdr.Children(func() {
-		ui.Text(c, "ARTIST").FontSize(text10).LetterSpacing(0.1 * text10).TextColor(withAlpha(k.foreground, 0.55))
-		size := float32(text4XL)
+		text10.on(ui.Text(c, "ARTIST")).LetterSpacing(0.1 * text10.px).TextColor(withAlpha(k.foreground, 0.55))
+		size := text4XL
 		if w >= bpSM {
 			size = text6XL
 		}
-		ui.Text(c, a.Name).FontSize(size).FontWeight(300).LineHeight(1.25).
-			LetterSpacing(artistNameTight*size).Margin(4, 0, 0, 0)
+		size.on(ui.Text(c, a.Name)).FontWeight(300).LineHeight(1.25).
+			LetterSpacing(artistNameTight*size.px).Margin(4, 0, 0, 0)
 		// The count fades in at the END of the line so nothing on screen
 		// shifts (aria.fm-2ew3); the line always holds its height, which
 		// a non-breaking space keeps when it would otherwise be empty.
@@ -165,7 +263,7 @@ func (s *shell) artistHeader(c *ui.Context, a *types.Artist, listeners int64, w 
 		case genres == "":
 			line = " "
 		}
-		ui.Text(c, line).FontSize(textXS).FontFeatures("tnum").
+		textXS.on(ui.Text(c, line)).FontFeatures("tnum").
 			TextColor(withAlpha(k.foreground, 0.65)).Margin(8, 0, 0, 0)
 	})
 }
@@ -196,7 +294,7 @@ func (s *shell) artistHeaderSkeleton(c *ui.Context, w float32) {
 
 // popularSection is the artist's top tracks: the Play pill plays them as an
 // explicit URI list, since tracks spanning albums have no single context.
-func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, top []types.Track, heroURL string, scroll ui.Element, w float32) {
+func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, top []types.Track, heroURL string, w float32) {
 	k := &s.k
 	uris := make([]string, 0, len(top))
 	for i := range top {
@@ -204,7 +302,7 @@ func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 	}
 	ui.Column(c.Key("popular")).Children(func() {
 		ui.Row(c).Margin(0, 0, 16, 0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, "Popular").FontSize(textLG).FontWeight(300)
+			textLG.on(ui.Text(c, "Popular")).FontWeight(300)
 			b := ui.ButtonBase(c.Key("play-top")).PaddingX(16).PaddingY(6).Radius(roundFull).Label("Play")
 			bg := k.primary
 			if b.Hovered() {
@@ -222,7 +320,7 @@ func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 					} else {
 						ui.Icon(c, solidIcon("play")).FontSize(12).TextColor(k.primaryFg)
 					}
-					ui.Text(c, "Play").FontSize(textXS).TextColor(k.primaryFg)
+					textXS.on(ui.Text(c, "Play")).TextColor(k.primaryFg)
 				})
 			})
 		})
@@ -234,11 +332,11 @@ func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 		if s.st.track != nil {
 			cur = s.st.track.URI
 		}
-		s.frostPanel(c, "popular-panel", heroURL, scroll, 8, func() {
+		s.frostPanel(c, "popular-panel", heroURL, st.view, 8, func() {
 			ui.Column(c).Gap(2).Children(func() {
 				for i := range shown {
 					t := &shown[i]
-					s.trackRow(c, "top-"+t.URI, t, trackRowOpts{
+					s.trackRow(c, "top-"+itoa(i)+"-"+t.URI, t, trackRowOpts{
 						wrapTitle:    true,
 						trackNumber:  i + 1,
 						hideArtists:  true,
@@ -277,20 +375,8 @@ func (s *shell) outlinePill(c *ui.Context, key, label string) ui.Element {
 	if b.Hovered() {
 		ink, edge = k.foreground, withAlpha(k.mutedForeground, 0.6)
 	}
-	b.BorderColor(edge).Children(func() { ui.Text(c, label).FontSize(textXS).TextColor(ink) })
+	b.BorderColor(edge).Children(func() { textXS.on(ui.Text(c, label)).TextColor(ink) })
 	return b
-}
-
-// albumSection is one release group of the discography.
-func (s *shell) albumSection(c *ui.Context, title string, albums []types.Album, w float32) {
-	ui.Column(c.Key("section-" + title)).Children(func() {
-		ui.Text(c, title).FontSize(textLG).FontWeight(300).Margin(0, 0, 16, 0)
-		ui.Grid(c).Columns(gridColumns(w)).Gap(16).Children(func() {
-			for i := range albums {
-				s.artistAlbumCard(c, "album-"+albums[i].ID, &albums[i])
-			}
-		})
-	})
 }
 
 // artistAlbumCard is ArtistPage.tsx's own AlbumCard, not EntityCards'; it ArtistPage's AlbumCard: the cover with a Play button that
@@ -306,21 +392,23 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 		// them cached. Not on mount: a 50-card grid of fetches starves the
 		// visible thumbnails on cold navigations.
 		id := a.ID
-		load(s, "album:"+id, func(b Backend) (*types.Album, error) { return b.GetAlbum(id) })
+		_, _, _ = load(s, "album:"+id, func(b Backend) (*types.Album, error) { return b.GetAlbum(id) })
 		s.art.get(artURL(a.Images, "large"))
 	}
 	if card.Clicked() {
+		s.hintAlbum(a)
 		s.navAlbum(a.ID)
 	}
 	if card.RightClicked() {
-		s.openMenu(card, s.albumMenu(a))
+		s.openAlbumMenu(card, a)
 	}
 	pending := s.pendingPlayURI != "" && s.pendingPlayURI == a.URI
 	card.Children(func() {
-		ui.Box(c.Key("cover")).AspectRatio(1).Radius(rounded).Clip().Background(k.secondary).
+		cover := ui.Box(c.Key("cover")).AspectRatio(1).Radius(rounded).Clip().Background(k.secondary).
 			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1)).
-			Margin(0, 0, 8, 0).Children(func() {
-			if bmp := s.art.get(midArt(a.Images)); bmp != nil {
+			Margin(0, 0, 8, 0)
+		cover.Children(func() {
+			if bmp := s.art.sized(midArt(a.Images), cover.LayoutBounds().W); bmp != nil {
 				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
 			}
 			b := ui.ButtonBase(c.Key("play")).Absolute().Right(8).Bottom(8).Size(36, 36).Radius(roundFull).
@@ -337,7 +425,7 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 				}
 			})
 		})
-		ui.Text(c, a.Name).FontSize(textSM).SingleLine()
+		textSM.on(ui.Text(c, a.Name)).SingleLine()
 		sub := releaseYear(a.ReleaseDate)
 		switch a.AlbumType {
 		case "single":
@@ -345,43 +433,38 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 		case "compilation":
 			sub += " · Compilation"
 		}
-		ui.Text(c, sub).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).SingleLine()
+		textXS.on(ui.Text(c, sub)).TextColor(withAlpha(k.mutedForeground, 0.8)).SingleLine()
 	})
 }
 
-// relatedArtistsSection is "Fans also like": collapsed to exactly two
+// relatedShown is what "Fans also like" shows: collapsed to exactly two
 // complete rows, Show all revealing up to four, so no row is ever ragged at
 // any width. Fail-soft — an empty list renders nothing.
-func (s *shell) relatedArtistsSection(c *ui.Context, st *artistState, artists []types.Artist, w float32) {
-	if len(artists) == 0 {
-		return
-	}
+func (s *shell) relatedShown(st *artistState, artists []types.Artist, w float32) []types.Artist {
 	cols := gridColumns(w)
-	collapsed := cols * 2
 	shown := artists
 	if limit := cols * 4; st.showAllRelated && len(shown) > limit {
 		shown = shown[:limit]
-	} else if !st.showAllRelated && len(shown) > collapsed {
-		shown = shown[:collapsed]
+	} else if !st.showAllRelated && len(shown) > cols*2 {
+		shown = shown[:cols*2]
 	}
-	ui.Column(c.Key("related")).Children(func() {
-		ui.Row(c).Margin(0, 0, 16, 0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, "Fans also like").FontSize(textLG).FontWeight(300)
-			if len(artists) > collapsed {
-				label := "Show all"
-				if st.showAllRelated {
-					label = "Show less"
-				}
-				if s.outlinePill(c, "show-all-related", label).Clicked() {
-					st.showAllRelated = !st.showAllRelated
-				}
+	return shown
+}
+
+// relatedArtistsTitle is the title row of "Fans also like", with its Show
+// all when there are more than two rows.
+func (s *shell) relatedArtistsTitle(c *ui.Context, st *artistState, artists []types.Artist, w float32) {
+	ui.Row(c.Key("related")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		textLG.on(ui.Text(c, "Fans also like")).FontWeight(300)
+		if len(artists) > gridColumns(w)*2 {
+			label := "Show all"
+			if st.showAllRelated {
+				label = "Show less"
 			}
-		})
-		ui.Grid(c).Columns(cols).Gap(16).Children(func() {
-			for i := range shown {
-				s.relatedArtistCard(c, "related-"+shown[i].ID, &shown[i])
+			if s.outlinePill(c, "show-all-related", label).Clicked() {
+				st.showAllRelated = !st.showAllRelated
 			}
-		})
+		}
 	})
 }
 
@@ -397,14 +480,15 @@ func (s *shell) relatedArtistCard(c *ui.Context, key string, a *types.Artist) {
 		// Warm the entity and the hero during hover so the destination
 		// artist page paints instantly, as the album cards do.
 		id := a.ID
-		load(s, "artist:"+id, func(bk Backend) (*types.Artist, error) { return bk.GetArtist(id) })
+		_, _, _ = load(s, "artist:"+id, func(bk Backend) (*types.Artist, error) { return bk.GetArtist(id) })
 		s.art.get(artURL(a.Images, "large"))
 	}
 	if b.Clicked() {
+		s.hintArtist(a)
 		s.navArtist(a.ID)
 	}
 	if b.RightClicked() {
-		s.openMenu(b, s.artistMenu(a))
+		s.openArtistMenu(b, a)
 	}
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
@@ -414,12 +498,13 @@ func (s *shell) relatedArtistCard(c *ui.Context, key string, a *types.Artist) {
 				}
 				return e.Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1))
 			}
-			shadow(ui.Box(c.Key("avatar")).AspectRatio(1).Radius(roundFull).Clip().Background(k.secondary)).Children(func() {
-				if bmp := s.art.get(midArt(a.Images)); bmp != nil {
+			avatar := shadow(ui.Box(c.Key("avatar")).AspectRatio(1).Radius(roundFull).Clip().Background(k.secondary))
+			avatar.Children(func() {
+				if bmp := s.art.sized(midArt(a.Images), avatar.LayoutBounds().W); bmp != nil {
 					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
 				}
 			})
-			name := ui.Text(c, a.Name).FontSize(textSM).TextAlign(ui.Center).SingleLine().MinWidth(0).Margin(12, 0, 0, 0)
+			name := textSM.on(ui.Text(c, a.Name)).TextAlign(ui.Center).SingleLine().MinWidth(0).Margin(12, 0, 0, 0)
 			if hover {
 				name.Underline()
 			}
@@ -481,7 +566,7 @@ func dedupeAlbums(items []types.Album) []types.Album {
 	for _, key := range order {
 		out = append(out, byName[key])
 	}
-	// Newest first, as the TSX sorts the collapsed list.
+	// Newest first, as v0.8.2 sorted the collapsed list.
 	for i := 1; i < len(out); i++ {
 		for j := i; j > 0 && out[j].ReleaseDate > out[j-1].ReleaseDate; j-- {
 			out[j], out[j-1] = out[j-1], out[j]

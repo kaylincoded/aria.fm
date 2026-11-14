@@ -10,8 +10,9 @@ import (
 // write: a %+v of the token struct, a token-endpoint body echoed on an error
 // path, an authorize URL logged for debugging.
 //
-// The sentinels are token-SHAPED, unlike internal/auth/no_token_logging_test.go,
-// because this asks whether the redactor would catch a real token.
+// The sentinels are token-SHAPED, unlike the provider's
+// auth/no_token_logging_test.go, because this asks whether the redactor
+// would catch a real token.
 const (
 	fakeAccess  = "BQDxLpKQrT7mVn2ZcW9aYbHsGf4eJdRu6XiNo1PvCkAtElOy3ZgMqSwBhUrIzTnFdVxJeKpCbLaYoQmWsRtUvNxZyAbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdef"
 	fakeRefresh = "AQCm3RtYuIoPaSdFgHjKlZxCvBnM1234567890QwErTyUiOpAsDfGhJkLzXcVbNm0987654321PlOkIjUhYgTfRdEsWaQ"
@@ -20,20 +21,20 @@ const (
 
 func signInLogFixture() string {
 	return strings.Join([]string{
-		`2026/09/18 14:02:11 aria: SignIn invoked from frontend`,
+		`2026/09/18 14:02:11 aria.fm: SignIn invoked`,
 		`2026/09/18 14:02:11 auth: listening for callback on 127.0.0.1:8888`,
 		`2026/09/18 14:02:11 auth: opening https://accounts.spotify.com/authorize?client_id=1c4416e8bb8a4a09979dd5d7638c83a6&code_challenge=` + fakeCode + `&response_type=code`,
 		`2026/09/18 14:02:19 auth: got authorization code`,
 		`2026/09/18 14:02:19 auth: callback hit /callback?code=` + fakeCode + `&state=7f3a9c`,
 		`2026/09/18 14:02:20 auth: token exchange ok`,
 		`2026/09/18 14:02:20 DEBUG tok=&auth.Token{AccessToken:"` + fakeAccess + `", RefreshToken:"` + fakeRefresh + `", Scope:"streaming"}`,
-		`2026/09/18 14:02:20 aria: SignIn succeeded (web api grant)`,
+		`2026/09/18 14:02:20 aria.fm: SignIn: first consent done, opening the next`,
 		`2026/09/18 14:02:20 auth: listening for callback on 127.0.0.1:5588`,
-		`2026/09/18 14:02:31 aria: SignIn succeeded (librespot grant)`,
+		`2026/09/18 14:02:31 aria.fm: SignIn succeeded`,
 		`2026/09/18 14:02:31 auth: POST body grant_type=refresh_token&refresh_token=` + fakeRefresh,
 		`2026/09/18 14:02:32 spclient: GET /connect-state Authorization: Bearer ` + fakeAccess,
-		`2026/09/18 14:02:33 aria: startSession: get access token: context deadline exceeded`,
-		`2026/09/18 14:02:34 aria: SignIn failed (librespot grant): auth: refresh token revoked`,
+		`2026/09/18 14:02:33 aria.fm: startSession: get access token: context deadline exceeded`,
+		`2026/09/18 14:02:34 aria.fm: SignIn failed (librespot grant): auth: refresh token revoked`,
 		`2026/09/18 14:02:35 librespot: Authenticated as 'kaylinaurora' !`,
 		`2026/09/18 14:02:35 resolveAriaDeviceID: cached "aria.fm (nova)" (ba0ee19...)`,
 		`2026/09/18 14:02:36 outage-2026-09-18-run3-with-audio-playing artifact written`,
@@ -89,7 +90,7 @@ func TestRedactKeepsWhatTheReviewerNeeds(t *testing.T) {
 	out := RedactLines(signInLogFixture())
 	for _, keep := range []string{
 		MarkerWebAPIGrant,
-		MarkerLibrespotGrant,
+		MarkerSessionGrant,
 		// The two client ids are 32 hex chars and non-secret; the 40-char
 		// threshold spares them.
 		"1c4416e8bb8a4a09979dd5d7638c83a6",

@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 )
 
-// uiPrefs is what the frontend keeps in localStorage that the backend
+// uiPrefs is what the 0.8.x app kept in localStorage and the backend
 // doesn't: App.tsx's aria.sidebarMode and lib/zoom's zoom. It lives in
-// ui.json beside the backend's settings. aria.wasSignedIn has no port (an
-// in-process IsSignedIn answers before the first paint) and neither has the
-// API credential (no HTTP API). A default is stored as nothing at all.
+// ui.json beside the backend's settings. aria.wasSignedIn has no port:
+// in-process, IsSignedIn is a read of memory, and main asks it before the
+// window exists (liveShell), so the first frame knows without a
+// remembered guess (aria.fm-i24e.19.34). Neither has the API credential (no HTTP API). A
+// default is stored as nothing at all.
 type uiPrefs struct {
 	path string
 	file uiPrefsFile
@@ -20,6 +22,9 @@ type uiPrefs struct {
 type uiPrefsFile struct {
 	SidebarMode string  `json:"sidebarMode,omitempty"`
 	Zoom        float32 `json:"zoom,omitempty"`
+	// OldInstallNoticed: the listener has been told that the 0.8.x install
+	// is still on the machine (oldinstall.go), which is said once.
+	OldInstallNoticed bool `json:"oldInstallNoticed,omitempty"`
 }
 
 // loadUIPrefs reads path; a missing or unreadable file is no preference.
@@ -60,7 +65,8 @@ func (s *shell) saveUIPrefs() {
 	if p == nil {
 		return
 	}
-	p.file = uiPrefsFile{}
+	// What isn't the shell's to restate is carried over as it was.
+	p.file = uiPrefsFile{OldInstallNoticed: p.file.OldInstallNoticed}
 	if s.sidebarMode != "auto" {
 		p.file.SidebarMode = s.sidebarMode
 	}

@@ -17,7 +17,7 @@ import (
 // artistOverviewHash is the persisted-query hash for pathfinder
 // `queryArtistOverview`, the only source for monthly listeners and related
 // artists (the public Web API has neither). Spotify rotates these hashes; a
-// stale one makes the fetch fail and the frontend fall back. Re-discover with:
+// stale one makes the fetch fail and the UI fall back. Re-discover with:
 // go run ./cmd/spclient-probe -hash <new> <artist>.
 const artistOverviewHash = "79a4a9d7c3a3781d801e62b62ef11c7ee56fce2626772eb26cd20c69f84b3f49"
 
@@ -113,7 +113,7 @@ func parseArtistOverview(raw []byte) (*artistOverview, error) {
 		}
 		imgs := append([]types.Image(nil), it.Visuals.AvatarImage.Sources...)
 		// Pathfinder lists avatar sources smallest-first; the Web API (and
-		// therefore the whole frontend: images[1] thumb, images[0] hero)
+		// therefore the whole UI: images[1] thumb, images[0] hero)
 		// expects largest-first.
 		sort.Slice(imgs, func(i, j int) bool { return imgs[i].Width > imgs[j].Width })
 		related = append(related, types.Artist{
@@ -139,7 +139,7 @@ func (a *App) GetArtistMonthlyListeners(id string) (int64, error) {
 		if data, ok, _ := a.metaStore.GetEntity("artist_listeners", id); ok {
 			var cached int64
 			if json.Unmarshal([]byte(data), &cached) == nil && cached > 0 {
-				go a.refreshArtistListeners(id)
+				go func() { _, _ = a.refreshArtistListeners(id) }()
 				return cached, nil
 			}
 		}
