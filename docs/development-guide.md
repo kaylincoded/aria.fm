@@ -201,11 +201,13 @@ a subset) and the repo gates, all runnable locally:
 `scripts/check-librespot-events.sh`, `scripts/check-coverage.sh` (floors in
 `scripts/coverage-floors.txt`), `scripts/check-provider-boundary.sh` (the
 Spotify-specific line count in `app internal pkg cmd`, which may only go down),
-`scripts/proof-gate.sh`, `scripts/check-close-proof.sh`, the `*.test.sh`
+`scripts/proof-gate.sh`, the `*.test.sh`
 fixture tests beside them, and the darwin/windows cross gates
 (`GOOS=… CGO_ENABLED=0 go build ./...`, then `go vet ./...` for the same
 target, which type-checks its test files). `scripts/ci-local.sh` runs the check
-job here, in the CI image (needs docker).
+job here, in the CI image (needs docker). The pre-push hook also runs
+`scripts/check-close-proof.sh` against the issue database, which CI cannot
+see: a push stops while any close lacks its proof token.
 
 Manual smoke / probe binaries (run directly):
 
