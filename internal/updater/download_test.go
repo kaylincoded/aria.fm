@@ -54,7 +54,7 @@ func TestDownloadIsNotBoundByATotal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("openDownload: %v", err)
 	}
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	got, err := io.ReadAll(body)
 	if err != nil {
 		t.Fatalf("a download still arriving was cut off after %d of 60 bytes: %v", len(got), err)
@@ -73,7 +73,7 @@ func TestDownloadThatStallsFails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("openDownload: %v", err)
 	}
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	got, err := io.ReadAll(body)
 	if err == nil {
 		t.Fatalf("a stalled download read %d bytes and reported success", len(got))
@@ -94,7 +94,7 @@ func TestDownloadWithNoAnswerFails(t *testing.T) {
 	body, err := openDownload(context.Background(), srv.URL)
 	if err == nil {
 		_, err = io.ReadAll(body)
-		body.Close()
+		_ = body.Close()
 	}
 	if err == nil {
 		t.Fatal("a server that never sent anything reported success")
@@ -117,7 +117,7 @@ func TestDownloadStatusAndCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	cancel()
 	if _, err := io.ReadAll(body); err == nil {
 		t.Error("a canceled download reported success")

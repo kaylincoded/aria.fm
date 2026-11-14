@@ -33,15 +33,23 @@ func env(t *testing.T, key, val string) func() {
 	t.Helper()
 	prev, ok := os.LookupEnv(key)
 	if val == "" {
-		os.Unsetenv(key)
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
 	} else {
-		os.Setenv(key, val)
+		if err := os.Setenv(key, val); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return func() {
 		if ok {
-			os.Setenv(key, prev)
+			if err := os.Setenv(key, prev); err != nil {
+				t.Error(err)
+			}
 		} else {
-			os.Unsetenv(key)
+			if err := os.Unsetenv(key); err != nil {
+				t.Error(err)
+			}
 		}
 	}
 }

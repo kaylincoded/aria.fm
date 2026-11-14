@@ -89,7 +89,7 @@ func validateZipEntries(src, dest string) error {
 	if err != nil {
 		return fmt.Errorf("updater: open update zip: %w", err)
 	}
-	defer zr.Close()
+	defer func() { _ = zr.Close() }()
 
 	for _, f := range zr.File {
 		// A release zip never contains "..".
@@ -171,7 +171,7 @@ func applyBundle(ctx context.Context, url string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("updater: staging dir: %w", err)
 	}
-	defer os.RemoveAll(staging)
+	defer func() { _ = os.RemoveAll(staging) }()
 
 	zipPath, err := downloadVerified(ctx, url, staging, "update-*.zip")
 	if err != nil {
