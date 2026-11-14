@@ -32,16 +32,3 @@ func TestSpaceOnAnIdleBarSendsResume(t *testing.T) {
 		t.Errorf("the idle strip is gone: %q", tt.Texts())
 	}
 }
-
-// A dead backend still parks it: there is nothing to send Resume to.
-func TestSpaceOnAnIdleBarWithTheBackendDown(t *testing.T) {
-	s, tt, calls := newTestShell(t, 1280, 800, true)
-	s.conn.backendDown = true
-	settle(tt)
-	drain(calls)
-	tt.Key(0, ui.KeySpace)
-	settle(tt)
-	if got := pbQuiet(calls); len(got) != 0 {
-		t.Errorf("Space with the backend down called %q", got)
-	}
-}

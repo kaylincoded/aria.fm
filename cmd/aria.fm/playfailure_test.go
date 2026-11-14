@@ -61,7 +61,6 @@ func TestPlayFailureIsQuietWhenTheBannerCoversIt(t *testing.T) {
 	}{
 		{"reconnecting", func(s *shell) { s.acct.session = "reconnecting" }, errors.New("502: bad gateway")},
 		{"disconnected", func(s *shell) { s.acct.session = "disconnected" }, errors.New("502: bad gateway")},
-		{"backend down", func(s *shell) { s.conn.backendDown = true }, errors.New("connection refused")},
 		{"restriction", func(s *shell) {}, errors.New("403: Player command failed: Restriction violated")},
 	} {
 		s, tt, _ := newTestShell(t, 1280, 800, false)

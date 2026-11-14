@@ -294,11 +294,10 @@ func TestInlineBoxesSitOnTheLinesBaseline(t *testing.T) {
 func first(a, _ float32) float32  { return a }
 func second(_, b float32) float32 { return b }
 
-// The two stage headlines stand in the 0.8.x app's lines (setLines), where
+// The sign-in headline stands in the 0.8.x app's lines (setLines), where
 // MyGo's own line was the font's ascent plus descent: 60 a line for the
-// sign-in headline's 52 (leading-[1.04] at 50px) and 37 for the credential
-// stage's 36 (text-3xl), so the second line and everything under it sat
-// low (aria.fm-i24e.28).
+// headline's 52 (leading-[1.04] at 50px), so the second line and
+// everything under it sat low (aria.fm-i24e.28).
 //
 // The baseline is read off the frame: the lowest row of ink under a letter
 // with a flat foot. Where it must be, and where the lines break, is what
@@ -307,7 +306,6 @@ func second(_, b float32) float32 { return b }
 // and the ascent (textSize.baseline). Zoomed, that is worked out at the
 // zoomed size; on a scaled display it is the unscaled row times the scale.
 func TestStageHeadlinesStandInTheFrontendsLines(t *testing.T) {
-	const credential = "This window isn't connected to aria.fm."
 	type window struct {
 		w, h  int
 		scale float32 // the display's
@@ -316,7 +314,6 @@ func TestStageHeadlinesStandInTheFrontendsLines(t *testing.T) {
 	}
 	// The sign-in headline breaks after "Bring your"; the rest is its second line.
 	signInTwo := []string{"Bring your", strings.TrimPrefix(signInHeadline, "Bring your ")}
-	credentialTwo := []string{"This window isn't", "connected to aria.fm."}
 	stages := []struct {
 		stage    int // of stageCases
 		text     string
@@ -332,11 +329,6 @@ func TestStageHeadlinesStandInTheFrontendsLines(t *testing.T) {
 			{1600, 900, 1, 1, signInTwo}, {1280, 800, 1, 1, signInTwo}, {1100, 760, 1, 1, nil}, {800, 700, 1, 1, nil},
 			{622, 685, 1, 1, nil}, {420, 760, 1, 1, nil}, {360, 480, 1, 1, nil},
 			{1280, 800, 2, 1, signInTwo}, {1600, 900, 1.5, 1, signInTwo}, {1600, 900, 1, 1.1, signInTwo},
-		}},
-		{1, credential, func(float32) textSize { return text3XL }, 400, -0.025, []window{
-			{1600, 900, 1, 1, nil}, {1100, 760, 1, 1, nil}, {800, 700, 1, 1, nil}, {622, 685, 1, 1, nil},
-			{420, 760, 1, 1, credentialTwo}, {360, 480, 1, 1, credentialTwo},
-			{420, 760, 2, 1, credentialTwo}, {1280, 800, 1, 1.1, nil}, {420, 760, 1, 1.1, credentialTwo},
 		}},
 	}
 	halfUp := func(v float32) float32 { return float32(math.Floor(float64(v) + 0.5)) }

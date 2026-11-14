@@ -12,21 +12,18 @@ import (
 )
 
 // The states App.tsx shows instead of the shell: SignInStage.tsx when the
-// listener is signed out (aria.fm-h9f9) and CredentialStage.tsx when this
-// window holds no credential for aria.fm's service (aria.fm-hl3n.6), plus
-// AccountBlockedPrompt, which covers the page rather than the window.
+// listener is signed out (aria.fm-h9f9), plus AccountBlockedPrompt, which
+// covers the page rather than the window. Its CredentialStage.tsx, for a
+// window with no credential for the aria-server process, has nothing to
+// guard in-process (aria.fm-i24e.34).
 
-// stage draws the signed-out or credential-less window and reports that it
-// took it. Toasts live above App, so the caller still draws them.
+// stage draws the signed-out window and reports that it took it. Toasts
+// live above App, so the caller still draws them.
 func (s *shell) stage(c *ui.Context, w float32) bool {
-	switch {
-	case s.conn.unauthorized:
-		s.credentialStage(c, w)
-	case !s.acct.signedIn:
-		s.signInStage(c, w)
-	default:
+	if s.acct.signedIn {
 		return false
 	}
+	s.signInStage(c, w)
 	return true
 }
 
@@ -94,27 +91,6 @@ func (s *shell) signInStage(c *ui.Context, w float32) {
 	})
 }
 
-// credentialStage is shown instead of everything else when this window has
-// no valid credential for aria.fm's background service: every call would be
-// refused, so the sign-in button couldn't work. No button — nothing in this
-// window can fix it.
-func (s *shell) credentialStage(c *ui.Context, w float32) {
-	k := &s.k
-	const px, col = 48, 576 // px-12, max-w-xl
-	s.stageRoot(c).Children(func() {
-		s.stageBand(c)
-		ui.Column(c).Grow(1).PaddingX(px).Justify(ui.Center).Children(func() {
-			ui.Column(c).MaxWidth(col).Children(func() {
-				// text-3xl is 30 in a 36px line, a pixel under MyGo's own
-				// (setLines).
-				text3XL.setLines(c, "This window isn't connected to aria.fm.", min(col, w-2*px),
-					ui.Span{Font: fontSans, Weight: 400, LetterSpacing: -0.025 * text3XL.px, Color: k.foreground})
-				textBase.on(ui.Text(c, "Open aria.fm from the app. If you started its server yourself, use the link it printed.")).TextColor(k.mutedForeground).Margin(16, 0, 0, 0)
-			})
-		})
-	})
-}
-
 // stageBand is the Sidebar's exact band geometry, darwin inset included,
 // minus its bottom border, which here would draw a rule across the whole
 // window.
@@ -129,7 +105,7 @@ func (s *shell) stageBand(c *ui.Context) {
 }
 
 // stageRoot is the stage's own window: the background, and .signin-light
-// painted into it. Both stages share it.
+// painted into it.
 //
 // The light is a decoration the pointer passes through, which Draw gives —
 // it paints after the background and before the children, and makes no
