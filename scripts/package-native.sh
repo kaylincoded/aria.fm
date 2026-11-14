@@ -20,6 +20,10 @@
 #          aria-fm_<ver>_<amd64|arm64>.deb
 #   win    aria-fm-setup-<tag>.exe
 #   mac    mac/aria-fm-<tag>-mac-{arm64,universal}.{dmg,zip}
+#
+# Every one of them carries LICENSE and THIRD-PARTY-NOTICES.txt as files
+# (aria.fm-i24e.19.52); the notices are also inside the executable, which is
+# what Preferences > About opens.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,10 +31,24 @@ VERSION="${1:-$(git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-d
 PLATFORM="${2:-linux}"
 BARE="${VERSION#v}"
 OUT="dist/native"
+NOTICES=THIRD-PARTY-NOTICES.txt
+NOTICES_NAME="$(basename "$NOTICES")"
 
 case "$PLATFORM" in linux|mac|win) ;; *)
   echo "unknown platform: $PLATFORM (want linux|mac|win)" >&2; exit 2 ;;
 esac
+
+# A release ships without MyGo's inspector of native UI and the development
+# handle checks that come with it. `mygo build` links them out with -tags
+# mygo_noinspector, unless MYGO_INSPECTOR=1 is in the environment, which a
+# release must not inherit; no_inspector then reads the tag back out of what
+# was built, so a change in mygo can't drop it unseen (aria.fm-i24e.19.51).
+[ "${MYGO_INSPECTOR:-}" != "1" ] || {
+  echo "package-native: MYGO_INSPECTOR=1 keeps MyGo's inspector in the build; unset it for a release" >&2; exit 2; }
+no_inspector() {  # <executable>
+  go version -m "$1" | grep -qE 'build[[:space:]]+-tags=([^[:space:]]*,)?mygo_noinspector(,|$)' || {
+    echo "package-native: $1 was not built with -tags mygo_noinspector; MyGo's inspector would ship" >&2; exit 1; }
+}
 
 # AppImage tooling, pinned by sha256 like the cdylib: appimagetool runs on the
 # build host (x86_64 in CI), the runtime is the target arch's. The static
@@ -73,6 +91,7 @@ cleanup() {
   local rc=$?
   mv -f mygo.json.orig mygo.json
   rm -rf resources/windows-amd64
+  rm -f resources/LICENSE "resources/$NOTICES_NAME"
   case "$(uname -s)" in
     Darwin) scripts/fetch-librespot-ffi.sh darwin "$(uname -m)" >/dev/null || restage_warn "darwin $(uname -m)" ;;
     Linux)  scripts/fetch-librespot-ffi.sh linux "$(uname -m)"  >/dev/null || restage_warn "linux $(uname -m)" ;;
@@ -85,6 +104,17 @@ restage_warn() {
 }
 trap cleanup EXIT
 jq --arg v "$BARE" '.version = $v' mygo.json.orig > mygo.json
+
+# The app's license and the third-party notices, as files in every package.
+# mygo ships what is in resources/ with the app on every platform: beside the
+# executable in the deb (/opt/aria-fm) and the Windows install folder, in
+# Contents/Resources of the macOS bundle. The tarball and the AppImage are
+# assembled below and take them from the same two sources. The notices file
+# is committed and held current by TestNoticesAreCurrent (notices_test.go).
+[ -s "$NOTICES" ] || { echo "package-native: $NOTICES is missing or empty" >&2; exit 1; }
+mkdir -p resources
+install -m644 LICENSE resources/LICENSE
+install -m644 "$NOTICES" "resources/$NOTICES_NAME"
 
 # MYGO_LDFLAGS come after mygo's own -ldflags, so this -X lands.
 export MYGO_LDFLAGS="-X aria.fm/app.version=${VERSION}"
@@ -109,19 +139,49 @@ if [ "$PLATFORM" = "linux" ]; then
   rm -rf "$OUT/linux-$GOARCH"
   mygo build -platform "linux/$GOARCH"
   BUILT="$OUT/linux-$GOARCH"
+  no_inspector "$BUILT/aria-fm"
 
+  # mygo writes the desktop entry and has no setting for these two keys, so
+  # they are added to the one the tarball (AUR, RPM) and the AppImage ship.
+  # Keywords: a search for "Spotify" finds the app, as with the Electron
+  # packages. StartupWMClass: the program name main sets (cmd/aria.fm
+  # desktopID), so a shell that matches windows by class finds this entry
+  # (aria.fm-i24e.19.51).
+  desktop_key() { grep -q "^${2%%=*}=" "$1" || printf '%s\n' "$2" >> "$1"; }
+  desktop_key "$BUILT/aria-fm.desktop" 'Keywords=Spotify;Music;Player;Streaming;'
+  desktop_key "$BUILT/aria-fm.desktop" 'StartupWMClass=aria-fm'
+
+  # The deb is built inside mygo, with its own copy of the desktop entry and
+  # no maintainer scripts, and mygo has no setting for either. cmd/finish-deb
+  # gives that entry every key the one above has and it lacks (its Exec stays
+  # its own path), and adds packaging/deb/postinst, which clears the
+  # /usr/bin/aria-shell alternative the 0.8.x packages left (aria.fm-i24e.25).
+  # mygo also files every app under "Section: utils", writes no Homepage and
+  # installs no copyright file: finish-deb sets the section the 0.8.x packages
+  # were in and the homepage the metainfo gives, and makes
+  # /usr/share/doc/aria-fm/copyright, in Debian's machine-readable format,
+  # from LICENSE and the notices (aria.fm-i24e.33).
   # Debian names the arch amd64/arm64, as GOARCH does. The glob: mygo writes a
   # prerelease's version the Debian way (0.9.0~rc1), a tag's as it is.
   cp "$BUILT"/aria-fm_*_"${GOARCH}".deb "dist/aria-fm_${BARE}_${GOARCH}.deb"
+  go run ./cmd/finish-deb -deb "dist/aria-fm_${BARE}_${GOARCH}.deb" \
+    -script packaging/deb/postinst \
+    -keys-from "$BUILT/aria-fm.desktop" \
+    -field 'Section: sound' \
+    -field 'Homepage: https://aria.fm' \
+    -license LICENSE -notices "$NOTICES" \
+    -upstream-name aria.fm \
+    -upstream-contact https://aria.fm/support \
+    -source https://gitlab.com/cmdly/aria.fm
 
   # The tarball AUR and RPM build from: the executable, its desktop entry and
-  # icon, the AppStream metadata and the license, in one directory named
-  # after the archive.
+  # icon, the AppStream metadata, the license and the third-party notices, in
+  # one directory named after the archive.
   NAME="aria-fm-${VERSION}-linux-${ARCH}"
   STAGE="dist/${NAME}"
   rm -rf "$STAGE"; mkdir -p "$STAGE"
   install -m755 "$BUILT/aria-fm" "$STAGE/aria-fm"
-  install -m644 "$BUILT/aria-fm.desktop" "$BUILT/aria-fm.png" LICENSE "$STAGE/"
+  install -m644 "$BUILT/aria-fm.desktop" "$BUILT/aria-fm.png" LICENSE "$NOTICES" "$STAGE/"
   # One source of truth for the metadata: the flatpak's, with the desktop id
   # the packages install. The grep catches a sed that matched nothing.
   sed 's|<launchable type="desktop-id">fm\.aria\.Client\.desktop</launchable>|<launchable type="desktop-id">aria-fm.desktop</launchable>|' \
@@ -143,7 +203,7 @@ if [ "$PLATFORM" = "linux" ]; then
   rm -rf "$APPDIR"; mkdir -p "$APPDIR"
   install -m755 "$BUILT/aria-fm" "$APPDIR/aria-fm"
   ln -s aria-fm "$APPDIR/AppRun"
-  install -m644 "$BUILT/aria-fm.desktop" "$BUILT/aria-fm.png" "$APPDIR/"
+  install -m644 "$BUILT/aria-fm.desktop" "$BUILT/aria-fm.png" LICENSE "$NOTICES" "$APPDIR/"
   ln -s aria-fm.png "$APPDIR/.DirIcon"
   # Extract-and-run: CI containers have no FUSE to mount appimagetool with.
   APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$ARCH" "$TOOLS/appimagetool" --no-appstream \

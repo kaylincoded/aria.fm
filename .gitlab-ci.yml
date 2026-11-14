@@ -5,17 +5,19 @@
 #            gates. No Rust toolchain — the cdylib is built once in its own
 #            repo (gitlab.com/cmdly/librespot-ffi) and fetched here (see
 #            scripts/fetch-librespot-ffi.sh).
+#   lint     on every push/MR, beside check: the pinned golangci-lint for
+#            linux, darwin and windows; any finding fails it.
 #   build    on a tag: package Linux (tarball, AppImage, deb) and the
 #            Windows installer with scripts/package-native.sh, uploading
 #            each to the generic package registry.
 #   release  on a tag: create a GitLab release whose asset links point at
 #            the uploaded packages, so the in-app self-updater finds them.
 #
-# Verify on GitLab before relying on it:
-#   - a Linux runner is available to the project;
-#   - the public project's generic package registry is downloadable
-#     without auth (the self-updater fetches the asset unauthenticated);
-#   - the golang:1.27 image tag exists (pin a digest if it drifts).
+# What it relies on, outside this file:
+#   - a Linux docker runner available to the project;
+#   - the public project's generic package registry downloadable without
+#     auth (the self-updater fetches the asset unauthenticated);
+#   - the golang:1.27-trixie image tag (pin a digest if it drifts).
 
 stages:
   - check
@@ -35,6 +37,11 @@ stages:
 check:
   <<: *linux-toolchain
   stage: check
+  # The desktop's runner (tag self-hosted): cmd/aria.fm's tests draw every
+  # frame in software across all cores, about nine minutes there and well
+  # past go test's default on a 2-vCPU shared runner (aria.fm-i24e.36). The
+  # job waits for that runner when the desktop is off.
+  tags: [self-hosted]
   script:
     # MyGo's text engine on Linux is Pango, dlopened. Without it MyGo falls
     # back to a stub that sets every rune half an em wide, and the layout
@@ -43,10 +50,19 @@ check:
     # cdylib is a compile-time go:embed dep on linux — fetch the pinned
     # prebuilt before any go build/test (no cargo here anymore).
     - scripts/fetch-librespot-ffi.sh
-    # go test compiles everything + runs the high-confidence vet subset.
-    # Full `go vet ./...` is skipped: it flags long-accepted warnings
-    # (godbus Seek signature, FFI unsafe.Pointer) that aren't bugs.
-    - go test ./...
+    # go test compiles everything and runs the high-confidence subset of
+    # vet (atomic, bool, buildtags, directive, errorsas, ifaceassert,
+    # nilfunc, printf, stringintconv, tests). The rest of it (copylocks,
+    # lostcancel, unusedresult, structtag, unreachable and so on) ran for
+    # darwin and windows in the cross gates at the end and for the target
+    # that ships from this runner not at all, so a finding in a linux-only
+    # file passed every gate (aria.fm-i24e.25). cmd/aria.fm runs longer
+    # than go test's 10-minute default on a small shared runner, so the
+    # limit is the gates' own (aria.fm-i24e.36). -cover, and the log kept,
+    # so the coverage gate below reads this run instead of running the
+    # whole suite a second time (aria.fm-i24e.37).
+    - set -o pipefail; go test -timeout 40m -cover ./... 2>&1 | tee go-test.log
+    - go vet ./...
     # Behaviour gates, not build gates (aria.fm-obl4). Each of these was
     # demonstrated failing before it was allowed to pass; a check that has
     # only ever been green cannot be told apart from one that cannot fail.
@@ -59,7 +75,7 @@ check:
     # source over the network; fails rather than skipping if it cannot.
     - scripts/check-librespot-events.sh
     # Coverage may not fall. Lowering a floor is a reviewed diff, not a drift.
-    - scripts/check-coverage.sh
+    - scripts/check-coverage.sh --from-log go-test.log
     # Provider coupling may not grow, and every reduction lowers the floor in
     # the same commit (ADR 0001, aria.fm-lf48.12). The Providers SDK
     # migration closes when the floor reads 0. Its fixture table runs first,
@@ -90,20 +106,17 @@ check:
     # decides the contract) exactly the parts that need a test nobody has to
     # schedule. Touches no keyring, starts no app, records no screen.
     - scripts/signin-proof-run.test.sh
-    # The same rule, enforced where a local hook cannot reach: any issue this
-    # branch closes has to carry a proof token. Backstop behind the hook, not
-    # a replacement — bd writes to Dolt independently of git, so this sees
-    # closes that were PUSHED, not closes that happened (aria.fm-jj1k).
-    #
-    # The fetch is load-bearing: without the target branch there is nothing to
-    # diff against, every close looks pre-existing, and the check would pass
-    # over everything. It fails rather than skipping when the base is missing.
-    # `|| true` so a fetch that cannot run does not die with a bare git error:
-    # the script says what is missing and why that matters, which is the more
-    # useful failure. It still fails — a missing base means nothing was
-    # compared — it just fails legibly.
-    - git fetch --depth=50 origin "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-main}" || true
-    - scripts/check-close-proof.sh
+    # The live proof rigs' run script (aria.fm-i24e.12): its lock guard,
+    # and every rig's recorded runs replayed through the verdicts a real
+    # run ends in, one passing and one failing each. The real runs need a
+    # signed-in account and an audio route; this needs neither.
+    - scripts/live-proof-run.test.sh
+    # The close-proof backstop's fixture table. The check itself reads the
+    # issue database, which is not in git (06bc36e) and so not here: the
+    # pre-push hook runs it on the machine that holds it. The version that
+    # read a tracked export found none and passed over nothing in every
+    # pipeline (aria.fm-7qpv).
+    - scripts/check-close-proof.test.sh
     # The release manifest's classification table, offline. Ordering in it is
     # load-bearing: the arm64 AppImage also matches the generic pattern, so a
     # reordered case would hand every arm64 install the x86_64 build.
@@ -118,10 +131,40 @@ check:
     # darwin and windows protection. loader_darwin.go go:embeds the dylib; an
     # empty placeholder satisfies the embed (the loader hard-errors on empty
     # bytes at runtime, never at compile time). Windows embeds nothing.
+    #
+    # go build skips _test.go files, and go test runs for linux only, so a
+    # test that names a linux-only symbol broke `go test` on the Mac and on
+    # Windows with every gate green (internal/mpris did). go vet type-checks
+    # the test files for the target too (aria.fm-i24e.19.52).
     - touch internal/librespot/embedded/librespot_ffi.dylib
     - GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build ./...
+    - GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go vet ./...
     - GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./...
+    - GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go vet ./...
     - GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
+    - GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
+
+# golangci-lint, the version `task lint` pins, for the runner's own target
+# and the three the cross gates vet. Any finding fails the pipeline: the
+# tree reads zero on all four (aria.fm-i24e.29). Its own job, beside check,
+# so a lint finding and a failing test show up as two separate reds.
+# go install builds the pinned release with the image's Go into GOBIN
+# (/go/bin, on PATH) for the runner, whatever GOOS each run then lints
+# for; go run would build a darwin binary under GOOS=darwin.
+# internal/repocheck/lint_test.go holds this pin and the Taskfile's equal.
+lint:
+  <<: *linux-toolchain
+  stage: check
+  script:
+    # loader_linux.go go:embeds the cdylib; loader_darwin.go gets the empty
+    # stand-in the cross gates use.
+    - scripts/fetch-librespot-ffi.sh
+    - touch internal/librespot/embedded/librespot_ffi.dylib
+    - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+    - golangci-lint run ./...
+    - GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 golangci-lint run ./...
+    - GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 golangci-lint run ./...
+    - GOOS=windows GOARCH=amd64 CGO_ENABLED=0 golangci-lint run ./...
 
 # build packages AND uploads to the generic package registry — the
 # toolchain image has curl, the minimal release-cli image doesn't.

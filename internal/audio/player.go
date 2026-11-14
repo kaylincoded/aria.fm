@@ -7,7 +7,7 @@
 //
 // The sink itself is per-platform (see backend.go): oto on macOS/Windows, a
 // purego ALSA backend on Linux. The whole binary stays cgo-free on every
-// platform, which is what lets the sidecar cross-compile to linux/arm64 with
+// platform, which is what lets the app cross-compile to linux/arm64 with
 // CGO_ENABLED=0 and no C toolchain.
 package audio
 
@@ -71,12 +71,6 @@ func (p *Player) SetEQ(gains []float64) {
 	p.eq.SetGains(g)
 }
 
-// ResetEQ zeroes the EQ delay lines (called on Drain) so stale filter
-// state can't thump into fresh PCM after a pause/seek.
-func (p *Player) ResetEQ() {
-	p.eq.Reset()
-}
-
 // Pause halts playback without closing the pipe. Resume picks up at the
 // next available byte.
 func (p *Player) Pause() {
@@ -99,8 +93,8 @@ func (p *Player) Resume() {
 
 // SetVolume applies a 0.0-1.0 gain at the audio device layer, so the change
 // is audible immediately; librespot's SoftMixer leaves ~500ms of buffered PCM
-// at the old level. Callers should still call Spirc.set_volume so the Connect
-// state stays in sync.
+// at the old level. The app holds the Connect-side volume at 100%
+// (app/volume_pin.go), so this gain is the only attenuation.
 func (p *Player) SetVolume(gain float64) {
 	if gain < 0 {
 		gain = 0

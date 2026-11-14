@@ -10,7 +10,7 @@ import (
 )
 
 // A trimmed queryArtistOverview payload. Avatar sources are smallest-first to
-// prove the parser re-sorts them largest-first, as the frontend expects.
+// prove the parser re-sorts them largest-first, as the UI expects.
 const overviewFixture = `{
   "data": {
     "artistUnion": {
@@ -208,7 +208,7 @@ func TestGetArtistMonthlyListeners_WarmCache(t *testing.T) {
 	}
 }
 
-// Cold miss with no session: surfaces the error (the frontend falls back to
+// Cold miss with no session: surfaces the error (the UI falls back to
 // followers) and writes nothing.
 func TestGetArtistMonthlyListeners_ColdMiss(t *testing.T) {
 	a := newTestApp(t)

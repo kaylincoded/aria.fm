@@ -7,7 +7,7 @@ import (
 )
 
 // lib/progressGlide.test.ts, case for case, against the seek clock in
-// motion.go (aria.fm-cb0f.8). The frontend's instants are performance.now()
+// motion.go (aria.fm-cb0f.8). The 0.8.x app's instants are performance.now()
 // milliseconds; here they are offsets from one time.Time, and the fill and
 // thumb transforms are the one fraction the bar paints both from.
 

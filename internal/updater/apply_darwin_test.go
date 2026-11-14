@@ -123,7 +123,11 @@ func writeZip(t *testing.T, path string, entries map[string]string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	zw := zip.NewWriter(f)
 	for name, body := range entries {
 		w, err := zw.Create(name)
@@ -243,8 +247,8 @@ func TestVerifyBundleSignatureAcceptsAProperlySignedBundle(t *testing.T) {
 	// Search for a candidate that CLAIMS our team; an installed aria.fm.app
 	// may be ad-hoc signed.
 	candidates := []string{
-		os.ExpandEnv("$HOME/Projects/aria.fm/dist/electron/mac-arm64/aria.fm.app"),
-		os.ExpandEnv("$HOME/Projects/aria.fm/dist/electron/mac-universal/aria.fm.app"),
+		os.ExpandEnv("$HOME/Projects/aria.fm/dist/mac/mac-arm64/aria.fm.app"),
+		os.ExpandEnv("$HOME/Projects/aria.fm/dist/mac/mac-universal/aria.fm.app"),
 		os.ExpandEnv("$HOME/aria-signing/dmgtest/work/aria.fm.app"),
 		"/Applications/aria.fm.app",
 	}

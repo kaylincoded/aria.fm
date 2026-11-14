@@ -44,7 +44,7 @@ func TestFmtTimeDoesNotCapAtAnHour(t *testing.T) {
 	}
 }
 
-// The web's rpc() puts the backend's code and status on the error's cause;
+// The 0.8.x app's rpc() puts the backend's code and status on the error's cause;
 // here the same two travel as the sentinel and the *webapi.APIError the
 // error wraps.
 
@@ -88,6 +88,17 @@ func TestFormatErrorNeverRendersUndefinedOrObjectObject(t *testing.T) {
 	for _, in := range []error{nil, errors.New("a string"), errors.New("")} {
 		if msg := formatError(in, ""); leak.MatchString(msg) {
 			t.Errorf("formatError(%#v) = %q", in, msg)
+		}
+	}
+}
+
+// The two device errors name the product, aria.fm, where lib/format.ts
+// says "aria" (aria.fm-i24e.22).
+func TestDeviceErrorsNameTheProduct(t *testing.T) {
+	for _, err := range []error{webapi.ErrDeviceNotFound, webapi.ErrNoActiveDevice} {
+		msg := formatError(fmt.Errorf("play: %w", err), "Couldn't play")
+		if bareAria(msg) || !strings.Contains(msg, "aria.fm") {
+			t.Errorf("the toast for %q reads %q: the product is aria.fm", webapi.ErrorCode(err), msg)
 		}
 	}
 }

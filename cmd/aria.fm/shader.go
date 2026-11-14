@@ -51,6 +51,8 @@ var ColorB vec3   // primary accent
 var ColorC vec3   // secondary accent
 var Opacity float // the canvas's CSS opacity
 var Screen float  // 1 for mix-blend-mode: screen, 0 for normal
+var Lead vec2     // how much of the field's box lies before the rectangle drawn, in DIPs
+var Trail vec2    // and how much after it
 
 // Go has no overloading, so Ashima's two mod289 are named apart.
 func mod289v3(x vec3) vec3 { return x - floor(x*(1.0/289.0))*289.0 }
@@ -111,8 +113,10 @@ func ign(p vec2) float {
 }
 
 func Fragment(dst vec4, pos vec2) vec4 {
-	size := rectSize()
-	uv := pos / size
+	// The canvas is the field's whole box; what is drawn is the part of it
+	// that shows (fieldPart), all of it unless Lead and Trail say otherwise.
+	size := Lead + rectSize() + Trail
+	uv := (pos + Lead) / size
 
 	// Aspect-correct so pools stay round on wide windows.
 	p := uv
@@ -181,10 +185,25 @@ func (s *shell) shaderBackdrop(c *ui.Context, key string, colors *palette, scree
 		st.target = *colors
 	}
 	reduced := c.Preferences().ReduceMotion
+	// "rAF paused on document.hidden and window blur": MyGo already holds
+	// the frames of a window nothing of which shows, and the blur is the
+	// shell's to tell (watchWindowFocus). Unfocused, the field is painted
+	// as it stood and asks for nothing, where it used to run the GPU at the
+	// display's rate behind whatever the listener was doing instead
+	// (aria.fm-i24e.19.43).
+	blurred := s.windowBlurred
 	// pointer-events-none: the field is behind the page and takes nothing.
 	ui.Box(c.Key("shader-" + key)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Draw(func(p *ui.Painter, r ui.Rect) {
-		if !p.Accelerated() {
+		if !fieldAccelerated(p) {
 			return // the static photo/scrim fallback, as without WebGL
+		}
+		if blurred {
+			// No tick: the clock and the colors hold, and the delta starts
+			// over when the loop does, as onFocus's `last = 0`, so the
+			// field doesn't jump on the way back.
+			st.last = time.Time{}
+			st.draw(p, r, screen, opacity)
+			return
 		}
 		now := p.Now()
 		dt := 0.016
@@ -202,14 +221,7 @@ func (s *shell) shaderBackdrop(c *ui.Context, key string, colors *palette, scree
 			k = min(float32(dt)*2.5, 1)
 		}
 		settled := st.lerp(k)
-		ambientField.Draw(p, r, shader.Options{Uniforms: map[string]any{
-			"Time":    st.time,
-			"ColorA":  st.cur.a[:],
-			"ColorB":  st.cur.b[:],
-			"ColorC":  st.cur.c[:],
-			"Opacity": opacity,
-			"Screen":  boolFloat(screen),
-		}})
+		st.draw(p, r, screen, opacity)
 		// Reduced motion: stop once the colors have settled — a new palette
 		// starts the frames again, as the component's wake does.
 		if reduced && settled {
@@ -217,6 +229,76 @@ func (s *shell) shaderBackdrop(c *ui.Context, key string, colors *palette, scree
 		}
 		p.AnimationFrame()
 	})
+}
+
+// draw paints the field as it stands: the part of its box r that shows.
+func (f *shaderField) draw(p *ui.Painter, r ui.Rect, screen bool, opacity float32) {
+	part := fieldPart(r, p.Visible())
+	if part.W <= 0 || part.H <= 0 {
+		return
+	}
+	fieldPaint(p, part, shader.Options{Uniforms: map[string]any{
+		"Time":    f.time,
+		"ColorA":  f.cur.a[:],
+		"ColorB":  f.cur.b[:],
+		"ColorC":  f.cur.c[:],
+		"Opacity": opacity,
+		"Screen":  boolFloat(screen),
+		"Lead":    []float32{part.X - r.X, part.Y - r.Y},
+		"Trail":   []float32{r.X + r.W - part.X - part.W, r.Y + r.H - part.Y - part.H},
+	}})
+}
+
+// fieldClear is how far short of a clip that cuts its box at the bottom the
+// field stops, in DIPs.
+//
+// The hero's field is laid out over the window's height from the top of the
+// stage, as the component's canvas is, so its box runs on under the
+// now-playing bar, where the stage's clip hides it. MyGo's renderers redraw
+// a frame only where its scene changed, but a shader that reads its backdrop
+// is redrawn whole once a change touches the rectangle it was given, clipped
+// or not (scene.Differ.AddBackdrops in v0.7.3): the seek line's two pixels
+// at the bar's top edge lay inside the field's, so every frame of a playing
+// track redrew the whole field, focused or not, and stopping the field for
+// an unfocused window saved nothing while music played (aria.fm-i24e.19.43,
+// aria.fm-i24e.24). Drawn only where it shows, and this far from the edge
+// the bar begins at, the line's frames no longer reach it: a changed
+// operation counts for two pixels beyond its box, five under a transform,
+// and an effect's backdrop for one beyond its own. The band left out is the
+// last of the scrim, which ends on the opaque page color there.
+const fieldClear = 6
+
+// fieldPart is the part of the field's box that the clip vis leaves, less
+// fieldClear where vis cuts it at the bottom.
+func fieldPart(box, vis ui.Rect) ui.Rect {
+	x0, y0 := max(box.X, vis.X), max(box.Y, vis.Y)
+	x1, y1 := min(box.X+box.W, vis.X+vis.W), min(box.Y+box.H, vis.Y+vis.H)
+	if y1 < box.Y+box.H {
+		y1 -= fieldClear
+	}
+	return ui.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+}
+
+// fieldPaint draws the compiled field. A variable so a test can see where
+// and with what it is drawn without running it a pixel at a time.
+var fieldPaint = func(p *ui.Painter, r ui.Rect, o shader.Options) { ambientField.Draw(p, r, o) }
+
+// fieldAccelerated is Painter.Accelerated: whether the field draws at all.
+// A variable so a test can have it draw on the CPU and see what it asks for.
+var fieldAccelerated = (*ui.Painter).Accelerated
+
+// windowFocusEvents is what watchWindowFocus listens to of a mygo.Window.
+type windowFocusEvents interface {
+	OnFocus(fn func()) (off func())
+	OnBlur(fn func()) (off func())
+}
+
+// watchWindowFocus is ShaderBackdrop.tsx's window blur and focus listeners:
+// it keeps shell.windowBlurred, through update so the frame that follows is
+// built with it. The listeners run on the main thread.
+func watchWindowFocus(w windowFocusEvents, s *shell, update func(func())) {
+	w.OnBlur(func() { update(func() { s.windowBlurred = true }) })
+	w.OnFocus(func() { update(func() { s.windowBlurred = false }) })
 }
 
 // lerp walks each color channel k of the way to its target, and reports

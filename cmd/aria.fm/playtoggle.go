@@ -85,7 +85,7 @@ func (s *shell) runQuiet(name string, fn func() error) {
 // quietFailure logs a transport failure and toasts it, unless it needs no
 // word: a 403 "Restriction violated" means the command raced state (Pause
 // while paused) and the next tick reconciles; the banner already covers an
-// unhealthy session, and a dead backend (aria.fm-ry1t).
+// unhealthy session.
 func (s *shell) quietFailure(name string, err error) {
 	logQuiet(name, err)
 	msg := err.Error()
@@ -94,9 +94,6 @@ func (s *shell) quietFailure(name string, err error) {
 	}
 	switch s.acct.session {
 	case string(app.SessionReconnecting), string(app.SessionDisconnected):
-		return
-	}
-	if s.transportMode() == transportDown {
 		return
 	}
 	s.toast(formatError(err, ""), toastError, "")

@@ -15,13 +15,16 @@ func init() { registerPage("album", (*shell).albumPage) }
 // the focus-track hint it consumes, the row it still has to center, and
 // the primary artist's photo the hero backdrop is drawn from.
 type albumState struct {
+	// list is the page's place among its rows, and scroll its offset.
+	list     ui.ListState
 	scroll   ui.ScrollState
 	focusURI string
 	// didScroll is didScrollRef: the list is aimed once per visit, so
 	// playback advancing doesn't yank it; center is the URI still waiting
-	// for its row to be laid out.
+	// to be centered, and aim the way there (listAim).
 	didScroll bool
 	center    string
+	aim       listAim
 	heroURL   string
 	// restSaid keeps the second fetch's failure to one toast, as the
 	// effect that toasts it runs once.
@@ -39,6 +42,16 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 		st.focusURI, st.didScroll = uri, false
 	}
 	a, done, err := load(s, "album:"+r.id, func(b Backend) (*types.Album, error) { return b.GetAlbum(r.id) })
+	// peekAlbum(id) ?? peekAlbumHint(id): while the fetch is out, the hint
+	// the previous page stashed paints the hero, and the rows wait as
+	// skeletons (aria.fm-i24e.19.24). The tracks are the fetch's alone: the
+	// TSX seeds them from the resolved entity, never from the hint.
+	hinted := false
+	if a == nil && !done {
+		if h := s.peekHintAlbum(r.id); h != nil {
+			a, hinted = h, true
+		}
+	}
 	px := float32(16)
 	if w >= bpSM {
 		px = 24
@@ -46,7 +59,7 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 	// Only the full skeleton when there is nothing at all: the entity cache
 	// usually has the album the moment the page opens.
 	if a == nil {
-		ui.Scroll(c).Grow(1).Padding(24, px, 24, px).Children(func() {
+		ui.Scroll(c).Grow(1).Padding(24, px+scrollGutter, 24, px).Children(func() {
 			if !done {
 				s.detailSkeleton(c, w)
 				return
@@ -59,13 +72,13 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 	// A list or search response leaves tracks out altogether; only
 	// GetAlbum's detail fetch fills them in.
 	var tracks []types.Track
-	if a.Tracks != nil {
+	if a.Tracks != nil && !hinted {
 		tracks = a.Tracks.Items
 	}
 	// Albums over one page: the rest comes in one call, which fetches the
 	// remaining pages concurrently.
 	paging := false
-	if a.Tracks != nil && len(tracks) < a.Tracks.Total {
+	if a.Tracks != nil && !hinted && len(tracks) < a.Tracks.Total {
 		have := len(tracks)
 		rest, restDone, restErr := load(s, "album-rest:"+r.id, func(b Backend) ([]types.Track, error) {
 			return b.GetAlbumTracksAll(r.id, have)
@@ -118,46 +131,124 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 		count = len(tracks)
 	}
 
-	scroll := ui.Scroll(c).TrackScroll(&st.scroll).Grow(1).Padding(24, px, 24, px)
-	scroll.Children(func() {
-		s.albumHero(c, a, totalMs, count, w)
-		// FrostPanel.tsx: the translucent card the rows sit on, so track
-		// text never sits directly on the hero backdrop. The frosted copy
-		// of the hero inside it is FrostPanel's own (aria.fm-epux.6).
-		ui.Column(c).Padding(8).Radius(rounded).Clip().Background(withAlpha(k.card, 0.4)).
-			BorderWidth(1).BorderColor(withAlpha(k.border, 0.5)).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
-				if len(tracks) == 0 && !done {
-					s.skeletonRows(c, 8)
-				}
-				for i := range tracks {
-					t := &tracks[i]
-					n := t.TrackNumber
-					if n == 0 {
-						n = i + 1
-					}
-					row := ui.Column(c).Key(albumRowKey(t))
-					row.Children(func() {
-						s.trackRow(c, "row", t, trackRowOpts{
-							trackNumber:  n,
-							hideArtists:  singleArtistAlbum(a, t),
-							hideAlbum:    true,
-							wrapTitle:    true,
-							current:      cur == t.URI,
-							playing:      cur == t.URI && s.st.playing,
-							pending:      s.pendingPlayURI == t.URI,
-							onPlay:       func(uri string) { s.playInContext(a.URI, uri) },
-							onAddToQueue: s.addToQueue,
-						}, w)
-					})
-					if st.center == t.URI {
-						s.centerRow(c, &st.scroll, scroll, row, &st.center)
-					}
-				}
-				if paging {
-					ui.Text(c, "Loading…").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
-						TextAlign(ui.Center).PaddingY(12).AlignSelf(ui.Stretch)
-				}
+	// The row waiting to be centered, by its place among the tracks.
+	st.aim.tick(st.scroll.Y)
+	aimAt := -1
+	if st.center != "" {
+		aimAt = slices.IndexFunc(tracks, func(t types.Track) bool { return t.URI == st.center })
+		if aimAt < 0 || st.aim.step(c, &st.scroll, &st.list, aimAt, 1, listGap) {
+			st.center = ""
+		}
+	}
+
+	// The page is one windowed list: the hero, a row for each track, and
+	// what closes it (tracklist.go, aria.fm-i24e.19.9). The rows sit on
+	// FrostPanel's translucent card, so track text never sits directly on
+	// the hero backdrop; a list has no element around its rows to be that
+	// card, so each row draws its slice of it, the frosted copy of the
+	// artist's hero included (AlbumPage.tsx:301, aria.fm-i24e.19.48).
+	n := len(tracks)
+	var tail func()
+	switch {
+	case n == 0 && !done:
+		tail = func() { s.albumPanel(c, st, true, true, func() { s.skeletonList(c, 8) }) }
+	case paging:
+		tail = func() {
+			s.albumPanel(c, st, n == 0, true, func() {
+				textXS.on(ui.Text(c, "Loading…")).TextColor(withAlpha(k.mutedForeground, 0.8)).
+					TextAlign(ui.Center).PaddingY(12).AlignSelf(ui.Stretch)
+			})
+		}
+	case n == 0:
+		// An album with no tracks keeps its empty card.
+		tail = func() { s.albumPanel(c, st, true, true, func() {}) }
+	}
+	list := s.headedList(c, &st.list, n,
+		func(i int) string { return albumRowKey(&tracks[i]) },
+		func() { s.albumHero(c, a, totalMs, count, w) },
+		func(i int) {
+			t := &tracks[i]
+			num := t.TrackNumber
+			if num == 0 {
+				num = i + 1
+			}
+			s.albumPanel(c, st, i == 0, i == n-1 && tail == nil, func() {
+				row := ui.Column(c).Key("track")
+				row.Children(func() {
+					s.trackRow(c, "row", t, trackRowOpts{
+						trackNumber:  num,
+						hideArtists:  singleArtistAlbum(a, t),
+						hideAlbum:    true,
+						wrapTitle:    true,
+						current:      cur == t.URI,
+						playing:      cur == t.URI && s.st.playing,
+						pending:      s.pendingPlayURI == t.URI,
+						onPlay:       func(uri string) { s.playInContext(a.URI, uri) },
+						onAddToQueue: s.addToQueue,
+					}, w)
+				})
+				st.aim.saw(i, aimAt, row.Bounds())
+			})
+		}, tail).TrackScroll(&st.scroll).Grow(1).Padding(24, px+scrollGutter, 24, px)
+	st.aim.view = list.Bounds()
+}
+
+// albumPanel is one row's slice of the card the album's rows sit on:
+// FrostPanel's p-2 panel, rounded, with its soft fill and hairline, and
+// under them the part of the frosted hero that shows through this slice.
+// first and last are the slices that carry its top and its bottom; the
+// ones between carry gap-0.5 under their row. Fills snap to whole pixels,
+// so the slices meet without a seam.
+func (s *shell) albumPanel(c *ui.Context, st *albumState, first, last bool, fn func()) {
+	k := &s.k
+	var top, bottom, topEdge, bottomEdge, topRound, bottomRound float32
+	bottom = listGap
+	if first {
+		top, topEdge, topRound = 8, 1, rounded
+	}
+	if last {
+		bottom, bottomEdge, bottomRound = 8, 1, rounded
+	}
+	panel := ui.Column(c).Key("panel").Padding(top, 8, bottom, 8).Radius(topRound, topRound, bottomRound, bottomRound).Clip().
+		Background(withAlpha(k.card, 0.4)).BorderWidth(topEdge, 1, bottomEdge, 1).BorderColor(withAlpha(k.border, 0.5))
+	s.frostSlice(c, panel, st.heroURL, st.aim.view, topRound, bottomRound)
+	panel.Children(fn)
+}
+
+// frostSlice paints, under one slice of the album's panel, the frosted
+// hero as frostPanel paints it under a panel that is one element
+// (frost.go): the hero layer's own box seen through the slice, so the
+// slices of a panel show one picture and it stays put as they scroll
+// across it. stage is the list's box, which the hero layer is aligned to;
+// top and bottom are the slice's corner radii.
+func (s *shell) frostSlice(c *ui.Context, slice ui.Element, heroURL string, stage ui.Rect, top, bottom float32) {
+	bmp := s.art.frost(heroURL)
+	_, wh := c.Size()
+	// A slice built after the frost has loaded shows it at once (imgFade):
+	// a row scrolled into view doesn't fade in again.
+	ready := bmp != nil && stage.W > 0
+	fade := imgFade(c, slice, ready)
+	if !ready {
+		return
+	}
+	iw, ih := bmp.Size()
+	dst := coverAnchored(ui.Rect{X: stage.X, Y: stage.Y, W: stage.W, H: wh}, iw, ih, 0.2)
+	tint := ui.RGBA(255, 255, 255, frostOpacity*fade)
+	slice.Draw(func(p *ui.Painter, r ui.Rect) {
+		// A clip has one radius for all four corners, so a slice round at
+		// one end only is the slice's own rectangle and, inside it, a
+		// rounded one that runs past its square end.
+		shape := r
+		switch {
+		case top > 0 && bottom == 0:
+			shape.H += top
+		case bottom > 0 && top == 0:
+			shape.Y -= bottom
+			shape.H += bottom
+		}
+		p.Clip(r, 0, func() {
+			p.Clip(shape, max(top, bottom), func() {
+				p.ImageRegion(bmp, ui.Rect{}, dst, ui.ImageOptions{Tint: tint})
 			})
 		})
 	})
@@ -174,13 +265,16 @@ func (s *shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 		gap, cover = 24, 192
 	}
 	header := ui.Row(c).Key("header").Margin(0, 0, 32, 0).Gap(gap).AlignItems(ui.Stretch)
+	// The header's onContextMenu, which a right-click on the artist links
+	// and on Play bubbles to as well (aria.fm-i24e.19.48).
+	menu := func(el ui.Element) { s.openMenu(el, func() []menuItem { return s.albumPageMenu(a) }) }
 	if header.RightClicked() {
-		s.openMenu(header, s.albumPageMenu(a))
+		menu(header)
 	}
 	header.Children(func() {
 		ui.Box(c).Size(cover, cover).Shrink(0).Radius(rounded).Clip().Background(k.secondary).
 			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
-			if bmp := s.art.get(artURL(a.Images, "large")); bmp != nil {
+			if bmp := s.art.sized(artURL(a.Images, "large"), cover); bmp != nil {
 				ui.Image(c, bmp).Size(cover, cover).Fit(ui.Cover)
 			}
 		})
@@ -192,56 +286,71 @@ func (s *shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 			if kind == "" {
 				kind = "album"
 			}
-			ui.Text(c, strings.ToUpper(kind)).FontSize(text10).LetterSpacing(1).
+			text10.on(ui.Text(c, strings.ToUpper(kind))).LetterSpacing(1).
 				TextColor(withAlpha(k.foreground, 0.55))
-			size := float32(text2XL)
+			size := text2XL
 			if sm {
 				size = text4XL
 			}
-			title := ui.Text(c, a.Name).FontSize(size).FontWeight(300).LineHeight(1.25).MinWidth(0)
+			title := size.on(ui.Text(c, a.Name)).FontWeight(300).LineHeight(1.25).MinWidth(0)
 			if sm {
 				title.SingleLine()
 			} else {
 				title.MaxLines(2)
 			}
-			s.heroArtists(c, a.Artists, w)
-			ui.Text(c, strings.Join(nonEmpty(
+			s.heroArtists(c, a.Artists, w, menu)
+			textXS.on(ui.Text(c, strings.Join(nonEmpty(
 				formatReleaseDate(a.ReleaseDate, a.ReleaseDatePrecision),
 				plural(count, "track"),
 				fmtDetailDuration(totalMs),
-			), " · ")).FontSize(textXS).TextColor(withAlpha(k.foreground, 0.65)).FontFeatures("tnum")
+			), " · "))).TextColor(withAlpha(k.foreground, 0.65)).FontFeatures("tnum")
 			ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-				s.playButton(c, a.URI)
+				if play := s.playButton(c, a.URI); play.RightClicked() {
+					menu(play)
+				}
 			})
 		})
 	})
 }
 
 // heroArtists are a detail hero's artist links: text-sm, set in the
-// foreground rather than the muted token, as the rest of the hero is.
-func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32) {
+// foreground rather than the muted token, as the rest of the hero is. They
+// wrap, as the div they are inline in does (AlbumPage.tsx:256-272): an
+// album credited to several artists shows every one, on as many lines as
+// it takes (aria.fm-i24e.19.39).
+//
+// menu opens the header's menu at a link, for a right-click on one.
+func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32, menu func(el ui.Element)) {
 	k := &s.k
-	// Baseline-aligned, the comma's space a margin: see artistLinks.
-	space := spaceWidth(c, textSM)
-	ui.Row(c).Key("hero-artists").MinWidth(0).Clip().AlignItems(ui.Baseline).Children(func() {
+	// Baseline-aligned, the comma's space a margin: see artistLinks. A name
+	// and the comma after it are one item, so a line never starts with a
+	// comma.
+	space := spaceWidth(c, textSM.px)
+	ui.Row(c).Key("hero-artists").MinWidth(0).Wrap().AlignItems(ui.Baseline).Children(func() {
 		for i := range as {
 			a := &as[i]
-			if i > 0 {
-				ui.Text(c, ",").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.85)).Shrink(0).Margin(0, space, 0, 0)
-			}
-			b := ui.ButtonBase(c.Key(i)).MinWidth(0).Label(a.Name)
-			if b.Clicked() {
-				s.navArtist(a.ID)
-			}
-			ink := withAlpha(k.foreground, 0.85)
-			if b.Hovered() {
-				ink = k.foreground
-				s.warmArtist(a.ID)
-			}
-			b.Children(func() {
-				l := ui.Text(c, a.Name).FontSize(textSM).TextColor(ink).SingleLine().MinWidth(0)
+			ui.Row(c).Key(i).MaxWidthPercent(100).AlignItems(ui.Baseline).Children(func() {
+				b := ui.ButtonBase(c.Key("link")).MinWidth(0).Shrink(1).Label(a.Name)
+				if b.Clicked() {
+					s.hintArtist(a)
+					s.navArtist(a.ID)
+				}
+				if b.RightClicked() {
+					menu(b)
+				}
+				ink := withAlpha(k.foreground, 0.85)
 				if b.Hovered() {
-					l.Underline()
+					ink = k.foreground
+					s.warmArtist(a.ID)
+				}
+				b.Children(func() {
+					l := textSM.on(ui.Text(c, a.Name)).TextColor(ink).SingleLine().MinWidth(0)
+					if b.Hovered() {
+						l.Underline()
+					}
+				})
+				if i < len(as)-1 {
+					textSM.on(ui.Text(c, ",")).TextColor(withAlpha(k.foreground, 0.85)).Shrink(0).Margin(0, space, 0, 0)
 				}
 			})
 		}
@@ -249,8 +358,9 @@ func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32) {
 }
 
 // playButton is the hero's Play: it starts the album or playlist in its
-// own context, so the rest of it follows.
-func (s *shell) playButton(c *ui.Context, contextURI string) {
+// own context, so the rest of it follows. It returns the button, whose
+// right-click is the header's.
+func (s *shell) playButton(c *ui.Context, contextURI string) ui.Element {
 	k := &s.k
 	b := ui.ButtonBase(c.Key("play-context")).PaddingX(16).PaddingY(8).Radius(roundFull).
 		Label("Play")
@@ -268,22 +378,10 @@ func (s *shell) playButton(c *ui.Context, contextURI string) {
 			} else {
 				ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(k.primaryFg)
 			}
-			ui.Text(c, "Play").FontSize(textSM).TextColor(k.primaryFg)
+			textSM.on(ui.Text(c, "Play")).TextColor(k.primaryFg)
 		})
 	})
-}
-
-// centerRow is lib/scroll.ts's scrollRowToCenter, a frame late: an
-// element's bounds are the last frame's, so the page asks for the frame
-// that will have them and moves then. done is cleared once it has moved.
-func (s *shell) centerRow(c *ui.Context, st *ui.ScrollState, scroll, row ui.Element, done *string) {
-	rb, sb := row.Bounds(), scroll.Bounds()
-	if rb.H == 0 || sb.H == 0 {
-		c.AnimationFrame()
-		return
-	}
-	st.ScrollTo(0, max(0, st.Y+(rb.Y-sb.Y)-(sb.H-rb.H)/2), ui.Smooth)
-	*done = ""
+	return b
 }
 
 // detailSkeleton is the hero and rows a detail page shows while it has

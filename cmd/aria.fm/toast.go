@@ -28,7 +28,11 @@ type toastItem struct {
 	kind   toastKind
 	icon   string
 	sticky bool
-	until  time.Time // zero while a sticky one waits for the listener
+	// until is when it leaves, on the frame clock: the frame that first
+	// draws a toast starts its countdown, so the end is told by the clock it
+	// was set from (aria.fm-i24e.26). Zero before that frame, and while a
+	// sticky one waits for the listener.
+	until time.Time
 }
 
 // toasts is the ToastProvider's list. It belongs to the main thread.
@@ -38,8 +42,8 @@ type toasts struct {
 }
 
 // toast pushes a message, as toast.push does; an identical one already
-// showing is refreshed instead of stacked. It returns the toast's id, for
-// updateToast and dismissToast.
+// showing stands for it instead of stacking. It returns the toast's id, for
+// dismissToast.
 func (s *shell) toast(msg string, kind toastKind, icon string) int {
 	return s.addToast(msg, kind, icon, false)
 }
@@ -58,42 +62,24 @@ func (s *shell) addToast(msg string, kind toastKind, icon string, sticky bool) i
 		icon = map[toastKind]string{toastError: "error", toastWarn: "warn", toastInfo: "check"}[kind]
 	}
 	for i := range s.toasts.items {
+		// Toast.tsx's add: the duplicate's handle, and its countdown left
+		// alone, so an error re-fired every 2s still leaves at 5s rather
+		// than staying for as long as it repeats.
 		if t := &s.toasts.items[i]; t.msg == msg && t.kind == kind {
-			if !t.sticky {
-				t.until = time.Now().Add(toastTTL)
-			}
 			return t.id
 		}
 	}
 	s.toasts.next++
-	t := toastItem{id: s.toasts.next, msg: msg, kind: kind, icon: icon, sticky: sticky}
-	if !sticky {
-		t.until = time.Now().Add(toastTTL)
-	}
-	s.toasts.items = append(s.toasts.items, t)
-	return t.id
+	s.toasts.items = append(s.toasts.items, toastItem{id: s.toasts.next, msg: msg, kind: kind, icon: icon, sticky: sticky})
+	return s.toasts.next
 }
 
-// updateToast changes a showing toast's message, kind or icon.
-func (s *shell) updateToast(id int, msg string, kind toastKind, icon string) {
-	for i := range s.toasts.items {
-		if t := &s.toasts.items[i]; t.id == id && msg != "" {
-			if kind != "" && kind != t.kind && icon == "" {
-				icon = map[toastKind]string{toastError: "error", toastWarn: "warn", toastInfo: "check"}[kind]
-			}
-			t.msg = msg
-			if kind != "" {
-				t.kind = kind
-			}
-			if icon != "" {
-				t.icon = icon
-			}
-		}
-	}
-}
-
+// dismissToast takes a toast off the list. Into a list of its own, not in
+// place: a toast's x is clicked from inside the loop that draws the list,
+// which would otherwise read on through entries shifted under it and build
+// one toast twice (aria.fm-i24e.19.50).
 func (s *shell) dismissToast(id int) {
-	out := s.toasts.items[:0]
+	out := make([]toastItem, 0, len(s.toasts.items))
 	for _, t := range s.toasts.items {
 		if t.id != id {
 			out = append(out, t)
@@ -130,10 +116,14 @@ func (s *shell) toastGlyph(icon string) (string, ui.Color) {
 func (s *shell) drawToasts(c *ui.Context) {
 	k := &s.k
 	now := c.Now()
-	// Expire, and arm sticky toasts at the first sign of the listener.
+	// Start each new toast's countdown, expire, and arm sticky toasts at the
+	// first sign of the listener.
 	live := s.toasts.items[:0]
 	var soonest time.Time
 	for _, t := range s.toasts.items {
+		if !t.sticky && t.until.IsZero() {
+			t.until = now.Add(toastTTL)
+		}
 		if t.sticky && t.until.IsZero() && c.Modifiers() != 0 {
 			t.until = now.Add(toastStickyTTL)
 		}
@@ -152,9 +142,14 @@ func (s *shell) drawToasts(c *ui.Context) {
 	if !soonest.IsZero() {
 		c.After(soonest.Sub(now))
 	}
+	w, _ := c.Size()
 	ui.Overlay(c, func() {
-		ui.Column(c).Absolute().Top(16).Right(16).Width(384).Gap(8).Children(func() {
+		// max-w-sm: 384 is the most the stack takes, not what it takes. It
+		// is as wide as its widest toast, and from right-4 it has the rest
+		// of the window to be that in (aria.fm-i24e.19.32).
+		s.body(ui.Column(c)).Absolute().Top(16).Right(16).MaxWidth(min(384, w-16)).Gap(8).Children(func() {
 			for _, t := range live {
+				s.rig.toast(t.msg)
 				border, ink := k.border, k.foreground
 				switch t.kind {
 				case toastError:
@@ -172,7 +167,7 @@ func (s *shell) drawToasts(c *ui.Context) {
 				box.Children(func() {
 					glyph, color := s.toastGlyph(t.icon)
 					toastGlyphEl(c, glyph, color).Margin(2, 0, 0, 0)
-					ui.Text(c, t.msg).FontSize(textXS).TextColor(ink).Grow(1).Basis(0).MinWidth(0)
+					textXS.on(ui.Text(c, t.msg)).TextColor(ink).Grow(1).Basis(0).MinWidth(0)
 					x := ui.ButtonBase(c.Key("dismiss")).Padding(2).Margin(-2).Label("Dismiss")
 					op := float32(0.7)
 					if x.Hovered() {

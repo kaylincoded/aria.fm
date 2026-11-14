@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image"
 	"testing"
 	"time"
 
@@ -221,5 +222,184 @@ func TestSearchGridColumns(t *testing.T) {
 	settle(tt)
 	if top, wrapped := cardY(tt, "Nightjar"), cardY(tt, "The Night Pilot"); wrapped <= top {
 		t.Errorf("at 420 the third card is at %v, not under the first at %v", wrapped, top)
+	}
+}
+
+// The Search field takes the focus on every return to the page, a return
+// from a detail page included: SearchPage.tsx:69-75 focuses on each edge of
+// `visible`, which is nav.current.kind === "search" (aria.fm-i24e.19.49).
+func TestSearchRefocusesOnReturn(t *testing.T) {
+	s, tt, _ := openSearch(t, 1280, 800)
+	p := pageState(s, route{kind: "search"}, func() *searchState { return nil })
+	if !p.focused {
+		t.Fatal("the field isn't focused on arrival")
+	}
+	typeSearch(tt, "night", searchDebounce)
+	s.navigate(route{kind: "album", id: "al-1"})
+	settle(tt)
+	s.nav.back()
+	settle(tt)
+	tt.Frame()
+	if !p.focused {
+		t.Fatal("returning to Search from a detail page leaves the field unfocused; the 0.8.x app refocuses it on every return")
+	}
+	// Type-ready: the keys go to the field, after what it held.
+	tt.Type("s")
+	settle(tt)
+	if p.query != "nights" {
+		t.Errorf("typing after the return gave %q", p.query)
+	}
+}
+
+// The first-load skeleton holds from the first request until the first
+// results: SearchPage.tsx sets `loading` when a request goes out and only
+// the current request's answer clears it, so a keystroke under a request
+// that is still out leaves it set through that keystroke's debounce
+// (:83-111; aria.fm-i24e.19.49).
+func TestSearchSkeletonHoldsWhileTyping(t *testing.T) {
+	s, tt, b := newHeldSearchShell(t, 1280, 800)
+	s.nav.reset("search")
+	settle(tt)
+	release := b.hold("ni")
+	defer release()
+	// The skeleton's placeholder bars are the secondary color; count them in
+	// the results area, clear of the field and the tabs.
+	bars := func() int {
+		img := tt.Image()
+		sc := float32(img.Bounds().Dx()) / 1280
+		area := image.Rect(int(260*sc), int(260*sc), int(700*sc), int(560*sc))
+		return countColor(img, area, s.k.secondary)
+	}
+	empty := bars()
+	// Before any request the debounce shows no skeleton: the 0.8.x app sets the
+	// flag inside the timer.
+	tt.Type("ni")
+	tt.Frame()
+	if n := bars(); n > empty {
+		t.Errorf("a skeleton (%d pixels) inside the first debounce, before anything was asked", n)
+	}
+	tt.Advance(searchDebounce + 20*time.Millisecond)
+	tt.Frame()
+	tt.Frame()
+	shot(t, tt, "search-skeleton-first-request-out")
+	loading := bars()
+	if loading <= empty {
+		t.Fatalf("no skeleton with the first request out (%d pixels, %d before any query)", loading, empty)
+	}
+	// One more letter while "ni" is still out.
+	tt.Type("g")
+	tt.Frame()
+	tt.Frame()
+	shot(t, tt, "search-skeleton-next-keystroke")
+	if typing := bars(); typing <= empty {
+		t.Errorf("the skeleton dropped out for the next keystroke's debounce while the first request is still out (%d pixels, %d with the request out)", typing, loading)
+	}
+	// "nig" lands: results replace the skeleton, though "ni" never answered.
+	tt.Advance(searchDebounce + 20*time.Millisecond)
+	settle(tt)
+	if !tt.HasText("Night Terror") || bars() > empty {
+		t.Errorf("after the second query's results: skeleton pixels %d, texts %q", bars(), tt.Texts())
+	}
+	// Under two characters nothing is loading.
+	p := pageState(s, route{kind: "search"}, func() *searchState { return nil })
+	p.query = "n"
+	settle(tt)
+	if p.loading || bars() > empty {
+		t.Errorf("one character: loading %v, skeleton pixels %d", p.loading, bars())
+	}
+}
+
+// searchFieldBorder is the color of the Search field's top border at the
+// window's middle: the first pixel down from the title that isn't the
+// page's background.
+func searchFieldBorder(t *testing.T, s *shell, tt *ui.Tester) ui.Color {
+	t.Helper()
+	img := tt.Image()
+	sc := float32(img.Bounds().Dx()) / 1280
+	bg := s.k.background
+	for y := int(100 * sc); y < int(125*sc); y++ {
+		if px := img.RGBAAt(int(700*sc), y); px.R != bg.R || px.G != bg.G || px.B != bg.B {
+			return ui.RGB(px.R, px.G, px.B)
+		}
+	}
+	t.Fatal("no field border between y 100 and 125")
+	return ui.Color{}
+}
+
+// Focused, the Search field's border lightens to muted-foreground at 40%:
+// "border border-border … focus:border-muted-foreground/40"
+// (SearchPage.tsx:133), as the Library filter's does (aria.fm-i24e.19.49).
+func TestSearchFieldBorderLightensWhenFocused(t *testing.T) {
+	s, tt, _ := openSearch(t, 1280, 800)
+	p := pageState(s, route{kind: "search"}, func() *searchState { return nil })
+	if !p.focused {
+		t.Fatal("the field isn't focused on arrival")
+	}
+	settle(tt)
+	shot(t, tt, "search-field-focused")
+	focused := searchFieldBorder(t, s, tt)
+	// A tab takes the focus away.
+	if err := tt.Click("ALBUMS"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if p.focused {
+		t.Fatal("clicking a tab left the focus in the field")
+	}
+	shot(t, tt, "search-field-blurred")
+	blurred := searchFieldBorder(t, s, tt)
+	if blurred != s.k.border {
+		t.Errorf("unfocused, the border is %v, not the border token %v", blurred, s.k.border)
+	}
+	// muted-foreground at 40% over the field's own bg-card, which a CSS
+	// border is painted on: #464646 in the 0.8.x app's default theme.
+	mix := func(fg, bg uint8) int { return int(float32(bg) + (float32(fg)-float32(bg))*0.4 + 0.5) }
+	near := func(got uint8, want int) bool { return int(got)-want <= 2 && want-int(got) <= 2 }
+	fg, bg := s.k.mutedForeground, s.k.card
+	if !near(focused.R, mix(fg.R, bg.R)) || !near(focused.G, mix(fg.G, bg.G)) || !near(focused.B, mix(fg.B, bg.B)) {
+		t.Errorf("focused, the border is %v; muted-foreground at 40%% over the card is about {%d %d %d} (unfocused it is %v)",
+			focused, mix(fg.R, bg.R), mix(fg.G, bg.G), mix(fg.B, bg.B), blurred)
+	}
+}
+
+// The two-character floor counts as the 0.8.x app's does: `.length`, UTF-16 code
+// units (SearchPage.tsx:84, CommandPalette.tsx:289). One accented letter or
+// one CJK character is one, and waits for a second; a character outside the
+// Basic Multilingual Plane is two by itself (aria.fm-i24e.19.49).
+func TestSearchFloorCountsUTF16Units(t *testing.T) {
+	for _, c := range []struct {
+		q     string
+		units int
+	}{
+		{"é", 1}, {"日", 1}, {"ß", 1},
+		{"éa", 2}, {"日本", 2}, {"é", 2}, {"🎵", 2},
+	} {
+		if got := utf16Len(c.q); got != c.units {
+			t.Errorf("utf16Len(%q) = %d, want %d", c.q, got, c.units)
+		}
+		want := 0
+		if c.units >= 2 {
+			want = 1
+		}
+		// The Search page.
+		s, tt, b := newHeldSearchShell(t, 1280, 800)
+		s.nav.reset("search")
+		settle(tt)
+		typeSearch(tt, c.q, searchDebounce)
+		if got := len(b.asked()); got != want {
+			t.Errorf("Search page, %q (%d UTF-16 units): %d searches sent, want %d", c.q, c.units, got, want)
+		}
+		// The palette: its catalog search, and the exit row that needs the
+		// same two.
+		s, tt, b = newHeldSearchShell(t, 1280, 800)
+		s.openPalette()
+		settle(tt)
+		typeSearch(tt, c.q, paletteDebounce)
+		if got := len(b.asked()); got != want {
+			t.Errorf("palette, %q (%d UTF-16 units): %d searches sent, want %d", c.q, c.units, got, want)
+		}
+		if got := tt.HasText("See all results for"); got != (want == 1) {
+			t.Errorf("palette, %q (%d UTF-16 units): exit row shown %v", c.q, c.units, got)
+		}
 	}
 }

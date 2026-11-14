@@ -10,7 +10,7 @@ import (
 )
 
 // lib/savedTracksPager.test.ts, case for case, against pager.go
-// (aria.fm-cb0f.8). The frontend's store is the shell's likedSongs here,
+// (aria.fm-cb0f.8). The 0.8.x app's store is the shell's likedSongs here,
 // its fetchPage is Backend.GetSavedTracks and its awaited promises are the
 // update the fetch comes back through. The page size is LibraryPage's,
 // not the suite's 2 or 3: the cursor moves by what a page returns, so the
@@ -112,7 +112,7 @@ func (h *pagerHarness) noLand() {
 	}
 }
 
-// pagerStatus is the frontend's PagerStatus, read off the store's flags.
+// pagerStatus is the 0.8.x app's PagerStatus, read off the store's flags.
 func pagerStatus(p *likedSongs) string {
 	switch {
 	case p.loading:
@@ -240,7 +240,7 @@ func TestPagerReportsAFailedFirstLoadAndRecoversOnRetry(t *testing.T) {
 
 // createSavedTracksPager: tells the caller whether a failure hit the first load or a later page
 func TestPagerTellsAFirstLoadFailureFromALaterPage(t *testing.T) {
-	// The frontend's onError gets initial and the page toasts only a later
+	// The 0.8.x app's onError gets initial and the page toasts only a later
 	// page's failure; the first load's is the inline retry. In-process the
 	// two are folded together, so the toast is the observable.
 	h := newPagerHarness(t)
@@ -311,7 +311,7 @@ func TestPagerLeavesTheListAloneWhenARefreshFails(t *testing.T) {
 
 // createSavedTracksPager: drops unsaved rows and keeps the total in step
 func TestPagerDropsUnsavedRowsAndKeepsTheTotalInStep(t *testing.T) {
-	// The frontend's isSaved predicate is the library set here.
+	// The 0.8.x app's isSaved predicate is the library set here.
 	h := newPagerHarness(t)
 	h.s.loadMoreSavedTracks()
 	h.call().resolve(9, "a", "b", "c")
@@ -356,7 +356,7 @@ func TestPagerDoesNotSkipATrackAfterAnUnsave(t *testing.T) {
 func TestPagerReportsEveryFetchedPage(t *testing.T) {
 	// Every track /v1/me/tracks returns is by definition saved; the page
 	// seeds the saved-state cache from this so row menus label the toggle
-	// correctly. The frontend's onPage is takeSavedPage, so the report is
+	// correctly. The 0.8.x app's onPage is takeSavedPage, so the report is
 	// the library set knowing each id saved.
 	h := newPagerHarness(t)
 	h.s.loadMoreSavedTracks()

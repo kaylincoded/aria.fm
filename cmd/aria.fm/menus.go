@@ -1,20 +1,44 @@
 package main
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"aria.fm/pkg/types"
 )
 
-// The frontend's context menus, lib/menus/*.ts, item for item. A menu is
-// built when it opens, from what the library set knows; what it doesn't
-// know yet it asks about, for the next time.
+// The context menus, item for item as v0.8.2's lib/menus/*.ts built them.
+// Each is a factory: it builds from what the library set and the user
+// context know, asks about what they don't, and is run again by the open
+// menu when the answer lands (refreshMenu).
+
+// openTrackMenu, openAlbumMenu and openArtistMenu open the menu of a row,
+// a card or a link at the pointer over el. The factory holds a copy of the
+// entity, as the list it came from can be replaced while the menu is open.
+func (s *shell) openTrackMenu(el ui.Element, t *types.Track) {
+	tc := *t
+	s.openMenu(el, func() []menuItem { return s.trackMenu(&tc) })
+}
+
+func (s *shell) openAlbumMenu(el ui.Element, a *types.Album) {
+	ac := *a
+	s.openMenu(el, func() []menuItem { return s.albumMenu(&ac) })
+}
+
+func (s *shell) openArtistMenu(el ui.Element, a *types.Artist) {
+	ac := *a
+	s.openMenu(el, func() []menuItem { return s.artistMenu(&ac) })
+}
 
 func (s *shell) trackMenu(t *types.Track) []menuItem {
+	// A menu asks under its own name: each open is an ensure, so a list
+	// that failed for the last one is fetched again (load.go).
+	defer s.asking("menu")()
 	id, uri := t.ID, t.URI
 	saved, known := s.isSaved(libTrack, id)
 	uid, _ := peek[string](s, "user:id")
 	own := []menuItem{{label: "+ New playlist", onSelect: func() { s.requestNewPlaylist([]string{uri}) }}}
 	lists, _, _ := load(s, "user:playlists", func(b Backend) ([]types.Playlist, error) { return b.GetMyPlaylistsAll() })
-	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+	_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
 	first := true
 	for _, p := range lists {
 		if uid != "" && p.Owner.ID != uid {
@@ -40,45 +64,60 @@ func (s *shell) trackMenu(t *types.Track) []menuItem {
 		s.goToRadioItem(uri),
 		menuSep(),
 	}
+	// Every caller's navArtist and navAlbum hint before they navigate
+	// (TrackRow.tsx:170-179, NowPlayingBar.tsx:451-459,
+	// CommandPalette.tsx:337-347): the artist found among the track's, and
+	// the track's album, so the page opens on its header and not on the
+	// whole skeleton (aria.fm-i24e.24).
+	goArtist := func(a types.Artist) func() {
+		return func() { s.hintArtist(&a); s.navArtist(a.ID) }
+	}
 	switch len(t.Artists) {
 	case 0:
 	case 1:
-		a := t.Artists[0]
-		items = append(items, menuItem{label: "Go to artist", onSelect: func() { s.navArtist(a.ID) }})
+		items = append(items, menuItem{label: "Go to artist", onSelect: goArtist(t.Artists[0])})
 	default:
 		var sub []menuItem
 		for _, a := range t.Artists {
-			a := a
-			sub = append(sub, menuItem{label: a.Name, onSelect: func() { s.navArtist(a.ID) }})
+			sub = append(sub, menuItem{label: a.Name, onSelect: goArtist(a)})
 		}
 		items = append(items, menuItem{label: "Go to artist", trailing: "submenu", submenu: sub})
 	}
-	if albumID := t.Album.ID; albumID != "" {
-		items = append(items, menuItem{label: "Go to album", onSelect: func() { s.navAlbum(albumID) }})
+	if album := t.Album; album.ID != "" {
+		items = append(items, menuItem{label: "Go to album", onSelect: func() { s.hintAlbum(&album); s.navAlbum(album.ID) }})
 	}
-	if s.creditsAvailable() {
-		tt := *t
-		items = append(items, menuItem{label: "View credits", onSelect: func() { s.requestCredits(&tt) }})
-	}
+	tt := *t
+	items = append(items, menuItem{label: "View credits", onSelect: func() { s.requestCredits(&tt) }})
 	items = append(items, menuSep())
 	if id != "" {
 		items = append(items, s.copyLinkItem("Copy link to song", trackURL(id)))
 	}
 	if !known {
-		s.ensureKnown(libTrack, id)
+		s.menuEnsure(libTrack, id)
 	}
 	return items
 }
 
-func (s *shell) albumMenu(a *types.Album) []menuItem { return s.buildAlbumMenu(a, true) }
+// albumMenu is the album menu of a card and of the bar's cover. Their
+// callers in the TSX pass a navArtist that only navigates
+// (LibraryGrids.tsx:95, ArtistPage.tsx:228, NowPlayingBar.tsx:407), so the
+// artist page opened on its skeleton; this one hints the artist as the
+// album page's and the palette's do (aria.fm-i24e.33, PARITY.md).
+func (s *shell) albumMenu(a *types.Album) []menuItem { return s.buildAlbumMenu(a, true, true) }
 
 // albumPageMenu is AlbumPage's own: built without navRadio, so no "Go to
 // radio" (the page is the album, and its radio is a click on Start radio).
-func (s *shell) albumPageMenu(a *types.Album) []menuItem { return s.buildAlbumMenu(a, false) }
+// Its navArtist hints the artist (AlbumPage.tsx:224-228).
+func (s *shell) albumPageMenu(a *types.Album) []menuItem { return s.buildAlbumMenu(a, false, true) }
+
+// paletteAlbumMenu is the palette's album rows', whose navArtist hints too
+// (CommandPalette.tsx:359-364).
+func (s *shell) paletteAlbumMenu(a *types.Album) []menuItem { return s.buildAlbumMenu(a, true, true) }
 
 // buildAlbumMenu is buildAlbumMenu; goToRadio is whether the caller passed
-// navRadio.
-func (s *shell) buildAlbumMenu(a *types.Album, goToRadio bool) []menuItem {
+// navRadio, and hint whether its navArtist hints the artist it goes to
+// (aria.fm-i24e.24).
+func (s *shell) buildAlbumMenu(a *types.Album, goToRadio, hint bool) []menuItem {
 	id, uri := a.ID, a.URI
 	saved, known := s.isSaved(libAlbum, id)
 	label := "Save to your library"
@@ -93,16 +132,22 @@ func (s *shell) buildAlbumMenu(a *types.Album, goToRadio bool) []menuItem {
 		items = append(items, s.goToRadioItem(uri))
 	}
 	items = append(items, menuSep())
+	goArtist := func(ar types.Artist) func() {
+		return func() {
+			if hint {
+				s.hintArtist(&ar)
+			}
+			s.navArtist(ar.ID)
+		}
+	}
 	switch len(a.Artists) {
 	case 0:
 	case 1:
-		ar := a.Artists[0]
-		items = append(items, menuItem{label: "Go to artist", onSelect: func() { s.navArtist(ar.ID) }})
+		items = append(items, menuItem{label: "Go to artist", onSelect: goArtist(a.Artists[0])})
 	default:
 		var sub []menuItem
 		for _, ar := range a.Artists {
-			ar := ar
-			sub = append(sub, menuItem{label: ar.Name, onSelect: func() { s.navArtist(ar.ID) }})
+			sub = append(sub, menuItem{label: ar.Name, onSelect: goArtist(ar)})
 		}
 		items = append(items, menuItem{label: "Go to artist", trailing: "submenu", submenu: sub})
 	}
@@ -111,7 +156,7 @@ func (s *shell) buildAlbumMenu(a *types.Album, goToRadio bool) []menuItem {
 		items = append(items, s.copyLinkItem("Copy link to album", albumURL(id)))
 	}
 	if !known {
-		s.ensureKnown(libAlbum, id)
+		s.menuEnsure(libAlbum, id)
 	}
 	return items
 }
@@ -132,7 +177,7 @@ func (s *shell) artistMenu(a *types.Artist) []menuItem {
 		items = append(items, menuSep(), s.copyLinkItem("Copy link to artist", artistURL(id)))
 	}
 	if !known {
-		s.ensureKnown(libArtist, id)
+		s.menuEnsure(libArtist, id)
 	}
 	return items
 }
@@ -140,9 +185,10 @@ func (s *shell) artistMenu(a *types.Artist) []menuItem {
 // playlistMenu is buildPlaylistMenu; onEdit and onDelete are offered for
 // the listener's own playlists when given.
 func (s *shell) playlistMenu(p *types.Playlist, onEdit, onDelete func()) []menuItem {
+	defer s.asking("menu")()
 	id, uri := p.ID, p.URI
 	uid, _ := peek[string](s, "user:id")
-	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+	_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
 	own := uid != "" && p.Owner.ID == uid
 	var items []menuItem
 	if own {
@@ -165,7 +211,7 @@ func (s *shell) playlistMenu(p *types.Playlist, onEdit, onDelete func()) []menuI
 			menuItem{label: label, check: saved, onSelect: func() { s.toggleSaved(libPlaylist, id, "Could not update library") }},
 			menuSep())
 		if !known {
-			s.ensureKnown(libPlaylist, id)
+			s.menuEnsure(libPlaylist, id)
 		}
 	}
 	items = append(items, s.startRadioItem(uri), s.goToRadioItem(uri))
@@ -175,7 +221,9 @@ func (s *shell) playlistMenu(p *types.Playlist, onEdit, onDelete func()) []menuI
 	return items
 }
 
-// startRadioItem and goToRadioItem are lib/menus/radio.ts.
+// startRadioItem and goToRadioItem are the radio items of the menus
+// (lib/menus/radio.ts): start a station from a seed, toasting the start or
+// its failure, or go to that seed's station page.
 func (s *shell) startRadioItem(seed string) menuItem {
 	return menuItem{label: "Start radio", onSelect: func() {
 		b := s.b
@@ -225,7 +273,8 @@ func (s *shell) menuAddToQueue(uri string) {
 	}()
 }
 
-// addURIsToPlaylist is lib/addToPlaylist.ts.
+// addURIsToPlaylist adds uris to playlist id off the main thread and toasts
+// either way (lib/addToPlaylist.ts).
 func (s *shell) addURIsToPlaylist(id, name string, uris []string) {
 	b := s.b
 	go func() {
@@ -240,14 +289,17 @@ func (s *shell) addURIsToPlaylist(id, name string, uris []string) {
 	}()
 }
 
-// requestNewPlaylist opens playlistOps' new-playlist dialog for uris; the
-// dialog is drawn by the playlist track (aria.fm-epux.2) as an overlay.
+// requestNewPlaylist opens playlistOps' new-playlist dialog for uris, an
+// overlay (playlistops.go).
 func (s *shell) requestNewPlaylist(uris []string) {
 	s.newPlaylistURIs = uris
 	s.newPlaylistOpen = true
 }
 
-// creditsAvailable and requestCredits are lib/creditsOps: the credits
-// modal is an overlay its track draws (aria.fm-epux.8).
-func (s *shell) creditsAvailable() bool        { return overlays["credits"] != nil }
-func (s *shell) requestCredits(t *types.Track) { s.creditsFor = t }
+// requestCredits is lib/creditsOps' trigger: it opens the credits modal
+// (credits.go) on t. Asked for from a palette row's menu, the palette
+// closes first, or it would stay open over the modal (aria.fm-i24e.19.26).
+func (s *shell) requestCredits(t *types.Track) {
+	s.paletteOpen = false
+	s.creditsFor = t
+}

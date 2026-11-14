@@ -63,14 +63,27 @@ and opens no device, so it runs beside the real app.
 - **Log:** `aria.log` in MyGo's logs directory (`~/.config/aria.fm/logs` on
   Linux, `~/Library/Logs/aria.fm` on macOS), rotated to `aria.log.1` past
   10 MB. Launched without a terminal, the file also takes stdout/stderr, so it
-  catches the cdylib's output and Go crash reports.
+  gets the cdylib's output and Go crash reports, and when stderr was a pipe, a
+  file or the journal that still gets a copy. From a terminal, the terminal
+  shows the log and the file keeps getting it after the terminal closes.
 - **Settings:** `settings.json`, with UI-only prefs (sidebar mode, zoom) in
-  `ui.json` beside it.
+  `ui.json` beside it. `cutover.json` in the same directory records the
+  one-time removal of the Electron releases' Chromium profile (`Cache`,
+  `GPUCache`, `Cookies` and the rest, by exact name; `electronprofile.go`),
+  with what was removed. Delete it to have the next launch look again. A
+  `settings.json` that does not load is moved aside to
+  `settings.unreadable-<UTC time>.json` beside it, never deleted, and the app
+  starts from the defaults and says so.
 
 Useful env vars: `ARIA_LIBRESPOT_FFI` (load a local cdylib instead of the
 embedded one, for FFI iteration), `LIBRESPOT_FFI_LIB` (fetch script: stage a
 local artifact instead of downloading), `ARIA_SHOTS` (UI tests write their
-screenshots to this directory when set).
+screenshots to this directory when set), `ARIA_ART_LOG` (the app logs what
+its artwork cache holds, drops and loads again, for tuning `artCacheLimit`;
+`cmd/aria.fm/artlog.go`), `ARIA_RIG_LOG` (the app appends its rig log to this
+file: every emitted event, narrowed, the transport and settings calls the
+window makes, and twice a second what the last frame drew; the live proof
+rigs read it, `scripts/live-proof-run.sh`, `cmd/aria.fm/rig.go`).
 
 ## Build (packages)
 
@@ -89,11 +102,21 @@ names the updater and the packaging repos expect. `mygo.json` at the repo root
 holds the app's name, slug (`aria-fm`), identifier (`fm.aria.desktop`), icons
 and Linux desktop metadata.
 
+- **Every package** carries `LICENSE` and `THIRD-PARTY-NOTICES.txt` as files:
+  the script stages both into `resources/`, which mygo ships beside the
+  executable (the deb's `/opt/aria-fm`, the Windows install folder) and in the
+  macOS bundle's `Contents/Resources`, and copies them into the tarball and
+  the AppImage. The notices are also embedded in the executable (`notices.go`
+  at the root), which is what Preferences ▸ About opens. They are a committed,
+  generated file: after changing a dependency, a font,
+  `docs/THEME-CREDITS.md` or the pinned librespot-ffi version, run
+  `go test . -run TestNoticesAreCurrent -update`; the same test fails while the
+  file is stale.
 - **Linux:** the tarball holds `aria-fm`, `aria-fm.desktop`, `aria-fm.png`,
-  `fm.aria.Client.metainfo.xml` and `LICENSE`. The AppImage is built with
-  appimagetool 1.9.1 and the static type2 runtime, both sha256-pinned, so it
-  needs no libfuse2. The `.deb` installs to `/opt/aria-fm` with
-  `/usr/bin/aria-fm`.
+  `fm.aria.Client.metainfo.xml`, `LICENSE` and `THIRD-PARTY-NOTICES.txt`. The
+  AppImage is built with appimagetool 1.9.1 and the static type2 runtime, both
+  sha256-pinned, so it needs no libfuse2. The `.deb` installs to
+  `/opt/aria-fm` with `/usr/bin/aria-fm`.
 - **Windows:** MyGo's NSIS installer, per-user into
   `%LOCALAPPDATA%\Programs\aria.fm`, with `librespot_ffi.dll` beside
   `aria.fm.exe`. Unsigned.
@@ -109,23 +132,82 @@ and Linux desktop metadata.
 
 ```bash
 task test                 # stages cdylib, then go test ./...
-go test ./cmd/aria.fm     # the UI tests alone (~2.5 min)
-task lint                 # golangci-lint run ./...
+go test ./cmd/aria.fm     # the UI tests alone (~7 min)
+task test:race            # go test -race -count=1 -timeout 60m ./... (~30 min)
+task lint                 # a pinned golangci-lint, four targets, zero findings (below)
 ```
+
+Under the race detector `cmd/aria.fm` alone takes about 28 minutes, so a
+`-race` run always carries a `-timeout`: `go test`'s default is 10 minutes a
+package, and a run that hits it ends in a goroutine dump and `FAIL` that looks
+like a broken test. `go test -race -timeout 60m ./cmd/aria.fm` for the UI
+package by itself. It is not a CI gate.
+
+`task lint` is a CI gate at zero findings (aria.fm-i24e.29): the `lint` job
+beside `check` runs the same pinned release and fails the pipeline on any
+finding. Both lint four targets, because a file built for one GOOS is seen
+only under it (the updater's swap and bundle code, the Windows process
+checks): linux/amd64, darwin/amd64, darwin/arm64 and windows/amd64, with
+`CGO_ENABLED=0` and an empty `librespot_ffi.dylib` (or `.so`) stand-in for
+the loader that is not the host's, as the cross gates use.
+
+`task lint` needs a golangci-lint built with a Go at least as new as the
+`go` line in `go.mod` (1.27.3 now), so it does not use an installed one. It
+builds
+
+```bash
+GOBIN="$PWD/build/tools" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+```
+
+with the toolchain `go.mod` selects (the first run downloads it and takes a
+few minutes; later ones use the build cache), for the host whatever GOOS it
+then lints (a `go run` under `GOOS=darwin` builds a binary this machine
+cannot execute), and adds nothing to `go.mod`. An installed linter built
+with an older Go stops before linting anything: "the Go language version
+(go1.26) used to build golangci-lint is lower than the targeted Go version
+(1.27.3)", exit 3. v2.14.0 is the first release that lints this module: 2.13
+announces Go 1.27 support but its `golang.org/x/tools` (0.49) cannot read
+go1.27.3's export data, and every package fails in `typecheck`. When the
+`go` line moves to a new Go minor, expect to move this pin with it, in the
+Taskfile and `.gitlab-ci.yml` together (`internal/repocheck/lint_test.go`
+fails when they differ).
+
+`.golangci.yml` runs the default linters (errcheck, govet, ineffassign,
+staticcheck, unused) and excludes nothing. The tree was taken to zero from
+157 findings on linux (errcheck 121, staticcheck 28, unused 6, ineffassign
+2; 96 of them in test files), plus 11 seen only on darwin or windows. The
+conventions that came out of it:
+
+- An error that is right to ignore (a `Close` after reading, a cleanup on a
+  path that already failed, a warm-up `load` whose error the reading view
+  surfaces) is discarded at the call with `_ =`, or
+  `defer func() { _ = f.Close() }()`, so a reader sees it was a decision.
+- One that matters (a write, the close of a written file, a save) is
+  handled: returned, logged once in the style around it, or surfaced.
+- In tests, a setup step whose failure would make the test meaningless
+  (`tt.Click`, writing a fixture file) fails it with `t.Fatal`.
+- A deliberate staticcheck pattern keeps a `//nolint:staticcheck // reason`
+  on its line, and only where changing the code would be worse. There are
+  two: oto's deprecated `Player.Reset` (`internal/audio/backend_oto.go`) and
+  the windows-only always-true swap check (`internal/updater/updater.go`).
 
 The UI tests in `cmd/aria.fm` drive the real views against a fixture
 `Backend`; many are parity tests against the old interface (see
 `cmd/aria.fm/PARITY.md`). Set `ARIA_SHOTS=/some/dir` to have them write
 screenshots for a visual check.
 
-CI's check job adds the repo gates, all runnable locally:
+CI's check job adds `go vet ./...` for linux (the whole of vet; `go test` runs
+a subset) and the repo gates, all runnable locally:
 `scripts/check-librespot-events.sh`, `scripts/check-coverage.sh` (floors in
 `scripts/coverage-floors.txt`), `scripts/check-provider-boundary.sh` (the
 Spotify-specific line count in `app internal pkg cmd`, which may only go down),
-`scripts/proof-gate.sh`, `scripts/check-close-proof.sh`, the `*.test.sh`
-fixture tests beside them, and darwin/windows cross-compile builds
-(`GOOS=… CGO_ENABLED=0 go build ./...`). `scripts/ci-local.sh` runs the check
-job here, in the CI image (needs docker).
+`scripts/proof-gate.sh`, the `*.test.sh`
+fixture tests beside them, and the darwin/windows cross gates
+(`GOOS=… CGO_ENABLED=0 go build ./...`, then `go vet ./...` for the same
+target, which type-checks its test files). `scripts/ci-local.sh` runs the check
+job here, in the CI image (needs docker). The pre-push hook also runs
+`scripts/check-close-proof.sh` against the issue database, which CI cannot
+see: a push stops while any close lacks its proof token.
 
 Manual smoke / probe binaries (run directly):
 
@@ -182,5 +264,6 @@ watch the app behave during an outage.
 audit; [perf-research-2026-07-13.md](./perf-research-2026-07-13.md) the
 later plan. Both predate the native UI, so their frontend findings describe
 the old React app. Before acting on either, capture a baseline (Go `pprof`).
-The automated perf gate went with the Electron harness and is being rebuilt
-(aria.fm-i24e.8).
+The perf gate was rebuilt in-process (aria.fm-i24e.8): `scripts/perf-harness.sh`
+drives `cmd/perf-harness` against the signed-in account; its header says how
+to run it and what it compares.

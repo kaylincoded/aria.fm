@@ -2,12 +2,11 @@ package imgproxy
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"testing"
 )
 
@@ -78,38 +77,32 @@ func TestFrostRendition_RejectsGarbage(t *testing.T) {
 	}
 }
 
-// ?frost=1 serves the rendition as JPEG, computes it once, and never
-// re-fetches the original for it.
-func TestServeHTTP_FrostCachedRendition(t *testing.T) {
+// FrostImage's rendition is a JPEG, and asking for it leaves the original
+// as it was: Image still returns the source bytes, from the cache. That it
+// is computed once is TestFrostImageIsCached.
+func TestFrostImageIsAJPEGAndLeavesTheOriginal(t *testing.T) {
 	hero := edgeImage(t)
 	hits := 0
 	s := newTestService(t, rtFunc(func(r *http.Request) (*http.Response, error) {
 		hits++
 		return resp(200, "image/jpeg", string(hero)), nil
 	}))
-	get := func() *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodGet, "/?u="+url.QueryEscape("https://i.img.example/image/abc")+"&frost=1", nil)
-		rec := httptest.NewRecorder()
-		s.ServeHTTP(rec, req)
-		return rec
+	const raw = "https://i.img.example/image/abc"
+	frost, err := s.FrostImage(context.Background(), raw)
+	if err != nil {
+		t.Fatal(err)
 	}
-	first := get()
-	if first.Code != 200 || first.Header().Get("Content-Type") != "image/jpeg" {
-		t.Fatalf("want 200 image/jpeg, got %d %s", first.Code, first.Header().Get("Content-Type"))
+	if _, err := jpeg.Decode(bytes.NewReader(frost)); err != nil {
+		t.Fatalf("the rendition is not a JPEG: %v", err)
 	}
-	if _, err := jpeg.Decode(bytes.NewReader(first.Body.Bytes())); err != nil {
-		t.Fatalf("body is not a JPEG: %v", err)
+	if bytes.Equal(frost, hero) {
+		t.Fatal("the rendition is the original")
 	}
-	second := get()
+	plain, err := s.Image(context.Background(), raw)
+	if err != nil || !bytes.Equal(plain, hero) {
+		t.Fatalf("Image no longer returns the original bytes (err %v)", err)
+	}
 	if hits != 1 {
 		t.Fatalf("original fetched %d times, want 1", hits)
-	}
-	if !bytes.Equal(first.Body.Bytes(), second.Body.Bytes()) {
-		t.Fatal("cached rendition differs from the first")
-	}
-	// The plain route still serves the original untouched.
-	plain := do(s, "https://i.img.example/image/abc")
-	if !bytes.Equal(plain.Body.Bytes(), hero) {
-		t.Fatal("plain route no longer serves the original bytes")
 	}
 }

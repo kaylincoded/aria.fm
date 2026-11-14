@@ -8,10 +8,6 @@ type clock interface {
 	After(d time.Duration) <-chan time.Time
 }
 
-type realClock struct{}
-
-func (realClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
-
 // after routes through the injected clock when there is one; a nil clock
 // means real time.
 func (a *App) after(d time.Duration) <-chan time.Time {

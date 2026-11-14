@@ -34,10 +34,17 @@ const (
 )
 
 // prefs is everything the modal keeps between frames. The tab survives a
-// close, as the frontend's does: the component stays mounted and only its
-// `open` prop moves.
+// close, as the 0.8.x app's did: its component stayed mounted and only its
+// `open` prop moved.
 type prefs struct {
 	tab string
+	// shownTab is the tab the last frame drew, so that a change of tab,
+	// however it was made, is seen (forgetTabState).
+	shownTab string
+	// overrun is how far the furthest row's control reaches from the
+	// pane's left edge in the frame being built, and overran what it came
+	// to in the last one, which the pane scrolls sideways to (prefsPane).
+	overrun, overran float32
 	// settings is the local copy every row edits optimistically, seeded
 	// from the backend each time the modal opens.
 	settings settings.Settings
@@ -54,6 +61,10 @@ type prefs struct {
 	// slider drag persists on a trailing-edge debounce, since SetEQ writes
 	// settings.json on every call.
 	eqDue time.Time
+	// eqSaves counts the EQ's saves, so a failure reverts only the newest.
+	eqSaves int
+	// railShown is the tab the strip below sm last brought into view.
+	railShown string
 	// gains is the strip's live value while a drag is in flight; the
 	// sliders write into it in place.
 	gains []float64
@@ -72,6 +83,10 @@ type prefs struct {
 
 	// presetOpen is PresetSelect's listbox.
 	presetOpen bool
+
+	// copiedUntil is UpdateChannelRow's `copied`: while it is ahead, the
+	// switch command's Copy button reads "Copied".
+	copiedUntil time.Time
 }
 
 func (s *shell) prefs() *prefs {
@@ -79,23 +94,32 @@ func (s *shell) prefs() *prefs {
 }
 
 // preferences draws the modal, and owns the chord that opens it. It runs
-// every frame, open or not: the theme the app wears is chosen here but
-// belongs to the app, so it boots from here too.
+// every frame the shell is drawn, open or not.
 func (s *shell) preferences(c *ui.Context, w float32) {
 	k := &s.k
 	p := s.prefs()
-	s.bootTheme()
 	// Cmd/Ctrl+, opens Preferences — Spotify/macOS standard. It toggles,
-	// as the frontend's does.
+	// as the 0.8.x app's did.
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {
 		s.preferencesOpen = !s.preferencesOpen
 	}
 	if s.preferencesOpen && !p.wasOpen {
 		s.openPreferences(p)
 	}
+	// The EQ's debounced save belongs to the change, not to the tab it was
+	// made on: it runs out here whichever tab is drawn, and a close, however
+	// it was asked for, ends the wait (aria.fm-i24e.19.42).
+	if !s.preferencesOpen && p.wasOpen {
+		s.saveEQ(p)
+	}
+	s.flushEQ(c, p)
 	p.wasOpen = s.preferencesOpen
 	if !s.preferencesOpen {
 		return
+	}
+	if p.tab != p.shownTab {
+		p.forgetTabState()
+		p.shownTab = p.tab
 	}
 	s.settleSettings(p)
 
@@ -110,7 +134,7 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 		}
 		if scrim.OverlayShortcut(0, ui.KeyEscape) {
 			// Escape closes the preset listbox before the modal, as the
-			// frontend captures it there.
+			// 0.8.x app captured it there.
 			if p.presetOpen {
 				p.presetOpen = false
 			} else {
@@ -119,7 +143,7 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 		}
 		// PassThrough so a press beside the dialog reaches the scrim under
 		// it, which closes.
-		ui.Row(c).Key("prefs-center").Absolute().Top(0).Left(0).Right(0).Bottom(0).
+		s.body(ui.Row(c)).Key("prefs-center").Absolute().Top(0).Left(0).Right(0).Bottom(0).
 			Justify(ui.Center).AlignItems(ui.Center).PassThrough().Children(func() {
 			// Below sm the rail becomes a strip across the top, leaving the
 			// content full width on a phone (aria.fm-b0a4).
@@ -138,7 +162,7 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 				// (aria.fm-34hv).
 				ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 					s.prefsHeader(c, p, w)
-					ui.Scroll(c).Grow(1).MinHeight(0).PaddingX(20).PaddingY(16).Children(func() {
+					s.prefsPane(c, p, w, func() {
 						switch p.tab {
 						case "general":
 							s.generalTab(c, p)
@@ -158,7 +182,7 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 						return b.SettingsPath(), nil
 					}); done && path != "" {
 						ui.Row(c).Shrink(0).PaddingX(20).PaddingY(8).BorderWidth(1, 0, 0, 0).BorderColor(k.border).Children(func() {
-							ui.Text(c, strings.ToUpper(path)).Font(fontMono).FontSize(text10).LetterSpacing(1).
+							text10.on(ui.Text(c, strings.ToUpper(path)).Font(fontMono)).LetterSpacing(1).
 								TextColor(withAlpha(k.mutedForeground, 0.5)).SingleLine().MinWidth(0)
 						})
 					}
@@ -169,13 +193,30 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 }
 
 // openPreferences is the modal's open effect: every value it shows is
-// re-fetched, so an external edit to settings.json appears here.
+// re-fetched, so an external edit to settings.json appears here, and so
+// does the theme the desktop wears now (aria.fm-i24e.19.33).
 func (s *shell) openPreferences(p *prefs) {
+	// An EQ change still inside its debounce is written before the re-fetch
+	// below can replace the copy it would be written from.
+	s.saveEQ(p)
+	p.forgetTabState()
+	p.railShown = ""
 	p.loaded = false
 	p.channel = ""
+	s.rereadOmarchy()
 	for _, key := range []string{"settings", "cache-stats", "settings-path", "update-channel", "install-source"} {
 		s.forget(key)
 	}
+}
+
+// forgetTabState drops what a pane keeps to itself: in the 0.8.x app each
+// pane unmounted when another was chosen and when the modal closed, and its
+// state went with it. A Clear cache waiting on its confirmation, About's
+// inline What's New and an open preset list do not outlive the visit they
+// were made on (aria.fm-i24e.19.50).
+func (p *prefs) forgetTabState() {
+	p.confirmingClear, p.showNotes, p.presetOpen = false, false, false
+	p.copiedUntil = time.Time{}
 }
 
 // settleSettings seeds the local copy once the fetch lands. Every row edits
@@ -192,7 +233,7 @@ func (s *shell) settleSettings(p *prefs) {
 	}
 	p.loaded = true
 	p.settings = cfg
-	p.gains = append([]float64(nil), cfg.Audio.EQ.Gains...)
+	p.gains = eqGains(cfg.Audio.EQ.Gains)
 	p.draftGiB = bytesToGiB(cfg.Cache.AudioLimitBytes)
 }
 
@@ -200,9 +241,16 @@ func (s *shell) settleSettings(p *prefs) {
 // the backend hears about it beside the main thread, and a failure puts the
 // old value back with a toast.
 func (s *shell) prefsSave(name, failMsg string, revert func(), call func() error) {
+	epoch := s.epoch
 	go func() {
 		if err := call(); err != nil {
 			s.update(func() {
+				// A failure answered after the session that made the
+				// call has ended is nobody's: no toast over the sign-in
+				// stage or the next account (aria.fm-i24e.33).
+				if s.epoch != epoch {
+					return
+				}
 				revert()
 				s.toast(formatError(err, failMsg), toastError, "")
 			})
@@ -230,16 +278,7 @@ func (s *shell) prefsRail(c *ui.Context, p *prefs, w float32) {
 		rail.Gap(4).AlignItems(ui.Center).PaddingY(8).
 			BorderWidth(0, 0, 1, 0).BorderColor(k.border)
 	}
-	rail.Children(func() {
-		// The rail's own caption. A horizontal strip is self-evident and
-		// the pane's name is already in the header beside it.
-		if sm {
-			ui.Row(c).PaddingX(12).PaddingY(8).Margin(0, 0, 4, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, icon("settings")).FontSize(12).TextColor(withAlpha(k.mutedForeground, 0.6))
-				ui.Text(c, "PREFERENCES").Font(fontMono).FontSize(text10).LetterSpacing(1).
-					TextColor(withAlpha(k.mutedForeground, 0.6))
-			})
-		}
+	tabs := func() {
 		for _, t := range prefsTabs {
 			active := p.tab == t.id
 			b := ui.ButtonBase(c.Key("tab-" + t.id)).PaddingX(12).PaddingY(6).Radius(rounded).
@@ -256,6 +295,13 @@ func (s *shell) prefsRail(c *ui.Context, p *prefs, w float32) {
 			if b.Clicked() {
 				p.tab = t.id
 			}
+			// The strip scrolls: the tab chosen, by a click or from
+			// elsewhere (What's New opens About), is brought into view
+			// once (aria.fm-i24e.33).
+			if active && !sm && p.railShown != t.id {
+				b.ScrollIntoView()
+				p.railShown = t.id
+			}
 			b.Children(func() {
 				ui.Row(c).Grow(1).Gap(10).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, icon(t.glyph)).FontSize(14).TextColor(ink)
@@ -263,18 +309,33 @@ func (s *shell) prefsRail(c *ui.Context, p *prefs, w float32) {
 					// don't fit across a phone, and the one label doubles
 					// as the pane title.
 					if active || sm {
-						ui.Text(c, t.label).FontSize(textSM).TextColor(ink)
+						textSM.on(ui.Text(c, t.label)).TextColor(ink)
 					}
 				})
 			})
 		}
-		// Below sm the strip is the modal's top row, so close lives here;
-		// at sm+ the header carries it.
-		if !sm {
-			ui.Spacer(c)
-			if s.prefsClose(c, "close-strip").Clicked() {
-				s.closePreferences()
-			}
+	}
+	rail.Children(func() {
+		// The rail's own caption. A horizontal strip is self-evident and
+		// the pane's name is already in the header beside it.
+		if sm {
+			ui.Row(c).PaddingX(12).PaddingY(8).Margin(0, 0, 4, 0).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, icon("settings")).FontSize(12).TextColor(withAlpha(k.mutedForeground, 0.6))
+				text10.on(ui.Text(c, "PREFERENCES").Font(fontMono)).LetterSpacing(1).
+					TextColor(withAlpha(k.mutedForeground, 0.6))
+			})
+			tabs()
+			return
+		}
+		// Below sm the tabs scroll across, as the pane scrolls down: in a
+		// narrow or zoomed window the TSX's `overflow-hidden` dialog cut
+		// Account, Cache and About off with no way to reach them
+		// (aria.fm-i24e.33, PARITY.md). The strip is the modal's top row,
+		// so close lives here, outside the scroller; at sm+ the header
+		// carries it.
+		ui.ScrollHorizontal(c.Key("rail-tabs")).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(tabs)
+		if s.prefsClose(c, "close-strip").Clicked() {
+			s.closePreferences()
 		}
 	})
 }
@@ -289,7 +350,7 @@ func (s *shell) prefsHeader(c *ui.Context, p *prefs, w float32) {
 	k := &s.k
 	ui.Row(c).Shrink(0).PaddingX(20).PaddingY(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 		BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
-		ui.Text(c, prefsTabTitle(p.tab)).FontSize(textSM).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
+		textSM.on(ui.Text(c, prefsTabTitle(p.tab))).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
 		if s.prefsClose(c, "close-header").Clicked() {
 			s.closePreferences()
 		}
@@ -310,44 +371,137 @@ func (s *shell) prefsClose(c *ui.Context, key string) ui.Element {
 	return s.glyphPad(c, key, "x", "Close preferences", 16, 4, withAlpha(k.mutedForeground, 0.8))
 }
 
+// prefsPane is the tab's scroller: `flex-1 min-h-0 overflow-y-auto px-5
+// py-4`. overflow-y: auto makes overflow-x auto as well, so the pane also
+// scrolls sideways, as far as the control of a row that has run past its
+// edge (prefsRow): in the minimum window zoomed in that is how the
+// display-scale stepper's + is reached (aria.fm-i24e.23).
+//
+// MyGo's two-way scroller lays its children out as wide as they like, which
+// would unwrap every sentence in the pane. So the tab is built in a column
+// of the pane's own width, and what scrolls sideways is a strut beside it,
+// as wide as the furthest control ran in the last frame.
+func (s *shell) prefsPane(c *ui.Context, p *prefs, w float32, tab func()) {
+	const px = 20
+	pane := ui.ScrollBoth(c).Grow(1).MinHeight(0).PaddingX(px).PaddingY(16)
+	gutter := s.gutterWhileOverflowing(c, "prefs-pane", pane)
+	pane.PaddingEnd(px + gutter)
+	// The pane's content width: the last frame's, or on the first frame
+	// what the dialog's classes come to (max-w-[90vw] less its border, and
+	// from sm the w-44 rail).
+	room := pane.LayoutBounds().W - 2*px - gutter
+	if room <= 0 {
+		room = min(720, w*0.9) - 2
+		if w >= bpSM {
+			room -= 176
+		}
+		room -= 2 * px
+	}
+	p.overran, p.overrun = p.overrun, 0
+	pane.Children(func() {
+		ui.Column(c).Key("tab").Width(room).Children(tab)
+		// What overflows a scroller's content box has none of its padding
+		// after it: at the end of the scroll the furthest control is flush
+		// with the pane's edge, and one that ends inside the right padding
+		// scrolls nothing (Chromium, run headless on this markup).
+		if p.overran > room+px+0.5 {
+			ui.Box(c).Key("overrun").Width(p.overran - px).Height(0)
+		}
+	})
+	if p.overrun != p.overran {
+		// The rows have a new furthest edge (another tab, another zoom):
+		// the next frame scrolls to it.
+		c.Invalidate()
+	}
+}
+
 // prefsRow is the shape of a preference: its name and a sentence under it
 // on the left, its control on the right.
+//
+// The label is a flex item with min-width: auto, never narrower than its
+// longest word: a row short of room (the minimum window, zoomed in) keeps
+// its words whole and lets the control run past the pane's edge, where a
+// label squeezed to nothing set one letter a line (aria.fm-i24e.19.50).
 func (s *shell) prefsRow(c *ui.Context, key, title, desc string, control func()) {
 	k := &s.k
-	ui.Row(c).Key(key).Gap(16).AlignItems(ui.Start).Justify(ui.SpaceBetween).Children(func() {
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			ui.Text(c, title).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.9))
-			ui.Text(c, desc).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7))
+	row := ui.Row(c).Key(key).Gap(16).AlignItems(ui.Start).Justify(ui.SpaceBetween)
+	var ctl ui.Element
+	row.Children(func() {
+		ui.Column(c).Grow(1).Basis(0).MinWidth(prefsLabelFloor(c, title, desc)).Children(func() {
+			textSM.on(ui.Text(c, title)).TextColor(withAlpha(k.foreground, 0.9))
+			textXS.on(ui.Text(c, desc)).TextColor(withAlpha(k.mutedForeground, 0.7))
 		})
-		ui.Row(c).Shrink(0).Margin(2, 0, 0, 0).Children(control)
+		ctl = ui.Row(c).Shrink(0).Margin(2, 0, 0, 0)
+		ctl.Children(control)
 	})
+	// How far the control reaches from the row's left edge, which is the
+	// pane's: past the pane's width, it is what the pane scrolls sideways
+	// to (prefsPane).
+	if at, in := ctl.LayoutBounds(), row.LayoutBounds(); at.W > 0 {
+		p := s.prefs()
+		p.overrun = max(p.overrun, at.X+at.W-in.X)
+	}
 }
+
+// prefsLabelFloor is a row label's min-content width: its widest word, the
+// name's at text-sm or the sentence's at text-xs. Measured once per label.
+func prefsLabelFloor(c *ui.Context, title, desc string) float32 {
+	key := title + "\x00" + desc
+	if w, ok := prefsLabelFloors[key]; ok {
+		return w
+	}
+	var floor float32
+	for _, part := range []struct {
+		text string
+		size float32
+	}{{title, textSM.px}, {desc, textXS.px}} {
+		for _, word := range strings.Fields(part.text) {
+			w, _ := c.MeasureText(0, ui.Span{Text: word, Font: fontSans, Size: part.size, LetterSpacing: bodyTracking})
+			floor = max(floor, w)
+		}
+	}
+	prefsLabelFloors[key] = floor
+	return floor
+}
+
+var prefsLabelFloors = map[string]float32{}
 
 // prefsRule is the <hr className="border-border"> between sections.
 func (s *shell) prefsRule(c *ui.Context, key string) {
 	ui.Box(c).Key(key).Height(1).Shrink(0).Background(s.k.border)
 }
 
-// toggleSwitch is Toggle.tsx: a 36×20 pill whose 14px knob slides. The
-// frontend uses it instead of a checkbox anywhere a boolean preference
-// shows up; its slide is the motion track's (aria.fm-epux.9).
+// toggleSwitch is Toggle.tsx: a 36×20 pill whose 14px knob slides. It
+// stands in for a checkbox anywhere a boolean preference shows up.
+//
+// The pill's color and the knob move on Tailwind's default transition,
+// as the TSX's transition-colors and transition-transform do, and are
+// instant while the desktop asks for less motion (motion.go).
 func (s *shell) toggleSwitch(c *ui.Context, key string, checked bool, label string) bool {
 	k := &s.k
 	b := ui.ButtonBase(c.Key(key)).Size(36, 20).Shrink(0).Radius(roundFull).
 		Label(label)
-	x := float32(3)
+	x, fill := float32(3), k.secondary
 	if checked {
-		b.Background(k.primary)
-		x = 18
+		x, fill = 18, k.primary
 	} else {
-		b.Background(k.secondary).BorderWidth(1).BorderColor(k.border)
+		b.BorderWidth(1).BorderColor(k.border)
 	}
+	if !reduceMotion(c) {
+		x = b.AnimateTo("knob", x, toggleMotion)
+		fill = b.AnimateColor("fill", fill, toggleMotion)
+	}
+	b.Background(fill)
 	b.Children(func() {
 		ui.Box(c).Absolute().Left(x).Top(3).Size(14, 14).Radius(roundFull).Background(k.primaryFg).
 			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.3))
 	})
 	return b.Clicked()
 }
+
+// toggleMotion is Tailwind's default transition: 150ms on
+// cubic-bezier(0.4, 0, 0.2, 1).
+var toggleMotion = ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(0.4, 0, 0.2, 1)}
 
 // generalTab hosts app-level preferences: display scale, update checks,
 // What's New, and the hotkey-hints mode.
@@ -395,9 +549,12 @@ var installedBy = map[string]string{
 	"homebrew": "with Homebrew",
 }
 
+// copiedFor is how long the Copy button reads "Copied".
+const copiedFor = 1500 * time.Millisecond
+
 const betaElsewhere = "Beta builds come as the AppImage, the macOS app and the Windows installer."
 
-// updateChannelRow is the Electron Preferences' update channel, as both
+// updateChannelRow is the update channel, as the 0.8.x app's Preferences
 // shipped it (aria.fm-pekr.3, aria.fm-pekr.4). A self-updating install gets
 // Stable / Beta; a package manager's install cannot follow that, so it gets
 // who installed it and, where the manager has a beta package, the command
@@ -413,7 +570,7 @@ func (s *shell) updateChannelRow(c *ui.Context, p *prefs) {
 	}
 
 	if src.Manager != "" {
-		s.managedChannelRow(c, src)
+		s.managedChannelRow(c, p, src)
 		return
 	}
 	s.prefsRow(c, "update-channel", "Update channel",
@@ -444,13 +601,13 @@ func (s *shell) channelChoice(c *ui.Context, p *prefs) {
 					func() { p.channel = prev },
 					func() error { return s.b.SetUpdateChannel(next) })
 			}
-			b.Children(func() { ui.Text(c, ch.label).FontSize(textXS).TextColor(ink).NoWrap() })
+			b.Children(func() { textXS.on(ui.Text(c, ch.label)).TextColor(ink).NoWrap() })
 		}
 	})
 }
 
 // managedChannelRow is the row for a package manager's install.
-func (s *shell) managedChannelRow(c *ui.Context, src updater.InstallSource) {
+func (s *shell) managedChannelRow(c *ui.Context, p *prefs, src updater.InstallSource) {
 	k := &s.k
 	by := installedBy[src.Manager]
 	onBeta := src.Channel == updater.ChannelBeta
@@ -472,8 +629,8 @@ func (s *shell) managedChannelRow(c *ui.Context, src updater.InstallSource) {
 	ui.Column(c).Key("update-channel").Gap(6).Children(func() {
 		// Title and description as prefsRow sets them, with no gap between.
 		ui.Column(c).Children(func() {
-			ui.Text(c, "Update channel").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.9))
-			ui.Text(c, detail).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7))
+			textSM.on(ui.Text(c, "Update channel")).TextColor(withAlpha(k.foreground, 0.9))
+			textXS.on(ui.Text(c, detail)).TextColor(withAlpha(k.mutedForeground, 0.7))
 		})
 		if src.SwitchCommand == "" {
 			return
@@ -481,20 +638,28 @@ func (s *shell) managedChannelRow(c *ui.Context, src updater.InstallSource) {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Grow(1).Basis(0).MinWidth(0).PaddingX(10).PaddingY(4).Radius(roundMD).
 				BorderWidth(1).BorderColor(k.border).Background(withAlpha(k.background, 0.6)).Children(func() {
-				ui.Text(c, src.SwitchCommand).Font(fontMono).FontSize(textXS).
+				textXS.on(ui.Text(c, src.SwitchCommand).Font(fontMono)).
 					TextColor(withAlpha(k.foreground, 0.9)).MaxLines(1).Ellipsis("…")
 			})
+			// The button says it was copied, for 1.5s, and nothing else
+			// does: `{copied ? "Copied" : "Copy"}`. A failed copy toasted in
+			// the 0.8.x app; a native clipboard write cannot fail.
+			label := "Copy"
+			if left := p.copiedUntil.Sub(c.Now()); left > 0 {
+				label = "Copied"
+				c.After(left)
+			}
 			b := ui.ButtonBase(c.Key("copy-switch-command")).PaddingX(12).PaddingY(4).Radius(rounded).
-				BorderWidth(1).BorderColor(k.border).Label("Copy")
+				BorderWidth(1).BorderColor(k.border).Label(label)
 			ink := withAlpha(k.mutedForeground, 0.9)
 			if b.Hovered() {
 				ink = k.foreground
 			}
 			if b.Clicked() {
 				s.pendingClipboard = src.SwitchCommand
-				s.toast("Command copied to clipboard", toastInfo, "switch-command")
+				p.copiedUntil = c.Now().Add(copiedFor)
 			}
-			b.Children(func() { ui.Text(c, "Copy").FontSize(textXS).TextColor(ink).NoWrap() })
+			b.Children(func() { textXS.on(ui.Text(c, label)).TextColor(ink).NoWrap() })
 		})
 	})
 }
@@ -530,7 +695,7 @@ func (s *shell) hintModes(c *ui.Context, p *prefs) {
 					func() { p.settings.UI.HotkeyHints = current; s.setHintMode(current) },
 					func() error { return s.b.SetHotkeyHints(next) })
 			}
-			b.Children(func() { ui.Text(c, m.label).FontSize(textXS).TextColor(ink).NoWrap() })
+			b.Children(func() { textXS.on(ui.Text(c, m.label)).TextColor(ink).NoWrap() })
 		}
 	})
 }
@@ -545,8 +710,8 @@ func hintMode(raw string) string {
 	return "hold"
 }
 
-// modKeyName is the modifier the hints and the zoom chords name, as
-// isDarwinShell decides it for the web client.
+// modKeyName is the modifier the hints and the zoom chords name: ⌘ on
+// macOS, Ctrl elsewhere, as v0.8.2's isDarwinShell chose it.
 func modKeyName() string {
 	if ui.Cmd == ui.Super {
 		return "⌘"
@@ -564,13 +729,10 @@ func (s *shell) displayScaleRow(c *ui.Context) {
 	z := s.zoom()
 	mod := modKeyName()
 	desc := "Everything grows together — text, art and controls. " + mod + " + and " + mod + " − anywhere in the app."
-	if !zoomSupported() {
-		desc = "Your browser's own zoom controls this when aria.fm runs in a tab."
-	}
 	s.prefsRow(c, "display-scale", "Display scale", desc, func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Width(56).Justify(ui.End).Children(func() {
-				if !zoomSupported() || z.factor == defaultZoom {
+				if z.factor == defaultZoom {
 					return
 				}
 				b := ui.ButtonBase(c.Key("zoom-reset")).Label("Reset")
@@ -581,7 +743,7 @@ func (s *shell) displayScaleRow(c *ui.Context) {
 				if b.Clicked() {
 					s.zoomReset(c.Now())
 				}
-				b.Children(func() { ui.Text(c, "Reset").FontSize(textXS).TextColor(ink) })
+				b.Children(func() { textXS.on(ui.Text(c, "Reset")).TextColor(ink) })
 			})
 			// Same recessed track as the hotkey-hint segmented control,
 			// holding a stepper instead of options: minus, the live value,
@@ -590,7 +752,7 @@ func (s *shell) displayScaleRow(c *ui.Context) {
 				Background(withAlpha(k.background, 0.6)).AlignItems(ui.Center).Children(func() {
 				s.zoomStepButton(c, "zoom-out", "minus", "Decrease display scale", -1, z.factor <= zoomSteps[0])
 				// Tabular width so the buttons don't re-center on every step.
-				ui.Text(c, zoomLabel(z.factor)).Width(44).TextAlign(ui.Center).FontSize(textXS).
+				textXS.on(ui.Text(c, zoomLabel(z.factor)).Width(44).TextAlign(ui.Center)).
 					FontFeatures("tnum").TextColor(withAlpha(k.foreground, 0.9))
 				s.zoomStepButton(c, "zoom-in", "plus", "Increase display scale", 1, z.factor >= zoomSteps[len(zoomSteps)-1])
 			})
@@ -600,8 +762,11 @@ func (s *shell) displayScaleRow(c *ui.Context) {
 
 func (s *shell) zoomStepButton(c *ui.Context, key, glyph, label string, direction int, atEnd bool) {
 	k := &s.k
-	disabled := !zoomSupported() || atEnd
-	b := ui.ButtonBase(c.Key(key)).PaddingX(8).PaddingY(4).Radius(roundMD).Label(label).
+	disabled := atEnd
+	// px-2 py-1 around `.press`, which stands on the baseline of the
+	// button's line: 24 and the padding tall, not the 13px glyph's 21.
+	above, below := textBase.standing(13)
+	b := ui.ButtonBase(c.Key(key)).Padding(4+above, 8, 4+below, 8).Radius(roundMD).Label(label).
 		Disabled(disabled)
 	ink := k.mutedForeground
 	if b.Hovered() && !disabled {
@@ -627,9 +792,8 @@ func (s *shell) appearanceTab(c *ui.Context, p *prefs, w float32) {
 	}
 	ui.Column(c).Gap(16).Children(func() {
 		ui.Column(c).Children(func() {
-			ui.Text(c, "Theme").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.9))
-			ui.Text(c, "Pick the vibe that matches your personality (or desktop theme).").
-				FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.7))
+			textSM.on(ui.Text(c, "Theme")).TextColor(withAlpha(k.foreground, 0.9))
+			textXS.on(ui.Text(c, "Pick the vibe that matches your personality (or desktop theme).")).TextColor(withAlpha(k.mutedForeground, 0.7))
 		})
 		// A stored theme this build cannot resolve already fell back at
 		// startup. Say so here rather than leaving the list looking like
@@ -637,7 +801,7 @@ func (s *shell) appearanceTab(c *ui.Context, p *prefs, w float32) {
 		if t.fallback != "" {
 			ui.Row(c).PaddingX(12).PaddingY(8).Radius(roundMD).BorderWidth(1).
 				BorderColor(withAlpha(k.warning, 0.5)).Background(withAlpha(k.warning, 0.1)).Children(func() {
-				ui.Text(c, t.fallback).FontSize(textXS).TextColor(withAlpha(k.foreground, 0.8)).Grow(1).MinWidth(0)
+				textXS.on(ui.Text(c, t.fallback)).TextColor(withAlpha(k.foreground, 0.8)).Grow(1).MinWidth(0)
 			})
 		}
 		// A grid of tiles, each a miniature aria.fm (aria.fm-gqjo): the
@@ -663,12 +827,15 @@ func (s *shell) themeTile(c *ui.Context, p *prefs, choice themeChoice, active bo
 	}
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			tile := ui.Row(c).Height(74).Radius(rounded).Clip().BorderWidth(1).Background(choice.preview.background)
+			// flex h-[74px]: the sidebar and the page both run the tile's
+			// height. The 74 is inside the 1px border of the span around
+			// it, so the border box is 76 (aria.fm-i24e.23).
+			tile := ui.Row(c).Height(74 + 2).AlignItems(ui.Stretch).Radius(rounded).Clip().BorderWidth(1).Background(choice.preview.background)
 			switch {
 			case active:
-				// border-primary ring-1 ring-primary: the ring doubles the
-				// edge, which a single 2px border reads as here.
-				tile.BorderWidth(2).BorderColor(k.primary)
+				// border-primary ring-1 ring-primary: the ring is a 1px
+				// shadow outside the border, which takes no room.
+				tile.BorderColor(k.primary).Shadow(0, 0, 0, 1, k.primary)
 			case b.Hovered():
 				tile.BorderColor(k.borderHover)
 			default:
@@ -701,9 +868,9 @@ func (s *shell) themeTile(c *ui.Context, p *prefs, choice themeChoice, active bo
 				})
 			})
 			ui.Row(c).Margin(6, 0, 0, 0).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, choice.name).FontSize(textXS).TextColor(withAlpha(k.foreground, 0.9)).SingleLine().MinWidth(0)
+				textXS.on(ui.Text(c, choice.name)).TextColor(withAlpha(k.foreground, 0.9)).SingleLine().MinWidth(0)
 				if choice.mode == "light" {
-					ui.Text(c, "LIGHT").FontSize(9).LetterSpacing(0.9).TextColor(withAlpha(k.mutedForeground, 0.6))
+					textPx(9).on(ui.Text(c, "LIGHT")).LetterSpacing(0.9).TextColor(withAlpha(k.mutedForeground, 0.6))
 				}
 				if active {
 					ui.Spacer(c)

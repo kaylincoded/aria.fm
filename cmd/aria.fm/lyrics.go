@@ -23,9 +23,9 @@ func init() { registerPage("lyrics", (*shell).lyricsPage) }
 // for lyricsAutoResume so the listener can read ahead.
 
 const (
-	// lyricsScrollMS is SCROLL_DURATION_MS: the per-line opacity/translate
+	// lyricsScrollDur is SCROLL_DURATION_MS: the per-line opacity/translate
 	// fade, which the auto-follow scroll rides too.
-	lyricsScrollMS = 900 * time.Millisecond
+	lyricsScrollDur = 900 * time.Millisecond
 	// lyricsAutoResume is AUTO_RESUME_MS: how long auto-follow stays off
 	// after a manual scroll.
 	lyricsAutoResume = 5 * time.Second
@@ -41,7 +41,7 @@ const (
 // scroll has a curve of its own; ScrollTo takes this one.
 var (
 	lyricsEase   = ui.CubicBezier(0.32, 0.72, 0, 1)
-	lyricsMotion = ui.Animation{Duration: lyricsScrollMS, Ease: lyricsEase}
+	lyricsMotion = ui.Animation{Duration: lyricsScrollDur, Ease: lyricsEase}
 )
 
 // lyricsState is the component's refs and state: where the scroller is, the
@@ -96,6 +96,7 @@ func (s *shell) lyricsBody(c *ui.Context, w float32) {
 	k := &s.k
 	t := s.st.track
 	if t == nil {
+		s.rig.lyrics("no-track", nil, nil)
 		s.lyricsShell(c, "no-track", func() {
 			s.emptyState(c, "empty", thinIcon("music-2", 1.25), 40,
 				"Nothing playing", "Start a track to see its lyrics here.", nil)
@@ -106,13 +107,15 @@ func (s *shell) lyricsBody(c *ui.Context, w float32) {
 	ly, done, err := load(s, key, func(b Backend) (*types.Lyrics, error) { return b.GetLyrics(t.URI) })
 	switch {
 	case !done:
+		s.rig.lyrics("loading", nil, nil)
 		s.lyricsShell(c, "loading", func() {
 			ui.Row(c).PaddingY(64).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, strings.ToUpper("loading…")).FontSize(textXS).LetterSpacing(1.2).
+				textXS.on(ui.Text(c, strings.ToUpper("loading…"))).LetterSpacing(1.2).
 					TextColor(withAlpha(k.mutedForeground, 0.6))
 			})
 		})
 	case err != nil:
+		s.rig.lyrics("error", nil, err)
 		s.lyricsShell(c, "error", func() {
 			s.emptyState(c, "empty", thinIcon("music-2", 1.25), 40, "Lyrics failed to load", err.Error(), func() {
 				b := ui.ButtonBase(c.Key("retry")).PaddingX(12).PaddingY(6).Radius(rounded).Label("Retry")
@@ -126,22 +129,25 @@ func (s *shell) lyricsBody(c *ui.Context, w float32) {
 				b.Background(bg).Children(func() {
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, icon("refresh-cw")).FontSize(12).TextColor(k.foreground)
-						ui.Text(c, "Retry").FontSize(textXS)
+						textXS.on(ui.Text(c, "Retry"))
 					})
 				})
 			})
 		})
 	case ly == nil:
+		s.rig.lyrics("unavailable", nil, nil)
 		s.lyricsShell(c, "unavailable", func() {
 			s.emptyState(c, "empty", thinIcon("music-2", 1.25), 40,
 				"No lyrics available", "Spotify doesn't have lyrics for this track.", nil)
 		})
 	case len(ly.Lines) == 0:
 		// The same title with no hint: the blob arrived, and is empty.
+		s.rig.lyrics("no-lines", ly, nil)
 		s.lyricsShell(c, "no-lines", func() {
 			s.emptyState(c, "empty", thinIcon("music-2", 1.25), 40, "No lyrics available", "", nil)
 		})
 	default:
+		s.rig.lyrics("lines", ly, nil)
 		s.lyricsLines(c, t.URI, ly, w)
 	}
 }
@@ -149,7 +155,9 @@ func (s *shell) lyricsBody(c *ui.Context, w float32) {
 // lyricsShell is ScrollShell: the states scroll, so a long error message is
 // reachable.
 func (s *shell) lyricsShell(c *ui.Context, key string, fn func()) {
-	ui.Scroll(c.Key("shell-" + key)).Grow(1).MinHeight(0).Children(fn)
+	el := ui.Scroll(c.Key("shell-" + key)).Grow(1).MinHeight(0)
+	el.PaddingEnd(s.gutterWhileOverflowing(c, "lyrics-shell-"+key, el))
+	el.Children(fn)
 }
 
 // lyricsLines is LyricsLines: the UNSYNCED list, or the synced field with
@@ -176,7 +184,9 @@ func (s *shell) lyricsLines(c *ui.Context, uri string, ly *types.Lyrics, w float
 
 	if !st.synced {
 		// UNSYNCED path: classic static scroll. No transforms, no focus.
-		ui.Scroll(c.Key("lyrics-plain")).Grow(1).MinHeight(0).Children(func() {
+		plain := ui.Scroll(c.Key("lyrics-plain")).Grow(1).MinHeight(0)
+		plain.PaddingEnd(s.gutterWhileOverflowing(c, "lyrics-plain", plain))
+		plain.Children(func() {
 			ui.Column(c).AlignSelf(ui.Center).MaxWidth(672).PaddingX(32).PaddingY(48).Gap(20).Children(func() {
 				for i := range ly.Lines {
 					text := strings.TrimSpace(ly.Lines[i].Words)
@@ -208,15 +218,20 @@ func (s *shell) lyricsLines(c *ui.Context, uri string, ly *types.Lyrics, w float
 	if st.scroll.Y != st.lastY && now.After(st.programmaticUntil) {
 		st.autoPaused, st.resumeAt = true, now.Add(lyricsAutoResume)
 	}
+	// The pause ending recenters by itself, as the component's effect on
+	// [focusIndex, autoPaused] does: waiting for the next line would leave the
+	// page where the listener put it, for good while playback is paused.
+	resumed := false
 	if st.autoPaused && !now.Before(st.resumeAt) {
-		st.autoPaused = false
+		st.autoPaused, resumed = false, true
 	}
 
 	// Top and bottom padding of 50vh, so the first and last line can both
 	// reach the viewport's center.
 	_, wh := c.Size()
 	pad := wh / 2
-	vp := ui.Scroll(c.Key("lyrics-synced")).TrackScroll(&st.scroll).Grow(1).MinHeight(0)
+	vp := ui.Scroll(c.Key("lyrics-synced")).Grow(1).MinHeight(0)
+	vp.PaddingEnd(overflowGutter(c, vp, &st.scroll))
 	vp.Children(func() {
 		ui.Column(c).AlignSelf(ui.Center).MaxWidth(672).Padding(pad, 32, pad, 32).Gap(20).Children(func() {
 			for i := range ly.Lines {
@@ -255,7 +270,7 @@ func (s *shell) lyricsLines(c *ui.Context, uri string, ly *types.Lyrics, w float
 		// The resize path: re-center at once rather than animating across a
 		// layout the listener just changed.
 		st.recenter(focus, now, true)
-	case !st.autoPaused && focus != st.lastFocus:
+	case !st.autoPaused && (focus != st.lastFocus || resumed):
 		st.recenter(focus, now, false)
 	}
 	st.lastFocus, st.lastY, st.gliding = focus, st.scroll.Y, st.scroll.Scrolling()
@@ -290,7 +305,7 @@ func (st *lyricsState) recenter(focus int, now time.Time, instant bool) {
 	if delta < 1 && delta > -1 {
 		return
 	}
-	st.programmaticUntil = now.Add(lyricsScrollMS + 150*time.Millisecond)
+	st.programmaticUntil = now.Add(lyricsScrollDur + 150*time.Millisecond)
 	st.scroll.ScrollTo(0, st.scroll.Y+delta, lyricsMotion)
 }
 
@@ -298,11 +313,11 @@ func (st *lyricsState) recenter(focus int, now time.Time, instant bool) {
 // motion come from the pose, as they come from inline styles in the DOM so
 // they are composited rather than restyled.
 func lyricsLine(c *ui.Context, i int, text string, w float32) ui.Element {
-	size := float32(textXL)
+	size := textXL
 	if w >= bpMD {
 		size = text2XL
 	}
-	return ui.Text(c.Key(i), text).FontSize(size).LineHeight(1.625).FontWeight(500).TextAlign(ui.Center)
+	return size.on(ui.Text(c.Key(i), text)).LineHeight(1.625).FontWeight(500).TextAlign(ui.Center)
 }
 
 // lyricsProvider is the footer naming where the lyrics came from and whether
@@ -312,8 +327,7 @@ func (s *shell) lyricsProvider(c *ui.Context, ly *types.Lyrics, sync string) {
 	if provider == "" {
 		provider = "lyrics"
 	}
-	ui.Text(c.Key("provider"), strings.ToUpper(provider+" · "+sync)).Margin(40, 0, 0, 0).
-		FontSize(text10).LetterSpacing(1).TextColor(withAlpha(s.k.mutedForeground, 0.4)).TextAlign(ui.Center)
+	text10.on(ui.Text(c.Key("provider"), strings.ToUpper(provider+" · "+sync)).Margin(40, 0, 0, 0)).LetterSpacing(1).TextColor(withAlpha(s.k.mutedForeground, 0.4)).TextAlign(ui.Center)
 }
 
 // findActiveLine is findActiveIndex: the largest i where startMs[i] <= ms, by

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -128,74 +129,87 @@ func inferMode(background string) string {
 var themeSources = []string{"builtin", "custom", "omarchy", "import"}
 
 // parseTheme checks a decoded document, reporting every problem rather than
-// the first. Go decodes JSON into the map below, so a missing field and a
-// field of the wrong type both arrive here as "nothing" or a value that
-// isn't a string, exactly as the TS sees them.
-func parseTheme(input map[string]any) (themeDoc, []themeError) {
+// the first, and answers as lib/theme/schema.ts's parseTheme does, message
+// for message (aria.fm-i24e.19.50). input is what encoding/json decodes a
+// document into, which is what JSON.parse handed schema.ts: an object is a
+// map[string]any, and anything else is refused by name.
+//
+// One thing the decoded map cannot carry is the order of an object's keys,
+// so tier A's "not a token aria.fm has" errors come in no fixed order where
+// schema.ts reported them in the document's.
+func parseTheme(input any) (themeDoc, []themeError) {
 	var errs []themeError
+
+	doc0, ok := input.(map[string]any)
+	if !ok {
+		return themeDoc{}, []themeError{{field: "", message: "expected an object, got " + jsValue{input, true}.describe()}}
+	}
+	field := func(key string) jsValue { return fieldOf(doc0, key) }
 
 	// Version first: everything below assumes this shape, so a future
 	// document must be refused rather than misread as a broken current one.
-	if n, ok := number(input["schema"]); !ok || int(n) != schemaVersion {
-		msg := fmt.Sprintf("expected schema %d, got %s", schemaVersion, describe(input["schema"]))
-		if ok && int(n) > schemaVersion {
-			msg = fmt.Sprintf("written for schema %d; this build understands %d. Update aria.fm.", int(n), schemaVersion)
+	// Strictly the number 1, as `input.schema !== SCHEMA_VERSION` is: 1.5
+	// is a newer schema, not this one rounded.
+	if n, isNumber := field("schema").v.(float64); !isNumber || n != schemaVersion {
+		msg := fmt.Sprintf("expected schema %d, got %s", schemaVersion, field("schema").describe())
+		if isNumber && n > schemaVersion {
+			msg = fmt.Sprintf("written for schema %s; this build understands %d. Update aria.fm.", jsNumber(n), schemaVersion)
 		}
 		return themeDoc{}, []themeError{{field: "schema", message: msg}}
 	}
 
-	slug, _ := input["slug"].(string)
+	slug, _ := field("slug").v.(string)
 	if !slugPattern.MatchString(slug) {
-		errs = append(errs, themeError{"slug", "expected lowercase words joined by hyphens, got " + describe(input["slug"])})
+		errs = append(errs, themeError{"slug", "expected lowercase words joined by hyphens, got " + field("slug").describe()})
 	}
-	name, _ := input["name"].(string)
+	name, _ := field("name").v.(string)
 	name = strings.TrimSpace(name)
 	if name == "" {
 		errs = append(errs, themeError{"name", "a theme needs a name to appear in the list"})
 	}
-	mode, _ := input["mode"].(string)
+	mode, _ := field("mode").v.(string)
 	if mode != "dark" && mode != "light" {
-		errs = append(errs, themeError{"mode", `expected "dark" or "light", got ` + describe(input["mode"]) + ". inferMode can guess it from a background."})
+		errs = append(errs, themeError{"mode", `expected "dark" or "light", got ` + field("mode").describe() + ". inferMode() can guess it from a background."})
 	}
-	tier, _ := input["tier"].(string)
+	tier, _ := field("tier").v.(string)
 	if tier != "A" && tier != "B" && tier != "C" {
-		errs = append(errs, themeError{"tier", `expected "A", "B" or "C", got ` + describe(input["tier"])})
+		errs = append(errs, themeError{"tier", `expected "A", "B" or "C", got ` + field("tier").describe()})
 	}
-	source, _ := input["source"].(string)
+	source, _ := field("source").v.(string)
 	if !contains(themeSources, source) {
-		errs = append(errs, themeError{"source", "expected one of " + strings.Join(themeSources, ", ") + ", got " + describe(input["source"])})
+		errs = append(errs, themeError{"source", "expected one of " + strings.Join(themeSources, ", ") + ", got " + field("source").describe()})
 	}
 
-	rawTokens, hasTokens := input["tokens"].(map[string]any)
+	rawTokens, hasTokens := field("tokens").v.(map[string]any)
 	// Brand constants, wherever they were written. Checked before the tier
 	// split so the message is the same whether they landed in tokens or at
 	// the root.
 	for _, brand := range brandTokens {
 		_, inTokens := rawTokens[brand]
-		_, atRoot := input[brand]
+		_, atRoot := doc0[brand]
 		if inTokens || atRoot {
-			field := brand
+			where := brand
 			if inTokens {
-				field = "tokens." + brand
+				where = "tokens." + brand
 			}
-			errs = append(errs, themeError{field, brand + ` is aria.fm's brand and is not themeable. Turn on "use the theme's accent" in Appearance to let a palette drive it.`})
+			errs = append(errs, themeError{where, brand + ` is aria.fm's brand and is not themeable. Turn on "use the theme's accent" in Appearance to let a palette drive it.`})
 		}
 	}
 
 	doc := themeDoc{schema: schemaVersion, slug: slug, name: name, mode: mode, tier: tier, source: source}
-	if a, ok := input["author"].(string); ok {
+	if a, ok := field("author").v.(string); ok {
 		doc.author = a
 	}
 
 	switch tier {
 	case "A":
 		if !hasTokens {
-			errs = append(errs, themeError{"tokens", "tier A specifies every token, so tokens is required; got " + describe(input["tokens"])})
+			errs = append(errs, themeError{"tokens", "tier A specifies every token, so tokens is required; got " + field("tokens").describe()})
 			break
 		}
 		out := map[string]string{}
 		for _, t := range themeTokens {
-			if v, err := checkColor(rawTokens[t], "tokens."+t); err != nil {
+			if v, err := checkColor(fieldOf(rawTokens, t), "tokens."+t); err != nil {
 				errs = append(errs, *err)
 			} else {
 				out[t] = v
@@ -208,12 +222,12 @@ func parseTheme(input map[string]any) (themeDoc, []themeError) {
 		}
 		doc.tokens = out
 	case "B", "C":
-		raw, ok := input["anchors"].(map[string]any)
+		raw, ok := field("anchors").v.(map[string]any)
 		if !ok {
-			errs = append(errs, themeError{"anchors", "tier " + tier + " derives the palette from anchors, so anchors is required; got " + describe(input["anchors"])})
+			errs = append(errs, themeError{"anchors", "tier " + tier + " derives the palette from anchors, so anchors is required; got " + field("anchors").describe()})
 		} else {
-			bg, bgErr := checkColor(raw["background"], "anchors.background")
-			fg, fgErr := checkColor(raw["foreground"], "anchors.foreground")
+			bg, bgErr := checkColor(fieldOf(raw, "background"), "anchors.background")
+			fg, fgErr := checkColor(fieldOf(raw, "foreground"), "anchors.foreground")
 			var a themeAnchors
 			if bgErr != nil {
 				errs = append(errs, *bgErr)
@@ -221,14 +235,17 @@ func parseTheme(input map[string]any) (themeDoc, []themeError) {
 			if fgErr != nil {
 				errs = append(errs, *fgErr)
 			}
+			// Optional, but only by being left out: a null is a value, and
+			// not a colour (`!== undefined`).
 			for _, opt := range []struct {
 				key   string
 				field *string
 			}{{"destructive", &a.destructive}, {"warning", &a.warning}} {
-				if raw[opt.key] == nil {
+				value := fieldOf(raw, opt.key)
+				if !value.defined {
 					continue
 				}
-				v, err := checkColor(raw[opt.key], "anchors."+opt.key)
+				v, err := checkColor(value, "anchors."+opt.key)
 				if err != nil {
 					errs = append(errs, *err)
 					continue
@@ -245,8 +262,8 @@ func parseTheme(input map[string]any) (themeDoc, []themeError) {
 		}
 	}
 
-	if input["accent"] != nil {
-		v, err := checkColor(input["accent"], "accent")
+	if accent := field("accent"); accent.defined {
+		v, err := checkColor(accent, "accent")
 		if err != nil {
 			errs = append(errs, *err)
 		} else {
@@ -260,32 +277,111 @@ func parseTheme(input map[string]any) (themeDoc, []themeError) {
 	return doc, nil
 }
 
-func checkColor(value any, field string) (string, *themeError) {
-	s, ok := value.(string)
+func checkColor(value jsValue, field string) (string, *themeError) {
+	s, ok := value.v.(string)
 	if !ok || !hexPattern.MatchString(s) {
-		return "", &themeError{field, "expected a hex colour like #1e1e2e, got " + describe(value)}
+		return "", &themeError{field, "expected a hex colour like #1e1e2e, got " + value.describe()}
 	}
 	return s, nil
 }
 
-// describe names a value the way the message reads best, as the TS's does.
-func describe(v any) string {
-	switch t := v.(type) {
-	case string:
-		return `"` + t + `"`
-	case nil:
+// jsValue is a field as schema.ts saw it: undefined when the object has no
+// such key, which is not the same answer as a null.
+type jsValue struct {
+	v       any
+	defined bool
+}
+
+func fieldOf(object map[string]any, key string) jsValue {
+	v, ok := object[key]
+	return jsValue{v, ok}
+}
+
+// describe names a value the way the message reads best, as schema.ts's
+// describe does.
+func (j jsValue) describe() string {
+	if !j.defined {
 		return "nothing"
+	}
+	switch t := j.v.(type) {
+	case string:
+		return jsQuote(t)
+	case nil:
+		return "null"
 	case []any:
 		return "an array"
 	case map[string]any:
 		return "an object"
 	case float64:
-		return strings.TrimSuffix(fmt.Sprintf("%v", t), ".0")
+		return jsNumber(t)
 	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Sprintf("%v", j.v)
 }
 
-func number(v any) (float64, bool) {
-	n, ok := v.(float64)
-	return n, ok
+// jsQuote is JSON.stringify of a string: the quote, the backslash and the
+// control characters escaped, and nothing else.
+func jsQuote(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\f':
+			b.WriteString(`\f`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if r < 0x20 {
+				fmt.Fprintf(&b, `\u%04x`, r)
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+// jsNumber is String(n) for a finite number: the shortest digits that read
+// back as n, written out in full from 1e-6 up to 1e21 and with an exponent
+// outside that.
+func jsNumber(n float64) string {
+	if n == 0 {
+		return "0"
+	}
+	sign := ""
+	if n < 0 {
+		sign, n = "-", -n
+	}
+	// d.ddde±xx: the digits, and the place of the decimal point after the
+	// first of them.
+	mantissa, exponent, _ := strings.Cut(strconv.FormatFloat(n, 'e', -1, 64), "e")
+	digits := strings.Replace(mantissa, ".", "", 1)
+	exp, _ := strconv.Atoi(exponent)
+	point := exp + 1 // digits before the decimal point
+	switch {
+	case len(digits) <= point && point <= 21:
+		return sign + digits + strings.Repeat("0", point-len(digits))
+	case 0 < point && point <= 21:
+		return sign + digits[:point] + "." + digits[point:]
+	case -6 < point && point <= 0:
+		return sign + "0." + strings.Repeat("0", -point) + digits
+	}
+	out := digits[:1]
+	if len(digits) > 1 {
+		out += "." + digits[1:]
+	}
+	if exp < 0 {
+		return sign + out + "e-" + strconv.Itoa(-exp)
+	}
+	return sign + out + "e+" + strconv.Itoa(exp)
 }

@@ -26,7 +26,7 @@ func goodRun() Run {
 		AfterClear:  snap(map[string]int{}),
 		AfterSignIn: snap(map[string]int{EntryWebAPI: 1, EntryLibrespot: 1}),
 		SignIn: Phase{
-			Markers:           []string{MarkerWebAPIGrant, MarkerLibrespotGrant},
+			Markers:           []string{MarkerWebAPIGrant, MarkerSessionGrant},
 			Events:            []string{"session:state=connecting", "connect:credentials", "connect:connected", "connect:playing", "player:playing"},
 			ConsentPortsBound: []int{ConsentPortWebAPI, ConsentPortLibrespot},
 			ActiveDevice:      thisDevice,

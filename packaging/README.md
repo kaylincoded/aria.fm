@@ -39,6 +39,7 @@ aria-fm-<tag>-linux-<arch>/
   aria-fm.png                    the 512x512 icon
   fm.aria.Client.metainfo.xml    AppStream metadata (below)
   LICENSE
+  THIRD-PARTY-NOTICES.txt        the licenses of what the executable links and embeds
 ```
 
 The AUR and RPM packages install it the same way:
@@ -49,7 +50,7 @@ The AUR and RPM packages install it the same way:
 | `aria-fm.desktop` | `/usr/share/applications/aria-fm.desktop` |
 | `aria-fm.png` | `/usr/share/icons/hicolor/512x512/apps/aria-fm.png` |
 | `fm.aria.Client.metainfo.xml` | `/usr/share/metainfo/fm.aria.Client.metainfo.xml` |
-| `LICENSE` | the package's license directory |
+| `LICENSE`, `THIRD-PARTY-NOTICES.txt` | the package's license directory |
 
 `/usr/bin/aria` is the command the Electron packages installed, kept as a
 symlink so scripts and muscle memory that ran `aria` still work. The flatpak
@@ -155,23 +156,63 @@ captured at.
 
 ## Debian / Ubuntu
 
-The `.deb` is **not** a repack of the tarball and there is no file under
-`packaging/deb/`: `mygo build` writes it from `mygo.json`, in the same
-`package-native.sh … linux` run that makes the tarball and the AppImage, and
-the script copies it out under the Debian-shaped name
-`aria-fm_<ver>_<amd64|arm64>.deb`.
+The `.deb` is **not** a repack of the tarball: `mygo build` writes it from
+`mygo.json`, in the same `package-native.sh … linux` run that makes the
+tarball and the AppImage. The script copies it out under the Debian-shaped
+name `aria-fm_<ver>_<amd64|arm64>.deb` and then finishes it with
+`cmd/finish-deb`, because mygo has no setting for four things the package
+needs (aria.fm-i24e.25, aria.fm-i24e.33):
+
+- **`packaging/deb/postinst`**, the package's one maintainer script. The
+  0.8.x packages (the Electron app) registered `/usr/bin/aria-shell` as an
+  alternative for `/opt/aria.fm/aria-shell`, and their `postrm` hands
+  `update-alternatives --remove` the link instead of that path, so an upgrade
+  left the link dangling with its record in `/var/lib/dpkg/alternatives`. The
+  postinst removes exactly that once the old program is gone: through
+  `update-alternatives` where the record exists, and the bare links where it
+  doesn't. It goes by what is on disk, not by the version upgraded from, and
+  leaves an `aria-shell` that is a file or points anywhere else.
+- **The desktop entry's keys.** mygo writes the deb's entry separately from
+  the one in its build directory, so the `Keywords` and `StartupWMClass` that
+  `package-native.sh` appends for the tarball never reached it. `finish-deb
+  -keys-from` gives the deb's entry every key the tarball's has and it lacks;
+  its `Exec` stays its own path.
+- **Two control fields.** mygo writes `Section: utils` for every app and no
+  `Homepage`. `finish-deb -field` sets `Section: sound`, where the 0.8.x
+  packages were and where a music player is looked for, and `Homepage:
+  https://aria.fm`, the one the metainfo gives.
+- **The copyright file**, `/usr/share/doc/aria-fm/copyright`, which Debian
+  policy asks of every package and mygo does not write. `finish-deb -license
+  LICENSE -notices THIRD-PARTY-NOTICES.txt` makes it at package time, in
+  Debian's machine-readable format (copyright-format 1.0): one `Files: *`
+  paragraph with LICENSE's holder and its text under the short name `Expat`,
+  and the whole of the notices as that paragraph's `Comment`. It is made, not
+  tracked, so it cannot fall behind either file; a LICENSE that is not the
+  MIT text under its usual title is refused rather than labeled.
+
+`finish-deb` rewrites the two archives inside the package and nothing else,
+and keeps `md5sums` and `Installed-Size` true for what it changed and added.
+What `lintian` still has to say about the control file is mygo's and left:
+`Maintainer: Cmdly` carries no address (there is none for Cmdly to give), and
+the extended description is mygo's one line.
+Its tests build a package in mygo's shape; `internal/repocheck/deb_test.go` runs the postinst on a temp
+root (dpkg's `DPKG_ROOT`) with a stand-in `update-alternatives`.
 
 What it installs:
 
 - `/opt/aria-fm/aria-fm`, with `/usr/bin/aria-fm` linking to it (from
   `linux.command` in `mygo.json`);
 - `/usr/share/applications/aria-fm.desktop` (`Exec=/opt/aria-fm/aria-fm`) and
-  the icon under `/usr/share/icons/hicolor/`.
+  the icon under `/usr/share/icons/hicolor/`;
+- `/opt/aria-fm/LICENSE` and `/opt/aria-fm/THIRD-PARTY-NOTICES.txt`, which
+  `package-native.sh` stages into `resources/` for mygo to ship beside the
+  executable;
+- `/usr/share/doc/aria-fm/copyright`, from `finish-deb` (above).
 
-No `/usr/bin/aria` symlink, no metainfo, and no maintainer scripts. The
-package name is `aria-fm`, the same as the Electron deb's, so `apt upgrade`
-replaces the Electron install in place; the Electron deb's command was
-`aria-shell`, which goes away with it.
+No `/usr/bin/aria` symlink and no metainfo. The package name is `aria-fm`,
+the same as the Electron deb's, so `apt upgrade` replaces the Electron
+install in place; the Electron deb's command was `aria-shell`, which goes
+away with it.
 
 **Dependencies.** mygo always writes `libgtk-3-0 | libgtk-3-0t64`;
 `linux.depends` in `mygo.json` adds `libasound2t64 | libasound2`. Both are
@@ -337,6 +378,94 @@ Two things that will bite whoever edits this file:
 - `verified:` is not decoration. The download host is `gitlab.com` and the
   homepage is `aria.fm`, and Homebrew requires the assertion when they differ.
 
+## Third-party notices, and the Rust crates
+
+`THIRD-PARTY-NOTICES.txt` at the repository's root is generated
+(`go test . -run TestNoticesAreCurrent -update`) from the Go module graph of
+the five shipped targets and from the license texts in `packaging/licenses/`
+and `cmd/aria.fm/fonts/`. It is embedded in the executable and shipped as a
+file in every package.
+
+**The Rust crates.** The librespot-ffi library the app loads is built from
+287 Rust crates at v0.1.9 (373 packages in its `Cargo.lock`, the rest being
+build scripts' and tests' dependencies and other platforms'), each under its
+own license. This repository fetches the finished library
+(`scripts/fetch-librespot-ffi.sh`) and never sees a crate, so their notices
+are a tracked file, `librespot-ffi-crates.txt` in `packaging/licenses/`,
+which the notices carry whole under "Rust crates in librespot-ffi"
+(aria.fm-i24e.25). Its first line names the librespot-ffi version it was
+made for, and `TestCrateNoticesAreThePinnedVersions` fails when that is not
+the version `librespot-ffi.version` pins: a bump has to bring a new list.
+
+It gets there one of two ways:
+
+- **Made here**, which is how v0.1.9's was: `scripts/gen-crate-notices.sh`
+  clones librespot-ffi at the pinned tag and runs
+  [cargo-about](https://github.com/EmbarkStudios/cargo-about) 0.9.3 on it
+  with `scripts/crate-notices/about.toml` and `about.hbs`. `--locked` keeps
+  it to the crates `Cargo.lock` names; `--fail` stops on a crate whose
+  license is unknown or not in the configuration's `accepted` list, instead
+  of leaving it out. It covers the five targets a library is published for
+  and leaves out build and dev dependencies. It needs the network and a Rust
+  toolchain (`cargo install --locked --features cli cargo-about@0.9.3`), and
+  builds nothing: only text comes out.
+- **Published by librespot-ffi**, once its tag pipeline does it: a sixth
+  file in the same generic package and version as the libraries,
+  `librespot-ffi-THIRD-PARTY-NOTICES.txt`, made the same way.
+  `scripts/pin-librespot-ffi.sh` then pins its sha256 in
+  `librespot-ffi.sha256` with the libraries' and writes it over the tracked
+  copy: the published one is the one to ship. For a version that publishes
+  none the pin script keeps a copy made here for that version and removes
+  one left from another.
+
+**What the accepted list says about the app.** Almost everything is MIT,
+Apache-2.0, ISC, BSD or Unicode-3.0. Two entries are worth knowing:
+
+- **MPL-2.0**: the eight `symphonia` crates (the audio decoders) are
+  MPL-2.0 only, and `priority-queue` (`LGPL-3.0-or-later OR MPL-2.0`) is
+  taken under MPL-2.0. It is a file-level copyleft: the app may ship them
+  under its own terms as long as their source stays available under the
+  MPL, and it does, since they are linked unmodified from crates.io and the
+  notices name each with its version. A patch to one of those crates would
+  have to be published.
+- **CDLA-Permissive-2.0**: `webpki-roots`, Mozilla's root certificates as
+  data.
+
+`webpki` 0.22.4 has no license field and a license file a text matcher
+misreads; `about.toml` clarifies it as ISC against that file's checksum.
+
+## Launcher pins
+
+A launcher pinned to a dock or panel is stored as a desktop id (GNOME's
+favorites, Plasma's `applications:<id>` launchers), and a pin whose id no
+installed entry has is dropped. The ids changed with the native release:
+
+| Package | Electron (up to 0.8.2) | Native | A pin made on 0.8.x |
+| --- | --- | --- | --- |
+| deb | `aria-shell.desktop`, `StartupWMClass=aria.fm` | `aria-fm.desktop`, `StartupWMClass=aria-fm` | dropped at the upgrade |
+| tarball, AUR, RPM | `aria.desktop`, no `StartupWMClass` | `aria-fm.desktop`, `StartupWMClass=aria-fm` | dropped at the upgrade |
+| Flatpak | `fm.aria.Client.desktop`, `StartupWMClass=aria-fm` | the same | stays |
+| AppImage | none installed (an integration tool makes its own, from the file name) | the same | the tool's business |
+| macOS | bundle `fm.aria.desktop` at `/Applications/aria.fm.app` | the same | stays |
+| Windows | a shortcut to `aria.fm.exe` under Program Files | a shortcut to `aria.fm.exe` under `%LOCALAPPDATA%\Programs` | starts the old install while it is there (aria.fm-i24e.11) |
+
+**The decision (aria.fm-i24e.25): the old pin goes, and the release notes say
+to pin again.** Each package installs exactly one desktop entry,
+`aria-fm.desktop`; `TestEveryPackageInstallsOneDesktopEntry` holds the
+recipes to it. Two ways to carry a pin over were weighed and turned down:
+
+- **The old id itself.** There are two old ids, and one program cannot answer
+  to both: the window's app id, the program name and the MPRIS `DesktopEntry`
+  are all `aria-fm` (aria.fm-i24e.19.51), and a Wayland shell or a portal
+  looks for the entry named after that id. Renaming the native entry back
+  per package would undo that and leave three ids.
+- **A second, hidden entry under the old id** (`NoDisplay=true`, the same
+  `Exec` and icon). The old pin would stay and open the app, but the running
+  window belongs to `aria-fm.desktop`, so while the app runs a dock would
+  show it as a second icon beside the dead pin until the user pinned that one
+  and removed the other. That is two steps and a confusing dock instead of
+  one step, for an upgrade that happens once.
+
 ## Identifiers
 
 There are four, they are not the same, and that is correct. Aligning them was
@@ -347,7 +476,7 @@ accident.
 | --- | --- | --- | --- |
 | Flatpak app ID | `fm.aria.Client` | `flatpak/fm.aria.Client.yml` | Flathub, and the AppStream component `<id>` everywhere |
 | App identifier | `fm.aria.desktop` | `identifier` in `mygo.json` | macOS `CFBundleIdentifier`, Windows uninstall key name |
-| Desktop file | `aria-fm.desktop` | mygo, from `slug` in `mygo.json` | tarball, AUR, RPM and deb; the flatpak installs `fm.aria.Client.desktop` instead |
+| Desktop file | `aria-fm.desktop` | mygo, from `slug` in `mygo.json` | tarball, AUR, RPM and deb; the flatpak installs `fm.aria.Client.desktop` instead. The Electron packages' ids are gone ("Launcher pins") |
 | MPRIS bus name | `org.mpris.MediaPlayer2.aria` | `internal/mpris` | the session bus |
 
 **Why the first two are not merged.** `fm.aria.desktop` was the Electron
@@ -359,7 +488,8 @@ tidiness. (It would not break the update chain: `internal/updater/apply_darwin.g
 pins the Developer ID requirement to the *team* identifier, `subject.OU`, not
 to the bundle.) On Windows the key name is kept too, but the first native
 installer is per-user (HKCU) where Electron's was per-machine (HKLM), so it
-does not upgrade the old entry either way — `aria.fm-i24e.11`.
+does not upgrade the old entry either way — `aria.fm-i24e.11`; see "Windows:
+the per-machine Electron install" below.
 
 Changing the *flatpak* ID instead is free today, since nothing is published —
 but `fm.aria.Client` is the idiomatic one of the pair, and an ID ending in
@@ -382,6 +512,131 @@ declared through `<launchable>` instead.
 
 The running window's class is `aria-fm` (`WM_CLASS`, measured under XWayland),
 which is what the flatpak's desktop entry names in `StartupWMClass`.
+
+## Windows: the per-machine Electron install
+
+The 0.8.x installer was electron-builder's NSIS one with `perMachine: true`;
+the native one is mygo's, per user. So the upgrade installs beside the old
+app and removes nothing of it (aria.fm-i24e.11):
+
+| | Electron (up to 0.8.2) | Native |
+| --- | --- | --- |
+| Folder | `C:\Program Files\aria.fm` (the installer let it be changed) | `%LOCALAPPDATA%\Programs\aria.fm` |
+| Uninstall entry | `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\788db0e7-d915-59cd-8f13-b900c46771d2`, 64-bit view | `HKCU\…\Uninstall\fm.aria.desktop` |
+| Uninstaller | `Uninstall aria.fm.exe` in the folder; `UninstallString` is `"…\Uninstall aria.fm.exe" /allusers`, `QuietUninstallString` the same with `/S` | `Uninstall.exe` |
+| Shortcuts | `aria.fm.lnk` in the all-users Start menu and desktop | `aria.fm.lnk` in the user's |
+| Elevation | yes, a UAC prompt | none |
+
+The key's name is not written anywhere in the 0.8.x sources: electron-builder
+derives it, a version 5 UUID of the `appId` (`fm.aria.desktop`) in its own
+namespace `50e065bc-3134-11e6-9bab-38c9862bdaf3`, with no braces
+(`TestTheElectronUninstallKeyIsDerivedFromTheAppID` computes it; the same
+came out of electron-builder 26.8.1's own `UUID.v5`, the version 0.8.2 was
+built with). Its install folder is also recorded at
+`HKLM\Software\788db0e7-d915-59cd-8f13-b900c46771d2`, value `InstallLocation`.
+
+**What ships: the app says so, once.** On Windows the native app reads that
+uninstall entry at startup (`cmd/aria.fm/oldinstall.go`; it opens the key to
+query three values and nothing else) and, if it is there, shows one notice:
+"The old aria.fm (version 0.8.2) is still installed beside this one, with its
+own Start menu entry. To remove it, open Windows Settings ▸ Apps and
+uninstall the aria.fm entry that says 0.8.2." Both entries in Settings are
+named aria.fm, so the version is what tells them apart. `ui.json` remembers
+that it was said (`oldInstallNoticed`). The registry read has never run on
+Windows; the test is below.
+
+**What does not ship: an installer hook that removes it.** mygo's
+`windows.installerInclude` would let the native installer run the old
+uninstaller from a `customInstall` macro. `mygo.json` sets no include, and a
+test holds it to that, because the hook cannot be shown safe without running
+it, and nothing here can run an installer:
+
+- The old uninstaller ends the running app by force. With PowerShell
+  available it stops every process whose path is under its own folder; where
+  PowerShell is missing or restricted by policy it falls back to the image
+  name, `aria.fm.exe`, which is the native app's name too (electron-builder
+  26.8.1, `CHECK_APP_RUNNING`). During an update the old app is still open
+  (it started the installer), so the hook would kill it where the native app
+  asks it to close (aria.fm-i24e.25).
+- It deletes shortcuts named exactly as the ones the native installer has
+  just made, `aria.fm.lnk`. They should be the all-users copies; that has
+  not been seen.
+- Elevation from an installer that declares itself per-user means a UAC
+  prompt in the middle of an update, for `Uninstall aria.fm.exe`, a program
+  the user did not start.
+- NSIS uninstallers copy themselves to a temp folder and return at once
+  unless given `_?=<folder>`, so whether the installer's wait covers the
+  uninstall depends on a switch nobody has tried here.
+
+A draft, for whoever is at a Windows machine. **It has never been compiled
+or run.** It asks before it does anything, does nothing in a silent install,
+and runs only the uninstaller the old installer registered, in the folder it
+registered, if that folder still holds the old app's sidecar:
+
+```nsis
+; Draft, never run: remove the per-machine 0.8.x install (aria.fm-i24e.11).
+!macro customInstall
+  Push $0
+  IfSilent electron_done
+  SetRegView 64
+  ReadRegStr $0 HKLM "Software\788db0e7-d915-59cd-8f13-b900c46771d2" "InstallLocation"
+  SetRegView lastused
+  StrCmp $0 "" electron_done
+  IfFileExists "$0\Uninstall aria.fm.exe" 0 electron_done
+  IfFileExists "$0\resources\aria-server.exe" 0 electron_done
+  MessageBox MB_YESNO|MB_ICONQUESTION "The previous aria.fm is still installed in $0. Remove it now? Windows will ask for permission." IDNO electron_done
+  ; The runas verb raises the UAC prompt; declining it leaves everything as it was.
+  ExecShellWait "runas" "$0\Uninstall aria.fm.exe" "/allusers /S _?=$0"
+  electron_done:
+  Pop $0
+!macroend
+```
+
+To try it: save it as a file in the repo, name that file in `mygo.json` as
+`"windows": {"installerInclude": "<path>"}`, build the installer on Windows,
+and run the second test below on a machine with 0.8.2 installed. Only a run
+that passes every step is a reason to ship it, and the notice stays either
+way (a declined prompt leaves the old install in place).
+
+Removing it by hand needs no hook: Settings ▸ Apps, or from an elevated
+prompt `"C:\Program Files\aria.fm\Uninstall aria.fm.exe" /allusers /S`.
+
+**Test 1, the notice** (Windows 10 or 11, 0.8.2 installed for all users):
+
+1. Install the native build with its installer and start it. Expect the
+   notice quoted above, top right, within a few seconds of the window, with
+   the version Settings ▸ Apps shows for the old entry. It stays until the
+   pointer is over it or a modifier key is pressed, then eight seconds more,
+   or until its × is clicked.
+2. `type "%APPDATA%\aria.fm\ui.json"` holds `"oldInstallNoticed":true`.
+3. Quit and start again: no notice. Change the zoom (Ctrl +), restart: still
+   none, and the zoom is kept.
+4. Settings ▸ Apps: uninstall the aria.fm entry that says 0.8.2, with the
+   native app open. Record whether the old uninstaller asks to close
+   aria.fm and whether the native window survives (the image-name fallback
+   above). Afterwards `C:\Program Files\aria.fm` is gone, one aria.fm is
+   left in the Start menu, and the native app still starts.
+5. On a machine that never had 0.8.x: no notice, and no
+   `oldInstallNoticed` in `ui.json`.
+
+**Test 2, the draft hook** (only if someone means to ship it):
+
+1. With 0.8.2 installed and open, start the native installer from the old
+   app's own update. Expect the question, then a UAC prompt naming
+   `Uninstall aria.fm.exe`. Accept.
+2. The installer waits until the old uninstall is over, then finishes.
+   `C:\Program Files\aria.fm` and the `HKLM` key are gone; the user's Start
+   menu and desktop still have `aria.fm.lnk`, pointing into
+   `%LOCALAPPDATA%\Programs\aria.fm`; the native app starts from the finish
+   page and `%APPDATA%\aria.fm\settings.json` is as it was.
+3. Again from a fresh 0.8.2, answering No to the question, and again
+   declining the UAC prompt: the native install completes and the old one is
+   untouched both times.
+4. `setup.exe /S` on a machine with 0.8.2: no question, no prompt, the old
+   install untouched.
+5. With the native app already installed and running, run the installer
+   again (a reinstall): the running native app is closed by mygo's own
+   step and by nothing else.
 
 ## Shared invariants
 
@@ -508,29 +763,26 @@ installs
 are the display: the UI draws with OpenGL, so it needs the GPU. Three more
 permissions are load-bearing and non-obvious:
 
-- **`--talk-name=org.freedesktop.secrets` is required for the app to start at
-  all.** The OAuth token is persisted through `github.com/zalando/go-keyring`
-  (`internal/auth/store.go`), which on Linux is the Secret Service D-Bus API.
-  `store.load()` maps only `keyring.ErrNotFound` to `ErrNotSignedIn` and
-  propagates everything else, so an unreachable secret service fails `auth.New`
-  and takes startup down with it:
+- **`--talk-name=org.freedesktop.secrets` is required to stay signed in.**
+  The sign-in tokens are persisted through `github.com/zalando/go-keyring`
+  (`internal/secretstore/keyring.go`, for the provider module's
+  `auth/store.go`), which on Linux is the Secret Service D-Bus API. Without
+  the permission the app starts signed out, logs that no keyring is
+  available, and a sign-in fails when it tries to save, naming the keyring.
 
-  ```
-  auth.New: auth: load persisted token: org.freedesktop.DBus.Error.ServiceUnknown
-  ```
-
-  It presents as a broken build, not a missing permission. This was observed in
-  a sandboxed run of the Electron build, whose backend was the same Go code,
-  before the permission was added.
-
-  Worth noting the same brittleness exists outside flatpak: any Linux session
-  without a running gnome-keyring/kwallet takes the same fatal path. Treating a
-  missing secret service as "not signed in" would be more robust, but that is an
-  app change, not a packaging one.
+  It used to be worse: an unreachable secret service failed `auth.New` and
+  took startup down with it
+  (`auth: load persisted token: org.freedesktop.DBus.Error.ServiceUnknown`),
+  which presented as a broken build. That was observed in a sandboxed run of
+  the Electron build, whose backend was the same Go code, before the
+  permission was added. The same holds outside flatpak: a Linux session
+  without a running gnome-keyring/kwallet starts signed out and cannot keep a
+  sign-in.
 
 - **`--share=network` is required for sign-in, not just for streaming.** The
-  app binds an OAuth callback listener on `127.0.0.1:8888`
-  (`internal/auth/defaults.go`) and opens the user's browser via `xdg-open`,
+  app binds its OAuth callback listeners on `127.0.0.1:8888` and
+  `127.0.0.1:5588` (the provider module's `auth/defaults.go`,
+  `aria.fm/provider/spotify`) and opens the user's browser via `xdg-open`,
   which the portal routes to a browser on the *host*. `--share=network` puts the
   sandbox in the host network namespace so both ends see the same loopback.
   Without it, sign-in fails at the callback — after credentials are entered.

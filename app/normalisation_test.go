@@ -74,10 +74,13 @@ func TestNormalisationReachesTheStartCall(t *testing.T) {
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if lrs.startCalls > 0 {
-			if lrs.lastNorm.Mode != librespot.NormalisationAlbum {
+		if lrs.started() > 0 {
+			lrs.mu.Lock()
+			got := lrs.lastNorm.Mode
+			lrs.mu.Unlock()
+			if got != librespot.NormalisationAlbum {
 				t.Fatalf("the session started with mode %d, want album (%d) — the preference did not reach the FFI call",
-					lrs.lastNorm.Mode, librespot.NormalisationAlbum)
+					got, librespot.NormalisationAlbum)
 			}
 			return
 		}

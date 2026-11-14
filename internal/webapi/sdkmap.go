@@ -13,7 +13,7 @@ import (
 // client (M4).
 //
 // A ref's id is the Spotify URI ("spotify:track:…"): opaque to the core and
-// the frontend, and what the URI-based Play takes until playback moves to refs
+// the UI, and what the URI-based Play takes until playback moves to refs
 // (lf48.3.5).
 
 // ProviderID is the provider id stamped on every ref this client issues.

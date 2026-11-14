@@ -67,19 +67,19 @@ check "ports are deduplicated and sorted" "$(ports_json "$TMP/both.ports" | tr -
 # markers_json: the app's own sign-in announcements, matched literally,
 # including the consent marker's U+2014.
 cat > "$TMP/good.log" <<'LOG'
-2026/09/18 14:02:20 aria: SignIn succeeded (web api grant)
-2026/09/18 14:02:31 aria: SignIn succeeded (librespot grant)
-2026/09/18 14:02:33 aria: startSession: get access token: context deadline exceeded
+2026/09/18 14:02:20 aria.fm: SignIn: first consent done, opening the next
+2026/09/18 14:02:31 aria.fm: SignIn succeeded
+2026/09/18 14:02:33 aria.fm: startSession: get access token: context deadline exceeded
 LOG
 got=$(markers_json "$TMP/good.log" | jq -c 'length')
 check "both grant markers are found" "$got" "2"
 cat > "$TMP/partial.log" <<'LOG'
-2026/09/18 14:02:20 aria: SignIn succeeded (web api grant)
-2026/09/18 14:09:02 aria: startSession: no librespot grant yet — opening consent
+2026/09/18 14:02:20 aria.fm: SignIn: first consent done, opening the next
+2026/09/18 14:09:02 aria.fm: startSession: no librespot grant yet — opening consent
 LOG
 got=$(markers_json "$TMP/partial.log" | jq -r '.[1]')
 check "the consent-on-restart marker is matched with its em dash" \
-  "$got" "aria: startSession: no librespot grant yet — opening consent"
+  "$got" "aria.fm: startSession: no librespot grant yet — opening consent"
 check "a log with no markers -> []" "$(markers_json "$TMP/absent.log" | tr -d ' \n')" "[]"
 
 # events_json: session:state frames are flattened to their lifecycle value.
@@ -141,8 +141,8 @@ snapshot '{"spotify":1,"spotify-librespot":1}' 2 > "$BAD/keyring-before.json"
 snapshot '{}' 0                                 > "$BAD/keyring-after-clear.json"
 snapshot '{"spotify":1}' 1                      > "$BAD/keyring-after-signin.json"
 snapshot '{"spotify":1}' 1                      > "$BAD/keyring-after-restart.json"
-printf '2026/09/18 14:02:20 aria: SignIn succeeded (web api grant)\n' > "$BAD/signin.log"
-printf '2026/09/18 14:09:02 aria: startSession: no librespot grant yet — opening consent\n' > "$BAD/restart.log"
+printf '2026/09/18 14:02:20 aria.fm: SignIn: first consent done, opening the next\n' > "$BAD/signin.log"
+printf '2026/09/18 14:09:02 aria.fm: startSession: no librespot grant yet — opening consent\n' > "$BAD/restart.log"
 printf '8888\n' > "$BAD/signin.ports"
 printf '5588\n' > "$BAD/restart.ports"
 printf '{"at":"t","event":"session:state","state":"connecting"}\n' > "$BAD/signin.events.jsonl"

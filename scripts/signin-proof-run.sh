@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # signin-proof-run.sh — contract C-2's proof run, start to finish.
 #
-# One command. It clears the keyring, records the screen, drives the app
-# through a sign-in and a cold restart, captures the app's own event stream
-# alongside the video, and decides the contract clause by clause.
+# One command. It clears the keyring, records the screen, drives the native
+# app through a sign-in and a cold restart, captures the app's own event
+# stream ($ARIA_EVENTS, aria.fm-i24e.9) alongside the video, and decides the
+# contract clause by clause.
 #
 # WHAT IT CANNOT DO, and does not pretend to. C-2 needs interactive consent in
 # a desktop browser and live credentials, and its verification is a human
@@ -35,8 +36,8 @@ SKIP_CLEAR=0
 RECORD=1
 RESTART_WAIT=45
 SERVICE="aria.fm"
-# The two loopback ports auth.SignIn binds before it opens a browser
-# (internal/auth/defaults.go). A bind signals a browser round trip; watching
+# The two loopback ports the sign-in binds before it opens a browser (the
+# auth/defaults.go of the provider module, aria.fm/provider/spotify). A bind signals a browser round trip; watching
 # for a browser process wouldn't, since one is usually already running.
 CONSENT_PORTS=(8888 5588)
 
@@ -79,13 +80,13 @@ ports_json() {
 
 # markers_json LOG lists which sign-in markers appear in LOG. They must match
 # the constants in internal/signinproof/verdict.go.
-M_WEBAPI='aria: SignIn succeeded (web api grant)'
-M_LIBRESPOT='aria: SignIn succeeded (librespot grant)'
-M_CONSENT='aria: startSession: no librespot grant yet — opening consent'
+M_WEBAPI='aria.fm: SignIn: first consent done, opening the next'
+M_SESSION='aria.fm: SignIn succeeded'
+M_CONSENT='aria.fm: startSession: no librespot grant yet — opening consent'
 markers_json() {
   local log="$1" m
   local found=()
-  for m in "$M_WEBAPI" "$M_LIBRESPOT" "$M_CONSENT"; do
+  for m in "$M_WEBAPI" "$M_SESSION" "$M_CONSENT"; do
     grep -qF "$m" "$log" 2>/dev/null && found+=("$m")
   done
   printf '%s\n' "${found[@]+"${found[@]}"}" | jq -Rn '[inputs | select(length > 0)]'
@@ -159,22 +160,21 @@ if flock -n "$LOCK" true 2>/dev/null; then
 fi
 
 BIN="$ROOT/build/bin/signin-proof"
-SERVER="$ROOT/build/bin/aria-server"
+APP="$ROOT/build/bin/aria-fm"
+# Where the native app logs (MyGo's PathLogs on Linux). Started from here,
+# not a terminal, it writes only there, so each phase's log is the bytes it
+# appended.
+APPLOG="${XDG_CONFIG_HOME:-$HOME/.config}/aria.fm/logs/aria.log"
 
-# One API credential for the whole run (aria.fm-hl3n.6): the event rig attaches
-# before the app starts, so it can't learn one the app mints later. The shell
-# accepts a well-formed one from its parent's environment.
-export ARIA_API_CREDENTIAL="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 [ -x "$BIN" ] || die "no $BIN (build it: go build -o build/bin/signin-proof ./cmd/signin-proof)"
-[ -x "$SERVER" ] || die "no $SERVER (build it: cd frontend && bun run build; go build -tags production -o build/bin/aria-server ./cmd/aria-server)"
-ELECTRON="$ROOT/electron/node_modules/.bin/electron"
-[ -x "$ELECTRON" ] || die "no $ELECTRON (cd electron && npm ci)"
+[ -x "$APP" ] || die "no $APP (build it: scripts/fetch-librespot-ffi.sh linux && go build -o build/bin/aria-fm ./cmd/aria.fm)"
 command -v jq >/dev/null || die "jq is required"
 command -v ss >/dev/null || die "ss (iproute2) is required to watch the consent ports"
 
-if ss -ltn 2>/dev/null | grep -q '127.0.0.1:34115'; then
-  die "something is already listening on 127.0.0.1:34115"
-fi
+# A running copy holds the single-instance lock: the app this rig starts
+# would hand over to it and exit, and the run would observe the wrong one.
+running=$(pgrep -f '(^|/)(aria-fm|aria\.fm[^ ]*\.AppImage)( |$)' | tr '\n' ' ')
+[ -z "$running" ] || die "aria.fm is already running (pid $running); quit it first"
 
 RECORDER="${ARIA_RECORDER:-gpu-screen-recorder}"
 if [ "$RECORD" = 1 ] && ! command -v "$RECORDER" >/dev/null; then
@@ -196,32 +196,24 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# run_phase NAME WAIT_MODE starts the capture, the port watcher and the app;
-# returns when the operator says so (sign-in) or after a timer (restart).
-# The capture attaches before the app starts so the first session transitions
-# aren't missed (aria.fm-tebo).
+# run_phase NAME WAIT_MODE starts the port watcher and the app with its
+# event capture on; returns when the operator says so (sign-in) or after a
+# timer (restart). The capture is the app's own, so it misses nothing from
+# its first session transition on (aria.fm-tebo).
 run_phase() {
   local name="$1" wait_mode="$2"
   local log="$OUT/$name.log" evs="$OUT/$name.events.jsonl" ports="$OUT/$name.ports"
-  local pidfile="$OUT/$name.electron.pid"
-  : > "$ports"; : > "$pidfile"
+  : > "$ports"; : > "$evs"
 
-  "$BIN" events -out "$evs" -connect-timeout 120s & local evpid=$!
+  local logfrom=0
+  [ -f "$APPLOG" ] && logfrom=$(stat -c %s "$APPLOG")
+
   watch_ports "$ports" & local portpid=$!
-  PIDS+=("$evpid" "$portpid")
+  PIDS+=("$portpid")
 
-  # electron/main.js tees the sidecar's streams to its own stdout, so this one
-  # pipe through redact captures both.
-  #
-  # The pid is written from inside because $! here is tee's, and killing tee
-  # SIGPIPEs the app instead of quitting it cleanly.
-  (
-    cd "$ROOT/electron" || exit 1
-    ARIA_SERVER_BIN="$SERVER" "$ELECTRON" . &
-    echo $! > "$pidfile"
-    wait $!
-  ) 2>&1 | "$BIN" redact | tee "$log" &
-  PIDS+=("$!")
+  ARIA_EVENTS="$evs" "$APP" >/dev/null 2>&1 &
+  local apppid=$!
+  PIDS+=("$apppid")
 
   if [ "$wait_mode" = "operator" ]; then
     printf '\n   Press ENTER here once a track is PLAYING on this machine.\n'
@@ -231,30 +223,35 @@ run_phase() {
     sleep "$RESTART_WAIT"
   fi
 
-  stop_app "$pidfile"
-  kill "$evpid" "$portpid" 2>/dev/null
-  wait "$evpid" 2>/dev/null
+  stop_app "$apppid"
+  kill "$portpid" 2>/dev/null
+  wait "$portpid" 2>/dev/null
+
+  # This phase's share of aria.log, redacted on the way out. The app rotates
+  # the file at open once it is past its cap; then the whole new file is
+  # this phase's.
+  local size=0
+  [ -f "$APPLOG" ] && size=$(stat -c %s "$APPLOG")
+  [ "$size" -lt "$logfrom" ] && logfrom=0
+  tail -c +$((logfrom + 1)) "$APPLOG" 2>/dev/null | "$BIN" redact > "$log"
 }
 
-# stop_app PIDFILE quits the shell the way closing the window does, then makes
-# sure the sidecar went with it. A surviving sidecar keeps :34115 bound, and
-# the next phase would read as a restart that did not resume.
+# stop_app PID quits the app the way the window's close does (MyGo quits on
+# SIGTERM), and escalates only if it is still there after 10s. A surviving
+# copy would hold the single-instance lock, and the next phase would hand
+# over to it.
 stop_app() {
-  local pidfile="$1" pid
-  pid="$(cat "$pidfile" 2>/dev/null)"
-  [ -n "$pid" ] && kill -TERM "$pid" 2>/dev/null
-  local waited=0
-  while [ "$waited" -lt 100 ]; do
-    ss -ltn 2>/dev/null | grep -q '127.0.0.1:34115' || break
+  local pid="$1" waited=0
+  kill -TERM "$pid" 2>/dev/null
+  while [ "$waited" -lt 100 ] && kill -0 "$pid" 2>/dev/null; do
     sleep 0.1; waited=$((waited + 1))
   done
-  # Escalate only if the port is still held, so a normal quit isn't hard-killed.
-  if ss -ltn 2>/dev/null | grep -q '127.0.0.1:34115'; then
-    note "the app did not release :34115 on SIGTERM; escalating"
-    [ -n "$pid" ] && kill -KILL "$pid" 2>/dev/null
-    pkill -x aria-server 2>/dev/null
+  if kill -0 "$pid" 2>/dev/null; then
+    note "the app did not quit on SIGTERM; escalating"
+    kill -KILL "$pid" 2>/dev/null
     sleep 2
   fi
+  wait "$pid" 2>/dev/null
 }
 
 # ------------------------------------------------------------ the run ------

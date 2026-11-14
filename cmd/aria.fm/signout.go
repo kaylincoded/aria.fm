@@ -14,17 +14,15 @@ func (s *shell) signOutConfirm(c *ui.Context, w float32) {
 	ui.DialogBase(c, &s.confirmSignOut, func(backdrop, panel ui.Element) {
 		backdrop.Background(withAlpha(k.scrim, 0.75))
 		// The overlay layer is outside the shell's root, so the panel
-		// names the app's face and ink itself.
-		panel.Width(400).MaxWidth(0.9*w).Padding(20).Gap(16).Radius(rounded).
+		// takes the body's text itself.
+		s.body(panel).Width(400).MaxWidth(0.9*w).Padding(20).Gap(16).Radius(rounded).
 			Background(k.card).BorderWidth(1).BorderColor(k.border).
-			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).
-			Font(fontSans).TextColor(k.foreground).Label("Sign out")
+			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Label("Sign out")
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon("log-out")).FontSize(16).TextColor(k.mutedForeground)
-			ui.Text(c, "Sign out of aria.fm?").FontSize(textSM).FontWeight(500)
+			textSM.on(ui.Text(c, "Sign out of aria.fm?")).FontWeight(500)
 		})
-		ui.Text(c, "This disconnects aria.fm from Spotify and stops playback. You'll need to sign in again to play anything.").
-			FontSize(textSM).TextColor(withAlpha(k.mutedForeground, 0.9))
+		textSM.on(ui.Text(c, "This disconnects aria.fm from Spotify and stops playback. You'll need to sign in again to play anything.")).TextColor(withAlpha(k.mutedForeground, 0.9))
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 			cancel := ui.ButtonBase(c.Key("cancel")).PaddingX(12).PaddingY(6).Radius(rounded).
 				Label("Cancel").AutoFocus()
@@ -35,7 +33,7 @@ func (s *shell) signOutConfirm(c *ui.Context, w float32) {
 			if cancel.Clicked() {
 				s.confirmSignOut = false
 			}
-			cancel.Children(func() { ui.Text(c, "Cancel").FontSize(textXS).TextColor(ink) })
+			cancel.Children(func() { textXS.on(ui.Text(c, "Cancel")).TextColor(ink) })
 
 			label := "Sign out"
 			if s.conn.busy {
@@ -52,7 +50,7 @@ func (s *shell) signOutConfirm(c *ui.Context, w float32) {
 				s.signOut()
 			}
 			out.Background(bg).Opacity(dim(s.conn.busy, 0.4)).Children(func() {
-				ui.Text(c, label).FontSize(textXS).TextColor(k.primaryFg)
+				textXS.on(ui.Text(c, label)).TextColor(k.primaryFg)
 			})
 		})
 	})

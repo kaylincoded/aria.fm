@@ -27,7 +27,7 @@ func (a *App) SetAutoplay(mode string) error {
 	default:
 		return fmt.Errorf("app: invalid autoplay mode %q", mode)
 	}
-	if err := a.settings.Update(func(s *settings.Settings) {
+	if err := a.updateSettings(func(s *settings.Settings) {
 		s.Playback.Autoplay = mode
 	}); err != nil {
 		return err
@@ -51,7 +51,7 @@ func (a *App) SetNormalisation(mode string) error {
 	default:
 		return fmt.Errorf("app: invalid normalisation mode %q", mode)
 	}
-	if err := a.settings.Update(func(s *settings.Settings) {
+	if err := a.updateSettings(func(s *settings.Settings) {
 		s.Playback.Normalisation = mode
 	}); err != nil {
 		return err
@@ -73,7 +73,7 @@ func (a *App) applyNormalisation() bool {
 		// Unsupported is the expected answer on an older pinned cdylib and
 		// says nothing is wrong; anything else is worth the line.
 		if !errors.Is(err, librespot.ErrSetNormalisationUnsupported) {
-			log.Printf("aria: normalisation not applied live: %v", err)
+			log.Printf("aria.fm: normalisation not applied live: %v", err)
 		}
 		return false
 	}
@@ -97,7 +97,7 @@ func (a *App) applyAutoplay(mode string) bool {
 	if err := a.librespot.SetAutoplay(m); err != nil {
 		// An older pinned cdylib has no such export; the account's own
 		// setting stands and there is nothing the user can do about it here.
-		log.Printf("aria: autoplay preference not applied: %v", err)
+		log.Printf("aria.fm: autoplay preference not applied: %v", err)
 		return false
 	}
 	// Before 0.1.8 the setter only seeded the next session.
@@ -112,7 +112,7 @@ func (a *App) SetHotkeyHints(mode string) error {
 	default:
 		return fmt.Errorf("app: invalid hotkey hints mode %q", mode)
 	}
-	return a.settings.Update(func(s *settings.Settings) {
+	return a.updateSettings(func(s *settings.Settings) {
 		s.UI.HotkeyHints = mode
 	})
 }
@@ -184,14 +184,14 @@ var themeRef = regexp.MustCompile(`^(?:aria|omarchy|(?:builtin|custom):[a-z0-9]+
 // detected; "builtin:<slug>" and "custom:<slug>" name a shipped or
 // user-authored theme.
 //
-// Validates shape, not slug: the catalog is the frontend's, rejecting unknown
+// Validates shape, not slug: the catalog is the UI's, rejecting unknown
 // names would break settings written by a newer build, and an unresolvable
 // theme falls back to the native palette harmlessly.
 func (a *App) SetTheme(ref string) error {
 	if !themeRef.MatchString(ref) {
 		return fmt.Errorf("app: invalid theme reference %q", ref)
 	}
-	return a.settings.Update(func(s *settings.Settings) {
+	return a.updateSettings(func(s *settings.Settings) {
 		s.UI.Theme = ref
 	})
 }

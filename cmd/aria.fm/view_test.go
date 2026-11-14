@@ -160,7 +160,7 @@ func TestScreenshots(t *testing.T) {
 }
 
 // Buttons and links keep the arrow, as Tailwind v4's preflight leaves a
-// <button>; only what the frontend gives cursor-pointer (a playable row,
+// <button>; only what the 0.8.x app gives cursor-pointer (a playable row,
 // an album card, a palette row, the sliders) shows the hand.
 func TestCursorStaysOnButtons(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
@@ -192,7 +192,7 @@ func TestCursorStaysOnButtons(t *testing.T) {
 }
 
 // A click on the seek line seeks once, however long the button is held:
-// the web bar commits on pointerup. Each frame of a held press used to send
+// the 0.8.x app's bar commits on pointerup. Each frame of a held press used to send
 // its own Seek, and librespot restarted the same spot over and over.
 func TestSeekClickSeeksOnce(t *testing.T) {
 	_, tt, calls := newTestShell(t, 1280, 800, false)
@@ -346,8 +346,9 @@ func TestArtistNamesAreSpaced(t *testing.T) {
 	shot(t, tt, "artists-comma")
 	a, _ := tt.Find("Ninth Key")
 	b, _ := tt.Find("Ekoh")
-	// A comma and a space at 12px are some 6 DIPs; a comma alone, 3.
-	if gap := b.X - (a.X + a.W); gap < 5 {
+	// A comma and a space at 12px are 5.3 DIPs, 4.9 in the body's tracking
+	// (0.16 off each); a comma alone, 2.
+	if gap := b.X - (a.X + a.W); gap < 4 {
 		t.Errorf("%.1f DIPs between two artists: the comma's space is missing", gap)
 	}
 }

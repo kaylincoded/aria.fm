@@ -100,6 +100,46 @@ func TestLyricsManualScrollPausesFollow(t *testing.T) {
 	}
 }
 
+// When the manual-scroll pause ends the page goes back to the active line at
+// once: LyricsPage.tsx's recenter effect depends on autoPaused (:375-379),
+// so it runs the moment the pause ends, not at the next line
+// (aria.fm-i24e.19.49).
+func TestLyricsResumeRecenters(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	// Paused, so no line boundary comes along to do the recentering.
+	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: false, ProgressMs: 150_000, RepeatState: "off"}, tt.Now())
+	s.lyricsOpen = true
+	settle(tt)
+	st := lyricsStateOf(s)
+	tt.Advance(2 * time.Second)
+	settle(tt)
+	home := st.scroll.Y
+	tt.Scroll(640, 400, 0, -300)
+	settle(tt)
+	if !st.autoPaused {
+		t.Fatalf("the wheel didn't pause auto-follow (Y %.0f, then %.0f)", home, st.scroll.Y)
+	}
+	away := st.scroll.Y
+	if d := away - home; d < 100 && d > -100 {
+		t.Fatalf("the wheel moved the page from %.0f to %.0f only", home, away)
+	}
+	tt.Advance(lyricsAutoResume + time.Second)
+	settle(tt)
+	// The scroll back rides the line fades' 900ms.
+	tt.Advance(2 * time.Second)
+	settle(tt)
+	if st.autoPaused {
+		t.Fatal("auto-follow never resumed")
+	}
+	if d := st.scroll.Y - home; d > 2 || d < -2 {
+		t.Errorf("auto-follow resumed and the page stayed where the listener left it (Y %.0f, home %.0f): it waits for the next line, which never comes while paused", st.scroll.Y, home)
+	}
+	// Going back is our own scroll, not a new manual one.
+	if st.autoPaused {
+		t.Error("the scroll back to the active line paused auto-follow again")
+	}
+}
+
 // UNSYNCED lyrics are a plain centered list: no follow, and the footer says so.
 func TestLyricsUnsynced(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)

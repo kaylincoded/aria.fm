@@ -21,22 +21,16 @@ import (
 // a reading that cannot be vouched for says so rather than echoing the last
 // thing it heard.
 
-// conn is the two connectivity axes, the link to aria.fm's service, and the
-// one busy flag App.tsx's run() holds while a sign-in, sign-out or retry is
-// in flight. It belongs to the main thread.
+// conn is the two connectivity axes and the one busy flag App.tsx's run()
+// holds while a sign-in, sign-out or retry is in flight. It belongs to the
+// main thread.
+//
+// The 0.8.x app also tracked its link to the aria-server process: no
+// credential for it (CredentialStage), the process gone, and playback
+// carried over from a process that died (aria.fm-hl3n.6, aria.fm-ry1t).
+// The backend is in-process now, so none of the three can happen and none
+// is kept (aria.fm-i24e.34).
 type conn struct {
-	// unauthorized is lib/backend's link === "unauthorized": the window
-	// holds no credential for aria.fm's service, so every call would be
-	// refused (aria.fm-hl3n.6). In-process there is no link to lose, so
-	// nothing here sets it — CredentialStage is ported because App.tsx
-	// shows it, and the fixture is what reaches it.
-	unauthorized bool
-	// backendDown is link === "closed", and carried a playback snapshot
-	// left by a process that died (aria.fm-ry1t). Neither arises in-process
-	// either; both feed transportMode as the frontend feeds it.
-	backendDown bool
-	carried     bool
-
 	reach app.ReachStatePayload
 	// attempt, maxAttempts and nextRetryMs are the rest of
 	// SessionStatePayload, which the reconnecting strip counts down.
@@ -102,11 +96,11 @@ func reachAgeMs(reach app.ReachStatePayload, now time.Time) (ms int64, known boo
 	return max(0, now.UnixMilli()-reach.LastOKUnixMs), true
 }
 
-// reachBannerLabel is the sentence on the strip, verbatim, as the Electron
-// UI had it: the outage harness that classified by matching it went with
-// that UI (aria.fm-i24e.4), but a rebuilt one would match the same line. It says "retrying" because the backend
-// is, every two seconds; a retry button would offer what is already
-// happening.
+// reachBannerLabel is the sentence on the strip, verbatim, as the 0.8.x app
+// had it: the outage harness that classified by matching it went with that
+// app (aria.fm-i24e.4), but a rebuilt one would match the same line. It
+// says "retrying" because the backend is, every two seconds; a retry button
+// would offer what is already happening.
 func reachBannerLabel(ageMs int64, known bool) string {
 	if !known {
 		return "Can't reach Spotify — retrying."
@@ -131,31 +125,19 @@ func fmtAge(ms int64) string {
 
 // transportMode is what the transport is allowed to do (aria.fm-o8dt):
 //
-//	live    — a backend process holds this playback; everything works.
-//	down    — the backend process itself is unreachable.
-//	carried — a backend is back, but playback came from a process that died.
-//	stale   — the backend is alive and cannot reach Spotify. The track
-//	          stays; the position is withheld, since it was last confirmed
-//	          earlier.
+//	live  — the backend reaches Spotify; everything works.
+//	stale — the backend cannot reach Spotify. The track stays; the
+//	        position is withheld, since it was last confirmed earlier.
 type transportMode string
 
 const (
-	transportLive    transportMode = "live"
-	transportDown    transportMode = "down"
-	transportCarried transportMode = "carried"
-	transportStale   transportMode = "stale"
+	transportLive  transportMode = "live"
+	transportStale transportMode = "stale"
 )
 
-// transportFor orders the three inputs by how little is known. A dead
-// backend subsumes a Spotify outage: if the process is gone, its last word
-// about Spotify is as stale as everything else it said.
-func transportFor(backendDown, carried, reachLost bool) transportMode {
-	switch {
-	case backendDown:
-		return transportDown
-	case carried:
-		return transportCarried
-	case reachLost:
+// transportFor reads the mode off reachability.
+func transportFor(reachLost bool) transportMode {
+	if reachLost {
 		return transportStale
 	}
 	return transportLive
@@ -187,10 +169,9 @@ func progressTitle(lastKnownMs int, ageMs int64, known bool, fmtMs func(int) str
 	return "Position unconfirmed for " + fmtAge(ageMs) + " — last known " + at
 }
 
-// transportMode is the shell's reading of the three axes. In-process the
-// first two are always false; reachability is the one that moves.
+// transportMode is the shell's reading of reachability.
 func (s *shell) transportMode() transportMode {
-	return transportFor(s.conn.backendDown, s.conn.carried, s.conn.reach.State == app.ReachLost)
+	return transportFor(s.conn.reach.State == app.ReachLost)
 }
 
 // parked is NowPlayingBar's: every control that needs a player with this
@@ -207,7 +188,9 @@ func (s *shell) positionReadout(c *ui.Context, t *types.Track) {
 	if !vouched {
 		label, ink = unvouchedTime, withAlpha(k.mutedForeground, 0.45)
 	}
-	el := ui.Text(c, label+" / "+fmtTime(t.DurationMs)).Font(fontMono).FontSize(text10).
+	readout := label + " / " + fmtTime(t.DurationMs)
+	s.rig.readout(readout)
+	el := text10.on(ui.Text(c, readout).Font(fontMono)).
 		FontFeatures("tnum").TextColor(ink).Margin(0, 4, 0, 0).SingleLine()
 	if !vouched {
 		// App.tsx passes no age here, so the tooltip names the position
@@ -216,7 +199,8 @@ func (s *shell) positionReadout(c *ui.Context, t *types.Track) {
 	}
 }
 
-// retryConnect is App.tsx's handleRetryConnect.
+// retryConnect asks the backend to reconnect now, under the busy flag
+// (App.tsx's handleRetryConnect).
 func (s *shell) retryConnect() { s.runBusy("retry-connect", s.b.RetryConnect) }
 
 // runBusy is App.tsx's run(): the one busy flag every stage, dialog and

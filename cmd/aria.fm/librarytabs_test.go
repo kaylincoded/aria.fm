@@ -134,7 +134,7 @@ func TestFilterScopesEveryTab(t *testing.T) {
 }
 
 // The filter reaches past the streamed pages, and folds diacritics as the
-// frontend does.
+// 0.8.x app did.
 func TestFilterMatchesTheWholeCollectionAndFolds(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	// "Zephyr" tracks live past the first page of 50.
@@ -258,7 +258,7 @@ func TestShuffleMatchesPlaysTheMatches(t *testing.T) {
 }
 
 // Switching tabs starts the new tab at its top, as all four share one
-// scroller in the frontend.
+// scroller, as they did in the 0.8.x app.
 func TestTabSwitchScrollsToTop(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.songs.list.ScrollTo(40, ui.Start)

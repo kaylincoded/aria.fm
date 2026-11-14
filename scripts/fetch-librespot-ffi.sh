@@ -24,8 +24,8 @@ cd "$(dirname "$0")/.."
 . scripts/gitlab-curl.sh
 
 TARGET="${1:-${TARGET_GOOS:-linux}}"
-# A universal mac build lipo's one sidecar per arch, each embedding its
-# own-arch cdylib, so darwin is staged once per arch.
+# A universal mac build embeds a universal dylib, which package-native.sh
+# lipos from the two single-arch ones, so darwin is staged once per arch.
 ARCH="${2:-}"
 
 # hash_file prints a sha256 of $1, or nothing if no hasher is available.
@@ -262,8 +262,8 @@ SRC="${LIBRESPOT_FFI_LIB:-}"
 if [ -z "$SRC" ] && [ "$TARGET" = "linux" ]; then
   SRC="${LIBRESPOT_FFI_SO:-}"
 fi
-# Per-arch vars win for darwin: one LIBRESPOT_FFI_LIB would embed the same
-# dylib in both universal sidecars.
+# Per-arch vars win for darwin: one LIBRESPOT_FFI_LIB would put the same
+# dylib in both halves of the universal one.
 if [ "$TARGET" = "darwin" ]; then
   case "$ARCH" in
     arm64)  SRC="${LIBRESPOT_FFI_LIB_ARM64:-$SRC}" ;;

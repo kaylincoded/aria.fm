@@ -7,14 +7,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// darwinShell is lib/platform's isDarwinShell: on macOS the window's title
-// bar is hidden and its traffic lights inset over the content, as the
-// Electron shell's titleBarStyle "hiddenInset" did (main.go). A variable so
-// a test can draw the darwin layout anywhere.
+// darwinShell is v0.8.2's lib/platform isDarwinShell: on macOS the window's
+// title bar is hidden and its traffic lights inset over the content, as the
+// Electron shell's titleBarStyle "hiddenInset" did (electron/main.js). A
+// variable so a test can draw the darwin layout anywhere.
 var darwinShell = runtime.GOOS == "darwin"
 
 // titleBandH is the one title band's height while the traffic lights show:
-// the preload's 50px drag strip, which the lights center in.
+// the 50px drag strip the 0.8.x app's preload laid down, which the lights
+// center in.
 const titleBandH = 52
 
 // titleBarStyle is the window's: hidden and inset on macOS, the platform's
@@ -40,9 +41,10 @@ func (s *shell) readLights(c *ui.Context) {
 
 // brandBand sizes a band of brand chrome: h-10 with px of padding across,
 // or, at the window's top while the lights show, the title band with the
-// wordmark beside them, and a handle that drags the window — the preload's
-// drag strip, which MyGo can't layer under the band's controls, so the band
-// itself is the handle and its buttons, painted over it, keep their clicks.
+// wordmark beside them, and a handle that drags the window — the 0.8.x
+// preload's drag strip, which MyGo can't layer under the band's controls,
+// so the band itself is the handle and its buttons, painted over it, keep
+// their clicks.
 func (s *shell) brandBand(e ui.Element, px float32, atTop bool) ui.Element {
 	if !atTop || !s.lightsOn {
 		return e.Height(bandH).PaddingX(px)

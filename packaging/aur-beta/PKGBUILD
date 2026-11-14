@@ -1,4 +1,4 @@
-# Maintainer: Kaylin Aurora <kaylin@cmdly.dev>
+# Maintainer: Cmdly
 pkgname=aria-fm-beta-bin
 # The release candidate this packages, as tagged; pkgver is the same
 # version as pacman spells it (no hyphen: 0.9.0rc1, which vercmp sorts
@@ -61,6 +61,8 @@ package() {
   install -Dm644 aria-fm.png "${pkgdir}/usr/share/icons/hicolor/512x512/apps/aria-fm.png"
   install -Dm644 fm.aria.Client.metainfo.xml "${pkgdir}/usr/share/metainfo/fm.aria.Client.metainfo.xml"
   install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  # The licenses of everything the executable links and embeds.
+  install -Dm644 THIRD-PARTY-NOTICES.txt "${pkgdir}/usr/share/licenses/${pkgname}/THIRD-PARTY-NOTICES.txt"
   # Who installed this copy (aria.fm-pekr.8): Preferences reads it to show
   # the command that moves the install to the beta package and back.
   install -d "${pkgdir}/usr/share/aria-fm"

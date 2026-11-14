@@ -1,14 +1,13 @@
 # Source Tree Analysis — aria.fm
 
-**Updated:** 2026-10-31 (the native cut-over, aria.fm-i24e)
+**Updated:** 2026-11-13 (read against the tree, aria.fm-i24e.34)
 
 ```
 aria.fm/
 ├── cmd/
 │   ├── aria.fm/                  # ENTRY POINT — the app: the whole UI in MyGo's native ui package, app.App in-process
 │   │   ├── main.go               #   single-instance lock, logging, fonts, window, menu; -fixture for canned data
-│   │   ├── live.go               #   openApp (provider registry, librespot, audio, settings, imgproxy → app.New),
-│   │   │                         #   loadLive (startup seeds), emitter (App events → win.Update on the main thread)
+│   │   ├── live.go               #   loadLive (startup seeds), emitter (App events → win.Update on the main thread)
 │   │   ├── backend.go            #   Backend: every app.App method the UI calls (the live app, the fixture and tests satisfy it)
 │   │   ├── shell.go, nav.go      #   signed-in layout, route stack, run/do (backend calls off the main thread)
 │   │   ├── load.go, libset.go    #   fetch-once values that redraw when they land; saved / followed state
@@ -19,15 +18,21 @@ aria.fm/
 │   │   ├── theme*.go, omarchy.go #   theme engine, catalog, validation, Omarchy desktop theme
 │   │   ├── shader.go, frost.go, backdropblur.go, hero*.go, motion.go, zoom.go, …
 │   │   ├── applog*.go            #   aria.log in MyGo's logs dir, rotated at 10 MB, per-OS terminal detection
-│   │   ├── uiprefs.go            #   ui.json: sidebar mode and zoom
+│   │   ├── uiprefs.go            #   ui.json: sidebar mode, zoom, notices already shown
+│   │   ├── electronapp*.go, electronprofile.go, oldinstall*.go
+│   │   │                         #   the hand-over from 0.8.x: close a still-running one, sweep its Chromium
+│   │   │                         #   profile once (cutover.json), name a per-machine Windows install left behind
+│   │   ├── nowplaying*.go        #   macOS Now Playing and media keys on MyGo's NowPlaying (internal/nowplaying decides)
 │   │   ├── fixture*.go           #   canned data for -fixture and the tests
 │   │   ├── *_test.go             #   harness_test.go draws real frames (ARIA_SHOTS=<dir> saves PNGs); e2e and parity tests
-│   │   ├── icons_gen.go          #   generated lucide glyphs (tools/genicons.py)
+│   │   ├── icons_gen.go          #   generated lucide glyphs (tools/icons.txt → genicons.py)
 │   │   ├── fonts/                #   Creato Display + Louis George Café, go:embed'ed, with their licenses
-│   │   ├── testdata/vibrant/     #   palette-extraction fixtures
+│   │   ├── testdata/             #   vibrant/: palette-extraction fixtures; themeschema/: theme-document parse cases
 │   │   ├── tools/                #   genicons.py and the parity_*.py checkers
 │   │   ├── PORTING.md            #   how the TSX was ported and where new UI code goes
 │   │   └── PARITY.md             #   per-file parity ledger against the deleted TSX, deliberate deviations included
+│   ├── finish-deb/               # finishes mygo's deb: postinst, desktop keys, control fields, copyright file
+│   ├── perf-harness/             # the in-process perf gate (scripts/perf-harness.sh)
 │   ├── signin-proof/             # the C-2 sign-in recording rig's Go half (keyring presence, redaction, verdict)
 │   └── *-smoke, *-probe, radio-*  # standalone diagnostics: audio, auth, ffi, librespot, webapi, credits, frost,
 │                                 #   keymaster(-webapi), spclient, update, autoplay-session, radio-autoplay/-probe/-verify
@@ -40,6 +45,8 @@ aria.fm/
 │   ├── play_recovery.go          #   device-race 404 retry during dealer reconnect
 │   └── station_cache.go          #   100-track snapshot per radio seed
 ├── internal/                     # Go subsystems (injected into App; librespot/audio/store may be nil)
+│   ├── boot/                     # boot.Open: provider registry, librespot, audio, cache, settings, imgproxy → app.New
+│   ├── repocheck/                # tests only: checks over the repository's own files (docs, gofmt, product name, …)
 │   ├── audio/                    # Player: io.Pipe-backed Write, post-buffer gain, drain-on-pause
 │   │   ├── backend.go            #   sink interface; backend_oto.go (mac/win) · backend_alsa_linux.go (purego ALSA)
 │   │   └── eq/                   #   10-band RBJ peaking-biquad cascade on the s16le path, presets, headroom trim
@@ -53,7 +60,7 @@ aria.fm/
 │   │   │                         #   windows; ARIA_LIBRESPOT_FFI is the only override
 │   │   └── embedded/             #   staged cdylibs (.gitignored; scripts/fetch-librespot-ffi.sh)
 │   ├── mpris/                    # MPRIS D-Bus service (linux; no-op stub elsewhere)
-│   ├── nowplaying/               # macOS MPNowPlayingInfoCenter + MPRemoteCommandCenter (stub elsewhere)
+│   ├── nowplaying/               # what macOS Now Playing shows and when (pure Go; the system side is MyGo's, in cmd/aria.fm)
 │   ├── radio/                    # autoplay station resolve + endless paging / dedup
 │   ├── secretstore/              # OS keyring for provider secrets (go-keyring)
 │   ├── settings/                 # settings.json (volume, cache cap, EQ, playback, auto-update, What's New)
@@ -63,8 +70,7 @@ aria.fm/
 │   │                             #   .app swap on macOS, NSIS installer on windows
 │   ├── upstream/                 # time spent waiting on remote services
 │   ├── webapi/                   # Spotify Web API client (typed; retry on 5xx/429; credits, lyrics)
-│   ├── whatsnew/                 # "What's New" bullets from docs/releases front matter
-│   └── library/, lyrics/, playback/, search/   # empty (.gitkeep only)
+│   └── whatsnew/                 # "What's New" bullets from docs/releases front matter
 ├── pkg/types/spotify.go          # shared DTOs (Track, Album, PlaybackState, …)
 ├── docs/
 │   ├── releases/                 # per-tag notes (Go package: releases.go embeds them for whatsnew)
@@ -75,7 +81,7 @@ aria.fm/
 │                                 #   metainfo) · homebrew/aria-fm.rb · icon/ (png, icns) · screenshots/ · README.md
 ├── scripts/                      # package-native.sh, fetch-librespot-ffi.sh, pin-librespot-ffi.sh, the CI gates,
 │                                 #   release (release-manifest, release-notes, sign-release, verify-release-signatures,
-│                                 #   bump-aur, publish-aur/apt/copr), mac signing (mac-sign-app, mac-notarize,
+│                                 #   bump-aur, publish-aur/apt/copr), mac signing (mac-notarize,
 │                                 #   mac-signing-keychain, verify-mac-signature), ci-local, install-hooks, c4/, …
 ├── mygo.json                     # app description for `mygo build`: name, slug aria-fm, identifier, icons, main ./cmd/aria.fm
 ├── Taskfile.yml                  # dev / build / test / lint / librespot:stage
@@ -84,7 +90,9 @@ aria.fm/
 ├── aria-fm-release.pub           # minisign public key the updater verifies against
 ├── .config/wt.toml               # worktree pre-start hook: stages the cdylib
 ├── .githooks/pre-push            # bd hooks, then scripts/ci-local.sh
-└── go.mod, go.sum, .gitlab-ci.yml, .copr/Makefile, .gitlab/issue_templates/, resources/, README.md, AGENTS.md, LICENSE
+├── resources/                    # empty in git: package-native.sh stages LICENSE and the notices here for mygo to ship
+├── notices.go, THIRD-PARTY-NOTICES.txt   # the generated notices, embedded for Preferences ▸ About
+└── go.mod, go.sum, .gitlab-ci.yml, .golangci.yml, .copr/Makefile, .gitlab/issue_templates/, README.md, AGENTS.md, LICENSE
 ```
 
 The Spotify provider (`aria.fm/provider/spotify`, including the OAuth PKCE
@@ -94,8 +102,8 @@ required from `go.mod`, not directories in this tree.
 ## Entry points
 
 - **`cmd/aria.fm/main.go`** — process entry. Takes the single-instance lock,
-  sets up logging and fonts, and in `WhenReady` calls `openApp()`
-  (`live.go`), which registers the Spotify provider with the SDK host, opens
+  sets up logging and fonts, and in `WhenReady` calls `boot.Open()`
+  (`internal/boot`), which registers the Spotify provider with the SDK host, opens
   `librespot`, `audio`, `cache` and `settings`, and calls `app.New(...)`
   (which opens `store`). It then creates the window, installs the `emitter`,
   starts `App.Startup()` (librespot session if signed in, MPRIS / Now

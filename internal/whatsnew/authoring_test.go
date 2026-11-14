@@ -8,8 +8,8 @@ import (
 	"aria.fm/docs/releases"
 )
 
-// aria.fm-a6ij. The frontend splits each bullet on " — " into a headline and
-// a body (WhatsNew.tsx, splitBullet) and takes the leading emoji off the
+// aria.fm-a6ij. The UI splits each bullet on " — " into a headline and
+// a body (splitBullet in cmd/aria.fm/whatsnew.go) and takes the leading emoji off the
 // front (splitLeadingEmoji). The YAML doesn't encode that shape, so these
 // walk the authored files and enforce it.
 
@@ -59,7 +59,7 @@ func TestEveryBulletHasADescription(t *testing.T) {
 	}
 }
 
-// The frontend takes a leading emoji off every bullet and renders it in its
+// The UI takes a leading emoji off every bullet and renders it in its
 // own column. A bullet without one leaves a hole in that column, and the
 // first word moves into it.
 func TestEveryBulletLeadsWithAnEmoji(t *testing.T) {

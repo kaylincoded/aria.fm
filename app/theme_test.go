@@ -7,7 +7,7 @@ import (
 )
 
 // aria.fm-dxxs. SetTheme validates the SHAPE of a theme reference, not the
-// slug, because the catalog lives in the frontend. Rejecting unknown slugs
+// slug, because the catalog lives in the UI. Rejecting unknown slugs
 // would make a newer build's settings file unloadable after a downgrade; an
 // unresolvable theme just falls back to the native palette.
 func TestSetThemeAcceptsShapeNotSlug(t *testing.T) {

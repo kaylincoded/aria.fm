@@ -256,12 +256,6 @@ func TestPresets(t *testing.T) {
 			t.Errorf("flat preset must be all zeros, got %v", p.Gains)
 		}
 	}
-	if _, ok := PresetByName("rock"); !ok {
-		t.Error("PresetByName(rock) not found")
-	}
-	if _, ok := PresetByName("nope"); ok {
-		t.Error("PresetByName(nope) must not match")
-	}
 }
 
 // Band gains must clamp at ±MaxGainDB rather than accept wild values
@@ -295,7 +289,7 @@ func peakOf(t *testing.T, gains [BandCount]float64) (peak, makeup float64) {
 	e := New(44100)
 	e.SetGains(gains)
 	c := e.cfg.Load()
-	var raw [BandCount]biquad = c.coeffs
+	raw := c.coeffs
 	m := makeupFor(&raw, 44100)
 	p := 0.0
 	for i := 0; i < 1024; i++ {

@@ -77,7 +77,7 @@ func TestUpdateKeepsProviderSettings(t *testing.T) {
 	}
 }
 
-// Provider settings are the provider's: they never reach the frontend,
+// Provider settings are the provider's: they never reach the UI,
 // which reads and writes Settings.
 func TestProviderSettingsStayOutOfSettings(t *testing.T) {
 	s, _ := NewStore(writeProfile(t, existingProfile))

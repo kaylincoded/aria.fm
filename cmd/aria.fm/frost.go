@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"time"
 
@@ -26,9 +27,10 @@ const frostOpacity = 0.12
 
 // frostPanel draws fn inside the panel. heroURL is the same images[0] the
 // page registers as its backdrop, so the frost always matches it, and
-// scroller the page's scroll container, which the hero layer is aligned to.
+// stage the box of the page's scroll container, which the hero layer is
+// aligned to.
 // pad is the panel's own padding (the className's p-2 and the like).
-func (s *shell) frostPanel(c *ui.Context, key, heroURL string, scroller ui.Element, pad float32, fn func()) {
+func (s *shell) frostPanel(c *ui.Context, key, heroURL string, stage ui.Rect, pad float32, fn func()) {
 	k := &s.k
 	panel := ui.Column(c.Key("frost-" + key)).Clip().Radius(rounded).
 		BorderWidth(1).BorderColor(withAlpha(k.border, 0.5)).Background(withAlpha(k.card, 0.4))
@@ -39,7 +41,6 @@ func (s *shell) frostPanel(c *ui.Context, key, heroURL string, scroller ui.Eleme
 	// scrolls, so the last frame's is this frame's; the panel's moves
 	// every frame of a scroll, and placing the frost from it drew it a
 	// frame behind — the flicker on scroll.
-	stage := scroller.Bounds()
 	bmp := s.art.frost(heroURL)
 	_, wh := c.Size()
 	// FrostPanel fades its copy in over 300ms once it has loaded; here it
@@ -71,63 +72,80 @@ func (s *shell) frostPanel(c *ui.Context, key, heroURL string, scroller ui.Eleme
 }
 
 // frost returns the blurred rendition of the hero at url, or nil while it is
-// made or when it can't be: the panel then draws without it, as the web one
-// does for an unproxied URL.
+// made or when it can't be: the panel then draws without it, as the 0.8.x
+// app's did for an unproxied URL. A load that fails is tried again as that
+// app's useImgRetry did (artretry.go).
 func (a *artwork) frost(url string) *ui.Bitmap {
 	if url == "" {
 		return nil
 	}
 	key := "frost:" + url
 	if bmp, ok := a.m[key]; ok {
+		if bmp == nil {
+			a.asking(key)
+		} else {
+			a.used(key)
+		}
 		return bmp
 	}
 	a.m[key] = nil
-	go func() {
-		a.slots <- struct{}{}
-		bmp := a.fetchFrost(url)
-		<-a.slots
-		if bmp != nil {
-			a.update(func() { a.m[key] = bmp })
+	a.start(key, func() (func(), bool) {
+		bmp, none := a.renderFrost(url)
+		switch {
+		case bmp != nil:
+			return func() { a.keep(key, bmp, false) }, true
+		case none:
+			return nil, true
 		}
-	}()
+		return nil, false
+	})
 	return nil
 }
 
 func (a *artwork) fetchFrost(url string) *ui.Bitmap {
+	bmp, _ := a.renderFrost(url)
+	return bmp
+}
+
+// renderFrost loads the blurred rendition of the hero at url. none says
+// there isn't one to be had, which is an answer; a nil bitmap without it
+// is a load that failed and is worth asking for again.
+func (a *artwork) renderFrost(url string) (bmp *ui.Bitmap, none bool) {
 	if a.images != nil {
 		// The proxy's ?frost=1, cached beside the cover. An unproxied URL
-		// has no rendition, as the web's 404: the panel goes without.
+		// has no rendition, as the 0.8.x proxy's 404: the panel goes
+		// without.
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		frosted, err := a.images.FrostImage(ctx, url)
 		if err != nil {
-			return nil
+			return nil, errors.Is(err, imgproxy.ErrNotProxied)
 		}
 		bmp, err := ui.DecodeBitmap(frosted)
 		if err != nil {
-			return nil
+			return nil, false
 		}
-		return bmp
+		return bmp, false
 	}
 	resp, err := a.client.Get(url)
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
-		return nil
+		return nil, false
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	frosted, err := imgproxy.FrostRendition(data)
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	bmp, err := ui.DecodeBitmap(frosted)
+	bmp, err = ui.DecodeBitmap(frosted)
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	return bmp
+	return bmp, false
 }

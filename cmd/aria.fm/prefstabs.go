@@ -33,21 +33,21 @@ func (s *shell) cacheTab(c *ui.Context, p *prefs) {
 	ui.Column(c).Gap(24).Children(func() {
 		ui.Column(c).Gap(8).Children(func() {
 			ui.Row(c).AlignItems(ui.Baseline).Justify(ui.SpaceBetween).Children(func() {
-				ui.Text(c, "Audio cache limit").FontSize(textSM).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
-				ui.Text(c, formatGiBLabel(p.draftGiB)).Font(fontMono).FontSize(textXS).
+				textSM.on(ui.Text(c, "Audio cache limit")).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
+				textXS.on(ui.Text(c, formatGiBLabel(p.draftGiB)).Font(fontMono)).
 					TextColor(withAlpha(k.mutedForeground, 0.8))
 			})
 			s.cacheSlider(c, p)
 			ui.Row(c).Justify(ui.SpaceBetween).Children(func() {
 				for _, caption := range []string{"0 — UNLIMITED", "50 GIB"} {
-					ui.Text(c, caption).Key(caption).Font(fontMono).FontSize(text10).LetterSpacing(1).
+					text10.on(ui.Text(c, caption).Key(caption).Font(fontMono)).LetterSpacing(1).
 						TextColor(withAlpha(k.mutedForeground, 0.5))
 				}
 			})
-			ui.Text(c, "Audio you've played is kept on disk, so hearing it again doesn't download it again. "+
+			textXS.on(ui.Text(c, "Audio you've played is kept on disk, so hearing it again doesn't download it again. "+
 				"Past this size, whatever you played longest ago is deleted first. Changing the limit "+
 				"reconnects to Spotify, which stops playback for a moment.").
-				Margin(4, 0, 0, 0).FontSize(textXS).LineHeight(1.625).TextColor(withAlpha(k.mutedForeground, 0.6))
+				Margin(4, 0, 0, 0)).LineHeight(1.625).TextColor(withAlpha(k.mutedForeground, 0.6))
 			ui.Row(c).Margin(8, 0, 0, 0).Gap(8).Children(func() {
 				apply := s.primaryButton(c, "cache-apply", "Apply", textSM, rounded, !dirty || p.busy)
 				if apply.Clicked() && dirty && !p.busy {
@@ -63,7 +63,7 @@ func (s *shell) cacheTab(c *ui.Context, p *prefs) {
 					if b.Clicked() && !p.busy {
 						p.draftGiB = persisted
 					}
-					b.Children(func() { ui.Text(c, "Reset").FontSize(textSM).TextColor(ink) })
+					b.Children(func() { textSM.on(ui.Text(c, "Reset")).TextColor(ink) })
 				}
 			})
 		})
@@ -71,12 +71,12 @@ func (s *shell) cacheTab(c *ui.Context, p *prefs) {
 		s.prefsRule(c, "cache-rule")
 
 		ui.Column(c).Gap(8).Children(func() {
-			ui.Text(c, "Storage").FontSize(textSM).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
+			textSM.on(ui.Text(c, "Storage")).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
 			switch {
 			case statsDone && stats.Enabled:
 				ui.Column(c).Children(func() {
-					ui.Text(c, "used "+fmtBytes(stats.UsedBytes)+" · "+itoa(stats.FileCount)+" files").
-						Font(fontMono).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8))
+					textXS.on(ui.Text(c, "used "+fmtBytes(stats.UsedBytes)+" · "+itoa(stats.FileCount)+" files").
+						Font(fontMono)).TextColor(withAlpha(k.mutedForeground, 0.8))
 					// The breakdown: cover art and audio call for different
 					// responses, so a single total isn't actionable
 					// (aria.fm-5eld).
@@ -87,22 +87,21 @@ func (s *shell) cacheTab(c *ui.Context, p *prefs) {
 								if part.LimitBytes > 0 {
 									line += " / " + fmtBytes(part.LimitBytes)
 								}
-								ui.Text(c, line).Key(part.Name).Font(fontMono).FontSize(textXS).
+								textXS.on(ui.Text(c, line).Key(part.Name).Font(fontMono)).
 									TextColor(withAlpha(k.mutedForeground, 0.6))
 							}
 						})
 					}
-					ui.Text(c, stats.Path).Margin(4, 0, 0, 0).Font(fontMono).FontSize(textXS).
+					textXS.on(ui.Text(c, stats.Path).Margin(4, 0, 0, 0).Font(fontMono)).
 						TextColor(withAlpha(k.mutedForeground, 0.5)).SingleLine().MinWidth(0)
 				})
 			case statsDone:
-				ui.Text(c, "cache unavailable on this system").FontSize(textXS).
+				textXS.on(ui.Text(c, "cache unavailable on this system")).
 					TextColor(withAlpha(k.mutedForeground, 0.6))
 			}
 			if p.confirmingClear {
 				ui.Row(c).Margin(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "Remove all cached audio, cover art and metadata? Active playback will restart.").
-						FontSize(textXS).TextColor(withAlpha(k.foreground, 0.8)).Grow(1).Basis(0).MinWidth(0)
+					textXS.on(ui.Text(c, "Remove all cached audio, cover art and metadata? Active playback will restart.")).TextColor(withAlpha(k.foreground, 0.8)).Grow(1).Basis(0).MinWidth(0)
 					confirm := ui.ButtonBase(c.Key("cache-confirm")).PaddingX(12).PaddingY(4).Radius(rounded).
 						Label("Confirm").Disabled(p.busy)
 					bg := k.destructive
@@ -113,7 +112,7 @@ func (s *shell) cacheTab(c *ui.Context, p *prefs) {
 						s.clearCache(p)
 					}
 					confirm.Background(bg).Opacity(dim(p.busy, 0.3)).Children(func() {
-						ui.Text(c, "Confirm").FontSize(textXS).TextColor(k.destructiveFg)
+						textXS.on(ui.Text(c, "Confirm")).TextColor(k.destructiveFg)
 					})
 					cancel := ui.ButtonBase(c.Key("cache-cancel")).PaddingX(12).PaddingY(4).Label("Cancel").
 						Disabled(p.busy)
@@ -124,7 +123,7 @@ func (s *shell) cacheTab(c *ui.Context, p *prefs) {
 					if cancel.Clicked() {
 						p.confirmingClear = false
 					}
-					cancel.Children(func() { ui.Text(c, "Cancel").FontSize(textXS).TextColor(ink) })
+					cancel.Children(func() { textXS.on(ui.Text(c, "Cancel")).TextColor(ink) })
 				})
 			} else {
 				disabled := p.busy || !statsDone || !stats.Enabled
@@ -142,7 +141,7 @@ func (s *shell) cacheTab(c *ui.Context, p *prefs) {
 				b.Opacity(dim(disabled, 0.3)).Children(func() {
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, icon("trash-2")).FontSize(12).TextColor(ink)
-						ui.Text(c, "Clear cache").FontSize(textXS).TextColor(ink)
+						textXS.on(ui.Text(c, "Clear cache")).TextColor(ink)
 					})
 				})
 			}
@@ -151,19 +150,46 @@ func (s *shell) cacheTab(c *ui.Context, p *prefs) {
 }
 
 // cacheSlider is the <input type="range" className="w-full accent-primary">:
-// a full-width track filled to the thumb in the brand colour.
+// Chromium's own range control, which the TSX leaves as it comes, drawn
+// here to its measure (aria.fm-i24e.19.37). The track is 8 tall with a
+// hairline around it, from 1 inside the box to 1 inside it, filled in the
+// accent up to the thumb. The thumb is 16px, its center traveling from 8
+// inside the box to 8 inside it, and its disc is painted half a pixel
+// inside that: 15 across.
 func (s *shell) cacheSlider(c *ui.Context, p *prefs) {
 	k := &s.k
-	sl := ui.SliderBase(c.Key("cache-limit"), &p.draftGiB, 0, 50).Step(1).Height(16).PaddingX(7).
+	sl := ui.SliderBase(c.Key("cache-limit"), &p.draftGiB, 0, 50).Step(1).Height(16).PaddingX(8).
 		Label("Audio cache limit").Disabled(p.busy)
+	if d := modifiedArrow(sl); d != 0 && !p.busy {
+		p.draftGiB = stepSlider(p.draftGiB, d, 1, 0, 50)
+	}
 	at := float32(p.draftGiB / 50)
 	sl.Opacity(dim(p.busy, 0.5)).Draw(func(pt *ui.Painter, r ui.Rect) {
-		x0, w := r.X+7, r.W-14
 		y := r.Y + r.H/2
-		pt.Fill(ui.Rect{X: x0, Y: y - 2, W: w, H: 4}, k.secondary, 2)
-		pt.Fill(ui.Rect{X: x0, Y: y - 2, W: w * at, H: 4}, k.primary, 2)
-		pt.Fill(ui.Rect{X: x0 + w*at - 7, Y: y - 7, W: 14, H: 14}, k.primary, 7)
+		thumb := r.X + 8 + (r.W-16)*at
+		track := ui.Rect{X: r.X + 1, Y: y - 4, W: r.W - 2, H: 8}
+		rangeBar(pt, track, rangeTrack)
+		track.W = thumb - track.X
+		rangeBar(pt, track, k.primary)
+		pt.Fill(ui.Rect{X: thumb - 7.5, Y: y - 7.5, W: 15, H: 15}, k.primary, 7.5)
 	})
+}
+
+// rangeTrack and rangeEdge are the colors Chromium draws a range input's
+// track and its hairline in under the light scheme. The app is dark, but an
+// accent that does not stand 3:1 off the dark scheme's track flips the
+// control to the light one, and the brand rose, which is every theme's
+// accent, does not (2.99:1): the track is light on every theme.
+var (
+	rangeTrack = ui.Hex("#efefef")
+	rangeEdge  = ui.Hex("#767676")
+)
+
+// rangeBar is one run of the stock range's track: a pill in fill with the
+// hairline around it, which Chromium lays at half strength over the fill.
+func rangeBar(pt *ui.Painter, r ui.Rect, fill ui.Color) {
+	pt.Fill(r, lerpColor(fill, rangeEdge, 0.5), r.H/2)
+	pt.Fill(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, fill, r.H/2-1)
 }
 
 func (s *shell) applyCacheLimit(p *prefs) {
@@ -227,8 +253,8 @@ func (s *shell) accountTab(c *ui.Context, p *prefs) {
 		// EmptyState.tsx, which the error case is the tab's only use of.
 		ui.Column(c).PaddingY(64).PaddingX(24).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon("user")).FontSize(32).TextColor(withAlpha(k.mutedForeground, 0.4))
-			ui.Text(c, "Couldn't load account").FontSize(textSM).TextColor(withAlpha(k.foreground, 0.8)).TextAlign(ui.Center)
-			ui.Text(c, formatError(err, "")).FontSize(textXS).MaxWidth(384).LineHeight(1.625).
+			textSM.on(ui.Text(c, "Couldn't load account")).TextColor(withAlpha(k.foreground, 0.8)).TextAlign(ui.Center)
+			textXS.on(ui.Text(c, formatError(err, ""))).MaxWidth(384).LineHeight(1.625).
 				TextColor(withAlpha(k.mutedForeground, 0.6)).TextAlign(ui.Center)
 		})
 		return
@@ -246,7 +272,8 @@ func (s *shell) accountTab(c *ui.Context, p *prefs) {
 
 	ui.Column(c).Gap(24).Children(func() {
 		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			if bmp := s.art.get(artURL(profile.Images, "small")); bmp != nil {
+			// profile.images[0], the picture sign-in warmed (warmAccount).
+			if bmp := s.art.get(firstImage(profile.Images)); bmp != nil {
 				ui.Image(c, bmp).Size(64, 64).Fit(ui.Cover).Radius(roundFull).
 					Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.3))
 			} else {
@@ -260,9 +287,9 @@ func (s *shell) accountTab(c *ui.Context, p *prefs) {
 				if name == "" {
 					name = profile.ID
 				}
-				ui.Text(c, name).FontSize(textLG).TextColor(k.foreground).SingleLine().MinWidth(0)
+				textLG.on(ui.Text(c, name)).TextColor(k.foreground).SingleLine().MinWidth(0)
 				if profile.Email != "" {
-					ui.Text(c, profile.Email).FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).
+					textXS.on(ui.Text(c, profile.Email)).TextColor(withAlpha(k.mutedForeground, 0.8)).
 						SingleLine().MinWidth(0)
 				}
 			})
@@ -290,7 +317,7 @@ func (s *shell) accountTab(c *ui.Context, p *prefs) {
 			label = "Signing out…"
 		}
 		b.Opacity(dim(p.signingOut, 0.4)).Children(func() {
-			ui.Text(c, label).FontSize(textXS).TextColor(ink)
+			textXS.on(ui.Text(c, label)).TextColor(ink)
 		})
 	})
 }
@@ -300,15 +327,17 @@ func (s *shell) accountTab(c *ui.Context, p *prefs) {
 // which is also smaller and never pushes the term off the row.
 func (s *shell) definitionRow(c *ui.Context, key, term, value, style string) {
 	k := &s.k
-	ui.Row(c).Key(key).PaddingY(8).Justify(ui.SpaceBetween).Gap(16).
+	// `flex justify-between` with no items-center: a value in a shorter
+	// line (the mono text-xs id) starts at the top of the row.
+	ui.Row(c).Key(key).PaddingY(8).Justify(ui.SpaceBetween).Gap(16).AlignItems(ui.Start).
 		BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
-		ui.Text(c, term).FontSize(textSM).TextColor(withAlpha(k.mutedForeground, 0.8))
-		v := ui.Text(c, value).FontSize(textSM).TextColor(withAlpha(k.foreground, 0.9)).SingleLine().MinWidth(0)
+		textSM.on(ui.Text(c, term)).TextColor(withAlpha(k.mutedForeground, 0.8))
+		v := textSM.on(ui.Text(c, value)).TextColor(withAlpha(k.foreground, 0.9)).SingleLine().MinWidth(0)
 		switch style {
 		case "tnum":
 			v.FontFeatures("tnum")
 		case "mono":
-			v.Font(fontMono).FontSize(textXS).MaxWidthPercent(55)
+			textXS.on(v.Font(fontMono)).MaxWidthPercent(55)
 		}
 	})
 }
@@ -344,7 +373,7 @@ func (s *shell) aboutTab(c *ui.Context, p *prefs) {
 			if b.Clicked() {
 				p.showNotes = false
 			}
-			b.Children(func() { ui.Text(c, "← Back").FontSize(textXS).TextColor(ink) })
+			b.Children(func() { textXS.on(ui.Text(c, "← Back")).TextColor(ink) })
 			s.whatsNewContent(c, notes)
 		})
 		return
@@ -352,29 +381,31 @@ func (s *shell) aboutTab(c *ui.Context, p *prefs) {
 
 	ui.Column(c).Gap(20).Children(func() {
 		ui.Column(c).Children(func() {
-			ui.Text(c, "aria.fm").FontSize(textXL).FontWeight(300).TextColor(k.foreground)
-			ui.Text(c, orDefault(version, "—")).Margin(2, 0, 0, 0).Font(fontMono).FontSize(textXS).
+			textXL.on(ui.Text(c, "aria.fm")).FontWeight(300).TextColor(k.foreground)
+			textXS.on(ui.Text(c, orDefault(version, "—")).Margin(2, 0, 0, 0).Font(fontMono)).
 				FontFeatures("tnum").TextColor(withAlpha(k.mutedForeground, 0.7))
 			if notes != nil {
-				b := ui.ButtonBase(c.Key("show-notes")).AlignSelf(ui.Start).Margin(6, 0, 0, 0).
+				// mt-1.5 on a button left inline: its text-xs line sits on
+				// the baseline of the body's line around it, which shows 3
+				// under it (the 5 above are inside the margin).
+				above, below := textBase.holding(textXS)
+				b := ui.ButtonBase(c.Key("show-notes")).AlignSelf(ui.Start).Margin(max(6, above), 0, below, 0).
 					Label("What's new in " + notes.Version)
 				if b.Clicked() {
 					p.showNotes = true
 				}
 				b.Children(func() {
-					l := ui.Text(c, "What's new in "+notes.Version).FontSize(textXS).TextColor(k.primary)
+					l := textXS.on(ui.Text(c, "What's new in "+notes.Version)).TextColor(k.primary)
 					if b.Hovered() {
 						l.Underline()
 					}
 				})
 			}
 		})
-		ui.Text(c, "A native Spotify desktop client, built on librespot. MIT licensed.").
-			FontSize(textSM).LineHeight(1.625).TextColor(withAlpha(k.mutedForeground, 0.85))
+		textSM.on(ui.Text(c, "A native Spotify desktop client, built on librespot. MIT licensed.")).LineHeight(1.625).TextColor(withAlpha(k.mutedForeground, 0.85))
 
 		if managed {
-			ui.Text(c, "Updates are managed by your package manager.").
-				FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8))
+			textXS.on(ui.Text(c, "Updates are managed by your package manager.")).TextColor(withAlpha(k.mutedForeground, 0.8))
 		} else {
 			s.updateControls(c, p)
 		}
@@ -382,6 +413,7 @@ func (s *shell) aboutTab(c *ui.Context, p *prefs) {
 		ui.Column(c).Children(func() {
 			s.definitionLink(c, "repository", "Repository", "gitlab.com/cmdly/aria.fm", prefsRepoURL)
 			s.definitionRow(c, "license", "License", "MIT", "")
+			s.noticesRow(c)
 			s.definitionLink(c, "privacy", "Privacy", "aria.fm/privacy", prefsPrivacyURL)
 		})
 	})
@@ -391,8 +423,8 @@ func (s *shell) definitionLink(c *ui.Context, key, term, label, url string) {
 	k := &s.k
 	ui.Row(c).Key(key).PaddingY(8).Justify(ui.SpaceBetween).Gap(16).
 		BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
-		ui.Text(c, term).FontSize(textSM).TextColor(withAlpha(k.mutedForeground, 0.8))
-		ui.Link(c, label, url).FontSize(textSM).TextColor(k.primary)
+		textSM.on(ui.Text(c, term)).TextColor(withAlpha(k.mutedForeground, 0.8))
+		textSM.on(ui.Link(c, label, url)).TextColor(k.primary)
 	})
 }
 
@@ -418,25 +450,23 @@ func (s *shell) updateControls(c *ui.Context, p *prefs) {
 				s.checkForUpdate(p)
 			}
 			b.Opacity(dim(disabled, 0.4)).Children(func() {
-				ui.Text(c, label).FontSize(textXS).TextColor(ink)
+				textXS.on(ui.Text(c, label)).TextColor(ink)
 			})
 			if p.info != nil && !p.info.Available && !p.applied && p.info.Status != updater.StatusNoAsset {
-				ui.Text(c, "You're up to date.").FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8))
+				textXS.on(ui.Text(c, "You're up to date.")).TextColor(withAlpha(k.mutedForeground, 0.8))
 			}
 		})
 
 		if p.info != nil && !p.info.Available && !p.applied && p.info.Status == updater.StatusNoAsset {
 			ui.Column(c).Gap(4).Children(func() {
-				ui.Text(c, p.info.Version+" is available, but this install can't update itself.").
-					FontSize(textXS).TextColor(withAlpha(k.foreground, 0.9))
-				ui.Link(c, "Download it from the releases page", prefsRepoURL+"/-/releases").
-					FontSize(textXS).TextColor(withAlpha(k.mutedForeground, 0.8)).Underline()
+				textXS.on(ui.Text(c, p.info.Version+" is available, but this install can't update itself.")).TextColor(withAlpha(k.foreground, 0.9))
+				textXS.on(ui.Link(c, "Download it from the releases page", prefsRepoURL+"/-/releases")).TextColor(withAlpha(k.mutedForeground, 0.8)).Underline()
 			})
 		}
 
 		if p.info != nil && p.info.Available && !p.applied {
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, p.info.Version+" available").FontSize(textXS).TextColor(withAlpha(k.foreground, 0.9))
+				textXS.on(ui.Text(c, p.info.Version+" available")).TextColor(withAlpha(k.foreground, 0.9))
 				label := "Download & install"
 				if p.applying {
 					label = "Downloading…"
@@ -450,7 +480,7 @@ func (s *shell) updateControls(c *ui.Context, p *prefs) {
 
 		if p.applied {
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, appliedUpdateCopy(p.info, s.relaunch != nil)).FontSize(textXS).TextColor(k.success)
+				textXS.on(ui.Text(c, appliedUpdateCopy(p.info, s.relaunch != nil))).TextColor(k.success)
 				// On macOS the bundle was replaced under the running
 				// process, so only a restart applies the update
 				// (aria.fm-qcdr).
@@ -464,7 +494,7 @@ func (s *shell) updateControls(c *ui.Context, p *prefs) {
 						s.relaunch()
 					}
 					b.Background(bg).Children(func() {
-						ui.Text(c, "Restart now").FontSize(textXS).TextColor(k.primaryFg)
+						textXS.on(ui.Text(c, "Restart now")).TextColor(k.primaryFg)
 					})
 				}
 			})
@@ -526,7 +556,6 @@ func (s *shell) applyUpdate(p *prefs) {
 func (s *shell) playbackTab(c *ui.Context, p *prefs) {
 	presets, _, _ := load(s, "eq-presets", func(b Backend) ([]eq.Preset, error) { return b.GetEQPresets(), nil })
 	bands, _, _ := load(s, "eq-bands", func(b Backend) ([]float64, error) { return b.GetEQBands(), nil })
-	s.flushEQ(c, p)
 
 	// "" (follow the account) reads as on, which is what almost every
 	// account does; the toggle says what will happen, not what is stored.
@@ -586,7 +615,7 @@ func (s *shell) playbackTab(c *ui.Context, p *prefs) {
 			return
 		}
 		ui.Row(c).Gap(16).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, "Preset").FontSize(textSM).TextColor(withAlpha(s.k.foreground, 0.9))
+			textSM.on(ui.Text(c, "Preset")).TextColor(withAlpha(s.k.foreground, 0.9))
 			s.presetSelect(c, p, presets)
 		})
 		s.eqStrip(c, p, bands)
@@ -604,7 +633,7 @@ func (s *shell) eqStrip(c *ui.Context, p *prefs, bands []float64) {
 		// the text above and below them.
 		ui.Column(c).Size(32, 120).Shrink(0).Justify(ui.SpaceBetween).AlignItems(ui.End).Children(func() {
 			for i, mark := range []string{"+12", "0", "−12"} {
-				l := ui.Text(c, mark).Key(mark).Font(fontMono).FontSize(text10).
+				l := text10.on(ui.Text(c, mark).Key(mark).Font(fontMono)).
 					TextColor(withAlpha(k.mutedForeground, 0.7))
 				switch i {
 				case 0:
@@ -618,7 +647,7 @@ func (s *shell) eqStrip(c *ui.Context, p *prefs, bands []float64) {
 			label := bandLabel(bandAt(bands, i))
 			ui.Column(c).Key(i).Gap(4).AlignItems(ui.Center).Children(func() {
 				s.eqFader(c, p, i, label)
-				ui.Text(c, label).Font(fontMono).FontSize(text10).TextColor(withAlpha(k.mutedForeground, 0.7))
+				text10.on(ui.Text(c, label).Font(fontMono)).TextColor(withAlpha(k.mutedForeground, 0.7))
 			})
 		}
 	})
@@ -639,7 +668,13 @@ func (s *shell) eqFader(c *ui.Context, p *prefs, i int, label string) {
 		pt.Fill(ui.Rect{X: x - 2, Y: y0 + h*(1-to), W: 4, H: h * (to - from)}, k.primary, 2)
 		pt.Fill(ui.Rect{X: x - 6, Y: y0 + h*(1-to-from) + h/2 - 6, W: 12, H: 12}, k.foreground, 6)
 	})
-	if sl.Changed() {
+	changed := sl.Changed()
+	if d := modifiedArrow(sl); d != 0 {
+		if v := stepSlider(p.gains[i], d, 0.5, -12, 12); v != p.gains[i] {
+			p.gains[i], changed = v, true
+		}
+	}
+	if changed {
 		s.commitEQ(c, p, p.settings.Audio.EQ.Enabled, "custom", p.gains)
 	}
 }
@@ -666,6 +701,17 @@ func bandLabel(f float64) string {
 	return itoa(int(f + 0.5))
 }
 
+// eqGains is the strip's copy of the stored gains. A list that isn't
+// there, in a settings.json written by hand or before the EQ, reads as
+// every band flat (`eq?.gains ?? Array(10).fill(0)`), so the EQ can be on
+// and still have its faders.
+func eqGains(stored []float64) []float64 {
+	if stored == nil {
+		return make([]float64, eq.BandCount)
+	}
+	return append([]float64(nil), stored...)
+}
+
 // commitEQ shows the change at once and arms the debounce.
 func (s *shell) commitEQ(c *ui.Context, p *prefs, enabled bool, preset string, gains []float64) {
 	if !p.loaded {
@@ -678,7 +724,8 @@ func (s *shell) commitEQ(c *ui.Context, p *prefs, enabled bool, preset string, g
 }
 
 // flushEQ is the trailing edge of the debounce: the frame that arrives
-// after the last change writes it.
+// after the last change writes it. The Preferences overlay runs it every
+// frame, so the write does not wait on the Playback tab being drawn again.
 func (s *shell) flushEQ(c *ui.Context, p *prefs) {
 	if p.eqDue.IsZero() {
 		return
@@ -687,14 +734,52 @@ func (s *shell) flushEQ(c *ui.Context, p *prefs) {
 		c.After(left)
 		return
 	}
+	s.saveEQ(p)
+}
+
+// saveEQ writes a change the debounce still holds, now; with none pending
+// it does nothing.
+func (s *shell) saveEQ(p *prefs) {
+	if p.eqDue.IsZero() {
+		return
+	}
 	p.eqDue = time.Time{}
+	p.eqSaves++
+	seq, epoch := p.eqSaves, s.epoch
 	e := p.settings.Audio.EQ
 	gains := append([]float64(nil), e.Gains...)
-	s.do("SetEQ", "Couldn't save EQ", func() error { return s.b.SetEQ(e.Enabled, e.Preset, gains) })
+	b := s.b
+	go func() {
+		err := b.SetEQ(e.Enabled, e.Preset, gains)
+		if err == nil {
+			return
+		}
+		logQuiet("SetEQ", err)
+		// A failed save changes nothing (App.SetEQ), so what is stored is
+		// what plays: the switch, the preset and the faders go back to it,
+		// as every other control here does (prefsSave), unless a newer
+		// change has been made since, which is the user's latest word
+		// (aria.fm-i24e.33).
+		stored := b.GetSettings().Audio.EQ
+		s.update(func() {
+			// Saved at a session's end (resetSession), it is that
+			// session's: the next one's Preferences and toasts aren't
+			// its to touch (aria.fm-i24e.33).
+			if s.epoch != epoch {
+				return
+			}
+			if p.eqSaves == seq && p.eqDue.IsZero() {
+				stored.Gains = append([]float64(nil), stored.Gains...)
+				p.settings.Audio.EQ = stored
+				p.gains = eqGains(stored.Gains)
+			}
+			s.toast(formatError(err, "Couldn't save EQ"), toastError, "")
+		})
+	}()
 }
 
 // presetSelect is a listbox styled like the app's context menus, as the
-// frontend's is: a native popup is an OS-level menu that cannot be themed.
+// 0.8.x app's was: a native popup is an OS-level menu that cannot be themed.
 func (s *shell) presetSelect(c *ui.Context, p *prefs, presets []eq.Preset) {
 	k := &s.k
 	value := p.settings.Audio.EQ.Preset
@@ -723,7 +808,7 @@ func (s *shell) presetSelect(c *ui.Context, p *prefs, presets []eq.Preset) {
 		}
 		b.Children(func() {
 			ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Text(c, presetLabel(value)).FontSize(textXS).TextColor(k.foreground).SingleLine().MinWidth(0)
+				textXS.on(ui.Text(c, presetLabel(value))).TextColor(k.foreground).SingleLine().MinWidth(0)
 				chevron := ui.Icon(c, icon("chevron-down")).FontSize(12).Shrink(0).Opacity(0.6).TextColor(k.foreground)
 				if p.presetOpen {
 					chevron.Rotate(180)
@@ -733,13 +818,10 @@ func (s *shell) presetSelect(c *ui.Context, p *prefs, presets []eq.Preset) {
 		if !p.presetOpen {
 			return
 		}
-		// A press outside closes it, as the frontend's pointerdown handler
-		// does. Asked after the list is built, so a press ON the list is
-		// inside the trigger's popover and chooses a preset instead
+		// A press outside closes it, as the 0.8.x app's pointerdown
+		// handler did. Asked after the list is built, so a press ON the
+		// list is inside the trigger's popover and chooses a preset instead
 		// (otherwise the row is gone before the pointer comes up).
-		// A press outside closes it, as the frontend's pointerdown handler
-		// does. Asked after the list is built, so a press ON the list is
-		// inside the trigger's popover and chooses a preset instead.
 		defer func() {
 			if b.PressedOutside() {
 				p.presetOpen = false
@@ -749,7 +831,7 @@ func (s *shell) presetSelect(c *ui.Context, p *prefs, presets []eq.Preset) {
 		// "Custom" row fit the modal. If the Go table outgrows it, add real
 		// placement logic rather than a magic cap.
 		ui.Overlay(c, func() {
-			ui.Column(c).Key("preset-list").AttachTo(b, ui.AnchorBottomRight, ui.AnchorTopRight).
+			s.body(ui.Column(c)).Key("preset-list").AttachTo(b, ui.AnchorBottomRight, ui.AnchorTopRight).
 				Margin(4, 0, 0, 0).MinWidth(136).Padding(6).Radius(roundMD).Background(k.card).
 				BorderWidth(1).BorderColor(k.border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
 				for _, name := range options {
@@ -772,7 +854,7 @@ func (s *shell) presetSelect(c *ui.Context, p *prefs, presets []eq.Preset) {
 					}
 					row.Children(func() {
 						ui.Row(c).Grow(1).Gap(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-							ui.Text(c, presetLabel(name)).FontSize(textXS).TextColor(ink).SingleLine().MinWidth(0)
+							textXS.on(ui.Text(c, presetLabel(name))).TextColor(ink).SingleLine().MinWidth(0)
 							if selected {
 								ui.Icon(c, icon("check")).FontSize(12).Shrink(0).TextColor(ink)
 							}
@@ -808,7 +890,7 @@ func presetLabel(name string) string {
 }
 
 // primaryButton is the brand pill both Apply and Download & install are.
-func (s *shell) primaryButton(c *ui.Context, key, label string, size, radius float32, disabled bool) ui.Element {
+func (s *shell) primaryButton(c *ui.Context, key, label string, size textSize, radius float32, disabled bool) ui.Element {
 	k := &s.k
 	b := ui.ButtonBase(c.Key(key)).PaddingX(16).PaddingY(6).Radius(radius).Label(label).
 		Disabled(disabled)
@@ -820,7 +902,17 @@ func (s *shell) primaryButton(c *ui.Context, key, label string, size, radius flo
 		b.Cursor(ui.CursorNotAllowed)
 	}
 	b.Background(bg).Opacity(dim(disabled, 0.3)).Children(func() {
-		ui.Text(c, label).FontSize(size).TextColor(k.primaryFg)
+		size.on(ui.Text(c, label)).TextColor(k.primaryFg)
 	})
 	return b
+}
+
+// firstImage is `images?.[0]?.url`: the first image as the provider lists
+// them, whatever its width, for the places the 0.8.x app took it so and
+// not through artUrl (the account's avatar, aria.fm-i24e.23).
+func firstImage(imgs []types.Image) string {
+	if len(imgs) == 0 {
+		return ""
+	}
+	return imgs[0].URL
 }

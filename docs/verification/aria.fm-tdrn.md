@@ -118,8 +118,9 @@ answer, and requires all three (`internal/signinproof/verdict.go`, clause C2):
 2. **`connect:connected` on the app's own event stream.** This frame comes
    from librespot's session. spclient will not open one for an Aria-id
    bearer, so **no quantity of successful Web API calls can produce it**.
-   Captured by `signin-proof events` off `/ws`, timestamped, alongside the
-   video.
+   Captured by the app to `$ARIA_EVENTS` (`signinproof.EventSink`;
+   `signin-proof events` off `/ws` until the HTTP layer went, aria.fm-i24e.9),
+   timestamped, alongside the video.
 3. **The active Connect device is this install's** — `aria.fm (<hostname>)`,
    from `app.connectDeviceName()`, read out of `playback:state` frames where
    `is_playing` is true. Without this, "a playing track" in the recording is
@@ -271,9 +272,9 @@ cd /home/kaylin/Projects/aria.fm.followup-c2-signin-proof
 scripts/live-lock.sh -- scripts/signin-proof-run.sh
 ```
 
-Binaries and dependencies are already built on this branch
-(`build/bin/aria-server`, `build/bin/signin-proof`, `electron/node_modules`,
-`frontend/dist`); the script checks each and names the fix if one is missing.
+Binaries are built with `go build -o build/bin/aria-fm ./cmd/aria.fm` and
+`go build -o build/bin/signin-proof ./cmd/signin-proof`; the script checks
+each and names the fix if one is missing.
 Exit 75 from `live-lock.sh` means the lock was not obtained — that is a retry,
 never a failed verification.
 
@@ -406,10 +407,14 @@ they confirmed from the list above.
 
 The parts that *are* checked from outside, and were before the run existed:
 
-- `connect:connected` is produced by librespot's session over the
-  WebSocket, captured by a separate process (`signin-proof events`) that
-  attached before the app started. Neither the app nor the verdict produced
-  that frame.
+- `connect:connected` is produced by librespot's session. Until
+  aria.fm-i24e.9 it was captured over the WebSocket by a separate process
+  (`signin-proof events`). The native app has no WebSocket, so the app now
+  writes the capture itself (`$ARIA_EVENTS`). That is weaker: the witness
+  file is the app's own word, not an outside observer's. It still is not
+  something the verdict produced, and the event comes from the session's
+  callback, which the Web API grant cannot trigger. The recording remains
+  the outside check.
 - The keyring inventory is read from the Secret Service by a binary that has
   no code path to a secret value.
 - The redactor is checked by `Leaks`, a different rule (shape) from the one

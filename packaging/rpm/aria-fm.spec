@@ -47,8 +47,9 @@ URL:            https://gitlab.com/cmdly/aria.fm
 Source0:        https://gitlab.com/api/v4/projects/cmdly%%2Faria.fm/packages/generic/aria-fm/v%{version}/aria-fm-v%{version}-linux-x86_64.tar.gz
 Source1:        https://gitlab.com/api/v4/projects/cmdly%%2Faria.fm/packages/generic/aria-fm/v%{version}/aria-fm-v%{version}-linux-aarch64.tar.gz
 
-# Both arches are published as of v0.6.5 (`build:linux-arm64` in .gitlab-ci.yml),
-# and both are verified end to end on Fedora Asahi — build, install, launch.
+# Both arches are published as of v0.6.5 (`build:linux-arm64` in .gitlab-ci.yml).
+# The 0.8.x packages were verified end to end on Fedora Asahi — build,
+# install, launch; the native tarball's have not been yet.
 ExclusiveArch:  x86_64 aarch64
 
 # Runtime dependencies, hand-maintained: the executable is cgo-free and
@@ -104,6 +105,7 @@ echo "copr %{name}" > %{buildroot}%{_datadir}/aria-fm/install-source
 
 %files
 %license LICENSE
+%license THIRD-PARTY-NOTICES.txt
 %{_bindir}/aria-fm
 %{_bindir}/aria
 %{_datadir}/applications/aria-fm.desktop
@@ -112,46 +114,46 @@ echo "copr %{name}" > %{buildroot}%{_datadir}/aria-fm/install-source
 %{_datadir}/aria-fm/install-source
 
 %changelog
-* Fri Oct 9 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.8.1-1
+* Fri Oct 9 2026 Cmdly - 0.8.1-1
 - Update to 0.8.1.
 
-* Sat Sep 26 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.8.0-1
+* Sat Sep 26 2026 Cmdly - 0.8.0-1
 - Update to 0.8.0.
 
-* Fri Sep 25 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.7.7-1
+* Fri Sep 25 2026 Cmdly - 0.7.7-1
 - Update to 0.7.7.
 
-* Thu Sep 24 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.7.6-1
+* Thu Sep 24 2026 Cmdly - 0.7.6-1
 - Update to 0.7.6.
 
-* Mon Sep 14 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.7.5-1
+* Mon Sep 14 2026 Cmdly - 0.7.5-1
 - Update to 0.7.5.
 
-* Sat Sep 12 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.7.4-1
+* Sat Sep 12 2026 Cmdly - 0.7.4-1
 - Update to 0.7.4.
 
-* Tue Sep 08 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.7.3-1
+* Tue Sep 08 2026 Cmdly - 0.7.3-1
 - Update to 0.7.3.
 
-* Sat Sep 05 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.7.2-1
+* Sat Sep 05 2026 Cmdly - 0.7.2-1
 - Update to 0.7.2.
 
-* Thu Sep 03 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.7.1-1
+* Thu Sep 03 2026 Cmdly - 0.7.1-1
 - Update to 0.7.1.
 
-* Wed Sep 02 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.7.0-1
+* Wed Sep 02 2026 Cmdly - 0.7.0-1
 - Update to 0.7.0.
 
-* Wed Aug 19 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.6.7-1
+* Wed Aug 19 2026 Cmdly - 0.6.7-1
 - Update to 0.6.7.
 
-* Mon Aug 10 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.6.6-1
+* Mon Aug 10 2026 Cmdly - 0.6.6-1
 - Update to 0.6.6.
 
-* Wed Jul 29 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.6.5-1
+* Wed Jul 29 2026 Cmdly - 0.6.5-1
 - Update to 0.6.5, the first release publishing a linux-aarch64 tarball.
 - Ship both arch tarballs as Source0/Source1 so a single SRPM builds correctly
   in every COPR chroot; %prep unpacks the one matching the target.
 
-* Wed Jul 29 2026 Kaylin Aurora <kaylin@cmdly.dev> - 0.6.4-1
+* Wed Jul 29 2026 Cmdly - 0.6.4-1
 - Initial RPM packaging, mirroring the AUR binary repack.

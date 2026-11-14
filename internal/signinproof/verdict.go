@@ -7,17 +7,20 @@ import (
 )
 
 // Log markers: the exact strings app/session.go writes on the sign-in path,
-// so a rename on either side fails a test rather than a run.
+// so a rename on either side fails a test rather than a run
+// (markers_test.go). One SignIn runs both consents through the provider: the
+// first (the Web API grant) is done when it opens the second, and it
+// succeeds only once the second (the session grant) is in.
 const (
-	MarkerWebAPIGrant    = "aria: SignIn succeeded (web api grant)"
-	MarkerLibrespotGrant = "aria: SignIn succeeded (librespot grant)"
+	MarkerWebAPIGrant  = "aria.fm: SignIn: first consent done, opening the next"
+	MarkerSessionGrant = "aria.fm: SignIn succeeded"
 	// MarkerConsentOnRestart is librespotGrantToken (app/session.go) opening
 	// a browser because the librespot grant is missing. On a cold restart
 	// that is the "browser round-trip" contract C-2 forbids.
-	MarkerConsentOnRestart = "aria: startSession: no librespot grant yet — opening consent"
+	MarkerConsentOnRestart = "aria.fm: startSession: no librespot grant yet — opening consent"
 )
 
-// Consent loopback ports, from internal/auth/defaults.go. auth.SignIn binds
+// Consent loopback ports, from the provider's auth/defaults.go. auth.SignIn binds
 // the port before opening the browser, so a bind reliably signals that a
 // consent round-trip started.
 const (
@@ -25,7 +28,7 @@ const (
 	ConsentPortLibrespot = 5588
 )
 
-// Keyring entry names, from internal/auth/{store,defaults}.go. Entry NAMES
+// Keyring entry names, from the provider's auth/{store,defaults}.go. Entry NAMES
 // are the only keyring state this rig ever handles; no code path in this
 // package or its binary reads a secret value.
 const (
@@ -56,8 +59,6 @@ func (k *KeyringSnapshot) count(name string) int {
 	return k.Entries[name]
 }
 
-func (k *KeyringSnapshot) foreign() bool { return k != nil && len(k.Foreign) > 0 }
-
 // otherEntries names items under the service that are neither grant, such as
 // a stats.fm token. Reported, never failed on.
 func (k *KeyringSnapshot) otherEntries() []string {
@@ -79,9 +80,10 @@ type Phase struct {
 	// Markers are the log marker constants above that appeared, after
 	// redaction, in the captured log for this phase.
 	Markers []string `json:"markers"`
-	// Events are WebSocket event names from the /ws stream, in arrival
-	// order. connect:connected cannot come from the Web API grant: spclient
-	// refuses the app's own client-id bearer (internal/auth/defaults.go).
+	// Events are the event names the app emitted, in arrival order, as its
+	// capture on EventsEnv recorded them. connect:connected cannot come from
+	// the Web API grant: spclient refuses the app's own client-id bearer
+	// (the provider's auth/defaults.go).
 	Events []string `json:"events"`
 	// ConsentPortsBound lists loopback ports seen bound during the phase.
 	ConsentPortsBound []int `json:"consent_ports_bound"`
@@ -188,9 +190,9 @@ func Decide(r Run) Verdict {
 		"after the clear: %s (before: %s)", describe(r.AfterClear), describe(r.BeforeClear))
 
 	// D1 — both grants obtained.
-	bothMarkers := r.SignIn.has(MarkerWebAPIGrant) && r.SignIn.has(MarkerLibrespotGrant)
+	bothMarkers := r.SignIn.has(MarkerWebAPIGrant) && r.SignIn.has(MarkerSessionGrant)
 	add("D1", "sign-in obtained BOTH grants — Web API and librespot session", bothMarkers,
-		"web-api marker=%v librespot marker=%v", r.SignIn.has(MarkerWebAPIGrant), r.SignIn.has(MarkerLibrespotGrant))
+		"web-api marker=%v librespot marker=%v", r.SignIn.has(MarkerWebAPIGrant), r.SignIn.has(MarkerSessionGrant))
 
 	// D2 — each grant in its own entry, exactly once, unshadowed.
 	//
@@ -226,7 +228,7 @@ func Decide(r Run) Verdict {
 	//   keyring   the entry exists; a stale one is ruled out by P1.
 	//   session   connect:connected arrived; spclient 403s the app's own
 	//             client-id bearer, so this needs grant 2
-	//             (internal/auth/defaults.go).
+	//             (the provider's auth/defaults.go).
 	//   device    the ACTIVE Connect device is this install's, not a phone
 	//             grant 1 started through the Web API.
 	keyringWitness := lrs == 1

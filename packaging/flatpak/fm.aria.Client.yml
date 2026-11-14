@@ -24,8 +24,9 @@ finish-args:
 
   # Required, and for two distinct reasons that both have to hold:
   #   1. Spotify's APIs and the librespot audio transport.
-  #   2. The OAuth sign-in flow. The app binds a callback listener on
-  #      127.0.0.1:8888 (internal/auth/defaults.go) and then opens the user's
+  #   2. The OAuth sign-in flow. The app binds its callback listeners on
+  #      127.0.0.1:8888 and :5588 (auth/defaults.go in the provider module,
+  #      aria.fm/provider/spotify) and then opens the user's
   #      browser via xdg-open, which the portal routes to a browser on the
   #      HOST. That browser has to be able to reach the listener. --share=network
   #      puts the sandbox in the host network namespace, so host loopback and
@@ -48,22 +49,22 @@ finish-args:
   # Desktop notifications.
   - --talk-name=org.freedesktop.Notifications
 
-  # The OAuth token is persisted in the OS keyring via github.com/zalando/
-  # go-keyring (internal/auth/store.go), which on Linux is the Secret Service
-  # D-Bus API — gnome-keyring, kwallet, or similar.
+  # The sign-in tokens are persisted in the OS keyring via github.com/zalando/
+  # go-keyring (internal/secretstore/keyring.go, for auth/store.go in the
+  # provider module), which on Linux is the Secret Service D-Bus API —
+  # gnome-keyring, kwallet, or similar.
   #
-  # This is NOT optional and NOT a sign-in-only convenience: internal/auth's
-  # store.load() maps only keyring.ErrNotFound to ErrNotSignedIn and propagates
-  # every other error, so an unreachable secret service fails auth.New, which
-  # fails startup outright. Without this line the app dies at launch with
-  #     auth.New: auth: load persisted token:
+  # Without this line the app starts signed out, logs that no keyring is
+  # available, and a sign-in fails when it tries to save. It used to be
+  # fatal: an unreachable secret service failed auth.New and startup with it
+  #     auth: load persisted token:
   #     org.freedesktop.DBus.Error.ServiceUnknown
-  # and MPRIS never appears. It reads like a broken build rather than a
-  # missing permission. Confirmed by observing exactly that in a sandboxed run
-  # of the Electron build, whose backend was the same Go code.
+  # which read like a broken build rather than a missing permission
+  # (observed in a sandboxed run of the Electron build, whose backend was the
+  # same Go code).
   - --talk-name=org.freedesktop.secrets
 
-  # MPRIS is the Linux Now Playing surface. app/app.go publishes
+  # MPRIS is the Linux Now Playing surface. app/mpris_bridge.go publishes
   # org.mpris.MediaPlayer2.aria on the session bus; internal/mpris falls back to
   # <name>.instance<pid> when the primary name is already owned, so both
   # patterns need owning. This is also what makes hardware media keys work —
@@ -91,6 +92,7 @@ modules:
       - install -Dm644 aria-app/aria-fm.png /app/share/icons/hicolor/512x512/apps/fm.aria.Client.png
       - install -Dm644 fm.aria.Client.metainfo.xml /app/share/metainfo/fm.aria.Client.metainfo.xml
       - install -Dm644 aria-app/LICENSE /app/share/licenses/fm.aria.Client/LICENSE
+      - install -Dm644 aria-app/THIRD-PARTY-NOTICES.txt /app/share/licenses/fm.aria.Client/THIRD-PARTY-NOTICES.txt
 
     sources:
       # Per-arch release tarballs. only-arches keeps flatpak-builder from

@@ -45,7 +45,9 @@ func TestUIPrefsSurviveARestart(t *testing.T) {
 // A mode the file doesn't know reads as auto, as App.tsx's guard does.
 func TestUIPrefsUnknownSidebarMode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ui.json")
-	os.WriteFile(path, []byte(`{"sidebarMode":"sideways"}`), 0o644)
+	if err := os.WriteFile(path, []byte(`{"sidebarMode":"sideways"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if p := loadUIPrefs(path); p.sidebarMode() != "auto" {
 		t.Errorf("a bad mode read as %q", p.sidebarMode())
 	}

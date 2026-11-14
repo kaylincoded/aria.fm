@@ -43,8 +43,7 @@ directory, no Electron, no HTTP API and no Node or Bun in the build.
 - **Backend calls never run on the main thread.** UI state belongs to it;
   use `load`, `s.run` or `s.do`, and come back through `update` /
   `win.Update`.
-- **Tests:** `go test ./...` at the root. The `cmd/aria.fm` tests take about
-  2.5 minutes, and on Linux they need Pango and fontconfig, or MyGo falls
+- **Tests:** `go test ./...` at the root. The `cmd/aria.fm` tests take about 7 minutes, and on Linux they need Pango and fontconfig, or MyGo falls
   back to a stub text engine and the layout tests measure that instead
   (CI installs `libpangocairo-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core`).
   `go test ./cmd/aria.fm -run <Name>` for one test.
@@ -166,14 +165,17 @@ outside git; reference them by path and sha256.
 | Gate | What it refuses |
 |---|---|
 | `go test ./...` | Every package's tests, including the `cmd/aria.fm` layout, end-to-end and parity tests (Pango-backed text layout on the Linux runner). |
+| `go vet ./...` | What the whole of vet finds for the runner's own target, linux; `go test` runs a subset of it, and the cross gates below run the full one for darwin and windows only (aria.fm-i24e.25). |
+| `golangci-lint` (the lint job, pinned v2.14.0; `task lint` locally) | Any finding of the default linters (errcheck, govet, ineffassign, staticcheck, unused) on linux/amd64, darwin/amd64, darwin/arm64 or windows/amd64; the tree reads zero. An ignored error is written `_ =` at the call, and a deliberate staticcheck pattern carries `//nolint:staticcheck // reason`; `.golangci.yml` excludes nothing (aria.fm-i24e.29). |
 | `scripts/check-librespot-events.sh` | An FFI event tag the pinned librespot-ffi emits that `internal/librespot/bindings.go` does not bind (it would arrive as "unknown librespot event" and be dropped), or one bound to the wrong number. |
 | `scripts/check-coverage.sh` | A package below its floor in `scripts/coverage-floors.txt`; a floored package that stops reporting coverage; a floored package whose tests were deleted. Lowering a floor is a one-line diff that needs a reason in the commit message. |
 | `scripts/check-provider-boundary.sh` (and its `.test.sh` fixture table) | Provider-specific lines in `app internal pkg cmd` that differ from the floor in `scripts/provider-boundary-floor.txt`, in either direction (ADR 0001). A reduction lowers the floor in the same commit with `--lower`; raising it needs a reason. |
 | `scripts/proof-gate.test.sh` | The close-discipline gate's own fixture table. |
 | `scripts/fetch-librespot-ffi.test.sh` | A cdylib download that does not match its pinned sha256, a forged cache stamp, a missing or stale pin. |
 | `scripts/pushed-files.test.sh` | The pre-push hook misjudging what a push contains (it once answered "nothing" for every first push of a branch). |
-| `scripts/signin-proof-run.test.sh` | The sign-in rig's fixture table. Only the fixtures run: the live run still drives the deleted `aria-server` and is broken until aria.fm-i24e.9. |
-| `scripts/check-close-proof.sh` | An issue this branch closes without a proof token. |
+| `scripts/signin-proof-run.test.sh` | The sign-in rig's fixture table. The live run (`scripts/signin-proof-run.sh`) drives the native app, with its event capture on `$ARIA_EVENTS` (aria.fm-i24e.9). |
+| `scripts/live-proof-run.test.sh` | The live proof rigs' fixture table: the lock guard, and each rig's recorded passing and failing runs replayed through the verdicts. The live runs (`scripts/live-proof-run.sh outage\|soak\|transport\|cachecap\|lyrics`, `--dry-run` to rehearse) start the native app with its rig log on `$ARIA_RIG_LOG` and end in `live-proof <rig> DIR`, whose arithmetic `internal/liveproof`'s tests hold (aria.fm-i24e.12). |
+| `scripts/check-close-proof.test.sh` | The close-proof backstop's fixture table. The check itself (`scripts/check-close-proof.sh`) reads the issue database, which is not in git, so the pre-push hook runs it locally: it blocks a push while any close since 2026-09-13 lacks `Proof:`, `Verified:` or `WAIVED:` (aria.fm-7qpv). |
 | `scripts/release-manifest.sh --self-test` | A reordered asset classification (the arm64 AppImage also matches the generic pattern). |
 | `scripts/verify-release-signatures.sh --self-test` | The signature sweep no longer able to read the trust anchor out of the source. |
 | Cross-compile | `GOOS=darwin` (amd64, arm64) and `GOOS=windows` builds with `CGO_ENABLED=0`, the only merge-time darwin and windows protection. |

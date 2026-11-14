@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ci-local.sh — run the real CI job here, in the real CI image.
 #
-# Catches gates that pass on this machine but fail in the CI container (Go and
-# Node versions differ). gitlab-ci-local runs the job in the image
+# Catches gates that pass on this machine but fail in the CI container (the
+# Go versions differ). gitlab-ci-local runs the job in the image
 # .gitlab-ci.yml names; service containers, cross-stage artifacts and runner
 # config can still differ, but the check job is one container and one script.
 #
@@ -10,8 +10,9 @@
 #         scripts/ci-local.sh --list     # what jobs exist
 #         scripts/ci-local.sh <job>      # some other job
 #
-# Requires docker. First run pulls golang:1.27-trixie (~1 GB) and takes a few
-# minutes; later runs reuse it.
+# Requires docker, and bun: gitlab-ci-local runs through bunx, a dev tool
+# here, not part of the app's build. First run pulls golang:1.27-trixie
+# (~1 GB) and takes a few minutes; later runs reuse it.
 
 set -uo pipefail
 cd "$(dirname "$0")/.."

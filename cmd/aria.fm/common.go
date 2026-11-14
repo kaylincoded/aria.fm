@@ -11,6 +11,13 @@ import (
 	"aria.fm/pkg/types"
 )
 
+// themeForeground is text-foreground for the frame being built: the active
+// theme's foreground, which the shell sets as each frame starts (view),
+// after a theme's cross-fade has stepped. Emph steps a muted line's match
+// up to it, and the spans are built by callers that hold no shell
+// (aria.fm-i24e.19.36).
+var themeForeground = ariaTokens.foreground
+
 // emph is lib/libraryFilter's Emph: text with the first match of q set
 // apart — semibold, or for muted text medium in the foreground color. q is
 // already normalized, as normQuery leaves it.
@@ -31,15 +38,17 @@ func emphSpans(text, q string, ink ui.Color, muted bool) []ui.Span {
 	}
 	hi := ui.Span{Text: text[i:j], Color: ink, Weight: 600}
 	if muted {
-		hi.Color, hi.Weight = ariaTokens.foreground, 500
+		hi.Color, hi.Weight = themeForeground, 500
 	}
 	return []ui.Span{{Text: text[:i], Color: ink}, hi, {Text: text[j:], Color: ink}}
 }
 
 // normQuery is lib/libraryFilter's: lowercased, NFD with the combining
-// marks dropped, and the Latin letters that decompose to nothing folded by
-// hand, so "Beyoncé" matches a typed "beyonce" and "Lø Spirit" a typed
-// "lo spirit" (aria.fm-d6m).
+// marks of U+0300 to U+036F dropped, and the Latin letters that decompose to
+// nothing folded by hand, so "Beyoncé" matches a typed "beyonce" and
+// "Lø Spirit" a typed "lo spirit" (aria.fm-d6m). Marks outside that block
+// stay, decomposed as NFD leaves them: a dakuten or an anusvara is part of
+// the word.
 func normQuery(s string) string {
 	s = strings.ToLower(s)
 	if isASCII(s) {
@@ -105,12 +114,28 @@ func foldRune(r rune) string {
 	}
 	var b strings.Builder
 	for _, d := range norm.NFD.String(string(r)) {
-		if unicode.Is(unicode.Mn, d) {
+		// v0.8.2's strip was /[\u0300-\u036f]/g, the Combining Diacritical
+		// Marks block, not every nonspacing mark.
+		if d >= 0x0300 && d <= 0x036F {
 			continue
 		}
 		b.WriteRune(d)
 	}
 	return b.String()
+}
+
+// utf16Len is a string's `.length` in JavaScript: its UTF-16 code units,
+// two for a character outside the Basic Multilingual Plane. The 0.8.x
+// app's two-character floors counted this way, so these do.
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n++
+		if r > 0xFFFF {
+			n++
+		}
+	}
+	return n
 }
 
 func isASCII(s string) bool {
@@ -150,10 +175,11 @@ func (s *shell) playTrackList(uris []string, offsetURI string) {
 	})
 }
 
-// spaceWidth is the advance of a space in the app's sans at size: what a
-// text's trailing space would have taken, had it taken any.
+// spaceWidth is the advance of a space in the app's sans at size, in the
+// body's tracking as every character is: what a text's trailing space
+// would have taken, had it taken any.
 func spaceWidth(c *ui.Context, size float32) float32 {
-	with, _ := c.MeasureText(0, ui.Span{Text: "a a", Font: fontSans, Size: size})
-	without, _ := c.MeasureText(0, ui.Span{Text: "aa", Font: fontSans, Size: size})
+	with, _ := c.MeasureText(0, ui.Span{Text: "a a", Font: fontSans, Size: size, LetterSpacing: bodyTracking})
+	without, _ := c.MeasureText(0, ui.Span{Text: "aa", Font: fontSans, Size: size, LetterSpacing: bodyTracking})
 	return with - without
 }

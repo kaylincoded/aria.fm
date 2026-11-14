@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -29,10 +30,18 @@ func TestAlbumPage(t *testing.T) {
 	s.navigate(route{kind: "album", id: "al-1"})
 	settle(tt)
 	shot(t, tt, "album-1280")
-	for _, want := range []string{"ALBUM", "Creature In The Black Night", "Dayseeker", "October 2015 · 14 tracks · 49m 30s", "Play", "Crawl Back To My Coffin", "Deep Cut 14"} {
+	for _, want := range []string{"ALBUM", "Creature In The Black Night", "Dayseeker", "October 2015 · 14 tracks · 49m 30s", "Play", "Crawl Back To My Coffin"} {
 		if !tt.HasText(want) {
 			t.Errorf("no %q among %q", want, tt.Texts())
 		}
+	}
+	// The list builds the rows in view (aria.fm-i24e.19.9): the last track,
+	// from the second fetch, is at its end.
+	st := pageState(s, route{kind: "album", id: "al-1"}, func() *albumState { return nil })
+	st.scroll.Y = math.MaxFloat32
+	restPage(tt)
+	if !tt.HasText("Deep Cut 14") {
+		t.Errorf("no %q at the end of the list: %q", "Deep Cut 14", tt.Texts())
 	}
 	// The rows are numbered and the album column is gone, as hideAlbum
 	// and trackNumber ask.
@@ -216,7 +225,7 @@ func TestPlaylistDelete(t *testing.T) {
 	s.navigate(route{kind: "playlist", id: "pl-1"})
 	settle(tt)
 	// Warm the cached list the menu and the Library tab read.
-	load(s, "user:playlists", func(b Backend) ([]types.Playlist, error) { return b.GetMyPlaylistsAll() })
+	_, _, _ = load(s, "user:playlists", func(b Backend) ([]types.Playlist, error) { return b.GetMyPlaylistsAll() })
 	settle(tt)
 	s.deletePlaylist(&types.Playlist{ID: "pl-1", Name: "Late Night Drive"})
 	settle(tt)

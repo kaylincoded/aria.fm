@@ -2,17 +2,40 @@
 
 **Epics:** `aria.fm-8tg5` (theme engine) · `aria.fm-4vgw` (light mode)
 
-aria.fm ships one hand-tuned palette today, compiled into the CSS as literals.
-This describes the engine that replaces it: a catalog of themes, user-authored
-themes, and — on Linux, opt-in — following the desktop's Omarchy theme.
+aria.fm's own palette is hand-tuned. This describes the engine around it: a
+catalog of themes, user-authored themes, and — on Linux, opt-in — following
+the desktop's Omarchy theme.
 
 The governing constraint is that none of it is allowed to make the app ugly.
 Everything below follows from that.
 
+## Where it lives
+
+The engine was designed and first built for the 0.8.x app's React frontend,
+and came across with the native port (`aria.fm-i24e`). The design below is
+unchanged; the code is Go, in `cmd/aria.fm/`:
+
+| Piece | File |
+|---|---|
+| The tokens and the native palette | `theme.go` |
+| Color math: OKLCH, WCAG contrast | `themecolor.go` |
+| `derive()` | `themederive.go` |
+| The theme document and its parser | `themedoc.go` |
+| The validator | `themevalidate.go` |
+| The catalog | `themecatalog.go` |
+| The stored `ui.theme` reference and the picker's rows | `themepref.go` |
+| The cross-fade on a switch | `themefade.go` |
+| Omarchy | `omarchy.go` |
+
+Token names are written here as the design named them (`--color-primary`,
+`card`); in Go they are fields of the `tokens` struct (`primary`, `card`).
+Where a section describes CSS, it says so: that part is the record of how the
+design got here, not a description of the build.
+
 ## The pipeline
 
 ```
-Provider ──► Palette ──► derive() ──► 23 tokens ──► :root custom properties
+Provider ──► Palette ──► derive() ──► 23 tokens ──► the tokens struct (shell.k)
 ```
 
 | Provider | Availability | Selected by |
@@ -172,11 +195,15 @@ One thing the measurement endorsed: Catppuccin's `subtext0` sits 7.367 from its
 base, and aria.fm's `muted-foreground` target is 7.370936. Two designers
 arrived at the same place independently.
 
-## The blocker
+## The blocker (history: the 0.8.x app's CSS)
 
-`@theme inline` bakes literals into every utility and emits no `--color-*`
-custom property at all. From a production build of `main`
-(`frontend/dist/` is gitignored; `bun run build` reproduces it byte for byte):
+This was the obstacle in the CSS build, and why `aria.fm-m80n` existed. The
+native app has no stylesheet: every surface reads the `tokens` struct, so
+applying a theme is one assignment (`applyTheme`, `themepref.go`) and nothing
+like it can recur.
+
+`@theme inline` baked literals into every utility and emitted no `--color-*`
+custom property at all. From a production build of the frontend at the time:
 
 ```css
 :root{--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark}
@@ -184,24 +211,21 @@ custom property at all. From a production build of `main`
 .bg-primary{background-color:#eb4763}
 ```
 
-No runtime theming of any kind is possible until `inline` comes off. The
-replacement is `@theme static`, not plain `@theme`: plain `@theme` indirects
+No runtime theming of any kind was possible until `inline` came off. The
+replacement was `@theme static`, not plain `@theme`: plain `@theme` indirects
 through `var()` but tree-shakes, emitting only the tokens something already
-references — 9 of 22 here — so a theme could not override the rest. `static`
+references — 9 of 22 there — so a theme could not override the rest. `static`
 emits them all. Landed in `aria.fm-m80n`, and everything depended on it.
-
-The rest of the frontend is in good shape: 23 tokens and only 19 colour
-literals in all of `src/`.
 
 ## What is not themed
 
 - **`#eb4763`** — the brand rose, and with it `primary-hover`, `ring` and
   `primary-foreground`. See "The brand is not themeable" above.
-- **`#1db954`** (×3: Toast, PreferencesModal, ContextMenu). Spotify brand
-  green. Survives every theme unchanged.
-- **The album-art palette** (node-vibrant) and **ShaderBackdrop**. Album colour
-  is *content*, not chrome. Only the base it blends into and the scrim over it
-  are themed.
+- **`#1db954`** (`tokens.success` in `theme.go`: toasts, Preferences, the
+  context menu's checks). Spotify brand green. Survives every theme unchanged.
+- **The album-art palette** (`vibrant.go`, the node-vibrant port) and the
+  shader backdrop (`shader.go`). Album color is *content*, not chrome. Only
+  the base it blends into and the scrim over it are themed.
 - **The sign-in monogram's dot**, indirectly. It is derived from `primary`, so
   with `primary` fixed its chroma is always 0.199 and the proportional rule
   (`C = 0.130 × primary`, `ΔL = 0.204` from the ground, hue from `primary`)
@@ -218,20 +242,23 @@ Every other dark assumption is a value swap. Shadows are not.
 ```
 
 On a light surface that is not wrong-*coloured*, it is wrong-*shaped*: light
-mode wants tighter blur and roughly 0.15 alpha. So elevation ships as
-`--shadow-*` tokens carrying whole box-shadow values per mode, not as a shadow
-colour. Authored in `aria.fm-3qjt`, before light mode needs it, because
-retrofitting it is the expensive path.
+mode wants tighter blur and roughly 0.15 alpha. The CSS build carried elevation
+as `--shadow-*` tokens holding whole box-shadow values per mode
+(`aria.fm-3qjt`). The native app has no such tokens: each surface writes its
+shadow at the call, `Shadow(x, y, blur, spread, ui.RGBA(0, 0, 0, a))`, as the
+TSX's Tailwind `shadow-*` class gave it, which is right for the one mode it
+has. Light mode (`aria.fm-4vgw`) needs them gathered into per-mode values
+first.
 
-Scrims are the same shape of problem, one degree milder: the 15 `bg-black/N`
-overlays keep black in dark mode but need lower alpha in light, not a lighter
-colour.
+Scrims are the same shape of problem, one degree milder: they keep black in
+dark mode but need lower alpha in light, not a lighter colour. They are
+tokens already (`scrim`, `scrimArtwork` in `theme.go`).
 
 ## The catalog
 
 Ten themes, every licence verified against upstream, and every anchor read
-from a named upstream file rather than recalled — `catalog.ts` records which
-one for each.
+from a named upstream file rather than recalled — `themecatalog.go` records
+which one for each, and `docs/THEME-CREDITS.md` is generated from it.
 
 | Theme | Upstream | SPDX |
 |---|---|---|
@@ -262,8 +289,9 @@ Four traps, all found the hard way:
 Colour values are not copyrightable — these licences cover the theme *files*
 and the *names*. aria.fm hand-authors its token sets rather than vendoring
 anyone's files, so what is actually taken is a palette and a name. MIT notice
-plus attribution in `docs/THEME-CREDITS.md` and Preferences ▸ About is the
-clean posture, and it is ten short entries.
+plus attribution in `docs/THEME-CREDITS.md` is the clean posture, and it is
+ten short entries. The credits are part of the third-party notices the app
+carries, which Preferences ▸ About opens.
 
 Seven have official light siblings under the same licence, which is the light
 catalog: Catppuccin Latte, Solarized Light, Rosé Pine Dawn, Everforest Light,
@@ -285,21 +313,23 @@ Why files: import/export is then just the file, shareable in a gist with no
 separate serializer; delete is `rm`; and a corrupt theme is one skipped theme
 with a visible reason, rather than a `settings.json` that will not parse.
 
-The editor never starts from a blank canvas — every new theme is a duplicate of
-an existing one, including a snapshot of the live Omarchy palette. Anchor mode
-(tier B) is the default; advanced mode exposes all 23. Preview is the real app,
-applied to `documentElement` on change and reverted on cancel, not a swatch
-grid. Validator failures render inline next to the control that caused them
-("white on this accent is 2.1, needs 3.74") with the one-click fix.
+The editor is designed, not built: the document format, its parser and the
+validator exist (`themedoc.go`, `themevalidate.go`) and nothing reads the
+themes directory yet. The design: the editor never starts from a blank canvas
+— every new theme is a duplicate of an existing one, including a snapshot of
+the live Omarchy palette. Anchor mode (tier B) is the default; advanced mode
+exposes all 23. Preview is the real app, applied on change and reverted on
+cancel, not a swatch grid. Validator failures render inline next to the
+control that caused them ("white on this accent is 2.1, needs 3.74") with the
+one-click fix.
 
 ## Switching
 
-Do not animate the custom properties. `@property`-registered colour vars do
-interpolate, but that repaints every element for the duration.
-
-Use `document.startViewTransition()`: one composited crossfade, swap the 23
-vars inside the callback. Electron is Chromium so it is available;
-feature-detect for the browser client and fall back to an instant swap.
+A theme picked in Preferences cross-fades: `themefade.go` takes every color
+token from the old theme's value to the new one's over 250ms on CSS's `ease`,
+which for flat colors is the picture v0.8.2's
+`document.startViewTransition()` gave (one composited crossfade of the old
+page over the new). The apply at startup and reduced motion are instant.
 
 ## Omarchy
 
@@ -326,27 +356,33 @@ Mechanics that matter, from reading `~/.local/share/omarchy/bin`:
 Detection is file presence **and** `runtime.GOOS == "linux"`. Every other
 platform is untouched, and the watcher runs only while `omarchy` is selected.
 
-Electron hardcodes `backgroundColor: '#000000'` — the pre-paint flash colour —
-so on a light theme the window flashes black before first paint. It reads the
-resolved background at window create and follows on change.
-
-Served over `internal/webui` to another machine, the client gets the **host's**
-Omarchy theme. That is correct, not a bug.
+The window is created with `BackgroundColor: "#000000"` (`window.go`) — the pre-paint flash color — so on a light theme it would flash black before first
+paint. Light mode (`aria.fm-4vgw`) has to read the resolved background at
+window create instead.
 
 ## Proof
 
 Per the standing constraints, each gate is demonstrated failing before it is
 allowed to pass.
 
+All of these run in `go test ./cmd/aria.fm`:
+
 | Gate | Refuses |
 |---|---|
-| `scripts/check-theme-tokens.sh` | a colour utility compiled to a literal (this is what catches `inline` being reinstated, which breaks every theme while the default still looks fine); a colour literal in `src/` outside the allowlist |
-| `derive` / validator unit tests | a contrast pair below its measured floor, a non-monotonic ramp, out-of-clamp chroma |
-| catalog CI gate | any shipped built-in failing the validator — invisible otherwise until someone selects it |
-| `scripts/theme-contact-sheet.sh` | nothing; it *produces*. Playwright drives the real Electron app across every theme × the key screens into one contact sheet. Human review once, then the visual-regression baseline |
+| `themederive_parity_test.go`, `themevalidate_parity_test.go` | a contrast pair below its measured floor, a non-monotonic ramp, a rule that no longer reproduces the native palette |
+| `themecatalog_parity_test.go`, `TestCatalogValidates` | any shipped built-in failing the validator — invisible otherwise until someone selects it; a built-in without attribution |
+| `themetokens_parity_test.go`, `themeapply_parity_test.go` | a brand token becoming themeable; a token of the vocabulary that no field receives; anything of the old theme left behind after a switch |
+| `TestThemeCreditsAreCurrent` | `docs/THEME-CREDITS.md` differing from what the catalog generates |
+| `TestOmarchyIsOfferedOnlyWhenDetected`, `TestParseOmarchyColors` | Omarchy offered where it was not found; a `colors.toml` read wrong |
 
-`internal/omarchy` needs a floor line in `scripts/coverage-floors.txt`,
-reseeded from the container rather than a desktop.
+Two gates of the 0.8.x app's CSS went with it: `scripts/check-theme-tokens.sh`
+(a color utility compiled to a literal, a color literal outside the
+allowlist; neither can happen without a stylesheet) and
+`scripts/theme-contact-sheet.sh`, which drove the Electron app across every
+theme × the key screens into one sheet. Its native counterpart is
+`ARIA_SHOTS=<dir> go test ./cmd/aria.fm -run TestPreferencesScreenshots`,
+which writes the Appearance tab with a theme applied; a sheet of every theme
+× every screen has not been rebuilt.
 
-The contact sheet is the only gate that answers "does it still look
+A contact sheet is the only gate that answers "does it still look
 beautiful", which is the whole point, and no unit test can.

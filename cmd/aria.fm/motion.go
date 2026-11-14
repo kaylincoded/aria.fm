@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Motion is every animation frontend/src has, on MyGo's motion API
+// Motion is every animation the 0.8.x app had, on MyGo's motion API
 // (aria.fm-epux.9): PageStack.tsx's slide, NowPlayingBar's grow and
 // collapse, lib/progressGlide's seek clock, lib/motion's press spring,
 // FadeImg's fade-in and the equalizer's bars. The surfaces wearing them
@@ -24,8 +24,8 @@ var (
 
 // reduceMotion is prefers-reduced-motion. Every animation here asks it
 // rather than leaning on MyGo's own answer: MyGo keeps fading colors and
-// opacities while the desktop asks for less motion, where the frontend's
-// media queries set `transition: none` and the change is instant.
+// opacities while the desktop asks for less motion, where the 0.8.x app's
+// media queries set `transition: none` and the change was instant.
 func reduceMotion(c *ui.Context) bool { return c.Preferences().ReduceMotion }
 
 // at picks between two values, for the targets an animation heads toward.
@@ -40,11 +40,11 @@ func at(on bool, yes, no float32) float32 {
 // nav-driven changes elsewhere — the sidebar's selected fill — ride the
 // same clock instead of reading as a separate event (aria.fm-jkcs).
 const (
-	pageMS = 200 * time.Millisecond
+	pageDur = 200 * time.Millisecond
 	// SHIFT: the distance an entering or leaving card travels. A subtle
-	// directional nudge, not a full-width slide — the frontend's reason is
-	// that WebKitGTK's compositor janks on the latter, which does not
-	// apply here, but the motion it chose is the one being ported.
+	// directional nudge, not a full-width slide — the 0.8.x app's reason
+	// was that WebKitGTK's compositor janks on the latter, which does not
+	// apply here, but the motion it chose is the one kept.
 	pageShift = 24
 )
 
@@ -55,9 +55,9 @@ var pageEase = easeOut
 // resting place on the second frame; MyGo's Enter and Exit are that
 // bookkeeping, so the card statuses, the double rAF and the transitionend
 // safety net have no port. Positive X is from and to the right, the
-// push/pop way, in both directions, as the frontend's SHIFT is.
+// push/pop way, in both directions, as PageStack.tsx's SHIFT was.
 var pageTransition = ui.ElementTransition{
-	Duration: pageMS,
+	Duration: pageDur,
 	Ease:     pageEase,
 	Enter:    &ui.Motion{X: pageShift},
 	Exit:     &ui.Motion{X: pageShift},
@@ -65,21 +65,21 @@ var pageTransition = ui.ElementTransition{
 
 // pageFade is the cross-fade the base and the covered cards ride: the same
 // clock as the cards' slide, so their opacities always sum to one.
-var pageFade = ui.Animation{Duration: pageMS, Ease: pageEase}
+var pageFade = ui.Animation{Duration: pageDur, Ease: pageEase}
 
 // navFill is .nav-row: the sidebar's selected fill and its glyph move on
 // the page stack's clock rather than Tailwind's default 150ms.
-var navFill = ui.ElementTransition{Colors: true, Duration: pageMS, Ease: pageEase}
+var navFill = ui.ElementTransition{Colors: true, Duration: pageDur, Ease: pageEase}
 
 // NowPlayingBar.tsx's two sizes and the beats between them. Arrivals
 // stagger, departures don't: growing, the container opens first and
 // content lands ~60ms apart; collapsing, everything transient leaves
 // together, THEN the height goes.
 const (
-	growMS   = 320 * time.Millisecond
-	shrinkMS = 260 * time.Millisecond
-	inMS     = 220 * time.Millisecond
-	outMS    = 140 * time.Millisecond
+	growDur   = 320 * time.Millisecond
+	shrinkDur = 260 * time.Millisecond
+	inDur     = 220 * time.Millisecond
+	outDur    = 140 * time.Millisecond
 )
 
 var growEase = ui.CubicBezier(0.32, 0.72, 0, 1)
@@ -88,12 +88,12 @@ var growEase = ui.CubicBezier(0.32, 0.72, 0, 1)
 // along the container's own curve. barOut is every cell's departure, which
 // has no beat because they all leave at once.
 func barIn(delay time.Duration) (fade, move ui.Animation) {
-	return ui.Animation{Duration: inMS, Ease: easeOut, Delay: delay},
-		ui.Animation{Duration: inMS, Ease: growEase, Delay: delay}
+	return ui.Animation{Duration: inDur, Ease: easeOut, Delay: delay},
+		ui.Animation{Duration: inDur, Ease: growEase, Delay: delay}
 }
 
 func barOut() (fade, move ui.Animation) {
-	a := ui.Animation{Duration: outMS, Ease: easeIn}
+	a := ui.Animation{Duration: outDur, Ease: easeIn}
 	return a, a
 }
 
@@ -106,9 +106,9 @@ func barBox(c *ui.Context, e ui.Element, idle bool, h float32, border ui.Color) 
 		e.Height(h).BorderColor(border)
 		return h
 	}
-	a := ui.Animation{Duration: growMS, Ease: growEase}
+	a := ui.Animation{Duration: growDur, Ease: growEase}
 	if idle {
-		a = ui.Animation{Duration: shrinkMS, Ease: growEase, Delay: outMS}
+		a = ui.Animation{Duration: shrinkDur, Ease: growEase, Delay: outDur}
 	}
 	h = e.AnimateTo("height", h, a)
 	e.Height(h).BorderColor(e.AnimateColor("border", border, a))
@@ -158,9 +158,9 @@ func barLabel(c *ui.Context, e ui.Element, idle bool) ui.Element {
 	if reduceMotion(c) {
 		return e.Opacity(o)
 	}
-	a := ui.Animation{Duration: outMS, Ease: easeIn}
+	a := ui.Animation{Duration: outDur, Ease: easeIn}
 	if idle {
-		a = ui.Animation{Duration: inMS, Ease: easeOut, Delay: outMS + shrinkMS - 140*time.Millisecond}
+		a = ui.Animation{Duration: inDur, Ease: easeOut, Delay: outDur + shrinkDur - 140*time.Millisecond}
 	}
 	return e.Opacity(e.AnimateTo("label", o, a))
 }
@@ -168,7 +168,7 @@ func barLabel(c *ui.Context, e ui.Element, idle bool) ui.Element {
 // lib/motion's CONTROL_SPRING. The overshoot bezier (a gentle back-out) is
 // what makes the grow feel sprung rather than eased — it lands a hair past
 // target and settles.
-const springMS = 200 * time.Millisecond
+const springDur = 200 * time.Millisecond
 
 var springEase = ui.CubicBezier(0.34, 1.56, 0.64, 1)
 
@@ -188,7 +188,7 @@ func controlSpring(c *ui.Context, e ui.Element) ui.Element {
 	case e.Hovered():
 		g = 1.15
 	}
-	return e.AnimatePose(ui.Pose{Scale: g}, ui.Animation{Duration: springMS, Ease: springEase})
+	return e.AnimatePose(ui.Pose{Scale: g}, ui.Animation{Duration: springDur, Ease: springEase})
 }
 
 // imgFade is FadeImg.tsx: artwork fades in when its bytes arrive, but
@@ -196,14 +196,14 @@ func controlSpring(c *ui.Context, e ui.Element) ui.Element {
 // built (aria.fm-2ew3) — otherwise a row scrolled back into view would
 // fade all over again. host is the element that stands in both states, so
 // the value starts where it should.
-const imgFadeMS = 300 * time.Millisecond
+const imgFadeDur = 300 * time.Millisecond
 
 func imgFade(c *ui.Context, host ui.Element, ready bool) float32 {
 	o := at(ready, 1, 0)
 	if reduceMotion(c) {
 		return o
 	}
-	return host.AnimateTo("img", o, ui.Animation{Duration: imgFadeMS, Ease: easeOut})
+	return host.AnimateTo("img", o, ui.Animation{Duration: imgFadeDur, Ease: easeOut})
 }
 
 // The equalizer glyph's geometry: three 3px bars 2px apart in a 14px box
@@ -342,7 +342,7 @@ func seekFrac(positionMs, durationMs float64) float64 {
 }
 
 // untilTick is how long until the timestamp beside the bar changes. The
-// frontend renders only when Math.floor(ms / 1000) does, and a
+// 0.8.x app rendered only when Math.floor(ms / 1000) did, and a
 // reduced-motion bar steps on that same beat and nothing finer.
 func (k clock) untilTick(now time.Time, durationMs float64) time.Duration {
 	if !k.running {
@@ -362,14 +362,14 @@ func (k clock) untilTick(now time.Time, durationMs float64) time.Duration {
 // when this section was first built; i is its place among them.
 // MyGo plays an Enter only in a parent that was there the frame before, and
 // the sections arrive with their parent, so this keeps its own clock.
-const sectionInMS = 300 * time.Millisecond
+const sectionInDur = 300 * time.Millisecond
 
 func sectionIn(c *ui.Context, e ui.Element, since time.Time, i int) ui.Element {
 	if reduceMotion(c) || since.IsZero() {
 		return e
 	}
 	delay := time.Duration(min(i, 4)) * 60 * time.Millisecond
-	t := float64(c.Now().Sub(since)-delay) / float64(sectionInMS)
+	t := float64(c.Now().Sub(since)-delay) / float64(sectionInDur)
 	if t >= 1 {
 		return e
 	}
@@ -383,7 +383,7 @@ func sectionIn(c *ui.Context, e ui.Element, since time.Time, i int) ui.Element {
 
 // loaderSpin is lucide's Loader2 with animate-spin: the three-quarter arc
 // turning once a second, linearly. ui.Spinner is AppKit's spokes, which is
-// not the glyph the frontend shows.
+// not the glyph the 0.8.x app showed.
 func loaderSpin(c *ui.Context, size float32, ink ui.Color) ui.Element {
 	g := ui.Icon(c, icon("loader-2")).FontSize(size).TextColor(ink).Shrink(0)
 	if !reduceMotion(c) {

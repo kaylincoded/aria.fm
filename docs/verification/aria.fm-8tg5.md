@@ -1,5 +1,7 @@
 # aria.fm-8tg5 — the theme engine, driven in a running app
 
+> **Note.** `scripts/verify-served-bundle.sh`, cited below, is retired with the web bundle it checked (aria.fm-i24e.4, aria.fm-i24e.12): the native UI is compiled into the binary.
+
 The release proof for v0.8.0's theming work. It covers the children whose
 claims are about *behaviour on screen* rather than about a pure function:
 `aria.fm-dxxs` (preference + Appearance tab), `aria.fm-86ex` (runtime

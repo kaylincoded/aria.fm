@@ -20,11 +20,19 @@ type nowPlaying struct {
 	repeat          string // "off" | "context" | "track"
 	liked           bool
 	volume          float64
+	// volumeTouched is when the listener last moved the volume slider, by
+	// the wall clock the events arrive on (NowPlayingBar's
+	// volumeInteractRef).
+	volumeTouched time.Time
 	// clk is the playback clock the seek line is read from, which the poll
 	// reconciles rather than overwrites (motion.go, aria.fm-yvdb).
 	clk      clock
 	seeking  float64 // ms the seek slider holds while dragged
 	dragging bool
+	// keyScrub is a hold that the arrows on the focused seek line began
+	// rather than the pointer, and keyUp that a key went up on it since the
+	// last frame: the change commits then (seekLine).
+	keyScrub, keyUp bool
 }
 
 func (s *nowPlaying) durationMs() int {
@@ -62,7 +70,7 @@ func (s *nowPlaying) playerEvent(playing bool, at time.Time) {
 
 func (s *nowPlaying) apply(ps *types.PlaybackState, at time.Time) {
 	if ps == nil || ps.Item == nil {
-		*s = nowPlaying{volume: s.volume}
+		*s = nowPlaying{volume: s.volume, volumeTouched: s.volumeTouched}
 		return
 	}
 	// Inside the authority window keep the local is_playing, and when
@@ -92,18 +100,37 @@ func (s *nowPlaying) apply(ps *types.PlaybackState, at time.Time) {
 
 // account is the sidebar footer's diagnostics.
 type account struct {
-	signedIn  bool
-	session   string // the SessionLifecycle string
-	version   string
+	signedIn bool
+	session  string // the SessionLifecycle string
+	version  string
+	// cacheOn, cacheUsed and cacheCap are the cache readout (setCache).
+	cacheOn   bool
 	cacheUsed uint64
 	cacheCap  uint64
+}
+
+// setCache takes a GetCacheStats answer as Sidebar.tsx reads it: the AUDIO
+// part against the audio cap, `cachePart(cacheStats, "audio")?.used_bytes
+// ?? cacheStats.used_bytes`. UsedBytes is the total across audio, images
+// and metadata, and a total over the audio limit would read as being over
+// budget whenever cover art grew (aria.fm-5eld, aria.fm-i24e.19.31). The
+// line shows while the cache is enabled, whatever the cap: 0 is unlimited,
+// and reads "0 B" as it did in the 0.8.x app.
+func (a *account) setCache(cs types.CacheStats) {
+	a.cacheOn, a.cacheUsed, a.cacheCap = cs.Enabled, cs.UsedBytes, cs.LimitBytes
+	for _, p := range cs.Parts {
+		if p.Name == "audio" {
+			a.cacheUsed = p.UsedBytes
+			break
+		}
+	}
 }
 
 // likedSongs is the Library page's Songs tab and the state the other tabs
 // share with it: lib/savedTracksPager.ts's store (the paged Liked Songs
 // list, its cursor, total and status), the library filter, and each tab's
-// place, which survives a detail page as the frontend's mounted
-// LibraryPage does. Its methods are in pager.go and librarytabs.go
+// place, which survives a detail page as the 0.8.x app's mounted
+// LibraryPage did. Its methods are in pager.go and librarytabs.go
 // (aria.fm-epux.5).
 type likedSongs struct {
 	tracks []types.Track
@@ -124,14 +151,18 @@ type likedSongs struct {
 	// rev counts the changes to tracks, so the filter's pools are built
 	// again only when they have to be (LibraryPage's useMemo deps).
 	rev int
-	// started and visit are the visible effect's: whether the initial
-	// fetch has been made, and the nav generation this visit began at.
+	// started and visible are the visible effect's (libraryShown): whether
+	// the initial fetch has been made, and whether the Library has been
+	// the page in front since it last came into view.
 	started bool
-	visit   int
+	visible bool
 	// wasConnected is the session state the connect-retry effect last saw.
 	wasConnected bool
 	// sweptRev is the library set's rev the unsaved sweep last ran at.
 	sweptRev int
+	// end is the arrival at the list's end that last asked for a page
+	// (songsTab), so the end asks once and not on every frame it shows.
+	end endMark
 
 	// filterQ is the debounced, normalized query the pools run on — empty
 	// is not filtering; pending is the query the pause is counting out and
@@ -155,6 +186,14 @@ type likedSongs struct {
 	list     ui.ListState
 	filtered ui.ListState
 	grids    map[string]*ui.ListState
+}
+
+// endMark is the Liked Songs list as it stood when its end came into view:
+// the rows it had and the pager's cursor. at is false with the end out of
+// view.
+type endMark struct {
+	rows, offset int
+	at           bool
 }
 
 // matchKey is what the match pools were built from: rebuilding is worth it

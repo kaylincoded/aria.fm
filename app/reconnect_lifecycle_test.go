@@ -177,7 +177,7 @@ func TestLifecycleActuallyRestartsTheSessionWhenATimerFires(t *testing.T) {
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if lrs.startCalls > 0 {
+		if lrs.started() > 0 {
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -240,7 +240,7 @@ func TestLifecycleDropsAStaleRetry(t *testing.T) {
 	clk.releaseAll()
 	time.Sleep(150 * time.Millisecond)
 
-	if lrs.startCalls != 0 {
-		t.Fatalf("a stale retry restarted the session %d time(s)", lrs.startCalls)
+	if got := lrs.started(); got != 0 {
+		t.Fatalf("a stale retry restarted the session %d time(s)", got)
 	}
 }

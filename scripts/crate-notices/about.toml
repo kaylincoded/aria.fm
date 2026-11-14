@@ -1,0 +1,58 @@
+# cargo-about configuration for the license texts of the Rust crates inside
+# the librespot-ffi library (aria.fm-i24e.25). scripts/gen-crate-notices.sh
+# runs cargo-about with this file against the pinned librespot-ffi tag.
+
+# The licenses a crate may be under. A crate whose expression cannot be
+# satisfied from this list stops the generation (--fail): adding one here is
+# a decision someone makes, not something the tool falls back to. For an
+# "A OR B" expression cargo-about takes the first of these that satisfies it.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    # The certificate data in webpki-roots (Mozilla's root set, as data).
+    "CDLA-Permissive-2.0",
+    # Weak, file-level copyleft: the symphonia decoders (MPL-2.0 only) and
+    # priority-queue (LGPL-3.0-or-later OR MPL-2.0, taken as MPL-2.0). They
+    # are linked unmodified from crates.io, which is where their source is;
+    # the notices name each with its version. Last on purpose, so a crate
+    # that offers anything above is taken under that instead.
+    "MPL-2.0",
+]
+
+# Every target a library is published for, so a crate that only one of them
+# links is listed too.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
+
+# What is compiled into the library: not the crates its build scripts run,
+# nor its tests' dependencies.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# librespot-ffi itself is this project's, under its license; the list is of
+# what it links.
+private = { ignore = true }
+
+# webpki 0.22.4 (through hyper-proxy2) has no license field, and its LICENSE
+# file is an ISC-style text followed by a note about third-party/, which a
+# text matcher reads as three licenses, one of them wrong. What is compiled
+# is src/, under the ISC-style terms; third-party/ holds test vectors
+# (chromium/data, bettertls) and is not built. The whole LICENSE file goes
+# into the notices, note included. The checksum ties this to that file: a
+# webpki with other terms stops the generation.
+[webpki.clarify]
+license = "ISC"
+
+[[webpki.clarify.files]]
+path = "LICENSE"
+checksum = "5b698ca13897be3afdb7174256fa1574f8c6892b8bea1a66dd6469d3fe27885a"

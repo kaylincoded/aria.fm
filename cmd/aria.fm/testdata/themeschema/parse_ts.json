@@ -1,0 +1,1276 @@
+[
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "Mine",
+   "mode": "dark",
+   "tier": "B",
+   "source": "custom",
+   "anchors": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4"
+   }
+  }
+ },
+ {
+  "json": "{}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "schema",
+    "message": "expected schema 1, got nothing"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":2}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "schema",
+    "message": "written for schema 2; this build understands 1. Update aria.fm."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":\"1\"}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "schema",
+    "message": "expected schema 1, got \"1\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":0}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "schema",
+    "message": "expected schema 1, got 0"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":null}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "schema",
+    "message": "expected schema 1, got null"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1.5}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "schema",
+    "message": "written for schema 1.5; this build understands 1. Update aria.fm."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":99,\"slug\":\"x\"}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "schema",
+    "message": "written for schema 99; this build understands 1. Update aria.fm."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":0.5}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "schema",
+    "message": "expected schema 1, got 0.5"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":-1}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "schema",
+    "message": "expected schema 1, got -1"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1e+21}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "schema",
+    "message": "written for schema 1e+21; this build understands 1. Update aria.fm."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1e-7}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "schema",
+    "message": "expected schema 1, got 1e-7"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":true}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "schema",
+    "message": "expected schema 1, got true"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":[]}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "schema",
+    "message": "expected schema 1, got an array"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":{}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "schema",
+    "message": "expected schema 1, got an object"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "slug",
+    "message": "expected lowercase words joined by hyphens, got nothing"
+   },
+   {
+    "field": "name",
+    "message": "a theme needs a name to appear in the list"
+   },
+   {
+    "field": "mode",
+    "message": "expected \"dark\" or \"light\", got nothing. inferMode() can guess it from a background."
+   },
+   {
+    "field": "tier",
+    "message": "expected \"A\", \"B\" or \"C\", got nothing"
+   },
+   {
+    "field": "source",
+    "message": "expected one of builtin, custom, omarchy, import, got nothing"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"My Theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "slug",
+    "message": "expected lowercase words joined by hyphens, got \"My Theme\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "slug",
+    "message": "expected lowercase words joined by hyphens, got \"\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":5,\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "slug",
+    "message": "expected lowercase words joined by hyphens, got 5"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"a--b\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "slug",
+    "message": "expected lowercase words joined by hyphens, got \"a--b\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"-a\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "slug",
+    "message": "expected lowercase words joined by hyphens, got \"-a\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":null,\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "slug",
+    "message": "expected lowercase words joined by hyphens, got null"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"   \",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "name",
+    "message": "a theme needs a name to appear in the list"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":7,\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "name",
+    "message": "a theme needs a name to appear in the list"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"  padded  \",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "padded",
+   "mode": "dark",
+   "tier": "B",
+   "source": "custom",
+   "anchors": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4"
+   }
+  }
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":null,\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "name",
+    "message": "a theme needs a name to appear in the list"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"auto\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "mode",
+    "message": "expected \"dark\" or \"light\", got \"auto\". inferMode() can guess it from a background."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":null,\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "mode",
+    "message": "expected \"dark\" or \"light\", got null. inferMode() can guess it from a background."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":true,\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "mode",
+    "message": "expected \"dark\" or \"light\", got true. inferMode() can guess it from a background."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":1.5,\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "mode",
+    "message": "expected \"dark\" or \"light\", got 1.5. inferMode() can guess it from a background."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":{},\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "mode",
+    "message": "expected \"dark\" or \"light\", got an object. inferMode() can guess it from a background."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":1e-7,\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "mode",
+    "message": "expected \"dark\" or \"light\", got 1e-7. inferMode() can guess it from a background."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":123456789012345680000,\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "mode",
+    "message": "expected \"dark\" or \"light\", got 123456789012345680000. inferMode() can guess it from a background."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"D\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tier",
+    "message": "expected \"A\", \"B\" or \"C\", got \"D\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"b\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tier",
+    "message": "expected \"A\", \"B\" or \"C\", got \"b\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":[],\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tier",
+    "message": "expected \"A\", \"B\" or \"C\", got an array"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":null,\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tier",
+    "message": "expected \"A\", \"B\" or \"C\", got null"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"disk\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "source",
+    "message": "expected one of builtin, custom, omarchy, import, got \"disk\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":3,\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "source",
+    "message": "expected one of builtin, custom, omarchy, import, got 3"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":[\"custom\"],\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "source",
+    "message": "expected one of builtin, custom, omarchy, import, got an array"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":null,\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "source",
+    "message": "expected one of builtin, custom, omarchy, import, got null"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":null}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "anchors",
+    "message": "tier B derives the palette from anchors, so anchors is required; got null"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":\"x\"}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "anchors",
+    "message": "tier B derives the palette from anchors, so anchors is required; got \"x\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":[]}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "anchors",
+    "message": "tier B derives the palette from anchors, so anchors is required; got an array"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "anchors.background",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "anchors.foreground",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "anchors.foreground",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "anchors.background",
+    "message": "expected a hex colour like #1e1e2e, got \"1e1e2e\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "anchors.background",
+    "message": "expected a hex colour like #1e1e2e, got \"#1e1e2\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"rgb(1,2,3)\",\"foreground\":\"red\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "anchors.background",
+    "message": "expected a hex colour like #1e1e2e, got \"rgb(1,2,3)\""
+   },
+   {
+    "field": "anchors.foreground",
+    "message": "expected a hex colour like #1e1e2e, got \"red\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":null,\"foreground\":7}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "anchors.background",
+    "message": "expected a hex colour like #1e1e2e, got null"
+   },
+   {
+    "field": "anchors.foreground",
+    "message": "expected a hex colour like #1e1e2e, got 7"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\",\"destructive\":\"nope\",\"warning\":5}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "anchors.destructive",
+    "message": "expected a hex colour like #1e1e2e, got \"nope\""
+   },
+   {
+    "field": "anchors.warning",
+    "message": "expected a hex colour like #1e1e2e, got 5"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\",\"destructive\":null}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "anchors.destructive",
+    "message": "expected a hex colour like #1e1e2e, got null"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\",\"warning\":null}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "anchors.warning",
+    "message": "expected a hex colour like #1e1e2e, got null"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\",\"destructive\":\"#f00\",\"warning\":\"#ff0\"}}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "Mine",
+   "mode": "dark",
+   "tier": "B",
+   "source": "custom",
+   "anchors": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4",
+    "destructive": "#f00",
+    "warning": "#ff0"
+   }
+  }
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\",\"primary\":\"#fff\"}}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "Mine",
+   "mode": "dark",
+   "tier": "B",
+   "source": "custom",
+   "anchors": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4"
+   }
+  }
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"tokens\":{\"card\":\"#111111\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tokens",
+    "message": "tier B derives its tokens; move them to anchors or declare tier A"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"tokens\":{}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tokens",
+    "message": "tier B derives its tokens; move them to anchors or declare tier A"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"tokens\":null}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "Mine",
+   "mode": "dark",
+   "tier": "B",
+   "source": "custom",
+   "anchors": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4"
+   }
+  }
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"tokens\":\"x\"}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "Mine",
+   "mode": "dark",
+   "tier": "B",
+   "source": "custom",
+   "anchors": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4"
+   }
+  }
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"accent\":\"#89b4fa\"}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "Mine",
+   "mode": "dark",
+   "tier": "B",
+   "source": "custom",
+   "anchors": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4"
+   },
+   "accent": "#89b4fa"
+  }
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"accent\":\"blue\"}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "accent",
+    "message": "expected a hex colour like #1e1e2e, got \"blue\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"accent\":null}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "accent",
+    "message": "expected a hex colour like #1e1e2e, got null"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"accent\":5}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "accent",
+    "message": "expected a hex colour like #1e1e2e, got 5"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"accent\":false}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "accent",
+    "message": "expected a hex colour like #1e1e2e, got false"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"primary\":\"#ffffff\"}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "primary",
+    "message": "primary is aria.fm's brand and is not themeable. Turn on \"use the theme's accent\" in Appearance to let a palette drive it."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"primary\":null}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "primary",
+    "message": "primary is aria.fm's brand and is not themeable. Turn on \"use the theme's accent\" in Appearance to let a palette drive it."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"ring\":\"#ffffff\",\"primary-hover\":\"#fff\",\"primary-foreground\":1}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "primary-hover",
+    "message": "primary-hover is aria.fm's brand and is not themeable. Turn on \"use the theme's accent\" in Appearance to let a palette drive it."
+   },
+   {
+    "field": "primary-foreground",
+    "message": "primary-foreground is aria.fm's brand and is not themeable. Turn on \"use the theme's accent\" in Appearance to let a palette drive it."
+   },
+   {
+    "field": "ring",
+    "message": "ring is aria.fm's brand and is not themeable. Turn on \"use the theme's accent\" in Appearance to let a palette drive it."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"tokens\":{\"primary\":\"#fff\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tokens.primary",
+    "message": "primary is aria.fm's brand and is not themeable. Turn on \"use the theme's accent\" in Appearance to let a palette drive it."
+   },
+   {
+    "field": "tokens",
+    "message": "tier B derives its tokens; move them to anchors or declare tier A"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"author\":\"me\"}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "Mine",
+   "author": "me",
+   "mode": "dark",
+   "tier": "B",
+   "source": "custom",
+   "anchors": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4"
+   }
+  }
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"author\":5}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "Mine",
+   "mode": "dark",
+   "tier": "B",
+   "source": "custom",
+   "anchors": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4"
+   }
+  }
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"author\":null}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "Mine",
+   "mode": "dark",
+   "tier": "B",
+   "source": "custom",
+   "anchors": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4"
+   }
+  }
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"A\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tokens",
+    "message": "tier A specifies every token, so tokens is required; got nothing"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"A\",\"source\":\"custom\",\"tokens\":{\"background\":\"#112233\",\"foreground\":\"#112233\",\"card\":\"#112233\",\"card-foreground\":\"#112233\",\"popover\":\"#112233\",\"popover-foreground\":\"#112233\",\"muted\":\"#112233\",\"muted-foreground\":\"#112233\",\"secondary\":\"#112233\",\"secondary-foreground\":\"#112233\",\"secondary-press\":\"#112233\",\"accent\":\"#112233\",\"accent-foreground\":\"#112233\",\"border\":\"#112233\",\"border-hover\":\"#112233\",\"input\":\"#112233\",\"warning\":\"#112233\",\"destructive\":\"#112233\",\"destructive-foreground\":\"#112233\",\"scrim\":\"#112233\",\"scrim-artwork\":\"#112233\",\"on-artwork\":\"#112233\",\"mark\":\"#112233\",\"mark-dot\":\"#112233\"}}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "Mine",
+   "mode": "dark",
+   "tier": "A",
+   "source": "custom",
+   "tokens": {
+    "background": "#112233",
+    "foreground": "#112233",
+    "card": "#112233",
+    "card-foreground": "#112233",
+    "popover": "#112233",
+    "popover-foreground": "#112233",
+    "muted": "#112233",
+    "muted-foreground": "#112233",
+    "secondary": "#112233",
+    "secondary-foreground": "#112233",
+    "secondary-press": "#112233",
+    "accent": "#112233",
+    "accent-foreground": "#112233",
+    "border": "#112233",
+    "border-hover": "#112233",
+    "input": "#112233",
+    "warning": "#112233",
+    "destructive": "#112233",
+    "destructive-foreground": "#112233",
+    "scrim": "#112233",
+    "scrim-artwork": "#112233",
+    "on-artwork": "#112233",
+    "mark": "#112233",
+    "mark-dot": "#112233"
+   }
+  }
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"A\",\"source\":\"custom\",\"tokens\":{\"background\":\"#112233\",\"foreground\":\"#112233\",\"card\":\"nope\",\"card-foreground\":\"#112233\",\"popover\":\"#112233\",\"popover-foreground\":\"#112233\",\"muted\":\"#112233\",\"muted-foreground\":\"#112233\",\"secondary\":\"#112233\",\"secondary-foreground\":\"#112233\",\"secondary-press\":\"#112233\",\"accent\":\"#112233\",\"accent-foreground\":\"#112233\",\"border\":\"#112233\",\"border-hover\":\"#112233\",\"input\":\"#112233\",\"warning\":\"#112233\",\"destructive\":\"#112233\",\"destructive-foreground\":\"#112233\",\"scrim\":\"#112233\",\"scrim-artwork\":\"#112233\",\"on-artwork\":\"#112233\",\"mark\":\"#112233\",\"mark-dot\":\"#112233\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tokens.card",
+    "message": "expected a hex colour like #1e1e2e, got \"nope\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"A\",\"source\":\"custom\",\"tokens\":{\"background\":\"#112233\",\"foreground\":\"#112233\",\"card\":null,\"card-foreground\":\"#112233\",\"popover\":\"#112233\",\"popover-foreground\":\"#112233\",\"muted\":\"#112233\",\"muted-foreground\":\"#112233\",\"secondary\":\"#112233\",\"secondary-foreground\":\"#112233\",\"secondary-press\":\"#112233\",\"accent\":\"#112233\",\"accent-foreground\":\"#112233\",\"border\":\"#112233\",\"border-hover\":\"#112233\",\"input\":\"#112233\",\"warning\":\"#112233\",\"destructive\":\"#112233\",\"destructive-foreground\":\"#112233\",\"scrim\":\"#112233\",\"scrim-artwork\":\"#112233\",\"on-artwork\":\"#112233\",\"mark\":\"#112233\",\"mark-dot\":\"#112233\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tokens.card",
+    "message": "expected a hex colour like #1e1e2e, got null"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"A\",\"source\":\"custom\",\"tokens\":{\"background\":\"#112233\",\"foreground\":\"#112233\",\"card\":\"#112233\",\"card-foreground\":\"#112233\",\"popover\":\"#112233\",\"popover-foreground\":\"#112233\",\"muted\":\"#112233\",\"muted-foreground\":\"#112233\",\"secondary\":\"#112233\",\"secondary-foreground\":\"#112233\",\"secondary-press\":\"#112233\",\"accent\":\"#112233\",\"accent-foreground\":\"#112233\",\"border\":\"#112233\",\"border-hover\":\"#112233\",\"input\":\"#112233\",\"warning\":\"#112233\",\"destructive\":\"#112233\",\"destructive-foreground\":\"#112233\",\"scrim\":\"#112233\",\"scrim-artwork\":\"#112233\",\"on-artwork\":\"#112233\",\"mark\":\"#112233\",\"mark-dot\":\"#112233\",\"extra\":\"#fff\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tokens.extra",
+    "message": "not a token aria.fm has"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"A\",\"source\":\"custom\",\"tokens\":{\"background\":\"#112233\",\"foreground\":\"#112233\",\"card\":\"#112233\",\"card-foreground\":\"#112233\",\"popover\":\"#112233\",\"popover-foreground\":\"#112233\",\"muted\":\"#112233\",\"muted-foreground\":\"#112233\",\"secondary\":\"#112233\",\"secondary-foreground\":\"#112233\",\"secondary-press\":\"#112233\",\"accent\":\"#112233\",\"accent-foreground\":\"#112233\",\"border\":\"#112233\",\"border-hover\":\"#112233\",\"input\":\"#112233\",\"warning\":\"#112233\",\"destructive\":\"#112233\",\"destructive-foreground\":\"#112233\",\"scrim\":\"#112233\",\"scrim-artwork\":\"#112233\",\"on-artwork\":\"#112233\",\"mark\":\"#112233\",\"mark-dot\":\"#112233\",\"primary\":\"#fff\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tokens.primary",
+    "message": "primary is aria.fm's brand and is not themeable. Turn on \"use the theme's accent\" in Appearance to let a palette drive it."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"A\",\"source\":\"custom\",\"tokens\":{\"card\":\"#111\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tokens.background",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.foreground",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.card-foreground",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.popover",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.popover-foreground",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.muted",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.muted-foreground",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.secondary",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.secondary-foreground",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.secondary-press",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.accent",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.accent-foreground",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.border",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.border-hover",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.input",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.warning",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.destructive",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.destructive-foreground",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.scrim",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.scrim-artwork",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.on-artwork",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.mark",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   },
+   {
+    "field": "tokens.mark-dot",
+    "message": "expected a hex colour like #1e1e2e, got nothing"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"A\",\"source\":\"custom\",\"tokens\":[]}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tokens",
+    "message": "tier A specifies every token, so tokens is required; got an array"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"A\",\"source\":\"custom\",\"tokens\":null}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tokens",
+    "message": "tier A specifies every token, so tokens is required; got null"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"C\",\"source\":\"omarchy\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "Mine",
+   "mode": "dark",
+   "tier": "C",
+   "source": "omarchy",
+   "anchors": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4"
+   }
+  }
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"light\",\"tier\":\"C\",\"source\":\"import\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "Mine",
+   "mode": "light",
+   "tier": "C",
+   "source": "import",
+   "anchors": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4"
+   }
+  }
+ },
+ {
+  "json": "{\"schema\":1}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "slug",
+    "message": "expected lowercase words joined by hyphens, got nothing"
+   },
+   {
+    "field": "name",
+    "message": "a theme needs a name to appear in the list"
+   },
+   {
+    "field": "mode",
+    "message": "expected \"dark\" or \"light\", got nothing. inferMode() can guess it from a background."
+   },
+   {
+    "field": "tier",
+    "message": "expected \"A\", \"B\" or \"C\", got nothing"
+   },
+   {
+    "field": "source",
+    "message": "expected one of builtin, custom, omarchy, import, got nothing"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"ok\",\"name\":\"ok\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\"}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "anchors",
+    "message": "tier B derives the palette from anchors, so anchors is required; got nothing"
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"},\"extra\":\"field\"}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "Mine",
+   "mode": "dark",
+   "tier": "B",
+   "source": "custom",
+   "anchors": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4"
+   }
+  }
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"quo\\\"te\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": true,
+  "doc": {
+   "schema": 1,
+   "slug": "my-theme",
+   "name": "quo\"te",
+   "mode": "dark",
+   "tier": "B",
+   "source": "custom",
+   "anchors": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4"
+   }
+  }
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"quo\\\"te\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "slug",
+    "message": "expected lowercase words joined by hyphens, got \"quo\\\"te\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"back\\\\slash\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "slug",
+    "message": "expected lowercase words joined by hyphens, got \"back\\\\slash\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"new\\nline\\ttab\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "slug",
+    "message": "expected lowercase words joined by hyphens, got \"new\\nline\\ttab\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"<b>&amp;</b>\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "slug",
+    "message": "expected lowercase words joined by hyphens, got \"<b>&amp;</b>\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"café ☃\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "slug",
+    "message": "expected lowercase words joined by hyphens, got \"café ☃\""
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\" \",\"tier\":\"B\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "mode",
+    "message": "expected \"dark\" or \"light\", got \" \". inferMode() can guess it from a background."
+   }
+  ]
+ },
+ {
+  "json": "{\"schema\":1,\"slug\":\"my-theme\",\"name\":\"Mine\",\"mode\":\"dark\",\"tier\":\"\\u0001\",\"source\":\"custom\",\"anchors\":{\"background\":\"#1e1e2e\",\"foreground\":\"#cdd6f4\"}}",
+  "ok": false,
+  "errors": [
+   {
+    "field": "tier",
+    "message": "expected \"A\", \"B\" or \"C\", got \"\\u0001\""
+   }
+  ]
+ },
+ {
+  "json": "null",
+  "ok": false,
+  "errors": [
+   {
+    "field": "",
+    "message": "expected an object, got null"
+   }
+  ]
+ },
+ {
+  "json": "5",
+  "ok": false,
+  "errors": [
+   {
+    "field": "",
+    "message": "expected an object, got 5"
+   }
+  ]
+ },
+ {
+  "json": "\"x\"",
+  "ok": false,
+  "errors": [
+   {
+    "field": "",
+    "message": "expected an object, got \"x\""
+   }
+  ]
+ },
+ {
+  "json": "[]",
+  "ok": false,
+  "errors": [
+   {
+    "field": "",
+    "message": "expected an object, got an array"
+   }
+  ]
+ },
+ {
+  "json": "true",
+  "ok": false,
+  "errors": [
+   {
+    "field": "",
+    "message": "expected an object, got true"
+   }
+  ]
+ },
+ {
+  "json": "1.5",
+  "ok": false,
+  "errors": [
+   {
+    "field": "",
+    "message": "expected an object, got 1.5"
+   }
+  ]
+ },
+ {
+  "json": "\"quo\\\"te\"",
+  "ok": false,
+  "errors": [
+   {
+    "field": "",
+    "message": "expected an object, got \"quo\\\"te\""
+   }
+  ]
+ },
+ {
+  "json": "[{}]",
+  "ok": false,
+  "errors": [
+   {
+    "field": "",
+    "message": "expected an object, got an array"
+   }
+  ]
+ }
+]

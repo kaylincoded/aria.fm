@@ -8,13 +8,15 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// aria.fm-2kfk: routes are registered by reflection over *App's exported
-// methods, so deleting one deletes an endpoint silently.
+// aria.fm-2kfk: when the UI reached App over HTTP, routes were registered by
+// reflection over its exported methods, so deleting one deleted an endpoint
+// silently. cmd/aria.fm's Backend interface makes that a compile error now;
+// this holds the method for anything else that calls App.
 
 func TestAddToQueueIsExportedOnApp(t *testing.T) {
 	if _, ok := reflect.TypeOf((*App)(nil)).MethodByName("AddToQueue"); !ok {
-		t.Fatal("*App has no exported AddToQueue — POST /api/AddToQueue does not exist, " +
-			"and frontend/src/lib/backend.ts still calls it")
+		t.Fatal("*App has no exported AddToQueue, " +
+			"and cmd/aria.fm's Backend still calls it")
 	}
 }
 

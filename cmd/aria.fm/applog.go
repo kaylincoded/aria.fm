@@ -10,8 +10,8 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// The app's log file, what Electron's sidecar-log was for the sidecar
-// (aria.fm-zj0k). Launched from a desktop entry (systemd --user / uwsm),
+// The app's log file, as the 0.8.x app's electron/sidecar-log.js kept one
+// for its sidecar (aria.fm-zj0k). Launched from a desktop entry (systemd --user / uwsm),
 // fds 1 and 2 point at /dev/null and a Go panic doesn't dump core, so without
 // it a crash leaves nothing behind.
 
@@ -37,11 +37,59 @@ func openLog(dir string, maxBytes int64) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 }
 
+// stdSink is where a standard stream goes, as far as logging cares.
+type stdSink int
+
+const (
+	// sinkNone: nobody is listening. Closed, the null device, or aria.log
+	// itself, which a restarted instance inherits as its fd 2.
+	sinkNone stdSink = iota
+	sinkTerminal
+	// sinkElsewhere: a pipe, a file, the journal's socket.
+	sinkElsewhere
+)
+
+// sinkOf says where std goes; logFile is the open aria.log.
+func sinkOf(std, logFile *os.File) stdSink {
+	fi, err := std.Stat()
+	if err != nil {
+		return sinkNone
+	}
+	if isTerminal(std) {
+		return sinkTerminal
+	}
+	if fi.Mode()&os.ModeCharDevice != 0 {
+		return sinkNone // the null device
+	}
+	if lf, err := logFile.Stat(); err == nil && os.SameFile(fi, lf) {
+		return sinkNone
+	}
+	return sinkElsewhere
+}
+
+// alsoTo is the log file with a copy for whoever holds the stream the app
+// was started with, a terminal included. The copy is best effort: a reader
+// that went away, or a terminal that was closed, must not cost the file its
+// lines.
+type alsoTo struct {
+	file io.Writer
+	also io.Writer
+}
+
+func (w alsoTo) Write(p []byte) (int, error) {
+	n, err := w.file.Write(p)
+	_, _ = w.also.Write(p)
+	return n, err
+}
+
 // setupLogging sends the log, panics included, to the app's logs directory.
-// Without a terminal the file takes over fds 1 and 2, which also catches
-// the librespot cdylib's env_logger; with one, the terminal keeps the output
-// and the file gets a copy of the log and any crash. Best-effort: a failure
-// never blocks startup.
+// With a terminal, the terminal keeps the output and the file gets a copy
+// of the log and any crash, and goes on getting the log when the terminal
+// is closed. Otherwise the file takes over fds 1 and 2,
+// which also catches the librespot cdylib's env_logger; and when the stream
+// the app was started with goes somewhere (a pipe, a file, the journal),
+// that still gets the log and any crash, where it used to get nothing
+// (aria.fm-i24e.19.51). Best-effort: a failure never blocks startup.
 func setupLogging() {
 	dir, err := mygo.App.Path(mygo.PathLogs)
 	if err != nil {
@@ -51,12 +99,27 @@ func setupLogging() {
 	if err != nil {
 		return
 	}
-	if isTerminal(os.Stderr) {
+	switch sinkOf(os.Stderr, f) {
+	case sinkTerminal:
 		// The terminal keeps the output; the file gets a copy of the log,
 		// and the crash report, which the runtime writes to the terminal.
+		// Not io.MultiWriter, which stops at the first writer that fails:
+		// once the terminal is closed every line failed there and none
+		// reached the file, the quit's own included (aria.fm-i24e.33).
 		_ = debug.SetCrashOutput(f, debug.CrashOptions{})
-		log.SetOutput(io.MultiWriter(os.Stderr, f))
-	} else {
+		log.SetOutput(alsoTo{file: f, also: os.Stderr})
+	case sinkElsewhere:
+		// Kept before the file takes fd 2. The runtime writes a crash to
+		// fd 2, now the file, and to this as well: once each.
+		listener := keepStd(os.Stderr)
+		redirectStd(f)
+		if listener == nil {
+			log.SetOutput(f)
+			break
+		}
+		_ = debug.SetCrashOutput(listener, debug.CrashOptions{})
+		log.SetOutput(alsoTo{file: f, also: listener})
+	default:
 		// fd 2 is the file now, so the runtime's crash report lands there
 		// already: SetCrashOutput too would write it twice, interleaved.
 		redirectStd(f)

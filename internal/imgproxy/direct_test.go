@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// Image is ServeHTTP's fetch for a caller in-process (the native app): the
-// same disk cache, so the second ask never reaches the CDN.
+// Image reads through the disk cache, so the second ask never reaches the
+// CDN.
 func TestImageCachesOnDisk(t *testing.T) {
 	var hits int32
 	s := newTestService(t, rtFunc(func(*http.Request) (*http.Response, error) {
@@ -28,8 +28,9 @@ func TestImageCachesOnDisk(t *testing.T) {
 	}
 }
 
-// A host no provider declares is the proxy's 302: ErrNotProxied tells the
-// caller to load it directly. So is a URL that isn't http(s).
+// A host no provider declares is ErrNotProxied, which tells the caller to
+// load it directly, and is never fetched (the SSRF guard). So is a URL that
+// isn't http(s).
 func TestImageRefusesUndeclaredHosts(t *testing.T) {
 	s := newTestService(t, rtFunc(func(*http.Request) (*http.Response, error) {
 		t.Fatal("fetched an undeclared host")
@@ -42,7 +43,7 @@ func TestImageRefusesUndeclaredHosts(t *testing.T) {
 	}
 }
 
-// FrostImage is ?frost=1: the blurred rendition, computed once and cached.
+// FrostImage is the blurred rendition, computed once and cached.
 func TestFrostImageIsCached(t *testing.T) {
 	var hits int32
 	s := newTestService(t, rtFunc(func(*http.Request) (*http.Response, error) {
@@ -60,5 +61,41 @@ func TestFrostImageIsCached(t *testing.T) {
 	}
 	if n := atomic.LoadInt32(&hits); n != 1 {
 		t.Errorf("upstream hit %d times, want 1", n)
+	}
+}
+
+// An http URL with no host is refused like any other the proxy won't fetch
+// (aria.fm-sh6).
+func TestImageRefusesAHostlessURL(t *testing.T) {
+	s := newTestService(t, rtFunc(func(*http.Request) (*http.Response, error) {
+		t.Fatal("fetched a URL with no host")
+		return nil, nil
+	}))
+	if _, err := s.Image(context.Background(), "http:///just/a/path"); !errors.Is(err, ErrNotProxied) {
+		t.Errorf("err %v, want ErrNotProxied", err)
+	}
+}
+
+// A failed download is an error the caller sees, not ErrNotProxied, and
+// leaves nothing in the cache: the next ask goes upstream again and can
+// succeed.
+func TestImageReportsAnUpstreamFailureAndCachesNothing(t *testing.T) {
+	var hits int32
+	status := 503
+	s := newTestService(t, rtFunc(func(*http.Request) (*http.Response, error) {
+		atomic.AddInt32(&hits, 1)
+		return resp(status, "image/png", "BODY"), nil
+	}))
+	const raw = "https://i.img.example/image/broken"
+	if b, err := s.Image(context.Background(), raw); err == nil || errors.Is(err, ErrNotProxied) {
+		t.Fatalf("Image = %q, %v; want the upstream's failure", b, err)
+	}
+	status = 200
+	b, err := s.Image(context.Background(), raw)
+	if err != nil || string(b) != "BODY" {
+		t.Fatalf("after the upstream recovered: %q, %v", b, err)
+	}
+	if n := atomic.LoadInt32(&hits); n != 2 {
+		t.Errorf("upstream hit %d times, want 2 (the failure was not cached)", n)
 	}
 }

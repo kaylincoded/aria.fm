@@ -40,6 +40,21 @@ type paletteState struct {
 	// userNav is true once the listener has arrowed through the list for
 	// this query — after that, re-anchoring would steal a row they chose.
 	userNav bool
+	// anchorQuery and anchorHits are the query and the library hits the
+	// selection was last anchored for. It is re-anchored when one of them
+	// changes and at no other time, so a row the pointer picked keeps the
+	// selection (aria.fm-i24e.19.15).
+	anchorQuery, anchorHits string
+	// ptrX and ptrY are where the pointer was on the last frame, in the
+	// window, once ptrKnown; ptrMoved is whether it has moved since. cmdk
+	// selects a row on pointermove, so a pointer at rest over the list
+	// leaves the selection to the keyboard.
+	ptrX, ptrY         float32
+	ptrKnown, ptrMoved bool
+	// reveal asks the list to scroll the selected row into view on this
+	// frame: cmdk does when the keyboard moves the selection or it falls to
+	// the first row, and not when the pointer picks one.
+	reveal bool
 	// typedAt is when the query last changed, which the debounce counts
 	// from; sent is the query asked of the backend, errKey the one already
 	// toasted.
@@ -105,9 +120,11 @@ func (s *shell) commandPalette(c *ui.Context, w float32) {
 	rows := s.paletteRows(c, p)
 
 	ui.Overlay(c, func() {
-		// The scrim: bg-scrim/70 over a backdrop-blur-sm (backdropblur.go).
-		back := ui.Column(c).Key("palette").Absolute().Top(0).Left(0).Right(0).Bottom(0).Modal()
-		backdropBlur(back, 4, withAlpha(k.scrim, 0.7), 0)
+		// The scrim: bg-scrim/70 over a backdrop-blur-sm, which is 8px in
+		// Tailwind v4 (backdropblur.go).
+		back := s.body(ui.Column(c)).Key("palette").Absolute().Top(0).Left(0).Right(0).Bottom(0).Modal()
+		backdropBlur(back, 8, withAlpha(k.scrim, 0.7), 0)
+		p.trackPointer(back)
 		back.Children(func() {
 			// Centered on its own left, not by a transform: a transformed
 			// ancestor would anchor the row context menu to this box.
@@ -146,16 +163,47 @@ func (s *shell) paletteState() *paletteState {
 	return featureState(s, "palette", func() *paletteState { return &paletteState{} })
 }
 
+// trackPointer notes whether the pointer has moved since the last frame.
+// The scrim covers the window from its origin, so the point it reports is
+// the window's, and asking for it gets the palette a frame for every move.
+// The frame the palette opens on only records where the pointer is: one that
+// was already resting there has not moved.
+func (p *paletteState) trackPointer(scrim ui.Element) {
+	x, y, _ := scrim.PointerPosition()
+	if scrim.Bounds().W == 0 {
+		// Not laid out yet, so the point isn't the window's.
+		p.ptrMoved = false
+		return
+	}
+	p.ptrMoved = p.ptrKnown && (x != p.ptrX || y != p.ptrY)
+	p.ptrX, p.ptrY, p.ptrKnown = x, y, true
+}
+
+// pointerSelects is cmdk's onPointerMove on a Command.Item: the row under
+// the pointer takes the selection when the pointer moves over it, and not
+// while it rests there. The rows above were drawn with the old selection,
+// so the frame after this one draws the highlight where it now is.
+func (s *shell) pointerSelects(c *ui.Context, p *paletteState, row ui.Element, value string) bool {
+	if !p.ptrMoved || s.menu.open || !row.Hovered() {
+		return false
+	}
+	if p.sel != value {
+		p.sel = value
+		c.AnimationFrame()
+	}
+	return true
+}
+
 // paletteInput is Command.Input: the field with the clear × over it.
 func (s *shell) paletteInput(c *ui.Context, p *paletteState, rows []paletteRow) {
 	k := &s.k
 	ui.Row(c).Shrink(0).PaddingX(16).PaddingY(14).Gap(8).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
-		in := ui.TextInput(c.Key("palette-query"), &p.query).
+		in := textSM.on(ui.TextInput(c.Key("palette-query"), &p.query).
 			Placeholder("Search tracks, artists, albums — or jump to…").Label("Command palette").
 			// The dialog's visually hidden Description (aria.fm-135s).
 			Description("Search tracks, artists, albums and playlists, or jump to a page.").
-			Grow(1).MinWidth(0).FontSize(textSM).Background(ui.Color{}).BorderWidth(0).Padding(0).AutoFocus()
+			Grow(1).MinWidth(0)).Background(ui.Color{}).BorderWidth(0).Padding(0).AutoFocus()
 		if in.Changed() {
 			p.typedAt, p.userNav = c.Now(), false
 			s.closeMenu()
@@ -164,8 +212,10 @@ func (s *shell) paletteInput(c *ui.Context, p *paletteState, rows []paletteRow) 
 		// arrows, Enter, and Ctrl/⌘+Enter to play the selected track.
 		in.OnTextKey(func(key ui.TextKey) bool { return s.paletteKey(p, rows, key) })
 		if p.query != "" {
-			// right-2.5 against the field's pr-10.
-			if s.glyphPad(c, "palette-clear", "x", "Clear search", 14, 4, k.mutedForeground).Margin(0, -6, 0, 0).Clicked() {
+			// right-2.5 against the field's pr-10, and absolute: its 22px
+			// are over the field's 20px line, not a reason for the band to
+			// grow by the difference.
+			if s.glyphPad(c, "palette-clear", "x", "Clear search", 14, 4, k.mutedForeground).Margin(-1, -6, -1, 0).Clicked() {
 				p.query, p.typedAt, p.userNav = "", c.Now(), false
 				in.Focus()
 			}
@@ -181,24 +231,22 @@ func (s *shell) paletteKey(p *paletteState, rows []paletteRow, key ui.TextKey) b
 	}
 	switch {
 	case key.Key == ui.KeyDown:
-		p.sel, p.userNav = step(rows, p.sel, 1), true
+		p.sel, p.userNav, p.reveal = step(rows, p.sel, 1), true, true
 	case key.Key == ui.KeyUp:
-		p.sel, p.userNav = step(rows, p.sel, -1), true
+		p.sel, p.userNav, p.reveal = step(rows, p.sel, -1), true, true
 	case key.Key == ui.KeyHome && len(rows) > 0:
-		p.sel, p.userNav = rows[0].value, true
+		p.sel, p.userNav, p.reveal = rows[0].value, true, true
 	case key.Key == ui.KeyEnd && len(rows) > 0:
-		p.sel, p.userNav = rows[len(rows)-1].value, true
+		p.sel, p.userNav, p.reveal = rows[len(rows)-1].value, true, true
 	case key.Key == ui.KeyEnter:
 		r := rowFor(rows, p.sel)
 		if r == nil {
 			return false
 		}
 		// Ctrl/⌘+Enter plays the selected track directly; plain Enter
-		// navigates to it.
-		if key.Mods&ui.Cmd != 0 {
-			if r.onPlay == nil {
-				return false
-			}
+		// navigates to it. A row with nothing to play is activated by
+		// either, as cmdk's own Enter doesn't look at the modifiers.
+		if key.Mods&ui.Cmd != 0 && r.onPlay != nil {
 			s.runPalette(r.onPlay)
 			return true
 		}
@@ -213,7 +261,9 @@ func (s *shell) paletteKey(p *paletteState, rows []paletteRow, key ui.TextKey) b
 }
 
 // runPalette is the palette's run(): anything that leaves it closes it.
-// In-place verbs are the ones that don't call this.
+// In-place verbs are the ones that don't call this. What a row's menu or an
+// artist link does to leave (a navigation, the credits) closes the palette
+// where it happens: shell.navigate and requestCredits.
 func (s *shell) runPalette(fn func()) {
 	fn()
 	s.paletteOpen = false
@@ -258,24 +308,37 @@ func (s *shell) paletteList(c *ui.Context, p *paletteState, rows []paletteRow, h
 	if n := len(rows); n > 0 && rows[n-1].exit {
 		exit, rows = &rows[n-1], rows[:n-1]
 	}
-	ui.Scroll(c).MaxHeight(h * 0.52).Padding(8).Children(func() {
+	// max-h-[52vh] overflow-y-auto p-2. The exit row is an item of this
+	// list, sticky at its bottom edge (`sticky bottom-[-8px] -mx-2 -mb-2
+	// mt-1.5`): the 52vh holds it too, and the rows scroll in what is left
+	// over it, ending 6 above it where its margin takes the place of the
+	// list's bottom padding (aria.fm-i24e.23).
+	list := ui.Scroll(c).MaxHeight(h * 0.52).Padding(8)
+	if exit != nil {
+		list.MaxHeight(h*0.52-paletteExitH).Padding(8, 8, 6, 8)
+	}
+	list.PaddingEnd(8 + s.gutterWhileOverflowing(c, "palette-list", list))
+	list.Children(func() {
 		if len(rows) == 0 && exit == nil {
 			msg := "No results."
 			if p.loading {
 				msg = "Searching…"
 			}
-			ui.Text(c, msg).PaddingY(32).Grow(1).TextAlign(ui.Center).FontSize(textSM).TextColor(k.mutedForeground)
+			textSM.on(ui.Text(c, msg).PaddingY(32).Grow(1).TextAlign(ui.Center)).TextColor(k.mutedForeground)
 			return
 		}
 		// The catalog's in-flight state, shown while library hits are
 		// already on screen: the empty line only covers the zero-row case.
 		if p.loading && !p.have && len(rows) > 0 {
-			ui.Text(c, "Searching…").PaddingY(12).Grow(1).TextAlign(ui.Center).FontSize(textXS).TextColor(k.mutedForeground)
+			textXS.on(ui.Text(c, "Searching…").PaddingY(12).Grow(1).TextAlign(ui.Center)).TextColor(k.mutedForeground)
 		}
 		for i := range rows {
 			s.paletteRow(c, p, &rows[i], i)
 		}
 	})
+	// Asked for once: on every frame it would keep the listener from
+	// scrolling the selection away.
+	p.reveal = false
 	if exit != nil {
 		s.paletteExit(c, p, exit)
 	}
@@ -284,9 +347,10 @@ func (s *shell) paletteList(c *ui.Context, p *paletteState, rows []paletteRow, h
 // paletteRow draws one row under its group's heading.
 func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int) {
 	k := &s.k
+	var heading ui.Element
 	if r.group != "" {
-		ui.Text(c, strings.ToUpper(r.group)).Key("h"+r.value).Padding(8, 8, 4, 8).
-			FontSize(11).FontWeight(700).LetterSpacing(0.88).TextColor(k.mutedForeground)
+		heading = textPx(11).on(ui.Text(c, strings.ToUpper(r.group)).Key("h"+r.value).Padding(8, 8, 4, 8)).
+			FontWeight(700).LetterSpacing(0.88).TextColor(k.mutedForeground)
 	}
 	selected := p.sel == r.value
 	py := float32(8)
@@ -296,8 +360,16 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 	row := ui.ButtonBase(c.Key(i)).PaddingX(8).PaddingY(py).Radius(roundMD).Label(r.title).Cursor(ui.CursorPointer)
 	// cmdk selects the row the pointer moves over, as well as the one the
 	// arrows land on.
-	if row.Hovered() && !s.menu.open {
-		p.sel = r.value
+	if selected && p.reveal {
+		// cmdk's scrollSelectedIntoView: the group's heading first when the
+		// row is the group's first, then the row, each scrolled as little as
+		// shows it (block: "nearest").
+		if r.group != "" {
+			heading.ScrollIntoView()
+		}
+		row.ScrollIntoView()
+	}
+	if s.pointerSelects(c, p, row, r.value) {
 		selected = true
 	}
 	if selected {
@@ -307,10 +379,10 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 		s.runPalette(r.onSelect)
 	}
 	if row.RightClicked() && r.menu != nil {
-		s.openMenu(row, r.menu())
+		s.openMenu(row, r.menu)
 	}
 	row.Children(func() {
-		ui.Row(c).Grow(1).Gap(12).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Grow(1).MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
 			switch {
 			case r.icon != "":
 				ui.Icon(c, icon(r.icon)).FontSize(16).TextColor(k.mutedForeground)
@@ -322,17 +394,39 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 				if r.emph {
 					q = normQuery(strings.TrimSpace(p.query))
 				}
-				emph(c, r.title, q, k.foreground, false).FontSize(textSM).SingleLine().MinWidth(0)
+				textSM.on(emph(c, r.title, q, k.foreground, false)).SingleLine().MinWidth(0)
 				if r.subtitle != "" || len(r.artists) > 0 {
 					ui.Row(c).MinWidth(0).Clip().Children(func() {
 						if r.subtitle != "" {
-							ui.Text(c, r.subtitle).FontSize(textXS).TextColor(k.mutedForeground).Shrink(0)
+							// One line with the names after it. A text's
+							// trailing space takes no width and is where
+							// "Album · " broke in two, so the space is a
+							// margin, as it is after an artist's comma.
+							// Alone on its line ("Playlist · 12 tracks") it
+							// is the `truncate` span itself, and ends with an
+							// ellipsis where it doesn't fit (aria.fm-i24e.33);
+							// ahead of the names it keeps its width and they
+							// give way.
+							sub := textXS.on(ui.Text(c, strings.TrimRight(r.subtitle, " "))).TextColor(k.mutedForeground).
+								SingleLine().Shrink(0)
+							if len(r.artists) == 0 {
+								sub.Shrink(1).MinWidth(0).Ellipsis("…")
+							}
+							if strings.HasSuffix(r.subtitle, " ") {
+								sub.Margin(0, spaceWidth(c, textXS.px), 0, 0)
+							}
 						}
 						// The same contract as a TrackRow's artists: each
 						// one a link, and the row's own menu on a
-						// right-click.
-						s.artistLinks(c, "artists", r.artists, k.mutedForeground, q,
-							func(*types.Artist) []menuItem { return r.menu() })
+						// right-click. The line is `truncate`: it takes
+						// the room the subtitle leaves and no more, so the
+						// names that don't fit give way to an ellipsis
+						// (artistLinks) where the row's edge used to cut
+						// them (aria.fm-i24e.23).
+						ui.Column(c).Key("by").MinWidth(0).Shrink(1).Children(func() {
+							s.artistLinks(c, "artists", r.artists, k.mutedForeground, q,
+								func(el ui.Element, _ *types.Artist) { s.openMenu(el, r.menu) })
+						})
 					})
 				}
 			})
@@ -371,22 +465,25 @@ func (s *shell) paletteThumb(c *ui.Context, r *paletteRow) {
 	}
 	box := ui.Box(c).Key("thumb").Size(32, 32).Shrink(0).Radius(radius).Background(k.secondary).Clip()
 	box.Children(func() {
-		if bmp := s.art.get(r.thumb); bmp != nil {
+		if bmp := s.art.sized(r.thumb, 32); bmp != nil {
 			ui.Image(c, bmp).Size(32, 32).Fit(ui.Cover)
 		}
 	})
 }
 
+// paletteExitH is the exit row's height: py-2.5 around a text-sm line,
+// under its 1px rule.
+const paletteExitH = 1 + 10 + 20 + 10
+
 // paletteExit is the deep-dive exit (P10): a fast lane never dead-ends. It
-// sits at the list's bottom edge, under the scrollport, and stays in the
-// keyboard's order.
+// sits at the list's bottom edge, under the scrollport and inside the
+// list's 52vh, and stays in the keyboard's order.
 func (s *shell) paletteExit(c *ui.Context, p *paletteState, r *paletteRow) {
 	k := &s.k
 	selected := p.sel == r.value
 	row := ui.ButtonBase(c.Key("see-all")).PaddingX(16).PaddingY(10).Shrink(0).Label(r.title).
 		Cursor(ui.CursorPointer).Background(k.card).BorderWidth(1, 0, 0, 0).BorderColor(withAlpha(k.border, 0.6))
-	if row.Hovered() && !s.menu.open {
-		p.sel = r.value
+	if s.pointerSelects(c, p, row, r.value) {
 		selected = true
 	}
 	if row.Clicked() {
@@ -399,23 +496,26 @@ func (s *shell) paletteExit(c *ui.Context, p *paletteState, r *paletteRow) {
 	row.Children(func() {
 		ui.Row(c).Grow(1).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon("search")).FontSize(15).TextColor(ink)
-			ui.Text(c, r.title).FontSize(textSM).TextColor(ink).SingleLine().MinWidth(0).Shrink(1)
+			textSM.on(ui.Text(c, r.title)).TextColor(ink).SingleLine().MinWidth(0).Shrink(1)
 			ui.Spacer(c)
-			ui.Text(c, "→").FontSize(textSM).TextColor(withAlpha(k.mutedForeground, 0.6))
+			textSM.on(ui.Text(c, "→")).TextColor(withAlpha(k.mutedForeground, 0.6))
 		})
 	})
 }
 
 // warmLibrary is the four ensure* calls the palette makes as it opens: the
-// caches are deduped, so asking each frame fetches once.
+// caches are deduped, so asking each frame fetches once. They are the
+// Library's own (lib/userContext holds one cache per kind for the grids,
+// the filter and the palette), so a library the Library has loaded isn't
+// fetched again here, nor the other way round (aria.fm-i24e.19.28).
 func (s *shell) warmLibrary() (tracks []types.SavedTrack, artists []types.Artist, albums []types.Album, playlists []types.Playlist) {
-	tracks, _, _ = load(s, "library:tracks", func(b Backend) ([]types.SavedTrack, error) { return b.GetSavedTracksAll() })
-	artists, _, _ = load(s, "library:artists", func(b Backend) ([]types.Artist, error) { return b.GetFollowedArtistsAll() })
-	albums, _, _ = load(s, "library:albums", func(b Backend) ([]types.Album, error) { return b.GetSavedAlbumsAll() })
+	tracks, _, _ = load(s, "user:tracks", func(b Backend) ([]types.SavedTrack, error) { return b.GetSavedTracksAll() })
+	artists, _, _ = load(s, "user:artists", func(b Backend) ([]types.Artist, error) { return b.GetFollowedArtistsAll() })
+	albums, _, _ = load(s, "user:albums", func(b Backend) ([]types.Album, error) { return b.GetSavedAlbumsAll() })
 	playlists, _, _ = load(s, "user:playlists", func(b Backend) ([]types.Playlist, error) { return b.GetMyPlaylistsAll() })
 	// The playlist menu hides Save/Unsave and offers Edit/Delete for
 	// playlists the listener owns — both need the signed-in listener's id.
-	load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+	_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
 	return tracks, artists, albums, playlists
 }
 
@@ -429,7 +529,7 @@ func (s *shell) paletteRows(c *ui.Context, p *paletteState) []paletteRow {
 	rows = append(rows, s.catalogRows(c, p, q, libIDs)...)
 	// The exit row is gated until it has company: alone, it would take the
 	// selection and Enter would navigate instead of play (P8).
-	if len(q) >= 2 && (len(lib) > 0 || p.have) {
+	if utf16Len(q) >= 2 && (len(lib) > 0 || p.have) {
 		query := strings.TrimSpace(p.query)
 		rows = append(rows, paletteRow{
 			value:    "see-all-results",
@@ -438,24 +538,38 @@ func (s *shell) paletteRows(c *ui.Context, p *paletteState) []paletteRow {
 			onSelect: func() { s.seeAllResults(query) },
 		})
 	}
-	s.anchorSelection(p, rows)
+	s.anchorSelection(p, rows, len(lib))
 	return rows
 }
 
-// anchorSelection keeps the selection on a row that is there. cmdk takes the
-// first row by default, and the palette re-anchors to the first library hit
-// whenever hits (re)appear for the query, unless the listener has arrowed
-// somewhere (P8).
-func (s *shell) anchorSelection(p *paletteState, rows []paletteRow) {
-	if len(rows) == 0 {
+// anchorSelection keeps the selection on a row that is there, and moves it
+// when cmdk and the palette's own effect would:
+//
+//   - the query changed: cmdk takes the first row on every change of its
+//     search, which is the first library hit when there is one;
+//   - library hits appeared or changed for the query (a cache landed), unless
+//     the listener has arrowed somewhere (P8);
+//   - the selected row is gone: cmdk takes the first row then too.
+//
+// Between those it leaves the selection alone, whoever set it. The first
+// lib rows are the library group. In the first and last cases cmdk scrolls
+// the list to the row it took; the palette's own re-anchoring sets the value
+// from outside, which doesn't scroll.
+func (s *shell) anchorSelection(p *paletteState, rows []paletteRow, lib int) {
+	var hits strings.Builder
+	for i := range rows[:lib] {
+		hits.WriteString(rows[i].value)
+		hits.WriteByte(0)
+	}
+	queryChanged, hitsChanged := p.query != p.anchorQuery, hits.String() != p.anchorHits
+	p.anchorQuery, p.anchorHits = p.query, hits.String()
+	switch {
+	case len(rows) == 0:
 		p.sel = ""
-		return
-	}
-	if !p.userNav && strings.HasPrefix(rows[0].value, "lib-") {
-		p.sel = rows[0].value
-		return
-	}
-	if indexOfRow(rows, p.sel) < 0 {
+	case queryChanged, indexOfRow(rows, p.sel) < 0:
+		// cmdk's selectFirstItem, which scrolls to the row it takes.
+		p.sel, p.reveal = rows[0].value, true
+	case hitsChanged && lib > 0 && !p.userNav:
 		p.sel = rows[0].value
 	}
 }
@@ -464,7 +578,7 @@ func (s *shell) anchorSelection(p *paletteState, rows []paletteRow) {
 // library caches on this frame (P2). A just-unsaved track is dropped.
 // It returns the ids it showed as well, which the catalog groups drop (P4).
 func (s *shell) libraryRows(q string) ([]paletteRow, map[string]bool) {
-	if len(q) < 2 {
+	if utf16Len(q) < 2 {
 		return nil, nil
 	}
 	tracks, artists, albums, playlists := s.warmLibrary()
@@ -513,7 +627,7 @@ func (s *shell) libraryRows(q string) ([]paletteRow, map[string]bool) {
 			// square thumbs collide with playlists — the one place the label
 			// isn't redundant (P9).
 			r.subtitle, r.artists = "Album · ", al.Artists
-			r.menu = func() []menuItem { return s.albumMenu(&al) }
+			r.menu = func() []menuItem { return s.paletteAlbumMenu(&al) }
 			r.onSelect = func() { s.hintAlbum(&al); s.navAlbum(al.ID) }
 			ids[al.ID] = true
 		default:
@@ -539,8 +653,10 @@ func (s *shell) libraryRows(q string) ([]paletteRow, map[string]bool) {
 // is faster) and no Go to Search (the palette is search).
 func (s *shell) commandRows(q string) []paletteRow {
 	all := []paletteRow{
+		// Asking for a page closes lyrics, as the chord and the sidebar's
+		// row do (PARITY.md, "Navigating while lyrics are open").
 		{value: "cmd-go-library", title: "Go to Library", icon: "library", caps: scLibrary,
-			onSelect: func() { s.nav.reset("library") }},
+			onSelect: func() { s.lyricsOpen = false; s.nav.reset("library") }},
 		{value: "cmd-open-queue", title: "Open Queue", icon: "list-music", caps: scQueue,
 			onSelect: func() { s.queueOpen = true }},
 		{value: "cmd-shuffle", title: "Shuffle Library", icon: "shuffle",
@@ -621,7 +737,7 @@ func (s *shell) catalogRows(c *ui.Context, p *paletteState, q string, inLibrary 
 		rows = append(rows, paletteRow{
 			value: "album-" + al.ID, group: group("Albums"), title: al.Name,
 			thumb: artURL(al.Images, "large"), artists: al.Artists,
-			menu:     func() []menuItem { return s.albumMenu(&al) },
+			menu:     func() []menuItem { return s.paletteAlbumMenu(&al) },
 			onSelect: func() { s.hintAlbum(&al); s.navAlbum(al.ID) },
 		})
 	}
@@ -647,9 +763,11 @@ func (s *shell) catalogRows(c *ui.Context, p *paletteState, q string, inLibrary 
 
 // runPaletteSearch mirrors the Search page's debounce, at the palette's own
 // 180ms. Unlike the page it shows its loading state through the debounce,
-// as the web sets the flag before arming the timer.
+// as the 0.8.x app set the flag before arming the timer. The results on screen
+// stay until the next ones land: only a query under two characters clears
+// them.
 func (s *shell) runPaletteSearch(c *ui.Context, p *paletteState, q string) {
-	if len(q) < 2 {
+	if utf16Len(q) < 2 {
 		p.have, p.loading, p.sent, p.results = false, false, "", groupedResults{}
 		return
 	}
@@ -657,10 +775,12 @@ func (s *shell) runPaletteSearch(c *ui.Context, p *paletteState, q string) {
 		p.loading = true
 		if wait := paletteDebounce - c.Now().Sub(p.typedAt); wait > 0 {
 			c.After(wait)
-			p.have = false
 			return
 		}
-		p.sent, p.have = q, false
+		p.sent = q
+		// Asked again each time, as the Search page does (aria.fm-i24e.19.1).
+		s.forget("search:" + itoa(palettePerKind) + ":" + q)
+		p.errKey = ""
 	}
 	uid, _ := peek[string](s, "user:id")
 	key := "search:" + itoa(palettePerKind) + ":" + q

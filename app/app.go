@@ -88,7 +88,7 @@ var reconnectBackoff = []time.Duration{
 }
 
 // SessionStatePayload is the event payload emitted on every session:state
-// transition. Frontend uses it to render the connection banner.
+// transition. The UI uses it to render the connection banner.
 type SessionStatePayload struct {
 	State         SessionLifecycle `json:"state"`
 	Attempt       int              `json:"attempt"`          // 1-based on reconnecting; 0 otherwise
@@ -102,9 +102,9 @@ type Emitter interface {
 	Emit(event string, data any)
 }
 
-// App is the Wails service layer. Frontend-callable methods are exposed
-// via Call.ByName("aria.fm/app.App.Method", args). All subsystems are
-// injected from main.go so the boundaries stay testable.
+// App is the player core. The UI (cmd/aria.fm) calls its exported methods
+// directly, in-process, through its Backend interface. All subsystems are
+// injected (internal/boot) so the boundaries stay testable.
 //
 // Subsystems may be nil, and callers guard so the UI degrades instead of
 // crashing:
@@ -134,13 +134,19 @@ type App struct {
 	api       spotifyAPI
 	librespot player
 	audio     *audio.Player
+	// liveEQ takes the EQ in place of audio's; a field so a test can see
+	// what the player is handed without an audio device.
+	liveEQ    func(gains []float64)
 	cacheRoot string
 	settings  *settings.Store
 	metaStore *store.Store
 	mpris     *mpris.Server
-	// nowplaying is created on the main thread by RunNowPlaying (darwin) but
-	// read from the emitLoop goroutine, so it's atomic.
-	nowplaying atomic.Pointer[nowplaying.Server]
+	// raiseWindow and quitApp are the host's (ConnectWindow), nil without a
+	// window.
+	raiseWindow, quitApp func()
+	// nowplaying is handed over by AttachNowPlaying (darwin) and read from
+	// the emitLoop goroutine, so it's atomic.
+	nowplaying atomic.Pointer[nowplaying.Presenter]
 
 	// Collapses concurrent pathfinder queryArtistOverview fetches for the
 	// same artist (monthly listeners + related artists ride one flight).
@@ -155,7 +161,10 @@ type App struct {
 
 	// Trailing-edge throttle for persisting the slider's volume to
 	// settings.json — a 60Hz drag would otherwise hammer the disk.
+	// volumeSet: SetVolume ran this run, and pendingVolume is the volume in
+	// effect, saved yet or not.
 	pendingVolume      int
+	volumeSet          bool
 	volumePersistTimer *time.Timer
 
 	mu        sync.RWMutex
@@ -300,7 +309,7 @@ func New(
 	var metaStore *store.Store
 	if cacheRoot != "" {
 		if s, err := store.Open(filepath.Join(cacheRoot, "metadata.db")); err != nil {
-			log.Printf("aria: store.Open: %v — metadata cache disabled", err)
+			log.Printf("aria.fm: store.Open: %v — metadata cache disabled", err)
 		} else {
 			metaStore = s
 		}
@@ -330,10 +339,11 @@ func New(
 }
 
 // ConnectSignIn connects the sign-in provider's Auth role and its librespot
-// credential store. A function, not a method: every exported method on App is
-// an HTTP endpoint, and this must never be one. The store is reached directly
-// until playback moves into the provider (aria.fm-lf48); its failures are
-// non-fatal and handled in credentials.go.
+// credential store. A function, not a method: it is the host's wiring, done
+// once at startup by internal/boot, and stays out of the method set the
+// window calls. The store is reached directly until playback
+// moves into the provider (aria.fm-lf48); its failures are non-fatal and
+// handled in credentials.go.
 func ConnectSignIn(a *App, role sdk.AuthService, creds credentialStore) {
 	a.signIn = role
 	a.sessionCreds = creds
@@ -341,13 +351,13 @@ func ConnectSignIn(a *App, role sdk.AuthService, creds credentialStore) {
 
 // SetEmitter installs the event emitter. Call before Startup. Optional —
 // emitEvent is a no-op until an emitter is set, so a headless App without
-// a frontend still functions.
+// a UI still functions.
 func (a *App) SetEmitter(e Emitter) {
 	a.emit = e
 }
 
 // emitEvent forwards an event to the installed Emitter, if any. Nil-safe so
-// App can run headless (no frontend attached yet) without panicking.
+// App can run headless (no UI attached yet) without panicking.
 func (a *App) emitEvent(event string, data any) {
 	if a.emit != nil {
 		a.emit.Emit(event, data)
@@ -398,7 +408,7 @@ func (a *App) audioCacheLimit() uint64 {
 }
 
 func (a *App) Startup() {
-	log.Println("aria starting up")
+	log.Println("aria.fm starting up")
 	if a.librespot != nil {
 		a.librespot.RegisterEventHandler(a.handleLibrespotEvent)
 		if a.audio != nil {
@@ -407,7 +417,7 @@ func (a *App) Startup() {
 			})
 		}
 		if err := a.librespot.Init(); err != nil {
-			log.Printf("aria: librespot.Init: %v", err)
+			log.Printf("aria.fm: librespot.Init: %v", err)
 		}
 		// Already signed in: start the playback session without a user
 		// gesture.
@@ -429,7 +439,7 @@ func (a *App) Startup() {
 }
 
 func (a *App) Shutdown() {
-	log.Println("aria shutting down")
+	log.Println("aria.fm shutting down")
 	if a.mpris != nil {
 		_ = a.mpris.Close()
 	}
@@ -448,7 +458,7 @@ func (a *App) GetVersion() string {
 
 // GetCacheStats returns the cache footprint (audio, images, metadata) for
 // the sidebar readout. Walks the cache dirs on every call. Enabled=false
-// when no cache root was resolved at startup; the frontend hides the
+// when no cache root was resolved at startup; the UI hides the
 // readout.
 func (a *App) GetCacheStats() types.CacheStats {
 	limit := a.audioCacheLimit()
@@ -458,14 +468,14 @@ func (a *App) GetCacheStats() types.CacheStats {
 	audioDir := cache.AudioDir(a.cacheRoot)
 	audioBytes, audioCount, err := cache.Usage(audioDir)
 	if err != nil {
-		log.Printf("aria: GetCacheStats: walk %q: %v", audioDir, err)
+		log.Printf("aria.fm: GetCacheStats: walk %q: %v", audioDir, err)
 	}
 
 	// Cover art and the metadata database count too (aria.fm-5eld).
 	imagesDir := cache.ImagesDir(a.cacheRoot)
 	imageBytes, imageCount, err := cache.Usage(imagesDir)
 	if err != nil {
-		log.Printf("aria: GetCacheStats: walk %q: %v", imagesDir, err)
+		log.Printf("aria.fm: GetCacheStats: walk %q: %v", imagesDir, err)
 	}
 	metaBytes, metaCount := cache.FileUsage(cache.MetadataFiles(a.cacheRoot)...)
 
@@ -491,8 +501,8 @@ func (a *App) GetCacheStats() types.CacheStats {
 	}
 }
 
-// GetSettings returns the current Settings snapshot. Frontend calls
-// this on PreferencesModal mount.
+// GetSettings returns the current Settings snapshot. The UI calls
+// this when Preferences opens.
 func (a *App) GetSettings() settings.Settings {
 	if a.settings == nil {
 		return settings.Defaults()
@@ -507,6 +517,30 @@ func (a *App) SettingsPath() string {
 		return ""
 	}
 	return a.settings.Path()
+}
+
+// SettingsRecovery reports what the settings store did instead of loading
+// settings.json: an unloadable file set aside, or a config dir that cannot
+// be written. Nil when it loaded as usual. The window shows it once
+// (aria.fm-i24e.19.13).
+func (a *App) SettingsRecovery() *settings.Recovery {
+	if a.settings == nil {
+		return nil
+	}
+	return a.settings.Recovery()
+}
+
+// errNoSettings is what a setter answers when there is no store to save to.
+var errNoSettings = errors.New("settings store unavailable")
+
+// updateSettings persists an edit. Every setter without a guard of its own
+// goes through it, so none dereferences a missing store
+// (aria.fm-i24e.19.13).
+func (a *App) updateSettings(fn func(*settings.Settings)) error {
+	if a.settings == nil {
+		return errNoSettings
+	}
+	return a.settings.Update(fn)
 }
 
 // UpdateCacheLimit persists a new audio-cache cap (in bytes; 0 =
@@ -552,22 +586,16 @@ func (a *App) ClearCache() error {
 func (a *App) clearNonAudioCaches() {
 	if dir := cache.ImagesDir(a.cacheRoot); dir != "" {
 		if err := os.RemoveAll(dir); err != nil {
-			log.Printf("aria: ClearCache: remove image cache: %v", err)
+			log.Printf("aria.fm: ClearCache: remove image cache: %v", err)
 		} else if err := os.MkdirAll(dir, 0o755); err != nil {
-			log.Printf("aria: ClearCache: recreate image cache dir: %v", err)
+			log.Printf("aria.fm: ClearCache: recreate image cache dir: %v", err)
 		}
 	}
 	if a.metaStore != nil {
 		if err := a.metaStore.Clear(); err != nil {
-			log.Printf("aria: ClearCache: clear metadata cache: %v", err)
+			log.Printf("aria.fm: ClearCache: clear metadata cache: %v", err)
 		}
 	}
-}
-
-// GetCurrentTrack returns the currently-playing track, or nil if nothing
-// is playing.
-func (a *App) GetCurrentTrack() (*types.Track, error) {
-	return a.api.GetCurrentlyPlaying(a.ctx)
 }
 
 // GetPlaybackState returns the current player snapshot.
@@ -576,8 +604,8 @@ func (a *App) GetPlaybackState() (*types.PlaybackState, error) {
 }
 
 // CurrentPlaybackSnapshot returns the state the app is already holding, with
-// no round-trip to Spotify. pollPlayback emits only on change, so a client
-// that connects between changes needs this to render the bar (aria.fm-31dr).
+// no round-trip to Spotify. pollPlayback emits only on change, so a window
+// that opens between changes needs this to render the bar (aria.fm-31dr).
 // Not GetPlaybackState: that fails during a dropout, exactly when the held
 // state matters.
 func (a *App) CurrentPlaybackSnapshot() (*types.PlaybackState, error) {
@@ -808,15 +836,25 @@ func (a *App) SetVolume(percent int) error {
 	}
 	a.scheduleVolumePersist(percent)
 	// Echo so MPRIS and media-key changes move the slider; the slider
-	// ignores its own echo via volumeInteractRef.
+	// ignores its own echo (takeVolume in cmd/aria.fm/bar.go).
 	a.emitEvent("volume:local", percent)
 	return nil
 }
 
-// GetLocalVolume returns the persisted local playback volume in [0,100].
+// GetLocalVolume returns the local playback volume in [0,100]: the one set
+// this run, and until one is, the persisted one the run started from. Not
+// the store's once a volume has been set: the write trails the change by
+// the debounce, and one that fails leaves the store at the old value while
+// the sound stays at the new (aria.fm-i24e.21).
 // The slider reflects this, NOT PlaybackState.Device.VolumePercent, which is
 // the cloud-side volume pinned to 100%.
 func (a *App) GetLocalVolume() int {
+	a.mu.RLock()
+	v, set := a.pendingVolume, a.volumeSet
+	a.mu.RUnlock()
+	if set {
+		return v
+	}
 	if a.settings == nil {
 		return settings.DefaultVolumePercent
 	}
@@ -826,25 +864,29 @@ func (a *App) GetLocalVolume() int {
 // scheduleVolumePersist writes the latest volume to settings.json 300ms
 // after the last call, so a 60Hz drag doesn't hammer the disk.
 func (a *App) scheduleVolumePersist(percent int) {
+	a.mu.Lock()
+	a.pendingVolume, a.volumeSet = percent, true
 	if a.settings == nil {
+		a.mu.Unlock()
 		return
 	}
-	a.mu.Lock()
-	a.pendingVolume = percent
 	if a.volumePersistTimer != nil {
 		a.volumePersistTimer.Stop()
 	}
-	a.volumePersistTimer = time.AfterFunc(300*time.Millisecond, func() {
-		a.mu.Lock()
-		v := a.pendingVolume
-		a.mu.Unlock()
-		if err := a.settings.Update(func(s *settings.Settings) {
-			s.Audio.VolumePercent = v
-		}); err != nil {
-			log.Printf("app: persist volume: %v", err)
-		}
-	})
+	a.volumePersistTimer = time.AfterFunc(300*time.Millisecond, a.persistVolume)
 	a.mu.Unlock()
+}
+
+// persistVolume writes the volume last set to settings.json.
+func (a *App) persistVolume() {
+	a.mu.Lock()
+	v := a.pendingVolume
+	a.mu.Unlock()
+	if err := a.settings.Update(func(s *settings.Settings) {
+		s.Audio.VolumePercent = v
+	}); err != nil {
+		log.Printf("app: persist volume: %v", err)
+	}
 }
 
 // pinSpotifyVolume sets the cloud-side volume to 100% so the PCM arrives at
@@ -929,19 +971,6 @@ func (a *App) SetShuffle(on bool) error {
 		func(ctx context.Context, id string) error { return a.api.SetShuffle(ctx, on, id) })
 }
 
-// LogFrontend pipes frontend console output to the backend log, since the
-// WebKitGTK build doesn't expose DevTools.
-func (a *App) LogFrontend(level, msg string) {
-	switch level {
-	case "error":
-		log.Printf("frontend ERROR: %s", msg)
-	case "warn":
-		log.Printf("frontend WARN: %s", msg)
-	default:
-		log.Printf("frontend %s: %s", level, msg)
-	}
-}
-
 // GetLyrics fetches synced lyrics for a track. trackURI is a Spotify URI
 // like "spotify:track:<id>" (bare ID accepted too). Returns (nil, nil)
 // when Spotify has no lyrics for the track. Requires a live librespot
@@ -987,7 +1016,7 @@ func (a *App) GetTrackCredits(trackURI string) (*types.TrackCredits, error) {
 // === emitLoop + helpers ===
 
 // emitLoop polls Spotify's player state every 2s and emits playback:state
-// to the frontend on change.
+// to the UI on change.
 func (a *App) emitLoop() {
 	log.Println("emitLoop: started")
 	defer log.Println("emitLoop: stopped")
@@ -999,8 +1028,7 @@ func (a *App) emitLoop() {
 		select {
 		case <-a.ctx.Done():
 			return
-		case t := <-ticker.C:
-			a.emitEvent("aria:heartbeat", t.Unix())
+		case <-ticker.C:
 			a.pollPlayback()
 		}
 	}
@@ -1131,13 +1159,13 @@ func (a *App) freezePlayback() {
 	a.cloudActive = false
 	a.mu.Unlock()
 
-	log.Printf("aria: playback stopped with %q loaded — freezing as paused (aria.fm-2ve)", frozen.Item.Name)
+	log.Printf("aria.fm: playback stopped with %q loaded — freezing as paused (aria.fm-2ve)", frozen.Item.Name)
 	a.emitEvent("playback:state", &frozen)
 	a.pushMPRISState(&frozen)
 }
 
 // blankPlayback clears the now-playing UI when the active player is another
-// device (see pollPlayback). Emits an empty snapshot once — the frontend hides
+// device (see pollPlayback). Emits an empty snapshot once — the UI hides
 // the now-playing bar when there is no item — then dedups so remote playback
 // doesn't re-emit on every 2s poll. MPRIS is set to Stopped for the same reason
 // (media keys / lockscreen shouldn't show a track that's playing elsewhere).
@@ -1193,10 +1221,11 @@ func (a *App) stateChanged(next *types.PlaybackState) (bool, []byte) {
 	return !bytes.Equal(prevJSON, nb), nb
 }
 
-// handleLibrespotEvent forwards FFI events from the Rust side to the
-// frontend on the connect:* channel and drives the session lifecycle
-// state machine. Payload is the JSON string the Rust emitter built —
-// frontend parses by event name.
+// handleLibrespotEvent forwards FFI events from the Rust side to the UI,
+// under their event names (connect:*, player:*), and
+// drives the session lifecycle state machine. The payload is the JSON
+// string the Rust emitter built, redacted by safePayload before it goes
+// anywhere.
 //
 // PLAYBACK_ENDED fires when spirc_task completes: the "session dropped"
 // signal, since librespot doesn't auto-reconnect. It schedules a reconnect
@@ -1208,7 +1237,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	if name == "" {
 		// Never log an unknown event's raw payload: it may carry a
 		// credential (aria.fm-d15g).
-		log.Printf("aria: unknown librespot event type=%d %s — the pinned librespot-ffi emits a tag this build does not bind (scripts/check-librespot-events.sh)",
+		log.Printf("aria.fm: unknown librespot event type=%d %s — the pinned librespot-ffi emits a tag this build does not bind (scripts/check-librespot-events.sh)",
 			eventType, safePayload(eventType, payload))
 		return
 	}
@@ -1325,7 +1354,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.discardCredentialsIfUnproven("refused by Spotify")
 		a.scheduleReconnect()
 	}
-	// Both the log and the wire get the redacted form (aria.fm-d15g).
+	// Both the log and the UI's event get the redacted form (aria.fm-d15g).
 	safe := safePayload(eventType, payload)
 	log.Printf("librespot event: %s payload=%s", name, safe)
 	a.emitEvent(name, safe)

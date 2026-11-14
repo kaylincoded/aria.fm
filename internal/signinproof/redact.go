@@ -33,8 +33,8 @@ var bearerToken = regexp.MustCompile(`(?i)\b(bearer|basic)(\s+)([A-Za-z0-9._~+/=
 // opaqueRun matches a long run of base64url characters, the shape of every
 // Spotify token and authorization code on this path.
 //
-// The threshold is 40 so the two 32-character client ids in
-// internal/auth/defaults.go survive: they are non-secret and are what tells
+// The threshold is 40 so the two 32-character client ids in the
+// provider's auth/defaults.go survive: they are non-secret and are what tells
 // grant 1 from grant 2 in a log. '/' and '.' are outside the class so paths
 // and URLs stay readable.
 var opaqueRun = regexp.MustCompile(`[A-Za-z0-9_\-]{40,}`)

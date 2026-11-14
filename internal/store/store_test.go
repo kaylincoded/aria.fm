@@ -7,7 +7,7 @@ func TestOpenAppliesMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	for _, tbl := range []string{
 		"artists", "albums", "tracks", "playlists", "saved_tracks", "schema_migrations",
@@ -24,7 +24,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	// Re-running migrate must be a no-op (every migration already recorded).
 	if err := s.migrate(); err != nil {

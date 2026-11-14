@@ -1,11 +1,12 @@
-// Package imgproxy is an http.Handler that serves provider cover art from a
-// same-origin route, backed by an on-disk cache. The frontend points
-// <img src> at "/img?u=<cdn-url>", so the browser's image pipeline and HTTP
-// cache do the work and the Go disk cache backs cold starts.
+// Package imgproxy fetches provider cover art for the app, backed by an
+// on-disk cache: Image and FrostImage (direct.go) return an image from the
+// cache if it is there, and otherwise download it once and write it through.
 //
-// Any URL the proxy won't or can't serve (disallowed host, fetch failure) gets
-// a 302 to the original CDN URL, so the proxy never makes an image fail that
-// would otherwise have loaded.
+// It began as an http.Handler the web frontend pointed <img src> at, which is
+// where the name comes from; the handler went with the frontend
+// (aria.fm-i24e.19.52). What it refused then it refuses now: a URL that is
+// not http(s) on a host a provider declares is ErrNotProxied, and the caller
+// loads it directly.
 package imgproxy
 
 import (
@@ -17,7 +18,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,40 +29,16 @@ import (
 	"aria.fm/sdk/host"
 )
 
-// Route is the asset-server path this service mounts at. The frontend builds
-// "<Route>?u=<encoded cdn url>"; keep it in sync with the ROUTE constant in
-// frontend/src/lib/imageCache.ts.
-const Route = "/img"
-
 // maxImageBytes caps a single fetched image. Cover art is tens of KB; this
 // is a generous ceiling that also bounds the damage from a misbehaving host.
 const maxImageBytes = 8 << 20 // 8 MiB
 
 // The proxy fetches only from the hosts the registered providers declare, the
 // same rule host.SanitizeResponse applies to artwork URLs; an open proxy would
-// be an SSRF hole. Anything else is redirected to load directly. A leading "."
-// covers the domain and every subdomain (host.DomainAllowed).
+// be an SSRF hole. A leading "." covers the domain and every subdomain
+// (host.DomainAllowed).
 
-// CSPSources renders the allowlist as Content-Security-Policy img-src source
-// expressions. They have to agree: CSP matches img-src against the target of
-// the proxy's 302 fallback, so an unnamed host's fallback is blocked exactly
-// when it fires (aria.fm-9mnj).
-//
-// ".cdn.example" becomes both "https://cdn.example" and "https://*.cdn.example":
-// a CSP wildcard covers subdomains only.
-func (s *Service) CSPSources() []string {
-	srcs := make([]string, 0, 2*len(s.domains))
-	for _, d := range s.domains {
-		if base, ok := strings.CutPrefix(d, "."); ok {
-			srcs = append(srcs, "https://"+base, "https://*."+base)
-			continue
-		}
-		srcs = append(srcs, "https://"+d)
-	}
-	return srcs
-}
-
-// Service is the image proxy. Construct with New and mount at Route.
+// Service is the image proxy. Construct with New.
 type Service struct {
 	dir     string // disk cache dir; "" disables disk caching (still proxies)
 	domains []string
@@ -90,58 +66,6 @@ func New(cacheRoot string, domains []string) *Service {
 		domains: slices.Clone(domains),
 		http:    &http.Client{Transport: host.NewSafeTransport(domains), Timeout: 15 * time.Second},
 	}
-}
-
-// ServiceName returns the service's name for logging.
-func (s *Service) ServiceName() string { return "imgproxy" }
-
-func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	raw := r.URL.Query().Get("u")
-	if raw == "" {
-		http.Error(w, "missing u parameter", http.StatusBadRequest)
-		return
-	}
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		// Require a real http(s) host: the non-allowlisted path below 302s to
-		// raw, so a host-less or non-http(s) target must not reach it and turn
-		// this into an open redirect (aria.fm-sh6).
-		http.Error(w, "invalid url", http.StatusBadRequest)
-		return
-	}
-	if !s.hostAllowed(u.Host) {
-		// Not a declared provider host: let the browser load it directly.
-		http.Redirect(w, r, raw, http.StatusFound)
-		return
-	}
-
-	data, ctype, err := s.fetch(r.Context(), raw)
-	if err != nil {
-		// Fall back to a direct load so the image still appears.
-		log.Printf("imgproxy: %s: %v — redirecting to direct load", raw, err)
-		http.Redirect(w, r, raw, http.StatusFound)
-		return
-	}
-	if r.URL.Query().Get("frost") != "" {
-		// Blurred rendition (see frost.go). A failure is a 404, not a
-		// redirect: the CDN has nothing blurred to fall back to.
-		frost, err := s.frost(raw, data)
-		if err != nil {
-			log.Printf("imgproxy: frost %s: %v", raw, err)
-			http.Error(w, "frost unavailable", http.StatusNotFound)
-			return
-		}
-		data, ctype = frost, "image/jpeg"
-	}
-	if ctype == "" {
-		ctype = "image/jpeg"
-	}
-	w.Header().Set("Content-Type", ctype)
-	// Cover art is immutable per URL; the disk cache backs the case where the
-	// browser cache misses or ignores this header.
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(data)))
-	_, _ = w.Write(data)
 }
 
 func (s *Service) hostAllowed(hostport string) bool {
@@ -191,7 +115,7 @@ func (s *Service) download(ctx context.Context, raw, dataPath string) (*fetched,
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("upstream status %d", resp.StatusCode)
 	}
@@ -241,8 +165,7 @@ func (s *Service) frost(raw string, data []byte) ([]byte, error) {
 }
 
 // sniffType names the image type from its own bytes, so a cached image needs
-// no sidecar to describe it. An unrecognized body becomes image/jpeg, the
-// handler's default, since a browser refuses to render octet-stream.
+// no sidecar to describe it. An unrecognized body becomes image/jpeg.
 func sniffType(data []byte) string {
 	ct := http.DetectContentType(data)
 	if !strings.HasPrefix(ct, "image/") {

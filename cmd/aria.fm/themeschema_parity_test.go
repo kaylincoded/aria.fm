@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -178,11 +181,14 @@ func TestParseRefusesANewerSchemaWithAnInstruction(t *testing.T) {
 
 // it("refuses anything that is not an object")
 //
-// parseTheme takes the decoded object, so null, 42, "a theme" and [] cannot
-// reach it; the type system refuses those. What can is a nil map.
+// As encoding/json decodes them: null, 42, "a theme" and []. A decoded
+// document has no undefined; a nil map is the nearest thing, and reads as
+// an object with nothing in it.
 func TestParseRefusesAnythingThatIsNotAnObject(t *testing.T) {
-	if _, errs := parseTheme(nil); len(errs) == 0 {
-		t.Error("a nil document parsed")
+	for _, bad := range []any{nil, float64(42), "a theme", []any{}, map[string]any(nil)} {
+		if _, errs := parseTheme(bad); len(errs) == 0 {
+			t.Errorf("%#v parsed as a theme", bad)
+		}
 	}
 }
 
@@ -226,5 +232,69 @@ func TestInferModeExpandsThreeDigitHex(t *testing.T) {
 	}
 	if got := inferMode("#000"); got != "dark" {
 		t.Errorf("#000 reads %s", got)
+	}
+}
+
+// parseTheme answers as schema.ts does, document for document
+// (aria.fm-i24e.19.50). testdata/themeschema/parse_ts.json is what the
+// TypeScript says: each case is a JSON text, put through JSON.parse and
+// lib/theme/schema.ts's parseTheme under bun, with the ok, errors and doc it
+// returned. To remake it, extract the TSX as PARITY.md's "Scripted checks"
+// says and run each case's json through parseTheme again.
+func TestParseThemeAnswersAsSchemaTS(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "themeschema", "parse_ts.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		JSON   string
+		OK     bool
+		Errors []struct{ Field, Message string }
+		Doc    struct {
+			Slug, Name, Author, Mode, Tier, Source, Accent string
+			Tokens                                         map[string]string
+			Anchors                                        struct{ Background, Foreground, Destructive, Warning string }
+		}
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) < 100 {
+		t.Fatalf("only %d cases in the TypeScript's answers", len(cases))
+	}
+	differ := 0
+	for _, c := range cases {
+		var input any
+		if err := json.Unmarshal([]byte(c.JSON), &input); err != nil {
+			t.Fatalf("%s: %v", c.JSON, err)
+		}
+		doc, errs := parseTheme(input)
+		var got, want []string
+		for _, e := range errs {
+			got = append(got, e.field+": "+e.message)
+		}
+		for _, e := range c.Errors {
+			want = append(want, e.Field+": "+e.Message)
+		}
+		if !slices.Equal(got, want) {
+			differ++
+			t.Errorf("%s\n   ts %q\n   go %q", c.JSON, want, got)
+			continue
+		}
+		if !c.OK {
+			continue
+		}
+		d := c.Doc
+		same := doc.slug == d.Slug && doc.name == d.Name && doc.author == d.Author && doc.mode == d.Mode &&
+			doc.tier == d.Tier && doc.source == d.Source && doc.accent == d.Accent &&
+			doc.anchors == themeAnchors{d.Anchors.Background, d.Anchors.Foreground, d.Anchors.Destructive, d.Anchors.Warning} &&
+			maps.Equal(doc.tokens, d.Tokens)
+		if !same {
+			differ++
+			t.Errorf("%s\n   ts %+v\n   go %+v", c.JSON, d, doc)
+		}
+	}
+	if differ > 0 {
+		t.Errorf("%d of %d documents are answered differently from schema.ts", differ, len(cases))
 	}
 }

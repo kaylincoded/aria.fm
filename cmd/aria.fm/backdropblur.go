@@ -6,7 +6,7 @@ import (
 )
 
 // CSS's backdrop-filter: blur(), which the palette's scrim (backdrop-blur-sm,
-// 4px) and the zoom HUD (backdrop-blur-md, 12px) wear: what shows through
+// 8px) and the zoom HUD (backdrop-blur-md, 12px) wear: what shows through
 // the element is blurred, then its own translucent background lies over it.
 // ui.Blur blurs an element, not what is behind it; a shader reading its
 // backdrop is given it blurred (Options.BackdropBlur, a standard deviation

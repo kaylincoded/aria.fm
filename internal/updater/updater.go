@@ -42,6 +42,9 @@ var (
 	archMatch  = runtime.GOARCH
 )
 
+// httpClient serves the small requests: the release list, the manifest and
+// a signature. Its Timeout covers the whole exchange, body included, which
+// is why the asset itself goes through downloadClient (verify.go).
 var httpClient = &http.Client{Timeout: 60 * time.Second}
 
 // Status distinguishes the two ways a check can come back with nothing to
@@ -74,7 +77,7 @@ type UpdateInfo struct {
 }
 
 // applyMethod is what UpdateInfo.Method reports for this platform; the
-// frontend uses it to word the post-apply prompt (restart vs. follow
+// UI uses it to word the post-apply prompt (restart vs. follow
 // the launched installer).
 func applyMethod() string {
 	switch runtime.GOOS {
@@ -144,7 +147,7 @@ func CheckForUpdate(ctx context.Context, currentVersion string, ch Channel) (*Up
 	if err != nil {
 		return nil, fmt.Errorf("updater: fetch releases: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("updater: releases API status %d", resp.StatusCode)
 	}
@@ -160,6 +163,19 @@ func CheckForUpdate(ctx context.Context, currentVersion string, ch Channel) (*Up
 	latest, newer := pickRelease(rels, parseSemver(currentVersion), ch)
 	if !newer {
 		return &UpdateInfo{Available: false, Status: StatusUpToDate, Version: latest.TagName}, nil
+	}
+
+	// An install that can't locate itself can apply nothing, whatever the
+	// release declares for the kind it reads as (aria.fm-i24e.33).
+	if err := locatesItself(); err != nil {
+		log.Printf("updater: %s is newer than %s, but %v; reporting no_asset", latest.TagName, currentVersion, err)
+		return &UpdateInfo{
+			Available: false,
+			Status:    StatusNoAsset,
+			Version:   latest.TagName,
+			Notes:     latest.Description,
+			Method:    applyMethod(),
+		}, nil
 	}
 
 	// Prefer the signed manifest over filename inference (aria.fm-x6ja).
@@ -209,13 +225,13 @@ func CheckForUpdate(ctx context.Context, currentVersion string, ch Channel) (*Up
 }
 
 // isAppImageInstall reports whether the running app is an AppImage on
-// linux. The AppImage runtime exports APPIMAGE as the .AppImage file
-// path; under it os.Executable() resolves into the read-only squashfs
-// mount under /tmp/.mount_*, which a rename-over swap can't touch. Only
-// AppImage installs can apply an AppImage asset — a bare-binary install
-// can't, and vice versa.
+// linux (RunningAppImage: a bare $APPIMAGE is not enough, a child of any
+// AppImage has one). Under an AppImage os.Executable() resolves into the
+// read-only squashfs mount under /tmp/.mount_*, which a rename-over swap
+// can't touch. Only AppImage installs can apply an AppImage asset — a
+// bare-binary install can't, and vice versa.
 func isAppImageInstall() bool {
-	return runtime.GOOS == "linux" && os.Getenv("APPIMAGE") != ""
+	return RunningAppImage() != ""
 }
 
 // pickAsset is the legacy name matcher for pre-manifest releases. On windows
@@ -306,11 +322,21 @@ func DownloadAndApply(ctx context.Context, url string) (string, error) {
 	if runtime.GOOS == "windows" {
 		return applyViaInstaller(ctx, url)
 	}
+	if err := locatesItself(); err != nil {
+		return "", err
+	}
 	if runtime.GOOS == "darwin" {
 		// A Mac install is a directory, not a file: see apply_darwin.go.
 		return applyBundle(ctx, url)
 	}
 
+	// An AppImage that is no longer where it was started from: refused
+	// before the download, with the reason (aria.fm-i24e.33).
+	if image := RunningAppImage(); image != "" {
+		if err := AppImageInPlace(image); err != nil {
+			return "", err
+		}
+	}
 	target, err := updateTarget()
 	if err != nil {
 		return "", err
@@ -322,34 +348,47 @@ func DownloadAndApply(ctx context.Context, url string) (string, error) {
 		return "", err
 	}
 	if err := os.Chmod(tmpName, 0o755); err != nil {
-		os.Remove(tmpName)
+		_ = os.Remove(tmpName)
 		return "", fmt.Errorf("updater: chmod update: %w", err)
 	}
-	if err := swapBinary(tmpName, target); err != nil {
-		os.Remove(tmpName)
+	if err := swapBinary(tmpName, target); err != nil { //nolint:staticcheck // SA4023 on windows only: its swapBinary always fails, and DownloadAndApply never reaches here there (it returns through applyViaInstaller)
+		_ = os.Remove(tmpName)
 		return "", fmt.Errorf("updater: swap binary: %w", err)
 	}
 	return target, nil
 }
 
-// updateTarget is the file DownloadAndApply replaces: the $APPIMAGE path
-// when running as an AppImage (see isAppImageInstall), else the running
-// executable with symlinks resolved.
+// updateTarget is the file DownloadAndApply replaces: the image this
+// process runs from when it is an AppImage (RunningAppImage, the same answer
+// isAppImageInstall gives), else the running executable with symlinks
+// resolved. Never a path taken from the environment on its word: $APPIMAGE
+// alone may name another program's file (aria.fm-i24e.21).
 func updateTarget() (string, error) {
-	if appImage := os.Getenv("APPIMAGE"); appImage != "" {
-		if abs, err := filepath.Abs(appImage); err == nil {
-			appImage = abs
-		}
-		return appImage, nil
+	if image := RunningAppImage(); image != "" {
+		return image, nil
 	}
-	exe, err := os.Executable()
+	exe, err := executable()
 	if err != nil {
-		return "", fmt.Errorf("updater: locate executable: %w", err)
+		return "", &UnknownExecutableError{Err: err}
 	}
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
 	return exe, nil
+}
+
+// locatesItself is nil when the process knows which file it runs from, which
+// replacing an install in place starts from everywhere but on Windows, where
+// the installer does the replacing. Otherwise an *UnknownExecutableError:
+// what a check reports as "can't update itself" and an apply refuses with.
+func locatesItself() error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	if _, err := executable(); err != nil {
+		return &UnknownExecutableError{Err: err}
+	}
+	return nil
 }
 
 // pickRelease chooses among rels, in any order, the highest version on
