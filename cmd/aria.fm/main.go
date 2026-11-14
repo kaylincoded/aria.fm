@@ -1,7 +1,7 @@
 // aria.fm is the desktop app: the whole UI drawn with MyGo's native UI
 // (github.com/egoist/mygo/ui), the player in the same process — no
-// Electron, no webview. It began as the spike aria.fm-bw5s and replaced the
-// Electron shell and its TypeScript frontend (aria.fm-i24e).
+// Electron, no webview. It replaced the 0.8.x releases' Electron shell and
+// TypeScript frontend (aria.fm-i24e).
 //
 //	go run ./cmd/aria.fm            # the real player; quit any other aria.fm first, they share the device
 //	go run ./cmd/aria.fm -fixture   # canned data, no account or network

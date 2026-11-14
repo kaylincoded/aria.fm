@@ -13,13 +13,13 @@ import "time"
 // Songs, hearts, profile and user id, with Preferences still open on a
 // disabled "Signing out…".
 //
-// resetSession is that unmount, and more than the frontend's: its module
+// resetSession is that unmount, and more than the 0.8.x app's: its module
 // caches (the user id, the saved set, the whole-library lists, the entity
-// cache, the nav stack) outlive a sign-out too, and here none of it does.
+// cache, the nav stack) outlived a sign-out too, and here none of it does.
 
 // sessionKeeps are the feature states that are the app's and not the
 // account's: the theme in force, the zoom, the hint mode, and What's New,
-// which the frontend holds outside the signed-in tree as well.
+// which the 0.8.x app held outside the signed-in tree as well.
 var sessionKeeps = map[string]bool{
 	featureSlot("theme"):      true,
 	featureSlot("zoom"):       true,
@@ -33,7 +33,7 @@ func featureSlot(name string) string { return route{kind: "feature:" + name}.slo
 // watchSession ends the session on the frame the account is found signed
 // out, having been signed in the frame before: whatever signed it out —
 // signOut, Preferences' Sign out, session:state, connect:revoked — the
-// reset is this one, as the frontend's is the one unmount.
+// reset is this one, as the 0.8.x app's was the one unmount.
 func (s *shell) watchSession() {
 	if s.wasSignedIn && !s.acct.signedIn {
 		s.resetSession()

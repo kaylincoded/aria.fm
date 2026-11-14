@@ -236,7 +236,7 @@ func (s *shell) drawMenu(c *ui.Context) {
 				sy = max(8, wh-8-sh)
 			}
 			// Taller than the window (a listener with many playlists), the
-			// submenu keeps to it and scrolls; the web's runs off the
+			// submenu keeps to it and scrolls; the 0.8.x app's ran off the
 			// bottom, out of reach (aria.fm-i24e.19.48, PARITY.md).
 			sub := s.menuPanel(c, "submenu", m.items[m.sub].submenu, subMin, 260, true).Absolute().Top(sy).
 				MaxHeight(wh - 16)
@@ -328,7 +328,7 @@ func (m *menuState) schedule(row int, at time.Time) { m.timer, m.timerRow, m.tim
 
 // menuPointer is the rows' onMouseEnter and onMouseLeave and the submenu's
 // (ContextMenu.tsx:336-352, 366-367), from where the pointer was last frame
-// and where it is now: the leaves first, then the enters, as the browser
+// and where it is now: the leaves first, then the enters, as a browser
 // sends them.
 func (s *shell) menuPointer(c *ui.Context, panel ui.Element, hover int, overSub bool, now time.Time) {
 	m := &s.menu
@@ -455,8 +455,8 @@ const menuRowH = 28 // py-1.5 around text-xs
 
 // menuWidth is how wide menuPanel lays the card out with nothing in its
 // way: its widest row in the card's border and p-1.5, between min-w and
-// max-w. The menu is placed by it before it is laid out, where the web
-// measures the card it has painted hidden; a card already against the
+// max-w. The menu is placed by it before it is laid out, where the 0.8.x
+// app measured the card it had painted hidden; a card already against the
 // window's edge is laid out narrower, so its own box can't be asked.
 func (s *shell) menuWidth(c *ui.Context, items []menuItem, minW, maxW float32, nested bool) float32 {
 	var widest float32

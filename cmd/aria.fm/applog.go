@@ -10,8 +10,8 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// The app's log file, what Electron's sidecar-log was for the sidecar
-// (aria.fm-zj0k). Launched from a desktop entry (systemd --user / uwsm),
+// The app's log file, as the 0.8.x app's electron/sidecar-log.js kept one
+// for its sidecar (aria.fm-zj0k). Launched from a desktop entry (systemd --user / uwsm),
 // fds 1 and 2 point at /dev/null and a Go panic doesn't dump core, so without
 // it a crash leaves nothing behind.
 

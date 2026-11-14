@@ -7,11 +7,12 @@ import (
 
 // A cover that fails to load (aria.fm-i24e.19.29).
 //
-// FadeImg.tsx owns failure for every cover in the frontend: a load error
-// swaps in the neutral block and retries behind it after 400ms, 1.2s and
-// 3s, "most failures are transient", and a new mount starts over with the
-// full budget. useImgRetry gives the hero photo and the frost the same
-// backoff, and lib/palette.ts caches no failed extraction. The native
+// In the 0.8.x app FadeImg.tsx owned failure for every cover: a load error
+// swapped in the neutral block and retried behind it after 400ms, 1.2s and
+// 3s, "most failures are transient", and a new mount started over with the
+// full budget. useImgRetry gave the hero photo and the frost the same
+// backoff, and lib/palette.ts cached no failed extraction. This file does
+// the same for every cover. The native
 // cache left a failed URL mapped to nil: every cover asked for during a
 // blip was a gray block until the app restarted, on every page showing it.
 

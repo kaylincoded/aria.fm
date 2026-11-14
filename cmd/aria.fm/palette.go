@@ -763,7 +763,7 @@ func (s *shell) catalogRows(c *ui.Context, p *paletteState, q string, inLibrary 
 
 // runPaletteSearch mirrors the Search page's debounce, at the palette's own
 // 180ms. Unlike the page it shows its loading state through the debounce,
-// as the web sets the flag before arming the timer. The results on screen
+// as the 0.8.x app set the flag before arming the timer. The results on screen
 // stay until the next ones land: only a query under two characters clears
 // them.
 func (s *shell) runPaletteSearch(c *ui.Context, p *paletteState, q string) {

@@ -72,9 +72,9 @@ func (s *shell) frostPanel(c *ui.Context, key, heroURL string, stage ui.Rect, pa
 }
 
 // frost returns the blurred rendition of the hero at url, or nil while it is
-// made or when it can't be: the panel then draws without it, as the web one
-// does for an unproxied URL. A load that fails is tried again as the
-// frontend's useImgRetry does (artretry.go).
+// made or when it can't be: the panel then draws without it, as the 0.8.x
+// app's did for an unproxied URL. A load that fails is tried again as that
+// app's useImgRetry did (artretry.go).
 func (a *artwork) frost(url string) *ui.Bitmap {
 	if url == "" {
 		return nil
@@ -113,7 +113,8 @@ func (a *artwork) fetchFrost(url string) *ui.Bitmap {
 func (a *artwork) renderFrost(url string) (bmp *ui.Bitmap, none bool) {
 	if a.images != nil {
 		// The proxy's ?frost=1, cached beside the cover. An unproxied URL
-		// has no rendition, as the web's 404: the panel goes without.
+		// has no rendition, as the 0.8.x proxy's 404: the panel goes
+		// without.
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		frosted, err := a.images.FrostImage(ctx, url)

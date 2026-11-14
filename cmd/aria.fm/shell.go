@@ -10,7 +10,7 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// Tailwind's breakpoints as the frontend uses them, against the window's
+// Tailwind's breakpoints as the 0.8.x app used them, against the window's
 // width: xs is aria.fm's own (32.5rem, aria.fm-b0a4).
 const (
 	bpXS = 520
@@ -67,10 +67,10 @@ type shell struct {
 	now time.Time
 	// navTransitioning is lib/nav's transitioning, which App.tsx passes to
 	// PageStack as `animating`: true while a push or pop is in flight. The
-	// frontend reads it to drop the cards' scrollbars while they
-	// translate, which this port has no equivalent for (aria.fm-epux.9),
-	// so it is the one place that knows a slide is running and nothing
-	// drawn reads it yet. The test harness waits on it.
+	// 0.8.x app read it to drop the cards' scrollbars while they
+	// translated, which MyGo's scrollers have no switch for
+	// (aria.fm-epux.9), so it is the one place that knows a slide is
+	// running and nothing drawn reads it. The test harness waits on it.
 	navTransitioning bool
 	st               nowPlaying
 	acct             account
@@ -84,8 +84,8 @@ type shell struct {
 	// sidebarMode is App.tsx's: "auto" (a rail below md, expanded above,
 	// the default) until the user picks "rail" or "expanded", which then
 	// holds at every width — so the rail's expand button expands even a
-	// narrow window (aria.fm-b0a4). In memory: the web keeps it in
-	// localStorage, and the native app has no store yet (aria.fm-epux.12).
+	// narrow window (aria.fm-b0a4). Kept in ui.json (uiprefs.go), where
+	// the 0.8.x app kept it in localStorage (aria.fm-epux.12).
 	sidebarMode string
 	navOpen     bool
 	moreOpen    bool
@@ -248,8 +248,8 @@ func (s *shell) view(c *ui.Context) {
 	root := s.body(ui.Column(c).Fill().Background(k.background))
 	// The painter tells the artwork cache the window's scale (artsize.go).
 	s.art.watch(root)
-	// Space is the transport's wherever the focus is, as the web's window
-	// keydown handler takes it before any button: claimed on the root, an
+	// Space is the transport's wherever the focus is, as the 0.8.x app's
+	// window keydown handler took it before any button: claimed on the root, an
 	// element around every focus, it reaches no focused button or slider
 	// (a focused one would take it before the window's shortcuts, and the
 	// last thing clicked would be clicked again). A text input still types
@@ -257,7 +257,7 @@ func (s *shell) view(c *ui.Context) {
 	// with nothing focused — the app just opened, or after a click that
 	// keeps no focus, as the seek line's — the window takes it.
 	//
-	// Only signed in: signed out the web binds no keys at all, and Space
+	// Only signed in: signed out the 0.8.x app bound no keys at all, and Space
 	// presses the stage's focused button (aria.fm-i24e.19.47).
 	s.spacePressed = s.acct.signedIn && (bare(root, ui.KeySpace) || bare(c, ui.KeySpace))
 	s.globalShortcuts(c)
@@ -367,7 +367,7 @@ func (s *shell) pageStack(c *ui.Context, w float32) {
 	ui.Box(c.Key("page-stack")).Grow(1).MinHeight(0).Clip().Children(func() {
 		// The base fades only; only the cards move (App.tsx). Once it has
 		// finished fading out it is hidden rather than merely transparent,
-		// which is what the frontend's cover does for the pointer and for
+		// which is what the 0.8.x app's cover did for the pointer and for
 		// assistive technology both, and it keeps its state either way.
 		blocked := s.blockedState()
 		base := s.card(c, "base")
@@ -380,8 +380,8 @@ func (s *shell) pageStack(c *ui.Context, w float32) {
 		// The hero photo behind the detail pages, painted once for the
 		// whole stack rather than per page (aria.fm-epux.3, hero.go), and
 		// over the base, as HeroBackdropLayer sits over <main>. It takes
-		// the page stack's own clock — the frontend passes it the same
-		// `transition` and `visible` the cards ride — so a push does not
+		// the page stack's own clock — the 0.8.x app passed it the same
+		// `transition` and `visible` the cards rode — so a push does not
 		// cut an opaque backdrop in over the base halfway through its
 		// fade. The route it draws is held while it leaves, as
 		// PageStack's backdropKey is, or it would lose its photo on the
@@ -479,8 +479,8 @@ func (s *shell) detailPlaceholder(c *ui.Context, r route) {
 // (aria.fm-epux.4).
 func (s *shell) globalShortcuts(c *ui.Context) { s.keymap(c) }
 
-// navArtist and the rest are the callbacks the frontend's menus and links
-// take, as one place to navigate from.
+// navArtist and the rest are the one place the menus and links navigate
+// from, as the 0.8.x app's callbacks were.
 func (s *shell) navArtist(id string)   { s.navigate(route{kind: "artist", id: id}) }
 func (s *shell) navAlbum(id string)    { s.navigate(route{kind: "album", id: id}) }
 func (s *shell) navPlaylist(id string) { s.navigate(route{kind: "playlist", id: id}) }
@@ -523,7 +523,8 @@ func (s *shell) navigate(r route) {
 //     Its 10px less the 2px transparent border each side is MyGo's 6.
 //   - TextMuted, a placeholder's ink: `placeholder:text-muted-foreground/60`
 //     on all three inputs that have one.
-//   - Accent, the caret: the web's caret-color is the input's own color.
+//   - Accent, the caret: the 0.8.x app's caret-color was the input's own
+//     color.
 //   - Border, which an input's border mixes from on hover.
 //   - Background, the window's own before the root is painted over it.
 //

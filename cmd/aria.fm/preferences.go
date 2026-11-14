@@ -34,8 +34,8 @@ const (
 )
 
 // prefs is everything the modal keeps between frames. The tab survives a
-// close, as the frontend's does: the component stays mounted and only its
-// `open` prop moves.
+// close, as the 0.8.x app's did: its component stayed mounted and only its
+// `open` prop moved.
 type prefs struct {
 	tab string
 	// shownTab is the tab the last frame drew, so that a change of tab,
@@ -99,7 +99,7 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 	k := &s.k
 	p := s.prefs()
 	// Cmd/Ctrl+, opens Preferences — Spotify/macOS standard. It toggles,
-	// as the frontend's does.
+	// as the 0.8.x app's did.
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {
 		s.preferencesOpen = !s.preferencesOpen
 	}
@@ -134,7 +134,7 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 		}
 		if scrim.OverlayShortcut(0, ui.KeyEscape) {
 			// Escape closes the preset listbox before the modal, as the
-			// frontend captures it there.
+			// 0.8.x app captured it there.
 			if p.presetOpen {
 				p.presetOpen = false
 			} else {
@@ -209,9 +209,9 @@ func (s *shell) openPreferences(p *prefs) {
 	}
 }
 
-// forgetTabState drops what a pane keeps to itself: in the frontend each
-// pane unmounts when another is chosen and when the modal closes, and its
-// state goes with it. A Clear cache waiting on its confirmation, About's
+// forgetTabState drops what a pane keeps to itself: in the 0.8.x app each
+// pane unmounted when another was chosen and when the modal closed, and its
+// state went with it. A Clear cache waiting on its confirmation, About's
 // inline What's New and an open preset list do not outlive the visit they
 // were made on (aria.fm-i24e.19.50).
 func (p *prefs) forgetTabState() {
@@ -471,9 +471,8 @@ func (s *shell) prefsRule(c *ui.Context, key string) {
 	ui.Box(c).Key(key).Height(1).Shrink(0).Background(s.k.border)
 }
 
-// toggleSwitch is Toggle.tsx: a 36×20 pill whose 14px knob slides. The
-// frontend uses it instead of a checkbox anywhere a boolean preference
-// shows up; its slide is the motion track's (aria.fm-epux.9).
+// toggleSwitch is Toggle.tsx: a 36×20 pill whose 14px knob slides. It
+// stands in for a checkbox anywhere a boolean preference shows up.
 func (s *shell) toggleSwitch(c *ui.Context, key string, checked bool, label string) bool {
 	k := &s.k
 	b := ui.ButtonBase(c.Key(key)).Size(36, 20).Shrink(0).Radius(roundFull).
@@ -543,7 +542,7 @@ const copiedFor = 1500 * time.Millisecond
 
 const betaElsewhere = "Beta builds come as the AppImage, the macOS app and the Windows installer."
 
-// updateChannelRow is the Electron Preferences' update channel, as both
+// updateChannelRow is the update channel, as the 0.8.x app's Preferences
 // shipped it (aria.fm-pekr.3, aria.fm-pekr.4). A self-updating install gets
 // Stable / Beta; a package manager's install cannot follow that, so it gets
 // who installed it and, where the manager has a beta package, the command
@@ -631,8 +630,8 @@ func (s *shell) managedChannelRow(c *ui.Context, p *prefs, src updater.InstallSo
 					TextColor(withAlpha(k.foreground, 0.9)).MaxLines(1).Ellipsis("…")
 			})
 			// The button says it was copied, for 1.5s, and nothing else
-			// does: `{copied ? "Copied" : "Copy"}`. A failed copy toasts in
-			// the frontend; a native clipboard write cannot fail.
+			// does: `{copied ? "Copied" : "Copy"}`. A failed copy toasted in
+			// the 0.8.x app; a native clipboard write cannot fail.
 			label := "Copy"
 			if left := p.copiedUntil.Sub(c.Now()); left > 0 {
 				label = "Copied"
@@ -699,8 +698,8 @@ func hintMode(raw string) string {
 	return "hold"
 }
 
-// modKeyName is the modifier the hints and the zoom chords name, as
-// isDarwinShell decides it for the web client.
+// modKeyName is the modifier the hints and the zoom chords name: ⌘ on
+// macOS, Ctrl elsewhere, as v0.8.2's isDarwinShell chose it.
 func modKeyName() string {
 	if ui.Cmd == ui.Super {
 		return "⌘"

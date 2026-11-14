@@ -95,8 +95,9 @@ func newMainWindow(s *shell) *mygo.Window {
 		MinWidth:        360,
 		MinHeight:       480,
 		BackgroundColor: "#000000",
-		// Electron's titleBarStyle "hiddenInset" on macOS: no title
-		// bar, the traffic lights over the content (darwin.go).
+		// Hidden and inset on macOS, as the Electron shell's
+		// titleBarStyle "hiddenInset" was: no title bar, the traffic
+		// lights over the content (darwin.go).
 		TitleBarStyle: titleBarStyle(),
 		Content:       ui.View(s.view),
 	})

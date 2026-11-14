@@ -45,9 +45,9 @@ func (s *shell) libraryPage(c *ui.Context, _ route, w float32) {
 				s.shuffleButton(c, q)
 			})
 			// One keyed element at every width, a row from sm and a column
-			// below it, and the filter keyed inside it: the web restacks
-			// the same elements with CSS, so the filter keeps the keyboard
-			// when the window crosses 640px. By position the filter was
+			// below it, and the filter keyed inside it: the 0.8.x app
+			// restacked the same elements with CSS, so the filter keeps the
+			// keyboard when the window crosses 640px. By position the filter was
 			// child 2 of a row above sm and child 1 of a column below, and
 			// MyGo dropped its focus on the way (aria.fm-i24e.19.41).
 			var tabsRow ui.Element
@@ -188,8 +188,8 @@ func (s *shell) tabButton(c *ui.Context, id, label string, w float32, q string) 
 }
 
 // selectTab changes tab and scrolls to the top: all four tabs share one
-// scroller in the frontend, so the old offset is meaningless in the new
-// list. Done on the click, not on the tab changing, to stay out of the
+// scroller, as they did in the 0.8.x app, so the old offset is meaningless
+// in the new list. Done on the click, not on the tab changing, to stay out of the
 // nav's scroll restore (aria.fm-reop).
 func (s *shell) selectTab(next string) {
 	if next == s.tab {
@@ -235,7 +235,7 @@ func (s *shell) libraryFilter(c *ui.Context, w float32) {
 		in := textPx(13).on(ui.TextInput(c.Key("filter"), &p.filter).Placeholder("Filter library").Label("Filter library")).
 			Grow(1).Background(ui.Color{}).BorderWidth(0).Padding(0).Bind(&p.box)
 		if slash {
-			// focus() then select(), as the web's handler: typing replaces
+			// focus() then select(), as v0.8.2's handler: typing replaces
 			// what the field held. The end is kept within the text.
 			in.SetTextSelection(0, len(p.filter))
 		}

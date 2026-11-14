@@ -247,5 +247,5 @@ func (s *shell) skeletonGrid(c *ui.Context, w float32, n int, round bool) {
 	})
 }
 
-// quoted is the curly quotes the frontend's copy uses around a query.
+// quoted puts a query in the curly quotes the 0.8.x app's copy used.
 func quoted(s string) string { return "“" + strings.TrimSpace(s) + "”" }

@@ -35,8 +35,8 @@ type nowPlayingApp interface {
 	AttachNowPlaying(p *nowplaying.Presenter)
 }
 
-// mediaCommands are the controls the system offers: what the sidecar
-// enabled on MPRemoteCommandCenter (play, pause, their toggle, next,
+// mediaCommands are the controls the system offers: what the 0.8.x
+// sidecar enabled on MPRemoteCommandCenter (play, pause, their toggle, next,
 // previous, the scrubber). MyGo adds the toggle to play and pause itself
 // and withholds the scrubber from a track with no duration.
 const mediaCommands = mygo.MediaPlay | mygo.MediaPause | mygo.MediaNext | mygo.MediaPrevious | mygo.MediaSeek

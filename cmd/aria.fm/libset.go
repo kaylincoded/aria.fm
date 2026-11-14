@@ -2,7 +2,8 @@ package main
 
 import "time"
 
-// libKind is librarySet.ts's LibraryKind.
+// libKind is what a saved or followed id is: a track, album, artist or
+// playlist (librarySet.ts's LibraryKind).
 type libKind string
 
 const (

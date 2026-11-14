@@ -166,10 +166,10 @@ func (s *shell) retrySavedTracksOnConnect() {
 // visible={nav.current.kind === "library"}, so it is the stack returning to
 // the Library from a detail page, or the primary switching back to it from
 // Search, and not each push and pop above it. Library → album → album →
-// Back → Back refetched four times here where the web does once, on the
-// return (aria.fm-i24e.19.28). This page is built under a detail page but
-// not under Search, nor under lyrics, which hide nothing from the
-// frontend's page; so the leaving is read at the top of every frame
+// Back → Back refetched four times here where the 0.8.x app did once, on
+// the return (aria.fm-i24e.19.28). This page is built under a detail page
+// but not under Search, nor under lyrics, which hid nothing from the 0.8.x
+// app's page; so the leaving is read at the top of every frame
 // (beginFrame) and only the coming back here.
 func (s *shell) libraryShown() {
 	p := &s.songs

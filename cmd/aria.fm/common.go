@@ -114,7 +114,7 @@ func foldRune(r rune) string {
 	}
 	var b strings.Builder
 	for _, d := range norm.NFD.String(string(r)) {
-		// The web's strip is /[\u0300-\u036f]/g, the Combining Diacritical
+		// v0.8.2's strip was /[\u0300-\u036f]/g, the Combining Diacritical
 		// Marks block, not every nonspacing mark.
 		if d >= 0x0300 && d <= 0x036F {
 			continue
@@ -125,8 +125,8 @@ func foldRune(r rune) string {
 }
 
 // utf16Len is a string's `.length` in JavaScript: its UTF-16 code units,
-// two for a character outside the Basic Multilingual Plane. The web's
-// two-character floors count this way, so the native ones do.
+// two for a character outside the Basic Multilingual Plane. The 0.8.x
+// app's two-character floors counted this way, so these do.
 func utf16Len(s string) int {
 	n := 0
 	for _, r := range s {

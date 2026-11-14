@@ -9,8 +9,8 @@ import (
 
 // lib/searchResults.ts and the half of lib/legacy.ts a search needs. The
 // provider answers in the SDK's types; every page here takes the legacy ones
-// (pkg/types), as the frontend's rows still do until lf48.3.5, so the
-// conversion happens once, where the response lands.
+// (pkg/types), as the 0.8.x app's rows did, so the conversion happens once,
+// where the response lands.
 
 // groupedResults is lib/searchResults.ts's GroupedResults: one list in,
 // grouped by what each item is, the order within a kind the provider's.

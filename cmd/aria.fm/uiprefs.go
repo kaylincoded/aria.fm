@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 )
 
-// uiPrefs is what the frontend keeps in localStorage that the backend
+// uiPrefs is what the 0.8.x app kept in localStorage and the backend
 // doesn't: App.tsx's aria.sidebarMode and lib/zoom's zoom. It lives in
 // ui.json beside the backend's settings. aria.wasSignedIn has no port:
 // in-process, IsSignedIn is a read of memory, and main asks it before the

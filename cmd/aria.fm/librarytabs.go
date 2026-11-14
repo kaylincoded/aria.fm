@@ -122,14 +122,14 @@ func (s *shell) searchCatalog(q string) {
 }
 
 // searchSeed hands a query to the Search page, as App.tsx's searchSeed
-// state does. The search track (aria.fm-epux.3) sets it when it registers
+// state did. The search track (aria.fm-epux.3) sets it when it registers
 // its page; until then the catalog search opens empty.
 var searchSeed func(s *shell, q string)
 
 // The whole-library caches lib/userContext.ts holds, one fetch per kind.
-// A failed fetch reads as still loading, as the frontend's does between
+// A failed fetch reads as still loading, as the 0.8.x app's did between
 // mounts: it leaves `loaded` false so a later ensure retries. The ensures
-// are the frontend's: each grid's on mount (a tab asks under its own name,
+// are the 0.8.x app's: each grid's on mount (a tab asks under its own name,
 // so picking it again is a new asker to load), the palette's as it opens,
 // a track menu's, and the page's own once the first Songs page settles.
 
@@ -175,7 +175,7 @@ func (s *shell) tabList(name string) *ui.ListState {
 // filterQuery is LibraryPage's filterText → filterQ effect: the trimmed,
 // normalized query 120ms after the last keystroke, and the one-shot
 // whole-library fetch the pools match against, kicked on first use. The
-// pause is the frontend's: matching the whole library on every keystroke
+// pause is the 0.8.x app's: matching the whole library on every keystroke
 // is work nobody asked for.
 func (s *shell) filterQuery(c *ui.Context) string {
 	p := &s.songs

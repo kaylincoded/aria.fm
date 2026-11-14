@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Motion is every animation frontend/src has, on MyGo's motion API
+// Motion is every animation the 0.8.x app had, on MyGo's motion API
 // (aria.fm-epux.9): PageStack.tsx's slide, NowPlayingBar's grow and
 // collapse, lib/progressGlide's seek clock, lib/motion's press spring,
 // FadeImg's fade-in and the equalizer's bars. The surfaces wearing them
@@ -24,8 +24,8 @@ var (
 
 // reduceMotion is prefers-reduced-motion. Every animation here asks it
 // rather than leaning on MyGo's own answer: MyGo keeps fading colors and
-// opacities while the desktop asks for less motion, where the frontend's
-// media queries set `transition: none` and the change is instant.
+// opacities while the desktop asks for less motion, where the 0.8.x app's
+// media queries set `transition: none` and the change was instant.
 func reduceMotion(c *ui.Context) bool { return c.Preferences().ReduceMotion }
 
 // at picks between two values, for the targets an animation heads toward.
@@ -42,9 +42,9 @@ func at(on bool, yes, no float32) float32 {
 const (
 	pageDur = 200 * time.Millisecond
 	// SHIFT: the distance an entering or leaving card travels. A subtle
-	// directional nudge, not a full-width slide — the frontend's reason is
-	// that WebKitGTK's compositor janks on the latter, which does not
-	// apply here, but the motion it chose is the one being ported.
+	// directional nudge, not a full-width slide — the 0.8.x app's reason
+	// was that WebKitGTK's compositor janks on the latter, which does not
+	// apply here, but the motion it chose is the one kept.
 	pageShift = 24
 )
 
@@ -55,7 +55,7 @@ var pageEase = easeOut
 // resting place on the second frame; MyGo's Enter and Exit are that
 // bookkeeping, so the card statuses, the double rAF and the transitionend
 // safety net have no port. Positive X is from and to the right, the
-// push/pop way, in both directions, as the frontend's SHIFT is.
+// push/pop way, in both directions, as PageStack.tsx's SHIFT was.
 var pageTransition = ui.ElementTransition{
 	Duration: pageDur,
 	Ease:     pageEase,
@@ -342,7 +342,7 @@ func seekFrac(positionMs, durationMs float64) float64 {
 }
 
 // untilTick is how long until the timestamp beside the bar changes. The
-// frontend renders only when Math.floor(ms / 1000) does, and a
+// 0.8.x app rendered only when Math.floor(ms / 1000) did, and a
 // reduced-motion bar steps on that same beat and nothing finer.
 func (k clock) untilTick(now time.Time, durationMs float64) time.Duration {
 	if !k.running {
@@ -383,7 +383,7 @@ func sectionIn(c *ui.Context, e ui.Element, since time.Time, i int) ui.Element {
 
 // loaderSpin is lucide's Loader2 with animate-spin: the three-quarter arc
 // turning once a second, linearly. ui.Spinner is AppKit's spokes, which is
-// not the glyph the frontend shows.
+// not the glyph the 0.8.x app showed.
 func loaderSpin(c *ui.Context, size float32, ink ui.Color) ui.Element {
 	g := ui.Icon(c, icon("loader-2")).FontSize(size).TextColor(ink).Shrink(0)
 	if !reduceMotion(c) {
