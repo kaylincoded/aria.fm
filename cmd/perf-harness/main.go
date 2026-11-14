@@ -12,8 +12,7 @@
 //	compare  check a run against a baseline; exit 1 on a regression
 //
 // Everything is measured in-process, through app.App as the window calls it
-// (internal/boot opens it for both; aria.fm-i24e.8, after the HTTP layer
-// went in aria.fm-i24e.3). Time-to-first-audio is measured at the audio
+// (internal/boot opens it for both; aria.fm-i24e.8). Time-to-first-audio is measured at the audio
 // output: the app plays into a null sink, and the time runs from the Play
 // call to the first non-silent sample read from the sink's monitor.
 package main
@@ -177,7 +176,6 @@ func sampleCmd(args []string) error {
 // timed runs f and returns its end-to-end time and aria.fm's own time in
 // it, in milliseconds: the wall time minus the time a request to the
 // services behind it was in flight (internal/upstream, aria.fm-lf48.17).
-// The in-process form of the old server's ARIA_TIMING lines.
 func timed(f func() error) (wall, local float64, err error) {
 	b0, t0 := upstream.Busy(), time.Now()
 	err = f()

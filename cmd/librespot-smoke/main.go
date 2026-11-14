@@ -2,7 +2,8 @@
 // controller mode.
 //
 // What it does:
-//  1. Locates and opens the librespot-ffi cdylib (dev tree: librespot-ffi/target/release).
+//  1. Locates and opens the librespot-ffi cdylib as the app does (the env
+//     override, else the copy embedded at build time).
 //  2. Calls lrs_version through the FFI and prints the result.
 //  3. Registers Go event + PCM handlers.
 //  4. Calls lrs_init — expects EventInitialized.
