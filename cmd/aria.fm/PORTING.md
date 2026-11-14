@@ -4,6 +4,11 @@ Epic aria.fm-epux. This package (`cmd/aria.fm`, in the root module, Go
 1.27) draws aria.fm's whole UI with MyGo's native `ui` package
 (github.com/egoist/mygo/ui): no Electron, no webview, `app.App` in-process.
 
+The TSX this file and the comments in this package cite is the 0.8.x app's
+React frontend, which is not in this tree: it is `frontend/src` at tag
+`v0.8.2` (`git show v0.8.2:frontend/src/components/TrackRow.tsx`), and the
+Electron shell beside it is `electron/` there.
+
 ## The one rule
 
 **Port, don't design.** Every surface reproduces its TSX component 1:1:
@@ -86,7 +91,8 @@ a design of your own, never drop a feature quietly.
 
 ## Where things go
 
-You own new files for your track. Add, don't edit, wherever you can:
+A new surface goes in a file of its own and registers itself; add rather
+than edit wherever you can:
 
 | Need | Use |
 |---|---|
@@ -103,21 +109,18 @@ You own new files for your track. Add, don't edit, wherever you can:
 | A context menu | `if el.RightClicked() { s.openMenu(el, s.albumMenu(&a)) }` — the four menus are in `menus.go` |
 | Navigation | `s.navAlbum(id)`, `s.navArtist`, `s.navPlaylist`, `s.navRadio(seed)`, `s.nav.back()` |
 | A track list | `s.trackRow(c, key, &t, trackRowOpts{…}, w)` — TrackRow.tsx with every prop |
-| Fixture data | methods on `*fixture` in **your own** `fixture_<track>.go` |
+| Fixture data | methods on `*fixture`, in the `fixture_*.go` file for that area or a new one |
 
-Shared files (`shell.go`, `bar.go`, `chrome.go`, `trackrow.go`, `menu.go`,
-`menus.go`, `libset.go`, `load.go`, `nav.go`, `theme.go`) are other tracks'
-too. Edit one only when your track can't be done without it, keep the edit
-small, and list it in your report. The motion track (aria.fm-epux.9) and the
-theme track (aria.fm-epux.7) own `shell.go`/`bar.go` and `theme.go`
-respectively.
+`shell.go`, `bar.go`, `chrome.go`, `trackrow.go`, `menu.go`, `menus.go`,
+`libset.go`, `load.go`, `nav.go` and `theme.go` are shared by every surface:
+keep an edit there to what the change needs.
 
 All state belongs to the main thread. Never touch `s` from a goroutine:
 come back through `s.update(func(){…})`.
 
 ## Testing
 
-Every page gets a `<track>_test.go`:
+Every page has a `_test.go` of its own:
 
 ```go
 s, tt, calls := newTestShell(t, 1280, 800, false) // fixture, signed in, playing
@@ -128,7 +131,12 @@ shot(t, tt, "album-1280")                          // $ARIA_SHOTS/album-1280.png
 
 Assert texts (`tt.HasText`), clicks (`tt.Click(label)`, `tt.RightClick`),
 backend calls (`next(t, calls)`), and look at screenshots at 1600, 1100,
-800, 622 and 420 wide next to the real component. Run:
+800, 622 and 420 wide next to the TSX component. `settle` returns once
+nothing has landed for a few frames' worth of wall time, so under the race
+detector work can still be in flight: a state that waits on background work
+is read through `settleUntil(tt, ok)` (`omarchy_test.go`), and anything the
+frame compares against a time uses the tester's clock (`tt.Advance`), never
+`time.Now()`. Run:
 
 ```sh
 ARIA_SHOTS=/tmp/shots go test -count=1 ./...
@@ -136,8 +144,9 @@ ARIA_SHOTS=/tmp/shots go test -count=1 ./...
 
 `go vet ./...` and `gofmt -l .` must be clean.
 
-## Out of scope
+## Seeing your work
 
-The motion of the page stack and the bar (aria.fm-epux.9) — draw end
-states. Don't launch the real app; the fixture and the tester are how you
-see your work.
+Don't launch the real app: it takes the single-instance lock and starts a
+Connect device on the signed-in account. The fixture and the tester are how
+you see your work (`go run ./cmd/aria.fm -fixture` draws canned data with
+neither).
