@@ -104,6 +104,11 @@ check:
     # decides the contract) exactly the parts that need a test nobody has to
     # schedule. Touches no keyring, starts no app, records no screen.
     - scripts/signin-proof-run.test.sh
+    # The live proof rigs' run script (aria.fm-i24e.12): its lock guard,
+    # and every rig's recorded runs replayed through the verdicts a real
+    # run ends in, one passing and one failing each. The real runs need a
+    # signed-in account and an audio route; this needs neither.
+    - scripts/live-proof-run.test.sh
     # The same rule, enforced where a local hook cannot reach: any issue this
     # branch closes has to carry a proof token. Backstop behind the hook, not
     # a replacement — bd writes to Dolt independently of git, so this sees
