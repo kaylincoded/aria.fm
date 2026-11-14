@@ -22,7 +22,7 @@ func (b *heldFailing) SetAutoplay(string) error {
 }
 
 // A call one session made and that fails after it has ended toasts over
-// nobody: not the sign-in stage, not the next account. In the frontend the
+// nobody: not the sign-in stage, not the next account. In the 0.8.x app the
 // toast is pushed from the signed-in tree's handlers, and signing out
 // unmounts them; here `s.do`'s failure toast, and Preferences' with its
 // revert, landed on whatever was up when the call came back. The EQ's

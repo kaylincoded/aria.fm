@@ -46,7 +46,7 @@ func TestPlayFailureCopy(t *testing.T) {
 			t.Errorf("the toast has a prefix the TSX doesn't: %q", m)
 		}
 	}
-	// The spinner goes with the failure (a deliberate deviation: the web's
+	// The spinner goes with the failure (a deliberate deviation: the 0.8.x app's
 	// waits out its 3s timer).
 	if s.pendingPlayURI != "" {
 		t.Errorf("after the failure the Play button still spins: %q", s.pendingPlayURI)

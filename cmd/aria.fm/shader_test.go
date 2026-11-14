@@ -27,7 +27,7 @@ var fixturePalette = palette{
 // draws on the CPU, where the component itself stands aside, so this draws
 // the compiled shader straight into a small rectangle. It proves the GLSL
 // ported (MustCompile only checks the source) and gives a frame to compare
-// with the web canvas.
+// with the 0.8.x app's canvas.
 func TestShaderFieldDraws(t *testing.T) {
 	registerFonts()
 	stops := fixturePalette

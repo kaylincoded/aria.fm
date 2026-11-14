@@ -10,7 +10,7 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// The scrollers the frontend writes `overflow-y-auto` without
+// The scrollers the 0.8.x app writes `overflow-y-auto` without
 // `scrollbar-gutter` (QueuePanel.tsx:77, CommandPalette.tsx:537,
 // PreferencesModal.tsx:148, CreditsModal.tsx:93, WhatsNew.tsx:38,
 // LyricsPage.tsx) give their 10px scrollbar (globals.css) room only while
@@ -114,13 +114,13 @@ func TestScrollersGiveTheirBarRoomOnlyWhileTheyOverflow(t *testing.T) {
 		}
 		if c.centered {
 			if !near1(center[1], center[0]-scrollGutter/2) || !near1(width[1], width[0]) {
-				t.Errorf("%s: %q is centered on x=%.1f when it fits and on %.1f when it overflows (%.1f and %.1f wide); the frontend's moves %d left, half its scrollbar's room",
+				t.Errorf("%s: %q is centered on x=%.1f when it fits and on %.1f when it overflows (%.1f and %.1f wide); the 0.8.x app's moves %d left, half its scrollbar's room",
 					c.surface, c.label, center[0], center[1], width[0], width[1], scrollGutter/2)
 			}
 			continue
 		}
 		if !near1(width[1], width[0]-scrollGutter) {
-			t.Errorf("%s: %q is %.1f wide when it fits and %.1f when it overflows; the frontend's is %d narrower then, its scrollbar's room",
+			t.Errorf("%s: %q is %.1f wide when it fits and %.1f when it overflows; the 0.8.x app's is %d narrower then, its scrollbar's room",
 				c.surface, c.label, width[0], width[1], scrollGutter)
 		}
 	}

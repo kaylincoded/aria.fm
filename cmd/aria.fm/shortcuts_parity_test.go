@@ -10,7 +10,7 @@ import (
 // lib/shortcuts.test.ts, case for case (aria.fm-cb0f.8). The web asks a
 // KeyboardEvent; here pressed asks a chordSource, which this fake answers
 // as MyGo's Context.Shortcut does: the key with exactly these modifiers.
-// ⌘ is ui.Super. A ui.Key has no letter case, so the web's "k"/"K" pair is
+// ⌘ is ui.Super. A ui.Key has no letter case, so the 0.8.x app's "k"/"K" pair is
 // one key here.
 
 type shortcutsPress struct {

@@ -452,7 +452,7 @@ func TestSearchFieldFocusesAsThePageAppearsOnly(t *testing.T) {
 	}
 }
 
-// A return to Search from a detail page focuses the field (the web does on
+// A return to Search from a detail page focuses the field (the 0.8.x app does on
 // each edge of `visible`), also when its row was scrolled out of the window
 // and so wasn't built: the list brings it back, as focusing an input brings
 // it into view.

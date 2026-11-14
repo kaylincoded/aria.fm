@@ -6,12 +6,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Differences from the web the QA sweep found and judged harmless, kept as
+// Differences from the 0.8.x app the QA sweep found and judged harmless, kept as
 // the native app has them and recorded in PARITY.md as deliberate deviations
 // (aria.fm-i24e.19.47, decided in aria.fm-i24e.20). Each test holds the native side, so it stays a
 // decision rather than an accident: one that fails is one that changed.
 
-// Ctrl/⌘+, opens Preferences while a text field has the focus. On the web
+// Ctrl/⌘+, opens Preferences while a text field has the focus. In the 0.8.x app
 // the typing guard sits above that chord, alone of the five, so it does
 // nothing there.
 func TestPreferencesChordWhileTyping(t *testing.T) {
@@ -29,7 +29,7 @@ func TestPreferencesChordWhileTyping(t *testing.T) {
 }
 
 // Under the sign-out confirm, a modal, Space is the dialog's: it presses
-// the focused button and playback is left alone. The web's window handler
+// the focused button and playback is left alone. The 0.8.x app's window handler
 // runs under the dialog too and toggles playback.
 func TestSpaceUnderTheSignOutConfirm(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
@@ -44,7 +44,7 @@ func TestSpaceUnderTheSignOutConfirm(t *testing.T) {
 }
 
 // Escape over the credits modal closes the modal and leaves the page under
-// it. The web's handler doesn't stop the event, so one press closes the
+// it. The 0.8.x app's handler doesn't stop the event, so one press closes the
 // modal and pops the page as well.
 func TestEscapeOnCreditsKeepsThePage(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)

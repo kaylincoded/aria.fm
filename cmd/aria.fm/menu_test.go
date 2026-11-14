@@ -164,7 +164,7 @@ func TestMenuSubmenuFromTheKeyboard(t *testing.T) {
 		// The submenu's card starts at its parent row's top
 		// (ContextMenu.tsx:150, `top: rowRect.top`), so its first row,
 		// under the card's border and p-1.5, is 7 below it. This asked
-		// for the two rows level, which the frontend's are not
+		// for the two rows level, which the 0.8.x app's are not
 		// (aria.fm-i24e.23).
 		if first.Y-7 != row.Y {
 			t.Errorf("%s: the submenu's card starts at y=%v, its parent row at y=%v", how, first.Y-7, row.Y)
@@ -363,7 +363,7 @@ func TestMenuKeysBeatAFocusedRow(t *testing.T) {
 	}
 }
 
-// What the menu has no use for still reaches the global keymap, as the web
+// What the menu has no use for still reaches the global keymap, as the 0.8.x app
 // listener only swallows Escape: Space toggles playback under an open
 // menu, and ArrowRight on a row without a submenu seeks.
 func TestMenuLeavesTheKeysItDoesNotUse(t *testing.T) {
@@ -389,7 +389,7 @@ func TestMenuLeavesTheKeysItDoesNotUse(t *testing.T) {
 }
 
 // The panel holds the focus only while the menu is open: closing the menu
-// hands it back to whatever had it, as the web menu never took it.
+// hands it back to whatever had it, as the 0.8.x app's menu never took it.
 func TestMenuGivesTheFocusBack(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	if err := tt.Click("Filter library"); err != nil {
@@ -416,7 +416,7 @@ func TestMenuGivesTheFocusBack(t *testing.T) {
 
 // A listener with more playlists than the window is tall can still reach
 // the last of them in "Add to playlist": the submenu stays inside the
-// window and scrolls (aria.fm-i24e.19.48; the web menu runs off the bottom
+// window and scrolls (aria.fm-i24e.19.48; the 0.8.x app's menu runs off the bottom
 // and the rest can't be reached, PARITY.md).
 func TestMenuSubmenuScrollsToItsLastPlaylist(t *testing.T) {
 	s, tt, calls, rb := rowsShell(t, 1280, 800, false)
@@ -502,14 +502,14 @@ func TestRootMenuIsKeptInsideTheWindowAsMeasured(t *testing.T) {
 		shot(t, tt, "menu-clamp-"+strings.ReplaceAll(at.where, " ", "-"))
 		left, top, right, bottom := card()
 		if right-left < 280-0.5 {
-			t.Errorf("%s: the menu is %.1f wide; its long row makes the frontend's 280 wherever it opens", at.where, right-left)
+			t.Errorf("%s: the menu is %.1f wide; its long row makes the 0.8.x app's 280 wherever it opens", at.where, right-left)
 		}
 		if !near1(right, 1280-4) {
-			t.Errorf("%s: the menu's right edge is at x=%.1f of 1280 (%.1f wide, opened at %.0f); the frontend keeps it 4 inside, at 1276",
+			t.Errorf("%s: the menu's right edge is at x=%.1f of 1280 (%.1f wide, opened at %.0f); the 0.8.x app keeps it 4 inside, at 1276",
 				at.where, right, right-left, at.x)
 		}
 		if at.y+(bottom-top) > 800-4 && !near1(bottom, 800-4) {
-			t.Errorf("%s: the menu's bottom edge is at y=%.1f of 800; the frontend keeps it 4 inside, at 796", at.where, bottom)
+			t.Errorf("%s: the menu's bottom edge is at y=%.1f of 800; the 0.8.x app keeps it 4 inside, at 796", at.where, bottom)
 		}
 		s.closeMenu()
 		settle(tt)
@@ -533,7 +533,7 @@ func TestRootMenuIsKeptInsideTheWindowAsMeasured(t *testing.T) {
 		t.Fatalf("the menu is %.1f wide: not between its 220 minimum and its 280 maximum", w)
 	}
 	if right := row.X + row.W + 7; !near1(right, 1280-4) {
-		t.Errorf("a menu %.1f wide ends at x=%.1f of 1280; the frontend keeps it 4 inside, at 1276", row.W+14, right)
+		t.Errorf("a menu %.1f wide ends at x=%.1f of 1280; the 0.8.x app keeps it 4 inside, at 1276", row.W+14, right)
 	}
 	s.closeMenu()
 	settle(tt)

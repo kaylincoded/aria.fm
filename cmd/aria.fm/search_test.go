@@ -241,7 +241,7 @@ func TestSearchRefocusesOnReturn(t *testing.T) {
 	settle(tt)
 	tt.Frame()
 	if !p.focused {
-		t.Fatal("returning to Search from a detail page leaves the field unfocused; the web refocuses it on every return")
+		t.Fatal("returning to Search from a detail page leaves the field unfocused; the 0.8.x app refocuses it on every return")
 	}
 	// Type-ready: the keys go to the field, after what it held.
 	tt.Type("s")
@@ -271,7 +271,7 @@ func TestSearchSkeletonHoldsWhileTyping(t *testing.T) {
 		return countColor(img, area, s.k.secondary)
 	}
 	empty := bars()
-	// Before any request the debounce shows no skeleton: the web sets the
+	// Before any request the debounce shows no skeleton: the 0.8.x app sets the
 	// flag inside the timer.
 	tt.Type("ni")
 	tt.Frame()
@@ -352,7 +352,7 @@ func TestSearchFieldBorderLightensWhenFocused(t *testing.T) {
 		t.Errorf("unfocused, the border is %v, not the border token %v", blurred, s.k.border)
 	}
 	// muted-foreground at 40% over the field's own bg-card, which a CSS
-	// border is painted on: #464646 in the web's default theme.
+	// border is painted on: #464646 in the 0.8.x app's default theme.
 	mix := func(fg, bg uint8) int { return int(float32(bg) + (float32(fg)-float32(bg))*0.4 + 0.5) }
 	near := func(got uint8, want int) bool { return int(got)-want <= 2 && want-int(got) <= 2 }
 	fg, bg := s.k.mutedForeground, s.k.card
@@ -362,7 +362,7 @@ func TestSearchFieldBorderLightensWhenFocused(t *testing.T) {
 	}
 }
 
-// The two-character floor counts as the web's does: `.length`, UTF-16 code
+// The two-character floor counts as the 0.8.x app's does: `.length`, UTF-16 code
 // units (SearchPage.tsx:84, CommandPalette.tsx:289). One accented letter or
 // one CJK character is one, and waits for a second; a character outside the
 // Basic Multilingual Plane is two by itself (aria.fm-i24e.19.49).

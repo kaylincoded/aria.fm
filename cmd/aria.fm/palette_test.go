@@ -398,7 +398,7 @@ func TestPaletteArrowsWithThePointerResting(t *testing.T) {
 	// Moving the pointer again, within the same row, takes the selection
 	// back: that is a pointermove over the item. The row is looked up
 	// again: the second Down scrolled the list to show its row whole above
-	// the exit row, which is inside the list's 52vh as the frontend's is
+	// the exit row, which is inside the list's 52vh as the 0.8.x app's is
 	// (aria.fm-i24e.23), and that is more than the half row this assumed
 	// the list would stay within.
 	if r, ok = tt.Find("Night Terror"); !ok {
@@ -568,7 +568,7 @@ func TestPaletteRowMenuExitsCloseIt(t *testing.T) {
 		// row starts under the exit row, where this used to press its
 		// lower half showing past the list's end. The exit row is inside
 		// the list's 52vh, as CommandPalette.tsx:854 has it, so there a
-		// press lands on the exit row in the frontend too (aria.fm-i24e.23).
+		// press lands on the exit row in the 0.8.x app too (aria.fm-i24e.23).
 		s, tt, _ := openPalette(t, 1280, 1000, "night")
 		if err := tt.RightClick(c.row); err != nil {
 			t.Fatal(err)
@@ -834,7 +834,7 @@ func TestPaletteCtrlEnterOnARowWithNothingToPlay(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyEnter)
 	settle(tt)
 	if s.paletteOpen || !s.queueOpen {
-		t.Errorf("Ctrl+Enter on a command row: palette open %v, queue open %v (the web activates the row)", s.paletteOpen, s.queueOpen)
+		t.Errorf("Ctrl+Enter on a command row: palette open %v, queue open %v (the 0.8.x app activates the row)", s.paletteOpen, s.queueOpen)
 	}
 
 	// An artist row has nothing to play either: the chord opens the artist.

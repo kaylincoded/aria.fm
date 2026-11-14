@@ -16,8 +16,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The small differences from the frontend the QA fix run measured and left
-// (aria.fm-i24e.23), each with the frontend's number beside what this
+// The small differences from the 0.8.x app the QA fix run measured and left
+// (aria.fm-i24e.23), each with the 0.8.x app's number beside what this
 // window drew before.
 
 // An Appearance tile is PreferencesModal.tsx's `flex h-[74px]` inside a 1px
@@ -39,11 +39,11 @@ func TestThemeTileIsTheFrontendsHeight(t *testing.T) {
 		for i, choice := range choices[:2*columns] {
 			tile := found(t, tt, choice.name)
 			if !near1(tile.H, 98) {
-				t.Errorf("%d wide: the %q tile is %.1f tall, the frontend's is 98", w, choice.name, tile.H)
+				t.Errorf("%d wide: the %q tile is %.1f tall, the 0.8.x app's is 98", w, choice.name, tile.H)
 			}
 			// gap-3 between the rows.
 			if want := first.Y + float32(i/columns)*(98+12); !near1(tile.Y, want) {
-				t.Errorf("%d wide: the %q tile is at y=%.1f, the frontend's row is at %.1f", w, choice.name, tile.Y, want)
+				t.Errorf("%d wide: the %q tile is at y=%.1f, the 0.8.x app's row is at %.1f", w, choice.name, tile.Y, want)
 			}
 		}
 	}
@@ -67,10 +67,10 @@ func TestMoreSheetButtonsAreTheFrontendsSize(t *testing.T) {
 	for i, label := range []string{"Enable shuffle", "Repeat off", "Toggle lyrics", "Toggle queue"} {
 		b := found(t, tt, label)
 		if !near1(b.W, button) || !near1(b.H, button) {
-			t.Errorf("the sheet's %q is %.1f by %.1f, the frontend's is 32 by 32", label, b.W, b.H)
+			t.Errorf("the sheet's %q is %.1f by %.1f, the 0.8.x app's is 32 by 32", label, b.W, b.H)
 		}
 		if want := inner + around/2 + float32(i)*(button+around); !near1(b.X, want) {
-			t.Errorf("the sheet's %q is at x=%.2f, the frontend's at %.2f", label, b.X, want)
+			t.Errorf("the sheet's %q is at x=%.2f, the 0.8.x app's at %.2f", label, b.X, want)
 		}
 		if !near1(b.Y, queue.Y) {
 			t.Errorf("the sheet's %q is at y=%.1f, the queue button beside it at %.1f", label, b.Y, queue.Y)
@@ -90,14 +90,14 @@ func TestBackBarControlsStartWhereTheFrontendsDo(t *testing.T) {
 	shot(t, tt, "leftover-backbar-420")
 	menu := found(t, tt, "Open navigation")
 	if !near1(menu.X, 8) || !near1(menu.W, 24) {
-		t.Errorf("below xs the hamburger is at x=%.1f, %.1f wide; the frontend's is at 8, 24 wide", menu.X, menu.W)
+		t.Errorf("below xs the hamburger is at x=%.1f, %.1f wide; the 0.8.x app's is at 8, 24 wide", menu.X, menu.W)
 	}
 	if back := found(t, tt, "Back"); !near1(back.X, 32) {
-		t.Errorf("below xs Back is at x=%.1f, the frontend's at 32", back.X)
+		t.Errorf("below xs Back is at x=%.1f, the 0.8.x app's at 32", back.X)
 	}
 	// The search door at the far end has no such margin: px-3 from the edge.
 	if search := found(t, tt, "Search"); !near1(search.X+search.W, 420-12) {
-		t.Errorf("below xs Search ends at x=%.1f, the frontend's at %d", search.X+search.W, 420-12)
+		t.Errorf("below xs Search ends at x=%.1f, the 0.8.x app's at %d", search.X+search.W, 420-12)
 	}
 
 	s, tt, _ = newTestShell(t, 800, 800, false)
@@ -105,7 +105,7 @@ func TestBackBarControlsStartWhereTheFrontendsDo(t *testing.T) {
 	settleMotion(tt)
 	shot(t, tt, "leftover-backbar-800")
 	if back := found(t, tt, "Back"); !near1(back.X, sidebarW+8) {
-		t.Errorf("at 800 wide Back is at x=%.1f, the frontend's at %d", back.X, sidebarW+8)
+		t.Errorf("at 800 wide Back is at x=%.1f, the 0.8.x app's at %d", back.X, sidebarW+8)
 	}
 }
 
@@ -135,7 +135,7 @@ func TestAccountAvatarIsTheProfilesFirstImage(t *testing.T) {
 		t.Fatal("signing in warmed none of the profile's images")
 	}
 	if !asked(first) || asked(narrow) || asked(wide) {
-		t.Errorf("signing in warmed first %v, narrowest %v, widest %v; the frontend warms images[0] alone",
+		t.Errorf("signing in warmed first %v, narrowest %v, widest %v; the 0.8.x app warms images[0] alone",
 			asked(first), asked(narrow), asked(wide))
 	}
 
@@ -260,17 +260,17 @@ func TestSubmenuHangsBesideTheMenuAsMeasured(t *testing.T) {
 			t.Fatalf("%s: the menu is %.1f wide, too near its 220 minimum to tell", at.where, menuRight-menuLeft)
 		}
 		if s.menu.subFlip != at.flip {
-			t.Fatalf("%s: flipped %v, the frontend %v (the menu's row ends at x=%.1f of 1280)", at.where, s.menu.subFlip, at.flip, long.X+long.W)
+			t.Fatalf("%s: flipped %v, the 0.8.x app %v (the menu's row ends at x=%.1f of 1280)", at.where, s.menu.subFlip, at.flip, long.X+long.W)
 		}
 		if at.flip {
 			if !near1(subRight, menuLeft-4) {
-				t.Errorf("%s: the submenu ends at x=%.1f and the menu starts at %.1f; the frontend leaves 4 between them", at.where, subRight, menuLeft)
+				t.Errorf("%s: the submenu ends at x=%.1f and the menu starts at %.1f; the 0.8.x app leaves 4 between them", at.where, subRight, menuLeft)
 			}
 		} else if !near1(subLeft, menuRight+4) {
-			t.Errorf("%s: the submenu starts at x=%.1f and the menu ends at %.1f; the frontend leaves 4 between them", at.where, subLeft, menuRight)
+			t.Errorf("%s: the submenu starts at x=%.1f and the menu ends at %.1f; the 0.8.x app leaves 4 between them", at.where, subLeft, menuRight)
 		}
 		if !near1(subTop, parent.Y) {
-			t.Errorf("%s: the submenu's top is at y=%.1f; the frontend's is its parent row's top, %.1f", at.where, subTop, parent.Y)
+			t.Errorf("%s: the submenu's top is at y=%.1f; the 0.8.x app's is its parent row's top, %.1f", at.where, subTop, parent.Y)
 		}
 		s.closeMenu()
 		settle(tt)
@@ -293,10 +293,10 @@ func TestPaletteExitRowIsInsideTheLists52vh(t *testing.T) {
 		exit := found(t, tt, "See all results for “night”")
 		list := float32(h) * 0.52
 		if want := border + band + list + border; !near1(panel.H, want) {
-			t.Errorf("%d high: the palette is %.1f tall with a list that overflows, the frontend's %.1f", h, panel.H, want)
+			t.Errorf("%d high: the palette is %.1f tall with a list that overflows, the 0.8.x app's %.1f", h, panel.H, want)
 		}
 		if !near1(exit.H, exitH) {
-			t.Errorf("%d high: the exit row is %.1f tall, the frontend's %d", h, exit.H, exitH)
+			t.Errorf("%d high: the exit row is %.1f tall, the 0.8.x app's %d", h, exit.H, exitH)
 		}
 		if !near1(exit.Y+exit.H, panel.Y+border+band+list) {
 			t.Errorf("%d high: the exit row ends at y=%.1f; the list's 52vh ends at %.1f", h, exit.Y+exit.H, panel.Y+border+band+list)
@@ -304,7 +304,7 @@ func TestPaletteExitRowIsInsideTheLists52vh(t *testing.T) {
 	}
 
 	// A row the arrows bring up from under the list's end is shown whole
-	// above the exit row. The frontend's ends under it: cmdk scrolls the
+	// above the exit row. The 0.8.x app's ends under it: cmdk scrolls the
 	// row to the scroller's edge, which the sticky exit row covers
 	// (PARITY.md, kept native).
 	s, tt, _ := openPalette(t, 1280, 800, "night")
@@ -327,10 +327,10 @@ func TestPaletteExitRowIsInsideTheLists52vh(t *testing.T) {
 	panel := found(t, tt, "Command palette")
 	exit = found(t, tt, "See all results for “zzz”")
 	if want := float32(border + band + 8 + 6 + exitH + border); !near1(panel.H, want) {
-		t.Errorf("the palette with the exit row alone is %.1f tall, the frontend's %.1f", panel.H, want)
+		t.Errorf("the palette with the exit row alone is %.1f tall, the 0.8.x app's %.1f", panel.H, want)
 	}
 	if want := panel.Y + border + band + 8 + 6; !near1(exit.Y, want) {
-		t.Errorf("the exit row alone is at y=%.1f, the frontend's at %.1f", exit.Y, want)
+		t.Errorf("the exit row alone is at y=%.1f, the 0.8.x app's at %.1f", exit.Y, want)
 	}
 }
 
@@ -366,7 +366,7 @@ func TestPaletteArtistLineEndsWithAnEllipsis(t *testing.T) {
 	oneLine := func(tt *ui.Tester, where, title string) {
 		t.Helper()
 		if row := found(t, tt, title); !near1(row.H, 52) {
-			t.Errorf("%s is %.1f tall, the frontend's 52", where, row.H)
+			t.Errorf("%s is %.1f tall, the 0.8.x app's 52", where, row.H)
 		}
 		for _, text := range paletteTexts(tt) {
 			if strings.HasPrefix(text, "Album ·") {
@@ -442,7 +442,7 @@ func TestShiftArrowStepsTheFocusedSlider(t *testing.T) {
 		tt.Key(ui.Shift, c.key)
 		settle(tt)
 		if got := pbQuiet(calls); s.st.volume != was+c.by || !hasCall(got, "volume") {
-			t.Errorf("Shift+%s on the focused volume slider: volume %v to %v, calls %q; a browser steps it by %v and the frontend sends it",
+			t.Errorf("Shift+%s on the focused volume slider: volume %v to %v, calls %q; a browser steps it by %v and the 0.8.x app sends it",
 				c.name, was, s.st.volume, got, c.by)
 		}
 	}
@@ -644,12 +644,12 @@ func TestSignInLightLeavesNoTextureOnAnyGround(t *testing.T) {
 // 10 further right, and a grid's cards were 2 (five columns) to 5 (two)
 // wider, each row of them that much taller.
 //
-// The numbers are the frontend's, read off its DOM on this fixture.
+// The numbers are the 0.8.x app's, read off its DOM on this fixture.
 func TestPagesKeepTheScrollbarsGutter(t *testing.T) {
 	check := func(what string, got, want float32) {
 		t.Helper()
 		if !near1(got, want) {
-			t.Errorf("%s is %.2f, the frontend's is %.2f", what, got, want)
+			t.Errorf("%s is %.2f, the 0.8.x app's is %.2f", what, got, want)
 		}
 	}
 

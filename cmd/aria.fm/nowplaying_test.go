@@ -66,7 +66,7 @@ func TestNowPlayingReachesTheSystemAndBack(t *testing.T) {
 		t.Fatalf("not connected: presenter %v, command handler set %v", player.presenter != nil, media.onCmd != nil)
 	}
 
-	// What plays goes out, with the controls the sidecar offered.
+	// What plays goes out, with the controls the 0.8.x sidecar offered.
 	player.presenter.Update(nowplaying.State{
 		Status: nowplaying.StatusPlaying, Title: "Pale Moonlight", Artist: "Dayseeker", Album: "Dark Sun",
 		DurationMicros: 220_000_000, PositionMicros: 42_000_000,
