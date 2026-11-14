@@ -1,5 +1,7 @@
 # Which gate fires on a real connectivity drop
 
+> **The rig now.** `scripts/outage-run.sh`, `outage-observe.mjs` and `outage-timeline.mjs` drove the 0.8.x app through a browser and went with it (aria.fm-i24e.4). The native rebuild records the same evidence from the app's rig log (`$ARIA_RIG_LOG`): `scripts/live-lock.sh -- scripts/live-proof-run.sh outage`, decided by `build/bin/live-proof outage DIR`, with `--dry-run` to rehearse it first (aria.fm-i24e.12). The commands below are this record's history, not instructions.
+
 `aria.fm-tebo`, run 2026-09-13. Short answer: **none of them.**
 
 ## What was run

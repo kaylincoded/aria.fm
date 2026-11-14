@@ -1,5 +1,7 @@
 # Served-bundle hash verification — the two runs
 
+> **Retired.** `scripts/verify-served-bundle.sh` went with the web bundle (aria.fm-i24e.4). The native app has no bundle to serve: its UI is Go code in the same binary, so the binary is the build, and aria.log and Preferences ▸ About carry its version. Nothing replaces this check (aria.fm-i24e.12).
+
 `scripts/verify-served-bundle.sh` answers one question: **is the server
 serving the bundle that is on disk?** A green `bun run build` does not settle
 it. A production binary `go:embed`s its own copy of `frontend/dist`, so an

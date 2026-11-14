@@ -1,5 +1,7 @@
 # aria.fm-e45f — C-1, the playback transport, against a live session
 
+> **The rig now.** `scripts/transport-proof-run.sh`, `transport-observe.mjs` and `transport-verify.mjs` drove the 0.8.x app through a browser and went with it (aria.fm-i24e.4). The native rebuild records the same evidence from the app's rig log (`$ARIA_RIG_LOG`): `scripts/live-lock.sh -- scripts/live-proof-run.sh transport`, decided by `build/bin/live-proof transport DIR`, with `--dry-run` to rehearse it first (aria.fm-i24e.12). The commands below are this record's history, not instructions.
+
 Contract C-1 had no proof artifact and never had a work item producing one.
 `PLAN.md` recorded it UNCOVERED on 2026-09-10; `aria.fm-rop9.md` confirmed it
 still uncovered after all six remediation workstreams closed. This is the

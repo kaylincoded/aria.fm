@@ -80,7 +80,10 @@ embedded one, for FFI iteration), `LIBRESPOT_FFI_LIB` (fetch script: stage a
 local artifact instead of downloading), `ARIA_SHOTS` (UI tests write their
 screenshots to this directory when set), `ARIA_ART_LOG` (the app logs what
 its artwork cache holds, drops and loads again, for tuning `artCacheLimit`;
-`cmd/aria.fm/artlog.go`).
+`cmd/aria.fm/artlog.go`), `ARIA_RIG_LOG` (the app appends its rig log to this
+file: every emitted event, narrowed, the transport and settings calls the
+window makes, and twice a second what the last frame drew; the live proof
+rigs read it, `scripts/live-proof-run.sh`, `cmd/aria.fm/rig.go`).
 
 ## Build (packages)
 

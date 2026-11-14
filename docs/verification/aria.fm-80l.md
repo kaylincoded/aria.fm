@@ -1,5 +1,7 @@
 # aria.fm-80l — the cache-limit slider's Apply actually changes the cap
 
+> **The rig now.** `scripts/cachecap-run.sh` and `cachecap-observe.mjs` drove the 0.8.x app through a browser and went with it (aria.fm-i24e.4). The native rebuild records the same evidence from the app's rig log (`$ARIA_RIG_LOG`): `scripts/live-lock.sh -- scripts/live-proof-run.sh cachecap`, decided by `build/bin/live-proof cachecap DIR`, with `--dry-run` to rehearse it first (aria.fm-i24e.12). The commands below are this record's history, not instructions.
+
 Run 2026-09-18 (local; the log timestamps below are UTC, so they read 09-19)
 against a live, signed-in session. Short answer: **the chain
 holds, end to end, and the banner it was originally closed on is the one part
