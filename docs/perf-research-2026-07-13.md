@@ -4,6 +4,12 @@
 **Scope:** (1) Home page load time, (2) related artists / related albums latency on artist pages
 **Repo:** `/home/kaylin/Projects/aria.fm`
 
+> **Dated plan.** Written against the Electron build. Its backend findings
+> (`app/`, `internal/`) are about code still here; its `frontend/src`
+> findings are about the React frontend, which the native cut-over
+> (aria.fm-i24e) replaced and which is at tag `v0.8.2`. `file:line`
+> references are from the July 2026 tree.
+
 ---
 
 ## 1. Executive Summary
