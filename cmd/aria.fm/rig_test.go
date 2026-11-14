@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -210,4 +211,44 @@ func deref(p *int) any {
 		return nil
 	}
 	return *p
+}
+
+// scripts/live-proof-run.sh waits for the person's clicks by name
+// (`await cmd:pause`, `click "…" next`). A name the window never records
+// would leave a real run waiting three minutes and failing on a good
+// click, which only a live run would find, so the names are held to what
+// rigBackend writes.
+func TestRunScriptWaitsOnlyForCallsTheWindowRecords(t *testing.T) {
+	src, err := os.ReadFile("../../scripts/live-proof-run.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := &lockedBuf{}
+	b := rigBackend{Backend: newFixture(), sink: liveproof.NewSink(buf, time.Now), now: time.Now}
+	_ = b.Pause()
+	_ = b.Resume()
+	_ = b.Next()
+	_ = b.Previous()
+	_ = b.Seek(1)
+	_ = b.SetVolume(1)
+	_ = b.UpdateCacheLimit(1)
+	_, _ = b.GetLyrics(fixtureSongs[3].URI)
+	recorded := map[string]bool{}
+	for _, c := range buf.log(t).Cmds {
+		recorded[c.Name] = true
+	}
+	waited := map[string]bool{}
+	for _, re := range []*regexp.Regexp{regexp.MustCompile(`cmd:([a-z-]+)`), regexp.MustCompile(`click "[^"]*" ([a-z-]+)`)} {
+		for _, m := range re.FindAllStringSubmatch(string(src), -1) {
+			waited[m[1]] = true
+		}
+	}
+	if len(waited) < 6 {
+		t.Fatalf("found %d waited-for names in the script; the patterns no longer match it", len(waited))
+	}
+	for name := range waited {
+		if !recorded[name] {
+			t.Errorf("live-proof-run.sh waits for cmd %q, which rigBackend never records (it records %v)", name, recorded)
+		}
+	}
 }
