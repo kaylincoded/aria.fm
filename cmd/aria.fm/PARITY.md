@@ -1,9 +1,10 @@
 # Parity ledger
 
 Bead aria.fm-cb0f.1, under the parity audit aria.fm-cb0f. One row per
-non-test source file in `frontend/src` and `electron/`, naming the Go file
-that ports it. Nothing here is deleted by the cut-over (aria.fm-i24e) until
-every row is **ported** or **N/A** with a reason.
+non-test source file in `frontend/src` and `electron/` as they were at the
+cut-over (aria.fm-i24e), naming the Go file that ports it. The cut-over
+deleted them once every row was **ported** or **N/A** with a reason; they
+are at tag v0.8.2.
 
 Status:
 
@@ -17,8 +18,7 @@ Status:
 
 The file list was generated with
 `find frontend/src electron -type f ! -name '*.test.*'` (fonts, licenses and
-`.gitkeep` left out). Rerun it before closing the audit; a file added since
-then needs a row.
+`.gitkeep` left out) on the last tree that had them.
 
 ## Gaps and partials
 
