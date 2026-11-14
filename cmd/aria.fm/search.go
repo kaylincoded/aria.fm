@@ -10,10 +10,7 @@ import (
 	sdk "aria.fm/sdk/schema/v1alpha1"
 )
 
-func init() {
-	registerPage("search", (*shell).searchPage)
-	searchSeed = seedSearch
-}
+func init() { registerPage("search", (*shell).searchPage) }
 
 // SearchPage.tsx: a field over four per-kind tabs, the results of one
 // backend.Search under them. The query debounces; a response that is no
@@ -52,7 +49,7 @@ type searchState struct {
 	sent    string
 	errKey  string
 	// seed is the nonce of the query last handed over, so the same text can
-	// be handed over twice (searchSeed).
+	// be handed over twice (seedSearch).
 	seed int
 	// list is the page's place among its rows.
 	list ui.ListState
@@ -67,8 +64,8 @@ type seedQuery struct {
 	n int
 }
 
-// searchSeed is the seam librarytabs.go leaves for this page: searchCatalog
-// hands the query over here and then resets the nav to "search".
+// seedSearch hands q to the Search page, as App.tsx's searchSeed state did;
+// searchCatalog then resets the nav to "search".
 func seedSearch(s *shell, q string) {
 	seed := featureState(s, "searchseed", func() *seedQuery { return &seedQuery{} })
 	seed.q, seed.n = q, seed.n+1

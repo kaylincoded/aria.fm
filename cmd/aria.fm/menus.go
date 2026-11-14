@@ -86,10 +86,8 @@ func (s *shell) trackMenu(t *types.Track) []menuItem {
 	if album := t.Album; album.ID != "" {
 		items = append(items, menuItem{label: "Go to album", onSelect: func() { s.hintAlbum(&album); s.navAlbum(album.ID) }})
 	}
-	if s.creditsAvailable() {
-		tt := *t
-		items = append(items, menuItem{label: "View credits", onSelect: func() { s.requestCredits(&tt) }})
-	}
+	tt := *t
+	items = append(items, menuItem{label: "View credits", onSelect: func() { s.requestCredits(&tt) }})
 	items = append(items, menuSep())
 	if id != "" {
 		items = append(items, s.copyLinkItem("Copy link to song", trackURL(id)))
@@ -298,11 +296,9 @@ func (s *shell) requestNewPlaylist(uris []string) {
 	s.newPlaylistOpen = true
 }
 
-// creditsAvailable and requestCredits are lib/creditsOps: the credits
-// modal is an overlay its track draws (aria.fm-epux.8). Asked for from a
-// palette row's menu, the palette closes first, or it would stay open over
-// the modal (aria.fm-i24e.19.26).
-func (s *shell) creditsAvailable() bool { return overlays["credits"] != nil }
+// requestCredits is lib/creditsOps' trigger: it opens the credits modal
+// (credits.go) on t. Asked for from a palette row's menu, the palette
+// closes first, or it would stay open over the modal (aria.fm-i24e.19.26).
 func (s *shell) requestCredits(t *types.Track) {
 	s.paletteOpen = false
 	s.creditsFor = t

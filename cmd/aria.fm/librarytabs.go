@@ -115,16 +115,9 @@ func (s *shell) noMatches(c *ui.Context) {
 // searchCatalog is App.tsx's handleSearchCatalog: the Search page takes
 // the query and the nav returns to it.
 func (s *shell) searchCatalog(q string) {
-	if searchSeed != nil {
-		searchSeed(s, q)
-	}
+	seedSearch(s, q)
 	s.nav.reset("search")
 }
-
-// searchSeed hands a query to the Search page, as App.tsx's searchSeed
-// state did. The search track (aria.fm-epux.3) sets it when it registers
-// its page; until then the catalog search opens empty.
-var searchSeed func(s *shell, q string)
 
 // The whole-library caches lib/userContext.ts holds, one fetch per kind.
 // A failed fetch reads as still loading, as the 0.8.x app's did between

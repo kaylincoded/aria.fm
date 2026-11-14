@@ -44,11 +44,6 @@ func (s *shell) zoom() *zoomState {
 	})
 }
 
-// zoomSupported answers whether WE own zoom here. Always true natively:
-// there is no browser to hand it to, so the row's "your browser's own zoom
-// controls this" copy has no native case.
-func zoomSupported() bool { return true }
-
 func nearestZoomStep(f float32) float32 {
 	best := zoomSteps[0]
 	for _, s := range zoomSteps {
