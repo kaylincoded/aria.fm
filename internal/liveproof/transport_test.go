@@ -185,7 +185,7 @@ func TestTransportRed(t *testing.T) {
 		{"a backend that never said it paused", func(r *tpRun) {
 			var keep []Frame
 			for _, f := range r.lg.Frames {
-				if f.Event != "player:paused" && !(f.Event == "playback:state" && f.D.IsPlaying != nil && !*f.D.IsPlaying) {
+				if f.Event != "player:paused" && (f.Event != "playback:state" || f.D.IsPlaying == nil || *f.D.IsPlaying) {
 					keep = append(keep, f)
 				}
 			}
@@ -223,7 +223,7 @@ func TestTransportRed(t *testing.T) {
 		{"no silence control", func(r *tpRun) {
 			var keep []Frame
 			for _, f := range r.lg.Frames {
-				if !(f.Event == "volume:local" && *f.Num == 0) {
+				if f.Event != "volume:local" || *f.Num != 0 {
 					keep = append(keep, f)
 				}
 			}
