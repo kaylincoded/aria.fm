@@ -47,8 +47,9 @@ URL:            https://gitlab.com/cmdly/aria.fm
 Source0:        https://gitlab.com/api/v4/projects/cmdly%%2Faria.fm/packages/generic/aria-fm/v%{version}/aria-fm-v%{version}-linux-x86_64.tar.gz
 Source1:        https://gitlab.com/api/v4/projects/cmdly%%2Faria.fm/packages/generic/aria-fm/v%{version}/aria-fm-v%{version}-linux-aarch64.tar.gz
 
-# Both arches are published as of v0.6.5 (`build:linux-arm64` in .gitlab-ci.yml),
-# and both are verified end to end on Fedora Asahi — build, install, launch.
+# Both arches are published as of v0.6.5 (`build:linux-arm64` in .gitlab-ci.yml).
+# The 0.8.x packages were verified end to end on Fedora Asahi — build,
+# install, launch; the native tarball's have not been yet.
 ExclusiveArch:  x86_64 aarch64
 
 # Runtime dependencies, hand-maintained: the executable is cgo-free and
