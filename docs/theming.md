@@ -11,9 +11,9 @@ Everything below follows from that.
 
 ## Where it lives
 
-The engine was designed and first built for the web frontend, and came across
-with the native port (`aria.fm-i24e`). The design below is unchanged; the code
-is Go, in `cmd/aria.fm/`:
+The engine was designed and first built for the 0.8.x app's React frontend,
+and came across with the native port (`aria.fm-i24e`). The design below is
+unchanged; the code is Go, in `cmd/aria.fm/`:
 
 | Piece | File |
 |---|---|
@@ -195,7 +195,7 @@ One thing the measurement endorsed: Catppuccin's `subtext0` sits 7.367 from its
 base, and aria.fm's `muted-foreground` target is 7.370936. Two designers
 arrived at the same place independently.
 
-## The blocker (history: the web frontend)
+## The blocker (history: the 0.8.x app's CSS)
 
 This was the obstacle in the CSS build, and why `aria.fm-m80n` existed. The
 native app has no stylesheet: every surface reads the `tokens` struct, so
@@ -242,14 +242,17 @@ Every other dark assumption is a value swap. Shadows are not.
 ```
 
 On a light surface that is not wrong-*coloured*, it is wrong-*shaped*: light
-mode wants tighter blur and roughly 0.15 alpha. So elevation ships as
-`--shadow-*` tokens carrying whole box-shadow values per mode, not as a shadow
-colour. Authored in `aria.fm-3qjt`, before light mode needs it, because
-retrofitting it is the expensive path.
+mode wants tighter blur and roughly 0.15 alpha. The CSS build carried elevation
+as `--shadow-*` tokens holding whole box-shadow values per mode
+(`aria.fm-3qjt`). The native app has no such tokens: each surface writes its
+shadow at the call, `Shadow(x, y, blur, spread, ui.RGBA(0, 0, 0, a))`, as the
+TSX's Tailwind `shadow-*` class gave it, which is right for the one mode it
+has. Light mode (`aria.fm-4vgw`) needs them gathered into per-mode values
+first.
 
-Scrims are the same shape of problem, one degree milder: the 15 `bg-black/N`
-overlays keep black in dark mode but need lower alpha in light, not a lighter
-colour.
+Scrims are the same shape of problem, one degree milder: they keep black in
+dark mode but need lower alpha in light, not a lighter colour. They are
+tokens already (`scrim`, `scrimArtwork` in `theme.go`).
 
 ## The catalog
 
@@ -324,7 +327,7 @@ one-click fix.
 
 A theme picked in Preferences cross-fades: `themefade.go` takes every color
 token from the old theme's value to the new one's over 250ms on CSS's `ease`,
-which for flat colors is the picture the web frontend's
+which for flat colors is the picture v0.8.2's
 `document.startViewTransition()` gave (one composited crossfade of the old
 page over the new). The apply at startup and reduced motion are instant.
 
@@ -372,7 +375,7 @@ All of these run in `go test ./cmd/aria.fm`:
 | `TestThemeCreditsAreCurrent` | `docs/THEME-CREDITS.md` differing from what the catalog generates |
 | `TestOmarchyIsOfferedOnlyWhenDetected`, `TestParseOmarchyColors` | Omarchy offered where it was not found; a `colors.toml` read wrong |
 
-Two gates of the web frontend went with it: `scripts/check-theme-tokens.sh`
+Two gates of the 0.8.x app's CSS went with it: `scripts/check-theme-tokens.sh`
 (a color utility compiled to a literal, a color literal outside the
 allowlist; neither can happen without a stylesheet) and
 `scripts/theme-contact-sheet.sh`, which drove the Electron app across every
