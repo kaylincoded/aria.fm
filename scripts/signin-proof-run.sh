@@ -36,8 +36,8 @@ SKIP_CLEAR=0
 RECORD=1
 RESTART_WAIT=45
 SERVICE="aria.fm"
-# The two loopback ports auth.SignIn binds before it opens a browser
-# (internal/auth/defaults.go). A bind signals a browser round trip; watching
+# The two loopback ports the sign-in binds before it opens a browser (the
+# auth/defaults.go of the provider module, aria.fm/provider/spotify). A bind signals a browser round trip; watching
 # for a browser process wouldn't, since one is usually already running.
 CONSENT_PORTS=(8888 5588)
 
