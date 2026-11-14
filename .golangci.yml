@@ -1,0 +1,18 @@
+# golangci-lint v2 configuration, run by `task lint` and CI's lint job, both
+# pinned to v2.14.0 (internal/repocheck/lint_test.go holds the two pins
+# together). The gate is zero findings on linux/amd64, darwin/amd64,
+# darwin/arm64 and windows/amd64 (aria.fm-i24e.29).
+version: "2"
+
+linters:
+  # The default set: errcheck, govet, ineffassign, staticcheck, unused.
+  # Nothing is excluded. An ignored error is written `_ =` at the call,
+  # where a reader can see it was a decision, and a deliberate staticcheck
+  # pattern carries a //nolint:staticcheck with its reason on that line.
+  default: standard
+
+issues:
+  # Report every finding: the defaults stop at 50 per linter and 3 alike,
+  # which hides how many a regression added.
+  max-issues-per-linter: 0
+  max-same-issues: 0

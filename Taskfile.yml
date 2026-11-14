@@ -74,18 +74,32 @@ tasks:
       - go test -race -count=1 -timeout 60m ./...
 
   lint:
-    desc: Run linters (a pinned golangci-lint, built with this module's Go)
+    desc: Run golangci-lint for every shipped target (a gate in CI; zero findings)
     cmds:
-      # go run builds the pinned release with the toolchain go.mod selects,
-      # and puts nothing in go.mod. A golangci-lint from PATH is refused when
-      # it was built with an older Go than the module's go line ("the Go
-      # language version (go1.26) used to build golangci-lint is lower than
-      # the targeted Go version", exit 3), and none was pinned anywhere.
-      # v2.14.0 is the first release that lints a go 1.27.3 module: 2.13
-      # announces go1.27 support but carries golang.org/x/tools 0.49, which
-      # cannot read this Go's export data and fails in typecheck
-      # (aria.fm-i24e.25). Not a CI gate.
-      - go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run ./...
+      - task: librespot:stage
+        vars: { TARGET: "{{OS}}" }
+      # The other loader's go:embed needs a file to type-check: an empty one,
+      # as CI's cross gates use (the loader refuses empty bytes at run time,
+      # never at compile time). An existing cdylib is left as it is.
+      - test -e internal/librespot/embedded/librespot_ffi.so || touch internal/librespot/embedded/librespot_ffi.so
+      - test -e internal/librespot/embedded/librespot_ffi.dylib || touch internal/librespot/embedded/librespot_ffi.dylib
+      # Built for the host into build/tools rather than through go run: go
+      # run under GOOS=darwin builds a darwin linter this machine cannot
+      # execute. go install builds the pinned release with the toolchain
+      # go.mod selects and puts nothing in go.mod. A golangci-lint from PATH
+      # is refused when it was built with an older Go than the module's go
+      # line ("the Go language version (go1.26) used to build golangci-lint
+      # is lower than the targeted Go version", exit 3). v2.14.0 is the first
+      # release that lints a go 1.27.3 module: 2.13 announces go1.27 support
+      # but carries golang.org/x/tools 0.49, which cannot read this Go's
+      # export data and fails in typecheck (aria.fm-i24e.25). CI pins the
+      # same version; internal/repocheck holds the two together
+      # (aria.fm-i24e.29).
+      - GOBIN="{{.ROOT_DIR}}/build/tools" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+      - GOOS=linux GOARCH=amd64 CGO_ENABLED=0 build/tools/golangci-lint run ./...
+      - GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 build/tools/golangci-lint run ./...
+      - GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 build/tools/golangci-lint run ./...
+      - GOOS=windows GOARCH=amd64 CGO_ENABLED=0 build/tools/golangci-lint run ./...
 
   clean:
     desc: Clean build artifacts
