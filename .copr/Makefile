@@ -20,6 +20,6 @@ srpm:
 	dnf install -y rpm-build rpmdevtools
 	rpmdev-setuptree
 	# -g fetches every SourceN URL, -R puts them where rpmbuild expects them.
-	# Both arch tarballs are ~130MB each, so this is the slow step.
+	# Both arch tarballs are about 16MB each, so this is the slow step.
 	spectool -g -R $(spec)
 	rpmbuild -bs $(spec) --define "_srcrpmdir $(outdir)"
