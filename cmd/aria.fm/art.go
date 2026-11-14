@@ -46,8 +46,8 @@ const artCacheFloor = 16 << 20
 //
 // It is a cache with a limit: every cover ever shown used to stay decoded
 // for the session, about 1.6 MiB of heap for each 640px one, and the grids,
-// the palette and a hover all ask for that one, as the frontend's <img>s
-// do — where the browser, not the page, owns the decoded pixels and lets
+// the palette and a hover all ask for that one, as the 0.8.x app's <img>s
+// did — where the browser, not the page, owned the decoded pixels and let
 // them go. Past limit, the bitmaps used longest ago are dropped, and asked
 // for again they load again, from the image cache on disk.
 type artwork struct {
@@ -262,8 +262,9 @@ func (a *artwork) fetch(url string, px int) (*ui.Bitmap, int) {
 }
 
 // bytes loads the cover at url through the image cache. Anything the cache
-// won't or can't serve loads directly, as the proxy's 302 sends the browser
-// to the CDN, so the cache never makes a cover fail that would have loaded.
+// won't or can't serve loads directly, as the 0.8.x app's image proxy
+// answered it with a 302 to the CDN, so the cache never makes a cover fail
+// that would have loaded.
 func (a *artwork) bytes(url string) []byte {
 	if a.images != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

@@ -136,7 +136,7 @@ func (s *shell) retryCountdown(now time.Time) (int, bool) {
 // banner is ConnectionBanner's Banner: the strip itself, in one of three
 // tones, with its glyph, its label and an optional action at the end. An
 // error strip draws the warning triangle whatever glyph it was given, as
-// the frontend's ternary does.
+// v0.8.2's ConnectionBanner chose it.
 func (s *shell) banner(c *ui.Context, kind, glyph string, label func(ink ui.Color), action func()) {
 	k := &s.k
 	bg, border, ink := withAlpha(k.secondary, 0.4), k.border, k.mutedForeground

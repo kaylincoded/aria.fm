@@ -132,8 +132,8 @@ func splitBullet(bullet string) (emoji, headline, body string) {
 // splitLeadingEmoji takes the pictographic run the bullet opens with,
 // variation selectors and zero-width joiners included. Go's regexp has no
 // Extended_Pictographic class, so the ranges below stand in for it: they
-// cover the emoji blocks plus the older dingbats and symbols the frontend's
-// \p{Extended_Pictographic} matches in practice.
+// cover the emoji blocks plus the older dingbats and symbols the 0.8.x
+// app's \p{Extended_Pictographic} matched in practice.
 func splitLeadingEmoji(bullet string) (emoji, rest string) {
 	n := 0
 	for _, r := range bullet {

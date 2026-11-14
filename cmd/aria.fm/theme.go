@@ -9,7 +9,7 @@ import (
 
 // tokens is aria.fm's palette, the tokens every surface draws with,
 // named as the theme engine names them (docs/theming.md). The values below
-// are the default palette's :root literals in frontend/src/globals.css,
+// are the default palette's :root literals in v0.8.2's globals.css,
 // which the engine deliberately does NOT derive: the native palette is the
 // hand-tuned reference the contrast floors were measured from. Every other
 // theme reaches this struct through paletteFrom, which overwrites the
@@ -48,7 +48,7 @@ type tokens struct {
 	mark      ui.Color
 	markDot   ui.Color
 	onArtwork ui.Color
-	// success is the green the frontend writes as a literal (#1db954): a
+	// success is the green the 0.8.x app wrote as a literal (#1db954): a
 	// menu's check, the check toast. Survives every theme unchanged
 	// (docs/theming.md).
 	success ui.Color

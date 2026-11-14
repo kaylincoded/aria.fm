@@ -115,7 +115,7 @@ type account struct {
 // and metadata, and a total over the audio limit would read as being over
 // budget whenever cover art grew (aria.fm-5eld, aria.fm-i24e.19.31). The
 // line shows while the cache is enabled, whatever the cap: 0 is unlimited,
-// and reads "0 B" as it does on the web.
+// and reads "0 B" as it did in the 0.8.x app.
 func (a *account) setCache(cs types.CacheStats) {
 	a.cacheOn, a.cacheUsed, a.cacheCap = cs.Enabled, cs.UsedBytes, cs.LimitBytes
 	for _, p := range cs.Parts {
@@ -129,8 +129,8 @@ func (a *account) setCache(cs types.CacheStats) {
 // likedSongs is the Library page's Songs tab and the state the other tabs
 // share with it: lib/savedTracksPager.ts's store (the paged Liked Songs
 // list, its cursor, total and status), the library filter, and each tab's
-// place, which survives a detail page as the frontend's mounted
-// LibraryPage does. Its methods are in pager.go and librarytabs.go
+// place, which survives a detail page as the 0.8.x app's mounted
+// LibraryPage did. Its methods are in pager.go and librarytabs.go
 // (aria.fm-epux.5).
 type likedSongs struct {
 	tracks []types.Track

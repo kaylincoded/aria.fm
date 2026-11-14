@@ -28,8 +28,8 @@ const (
 var searchTabs = [][2]string{{"track", "Tracks"}, {"album", "Albums"}, {"artist", "Artists"}, {"playlist", "Playlists"}}
 
 // searchState is the page's own: what is typed, which tab, and the last
-// results that landed — kept while a newer query is in flight, as the
-// frontend keeps the previous ones on screen.
+// results that landed — the previous ones stay on screen while a newer
+// query is in flight, as they did in the 0.8.x app.
 type searchState struct {
 	query   string
 	focused bool
@@ -41,7 +41,7 @@ type searchState struct {
 	kind    string
 	results groupedResults
 	have    bool
-	// loading is the web's flag: set when a request goes out, and cleared
+	// loading is v0.8.2's flag: set when a request goes out, and cleared
 	// by the answer to the current query or by a query under two characters.
 	// A keystroke under a request that is still out leaves it set.
 	loading bool
@@ -224,9 +224,9 @@ func (s *shell) searchField(c *ui.Context, p *searchState, autoFocus bool) {
 		in := textSM.on(ui.TextInput(c.Key("search-query"), &p.query).
 			Placeholder("Artists, albums, tracks, playlists…").Label("Search").
 			Grow(1).MinWidth(0)).Background(ui.Color{}).BorderWidth(0).Padding(0)
-		// autoFocus can't do this on the web, where the page never
-		// unmounts; here the page is built afresh on every return to the
-		// tab, so the field is type-ready as it appears.
+		// autoFocus couldn't do this in the 0.8.x app, where the page
+		// never unmounted; here the page is built afresh on every return
+		// to the tab, so the field is type-ready as it appears.
 		if autoFocus {
 			in.AutoFocus()
 		}

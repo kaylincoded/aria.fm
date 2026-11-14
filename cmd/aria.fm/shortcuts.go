@@ -12,7 +12,8 @@ import (
 // KeyCaps.tsx: every chord the UI advertises, defined once, the keymap that
 // answers them, and the caps that name them (aria.fm-0f8p).
 
-// shortcutID is lib/shortcuts.ts's ShortcutId.
+// shortcutID names a row of the shortcut table (lib/shortcuts.ts's
+// ShortcutId).
 type shortcutID string
 
 const (
@@ -79,7 +80,7 @@ func bare(src chordSource, key ui.Key) bool {
 	return src.Shortcut(0, key) || src.Shortcut(ui.Shift, key)
 }
 
-// arrow is bare for the seek keys, less the web's "a focused slider does
+// arrow is bare for the seek keys, less v0.8.2's "a focused slider does
 // own its arrow keys" guard. MyGo's slider takes a plain arrow before the
 // window sees it, which is that guard; it leaves a shifted one, so the
 // keymap stands down for it itself.
@@ -94,7 +95,7 @@ func (s *shell) arrow(c *ui.Context, key ui.Key) bool {
 // behavior: the chords that fire even while typing, then Escape's precedence
 // over the overlays, then the bare transport keys (aria.fm-3j7i).
 //
-// Two of the web guards have no code here. A focused control that takes text
+// Two of v0.8.2's guards have no code here. A focused control that takes text
 // swallows bare keys on its own in MyGo — Context.Shortcut skips a key the
 // focus handled — so neither the TYPING_INPUT_TYPES allowlist nor the
 // focused-slider arrow guard has anything to do.
@@ -109,7 +110,7 @@ func (s *shell) keymap(c *ui.Context) {
 		return
 	}
 	// While the palette is open it owns the keyboard. Its modal already
-	// holds the window's shortcuts back; this says so where the web does.
+	// holds the window's shortcuts back; this says so where v0.8.2 did.
 	if s.paletteOpen {
 		return
 	}
@@ -254,7 +255,7 @@ func (s *shell) spaceToggles(c *ui.Context) bool {
 }
 
 // overlayChords are the four chords that fire wherever the keyboard is, the
-// palette included: they sit above the typing guard in the web handler, and
+// palette included: they sat above the typing guard in v0.8.2's handler, and
 // the palette advertises three of them, so they have to work while it is
 // open. src is the window outside the palette and its panel within.
 func (s *shell) overlayChords(src chordSource) bool {
@@ -273,7 +274,7 @@ func (s *shell) overlayChords(src chordSource) bool {
 	case pressed(src, scLikeCurrent):
 		// Liked Songs membership for the PLAYING track.
 		if t := s.st.track; t != nil && t.ID != "" {
-			s.toggleSaved(libTrack, t.ID, "") // runQuiet, as the web's
+			s.toggleSaved(libTrack, t.ID, "") // runQuiet, as v0.8.2's
 
 		}
 	default:

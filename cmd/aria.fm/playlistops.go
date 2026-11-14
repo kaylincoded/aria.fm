@@ -107,8 +107,8 @@ func (s *shell) editDetailsDialog(c *ui.Context, op *playlistOps, w float32) {
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			textSM.on(ui.Text(c, "Public playlist")).TextColor(withAlpha(k.foreground, 0.9))
-			// Toggle.tsx: the native checkbox renders as an unstyled
-			// square in WebKitGTK, so a boolean preference is this pill.
+			// Toggle.tsx's pill, which v0.8.2 drew because a native
+			// checkbox rendered as an unstyled square in WebKitGTK.
 			b := ui.ButtonBase(c.Key("public")).Size(36, 20).Radius(roundFull).Shrink(0).
 				Label("Public playlist")
 			if b.Clicked() {

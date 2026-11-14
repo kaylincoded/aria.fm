@@ -97,8 +97,9 @@ func (s *shell) creditsModal(c *ui.Context, w float32) {
 		})
 	})
 	if !open {
-		// The frontend fetches on every mount, which keeps an outage from
-		// being remembered as an uncredited track.
+		// Fetched again on every open, as the 0.8.x app fetched on every
+		// mount, which keeps an outage from being remembered as an
+		// uncredited track.
 		s.forget("credits:" + t.URI)
 		s.creditsFor = nil
 	}

@@ -6,10 +6,10 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// The frontend's context menus, lib/menus/*.ts, item for item. Each is a
-// factory: it builds from what the library set and the user context know,
-// asks about what they don't, and is run again by the open menu when the
-// answer lands (refreshMenu).
+// The context menus, item for item as v0.8.2's lib/menus/*.ts built them.
+// Each is a factory: it builds from what the library set and the user
+// context know, asks about what they don't, and is run again by the open
+// menu when the answer lands (refreshMenu).
 
 // openTrackMenu, openAlbumMenu and openArtistMenu open the menu of a row,
 // a card or a link at the pointer over el. The factory holds a copy of the
@@ -223,7 +223,9 @@ func (s *shell) playlistMenu(p *types.Playlist, onEdit, onDelete func()) []menuI
 	return items
 }
 
-// startRadioItem and goToRadioItem are lib/menus/radio.ts.
+// startRadioItem and goToRadioItem are the radio items of the menus
+// (lib/menus/radio.ts): start a station from a seed, toasting the start or
+// its failure, or go to that seed's station page.
 func (s *shell) startRadioItem(seed string) menuItem {
 	return menuItem{label: "Start radio", onSelect: func() {
 		b := s.b
@@ -273,7 +275,8 @@ func (s *shell) menuAddToQueue(uri string) {
 	}()
 }
 
-// addURIsToPlaylist is lib/addToPlaylist.ts.
+// addURIsToPlaylist adds uris to playlist id off the main thread and toasts
+// either way (lib/addToPlaylist.ts).
 func (s *shell) addURIsToPlaylist(id, name string, uris []string) {
 	b := s.b
 	go func() {
@@ -288,8 +291,8 @@ func (s *shell) addURIsToPlaylist(id, name string, uris []string) {
 	}()
 }
 
-// requestNewPlaylist opens playlistOps' new-playlist dialog for uris; the
-// dialog is drawn by the playlist track (aria.fm-epux.2) as an overlay.
+// requestNewPlaylist opens playlistOps' new-playlist dialog for uris, an
+// overlay (playlistops.go).
 func (s *shell) requestNewPlaylist(uris []string) {
 	s.newPlaylistURIs = uris
 	s.newPlaylistOpen = true

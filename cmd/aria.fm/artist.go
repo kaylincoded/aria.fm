@@ -566,7 +566,7 @@ func dedupeAlbums(items []types.Album) []types.Album {
 	for _, key := range order {
 		out = append(out, byName[key])
 	}
-	// Newest first, as the TSX sorts the collapsed list.
+	// Newest first, as v0.8.2 sorted the collapsed list.
 	for i := 1; i < len(out); i++ {
 		for j := i; j > 0 && out[j].ReleaseDate > out[j-1].ReleaseDate; j-- {
 			out[j], out[j-1] = out[j-1], out[j]

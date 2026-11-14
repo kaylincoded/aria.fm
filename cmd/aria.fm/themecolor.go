@@ -28,7 +28,7 @@ func clamp01(v float64) float64 {
 }
 
 // parseHex takes #rgb, #rrggbb or #rrggbbaa, the only forms a theme
-// document may write; alpha is dropped, as the TS does.
+// document may write; alpha is dropped, as v0.8.2's lib/theme did.
 func parseHex(hex string) rgb {
 	h := strings.TrimPrefix(hex, "#")
 	if len(h) == 3 {

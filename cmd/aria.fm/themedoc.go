@@ -131,12 +131,12 @@ var themeSources = []string{"builtin", "custom", "omarchy", "import"}
 // parseTheme checks a decoded document, reporting every problem rather than
 // the first, and answers as lib/theme/schema.ts's parseTheme does, message
 // for message (aria.fm-i24e.19.50). input is what encoding/json decodes a
-// document into, which is what JSON.parse hands the TS: an object is a
+// document into, which is what JSON.parse handed schema.ts: an object is a
 // map[string]any, and anything else is refused by name.
 //
 // One thing the decoded map cannot carry is the order of an object's keys,
 // so tier A's "not a token aria.fm has" errors come in no fixed order where
-// the TS reports them in the document's.
+// schema.ts reported them in the document's.
 func parseTheme(input any) (themeDoc, []themeError) {
 	var errs []themeError
 
@@ -285,8 +285,8 @@ func checkColor(value jsValue, field string) (string, *themeError) {
 	return s, nil
 }
 
-// jsValue is a field as the TypeScript sees it: undefined when the object
-// has no such key, which is not the same answer as a null.
+// jsValue is a field as schema.ts saw it: undefined when the object has no
+// such key, which is not the same answer as a null.
 type jsValue struct {
 	v       any
 	defined bool

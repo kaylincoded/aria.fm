@@ -264,7 +264,7 @@ func (s *shell) queueButton(c *ui.Context, key string, size, pad float32) {
 // out. What a click sends still starts from the player's own.
 func (s *shell) transport(c *ui.Context, m *barMotion, md, idle, parked, down bool) {
 	k := &s.k
-	// A parked control must not look live: the frontend overrides the hover
+	// A parked control must not look live: the 0.8.x app overrode the hover
 	// spring on :disabled for the same reason.
 	off := idle || parked
 	gap := float32(8)
@@ -360,10 +360,9 @@ func (s *shell) moreSheet(c *ui.Context, parked, down bool) {
 // is read from the clock inside the Draw, at the instant of the frame
 // being painted, and asks for the next frame from there: those frames
 // paint the elements of this one again without building the view, as the
-// frontend's rAF loop writes one transform and lets React render once a
+// 0.8.x app's rAF loop wrote one transform and let React render once a
 // second. A whole-second value under a line moving every frame is what
-// the frontend's own thumb did before aria.fm-v27k, and it visibly
-// lagged.
+// that app's own thumb did before aria.fm-v27k, and it visibly lagged.
 //
 // idle is the collapse, which the cell rides; parked is the transport's
 // (reach.go) — the line keeps its box either way, since it is what the
@@ -390,7 +389,7 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 			// ArrowLeft and ArrowRight, so a modifier let go of first
 			// (Shift+→ with Shift up before →) doesn't commit a step the
 			// arrow, still held, goes on adding to (aria.fm-i24e.33). ↑ and
-			// ↓ commit too, where the web's never do (PARITY.md).
+			// ↓ commit too, where the 0.8.x app's never did (PARITY.md).
 			if ev.Kind == ui.InputKeyUp && isArrow(ev.Key) {
 				s.st.keyUp = true
 				return true
@@ -461,14 +460,15 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 	// web bar commits on pointerup (commitSeek), once; so does this.
 	//
 	// The arrows on the focused line change it without a press, and commit
-	// as the web's do, on key-up (the input's onKeyUp): until then the
+	// as the 0.8.x app's did, on key-up (the input's onKeyUp): until then the
 	// change is held like a drag, so an arrow held down is one Seek where
 	// it was one per repeat (aria.fm-i24e.19.47). A key-up that never
 	// comes, because the focus left with the key still down, commits as
 	// the focus goes.
 	//
-	// Idle or parked the line commits nothing: the web's input is disabled
-	// then, a disabled input gets no pointerup, and commitSeek never runs.
+	// Idle or parked the line commits nothing: the 0.8.x app's input was
+	// disabled then, a disabled input got no pointerup, and commitSeek never
+	// ran.
 	// A press that outlives the track (the last one ended under a scrub) or
 	// the transport (the service stopped answering) is let go of here; the
 	// still-pressed slider otherwise read as changed on each frame and sent
@@ -662,12 +662,12 @@ func (s *shell) syncGlide(now time.Time) {
 
 // togglePlay is App.tsx's handleTogglePlayback.
 //
-// It has no guard for nothing being loaded, as the web's has none
+// It has no guard for nothing being loaded, as v0.8.2's had none
 // (aria.fm-i24e.19.21): with no playback `pb?.is_playing ?? false` is
 // false, so Space on an idle bar asks for Resume, which the backend turns
 // into a play on this device, picking up what the account last had. The bar
-// has nothing to show for it until the backend says so — the web's
-// optimistic `p ? {...p, is_playing} : p` leaves a null playback null.
+// has nothing to show for it until the backend says so — v0.8.2's
+// optimistic `p ? {...p, is_playing} : p` left a null playback null.
 func (s *shell) togglePlay() {
 	// Parked with no backend to send it to (aria.fm-ry1t). The bar's
 	// button is disabled too; this catches the keyboard path.
@@ -781,8 +781,8 @@ func (s *shell) evictPendingPlay(c *ui.Context) {
 // already does (quietFailure). It was a prefixed toast, "Could not play: …",
 // outage or not (aria.fm-i24e.19.47).
 //
-// A failure also stops the spinner at once, where the web leaves it to its
-// 3s timer: the play is known not to be coming.
+// A failure also stops the spinner at once, where the 0.8.x app left it to
+// its 3s timer: the play is known not to be coming.
 func (s *shell) playURI(uri string, play func() error) {
 	s.markPending(uri)
 	s.runQuiet("play", func() error {

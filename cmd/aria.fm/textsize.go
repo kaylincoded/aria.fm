@@ -16,7 +16,7 @@ import (
 //
 // with --text-sm--line-height: calc(1.25 / .875), a ratio of the size.
 // MyGo hugs the glyphs unless a line height is set (14px text is 18 tall,
-// 20 in the frontend), so a size put on without its line draws everything
+// 20 in a browser), so a size put on without its line draws everything
 // stacked a few pixels tight (aria.fm-i24e.19.38). The two travel together
 // here, and on is the only way to size text: nothing else in the package
 // calls FontSize on anything but an icon (TestTextIsSizedThroughTextSize).
@@ -24,7 +24,7 @@ import (
 // The line is a ratio, on MyGo's side as in CSS, and it inherits as one:
 // text-[10px] under a text-sm parent is 10 × 20/14 tall, and 15 under the
 // body's 1.5. So an arbitrary size (textPx) sets no line of its own and
-// has to sit under the element its frontend ancestor's class is ported to.
+// has to sit under the element its TSX ancestor's class is ported to.
 // An explicit leading-* is a LineHeight after on, which replaces the
 // step's. MyGo won't draw a line shorter than the font's ascent plus
 // descent (about 1.2 × the size for Creato Display), which is where
@@ -35,7 +35,7 @@ type textSize struct {
 	line float32 // line-height at that size, in DIPs; 0 inherits the ratio
 }
 
-// Tailwind v4's steps as the frontend uses them, and its one bare size.
+// Tailwind v4's steps as the 0.8.x app used them, and its one bare size.
 var (
 	text10   = textPx(10) // text-[10px]
 	textXS   = textSize{12, 16}
@@ -79,7 +79,7 @@ func (z textSize) baseline() float32 {
 //
 // (internal/text/layout.go, v0.7.3 and still in v0.8.3), and on Linux the
 // two are whole pixels rounded up. So the sign-in headline's
-// leading-[1.04] came out 60 a line at 50px for the frontend's 52, and the
+// leading-[1.04] came out 60 a line at 50px for the 0.8.x app's 52, and the
 // credential stage's text-3xl 37 for 36 (aria.fm-i24e.28). It is for a
 // known text in a known place, those two headlines, and not another way to
 // size text. The same floor under a run in a fallback font (a CJK name in

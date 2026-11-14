@@ -11,8 +11,8 @@ import (
 	sdk "aria.fm/sdk/schema/v1alpha1"
 )
 
-// Backend is every app.App method the frontend calls through lib/backend.ts,
-// with App's own signatures, so the live app satisfies it as it is and a
+// Backend is every app.App method the UI calls (the set the 0.8.x app called
+// through lib/backend.ts), with App's own signatures, so the live app satisfies it as it is and a
 // test can stand in for it. Calls may block on the network: make them off
 // the main thread (shell.run, load).
 type Backend interface {

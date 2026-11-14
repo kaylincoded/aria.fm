@@ -218,8 +218,8 @@ func (s *shell) theme() *themeEngine {
 
 // applyTheme resolves a reference and puts the palette on the window —
 // derive's output replacing s.k, which lib/theme/apply.ts does by writing
-// --color-* onto :root. The crossfade it does with a View Transition is
-// the motion track's (aria.fm-epux.9); here the swap is instant.
+// --color-* onto :root. The swap here is instant; a theme picked in
+// Preferences cross-fades around it (fadeTheme, themefade.go).
 func (s *shell) applyTheme(ref string) {
 	t := s.theme()
 	r := resolveTheme(ref, t.ctx)

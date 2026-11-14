@@ -779,7 +779,7 @@ func (s *shell) saveEQ(p *prefs) {
 }
 
 // presetSelect is a listbox styled like the app's context menus, as the
-// frontend's is: a native popup is an OS-level menu that cannot be themed.
+// 0.8.x app's was: a native popup is an OS-level menu that cannot be themed.
 func (s *shell) presetSelect(c *ui.Context, p *prefs, presets []eq.Preset) {
 	k := &s.k
 	value := p.settings.Audio.EQ.Preset
@@ -818,13 +818,10 @@ func (s *shell) presetSelect(c *ui.Context, p *prefs, presets []eq.Preset) {
 		if !p.presetOpen {
 			return
 		}
-		// A press outside closes it, as the frontend's pointerdown handler
-		// does. Asked after the list is built, so a press ON the list is
-		// inside the trigger's popover and chooses a preset instead
+		// A press outside closes it, as the 0.8.x app's pointerdown
+		// handler did. Asked after the list is built, so a press ON the
+		// list is inside the trigger's popover and chooses a preset instead
 		// (otherwise the row is gone before the pointer comes up).
-		// A press outside closes it, as the frontend's pointerdown handler
-		// does. Asked after the list is built, so a press ON the list is
-		// inside the trigger's popover and chooses a preset instead.
 		defer func() {
 			if b.PressedOutside() {
 				p.presetOpen = false
@@ -911,7 +908,7 @@ func (s *shell) primaryButton(c *ui.Context, key, label string, size textSize, r
 }
 
 // firstImage is `images?.[0]?.url`: the first image as the provider lists
-// them, whatever its width, for the places the frontend takes it so and
+// them, whatever its width, for the places the 0.8.x app took it so and
 // not through artUrl (the account's avatar, aria.fm-i24e.23).
 func firstImage(imgs []types.Image) string {
 	if len(imgs) == 0 {

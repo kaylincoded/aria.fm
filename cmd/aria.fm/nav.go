@@ -46,7 +46,7 @@ type nav struct {
 	dir string
 	// gen counts the moves: a primary page compares it with the one it
 	// last drew at to tell a new visit from a redraw, which is what the
-	// frontend reads its `visible` prop for (aria.fm-epux.5).
+	// 0.8.x app read its `visible` prop for (aria.fm-epux.5).
 	gen int
 	// left are the slots of the pages that have left the stack and whose
 	// state the shell has yet to drop (dropLeftPages).
@@ -101,7 +101,7 @@ func (n *nav) reset(kind string) {
 }
 
 // pageFunc draws a route's page into the content area. w is the window's
-// width, which the frontend's breakpoints read.
+// width, which the breakpoints read (bpXS…bpLG).
 type pageFunc func(s *shell, c *ui.Context, r route, w float32)
 
 // pages maps a route kind to the page drawing it. Each page's file

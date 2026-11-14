@@ -27,9 +27,9 @@ type loaded struct {
 // is shown to whoever was asking when it landed, for as long as they go on
 // asking, and anyone else fetches again — a page opened anew, a tab picked
 // again, a menu or the palette opened again, a link hovered again, each of
-// which is a mount in the frontend, where lib/entityCache evicts a rejection
-// "so subsequent visits retry" and lib/userContext leaves a failed list
-// unloaded "so a later ensure retries". The frame loop is never the retry
+// which was a mount in the 0.8.x app, where lib/entityCache evicted a
+// rejection "so subsequent visits retry" and lib/userContext left a failed
+// list unloaded "so a later ensure retries". The frame loop is never the retry
 // timer: whoever asks on every frame sees one failure until they stop.
 func load[T any](s *shell, key string, fetch func(b Backend) (T, error)) (v T, done bool, err error) {
 	var asked map[string]uint64

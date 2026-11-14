@@ -221,11 +221,11 @@ func (s *shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail
 }
 
 // scrollGutter is the room a page keeps free at its right edge for the
-// scrollbar, whether or not it has anything to scroll. The frontend's
-// scrollbars are 10px (globals.css, `*::-webkit-scrollbar { width: 10px
-// }`), and the two kinds of container a page scrolls in, App.tsx's <main>
+// scrollbar, whether or not it has anything to scroll. The 0.8.x app's
+// scrollbars were 10px (globals.css, `*::-webkit-scrollbar { width: 10px
+// }`), and the two kinds of container a page scrolled in, App.tsx's <main>
 // (Library and Search, headers included) and a PageStack card (every detail
-// page), are `scrollbar-gutter: stable`. MyGo's scrollbar floats over the
+// page), were `scrollbar-gutter: stable`. MyGo's scrollbar floats over the
 // content and takes no room of its own, so each page's scroller adds this
 // to its right padding, and the bar is drawn in it (aria.fm-i24e.23).
 const scrollGutter = 10
@@ -237,12 +237,12 @@ type overflowScroll struct {
 	built  uint64
 }
 
-// gutterWhileOverflowing is the room the frontend's other scrollers give
+// gutterWhileOverflowing is the room the 0.8.x app's other scrollers gave
 // their 10px scrollbar: `overflow-y-auto` without `scrollbar-gutter`, so the
-// bar takes room only while there is something to scroll (the queue panel,
+// bar took room only while there was something to scroll (the queue panel,
 // the palette's list, the Preferences pane, credits, What's New, lyrics).
 // MyGo's bar floats and takes none, so the content was 10 wider than the
-// frontend's whenever it overflowed (aria.fm-i24e.33). It returns what to
+// 0.8.x app's whenever it overflowed (aria.fm-i24e.33). It returns what to
 // add to el's right padding this frame, and keeps el's scrolling under key
 // (from the top again whenever el wasn't built the frame before, as a
 // mounted element starts there).

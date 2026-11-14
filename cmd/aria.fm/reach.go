@@ -33,7 +33,7 @@ type conn struct {
 	unauthorized bool
 	// backendDown is link === "closed", and carried a playback snapshot
 	// left by a process that died (aria.fm-ry1t). Neither arises in-process
-	// either; both feed transportMode as the frontend feeds it.
+	// either; both feed transportMode as the 0.8.x app fed it.
 	backendDown bool
 	carried     bool
 
@@ -102,11 +102,11 @@ func reachAgeMs(reach app.ReachStatePayload, now time.Time) (ms int64, known boo
 	return max(0, now.UnixMilli()-reach.LastOKUnixMs), true
 }
 
-// reachBannerLabel is the sentence on the strip, verbatim, as the Electron
-// UI had it: the outage harness that classified by matching it went with
-// that UI (aria.fm-i24e.4), but a rebuilt one would match the same line. It says "retrying" because the backend
-// is, every two seconds; a retry button would offer what is already
-// happening.
+// reachBannerLabel is the sentence on the strip, verbatim, as the 0.8.x app
+// had it: the outage harness that classified by matching it went with that
+// app (aria.fm-i24e.4), but a rebuilt one would match the same line. It
+// says "retrying" because the backend is, every two seconds; a retry button
+// would offer what is already happening.
 func reachBannerLabel(ageMs int64, known bool) string {
 	if !known {
 		return "Can't reach Spotify — retrying."
@@ -216,7 +216,8 @@ func (s *shell) positionReadout(c *ui.Context, t *types.Track) {
 	}
 }
 
-// retryConnect is App.tsx's handleRetryConnect.
+// retryConnect asks the backend to reconnect now, under the busy flag
+// (App.tsx's handleRetryConnect).
 func (s *shell) retryConnect() { s.runBusy("retry-connect", s.b.RetryConnect) }
 
 // runBusy is App.tsx's run(): the one busy flag every stage, dialog and
