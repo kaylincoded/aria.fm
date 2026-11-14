@@ -89,6 +89,12 @@ check "a name that only contains aria-fm is not" \
 check "no streams prints nothing" "$(pick '[]')" ""
 check "input that isn't JSON prints nothing" "$(pick 'not json')" ""
 
+# The outage rig's default cut reaches the Web API: an ap-only cut leaves
+# the polls answering, so the app rightly reports nothing and the verdict
+# fails by construction (2026-11-14, a bare `outage` run).
+out=$(bash "$SCRIPT" outage --dry-run 2>&1)
+has "outage cuts the Web API too unless told otherwise" "$out" "mode all"
+
 # --------------------------------------------------------------- dry run ---
 for rig in outage soak transport cachecap lyrics; do
   out=$(bash "$SCRIPT" "$rig" --dry-run 2>&1); rc=$?
