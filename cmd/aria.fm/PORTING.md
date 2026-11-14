@@ -16,7 +16,7 @@ geometry, spacing, colors, type sizes, breakpoints, copy, states (loading,
 empty, error, disabled, hover), keyboard, right-click menus and every link.
 Read the component *and* the classes it uses in `frontend/src/globals.css`
 before writing a line. Where MyGo can't do what the CSS does, get as close as
-it allows and write down what differs in your report — never fill a gap with
+it allows and write down what differs in PARITY.md — never fill a gap with
 a design of your own, never drop a feature quietly.
 
 ## Reading the TSX as DIPs
@@ -143,6 +143,15 @@ ARIA_SHOTS=/tmp/shots go test -count=1 ./...
 ```
 
 `go vet ./...` and `gofmt -l .` must be clean.
+
+## Motion
+
+Every animation is in `motion.go` or uses its curves: CSS's timing
+functions written out (`easeOut`, not `ui.EaseOut`, which is a different
+curve), the page stack's clock, the press spring. Each asks `reduceMotion`
+and is instant when the desktop asks for less motion, where MyGo alone
+would keep fading colors. A test reads the end states after `settle` and
+the motion itself with `tt.Advance`.
 
 ## Seeing your work
 
