@@ -93,9 +93,6 @@ var nameAsValue = map[string][]string{
 	"app/preferences.go":            {`^(?:aria|omarchy|(?:builtin|custom):[a-z0-9]+(?:-[a-z0-9]+)*)$`},
 	// The MPRIS bus name's last element: org.mpris.MediaPlayer2.aria.
 	"app/mpris_bridge.go": {"aria"},
-	// An event's name.
-	"app/app.go":                     {"aria:heartbeat"},
-	"internal/signinproof/events.go": {"aria:heartbeat"},
 }
 
 // productNameProse are the files a user reads as text: the README, the

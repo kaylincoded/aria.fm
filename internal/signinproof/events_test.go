@@ -60,12 +60,9 @@ func TestSummariseExtractsTheTwoFieldsTheContractTurnsOn(t *testing.T) {
 
 func boolp(b bool) *bool { return &b }
 
-func TestSummariseDropsNoise(t *testing.T) {
-	// The heartbeat is once a second and says nothing about a grant.
-	for _, ev := range []string{"aria:heartbeat", ""} {
-		if got := Summarise(ev, 1758211200); got != nil {
-			t.Errorf("%q was recorded: %+v", ev, got)
-		}
+func TestSummariseDropsAnUnnamedEvent(t *testing.T) {
+	if got := Summarise("", 1758211200); got != nil {
+		t.Errorf("an event with no name was recorded: %+v", got)
 	}
 }
 
@@ -82,8 +79,8 @@ func TestSummariseRedactsPayloadFields(t *testing.T) {
 	}
 }
 
-// The file the rig reads back: one JSON record per line, the heartbeat
-// left out, in the order the app emitted them.
+// The file the rig reads back: one JSON record per line, in the order the
+// app emitted them.
 func TestEventSinkWritesJSONL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	s, err := OpenEventSink(path)
@@ -91,7 +88,6 @@ func TestEventSinkWritesJSONL(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Record("connect:connected", nil)
-	s.Record("aria:heartbeat", 1)
 	s.Record("playback:state", map[string]any{"device": map[string]any{"name": "aria.fm (nova)"}, "is_playing": true})
 	f, err := os.Open(path)
 	if err != nil {
