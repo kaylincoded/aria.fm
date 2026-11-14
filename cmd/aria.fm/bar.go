@@ -38,10 +38,8 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 	t := m.last
 	idle := s.st.track == nil
 	// What the transport is allowed to do (reach.go, aria.fm-o8dt): parked
-	// is every control that needs a player with this track loaded, and down
-	// additionally parks play and volume, which a reachable backend can
-	// serve even with nothing loaded.
-	parked, down := s.parked(), s.transportMode() == transportDown
+	// is every control that needs a player with this track loaded.
+	parked := s.parked()
 	md, lg := w >= bpMD, w >= bpLG
 	h := float32(barH)
 	border := ui.Color{}
@@ -156,7 +154,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 			}
 			barCell(c, cell, idle, 120*time.Millisecond)
 			cell.Children(func() {
-				ui.Column(c).Grow(1).MaxWidth(672).AlignItems(ui.Center).Children(func() { s.transport(c, m, md, idle, parked, down) })
+				ui.Column(c).Grow(1).MaxWidth(672).AlignItems(ui.Center).Children(func() { s.transport(c, m, md, idle, parked) })
 			})
 		}
 
@@ -192,12 +190,12 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 				}
 				s.queueButton(c, "queue", 14, 6)
 				ui.Icon(c, icon("volume-2")).FontSize(14).TextColor(k.mutedForeground).Shrink(0)
-				s.volume(c, 96, down)
+				s.volume(c, 96)
 			})
 		}
 	})
 	if s.moreOpen && !idle && !md {
-		s.moreSheet(c, parked, down)
+		s.moreSheet(c, parked)
 	}
 }
 
@@ -262,7 +260,7 @@ func (s *shell) queueButton(c *ui.Context, key string, size, pad float32) {
 // transport is the bar's row of controls. m is what they show: the player's
 // state while something is loaded, and what it last was while the bar fades
 // out. What a click sends still starts from the player's own.
-func (s *shell) transport(c *ui.Context, m *barMotion, md, idle, parked, down bool) {
+func (s *shell) transport(c *ui.Context, m *barMotion, md, idle, parked bool) {
 	k := &s.k
 	// A parked control must not look live: the 0.8.x app overrode the hover
 	// spring on :disabled for the same reason.
@@ -290,15 +288,12 @@ func (s *shell) transport(c *ui.Context, m *barMotion, md, idle, parked, down bo
 		if m.playing {
 			label, glyph = "Pause", "pause"
 		}
-		play := ui.ButtonBase(c.Key("play")).Padding(8).Radius(roundFull).Label(label).Disabled(down).KeepFocus()
-		if down {
-			play.Tooltip("Waiting for the aria.fm background service")
-		}
+		play := ui.ButtonBase(c.Key("play")).Padding(8).Radius(roundFull).Label(label).KeepFocus()
 		bg := k.primary
 		if play.Hovered() {
 			bg = withAlpha(k.primary, 0.9)
 		}
-		play.Background(bg).Opacity(dim(down, 0.4))
+		play.Background(bg)
 		controlSpring(c, play)
 		if play.Clicked() {
 			s.togglePlay()
@@ -319,7 +314,7 @@ func (s *shell) transport(c *ui.Context, m *barMotion, md, idle, parked, down bo
 
 // moreSheet is the compact bar's overflow: every control the narrow layout
 // can't seat inline.
-func (s *shell) moreSheet(c *ui.Context, parked, down bool) {
+func (s *shell) moreSheet(c *ui.Context, parked bool) {
 	k := &s.k
 	catcher := ui.ButtonBase(c.Key("more-catcher")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Label("Close")
 	if catcher.Clicked() {
@@ -348,7 +343,7 @@ func (s *shell) moreSheet(c *ui.Context, parked, down bool) {
 		})
 		ui.Row(c).PaddingX(4).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon("volume-2")).FontSize(14).TextColor(k.mutedForeground)
-			s.volume(c, 0, down)
+			s.volume(c, 0)
 		})
 	})
 }
@@ -510,11 +505,11 @@ const volumeEchoWindow = time.Second
 
 // volume is .slider-quiet: a 4px track, muted fill brightening to the
 // foreground under the pointer. width 0 grows to fill.
-func (s *shell) volume(c *ui.Context, width float32, down bool) {
+func (s *shell) volume(c *ui.Context, width float32) {
 	k := &s.k
 	// cursor: pointer, as .slider gives it.
 	sl := ui.SliderBase(c.Key("volume"), &s.st.volume, 0, 100).Height(24).PaddingX(5).Label("Volume").Cursor(ui.CursorPointer).
-		Disabled(down).Opacity(dim(down, 0.4)).Bind(&s.volumeBox)
+		Bind(&s.volumeBox)
 	if width > 0 {
 		sl.Width(width).Shrink(0)
 	} else {
@@ -522,20 +517,18 @@ func (s *shell) volume(c *ui.Context, width float32, down bool) {
 	}
 	// NowPlayingBar's wheelVolume (aria.fm-cb0f.23): 5 points an event, up
 	// louder, sent at once (the path is local FFI, so no debounce).
-	if !down {
-		sl.HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind != ui.InputScroll || ev.DY == 0 {
-				return false
-			}
-			step := float64(volumeWheelStep)
-			if ev.DY > 0 {
-				step = -step
-			}
-			s.st.volume = min(100, max(0, s.st.volume+step))
-			s.sendVolume()
-			return true
-		})
-	}
+	sl.HandleInput(func(ev ui.InputEvent) bool {
+		if ev.Kind != ui.InputScroll || ev.DY == 0 {
+			return false
+		}
+		step := float64(volumeWheelStep)
+		if ev.DY > 0 {
+			step = -step
+		}
+		s.st.volume = min(100, max(0, s.st.volume+step))
+		s.sendVolume()
+		return true
+	})
 	at := float32(s.st.volume / 100)
 	hot := sl.Hovered() || sl.Dragging()
 	// A slider thumb is a control you operate, so it takes the press of
@@ -669,11 +662,6 @@ func (s *shell) syncGlide(now time.Time) {
 // has nothing to show for it until the backend says so — v0.8.2's
 // optimistic `p ? {...p, is_playing} : p` left a null playback null.
 func (s *shell) togglePlay() {
-	// Parked with no backend to send it to (aria.fm-ry1t). The bar's
-	// button is disabled too; this catches the keyboard path.
-	if s.transportMode() == transportDown {
-		return
-	}
 	on := !s.st.playing
 	if s.st.track != nil {
 		s.st.playing = on

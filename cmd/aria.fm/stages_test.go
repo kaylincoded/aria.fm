@@ -41,13 +41,12 @@ func fixtureWithTheme(ref string) *fixture {
 
 func hexOf(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 
-// The two stages a window can open on, and the text that says which.
+// The stage a window can open on, and the text that says so.
 var stageCases = []struct {
 	name, shows string
 	enter       func(s *shell)
 }{
 	{"sign-in", signInHeadline, func(s *shell) { s.acct.signedIn = false }},
-	{"credential", "This window isn't connected to aria.fm.", func(s *shell) { s.conn.unauthorized = true }},
 }
 
 func TestStoredThemeAppliesOnTheStages(t *testing.T) {

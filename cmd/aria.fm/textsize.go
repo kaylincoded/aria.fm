@@ -28,7 +28,7 @@ import (
 // An explicit leading-* is a LineHeight after on, which replaces the
 // step's. MyGo won't draw a line shorter than the font's ascent plus
 // descent (about 1.2 × the size for Creato Display), which is where
-// leading-none stops short, and why the two stage headlines are set by
+// leading-none stops short, and why the sign-in headline is set by
 // setLines instead.
 type textSize struct {
 	px   float32 // font-size, in DIPs
@@ -44,7 +44,6 @@ var (
 	textLG   = textSize{18, 28}
 	textXL   = textSize{20, 28}
 	text2XL  = textSize{24, 32}
-	text3XL  = textSize{30, 36}
 	text4XL  = textSize{36, 40}
 	text6XL  = textSize{60, 60}
 )
@@ -79,10 +78,9 @@ func (z textSize) baseline() float32 {
 //
 // (internal/text/layout.go, v0.7.3 and still in v0.8.3), and on Linux the
 // two are whole pixels rounded up. So the sign-in headline's
-// leading-[1.04] came out 60 a line at 50px for the 0.8.x app's 52, and the
-// credential stage's text-3xl 37 for 36 (aria.fm-i24e.28). It is for a
-// known text in a known place, those two headlines, and not another way to
-// size text. The same floor under a run in a fallback font (a CJK name in
+// leading-[1.04] came out 60 a line at 50px for the 0.8.x app's 52
+// (aria.fm-i24e.28). It is for a known text in a known place, that
+// headline, and not another way to size text. The same floor under a run in a fallback font (a CJK name in
 // a text-sm row) stays MyGo's.
 //
 // The lines are the engine's own: the text is shaped at wrap, the width it

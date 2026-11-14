@@ -49,7 +49,7 @@ The file list was generated with
 | `CommandPalette.tsx` | `palette.go` | ported |
 | `ConnectionBanner.tsx` | `banner.go`, `reach.go` | ported |
 | `ContextMenu.tsx` | `menu.go` | ported |
-| `CredentialStage.tsx` | `stages.go` | ported |
+| `CredentialStage.tsx` | none | N/A (aria.fm-i24e.34): it covered a window with no credential for the aria-server process; the backend is in-process, so nothing can lack one. Ported once and removed, with `conn.unauthorized` and the `down` and `carried` transport modes that likewise read the link to that process |
 | `CreditsModal.tsx` | `credits.go` | ported |
 | `EmptyState.tsx` | `empty.go` | ported |
 | `EntityCards.tsx` | `cards.go` | ported |
