@@ -1,0 +1,211 @@
+{"t":1794720000000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":30000,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720000000,"k":"ui","ui":{"frame":1794720000000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":64,"time":"0:29 / 4:00"}}
+{"t":1794720000500,"k":"ui","ui":{"frame":1794720000500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":64,"time":"0:30 / 4:00"}}
+{"t":1794720001000,"k":"ui","ui":{"frame":1794720001000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":64,"time":"0:30 / 4:00"}}
+{"t":1794720001500,"k":"ui","ui":{"frame":1794720001500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":64,"time":"0:31 / 4:00"}}
+{"t":1794720002000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":32000,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720002000,"k":"event","event":"volume:local","data":100}
+{"t":1794720002000,"k":"ui","ui":{"frame":1794720002000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":64,"time":"0:31 / 4:00"}}
+{"t":1794720002500,"k":"ui","ui":{"frame":1794720002500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:32 / 4:00"}}
+{"t":1794720003000,"k":"ui","ui":{"frame":1794720003000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:32 / 4:00"}}
+{"t":1794720003500,"k":"ui","ui":{"frame":1794720003500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:33 / 4:00"}}
+{"t":1794720004000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":34000,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720004000,"k":"ui","ui":{"frame":1794720004000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:33 / 4:00"}}
+{"t":1794720004500,"k":"ui","ui":{"frame":1794720004500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:34 / 4:00"}}
+{"t":1794720005000,"k":"ui","ui":{"frame":1794720005000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:34 / 4:00"}}
+{"t":1794720005500,"k":"ui","ui":{"frame":1794720005500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:35 / 4:00"}}
+{"t":1794720006000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":36000,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720006000,"k":"ui","ui":{"frame":1794720006000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:35 / 4:00"}}
+{"t":1794720006500,"k":"ui","ui":{"frame":1794720006500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:36 / 4:00"}}
+{"t":1794720007000,"k":"ui","ui":{"frame":1794720007000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:36 / 4:00"}}
+{"t":1794720007500,"k":"ui","ui":{"frame":1794720007500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:37 / 4:00"}}
+{"t":1794720008000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":38000,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720008000,"k":"ui","ui":{"frame":1794720008000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:37 / 4:00"}}
+{"t":1794720008500,"k":"ui","ui":{"frame":1794720008500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:38 / 4:00"}}
+{"t":1794720009000,"k":"ui","ui":{"frame":1794720009000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:38 / 4:00"}}
+{"t":1794720009500,"k":"ui","ui":{"frame":1794720009500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:39 / 4:00"}}
+{"t":1794720010000,"k":"cmd","cmd":{"name":"pause","ms":40}}
+{"t":1794720010000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":40000,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720010000,"k":"ui","ui":{"frame":1794720010000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:39 / 4:00"}}
+{"t":1794720010050,"k":"event","event":"player:paused"}
+{"t":1794720010050,"k":"event","event":"playback:state","data":{"is_playing":false,"progress_ms":40050,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720010500,"k":"ui","ui":{"frame":1794720010500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720011000,"k":"ui","ui":{"frame":1794720011000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720011500,"k":"ui","ui":{"frame":1794720011500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720012000,"k":"event","event":"playback:state","data":{"is_playing":false,"progress_ms":40050,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720012000,"k":"ui","ui":{"frame":1794720012000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720012500,"k":"ui","ui":{"frame":1794720012500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720013000,"k":"ui","ui":{"frame":1794720013000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720013500,"k":"ui","ui":{"frame":1794720013500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720014000,"k":"event","event":"playback:state","data":{"is_playing":false,"progress_ms":40050,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720014000,"k":"ui","ui":{"frame":1794720014000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720014500,"k":"ui","ui":{"frame":1794720014500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720015000,"k":"ui","ui":{"frame":1794720015000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720015500,"k":"ui","ui":{"frame":1794720015500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720016000,"k":"event","event":"playback:state","data":{"is_playing":false,"progress_ms":40050,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720016000,"k":"ui","ui":{"frame":1794720016000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720016500,"k":"ui","ui":{"frame":1794720016500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720017000,"k":"ui","ui":{"frame":1794720017000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720017500,"k":"ui","ui":{"frame":1794720017500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720018000,"k":"cmd","cmd":{"name":"resume","ms":40}}
+{"t":1794720018000,"k":"event","event":"playback:state","data":{"is_playing":false,"progress_ms":40050,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720018000,"k":"ui","ui":{"frame":1794720018000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Resume","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720018050,"k":"event","event":"player:playing"}
+{"t":1794720018050,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":40050,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720018500,"k":"ui","ui":{"frame":1794720018500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720019000,"k":"ui","ui":{"frame":1794720019000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:40 / 4:00"}}
+{"t":1794720019500,"k":"ui","ui":{"frame":1794720019500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:41 / 4:00"}}
+{"t":1794720020000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":42000,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720020000,"k":"ui","ui":{"frame":1794720020000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:41 / 4:00"}}
+{"t":1794720020500,"k":"ui","ui":{"frame":1794720020500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:42 / 4:00"}}
+{"t":1794720021000,"k":"ui","ui":{"frame":1794720021000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:42 / 4:00"}}
+{"t":1794720021500,"k":"ui","ui":{"frame":1794720021500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:43 / 4:00"}}
+{"t":1794720022000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":44000,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720022000,"k":"ui","ui":{"frame":1794720022000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:43 / 4:00"}}
+{"t":1794720022500,"k":"ui","ui":{"frame":1794720022500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:44 / 4:00"}}
+{"t":1794720023000,"k":"ui","ui":{"frame":1794720023000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:44 / 4:00"}}
+{"t":1794720023500,"k":"ui","ui":{"frame":1794720023500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:45 / 4:00"}}
+{"t":1794720024000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":46000,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720024000,"k":"ui","ui":{"frame":1794720024000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:45 / 4:00"}}
+{"t":1794720024500,"k":"ui","ui":{"frame":1794720024500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:46 / 4:00"}}
+{"t":1794720025000,"k":"ui","ui":{"frame":1794720025000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:46 / 4:00"}}
+{"t":1794720025500,"k":"ui","ui":{"frame":1794720025500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:47 / 4:00"}}
+{"t":1794720026000,"k":"cmd","cmd":{"name":"next","ms":40}}
+{"t":1794720026000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":48000,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720026000,"k":"ui","ui":{"frame":1794720026000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:47 / 4:00"}}
+{"t":1794720026500,"k":"ui","ui":{"frame":1794720026500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:48 / 4:00"}}
+{"t":1794720026600,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":0,"item":{"name":"Track B","uri":"spotify:track:0bbbbbbbbbbbbbbbbbbbbb","duration_ms":200000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720027000,"k":"ui","ui":{"frame":1794720027000,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:00 / 3:20"}}
+{"t":1794720027500,"k":"ui","ui":{"frame":1794720027500,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:00 / 3:20"}}
+{"t":1794720028000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":1400,"item":{"name":"Track B","uri":"spotify:track:0bbbbbbbbbbbbbbbbbbbbb","duration_ms":200000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720028000,"k":"ui","ui":{"frame":1794720028000,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:01 / 3:20"}}
+{"t":1794720028500,"k":"ui","ui":{"frame":1794720028500,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:01 / 3:20"}}
+{"t":1794720029000,"k":"ui","ui":{"frame":1794720029000,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:02 / 3:20"}}
+{"t":1794720029500,"k":"ui","ui":{"frame":1794720029500,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:02 / 3:20"}}
+{"t":1794720030000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":3400,"item":{"name":"Track B","uri":"spotify:track:0bbbbbbbbbbbbbbbbbbbbb","duration_ms":200000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720030000,"k":"ui","ui":{"frame":1794720030000,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:03 / 3:20"}}
+{"t":1794720030500,"k":"ui","ui":{"frame":1794720030500,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:03 / 3:20"}}
+{"t":1794720031000,"k":"ui","ui":{"frame":1794720031000,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:04 / 3:20"}}
+{"t":1794720031500,"k":"ui","ui":{"frame":1794720031500,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:04 / 3:20"}}
+{"t":1794720032000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":5400,"item":{"name":"Track B","uri":"spotify:track:0bbbbbbbbbbbbbbbbbbbbb","duration_ms":200000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720032000,"k":"ui","ui":{"frame":1794720032000,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:05 / 3:20"}}
+{"t":1794720032500,"k":"ui","ui":{"frame":1794720032500,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:05 / 3:20"}}
+{"t":1794720033000,"k":"ui","ui":{"frame":1794720033000,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:06 / 3:20"}}
+{"t":1794720033500,"k":"ui","ui":{"frame":1794720033500,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:06 / 3:20"}}
+{"t":1794720034000,"k":"cmd","cmd":{"name":"previous","ms":40}}
+{"t":1794720034000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":7400,"item":{"name":"Track B","uri":"spotify:track:0bbbbbbbbbbbbbbbbbbbbb","duration_ms":200000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720034000,"k":"ui","ui":{"frame":1794720034000,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:07 / 3:20"}}
+{"t":1794720034500,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":0,"item":{"name":"Track B","uri":"spotify:track:0bbbbbbbbbbbbbbbbbbbbb","duration_ms":200000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720034500,"k":"ui","ui":{"frame":1794720034500,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:07 / 3:20"}}
+{"t":1794720035000,"k":"ui","ui":{"frame":1794720035000,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:00 / 3:20"}}
+{"t":1794720035200,"k":"cmd","cmd":{"name":"previous","ms":40}}
+{"t":1794720035500,"k":"ui","ui":{"frame":1794720035500,"signed_in":true,"title":"Track B","artists":"Someone","play":"Pause","volume":100,"time":"0:00 / 3:20"}}
+{"t":1794720035700,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":0,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720036000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":300,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720036000,"k":"ui","ui":{"frame":1794720036000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:00 / 4:00"}}
+{"t":1794720036500,"k":"ui","ui":{"frame":1794720036500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:00 / 4:00"}}
+{"t":1794720037000,"k":"ui","ui":{"frame":1794720037000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:01 / 4:00"}}
+{"t":1794720037500,"k":"ui","ui":{"frame":1794720037500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:01 / 4:00"}}
+{"t":1794720038000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":2300,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720038000,"k":"ui","ui":{"frame":1794720038000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:02 / 4:00"}}
+{"t":1794720038500,"k":"ui","ui":{"frame":1794720038500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:02 / 4:00"}}
+{"t":1794720039000,"k":"ui","ui":{"frame":1794720039000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:03 / 4:00"}}
+{"t":1794720039500,"k":"ui","ui":{"frame":1794720039500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:03 / 4:00"}}
+{"t":1794720040000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":4300,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720040000,"k":"ui","ui":{"frame":1794720040000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:04 / 4:00"}}
+{"t":1794720040500,"k":"ui","ui":{"frame":1794720040500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:04 / 4:00"}}
+{"t":1794720041000,"k":"ui","ui":{"frame":1794720041000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:05 / 4:00"}}
+{"t":1794720041500,"k":"ui","ui":{"frame":1794720041500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:05 / 4:00"}}
+{"t":1794720042000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":6300,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720042000,"k":"ui","ui":{"frame":1794720042000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:06 / 4:00"}}
+{"t":1794720042500,"k":"ui","ui":{"frame":1794720042500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:06 / 4:00"}}
+{"t":1794720043000,"k":"cmd","cmd":{"name":"seek","ms":40,"arg":120000}}
+{"t":1794720043000,"k":"ui","ui":{"frame":1794720043000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:07 / 4:00"}}
+{"t":1794720043400,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":120000,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720043500,"k":"ui","ui":{"frame":1794720043500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"0:07 / 4:00"}}
+{"t":1794720044000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":120600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720044000,"k":"ui","ui":{"frame":1794720044000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:00 / 4:00"}}
+{"t":1794720044500,"k":"ui","ui":{"frame":1794720044500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:00 / 4:00"}}
+{"t":1794720045000,"k":"ui","ui":{"frame":1794720045000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:01 / 4:00"}}
+{"t":1794720045500,"k":"ui","ui":{"frame":1794720045500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:01 / 4:00"}}
+{"t":1794720046000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":122600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720046000,"k":"ui","ui":{"frame":1794720046000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:02 / 4:00"}}
+{"t":1794720046500,"k":"ui","ui":{"frame":1794720046500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:02 / 4:00"}}
+{"t":1794720047000,"k":"ui","ui":{"frame":1794720047000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:03 / 4:00"}}
+{"t":1794720047500,"k":"ui","ui":{"frame":1794720047500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:03 / 4:00"}}
+{"t":1794720048000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":124600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720048000,"k":"ui","ui":{"frame":1794720048000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:04 / 4:00"}}
+{"t":1794720048500,"k":"ui","ui":{"frame":1794720048500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:04 / 4:00"}}
+{"t":1794720049000,"k":"ui","ui":{"frame":1794720049000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:05 / 4:00"}}
+{"t":1794720049500,"k":"ui","ui":{"frame":1794720049500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:05 / 4:00"}}
+{"t":1794720050000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":126600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720050000,"k":"ui","ui":{"frame":1794720050000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:06 / 4:00"}}
+{"t":1794720050500,"k":"ui","ui":{"frame":1794720050500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:06 / 4:00"}}
+{"t":1794720051000,"k":"event","event":"volume:local","data":20}
+{"t":1794720051000,"k":"ui","ui":{"frame":1794720051000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:07 / 4:00"}}
+{"t":1794720051500,"k":"ui","ui":{"frame":1794720051500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":20,"time":"2:07 / 4:00"}}
+{"t":1794720052000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":128600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720052000,"k":"ui","ui":{"frame":1794720052000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":20,"time":"2:08 / 4:00"}}
+{"t":1794720052500,"k":"ui","ui":{"frame":1794720052500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":20,"time":"2:08 / 4:00"}}
+{"t":1794720053000,"k":"ui","ui":{"frame":1794720053000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":20,"time":"2:09 / 4:00"}}
+{"t":1794720053500,"k":"ui","ui":{"frame":1794720053500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":20,"time":"2:09 / 4:00"}}
+{"t":1794720054000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":130600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720054000,"k":"event","event":"volume:local","data":100}
+{"t":1794720054000,"k":"ui","ui":{"frame":1794720054000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":20,"time":"2:10 / 4:00"}}
+{"t":1794720054500,"k":"ui","ui":{"frame":1794720054500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:10 / 4:00"}}
+{"t":1794720055000,"k":"ui","ui":{"frame":1794720055000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:11 / 4:00"}}
+{"t":1794720055500,"k":"ui","ui":{"frame":1794720055500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:11 / 4:00"}}
+{"t":1794720056000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":132600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720056000,"k":"ui","ui":{"frame":1794720056000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:12 / 4:00"}}
+{"t":1794720056500,"k":"ui","ui":{"frame":1794720056500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:12 / 4:00"}}
+{"t":1794720057000,"k":"event","event":"volume:local","data":20}
+{"t":1794720057000,"k":"ui","ui":{"frame":1794720057000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:13 / 4:00"}}
+{"t":1794720057500,"k":"ui","ui":{"frame":1794720057500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":20,"time":"2:13 / 4:00"}}
+{"t":1794720058000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":134600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720058000,"k":"ui","ui":{"frame":1794720058000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":20,"time":"2:14 / 4:00"}}
+{"t":1794720058500,"k":"ui","ui":{"frame":1794720058500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":20,"time":"2:14 / 4:00"}}
+{"t":1794720059000,"k":"ui","ui":{"frame":1794720059000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":20,"time":"2:15 / 4:00"}}
+{"t":1794720059500,"k":"ui","ui":{"frame":1794720059500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":20,"time":"2:15 / 4:00"}}
+{"t":1794720060000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":136600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720060000,"k":"event","event":"volume:local","data":100}
+{"t":1794720060000,"k":"ui","ui":{"frame":1794720060000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":20,"time":"2:16 / 4:00"}}
+{"t":1794720060500,"k":"ui","ui":{"frame":1794720060500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:16 / 4:00"}}
+{"t":1794720061000,"k":"ui","ui":{"frame":1794720061000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:17 / 4:00"}}
+{"t":1794720061500,"k":"ui","ui":{"frame":1794720061500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:17 / 4:00"}}
+{"t":1794720062000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":138600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720062000,"k":"ui","ui":{"frame":1794720062000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:18 / 4:00"}}
+{"t":1794720062500,"k":"ui","ui":{"frame":1794720062500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:18 / 4:00"}}
+{"t":1794720063000,"k":"event","event":"volume:local","data":0}
+{"t":1794720063000,"k":"ui","ui":{"frame":1794720063000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:19 / 4:00"}}
+{"t":1794720063500,"k":"ui","ui":{"frame":1794720063500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":0,"time":"2:19 / 4:00"}}
+{"t":1794720064000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":140600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720064000,"k":"ui","ui":{"frame":1794720064000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":0,"time":"2:20 / 4:00"}}
+{"t":1794720064500,"k":"ui","ui":{"frame":1794720064500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":0,"time":"2:20 / 4:00"}}
+{"t":1794720065000,"k":"ui","ui":{"frame":1794720065000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":0,"time":"2:21 / 4:00"}}
+{"t":1794720065500,"k":"ui","ui":{"frame":1794720065500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":0,"time":"2:21 / 4:00"}}
+{"t":1794720066000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":142600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720066000,"k":"ui","ui":{"frame":1794720066000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":0,"time":"2:22 / 4:00"}}
+{"t":1794720066500,"k":"ui","ui":{"frame":1794720066500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":0,"time":"2:22 / 4:00"}}
+{"t":1794720067000,"k":"ui","ui":{"frame":1794720067000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":0,"time":"2:23 / 4:00"}}
+{"t":1794720067500,"k":"ui","ui":{"frame":1794720067500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":0,"time":"2:23 / 4:00"}}
+{"t":1794720068000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":144600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720068000,"k":"ui","ui":{"frame":1794720068000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":0,"time":"2:24 / 4:00"}}
+{"t":1794720068500,"k":"ui","ui":{"frame":1794720068500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":0,"time":"2:24 / 4:00"}}
+{"t":1794720069000,"k":"ui","ui":{"frame":1794720069000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":0,"time":"2:25 / 4:00"}}
+{"t":1794720069500,"k":"ui","ui":{"frame":1794720069500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":0,"time":"2:25 / 4:00"}}
+{"t":1794720070000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":146600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720070000,"k":"event","event":"volume:local","data":100}
+{"t":1794720070000,"k":"ui","ui":{"frame":1794720070000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":0,"time":"2:26 / 4:00"}}
+{"t":1794720070500,"k":"ui","ui":{"frame":1794720070500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:26 / 4:00"}}
+{"t":1794720071000,"k":"ui","ui":{"frame":1794720071000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:27 / 4:00"}}
+{"t":1794720071500,"k":"ui","ui":{"frame":1794720071500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:27 / 4:00"}}
+{"t":1794720072000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":148600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720072000,"k":"ui","ui":{"frame":1794720072000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:28 / 4:00"}}
+{"t":1794720072500,"k":"ui","ui":{"frame":1794720072500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:28 / 4:00"}}
+{"t":1794720073000,"k":"event","event":"volume:local","data":64}
+{"t":1794720073000,"k":"ui","ui":{"frame":1794720073000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":100,"time":"2:29 / 4:00"}}
+{"t":1794720073500,"k":"ui","ui":{"frame":1794720073500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":64,"time":"2:29 / 4:00"}}
+{"t":1794720074000,"k":"event","event":"playback:state","data":{"is_playing":true,"progress_ms":150600,"item":{"name":"Track A","uri":"spotify:track:0aaaaaaaaaaaaaaaaaaaaa","duration_ms":240000},"device":{"name":"aria.fm (nova)"}}}
+{"t":1794720074000,"k":"ui","ui":{"frame":1794720074000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":64,"time":"2:30 / 4:00"}}
+{"t":1794720074500,"k":"ui","ui":{"frame":1794720074500,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":64,"time":"2:30 / 4:00"}}
+{"t":1794720075000,"k":"ui","ui":{"frame":1794720075000,"signed_in":true,"title":"Track A","artists":"Someone","play":"Pause","volume":64,"time":"2:31 / 4:00"}}
