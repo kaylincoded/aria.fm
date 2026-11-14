@@ -256,12 +256,6 @@ func TestPresets(t *testing.T) {
 			t.Errorf("flat preset must be all zeros, got %v", p.Gains)
 		}
 	}
-	if _, ok := PresetByName("rock"); !ok {
-		t.Error("PresetByName(rock) not found")
-	}
-	if _, ok := PresetByName("nope"); ok {
-		t.Error("PresetByName(nope) must not match")
-	}
 }
 
 // Band gains must clamp at ±MaxGainDB rather than accept wild values

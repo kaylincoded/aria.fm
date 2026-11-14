@@ -73,18 +73,6 @@ func Presets() []Preset {
 	return out
 }
 
-// PresetByName looks up a preset by name (case-sensitive, lowercase by
-// convention). Returns false for unknown names — callers treat that as
-// "custom" (user-authored gains).
-func PresetByName(name string) (Preset, bool) {
-	for _, p := range presets {
-		if p.Name == name {
-			return p, true
-		}
-	}
-	return Preset{}, false
-}
-
 // biquad holds normalized Direct-Form-I coefficients (a0 == 1).
 type biquad struct {
 	b0, b1, b2, a1, a2 float64

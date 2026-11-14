@@ -597,12 +597,6 @@ func (a *App) clearNonAudioCaches() {
 	}
 }
 
-// GetCurrentTrack returns the currently-playing track, or nil if nothing
-// is playing.
-func (a *App) GetCurrentTrack() (*types.Track, error) {
-	return a.api.GetCurrentlyPlaying(a.ctx)
-}
-
 // GetPlaybackState returns the current player snapshot.
 func (a *App) GetPlaybackState() (*types.PlaybackState, error) {
 	return a.api.GetPlaybackState(a.ctx)
