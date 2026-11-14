@@ -55,3 +55,35 @@ func raceRuns(t *testing.T, top string) (n int, without []string) {
 	walkTree(t, top, check, ".md", ".yml", ".yaml", ".sh", ".toml", ".go")
 	return n, without
 }
+
+// Every whole-tree test run in CI and the Taskfile carries a -timeout
+// (aria.fm-i24e.36): cmd/aria.fm takes about nine minutes without the race
+// detector on this machine and more on CI's small shared runner, and go
+// test's 10-minute default ended pipeline 3067905892's check job in a
+// goroutine dump while a test was still drawing.
+func TestWholeTreeTestRunsCarryATimeout(t *testing.T) {
+	for _, rel := range []string{".gitlab-ci.yml", "Taskfile.yml"} {
+		found := false
+		for i, line := range strings.Split(read(t, rel), "\n") {
+			code := strings.TrimSpace(line)
+			if strings.HasPrefix(code, "#") || !strings.Contains(code, "go test") || !strings.Contains(code, "./...") {
+				continue
+			}
+			found = true
+			if !strings.Contains(code, "-timeout") {
+				t.Errorf("%s:%d runs the whole tree's tests without -timeout: %s", rel, i+1, code)
+			}
+		}
+		if !found {
+			t.Errorf("%s runs no whole-tree go test; the check is not reading what runs the suite", rel)
+		}
+	}
+	// And CI runs it on the desktop's runner, where it takes nine minutes,
+	// not on a 2-vCPU shared one.
+	ci := read(t, ".gitlab-ci.yml")
+	start := strings.Index(ci, "\ncheck:\n")
+	end := strings.Index(ci[start+1:], "\n  script:")
+	if start < 0 || end < 0 || !strings.Contains(ci[start:start+1+end], "tags: [self-hosted]") {
+		t.Errorf(".gitlab-ci.yml's check job does not ask for the self-hosted runner (tags: [self-hosted])")
+	}
+}
