@@ -71,7 +71,7 @@ func setPlaying(b *SoakRun, from, to int64, is bool) {
 func dropFrames(b *SoakRun, event string, from, to int64) {
 	var out []Frame
 	for _, f := range b.Frames {
-		if !(f.Event == event && f.T > from && f.T < to) {
+		if f.Event != event || f.T <= from || f.T >= to {
 			out = append(out, f)
 		}
 	}
@@ -118,7 +118,7 @@ func TestSoakRed(t *testing.T) {
 		{"I0: a mid-run hole in the PCM record is UNKNOWN, not silence", func(b *SoakRun) {
 			var keep []RMS
 			for _, r := range b.RMS {
-				if !(r.T > sT0+20*minute && r.T < sT0+25*minute) {
+				if r.T <= sT0+20*minute || r.T >= sT0+25*minute {
 					keep = append(keep, r)
 				}
 			}
@@ -129,7 +129,7 @@ func TestSoakRed(t *testing.T) {
 		{"I1: a sampler that stops mid-run is a gap, not a quiet hour", func(b *SoakRun) {
 			var keep []Sample
 			for _, s := range b.Samples {
-				if !(s.T > sT0+30*minute && s.T < sT0+31*minute) {
+				if s.T <= sT0+30*minute || s.T >= sT0+31*minute {
 					keep = append(keep, s)
 				}
 			}
