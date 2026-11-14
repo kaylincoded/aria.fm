@@ -7,10 +7,10 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// The lyrics and queue track's fixture data (aria.fm-epux.6): synced lyrics
-// for the playing track, an unsynced blob, a track Spotify has none for, and
-// one whose fetch fails, so every state of LyricsPage is reachable without an
-// account.
+// The Lyrics page's and the queue's fixture data (aria.fm-epux.6): synced
+// lyrics for the playing track, an unsynced blob, a track Spotify has none
+// for, and one whose fetch fails, so every state of LyricsPage is
+// reachable without an account.
 
 func (f *fixture) GetLyrics(uri string) (*types.Lyrics, error) {
 	f.record("lyrics")

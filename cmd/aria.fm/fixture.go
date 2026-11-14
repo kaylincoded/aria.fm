@@ -149,8 +149,8 @@ var fixtureSongs = []types.Track{
 	fixtureTrack("Midnight Lucidity", "Creature In The Black Night", 231_000, 1),
 }
 
-// fixtureArt is the artwork a track's own fixture file registers past the
-// album covers, appended in its init.
+// fixtureArt is the artwork a page's fixture file registers past the album
+// covers, appended in its init.
 var fixtureArt []func(*artwork)
 
 // fixtureHues tint each fixture cover: the first three are the Liked
