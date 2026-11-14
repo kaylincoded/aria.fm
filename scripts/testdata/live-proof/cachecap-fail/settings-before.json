@@ -1,0 +1,16 @@
+{
+  "cache": {
+    "audio_limit_bytes": 8589934592
+  },
+  "volume": 64,
+  "theme": {
+    "id": "aria-dark"
+  },
+  "normalisation": {
+    "mode": "auto"
+  },
+  "autoplay": "",
+  "updates": {
+    "channel": "stable"
+  }
+}

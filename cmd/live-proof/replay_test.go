@@ -130,3 +130,23 @@ func TestReplayTransport(t *testing.T) {
 		t.Errorf("why %v", why)
 	}
 }
+
+func TestReplayCacheCap(t *testing.T) {
+	dir := fixture(t, "cachecap-pass")
+	if err := runCacheCap([]string{dir}); err != nil {
+		t.Fatalf("a cap that took: %v", err)
+	}
+	dir = fixture(t, "cachecap-fail")
+	if err := runCacheCap([]string{dir}); err != errFailed {
+		t.Fatalf("a cap the disk and the session never got: %v", err)
+	}
+	// The draft snapshot missing: the control did not run, so nothing
+	// after it can pass.
+	dir = fixture(t, "cachecap-pass")
+	if err := os.Remove(filepath.Join(dir, "settings-draft.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCacheCap([]string{dir}); err != errFailed {
+		t.Errorf("no control: %v", err)
+	}
+}
