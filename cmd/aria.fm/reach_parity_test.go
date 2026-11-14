@@ -10,7 +10,7 @@ import (
 )
 
 // lib/reachability.test.ts, case for case, against reach.go
-// (aria.fm-cb0f.8). The frontend's null session and null reach are the
+// (aria.fm-cb0f.8). The 0.8.x app's null session and null reach are the
 // zero values here: an empty lifecycle and an empty ReachState, and
 // reachAgeMs's null is known false.
 

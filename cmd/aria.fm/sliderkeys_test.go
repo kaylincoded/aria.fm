@@ -46,13 +46,13 @@ func TestEveryModifiedArrowStepsTheVolume(t *testing.T) {
 			tt.Key(m.mods, a.key)
 			settle(tt)
 			if got := pbQuiet(calls); s.st.volume != was+a.by || !hasCall(got, "volume") {
-				t.Errorf("%s+%s on the focused volume slider: volume %v to %v, calls %q; a browser steps it by %v and the frontend sends it",
+				t.Errorf("%s+%s on the focused volume slider: volume %v to %v, calls %q; a browser steps it by %v and the 0.8.x app sends it",
 					m.name, a.name, was, s.st.volume, got, a.by)
 			}
 		}
 	}
 	if s.nav.current().kind != "album" {
-		t.Errorf("Alt+← on the focused volume slider went back to %q; the frontend leaves a focused range its arrows", s.nav.current().kind)
+		t.Errorf("Alt+← on the focused volume slider went back to %q; the 0.8.x app leaves a focused range its arrows", s.nav.current().kind)
 	}
 }
 
@@ -120,7 +120,7 @@ func TestEveryModifiedArrowStepsAnEQFader(t *testing.T) {
 			tt.Advance(time.Second) // the save's debounce
 			settle(tt)
 			if got := eqCalls(calls); p.gains[band] != was+a.by*0.5 || len(got) != 1 || got[0] != "set-eq:custom" {
-				t.Errorf("%s+%s on the focused %s fader: %v dB to %v, SetEQ calls %q; a browser steps it by %v and the frontend saves it",
+				t.Errorf("%s+%s on the focused %s fader: %v dB to %v, SetEQ calls %q; a browser steps it by %v and the 0.8.x app saves it",
 					m.name, a.name, name, was, p.gains[band], got, a.by*0.5)
 			}
 		}

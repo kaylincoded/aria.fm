@@ -5,7 +5,7 @@ import (
 )
 
 // lib/queueCount.ts reads GetQueue once at mount, so the bar shows what is
-// waiting as the window opens. The QA sweep saw the web's bar show "2" and
+// waiting as the window opens. The QA sweep saw the 0.8.x app's bar show "2" and
 // the native one nothing, with the same fixture (aria.fm-i24e.19.47): the
 // native app makes the same read, in loadLive, and the fixture the tests
 // draw (loadFixture) is loaded without it. This is that read, against the

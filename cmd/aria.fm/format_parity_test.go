@@ -44,7 +44,7 @@ func TestFmtTimeDoesNotCapAtAnHour(t *testing.T) {
 	}
 }
 
-// The web's rpc() puts the backend's code and status on the error's cause;
+// The 0.8.x app's rpc() puts the backend's code and status on the error's cause;
 // here the same two travel as the sentinel and the *webapi.APIError the
 // error wraps.
 

@@ -8,7 +8,7 @@ import (
 
 // lib/releaseDate.test.ts, case for case (aria.fm-cb0f.8). The failure these
 // prevent is an invented date: "1981" rendered as "January 1, 1981"
-// (aria.fm-px0i). The web's undefined and null are "" here.
+// (aria.fm-px0i). The 0.8.x app's undefined and null are "" here.
 
 func releaseDateCheck(t *testing.T, date, stated, want string) {
 	t.Helper()

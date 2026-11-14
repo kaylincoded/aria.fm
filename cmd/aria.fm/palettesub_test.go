@@ -37,10 +37,10 @@ func TestPalettePlaylistSubtitleEndsWithAnEllipsis(t *testing.T) {
 		}
 		panel := found(t, tt, "Command palette")
 		if end := panel.X + panel.W - 8; r.X+r.W > end+0.5 {
-			t.Errorf("%d wide at %v: the subtitle runs to x=%.1f past the row's text, which ends at %.1f; the frontend truncates it", c.w, c.zoom, r.X+r.W, end)
+			t.Errorf("%d wide at %v: the subtitle runs to x=%.1f past the row's text, which ends at %.1f; the 0.8.x app truncates it", c.w, c.zoom, r.X+r.W, end)
 		}
 		if !near1(r.H, 16*c.zoom) || row.H > 52*c.zoom+1 {
-			t.Errorf("%d wide at %v: the subtitle is %.1f tall and the row %.1f; one line, as the frontend's", c.w, c.zoom, r.H, row.H)
+			t.Errorf("%d wide at %v: the subtitle is %.1f tall and the row %.1f; one line, as the 0.8.x app's", c.w, c.zoom, r.H, row.H)
 		}
 		// The last 7px of the line, over the glyphs' upper half: a letter or
 		// digit cut by the row's edge inks it, an ellipsis' dots sit on the
@@ -57,7 +57,7 @@ func TestPalettePlaylistSubtitleEndsWithAnEllipsis(t *testing.T) {
 			}
 		}
 		if c.cut && inked > 0 {
-			t.Errorf("%d wide at %v: the line's last 7px are inked above the baseline (%d pixels): cut mid-glyph, where the frontend ends it with an ellipsis", c.w, c.zoom, inked)
+			t.Errorf("%d wide at %v: the line's last 7px are inked above the baseline (%d pixels): cut mid-glyph, where the 0.8.x app ends it with an ellipsis", c.w, c.zoom, inked)
 		}
 		if !c.cut && r.W < 116*c.zoom {
 			t.Errorf("%d wide at %v: the subtitle is %.1f wide, cut where it fits whole", c.w, c.zoom, r.W)

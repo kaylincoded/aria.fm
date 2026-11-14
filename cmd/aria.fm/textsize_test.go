@@ -14,7 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// near1 is within a half pixel: the frontend's boxes land on quarter and
+// near1 is within a half pixel: the 0.8.x app's boxes land on quarter and
 // half pixels, and so do these.
 func near1(got, want float32) bool { return math.Abs(float64(got-want)) <= 0.5 }
 
@@ -36,7 +36,7 @@ func TestLineBoxesMatchTheFrontend(t *testing.T) {
 	check := func(what string, got, want float32) {
 		t.Helper()
 		if !near1(got, want) {
-			t.Errorf("%s is %.2f, the frontend's is %.2f", what, got, want)
+			t.Errorf("%s is %.2f, the 0.8.x app's is %.2f", what, got, want)
 		}
 	}
 	const bar = 800 - barH // the bar's top, where the sidebar ends
@@ -80,7 +80,7 @@ func TestLineBoxesMatchTheFrontend(t *testing.T) {
 
 		// Below sm the cover is 36 and the text still 40: the row was 48
 		// and the pitch 50, so the window showed ten rows for the
-		// frontend's nine.
+		// 0.8.x app's nine.
 		_, tt, _ = newTestShell(t, 420, 800, false)
 		row, next = found(t, tt, fixtureSongs[0].Name), found(t, tt, fixtureSongs[1].Name)
 		check("a row below sm, was 48:", row.H, 52)
@@ -88,7 +88,7 @@ func TestLineBoxesMatchTheFrontend(t *testing.T) {
 		// What fits whole between the first row's top and the bar, at that
 		// pitch (the rows are 2 apart).
 		if whole := int((bar - row.Y + 2) / (next.Y - row.Y)); whole != 9 {
-			t.Errorf("%d whole rows at 420 wide, the frontend shows 9 (this showed 10)", whole)
+			t.Errorf("%d whole rows at 420 wide, the 0.8.x app shows 9 (this showed 10)", whole)
 		}
 	})
 
@@ -123,7 +123,7 @@ func TestLineBoxesMatchTheFrontend(t *testing.T) {
 
 // globals.css sets the body 0.01em tight, which is 0.16px on every text
 // whatever its size. Without it a label ran about 1% wide and a name that
-// fits its card in the frontend was cut ("Nothing Lasts Forev..." at 1100
+// fits its card in the 0.8.x app was cut ("Nothing Lasts Forev..." at 1100
 // wide, aria.fm-i24e.19.38).
 func TestTextIsTrackedAsTheBody(t *testing.T) {
 	plain := func(text string, size float32) float32 {
@@ -135,7 +135,7 @@ func TestTextIsTrackedAsTheBody(t *testing.T) {
 		return w
 	}
 	_, tt, _ := newTestShell(t, 1100, 800, false)
-	// A line that hugs its text: 125 wide untracked, 120.2 in the frontend.
+	// A line that hugs its text: 125 wide untracked, 120.2 in the 0.8.x app.
 	const caption = "Liked Songs · 412 tracks"
 	got := found(t, tt, caption).W
 	if want := measureSans(caption, textXS.px); !near1(got, want) || got > plain(caption, textXS.px)-2 {
@@ -149,7 +149,7 @@ func TestTextIsTrackedAsTheBody(t *testing.T) {
 	// The card, less its p-2, is the room the name has.
 	room := found(t, tt, name).W - 16
 	if w := measureSans(name, textSM.px); w > room {
-		t.Errorf("%q is %.1f wide in a card's %.1f: cut short where the frontend fits it", name, w, room)
+		t.Errorf("%q is %.1f wide in a card's %.1f: cut short where the 0.8.x app fits it", name, w, room)
 	}
 	if w := plain(name, textSM.px); w <= room {
 		t.Errorf("%q untracked is %.1f in a card's %.1f: this no longer tells the tracking from none", name, w, room)
@@ -294,7 +294,7 @@ func TestInlineBoxesSitOnTheLinesBaseline(t *testing.T) {
 func first(a, _ float32) float32  { return a }
 func second(_, b float32) float32 { return b }
 
-// The two stage headlines stand in the frontend's lines (setLines), where
+// The two stage headlines stand in the 0.8.x app's lines (setLines), where
 // MyGo's own line was the font's ascent plus descent: 60 a line for the
 // sign-in headline's 52 (leading-[1.04] at 50px) and 37 for the credential
 // stage's 36 (text-3xl), so the second line and everything under it sat
@@ -404,7 +404,7 @@ func TestStageHeadlinesStandInTheFrontendsLines(t *testing.T) {
 						t.Fatalf("line %d: no %q where %q would start a line at %.0f,%.0f: the headline doesn't break there", i+1, line[at:at+1], line, x0, top*win.scale)
 					}
 					if foot+1 != want {
-						t.Errorf("line %d (%q): its baseline is on row %d, the frontend's on %d (%v under the line's top at %v)",
+						t.Errorf("line %d (%q): its baseline is on row %d, the 0.8.x app's on %d (%v under the line's top at %v)",
 							i+1, line, foot+1, want, z.baseline(), top)
 					}
 					baselines = append(baselines, foot+1)
@@ -412,7 +412,7 @@ func TestStageHeadlinesStandInTheFrontendsLines(t *testing.T) {
 				if len(baselines) == 2 {
 					want := int(halfUp((halfUp(box.Y+z.line)+z.baseline())*win.scale) - halfUp((halfUp(box.Y)+z.baseline())*win.scale))
 					if pitch := baselines[1] - baselines[0]; pitch != want {
-						t.Errorf("the lines are %d apart, the frontend's %d (a line height of %.2f)", pitch, want, z.line*win.scale)
+						t.Errorf("the lines are %d apart, the 0.8.x app's %d (a line height of %.2f)", pitch, want, z.line*win.scale)
 					}
 				}
 			})

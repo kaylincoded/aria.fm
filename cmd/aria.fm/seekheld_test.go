@@ -8,7 +8,7 @@ import (
 )
 
 // aria.fm-i24e.19.47: the seek line held while what it seeks in goes away.
-// The web's input goes `disabled` (idle || parked), a disabled input gets no
+// The 0.8.x app's input goes `disabled` (idle || parked), a disabled input gets no
 // pointerup, so commitSeek never runs: no Seek for a track that is gone, or
 // through a transport that is parked.
 

@@ -78,7 +78,7 @@ func TestArtworkUsesTheImageCache(t *testing.T) {
 }
 
 // A URL the proxy won't serve loads directly, as the proxy's 302 does; its
-// frost has nothing to fall back to, as the web's 404.
+// frost has nothing to fall back to, as the 0.8.x app's 404.
 func TestArtworkLoadsUnproxiedURLsDirectly(t *testing.T) {
 	data := pngBytes(t)
 	var direct atomic.Int32

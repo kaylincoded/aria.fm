@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Signed out, the web binds no global keys at all (useGlobalShortcuts'
+// Signed out, the 0.8.x app binds no global keys at all (useGlobalShortcuts'
 // effect returns on `!signedIn`), so Space presses the focused button as it
 // does anywhere. The root claimed it for the transport before the stage had
 // decided there was no transport (aria.fm-i24e.19.47).

@@ -130,7 +130,7 @@ func TestShaderFieldHoldsItsColorsWhileUnfocused(t *testing.T) {
 }
 
 // The seek line under an unfocused window (aria.fm-i24e.24). Unfocused is not
-// hidden: the line goes on gliding, as the frontend's rAF loop does on blur.
+// hidden: the line goes on gliding, as the 0.8.x app's rAF loop does on blur.
 // What it must not do is take the stopped field with it. MyGo v0.7.3 paints
 // a frame that only a Draw asked for by running that Draw alone
 // (ui/repaint.go), so the field's own Draw is not called; and its renderers

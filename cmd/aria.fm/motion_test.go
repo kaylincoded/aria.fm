@@ -179,7 +179,7 @@ func TestReducedMotionSeekLineSteps(t *testing.T) {
 //
 // The cross-fade is read as a dip: both layers are part-way through, and
 // with ordinary alpha — MyGo has no plus-lighter, which is what the
-// frontend sums them with — the page passes below either end on the way.
+// 0.8.x app summed them with — the page passes below either end on the way.
 // A cut would step from one end straight to the other.
 func TestPageStackSlidesAndFades(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
@@ -255,7 +255,7 @@ func TestPageStackSlidesAndFades(t *testing.T) {
 	}
 }
 
-// Under reduced motion a page change is a cut: the frontend's media query
+// Under reduced motion a page change is a cut: the 0.8.x app's media query
 // sets `transition: none`, so one frame later the window already reads
 // what it will read at rest — the base, and the card over it.
 func TestReducedMotionPageChangeIsInstant(t *testing.T) {

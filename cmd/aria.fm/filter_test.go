@@ -31,11 +31,11 @@ func TestSlashSelectsTheFilterText(t *testing.T) {
 	tt.Type("x")
 	settle(tt)
 	if s.songs.filter != "x" {
-		t.Errorf("\"/\" focused the filter without selecting its text: typing gave %q, the web gives \"x\"", s.songs.filter)
+		t.Errorf("\"/\" focused the filter without selecting its text: typing gave %q, the 0.8.x app gives \"x\"", s.songs.filter)
 	}
 }
 
-// normQuery drops the combining marks the web's does and no others:
+// normQuery drops the combining marks the 0.8.x app's does and no others:
 // lib/libraryFilter.tsx:28-33 is toLowerCase, NFD, then a strip of U+0300
 // to U+036F. Marks outside that block carry meaning in their scripts and
 // stay, so Japanese, Hindi and Hebrew don't match more loosely here than
@@ -54,11 +54,11 @@ func TestFilterFoldsOnlyTheWebsMarks(t *testing.T) {
 		{"Straße", "strasse"},
 	} {
 		if got := normQuery(c.in); got != c.want {
-			t.Errorf("normQuery(%q) = %q (%+q), the web gives %q (%+q)", c.in, got, got, c.want, c.want)
+			t.Errorf("normQuery(%q) = %q (%+q), the 0.8.x app gives %q (%+q)", c.in, got, got, c.want, c.want)
 		}
 	}
 	if has("ばなな", normQuery("はなな")) {
-		t.Error("a typed \"はなな\" matches \"ばなな\": the filter drops Japanese voicing marks, which the web's does not")
+		t.Error("a typed \"はなな\" matches \"ばなな\": the filter drops Japanese voicing marks, which the 0.8.x app's does not")
 	}
 	if !has("ばなな", normQuery("ばな")) {
 		t.Error("a typed \"ばな\" doesn't match \"ばなな\"")

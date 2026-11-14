@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// The log rotates at open, one .1 generation, as Electron's sidecar-log and
-// aria-server's logging_windows do (aria.fm-zj0k): on disk it caps at about
+// The log rotates at open, one .1 generation, as the 0.8.x app's sidecar-log
+// and aria-server's logging_windows did (aria.fm-zj0k): on disk it caps at about
 // twice the threshold.
 func TestOpenLogRotatesAtOpen(t *testing.T) {
 	dir := t.TempDir()
