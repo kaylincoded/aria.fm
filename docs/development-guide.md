@@ -131,7 +131,7 @@ and Linux desktop metadata.
 task test                 # stages cdylib, then go test ./...
 go test ./cmd/aria.fm     # the UI tests alone (~7 min)
 task test:race            # go test -race -count=1 -timeout 60m ./... (~30 min)
-task lint                 # a pinned golangci-lint through go run (below)
+task lint                 # a pinned golangci-lint, four targets, zero findings (below)
 ```
 
 Under the race detector `cmd/aria.fm` alone takes about 28 minutes, so a
@@ -140,28 +140,52 @@ package, and a run that hits it ends in a goroutine dump and `FAIL` that looks
 like a broken test. `go test -race -timeout 60m ./cmd/aria.fm` for the UI
 package by itself. It is not a CI gate.
 
-`task lint` needs a golangci-lint built with a Go at least as new as the `go`
-line in `go.mod` (1.27.3 now), so it does not use an installed one. It runs
+`task lint` is a CI gate at zero findings (aria.fm-i24e.29): the `lint` job
+beside `check` runs the same pinned release and fails the pipeline on any
+finding. Both lint four targets, because a file built for one GOOS is seen
+only under it (the updater's swap and bundle code, the Windows process
+checks): linux/amd64, darwin/amd64, darwin/arm64 and windows/amd64, with
+`CGO_ENABLED=0` and an empty `librespot_ffi.dylib` (or `.so`) stand-in for
+the loader that is not the host's, as the cross gates use.
+
+It needs a golangci-lint built with a Go at least as new as the `go` line in
+`go.mod` (1.27.3 now), so it does not use an installed one. It builds
 
 ```bash
-go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run ./...
+GOBIN="$PWD/build/tools" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 ```
 
-which builds that release with the toolchain `go.mod` selects (the first run
-downloads it and takes a few minutes; later ones use the build cache) and
-adds nothing to `go.mod`. An installed linter built with an older Go stops
-before linting anything: "the Go language version (go1.26) used to build
-golangci-lint is lower than the targeted Go version (1.27.3)", exit 3.
-v2.14.0 is the first release that lints this module: 2.13 announces Go 1.27
-support but its `golang.org/x/tools` (0.49) cannot read go1.27.3's export
-data, and every package fails in `typecheck`. When the `go` line moves to a
-new Go minor, expect to move this pin with it.
+with the toolchain `go.mod` selects (the first run downloads it and takes a
+few minutes; later ones use the build cache), for the host whatever GOOS it
+then lints (a `go run` under `GOOS=darwin` builds a binary this machine
+cannot execute), and adds nothing to `go.mod`. An installed linter built
+with an older Go stops before linting anything: "the Go language version
+(go1.26) used to build golangci-lint is lower than the targeted Go version
+(1.27.3)", exit 3. v2.14.0 is the first release that lints this module: 2.13
+announces Go 1.27 support but its `golang.org/x/tools` (0.49) cannot read
+go1.27.3's export data, and every package fails in `typecheck`. When the
+`go` line moves to a new Go minor, expect to move this pin with it, in the
+Taskfile and `.gitlab-ci.yml` together (`internal/repocheck/lint_test.go`
+fails when they differ).
 
-There is no `.golangci.yml`, so it runs the default linters (errcheck, govet,
-ineffassign, staticcheck, unused). It is not a CI gate: on the tree it was
-first run on it reports 145 findings (errcheck 111, staticcheck 26, unused 6,
-ineffassign 2; 84 of them in test files), the largest group unchecked errors
-from `Close` (39), and none has been triaged.
+`.golangci.yml` runs the default linters (errcheck, govet, ineffassign,
+staticcheck, unused) and excludes nothing. The tree was taken to zero from
+157 findings on linux (errcheck 121, staticcheck 28, unused 6, ineffassign
+2; 96 of them in test files), plus 11 seen only on darwin or windows. The
+conventions that came out of it:
+
+- An error that is right to ignore (a `Close` after reading, a cleanup on a
+  path that already failed, a warm-up `load` whose error the reading view
+  surfaces) is discarded at the call with `_ =`, or
+  `defer func() { _ = f.Close() }()`, so a reader sees it was a decision.
+- One that matters (a write, the close of a written file, a save) is
+  handled: returned, logged once in the style around it, or surfaced.
+- In tests, a setup step whose failure would make the test meaningless
+  (`tt.Click`, writing a fixture file) fails it with `t.Fatal`.
+- A deliberate staticcheck pattern keeps a `//nolint:staticcheck // reason`
+  on its line, and only where changing the code would be worse. There are
+  two: oto's deprecated `Player.Reset` (`internal/audio/backend_oto.go`) and
+  the windows-only always-true swap check (`internal/updater/updater.go`).
 
 The UI tests in `cmd/aria.fm` drive the real views against a fixture
 `Backend`; many are parity tests against the old interface (see
