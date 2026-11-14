@@ -11,8 +11,8 @@ import (
 // The chords are the discoverable half of Preferences ▸ General's stepper:
 // mod +/-/0 anywhere in the app. Native zoom is the window's, not CSS —
 // Context.SetZoom lays the view out in a window 1/z its size and draws it
-// at z the resolution, which is what the shell's webFrame zoom did for the
-// web client.
+// at z the resolution, which is what the 0.8.x Electron shell's webFrame
+// zoom did.
 
 func init() { registerOverlay("zoom-hud", (*shell).zoomHud) }
 
@@ -24,8 +24,19 @@ var zoomSteps = []float32{0.8, 0.9, 1, 1.1, 1.25, 1.5}
 
 const defaultZoom float32 = 1
 
-// zoomHoldMS is how long the readout stays up after the last step.
+// zoomHold is how long the readout stays up after the last step.
 const zoomHold = 1500 * time.Millisecond
+
+// ZoomHud.tsx's slide: in from above on a deceleration, out on an
+// acceleration, like the press states. zoomPillH is the pill's height
+// (py-1.5, a text-xs line and the border), so it can park 160% of it above
+// the window's top edge, fully clear, as the TSX's translateY(-160%) does.
+var (
+	zoomIn  = ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.CubicBezier(0.22, 1, 0.36, 1)}
+	zoomOut = ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(0.4, 0, 1, 1)}
+)
+
+const zoomPillH = 30
 
 // zoomState is the module state lib/zoom.ts keeps: the factor, and when it
 // last announced itself. announced is zero until the first change, so the
@@ -91,8 +102,11 @@ func abs32(v float32) float32 {
 
 // zoomHud is ZoomHud.tsx, and the chords that drive it. A keyboard zoom has
 // no visible control, so this pill shows the scale you landed on, then
-// leaves. Top center, the one band no other surface owns; its slide is the
-// motion track's (aria.fm-epux.9), so the end states are drawn here.
+// leaves. Top center, the one band no other surface owns. It slides in from
+// above and back out, and stays built once it has shown, as the TSX's
+// stays mounted: the first readout appears in place and every later one
+// slides in. Parked, it is hidden rather than only transparent. With less
+// motion asked for it appears and goes at once.
 func (s *shell) zoomHud(c *ui.Context, _ float32) {
 	k := &s.k
 	z := s.zoom()
@@ -127,16 +141,24 @@ func (s *shell) zoomHud(c *ui.Context, _ float32) {
 	// Every step restarts the clock, so holding the chord down keeps the
 	// readout up and it dismisses once you stop, not mid-gesture.
 	left := zoomHold - now.Sub(z.announced)
-	if left <= 0 {
-		return
+	shown := left > 0
+	if shown {
+		c.After(left)
 	}
-	c.After(left)
 	ui.Overlay(c, func() {
 		w, _ := c.Size()
-		s.body(ui.Row(c)).Key("zoom-hud").Absolute().Top(12).Left(0).Width(w).Justify(ui.Center).Children(func() {
+		s.body(ui.Row(c)).Key("zoom-hud").Absolute().Top(0).Left(0).Width(w).Justify(ui.Center).Children(func() {
 			// bg-card/90 over a backdrop-blur-md (backdropblur.go).
 			pill := ui.Row(c).PaddingX(14).PaddingY(6).Gap(6).Radius(roundFull).AlignItems(ui.Center).
 				BorderWidth(1).BorderColor(k.border).Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1))
+			y, o, a := float32(12), float32(1), zoomIn
+			if !shown {
+				y, o, a = -1.6*zoomPillH, 0, zoomOut
+			}
+			if !reduceMotion(c) {
+				y, o = pill.AnimateTo("y", y, a), pill.AnimateTo("o", o, a)
+			}
+			pill.Translate(0, y).Opacity(o).Hidden(!shown && pill.Settled("y") && pill.Settled("o"))
 			backdropBlur(pill, 12, withAlpha(k.card, 0.9), -1).Children(func() {
 				// Labeled: a bare "125%" could be volume or anything else.
 				textXS.on(ui.Text(c, "Scale:")).TextColor(k.mutedForeground)
