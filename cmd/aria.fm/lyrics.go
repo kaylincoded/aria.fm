@@ -96,6 +96,7 @@ func (s *shell) lyricsBody(c *ui.Context, w float32) {
 	k := &s.k
 	t := s.st.track
 	if t == nil {
+		s.rig.lyrics("no-track", nil, nil)
 		s.lyricsShell(c, "no-track", func() {
 			s.emptyState(c, "empty", thinIcon("music-2", 1.25), 40,
 				"Nothing playing", "Start a track to see its lyrics here.", nil)
@@ -106,6 +107,7 @@ func (s *shell) lyricsBody(c *ui.Context, w float32) {
 	ly, done, err := load(s, key, func(b Backend) (*types.Lyrics, error) { return b.GetLyrics(t.URI) })
 	switch {
 	case !done:
+		s.rig.lyrics("loading", nil, nil)
 		s.lyricsShell(c, "loading", func() {
 			ui.Row(c).PaddingY(64).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 				textXS.on(ui.Text(c, strings.ToUpper("loading…"))).LetterSpacing(1.2).
@@ -113,6 +115,7 @@ func (s *shell) lyricsBody(c *ui.Context, w float32) {
 			})
 		})
 	case err != nil:
+		s.rig.lyrics("error", nil, err)
 		s.lyricsShell(c, "error", func() {
 			s.emptyState(c, "empty", thinIcon("music-2", 1.25), 40, "Lyrics failed to load", err.Error(), func() {
 				b := ui.ButtonBase(c.Key("retry")).PaddingX(12).PaddingY(6).Radius(rounded).Label("Retry")
@@ -132,16 +135,19 @@ func (s *shell) lyricsBody(c *ui.Context, w float32) {
 			})
 		})
 	case ly == nil:
+		s.rig.lyrics("unavailable", nil, nil)
 		s.lyricsShell(c, "unavailable", func() {
 			s.emptyState(c, "empty", thinIcon("music-2", 1.25), 40,
 				"No lyrics available", "Spotify doesn't have lyrics for this track.", nil)
 		})
 	case len(ly.Lines) == 0:
 		// The same title with no hint: the blob arrived, and is empty.
+		s.rig.lyrics("no-lines", ly, nil)
 		s.lyricsShell(c, "no-lines", func() {
 			s.emptyState(c, "empty", thinIcon("music-2", 1.25), 40, "No lyrics available", "", nil)
 		})
 	default:
+		s.rig.lyrics("lines", ly, nil)
 		s.lyricsLines(c, t.URI, ly, w)
 	}
 }

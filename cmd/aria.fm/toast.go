@@ -149,6 +149,7 @@ func (s *shell) drawToasts(c *ui.Context) {
 		// of the window to be that in (aria.fm-i24e.19.32).
 		s.body(ui.Column(c)).Absolute().Top(16).Right(16).MaxWidth(min(384, w-16)).Gap(8).Children(func() {
 			for _, t := range live {
+				s.rig.toast(t.msg)
 				border, ink := k.border, k.foreground
 				switch t.kind {
 				case toastError:
