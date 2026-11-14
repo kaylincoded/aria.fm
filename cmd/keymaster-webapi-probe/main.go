@@ -239,7 +239,7 @@ func (c *client) playlistWrite() check {
 	}
 
 	add, _ := json.Marshal(map[string]any{"uris": []string{"spotify:track:" + probeTrackID}})
-	code, body = c.do("POST", "/v1/playlists/"+pl.ID+"/tracks", add)
+	code, _ = c.do("POST", "/v1/playlists/"+pl.ID+"/tracks", add)
 	addNote := "create+add"
 	if code/100 != 2 {
 		addNote = fmt.Sprintf("create ok, add %d", code)
