@@ -13,11 +13,11 @@
 #   release  on a tag: create a GitLab release whose asset links point at
 #            the uploaded packages, so the in-app self-updater finds them.
 #
-# Verify on GitLab before relying on it:
-#   - a Linux runner is available to the project;
-#   - the public project's generic package registry is downloadable
-#     without auth (the self-updater fetches the asset unauthenticated);
-#   - the golang:1.27 image tag exists (pin a digest if it drifts).
+# What it relies on, outside this file:
+#   - a Linux docker runner available to the project;
+#   - the public project's generic package registry downloadable without
+#     auth (the self-updater fetches the asset unauthenticated);
+#   - the golang:1.27-trixie image tag (pin a digest if it drifts).
 
 stages:
   - check
