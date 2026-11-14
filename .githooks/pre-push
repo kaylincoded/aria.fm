@@ -25,6 +25,21 @@ if command -v bd >/dev/null 2>&1; then
   fi
 fi
 
+# --- every close carries its proof ----------------------------------------
+# The issue database is not in git, so CI cannot see a close; this machine
+# can (aria.fm-7qpv). It blocks a push while any close since the rule began
+# lacks Proof:, Verified: or WAIVED:. Without bd there is nothing to read,
+# and it says so without blocking: a clone with no database closed nothing.
+if command -v bd >/dev/null 2>&1; then
+  if ! scripts/check-close-proof.sh >&2; then
+    echo "pre-push: a close lacks its proof, or the database could not be read (above)." >&2
+    echo "          Skip deliberately with git push --no-verify" >&2
+    exit 1
+  fi
+else
+  echo "pre-push: bd not installed — the close-proof check has nothing to read." >&2
+fi
+
 # --- container parity ------------------------------------------------------
 if [ "${SKIP_CI_LOCAL:-0}" = "1" ]; then
   echo "pre-push: SKIP_CI_LOCAL=1 — skipping the container run." >&2

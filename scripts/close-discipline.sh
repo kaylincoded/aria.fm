@@ -67,7 +67,7 @@ q "SELECT DATE_FORMAT(closed_at,'%Y-%m') AS m,
 echo
 echo "A bare close is a reason that is empty or literally \"Closed\". A proof"
 echo "close carries Proof: or Verified:. Both are counted by scripts/proof-gate.sh"
-echo "at close time and by scripts/check-close-proof.sh in CI."
+echo "at close time and by scripts/check-close-proof.sh before each push."
 
 if [ "${1:-}" = "--check" ]; then
   echo
