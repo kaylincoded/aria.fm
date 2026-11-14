@@ -70,10 +70,10 @@ func TestTheCheckJobVetsLinux(t *testing.T) {
 	if vet < 0 {
 		t.Fatal(".gitlab-ci.yml's check job has no `go vet ./...` for the runner's own target")
 	}
-	// The test line carries a -timeout (aria.fm-i24e.36); its position is
-	// what matters here, so match the command, not its flags.
+	// The test line carries flags and a log (aria.fm-i24e.36, .37); its
+	// position is what matters here, so match the command, not the rest.
 	test := -1
-	if m := regexp.MustCompile(`\n    - go test (-timeout \S+ )?\./\.\.\.\n`).FindStringIndex(ci); m != nil {
+	if m := regexp.MustCompile(`\n    - [^\n]*go test [^\n]*\./\.\.\.[^\n]*\n`).FindStringIndex(ci); m != nil {
 		test = m[0]
 	}
 	build := strings.Index(ci, "\nbuild:\n")

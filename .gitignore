@@ -44,3 +44,4 @@ Thumbs.db
 
 # perf-harness run reports (scripts/perf-harness.sh)
 /artifacts/
+/go-test.log
