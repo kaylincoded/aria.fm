@@ -5,17 +5,15 @@
 .beads-credential-key
 .beads/
 
-# Go build output
-/aria
-/aria.exe
+# Go build output: `go build ./cmd/aria.fm` with no -o, and the packages
 /aria.fm
+/aria.fm.exe
 /dist/
 *.test
 *.out
 
-# Build output — ignore everything under build/ except dev config
-/build/*
-!/build/config.yml
+# task dev's build/bin, task lint's build/tools
+/build/
 
 # scripts/package-native.sh's copy of mygo.json while it stamps the version,
 # and mygo dev's development app.
@@ -28,17 +26,13 @@
 *.swp
 *.swo
 
-# Playwright MCP session artifacts
-.playwright-mcp/
-
 # OS junk
 .DS_Store
 Thumbs.db
 
-# Secrets / local config
+# Secrets
 .env
 .env.local
-/config.local.*
 
 # Stray binaries from `go build ./cmd/<x>` with no -o
 /credits-probe
@@ -47,9 +41,6 @@ Thumbs.db
 
 # gitlab-ci-local scratch (container state + artifacts)
 .gitlab-ci-local/
-
-# task dev's build
-/build/bin/
 
 # perf-harness run reports (scripts/perf-harness.sh)
 /artifacts/
