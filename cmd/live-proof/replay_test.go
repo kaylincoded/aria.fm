@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -109,5 +110,23 @@ func TestReplaySoak(t *testing.T) {
 	}
 	if v := verdictOf(t, dir); v["verdict"] != "inconclusive" {
 		t.Errorf("with one recorder: %v", v["verdict"])
+	}
+}
+
+func TestReplayTransport(t *testing.T) {
+	dir := fixture(t, "transport-pass")
+	if err := runTransport([]string{dir}); err != nil {
+		t.Fatalf("a working run: %v", err)
+	}
+	if v := verdictOf(t, dir); v["pass"] != true || len(v["rows"].([]any)) != 14 {
+		t.Errorf("verdict pass=%v rows=%d", v["pass"], len(v["rows"].([]any)))
+	}
+	dir = fixture(t, "transport-fail")
+	if err := runTransport([]string{dir}); err != errFailed {
+		t.Fatalf("a capture deaf to the app: %v", err)
+	}
+	why, _ := verdictOf(t, dir)["why"].([]any)
+	if len(why) == 0 || !strings.Contains(why[0].(string), "not measuring this app") {
+		t.Errorf("why %v", why)
 	}
 }

@@ -60,6 +60,8 @@ func main() {
 		err = runSoak(args)
 	case "rms":
 		err = runRMS(args)
+	case "transport":
+		err = runTransport(args)
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 		return

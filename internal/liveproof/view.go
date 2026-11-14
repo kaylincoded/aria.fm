@@ -123,3 +123,12 @@ func ToldNothing(lg *Log, from, to int64) bool {
 	}
 	return false
 }
+
+// MarshalJSON writes an absent Opt as null and a present one as its
+// number.
+func (o Opt) MarshalJSON() ([]byte, error) {
+	if !o.OK {
+		return []byte("null"), nil
+	}
+	return []byte(fmt.Sprint(o.V)), nil
+}
