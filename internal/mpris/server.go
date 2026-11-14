@@ -411,3 +411,14 @@ func playerIntrospect() introspect.Interface {
 		},
 	}
 }
+
+// desktopEntry is the app's desktop file without ".desktop", which an MPRIS
+// client uses to find the player's icon and launcher: aria-fm.desktop from
+// the packages and the AppImage, and under Flatpak the app id, which is
+// what its desktop file is named.
+func desktopEntry(getenv func(string) string) string {
+	if id := getenv("FLATPAK_ID"); id != "" {
+		return id
+	}
+	return "aria-fm"
+}

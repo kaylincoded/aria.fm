@@ -37,11 +37,6 @@ func (s *shell) pendingWhatsNew() {
 	})
 }
 
-// setWhatsNewAutoShow is Preferences ▸ About's toggle.
-func (s *shell) setWhatsNewAutoShow(on bool) {
-	s.do("whats-new-auto-show", "Could not save", func() error { return s.b.SetWhatsNewAutoShow(on) })
-}
-
 func (s *shell) whatsNewModal(c *ui.Context, w float32) {
 	k := &s.k
 	st := featureState(s, "whats-new", func() *whatsNew { return &whatsNew{} })

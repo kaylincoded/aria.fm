@@ -43,7 +43,7 @@ type toasts struct {
 
 // toast pushes a message, as toast.push does; an identical one already
 // showing stands for it instead of stacking. It returns the toast's id, for
-// updateToast and dismissToast.
+// dismissToast.
 func (s *shell) toast(msg string, kind toastKind, icon string) int {
 	return s.addToast(msg, kind, icon, false)
 }
@@ -72,24 +72,6 @@ func (s *shell) addToast(msg string, kind toastKind, icon string, sticky bool) i
 	s.toasts.next++
 	s.toasts.items = append(s.toasts.items, toastItem{id: s.toasts.next, msg: msg, kind: kind, icon: icon, sticky: sticky})
 	return s.toasts.next
-}
-
-// updateToast changes a showing toast's message, kind or icon.
-func (s *shell) updateToast(id int, msg string, kind toastKind, icon string) {
-	for i := range s.toasts.items {
-		if t := &s.toasts.items[i]; t.id == id && msg != "" {
-			if kind != "" && kind != t.kind && icon == "" {
-				icon = map[toastKind]string{toastError: "error", toastWarn: "warn", toastInfo: "check"}[kind]
-			}
-			t.msg = msg
-			if kind != "" {
-				t.kind = kind
-			}
-			if icon != "" {
-				t.icon = icon
-			}
-		}
-	}
 }
 
 // dismissToast takes a toast off the list. Into a list of its own, not in

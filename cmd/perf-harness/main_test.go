@@ -86,7 +86,6 @@ func TestSlowerP(t *testing.T) {
 }
 
 var (
-	tight = []float64{1150, 1152, 1155, 1157, 1160, 1162, 1165} // first_audio.warm-like
 	noisy = []float64{1400, 1500, 1600, 1700, 1900, 2100, 2300} // library-like, ~50% spread
 	// A median past 10% over noisy's, with samples overlapping almost
 	// entirely: noise could have done it.
