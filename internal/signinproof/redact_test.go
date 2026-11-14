@@ -10,8 +10,9 @@ import (
 // write: a %+v of the token struct, a token-endpoint body echoed on an error
 // path, an authorize URL logged for debugging.
 //
-// The sentinels are token-SHAPED, unlike internal/auth/no_token_logging_test.go,
-// because this asks whether the redactor would catch a real token.
+// The sentinels are token-SHAPED, unlike the provider's
+// auth/no_token_logging_test.go, because this asks whether the redactor
+// would catch a real token.
 const (
 	fakeAccess  = "BQDxLpKQrT7mVn2ZcW9aYbHsGf4eJdRu6XiNo1PvCkAtElOy3ZgMqSwBhUrIzTnFdVxJeKpCbLaYoQmWsRtUvNxZyAbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdef"
 	fakeRefresh = "AQCm3RtYuIoPaSdFgHjKlZxCvBnM1234567890QwErTyUiOpAsDfGhJkLzXcVbNm0987654321PlOkIjUhYgTfRdEsWaQ"

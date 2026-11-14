@@ -50,8 +50,8 @@ func newBackend(r io.Reader) (backend, error) {
 
 // start runs Play on a goroutine. oto's Windows driver runs Play()
 // synchronously, pre-filling its buffer from the source, and our io.Pipe
-// stays empty until playback streams PCM, so an inline Play() wedges server
-// startup on Windows. Done everywhere for parity.
+// stays empty until playback streams PCM, so an inline Play() wedges the
+// app's startup on Windows. Done everywhere for parity.
 func (b *otoBackend) start() { go b.p.Play() }
 
 func (b *otoBackend) pause()  { b.p.Pause() }

@@ -671,8 +671,8 @@ func (c *Client) GetSavedAlbumsAll(ctx context.Context) ([]types.Album, error) {
 	}
 	// /v1/me/albums inlines each album's first ~50-track page (~12-20KB
 	// apiece) and no library consumer reads it — the grids match on
-	// name/artists and AlbumPage refetches via GetAlbum. Drop it here so
-	// it never crosses the local boundary into the renderer's heap.
+	// name/artists and the album page refetches via GetAlbum. Drop it here
+	// so the library holds no track lists it never shows.
 	// A saved album Spotify no longer has comes back as "album": null,
 	// an empty Album here: dropped, or the library shows a blank card that
 	// can't be opened.
@@ -1301,8 +1301,8 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body, out any) 
 			return status, err
 		}
 
-		// Honor ctx cancellation so an unmounting page doesn't keep
-		// the backoff alive past its useful life.
+		// Honor ctx cancellation so a shutdown doesn't wait out the
+		// backoff.
 		select {
 		case <-ctx.Done():
 			return status, ctx.Err()

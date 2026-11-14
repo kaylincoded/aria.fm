@@ -65,8 +65,7 @@ func TestFrostImageIsCached(t *testing.T) {
 }
 
 // An http URL with no host is refused like any other the proxy won't fetch
-// (aria.fm-sh6: the web handler must not redirect to one; here it must not
-// be fetched).
+// (aria.fm-sh6).
 func TestImageRefusesAHostlessURL(t *testing.T) {
 	s := newTestService(t, rtFunc(func(*http.Request) (*http.Response, error) {
 		t.Fatal("fetched a URL with no host")
@@ -79,7 +78,7 @@ func TestImageRefusesAHostlessURL(t *testing.T) {
 
 // A failed download is an error the caller sees, not ErrNotProxied, and
 // leaves nothing in the cache: the next ask goes upstream again and can
-// succeed. (The web handler turned this into a redirect to the CDN.)
+// succeed.
 func TestImageReportsAnUpstreamFailureAndCachesNothing(t *testing.T) {
 	var hits int32
 	status := 503

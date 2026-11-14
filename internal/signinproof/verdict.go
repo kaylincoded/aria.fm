@@ -80,9 +80,10 @@ type Phase struct {
 	// Markers are the log marker constants above that appeared, after
 	// redaction, in the captured log for this phase.
 	Markers []string `json:"markers"`
-	// Events are WebSocket event names from the /ws stream, in arrival
-	// order. connect:connected cannot come from the Web API grant: spclient
-	// refuses the app's own client-id bearer (internal/auth/defaults.go).
+	// Events are the event names the app emitted, in arrival order, as its
+	// capture on EventsEnv recorded them. connect:connected cannot come from
+	// the Web API grant: spclient refuses the app's own client-id bearer
+	// (the provider's auth/defaults.go).
 	Events []string `json:"events"`
 	// ConsentPortsBound lists loopback ports seen bound during the phase.
 	ConsentPortsBound []int `json:"consent_ports_bound"`
@@ -227,7 +228,7 @@ func Decide(r Run) Verdict {
 	//   keyring   the entry exists; a stale one is ruled out by P1.
 	//   session   connect:connected arrived; spclient 403s the app's own
 	//             client-id bearer, so this needs grant 2
-	//             (internal/auth/defaults.go).
+	//             (the provider's auth/defaults.go).
 	//   device    the ACTIVE Connect device is this install's, not a phone
 	//             grant 1 started through the Web API.
 	keyringWitness := lrs == 1

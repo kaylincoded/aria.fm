@@ -127,8 +127,7 @@ type Normalisation struct {
 type EventHandler func(eventType int, payload string)
 
 // Session is the Go-facing handle to the loaded cdylib. One per process
-// — the Rust side is single-session by design (memory
-// aria-playback-architecture-path-c).
+// — the Rust side is single-session by design.
 type Session struct {
 	libPath   string
 	libHandle uintptr
@@ -243,8 +242,8 @@ func (s *Session) StartWithToken(name, accessToken, cacheDir string, audioCacheL
 // follows, match StartWithToken.
 //
 // The argument is a login secret. It is never logged here, and callers must
-// keep it out of their own logs and off the wire: see safePayload in
-// app/librespot_events.go (aria.fm-d15g).
+// keep it out of their own logs and out of the events they emit: see
+// safePayload in app/librespot_events.go (aria.fm-d15g).
 //
 // Returns ErrCredentialsUnsupported against a cdylib older than 0.1.6, and
 // ErrInvalidArgument when the JSON is not a Credentials object or carries an
