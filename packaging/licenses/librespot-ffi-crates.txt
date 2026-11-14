@@ -1,4 +1,4 @@
-librespot-ffi v0.1.9: third-party Rust crates
+librespot-ffi v0.1.10: third-party Rust crates
 
 The 287 Rust crates the librespot-ffi library is built from, over every
 target it is published for (Linux x86_64 and aarch64, Windows x86_64, macOS
@@ -9,8 +9,8 @@ every license follows, with the crates it is used under.
 Where a crate offers a choice, it is used under the first it allows of:
 MIT, Apache-2.0, BSD-3-Clause, BSD-2-Clause, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0, MPL-2.0.
 
-Generated from librespot-ffi v0.1.9's Cargo.lock (sha256
-2a36f176226c4040f44f5e7af5e428cda4d7089ece7fefc989e0b33ff085f07f) by
+Generated from librespot-ffi v0.1.10's Cargo.lock (sha256
+853eb3caee4fe3c153bbb683268c154c3972c7c77493f98cfcfe11e9507c99db) by
 cargo-about 0.9.3.
 
 adler2 2.0.1 (0BSD OR MIT OR Apache-2.0)
