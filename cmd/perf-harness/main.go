@@ -390,15 +390,15 @@ func reportCmd(args []string) error {
 }
 
 func printRun(w io.Writer, r Run) {
-	fmt.Fprintf(w, "commit %s  %s\n", r.Commit, r.Date)
-	fmt.Fprintf(w, "%-44s %10s %10s %10s %4s %10s\n", "metric (ms)", "median", "min", "max", "n", "jitter")
+	_, _ = fmt.Fprintf(w, "commit %s  %s\n", r.Commit, r.Date)
+	_, _ = fmt.Fprintf(w, "%-44s %10s %10s %10s %4s %10s\n", "metric (ms)", "median", "min", "max", "n", "jitter")
 	for _, k := range sortedKeys(r.Metrics) {
 		st := r.Metrics[k]
 		j := ""
 		if st.Jitter > 0 {
 			j = fmt.Sprintf("%.1f", st.Jitter)
 		}
-		fmt.Fprintf(w, "%-44s %10.1f %10.1f %10.1f %4d %10s\n", k, st.Median, st.Min, st.Max, st.N, j)
+		_, _ = fmt.Fprintf(w, "%-44s %10.1f %10.1f %10.1f %4d %10s\n", k, st.Median, st.Min, st.Max, st.N, j)
 	}
 }
 

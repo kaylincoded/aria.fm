@@ -67,7 +67,14 @@ func main() {
 			log.Fatalf("create dump %s: %v", *dumpPath, err)
 		}
 		dumpFile = f
-		defer f.Close()
+		// The dump is what this run is for: a close that fails (a full
+		// disk flushing the last write) says so rather than leaving a
+		// short file that looks complete.
+		defer func() {
+			if err := f.Close(); err != nil {
+				log.Printf("close dump %s: %v", *dumpPath, err)
+			}
+		}()
 		fmt.Printf("PCM dump: %s\n", *dumpPath)
 	}
 
