@@ -150,3 +150,18 @@ func TestReplayCacheCap(t *testing.T) {
 		t.Errorf("no control: %v", err)
 	}
 }
+
+func TestReplayLyrics(t *testing.T) {
+	dir := fixture(t, "lyrics-pass")
+	if err := runLyrics([]string{dir}); err != nil {
+		t.Fatalf("lyrics that rendered: %v", err)
+	}
+	dir = fixture(t, "lyrics-fail")
+	if err := runLyrics([]string{dir}); err != errFailed {
+		t.Fatalf("the wrong words: %v", err)
+	}
+	v := verdictOf(t, dir)["verdict"].(map[string]any)
+	if v["ota"] != "pass" || v["b1h"] != "fail" {
+		t.Errorf("the halves: ota=%v b1h=%v", v["ota"], v["b1h"])
+	}
+}

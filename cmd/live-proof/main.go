@@ -64,6 +64,8 @@ func main() {
 		err = runTransport(args)
 	case "cachecap":
 		err = runCacheCap(args)
+	case "lyrics":
+		err = runLyrics(args)
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 		return
