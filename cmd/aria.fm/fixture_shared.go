@@ -2,8 +2,8 @@ package main
 
 import "aria.fm/pkg/types"
 
-// Fixture methods more than one track's fixtures answer: each track keeps
-// its own data, and these ask each in turn.
+// Fixture methods more than one fixture file answers: each page's file
+// keeps its own data, and these ask each in turn.
 
 func (f *fixture) Play(req types.PlayRequest) error {
 	if req.ContextURI != "" {
@@ -14,7 +14,7 @@ func (f *fixture) Play(req types.PlayRequest) error {
 	return nil
 }
 
-// GetAlbum answers from the album track's albums, then the artist's
+// GetAlbum answers from the Album page's albums, then the artist's
 // discography.
 func (f *fixture) GetAlbum(id string) (*types.Album, error) {
 	if _, ok := fixtureAlbumMeta[id]; ok || id == "al-hint" {

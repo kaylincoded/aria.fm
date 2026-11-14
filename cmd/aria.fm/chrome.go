@@ -353,8 +353,7 @@ func sessionLabel(state string) string {
 	return state
 }
 
-// openPalette opens the command palette, which its track draws
-// (aria.fm-epux.4).
+// openPalette opens the command palette (palette.go, aria.fm-epux.4).
 func (s *shell) openPalette() { s.paletteOpen = true }
 
 // tip gives e its tooltip: beside it, to its right, in the rail, where a tip
