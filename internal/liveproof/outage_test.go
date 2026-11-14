@@ -31,7 +31,7 @@ const cut1 = 1789792071057
 
 var realRun1 = OutageRun{
 	CutAt: Some(cut1), Secs: 300,
-	Frames: []Frame{ss(1789792428768, "reconnecting", 1, 2000), ss(1789792430769, "connecting", 0, 0), ss(1789792432713, "connected", 0, 0)},
+	Frames:  []Frame{ss(1789792428768, "reconnecting", 1, 2000), ss(1789792430769, "connecting", 0, 0), ss(1789792432713, "connected", 0, 0)},
 	Samples: []Sample{smp(1789792057479, "", "", ""), smp(1789792428000, "", "", ""), smp(1789792462479, "", "", "")},
 }
 

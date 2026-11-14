@@ -68,3 +68,46 @@ func TestReplayOutage(t *testing.T) {
 		t.Errorf("a directory with no run in it: %v", err)
 	}
 }
+
+func TestReplaySoak(t *testing.T) {
+	dir := fixture(t, "soak-pass")
+	if err := runSoak([]string{dir}); err != nil {
+		t.Fatalf("a clean soak: %v", err)
+	}
+	v := verdictOf(t, dir)
+	if v["verdict"] != "pass" || v["controls_ok"] != true || v["cross_check"].(map[string]any)["ok"] != true {
+		t.Errorf("verdict %v controls %v", v["verdict"], v["controls_ok"])
+	}
+	// Asking for more than the run covered fails C1, not the run's
+	// arithmetic.
+	if err := runSoak([]string{dir, "-minutes", "2"}); err != errFailed {
+		t.Errorf("a 1-minute body against 2 required minutes: %v", err)
+	}
+
+	dir = fixture(t, "soak-fail")
+	if err := runSoak([]string{dir}); err != errFailed {
+		t.Fatalf("the swallow: %v", err)
+	}
+	checks := verdictOf(t, dir)["result"].(map[string]any)["checks"].([]any)
+	status := map[string]string{}
+	for _, c := range checks {
+		m := c.(map[string]any)
+		status[m["id"].(string)] = m["status"].(string)
+	}
+	if status["C2-silent-while-playing"] != "fail" || status["C6-recovery"] != "fail" {
+		t.Errorf("checks %v", status)
+	}
+
+	// The wav gone: the live recorder stands in, and with nothing to
+	// cross-check against the soak can't pass.
+	dir = fixture(t, "soak-pass")
+	if err := os.Remove(filepath.Join(dir, "rms.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := runSoak([]string{dir}); err != nil {
+		t.Fatalf("inconclusive is not a failure: %v", err)
+	}
+	if v := verdictOf(t, dir); v["verdict"] != "inconclusive" {
+		t.Errorf("with one recorder: %v", v["verdict"])
+	}
+}
