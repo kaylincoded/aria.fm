@@ -47,20 +47,16 @@ The first release cut from the native app has a few things no later release
 will. Read this before step 0 of that release, and delete the section once it
 has shipped.
 
-- **Its notes are drafted under a number nobody has chosen yet
-  (`aria.fm-i24e.25`).** The fix run wrote this release's notes into
-  `docs/releases/` as the file named for the version this document uses in
-  its examples. That number is a working title. The release job, the
-  site's release page and the What's New modal all find notes by the exact
-  tag (`docs/releases/<tag>.md`), and a file under any other name is passed
-  over without a word: the release page falls back to the README changelog
-  line. So when the tag is decided, `git mv` the draft to `<tag>.md` if the
-  two differ, in the commit of step 1. The notes do not state their own
-  version anywhere, so the rename is the whole change;
-  `TestPendingReleaseNotesDoNotStateTheirVersion` keeps it that way. The same
-  goes for the placeholder in `packaging/aur-beta/` (`_tag`, `pkgver`,
-  `.SRCINFO`), which `scripts/bump-aur.sh <tag>` rewrites from the first
-  candidate.
+- **Its tag is v0.9.0** (decided in `aria.fm-i24e.35`). Its notes are
+  already drafted in `docs/releases/` under that tag's name, which is what
+  the release job, the site's release page and the What's New modal look
+  for (`docs/releases/<tag>.md`; a file under any other name is passed over
+  without a word). Should the number change after all, `git mv` the draft
+  to `<tag>.md` in the commit of step 1: the notes do not state their own
+  version anywhere, so the rename is the whole change, and
+  `TestPendingReleaseNotesDoNotStateTheirVersion` keeps it that way. The
+  placeholder in `packaging/aur-beta/` (`_tag`, `pkgver`, `.SRCINFO`) is
+  rewritten by `scripts/bump-aur.sh <tag>` from the first candidate.
 - **Windows installs side by side, not over the old one (`aria.fm-i24e.11`).**
   The Electron installer was per-machine: `Program Files`, an HKLM uninstall
   key, a UAC prompt. mygo's NSIS installer is per-user:
