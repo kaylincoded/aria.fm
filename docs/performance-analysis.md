@@ -11,6 +11,11 @@
 > F3, F4) were addressed in 0.2.0–0.2.1. `file:line` references are from the
 > May 2026 tree. Kept for the architectural reasoning; see
 > `perf-research-2026-07-13.md` for the later plan.
+>
+> The Electron shell, the HTTP/WS server and the React frontend have gone
+> since as well (the native cut-over, aria.fm-i24e): the UI is now drawn in
+> Go and calls `app.App` in-process, so the frontend findings below (F*)
+> describe code that is not in this tree, at tag `v0.8.2` at the latest.
 
 This document catalogs concrete, code-level performance opportunities found by reading the source. Findings are ranked **High / Medium / Low** by expected user-visible impact, and each is tied to a specific `file:line` with a proposed fix. The two highest-impact items compound each other (a frontend pagination cascade feeding a backend N+1), so they should be read together.
 
