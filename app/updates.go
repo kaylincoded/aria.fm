@@ -149,8 +149,8 @@ func canWriteDir(dir string) bool {
 		return false
 	}
 	name := probe.Name()
-	probe.Close()
-	os.Remove(name)
+	_ = probe.Close()
+	_ = os.Remove(name)
 	return true
 }
 

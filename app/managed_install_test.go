@@ -55,7 +55,7 @@ func newInstallLayout(t *testing.T) installLayout {
 		if err := os.Chmod(ro, 0o555); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { os.Chmod(ro, 0o755) })
+		t.Cleanup(func() { _ = os.Chmod(ro, 0o755) })
 	}
 	return l
 }

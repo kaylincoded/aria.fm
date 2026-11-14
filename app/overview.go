@@ -139,7 +139,7 @@ func (a *App) GetArtistMonthlyListeners(id string) (int64, error) {
 		if data, ok, _ := a.metaStore.GetEntity("artist_listeners", id); ok {
 			var cached int64
 			if json.Unmarshal([]byte(data), &cached) == nil && cached > 0 {
-				go a.refreshArtistListeners(id)
+				go func() { _, _ = a.refreshArtistListeners(id) }()
 				return cached, nil
 			}
 		}
