@@ -36,32 +36,32 @@ func TestLibraryDelegationsCallWhatTheySay(t *testing.T) {
 		run  func(a *App)
 		want string
 	}{
-		{"GetSavedTracks", func(a *App) { a.GetSavedTracks(20, 40) }, "GetSavedTracks(20, 40)"},
-		{"GetSavedTracksAll", func(a *App) { a.GetSavedTracksAll() }, "GetSavedTracksAll()"},
-		{"GetMyPlaylistsAll", func(a *App) { a.GetMyPlaylistsAll() }, "GetMyPlaylistsAll()"},
-		{"GetSavedAlbumsAll", func(a *App) { a.GetSavedAlbumsAll() }, "GetSavedAlbumsAll()"},
-		{"GetFollowedArtistsAll", func(a *App) { a.GetFollowedArtistsAll() }, "GetFollowedArtistsAll()"},
-		{"AddTracksToPlaylist", func(a *App) { a.AddTracksToPlaylist("p1", ids) }, "AddTracksToPlaylist(p1, [a b])"},
-		{"ChangePlaylistDetails", func(a *App) { a.ChangePlaylistDetails("p1", "n", "d", true) }, "ChangePlaylistDetails(p1, n, d, true)"},
-		{"GetPlaylist", func(a *App) { a.GetPlaylist("p1") }, "GetPlaylist(p1)"},
-		{"GetPlaylistTracksAll", func(a *App) { a.GetPlaylistTracksAll("p1", 50, 300) }, "GetPlaylistTracksAll(p1, 50, 300)"},
+		{"GetSavedTracks", func(a *App) { _, _ = a.GetSavedTracks(20, 40) }, "GetSavedTracks(20, 40)"},
+		{"GetSavedTracksAll", func(a *App) { _, _ = a.GetSavedTracksAll() }, "GetSavedTracksAll()"},
+		{"GetMyPlaylistsAll", func(a *App) { _, _ = a.GetMyPlaylistsAll() }, "GetMyPlaylistsAll()"},
+		{"GetSavedAlbumsAll", func(a *App) { _, _ = a.GetSavedAlbumsAll() }, "GetSavedAlbumsAll()"},
+		{"GetFollowedArtistsAll", func(a *App) { _, _ = a.GetFollowedArtistsAll() }, "GetFollowedArtistsAll()"},
+		{"AddTracksToPlaylist", func(a *App) { _ = a.AddTracksToPlaylist("p1", ids) }, "AddTracksToPlaylist(p1, [a b])"},
+		{"ChangePlaylistDetails", func(a *App) { _ = a.ChangePlaylistDetails("p1", "n", "d", true) }, "ChangePlaylistDetails(p1, n, d, true)"},
+		{"GetPlaylist", func(a *App) { _, _ = a.GetPlaylist("p1") }, "GetPlaylist(p1)"},
+		{"GetPlaylistTracksAll", func(a *App) { _, _ = a.GetPlaylistTracksAll("p1", 50, 300) }, "GetPlaylistTracksAll(p1, 50, 300)"},
 
 		// The saved-state block. Each pair below differs from its neighbour
 		// only in the noun, which is exactly why they are enumerated.
-		{"CheckSavedTracks", func(a *App) { a.CheckSavedTracks(ids) }, "CheckSavedTracks([a b])"},
-		{"SaveTracks", func(a *App) { a.SaveTracks(ids) }, "SaveTracks([a b])"},
-		{"RemoveSavedTracks", func(a *App) { a.RemoveSavedTracks(ids) }, "RemoveSavedTracks([a b])"},
-		{"CheckSavedAlbums", func(a *App) { a.CheckSavedAlbums(ids) }, "CheckSavedAlbums([a b])"},
-		{"SaveAlbums", func(a *App) { a.SaveAlbums(ids) }, "SaveAlbums([a b])"},
-		{"RemoveSavedAlbums", func(a *App) { a.RemoveSavedAlbums(ids) }, "RemoveSavedAlbums([a b])"},
-		{"CheckFollowingArtists", func(a *App) { a.CheckFollowingArtists(ids) }, "CheckFollowingArtists([a b])"},
-		{"FollowArtists", func(a *App) { a.FollowArtists(ids) }, "FollowArtists([a b])"},
-		{"UnfollowArtists", func(a *App) { a.UnfollowArtists(ids) }, "UnfollowArtists([a b])"},
+		{"CheckSavedTracks", func(a *App) { _, _ = a.CheckSavedTracks(ids) }, "CheckSavedTracks([a b])"},
+		{"SaveTracks", func(a *App) { _ = a.SaveTracks(ids) }, "SaveTracks([a b])"},
+		{"RemoveSavedTracks", func(a *App) { _ = a.RemoveSavedTracks(ids) }, "RemoveSavedTracks([a b])"},
+		{"CheckSavedAlbums", func(a *App) { _, _ = a.CheckSavedAlbums(ids) }, "CheckSavedAlbums([a b])"},
+		{"SaveAlbums", func(a *App) { _ = a.SaveAlbums(ids) }, "SaveAlbums([a b])"},
+		{"RemoveSavedAlbums", func(a *App) { _ = a.RemoveSavedAlbums(ids) }, "RemoveSavedAlbums([a b])"},
+		{"CheckFollowingArtists", func(a *App) { _, _ = a.CheckFollowingArtists(ids) }, "CheckFollowingArtists([a b])"},
+		{"FollowArtists", func(a *App) { _ = a.FollowArtists(ids) }, "FollowArtists([a b])"},
+		{"UnfollowArtists", func(a *App) { _ = a.UnfollowArtists(ids) }, "UnfollowArtists([a b])"},
 
 		// public=false matches the desktop client's default Add to library,
 		// and nothing else asserts the bare literal at the call site.
-		{"FollowPlaylist", func(a *App) { a.FollowPlaylist("p1") }, "FollowPlaylist(p1, false)"},
-		{"UnfollowPlaylist", func(a *App) { a.UnfollowPlaylist("p1") }, "UnfollowPlaylist(p1)"},
+		{"FollowPlaylist", func(a *App) { _ = a.FollowPlaylist("p1") }, "FollowPlaylist(p1, false)"},
+		{"UnfollowPlaylist", func(a *App) { _ = a.UnfollowPlaylist("p1") }, "UnfollowPlaylist(p1)"},
 	}
 
 	for _, c := range cases {

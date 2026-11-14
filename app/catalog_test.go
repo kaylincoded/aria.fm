@@ -23,7 +23,7 @@ func catApp(t *testing.T, f *fakeAPI) (*App, *store.Store) {
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
-	t.Cleanup(func() { st.Close() })
+	t.Cleanup(func() { _ = st.Close() })
 	return &App{ctx: context.Background(), api: f, metaStore: st}, st
 }
 
@@ -359,11 +359,11 @@ func TestGetArtistAlbumsFallsBackToNoMarket(t *testing.T) {
 func TestSearchAndAlbumTracksDelegateVerbatim(t *testing.T) {
 	f := newFakeAPI()
 	a := &App{ctx: context.Background(), api: f}
-	a.Search("beatles", []string{"track", "album"}, 20, 40)
+	_, _ = a.Search("beatles", []string{"track", "album"}, 20, 40)
 	wantCall(t, f, "Search(beatles, [track album], 20, 40)")
 
 	f = newFakeAPI()
 	a = &App{ctx: context.Background(), api: f}
-	a.GetAlbumTracksAll("a1", 50)
+	_, _ = a.GetAlbumTracksAll("a1", 50)
 	wantCall(t, f, "GetAlbumTracksAll(a1, 50)")
 }
