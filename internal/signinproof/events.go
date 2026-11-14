@@ -8,8 +8,7 @@ import (
 )
 
 // EventsEnv names the file the native app appends its event capture to,
-// when set: the witness of contract C-2's run (aria.fm-i24e.9), where the
-// rig used to attach to the HTTP server's WebSocket hub. It shows which
+// when set: the witness of contract C-2's run (aria.fm-i24e.9). It shows which
 // grant made playback happen: "connect:connected" comes from the session,
 // which the Web API grant alone cannot open, and the active device in
 // playback:state separates "this device is playing" from "something is".

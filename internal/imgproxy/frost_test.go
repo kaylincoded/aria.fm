@@ -78,9 +78,8 @@ func TestFrostRendition_RejectsGarbage(t *testing.T) {
 }
 
 // FrostImage's rendition is a JPEG, and asking for it leaves the original
-// as it was: Image still returns the source bytes, from the cache. (The web
-// handler's ?frost=1 test held the same two things over HTTP; that it is
-// computed once is TestFrostImageIsCached.)
+// as it was: Image still returns the source bytes, from the cache. That it
+// is computed once is TestFrostImageIsCached.
 func TestFrostImageIsAJPEGAndLeavesTheOriginal(t *testing.T) {
 	hero := edgeImage(t)
 	hits := 0

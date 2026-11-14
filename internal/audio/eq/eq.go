@@ -1,14 +1,16 @@
 // Package eq implements aria.fm's 10-band parametric equalizer: a cascade of
 // RBJ audio-EQ-cookbook peaking biquads at the ISO octave center
 // frequencies, applied in-place to interleaved s16le stereo PCM before it
-// reaches the oto pipe.
+// reaches the audio pipe (internal/audio).
 //
 // Pure Go, stdlib-only, no platform dependencies — the filter runs
 // identically on darwin/linux/windows because it never touches an audio
-// API (oto remains the only platform layer, downstream of this package).
+// API (internal/audio's backends are the only platform layer, downstream
+// of this package).
 //
 // Concurrency: ProcessS16LE runs on the librespot PCM callback thread;
-// SetGains runs on HTTP handler goroutines. Coefficients are swapped
+// SetGains runs on whichever goroutine applies the preference (App.SetEQ,
+// off the window's main thread). Coefficients are swapped
 // atomically per buffer; filter state is only touched by ProcessS16LE and
 // is therefore single-threaded by contract (same contract as
 // Player.Write, which is the only caller).

@@ -8,8 +8,7 @@ import (
 
 // ErrNotProxied is Image's answer for a URL the proxy won't serve: not
 // http(s), with no host, or on a host no provider declares. The caller
-// loads the URL directly instead (the web handler answered these with a 302
-// to the URL, or a 400 for one with no host, aria.fm-sh6).
+// loads the URL directly instead (aria.fm-sh6).
 var ErrNotProxied = errors.New("imgproxy: not a declared provider host")
 
 // Image returns the image at raw: from the disk cache if present, otherwise

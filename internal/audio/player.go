@@ -93,8 +93,8 @@ func (p *Player) Resume() {
 
 // SetVolume applies a 0.0-1.0 gain at the audio device layer, so the change
 // is audible immediately; librespot's SoftMixer leaves ~500ms of buffered PCM
-// at the old level. Callers should still call Spirc.set_volume so the Connect
-// state stays in sync.
+// at the old level. The app holds the Connect-side volume at 100%
+// (app/volume_pin.go), so this gain is the only attenuation.
 func (p *Player) SetVolume(gain float64) {
 	if gain < 0 {
 		gain = 0

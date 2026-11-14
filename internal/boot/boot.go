@@ -24,15 +24,15 @@ import (
 	"aria.fm/sdk/manifest"
 )
 
-// linkedSigner is the old cmd/aria-server's: the fingerprint of aria-fm-release.pub,
-// which official linked providers are bound to.
+// linkedSigner is the fingerprint of aria-fm-release.pub, which official
+// linked providers are bound to.
 const linkedSigner = "sha256:477280596d2ec0723fe539f395ada2831bfcf9920d09a01475049a36e5ac3a7d"
 
-// Open builds app.App as the old cmd/aria-server sidecar did, minus the
-// HTTP server, the WebSocket hub and the shell watchdog: App's events go
-// straight to the caller, in-process. cmd/aria.fm and cmd/perf-harness
-// both open it here, so the harness measures the app the window runs
-// (aria.fm-i24e.8).
+// Open builds app.App with its provider registry, playback session, audio
+// output, caches and settings, and returns it with the cover-art service.
+// The caller installs an emitter for App's events and calls Startup.
+// cmd/aria.fm and cmd/perf-harness both open it here, so the harness
+// measures the app the window runs (aria.fm-i24e.8).
 func Open() (*app.App, *imgproxy.Service, error) {
 	// Before the cdylib starts threads of its own (aria.fm-0in3). A no-op on
 	// Windows, which raises no SIGPIPE.
