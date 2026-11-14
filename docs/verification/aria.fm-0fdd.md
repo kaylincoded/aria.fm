@@ -1,5 +1,7 @@
 # aria.fm-0fdd — a playback soak, because a two-minute proof cannot reach a thirty-minute stop
 
+> **The rig now.** `scripts/soak-run.sh`, `soak-observe.mjs`, `soak-analyze.mjs` and `soak-verify.mjs` drove the 0.8.x app through a browser and went with it (aria.fm-i24e.4). The native rebuild records the same evidence from the app's rig log (`$ARIA_RIG_LOG`): `scripts/live-lock.sh -- scripts/live-proof-run.sh soak`, decided by `build/bin/live-proof soak DIR`, with `--dry-run` to rehearse it first (aria.fm-i24e.12). The commands below are this record's history, not instructions.
+
 `docs/verification/backfill-triage.md` routed `aria.fm-2ve` into the
 "contract-covered" bucket on the strength of C-1: *"a swallowed PlayerEvent
 that silently stops playback after ~30min is the failure a real-session
