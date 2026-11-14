@@ -10,7 +10,7 @@ loader reads the file back and compares it with the embedded bytes. A copy
 that doesn't match is extracted again and replaced through the existing
 temp-file-and-rename path.
 
-The check is `cachedCopyMatches` in `internal/librespot/loader.go`, used by
+The check is `cachedCopyMatches` in `internal/librespot/loader_cached.go`, used by
 `loader_linux.go` and `loader_darwin.go`. Windows doesn't embed the library
 yet, so it has no cached copy to check.
 

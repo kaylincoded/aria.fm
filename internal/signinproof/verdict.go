@@ -59,8 +59,6 @@ func (k *KeyringSnapshot) count(name string) int {
 	return k.Entries[name]
 }
 
-func (k *KeyringSnapshot) foreign() bool { return k != nil && len(k.Foreign) > 0 }
-
 // otherEntries names items under the service that are neither grant, such as
 // a stats.fm token. Reported, never failed on.
 func (k *KeyringSnapshot) otherEntries() []string {
