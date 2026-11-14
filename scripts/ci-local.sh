@@ -11,8 +11,8 @@
 #         scripts/ci-local.sh <job>      # some other job
 #
 # Requires docker, and bun: gitlab-ci-local runs through bunx, a dev tool
-# here, not part of the app's build. First run pulls golang:1.27-trixie (~1 GB) and takes a few
-# minutes; later runs reuse it.
+# here, not part of the app's build. First run pulls golang:1.27-trixie
+# (~1 GB) and takes a few minutes; later runs reuse it.
 
 set -uo pipefail
 cd "$(dirname "$0")/.."
