@@ -1033,8 +1033,7 @@ func (a *App) emitLoop() {
 		select {
 		case <-a.ctx.Done():
 			return
-		case t := <-ticker.C:
-			a.emitEvent("aria:heartbeat", t.Unix())
+		case <-ticker.C:
 			a.pollPlayback()
 		}
 	}

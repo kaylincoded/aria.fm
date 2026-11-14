@@ -30,8 +30,7 @@ type EventRecord struct {
 // payload is supposed to carry credential material: the artifact outlives
 // that assumption.
 func Summarise(event string, data any) *EventRecord {
-	// The heartbeat is every-second noise and says nothing about a grant.
-	if event == "" || event == "aria:heartbeat" {
+	if event == "" {
 		return nil
 	}
 	rec := &EventRecord{At: time.Now().UTC().Format(time.RFC3339Nano), Event: Redact(event)}
