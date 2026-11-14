@@ -31,7 +31,7 @@ var otherMeaning = map[string]string{
 func TestCoreCommentsDescribeTheNativeApp(t *testing.T) {
 	n := 0
 	walk(t, func(rel string) {
-		if !(strings.HasPrefix(rel, "app/") || strings.HasPrefix(rel, "internal/") || strings.HasPrefix(rel, "pkg/")) ||
+		if !strings.HasPrefix(rel, "app/") && !strings.HasPrefix(rel, "internal/") && !strings.HasPrefix(rel, "pkg/") ||
 			strings.HasPrefix(rel, "internal/repocheck/") {
 			return
 		}

@@ -83,7 +83,7 @@ func settleUntil(tt *ui.Tester, ok func() bool) bool {
 
 // endThemeFade walks the tester's clock past a pick's cross-fade.
 func endThemeFade(tt *ui.Tester) {
-	tt.Advance(2 * themeFadeMS)
+	tt.Advance(2 * themeFadeDur)
 	settle(tt)
 }
 

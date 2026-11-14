@@ -284,7 +284,7 @@ func TestTheDebIsFinishedWithItsScriptAndKeys(t *testing.T) {
 	}
 	keys := strings.LastIndex(script, "\n  desktop_key \"$BUILT/aria-fm.desktop\" ")
 	copied := strings.Index(script, "\n  cp \"$BUILT\"/aria-fm_*_\"${GOARCH}\".deb \"dist/aria-fm_${BARE}_${GOARCH}.deb\"\n")
-	if keys < 0 || copied < 0 || !(keys < copied && copied < finish) {
+	if keys < 0 || copied < 0 || keys >= copied || copied >= finish {
 		t.Errorf("order in package-native.sh: the entry's keys at %d, the deb copied at %d, finished at %d; want them in that order", keys, copied, finish)
 	}
 }

@@ -70,7 +70,7 @@ func newTwoAccountShell(t *testing.T, w, h int) (*shell, *ui.Tester, *twoAccount
 	registerFonts()
 	discardUpdates()
 	b := &twoAccounts{flaky: &flaky{fixture: newFixture(), down: map[string]bool{}, n: map[string]int{}}}
-	b.fixture.calls = make(chan string, 64)
+	b.calls = make(chan string, 64)
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)
@@ -194,7 +194,7 @@ func TestSignOutEndsTheSession(t *testing.T) {
 func TestSignOutFromPreferencesClosesIt(t *testing.T) {
 	// Under xs there is no sidebar, so the tab's Sign out is the only one.
 	s, tt, b := newTwoAccountShell(t, 420, 760)
-	calls := b.fixture.calls
+	calls := b.calls
 	s.preferencesOpen = true
 	settle(tt)
 	if err := tt.Click("Account"); err != nil {

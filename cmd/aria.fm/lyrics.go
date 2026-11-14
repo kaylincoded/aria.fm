@@ -23,9 +23,9 @@ func init() { registerPage("lyrics", (*shell).lyricsPage) }
 // for lyricsAutoResume so the listener can read ahead.
 
 const (
-	// lyricsScrollMS is SCROLL_DURATION_MS: the per-line opacity/translate
+	// lyricsScrollDur is SCROLL_DURATION_MS: the per-line opacity/translate
 	// fade, which the auto-follow scroll rides too.
-	lyricsScrollMS = 900 * time.Millisecond
+	lyricsScrollDur = 900 * time.Millisecond
 	// lyricsAutoResume is AUTO_RESUME_MS: how long auto-follow stays off
 	// after a manual scroll.
 	lyricsAutoResume = 5 * time.Second
@@ -41,7 +41,7 @@ const (
 // scroll has a curve of its own; ScrollTo takes this one.
 var (
 	lyricsEase   = ui.CubicBezier(0.32, 0.72, 0, 1)
-	lyricsMotion = ui.Animation{Duration: lyricsScrollMS, Ease: lyricsEase}
+	lyricsMotion = ui.Animation{Duration: lyricsScrollDur, Ease: lyricsEase}
 )
 
 // lyricsState is the component's refs and state: where the scroller is, the
@@ -299,7 +299,7 @@ func (st *lyricsState) recenter(focus int, now time.Time, instant bool) {
 	if delta < 1 && delta > -1 {
 		return
 	}
-	st.programmaticUntil = now.Add(lyricsScrollMS + 150*time.Millisecond)
+	st.programmaticUntil = now.Add(lyricsScrollDur + 150*time.Millisecond)
 	st.scroll.ScrollTo(0, st.scroll.Y+delta, lyricsMotion)
 }
 

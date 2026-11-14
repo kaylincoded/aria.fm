@@ -173,7 +173,7 @@ func openLong(t *testing.T, n int) (*shell, *ui.Tester, *longBackend, *playlistS
 	t.Helper()
 	s, tt, _ := newTestShell(t, 1280, 800, true)
 	b := &longBackend{fixture: s.b.(*fixture), n: n}
-	b.fixture.calls = make(chan string, 256)
+	b.calls = make(chan string, 256)
 	s.b = b
 	r := route{kind: "playlist", id: "big"}
 	s.navigate(r)
@@ -223,10 +223,10 @@ func TestWindowedRowsKeepTheirBehavior(t *testing.T) {
 	if !ok || row.Y < 40 || row.Y+row.H > 720 {
 		t.Fatalf("row %q at %+v", name, row)
 	}
-	drain(b.fixture.calls)
+	drain(b.calls)
 	// Beside the title, where a click plays the row.
 	tt.ClickAt(row.X+0.4*row.W, row.Y+row.H/2)
-	if got := takeCalls(tt, b.fixture.calls); !hasCall(got, "play-context") {
+	if got := takeCalls(tt, b.calls); !hasCall(got, "play-context") {
 		t.Errorf("a click on %q called %q", name, got)
 	}
 	if s.pendingPlayURI != uri {

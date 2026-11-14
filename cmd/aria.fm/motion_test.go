@@ -371,7 +371,7 @@ func TestBarCollapseWaitsForItsContent(t *testing.T) {
 	s.st.apply(nil, tt.Now())
 	tt.Frame()
 	// OUT_MS is the whole departure; the height has not begun.
-	tt.Advance(outMS - 20*time.Millisecond)
+	tt.Advance(outDur - 20*time.Millisecond)
 	tt.Frame()
 	if h := barHeight(t, tt); h < barH-2 {
 		t.Errorf("the height began at %dpx before the content had left", h)
@@ -429,14 +429,14 @@ func TestControlSpringGrowsUnderThePointer(t *testing.T) {
 		t.Fatal("no transport")
 	}
 	tt.Move(rest.X+rest.W/2, rest.Y+rest.H/2)
-	tt.Advance(springMS)
+	tt.Advance(springDur)
 	tt.Frame()
 	grown, _ := tt.Find("Pause")
 	if grown.W <= rest.W*1.1 {
 		t.Errorf("hovered, the button is %v wide against %v at rest; CONTROL_SPRING grows it to 1.15", grown.W, rest.W)
 	}
 	tt.Move(0, 0)
-	tt.Advance(springMS)
+	tt.Advance(springDur)
 	tt.Frame()
 	back, _ := tt.Find("Pause")
 	if math.Abs(float64(back.W-rest.W)) > 0.5 {
@@ -449,7 +449,7 @@ func TestReducedMotionControlDoesNotSpring(t *testing.T) {
 	reduce(tt)
 	rest, _ := tt.Find("Pause")
 	tt.Move(rest.X+rest.W/2, rest.Y+rest.H/2)
-	tt.Advance(springMS)
+	tt.Advance(springDur)
 	tt.Frame()
 	if got, _ := tt.Find("Pause"); math.Abs(float64(got.W-rest.W)) > 0.5 {
 		t.Errorf("reduced motion still grew the button from %v to %v", rest.W, got.W)

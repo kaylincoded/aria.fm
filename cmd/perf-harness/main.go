@@ -134,7 +134,7 @@ func sampleCmd(args []string) error {
 			return err
 		})
 		if err != nil {
-			return fmt.Errorf("Search: %w", err)
+			return fmt.Errorf("search: %w", err)
 		}
 		s.Metrics["search."+phase] = wall
 		s.Metrics["search."+phase+".local"] = local
