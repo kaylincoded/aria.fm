@@ -3,6 +3,14 @@
 Every aria.fm version, newest first. Per-tag notes with the bead ids behind each
 change live in [`docs/releases/`](releases/); this file is the short form.
 
+## 0.9.0 — all systems Go
+
+aria.fm is rebuilt as one native Go program: the Electron shell and the local server it talked to are gone, the interface is drawn natively, and the only code that isn't Go is the playback engine, librespot, reached through librespot-ffi. The features are the ones 0.8.2 had. The first launch deletes the old version's browser profile by exact name, around a gigabyte on a long-used install, and keeps `settings.json`; the sidebar mode and zoom start at their defaults. A connection to Spotify lost while nothing is playing is now noticed within a second and reconnected, rather than failing the next play (librespot-ffi 0.1.11). Every Linux package installs one launcher, `aria-fm.desktop`, so a dock or panel pin from the old version has to be made again. An AppImage up to 0.8.2 can't update itself to this one, so it is replaced by hand. On Windows the new version installs per user beside the old one, which stays until it's uninstalled from Settings ▸ Apps
+
+## 0.8.2 — a beta channel
+
+Preferences ▸ General has an Update channel, Stable or Beta. Beta gets new versions early, while they're still being tested; going back to Stable keeps the version you have until a newer release, so nothing is downgraded. A package manager's install can't follow that setting, so the row says who installed it instead and, on the AUR, shows the command that swaps in the beta package. The update check also stopped missing a stable fix published just before a beta: it read only the newest release, and now reads the last twenty and picks by version
+
 ## 0.8.1 — locked down, and Liked Songs that stop skipping
 
 a security pass: the local server answered any program running as you, because a request without an `Origin` header passed the check, so every `/api` call and the event socket now need a credential minted for that launch and given only to the app's own window. Links can no longer open new app windows or navigate one away to a remote page; `https` goes to your browser and anything else is refused. The bundled playback library is compared with the copy built into the app before a cached file is reused, and builds pin each library artifact by `sha256` rather than trusting whatever the registry serves under a version. Unliking a song made scrolling Liked Songs skip one track per song removed, because the paging cursor stayed put while Spotify moved the rest of the list up. Also: no focus ring on the volume slider after holding Super for a workspace switch, the log stops printing "couldn't load context info" twice per play (librespot-ffi 0.1.9), and twenty-nine silent background reads now log when they fail
