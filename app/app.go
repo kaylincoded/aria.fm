@@ -249,6 +249,11 @@ type App struct {
 	// the next EventSessionConnected to resume at the saved position.
 	resumeOnReconnect *resumeSnapshot
 
+	// unplayed is the last play issued that has not reached player:playing
+	// yet. A session that drops in between replays it after the reconnect
+	// (aria.fm-llxm.2).
+	unplayed *issuedPlay
+
 	// reconnectGen is bumped whenever the reconnect intent changes (retry,
 	// sign-in, sign-out, connect) so an in-flight backoff goroutine can see
 	// it is stale and bail.
@@ -623,6 +628,11 @@ func (a *App) CurrentPlaybackSnapshot() (*types.PlaybackState, error) {
 // Pause pauses playback. Prefers the local Spirc path (sub-50ms) when
 // this is the active Connect device; falls back to the Web API otherwise.
 func (a *App) Pause() error {
+	// A pause asked for before a pending play started cancels it: a
+	// reconnect must not start what the listener has since stopped.
+	a.mu.Lock()
+	a.unplayed = nil
+	a.mu.Unlock()
 	if a.localActive() && a.librespot != nil {
 		if err := a.librespot.Pause(); err == nil {
 			return nil
@@ -1287,6 +1297,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.pushMPRISFromLocal(false)
 	case librespot.EventPlayerPlaying:
 		a.setPlayerStopped(false)
+		a.notePlaybackStarted()
 		// The point playback resumed from; it advances from here until the
 		// next state change, so noteLocalPosition timestamps it.
 		a.noteLocalPosition(payload, true)
