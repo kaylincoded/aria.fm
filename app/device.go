@@ -111,6 +111,9 @@ func (a *App) playWithRetry(opts webapi.PlayOptions) error {
 	// Clear now, not on EventPlayerPlaying, or a poll in between reads the
 	// new track as an exhausted list (aria.fm-bq4w).
 	a.setPlayerStopped(false)
+	a.mu.Lock()
+	a.unplayed = &issuedPlay{opts: opts, at: a.now()}
+	a.mu.Unlock()
 	return playWithRecovery(a.ctx, a.api, opts, a.awaitAriaDevice)
 }
 
