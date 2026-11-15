@@ -110,6 +110,7 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.1" date="2026-11-15"/>
     <release version="0.8.1" date="2026-10-09"/>
     <release version="0.8.0" date="2026-09-26"/>
     <release version="0.7.7" date="2026-09-25"/>
