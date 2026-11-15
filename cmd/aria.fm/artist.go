@@ -294,8 +294,9 @@ func (s *shell) artistHeaderSkeleton(c *ui.Context, w float32) {
 
 // popularSection is the artist's top tracks. The Play pill plays the artist,
 // as the service's own clients do: the player refuses the top tracks as a
-// bare list (aria.fm-4n0l). A row still sends the list starting at itself,
-// and App.Play replays a refusal in that track's album.
+// bare list (aria.fm-4n0l). A row sends the list starting at itself: the
+// player loads it here (aria.fm-4n0l.2), and where it cannot, App.Play
+// replays a refusal in that track's album.
 func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, top []types.Track, heroURL string, w float32) {
 	k := &s.k
 	uris := make([]string, 0, len(top))

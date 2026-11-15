@@ -69,8 +69,16 @@ func (a *App) StartRadio(seedURI string) error {
 	a.radioSeed = station.Seed
 	a.mu.Unlock()
 	// A fresh resolve is ordered differently from any cached snapshot, so
-	// drop them. PlayStation plays the displayed snapshot and keeps the cache.
+	// drop them, and cache what was just played as the station's page: the
+	// page resolving again showed another order, and Next seemed to skip
+	// rows (aria.fm-4n0l.4). If the tracks can't be looked up the page
+	// resolves on its own, as before.
 	a.stationCache.clear()
+	if view, err := a.stationView(station.Seed, first); err != nil || len(view.Tracks) == 0 {
+		log.Printf("radio: the station page will resolve on its own (%d tracks, %v)", len(first), err)
+	} else {
+		a.stationCache.put(seedURI, view)
+	}
 	a.emitEvent("radio:started", station.Seed)
 	return nil
 }
@@ -98,6 +106,16 @@ func (a *App) GetStation(seedURI string) (*types.StationView, error) {
 	if err != nil {
 		return nil, err
 	}
+	view, err := a.stationView(station.Seed, uris)
+	if err != nil {
+		return nil, err
+	}
+	a.stationCache.put(seedURI, view)
+	return view, nil
+}
+
+// stationView is the station page for uris, in that order.
+func (a *App) stationView(resolvedSeed string, uris []string) (*types.StationView, error) {
 	ids := make([]string, 0, len(uris))
 	for _, u := range uris {
 		ids = append(ids, u[strings.LastIndex(u, ":")+1:])
@@ -106,14 +124,13 @@ func (a *App) GetStation(seedURI string) (*types.StationView, error) {
 	if err != nil {
 		return nil, err
 	}
-	name, image := a.stationMeta(station.Seed)
+	name, image := a.stationMeta(resolvedSeed)
 	view := &types.StationView{
-		Seed:     station.Seed,
+		Seed:     resolvedSeed,
 		Name:     name,
 		ImageURL: image,
 		Tracks:   tracks,
 	}
-	a.stationCache.put(seedURI, view)
 	return view, nil
 }
 
@@ -127,22 +144,22 @@ func (a *App) stationMeta(seedURI string) (name, imageURL string) {
 	kind, id := parts[1], parts[2]
 	switch kind {
 	case "track":
-		if t, err := a.api.GetTrack(a.ctx, id); err == nil {
+		if t, err := a.api.GetTrack(a.ctx, id); err == nil && t != nil {
 			name = t.Name
 			imageURL = firstImage(t.Album.Images)
 		}
 	case "artist":
-		if ar, err := a.api.GetArtist(a.ctx, id); err == nil {
+		if ar, err := a.api.GetArtist(a.ctx, id); err == nil && ar != nil {
 			name = ar.Name
 			imageURL = firstImage(ar.Images)
 		}
 	case "album":
-		if al, err := a.api.GetAlbum(a.ctx, id); err == nil {
+		if al, err := a.api.GetAlbum(a.ctx, id); err == nil && al != nil {
 			name = al.Name
 			imageURL = firstImage(al.Images)
 		}
 	case "playlist":
-		if pl, err := a.api.GetPlaylist(a.ctx, id); err == nil {
+		if pl, err := a.api.GetPlaylist(a.ctx, id); err == nil && pl != nil {
 			name = pl.Name
 			imageURL = firstImage(pl.Images)
 		}

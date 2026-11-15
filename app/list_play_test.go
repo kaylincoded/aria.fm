@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"aria.fm/internal/webapi"
@@ -34,9 +35,25 @@ func (p *refusingPlayer) GetTrack(_ context.Context, id string) (*types.Track, e
 	return p.tracks[id], nil
 }
 
+// The player's refusals, by kind: the routing treats them alike.
+var (
+	errCannotLoad   = errors.New("this player cannot load a list")
+	errNoSessionYet = errors.New("no session yet")
+)
+
+// listPlayApp is a session that cannot load a list locally (a cdylib
+// without lrs_load_tracks): the Web API route and its album replay.
 func listPlayApp(t *testing.T) (*App, *refusingPlayer) {
 	t.Helper()
-	a, _, _, _ := lifecycleApp(t)
+	a, p, lrs := localListApp(t)
+	lrs.loadErr = errCannotLoad
+	return a, p
+}
+
+// localListApp is the same session with a player that loads lists itself.
+func localListApp(t *testing.T) (*App, *refusingPlayer, *fakePlayer) {
+	t.Helper()
+	a, _, _, lrs := lifecycleApp(t)
 	p := &refusingPlayer{fakeAPI: newFakeAPI(), tracks: map[string]*types.Track{
 		"one":   {ID: "one", URI: tr("one"), Album: types.Album{ID: "first", URI: al("first")}},
 		"two":   {ID: "two", URI: tr("two"), Album: types.Album{ID: "second", URI: al("second")}},
@@ -47,7 +64,7 @@ func listPlayApp(t *testing.T) (*App, *refusingPlayer) {
 	a.sessionState = SessionConnected
 	a.ariaDeviceID = "dev"
 	a.mu.Unlock()
-	return a, p
+	return a, p, lrs
 }
 
 // The last play sent, after any replay.
@@ -124,5 +141,90 @@ func TestARefusedTrackListStartingByPositionPlaysThatTrackInItsAlbum(t *testing.
 	got, ok := refusedTracksInAlbum(context.Background(), api, opts, refusedLoneTrack)
 	if !ok || got.ContextURI != al("y") || got.Offset == nil || got.Offset.URI != tr("b") {
 		t.Fatalf("got %+v (offset %+v), %v; want the second track's album, starting at it", got, got.Offset, ok)
+	}
+}
+
+// aria.fm-4n0l.2. A list played on this device is loaded by the player
+// itself (lrs_load_tracks), which builds the list's context here and asks
+// the service to resolve nothing: the whole list plays, from the clicked
+// track, and the Web API is not asked at all.
+func TestAListOnThisDeviceIsLoadedByThePlayer(t *testing.T) {
+	a, p, lrs := localListApp(t)
+	list := []string{tr("one"), tr("two"), tr("three")}
+	if err := a.Play(types.PlayRequest{URIs: list, OffsetURI: tr("two"), PositionMs: 4000}); err != nil {
+		t.Fatalf("Play: %v", err)
+	}
+	loads := lrs.trackLoads()
+	if len(loads) != 1 {
+		t.Fatalf("%d local load(s), want the list loaded once", len(loads))
+	}
+	got := loads[0]
+	if len(got.uris) != 3 || got.uris[0] != tr("one") || got.uris[2] != tr("three") || got.start != 1 || got.positionMs != 4000 {
+		t.Errorf("loaded %+v; want the whole list, starting at the clicked track (1), at 4000ms", got)
+	}
+	if plays := playsAfter(p.fakeAPI, 0); len(plays) != 0 {
+		t.Errorf("the Web API was asked to play %+v as well", plays)
+	}
+}
+
+// The start is the offset's URI, the offset's position, or none (-1).
+func TestTheLocalLoadStartsWhereThePlayAsked(t *testing.T) {
+	list := []string{tr("one"), tr("two"), tr("three")}
+	for _, c := range []struct {
+		name  string
+		opts  webapi.PlayOptions
+		start int
+	}{
+		{"no offset", webapi.PlayOptions{URIs: list}, -1},
+		{"by uri", webapi.PlayOptions{URIs: list, Offset: &webapi.PlayOffset{URI: tr("three")}}, 2},
+		{"by position", webapi.PlayOptions{URIs: list, Offset: &webapi.PlayOffset{Position: 1}}, 1},
+	} {
+		a, _, lrs := localListApp(t)
+		c.opts.DeviceID = "dev"
+		if err := a.playWithRetry(c.opts); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if loads := lrs.trackLoads(); len(loads) != 1 || loads[0].start != c.start {
+			t.Errorf("%s: loads %+v, want one starting at %d", c.name, loads, c.start)
+		}
+	}
+}
+
+// Radio and autoplay play their lists through playWithRetry, not App.Play:
+// the same route has to cover them.
+func TestARadioListOnThisDeviceIsLoadedByThePlayer(t *testing.T) {
+	a, p, lrs := localListApp(t)
+	if err := a.playWithRetry(webapi.PlayOptions{URIs: []string{tr("one"), tr("two")}, DeviceID: "dev"}); err != nil {
+		t.Fatalf("playWithRetry: %v", err)
+	}
+	if len(lrs.trackLoads()) != 1 {
+		t.Fatalf("a radio list was not loaded by the player; Web API plays %v", playsAfter(p.fakeAPI, 0))
+	}
+}
+
+// What the player cannot load goes the Web API way, as before.
+func TestWhatThePlayerCannotLoadGoesTheWebAPIWay(t *testing.T) {
+	list := []string{tr("one"), tr("two")}
+	for _, c := range []struct {
+		name    string
+		opts    webapi.PlayOptions
+		loadErr error
+		loads   int
+	}{
+		{"a context play", webapi.PlayOptions{ContextURI: al("first"), DeviceID: "dev"}, nil, 0},
+		{"another device", webapi.PlayOptions{URIs: list, DeviceID: "phone"}, nil, 0},
+		{"a start not in the list", webapi.PlayOptions{URIs: list, Offset: &webapi.PlayOffset{URI: tr("three")}, DeviceID: "dev"}, nil, 0},
+		{"no session yet", webapi.PlayOptions{URIs: list, DeviceID: "dev"}, errNoSessionYet, 1},
+		{"an older player", webapi.PlayOptions{URIs: list, DeviceID: "dev"}, errCannotLoad, 1},
+	} {
+		a, p, lrs := localListApp(t)
+		lrs.loadErr = c.loadErr
+		_ = a.playWithRetry(c.opts)
+		if got := len(lrs.trackLoads()); got != c.loads {
+			t.Errorf("%s: %d local load(s), want %d", c.name, got, c.loads)
+		}
+		if plays := playsAfter(p.fakeAPI, 0); len(plays) != 1 {
+			t.Errorf("%s: %d Web API play(s), want the play sent the Web API way", c.name, len(plays))
+		}
 	}
 }
