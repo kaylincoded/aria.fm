@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -442,7 +443,22 @@ func (a *App) requestSessionRestart(withClear bool) error {
 //
 // Callers must hold a.mu.
 func (a *App) captureResumeLocked() bool {
-	if a.resumeOnReconnect != nil || a.lastState == nil || a.lastState.Item == nil {
+	if a.resumeOnReconnect != nil {
+		return false
+	}
+	// A play issued moments ago that never started is what the listener is
+	// waiting for, and the poll can't know it: the session died loading it,
+	// and the bar shows it paused (aria.fm-llxm.2). An older one isn't: the
+	// paused bar has been in front of them since.
+	if p := a.unplayed; p != nil {
+		a.unplayed = nil
+		if a.now().Sub(p.at) <= lostPlayWindow {
+			opts := p.opts
+			a.resumeOnReconnect = &resumeSnapshot{replay: &opts, wasPlaying: true}
+			return true
+		}
+	}
+	if a.lastState == nil || a.lastState.Item == nil {
 		return false
 	}
 	a.resumeOnReconnect = &resumeSnapshot{
@@ -476,7 +492,21 @@ type resumeSnapshot struct {
 	positionMs int
 	wasPlaying bool
 	context    *types.PlaybackContext
+	// replay, when set, is a play the dropped session never started, sent
+	// again as it was asked (aria.fm-llxm.2).
+	replay *webapi.PlayOptions
 }
+
+// issuedPlay is a play request and when it went out.
+type issuedPlay struct {
+	opts webapi.PlayOptions
+	at   time.Time
+}
+
+// lostPlayWindow is how long before a drop a play that hadn't started yet
+// is still the one the listener is waiting for. The Mac case: clicked
+// 17:42:09, session gone 17:42:10.
+const lostPlayWindow = 20 * time.Second
 
 // resumeOptions builds the Play body that restarts a track after an
 // interruption (session reconnect, frozen stop). With an offsettable
@@ -504,7 +534,7 @@ func (a *App) resumeAfterReconnect() {
 	snap := a.resumeOnReconnect
 	a.resumeOnReconnect = nil
 	a.mu.Unlock()
-	if snap == nil || !snap.wasPlaying || snap.trackURI == "" {
+	if snap == nil || !snap.wasPlaying || (snap.trackURI == "" && snap.replay == nil) {
 		return
 	}
 	if id := a.waitForDevice(3 * time.Second); id == "" {
@@ -512,6 +542,11 @@ func (a *App) resumeAfterReconnect() {
 		return
 	}
 	opts := resumeOptions(snap.trackURI, snap.positionMs, snap.context)
+	what := fmt.Sprintf("%s @ %dms", snap.trackURI, snap.positionMs)
+	if snap.replay != nil {
+		opts = *snap.replay
+		what = fmt.Sprintf("the play the drop interrupted (context=%q uris=%d)", opts.ContextURI, len(opts.URIs))
+	}
 	opts.DeviceID = a.deviceID()
 	// playWithRetry, not api.Play: the cached device id outlives
 	// deregistration (aria.fm-siet), so a resume can target a device that
@@ -521,7 +556,7 @@ func (a *App) resumeAfterReconnect() {
 		log.Printf("aria.fm: resume after reconnect: %v", err)
 		return
 	}
-	log.Printf("aria.fm: resume after reconnect: %s @ %dms", snap.trackURI, snap.positionMs)
+	log.Printf("aria.fm: resume after reconnect: %s", what)
 }
 
 // === session lifecycle helpers ===
