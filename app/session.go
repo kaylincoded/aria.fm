@@ -503,6 +503,14 @@ type issuedPlay struct {
 	at   time.Time
 }
 
+// notePlaybackStarted retires the pending play: it started, so from here a
+// drop is the poll snapshot's business.
+func (a *App) notePlaybackStarted() {
+	a.mu.Lock()
+	a.unplayed = nil
+	a.mu.Unlock()
+}
+
 // lostPlayWindow is how long before a drop a play that hadn't started yet
 // is still the one the listener is waiting for. The Mac case: clicked
 // 17:42:09, session gone 17:42:10.

@@ -1297,10 +1297,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.pushMPRISFromLocal(false)
 	case librespot.EventPlayerPlaying:
 		a.setPlayerStopped(false)
-		// It started: from here a drop is the poll snapshot's business.
-		a.mu.Lock()
-		a.unplayed = nil
-		a.mu.Unlock()
+		a.notePlaybackStarted()
 		// The point playback resumed from; it advances from here until the
 		// next state change, so noteLocalPosition timestamps it.
 		a.noteLocalPosition(payload, true)

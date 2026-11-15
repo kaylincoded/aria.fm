@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"aria.fm/internal/librespot"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
 )
@@ -15,7 +14,7 @@ import (
 // playing", so nothing is replayed and the click is lost (MacBook,
 // 2026-11-14 17:42:09: one click, then a second to get any music).
 
-const lostPlayCollection = "spotify:user:u:collection"
+const lostPlayCollection = "svc:user:u:collection"
 
 func lostPlayApp(t *testing.T) (*App, *fakeAPI, *time.Time) {
 	t.Helper()
@@ -37,7 +36,7 @@ func click(t *testing.T, a *App) webapi.PlayOptions {
 	t.Helper()
 	opts := webapi.PlayOptions{
 		ContextURI: lostPlayCollection,
-		Offset:     &webapi.PlayOffset{URI: "spotify:track:clicked"},
+		Offset:     &webapi.PlayOffset{URI: "svc:track:clicked"},
 		DeviceID:   "dev",
 	}
 	if err := a.playWithRetry(opts); err != nil {
@@ -46,13 +45,14 @@ func click(t *testing.T, a *App) webapi.PlayOptions {
 	return opts
 }
 
-// dropSession is the session ending, as the FFI reports it, with the bar
-// frozen on what the poll last said.
+// dropSession is the session ending, with the bar frozen on what the poll
+// last said: the session-ended event schedules the reconnect, which takes
+// the snapshot.
 func dropSession(a *App, last *types.PlaybackState) {
 	a.mu.Lock()
 	a.lastState = last
 	a.mu.Unlock()
-	a.handleLibrespotEvent(librespot.EventPlaybackEnded, "{}")
+	a.scheduleReconnect()
 }
 
 func playsAfter(api *fakeAPI, n int) []webapi.PlayOptions {
@@ -75,7 +75,7 @@ func TestAPlayTheSessionDroppedIsReplayedAfterTheReconnect(t *testing.T) {
 	asked := click(t, a)
 	*now = now.Add(time.Second)
 	// The bar the freeze left: the clicked track, paused at 0.
-	dropSession(a, &types.PlaybackState{IsPlaying: false, Item: &types.Track{URI: "spotify:track:clicked"}})
+	dropSession(a, &types.PlaybackState{IsPlaying: false, Item: &types.Track{URI: "svc:track:clicked"}})
 
 	a.resumeAfterReconnect()
 
@@ -94,12 +94,12 @@ func TestAPlayTheSessionDroppedIsReplayedAfterTheReconnect(t *testing.T) {
 func TestAPlayThatStartedResumesFromThePollNotTheClick(t *testing.T) {
 	a, api, now := lostPlayApp(t)
 	click(t, a)
-	a.handleLibrespotEvent(librespot.EventPlayerPlaying, `{"track":"spotify:track:clicked","position_ms":"0"}`)
+	a.notePlaybackStarted() // player:playing
 	*now = now.Add(5 * time.Second)
 	dropSession(a, &types.PlaybackState{
 		IsPlaying:  true,
 		ProgressMs: 5_000,
-		Item:       &types.Track{URI: "spotify:track:clicked"},
+		Item:       &types.Track{URI: "svc:track:clicked"},
 		Context:    &types.PlaybackContext{URI: lostPlayCollection, Type: "collection"},
 	})
 
@@ -120,7 +120,7 @@ func TestAnOldClickIsNotReplayed(t *testing.T) {
 	a, api, now := lostPlayApp(t)
 	click(t, a)
 	*now = now.Add(10 * time.Minute)
-	dropSession(a, &types.PlaybackState{IsPlaying: false, Item: &types.Track{URI: "spotify:track:clicked"}})
+	dropSession(a, &types.PlaybackState{IsPlaying: false, Item: &types.Track{URI: "svc:track:clicked"}})
 
 	a.resumeAfterReconnect()
 
@@ -138,7 +138,7 @@ func TestAPauseAfterTheClickCancelsTheReplay(t *testing.T) {
 		t.Fatalf("Pause: %v", err)
 	}
 	*now = now.Add(time.Second)
-	dropSession(a, &types.PlaybackState{IsPlaying: false, Item: &types.Track{URI: "spotify:track:clicked"}})
+	dropSession(a, &types.PlaybackState{IsPlaying: false, Item: &types.Track{URI: "svc:track:clicked"}})
 
 	a.resumeAfterReconnect()
 
