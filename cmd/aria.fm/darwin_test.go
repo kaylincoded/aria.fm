@@ -1,6 +1,8 @@
 package main
 
 import (
+	"image"
+	"image/color"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -74,4 +76,60 @@ func TestDarwinTitleBand(t *testing.T) {
 			t.Errorf("with no lights the wordmark at y=%v left the h-10 band", mark.Y)
 		}
 	})
+}
+
+// The narrow title strip on macOS: ☰ and search drawn centered on the
+// band, which is where the traffic lights center, as Back's chevron is.
+// glyphInLine stood them on a text baseline, about 1.5pt above it
+// (aria.fm-3btp). Measured on the drawn glyph, not the button: the button
+// box was centered all along.
+func TestDarwinTitleStripGlyphsCenterOnTheLights(t *testing.T) {
+	was := darwinShell
+	t.Cleanup(func() { darwinShell = was })
+	darwinShell = true
+	s, tt, _ := newTestShell(t, 480, 800, false)
+	tt.SetTitleBar(ui.TitleBar{Height: 66, Left: 88})
+	s.navAlbum("al-1")
+	settle(tt)
+	shot(t, tt, "darwin-title-strip-narrow")
+	img := tt.Image()
+	if img.Bounds().Dx() != 480 {
+		t.Fatalf("the frame is %v wide, not 480: the pixel and layout scales differ", img.Bounds().Dx())
+	}
+	for _, label := range []string{"Open navigation", "Search"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("no %q", label)
+		}
+		if r.Y > titleBandH {
+			t.Fatalf("%q at %v is not in the title strip", label, r)
+		}
+		top, bottom, ok := inkRows(img, r)
+		if !ok {
+			t.Fatalf("nothing drawn inside %q at %v", label, r)
+		}
+		if mid := (top + bottom + 1) / 2; abs32(mid-titleBandH/2) > 0.5 {
+			t.Errorf("%q's glyph spans y=%v..%v, centered at %v, not on the band's middle %v", label, top, bottom, mid, float32(titleBandH)/2)
+		}
+	}
+}
+
+// inkRows is the first and last row inside r where anything differs from
+// the background at r's top-left corner.
+func inkRows(img image.Image, r ui.Rect) (top, bottom float32, ok bool) {
+	bg := color.GrayModel.Convert(img.At(int(r.X), int(r.Y))).(color.Gray).Y
+	first, last := -1, -1
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			g := color.GrayModel.Convert(img.At(x, y)).(color.Gray).Y
+			if d := int(g) - int(bg); d > 24 || d < -24 {
+				if first < 0 {
+					first = y
+				}
+				last = y
+				break
+			}
+		}
+	}
+	return float32(first), float32(last), first >= 0
 }
