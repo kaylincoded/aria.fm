@@ -3,6 +3,7 @@ package librespot
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -38,6 +39,11 @@ var ErrAutoplayUnsupported = errors.New("librespot: autoplay not supported by th
 // lrs_set_autoplay export (librespot-ffi < 0.1.6). The account's own autoplay
 // setting stands and the preference can't be enforced.
 var ErrSetAutoplayUnsupported = errors.New("librespot: setting autoplay not supported by this librespot-ffi build")
+
+// ErrLoadTracksUnsupported signals that the loaded cdylib has no
+// lrs_load_tracks export (the FFI library < 0.1.12). The caller plays the list
+// through the Web API instead (aria.fm-4n0l.2).
+var ErrLoadTracksUnsupported = errors.New("loading a track list is not supported by this FFI build")
 
 // ErrSetNormalisationUnsupported signals that the loaded cdylib predates the
 // lrs_set_normalisation export (librespot-ffi < 0.1.8). The setting still
@@ -561,6 +567,33 @@ func (s *Session) Seek(positionMs int) error {
 	}
 	if code != ffiOK {
 		return fmt.Errorf("librespot.Seek(%d): %s", positionMs, ffiErrorString(code))
+	}
+	return nil
+}
+
+// LoadTracks plays a list of tracks on this device, starting at index start
+// (-1 for the first) and positionMs into it (aria.fm-4n0l.2). The player
+// builds the list's context here and resolves nothing with the service,
+// which since 2026-11-14 refuses the same list sent as a Web API play. It
+// takes playback over to this device first.
+//
+// Returns ErrLoadTracksUnsupported against a cdylib older than 0.1.12,
+// ErrSessionNotReady with no live session, and an error for a list the
+// player refuses (empty, a non-track URI, a start outside it). nil means the
+// load is queued; the track starting arrives as a player event.
+func (s *Session) LoadTracks(uris []string, start, positionMs int) error {
+	if s.r.loadTracks == nil {
+		return ErrLoadTracksUnsupported
+	}
+	if positionMs < 0 {
+		positionMs = 0
+	}
+	code := s.r.loadTracks(strings.Join(uris, "\n"), int32(start), uint32(positionMs))
+	if code == ffiErrNotInitialized {
+		return ErrSessionNotReady
+	}
+	if code != ffiOK {
+		return fmt.Errorf("LoadTracks(%d tracks, start %d): %s", len(uris), start, ffiErrorString(code))
 	}
 	return nil
 }

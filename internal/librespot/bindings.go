@@ -69,17 +69,20 @@ type raw struct {
 	startWithCredentials func(name string, credentialsJSON string, cacheDir string, audioCacheLimitBytes uint64, normalisation int32, pregainDB float64, thresholdDBFS float64) int32
 	// Same three arguments as the start calls, applied to the RUNNING player
 	// (librespot-ffi >= 0.1.8).
-	setNormalisation   func(normalisation int32, pregainDB float64, thresholdDBFS float64) int32
-	discoveryStart     func(name string) int32
-	discoveryStop      func() int32
-	stop               func() int32
-	setVolume          func(volume uint16) int32
-	setAutoplay        func(mode int32) int32
-	pause              func() int32
-	play               func() int32
-	next               func() int32
-	prev               func() int32
-	seekMs             func(positionMs uint32) int32
+	setNormalisation func(normalisation int32, pregainDB float64, thresholdDBFS float64) int32
+	discoveryStart   func(name string) int32
+	discoveryStop    func() int32
+	stop             func() int32
+	setVolume        func(volume uint16) int32
+	setAutoplay      func(mode int32) int32
+	pause            func() int32
+	play             func() int32
+	next             func() int32
+	prev             func() int32
+	seekMs           func(positionMs uint32) int32
+	// Optional (the FFI library >= 0.1.12, aria.fm-4n0l.2): newline-separated
+	// URIs, start index or -1, position in the start track.
+	loadTracks         func(uris string, startIndex int32, positionMs uint32) int32
 	getLyrics          func(trackIDB62 string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 	authedGet          func(url string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
 	getAutoplayContext func(seedURI string, outBuf unsafe.Pointer, outCap uint64, outLen unsafe.Pointer) int32
@@ -119,6 +122,10 @@ func bind(handle uintptr) *raw {
 	optionalBind(&r.startWithCredentials, handle, "lrs_start_with_credentials")
 	optionalBind(&r.discoveryStart, handle, "lrs_discovery_start")
 	optionalBind(&r.discoveryStop, handle, "lrs_discovery_stop")
+	// Optional: present only in the FFI library >= 0.1.12 (aria.fm-4n0l.2).
+	// Absent, LoadTracks reports it unsupported and lists play through the
+	// Web API, with its album replay on a refusal.
+	optionalBind(&r.loadTracks, handle, "lrs_load_tracks")
 	return r
 }
 

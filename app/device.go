@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -114,7 +115,50 @@ func (a *App) playWithRetry(opts webapi.PlayOptions) error {
 	a.mu.Lock()
 	a.unplayed = &issuedPlay{opts: opts, at: a.now()}
 	a.mu.Unlock()
+	if a.loadListHere(opts) {
+		return nil
+	}
 	return playWithRecovery(a.ctx, a.api, opts, a.awaitAriaDevice)
+}
+
+// loadListHere plays a list of tracks aimed at this device through the
+// player itself, and reports whether it did (aria.fm-4n0l.2).
+//
+// Sent as a Web API play, a list has been refused since 2026-11-14: the
+// service hands the player a context it cannot resolve, and the play comes
+// back 403 "Restriction violated". The player loading the list builds that
+// context here and resolves nothing, which is how the same plays worked
+// before. Anything it cannot take goes the Web API way, as before: a context
+// play, a play for another device, a start not in the list, no session yet,
+// or a cdylib without lrs_load_tracks. App.Play's album replay still backs
+// that route.
+func (a *App) loadListHere(opts webapi.PlayOptions) bool {
+	if opts.ContextURI != "" || len(opts.URIs) == 0 || a.librespot == nil {
+		return false
+	}
+	if id := a.deviceID(); id == "" || opts.DeviceID != id {
+		return false
+	}
+	start := -1
+	if o := opts.Offset; o != nil {
+		switch {
+		case o.URI != "":
+			start = slices.Index(opts.URIs, o.URI)
+			if start < 0 {
+				return false
+			}
+		case o.Position >= 0 && o.Position < len(opts.URIs):
+			start = o.Position
+		default:
+			return false
+		}
+	}
+	if err := a.librespot.LoadTracks(opts.URIs, start, opts.PositionMs); err != nil {
+		log.Printf("play: the player could not load %d track(s) here (%v); asking the Web API", len(opts.URIs), err)
+		return false
+	}
+	log.Printf("play: the player loaded %d track(s) here, starting at %d", len(opts.URIs), start)
+	return true
 }
 
 // callerName names the function skip frames up the stack, trimmed to the
