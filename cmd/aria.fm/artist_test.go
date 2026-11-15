@@ -5,6 +5,9 @@ import (
 
 	"fmt"
 	"testing"
+	"time"
+
+	"aria.fm/pkg/types"
 )
 
 // openArtist navigates to the fixture artist and lets its five fetches land.
@@ -93,19 +96,32 @@ func TestArtistShowAllTopTracks(t *testing.T) {
 	}
 }
 
-// The Popular Play button plays the top tracks as an explicit URI list, and
-// keys its spinner on the first of them.
+// The Popular Play button plays the artist, as the service's own clients do,
+// and keys its spinner on the artist. It used to send the top tracks as a
+// bare list, which the player has refused since 2026-11-14 (aria.fm-4n0l):
+// an artist context still loads.
 func TestArtistPlaysTopTracks(t *testing.T) {
 	s, h := openArtist(t, 1280, 800)
+	artist, err := (&fixture{}).artistTrackArtist(fixtureArtistID)
+	if err != nil || artist.URI == "" {
+		t.Fatalf("fixture artist: %+v, %v", artist, err)
+	}
+	rec := &pbRecordingPlay{Backend: s.b, reqs: make(chan types.PlayRequest, 4)}
+	s.b = rec
 	if err := h.tt.Click("Play"); err != nil {
 		t.Fatal(err)
 	}
-	if got := next(t, h.calls); got != "play-uris" {
-		t.Errorf("Play called %q", got)
+	select {
+	case req := <-rec.reqs:
+		if req.ContextURI != artist.URI || len(req.URIs) != 0 || req.OffsetURI != "" {
+			t.Errorf("Play sent %+v; want the artist's context, with no list and no offset", req)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the Popular Play button played nothing")
 	}
 	settle(h.tt)
-	if s.pendingPlayURI != fixtureTopTracks[0].URI {
-		t.Errorf("pending %q, want the first top track", s.pendingPlayURI)
+	if s.pendingPlayURI != artist.URI {
+		t.Errorf("pending %q, want the artist", s.pendingPlayURI)
 	}
 }
 
