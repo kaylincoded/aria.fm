@@ -571,6 +571,10 @@ func (s *Session) Seek(positionMs int) error {
 	return nil
 }
 
+// LoadTracksSupported reports whether the loaded cdylib exports
+// lrs_load_tracks (0.1.12 and later). cmd/ffi-smoke checks it.
+func (s *Session) LoadTracksSupported() bool { return s.r.loadTracks != nil }
+
 // LoadTracks plays a list of tracks on this device, starting at index start
 // (-1 for the first) and positionMs into it (aria.fm-4n0l.2). The player
 // builds the list's context here and resolves nothing with the service,
