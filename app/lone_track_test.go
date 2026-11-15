@@ -40,7 +40,7 @@ func TestARefusedLoneTrackIsPlayedInItsAlbum(t *testing.T) {
 	}}
 	opts := webapi.PlayOptions{URIs: []string{tr("bohemian")}, PositionMs: 1200, DeviceID: "dev"}
 
-	got, ok := loneTrackInAlbum(context.Background(), api, opts, refusedLoneTrack)
+	got, ok := refusedTracksInAlbum(context.Background(), api, opts, refusedLoneTrack)
 	if !ok {
 		t.Fatal("a lone track the player refused was not replayed in its album")
 	}
@@ -55,7 +55,7 @@ func TestARefusedLoneTrackIsPlayedInItsAlbum(t *testing.T) {
 	}
 }
 
-func TestOnlyALoneTrackRefusedByThePlayerIsReplayed(t *testing.T) {
+func TestOnlyALoneTrackRefusedByThePlayerIsReplayedAmongSingleTracks(t *testing.T) {
 	api := &fakeTrackAPI{tracks: map[string]*types.Track{
 		"a": {ID: "a", URI: tr("a"), Album: types.Album{ID: "x", URI: al("x")}},
 	}}
@@ -65,14 +65,16 @@ func TestOnlyALoneTrackRefusedByThePlayerIsReplayed(t *testing.T) {
 		err  error
 	}{
 		{"a context play", webapi.PlayOptions{ContextURI: al("x"), Offset: &webapi.PlayOffset{URI: tr("a")}}, refusedLoneTrack},
-		{"a list of tracks", webapi.PlayOptions{URIs: []string{tr("a"), tr("b")}}, refusedLoneTrack},
+		// A list of tracks used to be left alone here. Since the player began
+		// refusing lists too (aria.fm-4n0l) it is replayed in its starting
+		// track's album: list_play_test.go.
 		{"an episode", webapi.PlayOptions{URIs: []string{ep("a")}}, refusedLoneTrack},
 		{"another 403", webapi.PlayOptions{URIs: []string{tr("a")}}, &webapi.APIError{Status: 403, Message: "Premium required"}},
 		{"a 404", webapi.PlayOptions{URIs: []string{tr("a")}}, &webapi.APIError{Status: 404, Message: "Not found."}},
 		{"no device", webapi.PlayOptions{URIs: []string{tr("a")}}, webapi.ErrNoActiveDevice},
 	}
 	for _, c := range cases {
-		if _, ok := loneTrackInAlbum(context.Background(), api, c.opts, c.err); ok {
+		if _, ok := refusedTracksInAlbum(context.Background(), api, c.opts, c.err); ok {
 			t.Errorf("%s: replayed in an album; only a lone track the player refused should be", c.name)
 		}
 	}
@@ -87,7 +89,7 @@ func TestALoneTrackWhoseAlbumCannotBeFoundIsNotReplayed(t *testing.T) {
 		"lookup fails": {err: errors.New("network")},
 		"no album":     {tracks: map[string]*types.Track{"a": {ID: "a", URI: tr("a")}}},
 	} {
-		if _, ok := loneTrackInAlbum(context.Background(), api, opts, refusedLoneTrack); ok {
+		if _, ok := refusedTracksInAlbum(context.Background(), api, opts, refusedLoneTrack); ok {
 			t.Errorf("%s: replayed with no album to play it in", name)
 		}
 	}
@@ -97,7 +99,7 @@ func TestAnAlbumWithOnlyAnIDStillMakesAContext(t *testing.T) {
 	api := &fakeTrackAPI{tracks: map[string]*types.Track{
 		"a": {ID: "a", URI: tr("a"), Album: types.Album{ID: "x"}},
 	}}
-	got, ok := loneTrackInAlbum(context.Background(), api, webapi.PlayOptions{URIs: []string{tr("a")}}, refusedLoneTrack)
+	got, ok := refusedTracksInAlbum(context.Background(), api, webapi.PlayOptions{URIs: []string{tr("a")}}, refusedLoneTrack)
 	if !ok || got.ContextURI != al("x") {
 		t.Fatalf("got %q, %v; want %q from the album's id", got.ContextURI, ok, al("x"))
 	}
