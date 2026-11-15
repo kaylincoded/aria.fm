@@ -29,6 +29,11 @@ func formatError(err error, prefix string) string {
 				return "Spotify is having a moment — try again in a sec."
 			case st == 429:
 				return "Spotify rate-limited us. Wait a moment, then retry."
+			case st == 403 && strings.Contains(api.Message, "Restriction violated"):
+				// The player refused the command as it stands, with the
+				// account signed in: signing in again fixes nothing
+				// (aria.fm-4n0l.3). Not in the 0.8.x copy.
+				return "The player wouldn't start that. Try again in a sec."
 			case st == 401 || st == 403:
 				return "Spotify rejected the request. You may need to sign in again."
 			case st == 404:

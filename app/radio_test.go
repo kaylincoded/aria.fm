@@ -74,7 +74,19 @@ func (r *recorder) Emit(event string, data any) {
 	r.data = append(r.data, data)
 }
 
+// radioApp is a session on a cdylib without lrs_load_tracks, so the
+// station's list goes out as a Web API play: the route these tests pin.
+// radioHereApp is the same session whose player loads the list itself
+// (aria.fm-4n0l.2).
 func radioApp(t *testing.T, f *fakeAPI, p *radioPlayer) (*App, *recorder) {
+	t.Helper()
+	if p != nil {
+		p.loadErr = errCannotLoad
+	}
+	return radioHereApp(t, f, p)
+}
+
+func radioHereApp(t *testing.T, f *fakeAPI, p *radioPlayer) (*App, *recorder) {
 	t.Helper()
 	rec := &recorder{}
 	return &App{
@@ -647,4 +659,106 @@ func TestRadioBackendPassesAuthedGetThrough(t *testing.T) {
 	if err != nil || string(got) != "body" {
 		t.Fatalf("got (%q, %v), want body", got, err)
 	}
+}
+
+// aria.fm-4n0l.2. On a player that loads lists itself, the station's first
+// batch is loaded here: the Web API play of a list is refused since
+// 2026-11-14, which left Start radio failing with a sign-in toast.
+func TestStartRadioLoadsTheFirstBatchOnThisDevice(t *testing.T) {
+	f := newFakeAPI()
+	p := &radioPlayer{ctxJSON: autoplayContext("", uris(120, "t")...)}
+	a, rec := radioHereApp(t, f, p)
+
+	if err := a.StartRadio("svc:artist:r1"); err != nil {
+		t.Fatalf("StartRadio: %v", err)
+	}
+	loads := p.trackLoads()
+	if len(loads) != 1 {
+		t.Fatalf("%d local load(s), want the first batch loaded once; Web API calls %v", len(loads), f.log())
+	}
+	if got := loads[0]; len(got.uris) != radioInitialBatch || got.uris[0] != uris(1, "t")[0] || got.start != -1 {
+		t.Fatalf("loaded %d uris from %v at %d, want the first %d from the top", len(got.uris), got.uris[:1], got.start, radioInitialBatch)
+	}
+	if n := f.count("Play"); n != 0 {
+		t.Fatalf("the Web API was asked to play as well (%d)", n)
+	}
+	if a.ActiveRadioSeed() != "svc:artist:r1" || len(rec.events) != 1 || rec.events[0] != "radio:started" {
+		t.Fatalf("seed %q, events %v; want the station recorded and announced", a.ActiveRadioSeed(), rec.events)
+	}
+}
+
+// A load the player refuses falls back to the Web API, and a failure there
+// still records no station.
+func TestStartRadioRecordsNoStationWhenNeitherRoutePlays(t *testing.T) {
+	boom := errors.New("boom")
+	f := newFakeAPI().fails("Play", boom)
+	p := &radioPlayer{ctxJSON: autoplayContext("", "svc:track:t1")}
+	a, _ := radioHereApp(t, f, p)
+	p.loadErr = errNoSessionYet
+
+	if err := a.StartRadio("svc:artist:r1"); !errors.Is(err, boom) {
+		t.Fatalf("got %v, want %v", err, boom)
+	}
+	if a.ActiveRadioSeed() != "" {
+		t.Fatalf("seed recorded after neither route played: %q", a.ActiveRadioSeed())
+	}
+}
+
+// aria.fm-4n0l.4. Start radio played one resolve of the station and the
+// radio page showed another: each resolve is ordered differently, and
+// StartRadio cleared the cache the page reads. Next then seemed to skip
+// rows (live, 2026-11-15: #2 to #5, then #2 to #10). The page must show
+// what was played, in the order played.
+func TestTheStationPageShowsWhatStartRadioPlayed(t *testing.T) {
+	f := newFakeAPI()
+	played := []string{"svc:track:t1", "svc:track:t2", "svc:track:t3"}
+	tracks := make([]types.Track, 0, len(played))
+	for _, u := range played {
+		tracks = append(tracks, types.Track{ID: u[len("svc:track:"):], URI: u})
+	}
+	f.returns("GetArtist", &types.Artist{Name: "R1"})
+	p := &radioPlayer{ctxJSON: autoplayContext("", played...)}
+	a, _ := radioHereApp(t, f, p)
+	a.api = &tracksInOrder{fakeAPI: f, tracks: tracks}
+
+	if err := a.StartRadio("svc:artist:r1"); err != nil {
+		t.Fatalf("StartRadio: %v", err)
+	}
+	// A second resolve would come back in another order.
+	p.ctxJSON = autoplayContext("", "svc:track:t3", "svc:track:t1", "svc:track:t2")
+
+	view, err := a.GetStation("svc:artist:r1")
+	if err != nil {
+		t.Fatalf("GetStation: %v", err)
+	}
+	loads := p.trackLoads()
+	if len(loads) != 1 {
+		t.Fatalf("%d loads", len(loads))
+	}
+	if len(view.Tracks) != len(loads[0].uris) {
+		t.Fatalf("the page shows %d tracks, %d were played", len(view.Tracks), len(loads[0].uris))
+	}
+	for i := range view.Tracks {
+		if view.Tracks[i].URI != loads[0].uris[i] {
+			t.Fatalf("row %d is %s, the player's %d is %s: the page and the playback disagree", i+1, view.Tracks[i].URI, i+1, loads[0].uris[i])
+		}
+	}
+}
+
+// tracksInOrder answers GetTracks in the order asked, as the Web API does.
+type tracksInOrder struct {
+	*fakeAPI
+	tracks []types.Track
+}
+
+func (f *tracksInOrder) GetTracks(_ context.Context, ids []string) ([]types.Track, error) {
+	out := make([]types.Track, 0, len(ids))
+	for _, id := range ids {
+		for _, t := range f.tracks {
+			if t.ID == id {
+				out = append(out, t)
+			}
+		}
+	}
+	return out, nil
 }
