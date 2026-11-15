@@ -574,7 +574,7 @@ func (s *shell) updateChannelRow(c *ui.Context, p *prefs) {
 		return
 	}
 	s.prefsRow(c, "update-channel", "Update channel",
-		"Beta gets release candidates before they ship. Going back to Stable keeps the version you have until a newer release.",
+		"Beta gets new versions early, while they're still being tested, so you may run into a bug first. Switching back to Stable keeps the version you have until the next regular update.",
 		func() { s.channelChoice(c, p) })
 }
 
