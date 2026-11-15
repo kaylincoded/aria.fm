@@ -804,7 +804,13 @@ func (a *App) Play(req types.PlayRequest) error {
 	} else if req.OffsetPosition > 0 {
 		opts.Offset = &webapi.PlayOffset{Position: req.OffsetPosition}
 	}
-	return a.playWithRetry(opts)
+	err := a.playWithRetry(opts)
+	// A lone track the player refused plays in its album (lone_track.go).
+	if alt, ok := loneTrackInAlbum(a.ctx, a.api, opts, err); ok {
+		log.Printf("play: the player refused a lone track (%v); playing it in %s", err, alt.ContextURI)
+		return a.playWithRetry(alt)
+	}
+	return err
 }
 
 // Seek jumps to positionMs within the currently-playing track. Local
