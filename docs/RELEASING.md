@@ -349,8 +349,20 @@ is no expected-failure escape hatch. A `FAIL` row here is a real one.
 ## 12. The independent sweep — [agent]
 
 ```bash
-scripts/verify-release-signatures.sh <tag>
+ARIA_VERIFY_TOKEN=$(env -u GITLAB_TOKEN glab config get token --host gitlab.com) \
+  scripts/verify-release-signatures.sh <tag>
 ```
+
+The token is optional and changes only where bytes come from. Without it the
+sweep fetches anonymously from the public release page, and gitlab.com limits
+anonymous traffic per IP: signing a release downloads enough to hit that limit,
+which blocked the v0.9.0 sweep and the AUR and COPR gates for 45 minutes. With
+it, files come from the package API on your account's limit; the release-page
+route ignores tokens. Every file is still verified against the shipped key and
+every advertised link must still lead to a file. A 429 exits 3 with the reset
+time: nothing was judged, so it is not an unsigned verdict. `publish-aur.sh` and
+`publish-copr.sh` pass the token through, so export it before them too
+(aria.fm-jtc9).
 
 **This is the required step, not an advisory one.** Run it after signing —
 before signing it can only tell you what you already know.

@@ -153,6 +153,11 @@ check:
     # grep silently stopped matching when updatePublicKey changed from const
     # to var, taking the release flow's only independent check with it.
     - scripts/verify-release-signatures.sh --self-test
+    # And the sweep itself against a fake GitLab: a token gets past an
+    # anonymous 429, a 429 is never read as unsigned, and neither softens a
+    # tampered file or a dead link (aria.fm-jtc9).
+    - apt-get install -y --no-install-recommends minisign python3
+    - scripts/verify-release-signatures.test.sh
     # The unit tier stays here: it is sub-second and needs nothing the rest of
     # this job has not already installed. The browser tier moved to the
     # frontend-proof job below, which needs a browser download this one does

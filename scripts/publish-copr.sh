@@ -65,7 +65,17 @@ done
 # re-derives the asset list from the registry, independent of sign-release.sh,
 # so it catches what signing skipped.
 echo "==> verifying every published v${PKGVER} asset before publishing"
-if ! scripts/verify-release-signatures.sh "v${PKGVER}"; then
+sweep=0
+scripts/verify-release-signatures.sh "v${PKGVER}" || sweep=$?
+if [ "$sweep" -eq 3 ]; then
+  # Rate limited (aria.fm-jtc9): nothing was judged, so nothing is unsigned.
+  echo >&2
+  echo "refusing to publish v${PKGVER}: the signature sweep was rate limited" >&2
+  echo "and could not check anything. Re-run with a token, which the sweep uses:" >&2
+  echo "  ARIA_VERIFY_TOKEN=\$(env -u GITLAB_TOKEN glab config get token --host gitlab.com) $0 ${PKGVER}" >&2
+  exit 1
+fi
+if [ "$sweep" -ne 0 ]; then
   echo >&2
   echo "refusing to publish v${PKGVER}: the signature sweep failed." >&2
   echo "Run scripts/sign-release.sh v${PKGVER} and re-run this script once the" >&2
