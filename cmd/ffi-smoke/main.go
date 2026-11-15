@@ -133,6 +133,18 @@ func main() {
 	}
 	fmt.Println("live normalisation: lrs_set_normalisation present.")
 
+	// Local track-list loading (aria.fm-4n0l.2). Optional too, and its
+	// absence is silent: every list play goes to the Web API, which refuses
+	// it. With no session the call has to come back refused, not crash.
+	if !s.LoadTracksSupported() {
+		log.Fatal("track lists: no lrs_load_tracks export — every list play " +
+			"goes to the Web API, which refuses it (aria.fm-4n0l)")
+	}
+	if err := s.LoadTracks([]string{"svc:track:smoke"}, -1, 0); err == nil {
+		log.Fatal("track lists: lrs_load_tracks accepted a load with no session running")
+	}
+	fmt.Println("track lists: lrs_load_tracks present.")
+
 	if *play {
 		// TODO(aria.fm-ev7): needs a keyring token and a playback trigger.
 		// cmd/librespot-smoke covers the interactive variant.
