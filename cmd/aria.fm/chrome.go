@@ -309,8 +309,10 @@ func (s *shell) backBar(c *ui.Context, w float32, controls bool) {
 		if w < bpXS {
 			// aria-label "Open navigation", title "Navigation". -ml-1, as
 			// Back below: the glyph, not the button's padding, stands on
-			// the strip's px-3 (aria.fm-i24e.23).
-			if s.glyphInLine(c, "open-nav", "menu", "Navigation", 16, 4, k.mutedForeground, false).Label("Open navigation").MarginStart(-4).Clicked() {
+			// the strip's px-3 (aria.fm-i24e.23). Padded evenly, so the
+			// glyph centers on the bar, and on macOS on the traffic lights;
+			// glyphInLine stood it on a text baseline, 3px high (aria.fm-3btp).
+			if s.glyphPad(c, "open-nav", "menu", "Navigation", 16, 4, k.mutedForeground).Label("Open navigation").MarginStart(-4).Clicked() {
 				s.navOpen = true
 			}
 		}
@@ -332,7 +334,7 @@ func (s *shell) backBar(c *ui.Context, w float32, controls bool) {
 		}
 		if w < bpXS {
 			ui.Spacer(c)
-			if s.glyphInLine(c, "bar-search", "search", "Search", 16, 4, k.mutedForeground, false).Clicked() {
+			if s.glyphPad(c, "bar-search", "search", "Search", 16, 4, k.mutedForeground).Clicked() {
 				s.openPalette()
 			}
 		}
