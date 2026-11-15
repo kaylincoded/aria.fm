@@ -815,9 +815,10 @@ func (a *App) Play(req types.PlayRequest) error {
 		opts.Offset = &webapi.PlayOffset{Position: req.OffsetPosition}
 	}
 	err := a.playWithRetry(opts)
-	// A lone track the player refused plays in its album (lone_track.go).
-	if alt, ok := loneTrackInAlbum(a.ctx, a.api, opts, err); ok {
-		log.Printf("play: the player refused a lone track (%v); playing it in %s", err, alt.ContextURI)
+	// Tracks the player refused play in the starting track's album
+	// (lone_track.go).
+	if alt, ok := refusedTracksInAlbum(a.ctx, a.api, opts, err); ok {
+		log.Printf("play: the player refused %d track(s) (%v); playing %s in %s", len(opts.URIs), err, alt.Offset.URI, alt.ContextURI)
 		return a.playWithRetry(alt)
 	}
 	return err

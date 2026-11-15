@@ -325,7 +325,7 @@ FFI locally, point the fetch at a local build with
 
 ## Status
 
-**v0.9.0 is the current release, on Linux, Windows and macOS.** Linux ships x86_64
+**v0.9.1 is the current release, on Linux, Windows and macOS.** Linux ships x86_64
 and aarch64 through the AUR, a Fedora COPR, an apt repository, an AppImage and a
 tarball, plus a Flatpak manifest to build locally; Windows through an NSIS
 installer; macOS through a signed and notarized dmg. See [Install](#install).

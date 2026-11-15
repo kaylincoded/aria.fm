@@ -60,6 +60,31 @@ type fakePlayer struct {
 	normSetCalls int
 	lastNormSet  librespot.Normalisation
 	normSetErr   error
+
+	// loads records LoadTracks calls; loadErr is what each returns
+	// (aria.fm-4n0l.2).
+	loads   []trackLoad
+	loadErr error
+}
+
+// trackLoad is one LoadTracks call.
+type trackLoad struct {
+	uris       []string
+	start      int
+	positionMs int
+}
+
+func (p *fakePlayer) LoadTracks(uris []string, start, positionMs int) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.loads = append(p.loads, trackLoad{uris: append([]string(nil), uris...), start: start, positionMs: positionMs})
+	return p.loadErr
+}
+
+func (p *fakePlayer) trackLoads() []trackLoad {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]trackLoad(nil), p.loads...)
 }
 
 func (f *fakePlayer) Init() error { return nil }

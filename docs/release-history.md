@@ -3,6 +3,10 @@
 Every aria.fm version, newest first. Per-tag notes with the bead ids behind each
 change live in [`docs/releases/`](releases/); this file is the short form.
 
+## 0.9.1 — lists play again
+
+Spotify began turning down a list of songs sent to its player as a play request, so clicking a song or the Play button under Popular on an artist page did nothing and Start radio failed. aria.fm now hands a list straight to its player (librespot-ffi 0.1.12), which builds it on this device without asking Spotify to look it up; that covers radio, autoplay, library and queue plays too, and the Popular Play button plays the artist the way Spotify's own apps do. Where a list still can't be played, the song you clicked plays in its album. The radio page now lists songs in the order they play, where before it showed a second, differently ordered fetch of the station and Next seemed to skip rows. A song that won't start no longer tells you to sign in again
+
 ## 0.9.0 — all systems Go
 
 aria.fm is rebuilt as one native Go program: the Electron shell and the local server it talked to are gone, the interface is drawn natively, and the only code that isn't Go is the playback engine, librespot, reached through librespot-ffi. The features are the ones 0.8.2 had. The first launch deletes the old version's browser profile by exact name, around a gigabyte on a long-used install, and keeps `settings.json`; the sidebar mode and zoom start at their defaults. A connection to Spotify lost while nothing is playing is now noticed within a second and reconnected, rather than failing the next play (librespot-ffi 0.1.11). Every Linux package installs one launcher, `aria-fm.desktop`, so a dock or panel pin from the old version has to be made again. An AppImage up to 0.8.2 can't update itself to this one, so it is replaced by hand. On Windows the new version installs per user beside the old one, which stays until it's uninstalled from Settings ▸ Apps

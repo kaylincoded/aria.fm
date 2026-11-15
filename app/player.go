@@ -18,6 +18,10 @@ type player interface {
 	Next() error
 	Prev() error
 	Seek(positionMs int) error
+	// LoadTracks plays a list on this device without asking the service to
+	// resolve it (aria.fm-4n0l.2). An error, including against a cdylib
+	// older than 0.1.12, sends the play the Web API way.
+	LoadTracks(uris []string, start, positionMs int) error
 	SetVolume(percent int) error
 	SetAutoplay(mode librespot.AutoplayMode) error
 	// SetNormalisation applies a loudness change to the running player

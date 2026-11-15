@@ -9,27 +9,43 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// trackGetter is the one Web API call loneTrackInAlbum needs.
+// trackGetter is the one Web API call refusedTracksInAlbum needs.
 type trackGetter interface {
 	GetTrack(ctx context.Context, id string) (*types.Track, error)
 }
 
-// loneTrackInAlbum turns a lone-track play the player refused into the same
-// track played in its album, starting at that track (aria.fm-dcvh).
+// refusedTracksInAlbum turns a play of tracks the player refused into the
+// starting track played in its album, starting at that track.
 //
 // The player builds a context for every play. Given one track and no context
-// on a session that has nothing loaded yet it cannot, and the Web API play
-// comes back 403 "Restriction violated". An album context with the track as
+// on a session that has nothing loaded yet it cannot (aria.fm-dcvh), and
+// since 2026-11-14 it cannot for a list of tracks either: the service hands
+// it a context it fails to resolve (aria.fm-4n0l). Both come back from the
+// Web API as 403 "Restriction violated". An album context with the track as
 // its offset always loads, and it is what the service's own clients send for
-// a track picked out of search. ok is false for anything else: a context
-// play, a list of tracks, an episode, any other error, or a track whose
-// album can't be found.
-func loneTrackInAlbum(ctx context.Context, api trackGetter, opts webapi.PlayOptions, err error) (webapi.PlayOptions, bool) {
-	if opts.ContextURI != "" || len(opts.URIs) != 1 || !restrictionViolated(err) {
+// a track picked out of search.
+//
+// The starting track is the offset's URI, else the track at the offset's
+// position, else the first. ok is false for anything else: a context play,
+// a start that is not a track, any other error, or a track whose album
+// can't be found. The rest of a list is not kept: Next continues through
+// the album.
+func refusedTracksInAlbum(ctx context.Context, api trackGetter, opts webapi.PlayOptions, err error) (webapi.PlayOptions, bool) {
+	if opts.ContextURI != "" || len(opts.URIs) == 0 || !restrictionViolated(err) {
 		return opts, false
 	}
-	// <scheme>:track:<id>; the album is <scheme>:album:<id>.
 	uri := opts.URIs[0]
+	if o := opts.Offset; o != nil {
+		switch {
+		case o.URI != "":
+			uri = o.URI
+		case o.Position < 0 || o.Position >= len(opts.URIs):
+			return opts, false
+		default:
+			uri = opts.URIs[o.Position]
+		}
+	}
+	// <scheme>:track:<id>; the album is <scheme>:album:<id>.
 	parts := strings.Split(uri, ":")
 	if len(parts) != 3 || parts[1] != "track" || parts[2] == "" {
 		return opts, false
