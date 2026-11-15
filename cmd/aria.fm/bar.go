@@ -682,13 +682,13 @@ func (s *shell) togglePlay() {
 }
 
 func (s *shell) setShuffle(on bool) {
-	s.st.shuffle = on
+	s.st.chooseShuffle(on, time.Now())
 	s.runQuiet("shuffle", func() error { return s.b.SetShuffle(on) })
 }
 
 func (s *shell) cycleRepeat() {
 	next := nextRepeat(s.st.repeat)
-	s.st.repeat = next
+	s.st.chooseRepeat(next, time.Now())
 	s.runQuiet("repeat", func() error { return s.b.SetRepeat(next) })
 }
 

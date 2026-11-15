@@ -68,6 +68,33 @@ out=$(bash "$SCRIPT" outage --replay "$TMP/empty" 2>&1); rc=$?
 check "replay of a run that never wrote run.json is 2, not a pass" "$rc" "2"
 has "and says the run never described itself" "$out" "never got far enough"
 
+# ------------------------------------------------- which stream is ours ---
+# scripts/aria-sink-input.py over pactl's JSON. The native app's stream under
+# PipeWire's ALSA plugin has no application.process.binary; matching only
+# that refused a real transport run while the music played (2026-11-14).
+SI="$ROOT/scripts/aria-sink-input.py"
+pick() { printf '%s' "$1" | python3 "$SI"; }
+check "the native stream under PipeWire's ALSA plugin is found" \
+  "$(pick '[{"index":3,"properties":{"application.name":"Firefox"}},{"index":9770,"properties":{"application.name":"PipeWire ALSA [aria-fm]","node.name":"alsa_playback.aria-fm","media.name":"ALSA Playback"}}]')" "9770"
+check "by its node name alone" \
+  "$(pick '[{"index":5,"properties":{"node.name":"alsa_playback.aria-fm"}}]')" "5"
+check "the Electron app's stream still is" \
+  "$(pick '[{"index":7,"properties":{"application.process.binary":"aria-fm","application.name":"aria.fm"}}]')" "7"
+check "pulseaudio's ALSA plugin's is" \
+  "$(pick '[{"index":8,"properties":{"application.name":"ALSA plug-in [aria-fm]","application.process.binary":"aria-fm"}}]')" "8"
+check "another program's ALSA stream is not" \
+  "$(pick '[{"index":9,"properties":{"application.name":"PipeWire ALSA [aplay]","node.name":"alsa_playback.aplay"}}]')" ""
+check "a name that only contains aria-fm is not" \
+  "$(pick '[{"index":10,"properties":{"application.name":"PipeWire ALSA [aria-fm-old]","node.name":"alsa_playback.aria-fm-old"}}]')" ""
+check "no streams prints nothing" "$(pick '[]')" ""
+check "input that isn't JSON prints nothing" "$(pick 'not json')" ""
+
+# The outage rig's default cut reaches the Web API: an ap-only cut leaves
+# the polls answering, so the app rightly reports nothing and the verdict
+# fails by construction (2026-11-14, a bare `outage` run).
+out=$(bash "$SCRIPT" outage --dry-run 2>&1)
+has "outage cuts the Web API too unless told otherwise" "$out" "mode all"
+
 # --------------------------------------------------------------- dry run ---
 for rig in outage soak transport cachecap lyrics; do
   out=$(bash "$SCRIPT" "$rig" --dry-run 2>&1); rc=$?

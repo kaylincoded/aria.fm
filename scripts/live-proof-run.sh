@@ -16,7 +16,11 @@
 # A RUN (always under the lock; the account, the device and the profile are
 # shared by every checkout):
 #
-#   scripts/live-lock.sh -- scripts/live-proof-run.sh outage [--secs 60] [--mode ap]
+#   scripts/live-lock.sh -- scripts/live-proof-run.sh outage [--secs 60] [--mode all|ap]
+#              (all, the default, cuts the session and the Web API: the app
+#              reads reachability off its Web API polls, so an ap-only cut,
+#              which leaves the Web API reachable, is not an outage it
+#              reports, and the verdict's "reported unreachable" cannot pass)
 #   scripts/live-lock.sh --timeout 5400 -- scripts/live-proof-run.sh soak [--minutes 62]
 #   scripts/live-lock.sh -- scripts/live-proof-run.sh transport [--dwell 8]
 #   scripts/live-lock.sh -- scripts/live-proof-run.sh cachecap [--target-gib 23]
@@ -57,7 +61,7 @@ esac
 OUT=""
 MODE_RUN="live"
 REPLAY=""
-SECS=60; CUT_MODE=ap; RESTORE_ON_DROP=""; TAIL=45
+SECS=60; CUT_MODE=all; RESTORE_ON_DROP=""; TAIL=45
 MINUTES=62
 DWELL=8
 TARGET_GIB=23
@@ -286,14 +290,7 @@ audio_route() {
     || fail_run "audio probe self-test failed — see $OUT/audio-selftest.log"
   local i
   for i in $(seq 60); do
-    SINK_INPUT="$(pactl -f json list sink-inputs 2>/dev/null | python3 -c '
-import json,sys
-try: d=json.load(sys.stdin)
-except Exception: sys.exit(0)
-for si in d:
-    if si.get("properties",{}).get("application.process.binary")=="aria-fm":
-        print(si["index"]); break
-')"
+    SINK_INPUT="$(pactl -f json list sink-inputs 2>/dev/null | python3 "$ROOT/scripts/aria-sink-input.py")"
     [ -n "$SINK_INPUT" ] && break
     sleep 1
   done

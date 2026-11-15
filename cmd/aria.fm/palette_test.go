@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/pkg/types"
 	sdk "aria.fm/sdk/schema/v1alpha1"
 )
 
@@ -847,5 +848,82 @@ func TestPaletteCtrlEnterOnARowWithNothingToPlay(t *testing.T) {
 	settle(tt)
 	if r := s.nav.current(); r.kind != "artist" || s.paletteOpen {
 		t.Errorf("Ctrl+Enter on an artist row: route %+v, palette open %v", r, s.paletteOpen)
+	}
+}
+
+// pbRecordingPlay records every Play request and lets it through.
+type pbRecordingPlay struct {
+	Backend
+	reqs chan types.PlayRequest
+}
+
+func (b *pbRecordingPlay) Play(req types.PlayRequest) error {
+	b.reqs <- req
+	return b.Backend.Play(req)
+}
+
+// A catalog track played from the palette plays in its album, starting at
+// that track. The player refuses a lone track on a session with nothing
+// loaded yet, which left the palette's ▶ doing nothing on a fresh launch;
+// an album with an offset always loads (aria.fm-dcvh).
+func TestPalettePlaysACatalogTrackInItsAlbum(t *testing.T) {
+	s, tt, _ := openPalette(t, 1280, 800, "night")
+	p := s.paletteState()
+	rec := &pbRecordingPlay{Backend: s.b, reqs: make(chan types.PlayRequest, 4)}
+	s.b = rec
+	var track *types.Track
+	for i := range p.results.tracks {
+		if p.results.tracks[i].Name == "Night Terror" {
+			track = &p.results.tracks[i]
+		}
+	}
+	if track == nil || track.Album.URI == "" {
+		t.Fatalf("no catalog track with an album to play: %+v", track)
+	}
+	r, ok := tt.Find("Night Terror")
+	if !ok {
+		t.Fatal("no Night Terror row")
+	}
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	settle(tt)
+	tt.Key(ui.Cmd, ui.KeyEnter)
+	settle(tt)
+	select {
+	case req := <-rec.reqs:
+		if req.ContextURI != track.Album.URI || req.OffsetURI != track.URI || len(req.URIs) != 0 {
+			t.Errorf("played %+v; want the album %q starting at %q, with no lone uris", req, track.Album.URI, track.URI)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Ctrl+Enter on a catalog track played nothing")
+	}
+}
+
+// The Search page's track rows play the same way as the palette's
+// (aria.fm-dcvh): in the track's album, starting at it.
+func TestSearchPagePlaysATrackInItsAlbum(t *testing.T) {
+	s, tt, _ := openPalette(t, 1280, 800, "night")
+	if err := tt.Click("See all results for “night”"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	tt.Advance(searchDebounce + 20*time.Millisecond)
+	settle(tt)
+	rec := &pbRecordingPlay{Backend: s.b, reqs: make(chan types.PlayRequest, 4)}
+	s.b = rec
+	r, ok := tt.Find("Night Terror")
+	if !ok {
+		t.Fatalf("no Night Terror row: %q", tt.Texts())
+	}
+	// The row's cover, at its left edge: the title and the album column are
+	// links, the rest of the row plays.
+	tt.ClickAt(r.X+16, r.Y+r.H/2)
+	settle(tt)
+	select {
+	case req := <-rec.reqs:
+		if req.ContextURI == "" || req.ContextURI == req.OffsetURI || req.OffsetURI == "" || len(req.URIs) != 0 {
+			t.Errorf("played %+v; want an album context starting at the track, with no lone uris", req)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("clicking a Search page track row played nothing")
 	}
 }
