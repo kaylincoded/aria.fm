@@ -65,6 +65,24 @@ const (
 
 var demoAccent = color.NRGBA{0xe8, 0x36, 0x5d, 0xff}
 
+// The palette demo pushes in on the palette once it shows, as the site's
+// replay did (index.html's watchZoom): the dialog filling 86% of the
+// frame, centered, over 720ms on cubic-bezier(0.4, 0, 0.2, 1); and as
+// results land and the dialog grows, back out to keep all of it in, never
+// further in. A zoomed frame is drawn, not enlarged: the tester draws the
+// app at the zoom times the demo's scale and the frame is cut from that,
+// so text, covers and edges have every pixel a frame that size can hold.
+const (
+	demoZoomFill = 0.86
+	demoZoomTime = 720 * time.Millisecond
+)
+
+// demoView places the app in the frame: a point a of the app, in DIPs, is
+// at a*s + t in the frame's DIPs.
+type demoView struct{ s, tx, ty float64 }
+
+var demoUnzoomed = demoView{s: 1}
+
 // demoReel drives the tester and writes its frames.
 type demoReel struct {
 	t  *testing.T
@@ -77,8 +95,23 @@ type demoReel struct {
 	enc     *exec.Cmd
 	in      io.WriteCloser
 	frame   *image.RGBA
-	cursor  *image.RGBA
-	pad     int // the cursor sprite's margin for its shadow, in pixels
+	// cursors are the pointer sprites by the pixels a DIP takes, which the
+	// zoom changes, and the margin each keeps for its shadow.
+	cursors map[int]demoSprite
+	// zoomOn is the label of what the frame pushes in on, "" for nothing;
+	// zoomZ the zoom it was last fitted at, 0 before it showed; the view
+	// eases from zoomFrom to zoomTo from frame zoomAt. scale is the
+	// tester's, to set only when it changes.
+	zoomOn           string
+	zoomZ            float64
+	zoomFrom, zoomTo demoView
+	zoomAt           int
+	scale            float64
+}
+
+type demoSprite struct {
+	img *image.RGBA
+	pad int
 }
 
 func newDemoReel(t *testing.T, tt *ui.Tester, out string) *demoReel {
@@ -94,11 +127,53 @@ func newDemoReel(t *testing.T, tt *ui.Tester, out string) *demoReel {
 	if err := enc.Start(); err != nil {
 		t.Fatalf("ffmpeg: %v", err)
 	}
-	cursor, pad := demoCursorSprite(t)
 	return &demoReel{
-		t: t, tt: tt, pressed: -1, enc: enc, in: in, cursor: cursor, pad: pad,
+		t: t, tt: tt, pressed: -1, enc: enc, in: in, cursors: map[int]demoSprite{}, scale: demoScale,
 		frame: image.NewRGBA(image.Rect(0, 0, demoW*demoScale, demoH*demoScale)),
 	}
+}
+
+// view is where the zoom has the app at frame n.
+func (r *demoReel) view(n int) demoView {
+	if r.zoomZ == 0 {
+		return demoUnzoomed
+	}
+	p := min(1, float64(time.Duration(n-r.zoomAt)*demoFrame)/float64(demoZoomTime))
+	e := demoBezier(0.4, 0, 0.2, 1, p)
+	f, to := r.zoomFrom, r.zoomTo
+	return demoView{f.s + (to.s-f.s)*e, f.tx + (to.tx-f.tx)*e, f.ty + (to.ty-f.ty)*e}
+}
+
+// track fits the zoom to what it pushes in on, as that shows and grows:
+// from wherever the view is now, toward the new fit.
+func (r *demoReel) track() {
+	if r.zoomOn == "" {
+		return
+	}
+	b, ok := r.tt.Find(r.zoomOn)
+	if !ok || b.W <= 0 || b.H <= 0 {
+		return
+	}
+	z := min(demoW*demoZoomFill/float64(b.W), demoH*demoZoomFill/float64(b.H))
+	if r.zoomZ != 0 && z >= r.zoomZ {
+		return
+	}
+	cx, cy := float64(b.X+b.W/2), float64(b.Y+b.H/2)
+	r.zoomFrom = r.view(r.n)
+	r.zoomTo = demoView{s: z, tx: demoW/2 - cx*z, ty: demoH/2 - cy*z}
+	r.zoomZ, r.zoomAt = z, r.n
+}
+
+// cursor is the pointer sprite for k pixels a DIP.
+func (r *demoReel) cursor(k float64) demoSprite {
+	key := int(math.Round(k * 1000))
+	if sp, ok := r.cursors[key]; ok {
+		return sp
+	}
+	img, pad := demoCursorSprite(r.t, k)
+	sp := demoSprite{img, pad}
+	r.cursors[key] = sp
+	return sp
 }
 
 // rest puts the pointer at x, y before the first frame, as the recordings
@@ -114,14 +189,33 @@ func (r *demoReel) rest(x, y float32) {
 func (r *demoReel) step() {
 	r.tt.Advance(demoFrame)
 	settle(r.tt)
-	draw.Draw(r.frame, r.frame.Bounds(), r.tt.Image(), image.Point{}, draw.Src)
+	r.track()
+	v := r.view(r.n)
+	// The app drawn at the zoom: a DIP of the frame is demoScale pixels,
+	// so a DIP of the app is demoScale*v.s of them.
+	if k := demoScale * v.s; k != r.scale {
+		r.scale = k
+		r.tt.SetScale(float32(k))
+		settle(r.tt)
+	}
+	// The frame is the drawing moved by the view's offset; what the zoom
+	// takes past the app's edge is the stage's black.
+	draw.Draw(r.frame, r.frame.Bounds(), image.Black, image.Point{}, draw.Src)
+	img := r.tt.Image()
+	off := image.Pt(int(math.Round(v.tx*demoScale)), int(math.Round(v.ty*demoScale)))
+	draw.Draw(r.frame, img.Bounds().Add(off), img, img.Bounds().Min, draw.Src)
+
+	// The pointer and its press are in the app, so they zoom with it.
+	k := demoScale * v.s
+	hx, hy := (float64(r.x)*v.s+v.tx)*demoScale, (float64(r.y)*v.s+v.ty)*demoScale
 	if r.pressed >= 0 {
 		if age := time.Duration(r.n-r.pressed) * demoFrame; age < demoPulse {
-			demoPulseDisc(r.frame, r.x, r.y, float64(age)/float64(demoPulse))
+			demoPulseDisc(r.frame, hx, hy, k, float64(age)/float64(demoPulse))
 		}
 	}
-	at := image.Pt(int(math.Round(float64(r.x*demoScale)))-r.pad, int(math.Round(float64(r.y*demoScale)))-r.pad)
-	draw.Draw(r.frame, r.cursor.Bounds().Add(at), r.cursor, image.Point{}, draw.Over)
+	sp := r.cursor(k)
+	at := image.Pt(int(math.Round(hx))-sp.pad, int(math.Round(hy))-sp.pad)
+	draw.Draw(r.frame, sp.img.Bounds().Add(at), sp.img, image.Point{}, draw.Over)
 	if _, err := r.in.Write(r.frame.Pix); err != nil {
 		r.t.Fatalf("ffmpeg: %v", err)
 	}
@@ -193,30 +287,32 @@ func (r *demoReel) close() {
 	}
 }
 
-// demoCursorSprite is the pointer at the demo's scale over its shadow, and
-// the margin around the glyph the shadow takes.
-func demoCursorSprite(t *testing.T) (*image.RGBA, int) {
+// demoCursorSprite is the pointer at k pixels a DIP over its shadow, and the
+// margin around the glyph the shadow takes. The glyph is 88 pixels, so it
+// is drawn down, or at a zoom past 1.7 a little up.
+func demoCursorSprite(t *testing.T, k float64) (*image.RGBA, int) {
 	t.Helper()
 	src, err := png.Decode(bytes.NewReader(demoCursorPNG))
 	if err != nil {
 		t.Fatal(err)
 	}
-	size := demoCursorDIP * demoScale
+	size := int(math.Round(demoCursorDIP * k))
 	glyph := image.NewRGBA(image.Rect(0, 0, size, size))
 	xdraw.CatmullRom.Scale(glyph, glyph.Bounds(), src, src.Bounds(), xdraw.Src, nil)
 
 	// drop-shadow(0 1px 2px): offset one DIP down, a blur whose standard
 	// deviation is one DIP (half the radius CSS gives), 55% black.
-	pad := 4 * demoScale
+	pad := int(math.Ceil(4 * k))
+	drop := int(math.Round(k))
 	sprite := image.NewRGBA(image.Rect(0, 0, size+2*pad, size+2*pad))
 	w := sprite.Bounds().Dx()
 	alpha := make([]float64, w*w)
 	for y := range size {
 		for x := range size {
-			alpha[(y+pad+demoScale)*w+x+pad] = float64(glyph.RGBAAt(x, y).A) / 255
+			alpha[(y+pad+drop)*w+x+pad] = float64(glyph.RGBAAt(x, y).A) / 255
 		}
 	}
-	alpha = demoGaussian(alpha, w, float64(demoScale))
+	alpha = demoGaussian(alpha, w, k)
 	for i, a := range alpha {
 		sprite.Pix[i*4+3] = uint8(math.Round(a * 0.55 * 255))
 	}
@@ -256,14 +352,13 @@ func demoGaussian(src []float64, w int, sigma float64) []float64 {
 	return pass(pass(src, 1, 0), 0, 1)
 }
 
-// demoPulseDisc draws the press's disc at its age, 0 to 1 of demoPulse,
-// for a pointer at x, y.
-func demoPulseDisc(dst *image.RGBA, x, y float32, age float64) {
-	e := demoEaseOut(age)
-	radius := demoCursorDIP / 2 * (demoPulseFrom + (demoPulseTo-demoPulseFrom)*e) * demoScale
+// demoPulseDisc draws the press's disc at its age, 0 to 1 of demoPulse, for
+// a pointer whose hotspot is at pixel hx, hy, k pixels a DIP.
+func demoPulseDisc(dst *image.RGBA, hx, hy, k, age float64) {
+	e := demoBezier(0, 0, 0.58, 1, age) // ease-out
+	radius := demoCursorDIP / 2 * (demoPulseFrom + (demoPulseTo-demoPulseFrom)*e) * k
 	opacity := 0.5 * (1 - e)
-	cx := (float64(x) + demoPulseOff) * demoScale
-	cy := (float64(y) + demoPulseOff) * demoScale
+	cx, cy := hx+demoPulseOff*k, hy+demoPulseOff*k
 	b := image.Rect(int(cx-radius)-1, int(cy-radius)-1, int(cx+radius)+2, int(cy+radius)+2).Intersect(dst.Bounds())
 	for py := b.Min.Y; py < b.Max.Y; py++ {
 		for px := b.Min.X; px < b.Max.X; px++ {
@@ -283,10 +378,9 @@ func demoPulseDisc(dst *image.RGBA, x, y float32, age float64) {
 	}
 }
 
-// demoEaseOut is CSS's ease-out, cubic-bezier(0, 0, 0.58, 1), solved for
-// the progress at time t.
-func demoEaseOut(t float64) float64 {
-	const x1, x2 = 0, 0.58
+// demoBezier is CSS's cubic-bezier(x1, y1, x2, y2), solved for the progress
+// at time t.
+func demoBezier(x1, y1, x2, y2, t float64) float64 {
 	bez := func(s, p1, p2 float64) float64 {
 		u := 1 - s
 		return 3*u*u*s*p1 + 3*u*s*s*p2 + s*s*s
@@ -300,7 +394,28 @@ func demoEaseOut(t float64) float64 {
 			hi = mid
 		}
 	}
-	return bez((lo+hi)/2, 0, 1)
+	return bez((lo+hi)/2, y1, y2)
+}
+
+// still writes the last frame as the view has it, without the pointer.
+func (r *demoReel) still(path string) {
+	r.t.Helper()
+	v := r.view(r.n - 1)
+	img := image.NewRGBA(r.frame.Bounds())
+	draw.Draw(img, img.Bounds(), image.Black, image.Point{}, draw.Src)
+	app := r.tt.Image()
+	off := image.Pt(int(math.Round(v.tx*demoScale)), int(math.Round(v.ty*demoScale)))
+	draw.Draw(img, app.Bounds().Add(off), app, app.Bounds().Min, draw.Src)
+	f, err := os.Create(path)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if err := png.Encode(f, img); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		r.t.Fatal(err)
+	}
 }
 
 // demoStill writes the tester's last frame, without the pointer.
@@ -376,6 +491,7 @@ func TestSiteDemos(t *testing.T) {
 	t.Run("palette", func(t *testing.T) {
 		s, tt := open(t)
 		r := newDemoReel(t, tt, filepath.Join(out, "demo-palette.mkv"))
+		r.zoomOn = "Command palette" // the dialog, labeled as its input is; Find has the dialog first
 		r.rest(430, 330)
 		r.wait(200 * time.Millisecond)
 		x, y := r.center("Search")
@@ -393,7 +509,12 @@ func TestSiteDemos(t *testing.T) {
 				t.Errorf("demo: the palette doesn't show %q for \"lone\"", want)
 			}
 		}
-		demoStill(t, tt, filepath.Join(out, "shot-palette.png"))
+		if r.zoomZ == 0 {
+			t.Fatal("demo: the palette never showed to push in on")
+		}
+		t.Logf("palette zoom settled at %.3f, offset %.1f,%.1f DIPs", r.zoomZ, r.zoomTo.tx, r.zoomTo.ty)
+		// The reduced-motion stand-in for this demo is where it ends: pushed in.
+		r.still(filepath.Join(out, "shot-palette.png"))
 		r.close()
 		t.Logf("demo-palette.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
 	})
