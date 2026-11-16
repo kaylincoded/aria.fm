@@ -120,6 +120,10 @@ check:
     # read a tracked export found none and passed over nothing in every
     # pipeline (aria.fm-7qpv).
     - scripts/check-close-proof.test.sh
+    # The site demos script's refusals (aria.fm-0gzu.4): no site, or one
+    # without its snapshot, stops before anything is drawn or written. The
+    # drawing needs the site checkout and ffmpeg, which CI has neither of.
+    - scripts/site-demos.test.sh
     # The release manifest's classification table, offline. Ordering in it is
     # load-bearing: the arm64 AppImage also matches the generic pattern, so a
     # reordered case would hand every arm64 install the x86_64 build.
