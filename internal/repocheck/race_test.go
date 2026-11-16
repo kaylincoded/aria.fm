@@ -43,11 +43,14 @@ func raceRuns(t *testing.T, top string) (n int, without []string) {
 			return
 		}
 		for i, line := range strings.Split(readIn(t, top, rel), "\n") {
-			if !strings.Contains(line, "go test") || !strings.Contains(line, "-race") {
+			runner := strings.Contains(line, shardRunner)
+			if !strings.Contains(line, "-race") || !strings.Contains(line, "go test") && !runner {
 				continue
 			}
 			n++
-			if !strings.Contains(line, "-timeout") {
+			// The shard runner gives every run it makes a -timeout
+			// (TestTheShardRunnerTimesOut).
+			if !runner && !strings.Contains(line, "-timeout") {
 				without = append(without, fmt.Sprintf("%s:%d runs the race detector without -timeout: %s", rel, i+1, strings.TrimSpace(line)))
 			}
 		}
@@ -66,11 +69,11 @@ func TestWholeTreeTestRunsCarryATimeout(t *testing.T) {
 		found := false
 		for i, line := range strings.Split(read(t, rel), "\n") {
 			code := strings.TrimSpace(line)
-			if strings.HasPrefix(code, "#") || !strings.Contains(code, "go test") || !strings.Contains(code, "./...") {
+			if strings.HasPrefix(code, "#") || !runsSuite(code) {
 				continue
 			}
 			found = true
-			if !strings.Contains(code, "-timeout") {
+			if !strings.Contains(code, shardRunner) && !strings.Contains(code, "-timeout") {
 				t.Errorf("%s:%d runs the whole tree's tests without -timeout: %s", rel, i+1, code)
 			}
 		}
@@ -105,7 +108,7 @@ func TestTheCheckJobRunsTheSuiteOnce(t *testing.T) {
 	runs, coverRun := 0, ""
 	for _, line := range strings.Split(job, "\n") {
 		code := strings.TrimSpace(line)
-		if strings.HasPrefix(code, "#") || !strings.Contains(code, "go test") || !strings.Contains(code, "./...") {
+		if strings.HasPrefix(code, "#") || !runsSuite(code) {
 			continue
 		}
 		runs++
@@ -121,5 +124,50 @@ func TestTheCheckJobRunsTheSuiteOnce(t *testing.T) {
 	}
 	if !strings.Contains(job, "scripts/check-coverage.sh --from-log ") {
 		t.Errorf("the check job's coverage gate does not read go test's run (scripts/check-coverage.sh --from-log <log>): it runs the suite a second time")
+	}
+}
+
+// shardRunner runs the whole tree's tests with cmd/aria.fm's split over
+// processes (aria.fm-l2vf, aria.fm-2uga): go test for every other package,
+// the package's own test binary for it. CI and the Taskfile run the suite
+// through it.
+const shardRunner = "scripts/go-test-shards.sh"
+
+// runsSuite tells whether a line of CI or the Taskfile runs the whole
+// tree's tests: go test over ./..., or the shard runner.
+func runsSuite(code string) bool {
+	return strings.Contains(code, "go test") && strings.Contains(code, "./...") || strings.Contains(code, shardRunner)
+}
+
+// The shard runner carries the -timeout the lines that call it don't: every
+// go test it runs, and every process of cmd/aria.fm's binary, under one
+// limit, TEST_TIMEOUT or 40 minutes, never go test's 10-minute default
+// (aria.fm-i24e.36, aria.fm-2uga).
+func TestTheShardRunnerTimesOut(t *testing.T) {
+	script := read(t, shardRunner)
+	if !regexp.MustCompile(`(?m)^timeout=\$\{TEST_TIMEOUT:-[0-9]+m\}$`).MatchString(script) {
+		t.Errorf("%s sets no default timeout (timeout=${TEST_TIMEOUT:-40m})", shardRunner)
+	}
+	runs := 0
+	for i, line := range strings.Split(script, "\n") {
+		code := strings.TrimSpace(line)
+		if strings.HasPrefix(code, "#") {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(code, "go test ") && !strings.Contains(code, " -c "):
+			runs++
+			if !strings.Contains(code, `-timeout "$timeout"`) {
+				t.Errorf("%s:%d runs go test without -timeout \"$timeout\": %s", shardRunner, i+1, code)
+			}
+		case strings.Contains(code, `"$tmp/aria.fm.test"`) && strings.Contains(code, "-test.run"):
+			runs++
+			if !strings.Contains(code, `-test.timeout "$timeout"`) {
+				t.Errorf("%s:%d runs the test binary without -test.timeout \"$timeout\": %s", shardRunner, i+1, code)
+			}
+		}
+	}
+	if runs < 2 {
+		t.Errorf("%s: found %d test runs, want go test's and the test binary's; the check is not reading what runs them", shardRunner, runs)
 	}
 }

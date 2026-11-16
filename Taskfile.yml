@@ -69,11 +69,12 @@ tasks:
     cmds:
       - task: librespot:stage
         vars: { TARGET: "{{OS}}" }
-      # cmd/aria.fm alone takes about 28 minutes under the detector. go
-      # test's default limit is 10 minutes a package, and hitting it prints a
-      # goroutine dump and FAIL, which reads like a failed test rather than a
-      # slow one (aria.fm-i24e.19.52). An hour fits a loaded machine.
-      - go test -race -count=1 -timeout 60m ./...
+      # cmd/aria.fm takes about 28 minutes under the detector in one
+      # process; split over 8 (aria.fm-2uga). go test's default limit is 10
+      # minutes a package, and hitting it prints a goroutine dump and FAIL,
+      # which reads like a failed test rather than a slow one
+      # (aria.fm-i24e.19.52). An hour fits a loaded machine.
+      - SHARDS=8 TEST_TIMEOUT=60m scripts/go-test-shards.sh -race -count=1
 
   lint:
     desc: Run golangci-lint for every shipped target (a gate in CI; zero findings)

@@ -70,10 +70,11 @@ func TestTheCheckJobVetsLinux(t *testing.T) {
 	if vet < 0 {
 		t.Fatal(".gitlab-ci.yml's check job has no `go vet ./...` for the runner's own target")
 	}
-	// The test line carries flags and a log (aria.fm-i24e.36, .37); its
-	// position is what matters here, so match the command, not the rest.
+	// The test line carries flags and a log (aria.fm-i24e.36, .37), and may
+	// run the suite through the shard runner (aria.fm-2uga); its position is
+	// what matters here, so match the command, not the rest.
 	test := -1
-	if m := regexp.MustCompile(`\n    - [^\n]*go test [^\n]*\./\.\.\.[^\n]*\n`).FindStringIndex(ci); m != nil {
+	if m := regexp.MustCompile(`\n    - [^\n]*(go test [^\n]*\./\.\.\.|scripts/go-test-shards\.sh)[^\n]*\n`).FindStringIndex(ci); m != nil {
 		test = m[0]
 	}
 	build := strings.Index(ci, "\nbuild:\n")
