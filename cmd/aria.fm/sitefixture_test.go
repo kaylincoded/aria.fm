@@ -299,6 +299,11 @@ func newSiteShell(t *testing.T, w, h int, snap *siteSnapshot, listener string, a
 	testShell = s
 	settlesFor(t)
 	tt := ui.NewTester(s.view, w, h)
+	// The tester's clock starts at the time of day, and the playing row's
+	// bars bounce in phase with the clock's whole seconds (eqBounce). Moved
+	// on to the next whole second before anything is anchored to it, every
+	// run draws the same bars at the same point in the song.
+	tt.Advance(time.Second - time.Duration(tt.Now().UnixNano()%int64(time.Second)))
 	now := tt.Now()
 	s.acct = account{signedIn: true, session: "connected", version: f.version}
 	s.acct.setCache(f.GetCacheStats())
