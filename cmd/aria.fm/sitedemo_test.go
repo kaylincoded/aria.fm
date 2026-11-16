@@ -77,6 +77,11 @@ const (
 	demoZoomTime = 720 * time.Millisecond
 )
 
+// demoScrollX is the left gutter of a page, in DIPs: right of the sidebar
+// rail (55), left of the panels and cards (80), on the artist and album
+// pages alike.
+const demoScrollX = 66
+
 // demoView places the app in the frame: a point a of the app, in DIPs, is
 // at a*s + t in the frame's DIPs.
 type demoView struct{ s, tx, ty float64 }
@@ -263,12 +268,21 @@ func (r *demoReel) click(hold time.Duration) {
 // a precise scroll, as a touchpad's, that eases in, builds, and coasts to a
 // stop with a long tail (cubic-bezier(0.45, 0, 0.2, 1)), each frame taking
 // its share.
+//
+// The hand isn't on the mouse while it scrolls, so nothing under the still
+// pointer lights up. A scroll's position is where the app looks for hover,
+// so the scroll is sent from the page's left gutter (demoScrollX), which
+// scrolls the page and has nothing to light, until the next glide moves the
+// pointer on purpose; the frame still draws it where it was. (The app
+// itself lights what scrolls under a still pointer; this is the demo's
+// choice, not the app's.)
 func (r *demoReel) scroll(dy float32, d time.Duration) {
+	r.tt.Move(demoScrollX, r.y)
 	n := max(1, demoFrames(d))
 	ease := func(t float64) float64 { return demoBezier(0.45, 0, 0.2, 1, t) }
 	for i := 1; i <= n; i++ {
 		step := float64(dy) * (ease(float64(i)/float64(n)) - ease(float64(i-1)/float64(n)))
-		r.tt.Scroll(r.x, r.y, 0, float32(step))
+		r.tt.Scroll(demoScrollX, r.y, 0, float32(step))
 		r.step()
 	}
 }
