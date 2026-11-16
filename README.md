@@ -14,7 +14,7 @@
 
 <p align="center">
   <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white" />
-  <img alt="MyGo 0.7" src="https://img.shields.io/badge/MyGo-0.7-7c8da0?style=flat-square" />
+  <img alt="MyGo 0.9" src="https://img.shields.io/badge/MyGo-0.9-7c8da0?style=flat-square" />
   <img alt="librespot 0.8" src="https://img.shields.io/badge/librespot-0.8-1db954?style=flat-square&logo=spotify&logoColor=white" />
 </p>
 
@@ -236,7 +236,7 @@ changed DTO or a removed method is a compile error rather than a silent break.
 |--------------|----------------------------------------------------------------------------|
 | Audio        | librespot 0.8, oto/v3, purego (cgo-free FFI and ALSA)                      |
 | Core         | Go 1.27 (`app/`, `internal/`)                                              |
-| UI           | [MyGo](https://github.com/egoist/mygo) 0.7 native `ui` package (`cmd/aria.fm`); GTK 3 on Linux, loaded through purego |
+| UI           | [MyGo](https://github.com/egoist/mygo) 0.9 native `ui` package (`cmd/aria.fm`); GTK 3 on Linux, loaded through purego |
 | System bus   | godbus/dbus/v5 (MPRIS, Linux)                                              |
 | Storage      | modernc.org/sqlite (metadata cache), zalando/go-keyring (tokens)           |
 | Build        | [go-task](https://taskfile.dev); `mygo build` packages every platform; the librespot-ffi cdylib is fetched prebuilt from [its own repo](https://gitlab.com/cmdly/librespot-ffi) |
