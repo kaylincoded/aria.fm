@@ -45,6 +45,28 @@ type siteSnapshot struct {
 	Playlists []types.Playlist                `json:"playlists"`
 	Saved     []types.SavedTrack              `json:"saved"`
 	Search    map[string]*types.SearchResults `json:"search"`
+	Pages     sitePages                       `json:"pages"`
+}
+
+// sitePages are the artist and album pages the demos open, each as its page
+// asks for it: the Web API's answers, and for an artist the monthly
+// listeners and related artists the app reads from Spotify's overview.
+type sitePages struct {
+	Artists map[string]*siteArtistPage `json:"artists"`
+	Albums  map[string]*siteAlbumPage  `json:"albums"`
+}
+
+type siteArtistPage struct {
+	Artist           types.Artist      `json:"artist"`
+	TopTracks        []types.Track     `json:"top_tracks"`
+	Albums           *types.AlbumsPage `json:"albums"`
+	MonthlyListeners int64             `json:"monthly_listeners"`
+	Related          []types.Artist    `json:"related"`
+}
+
+type siteAlbumPage struct {
+	Album  types.Album   `json:"album"`
+	Tracks []types.Track `json:"tracks"`
 }
 
 // siteListenerName is what the account owner is called on the site:
@@ -98,13 +120,133 @@ func parseSiteSnapshot(data []byte) (*siteSnapshot, string, error) {
 	return &snap, listener, nil
 }
 
-// siteFixture answers the library, the queue and search from the snapshot;
-// the rest (settings, session, EQ, cache) is the canned fixture's.
+// siteFixture answers the library, the queue, search and the snapshot's
+// pages from the snapshot; the rest (settings, session, EQ, cache) is the
+// canned fixture's. An artist or album the snapshot doesn't hold is an
+// error, never the canned fixture's own: nothing made up reaches the site.
 type siteFixture struct {
 	*fixture
 	snap     *siteSnapshot
 	listener string
 	version  string
+	// played is what a play request started, as the app's playback events
+	// would report it (newSiteShell sets it); nil records the request only.
+	played func(types.Track, string)
+}
+
+var errSiteMissing = errors.New("site snapshot: not in the snapshot")
+
+func (f *siteFixture) GetArtist(id string) (*types.Artist, error) {
+	if p := f.snap.Pages.Artists[id]; p != nil {
+		a := p.Artist
+		return &a, nil
+	}
+	return nil, fmt.Errorf("artist %s: %w", id, errSiteMissing)
+}
+
+func (f *siteFixture) GetArtistTopTracks(id string) ([]types.Track, error) {
+	if p := f.snap.Pages.Artists[id]; p != nil {
+		return slices.Clone(p.TopTracks), nil
+	}
+	return nil, fmt.Errorf("artist %s: %w", id, errSiteMissing)
+}
+
+func (f *siteFixture) GetArtistAlbums(id, _ string, limit, offset int) (*types.AlbumsPage, error) {
+	p := f.snap.Pages.Artists[id]
+	if p == nil || p.Albums == nil {
+		return nil, fmt.Errorf("artist %s: %w", id, errSiteMissing)
+	}
+	all := p.Albums.Items
+	lo, hi := min(offset, len(all)), min(offset+limit, len(all))
+	return &types.AlbumsPage{Items: slices.Clone(all[lo:hi]), Limit: limit, Offset: offset, Total: len(all)}, nil
+}
+
+func (f *siteFixture) GetArtistMonthlyListeners(id string) (int64, error) {
+	if p := f.snap.Pages.Artists[id]; p != nil && p.MonthlyListeners > 0 {
+		return p.MonthlyListeners, nil
+	}
+	return 0, fmt.Errorf("artist %s: %w", id, errSiteMissing)
+}
+
+func (f *siteFixture) GetArtistRelated(id string) []types.Artist {
+	if p := f.snap.Pages.Artists[id]; p != nil {
+		return slices.Clone(p.Related)
+	}
+	return []types.Artist{}
+}
+
+// GetAlbum answers an album page the snapshot holds, then a release from an
+// artist page's discography (what hovering a card warms).
+func (f *siteFixture) GetAlbum(id string) (*types.Album, error) {
+	if p := f.snap.Pages.Albums[id]; p != nil {
+		a := p.Album
+		return &a, nil
+	}
+	for _, p := range f.snap.Pages.Artists {
+		if p.Albums == nil {
+			continue
+		}
+		for _, a := range p.Albums.Items {
+			if a.ID == id {
+				return &a, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("album %s: %w", id, errSiteMissing)
+}
+
+func (f *siteFixture) GetAlbumTracksAll(id string, offset int) ([]types.Track, error) {
+	p := f.snap.Pages.Albums[id]
+	if p == nil {
+		return nil, fmt.Errorf("album %s: %w", id, errSiteMissing)
+	}
+	return slices.Clone(p.Tracks[min(offset, len(p.Tracks)):]), nil
+}
+
+// Play plays the track the request names, from the snapshot's tracks, and
+// ends the radio, as any explicit play does in the app.
+func (f *siteFixture) Play(req types.PlayRequest) error {
+	_ = f.fixture.Play(req)
+	uri := req.OffsetURI
+	if uri == "" && len(req.URIs) > 0 {
+		uri = req.URIs[min(req.OffsetPosition, len(req.URIs)-1)]
+	}
+	t, ok := f.track(uri)
+	if !ok {
+		return fmt.Errorf("track %s: %w", uri, errSiteMissing)
+	}
+	if f.played != nil {
+		f.played(t, req.ContextURI)
+	}
+	return nil
+}
+
+// track finds a track the snapshot holds by URI, with its album, which an
+// album page's tracks leave out.
+func (f *siteFixture) track(uri string) (types.Track, bool) {
+	for _, p := range f.snap.Pages.Albums {
+		for _, t := range p.Tracks {
+			if t.URI == uri {
+				al := p.Album
+				al.Tracks = nil
+				t.Album = al
+				return t, true
+			}
+		}
+	}
+	for _, p := range f.snap.Pages.Artists {
+		for _, t := range p.TopTracks {
+			if t.URI == uri {
+				return t, true
+			}
+		}
+	}
+	for _, s := range f.snap.Saved {
+		if s.Track.URI == uri {
+			return s.Track, true
+		}
+	}
+	return types.Track{}, false
 }
 
 func (f *siteFixture) GetVersion() string                { return f.version }
@@ -294,11 +436,28 @@ func newSiteShell(t *testing.T, w, h int, snap *siteSnapshot, listener string, a
 	newFlight()
 	f := &siteFixture{fixture: newFixture(), snap: snap, listener: listener, version: siteVersion(t)}
 	s := newShell(f, func(fn func()) { testUpdates <- fn })
+	var tt *ui.Tester
+	// A play lands as the app's events land it (live.go): playback:state
+	// with the track from its start, and radio:stopped, on the tester's
+	// clock where the emitter reads the wall's.
+	f.played = func(t types.Track, contextURI string) {
+		testUpdates <- func() {
+			at := tt.Now()
+			ps := &types.PlaybackState{Item: &t, IsPlaying: true, RepeatState: "off"}
+			if kind, _, ok := strings.Cut(strings.TrimPrefix(contextURI, "spotify:"), ":"); ok {
+				ps.Context = &types.PlaybackContext{Type: kind, URI: contextURI}
+			}
+			s.st.apply(ps, at)
+			s.syncGlide(at)
+			s.settlePendingPlay()
+			s.radioOn, s.radioSeed = false, ""
+		}
+	}
 	s.art.images = art
 	s.art.client = art.offlineClient()
 	testShell = s
 	settlesFor(t)
-	tt := ui.NewTester(s.view, w, h)
+	tt = ui.NewTester(s.view, w, h)
 	// The tester's clock starts at the time of day, and the playing row's
 	// bars bounce in phase with the clock's whole seconds (eqBounce). Moved
 	// on to the next whole second before anything is anchored to it, every

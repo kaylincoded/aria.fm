@@ -259,6 +259,15 @@ func (r *demoReel) click(hold time.Duration) {
 	r.tt.Release(r.x, r.y)
 }
 
+// wheel turns the mouse wheel n notches of dy DIPs where the pointer is,
+// gap apart, as a hand does; the page glides through each.
+func (r *demoReel) wheel(n int, dy float32, gap time.Duration) {
+	for range n {
+		r.tt.Wheel(r.x, r.y, 0, dy)
+		r.wait(gap)
+	}
+}
+
 // typeText types s a key at a time, each followed by gap.
 func (r *demoReel) typeText(s string, gap time.Duration) {
 	for _, ch := range s {
@@ -519,6 +528,86 @@ func TestSiteDemos(t *testing.T) {
 		r.still(filepath.Join(out, "shot-palette.png"))
 		r.close()
 		t.Logf("demo-palette.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
+	})
+
+	// The artist page into an album: Noah Kahan's page, its hero and
+	// shader, down to the Albums row, into The Great Divide: The Last Of
+	// The Bugs, down its tracks to Porch Light, and its play button.
+	t.Run("artist", func(t *testing.T) {
+		const (
+			artistID = "2RQXRUsr4IW1f3mKyKsy4B"
+			track    = "Porch Light"
+			trackNo  = "13"
+			albumID  = "0TSynllAnze7KMhv6J7W18"
+		)
+		s, tt := open(t)
+		s.navigate(route{kind: "artist", id: artistID})
+		settle(tt)
+		tt.Advance(2 * time.Second) // the page's fetches, the hero's fade-in
+		settle(tt)
+		r := newDemoReel(t, tt, filepath.Join(out, "demo-artist.mkv"))
+		r.rest(1010, 210) // over the hero, clear of the lists
+		r.still(filepath.Join(out, "shot-artist.png"))
+		r.wait(700 * time.Millisecond)
+
+		// Down to the Albums row. The album is its first card; its title is
+		// also a link in the Popular list above, so the card is found from
+		// the row's heading: the cover sits under it, at the row's start.
+		r.wheel(3, 120, 160*time.Millisecond)
+		r.wait(450 * time.Millisecond)
+		h, ok := tt.Find("Albums")
+		if !ok {
+			t.Fatal("demo: the artist page shows no Albums row")
+		}
+		r.glide(h.X+118, h.Y+162, 520*time.Millisecond)
+		r.wait(160 * time.Millisecond)
+		r.click(80 * time.Millisecond)
+		r.wait(1100 * time.Millisecond)
+		if !tt.HasText("End of August") { // the album's first track, on no artist-page list
+			t.Fatal("demo: the cover didn't open the album")
+		}
+
+		// Down the tracks to Porch Light, then onto its number, which turns
+		// into the play button under the pointer.
+		// Playing a row centers it (the app follows the playing row), so
+		// the wheel brings Porch Light to the middle first and nothing moves
+		// under the pointer when it plays. Rows are measured, not assumed:
+		// track 13 is twelve row pitches below track 1.
+		first, ok1 := tt.Find("End of August")
+		second, ok2 := tt.Find("Doors")
+		if !ok1 || !ok2 {
+			t.Fatal("demo: the album's first rows aren't showing")
+		}
+		pitch := second.Y - first.Y
+		// The middle of the list's own box, which the app centers in.
+		st := pageState(s, route{kind: "album", id: albumID}, func() *albumState { return nil })
+		if st == nil || st.aim.view.H == 0 {
+			t.Fatal("demo: the album page's list has no box yet")
+		}
+		mid := st.aim.view.Y + st.aim.view.H/2
+		down := first.Y + 12*pitch + first.H/2 - mid
+		r.glide(700, 520, 380*time.Millisecond)
+		r.wheel(3, down/3, 160*time.Millisecond)
+		r.wait(700 * time.Millisecond)
+		// The row's number, which the play button takes the place of on
+		// hover. The title is the row's label, so Find(track) is the row.
+		if row, ok := tt.Find(track); !ok || row.Y+row.H > demoH-90 {
+			t.Fatalf("demo: %s isn't in view above the bar (%v)", track, row)
+		}
+		x, y := r.center(trackNo)
+		r.glide(x, y, 560*time.Millisecond)
+		r.wait(320 * time.Millisecond)
+		r.click(80 * time.Millisecond)
+		before, _ := tt.Find(track)
+		r.wait(2200 * time.Millisecond)
+		if after, _ := tt.Find(track); math.Abs(float64(after.Y-before.Y)) > 2 {
+			t.Errorf("demo: %s moved %.0f DIPs under the pointer when it played", track, after.Y-before.Y)
+		}
+		if s.st.track == nil || s.st.track.Name != track {
+			t.Fatalf("demo: the bar isn't playing %s", track)
+		}
+		r.close()
+		t.Logf("demo-artist.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
 	})
 
 	if m := art.Misses(); len(m) > 0 {
