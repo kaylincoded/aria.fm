@@ -64,6 +64,16 @@ tasks:
       # two minutes on a desktop, eight in one process (aria.fm-l2vf).
       - scripts/go-test-shards.sh
 
+  site:demos:
+    desc: Draw the aria.fm site's demos and stills into SITE's assets (aria.fm-0gzu)
+    vars:
+      SITE: '{{.SITE | default "../aria.fm-site"}}'
+    cmds:
+      # go test compiles the go:embed loaders, as for test.
+      - task: librespot:stage
+        vars: { TARGET: "{{OS}}" }
+      - scripts/site-demos.sh "{{.SITE}}" {{.OUT}}
+
   test:race:
     desc: Run Go tests under the race detector (about half an hour)
     cmds:
