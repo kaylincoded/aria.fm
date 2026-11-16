@@ -5,7 +5,7 @@
 ## Executive summary
 
 aria.fm is one Go executable, `cmd/aria.fm`. Its whole UI is drawn with
-MyGo's native `ui` package (`github.com/egoist/mygo`, v0.7.3): no webview, no
+MyGo's native `ui` package (`github.com/egoist/mygo`, v0.9.1): no webview, no
 HTTP server, no WebSocket, no Node or Bun. The UI calls `app.App` methods
 directly and receives App's events through an `app.Emitter` that hands each
 one to the window's main thread. `App` owns the subsystem handles, runs a
