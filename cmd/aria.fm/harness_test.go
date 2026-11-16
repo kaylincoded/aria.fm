@@ -322,7 +322,8 @@ func shot(t *testing.T, tt *ui.Tester, name string) {
 // that found it (aria.fm-i24e.19.2).
 func TestSettleFailsWhenBackgroundWorkReArmsItself(t *testing.T) {
 	_, tt, _ := newTestShell(t, 640, 480, true)
-	defer func(d time.Duration, f func(string)) { settleLimit, settleStuck = d, f }(settleLimit, settleStuck)
+	limit, stuckWas := settleLimit, settleStuck
+	defer func() { settleLimit, settleStuck = limit, stuckWas }()
 	type stuck string
 	settleLimit = 300 * time.Millisecond
 	settleStuck = func(msg string) { panic(stuck(msg)) }
@@ -357,7 +358,11 @@ func TestSettleFailsWhenBackgroundWorkReArmsItself(t *testing.T) {
 	if said == "" {
 		t.Fatal("settle returned as if the work had gone quiet")
 	}
-	// Work that ends is still waited out, however long one settle takes.
+	// Work that ends is still waited out, however long one settle takes:
+	// under the usual limit, not the 300ms that made the loop above fail
+	// fast, which 50 frames drawn under the race detector on busy cores
+	// can outlast.
+	settleLimit = limit
 	n := 0
 	var more func()
 	more = func() {

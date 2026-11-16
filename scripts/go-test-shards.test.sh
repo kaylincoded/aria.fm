@@ -31,6 +31,8 @@ check "blank lines are no tests" "$(printf 'TestA\n\nTestB\n' | "$SCRIPT" --plan
 check "0 shards refused" "$?" 2
 SHARDS=x "$SCRIPT" > /dev/null 2>&1
 check "SHARDS=x refused" "$?" 2
+"$SCRIPT" -v > /dev/null 2>&1
+check "an unknown flag refused" "$?" 2
 
 echo "go-test-shards: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
