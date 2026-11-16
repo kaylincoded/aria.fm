@@ -260,11 +260,12 @@ func (r *demoReel) click(hold time.Duration) {
 }
 
 // scroll moves the page dy DIPs where the pointer is, in one motion over d:
-// a precise scroll, as a touchpad's flick, that starts at speed and coasts
-// to a stop (an ease-out, quartic), each frame taking its share.
+// a precise scroll, as a touchpad's, that eases in, builds, and coasts to a
+// stop with a long tail (cubic-bezier(0.45, 0, 0.2, 1)), each frame taking
+// its share.
 func (r *demoReel) scroll(dy float32, d time.Duration) {
 	n := max(1, demoFrames(d))
-	ease := func(t float64) float64 { return 1 - math.Pow(1-t, 4) }
+	ease := func(t float64) float64 { return demoBezier(0.45, 0, 0.2, 1, t) }
 	for i := 1; i <= n; i++ {
 		step := float64(dy) * (ease(float64(i)/float64(n)) - ease(float64(i-1)/float64(n)))
 		r.tt.Scroll(r.x, r.y, 0, float32(step))
@@ -557,7 +558,7 @@ func TestSiteDemos(t *testing.T) {
 		// Down to the Albums row. The album is its first card; its title is
 		// also a link in the Popular list above, so the card is found from
 		// the row's heading: the cover sits under it, at the row's start.
-		r.scroll(360, 900*time.Millisecond)
+		r.scroll(360, 1400*time.Millisecond)
 		r.wait(250 * time.Millisecond)
 		h, ok := tt.Find("Albums")
 		if !ok {
@@ -591,7 +592,7 @@ func TestSiteDemos(t *testing.T) {
 		mid := st.aim.view.Y + st.aim.view.H/2
 		down := first.Y + 12*pitch + first.H/2 - mid
 		r.glide(700, 520, 380*time.Millisecond)
-		r.scroll(down, 1000*time.Millisecond)
+		r.scroll(down, 1500*time.Millisecond)
 		r.wait(300 * time.Millisecond)
 		// The row's number, which the play button takes the place of on
 		// hover. The title is the row's label, so Find(track) is the row.
