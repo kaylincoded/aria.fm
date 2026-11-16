@@ -486,8 +486,10 @@ func TestSiteDemos(t *testing.T) {
 		t.Logf("demo-tabs.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
 	})
 
-	// The palette: Search in the sidebar opens it, "lone" is typed, and the
-	// listener's own records rank above the catalog's.
+	// The palette: Search in the sidebar opens it and "bohemian" is typed,
+	// a query whose answer everyone knows, Queen's at the top of it. The
+	// catalog's results are the site snapshot's search["bohemian"].
+	const demoQuery = "bohemian"
 	t.Run("palette", func(t *testing.T) {
 		s, tt := open(t)
 		r := newDemoReel(t, tt, filepath.Join(out, "demo-palette.mkv"))
@@ -502,11 +504,11 @@ func TestSiteDemos(t *testing.T) {
 			t.Fatal("demo: Search in the sidebar didn't open the palette")
 		}
 		r.wait(780 * time.Millisecond)
-		r.typeText("lone", 140*time.Millisecond)
+		r.typeText(demoQuery, 140*time.Millisecond)
 		r.wait(2400 * time.Millisecond)
-		for _, want := range []string{"IN YOUR LIBRARY", "Lonely Day"} {
+		for _, want := range []string{"Bohemian Rhapsody", "Queen"} {
 			if !tt.HasText(want) {
-				t.Errorf("demo: the palette doesn't show %q for \"lone\"", want)
+				t.Errorf("demo: the palette doesn't show %q for %q", want, demoQuery)
 			}
 		}
 		if r.zoomZ == 0 {
