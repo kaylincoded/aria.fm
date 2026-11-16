@@ -45,14 +45,19 @@ func builtCards(tt *ui.Tester) (releases, related []string) {
 }
 
 // scrollArtistToEnd wheels the page down until the list is at its end.
+// The cap counts wheels, not wall clock: a page a few thousand pixels tall
+// ends in under ten, and under the race detector, with the suite's other
+// processes on the same cores, a minute was not enough for those ten
+// (aria.fm-2uga).
 func scrollArtistToEnd(t *testing.T, tt *ui.Tester, st *artistState) {
 	t.Helper()
-	for deadline := time.Now().Add(time.Minute); st.scroll.MaxY == 0 || st.scroll.Y < st.scroll.MaxY-1; {
+	const wheels = 100
+	for i := 0; st.scroll.MaxY == 0 || st.scroll.Y < st.scroll.MaxY-1; i++ {
+		if i == wheels {
+			t.Fatalf("the page never reached its end in %d wheels (Y %v of %v)", wheels, st.scroll.Y, st.scroll.MaxY)
+		}
 		tt.Wheel(900, 500, 0, 600)
 		restPage(tt) // the wheel glides
-		if time.Now().After(deadline) {
-			t.Fatalf("the page never reached its end (Y %v of %v)", st.scroll.Y, st.scroll.MaxY)
-		}
 	}
 	restPage(tt)
 }
