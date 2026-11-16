@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -50,7 +51,8 @@ type siteSnapshot struct {
 
 // sitePages are the artist and album pages the demos open, each as its page
 // asks for it: the Web API's answers, and for an artist the monthly
-// listeners and related artists the app reads from Spotify's overview.
+// listeners and related artists the app reads from the provider's artist
+// overview.
 type sitePages struct {
 	Artists map[string]*siteArtistPage `json:"artists"`
 	Albums  map[string]*siteAlbumPage  `json:"albums"`
@@ -346,8 +348,17 @@ func mediaItemText(it *sdk.MediaItem) (title, album string, artists []*sdk.Artis
 	return "", "", nil, ""
 }
 
-// siteImageHosts are the CDNs the snapshot's covers are on.
-var siteImageHosts = []string{".scdn.co", ".spotifycdn.com"}
+// siteImageHosts are the hosts the snapshot's covers are on, read from the
+// snapshot itself: every "url" in it that is an http(s) address.
+func siteImageHosts(data []byte) []string {
+	var hosts []string
+	for _, m := range regexp.MustCompile(`"url"\s*:\s*"https?://([^/"]+)`).FindAllSubmatch(data, -1) {
+		if h := string(m[1]); !slices.Contains(hosts, h) {
+			hosts = append(hosts, h)
+		}
+	}
+	return hosts
+}
 
 // siteArt is the artwork's image source for the site: imgproxy's disk
 // cache, filled from the CDN only when fetch is set. Without it, a cover
@@ -362,8 +373,8 @@ type siteArt struct {
 	misses []string
 }
 
-func newSiteArt(root string, fetch bool) *siteArt {
-	return &siteArt{inner: imgproxy.New(root, siteImageHosts), dir: filepath.Join(root, "images"), fetch: fetch}
+func newSiteArt(root string, fetch bool, hosts []string) *siteArt {
+	return &siteArt{inner: imgproxy.New(root, hosts), dir: filepath.Join(root, "images"), fetch: fetch}
 }
 
 func (a *siteArt) miss(raw string) error {
@@ -444,7 +455,9 @@ func newSiteShell(t *testing.T, w, h int, snap *siteSnapshot, listener string, a
 		testUpdates <- func() {
 			at := tt.Now()
 			ps := &types.PlaybackState{Item: &t, IsPlaying: true, RepeatState: "off"}
-			if kind, _, ok := strings.Cut(strings.TrimPrefix(contextURI, "spotify:"), ":"); ok {
+			// A context is scheme:kind:id; its type is the kind.
+			if parts := strings.Split(contextURI, ":"); len(parts) == 3 {
+				kind := parts[1]
 				ps.Context = &types.PlaybackContext{Type: kind, URI: contextURI}
 			}
 			s.st.apply(ps, at)
@@ -507,11 +520,11 @@ func siteArtRoot(t *testing.T) string {
 // --- tests that run everywhere: the rules, on a snapshot made here ---
 
 func siteTestSnapshot() siteSnapshot {
-	me := types.UserRef{ID: "me", DisplayName: siteListenerName, URI: "spotify:user:me"}
+	me := types.UserRef{ID: "me", DisplayName: siteListenerName, URI: "fixture:user:me"}
 	var snap siteSnapshot
 	for i := range 9 {
 		snap.Saved = append(snap.Saved, types.SavedTrack{Track: types.Track{
-			ID: fmt.Sprintf("t%d", i), URI: fmt.Sprintf("spotify:track:t%d", i), Name: fmt.Sprintf("Track %d", i),
+			ID: fmt.Sprintf("t%d", i), URI: fmt.Sprintf("fixture:track:t%d", i), Name: fmt.Sprintf("Track %d", i),
 		}})
 	}
 	snap.Playlists = []types.Playlist{{ID: "p1", Name: "Office Stereo", Public: true, Owner: me}}
@@ -604,7 +617,7 @@ func TestSiteFixtureSearchAnswersTheWayToItsQuery(t *testing.T) {
 func TestSiteFixtureArtNeverLoadsOverTheNetwork(t *testing.T) {
 	// Each way in is checked on a source of its own, so one recording the
 	// miss can't cover for another that went to the network.
-	const cover = "https://i.scdn.co/image/abc"
+	const cover = "https://images.example.com/abc"
 	for name, load := range map[string]func(*siteArt) error{
 		"Image": func(a *siteArt) error { _, err := a.Image(context.Background(), cover); return err },
 		"FrostImage": func(a *siteArt) error {
@@ -619,7 +632,7 @@ func TestSiteFixtureArtNeverLoadsOverTheNetwork(t *testing.T) {
 			return err
 		},
 	} {
-		art := newSiteArt(t.TempDir(), false)
+		art := newSiteArt(t.TempDir(), false, []string{"images.example.com"})
 		if err := load(art); err == nil {
 			t.Errorf("%s: an uncached cover loaded", name)
 		}
@@ -629,7 +642,7 @@ func TestSiteFixtureArtNeverLoadsOverTheNetwork(t *testing.T) {
 	}
 
 	// A cover in the cache serves from it, with no fetch.
-	art := newSiteArt(t.TempDir(), false)
+	art := newSiteArt(t.TempDir(), false, []string{"images.example.com"})
 	sum := sha256.Sum256([]byte(cover))
 	if err := os.WriteFile(filepath.Join(art.dir, hex.EncodeToString(sum[:])), []byte("cached"), 0o644); err != nil {
 		t.Fatal(err)
@@ -649,7 +662,7 @@ func TestSiteFixtureLibrary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	art := newSiteArt(siteArtRoot(t), os.Getenv("ARIA_SITE_FETCH_ART") == "1")
+	art := newSiteArt(siteArtRoot(t), os.Getenv("ARIA_SITE_FETCH_ART") == "1", siteImageHosts(siteSnapshotFile(t)))
 	s, tt, f := newSiteShell(t, 1360, 850, snap, listener, art)
 	tt.SetScale(2)
 	settle(tt)
