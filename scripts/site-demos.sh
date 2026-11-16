@@ -11,6 +11,8 @@
 #
 #   demo-tabs, demo-palette, demo-artist   .webm AV1, the page's first choice;
 #                                          .mp4 H.264, for Safari and older browsers
+#   demo-palette-idle                      the same, a seamless loop of the
+#                                          palette's blinking caret, for after
 #   shot-library, shot-albums, shot-palette, shot-artist   .webp
 #
 # The two videos are held to about the same quality (SSIM ~0.997 against
@@ -42,7 +44,7 @@ mkdir -p "$out"
 # 2720x1700 to 1700 wide; 4:2:0 video wants an even height, so 1062.
 scale=scale=1700:-2:flags=lanczos
 exact=(-fflags +bitexact -flags:v +bitexact -an -pix_fmt yuv420p)
-for demo in demo-tabs demo-palette demo-artist; do
+for demo in demo-tabs demo-palette demo-palette-idle demo-artist; do
   ffmpeg -loglevel error -y -i "$frames/$demo.mkv" -vf "$scale" \
     -c:v libsvtav1 -preset 6 -crf 44 -svtav1-params tune=0 "${exact[@]}" "$out/$demo.webm"
   ffmpeg -loglevel error -y -i "$frames/$demo.mkv" -vf "$scale" \
@@ -53,6 +55,6 @@ for still in shot-library shot-albums shot-palette shot-artist; do
   magick "$frames/$still.png" -resize 1700x -quality 88 -strip "$out/$still.webp"
 done
 
-for f in demo-tabs.webm demo-tabs.mp4 demo-palette.webm demo-palette.mp4 demo-artist.webm demo-artist.mp4 shot-library.webp shot-albums.webp shot-palette.webp shot-artist.webp; do
+for f in demo-tabs.webm demo-tabs.mp4 demo-palette.webm demo-palette.mp4 demo-palette-idle.webm demo-palette-idle.mp4 demo-artist.webm demo-artist.mp4 shot-library.webp shot-albums.webp shot-palette.webp shot-artist.webp; do
   printf '%8d KB  %s\n' $(( $(stat -c %s "$out/$f") / 1024 )) "$out/$f"
 done

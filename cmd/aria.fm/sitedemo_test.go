@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +115,7 @@ type demoReel struct {
 	zoomAt           int
 	zoomStarted      int // the frame the zoom first moved on
 	scale            float64
+	mute             bool // draw frames without writing them
 }
 
 type demoSprite struct {
@@ -123,20 +125,58 @@ type demoSprite struct {
 
 func newDemoReel(t *testing.T, tt *ui.Tester, out string) *demoReel {
 	t.Helper()
+	r := &demoReel{
+		t: t, tt: tt, pressed: -1, cursors: map[int]demoSprite{}, scale: demoScale,
+		frame: image.NewRGBA(image.Rect(0, 0, demoW*demoScale, demoH*demoScale)),
+	}
+	r.open(out)
+	return r
+}
+
+// open starts writing the frames to out, lossless.
+func (r *demoReel) open(out string) {
+	r.t.Helper()
 	enc := exec.Command("ffmpeg", "-loglevel", "error", "-y",
 		"-f", "rawvideo", "-pix_fmt", "rgba", "-s", fmt.Sprintf("%dx%d", demoW*demoScale, demoH*demoScale),
 		"-r", fmt.Sprint(demoFPS), "-i", "-", "-c:v", "ffv1", "-level", "3", out)
 	in, err := enc.StdinPipe()
 	if err != nil {
-		t.Fatal(err)
+		r.t.Fatal(err)
 	}
 	enc.Stderr = os.Stderr
 	if err := enc.Start(); err != nil {
-		t.Fatalf("ffmpeg: %v", err)
+		r.t.Fatalf("ffmpeg: %v", err)
 	}
-	return &demoReel{
-		t: t, tt: tt, pressed: -1, enc: enc, in: in, cursors: map[int]demoSprite{}, scale: demoScale,
-		frame: image.NewRGBA(image.Rect(0, 0, demoW*demoScale, demoH*demoScale)),
+	r.enc, r.in = enc, in
+}
+
+// idle is what a demo does once it's done: nothing but what the app
+// itself keeps moving (the palette's caret, blinking). From the frame after
+// the demo's last, it writes period of it to out, a clip to loop for as
+// long as the page shows the demo's end. The frame after the clip must be
+// its first again, byte for byte, or the loop would show a seam: the test
+// fails rather than write one.
+func (r *demoReel) idle(out string, period time.Duration) {
+	r.t.Helper()
+	r.close()
+	r.open(out)
+	n := demoFrames(period)
+	if time.Duration(n)*time.Second != period*demoFPS {
+		r.t.Fatalf("demo: an idle of %v isn't a whole number of frames at %d fps", period, demoFPS)
+	}
+	var first []byte
+	for i := range n {
+		r.step()
+		if i == 0 {
+			first = slices.Clone(r.frame.Pix)
+		}
+	}
+	r.close()
+	r.mute = true // the frame after the loop, drawn to compare, not written
+	r.step()
+	r.mute = false
+	if !bytes.Equal(r.frame.Pix, first) {
+		r.t.Fatalf("demo: the idle doesn't come back to its first frame after %v; its loop would show a seam", period)
 	}
 }
 
@@ -179,15 +219,16 @@ func (r *demoReel) track() {
 // half a row, a word, half an icon. The vignette fades to the stage's black
 // as the zoom comes in, by whichever is darker: nearness to the frame's
 // edge (black within demoVignetteEdge DIPs, clear past demoVignette) or
-// distance from the target (black by demoVignetteHalo DIPs out, a soft
-// edge and no more: anything the halo let through beside the target was
-// cut by the target's own edge). The target itself is never touched
-// (demoVignetteClear DIPs around it), so it floats on the stage's black.
+// distance from the target (black by demoVignetteHalo DIPs out, enough to
+// soften the edge and no more: anything a wider halo let through beside the
+// target was cut by the target's own edge). The target itself is never
+// touched (demoVignetteClear DIPs around it), so it floats on the stage's
+// black; its own shadow didn't show on black anyway.
 const (
 	demoVignetteEdge  = 40.0
 	demoVignette      = 150.0
-	demoVignetteHalo  = 28.0
-	demoVignetteClear = 4.0
+	demoVignetteHalo  = 3.0
+	demoVignetteClear = 0.5
 )
 
 func demoSmooth(e0, e1, x float64) float64 {
@@ -286,8 +327,10 @@ func (r *demoReel) step() {
 	sp := r.cursor(k)
 	at := image.Pt(int(math.Round(hx))-sp.pad, int(math.Round(hy))-sp.pad)
 	draw.Draw(r.frame, sp.img.Bounds().Add(at), sp.img, image.Point{}, draw.Over)
-	if _, err := r.in.Write(r.frame.Pix); err != nil {
-		r.t.Fatalf("ffmpeg: %v", err)
+	if !r.mute {
+		if _, err := r.in.Write(r.frame.Pix); err != nil {
+			r.t.Fatalf("ffmpeg: %v", err)
+		}
 	}
 	r.n++
 }
@@ -602,7 +645,19 @@ func TestSiteDemos(t *testing.T) {
 		}
 		r.wait(780 * time.Millisecond)
 		r.typeText(demoQuery, 140*time.Millisecond)
-		r.wait(2400 * time.Millisecond)
+		// A list shows its scrollbar while the pointer is over it, and the
+		// palette's list leaves the bar its room: without it the rows look
+		// further from the right edge than they are. The hand is over the
+		// palette, as it would be, in the list's scrollbar gutter, past the
+		// rows' end (18 DIPs in), so no row lights and the bar is at rest;
+		// the drawn pointer stays where it rests, out of the pushed-in frame.
+		r.wait(400 * time.Millisecond)
+		dialog, ok := tt.Find("Command palette")
+		if !ok {
+			t.Fatal("demo: the palette isn't showing")
+		}
+		tt.Move(dialog.X+dialog.W-12, dialog.Y+dialog.H*0.6)
+		r.wait(2000 * time.Millisecond)
 		for _, want := range []string{"Bohemian Rhapsody", "Queen"} {
 			if !tt.HasText(want) {
 				t.Errorf("demo: the palette doesn't show %q for %q", want, demoQuery)
@@ -614,8 +669,11 @@ func TestSiteDemos(t *testing.T) {
 		t.Logf("palette zoom settled at %.3f, offset %.1f,%.1f DIPs; it starts at %.3fs", r.zoomZ, r.zoomTo.tx, r.zoomTo.ty, float64(r.zoomStarted)/demoFPS)
 		// The reduced-motion stand-in for this demo is where it ends: pushed in.
 		r.still(filepath.Join(out, "shot-palette.png"))
-		r.close()
-		t.Logf("demo-palette.mkv: %d frames, %.2fs", r.n, float64(r.n)/demoFPS)
+		frames := r.n
+		// Then the caret, blinking on: 530ms on, 530ms off (MyGo's
+		// textarea), so five blinks are a whole number of frames, 318.
+		r.idle(filepath.Join(out, "demo-palette-idle.mkv"), 5*1060*time.Millisecond)
+		t.Logf("demo-palette.mkv: %d frames, %.2fs; demo-palette-idle.mkv loops %d", frames, float64(frames)/demoFPS, r.n-frames-1)
 	})
 
 	// The artist page into an album: Noah Kahan's page, its hero and
