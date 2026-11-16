@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# go-test-shards.sh — go test ./..., with cmd/aria.fm's tests split over
+# processes (aria.fm-l2vf).
+#
+# cmd/aria.fm's tests can't run in parallel within one process: they share
+# one channel of finished background work (testUpdates) and one shell
+# (testShell). Alone, the package keeps under two of a desktop's cores busy
+# for about eight minutes. Its tests are independent across processes, so
+# this compiles the package's test binary once and runs its top-level tests
+# round-robin over SHARDS processes of it, beside go test for every other
+# package.
+#
+#   scripts/go-test-shards.sh            # SHARDS=4
+#   SHARDS=8 scripts/go-test-shards.sh
+#   scripts/go-test-shards.sh --plan N   # names on stdin: "shard name" lines
+#
+# Measured on a 16-core desktop: one process 472s, 4 processes 128s, 8
+# processes 101s. Results are not cached as go test's are.
+
+set -uo pipefail
+
+# plan N: assigns the test names on stdin round-robin to N shards.
+plan() {
+  awk -v n="$1" 'NF { print (i++ % n), $0 }'
+}
+
+if [[ ${1:-} == --plan ]]; then
+  [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 --plan N < names" >&2; exit 2; }
+  plan "$2"
+  exit 0
+fi
+
+shards=${SHARDS:-4}
+[[ $shards =~ ^[1-9][0-9]*$ ]] || { echo "go-test-shards: SHARDS must be a positive number, not '$shards'" >&2; exit 2; }
+timeout=${TEST_TIMEOUT:-40m}
+
+cd "$(dirname "$0")/.." || exit 1
+pkg=aria.fm/cmd/aria.fm
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT INT TERM
+
+mapfile -t others < <(go list ./... | grep -vxF "$pkg")
+go test -timeout "$timeout" "${others[@]}" > "$tmp/others.log" 2>&1 &
+others_pid=$!
+
+rc=0
+if ! go test -c -o "$tmp/aria.fm.test" ./cmd/aria.fm > "$tmp/build.log" 2>&1; then
+  cat "$tmp/build.log"
+  rc=1
+else
+  # The binary runs from the package's directory, as go test runs it, for
+  # testdata and the paths the tests read relative to it.
+  cd cmd/aria.fm || exit 1
+  if ! "$tmp/aria.fm.test" -test.list '.*' > "$tmp/names" 2> "$tmp/list.err"; then
+    cat "$tmp/list.err"
+    rc=1
+  elif [[ ! -s $tmp/names ]]; then
+    echo "go-test-shards: $pkg lists no tests" >&2
+    rc=1
+  else
+    plan "$shards" < "$tmp/names" > "$tmp/plan"
+    pids=()
+    for ((k = 0; k < shards; k++)); do
+      names=$(awk -v k="$k" '$1 == k { print $2 }' "$tmp/plan" | paste -sd'|')
+      [[ -n $names ]] || continue
+      "$tmp/aria.fm.test" -test.run "^($names)\$" -test.timeout "$timeout" > "$tmp/shard-$k.log" 2>&1 &
+      pids+=("$k:$!")
+    done
+    for p in "${pids[@]}"; do
+      k=${p%%:*}
+      if wait "${p#*:}"; then
+        echo "ok  	$pkg	(shard $((k + 1)) of $shards)"
+      else
+        echo "--- shard $((k + 1)) of $shards failed:"
+        cat "$tmp/shard-$k.log"
+        echo "FAIL	$pkg	(shard $((k + 1)) of $shards)"
+        rc=1
+      fi
+    done
+  fi
+  cd - > /dev/null || exit 1
+fi
+
+wait "$others_pid" || rc=1
+cat "$tmp/others.log"
+exit "$rc"
