@@ -643,21 +643,24 @@ func TestSiteDemos(t *testing.T) {
 		if !s.paletteOpen {
 			t.Fatal("demo: Search in the sidebar didn't open the palette")
 		}
-		r.wait(780 * time.Millisecond)
-		r.typeText(demoQuery, 140*time.Millisecond)
 		// A list shows its scrollbar while the pointer is over it, and the
 		// palette's list leaves the bar its room: without it the rows look
-		// further from the right edge than they are. The hand is over the
-		// palette, as it would be, in the list's scrollbar gutter, past the
-		// rows' end (18 DIPs in), so no row lights and the bar is at rest;
-		// the drawn pointer stays where it rests, out of the pushed-in frame.
-		r.wait(400 * time.Millisecond)
+		// further from the right edge than they are. So the hand is over
+		// the palette from the moment it opens, as if it had moved there,
+		// and the bar comes with the results the moment they overflow. It
+		// rests in the list's own padding, 5 DIPs in from the edge, which
+		// no row reaches, overflowing or not (they stop 8 in, 18 once the
+		// bar takes its room); the drawn pointer stays where it rests, out
+		// of the pushed-in frame.
+		settle(tt)
 		dialog, ok := tt.Find("Command palette")
 		if !ok {
 			t.Fatal("demo: the palette isn't showing")
 		}
-		tt.Move(dialog.X+dialog.W-12, dialog.Y+dialog.H*0.6)
-		r.wait(2000 * time.Millisecond)
+		tt.Move(dialog.X+dialog.W-5, dialog.Y+dialog.H*0.6)
+		r.wait(780 * time.Millisecond)
+		r.typeText(demoQuery, 140*time.Millisecond)
+		r.wait(2400 * time.Millisecond)
 		for _, want := range []string{"Bohemian Rhapsody", "Queen"} {
 			if !tt.HasText(want) {
 				t.Errorf("demo: the palette doesn't show %q for %q", want, demoQuery)
