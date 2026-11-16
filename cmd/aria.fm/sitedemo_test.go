@@ -264,20 +264,23 @@ func (r *demoReel) click(hold time.Duration) {
 	r.tt.Release(r.x, r.y)
 }
 
+// handOff is the hand off the mouse: whatever comes under the pointer while
+// it rests (a page arriving, a list scrolling) doesn't light up until the
+// next glide moves it on purpose. The app is told the pointer is in the
+// page's left gutter (demoScrollX), where nothing lights, and the frame
+// still draws it where it was. (The app itself lights what comes under a
+// resting pointer; this is the demo's choice, not the app's.)
+func (r *demoReel) handOff() { r.tt.Move(demoScrollX, r.y) }
+
 // scroll moves the page dy DIPs where the pointer is, in one motion over d:
 // a precise scroll, as a touchpad's, that eases in, builds, and coasts to a
 // stop with a long tail (cubic-bezier(0.45, 0, 0.2, 1)), each frame taking
 // its share.
 //
-// The hand isn't on the mouse while it scrolls, so nothing under the still
-// pointer lights up. A scroll's position is where the app looks for hover,
-// so the scroll is sent from the page's left gutter (demoScrollX), which
-// scrolls the page and has nothing to light, until the next glide moves the
-// pointer on purpose; the frame still draws it where it was. (The app
-// itself lights what scrolls under a still pointer; this is the demo's
-// choice, not the app's.)
+// The scroll is sent from the gutter too, as a scroll's position is where
+// the app looks for hover (handOff).
 func (r *demoReel) scroll(dy float32, d time.Duration) {
-	r.tt.Move(demoScrollX, r.y)
+	r.handOff()
 	n := max(1, demoFrames(d))
 	ease := func(t float64) float64 { return demoBezier(0.45, 0, 0.2, 1, t) }
 	for i := 1; i <= n; i++ {
@@ -581,6 +584,7 @@ func TestSiteDemos(t *testing.T) {
 		r.glide(h.X+118, h.Y+162, 520*time.Millisecond)
 		r.wait(160 * time.Millisecond)
 		r.click(80 * time.Millisecond)
+		r.handOff() // the album arrives under a resting pointer
 		r.wait(1100 * time.Millisecond)
 		if !tt.HasText("End of August") { // the album's first track, on no artist-page list
 			t.Fatal("demo: the cover didn't open the album")
@@ -605,7 +609,6 @@ func TestSiteDemos(t *testing.T) {
 		}
 		mid := st.aim.view.Y + st.aim.view.H/2
 		down := first.Y + 12*pitch + first.H/2 - mid
-		r.glide(700, 520, 380*time.Millisecond)
 		r.scroll(down, 1500*time.Millisecond)
 		r.wait(300 * time.Millisecond)
 		// The row's number, which the play button takes the place of on
