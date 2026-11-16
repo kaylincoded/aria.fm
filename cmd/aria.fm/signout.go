@@ -12,7 +12,8 @@ func init() { registerOverlay("sign-out", (*shell).signOutConfirm) }
 func (s *shell) signOutConfirm(c *ui.Context, w float32) {
 	k := &s.k
 	ui.DialogBase(c, &s.confirmSignOut, func(backdrop, panel ui.Element) {
-		backdrop.Background(withAlpha(k.scrim, 0.75))
+		// Blurred as the command palette's scrim is (aria.fm-owz3).
+		backdropBlur(backdrop, 8, withAlpha(k.scrim, 0.75), 0)
 		// The overlay layer is outside the shell's root, so the panel
 		// takes the body's text itself.
 		s.body(panel).Width(400).MaxWidth(0.9*w).Padding(20).Gap(16).Radius(rounded).
