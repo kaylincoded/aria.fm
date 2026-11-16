@@ -197,7 +197,7 @@ func (s *shell) applyCacheLimit(p *prefs) {
 	previous := p.settings.Cache.AudioLimitBytes
 	p.busy = true
 	p.settings.Cache.AudioLimitBytes = bytes
-	go func() {
+	background(func() {
 		err := s.b.UpdateCacheLimit(bytes)
 		s.update(func() {
 			p.busy = false
@@ -209,12 +209,12 @@ func (s *shell) applyCacheLimit(p *prefs) {
 			s.forget("cache-stats")
 			s.toast("Cache cap applied — restarting session", toastInfo, "spinner")
 		})
-	}()
+	})
 }
 
 func (s *shell) clearCache(p *prefs) {
 	p.busy = true
-	go func() {
+	background(func() {
 		err := s.b.ClearCache()
 		s.update(func() {
 			p.busy = false
@@ -226,7 +226,7 @@ func (s *shell) clearCache(p *prefs) {
 			s.forget("cache-stats")
 			s.toast("Cache cleared", toastInfo, "cache")
 		})
-	}()
+	})
 }
 
 func bytesToGiB(n uint64) float64 {
@@ -517,7 +517,7 @@ func appliedUpdateCopy(info *updater.UpdateInfo, canRestart bool) string {
 
 func (s *shell) checkForUpdate(p *prefs) {
 	p.checking, p.info = true, nil
-	go func() {
+	background(func() {
 		info, err := s.b.CheckForUpdate()
 		s.update(func() {
 			p.checking = false
@@ -527,7 +527,7 @@ func (s *shell) checkForUpdate(p *prefs) {
 			}
 			p.info = info
 		})
-	}()
+	})
 }
 
 func (s *shell) applyUpdate(p *prefs) {
@@ -536,7 +536,7 @@ func (s *shell) applyUpdate(p *prefs) {
 	}
 	url := p.info.DownloadURL
 	p.applying = true
-	go func() {
+	background(func() {
 		err := s.b.ApplyUpdate(url)
 		s.update(func() {
 			p.applying = false
@@ -546,7 +546,7 @@ func (s *shell) applyUpdate(p *prefs) {
 			}
 			p.applied = true
 		})
-	}()
+	})
 }
 
 // playbackTab hosts the playback and audio-pipeline knobs, including the
@@ -749,7 +749,7 @@ func (s *shell) saveEQ(p *prefs) {
 	e := p.settings.Audio.EQ
 	gains := append([]float64(nil), e.Gains...)
 	b := s.b
-	go func() {
+	background(func() {
 		err := b.SetEQ(e.Enabled, e.Preset, gains)
 		if err == nil {
 			return
@@ -775,7 +775,7 @@ func (s *shell) saveEQ(p *prefs) {
 			}
 			s.toast(formatError(err, "Couldn't save EQ"), toastError, "")
 		})
-	}()
+	})
 }
 
 // presetSelect is a listbox styled like the app's context menus, as the

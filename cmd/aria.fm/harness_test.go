@@ -5,6 +5,8 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +30,7 @@ var testUpdates = make(chan func(), 1024)
 func newTestShell(t *testing.T, w, h int, idle bool) (*shell, *ui.Tester, chan string) {
 	t.Helper()
 	registerFonts()
+	newFlight()
 	calls := make(chan string, 64)
 	f := newFixture()
 	f.calls = calls
@@ -77,10 +80,130 @@ var settleStuck = func(msg string) {
 // a stale flag must not hang a test.
 const settleSteps = 20
 
-// settle runs the frames and the finished background work until neither
-// leaves more, then walks the clock while a page transition is in flight —
-// mid-slide the page underneath is still in the window, and a test that
-// looked then would find both its labels and the new page's (aria.fm-epux.9).
+// flight counts the background work (background, shell.go) one shell
+// started and not yet ended. Each newTestShell starts a count of its own,
+// so work an earlier test left held is not waited on by the next.
+type flight struct{ n atomic.Int64 }
+
+var (
+	curFlight atomic.Pointer[flight]
+	// ended wakes a settle waiting on work in flight when a piece ends.
+	ended = make(chan struct{}, 1)
+)
+
+func init() {
+	curFlight.Store(&flight{})
+	fixtureHold = holdOn
+	background = func(fn func()) {
+		f := curFlight.Load()
+		f.n.Add(1)
+		go func() {
+			defer func() {
+				f.n.Add(-1)
+				select {
+				case ended <- struct{}{}:
+				default:
+				}
+			}()
+			fn()
+		}()
+	}
+}
+
+// newFlight starts the count settle waits on afresh.
+func newFlight() { curFlight.Store(&flight{}) }
+
+// Gates hold a fake backend call open on purpose, so a test can look at
+// the window mid-load: the call waits in holdOn until the test lets it go,
+// all at once with openGate or one call per letOne. While it waits, settle
+// does not wait on it; both count it back in before they let go, so the
+// settle after waits for its answer.
+var gates struct {
+	sync.Mutex
+	held map[chan struct{}][]*heldCall
+}
+
+// heldCall is one call waiting at a gate, and the count it left.
+type heldCall struct {
+	f   *flight
+	out bool // counted back in
+}
+
+// holdOn waits at gate until openGate or letOne, from background work.
+func holdOn(gate chan struct{}) {
+	gates.Lock()
+	select {
+	case <-gate: // open already, or a letOne waiting for a call
+		gates.Unlock()
+		return
+	default:
+	}
+	c := &heldCall{f: curFlight.Load()}
+	if c.f.n.Add(-1) < 0 {
+		gates.Unlock()
+		panic("holdOn: a held call outside background work, which settle does not count")
+	}
+	if gates.held == nil {
+		gates.held = map[chan struct{}][]*heldCall{}
+	}
+	gates.held[gate] = append(gates.held[gate], c)
+	gates.Unlock()
+	select {
+	case ended <- struct{}{}:
+	default:
+	}
+	<-gate
+	gates.Lock()
+	if !c.out { // let go by a plain send or close: count it back in now
+		c.out = true
+		c.f.n.Add(1)
+		q := gates.held[gate]
+		for i := range q {
+			if q[i] == c {
+				gates.held[gate] = append(q[:i:i], q[i+1:]...)
+				break
+			}
+		}
+	}
+	gates.Unlock()
+}
+
+// openGate lets go of every call held on gate, as close(gate) does.
+func openGate(gate chan struct{}) {
+	gates.Lock()
+	defer gates.Unlock()
+	for _, c := range gates.held[gate] {
+		c.out = true
+		c.f.n.Add(1)
+	}
+	delete(gates.held, gate)
+	close(gate)
+}
+
+// letOne lets go of one call held on gate, as gate <- struct{}{} does,
+// waiting for one to arrive if none is held yet.
+func letOne(gate chan struct{}) {
+	gates.Lock()
+	if q := gates.held[gate]; len(q) > 0 {
+		q[0].out = true
+		q[0].f.n.Add(1)
+		gates.held[gate] = q[1:]
+	}
+	gates.Unlock()
+	gate <- struct{}{}
+}
+
+// settle runs the frames and the finished background work until no work
+// is in flight and none is left to land, then walks the clock while a page
+// transition is in flight — mid-slide the page underneath is still in the
+// window, and a test that looked then would find both its labels and the
+// new page's (aria.fm-epux.9).
+//
+// It waits on the work background started, counted, not on a stretch of
+// quiet: work sends its answer before it ends, so once the count is zero
+// everything that finished is in testUpdates, and settle returns as soon
+// as that is drained (aria.fm-lbce). Work started with plain go is not
+// waited on.
 //
 // The walk is bounded by navTransitioning, not by FramePending: a playing
 // bar asks for frames for ever, so a wall-clock cap would run on every
@@ -90,26 +213,63 @@ const settleSteps = 20
 // the bar and the rest.
 //
 // Background work that re-arms itself — a fetch asked for again by the
-// frame its own failure drew — never goes quiet. settle gives it
-// settleLimit and then fails the test (settleStuck); alive is the helper
-// for measuring such work.
+// frame its own failure drew — never ends, nor does work held that is
+// never let go. settle gives either settleLimit and then fails the test
+// (settleStuck); alive is the helper for measuring such work.
 func settle(tt *ui.Tester) {
 	tt.Frame()
-	quiet := 0
-	start := time.Now()
-	for quiet < 3 {
+	f := curFlight.Load()
+	deadline := time.Now().Add(settleLimit)
+	stuck := func() {
+		settleStuck(fmt.Sprintf("settle: background work was still in flight after %v (%d pieces): it re-arms itself, "+
+			"something asked for again by the frame its own answer drew, or it is held and never let go. "+
+			"alive() runs the window for a set time to count it.", settleLimit, f.n.Load()))
+	}
+	land := func(fn func()) bool {
+		fn()
+		tt.Frame()
+		if time.Now().After(deadline) {
+			stuck()
+			return false
+		}
+		return true
+	}
+	for {
 		select {
 		case fn := <-testUpdates:
-			fn()
-			tt.Frame()
-			quiet = 0
-			if time.Since(start) > settleLimit {
-				settleStuck(fmt.Sprintf("settle: background work was still landing after %v, so it re-arms itself: "+
-					"something is asked for again by the frame its own answer drew. alive() runs the window for a set time to count it.", settleLimit))
+			if !land(fn) {
 				return
 			}
-		case <-time.After(20 * time.Millisecond):
-			quiet++
+			continue
+		default:
+		}
+		if f.n.Load() == 0 {
+			// Work that ended between the look above and the count sent
+			// its answer first: look once more.
+			select {
+			case fn := <-testUpdates:
+				if !land(fn) {
+					return
+				}
+				continue
+			default:
+			}
+			break
+		}
+		wait := time.Until(deadline)
+		if wait <= 0 {
+			stuck()
+			return
+		}
+		select {
+		case fn := <-testUpdates:
+			if !land(fn) {
+				return
+			}
+		case <-ended:
+		case <-time.After(wait):
+			stuck()
+			return
 		}
 	}
 	for i := 0; i < settleSteps && testShell != nil && testShell.navTransitioning; i++ {
@@ -171,12 +331,12 @@ func TestSettleFailsWhenBackgroundWorkReArmsItself(t *testing.T) {
 	stop := make(chan struct{})
 	var rearm func()
 	rearm = func() {
-		go func() {
+		background(func() {
 			select {
 			case <-stop:
 			case testUpdates <- rearm:
 			}
-		}()
+		})
 	}
 	rearm()
 	var said string
@@ -202,7 +362,7 @@ func TestSettleFailsWhenBackgroundWorkReArmsItself(t *testing.T) {
 	var more func()
 	more = func() {
 		if n++; n < 50 {
-			go func() { testUpdates <- more }()
+			background(func() { testUpdates <- more })
 		}
 	}
 	more()

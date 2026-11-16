@@ -25,6 +25,7 @@ func fieldProbe(t *testing.T) (*shell, *ui.Tester, *shaderField) {
 	was := fieldAccelerated
 	fieldAccelerated = func(*ui.Painter) bool { return true }
 	t.Cleanup(func() { fieldAccelerated = was })
+	newFlight()
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Box(c).Fill().Background(ui.RGB(0, 0, 0)).Children(func() {
@@ -208,6 +209,7 @@ func TestShaderFieldCutShortPaintsTheSameField(t *testing.T) {
 	t.Cleanup(func() { fieldAccelerated = was })
 	const w, h, cut = 64, 36, 24
 	render := func(clipped bool) *image.RGBA {
+		newFlight()
 		s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 		s.windowBlurred = true // its clock stands, so two windows draw one field
 		tt := ui.NewTester(func(c *ui.Context) {

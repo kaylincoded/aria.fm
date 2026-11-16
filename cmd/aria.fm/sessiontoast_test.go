@@ -15,9 +15,9 @@ type heldFailing struct {
 
 var errHeld = errors.New("held and failed")
 
-func (b *heldFailing) ShuffleLibrary() error { <-b.gate; return errHeld }
+func (b *heldFailing) ShuffleLibrary() error { holdOn(b.gate); return errHeld }
 func (b *heldFailing) SetAutoplay(string) error {
-	<-b.gate
+	holdOn(b.gate)
 	return errHeld
 }
 
@@ -60,7 +60,7 @@ func TestAFailureAfterTheSessionEndedToastsOverNobody(t *testing.T) {
 				t.Fatal("the next account's Preferences didn't load")
 			}
 			before := ran.Load()
-			close(b.gate)
+			openGate(b.gate)
 			if got := awaitEQ(t, calls); got != "set-eq:rock" {
 				t.Fatalf("the session's end saved %q", got)
 			}

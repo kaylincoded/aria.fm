@@ -20,6 +20,7 @@ import (
 func shellOverBackend(t *testing.T, b Backend, w, h int, before func(s *shell)) (*shell, *ui.Tester) {
 	t.Helper()
 	registerFonts()
+	newFlight()
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	tt := ui.NewTester(s.view, w, h)

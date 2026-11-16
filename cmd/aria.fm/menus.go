@@ -227,7 +227,7 @@ func (s *shell) playlistMenu(p *types.Playlist, onEdit, onDelete func()) []menuI
 func (s *shell) startRadioItem(seed string) menuItem {
 	return menuItem{label: "Start radio", onSelect: func() {
 		b := s.b
-		go func() {
+		background(func() {
 			err := b.StartRadio(seed)
 			s.update(func() {
 				if err != nil {
@@ -236,7 +236,7 @@ func (s *shell) startRadioItem(seed string) menuItem {
 					s.toast("Starting radio…", toastInfo, "spinner")
 				}
 			})
-		}()
+		})
 	}}
 }
 
@@ -261,7 +261,7 @@ func (s *shell) addToQueue(uri string) {
 // menuAddToQueue is the track menu's own "Add to queue", which confirms.
 func (s *shell) menuAddToQueue(uri string) {
 	b := s.b
-	go func() {
+	background(func() {
 		err := b.AddToQueue(uri)
 		s.update(func() {
 			if err != nil {
@@ -270,14 +270,14 @@ func (s *shell) menuAddToQueue(uri string) {
 				s.toast("Added to queue", toastInfo, "queue")
 			}
 		})
-	}()
+	})
 }
 
 // addURIsToPlaylist adds uris to playlist id off the main thread and toasts
 // either way (lib/addToPlaylist.ts).
 func (s *shell) addURIsToPlaylist(id, name string, uris []string) {
 	b := s.b
-	go func() {
+	background(func() {
 		err := b.AddTracksToPlaylist(id, uris)
 		s.update(func() {
 			if err != nil {
@@ -286,7 +286,7 @@ func (s *shell) addURIsToPlaylist(id, name string, uris []string) {
 				s.toast("Added to "+name, toastInfo, "")
 			}
 		})
-	}()
+	})
 }
 
 // requestNewPlaylist opens playlistOps' new-playlist dialog for uris, an

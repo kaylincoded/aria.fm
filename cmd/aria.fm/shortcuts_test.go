@@ -260,6 +260,7 @@ func TestHintModeSeedsFromSettings(t *testing.T) {
 	f := newFixture()
 	f.GetSettings() // the fixture builds its settings on first ask
 	f.settings.UI.HotkeyHints = "always"
+	newFlight()
 	s := newShell(f, func(fn func()) { testUpdates <- fn })
 	tt := ui.NewTester(s.view, 1280, 800)
 	loadFixture(s, tt.Now(), false)

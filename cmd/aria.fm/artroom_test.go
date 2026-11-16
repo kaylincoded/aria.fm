@@ -180,6 +180,7 @@ func newRoomyShell(t *testing.T, w, h int) (*shell, *ui.Tester) {
 	t.Helper()
 	registerFonts()
 	discardUpdates()
+	newFlight()
 	s := newShell(&roomy{newFixture()}, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)

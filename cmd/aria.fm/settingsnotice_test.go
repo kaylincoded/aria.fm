@@ -18,6 +18,7 @@ func noticeFor(t *testing.T, dir string, signedIn bool) (*shell, *ui.Tester, *se
 	t.Helper()
 	registerFonts()
 	a := app.New(nil, nil, nil, nil, nil, "", settings.Open(dir))
+	newFlight()
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 	testShell = s
 	tt := ui.NewTester(s.view, 1280, 800)

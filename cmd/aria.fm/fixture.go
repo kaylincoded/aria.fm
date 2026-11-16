@@ -61,7 +61,7 @@ func newFixture() *fixture {
 func (f *fixture) transport(name string) error {
 	f.record(name)
 	if f.transportGate != nil && (name == "play" || name == "pause") {
-		<-f.transportGate
+		fixtureHold(f.transportGate)
 	}
 	return f.transportErr
 }
@@ -213,3 +213,8 @@ func loadFixture(s *shell, now time.Time, idle bool) {
 	}
 	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: true, ProgressMs: 150_000, RepeatState: "off"}, now)
 }
+
+// fixtureHold waits for a held call's gate to close (holdEQ). A variable
+// so the tests' settle knows the call is held and not still working
+// (holdOn, aria.fm-lbce).
+var fixtureHold = func(gate chan struct{}) { <-gate }
