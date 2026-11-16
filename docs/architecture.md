@@ -68,7 +68,8 @@ the ones electron-builder gave them so installs in the field keep updating.
    afterwards whether one is held, so the app cannot log it
    (aria.fm-i24e.33). For a report of two aria.fm windows or two Connect
    devices, these are the ways it happens.
-   Read from MyGo v0.7.3's `single_instance.go`:
+   Read from MyGo v0.9.1's `single_instance.go`, unchanged since v0.7.3
+   (aria.fm-rp0p):
 
    - The lock is a Unix socket, `mygo-<uid>-<12 hex>.sock`, in the first of
      `$XDG_RUNTIME_DIR`, the temp directory and `/tmp` where its path stays
