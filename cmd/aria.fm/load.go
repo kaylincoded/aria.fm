@@ -61,7 +61,7 @@ func load[T any](s *shell, key string, fetch func(b Backend) (T, error)) (v T, d
 	e := &loaded{started: time.Now(), asked: asked}
 	s.cache[key] = e
 	b := s.b
-	go func() {
+	background(func() {
 		got, err := fetch(b)
 		if err != nil {
 			logQuiet("load "+key, err)
@@ -75,7 +75,7 @@ func load[T any](s *shell, key string, fetch func(b Backend) (T, error)) (v T, d
 				e.asked = nil
 			}
 		})
-	}()
+	})
 	return v, false, nil
 }
 

@@ -28,7 +28,7 @@ type pbGatedAlbums struct {
 
 func (b *pbGatedAlbums) GetAlbum(id string) (*types.Album, error) {
 	if id == b.id {
-		<-b.gate
+		holdOn(b.gate)
 	}
 	return b.Backend.GetAlbum(id)
 }
@@ -58,7 +58,7 @@ func TestBuriedAlbumAsksForNoFrames(t *testing.T) {
 	tt.Frame()
 	s.navigate(route{kind: "artist", id: "ar-dayseeker"})
 	settle(tt)
-	close(gate) // the album lands under the artist page
+	openGate(gate) // the album lands under the artist page
 	if n, asking := atRest(tt, builds); n > 20 || asking {
 		t.Errorf("an album buried before it loaded: the view was built %d times in 10 idle, paused seconds (still asking for frames: %v)", n, asking)
 	}
@@ -100,7 +100,7 @@ func TestBuriedSurfacesAskForNoFrames(t *testing.T) {
 			tt.Frame()
 			s.lyricsOpen = true
 			settle(tt)
-			close(gate)
+			openGate(gate)
 		}},
 		{"an album not yet loaded, under the queue panel and Preferences", func(s *shell, tt *ui.Tester) {
 			gate := gated(s)
@@ -108,7 +108,7 @@ func TestBuriedSurfacesAskForNoFrames(t *testing.T) {
 			tt.Frame()
 			s.queueOpen, s.preferencesOpen = true, true
 			settle(tt)
-			close(gate)
+			openGate(gate)
 		}},
 		{"an album not yet loaded, under a blocked account", func(s *shell, tt *ui.Tester) {
 			gate := gated(s)
@@ -116,7 +116,7 @@ func TestBuriedSurfacesAskForNoFrames(t *testing.T) {
 			tt.Frame()
 			s.acct.session = string(app.SessionPremiumRequired)
 			settle(tt)
-			close(gate)
+			openGate(gate)
 		}},
 		{"the Library with its filter typed into, under an album", func(s *shell, tt *ui.Tester) {
 			tt.Key(0, ui.KeySlash)

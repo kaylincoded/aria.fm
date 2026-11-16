@@ -24,6 +24,7 @@ import (
 func TestFailedLoadIsRefetchedForANewAskerOnly(t *testing.T) {
 	registerFonts()
 	discardUpdates()
+	newFlight()
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 	testShell = s
 	var fetches atomic.Int32

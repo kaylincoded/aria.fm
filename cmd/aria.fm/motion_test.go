@@ -17,6 +17,7 @@ import (
 func newCountingShell(t *testing.T, w, h int) (*shell, *ui.Tester, *int) {
 	t.Helper()
 	registerFonts()
+	newFlight()
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 	testShell = s
 	builds := 0

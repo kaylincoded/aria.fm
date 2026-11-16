@@ -60,7 +60,7 @@ func (b *twoAccounts) GetSavedTracks(limit, offset int) (*types.SavedTracksPage,
 	}
 	page, err := b.fixture.GetSavedTracks(limit, offset)
 	if gate := b.hold.Load(); gate != nil {
-		<-*gate
+		holdOn(*gate)
 	}
 	return page, err
 }
@@ -71,6 +71,7 @@ func newTwoAccountShell(t *testing.T, w, h int) (*shell, *ui.Tester, *twoAccount
 	discardUpdates()
 	b := &twoAccounts{flaky: &flaky{fixture: newFixture(), down: map[string]bool{}, n: map[string]int{}}}
 	b.calls = make(chan string, 64)
+	newFlight()
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)
@@ -245,7 +246,7 @@ func TestAnswersForAnEndedSessionAreDropped(t *testing.T) {
 	b.hold.Store(&gate)
 	b.mu.Lock()
 	b.checks = func(ids []string) ([]bool, error) {
-		<-gate
+		holdOn(gate)
 		out := make([]bool, len(ids))
 		for i := range out {
 			out[i] = true
@@ -265,7 +266,7 @@ func TestAnswersForAnEndedSessionAreDropped(t *testing.T) {
 	s.signIn()
 	settle(tt)
 	b.hold.Store(nil)
-	close(gate)
+	openGate(gate)
 	settle(tt)
 
 	if len(s.songs.tracks) != 1 || s.songs.tracks[0].Name != "Second Account Song" || s.songs.total != 1 {

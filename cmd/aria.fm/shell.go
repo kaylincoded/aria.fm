@@ -190,20 +190,27 @@ func newShell(b Backend, update func(func())) *shell {
 	return s
 }
 
+// background runs fn beside the main thread: work that ends, as a backend
+// call whose answer comes back through update does. Goroutines that live
+// as long as the app (a ticker, a watcher) are started with go instead. A
+// variable so the tests count what is in flight and settle waits for
+// exactly that, not for a stretch of quiet (aria.fm-lbce).
+var background = func(fn func()) { go fn() }
+
 // run makes a backend call beside the main thread, so the network never
 // holds a frame, and logs its failure.
 func (s *shell) run(name string, fn func() error) {
-	go func() {
+	background(func() {
 		if err := fn(); err != nil {
 			logQuiet(name, err)
 		}
-	}()
+	})
 }
 
 // do is run with a toast for the failure, prefixed as formatError does.
 func (s *shell) do(name, failMsg string, fn func() error) {
 	epoch := s.epoch
-	go func() {
+	background(func() {
 		if err := fn(); err != nil {
 			logQuiet(name, err)
 			s.update(func() {
@@ -214,7 +221,7 @@ func (s *shell) do(name, failMsg string, fn func() error) {
 				}
 			})
 		}
-	}()
+	})
 }
 
 func (s *shell) view(c *ui.Context) {
@@ -597,8 +604,8 @@ func (s *shell) navDrawer(c *ui.Context, w float32) {
 // refreshCache), beside the main thread.
 func (s *shell) refreshCache() {
 	b := s.b
-	go func() {
+	background(func() {
 		cs := b.GetCacheStats()
 		s.update(func() { s.acct.setCache(cs) })
-	}()
+	})
 }

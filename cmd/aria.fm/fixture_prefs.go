@@ -110,7 +110,7 @@ func (f *fixture) SetNormalisation(mode string) error {
 func (f *fixture) SetEQ(enabled bool, preset string, gains []float64) error {
 	f.record("set-eq:" + preset)
 	if f.holdEQ != nil {
-		<-f.holdEQ
+		fixtureHold(f.holdEQ)
 	}
 	if f.failSet {
 		return errFixtureSet
