@@ -18,17 +18,17 @@ type heldBackend struct {
 }
 
 func (h *heldBackend) GetAlbum(id string) (*types.Album, error) {
-	<-h.gate
+	holdOn(h.gate)
 	return h.fixture.GetAlbum(id)
 }
 
 func (h *heldBackend) GetArtist(id string) (*types.Artist, error) {
-	<-h.gate
+	holdOn(h.gate)
 	return h.fixture.GetArtist(id)
 }
 
 func (h *heldBackend) GetPlaylist(id string) (*types.Playlist, error) {
-	<-h.gate
+	holdOn(h.gate)
 	return h.fixture.GetPlaylist(id)
 }
 
@@ -43,7 +43,7 @@ func holdEntities(t *testing.T, s *shell) (release func()) {
 	release = func() {
 		if !open {
 			open = true
-			close(h.gate)
+			openGate(h.gate)
 		}
 	}
 	t.Cleanup(release)
@@ -406,7 +406,7 @@ type heldArtists struct {
 }
 
 func (h *heldArtists) GetArtist(id string) (*types.Artist, error) {
-	<-h.gate
+	holdOn(h.gate)
 	return h.fixture.GetArtist(id)
 }
 
@@ -415,7 +415,7 @@ func TestAlbumPageMenuGoToArtistPaintsTheHeader(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, true)
 	h := &heldArtists{fixture: s.b.(*fixture), gate: make(chan struct{})}
 	s.b = h
-	t.Cleanup(func() { close(h.gate) })
+	t.Cleanup(func() { openGate(h.gate) })
 	s.navigate(route{kind: "album", id: "al-2"})
 	restPage(tt)
 	if _, done := peek[*types.Artist](s, "artist:ar-dayseeker"); done {

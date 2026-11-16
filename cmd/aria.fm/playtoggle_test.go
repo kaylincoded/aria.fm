@@ -141,12 +141,12 @@ func TestTogglePlayHoldsOneCallInFlight(t *testing.T) {
 	if len(calls) != 0 {
 		t.Fatalf("a second call went out while the first was in flight: %q", <-calls)
 	}
-	gate <- struct{}{}
+	letOne(gate)
 	settle(tt) // the first call's result lands; the reconciling one goes out
 	if got := <-calls; got != "play" {
 		t.Fatalf("reconciled with %q, want play", got)
 	}
-	gate <- struct{}{}
+	letOne(gate)
 	settle(tt)
 	if len(calls) != 0 || !s.st.playing {
 		t.Fatalf("%d more calls, playing %v", len(calls), s.st.playing)

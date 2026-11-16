@@ -54,7 +54,7 @@ func (s *shell) requestPlay(want bool) {
 
 func (s *shell) sendPlay(want bool) {
 	b := s.b
-	go func() {
+	background(func() {
 		var err error
 		if want {
 			err = b.Resume()
@@ -69,17 +69,17 @@ func (s *shell) sendPlay(want bool) {
 				s.sendPlay(next)
 			}
 		})
-	}()
+	})
 }
 
 // runQuiet is App.tsx's: a transport call whose failure toasts without
 // disabling anything.
 func (s *shell) runQuiet(name string, fn func() error) {
-	go func() {
+	background(func() {
 		if err := fn(); err != nil {
 			s.update(func() { s.quietFailure(name, err) })
 		}
-	}()
+	})
 }
 
 // quietFailure logs a transport failure and toasts it, unless it needs no

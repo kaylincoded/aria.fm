@@ -246,7 +246,7 @@ func (s *shell) settleSettings(p *prefs) {
 // old value back with a toast.
 func (s *shell) prefsSave(name, failMsg string, revert func(), call func() error) {
 	epoch := s.epoch
-	go func() {
+	background(func() {
 		if err := call(); err != nil {
 			s.update(func() {
 				// A failure answered after the session that made the
@@ -259,7 +259,7 @@ func (s *shell) prefsSave(name, failMsg string, revert func(), call func() error
 				s.toast(formatError(err, failMsg), toastError, "")
 			})
 		}
-	}()
+	})
 }
 
 // prefsRail is the tab rail: a column at sm and up, a strip across the top

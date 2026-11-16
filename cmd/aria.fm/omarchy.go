@@ -217,7 +217,7 @@ func (s *shell) rereadOmarchy() {
 	if runtime.GOOS != "linux" {
 		return
 	}
-	go func() {
+	background(func() {
 		doc, ok := readOmarchy()
 		s.update(func() {
 			t := s.theme()
@@ -229,5 +229,5 @@ func (s *shell) rereadOmarchy() {
 				t.ctx.omarchy = nil
 			}
 		})
-	}()
+	})
 }

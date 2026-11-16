@@ -105,6 +105,7 @@ func TestFailedSavedAlbumCheckIsAskedOncePerMount(t *testing.T) {
 	registerFonts()
 	discardUpdates()
 	b := &flaky{fixture: newFixture(), down: map[string]bool{"CheckSavedAlbums": true}, n: map[string]int{}}
+	newFlight()
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)

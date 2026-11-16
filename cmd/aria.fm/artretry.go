@@ -38,7 +38,7 @@ type artFail struct {
 func (a *artwork) start(key string, job artJob) {
 	a.asked[key] = a.frame
 	a.log.load(key)
-	go func() {
+	background(func() {
 		a.slots <- struct{}{}
 		keep, ok := job()
 		<-a.slots
@@ -54,7 +54,7 @@ func (a *artwork) start(key string, job artJob) {
 			delete(a.asked, key)
 			keep()
 		})
-	}()
+	})
 }
 
 // fail books key's failure and its next attempt, if FadeImg's budget has

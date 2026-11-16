@@ -186,7 +186,7 @@ func lastRowOf(tracks []types.Track, uri string) int {
 // playStation is StationPage's startRadio: the station in the order shown.
 func (s *shell) playStation(seed string, uris []string) {
 	b := s.b
-	go func() {
+	background(func() {
 		err := b.PlayStation(seed, uris)
 		s.update(func() {
 			if err != nil {
@@ -195,7 +195,7 @@ func (s *shell) playStation(seed string, uris []string) {
 				s.toast("Starting radio…", toastInfo, "spinner")
 			}
 		})
-	}()
+	})
 }
 
 // playStationFrom is StationPage's playFrom: the station from the clicked
