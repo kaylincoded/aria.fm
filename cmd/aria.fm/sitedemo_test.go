@@ -108,9 +108,11 @@ type demoReel struct {
 	// eases from zoomFrom to zoomTo from frame zoomAt. scale is the
 	// tester's, to set only when it changes.
 	zoomOn           string
+	zoomBox          ui.Rect // what it pushes in on, in the app's DIPs, as last found
 	zoomZ            float64
 	zoomFrom, zoomTo demoView
 	zoomAt           int
+	zoomStarted      int // the frame the zoom first moved on
 	scale            float64
 }
 
@@ -159,6 +161,7 @@ func (r *demoReel) track() {
 	if !ok || b.W <= 0 || b.H <= 0 {
 		return
 	}
+	r.zoomBox = b
 	z := min(demoW*demoZoomFill/float64(b.W), demoH*demoZoomFill/float64(b.H))
 	if r.zoomZ != 0 && z >= r.zoomZ {
 		return
@@ -166,7 +169,68 @@ func (r *demoReel) track() {
 	cx, cy := float64(b.X+b.W/2), float64(b.Y+b.H/2)
 	r.zoomFrom = r.view(r.n)
 	r.zoomTo = demoView{s: z, tx: demoW/2 - cx*z, ty: demoH/2 - cy*z}
+	if r.zoomZ == 0 {
+		r.zoomStarted = r.n
+	}
 	r.zoomZ, r.zoomAt = z, r.n
+}
+
+// A pushed-in frame cuts the app behind its target at the frame's edges:
+// half a row, a word, half an icon. The vignette fades to the stage's black
+// as the zoom comes in, by whichever is darker: nearness to the frame's
+// edge (black within demoVignetteEdge DIPs, clear past demoVignette) or
+// distance from the target (black by demoVignetteHalo DIPs out, a soft
+// edge and no more: anything the halo let through beside the target was
+// cut by the target's own edge). The target itself is never touched
+// (demoVignetteClear DIPs around it), so it floats on the stage's black.
+const (
+	demoVignetteEdge  = 40.0
+	demoVignette      = 150.0
+	demoVignetteHalo  = 28.0
+	demoVignetteClear = 4.0
+)
+
+func demoSmooth(e0, e1, x float64) float64 {
+	t := math.Max(0, math.Min(1, (x-e0)/(e1-e0)))
+	return t * t * (3 - 2*t)
+}
+
+// vignette darkens dst, a frame drawn with the view v, by how far the zoom
+// has come in.
+func (r *demoReel) vignette(dst *image.RGBA, v demoView) {
+	if r.zoomZ <= 1 || v.s <= 1 {
+		return
+	}
+	p := math.Min(1, (v.s-1)/(r.zoomZ-1))
+	b := r.zoomBox
+	// The target in the frame's DIPs.
+	x0, y0 := float64(b.X)*v.s+v.tx, float64(b.Y)*v.s+v.ty
+	x1, y1 := x0+float64(b.W)*v.s, y0+float64(b.H)*v.s
+	w, h := float64(demoW), float64(demoH)
+	for py := 0; py < dst.Bounds().Dy(); py++ {
+		y := (float64(py) + 0.5) / demoScale
+		for px := 0; px < dst.Bounds().Dx(); px++ {
+			x := (float64(px) + 0.5) / demoScale
+			// Distance outside the target; inside it is 0, and clear.
+			dx := math.Max(math.Max(x0-x, x-x1), 0)
+			dy := math.Max(math.Max(y0-y, y-y1), 0)
+			out := math.Hypot(dx, dy)
+			if out == 0 {
+				continue
+			}
+			edge := math.Min(math.Min(x, w-x), math.Min(y, h-y))
+			a := math.Max(1-demoSmooth(demoVignetteEdge, demoVignette, edge), demoSmooth(demoVignetteClear, demoVignetteHalo, out))
+			a *= demoSmooth(0, demoVignetteClear, out) * p
+			if a == 0 {
+				continue
+			}
+			i := dst.PixOffset(px, py)
+			k := 1 - a
+			dst.Pix[i] = uint8(float64(dst.Pix[i]) * k)
+			dst.Pix[i+1] = uint8(float64(dst.Pix[i+1]) * k)
+			dst.Pix[i+2] = uint8(float64(dst.Pix[i+2]) * k)
+		}
+	}
 }
 
 // cursor is the pointer sprite for k pixels a DIP.
@@ -209,6 +273,7 @@ func (r *demoReel) step() {
 	img := r.tt.Image()
 	off := image.Pt(int(math.Round(v.tx*demoScale)), int(math.Round(v.ty*demoScale)))
 	draw.Draw(r.frame, img.Bounds().Add(off), img, img.Bounds().Min, draw.Src)
+	r.vignette(r.frame, v)
 
 	// The pointer and its press are in the app, so they zoom with it.
 	k := demoScale * v.s
@@ -437,6 +502,7 @@ func (r *demoReel) still(path string) {
 	app := r.tt.Image()
 	off := image.Pt(int(math.Round(v.tx*demoScale)), int(math.Round(v.ty*demoScale)))
 	draw.Draw(img, app.Bounds().Add(off), app, app.Bounds().Min, draw.Src)
+	r.vignette(img, v)
 	f, err := os.Create(path)
 	if err != nil {
 		r.t.Fatal(err)
@@ -545,7 +611,7 @@ func TestSiteDemos(t *testing.T) {
 		if r.zoomZ == 0 {
 			t.Fatal("demo: the palette never showed to push in on")
 		}
-		t.Logf("palette zoom settled at %.3f, offset %.1f,%.1f DIPs", r.zoomZ, r.zoomTo.tx, r.zoomTo.ty)
+		t.Logf("palette zoom settled at %.3f, offset %.1f,%.1f DIPs; it starts at %.3fs", r.zoomZ, r.zoomTo.tx, r.zoomTo.ty, float64(r.zoomStarted)/demoFPS)
 		// The reduced-motion stand-in for this demo is where it ends: pushed in.
 		r.still(filepath.Join(out, "shot-palette.png"))
 		r.close()
