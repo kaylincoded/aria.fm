@@ -126,9 +126,13 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 	_, h := c.Size()
 	ui.Overlay(c, func() {
 		// The scrim is its own element under the dialog rather than its
-		// parent: a background paints over its children here.
+		// parent: a background paints over its children here. It blurs the
+		// app behind it as the command palette's does, backdrop-blur-sm's
+		// 8px (backdropblur.go); PreferencesModal.tsx had the tint alone
+		// (aria.fm-owz3).
 		scrim := ui.ButtonBase(c.Key("prefs-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-			Background(withAlpha(k.scrim, 0.75)).Label("Close preferences")
+			Label("Close preferences")
+		backdropBlur(scrim, 8, withAlpha(k.scrim, 0.75), 0)
 		if scrim.Clicked() {
 			s.closePreferences()
 		}

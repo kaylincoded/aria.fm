@@ -35,7 +35,8 @@ func (s *shell) creditsModal(c *ui.Context, w float32) {
 		title = credits.TrackTitle
 	}
 	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-		backdrop.Background(withAlpha(k.scrim, 0.6)).Padding(16)
+		// Blurred as the command palette's scrim is (aria.fm-owz3).
+		backdropBlur(backdrop, 8, withAlpha(k.scrim, 0.6), 0).Padding(16)
 		// A fixed height, not a max, so the dialog doesn't jump when the
 		// credits replace "Loading…"; the max only so a short window cannot
 		// push it off screen.

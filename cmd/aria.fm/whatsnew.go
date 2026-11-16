@@ -45,7 +45,8 @@ func (s *shell) whatsNewModal(c *ui.Context, w float32) {
 	}
 	_, wh := c.Size()
 	d := ui.DialogBase(c, &st.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(withAlpha(k.scrim, 0.75))
+		// Blurred as the command palette's scrim is (aria.fm-owz3).
+		backdropBlur(backdrop, 8, withAlpha(k.scrim, 0.75), 0)
 		// Height is bounded too: notes can be any length, and in a short
 		// window the centered modal would clip at both ends.
 		s.body(panel).Width(440).MaxWidth(0.9*w).MaxHeight(0.9*wh).PaddingX(24).PaddingY(24).Radius(rounded).
