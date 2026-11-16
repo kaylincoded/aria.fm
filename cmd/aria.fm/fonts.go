@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"log"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -23,7 +24,15 @@ const (
 	fontMono = "monospace"
 )
 
-func registerFonts() {
+func registerFonts() { fontsOnce.Do(registerFontsOnce) }
+
+// fontsOnce registers the faces once a process: MyGo keeps every face
+// registered and loads them all into each text system it makes, a Tester's
+// own among them since v0.9.0, so registering them per Tester piled the
+// same five faces up test after test (aria.fm-pq56).
+var fontsOnce sync.Once
+
+func registerFontsOnce() {
 	for file, family := range map[string]string{
 		"fonts/creato-display-300.ttf":    fontSans,
 		"fonts/creato-display-400.ttf":    fontSans,

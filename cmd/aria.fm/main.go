@@ -94,7 +94,7 @@ func main() {
 			// (rig.go, aria.fm-i24e.12).
 			rigEvents = openRigLog(s)
 			s.art.images = images
-			s.relaunch = restartNow(app.RunningAppImage(), mygo.App.Relaunch,
+			s.relaunch = restartNow(app.RunningAppImage(), func() { mygo.App.Relaunch() },
 				func(fn func()) { mygo.App.OnQuit(fn) }, mygo.App.Quit, startProcess)
 			if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 				s.uiPrefs = loadUIPrefs(filepath.Join(dir, "ui.json"))

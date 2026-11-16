@@ -12,7 +12,12 @@
 #
 #   scripts/go-test-shards.sh            # SHARDS=4
 #   SHARDS=8 scripts/go-test-shards.sh
+#   scripts/go-test-shards.sh -cover     # and -race, -count=1: go test's own
 #   scripts/go-test-shards.sh --plan N   # names on stdin: "shard name" lines
+#
+# With -cover every package prints go test's coverage line; cmd/aria.fm's
+# is its processes' coverage merged (-test.gocoverdir, go tool covdata), in
+# the same words, for check-coverage.sh --from-log (aria.fm-2uga).
 #
 # Measured on a 16-core desktop: one process 472s, 4 processes 128s, 8
 # processes 101s. Results are not cached as go test's are.
@@ -30,6 +35,16 @@ if [[ ${1:-} == --plan ]]; then
   exit 0
 fi
 
+flags=()
+cover=false
+for a in "$@"; do
+  case $a in
+    -cover) flags+=(-cover); cover=true ;;
+    -race | -count=1) flags+=("$a") ;;
+    *) echo "usage: $0 [-cover] [-race] [-count=1]" >&2; exit 2 ;;
+  esac
+done
+
 shards=${SHARDS:-4}
 [[ $shards =~ ^[1-9][0-9]*$ ]] || { echo "go-test-shards: SHARDS must be a positive number, not '$shards'" >&2; exit 2; }
 timeout=${TEST_TIMEOUT:-40m}
@@ -40,11 +55,11 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
 mapfile -t others < <(go list ./... | grep -vxF "$pkg")
-go test -timeout "$timeout" "${others[@]}" > "$tmp/others.log" 2>&1 &
+go test "${flags[@]}" -timeout "$timeout" "${others[@]}" > "$tmp/others.log" 2>&1 &
 others_pid=$!
 
 rc=0
-if ! go test -c -o "$tmp/aria.fm.test" ./cmd/aria.fm > "$tmp/build.log" 2>&1; then
+if ! go test "${flags[@]}" -c -o "$tmp/aria.fm.test" ./cmd/aria.fm > "$tmp/build.log" 2>&1; then
   cat "$tmp/build.log"
   rc=1
 else
@@ -59,17 +74,22 @@ else
     rc=1
   else
     plan "$shards" < "$tmp/names" > "$tmp/plan"
+    run=()
+    if $cover; then
+      mkdir "$tmp/cover"
+      run=(-test.gocoverdir="$tmp/cover")
+    fi
     pids=()
     for ((k = 0; k < shards; k++)); do
       names=$(awk -v k="$k" '$1 == k { print $2 }' "$tmp/plan" | paste -sd'|')
       [[ -n $names ]] || continue
-      "$tmp/aria.fm.test" -test.run "^($names)\$" -test.timeout "$timeout" > "$tmp/shard-$k.log" 2>&1 &
+      "$tmp/aria.fm.test" "${run[@]}" -test.run "^($names)\$" -test.timeout "$timeout" > "$tmp/shard-$k.log" 2>&1 &
       pids+=("$k:$!")
     done
     for p in "${pids[@]}"; do
       k=${p%%:*}
       if wait "${p#*:}"; then
-        echo "ok  	$pkg	(shard $((k + 1)) of $shards)"
+        echo "passed	$pkg	(shard $((k + 1)) of $shards)"
       else
         echo "--- shard $((k + 1)) of $shards failed:"
         cat "$tmp/shard-$k.log"
@@ -77,6 +97,20 @@ else
         rc=1
       fi
     done
+    # The package's line, as go test prints it, once every process passed.
+    if [[ $rc -eq 0 ]]; then
+      if $cover; then
+        pct=$(go tool covdata percent -i="$tmp/cover" | awk -v p="$pkg" '$1 == p { print $3 }')
+        if [[ -z $pct ]]; then
+          echo "FAIL	$pkg	merged coverage reported nothing for the package"
+          rc=1
+        else
+          echo "ok  	$pkg	($shards processes)	coverage: $pct of statements"
+        fi
+      else
+        echo "ok  	$pkg	($shards processes)"
+      fi
+    fi
   fi
   cd - > /dev/null || exit 1
 fi
