@@ -150,7 +150,8 @@ func (s *shell) deleteConfirmDialog(c *ui.Context, op *playlistOps, w float32) {
 func (s *shell) dialog(c *ui.Context, open *bool, label string, width, w float32, body func()) {
 	k := &s.k
 	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		backdrop.Background(withAlpha(k.scrim, 0.75))
+		// Blurred as the command palette's scrim is (aria.fm-owz3).
+		backdropBlur(backdrop, 8, withAlpha(k.scrim, 0.75), 0)
 		s.body(panel).Width(min(width, w*0.9)).Padding(20).Gap(16).Radius(rounded).
 			Background(k.card).BorderWidth(1).BorderColor(k.border).
 			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Label(label)
