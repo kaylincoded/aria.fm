@@ -361,7 +361,8 @@ func demoEaseInOut(t float64) float64 {
 	if t < 0.5 {
 		return 4 * t * t * t
 	}
-	return 1 - math.Pow(-2*t+2, 3)/2
+	u := -2*t + 2
+	return 1 - u*u*u/2
 }
 
 // click presses where the pointer is, holds for hold, and lets go.
@@ -585,7 +586,7 @@ func TestSiteDemos(t *testing.T) {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	art := newSiteArt(siteArtRoot(t), os.Getenv("ARIA_SITE_FETCH_ART") == "1")
+	art := newSiteArt(siteArtRoot(t), os.Getenv("ARIA_SITE_FETCH_ART") == "1", siteImageHosts(data))
 	open := func(t *testing.T) (*shell, *ui.Tester) {
 		snap, listener, err := parseSiteSnapshot(data)
 		if err != nil {
