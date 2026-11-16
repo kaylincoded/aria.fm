@@ -100,6 +100,7 @@ func TestShaderFieldSettles(t *testing.T) {
 // behind rather than with the panel.
 func TestFrostPanel(t *testing.T) {
 	registerFonts()
+	newFlight()
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 	loadFixture(s, time.Now(), false)
 	s.art.put("frost:fixture:hero", frostHero(t))

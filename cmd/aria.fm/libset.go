@@ -109,19 +109,19 @@ func (s *shell) ensureKnown(k libKind, id string) {
 		if !s.lib.flushing {
 			s.lib.flushing = true
 			epoch := s.epoch
-			go func() {
+			background(func() {
 				time.Sleep(50 * time.Millisecond)
 				s.update(func() {
 					if s.epoch == epoch {
 						s.flushTrackChecks()
 					}
 				})
-			}()
+			})
 		}
 		return
 	}
 	b, epoch := s.b, s.epoch
-	go func() {
+	background(func() {
 		var v bool
 		var err error
 		switch k {
@@ -157,14 +157,14 @@ func (s *shell) ensureKnown(k libKind, id string) {
 			delete(s.lib.asked[k], id)
 			s.lib.rev++
 		})
-	}()
+	})
 }
 
 func (s *shell) flushTrackChecks() {
 	pending := s.lib.trackQueue
 	s.lib.trackQueue, s.lib.flushing = nil, false
 	b, epoch := s.b, s.epoch
-	go func() {
+	background(func() {
 		for i := 0; i < len(pending); i += 50 {
 			chunk := pending[i:min(i+50, len(pending))]
 			res, err := b.CheckSavedTracks(chunk)
@@ -191,7 +191,7 @@ func (s *shell) flushTrackChecks() {
 				}
 			})
 		}
-	}()
+	})
 }
 
 // toggleSaved flips id optimistically and tells the backend, putting it

@@ -517,7 +517,7 @@ func (h *heldSearch) Search(query string, kinds []string, limit, offset int) (*s
 	gate := h.held[query]
 	h.mu.Unlock()
 	if gate != nil {
-		<-gate
+		holdOn(gate)
 	}
 	return h.fixture.Search(query, kinds, limit, offset)
 }
@@ -529,7 +529,7 @@ func (h *heldSearch) hold(query string) (release func()) {
 	h.held[query] = gate
 	h.mu.Unlock()
 	var once sync.Once
-	return func() { once.Do(func() { close(gate) }) }
+	return func() { once.Do(func() { openGate(gate) }) }
 }
 
 func (h *heldSearch) asked() []string {
@@ -545,6 +545,7 @@ func newHeldSearchShell(t *testing.T, w, h int) (*shell, *ui.Tester, *heldSearch
 	f := newFixture()
 	f.calls = make(chan string, 4096)
 	b := &heldSearch{fixture: f, held: map[string]chan struct{}{}}
+	newFlight()
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	tt := ui.NewTester(s.view, w, h)

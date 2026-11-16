@@ -211,6 +211,7 @@ func newFlakyShell(t *testing.T, w, h int, idle bool, arm func(b *flaky)) (*shel
 	if arm != nil {
 		arm(b)
 	}
+	newFlight()
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	settlesFor(t)

@@ -65,6 +65,7 @@ func newPagerHarness(t *testing.T) *pagerHarness {
 	t.Helper()
 	srv := &pagerServer{fixture: newFixture(), calls: make(chan pagerCall, 8)}
 	ups := make(chan func(), 8)
+	newFlight()
 	return &pagerHarness{t: t, s: newShell(srv, func(fn func()) { ups <- fn }), srv: srv, ups: ups}
 }
 

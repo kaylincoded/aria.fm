@@ -17,6 +17,7 @@ func (signedOutBackend) IsSignedIn() bool { return false }
 func firstFrame(t *testing.T, b Backend) (*shell, *ui.Tester) {
 	t.Helper()
 	registerFonts()
+	newFlight()
 	s := liveShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	tt := ui.NewTester(s.view, 1280, 800)

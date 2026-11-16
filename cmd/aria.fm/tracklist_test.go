@@ -68,6 +68,7 @@ func measureLongList(t *testing.T, n int, limit time.Duration) longList {
 	t.Helper()
 	registerFonts()
 	b := &longBackend{fixture: newFixture(), n: n}
+	newFlight()
 	s := newShell(b, func(fn func()) { testUpdates <- fn })
 	testShell = s
 	var builds atomic.Int64

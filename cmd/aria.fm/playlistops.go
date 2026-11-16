@@ -259,7 +259,7 @@ func (s *shell) createPlaylist(op *playlistOps) {
 	op.busy = true
 	uris := append([]string{}, s.newPlaylistURIs...)
 	b := s.b
-	go func() {
+	background(func() {
 		p, err := b.CreatePlaylist(name, "")
 		if err == nil && p == nil {
 			err = errors.New("no playlist returned")
@@ -280,7 +280,7 @@ func (s *shell) createPlaylist(op *playlistOps) {
 			}
 			s.newPlaylistOpen, s.newPlaylistURIs = false, nil
 		})
-	}()
+	})
 }
 
 // savePlaylistDetails is EditDetailsModal's save: the open playlist page
@@ -293,7 +293,7 @@ func (s *shell) savePlaylistDetails(op *playlistOps) {
 	op.busy = true
 	id, desc, public := op.editing.ID, op.desc, op.public
 	b := s.b
-	go func() {
+	background(func() {
 		err := b.ChangePlaylistDetails(id, name, desc, public)
 		s.update(func() {
 			op.busy = false
@@ -305,7 +305,7 @@ func (s *shell) savePlaylistDetails(op *playlistOps) {
 			s.toast("Playlist updated", toastInfo, "")
 			op.editing = nil
 		})
-	}()
+	})
 }
 
 // confirmDeletePlaylist is DeleteConfirm's: unfollow, drop it from the
@@ -317,7 +317,7 @@ func (s *shell) confirmDeletePlaylist(op *playlistOps) {
 	op.busy = true
 	id := op.deleting.ID
 	b := s.b
-	go func() {
+	background(func() {
 		err := b.UnfollowPlaylist(id)
 		s.update(func() {
 			op.busy = false
@@ -329,7 +329,7 @@ func (s *shell) confirmDeletePlaylist(op *playlistOps) {
 			s.toast("Playlist deleted", toastInfo, "trash")
 			op.deleting = nil
 		})
-	}()
+	})
 }
 
 // addCreatedPlaylist is lib/userContext.ts's: the new playlist goes to

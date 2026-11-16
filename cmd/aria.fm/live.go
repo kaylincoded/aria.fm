@@ -14,7 +14,7 @@ import (
 // loadLive fills the sidebar's diagnostics and the Library's first page,
 // beside the main thread.
 func loadLive(a *app.App, s *shell, update func(func())) {
-	go func() {
+	background(func() {
 		ss := a.GetSessionState()
 		acct := account{
 			signedIn: a.IsSignedIn(),
@@ -31,7 +31,7 @@ func loadLive(a *app.App, s *shell, update func(func())) {
 			s.conn.reach = reach
 			s.applySession(ss, at)
 		})
-	}()
+	})
 	// The readout follows the cache as it fills, every 30s (App.tsx's
 	// cacheTimer).
 	go func() {
@@ -43,19 +43,19 @@ func loadLive(a *app.App, s *shell, update func(func())) {
 	// silent (aria.fm-7lx1).
 	s.pendingWhatsNew()
 	s.seedQueue()
-	go func() {
+	background(func() {
 		if seed := a.ActiveRadioSeed(); seed != "" {
 			update(func() { s.radioOn, s.radioSeed = true, seed })
 		}
-	}()
+	})
 	// Seeded from what the backend last heard, not a fresh Web API call:
 	// playback:state is emitted only on a change (aria.fm-31dr).
-	go func() {
+	background(func() {
 		if ps, err := a.CurrentPlaybackSnapshot(); err == nil && ps != nil {
 			at := time.Now()
 			update(func() { s.seedPlayback(ps, at) })
 		}
-	}()
+	})
 }
 
 // seedQueue is lib/queueCount's one read at mount, "so a queue built in an
@@ -66,11 +66,11 @@ func loadLive(a *app.App, s *shell, update func(func())) {
 // web, given the same fixture, shows its two (aria.fm-i24e.19.47).
 func (s *shell) seedQueue() {
 	b := s.b
-	go func() {
+	background(func() {
 		if q, err := b.GetQueue(); err == nil && q != nil {
 			s.update(func() { s.queued = q.Queued; s.setQueue(q) })
 		}
-	}()
+	})
 }
 
 // emitter is app.Emitter delivering App's events to the window's main

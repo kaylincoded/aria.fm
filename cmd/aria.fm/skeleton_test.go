@@ -12,6 +12,7 @@ import (
 func skeletonProbe(t *testing.T, w, n int) (*shell, *image.RGBA) {
 	t.Helper()
 	registerFonts()
+	newFlight()
 	s := newShell(newFixture(), func(fn func()) { fn() })
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Background(ui.RGB(0, 0, 0)).Children(func() {

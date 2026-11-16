@@ -28,7 +28,7 @@ func (s *shell) loadMoreSavedTracks() {
 	}
 	p.inFlight, p.loading = true, true
 	b, off, seq := s.b, p.offset, p.seq
-	go func() {
+	background(func() {
 		page, err := b.GetSavedTracks(savedTracksPageSize, off)
 		s.update(func() {
 			p := &s.songs
@@ -55,7 +55,7 @@ func (s *shell) loadMoreSavedTracks() {
 			p.total, p.loaded = page.Total, true
 			p.rev++
 		})
-	}()
+	})
 }
 
 // refreshSavedTracksTop merges tracks saved since the last fetch in at the
