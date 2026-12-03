@@ -1,7 +1,6 @@
 package imgproxy
 
 import (
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -94,13 +93,13 @@ func (s *Service) Sweep(max int64) (removed int, before, after int64) {
 	}
 	entries, err := scanDir(s.dir)
 	if err != nil {
-		log.Printf("imgproxy: sweep: read %q: %v", s.dir, err)
+		artLog.Warn("sweep: read", "dir", s.dir, "err", err)
 		return 0, 0, 0
 	}
 	doomed, before, after := planSweep(entries, max)
 	for _, e := range doomed {
 		if err := os.Remove(e.path); err != nil {
-			log.Printf("imgproxy: sweep: remove %q: %v", e.path, err)
+			artLog.Warn("sweep: remove", "path", e.path, "err", err)
 			// Keep the reported "after" honest.
 			after += e.size
 			continue
@@ -120,8 +119,8 @@ func (s *Service) StartSweeper(done <-chan struct{}, max int64) {
 		defer t.Stop()
 		for {
 			if removed, before, after := s.Sweep(max); removed > 0 {
-				log.Printf("imgproxy: sweep removed %d file(s), %d MiB -> %d MiB",
-					removed, before>>20, after>>20)
+				artLog.Info("sweep removed files", "files", removed,
+					"before_mib", before>>20, "after_mib", after>>20)
 			}
 			select {
 			case <-done:

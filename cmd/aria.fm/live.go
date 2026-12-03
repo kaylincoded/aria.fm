@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"os"
 	"time"
 
@@ -208,10 +207,10 @@ func withEventCapture(e app.Emitter) app.Emitter {
 	}
 	sink, err := signinproof.OpenEventSink(path)
 	if err != nil {
-		log.Printf("native: %s: %v — no event capture", signinproof.EventsEnv, err)
+		rigLog.Warn("no event capture", signinproof.EventsEnv, path, "err", err)
 		return e
 	}
-	log.Printf("native: capturing events to %s", path)
+	rigLog.Info("capturing events", "path", path)
 	return captureEmitter{e, sink}
 }
 

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -314,7 +313,7 @@ func New(
 	var metaStore *store.Store
 	if cacheRoot != "" {
 		if s, err := store.Open(filepath.Join(cacheRoot, "metadata.db")); err != nil {
-			log.Printf("aria.fm: store.Open: %v — metadata cache disabled", err)
+			cacheLog.Warn("store.Open failed — metadata cache disabled", "err", err)
 		} else {
 			metaStore = s
 		}
@@ -413,7 +412,7 @@ func (a *App) audioCacheLimit() uint64 {
 }
 
 func (a *App) Startup() {
-	log.Println("aria.fm starting up")
+	appLog.Info("aria.fm starting up")
 	if a.librespot != nil {
 		a.librespot.RegisterEventHandler(a.handleLibrespotEvent)
 		if a.audio != nil {
@@ -422,7 +421,7 @@ func (a *App) Startup() {
 			})
 		}
 		if err := a.librespot.Init(); err != nil {
-			log.Printf("aria.fm: librespot.Init: %v", err)
+			appLog.Error("librespot.Init failed", "err", err)
 		}
 		// Already signed in: start the playback session without a user
 		// gesture.
@@ -444,7 +443,7 @@ func (a *App) Startup() {
 }
 
 func (a *App) Shutdown() {
-	log.Println("aria.fm shutting down")
+	appLog.Info("aria.fm shutting down")
 	if a.mpris != nil {
 		_ = a.mpris.Close()
 	}
@@ -473,14 +472,14 @@ func (a *App) GetCacheStats() types.CacheStats {
 	audioDir := cache.AudioDir(a.cacheRoot)
 	audioBytes, audioCount, err := cache.Usage(audioDir)
 	if err != nil {
-		log.Printf("aria.fm: GetCacheStats: walk %q: %v", audioDir, err)
+		cacheLog.Warn("GetCacheStats: walk failed", "dir", audioDir, "err", err)
 	}
 
 	// Cover art and the metadata database count too (aria.fm-5eld).
 	imagesDir := cache.ImagesDir(a.cacheRoot)
 	imageBytes, imageCount, err := cache.Usage(imagesDir)
 	if err != nil {
-		log.Printf("aria.fm: GetCacheStats: walk %q: %v", imagesDir, err)
+		cacheLog.Warn("GetCacheStats: walk failed", "dir", imagesDir, "err", err)
 	}
 	metaBytes, metaCount := cache.FileUsage(cache.MetadataFiles(a.cacheRoot)...)
 
@@ -591,14 +590,14 @@ func (a *App) ClearCache() error {
 func (a *App) clearNonAudioCaches() {
 	if dir := cache.ImagesDir(a.cacheRoot); dir != "" {
 		if err := os.RemoveAll(dir); err != nil {
-			log.Printf("aria.fm: ClearCache: remove image cache: %v", err)
+			cacheLog.Warn("ClearCache: remove image cache", "err", err)
 		} else if err := os.MkdirAll(dir, 0o755); err != nil {
-			log.Printf("aria.fm: ClearCache: recreate image cache dir: %v", err)
+			cacheLog.Warn("ClearCache: recreate image cache dir", "err", err)
 		}
 	}
 	if a.metaStore != nil {
 		if err := a.metaStore.Clear(); err != nil {
-			log.Printf("aria.fm: ClearCache: clear metadata cache: %v", err)
+			cacheLog.Warn("ClearCache: clear metadata cache", "err", err)
 		}
 	}
 }
@@ -637,7 +636,7 @@ func (a *App) Pause() error {
 		if err := a.librespot.Pause(); err == nil {
 			return nil
 		} else if !errors.Is(err, librespot.ErrSessionNotReady) {
-			log.Printf("app: local Pause failed, falling back to Web API: %v", err)
+			playbackLog.Warn("local Pause failed, falling back to Web API", "err", err)
 		}
 	}
 	return idempotentWithRecovery(a.ctx, a.deviceID(), a.awaitAriaDevice, a.api.Pause)
@@ -661,11 +660,11 @@ func (a *App) Resume() error {
 	}
 
 	if a.localActive() && a.librespot != nil {
-		log.Printf("play: local spirc resume issued by %s", callerName(2))
+		playbackLog.Info("play: local spirc resume", "by", callerName(2))
 		if err := a.librespot.Play(); err == nil {
 			return nil
 		} else if !errors.Is(err, librespot.ErrSessionNotReady) {
-			log.Printf("app: local Resume failed, falling back to Web API: %v", err)
+			playbackLog.Warn("local Resume failed, falling back to Web API", "err", err)
 		}
 	}
 	id := a.waitForDevice(2 * time.Second)
@@ -701,7 +700,7 @@ func (a *App) frozenResumeOptions() *webapi.PlayOptions {
 // "spotify:track:<id>".
 func (a *App) PlayFromLibrary(trackURI string) error {
 	defer a.reconcilePlayback()
-	log.Printf("PlayFromLibrary: %s", trackURI)
+	playbackLog.Info("PlayFromLibrary", "uri", trackURI)
 	uid, err := a.getSpotifyUserID()
 	if err != nil {
 		return err
@@ -793,8 +792,8 @@ func (a *App) ShuffleLibrary() error {
 //   - Both empty: resume the current context.
 func (a *App) Play(req types.PlayRequest) error {
 	defer a.reconcilePlayback()
-	log.Printf("Play: context=%q uris=%d offset=%q position=%d",
-		req.ContextURI, len(req.URIs), req.OffsetURI, req.PositionMs)
+	playbackLog.Info("Play", "context", req.ContextURI, "uris", len(req.URIs),
+		"offset", req.OffsetURI, "position", req.PositionMs)
 	// Any explicit playback supersedes an active radio station — and the
 	// hand-queued tracks that belonged to the playback being replaced.
 	a.clearRadio()
@@ -818,7 +817,8 @@ func (a *App) Play(req types.PlayRequest) error {
 	// Tracks the player refused play in the starting track's album
 	// (lone_track.go).
 	if alt, ok := refusedTracksInAlbum(a.ctx, a.api, opts, err); ok {
-		log.Printf("play: the player refused %d track(s) (%v); playing %s in %s", len(opts.URIs), err, alt.Offset.URI, alt.ContextURI)
+		playbackLog.Warn("play: the player refused the tracks; playing the track in its context",
+			"tracks", len(opts.URIs), "err", err, "uri", alt.Offset.URI, "context", alt.ContextURI)
 		return a.playWithRetry(alt)
 	}
 	return err
@@ -831,7 +831,7 @@ func (a *App) Seek(positionMs int) error {
 		if err := a.librespot.Seek(positionMs); err == nil {
 			return nil
 		} else if !errors.Is(err, librespot.ErrSessionNotReady) {
-			log.Printf("app: local Seek failed, falling back to Web API: %v", err)
+			playbackLog.Warn("local Seek failed, falling back to Web API", "err", err)
 		}
 	}
 	return idempotentWithRecovery(a.ctx, a.deviceID(), a.awaitAriaDevice,
@@ -902,7 +902,7 @@ func (a *App) persistVolume() {
 	if err := a.settings.Update(func(s *settings.Settings) {
 		s.Audio.VolumePercent = v
 	}); err != nil {
-		log.Printf("app: persist volume: %v", err)
+		playbackLog.Warn("persist volume", "err", err)
 	}
 }
 
@@ -918,7 +918,7 @@ func (a *App) pinSpotifyVolume() {
 	}
 	if err := a.librespot.SetVolume(100); err != nil {
 		if !errors.Is(err, librespot.ErrSessionNotReady) {
-			log.Printf("app: pin Spotify volume: %v", err)
+			playbackLog.Warn("pin Spotify volume", "err", err)
 		}
 	}
 }
@@ -949,7 +949,7 @@ func (a *App) Next() error {
 		if err := a.librespot.Next(); err == nil {
 			return nil
 		} else if !errors.Is(err, librespot.ErrSessionNotReady) {
-			log.Printf("app: local Next failed, falling back to Web API: %v", err)
+			playbackLog.Warn("local Next failed, falling back to Web API", "err", err)
 		}
 	}
 	// The snapshot must predate the call — skipWithRecovery decides
@@ -967,7 +967,7 @@ func (a *App) Previous() error {
 		if err := a.librespot.Prev(); err == nil {
 			return nil
 		} else if !errors.Is(err, librespot.ErrSessionNotReady) {
-			log.Printf("app: local Previous failed, falling back to Web API: %v", err)
+			playbackLog.Warn("local Previous failed, falling back to Web API", "err", err)
 		}
 	}
 	// Previous may restart the current track rather than move off it, so
@@ -1035,8 +1035,8 @@ func (a *App) GetTrackCredits(trackURI string) (*types.TrackCredits, error) {
 // emitLoop polls Spotify's player state every 2s and emits playback:state
 // to the UI on change.
 func (a *App) emitLoop() {
-	log.Println("emitLoop: started")
-	defer log.Println("emitLoop: stopped")
+	playbackLog.Info("emitLoop: started")
+	defer playbackLog.Info("emitLoop: stopped")
 
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
@@ -1075,7 +1075,7 @@ func (a *App) pollPlayback() {
 	if attempted {
 		in.ps, in.fetchErr = a.api.GetPlaybackState(a.ctx)
 		if shouldLogFetchError(in.fetchErr) {
-			log.Printf("emitLoop: GetPlaybackState: %v", in.fetchErr)
+			playbackLog.Warn("emitLoop: GetPlaybackState", "err", in.fetchErr)
 		}
 	}
 	// Recorded before decidePoll, which folds every fetch error into
@@ -1144,9 +1144,9 @@ func (a *App) pollPlayback() {
 	a.pushMPRISState(ps)
 
 	if ps.Item != nil {
-		log.Printf("emitLoop: emit playback:state is_playing=%v track=%q", ps.IsPlaying, ps.Item.Name)
+		playbackLog.Info("emitLoop: emit playback:state", "is_playing", ps.IsPlaying, "track", ps.Item.Name)
 	} else {
-		log.Println("emitLoop: emit playback:state (no item)")
+		playbackLog.Info("emitLoop: emit playback:state (no item)")
 	}
 
 	// Track changed → refresh queue out-of-band. Progress ticks don't
@@ -1176,7 +1176,7 @@ func (a *App) freezePlayback() {
 	a.cloudActive = false
 	a.mu.Unlock()
 
-	log.Printf("aria.fm: playback stopped with %q loaded — freezing as paused (aria.fm-2ve)", frozen.Item.Name)
+	playbackLog.Info("playback stopped with a track loaded — freezing as paused (aria.fm-2ve)", "track", frozen.Item.Name)
 	a.emitEvent("playback:state", &frozen)
 	a.pushMPRISState(&frozen)
 }
@@ -1200,7 +1200,7 @@ func (a *App) blankPlayback() {
 	a.cloudActive = false
 	a.mu.Unlock()
 
-	log.Println("emitLoop: active device is remote — cleared now-playing")
+	playbackLog.Info("emitLoop: active device is remote — cleared now-playing")
 	a.emitEvent("playback:state", &types.PlaybackState{})
 	a.pushMPRISState(nil)
 }
@@ -1254,8 +1254,8 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	if name == "" {
 		// Never log an unknown event's raw payload: it may carry a
 		// credential (aria.fm-d15g).
-		log.Printf("aria.fm: unknown librespot event type=%d %s — the pinned librespot-ffi emits a tag this build does not bind (scripts/check-librespot-events.sh)",
-			eventType, safePayload(eventType, payload))
+		playbackLog.Warn("unknown librespot event — the pinned librespot-ffi emits a tag this build does not bind (scripts/check-librespot-events.sh)",
+			"type", eventType, "payload", safePayload(eventType, payload))
 		return
 	}
 
@@ -1374,6 +1374,6 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	}
 	// Both the log and the UI's event get the redacted form (aria.fm-d15g).
 	safe := safePayload(eventType, payload)
-	log.Printf("librespot event: %s payload=%s", name, safe)
+	playbackLog.Info("librespot event", "name", name, "payload", safe)
 	a.emitEvent(name, safe)
 }

@@ -8,7 +8,7 @@
 package main
 
 import (
-	"log"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -56,7 +56,7 @@ func main() {
 		}
 	}
 	if len(args.ignored) > 0 {
-		log.Printf("aria.fm: ignoring options it doesn't know: %q", args.ignored)
+		appLog.Warn("ignoring options it doesn't know", "options", fmt.Sprintf("%q", args.ignored))
 	}
 	registerFonts()
 	openNotices = openNoticesFile
@@ -130,6 +130,7 @@ func main() {
 		}
 	})
 	if err := mygo.App.Run(); err != nil {
-		log.Fatal(err)
+		appLog.Error("run", "err", err)
+		os.Exit(1)
 	}
 }

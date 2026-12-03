@@ -2,7 +2,6 @@ package main
 
 import (
 	"embed"
-	"log"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -45,7 +44,7 @@ func registerFontsOnce() {
 			err = ui.RegisterFont(data, family)
 		}
 		if err != nil {
-			log.Printf("aria.fm: font %s: %v", file, err)
+			uiLog.Warn("font", "file", file, "err", err)
 		}
 	}
 }

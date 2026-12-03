@@ -28,7 +28,6 @@ package librespot
 import (
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"runtime"
 )
@@ -58,7 +57,7 @@ func locateOverride() (path string, ok bool, err error) {
 	if _, err := os.Stat(p); err != nil {
 		return "", true, fmt.Errorf("librespot: %s: %w", EnvLibOverride, err)
 	}
-	log.Printf("librespot: using cdylib override %s=%s", EnvLibOverride, p)
+	engineLog.Info("using cdylib override", EnvLibOverride, p)
 	return p, true, nil
 }
 

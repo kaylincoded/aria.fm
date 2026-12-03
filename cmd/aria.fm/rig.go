@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"os"
 	"strings"
 	"sync"
@@ -48,10 +47,10 @@ func openRigLog(s *shell) func(app.Emitter) app.Emitter {
 	}
 	sink, err := liveproof.Open(path)
 	if err != nil {
-		log.Printf("native: %s: %v — no rig log", liveproof.Env, err)
+		rigLog.Warn("no rig log", liveproof.Env, path, "err", err)
 		return func(e app.Emitter) app.Emitter { return e }
 	}
-	log.Printf("native: writing the rig log to %s", path)
+	rigLog.Info("writing the rig log", "path", path)
 	s.rig = &rigProbe{sink: sink}
 	s.b = rigBackend{Backend: s.b, sink: sink, now: time.Now}
 	go func() {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -207,7 +206,7 @@ func sweepElectronProfile(dir, logs string, elsewhere ...electronPlace) (res pro
 			kind == kindFile && mode.IsRegular(),
 			kind == kindLink && mode&fs.ModeSymlink != 0:
 		default:
-			log.Printf("aria.fm: leaving %s: the Electron app kept a %s there, and this is %s", path, kind, describeMode(mode))
+			migrateLog.Info("leaving a path: the Electron app kept a "+kind.String()+" there, and this is "+describeMode(mode), "path", path)
 			return
 		}
 		size := treeSize(path)
@@ -247,7 +246,7 @@ func sweepElectronProfile(dir, logs string, elsewhere ...electronPlace) (res pro
 			continue
 		}
 		if !fi.IsDir() {
-			log.Printf("aria.fm: leaving %s: the Electron app kept a directory there, and this is %s", place.dir, describeMode(fi.Mode()))
+			migrateLog.Info("leaving a path: the Electron app kept a directory there, and this is "+describeMode(fi.Mode()), "path", place.dir)
 			continue
 		}
 		for _, name := range place.names {
@@ -367,12 +366,12 @@ func startProfileSweep(dir, logs string) {
 		res, ran, err := sweepElectronProfile(dir, logs, electronElsewhere(runtime.GOOS, os.UserCacheDir)...)
 		switch {
 		case errors.Is(err, errElectronRunning):
-			log.Printf("aria.fm: not removing the Electron profile in %s yet: %v", dir, err)
+			migrateLog.Info("not removing the Electron profile yet", "dir", dir, "err", err)
 		case err != nil:
-			log.Printf("aria.fm: removing the Electron profile in %s: %v", dir, err)
+			migrateLog.Warn("removing the Electron profile", "dir", dir, "err", err)
 		case ran && len(res.Removed) > 0:
-			log.Printf("aria.fm: removed the Electron profile left in %s: %d entries, %.1f MiB (%s)",
-				dir, len(res.Removed), float64(res.FreedBytes)/(1<<20), strings.Join(res.Removed, ", "))
+			migrateLog.Info("removed the Electron profile left behind", "dir", dir, "entries", len(res.Removed),
+				"mib", fmt.Sprintf("%.1f", float64(res.FreedBytes)/(1<<20)), "removed", strings.Join(res.Removed, ", "))
 		}
 	}()
 }

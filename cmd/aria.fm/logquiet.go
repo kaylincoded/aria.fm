@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"sync"
 	"time"
 )
@@ -13,12 +12,12 @@ import (
 type quietLog struct {
 	mu    sync.Mutex
 	last  map[string]time.Time
-	print func(format string, args ...any)
+	print func(label string, err error)
 }
 
 const quietFor = time.Minute
 
-var failureLog = quietLog{print: log.Printf}
+var failureLog = quietLog{print: func(label string, err error) { uiLog.Warn(label, "err", err) }}
 
 func (q *quietLog) log(now time.Time, label string, err error) {
 	q.mu.Lock()
@@ -32,7 +31,7 @@ func (q *quietLog) log(now time.Time, label string, err error) {
 	}
 	q.last[label] = now
 	q.mu.Unlock()
-	q.print("native: %s: %v", label, err)
+	q.print(label, err)
 }
 
 // logQuiet logs a failed call under label, muted as quietLog says.

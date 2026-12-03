@@ -146,7 +146,7 @@ func TestTheLockNotesAreForThePinnedMyGo(t *testing.T) {
 		}
 	}
 	// The line the notes tell a reader to look for is the one the app logs.
-	if !strings.Contains(read(t, "cmd/aria.fm/applog.go"), `log.Printf("aria.fm: logging to %s"`) {
+	if !strings.Contains(read(t, "cmd/aria.fm/applog.go"), `appLog.Info("aria.fm: logging to "`) {
 		t.Error("cmd/aria.fm/applog.go no longer logs \"aria.fm: logging to …\", which docs/architecture.md tells a reader to count")
 	}
 }

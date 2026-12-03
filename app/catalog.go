@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"log"
 
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
@@ -155,7 +154,7 @@ func (a *App) cacheEntity(kind, id, name string, v any) {
 		return
 	}
 	if err := a.metaStore.PutEntity(kind, id, name, string(data)); err != nil {
-		log.Printf("aria.fm: cache %s %s: %v", kind, id, err)
+		cacheLog.Warn("metadata cache write", "kind", kind, "id", id, "err", err)
 	}
 }
 

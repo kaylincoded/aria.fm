@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"os"
 	"os/exec"
 )
@@ -29,7 +28,7 @@ func restartNow(image string, relaunch func(), onQuit func(func()), quit func(),
 			asked = true
 			onQuit(func() {
 				if err := start(image, os.Args[1:]); err != nil {
-					log.Printf("native: restart %s: %v", image, err)
+					appLog.Warn("restart", "image", image, "err", err)
 				}
 			})
 		}

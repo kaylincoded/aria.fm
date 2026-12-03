@@ -14,7 +14,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -168,7 +167,7 @@ func CheckForUpdate(ctx context.Context, currentVersion string, ch Channel) (*Up
 	// An install that can't locate itself can apply nothing, whatever the
 	// release declares for the kind it reads as (aria.fm-i24e.33).
 	if err := locatesItself(); err != nil {
-		log.Printf("updater: %s is newer than %s, but %v; reporting no_asset", latest.TagName, currentVersion, err)
+		updateLog.Warn("a newer release exists, but it can't be used; reporting no_asset", "tag", latest.TagName, "current", currentVersion, "err", err)
 		return &UpdateInfo{
 			Available: false,
 			Status:    StatusNoAsset,
@@ -181,8 +180,8 @@ func CheckForUpdate(ctx context.Context, currentVersion string, ch Channel) (*Up
 	// Prefer the signed manifest over filename inference (aria.fm-x6ja).
 	if url, applyable, ok := resolveFromManifest(ctx, latest); ok {
 		if !applyable {
-			log.Printf("updater: %s declares no applyable artifact for this install (%s/%s/%s); "+
-				"reporting no_asset", latest.TagName, runtime.GOOS, runtime.GOARCH, installKind())
+			updateLog.Info("the release declares no applyable artifact for this install; reporting no_asset",
+				"tag", latest.TagName, "os", runtime.GOOS, "arch", runtime.GOARCH, "install", installKind())
 			return &UpdateInfo{
 				Available: false,
 				Status:    StatusNoAsset,
@@ -204,8 +203,8 @@ func CheckForUpdate(ctx context.Context, currentVersion string, ch Channel) (*Up
 	// No manifest: every tag through v0.7.3 predates them.
 	url := pickAsset(latest)
 	if url == "" {
-		log.Printf("updater: %s is newer than %s, but no asset matched this install (%s/%s); "+
-			"reporting no_asset", latest.TagName, currentVersion, runtime.GOOS, runtime.GOARCH)
+		updateLog.Info("a newer release exists, but no asset matched this install; reporting no_asset",
+			"tag", latest.TagName, "current", currentVersion, "os", runtime.GOOS, "arch", runtime.GOARCH)
 		return &UpdateInfo{
 			Available: false,
 			Status:    StatusNoAsset,

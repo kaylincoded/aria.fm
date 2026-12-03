@@ -79,7 +79,7 @@ cat > "$TMP/partial.log" <<'LOG'
 LOG
 got=$(markers_json "$TMP/partial.log" | jq -r '.[1]')
 check "the consent-on-restart marker is matched with its em dash" \
-  "$got" "aria.fm: startSession: no librespot grant yet — opening consent"
+  "$got" "startSession: no librespot grant yet — opening consent"
 check "a log with no markers -> []" "$(markers_json "$TMP/absent.log" | tr -d ' \n')" "[]"
 
 # events_json: session:state frames are flattened to their lifecycle value.

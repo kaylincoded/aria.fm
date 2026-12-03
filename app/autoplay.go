@@ -1,7 +1,6 @@
 package app
 
 import (
-	"log"
 	"time"
 
 	"aria.fm/internal/radio"
@@ -70,13 +69,13 @@ func (a *App) continueWithAutoplay() {
 		}
 		station, err := radio.Open(a.radioBackend(), seed)
 		if err != nil {
-			log.Printf("autoplay: no station for %s: %v", seed, err)
+			radioLog.Warn("autoplay: no station", "seed", seed, "err", err)
 			a.endList()
 			return
 		}
 		first, err := station.Take(radioInitialBatch)
 		if err != nil || len(first) == 0 {
-			log.Printf("autoplay: station for %s yielded nothing: %v", seed, err)
+			radioLog.Warn("autoplay: station yielded nothing", "seed", seed, "err", err)
 			a.endList()
 			return
 		}
@@ -89,11 +88,11 @@ func (a *App) continueWithAutoplay() {
 		return
 	}
 	if err := a.playWithRetry(webapi.PlayOptions{URIs: play, DeviceID: id}); err != nil {
-		log.Printf("autoplay: %v", err)
+		radioLog.Warn("autoplay", "err", err)
 		a.endList()
 		return
 	}
-	log.Printf("autoplay: continuing with %d tracks Spotify had queued (seed %s)", len(play), seed)
+	radioLog.Info("autoplay: continuing with the tracks Spotify had queued", "tracks", len(play), "seed", seed)
 
 	// Deliberately NOT registering a station: it tops up Spotify's USER
 	// queue (maybeExtendRadio), which outranks context tracks and survives a

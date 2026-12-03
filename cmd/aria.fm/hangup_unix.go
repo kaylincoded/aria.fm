@@ -3,7 +3,6 @@
 package main
 
 import (
-	"log"
 	"os"
 	"os/signal"
 	"syscall"
@@ -39,7 +38,7 @@ func hangupQuits(ignored func(os.Signal) bool, notify func(chan<- os.Signal, ...
 	go func() {
 		<-ch
 		// To the log file; the terminal this went to is likely gone.
-		log.Print("aria.fm: the terminal hung up (SIGHUP): quitting")
+		appLog.Info("the terminal hung up (SIGHUP): quitting")
 		quit()
 		<-ch
 		exit(128 + int(syscall.SIGHUP))

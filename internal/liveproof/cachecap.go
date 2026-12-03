@@ -28,18 +28,20 @@ import (
 // settings.json is read out of process, by the run script, at each step.
 // Ported from cachecap-observe.mjs.
 
-// CapMarker is the line app/session.go logs as it starts a session; the
-// library's own "audio cap N bytes" is read too where it logs one.
-const CapMarker = "aria.fm: startSession: audio cache cap %d bytes"
+// CapMarker is the message app/session.go logs as it starts a session,
+// with the cap as its bytes field (aria.fm-supe.2); the library's own
+// "audio cap N bytes" is read too where it logs one, and so is the line
+// before logx, "audio cache cap N bytes", in a log from an older build.
+const CapMarker = "startSession: audio cache cap"
 
-var capLine = regexp.MustCompile(`audio (?:cache )?cap (\d+) bytes`)
+var capLine = regexp.MustCompile(`audio (?:cache )?cap(?: (\d+) bytes|  bytes=(\d+))`)
 
 // CapsLogged are the caps aria.log says sessions were started under, in
 // order.
 func CapsLogged(appLog string) []int64 {
 	var out []int64
 	for _, m := range capLine.FindAllStringSubmatch(appLog, -1) {
-		if n, err := strconv.ParseInt(m[1], 10, 64); err == nil {
+		if n, err := strconv.ParseInt(m[1]+m[2], 10, 64); err == nil {
 			out = append(out, n)
 		}
 	}

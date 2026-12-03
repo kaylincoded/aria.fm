@@ -214,7 +214,7 @@ func TestHandlerNeverUsesTheRawPayload(t *testing.T) {
 		t.Fatalf("read app.go: %v", err)
 	}
 	body := handleLibrespotEventBody(t, string(src))
-	for _, forbidden := range []string{"log.Printf(\"librespot event: %s payload=%s\", name, payload)", "a.emitEvent(name, payload)"} {
+	for _, forbidden := range []string{"log.Printf(\"librespot event: %s payload=%s\", name, payload)", "\"payload\", payload)", "a.emitEvent(name, payload)"} {
 		if strings.Contains(body, forbidden) {
 			t.Errorf("handleLibrespotEvent passes the raw payload: %s", forbidden)
 		}

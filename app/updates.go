@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -68,7 +67,7 @@ func (a *App) SetUpdateChannel(ch string) error {
 func (a *App) ApplyUpdate(downloadURL string) error {
 	_, err := updater.DownloadAndApply(a.ctx, downloadURL)
 	if err != nil {
-		log.Printf("aria.fm: ApplyUpdate: %v", err)
+		updateLog.Warn("ApplyUpdate", "err", err)
 	}
 	return err
 }
@@ -194,18 +193,18 @@ func (a *App) checkAndNotify() {
 	}
 	info, err := a.CheckForUpdate()
 	if err != nil {
-		log.Printf("aria.fm: auto update check: %v", err)
+		updateLog.Warn("auto update check", "err", err)
 		return
 	}
 	switch {
 	case info.Available:
-		log.Printf("aria.fm: update available: %s", info.Version)
+		updateLog.Info("update available", "version", info.Version)
 		a.emitEvent("update:available", info)
 	case info.Status == updater.StatusNoAsset:
 		// No toast, but the log must distinguish this from being current
 		// (aria.fm-dsvh).
-		log.Printf("aria.fm: update %s exists but no asset applies to this install — "+
-			"self-update cannot proceed here", info.Version)
+		updateLog.Info("update exists but no asset applies to this install — self-update cannot proceed here",
+			"version", info.Version)
 	}
 }
 

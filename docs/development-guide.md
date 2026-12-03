@@ -85,6 +85,32 @@ file: every emitted event, narrowed, the transport and settings calls the
 window makes, and twice a second what the last frame drew; the live proof
 rigs read it, `scripts/live-proof-run.sh`, `cmd/aria.fm/rig.go`).
 
+### The log
+
+`aria.log` (in the logs directory above) has one line per event, in this
+form: time, level, area, message, then fields.
+
+```
+2026-12-03 14:05:09.123 WARN  playback  local Pause failed, falling back to Web API  err="device not ready"
+```
+
+`ARIA_LOG` sets the level per area, in the shape of Laravel's `LOG_LEVEL`:
+an optional default, then `area=level` pairs. The levels are `debug`, `info`,
+`warn` and `error`, and the default is `info`. Examples:
+
+```bash
+ARIA_LOG=info,playback=debug aria-fm      # playback in detail, the rest as usual
+ARIA_LOG=warn,reach=debug,session=debug   # only trouble, except connectivity and sign-in
+```
+
+The areas are `app`, `session`, `playback`, `queue`, `radio`, `reach`,
+`cache`, `update`, `mpris`, `settings`, `ui`, `art`, `migrate` (the Electron
+clean-up), `rig`, `engine`, `webapi`, `nowplaying` and `provider`. A
+package's area is declared in its `logarea.go` (`logareas.go` where a
+package has several), with `logx.Area` (`internal/logx`). A spec that
+doesn't parse keeps `info` everywhere, and the log says why. Code that
+still calls the standard `log` package writes at `info` with no area.
+
 ## Build (packages)
 
 ```bash

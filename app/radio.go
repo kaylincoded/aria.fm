@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"log"
 	"strings"
 	"time"
 
@@ -75,7 +74,7 @@ func (a *App) StartRadio(seedURI string) error {
 	// resolves on its own, as before.
 	a.stationCache.clear()
 	if view, err := a.stationView(station.Seed, first); err != nil || len(view.Tracks) == 0 {
-		log.Printf("radio: the station page will resolve on its own (%d tracks, %v)", len(first), err)
+		radioLog.Info("the station page will resolve on its own", "tracks", len(first), "err", err)
 	} else {
 		a.stationCache.put(seedURI, view)
 	}
@@ -267,13 +266,13 @@ func (a *App) maybeExtendRadio() {
 		return
 	}
 	if err != nil {
-		log.Printf("radio: extend failed: %v", err)
+		radioLog.Warn("extend failed", "err", err)
 		return
 	}
 	id := a.deviceID()
 	for _, u := range uris {
 		if err := a.api.AddToQueue(a.ctx, u, id); err != nil {
-			log.Printf("radio: AddToQueue(%s): %v", u, err)
+			radioLog.Warn("AddToQueue", "uri", u, "err", err)
 			return // back off; retry on the next poll
 		}
 	}

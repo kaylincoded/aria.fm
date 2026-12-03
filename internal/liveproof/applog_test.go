@@ -11,12 +11,15 @@ func TestLoggedEvents(t *testing.T) {
 		"2026/11/13 10:00:01 x event: player:end-of-track payload={\"a\":1}\n" +
 		"2026/11/13 10:00:02 x event: player:end-of-track payload={}\n" +
 		"2026/11/13 10:00:03 the window got event: player:stopped\n" + // not the backend's line
-		"2026/11/13 10:00:04 aria.fm: playback stopped with \"X\" loaded — freezing as paused (aria.fm-2ve)\n"
+		"2026/11/13 10:00:04 aria.fm: playback stopped with \"X\" loaded — freezing as paused (aria.fm-2ve)\n" +
+		// The same events as logx writes them (aria.fm-supe.2).
+		"2026-12-03 10:00:05.000 INFO  playback  librespot event  name=player:end-of-track payload={}\n" +
+		"2026-12-03 10:00:06.000 INFO  playback  playback stopped with a track loaded — freezing as paused (aria.fm-2ve)  track=X\n"
 	got := LoggedEvents(log)
-	if got["player:stopped"] != 1 || got["player:end-of-track"] != 2 || len(got) != 2 {
+	if got["player:stopped"] != 1 || got["player:end-of-track"] != 3 || len(got) != 2 {
 		t.Errorf("%v", got)
 	}
-	if Freezes(log) != 1 {
+	if Freezes(log) != 2 {
 		t.Errorf("freezes %d", Freezes(log))
 	}
 }
@@ -30,10 +33,10 @@ func TestTheMarkersAreWhatTheBackendLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(src)
-	if !strings.Contains(s, FreezeMarker+`", frozen.Item.Name)`) {
+	if !strings.Contains(s, FreezeMarker+`", "track", frozen.Item.Name)`) {
 		t.Errorf("app/app.go logs no %q", FreezeMarker)
 	}
-	if !strings.Contains(s, ` event: %s payload=%s", name, safe)`) {
-		t.Error("app/app.go no longer logs each player event as `… event: NAME payload=…`")
+	if !strings.Contains(s, ` event", "name", name, "payload", safe)`) {
+		t.Error("app/app.go no longer logs each player event as `… event  name=NAME payload=…`")
 	}
 }

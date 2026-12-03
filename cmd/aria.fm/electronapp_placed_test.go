@@ -2,10 +2,11 @@ package main
 
 import (
 	"bytes"
-	"log"
 	"strings"
 	"testing"
 	"time"
+
+	"aria.fm/internal/logx"
 )
 
 // placedFake stands in for Linux: one process on the profile, the files on
@@ -63,10 +64,11 @@ const (
 func captureLog(t *testing.T, fn func()) string {
 	t.Helper()
 	var buf bytes.Buffer
-	prev, flags := log.Writer(), log.Flags()
-	log.SetOutput(&buf)
-	log.SetFlags(0)
-	defer func() { log.SetOutput(prev); log.SetFlags(flags) }()
+	restore, err := logx.Install(&buf, "debug")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restore()
 	fn()
 	return buf.String()
 }

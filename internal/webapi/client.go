@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -1296,8 +1295,8 @@ func (c *Client) doRaw(ctx context.Context, method, path string, body, out any) 
 
 		delay, retry := retryWait(retryAfter)
 		if !retry {
-			log.Printf("webapi: %s %s → %d, Retry-After %s exceeds the %s cap; not retrying",
-				method, path, status, retryAfter, maxRetryAfter)
+			webapiLog.Warn("Retry-After exceeds the cap; not retrying",
+				"method", method, "path", path, "status", status, "retry_after", retryAfter, "cap", maxRetryAfter)
 			return status, err
 		}
 
@@ -1347,7 +1346,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 	resp, err := c.http.Do(req)
 	dur := time.Since(start).Round(time.Millisecond)
 	if err != nil {
-		log.Printf("webapi: %s %s → ERR (%s): %v", method, path, dur, err)
+		webapiLog.Warn(method+" "+path+" → ERR", "dur", dur, "err", err)
 		return 0, retryAfter, fmt.Errorf("webapi: %s %s: %w", method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -1359,12 +1358,12 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 
 	rawResp, readErr := io.ReadAll(resp.Body)
 	if readErr != nil {
-		log.Printf("webapi: %s %s → %d (%s): read: %v", method, path, resp.StatusCode, dur, readErr)
+		webapiLog.Warn(method+" "+path+" → read failed", "status", resp.StatusCode, "dur", dur, "err", readErr)
 		return resp.StatusCode, retryAfter, readErr
 	}
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		log.Printf("webapi: %s %s → %d (%s)", method, path, resp.StatusCode, dur)
+		webapiLog.Info(method+" "+path, "status", resp.StatusCode, "dur", dur)
 		if out == nil || resp.StatusCode == http.StatusNoContent || len(rawResp) == 0 {
 			return resp.StatusCode, retryAfter, nil
 		}
@@ -1378,7 +1377,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, o
 	// Log the full parsed APIError on any non-2xx — message + reason
 	// is the post-mortem evidence the UI's toast deliberately hides
 	// behind a friendly summary.
-	log.Printf("webapi: %s %s → %d (%s): %s", method, path, resp.StatusCode, dur, apiErr.Error())
+	webapiLog.Warn(method+" "+path, "status", resp.StatusCode, "dur", dur, "err", apiErr.Error())
 
 	return resp.StatusCode, retryAfter, classifyError(path, apiErr)
 }

@@ -80,9 +80,9 @@ ports_json() {
 
 # markers_json LOG lists which sign-in markers appear in LOG. They must match
 # the constants in internal/signinproof/verdict.go.
-M_WEBAPI='aria.fm: SignIn: first consent done, opening the next'
-M_SESSION='aria.fm: SignIn succeeded'
-M_CONSENT='aria.fm: startSession: no librespot grant yet — opening consent'
+M_WEBAPI='SignIn: first consent done, opening the next'
+M_SESSION='SignIn succeeded'
+M_CONSENT='startSession: no librespot grant yet — opening consent'
 markers_json() {
   local log="$1" m
   local found=()

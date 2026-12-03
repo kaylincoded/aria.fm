@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -23,7 +22,7 @@ func appMenu(goos, version string) *mygo.Menu {
 			{Label: "aria.fm Website", Click: func(*mygo.MenuItem, *mygo.Window) {
 				go func() {
 					if err := mygo.Shell.OpenExternal("https://aria.fm"); err != nil {
-						log.Printf("native: open aria.fm: %v", err)
+						uiLog.Warn("open aria.fm website", "err", err)
 					}
 				}()
 			}},
