@@ -1,17 +1,19 @@
 package main
 
 import (
+	"context"
 	"os"
 	"time"
 
 	"aria.fm/app"
 	"aria.fm/internal/signinproof"
+	"aria.fm/internal/tick"
 	"aria.fm/pkg/types"
 )
 
 // loadLive fills the sidebar's diagnostics and the Library's first page,
 // beside the main thread.
-func loadLive(a *app.App, s *shell, update func(func())) {
+func loadLive(ctx context.Context, a *app.App, s *shell, update func(func())) {
 	background(func() {
 		ss := a.GetSessionState()
 		acct := account{
@@ -31,12 +33,8 @@ func loadLive(a *app.App, s *shell, update func(func())) {
 		})
 	})
 	// The readout follows the cache as it fills, every 30s (App.tsx's
-	// cacheTimer).
-	go func() {
-		for range time.Tick(30 * time.Second) {
-			update(s.refreshCache)
-		}
-	}()
+	// cacheTimer), until the app quits.
+	go tick.Run(ctx, uiLog, tick.Tick{Name: "cache readout", Every: 30 * time.Second, Run: func() { update(s.refreshCache) }})
 	// The backend owns the What's New gate; nothing pending means stay
 	// silent (aria.fm-7lx1).
 	s.pendingWhatsNew()

@@ -129,6 +129,10 @@ type tick struct {
 
 Each tick has a name, never overlaps itself, logs under `tick=<name>` and stops on quit, which today's `time.Tick` never does. Tests run a tick by name and don't wait for the timer.
 
+**As built (aria.fm-supe.6):** `internal/tick` runs each repeating job, declared as `tick.Tick{Name, Every, Immediately, Run}`. Runs never overlap, the job stops when its context ends, and the log says when it starts and stops. The four jobs are `emitLoop` (2s), `reachLoop` (1s), the window's `cache readout` (30s) and the rig's `rig sample`. The window's two stop on quit through a context `bootstrap` cancels in `OnQuit`; before this they ran until the process ended.
+
+Jitter is left out because nothing needs it yet. The tests still call `pollPlayback` and `evaluateReach` directly, which is the "run a tick by name" the plan asked for. imgproxy's sweeper is outside the epic's scope (`internal/`) and keeps its own loop.
+
 ### Logging (aria.fm-supe.2)
 
 Keep applog's per-platform file and pipe behavior, and put a slog handler in front of it. `ARIA_LOG=info,playback=debug,reach=debug` sets a level per area, in the shape of Laravel's `LOG_LEVEL`. Areas come from the package, plus an explicit `area` attribute for cmd/aria.fm until aria.fm-supe.8 splits it. `failureLog`'s quiet logger becomes a handler option and not a `log.Printf` wrapper.
