@@ -73,14 +73,14 @@ has shipped.
   run must record what the user is left with and whether the notice came
   up. The native app
   asks a still-running 0.8.x app to close when it starts
-  (`aria.fm-i24e.25`, `cmd/aria.fm/electronapp.go`); that has never run on
+  (`aria.fm-i24e.25`, `internal/migrate/electron/electronapp.go`); that has never run on
   Windows, so the same step records whether one window or two were left
   after the installer's last page, and what `aria.log` says about "the
   previous version".
 - **Linux: the hand-over from a running 0.8.x app has never met Electron
   (`aria.fm-i24e.31`).** On Linux the native app finds a 0.8.x aria.fm still
   running by the `SingletonLock` in `~/.config/aria.fm` and sends it SIGTERM
-  (`cmd/aria.fm/electronapp_linux.go`). The tests run that against a stand-in
+  (`internal/migrate/electron/electronapp_linux.go`). The tests run that against a stand-in
   process on a real kernel; that the Electron app quits on the signal and
   stops its sidecar is read from its source, not seen. The step 16 Linux run
   starts this release twice with 0.8.2 open, once as the AppImage beside the

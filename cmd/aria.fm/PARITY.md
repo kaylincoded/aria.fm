@@ -6,6 +6,11 @@ cut-over (aria.fm-i24e), naming the Go file that ports it. The cut-over
 deleted them once every row was **ported** or **N/A** with a reason; they
 are at tag v0.8.2.
 
+The Go files named below were in `cmd/aria.fm` when the rows were written.
+Since aria.fm-supe.8 some live in packages of their own: the theme engine
+in `internal/theme`, the log, arguments, relaunch, app menu and boot-failure
+dialog in `internal/platform`.
+
 Status:
 
 - **ported**: the Go file says which TSX/TS it ports and the behavior was

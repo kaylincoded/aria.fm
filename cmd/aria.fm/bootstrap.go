@@ -10,6 +10,8 @@ import (
 
 	"aria.fm/app"
 	"aria.fm/internal/boot"
+	"aria.fm/internal/migrate/electron"
+	"aria.fm/internal/platform"
 )
 
 // bootstrap is everything aria.fm starts once MyGo is ready, in order, and
@@ -23,7 +25,7 @@ import (
 // and the library load update it from their goroutines. front is that
 // window: the first, or on macOS the one the Dock opened after it was
 // closed (window.go).
-func bootstrap(args launchArgs) {
+func bootstrap(args platform.LaunchArgs) {
 	// ctx is the app's run, ended on quit: the window's ticks stop with it.
 	ctx, quit := context.WithCancel(context.Background())
 	mygo.App.OnQuit(quit)
@@ -32,7 +34,7 @@ func bootstrap(args launchArgs) {
 	var a *app.App
 	var s *shell
 	var rigEvents func(app.Emitter) app.Emitter
-	if args.fixture {
+	if args.Fixture {
 		s = openFixture(update)
 	} else {
 		var ok bool
@@ -67,9 +69,9 @@ func openLive(ctx context.Context, update func(func())) (a *app.App, s *shell, r
 	if err != nil {
 		logPath := ""
 		if dir, derr := mygo.App.Path(mygo.PathLogs); derr == nil {
-			logPath = filepath.Join(dir, logName)
+			logPath = filepath.Join(dir, platform.LogName)
 		}
-		bootFailed(err, logPath, mygo.Dialog.Error, mygo.App.Exit)
+		platform.BootFailed(err, logPath, mygo.Dialog.Error, mygo.App.Exit)
 		return nil, nil, nil, false
 	}
 	s = liveShell(a, update)
@@ -77,15 +79,15 @@ func openLive(ctx context.Context, update func(func())) (a *app.App, s *shell, r
 	// aria.fm-i24e.12).
 	rigEvents = openRigLog(ctx, s)
 	s.art.images = images
-	s.relaunch = restartNow(app.RunningAppImage(), func() { mygo.App.Relaunch() },
-		func(fn func()) { mygo.App.OnQuit(fn) }, mygo.App.Quit, startProcess)
+	s.relaunch = platform.RestartNow(app.RunningAppImage(), func() { mygo.App.Relaunch() },
+		func(fn func()) { mygo.App.OnQuit(fn) }, mygo.App.Quit, platform.StartProcess)
 	if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 		s.uiPrefs = loadUIPrefs(filepath.Join(dir, "ui.json"))
 		s.applyUIPrefs()
 		// The Electron releases' Chromium profile is in this directory
 		// too; the first native launch removes it (electronprofile.go).
 		logs, _ := mygo.App.Path(mygo.PathLogs)
-		startProfileSweep(dir, logs)
+		electron.StartProfileSweep(dir, logs)
 	}
 	s.st.volume = float64(a.GetLocalVolume())
 	s.noticeSettings(a.SettingsRecovery())
@@ -101,7 +103,7 @@ func openLive(ctx context.Context, update func(func())) (a *app.App, s *shell, r
 func showWindow(front *frontWindow, s *shell) {
 	front.open = func() appWindow { return newMainWindow(s) }
 	front.raise()
-	mygo.App.SetMenu(appMenu(runtime.GOOS, s.b.GetVersion()))
+	mygo.App.SetMenu(platform.AppMenu(runtime.GOOS, s.b.GetVersion()))
 	mygo.App.OnSecondInstance(func([]string, string) { front.raise() })
 	keepRunningWithoutWindows(runtime.GOOS, mygo.App, front)
 }

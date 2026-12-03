@@ -31,8 +31,12 @@ var otherMeaning = map[string]string{
 func TestCoreCommentsDescribeTheNativeApp(t *testing.T) {
 	n := 0
 	walk(t, func(rel string) {
+		// internal/migrate/electron's subject is the old shell itself: it
+		// closes a running 0.8.x app and sweeps its profile, so it names the
+		// sidecar and the Electron layout in the present tense on purpose
+		// (aria.fm-supe.8.1).
 		if !strings.HasPrefix(rel, "app/") && !strings.HasPrefix(rel, "internal/") && !strings.HasPrefix(rel, "pkg/") ||
-			strings.HasPrefix(rel, "internal/repocheck/") {
+			strings.HasPrefix(rel, "internal/repocheck/") || strings.HasPrefix(rel, "internal/migrate/electron/") {
 			return
 		}
 		n++
