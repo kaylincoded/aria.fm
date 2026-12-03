@@ -50,6 +50,32 @@ const (
 
 var pageEase = easeOut
 
+// The page stack fades through rather than across: what leaves is gone in
+// the first pageOutDur, and what arrives fades in over the rest, after it.
+// Cross-faded, the leaving page and the arriving one showed at once, their
+// titles and rows over each other, the pages drawing no ground of their own
+// (aria.fm-ea44).
+const (
+	pageOutDur = pageDur * 2 / 5
+	pageInDur  = pageDur - pageOutDur
+)
+
+// pageFadeOut and pageFadeIn are the two halves, for the base and the
+// covered cards (stackFade).
+var (
+	pageFadeOut = ui.Animation{Duration: pageOutDur, Ease: pageEase}
+	pageFadeIn  = ui.Animation{Duration: pageInDur, Delay: pageOutDur, Ease: pageEase}
+)
+
+// stackFade is the opacity of a page stack layer fading toward shown: in
+// after what leaves has gone, out at once.
+func stackFade(e ui.Element, shown bool) float32 {
+	if shown {
+		return e.AnimateTo("fade", 1, pageFadeIn)
+	}
+	return e.AnimateTo("fade", 0, pageFadeOut)
+}
+
 // pageTransition is how a card comes and goes. PageStack keeps a leaving
 // card mounted until its transition ends and flips an entering one to its
 // resting place on the second frame; MyGo's Enter and Exit are that
@@ -57,14 +83,16 @@ var pageEase = easeOut
 // safety net have no port. Positive X is from and to the right, the
 // push/pop way, in both directions, as PageStack.tsx's SHIFT was.
 var pageTransition = ui.ElementTransition{
-	Duration: pageDur,
-	Ease:     pageEase,
-	Enter:    &ui.Motion{X: pageShift},
-	Exit:     &ui.Motion{X: pageShift},
+	// An arriving card waits for the leaving one to go (pageFadeIn); a
+	// leaving card goes at once, in the first part (aria.fm-ea44).
+	Animation:    &pageFadeIn,
+	ExitDuration: pageOutDur,
+	ExitDelay:    -1,
+	Enter:        &ui.Motion{X: pageShift},
+	Exit:         &ui.Motion{X: pageShift},
 }
 
-// pageFade is the cross-fade the base and the covered cards ride: the same
-// clock as the cards' slide, so their opacities always sum to one.
+// pageFade is the page stack's whole beat, for what rides along with it.
 var pageFade = ui.Animation{Duration: pageDur, Ease: pageEase}
 
 // navFill is .nav-row: the sidebar's selected fill and its glyph move on
