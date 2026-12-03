@@ -20,10 +20,10 @@ type emitted struct {
 	data any
 }
 
-func (r *recordingEmitter) Emit(event string, data any) {
+func (r *recordingEmitter) Emit(e Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.events = append(r.events, emitted{event, data})
+	r.events = append(r.events, emitted{e.EventName(), e.Payload()})
 }
 
 func (r *recordingEmitter) last(name string) (any, bool) {

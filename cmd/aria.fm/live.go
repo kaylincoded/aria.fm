@@ -6,7 +6,6 @@ import (
 
 	"aria.fm/app"
 	"aria.fm/internal/signinproof"
-	"aria.fm/internal/updater"
 	"aria.fm/pkg/types"
 )
 
@@ -72,107 +71,6 @@ func (s *shell) seedQueue() {
 	})
 }
 
-// emitter is app.Emitter delivering App's events to the window's main
-// thread.
-type emitter struct {
-	update func(func())
-	s      *shell
-	a      *app.App
-}
-
-func (e *emitter) Emit(event string, data any) {
-	switch event {
-	case "playback:state":
-		ps, _ := data.(*types.PlaybackState)
-		at := time.Now()
-		e.update(func() {
-			e.s.st.apply(ps, at)
-			e.s.syncGlide(at)
-			e.s.settlePendingPlay()
-		})
-	case "player:paused", "player:playing", "player:stopped":
-		// The player's own word, at once; the next polls wait on it
-		// (nowPlaying.apply). Stopped is paused to the bar: playback ended
-		// out from under the app (a dropped session) and the backend froze
-		// it as paused (aria.fm-2ve), which, landing inside the window
-		// player:playing opened, the bar would otherwise ignore.
-		playing := event == "player:playing"
-		at := time.Now()
-		e.update(func() {
-			e.s.st.playerEvent(playing, at)
-			e.s.syncGlide(at)
-		})
-	case "session:state":
-		if p, ok := data.(app.SessionStatePayload); ok {
-			at := time.Now()
-			e.update(func() {
-				e.s.applySession(p, at)
-				e.s.acct.signedIn = e.a.IsSignedIn()
-			})
-		}
-	case "reach:state":
-		if p, ok := data.(app.ReachStatePayload); ok {
-			e.update(func() { e.s.conn.reach = p })
-		}
-	case "connect:connected":
-		// Refresh on session bring-up so the readout shows the warm-cache
-		// size from the previous run.
-		e.update(e.s.refreshCache)
-	case "connect:revoked":
-		// The refresh token is dead (revoked, or a password change). Drop to
-		// the sign-in stage and say so — retrying cannot recover it.
-		msg := "Session expired — please sign in again."
-		if t, ok := data.(string); ok && t != "" {
-			msg = t
-		}
-		e.update(func() {
-			e.s.acct.signedIn = false
-			e.s.toast(msg, toastError, "")
-		})
-	case "connect:error":
-		// ConnectionBanner covers the transient states; toast only when
-		// idle or connected, where the error is genuinely unexpected.
-		msg, _ := data.(string)
-		e.update(func() {
-			if cur := e.s.acct.session; cur != "" && cur != "idle" && cur != "connected" {
-				return
-			}
-			if msg == "" {
-				msg = "connect error"
-			}
-			e.s.toast(msg, toastError, "")
-		})
-	case "update:available":
-		// Auto-check-on-launch found a newer release. An unobtrusive nudge;
-		// the install itself lives in Preferences ▸ About.
-		v := ""
-		if info, ok := data.(*updater.UpdateInfo); ok && info != nil && info.Version != "" {
-			v = info.Version + " "
-		}
-		e.update(func() { e.s.toast("Update "+v+"available — Preferences ▸ About", toastInfo, "") })
-	case "queue:state":
-		q, _ := data.(*types.Queue)
-		e.update(func() {
-			e.s.queued = 0
-			if q != nil {
-				e.s.queued = q.Queued
-			}
-			// The queue panel shows the snapshot itself, not just its count.
-			e.s.setQueue(q)
-		})
-	case "radio:started":
-		seed, _ := data.(string)
-		e.update(func() { e.s.radioOn, e.s.radioSeed = true, seed })
-	case "radio:stopped":
-		e.update(func() { e.s.radioOn, e.s.radioSeed = false, "" })
-	case "volume:local":
-		if v, ok := data.(int); ok {
-			at := time.Now()
-			e.update(func() { e.s.takeVolume(v, at) })
-		}
-	}
-}
-
 // applySession takes a session:state payload. The lifecycle's own clock
 // starts over only when the lifecycle changes, which is what reveals the
 // connecting and reconnecting strips; the countdown's restarts whenever the
@@ -219,7 +117,7 @@ type captureEmitter struct {
 	sink *signinproof.EventSink
 }
 
-func (c captureEmitter) Emit(event string, data any) {
-	c.sink.Record(event, data)
-	c.next.Emit(event, data)
+func (c captureEmitter) Emit(ev app.Event) {
+	c.sink.Record(ev.EventName(), ev.Payload())
+	c.next.Emit(ev)
 }

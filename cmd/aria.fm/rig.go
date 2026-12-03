@@ -165,9 +165,9 @@ type rigEmitter struct {
 	sink *liveproof.Sink
 }
 
-func (e rigEmitter) Emit(event string, data any) {
-	e.sink.Event(event, data)
-	e.next.Emit(event, data)
+func (e rigEmitter) Emit(ev app.Event) {
+	e.sink.Event(ev.EventName(), ev.Payload())
+	e.next.Emit(ev)
 }
 
 // rigBackend records the calls a rig asks a person to make through the

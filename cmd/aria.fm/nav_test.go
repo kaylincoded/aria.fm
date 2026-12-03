@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/app"
 	"aria.fm/pkg/types"
 )
 
@@ -125,7 +126,7 @@ func TestAlbumRevisitAimsAtThePlayingTrackAgain(t *testing.T) {
 	a, _ := s.b.GetAlbum("al-1")
 	rest, _ := s.b.GetAlbumTracksAll("al-1", len(a.Tracks.Items))
 	last := rest[len(rest)-1]
-	pagesEmitter(s).Emit("playback:state", &types.PlaybackState{Item: &last, IsPlaying: true, RepeatState: "off"})
+	pagesEmitter(s).Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &last, IsPlaying: true, RepeatState: "off"}))
 	settle(tt)
 	r := route{kind: "album", id: "al-1"}
 	s.navigate(r)

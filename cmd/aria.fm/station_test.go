@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/app"
 	"aria.fm/pkg/types"
 )
 
@@ -206,7 +207,7 @@ func TestStationFollowsThePlayingTrack(t *testing.T) {
 	if inView(next.Name) {
 		t.Fatalf("%q is already in view; nothing to follow", next.Name)
 	}
-	pagesEmitter(s).Emit("playback:state", &types.PlaybackState{Item: &next, IsPlaying: true, RepeatState: "off"})
+	pagesEmitter(s).Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &next, IsPlaying: true, RepeatState: "off"}))
 	restPage(tt)
 	if s.st.track.URI != next.URI {
 		t.Fatalf("the bar did not move on: %q", s.st.track.Name)

@@ -88,7 +88,7 @@ func TestRigLogSamplesWhatTheFrameDrew(t *testing.T) {
 	}
 
 	// The cable pull: the strip goes up, the readout withholds the time.
-	pbEmitter(s).Emit("reach:state", lostReach(tt))
+	pbEmitter(s).Emit(app.WireEvent("reach:state", lostReach(tt)))
 	settle(tt)
 	shot(t, tt, "rig-unreachable")
 	u = lastSample(t, s, tt, buf)
@@ -101,7 +101,7 @@ func TestRigLogSamplesWhatTheFrameDrew(t *testing.T) {
 
 	// The network back: the strip goes, and the line says so rather than
 	// keeping the last frame's banner.
-	pbEmitter(s).Emit("reach:state", app.ReachStatePayload{State: app.ReachOK, LastOKUnixMs: tt.Now().UnixMilli()})
+	pbEmitter(s).Emit(app.WireEvent("reach:state", app.ReachStatePayload{State: app.ReachOK, LastOKUnixMs: tt.Now().UnixMilli()}))
 	settle(tt)
 	if u = lastSample(t, s, tt, buf); u.Banner != "" || u.BannerText != "" {
 		t.Errorf("banner %q %q after the network came back", u.Banner, u.BannerText)
@@ -198,7 +198,7 @@ func TestRigLogIsOffUnlessAsked(t *testing.T) {
 	if _, ok := s.b.(rigBackend); !ok {
 		t.Fatalf("backend %T is not recorded", s.b)
 	}
-	wrap(e).Emit("volume:local", 40)
+	wrap(e).Emit(app.WireEvent("volume:local", 40))
 	settle(tt)
 	raw, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(raw), `"event":"volume:local","data":40`) {

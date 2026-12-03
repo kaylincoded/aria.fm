@@ -247,7 +247,7 @@ func (a *App) librespotGrantToken() (string, bool) {
 		if err := a.sessionAuth.SignIn(a.ctx); err != nil {
 			sessionLog.Warn("startSession: librespot grant sign-in failed", "err", err)
 			a.setSessionState(SessionIdle, 0, 0)
-			a.emitEvent("connect:revoked", "aria.fm needs one more Spotify permission to play audio — please sign in again.")
+			a.emitEvent(SessionRevoked{"aria.fm needs one more Spotify permission to play audio — please sign in again."})
 			return "", false
 		}
 	}
@@ -263,7 +263,7 @@ func (a *App) librespotGrantToken() (string, bool) {
 			_ = a.sessionAuth.SignOut()
 			a.resetReconnect()
 			a.setSessionState(SessionIdle, 0, 0)
-			a.emitEvent("connect:revoked", "Your Spotify session expired — please sign in again.")
+			a.emitEvent(SessionRevoked{"Your Spotify session expired — please sign in again."})
 			return "", false
 		}
 		// Transient (postToken already retried). The ConnectionBanner shows
@@ -575,12 +575,12 @@ func (a *App) setSessionState(state SessionLifecycle, attempt int, nextRetryInMs
 	a.mu.Lock()
 	a.sessionState = state
 	a.mu.Unlock()
-	a.emitEvent("session:state", SessionStatePayload{
+	a.emitEvent(SessionChanged{SessionStatePayload{
 		State:         state,
 		Attempt:       attempt,
 		MaxAttempts:   len(reconnectBackoff),
 		NextRetryInMs: nextRetryInMs,
-	})
+	}})
 }
 
 // fastRestart is the user-initiated counterpart to scheduleReconnect.

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"aria.fm/app"
 	"aria.fm/pkg/types"
 )
 
@@ -21,8 +22,8 @@ func TestQueuePanelClosesWhenTheSessionEnds(t *testing.T) {
 	}
 	e := pbEmitter(s)
 	// The backend's end of list: blankPlayback, then refreshQueue.
-	e.Emit("playback:state", &types.PlaybackState{})
-	e.Emit("queue:state", (*types.Queue)(nil))
+	e.Emit(app.WireEvent("playback:state", &types.PlaybackState{}))
+	e.Emit(app.WireEvent("queue:state", (*types.Queue)(nil)))
 	settle(tt)
 	tt.Advance(time.Second)
 	settle(tt)
@@ -45,19 +46,19 @@ func TestQueuePanelStaysWhileThereIsContent(t *testing.T) {
 	s.queueOpen = true
 	settle(tt)
 	e := pbEmitter(s)
-	e.Emit("queue:state", (*types.Queue)(nil))
+	e.Emit(app.WireEvent("queue:state", (*types.Queue)(nil)))
 	settle(tt)
 	if !s.queueOpen {
 		t.Errorf("the panel closed with a track still loaded")
 	}
-	e.Emit("queue:state", &types.Queue{Queued: 2, Queue: []types.Track{fixtureSongs[0], fixtureSongs[1]}})
+	e.Emit(app.WireEvent("queue:state", &types.Queue{Queued: 2, Queue: []types.Track{fixtureSongs[0], fixtureSongs[1]}}))
 	settle(tt)
-	e.Emit("playback:state", &types.PlaybackState{})
+	e.Emit(app.WireEvent("playback:state", &types.PlaybackState{}))
 	settle(tt)
 	if !s.queueOpen {
 		t.Errorf("the panel closed with two tracks waiting")
 	}
-	e.Emit("queue:state", (*types.Queue)(nil))
+	e.Emit(app.WireEvent("queue:state", (*types.Queue)(nil)))
 	settle(tt)
 	if s.queueOpen {
 		t.Errorf("the panel stayed after the last of it went")
@@ -82,12 +83,12 @@ func TestQueuePanelOpenedEmptyStays(t *testing.T) {
 	}
 	e := pbEmitter(s)
 	tr := fixtureSongs[0]
-	e.Emit("playback:state", &types.PlaybackState{Item: &tr, IsPlaying: true})
+	e.Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &tr, IsPlaying: true}))
 	settle(tt)
 	if !s.queueOpen {
 		t.Fatalf("the panel closed when a track started")
 	}
-	e.Emit("playback:state", &types.PlaybackState{})
+	e.Emit(app.WireEvent("playback:state", &types.PlaybackState{}))
 	settle(tt)
 	if s.queueOpen {
 		t.Errorf("the session it had been showing ended and the panel is still open")
