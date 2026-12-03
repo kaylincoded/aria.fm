@@ -22,6 +22,7 @@ import (
 	"aria.fm/internal/nowplaying"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/store"
+	"aria.fm/internal/tick"
 	"aria.fm/internal/webapi"
 	"aria.fm/internal/work"
 	"aria.fm/pkg/types"
@@ -912,20 +913,7 @@ func (a *App) GetTrackCredits(trackURI string) (*types.TrackCredits, error) {
 // emitLoop polls Spotify's player state every 2s and emits playback:state
 // to the UI on change.
 func (a *App) emitLoop() {
-	playbackLog.Info("emitLoop: started")
-	defer playbackLog.Info("emitLoop: stopped")
-
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-a.ctx.Done():
-			return
-		case <-ticker.C:
-			a.pollPlayback()
-		}
-	}
+	tick.Run(a.ctx, playbackLog, tick.Tick{Name: "emitLoop", Every: 2 * time.Second, Run: a.pollPlayback})
 }
 
 // pollPlayback fetches the current playback state and emits playback:state

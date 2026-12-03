@@ -185,13 +185,13 @@ func TestRigLogIsOffUnlessAsked(t *testing.T) {
 	t.Setenv(liveproof.Env, "")
 	b := s.b
 	e := pbEmitter(s)
-	if got := openRigLog(s)(e); got != app.Emitter(e) || s.rig != nil || s.b != b {
+	if got := openRigLog(t.Context(), s)(e); got != app.Emitter(e) || s.rig != nil || s.b != b {
 		t.Fatal("with the variable unset, something was wrapped")
 	}
 
 	path := filepath.Join(t.TempDir(), "rig.jsonl")
 	t.Setenv(liveproof.Env, path)
-	wrap := openRigLog(s)
+	wrap := openRigLog(t.Context(), s)
 	if s.rig == nil {
 		t.Fatal("no probe")
 	}

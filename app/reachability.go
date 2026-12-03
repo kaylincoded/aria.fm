@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"aria.fm/internal/tick"
 	"aria.fm/internal/webapi"
 	"aria.fm/provider/spotify/auth"
 )
@@ -129,20 +130,7 @@ func (a *App) now() time.Time {
 // reachLoop is the watchdog. It runs beside emitLoop, not inside it; see
 // reachTick.
 func (a *App) reachLoop() {
-	reachLog.Info("reachLoop: started")
-	defer reachLog.Info("reachLoop: stopped")
-
-	ticker := time.NewTicker(reachTick)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-a.ctx.Done():
-			return
-		case <-ticker.C:
-			a.evaluateReach()
-		}
-	}
+	tick.Run(a.ctx, reachLog, tick.Tick{Name: "reachLoop", Every: reachTick, Run: a.evaluateReach})
 }
 
 // recordPollOutcome files what a single poll learned about reachability.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"strings"
 	"sync"
@@ -8,6 +9,7 @@ import (
 
 	"aria.fm/app"
 	"aria.fm/internal/liveproof"
+	"aria.fm/internal/tick"
 	"aria.fm/pkg/types"
 )
 
@@ -40,7 +42,7 @@ type rigProbe struct {
 // the backend is wrapped so the window's calls are recorded, the sampler
 // starts, and the returned function wraps the emitter. Off, it changes
 // nothing and the function returns its argument.
-func openRigLog(s *shell) func(app.Emitter) app.Emitter {
+func openRigLog(ctx context.Context, s *shell) func(app.Emitter) app.Emitter {
 	path := os.Getenv(liveproof.Env)
 	if path == "" {
 		return func(e app.Emitter) app.Emitter { return e }
@@ -53,11 +55,7 @@ func openRigLog(s *shell) func(app.Emitter) app.Emitter {
 	rigLog.Info("writing the rig log", "path", path)
 	s.rig = &rigProbe{sink: sink}
 	s.b = rigBackend{Backend: s.b, sink: sink, now: time.Now}
-	go func() {
-		for t := range time.Tick(rigSampleEvery) {
-			s.rig.sample(t)
-		}
-	}()
+	go tick.Run(ctx, rigLog, tick.Tick{Name: "rig sample", Every: rigSampleEvery, Run: func() { s.rig.sample(time.Now()) }})
 	return func(e app.Emitter) app.Emitter { return rigEmitter{next: e, sink: sink} }
 }
 

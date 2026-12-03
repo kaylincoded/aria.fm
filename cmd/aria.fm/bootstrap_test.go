@@ -37,8 +37,8 @@ func funcSource(t *testing.T, file, name string) string {
 // the live backend.
 func TestBootstrapRunsItsStepsInOrder(t *testing.T) {
 	b := funcSource(t, "bootstrap.go", "bootstrap")
-	fixture, live := strings.Index(b, "openFixture(update)"), strings.Index(b, "openLive(update)")
-	show, start := strings.Index(b, "showWindow(front, s)"), strings.Index(b, "startBackend(a, s, front, update, rigEvents)")
+	fixture, live := strings.Index(b, "openFixture(update)"), strings.Index(b, "openLive(ctx, update)")
+	show, start := strings.Index(b, "showWindow(front, s)"), strings.Index(b, "startBackend(ctx, a, s, front, update, rigEvents)")
 	if fixture < 0 || live < 0 || show < 0 || start < 0 || live > show || show > start {
 		t.Errorf("bootstrap's steps: openFixture %d, openLive %d, showWindow %d, startBackend %d", fixture, live, show, start)
 	}

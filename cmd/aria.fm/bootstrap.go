@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -23,6 +24,9 @@ import (
 // window: the first, or on macOS the one the Dock opened after it was
 // closed (window.go).
 func bootstrap(args launchArgs) {
+	// ctx is the app's run, ended on quit: the window's ticks stop with it.
+	ctx, quit := context.WithCancel(context.Background())
+	mygo.App.OnQuit(quit)
 	front := &frontWindow{}
 	update := front.update
 	var a *app.App
@@ -32,13 +36,13 @@ func bootstrap(args launchArgs) {
 		s = openFixture(update)
 	} else {
 		var ok bool
-		if a, s, rigEvents, ok = openLive(update); !ok {
+		if a, s, rigEvents, ok = openLive(ctx, update); !ok {
 			return
 		}
 	}
 	showWindow(front, s)
 	if a != nil {
-		startBackend(a, s, front, update, rigEvents)
+		startBackend(ctx, a, s, front, update, rigEvents)
 	}
 }
 
@@ -53,7 +57,7 @@ func openFixture(update func(func())) *shell {
 // openLive builds the backend and the shell on it, and everything the
 // shell is handed before its first frame. ok is false when the backend
 // could not be built; bootFailed has told the user and ended the process.
-func openLive(update func(func())) (a *app.App, s *shell, rigEvents func(app.Emitter) app.Emitter, ok bool) {
+func openLive(ctx context.Context, update func(func())) (a *app.App, s *shell, rigEvents func(app.Emitter) app.Emitter, ok bool) {
 	// Before the window, on purpose, keyring read included: the first
 	// frame has to know who is signed in (liveShell), and that is what the
 	// read answers. A locked keyring's prompt therefore comes up before the
@@ -71,7 +75,7 @@ func openLive(update func(func())) (a *app.App, s *shell, rigEvents func(app.Emi
 	s = liveShell(a, update)
 	// The live proof rigs' log, when $ARIA_RIG_LOG asks for it (rig.go,
 	// aria.fm-i24e.12).
-	rigEvents = openRigLog(s)
+	rigEvents = openRigLog(ctx, s)
 	s.art.images = images
 	s.relaunch = restartNow(app.RunningAppImage(), func() { mygo.App.Relaunch() },
 		func(fn func()) { mygo.App.OnQuit(fn) }, mygo.App.Quit, startProcess)
@@ -105,7 +109,7 @@ func showWindow(front *frontWindow, s *shell) {
 // startBackend connects the backend to the window and the desktop, then
 // starts it: its events reach the shell, its loops run, and the live data
 // loads.
-func startBackend(a *app.App, s *shell, front *frontWindow, update func(func()), rigEvents func(app.Emitter) app.Emitter) {
+func startBackend(ctx context.Context, a *app.App, s *shell, front *frontWindow, update func(func()), rigEvents func(app.Emitter) app.Emitter) {
 	// MPRIS Raise and Quit, from a media applet: the window to the front
 	// as a second launch brings it, and the app's own quit.
 	app.ConnectWindow(a, func() { update(front.raise) }, mygo.App.Quit)
@@ -115,6 +119,6 @@ func startBackend(a *app.App, s *shell, front *frontWindow, update func(func()),
 	// Startup starts the playback and reach loops; a panic in it ends the
 	// app, as theirs do (aria.fm-supe.4).
 	go a.Startup()
-	loadLive(a, s, update)
+	loadLive(ctx, a, s, update)
 	mygo.App.OnQuit(a.Shutdown)
 }
