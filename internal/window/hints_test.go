@@ -3,6 +3,7 @@ package window
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -429,4 +430,67 @@ func TestAlbumPageMenuGoToArtistPaintsTheHeader(t *testing.T) {
 		t.Fatalf("%v (the menu: %q)", err, tt.Texts())
 	}
 	hintedFrame(t, s, tt, "the album page's Go to artist", "artist", "ar-dayseeker", "ARTIST")
+}
+
+// Opening an album from a card, the panel shows skeletons until the album
+// lands. The rows then enter on the sections' beat, rising out of nothing,
+// where they replaced the skeletons in one frame (aria.fm-z7px).
+func TestAlbumRowsFadeInOverTheSkeleton(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 900, false)
+	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	restPage(tt)
+	full, err := s.b.GetAlbum("al-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := types.Album{ID: full.ID, URI: full.URI, Name: full.Name, AlbumType: full.AlbumType, Artists: full.Artists,
+		Images: full.Images, Tracks: &types.AlbumTracksPage{Total: full.Tracks.Total}}
+	release := holdEntities(t, s)
+	s.hintAlbum(&a)
+	s.navAlbum("al-1")
+	pump := func() {
+		for {
+			select {
+			case fn := <-testUpdates:
+				fn()
+				tt.Frame()
+			case <-time.After(20 * time.Millisecond):
+				return
+			}
+		}
+	}
+	for range 30 { // the page's own transition run out, the skeleton up
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	release()
+	pump()
+	// The brightest of a row's title, which the rows' fade carries.
+	title := func() float64 {
+		r, ok := tt.Find("Midnight Lucidity")
+		if !ok {
+			return -1
+		}
+		img := tt.Image()
+		sc := float32(img.Bounds().Dx()) / 1280
+		best := 0.0
+		for y := int((r.Y + 4) * sc); y < int((r.Y+r.H-4)*sc); y++ {
+			for x := int((r.X + 40) * sc); x < int((r.X+200)*sc); x++ {
+				c := img.RGBAAt(x, y)
+				best = max(best, 0.299*float64(c.R)+0.587*float64(c.G)+0.114*float64(c.B))
+			}
+		}
+		return best
+	}
+	first := title()
+	if first < 0 {
+		t.Fatalf("no rows once the album landed: %q", tt.Texts())
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	rest := title()
+	if first > rest*0.6 {
+		t.Errorf("the rows came in at %.0f of their %.0f in the frame the album landed: they replaced the skeleton at once", first, rest)
+	}
 }

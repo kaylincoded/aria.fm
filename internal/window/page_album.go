@@ -3,6 +3,7 @@ package window
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -29,6 +30,12 @@ type albumState struct {
 	heroURL   string
 	// frostView is the list's last known box, which the frost is placed by.
 	frostView ui.Rect
+	// rowsAt is when the rows came in over the skeleton the page showed
+	// while the album was fetched (sawSkeleton): they and the header's
+	// counts enter on the sections' beat from then, where they replaced it
+	// in one frame (aria.fm-z7px). Zero for rows in hand as the page opens.
+	sawSkeleton bool
+	rowsAt      time.Time
 	// restSaid keeps the second fetch's failure to one toast, as the
 	// effect that toasts it runs once.
 	restSaid bool
@@ -152,8 +159,14 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 	// artist's hero included (AlbumPage.tsx:301, aria.fm-i24e.19.48).
 	n := len(tracks)
 	var tail func()
+	waiting := n == 0 && !done
+	if waiting {
+		st.sawSkeleton = true
+	} else if st.sawSkeleton && st.rowsAt.IsZero() {
+		st.rowsAt = c.Now()
+	}
 	switch {
-	case n == 0 && !done:
+	case waiting:
 		tail = func() { s.albumPanel(c, st, true, true, func() { s.skeletonList(c, 8) }) }
 	case paging:
 		tail = func() {
@@ -168,7 +181,18 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 	}
 	list := s.headedList(c, &st.list, n,
 		func(i int) string { return albumRowKey(&tracks[i]) },
-		func() { s.albumHero(c, a, totalMs, count, w) },
+		func() {
+			s.albumHero(c, a, totalMs, count, w, func(meta ui.Element) {
+				// The counts wait for the album, as the rows do: the hint
+				// knows the tracks' number but not their length, and its
+				// line changed under the eye as the rows came in.
+				if waiting {
+					meta.Opacity(0)
+					return
+				}
+				sectionIn(c, meta, st.rowsAt, 0)
+			})
+		},
 		func(i int) {
 			t := &tracks[i]
 			num := t.TrackNumber
@@ -220,7 +244,12 @@ func (s *Shell) albumPanel(c *ui.Context, st *albumState, first, last bool, fn f
 	panel := ui.Column(c).Key("panel").Padding(top, 8, bottom, 8).Radius(topRound, topRound, bottomRound, bottomRound).Clip().
 		Background(theme.WithAlpha(k.Card, 0.4)).BorderWidth(topEdge, 1, bottomEdge, 1).BorderColor(theme.WithAlpha(k.Border, 0.5))
 	s.frostSlice(c, panel, st.heroURL, st.frostView, topRound, bottomRound)
-	panel.Children(fn)
+	// Rows arriving over the skeleton enter on the sections' beat
+	// (rowsAt): what the panel holds, not the panel, which stays as the
+	// skeleton had it, its fill and frost whole.
+	panel.Children(func() {
+		sectionIn(c, ui.Column(c).Key("in"), st.rowsAt, 0).Children(fn)
+	})
 }
 
 // frostSlice paints, under one slice of the album's panel, the frosted
@@ -274,7 +303,7 @@ func (s *Shell) frostSlice(c *ui.Context, slice ui.Element, heroURL string, stag
 // albumHero is AlbumPage's header: the cover, the type, the name, the
 // artists, the counts and Play. A right-click anywhere on it opens the
 // album's menu.
-func (s *Shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w float32) {
+func (s *Shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w float32, meta func(ui.Element)) {
 	k := &s.k
 	sm := w >= bpSM
 	gap, cover := float32(16), float32(112)
@@ -316,11 +345,11 @@ func (s *Shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 				title.MaxLines(2)
 			}
 			s.heroArtists(c, a.Artists, w, menu)
-			textXS.on(ui.Text(c, strings.Join(nonEmpty(
+			meta(textXS.on(ui.Text(c, strings.Join(nonEmpty(
 				formatReleaseDate(a.ReleaseDate, a.ReleaseDatePrecision),
 				plural(count, "track"),
 				fmtDetailDuration(totalMs),
-			), " · "))).TextColor(theme.WithAlpha(k.Foreground, 0.65)).FontFeatures("tnum")
+			), " · "))).TextColor(theme.WithAlpha(k.Foreground, 0.65)).FontFeatures("tnum"))
 			ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 				if play := s.playButton(c, a.URI); play.RightClicked() {
 					menu(play)
