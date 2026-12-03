@@ -69,7 +69,7 @@ type shell struct {
 
 The split is mechanical: one group per commit, with field access rewritten as `s.playback.queued` and so on. Each group's doc comment names the thread that writes it. `frameState` is reset every frame, and its type makes that visible.
 
-`app.App` gets the same treatment, by area: `playbackState`, `queueState`, `radioState`, `reachState`, `sessionState` and `volumeState`, each with its own lock where the 66 lock sites allow. That is the riskiest slice of the epic. It needs `go test -race` on app/ before and after, and the race test covering all of cmd/aria.fm runs over an hour.
+`app.App` gets the same treatment, by area: `playbackState`, `queueState`, `radioState`, `reachState`, `sessionState` and `volumeState`, each with its own lock where the 66 lock sites allow. That is the riskiest slice of the epic. It needs a race run on app/ before and after (`task test:race`, or `go test -race -timeout 30m ./app/...`); the race run over all of cmd/aria.fm takes over an hour.
 
 ### Bootstrap and errors (aria.fm-supe.4)
 
