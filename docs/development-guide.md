@@ -283,7 +283,7 @@ watch the app behave during an outage.
 | Add a transport / FFI command | new export in librespot-ffi (separate repo, bump `librespot-ffi.version`, then run `scripts/pin-librespot-ffi.sh` in the same commit) → `internal/librespot/bindings.go` + `session.go` → `app/app.go` |
 | Change a DTO | `pkg/types/` |
 | Adjust audio behavior | `internal/audio/player.go`, `backend_*.go`, `eq/` |
-| Add a context-menu action | `internal/window/menus.go` (shared by rows, heroes, tiles and the palette) |
+| Add a context-menu action | `internal/window/component_menus.go` (shared by rows, heroes, tiles and the palette) |
 | Change a theme | `internal/theme/themecatalog.go`, `themederive.go`, `themevalidate.go` ([theming.md](./theming.md)) |
 | Tune playback poll cadence | `app/app.go` `emitLoop`, `app/playback_poll.go` |
 | Change packaging | `mygo.json`, `scripts/package-native.sh`, `packaging/` |

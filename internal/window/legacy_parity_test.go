@@ -9,7 +9,7 @@ import (
 
 // lib/legacy.test.ts (aria.fm-cb0f.8, aria.fm-lf48.3). The native UI only
 // converts one way, SDK to legacy, where a provider's answer lands
-// (searchresults.go); it never builds SDK objects from legacy ones.
+// (page_search_results.go); it never builds SDK objects from legacy ones.
 //
 // N/A: "maps a track, with refs carrying the URI as the id" — sdkTrack, the
 // legacy → SDK direction, has no native counterpart.

@@ -16,7 +16,7 @@ func init() { registerOverlay("credits", (*Shell).creditsModal) }
 // and the endpoint is an "experimental" internal spclient view that can
 // break on its own, so an outage must not look like an uncredited track.
 //
-// creditsOps' module-level trigger is menus.go's requestCredits, which sets
+// creditsOps' module-level trigger is component_menus.go's requestCredits, which sets
 // creditsFor; this overlay is the mounted provider.
 func (s *Shell) creditsModal(c *ui.Context, w float32) {
 	k := &s.k

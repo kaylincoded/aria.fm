@@ -283,7 +283,7 @@ func (s *Shell) pageStack(c *ui.Context, w float32) {
 			Children(func() { s.page(c, s.nav.stack[0], w) })
 
 		// The hero photo behind the detail pages, painted once for the
-		// whole stack rather than per page (aria.fm-epux.3, hero.go), and
+		// whole stack rather than per page (aria.fm-epux.3, component_hero.go), and
 		// over the base, as HeroBackdropLayer sits over <main>. It takes
 		// the page stack's own clock — the 0.8.x app passed it the same
 		// `transition` and `visible` the cards rode — so a push does not
@@ -423,7 +423,7 @@ func (s *Shell) navigate(r route) {
 //
 //   - Inverse and InverseText, Element.Tooltip's fill and ink: the
 //     foreground and the background, the pair the rail's own tip wears
-//     (chrome.go).
+//     (component_chrome.go).
 //   - Scrollbar: --color-border, globals.css's ::-webkit-scrollbar-thumb.
 //     Its 10px less the 2px transparent border each side is MyGo's 6.
 //   - TextMuted, a placeholder's ink: `placeholder:text-muted-foreground/60`

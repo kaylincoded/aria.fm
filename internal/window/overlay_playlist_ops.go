@@ -18,7 +18,7 @@ func init() { registerOverlay("playlist-ops", (*Shell).playlistOpsOverlay) }
 // Only one shows at a time, so one busy flag covers all three.
 type playlistOps struct {
 	// armed is whether the new-playlist prompt has taken its default name
-	// since menus.go's "+ New playlist" raised newPlaylistOpen.
+	// since component_menus.go's "+ New playlist" raised newPlaylistOpen.
 	armed   bool
 	newName string
 	// selectName is whether the prompt still has to select that name.

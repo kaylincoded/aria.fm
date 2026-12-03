@@ -90,7 +90,7 @@ func (s *Shell) searchPage(c *ui.Context, r route, w float32) {
 	// stay while the next query loads.
 	showSkeleton := utf16Len(trimmed) >= 2 && loading && !p.have
 
-	// The page is one windowed list (tracklist.go, aria.fm-i24e.19.9): the
+	// The page is one windowed list (component_tracklist.go, aria.fm-i24e.19.9): the
 	// field and the tabs as its first row, then a row for each track of the
 	// Tracks tab, or one row holding whatever else the page shows.
 	page := ui.Column(c).Grow(1).MinHeight(0)

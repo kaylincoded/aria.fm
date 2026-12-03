@@ -9,7 +9,7 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// lib/savedTracksPager.test.ts, case for case, against pager.go
+// lib/savedTracksPager.test.ts, case for case, against component_pager.go
 // (aria.fm-cb0f.8). The 0.8.x app's store is the shell's likedSongs here,
 // its fetchPage is Backend.GetSavedTracks and its awaited promises are the
 // update the fetch comes back through. The page size is LibraryPage's,

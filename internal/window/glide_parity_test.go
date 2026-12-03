@@ -244,7 +244,7 @@ func TestGlideThumbResolvesASingleFrame(t *testing.T) {
 
 // thumbTransform: tracks the fill exactly, offset by the hundred percent it is slid
 func TestGlideThumbTracksTheFillExactly(t *testing.T) {
-	// Two elements, one position. In bar.go the fill's width and the dot's
+	// Two elements, one position. In component_bar.go the fill's width and the dot's
 	// center are both r.W*seekFrac, so the fill's right edge and the thumb
 	// are one number; here as the two transforms' percentages.
 	for _, ms := range []float64{0, 1, 4_321, 90_000, glideDur - 1, glideDur} {

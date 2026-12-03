@@ -60,10 +60,10 @@ type playingView struct {
 	radioOn   bool
 	radioSeed string
 	// pendingPlayURI is the row a play was asked for and hasn't started,
-	// which shows a spinner; pendingPlay is what clears it (bar.go).
+	// which shows a spinner; pendingPlay is what clears it (component_bar.go).
 	pendingPlayURI string
 	pendingPlay    pendingPlay
-	// playTog is the play/pause toggle's in-flight guard (playtoggle.go).
+	// playTog is the play/pause toggle's in-flight guard (component_playtoggle.go).
 	playTog playToggle
 	// wheelMS and wheelAt are the seek a wheel over the seek line will
 	// send, and when (wheelSeek); wheelAt is zero with none pending.
@@ -89,10 +89,10 @@ type contentView struct {
 	tab              string
 	toasts           toasts
 	menu             menuState
-	// gutters are the scrollers gutterWhileOverflowing keeps (chrome.go).
+	// gutters are the scrollers gutterWhileOverflowing keeps (component_chrome.go).
 	gutters map[string]*overflowScroll
 	// focus is the album row the next album page centers once
-	// (hintFocusTrack, album.go).
+	// (hintFocusTrack, page_album.go).
 	focus focusTrack
 }
 

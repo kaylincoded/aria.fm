@@ -108,7 +108,7 @@ func (s *Shell) queuePanel(c *ui.Context, w float32) {
 	})
 }
 
-// queueSections is the panel's body, a windowed list (tracklist.go,
+// queueSections is the panel's body, a windowed list (component_tracklist.go,
 // aria.fm-i24e.19.9): what is playing and the "Next up" heading as its
 // first row, then a row for each queued track.
 func (s *Shell) queueSections(c *ui.Context, st *queuePanel, w float32) {

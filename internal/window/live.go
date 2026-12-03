@@ -72,7 +72,7 @@ func (s *Shell) seedQueue() {
 // applySession takes a session:state payload. The lifecycle's own clock
 // starts over only when the lifecycle changes, which is what reveals the
 // connecting and reconnecting strips; the countdown's restarts whenever the
-// backend names a new wait (banner.go).
+// backend names a new wait (component_banner.go).
 func (s *Shell) applySession(p app.SessionStatePayload, at time.Time) {
 	if s.acct.session != string(p.State) {
 		s.acct.session, s.conn.stateSince = string(p.State), at

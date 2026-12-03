@@ -99,7 +99,7 @@ func (s *Shell) artistPage(c *ui.Context, r route, w float32) {
 	// for its title and a row for each row of its grid, so a frame builds
 	// the cards in view and not the 70 of a large catalog. Sections were
 	// children of a ui.Scroll, every card built on every frame. As the
-	// track pages do (tracklist.go), the list is the scroller itself.
+	// track pages do (component_tracklist.go), the list is the scroller itself.
 	var rows []artistRow
 	head := func() {
 		if artist == nil {
