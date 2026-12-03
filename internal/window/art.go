@@ -90,7 +90,11 @@ type artwork struct {
 	// after is the timer the backoff waits on.
 	failed map[string]*artFail
 	asked  map[string]uint64
-	after  func(d time.Duration, fn func())
+	// noFrost are the heroes that have no frost to be had, as an unproxied
+	// URL: told apart from one being made, which the artist page waits for
+	// (frostComing).
+	noFrost map[string]bool
+	after   func(d time.Duration, fn func())
 	// images is imgproxy's disk cache, lib/imageCache's /img route; nil
 	// (the fixture) loads every URL directly.
 	images imageSource
@@ -122,6 +126,7 @@ func newArtwork(update func(func())) *artwork {
 		waited:       [2]map[string]bool{{}, {}},
 		failed:       map[string]*artFail{},
 		asked:        map[string]uint64{},
+		noFrost:      map[string]bool{},
 		after:        artAfter,
 		palettes:     map[string]paletteHeld{},
 		paletteLimit: paletteLimit,

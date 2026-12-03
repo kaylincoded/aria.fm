@@ -44,7 +44,18 @@ type artistState struct {
 	// starts as its element mounts, so a section landing late (related
 	// artists) arrives on its own clock, not the first one's.
 	sectionsAt map[string]time.Time
+	// catalogAt is when the catalog was first in hand: the sections wait
+	// from then for the frost, up to frostHold.
+	catalogAt time.Time
 }
+
+// frostHold is how long the sections wait, once the catalog is in, for the
+// popular panel's frost. The panel without it is its plain fill, darker
+// than with it, and a frost landing after the entrance lightened the panel
+// a moment after it showed (aria.fm-fn5n). A frost that doesn't come in
+// that time is let go, and fades in as it did; one that failed, or that
+// there is none of, isn't waited for.
+const frostHold = 400 * time.Millisecond
 
 // artistPage is ArtistPage.tsx: the header over the hero backdrop, the
 // popular tracks in their frost panel, the discography by release group,
@@ -115,8 +126,23 @@ func (s *Shell) artistPage(c *ui.Context, r route, w float32) {
 		s.artistHeader(c, artist, listeners, w)
 	}
 	rows = append(rows, artistRow{key: "head", build: head})
+	// Asked for as soon as the hero is known, so the blur runs while the
+	// catalog is fetched rather than after it.
+	frost := s.art.frost(heroURL)
 	if artist != nil && topDone && albumsDone {
-		rows = s.artistSections(c, st, rows, artist, top, albums, related, heroURL, w)
+		now := c.Now()
+		if st.catalogAt.IsZero() {
+			st.catalogAt = now
+		}
+		wait := time.Duration(0)
+		if len(top) > 0 && frost == nil && s.art.frostComing(heroURL) {
+			wait = frostHold - now.Sub(st.catalogAt)
+		}
+		if wait > 0 {
+			c.After(wait)
+		} else {
+			rows = s.artistSections(c, st, rows, artist, top, albums, related, heroURL, w)
+		}
 	}
 	// Another width reflows the grids, and a list holds the row at its
 	// top where it was: the rows above come back other heights, and a

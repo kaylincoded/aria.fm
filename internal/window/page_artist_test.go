@@ -329,3 +329,93 @@ func TestBackFromAnArtistToTheLibrary(t *testing.T) {
 		t.Fatalf("back left the artist page up: %q", tt.Texts())
 	}
 }
+
+// coldArtist opens the fixture artist from the library with its frost still
+// being made, and returns a pump that lands the
+// answers without moving the clock (settle runs the page's transition out)
+// and a reading of the popular panel between its rows, -1 while there is
+// no panel.
+func coldArtist(t *testing.T) (s *Shell, tt *ui.Tester, pump func(), panel func() float64) {
+	s, tt, _ = newTestShell(t, 1280, 900, false)
+	s.navigate(route{kind: "library"})
+	restPage(tt)
+	// The frost being made, as a real hero's blur is: the fixture has no
+	// bytes for one, so the load is marked in flight and lands when the
+	// test puts it.
+	s.art.m["frost:"+fixtureHeroURL] = nil
+	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	tt.Frame()
+	pump = func() {
+		for {
+			select {
+			case fn := <-testUpdates:
+				fn()
+				tt.Frame()
+			case <-time.After(30 * time.Millisecond):
+				return
+			}
+		}
+	}
+	panel = func() float64 {
+		r, ok := tt.Find("Popular")
+		if !ok {
+			return -1
+		}
+		img := tt.Image()
+		sc := float32(img.Bounds().Dx()) / 1280
+		x0, y0 := int((r.X+370)*sc), int((r.Y+94)*sc)
+		var sum, n float64
+		for y := y0; y < y0+int(12*sc); y++ {
+			for x := x0; x < x0+int(50*sc); x++ {
+				c := img.RGBAAt(x, y)
+				sum += 0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)
+				n++
+			}
+		}
+		return sum / n
+	}
+	pump()
+	return s, tt, pump, panel
+}
+
+// On an artist not seen before, the frost lands after the catalog. The
+// sections wait for it, so the popular panel enters once, with its frost,
+// and never shows its plain fill, darker than the frost, on the way
+// (aria.fm-fn5n).
+func TestColdArtistPanelEntersWithItsFrost(t *testing.T) {
+	s, tt, pump, panel := coldArtist(t)
+	var seen []float64
+	for i := range 45 {
+		if i == 9 { // ~150ms in, as a blur finishing after the catalog
+			s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+		}
+		if v := panel(); v >= 0 {
+			seen = append(seen, v)
+		}
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+		pump()
+	}
+	if len(seen) == 0 {
+		t.Fatalf("the popular panel never showed: %q", tt.Texts())
+	}
+	rest := seen[len(seen)-1]
+	for i, v := range seen {
+		if v < rest-1 {
+			t.Fatalf("the panel dipped to %.1f (frame %d) below where it rests, %.1f: it showed its fill before its frost: %.1f", v, i, rest, seen)
+		}
+	}
+}
+
+// A frost that doesn't come holds the sections no longer than frostHold.
+func TestColdArtistSectionsDoNotWaitLongForAFrost(t *testing.T) {
+	_, tt, pump, _ := coldArtist(t)
+	for range 10 {
+		tt.Advance(frostHold / 8)
+		tt.Frame()
+		pump()
+	}
+	if !tt.HasText("Popular") {
+		t.Fatalf("the sections were still waiting for a frost %v after the catalog: %q", frostHold*10/8, tt.Texts())
+	}
+}
