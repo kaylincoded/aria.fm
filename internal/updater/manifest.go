@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"runtime"
 	"strings"
 
@@ -146,7 +145,7 @@ func resolveFromManifest(ctx context.Context, r gitlabRelease) (url string, appl
 	}
 	m, err := fetchManifest(ctx, manifestURL(r.TagName, base))
 	if err != nil {
-		log.Printf("updater: no usable manifest for %s (%v); falling back to name matching", r.TagName, err)
+		updateLog.Warn("no usable manifest; falling back to name matching", "tag", r.TagName, "err", err)
 		return "", false, false
 	}
 	a, found := m.selectArtifact(runtime.GOOS, runtime.GOARCH, installKind())
@@ -158,7 +157,7 @@ func resolveFromManifest(ctx context.Context, r gitlabRelease) (url string, appl
 		return "", false, true
 	}
 	if err := validateAssetURL(a.URL); err != nil {
-		log.Printf("updater: manifest names an unusable URL for %s: %v", a.Name, err)
+		updateLog.Warn("manifest names an unusable URL", "asset", a.Name, "err", err)
 		return "", false, true
 	}
 	return a.URL, true, true

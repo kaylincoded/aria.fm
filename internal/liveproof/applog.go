@@ -11,8 +11,10 @@ import (
 // above the library boundary, and one absent from both never crossed it.
 
 // playerEventLine is app.go's log line for each event received from the
-// player library: "<library> event: <name> payload=<…>".
-var playerEventLine = regexp.MustCompile(`\bevent: ([a-z]+:[a-z-]+) payload=`)
+// player library: "<library> event  name=<name> payload=<…>" since logx
+// (aria.fm-supe.2), "<library> event: <name> payload=<…>" before it, which
+// a log from an older build still has.
+var playerEventLine = regexp.MustCompile(`\bevent(?:: | +name=)([a-z]+:[a-z-]+) payload=`)
 
 // FreezeMarker is what app.go logs when a stop is frozen as a pause.
 const FreezeMarker = "freezing as paused (aria.fm-2ve)"

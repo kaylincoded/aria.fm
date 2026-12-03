@@ -107,8 +107,9 @@ func TestCacheCapRed(t *testing.T) {
 // The library logs its own "audio cap N bytes" where it logs at all; the
 // backend's marker is read beside it.
 func TestCapsLogged(t *testing.T) {
-	log := "x aria.fm: startSession: audio cache cap 100 bytes\ny [player] audio cap 200 bytes\nz cap 5 bytes\n"
-	if got := CapsLogged(log); fmt.Sprint(got) != "[100 200]" {
+	log := "x aria.fm: startSession: audio cache cap 100 bytes\ny [player] audio cap 200 bytes\nz cap 5 bytes\n" +
+		"2026-12-03 14:05:09.123 INFO  session   startSession: audio cache cap  bytes=300\n"
+	if got := CapsLogged(log); fmt.Sprint(got) != "[100 200 300]" {
 		t.Errorf("%v", got)
 	}
 }
@@ -119,7 +120,7 @@ func TestCapMarkerIsWhatTheSessionLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), `log.Printf("`+CapMarker+`", limit)`) {
+	if !strings.Contains(string(src), `sessionLog.Info("`+CapMarker+`", "bytes", limit)`) {
 		t.Errorf("app/session.go logs no %q", CapMarker)
 	}
 	if n := strings.Count(string(src), "logSessionCap(limit)"); n != 2 {

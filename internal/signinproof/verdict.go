@@ -8,16 +8,18 @@ import (
 
 // Log markers: the exact strings app/session.go writes on the sign-in path,
 // so a rename on either side fails a test rather than a run
-// (markers_test.go). One SignIn runs both consents through the provider: the
+// (markers_test.go). They carry no "aria.fm: " prefix since the log has an
+// area column (aria.fm-supe.2); grep -F still finds them in older logs,
+// which had one. One SignIn runs both consents through the provider: the
 // first (the Web API grant) is done when it opens the second, and it
 // succeeds only once the second (the session grant) is in.
 const (
-	MarkerWebAPIGrant  = "aria.fm: SignIn: first consent done, opening the next"
-	MarkerSessionGrant = "aria.fm: SignIn succeeded"
+	MarkerWebAPIGrant  = "SignIn: first consent done, opening the next"
+	MarkerSessionGrant = "SignIn succeeded"
 	// MarkerConsentOnRestart is librespotGrantToken (app/session.go) opening
 	// a browser because the librespot grant is missing. On a cold restart
 	// that is the "browser round-trip" contract C-2 forbids.
-	MarkerConsentOnRestart = "aria.fm: startSession: no librespot grant yet — opening consent"
+	MarkerConsentOnRestart = "startSession: no librespot grant yet — opening consent"
 )
 
 // Consent loopback ports, from the provider's auth/defaults.go. auth.SignIn binds

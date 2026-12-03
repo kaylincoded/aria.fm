@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"log"
 
 	"aria.fm/provider/spotify/auth"
 )
@@ -38,16 +37,16 @@ func (a *App) storedSessionCredentials() string {
 	case errors.Is(err, auth.ErrNotACredential):
 		// Left in place it would be rejected on every launch while its
 		// presence suppressed the fallback.
-		log.Printf("aria.fm: stored librespot credential is unusable — discarding: %v", err)
+		sessionLog.Warn("stored librespot credential is unusable — discarding", "err", err)
 		a.discardSessionCredentials("unusable")
 		return ""
 	case errors.Is(err, auth.ErrKeyringUnavailable):
 		// No Secret Service. Not fatal: the machine still plays music, it
 		// just consents every launch.
-		log.Printf("aria.fm: no usable keyring for librespot credentials — using the OAuth grant")
+		sessionLog.Info("no usable keyring for librespot credentials — using the OAuth grant")
 		return ""
 	default:
-		log.Printf("aria.fm: load librespot credentials: %v", err)
+		sessionLog.Warn("load librespot credentials", "err", err)
 		return ""
 	}
 }
@@ -66,22 +65,22 @@ func (a *App) rememberSessionCredentials(payload string) {
 	}
 	if err := auth.ValidateCredentialBlob(payload); err != nil {
 		// A `{}` payload is the token path's ordinary acknowledgement.
-		log.Printf("aria.fm: librespot credential event carried nothing replayable (%v)", err)
+		sessionLog.Warn("librespot credential event carried nothing replayable", "err", err)
 		return
 	}
 	changed, err := a.sessionCreds.Save(payload)
 	if err != nil {
 		// Non-fatal: the next launch just asks for consent again.
-		log.Printf("aria.fm: could not store librespot credentials: %v — next launch will ask for consent again", err)
+		sessionLog.Warn("could not store librespot credentials — next launch will ask for consent again", "err", err)
 		return
 	}
 	if !changed {
 		// The ordinary case after the first launch: the AP handed back what
 		// the keyring already holds (aria.fm-togj).
-		log.Println("aria.fm: reusable librespot credentials unchanged — keyring left alone")
+		sessionLog.Info("reusable librespot credentials unchanged — keyring left alone")
 		return
 	}
-	log.Println("aria.fm: stored reusable librespot credentials — later launches skip the second consent")
+	sessionLog.Info("stored reusable librespot credentials — later launches skip the second consent")
 }
 
 // discardSessionCredentials drops the stored blob. reason is logged so the
@@ -91,10 +90,10 @@ func (a *App) discardSessionCredentials(reason string) {
 		return
 	}
 	if err := a.sessionCreds.Clear(); err != nil {
-		log.Printf("aria.fm: could not clear librespot credentials (%s): %v", reason, err)
+		sessionLog.Warn("could not clear librespot credentials", "reason", reason, "err", err)
 		return
 	}
-	log.Printf("aria.fm: discarded stored librespot credentials (%s)", reason)
+	sessionLog.Info("discarded stored librespot credentials", "reason", reason)
 }
 
 // noteCredentialStartUnproven marks that the live session was started from a

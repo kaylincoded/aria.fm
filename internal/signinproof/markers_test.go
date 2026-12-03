@@ -16,7 +16,7 @@ func TestMarkersAreLoggedBySession(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, m := range []string{MarkerWebAPIGrant, MarkerSessionGrant, MarkerConsentOnRestart} {
-		if !strings.Contains(string(src), `log.Printf("`+m+`"`) {
+		if !strings.Contains(string(src), `sessionLog.Info("`+m+`")`) {
 			t.Errorf("app/session.go logs no %q", m)
 		}
 	}

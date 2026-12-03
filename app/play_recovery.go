@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"log"
 	"time"
 
 	"aria.fm/internal/webapi"
@@ -58,10 +57,10 @@ func recoverDeviceNotFound(ctx context.Context, err error, awaitDevice func(cont
 	if decide != nil {
 		switch decide(ctx, id) {
 		case replayLanded:
-			log.Printf("recovery: command landed on %s after re-register, not replaying", id)
+			playbackLog.Info("recovery: command landed after re-register, not replaying", "device", id)
 			return nil
 		case replayUnsure:
-			log.Printf("recovery: can't tell whether the command landed on %s, not replaying", id)
+			playbackLog.Info("recovery: can't tell whether the command landed, not replaying", "device", id)
 			return err
 		}
 	}
@@ -92,7 +91,7 @@ func playWithRecovery(ctx context.Context, api playAPI, opts webapi.PlayOptions,
 	}
 	err := api.Play(ctx, opts)
 	if errors.Is(err, webapi.ErrNoActiveDevice) {
-		log.Printf("playWithRetry: NO_ACTIVE_DEVICE, transferring %s and retrying", opts.DeviceID)
+		playbackLog.Info("playWithRetry: NO_ACTIVE_DEVICE, transferring and retrying", "device", opts.DeviceID)
 		if terr := api.TransferPlayback(ctx, opts.DeviceID, false); terr != nil {
 			return terr
 		}
@@ -209,7 +208,7 @@ func (a *App) pollAriaDevice(ctx context.Context, api devicesLister, attempts in
 		}
 		devices, err := api.GetDevices(ctx)
 		if err != nil {
-			log.Printf("resolveAriaDeviceID: GetDevices: %v", err)
+			playbackLog.Warn("resolveAriaDeviceID: GetDevices", "err", err)
 			continue
 		}
 		for _, d := range devices {

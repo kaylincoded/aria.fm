@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"strings"
 	"time"
 )
@@ -140,19 +139,20 @@ func retireElectronApp(p electronPeer, dir, self string) (stillRunning bool) {
 		return false
 	}
 	if !isElectronInstall(p, lay, app, self) {
-		log.Printf("aria.fm: process %d (%s) has the profile in %s open and could not be shown to be the Electron aria.fm as it was installed; leaving it alone", app.pid, app.image, dir)
+		migrateLog.Info("a process has the profile open and could not be shown to be the Electron aria.fm as it was installed; leaving it alone",
+			"pid", app.pid, "image", app.image, "dir", dir)
 		return true
 	}
 	if n := p.askToClose(app.pid); n == 0 {
-		log.Printf("aria.fm: the previous version is running (process %d, %s) %s; starting beside it", app.pid, app.image, lay.unasked)
+		migrateLog.Info("the previous version is running "+lay.unasked+"; starting beside it", "pid", app.pid, "image", app.image)
 		return true
 	}
-	log.Printf("aria.fm: the previous version is still running (process %d, %s): %s", app.pid, app.image, lay.asked)
+	migrateLog.Info("the previous version is still running: "+lay.asked, "pid", app.pid, "image", app.image)
 	if !p.exited(app.pid, electronExitWait) {
-		log.Printf("aria.fm: the previous version did not quit within %s; starting beside it. Close its window to leave one aria.fm running", electronExitWait)
+		migrateLog.Info("the previous version did not quit within " + electronExitWait.String() + "; starting beside it. Close its window to leave one aria.fm running")
 		return true
 	}
-	log.Printf("aria.fm: the previous version quit")
+	migrateLog.Info("the previous version quit")
 	return false
 }
 

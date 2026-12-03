@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"time"
 )
@@ -41,7 +40,7 @@ type artLog struct {
 const artLogKeys = 8192
 
 func newArtLog() artLog {
-	return artLog{on: os.Getenv(artLogEnv) != "", gone: map[string]bool{}, now: time.Now, say: func(s string) { log.Print(s) }}
+	return artLog{on: os.Getenv(artLogEnv) != "", gone: map[string]bool{}, now: time.Now, say: func(s string) { artworkLog.Info(s) }}
 }
 
 // drop notes that the limit took key.

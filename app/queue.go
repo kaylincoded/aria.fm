@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
@@ -128,7 +127,7 @@ func (a *App) parkQueueAdd(uri string) error {
 	// withPending appends parked adds to the snapshot, so count them too.
 	a.noteUserQueuedLocked(uri)
 	a.mu.Unlock()
-	log.Printf("AddToQueue: nothing playing — parked %q (%d waiting)", t.Name, n)
+	queueLog.Info("AddToQueue: nothing playing — parked", "track", t.Name, "waiting", n)
 	a.refreshQueue()
 	return nil
 }
@@ -205,7 +204,7 @@ func (a *App) queueSettling(q *types.Queue) bool {
 // Spotify has no "skip to queue position" endpoint, so this starts a new
 // playback whose track list IS the queue from that point on.
 func (a *App) PlayQueueAt(uri string) error {
-	log.Printf("PlayQueueAt: %s", uri)
+	queueLog.Info("PlayQueueAt", "uri", uri)
 	q, err := a.GetQueue()
 	if err != nil {
 		return err
@@ -262,7 +261,7 @@ func (a *App) PlayQueueAt(uri string) error {
 			a.refreshQueueSoon()
 			return nil
 		}
-		log.Printf("PlayQueueAt: context play failed (%v) — falling back to the queue list", err)
+		queueLog.Warn("PlayQueueAt: context play failed — falling back to the queue list", "err", err)
 	}
 	if err := a.Play(types.PlayRequest{URIs: uris}); err != nil {
 		return err
@@ -288,7 +287,7 @@ func (a *App) flushPendingQueue() {
 	sent := 0
 	for _, t := range pending {
 		if err := a.api.AddToQueue(a.ctx, t.URI, device); err != nil {
-			log.Printf("flushPendingQueue: %v (%d of %d sent)", err, sent, len(pending))
+			queueLog.Warn("flushPendingQueue", "err", err, "sent", sent, "of", len(pending))
 			break
 		}
 		sent++
@@ -297,7 +296,7 @@ func (a *App) flushPendingQueue() {
 	a.dropSentPending(sent)
 
 	if sent > 0 {
-		log.Printf("flushPendingQueue: sent %d parked track(s) to Spotify", sent)
+		queueLog.Info("flushPendingQueue: sent parked tracks to Spotify", "sent", sent)
 		a.refreshQueue()
 	}
 }
@@ -323,7 +322,7 @@ func (a *App) refreshQueue() {
 	q, err := a.GetQueue()
 	if err != nil {
 		if !errors.Is(err, webapi.ErrNoActiveDevice) && !errors.Is(err, auth.ErrNotSignedIn) {
-			log.Printf("refreshQueue: %v", err)
+			queueLog.Warn("refreshQueue", "err", err)
 		}
 		// With no device, parked adds are the only queue there is.
 		if pending := a.withCounts(a.withPending(nil)); pending != nil {

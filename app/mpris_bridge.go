@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"log"
 	"strings"
 
 	"aria.fm/internal/mpris"
@@ -33,11 +32,11 @@ func (a *App) startMPRIS() {
 		CanSeek:        true,
 	}, cbs)
 	if err != nil {
-		log.Printf("mpris: disabled (%v)", err)
+		mprisLog.Info("disabled", "err", err)
 		return
 	}
 	a.mpris = server
-	log.Println("mpris: D-Bus service published as org.mpris.MediaPlayer2.aria")
+	mprisLog.Info("D-Bus service published as org.mpris.MediaPlayer2.aria")
 }
 
 // mprisCallbacks is what an MPRIS client can ask of the app.
@@ -223,7 +222,7 @@ func (a *App) togglePlayback() error {
 func (a *App) runQuietBackground(fn func() error) {
 	if err := fn(); err != nil {
 		if !errors.Is(err, webapi.ErrNoActiveDevice) {
-			log.Printf("mpris: transport: %v", err)
+			mprisLog.Warn("transport", "err", err)
 		}
 	}
 }

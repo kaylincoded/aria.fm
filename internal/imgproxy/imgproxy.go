@@ -15,7 +15,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -57,7 +56,7 @@ func New(cacheRoot string, domains []string) *Service {
 	if cacheRoot != "" {
 		dir = filepath.Join(cacheRoot, "images")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			log.Printf("imgproxy: mkdir %q: %v — running without disk cache", dir, err)
+			artLog.Warn("mkdir failed — running without disk cache", "dir", dir, "err", err)
 			dir = ""
 		}
 	}
@@ -129,7 +128,7 @@ func (s *Service) download(ctx context.Context, raw, dataPath string) (*fetched,
 	// request (the bytes are already in hand).
 	if dataPath != "" {
 		if err := os.WriteFile(dataPath, data, 0o644); err != nil {
-			log.Printf("imgproxy: cache write %q: %v", dataPath, err)
+			artLog.Warn("cache write", "path", dataPath, "err", err)
 		}
 	}
 	return &fetched{data: data, ctype: ctype}, nil
@@ -153,7 +152,7 @@ func (s *Service) frost(raw string, data []byte) ([]byte, error) {
 		}
 		if path != "" {
 			if err := os.WriteFile(path, out, 0o644); err != nil {
-				log.Printf("imgproxy: frost cache write %q: %v", path, err)
+				artLog.Warn("frost cache write", "path", path, "err", err)
 			}
 		}
 		return out, nil

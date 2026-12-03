@@ -2,7 +2,6 @@ package nowplaying
 
 import (
 	"context"
-	"log"
 	"sync"
 	"time"
 )
@@ -142,7 +141,7 @@ func (p *Presenter) loadArt(url string) {
 	data, err := p.fetch(ctx, url)
 	cancel()
 	if err != nil || len(data) == 0 {
-		log.Printf("nowplaying: no cover for the system's Now Playing: %v", err)
+		nowPlayingLog.Warn("no cover for the system's Now Playing", "err", err)
 		return
 	}
 	p.mu.Lock()

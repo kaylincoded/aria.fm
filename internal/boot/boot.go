@@ -4,9 +4,8 @@
 package boot
 
 import (
+	"aria.fm/internal/logx"
 	"fmt"
-	"log"
-	"log/slog"
 	"os/signal"
 	"slices"
 	"syscall"
@@ -43,7 +42,7 @@ func Open() (*app.App, *imgproxy.Service, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	registry, err := host.NewRegistry(host.Config{Bindings: bindings, Secrets: secretstore.Keyring{}, Log: slog.Default()})
+	registry, err := host.NewRegistry(host.Config{Bindings: bindings, Secrets: secretstore.Keyring{}, Log: logx.Area("provider")})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -63,13 +62,13 @@ func Open() (*app.App, *imgproxy.Service, error) {
 	authMgr, sessionAuthMgr := sp.WebAPI, sp.Session
 	var lrs *librespot.Session
 	if s, err := librespot.Open(); err != nil {
-		log.Printf("native: librespot.Open: %v", err)
+		bootLog.Error("librespot.Open", "err", err)
 	} else {
 		lrs = s
 	}
 	var out *audio.Player
 	if p, err := audio.New(); err != nil {
-		log.Printf("native: audio.New: %v", err)
+		bootLog.Error("audio.New", "err", err)
 	} else {
 		out = p
 	}
@@ -106,11 +105,11 @@ func openSettings(configDir string) *settings.Store {
 	if rec := store.Recovery(); rec != nil {
 		switch {
 		case rec.MovedTo != "":
-			log.Printf("native: %v; kept as %s, starting from the defaults", rec.Err, rec.MovedTo)
+			bootLog.Warn("settings unreadable; kept aside, starting from the defaults", "err", rec.Err, "kept_as", rec.MovedTo)
 		case rec.Unreadable:
-			log.Printf("native: %v; it could not be moved aside, so it is left untouched and settings are not saved this run", rec.Err)
+			bootLog.Warn("settings unreadable and could not be moved aside, so left untouched; settings are not saved this run", "err", rec.Err)
 		default:
-			log.Printf("native: %v; settings are not saved this run", rec.Err)
+			bootLog.Warn("settings are not saved this run", "err", rec.Err)
 		}
 	}
 	return store

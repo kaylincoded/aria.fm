@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"log"
 	"runtime"
 	"slices"
 	"strings"
@@ -27,10 +26,10 @@ func (a *App) resolveAriaDeviceID() {
 		delay    = 300 * time.Millisecond
 	)
 	if id := a.pollAriaDevice(a.ctx, a.api, attempts, delay, nil); id != "" {
-		log.Printf("resolveAriaDeviceID: cached %q (%s)", connectDeviceName(), id)
+		playbackLog.Info("resolveAriaDeviceID: cached", "device", connectDeviceName(), "id", id)
 		return
 	}
-	log.Printf("resolveAriaDeviceID: device %q not found after %d attempts", connectDeviceName(), attempts)
+	playbackLog.Warn("resolveAriaDeviceID: device not found", "device", connectDeviceName(), "attempts", attempts)
 }
 
 // awaitAriaDevice is the recovery probe behind ErrDeviceNotFound: poll
@@ -48,7 +47,7 @@ func (a *App) awaitAriaDevice(ctx context.Context) string {
 	)
 	id := a.pollAriaDevice(ctx, a.api, attempts, every, func() bool { return !a.deviceMayReturn() })
 	if id == "" {
-		log.Printf("awaitAriaDevice: %q not registered, giving up", connectDeviceName())
+		playbackLog.Warn("awaitAriaDevice: not registered, giving up", "device", connectDeviceName())
 	}
 	return id
 }
@@ -107,8 +106,8 @@ func (a *App) waitForDevice(timeout time.Duration) string {
 func (a *App) playWithRetry(opts webapi.PlayOptions) error {
 	// Every play goes through here; log who asked, for unexplained restarts
 	// (aria.fm-bq4w).
-	log.Printf("play: issued by %s (uris=%d context=%q position=%d)",
-		callerName(2), len(opts.URIs), opts.ContextURI, opts.PositionMs)
+	playbackLog.Info("play: issued", "by", callerName(2), "uris", len(opts.URIs),
+		"context", opts.ContextURI, "position", opts.PositionMs)
 	// Clear now, not on EventPlayerPlaying, or a poll in between reads the
 	// new track as an exhausted list (aria.fm-bq4w).
 	a.setPlayerStopped(false)
@@ -154,10 +153,10 @@ func (a *App) loadListHere(opts webapi.PlayOptions) bool {
 		}
 	}
 	if err := a.librespot.LoadTracks(opts.URIs, start, opts.PositionMs); err != nil {
-		log.Printf("play: the player could not load %d track(s) here (%v); asking the Web API", len(opts.URIs), err)
+		playbackLog.Warn("play: the player could not load the tracks here; asking the Web API", "tracks", len(opts.URIs), "err", err)
 		return false
 	}
-	log.Printf("play: the player loaded %d track(s) here, starting at %d", len(opts.URIs), start)
+	playbackLog.Info("play: the player loaded the tracks here", "tracks", len(opts.URIs), "start", start)
 	return true
 }
 

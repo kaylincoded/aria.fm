@@ -4,7 +4,6 @@ package main
 
 import (
 	"errors"
-	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -85,7 +84,7 @@ func (p *procPeer) profileOwner(dir string) (runningApp, bool) {
 	ref, err := p.open(pid)
 	if err != nil {
 		if !errors.Is(err, unix.ESRCH) {
-			log.Printf("aria.fm: process %d has the profile in %s open and can't be held to look at (%v); leaving it alone", pid, dir, err)
+			migrateLog.Info("a process has the profile open and can't be held to look at; leaving it alone", "pid", pid, "dir", dir, "err", err)
 		}
 		return runningApp{}, false
 	}
@@ -157,7 +156,7 @@ func (p *procPeer) askToClose(pid int) int {
 		return 0
 	}
 	if err := p.held.terminate(); err != nil && !errors.Is(err, unix.ESRCH) {
-		log.Printf("aria.fm: process %d could not be asked to quit: %v", pid, err)
+		migrateLog.Warn("a process could not be asked to quit", "pid", pid, "err", err)
 		return 0
 	}
 	// ESRCH: it went by itself in the meantime, which exited will find.

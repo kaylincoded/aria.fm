@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"log"
 	"os"
 	"path/filepath"
 )
@@ -79,6 +78,6 @@ func (s *shell) saveUIPrefs() {
 		err = os.WriteFile(p.path, append(raw, '\n'), 0o644)
 	}
 	if err != nil {
-		log.Printf("native: save %s: %v", p.path, err)
+		uiLog.Warn("save ui prefs", "path", p.path, "err", err)
 	}
 }

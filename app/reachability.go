@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"log"
 	"time"
 
 	"aria.fm/internal/webapi"
@@ -130,8 +129,8 @@ func (a *App) now() time.Time {
 // reachLoop is the watchdog. It runs beside emitLoop, not inside it; see
 // reachTick.
 func (a *App) reachLoop() {
-	log.Println("reachLoop: started")
-	defer log.Println("reachLoop: stopped")
+	reachLog.Info("reachLoop: started")
+	defer reachLog.Info("reachLoop: stopped")
 
 	ticker := time.NewTicker(reachTick)
 	defer ticker.Stop()
@@ -208,10 +207,10 @@ func (a *App) evaluateReach() {
 	case next == ReachLost:
 		// Led by the silence, not the failure count, which is usually still
 		// zero here by design (see reachLostAfter).
-		log.Printf("reachLoop: Spotify unreachable — nothing has answered for %s (%d failed polls so far)",
-			silent.Round(time.Second), payload.Failures)
+		reachLog.Warn("reachLoop: Spotify unreachable — nothing has answered",
+			"for", silent.Round(time.Second), "failed_polls", payload.Failures)
 	case prev == ReachLost:
-		log.Printf("reachLoop: Spotify reachable again (%s)", next)
+		reachLog.Info("reachLoop: Spotify reachable again", "state", next)
 	}
 	a.emitEvent("reach:state", payload)
 }

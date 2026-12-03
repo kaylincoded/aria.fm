@@ -2,11 +2,11 @@ package main
 
 import (
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime/debug"
 
+	"aria.fm/internal/logx"
 	"github.com/egoist/mygo"
 )
 
@@ -91,6 +91,10 @@ func (w alsoTo) Write(p []byte) (int, error) {
 // that still gets the log and any crash, where it used to get nothing
 // (aria.fm-i24e.19.51). Best-effort: a failure never blocks startup.
 func setupLogging() {
+	out, where := io.Writer(os.Stderr), ""
+	// Installed on every path out, the early ones to stderr: a log that
+	// couldn't be opened still has its levels.
+	defer func() { installLog(out, os.Getenv(logx.EnvLevels), where) }()
 	dir, err := mygo.App.Path(mygo.PathLogs)
 	if err != nil {
 		return
@@ -107,23 +111,41 @@ func setupLogging() {
 		// once the terminal is closed every line failed there and none
 		// reached the file, the quit's own included (aria.fm-i24e.33).
 		_ = debug.SetCrashOutput(f, debug.CrashOptions{})
-		log.SetOutput(alsoTo{file: f, also: os.Stderr})
+		out = alsoTo{file: f, also: os.Stderr}
 	case sinkElsewhere:
 		// Kept before the file takes fd 2. The runtime writes a crash to
 		// fd 2, now the file, and to this as well: once each.
 		listener := keepStd(os.Stderr)
 		redirectStd(f)
 		if listener == nil {
-			log.SetOutput(f)
+			out = f
 			break
 		}
 		_ = debug.SetCrashOutput(listener, debug.CrashOptions{})
-		log.SetOutput(alsoTo{file: f, also: listener})
+		out = alsoTo{file: f, also: listener}
 	default:
 		// fd 2 is the file now, so the runtime's crash report lands there
 		// already: SetCrashOutput too would write it twice, interleaved.
 		redirectStd(f)
-		log.SetOutput(f)
+		out = f
 	}
-	log.Printf("aria.fm: logging to %s", f.Name())
+	where = f.Name()
+}
+
+// installLog puts aria.fm's log, the file at where when there is one, every area and the standard log package
+// alike, on out at the levels ARIA_LOG asks for (aria.fm-supe.2). A spec
+// that doesn't parse keeps info everywhere and says so, rather than
+// silencing anything.
+func installLog(out io.Writer, spec, where string) {
+	_, err := logx.Install(out, spec)
+	if where != "" {
+		appLog.Info("aria.fm: logging to " + where)
+	}
+	if err != nil {
+		appLog.Warn("ignoring "+logx.EnvLevels, "err", err)
+		return
+	}
+	if spec != "" {
+		appLog.Info("log levels", logx.EnvLevels, spec)
+	}
 }

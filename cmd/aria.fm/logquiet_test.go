@@ -10,7 +10,7 @@ import (
 // during an outage logs once, not every tick.
 func TestLogQuietMutesRepeatsForAMinute(t *testing.T) {
 	var lines []string
-	q := quietLog{print: func(format string, args ...any) { lines = append(lines, format) }}
+	q := quietLog{print: func(label string, _ error) { lines = append(lines, label) }}
 	t0 := time.Unix(0, 0)
 	err := errors.New("down")
 	q.log(t0, "GetQueue", err)
