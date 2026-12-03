@@ -177,11 +177,25 @@ func (s *Shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 			if sm {
 				dw = 48
 			}
-			textXS.on(ui.Text(c, fmtTime(t.DurationMs)).Width(dw).TextAlign(ui.End).Font(fontMono)).
+			// A numbered row's number sits centered in the lead square, a
+			// glyph's margin inside the row's padding; the duration, flush
+			// to the padding, sat a third as far from the right edge as the
+			// number from the left, tight against the row's hover fill
+			// (aria.fm-kifv). It keeps the number's margin on its side, on
+			// every row, so durations end one distance from the edge
+			// wherever a track list is: an artwork row's square starts at
+			// the padding, but a picture's edge reads where text 8 DIPs
+			// from the fill reads cramped.
+			trail := (size - leadGlyph) / 2
+			textXS.on(ui.Text(c, fmtTime(t.DurationMs)).Width(dw+trail).Padding(0, trail, 0, 0).TextAlign(ui.End).Font(fontMono)).
 				TextColor(k.MutedForeground).FontFeatures("tnum").Shrink(0)
 		})
 	})
 }
+
+// leadGlyph is the width of what a numbered row's lead square shows at
+// rest: a track number, which the duration mirrors.
+const leadGlyph = 8
 
 func (s *Shell) rowTitle(c *ui.Context, title string, o trackRowOpts, ink ui.Color, hover bool) {
 	l := emph(c, title, o.highlight, ink, false)
