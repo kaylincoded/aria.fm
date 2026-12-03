@@ -312,25 +312,36 @@ func (s *Shell) pageStack(c *ui.Context, w float32) {
 
 		// The front card is the topmost one: it is interactive, opaque and
 		// at rest. Everything under it has faded out.
-		for i, r := range details {
-			front := i == len(details)-1
-			card := s.card(c, r.slot())
-			if !reduceMotion(c) {
-				card.Transition(pageTransition)
+		//
+		// The cards have a layer of their own over the hero's. A card that
+		// leaves (Back, or the sidebar's Library) goes as MyGo's copy of it,
+		// which paints under the live elements beside it: beside the hero
+		// layer, it went under the photo, itself fading out on the same
+		// clock, so the page vanished and then rose back into view as the
+		// photo cleared, on its way out (aria.fm-xgg0). In here it has only
+		// the other cards beside it. The layer lets the pointer through to
+		// the base where no card is.
+		ui.Box(c.Key("cards")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Children(func() {
+			for i, r := range details {
+				front := i == len(details)-1
+				card := s.card(c, r.slot())
+				if !reduceMotion(c) {
+					card.Transition(pageTransition)
+				}
+				card.Opacity(card.AnimateTo("fade", at(front, 1, 0), pageFade))
+				settled := card.Settled("fade") && !card.Transitioning()
+				s.navTransitioning = s.navTransitioning || !settled
+				card.Disabled(!front).Hidden(!front && settled)
+				// A card that has faded out under another is hidden, and its
+				// page isn't built: a long page one down the stack cost every
+				// frame of the one in front (aria.fm-i24e.19.9). What it keeps
+				// is in its pageState, its scroll with it, so it comes back as
+				// it was left.
+				if front || !settled {
+					card.Children(func() { s.page(c, r, w) })
+				}
 			}
-			card.Opacity(card.AnimateTo("fade", at(front, 1, 0), pageFade))
-			settled := card.Settled("fade") && !card.Transitioning()
-			s.navTransitioning = s.navTransitioning || !settled
-			card.Disabled(!front).Hidden(!front && settled)
-			// A card that has faded out under another is hidden, and its
-			// page isn't built: a long page one down the stack cost every
-			// frame of the one in front (aria.fm-i24e.19.9). What it keeps
-			// is in its pageState, its scroll with it, so it comes back as
-			// it was left.
-			if front || !settled {
-				card.Children(func() { s.page(c, r, w) })
-			}
-		}
+		})
 
 		// A terminal account state covers the page stack rather than
 		// hiding it, so the library underneath keeps its scroll
