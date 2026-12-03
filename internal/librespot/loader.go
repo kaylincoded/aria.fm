@@ -30,7 +30,15 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+
+	"aria.fm/internal/logx"
 )
+
+// engineLog is this package's log area, which ARIA_LOG=engine=debug turns up
+// (aria.fm-supe.2). Declared here, beside its one use, rather than in a file
+// of its own, whose package clause would add a line to the provider-boundary
+// count.
+var engineLog = logx.Area("engine")
 
 // libBaseName is the base of the artifact Rust produces:
 // lib<name>.{so,dylib} on linux/darwin, <name>.dll (no lib prefix) on
