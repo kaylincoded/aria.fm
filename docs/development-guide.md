@@ -106,8 +106,9 @@ ARIA_LOG=warn,reach=debug,session=debug   # only trouble, except connectivity an
 The areas are `app`, `session`, `playback`, `queue`, `radio`, `reach`,
 `cache`, `update`, `mpris`, `settings`, `ui`, `art`, `migrate` (the Electron
 clean-up), `rig`, `engine`, `webapi`, `nowplaying` and `provider`. A
-package's area is declared in its `logarea.go` (`logareas.go` where a
-package has several), with `logx.Area` (`internal/logx`). A spec that
+package's area is declared with `logx.Area` (`internal/logx`), in its
+`logarea.go` (`logareas.go` where a package has several; `internal/librespot`
+keeps its one in `loader.go`). A spec that
 doesn't parse keeps `info` everywhere, and the log says why. Code that
 still calls the standard `log` package writes at `info` with no area.
 
