@@ -381,6 +381,29 @@ func sectionIn(c *ui.Context, e ui.Element, since time.Time, i int) ui.Element {
 	return e.Opacity(p).Translate(0, 6*(1-p))
 }
 
+// sectionRise is sectionIn's rise without its fade: a section rises its
+// 6px on the same beat at full opacity. sectionIn's fade paints the
+// section into a MyGo layer of its own, which on the GPU, at some widths,
+// was drawn 12 DIPs above the layout for the length of the fade and then
+// snapped down: the artist page jumped on open (aria.fm-ya9g). The artist page's
+// sections, wide and many, use this.
+func sectionRise(c *ui.Context, e ui.Element, since time.Time, i int) ui.Element {
+	if reduceMotion(c) || since.IsZero() {
+		return e
+	}
+	delay := time.Duration(min(i, 4)) * 60 * time.Millisecond
+	t := float64(c.Now().Sub(since)-delay) / float64(sectionInDur)
+	if t >= 1 {
+		return e
+	}
+	c.AnimationFrame()
+	p := float32(0)
+	if t > 0 {
+		p = float32(1 - (1-t)*(1-t)*(1-t))
+	}
+	return e.Translate(0, 6*(1-p))
+}
+
 // loaderSpin is lucide's Loader2 with animate-spin: the three-quarter arc
 // turning once a second, linearly. ui.Spinner is AppKit's spokes, which is
 // not the glyph the 0.8.x app showed.
