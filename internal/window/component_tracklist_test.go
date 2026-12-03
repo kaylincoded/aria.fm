@@ -252,7 +252,8 @@ func TestWindowedRowsKeepTheirBehavior(t *testing.T) {
 	if hearts != 0 {
 		t.Fatalf("%d rows are liked before any was", hearts)
 	}
-	tt.ClickAt(row.X+row.W-110, row.Y+row.H/2)
+	// The heart, left of the duration and its margin (aria.fm-kifv).
+	tt.ClickAt(row.X+row.W-126, row.Y+row.H/2)
 	settle(tt)
 	if saved, _ := s.isSaved(libTrack, fmt.Sprintf("big-%d", mid)); !saved {
 		t.Errorf("the heart of %q did not save it", name)

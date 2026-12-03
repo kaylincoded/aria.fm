@@ -135,3 +135,87 @@ func TestAlbumFromItsArtistHasItsFrostThroughTheTransition(t *testing.T) {
 		}
 	}
 }
+
+// A numbered row's duration sits as far in from the row's right edge as its
+// number does from the left: the number is centered in its lead square, a
+// glyph's margin inside the padding, and the duration, flush to the
+// padding, sat half as far in (aria.fm-kifv).
+func TestNumberedRowDurationMirrorsTheNumber(t *testing.T) {
+	for _, w := range []int{1280, 600} {
+		s, tt, _ := newTestShell(t, w, 800, false)
+		s.navigate(route{kind: "album", id: "al-1"})
+		restPage(tt)
+		r, ok := tt.Find("Midnight Lucidity") // the row, by its label
+		if !ok {
+			t.Fatalf("%d: no row: %q", w, tt.Texts())
+		}
+		img := tt.Image()
+		sc := float32(img.Bounds().Dx()) / float32(w)
+		lum := func(x, y int) float64 {
+			c := img.RGBAAt(x, y)
+			return 0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)
+		}
+		x0, x1 := int(r.X*sc), int((r.X+r.W)*sc)
+		ym := int((r.Y + r.H/2) * sc)
+		ground := lum(x0+1, int((r.Y+2)*sc))
+		// The first and last columns with ink on the row's middle band:
+		// the number on the left, the duration on the right.
+		left, right := -1, -1
+		for x := x0; x < x1; x++ {
+			for y := ym - int(6*sc); y <= ym+int(6*sc); y++ {
+				if lum(x, y) > ground+40 {
+					if left < 0 {
+						left = x
+					}
+					right = x
+					break
+				}
+			}
+		}
+		if left < 0 {
+			t.Fatalf("%d: no ink on the row", w)
+		}
+		in := float32(left-x0) / sc
+		out := float32(x1-1-right) / sc
+		if d := in - out; d > 4 || d < -4 {
+			t.Errorf("%d wide: the number is %.0f in from the row's left, the duration %.0f from its right", w, in, out)
+		}
+	}
+}
+
+// An artwork row's duration keeps the numbered rows' margin too, so
+// durations end one distance in from the edge across every track list
+// (aria.fm-kifv): flush to the padding, it sat 8 DIPs from the row's fill.
+func TestArtworkRowDurationKeepsTheMargin(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.navigate(route{kind: "library"})
+	restPage(tt)
+	r, ok := tt.Find("Sleeptalk") // the row, by its label
+	if !ok {
+		t.Fatalf("no row: %q", tt.Texts())
+	}
+	img := tt.Image()
+	sc := float32(img.Bounds().Dx()) / 1280
+	lum := func(x, y int) float64 {
+		c := img.RGBAAt(x, y)
+		return 0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)
+	}
+	x1 := int((r.X + r.W) * sc)
+	ym := int((r.Y + r.H/2) * sc)
+	ground := lum(x1-2, int((r.Y+2)*sc))
+	right := -1
+	for x := x1 - 1; x > x1-int(120*sc) && right < 0; x-- {
+		for y := ym - int(6*sc); y <= ym+int(6*sc); y++ {
+			if lum(x, y) > ground+40 {
+				right = x
+				break
+			}
+		}
+	}
+	if right < 0 {
+		t.Fatal("no duration at the row's right end")
+	}
+	if out := float32(x1-1-right) / sc; out < 20 {
+		t.Errorf("the duration ends %.0f from the row's right edge, against the numbered rows' ~24", out)
+	}
+}
