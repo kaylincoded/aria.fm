@@ -270,34 +270,27 @@ func (s *Shell) pageStack(c *ui.Context, w float32) {
 	m := featureState(s, "stack", func() *stackMotion { return &stackMotion{} })
 	s.navTransitioning = false
 	ui.Box(c.Key("page-stack")).Grow(1).MinHeight(0).Clip().Children(func() {
-		// The base fades only; only the cards move (App.tsx). Once it has
-		// finished fading out it is hidden rather than merely transparent,
-		// which is what the 0.8.x app's cover did for the pointer and for
-		// assistive technology both, and it keeps its state either way.
-		blocked := s.blockedState()
-		base := s.card(c, "base")
-		base.Opacity(base.AnimateTo("fade", at(covered, 0, 1), pageFade))
-		settled := base.Settled("fade")
-		s.navTransitioning = s.navTransitioning || !settled
-		base.Disabled(covered || blocked != "").Hidden(covered && settled).
-			Children(func() { s.page(c, s.nav.stack[0], w) })
-
 		// The hero photo behind the detail pages, painted once for the
-		// whole stack rather than per page (aria.fm-epux.3, component_hero.go), and
-		// over the base, as HeroBackdropLayer sits over <main>. It takes
-		// the page stack's own clock — the 0.8.x app passed it the same
-		// `transition` and `visible` the cards rode — so a push does not
-		// cut an opaque backdrop in over the base halfway through its
-		// fade. The route it draws is held while it leaves, as
-		// PageStack's backdropKey is, or it would lose its photo on the
-		// way out.
+		// whole stack rather than per page (aria.fm-epux.3,
+		// component_hero.go). The route it draws is held while the last
+		// card leaves, as PageStack's backdropKey is, or it would lose its
+		// photo on the way out.
+		//
+		// It never fades itself: it holds the living-color field, which
+		// reads what is behind it, and MyGo paints a faded element holding
+		// such an effect flat, each thing in it faded on its own, not as
+		// one layer. Faded as a whole, the photo showed through its own
+		// fading scrim, and the backdrop brightened on the way to the
+		// library before it went (aria.fm-8gdy). The base, opaque, carries
+		// the cross-fade over it instead, on the same clock, and the
+		// backdrop is hidden once the base is whole again.
+		blocked := s.blockedState()
 		if covered {
 			m.backdrop = s.nav.current()
 		}
 		if m.backdrop.kind != "" {
+			gone := !covered && m.baseWhole
 			hero := ui.Box(c).Key("hero-layer").Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough()
-			hero.Opacity(hero.AnimateTo("fade", at(covered, 1, 0), pageFade))
-			gone := !covered && hero.Settled("fade")
 			hero.Hidden(gone).Children(func() { s.heroBackdrop(c, m.backdrop) })
 			if gone {
 				// The last card has left: PageStack renders nothing and its
@@ -309,6 +302,20 @@ func (s *Shell) pageStack(c *ui.Context, w float32) {
 				h.fade, h.shown = heroFade{}, ""
 			}
 		}
+
+		// The base fades only; only the cards move (App.tsx). It is opaque,
+		// the window's ground, so its fade is the cross-fade with the hero
+		// under it. Once it has finished fading out it is hidden rather
+		// than merely transparent, which is what the 0.8.x app's cover did
+		// for the pointer and for assistive technology both, and it keeps
+		// its state either way.
+		base := s.card(c, "base").Background(s.k.Background)
+		base.Opacity(base.AnimateTo("fade", at(covered, 0, 1), pageFade))
+		settled := base.Settled("fade")
+		m.baseWhole = !covered && settled
+		s.navTransitioning = s.navTransitioning || !settled
+		base.Disabled(covered || blocked != "").Hidden(covered && settled).
+			Children(func() { s.page(c, s.nav.stack[0], w) })
 
 		// The front card is the topmost one: it is interactive, opaque and
 		// at rest. Everything under it has faded out.
@@ -355,9 +362,14 @@ func (s *Shell) pageStack(c *ui.Context, w float32) {
 }
 
 // stackMotion is what the page stack keeps between frames: the route the
-// hero layer draws, held while that layer fades out, as PageStack holds
+// hero layer draws, held while the last card leaves, as PageStack holds
 // its backdropKey for the card it is losing.
-type stackMotion struct{ backdrop route }
+type stackMotion struct {
+	backdrop route
+	// baseWhole is whether the base stood fully faded in, uncovered, in
+	// the last frame: the hero under it is hidden from then.
+	baseWhole bool
+}
 
 // card is one layer of the page stack: the whole content area, clipped,
 // drawing nothing of its own — the window's background is the background.

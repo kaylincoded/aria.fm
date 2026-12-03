@@ -313,3 +313,50 @@ func TestLeavingForTheLibraryThePageFadesOutWithoutVanishing(t *testing.T) {
 		}
 	}
 }
+
+// The hero backdrop holds the living-color field, which reads what is
+// behind it, and MyGo paints a faded element holding such an effect flat,
+// each thing in it faded on its own, not as one layer: faded as a whole,
+// the photo showed through its own fading scrim, and leaving for the
+// library the backdrop brightened before it went (aria.fm-8gdy). Going to
+// the library, the backdrop only darkens toward the library's ground.
+func TestBackdropOnlyDarkensLeavingForTheLibrary(t *testing.T) {
+	// Small: the field draws on the CPU here, every pixel of it.
+	s, tt, _ := newTestShell(t, 820, 600, false)
+	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	restPage(tt)
+	// A band low in the page, under the scrim's dark end and clear of the
+	// sections, where only the backdrop paints.
+	band := func() float64 {
+		img := tt.Image()
+		b := img.Bounds()
+		var sum, n float64
+		for y := b.Dy() * 78 / 100; y < b.Dy()*81/100; y++ {
+			for x := b.Dx() * 86 / 100; x < b.Dx()*97/100; x++ {
+				c := img.RGBAAt(x, y)
+				sum += 0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)
+				n++
+			}
+		}
+		return sum / n
+	}
+	// The field drawn from here on only: on the CPU it is slow.
+	was := fieldAccelerated
+	fieldAccelerated = func(*ui.Painter) bool { return true }
+	t.Cleanup(func() { fieldAccelerated = was })
+	tt.Frame()
+	s.nav.reset("library")
+	tt.Frame()
+	var seen []float64
+	for range 16 {
+		seen = append(seen, band())
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	for i := 1; i < len(seen); i++ {
+		if seen[i] > seen[i-1]+1 {
+			t.Fatalf("the backdrop brightened from %.1f to %.1f (frame %d) on its way out: %.1f", seen[i-1], seen[i], i, seen)
+		}
+	}
+}
