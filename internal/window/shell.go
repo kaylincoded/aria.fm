@@ -310,7 +310,7 @@ func (s *Shell) pageStack(c *ui.Context, w float32) {
 		// for the pointer and for assistive technology both, and it keeps
 		// its state either way.
 		base := s.card(c, "base").Background(s.k.Background)
-		base.Opacity(base.AnimateTo("fade", at(covered, 0, 1), pageFade))
+		base.Opacity(stackFade(base, !covered))
 		settled := base.Settled("fade")
 		m.baseWhole = !covered && settled
 		s.navTransitioning = s.navTransitioning || !settled
@@ -335,7 +335,7 @@ func (s *Shell) pageStack(c *ui.Context, w float32) {
 				if !reduceMotion(c) {
 					card.Transition(pageTransition)
 				}
-				card.Opacity(card.AnimateTo("fade", at(front, 1, 0), pageFade))
+				card.Opacity(stackFade(card, front))
 				settled := card.Settled("fade") && !card.Transitioning()
 				s.navTransitioning = s.navTransitioning || !settled
 				card.Disabled(!front).Hidden(!front && settled)

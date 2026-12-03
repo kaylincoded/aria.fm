@@ -360,3 +360,59 @@ func TestBackdropOnlyDarkensLeavingForTheLibrary(t *testing.T) {
 		}
 	}
 }
+
+// Back from an album to its artist, the page stack fades through: the album
+// is gone before the artist comes in. Cross-faded, both showed at once, the
+// album's title over the artist's name and its rows over the artist's
+// (aria.fm-ea44).
+func TestBackFromAnAlbumFadesThrough(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 900, false)
+	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	restPage(tt)
+	name, ok := tt.Find("Popular")
+	if !ok {
+		t.Fatalf("no artist page: %q", tt.Texts())
+	}
+	s.navigate(route{kind: "album", id: "al-1"})
+	restPage(tt)
+	title, ok := tt.Find("Creature In The Black Night")
+	if !ok {
+		t.Fatalf("no album title: %q", tt.Texts())
+	}
+	// The brightest of a box, against its brightest at rest.
+	brightest := func(r ui.Rect) float64 {
+		img := tt.Image()
+		sc := float32(img.Bounds().Dx()) / 1280
+		best := 0.0
+		for y := int(r.Y * sc); y < int((r.Y+r.H)*sc); y++ {
+			for x := int(r.X * sc); x < int((r.X+r.W)*sc); x++ {
+				c := img.RGBAAt(x, y)
+				best = max(best, 0.299*float64(c.R)+0.587*float64(c.G)+0.114*float64(c.B))
+			}
+		}
+		return best
+	}
+	// Both boxes where the other page has nothing bright of its own.
+	albumRest := brightest(title)
+	s.nav.back()
+	tt.Frame()
+	var album, artist []float64
+	for range 16 {
+		album = append(album, brightest(title))
+		artist = append(artist, brightest(name))
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	artistRest := artist[len(artist)-1]
+	// Each box holds text of both pages, one where the other's title is:
+	// faded through, there is a frame where neither page shows, both
+	// boxes down to the backdrop; cross-faded, there never is.
+	gap := 1.0
+	for i := range album {
+		gap = min(gap, max(album[i]/albumRest, artist[i]/artistRest))
+	}
+	if gap > 0.4 {
+		t.Errorf("no frame without both pages: at best %.0f%% of one showed; album %.0f, artist %.0f", gap*100, album, artist)
+	}
+}
