@@ -69,3 +69,69 @@ func TestAlbumTrackPanelHasTheFrostedHero(t *testing.T) {
 		t.Errorf("the album page's track panel draws no frosted hero (same pixel %v with and without a frost rendition)", b0)
 	}
 }
+
+// From an artist to one of its albums, the frost is in hand (the album
+// shares the artist's hero), and the track panel shows it from the start:
+// under the page's cross-fade the slices paint in a layer whose painter has
+// moved them, and the frost, placed in the window's coordinates, drew off
+// there and jumped home as the transition ended (aria.fm-nkch).
+func TestAlbumFromItsArtistHasItsFrostThroughTheTransition(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 900, false)
+	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	restPage(tt)
+	s.navigate(route{kind: "album", id: "al-1"})
+	tt.Frame()
+	// Answers land without moving the clock, which settle would run past
+	// the transition.
+	pump := func() {
+		for {
+			select {
+			case fn := <-testUpdates:
+				fn()
+				tt.Frame()
+			case <-time.After(30 * time.Millisecond):
+				return
+			}
+		}
+	}
+	pump()
+	// The panel right of a row's title, where only the panel and its frost
+	// paint.
+	panel := func() float64 {
+		r, ok := tt.Find("Midnight Lucidity")
+		if !ok {
+			return -1
+		}
+		img := tt.Image()
+		sc := float32(img.Bounds().Dx()) / 1280
+		x0, y0 := int((r.X+350)*sc), int((r.Y+2)*sc)
+		var sum, n float64
+		for y := y0; y < y0+int(10*sc); y++ {
+			for x := x0; x < x0+int(50*sc); x++ {
+				c := img.RGBAAt(x, y)
+				sum += 0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)
+				n++
+			}
+		}
+		return sum / n
+	}
+	var seen []float64
+	for range 40 {
+		if v := panel(); v >= 0 {
+			seen = append(seen, v)
+		}
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+		pump()
+	}
+	if len(seen) == 0 {
+		t.Fatalf("the album's rows never showed: %q", tt.Texts())
+	}
+	rest := seen[len(seen)-1]
+	for i, v := range seen {
+		if v < rest-1.5 {
+			t.Fatalf("the panel read %.1f (frame %d), below where it rests, %.1f: its frost was off during the transition: %.1f", v, i, rest, seen)
+		}
+	}
+}

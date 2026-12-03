@@ -224,18 +224,25 @@ func (s *Shell) albumPanel(c *ui.Context, st *albumState, first, last bool, fn f
 // top and bottom are the slice's corner radii.
 func (s *Shell) frostSlice(c *ui.Context, slice ui.Element, heroURL string, stage ui.Rect, top, bottom float32) {
 	bmp := s.art.frost(heroURL)
-	_, wh := c.Size()
+	ww, wh := c.Size()
 	// A slice built after the frost has loaded shows it at once (imgFade):
-	// a row scrolled into view doesn't fade in again.
-	ready := bmp != nil && stage.W > 0
-	fade := imgFade(c, slice, ready)
-	if !ready {
+	// a row scrolled into view doesn't fade in again. The fade follows the
+	// bitmap alone, so a frost in hand, as coming from the album's artist,
+	// starts whole rather than fading in again behind a first frame with no
+	// list box to place it by (aria.fm-nkch).
+	fade := imgFade(c, slice, bmp != nil)
+	if bmp == nil || stage.W <= 0 {
 		return
 	}
 	iw, ih := bmp.Size()
 	dst := coverAnchored(ui.Rect{X: stage.X, Y: stage.Y, W: stage.W, H: wh}, iw, ih, 0.2)
+	shown := intersectRect(stage, ui.Rect{W: ww, H: wh})
 	tint := ui.RGBA(255, 255, 255, frostOpacity*fade)
 	slice.Draw(func(p *ui.Painter, r ui.Rect) {
+		// Placed from the painter, as frostPanel's: under the page's
+		// cross-fade the slices paint in a layer whose painter has moved
+		// them, and the frost drew off until it ended (aria.fm-nkch).
+		at := frostAt(p, dst, shown)
 		// A clip has one radius for all four corners, so a slice round at
 		// one end only is the slice's own rectangle and, inside it, a
 		// rounded one that runs past its square end.
@@ -249,7 +256,7 @@ func (s *Shell) frostSlice(c *ui.Context, slice ui.Element, heroURL string, stag
 		}
 		p.Clip(r, 0, func() {
 			p.Clip(shape, max(top, bottom), func() {
-				p.ImageRegion(bmp, ui.Rect{}, dst, ui.ImageOptions{Tint: tint})
+				p.ImageRegion(bmp, ui.Rect{}, at, ui.ImageOptions{Tint: tint})
 			})
 		})
 	})

@@ -80,11 +80,7 @@ func (s *Shell) frostPanel(c *ui.Context, key, heroURL string, stage ui.Rect, pa
 			// frames that paint the panel without building it, as a page
 			// leaving on Back, where its Element is a past pass's and MyGo
 			// ends the app for a read of it (aria.fm-3jw4).
-			at := dst
-			if v := p.Visible(); v.W > 0 && v.H > 0 && shown.W > 0 && shown.H > 0 {
-				at.X += v.X - shown.X
-				at.Y += v.Y - shown.Y
-			}
+			at := frostAt(p, dst, shown)
 			p.Clip(r, rounded, func() {
 				p.ImageRegion(bmp, ui.Rect{}, at, ui.ImageOptions{Tint: tint})
 			})
@@ -183,6 +179,20 @@ func (a *artwork) renderFrost(url string) (bmp *ui.Bitmap, none bool) {
 		return nil, false
 	}
 	return bmp, false
+}
+
+// frostAt returns dst, the frost's box in the window's DIPs, where the
+// painter p draws it: moved as far as the painter has moved the scroller's
+// clip from shown, that clip as the window shows it. That is no distance
+// painting flat; in a fading ancestor's layer it is to the layer's corner
+// (aria.fm-9qcw). Only the painter is read, as a Draw callback may run in a
+// frame that didn't build its element (aria.fm-3jw4).
+func frostAt(p *ui.Painter, dst, shown ui.Rect) ui.Rect {
+	if v := p.Visible(); v.W > 0 && v.H > 0 && shown.W > 0 && shown.H > 0 {
+		dst.X += v.X - shown.X
+		dst.Y += v.Y - shown.Y
+	}
+	return dst
 }
 
 // intersectRect returns the part of a inside b, empty when they don't meet.
