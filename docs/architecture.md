@@ -74,26 +74,37 @@ named steps in order: `openLive` (or `openFixture` for `-fixture`),
    afterwards whether one is held, so the app cannot log it
    (aria.fm-i24e.33). For a report of two aria.fm windows or two Connect
    devices, these are the ways it happens.
-   Read from MyGo v0.9.1's `single_instance.go`, unchanged since v0.7.3
-   (aria.fm-rp0p):
+   Read from MyGo v0.11.1's `single_instance.go`, which since v0.9.2 locks
+   a file rather than a socket (aria.fm-c8do):
 
-   - The lock is a Unix socket, `mygo-<uid>-<12 hex>.sock`, in the first of
-     `$XDG_RUNTIME_DIR`, the temp directory and `/tmp` where its path stays
-     under 100 bytes. Where it cannot be made, no lock is held: no writable
-     directory among those; on Windows a `%TEMP%` whose socket path reaches
-     100 bytes, which a user name of about 46 characters does; a Windows
-     before 10 1803, which has no Unix sockets.
+   - The lock is the system's lock on `mygo-<uid>-<12 hex>.lock`, beside the
+     socket `mygo-<uid>-<12 hex>.sock` that carries a later launch's
+     command line to the holder, in the first of `$XDG_RUNTIME_DIR`, the
+     temp directory and `/tmp` where the socket's path stays under 100
+     bytes. Where the lock file cannot be opened or locked, no lock is held:
+     no writable directory among those; on Windows a `%TEMP%` whose socket
+     path reaches 100 bytes, which a user name of about 46 characters does,
+     sends both files to `/tmp`, which Windows rarely has.
    - Two launches that do not share that directory do not share a lock: the
      Flatpak and a host package on one machine (the sandbox has its own
      runtime directory), a second Windows session with its own temp folder.
    - A packaged build and a `go build` one have different keys: the app's
      identifier is part of the key only when packaged.
-   - A first instance that does not answer within a second (stopped in a
-     debugger, suspended) loses its socket to the second launch.
-   - Five tries lost to another launch starting in the same moment.
+   - An aria.fm built on MyGo before v0.9.2 takes no lock file: a newer
+     launch beside it hands over when it answers on the socket, and runs
+     beside it when it does not.
+
+   What no longer makes two: the lock is held until the process exits, so a
+   first instance that does not answer within a second (starting, quitting
+   as for a restart or an update, stopped in a debugger) keeps it, and a
+   second launch waits for it to exit, logging `mygo: waiting for the other
+   instance` after 10 seconds. On a Windows without Unix sockets (before 10
+   1803) the lock still holds, but a second launch cannot hand over and
+   waits the same way.
 
    On Linux, `ls $XDG_RUNTIME_DIR/mygo-$(id -u)-*.sock` shows whether a
-   running instance holds a lock. `aria.log` is shared, so two instances
+   running instance takes command lines; the `.lock` file stays after it
+   exits, so its presence says nothing. `aria.log` is shared, so two instances
    show as two `aria.fm: logging to` lines with no `aria.fm shutting down`
    between them.
 2. `platform.SetupLogging()` (`internal/platform/applog*.go`) opens `aria.log` in MyGo's logs directory
