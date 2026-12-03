@@ -420,51 +420,50 @@ func TestColdArtistSectionsDoNotWaitLongForAFrost(t *testing.T) {
 	}
 }
 
-// The artist page's sections rise their 6 DIPs on the sections' beat at full
-// opacity. Faded, each section painted in a MyGo layer of its own, which on
-// the GPU, at some widths, was drawn 12 DIPs above the layout for the fade's
-// length and then snapped down (aria.fm-ya9g).
-func TestArtistSectionsRiseWithoutFading(t *testing.T) {
-	s, tt, _ := newTestShell(t, 1280, 900, false)
-	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
-	s.navigate(route{kind: "artist", id: fixtureArtistID})
-	restPage(tt)
-	r, ok := tt.Find("Popular")
-	if !ok {
-		t.Fatalf("no Popular: %q", tt.Texts())
-	}
-	// The brightest of the heading, where it rests.
-	heading := func(y float32) float64 {
+// The artist page's sections fade in where they rest, without the 6 DIP
+// rise: fading and rising at once, each section painted in a MyGo layer
+// that the GPU, at some widths, drew 12 DIPs above the layout for the
+// entrance's length (aria.fm-ya9g, aria.fm-tt8o).
+func TestArtistSectionsFadeWithoutRising(t *testing.T) {
+	RegisterFonts()
+	var since time.Time
+	tt := ui.NewTester(func(c *ui.Context) {
+		if since.IsZero() {
+			since = c.Now()
+		}
+		ui.Column(c).Fill().Background(ui.RGBA(0, 0, 0, 1)).Padding(40).Children(func() {
+			sectionFade(c, ui.Column(c.Key("section")), since, 0).Children(func() {
+				ui.Text(c, "Popular").FontSize(32).TextColor(ui.RGBA(255, 255, 255, 1))
+			})
+		})
+	}, 400, 200)
+	tt.Frame()
+	ink := func() (float64, float32) {
+		r, ok := tt.Find("Popular")
+		if !ok {
+			t.Fatalf("no text: %q", tt.Texts())
+		}
 		img := tt.Image()
-		sc := float32(img.Bounds().Dx()) / 1280
+		sc := float32(img.Bounds().Dx()) / 400
 		best := 0.0
-		for py := int(y * sc); py < int((y+r.H)*sc); py++ {
-			for px := int(r.X * sc); px < int((r.X+r.W)*sc); px++ {
-				c := img.RGBAAt(px, py)
+		for y := int(r.Y * sc); y < int((r.Y+r.H)*sc); y++ {
+			for x := int(r.X * sc); x < int((r.X+r.W)*sc); x++ {
+				c := img.RGBAAt(x, y)
 				best = max(best, 0.299*float64(c.R)+0.587*float64(c.G)+0.114*float64(c.B))
 			}
 		}
-		return best
+		return best, r.Y
 	}
-	rest, restY := heading(r.Y), r.Y
-	// A fresh visit: its entrance starts over.
-	s.nav.back()
-	restPage(tt)
-	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	tt.Advance(80 * time.Millisecond) // inside the 300ms entrance
 	tt.Frame()
-	// Past the page's own cross-fade, inside the sections' entrance.
-	for range 12 {
-		tt.Advance(16 * time.Millisecond)
-		tt.Frame()
+	mid, midY := ink()
+	tt.Advance(time.Second)
+	tt.Frame()
+	rest, restY := ink()
+	if d := midY - restY; d > 0.5 || d < -0.5 {
+		t.Errorf("the section at %.1f mid-entrance, %.1f at rest: it moved", midY, restY)
 	}
-	r2, ok := tt.Find("Popular")
-	if !ok {
-		t.Fatalf("no Popular mid-entrance: %q", tt.Texts())
-	}
-	if r2.Y < restY {
-		t.Errorf("Popular at %.1f mid-entrance, above where it rests (%.1f): it should rise into place", r2.Y, restY)
-	}
-	if got := heading(r2.Y); got < rest*0.9 {
-		t.Errorf("Popular at %.0f of its %.0f mid-entrance: the sections faded", got, rest)
+	if mid > rest*0.9 {
+		t.Errorf("the section at %.0f of its %.0f mid-entrance: it did not fade", mid, rest)
 	}
 }

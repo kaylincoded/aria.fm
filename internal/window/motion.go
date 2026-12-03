@@ -381,13 +381,14 @@ func sectionIn(c *ui.Context, e ui.Element, since time.Time, i int) ui.Element {
 	return e.Opacity(p).Translate(0, 6*(1-p))
 }
 
-// sectionRise is sectionIn's rise without its fade: a section rises its
-// 6px on the same beat at full opacity. sectionIn's fade paints the
-// section into a MyGo layer of its own, which on the GPU, at some widths,
-// was drawn 12 DIPs above the layout for the length of the fade and then
-// snapped down: the artist page jumped on open (aria.fm-ya9g). The artist page's
-// sections, wide and many, use this.
-func sectionRise(c *ui.Context, e ui.Element, since time.Time, i int) ui.Element {
+// sectionFade is sectionIn's fade without its rise: a section fades in on
+// the same beat where it rests. Fading and rising at once, a section painted
+// into a MyGo layer that, on the GPU at some widths, was drawn 12 DIPs above
+// the layout for the length of the entrance and then snapped down: the
+// artist page jumped on open (aria.fm-ya9g). Without the fade it could not
+// be made to jump, nor faded without the rise, which keeps the fade the
+// entrance reads by (aria.fm-tt8o). The artist page's sections use this.
+func sectionFade(c *ui.Context, e ui.Element, since time.Time, i int) ui.Element {
 	if reduceMotion(c) || since.IsZero() {
 		return e
 	}
@@ -401,7 +402,7 @@ func sectionRise(c *ui.Context, e ui.Element, since time.Time, i int) ui.Element
 	if t > 0 {
 		p = float32(1 - (1-t)*(1-t)*(1-t))
 	}
-	return e.Translate(0, 6*(1-p))
+	return e.Opacity(p)
 }
 
 // loaderSpin is lucide's Loader2 with animate-spin: the three-quarter arc
