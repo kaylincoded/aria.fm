@@ -43,7 +43,7 @@ func (s *Shell) frostPanel(c *ui.Context, key, heroURL string, stage ui.Rect, pa
 	// every frame of a scroll, and placing the frost from it drew it a
 	// frame behind — the flicker on scroll.
 	bmp := s.art.frost(heroURL)
-	_, wh := c.Size()
+	ww, wh := c.Size()
 	// FrostPanel fades its copy in over 300ms once it has loaded. The fade
 	// follows the bitmap alone: a frost already in hand, as on a page
 	// visited before, starts whole rather than fading in again behind a
@@ -62,20 +62,28 @@ func (s *Shell) frostPanel(c *ui.Context, key, heroURL string, stage ui.Rect, pa
 		iw, ih := bmp.Size()
 		dst := coverAnchored(ui.Rect{X: stage.X, Y: stage.Y, W: stage.W, H: wh}, iw, ih, 0.2)
 		tint := ui.RGBA(255, 255, 255, frostOpacity*fade)
+		// The scroller's box as the window shows it: the clip the panel
+		// paints in, when nothing else clips the page.
+		shown := intersectRect(stage, ui.Rect{W: ww, H: wh})
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {
-			// dst is in the window's DIPs, and r is the panel's box where
-			// the painter draws it. Those agree when the panel paints flat.
-			// An ancestor fading (the section's entrance, the page's
-			// cross-fade) paints it into a layer of its own, whose painter
-			// has moved everything, r included, to the layer's corner: the
-			// frost drew a sidebar's width off and jumped home when the
-			// fade ended (aria.fm-9qcw). The panel's layout box is the
-			// window's even then, so r less that box is how far the painter
-			// has moved, and the frost moves with it.
+			// dst is in the window's DIPs. The painter draws there when the
+			// panel paints flat, but an ancestor fading (the section's
+			// entrance, the page's cross-fade) paints it into a layer of its
+			// own, whose painter has moved everything to the layer's corner:
+			// the frost drew a sidebar's width off and jumped home when the
+			// fade ended (aria.fm-9qcw). The painter's clip is the
+			// scroller's box wherever it has moved it, so the clip less that
+			// box as the window shows it is how far the painter has moved,
+			// and the frost moves with it.
+			//
+			// Only the painter is read here: this callback also runs in
+			// frames that paint the panel without building it, as a page
+			// leaving on Back, where its Element is a past pass's and MyGo
+			// ends the app for a read of it (aria.fm-3jw4).
 			at := dst
-			if lb := panel.LayoutBounds(); lb.W > 0 {
-				at.X += r.X - lb.X
-				at.Y += r.Y - lb.Y
+			if v := p.Visible(); v.W > 0 && v.H > 0 && shown.W > 0 && shown.H > 0 {
+				at.X += v.X - shown.X
+				at.Y += v.Y - shown.Y
 			}
 			p.Clip(r, rounded, func() {
 				p.ImageRegion(bmp, ui.Rect{}, at, ui.ImageOptions{Tint: tint})
@@ -164,4 +172,14 @@ func (a *artwork) renderFrost(url string) (bmp *ui.Bitmap, none bool) {
 		return nil, false
 	}
 	return bmp, false
+}
+
+// intersectRect returns the part of a inside b, empty when they don't meet.
+func intersectRect(a, b ui.Rect) ui.Rect {
+	x0, y0 := max(a.X, b.X), max(a.Y, b.Y)
+	x1, y1 := min(a.X+a.W, b.X+b.W), min(a.Y+a.H, b.Y+b.H)
+	if x1 <= x0 || y1 <= y0 {
+		return ui.Rect{}
+	}
+	return ui.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
 }

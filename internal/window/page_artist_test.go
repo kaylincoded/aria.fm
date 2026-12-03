@@ -306,3 +306,26 @@ func TestRevisitedArtistFrostHoldsThroughTheEntrance(t *testing.T) {
 	}
 	shot(t, tt, "artist-revisit-frost")
 }
+
+// Back from an artist to the library, as a listener opening an artist from
+// the tracks pane does: the artist page leaves with an exit animation,
+// painted without being built, so the frost's Draw runs in a pass its
+// panel was not built in and must reach for nothing of that build. It
+// read the panel's layout box there, and MyGo ended the app
+// (aria.fm-3jw4).
+func TestBackFromAnArtistToTheLibrary(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 900, false)
+	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+	s.navigate(route{kind: "library"})
+	restPage(tt)
+	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	restPage(tt)
+	s.nav.back()
+	for range 40 {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	if tt.HasText("Popular") {
+		t.Fatalf("back left the artist page up: %q", tt.Texts())
+	}
+}
