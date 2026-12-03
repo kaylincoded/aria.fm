@@ -119,11 +119,22 @@ func (a *artwork) frost(url string) *ui.Bitmap {
 		case bmp != nil:
 			return func() { a.keep(key, bmp, false) }, true
 		case none:
-			return nil, true
+			return func() { a.noFrost[url] = true }, true
 		}
 		return nil, false
 	})
 	return nil
+}
+
+// frostComing reports whether the frost of the hero at url is being made:
+// asked for (frost), not in hand, not failed and not known to be none.
+func (a *artwork) frostComing(url string) bool {
+	if url == "" || a.noFrost[url] {
+		return false
+	}
+	key := "frost:" + url
+	bmp, asked := a.m[key]
+	return asked && bmp == nil && a.failed[key] == nil
 }
 
 func (a *artwork) fetchFrost(url string) *ui.Bitmap {
