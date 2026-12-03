@@ -166,7 +166,12 @@ func (s *Shell) artistPage(c *ui.Context, r route, w float32) {
 	list := ui.List(c, &st.list, len(rows), s.art.firstRows(&st.list, func(i int) {
 		rows[i].build()
 	})).TrackScroll(&st.scroll).Grow(1).MinHeight(0).Padding(0, scrollGutter, 0, 0)
-	st.view = list.Bounds()
+	// The frost keeps the last box known: a page built again after a frame
+	// without its list (covered under another page) has none for a frame,
+	// and the popular panel lost its frost to a dark flash (aria.fm-6hos).
+	if b := list.Bounds(); b.W > 0 {
+		st.view = b
+	}
 }
 
 // artistRow is one row of the artist page's list: its key, which keeps its

@@ -27,6 +27,8 @@ type albumState struct {
 	center    string
 	aim       listAim
 	heroURL   string
+	// frostView is the list's last known box, which the frost is placed by.
+	frostView ui.Rect
 	// restSaid keeps the second fetch's failure to one toast, as the
 	// effect that toasts it runs once.
 	restSaid bool
@@ -192,6 +194,11 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 			})
 		}, tail).TrackScroll(&st.scroll).Grow(1).Padding(24, px+scrollGutter, 24, px)
 	st.aim.view = list.Bounds()
+	// The frost keeps the last box known: a page built again after a frame
+	// without its list (covered, or new) has none for a frame (aria.fm-6hos).
+	if st.aim.view.W > 0 {
+		st.frostView = st.aim.view
+	}
 }
 
 // albumPanel is one row's slice of the card the album's rows sit on:
@@ -212,7 +219,7 @@ func (s *Shell) albumPanel(c *ui.Context, st *albumState, first, last bool, fn f
 	}
 	panel := ui.Column(c).Key("panel").Padding(top, 8, bottom, 8).Radius(topRound, topRound, bottomRound, bottomRound).Clip().
 		Background(theme.WithAlpha(k.Card, 0.4)).BorderWidth(topEdge, 1, bottomEdge, 1).BorderColor(theme.WithAlpha(k.Border, 0.5))
-	s.frostSlice(c, panel, st.heroURL, st.aim.view, topRound, bottomRound)
+	s.frostSlice(c, panel, st.heroURL, st.frostView, topRound, bottomRound)
 	panel.Children(fn)
 }
 
@@ -231,18 +238,20 @@ func (s *Shell) frostSlice(c *ui.Context, slice ui.Element, heroURL string, stag
 	// starts whole rather than fading in again behind a first frame with no
 	// list box to place it by (aria.fm-nkch).
 	fade := imgFade(c, slice, bmp != nil)
-	if bmp == nil || stage.W <= 0 {
+	if bmp == nil {
 		return
 	}
-	iw, ih := bmp.Size()
-	dst := coverAnchored(ui.Rect{X: stage.X, Y: stage.Y, W: stage.W, H: wh}, iw, ih, 0.2)
-	shown := intersectRect(stage, ui.Rect{W: ww, H: wh})
+	// Placed from the painter, as frostPanel's: under the page's cross-fade
+	// the slices paint in a layer whose painter has moved them, and the
+	// frost drew off until it ended (aria.fm-nkch); with no list box yet,
+	// on the page's first frames, it went missing (aria.fm-6hos).
+	place := frostPlacer(bmp, stage, ww, wh)
 	tint := ui.RGBA(255, 255, 255, frostOpacity*fade)
 	slice.Draw(func(p *ui.Painter, r ui.Rect) {
-		// Placed from the painter, as frostPanel's: under the page's
-		// cross-fade the slices paint in a layer whose painter has moved
-		// them, and the frost drew off until it ended (aria.fm-nkch).
-		at := frostAt(p, dst, shown)
+		at, ok := place(p)
+		if !ok {
+			return
+		}
 		// A clip has one radius for all four corners, so a slice round at
 		// one end only is the slice's own rectangle and, inside it, a
 		// rounded one that runs past its square end.
