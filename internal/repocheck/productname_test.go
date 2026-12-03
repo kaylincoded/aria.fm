@@ -83,14 +83,14 @@ var productNameGo = []string{"cmd/", "app/", "internal/", "pkg/"}
 var nameAsValue = map[string][]string{
 	// The wordmark: "aria" and ".fm" are two runs side by side, the second
 	// in the accent color.
-	"cmd/aria.fm/chrome.go": {"aria"},
-	"cmd/aria.fm/stages.go": {"aria"},
+	"internal/window/chrome.go": {"aria"},
+	"internal/window/stages.go": {"aria"},
 	// The native palette's id in settings.json's ui.theme, and the pattern
 	// a theme reference is held to.
-	"cmd/aria.fm/themepref.go":      {"aria"},
-	"cmd/aria.fm/fixture_prefs.go":  {"aria"},
-	"internal/settings/settings.go": {"aria"},
-	"app/preferences.go":            {`^(?:aria|omarchy|(?:builtin|custom):[a-z0-9]+(?:-[a-z0-9]+)*)$`},
+	"internal/window/themepref.go":     {"aria"},
+	"internal/window/fixture_prefs.go": {"aria"},
+	"internal/settings/settings.go":    {"aria"},
+	"app/preferences.go":               {`^(?:aria|omarchy|(?:builtin|custom):[a-z0-9]+(?:-[a-z0-9]+)*)$`},
 	// The MPRIS bus name's last element: org.mpris.MediaPlayer2.aria.
 	"app/mpris_bridge.go": {"aria"},
 }

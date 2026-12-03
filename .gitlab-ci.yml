@@ -37,7 +37,7 @@ stages:
 check:
   <<: *linux-toolchain
   stage: check
-  # The desktop's runner (tag self-hosted): cmd/aria.fm's tests draw every
+  # The desktop's runner (tag self-hosted): internal/window's tests draw every
   # frame in software across all cores, about nine minutes there and well
   # past go test's default on a 2-vCPU shared runner (aria.fm-i24e.36). The
   # job waits for that runner when the desktop is off.
@@ -45,7 +45,7 @@ check:
   script:
     # MyGo's text engine on Linux is Pango, dlopened. Without it MyGo falls
     # back to a stub that sets every rune half an em wide, and the layout
-    # tests in cmd/aria.fm measure that instead of the app's fonts.
+    # tests in internal/window measure that instead of the app's fonts.
     - apt-get install -y --no-install-recommends libpangocairo-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core
     # cdylib is a compile-time go:embed dep on linux — fetch the pinned
     # prebuilt before any go build/test (no cargo here anymore).
@@ -56,11 +56,11 @@ check:
     # lostcancel, unusedresult, structtag, unreachable and so on) ran for
     # darwin and windows in the cross gates at the end and for the target
     # that ships from this runner not at all, so a finding in a linux-only
-    # file passed every gate (aria.fm-i24e.25). cmd/aria.fm runs longer
+    # file passed every gate (aria.fm-i24e.25). internal/window runs longer
     # than go test's 10-minute default on a small shared runner, so the
     # limit is the gates' own (aria.fm-i24e.36). -cover, and the log kept,
     # so the coverage gate below reads this run instead of running the
-    # whole suite a second time (aria.fm-i24e.37). cmd/aria.fm's tests run
+    # whole suite a second time (aria.fm-i24e.37). internal/window's tests run
     # split over 8 processes, its coverage merged into the package's one
     # line: about a minute and a half instead of nine, and a per-process
     # ceiling on what MyGo's Testers leak (aria.fm-2uga, aria.fm-pq56).

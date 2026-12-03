@@ -9,7 +9,7 @@
 It was written for the web frontend, and what was built from it (the motion
 tokens, the page stack's slide, the hero's cross-fade, the shader backdrop
 behind detail pages, the theme cross-fade) has since been ported to the native
-app with the rest of the interface (aria.fm-i24e). In `cmd/aria.fm/` that is
+app with the rest of the interface (aria.fm-i24e). In `internal/window/` that is
 `motion.go`, `nav.go`, `herofade.go`, `hero.go`, `shader.go`, `backdropblur.go`
 and `themefade.go`, drawn with MyGo's `ui` package: there is no React, no
 Tailwind, no Electron and no WebGL context in the app. Library choices and

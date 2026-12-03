@@ -1,0 +1,159 @@
+package window
+
+import (
+	"time"
+
+	"aria.fm/internal/theme"
+	"aria.fm/pkg/types"
+	"github.com/egoist/mygo/ui"
+)
+
+// The parts of shell, one per owner (aria.fm-supe.3). shell embeds each, so
+// s.st and the rest read as they did; the declaration says who writes what.
+
+// shellServices is what the shell works through: made once by newShell and
+// main, and not reassigned after the first frame, so a goroutine may read it.
+// What it points at keeps its own rules (artwork locks its cache; the backend
+// is safe from any goroutine).
+type shellServices struct {
+	b      Backend
+	update func(func())
+	art    *artwork
+	// rig is the rig log's probe, nil unless $ARIA_RIG_LOG is set (rig.go).
+	rig *rigProbe
+	// uiPrefs is ui.json, the sidebar and zoom choices (uiprefs.go); nil
+	// keeps them for this run only.
+	uiPrefs *uiPrefs
+	// relaunch restarts the app (MyGo's App.Relaunch), lib/shellRestart's
+	// restartShell; nil where there is no shell to ask (canRestart false).
+	relaunch func()
+}
+
+// sessionView is the account and the link to aria.fm's service as the
+// window knows them, from the backend's session and reach events.
+type sessionView struct {
+	acct account
+	// conn is the link to aria.fm's service and the two connectivity axes,
+	// which the stages, ConnectionBanner and the bar's transport read
+	// (reach.go, aria.fm-epux.8).
+	conn conn
+	// wasSignedIn is the account as the last frame found it, and epoch
+	// counts the sessions ended (session.go): what was asked of the backend
+	// for one must not land in the next.
+	wasSignedIn bool
+	epoch       int
+	// profileAsked and avatarWarmed are warmAccount's: the profile was
+	// asked for this sign-in, and its avatar after it landed.
+	profileAsked, avatarWarmed bool
+}
+
+// playingView is what is playing and what the listener asked to play, from
+// playback, queue and radio events and the transport's own in-flight
+// guards.
+type playingView struct {
+	st nowPlaying
+	// queued is how many tracks the listener queued by hand (queue:state's
+	// Queued), the queue button's badge.
+	queued int
+	// radioOn and radioSeed are lib/radioState: radio:started and
+	// radio:stopped.
+	radioOn   bool
+	radioSeed string
+	// pendingPlayURI is the row a play was asked for and hasn't started,
+	// which shows a spinner; pendingPlay is what clears it (bar.go).
+	pendingPlayURI string
+	pendingPlay    pendingPlay
+	// playTog is the play/pause toggle's in-flight guard (playtoggle.go).
+	playTog playToggle
+	// wheelMS and wheelAt are the seek a wheel over the seek line will
+	// send, and when (wheelSeek); wheelAt is zero with none pending.
+	wheelMS int
+	wheelAt time.Time
+}
+
+// contentView is the pages: where navigation is, what each page loaded and
+// keeps between frames, and the lists and toasts drawn over them.
+type contentView struct {
+	nav nav
+	// navTransitioning is lib/nav's transitioning, which App.tsx passes to
+	// PageStack as `animating`: true while a push or pop is in flight. The
+	// 0.8.x app read it to drop the cards' scrollbars while they
+	// translated, which MyGo's scrollers have no switch for
+	// (aria.fm-epux.9), so it is the one place that knows a slide is
+	// running and nothing drawn reads it. The test harness waits on it.
+	navTransitioning bool
+	cache            map[string]*loaded
+	pageStates       map[string]any
+	lib              librarySet
+	songs            likedSongs
+	tab              string
+	toasts           toasts
+	menu             menuState
+	// gutters are the scrollers gutterWhileOverflowing keeps (chrome.go).
+	gutters map[string]*overflowScroll
+	// focus is the album row the next album page centers once
+	// (hintFocusTrack, album.go).
+	focus focusTrack
+}
+
+// chromeView is the window around the pages: the theme, the sidebar, and
+// which panels, dialogs and drawers are open.
+type chromeView struct {
+	k theme.Tokens
+	// uiTheme is MyGo's theme as the app sets it each frame (focusTheme).
+	uiTheme ui.Theme
+	// sidebarMode is App.tsx's: "auto" (a rail below md, expanded above,
+	// the default) until the user picks "rail" or "expanded", which then
+	// holds at every width — so the rail's expand button expands even a
+	// narrow window (aria.fm-b0a4). Kept in ui.json (uiprefs.go), where
+	// the 0.8.x app kept it in localStorage (aria.fm-epux.12).
+	sidebarMode     string
+	navOpen         bool
+	moreOpen        bool
+	queueOpen       bool
+	lyricsOpen      bool
+	paletteOpen     bool
+	preferencesOpen bool
+	confirmSignOut  bool
+	// newPlaylistOpen asks playlistOps' dialog to create a playlist holding
+	// newPlaylistURIs; creditsFor asks the credits modal for a track.
+	newPlaylistOpen bool
+	newPlaylistURIs []string
+	creditsFor      *types.Track
+	// pendingClipboard is written to the clipboard at the next frame: menu
+	// actions run without the frame's context.
+	pendingClipboard string
+	// windowBlurred is whether the window has lost the keyboard focus, as
+	// its OnBlur and OnFocus say (watchWindowFocus): what moves only to be
+	// looked at stops for it (shader.go).
+	windowBlurred bool
+}
+
+// frameView is what the frame being built measured or read, which the
+// handlers that run inside it use; each frame sets it again.
+type frameView struct {
+	// now is the clock of the frame being built, which the handlers that
+	// run inside it anchor to.
+	now time.Time
+	// frame counts the views built and asker names who is asking load for
+	// what, which together tell a failed fetch's new askers from the ones
+	// still showing it (load.go, aria.fm-i24e.19.1).
+	frame uint64
+	asker string
+	// lightsOn and lightsLeft are this frame's traffic lights (readLights).
+	lightsOn   bool
+	lightsLeft float32
+	// stripOn is this frame's titleStrip: the back bar runs across the top
+	// and the rail's band needs no inset.
+	stripOn bool
+	// barNow is the bar's height this frame, 80 down to 40 as it collapses
+	// (nowPlayingBar), which the nav drawer stops at.
+	barNow float32
+	// spacePressed is Space this frame, claimed on the root (view), and
+	// space what tells a press from a held key's repeats (shortcuts.go).
+	spacePressed bool
+	space        spaceLatch
+	// seekBox and volumeBox are the bar's two sliders, which the keymap
+	// asks about the focus (arrow, shortcuts.go).
+	seekBox, volumeBox ui.Handle
+}

@@ -1,33 +1,13 @@
 # Source Tree Analysis — aria.fm
 
-**Updated:** 2026-11-13 (read against the tree, aria.fm-i24e.34)
+**Updated:** 2026-12-03 (the package split, aria.fm-supe.8)
 
 ```
 aria.fm/
 ├── cmd/
-│   ├── aria.fm/                  # ENTRY POINT — the app: the whole UI in MyGo's native ui package, app.App in-process
-│   │   ├── main.go               #   single-instance lock, logging, fonts, window, menu; -fixture for canned data
-│   │   ├── live.go               #   loadLive (startup seeds), emitter (App events → win.Update on the main thread)
-│   │   ├── backend.go            #   Backend: every app.App method the UI calls (the live app, the fixture and tests satisfy it)
-│   │   ├── shell.go, nav.go      #   signed-in layout, route stack, run/do (backend calls off the main thread)
-│   │   ├── load.go, libset.go    #   fetch-once values that redraw when they land; saved / followed state
-│   │   ├── state.go, bar.go      #   now-playing state and the bar
-│   │   ├── stages.go, signout.go #   signed-out / credential-less windows, account-blocked prompt
-│   │   ├── album.go, artist.go, playlist.go, station.go, library*.go, search*.go, lyrics.go, queue.go, …
-│   │   │                         #   one file per page or panel, each registering itself (registerPage / Panel / Overlay)
-│   │   ├── themepref.go, themefade.go, omarchy.go #   picking and applying a theme (the engine is internal/theme)
-│   │   ├── shader.go, frost.go, backdropblur.go, hero*.go, motion.go, zoom.go, …
-│   │   ├── uiprefs.go            #   ui.json: sidebar mode, zoom, notices already shown
-│   │   ├── oldinstall*.go        #   name a per-machine 0.8.x Windows install left behind
-│   │   ├── nowplaying*.go        #   macOS Now Playing and media keys on MyGo's NowPlaying (internal/nowplaying decides)
-│   │   ├── fixture*.go           #   canned data for -fixture and the tests
-│   │   ├── *_test.go             #   harness_test.go draws real frames (ARIA_SHOTS=<dir> saves PNGs); e2e and parity tests
-│   │   ├── icons_gen.go          #   generated lucide glyphs (tools/icons.txt → genicons.py)
-│   │   ├── fonts/                #   Creato Display + Louis George Café, go:embed'ed, with their licenses
-│   │   ├── testdata/             #   vibrant/: palette-extraction fixtures (themeschema/ is in internal/theme/testdata)
-│   │   ├── tools/                #   genicons.py and the parity_*.py checkers
-│   │   ├── PORTING.md            #   how the TSX was ported and where new UI code goes
-│   │   └── PARITY.md             #   per-file parity ledger against the deleted TSX, deliberate deviations included
+│   ├── aria.fm/                  # ENTRY POINT — main() and bootstrap: what starts, in order (aria.fm-supe.8)
+│   │   ├── main.go               #   arguments, single-instance lock, logging, the Electron hand-over, then MyGo
+│   │   └── bootstrap.go          #   the steps once MyGo is ready: open the backend and shell, show the window, start
 │   ├── finish-deb/               # finishes mygo's deb: postinst, desktop keys, control fields, copyright file
 │   ├── perf-harness/             # the in-process perf gate (scripts/perf-harness.sh)
 │   ├── signin-proof/             # the C-2 sign-in recording rig's Go half (keyring presence, redaction, verdict)
@@ -57,7 +37,7 @@ aria.fm/
 │   │   │                         #   windows; ARIA_LIBRESPOT_FFI is the only override
 │   │   └── embedded/             #   staged cdylibs (.gitignored; scripts/fetch-librespot-ffi.sh)
 │   ├── mpris/                    # MPRIS D-Bus service (linux; no-op stub elsewhere)
-│   ├── nowplaying/               # what macOS Now Playing shows and when (pure Go; the system side is MyGo's, in cmd/aria.fm)
+│   ├── nowplaying/               # what macOS Now Playing shows and when (pure Go; the system side is MyGo's, in internal/window)
 │   ├── radio/                    # autoplay station resolve + endless paging / dedup
 │   ├── secretstore/              # OS keyring for provider secrets (go-keyring)
 │   ├── settings/                 # settings.json (volume, cache cap, EQ, playback, auto-update, What's New)
@@ -70,6 +50,29 @@ aria.fm/
 │   ├── updater/                  # GitLab releases check, release manifest, minisign verify; AppImage/binary swap,
 │   │                             #   .app swap on macOS, NSIS installer on windows
 │   ├── upstream/                 # time spent waiting on remote services
+│   ├── window/                   # the native UI: the shell, its pages and panels, the fixture and UI tests
+│   │   ├── open.go, live.go      #   the startup steps bootstrap runs; loadLive (startup seeds)
+│   │   ├── listeners.go          #   App's typed events → the window, one listener per event type
+│   │   ├── backend.go            #   Backend: every app.App method the UI calls (the live app, the fixture and tests satisfy it)
+│   │   ├── shell.go, nav.go      #   signed-in layout, route stack, run/do (backend calls off the main thread)
+│   │   ├── load.go, libset.go    #   fetch-once values that redraw when they land; saved / followed state
+│   │   ├── state.go, bar.go      #   now-playing state and the bar
+│   │   ├── stages.go, signout.go #   signed-out / credential-less windows, account-blocked prompt
+│   │   ├── album.go, artist.go, playlist.go, station.go, library*.go, search*.go, lyrics.go, queue.go, …
+│   │   │                         #   one file per page or panel, each registering itself (registerPage / Panel / Overlay)
+│   │   ├── themepref.go, themefade.go, omarchy.go #   picking and applying a theme (the engine is internal/theme)
+│   │   ├── shader.go, frost.go, backdropblur.go, hero*.go, motion.go, zoom.go, …
+│   │   ├── uiprefs.go            #   ui.json: sidebar mode, zoom, notices already shown
+│   │   ├── oldinstall*.go        #   name a per-machine 0.8.x Windows install left behind
+│   │   ├── nowplaying*.go        #   macOS Now Playing and media keys on MyGo's NowPlaying (internal/nowplaying decides)
+│   │   ├── fixture*.go           #   canned data for -fixture and the tests
+│   │   ├── *_test.go             #   harness_test.go draws real frames (ARIA_SHOTS=<dir> saves PNGs); e2e and parity tests
+│   │   ├── icons_gen.go          #   generated lucide glyphs (tools/icons.txt → genicons.py)
+│   │   ├── fonts/                #   Creato Display + Louis George Café, go:embed'ed, with their licenses
+│   │   ├── testdata/             #   vibrant/: palette-extraction fixtures (themeschema/ is in internal/theme/testdata)
+│   │   ├── tools/                #   genicons.py and the parity_*.py checkers
+│   │   ├── PORTING.md            #   how the TSX was ported and where new UI code goes
+│   │   └── PARITY.md             #   per-file parity ledger against the deleted TSX, deliberate deviations included
 │   ├── webapi/                   # Spotify Web API client (typed; retry on 5xx/429; credits, lyrics)
 │   └── whatsnew/                 # "What's New" bullets from docs/releases front matter
 ├── pkg/types/spotify.go          # shared DTOs (Track, Album, PlaybackState, …)
@@ -112,7 +115,7 @@ required from `go.mod`, not directories in this tree.
   with `loadLive`.
 - **`app/app.go`** — every `Backend` call from the UI lands on an `App`
   method here or in a sibling file.
-- **`cmd/aria.fm/shell.go`** — UI root: `shell.view` draws the signed-in
+- **`internal/window/shell.go`** — UI root: `shell.view` draws the signed-in
   layout, or a stage when signed out.
 - **librespot-ffi `src/lib.rs`** (separate repo) — the C-ABI surface the Go
   `librespot` package dlopens.

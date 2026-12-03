@@ -4,12 +4,12 @@
 
 ## Executive summary
 
-aria.fm is one Go executable, `cmd/aria.fm`. Its whole UI is drawn with
-MyGo's native `ui` package (`github.com/egoist/mygo`, v0.9.1): no webview, no
+aria.fm is one Go executable, `cmd/aria.fm`. Its whole UI, `internal/window`,
+is drawn with MyGo's native `ui` package (`github.com/egoist/mygo`, v0.9.1): no webview, no
 HTTP server, no WebSocket, no Node or Bun. The UI calls `app.App` methods
 directly and receives App's events, typed (`app/events.go`), through an
 `app.Emitter` that hands each one to its listener on the window's main
-thread (`cmd/aria.fm/listeners.go`). `App` owns the subsystem handles, runs a
+thread (`internal/window/listeners.go`). `App` owns the subsystem handles, runs a
 2-second playback poll loop and a reachability watchdog, and drives the
 session-lifecycle state machine. Spotify playback itself runs inside a **Rust
 cdylib** (librespot 0.8, from the separate `librespot-ffi` repo) loaded at
@@ -28,7 +28,7 @@ the ones electron-builder gave them so installs in the field keep updating.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ aria.fm (cmd/aria.fm) — one process                                       │
+│ aria.fm (cmd/aria.fm + internal/window) — one process                     │
 │ ┌──────────────────────────────────────────────────────────────────────┐ │
 │ │ MyGo window, main thread                                               │ │
 │ │   shell.view: sidebar · page stack (nav) · now-playing bar · panels    │ │
@@ -157,7 +157,7 @@ named steps in order: `openLive` (or `openFixture` for `-fixture`),
    with the crash in `aria.log`, rather than leave a window over a dead loop
    (aria.fm-supe.4).
 
-## UI layer (`cmd/aria.fm`)
+## UI layer (`internal/window`)
 
 - **Threading.** Everything the view reads belongs to the main thread.
   Anything that may block (every `Backend` call) runs beside it:
@@ -180,10 +180,10 @@ named steps in order: `openLive` (or `openFixture` for `-fixture`),
   `omarchy.go`), the album-art shader backdrop and frosted panels
   (`shader.go`, `frost.go`, `backdropblur.go`), motion, zoom, shortcuts,
   context menus and the command palette all live in this package. Fonts are
-  `go:embed`ed from `cmd/aria.fm/fonts`.
+  `go:embed`ed from `internal/window/fonts`.
 - **Provenance.** Each surface is a port of a TSX component of the 0.8.x
-  app's React frontend, which is not in this tree: it is at tag `v0.8.2`. `cmd/aria.fm/PORTING.md` is how the port was done and where new
-  code goes; `cmd/aria.fm/PARITY.md` is the per-file parity ledger against
+  app's React frontend, which is not in this tree: it is at tag `v0.8.2`. `internal/window/PORTING.md` is how the port was done and where new
+  code goes; `internal/window/PARITY.md` is the per-file parity ledger against
   the old TSX, including deliberate deviations.
 
 ## Key flows
@@ -286,7 +286,7 @@ method in `app.go` guards these so the UI surface shrinks but never crashes.
 ## Testing strategy
 
 Go tests live beside their packages; `go test ./...` at the root runs them
-all (`task test` stages the cdylib first). `cmd/aria.fm` carries the bulk:
+all (`task test` stages the cdylib first). `internal/window` carries the bulk:
 layout tests that draw real frames through a test harness
 (`harness_test.go`; set `ARIA_SHOTS=<dir>` to write PNGs of what they draw),
 end-to-end tests against a fake backend, and parity tests against the old

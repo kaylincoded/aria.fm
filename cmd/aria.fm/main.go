@@ -13,8 +13,10 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"aria.fm/internal/logx"
 	"aria.fm/internal/migrate/electron"
 	"aria.fm/internal/platform"
+	"aria.fm/internal/window"
 )
 
 func main() {
@@ -49,11 +51,14 @@ func main() {
 	if len(args.Ignored) > 0 {
 		appLog.Warn("ignoring options it doesn't know", "options", fmt.Sprintf("%q", args.Ignored))
 	}
-	registerFonts()
-	openNotices = openNoticesFile
+	window.RegisterFonts()
+	window.EnableNotices()
 	mygo.App.WhenReady(func() { bootstrap(args) })
 	if err := mygo.App.Run(); err != nil {
 		appLog.Error("run", "err", err)
 		os.Exit(1)
 	}
 }
+
+// appLog is main's log area: startup and the event loop's end.
+var appLog = logx.Area("app")
