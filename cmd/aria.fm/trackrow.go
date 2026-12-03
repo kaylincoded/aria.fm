@@ -110,7 +110,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 						// album column below deliberately leaves only the
 						// first (aria.fm-i24e.19.23).
 						s.hintAlbum(&t.Album)
-						hintFocusTrack(t.Album.ID, t.URI)
+						s.hintFocusTrack(t.Album.ID, t.URI)
 						s.navAlbum(t.Album.ID)
 					}
 					if b.RightClicked() {

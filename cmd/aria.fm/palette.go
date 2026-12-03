@@ -606,7 +606,7 @@ func (s *shell) libraryRows(q string) ([]paletteRow, map[string]bool) {
 			// explicit verb.
 			r.onSelect = func() {
 				s.hintAlbum(&t.Album)
-				hintFocusTrack(t.Album.ID, t.URI)
+				s.hintFocusTrack(t.Album.ID, t.URI)
 				s.navAlbum(t.Album.ID)
 			}
 			// Library tracks play in the Liked Songs context, so Next keeps
@@ -706,7 +706,7 @@ func (s *shell) catalogRows(c *ui.Context, p *paletteState, q string, inLibrary 
 			menu: func() []menuItem { return s.trackMenu(&t) },
 			onSelect: func() {
 				s.hintAlbum(&t.Album)
-				hintFocusTrack(t.Album.ID, t.URI)
+				s.hintFocusTrack(t.Album.ID, t.URI)
 				s.navAlbum(t.Album.ID)
 			},
 			onPlay:  func() { s.playTrack(t.URI, t.Album.URI) },

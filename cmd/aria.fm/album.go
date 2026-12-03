@@ -38,7 +38,7 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 	st := pageState(s, r, func() *albumState { return &albumState{} })
 	// The hint is consumed on arrival, as takeFocusTrack does on mount; a
 	// fresh one re-aims a page that has been visited before.
-	if uri := takeFocusTrack(r.id); uri != "" {
+	if uri := s.takeFocusTrack(r.id); uri != "" {
 		st.focusURI, st.didScroll = uri, false
 	}
 	a, done, err := load(s, "album:"+r.id, func(b Backend) (*types.Album, error) { return b.GetAlbum(r.id) })
@@ -466,16 +466,17 @@ func nonEmpty(parts ...string) []string {
 
 // focusTrack is lib/hints.ts's: the row a navigation to an album means,
 // which the album page centers once. The command palette's track rows set
-// it (aria.fm-epux.4).
-var focusTrack struct{ albumID, uri string }
+// it (aria.fm-epux.4). It lives on contentView, not in a package var
+// (aria.fm-supe.3).
+type focusTrack struct{ albumID, uri string }
 
-func hintFocusTrack(albumID, uri string) { focusTrack.albumID, focusTrack.uri = albumID, uri }
+func (s *shell) hintFocusTrack(albumID, uri string) { s.focus = focusTrack{albumID, uri} }
 
-func takeFocusTrack(albumID string) string {
-	if focusTrack.albumID == "" || focusTrack.albumID != albumID {
+func (s *shell) takeFocusTrack(albumID string) string {
+	if s.focus.albumID == "" || s.focus.albumID != albumID {
 		return ""
 	}
-	uri := focusTrack.uri
-	focusTrack.albumID, focusTrack.uri = "", ""
+	uri := s.focus.uri
+	s.focus = focusTrack{}
 	return uri
 }
