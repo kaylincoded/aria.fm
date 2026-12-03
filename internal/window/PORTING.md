@@ -91,13 +91,16 @@ a design of your own, never drop a feature quietly.
 ## Where things go
 
 A new surface goes in a file of its own and registers itself; add rather
-than edit wherever you can:
+than edit wherever you can. The file's prefix says what it is
+(aria.fm-supe.8.3): `page_` for a route, `panel_` beside the pages,
+`overlay_` over everything, `component_` for a part surfaces are built
+from; the core files have none (doc.go lists them).
 
 | Need | Use |
 |---|---|
-| A page for a route | `registerPage("album", (*shell).albumPage)` in `init`, in your own file |
-| A side panel (queue) | `registerPanel` |
-| A dialog / stage over everything | `registerOverlay` |
+| A page for a route | `registerPage("album", (*Shell).albumPage)` in `init`, in a `page_` file of its own |
+| A side panel (queue) | `registerPanel`, in a `panel_` file |
+| A dialog / stage over everything | `registerOverlay`, in an `overlay_` file |
 | A Library tab | `libraryTabs["albums"] = …` |
 | Page state that survives frames | `pageState(s, r, func() *myState {…})` |
 | Feature state with no route | `featureState(s, "palette", …)` |
@@ -105,13 +108,13 @@ than edit wherever you can:
 | A backend call that acts | `s.do(name, failPrefix, fn)` (toasts the failure) or `s.run` |
 | Saved / followed state | `s.isSaved`, `s.ensureKnown`, `s.toggleSaved`, `s.preloadSaved` (libset.go) |
 | A toast | `s.toast(msg, toastInfo, "queue")` |
-| A context menu | `if el.RightClicked() { s.openMenu(el, s.albumMenu(&a)) }` — the four menus are in `menus.go` |
+| A context menu | `if el.RightClicked() { s.openMenu(el, s.albumMenu(&a)) }` — the four menus are in `component_menus.go` |
 | Navigation | `s.navAlbum(id)`, `s.navArtist`, `s.navPlaylist`, `s.navRadio(seed)`, `s.nav.back()` |
 | A track list | `s.trackRow(c, key, &t, trackRowOpts{…}, w)` — TrackRow.tsx with every prop |
 | Fixture data | methods on `*fixture`, in the `fixture_*.go` file for that area or a new one |
 
-`shell.go`, `bar.go`, `chrome.go`, `trackrow.go`, `menu.go`, `menus.go`,
-`libset.go`, `load.go`, `nav.go` and `theme.go` are shared by every surface:
+`shell.go`, `component_bar.go`, `component_chrome.go`, `component_trackrow.go`, `component_menu.go`, `component_menus.go`,
+`libset.go`, `load.go`, `nav.go` and `themepref.go` are shared by every surface:
 keep an edit there to what the change needs.
 
 All state belongs to the main thread. Never touch `s` from a goroutine:

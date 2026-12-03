@@ -143,7 +143,7 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 	}
 
 	// The page is one windowed list: the hero, a row for each track, and
-	// what closes it (tracklist.go, aria.fm-i24e.19.9). The rows sit on
+	// what closes it (component_tracklist.go, aria.fm-i24e.19.9). The rows sit on
 	// FrostPanel's translucent card, so track text never sits directly on
 	// the hero backdrop; a list has no element around its rows to be that
 	// card, so each row draws its slice of it, the frosted copy of the

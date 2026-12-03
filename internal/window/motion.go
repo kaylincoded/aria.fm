@@ -11,7 +11,7 @@ import (
 // (aria.fm-epux.9): PageStack.tsx's slide, NowPlayingBar's grow and
 // collapse, lib/progressGlide's seek clock, lib/motion's press spring,
 // FadeImg's fade-in and the equalizer's bars. The surfaces wearing them
-// call in from shell.go, bar.go, chrome.go and trackrow.go.
+// call in from shell.go, component_bar.go, component_chrome.go and component_trackrow.go.
 //
 // CSS's own timing functions, written out. MyGo's EaseOut and EaseIn are
 // cubics where CSS's are beziers, so a port reaching for ui.EaseOut would

@@ -102,7 +102,7 @@ func (s *Shell) stationPage(c *ui.Context, r route, w float32) {
 	}
 
 	// The page is one windowed list: the header, a row for each track, and
-	// what closes it (tracklist.go, aria.fm-i24e.19.9).
+	// what closes it (component_tracklist.go, aria.fm-i24e.19.9).
 	head := func() {
 		ui.Row(c.Key("header")).Gap(24).Margin(0, 0, 32-listGap, 0).Children(func() {
 			ui.Box(c).Size(192, 192).Shrink(0).Radius(rounded).Clip().Background(k.Secondary).

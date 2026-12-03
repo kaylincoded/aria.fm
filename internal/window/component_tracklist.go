@@ -11,7 +11,7 @@ import (
 // 3,000-track playlist cost 77ms, and 10,000 tracks never came to rest.
 //
 // A ui.List builds the rows in view and two beyond each edge, as Liked
-// Songs has from the start (trackList, library.go). It measures its rows
+// Songs has from the start (trackList, page_library.go). It measures its rows
 // as they show and estimates the rest from them, so the wrapping two-line
 // titles of these pages need nothing fixed. What it does need is to be the
 // scroller itself: a list as tall as its rows inside a ui.Scroll builds

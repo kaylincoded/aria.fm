@@ -165,7 +165,7 @@ func (a *account) setCache(cs types.CacheStats) {
 // share with it: lib/savedTracksPager.ts's store (the paged Liked Songs
 // list, its cursor, total and status), the library filter, and each tab's
 // place, which survives a detail page as the 0.8.x app's mounted
-// LibraryPage did. Its methods are in pager.go and librarytabs.go
+// LibraryPage did. Its methods are in component_pager.go and page_library_tabs.go
 // (aria.fm-epux.5).
 type likedSongs struct {
 	tracks []types.Track

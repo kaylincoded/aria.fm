@@ -290,14 +290,14 @@ func (s *Shell) addURIsToPlaylist(id, name string, uris []string) {
 }
 
 // requestNewPlaylist opens playlistOps' new-playlist dialog for uris, an
-// overlay (playlistops.go).
+// overlay (overlay_playlist_ops.go).
 func (s *Shell) requestNewPlaylist(uris []string) {
 	s.newPlaylistURIs = uris
 	s.newPlaylistOpen = true
 }
 
 // requestCredits is lib/creditsOps' trigger: it opens the credits modal
-// (credits.go) on t. Asked for from a palette row's menu, the palette
+// (overlay_credits.go) on t. Asked for from a palette row's menu, the palette
 // closes first, or it would stay open over the modal (aria.fm-i24e.19.26).
 func (s *Shell) requestCredits(t *types.Track) {
 	s.paletteOpen = false

@@ -9,7 +9,7 @@ import (
 
 // lib/entity.test.ts, case for case (aria.fm-cb0f.8). The native UI reads
 // the legacy shapes, so each SDK input goes through the same conversion a
-// search response does (searchresults.go) before the reader sees it.
+// search response does (page_search_results.go) before the reader sees it.
 
 // artUrl: picks by size when every image has one
 func TestArtURLPicksBySizeWhenEveryImageHasOne(t *testing.T) {

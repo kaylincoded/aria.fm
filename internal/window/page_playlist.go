@@ -101,7 +101,7 @@ func (s *Shell) playlistPage(c *ui.Context, r route, w float32) {
 		cur = s.st.track.URI
 	}
 	// The page is one windowed list: the hero, a row for each track, and
-	// what closes it (tracklist.go, aria.fm-i24e.19.9). A playlist may hold
+	// what closes it (component_tracklist.go, aria.fm-i24e.19.9). A playlist may hold
 	// the same track twice, which the position in the list's key keeps
 	// apart.
 	var tail func()

@@ -29,13 +29,13 @@ The file list was generated with
 
 | # | Source | What's missing |
 |---|---|---|
-| 1 | `lib/playToggle.ts` | **fixed** (aria.fm-cb0f.12, `playtoggle.go`). Was: the in-flight guard (aria.fm-e5ok): one Resume/Pause call at a time, and clicks made while it's in flight collapse to the latest intent. `togglePlay` in `bar.go` sends one call per click, so rapid clicks race again. |
+| 1 | `lib/playToggle.ts` | **fixed** (aria.fm-cb0f.12, `component_playtoggle.go`). Was: the in-flight guard (aria.fm-e5ok): one Resume/Pause call at a time, and clicks made while it's in flight collapse to the latest intent. `togglePlay` in `component_bar.go` sends one call per click, so rapid clicks race again. |
 | 2 | `lib/imageCache.ts` | **disk cache fixed** (aria.fm-cb0f.16): `art.go` and `frost.go` go through `imgproxy.Service.Image` / `FrostImage` (same cache directory, allowlist, sweeper; an unproxied URL loads directly, as the 302). Hover warming and cover prefetch **fixed** (aria.fm-cb0f.17, `warm.go`): track rows, the bar, every artist link, the album hero, and the account profile and avatar at sign-in. |
 | 3 | `lib/inView.ts` | **N/A.** Dead in the TS: nothing has imported it since commit 4abc0f2 removed TrackRow's use. Delete it with the rest. |
 | 4 | `electron/main.js` single-instance lock | **fixed** (aria.fm-cb0f.13, MyGo's `RequestSingleInstanceLock` in `main.go`; the fixture skips it). Was: Two native instances both start librespot and the backend. The TS shell refuses the second launch and focuses the first. |
 | 5 | `electron/sidecar-log.js` | **fixed** (aria.fm-cb0f.14, `applog.go`: `aria.log` in MyGo's logs directory, rotated at open. `debug.SetCrashOutput` is set where it adds a copy and not where it would repeat one. With a terminal the output stays on it, the log is copied to the file, and the crash output is the file. Started with stderr going somewhere else (a pipe, a file, the journal), fds 1/2 become the file, and the log and the crash output are copied to whoever was listening (aria.fm-i24e.19.51). With nobody listening fds 1/2 become the file and the crash output is left alone: the runtime's report already lands there, and setting it would write it twice). Was: Started from a desktop entry, stdout/stderr go to /dev/null, so a native panic leaves no trace. The TS shell tees the sidecar's output to a log file (aria.fm-zj0k). The native app needs a log file of its own. |
 | 6 | `electron/main.js` macOS app menu | **fixed** (`appmenu.go`, same template and About panel; untested on a Mac). Was: About, the aria.fm website, Hide/Hide Others/Show All, Quit (Cmd-Q), Edit (undo, redo, cut, copy, paste, select all) and Window (minimize, close, front). Depends on what MyGo exposes. |
-| 7 | `lib/shellRestart.ts` | **fixed** (`prefstabs.go`: "Update installed." and Restart now, through MyGo's `App.Relaunch`). |
+| 7 | `lib/shellRestart.ts` | **fixed** (`overlay_preferences_tabs.go`: "Update installed." and Restart now, through MyGo's `App.Relaunch`). |
 | 8 | `lib/devlog.ts`, `lib/logRejection.ts` | **fixed** (`logquiet.go`: one log per label per minute, for `load`, `run`, `do` and transport failures). |
 | 9 | Follow-ups aria.fm-epux.10 to .13 | .10, .11 and .12 **fixed** (.11: the queue panel is drawn at the window's root, over the bar; .12: `uiprefs.go` keeps the sidebar mode and zoom in ui.json, beside settings.json): `vibrant.go` ports node-vibrant 4.0.4 (MMCQ + default generator) and matches its output on the golden images in `testdata/vibrant`; the hero now has the palette floor and the shader field. .13 worked (aria.fm-cb0f.11): done in the app are the 20% crop anchor (`coverAnchored`), the radial floor (a stretched bitmap), backdrop blur (`backdropblur.go`, a shader given its backdrop blurred) and balanced wrapping (`balancedWidth`). Left to MyGo, as nothing in v0.7.3 can do them from an app: the hero text shadow (no z-order, no way to hide a copy from assistive technology), plus-lighter between detail cards (no blend modes), and inert's accessibility half (`Access` takes an internal type). |
 | 10 | `pages/AlbumPage.tsx` hero | **fixed**, found while wiring .10: the album page never registered its artist hero, so album pages had no backdrop photo. |
@@ -45,90 +45,90 @@ The file list was generated with
 | Source | Go | Status |
 |---|---|---|
 | `main.tsx` | `main.go` | ported (window, fonts, startup) |
-| `App.tsx` | `shell.go`, `live.go`, `bar.go`, `chrome.go`, `playtoggle.go` | ported; `runQuiet` is `playtoggle.go` (transport failures toast; they were only logged) |
+| `App.tsx` | `shell.go`, `live.go`, `component_bar.go`, `component_chrome.go`, `component_playtoggle.go` | ported; `runQuiet` is `component_playtoggle.go` (transport failures toast; they were only logged) |
 | `globals.css` | `theme.go`, `motion.go`, `shell.go` + `PORTING.md` rules | ported; class-by-class check rides on the copy and screenshot checks |
 | `vite-env.d.ts` | none | N/A: Vite typings |
 | `assets/fonts/*` | `fonts.go` | ported (Creato Display 300/400/500/700, Louis George Café) |
 | **components** | | |
-| `BackBar.tsx` | `chrome.go` | ported |
-| `CommandPalette.tsx` | `palette.go` | ported |
-| `ConnectionBanner.tsx` | `banner.go`, `reach.go` | ported |
-| `ContextMenu.tsx` | `menu.go` | ported |
+| `BackBar.tsx` | `component_chrome.go` | ported |
+| `CommandPalette.tsx` | `overlay_palette.go` | ported |
+| `ConnectionBanner.tsx` | `component_banner.go`, `reach.go` | ported |
+| `ContextMenu.tsx` | `component_menu.go` | ported |
 | `CredentialStage.tsx` | none | N/A (aria.fm-i24e.34): it covered a window with no credential for the aria-server process; the backend is in-process, so nothing can lack one. Ported once and removed, with `conn.unauthorized` and the `down` and `carried` transport modes that likewise read the link to that process |
-| `CreditsModal.tsx` | `credits.go` | ported |
-| `EmptyState.tsx` | `empty.go` | ported |
-| `EntityCards.tsx` | `cards.go` | ported |
+| `CreditsModal.tsx` | `overlay_credits.go` | ported |
+| `EmptyState.tsx` | `component_empty.go` | ported |
+| `EntityCards.tsx` | `component_cards.go` | ported |
 | `FadeImg.tsx` | `motion.go`, `artretry.go` | ported: the fade-in, and the failure backoff (400ms, 1.2s, 3s, a new mount starting over) for covers, with `useImgRetry`'s for the hero photo and the frost (aria.fm-i24e.19.29) |
 | `FrostPanel.tsx` | `frost.go` | ported |
-| `HeroBackdrop.tsx` | `hero.go` | ported: palette floor (a stretched bitmap, as MyGo v0.7.3 has no radial gradient), photo, shader field screened at 0.5, scrim; the 700ms cross-fade between heroes and the photo's 500ms fade-in, as paint-only poses (aria.fm-cb0f.20). `object-position: center 20%` via `coverAnchored`, shared with the frost |
+| `HeroBackdrop.tsx` | `component_hero.go` | ported: palette floor (a stretched bitmap, as MyGo v0.7.3 has no radial gradient), photo, shader field screened at 0.5, scrim; the 700ms cross-fade between heroes and the photo's 500ms fade-in, as paint-only poses (aria.fm-cb0f.20). `object-position: center 20%` via `coverAnchored`, shared with the frost |
 | `KeyCaps.tsx` | `shortcuts.go` | ported |
-| `LibraryGrids.tsx` | `librarytabs.go` | ported |
-| `LikeButton.tsx` | `trackrow.go` | ported |
-| `Monogram.tsx` | `stages.go`, `chrome.go` | ported: the sign-in mark, and the collapsed rail's toggle (the monogram until hover or keyboard focus, then the expand glyph), which was missed at first |
-| `NowPlayingBar.tsx` | `bar.go` | ported |
+| `LibraryGrids.tsx` | `page_library_tabs.go` | ported |
+| `LikeButton.tsx` | `component_trackrow.go` | ported |
+| `Monogram.tsx` | `stages.go`, `component_chrome.go` | ported: the sign-in mark, and the collapsed rail's toggle (the monogram until hover or keyboard focus, then the expand glyph), which was missed at first |
+| `NowPlayingBar.tsx` | `component_bar.go` | ported |
 | `PageStack.tsx` | `nav.go`, `shell.go`, `motion.go` | ported. A card that has faded out under another isn't built (aria.fm-i24e.19.9), where a covered PageStack card stays mounted: what it keeps is in its `pageState`, its scroll included, so it comes back as it was left, and what its effects would do meanwhile (a late failure toast, the station centering on a new track) happens when it is in front again. A popped card's state goes with it (aria.fm-i24e.19.27) |
-| `PreferencesModal.tsx` | `preferences.go`, `prefstabs.go` | ported |
-| `QueuePanel.tsx` | `queue.go` | ported; its rows are a windowed list (`tracklist.go`, aria.fm-i24e.19.9) |
+| `PreferencesModal.tsx` | `overlay_preferences.go`, `overlay_preferences_tabs.go` | ported |
+| `QueuePanel.tsx` | `panel_queue.go` | ported; its rows are a windowed list (`component_tracklist.go`, aria.fm-i24e.19.9) |
 | `ShaderBackdrop.tsx` | `shader.go` | ported |
-| `Sidebar.tsx` | `chrome.go` | ported (the rail's monogram toggle added after review) |
+| `Sidebar.tsx` | `component_chrome.go` | ported (the rail's monogram toggle added after review) |
 | `SignInStage.tsx` | `stages.go` | ported |
-| `SignOutConfirm.tsx` | `signout.go` | ported |
-| `Skeleton.tsx` | `cards.go`, `library.go` | ported |
-| `Toast.tsx` | `toast.go` | ported |
-| `Toggle.tsx` | `preferences.go` | ported |
-| `TrackRow.tsx` | `trackrow.go` | ported |
-| `WhatsNew.tsx` | `whatsnew.go` | ported |
+| `SignOutConfirm.tsx` | `overlay_signout.go` | ported |
+| `Skeleton.tsx` | `component_cards.go`, `page_library.go` | ported |
+| `Toast.tsx` | `component_toast.go` | ported |
+| `Toggle.tsx` | `overlay_preferences.go` | ported |
+| `TrackRow.tsx` | `component_trackrow.go` | ported |
+| `WhatsNew.tsx` | `overlay_whatsnew.go` | ported |
 | `ZoomHud.tsx` | `zoom.go` | ported |
 | **pages** | | |
-| `AlbumPage.tsx` | `album.go` | ported (hero registration fixed, gap 10). The page is one windowed list, the hero its first row (`tracklist.go`, aria.fm-i24e.19.9); the rows' card is drawn a slice a row |
-| `ArtistPage.tsx` | `artist.go` | ported |
-| `LibraryPage.tsx` | `library.go`, `librarytabs.go`, `pager.go` | ported |
-| `LyricsPage.tsx` | `lyrics.go` | ported |
-| `PlaylistPage.tsx` | `playlist.go` (on `album.go`'s layout) | ported; a windowed list (`tracklist.go`) |
-| `SearchPage.tsx` | `search.go` | ported; a windowed list (`tracklist.go`) |
-| `StationPage.tsx` | `station.go` | ported; a windowed list (`tracklist.go`) |
+| `AlbumPage.tsx` | `page_album.go` | ported (hero registration fixed, gap 10). The page is one windowed list, the hero its first row (`component_tracklist.go`, aria.fm-i24e.19.9); the rows' card is drawn a slice a row |
+| `ArtistPage.tsx` | `page_artist.go` | ported |
+| `LibraryPage.tsx` | `page_library.go`, `page_library_tabs.go`, `component_pager.go` | ported |
+| `LyricsPage.tsx` | `page_lyrics.go` | ported |
+| `PlaylistPage.tsx` | `page_playlist.go` (on `page_album.go`'s layout) | ported; a windowed list (`component_tracklist.go`) |
+| `SearchPage.tsx` | `page_search.go` | ported; a windowed list (`component_tracklist.go`) |
+| `StationPage.tsx` | `page_station.go` | ported; a windowed list (`component_tracklist.go`) |
 | **lib** | | |
-| `addToPlaylist.ts` | `playlistops.go`, `menus.go` | ported |
+| `addToPlaylist.ts` | `overlay_playlist_ops.go`, `component_menus.go` | ported |
 | `apiCredential.ts` | none | N/A: the bearer token guards the loopback HTTP API, which the in-process app doesn't have |
 | `backend.ts` | `backend.go` | ported (the Backend interface); call-by-call check is aria.fm-cb0f.5 |
 | `clipboard.ts` | `shell.go` (`pendingClipboard`) | ported |
-| `contextMenu.tsx` | `menu.go` | ported |
-| `creditsOps.tsx` | `credits.go`, `menus.go` | ported |
+| `contextMenu.tsx` | `component_menu.go` | ported |
+| `creditsOps.tsx` | `overlay_credits.go`, `component_menus.go` | ported |
 | `devlog.ts` | `applog.go`, `logquiet.go` | ported; the console bridge itself is N/A |
-| `entity.ts` | `format.go`, `cards.go`, `nav.go` | ported |
+| `entity.ts` | `format.go`, `component_cards.go`, `nav.go` | ported |
 | `entityCache.ts` | `load.go`, `warm.go` | ported. No 80-entry cap and no batching of hover warms into GetAlbums/GetArtists; the native cache keeps every entity for the session. A failed fetch is not kept: it is shown to the page that asked and fetched again by the next mount (visit, hover, menu, tab), as a rejection is evicted (aria.fm-i24e.19.1) |
 | `events.ts` | `live.go` (`emitter`) | ported; event-by-event check is aria.fm-cb0f.5 |
 | `format.ts` | `format.go` | ported |
-| `hintPrefs.ts` | `shortcuts.go`, `preferences.go` | ported |
-| `hints.ts` | `librarytabs.go` (the hint store), `album.go` (the focus track); read by `album.go`, `playlist.go`, `artist.go` | ported. The album, playlist and artist pages paint their header from the hint while the fetch is out, and the cards, the palette, track rows (`trackrow.go`) and the detail pages' own links leave one (aria.fm-i24e.19.24). So do the now-playing bar's album links (`bar.go`), a track menu's Go to artist and Go to album, and an album menu's Go to artist where its TSX caller's does, on the album page and the palette's album rows (`menus.go`; `NowPlayingBar.tsx:399-459`, `TrackRow.tsx:170-179`, `AlbumPage.tsx:224-228`, `CommandPalette.tsx:337-364`; aria.fm-i24e.24). The album menu of a Library card, of an artist page's card and of the bar's cover hints too, where the TSX's goes with none (Deliberate deviations, aria.fm-i24e.33) |
+| `hintPrefs.ts` | `shortcuts.go`, `overlay_preferences.go` | ported |
+| `hints.ts` | `page_library_tabs.go` (the hint store), `page_album.go` (the focus track); read by `page_album.go`, `page_playlist.go`, `page_artist.go` | ported. The album, playlist and artist pages paint their header from the hint while the fetch is out, and the cards, the palette, track rows (`component_trackrow.go`) and the detail pages' own links leave one (aria.fm-i24e.19.24). So do the now-playing bar's album links (`component_bar.go`), a track menu's Go to artist and Go to album, and an album menu's Go to artist where its TSX caller's does, on the album page and the palette's album rows (`component_menus.go`; `NowPlayingBar.tsx:399-459`, `TrackRow.tsx:170-179`, `AlbumPage.tsx:224-228`, `CommandPalette.tsx:337-364`; aria.fm-i24e.24). The album menu of a Library card, of an artist page's card and of the bar's cover hints too, where the TSX's goes with none (Deliberate deviations, aria.fm-i24e.33) |
 | `imageCache.ts` | `art.go`, `frost.go`, `warm.go`, `imgproxy/direct.go` | ported. The hero warm's palette half waits on aria.fm-epux.10. Decoded bitmaps, which the browser owns and lets go for an `<img>`, are a cache here, least recently used first out and never what the frame in front draws (aria.fm-i24e.19.8); each call site asks for the URL its TSX does, and what is kept is the picture scaled to the box that draws it in the window's pixels, as a browser rasterizes an `<img>` (aria.fm-i24e.32, `artsize.go`): one cover per URL, the larger size serving both, decoded again a step larger when its box grows (a zoom step, another display). The room is twice the most a frame has drawn, between 16 and 64 MiB (32, then 64 while covers were kept whole, aria.fm-i24e.24). The covers' palettes are kept to 256 the same way |
 | `inView.ts` | none | N/A: unused since 4abc0f2 (gap 3) |
-| `legacy.ts` | `format.go`, `searchresults.go` | ported where used; re-check once aria.fm-lf48.3.5 deletes it on the TS side |
-| `libraryFilter.tsx` | `library.go`, `librarytabs.go` | ported |
+| `legacy.ts` | `format.go`, `page_search_results.go` | ported where used; re-check once aria.fm-lf48.3.5 deletes it on the TS side |
+| `libraryFilter.tsx` | `page_library.go`, `page_library_tabs.go` | ported |
 | `librarySet.ts` | `libset.go` | ported |
 | `logRejection.ts` | `logquiet.go` | ported |
-| `menus/album.ts` | `menus.go` | ported; item-by-item check is aria.fm-cb0f.7 |
-| `menus/artist.ts` | `menus.go` | ported; aria.fm-cb0f.7 |
-| `menus/playlist.ts` | `menus.go` | ported; aria.fm-cb0f.7 |
-| `menus/radio.ts` | `menus.go` | ported; aria.fm-cb0f.7 |
-| `menus/track.ts` | `menus.go` | ported; aria.fm-cb0f.7 |
+| `menus/album.ts` | `component_menus.go` | ported; item-by-item check is aria.fm-cb0f.7 |
+| `menus/artist.ts` | `component_menus.go` | ported; aria.fm-cb0f.7 |
+| `menus/playlist.ts` | `component_menus.go` | ported; aria.fm-cb0f.7 |
+| `menus/radio.ts` | `component_menus.go` | ported; aria.fm-cb0f.7 |
+| `menus/track.ts` | `component_menus.go` | ported; aria.fm-cb0f.7 |
 | `motion.ts` | `motion.go` | ported |
 | `nav.tsx` | `nav.go` | ported; route check is aria.fm-cb0f.4 |
 | `palette.ts` | `vibrant.go`, `albumpalette.go` | ported; scaling is bilinear where the browser canvas's is its own, so a cover can differ by a pixel's worth of color |
-| `platform.ts` | `shortcuts.go`, `preferences.go` | ported (`runtime.GOOS`) |
-| `playlistOps.tsx` | `playlistops.go` | ported |
-| `playToggle.ts` | `playtoggle.go` | ported, vitest cases included |
+| `platform.ts` | `shortcuts.go`, `overlay_preferences.go` | ported (`runtime.GOOS`) |
+| `playlistOps.tsx` | `overlay_playlist_ops.go` | ported |
+| `playToggle.ts` | `component_playtoggle.go` | ported, vitest cases included |
 | `plural.ts` | `format.go` | ported |
-| `progressGlide.ts` | `bar.go`, `motion.go` | ported |
-| `queueCount.ts` | `bar.go`, `queue.go` | ported (aria.fm-bq4w) |
+| `progressGlide.ts` | `component_bar.go`, `motion.go` | ported |
+| `queueCount.ts` | `component_bar.go`, `panel_queue.go` | ported (aria.fm-bq4w) |
 | `radioState.ts` | `shell.go`, `live.go` | ported (`radio:started` / `radio:stopped`) |
 | `reachability.ts` | `reach.go` | ported |
 | `releaseDate.ts` | `releasedate.go` | ported |
 | `rpc.ts` | none | N/A: JSON-over-HTTP transport; the native app calls `app.App` directly |
-| `savedTracksPager.ts` | `pager.go` | ported |
-| `scroll.ts` | `library.go`, `album.go` | ported |
-| `searchResults.ts` | `searchresults.go` | ported |
-| `shellRestart.ts` | `prefstabs.go`, `main.go` | ported |
+| `savedTracksPager.ts` | `component_pager.go` | ported |
+| `scroll.ts` | `page_library.go`, `page_album.go` | ported |
+| `searchResults.ts` | `page_search_results.go` | ported |
+| `shellRestart.ts` | `overlay_preferences_tabs.go`, `main.go` | ported |
 | `shortcuts.ts` | `shortcuts.go`, `shell.go` | ported; binding check is aria.fm-cb0f.6 |
 | `spotifyURL.ts` | `format.go` | ported |
 | `theme/apply.ts` | `themepref.go`, `theme.go` | ported |
@@ -140,8 +140,8 @@ The file list was generated with
 | `theme/tokens.ts` | `theme.go`, `themedoc.go` | ported |
 | `theme/validate.ts` | `themevalidate.go` | ported |
 | `useGlobalShortcuts.ts` | `shortcuts.go`, `shell.go` | ported |
-| `userContext.ts` | `libset.go`, `librarytabs.go`, `menus.go` (`user:id`) | ported; a list that failed is asked for again by the next ensure (aria.fm-i24e.19.1), and the palette reads the same caches as the Library (aria.fm-i24e.19.28) |
-| `useSavedTracksPager.ts` | `pager.go` | ported |
+| `userContext.ts` | `libset.go`, `page_library_tabs.go`, `component_menus.go` (`user:id`) | ported; a list that failed is asked for again by the next ensure (aria.fm-i24e.19.1), and the palette reads the same caches as the Library (aria.fm-i24e.19.28) |
+| `useSavedTracksPager.ts` | `component_pager.go` | ported |
 | `wsEvents.ts` | none | N/A: the WebSocket transport; events arrive through `emitter`. The `unauthorized` link status goes with apiCredential |
 | `zoom.ts` | `zoom.go`, `uiprefs.go` | ported, persisted in ui.json (aria.fm-epux.12) |
 | **types** | | |
@@ -160,7 +160,7 @@ The file list was generated with
 | `main.js`: `win:minimize` / `maximize` / `close` / `fullscreen` IPC | none | N/A: window controls for a custom title bar the renderer never grew; the native window has system decorations |
 | `main.js`: `win:zoom` | `zoom.go` | ported (same steps, 0.8 to 1.5; the IPC's 0.5 to 3 clamp guarded a renderer call that no longer exists) |
 | `main.js`: `app:restart` | `main.go`, `relaunch.go` (`mygo.App.Relaunch`; under an AppImage the quit sequence ends by starting `$APPIMAGE`, as Relaunch would start the old executable in the old mount, aria.fm-i24e.19.11) | ported |
-| `main.js`: `openExternal` and `setWindowOpenHandler` | `ui.Link` in `prefstabs.go`, `whatsnew.go` | ported (the releases page, the repo and privacy links, the changelog) |
+| `main.js`: `openExternal` and `setWindowOpenHandler` | `ui.Link` in `overlay_preferences_tabs.go`, `overlay_whatsnew.go` | ported (the releases page, the repo and privacy links, the changelog) |
 | `main.js`: Electron's `userData` (the Chromium profile: `Cache`, `Code Cache`, `GPUCache`, `Cookies`, `Partitions`, `Session Storage` and the rest; `sidecar.pid`; `aria-sidecar.log` and `crash.log` in the logs directory) | `electronprofile.go` | N/A to port: nothing reads it. It shares the directory with `settings.json` and `ui.json`, so the first native launch removes it once, by exact name and kind, and records that in `cutover.json` (aria.fm-i24e.19.45). `Local Storage` (the sidebar mode and zoom) goes too, with list version 2: not carried over, both start at their defaults (aria.fm-i24e.6) |
 | The sidecar's own log on Windows (`cmd/aria-server/logging_windows.go`: `%LOCALAPPDATA%\aria.fm\logs\aria-server.log`, rotated to `.1`) | `electronprofile.go` (`electronElsewhere`) | N/A to port: the native app logs to `aria.log` in MyGo's logs directory on every system. The file sits in the cache directory, which the native app still uses, so the same one-time sweep removes the two names and the folder once it is empty, on Windows only (aria.fm-i24e.25) |
 | `main.js`: `before-quit` → stop the server | `main.go` (`mygo.App.OnQuit(a.Shutdown)`) | ported |
@@ -195,7 +195,7 @@ The TSX these read was deleted in the cut-over (aria.fm-i24e.3). To rerun one, e
 | Icons (aria.fm-cb0f.3) | `python3 tools/parity_icons.py ../../frontend/src` | 49 icons, all with a glyph and named in Go. Found: the five `Loader2` spinners were MyGo's spoked `ui.Spinner`, and the toast's spinner didn't turn; now `loaderSpin` everywhere |
 | Routes (aria.fm-cb0f.4) | `python3 tools/parity_routes.py ../../frontend/src` | 8 kinds: six pages, and show/episode on DetailPlaceholder as in the TSX (nothing navigates to them). Found: the placeholder's copy and tracking differed; now word for word |
 | Shortcuts (aria.fm-cb0f.6) | by hand, clause by clause against `useGlobalShortcuts.ts` (behavior, not a table) | Found and fixed: What's New didn't hold the keymap (palette chord, Alt+←, Escape); Ctrl/⌘+S failures toasted with a prefix instead of through runQuiet. Space ignoring key repeat (`e.repeat`) is `spaceLatch` (aria.fm-i24e.19.17): MyGo v0.7.3 gives a shortcut neither the repeat flag nor the key going up, so a repeat is told by when it comes. A press within 120ms of the last is dropped; one within 2s of the last is held back 120ms, dropped if a repeat follows it, and toggles otherwise. A keyboard repeating slower than 8 a second still toggles on each repeat. **Unverified on a real keyboard** |
-| Menus (aria.fm-cb0f.7) | by hand, `lib/menus/*.ts` and every `build*Menu` call site against `menus.go` | Items, labels, checks, submenus, separators and failure prefixes match. Found and fixed: the album page's own menu showed "Go to radio" (its call site passes no `navRadio`); a row's and the palette's add-to-queue toasted "Added to queue", where App's `handleAddToQueue` is `runQuiet` and only the menu item confirms. Not portable: "Could not copy link" (the native clipboard write can't fail) |
+| Menus (aria.fm-cb0f.7) | by hand, `lib/menus/*.ts` and every `build*Menu` call site against `component_menus.go` | Items, labels, checks, submenus, separators and failure prefixes match. Found and fixed: the album page's own menu showed "Go to radio" (its call site passes no `navRadio`); a row's and the palette's add-to-queue toasted "Added to queue", where App's `handleAddToQueue` is `runQuiet` and only the menu item confirms. Not portable: "Could not copy link" (the native clipboard write can't fail) |
 | Backend calls and events (aria.fm-cb0f.5) | `python3 tools/parity_backend.py ../../frontend/src` | 60 calls, 13 event topics. Found and fixed: `connect:connected` wasn't handled, and the sidebar's cache readout was read once at boot; it now refreshes on session up, every 30s and when Preferences closes, as App.tsx does. Known: no `GetAlbums` batching |
 | Copy (aria.fm-cb0f.2) | `python3 tools/parity_copy.py ../../frontend/src` (reviewed exceptions in `tools/parity_copy_ok.txt`) | 153 strings from JSX text, label attributes and toast calls, all in the Go. Found and fixed: the back bar's menu button had "Navigation" as its accessible name where BackBar says "Open navigation"; the palette lacked its dialog Description. Limit: strings built inside JS expressions aren't extracted |
 | Vitest suites (aria.fm-cb0f.8) | `*_parity_test.go`, one per suite | 20 suites, about 230 cases ported, all passing, none skipped. N/A: apiCredential, wsEvents, devlog, shellRestart (transport and Electron bridges); a handful of React/DOM-only cases, each named in its file. Found and fixed: a zero-length track painted a full seek line (`seekFrac`); `artURL` picked images by order, not width; mod chords answered only the host's modifier where the TSX takes Ctrl or ⌘ everywhere; `plural` lacked its plural-form argument |
@@ -232,26 +232,26 @@ Behavior the native port does differently from the TSX on purpose, each decided 
 | Preferences ▸ About (**decided: native**, aria.fm-i24e.19.52) | The list is Repository, License, Privacy. Third-party licenses reached a user as Electron's and Chromium's notice files in the package | A fourth row, "Third-party notices", opens the notices the executable carries (`notices.go`): no package had any, and a file beside the executable isn't somewhere every package's layout has |
 | A detail page whose fetch fails while it holds a hint (**decided: native**, aria.fm-i24e.19.24) | The hinted header stays up over an empty list with no word of the failure: the error state sits behind `if (!album)` (`AlbumPage.tsx:192-216`, and the same in PlaylistPage and ArtistPage). A hint carrying a track total (every playlist hint does, `legacy.ts:221`) also starts the second fetch from row 0 before the first lands; the first landing then cancels it or overwrites it, and `restLoadedRef` keeps it from running again, so a playlist over 100 tracks opened from a card stops at 100 | The hint paints the header only while the fetch is out. A failed fetch shows "Couldn't load album" (playlist, artist) as it does with no hint, and the rows and the second fetch are the fetched entity's alone |
 | Playback stopping out from under the app (**decided: native**) | No `player:stopped` handler; the backend's frozen-as-paused state (aria.fm-2ve) lands inside the 5s window `player:playing` opened and is ignored, so the bar keeps playing over silence | `player:stopped` is the player's own word, as paused: the bar freezes at once (`live.go`) |
-| → or ← that opens or closes a context menu's submenu (**decided: native**, aria.fm-i24e.19.16) | The menu's keydown listener acts and lets the key go on to the global keymap, so the same press also seeks 5s | The menu takes the key and nothing seeks. An arrow the menu has no use for (no submenu on the active row, none open) still seeks, as in the TSX (`menu.go`) |
-| "Add to playlist" with more playlists than the window is tall (**decided: native**, aria.fm-i24e.19.48) | The submenu hangs from its row and is as tall as its rows, so the playlists past the window's bottom edge can't be seen or chosen | The submenu is no taller than the window and scrolls (`menu.go`) |
-| Liked Songs asking for its next page (**decided: native**, aria.fm-i24e.19.2) | Virtuoso's `endReached` is distinct on the row count and the data array (react-virtuoso 4.18.7, by reading): after a page fails nothing asks again until the list changes, scrolling away and back included, and a page that comes back empty under a larger total is a new array each time, so it is fetched in a loop | Asks once per arrival at the end: a failed page is asked for again when the end comes back into view, and an empty page is not asked for again while the end stays in view (`library.go`) |
+| → or ← that opens or closes a context menu's submenu (**decided: native**, aria.fm-i24e.19.16) | The menu's keydown listener acts and lets the key go on to the global keymap, so the same press also seeks 5s | The menu takes the key and nothing seeks. An arrow the menu has no use for (no submenu on the active row, none open) still seeks, as in the TSX (`component_menu.go`) |
+| "Add to playlist" with more playlists than the window is tall (**decided: native**, aria.fm-i24e.19.48) | The submenu hangs from its row and is as tall as its rows, so the playlists past the window's bottom edge can't be seen or chosen | The submenu is no taller than the window and scrolls (`component_menu.go`) |
+| Liked Songs asking for its next page (**decided: native**, aria.fm-i24e.19.2) | Virtuoso's `endReached` is distinct on the row count and the data array (react-virtuoso 4.18.7, by reading): after a page fails nothing asks again until the list changes, scrolling away and back included, and a page that comes back empty under a larger total is a new array each time, so it is fetched in a loop | Asks once per arrival at the end: a failed page is asked for again when the end comes back into view, and an empty page is not asked for again while the end stays in view (`page_library.go`) |
 | Signing out (**decided: native**, aria.fm-i24e.19.5) | The signed-in tree unmounts (the Library and its pager, Search, the page stack, the panels and dialogs) and `clearAccountProfile()` runs; what lives in modules survives a sign-out: the user id, the saved set, the whole-library lists, the entity cache, the nav stack, the queue count and the radio flag, so a second account inherits them | One reset on the frame the account is found signed out drops all of it with the rest (`session.go`) |
-| An EQ change, then Preferences closed or another tab chosen inside the 250ms debounce (**decided: native**, aria.fm-i24e.19.42) | PlaybackTab cancels its pending save when it unmounts (`persistTimer`'s cleanup effect), and it unmounts on a tab change and on close: the change shows, never reaches `SetEQ`, and is gone at the next open | The save goes out: at once on a close, when the 250ms are up after a tab change (`preferences.go`, `prefstabs.go`) |
+| An EQ change, then Preferences closed or another tab chosen inside the 250ms debounce (**decided: native**, aria.fm-i24e.19.42) | PlaybackTab cancels its pending save when it unmounts (`persistTimer`'s cleanup effect), and it unmounts on a tab change and on close: the change shows, never reaches `SetEQ`, and is gone at the next open | The save goes out: at once on a close, when the 250ms are up after a tab change (`overlay_preferences.go`, `overlay_preferences_tabs.go`) |
 | The account-blocked prompt's hint (the product is aria.fm in anything a listener reads; aria.fm-i24e.19.50) | "…which is Premium-only — so aria can't stream on a Free account." (App.tsx:1180) | "…so aria.fm can't stream on a Free account." (`stages.go`) |
 | The toast for a play sent while the device is briefly gone, `device_not_found` (the product's name, as above; aria.fm-i24e.22) | "…lost sight of aria for a moment — try again in a sec." (`lib/format.ts:25`) | "…lost sight of aria.fm for a moment — try again in a sec." (`format.go`) |
 | The toast for a play sent before the device has registered, `no_active_device` (the product's name, as above; aria.fm-i24e.22) | "aria isn't showing up as a … device yet — give it a sec." (`lib/format.ts:28`) | "aria.fm isn't showing up as a … device yet — give it a sec." (`format.go`) |
 | A second press of Space soon after the first (**decided: native**, aria.fm-i24e.19.17) | `e.repeat` tells a held key from a new press, so every press toggles at once | MyGo v0.7.3 gives a shortcut neither the repeat flag nor the key going up, so `spaceLatch` tells a repeat by timing: a press within 2s of the last one is held back 120ms (it may be a held key's first repeat) and toggles then; two presses under 120ms apart are one. A keyboard repeating slower than about 8 a second still toggles on each repeat, no worse than before (`shortcuts.go`) |
-| The spinner of a play that failed (**decided: native**, aria.fm-i24e.19.47) | `pendingPlayUri` is cleared only by a playback transition or its 3s timer, so the row or Play button spins on for up to 3s beside the failure's toast | The failure clears it at once: the play is known not to be coming (`playURI`, `bar.go`) |
-| The reconnect strip's countdown (**decided: native**, aria.fm-i24e.19.47) | `Countdown` starts from the payload's full `next_retry_in_ms` when it mounts, which is when the strip is revealed, 4s after the payload came: it reads 4s high | Counts down from when the payload arrived, so it reaches 0 as the retry happens (`retryCountdown`, `banner.go`; `TestBannerReconnecting` in `states_test.go`) |
+| The spinner of a play that failed (**decided: native**, aria.fm-i24e.19.47) | `pendingPlayUri` is cleared only by a playback transition or its 3s timer, so the row or Play button spins on for up to 3s beside the failure's toast | The failure clears it at once: the play is known not to be coming (`playURI`, `component_bar.go`) |
+| The reconnect strip's countdown (**decided: native**, aria.fm-i24e.19.47) | `Countdown` starts from the payload's full `next_retry_in_ms` when it mounts, which is when the strip is revealed, 4s after the payload came: it reads 4s high | Counts down from when the payload arrived, so it reaches 0 as the retry happens (`retryCountdown`, `component_banner.go`; `TestBannerReconnecting` in `states_test.go`) |
 | Ctrl/⌘+, while typing (**decided: native**, aria.fm-i24e.19.47) | The typing guard sits above this chord, alone of the five, so with a text field focused it does nothing | Opens Preferences wherever the focus is, as the other four chords do on both sides (`keymap`; `TestPreferencesChordWhileTyping`) |
 | Space under the sign-out confirm and the credits modal (**decided: native**, aria.fm-i24e.19.47) | The window's keydown handler runs under the dialog: Space toggles playback while the dialog is up | The dialog is modal and Space is its focused button's; playback is left alone (`TestSpaceUnderTheSignOutConfirm`) |
 | Escape on the credits modal (**decided: native**, aria.fm-i24e.19.47) | The modal's handler doesn't stop the event, so one press closes the modal and pops the page under it | Closes the modal only, as every other overlay's Escape does on both sides (aria.fm-df1h; `TestEscapeOnCreditsKeepsThePage`) |
 | The covers a Library grid asks for (**decided: native**, aria.fm-i24e.24) | `Grid` (`EntityCards.tsx`) is a plain CSS grid, not a virtualized one: every card in the library is mounted, and its `<img>` has no `loading="lazy"`, so opening Albums, Artists or Playlists requests every cover there is (the browser decodes the ones it paints) | The grid is a windowed list (aria.fm-epux.4) and asks for the covers of the rows in view and of the two rows of overscan beyond them: 25 of a 120-album library at 1280×800, and the rest as they scroll in (`cardGrid`; `TestGridAsksOnlyForTheCoversOfTheRowsItShows`) |
 | An EQ change, then the session ending inside the 250ms debounce (**decided: native**, aria.fm-i24e.24) | Signing out unmounts the signed-in tree, Preferences and its PlaybackTab with it, and the tab's cleanup cancels the pending save as it does on a close (`persistTimer`): the change shows, never reaches `SetEQ`, and is gone | The save goes out as the session ends, once, from the pane that held the change, by every way of signing out; nothing stays armed for the next account's Preferences (`resetSession`, `session.go`; `TestEQChangeIsSavedWhenTheSessionEnds`) |
-| A palette row the arrows bring up at the bottom of the list (**decided: native**, aria.fm-i24e.23) | The "See all results" row is `sticky` over the last 41px of the list's scroller and cmdk scrolls the selected row only as far as the scroller's edge (`scrollIntoView({block:"nearest"})`), so the row comes to rest under the exit row with most of it hidden (CommandPalette.tsx:854; by reading, not run in a browser) | The exit row is inside the list's 52vh as the TSX's is, and the rows scroll in the room above it, so the selected row is shown whole (`palette.go`; `TestPaletteExitRowIsInsideTheLists52vh`) |
+| A palette row the arrows bring up at the bottom of the list (**decided: native**, aria.fm-i24e.23) | The "See all results" row is `sticky` over the last 41px of the list's scroller and cmdk scrolls the selected row only as far as the scroller's edge (`scrollIntoView({block:"nearest"})`), so the row comes to rest under the exit row with most of it hidden (CommandPalette.tsx:854; by reading, not run in a browser) | The exit row is inside the list's 52vh as the TSX's is, and the rows scroll in the room above it, so the selected row is shown whole (`overlay_palette.go`; `TestPaletteExitRowIsInsideTheLists52vh`) |
 | Windows: starting while a 0.8.x Electron aria.fm is still running (**decided: native**, aria.fm-i24e.25) | Nothing of the kind: Electron's `requestSingleInstanceLock` is Chromium's process singleton on the profile and knows only other Electron instances, and the native app's lock is MyGo's socket, so after the Electron app's own update the installer's last page starts the native app beside it: two windows, two players, two Connect devices | `electronapp.go`: before the backend starts, the native app finds the process holding Chromium's singleton for its own config directory, checks it is the app the 0.8.x installer laid down (`aria.fm.exe` with `resources\aria-server.exe` beside it, and not itself), posts `WM_CLOSE` to its windows, on which the Electron shell stops its sidecar and quits, and waits up to 10s for it to exit. Nothing is killed; if it stays, the native app starts beside it as before and the profile sweep leaves the profile alone until a later launch. A new behavior with no TSX or Electron counterpart; untested on Windows |
 | Linux: starting while a 0.8.x Electron aria.fm is still running (**decided: native**, aria.fm-i24e.31) | Nothing of the kind, as on Windows: the Electron AppImage left open when the native one is started, or the deb, AUR or RPM package upgraded under a running Electron app and `aria-fm` then launched, gave two windows, two players and two Connect devices. Only the profile sweep kept away (`SingletonLock`) | `electronapp_linux.go`, through the Windows hand-over's seam: before the backend starts, the native app reads the process `SingletonLock` in its config directory names (this host, alive, not itself), holds it by a pidfd, checks its `/proc/<pid>/exe` is `aria-shell` with `resources/aria-server` beside it on disk, or, where the upgrade removed both files, running as its child from that path, sends it SIGTERM through the pidfd, on which Electron quits as `app.quit()` does (`before-quit` stops the sidecar, `electron/main.js`), and waits up to 10s. Nothing is killed; a pid that passed to another program fails the check; if the old app stays, the native app starts beside it as before and the sweep leaves the profile for a later launch. macOS does nothing: the same bundle is replaced in place and opening it again raises the running app (`electronapp_other.go`). Run against a stand-in process on a real kernel; untested against Electron |
 | Windows: the 0.8.x install left beside the native one (**decided: native**, aria.fm-i24e.11) | Nothing of the kind: an Electron update ran the same per-machine installer over the same folder, so there was never a second install to speak of | `oldinstall.go`: at startup the app reads the 0.8.x installer's uninstall entry under `HKEY_LOCAL_MACHINE` (the key electron-builder derives from the appId) and, if it is there, shows one notice that waits for the listener: the old version, by its number, is still installed, and Settings ▸ Apps removes it. Said once (`oldInstallNoticed` in `ui.json`). The app removes nothing itself, and the installer hook that would is written up and not shipped (`packaging/README.md`). A new behavior with no TSX or Electron counterpart; untested on Windows |
-| ↑ or ↓ on the focused seek line (**decided: native**, aria.fm-i24e.33) | Chromium steps the range a second, the line shows the new place, and nothing seeks: the input's `onKeyUp` commits only ArrowLeft and ArrowRight, so the line shows a place playback never went to | ↑ and ↓ step the line as → and ← do and commit on going up the same way (`bar.go`), so what the line shows is where playback goes |
-| An album menu's Go to artist from a Library card, an artist page's card or the bar's cover (**decided: native**, aria.fm-i24e.33) | Their callers pass a navArtist that only navigates (`LibraryGrids.tsx:95`, `ArtistPage.tsx:228`, `NowPlayingBar.tsx:407`), so the artist page opens on its whole skeleton until the fetch lands | It hints the artist as the album page's and the palette's menus do, so the page paints its header on its first frame (`menus.go`) |
-| Preferences' tab strip below sm in a narrow or zoomed window (**decided: native**, aria.fm-i24e.33) | The dialog is `overflow-hidden` and the strip doesn't scroll: at 360 wide and 150% Account, Cache and About are off the dialog's edge with no way to reach them | The tabs scroll across inside the strip (a trackpad or Shift+wheel), close stays at its end, and the chosen tab is brought into view (`preferences.go`) |
+| ↑ or ↓ on the focused seek line (**decided: native**, aria.fm-i24e.33) | Chromium steps the range a second, the line shows the new place, and nothing seeks: the input's `onKeyUp` commits only ArrowLeft and ArrowRight, so the line shows a place playback never went to | ↑ and ↓ step the line as → and ← do and commit on going up the same way (`component_bar.go`), so what the line shows is where playback goes |
+| An album menu's Go to artist from a Library card, an artist page's card or the bar's cover (**decided: native**, aria.fm-i24e.33) | Their callers pass a navArtist that only navigates (`LibraryGrids.tsx:95`, `ArtistPage.tsx:228`, `NowPlayingBar.tsx:407`), so the artist page opens on its whole skeleton until the fetch lands | It hints the artist as the album page's and the palette's menus do, so the page paints its header on its first frame (`component_menus.go`) |
+| Preferences' tab strip below sm in a narrow or zoomed window (**decided: native**, aria.fm-i24e.33) | The dialog is `overflow-hidden` and the strip doesn't scroll: at 360 wide and 150% Account, Cache and About are off the dialog's edge with no way to reach them | The tabs scroll across inside the strip (a trackpad or Shift+wheel), close stays at its end, and the chosen tab is brought into view (`overlay_preferences.go`) |

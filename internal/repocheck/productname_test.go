@@ -83,8 +83,8 @@ var productNameGo = []string{"cmd/", "app/", "internal/", "pkg/"}
 var nameAsValue = map[string][]string{
 	// The wordmark: "aria" and ".fm" are two runs side by side, the second
 	// in the accent color.
-	"internal/window/chrome.go": {"aria"},
-	"internal/window/stages.go": {"aria"},
+	"internal/window/component_chrome.go": {"aria"},
+	"internal/window/stages.go":           {"aria"},
 	// The native palette's id in settings.json's ui.theme, and the pattern
 	// a theme reference is held to.
 	"internal/window/themepref.go":     {"aria"},

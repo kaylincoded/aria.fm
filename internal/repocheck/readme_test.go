@@ -10,8 +10,8 @@ import (
 // the reader to "Settings" for What's New; the window is Preferences
 // (aria.fm-i24e.22).
 func TestReadmeCallsPreferencesWhatTheAppDoes(t *testing.T) {
-	if !strings.Contains(read(t, "internal/window/preferences.go"), `Label("Preferences")`) {
-		t.Fatal("internal/window/preferences.go no longer labels its window Preferences: what the README should say has changed")
+	if !strings.Contains(read(t, "internal/window/overlay_preferences.go"), `Label("Preferences")`) {
+		t.Fatal("internal/window/overlay_preferences.go no longer labels its window Preferences: what the README should say has changed")
 	}
 	for _, file := range preferencesDocs {
 		for i, line := range strings.Split(read(t, file), "\n") {
