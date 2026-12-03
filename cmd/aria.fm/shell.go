@@ -3,11 +3,8 @@ package main
 import (
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
-
-	"aria.fm/pkg/types"
 )
 
 // Tailwind's breakpoints as the 0.8.x app used them, against the window's
@@ -42,123 +39,15 @@ const (
 // (nav, toasts, the context menu, the library set). All of it belongs to
 // the window's main thread; work beside it comes back through update.
 type shell struct {
-	b      Backend
-	update func(func())
-	k      tokens
-	art    *artwork
-
-	nav   nav
-	cache map[string]*loaded
-	// frame counts the views built and asker names who is asking load for
-	// what, which together tell a failed fetch's new askers from the ones
-	// still showing it (load.go, aria.fm-i24e.19.1).
-	frame      uint64
-	asker      string
-	pageStates map[string]any
-	lib        librarySet
-	toasts     toasts
-	menu       menuState
-
-	// rig is the rig log's probe, nil unless $ARIA_RIG_LOG is set (rig.go).
-	rig *rigProbe
-
-	// gutters are the scrollers gutterWhileOverflowing keeps (chrome.go).
-	gutters map[string]*overflowScroll
-
-	// now is the clock of the frame being built, which the handlers that
-	// run inside it anchor to.
-	now time.Time
-	// navTransitioning is lib/nav's transitioning, which App.tsx passes to
-	// PageStack as `animating`: true while a push or pop is in flight. The
-	// 0.8.x app read it to drop the cards' scrollbars while they
-	// translated, which MyGo's scrollers have no switch for
-	// (aria.fm-epux.9), so it is the one place that knows a slide is
-	// running and nothing drawn reads it. The test harness waits on it.
-	navTransitioning bool
-	st               nowPlaying
-	acct             account
-	songs            likedSongs
-	tab              string
-	// conn is the link to aria.fm's service and the two connectivity axes,
-	// which the stages, ConnectionBanner and the bar's transport read
-	// (reach.go, aria.fm-epux.8).
-	conn conn
-
-	// sidebarMode is App.tsx's: "auto" (a rail below md, expanded above,
-	// the default) until the user picks "rail" or "expanded", which then
-	// holds at every width — so the rail's expand button expands even a
-	// narrow window (aria.fm-b0a4). Kept in ui.json (uiprefs.go), where
-	// the 0.8.x app kept it in localStorage (aria.fm-epux.12).
-	sidebarMode string
-	navOpen     bool
-	moreOpen    bool
-	queueOpen   bool
-	lyricsOpen  bool
-	// pendingPlayURI is the row a play was asked for and hasn't started,
-	// which shows a spinner; pendingPlay is what clears it (bar.go).
-	pendingPlayURI string
-	pendingPlay    pendingPlay
-	// playTog is the play/pause toggle's in-flight guard (playtoggle.go).
-	playTog playToggle
-	// wheelMS and wheelAt are the seek a wheel over the seek line will
-	// send, and when (wheelSeek); wheelAt is zero with none pending.
-	wheelMS int
-	wheelAt time.Time
-	// lightsOn and lightsLeft are this frame's traffic lights (readLights).
-	lightsOn   bool
-	lightsLeft float32
-	// stripOn is this frame's titleStrip: the back bar runs across the top
-	// and the rail's band needs no inset.
-	stripOn bool
-	// uiPrefs is ui.json, the sidebar and zoom choices (uiprefs.go); nil
-	// keeps them for this run only.
-	uiPrefs *uiPrefs
-	// relaunch restarts the app (MyGo's App.Relaunch), lib/shellRestart's
-	// restartShell; nil where there is no shell to ask (canRestart false).
-	relaunch func()
-	// wasSignedIn is the account as the last frame found it, and epoch
-	// counts the sessions ended (session.go): what was asked of the backend
-	// for one must not land in the next.
-	wasSignedIn bool
-	epoch       int
-	// profileAsked and avatarWarmed are warmAccount's: the profile was
-	// asked for this sign-in, and its avatar after it landed.
-	profileAsked, avatarWarmed bool
-	// queued is how many tracks the listener queued by hand (queue:state's
-	// Queued), the queue button's badge.
-	queued int
-	// radioOn and radioSeed are lib/radioState: radio:started and
-	// radio:stopped.
-	radioOn   bool
-	radioSeed string
-
-	paletteOpen     bool
-	preferencesOpen bool
-	confirmSignOut  bool
-	// newPlaylistOpen asks playlistOps' dialog to create a playlist holding
-	// newPlaylistURIs; creditsFor asks the credits modal for a track.
-	newPlaylistOpen bool
-	newPlaylistURIs []string
-	creditsFor      *types.Track
-	// pendingClipboard is written to the clipboard at the next frame: menu
-	// actions run without the frame's context.
-	pendingClipboard string
-	// spacePressed is Space this frame, claimed on the root (view), and
-	// space what tells a press from a held key's repeats (shortcuts.go).
-	spacePressed bool
-	space        spaceLatch
-	// barNow is the bar's height this frame, 80 down to 40 as it collapses
-	// (nowPlayingBar), which the nav drawer stops at.
-	barNow float32
-	// seekBox and volumeBox are the bar's two sliders, which the keymap
-	// asks about the focus (arrow, shortcuts.go).
-	seekBox, volumeBox ui.Handle
-	// windowBlurred is whether the window has lost the keyboard focus, as
-	// its OnBlur and OnFocus say (watchWindowFocus): what moves only to be
-	// looked at stops for it (shader.go).
-	windowBlurred bool
-	// uiTheme is MyGo's theme as the app sets it each frame (focusTheme).
-	uiTheme ui.Theme
+	// Each part says who writes it (aria.fm-supe.3). Everything but
+	// shellServices is the window's, written on the main thread: from a
+	// frame, or from a function handed to update by a goroutine.
+	shellServices
+	sessionView
+	playingView
+	contentView
+	chromeView
+	frameView
 }
 
 func (s *shell) queueCount() int   { return s.queued }

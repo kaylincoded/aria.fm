@@ -20,7 +20,6 @@ import (
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/mpris"
 	"aria.fm/internal/nowplaying"
-	"aria.fm/internal/radio"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/store"
 	"aria.fm/internal/webapi"
@@ -110,12 +109,19 @@ type Emitter interface {
 //   - librespot is nil when the cdylib couldn't be loaded.
 //   - audio is nil when the platform audio backend won't open.
 type App struct {
+	// What App works through: set by New (or a test) and not reassigned
+	// after Startup, except where a field's comment says otherwise
+	// (aria.fm-supe.3).
 	ctx    context.Context
 	cancel context.CancelFunc
 	emit   Emitter
 	// clk is nil in production (real time); tests inject a fake.
 	clk clock
+	// nowFn is the wall clock, injectable for the watchdog's tests. Nil in
+	// production.
+	nowFn func() time.Time
 
+	// Sign-in and accounts.
 	auth authenticator
 	// sessionAuth holds the second grant, minted by librespot's client-id
 	// and used ONLY to start the librespot session. See auth.SessionClientID.
@@ -124,12 +130,13 @@ type App struct {
 	// launches skip the second consent (aria.fm-xzbk.3). Nil is supported;
 	// the OAuth grant is the fallback.
 	sessionCreds credentialStore
-
 	// signIn is the provider's Auth role, as the host hands it out (guarded).
 	// openURL opens a consent page in the system browser; a field so tests
 	// don't launch one.
-	signIn    sdk.AuthService
-	openURL   func(string) error
+	signIn  sdk.AuthService
+	openURL func(string) error
+
+	// The player, the Web API and what they keep on disk.
 	api       spotifyAPI
 	librespot player
 	audio     *audio.Player
@@ -139,7 +146,15 @@ type App struct {
 	cacheRoot string
 	settings  *settings.Store
 	metaStore *store.Store
-	mpris     *mpris.Server
+	// stationCache holds the resolved station snapshots GetStation serves,
+	// keyed by the requested seed (aria.fm-q5bs). Own mutex, not mu.
+	stationCache *stationCache
+	// Collapses concurrent pathfinder queryArtistOverview fetches for the
+	// same artist (monthly listeners + related artists ride one flight).
+	overviewFlight singleflight.Group
+
+	// The desktop around the app.
+	mpris *mpris.Server
 	// raiseWindow and quitApp are the host's (ConnectWindow), nil without a
 	// window.
 	raiseWindow, quitApp func()
@@ -147,154 +162,18 @@ type App struct {
 	// the emitLoop goroutine, so it's atomic.
 	nowplaying atomic.Pointer[nowplaying.Presenter]
 
-	// Collapses concurrent pathfinder queryArtistOverview fetches for the
-	// same artist (monthly listeners + related artists ride one flight).
-	overviewFlight singleflight.Group
+	// mu guards the state below that says so; the rest says what it is guarded by.
+	mu sync.RWMutex
 
-	// Cached Spotify user ID, for the Liked Songs context URI
-	// (spotify:user:<id>:collection). Lazy-fetched on first use.
-	spotifyUserID string
-	// Cached country code from /v1/me, required by
-	// /v1/artists/{id}/top-tracks. Filled by the same fetch.
-	spotifyUserCountry string
-
-	// Trailing-edge throttle for persisting the slider's volume to
-	// settings.json — a 60Hz drag would otherwise hammer the disk.
-	// volumeSet: SetVolume ran this run, and pendingVolume is the volume in
-	// effect, saved yet or not.
-	pendingVolume      int
-	volumeSet          bool
-	volumePersistTimer *time.Timer
-
-	mu        sync.RWMutex
-	lastState *types.PlaybackState
-	// lastStateJSON is lastState's encoding, so the change check marshals
-	// only the new snapshot (aria.fm-lsf). Write both via setLastStateLocked.
-	lastStateJSON []byte
-	lastTrackURI  string
-	ariaDeviceID  string
-
-	// pendingQueue holds tracks queued while no playback session was live.
-	// Spotify's queue belongs to an ACTIVE session: a queue POST with nothing
-	// playing gets 200 and is dropped (aria.fm-bq4w). Parked tracks are
-	// replayed in order once a session exists. Guarded by mu.
-	pendingQueue []types.Track
-	// cloudActive is whether Spotify reports a live playback session on THIS
-	// device. Not derived from lastState, which survives a freeze
-	// (aria.fm-2ve) exactly when the session is gone. Guarded by mu.
-	cloudActive bool
-	// flushing keeps two polls from replaying the parked queue at once.
-	// Guarded by mu.
-	flushing bool
-
-	// playerStopped tracks whether the LOCAL player is stopped rather than
-	// paused, as when librespot runs off the end of its track list. The cloud
-	// still reports a track, but a plain resume has nothing loaded and plays
-	// no audio. Guarded by mu.
-	playerStopped bool
-	// advanceAt is when playback was last asked to move to another track (a
-	// Next, or a track playing out). A stop right after one is a list running
-	// out; a stop without one is the silent stop (aria.fm-2ve). Guarded by mu.
-	advanceAt time.Time
-	// listEnded latches once a track list runs out. The cloud keeps reporting
-	// the finished track as PLAYING for a poll or two, so its state is
-	// ignored while this is set (aria.fm-bq4w). Guarded by mu.
-	listEnded bool
-	// stoppedURI is the track that was loaded when the local player stopped.
-	// The cloud answers an exhausted list by resetting its cursor to the
-	// FIRST track of that list, paused at 0 — a different URI, and not
-	// playback at all. Guarded by mu.
-	stoppedURI string
-	// queueRetired marks a finished track list. Spotify keeps answering
-	// /me/player/queue with the whole finished list, so no queue is reported
-	// until something plays again or a new add arrives. Guarded by mu.
-	queueRetired bool
-	// userQueued counts, by URI, the tracks this app put in the queue on
-	// purpose. Spotify's queue endpoint can't tell a hand-queued track from
-	// the next track of the album you started, so aria.fm remembers its own
-	// adds and reports only those. Cleared whenever a new context supersedes
-	// the queue. Guarded by mu.
-	userQueued map[string]int
-	// queueSettleUntil / queueSettleTarget suppress the transient empty queue
-	// between "play from here" and Spotify reporting the new context. Once
-	// the cloud plays the target track, its answer stands even if empty.
-	// Guarded by mu.
-	queueSettleUntil  time.Time
-	queueSettleTarget string
-
-	// Active radio station, non-nil while a "Start radio" session is
-	// playing. pollPlayback tops up the Spotify queue from it as the queue
-	// drains; any explicit Play clears it. Guarded by mu.
-	radioStation *radio.Station
-	// Seed URI of the active station; "" when no radio is active. Guarded by
-	// mu.
-	radioSeed string
-	// stationCache holds the resolved station snapshots GetStation serves,
-	// keyed by the requested seed (aria.fm-q5bs). Own mutex, not mu.
-	stationCache *stationCache
-
-	// playbackFrozen marks lastState as a synthetic paused snapshot, pinned
-	// when playback stopped out from under us with a track loaded
-	// (aria.fm-2ve). Resume restarts the pinned track at the pinned position.
-	// Cleared whenever a real cloud state lands in pollPlayback.
-	playbackFrozen bool
-
-	// localPos is librespot's own position reading for the local player.
-	// Resume prefers it over lastState.ProgressMs, a poll of the cloud's
-	// view that can lag by hundreds of ms (aria.fm-bcl6). Guarded by mu.
-	localPos localPosition
-
-	// Playback captured when a session drop is first detected, consumed on
-	// the next EventSessionConnected to resume at the saved position.
-	resumeOnReconnect *resumeSnapshot
-
-	// unplayed is the last play issued that has not reached player:playing
-	// yet. A session that drops in between replays it after the reconnect
-	// (aria.fm-llxm.2).
-	unplayed *issuedPlay
-
-	// reconnectGen is bumped whenever the reconnect intent changes (retry,
-	// sign-in, sign-out, connect) so an in-flight backoff goroutine can see
-	// it is stale and bail.
-	sessionState     SessionLifecycle
-	reconnectGen     uint64
-	reconnectAttempt int
-	signingOut       bool
-	// accountVerified is set once the pre-flight account check passes
-	// (registered + premium), so reconnects skip the /v1/me round-trip.
-	// Cleared on sign-out. (aria.fm-i31)
-	accountVerified bool
-	// lastVolumePin is when the Spotify-side volume was last pinned, so a
-	// device that refuses the change is not asked on every 2s poll
-	// (aria.fm-zcpt).
-	lastVolumePin time.Time
-	// credentialStartUnproven is set while a session started from a stored
-	// credential has not yet been accepted by the Access Point. See
-	// noteCredentialStartUnproven for why an async rejection needs a flag.
-	credentialStartUnproven bool
-
-	// Reachability: whether Spotify answers this process at all, separate
-	// from whether the librespot session is up. See app/reachability.go
-	// (aria.fm-o8dt).
-	reachState ReachState
-	// reachLastOK is when a poll last got an answer from Spotify.
-	reachLastOK time.Time
-	// reachPollingSince is when polling last became expected, so a session
-	// that has just connected is not declared unreachable for not having
-	// replied yet.
-	reachPollingSince time.Time
-	reachFailures     int
-	reachLastErr      string
-	// nowFn is the wall clock, injectable for the watchdog's tests. Nil in
-	// production.
-	nowFn func() time.Time
-
-	// pendingApplyRestart is set while a user-initiated session restart is
-	// in flight; the next EventPlaybackEnded goes to fastRestart instead of
-	// the reconnect backoff. pendingClearAudio also wipes the audio dir
-	// between Stop and the next Start.
-	pendingApplyRestart bool
-	pendingClearAudio   bool
+	// App's state, one part per area (aria.fm-supe.3). Each field's comment
+	// says what guards it.
+	accountState
+	volumeState
+	playbackTrack
+	queueTrack
+	radioTrack
+	sessionTrack
+	reachTrack
 }
 
 func New(

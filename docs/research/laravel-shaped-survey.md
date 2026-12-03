@@ -71,6 +71,16 @@ The split is mechanical: one group per commit, with field access rewritten as `s
 
 `app.App` gets the same treatment, by area: `playbackState`, `queueState`, `radioState`, `reachState`, `sessionState` and `volumeState`, each with its own lock where the 66 lock sites allow. That is the riskiest slice of the epic. It needs a race run on app/ before and after (`task test:race`, or `go test -race -timeout 30m ./app/...`); the race run over all of cmd/aria.fm takes over an hour.
 
+**As built (aria.fm-supe.3):** `shell` and `App` each embed one struct per owner, with the doc comments above. Go 1.27 allows promoted fields in struct literals, so `s.st`, `a.lastState` and the 90 `&App{...}` test literals read as they did.
+
+- `shell` (`cmd/aria.fm/shellparts.go`) embeds `shellServices`, `sessionView`, `playingView`, `contentView`, `chromeView` and `frameView`.
+- `App` (`app/appstate.go`) keeps its dependencies as direct fields under headings, then `mu`, then `accountState`, `volumeState`, `playbackTrack`, `queueTrack`, `radioTrack`, `sessionTrack` and `reachTrack`.
+- `focusTrack` moved onto `contentView`.
+
+Two things were deferred:
+- **App's lock.** `mu` still guards every part that says "Guarded by mu". Giving each area its own lock waits until a measurement shows contention, because it is the riskiest change here and grouping already shows who owns what.
+- **The test-seam variables.** `background`, `artAfter` and the rest move with the test harness (aria.fm-supe.7), which is what needs them per instance.
+
 ### Bootstrap and errors (aria.fm-supe.4)
 
 `main` shrinks to: parse the arguments, take the single-instance lock, set up logging, then `bootstrap(args)`. `bootstrap.go` lists, in order:

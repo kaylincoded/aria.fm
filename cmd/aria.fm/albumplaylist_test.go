@@ -94,7 +94,7 @@ func TestAlbumPlayAndMenu(t *testing.T) {
 // The focus-track hint centers its row once the list is laid out.
 func TestAlbumFocusTrackScrolls(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 620, false)
-	hintFocusTrack("al-1", "spotify:track:fx-1-Deep Cut 14")
+	s.hintFocusTrack("al-1", "spotify:track:fx-1-Deep Cut 14")
 	s.navigate(route{kind: "album", id: "al-1"})
 	settle(tt)
 	tt.Advance(time.Second)
@@ -106,7 +106,7 @@ func TestAlbumFocusTrackScrolls(t *testing.T) {
 	if st.scroll.Y <= 0 {
 		t.Errorf("the list did not scroll: Y %v of %v", st.scroll.Y, st.scroll.MaxY)
 	}
-	if got := takeFocusTrack("al-1"); got != "" {
+	if got := s.takeFocusTrack("al-1"); got != "" {
 		t.Errorf("the hint survived its page: %q", got)
 	}
 }
