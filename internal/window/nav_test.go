@@ -264,3 +264,52 @@ func TestNavRecordsThePagesThatLeft(t *testing.T) {
 		t.Errorf("nothing left the stack, yet left is %q", n.left)
 	}
 }
+
+// Going to the library from a page, that page leaves as MyGo's copy of
+// it, which paints under the live elements beside it. Beside the hero
+// layer, it went under the photo, itself fading out on the same clock: the
+// page vanished on the first frame and rose back into view as the photo
+// cleared, on its way out (aria.fm-xgg0). It must be there from the first
+// frame and only fade.
+func TestLeavingForTheLibraryThePageFadesOutWithoutVanishing(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 900, false)
+	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	restPage(tt)
+	r, ok := tt.Find("Dayseeker")
+	if !ok {
+		t.Fatalf("no artist name: %q", tt.Texts())
+	}
+	// The brightest of the artist's name, where it was drawn at rest.
+	name := func() float64 {
+		img := tt.Image()
+		sc := float32(img.Bounds().Dx()) / 1280
+		best := 0.0
+		for y := int(r.Y * sc); y < int((r.Y+r.H)*sc); y++ {
+			for x := int(r.X * sc); x < int((r.X+r.W)*sc); x++ {
+				c := img.RGBAAt(x, y)
+				best = max(best, 0.299*float64(c.R)+0.587*float64(c.G)+0.114*float64(c.B))
+			}
+		}
+		return best
+	}
+	rest := name()
+	s.nav.reset("library") // the sidebar's Library
+	tt.Frame()
+	var seen []float64
+	for range 14 {
+		seen = append(seen, name())
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	if seen[0] < rest*0.7 {
+		t.Fatalf("the page was at %.0f of its %.0f in the first frame of leaving: it vanished: %.0f", seen[0], rest, seen)
+	}
+	// The first frames only: later, the library's own text rises where
+	// the name was.
+	for i := 1; i < 6; i++ {
+		if seen[i] > seen[i-1]+8 {
+			t.Fatalf("the leaving page brightened from %.0f to %.0f (frame %d) on its way out: %.0f", seen[i-1], seen[i], i, seen)
+		}
+	}
+}
