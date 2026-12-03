@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui/shader"
 
 	"aria.fm/internal/imgproxy"
+	"aria.fm/internal/theme"
 )
 
 // fixturePalette is a cover's three stops, as lib/palette.ts extracts them:
@@ -106,7 +107,7 @@ func TestFrostPanel(t *testing.T) {
 	s.art.put("frost:fixture:hero", frostHero(t))
 	var scroller ui.Element
 	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Background(s.k.background).TextColor(s.k.foreground).Font(fontSans).Children(func() {
+		ui.Column(c).Fill().Background(s.k.Background).TextColor(s.k.Foreground).Font(fontSans).Children(func() {
 			sc := ui.Scroll(c.Key("page")).Grow(1).Padding(24)
 			scroller = sc
 			sc.Children(func() {
@@ -135,7 +136,7 @@ func frostHero(t *testing.T) *ui.Bitmap {
 	img := image.NewRGBA(image.Rect(0, 0, n, n))
 	for y := range n {
 		for x := range n {
-			c := hsl(345+50*float64(y)/n, 60, 14+34*float64(y)/n)
+			c := theme.HSL(345+50*float64(y)/n, 60, 14+34*float64(y)/n)
 			r, g, b := float64(c.R), float64(c.G), float64(c.B)
 			if d := math.Hypot(float64(x-n/2), float64(y)-n*0.4); d < 52 {
 				k := 1 - d/52

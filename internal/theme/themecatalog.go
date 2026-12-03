@@ -1,4 +1,4 @@
-package main
+package theme
 
 // The built-in themes (lib/theme/catalog.ts, aria.fm-homx).
 //
@@ -13,35 +13,35 @@ package main
 // generated from it.
 
 type catalogEntry struct {
-	doc themeDoc
-	// upstream is the project, for attribution; license its SPDX
+	Doc ThemeDoc
+	// Upstream is the project, for attribution; license its SPDX
 	// identifier, verified against the repo; sourcedFrom the exact file and
 	// field the anchors were read from.
-	upstream    string
-	license     string
-	sourcedFrom string
-	// note is why this one is in the list, one line, shown nowhere — for
+	Upstream    string
+	License     string
+	SourcedFrom string
+	// Note is why this one is in the list, one line, shown nowhere — for
 	// the reader here.
-	note string
+	Note string
 }
 
 func catalogThemeEntry(slug, name, background, foreground, accent, upstream, license, sourcedFrom, note string) catalogEntry {
 	return catalogEntry{
-		doc: themeDoc{
-			schema:  schemaVersion,
-			slug:    slug,
-			name:    name,
-			mode:    "dark",
-			tier:    "B",
-			source:  "builtin",
-			anchors: themeAnchors{background: background, foreground: foreground},
-			accent:  accent,
+		Doc: ThemeDoc{
+			Schema:  SchemaVersion,
+			Slug:    slug,
+			Name:    name,
+			Mode:    "dark",
+			Tier:    "B",
+			Source:  "builtin",
+			Anchors: ThemeAnchors{Background: background, Foreground: foreground},
+			Accent:  accent,
 		},
-		upstream: upstream, license: license, sourcedFrom: sourcedFrom, note: note,
+		Upstream: upstream, License: license, SourcedFrom: sourcedFrom, Note: note,
 	}
 }
 
-var catalog = []catalogEntry{
+var Catalog = []catalogEntry{
 	catalogThemeEntry("catppuccin-mocha", "Catppuccin Mocha", "#1e1e2e", "#cdd6f4", "#89b4fa",
 		"catppuccin/catppuccin", "MIT",
 		"catppuccin/palette palette.json — mocha base, text, blue", ""),
@@ -80,9 +80,9 @@ var catalog = []catalogEntry{
 		"atom/one-dark-syntax styles/colors.less — @syntax-bg hsl(220,13%,18%), @mono-1 hsl(220,14%,71%)", ""),
 }
 
-func catalogBySlug(slug string) (catalogEntry, bool) {
-	for _, e := range catalog {
-		if e.doc.slug == slug {
+func CatalogBySlug(slug string) (catalogEntry, bool) {
+	for _, e := range Catalog {
+		if e.Doc.Slug == slug {
 			return e, true
 		}
 	}

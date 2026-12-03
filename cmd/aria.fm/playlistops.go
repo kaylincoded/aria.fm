@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -106,7 +107,7 @@ func (s *shell) editDetailsDialog(c *ui.Context, op *playlistOps, w float32) {
 			s.dialogInput(textSM.on(ui.TextAreaBase(c.Key("desc"), &op.desc).Lines(3, 3).Label("Description")))
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			textSM.on(ui.Text(c, "Public playlist")).TextColor(withAlpha(k.foreground, 0.9))
+			textSM.on(ui.Text(c, "Public playlist")).TextColor(theme.WithAlpha(k.Foreground, 0.9))
 			if s.toggleSwitch(c, "public", op.public, "Public playlist") {
 				op.public = !op.public
 			}
@@ -128,13 +129,13 @@ func (s *shell) deleteConfirmDialog(c *ui.Context, op *playlistOps, w float32) {
 	name := op.deleting.Name
 	s.dialog(c, &open, "Delete playlist", 400, w, func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon("trash-2")).FontSize(16).TextColor(k.destructive)
-			textSM.on(ui.Text(c, "Delete playlist")).FontWeight(500).TextColor(k.destructive)
+			ui.Icon(c, icon("trash-2")).FontSize(16).TextColor(k.Destructive)
+			textSM.on(ui.Text(c, "Delete playlist")).FontWeight(500).TextColor(k.Destructive)
 		})
 		textSM.on(ui.RichText(c,
-			ui.Span{Text: "Delete ", Color: withAlpha(k.mutedForeground, 0.9)},
-			ui.Span{Text: name, Color: k.foreground},
-			ui.Span{Text: "? This removes it from your library. Spotify keeps it recoverable for a while from the web player.", Color: withAlpha(k.mutedForeground, 0.9)},
+			ui.Span{Text: "Delete ", Color: theme.WithAlpha(k.MutedForeground, 0.9)},
+			ui.Span{Text: name, Color: k.Foreground},
+			ui.Span{Text: "? This removes it from your library. Spotify keeps it recoverable for a while from the web player.", Color: theme.WithAlpha(k.MutedForeground, 0.9)},
 		))
 		s.dialogButtons(c, op, "Delete", "Deleting…", false, false,
 			func() { op.deleting = nil },
@@ -151,21 +152,21 @@ func (s *shell) dialog(c *ui.Context, open *bool, label string, width, w float32
 	k := &s.k
 	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
 		// Blurred as the command palette's scrim is (aria.fm-owz3).
-		backdropBlur(backdrop, 8, withAlpha(k.scrim, 0.75), 0)
+		backdropBlur(backdrop, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
 		s.body(panel).Width(min(width, w*0.9)).Padding(20).Gap(16).Radius(rounded).
-			Background(k.card).BorderWidth(1).BorderColor(k.border).
+			Background(k.Card).BorderWidth(1).BorderColor(k.Border).
 			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Label(label)
 		body()
 	})
 }
 
 func (s *shell) dialogTitle(c *ui.Context, title string) {
-	textSM.on(ui.Text(c, title)).FontWeight(500).TextColor(withAlpha(s.k.foreground, 0.9))
+	textSM.on(ui.Text(c, title)).FontWeight(500).TextColor(theme.WithAlpha(s.k.Foreground, 0.9))
 }
 
 func (s *shell) dialogLabel(c *ui.Context, label string) {
 	text10.on(ui.Text(c, strings.ToUpper(label))).LetterSpacing(1).
-		TextColor(withAlpha(s.k.mutedForeground, 0.7))
+		TextColor(theme.WithAlpha(s.k.MutedForeground, 0.7))
 }
 
 // dialogInput is the look playlistOps.tsx gives its input and its textarea:
@@ -176,11 +177,11 @@ func (s *shell) dialogLabel(c *ui.Context, label string) {
 // tall (aria.fm-i24e.23).
 func (s *shell) dialogInput(in ui.Element) ui.Element {
 	k := &s.k
-	in.PaddingX(12).PaddingY(8).Radius(rounded).Background(withAlpha(k.secondary, 0.4)).BorderWidth(1)
+	in.PaddingX(12).PaddingY(8).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.4)).BorderWidth(1)
 	if in.Focused() {
-		return in.BorderColor(withAlpha(k.mutedForeground, 0.4))
+		return in.BorderColor(theme.WithAlpha(k.MutedForeground, 0.4))
 	}
-	return in.BorderColor(k.border)
+	return in.BorderColor(k.Border)
 }
 
 // dialogField is a labeled single-line input; it reports Enter, which the
@@ -213,9 +214,9 @@ func (s *shell) dialogButtons(c *ui.Context, op *playlistOps, label, busyLabel s
 	}
 	row.Children(func() {
 		b := ui.ButtonBase(c.Key("cancel")).PaddingX(12).PaddingY(6).Label("Cancel")
-		ink := withAlpha(k.mutedForeground, 0.8)
+		ink := theme.WithAlpha(k.MutedForeground, 0.8)
 		if b.Hovered() {
-			ink = k.foreground
+			ink = k.Foreground
 		}
 		if b.Clicked() {
 			cancel()
@@ -226,14 +227,14 @@ func (s *shell) dialogButtons(c *ui.Context, op *playlistOps, label, busyLabel s
 		if op.busy {
 			text = busyLabel
 		}
-		ink2, bg := k.primaryFg, k.primary
+		ink2, bg := k.PrimaryFg, k.Primary
 		if label == "Delete" {
-			ink2, bg = k.destructiveFg, k.destructive
+			ink2, bg = k.DestructiveFg, k.Destructive
 		}
 		d := ui.ButtonBase(c.Key("confirm")).PaddingX(16).PaddingY(6).Radius(roundFull).
 			Label(label).Disabled(disabled)
 		if d.Hovered() && !disabled {
-			bg = withAlpha(bg, 0.9)
+			bg = theme.WithAlpha(bg, 0.9)
 		}
 		if d.Clicked() {
 			confirm()

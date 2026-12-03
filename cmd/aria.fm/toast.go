@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
 )
 
 // toastKind is Toast.tsx's ToastKind.
@@ -93,23 +95,23 @@ func (s *shell) toastGlyph(icon string) (string, ui.Color) {
 	k := &s.k
 	switch icon {
 	case "check":
-		return "check", k.success
+		return "check", k.Success
 	case "queue":
-		return "list-plus", withAlpha(k.foreground, 0.7)
+		return "list-plus", theme.WithAlpha(k.Foreground, 0.7)
 	case "link":
-		return "link-2", withAlpha(k.foreground, 0.7)
+		return "link-2", theme.WithAlpha(k.Foreground, 0.7)
 	case "trash":
-		return "trash-2", withAlpha(k.foreground, 0.7)
+		return "trash-2", theme.WithAlpha(k.Foreground, 0.7)
 	case "cache":
-		return "database", withAlpha(k.foreground, 0.7)
+		return "database", theme.WithAlpha(k.Foreground, 0.7)
 	case "download":
-		return "download", withAlpha(k.foreground, 0.7)
+		return "download", theme.WithAlpha(k.Foreground, 0.7)
 	case "spinner":
-		return "loader-2", withAlpha(k.foreground, 0.7)
+		return "loader-2", theme.WithAlpha(k.Foreground, 0.7)
 	case "warn":
-		return "alert-triangle", k.warning
+		return "alert-triangle", k.Warning
 	}
-	return "x-circle", k.destructive
+	return "x-circle", k.Destructive
 }
 
 // drawToasts is the toast stack: top right, newest last.
@@ -150,15 +152,15 @@ func (s *shell) drawToasts(c *ui.Context) {
 		s.body(ui.Column(c)).Absolute().Top(16).Right(16).MaxWidth(min(384, w-16)).Gap(8).Children(func() {
 			for _, t := range live {
 				s.rig.toast(t.msg)
-				border, ink := k.border, k.foreground
+				border, ink := k.Border, k.Foreground
 				switch t.kind {
 				case toastError:
-					border, ink = withAlpha(k.destructive, 0.6), k.destructive
+					border, ink = theme.WithAlpha(k.Destructive, 0.6), k.Destructive
 				case toastWarn:
-					border = withAlpha(k.warning, 0.5)
+					border = theme.WithAlpha(k.Warning, 0.5)
 				}
 				id := t.id
-				box := ui.Row(c).Key(id).PaddingX(12).PaddingY(8).Radius(roundMD).Background(k.card).
+				box := ui.Row(c).Key(id).PaddingX(12).PaddingY(8).Radius(roundMD).Background(k.Card).
 					BorderWidth(1).BorderColor(border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).
 					Gap(8).AlignItems(ui.Start)
 				if t.sticky && t.until.IsZero() && box.Hovered() {

@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"aria.fm/internal/theme"
 )
 
 // Following the desktop's Omarchy theme (docs/theming.md, aria.fm-q6ub).
@@ -53,13 +55,13 @@ func omarchyColorFile() string {
 
 // readOmarchy is the live desktop palette as a tier-C document, or ok
 // false when there is nothing to follow.
-func readOmarchy() (themeDoc, bool) {
+func readOmarchy() (theme.ThemeDoc, bool) {
 	if runtime.GOOS != "linux" {
-		return themeDoc{}, false
+		return theme.ThemeDoc{}, false
 	}
 	path := omarchyColorFile()
 	if path == "" {
-		return themeDoc{}, false
+		return theme.ThemeDoc{}, false
 	}
 	keys := parseOmarchyColors(path)
 	if len(keys) == 0 {
@@ -69,27 +71,27 @@ func readOmarchy() (themeDoc, bool) {
 		keys = omarchyThemeColorAll(path)
 	}
 	background, foreground := keys["background"], keys["foreground"]
-	if !hexPattern.MatchString(background) || !hexPattern.MatchString(foreground) {
-		return themeDoc{}, false
+	if !theme.HexPattern.MatchString(background) || !theme.HexPattern.MatchString(foreground) {
+		return theme.ThemeDoc{}, false
 	}
 	mode := keys["mode"]
 	if mode == "" {
 		mode = keys["theme_type"]
 	}
 	if mode != "dark" && mode != "light" {
-		mode = inferMode(background)
+		mode = theme.InferMode(background)
 	}
-	doc := themeDoc{
-		schema:  schemaVersion,
-		slug:    "omarchy",
-		name:    omarchyName(),
-		mode:    mode,
-		tier:    "C",
-		source:  "omarchy",
-		anchors: themeAnchors{background: background, foreground: foreground},
+	doc := theme.ThemeDoc{
+		Schema:  theme.SchemaVersion,
+		Slug:    "omarchy",
+		Name:    omarchyName(),
+		Mode:    mode,
+		Tier:    "C",
+		Source:  "omarchy",
+		Anchors: theme.ThemeAnchors{Background: background, Foreground: foreground},
 	}
-	if accent := keys["accent"]; hexPattern.MatchString(accent) {
-		doc.accent = accent
+	if accent := keys["accent"]; theme.HexPattern.MatchString(accent) {
+		doc.Accent = accent
 	}
 	return doc, true
 }
@@ -166,8 +168,8 @@ const omarchyPoll = time.Second
 // omarchyKey is the palette a document carries, as one string: what the
 // follower compares, so a rewritten file whose colours did not move emits
 // nothing.
-func omarchyKey(doc themeDoc) string {
-	return strings.Join([]string{doc.name, doc.mode, doc.anchors.background, doc.anchors.foreground, doc.accent}, "\x00")
+func omarchyKey(doc theme.ThemeDoc) string {
+	return strings.Join([]string{doc.Name, doc.Mode, doc.Anchors.Background, doc.Anchors.Foreground, doc.Accent}, "\x00")
 }
 
 // followOmarchy re-reads the desktop palette until stop closes, applying

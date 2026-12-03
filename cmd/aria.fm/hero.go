@@ -5,6 +5,8 @@ import (
 	"math"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
 )
 
 // HeroBackdrop.tsx: the hero photo behind the detail pages. It is NOT drawn
@@ -140,9 +142,9 @@ func (s *shell) heroBackdrop(c *ui.Context, r route) {
 		ui.Box(c.Key("scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).LinearGradient(ui.LinearGradient{
 			Angle: 180,
 			Stops: []ui.GradientStop{
-				{Color: withAlpha(k.scrimArtwork, 0.3), At: 0},
-				{Color: withAlpha(k.scrimArtwork, 0.7), At: 0.55},
-				{Color: k.background, At: 1},
+				{Color: theme.WithAlpha(k.ScrimArtwork, 0.3), At: 0},
+				{Color: theme.WithAlpha(k.ScrimArtwork, 0.7), At: 0.55},
+				{Color: k.Background, At: 1},
 			},
 		})
 	})
@@ -165,7 +167,7 @@ func (s *shell) heroMedia(c *ui.Context, src string, fade float32, reduced bool)
 	layer.Children(func() {
 		// Opaque base: the palette floor and photo are 70%, so without it
 		// the outgoing hero would show through mid-fade (aria.fm-wmj1).
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.background)
+		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.Background)
 		// The instant palette floor, never faded, so the photo's fade-in
 		// has no luminance dip (aria.fm-d7z): the accent glow up top
 		// settling to the dark base.

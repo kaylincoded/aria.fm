@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 	sdk "aria.fm/sdk/schema/v1alpha1"
 )
@@ -211,13 +212,13 @@ func (s *shell) runSearch(c *ui.Context, p *searchState, trimmed string) (loadin
 func (s *shell) searchField(c *ui.Context, p *searchState, autoFocus bool) {
 	k := &s.k
 	// focus:border-muted-foreground/40, as the Library filter's pill.
-	border := k.border
+	border := k.Border
 	if p.focused {
-		border = withAlpha(k.mutedForeground, 0.4)
+		border = theme.WithAlpha(k.MutedForeground, 0.4)
 	}
-	ui.Row(c).Height(38).Radius(rounded).Background(k.card).BorderWidth(1).BorderColor(border).
+	ui.Row(c).Height(38).Radius(rounded).Background(k.Card).BorderWidth(1).BorderColor(border).
 		PaddingX(12).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, icon("search")).FontSize(16).TextColor(withAlpha(k.mutedForeground, 0.8)).Shrink(0)
+		ui.Icon(c, icon("search")).FontSize(16).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).Shrink(0)
 		in := textSM.on(ui.TextInput(c.Key("search-query"), &p.query).
 			Placeholder("Artists, albums, tracks, playlists…").Label("Search").
 			Grow(1).MinWidth(0)).Background(ui.Color{}).BorderWidth(0).Padding(0)
@@ -242,7 +243,7 @@ func (s *shell) searchField(c *ui.Context, p *searchState, autoFocus bool) {
 		}
 		if p.focused || p.query != "" {
 			// right-2 against the field's own pl-9/pr-9 inset.
-			if s.glyphPad(c, "clear-search", "x", "Clear search", 14, 4, k.mutedForeground).Margin(0, -4, 0, 0).Clicked() {
+			if s.glyphPad(c, "clear-search", "x", "Clear search", 14, 4, k.MutedForeground).Margin(0, -4, 0, 0).Clicked() {
 				p.query, p.typedAt = "", c.Now()
 				in.Focus()
 			}
@@ -253,13 +254,13 @@ func (s *shell) searchField(c *ui.Context, p *searchState, autoFocus bool) {
 func (s *shell) searchTabButton(c *ui.Context, p *searchState, id, label string) {
 	k := &s.k
 	b := ui.ButtonBase(c.Key("search-tab-" + id)).PaddingX(12).PaddingY(4).Radius(rounded).Label(label)
-	ink := withAlpha(k.mutedForeground, 0.8)
+	ink := theme.WithAlpha(k.MutedForeground, 0.8)
 	switch {
 	case p.kind == id:
-		b.Background(k.secondary)
-		ink = k.foreground
+		b.Background(k.Secondary)
+		ink = k.Foreground
 	case b.Hovered():
-		ink = withAlpha(k.foreground, 0.9)
+		ink = theme.WithAlpha(k.Foreground, 0.9)
 	}
 	if b.Clicked() {
 		p.kind = id

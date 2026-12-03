@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
 )
 
 // Display scale (lib/zoom.ts and ZoomHud.tsx, aria.fm-js84).
@@ -150,7 +152,7 @@ func (s *shell) zoomHud(c *ui.Context, _ float32) {
 		s.body(ui.Row(c)).Key("zoom-hud").Absolute().Top(0).Left(0).Width(w).Justify(ui.Center).Children(func() {
 			// bg-card/90 over a backdrop-blur-md (backdropblur.go).
 			pill := ui.Row(c).PaddingX(14).PaddingY(6).Gap(6).Radius(roundFull).AlignItems(ui.Center).
-				BorderWidth(1).BorderColor(k.border).Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1))
+				BorderWidth(1).BorderColor(k.Border).Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1))
 			y, o, a := float32(12), float32(1), zoomIn
 			if !shown {
 				y, o, a = -1.6*zoomPillH, 0, zoomOut
@@ -159,10 +161,10 @@ func (s *shell) zoomHud(c *ui.Context, _ float32) {
 				y, o = pill.AnimateTo("y", y, a), pill.AnimateTo("o", o, a)
 			}
 			pill.Translate(0, y).Opacity(o).Hidden(!shown && pill.Settled("y") && pill.Settled("o"))
-			backdropBlur(pill, 12, withAlpha(k.card, 0.9), -1).Children(func() {
+			backdropBlur(pill, 12, theme.WithAlpha(k.Card, 0.9), -1).Children(func() {
 				// Labeled: a bare "125%" could be volume or anything else.
-				textXS.on(ui.Text(c, "Scale:")).TextColor(k.mutedForeground)
-				textXS.on(ui.Text(c, zoomLabel(z.factor))).FontFeatures("tnum").TextColor(withAlpha(k.foreground, 0.9))
+				textXS.on(ui.Text(c, "Scale:")).TextColor(k.MutedForeground)
+				textXS.on(ui.Text(c, zoomLabel(z.factor))).FontFeatures("tnum").TextColor(theme.WithAlpha(k.Foreground, 0.9))
 			})
 		})
 	})

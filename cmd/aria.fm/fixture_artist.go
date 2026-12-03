@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"math"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -176,7 +177,7 @@ func fixtureHeroImage() image.Image {
 	for y := range h {
 		for x := range w {
 			t := float64(y) / h
-			c := hsl(338+28*t, 42, 10+26*(1-t))
+			c := theme.HSL(338+28*t, 42, 10+26*(1-t))
 			r, g, b := float64(c.R), float64(c.G), float64(c.B)
 			d := math.Hypot(float64(x)-w*0.46, float64(y)-h*0.3) / (w * 0.3)
 			if d < 1 {

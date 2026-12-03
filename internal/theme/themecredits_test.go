@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"flag"
@@ -13,8 +13,8 @@ var updateCredits = flag.Bool("update-credits", false, "rewrite docs/THEME-CREDI
 // the third-party notices carry into every package.
 const themeCreditsFile = "../../docs/THEME-CREDITS.md"
 
-const themeCreditsHeader = `<!-- Generated from cmd/aria.fm/themecatalog.go. Do not edit by hand:
-     go test ./cmd/aria.fm -run TestThemeCreditsAreCurrent -update-credits -->
+const themeCreditsHeader = `<!-- Generated from internal/theme/themecatalog.go. Do not edit by hand:
+     go test ./internal/theme -run TestThemeCreditsAreCurrent -update-credits -->
 
 # Theme credits
 
@@ -41,22 +41,22 @@ const themeCreditsFooter = `
   variant, and aria.fm does not invent one.
 `
 
-// renderThemeCredits is scripts/gen-theme-credits.ts, which went with the
-// TypeScript frontend: the credits, one entry per catalog theme, in catalog
+// renderThemeCredits is what scripts/gen-theme-credits.ts did before the
+// cut-over (it went with the TypeScript app): the credits, one entry per catalog theme, in catalog
 // order.
 func renderThemeCredits() string {
-	rows := make([]string, 0, len(catalog))
-	for _, e := range catalog {
+	rows := make([]string, 0, len(Catalog))
+	for _, e := range Catalog {
 		lines := []string{
-			"### " + e.doc.name,
+			"### " + e.Doc.Name,
 			"",
-			"- **Upstream:** `" + e.upstream + "`",
-			"- **License:** " + e.license,
-			"- **Anchors read from:** " + e.sourcedFrom,
-			"- **Values:** background `" + e.doc.anchors.background + "`, foreground `" + e.doc.anchors.foreground + "`, accent `" + e.doc.accent + "`",
+			"- **Upstream:** `" + e.Upstream + "`",
+			"- **License:** " + e.License,
+			"- **Anchors read from:** " + e.SourcedFrom,
+			"- **Values:** background `" + e.Doc.Anchors.Background + "`, foreground `" + e.Doc.Anchors.Foreground + "`, accent `" + e.Doc.Accent + "`",
 		}
-		if e.note != "" {
-			lines = append(lines, "- **Note:** "+e.note)
+		if e.Note != "" {
+			lines = append(lines, "- **Note:** "+e.Note)
 		}
 		rows = append(rows, strings.Join(lines, "\n"))
 	}
@@ -74,7 +74,7 @@ func TestThemeCreditsAreCurrent(t *testing.T) {
 		if err := os.WriteFile(themeCreditsFile, []byte(want), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("wrote %s (%d themes)", themeCreditsFile, len(catalog))
+		t.Logf("wrote %s (%d themes)", themeCreditsFile, len(Catalog))
 		return
 	}
 	got, err := os.ReadFile(themeCreditsFile)

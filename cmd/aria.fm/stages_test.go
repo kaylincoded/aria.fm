@@ -51,7 +51,7 @@ var stageCases = []struct {
 }
 
 func TestStoredThemeAppliesOnTheStages(t *testing.T) {
-	want := resolveTheme("builtin:nord", resolveContext{}).application.k.background
+	want := resolveTheme("builtin:nord", resolveContext{}).application.k.Background
 	for _, st := range stageCases {
 		t.Run(st.name, func(t *testing.T) {
 			s, tt := shellOverBackend(t, fixtureWithTheme("builtin:nord"), 1280, 800, st.enter)
@@ -62,9 +62,9 @@ func TestStoredThemeAppliesOnTheStages(t *testing.T) {
 			if !s.theme().booted {
 				t.Errorf("the stored theme was never read on the %s stage", st.name)
 			}
-			if s.k.background != want {
+			if s.k.Background != want {
 				t.Errorf("the %s stage is drawn on %s (aria.fm's own ground); the stored theme is Nord, %s: App.tsx applies ui.theme on mount, signed in or not",
-					st.name, hexOf(s.k.background), hexOf(want))
+					st.name, hexOf(s.k.Background), hexOf(want))
 			}
 			// The window itself, not only the tokens: the top left corner
 			// is the band's ground, clear of the light's glows.
@@ -183,7 +183,7 @@ func TestSignInLightFollowsThePalette(t *testing.T) {
 	want := corner()
 	if got != want {
 		t.Errorf("after a theme change the stage's corner is %s (it was %s under aria.fm's palette); rebuilt for Nord it is %s, on a ground of %s",
-			got, before, want, hexOf(s.k.background))
+			got, before, want, hexOf(s.k.Background))
 	}
 	if want == before {
 		t.Fatalf("the corner did not move with the palette at all (%s): the test reads the wrong pixel", want)

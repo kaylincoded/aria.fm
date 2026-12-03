@@ -284,7 +284,7 @@ watch the app behave during an outage.
 | Change a DTO | `pkg/types/` |
 | Adjust audio behavior | `internal/audio/player.go`, `backend_*.go`, `eq/` |
 | Add a context-menu action | `cmd/aria.fm/menus.go` (shared by rows, heroes, tiles and the palette) |
-| Change a theme | `cmd/aria.fm/themecatalog.go`, `themederive.go`, `themevalidate.go` ([theming.md](./theming.md)) |
+| Change a theme | `internal/theme/themecatalog.go`, `themederive.go`, `themevalidate.go` ([theming.md](./theming.md)) |
 | Tune playback poll cadence | `app/app.go` `emitLoop`, `app/playback_poll.go` |
 | Change packaging | `mygo.json`, `scripts/package-native.sh`, `packaging/` |
 | Cut a release | `docs/releases/<tag>.md` → tag → CI → `scripts/sign-release.sh` (maintainer, offline key) → `bump-aur.sh` / `publish-aur.sh` / `publish-copr.sh`; full order in [RELEASING.md](./RELEASING.md) |

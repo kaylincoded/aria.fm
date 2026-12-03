@@ -17,7 +17,7 @@ func TestToggleKnobSlides(t *testing.T) {
 			s, _, _ := newTestShell(t, 400, 300, false)
 			on := start
 			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Row(c).Fill().Background(s.k.background).Children(func() {
+				ui.Row(c).Fill().Background(s.k.Background).Children(func() {
 					if s.toggleSwitch(c, "toggle", on, "Toggle") {
 						on = !on
 					}
@@ -40,7 +40,7 @@ func TestToggleKnobSlides(t *testing.T) {
 				t.Fatalf("the switch is %v (found %v), want a 36×20 pill", r, ok)
 			}
 			x, y := int(r.X), int(r.Y+r.H/2)
-			knob := func() bool { return closeTo(tt.Image().RGBAAt(x+lead, y), toRGBA(s.k.primaryFg)) }
+			knob := func() bool { return closeTo(tt.Image().RGBAAt(x+lead, y), toRGBA(s.k.PrimaryFg)) }
 			fill := func() color.RGBA { return tt.Image().RGBAAt(x+pill, y) }
 			from := fill()
 			if knob() {

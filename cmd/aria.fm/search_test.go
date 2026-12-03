@@ -268,7 +268,7 @@ func TestSearchSkeletonHoldsWhileTyping(t *testing.T) {
 		img := tt.Image()
 		sc := float32(img.Bounds().Dx()) / 1280
 		area := image.Rect(int(260*sc), int(260*sc), int(700*sc), int(560*sc))
-		return countColor(img, area, s.k.secondary)
+		return countColor(img, area, s.k.Secondary)
 	}
 	empty := bars()
 	// Before any request the debounce shows no skeleton: the 0.8.x app sets the
@@ -316,7 +316,7 @@ func searchFieldBorder(t *testing.T, s *shell, tt *ui.Tester) ui.Color {
 	t.Helper()
 	img := tt.Image()
 	sc := float32(img.Bounds().Dx()) / 1280
-	bg := s.k.background
+	bg := s.k.Background
 	for y := int(100 * sc); y < int(125*sc); y++ {
 		if px := img.RGBAAt(int(700*sc), y); px.R != bg.R || px.G != bg.G || px.B != bg.B {
 			return ui.RGB(px.R, px.G, px.B)
@@ -348,14 +348,14 @@ func TestSearchFieldBorderLightensWhenFocused(t *testing.T) {
 	}
 	shot(t, tt, "search-field-blurred")
 	blurred := searchFieldBorder(t, s, tt)
-	if blurred != s.k.border {
-		t.Errorf("unfocused, the border is %v, not the border token %v", blurred, s.k.border)
+	if blurred != s.k.Border {
+		t.Errorf("unfocused, the border is %v, not the border token %v", blurred, s.k.Border)
 	}
 	// muted-foreground at 40% over the field's own bg-card, which a CSS
 	// border is painted on: #464646 in the 0.8.x app's default theme.
 	mix := func(fg, bg uint8) int { return int(float32(bg) + (float32(fg)-float32(bg))*0.4 + 0.5) }
 	near := func(got uint8, want int) bool { return int(got)-want <= 2 && want-int(got) <= 2 }
-	fg, bg := s.k.mutedForeground, s.k.card
+	fg, bg := s.k.MutedForeground, s.k.Card
 	if !near(focused.R, mix(fg.R, bg.R)) || !near(focused.G, mix(fg.G, bg.G)) || !near(focused.B, mix(fg.B, bg.B)) {
 		t.Errorf("focused, the border is %v; muted-foreground at 40%% over the card is about {%d %d %d} (unfocused it is %v)",
 			focused, mix(fg.R, bg.R), mix(fg.G, bg.G), mix(fg.B, bg.B), blurred)

@@ -9,20 +9,22 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
 )
 
 // ariaDoc is aria.fm's own palette as a tier-B document — the
 // self-reproduction case, not a theme the app ships.
-var ariaDoc = themeDoc{
-	schema: schemaVersion, slug: "aria", name: "aria.fm", mode: "dark", tier: "B", source: "builtin",
-	anchors: themeAnchors{background: "#000000", foreground: "#fafafa"},
+var ariaDoc = theme.ThemeDoc{
+	Schema: theme.SchemaVersion, Slug: "aria", Name: "aria.fm", Mode: "dark", Tier: "B", Source: "builtin",
+	Anchors: theme.ThemeAnchors{Background: "#000000", Foreground: "#fafafa"},
 }
 
 // The acceptance test for the solver: fed aria.fm's own palette it returns
 // the values a human already chose (docs/theming.md). A rule that cannot
 // regenerate them is not a candidate.
 func TestDeriveReproducesTheNativePalette(t *testing.T) {
-	got, warnings, err := derive(ariaDoc)
+	got, warnings, err := theme.Derive(ariaDoc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,19 +51,19 @@ func TestDeriveReproducesTheNativePalette(t *testing.T) {
 // Every shipped built-in is held to the same bar as something a user
 // pasted in: one that fails is invisible until somebody selects it.
 func TestCatalogValidates(t *testing.T) {
-	if len(catalog) != 10 {
-		t.Errorf("the catalog has %d themes, docs/theming.md lists ten", len(catalog))
+	if len(theme.Catalog) != 10 {
+		t.Errorf("the catalog has %d themes, docs/theming.md lists ten", len(theme.Catalog))
 	}
-	for _, e := range catalog {
-		v, err := validateTheme(e.doc)
+	for _, e := range theme.Catalog {
+		v, err := theme.ValidateTheme(e.Doc)
 		if err != nil {
-			t.Fatalf("%s: %v", e.doc.slug, err)
+			t.Fatalf("%s: %v", e.Doc.Slug, err)
 		}
 		for _, violation := range v {
-			t.Errorf("%s: %s — %s", e.doc.slug, violation.field, violation.message)
+			t.Errorf("%s: %s — %s", e.Doc.Slug, violation.Field, violation.Message)
 		}
-		if e.license == "" || e.upstream == "" || e.sourcedFrom == "" {
-			t.Errorf("%s ships without attribution; docs/THEME-CREDITS.md is generated from it", e.doc.slug)
+		if e.License == "" || e.Upstream == "" || e.SourcedFrom == "" {
+			t.Errorf("%s ships without attribution; docs/THEME-CREDITS.md is generated from it", e.Doc.Slug)
 		}
 	}
 }
@@ -73,11 +75,11 @@ func TestValidatorRefusesAnUnreachableGround(t *testing.T) {
 	// #0b0b0b is dark enough that `muted-foreground` at 7.37:1 still fits,
 	// but a near-white ground cannot place a ramp that must walk further
 	// from it than the colour space allows.
-	bad := themeDoc{
-		schema: schemaVersion, slug: "bad", name: "Bad", mode: "dark", tier: "B", source: "custom",
-		anchors: themeAnchors{background: "#1a1a1a", foreground: "#242424"},
+	bad := theme.ThemeDoc{
+		Schema: theme.SchemaVersion, Slug: "bad", Name: "Bad", Mode: "dark", Tier: "B", Source: "custom",
+		Anchors: theme.ThemeAnchors{Background: "#1a1a1a", Foreground: "#242424"},
 	}
-	v, err := validateTheme(bad)
+	v, err := theme.ValidateTheme(bad)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,13 +88,13 @@ func TestValidatorRefusesAnUnreachableGround(t *testing.T) {
 	}
 	var kinds []string
 	for _, violation := range v {
-		kinds = append(kinds, violation.kind)
+		kinds = append(kinds, violation.Kind)
 	}
-	if !contains(kinds, "contrast") {
+	if !theme.Contains(kinds, "contrast") {
 		t.Errorf("no contrast violation among %v", kinds)
 	}
 	// And the same shape of document, with readable text, passes.
-	if v, _ := validateTheme(ariaDoc); len(v) != 0 {
+	if v, _ := theme.ValidateTheme(ariaDoc); len(v) != 0 {
 		t.Errorf("aria.fm's own palette fails its own validator: %+v", v)
 	}
 }
@@ -100,20 +102,20 @@ func TestValidatorRefusesAnUnreachableGround(t *testing.T) {
 // The brand is not themeable: a document naming one of the four is
 // rejected, not ignored.
 func TestParseRefusesBrandTokens(t *testing.T) {
-	_, errs := parseTheme(map[string]any{
+	_, errs := theme.ParseTheme(map[string]any{
 		"schema": float64(1), "slug": "mine", "name": "Mine", "mode": "dark",
 		"tier": "B", "source": "custom",
 		"anchors": map[string]any{"background": "#101010", "foreground": "#fafafa"},
 		"primary": "#00ff00",
 	})
-	if len(errs) != 1 || errs[0].field != "primary" {
+	if len(errs) != 1 || errs[0].Field != "primary" {
 		t.Fatalf("a document setting primary gave %+v", errs)
 	}
-	if !strings.Contains(errs[0].message, "not themeable") {
-		t.Errorf("the message doesn't say why: %q", errs[0].message)
+	if !strings.Contains(errs[0].Message, "not themeable") {
+		t.Errorf("the message doesn't say why: %q", errs[0].Message)
 	}
 	// Without it the same document parses.
-	doc, errs := parseTheme(map[string]any{
+	doc, errs := theme.ParseTheme(map[string]any{
 		"schema": float64(1), "slug": "mine", "name": "Mine", "mode": "dark",
 		"tier": "B", "source": "custom",
 		"anchors": map[string]any{"background": "#101010", "foreground": "#fafafa"},
@@ -121,7 +123,7 @@ func TestParseRefusesBrandTokens(t *testing.T) {
 	if len(errs) != 0 {
 		t.Fatalf("a clean document gave %+v", errs)
 	}
-	if doc.slug != "mine" || doc.anchors.background != "#101010" {
+	if doc.Slug != "mine" || doc.Anchors.Background != "#101010" {
 		t.Errorf("parsed %+v", doc)
 	}
 }
@@ -129,16 +131,16 @@ func TestParseRefusesBrandTokens(t *testing.T) {
 // A newer schema is refused rather than misread as a broken current one,
 // and every other problem comes back at once with its field.
 func TestParseReportsEveryProblem(t *testing.T) {
-	_, errs := parseTheme(map[string]any{"schema": float64(2)})
-	if len(errs) != 1 || errs[0].field != "schema" || !strings.Contains(errs[0].message, "Update aria.fm") {
+	_, errs := theme.ParseTheme(map[string]any{"schema": float64(2)})
+	if len(errs) != 1 || errs[0].Field != "schema" || !strings.Contains(errs[0].Message, "Update aria.fm") {
 		t.Fatalf("a future document gave %+v", errs)
 	}
-	_, errs = parseTheme(map[string]any{
+	_, errs = theme.ParseTheme(map[string]any{
 		"schema": float64(1), "slug": "Not A Slug", "name": "", "mode": "beige", "tier": "Z", "source": "nowhere",
 	})
 	fields := map[string]bool{}
 	for _, e := range errs {
-		fields[e.field] = true
+		fields[e.Field] = true
 	}
 	for _, want := range []string{"slug", "name", "mode", "tier", "source"} {
 		if !fields[want] {
@@ -168,7 +170,7 @@ func TestResolveFallsBackLoudly(t *testing.T) {
 	if r.fallbackReason != "" || r.resolved != "builtin:nord" {
 		t.Errorf("Nord resolved to %+v", r)
 	}
-	if r.application.k.background != ariaTokens.background {
+	if r.application.k.Background != theme.AriaTokens.Background {
 		return // the palette moved, which is the point
 	}
 	t.Error("Nord left the background on aria.fm's")
@@ -180,15 +182,15 @@ func TestApplyingTokensKeepsTheBrand(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.applyTheme("builtin:catppuccin-mocha")
 	settle(tt)
-	if got := s.k.background; got != ui.Hex("#1e1e2e") {
+	if got := s.k.Background; got != ui.Hex("#1e1e2e") {
 		t.Errorf("the ground is %v, want Catppuccin's base", got)
 	}
 	for name, pair := range map[string][2]ui.Color{
-		"primary":       {s.k.primary, ariaTokens.primary},
-		"primary-hover": {s.k.primaryHover, ariaTokens.primaryHover},
-		"primary-fg":    {s.k.primaryFg, ariaTokens.primaryFg},
-		"ring":          {s.k.ring, ariaTokens.ring},
-		"success":       {s.k.success, ariaTokens.success},
+		"primary":       {s.k.Primary, theme.AriaTokens.Primary},
+		"primary-hover": {s.k.PrimaryHover, theme.AriaTokens.PrimaryHover},
+		"primary-fg":    {s.k.PrimaryFg, theme.AriaTokens.PrimaryFg},
+		"ring":          {s.k.Ring, theme.AriaTokens.Ring},
+		"success":       {s.k.Success, theme.AriaTokens.Success},
 	} {
 		if pair[0] != pair[1] {
 			t.Errorf("%s moved with the theme", name)
@@ -196,7 +198,7 @@ func TestApplyingTokensKeepsTheBrand(t *testing.T) {
 	}
 	s.applyTheme(nativeTheme)
 	settle(tt)
-	if s.k != ariaTokens {
+	if s.k != theme.AriaTokens {
 		t.Error("selecting aria.fm did not restore globals.css's own palette")
 	}
 }
@@ -204,18 +206,18 @@ func TestApplyingTokensKeepsTheBrand(t *testing.T) {
 // Every token the vocabulary has writes a field, so a token nothing draws
 // with is a build-time name and not a silently missing colour.
 func TestEveryTokenWritesAField(t *testing.T) {
-	for _, token := range themeTokens {
-		if tokenFields[token] == nil {
+	for _, token := range theme.ThemeTokens {
+		if theme.TokenFields[token] == nil {
 			t.Errorf("%s has no field in tokens", token)
 		}
 	}
-	if len(tokenFields) != len(themeTokens) {
-		t.Errorf("tokenFields has %d entries for %d tokens", len(tokenFields), len(themeTokens))
+	if len(theme.TokenFields) != len(theme.ThemeTokens) {
+		t.Errorf("tokenFields has %d entries for %d tokens", len(theme.TokenFields), len(theme.ThemeTokens))
 	}
 	// A palette missing one is refused rather than left half-applied.
-	derived, _, _ := derive(ariaDoc)
+	derived, _, _ := theme.Derive(ariaDoc)
 	delete(derived, "border")
-	if _, err := paletteFrom(derived); err == nil {
+	if _, err := theme.PaletteFrom(derived); err == nil {
 		t.Error("a palette with no border was applied anyway")
 	}
 }
@@ -225,14 +227,14 @@ func TestEveryTokenWritesAField(t *testing.T) {
 func TestRampIsFittedByRatio(t *testing.T) {
 	for _, ground := range []string{"#000000", "#1e1e2e", "#2d353b"} {
 		doc := ariaDoc
-		doc.anchors.background = ground
-		doc.anchors.foreground = "#e8e8e8"
-		tokens, _, err := derive(doc)
+		doc.Anchors.Background = ground
+		doc.Anchors.Foreground = "#e8e8e8"
+		tokens, _, err := theme.Derive(doc)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := tokenContrast(tokens, "card", "background")
-		if math.Abs(got-1.097926) > structuralEpsilon {
+		got := theme.TokenContrast(tokens, "card", "background")
+		if math.Abs(got-1.097926) > theme.StructuralEpsilon {
 			t.Errorf("on %s, card sits %.3f:1 from the ground, want 1.098", ground, got)
 		}
 	}
@@ -260,16 +262,16 @@ func TestOmarchyIsOfferedOnlyWhenDetected(t *testing.T) {
 	if !ok {
 		t.Fatal("the staged desktop theme was not read")
 	}
-	if doc.anchors.background != tokyoNightBG || doc.anchors.foreground != tokyoNightFG ||
-		doc.name != "Tokyo Night" || doc.mode != "dark" || doc.tier != "C" || doc.source != "omarchy" {
+	if doc.Anchors.Background != tokyoNightBG || doc.Anchors.Foreground != tokyoNightFG ||
+		doc.Name != "Tokyo Night" || doc.Mode != "dark" || doc.Tier != "C" || doc.Source != "omarchy" {
 		t.Fatalf("the desktop theme read as %+v", doc)
 	}
-	v, err := validateTheme(doc)
+	v, err := theme.ValidateTheme(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, violation := range v {
-		t.Errorf("the staged desktop palette fails: %s — %s", violation.field, violation.message)
+		t.Errorf("the staged desktop palette fails: %s — %s", violation.Field, violation.Message)
 	}
 	choices := themeChoices(resolveContext{omarchy: &doc})
 	last := choices[len(choices)-1]

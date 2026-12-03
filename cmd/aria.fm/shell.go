@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"aria.fm/internal/theme"
 	"aria.fm/internal/work"
 	"github.com/egoist/mygo/ui"
 )
@@ -68,7 +69,7 @@ func newShell(b Backend, update func(func())) *shell {
 	s := &shell{
 		b:          b,
 		update:     update,
-		k:          ariaTokens,
+		k:          theme.AriaTokens,
 		art:        newArtwork(update),
 		nav:        newNav(),
 		cache:      map[string]*loaded{},
@@ -133,7 +134,7 @@ func (s *shell) view(c *ui.Context) {
 	// A picked theme's cross-fade sets this frame's tokens before anything
 	// reads them (themefade.go).
 	s.stepThemeFade(c)
-	themeForeground = s.k.foreground
+	themeForeground = s.k.Foreground
 	if s.pendingClipboard != "" {
 		c.WriteClipboard(s.pendingClipboard)
 		s.pendingClipboard = ""
@@ -149,7 +150,7 @@ func (s *shell) view(c *ui.Context) {
 	if s.st.clk.running && !s.st.dragging {
 		c.After(s.st.clk.untilTick(c.Now(), float64(s.st.durationMs())))
 	}
-	root := s.body(ui.Column(c).Fill().Background(k.background))
+	root := s.body(ui.Column(c).Fill().Background(k.Background))
 	// The painter tells the artwork cache the window's scale (artsize.go).
 	s.art.watch(root)
 	// Space is the transport's wherever the focus is, as the 0.8.x app's
@@ -370,11 +371,11 @@ func (s *shell) detailPlaceholder(c *ui.Context, r route) {
 	k := &s.k
 	ui.Column(c).Padding(24, 24+scrollGutter, 24, 24).Children(func() {
 		ui.Column(c).Margin(0, 0, 24, 0).Children(func() {
-			text10.on(ui.Text(c, strings.ToUpper(r.kind))).LetterSpacing(0.1 * text10.px).TextColor(withAlpha(k.mutedForeground, 0.6))
+			text10.on(ui.Text(c, strings.ToUpper(r.kind))).LetterSpacing(0.1 * text10.px).TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
 			text2XL.on(ui.Text(c, "Coming soon")).FontWeight(300).Margin(4, 0, 0, 0)
-			textXS.on(ui.Text(c, "id: "+r.id).Font(fontMono)).TextColor(withAlpha(k.mutedForeground, 0.8)).Margin(4, 0, 0, 0)
+			textXS.on(ui.Text(c, "id: "+r.id).Font(fontMono)).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).Margin(4, 0, 0, 0)
 		})
-		textSM.on(ui.Text(c, "This "+r.kind+" page lands in a follow-up. Press Esc or Alt+← to go back.")).TextColor(k.mutedForeground)
+		textSM.on(ui.Text(c, "This "+r.kind+" page lands in a follow-up. Press Esc or Alt+← to go back.")).TextColor(k.MutedForeground)
 	})
 }
 
@@ -440,12 +441,12 @@ func (s *shell) focusTheme(c *ui.Context) {
 	t := &s.uiTheme
 	*t = *ui.DarkTheme()
 	t.FontSize = c.Theme().FontSize
-	t.Font, t.Text, t.Background = fontSans, k.foreground, k.background
-	t.Focus = withAlpha(k.ring, 0.6)
-	t.Inverse, t.InverseText = k.foreground, k.background
-	t.Scrollbar = k.border
-	t.TextMuted = withAlpha(k.mutedForeground, 0.6)
-	t.Accent, t.Border = k.foreground, k.border
+	t.Font, t.Text, t.Background = fontSans, k.Foreground, k.Background
+	t.Focus = theme.WithAlpha(k.Ring, 0.6)
+	t.Inverse, t.InverseText = k.Foreground, k.Background
+	t.Scrollbar = k.Border
+	t.TextMuted = theme.WithAlpha(k.MutedForeground, 0.6)
+	t.Accent, t.Border = k.Foreground, k.Border
 	c.SetTheme(t)
 }
 
@@ -478,7 +479,7 @@ func (s *shell) navDrawer(c *ui.Context, w float32) {
 	k := &s.k
 	ui.Row(c).Key("nav-drawer").Absolute().Top(0).Left(0).Right(0).Bottom(s.barNow).AlignItems(ui.Stretch).Children(func() {
 		scrim := ui.ButtonBase(c.Key("scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-			Background(withAlpha(k.scrim, 0.6)).Label("Close navigation")
+			Background(theme.WithAlpha(k.Scrim, 0.6)).Label("Close navigation")
 		if scrim.Clicked() {
 			s.navOpen = false
 		}

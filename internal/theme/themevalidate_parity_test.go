@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"maps"
@@ -12,9 +12,9 @@ import (
 // targets are asserted tightly, text pairs only against WCAG AA.
 
 // themeParityValidate is validateTheme(doc), failing on a derive fault.
-func themeParityValidate(t *testing.T, doc themeDoc) []violation {
+func themeParityValidate(t *testing.T, doc ThemeDoc) []Violation {
 	t.Helper()
-	v, err := validateTheme(doc)
+	v, err := ValidateTheme(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,18 +30,18 @@ func themeParityDerivedWith(t *testing.T, over map[string]string) map[string]str
 	return tokens
 }
 
-func themeFindViolation(v []violation, kind string) (violation, bool) {
-	i := slices.IndexFunc(v, func(x violation) bool { return x.kind == kind })
+func themeFindViolation(v []Violation, kind string) (Violation, bool) {
+	i := slices.IndexFunc(v, func(x Violation) bool { return x.Kind == kind })
 	if i < 0 {
-		return violation{}, false
+		return Violation{}, false
 	}
 	return v[i], true
 }
 
-func themeViolationMessages(v []violation) string {
+func themeViolationMessages(v []Violation) string {
 	var msgs []string
 	for _, x := range v {
-		msgs = append(msgs, x.message)
+		msgs = append(msgs, x.Message)
 	}
 	return strings.Join(msgs, "; ")
 }
@@ -88,18 +88,18 @@ func TestValidateRefusesAForegroundThatCannotBeRead(t *testing.T) {
 	if !ok {
 		t.Fatalf("no contrast violation among %+v", v)
 	}
-	themeMatches(t, "message", c.message, `body text on the page`)
+	themeMatches(t, "message", c.Message, `body text on the page`)
 	// new RegExp(`${AA_TEXT}:1`): the dot is any character, as in the TS.
-	themeMatches(t, "message", c.message, `4.5:1`)
-	if c.field != "tokens.foreground" {
-		t.Errorf("field %q", c.field)
+	themeMatches(t, "message", c.Message, `4.5:1`)
+	if c.Field != "tokens.foreground" {
+		t.Errorf("field %q", c.Field)
 	}
 }
 
 // it("checks text on cards separately from text on the page")
 func TestValidateChecksTextOnCardsSeparately(t *testing.T) {
-	v := validateTokens(themeParityDerivedWith(t, map[string]string{"foreground": "#3a3a3a"}), nil)
-	if !slices.ContainsFunc(v, func(x violation) bool { return strings.Contains(x.message, "on a card") }) {
+	v := ValidateTokens(themeParityDerivedWith(t, map[string]string{"foreground": "#3a3a3a"}), nil)
+	if !slices.ContainsFunc(v, func(x Violation) bool { return strings.Contains(x.Message, "on a card") }) {
 		t.Errorf("no card violation among: %s", themeViolationMessages(v))
 	}
 }
@@ -108,12 +108,12 @@ func TestValidateChecksTextOnCardsSeparately(t *testing.T) {
 
 // it("refuses a ramp that has drifted off aria.fm's relationships")
 func TestValidateRefusesARampThatHasDrifted(t *testing.T) {
-	v := validateTokens(themeParityDerivedWith(t, map[string]string{"card": "#3a3a3a"}), nil)
+	v := ValidateTokens(themeParityDerivedWith(t, map[string]string{"card": "#3a3a3a"}), nil)
 	s, ok := themeFindViolation(v, "structure")
 	if !ok {
 		t.Fatalf("no structure violation among %+v", v)
 	}
-	themeMatches(t, "message", s.message, regexp.QuoteMeta("aria.fm's ramp puts it at 1.098"))
+	themeMatches(t, "message", s.Message, regexp.QuoteMeta("aria.fm's ramp puts it at 1.098"))
 }
 
 // it("tolerates what 8-bit sRGB cannot represent exactly")
@@ -125,8 +125,8 @@ func TestValidateToleratesWhat8BitSRGBCannotRepresent(t *testing.T) {
 
 // it("refuses a ramp that stops rising")
 func TestValidateRefusesARampThatStopsRising(t *testing.T) {
-	v := validateTokens(themeParityDerivedWith(t, map[string]string{"accent": "#101010"}), nil)
-	if !slices.ContainsFunc(v, func(x violation) bool { return strings.Contains(x.message, "stops rising") }) {
+	v := ValidateTokens(themeParityDerivedWith(t, map[string]string{"accent": "#101010"}), nil)
+	if !slices.ContainsFunc(v, func(x Violation) bool { return strings.Contains(x.Message, "stops rising") }) {
 		t.Errorf("no ramp-order violation among: %s", themeViolationMessages(v))
 	}
 }
@@ -135,9 +135,9 @@ func TestValidateRefusesARampThatStopsRising(t *testing.T) {
 
 // it("refuses a brand token in a derived palette")
 func TestValidateRefusesABrandTokenInADerivedPalette(t *testing.T) {
-	v := validateTokens(themeParityDerivedWith(t, map[string]string{"primary": "#89b4fa"}), nil)
+	v := ValidateTokens(themeParityDerivedWith(t, map[string]string{"primary": "#89b4fa"}), nil)
 	b, ok := themeFindViolation(v, "brand")
-	if !ok || b.field != "tokens.primary" {
+	if !ok || b.Field != "tokens.primary" {
 		t.Errorf("brand violation %+v (found %v)", b, ok)
 	}
 }
@@ -146,17 +146,17 @@ func TestValidateRefusesABrandTokenInADerivedPalette(t *testing.T) {
 func TestValidateNamesATokenThatWasNeverProduced(t *testing.T) {
 	tokens := themeParityDerivedWith(t, nil)
 	delete(tokens, "border")
-	m, ok := themeFindViolation(validateTokens(tokens, nil), "missing")
+	m, ok := themeFindViolation(ValidateTokens(tokens, nil), "missing")
 	if !ok {
 		t.Fatal("no missing violation")
 	}
-	themeMatches(t, "message", m.message, `border`)
+	themeMatches(t, "message", m.Message, `border`)
 }
 
 // it("refuses a value that is not a colour without trying to read it")
 func TestValidateRefusesAValueThatIsNotAColour(t *testing.T) {
-	v := validateTokens(themeParityDerivedWith(t, map[string]string{"card": "rebeccapurple"}), nil)
-	if len(v) != 1 || v[0].kind != "unparseable" {
+	v := ValidateTokens(themeParityDerivedWith(t, map[string]string{"card": "rebeccapurple"}), nil)
+	if len(v) != 1 || v[0].Kind != "unparseable" {
 		t.Errorf("violations %+v, want one unparseable", v)
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
 )
 
 // aria.fm-i24e.19.7: the app is dark-only (globals.css pins `color-scheme:
@@ -210,7 +212,7 @@ func TestTooltipWearsTheAppsInverse(t *testing.T) {
 		img := tt.Image()
 		// The tip sits above the button: its fill is the foreground token,
 		// and the text inside it the background token.
-		fill, ink := toRGBA(s.k.foreground), toRGBA(s.k.background)
+		fill, ink := toRGBA(s.k.Foreground), toRGBA(s.k.Background)
 		box := image.Rectangle{}
 		for y := int(r.Y) - 48; y < int(r.Y); y++ {
 			for x := int(r.X) - 100; x < int(r.X+r.W)+100; x++ {
@@ -246,7 +248,7 @@ func TestScrollbarThumbIsTheBorderToken(t *testing.T) {
 		tt.Move(700, 300)
 		settle(tt)
 		img := tt.Image()
-		want := toRGBA(s.k.border)
+		want := toRGBA(s.k.Border)
 		// The Library's list runs to the window's right edge: the thumb is
 		// in its last few columns.
 		n := 0
@@ -276,7 +278,7 @@ func TestPlaceholderInkIsTheAppsMuted(t *testing.T) {
 		}
 		img := tt.Image()
 		// Muted at 60% over the field's card.
-		want := luma(toRGBA(over(withAlpha(s.k.mutedForeground, 0.6), s.k.card)))
+		want := luma(toRGBA(over(theme.WithAlpha(s.k.MutedForeground, 0.6), s.k.Card)))
 		peak := 0
 		for y := int(r.Y); y < int(r.Y+r.H); y++ {
 			for x := int(r.X); x < int(r.X+r.W); x++ {

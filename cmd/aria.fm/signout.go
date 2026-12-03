@@ -1,6 +1,10 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
+)
 
 func init() { registerOverlay("sign-out", (*shell).signOutConfirm) }
 
@@ -13,23 +17,23 @@ func (s *shell) signOutConfirm(c *ui.Context, w float32) {
 	k := &s.k
 	ui.DialogBase(c, &s.confirmSignOut, func(backdrop, panel ui.Element) {
 		// Blurred as the command palette's scrim is (aria.fm-owz3).
-		backdropBlur(backdrop, 8, withAlpha(k.scrim, 0.75), 0)
+		backdropBlur(backdrop, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
 		// The overlay layer is outside the shell's root, so the panel
 		// takes the body's text itself.
 		s.body(panel).Width(400).MaxWidth(0.9*w).Padding(20).Gap(16).Radius(rounded).
-			Background(k.card).BorderWidth(1).BorderColor(k.border).
+			Background(k.Card).BorderWidth(1).BorderColor(k.Border).
 			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Label("Sign out")
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon("log-out")).FontSize(16).TextColor(k.mutedForeground)
+			ui.Icon(c, icon("log-out")).FontSize(16).TextColor(k.MutedForeground)
 			textSM.on(ui.Text(c, "Sign out of aria.fm?")).FontWeight(500)
 		})
-		textSM.on(ui.Text(c, "This disconnects aria.fm from Spotify and stops playback. You'll need to sign in again to play anything.")).TextColor(withAlpha(k.mutedForeground, 0.9))
+		textSM.on(ui.Text(c, "This disconnects aria.fm from Spotify and stops playback. You'll need to sign in again to play anything.")).TextColor(theme.WithAlpha(k.MutedForeground, 0.9))
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 			cancel := ui.ButtonBase(c.Key("cancel")).PaddingX(12).PaddingY(6).Radius(rounded).
 				Label("Cancel").AutoFocus()
-			ink := withAlpha(k.mutedForeground, 0.8)
+			ink := theme.WithAlpha(k.MutedForeground, 0.8)
 			if cancel.Hovered() {
-				ink = k.foreground
+				ink = k.Foreground
 			}
 			if cancel.Clicked() {
 				s.confirmSignOut = false
@@ -42,16 +46,16 @@ func (s *shell) signOutConfirm(c *ui.Context, w float32) {
 			}
 			out := ui.ButtonBase(c.Key("confirm")).PaddingX(16).PaddingY(6).Radius(roundFull).
 				Label(label).Disabled(s.conn.busy)
-			bg := k.primary
+			bg := k.Primary
 			if out.Hovered() {
-				bg = withAlpha(k.primary, 0.9)
+				bg = theme.WithAlpha(k.Primary, 0.9)
 			}
 			if out.Clicked() {
 				s.confirmSignOut = false
 				s.signOut()
 			}
 			out.Background(bg).Opacity(dim(s.conn.busy, 0.4)).Children(func() {
-				textXS.on(ui.Text(c, label)).TextColor(k.primaryFg)
+				textXS.on(ui.Text(c, label)).TextColor(k.PrimaryFg)
 			})
 		})
 	})

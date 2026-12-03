@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -36,27 +37,27 @@ func (s *shell) creditsModal(c *ui.Context, w float32) {
 	}
 	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
 		// Blurred as the command palette's scrim is (aria.fm-owz3).
-		backdropBlur(backdrop, 8, withAlpha(k.scrim, 0.6), 0).Padding(16)
+		backdropBlur(backdrop, 8, theme.WithAlpha(k.Scrim, 0.6), 0).Padding(16)
 		// A fixed height, not a max, so the dialog doesn't jump when the
 		// credits replace "Loading…"; the max only so a short window cannot
 		// push it off screen.
 		s.body(panel).Width(440).MaxWidth(0.9*w).Height(460).MaxHeight(0.85*wh).Radius(rounded).
-			Background(k.card).BorderWidth(1).BorderColor(k.border).
+			Background(k.Card).BorderWidth(1).BorderColor(k.Border).
 			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Clip().Label("Credits")
 		ui.Row(c).Shrink(0).PaddingX(20).PaddingY(16).Gap(16).AlignItems(ui.Start).Justify(ui.SpaceBetween).
-			BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
+			BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				textSM.on(ui.Text(c, "Credits")).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
+				textSM.on(ui.Text(c, "Credits")).FontWeight(500).TextColor(theme.WithAlpha(k.Foreground, 0.9))
 				if title != "" {
-					textXS.on(ui.Text(c, title)).TextColor(withAlpha(k.mutedForeground, 0.7)).
+					textXS.on(ui.Text(c, title)).TextColor(theme.WithAlpha(k.MutedForeground, 0.7)).
 						SingleLine().MinWidth(0).Margin(2, 0, 0, 0)
 				}
 			})
 			x := ui.ButtonBase(c.Key("close")).Padding(4).Radius(rounded).Shrink(0).
 				Label("Close credits")
-			ink := withAlpha(k.mutedForeground, 0.8)
+			ink := theme.WithAlpha(k.MutedForeground, 0.8)
 			if x.Hovered() {
-				ink = k.foreground
+				ink = k.Foreground
 			}
 			if x.Clicked() {
 				open = false
@@ -69,10 +70,10 @@ func (s *shell) creditsModal(c *ui.Context, w float32) {
 			if !done || err != nil || credits == nil {
 				// The one-line states sit centered; pinned to the top of a
 				// 460px box they read as a rendering failure.
-				msg, ink := "Loading…", withAlpha(k.mutedForeground, 0.7)
+				msg, ink := "Loading…", theme.WithAlpha(k.MutedForeground, 0.7)
 				switch {
 				case err != nil:
-					msg, ink = formatError(err, "Couldn't load credits"), withAlpha(k.mutedForeground, 0.9)
+					msg, ink = formatError(err, "Couldn't load credits"), theme.WithAlpha(k.MutedForeground, 0.9)
 				case done:
 					// nil is "no credits", which the backend is careful to
 					// distinguish from a failure. Keep that distinction.
@@ -88,9 +89,9 @@ func (s *shell) creditsModal(c *ui.Context, w float32) {
 					s.creditRole(c, i, role)
 				}
 				if len(credits.SourceNames) > 0 {
-					ui.Column(c).Padding(4, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(k.border).Children(func() {
+					ui.Column(c).Padding(4, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(k.Border).Children(func() {
 						textPx(11).on(ui.Text(c, strings.Join(credits.SourceNames, " · "))).
-							TextColor(withAlpha(k.mutedForeground, 0.6)).Margin(12, 0, 0, 0)
+							TextColor(theme.WithAlpha(k.MutedForeground, 0.6)).Margin(12, 0, 0, 0)
 					})
 				}
 			})
@@ -111,14 +112,14 @@ func (s *shell) creditRole(c *ui.Context, key int, role types.CreditRole) {
 	k := &s.k
 	ui.Column(c).Key(key).Children(func() {
 		text10.on(ui.Text(c, strings.ToUpper(role.Title)).Font(fontMono)).LetterSpacing(0.1 * text10.px).
-			TextColor(withAlpha(k.mutedForeground, 0.6))
+			TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
 		ui.Column(c).Gap(6).Margin(8, 0, 0, 0).Children(func() {
 			for i, a := range role.Artists {
 				ui.Row(c).Key(i).AlignItems(ui.Baseline).Children(func() {
-					textSM.on(ui.Text(c, a.Name)).TextColor(withAlpha(k.foreground, 0.9))
+					textSM.on(ui.Text(c, a.Name)).TextColor(theme.WithAlpha(k.Foreground, 0.9))
 					if len(a.Subroles) > 0 {
 						textXS.on(ui.Text(c, strings.Join(a.Subroles, ", "))).
-							TextColor(withAlpha(k.mutedForeground, 0.6)).Margin(0, 0, 0, 8)
+							TextColor(theme.WithAlpha(k.MutedForeground, 0.6)).Margin(0, 0, 0, 8)
 					}
 				})
 			}

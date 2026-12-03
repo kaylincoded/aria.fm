@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
+	"aria.fm/internal/theme"
 )
 
 // ConnectionBanner.tsx: a slim strip at the top of the main pane, above the
@@ -59,7 +60,7 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 		}, nil)
 	case stripReconnecting:
 		s.banner(c, "warn", "loader-2", func(ink ui.Color) {
-			quiet := withAlpha(k.mutedForeground, 0.7)
+			quiet := theme.WithAlpha(k.MutedForeground, 0.7)
 			spans := []ui.Span{
 				{Text: "Reconnecting to Spotify", Color: ink},
 				{Text: " · attempt " + itoa(s.conn.attempt) + "/" + itoa(s.conn.maxAttempts), Color: quiet},
@@ -77,9 +78,9 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 			ui.RichText(c, spans...).SingleLine().MinWidth(0)
 		}, func() {
 			b := ui.ButtonBase(c.Key("retry-now")).Label("retry now").Disabled(s.conn.busy)
-			ink := withAlpha(k.foreground, 0.8)
+			ink := theme.WithAlpha(k.Foreground, 0.8)
 			if b.Hovered() {
-				ink = k.foreground
+				ink = k.Foreground
 			}
 			if b.Clicked() {
 				s.retryConnect()
@@ -99,17 +100,17 @@ func (s *shell) connectionBanner(c *ui.Context, _ float32) {
 		}, func() {
 			b := ui.ButtonBase(c.Key("retry-now")).PaddingX(10).PaddingY(4).Radius(rounded).
 				Label("Retry now").Disabled(s.conn.busy)
-			bg := withAlpha(k.foreground, 0.1)
+			bg := theme.WithAlpha(k.Foreground, 0.1)
 			if b.Hovered() {
-				bg = withAlpha(k.foreground, 0.15)
+				bg = theme.WithAlpha(k.Foreground, 0.15)
 			}
 			if b.Clicked() {
 				s.retryConnect()
 			}
 			b.Background(bg).Opacity(dim(s.conn.busy, 0.4)).Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, icon("rotate-cw")).FontSize(12).TextColor(k.destructive)
-					textXS.on(ui.Text(c, "Retry now")).TextColor(k.destructive)
+					ui.Icon(c, icon("rotate-cw")).FontSize(12).TextColor(k.Destructive)
+					textXS.on(ui.Text(c, "Retry now")).TextColor(k.Destructive)
 				})
 			})
 		})
@@ -153,13 +154,13 @@ func (s *shell) retryCountdown(now time.Time) (int, bool) {
 // v0.8.2's ConnectionBanner chose it.
 func (s *shell) banner(c *ui.Context, kind, glyph string, label func(ink ui.Color), action func()) {
 	k := &s.k
-	bg, border, ink := withAlpha(k.secondary, 0.4), k.border, k.mutedForeground
+	bg, border, ink := theme.WithAlpha(k.Secondary, 0.4), k.Border, k.MutedForeground
 	switch kind {
 	case "error":
-		bg, border, ink = withAlpha(k.destructive, 0.1), withAlpha(k.destructive, 0.3), k.destructive
+		bg, border, ink = theme.WithAlpha(k.Destructive, 0.1), theme.WithAlpha(k.Destructive, 0.3), k.Destructive
 		glyph = "alert-triangle"
 	case "warn":
-		bg, border, ink = withAlpha(k.primary, 0.1), withAlpha(k.primary, 0.3), k.foreground
+		bg, border, ink = theme.WithAlpha(k.Primary, 0.1), theme.WithAlpha(k.Primary, 0.3), k.Foreground
 	}
 	textXS.on(ui.Row(c).Key("banner").Shrink(0).PaddingX(16).PaddingY(8).Gap(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 		Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(border)).Children(func() {

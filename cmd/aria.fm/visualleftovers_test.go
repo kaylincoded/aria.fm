@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 	"github.com/egoist/mygo/ui"
 )
@@ -172,8 +173,8 @@ func TestPlaylistDialogFieldsWearTheirOwnBorder(t *testing.T) {
 	settle(tt)
 	shot(t, tt, "leftover-dialog-fields")
 	k := &s.k
-	ground := over(withAlpha(k.secondary, 0.4), k.card)
-	focused, resting := over(withAlpha(k.mutedForeground, 0.4), ground), over(k.border, ground)
+	ground := over(theme.WithAlpha(k.Secondary, 0.4), k.Card)
+	focused, resting := over(theme.WithAlpha(k.MutedForeground, 0.4), ground), over(k.Border, ground)
 	// The middle of a field's top border, on the pixel row it is drawn in
 	// (a dialog centered in the window can start on a half pixel).
 	edge := func(label string) color.RGBA {
@@ -184,7 +185,7 @@ func TestPlaylistDialogFieldsWearTheirOwnBorder(t *testing.T) {
 		t.Helper()
 		if got := edge(label); !near(got, want) {
 			t.Errorf("%s, the %s field's border is %v: want %s (with the focus %s, without %s, the foreground %s)",
-				when, label, got, hexOf(want), hexOf(focused), hexOf(resting), hexOf(k.foreground))
+				when, label, got, hexOf(want), hexOf(focused), hexOf(resting), hexOf(k.Foreground))
 		}
 	}
 	// Name has the focus as the dialog opens (autoFocus).
@@ -582,7 +583,7 @@ func TestSignInLightLeavesNoTextureOnAnyGround(t *testing.T) {
 			name = "default"
 		}
 		shot(t, tt, "leftover-signin-light-"+name)
-		img, bg := tt.Image(), toRGBA(s.k.background)
+		img, bg := tt.Image(), toRGBA(s.k.Background)
 
 		// Above both glows (the nearer one ends at y=170 in a stage 800
 		// high) and under the wordmark's band there is only the ground.

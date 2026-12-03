@@ -341,7 +341,7 @@ func paletteLit(s *shell, tt *ui.Tester, x, y float32) bool {
 	img := tt.Image()
 	sc := float32(img.Bounds().Dx()) / 1280
 	px := img.RGBAAt(int(x*sc), int(y*sc))
-	want := s.k.accent
+	want := s.k.Accent
 	return px.R == want.R && px.G == want.G && px.B == want.B
 }
 
@@ -644,7 +644,7 @@ func paletteListSpan(t *testing.T, tt *ui.Tester, exit string) (x, top, bottom f
 func litRows(s *shell, tt *ui.Tester, x, top, bottom float32) float32 {
 	img := tt.Image()
 	sc := float32(img.Bounds().Dx()) / 1280
-	want := s.k.accent
+	want := s.k.Accent
 	n := 0
 	for y := int(top * sc); y < int(bottom*sc); y++ {
 		px := img.RGBAAt(int((x+350)*sc), y)

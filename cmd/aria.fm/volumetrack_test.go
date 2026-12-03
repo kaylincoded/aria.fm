@@ -25,14 +25,14 @@ func TestVolumeTrackSpansTheSlider(t *testing.T) {
 	}
 	shot(t, tt, "bar-volume-1600")
 	// At 70: the fill from the slider's first pixels, the track to its last.
-	if got, want := probe(box.X+2), hex(s.k.mutedForeground); got != want {
+	if got, want := probe(box.X+2), hex(s.k.MutedForeground); got != want {
 		t.Errorf("2px into the slider the track is %s, want the fill %s: the track starts at the slider's left edge", got, want)
 	}
-	if got, want := probe(box.X+box.W-3), hex(s.k.secondary); got != want {
+	if got, want := probe(box.X+box.W-3), hex(s.k.Secondary); got != want {
 		t.Errorf("3px from the slider's right edge the track is %s, want %s: the track runs to the slider's right edge", got, want)
 	}
 	// --fill is 70% of the whole track: filled just before it, not after.
-	if got, want := probe(box.X+0.7*box.W+6), hex(s.k.secondary); got != want {
+	if got, want := probe(box.X+0.7*box.W+6), hex(s.k.Secondary); got != want {
 		t.Errorf("past 70%% of the track it reads %s, want unfilled %s", got, want)
 	}
 
@@ -43,12 +43,12 @@ func TestVolumeTrackSpansTheSlider(t *testing.T) {
 	}{{0, box.X + 5}, {100, box.X + box.W - 5}} {
 		s.st.volume = end.volume
 		settle(tt)
-		if got, want := probe(end.x), hex(s.k.foreground); got != want {
+		if got, want := probe(end.x), hex(s.k.Foreground); got != want {
 			t.Errorf("at volume %v the thumb's center (x=%v) reads %s, want %s", end.volume, end.x, got, want)
 		}
 	}
 	// Full, the fill reaches the right edge too.
-	if got, want := probe(box.X+box.W-3), hex(s.k.foreground); got != want && got != hex(s.k.mutedForeground) {
+	if got, want := probe(box.X+box.W-3), hex(s.k.Foreground); got != want && got != hex(s.k.MutedForeground) {
 		t.Errorf("at 100 the track's right end reads %s, want it filled or under the thumb", got)
 	}
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -155,7 +156,7 @@ func (s *shell) albumPage(c *ui.Context, r route, w float32) {
 	case paging:
 		tail = func() {
 			s.albumPanel(c, st, n == 0, true, func() {
-				textXS.on(ui.Text(c, "Loading…")).TextColor(withAlpha(k.mutedForeground, 0.8)).
+				textXS.on(ui.Text(c, "Loading…")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).
 					TextAlign(ui.Center).PaddingY(12).AlignSelf(ui.Stretch)
 			})
 		}
@@ -210,7 +211,7 @@ func (s *shell) albumPanel(c *ui.Context, st *albumState, first, last bool, fn f
 		bottom, bottomEdge, bottomRound = 8, 1, rounded
 	}
 	panel := ui.Column(c).Key("panel").Padding(top, 8, bottom, 8).Radius(topRound, topRound, bottomRound, bottomRound).Clip().
-		Background(withAlpha(k.card, 0.4)).BorderWidth(topEdge, 1, bottomEdge, 1).BorderColor(withAlpha(k.border, 0.5))
+		Background(theme.WithAlpha(k.Card, 0.4)).BorderWidth(topEdge, 1, bottomEdge, 1).BorderColor(theme.WithAlpha(k.Border, 0.5))
 	s.frostSlice(c, panel, st.heroURL, st.aim.view, topRound, bottomRound)
 	panel.Children(fn)
 }
@@ -272,7 +273,7 @@ func (s *shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 		menu(header)
 	}
 	header.Children(func() {
-		ui.Box(c).Size(cover, cover).Shrink(0).Radius(rounded).Clip().Background(k.secondary).
+		ui.Box(c).Size(cover, cover).Shrink(0).Radius(rounded).Clip().Background(k.Secondary).
 			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
 			if bmp := s.art.sized(artURL(a.Images, "large"), cover); bmp != nil {
 				ui.Image(c, bmp).Size(cover, cover).Fit(ui.Cover)
@@ -287,7 +288,7 @@ func (s *shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 				kind = "album"
 			}
 			text10.on(ui.Text(c, strings.ToUpper(kind))).LetterSpacing(1).
-				TextColor(withAlpha(k.foreground, 0.55))
+				TextColor(theme.WithAlpha(k.Foreground, 0.55))
 			size := text2XL
 			if sm {
 				size = text4XL
@@ -303,7 +304,7 @@ func (s *shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 				formatReleaseDate(a.ReleaseDate, a.ReleaseDatePrecision),
 				plural(count, "track"),
 				fmtDetailDuration(totalMs),
-			), " · "))).TextColor(withAlpha(k.foreground, 0.65)).FontFeatures("tnum")
+			), " · "))).TextColor(theme.WithAlpha(k.Foreground, 0.65)).FontFeatures("tnum")
 			ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 				if play := s.playButton(c, a.URI); play.RightClicked() {
 					menu(play)
@@ -338,9 +339,9 @@ func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32, menu fu
 				if b.RightClicked() {
 					menu(b)
 				}
-				ink := withAlpha(k.foreground, 0.85)
+				ink := theme.WithAlpha(k.Foreground, 0.85)
 				if b.Hovered() {
-					ink = k.foreground
+					ink = k.Foreground
 					s.warmArtist(a.ID)
 				}
 				b.Children(func() {
@@ -350,7 +351,7 @@ func (s *shell) heroArtists(c *ui.Context, as []types.Artist, w float32, menu fu
 					}
 				})
 				if i < len(as)-1 {
-					textSM.on(ui.Text(c, ",")).TextColor(withAlpha(k.foreground, 0.85)).Shrink(0).Margin(0, space, 0, 0)
+					textSM.on(ui.Text(c, ",")).TextColor(theme.WithAlpha(k.Foreground, 0.85)).Shrink(0).Margin(0, space, 0, 0)
 				}
 			})
 		}
@@ -364,9 +365,9 @@ func (s *shell) playButton(c *ui.Context, contextURI string) ui.Element {
 	k := &s.k
 	b := ui.ButtonBase(c.Key("play-context")).PaddingX(16).PaddingY(8).Radius(roundFull).
 		Label("Play")
-	bg := k.primary
+	bg := k.Primary
 	if b.Hovered() {
-		bg = withAlpha(k.primary, 0.9)
+		bg = theme.WithAlpha(k.Primary, 0.9)
 	}
 	if b.Clicked() {
 		s.playInContext(contextURI, "")
@@ -374,11 +375,11 @@ func (s *shell) playButton(c *ui.Context, contextURI string) ui.Element {
 	b.Background(bg).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			if s.pendingPlayURI == contextURI {
-				loaderSpin(c, 14, k.primaryFg)
+				loaderSpin(c, 14, k.PrimaryFg)
 			} else {
-				ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(k.primaryFg)
+				ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(k.PrimaryFg)
 			}
-			textSM.on(ui.Text(c, "Play")).TextColor(k.primaryFg)
+			textSM.on(ui.Text(c, "Play")).TextColor(k.PrimaryFg)
 		})
 	})
 	return b
@@ -394,11 +395,11 @@ func (s *shell) detailSkeleton(c *ui.Context, w float32) {
 		gap, cover = 24, 192
 	}
 	ui.Row(c).Margin(0, 0, 32, 0).Gap(gap).Children(func() {
-		ui.Box(c).Size(cover, cover).Shrink(0).Radius(rounded).Background(k.secondary)
+		ui.Box(c).Size(cover, cover).Shrink(0).Radius(rounded).Background(k.Secondary)
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(12).Justify(ui.End).Children(func() {
-			ui.Box(c).Size(80, 12).Radius(rounded).Background(withAlpha(k.secondary, 0.6))
-			ui.Box(c).Height(32).WidthPercent(66).Radius(rounded).Background(k.secondary)
-			ui.Box(c).Height(12).WidthPercent(33).Radius(rounded).Background(withAlpha(k.secondary, 0.6))
+			ui.Box(c).Size(80, 12).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.6))
+			ui.Box(c).Height(32).WidthPercent(66).Radius(rounded).Background(k.Secondary)
+			ui.Box(c).Height(12).WidthPercent(33).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.6))
 		})
 	})
 	s.skeletonRows(c, 10)

@@ -369,8 +369,8 @@ func TestStageHeadlinesStandInTheFrontendsLines(t *testing.T) {
 					return w * win.zoom
 				}
 				lum := func(c ui.Color) float32 { return 0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B) }
-				ground := lum(s.k.background)
-				ink := (lum(s.k.foreground) - ground) / 2
+				ground := lum(s.k.Background)
+				ink := (lum(s.k.Foreground) - ground) / 2
 				img := tt.Image()
 				var baselines []int
 				for i, line := range lines {

@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"fmt"
@@ -19,9 +19,9 @@ import (
 //	its foreground. aria.fm's own 20.12 is near-white on pure black, not a
 //	bar other palettes can meet; the floor is WCAG AA.
 
-// aaText is WCAG 2.1 AA, normal text: the bar for anything that has to be
+// AAText is WCAG 2.1 AA, normal text: the bar for anything that has to be
 // read.
-const aaText = 4.5
+const AAText = 4.5
 
 // textPairs are pairs a theme's own choices can break.
 var textPairs = []struct{ a, b, what string }{
@@ -51,40 +51,40 @@ var structuralRatios = []struct {
 	{"muted-foreground", 7.370936},
 }
 
-// structuralEpsilon: 8-bit sRGB cannot always land on a target; near the
+// StructuralEpsilon: 8-bit sRGB cannot always land on a target; near the
 // ground one channel step is worth ~0.02 of ratio.
-const structuralEpsilon = 0.05
+const StructuralEpsilon = 0.05
 
 // rampOrder is the surface ramp, in the order it must move away from the
 // ground.
 var rampOrder = []string{"card", "secondary", "secondary-press", "accent", "border"}
 
-// violation is one way a palette fails. field is the dotted path the editor
+// Violation is one way a palette fails. field is the dotted path the editor
 // keys inline errors off, matching themeError.
-type violation struct {
-	kind    string // "missing" | "unparseable" | "brand" | "contrast" | "structure" | "unreachable"
-	field   string
-	message string
+type Violation struct {
+	Kind    string // "missing" | "unparseable" | "brand" | "contrast" | "structure" | "unreachable"
+	Field   string
+	Message string
 }
 
-// validateTokens validates a derived palette. warnings are derive's own (a
+// ValidateTokens validates a derived palette. warnings are derive's own (a
 // ground that could not reach a target); they become violations rather than
 // being dropped.
-func validateTokens(tokens map[string]string, warnings []deriveWarning) []violation {
-	var v []violation
+func ValidateTokens(tokens map[string]string, warnings []DeriveWarning) []Violation {
+	var v []Violation
 
-	for _, t := range themeTokens {
+	for _, t := range ThemeTokens {
 		value, ok := tokens[t]
 		switch {
 		case !ok:
-			v = append(v, violation{"missing", "tokens." + t, t + " was never produced"})
-		case !hexPattern.MatchString(value):
-			v = append(v, violation{"unparseable", "tokens." + t, fmt.Sprintf("%s is %q, which is not a hex colour", t, value)})
+			v = append(v, Violation{"missing", "tokens." + t, t + " was never produced"})
+		case !HexPattern.MatchString(value):
+			v = append(v, Violation{"unparseable", "tokens." + t, fmt.Sprintf("%s is %q, which is not a hex colour", t, value)})
 		}
 	}
-	for _, b := range brandTokens {
+	for _, b := range BrandTokens {
 		if _, ok := tokens[b]; ok {
-			v = append(v, violation{"brand", "tokens." + b, b + " is a brand constant and must not appear in a derived palette"})
+			v = append(v, Violation{"brand", "tokens." + b, b + " is a brand constant and must not appear in a derived palette"})
 		}
 	}
 	// Everything below reads colors; bail rather than panic on a broken set.
@@ -93,42 +93,42 @@ func validateTokens(tokens map[string]string, warnings []deriveWarning) []violat
 	}
 
 	for _, p := range textPairs {
-		if ratio := tokenContrast(tokens, p.a, p.b); ratio < aaText {
-			v = append(v, violation{"contrast", "tokens." + p.a,
-				fmt.Sprintf("%s is %.2f:1 against %s, below the %.1f:1 needed to read it", p.what, ratio, p.b, aaText)})
+		if ratio := TokenContrast(tokens, p.a, p.b); ratio < AAText {
+			v = append(v, Violation{"contrast", "tokens." + p.a,
+				fmt.Sprintf("%s is %.2f:1 against %s, below the %.1f:1 needed to read it", p.what, ratio, p.b, AAText)})
 		}
 	}
 
-	ground := parseHex(tokens["background"])
+	ground := ParseHex(tokens["background"])
 	for _, s := range structuralRatios {
-		got := contrast(parseHex(tokens[s.token]), ground)
-		if math.Abs(got-s.ratio) > structuralEpsilon {
-			v = append(v, violation{"structure", "tokens." + s.token,
+		got := Contrast(ParseHex(tokens[s.token]), ground)
+		if math.Abs(got-s.ratio) > StructuralEpsilon {
+			v = append(v, Violation{"structure", "tokens." + s.token,
 				fmt.Sprintf("%s sits %.3f:1 from the background; aria.fm's ramp puts it at %.3f:1", s.token, got, s.ratio)})
 		}
 	}
 
 	previous := 1.0
 	for _, token := range rampOrder {
-		got := contrast(parseHex(tokens[token]), ground)
+		got := Contrast(ParseHex(tokens[token]), ground)
 		if got <= previous {
-			v = append(v, violation{"structure", "tokens." + token,
+			v = append(v, Violation{"structure", "tokens." + token,
 				fmt.Sprintf("the surface ramp stops rising at %s (%.3f:1, after %.3f:1) — surfaces would stack in the wrong order", token, got, previous)})
 		}
 		previous = got
 	}
 
 	for _, w := range warnings {
-		v = append(v, violation{"unreachable", "tokens." + w.token, w.message})
+		v = append(v, Violation{"unreachable", "tokens." + w.Token, w.Message})
 	}
 	return v
 }
 
-// validateTheme derives a document and validates the result in one step.
-func validateTheme(doc themeDoc) ([]violation, error) {
-	tokens, warnings, err := derive(doc)
+// ValidateTheme derives a document and validates the result in one step.
+func ValidateTheme(doc ThemeDoc) ([]Violation, error) {
+	tokens, warnings, err := Derive(doc)
 	if err != nil {
 		return nil, err
 	}
-	return validateTokens(tokens, warnings), nil
+	return ValidateTokens(tokens, warnings), nil
 }

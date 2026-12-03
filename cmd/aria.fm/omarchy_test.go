@@ -126,13 +126,13 @@ func TestOmarchyPickedAfterTheDesktopMoved(t *testing.T) {
 	}
 	settle(tt)
 	endThemeFade(tt)
-	if got := hexOf(s.k.background); got != nordBG {
+	if got := hexOf(s.k.Background); got != nordBG {
 		t.Errorf("picked Omarchy with the desktop on Nord (%s): the app is on %s", nordBG, got)
 	}
 	// And it stays: the follower has nothing to correct.
 	time.Sleep(omarchyPoll + 200*time.Millisecond)
 	endThemeFade(tt)
-	if got := hexOf(s.k.background); got != nordBG {
+	if got := hexOf(s.k.Background); got != nordBG {
 		t.Errorf("a poll later the app is on %s, want %s", got, nordBG)
 	}
 }
@@ -157,7 +157,7 @@ func TestOmarchyPickLandsOnTheDesktopAsItIsNow(t *testing.T) {
 		t.Errorf("picked Omarchy with the desktop on Nord: the tile still reads %q", omarchyTiles(tt))
 	}
 	endThemeFade(tt)
-	if got := hexOf(s.k.background); got != nordBG {
+	if got := hexOf(s.k.Background); got != nordBG {
 		t.Errorf("picked Omarchy with the desktop on Nord (%s): the app is on %s and stays there, since the follower took the file as it is now for what was applied", nordBG, got)
 	}
 }
@@ -197,14 +197,14 @@ func TestOmarchySelectedSurvivesTheThemeGoingAway(t *testing.T) {
 	set("tokyo-night", tokyoNightBG, tokyoNightFG)
 	s, tt := shellOverBackend(t, fixtureWithTheme("omarchy"), 1280, 800, nil)
 	defer s.followDesktop(false)
-	if got := hexOf(s.k.background); got != tokyoNightBG {
+	if got := hexOf(s.k.Background); got != tokyoNightBG {
 		t.Fatalf("boot: the app is on %s, want the desktop's %s", got, tokyoNightBG)
 	}
 	clear()
 	openAppearance(s, tt)
 	time.Sleep(omarchyPoll + 200*time.Millisecond)
 	settle(tt)
-	if got := hexOf(s.k.background); got != tokyoNightBG {
+	if got := hexOf(s.k.Background); got != tokyoNightBG {
 		t.Errorf("the desktop theme went away mid-run: the app moved to %s", got)
 	}
 	if !tt.HasText("Omarchy: Tokyo Night") {
@@ -212,8 +212,8 @@ func TestOmarchySelectedSurvivesTheThemeGoingAway(t *testing.T) {
 	}
 	// It comes back as something else, and is followed.
 	set("nord", nordBG, nordFG)
-	if !settleUntil(tt, func() bool { return hexOf(s.k.background) == nordBG }) {
-		t.Errorf("the desktop came back on Nord and the app is on %s", hexOf(s.k.background))
+	if !settleUntil(tt, func() bool { return hexOf(s.k.Background) == nordBG }) {
+		t.Errorf("the desktop came back on Nord and the app is on %s", hexOf(s.k.Background))
 	}
 	if !tt.HasText("Omarchy: Nord") {
 		t.Errorf("the tile was not renamed: %q", omarchyTiles(tt))
@@ -227,7 +227,7 @@ func TestOmarchySelectedSurvivesTheThemeGoingAway(t *testing.T) {
 // it with fakeDesktop.
 func TestTheSuiteSeesNoDesktopThemeOfItsOwnMachine(t *testing.T) {
 	if doc, ok := readOmarchy(); ok {
-		t.Fatalf("the reader found %q under %s: a test would see this machine's desktop theme", doc.name, omarchyCurrent())
+		t.Fatalf("the reader found %q under %s: a test would see this machine's desktop theme", doc.Name, omarchyCurrent())
 	}
 	s, tt, _ := openPrefs(t, 1280, 800)
 	openAppearance(s, tt)
@@ -235,6 +235,6 @@ func TestTheSuiteSeesNoDesktopThemeOfItsOwnMachine(t *testing.T) {
 		t.Errorf("Appearance offers %q with no desktop theme set up by the test", got)
 	}
 	if s.theme().ctx.omarchy != nil {
-		t.Errorf("the theme engine holds a desktop theme: %q", s.theme().ctx.omarchy.name)
+		t.Errorf("the theme engine holds a desktop theme: %q", s.theme().ctx.omarchy.Name)
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
 )
 
 // sidebar is Sidebar.tsx: 224px with labels, a 56px rail of icons, or the
@@ -14,9 +16,9 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 	if rail {
 		width = railW
 	}
-	ui.Column(c).Width(width).Shrink(0).Background(k.card).BorderWidth(0, 1, 0, 0).BorderColor(k.border).Children(func() {
+	ui.Column(c).Width(width).Shrink(0).Background(k.Card).BorderWidth(0, 1, 0, 0).BorderColor(k.Border).Children(func() {
 		// Brand band: BackBar's geometry, so both share one rule.
-		band := ui.Row(c).Shrink(0).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.border)
+		band := ui.Row(c).Shrink(0).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.Border)
 		// Under the title strip the rail's band is no longer at the
 		// window's top.
 		if rail {
@@ -28,19 +30,19 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 			if !rail {
 				ui.Row(c).Children(func() {
 					textXL.on(ui.Text(c, "aria").Font(fontWordmark)).LetterSpacing(-0.5)
-					textXL.on(ui.Text(c, ".fm").Font(fontWordmark)).LetterSpacing(-0.5).TextColor(k.primary)
+					textXL.on(ui.Text(c, ".fm").Font(fontWordmark)).LetterSpacing(-0.5).TextColor(k.Primary)
 				})
 			}
 			switch {
 			case drawer:
-				if s.glyph(c, "close-nav", "x", "Close navigation", 16, k.mutedForeground, false).Clicked() {
+				if s.glyph(c, "close-nav", "x", "Close navigation", 16, k.MutedForeground, false).Clicked() {
 					s.navOpen = false
 				}
 			case rail:
 				b := ui.ButtonBase(c.Key("expand")).Size(32, 32).Radius(roundMD).Label("Expand sidebar")
 				s.tip(c, b, "Expand sidebar", true)
 				if b.Hovered() {
-					b.Background(k.secondary)
+					b.Background(k.Secondary)
 				}
 				if b.Clicked() {
 					s.sidebarMode = "expanded"
@@ -52,20 +54,20 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 				glyph := b.Hovered() || b.FocusVisible()
 				b.Children(func() {
 					if glyph {
-						ui.Icon(c, icon("panel-left")).FontSize(16).TextColor(k.foreground)
+						ui.Icon(c, icon("panel-left")).FontSize(16).TextColor(k.Foreground)
 						return
 					}
-					mark := monogram(k.foreground, k.primary, 0)
+					mark := monogram(k.Foreground, k.Primary, 0)
 					ui.Box(c.Key("monogram")).Size(22, 22).Draw(func(p *ui.Painter, r ui.Rect) {
 						p.Image(mark, r, ui.FillBox)
 					})
 				})
 			default:
 				b := ui.ButtonBase(c.Key("collapse")).Size(28, 28).Radius(roundMD).Label("Collapse sidebar").Tooltip("Collapse sidebar")
-				ink := k.mutedForeground
+				ink := k.MutedForeground
 				if b.Hovered() {
-					b.Background(k.secondary)
-					ink = k.foreground
+					b.Background(k.Secondary)
+					ink = k.Foreground
 				}
 				if b.Clicked() {
 					s.sidebarMode = "rail"
@@ -95,7 +97,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 			}
 		})
 
-		foot := ui.Column(c).PaddingY(12).Gap(8).BorderWidth(1, 0, 0, 0).BorderColor(k.border)
+		foot := ui.Column(c).PaddingY(12).Gap(8).BorderWidth(1, 0, 0, 0).BorderColor(k.Border)
 		if rail {
 			foot.PaddingX(8).AlignItems(ui.Center)
 		} else {
@@ -109,14 +111,14 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 				}
 				diag := func(t string, a float32) {
 					text10.on(ui.Text(c, strings.ToUpper(t)).Font(fontMono)).LetterSpacing(1).
-						TextColor(withAlpha(k.mutedForeground, a)).SingleLine()
+						TextColor(theme.WithAlpha(k.MutedForeground, a)).SingleLine()
 				}
 				diag("auth:"+auth+" · "+sessionLabel(s.acct.session), 0.8)
 				if s.acct.signedIn && s.acct.cacheOn {
 					diag("cache "+fmtBytes(s.acct.cacheUsed)+" / "+fmtBytes(s.acct.cacheCap), 0.6)
 				}
 				text10.on(ui.Text(c, "v"+strings.TrimPrefix(s.acct.version, "v")).Font(fontMono)).LetterSpacing(1).
-					TextColor(withAlpha(k.mutedForeground, 0.5))
+					TextColor(theme.WithAlpha(k.MutedForeground, 0.5))
 			}
 			// One element, a column in the rail: a row built first and
 			// then replaced stayed in the footer, empty, and the footer's
@@ -133,9 +135,9 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 					out.Padding(4)
 				}
 				s.tip(c, out, "Sign out", rail)
-				ink := withAlpha(k.mutedForeground, 0.8)
+				ink := theme.WithAlpha(k.MutedForeground, 0.8)
 				if out.Hovered() {
-					ink = withAlpha(k.foreground, 0.9)
+					ink = theme.WithAlpha(k.Foreground, 0.9)
 				}
 				if out.Clicked() {
 					s.confirmSignOut = true
@@ -152,7 +154,7 @@ func (s *shell) sidebar(c *ui.Context, rail, drawer bool) {
 					if !rail {
 						s.keyCaps(c, "preferences-caps", scPreferences)
 					}
-					if s.glyphInLine(c, "preferences", "settings", "Preferences ("+modKeyName()+"+,)", 13, 4, withAlpha(k.mutedForeground, 0.7), rail).Clicked() {
+					if s.glyphInLine(c, "preferences", "settings", "Preferences ("+modKeyName()+"+,)", 13, 4, theme.WithAlpha(k.MutedForeground, 0.7), rail).Clicked() {
 						// The drawer's every action closes it (App.tsx:
 						// setPreferencesOpen(true); setNavOpen(false)); a
 						// docked sidebar has no navOpen to drop.
@@ -176,19 +178,19 @@ func (s *shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail
 	} else {
 		b.PaddingX(12)
 	}
-	ink := k.mutedForeground
+	ink := k.MutedForeground
 	switch {
 	case active:
-		b.Background(k.accent)
-		ink = k.foreground
+		b.Background(k.Accent)
+		ink = k.Foreground
 	case ancestor:
-		ink = k.foreground
+		ink = k.Foreground
 		if b.Hovered() {
-			b.Background(k.secondary)
+			b.Background(k.Secondary)
 		}
 	case b.Hovered():
-		b.Background(k.secondary)
-		ink = k.foreground
+		b.Background(k.Secondary)
+		ink = k.Foreground
 	}
 	if !s.acct.signedIn {
 		b.Opacity(0.3)
@@ -292,7 +294,7 @@ func overflowGutter(c *ui.Context, el ui.Element, st *ui.ScrollState) float32 {
 func (s *shell) backBar(c *ui.Context, w float32, controls bool) {
 	k := &s.k
 	bar := ui.Row(c).Height(bandH).Shrink(0).PaddingX(12).Gap(4).AlignItems(ui.Center).
-		Background(k.background).BorderWidth(0, 0, 1, 0).BorderColor(withAlpha(k.border, 0.4))
+		Background(k.Background).BorderWidth(0, 0, 1, 0).BorderColor(theme.WithAlpha(k.Border, 0.4))
 	if s.lightsOn {
 		// The title band (darwin.go): its height, a drag handle the Back
 		// control paints over, and clear of the lights where it starts at
@@ -312,15 +314,15 @@ func (s *shell) backBar(c *ui.Context, w float32, controls bool) {
 			// the strip's px-3 (aria.fm-i24e.23). Padded evenly, so the
 			// glyph centers on the bar, and on macOS on the traffic lights;
 			// glyphInLine stood it on a text baseline, 3px high (aria.fm-3btp).
-			if s.glyphPad(c, "open-nav", "menu", "Navigation", 16, 4, k.mutedForeground).Label("Open navigation").MarginStart(-4).Clicked() {
+			if s.glyphPad(c, "open-nav", "menu", "Navigation", 16, 4, k.MutedForeground).Label("Open navigation").MarginStart(-4).Clicked() {
 				s.navOpen = true
 			}
 		}
 		if s.nav.canBack() {
 			b := ui.ButtonBase(c.Key("back")).PaddingX(8).PaddingY(4).MarginStart(-4).Radius(rounded).Label("Back").Tooltip("Back (Esc)")
-			ink := k.mutedForeground
+			ink := k.MutedForeground
 			if b.Hovered() {
-				ink = k.foreground
+				ink = k.Foreground
 			}
 			if b.Clicked() {
 				s.nav.back()
@@ -334,7 +336,7 @@ func (s *shell) backBar(c *ui.Context, w float32, controls bool) {
 		}
 		if w < bpXS {
 			ui.Spacer(c)
-			if s.glyphPad(c, "bar-search", "search", "Search", 16, 4, k.mutedForeground).Clicked() {
+			if s.glyphPad(c, "bar-search", "search", "Search", 16, 4, k.MutedForeground).Clicked() {
 				s.openPalette()
 			}
 		}
@@ -370,7 +372,7 @@ func (s *shell) tip(c *ui.Context, e ui.Element, text string, beside bool) ui.El
 	e.Description(text)
 	// Tooltip's look: the theme's inverse, its padding, radius and shadow.
 	ui.TooltipBase(c, e, func(tip ui.Element) {
-		textPx(13).on(tip.MaxWidth(320).Padding(5, 8).Radius(5).Background(k.foreground).TextColor(k.background)).
+		textPx(13).on(tip.MaxWidth(320).Padding(5, 8).Radius(5).Background(k.Foreground).TextColor(k.Background)).
 			Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2))
 		tip.Children(func() { ui.Text(c, text) })
 		tip.AttachTo(e, ui.AnchorRight, ui.AnchorLeft).MarginStart(6)

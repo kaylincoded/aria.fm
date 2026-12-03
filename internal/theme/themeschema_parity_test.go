@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"encoding/json"
@@ -17,11 +17,11 @@ import (
 // themeParitySchemaTierA is schema.test.ts's tierA(over).
 func themeParitySchemaTierA(over map[string]any) map[string]any {
 	tokens := map[string]any{}
-	for _, t := range themeTokens {
+	for _, t := range ThemeTokens {
 		tokens[t] = "#1e1e2e"
 	}
 	m := map[string]any{
-		"schema": float64(schemaVersion), "slug": "midnight-oil", "name": "Midnight Oil",
+		"schema": float64(SchemaVersion), "slug": "midnight-oil", "name": "Midnight Oil",
 		"mode": "dark", "tier": "A", "source": "builtin", "tokens": tokens,
 	}
 	maps.Copy(m, over)
@@ -31,7 +31,7 @@ func themeParitySchemaTierA(over map[string]any) map[string]any {
 // themeParitySchemaTierB is schema.test.ts's tierB(over).
 func themeParitySchemaTierB(over map[string]any) map[string]any {
 	m := map[string]any{
-		"schema": float64(schemaVersion), "slug": "my-theme", "name": "My Theme",
+		"schema": float64(SchemaVersion), "slug": "my-theme", "name": "My Theme",
 		"mode": "dark", "tier": "B", "source": "custom",
 		"anchors": map[string]any{"background": "#101014", "foreground": "#e8e8ef"},
 	}
@@ -48,13 +48,13 @@ func themeParitySchemaTokens() map[string]any {
 // parsed.
 func themeParityErrorsOf(t *testing.T, input map[string]any) map[string]string {
 	t.Helper()
-	_, errs := parseTheme(input)
+	_, errs := ParseTheme(input)
 	if len(errs) == 0 {
 		t.Fatal("expected the document to be rejected, but it parsed")
 	}
 	out := map[string]string{}
 	for _, e := range errs {
-		out[e.field] = e.message
+		out[e.Field] = e.Message
 	}
 	return out
 }
@@ -70,32 +70,32 @@ func themeMatches(t *testing.T, what, got, pattern string) {
 
 // it("accepts a complete tier A document")
 func TestParseAcceptsACompleteTierADocument(t *testing.T) {
-	doc, errs := parseTheme(themeParitySchemaTierA(nil))
+	doc, errs := ParseTheme(themeParitySchemaTierA(nil))
 	if len(errs) != 0 {
 		t.Fatalf("rejected: %+v", errs)
 	}
-	if doc.slug != "midnight-oil" {
-		t.Errorf("slug %q", doc.slug)
+	if doc.Slug != "midnight-oil" {
+		t.Errorf("slug %q", doc.Slug)
 	}
-	if len(doc.tokens) != len(themeTokens) {
-		t.Errorf("%d tokens, want %d", len(doc.tokens), len(themeTokens))
+	if len(doc.Tokens) != len(ThemeTokens) {
+		t.Errorf("%d tokens, want %d", len(doc.Tokens), len(ThemeTokens))
 	}
-	if doc.anchors != (themeAnchors{}) {
-		t.Errorf("anchors %+v, want none", doc.anchors)
+	if doc.Anchors != (ThemeAnchors{}) {
+		t.Errorf("anchors %+v, want none", doc.Anchors)
 	}
 }
 
 // it("accepts a tier B document and leaves the ramp to derive()")
 func TestParseAcceptsATierBDocument(t *testing.T) {
-	doc, errs := parseTheme(themeParitySchemaTierB(nil))
+	doc, errs := ParseTheme(themeParitySchemaTierB(nil))
 	if len(errs) != 0 {
 		t.Fatalf("rejected: %+v", errs)
 	}
-	if want := (themeAnchors{background: "#101014", foreground: "#e8e8ef"}); doc.anchors != want {
-		t.Errorf("anchors %+v, want %+v", doc.anchors, want)
+	if want := (ThemeAnchors{Background: "#101014", Foreground: "#e8e8ef"}); doc.Anchors != want {
+		t.Errorf("anchors %+v, want %+v", doc.Anchors, want)
 	}
-	if doc.tokens != nil {
-		t.Errorf("tokens %v, want none", doc.tokens)
+	if doc.Tokens != nil {
+		t.Errorf("tokens %v, want none", doc.Tokens)
 	}
 }
 
@@ -116,12 +116,12 @@ func TestParseCatchesABrandTokenWrittenAtTheRoot(t *testing.T) {
 
 // it("keeps the palette's own accent without applying it")
 func TestParseKeepsThePalettesOwnAccent(t *testing.T) {
-	doc, errs := parseTheme(themeParitySchemaTierB(map[string]any{"accent": "#89b4fa"}))
+	doc, errs := ParseTheme(themeParitySchemaTierB(map[string]any{"accent": "#89b4fa"}))
 	if len(errs) != 0 {
 		t.Fatalf("rejected: %+v", errs)
 	}
-	if doc.accent != "#89b4fa" {
-		t.Errorf("accent %q", doc.accent)
+	if doc.Accent != "#89b4fa" {
+		t.Errorf("accent %q", doc.Accent)
 	}
 }
 
@@ -138,7 +138,7 @@ func TestParseRequiresEveryTokenAtTierA(t *testing.T) {
 // it("reports every bad field at once, not just the first")
 func TestParseReportsEveryBadFieldAtOnce(t *testing.T) {
 	e := themeParityErrorsOf(t, map[string]any{
-		"schema": float64(schemaVersion), "slug": "Not A Slug", "name": "",
+		"schema": float64(SchemaVersion), "slug": "Not A Slug", "name": "",
 		"mode": "sepia", "tier": "Z", "source": "nowhere",
 	})
 	got := slices.Sorted(maps.Keys(e))
@@ -175,7 +175,7 @@ func TestParseRefusesTierBCarryingTokens(t *testing.T) {
 
 // it("refuses a newer schema with an instruction, not a shrug")
 func TestParseRefusesANewerSchemaWithAnInstruction(t *testing.T) {
-	e := themeParityErrorsOf(t, themeParitySchemaTierB(map[string]any{"schema": float64(schemaVersion + 1)}))
+	e := themeParityErrorsOf(t, themeParitySchemaTierB(map[string]any{"schema": float64(SchemaVersion + 1)}))
 	themeMatches(t, "schema", e["schema"], `Update aria\.fm`)
 }
 
@@ -186,7 +186,7 @@ func TestParseRefusesANewerSchemaWithAnInstruction(t *testing.T) {
 // an object with nothing in it.
 func TestParseRefusesAnythingThatIsNotAnObject(t *testing.T) {
 	for _, bad := range []any{nil, float64(42), "a theme", []any{}, map[string]any(nil)} {
-		if _, errs := parseTheme(bad); len(errs) == 0 {
+		if _, errs := ParseTheme(bad); len(errs) == 0 {
 			t.Errorf("%#v parsed as a theme", bad)
 		}
 	}
@@ -199,7 +199,7 @@ func TestParseDoesNotThrowOnHostileInput(t *testing.T) {
 			t.Errorf("parseTheme panicked: %v", r)
 		}
 	}()
-	parseTheme(map[string]any{"schema": float64(1), "tokens": float64(5), "anchors": "no", "tier": map[string]any{}})
+	ParseTheme(map[string]any{"schema": float64(1), "tokens": float64(5), "anchors": "no", "tier": map[string]any{}})
 }
 
 // inferMode
@@ -219,7 +219,7 @@ func TestInferModeReadsRealPaletteBackgrounds(t *testing.T) {
 		"#faf4ed": "light", // Rosé Pine Dawn
 		"#ffffff": "light",
 	} {
-		if got := inferMode(bg); got != want {
+		if got := InferMode(bg); got != want {
 			t.Errorf("%s reads %s, want %s", bg, got, want)
 		}
 	}
@@ -227,10 +227,10 @@ func TestInferModeReadsRealPaletteBackgrounds(t *testing.T) {
 
 // it("expands three-digit hex")
 func TestInferModeExpandsThreeDigitHex(t *testing.T) {
-	if a, b := luminance(parseHex("#fff")), luminance(parseHex("#ffffff")); !themeCloseTo(a, b, 10) {
+	if a, b := Luminance(ParseHex("#fff")), Luminance(ParseHex("#ffffff")); !themeCloseTo(a, b, 10) {
 		t.Errorf("#fff is %v, #ffffff %v", a, b)
 	}
-	if got := inferMode("#000"); got != "dark" {
+	if got := InferMode("#000"); got != "dark" {
 		t.Errorf("#000 reads %s", got)
 	}
 }
@@ -268,10 +268,10 @@ func TestParseThemeAnswersAsSchemaTS(t *testing.T) {
 		if err := json.Unmarshal([]byte(c.JSON), &input); err != nil {
 			t.Fatalf("%s: %v", c.JSON, err)
 		}
-		doc, errs := parseTheme(input)
+		doc, errs := ParseTheme(input)
 		var got, want []string
 		for _, e := range errs {
-			got = append(got, e.field+": "+e.message)
+			got = append(got, e.Field+": "+e.Message)
 		}
 		for _, e := range c.Errors {
 			want = append(want, e.Field+": "+e.Message)
@@ -285,10 +285,10 @@ func TestParseThemeAnswersAsSchemaTS(t *testing.T) {
 			continue
 		}
 		d := c.Doc
-		same := doc.slug == d.Slug && doc.name == d.Name && doc.author == d.Author && doc.mode == d.Mode &&
-			doc.tier == d.Tier && doc.source == d.Source && doc.accent == d.Accent &&
-			doc.anchors == themeAnchors{d.Anchors.Background, d.Anchors.Foreground, d.Anchors.Destructive, d.Anchors.Warning} &&
-			maps.Equal(doc.tokens, d.Tokens)
+		same := doc.Slug == d.Slug && doc.Name == d.Name && doc.Author == d.Author && doc.Mode == d.Mode &&
+			doc.Tier == d.Tier && doc.Source == d.Source && doc.Accent == d.Accent &&
+			doc.Anchors == ThemeAnchors{d.Anchors.Background, d.Anchors.Foreground, d.Anchors.Destructive, d.Anchors.Warning} &&
+			maps.Equal(doc.Tokens, d.Tokens)
 		if !same {
 			differ++
 			t.Errorf("%s\n   ts %+v\n   go %+v", c.JSON, d, doc)

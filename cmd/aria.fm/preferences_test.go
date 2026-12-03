@@ -10,6 +10,7 @@ import (
 
 	"aria.fm/app"
 	"aria.fm/internal/settings"
+	"aria.fm/internal/theme"
 )
 
 // openPrefs opens the modal the way the sidebar does and lets its fetches
@@ -403,9 +404,9 @@ func TestPreferencesScreenshots(t *testing.T) {
 	// And the picker with a light theme selected, which the tiles label.
 	s, tt, _ := openPrefs(t, 1100, 900)
 	s.prefs().tab = "appearance"
-	s.theme().ctx.omarchy = &themeDoc{
-		schema: schemaVersion, slug: "omarchy", name: "Spirited Away", mode: "dark", tier: "C", source: "omarchy",
-		anchors: themeAnchors{background: "#000107", foreground: "#cadbe1"},
+	s.theme().ctx.omarchy = &theme.ThemeDoc{
+		Schema: theme.SchemaVersion, Slug: "omarchy", Name: "Spirited Away", Mode: "dark", Tier: "C", Source: "omarchy",
+		Anchors: theme.ThemeAnchors{Background: "#000107", Foreground: "#cadbe1"},
 	}
 	s.chooseTheme(s.prefs(), "builtin:catppuccin-mocha")
 	settle(tt)
@@ -554,7 +555,7 @@ func TestCacheSliderIsTheStockRange(t *testing.T) {
 		return fmt.Sprintf("#%02x%02x%02x", px.R, px.G, px.B)
 	}
 	cy := box.Y + 8
-	rose, card, light := hexOf(s.k.primary), hexOf(s.k.card), "#efefef"
+	rose, card, light := hexOf(s.k.Primary), hexOf(s.k.Card), "#efefef"
 	// 8 GiB of 50: the thumb's center.
 	thumb := box.X + 8 + (box.W-16)*8/50
 	for _, c := range []struct {

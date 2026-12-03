@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"math"
@@ -12,10 +12,10 @@ import (
 // the contrast ratios that are preserved across themes. Only what derive
 // needs.
 
-// rgb is sRGB, each component 0..1; oklch's h is in degrees.
-type rgb [3]float64
+// RGB is sRGB, each component 0..1; oklch's h is in degrees.
+type RGB [3]float64
 
-type oklch struct{ L, C, h float64 }
+type oklch struct{ L, C, H float64 }
 
 func clamp01(v float64) float64 {
 	if v < 0 {
@@ -27,9 +27,9 @@ func clamp01(v float64) float64 {
 	return v
 }
 
-// parseHex takes #rgb, #rrggbb or #rrggbbaa, the only forms a theme
+// ParseHex takes #rgb, #rrggbb or #rrggbbaa, the only forms a theme
 // document may write; alpha is dropped, as v0.8.2's lib/theme did.
-func parseHex(hex string) rgb {
+func ParseHex(hex string) RGB {
 	h := strings.TrimPrefix(hex, "#")
 	if len(h) == 3 {
 		h = string([]byte{h[0], h[0], h[1], h[1], h[2], h[2]})
@@ -37,7 +37,7 @@ func parseHex(hex string) rgb {
 	if len(h) > 6 {
 		h = h[:6]
 	}
-	var out rgb
+	var out RGB
 	for i := range 3 {
 		v, _ := strconv.ParseUint(h[i*2:i*2+2], 16, 8)
 		out[i] = float64(v) / 255
@@ -45,7 +45,7 @@ func parseHex(hex string) rgb {
 	return out
 }
 
-func toHex(c rgb) string {
+func ToHex(c RGB) string {
 	var b strings.Builder
 	b.WriteByte('#')
 	for _, v := range c {
@@ -72,19 +72,19 @@ func toGamma(v float64) float64 {
 	return 1.055*math.Pow(v, 1/2.4) - 0.055
 }
 
-// luminance is WCAG 2.1 relative luminance.
-func luminance(c rgb) float64 {
+// Luminance is WCAG 2.1 relative Luminance.
+func Luminance(c RGB) float64 {
 	r, g, b := toLinear(c[0]), toLinear(c[1]), toLinear(c[2])
 	return 0.2126*r + 0.7152*g + 0.0722*b
 }
 
-// contrast is the WCAG 2.1 contrast ratio, 1..21. Order-independent.
-func contrast(a, b rgb) float64 {
-	la, lb := luminance(a), luminance(b)
+// Contrast is the WCAG 2.1 Contrast ratio, 1..21. Order-independent.
+func Contrast(a, b RGB) float64 {
+	la, lb := Luminance(a), Luminance(b)
 	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 }
 
-func rgbToOklch(c rgb) oklch {
+func RgbToOklch(c RGB) oklch {
 	r, g, b := toLinear(c[0]), toLinear(c[1]), toLinear(c[2])
 	l := math.Cbrt(0.4122214708*r + 0.5363325363*g + 0.0514459929*b)
 	m := math.Cbrt(0.2119034982*r + 0.6806995451*g + 0.1073969566*b)
@@ -92,15 +92,15 @@ func rgbToOklch(c rgb) oklch {
 	L := 0.2104542553*l + 0.793617785*m - 0.0040720468*s
 	A := 1.9779984951*l - 2.428592205*m + 0.4505937099*s
 	B := 0.0259040371*l + 0.7827717662*m - 0.808675766*s
-	return oklch{L: L, C: math.Hypot(A, B), h: math.Mod(math.Atan2(B, A)*180/math.Pi+360, 360)}
+	return oklch{L: L, C: math.Hypot(A, B), H: math.Mod(math.Atan2(B, A)*180/math.Pi+360, 360)}
 }
 
-// oklchToRgb is OKLCH back to sRGB, clamped into gamut. Out-of-gamut
+// OklchToRgb is OKLCH back to sRGB, clamped into gamut. Out-of-gamut
 // components come back silently desaturated rather than failing, so derive
 // never asks for a chroma it has not checked (docs/theming.md).
-func oklchToRgb(c oklch) rgb {
-	A := c.C * math.Cos(c.h*math.Pi/180)
-	B := c.C * math.Sin(c.h*math.Pi/180)
+func OklchToRgb(c oklch) RGB {
+	A := c.C * math.Cos(c.H*math.Pi/180)
+	B := c.C * math.Sin(c.H*math.Pi/180)
 	l := c.L + 0.3963377774*A + 0.2158037573*B
 	m := c.L - 0.1055613458*A - 0.0638541728*B
 	s := c.L - 0.0894841775*A - 1.291485548*B
@@ -108,42 +108,42 @@ func oklchToRgb(c oklch) rgb {
 	r := 4.0767416621*l - 3.3077115913*m + 0.2309699292*s
 	g := -1.2684380046*l + 2.6097574011*m - 0.3413193965*s
 	b := -0.0041960863*l - 0.7034186147*m + 1.707614701*s
-	return rgb{toGamma(clamp01(r)), toGamma(clamp01(g)), toGamma(clamp01(b))}
+	return RGB{toGamma(clamp01(r)), toGamma(clamp01(g)), toGamma(clamp01(b))}
 }
 
-// isLight is true when a ground is light enough that surfaces must step
+// IsLight is true when a ground is light enough that surfaces must step
 // DOWN from it.
-func isLight(ground rgb) bool { return rgbToOklch(ground).L > 0.5 }
+func IsLight(ground RGB) bool { return RgbToOklch(ground).L > 0.5 }
 
 // fitResult is a fitted color and the ratio it actually reached, which
 // differs from the target only at the ends of the range.
 type fitResult struct {
-	c     rgb
-	ratio float64
+	c     RGB
+	Ratio float64
 }
 
-// fitToContrast finds the color at a given CONTRAST RATIO from a ground,
+// FitToContrast finds the color at a given CONTRAST RATIO from a ground,
 // carrying a chosen hue and chroma.
 //
 // A ratio search, not a lightness offset: the same ΔL is 1.10 against black
 // but 1.87 against #1e1e2e, so a reused delta makes panels visibly lighter
 // on other themes. The search runs away from the ground, so light themes
 // walk surfaces down without a sign flip.
-func fitToContrast(ground rgb, target, chroma, hue float64) fitResult {
-	groundL := rgbToOklch(ground).L
+func FitToContrast(ground RGB, target, chroma, hue float64) fitResult {
+	groundL := RgbToOklch(ground).L
 	light := groundL > 0.5
 	// Contrast grows monotonically as L moves away from the ground, so bisect.
 	lo, hi := groundL, 1.0
 	if light {
 		lo, hi = 0, groundL
 	}
-	best := fitResult{c: oklchToRgb(oklch{L: groundL, C: chroma, h: hue}), ratio: 1}
+	best := fitResult{c: OklchToRgb(oklch{L: groundL, C: chroma, H: hue}), Ratio: 1}
 	for range 40 {
 		mid := (lo + hi) / 2
-		c := oklchToRgb(oklch{L: mid, C: chroma, h: hue})
-		ratio := contrast(c, ground)
-		if math.Abs(ratio-target) < math.Abs(best.ratio-target) {
-			best = fitResult{c: c, ratio: ratio}
+		c := OklchToRgb(oklch{L: mid, C: chroma, H: hue})
+		ratio := Contrast(c, ground)
+		if math.Abs(ratio-target) < math.Abs(best.Ratio-target) {
+			best = fitResult{c: c, Ratio: ratio}
 		}
 		// Moving away from the ground raises the ratio, which is down
 		// the lightness scale on a light ground and up on a dark one.

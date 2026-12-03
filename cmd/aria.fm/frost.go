@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/imgproxy"
+	"aria.fm/internal/theme"
 )
 
 // FrostPanel.tsx: the translucent panel the track lists sit in over the hero
@@ -33,7 +34,7 @@ const frostOpacity = 0.12
 func (s *shell) frostPanel(c *ui.Context, key, heroURL string, stage ui.Rect, pad float32, fn func()) {
 	k := &s.k
 	panel := ui.Column(c.Key("frost-" + key)).Clip().Radius(rounded).
-		BorderWidth(1).BorderColor(withAlpha(k.border, 0.5)).Background(withAlpha(k.card, 0.4))
+		BorderWidth(1).BorderColor(theme.WithAlpha(k.Border, 0.5)).Background(theme.WithAlpha(k.Card, 0.4))
 	// The scroller's box, not the panel's: the frost is the hero layer
 	// seen through the panel, so it stays where the scroller is while the
 	// panel scrolls across it, as FrostPanel's translate(-left, scrollTop -

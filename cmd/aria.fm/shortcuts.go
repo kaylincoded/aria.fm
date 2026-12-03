@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/settings"
+	"aria.fm/internal/theme"
 )
 
 // lib/shortcuts.ts, lib/useGlobalShortcuts.ts, lib/hintPrefs.ts and
@@ -362,14 +363,14 @@ func (s *shell) keyCaps(c *ui.Context, key string, id shortcutID) ui.Element {
 	return ui.Row(c).Key(key).Gap(4).AlignItems(ui.Center).Children(func() {
 		for i, name := range keys {
 			if i > 0 {
-				text10.on(ui.Text(c, "+")).TextColor(withAlpha(k.mutedForeground, 0.5))
+				text10.on(ui.Text(c, "+")).TextColor(theme.WithAlpha(k.MutedForeground, 0.5))
 			}
 			// The background is translucent foreground, not a fixed gray: a
 			// solid gray reads sunken on a selected row's lighter accent.
 			// MinWidth keeps single-character keys rectangular.
 			text10.on(ui.Text(c, name).Key(i).MinWidth(18).PaddingX(4).Radius(rounded).TextAlign(ui.Center).
-				Background(withAlpha(k.foreground, 0.05)).BorderWidth(1).BorderColor(k.border).
-				Font(fontMono)).TextColor(withAlpha(k.mutedForeground, 0.7))
+				Background(theme.WithAlpha(k.Foreground, 0.05)).BorderWidth(1).BorderColor(k.Border).
+				Font(fontMono)).TextColor(theme.WithAlpha(k.MutedForeground, 0.7))
 		}
 	})
 }

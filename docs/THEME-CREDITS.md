@@ -1,5 +1,5 @@
-<!-- Generated from cmd/aria.fm/themecatalog.go. Do not edit by hand:
-     go test ./cmd/aria.fm -run TestThemeCreditsAreCurrent -update-credits -->
+<!-- Generated from internal/theme/themecatalog.go. Do not edit by hand:
+     go test ./internal/theme -run TestThemeCreditsAreCurrent -update-credits -->
 
 # Theme credits
 
