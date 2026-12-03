@@ -258,7 +258,10 @@ func (s *Shell) artistSections(c *ui.Context, st *artistState, rows []artistRow,
 				}
 			}
 			rows = append(rows, artistRow{key: sec.key + "#" + itoa(j), build: func() {
-				sectionIn(c, ui.Column(c.Key(sec.key)), since, n).Padding(padTop, px, bottom, px).Children(part)
+				// Risen without the fade: faded, each section painted in a
+				// layer of its own, which the GPU drew 12 DIPs off at some
+				// widths for the fade's length (aria.fm-ya9g).
+				sectionRise(c, ui.Column(c.Key(sec.key)), since, n).Padding(padTop, px, bottom, px).Children(part)
 			}})
 		}
 	}
