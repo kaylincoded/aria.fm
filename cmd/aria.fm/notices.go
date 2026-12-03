@@ -8,6 +8,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	ariafm "aria.fm"
+
+	"aria.fm/internal/theme"
 )
 
 // openNotices shows the third-party notices outside the app; main sets it.
@@ -39,14 +41,14 @@ func openNoticesFile() error {
 func (s *shell) noticesRow(c *ui.Context) {
 	k := &s.k
 	ui.Row(c).Key("notices").PaddingY(8).Justify(ui.SpaceBetween).Gap(16).
-		BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
-		textSM.on(ui.Text(c, "Third-party notices")).TextColor(withAlpha(k.mutedForeground, 0.8))
+		BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
+		textSM.on(ui.Text(c, "Third-party notices")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
 		b := ui.ButtonBase(c.Key("open-notices")).Label("View third-party notices")
 		if b.Clicked() {
 			s.showNotices()
 		}
 		b.Children(func() {
-			l := textSM.on(ui.Text(c, "View")).TextColor(k.primary)
+			l := textSM.on(ui.Text(c, "View")).TextColor(k.Primary)
 			if b.Hovered() {
 				l.Underline()
 			}

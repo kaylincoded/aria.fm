@@ -27,7 +27,7 @@ aria.fm/
 │   │   ├── *_test.go             #   harness_test.go draws real frames (ARIA_SHOTS=<dir> saves PNGs); e2e and parity tests
 │   │   ├── icons_gen.go          #   generated lucide glyphs (tools/icons.txt → genicons.py)
 │   │   ├── fonts/                #   Creato Display + Louis George Café, go:embed'ed, with their licenses
-│   │   ├── testdata/             #   vibrant/: palette-extraction fixtures; themeschema/: theme-document parse cases
+│   │   ├── testdata/             #   vibrant/: palette-extraction fixtures (themeschema/ is in internal/theme/testdata)
 │   │   ├── tools/                #   genicons.py and the parity_*.py checkers
 │   │   ├── PORTING.md            #   how the TSX was ported and where new UI code goes
 │   │   └── PARITY.md             #   per-file parity ledger against the deleted TSX, deliberate deviations included
@@ -66,6 +66,7 @@ aria.fm/
 │   ├── settings/                 # settings.json (volume, cache cap, EQ, playback, auto-update, What's New)
 │   ├── signinproof/              # the sign-in rig's redaction and verdict logic
 │   ├── store/                    # SQLite metadata cache (modernc, cgo-free) — warm library loads; migrations/
+│   ├── theme/                    # color system: tokens, catalog, derive, validate (draws nothing); testdata/themeschema/
 │   ├── updater/                  # GitLab releases check, release manifest, minisign verify; AppImage/binary swap,
 │   │                             #   .app swap on macOS, NSIS installer on windows
 │   ├── upstream/                 # time spent waiting on remote services

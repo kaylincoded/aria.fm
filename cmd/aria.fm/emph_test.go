@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
 )
 
 // The filter's emphasis on a muted line steps up to the THEME's foreground:
@@ -15,19 +17,19 @@ func TestEmphFollowsTheTheme(t *testing.T) {
 	for _, ref := range []string{"builtin:nord", "builtin:gruvbox-dark", "builtin:dracula"} {
 		s.applyTheme(ref)
 		settle(tt)
-		if s.k.foreground == ariaTokens.foreground {
+		if s.k.Foreground == theme.AriaTokens.Foreground {
 			t.Fatalf("%s has the default theme's foreground: it can't tell the two apart", ref)
 		}
-		spans := emphSpans("Dayseeker", "day", s.k.mutedForeground, true)
+		spans := emphSpans("Dayseeker", "day", s.k.MutedForeground, true)
 		if len(spans) != 3 {
 			t.Fatalf("spans: %d", len(spans))
 		}
-		if spans[1].Color != s.k.foreground {
-			t.Errorf("%s: emphasized run drawn in %v, the theme's foreground is %v", ref, spans[1].Color, s.k.foreground)
+		if spans[1].Color != s.k.Foreground {
+			t.Errorf("%s: emphasized run drawn in %v, the theme's foreground is %v", ref, spans[1].Color, s.k.Foreground)
 		}
 		// The run that isn't emphasized keeps the ink it was given.
-		if spans[2].Color != s.k.mutedForeground {
-			t.Errorf("%s: the rest of the line drawn in %v, not the ink %v", ref, spans[2].Color, s.k.mutedForeground)
+		if spans[2].Color != s.k.MutedForeground {
+			t.Errorf("%s: the rest of the line drawn in %v, not the ink %v", ref, spans[2].Color, s.k.MutedForeground)
 		}
 	}
 }
@@ -39,7 +41,7 @@ func TestEmphOnScreenFollowsTheTheme(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1100, 800, false)
 	s.applyTheme("builtin:solarized-dark")
 	settle(tt)
-	if s.k.foreground == ariaTokens.foreground {
+	if s.k.Foreground == theme.AriaTokens.Foreground {
 		t.Fatal("solarized-dark has the default theme's foreground")
 	}
 	typeFilter(t, tt, "day")
@@ -49,12 +51,12 @@ func TestEmphOnScreenFollowsTheTheme(t *testing.T) {
 	img := tt.Image()
 	sc := float32(img.Bounds().Dx()) / 1100
 	area := image.Rect(int(300*sc), int(190*sc), int(700*sc), int(700*sc))
-	theme, stock := countColor(img, area, s.k.foreground), countColor(img, area, ariaTokens.foreground)
+	themed, stock := countColor(img, area, s.k.Foreground), countColor(img, area, theme.AriaTokens.Foreground)
 	if stock > 0 {
-		t.Errorf("%d pixels of the default theme's foreground %v under solarized-dark: the emphasized run ignores the theme", stock, ariaTokens.foreground)
+		t.Errorf("%d pixels of the default theme's foreground %v under solarized-dark: the emphasized run ignores the theme", stock, theme.AriaTokens.Foreground)
 	}
-	if theme == 0 {
-		t.Errorf("no pixel of the theme's foreground %v in the filtered list", s.k.foreground)
+	if themed == 0 {
+		t.Errorf("no pixel of the theme's foreground %v in the filtered list", s.k.Foreground)
 	}
 }
 
@@ -62,15 +64,15 @@ func TestEmphOnScreenFollowsTheTheme(t *testing.T) {
 // the text: it is this frame's foreground, not the theme's final one.
 func TestEmphFollowsAThemeFade(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1100, 800, false)
-	from := s.k.foreground
+	from := s.k.Foreground
 	s.fadeTheme("builtin:solarized-dark")
 	tt.Advance(themeFadeDur / 2)
 	tt.Frame()
-	mid := s.k.foreground
+	mid := s.k.Foreground
 	if mid == from || s.theme().fade == nil {
 		t.Fatalf("not mid-fade: foreground %v, from %v", mid, from)
 	}
-	if got := emphSpans("Dayseeker", "day", s.k.mutedForeground, true)[1].Color; got != mid {
+	if got := emphSpans("Dayseeker", "day", s.k.MutedForeground, true)[1].Color; got != mid {
 		t.Errorf("mid-fade the emphasized run is %v, the frame's foreground is %v", got, mid)
 	}
 }

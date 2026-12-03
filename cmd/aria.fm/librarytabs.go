@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -98,16 +99,16 @@ func (s *shell) noMatches(c *ui.Context) {
 	s.emptyState(c, "empty", thinIcon("search-x", 1.25), 40, "Nothing in your library for "+quoted(query),
 		"It might still be out there — the catalog is a bigger room.", func() {
 			b := ui.ButtonBase(c.Key("search-catalog")).PaddingX(16).PaddingY(8).Radius(roundFull).
-				Background(k.card).BorderWidth(1).Label("Search the catalog instead")
-			border := k.border
+				Background(k.Card).BorderWidth(1).Label("Search the catalog instead")
+			border := k.Border
 			if b.Hovered() {
-				border = withAlpha(k.mutedForeground, 0.4)
+				border = theme.WithAlpha(k.MutedForeground, 0.4)
 			}
 			if b.Clicked() {
 				s.searchCatalog(query)
 			}
 			b.BorderColor(border).Children(func() {
-				textSM.on(ui.Text(c, "Search the catalog instead")).TextColor(k.foreground)
+				textSM.on(ui.Text(c, "Search the catalog instead")).TextColor(k.Foreground)
 			})
 		})
 }

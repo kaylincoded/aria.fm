@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -396,10 +397,10 @@ func (s *shell) menuPanel(c *ui.Context, key string, items []menuItem, minW, max
 		card = ui.Scroll(c)
 	}
 	return textXS.on(s.body(card).Key(key).MinWidth(minW).MaxWidth(maxW).Padding(6).Radius(roundMD).
-		Background(k.card).BorderWidth(1).BorderColor(k.border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))).Children(func() {
+		Background(k.Card).BorderWidth(1).BorderColor(k.Border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))).Children(func() {
 		for i, it := range items {
 			if it.sep {
-				ui.Box(c).Key(i).Height(1).Margin(4, -6, 4, -6).Background(withAlpha(k.border, 0.6))
+				ui.Box(c).Key(i).Height(1).Margin(4, -6, 4, -6).Background(theme.WithAlpha(k.Border, 0.6))
 				continue
 			}
 			row := ui.ButtonBase(c.Key(i)).Height(menuRowH).PaddingX(8).Radius(6).Label(it.label).Disabled(it.disabled)
@@ -408,13 +409,13 @@ func (s *shell) menuPanel(c *ui.Context, key string, items []menuItem, minW, max
 			case it.disabled:
 				row.Opacity(0.4)
 			case nested && hovered:
-				row.Background(withAlpha(k.foreground, 0.1))
+				row.Background(theme.WithAlpha(k.Foreground, 0.1))
 			case !nested && (m.active == i || m.sub == i):
-				row.Background(withAlpha(k.foreground, 0.1))
+				row.Background(theme.WithAlpha(k.Foreground, 0.1))
 			case hovered:
 				// The pointer rests here and the arrows have moved on
 				// (hover:bg-foreground/5).
-				row.Background(withAlpha(k.foreground, 0.05))
+				row.Background(theme.WithAlpha(k.Foreground, 0.05))
 			}
 			if !nested && hovered {
 				m.seen = i
@@ -422,15 +423,15 @@ func (s *shell) menuPanel(c *ui.Context, key string, items []menuItem, minW, max
 			if row.Clicked() && !it.disabled {
 				s.activate(it, i)
 			}
-			ink := k.foreground
+			ink := k.Foreground
 			if it.danger {
-				ink = k.destructive
+				ink = k.Destructive
 			}
 			row.Children(func() {
 				ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Row(c).Width(14).Justify(ui.Center).Children(func() {
 						if it.check {
-							ui.Icon(c, icon("check")).FontSize(12).TextColor(k.success)
+							ui.Icon(c, icon("check")).FontSize(12).TextColor(k.Success)
 						}
 					})
 					if it.icon != "" {

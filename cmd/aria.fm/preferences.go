@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/settings"
+	"aria.fm/internal/theme"
 	"aria.fm/internal/updater"
 )
 
@@ -132,7 +133,7 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 		// (aria.fm-owz3).
 		scrim := ui.ButtonBase(c.Key("prefs-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
 			Label("Close preferences")
-		backdropBlur(scrim, 8, withAlpha(k.scrim, 0.75), 0)
+		backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
 		if scrim.Clicked() {
 			s.closePreferences()
 		}
@@ -156,8 +157,8 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 				stack = ui.Column
 			}
 			stack(c).Key("prefs").Label("Preferences").Width(min(720, w*0.9)).Height(min(520, h*0.9)).
-				AlignItems(ui.Stretch).Radius(rounded).Background(k.card).
-				BorderWidth(1).BorderColor(k.border).
+				AlignItems(ui.Stretch).Radius(rounded).Background(k.Card).
+				BorderWidth(1).BorderColor(k.Border).
 				Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Clip().Children(func() {
 				s.prefsRail(c, p, w)
 				// MinHeight(0) as well as MinWidth(0): below sm the dialog
@@ -185,9 +186,9 @@ func (s *shell) preferences(c *ui.Context, w float32) {
 					if path, done, _ := load(s, "settings-path", func(b Backend) (string, error) {
 						return b.SettingsPath(), nil
 					}); done && path != "" {
-						ui.Row(c).Shrink(0).PaddingX(20).PaddingY(8).BorderWidth(1, 0, 0, 0).BorderColor(k.border).Children(func() {
+						ui.Row(c).Shrink(0).PaddingX(20).PaddingY(8).BorderWidth(1, 0, 0, 0).BorderColor(k.Border).Children(func() {
 							text10.on(ui.Text(c, strings.ToUpper(path)).Font(fontMono)).LetterSpacing(1).
-								TextColor(withAlpha(k.mutedForeground, 0.5)).SingleLine().MinWidth(0)
+								TextColor(theme.WithAlpha(k.MutedForeground, 0.5)).SingleLine().MinWidth(0)
 						})
 					}
 				})
@@ -274,27 +275,27 @@ func (s *shell) prefsRail(c *ui.Context, p *prefs, w float32) {
 		stack = ui.Column
 	}
 	rail := stack(c).Key("rail").Shrink(0).PaddingX(8).
-		Background(withAlpha(k.secondary, 0.3))
+		Background(theme.WithAlpha(k.Secondary, 0.3))
 	if sm {
 		rail.Width(176).Gap(2).AlignItems(ui.Stretch).PaddingY(12).
-			BorderWidth(0, 1, 0, 0).BorderColor(k.border)
+			BorderWidth(0, 1, 0, 0).BorderColor(k.Border)
 	} else {
 		rail.Gap(4).AlignItems(ui.Center).PaddingY(8).
-			BorderWidth(0, 0, 1, 0).BorderColor(k.border)
+			BorderWidth(0, 0, 1, 0).BorderColor(k.Border)
 	}
 	tabs := func() {
 		for _, t := range prefsTabs {
 			active := p.tab == t.id
 			b := ui.ButtonBase(c.Key("tab-" + t.id)).PaddingX(12).PaddingY(6).Radius(rounded).
 				Label(t.label).Tooltip(t.label)
-			ink := k.mutedForeground
+			ink := k.MutedForeground
 			switch {
 			case active:
-				b.Background(k.secondary)
-				ink = k.foreground
+				b.Background(k.Secondary)
+				ink = k.Foreground
 			case b.Hovered():
-				b.Background(withAlpha(k.secondary, 0.6))
-				ink = k.foreground
+				b.Background(theme.WithAlpha(k.Secondary, 0.6))
+				ink = k.Foreground
 			}
 			if b.Clicked() {
 				p.tab = t.id
@@ -324,9 +325,9 @@ func (s *shell) prefsRail(c *ui.Context, p *prefs, w float32) {
 		// the pane's name is already in the header beside it.
 		if sm {
 			ui.Row(c).PaddingX(12).PaddingY(8).Margin(0, 0, 4, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, icon("settings")).FontSize(12).TextColor(withAlpha(k.mutedForeground, 0.6))
+				ui.Icon(c, icon("settings")).FontSize(12).TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
 				text10.on(ui.Text(c, "PREFERENCES").Font(fontMono)).LetterSpacing(1).
-					TextColor(withAlpha(k.mutedForeground, 0.6))
+					TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
 			})
 			tabs()
 			return
@@ -353,8 +354,8 @@ func (s *shell) prefsHeader(c *ui.Context, p *prefs, w float32) {
 	}
 	k := &s.k
 	ui.Row(c).Shrink(0).PaddingX(20).PaddingY(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-		BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
-		textSM.on(ui.Text(c, prefsTabTitle(p.tab))).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
+		BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
+		textSM.on(ui.Text(c, prefsTabTitle(p.tab))).FontWeight(500).TextColor(theme.WithAlpha(k.Foreground, 0.9))
 		if s.prefsClose(c, "close-header").Clicked() {
 			s.closePreferences()
 		}
@@ -372,7 +373,7 @@ func prefsTabTitle(id string) string {
 
 func (s *shell) prefsClose(c *ui.Context, key string) ui.Element {
 	k := &s.k
-	return s.glyphPad(c, key, "x", "Close preferences", 16, 4, withAlpha(k.mutedForeground, 0.8))
+	return s.glyphPad(c, key, "x", "Close preferences", 16, 4, theme.WithAlpha(k.MutedForeground, 0.8))
 }
 
 // prefsPane is the tab's scroller: `flex-1 min-h-0 overflow-y-auto px-5
@@ -432,8 +433,8 @@ func (s *shell) prefsRow(c *ui.Context, key, title, desc string, control func())
 	var ctl ui.Element
 	row.Children(func() {
 		ui.Column(c).Grow(1).Basis(0).MinWidth(prefsLabelFloor(c, title, desc)).Children(func() {
-			textSM.on(ui.Text(c, title)).TextColor(withAlpha(k.foreground, 0.9))
-			textXS.on(ui.Text(c, desc)).TextColor(withAlpha(k.mutedForeground, 0.7))
+			textSM.on(ui.Text(c, title)).TextColor(theme.WithAlpha(k.Foreground, 0.9))
+			textXS.on(ui.Text(c, desc)).TextColor(theme.WithAlpha(k.MutedForeground, 0.7))
 		})
 		ctl = ui.Row(c).Shrink(0).Margin(2, 0, 0, 0)
 		ctl.Children(control)
@@ -472,7 +473,7 @@ var prefsLabelFloors = map[string]float32{}
 
 // prefsRule is the <hr className="border-border"> between sections.
 func (s *shell) prefsRule(c *ui.Context, key string) {
-	ui.Box(c).Key(key).Height(1).Shrink(0).Background(s.k.border)
+	ui.Box(c).Key(key).Height(1).Shrink(0).Background(s.k.Border)
 }
 
 // toggleSwitch is Toggle.tsx: a 36×20 pill whose 14px knob slides. It
@@ -485,11 +486,11 @@ func (s *shell) toggleSwitch(c *ui.Context, key string, checked bool, label stri
 	k := &s.k
 	b := ui.ButtonBase(c.Key(key)).Size(36, 20).Shrink(0).Radius(roundFull).
 		Label(label)
-	x, fill := float32(3), k.secondary
+	x, fill := float32(3), k.Secondary
 	if checked {
-		x, fill = 18, k.primary
+		x, fill = 18, k.Primary
 	} else {
-		b.BorderWidth(1).BorderColor(k.border)
+		b.BorderWidth(1).BorderColor(k.Border)
 	}
 	if !reduceMotion(c) {
 		x = b.AnimateTo("knob", x, toggleMotion)
@@ -497,7 +498,7 @@ func (s *shell) toggleSwitch(c *ui.Context, key string, checked bool, label stri
 	}
 	b.Background(fill)
 	b.Children(func() {
-		ui.Box(c).Absolute().Left(x).Top(3).Size(14, 14).Radius(roundFull).Background(k.primaryFg).
+		ui.Box(c).Absolute().Left(x).Top(3).Size(14, 14).Radius(roundFull).Background(k.PrimaryFg).
 			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.3))
 	})
 	return b.Clicked()
@@ -585,18 +586,18 @@ func (s *shell) updateChannelRow(c *ui.Context, p *prefs) {
 // channelChoice is the Stable / Beta segmented control, hintModes' grammar.
 func (s *shell) channelChoice(c *ui.Context, p *prefs) {
 	k := &s.k
-	ui.Row(c).Key("update-channel-choice").Shrink(0).Padding(2).Radius(rounded).BorderWidth(1).BorderColor(k.border).
-		Background(withAlpha(k.background, 0.6)).Children(func() {
+	ui.Row(c).Key("update-channel-choice").Shrink(0).Padding(2).Radius(rounded).BorderWidth(1).BorderColor(k.Border).
+		Background(theme.WithAlpha(k.Background, 0.6)).Children(func() {
 		for _, ch := range []struct{ value, label string }{{"stable", "Stable"}, {"beta", "Beta"}} {
 			b := ui.ButtonBase(c.Key("channel-" + ch.value)).PaddingX(10).PaddingY(4).Radius(roundMD).
 				Label(ch.label)
-			ink := k.mutedForeground
+			ink := k.MutedForeground
 			switch {
 			case p.channel == ch.value:
-				b.Background(k.secondary)
-				ink = k.foreground
+				b.Background(k.Secondary)
+				ink = k.Foreground
 			case b.Hovered():
-				ink = k.foreground
+				ink = k.Foreground
 			}
 			if b.Clicked() && p.channel != ch.value {
 				prev, next := p.channel, ch.value
@@ -633,17 +634,17 @@ func (s *shell) managedChannelRow(c *ui.Context, p *prefs, src updater.InstallSo
 	ui.Column(c).Key("update-channel").Gap(6).Children(func() {
 		// Title and description as prefsRow sets them, with no gap between.
 		ui.Column(c).Children(func() {
-			textSM.on(ui.Text(c, "Update channel")).TextColor(withAlpha(k.foreground, 0.9))
-			textXS.on(ui.Text(c, detail)).TextColor(withAlpha(k.mutedForeground, 0.7))
+			textSM.on(ui.Text(c, "Update channel")).TextColor(theme.WithAlpha(k.Foreground, 0.9))
+			textXS.on(ui.Text(c, detail)).TextColor(theme.WithAlpha(k.MutedForeground, 0.7))
 		})
 		if src.SwitchCommand == "" {
 			return
 		}
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Grow(1).Basis(0).MinWidth(0).PaddingX(10).PaddingY(4).Radius(roundMD).
-				BorderWidth(1).BorderColor(k.border).Background(withAlpha(k.background, 0.6)).Children(func() {
+				BorderWidth(1).BorderColor(k.Border).Background(theme.WithAlpha(k.Background, 0.6)).Children(func() {
 				textXS.on(ui.Text(c, src.SwitchCommand).Font(fontMono)).
-					TextColor(withAlpha(k.foreground, 0.9)).MaxLines(1).Ellipsis("…")
+					TextColor(theme.WithAlpha(k.Foreground, 0.9)).MaxLines(1).Ellipsis("…")
 			})
 			// The button says it was copied, for 1.5s, and nothing else
 			// does: `{copied ? "Copied" : "Copy"}`. A failed copy toasted in
@@ -654,10 +655,10 @@ func (s *shell) managedChannelRow(c *ui.Context, p *prefs, src updater.InstallSo
 				c.After(left)
 			}
 			b := ui.ButtonBase(c.Key("copy-switch-command")).PaddingX(12).PaddingY(4).Radius(rounded).
-				BorderWidth(1).BorderColor(k.border).Label(label)
-			ink := withAlpha(k.mutedForeground, 0.9)
+				BorderWidth(1).BorderColor(k.Border).Label(label)
+			ink := theme.WithAlpha(k.MutedForeground, 0.9)
 			if b.Hovered() {
-				ink = k.foreground
+				ink = k.Foreground
 			}
 			if b.Clicked() {
 				s.pendingClipboard = src.SwitchCommand
@@ -674,8 +675,8 @@ func (s *shell) managedChannelRow(c *ui.Context, p *prefs, src updater.InstallSo
 func (s *shell) hintModes(c *ui.Context, p *prefs) {
 	k := &s.k
 	current := hintMode(p.settings.UI.HotkeyHints)
-	ui.Row(c).Shrink(0).Padding(2).Radius(rounded).BorderWidth(1).BorderColor(k.border).
-		Background(withAlpha(k.background, 0.6)).Children(func() {
+	ui.Row(c).Shrink(0).Padding(2).Radius(rounded).BorderWidth(1).BorderColor(k.Border).
+		Background(theme.WithAlpha(k.Background, 0.6)).Children(func() {
 		for _, m := range []struct{ mode, label string }{
 			{"always", "Always"},
 			{"hold", "While holding " + modKeyName()},
@@ -683,13 +684,13 @@ func (s *shell) hintModes(c *ui.Context, p *prefs) {
 		} {
 			b := ui.ButtonBase(c.Key("hint-" + m.mode)).PaddingX(10).PaddingY(4).Radius(roundMD).
 				Label(m.label)
-			ink := k.mutedForeground
+			ink := k.MutedForeground
 			switch {
 			case current == m.mode:
-				b.Background(k.secondary)
-				ink = k.foreground
+				b.Background(k.Secondary)
+				ink = k.Foreground
 			case b.Hovered():
-				ink = k.foreground
+				ink = k.Foreground
 			}
 			if b.Clicked() && p.loaded && current != m.mode {
 				next := m.mode
@@ -740,9 +741,9 @@ func (s *shell) displayScaleRow(c *ui.Context) {
 					return
 				}
 				b := ui.ButtonBase(c.Key("zoom-reset")).Label("Reset")
-				ink := k.mutedForeground
+				ink := k.MutedForeground
 				if b.Hovered() {
-					ink = k.foreground
+					ink = k.Foreground
 				}
 				if b.Clicked() {
 					s.zoomReset(c.Now())
@@ -752,12 +753,12 @@ func (s *shell) displayScaleRow(c *ui.Context) {
 			// Same recessed track as the hotkey-hint segmented control,
 			// holding a stepper instead of options: minus, the live value,
 			// plus.
-			ui.Row(c).Padding(2).Radius(rounded).BorderWidth(1).BorderColor(k.border).
-				Background(withAlpha(k.background, 0.6)).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Padding(2).Radius(rounded).BorderWidth(1).BorderColor(k.Border).
+				Background(theme.WithAlpha(k.Background, 0.6)).AlignItems(ui.Center).Children(func() {
 				s.zoomStepButton(c, "zoom-out", "minus", "Decrease display scale", -1, z.factor <= zoomSteps[0])
 				// Tabular width so the buttons don't re-center on every step.
 				textXS.on(ui.Text(c, zoomLabel(z.factor)).Width(44).TextAlign(ui.Center)).
-					FontFeatures("tnum").TextColor(withAlpha(k.foreground, 0.9))
+					FontFeatures("tnum").TextColor(theme.WithAlpha(k.Foreground, 0.9))
 				s.zoomStepButton(c, "zoom-in", "plus", "Increase display scale", 1, z.factor >= zoomSteps[len(zoomSteps)-1])
 			})
 		})
@@ -772,9 +773,9 @@ func (s *shell) zoomStepButton(c *ui.Context, key, glyph, label string, directio
 	above, below := textBase.standing(13)
 	b := ui.ButtonBase(c.Key(key)).Padding(4+above, 8, 4+below, 8).Radius(roundMD).Label(label).
 		Disabled(disabled)
-	ink := k.mutedForeground
+	ink := k.MutedForeground
 	if b.Hovered() && !disabled {
-		ink = k.foreground
+		ink = k.Foreground
 	}
 	if b.Clicked() && !disabled {
 		s.zoomStep(direction, c.Now())
@@ -796,16 +797,16 @@ func (s *shell) appearanceTab(c *ui.Context, p *prefs, w float32) {
 	}
 	ui.Column(c).Gap(16).Children(func() {
 		ui.Column(c).Children(func() {
-			textSM.on(ui.Text(c, "Theme")).TextColor(withAlpha(k.foreground, 0.9))
-			textXS.on(ui.Text(c, "Pick the vibe that matches your personality (or desktop theme).")).TextColor(withAlpha(k.mutedForeground, 0.7))
+			textSM.on(ui.Text(c, "Theme")).TextColor(theme.WithAlpha(k.Foreground, 0.9))
+			textXS.on(ui.Text(c, "Pick the vibe that matches your personality (or desktop theme).")).TextColor(theme.WithAlpha(k.MutedForeground, 0.7))
 		})
 		// A stored theme this build cannot resolve already fell back at
 		// startup. Say so here rather than leaving the list looking like
 		// nothing is selected.
 		if t.fallback != "" {
 			ui.Row(c).PaddingX(12).PaddingY(8).Radius(roundMD).BorderWidth(1).
-				BorderColor(withAlpha(k.warning, 0.5)).Background(withAlpha(k.warning, 0.1)).Children(func() {
-				textXS.on(ui.Text(c, t.fallback)).TextColor(withAlpha(k.foreground, 0.8)).Grow(1).MinWidth(0)
+				BorderColor(theme.WithAlpha(k.Warning, 0.5)).Background(theme.WithAlpha(k.Warning, 0.1)).Children(func() {
+				textXS.on(ui.Text(c, t.fallback)).TextColor(theme.WithAlpha(k.Foreground, 0.8)).Grow(1).MinWidth(0)
 			})
 		}
 		// A grid of tiles, each a miniature aria.fm (aria.fm-gqjo): the
@@ -839,24 +840,24 @@ func (s *shell) themeTile(c *ui.Context, p *prefs, choice themeChoice, active bo
 			case active:
 				// border-primary ring-1 ring-primary: the ring is a 1px
 				// shadow outside the border, which takes no room.
-				tile.BorderColor(k.primary).Shadow(0, 0, 0, 1, k.primary)
+				tile.BorderColor(k.Primary).Shadow(0, 0, 0, 1, k.Primary)
 			case b.Hovered():
-				tile.BorderColor(k.borderHover)
+				tile.BorderColor(k.BorderHover)
 			default:
-				tile.BorderColor(k.border)
+				tile.BorderColor(k.Border)
 			}
 			tile.Children(func() {
 				// the sidebar
 				ui.Column(c).WidthPercent(30).Gap(6).Padding(8).Background(choice.preview.card).
 					BorderWidth(0, 1, 0, 0).BorderColor(choice.preview.border).Children(func() {
-					ui.Box(c).Size(32, 4).Radius(roundFull).Background(withAlpha(choice.preview.foreground, 0.85))
-					ui.Box(c).Size(24, 4).Radius(roundFull).Background(withAlpha(choice.preview.mutedForeground, 0.6))
-					ui.Box(c).Size(28, 4).Radius(roundFull).Background(withAlpha(choice.preview.mutedForeground, 0.35))
+					ui.Box(c).Size(32, 4).Radius(roundFull).Background(theme.WithAlpha(choice.preview.foreground, 0.85))
+					ui.Box(c).Size(24, 4).Radius(roundFull).Background(theme.WithAlpha(choice.preview.mutedForeground, 0.6))
+					ui.Box(c).Size(28, 4).Radius(roundFull).Background(theme.WithAlpha(choice.preview.mutedForeground, 0.35))
 				})
 				// the page
 				ui.Column(c).Grow(1).MinWidth(0).Gap(6).Padding(8).Children(func() {
 					ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-						ui.Box(c).Size(40, 6).Radius(roundFull).Background(withAlpha(choice.preview.foreground, 0.9))
+						ui.Box(c).Size(40, 6).Radius(roundFull).Background(theme.WithAlpha(choice.preview.foreground, 0.9))
 						// the rose is in every tile, because it is in every theme
 						ui.Box(c).Size(28, 10).Radius(roundFull).Background(choice.preview.primary)
 					})
@@ -865,20 +866,20 @@ func (s *shell) themeTile(c *ui.Context, p *prefs, choice themeChoice, active bo
 							ui.Row(c).Key(i).Gap(4).AlignItems(ui.Center).Children(func() {
 								ui.Box(c).Size(8, 8).Radius(2).Background(choice.preview.secondary)
 								ui.Box(c).Height(4).WidthPercent(float32(72 - i*14)).Radius(roundFull).
-									Background(withAlpha(choice.preview.mutedForeground, o))
+									Background(theme.WithAlpha(choice.preview.mutedForeground, o))
 							})
 						}
 					})
 				})
 			})
 			ui.Row(c).Margin(6, 0, 0, 0).Gap(6).AlignItems(ui.Center).Children(func() {
-				textXS.on(ui.Text(c, choice.name)).TextColor(withAlpha(k.foreground, 0.9)).SingleLine().MinWidth(0)
+				textXS.on(ui.Text(c, choice.name)).TextColor(theme.WithAlpha(k.Foreground, 0.9)).SingleLine().MinWidth(0)
 				if choice.mode == "light" {
-					textPx(9).on(ui.Text(c, "LIGHT")).LetterSpacing(0.9).TextColor(withAlpha(k.mutedForeground, 0.6))
+					textPx(9).on(ui.Text(c, "LIGHT")).LetterSpacing(0.9).TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
 				}
 				if active {
 					ui.Spacer(c)
-					ui.Icon(c, icon("check")).FontSize(12).Shrink(0).TextColor(k.primary)
+					ui.Icon(c, icon("check")).FontSize(12).Shrink(0).TextColor(k.Primary)
 				}
 			})
 		})

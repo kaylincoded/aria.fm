@@ -354,7 +354,7 @@ func TestPlayingRowEdgeBarSpansTheRow(t *testing.T) {
 		}
 		shot(t, tt, "row-edge-bar-"+itoa(w))
 		img := tt.Image()
-		p := s.k.primary
+		p := s.k.Primary
 		isBar := func(x, y int) bool {
 			c := img.RGBAAt(x, y)
 			near := func(a, b uint8) bool { return int(a) > int(b)-40 && int(a) < int(b)+40 }

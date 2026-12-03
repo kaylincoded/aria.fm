@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -243,7 +244,7 @@ func (s *shell) artistHeader(c *ui.Context, a *types.Artist, listeners int64, w 
 		s.openArtistMenu(hdr, a)
 	}
 	hdr.Children(func() {
-		text10.on(ui.Text(c, "ARTIST")).LetterSpacing(0.1 * text10.px).TextColor(withAlpha(k.foreground, 0.55))
+		text10.on(ui.Text(c, "ARTIST")).LetterSpacing(0.1 * text10.px).TextColor(theme.WithAlpha(k.Foreground, 0.55))
 		size := text4XL
 		if w >= bpSM {
 			size = text6XL
@@ -264,7 +265,7 @@ func (s *shell) artistHeader(c *ui.Context, a *types.Artist, listeners int64, w 
 			line = " "
 		}
 		textXS.on(ui.Text(c, line)).FontFeatures("tnum").
-			TextColor(withAlpha(k.foreground, 0.65)).Margin(8, 0, 0, 0)
+			TextColor(theme.WithAlpha(k.Foreground, 0.65)).Margin(8, 0, 0, 0)
 	})
 }
 
@@ -281,13 +282,13 @@ func (s *shell) artistHeaderSkeleton(c *ui.Context, w float32) {
 	}
 	ui.Column(c.Key("artist-skeleton")).Padding(44, 24, 20, 24).Children(func() {
 		ui.Row(c).Height(15).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(56, 10).Radius(rounded).Background(withAlpha(k.secondary, 0.5))
+			ui.Box(c).Size(56, 10).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.5))
 		})
 		ui.Row(c).Height(nameH).AlignItems(ui.Center).Margin(4, 0, 0, 0).Children(func() {
-			ui.Box(c).Size(barW, barH).Radius(rounded).Background(withAlpha(k.secondary, 0.5))
+			ui.Box(c).Size(barW, barH).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.5))
 		})
 		ui.Row(c).Height(16).AlignItems(ui.Center).Margin(8, 0, 0, 0).Children(func() {
-			ui.Box(c).Size(160, 12).Radius(rounded).Background(withAlpha(k.secondary, 0.4))
+			ui.Box(c).Size(160, 12).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.4))
 		})
 	})
 }
@@ -307,9 +308,9 @@ func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 		ui.Row(c).Margin(0, 0, 16, 0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			textLG.on(ui.Text(c, "Popular")).FontWeight(300)
 			b := ui.ButtonBase(c.Key("play-top")).PaddingX(16).PaddingY(6).Radius(roundFull).Label("Play")
-			bg := k.primary
+			bg := k.Primary
 			if b.Hovered() {
-				bg = withAlpha(k.primary, 0.9)
+				bg = theme.WithAlpha(k.Primary, 0.9)
 			}
 			if b.Clicked() {
 				if a.URI != "" {
@@ -323,11 +324,11 @@ func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 					// playInContext keys pending on the context with no
 					// offset: match that here.
 					if p := s.pendingPlayURI; p != "" && (p == a.URI || (a.URI == "" && p == uris[0])) {
-						loaderSpin(c, 12, k.primaryFg)
+						loaderSpin(c, 12, k.PrimaryFg)
 					} else {
-						ui.Icon(c, solidIcon("play")).FontSize(12).TextColor(k.primaryFg)
+						ui.Icon(c, solidIcon("play")).FontSize(12).TextColor(k.PrimaryFg)
 					}
-					textXS.on(ui.Text(c, "Play")).TextColor(k.primaryFg)
+					textXS.on(ui.Text(c, "Play")).TextColor(k.PrimaryFg)
 				})
 			})
 		})
@@ -377,10 +378,10 @@ func (s *shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 func (s *shell) outlinePill(c *ui.Context, key, label string) ui.Element {
 	k := &s.k
 	b := ui.ButtonBase(c.Key(key)).AlignSelf(ui.Start).PaddingX(16).PaddingY(6).Radius(roundFull).
-		BorderWidth(1).Background(withAlpha(k.card, 0.25)).Label(label)
-	ink, edge := k.mutedForeground, k.border
+		BorderWidth(1).Background(theme.WithAlpha(k.Card, 0.25)).Label(label)
+	ink, edge := k.MutedForeground, k.Border
 	if b.Hovered() {
-		ink, edge = k.foreground, withAlpha(k.mutedForeground, 0.6)
+		ink, edge = k.Foreground, theme.WithAlpha(k.MutedForeground, 0.6)
 	}
 	b.BorderColor(edge).Children(func() { textXS.on(ui.Text(c, label)).TextColor(ink) })
 	return b
@@ -394,7 +395,7 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 	card := ui.Column(c.Key(key)).Padding(8).Radius(rounded).Cursor(ui.CursorPointer)
 	hover := card.Hovered()
 	if hover {
-		card.Background(withAlpha(k.secondary, 0.4))
+		card.Background(theme.WithAlpha(k.Secondary, 0.4))
 		// Warm the entity and the high-res hero so the album page lands with
 		// them cached. Not on mount: a 50-card grid of fetches starves the
 		// visible thumbnails on cold navigations.
@@ -411,7 +412,7 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 	}
 	pending := s.pendingPlayURI != "" && s.pendingPlayURI == a.URI
 	card.Children(func() {
-		cover := ui.Box(c.Key("cover")).AspectRatio(1).Radius(rounded).Clip().Background(k.secondary).
+		cover := ui.Box(c.Key("cover")).AspectRatio(1).Radius(rounded).Clip().Background(k.Secondary).
 			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1)).
 			Margin(0, 0, 8, 0)
 		cover.Children(func() {
@@ -419,16 +420,16 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
 			}
 			b := ui.ButtonBase(c.Key("play")).Absolute().Right(8).Bottom(8).Size(36, 36).Radius(roundFull).
-				Background(k.primary).Justify(ui.Center).AlignItems(ui.Center).
+				Background(k.Primary).Justify(ui.Center).AlignItems(ui.Center).
 				Label("Play " + a.Name).Opacity(dim(!hover && !pending, 0))
 			if b.Clicked() {
 				s.playInContext(a.URI, "")
 			}
 			b.Children(func() {
 				if pending {
-					loaderSpin(c, 14, k.primaryFg)
+					loaderSpin(c, 14, k.PrimaryFg)
 				} else {
-					ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(k.primaryFg)
+					ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(k.PrimaryFg)
 				}
 			})
 		})
@@ -440,7 +441,7 @@ func (s *shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 		case "compilation":
 			sub += " · Compilation"
 		}
-		textXS.on(ui.Text(c, sub)).TextColor(withAlpha(k.mutedForeground, 0.8)).SingleLine()
+		textXS.on(ui.Text(c, sub)).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).SingleLine()
 	})
 }
 
@@ -483,7 +484,7 @@ func (s *shell) relatedArtistCard(c *ui.Context, key string, a *types.Artist) {
 	b := ui.ButtonBase(c.Key(key)).MinWidth(0).Padding(8).Radius(roundXL).Label(a.Name)
 	hover := b.Hovered()
 	if hover {
-		b.Background(withAlpha(k.secondary, 0.4))
+		b.Background(theme.WithAlpha(k.Secondary, 0.4))
 		// Warm the entity and the hero during hover so the destination
 		// artist page paints instantly, as the album cards do.
 		id := a.ID
@@ -505,7 +506,7 @@ func (s *shell) relatedArtistCard(c *ui.Context, key string, a *types.Artist) {
 				}
 				return e.Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1))
 			}
-			avatar := shadow(ui.Box(c.Key("avatar")).AspectRatio(1).Radius(roundFull).Clip().Background(k.secondary))
+			avatar := shadow(ui.Box(c.Key("avatar")).AspectRatio(1).Radius(roundFull).Clip().Background(k.Secondary))
 			avatar.Children(func() {
 				if bmp := s.art.sized(midArt(a.Images), avatar.LayoutBounds().W); bmp != nil {
 					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)

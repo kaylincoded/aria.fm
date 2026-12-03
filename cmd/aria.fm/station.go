@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -36,19 +37,19 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 		ui.Scroll(c).Grow(1).MinHeight(0).Padding(0, scrollGutter, 0, 0).Children(func() {
 			ui.Column(c.Key("station-error")).PaddingX(24).PaddingY(96).Gap(16).
 				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Box(c).Size(64, 64).Radius(roundFull).Background(k.secondary).
+				ui.Box(c).Size(64, 64).Radius(roundFull).Background(k.Secondary).
 					Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, thinIcon("radio", 1.25)).FontSize(28).TextColor(withAlpha(k.mutedForeground, 0.5))
+					ui.Icon(c, thinIcon("radio", 1.25)).FontSize(28).TextColor(theme.WithAlpha(k.MutedForeground, 0.5))
 				})
 				ui.Column(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					textSM.on(ui.Text(c, "Couldn't load this radio")).FontWeight(500).TextColor(k.foreground)
+					textSM.on(ui.Text(c, "Couldn't load this radio")).FontWeight(500).TextColor(k.Foreground)
 					textXS.on(ui.Text(c, formatError(err, "Could not load radio"))).
-						TextColor(withAlpha(k.mutedForeground, 0.7)).TextAlign(ui.Center)
+						TextColor(theme.WithAlpha(k.MutedForeground, 0.7)).TextAlign(ui.Center)
 				})
 				b := ui.ButtonBase(c.Key("retry")).PaddingX(16).PaddingY(8).Radius(roundFull).Label("Try again")
-				bg := k.secondary
+				bg := k.Secondary
 				if b.Hovered() {
-					bg = withAlpha(k.secondary, 0.8)
+					bg = theme.WithAlpha(k.Secondary, 0.8)
 				}
 				// Re-run the fetch for the same seed, as reloadKey does. The
 				// station that lands is a new one, which the centering reads.
@@ -56,7 +57,7 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 					s.forget(key)
 				}
 				b.Background(bg).Children(func() {
-					textSM.on(ui.Text(c, "Try again")).TextColor(k.foreground)
+					textSM.on(ui.Text(c, "Try again")).TextColor(k.Foreground)
 				})
 			})
 		})
@@ -104,34 +105,34 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 	// what closes it (tracklist.go, aria.fm-i24e.19.9).
 	head := func() {
 		ui.Row(c.Key("header")).Gap(24).Margin(0, 0, 32-listGap, 0).Children(func() {
-			ui.Box(c).Size(192, 192).Shrink(0).Radius(rounded).Clip().Background(k.secondary).
+			ui.Box(c).Size(192, 192).Shrink(0).Radius(rounded).Clip().Background(k.Secondary).
 				Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 				if bmp := s.art.sized(cover, 192); bmp != nil {
 					ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover)
 				} else {
-					ui.Icon(c, thinIcon("radio", 1.25)).FontSize(48).TextColor(withAlpha(k.mutedForeground, 0.4))
+					ui.Icon(c, thinIcon("radio", 1.25)).FontSize(48).TextColor(theme.WithAlpha(k.MutedForeground, 0.4))
 				}
 			})
 			// Hero text: the same rule as the album and artist headers
 			// (aria.fm-jwpx) — foreground alpha over the artwork.
 			ui.Column(c).Grow(1).MinWidth(0).Gap(8).Justify(ui.End).Children(func() {
-				text10.on(ui.Text(c, "RADIO")).LetterSpacing(0.1 * text10.px).TextColor(withAlpha(k.foreground, 0.55))
+				text10.on(ui.Text(c, "RADIO")).LetterSpacing(0.1 * text10.px).TextColor(theme.WithAlpha(k.Foreground, 0.55))
 				text4XL.on(ui.Text(c, name)).FontWeight(300).LineHeight(1.25).SingleLine().MinWidth(0)
-				textSM.on(ui.Text(c, "An endless mix of similar tracks.")).TextColor(withAlpha(k.foreground, 0.75))
+				textSM.on(ui.Text(c, "An endless mix of similar tracks.")).TextColor(theme.WithAlpha(k.Foreground, 0.75))
 				ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 					b := ui.ButtonBase(c.Key("play-station")).PaddingX(16).PaddingY(8).Radius(roundFull).
 						Label("Play").Disabled(loading)
-					bg := k.primary
+					bg := k.Primary
 					if b.Hovered() {
-						bg = withAlpha(k.primary, 0.9)
+						bg = theme.WithAlpha(k.Primary, 0.9)
 					}
 					if b.Clicked() {
 						s.playStation(seed, uris)
 					}
 					b.Background(bg).Opacity(dim(loading, 0.5)).Children(func() {
 						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(k.primaryFg)
-							textSM.on(ui.Text(c, "Play")).TextColor(k.primaryFg)
+							ui.Icon(c, solidIcon("play")).FontSize(14).TextColor(k.PrimaryFg)
+							textSM.on(ui.Text(c, "Play")).TextColor(k.PrimaryFg)
 						})
 					})
 				})
@@ -145,7 +146,7 @@ func (s *shell) stationPage(c *ui.Context, r route, w float32) {
 	case len(tracks) == 0:
 		tail = func() {
 			textSM.on(ui.Text(c, "No tracks for this station.")).
-				TextColor(withAlpha(k.mutedForeground, 0.8)).Margin(12, 0, 12, 0)
+				TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).Margin(12, 0, 12, 0)
 		}
 	}
 	s.headedList(c, &st.list, len(tracks),

@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"fmt"
@@ -15,13 +15,13 @@ import (
 // each naming its field, so the editor can show it by the control that
 // caused it (aria.fm-prdz).
 
-// schemaVersion is the on-disk format of <config>/aria.fm/themes/<slug>.json
+// SchemaVersion is the on-disk format of <config>/aria.fm/themes/<slug>.json
 // and of an import or export.
-const schemaVersion = 1
+const SchemaVersion = 1
 
-// themeTokens are the tokens a theme document may set, in the order the
+// ThemeTokens are the tokens a theme document may set, in the order the
 // derived palette is written.
-var themeTokens = []string{
+var ThemeTokens = []string{
 	"background",
 	"foreground",
 	"card",
@@ -48,16 +48,16 @@ var themeTokens = []string{
 	"mark-dot",
 }
 
-// brandTokens are the tokens a theme may NOT set (docs/theming.md, "The
+// BrandTokens are the tokens a theme may NOT set (docs/theming.md, "The
 // brand is not themeable"). Held fixed, the rose clears 3:1 on every
 // catalog palette. A document naming one is rejected, not ignored;
 // aria.fm-8tg5.1 is the opt-in that lets the theme's accent through.
-var brandTokens = []string{"primary", "primary-hover", "primary-foreground", "ring"}
+var BrandTokens = []string{"primary", "primary-hover", "primary-foreground", "ring"}
 
-func isThemeToken(name string) bool { return contains(themeTokens, name) }
-func isBrandToken(name string) bool { return contains(brandTokens, name) }
+func IsThemeToken(name string) bool { return Contains(ThemeTokens, name) }
+func IsBrandToken(name string) bool { return Contains(BrandTokens, name) }
 
-func contains(list []string, s string) bool {
+func Contains(list []string, s string) bool {
 	for _, v := range list {
 		if v == s {
 			return true
@@ -66,16 +66,16 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// themeAnchors is what a tier B or C document gives derive to work from.
+// ThemeAnchors is what a tier B or C document gives derive to work from.
 // destructive and warning are optional: derive has defaults for both.
-type themeAnchors struct {
-	background  string
-	foreground  string
-	destructive string
-	warning     string
+type ThemeAnchors struct {
+	Background  string
+	Foreground  string
+	Destructive string
+	Warning     string
 }
 
-// themeDoc is one theme, whatever supplied it.
+// ThemeDoc is one theme, whatever supplied it.
 //
 //   - tier "A" authored every token by hand, for total control.
 //   - tier "B" gives anchors only and derive fills the rest. Every built-in
@@ -84,42 +84,42 @@ type themeAnchors struct {
 //   - tier "C" is an imported palette (Omarchy, base16, a pasted terminal
 //     theme), fully derived. Same as B to the parser; the tier records
 //     where it came from.
-type themeDoc struct {
-	schema int
-	slug   string
-	name   string
-	author string
-	mode   string // "dark" | "light"
-	tier   string // "A" | "B" | "C"
-	source string // "builtin" | "custom" | "omarchy" | "import"
-	// tokens is tier A's whole palette; anchors is tier B's and C's.
-	tokens  map[string]string
-	anchors themeAnchors
-	// accent is the palette's own, kept but NOT applied until
+type ThemeDoc struct {
+	Schema int
+	Slug   string
+	Name   string
+	Author string
+	Mode   string // "dark" | "light"
+	Tier   string // "A" | "B" | "C"
+	Source string // "builtin" | "custom" | "omarchy" | "import"
+	// Tokens is tier A's whole palette; anchors is tier B's and C's.
+	Tokens  map[string]string
+	Anchors ThemeAnchors
+	// Accent is the palette's own, kept but NOT applied until
 	// aria.fm-8tg5.1, so turning that on doesn't mean re-reading the source.
-	accent string
+	Accent string
 }
 
 // themeError is one problem with a document. field is a dotted path, as
 // "tokens.card", which the editor keys its inline errors off.
 type themeError struct {
-	field   string
-	message string
+	Field   string
+	Message string
 }
 
-// hexPattern is the only accepted form: every palette aria.fm ingests is
+// HexPattern is the only accepted form: every palette aria.fm ingests is
 // already hex.
 var (
-	hexPattern  = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
+	HexPattern  = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
 	slugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 )
 
-// inferMode guesses a palette's mode from its background.
+// InferMode guesses a palette's mode from its background.
 //
 // NOT called while parsing, where mode is required. For the import path
 // (aria.fm-1hdg), where a pasted palette never declared one.
-func inferMode(background string) string {
-	if luminance(parseHex(background)) > 0.18 {
+func InferMode(background string) string {
+	if Luminance(ParseHex(background)) > 0.18 {
 		return "light"
 	}
 	return "dark"
@@ -128,8 +128,8 @@ func inferMode(background string) string {
 // themeSources is every provider a document may name.
 var themeSources = []string{"builtin", "custom", "omarchy", "import"}
 
-// parseTheme checks a decoded document, reporting every problem rather than
-// the first, and answers as lib/theme/schema.ts's parseTheme does, message
+// ParseTheme checks a decoded document, reporting every problem rather than
+// the first, and answers as lib/theme/schema.ts's ParseTheme does, message
 // for message (aria.fm-i24e.19.50). input is what encoding/json decodes a
 // document into, which is what JSON.parse handed schema.ts: an object is a
 // map[string]any, and anything else is refused by name.
@@ -137,12 +137,12 @@ var themeSources = []string{"builtin", "custom", "omarchy", "import"}
 // One thing the decoded map cannot carry is the order of an object's keys,
 // so tier A's "not a token aria.fm has" errors come in no fixed order where
 // schema.ts reported them in the document's.
-func parseTheme(input any) (themeDoc, []themeError) {
+func ParseTheme(input any) (ThemeDoc, []themeError) {
 	var errs []themeError
 
 	doc0, ok := input.(map[string]any)
 	if !ok {
-		return themeDoc{}, []themeError{{field: "", message: "expected an object, got " + jsValue{input, true}.describe()}}
+		return ThemeDoc{}, []themeError{{Field: "", Message: "expected an object, got " + jsValue{input, true}.describe()}}
 	}
 	field := func(key string) jsValue { return fieldOf(doc0, key) }
 
@@ -150,12 +150,12 @@ func parseTheme(input any) (themeDoc, []themeError) {
 	// document must be refused rather than misread as a broken current one.
 	// Strictly the number 1, as `input.schema !== SCHEMA_VERSION` is: 1.5
 	// is a newer schema, not this one rounded.
-	if n, isNumber := field("schema").v.(float64); !isNumber || n != schemaVersion {
-		msg := fmt.Sprintf("expected schema %d, got %s", schemaVersion, field("schema").describe())
-		if isNumber && n > schemaVersion {
-			msg = fmt.Sprintf("written for schema %s; this build understands %d. Update aria.fm.", jsNumber(n), schemaVersion)
+	if n, isNumber := field("schema").v.(float64); !isNumber || n != SchemaVersion {
+		msg := fmt.Sprintf("expected schema %d, got %s", SchemaVersion, field("schema").describe())
+		if isNumber && n > SchemaVersion {
+			msg = fmt.Sprintf("written for schema %s; this build understands %d. Update aria.fm.", jsNumber(n), SchemaVersion)
 		}
-		return themeDoc{}, []themeError{{field: "schema", message: msg}}
+		return ThemeDoc{}, []themeError{{Field: "schema", Message: msg}}
 	}
 
 	slug, _ := field("slug").v.(string)
@@ -176,7 +176,7 @@ func parseTheme(input any) (themeDoc, []themeError) {
 		errs = append(errs, themeError{"tier", `expected "A", "B" or "C", got ` + field("tier").describe()})
 	}
 	source, _ := field("source").v.(string)
-	if !contains(themeSources, source) {
+	if !Contains(themeSources, source) {
 		errs = append(errs, themeError{"source", "expected one of " + strings.Join(themeSources, ", ") + ", got " + field("source").describe()})
 	}
 
@@ -184,7 +184,7 @@ func parseTheme(input any) (themeDoc, []themeError) {
 	// Brand constants, wherever they were written. Checked before the tier
 	// split so the message is the same whether they landed in tokens or at
 	// the root.
-	for _, brand := range brandTokens {
+	for _, brand := range BrandTokens {
 		_, inTokens := rawTokens[brand]
 		_, atRoot := doc0[brand]
 		if inTokens || atRoot {
@@ -196,9 +196,9 @@ func parseTheme(input any) (themeDoc, []themeError) {
 		}
 	}
 
-	doc := themeDoc{schema: schemaVersion, slug: slug, name: name, mode: mode, tier: tier, source: source}
+	doc := ThemeDoc{Schema: SchemaVersion, Slug: slug, Name: name, Mode: mode, Tier: tier, Source: source}
 	if a, ok := field("author").v.(string); ok {
-		doc.author = a
+		doc.Author = a
 	}
 
 	switch tier {
@@ -208,7 +208,7 @@ func parseTheme(input any) (themeDoc, []themeError) {
 			break
 		}
 		out := map[string]string{}
-		for _, t := range themeTokens {
+		for _, t := range ThemeTokens {
 			if v, err := checkColor(fieldOf(rawTokens, t), "tokens."+t); err != nil {
 				errs = append(errs, *err)
 			} else {
@@ -216,11 +216,11 @@ func parseTheme(input any) (themeDoc, []themeError) {
 			}
 		}
 		for key := range rawTokens {
-			if !isThemeToken(key) && !isBrandToken(key) {
+			if !IsThemeToken(key) && !IsBrandToken(key) {
 				errs = append(errs, themeError{"tokens." + key, "not a token aria.fm has"})
 			}
 		}
-		doc.tokens = out
+		doc.Tokens = out
 	case "B", "C":
 		raw, ok := field("anchors").v.(map[string]any)
 		if !ok {
@@ -228,7 +228,7 @@ func parseTheme(input any) (themeDoc, []themeError) {
 		} else {
 			bg, bgErr := checkColor(fieldOf(raw, "background"), "anchors.background")
 			fg, fgErr := checkColor(fieldOf(raw, "foreground"), "anchors.foreground")
-			var a themeAnchors
+			var a ThemeAnchors
 			if bgErr != nil {
 				errs = append(errs, *bgErr)
 			}
@@ -240,7 +240,7 @@ func parseTheme(input any) (themeDoc, []themeError) {
 			for _, opt := range []struct {
 				key   string
 				field *string
-			}{{"destructive", &a.destructive}, {"warning", &a.warning}} {
+			}{{"destructive", &a.Destructive}, {"warning", &a.Warning}} {
 				value := fieldOf(raw, opt.key)
 				if !value.defined {
 					continue
@@ -253,8 +253,8 @@ func parseTheme(input any) (themeDoc, []themeError) {
 				*opt.field = v
 			}
 			if bgErr == nil && fgErr == nil {
-				a.background, a.foreground = bg, fg
-				doc.anchors = a
+				a.Background, a.Foreground = bg, fg
+				doc.Anchors = a
 			}
 		}
 		if hasTokens {
@@ -267,19 +267,19 @@ func parseTheme(input any) (themeDoc, []themeError) {
 		if err != nil {
 			errs = append(errs, *err)
 		} else {
-			doc.accent = v
+			doc.Accent = v
 		}
 	}
 
 	if len(errs) > 0 {
-		return themeDoc{}, errs
+		return ThemeDoc{}, errs
 	}
 	return doc, nil
 }
 
 func checkColor(value jsValue, field string) (string, *themeError) {
 	s, ok := value.v.(string)
-	if !ok || !hexPattern.MatchString(s) {
+	if !ok || !HexPattern.MatchString(s) {
 		return "", &themeError{field, "expected a hex colour like #1e1e2e, got " + value.describe()}
 	}
 	return s, nil

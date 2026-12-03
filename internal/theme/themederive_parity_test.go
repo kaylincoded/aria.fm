@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"math"
@@ -14,17 +14,17 @@ import (
 
 // themeParityDoc is derive.test.ts's doc(): aria.fm's own ground as a tier-B
 // custom document.
-func themeParityDoc() themeDoc {
-	return themeDoc{
-		schema: 1, slug: "t", name: "T", mode: "dark", tier: "B", source: "custom",
-		anchors: themeAnchors{background: "#000000", foreground: "#fafafa"},
+func themeParityDoc() ThemeDoc {
+	return ThemeDoc{
+		Schema: 1, Slug: "t", Name: "T", Mode: "dark", Tier: "B", Source: "custom",
+		Anchors: ThemeAnchors{Background: "#000000", Foreground: "#fafafa"},
 	}
 }
 
 // themeParityDocOn is doc() on another ground.
-func themeParityDocOn(background, foreground string) themeDoc {
+func themeParityDocOn(background, foreground string) ThemeDoc {
 	d := themeParityDoc()
-	d.anchors = themeAnchors{background: background, foreground: foreground}
+	d.Anchors = ThemeAnchors{Background: background, Foreground: foreground}
 	return d
 }
 
@@ -46,9 +46,9 @@ var themeParityCatalog = []struct{ name, bg, fg, mode string }{
 
 // themeParityDerive derives or fails the test; derive's error is a programming
 // fault, never a bad palette.
-func themeParityDerive(t *testing.T, doc themeDoc) (map[string]string, []deriveWarning) {
+func themeParityDerive(t *testing.T, doc ThemeDoc) (map[string]string, []DeriveWarning) {
 	t.Helper()
-	tokens, warnings, err := derive(doc)
+	tokens, warnings, err := Derive(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func themeParityKeys(m map[string]string) []string {
 }
 
 // themeParitySortedTokens is [...THEME_TOKENS].sort().
-func themeParitySortedTokens() []string { return slices.Sorted(slices.Values(themeTokens)) }
+func themeParitySortedTokens() []string { return slices.Sorted(slices.Values(ThemeTokens)) }
 
 // closeTo is vitest's toBeCloseTo(want, digits).
 func themeCloseTo(got, want float64, digits int) bool {
@@ -164,9 +164,9 @@ func TestDeriveHoldsTheArtworkFamilyAcrossEveryPalette(t *testing.T) {
 // it("gives the monogram dot the brand's hue, not the ground's")
 func TestDeriveGivesTheMonogramDotTheBrandsHue(t *testing.T) {
 	tokens, _ := themeParityDerive(t, themeParityDocOn("#1e1e2e", "#cdd6f4"))
-	dotHue := rgbToOklch(parseHex(tokens["mark-dot"])).h
-	brandHue := rgbToOklch(parseHex(brandPrimary)).h
-	groundHue := rgbToOklch(parseHex("#1e1e2e")).h
+	dotHue := RgbToOklch(ParseHex(tokens["mark-dot"])).H
+	brandHue := RgbToOklch(ParseHex(BrandPrimary)).H
+	groundHue := RgbToOklch(ParseHex("#1e1e2e")).H
 	if d := math.Abs(dotHue - brandHue); d >= 12 {
 		t.Errorf("the dot's hue is %.1f° off the brand's, want under 12", d)
 	}
@@ -181,16 +181,16 @@ func TestDeriveGivesTheMonogramDotTheBrandsHue(t *testing.T) {
 // sRGB has: near the ground one 8-bit step can exceed a tight tolerance.
 func themeAssertNearestRepresentable(t *testing.T, tokens map[string]string, token string, target float64, label string) {
 	t.Helper()
-	ground := parseHex(tokens["background"])
-	chosen := parseHex(tokens[token])
-	err := math.Abs(contrast(chosen, ground) - target)
+	ground := ParseHex(tokens["background"])
+	chosen := ParseHex(tokens[token])
+	err := math.Abs(Contrast(chosen, ground) - target)
 	for _, d := range []float64{-1, 1} {
-		var near rgb
+		var near RGB
 		for i, v := range chosen {
 			near[i] = max(0, min(255, math.Round(v*255)+d)) / 255
 		}
-		if got := math.Abs(contrast(near, ground) - target); got < err {
-			t.Errorf("%s: %s is closer to %v than the chosen %s", label, toHex(near), target, tokens[token])
+		if got := math.Abs(Contrast(near, ground) - target); got < err {
+			t.Errorf("%s: %s is closer to %v than the chosen %s", label, ToHex(near), target, tokens[token])
 		}
 	}
 }
@@ -202,10 +202,10 @@ func TestDeriveHoldsTheContrastRelationshipsOnEveryGround(t *testing.T) {
 		themeAssertNearestRepresentable(t, tokens, "card", 1.097926, p.name+" card")
 		themeAssertNearestRepresentable(t, tokens, "border", 1.347782, p.name+" border")
 		themeAssertNearestRepresentable(t, tokens, "muted-foreground", 7.370936, p.name+" muted-foreground")
-		if got := tokenContrast(tokens, "card", "background"); !themeCloseTo(got, 1.098, 1) {
+		if got := TokenContrast(tokens, "card", "background"); !themeCloseTo(got, 1.098, 1) {
 			t.Errorf("%s card sits %.3f:1, want ~1.098", p.name, got)
 		}
-		if got := tokenContrast(tokens, "border", "background"); !themeCloseTo(got, 1.348, 1) {
+		if got := TokenContrast(tokens, "border", "background"); !themeCloseTo(got, 1.348, 1) {
 			t.Errorf("%s border sits %.3f:1, want ~1.348", p.name, got)
 		}
 	}
@@ -217,8 +217,8 @@ func TestDeriveKeepsTheRampMonotonicAwayFromTheGround(t *testing.T) {
 	for _, p := range themeParityCatalog {
 		tokens, _ := themeParityDerive(t, themeParityDocOn(p.bg, p.fg))
 		for i := 1; i < len(ramp); i++ {
-			prev := tokenContrast(tokens, ramp[i-1], "background")
-			got := tokenContrast(tokens, ramp[i], "background")
+			prev := TokenContrast(tokens, ramp[i-1], "background")
+			got := TokenContrast(tokens, ramp[i], "background")
 			if got <= prev {
 				t.Errorf("%s %s (%.4f) vs %s (%.4f)", p.name, ramp[i], got, ramp[i-1], prev)
 			}
@@ -229,10 +229,10 @@ func TestDeriveKeepsTheRampMonotonicAwayFromTheGround(t *testing.T) {
 // it("carries the ground's hue up its own ramp")
 func TestDeriveCarriesTheGroundsHueUpItsOwnRamp(t *testing.T) {
 	tokens, _ := themeParityDerive(t, themeParityDocOn("#1e1e2e", "#cdd6f4"))
-	groundH := rgbToOklch(parseHex("#1e1e2e")).h
+	groundH := RgbToOklch(ParseHex("#1e1e2e")).H
 	// 3 degrees, not 1: at chroma 0.030 hue is ill-conditioned.
 	for _, token := range []string{"card", "secondary", "border"} {
-		if d := math.Abs(rgbToOklch(parseHex(tokens[token])).h - groundH); d >= 3 {
+		if d := math.Abs(RgbToOklch(ParseHex(tokens[token])).H - groundH); d >= 3 {
 			t.Errorf("%s's hue is %.2f° off the ground's", token, d)
 		}
 	}
@@ -244,7 +244,7 @@ func TestDeriveReachesEveryTargetOnAllTenWithoutWarning(t *testing.T) {
 		if _, warnings := themeParityDerive(t, themeParityDocOn(p.bg, p.fg)); len(warnings) != 0 {
 			var msgs []string
 			for _, w := range warnings {
-				msgs = append(msgs, w.message)
+				msgs = append(msgs, w.Message)
 			}
 			t.Errorf("%s: %s", p.name, strings.Join(msgs, "; "))
 		}
@@ -256,15 +256,15 @@ func TestDeriveReachesEveryTargetOnAllTenWithoutWarning(t *testing.T) {
 // it("walks surfaces DOWN from a light ground, with no sign flip in the caller")
 func TestDeriveWalksSurfacesDownFromALightGround(t *testing.T) {
 	d := themeParityDocOn("#faf4ed", "#575279")
-	d.mode = "light"
+	d.Mode = "light"
 	tokens, _ := themeParityDerive(t, d)
-	groundL := rgbToOklch(parseHex("#faf4ed")).L
+	groundL := RgbToOklch(ParseHex("#faf4ed")).L
 	for _, token := range []string{"card", "secondary", "border", "muted-foreground"} {
-		if l := rgbToOklch(parseHex(tokens[token])).L; l >= groundL {
+		if l := RgbToOklch(ParseHex(tokens[token])).L; l >= groundL {
 			t.Errorf("%s L %.4f is not below the ground's %.4f", token, l, groundL)
 		}
 	}
-	if !derivedIsLight(tokens) {
+	if !DerivedIsLight(tokens) {
 		t.Error("derivedIsLight is false for #faf4ed")
 	}
 }
@@ -272,13 +272,13 @@ func TestDeriveWalksSurfacesDownFromALightGround(t *testing.T) {
 // it("walks them UP from a dark ground")
 func TestDeriveWalksThemUpFromADarkGround(t *testing.T) {
 	tokens, _ := themeParityDerive(t, themeParityDoc())
-	groundL := rgbToOklch(parseHex("#000000")).L
+	groundL := RgbToOklch(ParseHex("#000000")).L
 	for _, token := range []string{"card", "secondary", "border"} {
-		if l := rgbToOklch(parseHex(tokens[token])).L; l <= groundL {
+		if l := RgbToOklch(ParseHex(tokens[token])).L; l <= groundL {
 			t.Errorf("%s L %.4f is not above the ground's %.4f", token, l, groundL)
 		}
 	}
-	if derivedIsLight(tokens) {
+	if DerivedIsLight(tokens) {
 		t.Error("derivedIsLight is true for #000000")
 	}
 }
@@ -287,9 +287,9 @@ func TestDeriveWalksThemUpFromADarkGround(t *testing.T) {
 func TestDeriveUsesTheSameReferenceRatiosInBothDirections(t *testing.T) {
 	dark, _ := themeParityDerive(t, themeParityDoc())
 	l := themeParityDocOn("#ffffff", "#111111")
-	l.mode = "light"
+	l.Mode = "light"
 	light, _ := themeParityDerive(t, l)
-	d, w := tokenContrast(dark, "card", "background"), tokenContrast(light, "card", "background")
+	d, w := TokenContrast(dark, "card", "background"), TokenContrast(light, "card", "background")
 	if !themeCloseTo(d, w, 2) {
 		t.Errorf("card is %.4f:1 on dark and %.4f:1 on light", d, w)
 	}
@@ -300,16 +300,16 @@ func TestDeriveUsesTheSameReferenceRatiosInBothDirections(t *testing.T) {
 // it("says so rather than returning a colour that misses quietly")
 func TestDeriveSaysSoWhenTheGroundRunsOutOfRoom(t *testing.T) {
 	_, warnings := themeParityDerive(t, themeParityDocOn("#7f7f7f", "#ffffff"))
-	i := slices.IndexFunc(warnings, func(w deriveWarning) bool { return w.token == "muted-foreground" })
+	i := slices.IndexFunc(warnings, func(w DeriveWarning) bool { return w.Token == "muted-foreground" })
 	if i < 0 {
 		t.Fatalf("no muted-foreground warning among %+v", warnings)
 	}
 	mf := warnings[i]
-	if !strings.Contains(mf.message, "run out of room") {
-		t.Errorf("message %q", mf.message)
+	if !strings.Contains(mf.Message, "run out of room") {
+		t.Errorf("message %q", mf.Message)
 	}
-	if mf.got >= mf.wanted {
-		t.Errorf("got %.3f, wanted %.3f", mf.got, mf.wanted)
+	if mf.Got >= mf.Wanted {
+		t.Errorf("got %.3f, wanted %.3f", mf.Got, mf.Wanted)
 	}
 }
 
@@ -326,11 +326,11 @@ func TestDeriveStillReturnsAFullSetOfTokensWhenItWarns(t *testing.T) {
 // it("is passed through untouched")
 func TestDeriveTierAIsPassedThroughUntouched(t *testing.T) {
 	authored := map[string]string{}
-	for _, token := range themeTokens {
+	for _, token := range ThemeTokens {
 		authored[token] = "#123456"
 	}
 	d := themeParityDoc()
-	d.tier, d.anchors, d.tokens = "A", themeAnchors{}, authored
+	d.Tier, d.Anchors, d.Tokens = "A", ThemeAnchors{}, authored
 	tokens, warnings := themeParityDerive(t, d)
 	if len(tokens) != len(authored) {
 		t.Errorf("%d tokens, want %d", len(tokens), len(authored))
@@ -350,7 +350,7 @@ func TestDeriveTierAIsPassedThroughUntouched(t *testing.T) {
 // it("round-trips sRGB through OKLCH")
 func TestColorRoundTripsSRGBThroughOKLCH(t *testing.T) {
 	for _, hex := range []string{"#000000", "#ffffff", "#eb4763", "#1e1e2e", "#7daea3"} {
-		if got := toHex(oklchToRgb(rgbToOklch(parseHex(hex)))); got != hex {
+		if got := ToHex(OklchToRgb(RgbToOklch(ParseHex(hex)))); got != hex {
 			t.Errorf("%s came back %s", hex, got)
 		}
 	}
@@ -358,15 +358,15 @@ func TestColorRoundTripsSRGBThroughOKLCH(t *testing.T) {
 
 // it("agrees with the WCAG figures aria.fm's floors were measured at")
 func TestColorAgreesWithTheWCAGFigures(t *testing.T) {
-	black := parseHex("#000000")
+	black := ParseHex("#000000")
 	for _, c := range []struct {
 		got, want float64
 		digits    int
 		what      string
 	}{
-		{contrast(parseHex("#fafafa"), black), 20.1, 1, "#fafafa on black"},
-		{contrast(parseHex("#999999"), black), 7.37, 2, "#999999 on black"},
-		{contrast(parseHex("#ffffff"), parseHex("#eb4763")), 3.74, 2, "white on the brand"},
+		{Contrast(ParseHex("#fafafa"), black), 20.1, 1, "#fafafa on black"},
+		{Contrast(ParseHex("#999999"), black), 7.37, 2, "#999999 on black"},
+		{Contrast(ParseHex("#ffffff"), ParseHex("#eb4763")), 3.74, 2, "white on the brand"},
 	} {
 		if !themeCloseTo(c.got, c.want, c.digits) {
 			t.Errorf("%s is %.4f, want %v", c.what, c.got, c.want)
@@ -376,16 +376,16 @@ func TestColorAgreesWithTheWCAGFigures(t *testing.T) {
 
 // it("finds a ratio from either side of the ground")
 func TestColorFindsARatioFromEitherSideOfTheGround(t *testing.T) {
-	if r := fitToContrast(parseHex("#000000"), 4.5, 0, 0).ratio; !themeCloseTo(r, 4.5, 2) {
+	if r := FitToContrast(ParseHex("#000000"), 4.5, 0, 0).Ratio; !themeCloseTo(r, 4.5, 2) {
 		t.Errorf("on dark reached %.4f", r)
 	}
-	if r := fitToContrast(parseHex("#ffffff"), 4.5, 0, 0).ratio; !themeCloseTo(r, 4.5, 2) {
+	if r := FitToContrast(ParseHex("#ffffff"), 4.5, 0, 0).Ratio; !themeCloseTo(r, 4.5, 2) {
 		t.Errorf("on light reached %.4f", r)
 	}
-	if !isLight(parseHex("#ffffff")) {
+	if !IsLight(ParseHex("#ffffff")) {
 		t.Error("#ffffff is not light")
 	}
-	if isLight(parseHex("#000000")) {
+	if IsLight(ParseHex("#000000")) {
 		t.Error("#000000 is light")
 	}
 }

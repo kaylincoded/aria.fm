@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -55,7 +56,7 @@ func seekFill(t *testing.T, tt *ui.Tester) int {
 	t.Helper()
 	img := tt.Image()
 	b := img.Bounds()
-	want := ariaTokens.primary
+	want := theme.AriaTokens.Primary
 	best := 0
 	for y := b.Max.Y - barH - 2; y < b.Max.Y-barH+6; y++ {
 		run := 0
@@ -314,7 +315,7 @@ func barHeight(t *testing.T, tt *ui.Tester) int {
 	x := sidebarW + 12
 	n := 0
 	for y := b.Max.Y - 1; y > b.Min.Y; y-- {
-		if near(img.RGBAAt(x, y), ariaTokens.background) {
+		if near(img.RGBAAt(x, y), theme.AriaTokens.Background) {
 			break
 		}
 		n++

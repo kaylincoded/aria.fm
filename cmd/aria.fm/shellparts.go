@@ -3,6 +3,7 @@ package main
 import (
 	"time"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 	"github.com/egoist/mygo/ui"
 )
@@ -98,7 +99,7 @@ type contentView struct {
 // chromeView is the window around the pages: the theme, the sidebar, and
 // which panels, dialogs and drawers are open.
 type chromeView struct {
-	k tokens
+	k theme.Tokens
 	// uiTheme is MyGo's theme as the app sets it each frame (focusTheme).
 	uiTheme ui.Theme
 	// sidebarMode is App.tsx's: "auto" (a rail below md, expanded above,

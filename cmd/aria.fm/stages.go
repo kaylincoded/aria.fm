@@ -9,6 +9,8 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
 )
 
 // The states App.tsx shows instead of the shell: SignInStage.tsx when the
@@ -54,39 +56,39 @@ func (s *shell) signInStage(c *ui.Context, w float32) {
 					// at a time: MyGo's own line is taller than the leading
 					// (setLines).
 					size := clampF(30, 0.039*w, 50)
-					headline := ui.Span{Font: fontSans, Weight: 300, LetterSpacing: -0.028 * size, Color: k.foreground}
+					headline := ui.Span{Font: fontSans, Weight: 300, LetterSpacing: -0.028 * size, Color: k.Foreground}
 					measured := headline
 					measured.Text, measured.Size = signInHeadline, size
 					// text-balance: wrapped, the lines come out near equal.
 					balanced := balancedWidth(c, min(col, w-2*px), measured)
 					textSize{size, 1.04 * size}.setLines(c, signInHeadline, balanced, headline).Margin(0, 0, 18, 0)
-					textPx(15).on(ui.Text(c, signInSub)).LineHeight(1.55).TextColor(k.mutedForeground).
+					textPx(15).on(ui.Text(c, signInSub)).LineHeight(1.55).TextColor(k.MutedForeground).
 						MaxWidth(chWidth(c, 44, 15)).Margin(0, 0, 30, 0)
 					// inline-flex: the button hugs its label rather than
 					// taking the column's width.
 					b := ui.ButtonBase(c.Key("sign-in")).Height(bandH).Padding(0, 20, 0, 18).Radius(roundFull).
 						AlignSelf(ui.Start).Label(signInPrimary).Disabled(s.conn.busy)
-					bg := k.primary
+					bg := k.Primary
 					if b.Hovered() {
-						bg = k.primaryHover
+						bg = k.PrimaryHover
 					}
 					if b.Clicked() {
 						s.signIn()
 					}
 					b.Background(bg).Opacity(dim(s.conn.busy, 0.4)).Children(func() {
 						ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, icon("log-in")).FontSize(15).TextColor(k.primaryFg)
+							ui.Icon(c, icon("log-in")).FontSize(15).TextColor(k.PrimaryFg)
 							textSM.on(ui.Text(c, signInPrimary)).FontWeight(500).
-								LetterSpacing(-0.01 * textSM.px).TextColor(k.primaryFg)
+								LetterSpacing(-0.01 * textSM.px).TextColor(k.PrimaryFg)
 						})
 					})
 					textXS.on(ui.Text(c, signInFine)).LineHeight(1.5).
-						TextColor(withAlpha(k.mutedForeground, 0.7)).MaxWidth(chWidth(c, 42, textXS.px)).Margin(16, 0, 0, 0)
+						TextColor(theme.WithAlpha(k.MutedForeground, 0.7)).MaxWidth(chWidth(c, 42, textXS.px)).Margin(16, 0, 0, 0)
 				})
 			})
 		})
 		ui.Row(c).Shrink(0).Padding(0, px, 22, px).AlignItems(ui.Center).Children(func() {
-			textPx(11.5).on(ui.Text(c, s.acct.version)).TextColor(withAlpha(k.mutedForeground, 0.55))
+			textPx(11.5).on(ui.Text(c, s.acct.version)).TextColor(theme.WithAlpha(k.MutedForeground, 0.55))
 		})
 	})
 }
@@ -99,7 +101,7 @@ func (s *shell) stageBand(c *ui.Context) {
 	s.brandBand(ui.Row(c).Shrink(0).AlignItems(ui.Center), 16, true).Children(func() {
 		ui.Row(c).Children(func() {
 			textXL.on(ui.Text(c, "aria").Font(fontWordmark)).LetterSpacing(-0.5)
-			textXL.on(ui.Text(c, ".fm").Font(fontWordmark)).LetterSpacing(-0.5).TextColor(k.primary)
+			textXL.on(ui.Text(c, ".fm").Font(fontWordmark)).LetterSpacing(-0.5).TextColor(k.Primary)
 		})
 	})
 }
@@ -112,7 +114,7 @@ func (s *shell) stageBand(c *ui.Context) {
 // target of its own, as CSS's pointer-events: none does.
 func (s *shell) stageRoot(c *ui.Context) ui.Element {
 	k := &s.k
-	return ui.Column(c).Grow(1).MinHeight(0).Clip().Background(k.background).TextColor(k.foreground).
+	return ui.Column(c).Grow(1).MinHeight(0).Clip().Background(k.Background).TextColor(k.Foreground).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Image(signInLightMap(k, r.W, r.H), r, ui.FillBox)
 		})
@@ -138,11 +140,11 @@ func (s *shell) stageRoot(c *ui.Context) ui.Element {
 // whole stage, which ring undithered. Dithered on the coarse grid and
 // stretched, as this was, every dither cell is 8 pixels across and shows
 // as a mottle on a ground that isn't black (aria.fm-i24e.23).
-func signInLightMap(k *tokens, w, h float32) *ui.Bitmap {
+func signInLightMap(k *theme.Tokens, w, h float32) *ui.Bitmap {
 	// The palette is part of the key: the layers are painted in its
 	// background and primary, so another theme at the same size is another
 	// bitmap (aria.fm-i24e.19.30).
-	bg, glow := k.background, k.primary
+	bg, glow := k.Background, k.Primary
 	key := fmt.Sprintf("%d-%d-%02x%02x%02x%02x-%02x%02x%02x%02x", int(w), int(h),
 		bg.R, bg.G, bg.B, bg.A, glow.R, glow.G, glow.B, glow.A)
 	if key == signInLightKey {
@@ -152,9 +154,9 @@ func signInLightMap(k *tokens, w, h float32) *ui.Bitmap {
 		// The vignette is the bottom layer, as CSS paints a
 		// background-image list back to front: transparent out to 26%,
 		// then the background closing in, under both glows.
-		{0.42, 0.46, 1100, 860, k.background, 0, 0.86, 0.26, 1},
-		{0.16, 0.74, 760, 520, k.primary, 0.04, 0, 0, 0.74},
-		{0.60, 0.62, 620, 480, k.primary, 0.08, 0, 0, 0.68},
+		{0.42, 0.46, 1100, 860, k.Background, 0, 0.86, 0.26, 1},
+		{0.16, 0.74, 760, 520, k.Primary, 0.04, 0, 0, 0.74},
+		{0.60, 0.62, 620, 480, k.Primary, 0.08, 0, 0, 0.68},
 	}
 	// The light at the grid's nodes, every cell-th CSS pixel and one row
 	// and column past the stage's edge, in 8-bit levels not yet rounded.
@@ -261,7 +263,7 @@ type lightLayer struct {
 // Y is anchored to the bottom so the crop holds at every aspect ratio.
 func (s *shell) signInMark(p *ui.Painter, r ui.Rect) {
 	size := min(0.56*r.W, 690)
-	p.Image(monogram(s.k.mark, s.k.markDot, 95), ui.Rect{
+	p.Image(monogram(s.k.Mark, s.k.MarkDot, 95), ui.Rect{
 		X: r.X + r.W - 0.01*r.W + 0.0982*size - size,
 		Y: r.Y + r.H + 0.31*size - size,
 		W: size, H: size,
@@ -283,26 +285,26 @@ func (s *shell) accountBlocked(c *ui.Context, state string) {
 			"aria.fm is in Spotify's limited-access mode, so each account has to be added to its allowlist first. Ask the maintainer to add your Spotify account, then sign in again."
 	}
 	// EmptyState.tsx's geometry, centered in the pane it covers.
-	ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.background).
+	ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.Background).
 		Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Padding(64, 24, 64, 24).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, thinIcon("alert-triangle", 1.25)).FontSize(48).TextColor(withAlpha(k.mutedForeground, 0.4))
-			textSM.on(ui.Text(c, title)).TextColor(withAlpha(k.foreground, 0.8)).TextAlign(ui.Center)
-			textXS.on(ui.Text(c, hint)).LineHeight(1.625).TextColor(withAlpha(k.mutedForeground, 0.6)).
+			ui.Icon(c, thinIcon("alert-triangle", 1.25)).FontSize(48).TextColor(theme.WithAlpha(k.MutedForeground, 0.4))
+			textSM.on(ui.Text(c, title)).TextColor(theme.WithAlpha(k.Foreground, 0.8)).TextAlign(ui.Center)
+			textXS.on(ui.Text(c, hint)).LineHeight(1.625).TextColor(theme.WithAlpha(k.MutedForeground, 0.6)).
 				MaxWidth(384).TextAlign(ui.Center)
 			b := ui.ButtonBase(c.Key("blocked-sign-out")).PaddingX(16).PaddingY(8).Radius(roundMD).
 				Label("Sign out").Disabled(s.conn.busy).Margin(4, 0, 0, 0)
-			bg := k.secondary
+			bg := k.Secondary
 			if b.Hovered() {
-				bg = withAlpha(k.secondary, 0.8)
+				bg = theme.WithAlpha(k.Secondary, 0.8)
 			}
 			if b.Clicked() {
 				s.confirmSignOut = true
 			}
 			b.Background(bg).Opacity(dim(s.conn.busy, 0.4)).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, icon("log-out")).FontSize(14).TextColor(k.foreground)
-					textSM.on(ui.Text(c, "Sign out")).TextColor(k.foreground)
+					ui.Icon(c, icon("log-out")).FontSize(14).TextColor(k.Foreground)
+					textSM.on(ui.Text(c, "Sign out")).TextColor(k.Foreground)
 				})
 			})
 		})

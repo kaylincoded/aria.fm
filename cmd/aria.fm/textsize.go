@@ -169,5 +169,5 @@ const bodyTracking = -0.01 * 16
 // theme's and to no line and no tracking at all. An overlay or a dialog
 // that doesn't call it fails TestTextIsSizedThroughTextSize.
 func (s *shell) body(e ui.Element) ui.Element {
-	return textBase.on(e).Font(fontSans).TextColor(s.k.foreground).LetterSpacing(bodyTracking)
+	return textBase.on(e).Font(fontSans).TextColor(s.k.Foreground).LetterSpacing(bodyTracking)
 }

@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -92,7 +93,7 @@ func (s *shell) albumCard(c *ui.Context, a *types.Album, q string) {
 	b := ui.ButtonBase(c.Key("album-" + a.ID)).Padding(8).Radius(rounded).Justify(ui.Start).
 		Label(a.Name).Cursor(ui.CursorPointer)
 	if b.Hovered() {
-		b.Background(withAlpha(k.secondary, 0.4))
+		b.Background(theme.WithAlpha(k.Secondary, 0.4))
 	}
 	if b.Clicked() {
 		s.hintAlbum(a)
@@ -104,10 +105,10 @@ func (s *shell) albumCard(c *ui.Context, a *types.Album, q string) {
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			s.cardCover(c, artURL(a.Images, "large"), a.Name, rounded, false, false, func() {
-				ui.Icon(c, thinIcon("disc-3", 1.25)).FontSize(28).TextColor(withAlpha(k.mutedForeground, 0.4))
+				ui.Icon(c, thinIcon("disc-3", 1.25)).FontSize(28).TextColor(theme.WithAlpha(k.MutedForeground, 0.4))
 			})
-			textSM.on(emph(c, a.Name, q, k.foreground, false)).SingleLine().MinWidth(0).Margin(8, 0, 0, 0)
-			textXS.on(ui.RichText(c, albumLineSpans(a, q, withAlpha(k.mutedForeground, 0.8))...)).SingleLine().MinWidth(0)
+			textSM.on(emph(c, a.Name, q, k.Foreground, false)).SingleLine().MinWidth(0).Margin(8, 0, 0, 0)
+			textXS.on(ui.RichText(c, albumLineSpans(a, q, theme.WithAlpha(k.MutedForeground, 0.8))...)).SingleLine().MinWidth(0)
 		})
 	})
 }
@@ -160,9 +161,9 @@ func (s *shell) artistCard(c *ui.Context, a *types.Artist, q string) {
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			s.cardCover(c, artURL(a.Images, "large"), a.Name, roundFull, true, b.Hovered(), nil)
-			textSM.on(emph(c, a.Name, q, k.foreground, false)).SingleLine().
+			textSM.on(emph(c, a.Name, q, k.Foreground, false)).SingleLine().
 				FillWidth().TextAlign(ui.Center).Margin(8, 0, 0, 0)
-			textXS.on(ui.Text(c, "Artist")).TextColor(withAlpha(k.mutedForeground, 0.8)).
+			textXS.on(ui.Text(c, "Artist")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).
 				SingleLine().FillWidth().TextAlign(ui.Center)
 		})
 	})
@@ -184,7 +185,7 @@ func (s *shell) playlistCard(c *ui.Context, p *types.Playlist, q string) {
 	b.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			s.cardCover(c, artURL(p.Images, "large"), p.Name, rounded, true, b.Hovered(), nil)
-			textSM.on(emph(c, p.Name, q, k.foreground, false)).SingleLine().MinWidth(0).Margin(8, 0, 0, 0)
+			textSM.on(emph(c, p.Name, q, k.Foreground, false)).SingleLine().MinWidth(0).Margin(8, 0, 0, 0)
 			// display_name || id (lib/legacy.ts), then the dash.
 			owner := p.Owner.DisplayName
 			if owner == "" {
@@ -193,7 +194,7 @@ func (s *shell) playlistCard(c *ui.Context, p *types.Playlist, q string) {
 			if owner == "" {
 				owner = "—"
 			}
-			textXS.on(ui.Text(c, "by "+owner)).TextColor(withAlpha(k.mutedForeground, 0.8)).
+			textXS.on(ui.Text(c, "by "+owner)).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).
 				SingleLine().MinWidth(0)
 		})
 	})
@@ -206,7 +207,7 @@ func (s *shell) playlistCard(c *ui.Context, p *types.Playlist, q string) {
 // it sharp and decodes nothing (aria.fm-i24e.32).
 func (s *shell) cardCover(c *ui.Context, url, alt string, radius float32, zooms, hover bool, fallback func()) {
 	k := &s.k
-	box := ui.Box(c).Key("cover").AspectRatio(1).FillWidth().Radius(radius).Background(k.secondary).Clip().
+	box := ui.Box(c).Key("cover").AspectRatio(1).FillWidth().Radius(radius).Background(k.Secondary).Clip().
 		Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Justify(ui.Center).AlignItems(ui.Center)
 	box.Children(func() {
 		side := box.LayoutBounds().W
@@ -240,10 +241,10 @@ func (s *shell) skeletonGrid(c *ui.Context, w float32, n int, round bool) {
 		radius = roundFull
 	}
 	s.cardRows(c, "skeleton", w, n, func(int) {
-		ui.Box(c).AspectRatio(1).FillWidth().Radius(radius).Background(k.secondary).
+		ui.Box(c).AspectRatio(1).FillWidth().Radius(radius).Background(k.Secondary).
 			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1))
-		ui.Box(c).Height(12).WidthPercent(75).Radius(roundSM).Background(k.secondary).Margin(8, 0, 0, 0)
-		ui.Box(c).Height(10).WidthPercent(50).Radius(roundSM).Background(withAlpha(k.secondary, 0.6)).Margin(6, 0, 0, 0)
+		ui.Box(c).Height(12).WidthPercent(75).Radius(roundSM).Background(k.Secondary).Margin(8, 0, 0, 0)
+		ui.Box(c).Height(10).WidthPercent(50).Radius(roundSM).Background(theme.WithAlpha(k.Secondary, 0.6)).Margin(6, 0, 0, 0)
 	})
 }
 

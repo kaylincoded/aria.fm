@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -43,11 +44,11 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 	hover := row.Hovered()
 	switch {
 	case o.current && hover:
-		row.Background(withAlpha(k.primary, 0.15))
+		row.Background(theme.WithAlpha(k.Primary, 0.15))
 	case o.current:
-		row.Background(withAlpha(k.primary, 0.10))
+		row.Background(theme.WithAlpha(k.Primary, 0.10))
 	case hover:
-		row.Background(withAlpha(k.secondary, 0.4))
+		row.Background(theme.WithAlpha(k.Secondary, 0.4))
 	}
 	if row.Clicked() {
 		switch {
@@ -79,13 +80,13 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 				// `absolute left-0 top-1 bottom-1` on the ROW. This box is
 				// placed from the row's content box, so the row's own
 				// padding comes off each inset (aria.fm-i24e.19.48).
-				ui.Box(c).Absolute().Left(-padX).Top(4 - padY).Bottom(4 - padY).Width(2).Radius(roundFull).Background(k.primary)
+				ui.Box(c).Absolute().Left(-padX).Top(4 - padY).Bottom(4 - padY).Width(2).Radius(roundFull).Background(k.Primary)
 			}
 			s.rowLead(c, t, o, size, hover)
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				titleInk := k.foreground
+				titleInk := k.Foreground
 				if o.current {
-					titleInk = k.primary
+					titleInk = k.Primary
 				}
 				linked := !o.dense && !o.hideAlbum && t.Album.ID != ""
 				if linked {
@@ -125,7 +126,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 				}
 				if !o.hideArtists {
 					// The row's menu, as a right-click on a link bubbles to the row.
-					s.artistLinks(c, "artists", t.Artists, k.mutedForeground, o.highlight,
+					s.artistLinks(c, "artists", t.Artists, k.MutedForeground, o.highlight,
 						func(el ui.Element, _ *types.Artist) { s.openTrackMenu(el, t) })
 				}
 			})
@@ -144,10 +145,10 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 					if b.RightClicked() {
 						s.openTrackMenu(b, t)
 					}
-					ink := k.mutedForeground
+					ink := k.MutedForeground
 					if b.Hovered() {
 						s.warmAlbum(t.Album.ID)
-						ink = k.foreground
+						ink = k.Foreground
 					}
 					b.Children(func() {
 						l := textXS.on(emph(c, t.Album.Name, o.highlight, ink, true)).SingleLine().MinWidth(0)
@@ -163,7 +164,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 				s.openTrackMenu(like, t)
 			}
 			if o.onAddToQueue != nil && md {
-				b := s.glyphPad(c, "add-queue", "list-plus", "Add to queue", 14, 6, withAlpha(k.mutedForeground, 0.8))
+				b := s.glyphPad(c, "add-queue", "list-plus", "Add to queue", 14, 6, theme.WithAlpha(k.MutedForeground, 0.8))
 				b.Opacity(dim(!hover, 0))
 				if b.Clicked() {
 					o.onAddToQueue(t.URI)
@@ -177,7 +178,7 @@ func (s *shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 				dw = 48
 			}
 			textXS.on(ui.Text(c, fmtTime(t.DurationMs)).Width(dw).TextAlign(ui.End).Font(fontMono)).
-				TextColor(k.mutedForeground).FontFeatures("tnum").Shrink(0)
+				TextColor(k.MutedForeground).FontFeatures("tnum").Shrink(0)
 		})
 	})
 }
@@ -236,7 +237,7 @@ func (s *shell) rowLead(c *ui.Context, t *types.Track, o trackRowOpts, size floa
 			ui.Row(c).Size(size, size).Justify(ui.Center).AlignItems(ui.Center).
 				Opacity(dim(o.current || o.pending || hover, 0)).Children(func() {
 				textXS.on(ui.Text(c, itoa(o.trackNumber)).Font(fontMono)).
-					FontFeatures("tnum").TextColor(withAlpha(k.mutedForeground, 0.7))
+					FontFeatures("tnum").TextColor(theme.WithAlpha(k.MutedForeground, 0.7))
 			})
 		default:
 			bmp := s.art.get(artURL(t.Album.Images, "small"))
@@ -244,23 +245,23 @@ func (s *shell) rowLead(c *ui.Context, t *types.Track, o trackRowOpts, size floa
 			if bmp != nil {
 				ui.Image(c, bmp).Size(size, size).Fit(ui.Cover).Radius(roundSM).Opacity(o)
 			} else {
-				ui.Box(c).Size(size, size).Radius(roundSM).Background(k.secondary)
+				ui.Box(c).Size(size, size).Radius(roundSM).Background(k.Secondary)
 			}
 		}
 		layer := func(scrimA float32, fn func()) {
 			l := ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(roundSM).Justify(ui.Center).AlignItems(ui.Center)
 			if !numbered {
-				l.Background(withAlpha(k.scrimArtwork, scrimA))
+				l.Background(theme.WithAlpha(k.ScrimArtwork, scrimA))
 			}
 			l.Children(fn)
 		}
-		onArt := k.onArtwork
+		onArt := k.OnArtwork
 		if numbered {
-			onArt = k.foreground
+			onArt = k.Foreground
 		}
 		switch {
 		case o.pending:
-			layer(0.6, func() { loaderSpin(c, 14, k.primary) })
+			layer(0.6, func() { loaderSpin(c, 14, k.Primary) })
 		case o.current && !hover:
 			layer(0.5, func() { s.eqGlyph(c, o.playing) })
 		case o.current && o.playing:
@@ -291,7 +292,7 @@ func (s *shell) eqGlyph(c *ui.Context, playing bool) {
 				g = eqBounce(p.Now(), time.Duration(i)*eqBeat)
 			}
 			h := eqH * g
-			p.Fill(ui.Rect{X: r.X + float32(i)*(eqBar+eqGap), Y: r.Y + eqH - h, W: eqBar, H: h}, k.primary, eqBar/2)
+			p.Fill(ui.Rect{X: r.X + float32(i)*(eqBar+eqGap), Y: r.Y + eqH - h, W: eqBar, H: h}, k.Primary, eqBar/2)
 		}
 		if live {
 			p.AnimationFrame()
@@ -339,7 +340,7 @@ func (s *shell) artistLinks(c *ui.Context, key string, as []types.Artist, ink ui
 				}
 				c2 := ink
 				if b.Hovered() {
-					c2 = k.foreground
+					c2 = k.Foreground
 					s.warmArtist(a.ID)
 				}
 				b.Children(func() {
@@ -432,14 +433,14 @@ func (s *shell) likeButton(c *ui.Context, key, trackID string, size, pad float32
 		label = "Remove from Liked Songs"
 	}
 	b := ui.ButtonBase(c.Key(key)).Padding(pad).Shrink(0).Label(label).Tooltip(label).KeepFocus()
-	ink, glyph := withAlpha(k.mutedForeground, 0.8), icon("heart")
+	ink, glyph := theme.WithAlpha(k.MutedForeground, 0.8), icon("heart")
 	switch {
 	case saved && b.Hovered():
-		ink, glyph = withAlpha(k.primary, 0.9), solidIcon("heart")
+		ink, glyph = theme.WithAlpha(k.Primary, 0.9), solidIcon("heart")
 	case saved:
-		ink, glyph = k.primary, solidIcon("heart")
+		ink, glyph = k.Primary, solidIcon("heart")
 	case b.Hovered():
-		ink = k.foreground
+		ink = k.Foreground
 	}
 	// A heart is a control you operate, so it springs (CONTROL_SPRING).
 	controlSpring(c, b)
@@ -479,7 +480,7 @@ func (s *shell) glyphTip(c *ui.Context, key, name, label string, size, pad float
 	b := ui.ButtonBase(c.Key(key)).Padding(pad).Radius(rounded).Label(label).KeepFocus()
 	s.tip(c, b, label, beside)
 	if b.Hovered() {
-		ink = k.foreground
+		ink = k.Foreground
 	}
 	g := icon(name)
 	if filled {
@@ -496,14 +497,14 @@ func (s *shell) glyphTip(c *ui.Context, key, name, label string, size, pad float
 func (s *shell) toggle(c *ui.Context, key, glyph, label string, on bool, size float32, disabled bool) ui.Element {
 	k := &s.k
 	b := ui.ButtonBase(c.Key(key)).Padding(4).Label(label).Tooltip(label).Disabled(disabled).KeepFocus()
-	ink := k.mutedForeground
+	ink := k.MutedForeground
 	switch {
 	case on && b.Hovered():
-		ink = withAlpha(k.primary, 0.9)
+		ink = theme.WithAlpha(k.Primary, 0.9)
 	case on:
-		ink = k.primary
+		ink = k.Primary
 	case b.Hovered():
-		ink = k.foreground
+		ink = k.Foreground
 	}
 	b.Opacity(dim(disabled, 0.4)).Children(func() { ui.Icon(c, icon(glyph)).FontSize(size).TextColor(ink) })
 	return b

@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -79,10 +80,10 @@ func (s *shell) lyricsPage(c *ui.Context, _ route, w float32) {
 		// scrollbar rather than sitting under it.
 		b := ui.ButtonBase(c.Key("close-lyrics")).Absolute().Right(16).Top(12).Padding(6).Radius(roundMD).
 			Label("Close lyrics").Tooltip("Close lyrics")
-		ink := withAlpha(k.mutedForeground, 0.7)
+		ink := theme.WithAlpha(k.MutedForeground, 0.7)
 		if b.Hovered() {
-			ink = k.foreground
-			b.Background(withAlpha(k.secondary, 0.6))
+			ink = k.Foreground
+			b.Background(theme.WithAlpha(k.Secondary, 0.6))
 		}
 		if b.Clicked() {
 			s.lyricsOpen = false
@@ -111,7 +112,7 @@ func (s *shell) lyricsBody(c *ui.Context, w float32) {
 		s.lyricsShell(c, "loading", func() {
 			ui.Row(c).PaddingY(64).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 				textXS.on(ui.Text(c, strings.ToUpper("loading…"))).LetterSpacing(1.2).
-					TextColor(withAlpha(k.mutedForeground, 0.6))
+					TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
 			})
 		})
 	case err != nil:
@@ -119,16 +120,16 @@ func (s *shell) lyricsBody(c *ui.Context, w float32) {
 		s.lyricsShell(c, "error", func() {
 			s.emptyState(c, "empty", thinIcon("music-2", 1.25), 40, "Lyrics failed to load", err.Error(), func() {
 				b := ui.ButtonBase(c.Key("retry")).PaddingX(12).PaddingY(6).Radius(rounded).Label("Retry")
-				bg := k.secondary
+				bg := k.Secondary
 				if b.Hovered() {
-					bg = withAlpha(k.secondary, 0.8)
+					bg = theme.WithAlpha(k.Secondary, 0.8)
 				}
 				if b.Clicked() {
 					s.forget(key)
 				}
 				b.Background(bg).Children(func() {
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, icon("refresh-cw")).FontSize(12).TextColor(k.foreground)
+						ui.Icon(c, icon("refresh-cw")).FontSize(12).TextColor(k.Foreground)
 						textXS.on(ui.Text(c, "Retry"))
 					})
 				})
@@ -327,7 +328,7 @@ func (s *shell) lyricsProvider(c *ui.Context, ly *types.Lyrics, sync string) {
 	if provider == "" {
 		provider = "lyrics"
 	}
-	text10.on(ui.Text(c.Key("provider"), strings.ToUpper(provider+" · "+sync)).Margin(40, 0, 0, 0)).LetterSpacing(1).TextColor(withAlpha(s.k.mutedForeground, 0.4)).TextAlign(ui.Center)
+	text10.on(ui.Text(c.Key("provider"), strings.ToUpper(provider+" · "+sync)).Margin(40, 0, 0, 0)).LetterSpacing(1).TextColor(theme.WithAlpha(s.k.MutedForeground, 0.4)).TextAlign(ui.Center)
 }
 
 // findActiveLine is findActiveIndex: the largest i where startMs[i] <= ms, by

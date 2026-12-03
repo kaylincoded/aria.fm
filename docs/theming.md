@@ -13,22 +13,24 @@ Everything below follows from that.
 
 The engine was designed and first built for the 0.8.x app's React frontend,
 and came across with the native port (`aria.fm-i24e`). The design below is
-unchanged; the code is Go, in `cmd/aria.fm/`:
+unchanged; the code is Go. The engine is its own package, `internal/theme`,
+which draws nothing; the window picks a theme and fades to it in
+`cmd/aria.fm/` (aria.fm-supe.8.1):
 
 | Piece | File |
 |---|---|
-| The tokens and the native palette | `theme.go` |
-| Color math: OKLCH, WCAG contrast | `themecolor.go` |
-| `derive()` | `themederive.go` |
-| The theme document and its parser | `themedoc.go` |
-| The validator | `themevalidate.go` |
-| The catalog | `themecatalog.go` |
-| The stored `ui.theme` reference and the picker's rows | `themepref.go` |
-| The cross-fade on a switch | `themefade.go` |
-| Omarchy | `omarchy.go` |
+| The tokens and the native palette | `internal/theme/theme.go` |
+| Color math: OKLCH, WCAG contrast | `internal/theme/themecolor.go` |
+| `derive()` | `internal/theme/themederive.go` |
+| The theme document and its parser | `internal/theme/themedoc.go` |
+| The validator | `internal/theme/themevalidate.go` |
+| The catalog | `internal/theme/themecatalog.go` |
+| The stored `ui.theme` reference and the picker's rows | `cmd/aria.fm/themepref.go` |
+| The cross-fade on a switch | `cmd/aria.fm/themefade.go` |
+| Omarchy | `cmd/aria.fm/omarchy.go` |
 
 Token names are written here as the design named them (`--color-primary`,
-`card`); in Go they are fields of the `tokens` struct (`primary`, `card`).
+`card`); in Go they are fields of `theme.Tokens` (`Primary`, `Card`).
 Where a section describes CSS, it says so: that part is the record of how the
 design got here, not a description of the build.
 

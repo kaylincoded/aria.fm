@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/settings"
+	"aria.fm/internal/theme"
 )
 
 // Turning the stored ui.theme string into something to apply
@@ -30,7 +31,7 @@ const nativeTheme = "aria"
 // nothing (the native one).
 type themeApplication struct {
 	native bool
-	k      tokens
+	k      theme.Tokens
 	mode   string // "dark" | "light"
 }
 
@@ -46,33 +47,33 @@ type resolution struct {
 // resolveContext is what a build can offer past the catalog: the parsed
 // custom themes by slug, and the live Omarchy palette.
 type resolveContext struct {
-	custom  map[string]themeDoc
-	omarchy *themeDoc
+	custom  map[string]theme.ThemeDoc
+	omarchy *theme.ThemeDoc
 }
 
 func nativeResolution(resolved, fallbackReason string) resolution {
 	return resolution{
-		application:    themeApplication{native: true, k: ariaTokens, mode: "dark"},
+		application:    themeApplication{native: true, k: theme.AriaTokens, mode: "dark"},
 		resolved:       resolved,
 		fallbackReason: fallbackReason,
 	}
 }
 
-func fromDocument(doc themeDoc, ref string) resolution {
-	derived, warnings, err := derive(doc)
+func fromDocument(doc theme.ThemeDoc, ref string) resolution {
+	derived, warnings, err := theme.Derive(doc)
 	if err != nil {
-		return nativeResolution(nativeTheme, doc.name+" could not be rendered: "+err.Error())
+		return nativeResolution(nativeTheme, doc.Name+" could not be rendered: "+err.Error())
 	}
 	if len(warnings) > 0 {
 		// derive could not place every token; don't render a palette with a
 		// hole in it.
-		return nativeResolution(nativeTheme, doc.name+" could not be rendered: "+warnings[0].message)
+		return nativeResolution(nativeTheme, doc.Name+" could not be rendered: "+warnings[0].Message)
 	}
-	k, err := paletteFrom(derived)
+	k, err := theme.PaletteFrom(derived)
 	if err != nil {
-		return nativeResolution(nativeTheme, doc.name+" could not be rendered: "+err.Error())
+		return nativeResolution(nativeTheme, doc.Name+" could not be rendered: "+err.Error())
 	}
-	return resolution{application: themeApplication{k: k, mode: doc.mode}, resolved: ref}
+	return resolution{application: themeApplication{k: k, mode: doc.Mode}, resolved: ref}
 }
 
 func resolveTheme(ref string, ctx resolveContext) resolution {
@@ -92,11 +93,11 @@ func resolveTheme(ref string, ctx resolveContext) resolution {
 	}
 	switch provider {
 	case "builtin":
-		entry, found := catalogBySlug(slug)
+		entry, found := theme.CatalogBySlug(slug)
 		if !found {
 			return nativeResolution(nativeTheme, `This build has no built-in theme called "`+slug+`". Using aria.fm's palette.`)
 		}
-		return fromDocument(entry.doc, ref)
+		return fromDocument(entry.Doc, ref)
 	case "custom":
 		doc, found := ctx.custom[slug]
 		if !found {
@@ -149,36 +150,36 @@ func themeChoices(ctx resolveContext) []themeChoice {
 			border:          ui.Hex("#242424"),
 			foreground:      ui.Hex("#fafafa"),
 			mutedForeground: ui.Hex("#999999"),
-			primary:         ui.Hex(brandPrimary),
+			primary:         ui.Hex(theme.BrandPrimary),
 		},
 	}}
-	for _, e := range catalog {
-		rows = append(rows, themeChoice{ref: "builtin:" + e.doc.slug, name: e.doc.name, mode: e.doc.mode, preview: previewFor(e.doc)})
+	for _, e := range theme.Catalog {
+		rows = append(rows, themeChoice{ref: "builtin:" + e.Doc.Slug, name: e.Doc.Name, mode: e.Doc.Mode, preview: previewFor(e.Doc)})
 	}
 	// Sorted, so the list does not reorder itself between frames.
 	for _, slug := range slices.Sorted(maps.Keys(ctx.custom)) {
 		doc := ctx.custom[slug]
-		rows = append(rows, themeChoice{ref: "custom:" + slug, name: doc.name, mode: doc.mode, preview: previewFor(doc)})
+		rows = append(rows, themeChoice{ref: "custom:" + slug, name: doc.Name, mode: doc.Mode, preview: previewFor(doc)})
 	}
 	// Only when a desktop theme was detected, and never selected by default
 	// (docs/theming.md).
 	if ctx.omarchy != nil {
 		rows = append(rows, themeChoice{
 			ref:     "omarchy",
-			name:    "Omarchy: " + ctx.omarchy.name,
-			mode:    ctx.omarchy.mode,
+			name:    "Omarchy: " + ctx.omarchy.Name,
+			mode:    ctx.omarchy.Mode,
 			preview: previewFor(*ctx.omarchy),
 		})
 	}
 	return rows
 }
 
-func previewFor(doc themeDoc) themePreview {
-	derived, _, err := derive(doc)
+func previewFor(doc theme.ThemeDoc) themePreview {
+	derived, _, err := theme.Derive(doc)
 	if err != nil {
 		// A document the picker lists but derive refuses: show the ground
 		// it claimed rather than a blank tile.
-		return themePreview{background: ui.Hex(doc.anchors.background), primary: ui.Hex(brandPrimary)}
+		return themePreview{background: ui.Hex(doc.Anchors.Background), primary: ui.Hex(theme.BrandPrimary)}
 	}
 	return themePreview{
 		background:      ui.Hex(derived["background"]),
@@ -187,7 +188,7 @@ func previewFor(doc themeDoc) themePreview {
 		border:          ui.Hex(derived["border"]),
 		foreground:      ui.Hex(derived["foreground"]),
 		mutedForeground: ui.Hex(derived["muted-foreground"]),
-		primary:         ui.Hex(brandPrimary),
+		primary:         ui.Hex(theme.BrandPrimary),
 	}
 }
 

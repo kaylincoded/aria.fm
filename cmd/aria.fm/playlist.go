@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -109,7 +110,7 @@ func (s *shell) playlistPage(c *ui.Context, r route, w float32) {
 		tail = func() { s.skeletonList(c, 8) }
 	case paging:
 		tail = func() {
-			textXS.on(ui.Text(c, "Loading…")).TextColor(withAlpha(k.mutedForeground, 0.8)).
+			textXS.on(ui.Text(c, "Loading…")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).
 				TextAlign(ui.Center).PaddingY(12).FillWidth()
 		}
 	}
@@ -152,13 +153,13 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 		menu(header)
 	}
 	header.Children(func() {
-		ui.Row(c).Size(cover, cover).Shrink(0).Radius(rounded).Clip().Background(k.secondary).
+		ui.Row(c).Size(cover, cover).Shrink(0).Radius(rounded).Clip().Background(k.Secondary).
 			Justify(ui.Center).AlignItems(ui.Center).
 			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
 			if bmp := s.art.sized(artURL(p.Images, "large"), cover); bmp != nil {
 				ui.Image(c, bmp).Size(cover, cover).Fit(ui.Cover)
 			} else {
-				ui.Icon(c, thinIcon("list-music", 1.25)).FontSize(48).TextColor(withAlpha(k.mutedForeground, 0.4))
+				ui.Icon(c, thinIcon("list-music", 1.25)).FontSize(48).TextColor(theme.WithAlpha(k.MutedForeground, 0.4))
 			}
 		})
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(8).Justify(ui.End).Children(func() {
@@ -170,7 +171,7 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 				kind = "playlist"
 			}
 			text10.on(ui.Text(c, strings.ToUpper(kind))).LetterSpacing(1).
-				TextColor(withAlpha(k.foreground, 0.55))
+				TextColor(theme.WithAlpha(k.Foreground, 0.55))
 			size := text2XL
 			if sm {
 				size = text4XL
@@ -182,7 +183,7 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 				title.MaxLines(2)
 			}
 			if desc := plainDescription(p.Description); desc != "" {
-				textSM.on(ui.Text(c, desc)).TextColor(withAlpha(k.foreground, 0.75)).MaxLines(2)
+				textSM.on(ui.Text(c, desc)).TextColor(theme.WithAlpha(k.Foreground, 0.75)).MaxLines(2)
 			}
 			owner := p.Owner.DisplayName
 			if owner == "" {
@@ -195,7 +196,7 @@ func (s *shell) playlistHero(c *ui.Context, p *types.Playlist, totalMs, count in
 				"by "+owner,
 				plural(count, "track"),
 				fmtDetailDuration(totalMs),
-			), " · "))).TextColor(withAlpha(k.foreground, 0.65)).FontFeatures("tnum")
+			), " · "))).TextColor(theme.WithAlpha(k.Foreground, 0.65)).FontFeatures("tnum")
 			ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 				if play := s.playButton(c, p.URI); play.RightClicked() {
 					menu(play)

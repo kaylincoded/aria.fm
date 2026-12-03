@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"aria.fm/internal/settings"
+	"aria.fm/internal/theme"
 	"aria.fm/internal/updater"
 	"aria.fm/pkg/types"
 )
@@ -179,7 +180,7 @@ func fixtureCoverImage(hue float64) image.Image {
 	for y := range n {
 		for x := range n {
 			t := float64(y) / n
-			c := hsl(hue+40*t, 55, 18+30*t)
+			c := theme.HSL(hue+40*t, 55, 18+30*t)
 			r, g, b := float64(c.R), float64(c.G), float64(c.B)
 			if d := math.Hypot(float64(x-n/2), float64(y)-n*0.4); d < 26 {
 				k := 1 - d/26

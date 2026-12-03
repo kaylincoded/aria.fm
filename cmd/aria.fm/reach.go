@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/app"
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -184,9 +185,9 @@ func (s *shell) parked() bool { return s.transportMode() != transportLive }
 func (s *shell) positionReadout(c *ui.Context, t *types.Track) {
 	k := &s.k
 	ms, lastKnown, vouched := progressReading(s.st.positionMs(c.Now()), s.transportMode())
-	label, ink := fmtTime(ms), withAlpha(k.mutedForeground, 0.8)
+	label, ink := fmtTime(ms), theme.WithAlpha(k.MutedForeground, 0.8)
 	if !vouched {
-		label, ink = unvouchedTime, withAlpha(k.mutedForeground, 0.45)
+		label, ink = unvouchedTime, theme.WithAlpha(k.MutedForeground, 0.45)
 	}
 	readout := label + " / " + fmtTime(t.DurationMs)
 	s.rig.readout(readout)

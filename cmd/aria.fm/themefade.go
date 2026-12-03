@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
 )
 
 // v0.8.2's lib/theme/apply.ts swapped a theme picked in Preferences inside a
@@ -19,7 +21,7 @@ var themeFadeEase = ui.CubicBezier(0.25, 0.1, 0.25, 1)
 
 // themeFade is a cross-fade in flight: from and to the tokens, since at.
 type themeFade struct {
-	from, to tokens
+	from, to theme.Tokens
 	at       time.Time
 }
 
@@ -58,36 +60,36 @@ func lerpColor(a, b ui.Color, t float32) ui.Color {
 }
 
 // lerpTokens blends every token, field for field.
-func lerpTokens(a, b tokens, t float32) tokens {
-	return tokens{
-		background:      lerpColor(a.background, b.background, t),
-		foreground:      lerpColor(a.foreground, b.foreground, t),
-		card:            lerpColor(a.card, b.card, t),
-		cardFg:          lerpColor(a.cardFg, b.cardFg, t),
-		popover:         lerpColor(a.popover, b.popover, t),
-		popoverFg:       lerpColor(a.popoverFg, b.popoverFg, t),
-		muted:           lerpColor(a.muted, b.muted, t),
-		mutedForeground: lerpColor(a.mutedForeground, b.mutedForeground, t),
-		secondary:       lerpColor(a.secondary, b.secondary, t),
-		secondaryFg:     lerpColor(a.secondaryFg, b.secondaryFg, t),
-		secondaryPress:  lerpColor(a.secondaryPress, b.secondaryPress, t),
-		accent:          lerpColor(a.accent, b.accent, t),
-		accentFg:        lerpColor(a.accentFg, b.accentFg, t),
-		border:          lerpColor(a.border, b.border, t),
-		borderHover:     lerpColor(a.borderHover, b.borderHover, t),
-		input:           lerpColor(a.input, b.input, t),
-		primary:         lerpColor(a.primary, b.primary, t),
-		primaryFg:       lerpColor(a.primaryFg, b.primaryFg, t),
-		primaryHover:    lerpColor(a.primaryHover, b.primaryHover, t),
-		ring:            lerpColor(a.ring, b.ring, t),
-		warning:         lerpColor(a.warning, b.warning, t),
-		destructive:     lerpColor(a.destructive, b.destructive, t),
-		destructiveFg:   lerpColor(a.destructiveFg, b.destructiveFg, t),
-		scrim:           lerpColor(a.scrim, b.scrim, t),
-		scrimArtwork:    lerpColor(a.scrimArtwork, b.scrimArtwork, t),
-		mark:            lerpColor(a.mark, b.mark, t),
-		markDot:         lerpColor(a.markDot, b.markDot, t),
-		onArtwork:       lerpColor(a.onArtwork, b.onArtwork, t),
-		success:         lerpColor(a.success, b.success, t),
+func lerpTokens(a, b theme.Tokens, t float32) theme.Tokens {
+	return theme.Tokens{
+		Background:      lerpColor(a.Background, b.Background, t),
+		Foreground:      lerpColor(a.Foreground, b.Foreground, t),
+		Card:            lerpColor(a.Card, b.Card, t),
+		CardFg:          lerpColor(a.CardFg, b.CardFg, t),
+		Popover:         lerpColor(a.Popover, b.Popover, t),
+		PopoverFg:       lerpColor(a.PopoverFg, b.PopoverFg, t),
+		Muted:           lerpColor(a.Muted, b.Muted, t),
+		MutedForeground: lerpColor(a.MutedForeground, b.MutedForeground, t),
+		Secondary:       lerpColor(a.Secondary, b.Secondary, t),
+		SecondaryFg:     lerpColor(a.SecondaryFg, b.SecondaryFg, t),
+		SecondaryPress:  lerpColor(a.SecondaryPress, b.SecondaryPress, t),
+		Accent:          lerpColor(a.Accent, b.Accent, t),
+		AccentFg:        lerpColor(a.AccentFg, b.AccentFg, t),
+		Border:          lerpColor(a.Border, b.Border, t),
+		BorderHover:     lerpColor(a.BorderHover, b.BorderHover, t),
+		Input:           lerpColor(a.Input, b.Input, t),
+		Primary:         lerpColor(a.Primary, b.Primary, t),
+		PrimaryFg:       lerpColor(a.PrimaryFg, b.PrimaryFg, t),
+		PrimaryHover:    lerpColor(a.PrimaryHover, b.PrimaryHover, t),
+		Ring:            lerpColor(a.Ring, b.Ring, t),
+		Warning:         lerpColor(a.Warning, b.Warning, t),
+		Destructive:     lerpColor(a.Destructive, b.Destructive, t),
+		DestructiveFg:   lerpColor(a.DestructiveFg, b.DestructiveFg, t),
+		Scrim:           lerpColor(a.Scrim, b.Scrim, t),
+		ScrimArtwork:    lerpColor(a.ScrimArtwork, b.ScrimArtwork, t),
+		Mark:            lerpColor(a.Mark, b.Mark, t),
+		MarkDot:         lerpColor(a.MarkDot, b.MarkDot, t),
+		OnArtwork:       lerpColor(a.OnArtwork, b.OnArtwork, t),
+		Success:         lerpColor(a.Success, b.Success, t),
 	}
 }

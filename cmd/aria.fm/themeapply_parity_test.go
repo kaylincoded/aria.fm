@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
 )
 
 // Parity with lib/theme/apply.test.ts (aria.fm-86ex, aria.fm-cb0f.8).
@@ -22,11 +24,14 @@ import (
 // themeParityTokensFor is tokensFor(slug): a built-in's derived palette.
 func themeParityTokensFor(t *testing.T, slug string) map[string]string {
 	t.Helper()
-	e, ok := catalogBySlug(slug)
+	e, ok := theme.CatalogBySlug(slug)
 	if !ok {
 		t.Fatalf("no built-in %s", slug)
 	}
-	tokens, _ := themeParityDerive(t, e.doc)
+	tokens, _, err := theme.Derive(e.Doc)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return tokens
 }
 
@@ -44,12 +49,12 @@ func themeParityShell(t *testing.T) *shell {
 // it("writes every token in the vocabulary")
 func TestApplyWritesEveryTokenInTheVocabulary(t *testing.T) {
 	derived := themeParityTokensFor(t, "nord")
-	k, err := paletteFrom(derived)
+	k, err := theme.PaletteFrom(derived)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, token := range themeTokens {
-		if got := *tokenFields[token](&k); got != ui.Hex(derived[token]) {
+	for _, token := range theme.ThemeTokens {
+		if got := *theme.TokenFields[token](&k); got != ui.Hex(derived[token]) {
 			t.Errorf("--color-%s is %v, want %s", token, got, derived[token])
 		}
 	}
@@ -59,7 +64,7 @@ func TestApplyWritesEveryTokenInTheVocabulary(t *testing.T) {
 func TestApplyRefusesAPaletteWithAHoleInIt(t *testing.T) {
 	partial := themeParityTokensFor(t, "nord")
 	delete(partial, "border")
-	_, err := paletteFrom(partial)
+	_, err := theme.PaletteFrom(partial)
 	if err == nil || !strings.Contains(err.Error(), "--color-border") {
 		t.Errorf("err %v, want one naming --color-border", err)
 	}
@@ -75,15 +80,15 @@ func TestApplyIsIdempotentAndSwitchingLeavesNothingOfTheOldTheme(t *testing.T) {
 		t.Error("applying Nord twice changed the palette")
 	}
 	s.applyTheme("builtin:gruvbox-dark")
-	want, err := paletteFrom(themeParityTokensFor(t, "gruvbox-dark"))
+	want, err := theme.PaletteFrom(themeParityTokensFor(t, "gruvbox-dark"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s.k != want {
 		t.Error("Gruvbox over Nord is not Gruvbox alone")
 	}
-	if s.k.background != ui.Hex("#282828") {
-		t.Errorf("background %v", s.k.background)
+	if s.k.Background != ui.Hex("#282828") {
+		t.Errorf("background %v", s.k.Background)
 	}
 }
 
@@ -93,11 +98,11 @@ func TestApplyIsIdempotentAndSwitchingLeavesNothingOfTheOldTheme(t *testing.T) {
 func TestApplyNativeIsSelectedByRemovingOverrides(t *testing.T) {
 	s := themeParityShell(t)
 	s.applyTheme("builtin:dracula")
-	if s.k == ariaTokens {
+	if s.k == theme.AriaTokens {
 		t.Fatal("Dracula left aria.fm's palette in place")
 	}
 	s.applyTheme(nativeTheme)
-	if s.k != ariaTokens {
+	if s.k != theme.AriaTokens {
 		t.Error("the native palette is not globals.css's own")
 	}
 }
@@ -108,7 +113,7 @@ func TestApplyNativeIsSelectedByRemovingOverrides(t *testing.T) {
 func TestApplyNativeClearsColorSchemeToo(t *testing.T) {
 	s := themeParityShell(t)
 	light := themeParityCustom("pale", "Pale", "#101014")
-	light.mode = "light"
+	light.Mode = "light"
 	s.theme().ctx = themeParityCustomCtx(light)
 	s.applyTheme("custom:pale")
 	if s.theme().mode != "light" {
@@ -127,7 +132,7 @@ func TestApplyLeavesNothingBehindAfterClearTokens(t *testing.T) {
 	s := themeParityShell(t)
 	s.applyTheme("builtin:one-dark")
 	s.applyTheme(nativeTheme)
-	if s.k != ariaTokens {
+	if s.k != theme.AriaTokens {
 		t.Error("One Dark left something behind")
 	}
 }
@@ -136,9 +141,9 @@ func TestApplyLeavesNothingBehindAfterClearTokens(t *testing.T) {
 
 // it("is set so native controls follow the palette")
 func TestApplyColorSchemeIsSetSoNativeControlsFollow(t *testing.T) {
-	nord, _ := catalogBySlug("nord")
-	doc := nord.doc
-	doc.slug, doc.mode, doc.source = "nord-light", "light", "custom"
+	nord, _ := theme.CatalogBySlug("nord")
+	doc := nord.Doc
+	doc.Slug, doc.Mode, doc.Source = "nord-light", "light", "custom"
 	r := resolveTheme("custom:nord-light", themeParityCustomCtx(doc))
 	if r.fallbackReason != "" {
 		t.Fatal(r.fallbackReason)
@@ -154,21 +159,21 @@ func TestApplyColorSchemeIsSetSoNativeControlsFollow(t *testing.T) {
 func TestApplyStillSwapsWhenTheEngineHasNoTransition(t *testing.T) {
 	s := themeParityShell(t)
 	s.applyTheme("builtin:kanagawa")
-	if s.k.background != ui.Hex("#1f1f28") {
-		t.Errorf("background %v", s.k.background)
+	if s.k.Background != ui.Hex("#1f1f28") {
+		t.Errorf("background %v", s.k.Background)
 	}
 }
 
 // it("applies every catalog theme without throwing")
 func TestApplyAppliesEveryCatalogThemeWithoutThrowing(t *testing.T) {
 	s := themeParityShell(t)
-	for _, e := range catalog {
-		s.applyTheme("builtin:" + e.doc.slug)
+	for _, e := range theme.Catalog {
+		s.applyTheme("builtin:" + e.Doc.Slug)
 		if s.theme().fallback != "" {
-			t.Errorf("%s: %s", e.doc.name, s.theme().fallback)
+			t.Errorf("%s: %s", e.Doc.Name, s.theme().fallback)
 		}
-		if s.k.background != ui.Hex(e.doc.anchors.background) {
-			t.Errorf("%s background %v", e.doc.name, s.k.background)
+		if s.k.Background != ui.Hex(e.Doc.Anchors.Background) {
+			t.Errorf("%s background %v", e.Doc.Name, s.k.Background)
 		}
 	}
 }

@@ -12,7 +12,7 @@ func TestThemePickCrossfades(t *testing.T) {
 	s, tt, _ := openPrefs(t, 1280, 800)
 	settle(tt)
 	p := s.prefs()
-	from := s.k.background
+	from := s.k.Background
 	other := ""
 	for _, ch := range themeChoices(s.theme().ctx) {
 		if ch.ref != p.settings.UI.Theme && ch.ref != nativeTheme && ch.ref != "" {
@@ -24,22 +24,22 @@ func TestThemePickCrossfades(t *testing.T) {
 		t.Fatal("no second theme to pick")
 	}
 	s.chooseTheme(p, other)
-	to := resolveTheme(other, s.theme().ctx).application.k.background
+	to := resolveTheme(other, s.theme().ctx).application.k.Background
 	if from == to {
 		t.Skip("the two themes share a background")
 	}
 	tt.Frame()
-	if s.k.background != from {
-		t.Errorf("the pick cut to %v at once, want a fade from %v", s.k.background, from)
+	if s.k.Background != from {
+		t.Errorf("the pick cut to %v at once, want a fade from %v", s.k.Background, from)
 	}
 	tt.Advance(125 * time.Millisecond)
 	tt.Frame()
-	if mid := s.k.background; mid == from || mid == to {
+	if mid := s.k.Background; mid == from || mid == to {
 		t.Errorf("mid-fade the background is %v, an end (%v → %v)", mid, from, to)
 	}
 	tt.Advance(time.Second)
 	tt.Frame()
-	if s.k.background != to {
-		t.Errorf("after the fade the background is %v, want %v", s.k.background, to)
+	if s.k.Background != to {
+		t.Errorf("after the fade the background is %v, want %v", s.k.Background, to)
 	}
 }

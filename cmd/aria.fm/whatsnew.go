@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/internal/whatsnew"
 )
 
@@ -46,17 +47,17 @@ func (s *shell) whatsNewModal(c *ui.Context, w float32) {
 	_, wh := c.Size()
 	d := ui.DialogBase(c, &st.open, func(backdrop, panel ui.Element) {
 		// Blurred as the command palette's scrim is (aria.fm-owz3).
-		backdropBlur(backdrop, 8, withAlpha(k.scrim, 0.75), 0)
+		backdropBlur(backdrop, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
 		// Height is bounded too: notes can be any length, and in a short
 		// window the centered modal would clip at both ends.
 		s.body(panel).Width(440).MaxWidth(0.9*w).MaxHeight(0.9*wh).PaddingX(24).PaddingY(24).Radius(rounded).
-			Background(k.card).BorderWidth(1).BorderColor(k.border).
+			Background(k.Card).BorderWidth(1).BorderColor(k.Border).
 			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Label("What's new in " + st.notes.Version)
 		x := ui.ButtonBase(c.Key("close")).Absolute().Top(12).Right(12).Padding(4).Radius(rounded).
 			Label("Close what's new")
-		ink := withAlpha(k.mutedForeground, 0.8)
+		ink := theme.WithAlpha(k.MutedForeground, 0.8)
 		if x.Hovered() {
-			ink = k.foreground
+			ink = k.Foreground
 		}
 		if x.Clicked() {
 			st.open = false
@@ -84,7 +85,7 @@ func (s *shell) whatsNewContent(c *ui.Context, notes *whatsnew.Notes) {
 	ui.Column(c).Grow(1).MinHeight(0).Gap(20).Children(func() {
 		// Outside the scroller so the heading stays put and the scrollbar
 		// doesn't pass under the close button.
-		textLG.on(ui.Text(c, "What's new in "+notes.Version).Shrink(0)).FontWeight(300).TextColor(k.foreground)
+		textLG.on(ui.Text(c, "What's new in "+notes.Version).Shrink(0)).FontWeight(300).TextColor(k.Foreground)
 		// The padding keeps the scrollbar off the text. No max height here:
 		// the parent supplies the bound.
 		list := ui.Scroll(c).Grow(1).MinHeight(0).Padding(0, 12, 0, 0)
@@ -104,9 +105,9 @@ func (s *shell) whatsNewContent(c *ui.Context, notes *whatsnew.Notes) {
 							})
 						}
 						ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-							textBase.on(ui.Text(c, headline)).FontWeight(300).LineHeight(1.375).TextColor(k.foreground)
+							textBase.on(ui.Text(c, headline)).FontWeight(300).LineHeight(1.375).TextColor(k.Foreground)
 							if body != "" {
-								textSM.on(ui.Text(c, body)).LineHeight(1.625).TextColor(withAlpha(k.mutedForeground, 0.85))
+								textSM.on(ui.Text(c, body)).LineHeight(1.625).TextColor(theme.WithAlpha(k.MutedForeground, 0.85))
 							}
 						})
 					})
@@ -115,7 +116,7 @@ func (s *shell) whatsNewContent(c *ui.Context, notes *whatsnew.Notes) {
 		})
 		// Link is already the accent color, underlined under the pointer,
 		// which is what text-primary hover:underline asks for.
-		textXS.on(ui.Link(c, "Full changelog", notes.ChangelogURL).Shrink(0)).TextColor(k.primary)
+		textXS.on(ui.Link(c, "Full changelog", notes.ChangelogURL).Shrink(0)).TextColor(k.Primary)
 	})
 }
 

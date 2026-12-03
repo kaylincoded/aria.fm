@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 	sdk "aria.fm/sdk/schema/v1alpha1"
 )
@@ -123,14 +124,14 @@ func (s *shell) commandPalette(c *ui.Context, w float32) {
 		// The scrim: bg-scrim/70 over a backdrop-blur-sm, which is 8px in
 		// Tailwind v4 (backdropblur.go).
 		back := s.body(ui.Column(c)).Key("palette").Absolute().Top(0).Left(0).Right(0).Bottom(0).Modal()
-		backdropBlur(back, 8, withAlpha(k.scrim, 0.7), 0)
+		backdropBlur(back, 8, theme.WithAlpha(k.Scrim, 0.7), 0)
 		p.trackPointer(back)
 		back.Children(func() {
 			// Centered on its own left, not by a transform: a transformed
 			// ancestor would anchor the row context menu to this box.
 			width := min(w*0.92, 576)
 			panel := ui.Column(c).Key("panel").Absolute().Top(h*0.14).Left((w-width)/2).Width(width).Radius(roundXL).
-				Background(k.card).BorderWidth(1).BorderColor(k.border).Clip().
+				Background(k.Card).BorderWidth(1).BorderColor(k.Border).Clip().
 				Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Role(ui.RoleDialog).Label("Command palette")
 			// The chords that fire wherever the keyboard is, three of which
 			// this list advertises: inside the modal the window's shortcuts
@@ -198,7 +199,7 @@ func (s *shell) pointerSelects(c *ui.Context, p *paletteState, row ui.Element, v
 func (s *shell) paletteInput(c *ui.Context, p *paletteState, rows []paletteRow) {
 	k := &s.k
 	ui.Row(c).Shrink(0).PaddingX(16).PaddingY(14).Gap(8).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
+		BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
 		in := textSM.on(ui.TextInput(c.Key("palette-query"), &p.query).
 			Placeholder("Search tracks, artists, albums — or jump to…").Label("Command palette").
 			// The dialog's visually hidden Description (aria.fm-135s).
@@ -215,7 +216,7 @@ func (s *shell) paletteInput(c *ui.Context, p *paletteState, rows []paletteRow) 
 			// right-2.5 against the field's pr-10, and absolute: its 22px
 			// are over the field's 20px line, not a reason for the band to
 			// grow by the difference.
-			if s.glyphPad(c, "palette-clear", "x", "Clear search", 14, 4, k.mutedForeground).Margin(-1, -6, -1, 0).Clicked() {
+			if s.glyphPad(c, "palette-clear", "x", "Clear search", 14, 4, k.MutedForeground).Margin(-1, -6, -1, 0).Clicked() {
 				p.query, p.typedAt, p.userNav = "", c.Now(), false
 				in.Focus()
 			}
@@ -324,13 +325,13 @@ func (s *shell) paletteList(c *ui.Context, p *paletteState, rows []paletteRow, h
 			if p.loading {
 				msg = "Searching…"
 			}
-			textSM.on(ui.Text(c, msg).PaddingY(32).Grow(1).TextAlign(ui.Center)).TextColor(k.mutedForeground)
+			textSM.on(ui.Text(c, msg).PaddingY(32).Grow(1).TextAlign(ui.Center)).TextColor(k.MutedForeground)
 			return
 		}
 		// The catalog's in-flight state, shown while library hits are
 		// already on screen: the empty line only covers the zero-row case.
 		if p.loading && !p.have && len(rows) > 0 {
-			textXS.on(ui.Text(c, "Searching…").PaddingY(12).Grow(1).TextAlign(ui.Center)).TextColor(k.mutedForeground)
+			textXS.on(ui.Text(c, "Searching…").PaddingY(12).Grow(1).TextAlign(ui.Center)).TextColor(k.MutedForeground)
 		}
 		for i := range rows {
 			s.paletteRow(c, p, &rows[i], i)
@@ -350,7 +351,7 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 	var heading ui.Element
 	if r.group != "" {
 		heading = textPx(11).on(ui.Text(c, strings.ToUpper(r.group)).Key("h"+r.value).Padding(8, 8, 4, 8)).
-			FontWeight(700).LetterSpacing(0.88).TextColor(k.mutedForeground)
+			FontWeight(700).LetterSpacing(0.88).TextColor(k.MutedForeground)
 	}
 	selected := p.sel == r.value
 	py := float32(8)
@@ -373,7 +374,7 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 		selected = true
 	}
 	if selected {
-		row.Background(k.accent)
+		row.Background(k.Accent)
 	}
 	if row.Clicked() && r.onSelect != nil {
 		s.runPalette(r.onSelect)
@@ -385,7 +386,7 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 		ui.Row(c).Grow(1).MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
 			switch {
 			case r.icon != "":
-				ui.Icon(c, icon(r.icon)).FontSize(16).TextColor(k.mutedForeground)
+				ui.Icon(c, icon(r.icon)).FontSize(16).TextColor(k.MutedForeground)
 			case r.thumb != "" || r.subtitle != "" || len(r.artists) > 0 || !r.exit:
 				s.paletteThumb(c, r)
 			}
@@ -394,7 +395,7 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 				if r.emph {
 					q = normQuery(strings.TrimSpace(p.query))
 				}
-				textSM.on(emph(c, r.title, q, k.foreground, false)).SingleLine().MinWidth(0)
+				textSM.on(emph(c, r.title, q, k.Foreground, false)).SingleLine().MinWidth(0)
 				if r.subtitle != "" || len(r.artists) > 0 {
 					ui.Row(c).MinWidth(0).Clip().Children(func() {
 						if r.subtitle != "" {
@@ -407,7 +408,7 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 							// ellipsis where it doesn't fit (aria.fm-i24e.33);
 							// ahead of the names it keeps its width and they
 							// give way.
-							sub := textXS.on(ui.Text(c, strings.TrimRight(r.subtitle, " "))).TextColor(k.mutedForeground).
+							sub := textXS.on(ui.Text(c, strings.TrimRight(r.subtitle, " "))).TextColor(k.MutedForeground).
 								SingleLine().Shrink(0)
 							if len(r.artists) == 0 {
 								sub.Shrink(1).MinWidth(0).Ellipsis("…")
@@ -424,7 +425,7 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 						// (artistLinks) where the row's edge used to cut
 						// them (aria.fm-i24e.23).
 						ui.Column(c).Key("by").MinWidth(0).Shrink(1).Children(func() {
-							s.artistLinks(c, "artists", r.artists, k.mutedForeground, q,
+							s.artistLinks(c, "artists", r.artists, k.MutedForeground, q,
 								func(el ui.Element, _ *types.Artist) { s.openMenu(el, r.menu) })
 						})
 					})
@@ -439,14 +440,14 @@ func (s *shell) paletteRow(c *ui.Context, p *paletteState, r *paletteRow, i int)
 			}
 			// The verbs belong to the selected row alone (P9).
 			if r.onPlay != nil {
-				b := s.glyphPad(c, "play", "play", "Play ("+modKeyName()+"+Enter)", 15, 6, k.mutedForeground)
+				b := s.glyphPad(c, "play", "play", "Play ("+modKeyName()+"+Enter)", 15, 6, k.MutedForeground)
 				b.Opacity(dim(!selected, 0))
 				if b.Clicked() {
 					s.runPalette(r.onPlay)
 				}
 			}
 			if r.onQueue != nil {
-				b := s.glyphPad(c, "queue", "list-plus", "Add to queue", 15, 6, k.mutedForeground)
+				b := s.glyphPad(c, "queue", "list-plus", "Add to queue", 15, 6, k.MutedForeground)
 				b.Opacity(dim(!selected, 0))
 				if b.Clicked() {
 					s.runPalette(r.onQueue)
@@ -463,7 +464,7 @@ func (s *shell) paletteThumb(c *ui.Context, r *paletteRow) {
 	if r.round {
 		radius = roundFull
 	}
-	box := ui.Box(c).Key("thumb").Size(32, 32).Shrink(0).Radius(radius).Background(k.secondary).Clip()
+	box := ui.Box(c).Key("thumb").Size(32, 32).Shrink(0).Radius(radius).Background(k.Secondary).Clip()
 	box.Children(func() {
 		if bmp := s.art.sized(r.thumb, 32); bmp != nil {
 			ui.Image(c, bmp).Size(32, 32).Fit(ui.Cover)
@@ -482,23 +483,23 @@ func (s *shell) paletteExit(c *ui.Context, p *paletteState, r *paletteRow) {
 	k := &s.k
 	selected := p.sel == r.value
 	row := ui.ButtonBase(c.Key("see-all")).PaddingX(16).PaddingY(10).Shrink(0).Label(r.title).
-		Cursor(ui.CursorPointer).Background(k.card).BorderWidth(1, 0, 0, 0).BorderColor(withAlpha(k.border, 0.6))
+		Cursor(ui.CursorPointer).Background(k.Card).BorderWidth(1, 0, 0, 0).BorderColor(theme.WithAlpha(k.Border, 0.6))
 	if s.pointerSelects(c, p, row, r.value) {
 		selected = true
 	}
 	if row.Clicked() {
 		s.runPalette(r.onSelect)
 	}
-	ink := k.mutedForeground
+	ink := k.MutedForeground
 	if selected {
-		ink = k.foreground
+		ink = k.Foreground
 	}
 	row.Children(func() {
 		ui.Row(c).Grow(1).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon("search")).FontSize(15).TextColor(ink)
 			textSM.on(ui.Text(c, r.title)).TextColor(ink).SingleLine().MinWidth(0).Shrink(1)
 			ui.Spacer(c)
-			textSM.on(ui.Text(c, "→")).TextColor(withAlpha(k.mutedForeground, 0.6))
+			textSM.on(ui.Text(c, "→")).TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
 		})
 	})
 }

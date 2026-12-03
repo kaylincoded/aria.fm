@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -47,14 +48,14 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 	h := float32(barH)
 	border := ui.Color{}
 	if idle {
-		h, border = stripH, withAlpha(k.border, 0.4)
+		h, border = stripH, theme.WithAlpha(k.Border, 0.4)
 	}
 	pad, gap := float32(12), float32(12)
 	if md {
 		pad, gap = 16, 16
 	}
 	bar := ui.Row(c).Shrink(0).PaddingX(pad).Gap(gap).AlignItems(ui.Center).
-		Background(k.card).BorderWidth(1, 0, 0, 0)
+		Background(k.Card).BorderWidth(1, 0, 0, 0)
 	h = barBox(c, bar, idle, h, border)
 	s.barNow = h
 	bar.Children(func() {
@@ -78,7 +79,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 			label := ui.Row(c).Key("bar-label").Absolute().Top(0).Left(0).Right(0).Bottom(0).AlignItems(ui.Center)
 			barLabel(c, label, idle)
 			label.Children(func() {
-				textXS.on(ui.Text(c, "Nothing playing")).TextColor(withAlpha(k.mutedForeground, 0.6)).SingleLine()
+				textXS.on(ui.Text(c, "Nothing playing")).TextColor(theme.WithAlpha(k.MutedForeground, 0.6)).SingleLine()
 			})
 			if t == nil {
 				return
@@ -105,7 +106,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 								s.navRadio(s.radioSeed)
 							}
 							r.Children(func() {
-								l := text10.on(ui.Text(c, "RADIO")).LineHeight(1).FontWeight(700).LetterSpacing(0.25).TextColor(withAlpha(k.primary, 0.9))
+								l := text10.on(ui.Text(c, "RADIO")).LineHeight(1).FontWeight(700).LetterSpacing(0.25).TextColor(theme.WithAlpha(k.Primary, 0.9))
 								if r.Hovered() {
 									l.Underline()
 								}
@@ -132,7 +133,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 							l.Underline()
 						}
 					})
-					s.artistLinks(c, "bar-artist", t.Artists, withAlpha(k.mutedForeground, 0.8), "", s.openArtistMenu)
+					s.artistLinks(c, "bar-artist", t.Artists, theme.WithAlpha(k.MutedForeground, 0.8), "", s.openArtistMenu)
 				})
 				heart := ui.Row(c).Key("bar-heart").Gap(6).Shrink(0).AlignItems(ui.Center)
 				barCell(c, heart, idle, 100*time.Millisecond)
@@ -181,9 +182,9 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 					read.Children(func() { s.positionReadout(c, t) })
 				}
 				if t != nil {
-					ink := k.mutedForeground
+					ink := k.MutedForeground
 					if s.lyricsOpen {
-						ink = k.primary
+						ink = k.Primary
 					}
 					lyrics := s.glyphPad(c, "lyrics", "mic-2", "Lyrics", 14, 6, ink)
 					barCell(c, lyrics, idle, 140*time.Millisecond)
@@ -192,7 +193,7 @@ func (s *shell) nowPlayingBar(c *ui.Context, w float32) {
 					}
 				}
 				s.queueButton(c, "queue", 14, 6)
-				ui.Icon(c, icon("volume-2")).FontSize(14).TextColor(k.mutedForeground).Shrink(0)
+				ui.Icon(c, icon("volume-2")).FontSize(14).TextColor(k.MutedForeground).Shrink(0)
 				s.volume(c, 96)
 			})
 		}
@@ -225,7 +226,7 @@ func (s *shell) barArtwork(c *ui.Context, t *types.Track, idle bool) {
 		if bmp != nil {
 			ui.Image(c, bmp).Size(56, 56).Fit(ui.Cover).Opacity(o).Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.3))
 		} else {
-			ui.Box(c).Size(56, 56).Background(k.secondary)
+			ui.Box(c).Size(56, 56).Background(k.Secondary)
 		}
 	})
 }
@@ -240,9 +241,9 @@ func (s *shell) queueButton(c *ui.Context, key string, size, pad float32) {
 		label += ", " + itoa(n) + " waiting"
 	}
 	b := ui.ButtonBase(c.Key(key)).Padding(pad).Radius(rounded).Label(label).Tooltip("Queue")
-	ink := k.mutedForeground
+	ink := k.MutedForeground
 	if b.Hovered() {
-		ink = k.foreground
+		ink = k.Foreground
 	}
 	if b.Clicked() {
 		s.queueOpen = !s.queueOpen
@@ -253,8 +254,8 @@ func (s *shell) queueButton(c *ui.Context, key string, size, pad float32) {
 			ui.Icon(c, icon("list-music")).FontSize(size).TextColor(ink)
 			if n > 0 {
 				// leading-4: a 16px line whatever the size.
-				text10.on(ui.Text(c, formatQueueCount(n))).LineHeight(16 / text10.px).FontFeatures("tnum").TextColor(withAlpha(k.foreground, 0.8)).
-					Background(k.secondary).Radius(roundFull).PaddingX(6).PaddingY(1)
+				text10.on(ui.Text(c, formatQueueCount(n))).LineHeight(16 / text10.px).FontFeatures("tnum").TextColor(theme.WithAlpha(k.Foreground, 0.8)).
+					Background(k.Secondary).Radius(roundFull).PaddingX(6).PaddingY(1)
 			}
 		})
 	})
@@ -284,7 +285,7 @@ func (s *shell) transport(c *ui.Context, m *barMotion, md, idle, parked bool) {
 				s.setShuffle(!s.st.shuffle)
 			}
 		}
-		if controlSpring(c, s.glyph(c, "previous", "skip-back", "Previous", 18, withAlpha(k.foreground, 0.8), true).Disabled(off).Opacity(dim(off, 0.4))).Clicked() {
+		if controlSpring(c, s.glyph(c, "previous", "skip-back", "Previous", 18, theme.WithAlpha(k.Foreground, 0.8), true).Disabled(off).Opacity(dim(off, 0.4))).Clicked() {
 			s.runQuiet("previous", s.b.Previous)
 		}
 		label, glyph := "Resume", "play"
@@ -295,17 +296,17 @@ func (s *shell) transport(c *ui.Context, m *barMotion, md, idle, parked bool) {
 			s.rig.play(label)
 		}
 		play := ui.ButtonBase(c.Key("play")).Padding(8).Radius(roundFull).Label(label).KeepFocus()
-		bg := k.primary
+		bg := k.Primary
 		if play.Hovered() {
-			bg = withAlpha(k.primary, 0.9)
+			bg = theme.WithAlpha(k.Primary, 0.9)
 		}
 		play.Background(bg)
 		controlSpring(c, play)
 		if play.Clicked() {
 			s.togglePlay()
 		}
-		play.Children(func() { ui.Icon(c, solidIcon(glyph)).FontSize(16).TextColor(k.primaryFg) })
-		if controlSpring(c, s.glyph(c, "next", "skip-forward", "Next", 18, withAlpha(k.foreground, 0.8), true).Disabled(off).Opacity(dim(off, 0.4))).Clicked() {
+		play.Children(func() { ui.Icon(c, solidIcon(glyph)).FontSize(16).TextColor(k.PrimaryFg) })
+		if controlSpring(c, s.glyph(c, "next", "skip-forward", "Next", 18, theme.WithAlpha(k.Foreground, 0.8), true).Disabled(off).Opacity(dim(off, 0.4))).Clicked() {
 			s.runQuiet("next", s.b.Next)
 		}
 		if md {
@@ -327,7 +328,7 @@ func (s *shell) moreSheet(c *ui.Context, parked bool) {
 		s.moreOpen = false
 	}
 	ui.Column(c).Absolute().Right(8).Bottom(barH+8).Width(240).Padding(12).Gap(8).Radius(rounded).
-		Background(k.card).BorderWidth(1).BorderColor(k.border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
+		Background(k.Card).BorderWidth(1).BorderColor(k.Border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
 		ui.Row(c).Justify(ui.SpaceAround).AlignItems(ui.Center).Children(func() {
 			label := "Enable shuffle"
 			if s.st.shuffle {
@@ -348,7 +349,7 @@ func (s *shell) moreSheet(c *ui.Context, parked bool) {
 			s.queueButton(c, "sheet-queue", 16, 8)
 		})
 		ui.Row(c).PaddingX(4).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon("volume-2")).FontSize(14).TextColor(k.mutedForeground)
+			ui.Icon(c, icon("volume-2")).FontSize(14).TextColor(k.MutedForeground)
 			s.volume(c, 0)
 		})
 	})
@@ -437,11 +438,11 @@ func (s *shell) seekLine(c *ui.Context, t *types.Track, idle, parked bool) {
 		if parked {
 			a = 0.4
 		}
-		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: lh}, withAlpha(k.border, a), 0)
-		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * at, H: lh}, withAlpha(k.primary, a), 0)
+		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: lh}, theme.WithAlpha(k.Border, a), 0)
+		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * at, H: lh}, theme.WithAlpha(k.Primary, a), 0)
 		// No dot at rest — a bead riding a hairline reads as debris.
 		if hot {
-			p.Fill(ui.Rect{X: r.X + r.W*at - 5, Y: r.Y + lh/2 - 5, W: 10, H: 10}, k.foreground, 5)
+			p.Fill(ui.Rect{X: r.X + r.W*at - 5, Y: r.Y + lh/2 - 5, W: 10, H: 10}, k.Foreground, 5)
 		}
 		// The frame loop, and the only thing here that runs per frame.
 		// Paused or dragged, the bar is still drawn; it just has nothing
@@ -552,14 +553,14 @@ func (s *shell) volume(c *ui.Context, width float32) {
 		// (aria.fm-i24e.19.50).
 		x0, w := r.X+5, r.W-10
 		y := r.Y + r.H/2
-		fill := k.mutedForeground
+		fill := k.MutedForeground
 		if hot {
-			fill = k.foreground
+			fill = k.Foreground
 		}
-		p.Fill(ui.Rect{X: r.X, Y: y - 2, W: r.W, H: 4}, k.secondary, 2)
+		p.Fill(ui.Rect{X: r.X, Y: y - 2, W: r.W, H: 4}, k.Secondary, 2)
 		p.Fill(ui.Rect{X: r.X, Y: y - 2, W: r.W * at, H: 4}, fill, 2)
 		d := 10 * g
-		p.Fill(ui.Rect{X: x0 + w*at - d/2, Y: y - d/2, W: d, H: d}, k.foreground, d/2)
+		p.Fill(ui.Rect{X: x0 + w*at - d/2, Y: y - d/2, W: d, H: d}, k.Foreground, d/2)
 	})
 	changed := sl.Changed()
 	if d := modifiedArrow(sl); d != 0 {

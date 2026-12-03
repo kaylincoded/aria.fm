@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -32,7 +33,7 @@ func (s *shell) libraryPage(c *ui.Context, _ route, w float32) {
 	q := s.filterQuery(c)
 	s.matchPools(q)
 	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Shrink(0).Padding(24, px+scrollGutter, 16, px).Background(k.background).Children(func() {
+		ui.Column(c).Shrink(0).Padding(24, px+scrollGutter, 16, px).Background(k.Background).Children(func() {
 			ui.Row(c).Margin(0, 0, 24, 0).AlignItems(ui.End).Justify(ui.SpaceBetween).Gap(16).Children(func() {
 				ui.Column(c).Gap(4).Children(func() {
 					text2XL.on(ui.Text(c, "Library")).FontWeight(300)
@@ -40,7 +41,7 @@ func (s *shell) libraryPage(c *ui.Context, _ route, w float32) {
 					if q != "" {
 						caption = s.filterCaption()
 					}
-					textXS.on(ui.Text(c, caption)).TextColor(withAlpha(k.mutedForeground, 0.8)).FontFeatures("tnum")
+					textXS.on(ui.Text(c, caption)).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).FontFeatures("tnum")
 				})
 				s.shuffleButton(c, q)
 			})
@@ -105,9 +106,9 @@ func (s *shell) shuffleButton(c *ui.Context, q string) {
 	}
 	b := ui.ButtonBase(c.Key("shuffle-library")).Shrink(0).PaddingX(16).PaddingY(8).Radius(roundFull).
 		Label(label).Disabled(p.shuffling)
-	bg := k.primary
+	bg := k.Primary
 	if b.Hovered() {
-		bg = withAlpha(k.primary, 0.9)
+		bg = theme.WithAlpha(k.Primary, 0.9)
 	}
 	if b.Clicked() {
 		s.shuffleLibrary(q)
@@ -115,11 +116,11 @@ func (s *shell) shuffleButton(c *ui.Context, q string) {
 	b.Background(bg).Opacity(dim(p.shuffling, 0.6)).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			if p.shuffling {
-				loaderSpin(c, 14, k.primaryFg)
+				loaderSpin(c, 14, k.PrimaryFg)
 			} else {
-				ui.Icon(c, icon("shuffle")).FontSize(14).TextColor(k.primaryFg)
+				ui.Icon(c, icon("shuffle")).FontSize(14).TextColor(k.PrimaryFg)
 			}
-			textSM.on(ui.Text(c, label)).TextColor(k.primaryFg)
+			textSM.on(ui.Text(c, label)).TextColor(k.PrimaryFg)
 		})
 	})
 }
@@ -170,13 +171,13 @@ func (s *shell) tabButton(c *ui.Context, id, label string, w float32, q string) 
 	} else {
 		b.PaddingX(8)
 	}
-	ink := withAlpha(k.mutedForeground, 0.8)
+	ink := theme.WithAlpha(k.MutedForeground, 0.8)
 	switch {
 	case s.tab == id:
-		b.Background(k.secondary)
-		ink = k.foreground
+		b.Background(k.Secondary)
+		ink = k.Foreground
 	case b.Hovered():
-		ink = withAlpha(k.foreground, 0.9)
+		ink = theme.WithAlpha(k.Foreground, 0.9)
 	}
 	if q != "" && s.matchCount(id) == 0 {
 		b.Opacity(0.4)
@@ -220,18 +221,18 @@ func (s *shell) libraryFilter(c *ui.Context, w float32) {
 	}
 	// py-1.5 around the input's own line: text-[13px] in the body's 1.5,
 	// 19.5, which with the border is the 33.5 the field stands.
-	box := ui.Row(c.Key("library-filter")).PaddingY(6).Radius(roundFull).Background(k.card).BorderWidth(1).
+	box := ui.Row(c.Key("library-filter")).PaddingY(6).Radius(roundFull).Background(k.Card).BorderWidth(1).
 		PaddingX(12).Gap(8).AlignItems(ui.Center)
-	border := k.border
+	border := k.Border
 	if focused {
-		border = withAlpha(k.mutedForeground, 0.4)
+		border = theme.WithAlpha(k.MutedForeground, 0.4)
 	}
 	box.BorderColor(border)
 	if w >= bpSM {
 		box.Width(208)
 	}
 	box.Children(func() {
-		ui.Icon(c, icon("search")).FontSize(13).TextColor(withAlpha(k.mutedForeground, 0.8))
+		ui.Icon(c, icon("search")).FontSize(13).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
 		in := textPx(13).on(ui.TextInput(c.Key("filter"), &p.filter).Placeholder("Filter library").Label("Filter library")).
 			Grow(1).Background(ui.Color{}).BorderWidth(0).Padding(0).Bind(&p.box)
 		if slash {
@@ -251,7 +252,7 @@ func (s *shell) libraryFilter(c *ui.Context, w float32) {
 		}
 		switch {
 		case p.filter != "":
-			if s.glyphPad(c, "clear-filter", "x", "Clear filter", 13, 0, k.mutedForeground).Clicked() {
+			if s.glyphPad(c, "clear-filter", "x", "Clear filter", 13, 0, k.MutedForeground).Clicked() {
 				s.clearFilter()
 				p.box.Focus(c)
 			}
@@ -326,23 +327,23 @@ func (s *shell) songsTab(c *ui.Context, w float32, q string) {
 		switch {
 		case p.failed:
 			ui.Column(c).PaddingY(64).Gap(12).AlignItems(ui.Center).Children(func() {
-				textSM.on(ui.Text(c, "Couldn't load your library.")).TextColor(k.mutedForeground)
+				textSM.on(ui.Text(c, "Couldn't load your library.")).TextColor(k.MutedForeground)
 				msg := "Waiting for the connection — this will retry on its own."
 				if s.acct.session == "connected" {
 					msg = "Something went wrong fetching your saved tracks."
 				}
-				textXS.on(ui.Text(c, msg)).TextColor(withAlpha(k.mutedForeground, 0.7)).TextAlign(ui.Center)
+				textXS.on(ui.Text(c, msg)).TextColor(theme.WithAlpha(k.MutedForeground, 0.7)).TextAlign(ui.Center)
 				b := ui.ButtonBase(c.Key("retry")).PaddingX(16).PaddingY(8).Radius(roundFull).
 					Label("Try again")
-				bg := k.secondary
+				bg := k.Secondary
 				if b.Hovered() {
-					bg = withAlpha(k.secondary, 0.8)
+					bg = theme.WithAlpha(k.Secondary, 0.8)
 				}
 				if b.Clicked() {
 					s.loadMoreSavedTracks()
 				}
 				b.Background(bg).Children(func() {
-					textSM.on(ui.Text(c, "Try again")).TextColor(k.foreground)
+					textSM.on(ui.Text(c, "Try again")).TextColor(k.Foreground)
 				})
 			})
 		case !p.loaded:
@@ -379,7 +380,7 @@ func (s *shell) trackList(c *ui.Context, st *ui.ListState, w float32, rows []*ty
 	// The rows of a first frame ask for no cover (firstRows).
 	ui.List(c, st, n, s.art.firstRows(st, func(i int) {
 		if i >= len(rows) {
-			textXS.on(ui.Text(c, "Loading…")).TextColor(withAlpha(k.mutedForeground, 0.8)).
+			textXS.on(ui.Text(c, "Loading…")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8)).
 				PaddingY(12).FillWidth().TextAlign(ui.Center)
 			return
 		}
@@ -447,14 +448,14 @@ func trackKey(rows []*types.Track, i int) string {
 func (s *shell) skeletonRows(c *ui.Context, n int) {
 	k := &s.k
 	w, _ := c.Size()
-	faint := withAlpha(k.secondary, 0.4)
+	faint := theme.WithAlpha(k.Secondary, 0.4)
 	ui.Column(c).Key("skeleton-rows").Gap(2).Children(func() {
 		for i := range n {
 			ui.Row(c).Key(i).PaddingX(8).PaddingY(6).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(40, 40).Shrink(0).Radius(roundSM).Background(k.secondary)
+				ui.Box(c).Size(40, 40).Shrink(0).Radius(roundSM).Background(k.Secondary)
 				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(6).Children(func() {
-					ui.Box(c).Height(12).WidthPercent(50).Radius(roundFull).Background(k.secondary)
-					ui.Box(c).Height(10).WidthPercent(100.0 / 3).Radius(roundFull).Background(withAlpha(k.secondary, 0.6))
+					ui.Box(c).Height(12).WidthPercent(50).Radius(roundFull).Background(k.Secondary)
+					ui.Box(c).Height(10).WidthPercent(100.0 / 3).Radius(roundFull).Background(theme.WithAlpha(k.Secondary, 0.6))
 				})
 				if w >= bpMD {
 					ui.Box(c).Size(128, 12).Shrink(0).Radius(roundFull).Background(faint)

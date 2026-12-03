@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
 
@@ -75,19 +76,19 @@ func (s *shell) queuePanel(c *ui.Context, w float32) {
 	// fixed top-0 right-0 h-full w-80 z-20: the panel lies over the page
 	// rather than squeezing it, which below sm would leave the page a sliver.
 	// The shell draws it at the window's root, after the bar it covers.
-	ui.Column(c.Key("queue-panel")).Absolute().Top(0).Right(0).Bottom(0).Width(320).Background(k.card).
-		BorderWidth(0, 0, 0, 1).BorderColor(k.border).
+	ui.Column(c.Key("queue-panel")).Absolute().Top(0).Right(0).Bottom(0).Width(320).Background(k.Card).
+		BorderWidth(0, 0, 0, 1).BorderColor(k.Border).
 		Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
 		ui.Row(c).Shrink(0).PaddingX(16).PaddingY(12).Justify(ui.SpaceBetween).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(k.border).Children(func() {
+			BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, icon("list-music")).FontSize(14).TextColor(withAlpha(k.foreground, 0.9))
-				textSM.on(ui.Text(c, "Queue")).FontWeight(500).TextColor(withAlpha(k.foreground, 0.9))
+				ui.Icon(c, icon("list-music")).FontSize(14).TextColor(theme.WithAlpha(k.Foreground, 0.9))
+				textSM.on(ui.Text(c, "Queue")).FontWeight(500).TextColor(theme.WithAlpha(k.Foreground, 0.9))
 			})
 			b := ui.ButtonBase(c.Key("close-queue")).Padding(4).Radius(rounded).Label("Close queue")
-			ink := withAlpha(k.mutedForeground, 0.8)
+			ink := theme.WithAlpha(k.MutedForeground, 0.8)
 			if b.Hovered() {
-				ink = k.foreground
+				ink = k.Foreground
 			}
 			if b.Clicked() {
 				s.queueOpen = false
@@ -134,7 +135,7 @@ func (s *shell) queueSections(c *ui.Context, st *queuePanel, w float32) {
 		ui.Column(c.Key("next")).Children(func() {
 			if len(q.Queue) == 0 {
 				s.queueHeading(c, "Next up (0)", 8)
-				textXS.on(ui.Text(c, "Queue is empty.")).Italic().TextColor(withAlpha(k.mutedForeground, 0.6))
+				textXS.on(ui.Text(c, "Queue is empty.")).Italic().TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
 				return
 			}
 			// mb-2, less the list's gap under this row.
@@ -155,7 +156,7 @@ func (s *shell) queueSections(c *ui.Context, st *queuePanel, w float32) {
 // queueHeading is the panel's section label, with the margin under it.
 func (s *shell) queueHeading(c *ui.Context, label string, under float32) {
 	text10.on(ui.Text(c.Key("heading"), strings.ToUpper(label)).Margin(0, 0, under, 0)).
-		LetterSpacing(1).TextColor(withAlpha(s.k.mutedForeground, 0.8))
+		LetterSpacing(1).TextColor(theme.WithAlpha(s.k.MutedForeground, 0.8))
 }
 
 // playQueueAt starts the queue at a row rather than playing that one track in

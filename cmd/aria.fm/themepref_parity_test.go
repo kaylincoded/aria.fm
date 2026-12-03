@@ -5,30 +5,32 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
 )
 
 // Parity with lib/theme/preference.test.ts (aria.fm-dxxs, aria.fm-cb0f.8):
 // every fallback carries a reason, never happens silently.
 
 // themeParityCustom is preference.test.ts's custom(slug, name, bg).
-func themeParityCustom(slug, name, bg string) themeDoc {
-	return themeDoc{
-		schema: 1, slug: slug, name: name, mode: "dark", tier: "B", source: "custom",
-		anchors: themeAnchors{background: bg, foreground: "#e8e8ef"},
+func themeParityCustom(slug, name, bg string) theme.ThemeDoc {
+	return theme.ThemeDoc{
+		Schema: 1, Slug: slug, Name: name, Mode: "dark", Tier: "B", Source: "custom",
+		Anchors: theme.ThemeAnchors{Background: bg, Foreground: "#e8e8ef"},
 	}
 }
 
-func themeParityCustomCtx(docs ...themeDoc) resolveContext {
-	ctx := resolveContext{custom: map[string]themeDoc{}}
+func themeParityCustomCtx(docs ...theme.ThemeDoc) resolveContext {
+	ctx := resolveContext{custom: map[string]theme.ThemeDoc{}}
 	for _, d := range docs {
-		ctx.custom[d.slug] = d
+		ctx.custom[d.Slug] = d
 	}
 	return ctx
 }
 
 // themeColorRGB reads a ui.Color back into the engine's sRGB.
-func themeColorRGB(c ui.Color) rgb {
-	return rgb{float64(c.R) / 255, float64(c.G) / 255, float64(c.B) / 255}
+func themeColorRGB(c ui.Color) theme.RGB {
+	return theme.RGB{float64(c.R) / 255, float64(c.G) / 255, float64(c.B) / 255}
 }
 
 // resolveTheme
@@ -47,20 +49,20 @@ func TestResolveTreatsTheNativePaletteAsAnAbsenceOfOverrides(t *testing.T) {
 
 // it("resolves every built-in")
 func TestResolveResolvesEveryBuiltIn(t *testing.T) {
-	for _, e := range catalog {
-		r := resolveTheme("builtin:"+e.doc.slug, resolveContext{})
+	for _, e := range theme.Catalog {
+		r := resolveTheme("builtin:"+e.Doc.Slug, resolveContext{})
 		if r.fallbackReason != "" {
-			t.Errorf("%s: %s", e.doc.name, r.fallbackReason)
+			t.Errorf("%s: %s", e.Doc.Name, r.fallbackReason)
 		}
 		if r.application.native {
-			t.Errorf("%s resolved to the native palette", e.doc.name)
+			t.Errorf("%s resolved to the native palette", e.Doc.Name)
 			continue
 		}
-		if r.application.k.background != ui.Hex(e.doc.anchors.background) {
-			t.Errorf("%s background %v, want %s", e.doc.name, r.application.k.background, e.doc.anchors.background)
+		if r.application.k.Background != ui.Hex(e.Doc.Anchors.Background) {
+			t.Errorf("%s background %v, want %s", e.Doc.Name, r.application.k.Background, e.Doc.Anchors.Background)
 		}
 		if r.application.mode != "dark" {
-			t.Errorf("%s mode %s", e.doc.name, r.application.mode)
+			t.Errorf("%s mode %s", e.Doc.Name, r.application.mode)
 		}
 	}
 }
@@ -74,8 +76,8 @@ func TestResolveResolvesACustomThemeFromTheMap(t *testing.T) {
 	if r.application.native {
 		t.Fatal("expected tokens")
 	}
-	if r.application.k.background != ui.Hex("#0a0a12") {
-		t.Errorf("background %v", r.application.k.background)
+	if r.application.k.Background != ui.Hex("#0a0a12") {
+		t.Errorf("background %v", r.application.k.Background)
 	}
 }
 
@@ -129,8 +131,8 @@ func TestThemeChoicesPutsAriaFirstAndOffersEveryBuiltIn(t *testing.T) {
 	if rows[0].ref != "aria" {
 		t.Errorf("first is %s", rows[0].ref)
 	}
-	if len(rows) != 1+len(catalog) {
-		t.Errorf("%d rows, want %d", len(rows), 1+len(catalog))
+	if len(rows) != 1+len(theme.Catalog) {
+		t.Errorf("%d rows, want %d", len(rows), 1+len(theme.Catalog))
 	}
 }
 
@@ -181,7 +183,7 @@ func TestThemeChoicesGivesEveryTileEnoughContrast(t *testing.T) {
 		if p.primary != ui.Hex("#eb4763") {
 			t.Errorf("%s primary %v", row.name, p.primary)
 		}
-		if c := contrast(themeColorRGB(p.foreground), themeColorRGB(p.background)); c < aaText {
+		if c := theme.Contrast(themeColorRGB(p.foreground), themeColorRGB(p.background)); c < theme.AAText {
 			t.Errorf("%s: the tile's text on its ground is %.2f:1", row.name, c)
 		}
 	}

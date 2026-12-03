@@ -1,4 +1,4 @@
-package main
+package theme
 
 import "testing"
 
@@ -10,8 +10,8 @@ import "testing"
 
 // it("keeps the brand out of the themeable set")
 func TestTokensKeepTheBrandOutOfTheThemeableSet(t *testing.T) {
-	for _, brand := range brandTokens {
-		if contains(themeTokens, brand) {
+	for _, brand := range BrandTokens {
+		if Contains(ThemeTokens, brand) {
 			t.Errorf("%s is themeable", brand)
 		}
 	}
@@ -25,7 +25,7 @@ func TestTokensKeepTheBrandOutOfTheThemeableSet(t *testing.T) {
 // and fixedTokens both hold it at #000000.
 func TestTokensHoldTheArtworkFamilyFixedAgainstTheMode(t *testing.T) {
 	for _, token := range []string{"scrim-artwork", "on-artwork"} {
-		if _, ok := fixedTokens[token]; !ok {
+		if _, ok := FixedTokens[token]; !ok {
 			t.Errorf("%s is not fixed", token)
 		}
 	}
@@ -37,11 +37,11 @@ func TestTokensRecognizeTheirOwnMembersAndNothingElse(t *testing.T) {
 		got, want bool
 		what      string
 	}{
-		{isThemeToken("card"), true, `isThemeToken("card")`},
-		{isThemeToken("primary"), false, `isThemeToken("primary")`},
-		{isBrandToken("primary"), true, `isBrandToken("primary")`},
-		{isBrandToken("card"), false, `isBrandToken("card")`},
-		{isThemeToken("carde"), false, `isThemeToken("carde")`},
+		{IsThemeToken("card"), true, `isThemeToken("card")`},
+		{IsThemeToken("primary"), false, `isThemeToken("primary")`},
+		{IsBrandToken("primary"), true, `isBrandToken("primary")`},
+		{IsBrandToken("card"), false, `isBrandToken("card")`},
+		{IsThemeToken("carde"), false, `isThemeToken("carde")`},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s is %v", c.what, c.got)
