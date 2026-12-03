@@ -159,3 +159,59 @@ func frostHero(t *testing.T) *ui.Bitmap {
 	}
 	return out
 }
+
+// A page's first frames have no scroller box to place the frost by: the
+// box is the frame before's, and the list wasn't there (a page new, or one
+// held unbuilt under another and uncovered on Back). The panel still shows
+// its frost there, as it does once the box is known: without it the panel
+// showed its plain fill, darker, for those frames (aria.fm-6hos).
+func TestFrostPanelShowsBeforeTheScrollerBoxIsKnown(t *testing.T) {
+	RegisterFonts()
+	newFlight()
+	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
+	loadFixture(s, time.Now(), false)
+	white := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	for i := range white.Pix {
+		white.Pix[i] = 255
+	}
+	s.art.put("frost:fixture:hero", ui.NewBitmap(white))
+	var scroller ui.Element
+	known := false
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Background(s.k.Background).TextColor(s.k.Foreground).Font(fontSans).Children(func() {
+			sc := ui.Scroll(c.Key("page")).Grow(1).Padding(24)
+			scroller = sc
+			stage := ui.Rect{}
+			if known {
+				stage = scroller.Bounds()
+			}
+			sc.Children(func() {
+				s.frostPanel(c, "demo", "fixture:hero", stage, 8, func() {
+					for i := range 4 {
+						s.trackRow(c, "row-"+itoa(i), &fixtureSongs[i], trackRowOpts{}, 900)
+					}
+				})
+			})
+		})
+	}, 900, 500)
+	panel := func() color.RGBA {
+		r, ok := tt.Find("Sleeptalk")
+		if !ok {
+			t.Fatalf("no row: %q", tt.Texts())
+		}
+		img := tt.Image()
+		sc := float32(img.Bounds().Dx()) / 900
+		// Between the title and the album, where only the panel paints.
+		return img.RGBAAt(int((r.X+250)*sc), int((r.Y+r.H/2)*sc))
+	}
+	tt.Frame()
+	before := panel()
+	known = true
+	tt.Frame()
+	tt.Advance(time.Second) // any fade run out
+	tt.Frame()
+	after := panel()
+	if d := int(after.R) - int(before.R); d > 3 || d < -3 {
+		t.Errorf("the panel was %v with no scroller box and %v with one: the frost was missing until the box was known", before, after)
+	}
+}

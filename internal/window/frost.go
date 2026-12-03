@@ -49,38 +49,18 @@ func (s *Shell) frostPanel(c *ui.Context, key, heroURL string, stage ui.Rect, pa
 	// visited before, starts whole rather than fading in again behind a
 	// first frame that has no scroller box to place it by (aria.fm-9qcw).
 	fade := imgFade(c, panel, bmp != nil)
-	if bmp != nil && stage.W > 0 {
+	if bmp != nil {
 		// Painted as the panel's background, under its rows, as the
 		// TSX's <img> sits under the relative content div: an element
 		// for it would paint over the rows and take their clicks and
 		// hover, since MyGo stacks absolute children above the flow.
-		//
-		// The hero layer's media box, in the window's DIPs as the painter
-		// draws: as wide as the scroller, 100vh tall, top-anchored at the
-		// scroller's corner, cropped the same way (object-position center
-		// 20%).
-		iw, ih := bmp.Size()
-		dst := coverAnchored(ui.Rect{X: stage.X, Y: stage.Y, W: stage.W, H: wh}, iw, ih, 0.2)
+		place := frostPlacer(bmp, stage, ww, wh)
 		tint := ui.RGBA(255, 255, 255, frostOpacity*fade)
-		// The scroller's box as the window shows it: the clip the panel
-		// paints in, when nothing else clips the page.
-		shown := intersectRect(stage, ui.Rect{W: ww, H: wh})
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {
-			// dst is in the window's DIPs. The painter draws there when the
-			// panel paints flat, but an ancestor fading (the section's
-			// entrance, the page's cross-fade) paints it into a layer of its
-			// own, whose painter has moved everything to the layer's corner:
-			// the frost drew a sidebar's width off and jumped home when the
-			// fade ended (aria.fm-9qcw). The painter's clip is the
-			// scroller's box wherever it has moved it, so the clip less that
-			// box as the window shows it is how far the painter has moved,
-			// and the frost moves with it.
-			//
-			// Only the painter is read here: this callback also runs in
-			// frames that paint the panel without building it, as a page
-			// leaving on Back, where its Element is a past pass's and MyGo
-			// ends the app for a read of it (aria.fm-3jw4).
-			at := frostAt(p, dst, shown)
+			at, ok := place(p)
+			if !ok {
+				return
+			}
 			p.Clip(r, rounded, func() {
 				p.ImageRegion(bmp, ui.Rect{}, at, ui.ImageOptions{Tint: tint})
 			})
@@ -181,18 +161,50 @@ func (a *artwork) renderFrost(url string) (bmp *ui.Bitmap, none bool) {
 	return bmp, false
 }
 
-// frostAt returns dst, the frost's box in the window's DIPs, where the
-// painter p draws it: moved as far as the painter has moved the scroller's
-// clip from shown, that clip as the window shows it. That is no distance
-// painting flat; in a fading ancestor's layer it is to the layer's corner
-// (aria.fm-9qcw). Only the painter is read, as a Draw callback may run in a
-// frame that didn't build its element (aria.fm-3jw4).
-func frostAt(p *ui.Painter, dst, shown ui.Rect) ui.Rect {
-	if v := p.Visible(); v.W > 0 && v.H > 0 && shown.W > 0 && shown.H > 0 {
-		dst.X += v.X - shown.X
-		dst.Y += v.Y - shown.Y
+// frostPlacer returns where the frost of bmp goes as a painter draws it: the
+// hero layer's media box, as wide as the scroller, the window's height tall,
+// top-anchored at the scroller's corner and cropped as the hero is (object-
+// position center 20%). stage is the scroller's box in the window's DIPs, the
+// last one known.
+//
+// The painter draws in the window's DIPs when the panel paints flat, but an
+// ancestor fading (the section's entrance, the page's cross-fade) paints it
+// into a layer of its own, whose painter has moved everything to the layer's
+// corner: the frost drew a sidebar's width off and jumped home when the fade
+// ended (aria.fm-9qcw). The painter's clip is the scroller's box wherever it
+// has moved it, so the clip less that box as the window shows it is how far
+// the painter has moved, and the frost moves with it. With no box known yet,
+// as on a page's first frames, the clip is the scroller's box itself: the
+// frost skipped those frames, and the panel showed its plain fill, darker, a
+// moment before the frost (aria.fm-6hos).
+//
+// Only the painter is read when placing: the Draw callback also runs in
+// frames that paint the panel without building it, as a page leaving on
+// Back, where its Element is a past pass's and MyGo ends the app for a read
+// of it (aria.fm-3jw4).
+func frostPlacer(bmp *ui.Bitmap, stage ui.Rect, ww, wh float32) func(p *ui.Painter) (ui.Rect, bool) {
+	iw, ih := bmp.Size()
+	if stage.W <= 0 || stage.H <= 0 {
+		return func(p *ui.Painter) (ui.Rect, bool) {
+			v := p.Visible()
+			if v.W <= 0 || v.H <= 0 {
+				return ui.Rect{}, false
+			}
+			return coverAnchored(ui.Rect{X: v.X, Y: v.Y, W: v.W, H: wh}, iw, ih, 0.2), true
+		}
 	}
-	return dst
+	dst := coverAnchored(ui.Rect{X: stage.X, Y: stage.Y, W: stage.W, H: wh}, iw, ih, 0.2)
+	// The scroller's box as the window shows it: the clip the panel paints
+	// in, when nothing else clips the page.
+	shown := intersectRect(stage, ui.Rect{W: ww, H: wh})
+	return func(p *ui.Painter) (ui.Rect, bool) {
+		at := dst
+		if v := p.Visible(); v.W > 0 && v.H > 0 && shown.W > 0 && shown.H > 0 {
+			at.X += v.X - shown.X
+			at.Y += v.Y - shown.Y
+		}
+		return at, true
+	}
 }
 
 // intersectRect returns the part of a inside b, empty when they don't meet.
