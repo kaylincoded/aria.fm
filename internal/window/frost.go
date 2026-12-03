@@ -44,11 +44,12 @@ func (s *Shell) frostPanel(c *ui.Context, key, heroURL string, stage ui.Rect, pa
 	// frame behind — the flicker on scroll.
 	bmp := s.art.frost(heroURL)
 	_, wh := c.Size()
-	// FrostPanel fades its copy in over 300ms once it has loaded; here it
-	// also waits for the scroller's box, which a first frame doesn't have.
-	ready := bmp != nil && stage.W > 0
-	fade := imgFade(c, panel, ready)
-	if ready {
+	// FrostPanel fades its copy in over 300ms once it has loaded. The fade
+	// follows the bitmap alone: a frost already in hand, as on a page
+	// visited before, starts whole rather than fading in again behind a
+	// first frame that has no scroller box to place it by (aria.fm-9qcw).
+	fade := imgFade(c, panel, bmp != nil)
+	if bmp != nil && stage.W > 0 {
 		// Painted as the panel's background, under its rows, as the
 		// TSX's <img> sits under the relative content div: an element
 		// for it would paint over the rows and take their clicks and
@@ -62,8 +63,22 @@ func (s *Shell) frostPanel(c *ui.Context, key, heroURL string, stage ui.Rect, pa
 		dst := coverAnchored(ui.Rect{X: stage.X, Y: stage.Y, W: stage.W, H: wh}, iw, ih, 0.2)
 		tint := ui.RGBA(255, 255, 255, frostOpacity*fade)
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {
+			// dst is in the window's DIPs, and r is the panel's box where
+			// the painter draws it. Those agree when the panel paints flat.
+			// An ancestor fading (the section's entrance, the page's
+			// cross-fade) paints it into a layer of its own, whose painter
+			// has moved everything, r included, to the layer's corner: the
+			// frost drew a sidebar's width off and jumped home when the
+			// fade ended (aria.fm-9qcw). The panel's layout box is the
+			// window's even then, so r less that box is how far the painter
+			// has moved, and the frost moves with it.
+			at := dst
+			if lb := panel.LayoutBounds(); lb.W > 0 {
+				at.X += r.X - lb.X
+				at.Y += r.Y - lb.Y
+			}
 			p.Clip(r, rounded, func() {
-				p.ImageRegion(bmp, ui.Rect{}, dst, ui.ImageOptions{Tint: tint})
+				p.ImageRegion(bmp, ui.Rect{}, at, ui.ImageOptions{Tint: tint})
 			})
 		})
 	}

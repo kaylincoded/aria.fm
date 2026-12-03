@@ -255,3 +255,54 @@ func TestPopularRowsTakeThePointerOverTheFrost(t *testing.T) {
 	tt.ClickAt(x, y)
 	awaitCall(t, calls, "play-uris")
 }
+
+// An artist visited before comes back with its frost in hand, and the
+// popular panel paints once: the frost stays where it is as the section's
+// entrance ends. Under the entrance's fade the panel paints in a layer of
+// its own, and the frost, placed in the window's coordinates, drew a
+// sidebar's width off there and jumped home after 300ms (aria.fm-9qcw).
+func TestRevisitedArtistFrostHoldsThroughTheEntrance(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 900, false)
+	s.art.put("frost:"+fixtureHeroURL, frostHero(t))
+	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	settle(tt)
+	s.navigate(route{kind: "album", id: "al-1"})
+	settle(tt)
+	tt.Advance(time.Second)
+	tt.Frame()
+	// Everything the page needs is in hand: no settle, whose frames would
+	// run the entrance out before it is looked at.
+	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	tt.Frame()
+	// A patch of the panel between its rows, right of the titles, where
+	// only the panel and its frost paint.
+	patch := func() float64 {
+		r, ok := tt.Find("Popular")
+		if !ok {
+			t.Fatalf("no Popular section: %q", tt.Texts())
+		}
+		img := tt.Image()
+		sc := float32(img.Bounds().Dx()) / 1280
+		x0, y0 := int((r.X+370)*sc), int((r.Y+94)*sc)
+		var sum, n float64
+		for y := y0; y < y0+int(12*sc); y++ {
+			for x := x0; x < x0+int(50*sc); x++ {
+				c := img.RGBAAt(x, y)
+				sum += 0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)
+				n++
+			}
+		}
+		return sum / n
+	}
+	// Late in the entrance, its opacity all but whole, and after it.
+	tt.Advance(sectionInDur - 30*time.Millisecond)
+	tt.Frame()
+	during := patch()
+	tt.Advance(time.Second)
+	tt.Frame()
+	after := patch()
+	if d := after - during; d > 1.5 || d < -1.5 {
+		t.Errorf("the popular panel changed by %.1f of 255 as the entrance ended (%.1f, then %.1f): the frost moved", d, during, after)
+	}
+	shot(t, tt, "artist-revisit-frost")
+}
