@@ -8,7 +8,7 @@ require (
 	aria.fm/sdk v0.0.0-20261003022240-6cc6e4eeb783
 	github.com/ebitengine/oto/v3 v3.4.0
 	github.com/ebitengine/purego v0.11.1
-	github.com/egoist/mygo v0.9.1
+	github.com/egoist/mygo v0.11.1
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
 	github.com/zalando/go-keyring v0.2.8
