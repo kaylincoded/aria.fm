@@ -7,6 +7,7 @@ import (
 	"aria.fm/internal/mpris"
 	"aria.fm/internal/nowplaying"
 	"aria.fm/internal/webapi"
+	"aria.fm/internal/work"
 	"aria.fm/pkg/types"
 
 	"github.com/godbus/dbus/v5"
@@ -220,6 +221,9 @@ func (a *App) togglePlayback() error {
 // launches it in a goroutine) and logs instead of returning the error: the
 // next emitLoop tick reconciles state anyway.
 func (a *App) runQuietBackground(fn func() error) {
+	// Every MPRIS command runs here on its own goroutine: one-shot work
+	// (aria.fm-supe.4).
+	defer work.Recover(mprisLog, "an MPRIS command")
 	if err := fn(); err != nil {
 		if !errors.Is(err, webapi.ErrNoActiveDevice) {
 			mprisLog.Warn("transport", "err", err)

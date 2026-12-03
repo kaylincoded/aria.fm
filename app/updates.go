@@ -10,6 +10,7 @@ import (
 
 	"aria.fm/internal/settings"
 	"aria.fm/internal/updater"
+	"aria.fm/internal/work"
 )
 
 // Version reporting and self-update: what the app thinks it is, whether a
@@ -57,7 +58,7 @@ func (a *App) SetUpdateChannel(ch string) error {
 	}); err != nil {
 		return err
 	}
-	go a.checkAndNotify()
+	work.Go(updateLog, "checkAndNotify", a.checkAndNotify)
 	return nil
 }
 

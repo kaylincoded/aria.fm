@@ -176,3 +176,14 @@ func TestConcurrentLinesDoNotInterleave(t *testing.T) {
 		}
 	}
 }
+
+// A stack trace follows its line, indented, and is not escaped onto it.
+func TestABlockFollowsTheLineIndented(t *testing.T) {
+	buf := install(t, "")
+	Area("ui").Error("panic in background", "panic", "boom", BlockKey, "goroutine 7 [running]:\nmain.f()\n\t/x/f.go:3\n")
+	got := stamp.ReplaceAllString(buf.String(), "")
+	want := "ERROR ui        panic in background  panic=boom\n    goroutine 7 [running]:\n    main.f()\n    \t/x/f.go:3\n"
+	if got != want {
+		t.Errorf("block\n got %q\nwant %q", got, want)
+	}
+}

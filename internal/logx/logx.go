@@ -39,6 +39,10 @@ import (
 // EnvLevels is the variable Install's caller reads the level spec from.
 const EnvLevels = "ARIA_LOG"
 
+// BlockKey is the attribute whose value is written after the line, one
+// indented line per line of it: a stack trace stays readable.
+const BlockKey = "stack"
+
 // areaWidth pads the area column so messages line up for the usual names.
 const areaWidth = 8
 
@@ -173,15 +177,29 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 		b.WriteString("  ")
 	}
 	b.WriteString(strings.TrimRightFunc(r.Message, unicode.IsSpace))
+	var block string
 	if h.attrs != "" || r.NumAttrs() > 0 {
 		b.WriteString(" ")
 		b.WriteString(h.attrs)
 		r.Attrs(func(a slog.Attr) bool {
+			// A multi-line block, a stack trace, follows the line
+			// indented rather than as one escaped value (aria.fm-supe.4).
+			if a.Key == BlockKey && h.group == "" {
+				block = a.Value.String()
+				return true
+			}
 			writeAttr(&b, h.group, a)
 			return true
 		})
 	}
 	b.WriteByte('\n')
+	for line := range strings.SplitSeq(strings.TrimRight(block, "\n"), "\n") {
+		if line != "" {
+			b.WriteString("    ")
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.w.Write(b.Bytes())

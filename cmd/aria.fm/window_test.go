@@ -222,7 +222,8 @@ func (w *countingWindow) Focus()            {}
 // updates and second launches there, and registers the macOS rule on the
 // real mygo.App.
 func TestMainMountsTheWindowLifecycle(t *testing.T) {
-	src, err := os.ReadFile("main.go")
+	// The lifecycle is mounted by bootstrap's steps since aria.fm-supe.4.
+	src, err := os.ReadFile("bootstrap.go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +234,7 @@ func TestMainMountsTheWindowLifecycle(t *testing.T) {
 		"keepRunningWithoutWindows(runtime.GOOS, mygo.App, front)",
 	} {
 		if !strings.Contains(string(src), want) {
-			t.Errorf("main.go lacks %q", want)
+			t.Errorf("bootstrap.go lacks %q", want)
 		}
 	}
 }

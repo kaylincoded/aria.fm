@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"time"
+
+	"aria.fm/internal/work"
 )
 
 // A cover that fails to load (aria.fm-i24e.19.29).
@@ -20,7 +22,12 @@ import (
 var artRetry = [...]time.Duration{400 * time.Millisecond, 1200 * time.Millisecond, 3 * time.Second}
 
 // artAfter is the timer a new artwork waits its backoff on.
-var artAfter = func(d time.Duration, fn func()) { time.AfterFunc(d, fn) }
+var artAfter = func(d time.Duration, fn func()) {
+	time.AfterFunc(d, func() {
+		defer work.Recover(artworkLog, "an artwork retry")
+		fn()
+	})
+}
 
 // artJob loads one thing beside the main thread. ok false is a failure,
 // to be tried again; otherwise keep, when there is something to keep, runs

@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"aria.fm/internal/work"
 )
 
 // The Electron releases kept their Chromium profile in the directory the
@@ -362,7 +364,7 @@ func singletonOwner(dir string) (host string, pid int, ok bool) {
 // cache takes a moment to unlink) and says in the log what it did. Nothing
 // here touches the UI.
 func startProfileSweep(dir, logs string) {
-	go func() {
+	work.Go(migrateLog, "the Electron profile sweep", func() {
 		res, ran, err := sweepElectronProfile(dir, logs, electronElsewhere(runtime.GOOS, os.UserCacheDir)...)
 		switch {
 		case errors.Is(err, errElectronRunning):
@@ -373,5 +375,5 @@ func startProfileSweep(dir, logs string) {
 			migrateLog.Info("removed the Electron profile left behind", "dir", dir, "entries", len(res.Removed),
 				"mib", fmt.Sprintf("%.1f", float64(res.FreedBytes)/(1<<20)), "removed", strings.Join(res.Removed, ", "))
 		}
-	}()
+	})
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"time"
 
+	"aria.fm/internal/work"
 	"aria.fm/pkg/types"
 )
 
@@ -71,5 +72,5 @@ func (a *App) maybePinSpotifyVolume(ps *types.PlaybackState) {
 
 	playbackLog.Info("Spotify-side volume is off target on this device — pinning it so local volume is the only attenuation",
 		"percent", ps.Device.VolumePercent, "pin", volumePinTarget)
-	go a.pinSpotifyVolume()
+	work.Go(playbackLog, "pinSpotifyVolume", a.pinSpotifyVolume)
 }

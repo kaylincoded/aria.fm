@@ -10,6 +10,7 @@ import (
 	"aria.fm/internal/cache"
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/webapi"
+	"aria.fm/internal/work"
 	"aria.fm/pkg/types"
 	"aria.fm/provider/spotify/auth"
 	sdk "aria.fm/sdk/schema/v1alpha1"
@@ -70,7 +71,7 @@ poll:
 		// Fresh sign-in resets reconnect bookkeeping so any in-flight
 		// backoff from a previous session can't fire stale.
 		a.resetReconnect()
-		go a.startSessionAsync()
+		work.Go(sessionLog, "startSessionAsync", a.startSessionAsync)
 	}
 	return nil
 }
@@ -84,11 +85,11 @@ func (a *App) openConsent(u string) error {
 		return errors.New("sign-in: the provider's consent page was refused")
 	}
 	sessionLog.Info("SignIn: awaiting consent — if no browser opens, visit the url", "url", u)
-	go func() {
+	work.Go(sessionLog, "openConsent", func() {
 		if err := a.openURL(u); err != nil {
 			sessionLog.Warn("SignIn: open browser failed (open the url above manually)", "err", err)
 		}
-	}()
+	})
 	return nil
 }
 
@@ -366,7 +367,7 @@ func (a *App) RetryConnect() error {
 		return nil
 	}
 	a.resetReconnect()
-	go a.startSessionAsync()
+	work.Go(sessionLog, "startSessionAsync", a.startSessionAsync)
 	return nil
 }
 
@@ -650,7 +651,7 @@ func (a *App) scheduleReconnect() {
 	a.setSessionState(SessionReconnecting, attempt+1, delay.Milliseconds())
 	sessionLog.Info("reconnect attempt", "n", attempt+1, "of", len(reconnectBackoff), "in", delay)
 
-	go func() {
+	work.Go(sessionLog, "reconnect attempt", func() {
 		select {
 		case <-a.ctx.Done():
 			return
@@ -663,5 +664,5 @@ func (a *App) scheduleReconnect() {
 			return
 		}
 		a.startSessionAsync()
-	}()
+	})
 }

@@ -23,6 +23,7 @@ import (
 	"aria.fm/internal/settings"
 	"aria.fm/internal/store"
 	"aria.fm/internal/webapi"
+	"aria.fm/internal/work"
 	"aria.fm/pkg/types"
 
 	"github.com/pkg/browser"
@@ -305,7 +306,7 @@ func (a *App) Startup() {
 		// Already signed in: start the playback session without a user
 		// gesture.
 		if a.auth.IsSignedIn() {
-			go a.startSessionAsync()
+			work.Go(sessionLog, "startSessionAsync", a.startSessionAsync)
 		}
 	}
 	// Restore the last local volume before any audio flows. The cloud side
@@ -316,9 +317,12 @@ func (a *App) Startup() {
 		a.applyEQ(s.Audio.EQ)
 	}
 	a.startMPRIS()
+	// The two loops live as long as the app: a panic in one ends it rather
+	// than leave a dead loop behind a live window (aria.fm-supe.4). The
+	// update check is one-shot work.
 	go a.emitLoop()
 	go a.reachLoop()
-	go a.autoCheckUpdates()
+	work.Go(updateLog, "autoCheckUpdates", a.autoCheckUpdates)
 }
 
 func (a *App) Shutdown() {
@@ -806,7 +810,7 @@ func (a *App) pinSpotifyVolume() {
 // changes the track, so metadata doesn't lag the audio by a 2s tick.
 // pollPlayback emits only on change, so overlapping bursts are harmless.
 func (a *App) reconcilePlayback() {
-	go func() {
+	work.Go(playbackLog, "reconcilePlayback", func() {
 		for _, d := range []time.Duration{
 			120 * time.Millisecond,
 			300 * time.Millisecond,
@@ -816,7 +820,7 @@ func (a *App) reconcilePlayback() {
 			time.Sleep(d)
 			a.pollPlayback()
 		}
-	}()
+	})
 }
 
 // Next skips to the next track. Local Spirc when this is the active
@@ -992,7 +996,7 @@ func (a *App) pollPlayback() {
 	a.mu.Lock()
 	a.cloudActive = true
 	a.mu.Unlock()
-	go a.flushPendingQueue()
+	work.Go(queueLog, "flushPendingQueue", a.flushPendingQueue)
 
 	// The snapshot proves whether this device is active, the only time a
 	// volume pin can land (aria.fm-zcpt).
@@ -1031,7 +1035,7 @@ func (a *App) pollPlayback() {
 	// Track changed → refresh queue out-of-band. Progress ticks don't
 	// trigger this, which keeps the queue endpoint from being hammered.
 	if newURI != prevURI {
-		go a.refreshQueue()
+		work.Go(queueLog, "refreshQueue", a.refreshQueue)
 	}
 }
 
@@ -1147,20 +1151,20 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// Cache the device_id so control endpoints can target it. The first
 		// Play with device_id transfers playback implicitly; a pre-emptive
 		// transfer without context makes spirc emit a spurious 400.
-		go a.resolveAriaDeviceID()
+		work.Go(playbackLog, "resolveAriaDeviceID", a.resolveAriaDeviceID)
 		// No volume pin here: this device is never active yet at
 		// SESSION_CONNECTED, so the command would be dropped. The poll pins
 		// it (aria.fm-zcpt, app/volume_pin.go).
 		a.resetReconnect()
 		a.setSessionState(SessionConnected, 0, 0)
-		go a.resumeAfterReconnect()
+		work.Go(sessionLog, "resumeAfterReconnect", a.resumeAfterReconnect)
 	case librespot.EventCredentialsReceived:
 	case librespot.EventCredentialsStored:
 		// Lets the next launch skip the librespot consent (aria.fm-xzbk.3).
 		// The RAW payload is stored (lrs_start_with_credentials wants it
 		// byte-for-byte); the log only sees the redacted form. Off the FFI
 		// thread: keyring writes hit D-Bus.
-		go a.rememberSessionCredentials(payload)
+		work.Go(sessionLog, "rememberSessionCredentials", func() { a.rememberSessionCredentials(payload) })
 	case librespot.EventDiscoveryStarted:
 	case librespot.EventDiscoveryStopped:
 	case librespot.EventPlaybackStarted:
@@ -1201,7 +1205,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 			// explicit Next off the end just stops. Continue either way, and
 			// freeze the bar while the station resolves (aria.fm-bq4w).
 			a.freezePlayback()
-			go a.continueWithAutoplay()
+			work.Go(radioLog, "continueWithAutoplay", a.continueWithAutoplay)
 		} else if a.listRanOut() {
 			a.mu.Lock()
 			a.listEnded = true
@@ -1241,7 +1245,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		a.pendingClearAudio = false
 		a.mu.Unlock()
 		if pendingRestart {
-			go a.fastRestart(clearAudio)
+			work.Go(sessionLog, "fastRestart", func() { a.fastRestart(clearAudio) })
 		} else {
 			a.scheduleReconnect()
 		}
