@@ -42,7 +42,7 @@ func TestBootstrapRunsItsStepsInOrder(t *testing.T) {
 	if fixture < 0 || live < 0 || show < 0 || start < 0 || live > show || show > start {
 		t.Errorf("bootstrap's steps: openFixture %d, openLive %d, showWindow %d, startBackend %d", fixture, live, show, start)
 	}
-	if !strings.Contains(b, "if args.fixture {") {
+	if !strings.Contains(b, "if args.Fixture {") {
 		t.Error("bootstrap no longer branches on -fixture")
 	}
 	main := funcSource(t, "main.go", "main")

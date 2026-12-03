@@ -69,7 +69,7 @@ and opens no device, so it runs beside the real app.
 - **Settings:** `settings.json`, with UI-only prefs (sidebar mode, zoom) in
   `ui.json` beside it. `cutover.json` in the same directory records the
   one-time removal of the Electron releases' Chromium profile (`Cache`,
-  `GPUCache`, `Cookies` and the rest, by exact name; `electronprofile.go`),
+  `GPUCache`, `Cookies` and the rest, by exact name; `internal/migrate/electron`),
   with what was removed. Delete it to have the next launch look again. A
   `settings.json` that does not load is moved aside to
   `settings.unreadable-<UTC time>.json` beside it, never deleted, and the app

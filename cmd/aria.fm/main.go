@@ -12,44 +12,42 @@ import (
 	"os"
 
 	"github.com/egoist/mygo"
+
+	"aria.fm/internal/migrate/electron"
+	"aria.fm/internal/platform"
 )
 
-// desktopID is the name of the desktop file the packages install
-// (aria-fm.desktop), and so the program name, the Wayland app id and the
-// StartupWMClass.
-const desktopID = "aria-fm"
-
 func main() {
-	args := parseArgs(os.Args[1:])
-	if answerArgs(args, os.Stdout) {
+	args := platform.ParseArgs(os.Args[1:])
+	if platform.AnswerArgs(args, os.Stdout) {
 		return
 	}
 
 	mygo.App.SetName("aria.fm")
-	setProgramName(desktopID)
+	platform.SetProgramName(platform.DesktopID)
 	// One aria.fm at a time (Electron's requestSingleInstanceLock): a
 	// second launch would start a second backend and librespot device. It
 	// hands over to the first, which comes to the front. The fixture has
 	// neither, so it runs beside the real app.
-	if !args.fixture && !mygo.App.RequestSingleInstanceLock() {
+	if !args.Fixture && !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
-	setupLogging()
+	platform.SetupLogging()
 	// SIGINT and SIGTERM quit through MyGo; a closed terminal's SIGHUP
 	// gets the same quit (hangup_unix.go).
-	quitOnHangup(mygo.App.Quit)
-	if !args.fixture {
+	platform.QuitOnHangup(mygo.App.Quit)
+	if !args.Fixture {
 		// Windows and Linux: an Electron aria.fm that is still running, as
 		// after its own update started the installer or a package was
 		// upgraded under it, is asked to close before this app starts a
 		// second player on the account (electronapp.go).
 		if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 			self, _ := os.Executable()
-			retireElectronApp(systemElectronPeer(), dir, self)
+			electron.RetireApp(electron.SystemPeer(), dir, self)
 		}
 	}
-	if len(args.ignored) > 0 {
-		appLog.Warn("ignoring options it doesn't know", "options", fmt.Sprintf("%q", args.ignored))
+	if len(args.Ignored) > 0 {
+		appLog.Warn("ignoring options it doesn't know", "options", fmt.Sprintf("%q", args.Ignored))
 	}
 	registerFonts()
 	openNotices = openNoticesFile

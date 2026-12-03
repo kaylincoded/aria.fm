@@ -15,13 +15,10 @@ aria.fm/
 │   │   ├── stages.go, signout.go #   signed-out / credential-less windows, account-blocked prompt
 │   │   ├── album.go, artist.go, playlist.go, station.go, library*.go, search*.go, lyrics.go, queue.go, …
 │   │   │                         #   one file per page or panel, each registering itself (registerPage / Panel / Overlay)
-│   │   ├── theme*.go, omarchy.go #   theme engine, catalog, validation, Omarchy desktop theme
+│   │   ├── themepref.go, themefade.go, omarchy.go #   picking and applying a theme (the engine is internal/theme)
 │   │   ├── shader.go, frost.go, backdropblur.go, hero*.go, motion.go, zoom.go, …
-│   │   ├── applog*.go            #   aria.log in MyGo's logs dir, rotated at 10 MB, per-OS terminal detection
 │   │   ├── uiprefs.go            #   ui.json: sidebar mode, zoom, notices already shown
-│   │   ├── electronapp*.go, electronprofile.go, oldinstall*.go
-│   │   │                         #   the hand-over from 0.8.x: close a still-running one, sweep its Chromium
-│   │   │                         #   profile once (cutover.json), name a per-machine Windows install left behind
+│   │   ├── oldinstall*.go        #   name a per-machine 0.8.x Windows install left behind
 │   │   ├── nowplaying*.go        #   macOS Now Playing and media keys on MyGo's NowPlaying (internal/nowplaying decides)
 │   │   ├── fixture*.go           #   canned data for -fixture and the tests
 │   │   ├── *_test.go             #   harness_test.go draws real frames (ARIA_SHOTS=<dir> saves PNGs); e2e and parity tests
@@ -65,6 +62,9 @@ aria.fm/
 │   ├── secretstore/              # OS keyring for provider secrets (go-keyring)
 │   ├── settings/                 # settings.json (volume, cache cap, EQ, playback, auto-update, What's New)
 │   ├── signinproof/              # the sign-in rig's redaction and verdict logic
+│   ├── migrate/electron/         # one-time hand-over from 0.8.x: ask a running Electron app to close, sweep its profile
+│   ├── platform/                 # before and around the window: args, aria.log (rotated at 10 MB, per-OS terminal
+│   │                             #   detection), program name, SIGHUP quit, relaunch, app menu, boot-failure dialog
 │   ├── store/                    # SQLite metadata cache (modernc, cgo-free) — warm library loads; migrations/
 │   ├── theme/                    # color system: tokens, catalog, derive, validate (draws nothing); testdata/themeschema/
 │   ├── updater/                  # GitLab releases check, release manifest, minisign verify; AppImage/binary swap,

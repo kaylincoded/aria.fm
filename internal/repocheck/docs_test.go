@@ -146,7 +146,7 @@ func TestTheLockNotesAreForThePinnedMyGo(t *testing.T) {
 		}
 	}
 	// The line the notes tell a reader to look for is the one the app logs.
-	if !strings.Contains(read(t, "cmd/aria.fm/applog.go"), `appLog.Info("aria.fm: logging to "`) {
+	if !strings.Contains(read(t, "internal/platform/applog.go"), `appLog.Info("aria.fm: logging to "`) {
 		t.Error("cmd/aria.fm/applog.go no longer logs \"aria.fm: logging to …\", which docs/architecture.md tells a reader to count")
 	}
 }
@@ -168,7 +168,7 @@ func TestDocsFollowTheFixRuns(t *testing.T) {
 	}{
 		{"docs/architecture.md",
 			[]string{"`openApp()`", "about 2.5 minutes", "The UI offers a restart through MyGo's `App.Relaunch`.", "Without a terminal the file takes over fds 1 and 2, which also catches"},
-			[]string{"`boot.Open()`", "`$APPDIR`", "`bootfail.go`", "`hangup_unix.go`", "`AppImageMovedError`", "`settings.Open`", "`cmd/finish-deb`", "can't update itself"}},
+			[]string{"`boot.Open()`", "`$APPDIR`", "`internal/platform/bootfail.go`", "`internal/platform/hangup_unix.go`", "`AppImageMovedError`", "`settings.Open`", "`cmd/finish-deb`", "can't update itself"}},
 		{"docs/RELEASING.md",
 			[]string{"about 2.5 minutes", "the AppImage replaces the file at `$APPIMAGE`;"},
 			[]string{"`$APPDIR`", "moved or renamed while it runs"}},
@@ -201,7 +201,7 @@ func TestDocsFollowTheFixRuns(t *testing.T) {
 	for file, has := range map[string]string{
 		"cmd/aria.fm/bootstrap.go":     "boot.Open()",
 		"cmd/aria.fm/window.go":        `BackgroundColor: "#000000"`,
-		"cmd/aria.fm/applog.go":        "alsoTo{file: f, also: os.Stderr}",
+		"internal/platform/applog.go":  "alsoTo{file: f, also: os.Stderr}",
 		"internal/updater/appimage.go": "type AppImageMovedError struct",
 		"internal/boot/boot.go":        "settings.Open(",
 		"scripts/package-native.sh":    "go run ./cmd/finish-deb",

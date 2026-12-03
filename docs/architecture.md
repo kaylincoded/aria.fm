@@ -96,7 +96,7 @@ named steps in order: `openLive` (or `openFixture` for `-fixture`),
    running instance holds a lock. `aria.log` is shared, so two instances
    show as two `aria.fm: logging to` lines with no `aria.fm shutting down`
    between them.
-2. `setupLogging()` (`applog*.go`) opens `aria.log` in MyGo's logs directory
+2. `platform.SetupLogging()` (`internal/platform/applog*.go`) opens `aria.log` in MyGo's logs directory
    (`~/.config/aria.fm/logs` on Linux, `~/Library/Logs/aria.fm` on macOS),
    rotating it to `aria.log.1` at open once it passes 10 MB. With a terminal, the terminal keeps the output and the file gets every
    line and any crash, and goes on getting the lines when the terminal is
@@ -104,9 +104,9 @@ named steps in order: `openLive` (or `openFixture` for `-fixture`),
    the cdylib's own logger and Go crash reports; when stderr went to a pipe,
    a file or the journal, that still gets a copy of the log and any crash.
    On Unix a closed terminal's SIGHUP quits the app as SIGINT and SIGTERM do
-   (`hangup_unix.go`), so the quit runs its listeners.
-   Before anything else starts, on Windows and Linux, `retireElectronApp`
-   (`electronapp.go`) looks for a 0.8.x Electron aria.fm still running on the
+   (`internal/platform/hangup_unix.go`), so the quit runs its listeners.
+   Before anything else starts, on Windows and Linux, `electron.RetireApp`
+   (`internal/migrate/electron`) looks for a 0.8.x Electron aria.fm still running on the
    same config directory, as after its own update or a package upgraded
    under it, asks it to close (its window on Windows; SIGTERM on Linux, to
    the process `SingletonLock` names, which Electron answers by quitting) and
@@ -120,7 +120,7 @@ named steps in order: `openLive` (or `openFixture` for `-fixture`),
    aside and the app starts from the defaults, with a toast saying where the
    old file is), and calls `app.New`. If the backend cannot be built at all,
    an error dialog says so and names `aria.log` before the process exits
-   (`bootfail.go`). Cover art goes through an in-process
+   (`internal/platform/bootfail.go`). Cover art goes through an in-process
    `imgproxy.Service` (disk cache, provider-declared host allowlist,
    background sweeper).
 4. `showWindow`: the window is created (1280×800, min 360×480; on macOS a hidden title bar
@@ -131,7 +131,7 @@ named steps in order: `openLive` (or `openFixture` for `-fixture`),
    beside `settings.json`. That directory was also the Electron releases'
    Chromium profile; the first launch removes what they left, by name, beside
    the main thread, and records it in `cutover.json` so it happens once
-   (`electronprofile.go`). Its `Local Storage` (the sidebar mode and zoom)
+   (`internal/migrate/electron/electronprofile.go`). Its `Local Storage` (the sidebar mode and zoom)
    is removed too, not carried over (`aria.fm-i24e.6`). On Windows the same sweep
    takes the Electron sidecar's log, `%LOCALAPPDATA%\aria.fm\logs\aria-server.log`
    and its `.1`, which is outside that directory.
@@ -262,7 +262,7 @@ an install that cannot locate its own executable is reported as one that
 can't update itself. macOS swaps the whole `.app` from the release zip;
 Windows downloads and launches the NSIS installer. "Restart now" is MyGo's
 `App.Relaunch`, and under an AppImage it quits and starts the updated image
-file instead (`relaunch.go`).
+file instead (`internal/platform/relaunch.go`).
 
 ## Concurrency model
 
