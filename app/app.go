@@ -95,12 +95,6 @@ type SessionStatePayload struct {
 	NextRetryInMs int64            `json:"next_retry_in_ms"` // ms until next attempt; 0 when not scheduled
 }
 
-// Emitter is the seam through which App pushes events to the UI. The native
-// app (cmd/aria.fm) passes an adapter that delivers them on the UI thread.
-type Emitter interface {
-	Emit(event string, data any)
-}
-
 // App is the player core. The UI (cmd/aria.fm) calls its exported methods
 // directly, in-process, through its Backend interface. All subsystems are
 // injected (internal/boot) so the boundaries stay testable.
@@ -242,9 +236,9 @@ func (a *App) SetEmitter(e Emitter) {
 
 // emitEvent forwards an event to the installed Emitter, if any. Nil-safe so
 // App can run headless (no UI attached yet) without panicking.
-func (a *App) emitEvent(event string, data any) {
+func (a *App) emitEvent(e Event) {
 	if a.emit != nil {
-		a.emit.Emit(event, data)
+		a.emit.Emit(e)
 	}
 }
 
@@ -737,7 +731,7 @@ func (a *App) SetVolume(percent int) error {
 	a.scheduleVolumePersist(percent)
 	// Echo so MPRIS and media-key changes move the slider; the slider
 	// ignores its own echo (takeVolume in cmd/aria.fm/bar.go).
-	a.emitEvent("volume:local", percent)
+	a.emitEvent(VolumeChanged{percent})
 	return nil
 }
 
@@ -1023,7 +1017,7 @@ func (a *App) pollPlayback() {
 	a.playbackFrozen = false
 	a.mu.Unlock()
 
-	a.emitEvent("playback:state", ps)
+	a.emitEvent(PlaybackChanged{ps})
 	a.pushMPRISState(ps)
 
 	if ps.Item != nil {
@@ -1060,7 +1054,7 @@ func (a *App) freezePlayback() {
 	a.mu.Unlock()
 
 	playbackLog.Info("playback stopped with a track loaded — freezing as paused (aria.fm-2ve)", "track", frozen.Item.Name)
-	a.emitEvent("playback:state", &frozen)
+	a.emitEvent(PlaybackChanged{&frozen})
 	a.pushMPRISState(&frozen)
 }
 
@@ -1084,7 +1078,7 @@ func (a *App) blankPlayback() {
 	a.mu.Unlock()
 
 	playbackLog.Info("emitLoop: active device is remote — cleared now-playing")
-	a.emitEvent("playback:state", &types.PlaybackState{})
+	a.emitEvent(PlaybackChanged{&types.PlaybackState{}})
 	a.pushMPRISState(nil)
 }
 
@@ -1258,5 +1252,5 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 	// Both the log and the UI's event get the redacted form (aria.fm-d15g).
 	safe := safePayload(eventType, payload)
 	playbackLog.Info("librespot event", "name", name, "payload", safe)
-	a.emitEvent(name, safe)
+	a.emitEvent(PlayerReported{Name: name, Data: safe})
 }

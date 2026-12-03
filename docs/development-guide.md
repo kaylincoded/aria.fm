@@ -259,8 +259,12 @@ watch the app behave during an outage.
 - **UI-callable methods** are exported methods on `app.App` (`app/app.go`),
   listed in the `Backend` interface in `cmd/aria.fm/backend.go`. Calls that may
   block on the network run off the main thread.
-- **Events** go through `app.Emitter`; the emitter in `cmd/aria.fm/live.go`
-  hands each one to the window's UI thread. Handle a new topic there.
+- **Events** are typed (`app/events.go`): one struct per kind, each with its
+  wire name (`playback:state`) and payload for the rig log. App emits them
+  through `app.Emitter`. The window acts on them in `cmd/aria.fm/listeners.go`,
+  one listener per type in `listenAll`, each run on the UI thread. For a new
+  event, add its type and `WireEvent` case in `app/events.go`, then its
+  listener in `listenAll` (aria.fm-supe.5).
 - **DTOs** live in `pkg/types` and are shared by both sides; there is nothing
   to mirror by hand.
 - **Provider coupling only shrinks.** Spotify-specific code belongs in

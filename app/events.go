@@ -1,0 +1,121 @@
+package app
+
+import (
+	"aria.fm/internal/updater"
+	"aria.fm/pkg/types"
+)
+
+// Event is something App tells the window, one type per kind
+// (aria.fm-supe.5). A listener takes the type it handles, so a payload is
+// never asserted out of an any and a misspelled name doesn't compile.
+//
+// EventName and Payload are the event on the wire: the name and data the
+// rig log (ARIA_RIG_LOG) and the sign-in event capture record, unchanged
+// from when App emitted (name, data) pairs, so recorded runs still read.
+type Event interface {
+	EventName() string
+	Payload() any
+}
+
+// Emitter is the seam through which App pushes events to the UI. The native
+// app (cmd/aria.fm) passes an adapter that delivers them on the UI thread.
+type Emitter interface {
+	Emit(Event)
+}
+
+// PlaybackChanged is a new playback snapshot: playback:state. An empty
+// snapshot (no Item) is nothing playing here.
+type PlaybackChanged struct{ State *types.PlaybackState }
+
+// SessionChanged is a session lifecycle transition: session:state.
+type SessionChanged struct{ SessionStatePayload }
+
+// ReachChanged is a change in whether the music service answers:
+// reach:state.
+type ReachChanged struct{ ReachStatePayload }
+
+// QueueChanged is a new queue snapshot: queue:state.
+type QueueChanged struct{ Queue *types.Queue }
+
+// RadioStarted is a radio station starting from Seed: radio:started.
+type RadioStarted struct{ Seed string }
+
+// RadioStopped is the station ending: radio:stopped.
+type RadioStopped struct{}
+
+// VolumeChanged is the local volume, in percent: volume:local.
+type VolumeChanged struct{ Percent int }
+
+// UpdateAvailable is a newer release the launch check found:
+// update:available.
+type UpdateAvailable struct{ Info *updater.UpdateInfo }
+
+// SessionRevoked is a sign-in that can no longer play, with what to tell
+// the listener: connect:revoked.
+type SessionRevoked struct{ Message string }
+
+// PlayerReported is an event from the player library, passed through under
+// its own name (player:playing, connect:connected and the rest) with its
+// payload already redacted (safePayload, aria.fm-d15g).
+type PlayerReported struct{ Name, Data string }
+
+func (PlaybackChanged) EventName() string { return "playback:state" }
+func (SessionChanged) EventName() string  { return "session:state" }
+func (ReachChanged) EventName() string    { return "reach:state" }
+func (QueueChanged) EventName() string    { return "queue:state" }
+func (RadioStarted) EventName() string    { return "radio:started" }
+func (RadioStopped) EventName() string    { return "radio:stopped" }
+func (VolumeChanged) EventName() string   { return "volume:local" }
+func (UpdateAvailable) EventName() string { return "update:available" }
+func (SessionRevoked) EventName() string  { return "connect:revoked" }
+func (e PlayerReported) EventName() string {
+	return e.Name
+}
+
+func (e PlaybackChanged) Payload() any { return e.State }
+func (e SessionChanged) Payload() any  { return e.SessionStatePayload }
+func (e ReachChanged) Payload() any    { return e.ReachStatePayload }
+func (e QueueChanged) Payload() any    { return e.Queue }
+func (e RadioStarted) Payload() any    { return e.Seed }
+func (RadioStopped) Payload() any      { return nil }
+func (e VolumeChanged) Payload() any   { return e.Percent }
+func (e UpdateAvailable) Payload() any { return e.Info }
+func (e SessionRevoked) Payload() any  { return e.Message }
+func (e PlayerReported) Payload() any  { return e.Data }
+
+// WireEvent is the typed event for a name and payload as the rig log
+// records them: the inverse of EventName and Payload. A payload of the
+// wrong type gives the event's zero payload. Tests and replays use it;
+// App itself emits typed events.
+func WireEvent(name string, data any) Event {
+	switch name {
+	case "playback:state":
+		ps, _ := data.(*types.PlaybackState)
+		return PlaybackChanged{ps}
+	case "session:state":
+		p, _ := data.(SessionStatePayload)
+		return SessionChanged{p}
+	case "reach:state":
+		p, _ := data.(ReachStatePayload)
+		return ReachChanged{p}
+	case "queue:state":
+		q, _ := data.(*types.Queue)
+		return QueueChanged{q}
+	case "radio:started":
+		s, _ := data.(string)
+		return RadioStarted{s}
+	case "radio:stopped":
+		return RadioStopped{}
+	case "volume:local":
+		v, _ := data.(int)
+		return VolumeChanged{v}
+	case "update:available":
+		i, _ := data.(*updater.UpdateInfo)
+		return UpdateAvailable{i}
+	case "connect:revoked":
+		m, _ := data.(string)
+		return SessionRevoked{m}
+	}
+	p, _ := data.(string)
+	return PlayerReported{Name: name, Data: p}
+}

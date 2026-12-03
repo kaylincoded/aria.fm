@@ -56,7 +56,7 @@ func TestStaleSeekLineFreezes(t *testing.T) {
 		t.Fatalf("setup: live, the line moved %dpx in 10s", moved)
 	}
 	// Reachability lost, as reach:state delivers it.
-	pbEmitter(s).Emit("reach:state", lostReach(tt))
+	pbEmitter(s).Emit(app.WireEvent("reach:state", lostReach(tt)))
 	settle(tt)
 	if s.transportMode() != transportStale {
 		t.Fatal("not stale")
@@ -78,7 +78,7 @@ func TestStaleSeekLineFreezes(t *testing.T) {
 	}
 
 	// Recovery: the line runs on from where it froze.
-	pbEmitter(s).Emit("reach:state", app.ReachStatePayload{State: app.ReachOK, LastOKUnixMs: tt.Now().UnixMilli()})
+	pbEmitter(s).Emit(app.WireEvent("reach:state", app.ReachStatePayload{State: app.ReachOK, LastOKUnixMs: tt.Now().UnixMilli()}))
 	settle(tt)
 	if got := s.st.positionMs(tt.Now()); got != pos {
 		t.Errorf("recovering moved the position %d → %d before any poll", pos, got)
@@ -114,7 +114,7 @@ func TestStaleSeekLineStaysFrozenThroughPlayAndPolls(t *testing.T) {
 	}
 	// The player's own word, and a poll, both saying it plays.
 	e := pbEmitter(s)
-	e.Emit("player:playing", nil)
+	e.Emit(app.WireEvent("player:playing", nil))
 	settle(tt)
 	was := pbSeekRun(tt)
 	tt.Advance(20 * time.Second)

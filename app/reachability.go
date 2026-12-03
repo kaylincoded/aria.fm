@@ -212,7 +212,7 @@ func (a *App) evaluateReach() {
 	case prev == ReachLost:
 		reachLog.Info("reachLoop: Spotify reachable again", "state", next)
 	}
-	a.emitEvent("reach:state", payload)
+	a.emitEvent(ReachChanged{payload})
 }
 
 // reachSilentFor is how long it has been since anything was heard from

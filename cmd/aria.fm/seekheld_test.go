@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"aria.fm/app"
 	"aria.fm/pkg/types"
 )
 
@@ -33,7 +34,7 @@ func TestSeekHeldWhilePlaybackEnds(t *testing.T) {
 	tt.Move(x, y)
 	tt.Press(x, y)
 	tt.Frame()
-	pbEmitter(s).Emit("playback:state", &types.PlaybackState{})
+	pbEmitter(s).Emit(app.WireEvent("playback:state", &types.PlaybackState{}))
 	settle(tt)
 	// Held still for a second: only the frames the window itself asks for.
 	tt.Advance(time.Second)
@@ -95,7 +96,7 @@ func TestSeekHeldAcrossATrackChange(t *testing.T) {
 	tt.Frame()
 	short := fixtureSongs[0]
 	short.DurationMs = 60_000
-	pbEmitter(s).Emit("playback:state", &types.PlaybackState{Item: &short, IsPlaying: true, ProgressMs: 1000})
+	pbEmitter(s).Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &short, IsPlaying: true, ProgressMs: 1000}))
 	settle(tt)
 	tt.Release(x, y)
 	settle(tt)

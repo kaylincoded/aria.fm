@@ -69,9 +69,9 @@ type recorder struct {
 	data   []any
 }
 
-func (r *recorder) Emit(event string, data any) {
-	r.events = append(r.events, event)
-	r.data = append(r.data, data)
+func (r *recorder) Emit(e Event) {
+	r.events = append(r.events, e.EventName())
+	r.data = append(r.data, e.Payload())
 }
 
 // radioApp is a session on a cdylib without lrs_load_tracks, so the

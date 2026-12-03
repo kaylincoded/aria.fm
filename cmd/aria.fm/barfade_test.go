@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"aria.fm/app"
 	"aria.fm/pkg/types"
 )
 
@@ -16,7 +17,7 @@ func TestBarFadesOutWearingItsState(t *testing.T) {
 	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: true, ProgressMs: 100_000, ShuffleState: true, RepeatState: "track"}, tt.Now())
 	settleMotion(tt)
 	shot(t, tt, "fade-0-playing")
-	pbEmitter(s).Emit("playback:state", &types.PlaybackState{})
+	pbEmitter(s).Emit(app.WireEvent("playback:state", &types.PlaybackState{}))
 	(<-testUpdates)()
 	tt.Frame()
 	tt.Advance(40 * time.Millisecond)
@@ -38,12 +39,12 @@ func TestBarFadesOutWearingItsState(t *testing.T) {
 func TestBarTakesTheNextPlaybacksState(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	e := pbEmitter(s)
-	e.Emit("playback:state", &types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: true, ShuffleState: true, RepeatState: "track"})
+	e.Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: true, ShuffleState: true, RepeatState: "track"}))
 	settle(tt)
-	e.Emit("playback:state", &types.PlaybackState{})
+	e.Emit(app.WireEvent("playback:state", &types.PlaybackState{}))
 	settle(tt)
 	settleMotion(tt)
-	e.Emit("playback:state", &types.PlaybackState{Item: &fixtureSongs[0], IsPlaying: false, RepeatState: "off"})
+	e.Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &fixtureSongs[0], IsPlaying: false, RepeatState: "off"}))
 	settle(tt)
 	settleMotion(tt)
 	for _, want := range []string{"Resume", "Enable shuffle", "Repeat off"} {

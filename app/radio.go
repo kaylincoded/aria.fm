@@ -78,7 +78,7 @@ func (a *App) StartRadio(seedURI string) error {
 	} else {
 		a.stationCache.put(seedURI, view)
 	}
-	a.emitEvent("radio:started", station.Seed)
+	a.emitEvent(RadioStarted{station.Seed})
 	return nil
 }
 
@@ -216,7 +216,7 @@ func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 		a.radioStation = station
 		a.mu.Unlock()
 	}
-	a.emitEvent("radio:started", seedURI)
+	a.emitEvent(RadioStarted{seedURI})
 	return nil
 }
 
@@ -237,7 +237,7 @@ func (a *App) clearRadio() {
 	a.radioSeed = ""
 	a.mu.Unlock()
 	if had {
-		a.emitEvent("radio:stopped", nil)
+		a.emitEvent(RadioStopped{})
 	}
 }
 

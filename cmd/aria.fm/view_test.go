@@ -1,6 +1,7 @@
 package main
 
 import (
+	"aria.fm/app"
 	"aria.fm/pkg/types"
 
 	"github.com/egoist/mygo/ui"
@@ -319,9 +320,9 @@ func TestPauseHoldsAgainstStalePolls(t *testing.T) {
 	stale := func() *types.PlaybackState {
 		return &types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: true, ProgressMs: 152_000, RepeatState: "off"}
 	}
-	e.Emit("player:paused", nil)
+	e.Emit(app.WireEvent("player:paused", nil))
 	settle(tt)
-	e.Emit("playback:state", stale()) // the poll that still says playing
+	e.Emit(app.WireEvent("playback:state", stale())) // the poll that still says playing
 	settle(tt)
 	if s.st.playing || !tt.HasText("Resume") {
 		t.Errorf("a stale poll flipped the bar back to playing: playing %v", s.st.playing)

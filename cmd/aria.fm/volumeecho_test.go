@@ -3,6 +3,8 @@ package main
 import (
 	"testing"
 	"time"
+
+	"aria.fm/app"
 )
 
 // NowPlayingBar.tsx:183-211 (aria.fm-i24e.19.47): volume:local carries
@@ -23,7 +25,7 @@ func TestVolumeEventDuringASeekDrag(t *testing.T) {
 	if !s.st.dragging {
 		t.Fatal("setup: the seek line isn't held")
 	}
-	pbEmitter(s).Emit("volume:local", 30)
+	pbEmitter(s).Emit(app.WireEvent("volume:local", 30))
 	settle(tt)
 	tt.Release(r.X+r.W*0.5, y)
 	settle(tt)
@@ -48,14 +50,14 @@ func TestVolumeEchoAfterALaterNotch(t *testing.T) {
 	}
 	notch() // 55; the backend echoes 55
 	notch() // 60; the backend echoes 60
-	e.Emit("volume:local", 55)
+	e.Emit(app.WireEvent("volume:local", 55))
 	(<-testUpdates)() // the first echo lands here, after the second notch
 	tt.Frame()
 	if s.st.volume != 60 {
 		t.Errorf("a late echo of 55 stepped the slider back from 60 to %v", s.st.volume)
 	}
 	notch() // the third notch
-	e.Emit("volume:local", 60)
+	e.Emit(app.WireEvent("volume:local", 60))
 	(<-testUpdates)()
 	tt.Frame()
 	if s.st.volume != 65 {
@@ -76,14 +78,14 @@ func TestVolumeEventAfterTheWindow(t *testing.T) {
 	if set > 40 {
 		t.Fatalf("setup: a click a quarter along the slider left it at %v", set)
 	}
-	e.Emit("volume:local", 90)
+	e.Emit(app.WireEvent("volume:local", 90))
 	settle(tt)
 	if s.st.volume != set {
 		t.Errorf("an event inside the second after a click moved the slider %v → %v", set, s.st.volume)
 	}
 	// The second passes.
 	s.st.volumeTouched = s.st.volumeTouched.Add(-volumeEchoWindow)
-	e.Emit("volume:local", 90)
+	e.Emit(app.WireEvent("volume:local", 90))
 	settle(tt)
 	if s.st.volume != 90 {
 		t.Errorf("an event more than a second after the last touch was ignored: slider at %v", s.st.volume)

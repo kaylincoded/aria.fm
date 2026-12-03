@@ -107,6 +107,12 @@ type Listener[E any] func(ctx context.Context, e E) error
 
 The 12 cases in `live.go` become 12 listeners registered in bootstrap. Each listener runs on the UI thread through `update`, as the `emitter` does today. The rig log and the event capture (`withEventCapture`) become one listener for every event, which keeps the string names in the rig log. The other 14 event names each get a decision recorded in the bead: either a listener that should exist, or "no UI consumer", which is then logged at debug and not silently dropped.
 
+**As built (aria.fm-supe.5):** `app/events.go` has one type per event, and `Emitter.Emit(Event)` replaces `Emit(string, any)`. Each type keeps its wire name and payload (`EventName`, `Payload`), so the rig log and the sign-in capture record exactly what they did, and `WireEvent` maps a recorded pair back to its type. The player library's pass-through events are one type, `PlayerReported`, keyed by name.
+
+The window's `listenAll` (`cmd/aria.fm/listeners.go`) is the list. The rig log and the event capture stay as decorators around the emitter rather than listeners, because they must see every event, in order, before the window does.
+
+The 12 player-library names with no window listener are App's own business, and the window hears the outcome from the event App emits after: `player:unavailable`, `player:track-changed`, `player:other`, `player:end-of-track`, `connect:session-disconnected`, `connect:playing`, `connect:initialized`, `connect:ended`, `connect:discovery-started`, `connect:discovery-stopped`, `connect:credentials` and `connect:credentials-stored`. Each is logged at debug as "no window listener", not dropped silently.
+
 ### Ticks (aria.fm-supe.6)
 
 The cache readout (every 30s), the rig sampler, and app/'s 3 ticker loops (the reach poll, the playback poll and the volume persist timer still need checking) become declared ticks:

@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"aria.fm/app"
 	"aria.fm/pkg/types"
 )
 
@@ -99,11 +100,11 @@ func TestTheBarFollowsTheBackend(t *testing.T) {
 func TestPlayerStoppedFreezesTheBar(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
-	e.Emit("player:playing", nil)
+	e.Emit(app.WireEvent("player:playing", nil))
 	settle(tt)
 	frozen := &types.PlaybackState{IsPlaying: false, ProgressMs: 1000, Item: s.st.track}
-	e.Emit("playback:state", frozen)
-	e.Emit("player:stopped", nil)
+	e.Emit(app.WireEvent("playback:state", frozen))
+	e.Emit(app.WireEvent("player:stopped", nil))
 	settle(tt)
 	if s.st.playing {
 		t.Fatal("the bar still plays after player:stopped")

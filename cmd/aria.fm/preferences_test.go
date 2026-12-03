@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/app"
 	"aria.fm/internal/settings"
 )
 
@@ -466,7 +467,7 @@ func TestSessionUpRefreshesTheCacheReadout(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.acct.cacheUsed = 1
 	e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
-	e.Emit("connect:connected", nil)
+	e.Emit(app.WireEvent("connect:connected", nil))
 	settle(tt)
 	if s.acct.cacheUsed != 88_200_000 { // the audio part, as above
 		t.Errorf("readout %d after connect:connected", s.acct.cacheUsed)

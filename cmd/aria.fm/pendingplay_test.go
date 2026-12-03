@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"aria.fm/app"
 	"aria.fm/pkg/types"
 )
 
@@ -54,7 +55,7 @@ func TestContextPlaySpinnerClears(t *testing.T) {
 	shot(t, tt, "ctxplay-0-clicked")
 	// The album starts: the backend reports its first track playing.
 	first := fixtureSongs[2] // Without Me, on al-2
-	pbEmitter(s).Emit("playback:state", &types.PlaybackState{Item: &first, IsPlaying: true})
+	pbEmitter(s).Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &first, IsPlaying: true}))
 	settle(tt)
 	if s.st.track == nil || s.st.track.ID != first.ID {
 		t.Fatalf("the bar didn't take the new track")
@@ -81,7 +82,7 @@ func TestArtistAlbumCardSpinnerClears(t *testing.T) {
 		t.Fatalf("pending %q, want the album's URI", s.pendingPlayURI)
 	}
 	first := fixtureSongs[2]
-	pbEmitter(s).Emit("playback:state", &types.PlaybackState{Item: &first, IsPlaying: true})
+	pbEmitter(s).Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &first, IsPlaying: true}))
 	settle(tt)
 	if s.pendingPlayURI != "" {
 		t.Errorf("pending %q after the album's first track started", s.pendingPlayURI)
@@ -141,13 +142,13 @@ func TestPendingPlayRules(t *testing.T) {
 	// Another poll of the same item is no transition.
 	s.playURI(other.URI, func() error { return nil })
 	settle(tt)
-	e.Emit("playback:state", &types.PlaybackState{Item: &cur, IsPlaying: true, ProgressMs: 5000})
+	e.Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &cur, IsPlaying: true, ProgressMs: 5000}))
 	settle(tt)
 	if s.pendingPlayURI != other.URI {
 		t.Errorf("a poll of the item that was already playing cleared the spinner: pending %q", s.pendingPlayURI)
 	}
 	// The asked-for track arrives.
-	e.Emit("playback:state", &types.PlaybackState{Item: &other, IsPlaying: true})
+	e.Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &other, IsPlaying: true}))
 	settle(tt)
 	if s.pendingPlayURI != "" {
 		t.Errorf("the track that was asked for is playing: pending %q", s.pendingPlayURI)
@@ -161,7 +162,7 @@ func TestPendingPlayRules(t *testing.T) {
 	}
 
 	// Paused on it, the same click waits for the player (or the timer).
-	e.Emit("playback:state", &types.PlaybackState{Item: &other, IsPlaying: false})
+	e.Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &other, IsPlaying: false}))
 	settle(tt)
 	tt.Advance(6 * time.Second) // out of the player's authority window
 	s.playURI(other.URI, func() error { return nil })
@@ -169,7 +170,7 @@ func TestPendingPlayRules(t *testing.T) {
 	if s.pendingPlayURI != other.URI {
 		t.Errorf("paused on the item, a play of it isn't pending: %q", s.pendingPlayURI)
 	}
-	e.Emit("playback:state", &types.PlaybackState{Item: &other, IsPlaying: true})
+	e.Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &other, IsPlaying: true}))
 	settle(tt)
 	if s.pendingPlayURI != "" {
 		t.Errorf("it started playing: pending %q", s.pendingPlayURI)

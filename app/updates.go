@@ -200,7 +200,7 @@ func (a *App) checkAndNotify() {
 	switch {
 	case info.Available:
 		updateLog.Info("update available", "version", info.Version)
-		a.emitEvent("update:available", info)
+		a.emitEvent(UpdateAvailable{info})
 	case info.Status == updater.StatusNoAsset:
 		// No toast, but the log must distinguish this from being current
 		// (aria.fm-dsvh).

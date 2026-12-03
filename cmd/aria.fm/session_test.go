@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/app"
 	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
 )
@@ -91,7 +92,7 @@ var signedOutBy = []struct {
 	// IsSignedIn. It is also what follows Preferences' own Sign out.
 	{"session:state", func(s *shell) { s.acct.signedIn = false }},
 	{"connect:revoked", func(s *shell) {
-		(&emitter{update: func(fn func()) { testUpdates <- fn }, s: s}).Emit("connect:revoked", "")
+		(&emitter{update: func(fn func()) { testUpdates <- fn }, s: s}).Emit(app.WireEvent("connect:revoked", ""))
 	}},
 }
 

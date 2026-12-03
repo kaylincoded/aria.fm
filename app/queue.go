@@ -327,12 +327,12 @@ func (a *App) refreshQueue() {
 		}
 		// With no device, parked adds are the only queue there is.
 		if pending := a.withCounts(a.withPending(nil)); pending != nil {
-			a.emitEvent("queue:state", pending)
+			a.emitEvent(QueueChanged{pending})
 		}
 		return
 	}
 	if a.queueSettling(q) && (q == nil || len(q.Queue) == 0) {
 		return // mid-switch emptiness; the next read has the real answer
 	}
-	a.emitEvent("queue:state", q)
+	a.emitEvent(QueueChanged{q})
 }

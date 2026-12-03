@@ -7,8 +7,9 @@
 aria.fm is one Go executable, `cmd/aria.fm`. Its whole UI is drawn with
 MyGo's native `ui` package (`github.com/egoist/mygo`, v0.9.1): no webview, no
 HTTP server, no WebSocket, no Node or Bun. The UI calls `app.App` methods
-directly and receives App's events through an `app.Emitter` that hands each
-one to the window's main thread. `App` owns the subsystem handles, runs a
+directly and receives App's events, typed (`app/events.go`), through an
+`app.Emitter` that hands each one to its listener on the window's main
+thread (`cmd/aria.fm/listeners.go`). `App` owns the subsystem handles, runs a
 2-second playback poll loop and a reachability watchdog, and drives the
 session-lifecycle state machine. Spotify playback itself runs inside a **Rust
 cdylib** (librespot 0.8, from the separate `librespot-ffi` repo) loaded at
