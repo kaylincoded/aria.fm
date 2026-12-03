@@ -514,14 +514,7 @@ func keys(m map[string]string) []string {
 // directory, and not for the fixture, which has no profile of its own and
 // runs beside a real one.
 func TestMainStartsTheSweepForTheRealAppOnly(t *testing.T) {
-	src, err := os.ReadFile("main.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture, real, ok := strings.Cut(string(src), "} else {")
-	if !ok {
-		t.Fatal("main.go no longer has the fixture/real branch this test reads")
-	}
+	fixture, real := funcSource(t, "bootstrap.go", "openFixture"), funcSource(t, "bootstrap.go", "openLive")
 	if strings.Contains(fixture, "startProfileSweep(") {
 		t.Error("the fixture run starts the sweep")
 	}

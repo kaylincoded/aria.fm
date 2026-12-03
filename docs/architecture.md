@@ -56,7 +56,12 @@ the ones electron-builder gave them so installs in the field keep updating.
                  CallbackSink → PCM callback → audio.Player
 ```
 
-## Startup (`cmd/aria.fm/main.go`, `live.go`)
+## Startup (`cmd/aria.fm/main.go`, `bootstrap.go`, `live.go`)
+
+`main` does what must come before MyGo is ready (steps 1 and 2), then
+hands `WhenReady` to `bootstrap` (`bootstrap.go`), which runs the rest as
+named steps in order: `openLive` (or `openFixture` for `-fixture`),
+`showWindow`, `startBackend` (aria.fm-supe.4). Read it to know what runs.
 
 1. `mygo.App.RequestSingleInstanceLock()`: a second launch hands over to the
    first, which comes to the front (`OnSecondInstance`). The `-fixture` mode
@@ -106,7 +111,7 @@ the ones electron-builder gave them so installs in the field keep updating.
    the process `SingletonLock` names, which Electron answers by quitting) and
    waits up to 10s for it to exit, so two players are not left on the
    account. It never ends a process.
-3. In `WhenReady`, `boot.Open()` (`internal/boot`) builds `app.App`: it registers the Spotify
+3. `openLive`: `boot.Open()` (`internal/boot`) builds `app.App`: it registers the Spotify
    provider with the Providers SDK host (`aria.fm/sdk/host`, secrets in
    `internal/secretstore`), opens the librespot session and the audio player
    (either may fail and stay `nil`), resolves the cache root, opens `settings` through `settings.Open`, which
@@ -117,7 +122,7 @@ the ones electron-builder gave them so installs in the field keep updating.
    (`bootfail.go`). Cover art goes through an in-process
    `imgproxy.Service` (disk cache, provider-declared host allowlist,
    background sweeper).
-4. The window is created (1280×800, min 360×480; on macOS a hidden title bar
+4. `showWindow`: the window is created (1280×800, min 360×480; on macOS a hidden title bar
    with inset traffic lights) and the app menu is set. Closing it quits,
    except on macOS, where the app stays in the Dock with the player running
    and the Dock icon opens a new window on the same shell (`window.go`). UI preferences
@@ -132,7 +137,7 @@ the ones electron-builder gave them so installs in the field keep updating.
    On Windows the app also reads the uninstall entry of the per-machine
    0.8.x install, which the per-user installer leaves in place, and says
    once that it is still there and where to remove it (`oldinstall.go`).
-5. `a.SetEmitter(&emitter{...})`; on macOS `startNowPlaying` hands the app a
+5. `startBackend`: `a.SetEmitter(&emitter{...})`; on macOS `startNowPlaying` hands the app a
    presenter on MyGo's `NowPlaying` (Control Center's entry and the media
    keys: registered on the main thread, delivered by AppKit's loop, their
    commands calling the same transport methods as MPRIS); then
@@ -142,6 +147,14 @@ the ones electron-builder gave them so installs in the field keep updating.
    `loadLive` seeds session, reachability, cache usage, queue, radio seed
    and the last playback snapshot from goroutines. `OnQuit` runs
    `a.Shutdown`.
+
+   One-shot background work (a fetch whose answer updates the window, a
+   retry, a menu or MPRIS command, a reconnect attempt) runs through
+   `internal/work`: a panic in it is logged at ERROR with its stack, and the
+   app goes on. The long-lived loops (`emitLoop`, `reachLoop`, the pollers)
+   and `Startup` are started with a plain `go`: a panic in one ends the app,
+   with the crash in `aria.log`, rather than leave a window over a dead loop
+   (aria.fm-supe.4).
 
 ## UI layer (`cmd/aria.fm`)
 

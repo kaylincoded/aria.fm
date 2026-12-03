@@ -179,14 +179,7 @@ func TestTheElectronUninstallKeyIsDerivedFromTheAppID(t *testing.T) {
 // main tells the shell for the real app only, after ui.json is loaded, and
 // the Windows side only reads.
 func TestMainLooksForTheOldInstall(t *testing.T) {
-	src, err := os.ReadFile("main.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture, real, ok := strings.Cut(string(src), "} else {")
-	if !ok {
-		t.Fatal("main.go no longer has the fixture/real branch this test reads")
-	}
+	fixture, real := funcSource(t, "bootstrap.go", "openFixture"), funcSource(t, "bootstrap.go", "openLive")
 	if strings.Contains(fixture, "noticeOldInstall(") {
 		t.Error("the fixture run looks for an old install")
 	}

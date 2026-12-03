@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"aria.fm/internal/webapi"
+	"aria.fm/internal/work"
 	"aria.fm/pkg/types"
 	"aria.fm/provider/spotify/auth"
 )
@@ -92,7 +93,7 @@ func (a *App) AddToQueue(uri string) error {
 // refreshQueueSoon re-reads the queue a few times shortly after a write:
 // Spotify's queue endpoint is eventually consistent with a POST to it.
 func (a *App) refreshQueueSoon() {
-	go func() {
+	work.Go(queueLog, "refreshQueueSoon", func() {
 		// The last read lands past any settle window, so a legitimately empty
 		// queue still gets published.
 		for _, d := range []time.Duration{250 * time.Millisecond, 1200 * time.Millisecond, 2 * time.Second} {
@@ -103,7 +104,7 @@ func (a *App) refreshQueueSoon() {
 			}
 			a.refreshQueue()
 		}
-	}()
+	})
 }
 
 // parkQueueAdd holds a URI until a playback session exists. The track's

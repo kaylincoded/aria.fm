@@ -148,14 +148,11 @@ func TestCoverFetchReportsAFailure(t *testing.T) {
 // runs a loop of its own or changes the process type, which would take the
 // Dock icon.
 func TestNowPlayingIsMountedWithoutItsOwnRunLoop(t *testing.T) {
-	main, err := os.ReadFile("main.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	start := strings.Index(string(main), "startNowPlaying(a, systemNowPlaying(), s.art.coverFetch)")
-	startup := strings.Index(string(main), "go a.Startup()")
+	main := funcSource(t, "bootstrap.go", "startBackend")
+	start := strings.Index(main, "startNowPlaying(a, systemNowPlaying(), s.art.coverFetch)")
+	startup := strings.Index(main, "go a.Startup()")
 	if start < 0 || startup < 0 || start > startup {
-		t.Errorf("main.go does not start Now Playing before a.Startup (at %d, Startup at %d)", start, startup)
+		t.Errorf("startBackend does not start Now Playing before a.Startup (at %d, Startup at %d)", start, startup)
 	}
 	darwin, err := os.ReadFile("nowplaying_darwin.go")
 	if err != nil {

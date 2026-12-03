@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 
+	"aria.fm/internal/work"
 	"github.com/egoist/mygo"
 )
 
@@ -20,11 +21,11 @@ func appMenu(goos, version string) *mygo.Menu {
 				mygo.App.ShowAboutPanel(aboutOptions(version))
 			}},
 			{Label: "aria.fm Website", Click: func(*mygo.MenuItem, *mygo.Window) {
-				go func() {
+				work.Go(uiLog, "open the website", func() {
 					if err := mygo.Shell.OpenExternal("https://aria.fm"); err != nil {
 						uiLog.Warn("open aria.fm website", "err", err)
 					}
-				}()
+				})
 			}},
 			mygo.Separator(),
 			{Role: mygo.RoleHide},

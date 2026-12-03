@@ -199,7 +199,7 @@ func TestDocsFollowTheFixRuns(t *testing.T) {
 
 	// The code those statements describe.
 	for file, has := range map[string]string{
-		"cmd/aria.fm/main.go":          "boot.Open()",
+		"cmd/aria.fm/bootstrap.go":     "boot.Open()",
 		"cmd/aria.fm/window.go":        `BackgroundColor: "#000000"`,
 		"cmd/aria.fm/applog.go":        "alsoTo{file: f, also: os.Stderr}",
 		"internal/updater/appimage.go": "type AppImageMovedError struct",

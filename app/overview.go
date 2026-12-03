@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"sort"
 
+	"aria.fm/internal/work"
 	"aria.fm/pkg/types"
 )
 
@@ -139,7 +140,7 @@ func (a *App) GetArtistMonthlyListeners(id string) (int64, error) {
 		if data, ok, _ := a.metaStore.GetEntity("artist_listeners", id); ok {
 			var cached int64
 			if json.Unmarshal([]byte(data), &cached) == nil && cached > 0 {
-				go func() { _, _ = a.refreshArtistListeners(id) }()
+				work.Go(appLog, "refreshArtistListeners", func() { _, _ = a.refreshArtistListeners(id) })
 				return cached, nil
 			}
 		}

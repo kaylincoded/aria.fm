@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"aria.fm/internal/work"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -83,8 +84,9 @@ func newShell(b Backend, update func(func())) *shell {
 // call whose answer comes back through update does. Goroutines that live
 // as long as the app (a ticker, a watcher) are started with go instead. A
 // variable so the tests count what is in flight and settle waits for
-// exactly that, not for a stretch of quiet (aria.fm-lbce).
-var background = func(fn func()) { go fn() }
+// exactly that, not for a stretch of quiet (aria.fm-lbce). It is one-shot
+// work, so a panic in it is reported and the window goes on (aria.fm-supe.4).
+var background = func(fn func()) { work.Go(uiLog, "background work", fn) }
 
 // run makes a backend call beside the main thread, so the network never
 // holds a frame, and logs its failure.
