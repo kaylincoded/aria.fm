@@ -2,8 +2,8 @@
 
 **Updated:** 2026-10-31 (the native cut-over, aria.fm-i24e)
 
-aria.fm is one Go executable, `cmd/aria.fm`: a native UI drawn with MyGo's
-`ui` package (github.com/egoist/mygo) calling `app.App` in-process. There is no
+aria.fm is one Go executable, `cmd/aria.fm`: a native UI (`internal/window`)
+drawn with MyGo's `ui` package (github.com/egoist/mygo) calling `app.App` in-process. There is no
 webview, no local HTTP server and no Node, Bun or npm anywhere in the build.
 
 ## Prerequisites
@@ -80,10 +80,10 @@ embedded one, for FFI iteration), `LIBRESPOT_FFI_LIB` (fetch script: stage a
 local artifact instead of downloading), `ARIA_SHOTS` (UI tests write their
 screenshots to this directory when set), `ARIA_ART_LOG` (the app logs what
 its artwork cache holds, drops and loads again, for tuning `artCacheLimit`;
-`cmd/aria.fm/artlog.go`), `ARIA_RIG_LOG` (the app appends its rig log to this
+`internal/window/artlog.go`), `ARIA_RIG_LOG` (the app appends its rig log to this
 file: every emitted event, narrowed, the transport and settings calls the
 window makes, and twice a second what the last frame drew; the live proof
-rigs read it, `scripts/live-proof-run.sh`, `cmd/aria.fm/rig.go`).
+rigs read it, `scripts/live-proof-run.sh`, `internal/window/rig.go`).
 
 ### The log
 
@@ -159,15 +159,15 @@ and Linux desktop metadata.
 
 ```bash
 task test                 # stages cdylib, then go test ./...
-go test ./cmd/aria.fm     # the UI tests alone (~7 min)
+go test ./internal/window     # the UI tests alone (~7 min)
 task test:race            # go test -race -count=1 -timeout 60m ./... (~30 min)
 task lint                 # a pinned golangci-lint, four targets, zero findings (below)
 ```
 
-Under the race detector `cmd/aria.fm` alone takes about 28 minutes, so a
+Under the race detector `internal/window` alone takes about 28 minutes, so a
 `-race` run always carries a `-timeout`: `go test`'s default is 10 minutes a
 package, and a run that hits it ends in a goroutine dump and `FAIL` that looks
-like a broken test. `go test -race -timeout 60m ./cmd/aria.fm` for the UI
+like a broken test. `go test -race -timeout 60m ./internal/window` for the UI
 package by itself. It is not a CI gate.
 
 `task lint` is a CI gate at zero findings (aria.fm-i24e.29): the `lint` job
@@ -218,9 +218,9 @@ conventions that came out of it:
   two: oto's deprecated `Player.Reset` (`internal/audio/backend_oto.go`) and
   the windows-only always-true swap check (`internal/updater/updater.go`).
 
-The UI tests in `cmd/aria.fm` drive the real views against a fixture
+The UI tests in `internal/window` drive the real views against a fixture
 `Backend`; many are parity tests against the old interface (see
-`cmd/aria.fm/PARITY.md`). Set `ARIA_SHOTS=/some/dir` to have them write
+`internal/window/PARITY.md`). Set `ARIA_SHOTS=/some/dir` to have them write
 screenshots for a visual check.
 
 CI's check job adds `go vet ./...` for linux (the whole of vet; `go test` runs
@@ -253,15 +253,15 @@ watch the app behave during an outage.
 
 ## Project conventions
 
-- **UI work ports, it doesn't design.** `cmd/aria.fm/PORTING.md` is the rule
+- **UI work ports, it doesn't design.** `internal/window/PORTING.md` is the rule
   book (geometry, breakpoints, copy and states carried over 1:1);
-  `cmd/aria.fm/PARITY.md` is the ledger, including each deliberate deviation.
+  `internal/window/PARITY.md` is the ledger, including each deliberate deviation.
 - **UI-callable methods** are exported methods on `app.App` (`app/app.go`),
-  listed in the `Backend` interface in `cmd/aria.fm/backend.go`. Calls that may
+  listed in the `Backend` interface in `internal/window/backend.go`. Calls that may
   block on the network run off the main thread.
 - **Events** are typed (`app/events.go`): one struct per kind, each with its
   wire name (`playback:state`) and payload for the rig log. App emits them
-  through `app.Emitter`. The window acts on them in `cmd/aria.fm/listeners.go`,
+  through `app.Emitter`. The window acts on them in `internal/window/listeners.go`,
   one listener per type in `listenAll`, each run on the UI thread. For a new
   event, add its type and `WireEvent` case in `app/events.go`, then its
   listener in `listenAll` (aria.fm-supe.5).
@@ -279,11 +279,11 @@ watch the app behave during an outage.
 
 | Task | Where |
 |------|-------|
-| Add a Web API endpoint | `internal/webapi/client.go` → expose on `app/app.go` → add it to `Backend` in `cmd/aria.fm/backend.go` (and the fixture) |
+| Add a Web API endpoint | `internal/webapi/client.go` → expose on `app/app.go` → add it to `Backend` in `internal/window/backend.go` (and the fixture) |
 | Add a transport / FFI command | new export in librespot-ffi (separate repo, bump `librespot-ffi.version`, then run `scripts/pin-librespot-ffi.sh` in the same commit) → `internal/librespot/bindings.go` + `session.go` → `app/app.go` |
 | Change a DTO | `pkg/types/` |
 | Adjust audio behavior | `internal/audio/player.go`, `backend_*.go`, `eq/` |
-| Add a context-menu action | `cmd/aria.fm/menus.go` (shared by rows, heroes, tiles and the palette) |
+| Add a context-menu action | `internal/window/menus.go` (shared by rows, heroes, tiles and the palette) |
 | Change a theme | `internal/theme/themecatalog.go`, `themederive.go`, `themevalidate.go` ([theming.md](./theming.md)) |
 | Tune playback poll cadence | `app/app.go` `emitLoop`, `app/playback_poll.go` |
 | Change packaging | `mygo.json`, `scripts/package-native.sh`, `packaging/` |

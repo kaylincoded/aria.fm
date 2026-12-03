@@ -64,12 +64,12 @@ var components = []component{
 	{
 		name:  "Creato Display",
 		what:  "The app's typeface, embedded.",
-		files: []string{"cmd/aria.fm/fonts/LICENSE-creato-display.txt"},
+		files: []string{"internal/window/fonts/LICENSE-creato-display.txt"},
 	},
 	{
 		name:  "Louis George Café",
 		what:  "The wordmark's typeface, embedded.",
-		files: []string{"cmd/aria.fm/fonts/LICENSE-louis-george-cafe.txt"},
+		files: []string{"internal/window/fonts/LICENSE-louis-george-cafe.txt"},
 	},
 	{
 		name:  "Lucide",
@@ -492,7 +492,7 @@ func TestLicenseHolderIsCmdly(t *testing.T) {
 // kept by hand, and a face added without its license is the gap this
 // closes for the one kind of asset that has a directory to check.
 func TestEveryEmbeddedFontHasANotice(t *testing.T) {
-	dir := filepath.Join(repoRoot, "cmd/aria.fm/fonts")
+	dir := filepath.Join(repoRoot, "internal/window/fonts")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -517,7 +517,7 @@ func TestEveryEmbeddedFontHasANotice(t *testing.T) {
 		}
 	}
 	if fonts == 0 {
-		t.Fatal("found no fonts in cmd/aria.fm/fonts")
+		t.Fatal("found no fonts in internal/window/fonts")
 	}
 }
 

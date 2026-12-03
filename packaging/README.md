@@ -134,7 +134,7 @@ ever existed. Do not "optimize" these to WebP.
 against the fixture data in `tools/mock-marketing.ts` and shoots it at
 1360x850 with deviceScaleFactor 2 — a stand-in library, since a real one is
 somebody's personal Spotify account. The native UI is a port of that frontend
-(`cmd/aria.fm/PARITY.md` lists where it deliberately differs), so the shots are
+(`internal/window/PARITY.md` lists where it deliberately differs), so the shots are
 close but not exact. Replacing them with captures of the native app is open
 work; until then, this is how the current ones were made:
 
@@ -383,7 +383,7 @@ Two things that will bite whoever edits this file:
 `THIRD-PARTY-NOTICES.txt` at the repository's root is generated
 (`go test . -run TestNoticesAreCurrent -update`) from the Go module graph of
 the five shipped targets and from the license texts in `packaging/licenses/`
-and `cmd/aria.fm/fonts/`. It is embedded in the executable and shipped as a
+and `internal/window/fonts/`. It is embedded in the executable and shipped as a
 file in every package.
 
 **The Rust crates.** The librespot-ffi library the app loads is built from
@@ -536,7 +536,7 @@ built with). Its install folder is also recorded at
 `HKLM\Software\788db0e7-d915-59cd-8f13-b900c46771d2`, value `InstallLocation`.
 
 **What ships: the app says so, once.** On Windows the native app reads that
-uninstall entry at startup (`cmd/aria.fm/oldinstall.go`; it opens the key to
+uninstall entry at startup (`internal/window/oldinstall.go`; it opens the key to
 query three values and nothing else) and, if it is there, shows one notice:
 "The old aria.fm (version 0.8.2) is still installed beside this one, with its
 own Start menu entry. To remove it, open Windows Settings ▸ Apps and

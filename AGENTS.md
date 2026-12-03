@@ -27,26 +27,27 @@ agent must not approve them. Without approval, stage it by hand:
 bash scripts/fetch-librespot-ffi.sh
 ```
 
-## Working on the app (`cmd/aria.fm`)
+## Working on the app (`cmd/aria.fm`, `internal/window`)
 
-aria.fm is one Go executable: `cmd/aria.fm` draws the whole UI with MyGo's
-native `ui` package and calls `app.App` in-process. There is no frontend
+aria.fm is one Go executable: `cmd/aria.fm` starts it (`main.go`, and
+`bootstrap.go`, the ordered list of what runs), and `internal/window` draws the
+whole UI with MyGo's native `ui` package and calls `app.App` in-process. There is no frontend
 directory, no Electron, no HTTP API and no Node or Bun in the build.
 `docs/architecture.md` describes the structure.
 
-- **Read `cmd/aria.fm/PORTING.md` before writing UI code.** The UI is a 1:1
+- **Read `internal/window/PORTING.md` before writing UI code.** The UI is a 1:1
   port of the deleted TSX; PORTING.md says how the TSX maps onto MyGo and
   where a new page, panel, overlay, backend call or toast goes.
-- **`cmd/aria.fm/PARITY.md` is the parity ledger** against the old TSX, one
+- **`internal/window/PARITY.md` is the parity ledger** against the old TSX, one
   row per source file, deliberate deviations included. A change that departs
   from the old behavior on purpose gets a row there with its bead id.
 - **Backend calls never run on the main thread.** UI state belongs to it;
   use `load`, `s.run` or `s.do`, and come back through `update` /
   `win.Update`.
-- **Tests:** `go test ./...` at the root. The `cmd/aria.fm` tests take about 7 minutes, and on Linux they need Pango and fontconfig, or MyGo falls
+- **Tests:** `go test ./...` at the root. The `internal/window` tests take about 7 minutes, and on Linux they need Pango and fontconfig, or MyGo falls
   back to a stub text engine and the layout tests measure that instead
   (CI installs `libpangocairo-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core`).
-  `go test ./cmd/aria.fm -run <Name>` for one test.
+  `go test ./internal/window -run <Name>` for one test.
 - **`ARIA_SHOTS=<dir>`** makes the harness tests write a PNG of each frame
   they check (`shot(t, …)` in `harness_test.go`). Look at them; a passing
   layout test is not evidence the screen looks right.
@@ -164,7 +165,7 @@ outside git; reference them by path and sha256.
 
 | Gate | What it refuses |
 |---|---|
-| `go test ./...` | Every package's tests, including the `cmd/aria.fm` layout, end-to-end and parity tests (Pango-backed text layout on the Linux runner). |
+| `go test ./...` | Every package's tests, including the `internal/window` layout, end-to-end and parity tests (Pango-backed text layout on the Linux runner). |
 | `go vet ./...` | What the whole of vet finds for the runner's own target, linux; `go test` runs a subset of it, and the cross gates below run the full one for darwin and windows only (aria.fm-i24e.25). |
 | `golangci-lint` (the lint job, pinned v2.14.0; `task lint` locally) | Any finding of the default linters (errcheck, govet, ineffassign, staticcheck, unused) on linux/amd64, darwin/amd64, darwin/arm64 or windows/amd64; the tree reads zero. An ignored error is written `_ =` at the call, and a deliberate staticcheck pattern carries `//nolint:staticcheck // reason`; `.golangci.yml` excludes nothing (aria.fm-i24e.29). |
 | `scripts/check-librespot-events.sh` | An FFI event tag the pinned librespot-ffi emits that `internal/librespot/bindings.go` does not bind (it would arrive as "unknown librespot event" and be dropped), or one bound to the wrong number. |

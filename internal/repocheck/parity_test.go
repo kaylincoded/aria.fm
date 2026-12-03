@@ -11,7 +11,7 @@ import (
 // packaging configuration; and gap 5 said the crash output is always set,
 // which is not what applog.go does.
 func TestParityLedgerCoversTheElectronBuildFiles(t *testing.T) {
-	ledger := read(t, "cmd/aria.fm/PARITY.md")
+	ledger := read(t, "internal/window/PARITY.md")
 	_, electron, ok := strings.Cut(ledger, "\n## electron/\n")
 	if !ok {
 		t.Fatal("PARITY.md has no electron/ table")

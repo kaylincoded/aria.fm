@@ -5,7 +5,7 @@
 #   scripts/site-demos.sh <aria.fm-site> [out]    # out: <aria.fm-site>/assets
 #   ARIA_SITE_FETCH_ART=1 scripts/site-demos.sh … # first run: cache the covers
 #
-# TestSiteDemos (cmd/aria.fm/sitedemo_test.go) draws them lossless at
+# TestSiteDemos (internal/window/sitedemo_test.go) draws them lossless at
 # 2720x1700 into a temporary directory (about 1.5 GB, removed after); this
 # encodes them at the site's width, 1700:
 #
@@ -38,7 +38,7 @@ cd "$(dirname "$0")/.."
 frames=$(mktemp -d)
 trap 'rm -rf "$frames"' EXIT INT TERM
 
-ARIA_SITE=$site ARIA_SITE_DEMOS=$frames go test -count=1 -run '^TestSiteDemos$' ./cmd/aria.fm
+ARIA_SITE=$site ARIA_SITE_DEMOS=$frames go test -count=1 -run '^TestSiteDemos$' ./internal/window
 
 mkdir -p "$out"
 # 2720x1700 to 1700 wide; 4:2:0 video wants an even height, so 1062.

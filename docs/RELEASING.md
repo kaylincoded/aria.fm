@@ -64,7 +64,7 @@ has shipped.
   Electron install that self-updates launches the new installer, which puts
   the native app beside the old one — two Start menu entries, and the Electron
   app still runnable. The native app says so once, in a notice that names
-  the old version and Settings ▸ Apps (`cmd/aria.fm/oldinstall.go`); its
+  the old version and Settings ▸ Apps (`internal/window/oldinstall.go`); its
   registry read has never run on Windows, and the installer hook that would
   remove the old install is a draft that is not shipped
   (`packaging/README.md`, "Windows: the per-machine Electron install", with

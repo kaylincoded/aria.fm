@@ -10,15 +10,15 @@
 
 - **Type:** Monolith, one Go module (plus a prebuilt Rust cdylib), single repo
 - **Primary language:** Go 1.27
-- **Architecture:** One native executable. `cmd/aria.fm` draws the UI with MyGo's `ui` package and calls the `app.App` service in-process, with librespot running in the same process through a purego-loaded Rust cdylib. No webview, no local server, no cgo anywhere.
+- **Architecture:** One native executable. `cmd/aria.fm` starts it and `internal/window` draws the UI with MyGo's `ui` package and calls the `app.App` service in-process, with librespot running in the same process through a purego-loaded Rust cdylib. No webview, no local server, no cgo anywhere.
 - **What it is:** A native Spotify desktop client whose transport commands skip the Web API (FFI-first), so play/pause/seek land in tens of milliseconds
 
 ## Quick reference
 
 | | |
 |---|---|
-| **Entry point** | `cmd/aria.fm/main.go` → `internal/boot` (`boot.Open` wires the subsystems) → `app/app.go` (the service) |
-| **UI** | `cmd/aria.fm`: `shell.go` (layout, breakpoints), `backend.go` (the `Backend` interface over `app.App`), one file per surface; `PORTING.md` and `PARITY.md` beside them |
+| **Entry point** | `cmd/aria.fm/main.go` → `bootstrap.go` (the steps, in order) → `internal/boot` (`boot.Open` wires the subsystems) → `app/app.go` (the service) |
+| **UI** | `internal/window`: `shell.go` (layout, breakpoints), `open.go` (the startup steps), `backend.go` (the `Backend` interface over `app.App`), one file per surface; `PORTING.md` and `PARITY.md` beside them |
 | **Playback engine** | [gitlab.com/cmdly/librespot-ffi](https://gitlab.com/cmdly/librespot-ffi) (Rust cdylib, librespot 0.8), pinned in `librespot-ffi.version`, fetched prebuilt and `go:embed`'d |
 | **Shared DTOs** | `pkg/types/` (Go on both sides) |
 | **Packaging** | `mygo.json` + `scripts/package-native.sh [VERSION] [linux\|win\|mac]` |
@@ -47,8 +47,8 @@
 - [README.md](../README.md) — user-facing highlights, install, status
 - [AGENTS.md](../AGENTS.md) — agent/contributor working notes (beads, session protocol)
 - [packaging/README.md](../packaging/README.md) — AUR / RPM + COPR / Flatpak invariants
-- [cmd/aria.fm/PORTING.md](../cmd/aria.fm/PORTING.md) — how the UI was ported to MyGo and the rules UI changes follow
-- [cmd/aria.fm/PARITY.md](../cmd/aria.fm/PARITY.md) — parity ledger against the earlier interface, deliberate deviations included
+- [internal/window/PORTING.md](../internal/window/PORTING.md) — how the UI was ported to MyGo and the rules UI changes follow
+- [internal/window/PARITY.md](../internal/window/PARITY.md) — parity ledger against the earlier interface, deliberate deviations included
 
 ## Getting started
 

@@ -18,7 +18,7 @@ aria.fm isn't the active Connect device. A Spotify Premium account is required.
 - **Companion languages:** none in the app. The Rust cdylib lives in its own
   repo and is consumed prebuilt; Spotify sign-in and provider registration come
   from the `aria.fm/provider/spotify` and `aria.fm/sdk` modules (ADR 0001).
-- **Architecture:** a single process. `cmd/aria.fm` draws the UI natively with
+- **Architecture:** a single process. `internal/window` draws the UI natively with
   MyGo and calls `app.App` directly; the cdylib is loaded at runtime via
   `purego` (dlopen, no cgo).
 
@@ -40,7 +40,8 @@ aria.fm isn't the active Connect device. A Spotify Premium account is required.
 ## High-level structure
 
 ```
-cmd/aria.fm/            # ENTRY — main(), the native UI, its fixture and UI tests
+cmd/aria.fm/            # ENTRY — main() and bootstrap: what starts, in order
+internal/window/        # the native UI: the shell, pages, its fixture and UI tests
 app/                    # the service: every UI-callable method, session FSM, poll loop
 internal/               # Go subsystems (audio, cache, imgproxy, librespot, mpris, radio, store, updater, webapi, …)
 pkg/types/              # DTOs shared by app and the UI
@@ -55,7 +56,7 @@ cmd/*-smoke, *-probe    # standalone diagnostics
 - **One process, native UI.** The interface calls `app.App` in-process and
   receives its events on the UI thread; there is no HTTP/WebSocket boundary to
   secure and no webview. The UI was ported 1:1 from the earlier React interface
-  (`cmd/aria.fm/PORTING.md`, `PARITY.md`).
+  (`internal/window/PORTING.md`, `PARITY.md`).
 - **FFI-first transport** with Web API fallback (gated on the cached active-device ID).
 - **Local post-buffer volume** via sink gain (instant), with the Spotify-cloud volume pinned to 100%; the EQ sits on the same local s16le path and never touches the stream Spotify sees.
 - **Typed boundary by construction** — the UI depends on a `Backend` interface

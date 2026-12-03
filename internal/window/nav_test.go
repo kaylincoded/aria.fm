@@ -1,0 +1,266 @@
+package window
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/app"
+	"aria.fm/pkg/types"
+)
+
+// Navigating to the page already in front stacks nothing: ten clicks on
+// the playing track's artist while on that artist leave one Back, not ten.
+// (lib/nav.tsx's navigate pushes unconditionally; its reset already has
+// this guard, and navigate now does too.)
+func TestNavigateToTheFrontPageIsANoOp(t *testing.T) {
+	var n nav
+	n.stack = []route{{kind: "library"}}
+	for range 10 {
+		n.navigate(route{kind: "artist", id: "ar-1"})
+	}
+	if len(n.stack) != 2 {
+		t.Fatalf("stack %v: the same artist pushed %d times", n.stack, len(n.stack)-1)
+	}
+	gen := n.gen
+	n.navigate(route{kind: "artist", id: "ar-1"})
+	if n.gen != gen {
+		t.Error("a no-op navigation still started a page transition")
+	}
+	// A different page still pushes, and the same page further down is fine.
+	n.navigate(route{kind: "album", id: "al-1"})
+	n.navigate(route{kind: "artist", id: "ar-1"})
+	if len(n.stack) != 4 {
+		t.Errorf("stack %v", n.stack)
+	}
+}
+
+// The same album twice in the stack, as album → artist → that album makes
+// it, is two pages: each keeps its own card and its own scroll handle.
+// Sharing them panicked MyGo mid-build ("Handle bound to two controls in
+// one build") and took playback down with the process.
+func TestTheSameAlbumTwiceInTheStack(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.navigate(route{kind: "album", id: "al-2"})
+	settle(tt)
+	s.navigate(route{kind: "album", id: "al-1"})
+	settle(tt)
+	s.navigate(route{kind: "album", id: "al-2"})
+	settle(tt)
+	if got := len(s.nav.stack); got != 4 {
+		t.Fatalf("stack %v", s.nav.stack)
+	}
+	front, first := s.nav.current(), s.nav.stack[1]
+	if front.slot() == first.slot() {
+		t.Fatalf("both copies hold slot %q", front.slot())
+	}
+	under := pageState(s, first, func() *albumState { return nil })
+	over := pageState(s, front, func() *albumState { return nil })
+	if under == nil || over == nil || under == over {
+		t.Errorf("the two copies share their state: %p %p", under, over)
+	}
+	// Back to the first copy, which still draws.
+	s.nav.back()
+	settle(tt)
+	s.nav.back()
+	settle(tt)
+	if s.nav.current().slot() != "album:al-2" || !tt.HasText("Dark Sun") {
+		t.Errorf("back at %q, texts %q", s.nav.current().slot(), tt.Texts())
+	}
+}
+
+// restPage lets a page come to rest: its loads land, then a second of the
+// clock for a smooth scroll or a slide to finish.
+func restPage(tt *ui.Tester) {
+	settle(tt)
+	tt.Advance(time.Second)
+	settle(tt)
+}
+
+// pagesEmitter is the backend's event stream, landing on the test's thread.
+func pagesEmitter(s *Shell) *emitter {
+	return &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
+}
+
+// AlbumPage.tsx: "Consumed once per mount — detail pages remount per
+// navigation." A popped card is gone; opening the album again starts at
+// the top and aims at the playing track again, rather than returning to
+// where the listener left the last visit (aria.fm-i24e.19.27).
+func TestAlbumRevisitStartsFresh(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 500, false)
+	r := route{kind: "album", id: "al-1"} // holds the playing track
+	s.navigate(r)
+	restPage(tt)
+	st := pageState(s, r, func() *albumState { return nil })
+	first := st.scroll.Y
+	// The listener scrolls somewhere else on the page.
+	tt.Wheel(800, 300, 0, 400)
+	restPage(tt)
+	moved := st.scroll.Y
+	if moved == first {
+		t.Fatalf("the wheel didn't move the page from Y=%v; nothing to compare", first)
+	}
+	s.nav.back()
+	restPage(tt)
+	s.navigate(r)
+	restPage(tt)
+	st2 := pageState(s, r, func() *albumState { return nil })
+	if st2 == st {
+		t.Errorf("the reopened album has the popped page's state")
+	}
+	if st2.scroll.Y == moved {
+		t.Errorf("a popped album page keeps its state: reopened at the old scroll offset %.0f instead of starting fresh and centering the playing track (%.0f)", moved, first)
+	}
+	if st2.scroll.Y != first {
+		t.Errorf("the second visit opens at Y=%.0f; the first aimed at the playing track, Y=%.0f", st2.scroll.Y, first)
+	}
+}
+
+// AlbumPage remounts per navigation: didScrollRef starts false and the
+// scroll starts at the top, so each visit centers the playing track.
+func TestAlbumRevisitAimsAtThePlayingTrackAgain(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 420, false)
+	a, _ := s.b.GetAlbum("al-1")
+	rest, _ := s.b.GetAlbumTracksAll("al-1", len(a.Tracks.Items))
+	last := rest[len(rest)-1]
+	pagesEmitter(s).Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &last, IsPlaying: true, RepeatState: "off"}))
+	settle(tt)
+	r := route{kind: "album", id: "al-1"}
+	s.navigate(r)
+	restPage(tt)
+	st := pageState(s, r, func() *albumState { return &albumState{} })
+	first := st.scroll.Y
+	if first <= 0 {
+		t.Fatalf("the first visit did not scroll to the playing track: Y %v", first)
+	}
+	// The listener scrolls back up, leaves, and comes back.
+	st.scroll.ScrollTo(0, 0, ui.Animation{})
+	restPage(tt)
+	s.nav.back()
+	restPage(tt)
+	s.navigate(r)
+	restPage(tt)
+	st2 := pageState(s, s.nav.current(), func() *albumState { return &albumState{} })
+	if st2.scroll.Y <= 0 {
+		t.Errorf("the second visit did not aim at the playing track: Y %v (first visit %v)", st2.scroll.Y, first)
+	}
+}
+
+// ArtistPage's two Show all toggles are useState(false) on a page that
+// remounts per navigation: an artist left expanded opens collapsed again.
+func TestArtistRevisitCollapsesShowAll(t *testing.T) {
+	s, h := openArtist(t, 1280, 2600)
+	tt := h.tt
+	for _, label := range []string{"Show all 10", "Show all"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+	}
+	if !tt.HasText("Six Feet Of Static") || !tt.HasText("Spiritbox") {
+		t.Fatalf("Show all opened nothing: %q", tt.Texts())
+	}
+	s.nav.back()
+	restPage(tt)
+	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	restPage(tt)
+	if tt.HasText("Six Feet Of Static") || tt.HasText("Show less") {
+		t.Errorf("the reopened artist's Popular is still expanded")
+	}
+	if tt.HasText("Spiritbox") {
+		t.Errorf("the reopened artist's Fans also like is still expanded")
+	}
+}
+
+// A page's state goes when its route leaves the stack, by Back or by a
+// sidebar reset, so the map holds the pages in the stack and no more. A
+// page under another one keeps its state: PageStack keeps a covered card
+// mounted.
+func TestPageStateLeavesWithItsPage(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	held := func(r route) bool { _, ok := s.pageStates[r.slot()]; return ok }
+	album := route{kind: "album", id: "al-1"}
+	artist := route{kind: "artist", id: fixtureArtistID}
+	playlist := route{kind: "playlist", id: "pl-1"}
+	station := route{kind: "station", id: fixtureStationSeed}
+	for _, r := range []route{album, artist, playlist, station} {
+		s.navigate(r)
+		restPage(tt)
+	}
+	for _, r := range []route{album, artist, playlist, station} {
+		if !held(r) {
+			t.Fatalf("%s keeps no state while it is in the stack", r.slot())
+		}
+	}
+	under := s.pageStates[album.slot()]
+	s.nav.back()
+	restPage(tt)
+	if held(station) {
+		t.Errorf("the station's state outlived its page")
+	}
+	if !held(playlist) || s.pageStates[album.slot()] != under {
+		t.Errorf("Back dropped the state of a page still in the stack")
+	}
+	s.nav.reset("library")
+	restPage(tt)
+	for _, r := range []route{album, artist, playlist} {
+		if held(r) {
+			t.Errorf("%s's state outlived a reset to the Library", r.slot())
+		}
+	}
+	// The map holds the primaries and the features, and no page that left.
+	for _, k := range keysOf(s.pageStates) {
+		if !strings.HasPrefix(k, "feature:") && k != "library" && k != "search" {
+			t.Errorf("page state %q is held with only the Library in the stack", k)
+		}
+	}
+	// The two primaries are the persisted base: Search keeps what was typed
+	// across a visit to the Library.
+	s.nav.reset("search")
+	restPage(tt)
+	search := pageState(s, route{kind: "search"}, func() *searchState { return nil })
+	s.nav.reset("library")
+	restPage(tt)
+	s.nav.reset("search")
+	restPage(tt)
+	if got := pageState(s, route{kind: "search"}, func() *searchState { return nil }); got != search {
+		t.Errorf("the Search page lost its state on a visit to the Library")
+	}
+}
+
+func keysOf(m map[string]any) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// The second copy of an album leaves alone: the one under it keeps its
+// state, and a third visit after both have gone is a fresh page.
+func TestNavRecordsThePagesThatLeft(t *testing.T) {
+	n := newNav()
+	n.navigate(route{kind: "album", id: "al-1"})
+	n.navigate(route{kind: "artist", id: "ar-1"})
+	n.navigate(route{kind: "album", id: "al-1"})
+	n.back()
+	if want := []string{"album:al-1#1"}; !slices.Equal(n.left, want) {
+		t.Errorf("after Back, left %q, want %q", n.left, want)
+	}
+	n.left = nil
+	n.reset("search")
+	if want := []string{"album:al-1", "artist:ar-1"}; !slices.Equal(n.left, want) {
+		t.Errorf("after a reset, left %q, want %q", n.left, want)
+	}
+	// Back on a bare primary leaves nothing.
+	n.left = nil
+	n.back()
+	n.reset("search")
+	if len(n.left) != 0 {
+		t.Errorf("nothing left the stack, yet left is %q", n.left)
+	}
+}

@@ -60,7 +60,7 @@ tasks:
       # Host-OS artifact, same as dev — go test compiles the go:embed loaders.
       - task: librespot:stage
         vars: { TARGET: "{{OS}}" }
-      # cmd/aria.fm's tests split over SHARDS processes (default 4): about
+      # internal/window's tests split over SHARDS processes (default 4): about
       # two minutes on a desktop, eight in one process (aria.fm-l2vf).
       - scripts/go-test-shards.sh
 
@@ -79,7 +79,7 @@ tasks:
     cmds:
       - task: librespot:stage
         vars: { TARGET: "{{OS}}" }
-      # cmd/aria.fm takes about 28 minutes under the detector in one
+      # internal/window takes about 28 minutes under the detector in one
       # process; split over 8 (aria.fm-2uga). go test's default limit is 10
       # minutes a package, and hitting it prints a goroutine dump and FAIL,
       # which reads like a failed test rather than a slow one

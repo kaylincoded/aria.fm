@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# go-test-shards.sh — go test ./..., with cmd/aria.fm's tests split over
+# go-test-shards.sh — go test ./..., with internal/window's tests split over
 # processes (aria.fm-l2vf).
 #
-# cmd/aria.fm's tests can't run in parallel within one process: they share
+# internal/window's tests (the window, cmd/aria.fm until aria.fm-supe.8.2)
+# can't run in parallel within one process: they share
 # one channel of finished background work (testUpdates) and one shell
 # (testShell). Alone, the package keeps under two of a desktop's cores busy
 # for about eight minutes. Its tests are independent across processes, so
@@ -15,7 +16,7 @@
 #   scripts/go-test-shards.sh -cover     # and -race, -count=1: go test's own
 #   scripts/go-test-shards.sh --plan N   # names on stdin: "shard name" lines
 #
-# With -cover every package prints go test's coverage line; cmd/aria.fm's
+# With -cover every package prints go test's coverage line; internal/window's
 # is its processes' coverage merged (-test.gocoverdir, go tool covdata), in
 # the same words, for check-coverage.sh --from-log (aria.fm-2uga).
 #
@@ -50,7 +51,7 @@ shards=${SHARDS:-4}
 timeout=${TEST_TIMEOUT:-40m}
 
 cd "$(dirname "$0")/.." || exit 1
-pkg=aria.fm/cmd/aria.fm
+pkg=aria.fm/internal/window
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
@@ -59,13 +60,13 @@ go test "${flags[@]}" -timeout "$timeout" "${others[@]}" > "$tmp/others.log" 2>&
 others_pid=$!
 
 rc=0
-if ! go test "${flags[@]}" -c -o "$tmp/aria.fm.test" ./cmd/aria.fm > "$tmp/build.log" 2>&1; then
+if ! go test "${flags[@]}" -c -o "$tmp/aria.fm.test" ./internal/window > "$tmp/build.log" 2>&1; then
   cat "$tmp/build.log"
   rc=1
 else
   # The binary runs from the package's directory, as go test runs it, for
   # testdata and the paths the tests read relative to it.
-  cd cmd/aria.fm || exit 1
+  cd internal/window || exit 1
   if ! "$tmp/aria.fm.test" -test.list '.*' > "$tmp/names" 2> "$tmp/list.err"; then
     cat "$tmp/list.err"
     rc=1

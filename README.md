@@ -145,7 +145,7 @@ round-trip on first launch. A Homebrew cask exists in
 
 ## Architecture
 
-aria.fm is a single Go executable. `cmd/aria.fm` draws the interface with
+aria.fm is a single Go executable. `internal/window` draws the interface with
 MyGo's native `ui` package and calls the `app.App` service in the same
 process. There is no webview, no local HTTP or WebSocket server and no
 JavaScript runtime. The librespot cdylib is loaded into the same process
@@ -154,7 +154,7 @@ through purego, so nothing on any platform needs cgo.
 ```mermaid
 flowchart TB
     subgraph proc["aria.fm · one Go process"]
-        ui["Native UI<br/>cmd/aria.fm (MyGo ui)"]
+        ui["Native UI<br/>internal/window (MyGo ui)"]
         core["app.App<br/>transport · library · playlists<br/>lyrics · radio · settings"]
     end
 
@@ -223,7 +223,7 @@ Spotify sign-in and the provider registration come from two separate modules,
 
 ### The UI boundary
 
-`cmd/aria.fm/backend.go` declares `Backend`: every `app.App` method the UI
+`internal/window/backend.go` declares `Backend`: every `app.App` method the UI
 calls, with App's own signatures. The live app satisfies it as it is, and the
 UI tests substitute a fixture. Calls that can block on the network run off the
 main thread. App's events reach the window through an `app.Emitter` that hands
@@ -236,7 +236,7 @@ changed DTO or a removed method is a compile error rather than a silent break.
 |--------------|----------------------------------------------------------------------------|
 | Audio        | librespot 0.8, oto/v3, purego (cgo-free FFI and ALSA)                      |
 | Core         | Go 1.27 (`app/`, `internal/`)                                              |
-| UI           | [MyGo](https://github.com/egoist/mygo) 0.9 native `ui` package (`cmd/aria.fm`); GTK 3 on Linux, loaded through purego |
+| UI           | [MyGo](https://github.com/egoist/mygo) 0.9 native `ui` package (`internal/window`); GTK 3 on Linux, loaded through purego |
 | System bus   | godbus/dbus/v5 (MPRIS, Linux)                                              |
 | Storage      | modernc.org/sqlite (metadata cache), zalando/go-keyring (tokens)           |
 | Build        | [go-task](https://taskfile.dev); `mygo build` packages every platform; the librespot-ffi cdylib is fetched prebuilt from [its own repo](https://gitlab.com/cmdly/librespot-ffi) |
@@ -374,8 +374,8 @@ show and episode detail pages.
 - [`docs/releases/`](docs/releases/): per-tag notes; the source of each GitLab release description and of in-app What's New
 - [`packaging/README.md`](packaging/README.md): AUR / RPM+COPR / deb+apt / Flatpak / Homebrew invariants and gotchas
 - [`docs/RELEASING.md`](docs/RELEASING.md): the ordered release sequence, signing and per-platform verification
-- [`cmd/aria.fm/PORTING.md`](cmd/aria.fm/PORTING.md): how the UI was ported to MyGo, and the rules a UI change follows
-- [`cmd/aria.fm/PARITY.md`](cmd/aria.fm/PARITY.md): the parity ledger against the old interface, deliberate deviations included
+- [`internal/window/PORTING.md`](internal/window/PORTING.md): how the UI was ported to MyGo, and the rules a UI change follows
+- [`internal/window/PARITY.md`](internal/window/PARITY.md): the parity ledger against the old interface, deliberate deviations included
 
 ## Privacy
 

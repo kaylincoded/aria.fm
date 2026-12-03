@@ -25,9 +25,9 @@ which draws nothing; the window picks a theme and fades to it in
 | The theme document and its parser | `internal/theme/themedoc.go` |
 | The validator | `internal/theme/themevalidate.go` |
 | The catalog | `internal/theme/themecatalog.go` |
-| The stored `ui.theme` reference and the picker's rows | `cmd/aria.fm/themepref.go` |
-| The cross-fade on a switch | `cmd/aria.fm/themefade.go` |
-| Omarchy | `cmd/aria.fm/omarchy.go` |
+| The stored `ui.theme` reference and the picker's rows | `internal/window/themepref.go` |
+| The cross-fade on a switch | `internal/window/themefade.go` |
+| Omarchy | `internal/window/omarchy.go` |
 
 Token names are written here as the design named them (`--color-primary`,
 `card`); in Go they are fields of `theme.Tokens` (`Primary`, `Card`).
