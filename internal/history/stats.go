@@ -126,15 +126,20 @@ type TopItem struct {
 // TopTracks ranks the tracks among the plays f selects. limit <= 0 means 50.
 func (s *Store) TopTracks(f Filter, by Order, limit, offset int) ([]TopItem, error) {
 	where, args := f.where()
-	// With one MAX() in the list, SQLite takes the bare columns from the
-	// row that holds the maximum: the name and id of the latest play.
-	rows, err := s.db.Query(
+	return s.tracks("top tracks",
 		`SELECT p.track_ref, p.track_name, p.id, COUNT(*) AS n, SUM(p.ms_played) AS ms, MAX(p.played_at_ms) AS last
 		 FROM plays p WHERE `+where+`
 		 GROUP BY p.track_ref ORDER BY `+by.sql()+`, p.track_ref LIMIT ? OFFSET ?`,
-		append(args, pageSize(limit), max(offset, 0))...)
+		append(args, pageSize(limit), max(offset, 0)))
+}
+
+// tracks runs a query for a list of tracks and adds each one's credits.
+// With one MAX() in the list, SQLite takes the bare columns from the row
+// that holds the maximum: the name and id of the latest play.
+func (s *Store) tracks(what, query string, args []any) ([]TopItem, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("history: top tracks: %w", err)
+		return nil, fmt.Errorf("history: %s: %w", what, err)
 	}
 	defer func() { _ = rows.Close() }()
 	var out []TopItem
