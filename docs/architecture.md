@@ -277,6 +277,16 @@ the listener's switch: nothing is recorded while it is set, including the
 track that was playing when it was set. Nothing in the play log leaves the
 machine.
 
+Stats are read from the log, never stored: `stats.go` has the totals, the top
+lists, the clocks and the per-day series for any `Filter` (a range, and
+optionally one track, artist or album), and applies the thirty-second rule
+(`CountedMs`) when reading, so short streams stay in the log. `period.go` is a
+calendar week, month or year on the listener's clock, and `recap.go` answers
+what a summary of one asks beyond the totals: what was played for the first
+time, how streams ended and where they were started from, and how long the
+listening ran in one sitting. Days and periods are cut in Go, in the
+listener's time zone; SQLite only knows the process's.
+
 ### Self-update
 `internal/updater` checks the GitLab releases API, picks the asset for this
 platform and architecture, and verifies its minisign signature against
