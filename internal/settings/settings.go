@@ -38,6 +38,16 @@ type Settings struct {
 	Update   UpdateSettings   `json:"update"`
 	UI       UISettings       `json:"ui"`
 	Playback PlaybackSettings `json:"playback"`
+	History  HistorySettings  `json:"history"`
+}
+
+// HistorySettings is the listener's say over their play log, which is
+// stored on this machine and nowhere else (aria.fm-wl67.13).
+//
+//   - Off: record nothing. The zero value records, so a file from before
+//     the play log needs no migration and reads as the default.
+type HistorySettings struct {
+	Off bool `json:"off"`
 }
 
 // PlaybackSettings holds how playback behaves, as opposed to how it sounds

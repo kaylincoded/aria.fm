@@ -170,6 +170,7 @@ type App struct {
 	radioTrack
 	sessionTrack
 	reachTrack
+	historyState
 }
 
 func New(
@@ -331,6 +332,7 @@ func (a *App) Shutdown() {
 	if a.metaStore != nil {
 		_ = a.metaStore.Close()
 	}
+	a.closeHistory()
 	a.cancel()
 }
 
@@ -973,6 +975,11 @@ func (a *App) pollPlayback() {
 
 	ps := in.ps
 
+	// The play log sees every poll, not only the ones that change the
+	// state: listening time accrues on the ticks where nothing else moved
+	// (aria.fm-wl67.13).
+	a.observePlayback(ps)
+
 	// A session on this device exists, so parked queue adds can go out
 	// (aria.fm-bq4w).
 	a.mu.Lock()
@@ -1027,6 +1034,7 @@ func (a *App) pollPlayback() {
 // when nothing was loaded or already frozen. Resume restarts the pinned
 // track (see Resume).
 func (a *App) freezePlayback() {
+	a.observeStopped()
 	a.mu.Lock()
 	if a.playbackFrozen || a.lastState == nil || a.lastState.Item == nil {
 		a.mu.Unlock()
@@ -1052,6 +1060,7 @@ func (a *App) freezePlayback() {
 // doesn't re-emit on every 2s poll. MPRIS is set to Stopped for the same reason
 // (media keys / lockscreen shouldn't show a track that's playing elsewhere).
 func (a *App) blankPlayback() {
+	a.observeStopped()
 	a.mu.Lock()
 	if a.lastState == nil && a.lastTrackURI == "" && !a.playbackFrozen {
 		a.mu.Unlock()

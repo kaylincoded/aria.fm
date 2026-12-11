@@ -259,6 +259,24 @@ through `lrs_get_autoplay_context` and pages the autoplay continuation with
 cross-page de-duplication as the queue drains. `app/station_cache.go`
 snapshots 100 tracks per seed so a station page is stable on revisit.
 
+### Play log
+`internal/history` is the listener's own record of what they played: one row
+per finished stream in `history.db`, which lives in the user's data directory
+(`$XDG_DATA_HOME/aria.fm` on Linux, the application support directory on
+macOS and Windows) and never under the cache root, so "Clear cache" cannot
+touch it. `boot.Open()` opens it and hands it to App (`app.ConnectHistory`);
+`ARIA_HISTORY=off` records nothing and `ARIA_HISTORY=<file>` keeps the log in
+that file, which is what a rig or a development run should use.
+
+The playback poll shows every snapshot to `history.Tracker`
+(`app/history.go`), which accumulates listening time while playing, and ends
+a play when the track changes, starts over after playing through, or stops
+(`blankPlayback`, `freezePlayback`, `Shutdown`). Streams under a second are
+not recorded; everything else is, skips included. `settings.History.Off` is
+the listener's switch: nothing is recorded while it is set, including the
+track that was playing when it was set. Nothing in the play log leaves the
+machine.
+
 ### Self-update
 `internal/updater` checks the GitLab releases API, picks the asset for this
 platform and architecture, and verifies its minisign signature against

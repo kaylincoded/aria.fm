@@ -6,6 +6,7 @@ package boot
 import (
 	"aria.fm/internal/logx"
 	"fmt"
+	"os"
 	"os/signal"
 	"slices"
 	"syscall"
@@ -13,6 +14,7 @@ import (
 	"aria.fm/app"
 	"aria.fm/internal/audio"
 	"aria.fm/internal/cache"
+	"aria.fm/internal/history"
 	"aria.fm/internal/imgproxy"
 	"aria.fm/internal/librespot"
 	"aria.fm/internal/secretstore"
@@ -80,6 +82,7 @@ func Open() (*app.App, *imgproxy.Service, error) {
 	if signIn, ok := spH.Auth(); ok {
 		app.ConnectSignIn(a, signIn, sp.Credentials)
 	}
+	connectHistory(a)
 	// Cover art comes through imgproxy's disk cache, fetching only from the
 	// hosts the providers declare (aria.fm-9mnj); the sweeper caps it, at
 	// startup and every few hours (aria.fm-92k).
@@ -113,4 +116,33 @@ func openSettings(configDir string) *settings.Store {
 		}
 	}
 	return store
+}
+
+// connectHistory opens the listener's play log and hands it to the app
+// (aria.fm-wl67.13). Without one the app runs as it did before and records
+// nothing, and says so here.
+//
+// ARIA_HISTORY=off records nothing, and ARIA_HISTORY=<file> keeps the log
+// in that file: a rig or a development build plays tracks nobody chose to
+// listen to, and those do not belong in the listener's own history.
+func connectHistory(a *app.App) {
+	path := os.Getenv("ARIA_HISTORY")
+	if path == "off" {
+		bootLog.Info("history: ARIA_HISTORY=off; plays are not recorded")
+		return
+	}
+	if path == "" {
+		p, err := history.DefaultPath()
+		if err != nil {
+			bootLog.Warn("history: no data directory; plays are not recorded", "err", err)
+			return
+		}
+		path = p
+	}
+	h, err := history.Open(path)
+	if err != nil {
+		bootLog.Warn("history: could not open the play log; plays are not recorded", "path", path, "err", err)
+		return
+	}
+	app.ConnectHistory(a, h, webapi.ProviderID)
 }
