@@ -562,14 +562,14 @@ func (s *Shell) playbackTab(c *ui.Context, p *prefs) {
 	// account does; the toggle says what will happen, not what is stored.
 	autoplay := p.settings.Playback.Autoplay != "off"
 	// Absent reads as off, the stored default. On maps to "auto" (album
-	// gain in an album, track gain otherwise), as the Spotify clients do;
-	// the album/track split is deliberately not exposed.
+	// gain in an album, track gain otherwise), as the service's own clients
+	// do; the album/track split is deliberately not exposed.
 	normalisation := theme.OrDefault(p.settings.Playback.Normalisation, "off") != "off"
 	enabled := p.settings.Audio.EQ.Enabled
 
 	ui.Column(c).Gap(16).Children(func() {
 		s.prefsRow(c, "autoplay", "Autoplay similar songs",
-			"When an album, playlist or queue runs out, Spotify keeps going with tracks it picks. Off stops at the end.",
+			"When an album, playlist or queue runs out, playback goes on with songs like them.",
 			func() {
 				if s.toggleSwitch(c, "autoplay-toggle", autoplay, "Autoplay similar songs") && p.loaded {
 					previous := p.settings.Playback.Autoplay
@@ -586,11 +586,10 @@ func (s *Shell) playbackTab(c *ui.Context, p *prefs) {
 
 		s.prefsRule(c, "autoplay-rule")
 
-		s.prefsRow(c, "normalisation", "Volume normalisation",
-			"Evens out loudness differences between tracks, the way the Spotify app does. Also buys back "+
-				"headroom, so loud masters stop clipping before the volume control can touch them.",
+		s.prefsRow(c, "normalisation", "Volume normalization",
+			"Evens out the loudness of different songs.",
 			func() {
-				if s.toggleSwitch(c, "normalisation-toggle", normalisation, "Volume normalisation") && p.loaded {
+				if s.toggleSwitch(c, "normalisation-toggle", normalisation, "Volume normalization") && p.loaded {
 					previous := p.settings.Playback.Normalisation
 					next := "auto"
 					if normalisation {
@@ -602,6 +601,24 @@ func (s *Shell) playbackTab(c *ui.Context, p *prefs) {
 						func() error { return s.b.SetNormalisation(next) })
 				}
 			})
+
+		// The level is where normalization aims, so without normalization
+		// it is dimmed and takes no press (aria.fm-0hrx.17).
+		ui.Column(c).Key("volume-level-dim").Opacity(dim(!normalisation, 0.5)).Children(func() {
+			s.prefsRow(c, "volume-level", "Volume level",
+				"Loud for a noisy room, Quiet for a still one. Normal is what most music is mastered for.",
+				func() { s.volumeLevels(c, p, normalisation) })
+		})
+
+		mono := p.settings.Audio.Mono
+		s.prefsRow(c, "mono", "Mono audio", "Plays the same sound in both ears.", func() {
+			if s.toggleSwitch(c, "mono-toggle", mono, "Mono audio") && p.loaded {
+				p.settings.Audio.Mono = !mono
+				s.prefsSave("SetMonoAudio", "Couldn't save setting",
+					func() { p.settings.Audio.Mono = mono },
+					func() error { return s.b.SetMonoAudio(!mono) })
+			}
+		})
 
 		s.prefsRule(c, "normalisation-rule")
 
@@ -731,6 +748,48 @@ func eqGains(stored []float64) []float64 {
 		return make([]float64, eq.BandCount)
 	}
 	return append([]float64(nil), stored...)
+}
+
+// volumeLevel reads the stored level: empty and anything unknown is
+// normal, as App reads it.
+func volumeLevel(raw string) string {
+	switch raw {
+	case "loud", "quiet":
+		return raw
+	}
+	return "normal"
+}
+
+// volumeLevels is the Loud / Normal / Quiet choice, in hintModes' grammar.
+// Not live, it shows the stored choice and takes no press.
+func (s *Shell) volumeLevels(c *ui.Context, p *prefs, live bool) {
+	k := &s.k
+	current := volumeLevel(p.settings.Playback.VolumeLevel)
+	ui.Row(c).Shrink(0).Padding(2).Radius(rounded).BorderWidth(1).BorderColor(k.Border).
+		Background(theme.WithAlpha(k.Background, 0.6)).Children(func() {
+		for _, m := range []struct{ level, label string }{
+			{"loud", "Loud"}, {"normal", "Normal"}, {"quiet", "Quiet"},
+		} {
+			b := ui.ButtonBase(c.Key("level-" + m.level)).PaddingX(10).PaddingY(4).Radius(roundMD).
+				Label(m.label).Disabled(!live)
+			ink := k.MutedForeground
+			switch {
+			case current == m.level:
+				b.Background(k.Secondary)
+				ink = k.Foreground
+			case live && b.Hovered():
+				ink = k.Foreground
+			}
+			if live && b.Clicked() && p.loaded && current != m.level {
+				next, previous := m.level, p.settings.Playback.VolumeLevel
+				p.settings.Playback.VolumeLevel = next
+				s.prefsSave("SetVolumeLevel", "Couldn't save setting",
+					func() { p.settings.Playback.VolumeLevel = previous },
+					func() error { return s.b.SetVolumeLevel(next) })
+			}
+			b.Children(func() { textXS.on(ui.Text(c, m.label)).TextColor(ink).NoWrap() })
+		}
+	})
 }
 
 // commitEQ shows the change at once and arms the debounce.

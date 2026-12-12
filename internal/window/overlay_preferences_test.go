@@ -225,7 +225,7 @@ func TestPlaybackTabEQ(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	for _, want := range []string{"Autoplay similar songs", "Volume normalisation", "Equalizer"} {
+	for _, want := range []string{"Autoplay similar songs", "Volume normalization", "Equalizer"} {
 		if !tt.HasText(want) {
 			t.Errorf("Playback lacks %q: %q", want, tt.Texts())
 		}
@@ -278,7 +278,7 @@ func TestAutoplayAndNormalisation(t *testing.T) {
 	if got := next(t, calls); got != "set-autoplay:off" {
 		t.Errorf("autoplay called %q", got)
 	}
-	clickToggle(t, tt, 1280, "Volume normalisation")
+	clickToggle(t, tt, 1280, "Volume normalization")
 	if got := next(t, calls); got != "set-normalisation:auto" {
 		t.Errorf("normalisation called %q", got)
 	}

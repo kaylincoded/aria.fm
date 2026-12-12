@@ -61,6 +61,78 @@ func (a *App) SetNormalisation(mode string) error {
 	return a.requestSessionRestart(false)
 }
 
+// The pregain each volume level asks of normalization, in dB
+// (aria.fm-0hrx.17). The service documents its own clients' three levels
+// as loudness targets: Loud -11, Normal -14 and Quiet -19 dB LUFS, and a
+// limiter that keeps Loud from clipping ("Loudness normalization",
+// https://support.spotify.com/artists/article/loudness-normalization/,
+// read 2026-12-11). The player normalizes to the -14 target at a pregain
+// of 0, so a level's pregain is its target less -14; and it limits rather
+// than clips what a positive pregain pushes over its threshold, which is
+// what makes Loud safe to offer.
+const (
+	pregainLoud   = 3.0
+	pregainNormal = 0.0
+	pregainQuiet  = -5.0
+)
+
+// pregainFor is the pregain of a stored volume level. Empty and anything
+// unknown is normal: a file from before the choice, or written by a newer
+// build, sounds as it did.
+func pregainFor(level string) float64 {
+	switch level {
+	case "loud":
+		return pregainLoud
+	case "quiet":
+		return pregainQuiet
+	}
+	return pregainNormal
+}
+
+// SetVolumeLevel sets how loud normalization aims: "loud", "normal" or
+// "quiet" (Preferences ▸ Playback). Applied as SetNormalisation is: live
+// to the loaded track where the player can, by a restart where it cannot.
+// With normalization off it is stored and changes nothing yet.
+func (a *App) SetVolumeLevel(level string) error {
+	switch level {
+	case "loud", "normal", "quiet":
+	default:
+		return fmt.Errorf("app: invalid volume level %q", level)
+	}
+	if err := a.updateSettings(func(s *settings.Settings) {
+		s.Playback.VolumeLevel = level
+	}); err != nil {
+		return err
+	}
+	// The zero mode is off: there is nothing to apply the level to.
+	if a.normalisationPreference().Mode == 0 || a.applyNormalisation() {
+		return nil
+	}
+	return a.requestSessionRestart(false)
+}
+
+// SetMonoAudio stores and applies mono audio: the mean of the two channels
+// in both (Preferences ▸ Playback, aria.fm-0hrx.17).
+func (a *App) SetMonoAudio(on bool) error {
+	if err := a.updateSettings(func(s *settings.Settings) {
+		s.Audio.Mono = on
+	}); err != nil {
+		return err
+	}
+	a.applyMono(on)
+	return nil
+}
+
+// applyMono hands the choice to the audio output.
+func (a *App) applyMono(on bool) {
+	switch {
+	case a.liveMono != nil:
+		a.liveMono(on)
+	case a.audio != nil:
+		a.audio.SetMono(on)
+	}
+}
+
 // applyNormalisation hands the current preference to the running player and
 // reports whether it landed. False (no session, or no setter in this cdylib)
 // means the caller falls back to the restart.

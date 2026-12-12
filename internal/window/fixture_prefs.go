@@ -117,6 +117,26 @@ func (f *fixture) SetNormalisation(mode string) error {
 	return nil
 }
 
+func (f *fixture) SetVolumeLevel(level string) error {
+	f.record("set-volume-level:" + level)
+	if f.failSet {
+		return errFixtureSet
+	}
+	f.GetSettings()
+	f.settings.Playback.VolumeLevel = level
+	return nil
+}
+
+func (f *fixture) SetMonoAudio(on bool) error {
+	f.record("set-mono:" + map[bool]string{true: "on", false: "off"}[on])
+	if f.failSet {
+		return errFixtureSet
+	}
+	f.GetSettings()
+	f.settings.Audio.Mono = on
+	return nil
+}
+
 func (f *fixture) SetEQ(enabled bool, preset string, gains []float64) error {
 	f.record("set-eq:" + preset)
 	if f.holdEQ != nil {
