@@ -50,7 +50,15 @@ func TestScrollersGiveTheirBarRoomOnlyWhileTheyOverflow(t *testing.T) {
 			if overflow {
 				h = 330
 			}
-			s, tt, _ := openPrefs(t, 1280, h)
+			// With the media controls' and Now playing's rows
+			// (aria.fm-0hrx.22, aria.fm-0hrx.7) General overruns the
+			// dialog's 520 at any height. Where the system has no media
+			// controls to switch (macOS, Windows) it has one row fewer and
+			// fits: that is the General that fits here.
+			s, tt, _ := newTestShell(t, 1280, h, false)
+			s.b.(*fixture).noMediaControls = !overflow
+			s.preferencesOpen = true
+			settle(tt)
 			return s, tt
 		}, false},
 		{"What's New", "whats-new", "Bullet number 1", func(t *testing.T, overflow bool) (*Shell, *ui.Tester) {

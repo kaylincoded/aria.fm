@@ -1,0 +1,627 @@
+package window
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/pkg/types"
+)
+
+// openNowPlaying opens the panel from its button in the bar.
+func openNowPlaying(t *testing.T, s *Shell, tt *ui.Tester) {
+	t.Helper()
+	tap(t, tt, "Toggle now playing")
+	if !s.nowPlayingOpen {
+		t.Fatal("the bar's button didn't open the panel")
+	}
+}
+
+// nowLines is the lines the lyrics card holds, top to bottom: the texts
+// between the card's link and the next card's heading.
+func nowLines(t *testing.T, tt *ui.Tester) []string {
+	t.Helper()
+	texts := tt.Texts()
+	from := slices.Index(texts, "LYRICS")
+	if from < 0 {
+		t.Fatalf("no lyrics card among %q", texts)
+	}
+	var lines []string
+	for _, text := range texts[from+1:] {
+		switch text {
+		case "Show lyrics":
+			continue
+		case "ABOUT THE ARTIST":
+			return lines
+		}
+		lines = append(lines, text)
+	}
+	t.Fatalf("the lyrics card is not followed by the artist's: %q", texts)
+	return nil
+}
+
+// inNowPanel is where the first element named name is in the panel: the
+// page under the panel and the bar have rows and hearts of the same names,
+// and are built before it.
+func inNowPanel(t *testing.T, tt *ui.Tester, name string) ui.Rect {
+	t.Helper()
+	in := false
+	for _, a := range tt.AccessAll() {
+		in = in || a.Name == "Close now playing"
+		if in && a.Name == name && a.Bounds.W > 0 {
+			return a.Bounds
+		}
+	}
+	t.Fatalf("no %q in the panel", name)
+	return ui.Rect{}
+}
+
+// nowCards are the cards' headings, in the panel's order.
+var nowCards = []string{"LYRICS", "ABOUT THE ARTIST", "CREDITS", "NEXT IN QUEUE"}
+
+// The panel opens from the bar, in the queue panel's place, and says what
+// there is to say about the song: its name, its artist, the line being
+// sung and the ones after it, how many listen to the artist, the first
+// credits, and what plays next (aria.fm-0hrx.7).
+func TestNowPlayingPanelOpens(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 1100, false)
+	if tt.HasText("ABOUT THE ARTIST") {
+		t.Fatal("the panel is up before anyone opened it")
+	}
+	openNowPlaying(t, s, tt)
+	for _, want := range []string{
+		"Now playing", "Pale Moonlight",
+		"LYRICS", "Show lyrics",
+		"ABOUT THE ARTIST", "Open artist", "1,284,000 monthly listeners",
+		"CREDITS", "Show all", "Rory Rodriguez", "Writers", "Producer, vocal producer",
+		"NEXT IN QUEUE", "Open queue", "Neon Grave",
+	} {
+		if !shows(tt, want) {
+			t.Errorf("no %q among %q", want, tt.Texts())
+		}
+	}
+	// 2:30 into the fixture's song: the line that started at 2:24.5, and
+	// the next three that have words.
+	want := []string{"Counting all the ways I lost you", "Pale moonlight", "Pale moonlight", "I was never good at letting go"}
+	if got := nowLines(t, tt); !slices.Equal(got, want) {
+		t.Errorf("the lyrics card holds %q, want %q", got, want)
+	}
+	// It stands where the queue panel does: the right 320 of the window,
+	// from its top.
+	head := place(t, tt, "Close now playing")
+	if head.X < 1280-320 || head.X+head.W > 1280 || head.Y > 40 {
+		t.Errorf("the panel's close button is at %+v, outside the right 320 of the window's top", head)
+	}
+	shot(t, tt, "now-playing-1280")
+}
+
+// Its button is the last of the bar's panel buttons, and the panel and the
+// queue's share one place: opening either shuts the other.
+func TestNowPlayingButtonFollowsTheQueues(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	queue, now := place(t, tt, "Toggle queue"), place(t, tt, "Toggle now playing")
+	if now.X < queue.X+queue.W || now.Y != queue.Y {
+		t.Errorf("the queue's button is at %+v and now playing's at %+v, want it next on the same line", queue, now)
+	}
+	tap(t, tt, "Toggle queue")
+	// The bar's buttons are under whichever panel is up, as they are under
+	// the queue's: the keyboard and the other panel's own links are what
+	// reach across.
+	s.togglePanel(panelNowPlaying)
+	arrive(tt)
+	if s.queueOpen || !s.nowPlayingOpen || !shows(tt, "ABOUT THE ARTIST") || tt.HasText("NEXT IN QUEUE (2)") {
+		t.Errorf("now playing over the queue: queue open %v, now playing open %v", s.queueOpen, s.nowPlayingOpen)
+	}
+	s.togglePanel(panelQueue)
+	arrive(tt)
+	if !s.queueOpen || s.nowPlayingOpen || shows(tt, "ABOUT THE ARTIST") {
+		t.Errorf("the queue over now playing: queue open %v, now playing open %v", s.queueOpen, s.nowPlayingOpen)
+	}
+}
+
+// The bar's right cell, as the frame draws it: the time, then the panel
+// buttons with Now playing last of the three, the speaker and the slider,
+// left to right on one line and none over another, all inside the cell
+// and clear of the transport. The lyrics button stands before the panel
+// buttons, as it did before them. From md to lg the cell has no time.
+func TestTheBarsRightCellInOrder(t *testing.T) {
+	for _, w := range []int{1600, 1280, 1024, 1023, 900, 768} {
+		_, tt, _ := newTestShell(t, w, 800, false)
+		arrive(tt)
+		labels := []string{"Lyrics", "Toggle devices", "Toggle queue", "Toggle now playing", "Mute", "Volume"}
+		side := float32(barSideMD)
+		if w >= bpLG {
+			labels = append([]string{"2:31 /", "Show time left"}, labels...)
+			side = barSideLG
+		}
+		repeat := place(t, tt, "Repeat off")
+		prev := ui.Rect{X: repeat.X + repeat.W}
+		mid := repeat.Y + repeat.H/2
+		for i, label := range labels {
+			r := place(t, tt, label)
+			if r.X < prev.X+prev.W {
+				t.Errorf("%d wide: %q at %+v runs into what stands before it, %+v", w, label, r, prev)
+			}
+			if i == 0 && r.X < float32(w)-16-side {
+				t.Errorf("%d wide: %q starts at %.1f, outside the cell from %.1f", w, label, r.X, float32(w)-16-side)
+			}
+			if c := r.Y + r.H/2; c < mid-1 || c > mid+1 {
+				t.Errorf("%d wide: %q is centered at y=%.1f, the transport at %.1f", w, label, c, mid)
+			}
+			prev = r
+		}
+		if prev.X+prev.W != float32(w)-16 {
+			t.Errorf("%d wide: the slider ends at %.1f, the bar's padding at %d", w, prev.X+prev.W, w-16)
+		}
+	}
+}
+
+// Below md the bar's panel buttons are in its More sheet, and the panel's
+// is there after the queue's.
+func TestNowPlayingButtonInTheMoreSheet(t *testing.T) {
+	s, tt, _ := newTestShell(t, 420, 800, false)
+	if _, ok := tt.Find("Toggle now playing"); ok {
+		t.Fatal("the narrow bar seats the panel's button inline")
+	}
+	tap(t, tt, "More controls")
+	queue, now := place(t, tt, "Toggle queue"), place(t, tt, "Toggle now playing")
+	if now.X < queue.X+queue.W {
+		t.Errorf("in the sheet the queue's button is at %+v and now playing's at %+v", queue, now)
+	}
+	tap(t, tt, "Toggle now playing")
+	if !s.nowPlayingOpen || s.moreOpen {
+		t.Errorf("after the sheet's button: panel open %v, sheet open %v", s.nowPlayingOpen, s.moreOpen)
+	}
+}
+
+// The close button shuts it.
+func TestNowPlayingPanelCloses(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	openNowPlaying(t, s, tt)
+	tap(t, tt, "Close now playing")
+	if s.nowPlayingOpen || tt.HasText("ABOUT THE ARTIST") {
+		t.Errorf("the panel stayed up: open %v", s.nowPlayingOpen)
+	}
+}
+
+// The lyrics card follows the song: the line being sung is its first, and
+// between two verses it holds the lines to come.
+func TestNowPlayingLyricsFollowTheSong(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 1100, false)
+	openNowPlaying(t, s, tt)
+	// The card asks for its own next frame: nothing else moves the window
+	// here but the clock.
+	tt.Advance(20 * time.Second) // 2:50
+	want := []string{"I was never good at letting go", "I was never good at it at all", "Pale moonlight on the water", "And the hallway keeps your shadow still"}
+	if got := nowLines(t, tt); !slices.Equal(got, want) {
+		t.Errorf("at 2:50 the card holds %q, want %q", got, want)
+	}
+	// The last line: the card is as tall with one line as with four, so
+	// the cards under it stay where they were.
+	before := place(t, tt, "ABOUT THE ARTIST")
+	playing(s, tt, &fixtureSongs[3], 200_000)
+	if got := nowLines(t, tt); !slices.Equal(got, []string{"And the hallway keeps your shadow still"}) {
+		t.Errorf("at 3:20 the card holds %q, want the last line alone", got)
+	}
+	if after := place(t, tt, "ABOUT THE ARTIST"); after != before {
+		t.Errorf("the artist's card moved from %+v to %+v as the lyrics ran out", before, after)
+	}
+}
+
+// What the card holds, by where the song is. The first line is lit only
+// when it is the one being sung.
+func TestNowLyricWindow(t *testing.T) {
+	lines := func(words ...string) []types.LyricsLine {
+		out := make([]types.LyricsLine, len(words))
+		for i, w := range words {
+			out[i].Words = w
+		}
+		return out
+	}
+	all := lines("one", "two", "", "three", "four", "five")
+	for _, tc := range []struct {
+		name   string
+		active int
+		want   []string
+		sung   bool
+	}{
+		{"before the first line, and lyrics with no times", -1, []string{"one", "two", "three", "four"}, false},
+		{"on a line", 1, []string{"two", "three", "four", "five"}, true},
+		{"on a gap between verses", 2, []string{"three", "four", "five"}, false},
+		{"on the last line", 5, []string{"five"}, true},
+	} {
+		got, sung := nowLyricWindow(all, tc.active)
+		if !slices.Equal(got, tc.want) || sung != tc.sung {
+			t.Errorf("%s: %q sung %v, want %q sung %v", tc.name, got, sung, tc.want, tc.sung)
+		}
+	}
+	if got, _ := nowLyricWindow(lines("", " "), -1); len(got) != 0 {
+		t.Errorf("lyrics with no words gave %q", got)
+	}
+}
+
+// Lyrics with no times show the song's first lines.
+func TestNowPlayingLyricsWithoutTimes(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 1100, false)
+	playing(s, tt, &fixtureSongs[0], 90_000)
+	openNowPlaying(t, s, tt)
+	want := []string{"You talk in your sleep again", "Half a name and a room number", "I don't ask who you're calling", "I just turn the light back off"}
+	if got := nowLines(t, tt); !slices.Equal(got, want) {
+		t.Errorf("the card holds %q, want %q", got, want)
+	}
+}
+
+// A card with nothing to say is not drawn: no lyrics, lyrics that failed,
+// no credits, credits that failed, nothing queued. The others stand, and
+// nothing is said of the one that isn't there.
+func TestNowPlayingCardWithNothingToSayIsNotDrawn(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		arrange func(f *fixture)
+		song    *types.Track
+		without string
+	}{
+		{"a song with no lyrics", nil, &fixtureSongs[4], "LYRICS"},
+		{"lyrics that could not be read", nil, &fixtureSongs[5], "LYRICS"},
+		{"a song with no credits", func(f *fixture) { f.conn.creditsNone = true }, &fixtureSongs[3], "CREDITS"},
+		{"credits that could not be read", func(f *fixture) { f.conn.creditsFail = true }, &fixtureSongs[3], "CREDITS"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, tt, _ := newTestShell(t, 1280, 1100, false)
+			if tc.arrange != nil {
+				tc.arrange(s.b.(*fixture))
+			}
+			playing(s, tt, tc.song, 1_000)
+			openNowPlaying(t, s, tt)
+			for _, card := range nowCards {
+				if got := shows(tt, card); got != (card != tc.without) {
+					t.Errorf("the %s card drawn: %v, among %q", card, got, tt.Texts())
+				}
+			}
+			if len(s.toasts.items) != 0 {
+				t.Errorf("the panel toasted %+v for a card it had nothing to put in", s.toasts.items)
+			}
+		})
+	}
+	t.Run("nothing queued", func(t *testing.T) {
+		s, tt, _ := newTestShell(t, 1280, 1100, false)
+		openNowPlaying(t, s, tt)
+		s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]})
+		settle(tt)
+		for _, card := range nowCards {
+			if got := shows(tt, card); got != (card != "NEXT IN QUEUE") {
+				t.Errorf("the %s card drawn: %v, among %q", card, got, tt.Texts())
+			}
+		}
+	})
+	// An artist whose listeners aren't known keeps the card, which has the
+	// name to say, and the line for the number is blank.
+	t.Run("listeners not known", func(t *testing.T) {
+		s, tt, _ := newTestShell(t, 1280, 1100, false)
+		song := fixtureSongs[3]
+		song.Artists = []types.Artist{{ID: "ar-unheard", Name: "Nobody Yet"}}
+		playing(s, tt, &song, 1_000)
+		openNowPlaying(t, s, tt)
+		if !shows(tt, "ABOUT THE ARTIST") || !tt.HasText("Nobody Yet") {
+			t.Fatalf("no card for the artist among %q", tt.Texts())
+		}
+		for _, text := range tt.Texts() {
+			if strings.Contains(text, "monthly listeners") {
+				t.Errorf("a number nobody gave: %q", text)
+			}
+		}
+	})
+}
+
+// slowLyrics holds the lyrics back until its gate opens.
+type slowLyrics struct {
+	Backend
+	gate chan struct{}
+}
+
+func (b *slowLyrics) GetLyrics(uri string) (*types.Lyrics, error) {
+	holdOn(b.gate)
+	return b.Backend.GetLyrics(uri)
+}
+
+// The cards come together, when the lyrics and the credits are both known:
+// one arriving after another would push the rest down the panel.
+func TestNowPlayingCardsArriveTogether(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 1100, false)
+	gate := make(chan struct{})
+	s.b = &slowLyrics{Backend: s.b, gate: gate}
+	openNowPlaying(t, s, tt)
+	for _, card := range nowCards {
+		if shows(tt, card) {
+			t.Errorf("the %s card is drawn while the lyrics are still out", card)
+		}
+	}
+	if !tt.HasText("Pale Moonlight") {
+		t.Errorf("the song's name waits on the reads: %q", tt.Texts())
+	}
+	openGate(gate)
+	arrive(tt)
+	for _, card := range nowCards {
+		if !shows(tt, card) {
+			t.Errorf("no %s card once the lyrics were back", card)
+		}
+	}
+
+	// The next song's cards wait the same way, and the last song's are
+	// not left standing under its name meanwhile.
+	gate = make(chan struct{})
+	s.b = &slowLyrics{Backend: s.b, gate: gate}
+	playing(s, tt, &fixtureSongs[0], 0)
+	for _, card := range nowCards {
+		if shows(tt, card) {
+			t.Errorf("the %s card is the last song's, under the next one's name", card)
+		}
+	}
+	openGate(gate)
+	arrive(tt)
+	if got := nowLines(t, tt); len(got) == 0 || got[0] != "You talk in your sleep again" {
+		t.Errorf("the next song's lyrics card holds %q", got)
+	}
+}
+
+// Each card's link goes to the whole of what the card is about.
+func TestNowPlayingLinks(t *testing.T) {
+	t.Run("Show lyrics opens the lyrics view", func(t *testing.T) {
+		s, tt, _ := newTestShell(t, 1280, 1100, false)
+		openNowPlaying(t, s, tt)
+		tap(t, tt, "Show lyrics")
+		// The view is the page, which the panel lies over: it shuts.
+		if !s.lyricsOpen || s.nowPlayingOpen {
+			t.Errorf("lyrics open %v, panel open %v", s.lyricsOpen, s.nowPlayingOpen)
+		}
+		if _, ok := tt.Find("Close lyrics"); !ok {
+			t.Errorf("no lyrics view among %q", tt.Texts())
+		}
+	})
+	t.Run("Open artist opens the artist's page", func(t *testing.T) {
+		s, tt, _ := newTestShell(t, 1280, 1100, false)
+		openNowPlaying(t, s, tt)
+		tap(t, tt, "Open artist Dayseeker")
+		if r := s.nav.current(); r.kind != "artist" || r.id != fixtureSongs[3].Artists[0].ID {
+			t.Errorf("the page is %+v, want the artist's", r)
+		}
+		if s.nowPlayingOpen {
+			t.Error("the panel stayed over the page it opened")
+		}
+	})
+	t.Run("Show all opens the credits dialog", func(t *testing.T) {
+		s, tt, _ := newTestShell(t, 1280, 1100, false)
+		openNowPlaying(t, s, tt)
+		if shows(tt, "Gino Sgambelluri") {
+			t.Fatal("the card names a fourth person")
+		}
+		tap(t, tt, "Show all credits")
+		if s.creditsFor == nil || s.creditsFor.URI != fixtureSongs[3].URI {
+			t.Fatalf("the credits dialog is asked for %+v", s.creditsFor)
+		}
+		// The dialog names everyone, the fourth on as well.
+		if !tt.HasText("Gino Sgambelluri") {
+			t.Errorf("no credits dialog among %q", tt.Texts())
+		}
+		// Shutting it forgets the credits it read; the card keeps its own
+		// while they are read again.
+		s.creditsFor = nil
+		tt.Frame()
+		for _, card := range nowCards {
+			if !shows(tt, card) {
+				t.Errorf("the %s card blinked as the dialog shut", card)
+			}
+		}
+	})
+	t.Run("Open queue shows the queue panel", func(t *testing.T) {
+		s, tt, _ := newTestShell(t, 1280, 1100, false)
+		openNowPlaying(t, s, tt)
+		tap(t, tt, "Open queue")
+		if !s.queueOpen || s.nowPlayingOpen || !tt.HasText("NEXT IN QUEUE (2)") {
+			t.Errorf("queue open %v, panel open %v, texts %q", s.queueOpen, s.nowPlayingOpen, tt.Texts())
+		}
+	})
+	t.Run("the next song's row plays the queue from there", func(t *testing.T) {
+		s, tt, calls := newTestShell(t, 1280, 1100, false)
+		openNowPlaying(t, s, tt)
+		drain(calls)
+		// On its artwork: the name is a link to the album.
+		row := inNowPanel(t, tt, "Neon Grave")
+		tt.ClickAt(row.X+24, row.Y+row.H/2)
+		if got := next(t, calls); got != "play-queue-at" {
+			t.Errorf("the row called %q", got)
+		}
+	})
+}
+
+// The heart is the one every row has: it takes the song out of Liked Songs
+// and puts it back.
+func TestNowPlayingHeart(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 1100, false)
+	openNowPlaying(t, s, tt)
+	// The first heart in the panel is the song's; the next is the queued
+	// row's.
+	heart := inNowPanel(t, tt, "Remove from Liked Songs")
+	if lyrics := place(t, tt, "LYRICS"); heart.Y > lyrics.Y {
+		t.Fatalf("no heart beside the song's name: the first is at %+v, under the lyrics at %+v", heart, lyrics)
+	}
+	tt.ClickAt(heart.X+heart.W/2, heart.Y+heart.H/2)
+	settle(tt)
+	if saved, _ := s.isSaved(libTrack, fixtureSongs[3].ID); saved {
+		t.Error("the heart left the song in Liked Songs")
+	}
+}
+
+// Nothing playing: the panel says so, and its button opens Search.
+func TestNowPlayingNothingPlaying(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, true)
+	openNowPlaying(t, s, tt)
+	if !shows(tt, "Nothing playing.") {
+		t.Fatalf("no word for an empty player among %q", tt.Texts())
+	}
+	for _, card := range nowCards {
+		if shows(tt, card) {
+			t.Errorf("the %s card is drawn with nothing playing", card)
+		}
+	}
+	shot(t, tt, "now-playing-idle")
+	tap(t, tt, "Find something to play")
+	if s.nav.primary() != "search" || s.nav.canBack() {
+		t.Errorf("the page is %+v, want Search", s.nav.current())
+	}
+	if s.nowPlayingOpen {
+		t.Error("the panel stayed over Search")
+	}
+}
+
+// The panel is 320 wide in a window of any width, and nothing in it runs
+// past its edges: a long name is cut, not let out.
+func TestNowPlayingFitsANarrowWindow(t *testing.T) {
+	s, tt, _ := newTestShell(t, 420, 1100, false)
+	song := fixtureSongs[3]
+	song.Name = "A Song Whose Name Goes On For A Good Deal Longer Than The Panel Is Wide"
+	song.Artists = []types.Artist{{ID: fixtureSongs[3].Artists[0].ID, Name: "An Artist Whose Name Is Every Bit As Long As The Song's Own Name Was"}}
+	playing(s, tt, &song, 150_000)
+	s.showPanel(panelNowPlaying)
+	arrive(tt)
+	for _, text := range []string{
+		"Now playing", "Close now playing", "LYRICS", "Show lyrics", "ABOUT THE ARTIST", "Open artist",
+		"CREDITS", "Show all", "Producer, vocal producer", "NEXT IN QUEUE", "Open queue",
+	} {
+		r := place(t, tt, text)
+		if r.X < 420-320 || r.X+r.W > 420 {
+			t.Errorf("%q is at %+v, outside the panel's 320", text, r)
+		}
+	}
+	// The heart keeps its place at the end of the names' line, inside the
+	// panel's padding, whatever the names' length.
+	if heart := inNowPanel(t, tt, "Remove from Liked Songs"); heart.X < 420-320 || heart.X+heart.W > 420-16 || heart.Y > place(t, tt, "LYRICS").Y {
+		t.Errorf("the heart is at %+v, outside the panel's padding or under the names' line", heart)
+	}
+	shot(t, tt, "now-playing-420")
+}
+
+// "Open Now playing when playback starts" is off unless asked for, and is
+// in Preferences, General (aria.fm-0hrx.7).
+func TestOpenNowPlayingPreference(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 900, false)
+	if s.openNowOnPlay {
+		t.Fatal("the preference is on in a window nobody set it in")
+	}
+	// Off: a play that starts leaves the panel shut.
+	s.markPending(fixtureSongs[0].URI)
+	playing(s, tt, &fixtureSongs[0], 0)
+	if s.nowPlayingOpen {
+		t.Fatal("the panel opened on a play with the preference off")
+	}
+	s.preferencesOpen = true
+	arrive(tt)
+	if !shows(tt, "Off by default. The panel also opens from its button in the bar, and stays as you left it.") {
+		t.Fatalf("no row for it in General: %q", tt.Texts())
+	}
+	clickToggle(t, tt, 1280, "Open Now playing when playback starts")
+	settle(tt)
+	if !s.openNowOnPlay {
+		t.Fatal("the switch didn't turn the preference on")
+	}
+	s.preferencesOpen = false
+	settle(tt)
+
+	// On: the play asked for here opens the panel when it starts, and not
+	// before.
+	s.markPending(fixtureSongs[4].URI)
+	settle(tt)
+	if s.nowPlayingOpen {
+		t.Fatal("the panel opened before the song started")
+	}
+	playing(s, tt, &fixtureSongs[4], 0)
+	arrive(tt)
+	if !s.nowPlayingOpen || !shows(tt, "ABOUT THE ARTIST") {
+		t.Fatalf("the panel didn't open when the play started: open %v", s.nowPlayingOpen)
+	}
+
+	// Shut by hand, it stays shut through the songs that follow on their
+	// own and through a pause.
+	tap(t, tt, "Close now playing")
+	playing(s, tt, &fixtureSongs[5], 0)
+	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[5], IsPlaying: false, ProgressMs: 5_000, RepeatState: "off"}, tt.Now())
+	settle(tt)
+	playing(s, tt, &fixtureSongs[5], 5_000)
+	if s.nowPlayingOpen {
+		t.Error("the panel came back without a play being asked for")
+	}
+
+	// The queue panel is not taken from whoever is playing from it.
+	s.showPanel(panelQueue)
+	settle(tt)
+	s.markPending(fixtureSongs[2].URI)
+	playing(s, tt, &fixtureSongs[2], 0)
+	if !s.queueOpen || s.nowPlayingOpen {
+		t.Errorf("a play from the queue: queue open %v, now playing open %v", s.queueOpen, s.nowPlayingOpen)
+	}
+}
+
+// The preference and the panel's own state are the window's, kept in
+// ui.json: the next launch finds the panel as it was left, and a default
+// is stored as nothing.
+func TestNowPlayingSurvivesARestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ui.json")
+	s, tt, _ := newTestShell(t, 1280, 900, false)
+	s.uiPrefs = loadUIPrefs(path)
+	s.applyUIPrefs()
+	s.preferencesOpen = true
+	arrive(tt)
+	clickToggle(t, tt, 1280, "Open Now playing when playback starts")
+	settle(tt)
+	s.preferencesOpen = false
+	settle(tt)
+	openNowPlaying(t, s, tt)
+
+	again, tt2, _ := newTestShell(t, 1280, 1100, false)
+	again.uiPrefs = loadUIPrefs(path)
+	again.applyUIPrefs()
+	arrive(tt2)
+	if !again.openNowOnPlay {
+		t.Error("the preference was off after a restart")
+	}
+	if !again.nowPlayingOpen || !shows(tt2, "ABOUT THE ARTIST") {
+		t.Errorf("the panel was shut after a restart it was open before: open %v", again.nowPlayingOpen)
+	}
+
+	// Shut by whatever shuts it, the queue opening in its place here, and
+	// the preference turned off: nothing stays stored.
+	tap(t, tt2, "Open queue")
+	again.openNowOnPlay = false
+	again.saveUIPrefs()
+	raw, _ := os.ReadFile(path)
+	if string(raw) != "{}\n" {
+		t.Errorf("defaults stored as %q", raw)
+	}
+}
+
+// The first people the credits card names: the first under each heading
+// before the second under any, with the narrower word for what one did
+// where the credits have it.
+func TestNowCreditsOf(t *testing.T) {
+	got := nowCreditsOf(fixtureCredits)
+	want := []nowCredit{{"Dayseeker", "Performers"}, {"Rory Rodriguez", "Writers"}, {"Daniel Braunstein", "Producer, vocal producer"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	// Fewer than three, and a heading with nobody under it.
+	few := &types.TrackCredits{Roles: []types.CreditRole{
+		{Title: "Performers", Artists: []types.CreditArtist{{Name: "One"}, {Name: ""}, {Name: "Two"}}},
+		{Title: "Writers"},
+	}}
+	if got := nowCreditsOf(few); !slices.Equal(got, []nowCredit{{"One", "Performers"}, {"Two", "Performers"}}) {
+		t.Errorf("got %+v", got)
+	}
+	if got := nowCreditsOf(&types.TrackCredits{}); len(got) != 0 {
+		t.Errorf("credits with nobody in them gave %+v", got)
+	}
+}

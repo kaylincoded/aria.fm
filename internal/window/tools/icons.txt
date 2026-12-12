@@ -30,6 +30,7 @@ music
 music-2
 palette
 panel-left
+panel-right
 pause
 play
 plus
