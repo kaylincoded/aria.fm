@@ -9,14 +9,14 @@ import (
 // route is types/ui.ts's Route: the two primaries, and the detail pages
 // pushed over them.
 type route struct {
-	kind string // "library" | "search" | "album" | "artist" | "playlist" | "station" | "show" | "episode"
+	kind string // "library" | "search" | "stats" | "album" | "artist" | "playlist" | "station" | "show" | "episode"
 	id   string // the entity id; for "station", the seed URI
 	// dup counts the copies of this route already below it in the stack,
 	// set by navigate: album → artist → the same album is two pages.
 	dup int
 }
 
-func (r route) primary() bool { return r.kind == "library" || r.kind == "search" }
+func (r route) primary() bool { return r.kind == "library" || r.kind == "search" || r.kind == "stats" }
 
 // key is routeKey: a page's identity, for its state and its scroll.
 func (r route) key() string {

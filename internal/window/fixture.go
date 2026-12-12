@@ -47,6 +47,12 @@ type fixture struct {
 	// savedFetches counts GetSavedTracks pages asked for, which a library
 	// that remounts asks for again (e2e/degraded.spec.ts).
 	savedFetches atomic.Int32
+	// stats is the listening history (fixture_stats.go), and statsErr
+	// fails the Stats page's read of it.
+	stats    fixtureStats
+	statsErr error
+	// lastPlay is the last request Play was given.
+	lastPlay atomic.Pointer[types.PlayRequest]
 }
 
 func newFixture() *fixture {
@@ -202,6 +208,9 @@ func loadFixture(s *Shell, now time.Time, idle bool) {
 		put(s.art)
 	}
 	s.acct = account{signedIn: true, session: "connected", version: "0.5.0"}
+	if f, ok := s.b.(*fixture); ok {
+		f.stats.end = now
+	}
 	s.acct.setCache(s.b.GetCacheStats())
 	// The session has been settled since before the window opened, and the
 	// reachability axis reads whatever the fixture holds (aria.fm-epux.8).

@@ -23,6 +23,9 @@ type trackRowOpts struct {
 	onAddToQueue func(uri string)
 	// highlight emphasizes a filter's match (lib/libraryFilter's Emph).
 	highlight string
+	// trailing stands where the duration does, when set: the Stats page's
+	// plays (aria.fm-wl67.4).
+	trailing string
 }
 
 // trackRow is TrackRow.tsx: artwork or the track number with the
@@ -187,6 +190,11 @@ func (s *Shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 			// the padding, but a picture's edge reads where text 8 DIPs
 			// from the fill reads cramped.
 			trail := (size - leadGlyph) / 2
+			if o.trailing != "" {
+				textXS.on(ui.Text(c, o.trailing).Padding(0, trail, 0, 8).TextAlign(ui.End).Font(fontMono)).
+					TextColor(k.MutedForeground).FontFeatures("tnum").Shrink(0).NoWrap()
+				return
+			}
 			textXS.on(ui.Text(c, fmtTime(t.DurationMs)).Width(dw+trail).Padding(0, trail, 0, 0).TextAlign(ui.End).Font(fontMono)).
 				TextColor(k.MutedForeground).FontFeatures("tnum").Shrink(0)
 		})

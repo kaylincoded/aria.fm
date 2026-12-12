@@ -6,6 +6,7 @@ import "aria.fm/pkg/types"
 // keeps its own data, and these ask each in turn.
 
 func (f *fixture) Play(req types.PlayRequest) error {
+	f.lastPlay.Store(&req)
 	if req.ContextURI != "" {
 		f.record("play-context")
 	} else {
@@ -21,6 +22,9 @@ func (f *fixture) GetAlbum(id string) (*types.Album, error) {
 		return f.albumTrackAlbum(id)
 	}
 	if a, err := f.artistTrackAlbum(id); err == nil {
+		return a, nil
+	}
+	if a := fixtureStatsAlbums[id]; a != nil {
 		return a, nil
 	}
 	return f.albumTrackAlbum(id)

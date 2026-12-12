@@ -301,6 +301,11 @@ The UI reads stats through App, never the store: `App.StatsOverview`
 `history.Overview` (totals beside the range before, the top of each list,
 the clocks and the days). The stats are readable while recording is switched
 off, and `app.ErrNoHistory` says no log is connected at all.
+The Stats page (`internal/window/page_stats.go`) draws that one answer and
+asks again on each visit, so a play recorded meanwhile is counted. The
+fixture answers from a real play log held in memory
+(`internal/window/fixture_stats.go`), so tests and `-fixture` run the same
+queries the live app does.
 
 ### Self-update
 `internal/updater` checks the GitLab releases API, picks the asset for this
