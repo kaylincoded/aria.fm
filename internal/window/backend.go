@@ -34,6 +34,7 @@ type Backend interface {
 	CheckSavedTracks(ids []string) ([]bool, error)
 	ClearCache() error
 	CreatePlaylist(name, description string) (*types.Playlist, error)
+	Devices() (*app.Devices, error)
 	DismissWhatsNew() error
 	FollowArtists(ids []string) error
 	FollowPlaylist(playlistID string) error
@@ -79,6 +80,7 @@ type Backend interface {
 	Pause() error
 	PendingWhatsNew() *whatsnew.Notes
 	Play(req types.PlayRequest) error
+	PlayOn(deviceID string) error
 	PlayFromLibrary(trackURI string) error
 	PlayQueueAt(uri string) error
 	PlayStation(seedURI string, trackURIs []string) error

@@ -134,6 +134,9 @@ func WireEvent(name string, data any) Event {
 		return ExplicitSkipped{t}
 	case "history:recorded":
 		return PlayRecorded{}
+	case "playback:elsewhere":
+		d, _ := data.(*types.Device)
+		return PlayingElsewhere{d}
 	}
 	p, _ := data.(string)
 	return PlayerReported{Name: name, Data: p}

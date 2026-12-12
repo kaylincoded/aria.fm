@@ -157,5 +157,9 @@ func listenAll() listenerTable {
 	on(t, func(e *emitter, ev app.VolumeChanged, at time.Time) {
 		e.s.takeVolume(ev.Percent, at)
 	})
+	// Where the sound is when it is not here (aria.fm-0hrx.5).
+	on(t, func(e *emitter, ev app.PlayingElsewhere, _ time.Time) {
+		e.s.setElsewhere(ev.Device)
+	})
 	return t
 }

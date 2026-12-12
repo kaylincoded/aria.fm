@@ -146,6 +146,12 @@ func (s *Shell) keymap(c *ui.Context) {
 		s.nav.forward()
 		return
 	}
+	// Alt+Shift+D is the devices panel, the chord the approved frame gives
+	// it (aria.fm-0hrx.5). Like the volume's it is no row of the table.
+	if c.Shortcut(ui.Alt|ui.Shift, ui.KeyD) {
+		s.togglePanel(panelDevices)
+		return
+	}
 	// The compact bar's More sheet takes Escape before anything else does,
 	// and alone: NowPlayingBar's listener captures the key and stops it, or
 	// the press would also close lyrics or pop the page under the sheet

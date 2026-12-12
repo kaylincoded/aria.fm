@@ -55,6 +55,9 @@ func TestThemeTileIsTheFrontendsHeight(t *testing.T) {
 // square, spread `justify-around` in the sheet's 214 of room (w-60 less a
 // 1px border and p-3 each side). The first three were the transport's p-1
 // here, 24 square: smaller to hit, and each a few pixels off its place.
+//
+// The devices button is a fifth, before the queue's, which the 0.8.x app
+// did not have (aria.fm-0hrx.5): the same size, in the same spread.
 func TestMoreSheetButtonsAreTheFrontendsSize(t *testing.T) {
 	s, tt, _ := newTestShell(t, 420, 800, false)
 	s.moreOpen = true
@@ -64,14 +67,15 @@ func TestMoreSheetButtonsAreTheFrontendsSize(t *testing.T) {
 	// right-2, w-60, then the border and the padding.
 	inner := float32(420 - 8 - 240 + 1 + 12)
 	const room, button = 240 - 2 - 24, 32
-	around := float32(room-4*button) / 4
-	for i, label := range []string{"Enable shuffle", "Repeat off", "Toggle lyrics", "Toggle queue"} {
+	labels := []string{"Enable shuffle", "Repeat off", "Toggle lyrics", "Toggle devices", "Toggle queue"}
+	around := float32(room-len(labels)*button) / float32(len(labels))
+	for i, label := range labels {
 		b := found(t, tt, label)
 		if !near1(b.W, button) || !near1(b.H, button) {
 			t.Errorf("the sheet's %q is %.1f by %.1f, the 0.8.x app's is 32 by 32", label, b.W, b.H)
 		}
 		if want := inner + around/2 + float32(i)*(button+around); !near1(b.X, want) {
-			t.Errorf("the sheet's %q is at x=%.2f, the 0.8.x app's at %.2f", label, b.X, want)
+			t.Errorf("the sheet's %q is at x=%.2f, its place in the spread is %.2f", label, b.X, want)
 		}
 		if !near1(b.Y, queue.Y) {
 			t.Errorf("the sheet's %q is at y=%.1f, the queue button beside it at %.1f", label, b.Y, queue.Y)
