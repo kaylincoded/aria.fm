@@ -287,6 +287,15 @@ time, how streams ended and where they were started from, and how long the
 listening ran in one sitting. Days and periods are cut in Go, in the
 listener's time zone; SQLite only knows the process's.
 
+`browse.go` pages through the log newest first (`Find`), by a cursor of start
+time and row id so plays that share a start are never lost between pages, and
+narrows a page by text matched against track, artist and album names with
+case and accents folded. `export.go` writes the whole log as JSON Lines under
+a versioned header, or as CSV for a spreadsheet, and `Import` reads the JSON
+Lines back: checked whole before anything is stored, and adding only the plays
+the log does not have, so a history can move between machines. A provider's
+own export format is not read here.
+
 ### Self-update
 `internal/updater` checks the GitLab releases API, picks the asset for this
 platform and architecture, and verifies its minisign signature against
