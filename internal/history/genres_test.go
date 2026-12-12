@@ -129,6 +129,9 @@ func TestSetArtistGenres(t *testing.T) {
 	if err := s.SetArtistGenres("", []string{"rock"}, at); err != nil {
 		t.Errorf("no ref: %v", err)
 	}
+	if got, learned, err := s.ArtistGenres(""); err != nil || learned || got != nil {
+		t.Errorf("no ref, and still recorded: %v, learned %v, err=%v", got, learned, err)
+	}
 	if got, err := s.TopGenres(counted, ByCount, 0, 0); err != nil || len(got) != 1 || got[0].Name != "emo" {
 		t.Errorf("ranked after all that: %v err=%v", ranking(got), err)
 	}
@@ -168,6 +171,14 @@ func TestArtistsWithoutGenres(t *testing.T) {
 	}
 	if got := list(at.Add(time.Millisecond), 0); !reflect.DeepEqual(got, []string{"artist:b"}) {
 		t.Errorf("B's empty answer is older than asked for: %v", got)
+	}
+	// Asked again two hours on, with none again: it is that answer's age
+	// that counts from then on.
+	if err := s.SetArtistGenres("artist:b", nil, at.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(at.Add(time.Hour), 0); len(got) != 0 {
+		t.Errorf("B was asked again since: %v", got)
 	}
 }
 
