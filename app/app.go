@@ -151,8 +151,12 @@ type App struct {
 	// same artist (monthly listeners + related artists ride one flight).
 	overviewFlight singleflight.Group
 
-	// The desktop around the app.
-	mpris *mpris.Server
+	// The desktop around the app. mpris is nil while the bridge is off or
+	// could not start; mprisMu guards it, and is held over every call on
+	// the server, so that one switched off is not written to as it closes
+	// (aria.fm-0hrx.22).
+	mprisMu sync.Mutex
+	mpris   *mpris.Server
 	// raiseWindow and quitApp are the host's (ConnectWindow), nil without a
 	// window.
 	raiseWindow, quitApp func()
@@ -317,7 +321,7 @@ func (a *App) Startup() {
 		a.applyEQ(s.Audio.EQ)
 		a.applyMono(s.Audio.Mono)
 	}
-	a.startMPRIS()
+	a.applyMediaControls(a.mediaControlsOn())
 	// The loops live as long as the app: a panic in one ends it rather
 	// than leave a dead loop behind a live window (aria.fm-supe.4). The
 	// update check is one-shot work.
@@ -329,9 +333,7 @@ func (a *App) Startup() {
 
 func (a *App) Shutdown() {
 	appLog.Info("aria.fm shutting down")
-	if a.mpris != nil {
-		_ = a.mpris.Close()
-	}
+	a.applyMediaControls(false)
 	if np := a.nowplaying.Load(); np != nil {
 		_ = np.Close()
 	}
