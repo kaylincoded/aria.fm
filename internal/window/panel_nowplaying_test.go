@@ -205,7 +205,10 @@ func TestNowPlayingLyricsFollowTheSong(t *testing.T) {
 	// The card asks for its own next frame: nothing else moves the window
 	// here but the clock.
 	tt.Advance(20 * time.Second) // 2:50
-	want := []string{"I was never good at letting go", "I was never good at it at all", "Pale moonlight on the water", "And the hallway keeps your shadow still"}
+	// The fourth line, too long for the card's width, wraps to two rows and
+	// so is left for the next lines; the card never cuts one short
+	// (aria.fm-0hrx.29).
+	want := []string{"I was never good at letting go", "I was never good at it at all", "Pale moonlight on the water"}
 	if got := nowLines(t, tt); !slices.Equal(got, want) {
 		t.Errorf("at 2:50 the card holds %q, want %q", got, want)
 	}
@@ -215,6 +218,9 @@ func TestNowPlayingLyricsFollowTheSong(t *testing.T) {
 	playing(s, tt, &fixtureSongs[3], 200_000)
 	if got := nowLines(t, tt); !slices.Equal(got, []string{"And the hallway keeps your shadow still"}) {
 		t.Errorf("at 3:20 the card holds %q, want the last line alone", got)
+	}
+	if r := found(t, tt, "And the hallway keeps your shadow still"); r.H < 2*nowLyricSize.line-1 {
+		t.Errorf("the long last line is %v high: one row, cut short", r.H)
 	}
 	if after := place(t, tt, "ABOUT THE ARTIST"); after != before {
 		t.Errorf("the artist's card moved from %+v to %+v as the lyrics ran out", before, after)
@@ -695,5 +701,22 @@ func TestNowPlayingAutoplayNameFits(t *testing.T) {
 	}
 	if after := inNowPanel(t, tt, "Remove from Liked Songs"); after.X != heart.X || after.W != heart.W {
 		t.Errorf("the heart moved from %+v to %+v", heart, after)
+	}
+}
+
+// The card holds whole lines up to its rows; the first stays however long.
+func TestNowLyricFit(t *testing.T) {
+	rows := map[string]int{"a": 1, "bb": 2, "ccc": 3, "huge": 6}
+	of := func(l string) int { return rows[l] }
+	for _, tc := range []struct{ in, want []string }{
+		{[]string{"a", "a", "a", "a"}, []string{"a", "a", "a", "a"}},
+		{[]string{"bb", "a", "a", "a"}, []string{"bb", "a", "a"}},
+		{[]string{"a", "ccc", "a"}, []string{"a", "ccc"}},
+		{[]string{"a", "a", "ccc"}, []string{"a", "a"}},
+		{[]string{"huge", "a"}, []string{"huge"}},
+	} {
+		if got := nowLyricFit(tc.in, of); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: %q, want %q", tc.in, got, tc.want)
+		}
 	}
 }

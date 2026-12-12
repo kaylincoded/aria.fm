@@ -1,6 +1,7 @@
 package window
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -239,8 +240,9 @@ func (s *Shell) nowCard(c *ui.Context, key, title, link, linkLabel string, onLin
 
 // nowLyrics is the lyrics card: the line being sung and the ones after it,
 // or the song's first lines where the lyrics are not timed. The card keeps
-// the height of its four lines whatever it holds, and each line is one
-// line long, so a long one does not move what is under the card.
+// the height of its four lines whatever it holds, so what is under it
+// never moves. A long line wraps, and the card holds the whole lines that
+// fit in it, never one cut short (aria.fm-0hrx.29).
 func (s *Shell) nowLyrics(c *ui.Context, st *nowPanel) {
 	k := &s.k
 	ly := st.ly
@@ -255,6 +257,14 @@ func (s *Shell) nowLyrics(c *ui.Context, st *nowPanel) {
 		}
 	}
 	lines, sung := nowLyricWindow(ly.Lines, active)
+	// A line's rows are its height wrapped to the card's width over the
+	// height of one row, both at the font's own line height.
+	span := func(text string) ui.Span { return ui.Span{Text: text, Font: fontSans, Size: nowLyricSize.px} }
+	_, row := c.MeasureText(0, span("Ag"))
+	lines = nowLyricFit(lines, func(line string) int {
+		_, h := c.MeasureText(nowLyricRoom, span(line))
+		return max(1, int(math.Round(float64(h/max(row, 1)))))
+	})
 	if len(lines) == 0 {
 		return
 	}
@@ -267,7 +277,7 @@ func (s *Shell) nowLyrics(c *ui.Context, st *nowPanel) {
 				if sung && i == 0 {
 					ink = k.Foreground
 				}
-				nowLyricSize.on(ui.Text(c.Key(i), line)).TextColor(ink).SingleLine().MinWidth(0)
+				nowLyricSize.on(ui.Text(c.Key(i), line)).TextColor(ink).MinWidth(0).MaxLines(nowLyricLines)
 			}
 		})
 	})
@@ -287,6 +297,25 @@ func lyricTimes(ly *types.Lyrics) (startMs []int, synced bool) {
 		synced = synced || i > 0 && ms > 0
 	}
 	return startMs, synced && ly.SyncType == "LINE_SYNCED"
+}
+
+// nowLyricRoom is the width a line of the lyrics card has: the panel's,
+// less its border, the body's padding and the scroll bar's room, and the
+// card's padding and border.
+const nowLyricRoom = panelW - 1 - 2*16 - scrollGutter - 2*14 - 2
+
+// nowLyricFit is the first of lines, in order, whose wrapped rows (as rows
+// counts them) fill the card's nowLyricLines and no more. The first line
+// is always kept: a line longer than the card shows as much as fits.
+func nowLyricFit(lines []string, rows func(string) int) []string {
+	used := 0
+	for i, line := range lines {
+		used += rows(line)
+		if used > nowLyricLines && i > 0 {
+			return lines[:i]
+		}
+	}
+	return lines
 }
 
 // nowLyricWindow is the lines the lyrics card shows: from the active line
