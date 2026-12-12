@@ -14,18 +14,34 @@ import (
 // cards the Library tabs and the Search results both show
 // (aria.fm-epux.5).
 
-// gridColumns is EntityCards' Grid: grid-cols-2 sm:grid-cols-3
-// md:grid-cols-4 lg:grid-cols-5.
-func gridColumns(w float32) int {
-	switch {
-	case w >= bpLG:
-		return 5
-	case w >= bpMD:
-		return 4
-	case w >= bpSM:
-		return 3
-	}
-	return 2
+// cardMin is the narrowest a card stands in any grid of them: a row holds
+// as many as fit at cardMin or wider, and its cards share it equally, so
+// a grid fills its page at every width with whole cards, rather than
+// stretching five across a wide window (aria.fm-0hrx.34).
+const cardMin = 210
+
+// cardGap is the room between two cards of a grid, across and down, but
+// for the Stats pages' rows (statsRowGap).
+const cardGap = 16
+
+// cardColumns is how many cards stand in a row of a page w wide whose grid
+// is px in from either side, with the scrollbar's gutter at its right, the
+// cards gap apart: as many as fit at cardMin or wider, and two at the
+// least. Every card grid asks it (aria.fm-0hrx.34).
+func (s *Shell) cardColumns(w, px, gap float32) int {
+	return cardsAcross(s.pageWidth(w)-2*px-scrollGutter, gap)
+}
+
+// pageColumns is cardColumns of a grid px-4 sm:px-6 in from either side,
+// cardGap apart: the Library's tabs, an artist page's sections and the
+// row under an album's tracks.
+func (s *Shell) pageColumns(w float32) int {
+	return s.cardColumns(w, libraryPadX(w), cardGap)
+}
+
+// cardsAcross is cardColumns of a grid room wide.
+func cardsAcross(room, gap float32) int {
+	return max(2, int((room+gap)/(cardMin+gap)))
 }
 
 // cardGrid is Grid, built as a list of rows so a library of thousands of
@@ -42,12 +58,12 @@ func gridColumns(w float32) int {
 // because its rows changed, has the rows in view and asks for theirs
 // (aria.fm-i24e.24, firstRows).
 func (s *Shell) cardGrid(c *ui.Context, st *ui.ListState, w float32, n int, card func(i int), empty func()) {
-	cols := gridColumns(w)
-	rows := (n + cols - 1) / cols
 	px := libraryPadX(w)
+	cols := s.pageColumns(w)
+	rows := (n + cols - 1) / cols
 	st.Key = func(row int) any { return row * cols }
 	ui.List(c, st, rows, s.art.firstRows(st, func(row int) {
-		ui.Row(c).Gap(16).AlignItems(ui.Start).Children(func() {
+		ui.Row(c).Gap(cardGap).AlignItems(ui.Start).Children(func() {
 			for col := range cols {
 				i := row*cols + col
 				ui.Column(c).Key(col).Grow(1).Basis(0).MinWidth(0).Children(func() {
@@ -57,7 +73,7 @@ func (s *Shell) cardGrid(c *ui.Context, st *ui.ListState, w float32, n int, card
 				})
 			}
 		})
-	})).Grow(1).Padding(4, px+scrollGutter, 24, px).Gap(16).Children(func() {
+	})).Grow(1).Padding(4, px+scrollGutter, 24, px).Gap(cardGap).Children(func() {
 		if n == 0 && empty != nil {
 			empty()
 		}
@@ -67,11 +83,10 @@ func (s *Shell) cardGrid(c *ui.Context, st *ui.ListState, w float32, n int, card
 // cardRows is Grid for a page that holds its own scroll and knows its
 // items are few — a search's page of twenty. The Library's tabs use
 // cardGrid instead, which builds only the rows in view (aria.fm-epux.4).
-func (s *Shell) cardRows(c *ui.Context, key string, w float32, n int, card func(i int)) {
-	cols := gridColumns(w)
-	ui.Column(c.Key(key)).Gap(16).Children(func() {
+func (s *Shell) cardRows(c *ui.Context, key string, cols, n int, card func(i int)) {
+	ui.Column(c.Key(key)).Gap(cardGap).Children(func() {
 		for row := range (n + cols - 1) / cols {
-			ui.Row(c).Key(row).Gap(16).AlignItems(ui.Start).Children(func() {
+			ui.Row(c).Key(row).Gap(cardGap).AlignItems(ui.Start).Children(func() {
 				for col := range cols {
 					i := row*cols + col
 					ui.Column(c).Key(col).Grow(1).Basis(0).MinWidth(0).Children(func() {
@@ -233,14 +248,14 @@ func (s *Shell) cardCover(c *ui.Context, url, alt string, radius float32, zooms,
 const cardZoom = 1.05
 
 // skeletonGrid is Skeleton.tsx's SkeletonGrid: placeholder cards while a
-// tab's whole-library fetch is out.
-func (s *Shell) skeletonGrid(c *ui.Context, w float32, n int, round bool) {
+// tab's whole-library fetch is out, n of them cols to a row.
+func (s *Shell) skeletonGrid(c *ui.Context, cols, n int, round bool) {
 	k := &s.k
 	radius := float32(rounded)
 	if round {
 		radius = roundFull
 	}
-	s.cardRows(c, "skeleton", w, n, func(int) {
+	s.cardRows(c, "skeleton", cols, n, func(int) {
 		ui.Box(c).AspectRatio(1).FillWidth().Radius(radius).Background(k.Secondary).
 			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1))
 		ui.Box(c).Height(12).WidthPercent(75).Radius(roundSM).Background(k.Secondary).Margin(8, 0, 0, 0)

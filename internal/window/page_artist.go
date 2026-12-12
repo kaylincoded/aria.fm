@@ -228,14 +228,14 @@ func (s *Shell) artistSections(c *ui.Context, st *artistState, rows []artistRow,
 	if len(top) > 0 {
 		secs = append(secs, section{key: "popular", parts: []func(){func() { s.popularSection(c, st, a, top, heroURL, w) }}, gaps: []float32{0}})
 	}
-	cols := gridColumns(w)
+	cols := s.pageColumns(w)
 	grid := func(sec *section, n int, card func(i int)) {
 		for r := range (n + cols - 1) / cols {
 			if r > 0 {
-				sec.gaps[len(sec.gaps)-1] = 16
+				sec.gaps[len(sec.gaps)-1] = cardGap
 			}
 			sec.parts = append(sec.parts, func() {
-				ui.Grid(c).Columns(cols).Gap(16).Children(func() {
+				ui.Grid(c).Columns(cols).Gap(cardGap).Children(func() {
 					for i := r * cols; i < min(n, (r+1)*cols); i++ {
 						card(i)
 					}
@@ -745,26 +745,35 @@ func (s *Shell) artistAlbumCard(c *ui.Context, key string, a *types.Album) {
 	})
 }
 
-// relatedShown is what "Fans also like" shows: collapsed to exactly two
-// complete rows, Show all revealing up to four, so no row is ever ragged at
-// any width. Fail-soft — an empty list renders nothing.
+// relatedShown is what "Fans also like" shows: collapsed to two complete
+// rows, Show all revealing up to four, so no row is ever ragged at any
+// width. A row holds as many as the width makes (aria.fm-0hrx.34), so
+// what is past the last whole row is left out. Fail-soft — an empty list
+// renders nothing.
 func (s *Shell) relatedShown(st *artistState, artists []types.Artist, w float32) []types.Artist {
-	cols := gridColumns(w)
-	shown := artists
-	if limit := cols * 4; st.showAllRelated && len(shown) > limit {
-		shown = shown[:limit]
-	} else if !st.showAllRelated && len(shown) > cols*2 {
-		shown = shown[:cols*2]
+	rows := 2
+	if st.showAllRelated {
+		rows = 4
 	}
-	return shown
+	return artists[:wholeRows(len(artists), s.pageColumns(w), rows)]
+}
+
+// wholeRows is how many of n cards stand in at most rows rows of cols:
+// whole rows only, but for a first row there are too few to fill.
+func wholeRows(n, cols, rows int) int {
+	k := min(n, rows*cols)
+	if k > cols {
+		k -= k % cols
+	}
+	return k
 }
 
 // relatedArtistsTitle is the title row of "Fans also like", with its Show
-// all when there are more than two rows.
+// all when four rows show more than two.
 func (s *Shell) relatedArtistsTitle(c *ui.Context, st *artistState, artists []types.Artist, w float32) {
 	ui.Row(c.Key("related")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 		textLG.on(ui.Text(c, "Fans also like")).FontWeight(300)
-		if len(artists) > gridColumns(w)*2 {
+		if cols := s.pageColumns(w); wholeRows(len(artists), cols, 4) > wholeRows(len(artists), cols, 2) {
 			label := "Show all"
 			if st.showAllRelated {
 				label = "Show less"

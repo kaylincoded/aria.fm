@@ -350,7 +350,7 @@ func gridCovers(t *testing.T, s *Shell, src *coverSource, n int) (fetched, shown
 	if last < first {
 		t.Fatal("the grid shows no row")
 	}
-	cols := gridColumns(1280)
+	cols := s.pageColumns(1280)
 	src.mu.Lock()
 	defer src.mu.Unlock()
 	return len(src.n), min(n, (last+1)*cols), min(n, (last+1+gridOverscan)*cols)

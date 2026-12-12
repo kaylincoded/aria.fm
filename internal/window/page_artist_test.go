@@ -150,7 +150,8 @@ func TestArtistAlbumCardPlaysAndNavigates(t *testing.T) {
 // card opens that artist.
 func TestArtistRelatedShowAllAndOpen(t *testing.T) {
 	s, h := openArtist(t, 1280, 2600)
-	// Five columns at 1280: ten of the twelve show collapsed.
+	// Four columns at 1280: eight of the twelve show collapsed, all twelve
+	// in three whole rows with Show all.
 	if h.tt.HasText("Spiritbox") {
 		t.Errorf("collapsed Fans also like shows an eleventh: %q", h.tt.Texts())
 	}

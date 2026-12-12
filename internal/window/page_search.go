@@ -185,7 +185,8 @@ func (s *Shell) searchPage(c *ui.Context, r route, w float32) {
 	case showSkeleton && (p.kind == "track" || p.kind == searchAll):
 		tail = func() { ui.Column(c).Key("skeleton").FillWidth().Children(func() { s.skeletonRows(c, 6) }) }
 	case showSkeleton:
-		tail = func() { s.skeletonGrid(c, w, 10, p.kind == "artist") }
+		cols := s.cardColumns(w, 24, cardGap)
+		tail = func() { s.skeletonGrid(c, cols, 2*cols, p.kind == "artist") }
 	case p.have && p.kind == searchAll:
 		res := p.results
 		if enter {
@@ -200,7 +201,8 @@ func (s *Shell) searchPage(c *ui.Context, r route, w float32) {
 		of := p.of
 		res, loadingMore, more := s.searchList(p, of, p.kind)
 		n := res.count(p.kind)
-		cols := gridColumns(w)
+		// The page is 24 in from either side (headedList's padding below).
+		cols := s.cardColumns(w, 24, cardGap)
 		switch {
 		case n == 0:
 			kind := p.kind
@@ -225,7 +227,7 @@ func (s *Shell) searchPage(c *ui.Context, r route, w float32) {
 			// A line of them is a row of the list, so a long result
 			// costs the lines in view.
 			kind := p.kind
-			rows, gap = (n+cols-1)/cols, 16
+			rows, gap = (n+cols-1)/cols, cardGap
 			row = func(i int) {
 				from := i * cols
 				searchCardLine(c, cols, min(cols, n-from), func(j int) { s.searchCard(c, &res, kind, from+j) })
@@ -246,7 +248,7 @@ func (s *Shell) searchPage(c *ui.Context, r route, w float32) {
 				tail = func() { s.skeletonRows(c, 2) }
 			} else {
 				round := p.kind == "artist"
-				tail = func() { s.skeletonGrid(c, w, cols, round) }
+				tail = func() { s.skeletonGrid(c, cols, cols, round) }
 			}
 		}
 	}

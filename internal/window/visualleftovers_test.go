@@ -665,32 +665,38 @@ func TestPagesKeepTheScrollbarsGutter(t *testing.T) {
 		}
 	}
 
-	// The Library's album grid at every width its columns or its padding
-	// change at: the first card's left edge, a card's width, and where the
-	// row ends.
+	// The Library's album grid at the widths the 0.8.x app's columns or
+	// padding changed at: the first card's left edge, and where the row
+	// ends, 10 short of the page's padding. The cards between are as many
+	// as fit at cardMin or wider (aria.fm-0hrx.34), no longer the 0.8.x
+	// app's count.
 	for _, c := range []struct {
-		w, cols     int
-		left, cardW float32
+		w         int
+		left, pad float32
 	}{
-		{1600, 5, 248, 250.797},
-		{1280, 5, 248, 186.797},
-		{1100, 5, 248, 150.797},
-		{800, 4, 248, 117.5},
-		{622, 2, 72, 254},
-		{420, 2, 16, 181},
+		{1600, 248, 24},
+		{1280, 248, 24},
+		{1100, 248, 24},
+		{800, 248, 24},
+		{622, 72, 16},
+		{420, 16, 16},
 	} {
 		s, tt, _ := newTestShell(t, c.w, 800, false)
 		s.tab = "albums"
 		settleMotion(tt)
 		shot(t, tt, "leftover-gutter-albums-"+itoa(c.w))
 		albums, _ := s.b.GetSavedAlbumsAll()
-		first, last := found(t, tt, albums[0].Name), found(t, tt, albums[c.cols-1].Name)
-		at := itoa(c.w) + " wide, " + itoa(c.cols) + " columns: "
+		cols := s.pageColumns(float32(c.w))
+		right := float32(c.w) - c.pad - scrollGutter
+		first, last := found(t, tt, albums[0].Name), found(t, tt, albums[cols-1].Name)
+		at := itoa(c.w) + " wide, " + itoa(cols) + " columns: "
 		check(at+"the first album card's left edge", first.X, c.left)
-		check(at+"an album card's width", first.W, c.cardW)
-		check(at+"the right edge of the row of cards", last.X+last.W, c.left+float32(c.cols)*c.cardW+float32(c.cols-1)*16)
+		check(at+"the right edge of the row of cards", last.X+last.W, right)
+		if want := (right - c.left - float32(cols-1)*cardGap) / float32(cols); !near1(first.W, want) {
+			t.Errorf("%san album card is %.2f wide, want %.2f", at, first.W, want)
+		}
 		if first.Y != last.Y {
-			t.Errorf("%s%q and %q are not one row", at, albums[0].Name, albums[c.cols-1].Name)
+			t.Errorf("%s%q and %q are not one row", at, albums[0].Name, albums[cols-1].Name)
 		}
 	}
 

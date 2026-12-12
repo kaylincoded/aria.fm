@@ -20,7 +20,7 @@ import (
 // fixture's own, with every artist asked about.
 func genresShell(t *testing.T, w int, genres map[string][]string) (*Shell, *ui.Tester, *fixture) {
 	t.Helper()
-	s, tt, _ := newTestShell(t, w, 2600, false)
+	s, tt, _ := newTestShell(t, w, 3000, false)
 	f := s.b.(*fixture)
 	f.stats.genres = genres
 	s.nav.reset("stats")

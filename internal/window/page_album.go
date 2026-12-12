@@ -203,7 +203,7 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 		case st.moreWaited && st.moreAt.IsZero():
 			st.moreAt = c.Now()
 		}
-		if shown, more := moreBy(all, a, gridColumns(w)); len(shown) > 0 {
+		if shown, more := moreBy(all, a, s.pageColumns(w)); len(shown) > 0 {
 			tail = func() { s.moreByShelf(c, st, by, shown, more, w) }
 		}
 	}
@@ -328,7 +328,7 @@ func (s *Shell) moreByShelf(c *ui.Context, st *albumState, by *types.Artist, sho
 				s.navArtist(by.ID)
 			}
 		})
-		ui.Grid(c).Columns(gridColumns(w)).Gap(16).Children(func() {
+		ui.Grid(c).Columns(s.pageColumns(w)).Gap(cardGap).Children(func() {
 			for i := range shown {
 				s.artistAlbumCard(c, "more-"+shown[i].ID, &shown[i])
 			}

@@ -49,7 +49,7 @@ func TestLibraryTabsShowTheirCards(t *testing.T) {
 
 // A card opens its entity, having handed the page a hint to paint with.
 func TestAlbumCardNavigates(t *testing.T) {
-	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s, tt, _ := newTestShell(t, 1280, 1200, false)
 	if err := tt.Click("ALBUMS"); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestAlbumCardNavigates(t *testing.T) {
 
 // A right-click on a card opens that entity's menu.
 func TestArtistCardMenu(t *testing.T) {
-	s, tt, calls := newTestShell(t, 1280, 800, false)
+	s, tt, calls := newTestShell(t, 1280, 1200, false)
 	if err := tt.Click("ARTISTS"); err != nil {
 		t.Fatal(err)
 	}

@@ -37,7 +37,7 @@ func (s *Shell) albumsTab(c *ui.Context, w float32, q string) {
 		case q != "":
 			s.noMatches(c)
 		case !loaded:
-			s.skeletonGrid(c, w, 10, false)
+			s.librarySkeleton(c, w, false)
 		default:
 			s.emptyState(c, "empty", thinIcon("disc-3", 1.25), 40, "No saved albums",
 				"Save an album from its page or right-click menu and it'll show up here.", nil)
@@ -59,7 +59,7 @@ func (s *Shell) artistsTab(c *ui.Context, w float32, q string) {
 		case q != "":
 			s.noMatches(c)
 		case !loaded:
-			s.skeletonGrid(c, w, 10, true)
+			s.librarySkeleton(c, w, true)
 		default:
 			s.emptyState(c, "empty", thinIcon("mic-2", 1.25), 40, "Not following anyone yet",
 				"Follow an artist from their page or right-click menu to see them here.", nil)
@@ -82,7 +82,7 @@ func (s *Shell) playlistsTab(c *ui.Context, w float32, q string) {
 		case q != "":
 			s.noMatches(c)
 		case !loaded:
-			s.skeletonGrid(c, w, 10, false)
+			s.librarySkeleton(c, w, false)
 		default:
 			s.emptyState(c, "empty", thinIcon("list-music", 1.25), 40, "No playlists",
 				"Create one from any track's "+quoted("Add to playlist")+" menu.", nil)
@@ -436,4 +436,11 @@ func (h *entityHints) trim(kind, id string, limit int, drop func(string)) {
 		ids = ids[1:]
 	}
 	h.order[kind] = ids
+}
+
+// librarySkeleton is a tab's SkeletonGrid: two whole rows of placeholder
+// cards, as many to a row as the tab's grid has (aria.fm-0hrx.34).
+func (s *Shell) librarySkeleton(c *ui.Context, w float32, round bool) {
+	cols := s.pageColumns(w)
+	s.skeletonGrid(c, cols, 2*cols, round)
 }

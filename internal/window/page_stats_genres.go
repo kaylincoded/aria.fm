@@ -319,7 +319,7 @@ func (s *Shell) statsGenreBody(c *ui.Context, g *history.GenrePage, name string,
 		s.emptyState(c, "stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
 			"Nothing played "+v.quiet(today)+".", "A longer period has more.", nil)
 	}
-	cols := statsColumns(w)
+	cols := s.statsColumns(w)
 	if n := min(len(g.Artists), cols); n > 0 {
 		s.statsSection(c, history.KindArtists, "Top artists", "", 16, n, n, func() {
 			s.statsCardRow(c, "stats-artists", cols, n, func(i int) { s.statsArtistCard(c, &g.Artists[i], i+1, v.by) })

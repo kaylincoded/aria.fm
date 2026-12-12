@@ -163,13 +163,13 @@ func (s *Shell) statsRecapBody(c *ui.Context, r *history.Recap, p history.Period
 
 	s.statsRecapChart(c, r, p)
 
-	if n := min(len(r.New), statsColumns(w)); n > 0 {
+	if n := min(len(r.New), s.statsColumns(w)); n > 0 {
 		ui.Column(c.Key("stats-section-new")).Gap(14).Children(func() {
 			textLG.on(ui.RichText(c,
 				ui.Span{Text: "New to you", Color: k.Foreground},
 				ui.Span{Text: " · " + plural(r.Firsts.Artists, "artist") + " you had not played before", Color: k.MutedForeground},
 			)).FontFeatures("tnum")
-			s.statsCardRow(c, "stats-new", statsColumns(w), n, func(i int) {
+			s.statsCardRow(c, "stats-new", s.statsColumns(w), n, func(i int) {
 				it := &r.New[i]
 				s.statsArtist(c, "stats-new-"+itoa(i), it, func() {
 					textSM.on(ui.Text(c, it.Name)).Margin(10, 0, 0, 0).SingleLine().MinWidth(0)

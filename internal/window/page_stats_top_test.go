@@ -129,15 +129,16 @@ func TestARankingReadsOnAsItIsScrolled(t *testing.T) {
 	if len(st.items) != statsTopSize || st.total != 65 || st.pages != 1 {
 		t.Fatalf("at the top: %d of %d artists in %d pages, want one page of %d", len(st.items), st.total, st.pages, statsTopSize)
 	}
-	// Six to a line as on the Overview, first to seventh and on.
+	// As many to a line as on the Overview, the line after under the first.
+	per := s.statsColumns(1600)
 	for rank, name := range map[string]string{"1": "Artist 00", "7": "Artist 06", "12": "Artist 11"} {
 		if !shows(tt, rank) || !shows(tt, name) {
 			t.Errorf("no rank %s, %s: %q", rank, name, tt.Texts())
 		}
 	}
-	first, seventh := place(t, tt, "Artist 00"), place(t, tt, "Artist 06")
-	if first.X != seventh.X || seventh.Y <= first.Y {
-		t.Errorf("the seventh artist is at %+v, the first at %+v: want it under the first", seventh, first)
+	first, under := place(t, tt, "Artist 00"), place(t, tt, fmt.Sprintf("Artist %02d", per))
+	if first.X != under.X || under.Y <= first.Y {
+		t.Errorf("artist %d is at %+v, the first at %+v: want it under the first", per+1, under, first)
 	}
 	// An artist's two tracks have fourteen plays each.
 	if !shows(tt, "28 plays") || tt.HasText(" min") {
@@ -151,10 +152,12 @@ func TestARankingReadsOnAsItIsScrolled(t *testing.T) {
 	}
 	st.list.ScrollToEnd()
 	arrive(tt)
-	// The last line is short and keeps its columns: 61 to 65.
-	last, sixtieth := place(t, tt, "Artist 64"), place(t, tt, "Artist 59")
-	if !shows(tt, "65") || last.W != first.W || last.X != place(t, tt, "Artist 58").X || sixtieth.X+sixtieth.W < float32(1600)-libraryPadX(1600)-scrollGutter-1 {
-		t.Errorf("the last artist is at %+v and the sixtieth at %+v; the first was %+v", last, sixtieth, first)
+	// The last line keeps its columns, short or not, and the line over it
+	// ends at the page's edge.
+	last, over := place(t, tt, "Artist 64"), place(t, tt, fmt.Sprintf("Artist %02d", 64-per))
+	end := place(t, tt, fmt.Sprintf("Artist %02d", 64/per*per-1))
+	if !shows(tt, "65") || !near1(last.W, first.W) || last.X != over.X || last.Y <= over.Y || end.X+end.W < float32(1600)-libraryPadX(1600)-scrollGutter-1 {
+		t.Errorf("the last artist is at %+v, the one over it at %+v and the line over it ends at %+v; the first was %+v", last, over, end, first)
 	}
 	// Each artist is there once, in order, and the log was asked for two
 	// pages and no more.
@@ -328,7 +331,7 @@ func TestARankingWithNothingToShow(t *testing.T) {
 // top under the header, the cards as many to a line as the Overview's.
 func TestARankingFits(t *testing.T) {
 	for _, w := range []int{340, 420, 640, 900, 1280, 1920} {
-		_, tt, _ := ranking(t, w, "artists", 50)
+		s, tt, _ := ranking(t, w, "artists", 50)
 		right := float32(w) - libraryPadX(float32(w)) - scrollGutter
 		for _, mark := range []string{"Top artists", "Play top 50", "Artists", "Albums", "4 weeks", "Custom", "Time"} {
 			if r := place(t, tt, mark); r.X < libraryPadX(float32(w)) || r.X+r.W > right+0.5 {
@@ -337,7 +340,7 @@ func TestARankingFits(t *testing.T) {
 		}
 		// The first line of the ranking is whole, under the header.
 		first, order := place(t, tt, "Artist 00"), place(t, tt, "Time")
-		cols := statsColumns(float32(w))
+		cols := s.statsColumns(float32(w))
 		last := place(t, tt, fmt.Sprintf("Artist %02d", cols-1))
 		if first.Y < order.Y+order.H || last.Y != first.Y || last.X+last.W > right+0.5 || first.H <= 0 {
 			t.Errorf("at %d the first line runs from %+v to %+v under controls at %+v", w, first, last, order)

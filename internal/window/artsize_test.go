@@ -161,7 +161,10 @@ func drawnAsThePictureIs(t *testing.T, tt *ui.Tester, box image.Rectangle, what 
 func TestCoversAreDecodedToTheSizeDrawn(t *testing.T) {
 	const n = 12
 	s, tt, _ := newFlakyShell(t, 1280, 800, true, func(b *flaky) { b.albums = coverAlbums(n) })
-	src := servePicture(t, s.art, 640)
+	// 820 pixels a side: the 1280 window's covers are 205 wide
+	// (aria.fm-0hrx.34), and a picture 4 or 2 times the side drawn is
+	// one whose stripes average out to an even gray.
+	src := servePicture(t, s.art, 820)
 	s.selectTab("albums")
 	coversIn(t, tt, s.art)
 	url := func(i int) string { return fmt.Sprintf("cover://640/grid-%03d", i) }
@@ -222,7 +225,7 @@ func TestCoversAreDecodedToTheSizeDrawn(t *testing.T) {
 func TestZoomStepLeavesNoCoverSmallerThanItIsDrawn(t *testing.T) {
 	const n = 12
 	s, tt, _ := newFlakyShell(t, 1280, 800, true, func(b *flaky) { b.albums = coverAlbums(n) })
-	src := servePicture(t, s.art, 640)
+	src := servePicture(t, s.art, 820) // as TestCoversAreDecodedToTheSizeDrawn
 	s.selectTab("albums")
 	coversIn(t, tt, s.art)
 	url := func(i int) string { return fmt.Sprintf("cover://640/grid-%03d", i) }
@@ -243,7 +246,7 @@ func TestZoomStepLeavesNoCoverSmallerThanItIsDrawn(t *testing.T) {
 	}
 	sharp := func() bool {
 		first, last := s.tabList("albums").Visible()
-		for i := first * gridColumns(1280/1.5); i < min(n, (last+1)*gridColumns(1280/1.5)); i++ {
+		for i := first * s.pageColumns(1280/1.5); i < min(n, (last+1)*s.pageColumns(1280/1.5)); i++ {
 			if coverSide(s.art, url(i)) < box.Dx() {
 				return false
 			}

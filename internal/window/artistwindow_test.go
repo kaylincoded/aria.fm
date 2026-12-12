@@ -1,6 +1,7 @@
 package window
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -124,18 +125,31 @@ func TestArtistPageKeepsItsPlaceUnderAnotherPage(t *testing.T) {
 // shows the section only at the end: Show all adds its rows, which the list
 // then scrolls to, and Show less takes them away.
 func TestArtistShowAllRelatedInAWindowedPage(t *testing.T) {
-	_, tt, st := openRoomyArtist(t, 1280, 700)
+	s, tt, st := openRoomyArtist(t, 1280, 700)
+	cols := s.pageColumns(1280)
 	scrollArtistToEnd(t, tt, st)
 	_, related := builtCards(tt)
-	if len(related) != 10 {
-		t.Fatalf("collapsed, Fans also like built %d cards at 1280 (five columns, two rows): %q", len(related), related)
+	if len(related) != 2*cols {
+		t.Fatalf("collapsed, Fans also like built %d cards at 1280 (%d columns, two rows): %q", len(related), cols, related)
+	}
+	// Two rows of cards cardMin wide or more stand taller than the window
+	// leaves under the title (aria.fm-0hrx.34): back up to its pill.
+	for deadline := time.Now().Add(time.Minute); ; {
+		if r, ok := tt.Find("Show all"); ok && r.H > 0 && r.Y > 60 && r.Y+r.H < 640 {
+			break
+		}
+		tt.Wheel(900, 400, 0, -200)
+		restPage(tt)
+		if time.Now().After(deadline) {
+			t.Fatalf("Show all never came into the window (Y %v)", st.scroll.Y)
+		}
 	}
 	if err := tt.Click("Show all"); err != nil {
 		t.Fatal(err)
 	}
 	restPage(tt)
 	scrollArtistToEnd(t, tt, st)
-	if !tt.HasText("Related rel-19") || !tt.HasText("Show less") {
+	if last := fmt.Sprintf("Related rel-%02d", min(20, 4*cols)-1); !tt.HasText(last) || !tt.HasText("Show less") {
 		t.Errorf("after Show all the end of the page has %q", tt.Texts())
 	}
 	// The pill is rows above the end now: back up to it, as a listener does.
@@ -154,7 +168,7 @@ func TestArtistShowAllRelatedInAWindowedPage(t *testing.T) {
 	}
 	restPage(tt)
 	scrollArtistToEnd(t, tt, st)
-	if tt.HasText("Related rel-10") || !tt.HasText("Show all") {
+	if tt.HasText(fmt.Sprintf("Related rel-%02d", 2*cols)) || !tt.HasText("Show all") {
 		t.Errorf("after Show less the end of the page has %q", tt.Texts())
 	}
 }

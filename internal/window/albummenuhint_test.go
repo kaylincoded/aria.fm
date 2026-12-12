@@ -43,7 +43,7 @@ func TestEveryAlbumMenuGoToArtistPaintsTheHeader(t *testing.T) {
 			tt.RightClickAt(cover.X+cover.W/2, cover.Y+cover.H/2)
 		}, ""},
 	} {
-		s, tt, _ := newTestShell(t, 1280, 800, false)
+		s, tt, _ := newTestShell(t, 1280, 1200, false)
 		holdEntities(t, s)
 		c.open(s, tt)
 		settle(tt)

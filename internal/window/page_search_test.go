@@ -202,8 +202,8 @@ func TestSearchCatalogSeam(t *testing.T) {
 	}
 }
 
-// The results grid packs its rows at the breakpoints EntityCards' Grid
-// does: five across from lg, two below xs.
+// The results grid packs as many cards to a row as fit at cardMin or wider
+// (aria.fm-0hrx.34): five across at 1600, two below xs.
 func TestSearchGridColumns(t *testing.T) {
 	cardY := func(tt *ui.Tester, title string) float32 {
 		t.Helper()
@@ -213,7 +213,7 @@ func TestSearchGridColumns(t *testing.T) {
 		}
 		return r.Y
 	}
-	// Five albums answer "night", so a 5-column grid puts them on one row.
+	// Five albums answer "night", and 1600 makes five columns: one row.
 	_, tt, _ := openSearch(t, 1600, 900)
 	typeSearch(tt, "night", searchDebounce)
 	if err := tt.Click("ALBUMS"); err != nil {

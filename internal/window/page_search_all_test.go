@@ -75,7 +75,7 @@ func TestSearchLandsOnAll(t *testing.T) {
 	if artists.Y <= card.Y+card.H || albums.Y <= artists.Y {
 		t.Errorf("artists at %+v and albums at %+v, the card at %+v: want them under it in that order", artists, albums, card)
 	}
-	cols := gridColumns(1280)
+	cols := s.cardColumns(1280, 24, cardGap)
 	if !shows(tt, fmt.Sprintf("Lumen Atlas %02d", cols)) || shows(tt, fmt.Sprintf("Lumen Atlas %02d", cols+1)) {
 		t.Errorf("All's albums are not one line of %d: %q", cols, tt.Texts())
 	}
@@ -95,7 +95,8 @@ func TestSearchLandsOnAll(t *testing.T) {
 // "Show all" is the kind's tab, opened at its top, and stands only where
 // the tab has more than All shows.
 func TestSearchShowAllIsTheKindsTab(t *testing.T) {
-	_, tt, _ := openSearch(t, 1280, 800)
+	// 1600 wide holds the five albums in a line (aria.fm-0hrx.34).
+	_, tt, _ := openSearch(t, 1600, 800)
 	// One track, one artist, one playlist and a line of albums answer
 	// "night": everything is on All already.
 	typeSearch(tt, "night", searchDebounce)
@@ -508,8 +509,9 @@ func TestSearchTabReadsOnAsItIsScrolled(t *testing.T) {
 		t.Fatalf("%d albums at the end, want all 27 in order", len(albums))
 	}
 	// The last line is short and keeps its columns.
-	last, over := place(t, tt, "Lumen Atlas 27"), place(t, tt, "Lumen Atlas 22")
-	if last.X != place(t, tt, "Lumen Atlas 21").X+(over.X-place(t, tt, "Lumen Atlas 21").X) || last.W != over.W || last.Y <= over.Y {
+	cols := s.cardColumns(1280, 24, cardGap)
+	last, over := place(t, tt, "Lumen Atlas 27"), place(t, tt, fmt.Sprintf("Lumen Atlas %02d", 27-cols))
+	if last.X != over.X || last.W != over.W || last.Y <= over.Y {
 		t.Errorf("the last album is at %+v, the one over it at %+v", last, over)
 	}
 	if got := searchCalls(calls); !reflect.DeepEqual(got, []string{"search:album:0", "search:album:20"}) {

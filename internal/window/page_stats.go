@@ -108,8 +108,12 @@ const (
 	// lists, and the rest of the fifty its Play button plays.
 	statsTopTracks = 50
 	statsTrackRows = 10
-	// statsCards is the widest row of artist or album cards.
-	statsCards = 6
+	// statsCards is how many artists and albums the page asks for: as
+	// many as the widest row of cards holds, some 5,500 wide, so a row
+	// is full however many columns the window makes (aria.fm-0hrx.34).
+	statsCards = 24
+	// statsRowGap is the room between two cards of a row.
+	statsRowGap = 20
 	// statsBars is the height of a bar chart's tallest bar.
 	statsBars = 120
 )
@@ -131,13 +135,10 @@ const statsTotalMin = 160
 // it is set smaller (aria.fm-wl67.28).
 const statsTileMin = 140
 
-// statsColumns is how many artist or album cards stand in a row: six on a
-// wide window, as the canvas has, and the Library's count below that.
-func statsColumns(w float32) int {
-	if w >= 1280 {
-		return statsCards
-	}
-	return gridColumns(w)
+// statsColumns is how many artist or album cards stand in a row, the
+// page's px in from either side and statsRowGap apart (cardColumns).
+func (s *Shell) statsColumns(w float32) int {
+	return s.cardColumns(w, libraryPadX(w), statsRowGap)
 }
 
 func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
@@ -548,7 +549,7 @@ func statsTrackURIs(tracks []history.TopItem) []string {
 // statsOverview is the page under its header: the totals, the three top
 // lists, and when the listening happened.
 func (s *Shell) statsOverview(c *ui.Context, st *statsState, o *history.Overview, cur history.Range, today time.Time, w float32) {
-	cols := statsColumns(w)
+	cols := s.statsColumns(w)
 	s.statsTotals(c, st, o, w)
 	// Each list is the head of a ranking: where there is more of it, its
 	// heading ends with the way to all of it (aria.fm-wl67.19).
@@ -611,7 +612,7 @@ func (s *Shell) statsSection(c *ui.Context, kind history.TopKind, title, note st
 // statsCardRow is one row of cards, cols wide: a row the period cannot
 // fill keeps its columns' width.
 func (s *Shell) statsCardRow(c *ui.Context, key string, cols, n int, card func(i int)) {
-	ui.Row(c.Key(key)).Gap(20).AlignItems(ui.Start).Children(func() {
+	ui.Row(c.Key(key)).Gap(statsRowGap).AlignItems(ui.Start).Children(func() {
 		for col := range cols {
 			ui.Column(c).Key(col).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				if col < n {

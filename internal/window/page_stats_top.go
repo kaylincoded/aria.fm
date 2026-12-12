@@ -44,7 +44,8 @@ type statsTopState struct {
 
 const (
 	// statsTopSize is a page of a ranking: whole rows of two, three,
-	// four, five and six cards.
+	// four, five and six cards. A row of another count can end a page
+	// short until the next page is in (aria.fm-0hrx.34).
 	statsTopSize = 60
 	// statsTopAhead is how many lines from the end the list asks for more.
 	statsTopAhead = 4
@@ -136,7 +137,7 @@ func (s *Shell) statsTopPage(c *ui.Context, r route, w float32) {
 	// Cards stand as many to a line as the Overview's, tracks as its rows
 	// do. A page is whole lines at every width, so only the ranking's
 	// last line can be short.
-	per := statsColumns(w)
+	per := s.statsColumns(w)
 	if st.kind == history.KindTracks || st.kind == history.KindGenres {
 		per = statsTracksPer(w)
 	}

@@ -154,7 +154,7 @@ func (s *Shell) searchList(p *searchState, q, kind string) (res groupedResults, 
 // searchCardLine is one line of a grid of cards, cols wide: a line the
 // results cannot fill keeps its columns' width, as cardRows' does.
 func searchCardLine(c *ui.Context, cols, n int, card func(i int)) {
-	ui.Row(c).Gap(16).AlignItems(ui.Start).Children(func() {
+	ui.Row(c).Gap(cardGap).AlignItems(ui.Start).Children(func() {
 		for col := range cols {
 			ui.Column(c).Key(col).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				if col < n {
@@ -254,7 +254,7 @@ func (s *Shell) searchAllView(c *ui.Context, p *searchState, g *groupedResults, 
 		return
 	}
 	room := s.pageWidth(w) - 48 - scrollGutter
-	cols := gridColumns(w)
+	cols := cardsAcross(room, cardGap)
 	cur := ""
 	if s.st.track != nil {
 		cur = s.st.track.URI

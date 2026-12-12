@@ -142,7 +142,10 @@ func TestTextIsTrackedAsTheBody(t *testing.T) {
 		t.Errorf("%q is %.1f wide: tracked it is %.1f, untracked %.1f", caption, got, want, plain(caption, textXS.px))
 	}
 
-	s, tt, _ := newTestShell(t, 1100, 800, false)
+	// Cards are cardMin wide or more but for two to a row
+	// (aria.fm-0hrx.34): two at 360 wide are about as wide as the 0.8.x
+	// app's five at 1100, which cut the name.
+	s, tt, _ := newTestShell(t, 360, 1200, false)
 	s.tab = "albums"
 	settleMotion(tt)
 	const name = "Nothing Lasts Forever"

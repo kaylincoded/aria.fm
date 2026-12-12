@@ -148,7 +148,7 @@ func fixtureAlbum(id, name, kind, released string, cover int) types.Album {
 }
 
 // fixtureRelatedOrder is "Fans also like": twelve, so two complete rows
-// leave something behind at every width.
+// leave something behind up to five cards to a row.
 var fixtureRelatedOrder = []types.Artist{
 	fixtureRelatedArtist("ar-holding-absence", "Holding Absence", 0),
 	fixtureRelatedArtist("ar-bad-omens", "Bad Omens", 1),

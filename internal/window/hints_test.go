@@ -121,7 +121,9 @@ func TestHintPaintsTheHeader(t *testing.T) {
 		{"artists", "Loathe", "artist", []string{"ARTIST"}},
 		{"playlists", "Gym", "playlist", []string{"Play"}},
 	} {
-		s, tt, _ := newTestShell(t, 1100, 800, false)
+		// Tall enough that the ninth album's card, Ohms, is in view at the
+		// row width cardMin makes (aria.fm-0hrx.34).
+		s, tt, _ := newTestShell(t, 1100, 1200, false)
 		holdEntities(t, s)
 		s.tab = c.tab
 		restPage(tt)
@@ -145,7 +147,7 @@ func TestHintPaintsTheHeader(t *testing.T) {
 // over an empty list with no word of the failure (its error state is
 // behind `if (!album)`); the port keeps the error state it had.
 func TestHintGivesWayToTheError(t *testing.T) {
-	s, tt, _ := newTestShell(t, 1100, 800, false)
+	s, tt, _ := newTestShell(t, 1100, 1200, false)
 	s.tab = "albums"
 	restPage(tt)
 	// The fixture has no album behind this card: GetAlbum is a 404.
