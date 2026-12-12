@@ -85,14 +85,14 @@ func TestFailedLoadIsRefetchedForANewAskerOnly(t *testing.T) {
 	}
 }
 
-// Album, artist and playlist pages: "Couldn't load …" for the visit that
+// Album, artist and playlist pages: "This page could not be loaded." for the visit that
 // failed, one request however long it is looked at, and a fresh request on
 // the next visit.
 func TestFailedDetailPageIsRetriedOnTheNextVisit(t *testing.T) {
 	for _, tc := range []struct{ kind, id, call, failure string }{
-		{"album", "al-0", "GetAlbum", "Couldn't load album"},
-		{"artist", "ar-dayseeker", "GetArtist", "Couldn't load artist"},
-		{"playlist", "pl-1", "GetPlaylist", "Couldn't load playlist"},
+		{"album", "al-0", "GetAlbum", "This page could not be loaded."},
+		{"artist", "ar-dayseeker", "GetArtist", "This page could not be loaded."},
+		{"playlist", "pl-1", "GetPlaylist", "This page could not be loaded."},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			s, tt, b := newFlakyShell(t, 1280, 800, true, nil)
@@ -133,7 +133,7 @@ func TestFailedPageStillInTheStackDoesNotHoldItsCopyBack(t *testing.T) {
 	b.fail(false, "GetAlbum")
 	s.navigate(route{kind: "album", id: "al-0"})
 	settle(tt)
-	if tt.HasText("Couldn't load album") {
+	if tt.HasText("This page could not be loaded.") {
 		t.Errorf("the album pushed again shows the buried copy's failure (GetAlbum called %d times)", b.count("GetAlbum"))
 	}
 }
@@ -172,8 +172,8 @@ func TestFailedHoverWarmIsNotServedToThePage(t *testing.T) {
 	if got := s.nav.current(); got.kind != "album" || got.id != al.ID {
 		t.Fatalf("the link opened %+v", got)
 	}
-	if tt.HasText("Couldn't load album") {
-		t.Errorf("an album whose hover-warm failed opened as \"Couldn't load album\" (GetAlbum called %d times)", b.count("GetAlbum")-base)
+	if tt.HasText("This page could not be loaded.") {
+		t.Errorf("an album whose hover-warm failed opened as a page that could not be loaded (GetAlbum called %d times)", b.count("GetAlbum")-base)
 	}
 	// What a hovered link does, called as the hover calls it.
 	s.forget("album:al-0")
@@ -184,7 +184,7 @@ func TestFailedHoverWarmIsNotServedToThePage(t *testing.T) {
 	s.nav.reset("library")
 	s.navigate(route{kind: "album", id: "al-0"})
 	settle(tt)
-	if tt.HasText("Couldn't load album") {
+	if tt.HasText("This page could not be loaded.") {
 		t.Error("an album whose warm failed can't be opened once the backend is back")
 	}
 }

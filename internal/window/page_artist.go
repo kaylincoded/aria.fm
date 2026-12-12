@@ -92,11 +92,13 @@ func (s *Shell) artistPage(c *ui.Context, r route, w float32) {
 	if artist != nil {
 		own, st.plays = s.ownOf(&st.own, c.Now(), artist.URI, "", top)
 	}
-	if topDone && topErr != nil && !st.toldTop {
+	// With the artist itself not shown the page says why, once: a toast for
+	// each of its parts would say it again (aria.fm-0hrx.11).
+	if artist != nil && topDone && topErr != nil && !st.toldTop {
 		st.toldTop = true
 		s.toast(formatError(topErr, "Top tracks"), toastError, "")
 	}
-	if albumsDone && albumsErr != nil && !st.toldAlbums {
+	if artist != nil && albumsDone && albumsErr != nil && !st.toldAlbums {
 		st.toldAlbums = true
 		s.toast(formatError(albumsErr, "Albums"), toastError, "")
 	}
@@ -124,7 +126,11 @@ func (s *Shell) artistPage(c *ui.Context, r route, w float32) {
 				return
 			}
 			ui.Column(c).PaddingX(24).PaddingY(24).Children(func() {
-				s.emptyState(c, "error", nil, 0, "Couldn't load artist", formatError(artistErr, ""), nil)
+				s.pageFault(c, artistErr, func() {
+					for _, part := range []string{"", "top:", "albums:", "related:", "listeners:"} {
+						s.forget("artist:" + part + id)
+					}
+				})
 			})
 			return
 		}

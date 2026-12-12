@@ -83,7 +83,7 @@ func TestAlbumHeroPaintsFromTheHint(t *testing.T) {
 			t.Errorf("the fetch is out and the page shows no %q, though the hint has the album: %q", want, tt.Texts())
 		}
 	}
-	if tt.HasText("Couldn't load album") {
+	if tt.HasText("This page could not be loaded.") || tt.HasText("Nothing here.") {
 		t.Errorf("a page waiting on its fetch says it failed: %q", tt.Texts())
 	}
 	// The rows are the fetch's: the hint's total starts no second fetch.
@@ -156,7 +156,7 @@ func TestHintGivesWayToTheError(t *testing.T) {
 	if s.peekHintAlbum("al-saved-8") == nil {
 		t.Fatal("no hint was left")
 	}
-	if !tt.HasText("Couldn't load album") {
+	if !tt.HasText("Nothing here.") {
 		t.Errorf("the album failed to load and the page doesn't say so: %q", tt.Texts())
 	}
 }

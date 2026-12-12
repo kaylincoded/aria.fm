@@ -21,6 +21,8 @@ type flaky struct {
 	mu   sync.Mutex
 	down map[string]bool
 	n    map[string]int
+	// with is what a failing call fails with, where it is not errUpstream.
+	with map[string]error
 	// page answers GetSavedTracks when set, and checks CheckSavedTracks.
 	page   func(limit, offset int) (*types.SavedTracksPage, error)
 	checks func(ids []string) ([]bool, error)
@@ -52,6 +54,9 @@ func (b *flaky) hit(call string) error {
 	defer b.mu.Unlock()
 	b.n[call]++
 	if b.down[call] {
+		if err := b.with[call]; err != nil {
+			return err
+		}
 		return errUpstream
 	}
 	return nil

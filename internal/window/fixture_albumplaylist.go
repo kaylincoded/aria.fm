@@ -40,7 +40,7 @@ func (f *fixture) albumTrackAlbum(id string) (*types.Album, error) {
 	}
 	meta, ok := fixtureAlbumMeta[id]
 	if !ok {
-		return nil, fmt.Errorf("spotify 404: no album %s", id)
+		return nil, fixtureMissing("spotify 404: no album " + id)
 	}
 	all := f.onDiscs(id, fixtureAlbumTracks(id, meta.total))
 	page := min(len(all), fixtureAlbumPage)
@@ -163,7 +163,7 @@ func (f *fixture) GetPlaylist(id string) (*types.Playlist, error) {
 			Tracks: &types.PlaylistTracksPage{Items: all, Total: len(all)},
 		}, nil
 	}
-	return nil, fmt.Errorf("spotify 404: no playlist %s", id)
+	return nil, fixtureMissing("spotify 404: no playlist " + id)
 }
 
 func (f *fixture) GetPlaylistTracksAll(id string, offset, total int) ([]types.PlaylistTrack, error) {
