@@ -151,3 +151,33 @@ func TestChangingThePeriodLeavesThePageWhereItWas(t *testing.T) {
 		}
 	}
 }
+
+// The pointer over a day of the day chart moves no day: not that one, and
+// not the ones beside it (aria.fm-wl67.22).
+func TestHoveringADayMovesNoDay(t *testing.T) {
+	for _, period := range []string{"4 weeks", "6 months"} {
+		_, tt, _ := statsShell(t, 1600, fixturePlays)
+		tap(t, tt, period)
+		var days []string
+		for _, text := range tt.Texts() {
+			if strings.HasSuffix(text, " min") && strings.Contains(text, ", ") && strings.Contains(text, " · ") && !slices.Contains(days, text) {
+				days = append(days, text)
+			}
+		}
+		if len(days) < 28 {
+			t.Fatalf("%s: %d days in %q", period, len(days), tt.Texts())
+		}
+		before := map[string]ui.Rect{}
+		for _, day := range days {
+			before[day] = place(t, tt, day)
+		}
+		over := before[days[len(days)/2]]
+		tt.Move(over.X+over.W/2, over.Y+over.H/2)
+		settle(tt)
+		for _, day := range days {
+			if now := place(t, tt, day); now != before[day] {
+				t.Errorf("%s: with the pointer on %q, %q went from %+v to %+v", period, days[len(days)/2], day, before[day], now)
+			}
+		}
+	}
+}
