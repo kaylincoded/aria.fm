@@ -46,6 +46,9 @@ type conn struct {
 	stateSince, retrySince time.Time
 	// busy is App.tsx's: a sign-in, sign-out or retry in flight.
 	busy bool
+	// signInFault is what the last sign-in failed with, which the stage
+	// says in a line until the next one starts (signin_fault.go).
+	signInFault error
 }
 
 // The strips ConnectionBanner can show, in the severity order stripKind

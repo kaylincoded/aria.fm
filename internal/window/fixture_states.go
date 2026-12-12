@@ -22,12 +22,14 @@ type fixtureConn struct {
 	creditsFail, creditsNone bool
 	// notes is what PendingWhatsNew offers, nil for a version with none.
 	notes *whatsnew.Notes
+	// signInErr is what SignIn fails with, nil for a sign-in that works.
+	signInErr error
 }
 
 func (f *fixture) GetSessionState() app.SessionStatePayload { return f.conn.session }
 func (f *fixture) GetReachState() app.ReachStatePayload     { return f.conn.reach }
 
-func (f *fixture) SignIn() error       { f.record("sign-in"); return nil }
+func (f *fixture) SignIn() error       { f.record("sign-in"); return f.conn.signInErr }
 func (f *fixture) SignOut() error      { f.record("sign-out"); return nil }
 func (f *fixture) RetryConnect() error { f.record("retry-connect"); return nil }
 

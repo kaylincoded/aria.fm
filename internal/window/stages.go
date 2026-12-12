@@ -84,6 +84,7 @@ func (s *Shell) signInStage(c *ui.Context, w float32) {
 					})
 					textXS.on(ui.Text(c, signInFine)).LineHeight(1.5).
 						TextColor(theme.WithAlpha(k.MutedForeground, 0.7)).MaxWidth(chWidth(c, 42, textXS.px)).Margin(16, 0, 0, 0)
+					s.signInFault(c, min(col, w-2*px))
 				})
 			})
 		})
@@ -329,13 +330,27 @@ func (s *Shell) blockedState() string {
 }
 
 // signIn and signOut are App.tsx's handleSignIn and handleSignOut.
+//
+// A sign-in that fails says why on the stage it was asked from, not in a
+// toast over it (aria.fm-0hrx.23): the line stands until the next sign-in
+// starts.
 func (s *Shell) signIn() {
-	s.runBusy("sign-in", func() error {
+	s.conn.busy, s.conn.signInFault = true, nil
+	epoch := s.epoch
+	background(func() {
 		err := s.b.SignIn()
-		if err == nil {
-			s.update(func() { s.acct.signedIn = true })
+		if err != nil {
+			logQuiet("sign-in", err)
 		}
-		return err
+		s.update(func() {
+			s.conn.busy = false
+			switch {
+			case err == nil:
+				s.acct.signedIn = true
+			case s.epoch == epoch:
+				s.conn.signInFault = err
+			}
+		})
 	})
 }
 
