@@ -69,6 +69,28 @@ func pathExt(path string) string {
 	return ""
 }
 
+// HistoryCountBetween is how many plays started in [fromMs, toMs): what
+// DeleteHistoryBetween over the same bounds removes (aria.fm-wl67.24).
+func (a *App) HistoryCountBetween(fromMs, toMs int64) (int, error) {
+	h, err := a.playLog()
+	if err != nil {
+		return 0, err
+	}
+	return h.CountRange(fromMs, toMs)
+}
+
+// DeleteHistoryBetween removes the plays that started in [fromMs, toMs)
+// from aria.fm's copy of the history and from its file, and returns how
+// many went. The provider's own record is not touched.
+func (a *App) DeleteHistoryBetween(fromMs, toMs int64) (int, error) {
+	h, err := a.playLog()
+	if err != nil {
+		return 0, err
+	}
+	n, err := h.DeleteRange(fromMs, toMs)
+	return int(n), err
+}
+
 // DeleteHistory removes every play from aria.fm's copy of the history, and
 // from its file. The provider's own record is not touched.
 func (a *App) DeleteHistory() error {

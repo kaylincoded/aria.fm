@@ -112,6 +112,8 @@ type Backend interface {
 	HistoryCount() (int, error)
 	ExportHistory(path string) (int, error)
 	DeleteHistory() error
+	HistoryCountBetween(fromMs, toMs int64) (int, error)
+	DeleteHistoryBetween(fromMs, toMs int64) (int, error)
 	RemoveFromHistory(playID int64) error
 	UnfollowArtists(ids []string) error
 	UnfollowPlaylist(playlistID string) error

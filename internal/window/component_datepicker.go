@@ -46,6 +46,8 @@ const (
 	datesGap   = 4
 	// datesBelow is the room between the control and the calendar.
 	datesBelow = 8
+	// datesHead is the height of the weekdays' line.
+	datesHead = 16
 	// datesFoot is the height of a period's last line, where its buttons
 	// are: two lines of its words.
 	datesFoot = 32
@@ -161,7 +163,8 @@ func (s *Shell) drawDates(c *ui.Context) {
 		pad, step, foot = 12, statsCalRow, statsCalRow
 		width = ww - 2*libraryPadX(ww)
 	}
-	high := 2*pad + step + 12 + text10.line + datesGap + statsCalWeeks*statsCalRow + (statsCalWeeks-1)*datesGap
+	// Its height, with the line around it.
+	high := 2 + 2*pad + step + 12 + datesHead + datesGap + statsCalWeeks*statsCalRow + (statsCalWeeks-1)*datesGap
 	if d.ranged {
 		high += 12 + foot
 	}
@@ -208,7 +211,7 @@ func (s *Shell) drawDates(c *ui.Context) {
 				}
 			})
 			ui.Column(c.Key("dates-grid")).Gap(datesGap).Children(func() {
-				ui.Row(c.Key("dates-weekdays")).Gap(datesGap).Children(func() {
+				ui.Row(c.Key("dates-weekdays")).Height(datesHead).Gap(datesGap).AlignItems(ui.Center).Children(func() {
 					for i, head := range [7]string{"M", "T", "W", "T", "F", "S", "S"} {
 						text10.on(ui.Text(c.Key(i), head)).Grow(1).Basis(0).MinWidth(0).Font(fontMono).TextAlign(ui.Center).
 							LetterSpacing(0.1 * text10.px).TextColor(k.MutedForeground).NoWrap()

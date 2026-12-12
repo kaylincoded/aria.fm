@@ -63,6 +63,11 @@ type prefs struct {
 	// delete is under way.
 	confirmingDelete bool
 	historyBusy      bool
+	// deleteRange is that the question is of a range of dates, and
+	// deleteFrom and deleteTo noon of its first and last days, zero until
+	// chosen (aria.fm-wl67.24).
+	deleteRange          bool
+	deleteFrom, deleteTo time.Time
 
 	// Playback: the EQ's presets and band frequencies come from Go, and a
 	// slider drag persists on a trailing-edge debounce, since SetEQ writes

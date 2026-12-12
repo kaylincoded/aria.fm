@@ -289,6 +289,35 @@ func (f *fixture) DeleteHistory() error {
 	return log.DeleteAll()
 }
 
+// HistoryCountBetween counts the fixture's plays that started in
+// [fromMs, toMs).
+func (f *fixture) HistoryCountBetween(fromMs, toMs int64) (int, error) {
+	f.record("history-count-between")
+	if f.statsErr != nil {
+		return 0, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return 0, err
+	}
+	return log.CountRange(fromMs, toMs)
+}
+
+// DeleteHistoryBetween removes the fixture's plays that started in
+// [fromMs, toMs).
+func (f *fixture) DeleteHistoryBetween(fromMs, toMs int64) (int, error) {
+	f.record("delete-history-between")
+	if f.statsErr != nil {
+		return 0, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return 0, err
+	}
+	n, err := log.DeleteRange(fromMs, toMs)
+	return int(n), err
+}
+
 // StatsRecents answers from the fixture's play log.
 func (f *fixture) StatsRecents(q history.Query, loc *time.Location) (*history.RecentsPage, error) {
 	f.record("stats-recents")
