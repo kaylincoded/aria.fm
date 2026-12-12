@@ -129,7 +129,7 @@ func statsColumns(w, least float32) int {
 // The narrowest a card may be, which ']' and '[' change in steps while the
 // spike runs, within these limits.
 const (
-	statsCardMin                  = 180
+	statsCardMin                  = 210
 	statsCardLeast, statsCardMost = 120, 320
 	statsCardStep                 = 10
 )

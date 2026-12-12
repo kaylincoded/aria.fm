@@ -322,8 +322,8 @@ func TestStatsCardsSizeByAMinimumWidth(t *testing.T) {
 	if !ok || !ok2 {
 		t.Fatalf("no artist cards; texts %q", tt.Texts())
 	}
-	if first.W < 180 || first.W > 210 {
-		t.Errorf("at 2410 a card is %.1f wide, want 180 to 210", first.W)
+	if first.W < 210 || first.W > 240 {
+		t.Errorf("at 2410 a card is %.1f wide, want 210 to 240", first.W)
 	}
 	if gap := second.X - first.X - first.W; gap < 19.5 || gap > 20.5 {
 		t.Errorf("cards %.1f apart, want 20", gap)
@@ -331,16 +331,16 @@ func TestStatsCardsSizeByAMinimumWidth(t *testing.T) {
 	if left := first.X; left != libraryPadX(2410) {
 		t.Errorf("the first card is at %.1f, want the page's padding %v", left, libraryPadX(2410))
 	}
-	if !tt.HasText("card ≥ 180 px") {
+	if !tt.HasText("card ≥ 210 px") {
 		t.Errorf("no readout of the cards' least width; texts %q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyBracketRight)
 	tt.Key(0, ui.KeyBracketRight)
-	if v := s.cardMin.Peek(); v != 200 || !tt.HasText("card ≥ 200 px") {
-		t.Errorf("']' twice: least %v, want 200", v)
+	if v := s.cardMin.Peek(); v != 230 || !tt.HasText("card ≥ 230 px") {
+		t.Errorf("']' twice: least %v, want 230", v)
 	}
-	if w, _ := tt.Find("Dayseeker"); w.W < 200 {
-		t.Errorf("at least 200, a card is %.1f wide", w.W)
+	if w, _ := tt.Find("Dayseeker"); w.W < 230 {
+		t.Errorf("at least 230, a card is %.1f wide", w.W)
 	}
 	for range 30 {
 		tt.Key(0, ui.KeyBracketLeft)
@@ -353,7 +353,7 @@ func TestStatsCardsSizeByAMinimumWidth(t *testing.T) {
 	for _, c := range []struct {
 		w    float32
 		cols int
-	}{{420, 2}, {2410, 11}, {3840, 19}} {
+	}{{420, 2}, {2410, 10}, {3840, 16}} {
 		if n := statsColumns(c.w, statsCardMin); n != c.cols {
 			t.Errorf("at %v, %d columns, want %d", c.w, n, c.cols)
 		}
