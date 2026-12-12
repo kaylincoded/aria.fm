@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // Tokens is aria.fm's palette, the Tokens every surface draws with,
@@ -16,42 +16,42 @@ import (
 // themeable fields with derive's output and leaves the brand alone
 // (aria.fm-dxxs).
 type Tokens struct {
-	Background      ui.Color
-	Foreground      ui.Color
-	Card            ui.Color
-	CardFg          ui.Color
-	Popover         ui.Color
-	PopoverFg       ui.Color
-	Muted           ui.Color
-	MutedForeground ui.Color
-	Secondary       ui.Color
-	SecondaryFg     ui.Color
-	SecondaryPress  ui.Color
-	Accent          ui.Color
-	AccentFg        ui.Color
-	Border          ui.Color
-	BorderHover     ui.Color
-	Input           ui.Color
-	Primary         ui.Color
-	PrimaryFg       ui.Color
-	PrimaryHover    ui.Color
-	Ring            ui.Color
-	Warning         ui.Color
-	Destructive     ui.Color
-	DestructiveFg   ui.Color
-	Scrim           ui.Color
-	ScrimArtwork    ui.Color
+	Background      style.Color
+	Foreground      style.Color
+	Card            style.Color
+	CardFg          style.Color
+	Popover         style.Color
+	PopoverFg       style.Color
+	Muted           style.Color
+	MutedForeground style.Color
+	Secondary       style.Color
+	SecondaryFg     style.Color
+	SecondaryPress  style.Color
+	Accent          style.Color
+	AccentFg        style.Color
+	Border          style.Color
+	BorderHover     style.Color
+	Input           style.Color
+	Primary         style.Color
+	PrimaryFg       style.Color
+	PrimaryHover    style.Color
+	Ring            style.Color
+	Warning         style.Color
+	Destructive     style.Color
+	DestructiveFg   style.Color
+	Scrim           style.Color
+	ScrimArtwork    style.Color
 	// Mark and markDot are the signed-out stage's monogram: ground, not a
 	// second object, so the letterform sits a shade off the background and
 	// the dot takes a trace of rose rather than the full brand value, which
 	// would answer the CTA as the only other warm object (aria.fm-epux.8).
-	Mark      ui.Color
-	MarkDot   ui.Color
-	OnArtwork ui.Color
+	Mark      style.Color
+	MarkDot   style.Color
+	OnArtwork style.Color
 	// Success is the green the 0.8.x app wrote as a literal (#1db954): a
 	// menu's check, the check toast. Survives every theme unchanged
 	// (docs/theming.md).
-	Success ui.Color
+	Success style.Color
 }
 
 var AriaTokens = Tokens{
@@ -83,12 +83,12 @@ var AriaTokens = Tokens{
 	Mark:            HSL(0, 0, 7.5),
 	MarkDot:         HSL(350, 30, 10),
 	OnArtwork:       HSL(0, 0, 100),
-	Success:         ui.Hex("#1db954"),
+	Success:         style.Hex("#1db954"),
 }
 
 // HSL converts a CSS HSL() triple (degrees, percent, percent) so the tokens
 // above read exactly as globals.css writes them.
-func HSL(h, s, l float64) ui.Color {
+func HSL(h, s, l float64) style.Color {
 	s, l = s/100, l/100
 	c := (1 - math.Abs(2*l-1)) * s
 	x := c * (1 - math.Abs(math.Mod(h/60, 2)-1))
@@ -109,43 +109,43 @@ func HSL(h, s, l float64) ui.Color {
 		r, b = c, x
 	}
 	to := func(v float64) uint8 { return uint8(math.Round((v + m) * 255)) }
-	return ui.RGB(to(r), to(g), to(b))
+	return style.RGB(to(r), to(g), to(b))
 }
 
 // WithAlpha is a token at an opacity, as Tailwind's text-foreground/80.
-func WithAlpha(c ui.Color, a float32) ui.Color {
-	return ui.RGBA(c.R, c.G, c.B, a)
+func WithAlpha(c style.Color, a float32) style.Color {
+	return style.RGBA(c.R, c.G, c.B, a)
 }
 
 // TokenFields maps a theme token to the field it writes, so a token added
 // to themeTokens that nothing draws with is a build-time name, not a
 // silently missing colour. lib/theme/apply.ts writes the same list onto
 // :root as --color-* custom properties.
-var TokenFields = map[string]func(*Tokens) *ui.Color{
-	"background":             func(k *Tokens) *ui.Color { return &k.Background },
-	"foreground":             func(k *Tokens) *ui.Color { return &k.Foreground },
-	"card":                   func(k *Tokens) *ui.Color { return &k.Card },
-	"card-foreground":        func(k *Tokens) *ui.Color { return &k.CardFg },
-	"popover":                func(k *Tokens) *ui.Color { return &k.Popover },
-	"popover-foreground":     func(k *Tokens) *ui.Color { return &k.PopoverFg },
-	"muted":                  func(k *Tokens) *ui.Color { return &k.Muted },
-	"muted-foreground":       func(k *Tokens) *ui.Color { return &k.MutedForeground },
-	"secondary":              func(k *Tokens) *ui.Color { return &k.Secondary },
-	"secondary-foreground":   func(k *Tokens) *ui.Color { return &k.SecondaryFg },
-	"secondary-press":        func(k *Tokens) *ui.Color { return &k.SecondaryPress },
-	"accent":                 func(k *Tokens) *ui.Color { return &k.Accent },
-	"accent-foreground":      func(k *Tokens) *ui.Color { return &k.AccentFg },
-	"border":                 func(k *Tokens) *ui.Color { return &k.Border },
-	"border-hover":           func(k *Tokens) *ui.Color { return &k.BorderHover },
-	"input":                  func(k *Tokens) *ui.Color { return &k.Input },
-	"warning":                func(k *Tokens) *ui.Color { return &k.Warning },
-	"destructive":            func(k *Tokens) *ui.Color { return &k.Destructive },
-	"destructive-foreground": func(k *Tokens) *ui.Color { return &k.DestructiveFg },
-	"scrim":                  func(k *Tokens) *ui.Color { return &k.Scrim },
-	"scrim-artwork":          func(k *Tokens) *ui.Color { return &k.ScrimArtwork },
-	"on-artwork":             func(k *Tokens) *ui.Color { return &k.OnArtwork },
-	"mark":                   func(k *Tokens) *ui.Color { return &k.Mark },
-	"mark-dot":               func(k *Tokens) *ui.Color { return &k.MarkDot },
+var TokenFields = map[string]func(*Tokens) *style.Color{
+	"background":             func(k *Tokens) *style.Color { return &k.Background },
+	"foreground":             func(k *Tokens) *style.Color { return &k.Foreground },
+	"card":                   func(k *Tokens) *style.Color { return &k.Card },
+	"card-foreground":        func(k *Tokens) *style.Color { return &k.CardFg },
+	"popover":                func(k *Tokens) *style.Color { return &k.Popover },
+	"popover-foreground":     func(k *Tokens) *style.Color { return &k.PopoverFg },
+	"muted":                  func(k *Tokens) *style.Color { return &k.Muted },
+	"muted-foreground":       func(k *Tokens) *style.Color { return &k.MutedForeground },
+	"secondary":              func(k *Tokens) *style.Color { return &k.Secondary },
+	"secondary-foreground":   func(k *Tokens) *style.Color { return &k.SecondaryFg },
+	"secondary-press":        func(k *Tokens) *style.Color { return &k.SecondaryPress },
+	"accent":                 func(k *Tokens) *style.Color { return &k.Accent },
+	"accent-foreground":      func(k *Tokens) *style.Color { return &k.AccentFg },
+	"border":                 func(k *Tokens) *style.Color { return &k.Border },
+	"border-hover":           func(k *Tokens) *style.Color { return &k.BorderHover },
+	"input":                  func(k *Tokens) *style.Color { return &k.Input },
+	"warning":                func(k *Tokens) *style.Color { return &k.Warning },
+	"destructive":            func(k *Tokens) *style.Color { return &k.Destructive },
+	"destructive-foreground": func(k *Tokens) *style.Color { return &k.DestructiveFg },
+	"scrim":                  func(k *Tokens) *style.Color { return &k.Scrim },
+	"scrim-artwork":          func(k *Tokens) *style.Color { return &k.ScrimArtwork },
+	"on-artwork":             func(k *Tokens) *style.Color { return &k.OnArtwork },
+	"mark":                   func(k *Tokens) *style.Color { return &k.Mark },
+	"mark-dot":               func(k *Tokens) *style.Color { return &k.MarkDot },
 }
 
 // PaletteFrom is applyTokens: a derived palette over aria.fm's, so the
@@ -161,7 +161,7 @@ func PaletteFrom(derived map[string]string) (Tokens, error) {
 			// value in place and look like a theme that nearly works.
 			return Tokens{}, fmt.Errorf("paletteFrom: no value for --color-%s", t)
 		}
-		*TokenFields[t](&k) = ui.Hex(value)
+		*TokenFields[t](&k) = style.Hex(value)
 	}
 	return k, nil
 }
