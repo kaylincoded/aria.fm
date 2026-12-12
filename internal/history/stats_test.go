@@ -326,3 +326,44 @@ func TestATopTrackCarriesItsLatestAlbumAndLength(t *testing.T) {
 		}
 	}
 }
+
+// aria.fm-wl67.19. A ranking's pages are the Overview's lists read on: the
+// counted plays of the range, in the order asked for, with how long the
+// whole ranking is.
+func TestTopReadsARankingAPageAtATime(t *testing.T) {
+	s := statsFixture(t)
+	all := Range{}
+	inMarch := Range{FromMs: march.FromMs, ToMs: march.ToMs}
+	cases := []struct {
+		name  string
+		q     TopQuery
+		total int
+		want  [][3]any
+	}{
+		{"tracks", TopQuery{Kind: KindTracks, Range: all}, 4,
+			[][3]any{{"one", 3, int64(450_000)}, {"three", 2, int64(800_000)}, {"two", 1, int64(100_000)}, {"four", 1, int64(60_000)}}},
+		{"tracks by time, the second page of one", TopQuery{Kind: KindTracks, Range: all, By: ByTime, Limit: 1, Offset: 1}, 4,
+			[][3]any{{"one", 3, int64(450_000)}}},
+		{"artists", TopQuery{Kind: KindArtists, Range: all}, 3,
+			[][3]any{{"A", 4, int64(550_000)}, {"B", 4, int64(510_000)}, {"C", 2, int64(800_000)}}},
+		{"artists past the end", TopQuery{Kind: KindArtists, Range: all, Offset: 3}, 3, [][3]any{}},
+		{"albums by time", TopQuery{Kind: KindAlbums, Range: all, By: ByTime}, 3,
+			[][3]any{{"Why", 2, int64(800_000)}, {"X", 4, int64(550_000)}, {"Z", 1, int64(60_000)}}},
+		// March has no play of track four, nor of its album Z; track
+		// two's 20 s play does not count.
+		{"March's tracks", TopQuery{Kind: KindTracks, Range: inMarch}, 3,
+			[][3]any{{"one", 3, int64(450_000)}, {"three", 2, int64(800_000)}, {"two", 1, int64(100_000)}}},
+		{"March's albums, the first", TopQuery{Kind: KindAlbums, Range: inMarch, Limit: 1}, 2,
+			[][3]any{{"X", 4, int64(550_000)}}},
+		{"a range with nothing", TopQuery{Kind: KindArtists, Range: Range{FromMs: ny(2030, 1, 1, 0, 0)}}, 0, [][3]any{}},
+	}
+	for _, c := range cases {
+		got, err := s.Top(c.q)
+		if err != nil || got.Total != c.total || !reflect.DeepEqual(names(got.Items), c.want) {
+			t.Errorf("%s:\n got %v of %d, err=%v\nwant %v of %d", c.name, names(got.Items), got.Total, err, c.want, c.total)
+		}
+	}
+	if got, err := s.Top(TopQuery{Kind: "moods"}); err == nil || len(got.Items) != 0 {
+		t.Errorf("a ranking nobody keeps: %+v, %v", got, err)
+	}
+}

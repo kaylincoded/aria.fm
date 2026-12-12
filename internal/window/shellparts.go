@@ -89,6 +89,9 @@ type contentView struct {
 	tab              string
 	toasts           toasts
 	menu             menuState
+	// statsView is the period and the order the Stats pages show
+	// (page_stats.go).
+	statsView statsView
 	// dates is the calendar that chooses dates (component_datepicker.go).
 	dates datePicker
 	// gutters are the scrollers gutterWhileOverflowing keeps (component_chrome.go).

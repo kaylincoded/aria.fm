@@ -37,6 +37,20 @@ func (a *App) StatsOverview(q history.OverviewQuery) (*history.Overview, error) 
 	return &o, nil
 }
 
+// StatsTop is one page of a whole ranking of a range, which the Overview
+// shows the head of (aria.fm-wl67.19).
+func (a *App) StatsTop(q history.TopQuery) (*history.TopPage, error) {
+	h, err := a.playLog()
+	if err != nil {
+		return nil, err
+	}
+	page, err := h.Top(q)
+	if err != nil {
+		return nil, err
+	}
+	return &page, nil
+}
+
 // StatsRecap is the Stats page's Recap of one week, month or year
 // (aria.fm-wl67.9).
 func (a *App) StatsRecap(q history.RecapQuery) (*history.Recap, error) {

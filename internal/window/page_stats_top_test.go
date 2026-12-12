@@ -1,0 +1,359 @@
+package window
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/history"
+)
+
+// A ranking as a page (aria.fm-wl67.19).
+
+// statsMany is a history of 130 tracks by 65 artists on 65 albums, two
+// tracks to each: more of every ranking than a page holds. Track i has
+// 14-i/10 plays, the same track ranks the same by plays and by time, and
+// the tracks from the hundredth on were last played more than four weeks
+// ago: 100 tracks, 50 artists and 50 albums in the last four weeks.
+func statsMany(end time.Time) []history.Play {
+	var plays []history.Play
+	for i := range 130 {
+		old := 0
+		if i >= 100 {
+			old = 40
+		}
+		for n := range 14 - i/10 {
+			at := time.Date(end.Year(), end.Month(), end.Day()-1-old-n, 9, i%60, i/60, 0, end.Location())
+			plays = append(plays, history.Play{
+				Source: history.SourceApp, Provider: "fixture", PlayedAtMs: at.UnixMilli(),
+				// Longer plays for the tracks played more: the two orders agree.
+				MsPlayed: int64(400_000 - i*1000), DurationMs: 400_000,
+				TrackRef: fmt.Sprintf("fixture:track:t%03d", i), TrackName: fmt.Sprintf("Track %03d", i),
+				AlbumRef: fmt.Sprintf("fixture:album:l%02d", i/2), AlbumName: fmt.Sprintf("Album %02d", i/2),
+				Artists: []history.Artist{{Ref: fmt.Sprintf("fixture:artist:a%02d", i/2), Name: fmt.Sprintf("Artist %02d", i/2)}},
+			})
+		}
+	}
+	return plays
+}
+
+// ranking opens the page of one ranking over statsMany, which the
+// Overview's link for it opens, on a window w wide. The link may be below
+// what a window this short shows; pressing one is
+// TestTheOverviewsListsOpenTheirRankings.
+func ranking(t *testing.T, w int, kind string, total int) (*Shell, *ui.Tester, *fixture) {
+	t.Helper()
+	s, tt, _ := newTestShell(t, w, 900, false)
+	f := s.b.(*fixture)
+	f.stats.plays = statsMany
+	s.nav.reset("stats")
+	arrive(tt)
+	if link := "Show all " + itoa(total) + " " + kind; !shows(tt, link) {
+		t.Fatalf("no %q on the Overview: %q", link, tt.Texts())
+	}
+	s.navigate(route{kind: "stats-top", id: kind})
+	arrive(tt)
+	return s, tt, f
+}
+
+// top is the ranking's own state.
+func top(s *Shell) *statsTopState {
+	return pageState(s, s.nav.current(), func() *statsTopState { return nil })
+}
+
+// The page as it stands, for the eye.
+func TestStatsTopShots(t *testing.T) {
+	for _, w := range []int{1280, 420} {
+		s, tt, _ := newTestShell(t, w, 800, false)
+		s.nav.reset("stats")
+		arrive(tt)
+		shot(t, tt, "top-overview-"+itoa(w))
+		for _, kind := range []string{"artists", "tracks", "albums"} {
+			s.nav.reset("stats")
+			s.navigate(route{kind: "stats-top", id: kind})
+			arrive(tt)
+			shot(t, tt, "top-"+kind+"-"+itoa(w))
+		}
+	}
+}
+
+// Each of the Overview's top lists says how long its ranking is and opens
+// it, where there is more of it than the list shows.
+func TestTheOverviewsListsOpenTheirRankings(t *testing.T) {
+	s, tt, _ := statsShell(t, 1600, statsMany)
+	// Four weeks hold 100 tracks, by 50 artists on 50 albums.
+	for _, link := range []string{"Show all 50 artists", "Show all 100 tracks", "Show all 50 albums"} {
+		if !shows(tt, link) {
+			t.Fatalf("no %q on the Overview: %q", link, tt.Texts())
+		}
+	}
+	// The link reads "Show all 50"; of what is its place, and its label.
+	if !shows(tt, "Show all 50") || !shows(tt, "Show all 100") {
+		t.Errorf("the links' words: %q", tt.Texts())
+	}
+	// It stands at the end of the list's heading, on its line.
+	head, link := place(t, tt, "Top artists"), place(t, tt, "Show all 50 artists")
+	right := float32(1600) - libraryPadX(1600) - scrollGutter
+	if link.X+link.W < right-0.5 || link.X+link.W > right+0.5 || link.Y > head.Y || link.Y+link.H < head.Y+head.H {
+		t.Errorf("the link is at %+v, its heading at %+v, the page ends at %v", link, head, right)
+	}
+	tap(t, tt, "Show all 100 tracks")
+	if got := s.nav.current(); got.kind != "stats-top" || got.id != "tracks" || !shows(tt, "Top tracks") || !shows(tt, "Back") {
+		t.Fatalf("the tracks' link opened %+v: %q", got, tt.Texts())
+	}
+	// Back is the Overview again.
+	tap(t, tt, "Back")
+	if got := s.nav.current(); got.kind != "stats" || !shows(tt, "Show all 50 albums") {
+		t.Errorf("Back went to %+v: %q", got, tt.Texts())
+	}
+	// A list that shows all there is has nothing more to open: statsWeek
+	// has two of each.
+	_, tt, _ = statsShell(t, 1600, statsWeek)
+	if tt.HasText("Show all") {
+		t.Errorf("lists that show everything offer more: %q", tt.Texts())
+	}
+}
+
+// The ranking continues the Overview's list: the same cards, the ranks
+// running on, a page at a time as the end comes near.
+func TestARankingReadsOnAsItIsScrolled(t *testing.T) {
+	s, tt, f := ranking(t, 1600, "artists", 50)
+	tap(t, tt, "All time")
+	st := top(s)
+	if len(st.items) != statsTopSize || st.total != 65 || st.pages != 1 {
+		t.Fatalf("at the top: %d of %d artists in %d pages, want one page of %d", len(st.items), st.total, st.pages, statsTopSize)
+	}
+	// Six to a line as on the Overview, first to seventh and on.
+	for rank, name := range map[string]string{"1": "Artist 00", "7": "Artist 06", "12": "Artist 11"} {
+		if !shows(tt, rank) || !shows(tt, name) {
+			t.Errorf("no rank %s, %s: %q", rank, name, tt.Texts())
+		}
+	}
+	first, seventh := place(t, tt, "Artist 00"), place(t, tt, "Artist 06")
+	if first.X != seventh.X || seventh.Y <= first.Y {
+		t.Errorf("the seventh artist is at %+v, the first at %+v: want it under the first", seventh, first)
+	}
+	// An artist's two tracks have fourteen plays each.
+	if !shows(tt, "28 plays") || tt.HasText(" min") {
+		t.Errorf("the cards do not count plays: %q", tt.Texts())
+	}
+	called(f.calls)
+	st.list.ScrollToEnd()
+	arrive(tt)
+	if len(st.items) != 65 || st.pages != 2 {
+		t.Fatalf("at the end of the first page: %d artists in %d pages, want all 65 in 2", len(st.items), st.pages)
+	}
+	st.list.ScrollToEnd()
+	arrive(tt)
+	// The last line is short and keeps its columns: 61 to 65.
+	last, sixtieth := place(t, tt, "Artist 64"), place(t, tt, "Artist 59")
+	if !shows(tt, "65") || last.W != first.W || last.X != place(t, tt, "Artist 58").X || sixtieth.X+sixtieth.W < float32(1600)-libraryPadX(1600)-scrollGutter-1 {
+		t.Errorf("the last artist is at %+v and the sixtieth at %+v; the first was %+v", last, sixtieth, first)
+	}
+	// Each artist is there once, in order, and the log was asked for two
+	// pages and no more.
+	for i, it := range st.items {
+		if want := fmt.Sprintf("Artist %02d", i); it.Name != want {
+			t.Fatalf("item %d is %q, want %q", i, it.Name, want)
+		}
+	}
+	st.list.ScrollToEnd()
+	arrive(tt)
+	var asked []string
+	for _, call := range called(f.calls) {
+		if strings.HasPrefix(call, "stats-top:artists:") {
+			asked = append(asked, call)
+		}
+	}
+	if !reflect.DeepEqual(asked, []string{"stats-top:artists:60"}) {
+		t.Errorf("reading on asked the log for %q, want the second page once", asked)
+	}
+}
+
+// Escape with the calendar open closes the calendar, and leaves the page
+// under it where it is: a detail page's Escape is Back.
+func TestEscapeClosesTheCalendarNotThePage(t *testing.T) {
+	s, tt, _ := ranking(t, 1600, "artists", 50)
+	tap(t, tt, "Custom")
+	if !shows(tt, "Choose the first day.") {
+		t.Fatalf("no calendar: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	arrive(tt)
+	if got := s.nav.current(); got.kind != "stats-top" || shows(tt, "Choose the first day.") {
+		t.Fatalf("Escape with the calendar open: on %+v, the calendar up %v", got, shows(tt, "Choose the first day."))
+	}
+	// With nothing over the page, Escape is Back.
+	tt.Key(0, ui.KeyEscape)
+	arrive(tt)
+	if got := s.nav.current(); got.kind != "stats" {
+		t.Errorf("Escape on the ranking went to %+v", got)
+	}
+}
+
+// The header's choices are the Overview's: the period and the order as it
+// left them, and changed here they are changed there.
+func TestARankingSharesThePeriodWithTheOverview(t *testing.T) {
+	s, tt, _ := statsShell(t, 1600, statsMany)
+	tap(t, tt, "Time")
+	tap(t, tt, "All time")
+	tap(t, tt, "Show all 130 tracks")
+	st := top(s)
+	if st.total != 130 || !tt.HasText(" min") || shows(tt, "14 plays") {
+		t.Fatalf("opened from all time by time: %d tracks: %q", st.total, tt.Texts())
+	}
+	tap(t, tt, "4 weeks")
+	tap(t, tt, "Plays")
+	if st = top(s); st.total != 100 || !shows(tt, "14 plays") {
+		t.Fatalf("on four weeks by plays: %d tracks: %q", st.total, tt.Texts())
+	}
+	tap(t, tt, "Back")
+	if !shows(tt, "Show all 100 tracks") || !shows(tt, "14 plays") || shows(tt, "Show all 130 tracks") {
+		t.Errorf("the Overview did not follow the ranking: %q", tt.Texts())
+	}
+	// A period of the listener's own is carried too, and named.
+	cal := openCustom(t, tt)
+	cal.pick(ago(3))
+	cal.pick(ago(1))
+	tap(t, tt, "Show")
+	name := periodWords(ago(3), ago(1), ago(0))
+	tap(t, tt, "Show all 100 tracks")
+	if !shows(tt, name) || shows(tt, "Custom") {
+		t.Fatalf("the ranking does not name the Overview's period %q: %q", name, tt.Texts())
+	}
+	// Three days hold three plays of each of the first hundred tracks.
+	if !shows(tt, "3 plays") || shows(tt, "14 plays") {
+		t.Errorf("the ranking is not of the three days: %q", tt.Texts())
+	}
+}
+
+// The three rankings are one page: its first group changes which is shown,
+// and the title with it.
+func TestARankingChangesItsKind(t *testing.T) {
+	s, tt, _ := ranking(t, 1600, "artists", 50)
+	if !shows(tt, "Top artists") || !shows(tt, "Artist 00") || shows(tt, "Track 000") {
+		t.Fatalf("the artists' page: %q", tt.Texts())
+	}
+	tap(t, tt, "Tracks")
+	if !shows(tt, "Top tracks") || shows(tt, "Top artists") || !shows(tt, "Track 000") || top(s).total != 100 {
+		t.Fatalf("Tracks: %d: %q", top(s).total, tt.Texts())
+	}
+	// Two to a line, read across, each behind its rank.
+	one, two, three := place(t, tt, "Track 000"), place(t, tt, "Track 001"), place(t, tt, "Track 002")
+	if two.Y != one.Y || two.X <= one.X || three.X != one.X || three.Y <= one.Y {
+		t.Errorf("tracks one to three are at %+v, %+v, %+v", one, two, three)
+	}
+	tap(t, tt, "Albums")
+	if !shows(tt, "Top albums") || !shows(tt, "Album 00") || shows(tt, "Track 000") || top(s).total != 50 {
+		t.Fatalf("Albums: %d: %q", top(s).total, tt.Texts())
+	}
+	tap(t, tt, "Artists")
+	if !shows(tt, "Top artists") || !shows(tt, "Artist 00") {
+		t.Fatalf("Artists again: %q", tt.Texts())
+	}
+	// It is still the one page: Back is the Overview.
+	tap(t, tt, "Back")
+	if got := s.nav.current(); got.kind != "stats" {
+		t.Errorf("Back from a ranking whose kind changed went to %+v", got)
+	}
+}
+
+// Play plays the period's top fifty tracks in order, whichever ranking is
+// shown; a track's row plays the ranking from that track.
+func TestARankingPlays(t *testing.T) {
+	want := make([]string, 50)
+	for i := range want {
+		want[i] = fmt.Sprintf("fixture:track:t%03d", i)
+	}
+	for _, kind := range []string{"artists", "albums"} {
+		s, tt, f := ranking(t, 1600, kind, 50)
+		_ = s
+		tap(t, tt, "Play top 50")
+		if req := f.lastPlay.Load(); req == nil || !reflect.DeepEqual(req.URIs, want) {
+			t.Errorf("Play on the ranking of %s asked for %+v", kind, req)
+		}
+	}
+	_, tt, f := ranking(t, 1600, "tracks", 100)
+	tap(t, tt, "Play top 50")
+	if req := f.lastPlay.Load(); req == nil || !reflect.DeepEqual(req.URIs, want) {
+		t.Errorf("Play on the tracks asked for %+v", req)
+	}
+	tap(t, tt, "Track 003")
+	req := f.lastPlay.Load()
+	if req == nil || len(req.URIs) != statsTopSize || req.URIs[0] != want[0] || req.OffsetURI != want[3] {
+		t.Errorf("the fourth track's row asked for %+v", req)
+	}
+}
+
+// A ranking that cannot be read says so, and one of a period with nothing
+// in it says which period.
+func TestARankingWithNothingToShow(t *testing.T) {
+	s, tt, f := ranking(t, 1600, "artists", 50)
+	f.statsErr = errors.New("disk I/O error")
+	tap(t, tt, "6 months")
+	if !tt.HasText("Couldn't read your listening history") || !tt.HasText("disk I/O error") {
+		t.Errorf("a ranking that cannot be read: %q", tt.Texts())
+	}
+	f.statsErr = nil
+	s.statsView.custom, s.statsView.from, s.statsView.to = true, ago(400), ago(390)
+	arrive(tt)
+	want := "Nothing played from " + dayWords(ago(400), ago(0)) + " to " + dayWords(ago(390), ago(0)) + "."
+	if !tt.HasText(want) || shows(tt, "Artist 00") || tt.HasText("Play top") {
+		t.Errorf("a quiet period's ranking, want %q: %q", want, tt.Texts())
+	}
+}
+
+// The page fits every width: its controls inside it, its ranking at its
+// top under the header, the cards as many to a line as the Overview's.
+func TestARankingFits(t *testing.T) {
+	for _, w := range []int{340, 420, 640, 900, 1280, 1920} {
+		_, tt, _ := ranking(t, w, "artists", 50)
+		right := float32(w) - libraryPadX(float32(w)) - scrollGutter
+		for _, mark := range []string{"Top artists", "Play top 50", "Artists", "Albums", "4 weeks", "Custom", "Time"} {
+			if r := place(t, tt, mark); r.X < libraryPadX(float32(w)) || r.X+r.W > right+0.5 {
+				t.Errorf("at %d, %q is at %+v; the page ends at %v", w, mark, r, right)
+			}
+		}
+		// The first line of the ranking is whole, under the header.
+		first, order := place(t, tt, "Artist 00"), place(t, tt, "Time")
+		cols := statsColumns(float32(w))
+		last := place(t, tt, fmt.Sprintf("Artist %02d", cols-1))
+		if first.Y < order.Y+order.H || last.Y != first.Y || last.X+last.W > right+0.5 || first.H <= 0 {
+			t.Errorf("at %d the first line runs from %+v to %+v under controls at %+v", w, first, last, order)
+		}
+		if _, ok := tt.Find(fmt.Sprintf("Artist %02d", cols)); ok {
+			if next := place(t, tt, fmt.Sprintf("Artist %02d", cols)); next.Y <= first.Y || next.X != first.X {
+				t.Errorf("at %d the line after begins at %+v, the first at %+v", w, next, first)
+			}
+		}
+		tap(t, tt, "Tracks")
+		if r := place(t, tt, "Track 000"); r.X < libraryPadX(float32(w)) || r.X+r.W > right+0.5 || r.Y < order.Y+order.H {
+			t.Errorf("at %d the first track is at %+v", w, r)
+		}
+	}
+}
+
+// A period or an order changed part way down starts the ranking again at
+// its top.
+func TestARankingChangedIsReadFromItsTop(t *testing.T) {
+	s, tt, _ := ranking(t, 900, "tracks", 100)
+	st := top(s)
+	st.list.ScrollToEnd()
+	arrive(tt)
+	if shows(tt, "Track 000") || st.pages < 2 {
+		t.Fatalf("scrolled to its end the ranking still shows its first: %d pages", st.pages)
+	}
+	tap(t, tt, "All time")
+	if st = top(s); !shows(tt, "Track 000") || st.pages != 1 || st.total != 130 {
+		t.Errorf("after a change of period: %d pages of %d: first shown %v", st.pages, st.total, shows(tt, "Track 000"))
+	}
+	if !slices.ContainsFunc(st.items, func(it history.TopItem) bool { return it.Name == "Track 059" }) || len(st.items) != statsTopSize {
+		t.Errorf("the ranking holds %d tracks after the change, want its first page", len(st.items))
+	}
+}

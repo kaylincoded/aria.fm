@@ -103,6 +103,7 @@ type Backend interface {
 	SignOut() error
 	StartRadio(seedURI string) error
 	StatsOverview(q history.OverviewQuery) (*history.Overview, error)
+	StatsTop(q history.TopQuery) (*history.TopPage, error)
 	StatsRecents(q history.Query, loc *time.Location) (*history.RecentsPage, error)
 	StatsRecap(q history.RecapQuery) (*history.Recap, error)
 	StatsOwn(q history.OwnQuery) (*history.Own, error)
