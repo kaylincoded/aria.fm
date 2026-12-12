@@ -455,6 +455,19 @@ func TestTheCalendarFitsAShortWindow(t *testing.T) {
 	}
 }
 
+// A control in the middle of a window not much wider than the calendar:
+// it cannot hang from the control's left edge without passing the
+// window's right, and from its right edge it would begin before the
+// window does. It begins at the window's edge.
+func TestTheCalendarOfAControlInAWindowsMiddle(t *testing.T) {
+	s, tt := datesShell(t, 560)
+	s.dates = datePicker{open: true, owner: "test", month: monthOf(dayNoon(tt.Now())), anchor: ui.Rect{X: 250, Y: 120, W: 60, H: 36}}
+	arrive(tt)
+	if panel := place(t, tt, "Choose a date"); panel.X != 8 || panel.W != datesWidth || panel.Y != 120+36+datesBelow {
+		t.Errorf("the calendar is at %+v, want it %v wide from 8, under the control", panel, datesWidth)
+	}
+}
+
 func TestDateWords(t *testing.T) {
 	zone := time.FixedZone("test", -5*3600)
 	day := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 12, 0, 0, 0, zone) }

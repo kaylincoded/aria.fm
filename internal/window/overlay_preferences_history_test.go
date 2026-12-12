@@ -361,7 +361,8 @@ func TestDeleteARangeOfDates(t *testing.T) {
 	// A range waits for its days: nothing can be deleted yet.
 	tap(t, tt, "A range of dates")
 	settle(tt)
-	if !tt.HasText("Choose the first and the last day to delete.") || !tt.HasText("Choose dates") || tt.HasText("Delete 7 plays") || !tt.HasText("Cancel") {
+	if !tt.HasText("Choose the first and the last day to delete.") || !tt.HasText("Choose dates") || tt.HasText("Delete 7 plays") ||
+		shows(tt, "Delete all") || !tt.HasText("Cancel") {
 		t.Fatalf("a range with no days asks %q", tt.Texts())
 	}
 	chooseDays(t, tt, "Choose dates", 3, 2)
@@ -506,7 +507,8 @@ func TestADeleteRangeThatFails(t *testing.T) {
 	}
 	// Another range is counted afresh, and cannot be.
 	chooseDays(t, tt, periodWords(ago(3), ago(2), ago(0)), 4, 1)
-	if !tt.HasText("Couldn't read the listening history: disk I/O error") || tt.HasText("Delete 3 plays") || !tt.HasText("Cancel") {
+	if !tt.HasText("Couldn't read the listening history: disk I/O error") || tt.HasText("Delete 3 plays") || shows(tt, "Delete all") ||
+		!tt.HasText("Cancel") {
 		t.Errorf("a range that cannot be counted: %q", tt.Texts())
 	}
 }
