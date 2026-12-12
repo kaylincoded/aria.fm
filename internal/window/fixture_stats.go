@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	"aria.fm/app"
 	"aria.fm/internal/history"
 	"aria.fm/pkg/types"
 )
@@ -124,10 +125,20 @@ func fixturePlays(end time.Time) []history.Play {
 				PlayedAtMs: at.UnixMilli(), MsPlayed: int64(t.DurationMs),
 				TrackRef: t.URI, TrackName: t.Name,
 				AlbumRef: t.Album.URI, AlbumName: t.Album.Name, DurationMs: int64(t.DurationMs),
+				ContextKind: "album", ContextRef: t.Album.URI,
+				ReasonStart: history.ReasonTrackDone, ReasonEnd: history.ReasonTrackDone,
 				Skipped: history.Known(false),
 			}
-			if next(8) == 0 {
-				p.MsPlayed, p.Skipped = 12_000, history.Known(true)
+			// One play in three came from a playlist, one in eight was
+			// skipped early, and one in eleven was stopped partway.
+			if next(3) == 0 {
+				p.ContextKind, p.ContextRef = "playlist", fixturePlaylists[0].URI
+			}
+			switch {
+			case next(8) == 0:
+				p.MsPlayed, p.ReasonEnd, p.Skipped = 12_000, history.ReasonFwdBtn, history.Known(true)
+			case next(11) == 0:
+				p.MsPlayed, p.ReasonEnd, p.Skipped = int64(t.DurationMs)*2/3, history.ReasonEndPlay, history.Known(true)
 			}
 			for _, a := range t.Artists {
 				p.Artists = append(p.Artists, history.Artist{Ref: a.URI, Name: a.Name})
@@ -153,4 +164,38 @@ func (f *fixture) StatsOverview(q history.OverviewQuery) (*history.Overview, err
 		return nil, err
 	}
 	return &o, nil
+}
+
+// StatsRecents answers from the fixture's play log.
+func (f *fixture) StatsRecents(q history.Query, loc *time.Location) (*history.RecentsPage, error) {
+	f.record("stats-recents")
+	if f.statsErr != nil {
+		return nil, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return nil, err
+	}
+	page, err := log.Recents(q, loc)
+	if err != nil {
+		return nil, err
+	}
+	return &page, nil
+}
+
+// RemoveFromHistory removes a play from the fixture's play log.
+func (f *fixture) RemoveFromHistory(id int64) error {
+	f.record("history-remove")
+	if f.failRemove != nil {
+		return f.failRemove
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return err
+	}
+	ok, err := log.Delete(id)
+	if err == nil && !ok {
+		err = app.ErrNoSuchPlay
+	}
+	return err
 }

@@ -3,6 +3,7 @@ package window
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,6 +33,12 @@ type statsState struct {
 	// log again: plays have been recorded since.
 	gen    int
 	scroll ui.ScrollState
+	// tab is the tab in front, and recents the Recents tab's own state
+	// (page_stats_recents.go).
+	tab     string
+	recents statsFeed
+	// keys are the cache keys the page has read since its last refresh.
+	keys []string
 }
 
 // statsSpans are the period choices, in order.
@@ -78,17 +85,22 @@ func statsColumns(w float32) int {
 
 func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 	st := pageState(s, r, func() *statsState { return &statsState{} })
+	// A new visit reads the log again: plays have been recorded since.
+	if st.gen != s.nav.gen {
+		st.gen = s.nav.gen
+		st.refresh(s)
+	}
+	if st.tab == statsTabRecents {
+		s.statsRecents(c, st, w)
+		return
+	}
 	px := libraryPadX(w)
 	// The listener's calendar is the clock's own zone.
 	today := c.Now()
 	loc := today.Location()
 	cur, prev, hasPrev := history.SpanRange(st.span, today, loc)
 	// The day is in the key: a page left open past midnight asks again.
-	key := fmt.Sprintf("stats:overview:%d:%d:%s", st.span, st.by, today.Format(time.DateOnly))
-	if st.gen != s.nav.gen {
-		st.gen = s.nav.gen
-		s.forget(key)
-	}
+	key := st.asks(fmt.Sprintf("stats:overview:%d:%d:%s", st.span, st.by, today.Format(time.DateOnly)))
 	q := history.OverviewQuery{
 		Range: cur, Prev: prev, HasPrev: hasPrev, By: st.by, Loc: loc,
 		Artists: statsCards, Tracks: statsTopTracks, Albums: statsCards,
@@ -102,28 +114,24 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 	ui.Scroll(c.Key("stats-scroll")).TrackScroll(&st.scroll).Grow(1).MinHeight(0).
 		Padding(24, px+scrollGutter, 48, px).Children(func() {
 		ui.Column(c.Key("stats")).Gap(40).Children(func() {
-			ui.Column(c.Key("stats-header")).Gap(20).Children(func() {
-				text5XL.on(ui.Text(c, "Stats")).FontWeight(300)
-				ui.Row(c.Key("stats-controls")).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
-					s.statsGroup(c, "period", func() {
-						for _, sp := range statsSpans {
-							if s.statsChoice(c, "span-"+itoa(int(sp.span)), sp.label, st.span == sp.span) {
-								st.span = sp.span
-								st.scroll.Y = 0
-							}
+			s.statsHeader(c, st, func() {
+				s.statsGroup(c, "period", func() {
+					for _, sp := range statsSpans {
+						if s.statsChoice(c, "span-"+itoa(int(sp.span)), sp.label, st.span == sp.span) {
+							st.span = sp.span
+							st.scroll.Y = 0
 						}
-					})
-					s.statsGroup(c, "rank-by", func() {
-						if s.statsChoice(c, "by-plays", "Plays", st.by == history.ByCount) {
-							st.by = history.ByCount
-						}
-						if s.statsChoice(c, "by-time", "Time", st.by == history.ByTime) {
-							st.by = history.ByTime
-						}
-					})
-					ui.Spacer(c)
-					s.statsPlayButton(c, o)
+					}
 				})
+				s.statsGroup(c, "rank-by", func() {
+					if s.statsChoice(c, "by-plays", "Plays", st.by == history.ByCount) {
+						st.by = history.ByCount
+					}
+					if s.statsChoice(c, "by-time", "Time", st.by == history.ByTime) {
+						st.by = history.ByTime
+					}
+				})
+				s.statsPlayButton(c, o)
 			})
 			switch {
 			case o == nil && done && err != nil:
@@ -142,6 +150,66 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 			}
 		})
 	})
+}
+
+// The page's tabs. Recap joins them when it is built (aria.fm-wl67.9).
+const (
+	statsTabOverview = ""
+	statsTabRecents  = "recents"
+)
+
+// asks notes a cache key the page reads, for refresh to drop, and returns it.
+func (st *statsState) asks(key string) string {
+	if !slices.Contains(st.keys, key) {
+		st.keys = append(st.keys, key)
+	}
+	return key
+}
+
+// refresh makes the page read the log again: everything it has asked for
+// is forgotten, and what is on screen stays until the new answers land.
+func (st *statsState) refresh(s *Shell) {
+	for _, key := range st.keys {
+		s.forget(key)
+	}
+	st.keys = st.keys[:0]
+	st.recents.pages = 1
+}
+
+// statsHeader is the top of both tabs: the title, the tabs, and to their
+// right the controls of the tab in front.
+func (s *Shell) statsHeader(c *ui.Context, st *statsState, controls func()) {
+	ui.Column(c.Key("stats-header")).Gap(20).Children(func() {
+		text5XL.on(ui.Text(c, "Stats")).FontWeight(300)
+		ui.Row(c.Key("stats-controls")).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("stats-tabs")).Shrink(0).Gap(22).Margin(0, 12, 0, 0).Children(func() {
+				if s.statsTab(c, "Overview", st.tab == statsTabOverview) {
+					st.tab = statsTabOverview
+				}
+				// Recents opens on now, and returns to it when asked again.
+				if s.statsTab(c, "Recents", st.tab == statsTabRecents) {
+					st.openRecents(s, 0)
+				}
+			})
+			ui.Spacer(c)
+			controls()
+		})
+	})
+}
+
+// statsTab is one tab: the one in front is underlined. It reports a click.
+func (s *Shell) statsTab(c *ui.Context, label string, on bool) bool {
+	k := &s.k
+	b := ui.ButtonBase(c.Key("stats-tab-"+label)).Shrink(0).PaddingY(8).Label(label).BorderWidth(0, 0, 1, 0)
+	ink, line := k.MutedForeground, ui.Color{}
+	switch {
+	case on:
+		ink, line = k.Foreground, k.Foreground
+	case b.Hovered():
+		ink = k.Foreground
+	}
+	b.BorderColor(line).Children(func() { text15.on(ui.Text(c, label)).TextColor(ink).NoWrap() })
+	return b.Clicked()
 }
 
 // statsGroup is a bordered set of choices of which one is on.
@@ -216,7 +284,7 @@ func (s *Shell) statsOverview(c *ui.Context, st *statsState, o *history.Overview
 			s.statsCardRow(c, "stats-albums", cols, n, func(i int) { s.statsAlbumCard(c, &o.Albums[i], i+1, st.by) })
 		})
 	}
-	s.statsCharts(c, o, cur, today, w)
+	s.statsCharts(c, st, o, cur, today, w)
 }
 
 // statsSection is a titled part of the page.
@@ -480,7 +548,7 @@ func statsTrack(s *Shell, it *history.TopItem) *types.Track {
 // statsCharts are the three cards on when the listening happened: the hour
 // of the day, the day of the week, and each day of the period. The first
 // two count plays; the days are shaded by the time listened.
-func (s *Shell) statsCharts(c *ui.Context, o *history.Overview, cur history.Range, today time.Time, w float32) {
+func (s *Shell) statsCharts(c *ui.Context, st *statsState, o *history.Overview, cur history.Range, today time.Time, w float32) {
 	hours := make([]int, 24)
 	for h := range hours {
 		hours[h] = o.Dates.Hours[h].Count
@@ -505,10 +573,12 @@ func (s *Shell) statsCharts(c *ui.Context, o *history.Overview, cur history.Rang
 	}
 	byDay := func(abreast bool) {
 		s.statsChartCard(c, "days", "Each day", statsMinutes(int64(o.PerDay.AverageMs))+" on average", abreast, func() {
-			s.statsDayGrid(c, days)
+			s.statsDayGrid(c, st, days)
+			hint := "Choose a day to see what you played."
 			if capped {
-				textXS.on(ui.Text(c, "The most recent "+itoa(statsWeeks)+" weeks.")).TextColor(s.k.MutedForeground)
+				hint = "The most recent " + itoa(statsWeeks) + " weeks. " + hint
 			}
+			textXS.on(ui.Text(c, hint)).TextColor(s.k.MutedForeground)
 		})
 	}
 	// Three cards abreast, as the canvas has four weeks. A longer period
@@ -628,7 +698,7 @@ func statsDays(o *history.Overview, cur history.Range, today time.Time) (days []
 // was listened to. Up to five weeks stand as rows of seven, as the canvas
 // has four; more stand as columns of seven, a week to a column, so a year
 // fits the page's width.
-func (s *Shell) statsDayGrid(c *ui.Context, days []statsDay) {
+func (s *Shell) statsDayGrid(c *ui.Context, st *statsState, days []statsDay) {
 	k := &s.k
 	var top int64
 	for _, d := range days {
@@ -640,8 +710,17 @@ func (s *Shell) statsDayGrid(c *ui.Context, days []statsDay) {
 		if d.ms > 0 {
 			ink = theme.WithAlpha(k.Foreground, 0.1+0.8*float32(d.ms)/float32(top))
 		}
-		ui.Box(c).Key(i).Grow(1).Basis(0).Height(high).Radius(4).Background(ink).
-			Tooltip(d.date.Format("Mon, Jan 2") + " · " + statsMinutes(d.ms))
+		// A day opens Recents on what was played then (aria.fm-wl67.7).
+		label := d.date.Format("Mon, Jan 2") + " · " + statsMinutes(d.ms)
+		b := ui.ButtonBase(c.Key("stats-day-" + d.date.Format(time.DateOnly))).Grow(1).Basis(0).Height(high).
+			Radius(4).Background(ink).Label(label).Tooltip(label).Cursor(ui.CursorPointer)
+		if b.Hovered() {
+			b.BorderWidth(1).BorderColor(k.Foreground)
+		}
+		if b.Clicked() {
+			day := d.date
+			st.openRecents(s, time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, day.Location()).UnixMilli())
+		}
 	}
 	blank := func(i int, high float32) { ui.Box(c).Key(i).Grow(1).Basis(0).Height(high) }
 	n := len(days)
