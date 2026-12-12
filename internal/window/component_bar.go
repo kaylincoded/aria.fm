@@ -193,7 +193,7 @@ func (s *Shell) nowPlayingBar(c *ui.Context, w float32) {
 					}
 				}
 				s.queueButton(c, "queue", 14, 6)
-				ui.Icon(c, icon("volume-2")).FontSize(14).TextColor(k.MutedForeground).Shrink(0)
+				s.muteButton(c, 6)
 				s.volume(c, 96)
 			})
 		}
@@ -354,7 +354,8 @@ func (s *Shell) moreSheet(c *ui.Context, parked bool) {
 			s.queueButton(c, "sheet-queue", 16, 8)
 		})
 		ui.Row(c).PaddingX(4).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon("volume-2")).FontSize(14).TextColor(k.MutedForeground)
+			// p-[5px]: the row stays the slider's 24 tall.
+			s.muteButton(c, 5)
 			s.volume(c, 0)
 		})
 	})
@@ -528,6 +529,11 @@ func (s *Shell) volume(c *ui.Context, width float32) {
 	} else {
 		sl.Grow(1)
 	}
+	// What the speaker's button returns to: the volume at rest, so a drag
+	// down to nothing leaves the one it began from.
+	if s.st.volume > 0 && !sl.Pressed() && !sl.Dragging() {
+		s.st.audible = s.st.volume
+	}
 	// NowPlayingBar's wheelVolume (aria.fm-cb0f.23): 5 points an event, up
 	// louder, sent at once (the path is local FFI, so no debounce).
 	sl.HandleInput(func(ev ui.InputEvent) bool {
@@ -576,6 +582,43 @@ func (s *Shell) volume(c *ui.Context, width float32) {
 	if changed {
 		s.sendVolume()
 	}
+}
+
+// unmuteDefault is what the speaker's button unmutes to when there is no
+// volume to return to: the window opened at nothing.
+const unmuteDefault = 50
+
+// muteButton is the speaker beside the volume slider: a button that takes
+// the volume to nothing and brings it back to where it was
+// (aria.fm-0hrx.13). Muted is the volume at nothing, however it got there,
+// so the slider, the wheel and the keys unmute by raising it. The button
+// keeps its box in both states: nothing beside it moves when it is
+// pressed.
+func (s *Shell) muteButton(c *ui.Context, pad float32) {
+	glyph, label := "volume-2", "Mute"
+	if s.st.volume <= 0 {
+		glyph, label = "volume-x", "Unmute"
+	}
+	if s.glyphPad(c, "mute", glyph, label, 14, pad, s.k.MutedForeground).Shrink(0).Clicked() {
+		s.toggleMute()
+	}
+}
+
+// toggleMute mutes, or unmutes to the volume there was. It goes out as a
+// touch of the slider does, so the player's echo of the volume before
+// can't undo it (takeVolume).
+func (s *Shell) toggleMute() {
+	switch {
+	case s.st.volume > 0:
+		// The volume there was is already kept: the slider keeps it at
+		// rest (volume).
+		s.st.volume = 0
+	case s.st.audible > 0:
+		s.st.volume = s.st.audible
+	default:
+		s.st.volume = unmuteDefault
+	}
+	s.sendVolume()
 }
 
 // modifiedArrow is the way an arrow pressed with modifiers on the focused

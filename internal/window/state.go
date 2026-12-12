@@ -27,6 +27,9 @@ type nowPlaying struct {
 	// the wall clock the events arrive on (NowPlayingBar's
 	// volumeInteractRef).
 	volumeTouched time.Time
+	// audible is the last volume above nothing that the listener settled
+	// on, which the speaker's button unmutes to (aria.fm-0hrx.13).
+	audible float64
 	// clk is the playback clock the seek line is read from, which the poll
 	// reconciles rather than overwrites (motion.go, aria.fm-yvdb).
 	clk      clock
@@ -105,7 +108,7 @@ func (s *nowPlaying) playerEvent(playing bool, at time.Time) {
 
 func (s *nowPlaying) apply(ps *types.PlaybackState, at time.Time) {
 	if ps == nil || ps.Item == nil {
-		*s = nowPlaying{volume: s.volume, volumeTouched: s.volumeTouched}
+		*s = nowPlaying{volume: s.volume, volumeTouched: s.volumeTouched, audible: s.audible}
 		return
 	}
 	// Inside the authority window keep the local is_playing, and when
