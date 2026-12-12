@@ -659,7 +659,7 @@ func (s *Shell) commandRows(q string) []paletteRow {
 		{value: "cmd-go-library", title: "Go to Library", icon: "library", caps: scLibrary,
 			onSelect: func() { s.lyricsOpen = false; s.nav.reset("library") }},
 		{value: "cmd-open-queue", title: "Open Queue", icon: "list-music", caps: scQueue,
-			onSelect: func() { s.queueOpen = true }},
+			onSelect: func() { s.showPanel(panelQueue) }},
 		{value: "cmd-shuffle", title: "Shuffle Library", icon: "shuffle",
 			onSelect: func() { s.do("shuffle", "Could not shuffle", s.b.ShuffleLibrary) }},
 		{value: "cmd-preferences", title: "Open Preferences", icon: "settings", caps: scPreferences,

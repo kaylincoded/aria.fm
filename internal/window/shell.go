@@ -215,8 +215,11 @@ func (s *Shell) view(c *ui.Context) {
 		s.nowPlayingBar(c, w)
 		// The queue is fixed h-full z-20: the window's full height, over
 		// the bar, under the dialogs, menus and toasts (aria.fm-epux.11).
-		if fn := panels["queue"]; fn != nil {
-			fn(s, c, w)
+		// Its neighbors stand in its place (panels.go).
+		for _, name := range panelOrder {
+			if fn := panels[name]; fn != nil {
+				fn(s, c, w)
+			}
 		}
 		// The off-canvas nav is z-50 over the queue's z-20, so it is drawn
 		// after it (aria.fm-i24e.19.47).

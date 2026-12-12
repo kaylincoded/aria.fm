@@ -157,7 +157,7 @@ func (s *Shell) keymap(c *ui.Context) {
 		switch {
 		case s.lyricsOpen:
 			s.lyricsOpen = false
-		case s.nav.canBack() && !s.queueOpen:
+		case s.nav.canBack() && s.openPanel() == "":
 			s.nav.back()
 		}
 		return
@@ -294,7 +294,7 @@ func (s *Shell) overlayChords(src chordSource) bool {
 		s.nav.reset("library")
 	case pressed(src, scQueue):
 		s.paletteOpen = false
-		s.queueOpen = !s.queueOpen
+		s.togglePanel(panelQueue)
 	case pressed(src, scLikeCurrent):
 		// Liked Songs membership for the PLAYING track.
 		if t := s.st.track; t != nil && t.ID != "" {
@@ -310,7 +310,7 @@ func (s *Shell) overlayChords(src chordSource) bool {
 // overlaid reports whether an overlay is hiding the page, which Alt+Left and
 // Escape both wait for.
 func (s *Shell) overlaid() bool {
-	return s.preferencesOpen || s.whatsNewOpen() || s.lyricsOpen || s.queueOpen
+	return s.preferencesOpen || s.whatsNewOpen() || s.lyricsOpen || s.openPanel() != ""
 }
 
 // seekTo is the keymap's seek, which lands the bar's clock on the new
