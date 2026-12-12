@@ -109,7 +109,12 @@ func TestTheFourWeeksStandAsACalendar(t *testing.T) {
 }
 
 func TestANarrowCalendarKeepsItsDates(t *testing.T) {
-	tt := statsAt(t, 420, statsWeek)
+	// Tall enough that the calendar, last on a narrow page, is all in
+	// view under a header of three lines (aria.fm-wl67.18).
+	s, tt, _ := newTestShell(t, 420, 2400, false)
+	s.b.(*fixture).stats.plays = statsWeek
+	s.nav.reset("stats")
+	arrive(tt)
 	got := weekdays(t, tt)
 	if !reflect.DeepEqual(got[:7], []string{"M", "T", "W", "T", "F", "S", "S"}) {
 		t.Errorf("the narrow calendar is headed %q", got[:7])

@@ -201,3 +201,28 @@ func TestStatsOwnWithoutAPlayLog(t *testing.T) {
 		t.Errorf("%v, %v; want ErrNoHistory", got, err)
 	}
 }
+
+// aria.fm-wl67.18. The first play's time bounds what a calendar offers; an
+// empty log has none.
+func TestStatsFirstPlay(t *testing.T) {
+	r := newHistoryRig(t)
+	if got, err := r.a.StatsFirstPlay(); err != nil || got != 0 {
+		t.Errorf("an empty log: %d, %v; want 0", got, err)
+	}
+	h, err := r.a.playLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []int64{1_700_000_300_000, 1_700_000_000_000, 1_700_000_600_000} {
+		if _, err := h.Record(history.Play{Source: history.SourceApp, Provider: "test", PlayedAtMs: at, MsPlayed: 5_000, TrackRef: "track:a"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := r.a.StatsFirstPlay(); err != nil || got != 1_700_000_000_000 {
+		t.Errorf("three plays: %d, %v; want the oldest, 1700000000000", got, err)
+	}
+	a, _, _, _ := lifecycleApp(t)
+	if got, err := a.StatsFirstPlay(); !errors.Is(err, ErrNoHistory) || got != 0 {
+		t.Errorf("no play log: %d, %v; want ErrNoHistory", got, err)
+	}
+}

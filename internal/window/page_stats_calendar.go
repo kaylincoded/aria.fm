@@ -48,7 +48,8 @@ const (
 
 // statsSpan is the days a period covers and what was listened to on them.
 type statsSpan struct {
-	// first and last are noon of the period's first day and of today.
+	// first and last are noon of the period's first day and of its last,
+	// which is today unless the period ends sooner.
 	first, last time.Time
 	// ms is the listening on each day played, by its date, and top the
 	// most of them.
@@ -63,6 +64,11 @@ func statsSpanOf(o *history.Overview, cur history.Range, today time.Time) statsS
 	// Noon to noon is a whole number of days through a clock change.
 	noon := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, loc) }
 	d := statsSpan{first: noon(today), last: noon(today), ms: make(map[string]int64, len(o.PerDay.Days))}
+	// A period that ends before today ends there: its last day is the
+	// one before its end.
+	if end := time.UnixMilli(cur.ToMs - 1).In(loc); cur.ToMs > 0 && end.Before(d.last) {
+		d.last = noon(end)
+	}
 	switch {
 	case cur.FromMs > 0:
 		d.first = noon(time.UnixMilli(cur.FromMs).In(loc))

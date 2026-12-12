@@ -110,3 +110,18 @@ func (a *App) RemoveFromHistory(playID int64) error {
 	}
 	return nil
 }
+
+// StatsFirstPlay is when the oldest play in the log started, unix
+// milliseconds, and zero for an empty log: no date before it has anything
+// to show (aria.fm-wl67.18).
+func (a *App) StatsFirstPlay() (int64, error) {
+	h, err := a.playLog()
+	if err != nil {
+		return 0, err
+	}
+	first, _, ok, err := h.Span()
+	if err != nil || !ok {
+		return 0, err
+	}
+	return first, nil
+}

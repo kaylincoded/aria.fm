@@ -171,7 +171,10 @@ func (s *Shell) statsRecents(c *ui.Context, st *statsState, w float32) {
 			st.recents.pages = pages
 		})
 	}
-	s.statsFrame(c, st, w, nil, func() { s.statsFilter(c, f, w) }, func() {
+	s.statsFrame(c, st, w, nil, func() {
+		s.statsFilter(c, f, w)
+		s.statsJump(c, f, now)
+	}, func() {
 		s.headedList(c, &f.list, len(rows), key, head, func(i int) {
 			if r := rows[i]; r.play != nil {
 				s.statsPlayRow(c, rows, i, now, w, remove)
@@ -219,6 +222,60 @@ func (s *Shell) statsFilter(c *ui.Context, f *statsFeed, w float32) {
 	case f.text != before:
 		f.typedAt = c.Now()
 	}
+}
+
+// jump makes the feed begin with day's newest play and read back from it;
+// a zero day is now. The filter stays as it is: the two work together.
+func (f *statsFeed) jump(day time.Time) {
+	f.until = 0
+	if !day.IsZero() {
+		f.until = dayEnd(day)
+	}
+	f.pages = 1
+	f.list.ScrollTo(0, ui.Start)
+}
+
+// statsJump is the feed's way to a date (aria.fm-wl67.18): "Jump to a
+// date" opens the calendar, and a day chosen there is where the list
+// begins. The button then says where, "From Dec 5", and has beside it the
+// way back to now.
+func (s *Shell) statsJump(c *ui.Context, f *statsFeed, now time.Time) {
+	k := &s.k
+	open := s.datesOpenFor("stats-jump")
+	var day time.Time
+	label := "Jump to a date"
+	if f.until != 0 {
+		// The day that ends where the feed begins.
+		day = dayNoon(time.UnixMilli(f.until - 1).In(now.Location()))
+		label = "From " + dayWords(day, now)
+	}
+	ui.Row(c.Key("stats-jump")).Shrink(0).Height(statsControl).Radius(roundFull).BorderWidth(1).BorderColor(k.Border).
+		AlignItems(ui.Stretch).Children(func() {
+		b := ui.ButtonBase(c.Key("stats-jump-open")).Shrink(0).Padding(0, 14, 0, 14).Radius(roundFull).
+			Justify(ui.Center).AlignItems(ui.Center).Label(label)
+		ink := k.MutedForeground
+		if b.Hovered() || open || !day.IsZero() {
+			ink = k.Foreground
+		}
+		b.Children(func() { textXS.on(ui.Text(c, label)).FontFeatures("tnum").TextColor(ink).NoWrap() })
+		if b.Clicked() {
+			s.openDates(b, "stats-jump", false, day, day, func(day, _ time.Time) { f.jump(day) })
+		}
+		if day.IsZero() {
+			return
+		}
+		// Back to now, a button of its own beside the date.
+		x := ui.ButtonBase(c.Key("stats-jump-now")).Shrink(0).Width(statsControl - 4).Radius(roundFull).
+			Justify(ui.Center).AlignItems(ui.Center).Label("Back to now").Tooltip("Back to now")
+		ink = k.MutedForeground
+		if x.Hovered() {
+			ink = k.Foreground
+		}
+		x.Children(func() { ui.Icon(c, icon("x")).FontSize(14).TextColor(ink) })
+		if x.Clicked() {
+			f.jump(time.Time{})
+		}
+	})
 }
 
 // statsDayRow is a day's heading: its name, and what it came to.
