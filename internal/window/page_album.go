@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/history"
 	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
@@ -21,6 +22,8 @@ type albumState struct {
 	list     ui.ListState
 	scroll   ui.ScrollState
 	focusURI string
+	// own is the page's hold on the listener's plays of the album.
+	own ownPlays
 	// didScroll is didScrollRef: the list is aimed once per visit, so
 	// playback advancing doesn't yank it; center is the URI still waiting
 	// to be centered, and aim the way there (listAim).
@@ -157,6 +160,10 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 	// the hero backdrop; a list has no element around its rows to be that
 	// card, so each row draws its slice of it, the frosted copy of the
 	// artist's hero included (AlbumPage.tsx:301, aria.fm-i24e.19.48).
+	// The listener's own plays of the album and of each of its tracks
+	// (aria.fm-wl67.8).
+	own, plays := s.ownOf(&st.own, c.Now(), "", a.URI, tracks)
+	room := playsRoom(c)
 	n := len(tracks)
 	var tail func()
 	waiting := n == 0 && !done
@@ -182,7 +189,7 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 	list := s.headedList(c, &st.list, n,
 		func(i int) string { return albumRowKey(&tracks[i]) },
 		func() {
-			s.albumHero(c, a, totalMs, count, w, func(meta ui.Element) {
+			s.albumHero(c, a, totalMs, count, own, w, func(meta ui.Element) {
 				// The counts wait for the album, as the rows do: the hint
 				// knows the tracks' number but not their length, and its
 				// line changed under the eye as the rows came in.
@@ -212,6 +219,8 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 						pending:      s.pendingPlayURI == t.URI,
 						onPlay:       func(uri string) { s.playInContext(a.URI, uri) },
 						onAddToQueue: s.addToQueue,
+						playsRoom:    room,
+						plays:        playsOf(plays, t.URI),
 					}, w)
 				})
 				st.aim.saw(i, aimAt, row.Bounds())
@@ -303,7 +312,7 @@ func (s *Shell) frostSlice(c *ui.Context, slice ui.Element, heroURL string, stag
 // albumHero is AlbumPage's header: the cover, the type, the name, the
 // artists, the counts and Play. A right-click anywhere on it opens the
 // album's menu.
-func (s *Shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w float32, meta func(ui.Element)) {
+func (s *Shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, own *history.Own, w float32, meta func(ui.Element)) {
 	k := &s.k
 	sm := w >= bpSM
 	gap, cover := float32(16), float32(112)
@@ -350,6 +359,9 @@ func (s *Shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, w f
 				plural(count, "track"),
 				fmtDetailDuration(totalMs),
 			), " · "))).TextColor(theme.WithAlpha(k.Foreground, 0.65)).FontFeatures("tnum"))
+			// The listener's own plays of the album, in the room beside
+			// the cover (aria.fm-wl67.8).
+			s.ownRow(c, own, a.Name, s.pageWidth(w)-2*libraryPadX(w)-scrollGutter-cover-gap)
 			ui.Row(c).Margin(12, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 				if play := s.playButton(c, a.URI); play.RightClicked() {
 					menu(play)

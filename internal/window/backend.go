@@ -105,6 +105,8 @@ type Backend interface {
 	StatsOverview(q history.OverviewQuery) (*history.Overview, error)
 	StatsRecents(q history.Query, loc *time.Location) (*history.RecentsPage, error)
 	StatsRecap(q history.RecapQuery) (*history.Recap, error)
+	StatsOwn(q history.OwnQuery) (*history.Own, error)
+	StatsTrackPlays(refs []string) (map[string]int, error)
 	RemoveFromHistory(playID int64) error
 	UnfollowArtists(ids []string) error
 	UnfollowPlaylist(playlistID string) error

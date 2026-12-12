@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/internal/history"
 	"aria.fm/internal/theme"
 	"aria.fm/pkg/types"
 )
@@ -34,9 +35,13 @@ type artistState struct {
 	// width: a list keeps its place by a row, which a new width reflows,
 	// and the page keeps the offset as the scroll container it was did
 	// (aria.fm-i24e.32).
-	width, offset  float32
-	reflowed       bool
-	showAllTop     bool
+	width, offset float32
+	reflowed      bool
+	showAllTop    bool
+	// own is the page's hold on the listener's plays of the artist, and
+	// plays this frame's count of each top track.
+	own            ownPlays
+	plays          map[string]int
 	showAllRelated bool
 	toldTop        bool
 	toldAlbums     bool
@@ -87,6 +92,12 @@ func (s *Shell) artistPage(c *ui.Context, r route, w float32) {
 	// which needs a live librespot session; on failure the genres stand
 	// alone, and the count stays hidden until a real value arrives.
 	listeners, _, _ := load(s, "artist:listeners:"+id, func(b Backend) (int64, error) { return b.GetArtistMonthlyListeners(id) })
+	// The listener's own plays of the artist and of each top track
+	// (aria.fm-wl67.8), read once the artist is known by its ref.
+	var own *history.Own
+	if artist != nil {
+		own, st.plays = s.ownOf(&st.own, c.Now(), artist.URI, "", top)
+	}
 	if topDone && topErr != nil && !st.toldTop {
 		st.toldTop = true
 		s.toast(formatError(topErr, "Top tracks"), toastError, "")
@@ -123,7 +134,7 @@ func (s *Shell) artistPage(c *ui.Context, r route, w float32) {
 			})
 			return
 		}
-		s.artistHeader(c, artist, listeners, w)
+		s.artistHeader(c, artist, listeners, own, w)
 	}
 	rows = append(rows, artistRow{key: "head", build: head})
 	// Asked for as soon as the hero is known, so the blur runs while the
@@ -271,7 +282,7 @@ func (s *Shell) artistSections(c *ui.Context, st *artistState, rows []artistRow,
 // artistHeader is ArtistPage's <header>: content-sized with matching
 // top/bottom padding, so the gap above the title equals the gap below it
 // and a two-line name stays balanced.
-func (s *Shell) artistHeader(c *ui.Context, a *types.Artist, listeners int64, w float32) {
+func (s *Shell) artistHeader(c *ui.Context, a *types.Artist, listeners int64, own *history.Own, w float32) {
 	k := &s.k
 	hdr := ui.Column(c.Key("header")).Padding(44, 24, 20, 24)
 	if hdr.RightClicked() {
@@ -300,8 +311,16 @@ func (s *Shell) artistHeader(c *ui.Context, a *types.Artist, listeners int64, w 
 		}
 		textXS.on(ui.Text(c, line)).FontFeatures("tnum").
 			TextColor(theme.WithAlpha(k.Foreground, 0.65)).Margin(8, 0, 0, 0)
+		// The listener's own plays, under what the provider says of the
+		// artist (aria.fm-wl67.8).
+		ui.Column(c).Margin(artistOwnGap, 0, 0, 0).Children(func() {
+			s.ownRow(c, own, a.Name, s.pageWidth(w)-48)
+		})
 	})
 }
+
+// artistOwnGap is the gap over the line of the listener's own plays.
+const artistOwnGap = 4
 
 // artistHeaderSkeleton mirrors the loaded header over the backdrop, not an
 // opaque hero slab with no counterpart in the real layout (aria.fm-d7z).
@@ -324,6 +343,9 @@ func (s *Shell) artistHeaderSkeleton(c *ui.Context, w float32) {
 		ui.Row(c).Height(16).AlignItems(ui.Center).Margin(8, 0, 0, 0).Children(func() {
 			ui.Box(c).Size(160, 12).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.4))
 		})
+		// The room of the listener's own plays, which the loaded header
+		// keeps whether or not there are any.
+		ui.Box(c).Height(textXS.line).Margin(artistOwnGap, 0, 0, 0)
 	})
 }
 
@@ -374,6 +396,7 @@ func (s *Shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 		if s.st.track != nil {
 			cur = s.st.track.URI
 		}
+		room := playsRoom(c)
 		s.frostPanel(c, "popular-panel", heroURL, st.view, 8, func() {
 			ui.Column(c).Gap(2).Children(func() {
 				for i := range shown {
@@ -387,6 +410,8 @@ func (s *Shell) popularSection(c *ui.Context, st *artistState, a *types.Artist, 
 						pending:      s.pendingPlayURI == t.URI,
 						onPlay:       func(uri string) { s.playTrackList(uris, uri) },
 						onAddToQueue: s.addToQueue,
+						playsRoom:    room,
+						plays:        playsOf(st.plays, t.URI),
 					}, w)
 				}
 			})

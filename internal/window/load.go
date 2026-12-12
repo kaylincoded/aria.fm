@@ -79,6 +79,31 @@ func load[T any](s *Shell, key string, fetch func(b Backend) (T, error)) (v T, d
 	return v, false, nil
 }
 
+// renew fetches the value under key again and puts what comes back in its
+// place, the value in hand standing until then: for what changes behind a
+// page that should not blink while it is read again (aria.fm-wl67.8). A key
+// with no value in hand is left to load, and a renewal that fails leaves
+// the value it had.
+func renew[T any](s *Shell, key string, fetch func(b Backend) (T, error)) {
+	e, ok := s.cache[key]
+	if !ok || !e.done || e.err != nil {
+		return
+	}
+	b := s.b
+	background(func() {
+		got, err := fetch(b)
+		if err != nil {
+			logQuiet("renew "+key, err)
+			return
+		}
+		s.update(func() {
+			if s.cache[key] == e {
+				e.v = got
+			}
+		})
+	})
+}
+
 // asking names who asks for the loads made until the func it returns runs:
 // a page's slot in the stack, a Library tab, a menu, a hover. A failed load
 // is fetched again for an asker that wasn't asking a frame ago (load).

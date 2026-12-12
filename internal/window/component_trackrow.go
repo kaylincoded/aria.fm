@@ -26,6 +26,11 @@ type trackRowOpts struct {
 	// trailing stands where the duration does, when set: the Stats page's
 	// plays (aria.fm-wl67.4).
 	trailing string
+	// playsRoom is the room the row keeps before its duration for plays,
+	// the listener's count of this track, which is blank for a track never
+	// played (aria.fm-wl67.8). Zero is a row that shows no count.
+	playsRoom float32
+	plays     string
 }
 
 // trackRow is TrackRow.tsx: artwork or the track number with the
@@ -194,6 +199,15 @@ func (s *Shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 				textXS.on(ui.Text(c, o.trailing).Padding(0, trail, 0, 8).TextAlign(ui.End).Font(fontMono)).
 					TextColor(k.MutedForeground).FontFeatures("tnum").Shrink(0).NoWrap()
 				return
+			}
+			if o.playsRoom > 0 {
+				// The room is the row's from the first frame, so a count
+				// that lands moves neither the heart nor the title.
+				ui.Row(c.Key("plays")).MinWidth(o.playsRoom).Shrink(0).Justify(ui.End).Children(func() {
+					if o.plays != "" {
+						textXS.on(ui.Text(c, o.plays).Font(fontMono)).TextColor(k.MutedForeground).FontFeatures("tnum").NoWrap()
+					}
+				})
 			}
 			textXS.on(ui.Text(c, fmtTime(t.DurationMs)).Width(dw+trail).Padding(0, trail, 0, 0).TextAlign(ui.End).Font(fontMono)).
 				TextColor(k.MutedForeground).FontFeatures("tnum").Shrink(0)

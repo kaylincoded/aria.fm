@@ -183,6 +183,36 @@ func (f *fixture) StatsRecap(q history.RecapQuery) (*history.Recap, error) {
 	return &r, nil
 }
 
+// StatsOwn answers from the fixture's play log.
+func (f *fixture) StatsOwn(q history.OwnQuery) (*history.Own, error) {
+	f.record("stats-own")
+	if f.statsErr != nil {
+		return nil, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return nil, err
+	}
+	own, err := log.Own(q)
+	if err != nil {
+		return nil, err
+	}
+	return &own, nil
+}
+
+// StatsTrackPlays answers from the fixture's play log.
+func (f *fixture) StatsTrackPlays(refs []string) (map[string]int, error) {
+	f.record("stats-track-plays")
+	if f.statsErr != nil {
+		return nil, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return nil, err
+	}
+	return log.TrackPlays(refs)
+}
+
 // StatsRecents answers from the fixture's play log.
 func (f *fixture) StatsRecents(q history.Query, loc *time.Location) (*history.RecentsPage, error) {
 	f.record("stats-recents")

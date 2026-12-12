@@ -42,6 +42,9 @@ type statsState struct {
 	// month is how many months before this one the day calendar shows,
 	// where it shows a month at a time (page_stats_calendar.go).
 	month int
+	// asked is that the name the page was opened for has been put in the
+	// Recents filter, which is the reader's to change from then on.
+	asked bool
 	// keys are the cache keys the page has read since its last refresh.
 	keys []string
 }
@@ -92,6 +95,13 @@ func statsColumns(w float32) int {
 
 func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 	st := pageState(s, r, func() *statsState { return &statsState{} })
+	// Opened from another page for one name, an artist's or an album's:
+	// Recents, narrowed to it (aria.fm-wl67.8).
+	if r.id != "" && !st.asked {
+		st.asked = true
+		st.openRecents(s, 0)
+		st.recents.text = r.id
+	}
 	// A new visit reads the log again: plays have been recorded since.
 	if st.gen != s.nav.gen {
 		st.gen = s.nav.gen
