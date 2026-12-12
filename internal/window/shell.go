@@ -35,11 +35,12 @@ const (
 	sidebarW  = 224
 	railW     = 56
 	// The labeled sidebar's width is the listener's, between these
-	// (aria.fm-0hrx.11): under the first its footer's readouts no longer
-	// fit, and over the second it is wider than anything in it. What they
-	// add to it gives way before the page is left less than
-	// sidebarPageMin, and a press of the arrows moves it by sidebarStep.
-	sidebarMin     = 200
+	// (aria.fm-0hrx.11): no narrower than it came, which its footer's
+	// readouts were set for and a longer one would be cut under, and no
+	// wider than anything in it. What they add to it gives way before the
+	// page is left less than sidebarPageMin, and a press of the arrows
+	// moves it by sidebarStep.
+	sidebarMin     = sidebarW
 	sidebarMax     = 360
 	sidebarPageMin = 480
 	sidebarStep    = 16

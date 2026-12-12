@@ -25,13 +25,12 @@ func sidebarShell(t *testing.T, w int, path string) (*Shell, *ui.Tester) {
 func TestTheSidebarsWidthAndItsLimits(t *testing.T) {
 	s, _, _ := newTestShell(t, 1280, 800, false)
 	for _, c := range []struct{ wide, window, want float32 }{
-		{0, 1280, sidebarW},           // as it came
-		{300, 1280, 300},              // the listener's
-		{100, 1280, sidebarMin},       // a width from under the limits
-		{900, 1280, sidebarMax},       // and from over them
-		{360, 800, 320},               // what was added gives way to the page
-		{360, 600, sidebarW},          // down to the width it came with
-		{sidebarMin, 600, sidebarMin}, // a narrower one is nobody's to widen
+		{0, 1280, sidebarW},     // as it came
+		{300, 1280, 300},        // the listener's
+		{100, 1280, sidebarMin}, // a width from under the limits
+		{900, 1280, sidebarMax}, // and from over them
+		{360, 800, 320},         // what was added gives way to the page
+		{360, 600, sidebarW},    // down to the width it came with
 	} {
 		s.sidebarWide = c.wide
 		if got := s.sidebarWidth(c.window); got != c.want {
@@ -43,7 +42,7 @@ func TestTheSidebarsWidthAndItsLimits(t *testing.T) {
 		rail bool
 		wide float32
 	}{
-		{0, true, 0}, {127, true, 0}, {128, false, sidebarMin}, {199, false, sidebarMin},
+		{0, true, 0}, {139, true, 0}, {140, false, sidebarMin}, {223, false, sidebarMin},
 		{250, false, 250}, {360, false, 360}, {2000, false, sidebarMax},
 	} {
 		if rail, wide := sidebarPulled(c.x); rail != c.rail || wide != c.wide {
