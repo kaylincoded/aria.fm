@@ -163,10 +163,18 @@ func (s *Shell) statsRecents(c *ui.Context, st *statsState, w float32) {
 		}
 		return "day-" + rows[i].day
 	}
+	remove := func(id int64) {
+		s.removeFromHistory(id, func() {
+			pages := st.recents.pages
+			st.refresh(s)
+			// The feed is read again as far as it had been read.
+			st.recents.pages = pages
+		})
+	}
 	s.statsFrame(c, st, w, nil, func() { s.statsFilter(c, f, w) }, func() {
 		s.headedList(c, &f.list, len(rows), key, head, func(i int) {
 			if r := rows[i]; r.play != nil {
-				s.statsPlayRow(c, st, rows, i, now, w)
+				s.statsPlayRow(c, rows, i, now, w, remove)
 			} else {
 				s.statsDayRow(c, r, i > 0, now)
 			}
@@ -250,7 +258,7 @@ func statsDayName(day string, now time.Time) string {
 // statsPlayRow is one play: when it began, the track, and where it was
 // played from. A click plays it and
 // what the feed shows after it; a right-click offers to remove it.
-func (s *Shell) statsPlayRow(c *ui.Context, st *statsState, rows []statsRow, i int, now time.Time, w float32) {
+func (s *Shell) statsPlayRow(c *ui.Context, rows []statsRow, i int, now time.Time, w float32, remove func(id int64)) {
 	k := &s.k
 	p := rows[i].play
 	t := playTrack(s, p)
@@ -266,7 +274,7 @@ func (s *Shell) statsPlayRow(c *ui.Context, st *statsState, rows []statsRow, i i
 		s.openMenu(row, func() []menuItem {
 			return append(s.trackMenu(&tc), menuSep(), menuItem{
 				label: "Remove from history", icon: "trash-2", danger: true,
-				onSelect: func() { s.removeFromHistory(st, id) },
+				onSelect: func() { remove(id) },
 			})
 		})
 	}
@@ -371,7 +379,7 @@ func (s *Shell) statsFrom(p *history.Play) string {
 // removeFromHistory takes one play out of aria.fm's copy of the history,
 // and reads the page again when it has gone. A play already gone is gone:
 // the page is read again all the same, and nothing is said.
-func (s *Shell) removeFromHistory(st *statsState, id int64) {
+func (s *Shell) removeFromHistory(id int64, after func()) {
 	epoch := s.epoch
 	background(func() {
 		err := s.b.RemoveFromHistory(id)
@@ -387,10 +395,7 @@ func (s *Shell) removeFromHistory(st *statsState, id int64) {
 				s.toast(formatError(err, "Could not remove the play"), toastError, "")
 				return
 			}
-			pages := st.recents.pages
-			st.refresh(s)
-			// The feed is read again as far as it had been read.
-			st.recents.pages = pages
+			after()
 		})
 	})
 }
