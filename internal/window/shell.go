@@ -490,10 +490,18 @@ func (s *Shell) focusTheme(c *ui.Context) {
 	c.SetTheme(t)
 }
 
-// sidebarCollapsed is App.tsx's: derived, so a resize moves an "auto"
-// sidebar without touching the preference.
+// sidebarPageNeed is the least room the labeled sidebar leaves the page:
+// what it leaves at the md breakpoint, where an "auto" sidebar folds.
+// Less, and a track row's title is a letter or two (aria.fm-0hrx.33).
+const sidebarPageNeed = bpMD - sidebarW
+
+// sidebarCollapsed is App.tsx's: derived, so a resize moves the sidebar
+// without touching the preference. The labels stand only where the page
+// keeps sidebarPageNeed beside them, whether the listener chose them or
+// "auto" did; where it can't, Expand lays them over the page as the
+// drawer (aria.fm-0hrx.33).
 func (s *Shell) sidebarCollapsed(w float32) bool {
-	return s.sidebarMode == "rail" || (s.sidebarMode != "expanded" && w < bpMD)
+	return s.sidebarMode == "rail" || w-s.sidebarWidth(w) < sidebarPageNeed
 }
 
 // pageWidth is the width a primary page is drawn in: the window's, less
@@ -523,7 +531,9 @@ func (s *Shell) pageWidth(w float32) float32 {
 // (barNow) instead of being a child of the row. Nothing is above the row below xs: the title strip
 // needs xs.
 func (s *Shell) navDrawer(c *ui.Context, w float32) {
-	if w >= bpXS {
+	// The drawer also stands over the page where the labels can't stand
+	// beside it (aria.fm-0hrx.33); it closes once they can.
+	if w >= bpXS && !s.sidebarCollapsed(w) {
 		s.navOpen = false
 	}
 	if !s.navOpen {

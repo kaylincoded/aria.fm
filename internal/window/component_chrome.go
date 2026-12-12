@@ -48,8 +48,15 @@ func (s *Shell) sidebar(c *ui.Context, w float32, rail, drawer bool) {
 					b.Background(k.Secondary)
 				}
 				if b.Clicked() {
-					s.sidebarMode = "expanded"
-					s.saveUIPrefs()
+					if s.sidebarMode != "expanded" {
+						s.sidebarMode = "expanded"
+						s.saveUIPrefs()
+					}
+					// Too narrow for the labels beside the page: they
+					// come over it (aria.fm-0hrx.33).
+					if s.sidebarCollapsed(w) {
+						s.navOpen = true
+					}
 				}
 				// Rail brand: the mark IS the toggle. At 56px there is room
 				// for one control, so the monogram becomes the expand glyph

@@ -337,3 +337,54 @@ func TestNoSidebarEdgeWithoutASidebar(t *testing.T) {
 		t.Errorf("a width of 5000 in the file was taken: %v", s.sidebarWide)
 	}
 }
+
+// The labeled sidebar stands only where the page keeps the room it has at
+// the md breakpoint, chosen or not; narrower, the rail stands and Expand
+// lays the labels over the page as the drawer, the choice kept
+// (aria.fm-0hrx.33).
+func TestTheSidebarGivesWayToThePage(t *testing.T) {
+	s, _, _ := newTestShell(t, 1280, 800, false)
+	for _, tc := range []struct {
+		mode string
+		w    float32
+		rail bool
+	}{
+		{"auto", bpMD, false}, {"auto", bpMD - 1, true},
+		{"expanded", 1024, false}, {"expanded", bpMD, false},
+		{"expanded", 700, true}, {"expanded", 590, true},
+		{"rail", 1280, true},
+	} {
+		s.sidebarMode = tc.mode
+		if got := s.sidebarCollapsed(tc.w); got != tc.rail {
+			t.Errorf("%s at %v: rail %v, want %v", tc.mode, tc.w, got, tc.rail)
+		}
+	}
+	// A sidebar pulled wider folds sooner: the page keeps its room.
+	s.sidebarMode, s.sidebarWide = "expanded", 300
+	if !s.sidebarCollapsed(bpMD + 40) {
+		t.Errorf("a 300px sidebar stands beside a page of %v", bpMD+40-s.sidebarWidth(bpMD+40))
+	}
+}
+
+func TestExpandWhereTheLabelsDontFitOpensTheDrawer(t *testing.T) {
+	s, tt, _ := newTestShell(t, 590, 900, false)
+	s.sidebarMode = "rail"
+	settle(tt)
+	if err := tt.Click("Expand sidebar"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !s.navOpen || s.sidebarMode != "expanded" {
+		t.Fatalf("after Expand at 590: drawer %v, mode %q", s.navOpen, s.sidebarMode)
+	}
+	if s.pageWidth(590) != 590-railW {
+		t.Errorf("the page is %v wide under the drawer, want the rail's %v", s.pageWidth(590), 590-railW)
+	}
+	if err := tt.Click("Close navigation"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if s.navOpen {
+		t.Error("the drawer stayed open")
+	}
+}

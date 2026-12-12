@@ -289,9 +289,10 @@ func TestSpacePausesWhateverWasClicked(t *testing.T) {
 	})
 }
 
-// Below md the sidebar starts as a rail, and its expand button expands it
-// anyway: the choice holds at every width, as App.tsx's sidebarMode does.
-// It used to be forced to a rail there, the button a dead control.
+// Below md the sidebar starts as a rail, and its expand button shows the
+// labels anyway: over the page, as the drawer, since beside it they would
+// leave the page too little room (aria.fm-0hrx.33). It used to be forced
+// to a rail there, the button a dead control.
 func TestRailExpandsBelowMd(t *testing.T) {
 	_, tt, _ := newTestShell(t, 700, 800, false)
 	if tt.HasText("sign out") {
@@ -304,12 +305,12 @@ func TestRailExpandsBelowMd(t *testing.T) {
 	if !tt.HasText("sign out") {
 		t.Errorf("Expand sidebar did nothing below md: %q", tt.Texts())
 	}
-	if err := tt.Click("Collapse sidebar"); err != nil {
+	if err := tt.Click("Close navigation"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
 	if tt.HasText("sign out") {
-		t.Error("Collapse sidebar left it expanded")
+		t.Error("Close navigation left the labels up")
 	}
 }
 
