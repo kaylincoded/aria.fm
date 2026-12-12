@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/history"
+	"aria.fm/pkg/types"
 )
 
 // aria.fm-wl67.8: the listener's own plays on an artist's and an album's
@@ -106,21 +107,48 @@ func TestAnAlbumsPageSaysWhatYouHavePlayed(t *testing.T) {
 // What was never played says nothing, and the page is laid out as it is
 // for what was: the line's room is there, and the rows' counts'.
 func TestWhatWasNeverPlayedSaysNothingAndMovesNothing(t *testing.T) {
+	// The first track each page lists, played twice: Sleeptalk heads the
+	// artist's, Crawl Back To My Coffin the album's.
+	firsts := func(end time.Time) []history.Play {
+		var plays []history.Play
+		for i, track := range []types.Track{
+			fixtureTrack("Sleeptalk", "Sleeptalk (Deluxe)", 223_000, 0),
+			fixtureTrack("Crawl Back To My Coffin", "Creature In The Black Night", 242_000, 1),
+		} {
+			for back := range 2 {
+				plays = append(plays, history.Play{
+					Source: history.SourceApp, Provider: "fixture", MsPlayed: 100_000,
+					PlayedAtMs: end.Add(-time.Duration(1+back+2*i) * time.Hour).UnixMilli(),
+					TrackRef:   track.URI, TrackName: track.Name, AlbumRef: track.Album.URI,
+					Artists: []history.Artist{{Ref: fixtureArtist.URI, Name: fixtureArtist.Name}},
+				})
+			}
+		}
+		return plays
+	}
+	open := func(w int, r route, plays func(time.Time) []history.Play) *ui.Tester {
+		t.Helper()
+		s, tt, _ := newTestShell(t, w, 900, false)
+		s.b.(*fixture).stats.plays = plays
+		s.navigate(r)
+		restPage(tt)
+		return tt
+	}
 	for _, r := range []route{dayseeker, creature} {
 		for _, w := range []int{1280, 420} {
-			_, played := ownShell(t, w, r)
-			s, never, _ := newTestShell(t, w, 900, false)
-			s.b.(*fixture).stats.plays = func(time.Time) []history.Play { return nil }
-			s.navigate(r)
-			restPage(never)
+			played := open(w, r, firsts)
+			never := open(w, r, func(time.Time) []history.Play { return nil })
+			if !played.HasText("2 plays") || !played.HasText("See in Stats") {
+				t.Fatalf("%s at %d: the first row and the line lack their plays: %q", r.kind, w, playsTexts(played))
+			}
 			if got := playsTexts(never); len(got) != 0 || never.HasText("See in Stats") {
 				t.Errorf("%s at %d: nothing was played, and the page says %q", r.kind, w, got)
 			}
-			// The first row's title, heart and length, and the heading
-			// over the rows of an artist.
-			marks := []string{"Remove from Liked Songs", "4:02", "Crawl Back To My Coffin"}
+			// The first row's heart and length, which stand either side of
+			// its count, and the heading over the rows of an artist.
+			marks := []string{"Remove from Liked Songs", "4:02"}
 			if r.kind == "artist" {
-				marks = append(marks, "Popular")
+				marks = []string{"Remove from Liked Songs", "3:43", "Popular"}
 			}
 			for _, mark := range marks {
 				if a, b := place(t, played, mark), place(t, never, mark); a != b {
@@ -307,16 +335,30 @@ func TestALineThatDoesNotFitLosesItsLastParts(t *testing.T) {
 	if got := ownFit(nil, 100, wide); got != "" {
 		t.Errorf("no words: %q", got)
 	}
-	// On a narrow window the artist's line is cut to its room, and the
-	// way to Stats is still beside it, inside the page.
-	_, tt := ownShell(t, 420, dayseeker)
-	got := playsTexts(tt)
-	if len(got) != 1 || !strings.HasPrefix(weekLine(time.Now()), got[0]) || strings.Contains(got[0], "…") {
-		t.Fatalf("at 420 the line reads %q, want the first parts of %q", got, weekLine(time.Now()))
-	}
-	line, link := place(t, tt, got[0]), place(t, tt, "See in Stats")
-	if link.X < line.X+line.W || link.X+link.W > 420-24 || link.Y+link.H < line.Y || link.Y > line.Y+line.H {
-		t.Errorf("at 420 the line is at %+v and See in Stats at %+v", line, link)
+	// On narrow windows a page's line is cut to the room it has beside its
+	// way to Stats: whichever parts it keeps are as wide there as they are
+	// anywhere, never squeezed, and the link is beside them, inside the
+	// page.
+	for _, r := range []route{dayseeker, creature} {
+		natural := map[string]float32{}
+		for w := 340; w <= 620; w += 20 {
+			_, tt := ownShell(t, w, r)
+			got := playsTexts(tt)
+			if len(got) == 0 || !strings.HasPrefix(weekLine(time.Now()), got[0]) {
+				t.Fatalf("%s at %d: the line reads %q, want the first parts of %q", r.kind, w, got, weekLine(time.Now()))
+			}
+			line, link := place(t, tt, got[0]), place(t, tt, "See in Stats")
+			if link.X < line.X+line.W || link.X+link.W > float32(w)-libraryPadX(float32(w)) || link.Y+link.H < line.Y || link.Y > line.Y+line.H {
+				t.Errorf("%s at %d: the line is at %+v and See in Stats at %+v", r.kind, w, line, link)
+			}
+			if was, seen := natural[got[0]]; seen && was != line.W {
+				t.Errorf("%s at %d: %q is %v wide, and %v on another window: it was squeezed", r.kind, w, got[0], line.W, was)
+			}
+			natural[got[0]] = line.W
+		}
+		if len(natural) < 2 {
+			t.Errorf("%s: from 340 to 620 wide the line never changed: %v", r.kind, natural)
+		}
 	}
 }
 
