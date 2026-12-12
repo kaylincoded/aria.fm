@@ -783,9 +783,10 @@ func TestRecentsListsThePlaysUnderTheirDays(t *testing.T) {
 			times++
 		}
 	}
-	// A row's name is there twice: as its label and as its text.
-	if names != 2 || times != 6 {
-		t.Errorf("Just Pretend is read %d times and %d rows begin at a time; want 2 and 6:\n%q", names, times, texts)
+	// A row's name is there three times: as its label, as its title
+	// link's (aria.fm-0hrx.31) and as its text.
+	if names != 3 || times != 6 {
+		t.Errorf("Just Pretend is read %d times and %d rows begin at a time; want 3 and 6:\n%q", names, times, texts)
 	}
 	// A row does not say how its play ended or how much of it was heard.
 	for _, text := range texts {
@@ -1073,5 +1074,76 @@ func TestStatsTotalsShots(t *testing.T) {
 		tt := statsAt(t, w, fixturePlays)
 		tap(t, tt, "This year")
 		shot(t, tt, "totals-"+itoa(w)+"-year")
+	}
+}
+
+// A Recents row's title and each of its artists are links of their own, as
+// on every other track row: the title opens its album on the track, each
+// artist opens theirs, and the row around them still plays on a click
+// (aria.fm-0hrx.31). The row was one button, and a click anywhere on it
+// played.
+func TestARecentsRowsTitleAndArtistsAreLinks(t *testing.T) {
+	const guest = "Guest Singer"
+	withGuest := func(end time.Time) []history.Play {
+		plays := statsWeek(end)
+		// The newest play, Pale Moonlight yesterday, is by two artists.
+		plays[0].Artists = append(plays[0].Artists, history.Artist{Ref: "fixture:artist:ar-guest", Name: guest})
+		return plays
+	}
+	pale := fixtureListened[0]
+	open := func() (*Shell, *ui.Tester, *fixture, ui.Rect, ui.Rect) {
+		t.Helper()
+		s, tt, f := recentsShell(t, withGuest)
+		g, ok := tt.Find(guest)
+		if !ok {
+			t.Fatalf("no second artist among %q", tt.Texts())
+		}
+		// The row's label is its track's name, and the newest is first.
+		row, ok := tt.Find(pale.Name)
+		if !ok || g.Y < row.Y || g.Y > row.Y+row.H {
+			t.Fatalf("no Pale Moonlight row around its artists: row %v, artist %v", row, g)
+		}
+		return s, tt, f, row, g
+	}
+
+	// The title: past the padding, the time, the cover and their gaps.
+	s, tt, f, row, _ := open()
+	if row.H != 54 {
+		t.Errorf("a row is %v tall, want 54 as before", row.H)
+	}
+	tt.ClickAt(row.X+8+64+14+36+14+10, row.Y+8+10)
+	arrive(tt)
+	if cur := s.nav.current(); cur.kind != "album" || cur.id != refID(pale.Album.URI) {
+		t.Errorf("the title went to %+v, want album %s", cur, refID(pale.Album.URI))
+	} else if st := pageState(s, cur, func() *albumState { return &albumState{} }); st.focusURI != pale.URI {
+		t.Errorf("the album has no focus hint for the clicked title: %q", st.focusURI)
+	}
+	if req := f.lastPlay.Load(); req != nil {
+		t.Errorf("the title played %+v", req)
+	}
+
+	// Each artist: the first on its line under the title, then the guest.
+	s, tt, _, row, g := open()
+	tt.ClickAt(row.X+8+64+14+36+14+10, g.Y+g.H/2)
+	arrive(tt)
+	if cur := s.nav.current(); cur.kind != "artist" || cur.id != refID(pale.Artists[0].URI) {
+		t.Errorf("the first artist went to %+v, want %s", cur, refID(pale.Artists[0].URI))
+	}
+	s, tt, f, _, g = open()
+	tt.ClickAt(g.X+g.W/2, g.Y+g.H/2)
+	arrive(tt)
+	if cur := s.nav.current(); cur.kind != "artist" || cur.id != "ar-guest" {
+		t.Errorf("the second artist went to %+v", cur)
+	}
+	if req := f.lastPlay.Load(); req != nil {
+		t.Errorf("an artist played %+v", req)
+	}
+
+	// The row itself, on its cover: it plays, as before.
+	_, tt, f, row, _ = open()
+	tt.ClickAt(row.X+8+64+14+18, row.Y+row.H/2)
+	arrive(tt)
+	if req := f.lastPlay.Load(); req == nil || req.OffsetURI != pale.URI {
+		t.Errorf("the row's cover asked for %+v", req)
 	}
 }

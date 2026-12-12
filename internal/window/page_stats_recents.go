@@ -313,8 +313,9 @@ func statsDayName(day string, now time.Time) string {
 }
 
 // statsPlayRow is one play: when it began, the track, and where it was
-// played from. A click plays it and
-// what the feed shows after it; a right-click offers to remove it.
+// played from. A click plays it and what the feed shows after it, as a
+// click on any track row does; its title and artists are links of their
+// own; a right-click offers to remove it.
 func (s *Shell) statsPlayRow(c *ui.Context, rows []statsRow, i int, now time.Time, w float32, remove func(id int64)) {
 	k := &s.k
 	p := rows[i].play
@@ -326,14 +327,18 @@ func (s *Shell) statsPlayRow(c *ui.Context, rows []statsRow, i int, now time.Tim
 	if row.Clicked() {
 		s.playTrackList(statsFeedURIs(rows, i), p.TrackRef)
 	}
-	if row.RightClicked() {
+	// The row's menu, at the row or at one of its links.
+	menu := func(el ui.Element) {
 		id, tc := p.ID, *t
-		s.openMenu(row, func() []menuItem {
+		s.openMenu(el, func() []menuItem {
 			return append(s.trackMenu(&tc), menuSep(), menuItem{
 				label: "Remove from history", icon: "trash-2", danger: true,
 				onSelect: func() { remove(id) },
 			})
 		})
+	}
+	if row.RightClicked() {
+		menu(row)
 	}
 	row.Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Gap(14).AlignItems(ui.Center).Children(func() {
@@ -349,9 +354,34 @@ func (s *Shell) statsPlayRow(c *ui.Context, rows []statsRow, i int, now time.Tim
 					ui.Box(c).Size(36, 36).Radius(roundSM).Background(k.Secondary)
 				}
 			})
+			// The title and each artist are links of their own, as on every
+			// other track row: the title to its album, on the track, and
+			// each artist to theirs. The row around them plays
+			// (aria.fm-0hrx.31).
 			ui.Column(c).Grow(3).Basis(0).MinWidth(0).Gap(2).Children(func() {
-				textSM.on(ui.Text(c, p.TrackName)).SingleLine().MinWidth(0)
-				textXS.on(ui.Text(c, artistNames(t.Artists))).TextColor(k.MutedForeground).SingleLine().MinWidth(0)
+				if t.Album.ID == "" {
+					s.rowTitle(c, p.TrackName, trackRowOpts{}, k.Foreground, false)
+				} else {
+					// Sized to its text, so the space beside a short title
+					// still plays the row; a button keeps its size by
+					// default, and this one shrinks with its cell.
+					b := ui.ButtonBase(c.Key("title")).AlignSelf(ui.Start).Justify(ui.Start).MinWidth(0).Shrink(1).
+						MaxWidthPercent(100).Label(p.TrackName).Tooltip(p.TrackName)
+					if b.Clicked() {
+						s.hintAlbum(&t.Album)
+						s.hintFocusTrack(t.Album.ID, t.URI)
+						s.navAlbum(t.Album.ID)
+					}
+					if b.RightClicked() {
+						menu(b)
+					}
+					if b.Hovered() {
+						s.warmAlbum(t.Album.ID)
+					}
+					b.Children(func() { s.rowTitle(c, p.TrackName, trackRowOpts{}, k.Foreground, b.Hovered()) })
+				}
+				s.artistLinks(c, "artists", t.Artists, k.MutedForeground, "",
+					func(el ui.Element, _ *types.Artist) { menu(el) })
 			})
 			// Where it was played from ends the row, from sm.
 			if w >= bpSM {
