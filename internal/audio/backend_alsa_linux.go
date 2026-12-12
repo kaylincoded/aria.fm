@@ -18,10 +18,15 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+
+	"aria.fm/internal/logx"
 )
+
+var audioLog = logx.Area("audio")
 
 // ALSA constants. These are enum values in <alsa/asoundlib.h>; they are ABI,
 // not API, so they are safe to hardcode.
@@ -30,10 +35,11 @@ const (
 	sndPCMFormatS16LE        = 2 // SND_PCM_FORMAT_S16_LE
 	sndPCMAccessRWInterleave = 3 // SND_PCM_ACCESS_RW_INTERLEAVED
 
-	// Device buffer target. 100ms matches the ring depth the rest of the
-	// player assumes (see Player.Drain), and is long enough to absorb
-	// scheduling jitter without making pause feel laggy.
-	alsaLatencyUs = 100_000
+	// Device buffer target. 200ms rides out a stall of the decoder or the
+	// scheduler that 100ms skipped on (aria.fm-f9kj). Pause and a new track
+	// drop what is queued (Player.Drain), so only a volume change waits on
+	// it, by a fifth of a second at most.
+	alsaLatencyUs = 200_000
 
 	// Frames handed to snd_pcm_writei per call (~23ms at 44.1kHz). This is
 	// deliberately small: writei blocks until the device accepts the whole
@@ -136,6 +142,11 @@ type alsaBackend struct {
 	// the drop it accompanies.
 	epoch atomic.Uint64
 
+	// waited is how long the reader last waited for audio, and dry the
+	// count of the times the device ran dry (dry.go).
+	waited time.Duration
+	dry    dryLog
+
 	started atomic.Bool
 	gain    atomic.Uint64 // math.Float64bits
 	failure atomic.Pointer[error]
@@ -200,7 +211,9 @@ func (b *alsaBackend) run() {
 		n := copy(buf, carry[:carried])
 		carried = 0
 
+		asked := time.Now()
 		read, err := b.src.Read(buf[n:])
+		b.waited = time.Since(asked)
 		n += read
 
 		// Snapshot after the read: a reset while parked in Read must not
@@ -273,6 +286,11 @@ func (b *alsaBackend) writeAll(buf []byte, gen uint64) error {
 			buf = buf[got*frameBytes:]
 		case got == -errEPIPE || got == -errESTRPIPE:
 			// Underrun or resume-from-suspend: recoverable, retry the chunk.
+			// Said, as the listener heard it skip (aria.fm-f9kj).
+			if due, times, longest := b.dry.note(time.Now(), b.waited); due {
+				audioLog.Warn("the audio device ran dry", "times", times,
+					"longest_wait_ms", longest.Milliseconds(), "suspended", got == -errESTRPIPE)
+			}
 			b.devMu.Lock()
 			rc := alsa.recover(b.pcm, int32(got), 1 /* silent */)
 			b.devMu.Unlock()
