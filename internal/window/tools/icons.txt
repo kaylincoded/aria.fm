@@ -13,6 +13,7 @@ external-link
 hard-drive
 heart
 info
+laptop
 library
 link-2
 list-music
@@ -23,6 +24,7 @@ log-out
 menu
 mic-2
 minus
+monitor-speaker
 more-horizontal
 music
 music-2
@@ -43,7 +45,10 @@ shuffle
 skip-back
 skip-forward
 sliders
+smartphone
+speaker
 trash-2
+tv
 user
 volume-2
 volume-x

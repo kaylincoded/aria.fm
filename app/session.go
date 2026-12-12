@@ -347,6 +347,8 @@ func (a *App) SignOut() error {
 	a.accountVerified = false // re-run the pre-flight gate for the next account
 	a.spotifyUserCountry = ""
 	a.mu.Unlock()
+	// Whoever signs in next is listening nowhere yet (aria.fm-0hrx.5).
+	a.setElsewhere(nil)
 	return err
 }
 

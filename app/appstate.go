@@ -85,6 +85,9 @@ type playbackTrack struct {
 	// yet. A session that drops in between replays it after the reconnect
 	// (aria.fm-llxm.2).
 	unplayed *issuedPlay
+	// elsewhere is the device the last poll found the sound on, when that
+	// is not this one (devices.go, aria.fm-0hrx.5). Guarded by mu.
+	elsewhere *types.Device
 }
 
 // queueTrack is the queue as App reports it: what was parked with nothing

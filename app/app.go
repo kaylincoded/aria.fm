@@ -957,7 +957,9 @@ func (a *App) pollPlayback() {
 	// pollSkip and would lose the reachability signal (aria.fm-o8dt).
 	a.recordPollOutcome(attempted, in.fetchErr)
 
-	switch decidePoll(in) {
+	decision := decidePoll(in)
+	a.noteElsewhere(decision, in)
+	switch decision {
 	case pollSkip:
 		return
 

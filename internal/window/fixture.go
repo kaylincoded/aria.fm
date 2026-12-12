@@ -72,6 +72,8 @@ type fixture struct {
 	// a search but its first (fixture_search.go).
 	searchServes int
 	searchErr    error
+	// devices is where the fixture's sound can go (fixture_devices.go).
+	devices fixtureDevices
 }
 
 func newFixture() *fixture {
