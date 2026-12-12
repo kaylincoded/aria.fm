@@ -136,6 +136,14 @@ type radioTrack struct {
 	// Seed URI of the active station; "" when no radio is active. Guarded by
 	// mu.
 	radioSeed string
+	// autoplaying is whether what plays was picked to follow a list that
+	// ran out (continueWithAutoplay); autoplaySeed is the ref of that list,
+	// or of its last track, and autoplayName its name once looked up. Any
+	// playback asked for ends it, as does playback ending here
+	// (aria.fm-0hrx.20). Guarded by mu.
+	autoplaying  bool
+	autoplaySeed string
+	autoplayName string
 }
 
 // sessionTrack is the player session's lifecycle: connecting, reconnecting,

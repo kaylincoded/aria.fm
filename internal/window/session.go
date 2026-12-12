@@ -79,6 +79,7 @@ func (s *Shell) resetSession() {
 	s.wheelMS, s.wheelAt = 0, time.Time{}
 	s.queued = 0
 	s.radioOn, s.radioSeed = false, ""
+	s.autoplayOn, s.autoplayName = false, ""
 	// Everything open over the page.
 	s.navOpen, s.moreOpen, s.lyricsOpen = false, false, false
 	s.showPanel("")

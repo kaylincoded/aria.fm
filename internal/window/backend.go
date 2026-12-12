@@ -19,6 +19,7 @@ import (
 // test can stand in for it. Calls may block on the network: make them off
 // the main thread (shell.run, load).
 type Backend interface {
+	ActiveAutoplay() (on bool, name string)
 	ActiveRadioSeed() string
 	AddToQueue(uri string) error
 	AddTracksToPlaylist(playlistID string, uris []string) error

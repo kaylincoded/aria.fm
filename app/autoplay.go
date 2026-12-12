@@ -93,12 +93,65 @@ func (a *App) continueWithAutoplay() {
 		return
 	}
 	radioLog.Info("autoplay: continuing with the tracks Spotify had queued", "tracks", len(play), "seed", seed)
+	a.noteAutoplay(seed)
 
 	// Deliberately NOT registering a station: it tops up Spotify's USER
 	// queue (maybeExtendRadio), which outranks context tracks and survives a
 	// context change with no clear-queue endpoint, so leftovers hijack the
 	// next thing played (aria.fm-bq4w). When this batch runs out, autoplay
 	// simply continues again from here.
+}
+
+// noteAutoplay records that what plays now was picked to follow seed, the
+// list that ran out, and says so (aria.fm-0hrx.20). A batch that follows
+// one of autoplay's own is the same autoplay: it stays based on what it
+// started from, not on the last pick. The name is looked up after the
+// songs are playing and announced when it is known, so nothing waits on
+// it; a seed with no name to look up is announced without one.
+func (a *App) noteAutoplay(seed string) {
+	a.mu.Lock()
+	if a.autoplaying {
+		a.mu.Unlock()
+		return
+	}
+	a.autoplaying, a.autoplaySeed, a.autoplayName = true, seed, ""
+	a.mu.Unlock()
+	a.emitEvent(AutoplayStarted{Seed: seed})
+	name := a.seedName(seed)
+	if name == "" {
+		return
+	}
+	a.mu.Lock()
+	still := a.autoplaying && a.autoplaySeed == seed
+	if still {
+		a.autoplayName = name
+	}
+	a.mu.Unlock()
+	if still {
+		a.emitEvent(AutoplayStarted{Seed: seed, Name: name})
+	}
+}
+
+// clearAutoplay ends autoplay's claim on what plays (idempotent): something
+// else was asked for, or nothing plays here any more.
+func (a *App) clearAutoplay() {
+	a.mu.Lock()
+	had := a.autoplaying
+	a.autoplaying, a.autoplaySeed, a.autoplayName = false, "", ""
+	a.mu.Unlock()
+	if had {
+		a.emitEvent(AutoplayStopped{})
+	}
+}
+
+// ActiveAutoplay reports whether autoplay picked what plays, and the name of
+// what its picks are based on, "" when that has no name or it isn't known
+// yet. A UI that has just started uses it, since autoplay:started does not
+// fire again.
+func (a *App) ActiveAutoplay() (on bool, name string) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.autoplaying, a.autoplayName
 }
 
 // endList is what happens when nothing follows: the bar goes to its idle

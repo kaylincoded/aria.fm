@@ -59,6 +59,11 @@ type playingView struct {
 	// radio:stopped.
 	radioOn   bool
 	radioSeed string
+	// autoplayOn is whether what plays was picked to follow a list that
+	// ran out, and autoplayName what those picks are based on, "" while it
+	// is not known: autoplay:started and autoplay:stopped (aria.fm-0hrx.20).
+	autoplayOn   bool
+	autoplayName string
 	// pendingPlayURI is the row a play was asked for and hasn't started,
 	// which shows a spinner; pendingPlay is what clears it (component_bar.go).
 	pendingPlayURI string
