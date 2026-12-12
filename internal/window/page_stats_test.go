@@ -43,7 +43,7 @@ func statsWeek(end time.Time) []history.Play {
 		}
 		return p
 	}
-	return []history.Play{
+	plays := []history.Play{
 		play(pale, at(1, 21, 0), 100_000),
 		play(pale, at(2, 21, 0), 100_000),
 		play(pale, at(3, 21, 0), 100_000),
@@ -52,6 +52,25 @@ func statsWeek(end time.Time) []history.Play {
 		play(pretend, at(40, 13, 0), 205_000),
 		play(pretend, at(1, 13, 0), 12_000),
 	}
+	// Pale Moonlight was played from its album and moved on from;
+	// Afterlife from the playlist Late Night Drive, to its end; Just
+	// Pretend from nowhere the player named, moved on from yesterday and
+	// heard through forty days ago.
+	for i := range plays {
+		p := &plays[i]
+		switch p.TrackRef {
+		case pale.URI:
+			p.ContextKind, p.ContextRef, p.ReasonEnd = "album", pale.Album.URI, history.ReasonFwdBtn
+		case afterlife.URI:
+			p.ContextKind, p.ContextRef, p.ReasonEnd = "playlist", fixturePlaylists[0].URI, history.ReasonTrackDone
+		default:
+			p.ReasonEnd = history.ReasonFwdBtn
+			if p.MsPlayed == 205_000 {
+				p.ReasonEnd = history.ReasonTrackDone
+			}
+		}
+	}
+	return plays
 }
 
 // statsShell is a shell whose history is plays, on the Stats page by way
@@ -370,6 +389,290 @@ func TestStatsWords(t *testing.T) {
 	}
 }
 
+// aria.fm-wl67.7: the Recents tab.
+
+// recentsShell is statsShell on the Recents tab.
+func recentsShell(t *testing.T, plays func(end time.Time) []history.Play) (*Shell, *ui.Tester, *fixture) {
+	t.Helper()
+	s, tt, f := statsShell(t, 1600, plays)
+	tap(t, tt, "Recents")
+	return s, tt, f
+}
+
+// feed returns the texts of the Recents feed: what stands between its
+// search field and the player bar.
+func feed(t *testing.T, tt *ui.Tester) []string {
+	t.Helper()
+	return section(t, tt, "Find in your history", "Nothing playing")
+}
+
+// daysAgo names the day n days before the tester's today as a heading does.
+func daysAgo(tt *ui.Tester, n int) string {
+	return statsDayName(tt.Now().AddDate(0, 0, -n).Format(time.DateOnly), tt.Now())
+}
+
+func TestRecentsListsThePlaysUnderTheirDays(t *testing.T) {
+	_, tt, _ := recentsShell(t, statsWeek)
+	texts := feed(t, tt)
+	// Newest first: each day's name and total, then its plays, each with
+	// when it began and where it was played from.
+	want := []string{
+		"Yesterday", "1 PLAY · 1 MIN",
+		"9:00 PM", "Pale Moonlight", "Dayseeker", "Album · Creature In The Black Night",
+		daysAgo(tt, 2), "2 PLAYS · 5 MIN",
+		"9:30 PM", "Afterlife", "Holding Absence", "Playlist · Late Night Drive",
+		"9:00 PM", "Pale Moonlight",
+		daysAgo(tt, 3), "1 PLAY · 1 MIN",
+		daysAgo(tt, 4), "1 PLAY · 4 MIN",
+		"9:00 AM", "Afterlife",
+		daysAgo(tt, 40), "1 PLAY · 3 MIN",
+		"1:00 PM", "Just Pretend", "Bad Omens",
+		"Right-click any row to remove it from your history.",
+	}
+	if !inOrder(texts, want) {
+		t.Errorf("the feed reads\n%q\nwant in order\n%q", texts, want)
+	}
+	if slices.Contains(texts, "Today") || slices.Contains(texts, "Top artists") {
+		t.Error("nothing was played today, and Recents is not the Overview")
+	}
+	// A day's rows are the plays its heading counts: yesterday's twelve
+	// seconds of Just Pretend are not listed, so the one row of that name
+	// is the one from forty days ago, and six rows begin at a time.
+	names, times := 0, 0
+	for _, text := range texts {
+		if text == "Just Pretend" {
+			names++
+		}
+		if strings.HasSuffix(text, " PM") || strings.HasSuffix(text, " AM") {
+			times++
+		}
+	}
+	// A row's name is there twice: as its label and as its text.
+	if names != 2 || times != 6 {
+		t.Errorf("Just Pretend is read %d times and %d rows begin at a time; want 2 and 6:\n%q", names, times, texts)
+	}
+	// A row does not say how its play ended or how much of it was heard.
+	for _, text := range texts {
+		if strings.Contains(text, "Skipped") || strings.Contains(text, "Stopped") || strings.Contains(text, " / ") {
+			t.Errorf("a row reads %q", text)
+		}
+	}
+}
+
+func TestRecentsFindNarrowsThePlaysNotTheirDays(t *testing.T) {
+	_, tt, _ := recentsShell(t, statsWeek)
+	if err := tt.Click("Find in your history"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("holding abs")
+	// The search waits out the typing.
+	settle(tt)
+	if !slices.Contains(feed(t, tt), "Pale Moonlight") {
+		t.Fatal("the feed changed before the typing had stopped")
+	}
+	tt.Advance(searchDebounce)
+	arrive(tt)
+	want := []string{daysAgo(tt, 2), "2 PLAYS · 5 MIN", "9:30 PM", "Afterlife", daysAgo(tt, 4), "1 PLAY · 4 MIN", "9:00 AM", "Afterlife"}
+	texts := feed(t, tt)
+	if !inOrder(texts, want) || slices.Contains(texts, "Pale Moonlight") || slices.Contains(texts, "Yesterday") {
+		t.Errorf("searching for the artist: %q", texts)
+	}
+	tt.Type(" zzz")
+	tt.Advance(searchDebounce)
+	arrive(tt)
+	if !tt.HasText("Nothing matches “holding abs zzz”.") || slices.Contains(feed(t, tt), "Afterlife") {
+		t.Errorf("a search with no match reads %q", tt.Texts())
+	}
+	// Recents asked for again starts over: the search is cleared.
+	tap(t, tt, "Overview")
+	tap(t, tt, "Recents")
+	if texts := feed(t, tt); !inOrder(texts, []string{"Yesterday", "Pale Moonlight", daysAgo(tt, 2), "Afterlife"}) || tt.HasText("Nothing matches") {
+		t.Errorf("Recents opened again still searches: %q", texts)
+	}
+}
+
+func TestARecentsRowPlaysFromThere(t *testing.T) {
+	_, tt, f := recentsShell(t, statsWeek)
+	pale, afterlife, pretend := fixtureListened[0], fixtureListened[2], fixtureListened[4]
+	// The first Afterlife is the third row: it and what follows it, each
+	// track once.
+	tap(t, tt, "Afterlife")
+	req := f.lastPlay.Load()
+	if req == nil || !reflect.DeepEqual(req.URIs, []string{afterlife.URI, pale.URI, pretend.URI}) || req.OffsetURI != afterlife.URI {
+		t.Errorf("the row asked for %+v", req)
+	}
+}
+
+func TestRecentsRemovesAPlayFromTheHistory(t *testing.T) {
+	_, tt, f := recentsShell(t, statsWeek)
+	if err := tt.RightClick("Just Pretend"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("Add to queue") {
+		t.Errorf("the row's menu is not the track's: %q", tt.Texts())
+	}
+	tap(t, tt, "Remove from history")
+	log, err := f.statsLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := log.Count(); n != 6 {
+		t.Fatalf("%d plays left in the log, want 6", n)
+	}
+	if !tt.HasText("Removed from your history") {
+		t.Errorf("nothing says the play went: %q", tt.Texts())
+	}
+	// The row and its day are gone, and the days before it stay.
+	texts := feed(t, tt)
+	if !inOrder(texts, []string{"Yesterday", "Pale Moonlight", daysAgo(tt, 2), daysAgo(tt, 4)}) ||
+		slices.Contains(texts, "Just Pretend") || slices.Contains(texts, daysAgo(tt, 40)) {
+		t.Errorf("after removing Just Pretend: %q", texts)
+	}
+	// The Overview counts what is left: removing a counted play shows there.
+	if err := tt.RightClick("Afterlife"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	tap(t, tt, "Remove from history")
+	tap(t, tt, "Overview")
+	if got := after(t, tt, "PLAYS", 1)[0]; got != "4" {
+		t.Errorf("the Overview counts %q plays after one of the five was removed", got)
+	}
+}
+
+func TestRecentsSaysWhenAPlayCouldNotBeRemoved(t *testing.T) {
+	_, tt, f := recentsShell(t, statsWeek)
+	f.failRemove = errors.New("database is locked")
+	if err := tt.RightClick("Just Pretend"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	tap(t, tt, "Remove from history")
+	if !tt.HasText("Could not remove the play: database is locked") || tt.HasText("Removed from your history") {
+		t.Errorf("a failed removal reads %q", tt.Texts())
+	}
+	if !slices.Contains(feed(t, tt), "Just Pretend") {
+		t.Error("the play that could not be removed left the feed")
+	}
+}
+
+func TestADayOfTheOverviewOpensRecentsThere(t *testing.T) {
+	_, tt, _ := statsShell(t, 1600, statsWeek)
+	if !tt.HasText("Choose a day to see what you played.") {
+		t.Fatalf("the day chart does not say its days can be chosen: %q", tt.Texts())
+	}
+	// Two days ago: 347 seconds, five minutes.
+	day := tt.Now().AddDate(0, 0, -2)
+	tap(t, tt, day.Format("Mon, Jan 2")+" · 5 min")
+	texts := tt.Texts()
+	if !inOrder(texts, []string{daysAgo(tt, 2), "2 PLAYS · 5 MIN", "Afterlife", daysAgo(tt, 3)}) || slices.Contains(texts, "Yesterday") {
+		t.Errorf("the feed from two days ago: %q", texts)
+	}
+	// Recents, asked for again, is back at now.
+	tap(t, tt, "Recents")
+	if !inOrder(tt.Texts(), []string{"Yesterday", daysAgo(tt, 2)}) {
+		t.Errorf("Recents again: %q", tt.Texts())
+	}
+}
+
+// The feed reads on as its end comes into view, a page at a time.
+func TestRecentsReadsOnTowardsItsEnd(t *testing.T) {
+	s, tt, calls := newTestShell(t, 1600, 900, false)
+	tap(t, tt, "Stats")
+	tap(t, tt, "Recents")
+	st := pageState(s, route{kind: "stats"}, func() *statsState { return nil })
+	plays := func() (n int) {
+		for _, r := range st.recents.rows {
+			if r.play != nil {
+				n++
+			}
+		}
+		return n
+	}
+	if got := plays(); got != statsFeedPage || st.recents.pages != 1 {
+		t.Fatalf("at the top the feed holds %d plays in %d pages, want one page of %d", got, st.recents.pages, statsFeedPage)
+	}
+	st.recents.list.ScrollToEnd()
+	arrive(tt)
+	if got := plays(); got != 2*statsFeedPage {
+		t.Errorf("at the end of the first page the feed holds %d plays, want %d", got, 2*statsFeedPage)
+	}
+	// Each play is there once.
+	seen := map[int64]bool{}
+	for _, r := range st.recents.rows {
+		if r.play != nil {
+			if seen[r.play.ID] {
+				t.Fatalf("play %d is in the feed twice", r.play.ID)
+			}
+			seen[r.play.ID] = true
+		}
+	}
+	n := 0
+	for len(calls) > 0 {
+		if <-calls == "stats-recents" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("the log was asked for %d pages, want 2", n)
+	}
+}
+
+func TestRecentsBeforeAnythingIsPlayed(t *testing.T) {
+	_, tt, _ := recentsShell(t, func(time.Time) []history.Play { return nil })
+	if !tt.HasText("Nothing here yet.") || !tt.HasText("Play a song and it appears when it ends.") || tt.HasText("Right-click") {
+		t.Errorf("an empty history's Recents reads %q", tt.Texts())
+	}
+}
+
+func TestRecentsThatCannotBeRead(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1600, 1200, false)
+	s.b.(*fixture).statsErr = errors.New("disk I/O error")
+	tap(t, tt, "Stats")
+	tap(t, tt, "Recents")
+	if !tt.HasText("Couldn't read your listening history") {
+		t.Errorf("a failed read shows %q", tt.Texts())
+	}
+}
+
+func TestRecentsWords(t *testing.T) {
+	zone := time.FixedZone("test", -5*3600)
+	now := time.Date(2026, 1, 2, 0, 30, 0, 0, zone)
+	for day, want := range map[string]string{
+		"2026-01-02": "Today", "2026-01-01": "Yesterday", "2025-12-31": "Dec 31, 2025", "2026-01-03": "Sat, Jan 3",
+	} {
+		if got := statsDayName(day, now); got != want {
+			t.Errorf("%s reads %q, want %q", day, got, want)
+		}
+	}
+	// From: the album by the play's own name, the liked songs, nothing.
+	var s Shell
+	for _, c := range []struct {
+		p    history.Play
+		want string
+	}{
+		{history.Play{ContextKind: "album", ContextRef: "x:album:1", AlbumRef: "x:album:1", AlbumName: "Dark Sun"}, "Album · Dark Sun"},
+		{history.Play{ContextKind: "artist", ContextRef: "x:artist:1", Artists: []history.Artist{{Ref: "x:artist:1", Name: "Dayseeker"}}}, "Artist · Dayseeker"},
+		{history.Play{ContextKind: "collection", ContextRef: "x:collection"}, "Liked Songs"},
+		{history.Play{}, ""},
+	} {
+		if got := s.statsFrom(&c.p); got != c.want {
+			t.Errorf("a play from %q reads %q, want %q", c.p.ContextKind, got, c.want)
+		}
+	}
+	// A row hands the player itself and what follows, each track once, and
+	// no more than statsFeedList.
+	var rows []statsRow
+	for i := range 3 * statsFeedList {
+		rows = append(rows, statsRow{day: "d"}, statsRow{play: &history.Play{TrackRef: "t" + itoa(i/2)}})
+	}
+	uris := statsFeedURIs(rows, 3)
+	if len(uris) != statsFeedList || uris[0] != "t0" || uris[1] != "t1" || uris[statsFeedList-1] != "t"+itoa(statsFeedList-1) {
+		t.Errorf("the list from the second play: %d tracks, %q…", len(uris), uris[:3])
+	}
+}
+
 // The page at the widths PORTING.md names, and its longer periods, for the
 // eye (ARIA_SHOTS=<dir>). At each width it must lay out without a panic.
 func TestStatsPageShots(t *testing.T) {
@@ -378,6 +681,12 @@ func TestStatsPageShots(t *testing.T) {
 		s.nav.reset("stats")
 		arrive(tt)
 		shot(t, tt, "stats-"+itoa(w))
+		tap(t, tt, "Recents")
+		if !tt.HasText("Today") {
+			t.Errorf("at %d wide, Recents has no Today: %q", w, tt.Texts())
+		}
+		shot(t, tt, "stats-recents-"+itoa(w))
+		tap(t, tt, "Overview")
 		for _, label := range []string{"6 months", "This year", "All time"} {
 			tap(t, tt, label)
 			if !tt.HasText("Each day") {

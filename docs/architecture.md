@@ -305,6 +305,10 @@ off, and `app.ErrNoHistory` says no log is connected at all.
 what each of their days came to, and `App.RemoveFromHistory` takes one play
 out of aria.fm's copy (`history.Recents`, `history.Delete`).
 
+The Recents tab (`internal/window/page_stats_recents.go`) reads that feed a
+page at a time as its end comes into view, lists the plays that count, and
+reads everything again after a play is removed.
+
 The Stats page (`internal/window/page_stats.go`) draws that one answer and
 asks again on each visit, so a play recorded meanwhile is counted. The
 fixture answers from a real play log held in memory

@@ -51,6 +51,8 @@ type fixture struct {
 	// fails the Stats page's read of it.
 	stats    fixtureStats
 	statsErr error
+	// failRemove fails RemoveFromHistory.
+	failRemove error
 	// lastPlay is the last request Play was given.
 	lastPlay atomic.Pointer[types.PlayRequest]
 }
