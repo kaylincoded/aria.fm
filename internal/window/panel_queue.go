@@ -11,7 +11,9 @@ import (
 
 func init() { registerPanel("queue", (*Shell).queuePanel) }
 
-// QueuePanel.tsx: the now-playing track plus the upcoming queue.
+// QueuePanel.tsx: the now-playing track plus the upcoming queue, which is
+// in up to three parts (aria.fm-0hrx.15): what the listener queued, what is
+// left of the album or playlist that is playing, and whatever follows that.
 //
 // Updates come from queue:state events (track changes and queue writes, not
 // progress ticks) plus a one-shot fetch when the panel opens, both of which
@@ -64,6 +66,9 @@ func (s *Shell) queuePanel(c *ui.Context, w float32) {
 	}
 	if !st.fetched {
 		st.fetched = true
+		// What happens after the last song is a setting, read again at
+		// each opening: Preferences may have changed it since.
+		s.forget(queueEndsKey)
 		s.do("queue", "", func() error {
 			q, err := s.b.GetQueue()
 			if err != nil {
@@ -108,9 +113,125 @@ func (s *Shell) queuePanel(c *ui.Context, w float32) {
 	})
 }
 
+// queueParts is a snapshot's upcoming tracks as the panel lists them, by
+// their place in it: mine are the ones the listener queued, from what is
+// left of the album, playlist or artist that is playing, and rest whatever
+// is neither or cannot be told.
+type queueParts struct{ mine, from, rest []int }
+
+// queuePartsOf splits a snapshot. The queued tracks are where the backend
+// says they are, or the first Queued of the list when it does not say.
+// Behind them, an album's own tracks are known by their album and stop at
+// the first that is another's, which autoplay lined up; a playlist's and
+// an artist's cannot be told from what follows, and are taken at the
+// backend's word.
+func queuePartsOf(q *types.Queue) queueParts {
+	var p queueParts
+	if q == nil {
+		return p
+	}
+	queued := make([]bool, len(q.Queue))
+	at := q.QueuedAt
+	if len(at) != q.Queued {
+		at = nil
+		for i := 0; i < q.Queued && i < len(q.Queue); i++ {
+			at = append(at, i)
+		}
+	}
+	for _, i := range at {
+		if i >= 0 && i < len(queued) && !queued[i] {
+			queued[i] = true
+			p.mine = append(p.mine, i)
+		}
+	}
+	named := q.Context != nil && q.Context.Name != ""
+	for i := range q.Queue {
+		switch {
+		case queued[i]:
+		case !named, len(p.rest) > 0:
+			p.rest = append(p.rest, i)
+		case q.Context.Type == "album" && q.Queue[i].Album.URI != q.Context.URI:
+			p.rest = append(p.rest, i)
+		default:
+			p.from = append(p.from, i)
+		}
+	}
+	return p
+}
+
+// next is the place of the track Next goes to, or -1 with nothing behind
+// the playing one.
+func (p queueParts) next() int {
+	for _, part := range [][]int{p.mine, p.from, p.rest} {
+		if len(part) > 0 {
+			return part[0]
+		}
+	}
+	return -1
+}
+
+// queueRow is one row of the panel's list: a track by its place in the
+// snapshot, under the heading of its part when it is the part's first.
+type queueRow struct {
+	at      int
+	heading string
+}
+
+// rows lists the parts in the order they play, each under its heading.
+func (p queueParts) rows(q *types.Queue) []queueRow {
+	var rows []queueRow
+	add := func(part []int, heading string) {
+		for n, i := range part {
+			row := queueRow{at: i}
+			if n == 0 {
+				row.heading = heading
+			}
+			rows = append(rows, row)
+		}
+	}
+	add(p.mine, "Next in queue ("+itoa(len(p.mine))+")")
+	if q.Context != nil {
+		add(p.from, "Next from: "+q.Context.Name)
+	}
+	add(p.rest, "Next up")
+	return rows
+}
+
+// nextTip is what hovering the bar's Next says: the track it goes to, when
+// the queue in hand is the playing track's. A snapshot that lags a track
+// change names nothing rather than the wrong song.
+func (s *Shell) nextTip() string {
+	q := queueState(s).q
+	if q == nil || q.CurrentlyPlaying == nil || s.st.track == nil || q.CurrentlyPlaying.URI != s.st.track.URI {
+		return ""
+	}
+	i := queuePartsOf(q).next()
+	if i < 0 {
+		return ""
+	}
+	t := &q.Queue[i]
+	tip := "Next: " + t.Name
+	if by := artistNames(t.Artists); by != "" {
+		tip += " · " + by
+	}
+	return tip
+}
+
+// queueEndsKey is the load the panel keeps the autoplay setting under.
+const queueEndsKey = "queue:autoplay"
+
+// queueEnds reports whether playback is known to stop when the playing
+// song ends: nothing repeats, and autoplay is switched off here. Left to
+// the account, autoplay may go on with similar songs, and the panel does
+// not say what it cannot know.
+func (s *Shell) queueEnds() bool {
+	mode, done, err := load(s, queueEndsKey, func(b Backend) (string, error) { return b.GetSettings().Playback.Autoplay, nil })
+	return done && err == nil && mode == "off" && (s.st.repeat == "" || s.st.repeat == "off")
+}
+
 // queueSections is the panel's body, a windowed list (component_tracklist.go,
-// aria.fm-i24e.19.9): what is playing and the "Next up" heading as its
-// first row, then a row for each queued track.
+// aria.fm-i24e.19.9): what is playing as its first row, then a row for each
+// upcoming track, the first of each part under the part's heading.
 func (s *Shell) queueSections(c *ui.Context, st *queuePanel, w float32) {
 	k := &s.k
 	q := st.q
@@ -118,6 +239,7 @@ func (s *Shell) queueSections(c *ui.Context, st *queuePanel, w float32) {
 	if s.st.track != nil {
 		cur = s.st.track.URI
 	}
+	rows := queuePartsOf(q).rows(q)
 	head := func() {
 		if q.CurrentlyPlaying != nil {
 			ui.Column(c.Key("now")).Margin(0, 0, 16, 0).FillWidth().Children(func() {
@@ -132,23 +254,54 @@ func (s *Shell) queueSections(c *ui.Context, st *queuePanel, w float32) {
 				}, w)
 			})
 		}
-		ui.Column(c.Key("next")).Children(func() {
-			if len(q.Queue) == 0 {
-				s.queueHeading(c, "Next up (0)", 8)
-				textXS.on(ui.Text(c, "Queue is empty.")).Italic().TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
-				return
+		if len(rows) > 0 {
+			return
+		}
+		// Nothing behind the playing song: say so, and what that means
+		// where it is known, with the way to something to play.
+		hint := ""
+		if q.CurrentlyPlaying != nil && s.queueEnds() {
+			hint = "Playback stops when this song ends."
+		}
+		s.emptyState(c, "queue-nothing", nil, 0, "Nothing queued.", hint, func() {
+			b := ui.ButtonBase(c.Key("queue-find")).PaddingX(16).PaddingY(8).Radius(roundFull).
+				Background(k.Card).BorderWidth(1).Label("Find something to play")
+			border := k.Border
+			if b.Hovered() {
+				border = theme.WithAlpha(k.MutedForeground, 0.4)
 			}
-			// mb-2, less the list's gap under this row.
-			s.queueHeading(c, "Next up ("+itoa(len(q.Queue))+")", 8-listGap)
+			if b.Clicked() {
+				s.showPanel("")
+				s.lyricsOpen = false
+				s.nav.reset("search")
+			}
+			b.BorderColor(border).Children(func() {
+				textSM.on(ui.Text(c, "Find something to play")).TextColor(k.Foreground)
+			})
 		})
 	}
 	// text-sm is the body's, so its text-[10px] headings stand in that
 	// line: 10 × 20/14, not the 15 of the document's.
-	list := textSM.on(s.headedList(c.Key("queue-list"), &st.list, len(q.Queue),
-		func(i int) string { return q.Queue[i].URI },
+	list := textSM.on(s.headedList(c.Key("queue-list"), &st.list, len(rows),
+		func(i int) string { return q.Queue[rows[i].at].URI },
 		head,
 		func(i int) {
-			s.trackRow(c, "q", &q.Queue[i], trackRowOpts{dense: true, onPlay: s.playQueueAt}, w)
+			row, opts := rows[i], trackRowOpts{dense: true, onPlay: s.playQueueAt}
+			if row.heading == "" {
+				s.trackRow(c, "q", &q.Queue[row.at], opts, w)
+				return
+			}
+			// A part after another stands off from it as the first does
+			// from what is playing: mt-4, less the list's gap over this
+			// row; and mb-2 under the heading.
+			over := float32(16 - listGap)
+			if i == 0 {
+				over = 0
+			}
+			ui.Column(c.Key("part")).Margin(over, 0, 0, 0).FillWidth().Children(func() {
+				s.queueHeading(c, row.heading, 8)
+				s.trackRow(c, "q", &q.Queue[row.at], opts, w)
+			})
 		}, nil)).Grow(1).MinHeight(0).PaddingX(16).PaddingY(12).Gap(listGap)
 	list.PaddingEnd(16 + s.gutterWhileOverflowing(c, "queue-list", list))
 }
@@ -156,7 +309,7 @@ func (s *Shell) queueSections(c *ui.Context, st *queuePanel, w float32) {
 // queueHeading is the panel's section label, with the margin under it.
 func (s *Shell) queueHeading(c *ui.Context, label string, under float32) {
 	text10.on(ui.Text(c.Key("heading"), strings.ToUpper(label)).Margin(0, 0, under, 0)).
-		LetterSpacing(1).TextColor(theme.WithAlpha(s.k.MutedForeground, 0.8))
+		LetterSpacing(1).TextColor(theme.WithAlpha(s.k.MutedForeground, 0.8)).SingleLine().MinWidth(0)
 }
 
 // playQueueAt starts the queue at a row rather than playing that one track in

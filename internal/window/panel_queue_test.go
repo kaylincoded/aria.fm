@@ -7,7 +7,7 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// The panel opens from the bar, fetches once, and shows both sections.
+// The panel opens from the bar, fetches once, and shows its sections.
 func TestQueuePanelOpens(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	if err := tt.Click("Toggle queue"); err != nil {
@@ -20,7 +20,7 @@ func TestQueuePanelOpens(t *testing.T) {
 	if got := next(t, calls); got != "get-queue" {
 		t.Errorf("opening the panel called %q", got)
 	}
-	for _, want := range []string{"Queue", "NOW PLAYING", "NEXT UP (4)", "Neon Grave", "Hollow Static"} {
+	for _, want := range []string{"Queue", "NOW PLAYING", "NEXT IN QUEUE (2)", "Neon Grave", "Hollow Static"} {
 		if !tt.HasText(want) {
 			t.Errorf("no %q among %q", want, tt.Texts())
 		}
@@ -63,7 +63,7 @@ func TestQueuePanelCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(tt)
-	if s.queueOpen || tt.HasText("NEXT UP (4)") {
+	if s.queueOpen || tt.HasText("NEXT IN QUEUE") {
 		t.Errorf("the panel stayed up: open %v, texts %q", s.queueOpen, tt.Texts())
 	}
 	drain(calls)
@@ -86,7 +86,7 @@ func TestQueueStateEvent(t *testing.T) {
 	settle(tt)
 	s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]})
 	settle(tt)
-	if !tt.HasText("NEXT UP (0)") || !tt.HasText("Queue is empty.") {
+	if !tt.HasText("NOW PLAYING") || !tt.HasText("Nothing queued.") {
 		t.Errorf("with an empty queue, texts %q", tt.Texts())
 	}
 	shot(t, tt, "queue-empty")

@@ -53,6 +53,8 @@ type fixture struct {
 	statsErr error
 	// failRemove fails RemoveFromHistory.
 	failRemove error
+	// queueErr fails QueueTracks (aria.fm-0hrx.15).
+	queueErr error
 	// lastPlay is the last request Play was given.
 	lastPlay atomic.Pointer[types.PlayRequest]
 }

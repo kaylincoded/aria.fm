@@ -78,6 +78,7 @@ type Backend interface {
 	PlayFromLibrary(trackURI string) error
 	PlayQueueAt(uri string) error
 	PlayStation(seedURI string, trackURIs []string) error
+	QueueTracks(tracks []types.Track) (int, error)
 	Previous() error
 	RemoveSavedAlbums(ids []string) error
 	RemoveSavedTracks(ids []string) error

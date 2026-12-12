@@ -35,7 +35,21 @@ func (f *fixture) GetQueue() (*types.Queue, error) {
 		CurrentlyPlaying: &fixtureSongs[3],
 		Queue:            []types.Track{fixtureSongs[4], fixtureQueued, fixtureSongs[7], fixtureSongs[2]},
 		Queued:           2,
+		QueuedAt:         []int{0, 1},
+		// The album that is playing has one more track; the last is
+		// another album's, which autoplay lined up behind it.
+		Context: &types.QueueContext{Type: "album", URI: fixtureSongs[3].Album.URI, Name: fixtureSongs[3].Album.Name},
 	}, nil
+}
+
+// QueueTracks takes what one add takes of a list: its first hundred.
+func (f *fixture) QueueTracks(tracks []types.Track) (int, error) {
+	n := min(len(tracks), 100)
+	f.record("queue-tracks:" + itoa(n))
+	if f.queueErr != nil {
+		return 0, f.queueErr
+	}
+	return n, nil
 }
 
 // fixtureQueued is in the queue and not in Liked Songs: what the queue holds
