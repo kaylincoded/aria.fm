@@ -543,7 +543,7 @@ func TestBackAndForwardStandInTheStrip(t *testing.T) {
 		t.Errorf("Alt+Right left the page at %+v", got)
 	}
 	// Below xs the pair follows the hamburger, where Back has stood.
-	s, tt, _ = newTestShell(t, 420, 800, false)
+	_, tt, _ = newTestShell(t, 420, 800, false)
 	settle(tt)
 	if b, f := found(t, tt, "Back"), found(t, tt, "Forward"); !near1(b.X, 32) || f.X < b.X+b.W {
 		t.Errorf("below xs Back is at %+v and Forward at %+v", b, f)
