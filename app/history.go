@@ -2,6 +2,7 @@ package app
 
 import (
 	"sync"
+	"time"
 
 	"aria.fm/internal/history"
 	"aria.fm/internal/logx"
@@ -25,6 +26,9 @@ type historyState struct {
 	history         *history.Store
 	historyProvider string
 	playTracker     *history.Tracker
+	// genresRestUntil is when learning genres may ask the provider again
+	// after it failed (aria.fm-wl67.23).
+	genresRestUntil time.Time
 }
 
 // ConnectHistory hands App the listener's play log and the id of the

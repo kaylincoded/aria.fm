@@ -313,11 +313,12 @@ func (a *App) Startup() {
 		a.applyEQ(s.Audio.EQ)
 	}
 	a.startMPRIS()
-	// The two loops live as long as the app: a panic in one ends it rather
+	// The loops live as long as the app: a panic in one ends it rather
 	// than leave a dead loop behind a live window (aria.fm-supe.4). The
 	// update check is one-shot work.
 	go a.emitLoop()
 	go a.reachLoop()
+	go a.genreLoop()
 	work.Go(updateLog, "autoCheckUpdates", a.autoCheckUpdates)
 }
 
