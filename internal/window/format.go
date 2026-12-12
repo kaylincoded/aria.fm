@@ -58,6 +58,14 @@ func fmtTime(ms int) string {
 	return fmt.Sprintf("%d:%02d", sec/60, sec%60)
 }
 
+// fmtTimeLeft is what is left of a track durationMs long at ms, counted in
+// the whole seconds fmtTime shows, so the elapsed time beside it and this
+// add up to the duration. Its sign is a minus, not a hyphen.
+func fmtTimeLeft(ms, durationMs int) string {
+	left := max(durationMs, 0)/1000 - max(ms, 0)/1000
+	return "−" + fmtTime(max(left, 0)*1000)
+}
+
 // plural is lib/plural.ts: the count and the noun agreeing in number,
 // grouped — a four-figure library reads badly without it. The plural form
 // is the noun plus "s" unless one is given, for anything irregular.

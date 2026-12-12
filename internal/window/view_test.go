@@ -13,10 +13,13 @@ import (
 
 func TestShowsTheShell(t *testing.T) {
 	_, tt, _ := newTestShell(t, 1280, 800, false)
-	for _, want := range []string{"aria", "Library", "Search", "Liked Songs · 412 tracks", "SONGS", "Neon Grave", "2:30 / 3:40"} {
+	for _, want := range []string{"aria", "Library", "Search", "Liked Songs · 412 tracks", "SONGS", "Neon Grave"} {
 		if !tt.HasText(want) {
 			t.Errorf("no %q among %q", want, tt.Texts())
 		}
+	}
+	if got := barTime(tt); got != "2:30 / 3:40" {
+		t.Errorf("readout %q among %q", got, tt.Texts())
 	}
 }
 
@@ -24,7 +27,7 @@ func TestClockMovesWhilePlaying(t *testing.T) {
 	_, tt, _ := newTestShell(t, 1280, 800, false)
 	tt.Advance(5 * time.Second)
 	tt.Frame()
-	if !tt.HasText("2:35 / 3:40") {
+	if barTime(tt) != "2:35 / 3:40" {
 		t.Errorf("five seconds on, texts %q", tt.Texts())
 	}
 }
@@ -39,7 +42,7 @@ func TestPauseAndLike(t *testing.T) {
 	}
 	// Paused, the clock holds still and the window asks for no frames.
 	tt.Advance(5 * time.Second)
-	if !tt.HasText("2:30 / 3:40") || tt.FramePending() {
+	if barTime(tt) != "2:30 / 3:40" || tt.FramePending() {
 		t.Errorf("paused five seconds: texts %q, frame pending %v", tt.Texts(), tt.FramePending())
 	}
 	// The first heart is the first row's: Sleeptalk.
