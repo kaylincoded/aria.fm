@@ -339,6 +339,30 @@ func TestARankingFits(t *testing.T) {
 	}
 }
 
+// A new visit reads the log again: a play recorded since is counted.
+func TestARankingIsReadAgainOnEachVisit(t *testing.T) {
+	s, tt, f := ranking(t, 1600, "artists", 50)
+	if got := top(s).total; got != 50 {
+		t.Fatalf("the ranking holds %d artists, want 50", got)
+	}
+	tap(t, tt, "Back")
+	log, err := f.statsLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added, err := log.Record(history.Play{
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: 200_000, PlayedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
+		TrackRef: "fixture:track:new", TrackName: "New", Artists: []history.Artist{{Ref: "fixture:artist:new", Name: "Newcomer"}},
+	}); err != nil || !added {
+		t.Fatalf("one more play: %v, %v", added, err)
+	}
+	s.navigate(route{kind: "stats-top", id: "artists"})
+	arrive(tt)
+	if got := top(s).total; got != 51 {
+		t.Errorf("opened again after a play by a new artist, the ranking holds %d artists, want 51", got)
+	}
+}
+
 // A period or an order changed part way down starts the ranking again at
 // its top.
 func TestARankingChangedIsReadFromItsTop(t *testing.T) {
