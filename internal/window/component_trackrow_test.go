@@ -49,7 +49,10 @@ func rowHeart(row ui.Rect) ui.Rect {
 // (aria.fm-i24e.19.14).
 func TestAlbumColumnStaysInItsCell(t *testing.T) {
 	const long = "Creature In The Black Night (Deluxe Tenth Anniversary Edition) [Remastered and Expanded, With Demos and Live Sessions]"
-	for _, w := range []int{1100, 800} {
+	// From 768 the album column shows while the title keeps titleMin
+	// beside it: at 800, with the sidebar out, it gives way
+	// (aria.fm-0hrx.32), so the narrower width here is 960.
+	for _, w := range []int{1100, 960} {
 		_, tt, _ := popularRows(t, w, 800,
 			rowTrack(0, "Plain Title", long),
 			rowTrack(1, "Another Title", "Short"),
@@ -83,7 +86,9 @@ const unbreakable = "Pneumonoultramicroscopicsilicovolcanoconiosis" +
 // A wrapping row's title is `line-clamp-2 break-words`: a title that is
 // one unbroken run breaks inside the word and stops at two lines, in its
 // own cell. The linked title (a button sized to its text) and the plain
-// one both do (aria.fm-i24e.19.39).
+// one both do (aria.fm-i24e.19.39). In a cell too narrow to wrap in, 420
+// wide, the title keeps to one line and ends in an ellipsis rather than
+// breaking letter by letter (aria.fm-0hrx.32).
 func TestUnbreakableTitleBreaksAndClampsInAWrappingRow(t *testing.T) {
 	for _, w := range []int{1100, 622, 420} {
 		// Artist Popular: the title links to the album.
@@ -167,7 +172,9 @@ func checkWrappedTitle(t *testing.T, tt *ui.Tester, page string, w int, dur stri
 	}
 	// A line of text-sm is about 11 of ink; two lines span a line height
 	// more, three would span two more.
-	if h := bottom - top + 1; h < 24 || h > 40 {
+	if h := bottom - top + 1; w < bpXS && (h < 6 || h > 16) {
+		t.Errorf("%s %d wide: the title's ink is %dpx tall, want one line (about 10)", page, w, h)
+	} else if h := bottom - top + 1; w >= bpXS && (h < 24 || h > 40) {
 		t.Errorf("%s %d wide: the title's ink is %dpx tall, want two lines (about 28 to 34)", page, w, h)
 	}
 }
@@ -523,5 +530,111 @@ func TestArtistsThatDoNotFitEndWithAnEllipsis(t *testing.T) {
 	settle(tt)
 	if !has(tt, second) || !has(tt, third) || tt.HasText("…") {
 		t.Errorf("after widening from 420 to 1280 the line is still cut: %q", tt.Texts())
+	}
+}
+
+// An explicit song's E follows its title, in the title's own cell, and no
+// column after it moves: the album, the heart and the duration stand where
+// they do on a plain row. The E had a flex item of its own ahead of the
+// heart on rows with no artist line, so it took its width out of the
+// space the title and album cells share and moved the album over by half
+// of it (aria.fm-0hrx.32).
+func TestAnExplicitSongsEFollowsItsTitleAndMovesNoColumn(t *testing.T) {
+	long := "A Title Long Enough To Run Out Of Its Cell Before The Album Column Begins, And Then Some More Words"
+	for _, w := range []int{1280, 900} {
+		// Each stage has one explicit song, so Find gives its E.
+		for _, title := range []string{"Marked Song", long} {
+			plain := rowTrack(0, "Plain Song", "Plain Album")
+			plain.DurationMs = 201_000
+			marked := rowTrack(1, title, "Marked Album")
+			marked.DurationMs = 202_000
+			marked.Explicit = true
+			_, tt, _ := popularRows(t, w, 900, plain, marked)
+			name := "row-explicit-columns-" + itoa(w)
+			if title == long {
+				name += "-long"
+			}
+			shot(t, tt, name)
+			find := func(s string) ui.Rect {
+				t.Helper()
+				r, ok := tt.Find(s)
+				if !ok {
+					t.Fatalf("%d: no %q among %q", w, s, tt.Texts())
+				}
+				return r
+			}
+			pa, ma := find("Plain Album"), find("Marked Album")
+			if pa.X != ma.X {
+				t.Errorf("%d wide: the album column is at x=%v on a plain row, %v on an explicit one (%q)", w, pa.X, ma.X, title)
+			}
+			pd, md := find("3:21"), find("3:22")
+			if pd.X+pd.W != md.X+md.W {
+				t.Errorf("%d wide: the duration ends at x=%v on a plain row, %v on an explicit one", w, pd.X+pd.W, md.X+md.W)
+			}
+			e := find("explicit")
+			// The row's label is "<title>, explicit", so the bare title
+			// finds the title's link, which is as wide as its text: the E
+			// starts a small gap after it, on its first line.
+			tr := find(title)
+			if gap := e.X - (tr.X + tr.W); gap < explicitGap-0.5 || gap > explicitGap+0.5 {
+				t.Errorf("%d wide: the E is at x=%v, %v after the title's end (%v), want %v", w, e.X, gap, tr.X+tr.W, explicitGap)
+			}
+			if mid := e.Y + e.H/2; mid < tr.Y || mid > tr.Y+20 {
+				t.Errorf("%d wide: the E is centered at y=%v, off the title's first line from %v", w, mid, tr.Y)
+			}
+			// A title too long for its cell gives way to the E: the E is
+			// drawn whole, before the album column.
+			if e.W < 14 || e.X+e.W > ma.X {
+				t.Errorf("%d wide: the E is at x=%v..%v, the album at %v", w, e.X, e.X+e.W, ma.X)
+			}
+		}
+	}
+}
+
+// In a narrow page the title keeps a readable width, on one line: the
+// album column, then the plays, then add-to-queue give way before the
+// title is squeezed below titleMin, and a wrapping title stops wrapping
+// rather than breaking a word over lines. The owner's ~340-wide page
+// wrapped titles letter by letter ("I-", "DA-RK…") beside a full heart,
+// plays and duration (aria.fm-0hrx.32).
+func TestANarrowRowKeepsItsTitleReadable(t *testing.T) {
+	const title = "Darker Than The Night Sky Above Us"
+	for _, tc := range []struct {
+		w    int
+		mode string
+	}{
+		{520, ""},         // the rail: a page about 464 wide
+		{800, "expanded"}, // md with the sidebar out: a 576 page, album column and all
+		{1280, ""},        // room for everything: the album stays
+	} {
+		marked := rowTrack(0, title, "Long Album")
+		marked.Explicit = true
+		s, tt, _ := popularRows(t, tc.w, 900, marked, rowTrack(2, "Short", ""))
+		if tc.mode != "" {
+			s.sidebarMode = tc.mode
+			settle(tt)
+		}
+		shot(t, tt, "row-narrow-"+itoa(tc.w)+tc.mode)
+		tr, ok := tt.Find(title)
+		if !ok {
+			t.Fatalf("%d: no title among %q", tc.w, tt.Texts())
+		}
+		if tr.W < titleMin-0.5 {
+			t.Errorf("%d %s: the title is %v wide, under %v", tc.w, tc.mode, tr.W, titleMin)
+		}
+		if tr.H > 24 {
+			t.Errorf("%d %s: the title is %v tall: it wrapped", tc.w, tc.mode, tr.H)
+		}
+		e, ok := tt.Find("explicit")
+		if !ok || e.X < tr.X+tr.W {
+			t.Errorf("%d %s: the E at %v is not after the title ending at %v", tc.w, tc.mode, e, tr.X+tr.W)
+		}
+		d, ok := tt.Find(fmtTime(marked.DurationMs))
+		if !ok || d.X < e.X+e.W {
+			t.Errorf("%d %s: the duration at %v is not after the E at %v", tc.w, tc.mode, d, e)
+		}
+		if tc.w == 1280 && !tt.HasText("Long Album") {
+			t.Errorf("1280: the album column gave way with room to spare: %q", tt.Texts())
+		}
 	}
 }

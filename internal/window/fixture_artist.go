@@ -104,10 +104,12 @@ func (f *fixture) artistTrackAlbum(id string) (*types.Album, error) {
 const fixtureStationSeed = "spotify:artist:" + fixtureArtistID
 
 // fixtureTopTracks are the artist's popular tracks: ten, so Show all has
-// something to reveal past the five shown collapsed.
+// something to reveal past the five shown collapsed. The second is marked
+// explicit, so the list shows an E among rows without one
+// (aria.fm-0hrx.32).
 var fixtureTopTracks = []types.Track{
 	fixtureTrack("Sleeptalk", "Sleeptalk (Deluxe)", 223_000, 0),
-	fixtureTrack("Crawl Back To My Coffin", "Creature In The Black Night", 242_000, 1),
+	fixtureExplicit(fixtureTrack("Crawl Back To My Coffin", "Creature In The Black Night", 242_000, 1)),
 	fixtureTrack("Without Me", "Dark Sun", 224_000, 2),
 	fixtureTrack("Burial Plot", "Sleeptalk (Deluxe)", 205_000, 0),
 	fixtureTrack("Neon Grave", "Dark Sun", 240_000, 2),
@@ -116,6 +118,12 @@ var fixtureTopTracks = []types.Track{
 	fixtureTrack("Midnight Lucidity", "Creature In The Black Night", 231_000, 1),
 	fixtureTrack("Six Feet Of Static", "Sleeptalk (Deluxe)", 198_000, 0),
 	fixtureTrack("Hollow Hymn", "Dark Sun", 236_000, 2),
+}
+
+// fixtureExplicit is t marked explicit.
+func fixtureExplicit(t types.Track) types.Track {
+	t.Explicit = true
+	return t
 }
 
 // fixtureDiscography covers all three release groups, and carries a

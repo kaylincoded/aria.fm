@@ -100,6 +100,22 @@ func (s *Shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 		case sm:
 			size = 40
 		}
+		dw := float32(40)
+		if sm {
+			dw = 48
+		}
+		// A numbered row's number sits centered in the lead square, a
+		// glyph's margin inside the row's padding; the duration, flush to
+		// the padding, sat a third as far from the right edge as the number
+		// from the left, tight against the row's hover fill (aria.fm-kifv).
+		// It keeps the number's margin on its side, on every row, so
+		// durations end one distance from the edge wherever a track list
+		// is: an artwork row's square starts at the padding, but a
+		// picture's edge reads where text 8 DIPs from the fill reads
+		// cramped.
+		trail := (size - leadGlyph) / 2
+		fit := s.rowFit(c, row, o, md, padX, gap, size, dw+trail, trail)
+		o.wrapTitle = fit.wrap
 		ui.Row(c).Grow(1).MinWidth(0).Gap(gap).AlignItems(ui.Center).Children(func() {
 			if o.current {
 				// `absolute left-0 top-1 bottom-1` on the ROW. This box is
@@ -114,57 +130,61 @@ func (s *Shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 					titleInk = k.Primary
 				}
 				linked := !o.dense && !o.hideAlbum && t.Album.ID != ""
-				if linked {
-					// NOT block: sized to its text, so its tooltip sits over
-					// the title and the space beside a short one still plays
-					// the row.
-					b := ui.ButtonBase(c.Key("title")).AlignSelf(ui.Start).Justify(ui.Start).MinWidth(0).MaxWidthPercent(100).Label(t.Name).Tooltip(t.Name)
-					if !o.wrapTitle {
-						// The button is inline in its column, so it sits in
-						// one of the column's own lines: the body's 24px,
-						// with the 20px title 2 under its top. That is
-						// what makes a linked row 52 tall under a 36px
-						// cover. A wrapping title is line-clamp's box, a
-						// block, and has no line around it.
-						above, below := textBase.holding(textSM)
-						b.Margin(above, 0, below, 0)
+				// The title's line: the title, and an explicit song's E a small gap
+				// after it, inside the title's cell, so no column after it moves with
+				// it. The title gives way to the E when the cell is short
+				// (aria.fm-0hrx.32).
+				ui.Row(c).Key("title-line").MinWidth(0).AlignItems(ui.Start).Gap(explicitGap).Children(func() {
+					// The E is centered on the title's first line: the line's own 20,
+					// below the margin an inline title takes.
+					eTop := float32(0)
+					if linked {
+						// NOT block: sized to its text, so its tooltip sits over the
+						// title and the space beside a short one still plays the row.
+						// A button keeps its size by default; this one shrinks, so
+						// a long title is what gives way to the E.
+						b := ui.ButtonBase(c.Key("title")).Justify(ui.Start).MinWidth(0).Shrink(1).Label(t.Name).Tooltip(t.Name)
+						if !o.wrapTitle {
+							// The button is inline in its column, so it sits in one of
+							// the column's own lines: the body's 24px, with the 20px
+							// title 2 under its top. That is what makes a linked row 52
+							// tall under a 36px cover. A wrapping title is line-clamp's
+							// box, a block, and has no line around it.
+							above, below := textBase.holding(textSM)
+							b.Margin(above, 0, below, 0)
+							eTop = above
+						}
+						if b.Clicked() {
+							// goTrack: the title leaves the hint that paints the album's
+							// header and the one-shot hint the album page centers on, as
+							// the palette's track rows do; the album column below
+							// deliberately leaves only the first (aria.fm-i24e.19.23).
+							s.hintAlbum(&t.Album)
+							s.hintFocusTrack(t.Album.ID, t.URI)
+							s.navAlbum(t.Album.ID)
+						}
+						if b.RightClicked() {
+							s.openTrackMenu(b, t)
+						}
+						if b.Hovered() {
+							s.warmAlbum(t.Album.ID)
+						}
+						b.Children(func() { s.rowTitle(c, t.Name, o, titleInk, b.Hovered()) })
+					} else {
+						s.rowTitle(c, t.Name, o, titleInk, false)
 					}
-					if b.Clicked() {
-						// goTrack: the title leaves the hint that paints the
-						// album's header and the one-shot hint the album page
-						// centers on, as the palette's track rows do; the
-						// album column below deliberately leaves only the
-						// first (aria.fm-i24e.19.23).
-						s.hintAlbum(&t.Album)
-						s.hintFocusTrack(t.Album.ID, t.URI)
-						s.navAlbum(t.Album.ID)
+					if t.Explicit {
+						ui.Row(c).Key("explicit-line").Shrink(0).Height(textSM.line).Margin(eTop, 0, 0, 0).
+							AlignItems(ui.Center).Children(func() { s.explicitTag(c) })
 					}
-					if b.RightClicked() {
-						s.openTrackMenu(b, t)
-					}
-					if b.Hovered() {
-						s.warmAlbum(t.Album.ID)
-					}
-					b.Children(func() { s.rowTitle(c, t.Name, o, titleInk, b.Hovered()) })
-				} else {
-					s.rowTitle(c, t.Name, o, titleInk, false)
-				}
-				if !o.hideArtists && t.Explicit {
-					// The E stands before the artists (aria.fm-0hrx.14).
-					ui.Row(c).Key("byline").Gap(6).AlignItems(ui.Center).Children(func() {
-						s.explicitTag(c)
-						ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-							s.artistLinks(c, "artists", t.Artists, k.MutedForeground, o.highlight,
-								func(el ui.Element, _ *types.Artist) { s.openTrackMenu(el, t) })
-						})
-					})
-				} else if !o.hideArtists {
+				})
+				if !o.hideArtists {
 					// The row's menu, as a right-click on a link bubbles to the row.
 					s.artistLinks(c, "artists", t.Artists, k.MutedForeground, o.highlight,
 						func(el ui.Element, _ *types.Artist) { s.openTrackMenu(el, t) })
 				}
 			})
-			if !o.dense && !o.hideAlbum && md {
+			if fit.album {
 				ui.Row(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 					// The button shrinks with its cell (truncate max-w-full):
 					// a main-axis child that didn't would draw a long name
@@ -192,17 +212,12 @@ func (s *Shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 					})
 				})
 			}
-			if o.hideArtists && t.Explicit {
-				// No artist line to stand before: the E keeps a place of
-				// its own ahead of the heart (aria.fm-0hrx.14).
-				s.explicitTag(c)
-			}
 			// A right-click on the row's own buttons is the row's, as the
 			// contextmenu event bubbles to it (aria.fm-i24e.19.48).
 			if like := s.likeButton(c, "like", t.ID, 14, 6); like.RightClicked() {
 				s.openTrackMenu(like, t)
 			}
-			if o.onAddToQueue != nil && md {
+			if fit.queue {
 				b := s.glyphPad(c, "add-queue", "list-plus", "Add to queue", 14, 6, theme.WithAlpha(k.MutedForeground, 0.8))
 				b.Opacity(dim(!hover, 0))
 				if b.Clicked() {
@@ -212,26 +227,12 @@ func (s *Shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 					s.openTrackMenu(b, t)
 				}
 			}
-			dw := float32(40)
-			if sm {
-				dw = 48
-			}
-			// A numbered row's number sits centered in the lead square, a
-			// glyph's margin inside the row's padding; the duration, flush
-			// to the padding, sat a third as far from the right edge as the
-			// number from the left, tight against the row's hover fill
-			// (aria.fm-kifv). It keeps the number's margin on its side, on
-			// every row, so durations end one distance from the edge
-			// wherever a track list is: an artwork row's square starts at
-			// the padding, but a picture's edge reads where text 8 DIPs
-			// from the fill reads cramped.
-			trail := (size - leadGlyph) / 2
 			if o.trailing != "" {
 				textXS.on(ui.Text(c, o.trailing).Padding(0, trail, 0, 8).TextAlign(ui.End).Font(fontMono)).
 					TextColor(k.MutedForeground).FontFeatures("tnum").Shrink(0).NoWrap()
 				return
 			}
-			if o.playsRoom > 0 {
+			if fit.plays {
 				// The room is the row's from the first frame, so a count
 				// that lands moves neither the heart nor the title.
 				ui.Row(c.Key("plays")).MinWidth(o.playsRoom).Shrink(0).Justify(ui.End).Children(func() {
@@ -245,6 +246,79 @@ func (s *Shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 		})
 	})
 }
+
+// titleMin is the narrowest a row's title cell is let get: the album
+// column, then the plays, then add-to-queue give way before it
+// (aria.fm-0hrx.32).
+const titleMin = 120
+
+// rowCells are the cells a track row has room for.
+type rowCells struct {
+	album, plays, queue bool
+	// wrap is a wrapping title that has the room to wrap: in a narrower
+	// cell a title breaks its words letter by letter, so it stays on one
+	// line and ends in an ellipsis.
+	wrap bool
+}
+
+// rowFit is what row, as wide as it was last frame, has room for: every
+// cell its options ask for, less those that would squeeze the title below
+// titleMin, the album column first, then the plays, then add-to-queue. A
+// row not yet laid out asks for the frame that measures it.
+func (s *Shell) rowFit(c *ui.Context, row ui.Element, o trackRowOpts, md bool, padX, gap, lead, durW, trail float32) rowCells {
+	f := rowCells{
+		album: !o.dense && !o.hideAlbum && md,
+		plays: o.playsRoom > 0 && o.trailing == "",
+		queue: o.onAddToQueue != nil && md,
+		wrap:  o.wrapTitle,
+	}
+	inner := row.LayoutBounds().W - 2*padX
+	if inner <= 0 {
+		if asked := ui.Local(row, "measured", func() bool { return false }); !*asked {
+			*asked = true
+			c.Invalidate()
+		}
+		return f
+	}
+	if o.trailing != "" {
+		w, _ := c.MeasureText(0, ui.Span{Text: o.trailing, Font: fontMono, Size: textXS.px})
+		durW = w + trail + 8
+	}
+	const heart = 14 + 2*6 // likeButton's glyph and padding; add-to-queue's too
+	title := func() float32 {
+		// The lead, the title, the heart and the duration, and the gaps
+		// between them and whatever else the row shows.
+		cells, fixed := 4, lead+heart+durW
+		if f.queue {
+			cells, fixed = cells+1, fixed+heart
+		}
+		if f.plays {
+			cells, fixed = cells+1, fixed+o.playsRoom
+		}
+		if f.album {
+			cells++
+		}
+		w := inner - fixed - gap*float32(cells-1)
+		if f.album {
+			// The title and the album share what is left alike.
+			w /= 2
+		}
+		return w
+	}
+	for _, drop := range []*bool{&f.album, &f.plays, &f.queue} {
+		if *drop && title() < titleMin {
+			*drop = false
+		}
+	}
+	if title() < 2*titleMin {
+		f.wrap = false
+	}
+	return f
+}
+
+// explicitGap is the space between a title and its explicit E
+// (aria.fm-0hrx.32).
+const explicitGap = 6
 
 // blockedDim is how far a row that will not play is dimmed.
 const blockedDim = 0.45

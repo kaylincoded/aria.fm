@@ -67,7 +67,11 @@ func pressRow(t *testing.T, tt *ui.Tester, name string) {
 	arrive(tt)
 }
 
-func TestAnExplicitSongWearsAnEBeforeItsArtist(t *testing.T) {
+// The E follows the title, a small gap after it on its line, inside the
+// title's cell; it stood before the artist (aria.fm-0hrx.14) until the
+// owner asked for it by the title, the same on every list
+// (aria.fm-0hrx.32).
+func TestAnExplicitSongWearsAnEAfterItsTitle(t *testing.T) {
 	_, tt, _ := rowStage(t, trackRowOpts{}, song("Quiet Room", nil), song("Burial Plot", explicitSong))
 	shot(t, tt, "explicit-rows")
 	if n := labeledCount(tt, "explicit"); n != 1 {
@@ -75,7 +79,7 @@ func TestAnExplicitSongWearsAnEBeforeItsArtist(t *testing.T) {
 	}
 	e, _ := tt.Find("explicit")
 	// Its row is named "Burial Plot, explicit", so the bare name finds the
-	// title's text; a plain row's name finds the row.
+	// title's link; a plain row's name finds the row.
 	title, _ := tt.Find("Burial Plot")
 	artist, _ := tt.Find("Burial Plot Band")
 	plainRow, _ := tt.Find("Quiet Room")
@@ -83,14 +87,15 @@ func TestAnExplicitSongWearsAnEBeforeItsArtist(t *testing.T) {
 	if !ok || artist.W == 0 {
 		t.Fatalf("no artist lines: %q", tt.Texts())
 	}
-	if e.X != title.X || plainArtist.X != title.X {
-		t.Errorf("the E starts at %v and a plain row's artist at %v, the title above at %v", e.X, plainArtist.X, title.X)
+	if gap := e.X - (title.X + title.W); gap < explicitGap-0.5 || gap > explicitGap+0.5 {
+		t.Errorf("the E starts at %v, %v after the title's end (%v), want %v", e.X, gap, title.X+title.W, explicitGap)
 	}
-	if e.X+e.W > artist.X {
-		t.Errorf("the E ends at %v, past where its artist starts (%v)", e.X+e.W, artist.X)
+	if mid := e.Y + e.H/2; mid < title.Y || mid > title.Y+title.H {
+		t.Errorf("the E is centered at y=%v, off its title's line %v..%v", mid, title.Y, title.Y+title.H)
 	}
-	if mid, lo, hi := e.Y+e.H/2, artist.Y, artist.Y+artist.H; mid < lo || mid > hi {
-		t.Errorf("the E is centered at y=%v, off its artist's line %v..%v", mid, lo, hi)
+	// The artist line starts under the title, as a plain row's does.
+	if artist.X != title.X || plainArtist.X != title.X {
+		t.Errorf("the artist starts at %v and a plain row's at %v, the title above at %v", artist.X, plainArtist.X, title.X)
 	}
 	// A row is one button to a screen reader, which reads its name and
 	// nothing inside it: the name says explicit.
@@ -105,8 +110,8 @@ func TestAnExplicitSongWearsAnEBeforeItsArtist(t *testing.T) {
 	}
 }
 
-// A row with no artist line (an album by one artist) keeps the E, ahead of
-// the heart.
+// A row with no artist line (an album by one artist) keeps the E, after
+// its title and so ahead of the heart.
 func TestAnExplicitSongWithNoArtistLineKeepsItsE(t *testing.T) {
 	_, tt, _ := rowStage(t, trackRowOpts{hideArtists: true, hideAlbum: true, trackNumber: 3}, song("Burial Plot", explicitSong))
 	shot(t, tt, "explicit-row-no-artists")
