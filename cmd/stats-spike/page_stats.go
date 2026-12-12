@@ -130,11 +130,11 @@ func statsColumns(w float32) int {
 // changes, and what goes by the width continuously (the totals' number
 // size, whether "vs …" fits) is a binding of its own (aria.fm-gt8g.1).
 type statsLayout struct {
-	cols, per       int
-	sm, md          bool
-	bandNarrow      bool
-	calFull         bool
-	bandRows, calPx int
+	cols, per  int
+	sm, md     bool
+	bandNarrow bool
+	calFull    bool
+	bandRows   int
 }
 
 func statsLayoutOf(w float32) statsLayout {
@@ -144,12 +144,19 @@ func statsLayoutOf(w float32) statsLayout {
 	l.bandNarrow = inner < 5*statsTotalMin+4*gap
 	across := inner
 	if l.md {
-		across = float32(math.Round(float64(min(max(inner*0.4, statsCalMin), statsCalMax))))
-		l.calPx = int(across)
+		across = statsCalPx(w)
 	}
 	width := across - 2*statsCardPad - 2
 	l.calFull = (width-6*6)/7 >= statsCalFull
 	return l
+}
+
+// statsCalPx is the calendar card's width beside the bar charts: 40% of
+// the content, within its limits. It follows the window pixel by pixel, so
+// it is a binding on the card, never part of the layout key: in the key it
+// made the whole page anew on each step of a resize.
+func statsCalPx(w float32) float32 {
+	return float32(math.Round(float64(min(max(statsInner(w)*0.4, statsCalMin), statsCalMax))))
 }
 
 // statsInner is the width the page's content has.
@@ -158,6 +165,7 @@ func statsInner(w float32) float32 { return w - 2*libraryPadX(w) - scrollGutter 
 func (s *Shell) statsPage() {
 	c := ui.Current()
 	size := c.Size()
+	s.size = func() float32 { return size.Get().Width }
 	today := s.today
 	// The Overview is an async value keyed by the period and the order:
 	// asked again as either changes, the last answer kept up meanwhile.
@@ -172,6 +180,7 @@ func (s *Shell) statsPage() {
 	})
 	scroll := ui.NewScrollState()
 	ui.DynamicOn(func() statsLayout { return statsLayoutOf(size.Get().Width) }, func(l statsLayout) {
+		s.layouts++
 		w := size.Peek().Width
 		px := libraryPadX(w)
 		s.statsFrame(w, func() { s.statsPlayButton(res) }, func() {
@@ -797,7 +806,7 @@ func (s *Shell) statsCharts(o *history.Overview, cur history.Range, today time.T
 				byHour().Style(style.Grow(1))
 				byWeekday().Style(style.Grow(1))
 			})
-			byDay().Style(style.Width(float32(l.calPx)), style.NoShrink(true))
+			byDay().Style(style.Width(func() float32 { return statsCalPx(s.size()) }), style.NoShrink(true))
 		})
 	})
 }

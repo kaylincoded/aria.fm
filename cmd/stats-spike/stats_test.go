@@ -219,3 +219,21 @@ func TestStatsDamageWalk(t *testing.T) {
 	settle(t, tt, s, "")
 	save(t, tt, "overview-after-walk.png")
 }
+
+// A resize dragged pixel by pixel makes the page anew only where a
+// breakpoint is crossed, not on each step (mygo warned of 545 nodes made
+// anew on each step while the calendar's width was in the layout key).
+func TestAResizeRemakesOnlyAtBreakpoints(t *testing.T) {
+	s := spikeShell(t)
+	tt := ui.NewTester(s.root, 1600, 1000)
+	settle(t, tt, s, "")
+	before, steps := s.layouts, 0
+	for w := float32(1600); w >= 900; w -= 3 {
+		tt.Resize(w, 1000)
+		tt.Frame()
+		steps++
+	}
+	if made := s.layouts - before; made > 8 {
+		t.Errorf("the page was made anew %d times over %d resize steps", made, steps)
+	}
+}
