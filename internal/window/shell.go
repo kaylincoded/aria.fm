@@ -226,9 +226,9 @@ func (s *Shell) view(c *ui.Context) {
 			})
 		})
 		s.nowPlayingBar(c, w)
-		// The queue is fixed h-full z-20: the window's full height, over
-		// the bar, under the dialogs, menus and toasts (aria.fm-epux.11).
-		// Its neighbors stand in its place (panels.go).
+		// The side panels stand over the page down to the bar's top, under
+		// the dialogs, menus and toasts; drawn after the bar, they know
+		// where it starts this frame (panels.go, aria.fm-0hrx.25).
 		for _, name := range panelOrder {
 			if fn := panels[name]; fn != nil {
 				fn(s, c, w)
@@ -517,10 +517,10 @@ func (s *Shell) pageWidth(w float32) float32 {
 //
 // It is `absolute inset-0 z-50` in the content row, and the queue panel is
 // z-20, so where the two overlap the drawer and its scrim are on top. MyGo
-// stacks by drawing order alone, and the queue has to be drawn after the
-// bar it covers, so the drawer is drawn after both, at the window's root,
-// and stops where the bar starts this frame (barNow) instead of being a
-// child of the row. Nothing is above the row below xs: the title strip
+// stacks by drawing order alone, and the panels are drawn at the window's
+// root after the bar, whose top they stop at, so the drawer is drawn after
+// them, at the root too, and stops where the bar starts this frame
+// (barNow) instead of being a child of the row. Nothing is above the row below xs: the title strip
 // needs xs.
 func (s *Shell) navDrawer(c *ui.Context, w float32) {
 	if w >= bpXS {

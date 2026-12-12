@@ -152,9 +152,7 @@ func (s *Shell) devicesPanel(c *ui.Context, _ float32) {
 	if done && err == nil {
 		c.After(devicesEvery - now.Sub(st.asked))
 	}
-	ui.Column(c.Key("devices-panel")).Absolute().Top(0).Right(0).Bottom(0).Width(320).Background(k.Card).
-		BorderWidth(0, 0, 0, 1).BorderColor(k.Border).
-		Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
+	s.sidePanel(c, "devices-panel", func() {
 		ui.Row(c).Shrink(0).PaddingX(16).PaddingY(12).Justify(ui.SpaceBetween).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {

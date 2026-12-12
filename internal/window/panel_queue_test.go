@@ -108,10 +108,10 @@ func TestQueueScreenshots(t *testing.T) {
 	}
 }
 
-// QueuePanel is fixed top-0 right-0 h-full z-20: the window's full height,
-// over the NowPlayingBar, not stopping above it (aria.fm-epux.11). The
-// bar's controls under it take no clicks; the panel's own close does.
-func TestQueuePanelCoversTheBar(t *testing.T) {
+// The queue panel stops at the bar's top (aria.fm-0hrx.25), where the
+// TSX's fixed h-full z-20 ran it over the bar (aria.fm-epux.11): the bar
+// is whole under it, and its toggle takes the click that closes the panel.
+func TestQueuePanelLeavesTheBarLive(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	r, ok := tt.Find("Toggle queue")
 	if !ok {
@@ -122,7 +122,7 @@ func TestQueuePanelCoversTheBar(t *testing.T) {
 	shot(t, tt, "queue-over-bar")
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	settle(tt)
-	if !s.queueOpen {
-		t.Error("the bar's toggle took a click under the panel: the panel stops above the bar")
+	if s.queueOpen {
+		t.Error("the bar's toggle took no click with the panel open: the panel covers the bar")
 	}
 }

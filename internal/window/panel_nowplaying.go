@@ -76,9 +76,7 @@ func (s *Shell) nowPlayingPanel(c *ui.Context, w float32) {
 	// A link in the panel that opens a page closes the panel, which lies
 	// over the page it opened.
 	moves := s.nav.gen
-	ui.Column(c.Key("now-playing-panel")).Absolute().Top(0).Right(0).Bottom(0).Width(320).Background(k.Card).
-		BorderWidth(0, 0, 0, 1).BorderColor(k.Border).
-		Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
+	s.sidePanel(c, "now-playing-panel", func() {
 		ui.Row(c).Shrink(0).PaddingX(16).PaddingY(12).Justify(ui.SpaceBetween).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {

@@ -78,12 +78,7 @@ func (s *Shell) queuePanel(c *ui.Context, w float32) {
 			return nil
 		})
 	}
-	// fixed top-0 right-0 h-full w-80 z-20: the panel lies over the page
-	// rather than squeezing it, which below sm would leave the page a sliver.
-	// The shell draws it at the window's root, after the bar it covers.
-	ui.Column(c.Key("queue-panel")).Absolute().Top(0).Right(0).Bottom(0).Width(320).Background(k.Card).
-		BorderWidth(0, 0, 0, 1).BorderColor(k.Border).
-		Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
+	s.sidePanel(c, "queue-panel", func() {
 		ui.Row(c).Shrink(0).PaddingX(16).PaddingY(12).Justify(ui.SpaceBetween).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {

@@ -631,7 +631,10 @@ func TestNowCreditsOf(t *testing.T) {
 // picked, and what the picks are based on once that is known; when
 // something asked for plays, the line goes (aria.fm-0hrx.20).
 func TestNowPlayingSaysWhatAutoplayIsBasedOn(t *testing.T) {
-	s, tt, _ := newTestShell(t, 1280, 1100, false)
+	// Tall enough that the panel, which stops at the bar, holds all of it
+	// with the autoplay line too: once it scrolls, its scroll bar's gutter
+	// narrows what it holds, which is another layout (aria.fm-0hrx.25).
+	s, tt, _ := newTestShell(t, 1280, 1180, false)
 	openNowPlaying(t, s, tt)
 	if tt.HasText("Autoplay") {
 		t.Fatalf("a word about autoplay with none going on: %q", tt.Texts())
