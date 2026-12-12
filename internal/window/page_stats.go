@@ -63,8 +63,12 @@ type statsState struct {
 	shown *history.Overview
 	// gen is the nav's move count at the last frame. A new visit reads the
 	// log again: plays have been recorded since.
-	gen    int
-	scroll ui.ScrollState
+	gen int
+	// recorded is the shell's count of plays recorded, at the last frame:
+	// a play recorded while the page is open is read in at once
+	// (aria.fm-wl67.26).
+	recorded int
+	scroll   ui.ScrollState
 	// tab is the tab in front, and recents the Recents tab's own state
 	// (page_stats_recents.go).
 	tab     string
@@ -145,8 +149,16 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 	}
 	// A new visit reads the log again: plays have been recorded since.
 	if st.gen != s.nav.gen {
-		st.gen = s.nav.gen
+		st.gen, st.recorded = s.nav.gen, s.recorded
 		st.refresh(s)
+	}
+	// A play recorded while the page is open is counted where it stands,
+	// and the Recents list keeps as much of itself as it had read.
+	if st.recorded != s.recorded {
+		st.recorded = s.recorded
+		pages := st.recents.pages
+		st.refresh(s)
+		st.recents.pages = pages
 	}
 	switch st.tab {
 	case statsTabRecents:

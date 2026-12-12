@@ -124,6 +124,9 @@ func (a *App) recordPlay(p history.Play) {
 	}
 	historyLog.Info("recorded", "track", p.TrackName, "seconds", p.MsPlayed/1000,
 		"start", p.ReasonStart, "end", p.ReasonEnd, "new", inserted)
+	if inserted {
+		a.emitEvent(PlayRecorded{})
+	}
 }
 
 // closeHistory records the play in progress and closes the play log.
