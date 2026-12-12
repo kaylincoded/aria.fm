@@ -111,19 +111,8 @@ func (s *Shell) statsRecap(c *ui.Context, st *statsState, w float32) {
 // nothing before the one the oldest play is in. The period's name has one
 // width, so the two buttons stay where they are as it changes.
 func (s *Shell) statsStepper(c *ui.Context, rs *statsRecapState, p history.Period, r *history.Recap) {
-	k := &s.k
 	step := func(key, label, glyph string, off bool) bool {
-		b := ui.ButtonBase(c.Key("stats-" + key)).Shrink(0).Width(statsControl).Height(statsControl).Radius(roundMD).
-			BorderWidth(1).BorderColor(k.Border).Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(off)
-		ink := k.MutedForeground
-		switch {
-		case off:
-			ink = theme.WithAlpha(k.MutedForeground, 0.35)
-		case b.Hovered():
-			ink = k.Foreground
-		}
-		b.Children(func() { ui.Icon(c, icon(glyph)).FontSize(16).TextColor(ink) })
-		return !off && b.Clicked()
+		return s.statsStep(c, key, label, glyph, statsControl, off)
 	}
 	ui.Row(c.Key("stats-stepper")).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
 		first := r == nil || r.Held == 0 || p.Start.UnixMilli() <= r.FirstMs
@@ -380,7 +369,7 @@ func (s *Shell) statsRecapChart(c *ui.Context, r *history.Recap, p history.Perio
 	for i, v := range ms {
 		secs[i] = int(v / 1000)
 	}
-	s.statsChartCard(c, "recap", title, most+names[statsPeak(secs)], false, func() {
+	s.statsChartCard(c, "recap", title, most+names[statsPeak(secs)], func() {
 		s.statsBarsOf(c, "Listening time across the period", secs, gap, func(i int) string {
 			return names[i] + " · " + statsMinutes(ms[i])
 		})

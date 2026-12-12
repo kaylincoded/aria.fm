@@ -39,6 +39,9 @@ type statsState struct {
 	recents statsFeed
 	// recap is the Recap tab's own state (page_stats_recap.go).
 	recap statsRecapState
+	// month is how many months before this one the day calendar shows,
+	// where it shows a month at a time (page_stats_calendar.go).
+	month int
 	// keys are the cache keys the page has read since its last refresh.
 	keys []string
 }
@@ -65,8 +68,6 @@ const (
 	statsCards = 6
 	// statsBars is the height of a bar chart's tallest bar.
 	statsBars = 120
-	// statsWeeks is the most weeks the day chart shows: a year of them.
-	statsWeeks = 53
 )
 
 // Sizes the canvas uses between Tailwind's steps.
@@ -131,7 +132,7 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 		s.statsGroup(c, "period", func() {
 			for _, sp := range statsSpans {
 				if s.statsChoice(c, w, "span-"+itoa(int(sp.span)), sp.label, st.span == sp.span) {
-					st.span = sp.span
+					st.span, st.month = sp.span, 0
 				}
 			}
 		})
@@ -295,24 +296,32 @@ func (s *Shell) statsChoice(c *ui.Context, w float32, key, label string, on bool
 // empty: the controls beside it stay where they are from one period to
 // the next (aria.fm-wl67.20).
 func (s *Shell) statsPlayButton(c *ui.Context, tracks []history.TopItem) {
-	k := &s.k
-	const padL, padR, glyph, gap, high = 14, 18, 12, 8, statsControl
-	words, _ := c.MeasureText(0, ui.Span{Text: "Play top 00", Font: fontSans, Size: text13.px, LetterSpacing: bodyTracking})
-	words = float32(math.Ceil(float64(words))) + 2
-	width := padL + glyph + gap + words + padR
-	if len(tracks) == 0 {
-		ui.Box(c.Key("stats-play-none")).Width(width).Height(high).Shrink(0)
-		return
+	label := ""
+	if len(tracks) > 0 {
+		label = "Play top " + itoa(len(tracks))
 	}
-	label := "Play top " + itoa(len(tracks))
-	b := ui.ButtonBase(c.Key("stats-play")).Shrink(0).Width(width).Height(high).Padding(0, padR, 0, padL).
+	if s.statsPlay(c, "stats-play", label, "Play top 00") {
+		s.playTrackList(statsTrackURIs(tracks), "")
+	}
+}
+
+// statsPlay is the Stats pages' play button, as wide as widest needs
+// whatever label reads. No label draws nothing and keeps the button's
+// room. It reports a click.
+func (s *Shell) statsPlay(c *ui.Context, key, label, widest string) bool {
+	k := &s.k
+	const padL, padR, glyph, gap, high = statsPlayPadL, statsPlayPadR, statsPlayGlyph, statsPlayGap, statsControl
+	words := statsPlayWords(c, widest)
+	width := statsPlayWidth(c, widest)
+	if label == "" {
+		ui.Box(c.Key(key + "-none")).Width(width).Height(high).Shrink(0)
+		return false
+	}
+	b := ui.ButtonBase(c.Key(key)).Shrink(0).Width(width).Height(high).Padding(0, padR, 0, padL).
 		AlignItems(ui.Center).Radius(roundFull).Label(label)
 	bg := k.Primary
 	if b.Hovered() {
 		bg = theme.WithAlpha(k.Primary, 0.9)
-	}
-	if b.Clicked() {
-		s.playTrackList(statsTrackURIs(tracks), "")
 	}
 	b.Background(bg).Children(func() {
 		ui.Row(c).Grow(1).Gap(gap).AlignItems(ui.Center).Children(func() {
@@ -320,6 +329,42 @@ func (s *Shell) statsPlayButton(c *ui.Context, tracks []history.TopItem) {
 			text13.on(ui.Text(c, label)).Width(words).TextAlign(ui.Center).FontFeatures("tnum").TextColor(k.PrimaryFg).NoWrap()
 		})
 	})
+	return b.Clicked()
+}
+
+// The play button's parts: its padding, its glyph and the room between
+// the glyph and the words.
+const (
+	statsPlayPadL, statsPlayPadR = 14, 18
+	statsPlayGlyph, statsPlayGap = 12, 8
+)
+
+// statsPlayWords is the room the play button gives its words, and
+// statsPlayWidth the button's own width, for the longest it will read.
+func statsPlayWords(c *ui.Context, widest string) float32 {
+	words, _ := c.MeasureText(0, ui.Span{Text: widest, Font: fontSans, Size: text13.px, LetterSpacing: bodyTracking})
+	return float32(math.Ceil(float64(words))) + 2
+}
+
+func statsPlayWidth(c *ui.Context, widest string) float32 {
+	return statsPlayPadL + statsPlayGlyph + statsPlayGap + statsPlayWords(c, widest) + statsPlayPadR
+}
+
+// statsStep is a square button with a chevron: a step to the period, the
+// month or the day before or after. It reports a click, and none when off.
+func (s *Shell) statsStep(c *ui.Context, key, label, glyph string, size float32, off bool) bool {
+	k := &s.k
+	b := ui.ButtonBase(c.Key("stats-" + key)).Shrink(0).Width(size).Height(size).Radius(roundMD).
+		BorderWidth(1).BorderColor(k.Border).Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(off)
+	ink := k.MutedForeground
+	switch {
+	case off:
+		ink = theme.WithAlpha(k.MutedForeground, 0.35)
+	case b.Hovered():
+		ink = k.Foreground
+	}
+	b.Children(func() { ui.Icon(c, icon(glyph)).FontSize(16).TextColor(ink) })
+	return !off && b.Clicked()
 }
 
 func statsTrackURIs(tracks []history.TopItem) []string {
@@ -706,63 +751,64 @@ func (s *Shell) statsCharts(c *ui.Context, st *statsState, o *history.Overview, 
 	for i := range week {
 		week[i] = o.Dates.Weekdays[(i+1)%7].Count
 	}
-	days, capped := statsDays(o, cur, today)
-	byHour := func(abreast bool) {
-		s.statsChartCard(c, "hours", "Time of day", "most at "+statsHour(statsPeak(hours)), abreast, func() {
+	days := statsSpanOf(o, cur, today)
+	card := func(key, title, note string, chart func()) ui.Element {
+		return s.statsChartCard(c, key, title, note, chart)
+	}
+	byHour := func() ui.Element {
+		return card("hours", "Time of day", "most at "+statsHour(statsPeak(hours)), func() {
 			s.statsBars(c, "Plays by hour of day", hours, 3, statsHour)
 			s.statsAxis(c, ui.SpaceBetween, "12 AM", "6 AM", "12 PM", "6 PM", "11 PM")
 		})
 	}
-	byWeekday := func(abreast bool) {
-		s.statsChartCard(c, "weekdays", "Day of week", "most on "+statsWeekday(statsPeak(week)), abreast, func() {
+	byWeekday := func() ui.Element {
+		return card("weekdays", "Day of week", "most on "+statsWeekday(statsPeak(week)), func() {
 			s.statsBars(c, "Plays by weekday", week, 10, statsWeekday)
 			s.statsAxis(c, ui.SpaceAround, "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 		})
 	}
-	byDay := func(abreast bool) {
-		s.statsChartCard(c, "days", "Each day", statsMinutes(int64(o.PerDay.AverageMs))+" on average", abreast, func() {
-			s.statsDayGrid(c, st, days)
-			hint := "Choose a day to see what you played."
-			if capped {
-				hint = "The most recent " + itoa(statsWeeks) + " weeks. " + hint
-			}
-			textXS.on(ui.Text(c, hint)).TextColor(s.k.MutedForeground)
+	// across is the card's width; the calendar inside it has that less
+	// the card's padding and border.
+	byDay := func(across float32) ui.Element {
+		return card("days", "Each day", statsMinutes(int64(o.PerDay.AverageMs))+" on average", func() {
+			s.statsCalendar(c, st, days, across-2*statsCardPad-2)
+			textXS.on(ui.Text(c, "Choose a day to see what you played.")).TextColor(s.k.MutedForeground)
 		})
 	}
-	// Three cards abreast, as the canvas has four weeks. A longer period
-	// has more days than a third of the page can show, and a narrow
-	// window less room: the days then take a row of their own.
-	wide := len(days) <= 5*7 && w >= bpLG
+	// The calendar stands beside the two bar charts, which share a
+	// column: it is as tall as the pair. On a narrow window the three
+	// stack.
+	room := s.pageWidth(w) - 2*libraryPadX(w) - scrollGutter
 	ui.Column(c.Key("stats-charts")).Gap(12).Children(func() {
 		if w < bpMD {
-			byHour(false)
-			byWeekday(false)
-			byDay(false)
+			byHour()
+			byWeekday()
+			byDay(room)
 			return
 		}
+		across := float32(math.Round(float64(min(max(room*0.4, statsCalMin), statsCalMax))))
 		ui.Row(c).Key("clocks").Gap(12).AlignItems(ui.Stretch).Children(func() {
-			byHour(true)
-			byWeekday(true)
-			if wide {
-				byDay(true)
-			}
+			ui.Column(c.Key("stats-bars")).Grow(1).Basis(0).MinWidth(0).Gap(12).Children(func() {
+				byHour().Grow(1)
+				byWeekday().Grow(1)
+			})
+			byDay(across).Width(across).Shrink(0)
 		})
-		if !wide {
-			byDay(false)
-		}
 	})
 }
 
+// statsCardPad and statsCardGap are a chart card's padding and the room
+// between its parts.
+const (
+	statsCardPad = 20
+	statsCardGap = 14
+)
+
 // statsChartCard is a bordered card: its title, what stands out, a chart.
-func (s *Shell) statsChartCard(c *ui.Context, key, title, note string, abreast bool, chart func()) {
+func (s *Shell) statsChartCard(c *ui.Context, key, title, note string, chart func()) ui.Element {
 	k := &s.k
-	card := ui.Column(c.Key("stats-chart-" + key)).MinWidth(0).Padding(20).Gap(14).Radius(roundMD).
+	card := ui.Column(c.Key("stats-chart-" + key)).MinWidth(0).Padding(statsCardPad).Gap(statsCardGap).Radius(roundMD).
 		BorderWidth(1).BorderColor(k.Border)
-	// Beside the others a card takes an equal share of the row; alone it
-	// is as tall as what it holds.
-	if abreast {
-		card.Grow(1).Basis(0)
-	}
 	card.Children(func() {
 		text15.on(ui.RichText(c,
 			ui.Span{Text: title, Color: k.Foreground},
@@ -770,6 +816,7 @@ func (s *Shell) statsChartCard(c *ui.Context, key, title, note string, abreast b
 		)).FontFeatures("tnum")
 		chart()
 	})
+	return card
 }
 
 // statsBars is a bar chart of plays: the tallest bar in the foreground,
@@ -802,114 +849,6 @@ func (s *Shell) statsAxis(c *ui.Context, justify ui.Align, labels ...string) {
 	ui.Row(c).Justify(justify).Children(func() {
 		for _, l := range labels {
 			text10.on(ui.Text(c, l)).Font(fontMono).TextColor(s.k.MutedForeground)
-		}
-	})
-}
-
-// statsDay is one cell of the day chart.
-type statsDay struct {
-	date time.Time
-	ms   int64
-}
-
-// statsDays are the days the day chart shows, oldest first: every day of
-// the period, played or not, back to its first play when the period has
-// no beginning. A period longer than statsWeeks shows its most recent
-// statsWeeks, and capped says so.
-func statsDays(o *history.Overview, cur history.Range, today time.Time) (days []statsDay, capped bool) {
-	loc := today.Location()
-	end := time.Date(today.Year(), today.Month(), today.Day(), 12, 0, 0, 0, loc)
-	first := end
-	switch {
-	case cur.FromMs > 0:
-		f := time.UnixMilli(cur.FromMs).In(loc)
-		first = time.Date(f.Year(), f.Month(), f.Day(), 12, 0, 0, 0, loc)
-	case len(o.PerDay.Days) > 0:
-		if f, err := time.ParseInLocation(time.DateOnly, o.PerDay.Days[0].Date, loc); err == nil {
-			first = time.Date(f.Year(), f.Month(), f.Day(), 12, 0, 0, 0, loc)
-		}
-	}
-	// Noon to noon is a whole number of days through a clock change.
-	n := int(math.Round(end.Sub(first).Hours()/24)) + 1
-	if n > statsWeeks*7 {
-		n, capped = statsWeeks*7, true
-	}
-	played := make(map[string]int64, len(o.PerDay.Days))
-	for _, d := range o.PerDay.Days {
-		played[d.Date] = d.Ms
-	}
-	days = make([]statsDay, n)
-	for i := range days {
-		d := end.AddDate(0, 0, i-(n-1))
-		days[i] = statsDay{date: d, ms: played[d.Format(time.DateOnly)]}
-	}
-	return days, capped
-}
-
-// statsDayGrid is the day chart: a cell for each day, brighter the more
-// was listened to. Up to five weeks stand as rows of seven, as the canvas
-// has four; more stand as columns of seven, a week to a column, so a year
-// fits the page's width.
-func (s *Shell) statsDayGrid(c *ui.Context, st *statsState, days []statsDay) {
-	k := &s.k
-	var top int64
-	for _, d := range days {
-		top = max(top, d.ms)
-	}
-	cell := func(i int, high float32) {
-		d := days[i]
-		ink := k.Muted
-		if d.ms > 0 {
-			ink = theme.WithAlpha(k.Foreground, 0.1+0.8*float32(d.ms)/float32(top))
-		}
-		// A day opens Recents on what was played then (aria.fm-wl67.7).
-		label := d.date.Format("Mon, Jan 2") + " · " + statsMinutes(d.ms)
-		b := ui.ButtonBase(c.Key("stats-day-" + d.date.Format(time.DateOnly))).Grow(1).Basis(0).Height(high).
-			Radius(4).Background(ink).Label(label).Tooltip(label).Cursor(ui.CursorPointer)
-		// The outline is always there and shows under the pointer: one
-		// that came with the pointer took its width from the days beside
-		// it, and the row shifted (aria.fm-wl67.22).
-		edge := ui.Color{}
-		if b.Hovered() {
-			edge = k.Foreground
-		}
-		b.BorderWidth(1).BorderColor(edge)
-		if b.Clicked() {
-			day := d.date
-			st.openRecents(s, time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, day.Location()).UnixMilli())
-		}
-	}
-	blank := func(i int, high float32) { ui.Box(c).Key(i).Grow(1).Basis(0).Height(high) }
-	n := len(days)
-	if n <= 5*7 {
-		ui.Column(c.Key("stats-days")).Gap(6).Children(func() {
-			for at := 0; at < n; at += 7 {
-				ui.Row(c).Key(at).Gap(6).Children(func() {
-					for i := at; i < at+7; i++ {
-						if i < n {
-							cell(i, 25)
-						} else {
-							blank(i, 25)
-						}
-					}
-				})
-			}
-		})
-		return
-	}
-	// The last column ends today; the first may begin partway down.
-	lead := (7 - n%7) % 7
-	ui.Row(c.Key("stats-days")).Gap(3).Children(func() {
-		for at := -lead; at < n; at += 7 {
-			ui.Column(c).Key(at).Grow(1).Basis(0).MinWidth(0).Gap(3).Children(func() {
-				for i := at; i < at+7; i++ {
-					if i >= 0 {
-						ui.Row(c).Key(i).Children(func() { cell(i, 12) })
-					} else {
-						ui.Row(c).Key(i).Children(func() { blank(i, 12) })
-					}
-				}
-			})
 		}
 	})
 }

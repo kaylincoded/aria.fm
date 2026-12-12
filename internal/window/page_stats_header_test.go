@@ -164,7 +164,8 @@ func TestHoveringADayMovesNoDay(t *testing.T) {
 				days = append(days, text)
 			}
 		}
-		if len(days) < 28 {
+		// The four weeks are all there; of a month, the days so far.
+		if len(days) < 28 && period == "4 weeks" || len(days) == 0 {
 			t.Fatalf("%s: %d days in %q", period, len(days), tt.Texts())
 		}
 		before := map[string]ui.Rect{}

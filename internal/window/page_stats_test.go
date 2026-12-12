@@ -477,42 +477,6 @@ func TestStatsAreReadAgainOnEachVisit(t *testing.T) {
 	}
 }
 
-func TestStatsDaysCoverThePeriodPlayedOrNot(t *testing.T) {
-	zone, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The four weeks to 10 March 2026 hold the night the clocks went
-	// forward, and are 28 days all the same.
-	today := time.Date(2026, 3, 10, 12, 0, 0, 0, zone)
-	cur, _, _ := history.SpanRange(history.SpanFourWeeks, today, zone)
-	o := &history.Overview{}
-	o.PerDay.Days = []history.Day{{Date: "2026-03-07"}, {Date: "2026-03-08"}}
-	o.PerDay.Days[0].Ms, o.PerDay.Days[1].Ms = 60_000, 120_000
-	days, capped := statsDays(o, cur, today)
-	if len(days) != 28 || capped {
-		t.Fatalf("%d days (capped %v), want 28", len(days), capped)
-	}
-	if first, last := days[0].date.Format(time.DateOnly), days[27].date.Format(time.DateOnly); first != "2026-02-11" || last != "2026-03-10" {
-		t.Errorf("the days run %s to %s", first, last)
-	}
-	// 7 March is four days from the end, the 8th three.
-	if days[24].ms != 60_000 || days[25].ms != 120_000 || days[26].ms != 0 {
-		t.Errorf("the played days: %+v", days[23:])
-	}
-	// All time begins at the first play.
-	days, capped = statsDays(o, history.Range{}, today)
-	if len(days) != 4 || capped || days[0].ms != 60_000 {
-		t.Errorf("all time: %+v (capped %v), want the four days from the 7th", days, capped)
-	}
-	// And stops a year of weeks back, saying so.
-	o.PerDay.Days = append([]history.Day{{Date: "2024-01-01"}}, o.PerDay.Days...)
-	days, capped = statsDays(o, history.Range{}, today)
-	if len(days) != statsWeeks*7 || !capped || days[len(days)-1].date.Format(time.DateOnly) != "2026-03-10" {
-		t.Errorf("two years: %d days (capped %v) ending %v", len(days), capped, days[len(days)-1].date)
-	}
-}
-
 func TestStatsWords(t *testing.T) {
 	for fraction, want := range map[float64]string{0.18: "+18%", -0.06: "−6%", 0.004: "", -0.004: "", 0: "", 3.3333: "+333%", 12: "+1,200%"} {
 		if got := statsChange(fraction); got != want {
@@ -706,25 +670,6 @@ func TestRecentsSaysWhenAPlayCouldNotBeRemoved(t *testing.T) {
 	}
 }
 
-func TestADayOfTheOverviewOpensRecentsThere(t *testing.T) {
-	_, tt, _ := statsShell(t, 1600, statsWeek)
-	if !tt.HasText("Choose a day to see what you played.") {
-		t.Fatalf("the day chart does not say its days can be chosen: %q", tt.Texts())
-	}
-	// Two days ago: 347 seconds, five minutes.
-	day := tt.Now().AddDate(0, 0, -2)
-	tap(t, tt, day.Format("Mon, Jan 2")+" · 5 min")
-	texts := tt.Texts()
-	if !inOrder(texts, []string{daysAgo(tt, 2), "2 PLAYS · 5 MIN", "Afterlife", daysAgo(tt, 3)}) || slices.Contains(texts, "Yesterday") {
-		t.Errorf("the feed from two days ago: %q", texts)
-	}
-	// Recents, asked for again, is back at now.
-	tap(t, tt, "Recents")
-	if !inOrder(tt.Texts(), []string{"Yesterday", daysAgo(tt, 2)}) {
-		t.Errorf("Recents again: %q", tt.Texts())
-	}
-}
-
 // The feed reads on as its end comes into view, a page at a time.
 func TestRecentsReadsOnTowardsItsEnd(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1600, 900, false)
@@ -859,9 +804,28 @@ func TestStatsPageShots(t *testing.T) {
 			if !tt.HasText("Each day") {
 				t.Errorf("at %d wide, %s has no day chart", w, label)
 			}
-			if w == 1600 || w == 800 {
+			if w == 1600 || w == 800 || label == "6 months" {
 				shot(t, tt, "stats-"+itoa(w)+"-"+label)
 			}
 		}
+		// A day of the calendar with something played on it, as a page.
+		texts := tt.Texts()
+		i := slices.IndexFunc(texts, func(text string) bool {
+			return strings.Contains(text, ", ") && strings.HasSuffix(text, " min") && !strings.HasSuffix(text, " · 0 min")
+		})
+		if i < 0 {
+			t.Fatalf("at %d wide, no day was played: %q", w, texts)
+		}
+		// Stacked on a narrow window, the calendar is past the fold.
+		for range 6 {
+			tt.Wheel(float32(w)/2, 1000, 0, 600)
+			arrive(tt)
+		}
+		shot(t, tt, "stats-foot-"+itoa(w))
+		tap(t, tt, texts[i])
+		if !tt.HasText("Play the day") {
+			t.Errorf("at %d wide, the day's page has nothing to play: %q", w, tt.Texts())
+		}
+		shot(t, tt, "stats-day-"+itoa(w))
 	}
 }
