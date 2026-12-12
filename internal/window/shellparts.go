@@ -130,10 +130,13 @@ type chromeView struct {
 	// 0 for the width it came with (sidebar.go, aria.fm-0hrx.11). It is
 	// kept in ui.json with the mode.
 	sidebarWide float32
-	// sidebarPull is where a press on the sidebar's edge has pulled it
-	// to, before the limits, and sidebarPulling whether the press has
-	// moved far enough to be a drag.
-	sidebarPull    float32
+	// sidebarPressed is whether the sidebar's edge is held, sidebarPressX
+	// the pointer's x in the window when it was pressed, sidebarGrab how
+	// far right of the pointer the edge stood then, and sidebarPulling
+	// whether the press has moved far enough to be a drag.
+	sidebarPressed bool
+	sidebarPressX  float32
+	sidebarGrab    float32
 	sidebarPulling bool
 	navOpen        bool
 	moreOpen       bool

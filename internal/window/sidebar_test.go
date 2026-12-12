@@ -1,12 +1,15 @@
 package window
 
 import (
+	"image/color"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
 )
 
 // sidebarShell is a signed-in window whose UI preferences are kept in a
@@ -124,36 +127,135 @@ func TestTheSidebarsEdgeDrags(t *testing.T) {
 	}
 }
 
-// A double click on the edge switches between the rail and the labels,
-// which come back as wide as they were.
+// A double click on the edge folds the labels into the rail. The rail has
+// no edge to drag or double click (aria.fm-0hrx.26): nothing there shows
+// the resize cursor or the edge's line, and its Expand button brings the
+// labels back as wide as they were.
 func TestADoubleClickOnTheSidebarsEdge(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ui.json")
 	s, tt := sidebarShell(t, 1280, path)
 	s.sidebarWide = 300
 	settle(tt)
-	twice := func() {
-		t.Helper()
-		edge := found(t, tt, "Resize sidebar")
-		x, y := edge.X+edge.W/2, float32(400)
-		tt.ClickAt(x, y)
-		tt.ClickAt(x, y)
-		settle(tt)
-	}
-	twice()
+	edge := found(t, tt, "Resize sidebar")
+	x, y := edge.X+edge.W/2, float32(400)
+	tt.ClickAt(x, y)
+	tt.ClickAt(x, y)
+	settle(tt)
 	if s.sidebarMode != "rail" || s.sidebarWide != 300 {
 		t.Fatalf("a double click on the edge of the labels: %q, %v wide", s.sidebarMode, s.sidebarWide)
 	}
 	if p := loadUIPrefs(path); p.sidebarMode() != "rail" || p.file.SidebarWidth != 300 {
 		t.Errorf("stored %+v, want the rail and 300", p.file)
 	}
-	twice()
+	if r, ok := tt.Find("Resize sidebar"); ok {
+		t.Errorf("the rail has an edge to resize it at %+v", r)
+	}
+	for _, x := range []float32{railW - 4, railW - 1, railW, railW + 2} {
+		tt.Move(x, y)
+		settle(tt)
+		if got := tt.Cursor(); got == ui.CursorResizeColumn {
+			t.Errorf("at x=%v beside the rail the pointer is the resize cursor", x)
+		}
+	}
+	// The rail's edge pressed and pulled moves nothing.
+	tt.Advance(2 * time.Second)
+	tt.Press(railW-1, y)
+	tt.Move(railW+120, y)
+	settle(tt)
+	tt.Release(railW+120, y)
+	settle(tt)
+	if s.sidebarMode != "rail" {
+		t.Errorf("a pull at the rail's edge left the sidebar %q", s.sidebarMode)
+	}
+	tap(t, tt, "Expand sidebar")
 	if s.sidebarMode != "expanded" || s.sidebarWidth(1280) != 300 {
-		t.Errorf("a double click on the edge of the rail: %q, %v wide; want the labels at 300", s.sidebarMode, s.sidebarWidth(1280))
+		t.Errorf("expanded from the rail: %q, %v wide; want the labels at 300", s.sidebarMode, s.sidebarWidth(1280))
 	}
 }
 
-// With the keyboard's focus on the edge the arrows move it a step, to the
-// rail from the narrowest and back from the rail.
+// The edge's line is the sidebar's own 1px border drawn in the quiet ink
+// of a hovered border, not the foreground's white, and only while the
+// pointer is on the edge, with the column-resize cursor (aria.fm-0hrx.26).
+func TestTheSidebarsEdgeIsQuiet(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ui.json")
+	s, tt := sidebarShell(t, 1280, path)
+	k := &s.k
+	edge := found(t, tt, "Resize sidebar")
+	px := func(x int) color.RGBA { return tt.Image().RGBAAt(x, 400) }
+	line, beside := int(sidebarW)-1, int(sidebarW)
+	restLine, restBeside := px(line), px(beside)
+	tt.Move(edge.X+edge.W/2, 400)
+	settle(tt)
+	if got := tt.Cursor(); got != ui.CursorResizeColumn {
+		t.Errorf("on the edge the cursor is %v, want the column-resize cursor", got)
+	}
+	// Over the border it stands on.
+	ink := toRGBA(over(theme.WithAlpha(k.MutedForeground, 0.4), ui.Color{R: restLine.R, G: restLine.G, B: restLine.B, A: 255}))
+	if got := px(line); got == restLine || !nearRGBA(got, ink) {
+		t.Errorf("hovered, the edge's line is %v (%v at rest), want %v", got, restLine, ink)
+	}
+	if got := px(beside); got != restBeside {
+		t.Errorf("hovered, the pixel right of the line went from %v to %v: the line is wider than 1px", restBeside, got)
+	}
+	if inkIn(tt, edge, k.Foreground) {
+		t.Error("the hovered edge is drawn in the foreground's white")
+	}
+	tt.Move(600, 400)
+	settle(tt)
+	if got := px(line); got != restLine {
+		t.Errorf("with the pointer gone the line is %v, want %v as at rest", got, restLine)
+	}
+}
+
+// nearRGBA is whether two colors are within a step of rounding of each other.
+func nearRGBA(a, b color.RGBA) bool {
+	d := func(x, y uint8) bool { return x-y <= 2 || y-x <= 2 }
+	return d(a.R, b.R) && d(a.G, b.G) && d(a.B, b.B)
+}
+
+// The sidebar's edge goes where the pointer goes, as a real pointer moves
+// it: hovered first, pressed right of the border over the page beside it,
+// moved a few DIPs a frame and many moves to a frame, and outrun by the
+// pointer, it ends under the pointer where it was grabbed.
+func TestTheSidebarsEdgeFollowsThePointer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ui.json")
+	s, tt := sidebarShell(t, 1280, path)
+	y := float32(500)
+	grab := float32(sidebarW + 2) // over the page, right of the border
+	tt.Move(grab-30, y)
+	settle(tt)
+	tt.Move(grab, y)
+	settle(tt)
+	tt.Press(grab, y)
+	tt.Advance(16 * time.Millisecond)
+	x := grab
+	for range 20 {
+		x++
+		tt.Move(x, y)
+		tt.Advance(16 * time.Millisecond)
+	}
+	for range 10 {
+		for range 4 {
+			x += 1.5
+			tt.Move(x, y)
+		}
+		tt.Advance(16 * time.Millisecond)
+	}
+	x += 40 // further than the edge, in one move
+	tt.Move(x, y)
+	settle(tt)
+	if want := x - 2; s.sidebarWidth(1280) != want {
+		t.Errorf("pulled to x=%v from 2 right of the border, the sidebar is %v wide, want %v", x, s.sidebarWidth(1280), want)
+	}
+	tt.Release(x, y)
+	settle(tt)
+	if p := loadUIPrefs(path); p.file.SidebarWidth != x-2 {
+		t.Errorf("let go at %v, stored %+v", x, p.file)
+	}
+}
+
+// With the keyboard's focus on the edge the arrows move it a step, down
+// to the narrowest labels.
 func TestTheArrowsMoveTheSidebarsEdge(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ui.json")
 	s, tt := sidebarShell(t, 1280, path)
@@ -204,14 +306,15 @@ func TestTheArrowsMoveTheSidebarsEdge(t *testing.T) {
 	if s.sidebarMode != "expanded" {
 		t.Fatalf("at the narrowest the sidebar is %q", s.sidebarMode)
 	}
+	// The rail has no edge, so the arrows stop at the narrowest labels,
+	// where the edge keeps the keyboard's focus (aria.fm-0hrx.26).
 	key(ui.KeyLeft)
-	if s.sidebarMode != "rail" || s.sidebarWide != sidebarMin {
-		t.Errorf("← from the narrowest: %q, %v wide; want the rail", s.sidebarMode, s.sidebarWide)
+	if s.sidebarMode != "expanded" || s.sidebarWide != sidebarMin || !tt.Focused("Resize sidebar") {
+		t.Errorf("← from the narrowest: %q, %v wide, focused %v; want the narrowest labels, still focused", s.sidebarMode, s.sidebarWide, tt.Focused("Resize sidebar"))
 	}
-	key(ui.KeyLeft)
 	key(ui.KeyRight)
-	if s.sidebarMode != "expanded" || s.sidebarWide != sidebarMin {
-		t.Errorf("→ from the rail: %q, %v wide; want the labels as they were", s.sidebarMode, s.sidebarWide)
+	if s.sidebarMode != "expanded" || s.sidebarWide != sidebarMin+sidebarStep {
+		t.Errorf("→ from the narrowest: %q, %v wide; want a step wider", s.sidebarMode, s.sidebarWide)
 	}
 	// The arrows were the edge's: nothing was sought, and no page left.
 	if s.nav.current().kind != "library" {
