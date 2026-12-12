@@ -183,7 +183,31 @@ func TestSettingsCopyIsDeep(t *testing.T) {
 		}
 	}
 	walk(reflect.TypeOf(Settings{}), "Settings")
-	if want := []string{"Settings.Audio.EQ.Gains"}; !reflect.DeepEqual(refs, want) {
+	if want := []string{"Settings.Audio.EQ.Gains", "Settings.Audio.EQCurves"}; !reflect.DeepEqual(refs, want) {
 		t.Errorf("Settings shares %v between copies; detached clones %v", refs, want)
+	}
+}
+
+// The curves kept by name are a slice of slices: a copy shares neither the
+// list nor any curve's gains with the store (aria.fm-0hrx.19).
+func TestKeptCurvesAreDetached(t *testing.T) {
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(func(v *Settings) {
+		v.Audio.EQCurves = []EQCurve{{Name: "Warm", Gains: []float64{1, 2, 3}}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := s.Get()
+	got.Audio.EQCurves[0].Gains[0] = 9
+	got.Audio.EQCurves[0].Name = "Changed"
+	if kept := s.Get().Audio.EQCurves[0]; kept.Name != "Warm" || kept.Gains[0] != 1 {
+		t.Errorf("writing into a copy reached the store: %+v", kept)
+	}
+	// A file from before the curves has none, and writes none.
+	if Defaults().Audio.EQCurves != nil {
+		t.Error("the defaults keep curves")
 	}
 }

@@ -141,10 +141,15 @@ type CacheSettings struct {
 //
 //   - EQ: the optional 10-band parametric equalizer (see internal/audio/eq).
 //
+//   - EQCurves: the curves the listener saved by name, oldest first
+//     (aria.fm-0hrx.19). Beside EQ and not in it: EQ is replaced whole on
+//     every fader move.
+//
 //   - Mono: play the mean of the two channels in both (aria.fm-0hrx.17).
 type AudioSettings struct {
 	VolumePercent int        `json:"volume_percent"`
 	EQ            EQSettings `json:"eq"`
+	EQCurves      []EQCurve  `json:"eq_curves,omitempty"`
 	Mono          bool       `json:"mono,omitempty"`
 }
 
@@ -163,6 +168,14 @@ type EQSettings struct {
 	Enabled bool      `json:"enabled"`
 	Preset  string    `json:"preset"`
 	Gains   []float64 `json:"gains"`
+}
+
+// EQCurve is an equalizer curve saved under a name of the listener's own:
+// dB per band, ordered as EQSettings.Gains is. EQSettings.Preset holds the
+// name while the curve is the one playing.
+type EQCurve struct {
+	Name  string    `json:"name"`
+	Gains []float64 `json:"gains"`
 }
 
 // Defaults returns the Settings used when no settings.json exists yet.
@@ -367,10 +380,15 @@ func (s *Store) Get() Settings {
 }
 
 // detached returns v with every reference in it cloned, so the result and v
-// can be written independently. Settings has one (TestSettingsCopyIsDeep
-// fails when it gains another): the EQ's gains.
+// can be written independently. Settings has two (TestSettingsCopyIsDeep
+// fails when it gains another): the EQ's gains, and the curves kept by
+// name with the gains of each.
 func detached(v Settings) Settings {
 	v.Audio.EQ.Gains = slices.Clone(v.Audio.EQ.Gains)
+	v.Audio.EQCurves = slices.Clone(v.Audio.EQCurves)
+	for i := range v.Audio.EQCurves {
+		v.Audio.EQCurves[i].Gains = slices.Clone(v.Audio.EQCurves[i].Gains)
+	}
 	return v
 }
 

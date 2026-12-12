@@ -95,6 +95,10 @@ type prefs struct {
 
 	// presetOpen is PresetSelect's listbox.
 	presetOpen bool
+	// curveNaming is that the name of a curve to keep is being asked for,
+	// and curveName what has been typed (aria.fm-0hrx.19).
+	curveNaming bool
+	curveName   string
 
 	// copiedUntil is UpdateChannelRow's `copied`: while it is ahead, the
 	// switch command's Copy button reads "Copied".
@@ -234,6 +238,7 @@ func (s *Shell) openPreferences(p *prefs) {
 // were made on (aria.fm-i24e.19.50).
 func (p *prefs) forgetTabState() {
 	p.confirmingClear, p.showNotes, p.presetOpen = false, false, false
+	p.curveNaming, p.curveName = false, ""
 	p.copiedUntil = time.Time{}
 }
 

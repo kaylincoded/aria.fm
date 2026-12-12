@@ -2,6 +2,8 @@ package window
 
 import (
 	"errors"
+	"slices"
+	"strings"
 
 	"aria.fm/internal/audio/eq"
 	"aria.fm/internal/settings"
@@ -147,6 +149,42 @@ func (f *fixture) SetEQ(enabled bool, preset string, gains []float64) error {
 	}
 	f.GetSettings()
 	f.settings.Audio.EQ = settings.EQSettings{Enabled: enabled, Preset: preset, Gains: gains}
+	return nil
+}
+
+// SaveEQCurve and DeleteEQCurve keep the listener's own curves as App does
+// (app/eq.go), without its checks on the name.
+func (f *fixture) SaveEQCurve(name string, gains []float64) error {
+	f.record("save-eq-curve:" + name)
+	if f.failSet {
+		return errFixtureSet
+	}
+	f.GetSettings()
+	kept := settings.EQCurve{Name: name, Gains: append([]float64(nil), gains...)}
+	curves := slices.Clone(f.settings.Audio.EQCurves)
+	if at := slices.IndexFunc(curves, func(c settings.EQCurve) bool { return strings.EqualFold(c.Name, name) }); at >= 0 {
+		curves[at] = kept
+	} else {
+		curves = append(curves, kept)
+	}
+	f.settings.Audio.EQCurves = curves
+	f.settings.Audio.EQ.Preset = name
+	f.settings.Audio.EQ.Gains = append([]float64(nil), gains...)
+	return nil
+}
+
+func (f *fixture) DeleteEQCurve(name string) error {
+	f.record("delete-eq-curve:" + name)
+	if f.failSet {
+		return errFixtureSet
+	}
+	f.GetSettings()
+	f.settings.Audio.EQCurves = slices.DeleteFunc(slices.Clone(f.settings.Audio.EQCurves), func(c settings.EQCurve) bool {
+		return strings.EqualFold(c.Name, name)
+	})
+	if strings.EqualFold(f.settings.Audio.EQ.Preset, name) {
+		f.settings.Audio.EQ.Preset = "custom"
+	}
 	return nil
 }
 
