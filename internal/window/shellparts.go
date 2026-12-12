@@ -117,9 +117,18 @@ type chromeView struct {
 	// narrow window (aria.fm-b0a4). Kept in ui.json (uiprefs.go), where
 	// the 0.8.x app kept it in localStorage (aria.fm-epux.12).
 	sidebarMode string
-	navOpen     bool
-	moreOpen    bool
-	queueOpen   bool
+	// sidebarWide is the labeled sidebar's width as the listener left it,
+	// 0 for the width it came with (sidebar.go, aria.fm-0hrx.11). It is
+	// kept in ui.json with the mode.
+	sidebarWide float32
+	// sidebarPull is where a press on the sidebar's edge has pulled it
+	// to, before the limits, and sidebarPulling whether the press has
+	// moved far enough to be a drag.
+	sidebarPull    float32
+	sidebarPulling bool
+	navOpen        bool
+	moreOpen       bool
+	queueOpen      bool
 	// The queue's neighbors in its place (panels.go): showPanel keeps one
 	// of the three open at most.
 	devicesOpen     bool

@@ -251,8 +251,8 @@ func TestTheLineOverAnAlbumsName(t *testing.T) {
 		{"out eight days ago", day(0, 8), "ALBUM"},
 	} {
 		_, tt := albumShell(t, "al-0", func(f *fixture) { f.albumReleased = map[string]string{"al-0": c.released} })
-		if got := after(t, tt, "Back", 2); got[len(got)-1] != c.want {
-			t.Errorf("%s (%s): the line over the name is %q, want %q", c.name, c.released, got[len(got)-1], c.want)
+		if got := after(t, tt, "Forward", 1); got[0] != c.want {
+			t.Errorf("%s (%s): the line over the name is %q, want %q", c.name, c.released, got[0], c.want)
 		}
 		if c.name == "its birthday" {
 			shot(t, tt, "album-birthday")

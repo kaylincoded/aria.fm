@@ -421,3 +421,131 @@ func TestBackFromAnAlbumFadesThrough(t *testing.T) {
 		t.Errorf("no frame without both pages: at best %.0f%% of one showed; album %.0f, artist %.0f", gap*100, album, artist)
 	}
 }
+
+// Forward opens what Back left, nearest first, until a page is opened
+// some other way (aria.fm-0hrx.11).
+func TestForwardOpensWhatBackLeft(t *testing.T) {
+	n := newNav()
+	album, artist := route{kind: "album", id: "al-1"}, route{kind: "artist", id: "ar-1"}
+	n.navigate(album)
+	n.navigate(artist)
+	if n.canForward() {
+		t.Fatal("forward with nothing left behind")
+	}
+	n.forward()
+	if got := n.current(); got.key() != artist.key() || len(n.stack) != 3 {
+		t.Fatalf("forward with nowhere to go moved to %+v", n.stack)
+	}
+	n.back()
+	n.back()
+	if !n.canForward() || n.canBack() {
+		t.Fatalf("after two Backs: stack %+v, ahead %+v", n.stack, n.ahead)
+	}
+	gen := n.gen
+	n.forward()
+	if got := n.current(); got.key() != album.key() || n.dir != "push" || n.gen != gen+1 {
+		t.Errorf("the first forward is to %+v (%s)", got, n.dir)
+	}
+	n.forward()
+	if got := n.current(); got.key() != artist.key() || n.canForward() {
+		t.Errorf("the second forward is to %+v, with %+v still ahead", got, n.ahead)
+	}
+
+	// A page opened by hand is a new way on.
+	n.back()
+	n.navigate(route{kind: "playlist", id: "pl-1"})
+	if n.canForward() {
+		t.Errorf("after opening another page there is still %+v ahead", n.ahead)
+	}
+	// The page already in front is no navigation, and forgets nothing.
+	n.back()
+	n.navigate(album)
+	if !n.canForward() {
+		t.Error("asking for the page in front forgot the way forward")
+	}
+	// The section's own row at its top changes nothing either; another
+	// section does.
+	n.back()
+	n.reset("library")
+	if len(n.ahead) != 2 {
+		t.Errorf("Library from the Library left %+v ahead", n.ahead)
+	}
+	n.reset("stats")
+	if n.canForward() {
+		t.Errorf("another section left %+v ahead", n.ahead)
+	}
+	// The top of a section from a page inside it is a new way on too.
+	n.navigate(album)
+	n.navigate(artist)
+	n.back()
+	n.reset("stats")
+	if n.canForward() || n.canBack() {
+		t.Errorf("the section's top from inside it: stack %+v, ahead %+v", n.stack, n.ahead)
+	}
+	// A page dropped for good is not one to go forward to.
+	n.navigate(album)
+	n.drop()
+	if n.canForward() || n.canBack() {
+		t.Errorf("a dropped page: stack %+v, ahead %+v", n.stack, n.ahead)
+	}
+}
+
+// Back and Forward stand in the strip on every page, dimmed and dead with
+// nowhere to go, and neither moves as pages come and go.
+func TestBackAndForwardStandInTheStrip(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	settle(tt)
+	back, fwd := found(t, tt, "Back"), found(t, tt, "Forward")
+	if !near1(back.X, sidebarW+8) || fwd.X < back.X+back.W || fwd.Y < back.Y || fwd.Y+fwd.H > back.Y+back.H {
+		t.Errorf("on the Library Back is at %+v and Forward at %+v", back, fwd)
+	}
+	// With nowhere to go a press does nothing.
+	tt.ClickAt(back.X+back.W/2, back.Y+back.H/2)
+	tt.ClickAt(fwd.X+fwd.W/2, fwd.Y+fwd.H/2)
+	settle(tt)
+	if got := s.nav.current(); got.kind != "library" || s.nav.canForward() {
+		t.Fatalf("Back and Forward with nowhere to go moved to %+v", got)
+	}
+	s.navAlbum("al-1")
+	settleMotion(tt)
+	if b, f := found(t, tt, "Back"), found(t, tt, "Forward"); b != back || f != fwd {
+		t.Errorf("on a page the pair is at %+v and %+v; it was at %+v and %+v", b, f, back, fwd)
+	}
+	if err := tt.Click("Back"); err != nil {
+		t.Fatal(err)
+	}
+	settleMotion(tt)
+	if got := s.nav.current(); got.kind != "library" || !s.nav.canForward() {
+		t.Fatalf("Back left %+v, ahead %+v", got, s.nav.ahead)
+	}
+	if err := tt.Click("Forward"); err != nil {
+		t.Fatal(err)
+	}
+	settleMotion(tt)
+	if got := s.nav.current(); got.kind != "album" || got.id != "al-1" || s.nav.canForward() {
+		t.Fatalf("Forward opened %+v", got)
+	}
+	// Alt+Right is Forward, and waits for an overlay as Alt+Left does.
+	tt.Key(ui.Alt, ui.KeyLeft)
+	settleMotion(tt)
+	s.showPanel(panelQueue)
+	settle(tt)
+	tt.Key(ui.Alt, ui.KeyRight)
+	settle(tt)
+	if got := s.nav.current(); got.kind != "library" {
+		t.Errorf("Alt+Right under the queue panel opened %+v", got)
+	}
+	s.showPanel("")
+	settle(tt)
+	tt.Key(ui.Alt, ui.KeyRight)
+	settleMotion(tt)
+	if got := s.nav.current(); got.kind != "album" {
+		t.Errorf("Alt+Right left the page at %+v", got)
+	}
+	// Below xs the pair follows the hamburger, where Back has stood.
+	s, tt, _ = newTestShell(t, 420, 800, false)
+	settle(tt)
+	if b, f := found(t, tt, "Back"), found(t, tt, "Forward"); !near1(b.X, 32) || f.X < b.X+b.W {
+		t.Errorf("below xs Back is at %+v and Forward at %+v", b, f)
+	}
+}

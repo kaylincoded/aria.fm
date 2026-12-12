@@ -19,8 +19,11 @@ type uiPrefs struct {
 }
 
 type uiPrefsFile struct {
-	SidebarMode string  `json:"sidebarMode,omitempty"`
-	Zoom        float32 `json:"zoom,omitempty"`
+	SidebarMode string `json:"sidebarMode,omitempty"`
+	// SidebarWidth is the labeled sidebar's width where the listener has
+	// dragged it from the one it came with (aria.fm-0hrx.11).
+	SidebarWidth float32 `json:"sidebarWidth,omitempty"`
+	Zoom         float32 `json:"zoom,omitempty"`
 	// OldInstallNoticed: the listener has been told that the 0.8.x install
 	// is still on the machine (oldinstall.go), which is said once.
 	OldInstallNoticed bool `json:"oldInstallNoticed,omitempty"`
@@ -52,6 +55,11 @@ func (s *Shell) applyUIPrefs() {
 		return
 	}
 	s.sidebarMode = s.uiPrefs.sidebarMode()
+	// A width from outside the limits is a file edited by hand, or one
+	// from a build with other limits: the sidebar comes as it came.
+	if wide := s.uiPrefs.file.SidebarWidth; wide >= sidebarMin && wide <= sidebarMax {
+		s.sidebarWide = wide
+	}
 	if z := s.uiPrefs.file.Zoom; z > 0 {
 		s.zoom().factor = nearestZoomStep(z)
 	}
@@ -68,6 +76,9 @@ func (s *Shell) saveUIPrefs() {
 	p.file = uiPrefsFile{OldInstallNoticed: p.file.OldInstallNoticed}
 	if s.sidebarMode != "auto" {
 		p.file.SidebarMode = s.sidebarMode
+	}
+	if s.sidebarWide != sidebarW {
+		p.file.SidebarWidth = s.sidebarWide
 	}
 	if z := s.zoom().factor; z != defaultZoom {
 		p.file.Zoom = z
