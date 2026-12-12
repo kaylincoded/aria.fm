@@ -79,6 +79,11 @@ type statsState struct {
 	asked bool
 	// keys are the cache keys the page has read since its last refresh.
 	keys []string
+	// genres is the last genre list that arrived, kept as shown is, and
+	// genresAt when it was last asked for again while it was still being
+	// gathered (page_stats_genres.go).
+	genres   *history.Genres
+	genresAt time.Time
 }
 
 // statsSpans are the period choices, in order.
@@ -167,6 +172,30 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 		st.shown = o
 	}
 	o = st.shown
+	// The genres are asked for by themselves: they are read again while
+	// artists are still being asked about, and the rest of the page is
+	// not (aria.fm-wl67.12).
+	gkey := st.asks(fmt.Sprintf("stats:genres:%s:%d:%s", period, st.by, today.Format(time.DateOnly)))
+	gq := history.GenresQuery{Filter: cur.Filter(), By: st.by, Limit: statsGenreRows}
+	g, gdone, gerr := load(s, gkey, func(b Backend) (*history.Genres, error) { return b.StatsGenres(gq) })
+	if gdone {
+		st.genres = nil
+		if gerr == nil {
+			st.genres = g
+		}
+	}
+	if gdone && st.genres != nil && st.genres.Pending > 0 {
+		if st.genresAt.IsZero() {
+			st.genresAt = today
+		}
+		if left := statsGenresEvery - today.Sub(st.genresAt); left <= 0 {
+			st.genresAt = today
+			s.forget(gkey)
+			c.Invalidate()
+		} else {
+			c.After(left)
+		}
+	}
 
 	var tracks []history.TopItem
 	if o != nil {
@@ -506,17 +535,20 @@ func (s *Shell) statsOverview(c *ui.Context, st *statsState, o *history.Overview
 	// Each list is the head of a ranking: where there is more of it, its
 	// heading ends with the way to all of it (aria.fm-wl67.19).
 	if n := min(len(o.Artists), cols); n > 0 {
-		s.statsSection(c, history.KindArtists, "Top artists", 16, o.Totals.Artists, n, func() {
+		s.statsSection(c, history.KindArtists, "Top artists", "", 16, o.Totals.Artists, n, func() {
 			s.statsCardRow(c, "stats-artists", cols, n, func(i int) { s.statsArtistCard(c, &o.Artists[i], i+1, st.by) })
 		})
 	}
 	if n := min(len(o.Tracks), statsTrackRows); n > 0 {
-		s.statsSection(c, history.KindTracks, "Top tracks", 10, o.Totals.Tracks, n, func() { s.statsTracks(c, st, o, n, w) })
+		s.statsSection(c, history.KindTracks, "Top tracks", "", 10, o.Totals.Tracks, n, func() { s.statsTracks(c, st, o, n, w) })
 	}
 	if n := min(len(o.Albums), cols); n > 0 {
-		s.statsSection(c, history.KindAlbums, "Top albums", 16, o.Totals.Albums, n, func() {
+		s.statsSection(c, history.KindAlbums, "Top albums", "", 16, o.Totals.Albums, n, func() {
 			s.statsCardRow(c, "stats-albums", cols, n, func(i int) { s.statsAlbumCard(c, &o.Albums[i], i+1, st.by) })
 		})
+	}
+	if st.genres != nil {
+		s.statsGenres(c, st.genres, st.by, w)
 	}
 	s.statsCharts(c, st, o, cur, today, w)
 }
@@ -524,12 +556,20 @@ func (s *Shell) statsOverview(c *ui.Context, st *statsState, o *history.Overview
 // statsSection is one of the Overview's top lists under its heading: the
 // shown first of a ranking of total. With more of the ranking than the
 // list shows, the heading ends with "Show all" and how long the ranking
-// is, which opens it as a page.
-func (s *Shell) statsSection(c *ui.Context, kind history.TopKind, title string, gap float32, total, shown int, body func()) {
+// is, which opens it as a page. A note stands after the title in the
+// quieter ink, and is what gives way where the line is short.
+func (s *Shell) statsSection(c *ui.Context, kind history.TopKind, title, note string, gap float32, total, shown int, body func()) {
 	k := &s.k
 	ui.Column(c.Key("stats-section-" + string(kind))).Gap(gap).Children(func() {
 		ui.Row(c.Key("stats-heading")).Height(textLG.line).Gap(16).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			textLG.on(ui.Text(c, title)).SingleLine().MinWidth(0)
+			if note == "" {
+				textLG.on(ui.Text(c, title)).SingleLine().MinWidth(0)
+			} else {
+				ui.Row(c.Key("stats-heading-words")).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Baseline).Children(func() {
+					textLG.on(ui.Text(c, title)).NoWrap().Shrink(0)
+					text13.on(ui.Text(c, " · "+note)).FontFeatures("tnum").TextColor(k.MutedForeground).SingleLine().MinWidth(0)
+				})
+			}
 			if total <= shown {
 				return
 			}

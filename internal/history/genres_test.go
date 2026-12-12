@@ -219,3 +219,156 @@ func TestDeletedPlaysTakeTheirGenres(t *testing.T) {
 		t.Errorf("after deleting everything %d rows of genres are left, err=%v", left, err)
 	}
 }
+
+// aria.fm-wl67.12. One genre's plays are the plays an artist filed under
+// it is credited on, whoever else is: rock is A's four, pop B's four, and
+// metal the five either is on.
+func TestAGenreNarrowsAQuery(t *testing.T) {
+	s := genreFixture(t)
+	cases := []struct {
+		genre string
+		want  Totals
+	}{
+		{"rock", Totals{Stat{4, 550_000}, 2, 2, 1}},
+		{"pop", Totals{Stat{4, 510_000}, 2, 2, 2}},
+		{"metal", Totals{Stat{5, 610_000}, 3, 2, 2}},
+		{"drone", Totals{}},
+	}
+	for _, c := range cases {
+		got, err := s.Totals(Filter{MinMsPlayed: CountedMs, Genre: c.genre})
+		if err != nil || got != c.want {
+			t.Errorf("%s: %+v err=%v, want %+v", c.genre, got, err, c.want)
+		}
+	}
+	// With the other bounds of a filter, not in place of them: March has
+	// three of pop's four plays.
+	pop := march
+	pop.Genre = "pop"
+	if got, err := s.Totals(pop); err != nil || got != (Totals{Stat{3, 450_000}, 1, 2, 1}) {
+		t.Errorf("pop in March: %+v err=%v", got, err)
+	}
+	// And the rankings follow: pop's tracks are B's.
+	got, err := s.TopTracks(Filter{MinMsPlayed: CountedMs, Genre: "pop"}, ByCount, 0, 0)
+	want := [][3]any{{"one", 3, int64(450_000)}, {"four", 1, int64(60_000)}}
+	if err != nil || !reflect.DeepEqual(names(got), want) {
+		t.Errorf("pop's tracks: %v err=%v, want %v", names(got), err, want)
+	}
+	// An artist known by name alone is filed under nothing, whatever was
+	// recorded against no ref.
+	if err := s.SetArtistGenres("", []string{"drone"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Totals(Filter{MinMsPlayed: CountedMs, Genre: "drone"}); err != nil || got != (Totals{}) {
+		t.Errorf("a genre of nobody's: %+v err=%v", got, err)
+	}
+}
+
+// How long a genre ranking is, and how much of it is still to come.
+func TestGenreCountAndPending(t *testing.T) {
+	s := genreFixture(t)
+	if n, err := s.GenreCount(counted); err != nil || n != 3 {
+		t.Errorf("genres of every play: %d err=%v, want 3", n, err)
+	}
+	// December has B's play alone: metal and pop.
+	december := Filter{MinMsPlayed: CountedMs, ToMs: ny(2026, 1, 1, 0, 0)}
+	if n, err := s.GenreCount(december); err != nil || n != 2 {
+		t.Errorf("genres of December: %d err=%v, want 2", n, err)
+	}
+	if n, err := s.GenreCount(Filter{FromMs: ny(2030, 1, 1, 0, 0)}); err != nil || n != 0 {
+		t.Errorf("genres of no plays: %d err=%v", n, err)
+	}
+	// Both artists with a ref have been asked about; C cannot be.
+	if n, err := s.GenrePending(counted); err != nil || n != 0 {
+		t.Errorf("pending with everyone asked: %d err=%v", n, err)
+	}
+	g, err := s.Genres(GenresQuery{Filter: counted, Limit: 2})
+	if err != nil || g.Total != 3 || g.Pending != 0 || len(g.Items) != 2 || g.Known != 5 || g.Plays != 7 {
+		t.Errorf("the ranking: %+v err=%v; want 2 of 3 genres, 5 of 7 plays, nothing pending", g, err)
+	}
+	// Nobody asked about: the five plays that credit A or B wait.
+	fresh := statsFixture(t)
+	if n, err := fresh.GenrePending(counted); err != nil || n != 5 {
+		t.Errorf("pending with nobody asked: %d err=%v, want 5", n, err)
+	}
+	if n, err := fresh.GenreCount(counted); err != nil || n != 0 {
+		t.Errorf("genres with nobody asked: %d err=%v", n, err)
+	}
+	// A asked about: B's four still wait, three of them A's too.
+	if err := fresh.SetArtistGenres("artist:a", []string{"rock"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := fresh.GenrePending(counted); err != nil || n != 4 {
+		t.Errorf("pending with A asked: %d err=%v, want 4", n, err)
+	}
+	if n, err := fresh.GenrePending(march); err != nil || n != 3 {
+		t.Errorf("pending in March with A asked: %d err=%v, want 3", n, err)
+	}
+	// B has no genres, which is an answer: nothing waits.
+	if err := fresh.SetArtistGenres("artist:b", nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := fresh.GenrePending(counted); err != nil || n != 0 {
+		t.Errorf("pending with B answered as none: %d err=%v", n, err)
+	}
+}
+
+// A genre's page: what it came to in the range, its artists and tracks,
+// and its twelve months whatever the range.
+func TestAGenresPage(t *testing.T) {
+	s := genreFixture(t)
+	inMarch := Range{FromMs: march.FromMs, ToMs: march.ToMs}
+	now := time.UnixMilli(ny(2026, 3, 15, 12, 0))
+	got, err := s.Genre(GenreQuery{Genre: "pop", Range: inMarch, Now: now, Loc: newYork})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Totals != (Totals{Stat{3, 450_000}, 1, 2, 1}) || got.Plays != 6 {
+		t.Errorf("pop in March: %+v of %d plays; want 3 plays of 6", got.Totals, got.Plays)
+	}
+	if want := [][3]any{{"A", 3, int64(450_000)}, {"B", 3, int64(450_000)}}; !reflect.DeepEqual(names(got.Artists), want) {
+		t.Errorf("pop's artists in March: %v, want %v", names(got.Artists), want)
+	}
+	if want := [][3]any{{"one", 3, int64(450_000)}}; !reflect.DeepEqual(names(got.Tracks), want) {
+		t.Errorf("pop's tracks in March: %v, want %v", names(got.Tracks), want)
+	}
+	// April 2025 to March 2026: December has B's play, which March's
+	// range leaves out, and March the three.
+	var months [GenreMonths]Stat
+	months[8], months[11] = Stat{1, 60_000}, Stat{3, 450_000}
+	if got.Months != months {
+		t.Errorf("pop month by month: %+v, want %+v", got.Months, months)
+	}
+	// By another calendar the play late on New Year's Eve is January's.
+	utc, err := s.Genre(GenreQuery{Genre: "pop", Range: inMarch, Now: now})
+	months[8], months[9] = Stat{}, Stat{1, 60_000}
+	if err != nil || utc.Months != months {
+		t.Errorf("pop month by month in UTC: %+v err=%v, want %+v", utc.Months, err, months)
+	}
+	// A month later the window has moved on: March is the eleventh, and
+	// the range of every time has all four plays.
+	later, err := s.Genre(GenreQuery{Genre: "pop", By: ByTime, Artists: 1, Now: now.AddDate(0, 1, 0), Loc: newYork})
+	months = [GenreMonths]Stat{}
+	months[7], months[10] = Stat{1, 60_000}, Stat{3, 450_000}
+	if err != nil || later.Months != months || later.Totals.Count != 4 || later.Plays != 7 || len(later.Artists) != 1 || later.Artists[0].Name != "B" {
+		t.Errorf("pop a month later, of all time: %+v err=%v", later, err)
+	}
+	// A genre nobody is filed under has a page with nothing on it.
+	none, err := s.Genre(GenreQuery{Genre: "drone", Now: now, Loc: newYork})
+	if err != nil || none.Totals != (Totals{}) || none.Plays != 7 || len(none.Artists) != 0 || len(none.Tracks) != 0 || none.Months != [GenreMonths]Stat{} {
+		t.Errorf("a genre of nobody's: %+v err=%v", none, err)
+	}
+}
+
+// The genres are a ranking like the others, a page at a time.
+func TestTopRanksGenres(t *testing.T) {
+	s := genreFixture(t)
+	got, err := s.Top(TopQuery{Kind: KindGenres})
+	want := [][3]any{{"metal", 5, int64(610_000)}, {"rock", 4, int64(550_000)}, {"pop", 4, int64(510_000)}}
+	if err != nil || got.Total != 3 || !reflect.DeepEqual(names(got.Items), want) {
+		t.Errorf("genres: %v of %d err=%v, want %v of 3", names(got.Items), got.Total, err, want)
+	}
+	got, err = s.Top(TopQuery{Kind: KindGenres, Limit: 1, Offset: 2, Range: Range{ToMs: ny(2026, 1, 1, 0, 0)}})
+	if err != nil || got.Total != 2 || len(got.Items) != 0 {
+		t.Errorf("December's genres past their end: %v of %d err=%v", names(got.Items), got.Total, err)
+	}
+}

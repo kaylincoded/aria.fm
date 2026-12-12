@@ -28,6 +28,9 @@ type Filter struct {
 	// one. Nil does not narrow; an empty list selects nothing, which is
 	// what an empty playlist has been played (aria.fm-wl67.17).
 	TrackRefs []string
+	// Genre narrows the query to the plays that count for one genre: the
+	// plays an artist filed under it is credited on (aria.fm-wl67.12).
+	Genre string
 }
 
 // where is f as a SQL condition on plays aliased p, and its arguments.
@@ -59,6 +62,11 @@ func (f Filter) where() (string, []any) {
 	if f.ArtistRef != "" {
 		cond = append(cond, "EXISTS (SELECT 1 FROM play_artists x WHERE x.play_id = p.id AND x.artist_ref = ?)")
 		args = append(args, f.ArtistRef)
+	}
+	if f.Genre != "" {
+		cond = append(cond, `EXISTS (SELECT 1 FROM play_artists y JOIN artist_genres yg ON yg.artist_ref = y.artist_ref
+			WHERE y.play_id = p.id AND y.artist_ref != '' AND yg.genre = ?)`)
+		args = append(args, f.Genre)
 	}
 	return strings.Join(cond, " AND "), args
 }

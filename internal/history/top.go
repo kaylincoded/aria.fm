@@ -12,6 +12,9 @@ const (
 	KindArtists TopKind = "artists"
 	KindTracks  TopKind = "tracks"
 	KindAlbums  TopKind = "albums"
+	// KindGenres ranks the genres of the artists credited on the plays
+	// (aria.fm-wl67.12): its items have a name and no ref.
+	KindGenres TopKind = "genres"
 )
 
 // TopQuery asks for one page of one ranking of a range's counted plays.
@@ -52,6 +55,11 @@ func (s *Store) Top(q TopQuery) (TopPage, error) {
 	case KindAlbums:
 		out.Total = totals.Albums
 		out.Items, err = s.TopAlbums(f, q.By, q.Limit, q.Offset)
+	case KindGenres:
+		if out.Total, err = s.GenreCount(f); err != nil {
+			return TopPage{}, err
+		}
+		out.Items, err = s.TopGenres(f, q.By, q.Limit, q.Offset)
 	default:
 		return TopPage{}, fmt.Errorf("history: no ranking of %q", q.Kind)
 	}
