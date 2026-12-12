@@ -146,6 +146,10 @@ type chromeView struct {
 	devicesOpen    bool
 	nowPlayingOpen bool
 	lyricsOpen     bool
+	// artistOwnOpen: the narrow artist header's Your listening is open,
+	// which every artist and the next launch find as it was left
+	// (aria.fm-0hrx.30).
+	artistOwnOpen bool
 	// lyricsFrom is the side panel that was open when lyrics opened, which
 	// closing them with their X or Escape opens again (aria.fm-0hrx.28).
 	lyricsFrom      string

@@ -95,5 +95,7 @@ func lerpTokens(a, b theme.Tokens, t float32) theme.Tokens {
 		PositiveTint:    lerpColor(a.PositiveTint, b.PositiveTint, t),
 		Negative:        lerpColor(a.Negative, b.Negative, t),
 		NegativeTint:    lerpColor(a.NegativeTint, b.NegativeTint, t),
+		StatStrip:       lerpColor(a.StatStrip, b.StatStrip, t),
+		PrimaryInk:      lerpColor(a.PrimaryInk, b.PrimaryInk, t),
 	}
 }

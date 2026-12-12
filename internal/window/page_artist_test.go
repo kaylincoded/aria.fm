@@ -26,8 +26,9 @@ func TestArtistPageShowsHeaderAndSections(t *testing.T) {
 	for _, want := range []string{
 		"ARTIST",
 		"Dayseeker",
-		// Three genres only, and the monthly listeners at the end of the line.
-		"post-hardcore, metalcore, alternative metal · 1.3M monthly listeners",
+		// Three genres only, beside the kicker, and the monthly listeners
+		// leading the strip of figures (aria.fm-0hrx.30).
+		"post-hardcore, metalcore, alternative metal", "1.3M", "monthly listeners",
 		"Popular", "Play", "Show all 10",
 		"Albums", "Singles & EPs", "Compilations", "Fans also like",
 		"Sleeptalk (Deluxe)", "Without Me", "The Deep End", "Holding Absence",

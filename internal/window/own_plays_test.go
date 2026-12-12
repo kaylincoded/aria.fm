@@ -60,18 +60,19 @@ func playsTexts(tt *ui.Tester) []string {
 
 func TestAnArtistsPageSaysWhatYouHavePlayed(t *testing.T) {
 	_, tt := ownShell(t, 1280, dayseeker)
-	line := weekLine(time.Now())
-	if !tt.HasText(line) || !tt.HasText("See in Stats") {
-		t.Fatalf("Dayseeker's page lacks %q and its way to Stats: %q", line, playsTexts(tt))
+	// The figures are the strip's under the name (aria.fm-0hrx.30).
+	stats := weekStats(time.Now())
+	if !tt.HasText("your plays") || !tt.HasText("See in Stats") {
+		t.Fatalf("Dayseeker's page lacks its plays and its way to Stats: %q", tt.Texts())
 	}
-	// It stands under what the provider says of the artist, over the
+	// They stand under what the provider says of the artist, over the
 	// tracks.
-	if !inOrder(tt.Texts(), []string{"Dayseeker", line, "See in Stats", "Popular"}) {
-		t.Errorf("the line is out of its place: %q", tt.Texts())
+	if !inOrder(tt.Texts(), append(append([]string{"Dayseeker"}, stats...), "See in Stats", "Popular")) {
+		t.Errorf("the figures are out of their place: %q", tt.Texts())
 	}
 	// None of the five tracks shown was played: none of them says so.
-	if got := playsTexts(tt); len(got) != 1 {
-		t.Errorf("the page counts plays in %q, want the line alone", got)
+	if got := playsTexts(tt); len(got) != 1 || got[0] != "your plays" {
+		t.Errorf("the page counts plays in %q, want the strip's label alone", got)
 	}
 	// Pale Moonlight is further down the list, with its three.
 	tap(t, tt, "Show all 10")
@@ -80,7 +81,7 @@ func TestAnArtistsPageSaysWhatYouHavePlayed(t *testing.T) {
 		t.Errorf("Pale Moonlight's row lacks its 3 plays: %q", playsTexts(tt))
 	}
 	if got := playsTexts(tt); len(got) != 2 {
-		t.Errorf("the page counts plays in %q, want the line and one row", got)
+		t.Errorf("the page counts plays in %q, want the strip and one row", got)
 	}
 }
 
@@ -138,10 +139,16 @@ func TestWhatWasNeverPlayedSaysNothingAndMovesNothing(t *testing.T) {
 		for _, w := range []int{1280, 420} {
 			played := open(w, r, firsts)
 			never := open(w, r, func(time.Time) []history.Play { return nil })
-			if !played.HasText("2 plays") || !played.HasText("See in Stats") {
+			// The artist's strip folds its figures behind Your listening
+			// at 420 (aria.fm-0hrx.30).
+			way := "See in Stats"
+			if r.kind == "artist" && w == 420 {
+				way = "Your listening"
+			}
+			if !played.HasText("2 plays") || !played.HasText(way) {
 				t.Fatalf("%s at %d: the first row and the line lack their plays: %q", r.kind, w, playsTexts(played))
 			}
-			if got := playsTexts(never); len(got) != 0 || never.HasText("See in Stats") {
+			if got := playsTexts(never); len(got) != 0 || never.HasText("See in Stats") || never.HasText("Your listening") {
 				t.Errorf("%s at %d: nothing was played, and the page says %q", r.kind, w, got)
 			}
 			// The first row's heart and length, which stand either side of
@@ -224,9 +231,8 @@ func TestSeeInStatsOpensYourPlaysOfIt(t *testing.T) {
 func TestPlaysAreReadAgainWhenAPageIsComeBackTo(t *testing.T) {
 	s, tt := ownShell(t, 1280, dayseeker)
 	now := time.Now()
-	was := weekLine(now)
-	if !tt.HasText(was) {
-		t.Fatalf("no line to begin with: %q", playsTexts(tt))
+	if got := after(t, tt, "monthly listeners", 1); got[0] != "3" {
+		t.Fatalf("no three plays to begin with: %q", got)
 	}
 	// Pale Moonlight is played once more, and the listener goes to its
 	// album and back.
@@ -249,8 +255,8 @@ func TestPlaysAreReadAgainWhenAPageIsComeBackTo(t *testing.T) {
 	}
 	s.nav.back()
 	restPage(tt)
-	if got := playsTexts(tt); len(got) == 0 || !strings.HasPrefix(got[0], "4 plays · 6 min") {
-		t.Errorf("back on the artist the line reads %q, want four plays of six minutes", got)
+	if got := after(t, tt, "monthly listeners", 4); got[0] != "4" || got[2] != "6 min" {
+		t.Errorf("back on the artist the strip reads %q, want four plays of six minutes", got)
 	}
 }
 
@@ -335,11 +341,12 @@ func TestALineThatDoesNotFitLosesItsLastParts(t *testing.T) {
 	if got := ownFit(nil, 100, wide); got != "" {
 		t.Errorf("no words: %q", got)
 	}
-	// On narrow windows a page's line is cut to the room it has beside its
-	// way to Stats: whichever parts it keeps are as wide there as they are
-	// anywhere, never squeezed, and the link is beside them, inside the
-	// page.
-	for _, r := range []route{dayseeker, creature} {
+	// On narrow windows an album page's line is cut to the room it has
+	// beside its way to Stats: whichever parts it keeps are as wide there
+	// as they are anywhere, never squeezed, and the link is beside them,
+	// inside the page. The artist's page has its strip instead
+	// (aria.fm-0hrx.30, TestLongFiguresAreNeverCut).
+	for _, r := range []route{creature} {
 		natural := map[string]float32{}
 		for w := 340; w <= 620; w += 20 {
 			_, tt := ownShell(t, w, r)

@@ -59,6 +59,14 @@ type Tokens struct {
 	// palette takes the darker pair (PaletteFrom).
 	Positive, PositiveTint ui.Color
 	Negative, NegativeTint ui.Color
+	// StatStrip is the ground of a band of figures laid over artwork: the
+	// artist header's stats (aria.fm-0hrx.30), the approved board's
+	// near-black at a third, and a derived theme's background at the same.
+	StatStrip ui.Color
+	// PrimaryInk is the brand as text on its own tint, the See in Stats
+	// pill's words on Primary at 18% (aria.fm-0hrx.30). Not themeable,
+	// like the brand; a light palette takes a deeper rose.
+	PrimaryInk ui.Color
 }
 
 // The change colors on a dark ground, as the approved mock has them, and on
@@ -67,6 +75,13 @@ var (
 	positiveDark, negativeDark   = ui.Hex("#5ee39a"), ui.Hex("#ff8a7d")
 	positiveLight, negativeLight = ui.Hex("#15803d"), ui.Hex("#c2410c")
 )
+
+// The rose as text on its tint, on a dark ground and on a light one
+// (aria.fm-0hrx.30).
+var primaryInkDark, primaryInkLight = ui.Hex("#ff8fa3"), ui.Hex("#be123c")
+
+// statStripAlpha is how much of its ground the stat strip lets through.
+const statStripAlpha = 0.32
 
 var AriaTokens = Tokens{
 	Background:      HSL(0, 0, 0),
@@ -102,6 +117,8 @@ var AriaTokens = Tokens{
 	PositiveTint:    ui.RGBA(74, 222, 128, 0.12),
 	Negative:        negativeDark,
 	NegativeTint:    ui.RGBA(255, 122, 107, 0.12),
+	StatStrip:       ui.RGBA(10, 10, 12, statStripAlpha),
+	PrimaryInk:      primaryInkDark,
 }
 
 // HSL converts a CSS HSL() triple (degrees, percent, percent) so the tokens
@@ -181,7 +198,9 @@ func PaletteFrom(derived map[string]string) (Tokens, error) {
 		}
 		*TokenFields[t](&k) = ui.Hex(value)
 	}
+	k.StatStrip = WithAlpha(k.Background, statStripAlpha)
 	if DerivedIsLight(derived) {
+		k.PrimaryInk = primaryInkLight
 		k.Positive, k.PositiveTint = positiveLight, WithAlpha(positiveLight, 0.12)
 		k.Negative, k.NegativeTint = negativeLight, WithAlpha(negativeLight, 0.12)
 	}

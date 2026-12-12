@@ -80,12 +80,39 @@ func ownWords(o *history.Own, loc *time.Location) []string {
 	return words
 }
 
+// A stat is one figure of the artist header's strip: the number, and under
+// it what it counts (aria.fm-0hrx.30).
+type stat struct{ value, label string }
+
+// ownStats are the strip's figures of the listener's own plays, in
+// ownWords' order: the plays, the time they lasted, the place this year,
+// and when the first was. A figure the history has nothing for is left
+// out.
+func ownStats(o *history.Own, loc *time.Location) []stat {
+	if o == nil || o.Count == 0 {
+		return nil
+	}
+	stats := []stat{{comma(o.Count), "your plays"}, {statsListened(o.Ms), "listened"}}
+	if o.Rank > 0 && o.Rank <= ownRankShown {
+		stats = append(stats, stat{"#" + itoa(o.Rank), "this year"})
+	}
+	if o.FirstMs > 0 {
+		stats = append(stats, stat{time.UnixMilli(o.FirstMs).In(loc).Format("Jan 2006"), "first played"})
+	}
+	return stats
+}
+
 // ownFit is as many of words, from the first, as are no wider than room
-// when joined: a line that does not fit loses its last part, never its end
-// to an ellipsis. The first part stays whatever the room.
-func ownFit(words []string, room float32, wide func(string) float32) string {
+// when joined by sep (" · " when none is given): a line that does not fit
+// loses its last part, never its end to an ellipsis. The first part stays
+// whatever the room.
+func ownFit(words []string, room float32, wide func(string) float32, sep ...string) string {
+	join := " · "
+	if len(sep) > 0 {
+		join = sep[0]
+	}
 	for n := len(words); n > 1; n-- {
-		if line := strings.Join(words[:n], " · "); wide(line) <= room {
+		if line := strings.Join(words[:n], join); wide(line) <= room {
 			return line
 		}
 	}

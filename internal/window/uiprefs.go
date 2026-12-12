@@ -32,6 +32,9 @@ type uiPrefsFile struct {
 	// playback starts, which is off unless asked for.
 	NowPlayingOpen bool `json:"nowPlayingOpen,omitempty"`
 	OpenNowPlaying bool `json:"openNowPlaying,omitempty"`
+	// ArtistOwnOpen: the narrow artist header's Your listening was left
+	// open (aria.fm-0hrx.30).
+	ArtistOwnOpen bool `json:"artistOwnOpen,omitempty"`
 }
 
 // loadUIPrefs reads path; a missing or unreadable file is no preference.
@@ -69,6 +72,7 @@ func (s *Shell) applyUIPrefs() {
 		s.zoom().factor = nearestZoomStep(z)
 	}
 	s.nowPlayingOpen, s.openNowOnPlay = s.uiPrefs.file.NowPlayingOpen, s.uiPrefs.file.OpenNowPlaying
+	s.artistOwnOpen = s.uiPrefs.file.ArtistOwnOpen
 }
 
 // saveUIPrefs writes the sidebar and zoom as they are now. Best-effort, as
@@ -81,6 +85,7 @@ func (s *Shell) saveUIPrefs() {
 	// What isn't the shell's to restate is carried over as it was.
 	p.file = uiPrefsFile{OldInstallNoticed: p.file.OldInstallNoticed}
 	p.file.NowPlayingOpen, p.file.OpenNowPlaying = s.nowPlayingOpen, s.openNowOnPlay
+	p.file.ArtistOwnOpen = s.artistOwnOpen
 	if s.sidebarMode != "auto" {
 		p.file.SidebarMode = s.sidebarMode
 	}

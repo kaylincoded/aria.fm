@@ -1,6 +1,7 @@
 package window
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -294,70 +295,298 @@ func (s *Shell) artistSections(c *ui.Context, st *artistState, rows []artistRow,
 
 // artistHeader is ArtistPage's <header>: content-sized with matching
 // top/bottom padding, so the gap above the title equals the gap below it
-// and a two-line name stays balanced.
+// and a two-line name stays balanced. Under the name is the strip of
+// figures (aria.fm-0hrx.30): the monthly listeners and the listener's own.
 func (s *Shell) artistHeader(c *ui.Context, a *types.Artist, listeners int64, own *history.Own, w float32) {
-	k := &s.k
 	hdr := ui.Column(c.Key("header")).Padding(44, 24, 20, 24)
 	if hdr.RightClicked() {
 		s.openArtistMenu(hdr, a)
 	}
+	// The header's padding either side, and the gutter the list keeps for
+	// its scrollbar.
+	room := s.pageWidth(w) - 48 - scrollGutter
 	hdr.Children(func() {
-		text10.on(ui.Text(c, "ARTIST")).LetterSpacing(0.1 * text10.px).TextColor(theme.WithAlpha(k.Foreground, 0.55))
+		s.artistKicker(c, a.Genres, room)
 		size := text4XL
 		if w >= bpSM {
 			size = text6XL
 		}
 		size.on(ui.Text(c, a.Name)).FontWeight(300).LineHeight(1.25).
 			LetterSpacing(artistNameTight*size.px).Margin(4, 0, 0, 0)
-		// The count fades in at the END of the line so nothing on screen
-		// shifts (aria.fm-2ew3); the line always holds its height, which
-		// a non-breaking space keeps when it would otherwise be empty.
-		genres := strings.Join(a.Genres[:min(3, len(a.Genres))], ", ")
-		line := genres
-		switch {
-		case listeners > 0 && genres != "":
-			line += " · " + fmtFollowers(listeners) + " monthly listeners"
-		case listeners > 0:
-			line = fmtFollowers(listeners) + " monthly listeners"
-		case genres == "":
-			line = " "
+		var lead *stat
+		if listeners > 0 {
+			lead = &stat{fmtFollowers(listeners), "monthly listeners"}
 		}
-		textXS.on(ui.Text(c, line)).FontFeatures("tnum").
-			TextColor(theme.WithAlpha(k.Foreground, 0.65)).Margin(8, 0, 0, 0)
-		// The listener's own plays, under what the provider says of the
-		// artist (aria.fm-wl67.8).
-		ui.Column(c).Margin(artistOwnGap, 0, 0, 0).Children(func() {
-			// The header's padding either side, and the gutter the list
-			// keeps for its scrollbar.
-			s.ownRow(c, own, a.Name, s.pageWidth(w)-48-scrollGutter)
+		s.artistStrip(c, lead, ownStats(own, c.Now().Location()), a.Name, room, w)
+	})
+}
+
+// artistKicker is the line over the name: ARTIST, and after it the first
+// three of the artist's genres, quieter (aria.fm-0hrx.30). The genres
+// that do not fit the room are left off from the last, never cut.
+func (s *Shell) artistKicker(c *ui.Context, genres []string, room float32) {
+	k := &s.k
+	const kicker, gap = "ARTIST", 8
+	tracking := 0.1 * textXS.px
+	ui.Row(c).Height(textXS.line).Gap(gap).AlignItems(ui.Center).Children(func() {
+		textXS.on(ui.Text(c, kicker)).LetterSpacing(tracking).TextColor(theme.WithAlpha(k.Foreground, 0.7)).NoWrap()
+		genres = genres[:min(3, len(genres))]
+		left := room - stripWide(c, kicker, textXS.px, tracking) - 2*gap - stripWide(c, "·", textXS.px, 0)
+		line := ownFit(genres, left, func(text string) float32 { return stripWide(c, text, textXS.px, 0) }, ", ")
+		if line == "" || stripWide(c, line, textXS.px, 0) > left {
+			return
+		}
+		ink := theme.WithAlpha(k.Foreground, 0.55)
+		textXS.on(ui.Text(c, "·")).TextColor(ink).NoWrap()
+		textXS.on(ui.Text(c, line)).TextColor(ink).NoWrap()
+	})
+}
+
+// The artist header's strip of figures (aria.fm-0hrx.30), as the approved
+// board F has it: each figure an 18 px number over a 13 px label, on a
+// band of the theme's ground over the backdrop.
+var (
+	statValue = textSize{18, 24}
+	statLabel = textSize{13, 18}
+)
+
+const (
+	// statStripPadY is the strip's padding over and under its figures, and
+	// statPadX a figure's either side of it.
+	statStripPadY, statPadX = 10, 16
+	// statStripH is the strip's height with one row of figures: the padding,
+	// the number's line, the one between, and the label's.
+	statStripH = 2*statStripPadY + 24 + 1 + 18
+	// statStripRadius rounds the strip's corners.
+	statStripRadius = 12
+	// pillH is the See in Stats pill's height, and pillPadX its padding
+	// either side of its words.
+	pillH, pillPadX = 32, 14
+	// seeInStats is the pill's words.
+	seeInStats = "See in Stats →"
+)
+
+// stripGap is the gap between the name and the strip: the board's 14
+// under the large name, 12 under the small one.
+func stripGap(w float32) float32 {
+	if w >= bpSM {
+		return 14
+	}
+	return 12
+}
+
+// stripWide is how wide text is set at px, rounded up with a DIP to spare,
+// as the strip measures what fits.
+func stripWide(c *ui.Context, text string, px, tracking float32) float32 {
+	wd, _ := c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: px, LetterSpacing: bodyTracking + tracking})
+	return float32(math.Ceil(float64(wd))) + 1
+}
+
+// statWide is how wide a figure's words are, the number's or the label's.
+func statWide(c *ui.Context, st stat) float32 {
+	return max(stripWide(c, st.value, statValue.px, 0), stripWide(c, st.label, statLabel.px, 0))
+}
+
+// stripForm is how the strip lays out at the room it has.
+type stripForm int
+
+const (
+	// stripOneRow: every figure and the way to Stats in one band.
+	stripOneRow stripForm = iota
+	// stripPillUnder: the figures in one band, the way to Stats under it.
+	stripPillUnder
+	// stripFolded: the listener's figures behind Your listening.
+	stripFolded
+)
+
+// stripFormFor is the strip's form for its figures in room, from their
+// measured words rather than the window's width, so long numbers fold the
+// strip sooner instead of being cut.
+func stripFormFor(c *ui.Context, lead *stat, own []stat, room float32) stripForm {
+	if len(own) == 0 {
+		return stripOneRow
+	}
+	row := float32(4) // the strip's padding after its last figure
+	if lead != nil {
+		row += statWide(c, *lead) + 2*statPadX + 1
+	}
+	for _, st := range own {
+		row += statWide(c, st) + 2*statPadX
+	}
+	switch {
+	case row+2+pillWide(c)+6 <= room:
+		return stripOneRow
+	case row <= room:
+		return stripPillUnder
+	}
+	return stripFolded
+}
+
+// pillWide is the See in Stats pill's width.
+func pillWide(c *ui.Context) float32 { return stripWide(c, seeInStats, text13.px, 0) + 2*pillPadX }
+
+// artistStrip is the band of figures under the artist's name: the monthly
+// listeners, a divider, and the listener's own, then the way to Stats. It
+// is statStripH tall whatever it holds, nothing at all included, so the header
+// stays as tall as its skeleton while the figures are read
+// (aria.fm-2ew3). name is what Stats is asked to show.
+func (s *Shell) artistStrip(c *ui.Context, lead *stat, own []stat, name string, room, w float32) {
+	k := &s.k
+	ui.Column(c.Key("strip-room")).Margin(stripGap(w), 0, 0, 0).Children(func() {
+		if lead == nil && len(own) == 0 {
+			ui.Box(c).Height(statStripH)
+			return
+		}
+		form := stripFormFor(c, lead, own, room)
+		if form == stripFolded {
+			s.foldedStrip(c, lead, own, name, room)
+			return
+		}
+		ui.Row(c.Key("strip")).AlignSelf(ui.Start).AlignItems(ui.Center).Padding(statStripPadY, 4, statStripPadY, 0).
+			Radius(statStripRadius).Background(k.StatStrip).Role(ui.RoleGroup).Label("Artist stats").Children(func() {
+			if lead != nil {
+				s.statColumn(c, *lead, 0)
+				if len(own) > 0 {
+					s.stripDivider(c)
+				}
+			}
+			for _, st := range own {
+				s.statColumn(c, st, 0)
+			}
+			if form == stripOneRow && len(own) > 0 {
+				s.seeInStatsPill(c, name).Margin(0, 6, 0, 2)
+			}
+		})
+		if form == stripPillUnder {
+			s.seeInStatsPill(c, name).Margin(12, 0, 0, 0)
+		}
+	})
+}
+
+// statColumn is one figure: its number over its label, 16 in from either
+// side, and padY over and under.
+func (s *Shell) statColumn(c *ui.Context, st stat, padY float32) ui.Element {
+	k := &s.k
+	return ui.Column(c).Gap(1).Padding(padY, statPadX, padY, statPadX).AlignItems(ui.Start).Shrink(0).Children(func() {
+		statValue.on(ui.Text(c, st.value)).FontWeight(400).FontFeatures("tnum").NoWrap().
+			TextColor(theme.WithAlpha(k.Foreground, 0.95))
+		statLabel.on(ui.Text(c, st.label)).NoWrap().TextColor(theme.WithAlpha(k.Foreground, 0.7))
+	})
+}
+
+// stripDivider parts the provider's figure from the listener's own.
+func (s *Shell) stripDivider(c *ui.Context) {
+	ui.Box(c).Size(1, 30).Shrink(0).Background(theme.WithAlpha(s.k.Foreground, 0.12))
+}
+
+// seeInStatsPill is the way from the strip to the listener's plays of the
+// artist in Stats: the brand at a tint, its words in the brand's light ink.
+func (s *Shell) seeInStatsPill(c *ui.Context, name string) ui.Element {
+	k := &s.k
+	b := ui.ButtonBase(c.Key("see-in-stats")).Height(pillH).PaddingX(pillPadX).Radius(roundFull).
+		AlignSelf(ui.Start).AlignItems(ui.Center).Shrink(0).Label("See in Stats").Cursor(ui.CursorPointer)
+	bg := theme.WithAlpha(k.Primary, 0.18)
+	if b.Hovered() {
+		bg = theme.WithAlpha(k.Primary, 0.26)
+	}
+	if b.Clicked() {
+		s.navigate(route{kind: "stats", id: name})
+	}
+	b.Background(bg).Children(func() {
+		text13.on(ui.Text(c, seeInStats)).TextColor(k.PrimaryInk).NoWrap()
+	})
+	return b
+}
+
+// foldedStrip is the strip where the figures do not fit one row: the
+// listeners and Your listening, one button the strip's full height, which
+// opens the listener's figures two by two under a rule, and the way to
+// Stats under them. Open or shut is the listener's to keep, for every
+// artist and the next launch.
+func (s *Shell) foldedStrip(c *ui.Context, lead *stat, own []stat, name string, room float32) {
+	k := &s.k
+	const label, gap, chevron = "Your listening", 20, 16
+	open := s.artistOwnOpen
+	// The figures' cells are as wide as the widest of them, and two of
+	// them as wide as the button at least; one to a row where two would
+	// not fit the room.
+	cell := float32(0)
+	for _, st := range own {
+		cell = max(cell, statWide(c, st)+2*statPadX)
+	}
+	button := float32(16+14) + stripWide(c, label, text13.px, 0) + 6 + chevron
+	if lead != nil {
+		button += statWide(c, *lead) + 2*gap + 1
+	}
+	cols := 2
+	if 2*cell > room {
+		cols = 1
+	}
+	cell = max(cell, float32(math.Ceil(float64(button)/float64(cols))))
+	ui.Column(c.Key("strip")).AlignSelf(ui.Start).Radius(statStripRadius).Background(k.StatStrip).
+		Role(ui.RoleGroup).Label("Artist stats").Children(func() {
+		b := ui.ButtonBase(c.Key("your-listening")).Padding(statStripPadY, 14, statStripPadY, 16).AlignItems(ui.Center).Justify(ui.Start).
+			Radius(statStripRadius).Label(label).Expanded(open).Cursor(ui.CursorPointer)
+		ink := theme.WithAlpha(k.Foreground, 0.8)
+		if b.Hovered() {
+			ink = k.Foreground
+		}
+		if b.Clicked() {
+			s.artistOwnOpen = !open
+			s.saveUIPrefs()
+		}
+		b.Children(func() {
+			ui.Row(c).Gap(gap).AlignItems(ui.Center).Children(func() {
+				if lead != nil {
+					s.statColumn(c, *lead, 0).Padding(0, 0, 0, 0)
+					s.stripDivider(c)
+				}
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+					text13.on(ui.Text(c, label)).TextColor(ink).NoWrap()
+					g := ui.Icon(c, icon("chevron-down")).FontSize(chevron).Shrink(0).TextColor(ink)
+					if open {
+						g.Rotate(180)
+					}
+				})
+			})
+		})
+		if !open {
+			return
+		}
+		ui.Box(c).Height(1).Background(theme.WithAlpha(k.Foreground, 0.12))
+		ui.Column(c).Padding(4, 0, 14, 0).Children(func() {
+			for r := 0; r < len(own); r += cols {
+				ui.Row(c).Children(func() {
+					for _, st := range own[r:min(len(own), r+cols)] {
+						s.statColumn(c, st, statStripPadY).Width(cell)
+					}
+				})
+			}
+			ui.Row(c).Padding(6, 16, 0, 16).Children(func() { s.seeInStatsPill(c, name) })
 		})
 	})
 }
 
-// artistOwnGap is the gap over the line of the listener's own plays.
-const artistOwnGap = 4
-
 // artistHeaderSkeleton mirrors the loaded header over the backdrop, not an
 // opaque hero slab with no counterpart in the real layout (aria.fm-d7z).
-// Each bar sits in a box the height of the real text line, so the block is
-// as tall as the loaded header and nothing below it shifts when the name
-// lands (aria.fm-2ew3).
+// Each bar sits in a box the height of the real text line, and the strip's
+// stand-in is the strip's height, so the block is as tall as the loaded
+// header and nothing below it shifts when the name lands (aria.fm-2ew3).
 func (s *Shell) artistHeaderSkeleton(c *ui.Context, w float32) {
 	k := &s.k
-	nameH, barH, barW := float32(45), float32(28), float32(192)
+	nameH, barH, barW, stripW := float32(45), float32(28), float32(192), float32(220)
 	if w >= bpSM {
-		nameH, barH, barW = 75, 44, 256
+		nameH, barH, barW, stripW = 75, 44, 256, 320
 	}
 	ui.Column(c.Key("artist-skeleton")).Padding(44, 24, 20, 24).Children(func() {
-		ui.Row(c).Height(15).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Height(textXS.line).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Size(56, 10).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.5))
 		})
 		ui.Row(c).Height(nameH).AlignItems(ui.Center).Margin(4, 0, 0, 0).Children(func() {
 			ui.Box(c).Size(barW, barH).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.5))
 		})
-		ui.Row(c).Height(16).AlignItems(ui.Center).Margin(8, 0, 0, 0).Children(func() {
-			ui.Box(c).Size(160, 12).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.4))
-		})
+		ui.Box(c).Size(stripW, statStripH).Margin(stripGap(w), 0, 0, 0).Radius(statStripRadius).
+			Background(theme.WithAlpha(k.Secondary, 0.3))
 	})
 }
 
