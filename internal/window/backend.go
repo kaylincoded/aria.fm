@@ -104,6 +104,7 @@ type Backend interface {
 	StartRadio(seedURI string) error
 	StatsOverview(q history.OverviewQuery) (*history.Overview, error)
 	StatsRecents(q history.Query, loc *time.Location) (*history.RecentsPage, error)
+	StatsRecap(q history.RecapQuery) (*history.Recap, error)
 	RemoveFromHistory(playID int64) error
 	UnfollowArtists(ids []string) error
 	UnfollowPlaylist(playlistID string) error

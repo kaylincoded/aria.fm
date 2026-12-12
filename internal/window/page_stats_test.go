@@ -838,6 +838,21 @@ func TestStatsPageShots(t *testing.T) {
 			t.Errorf("at %d wide, Recents has no day: %q", w, tt.Texts())
 		}
 		shot(t, tt, "stats-recents-"+itoa(w))
+		tap(t, tt, "Recap")
+		arrive(tt)
+		for _, kind := range []string{"Week", "Month", "Year"} {
+			if kind != "Week" {
+				tap(t, tt, kind)
+				arrive(tt)
+			}
+			if !tt.HasText("MINUTES") && !tt.HasText("Nothing played this week.") {
+				t.Errorf("at %d wide, the Recap of a %s has no totals: %q", w, kind, tt.Texts())
+			}
+			shot(t, tt, "stats-recap-"+itoa(w)+"-"+kind)
+		}
+		tap(t, tt, "Earlier")
+		arrive(tt)
+		shot(t, tt, "stats-recap-"+itoa(w)+"-last-year")
 		tap(t, tt, "Overview")
 		for _, label := range []string{"6 months", "This year", "All time"} {
 			tap(t, tt, label)

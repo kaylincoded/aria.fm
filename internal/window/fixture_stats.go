@@ -166,6 +166,23 @@ func (f *fixture) StatsOverview(q history.OverviewQuery) (*history.Overview, err
 	return &o, nil
 }
 
+// StatsRecap answers from the fixture's play log.
+func (f *fixture) StatsRecap(q history.RecapQuery) (*history.Recap, error) {
+	f.record("stats-recap")
+	if f.statsErr != nil {
+		return nil, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return nil, err
+	}
+	r, err := log.Recap(q)
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
 // StatsRecents answers from the fixture's play log.
 func (f *fixture) StatsRecents(q history.Query, loc *time.Location) (*history.RecentsPage, error) {
 	f.record("stats-recents")
