@@ -90,7 +90,10 @@ func TestSeekLineGlidesWithoutBuildingTheView(t *testing.T) {
 	// glide whether or not the line ever asked for anything. al-2 holds
 	// three tracks, none of them the one playing.
 	s.navigate(route{kind: "album", id: "al-2"})
-	settle(tt)
+	// The page's own arrival is motion too: "More by" fades in as the
+	// artist's albums land (aria.fm-0hrx.16). Let it end, so what is
+	// counted below is the gliding alone.
+	settleMotion(tt)
 	// al-2 is Without Me / Neon Grave / Dreamstate, and the library it
 	// covers is hidden once the slide is over, so no row on screen is the
 	// one playing. (The bar names the track too; the bar draws no glyph.)
@@ -119,6 +122,7 @@ func TestSeekLineGlidesWithoutBuildingTheView(t *testing.T) {
 	// only moved when the timestamp did would travel the same distance in
 	// one step. So measure again inside a window with no build in it at
 	// all: whatever moves there was painted without the view.
+	*builds = 0
 	for i := 0; i < 70 && *builds == 0; i++ {
 		tt.Advance(16 * time.Millisecond) // step over the next tick
 	}

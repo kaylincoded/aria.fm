@@ -68,6 +68,9 @@ type Track struct {
 	IsPlayable *bool `json:"is_playable,omitempty"`
 	// Restrictions is why not, when it is not.
 	Restrictions *Restrictions `json:"restrictions,omitempty"`
+	// DiscNumber is the disc of its album the track is on, from 1; 0
+	// where the response did not say.
+	DiscNumber int `json:"disc_number,omitempty"`
 }
 
 // Restrictions is the service's reason a track cannot be played: "market"

@@ -15,22 +15,46 @@ import (
 // GetAlbum returns full album metadata + the first page of tracks. Spotify
 // inlines up to ~50; longer albums need GetAlbumTracks calls for the rest.
 func (a *App) GetAlbum(id string) (*types.Album, error) {
+	// stale is an album cached before its tracks' discs were kept: it is
+	// fetched again, and stands in if that fails.
+	var stale *types.Album
 	if a.metaStore != nil {
 		if data, ok, _ := a.metaStore.GetEntity("albums", id); ok {
 			var al types.Album
 			if json.Unmarshal([]byte(data), &al) == nil {
-				return &al, nil
+				if !predatesDiscs(&al) {
+					return &al, nil
+				}
+				stale = &al
 			}
 		}
 	}
 	al, err := a.api.GetAlbum(a.ctx, id)
 	if err != nil {
+		if stale != nil {
+			return stale, nil
+		}
 		return nil, err
 	}
 	if al != nil {
 		a.cacheEntity("albums", al.ID, al.Name, al)
 	}
 	return al, nil
+}
+
+// predatesDiscs reports an album cached before the disc each track is on
+// was kept (aria.fm-0hrx.16). Discs are numbered from 1, so a track list
+// with none numbered was written by an older build.
+func predatesDiscs(al *types.Album) bool {
+	if al.Tracks == nil || len(al.Tracks.Items) == 0 {
+		return false
+	}
+	for i := range al.Tracks.Items {
+		if al.Tracks.Items[i].DiscNumber > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // GetAlbumTracksAll returns every album track from offset to the end in a

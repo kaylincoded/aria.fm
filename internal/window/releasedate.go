@@ -1,6 +1,9 @@
 package window
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // Spotify's release_date is "1981", "1981-12" or "1981-12-25", and
 // release_date_precision says which (aria.fm-px0i). lib/releaseDate.ts,
@@ -68,6 +71,38 @@ func formatReleaseDate(date, stated string) string {
 		return month + " " + y
 	}
 	return month + " " + itoa(d) + ", " + y
+}
+
+// releaseNote is what the day a release came out has to do with today:
+// "Released this week" within seven days of it, "4 years ago today" on its
+// birthday, and nothing on any other day (aria.fm-0hrx.16). Today is now's
+// own calendar day, in now's zone; a release date is a day with no zone.
+//
+// It speaks only of a date given to the day. January 1 has no birthday:
+// a release known only by its year is commonly filed under that day and
+// called exact, and the line would be wrong for most of what it named.
+func releaseNote(date, stated string, now time.Time) string {
+	parts := strings.Split(date, "-")
+	if precisionOf(date, stated) != "day" || len(parts) != 3 || !isYear(parts[0]) {
+		return ""
+	}
+	y, m, d := atoiOr(parts[0], 0), atoiOr(parts[1], 0), atoiOr(parts[2], 0)
+	released := time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC)
+	// A day the calendar does not have comes back as another one.
+	if y < 1 || released.Year() != y || int(released.Month()) != m || released.Day() != d {
+		return ""
+	}
+	ty, tm, td := now.Date()
+	days := int(time.Date(ty, tm, td, 0, 0, 0, 0, time.UTC).Sub(released) / (24 * time.Hour))
+	switch {
+	case days < 0:
+		return ""
+	case days < 7:
+		return "Released this week"
+	case int(tm) == m && td == d && (m != 1 || d != 1):
+		return plural(ty-y, "year") + " ago today"
+	}
+	return ""
 }
 
 func isYear(s string) bool {

@@ -42,8 +42,11 @@ func (f *fixture) albumTrackAlbum(id string) (*types.Album, error) {
 	if !ok {
 		return nil, fmt.Errorf("spotify 404: no album %s", id)
 	}
-	all := fixtureAlbumTracks(id, meta.total)
+	all := f.onDiscs(id, fixtureAlbumTracks(id, meta.total))
 	page := min(len(all), fixtureAlbumPage)
+	if day, ok := f.albumReleased[id]; ok {
+		meta.released, meta.precision = day, "day"
+	}
 	return &types.Album{
 		ID: id, URI: "spotify:album:" + id, Name: fixtureAlbumName(id),
 		Images:      []types.Image{{URL: fixtureCoverURL(id), Width: 640, Height: 640}},
@@ -57,7 +60,7 @@ func (f *fixture) albumTrackAlbum(id string) (*types.Album, error) {
 func (f *fixture) GetAlbumTracksAll(id string, offset int) ([]types.Track, error) {
 	f.record("album-rest")
 	meta := fixtureAlbumMeta[id]
-	all := fixtureAlbumTracks(id, meta.total)
+	all := f.onDiscs(id, fixtureAlbumTracks(id, meta.total))
 	if offset >= len(all) {
 		return nil, nil
 	}
@@ -110,6 +113,20 @@ func fixtureAlbumTracks(id string, total int) []types.Track {
 		out = append(out, t)
 	}
 	return out[:total]
+}
+
+// onDiscs numbers an album's tracks as the response does: every track
+// says its disc, and the numbers start again on each. An album the test
+// did not split (albumDiscs) is one disc.
+func (f *fixture) onDiscs(id string, tracks []types.Track) []types.Track {
+	first, split := f.albumDiscs[id]
+	for i := range tracks {
+		tracks[i].DiscNumber = 1
+		if split && i >= first {
+			tracks[i].DiscNumber, tracks[i].TrackNumber = 2, i-first+1
+		}
+	}
+	return tracks
 }
 
 func fixtureCoverIndex(id string) int {
