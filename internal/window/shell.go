@@ -479,6 +479,19 @@ func (s *Shell) sidebarCollapsed(w float32) bool {
 	return s.sidebarMode == "rail" || (s.sidebarMode != "expanded" && w < bpMD)
 }
 
+// pageWidth is the width a primary page is drawn in: the window's, less
+// the sidebar beside it. A page's breakpoints are the window's, as the
+// TSX's are; this is for what has to fit.
+func (s *Shell) pageWidth(w float32) float32 {
+	switch {
+	case w < bpXS:
+		return w
+	case s.sidebarCollapsed(w):
+		return w - railW
+	}
+	return w - sidebarW
+}
+
 // navDrawer is App.tsx's off-canvas nav below xs: the full sidebar over the
 // content row — not the bar, which stays live under it — at the row's full
 // height, so its footer sits at the bottom, behind a scrim that closes it.

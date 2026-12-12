@@ -87,6 +87,17 @@ func statsShell(t *testing.T, w int, plays func(end time.Time) []history.Play) (
 	return s, tt, f
 }
 
+// statsAt is statsShell at any width: it goes to Stats without the
+// sidebar, which a narrow window folds away.
+func statsAt(t *testing.T, w int, plays func(end time.Time) []history.Play) *ui.Tester {
+	t.Helper()
+	s, tt, _ := newTestShell(t, w, 2300, false)
+	s.b.(*fixture).stats.plays = plays
+	s.nav.reset("stats")
+	arrive(tt)
+	return tt
+}
+
 // arrive lets what was asked for land and the motion after it finish.
 func arrive(tt *ui.Tester) {
 	settle(tt)
@@ -172,6 +183,144 @@ func TestStatsTotalsOfTheLastFourWeeks(t *testing.T) {
 		if got := after(t, tt, label, 2)[1]; got != want+" vs the 4 weeks before" {
 			t.Errorf("%s moved %q, want %q against the 4 weeks before", label, got, want)
 		}
+	}
+}
+
+// statsEven is statsWeek with one more play, of a second track by a second
+// artist from a second album, 35 days ago: the four weeks before then hold
+// 2 plays of 2 tracks, as many tracks, artists and albums as the last four.
+func statsEven(end time.Time) []history.Play {
+	plays := statsWeek(end)
+	old, t := plays[5], &fixtureListened[2]
+	old.PlayedAtMs += 5 * 24 * time.Hour.Milliseconds()
+	old.TrackRef, old.TrackName, old.AlbumRef, old.AlbumName = t.URI, t.Name, t.Album.URI, t.Album.Name
+	old.Artists = []history.Artist{{Ref: t.Artists[0].URI, Name: t.Artists[0].Name}}
+	return append(plays, old)
+}
+
+func TestANumberThatDidNotMoveSaysNothing(t *testing.T) {
+	_, tt, _ := statsShell(t, 1600, statsEven)
+	// 5 plays against 2; 2 tracks, artists and albums against 2.
+	if got := after(t, tt, "PLAYS", 2); got[0] != "5" || got[1] != "+150% vs the 4 weeks before" {
+		t.Errorf("plays: %q", got)
+	}
+	for _, pair := range [][2]string{{"TRACKS", "ARTISTS"}, {"ARTISTS", "ALBUMS"}, {"ALBUMS", "Top artists"}} {
+		if got := after(t, tt, pair[0], 2); got[0] != "2" || got[1] != pair[1] {
+			t.Errorf("%s did not move, and reads %q", pair[0], got)
+		}
+	}
+	for _, text := range tt.Texts() {
+		if strings.Contains(text, "No change") {
+			t.Errorf("the page reads %q", text)
+		}
+	}
+}
+
+// The totals are one height whatever the period, whatever moved and
+// however wide the window: what follows them never shifts.
+func TestTheTotalsKeepTheirHeight(t *testing.T) {
+	for _, w := range []int{1600, 1265, 1100, 900, 700, 420} {
+		for _, plays := range []func(time.Time) []history.Play{statsWeek, statsEven, fixturePlays} {
+			tt := statsAt(t, w, plays)
+			top := func() float32 {
+				t.Helper()
+				band, ok := tt.Find("MINUTES")
+				next, ok2 := tt.Find("Top artists")
+				if !ok || !ok2 {
+					t.Fatalf("at %d the page has no totals or no artists: %q", w, tt.Texts())
+				}
+				return next.Y - band.Y
+			}
+			want := top()
+			for _, period := range []string{"6 months", "This year", "All time", "4 weeks"} {
+				tap(t, tt, period)
+				arrive(tt)
+				if got := top(); got != want {
+					t.Errorf("at %d wide, %s: the totals are %v tall, and were %v", w, period, got, want)
+				}
+			}
+		}
+	}
+}
+
+// A number is never cut short: fixturePlays' year is 7,000 minutes and
+// more, at every width.
+func TestTheTotalsShowTheirNumbersWhole(t *testing.T) {
+	for _, w := range []int{1600, 1265, 1100, 900, 800, 700, 622, 420} {
+		tt := statsAt(t, w, fixturePlays)
+		tap(t, tt, "This year")
+		arrive(tt)
+		minutes := after(t, tt, "MINUTES", 1)[0]
+		box, ok := tt.Find(minutes)
+		label, _ := tt.Find("MINUTES")
+		next, ok2 := tt.Find("PLAYS")
+		if !ok || !ok2 {
+			t.Fatalf("at %d: no %q on the page", w, minutes)
+		}
+		// The number ends inside its card: before the next card begins,
+		// or, where PLAYS is the row's last, within the window.
+		end := next.X
+		if next.X <= label.X {
+			end = float32(w)
+		}
+		if len(minutes) < 5 || box.X+box.W > end-20 {
+			t.Errorf("at %d wide, minutes %q runs from %v for %v; its card ends before %v", w, minutes, box.X, box.W, end)
+		}
+	}
+}
+
+// How many totals stand in a row follows the room the page has: the
+// window's width less the sidebar, or less the rail when it is folded.
+func TestTheTotalsStandFiveAcrossWhereTheyFit(t *testing.T) {
+	across := func(w int, mode string) bool {
+		t.Helper()
+		s, tt, _ := newTestShell(t, w, 2300, false)
+		s.sidebarMode = mode
+		s.nav.reset("stats")
+		arrive(tt)
+		first, ok := tt.Find("MINUTES")
+		third, ok2 := tt.Find("TRACKS")
+		if !ok || !ok2 {
+			t.Fatalf("at %d: no totals in %q", w, tt.Texts())
+		}
+		return first.Y == third.Y
+	}
+	for _, at := range []struct {
+		w    int
+		mode string
+		five bool
+	}{
+		{1265, "expanded", true}, {1040, "expanded", false}, {1040, "rail", true}, {900, "expanded", false}, {700, "rail", false},
+	} {
+		if got := across(at.w, at.mode); got != at.five {
+			t.Errorf("at %d wide, sidebar %s: five across is %v, want %v", at.w, at.mode, got, at.five)
+		}
+	}
+}
+
+func TestStatsFit(t *testing.T) {
+	// A text 3 wide for each pixel of its size.
+	wide := func(px float32) float32 { return 3 * px }
+	for room, want := range map[float32]float32{200: 36, 108: 36, 107: 30, 90: 30, 80: 24, 60: 20, 48: 16, 10: 16} {
+		if got := statsFit(room, wide); got != want {
+			t.Errorf("in %v: size %v, want %v", room, got, want)
+		}
+	}
+}
+
+// A window too narrow for "+18% vs the 4 weeks before" on one line gives
+// the change alone, on every card.
+func TestNarrowTotalsGiveTheChangeAlone(t *testing.T) {
+	tt := statsAt(t, 1265, statsWeek)
+	if got := after(t, tt, "MINUTES", 2); got[1] != "+333%" {
+		t.Errorf("minutes: %q", got)
+	}
+	if got := after(t, tt, "TRACKS", 2); got[1] != "+100%" {
+		t.Errorf("tracks: %q", got)
+	}
+	tt = statsAt(t, 1600, statsWeek)
+	if got := after(t, tt, "MINUTES", 2); got[1] != "+333% vs the 4 weeks before" {
+		t.Errorf("wide, minutes: %q", got)
 	}
 }
 
@@ -365,8 +514,8 @@ func TestStatsDaysCoverThePeriodPlayedOrNot(t *testing.T) {
 }
 
 func TestStatsWords(t *testing.T) {
-	for fraction, want := range map[float64]string{0.18: "+18%", -0.06: "−6%", 0.004: "No change", -0.004: "No change", 3.3333: "+333%", 12: "+1,200%"} {
-		if got, _ := statsChange(fraction); got != want {
+	for fraction, want := range map[float64]string{0.18: "+18%", -0.06: "−6%", 0.004: "", -0.004: "", 0: "", 3.3333: "+333%", 12: "+1,200%"} {
+		if got := statsChange(fraction); got != want {
 			t.Errorf("a change of %v reads %q, want %q", fraction, got, want)
 		}
 	}
