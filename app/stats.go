@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"time"
 
 	"aria.fm/internal/history"
 )
@@ -34,4 +35,40 @@ func (a *App) StatsOverview(q history.OverviewQuery) (*history.Overview, error) 
 		return nil, err
 	}
 	return &o, nil
+}
+
+// StatsRecents is one page of the Stats page's Recents tab: the plays q
+// selects, newest first, and what each of their days came to on the clock
+// of loc (aria.fm-wl67.7).
+func (a *App) StatsRecents(q history.Query, loc *time.Location) (*history.RecentsPage, error) {
+	h, err := a.playLog()
+	if err != nil {
+		return nil, err
+	}
+	page, err := h.Recents(q, loc)
+	if err != nil {
+		return nil, err
+	}
+	return &page, nil
+}
+
+// ErrNoSuchPlay is returned when the play to remove is not in the history:
+// it was removed already.
+var ErrNoSuchPlay = errors.New("that play is no longer in the history")
+
+// RemoveFromHistory removes one play from aria.fm's copy of the history,
+// by the id its row carries. The provider's own record is not touched.
+func (a *App) RemoveFromHistory(playID int64) error {
+	h, err := a.playLog()
+	if err != nil {
+		return err
+	}
+	ok, err := h.Delete(playID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNoSuchPlay
+	}
+	return nil
 }

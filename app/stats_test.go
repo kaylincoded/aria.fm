@@ -66,3 +66,58 @@ func TestStatsOverviewWithoutAPlayLog(t *testing.T) {
 		t.Errorf("%+v, %v; want ErrNoHistory", o, err)
 	}
 }
+
+// aria.fm-wl67.7.
+
+func TestStatsRecentsAndRemovingAPlay(t *testing.T) {
+	r := newHistoryRig(t)
+	h, err := r.a.playLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := r.now.UnixMilli()
+	for i, name := range []string{"A", "B", "C"} {
+		if _, err := h.Record(history.Play{
+			Source: history.SourceApp, Provider: "test", PlayedAtMs: at + int64(i)*300_000, MsPlayed: 60_000,
+			TrackRef: "track:" + name, TrackName: name,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := func(p *history.RecentsPage) string {
+		out := ""
+		for _, play := range p.Plays {
+			out += play.TrackName
+		}
+		return out
+	}
+	page, err := r.a.StatsRecents(history.Query{Limit: 2}, r.now.Location())
+	if err != nil || names(page) != "CB" || !page.More {
+		t.Fatalf("first page %+v err=%v, want C then B and more to come", page, err)
+	}
+	day := r.now.Format("2006-01-02")
+	if got := page.Days[day]; got != (history.Stat{Count: 3, Ms: 180_000}) {
+		t.Errorf("the day reads %+v, want all three plays", got)
+	}
+
+	// Removing B leaves the two around it; removing it again says it is gone.
+	if err := r.a.RemoveFromHistory(page.Plays[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	if page, err = r.a.StatsRecents(history.Query{}, r.now.Location()); err != nil || names(page) != "CA" || page.More {
+		t.Errorf("after removing B: %+v err=%v", page, err)
+	}
+	if err := r.a.RemoveFromHistory(9999); !errors.Is(err, ErrNoSuchPlay) {
+		t.Errorf("removing a play that is not there: %v", err)
+	}
+}
+
+func TestRecentsAndRemovingWithoutAPlayLog(t *testing.T) {
+	a, _, _, _ := lifecycleApp(t)
+	if page, err := a.StatsRecents(history.Query{}, nil); !errors.Is(err, ErrNoHistory) || page != nil {
+		t.Errorf("recents with no log: %+v, %v", page, err)
+	}
+	if err := a.RemoveFromHistory(1); !errors.Is(err, ErrNoHistory) {
+		t.Errorf("removing with no log: %v", err)
+	}
+}
