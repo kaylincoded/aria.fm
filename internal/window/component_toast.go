@@ -30,15 +30,18 @@ type toastItem struct {
 	kind   toastKind
 	icon   string
 	sticky bool
-	// action names a button after the message, and do is what it does; the
-	// toast leaves when it is pressed (aria.fm-0hrx.14). "" is no button.
-	action string
-	do     func()
 	// until is when it leaves, on the frame clock: the frame that first
 	// draws a toast starts its countdown, so the end is told by the clock it
 	// was set from (aria.fm-i24e.26). Zero before that frame, and while a
 	// sticky one waits for the listener.
 	until time.Time
+	// action and act are the one thing a toast may offer to do about what
+	// it says, as a word after the message: pressed, it runs act and the
+	// toast leaves (toastAction). The explicit toast's way to Preferences
+	// (aria.fm-0hrx.14) and a removal's Undo (aria.fm-0hrx.21) are both
+	// this. "" and nil are no button.
+	action string
+	act    func()
 }
 
 // toasts is the ToastProvider's list. It belongs to the main thread.
@@ -60,13 +63,15 @@ func (s *Shell) toastSticky(msg string, kind toastKind, icon string) int {
 	return s.addToast(msg, kind, icon, true)
 }
 
-// toastAction is toast with a button after the message: one thing the
-// listener can do about what it says.
-func (s *Shell) toastAction(msg string, kind toastKind, icon, action string, do func()) int {
+// toastAction is toast with one action after the message: a word, and
+// what pressing it does. The toast stays as long as a sticky one counts,
+// since it has to be read and then reached. One already showing takes the
+// new action and counts again from now.
+func (s *Shell) toastAction(msg string, kind toastKind, icon, action string, act func()) int {
 	id := s.addToast(msg, kind, icon, false)
 	for i := range s.toasts.items {
 		if t := &s.toasts.items[i]; t.id == id {
-			t.action, t.do = action, do
+			t.action, t.act, t.until = action, act, time.Time{}
 		}
 	}
 	return id
@@ -141,6 +146,9 @@ func (s *Shell) drawToasts(c *ui.Context) {
 	for _, t := range s.toasts.items {
 		if !t.sticky && t.until.IsZero() {
 			t.until = now.Add(toastTTL)
+			if t.act != nil {
+				t.until = now.Add(toastStickyTTL)
+			}
 		}
 		if t.sticky && t.until.IsZero() && c.Modifiers() != 0 {
 			t.until = now.Add(toastStickyTTL)
@@ -186,20 +194,14 @@ func (s *Shell) drawToasts(c *ui.Context) {
 					glyph, color := s.toastGlyph(t.icon)
 					toastGlyphEl(c, glyph, color).Margin(2, 0, 0, 0)
 					textXS.on(ui.Text(c, t.msg)).TextColor(ink).Grow(1).Basis(0).MinWidth(0)
-					if t.action != "" {
-						do := t.do
+					if act := t.act; act != nil && t.action != "" {
 						a := ui.ButtonBase(c.Key("action")).Shrink(0).Label(t.action)
 						if a.Clicked() {
 							s.dismissToast(id)
-							if do != nil {
-								do()
-							}
+							act()
 						}
 						a.Children(func() {
-							l := textXS.on(ui.Text(c, t.action)).FontWeight(600).TextColor(k.Foreground)
-							if a.Hovered() {
-								l.Underline()
-							}
+							textXS.on(ui.Text(c, t.action)).TextColor(ink).FontWeight(500).Underline()
 						})
 					}
 					x := ui.ButtonBase(c.Key("dismiss")).Padding(2).Margin(-2).Label("Dismiss")

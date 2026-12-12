@@ -125,7 +125,7 @@ func (s *Shell) buildAlbumMenu(a *types.Album, goToRadio, hint bool) []menuItem 
 		label = "Remove from your library"
 	}
 	items := []menuItem{
-		{label: label, check: saved, onSelect: func() { s.toggleSaved(libAlbum, id, "Could not update library") }},
+		{label: label, check: saved, onSelect: func() { s.saveOrRemove(libAlbum, id, a.Name) }},
 		s.queueAlbumItem(a),
 		s.startRadioItem(uri),
 	}
@@ -170,7 +170,7 @@ func (s *Shell) artistMenu(a *types.Artist) []menuItem {
 		label = "Unfollow"
 	}
 	items := []menuItem{
-		{label: label, check: followed, onSelect: func() { s.toggleSaved(libArtist, id, "Could not update follow") }},
+		{label: label, check: followed, onSelect: func() { s.saveOrRemove(libArtist, id, a.Name) }},
 		s.startRadioItem(uri),
 		s.goToRadioItem(uri),
 	}
@@ -209,7 +209,7 @@ func (s *Shell) playlistMenu(p *types.Playlist, onEdit, onDelete func()) []menuI
 			label = "Remove from your library"
 		}
 		items = append(items,
-			menuItem{label: label, check: saved, onSelect: func() { s.toggleSaved(libPlaylist, id, "Could not update library") }},
+			menuItem{label: label, check: saved, onSelect: func() { s.saveOrRemove(libPlaylist, id, p.Name) }},
 			menuSep())
 		if !known {
 			s.menuEnsure(libPlaylist, id)

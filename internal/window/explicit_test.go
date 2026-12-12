@@ -239,7 +239,7 @@ func TestASkippedExplicitSongIsSaidOnce(t *testing.T) {
 	if !tt.HasText(line) || len(s.toasts.items) != 1 || s.toasts.items[0].action != "Preferences" {
 		t.Fatalf("after two skips of one song: %+v, on screen %q", s.toasts.items, tt.Texts())
 	}
-	s.toasts.items[0].do()
+	s.toasts.items[0].act()
 	settle(tt)
 	if !s.preferencesOpen || !tt.HasText("Allow explicit content") {
 		t.Errorf("the toast's action did not show the switch: open %v, %q", s.preferencesOpen, tt.Texts())
