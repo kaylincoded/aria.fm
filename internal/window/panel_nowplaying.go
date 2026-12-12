@@ -141,6 +141,7 @@ func (s *Shell) nowPlayingSong(c *ui.Context, st *nowPanel, t *types.Track, w fl
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
 				textLG.on(ui.Text(c, t.Name)).TextColor(k.Foreground).SingleLine().MinWidth(0)
 				s.artistLinks(c, "now-artists", t.Artists, k.MutedForeground, "", s.openArtistMenu)
+				s.nowAutoplay(c)
 			})
 			s.likeButton(c, "now-like", t.ID, 16, 4)
 		})
@@ -186,6 +187,28 @@ func (s *Shell) nowPlayingSong(c *ui.Context, st *nowPanel, t *types.Track, w fl
 				})
 			})
 		}
+	})
+}
+
+// nowAutoplay is the line under the artists while the songs are ones picked
+// to follow a list that ran out: that they are, and what the picks are
+// based on where that has a name (aria.fm-0hrx.20). Nothing is drawn
+// otherwise.
+func (s *Shell) nowAutoplay(c *ui.Context) {
+	k := &s.k
+	if !s.autoplayOn {
+		return
+	}
+	ui.Row(c.Key("now-autoplay")).Margin(4, 0, 0, 0).MinWidth(0).Children(func() {
+		if s.autoplayName == "" {
+			textXS.on(ui.Text(c, "Autoplay")).TextColor(k.MutedForeground)
+			return
+		}
+		// The space before the name is a margin of a space's width: a
+		// text's own trailing space takes none (artistLinks).
+		textXS.on(ui.Text(c, "Autoplay · based on")).TextColor(k.MutedForeground).Shrink(0).
+			Margin(0, spaceWidth(c, textXS.px), 0, 0)
+		textXS.on(ui.Text(c.Key("based-on"), s.autoplayName)).TextColor(k.Foreground).SingleLine().MinWidth(0)
 	})
 }
 

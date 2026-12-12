@@ -43,6 +43,16 @@ type RadioStarted struct{ Seed string }
 // RadioStopped is the station ending: radio:stopped.
 type RadioStopped struct{}
 
+// AutoplayStarted is the songs picked to follow a list that ran out
+// starting to play: autoplay:started. Seed is the ref of that list, or of
+// its last track, and Name its name, "" where it has none or it is still
+// being looked up; the event comes again with the name once it is known.
+type AutoplayStarted struct{ Seed, Name string }
+
+// AutoplayStopped is those picks giving way to something asked for, or to
+// nothing: autoplay:stopped.
+type AutoplayStopped struct{}
+
 // VolumeChanged is the local volume, in percent: volume:local.
 type VolumeChanged struct{ Percent int }
 
@@ -75,6 +85,8 @@ func (ReachChanged) EventName() string    { return "reach:state" }
 func (QueueChanged) EventName() string    { return "queue:state" }
 func (RadioStarted) EventName() string    { return "radio:started" }
 func (RadioStopped) EventName() string    { return "radio:stopped" }
+func (AutoplayStarted) EventName() string { return "autoplay:started" }
+func (AutoplayStopped) EventName() string { return "autoplay:stopped" }
 func (VolumeChanged) EventName() string   { return "volume:local" }
 func (UpdateAvailable) EventName() string { return "update:available" }
 func (SessionRevoked) EventName() string  { return "connect:revoked" }
@@ -90,6 +102,8 @@ func (e ReachChanged) Payload() any    { return e.ReachStatePayload }
 func (e QueueChanged) Payload() any    { return e.Queue }
 func (e RadioStarted) Payload() any    { return e.Seed }
 func (RadioStopped) Payload() any      { return nil }
+func (e AutoplayStarted) Payload() any { return e }
+func (AutoplayStopped) Payload() any   { return nil }
 func (e VolumeChanged) Payload() any   { return e.Percent }
 func (e UpdateAvailable) Payload() any { return e.Info }
 func (e SessionRevoked) Payload() any  { return e.Message }
@@ -120,6 +134,11 @@ func WireEvent(name string, data any) Event {
 		return RadioStarted{s}
 	case "radio:stopped":
 		return RadioStopped{}
+	case "autoplay:started":
+		e, _ := data.(AutoplayStarted)
+		return e
+	case "autoplay:stopped":
+		return AutoplayStopped{}
 	case "volume:local":
 		v, _ := data.(int)
 		return VolumeChanged{v}

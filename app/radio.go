@@ -63,6 +63,7 @@ func (a *App) StartRadio(seedURI string) error {
 		return err
 	}
 
+	a.clearAutoplay()
 	a.mu.Lock()
 	a.radioStation = station
 	a.radioSeed = station.Seed
@@ -136,9 +137,19 @@ func (a *App) stationView(resolvedSeed string, uris []string) (*types.StationVie
 // stationMeta returns "<entity> Radio" (or "Radio") and the seed entity's
 // artwork, "" when it has none so the page shows its placeholder.
 func (a *App) stationMeta(seedURI string) (name, imageURL string) {
+	name, imageURL = a.seedMeta(seedURI)
+	if name == "" {
+		return "Radio", imageURL
+	}
+	return name + " Radio", imageURL
+}
+
+// seedMeta is the name and artwork of the track, artist, album or playlist
+// seedURI refers to, "" for what it can't look up.
+func (a *App) seedMeta(seedURI string) (name, imageURL string) {
 	parts := strings.Split(seedURI, ":")
 	if len(parts) < 3 {
-		return "Radio", ""
+		return "", ""
 	}
 	kind, id := parts[1], parts[2]
 	switch kind {
@@ -163,10 +174,22 @@ func (a *App) stationMeta(seedURI string) (name, imageURL string) {
 			imageURL = firstImage(pl.Images)
 		}
 	}
-	if name == "" {
-		return "Radio", imageURL
+	return name, imageURL
+}
+
+// seedName is the name of what seedURI refers to: a track, an artist, an
+// album, a playlist, or the listener's Liked Songs. "" when it is none of
+// those or the lookup fails.
+func (a *App) seedName(seedURI string) string {
+	parts := strings.Split(seedURI, ":")
+	if len(parts) < 3 {
+		return ""
 	}
-	return name + " Radio", imageURL
+	if parts[1] == "user" && parts[len(parts)-1] == "collection" {
+		return "Liked Songs"
+	}
+	name, _ := a.seedMeta(seedURI)
+	return name
 }
 
 // firstImage returns the URL of the first (largest, per Spotify's ordering)
@@ -184,6 +207,7 @@ func firstImage(imgs []types.Image) string {
 func (a *App) PlayStation(seedURI string, trackURIs []string) error {
 	defer a.reconcilePlayback()
 	a.clearRadio()
+	a.clearAutoplay()
 	a.clearUserQueued()
 	if a.librespot == nil {
 		return librespot.ErrAutoplayUnsupported

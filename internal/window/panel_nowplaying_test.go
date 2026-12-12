@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/app"
 	"aria.fm/pkg/types"
 )
 
@@ -623,5 +624,66 @@ func TestNowCreditsOf(t *testing.T) {
 	}
 	if got := nowCreditsOf(&types.TrackCredits{}); len(got) != 0 {
 		t.Errorf("credits with nobody in them gave %+v", got)
+	}
+}
+
+// During autoplay the line under the artists says that the songs were
+// picked, and what the picks are based on once that is known; when
+// something asked for plays, the line goes (aria.fm-0hrx.20).
+func TestNowPlayingSaysWhatAutoplayIsBasedOn(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 1100, false)
+	openNowPlaying(t, s, tt)
+	if tt.HasText("Autoplay") {
+		t.Fatalf("a word about autoplay with none going on: %q", tt.Texts())
+	}
+	plain := place(t, tt, "LYRICS")
+	e := pbEmitter(s)
+
+	// The name is still being looked up: the songs are autoplay's all the
+	// same.
+	e.Emit(app.AutoplayStarted{Seed: "fixture:album:al-1"})
+	settle(tt)
+	if !shows(tt, "Autoplay") || tt.HasText("based on") {
+		t.Fatalf("with no name yet: %q", tt.Texts())
+	}
+
+	e.Emit(app.AutoplayStarted{Seed: "fixture:album:al-1", Name: "Dark Sun"})
+	settle(tt)
+	words, name := place(t, tt, "Autoplay · based on"), inNowPanel(t, tt, "Dark Sun")
+	if name.X <= words.X+words.W || name.Y != words.Y {
+		t.Errorf("the words are at %+v and the name at %+v, want it after them on their line, a space apart", words, name)
+	}
+	// Under the artists, over the cards.
+	artist, lyrics := inNowPanel(t, tt, "Dayseeker"), place(t, tt, "LYRICS")
+	if words.Y < artist.Y+artist.H || words.Y+words.H > lyrics.Y {
+		t.Errorf("the line is at %+v, want it between the artist at %+v and the lyrics at %+v", words, artist, lyrics)
+	}
+	shot(t, tt, "now-playing-autoplay")
+
+	e.Emit(app.AutoplayStopped{})
+	settle(tt)
+	if tt.HasText("Autoplay") {
+		t.Errorf("the line outlived autoplay: %q", tt.Texts())
+	}
+	if back := place(t, tt, "LYRICS"); back != plain {
+		t.Errorf("the cards are at %+v after autoplay, and were at %+v before", back, plain)
+	}
+}
+
+// A long name is cut at the panel's edge and leaves the heart where it was.
+func TestNowPlayingAutoplayNameFits(t *testing.T) {
+	s, tt, _ := newTestShell(t, 420, 1100, false)
+	s.showPanel(panelNowPlaying)
+	arrive(tt)
+	heart := inNowPanel(t, tt, "Remove from Liked Songs")
+	long := "A Playlist Whose Name Goes On For A Good Deal Longer Than The Panel Is Wide"
+	pbEmitter(s).Emit(app.AutoplayStarted{Seed: "fixture:playlist:pl-1", Name: long})
+	settle(tt)
+	name := inNowPanel(t, tt, long)
+	if name.X+name.W > heart.X {
+		t.Errorf("the name is at %+v, running under the heart at %+v", name, heart)
+	}
+	if after := inNowPanel(t, tt, "Remove from Liked Songs"); after.X != heart.X || after.W != heart.W {
+		t.Errorf("the heart moved from %+v to %+v", heart, after)
 	}
 }

@@ -113,6 +113,7 @@ func TestSignOutEndsTheSession(t *testing.T) {
 			settle(tt)
 			s.queueOpen, s.queued = true, 3
 			s.radioOn, s.radioSeed = true, "seed"
+			s.autoplayOn, s.autoplayName = true, "An Album"
 			s.pendingPlayURI = "uri:pending"
 			s.paletteOpen = true
 			settle(tt)
@@ -153,6 +154,9 @@ func TestSignOutEndsTheSession(t *testing.T) {
 				if !sessionKeeps[slot] {
 					t.Errorf("page state %q outlives the session", slot)
 				}
+			}
+			if s.autoplayOn || s.autoplayName != "" {
+				t.Errorf("autoplay %v %q outlives the session", s.autoplayOn, s.autoplayName)
 			}
 			if s.queueOpen || s.queued != 0 || s.radioOn || s.radioSeed != "" || s.pendingPlayURI != "" || s.paletteOpen || s.st.track != nil {
 				t.Errorf("queue open=%v count=%d, radio=%v %q, pending=%q, palette=%v, playing=%v outlive the session",

@@ -154,6 +154,12 @@ func listenAll() listenerTable {
 	on(t, func(e *emitter, _ app.RadioStopped, _ time.Time) {
 		e.s.radioOn, e.s.radioSeed = false, ""
 	})
+	on(t, func(e *emitter, ev app.AutoplayStarted, _ time.Time) {
+		e.s.autoplayOn, e.s.autoplayName = true, ev.Name
+	})
+	on(t, func(e *emitter, _ app.AutoplayStopped, _ time.Time) {
+		e.s.autoplayOn, e.s.autoplayName = false, ""
+	})
 	on(t, func(e *emitter, ev app.VolumeChanged, at time.Time) {
 		e.s.takeVolume(ev.Percent, at)
 	})

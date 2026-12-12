@@ -30,6 +30,9 @@ func (f *fixture) GetAlbum(id string) (*types.Album, error) {
 	return f.albumTrackAlbum(id)
 }
 
+// ActiveAutoplay: nothing the fixture plays was picked by autoplay.
+func (f *fixture) ActiveAutoplay() (on bool, name string) { return false, "" }
+
 // GetArtist answers the artist page's artist and its related ones; an
 // unknown id is the 404 the artist page's failure state needs.
 func (f *fixture) GetArtist(id string) (*types.Artist, error) {

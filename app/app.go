@@ -589,6 +589,7 @@ func (a *App) frozenResumeOptions() *webapi.PlayOptions {
 func (a *App) PlayFromLibrary(trackURI string) error {
 	defer a.reconcilePlayback()
 	playbackLog.Info("PlayFromLibrary", "uri", trackURI)
+	a.clearAutoplay()
 	uid, err := a.getSpotifyUserID()
 	if err != nil {
 		return err
@@ -612,6 +613,7 @@ func (a *App) PlayFromLibrary(trackURI string) error {
 // resolves with a starting offset, and that track plays first, so the
 // anchor is a random saved track rather than the newest one.
 func (a *App) ShuffleLibrary() error {
+	a.clearAutoplay()
 	uid, err := a.getSpotifyUserID()
 	if err != nil {
 		return err
@@ -685,6 +687,7 @@ func (a *App) Play(req types.PlayRequest) error {
 	// Any explicit playback supersedes an active radio station — and the
 	// hand-queued tracks that belonged to the playback being replaced.
 	a.clearRadio()
+	a.clearAutoplay()
 	a.clearUserQueued()
 	id := a.waitForDevice(2 * time.Second)
 	if id == "" {
@@ -1078,6 +1081,8 @@ func (a *App) freezePlayback() {
 // (media keys / lockscreen shouldn't show a track that's playing elsewhere).
 func (a *App) blankPlayback() {
 	a.observeStopped()
+	// Nothing plays here any more, so nothing here was picked by autoplay.
+	a.clearAutoplay()
 	a.mu.Lock()
 	if a.lastState == nil && a.lastTrackURI == "" && !a.playbackFrozen {
 		a.mu.Unlock()

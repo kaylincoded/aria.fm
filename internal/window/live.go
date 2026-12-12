@@ -44,6 +44,13 @@ func loadLive(ctx context.Context, a *app.App, s *Shell, update func(func())) {
 			update(func() { s.radioOn, s.radioSeed = true, seed })
 		}
 	})
+	// autoplay:started does not come again for a window opened while its
+	// picks play (aria.fm-0hrx.20).
+	background(func() {
+		if on, name := a.ActiveAutoplay(); on {
+			update(func() { s.autoplayOn, s.autoplayName = true, name })
+		}
+	})
 	// Seeded from what the backend last heard, not a fresh Web API call:
 	// playback:state is emitted only on a change (aria.fm-31dr).
 	background(func() {
