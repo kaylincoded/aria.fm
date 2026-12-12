@@ -177,7 +177,7 @@ func (s *Shell) drawDates(c *ui.Context) {
 	if narrow {
 		x = libraryPadX(ww)
 	}
-	x = max(min(x, ww-width-8), 8)
+	x = max(x, 8)
 	y := d.anchor.Y + d.anchor.H + datesBelow
 	if y+high > wh-8 {
 		y = max(8, wh-8-high)

@@ -146,7 +146,13 @@ func TestACustomPeriodIsTwoDaysAndShow(t *testing.T) {
 	if _, ok := tt.Find(ago(3).Format("Mon, Jan 2") + ", chosen"); !ok || !shows(tt, "Show") {
 		t.Fatalf("the period's control did not open the calendar on it: %q", tt.Texts())
 	}
-	tap(t, tt, "Cancel")
+	// Another period is read for itself: four days ago had one play.
+	cal.pick(ago(4))
+	cal.pick(ago(4))
+	tap(t, tt, "Show")
+	if got := after(t, tt, "PLAYS", 1)[0]; got != "1" || !shows(tt, dayWords(ago(4), today)) {
+		t.Errorf("a second period reads %q plays under %q, want its own 1", got, tt.Texts())
+	}
 	// A preset takes the page back, and the control its own name.
 	tap(t, tt, "4 weeks")
 	if got := after(t, tt, "PLAYS", 1)[0]; got != "5" || !shows(tt, "Custom") || tt.HasText(name) {
@@ -170,7 +176,7 @@ func TestACustomPeriodStartsOverAndCanBeOneDay(t *testing.T) {
 		t.Fatalf("a third day should start over at it, want %q: %q", want, tt.Texts())
 	}
 	cal.pick(ago(2))
-	if want := dayWords(ago(2), today) + " · 1 day"; !tt.HasText(want) {
+	if want := dayWords(ago(2), today) + " · 1 day"; !shows(tt, want) {
 		t.Fatalf("the same day twice, want %q: %q", want, tt.Texts())
 	}
 	tap(t, tt, "Show")
@@ -216,9 +222,20 @@ func TestLeavingTheCalendarChoosesNothing(t *testing.T) {
 // before the first play, which statsWeek has forty days ago. The months
 // stop where the days do.
 func TestTheCalendarOffersOnlyDaysThatHappened(t *testing.T) {
-	_, tt, _ := statsShell(t, 1600, statsWeek)
+	// The oldest play is forty days ago, or forty-one where that leaves a
+	// day before it in its month to look at.
+	back := 40
+	if ago(back).Day() == 1 {
+		back = 41
+	}
+	_, tt, _ := statsShell(t, 1600, func(end time.Time) []history.Play {
+		plays := statsWeek(end)
+		at := ago(back)
+		plays[5].PlayedAtMs = time.Date(at.Year(), at.Month(), at.Day(), 13, 0, 0, 0, end.Location()).UnixMilli()
+		return plays
+	})
 	cal := openCustom(t, tt)
-	today, first := ago(0), ago(40)
+	today, first := ago(0), ago(back)
 	offered := func(day time.Time) bool {
 		_, ok := tt.Find(day.Format("Mon, Jan 2"))
 		return ok
@@ -238,16 +255,69 @@ func TestTheCalendarOffersOnlyDaysThatHappened(t *testing.T) {
 	if !offered(first) {
 		t.Errorf("the day of the first play is not offered: %q", tt.Texts())
 	}
-	if before := first.AddDate(0, 0, -1); before.Month() == first.Month() && offered(before) {
-		t.Errorf("the day before the first play is offered")
+	if before := first.AddDate(0, 0, -1); before.Month() != first.Month() || offered(before) {
+		t.Errorf("the day before the first play, %s, is offered", before.Format(time.DateOnly))
 	}
 	tap(t, tt, "Earlier month")
 	if !tt.HasText(cal.shown.Format("January 2006")) {
 		t.Errorf("the calendar went before the first play's month: %q", tt.Texts())
 	}
-	// A day that cannot be chosen is not chosen by pressing where it is.
+	// The first play's own day can be.
 	cal.pick(first)
+	if want := dayWords(first, today) + " to …"; !shows(tt, want) {
+		t.Errorf("the day of the first play was not chosen: %q", tt.Texts())
+	}
 	tap(t, tt, "Cancel")
+}
+
+// A history with nothing in it has only today to choose.
+func TestTheCalendarOfAnEmptyHistory(t *testing.T) {
+	_, tt, _ := statsShell(t, 1600, func(time.Time) []history.Play { return nil })
+	tap(t, tt, "Custom")
+	today := ago(0)
+	if !shows(tt, today.Format("Mon, Jan 2")) {
+		t.Fatalf("today is not offered: %q", tt.Texts())
+	}
+	if yesterday := ago(1); yesterday.Month() == today.Month() && shows(tt, yesterday.Format("Mon, Jan 2")) {
+		t.Errorf("yesterday is offered by a history with nothing in it")
+	}
+	tap(t, tt, "Earlier month")
+	if !shows(tt, monthOf(today).Format("January 2006")) {
+		t.Errorf("the calendar of an empty history went back a month: %q", tt.Texts())
+	}
+}
+
+// A period in another month is opened on its month, not on this one.
+func TestTheCalendarOpensOnWhatIsChosen(t *testing.T) {
+	_, tt, _ := statsShell(t, 1600, statsWeek)
+	today := ago(0)
+	cal := openCustom(t, tt)
+	cal.pick(ago(40))
+	cal.pick(ago(38))
+	tap(t, tt, "Show")
+	tap(t, tt, periodWords(ago(40), ago(38), today))
+	if month := monthOf(ago(38)).Format("January 2006"); !shows(tt, month) || !shows(tt, ago(38).Format("Mon, Jan 2")+", chosen") {
+		t.Errorf("the calendar did not open on %s: %q", month, tt.Texts())
+	}
+}
+
+// A date jumped to starts the feed over: one page from there, whatever had
+// been read.
+func TestAJumpReadsFromItsDayAlone(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1600, 900, false)
+	tap(t, tt, "Stats")
+	tap(t, tt, "Recents")
+	st := pageState(s, route{kind: "stats"}, func() *statsState { return nil })
+	st.recents.list.ScrollToEnd()
+	arrive(tt)
+	if st.recents.pages != 2 {
+		t.Fatalf("read on, the feed holds %d pages, want 2", st.recents.pages)
+	}
+	tap(t, tt, "Jump to a date")
+	tap(t, tt, ago(2).Format("Mon, Jan 2"))
+	if st.recents.pages != 1 || st.recents.until != dayEnd(ago(2)) {
+		t.Errorf("after the jump the feed holds %d pages from %d, want 1 from the end of the day", st.recents.pages, st.recents.until)
+	}
 }
 
 // A period in the past ends on its own last day: the day calendar under
@@ -307,11 +377,19 @@ func openCustom2(t *testing.T, tt *ui.Tester, name string, last time.Time) *cale
 // The calendar stands under its control and inside the window, at every
 // width; on a narrow window it is as wide as the page.
 func TestTheCalendarStaysInTheWindow(t *testing.T) {
-	for _, w := range []int{340, 420, 640, 900, 1280, 1920} {
+	for _, w := range []int{340, 420, 520, 560, 600, 640, 900, 1280, 1920} {
 		_, tt := datesShell(t, w)
 		tap(t, tt, "Custom")
 		settle(tt)
 		at, panel := place(t, tt, "Custom"), place(t, tt, "Choose a date")
+		// It hangs from its control's left edge, or from its right where
+		// that would run off the window.
+		if w >= bpXS && at.X+datesWidth <= float32(w)-8 && panel.X != at.X {
+			t.Errorf("at %d the calendar begins at %v, its control at %v", w, panel.X, at.X)
+		}
+		if w >= bpXS && at.X+datesWidth > float32(w)-8 && at.X+at.W >= datesWidth+8 && panel.X+panel.W != at.X+at.W {
+			t.Errorf("at %d the calendar ends at %v, its control at %v", w, panel.X+panel.W, at.X+at.W)
+		}
 		if panel.X < 8 || panel.X+panel.W > float32(w)-8 || panel.Y+panel.H > 800-8 || panel.Y < at.Y+at.H {
 			t.Errorf("at %d the calendar is at %+v, its control at %+v", w, panel, at)
 		}
