@@ -831,8 +831,11 @@ func TestStatsPageShots(t *testing.T) {
 		arrive(tt)
 		shot(t, tt, "stats-"+itoa(w))
 		tap(t, tt, "Recents")
-		if !tt.HasText("Today") {
-			t.Errorf("at %d wide, Recents has no Today: %q", w, tt.Texts())
+		// The canned listener may not have played yet today: the feed
+		// then begins at yesterday (the hour after midnight failed
+		// pipeline 3188537814 on "Today" alone).
+		if !tt.HasText("Today") && !tt.HasText("Yesterday") {
+			t.Errorf("at %d wide, Recents has no day: %q", w, tt.Texts())
 		}
 		shot(t, tt, "stats-recents-"+itoa(w))
 		tap(t, tt, "Overview")
