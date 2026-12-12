@@ -134,6 +134,41 @@ func (s *Store) GenreCoverage(f Filter) (known, all int, err error) {
 	return known, all, nil
 }
 
+// GenreCount is how many genres the plays f selects count for: how long
+// the whole of TopGenres is.
+func (s *Store) GenreCount(f Filter) (int, error) {
+	where, args := f.where()
+	var n int
+	err := s.db.QueryRow(
+		`SELECT COUNT(DISTINCT g.genre)
+		 FROM plays p
+		 JOIN play_artists pa ON pa.play_id = p.id AND pa.artist_ref != ''
+		 JOIN artist_genres g ON g.artist_ref = pa.artist_ref
+		 WHERE `+where, args...).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("history: genre count: %w", err)
+	}
+	return n, nil
+}
+
+// GenrePending is how many of the plays f selects credit an artist nobody
+// has asked the genres of yet: while there are any, a genre ranking is
+// still being gathered. An artist known by name alone cannot be asked
+// about and keeps nothing waiting.
+func (s *Store) GenrePending(f Filter) (int, error) {
+	where, args := f.where()
+	var n int
+	err := s.db.QueryRow(
+		`SELECT COUNT(*) FROM plays p WHERE `+where+` AND EXISTS (
+		     SELECT 1 FROM play_artists pa
+		     LEFT JOIN artist_genres_learned l ON l.artist_ref = pa.artist_ref
+		     WHERE pa.play_id = p.id AND pa.artist_ref != '' AND l.artist_ref IS NULL)`, args...).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("history: genres pending: %w", err)
+	}
+	return n, nil
+}
+
 // GenresQuery is what a genre ranking is asked for.
 type GenresQuery struct {
 	Filter
@@ -147,6 +182,11 @@ type Genres struct {
 	Items []TopItem `json:"items"`
 	Known int       `json:"known"`
 	Plays int       `json:"plays"`
+	// Total is how long the whole ranking is, and Pending how many of the
+	// plays credit an artist not asked about yet: zero once the ranking
+	// is all it will be.
+	Total   int `json:"total"`
+	Pending int `json:"pending"`
 }
 
 // Genres answers q.
@@ -159,7 +199,89 @@ func (s *Store) Genres(q GenresQuery) (Genres, error) {
 	if g.Known, g.Plays, err = s.GenreCoverage(q.Filter); err != nil {
 		return Genres{}, err
 	}
+	if g.Total, err = s.GenreCount(q.Filter); err != nil {
+		return Genres{}, err
+	}
+	if g.Pending, err = s.GenrePending(q.Filter); err != nil {
+		return Genres{}, err
+	}
 	return g, nil
+}
+
+// GenreMonths is how many months a genre's page looks back over.
+const GenreMonths = 12
+
+// GenreQuery asks for one genre's page: what it came to in a range, and
+// who and what it was.
+type GenreQuery struct {
+	Genre string
+	Range Range
+	By    Order
+	// Artists and Tracks are how many of each to return; <= 0 means 50.
+	Artists, Tracks int
+	// Now and Loc place the months: the twelve that end with Now's, by
+	// Loc's calendar. A nil Loc is UTC.
+	Now time.Time
+	Loc *time.Location
+}
+
+// GenrePage answers it.
+type GenrePage struct {
+	// Totals is the genre's counted plays in the range, and Plays every
+	// counted play of the range: the genre's share is one over the other.
+	Totals  Totals    `json:"totals"`
+	Plays   int       `json:"plays"`
+	Artists []TopItem `json:"artists"`
+	Tracks  []TopItem `json:"tracks"`
+	// Months is the genre month by month, the oldest first and Now's
+	// last, whatever the range.
+	Months [GenreMonths]Stat `json:"months"`
+}
+
+// Genre answers q.
+func (s *Store) Genre(q GenreQuery) (GenrePage, error) {
+	var out GenrePage
+	var err error
+	fail := func(what string) (GenrePage, error) {
+		return GenrePage{}, fmt.Errorf("history: genre %s: %w", what, err)
+	}
+	f := q.Range.Filter()
+	all, err := s.Totals(f)
+	if err != nil {
+		return fail("plays")
+	}
+	out.Plays = all.Count
+	f.Genre = q.Genre
+	if out.Totals, err = s.Totals(f); err != nil {
+		return fail("totals")
+	}
+	if out.Artists, err = s.TopArtists(f, q.By, q.Artists, 0); err != nil {
+		return fail("artists")
+	}
+	if out.Tracks, err = s.TopTracks(f, q.By, q.Tracks, 0); err != nil {
+		return fail("tracks")
+	}
+	loc := q.Loc
+	if loc == nil {
+		loc = time.UTC
+	}
+	now := q.Now.In(loc)
+	// The first of the month eleven months before this one, to the first
+	// of the next.
+	first := time.Date(now.Year(), now.Month()-(GenreMonths-1), 1, 0, 0, 0, 0, loc)
+	months := Filter{
+		FromMs: first.UnixMilli(), ToMs: first.AddDate(0, GenreMonths, 0).UnixMilli(),
+		MinMsPlayed: CountedMs, Genre: q.Genre,
+	}
+	err = s.each(months, loc, func(at time.Time, ms int64) {
+		if i := (at.Year()-first.Year())*12 + int(at.Month()-first.Month()); i >= 0 && i < GenreMonths {
+			out.Months[i].add(ms)
+		}
+	})
+	if err != nil {
+		return fail("months")
+	}
+	return out, nil
 }
 
 // forgetGenres removes the genres of artists the history no longer has a

@@ -24,6 +24,22 @@ type fixtureStats struct {
 	// plays, when set, are the log's plays in place of fixturePlays: none
 	// at all is the first day's state.
 	plays func(end time.Time) []history.Play
+	// genres, when set, are the genres learned in place of fixtureGenres,
+	// by artist name: an artist left out has not been asked about yet.
+	genres map[string][]string
+}
+
+// fixtureGenres are the genres the history's artists are filed under
+// (aria.fm-wl67.12), by name.
+var fixtureGenres = map[string][]string{
+	"Dayseeker":        {"post-hardcore", "metalcore", "alternative metal", "emo"},
+	"Holding Absence":  {"post-hardcore", "emo", "melodic hardcore", "post-rock"},
+	"Bad Omens":        {"metalcore", "alternative metal", "nu metal"},
+	"ERRA":             {"progressive metalcore", "metalcore", "djent"},
+	"Currents":         {"metalcore", "melodic hardcore"},
+	"Invent Animate":   {"progressive metalcore", "djent", "ambient"},
+	"Make Them Suffer": {"metalcore", "symphonic deathcore"},
+	"Silent Planet":    {"metalcore", "progressive metalcore", "shoegaze"},
 }
 
 // fixtureListened is what the history plays, most played first. Each
@@ -80,7 +96,20 @@ func (f *fixture) statsLog() (*history.Store, error) {
 		if st.plays != nil {
 			plays = st.plays
 		}
-		_, st.err = st.store.RecordBatch(plays(st.end))
+		if _, st.err = st.store.RecordBatch(plays(st.end)); st.err != nil {
+			return
+		}
+		genres := fixtureGenres
+		if st.genres != nil {
+			genres = st.genres
+		}
+		for _, t := range fixtureListened {
+			for _, a := range t.Artists {
+				if filed, asked := genres[a.Name]; asked && st.err == nil {
+					st.err = st.store.SetArtistGenres(a.URI, filed, time.Now())
+				}
+			}
+		}
 	})
 	return st.store, st.err
 }
@@ -240,6 +269,40 @@ func (f *fixture) StatsTop(q history.TopQuery) (*history.TopPage, error) {
 		return nil, err
 	}
 	return &page, nil
+}
+
+// StatsGenres answers from the fixture's play log.
+func (f *fixture) StatsGenres(q history.GenresQuery) (*history.Genres, error) {
+	f.record("stats-genres")
+	if f.statsErr != nil {
+		return nil, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return nil, err
+	}
+	g, err := log.Genres(q)
+	if err != nil {
+		return nil, err
+	}
+	return &g, nil
+}
+
+// StatsGenre answers from the fixture's play log.
+func (f *fixture) StatsGenre(q history.GenreQuery) (*history.GenrePage, error) {
+	f.record("stats-genre:" + q.Genre)
+	if f.statsErr != nil {
+		return nil, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return nil, err
+	}
+	g, err := log.Genre(q)
+	if err != nil {
+		return nil, err
+	}
+	return &g, nil
 }
 
 // StatsFirstPlay is when the fixture's oldest play started.

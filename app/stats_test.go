@@ -258,3 +258,34 @@ func TestStatsTop(t *testing.T) {
 		t.Errorf("no play log: %+v, %v; want ErrNoHistory", page, err)
 	}
 }
+
+// aria.fm-wl67.12. A genre's page is asked of the play log, with the
+// query as given.
+func TestStatsGenre(t *testing.T) {
+	r := newHistoryRig(t)
+	h, err := r.a.playLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	for i, artist := range []string{"a", "b", "a"} {
+		if _, err := h.Record(history.Play{
+			Source: history.SourceApp, Provider: "test", PlayedAtMs: at.UnixMilli() + int64(i)*300_000, MsPlayed: 200_000,
+			TrackRef: "track:" + artist, TrackName: artist, Artists: []history.Artist{{Ref: "artist:" + artist, Name: artist}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.SetArtistGenres("artist:a", []string{"drone"}, at); err != nil {
+		t.Fatal(err)
+	}
+	g, err := r.a.StatsGenre(history.GenreQuery{Genre: "drone", Now: at.AddDate(0, 1, 0), Loc: time.UTC})
+	if err != nil || g == nil || g.Totals.Count != 2 || g.Plays != 3 || len(g.Artists) != 1 || g.Artists[0].Name != "a" ||
+		len(g.Tracks) != 1 || g.Months[history.GenreMonths-2].Count != 2 {
+		t.Fatalf("drone: %+v, %v; want a's two plays of three, in the month before this one", g, err)
+	}
+	a, _, _, _ := lifecycleApp(t)
+	if g, err := a.StatsGenre(history.GenreQuery{Genre: "drone"}); !errors.Is(err, ErrNoHistory) || g != nil {
+		t.Errorf("no play log: %+v, %v; want ErrNoHistory", g, err)
+	}
+}

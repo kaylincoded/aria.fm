@@ -58,6 +58,7 @@ var statsRankings = []struct {
 	{history.KindArtists, "Artists", "Top artists"},
 	{history.KindTracks, "Tracks", "Top tracks"},
 	{history.KindAlbums, "Albums", "Top albums"},
+	{history.KindGenres, "Genres", "Top genres"},
 }
 
 // statsTopKey is the cache key of one page of one ranking.
@@ -136,7 +137,7 @@ func (s *Shell) statsTopPage(c *ui.Context, r route, w float32) {
 	// do. A page is whole lines at every width, so only the ranking's
 	// last line can be short.
 	per := statsColumns(w)
-	if st.kind == history.KindTracks {
+	if st.kind == history.KindTracks || st.kind == history.KindGenres {
 		per = statsTracksPer(w)
 	}
 	lines := (len(items) + per - 1) / per
@@ -188,8 +189,17 @@ func (s *Shell) statsTopPage(c *ui.Context, r route, w float32) {
 			})
 		})
 		gap := float32(20)
-		if st.kind == history.KindTracks {
+		switch st.kind {
+		case history.KindTracks:
 			gap = listGap
+		case history.KindGenres:
+			gap = 0
+		}
+		// The genres' bars are measured against the ranking's first,
+		// which the first page has.
+		var genres statsGenreList
+		if st.kind == history.KindGenres {
+			genres = statsGenreListOf(c, items, by, s.statsGenreCell(w, per))
 		}
 		tail := func() {
 			ui.Column(c.Key("stats-top-tail")).Padding(24-gap, 0, 0, 0).Children(func() {
@@ -201,6 +211,11 @@ func (s *Shell) statsTopPage(c *ui.Context, r route, w float32) {
 					s.skeletonRows(c, 8)
 				case loading || more:
 					s.skeletonRows(c, 2)
+				case len(items) == 0 && st.kind == history.KindGenres:
+					// Plays there may be: what is missing is a genre for
+					// any of them, not yet asked about or never filed.
+					s.emptyState(c, "stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
+						"No genres to show.", "Genres come from the artists you played, as your music service files them.", nil)
 				case len(items) == 0:
 					s.emptyState(c, "stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
 						"Nothing played "+v.quiet(today)+".", "A longer period has more.", nil)
@@ -215,6 +230,8 @@ func (s *Shell) statsTopPage(c *ui.Context, r route, w float32) {
 			switch kind {
 			case history.KindTracks:
 				s.statsTrackLine(c, items, uris, from, per, by, w)
+			case history.KindGenres:
+				s.statsGenreLine(c, items, from, per, genres, by)
 			case history.KindAlbums:
 				s.statsCardRow(c, "stats-top-albums", per, n, func(j int) { s.statsAlbumCard(c, &items[from+j], from+j+1, by) })
 			default:

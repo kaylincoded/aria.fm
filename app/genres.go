@@ -106,3 +106,18 @@ func (a *App) StatsGenres(q history.GenresQuery) (*history.Genres, error) {
 	}
 	return &g, nil
 }
+
+// StatsGenre is one genre's page (aria.fm-wl67.12): what it came to in a
+// range, who and what it was, and its last twelve months. It reads the
+// database, so it is called beside the main thread.
+func (a *App) StatsGenre(q history.GenreQuery) (*history.GenrePage, error) {
+	h, err := a.playLog()
+	if err != nil {
+		return nil, err
+	}
+	g, err := h.Genre(q)
+	if err != nil {
+		return nil, err
+	}
+	return &g, nil
+}

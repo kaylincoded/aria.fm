@@ -110,8 +110,9 @@ func TestTheFourWeeksStandAsACalendar(t *testing.T) {
 
 func TestANarrowCalendarKeepsItsDates(t *testing.T) {
 	// Tall enough that the calendar, last on a narrow page, is all in
-	// view under a header of three lines (aria.fm-wl67.18).
-	s, tt, _ := newTestShell(t, 420, 2400, false)
+	// view under a header of three lines (aria.fm-wl67.18) and a list of
+	// genres, one to a line (aria.fm-wl67.12).
+	s, tt, _ := newTestShell(t, 420, 3000, false)
 	s.b.(*fixture).stats.plays = statsWeek
 	s.nav.reset("stats")
 	arrive(tt)
