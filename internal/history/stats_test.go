@@ -273,3 +273,34 @@ func TestPerDayOfNothing(t *testing.T) {
 		t.Errorf("PerDay on an empty history = %+v err=%v", got, err)
 	}
 }
+
+// aria.fm-wl67.17. A playlist of tracks one, two and one the listener never
+// played: counted, that is plays 1, 2, 3 and 8.
+func TestStatsOfAListOfTracks(t *testing.T) {
+	s := statsFixture(t)
+	list := Filter{MinMsPlayed: CountedMs, TrackRefs: []string{"track:one", "track:two", "track:never"}}
+	got, err := s.Totals(list)
+	if err != nil || got.Count != 4 || got.Ms != 550_000 || got.Tracks != 2 || got.Artists != 2 || got.Albums != 1 {
+		t.Errorf("totals %+v err=%v, want 4 plays, 550 s, 2 tracks, 2 artists, 1 album", got, err)
+	}
+	top, err := s.TopTracks(list, ByCount, 0, 0)
+	if want := [][3]any{{"one", 3, int64(450_000)}, {"two", 1, int64(100_000)}}; err != nil || !reflect.DeepEqual(names(top), want) {
+		t.Errorf("top tracks %v err=%v, want %v", names(top), err, want)
+	}
+	// With a range as well: Tuesday has only play 8 of them.
+	list.FromMs, list.ToMs = ny(2026, 3, 10, 0, 0), ny(2026, 3, 11, 0, 0)
+	if got, err := s.Totals(list); err != nil || got.Count != 1 || got.Ms != 50_000 {
+		t.Errorf("tuesday %+v err=%v, want play 8 alone", got, err)
+	}
+	plays, _, _, err := s.Find(Query{Filter: Filter{TrackRefs: []string{"track:two"}}})
+	if err != nil || !reflect.DeepEqual(seen(plays), [][2]any{play6, play3}) {
+		t.Errorf("the history of the list: %v err=%v", seen(plays), err)
+	}
+	// An empty playlist has been played nothing; no list at all is everything.
+	if got, err := s.Totals(Filter{TrackRefs: []string{}}); err != nil || got.Count != 0 {
+		t.Errorf("an empty list: %+v err=%v, want nothing", got, err)
+	}
+	if got, err := s.Totals(Filter{}); err != nil || got.Count != 8 {
+		t.Errorf("no list: %+v err=%v, want all eight", got, err)
+	}
+}

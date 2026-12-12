@@ -24,6 +24,10 @@ type Filter struct {
 	// TrackRef, ArtistRef and AlbumRef narrow the query to one item. An
 	// artist matches every play it is credited on, features included.
 	TrackRef, ArtistRef, AlbumRef string
+	// TrackRefs narrows the query to a list of tracks, a playlist's for
+	// one. Nil does not narrow; an empty list selects nothing, which is
+	// what an empty playlist has been played (aria.fm-wl67.17).
+	TrackRefs []string
 }
 
 // where is f as a SQL condition on plays aliased p, and its arguments.
@@ -37,6 +41,16 @@ func (f Filter) where() (string, []any) {
 	if f.TrackRef != "" {
 		cond = append(cond, "p.track_ref = ?")
 		args = append(args, f.TrackRef)
+	}
+	if f.TrackRefs != nil {
+		if len(f.TrackRefs) == 0 {
+			cond = append(cond, "0")
+		} else {
+			cond = append(cond, "p.track_ref IN (?"+strings.Repeat(",?", len(f.TrackRefs)-1)+")")
+			for _, ref := range f.TrackRefs {
+				args = append(args, ref)
+			}
+		}
 	}
 	if f.AlbumRef != "" {
 		cond = append(cond, "p.album_ref = ?")
