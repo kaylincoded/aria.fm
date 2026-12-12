@@ -134,3 +134,52 @@ func TestSDKSearchProtoJSON(t *testing.T) {
 		}
 	}
 }
+
+// A search of one kind says how to read on: where the service puts the
+// next page, and how long the list is. One of several kinds says nothing,
+// having several lists (aria.fm-0hrx.6).
+func TestSDKSearchSaysHowToReadOn(t *testing.T) {
+	if page := SDKSearch(searchFixture(), "").GetPage(); page != nil {
+		t.Errorf("a search of four kinds has one page of its own: %v", page)
+	}
+	if page := SDKSearch(nil, "").GetPage(); page != nil {
+		t.Errorf("no answer has a page: %v", page)
+	}
+	item := types.Album{ID: "al1", Name: "Album", URI: "svc:album:al1"}
+	for _, c := range []struct {
+		name, next string
+		total      int
+		cursor     string
+	}{
+		// The service names the next page; its offset is the cursor even
+		// when it is not this page's plus what was asked for.
+		{"more", "https://example.test/v1/search?query=a&type=album&offset=10&limit=10", 431, "10"},
+		{"more, further on", "https://example.test/v1/search?offset=40&limit=20&type=album", 431, "40"},
+		{"the last page", "", 7, ""},
+		{"a next that says nothing", "https://example.test/v1/search?type=album", 7, ""},
+		{"a next that is no address", "%zz", 7, ""},
+		{"a next back at the start", "https://example.test/v1/search?offset=0", 7, ""},
+	} {
+		r := SDKSearch(&types.SearchResults{Albums: &types.AlbumsPage{Items: []types.Album{item}, Next: c.next, Total: c.total}}, "")
+		page := r.GetPage()
+		if page == nil || page.GetNextCursor() != c.cursor || page.Total == nil || int(page.GetTotal()) != c.total {
+			t.Errorf("%s: page %v, want cursor %q of %d", c.name, page, c.cursor, c.total)
+		}
+	}
+	// Each kind's own list is read, whichever the one kind is.
+	next := "https://example.test/v1/search?offset=20"
+	for name, r := range map[string]*types.SearchResults{
+		"tracks":    {Tracks: &types.TracksPage{Next: next, Total: 3}},
+		"artists":   {Artists: &types.ArtistsPage{Next: next, Total: 3}},
+		"playlists": {Playlists: &types.PlaylistsPage{Next: next, Total: 3}},
+	} {
+		if page := SDKSearch(r, "").GetPage(); page.GetNextCursor() != "20" || page.GetTotal() != 3 {
+			t.Errorf("%s: page %v, want cursor 20 of 3", name, page)
+		}
+	}
+	// A total the service got wrong below zero is none.
+	r := SDKSearch(&types.SearchResults{Tracks: &types.TracksPage{Total: -4}}, "")
+	if r.GetPage().GetTotal() != 0 {
+		t.Errorf("a negative total reads as %d", r.GetPage().GetTotal())
+	}
+}

@@ -132,17 +132,28 @@ func TestSearchCardNavigatesAndMenus(t *testing.T) {
 	}
 }
 
-// A query with no results of the active kind says so, naming the kind.
+// A query with no results says so: All for every kind, with no other tab
+// to send anyone to, and a kind's tab naming the kind.
 func TestSearchNoResults(t *testing.T) {
 	_, tt, _ := openSearch(t, 1280, 800)
 	typeSearch(tt, "zzz", searchDebounce)
-	if !tt.HasText("No tracks for “zzz”") {
+	if !shows(tt, "No results for “zzz”") || !shows(tt, "Try a different spelling.") {
 		t.Errorf("empty search: %q", tt.Texts())
 	}
-	if !tt.HasText("Try a different spelling, or switch tabs to look in another category.") {
-		t.Errorf("no hint under the empty state: %q", tt.Texts())
+	if shows(tt, "Top result") || shows(tt, "Tracks") && tt.HasText("Show all") {
+		t.Errorf("an empty search drew parts of All: %q", tt.Texts())
 	}
 	shot(t, tt, "search-empty-1280")
+	for _, tab := range [][2]string{{"TRACKS", "tracks"}, {"ALBUMS", "albums"}, {"ARTISTS", "artists"}, {"PLAYLISTS", "playlists"}} {
+		if err := tt.Click(tab[0]); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if !shows(tt, "No "+tab[1]+" for “zzz”") ||
+			!shows(tt, "Try a different spelling, or switch tabs to look in another category.") {
+			t.Errorf("%s with nothing: %q", tab[0], tt.Texts())
+		}
+	}
 }
 
 // The clear × empties the field and the results go with it.
@@ -263,11 +274,13 @@ func TestSearchSkeletonHoldsWhileTyping(t *testing.T) {
 	release := b.hold("ni")
 	defer release()
 	// The skeleton's placeholder bars are the secondary color; count them in
-	// the results area, clear of the field and the tabs.
+	// the results area, clear of the field and the tabs, and of All's round
+	// pictures (the top result's at the left, the first artist's below),
+	// which stand on that color.
 	bars := func() int {
 		img := tt.Image()
 		sc := float32(img.Bounds().Dx()) / 1280
-		area := image.Rect(int(260*sc), int(260*sc), int(700*sc), int(560*sc))
+		area := image.Rect(int(380*sc), int(260*sc), int(700*sc), int(500*sc))
 		return countColor(img, area, s.k.Secondary)
 	}
 	empty := bars()

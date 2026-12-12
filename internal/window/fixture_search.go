@@ -2,6 +2,7 @@ package window
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	sdk "aria.fm/sdk/schema/v1alpha1"
@@ -14,39 +15,73 @@ import (
 // pins above it — is the Library tabs' (fixture_librarytabs.go).
 
 // Search matches the canned catalog on the title, the artists and the
-// album, as a stub provider: enough of each kind for the four tabs and the
+// album, as a stub provider: enough of each kind for the tabs and the
 // palette's four groups, none of it in the fixture's library, which the
 // palette drops from the catalog groups (P4).
+//
+// It pages as the provider does (aria.fm-0hrx.6): limit of each kind asked
+// for from offset on, and for a search of one kind where the list goes on
+// and how long it is. searchServes, when set, is the most it serves to a
+// page whatever it was asked for, which a service is free to do.
 func (f *fixture) Search(query string, kinds []string, limit, offset int) (*sdk.SearchResponse, error) {
-	f.record("search")
+	if len(kinds) == 1 {
+		f.record("search:" + kinds[0] + ":" + itoa(offset))
+	} else {
+		f.record("search")
+	}
+	if f.searchErr != nil && offset > 0 {
+		return nil, f.searchErr
+	}
 	q := normQuery(query)
+	if f.searchServes > 0 {
+		limit = min(limit, f.searchServes)
+	}
 	r := &sdk.SearchResponse{}
-	n := 0
-	for _, t := range fixtureCatalogTracks {
-		if n < limit && catalogHit(q, t.GetTitle(), t.GetAlbum().GetTitle(), t.GetArtists()) {
-			r.Items = append(r.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Track{Track: t}})
-			n++
+	total := 0
+	// list adds the hits of one kind from offset on, limit of them, and
+	// counts them all.
+	list := func(kind string, n int, hit func(i int) bool, add func(i int)) {
+		if len(kinds) > 0 && !slices.Contains(kinds, kind) {
+			return
+		}
+		total = 0
+		for i := range n {
+			if !hit(i) {
+				continue
+			}
+			if total >= offset && total < offset+limit {
+				add(i)
+			}
+			total++
 		}
 	}
-	n = 0
-	for _, a := range fixtureCatalogArtists {
-		if n < limit && catalogHit(q, a.GetName(), "", nil) {
-			r.Items = append(r.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Artist{Artist: a}})
-			n++
-		}
-	}
-	n = 0
-	for _, a := range fixtureCatalogAlbums {
-		if n < limit && catalogHit(q, a.GetTitle(), "", a.GetArtists()) {
-			r.Items = append(r.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Album{Album: a}})
-			n++
-		}
-	}
-	n = 0
-	for _, p := range fixtureCatalogPlaylists {
-		if n < limit && catalogHit(q, p.GetTitle(), "", nil) {
-			r.Items = append(r.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Playlist{Playlist: p}})
-			n++
+	list("track", len(fixtureCatalogTracks), func(i int) bool {
+		t := fixtureCatalogTracks[i]
+		return catalogHit(q, t.GetTitle(), t.GetAlbum().GetTitle(), t.GetArtists())
+	}, func(i int) {
+		r.Items = append(r.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Track{Track: fixtureCatalogTracks[i]}})
+	})
+	list("artist", len(fixtureCatalogArtists), func(i int) bool {
+		return catalogHit(q, fixtureCatalogArtists[i].GetName(), "", nil)
+	}, func(i int) {
+		r.Items = append(r.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Artist{Artist: fixtureCatalogArtists[i]}})
+	})
+	list("album", len(fixtureCatalogAlbums), func(i int) bool {
+		a := fixtureCatalogAlbums[i]
+		return catalogHit(q, a.GetTitle(), "", a.GetArtists())
+	}, func(i int) {
+		r.Items = append(r.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Album{Album: fixtureCatalogAlbums[i]}})
+	})
+	list("playlist", len(fixtureCatalogPlaylists), func(i int) bool {
+		return catalogHit(q, fixtureCatalogPlaylists[i].GetTitle(), "", nil)
+	}, func(i int) {
+		r.Items = append(r.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Playlist{Playlist: fixtureCatalogPlaylists[i]}})
+	})
+	if len(kinds) == 1 {
+		n := uint32(total)
+		r.Page = &sdk.PageInfo{Total: &n}
+		if offset+limit < total {
+			r.Page.NextCursor = itoa(offset + limit)
 		}
 	}
 	return r, nil
@@ -105,6 +140,29 @@ var (
 			Owner: &sdk.Owner{DisplayName: "aria.fm"}, TotalItems: 48, Artwork: sdkArt("fixture:cover:0")},
 	}
 )
+
+// A search for "lumen" has more of three kinds than a page holds, so the
+// tabs have something to read on into (aria.fm-0hrx.6): forty-five tracks,
+// twenty-seven albums and twenty-three artists, each numbered in the
+// order the provider ranks it.
+func init() {
+	for i := range 45 {
+		n := pad2(i + 1)
+		fixtureCatalogTracks = append(fixtureCatalogTracks,
+			catalogTrack("ct-lumen-"+n, "Lumen "+n, "Lumen Atlas", "ar-lumen-01", "Lumen Choir 01", 180_000+i*1_000, i%3))
+	}
+	for i := range 27 {
+		n := pad2(i + 1)
+		fixtureCatalogAlbums = append(fixtureCatalogAlbums,
+			catalogAlbum("ca-lumen-"+n, "Lumen Atlas "+n, "ar-lumen-01", "Lumen Choir 01", 1990+i, i%3))
+	}
+	for i := range 23 {
+		n := pad2(i + 1)
+		fixtureCatalogArtists = append(fixtureCatalogArtists, &sdk.Artist{
+			Refs: sdkCredit("ar-lumen-"+n, "").GetRefs(), Name: "Lumen Choir " + n, Artwork: sdkArt(fmt.Sprintf("fixture:cover:%d", i%3)),
+		})
+	}
+}
 
 func catalogTrack(id, title, album, artistID, artist string, ms, cover int) *sdk.Track {
 	return &sdk.Track{
