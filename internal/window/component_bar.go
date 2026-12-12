@@ -306,7 +306,12 @@ func (s *Shell) transport(c *ui.Context, m *barMotion, md, idle, parked bool) {
 			s.togglePlay()
 		}
 		play.Children(func() { ui.Icon(c, solidIcon(glyph)).FontSize(16).TextColor(k.PrimaryFg) })
-		if controlSpring(c, s.glyph(c, "next", "skip-forward", "Next", 18, theme.WithAlpha(k.Foreground, 0.8), true).Disabled(off).Opacity(dim(off, 0.4))).Clicked() {
+		next := s.glyph(c, "next", "skip-forward", "Next", 18, theme.WithAlpha(k.Foreground, 0.8), true)
+		if tip := s.nextTip(); tip != "" {
+			// Hovering it names what it goes to (aria.fm-0hrx.15).
+			next.Tooltip(tip)
+		}
+		if controlSpring(c, next.Disabled(off).Opacity(dim(off, 0.4))).Clicked() {
 			s.runQuiet("next", s.b.Next)
 		}
 		if md {

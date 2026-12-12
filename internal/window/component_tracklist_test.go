@@ -379,7 +379,7 @@ func TestQueueListIsWindowedAndReopensAtTheTop(t *testing.T) {
 	s.b = &longQueue{fixture: s.b.(*fixture), q: q}
 	s.queueOpen = true
 	restPage(tt)
-	for _, want := range []string{"NOW PLAYING", "NEXT UP (2000)", "Track 0"} {
+	for _, want := range []string{"NOW PLAYING", "NEXT UP", "Track 0"} {
 		if !tt.HasText(want) {
 			t.Errorf("no %q among %q", want, tt.Texts())
 		}

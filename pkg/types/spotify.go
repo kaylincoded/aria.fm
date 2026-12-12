@@ -159,6 +159,22 @@ type Queue struct {
 	// the album and autoplay's picks don't count, since the badge answers
 	// "what did I queue" (aria.fm-bq4w).
 	Queued int `json:"queued"`
+	// QueuedAt is where in Queue those tracks are, in order: the panel
+	// lists them first and the rest after (aria.fm-0hrx.15). They are the
+	// first Queued entries except when adds are parked behind another
+	// device's list.
+	QueuedAt []int `json:"queued_at,omitempty"`
+	// Context is what the rest of Queue comes from, when that is known.
+	Context *QueueContext `json:"context,omitempty"`
+}
+
+// QueueContext is the album, playlist or artist a queue goes on from once
+// the hand-queued tracks have played, with its name for the panel's
+// heading (aria.fm-0hrx.15).
+type QueueContext struct {
+	Type string `json:"type"` // PlaybackContext's
+	URI  string `json:"uri"`
+	Name string `json:"name"`
 }
 
 // StationView is a snapshot of a radio station for the "Go to radio" browse

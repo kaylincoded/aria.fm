@@ -36,7 +36,7 @@ func (a *App) GetQueue() (*types.Queue, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.withCounts(a.withPending(q)), nil
+	return a.withContext(a.withCounts(a.withPending(q))), nil
 }
 
 // withPending appends the parked queue to a Spotify snapshot, synthesising
@@ -61,7 +61,8 @@ func (a *App) withCounts(q *types.Queue) *types.Queue {
 	if q == nil {
 		return nil
 	}
-	q.Queued = a.countQueued(q)
+	q.QueuedAt = a.userQueuedAt(q)
+	q.Queued = len(q.QueuedAt)
 	return q
 }
 
@@ -157,30 +158,35 @@ func (a *App) countQueued(q *types.Queue) int {
 	return a.countUserQueued(q)
 }
 
-// countUserQueued reports how many entries of q were queued by hand, and
-// prunes the record to what is still there; the queue is the only signal
-// that a hand-queued track has played.
+// countUserQueued reports how many entries of q were queued by hand.
 func (a *App) countUserQueued(q *types.Queue) int {
+	return len(a.userQueuedAt(q))
+}
+
+// userQueuedAt reports which entries of q were queued by hand, by their
+// place in it, and prunes the record to what is still there; the queue is
+// the only signal that a hand-queued track has played.
+func (a *App) userQueuedAt(q *types.Queue) []int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if len(a.userQueued) == 0 || q == nil {
-		return 0
+		return nil
 	}
 	remaining := make(map[string]int, len(a.userQueued))
 	for uri, n := range a.userQueued {
 		remaining[uri] = n
 	}
 	still := make(map[string]int, len(a.userQueued))
-	count := 0
-	for _, t := range q.Queue {
+	var at []int
+	for i, t := range q.Queue {
 		if remaining[t.URI] > 0 {
 			remaining[t.URI]--
 			still[t.URI]++
-			count++
+			at = append(at, i)
 		}
 	}
 	a.userQueued = still
-	return count
+	return at
 }
 
 // queueSettling reports whether a playback switch is still in flight, during

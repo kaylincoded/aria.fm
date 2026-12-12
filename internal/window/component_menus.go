@@ -126,6 +126,7 @@ func (s *Shell) buildAlbumMenu(a *types.Album, goToRadio, hint bool) []menuItem 
 	}
 	items := []menuItem{
 		{label: label, check: saved, onSelect: func() { s.toggleSaved(libAlbum, id, "Could not update library") }},
+		s.queueAlbumItem(a),
 		s.startRadioItem(uri),
 	}
 	if goToRadio {
@@ -214,7 +215,7 @@ func (s *Shell) playlistMenu(p *types.Playlist, onEdit, onDelete func()) []menuI
 			s.menuEnsure(libPlaylist, id)
 		}
 	}
-	items = append(items, s.startRadioItem(uri), s.goToRadioItem(uri))
+	items = append(items, s.queuePlaylistItem(p), s.startRadioItem(uri), s.goToRadioItem(uri))
 	if id != "" {
 		items = append(items, menuSep(), s.copyLinkItem("Copy link to playlist", playlistURL(id)))
 	}

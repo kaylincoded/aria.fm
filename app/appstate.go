@@ -112,6 +112,14 @@ type queueTrack struct {
 	// Guarded by mu.
 	queueSettleUntil  time.Time
 	queueSettleTarget string
+	// queueContext is the last context a queue was said to go on from, with
+	// the name read for it, so a name is read once for an album or a
+	// playlist and not on every snapshot (aria.fm-0hrx.15). A name that
+	// could not be read is kept as no name until queueContextRetry, so a
+	// playlist the service will not show is not asked for at every poll.
+	// Guarded by mu.
+	queueContext      types.QueueContext
+	queueContextRetry time.Time
 }
 
 // radioTrack is the active radio station.
