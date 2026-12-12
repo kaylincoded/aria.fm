@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/history"
 )
 
 // aria.fm-wl67.10: Preferences ▸ History.
@@ -184,7 +186,7 @@ func TestExportNeedsSomewhereToSave(t *testing.T) {
 
 // Delete asks first, saying how much goes, and Cancel leaves it all.
 func TestDeleteHistoryAsksFirst(t *testing.T) {
-	s, tt, calls, _ := historyPrefs(t, 1280, 800)
+	s, tt, calls, to := historyPrefs(t, 1280, 800)
 	n := held(t, s)
 	ask := "Delete all " + plural(n, "play") + " from the listening history?"
 	if tt.HasText(ask) || tt.HasText("Delete all") {
@@ -201,17 +203,39 @@ func TestDeleteHistoryAsksFirst(t *testing.T) {
 	if got := called(calls); slices.Contains(got, "delete-history") || held(t, s) != n || tt.HasText(ask) {
 		t.Errorf("Cancel left %d of %d plays, the question up %v, calls %q", held(t, s), n, tt.HasText(ask), got)
 	}
+	// One more play is recorded before it is asked again: the question
+	// counts afresh each time it is put.
+	log, err := s.b.(*fixture).statsLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added, err := log.Record(history.Play{
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: 200_000, PlayedAtMs: time.Now().UnixMilli(),
+		TrackRef: "fixture:track:one-more", TrackName: "One More",
+	}); err != nil || !added {
+		t.Fatalf("one more play: %v, %v", added, err)
+	}
+	ask = "Delete all " + plural(n+1, "play") + " from the listening history?"
 	// Asked again and confirmed, it all goes, and the pages that had read
 	// it read again.
 	s.cache["stats:probe"] = &loaded{done: true}
 	s.cache["own:probe"] = &loaded{done: true}
 	tap(t, tt, "Delete")
 	settle(tt)
+	if !tt.HasText(ask) {
+		t.Fatalf("asked again with one more play, want %q: %q", ask, tt.Texts())
+	}
 	tap(t, tt, "Delete all")
 	awaitCall(t, calls, "delete-history")
 	settle(tt)
-	if held(t, s) != 0 || tt.HasText(ask) || !tt.HasText("Listening history deleted") {
-		t.Errorf("confirmed, %d plays are left, the question up %v: %q", held(t, s), tt.HasText(ask), tt.Texts())
+	if held(t, s) != 0 || !tt.HasText("Listening history deleted") {
+		t.Errorf("confirmed, %d plays are left: %q", held(t, s), tt.Texts())
+	}
+	// The question is answered, and gone: nothing stands under the row.
+	for _, gone := range []string{"Delete all", "Cancel", "The listening history is empty."} {
+		if tt.HasText(gone) {
+			t.Errorf("after the delete %q still stands: %q", gone, tt.Texts())
+		}
 	}
 	if _, kept := s.cache["stats:probe"]; kept {
 		t.Errorf("what Stats had read of the history was kept")
@@ -222,6 +246,27 @@ func TestDeleteHistoryAsksFirst(t *testing.T) {
 	// Recording goes on: it was the history that went, not the switch.
 	if s.prefs().settings.History.Off {
 		t.Errorf("the delete switched recording off")
+	}
+	// The tab is free again: an export still goes out, and asked to delete
+	// what is no longer there, it says there is nothing and offers only
+	// the way out.
+	called(calls)
+	*to = filepath.Join(t.TempDir(), "after.csv")
+	export(t, tt)
+	if got := next(t, calls); !strings.HasPrefix(got, "export-history:") {
+		t.Errorf("after a delete, Export asked %q of the backend", got)
+	}
+	settle(tt)
+	tap(t, tt, "Delete")
+	settle(tt)
+	if !tt.HasText("The listening history is empty.") || tt.HasText("Delete all") || tt.HasText("Cancel") {
+		t.Fatalf("asked to delete an empty history: %q", tt.Texts())
+	}
+	// The line's own Close, at its right end: the dialog has one too.
+	clickToggle(t, tt, 1280, "The listening history is empty.")
+	settle(tt)
+	if tt.HasText("The listening history is empty.") || !tt.HasText("Delete history") {
+		t.Errorf("Close did not take the line down and leave the tab: %q", tt.Texts())
 	}
 }
 
