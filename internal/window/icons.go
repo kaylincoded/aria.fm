@@ -40,6 +40,19 @@ func glyph(name string, filled bool) *ui.SVG {
 	return svg
 }
 
+// quarterNote is the Stats Tracks tile's glyph. Lucide has no single note,
+// so it is drawn here as the approved mock draws it: a solid head tilted
+// -22°, its stem rising from the head's right side (aria.fm-wl67.28).
+func quarterNote() *ui.SVG {
+	if quarterNoteSVG == nil {
+		quarterNoteSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
+			`<ellipse cx="9" cy="17.6" rx="3.6" ry="2.6" transform="rotate(-22 9 17.6)" fill="currentColor"/><path d="M12.3 16.6V3.5"/></svg>`))
+	}
+	return quarterNoteSVG
+}
+
+var quarterNoteSVG *ui.SVG
+
 // thinIcon is a glyph at a stroke width other than lucide's 2, as
 // strokeWidth={1.25} draws it.
 func thinIcon(name string, width float32) *ui.SVG {

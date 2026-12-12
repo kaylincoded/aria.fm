@@ -5,12 +5,15 @@ package window
 // lucideGen is every glyph tools/icons.txt names, by kebab name.
 var lucideGen = map[string]string{
 	"alert-triangle":       `<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>`,
+	"arrow-down-right":     `<path d="m7 7 10 10"/><path d="M17 7v10H7"/>`,
+	"arrow-up-right":       `<path d="M7 7h10v10"/><path d="M7 17 17 7"/>`,
 	"calendar":             `<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>`,
 	"chart-no-axes-column": `<path d="M5 21v-6"/><path d="M12 21V3"/><path d="M19 21V9"/>`,
 	"check":                `<path d="M20 6 9 17l-5-5"/>`,
 	"chevron-down":         `<path d="m6 9 6 6 6-6"/>`,
 	"chevron-left":         `<path d="m15 18-6-6 6-6"/>`,
 	"chevron-right":        `<path d="m9 18 6-6-6-6"/>`,
+	"clock":                `<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>`,
 	"cloud-off":            `<path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057"/><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78"/><path d="m2 2 20 20"/>`,
 	"database":             `<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>`,
 	"disc-3":               `<circle cx="12" cy="12" r="10"/><path d="M6 12c0-1.7.7-3.2 1.8-4.2"/><circle cx="12" cy="12" r="2"/><path d="M18 12c0 1.7-.7 3.2-1.8 4.2"/>`,

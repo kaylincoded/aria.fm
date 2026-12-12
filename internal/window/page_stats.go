@@ -121,9 +121,15 @@ var (
 	text15 = textPx(15)
 )
 
-// statsTotalMin is the narrowest a card of the totals is in a row of five:
-// room for 12,345 at full size.
+// statsTotalMin is the narrowest a column of the totals is in a row of
+// all of them: the Recap's four, or the Overview's six, Minutes taking two
+// (aria.fm-wl67.28).
 const statsTotalMin = 160
+
+// statsTileMin is the narrowest a column of the Overview's six is: the
+// approved mock's at a 1,000-wide page is 148, and a number too long for
+// it is set smaller (aria.fm-wl67.28).
+const statsTileMin = 140
 
 // statsColumns is how many artist or album cards stand in a row: six on a
 // wide window, as the canvas has, and the Library's count below that.
@@ -626,105 +632,178 @@ type statsTotal struct {
 	word, rest string
 	// strong draws word in the foreground: a rise.
 	strong bool
+	// glyph makes the card a tile, as the Overview's are (aria.fm-wl67.28):
+	// the glyph in a rose chip before the label, and word a change in a
+	// pill, after an arrow that says which way, dir, it went.
+	glyph *ui.SVG
+	dir   int
+	// hero is the tile two columns wide, its number larger, its change
+	// spelled out where it stands in a row of all of them.
+	hero bool
 }
 
 // statsTotals is the Overview's band of five numbers, each over how it
-// moved against the range before.
+// moved against the range before: Minutes the hero and four beside it
+// (aria.fm-wl67.28).
 func (s *Shell) statsTotals(c *ui.Context, st *statsState, o *history.Overview, w float32) {
 	t, p := o.Totals, o.Previous
 	before := " " + st.before()
-	moved := func(label string, now, was int64) statsTotal {
-		cell := statsTotal{label: label, value: now, rest: before}
+	moved := func(label string, glyph *ui.SVG, now, was int64) statsTotal {
+		cell := statsTotal{label: label, value: now, rest: before, glyph: glyph}
 		if change, ok := history.Change(now, was); ok && o.HasPrevious {
 			cell.word = statsChange(change)
-			cell.strong = change > 0
+			cell.dir = 1
+			if change < 0 {
+				cell.dir = -1
+			}
 		}
 		return cell
 	}
+	minutes := moved("Minutes", icon("clock"), t.Ms/60_000, p.Ms/60_000)
+	minutes.hero = true
 	s.statsBand(c, "stats-totals", w, []statsTotal{
-		moved("Minutes", t.Ms/60_000, p.Ms/60_000),
-		moved("Plays", int64(t.Count), int64(p.Count)),
-		moved("Tracks", int64(t.Tracks), int64(p.Tracks)),
-		moved("Artists", int64(t.Artists), int64(p.Artists)),
-		moved("Albums", int64(t.Albums), int64(p.Albums)),
-	}, []int{2, 3})
+		minutes,
+		moved("Plays", solidIcon("play"), int64(t.Count), int64(p.Count)),
+		moved("Tracks", quarterNote(), int64(t.Tracks), int64(p.Tracks)),
+		moved("Artists", icon("user"), int64(t.Artists), int64(p.Artists)),
+		moved("Albums", icon("disc-3"), int64(t.Albums), int64(p.Albums)),
+	}, []int{1, 2, 2})
 }
 
-// statsBand is a band of totals: one row where each card is statsTotalMin
-// wide or more, and below that the rows of narrow, each complete.
+// The Overview's tiles (aria.fm-wl67.28): one height whatever is in them,
+// the change line one pill tall.
+const (
+	statsTileH    = 148
+	statsPillH    = 20
+	statsArrow    = 14
+	statsArrowGap = 6
+	statsPillPadX = 8
+)
+
+// statsBand is a band of totals: one row where each column is
+// statsTotalMin wide or more (statsTileMin for tiles), the hero taking two
+// columns and the gap between them, and below that the rows of narrow,
+// each complete.
 //
 // The cards are one height whatever the period and whatever moved
 // (aria.fm-wl67.20): the line under a number is always there and is one
 // line. A number with nothing to say of it leaves the line empty: nothing
-// to report is not reported. Where the narrowest card cannot hold a whole
-// line, "+18% vs the 4 weeks before", every card gives the word alone and
-// says the rest when pointed at.
+// to report is not reported. Where a card cannot hold a whole line, "+18%
+// vs the 4 weeks before", it gives the word alone and says the rest when
+// pointed at; the Overview's small tiles always do, and its hero spells
+// the line out only in a row of all five.
 //
 // How many stand in a row follows the room the page has, not the numbers,
 // so a period with longer numbers is laid out as any other; a number too
 // long for its card is set smaller on the same line, never cut short.
 func (s *Shell) statsBand(c *ui.Context, key string, w float32, cells []statsTotal, narrow []int) {
-	k := &s.k
 	const gap, padX = 12, 20
+	tiled := cells[0].glyph != nil
+	span := func(ce statsTotal) float32 {
+		if ce.hero {
+			return 2
+		}
+		return 1
+	}
 	inner := s.pageWidth(w) - 2*libraryPadX(w) - scrollGutter
+	var cols float32
+	for _, ce := range cells {
+		cols += span(ce)
+	}
+	least := float32(statsTotalMin)
+	if tiled {
+		least = statsTileMin
+	}
 	rows := []int{len(cells)}
-	if inner < float32(len(cells))*statsTotalMin+float32(len(cells)-1)*gap {
+	if inner < cols*least+(cols-1)*gap {
 		rows = narrow
 	}
-	across := float32(slices.Max(rows))
-	room := (inner-gap*(across-1))/across - 2*padX - 2
+	one := len(rows) == 1
+	// Each card's room, the narrowest of its kind: a row's columns share
+	// what its gaps leave, and a card takes its span of them and the gaps
+	// between.
+	heroRoom, room := float32(math.MaxFloat32), float32(math.MaxFloat32)
+	next := 0
+	for _, n := range rows {
+		var across float32
+		for _, ce := range cells[next : next+n] {
+			across += span(ce)
+		}
+		col := (inner - gap*(across-1)) / across
+		for _, ce := range cells[next : next+n] {
+			r := span(ce)*col + (span(ce)-1)*gap - 2*padX - 2
+			if ce.hero {
+				heroRoom = min(heroRoom, r)
+			} else {
+				room = min(room, r)
+			}
+		}
+		next += n
+	}
+	measure := func(text string, px float32, weight int) float32 {
+		need, _ := c.MeasureText(0, ui.Span{Text: text, Font: fontSans, Size: px, Weight: weight, LetterSpacing: bodyTracking})
+		return need
+	}
+	// The pill a change is drawn in, and the arrow before it.
+	pillW := func(ce statsTotal) float32 {
+		if ce.word == "" {
+			return 0
+		}
+		return statsArrow + statsArrowGap + measure(ce.word, textXS.px, 500) + 2*statsPillPadX
+	}
 	// The numbers share one size: the largest at which the longest fits.
-	// Their line is the one text-4xl is drawn on here, the font's own
-	// height at 36, whatever the size: a smaller number leaves the card
-	// as tall.
-	size := textSize{line: 44}
-	size.px = statsFit(room, func(px float32) float32 {
+	// Their line is one height whatever the size: a smaller number leaves
+	// the card as tall. The hero's is its own, beside its change.
+	size, hero := textSize{line: 44}, textSize{line: 60}
+	top := float32(36)
+	if tiled {
+		top = 40
+	}
+	size.px = statsFit(room, top, func(px float32) float32 {
 		var widest float32
 		for _, ce := range cells {
-			need, _ := c.MeasureText(0, ui.Span{Text: comma(int(ce.value)), Font: fontSans, Size: px, Weight: 300, LetterSpacing: bodyTracking})
-			widest = max(widest, need)
+			if !ce.hero {
+				widest = max(widest, measure(comma(int(ce.value)), px, 300))
+			}
 		}
 		return widest
 	})
 	spelled := true
 	for _, ce := range cells {
-		if ce.word == "" {
+		if ce.hero {
+			reserve := float32(0)
+			if ce.word != "" {
+				reserve = 12 + pillW(ce)
+			}
+			hero.px = statsFit(heroRoom-reserve, 56, func(px float32) float32 { return measure(comma(int(ce.value)), px, 300) })
 			continue
 		}
-		need, _ := c.MeasureText(0, ui.Span{Text: ce.word + ce.rest, Font: fontSans, Size: textXS.px, LetterSpacing: bodyTracking})
-		spelled = spelled && need <= room
+		if ce.word != "" && measure(ce.word+ce.rest, textXS.px, 0) > room {
+			spelled = false
+		}
 	}
-	cell := func(ce statsTotal) {
-		ui.Column(c).Key(ce.label).Grow(1).Basis(0).MinWidth(0).Padding(18, padX, 18, padX).Gap(6).Radius(roundMD).
-			BorderWidth(1).BorderColor(k.Border).Children(func() {
-			text10.on(ui.Text(c, strings.ToUpper(ce.label))).LetterSpacing(0.1 * text10.px).
-				Font(fontMono).TextColor(k.MutedForeground)
-			size.on(ui.Text(c, comma(int(ce.value)))).FontWeight(300).FontFeatures("tnum").SingleLine()
-			ui.Row(c).Key("moved").Height(textXS.line).MinWidth(0).Children(func() {
-				if ce.word == "" {
-					return
-				}
-				ink := k.MutedForeground
-				if ce.strong {
-					ink = k.Foreground
-				}
-				spans := []ui.Span{{Text: ce.word, Color: ink}}
-				if spelled {
-					spans = append(spans, ui.Span{Text: ce.rest, Color: k.MutedForeground})
-				}
-				line := textXS.on(ui.RichText(c, spans...)).FontFeatures("tnum").SingleLine().MinWidth(0)
-				if !spelled {
-					line.Tooltip(ce.word + ce.rest)
-				}
-			})
-		})
+	// The hero says against what only in a row of all five, and where the
+	// whole line fits beside its number.
+	heroSpelled := func(ce statsTotal) bool {
+		if !one || ce.word == "" {
+			return false
+		}
+		need := measure(comma(int(ce.value)), hero.px, 300) + 12 + pillW(ce) + 8 + measure(strings.TrimSpace(ce.rest), text13.px, 0)
+		return need <= heroRoom
 	}
 	ui.Column(c.Key(key)).Gap(gap).Children(func() {
 		next := 0
 		for ri, n := range rows {
 			ui.Row(c).Key(ri).Gap(gap).AlignItems(ui.Stretch).Children(func() {
 				for _, ce := range cells[next : next+n] {
-					cell(ce)
+					switch {
+					case ce.hero:
+						s.statsTile(c, ce, hero, padX, heroSpelled(ce))
+					case tiled:
+						s.statsTile(c, ce, size, padX, false)
+					default:
+						s.statsCard(c, ce, size, padX, spelled)
+					}
 				}
 			})
 			next += n
@@ -732,12 +811,133 @@ func (s *Shell) statsBand(c *ui.Context, key string, w float32, cells []statsTot
 	})
 }
 
-// statsFit is the largest of the totals' sizes at which what is measured
-// fits the room, and the smallest where none does.
-func statsFit(room float32, measure func(px float32) float32) float32 {
-	sizes := []float32{36, 30, 24, 20, 16}
+// statsCard is a card of the Recap's band: its label, its number, and the
+// line under it, the word alone where the line does not fit.
+func (s *Shell) statsCard(c *ui.Context, ce statsTotal, size textSize, padX float32, spelled bool) {
+	k := &s.k
+	ui.Column(c).Key(ce.label).Grow(1).Basis(0).MinWidth(0).Padding(18, padX, 18, padX).Gap(6).Radius(roundMD).
+		BorderWidth(1).BorderColor(k.Border).Children(func() {
+		text10.on(ui.Text(c, strings.ToUpper(ce.label))).LetterSpacing(0.1 * text10.px).
+			Font(fontMono).TextColor(k.MutedForeground)
+		size.on(ui.Text(c, comma(int(ce.value)))).FontWeight(300).FontFeatures("tnum").SingleLine()
+		ui.Row(c).Key("moved").Height(textXS.line).MinWidth(0).Children(func() {
+			if ce.word == "" {
+				return
+			}
+			ink := k.MutedForeground
+			if ce.strong {
+				ink = k.Foreground
+			}
+			spans := []ui.Span{{Text: ce.word, Color: ink}}
+			if spelled {
+				spans = append(spans, ui.Span{Text: ce.rest, Color: k.MutedForeground})
+			}
+			line := textXS.on(ui.RichText(c, spans...)).FontFeatures("tnum").SingleLine().MinWidth(0)
+			if !spelled {
+				line.Tooltip(ce.word + ce.rest)
+			}
+		})
+	})
+}
+
+// statsTile is a tile of the Overview's band (aria.fm-wl67.28): the glyph's
+// chip and the label on one line at its top, the number at its foot over
+// the change, or beside it on the hero, which is filled with a rose wash
+// and a large faint clock cut off at its corner. A tile holds still: no
+// lift, no scale.
+func (s *Shell) statsTile(c *ui.Context, ce statsTotal, size textSize, padX float32, spelled bool) {
+	const gap = 12
+	// The tile's place in its row is a bare box: the layout counts padding
+	// and border on top of a basis, so they are drawn inside it, and the
+	// hero is two columns and a gap whatever they are.
+	slot := ui.Column(c).Key(ce.label).Grow(1).Basis(0).MinWidth(0)
+	if ce.hero {
+		slot.Grow(2).Basis(gap)
+	}
+	slot.Children(func() { s.statsTileBody(c, ce, size, padX, spelled) })
+}
+
+// statsTileBody is the tile in its slot.
+func (s *Shell) statsTileBody(c *ui.Context, ce statsTotal, size textSize, padX float32, spelled bool) {
+	k := &s.k
+	tile := ui.Column(c).Key("tile").Height(statsTileH).MinWidth(0).Padding(18, padX, 18, padX).
+		Justify(ui.SpaceBetween).Radius(rounded).BorderWidth(1).BorderColor(k.Border)
+	if ce.hero {
+		tile.Clip().LinearGradient(ui.LinearGradient{
+			From: lerpColor(k.Card, k.Primary, 0.14), To: k.Card, Angle: 135, End: 0.6,
+		})
+	} else {
+		tile.Background(k.Card)
+	}
+	tile.Children(func() {
+		if ce.hero {
+			ui.Icon(c, thinIcon("clock", 1)).FontSize(150).Absolute().Right(-34).Bottom(-40).
+				TextColor(theme.WithAlpha(k.Primary, 0.16))
+		}
+		ui.Row(c).Key("head").Gap(10).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			ui.Row(c).Key("chip").Size(30, 30).Shrink(0).Radius(9).Background(theme.WithAlpha(k.Primary, 0.14)).
+				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, ce.glyph).FontSize(16).TextColor(k.Primary)
+			})
+			text10.on(ui.Text(c, strings.ToUpper(ce.label))).LetterSpacing(0.1 * text10.px).
+				Font(fontMono).TextColor(k.MutedForeground).SingleLine().MinWidth(0)
+		})
+		number := func() {
+			size.on(ui.Text(c, comma(int(ce.value)))).FontWeight(300).FontFeatures("tnum").SingleLine().Shrink(0)
+		}
+		if ce.hero {
+			ui.Row(c).Key("foot").Gap(12).AlignItems(ui.Baseline).MinWidth(0).Children(func() {
+				number()
+				s.statsMoved(c, ce, spelled)
+			})
+			return
+		}
+		ui.Column(c).Key("foot").Gap(6).MinWidth(0).Children(func() {
+			number()
+			s.statsMoved(c, ce, false)
+		})
+	})
+}
+
+// statsMoved is a tile's change line, one pill tall: the arrow in the
+// rise's or the fall's ink, 6 before the pill and outside it, the pill
+// the percentage on the tint, signed so that the way it went never rests
+// on the color alone. Spelled, the line goes on in the quieter ink; where
+// it does not, the whole of it is the tooltip. No change leaves the line
+// empty (aria.fm-wl67.28).
+func (s *Shell) statsMoved(c *ui.Context, ce statsTotal, spelled bool) {
+	k := &s.k
+	line := ui.Row(c).Key("moved").Height(statsPillH).Gap(8).AlignItems(ui.Center).MinWidth(0)
+	if ce.word != "" && !spelled {
+		line.Tooltip(ce.word + ce.rest)
+	}
+	line.Children(func() {
+		if ce.word == "" {
+			return
+		}
+		ink, tint, arrow := k.Positive, k.PositiveTint, "arrow-up-right"
+		if ce.dir < 0 {
+			ink, tint, arrow = k.Negative, k.NegativeTint, "arrow-down-right"
+		}
+		ui.Row(c).Key("change").Gap(statsArrowGap).AlignItems(ui.Center).Shrink(0).Children(func() {
+			ui.Icon(c, thinIcon(arrow, 2.5)).FontSize(statsArrow).TextColor(ink)
+			ui.Row(c).Key("pill").Height(statsPillH).Padding(0, statsPillPadX, 0, statsPillPadX).Radius(statsPillH / 2).
+				Background(tint).AlignItems(ui.Center).Children(func() {
+				textXS.on(ui.Text(c, ce.word)).FontWeight(500).FontFeatures("tnum").TextColor(ink).NoWrap()
+			})
+		})
+		if spelled {
+			text13.on(ui.Text(c, strings.TrimSpace(ce.rest))).TextColor(k.MutedForeground).SingleLine().MinWidth(0)
+		}
+	})
+}
+
+// statsFit is the largest of the totals' sizes up to top at which what is
+// measured fits the room, and the smallest where none does.
+func statsFit(room, top float32, measure func(px float32) float32) float32 {
+	sizes := []float32{56, 48, 40, 36, 30, 24, 20, 16}
 	for _, px := range sizes {
-		if measure(px) <= room {
+		if px <= top && measure(px) <= room {
 			return px
 		}
 	}

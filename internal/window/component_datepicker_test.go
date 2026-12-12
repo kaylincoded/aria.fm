@@ -138,8 +138,10 @@ func TestACustomPeriodIsTwoDaysAndShow(t *testing.T) {
 			t.Errorf("%s reads %q, want %q", label, got, want)
 		}
 	}
-	if got := after(t, tt, "PLAYS", 2)[1]; got != "+200% vs the 2 days before" {
-		t.Errorf("the plays moved %q, want +200%% against the 2 days before", got)
+	// The plays' tile gives the pill; the hero says against what
+	// (aria.fm-wl67.28).
+	if got := after(t, tt, "PLAYS", 2)[1]; got != "+200%" || !tt.HasText("vs the 2 days before") {
+		t.Errorf("the plays moved %q, want +200%% against the 2 days before: %q", got, tt.Texts())
 	}
 	// Pressed again it opens on what is chosen, to change it.
 	tap(t, tt, name)
@@ -182,7 +184,7 @@ func TestACustomPeriodStartsOverAndCanBeOneDay(t *testing.T) {
 	tap(t, tt, "Show")
 	// Two days ago: Pale Moonlight and Afterlife, 347 s; the day before
 	// had one play.
-	if got := after(t, tt, "PLAYS", 2); got[0] != "2" || got[1] != "+100% vs the day before" {
+	if got := after(t, tt, "PLAYS", 2); got[0] != "2" || got[1] != "+100%" || !tt.HasText("vs the day before") {
 		t.Errorf("a period of one day reads %q", got)
 	}
 	if !tt.HasText(dayWords(ago(2), today)) {

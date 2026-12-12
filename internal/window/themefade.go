@@ -91,5 +91,9 @@ func lerpTokens(a, b theme.Tokens, t float32) theme.Tokens {
 		MarkDot:         lerpColor(a.MarkDot, b.MarkDot, t),
 		OnArtwork:       lerpColor(a.OnArtwork, b.OnArtwork, t),
 		Success:         lerpColor(a.Success, b.Success, t),
+		Positive:        lerpColor(a.Positive, b.Positive, t),
+		PositiveTint:    lerpColor(a.PositiveTint, b.PositiveTint, t),
+		Negative:        lerpColor(a.Negative, b.Negative, t),
+		NegativeTint:    lerpColor(a.NegativeTint, b.NegativeTint, t),
 	}
 }

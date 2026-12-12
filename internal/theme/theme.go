@@ -52,7 +52,21 @@ type Tokens struct {
 	// menu's check, the check toast. Survives every theme unchanged
 	// (docs/theming.md).
 	Success ui.Color
+	// Positive and Negative are a number's rise and fall: the Stats change
+	// line's arrow and its pill's text, the pill filled with the Tint. The
+	// fall is a coral, never a pure red, so it cannot be read as the brand
+	// rose (aria.fm-wl67.28). Like Success they are not themeable; a light
+	// palette takes the darker pair (PaletteFrom).
+	Positive, PositiveTint ui.Color
+	Negative, NegativeTint ui.Color
 }
+
+// The change colors on a dark ground, as the approved mock has them, and on
+// a light one, where those pale inks would not read (aria.fm-wl67.28).
+var (
+	positiveDark, negativeDark   = ui.Hex("#5ee39a"), ui.Hex("#ff8a7d")
+	positiveLight, negativeLight = ui.Hex("#15803d"), ui.Hex("#c2410c")
+)
 
 var AriaTokens = Tokens{
 	Background:      HSL(0, 0, 0),
@@ -84,6 +98,10 @@ var AriaTokens = Tokens{
 	MarkDot:         HSL(350, 30, 10),
 	OnArtwork:       HSL(0, 0, 100),
 	Success:         ui.Hex("#1db954"),
+	Positive:        positiveDark,
+	PositiveTint:    ui.RGBA(74, 222, 128, 0.12),
+	Negative:        negativeDark,
+	NegativeTint:    ui.RGBA(255, 122, 107, 0.12),
 }
 
 // HSL converts a CSS HSL() triple (degrees, percent, percent) so the tokens
@@ -162,6 +180,10 @@ func PaletteFrom(derived map[string]string) (Tokens, error) {
 			return Tokens{}, fmt.Errorf("paletteFrom: no value for --color-%s", t)
 		}
 		*TokenFields[t](&k) = ui.Hex(value)
+	}
+	if DerivedIsLight(derived) {
+		k.Positive, k.PositiveTint = positiveLight, WithAlpha(positiveLight, 0.12)
+		k.Negative, k.NegativeTint = negativeLight, WithAlpha(negativeLight, 0.12)
 	}
 	return k, nil
 }

@@ -179,10 +179,15 @@ func TestStatsTotalsOfTheLastFourWeeks(t *testing.T) {
 			t.Errorf("%s reads %q, want %q", label, got, want)
 		}
 	}
-	// 13 minutes against 3, 5 plays against 1, 2 of each against 1.
-	for label, want := range map[string]string{"MINUTES": "+333%", "PLAYS": "+400%", "TRACKS": "+100%"} {
-		if got := after(t, tt, label, 2)[1]; got != want+" vs the 4 weeks before" {
-			t.Errorf("%s moved %q, want %q against the 4 weeks before", label, got, want)
+	// 13 minutes against 3, 5 plays against 1, 2 of each against 1. The
+	// hero says against what; the four small tiles give the pill alone
+	// (aria.fm-wl67.28).
+	if got := after(t, tt, "MINUTES", 3); got[1] != "+333%" || got[2] != "vs the 4 weeks before" {
+		t.Errorf("minutes moved %q, want +333%% vs the 4 weeks before", got)
+	}
+	for label, want := range map[string]string{"PLAYS": "+400%", "TRACKS": "+100%"} {
+		if got := after(t, tt, label, 2)[1]; got != want {
+			t.Errorf("%s moved %q, want %q", label, got, want)
 		}
 	}
 }
@@ -202,7 +207,7 @@ func statsEven(end time.Time) []history.Play {
 func TestANumberThatDidNotMoveSaysNothing(t *testing.T) {
 	_, tt, _ := statsShell(t, 1600, statsEven)
 	// 5 plays against 2; 2 tracks, artists and albums against 2.
-	if got := after(t, tt, "PLAYS", 2); got[0] != "5" || got[1] != "+150% vs the 4 weeks before" {
+	if got := after(t, tt, "PLAYS", 2); got[0] != "5" || got[1] != "+150%" {
 		t.Errorf("plays: %q", got)
 	}
 	for _, pair := range [][2]string{{"TRACKS", "ARTISTS"}, {"ARTISTS", "ALBUMS"}, {"ALBUMS", "Top artists"}} {
@@ -218,28 +223,49 @@ func TestANumberThatDidNotMoveSaysNothing(t *testing.T) {
 }
 
 // The totals are one height whatever the period, whatever moved and
-// however wide the window: what follows them never shifts.
+// however wide the window: what follows them never shifts, and no tile
+// moves, through every period and both rankings (aria.fm-wl67.20,
+// aria.fm-wl67.28).
 func TestTheTotalsKeepTheirHeight(t *testing.T) {
-	for _, w := range []int{1600, 1265, 1100, 900, 700, 420} {
-		for _, plays := range []func(time.Time) []history.Play{statsWeek, statsEven, fixturePlays} {
-			tt := statsAt(t, w, plays)
-			top := func() float32 {
+	labels := []string{"MINUTES", "PLAYS", "TRACKS", "ARTISTS", "ALBUMS", "Top artists"}
+	for _, w := range []int{1600, 1280, 1100, 900, 700, 420} {
+		for _, plays := range []func(time.Time) []history.Play{statsWeek, statsEven, statsDrop, fixturePlays} {
+			s, tt, _ := newTestShell(t, w, 2300, false)
+			s.b.(*fixture).stats.plays = plays
+			s.nav.reset("stats")
+			arrive(tt)
+			place := func() []ui.Rect {
 				t.Helper()
-				band, ok := tt.Find("MINUTES")
-				next, ok2 := tt.Find("Top artists")
-				if !ok || !ok2 {
-					t.Fatalf("at %d the page has no totals or no artists: %q", w, tt.Texts())
+				var at []ui.Rect
+				for _, label := range labels {
+					r, ok := tt.Find(label)
+					if !ok {
+						t.Fatalf("at %d the page has no %s: %q", w, label, tt.Texts())
+					}
+					// Each tile's place, and how far below the band the page
+					// goes on.
+					at = append(at, ui.Rect{X: r.X, Y: r.Y})
 				}
-				return next.Y - band.Y
+				return at
 			}
-			want := top()
+			want := place()
+			check := func(what string) {
+				t.Helper()
+				if got := place(); !reflect.DeepEqual(got, want) {
+					t.Errorf("at %d wide, %s: the totals stand at %v, and stood at %v", w, what, got, want)
+				}
+			}
 			for _, period := range []string{"6 months", "This year", "All time", "4 weeks"} {
 				tap(t, tt, period)
-				arrive(tt)
-				if got := top(); got != want {
-					t.Errorf("at %d wide, %s: the totals are %v tall, and were %v", w, period, got, want)
-				}
+				check(period)
+				tap(t, tt, "Time")
+				check(period + " by time")
+				tap(t, tt, "Plays")
 			}
+			s.statsView.custom, s.statsView.from, s.statsView.to = true, ago(60), ago(3)
+			s.statsView.rev++
+			arrive(tt)
+			check("a custom period")
 		}
 	}
 }
@@ -272,7 +298,8 @@ func TestTheTotalsShowTheirNumbersWhole(t *testing.T) {
 
 // How many totals stand in a row follows the room the page has: the
 // window's width less the sidebar, or less the rail when it is folded.
-func TestTheTotalsStandFiveAcrossWhereTheyFit(t *testing.T) {
+// In one row they are six columns, Minutes taking two (aria.fm-wl67.28).
+func TestTheTotalsStandInOneRowWhereTheyFit(t *testing.T) {
 	across := func(w int, mode string) bool {
 		t.Helper()
 		s, tt, _ := newTestShell(t, w, 2300, false)
@@ -289,12 +316,64 @@ func TestTheTotalsStandFiveAcrossWhereTheyFit(t *testing.T) {
 	for _, at := range []struct {
 		w    int
 		mode string
-		five bool
+		one  bool
 	}{
-		{1265, "expanded", true}, {1040, "expanded", false}, {1040, "rail", true}, {900, "expanded", false}, {700, "rail", false},
+		{1600, "expanded", true}, {1280, "expanded", true}, {1100, "expanded", false}, {1100, "rail", true}, {900, "expanded", false}, {700, "rail", false},
 	} {
-		if got := across(at.w, at.mode); got != at.five {
-			t.Errorf("at %d wide, sidebar %s: five across is %v, want %v", at.w, at.mode, got, at.five)
+		if got := across(at.w, at.mode); got != at.one {
+			t.Errorf("at %d wide, sidebar %s: one row is %v, want %v", at.w, at.mode, got, at.one)
+		}
+	}
+}
+
+// The hero is two columns of six and the gap between them: the step from
+// its tile to the next is twice the step between two small ones.
+func TestTheMinutesTileIsTwoColumnsWide(t *testing.T) {
+	for _, w := range []int{1920, 1600, 1280} {
+		tt := statsAt(t, w, statsWeek)
+		var x []float32
+		var y float32
+		for i, label := range []string{"MINUTES", "PLAYS", "TRACKS", "ARTISTS", "ALBUMS"} {
+			r, ok := tt.Find(label)
+			if !ok {
+				t.Fatalf("at %d: no %s in %q", w, label, tt.Texts())
+			}
+			if i > 0 && r.Y != y {
+				t.Fatalf("at %d wide, %s stands at %v, MINUTES at %v: not one row", w, label, r.Y, y)
+			}
+			x, y = append(x, r.X), r.Y
+		}
+		hero, small := x[1]-x[0], x[2]-x[1]
+		if d := hero - 2*small; d < -1 || d > 1 {
+			t.Errorf("at %d wide, the hero's step is %v and a small tile's %v: want twice", w, hero, small)
+		}
+		for i := 3; i < 5; i++ {
+			if d := x[i] - x[i-1] - small; d < -1 || d > 1 {
+				t.Errorf("at %d wide, the small tiles step %v then %v", w, small, x[i]-x[i-1])
+			}
+		}
+	}
+}
+
+// Below one row the tiles stand one, two and two: Minutes the width of the
+// page, the other four two by two, every row complete (aria.fm-wl67.28).
+func TestNarrowTotalsStandOneTwoTwo(t *testing.T) {
+	for _, w := range []int{1100, 900, 700, 420} {
+		tt := statsAt(t, w, statsWeek)
+		at := map[string]ui.Rect{}
+		for _, label := range []string{"MINUTES", "PLAYS", "TRACKS", "ARTISTS", "ALBUMS"} {
+			r, ok := tt.Find(label)
+			if !ok {
+				t.Fatalf("at %d: no %s in %q", w, label, tt.Texts())
+			}
+			at[label] = r
+		}
+		m, p, tr, a, al := at["MINUTES"], at["PLAYS"], at["TRACKS"], at["ARTISTS"], at["ALBUMS"]
+		if !(m.Y < p.Y && p.Y == tr.Y && tr.Y < a.Y && a.Y == al.Y) {
+			t.Errorf("at %d wide, the rows stand at %v %v %v %v %v: want 1, 2, 2", w, m.Y, p.Y, tr.Y, a.Y, al.Y)
+		}
+		if !(m.X == p.X && p.X == a.X && tr.X == al.X && tr.X > p.X) {
+			t.Errorf("at %d wide, the columns begin at %v %v %v %v %v", w, m.X, p.X, tr.X, a.X, al.X)
 		}
 	}
 }
@@ -303,25 +382,140 @@ func TestStatsFit(t *testing.T) {
 	// A text 3 wide for each pixel of its size.
 	wide := func(px float32) float32 { return 3 * px }
 	for room, want := range map[float32]float32{200: 36, 108: 36, 107: 30, 90: 30, 80: 24, 60: 20, 48: 16, 10: 16} {
-		if got := statsFit(room, wide); got != want {
+		if got := statsFit(room, 36, wide); got != want {
 			t.Errorf("in %v: size %v, want %v", room, got, want)
 		}
 	}
+	// The hero starts at 56 and the small tiles at 40 (aria.fm-wl67.28).
+	for room, want := range map[float32]float32{200: 56, 168: 56, 167: 48, 120: 40, 10: 16} {
+		if got := statsFit(room, 56, wide); got != want {
+			t.Errorf("hero in %v: size %v, want %v", room, got, want)
+		}
+	}
+	if got := statsFit(500, 40, wide); got != 40 {
+		t.Errorf("a small tile with room to spare: size %v, want 40", got)
+	}
 }
 
-// A window too narrow for "+18% vs the 4 weeks before" on one line gives
-// the change alone, on every card.
+// Only the hero in a single row spells its change out; the small tiles,
+// and the hero where the page is narrow, give the pill alone and say the
+// rest when pointed at (aria.fm-wl67.28).
 func TestNarrowTotalsGiveTheChangeAlone(t *testing.T) {
-	tt := statsAt(t, 1265, statsWeek)
-	if got := after(t, tt, "MINUTES", 2); got[1] != "+333%" {
-		t.Errorf("minutes: %q", got)
-	}
-	if got := after(t, tt, "TRACKS", 2); got[1] != "+100%" {
-		t.Errorf("tracks: %q", got)
-	}
-	tt = statsAt(t, 1600, statsWeek)
-	if got := after(t, tt, "MINUTES", 2); got[1] != "+333% vs the 4 weeks before" {
+	tt := statsAt(t, 1600, statsWeek)
+	if got := after(t, tt, "MINUTES", 3); got[1] != "+333%" || got[2] != "vs the 4 weeks before" {
 		t.Errorf("wide, minutes: %q", got)
+	}
+	tip := func(tt *ui.Tester, word, want string) {
+		t.Helper()
+		if tt.HasText(want) {
+			t.Fatalf("%q is on the page before %s is pointed at", want, word)
+		}
+		r, ok := tt.Find(word)
+		if !ok {
+			t.Fatalf("no %s in %q", word, tt.Texts())
+		}
+		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		settle(tt)
+		tt.Advance(3 * time.Second)
+		settle(tt)
+		if !tt.HasText(want) {
+			t.Errorf("pointing at %s says nothing of %q: %q", word, want, tt.Texts())
+		}
+		tt.Move(1, 1)
+		arrive(tt)
+	}
+	tip(tt, "+100%", "+100% vs the 4 weeks before")
+	tt = statsAt(t, 420, statsWeek)
+	if got := after(t, tt, "MINUTES", 3); got[1] != "+333%" || got[2] != "PLAYS" {
+		t.Errorf("narrow, minutes: %q", got)
+	}
+	tip(tt, "+333%", "+333% vs the 4 weeks before")
+}
+
+// statsDrop is statsWeek after a busier month: eight more plays of Pale
+// Moonlight, 30 to 37 days ago, make the four weeks before 9 plays and
+// 16 minutes against the last four's 5 and 13, and as many tracks.
+func statsDrop(end time.Time) []history.Play {
+	plays := statsWeek(end)
+	for i := range 8 {
+		old := plays[0]
+		old.PlayedAtMs -= int64(29+i) * 24 * time.Hour.Milliseconds()
+		plays = append(plays, old)
+	}
+	return plays
+}
+
+// pillAt is where a change's pill begins, and the middle of its line: the
+// pill is its text and 8 either side.
+func pillAt(t *testing.T, tt *ui.Tester, word string) (left, mid float32) {
+	t.Helper()
+	r, ok := tt.Find(word)
+	if !ok {
+		t.Fatalf("no %s in %q", word, tt.Texts())
+	}
+	return r.X - 8, r.Y + r.H/2
+}
+
+// inkNear reports whether a pixel near ink is in the row y from x0 to x1.
+func inkNear(tt *ui.Tester, x0, x1, y float32, ink ui.Color) bool {
+	img := tt.Image()
+	for x := int(x0); x < int(x1); x++ {
+		for dy := -3; dy <= 3; dy++ {
+			if near(img.RGBAAt(x, int(y)+dy), ink) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A rise is the Positive pair and a fall the Negative pair, read from the
+// theme: the arrow in the ink, 6 to the left of the pill and outside it,
+// the pill filled with the tint (aria.fm-wl67.28).
+func TestTheChangePillsTakeTheThemesColors(t *testing.T) {
+	for _, c := range []struct {
+		plays      func(time.Time) []history.Play
+		word, tile string
+		negative   bool
+	}{
+		{statsWeek, "+400%", "PLAYS", false},
+		{statsDrop, "−44%", "PLAYS", true},
+	} {
+		s, tt, _ := newTestShell(t, 1600, 2300, false)
+		s.b.(*fixture).stats.plays = c.plays
+		s.nav.reset("stats")
+		arrive(tt)
+		if got := after(t, tt, c.tile, 2)[1]; got != c.word {
+			t.Fatalf("%s moved %q, want %q", c.tile, got, c.word)
+		}
+		check := func(what string) {
+			t.Helper()
+			ink, tint := s.k.Positive, s.k.PositiveTint
+			if c.negative {
+				ink, tint = s.k.Negative, s.k.NegativeTint
+			}
+			left, mid := pillAt(t, tt, c.word)
+			if got := tt.Image().RGBAAt(int(left+3), int(mid)); !near(got, over(tint, s.k.Card)) {
+				t.Errorf("%s, %s: the pill is filled %v, want the tint %v over the card", what, c.word, got, over(tint, s.k.Card))
+			}
+			// The 6 between the arrow and the pill is the card's.
+			if got := tt.Image().RGBAAt(int(left-3), int(mid)); !near(got, s.k.Card) {
+				t.Errorf("%s, %s: between the arrow and the pill is %v, want the card %v", what, c.word, got, s.k.Card)
+			}
+			if !inkNear(tt, left-6-14, left-6, mid, ink) {
+				t.Errorf("%s, %s: no arrow in %v in the 14 left of the pill", what, c.word, ink)
+			}
+			if inkNear(tt, left, left+8, mid, ink) {
+				t.Errorf("%s, %s: the arrow is inside the pill", what, c.word)
+			}
+		}
+		check("the theme's colors")
+		// Another theme's pair is drawn as it is given.
+		s.k.Positive, s.k.PositiveTint = ui.Hex("#3b82f6"), ui.RGBA(59, 130, 246, 0.2)
+		s.k.Negative, s.k.NegativeTint = ui.Hex("#eab308"), ui.RGBA(234, 179, 8, 0.2)
+		tt.Frame()
+		arrive(tt)
+		check("colors set on the tokens")
 	}
 }
 
@@ -856,5 +1050,28 @@ func TestStatsPageShots(t *testing.T) {
 			t.Errorf("at %d wide, the day's page has nothing to play: %q", w, tt.Texts())
 		}
 		shot(t, tt, "stats-day-"+itoa(w))
+	}
+}
+
+// The Overview's totals beside the approved mock's boards, at the widths
+// they were drawn for, with a rise, a fall, no change and no period before
+// (ARIA_SHOTS=<dir>; aria.fm-wl67.28).
+func TestStatsTotalsShots(t *testing.T) {
+	for _, w := range []int{1280, 420} {
+		for name, plays := range map[string]func(time.Time) []history.Play{"rise": statsWeek, "drop": statsDrop, "even": statsEven} {
+			tt := statsAt(t, w, plays)
+			if !tt.HasText("MINUTES") {
+				t.Fatalf("at %d, %s: no totals in %q", w, name, tt.Texts())
+			}
+			shot(t, tt, "totals-"+itoa(w)+"-"+name)
+			if name == "rise" {
+				tap(t, tt, "All time")
+				shot(t, tt, "totals-"+itoa(w)+"-no-previous")
+			}
+		}
+		// A year of the canned listener: numbers in the thousands.
+		tt := statsAt(t, w, fixturePlays)
+		tap(t, tt, "This year")
+		shot(t, tt, "totals-"+itoa(w)+"-year")
 	}
 }

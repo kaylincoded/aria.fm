@@ -1,10 +1,13 @@
 alert-triangle
+arrow-down-right
+arrow-up-right
 calendar
 chart-no-axes-column
 check
 chevron-down
 chevron-left
 chevron-right
+clock
 cloud-off
 database
 disc-3
