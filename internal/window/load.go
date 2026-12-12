@@ -1,6 +1,7 @@
 package window
 
 import (
+	"strings"
 	"time"
 )
 
@@ -115,6 +116,16 @@ func (s *Shell) asking(who string) (done func()) {
 
 // forget drops a loaded value, so the next load fetches it again.
 func (s *Shell) forget(key string) { delete(s.cache, key) }
+
+// forgetUnder drops every loaded value whose key begins with prefix: all
+// that was read of something that is gone.
+func (s *Shell) forgetUnder(prefix string) {
+	for key := range s.cache {
+		if strings.HasPrefix(key, prefix) {
+			delete(s.cache, key)
+		}
+	}
+}
 
 // retry drops key if its fetch failed and leaves a value in hand alone:
 // lib/userContext's ensure, for the places that ensure on something other
