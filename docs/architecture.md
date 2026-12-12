@@ -309,6 +309,13 @@ The Recents tab (`internal/window/page_stats_recents.go`) reads that feed a
 page at a time as its end comes into view, lists the plays that count, and
 reads everything again after a play is removed.
 
+`App.StatsRecap` is one week, month or year in one call (`history.Recap`):
+its totals beside those of the range it is compared with
+(`history.Period.Compared`: the whole period before for one that is over, as
+much of it as has passed for one still running), what was played for the
+first time, the top of each list, and every day of it. The Recap tab
+(`internal/window/page_stats_recap.go`) draws it.
+
 The Stats page (`internal/window/page_stats.go`) draws that one answer and
 asks again on each visit, so a play recorded meanwhile is counted. The
 fixture answers from a real play log held in memory

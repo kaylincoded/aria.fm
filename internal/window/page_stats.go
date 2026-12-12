@@ -37,6 +37,8 @@ type statsState struct {
 	// (page_stats_recents.go).
 	tab     string
 	recents statsFeed
+	// recap is the Recap tab's own state (page_stats_recap.go).
+	recap statsRecapState
 	// keys are the cache keys the page has read since its last refresh.
 	keys []string
 }
@@ -94,8 +96,12 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 		st.gen = s.nav.gen
 		st.refresh(s)
 	}
-	if st.tab == statsTabRecents {
+	switch st.tab {
+	case statsTabRecents:
 		s.statsRecents(c, st, w)
+		return
+	case statsTabRecap:
+		s.statsRecap(c, st, w)
 		return
 	}
 	px := libraryPadX(w)
@@ -135,7 +141,11 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 						st.by = history.ByTime
 					}
 				})
-				s.statsPlayButton(c, o)
+				var tracks []history.TopItem
+				if o != nil {
+					tracks = o.Tracks
+				}
+				s.statsPlayButton(c, tracks)
 			})
 			switch {
 			case o == nil && done && err != nil:
@@ -156,10 +166,11 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 	})
 }
 
-// The page's tabs. Recap joins them when it is built (aria.fm-wl67.9).
+// The page's tabs.
 const (
 	statsTabOverview = ""
 	statsTabRecents  = "recents"
+	statsTabRecap    = "recap"
 )
 
 // asks notes a cache key the page reads, for refresh to drop, and returns it.
@@ -180,7 +191,7 @@ func (st *statsState) refresh(s *Shell) {
 	st.recents.pages = 1
 }
 
-// statsHeader is the top of both tabs: the title, the tabs, and to their
+// statsHeader is the top of every tab: the title, the tabs, and to their
 // right the controls of the tab in front.
 func (s *Shell) statsHeader(c *ui.Context, st *statsState, controls func()) {
 	ui.Column(c.Key("stats-header")).Gap(20).Children(func() {
@@ -193,6 +204,9 @@ func (s *Shell) statsHeader(c *ui.Context, st *statsState, controls func()) {
 				// Recents opens on now, and returns to it when asked again.
 				if s.statsTab(c, "Recents", st.tab == statsTabRecents) {
 					st.openRecents(s, 0)
+				}
+				if s.statsTab(c, "Recap", st.tab == statsTabRecap) {
+					st.tab = statsTabRecap
 				}
 			})
 			ui.Spacer(c)
@@ -239,25 +253,34 @@ func (s *Shell) statsChoice(c *ui.Context, key, label string, on bool) bool {
 	return b.Clicked() && !on
 }
 
-// statsPlayButton plays the period's top tracks, in rank order.
-func (s *Shell) statsPlayButton(c *ui.Context, o *history.Overview) {
+// statsPlayButton plays the period's top tracks, in rank order. It is as
+// wide for 5 tracks as for 50, and a period with none keeps its place
+// empty: the controls beside it stay where they are from one period to
+// the next (aria.fm-wl67.20).
+func (s *Shell) statsPlayButton(c *ui.Context, tracks []history.TopItem) {
 	k := &s.k
-	if o == nil || len(o.Tracks) == 0 {
+	const padL, padR, glyph, gap, high = 14, 18, 12, 8, 36
+	words, _ := c.MeasureText(0, ui.Span{Text: "Play top 00", Font: fontSans, Size: text13.px, LetterSpacing: bodyTracking})
+	words = float32(math.Ceil(float64(words))) + 2
+	width := padL + glyph + gap + words + padR
+	if len(tracks) == 0 {
+		ui.Box(c.Key("stats-play-none")).Width(width).Height(high).Shrink(0)
 		return
 	}
-	label := "Play top " + itoa(len(o.Tracks))
-	b := ui.ButtonBase(c.Key("stats-play")).Shrink(0).Padding(9, 18, 9, 14).Radius(roundFull).Label(label)
+	label := "Play top " + itoa(len(tracks))
+	b := ui.ButtonBase(c.Key("stats-play")).Shrink(0).Width(width).Height(high).Padding(0, padR, 0, padL).
+		AlignItems(ui.Center).Radius(roundFull).Label(label)
 	bg := k.Primary
 	if b.Hovered() {
 		bg = theme.WithAlpha(k.Primary, 0.9)
 	}
 	if b.Clicked() {
-		s.playTrackList(statsTrackURIs(o.Tracks), "")
+		s.playTrackList(statsTrackURIs(tracks), "")
 	}
 	b.Background(bg).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, solidIcon("play")).FontSize(12).TextColor(k.PrimaryFg)
-			text13.on(ui.Text(c, label)).TextColor(k.PrimaryFg).NoWrap()
+		ui.Row(c).Grow(1).Gap(gap).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, solidIcon("play")).FontSize(glyph).TextColor(k.PrimaryFg)
+			text13.on(ui.Text(c, label)).Width(words).TextAlign(ui.Center).FontFeatures("tnum").TextColor(k.PrimaryFg).NoWrap()
 		})
 	})
 }
@@ -313,41 +336,62 @@ func (s *Shell) statsCardRow(c *ui.Context, key string, cols, n int, card func(i
 	})
 }
 
-// statsTotals is the band of five numbers, each over how it moved against
-// the range before.
+// statsTotal is one card of a band of totals: a number under its label,
+// and under the number a line that begins with word and goes on with rest:
+// "+18%" and " vs the 4 weeks before", "31" and " for the first time".
+// An empty word says nothing.
+type statsTotal struct {
+	label      string
+	value      int64
+	word, rest string
+	// strong draws word in the foreground: a rise.
+	strong bool
+}
+
+// statsTotals is the Overview's band of five numbers, each over how it
+// moved against the range before.
+func (s *Shell) statsTotals(c *ui.Context, st *statsState, o *history.Overview, w float32) {
+	t, p := o.Totals, o.Previous
+	before := " " + statsSpans[st.span].before
+	moved := func(label string, now, was int64) statsTotal {
+		cell := statsTotal{label: label, value: now, rest: before}
+		if change, ok := history.Change(now, was); ok && o.HasPrevious {
+			cell.word = statsChange(change)
+			cell.strong = change > 0
+		}
+		return cell
+	}
+	s.statsBand(c, "stats-totals", w, []statsTotal{
+		moved("Minutes", t.Ms/60_000, p.Ms/60_000),
+		moved("Plays", int64(t.Count), int64(p.Count)),
+		moved("Tracks", int64(t.Tracks), int64(p.Tracks)),
+		moved("Artists", int64(t.Artists), int64(p.Artists)),
+		moved("Albums", int64(t.Albums), int64(p.Albums)),
+	}, []int{2, 3})
+}
+
+// statsBand is a band of totals: one row where each card is statsTotalMin
+// wide or more, and below that the rows of narrow, each complete.
 //
 // The cards are one height whatever the period and whatever moved
 // (aria.fm-wl67.20): the line under a number is always there and is one
-// line. A number that did not move, or has nothing before it, leaves the
-// line empty: nothing to report is not reported. Where the narrowest card
-// cannot hold "+18% vs the 4 weeks before" on one line, every card gives
-// the change alone and says the rest when pointed at.
+// line. A number with nothing to say of it leaves the line empty: nothing
+// to report is not reported. Where the narrowest card cannot hold a whole
+// line, "+18% vs the 4 weeks before", every card gives the word alone and
+// says the rest when pointed at.
 //
 // How many stand in a row follows the room the page has, not the numbers,
 // so a period with longer numbers is laid out as any other; a number too
 // long for its card is set smaller on the same line, never cut short.
-func (s *Shell) statsTotals(c *ui.Context, st *statsState, o *history.Overview, w float32) {
+func (s *Shell) statsBand(c *ui.Context, key string, w float32, cells []statsTotal, narrow []int) {
 	k := &s.k
-	t, p := o.Totals, o.Previous
-	cells := []struct {
-		label       string
-		now, before int64
-	}{
-		{"Minutes", t.Ms / 60_000, p.Ms / 60_000},
-		{"Plays", int64(t.Count), int64(p.Count)},
-		{"Tracks", int64(t.Tracks), int64(p.Tracks)},
-		{"Artists", int64(t.Artists), int64(p.Artists)},
-		{"Albums", int64(t.Albums), int64(p.Albums)},
-	}
-	// One row of five where each card is statsTotalMin wide or more;
-	// below that two rows, each complete.
 	const gap, padX = 12, 20
 	inner := s.pageWidth(w) - 2*libraryPadX(w) - scrollGutter
-	rows := [][]int{{0, 1, 2, 3, 4}}
-	if inner < 5*statsTotalMin+4*gap {
-		rows = [][]int{{0, 1}, {2, 3, 4}}
+	rows := []int{len(cells)}
+	if inner < float32(len(cells))*statsTotalMin+float32(len(cells)-1)*gap {
+		rows = narrow
 	}
-	across := float32(len(rows[len(rows)-1]))
+	across := float32(slices.Max(rows))
 	room := (inner-gap*(across-1))/across - 2*padX - 2
 	// The numbers share one size: the largest at which the longest fits.
 	// Their line is the one text-4xl is drawn on here, the font's own
@@ -357,60 +401,53 @@ func (s *Shell) statsTotals(c *ui.Context, st *statsState, o *history.Overview, 
 	size.px = statsFit(room, func(px float32) float32 {
 		var widest float32
 		for _, ce := range cells {
-			need, _ := c.MeasureText(0, ui.Span{Text: comma(int(ce.now)), Font: fontSans, Size: px, Weight: 300, LetterSpacing: bodyTracking})
+			need, _ := c.MeasureText(0, ui.Span{Text: comma(int(ce.value)), Font: fontSans, Size: px, Weight: 300, LetterSpacing: bodyTracking})
 			widest = max(widest, need)
 		}
 		return widest
 	})
-	before := " " + statsSpans[st.span].before
-	words := make([]string, len(cells))
 	spelled := true
-	for i, ce := range cells {
-		change, ok := history.Change(ce.now, ce.before)
-		if !ok || !o.HasPrevious {
+	for _, ce := range cells {
+		if ce.word == "" {
 			continue
 		}
-		words[i] = statsChange(change)
-		if words[i] == "" {
-			continue
-		}
-		need, _ := c.MeasureText(0, ui.Span{Text: words[i] + before, Font: fontSans, Size: textXS.px, LetterSpacing: bodyTracking})
+		need, _ := c.MeasureText(0, ui.Span{Text: ce.word + ce.rest, Font: fontSans, Size: textXS.px, LetterSpacing: bodyTracking})
 		spelled = spelled && need <= room
 	}
-	cell := func(i int) {
-		ce := cells[i]
+	cell := func(ce statsTotal) {
 		ui.Column(c).Key(ce.label).Grow(1).Basis(0).MinWidth(0).Padding(18, padX, 18, padX).Gap(6).Radius(roundMD).
 			BorderWidth(1).BorderColor(k.Border).Children(func() {
 			text10.on(ui.Text(c, strings.ToUpper(ce.label))).LetterSpacing(0.1 * text10.px).
 				Font(fontMono).TextColor(k.MutedForeground)
-			size.on(ui.Text(c, comma(int(ce.now)))).FontWeight(300).FontFeatures("tnum").SingleLine()
+			size.on(ui.Text(c, comma(int(ce.value)))).FontWeight(300).FontFeatures("tnum").SingleLine()
 			ui.Row(c).Key("moved").Height(textXS.line).MinWidth(0).Children(func() {
-				word := words[i]
-				if word == "" {
+				if ce.word == "" {
 					return
 				}
 				ink := k.MutedForeground
-				if word[0] == '+' {
+				if ce.strong {
 					ink = k.Foreground
 				}
-				spans := []ui.Span{{Text: word, Color: ink}}
+				spans := []ui.Span{{Text: ce.word, Color: ink}}
 				if spelled {
-					spans = append(spans, ui.Span{Text: before, Color: k.MutedForeground})
+					spans = append(spans, ui.Span{Text: ce.rest, Color: k.MutedForeground})
 				}
 				line := textXS.on(ui.RichText(c, spans...)).FontFeatures("tnum").SingleLine().MinWidth(0)
 				if !spelled {
-					line.Tooltip(word + before)
+					line.Tooltip(ce.word + ce.rest)
 				}
 			})
 		})
 	}
-	ui.Column(c.Key("stats-totals")).Gap(gap).Children(func() {
-		for ri, row := range rows {
+	ui.Column(c.Key(key)).Gap(gap).Children(func() {
+		next := 0
+		for ri, n := range rows {
 			ui.Row(c).Key(ri).Gap(gap).AlignItems(ui.Stretch).Children(func() {
-				for _, i := range row {
-					cell(i)
+				for _, ce := range cells[next : next+n] {
+					cell(ce)
 				}
 			})
+			next += n
 		}
 	})
 }
@@ -483,13 +520,18 @@ func (s *Shell) statsCardLines(c *ui.Context, rank int, name, stat string) {
 // has, the rank and name, and the plays. An artist the log only has a name
 // for has no page to open.
 func (s *Shell) statsArtistCard(c *ui.Context, it *history.TopItem, rank int, by history.Order) {
+	s.statsArtist(c, "stats-artist-"+itoa(rank), it, func() { s.statsCardLines(c, rank, it.Name, statsStat(it, by)) })
+}
+
+// statsArtist is an artist as a card: the picture, and under it lines.
+func (s *Shell) statsArtist(c *ui.Context, key string, it *history.TopItem, lines func()) {
 	k := &s.k
 	id := refID(it.Ref)
 	var ar *types.Artist
 	if id != "" {
 		ar, _, _ = load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
 	}
-	b := ui.ButtonBase(c.Key("stats-artist-" + itoa(rank))).Justify(ui.Start).Label(it.Name).Disabled(id == "")
+	b := ui.ButtonBase(c.Key(key)).Justify(ui.Start).Label(it.Name).Disabled(id == "")
 	if id != "" {
 		b.Cursor(ui.CursorPointer)
 		if b.Clicked() {
@@ -511,7 +553,7 @@ func (s *Shell) statsArtistCard(c *ui.Context, it *history.TopItem, rank int, by
 			s.cardCover(c, url, it.Name, roundFull, false, false, func() {
 				ui.Icon(c, thinIcon("user", 1.25)).FontSize(28).TextColor(theme.WithAlpha(k.MutedForeground, 0.4))
 			})
-			s.statsCardLines(c, rank, it.Name, statsStat(it, by))
+			lines()
 		})
 	})
 }
@@ -693,9 +735,14 @@ func (s *Shell) statsChartCard(c *ui.Context, key, title, note string, abreast b
 	})
 }
 
-// statsBars is a bar chart of counts: the tallest bar in the foreground,
+// statsBars is a bar chart of plays: the tallest bar in the foreground,
 // the rest behind it, and each bar's own number in its tooltip.
 func (s *Shell) statsBars(c *ui.Context, label string, counts []int, gap float32, name func(i int) string) {
+	s.statsBarsOf(c, label, counts, gap, func(i int) string { return name(i) + " · " + plural(counts[i], "play") })
+}
+
+// statsBarsOf is a bar chart of any counts, each bar saying tip.
+func (s *Shell) statsBarsOf(c *ui.Context, label string, counts []int, gap float32, tip func(i int) string) {
 	k := &s.k
 	top := counts[statsPeak(counts)]
 	ui.Row(c).Height(statsBars).Gap(gap).AlignItems(ui.End).Label(label).Children(func() {
@@ -708,8 +755,7 @@ func (s *Shell) statsBars(c *ui.Context, label string, counts []int, gap float32
 			if n == top && top > 0 {
 				ink = k.Foreground
 			}
-			ui.Box(c).Key(i).Grow(1).Basis(0).Height(high).Radius(2).Background(ink).
-				Tooltip(name(i) + " · " + plural(n, "play"))
+			ui.Box(c).Key(i).Grow(1).Basis(0).Height(high).Radius(2).Background(ink).Tooltip(tip(i))
 		}
 	})
 }
