@@ -89,6 +89,11 @@ func pagesEmitter(s *Shell) *emitter {
 // navigation." A popped card is gone; opening the album again starts at
 // the top and aims at the playing track again, rather than returning to
 // where the listener left the last visit (aria.fm-i24e.19.27).
+//
+// The two visits also rest at one offset whatever was drawn on the way: the
+// first reads the listener's plays and is built more often for it, which
+// once ran out an aim that counted builds and left it 2 DIPs off center
+// (aria.fm-u8kl).
 func TestAlbumRevisitStartsFresh(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 500, false)
 	r := route{kind: "album", id: "al-1"} // holds the playing track

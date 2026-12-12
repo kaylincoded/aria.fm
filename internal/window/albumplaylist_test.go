@@ -97,7 +97,10 @@ func TestAlbumFocusTrackScrolls(t *testing.T) {
 	s.hintFocusTrack("al-1", "spotify:track:fx-1-Deep Cut 14")
 	s.navigate(route{kind: "album", id: "al-1"})
 	settle(tt)
-	tt.Advance(time.Second)
+	// The glide to a row this far down takes a little over a second, and
+	// the aim is done a few frames after it stops (aria.fm-u8kl: it used
+	// to be called done here by the frames drawn, not by arriving).
+	tt.Advance(2 * time.Second)
 	tt.Frame()
 	st := pageState(s, route{kind: "album", id: "al-1"}, func() *albumState { return &albumState{} })
 	if st.center != "" {

@@ -1,6 +1,8 @@
 package window
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -103,9 +105,11 @@ type listAim struct {
 	row, ref aimBox
 	// asked is whether a glide has been asked for, to want; stalled counts
 	// the frames since it ended with nothing new to go by.
-	asked          bool
-	want           float32
-	waits, stalled int
+	asked   bool
+	want    float32
+	stalled int
+	// since is when the aim began, on the frame clock.
+	since time.Time
 }
 
 // aimBox is row i's place: its top in the list's content and its height,
@@ -117,9 +121,12 @@ type aimBox struct {
 }
 
 const (
-	// listAimWaits is how many frames an aim lasts: it never keeps the
-	// window drawing for a row it can't reach.
-	listAimWaits = 240
+	// listAimFor is how long an aim lasts: it never keeps the window
+	// drawing for a row it can't reach. It is a time and not a number of
+	// frames, which a fast display draws in a fraction of it: an aim cut
+	// off mid-glide rests on a reading the glide's speed has skewed
+	// (aria.fm-u8kl).
+	listAimFor = 4 * time.Second
 	// listAimStall is how many frames after a glide the boxes get to
 	// catch up before the aim calls it done.
 	listAimStall = 3
@@ -150,13 +157,16 @@ func (a *listAim) saw(i, target int, box ui.Rect) {
 // header is one), and gap the space between rows.
 func (a *listAim) step(c *ui.Context, sc *ui.ScrollState, ls *ui.ListState, target, rows int, gap float32) bool {
 	done := func() bool {
-		a.asked, a.waits, a.stalled = false, 0, 0
+		a.asked, a.stalled, a.since = false, 0, time.Time{}
 		return true
 	}
 	// A frame each until it is done: the boxes come a frame late.
 	c.AnimationFrame()
-	a.waits++
-	late := a.waits > listAimWaits
+	now := c.Now()
+	if a.since.IsZero() {
+		a.since = now
+	}
+	late := now.Sub(a.since) > listAimFor
 	last := a.frame - 1
 	var top float32
 	switch {
