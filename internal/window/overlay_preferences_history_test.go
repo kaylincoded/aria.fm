@@ -515,7 +515,7 @@ func TestADeleteRangeThatFails(t *testing.T) {
 // where it is as the range is chosen.
 func TestTheDeleteRangeFits(t *testing.T) {
 	for _, w := range []int{340, 420, 640, 1280} {
-		_, tt, _ := rangePrefs(t, w)
+		s, tt, _ := rangePrefs(t, w)
 		tap(t, tt, "Delete")
 		settle(tt)
 		all := place(t, tt, "Cancel")
@@ -534,6 +534,15 @@ func TestTheDeleteRangeFits(t *testing.T) {
 		if w >= bpSM {
 			if got := place(t, tt, "Cancel"); got.Y != all.Y {
 				t.Errorf("at %d, Cancel moved from %v to %v as the range was chosen", w, all.Y, got.Y)
+			}
+			// Nor when the question takes a second line, as a range
+			// from another year's does.
+			p := s.prefs()
+			p.deleteFrom, p.deleteTo = ago(400), ago(1)
+			settle(tt)
+			ask := place(t, tt, "Delete the 7 plays from "+dayWords(ago(400), ago(0))+" to "+dayWords(ago(1), ago(0))+" from the listening history?")
+			if got := place(t, tt, "Cancel"); got.Y != all.Y || ask.H < 2*textXS.line {
+				t.Errorf("at %d, Cancel moved from %v to %v under a question %v high", w, all.Y, got.Y, ask.H)
 			}
 		}
 	}

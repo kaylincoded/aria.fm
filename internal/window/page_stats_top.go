@@ -1,7 +1,6 @@
 package window
 
 import (
-	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -37,10 +36,9 @@ type statsTopState struct {
 	// all of it is. They stay up while another period's is on its way.
 	items []history.TopItem
 	total int
-	// gen is the nav's move count at the last frame, and keys the cache
-	// keys read since the last visit: a new visit reads the log again.
+	// gen is the nav's move count at the last frame: a new visit reads
+	// the log again.
 	gen  int
-	keys []string
 	list ui.ListState
 }
 
@@ -62,20 +60,6 @@ var statsRankings = []struct {
 	{history.KindAlbums, "Albums", "Top albums"},
 }
 
-func (st *statsTopState) asks(key string) string {
-	if !slices.Contains(st.keys, key) {
-		st.keys = append(st.keys, key)
-	}
-	return key
-}
-
-func (st *statsTopState) refresh(s *Shell) {
-	for _, key := range st.keys {
-		s.forget(key)
-	}
-	st.keys = st.keys[:0]
-}
-
 // statsTopKey is the cache key of one page of one ranking.
 func statsTopKey(kind history.TopKind, period string, by history.Order, today time.Time, offset int) string {
 	return "stats:top:" + string(kind) + ":" + period + ":" + itoa(int(by)) + ":" + today.Format(time.DateOnly) + ":" + itoa(offset)
@@ -85,9 +69,12 @@ func (s *Shell) statsTopPage(c *ui.Context, r route, w float32) {
 	k := &s.k
 	st := pageState(s, r, func() *statsTopState { return &statsTopState{kind: history.TopKind(r.id)} })
 	v := &s.statsView
+	// A new visit reads the log again: plays have been recorded since.
+	// Every ranking read before goes, not this state's alone, which is
+	// new when the page is opened again and has read none.
 	if st.gen != s.nav.gen {
 		st.gen = s.nav.gen
-		st.refresh(s)
+		s.forgetUnder("stats:top:")
 	}
 	px := libraryPadX(w)
 	today := c.Now()
@@ -104,7 +91,7 @@ func (s *Shell) statsTopPage(c *ui.Context, r route, w float32) {
 	}
 	ask := func(kind history.TopKind, offset int) (*history.TopPage, bool, error) {
 		q := history.TopQuery{Kind: kind, Range: cur, By: v.by, Limit: statsTopSize, Offset: offset}
-		key := st.asks(statsTopKey(kind, period, v.by, today, offset))
+		key := statsTopKey(kind, period, v.by, today, offset)
 		return load(s, key, func(b Backend) (*history.TopPage, error) { return b.StatsTop(q) })
 	}
 	// The pages in hand, in order.
