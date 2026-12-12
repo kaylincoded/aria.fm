@@ -162,8 +162,21 @@ func (s *Shell) shuffleLibrary(q string) {
 // nothing in dims — the non-numeric cross-section cue; the only count
 // shown is the header's, scoped to the active tab.
 func (s *Shell) tabButton(c *ui.Context, id, label string, w float32, q string) {
+	b := s.tabPill(c, "tab-"+id, label, s.tab == id, w)
+	if q != "" && s.matchCount(id) == 0 {
+		b.Opacity(0.4)
+	}
+	if b.Clicked() {
+		s.selectTab(id)
+	}
+}
+
+// tabPill is a tab's label as a page's header draws it: small capitals,
+// and a ground behind the tab in front. The Library's tabs and the Stats
+// page's are the same part (aria.fm-wl67.21).
+func (s *Shell) tabPill(c *ui.Context, key, label string, on bool, w float32) ui.Element {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("tab-" + id)).Shrink(0).PaddingY(4).Radius(rounded).Label(label)
+	b := ui.ButtonBase(c.Key(key)).Shrink(0).PaddingY(4).Radius(rounded).Label(label)
 	spacing := float32(0.3) // tracking-wide
 	if w >= bpSM {
 		b.PaddingX(12)
@@ -173,19 +186,14 @@ func (s *Shell) tabButton(c *ui.Context, id, label string, w float32, q string) 
 	}
 	ink := theme.WithAlpha(k.MutedForeground, 0.8)
 	switch {
-	case s.tab == id:
+	case on:
 		b.Background(k.Secondary)
 		ink = k.Foreground
 	case b.Hovered():
 		ink = theme.WithAlpha(k.Foreground, 0.9)
 	}
-	if q != "" && s.matchCount(id) == 0 {
-		b.Opacity(0.4)
-	}
-	if b.Clicked() {
-		s.selectTab(id)
-	}
 	b.Children(func() { textXS.on(ui.Text(c, strings.ToUpper(label))).LetterSpacing(spacing).TextColor(ink) })
+	return b
 }
 
 // selectTab changes tab and scrolls to the top: all four tabs share one
@@ -209,19 +217,36 @@ func (s *Shell) selectTab(next string) {
 // libraryFilter is the Library's quiet pill input, scoping the tabs.
 // Search (the sidebar's) asks the catalog; this asks your shelves.
 func (s *Shell) libraryFilter(c *ui.Context, w float32) {
-	k := &s.k
 	p := &s.songs
-	focused := p.box.Focused(c)
-	// "/" focuses the filter while the Library is the visible page. It
+	cleared, left := s.filterField(c, w, "library-filter", "filter", "Filter library", &p.filter, &p.box)
+	if cleared {
+		s.clearFilter()
+	}
+	// Escape with nothing to clear hands the focus back to the list
+	// under the field.
+	if left {
+		s.songs.focusList = true
+	}
+}
+
+// filterField is the quiet pill input of a page's header, which narrows
+// what the page lists: the Library's shelves, the Stats page's history
+// (aria.fm-wl67.21). id keys the field and name its input. It reports
+// that the text was cleared, by Escape or the field's own button, and
+// that Escape was pressed with nothing in it.
+func (s *Shell) filterField(c *ui.Context, w float32, id, name, hint string, text *string, at *ui.Handle) (cleared, left bool) {
+	k := &s.k
+	focused := at.Focused(c)
+	// "/" focuses the filter while its page is the visible one. It
 	// skips the field itself and anything else taking text, so the filter
 	// never steals a keystroke from another input.
 	slash := !focused && !s.textEntryOpen() && pressed(c, scFilter)
 	if slash {
-		p.box.Focus(c)
+		at.Focus(c)
 	}
 	// py-1.5 around the input's own line: text-[13px] in the body's 1.5,
 	// 19.5, which with the border is the 33.5 the field stands.
-	box := ui.Row(c.Key("library-filter")).PaddingY(6).Radius(roundFull).Background(k.Card).BorderWidth(1).
+	box := ui.Row(c.Key(id)).PaddingY(6).Radius(roundFull).Background(k.Card).BorderWidth(1).
 		PaddingX(12).Gap(8).AlignItems(ui.Center)
 	border := k.Border
 	if focused {
@@ -233,35 +258,35 @@ func (s *Shell) libraryFilter(c *ui.Context, w float32) {
 	}
 	box.Children(func() {
 		ui.Icon(c, icon("search")).FontSize(13).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
-		in := textPx(13).on(ui.TextInput(c.Key("filter"), &p.filter).Placeholder("Filter library").Label("Filter library")).
-			Grow(1).Background(ui.Color{}).BorderWidth(0).Padding(0).Bind(&p.box)
+		in := textPx(13).on(ui.TextInput(c.Key(name), text).Placeholder(hint).Label(hint)).
+			Grow(1).Background(ui.Color{}).BorderWidth(0).Padding(0).Bind(at)
 		if slash {
 			// focus() then select(), as v0.8.2's handler: typing replaces
 			// what the field held. The end is kept within the text.
-			in.SetTextSelection(0, len(p.filter))
+			in.SetTextSelection(0, len(*text))
 		}
 		// Escape in the input is two-stage: the first press clears the
-		// query (results snap back), the second hands the focus back to
-		// the list under it.
+		// query (results snap back), the second is the caller's.
 		if in.Shortcut(0, ui.KeyEscape) {
-			if p.filter != "" {
-				s.clearFilter()
+			if *text != "" {
+				*text, cleared = "", true
 			} else {
-				s.songs.focusList = true
+				left = true
 			}
 		}
 		switch {
-		case p.filter != "":
-			if s.glyphPad(c, "clear-filter", "x", "Clear filter", 13, 0, k.MutedForeground).Clicked() {
-				s.clearFilter()
-				p.box.Focus(c)
+		case *text != "":
+			if s.glyphPad(c, "clear-"+name, "x", "Clear filter", 13, 0, k.MutedForeground).Clicked() {
+				*text, cleared = "", true
+				at.Focus(c)
 			}
 		default:
 			// The hint fades out the moment the field is focused: a hint
 			// for a thing you're already doing is noise.
-			s.keyCaps(c, "filter-caps", scFilter).Opacity(dim(focused, 0))
+			s.keyCaps(c, name+"-caps", scFilter).Opacity(dim(focused, 0))
 		}
 	})
+	return cleared, left
 }
 
 func (s *Shell) clearFilter() {

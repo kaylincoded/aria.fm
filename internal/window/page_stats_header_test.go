@@ -1,0 +1,153 @@
+package window
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// The Stats page's header is the Library's, and stays where it is while
+// the page under it scrolls (aria.fm-wl67.21).
+
+// statsShort opens Stats in a window too short for the page, without the
+// sidebar, so "Stats" and "Library" name the pages' own titles.
+func statsShort(t *testing.T, w, h int) (*Shell, *ui.Tester) {
+	t.Helper()
+	s, tt, _ := newTestShell(t, w, h, false)
+	s.b.(*fixture).stats.plays = fixturePlays
+	s.nav.reset("stats")
+	arrive(tt)
+	return s, tt
+}
+
+// place is where a text or a labeled control stands.
+func place(t *testing.T, tt *ui.Tester, name string) ui.Rect {
+	t.Helper()
+	r, ok := tt.Find(name)
+	if !ok {
+		t.Fatalf("no %q in %q", name, tt.Texts())
+	}
+	return r
+}
+
+func TestTheStatsHeaderStaysWhileThePageScrolls(t *testing.T) {
+	tabs := []struct {
+		tab string
+		// held are the header's parts, and moves a part of what scrolls.
+		held  []string
+		moves string
+	}{
+		{"Overview", []string{"Overview", "Recents", "Recap", "4 weeks", "All time", "Plays", "Time"}, "MINUTES"},
+		// The first day's sum: found below, as it depends on the hour.
+		{"Recents", []string{"Overview", "Recents", "Recap", "Filter history"}, ""},
+		{"Recap", []string{"Overview", "Recents", "Recap", "Week", "Year", "Earlier", "Later"}, "MINUTES"},
+	}
+	for _, w := range []int{1280, 420} {
+		for _, tab := range tabs {
+			_, tt := statsShort(t, w, 700)
+			tap(t, tt, tab.tab)
+			before := map[string]ui.Rect{}
+			for _, name := range tab.held {
+				before[name] = place(t, tt, name)
+			}
+			if tab.moves == "" {
+				i := slices.IndexFunc(feed(t, tt), func(text string) bool { return strings.Contains(text, " PLAY") })
+				tab.moves = feed(t, tt)[max(i, 0)]
+			}
+			was, shown := tt.Find(tab.moves)
+			tt.Wheel(float32(w)/2, 500, 0, 400)
+			arrive(tt)
+			for _, name := range tab.held {
+				if now := place(t, tt, name); now != before[name] {
+					t.Errorf("%d wide, %s: %q went from %+v to %+v as the page scrolled", w, tab.tab, name, before[name], now)
+				}
+			}
+			if now, still := tt.Find(tab.moves); still == shown && now == was {
+				t.Errorf("%d wide, %s: the page did not scroll (%q is at %+v)", w, tab.tab, tab.moves, now)
+			}
+		}
+	}
+}
+
+// The tabs stand where they stood whichever is in front, with a play
+// button beside the title or without one.
+func TestTheStatsTabsStayWhereTheyAre(t *testing.T) {
+	for _, w := range []int{1280, 420} {
+		_, tt := statsShort(t, w, 900)
+		var first [3]ui.Rect
+		for i, tab := range []string{"Overview", "Recents", "Recap"} {
+			tap(t, tt, tab)
+			for j, name := range []string{"Overview", "Recents", "Recap"} {
+				r := place(t, tt, name)
+				if i == 0 {
+					first[j] = r
+				} else if r != first[j] {
+					t.Errorf("%d wide, on %s: the %s tab is at %+v, and was at %+v on Overview", w, tab, name, r, first[j])
+				}
+			}
+		}
+	}
+}
+
+func TestStatsAndTheLibraryShareAHeader(t *testing.T) {
+	for _, w := range []int{1280, 420} {
+		s, tt := statsShort(t, w, 900)
+		tap(t, tt, "Recents")
+		title, tab, filter := place(t, tt, "Stats"), place(t, tt, "Overview"), place(t, tt, "Filter history")
+		s.nav.reset("library")
+		arrive(tt)
+		libTitle, libTab, libFilter := place(t, tt, "Library"), place(t, tt, "Songs"), place(t, tt, "Filter library")
+		// A wide window has the sidebar, whose items carry the same names.
+		if w < bpXS && title != (ui.Rect{X: libTitle.X, Y: libTitle.Y, W: title.W, H: libTitle.H}) {
+			t.Errorf("%d wide: the Stats title is at %+v and the Library's at %+v", w, title, libTitle)
+		}
+		if tab.H != libTab.H || tab.X != libTab.X {
+			t.Errorf("%d wide: the first Stats tab is at %+v and the Library's at %+v", w, tab, libTab)
+		}
+		if filter.W != libFilter.W || filter.H != libFilter.H || filter.X != libFilter.X {
+			t.Errorf("%d wide: the history filter is at %+v and the Library's at %+v", w, filter, libFilter)
+		}
+	}
+}
+
+// "/" goes to the filter, as it does in the Library, and Escape clears it
+// without the wait typing has.
+func TestSlashFiltersTheHistory(t *testing.T) {
+	_, tt, _ := recentsShell(t, statsWeek)
+	tt.Key(0, ui.KeySlash)
+	settle(tt)
+	tt.Type("holding abs")
+	tt.Advance(searchDebounce)
+	arrive(tt)
+	if texts := feed(t, tt); !slices.Contains(texts, "Afterlife") || slices.Contains(texts, "Pale Moonlight") {
+		t.Fatalf("after / and an artist's name the feed reads %q", texts)
+	}
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if texts := feed(t, tt); !slices.Contains(texts, "Pale Moonlight") {
+		t.Errorf("after Escape the feed still reads %q", texts)
+	}
+	if !tt.HasText("Stats") || !tt.HasText("Filter history") {
+		t.Errorf("Escape left the page: %q", tt.Texts())
+	}
+}
+
+// Changing the period or the order leaves the page where it was read to.
+func TestChangingThePeriodLeavesThePageWhereItWas(t *testing.T) {
+	_, tt := statsShort(t, 1280, 700)
+	top := place(t, tt, "Top artists")
+	tt.Wheel(640, 500, 0, 120)
+	arrive(tt)
+	read := place(t, tt, "Top artists")
+	if read == top {
+		t.Fatalf("the page did not scroll: Top artists is at %+v", read)
+	}
+	for _, choice := range []string{"6 months", "Time", "All time", "Plays"} {
+		tap(t, tt, choice)
+		if now := place(t, tt, "Top artists"); now != read {
+			t.Errorf("after %s, Top artists went from %+v to %+v", choice, read, now)
+		}
+	}
+}

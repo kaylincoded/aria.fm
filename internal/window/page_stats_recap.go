@@ -69,39 +69,39 @@ func (s *Shell) statsRecap(c *ui.Context, st *statsState, w float32) {
 	}
 	r, of := rs.shown, rs.of
 
-	ui.Scroll(c.Key("stats-recap-scroll")).Grow(1).MinHeight(0).
-		Padding(24, px+scrollGutter, 48, px).Children(func() {
-		ui.Column(c.Key("stats")).Gap(40).Children(func() {
-			s.statsHeader(c, st, func() {
-				s.statsGroup(c, "recap-kind", func() {
-					for _, kd := range statsKinds {
-						if s.statsChoice(c, "kind-"+kd.one, kd.label, rs.kind == kd.kind) {
-							rs.kind, rs.back = kd.kind, 0
-						}
-					}
-				})
-				s.statsStepper(c, rs, p, r)
-				var tracks []history.TopItem
-				if r != nil {
-					tracks = r.Tracks
+	var tracks []history.TopItem
+	if r != nil {
+		tracks = r.Tracks
+	}
+	s.statsFrame(c, st, w, func() { s.statsPlayButton(c, tracks) }, func() {
+		s.statsGroup(c, "recap-kind", func() {
+			for _, kd := range statsKinds {
+				if s.statsChoice(c, w, "kind-"+kd.one, kd.label, rs.kind == kd.kind) {
+					rs.kind, rs.back = kd.kind, 0
 				}
-				s.statsPlayButton(c, tracks)
-			})
-			switch {
-			case r == nil && done && err != nil:
-				s.emptyState(c, "stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
-					"Couldn't read your listening history", formatError(err, "Could not read the history"), nil)
-			case r == nil:
-				s.skeletonRows(c, 8)
-			case r.Held == 0:
-				s.emptyState(c, "stats-empty", thinIcon("chart-no-axes-column", 1.25), 40,
-					"Nothing here yet.", "Play a song and it appears when it ends.", nil)
-			case r.Totals.Count == 0:
-				s.emptyState(c, "stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
-					statsQuiet(r, of), "Earlier "+statsKinds[of.Kind].one+"s may have more.", nil)
-			default:
-				s.statsRecapBody(c, r, of, w)
 			}
+		})
+		s.statsStepper(c, rs, p, r)
+	}, func() {
+		ui.Scroll(c.Key("stats-recap-scroll")).Grow(1).MinHeight(0).
+			Padding(statsBodyTop, px+scrollGutter, 48, px).Children(func() {
+			ui.Column(c.Key("stats")).Gap(40).Children(func() {
+				switch {
+				case r == nil && done && err != nil:
+					s.emptyState(c, "stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
+						"Couldn't read your listening history", formatError(err, "Could not read the history"), nil)
+				case r == nil:
+					s.skeletonRows(c, 8)
+				case r.Held == 0:
+					s.emptyState(c, "stats-empty", thinIcon("chart-no-axes-column", 1.25), 40,
+						"Nothing here yet.", "Play a song and it appears when it ends.", nil)
+				case r.Totals.Count == 0:
+					s.emptyState(c, "stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
+						statsQuiet(r, of), "Earlier "+statsKinds[of.Kind].one+"s may have more.", nil)
+				default:
+					s.statsRecapBody(c, r, of, w)
+				}
+			})
 		})
 	})
 }
@@ -113,7 +113,7 @@ func (s *Shell) statsRecap(c *ui.Context, st *statsState, w float32) {
 func (s *Shell) statsStepper(c *ui.Context, rs *statsRecapState, p history.Period, r *history.Recap) {
 	k := &s.k
 	step := func(key, label, glyph string, off bool) bool {
-		b := ui.ButtonBase(c.Key("stats-" + key)).Shrink(0).Width(36).Height(36).Radius(roundMD).
+		b := ui.ButtonBase(c.Key("stats-" + key)).Shrink(0).Width(statsControl).Height(statsControl).Radius(roundMD).
 			BorderWidth(1).BorderColor(k.Border).Justify(ui.Center).AlignItems(ui.Center).Label(label).Disabled(off)
 		ink := k.MutedForeground
 		switch {

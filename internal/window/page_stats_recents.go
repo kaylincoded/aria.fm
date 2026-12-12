@@ -27,7 +27,7 @@ import (
 
 // statsFeed is what the Recents tab keeps between frames.
 type statsFeed struct {
-	// text is the Find field, typedAt when it last changed, and sent the
+	// text is the filter field, typedAt when it last changed, and sent the
 	// text the feed in hand was asked for.
 	text    string
 	typedAt time.Time
@@ -134,11 +134,9 @@ func (s *Shell) statsRecents(c *ui.Context, st *statsState, w float32) {
 		c.Invalidate()
 	}
 
-	head := func() {
-		ui.Column(c.Key("stats-recents-head")).Padding(0, 0, 36-listGap, 0).Children(func() {
-			s.statsHeader(c, st, func() { s.statsFind(c, f) })
-		})
-	}
+	// The header is the page's, above the list; the list's own first row
+	// is nothing.
+	head := func() { ui.Box(c.Key("stats-recents-head")) }
 	tail := func() {
 		ui.Column(c.Key("stats-recents-tail")).Padding(24, 0, 0, 0).Children(func() {
 			switch {
@@ -165,13 +163,15 @@ func (s *Shell) statsRecents(c *ui.Context, st *statsState, w float32) {
 		}
 		return "day-" + rows[i].day
 	}
-	s.headedList(c, &f.list, len(rows), key, head, func(i int) {
-		if r := rows[i]; r.play != nil {
-			s.statsPlayRow(c, st, rows, i, now, w)
-		} else {
-			s.statsDayRow(c, r, i > 0, now)
-		}
-	}, tail).Grow(1).MinHeight(0).Padding(24, px+scrollGutter, 48, px).Gap(listGap)
+	s.statsFrame(c, st, w, nil, func() { s.statsFilter(c, f, w) }, func() {
+		s.headedList(c, &f.list, len(rows), key, head, func(i int) {
+			if r := rows[i]; r.play != nil {
+				s.statsPlayRow(c, st, rows, i, now, w)
+			} else {
+				s.statsDayRow(c, r, i > 0, now)
+			}
+		}, tail).Grow(1).MinHeight(0).Padding(statsBodyTop-listGap, px+scrollGutter, 48, px).Gap(listGap)
+	})
 }
 
 // statsRows lays plays, newest first, under a heading for each day they
@@ -189,30 +189,28 @@ func statsRows(plays []history.Play, days map[string]history.Stat, loc *time.Loc
 	return rows
 }
 
-// statsFind is the tab's search field.
-func (s *Shell) statsFind(c *ui.Context, f *statsFeed) {
-	k := &s.k
-	border := k.Border
-	if f.box.Focused(c) {
-		border = theme.WithAlpha(k.MutedForeground, 0.4)
+// statsFilter is the tab's filter: the Library's field, asking the
+// history for a song, artist or album (aria.fm-wl67.21). The feed waits
+// out the typing; a cleared field is read at once.
+func (s *Shell) statsFilter(c *ui.Context, f *statsFeed, w float32) {
+	before := f.text
+	var cleared bool
+	field := func() {
+		cleared, _ = s.filterField(c, w, "stats-filter", "history-filter", "Filter history", &f.text, &f.box)
 	}
-	ui.Row(c.Key("stats-find")).Shrink(0).Height(40).PaddingX(14).Gap(10).Radius(roundMD).BorderWidth(1).
-		BorderColor(border).AlignItems(ui.Center).Children(func() {
-		text13.on(ui.Text(c, "Find")).TextColor(k.MutedForeground)
-		before := f.text
-		in := text13.on(ui.TextInput(c.Key("find"), &f.text).Placeholder("a song, artist or album").Label("Find in your history")).
-			Width(220).Background(ui.Color{}).BorderWidth(0).Padding(0).Bind(&f.box)
-		if f.text != before {
-			f.typedAt = c.Now()
-		}
-		if in.Shortcut(0, ui.KeyEscape) && f.text != "" {
-			f.text, f.typedAt = "", time.Time{}
-		}
-		if f.text != "" && s.glyphPad(c, "clear-find", "x", "Clear", 13, 0, k.MutedForeground).Clicked() {
-			f.text, f.typedAt = "", time.Time{}
-			f.box.Focus(c)
-		}
-	})
+	if w < bpSM {
+		// Under the tabs the field is as wide as the page, as the
+		// Library's is.
+		ui.Column(c.Key("stats-filter-wide")).Grow(1).MinWidth(0).Children(field)
+	} else {
+		field()
+	}
+	switch {
+	case cleared:
+		f.typedAt = time.Time{}
+	case f.text != before:
+		f.typedAt = c.Now()
+	}
 }
 
 // statsDayRow is a day's heading: its name, and what it came to.

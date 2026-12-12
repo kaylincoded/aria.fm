@@ -549,10 +549,10 @@ func recentsShell(t *testing.T, plays func(end time.Time) []history.Play) (*Shel
 }
 
 // feed returns the texts of the Recents feed: what stands between its
-// search field and the player bar.
+// filter and the player bar.
 func feed(t *testing.T, tt *ui.Tester) []string {
 	t.Helper()
-	return section(t, tt, "Find in your history", "Nothing playing")
+	return section(t, tt, "Filter history", "Nothing playing")
 }
 
 // daysAgo names the day n days before the tester's today as a heading does.
@@ -608,9 +608,9 @@ func TestRecentsListsThePlaysUnderTheirDays(t *testing.T) {
 	}
 }
 
-func TestRecentsFindNarrowsThePlaysNotTheirDays(t *testing.T) {
+func TestRecentsFilterNarrowsThePlaysNotTheirDays(t *testing.T) {
 	_, tt, _ := recentsShell(t, statsWeek)
-	if err := tt.Click("Find in your history"); err != nil {
+	if err := tt.Click("Filter history"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("holding abs")
