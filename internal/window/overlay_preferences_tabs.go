@@ -623,7 +623,7 @@ func (s *Shell) playbackTab(c *ui.Context, p *prefs) {
 		s.prefsRule(c, "normalisation-rule")
 
 		s.prefsRow(c, "equalizer", "Equalizer",
-			"10-band parametric EQ on local playback. Off leaves the audio untouched.", func() {
+			eqPresetCount+" presets, or your own curve saved by name.", func() {
 				if s.toggleSwitch(c, "eq-toggle", enabled, "Equalizer") && p.loaded {
 					s.commitEQ(c, p, !enabled, p.settings.Audio.EQ.Preset, p.gains)
 				}
@@ -632,8 +632,12 @@ func (s *Shell) playbackTab(c *ui.Context, p *prefs) {
 		if enabled {
 			ui.Row(c).Gap(16).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				textSM.on(ui.Text(c, "Preset")).TextColor(theme.WithAlpha(s.k.Foreground, 0.9))
-				s.presetSelect(c, p, presets)
+				ui.Row(c).Key("preset-controls").Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+					s.curveControl(c, p)
+					s.presetSelect(c, p, presets)
+				})
 			})
+			s.curveNameRow(c, p)
 			s.eqStrip(c, p, bands)
 		}
 
@@ -863,19 +867,11 @@ func (s *Shell) saveEQ(p *prefs) {
 func (s *Shell) presetSelect(c *ui.Context, p *prefs, presets []eq.Preset) {
 	k := &s.k
 	value := p.settings.Audio.EQ.Preset
-	options := make([]string, 0, len(presets)+1)
-	known := false
-	for _, preset := range presets {
-		if preset.Name == value {
-			known = true
-		}
-	}
-	if value == "custom" || !known {
-		options = append(options, "custom")
-	}
-	for _, preset := range presets {
-		options = append(options, preset.Name)
-	}
+	// The presets, then the curves the listener kept by name
+	// (aria.fm-0hrx.19, overlay_preferences_eq.go).
+	curves := p.settings.Audio.EQCurves
+	options, _ := eqChoices(value, presets, curves)
+	presetLabel := func(name string) string { return eqChoiceLabel(curves, name) }
 
 	ui.Box(c).Shrink(0).Children(func() {
 		b := ui.ButtonBase(c.Key("preset")).MinWidth(136).PaddingX(10).PaddingY(6).Radius(rounded).
@@ -907,12 +903,12 @@ func (s *Shell) presetSelect(c *ui.Context, p *prefs, presets []eq.Preset) {
 				p.presetOpen = false
 			}
 		}()
-		// No max-height: the nine presets in eq.Presets plus an optional
-		// "Custom" row fit the modal. If the Go table outgrows it, add real
-		// placement logic rather than a magic cap.
+		// The presets and an optional "Custom" row fit the modal; the
+		// listener's own curves can outgrow it, so the list is as tall as
+		// ten rows at most and scrolls past that (aria.fm-0hrx.19).
 		ui.Overlay(c, func() {
-			s.body(ui.Column(c)).Key("preset-list").AttachTo(b, ui.AnchorBottomRight, ui.AnchorTopRight).
-				Margin(4, 0, 0, 0).MinWidth(136).Padding(6).Radius(roundMD).Background(k.Card).
+			s.body(ui.Scroll(c)).Key("preset-list").AttachTo(b, ui.AnchorBottomRight, ui.AnchorTopRight).
+				Margin(4, 0, 0, 0).MinWidth(136).MaxWidth(240).MaxHeight(presetListMax).Padding(6).Radius(roundMD).Background(k.Card).
 				BorderWidth(1).BorderColor(k.Border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
 				for _, name := range options {
 					selected := name == value
@@ -946,7 +942,19 @@ func (s *Shell) presetSelect(c *ui.Context, p *prefs, presets []eq.Preset) {
 	})
 }
 
+// eqPresetCount is how many presets the Equalizer row says there are, in
+// the word the row uses; a test holds it to eq.Presets.
+const eqPresetCount = "Nine"
+
+// presetListMax is ten of the preset list's 28px rows and its padding.
+const presetListMax = 10*28 + 12
+
 func (s *Shell) applyPreset(c *ui.Context, p *prefs, presets []eq.Preset, name string) {
+	if kept, ok := eqCurve(p.settings.Audio.EQCurves, name); ok {
+		p.gains = eqGains(kept.Gains)
+		s.commitEQ(c, p, p.settings.Audio.EQ.Enabled, kept.Name, p.gains)
+		return
+	}
 	for _, preset := range presets {
 		if preset.Name != name {
 			continue

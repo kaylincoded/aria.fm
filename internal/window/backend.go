@@ -88,6 +88,10 @@ type Backend interface {
 	Resume() error
 	RetryConnect() error
 	SaveAlbums(ids []string) error
+	// SaveEQCurve keeps the equalizer's gains under a name and chooses
+	// them; DeleteEQCurve forgets a kept curve (aria.fm-0hrx.19).
+	SaveEQCurve(name string, gains []float64) error
+	DeleteEQCurve(name string) error
 	SaveTracks(ids []string) error
 	Search(query string, kinds []string, limit, offset int) (*sdk.SearchResponse, error)
 	Seek(positionMs int) error

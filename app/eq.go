@@ -1,6 +1,12 @@
 package app
 
 import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
 	"aria.fm/internal/audio/eq"
 	"aria.fm/internal/settings"
 )
@@ -63,4 +69,105 @@ func (a *App) applyEQ(cfg settings.EQSettings) {
 		return
 	}
 	set(cfg.Gains)
+}
+
+// --- Curves saved by name (aria.fm-0hrx.19) ---
+//
+// A listener who has moved the faders to a curve of their own can keep it
+// under a name and come back to it from the preset list. The curves are a
+// local setting, like the EQ itself.
+
+const (
+	// eqCurveNameMax is the longest name a curve takes, in characters: what
+	// the preset list shows on one line.
+	eqCurveNameMax = 32
+	// eqCurvesMax is how many curves are kept.
+	eqCurvesMax = 24
+)
+
+// eqCurveName is name as a curve is stored under it: trimmed, runs of
+// space made one. It is refused when empty or too long, and when it reads
+// as "Custom" or one of the presets does, since the list could not tell
+// the two apart.
+func eqCurveName(name string) (string, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" {
+		return "", errors.New("a curve needs a name")
+	}
+	if utf8.RuneCountInString(name) > eqCurveNameMax {
+		return "", fmt.Errorf("a curve's name is %d characters at most", eqCurveNameMax)
+	}
+	reads := func(s string) string { return strings.ToLower(strings.ReplaceAll(s, "-", " ")) }
+	taken := []string{"custom"}
+	for _, p := range eq.Presets() {
+		taken = append(taken, p.Name)
+	}
+	for _, t := range taken {
+		if reads(name) == reads(t) {
+			return "", fmt.Errorf("%q is a preset's name", name)
+		}
+	}
+	return name, nil
+}
+
+// SaveEQCurve keeps gains under name and makes it the curve playing: the
+// preset list shows the name. A curve of that name already kept, in any
+// letter case, is replaced. Gains are clamped to ±eq.MaxGainDB and to the
+// bands there are. Saved before it is applied, as SetEQ is.
+func (a *App) SaveEQCurve(name string, gains []float64) error {
+	name, err := eqCurveName(name)
+	if err != nil {
+		return err
+	}
+	kept := make([]float64, eq.BandCount)
+	for i := range kept {
+		if i < len(gains) {
+			kept[i] = min(max(gains[i], -eq.MaxGainDB), eq.MaxGainDB)
+		}
+	}
+	var next settings.EQSettings
+	full := false
+	if err := a.updateSettings(func(s *settings.Settings) {
+		// A new slice: a reader may hold the old one.
+		curves := slices.Clone(s.Audio.EQCurves)
+		at := slices.IndexFunc(curves, func(c settings.EQCurve) bool { return strings.EqualFold(c.Name, name) })
+		switch {
+		case at >= 0:
+			curves[at] = settings.EQCurve{Name: name, Gains: kept}
+		case len(curves) >= eqCurvesMax:
+			full = true
+			next = s.Audio.EQ
+			return
+		default:
+			curves = append(curves, settings.EQCurve{Name: name, Gains: kept})
+		}
+		s.Audio.EQCurves = curves
+		s.Audio.EQ.Preset = name
+		s.Audio.EQ.Gains = slices.Clone(kept)
+		next = s.Audio.EQ
+	}); err != nil {
+		return err
+	}
+	if full {
+		return fmt.Errorf("%d curves are kept at most; delete one first", eqCurvesMax)
+	}
+	a.applyEQ(next)
+	return nil
+}
+
+// DeleteEQCurve forgets the curve kept under name. Deleting the one playing
+// leaves its sound as it is and calls it custom; a name nothing is kept
+// under is no error.
+func (a *App) DeleteEQCurve(name string) error {
+	return a.updateSettings(func(s *settings.Settings) {
+		s.Audio.EQCurves = slices.DeleteFunc(slices.Clone(s.Audio.EQCurves), func(c settings.EQCurve) bool {
+			return strings.EqualFold(c.Name, name)
+		})
+		if len(s.Audio.EQCurves) == 0 {
+			s.Audio.EQCurves = nil
+		}
+		if strings.EqualFold(s.Audio.EQ.Preset, name) {
+			s.Audio.EQ.Preset = "custom"
+		}
+	})
 }
