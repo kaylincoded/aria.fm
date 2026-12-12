@@ -448,3 +448,107 @@ func TestADaysNameIsNeverCut(t *testing.T) {
 		}
 	}
 }
+
+// titled is where the chart card whose title begins with head stands.
+func titled(t *testing.T, tt *ui.Tester, head string) ui.Rect {
+	t.Helper()
+	texts := tt.Texts()
+	i := slices.IndexFunc(texts, func(text string) bool { return strings.HasPrefix(text, head) })
+	if i < 0 {
+		t.Fatalf("no card titled %q in %q", head, texts)
+	}
+	return place(t, tt, texts[i])
+}
+
+// The calendar stands beside the two bar charts from a medium window, level
+// with the first of them, and under both on a narrower one.
+func TestTheCalendarStandsBesideTheBarsWhereThereIsRoom(t *testing.T) {
+	for _, w := range []int{1600, 1100, bpMD} {
+		tt := statsAt(t, w, fixturePlays)
+		hour, weekday, days := titled(t, tt, "Time of day"), titled(t, tt, "Day of week"), titled(t, tt, "Each day")
+		if days.Y != hour.Y || days.X <= hour.X || weekday.X != hour.X || weekday.Y <= hour.Y {
+			t.Errorf("%d wide: time of day at %+v, day of week at %+v, the calendar at %+v; want it beside them, level with the first", w, hour, weekday, days)
+		}
+	}
+	for _, w := range []int{bpMD - 1, 420} {
+		tt := statsAt(t, w, fixturePlays)
+		hour, weekday, days := titled(t, tt, "Time of day"), titled(t, tt, "Day of week"), titled(t, tt, "Each day")
+		if days.X != hour.X || weekday.Y <= hour.Y || days.Y <= weekday.Y {
+			t.Errorf("%d wide: time of day at %+v, day of week at %+v, the calendar at %+v; want the three in a column", w, hour, weekday, days)
+		}
+	}
+}
+
+// The step to the day before is for a day with something on it: twelve
+// seconds of a track five days ago are not a play, and there is nothing
+// before the first play that counts to step to.
+func TestTheDayBeforeIsADayWithAPlayThatCounts(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1600, 2300, false)
+	pale := &fixtureListened[0]
+	s.b.(*fixture).stats.plays = func(end time.Time) []history.Play {
+		at := func(daysAgo int) int64 {
+			return time.Date(end.Year(), end.Month(), end.Day()-daysAgo, 21, 0, 0, 0, end.Location()).UnixMilli()
+		}
+		play := func(atMs, ms int64) history.Play {
+			return history.Play{
+				Source: history.SourceApp, Provider: "fixture", PlayedAtMs: atMs, MsPlayed: ms,
+				TrackRef: pale.URI, TrackName: pale.Name, AlbumRef: pale.Album.URI, AlbumName: pale.Album.Name,
+			}
+		}
+		return []history.Play{play(at(2), 100_000), play(at(5), 12_000)}
+	}
+	s.nav.reset("stats")
+	arrive(tt)
+	day := tt.Now().AddDate(0, 0, -2)
+	tap(t, tt, dayLabel(day, "1 min"))
+	name := day.Format("Monday, January 2")
+	if !tt.HasText(name) || !tt.HasText("1 PLAY · 1 MIN") {
+		t.Fatalf("the day reads %q", tt.Texts())
+	}
+	_ = tt.Click("The day before")
+	arrive(tt)
+	if !tt.HasText(name) {
+		t.Errorf("the step went back from the first play that counts: %q", tt.Texts())
+	}
+}
+
+// A day's name, its steps and its Play stay where they are while its plays
+// scroll under them.
+func TestADaysHeaderStaysWhileItsPlaysScroll(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 520, false)
+	s.b.(*fixture).stats.plays = func(end time.Time) []history.Play {
+		// Twenty plays two days ago, a quarter of an hour apart.
+		pale := &fixtureListened[0]
+		var plays []history.Play
+		for i := range 20 {
+			at := time.Date(end.Year(), end.Month(), end.Day()-2, 9, 15*i, 0, 0, end.Location())
+			plays = append(plays, history.Play{
+				Source: history.SourceApp, Provider: "fixture", PlayedAtMs: at.UnixMilli(), MsPlayed: 100_000,
+				TrackRef: pale.URI, TrackName: pale.Name, AlbumRef: pale.Album.URI, AlbumName: pale.Album.Name,
+			})
+		}
+		return plays
+	}
+	day := time.Now().AddDate(0, 0, -2)
+	s.navigate(route{kind: "stats-day", id: day.Format(time.DateOnly)})
+	arrive(tt)
+	name := day.Format("Monday, January 2")
+	marks := []string{name, "20 PLAYS · 33 MIN", "The day before", "The day after", "Play the day"}
+	before := map[string]ui.Rect{}
+	for _, mark := range marks {
+		before[mark] = place(t, tt, mark)
+	}
+	if !tt.HasText("1:45 PM") {
+		t.Fatalf("the latest play is not at the top of the list: %q", tt.Texts())
+	}
+	tt.Wheel(700, 400, 0, 600)
+	arrive(tt)
+	if _, there := tt.Find("1:45 PM"); there {
+		t.Fatalf("the wheel did not move the list")
+	}
+	for _, mark := range marks {
+		if now := place(t, tt, mark); now != before[mark] {
+			t.Errorf("%q went from %+v to %+v as the list scrolled", mark, before[mark], now)
+		}
+	}
+}
