@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"math"
-	"slices"
 	"strings"
 	"time"
 
@@ -124,31 +123,27 @@ func statsColumns(w float32) int {
 	return gridColumns(w)
 }
 
-// statsLayout is every decision of the page's layout that goes by the
-// window's width in steps. The v0.11 page read the width on every frame;
-// in 1.0 the page is made anew (DynamicOn) only when one of these
-// changes, and what goes by the width continuously (the totals' number
-// size, whether "vs …" fits) is a binding of its own (aria.fm-gt8g.1).
-type statsLayout struct {
-	cols, per  int
-	sm, md     bool
-	bandNarrow bool
-	calFull    bool
-	bandRows   int
+// The page's layout follows the window's width. Only the page's frame is
+// made anew, at sm (statsPage); every step below sm's is a binding of the
+// element it changes, so a quick drag back and forth across a breakpoint
+// makes nothing anew (aria.fm-gt8g.1, mygo's churn rule).
+
+// statsBandNarrow is that the band of totals stands in rows of two and
+// three: five cards would be narrower than statsTotalMin.
+func statsBandNarrow(w float32) bool {
+	const gap = 12
+	return statsInner(w) < 5*statsTotalMin+4*gap
 }
 
-func statsLayoutOf(w float32) statsLayout {
-	const gap = 12
-	inner := statsInner(w)
-	l := statsLayout{cols: statsColumns(w), per: statsTracksPer(w), sm: w >= bpSM, md: w >= bpMD}
-	l.bandNarrow = inner < 5*statsTotalMin+4*gap
-	across := inner
-	if l.md {
+// statsCalFull is that the calendar's days have room for their month and
+// the weekdays for their names.
+func statsCalFull(w float32) bool {
+	across := statsInner(w)
+	if w >= bpMD {
 		across = statsCalPx(w)
 	}
 	width := across - 2*statsCardPad - 2
-	l.calFull = (width-6*6)/7 >= statsCalFull
-	return l
+	return (width-6*6)/7 >= statsCalFullDay
 }
 
 // statsCalPx is the calendar card's width beside the bar charts: 40% of
@@ -165,7 +160,6 @@ func statsInner(w float32) float32 { return w - 2*libraryPadX(w) - scrollGutter 
 func (s *Shell) statsPage() {
 	c := ui.Current()
 	size := c.Size()
-	s.size = func() float32 { return size.Get().Width }
 	today := s.today
 	// The Overview is an async value keyed by the period and the order:
 	// asked again as either changes, the last answer kept up meanwhile.
@@ -180,11 +174,9 @@ func (s *Shell) statsPage() {
 	})
 	scroll := ui.NewScrollState()
 	// The page as a whole is made anew only where its frame changes, at
-	// sm (padding, the period's custom choice). Each section below keys on
-	// its own step of the layout, so a breakpoint remakes one section, not
-	// 500 nodes of page (aria.fm-gt8g.1).
+	// sm (padding, the period's custom choice). Below it every step of the
+	// layout is a binding, so a breakpoint remakes nothing (aria.fm-gt8g.1).
 	ui.DynamicOn(func() bool { return size.Get().Width >= bpSM }, func(bool) {
-		l := statsLayoutOf(size.Peek().Width)
 		s.layouts++
 		w := size.Peek().Width
 		px := libraryPadX(w)
@@ -213,7 +205,7 @@ func (s *Shell) statsPage() {
 									s.emptyState("stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
 										"Nothing played "+r.quiet(today)+".", "A longer period has more.", nil)
 								default:
-									s.statsOverview(r, l, today, w, size)
+									s.statsOverview(r, today, w, size)
 								}
 							})
 						})
@@ -431,48 +423,32 @@ func (s *Shell) statsStep(key, label, glyph string, size float32, off bool, step
 }
 
 // statsOverview is the page under its header: the totals, the three top
-// lists, and when the listening happened.
-func (s *Shell) statsOverview(r *statsResult, l statsLayout, today time.Time, w float32, size ui.Reader[ui.Size]) {
+// lists, and when the listening happened. w is the page's width as it was
+// made, for what goes by sm alone; what goes by the steps past sm follows
+// size in bindings (aria.fm-gt8g.1).
+func (s *Shell) statsOverview(r *statsResult, today time.Time, w float32, size ui.Reader[ui.Size]) {
 	o, by := r.o, r.key.by
-	// Each section is made anew only when its own step of the layout
-	// changes; what follows the width between steps is bound inside. Each
-	// has its own DynamicOn, so mygo, which counts remakes by the line that
-	// made the boundary, tells one section from another (aria.fm-gt8g.1).
-	now := func() (statsLayout, float32) {
-		s.sections++
-		w := size.Peek().Width
-		return statsLayoutOf(w), w
-	}
-	ui.DynamicOn(func() bool { return statsLayoutOf(size.Get().Width).bandNarrow }, func(bool) {
-		l, w := now()
-		s.statsTotals(r, w, l, size)
-	})
-	// The artists' and albums' rows keep every card they can hold; a step
-	// of their column count shows or hides the cards at the end, and the
-	// rest stay as they are (aria.fm-gt8g.1). Made anew on each step, a row
-	// was 146 nodes a few frames apart in a quick drag.
-	cols := ui.NewMemo(func() int { return statsColumns(size.Get().Width) })
+	width := func() float32 { return size.Get().Width }
+	s.statsTotals(r, size)
+	// The artists' and albums' rows hold every card they have; a step of
+	// their column count shows or hides the cards at the end, and the rest
+	// stay as they are (aria.fm-gt8g.1).
+	cols := ui.NewMemo(func() int { return statsColumns(width()) })
 	if len(o.Artists) > 0 {
 		s.statsSection(history.KindArtists, "Top artists", "", 16, o.Totals.Artists, func() int { return min(len(o.Artists), cols.Get()) }, func() {
 			s.statsCardRow("stats-artists", cols, len(o.Artists), func(i int) { s.statsArtistCard(&o.Artists[i], i+1, by) })
 		})
 	}
-	ui.DynamicOn(func() int { return statsTracksPer(size.Get().Width) }, func(int) {
-		_, w := now()
-		if n := min(len(o.Tracks), statsTrackRows); n > 0 {
-			s.statsSection(history.KindTracks, "Top tracks", "", 10, o.Totals.Tracks, func() int { return n }, func() { s.statsTracks(o, by, n, w) })
-		}
-	})
+	per := ui.NewMemo(func() int { return statsTracksPer(width()) })
+	if n := min(len(o.Tracks), statsTrackRows); n > 0 {
+		s.statsSection(history.KindTracks, "Top tracks", "", 10, o.Totals.Tracks, func() int { return n }, func() { s.statsTracks(o, by, n, per, w) })
+	}
 	if len(o.Albums) > 0 {
 		s.statsSection(history.KindAlbums, "Top albums", "", 16, o.Totals.Albums, func() int { return min(len(o.Albums), cols.Get()) }, func() {
 			s.statsCardRow("stats-albums", cols, len(o.Albums), func(i int) { s.statsAlbumCard(&o.Albums[i], i+1, by) })
 		})
 	}
-	type chartsKey struct{ md, full bool }
-	ui.DynamicOn(func() chartsKey { l := statsLayoutOf(size.Get().Width); return chartsKey{l.md, l.calFull} }, func(chartsKey) {
-		l, w := now()
-		s.statsCharts(o, r.cur, today, w, l)
-	})
+	s.statsCharts(o, r.cur, today, size)
 }
 
 // statsSection is one of the Overview's top lists under its heading, with
@@ -502,19 +478,15 @@ func (s *Shell) statsSection(kind history.TopKind, title, note string, gap float
 	})
 }
 
-// statsCardRow is one row of cards, cols wide: a row the period cannot
-// fill keeps its columns' width. It holds statsCards columns and shows the
-// first cols of them, so a change of cols shows or hides the ones at the
-// end rather than making the row anew.
+// statsCardRow is one row of cards, a grid of cols equal columns: a row
+// the period cannot fill keeps its columns' width, at the left. It holds
+// all n cards and shows the first cols of them, so a change of cols shows
+// or hides the ones at the end rather than making the row anew.
 func (s *Shell) statsCardRow(key string, cols *ui.Memo[int], n int, card func(i int)) {
-	ui.Row().Key(key).Style(style.Gap(20), style.Align(style.Start)).Children(func() {
-		for col := range statsCards {
-			ui.Show(func() bool { return col < cols.Get() }, func() {
-				ui.Column().Key(col).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
-					if col < n {
-						card(col)
-					}
-				})
+	ui.Column().Key(key).Style(style.Columns(func() style.TrackList { return style.Repeat(cols.Get(), style.Fr(1)) }), style.Gap(20), style.Align(style.Start)).Children(func() {
+		for i := range n {
+			ui.Show(func() bool { return i < cols.Get() }, func() {
+				ui.Column().Key(i).Style(style.MinWidth(0)).Children(func() { card(i) })
 			})
 		}
 	})
@@ -530,7 +502,7 @@ type statsTotal struct {
 }
 
 // statsTotals is the Overview's band of five numbers.
-func (s *Shell) statsTotals(r *statsResult, w float32, l statsLayout, size ui.Reader[ui.Size]) {
+func (s *Shell) statsTotals(r *statsResult, size ui.Reader[ui.Size]) {
 	o := r.o
 	t, p := o.Totals, o.Previous
 	before := " " + r.before()
@@ -542,33 +514,36 @@ func (s *Shell) statsTotals(r *statsResult, w float32, l statsLayout, size ui.Re
 		}
 		return cell
 	}
-	s.statsBand("stats-totals", l, size, []statsTotal{
+	s.statsBand("stats-totals", size, []statsTotal{
 		moved("Minutes", t.Ms/60_000, p.Ms/60_000),
 		moved("Plays", int64(t.Count), int64(p.Count)),
 		moved("Tracks", int64(t.Tracks), int64(p.Tracks)),
 		moved("Artists", int64(t.Artists), int64(p.Artists)),
 		moved("Albums", int64(t.Albums), int64(p.Albums)),
-	}, []int{2, 3})
+	}, 2)
 }
 
 // statsBand is a band of totals: one row where each card is statsTotalMin
-// wide or more, and below that the rows of narrow, each complete
-// (aria.fm-wl67.20).
+// wide or more, and below that a row of the first lead cards and one of
+// the rest, each complete (aria.fm-wl67.20).
 //
 // The old band measured the numbers on every frame against the width the
-// window had. In 1.0 the rows are a step of the layout (the page is made
-// anew when it changes) and the numbers' size is a memo of the window's
-// width, which their FontSize and LineHeight follow; whether the line
-// under a number is spelled out is a Show of another (aria.fm-gt8g.1).
-func (s *Shell) statsBand(key string, l statsLayout, size ui.Reader[ui.Size], cells []statsTotal, narrow []int) {
+// window had. In 1.0 the band is one wrapping row whose cards' basis is a
+// binding: none in one line, and in two lines a basis that leaves room for
+// lead cards in the first and the rest in the second, which grow to fill
+// each. The numbers' size is a memo of the window's width, which their
+// FontSize and LineHeight follow; whether the line under a number is
+// spelled out is a Show of another (aria.fm-gt8g.1).
+func (s *Shell) statsBand(key string, size ui.Reader[ui.Size], cells []statsTotal, lead int) {
 	k := &s.k
 	const gap, padX = 12, 20
-	rows := []int{len(cells)}
-	if l.bandNarrow {
-		rows = narrow
-	}
-	across := float32(slices.Max(rows))
+	narrow := ui.NewMemo(func() bool { return statsBandNarrow(size.Get().Width) })
+	rest := len(cells) - lead
 	room := func() float32 {
+		across := float32(len(cells))
+		if narrow.Get() {
+			across = float32(max(lead, rest))
+		}
 		inner := statsInner(size.Get().Width)
 		return (inner-gap*(across-1))/across - 2*padX - 2
 	}
@@ -594,8 +569,23 @@ func (s *Shell) statsBand(key string, l statsLayout, size ui.Reader[ui.Size], ce
 		}
 		return true
 	})
-	cell := func(ce statsTotal) {
-		ui.Column().Key(ce.label).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Padding(18, padX, 18, padX), style.Gap(6), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border)).Children(func() {
+	// In two lines the lead cards' bases fill 80% of the first, which the
+	// next card's does not fit beside, and the rest's fill 90% of the
+	// second, which leaves their gaps room (12 is under a tenth of any
+	// band; rest is less than 4.5, so 80% and one of 90/rest is over 100).
+	basis := func(i int) func() style.Length {
+		return func() style.Length {
+			switch {
+			case !narrow.Get():
+				return 0
+			case i < lead:
+				return style.Percent(80 / float32(lead))
+			}
+			return style.Percent(90 / float32(rest))
+		}
+	}
+	cell := func(i int, ce statsTotal) {
+		ui.Column().Key(ce.label).Style(style.Grow(1), style.Basis(basis(i)), style.MinWidth(0), style.Padding(18, padX, 18, padX), style.Gap(6), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border)).Children(func() {
 			text10.on(ui.Text(strings.ToUpper(ce.label))).Style(style.LetterSpacing(0.1*text10.px), style.Font(fontMono), style.TextColor(k.MutedForeground))
 			ui.Text(comma(int(ce.value))).Style(style.FontSize(px), style.LineHeight(func() float32 { return 44 / px.Get() }),
 				style.FontWeight(300), style.FontFeatures("tnum"), style.SingleLine(true))
@@ -622,15 +612,9 @@ func (s *Shell) statsBand(key string, l statsLayout, size ui.Reader[ui.Size], ce
 			})
 		})
 	}
-	ui.Column().Key(key).Style(style.Gap(gap)).Children(func() {
-		next := 0
-		for ri, n := range rows {
-			ui.Row().Key(ri).Style(style.Gap(gap), style.Align(style.Stretch)).Children(func() {
-				for _, ce := range cells[next : next+n] {
-					cell(ce)
-				}
-			})
-			next += n
+	ui.Row().Key(key).Style(style.Wrap(true), style.Gap(gap), style.Align(style.Stretch)).Children(func() {
+		for i, ce := range cells {
+			cell(i, ce)
 		}
 	})
 }
@@ -735,12 +719,22 @@ func (s *Shell) statsAlbumCard(it *history.TopItem, rank int, by history.Order) 
 	})
 }
 
-// statsTracks is the top ten as track rows, two to a line from lg.
-func (s *Shell) statsTracks(o *history.Overview, by history.Order, n int, w float32) {
-	per := statsTracksPer(w)
-	ui.Column().Key("stats-tracks").Style(style.Gap(2)).Children(func() {
-		for i := 0; i < n; i += per {
-			s.statsTrackLine(o.Tracks[:n], i, per, by, w)
+// statsTracks is the top ten as track rows, two to a line from lg, ranked
+// row by row (1 2 / 3 4). The tracks are a grid whose columns, and the
+// room between them, are bindings of per: a step across lg moves the rows,
+// and makes none anew (aria.fm-gt8g.1: the lines made anew at each step
+// were 148 nodes, three times in a quick drag).
+func (s *Shell) statsTracks(o *history.Overview, by history.Order, n int, per *ui.Memo[int], w float32) {
+	ui.Column().Key("stats-tracks").Style(
+		style.Columns(func() style.TrackList { return style.Repeat(per.Get(), style.Fr(1)) }),
+		style.GapX(func() float32 {
+			if per.Get() > 1 {
+				return 40
+			}
+			return 0
+		}), style.GapY(2), style.Align(style.Center)).Children(func() {
+		for i := range n {
+			s.statsTrackItem(o.Tracks[:n], i, by, w)
 		}
 	})
 }
@@ -753,33 +747,25 @@ func statsTracksPer(w float32) int {
 	return 2
 }
 
-// statsTrackLine is one line of a ranking of tracks. Nothing plays in the
-// spike, so no row is the current one.
-func (s *Shell) statsTrackLine(items []history.TopItem, from, per int, by history.Order, w float32) {
+// statsTrackItem is one track of a ranking. Nothing plays in the spike,
+// so no row is the current one.
+func (s *Shell) statsTrackItem(items []history.TopItem, i int, by history.Order, w float32) {
 	k := &s.k
 	rank := float32(18)
 	if len(items) > 99 {
 		rank = 24
 	}
-	ui.Row().Key(from).Style(style.Gap(40), style.Align(style.Center)).Children(func() {
-		for i := from; i < from+per; i++ {
-			if i >= len(items) {
-				ui.Column().Key(i).Style(style.Grow(1), style.Basis(0))
-				continue
-			}
-			it := &items[i]
-			t := statsTrack(it)
-			ui.Row().Key(i).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
-				text11.on(ui.Text(itoa(i+1))).Style(style.Width(rank), style.TextAlign(style.End), style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.NoShrink(true))
-				ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
-					s.trackRow("stats-track-"+itoa(i), t, trackRowOpts{
-						hideAlbum: true,
-						trailing:  statsStat(it, by),
-						onPlay:    func(string) {},
-					}, w)
-				})
-			})
-		}
+	it := &items[i]
+	t := statsTrack(it)
+	ui.Row().Key(i).Style(style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
+		text11.on(ui.Text(itoa(i+1))).Style(style.Width(rank), style.TextAlign(style.End), style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.NoShrink(true))
+		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+			s.trackRow("stats-track-"+itoa(i), t, trackRowOpts{
+				hideAlbum: true,
+				trailing:  statsStat(it, by),
+				onPlay:    func(string) {},
+			}, w)
+		})
 	})
 }
 
@@ -793,8 +779,14 @@ func statsTrack(it *history.TopItem) *types.Track {
 	return t
 }
 
-// statsCharts are the three cards on when the listening happened.
-func (s *Shell) statsCharts(o *history.Overview, cur history.Range, today time.Time, w float32, l statsLayout) {
+// statsCharts are the three cards on when the listening happened: one
+// above the other, and from md the two bar charts beside the calendar.
+// Which is a binding of the cards' row, its direction and the calendar's
+// width, so a step across md moves the cards and makes none anew
+// (aria.fm-gt8g.1: 148 nodes at each step of a quick drag).
+func (s *Shell) statsCharts(o *history.Overview, cur history.Range, today time.Time, size ui.Reader[ui.Size]) {
+	md := ui.NewMemo(func() bool { return size.Get().Width >= bpMD })
+	full := ui.NewMemo(func() bool { return statsCalFull(size.Get().Width) })
 	hours := make([]int, 24)
 	for h := range hours {
 		hours[h] = o.Dates.Hours[h].Count
@@ -821,24 +813,36 @@ func (s *Shell) statsCharts(o *history.Overview, cur history.Range, today time.T
 	}
 	byDay := func() ui.Element {
 		return card("days", "Each day", statsMinutes(int64(o.PerDay.AverageMs))+" on average", func() {
-			s.statsCalendar(days, l.calFull)
+			s.statsCalendar(days, full.Get)
 			textXS.on(ui.Text("Choose a day to see what you played.")).Style(style.TextColor(s.k.MutedForeground))
 		})
 	}
-	ui.Column().Key("stats-charts").Style(style.Gap(12)).Children(func() {
-		if !l.md {
-			byHour()
-			byWeekday()
-			byDay()
-			return
+	ui.Row().Key("stats-charts").Style(style.Direction(func() style.Axis {
+		if md.Get() {
+			return style.Horizontal
 		}
-		ui.Row().Key("clocks").Style(style.Gap(12), style.Align(style.Stretch)).Children(func() {
-			ui.Column().Key("stats-bars").Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(12)).Children(func() {
-				byHour().Style(style.Grow(1))
-				byWeekday().Style(style.Grow(1))
-			})
-			byDay().Style(style.Width(func() float32 { return statsCalPx(s.size()) }), style.NoShrink(true))
+		return style.Vertical
+	}), style.Gap(12), style.Align(style.Stretch)).Children(func() {
+		ui.Column().Key("stats-bars").Style(style.Grow(func() float32 {
+			if md.Get() {
+				return 1
+			}
+			return 0
+		}), style.Basis(func() style.Length {
+			if md.Get() {
+				return 0
+			}
+			return style.Auto
+		}), style.MinWidth(0), style.Gap(12)).Children(func() {
+			byHour().Style(style.Grow(1))
+			byWeekday().Style(style.Grow(1))
 		})
+		byDay().Style(style.Width(func() style.Length {
+			if md.Get() {
+				return style.Px(statsCalPx(size.Get().Width))
+			}
+			return style.Auto
+		}), style.NoShrink(true))
 	})
 }
 

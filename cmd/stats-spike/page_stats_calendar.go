@@ -29,11 +29,11 @@ import (
 const (
 	// statsCalWhole is the most days the calendar shows at once.
 	statsCalWhole = 35
-	// statsCalFull is the narrowest a day is with its month written on it
+	// statsCalFullDay is the narrowest a day is with its month written on it
 	// ("Nov 30"), its date in its corner and the weekdays spelled; a
 	// narrower one has its date alone, centered, under the weekday's
 	// first letter, as the frame's narrow card has.
-	statsCalFull = 46
+	statsCalFullDay = 46
 	// statsCalRow is a day's height in a month of six weeks, and
 	// statsCalWeeks those weeks: every month is given their room, so the
 	// card does not change height from one month to the next.
@@ -105,12 +105,14 @@ func statsMonday(day time.Time) time.Time {
 	return day.AddDate(0, 0, -((int(day.Weekday()) + 6) % 7))
 }
 
-// statsCalendar draws the span's days; full is that a day has room for
-// its month and the weekdays their names. The month shown is a signal of
-// the calendar's own: the old page kept it in its state and set it back
-// to the latest month when the period changed, which here is the
-// Overview being made anew for the new answer (aria.fm-gt8g.1).
-func (s *Shell) statsCalendar(d statsSpan, full bool) {
+// statsCalendar draws the span's days; full reports that a day has room
+// for its month and the weekdays their names, which the days follow in
+// bindings: a step across it changes their text and spacing, and makes
+// no day anew (aria.fm-gt8g.1). The month shown is a signal of the
+// calendar's own: the old page kept it in its state and set it back to
+// the latest month when the period changed, which here is the Overview
+// being made anew for the new answer (aria.fm-gt8g.1).
+func (s *Shell) statsCalendar(d statsSpan, full func() bool) {
 	month := ui.NewSignal(0)
 	whole := d.days() <= statsCalWhole
 	if whole {
@@ -120,21 +122,24 @@ func (s *Shell) statsCalendar(d statsSpan, full bool) {
 	ui.DynamicOn(month.Get, func(m int) { s.statsCalendarOf(d, full, whole, m, month) })
 }
 
-func (s *Shell) statsCalendarOf(d statsSpan, full, whole bool, back int, step *ui.Signal[int]) {
+func (s *Shell) statsCalendarOf(d statsSpan, full func() bool, whole bool, back int, step *ui.Signal[int]) {
 	k := &s.k
-	gap := float32(6)
-	if !full {
-		gap = 4
+	narrow := func() bool { return !full() }
+	gap := func() float32 {
+		if full() {
+			return 6
+		}
+		return 4
 	}
 	// A month's six weeks, and under a whole period the room a month's
 	// steps would take: the card is one height whatever the period.
-	high := float32(statsCalWeeks*statsCalRow) + (statsCalWeeks-1)*gap
 	var from, month time.Time
 	weeks := statsCalWeeks
+	var extra float32
 	if whole {
 		from = statsMonday(d.first)
 		weeks = statsDaysBetween(from, statsMonday(d.last))/7 + 1
-		high += statsCalStep + statsCardGap
+		extra = statsCalStep + statsCardGap
 	} else {
 		back = min(max(back, 0), d.months())
 		month = time.Date(d.last.Year(), d.last.Month()-time.Month(back), 1, 12, 0, 0, 0, d.last.Location())
@@ -145,27 +150,32 @@ func (s *Shell) statsCalendarOf(d statsSpan, full, whole bool, back int, step *u
 			s.statsStep("month-later", "Later month", "chevron-right", statsCalStep, back == 0, func() { step.Set(back - 1) })
 		})
 	}
+	high := func() float32 { return float32(statsCalWeeks*statsCalRow) + (statsCalWeeks-1)*gap() + extra }
 
 	heads := [7]string{"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}
 	// corner sets a day's date in its corner, or in its middle where
 	// the day is narrow.
-	corner := style.Of(style.Justify(style.Center), style.Align(style.Center))
-	if full {
-		corner = style.Of(style.Padding(5, 6, 0, 6), style.Justify(style.Start), style.Align(style.Start))
-	}
-	size := textXS
-	if full {
-		size = text11
-	}
+	corner := style.Of(style.When(full, style.Padding(5, 6, 0, 6), style.Justify(style.Start), style.Align(style.Start)),
+		style.When(narrow, style.Justify(style.Center), style.Align(style.Center)))
+	// The date's size: text-[11px] where the day is full, text-xs where
+	// it is narrow.
+	size := style.Of(style.FontSize(func() float32 {
+		if full() {
+			return text11.px
+		}
+		return textXS.px
+	}), style.When(narrow, style.LineHeight(textXS.line/textXS.px)))
 	ui.Column().Key("stats-calendar").Style(style.Gap(gap)).Children(func() {
 		ui.Row().Key("stats-weekdays").Style(style.Gap(gap)).Children(func() {
 			for i, head := range heads {
-				place := style.Padding(0, 0, 0, 6)
-				if !full {
-					head = head[:1]
-					place = style.TextAlign(style.Center)
+				label := func() string {
+					if full() {
+						return head
+					}
+					return head[:1]
 				}
-				text10.on(ui.Text(head).Key(i)).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Font(fontMono), style.LetterSpacing(0.1*text10.px), style.TextColor(k.MutedForeground), style.NoWrap(true), place)
+				text10.on(ui.Text(label).Key(i)).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Font(fontMono), style.LetterSpacing(0.1*text10.px), style.TextColor(k.MutedForeground), style.NoWrap(true),
+					style.When(full, style.Padding(0, 0, 0, 6)), style.When(narrow, style.TextAlign(style.Center)))
 			}
 		})
 		ui.Column().Key("stats-days").Style(style.Height(high), style.Gap(gap)).Children(func() {
@@ -183,15 +193,22 @@ func (s *Shell) statsCalendarOf(d statsSpan, full, whole bool, back int, step *u
 							ui.Row().Key("stats-none-"+date).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), corner, style.BorderWidth(1), style.BorderColor(style.Transparent))
 							continue
 						}
-						text := itoa(day.Day())
-						if full && (day.Day() == 1 || whole && week == 0 && i == 0) {
-							text = day.Format("Jan 2")
+						short := itoa(day.Day())
+						text := func() string { return short }
+						if day.Day() == 1 || whole && week == 0 && i == 0 {
+							long := day.Format("Jan 2")
+							text = func() string {
+								if full() {
+									return long
+								}
+								return short
+							}
 						}
 						// A day outside the period, or yet to come, is
 						// outlined and cannot be chosen.
 						if !d.holds(day) {
 							ui.Row().Key("stats-off-"+date).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Radius(6), style.BorderWidth(1), style.BorderColor(k.Muted), corner).Children(func() {
-								size.on(ui.Text(text)).Style(style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
+								ui.Text(text).Style(size, style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
 							})
 							continue
 						}
@@ -212,7 +229,7 @@ func (s *Shell) statsCalendarOf(d statsSpan, full, whole bool, back int, step *u
 						ui.ButtonBase().Key("stats-day-"+date).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Radius(6), style.Background(ground), style.Cursor(style.CursorPointer), corner,
 							style.BorderWidth(1), style.BorderColor(style.Transparent), style.Hover(style.BorderColor(k.Foreground))).
 							Label(label).Tooltip(label).Children(func() {
-							size.on(ui.Text(text)).Style(style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(ink))
+							ui.Text(text).Style(size, style.FontFeatures("tnum"), style.NoWrap(true), style.TextColor(ink))
 						})
 					}
 				})

@@ -34,15 +34,10 @@ func itoa(n int) string { return strconv.Itoa(n) }
 // (aria.fm-gt8g.1): the palette, the play log, and the Stats view's
 // period and order, which are signals in 1.0.
 type Shell struct {
-	// size is the window width, read where a value follows it pixel by
-	// pixel (statsCalPx).
-	size func() float32
 	// layouts counts the page made anew for a layout, for the tests.
 	layouts int
-	// sections counts a section made anew for its step of the layout.
-	sections int
-	k        theme.Tokens
-	store    *history.Store
+	k       theme.Tokens
+	store   *history.Store
 	// today is the fixture's now. The app reads c.Now() on every frame and
 	// keys its query by the day; a retained view would need a signal the
 	// clock sets at midnight, which the spike leaves out.

@@ -221,27 +221,29 @@ func TestStatsDamageWalk(t *testing.T) {
 	save(t, tt, "overview-after-walk.png")
 }
 
-// A resize dragged pixel by pixel makes the page anew only where a
-// breakpoint is crossed, not on each step (mygo warned of 545 nodes made
-// anew on each step while the calendar's width was in the layout key).
+// A resize dragged pixel by pixel makes nothing anew: every step of the
+// layout past sm is a binding (mygo warned of 545 nodes made anew on each
+// step while the calendar's width was in the layout key, and later of the
+// tracks' pairing and the charts' form, made anew at their breakpoints).
 func TestAResizeRemakesOnlyAtBreakpoints(t *testing.T) {
 	s := spikeShell(t)
 	tt := ui.NewTester(s.root, 1600, 1000)
-	settle(t, tt, s, "")
-	pages, sections, steps := s.layouts, s.sections, 0
+	settle(t, tt, s, "Top artists")
+	pages, before, steps := s.layouts, len(tt.Remakes()), 0
 	for w := float32(1600); w >= 900; w -= 3 {
 		tt.Resize(w, 1000)
 		tt.Frame()
 		steps++
 	}
-	// 1600 to 900 crosses no sm: the page itself is never made anew. Each
-	// section is made anew only at its own steps: a few in all.
+	// 1600 to 900 crosses no sm: the page itself is never made anew, and
+	// no section is either.
 	if made := s.layouts - pages; made != 0 {
 		t.Errorf("the whole page was made anew %d times over %d resize steps", made, steps)
 	}
-	t.Logf("sections made anew: %d", s.sections-sections)
-	if made := s.sections - sections; made > 12 {
-		t.Errorf("sections were made anew %d times over %d resize steps", made, steps)
+	for _, rm := range tt.Remakes()[before:] {
+		if rm.Remade() {
+			t.Errorf("%s made %d nodes anew in a resize", rm.At, rm.Made)
+		}
 	}
 }
 
