@@ -119,6 +119,23 @@ func (s *Shell) keymap(c *ui.Context) {
 		s.preferencesOpen = !s.preferencesOpen
 		return
 	}
+	// Ctrl or ⌘ with ↑ and ↓ is the volume, a wheel notch a press, and
+	// goes out at once as the wheel's does (aria.fm-0hrx.3). It works over
+	// Preferences and the queue as the bar's slider does; a focused
+	// slider or text field takes its own arrows before the window sees
+	// them. They are not rows of the shortcuts table: that is the 0.8.x
+	// app's SHORTCUTS, which had neither.
+	if up, down := modArrow(c, ui.KeyUp), modArrow(c, ui.KeyDown); up != down {
+		step := float64(volumeWheelStep)
+		if down {
+			step = -step
+		}
+		if v := min(100, max(0, s.st.volume+step)); v != s.st.volume {
+			s.st.volume = v
+			s.sendVolume()
+		}
+		return
+	}
 	// Alt+Left goes back, but not while an overlay hides the page.
 	if c.Shortcut(ui.Alt, ui.KeyLeft) && s.nav.canBack() && !s.overlaid() {
 		s.nav.back()
@@ -166,6 +183,12 @@ func (s *Shell) keymap(c *ui.Context) {
 	if bare(c, ui.KeyP) {
 		s.runQuiet("previous", s.b.Previous)
 	}
+}
+
+// modArrow is an arrow pressed with Ctrl or ⌘ and nothing else, either of
+// which answers on every platform, as pressed has it for the chords.
+func modArrow(c *ui.Context, key ui.Key) bool {
+	return c.Shortcut(ui.Ctrl, key) || c.Shortcut(ui.Super, key)
 }
 
 // spaceLatch is useGlobalShortcuts' `if (e.repeat) break`: one toggle per
