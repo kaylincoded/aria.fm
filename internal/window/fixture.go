@@ -57,6 +57,8 @@ type fixture struct {
 	queueErr error
 	// lastPlay is the last request Play was given.
 	lastPlay atomic.Pointer[types.PlayRequest]
+	// lastVolume is the last volume SetVolume was given.
+	lastVolume atomic.Int64
 }
 
 func newFixture() *fixture {
@@ -91,7 +93,6 @@ func (f *fixture) Pause() error                      { return f.transport("pause
 func (f *fixture) Next() error                       { return f.transport("next") }
 func (f *fixture) Previous() error                   { return f.transport("previous") }
 func (f *fixture) Seek(int) error                    { f.record("seek"); return nil }
-func (f *fixture) SetVolume(int) error               { f.record("volume"); return nil }
 func (f *fixture) SetShuffle(bool) error             { f.record("shuffle"); return nil }
 func (f *fixture) SetRepeat(string) error            { f.record("repeat"); return nil }
 func (f *fixture) ShuffleLibrary() error             { f.record("shuffle-library"); return nil }

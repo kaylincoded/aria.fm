@@ -46,6 +46,7 @@ sliders
 trash-2
 user
 volume-2
+volume-x
 wifi-off
 x
 x-circle

@@ -39,3 +39,9 @@ func (f *fixture) GetArtist(id string) (*types.Artist, error) {
 	}
 	return a, err
 }
+
+func (f *fixture) SetVolume(percent int) error {
+	f.lastVolume.Store(int64(percent))
+	f.record("volume")
+	return nil
+}
