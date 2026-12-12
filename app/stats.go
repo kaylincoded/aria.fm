@@ -66,6 +66,30 @@ func (a *App) StatsRecents(q history.Query, loc *time.Location) (*history.Recent
 	return &page, nil
 }
 
+// StatsOwn is what the listener has played of one artist or one album,
+// which its page shows beside what the provider says (aria.fm-wl67.8).
+func (a *App) StatsOwn(q history.OwnQuery) (*history.Own, error) {
+	h, err := a.playLog()
+	if err != nil {
+		return nil, err
+	}
+	own, err := h.Own(q)
+	if err != nil {
+		return nil, err
+	}
+	return &own, nil
+}
+
+// StatsTrackPlays is how many times each of the tracks named has been
+// played: the count a page shows on the rows it lists (aria.fm-wl67.8).
+func (a *App) StatsTrackPlays(refs []string) (map[string]int, error) {
+	h, err := a.playLog()
+	if err != nil {
+		return nil, err
+	}
+	return h.TrackPlays(refs)
+}
+
 // ErrNoSuchPlay is returned when the play to remove is not in the history:
 // it was removed already.
 var ErrNoSuchPlay = errors.New("that play is no longer in the history")
