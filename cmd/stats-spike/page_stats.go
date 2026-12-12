@@ -179,7 +179,12 @@ func (s *Shell) statsPage() {
 		return s.statsOverviewOf(k, today)
 	})
 	scroll := ui.NewScrollState()
-	ui.DynamicOn(func() statsLayout { return statsLayoutOf(size.Get().Width) }, func(l statsLayout) {
+	// The page as a whole is made anew only where its frame changes, at
+	// sm (padding, the period's custom choice). Each section below keys on
+	// its own step of the layout, so a breakpoint remakes one section, not
+	// 500 nodes of page (aria.fm-gt8g.1).
+	ui.DynamicOn(func() bool { return size.Get().Width >= bpSM }, func(bool) {
+		l := statsLayoutOf(size.Peek().Width)
 		s.layouts++
 		w := size.Peek().Width
 		px := libraryPadX(w)
@@ -429,22 +434,39 @@ func (s *Shell) statsStep(key, label, glyph string, size float32, off bool, step
 // lists, and when the listening happened.
 func (s *Shell) statsOverview(r *statsResult, l statsLayout, today time.Time, w float32, size ui.Reader[ui.Size]) {
 	o, by := r.o, r.key.by
-	cols := l.cols
-	s.statsTotals(r, w, l, size)
-	if n := min(len(o.Artists), cols); n > 0 {
-		s.statsSection(history.KindArtists, "Top artists", "", 16, o.Totals.Artists, n, func() {
-			s.statsCardRow("stats-artists", cols, n, func(i int) { s.statsArtistCard(&o.Artists[i], i+1, by) })
+	// section makes body anew only when its own step of the layout, key,
+	// changes; what follows the width between steps is bound inside.
+	section := func(key func(l statsLayout) any, body func(l statsLayout, w float32)) {
+		ui.DynamicOn(func() any { return key(statsLayoutOf(size.Get().Width)) }, func(any) {
+			s.sections++
+			w := size.Peek().Width
+			body(statsLayoutOf(w), w)
 		})
 	}
-	if n := min(len(o.Tracks), statsTrackRows); n > 0 {
-		s.statsSection(history.KindTracks, "Top tracks", "", 10, o.Totals.Tracks, n, func() { s.statsTracks(o, by, n, w) })
-	}
-	if n := min(len(o.Albums), cols); n > 0 {
-		s.statsSection(history.KindAlbums, "Top albums", "", 16, o.Totals.Albums, n, func() {
-			s.statsCardRow("stats-albums", cols, n, func(i int) { s.statsAlbumCard(&o.Albums[i], i+1, by) })
-		})
-	}
-	s.statsCharts(o, r.cur, today, w, l)
+	section(func(l statsLayout) any { return l.bandNarrow }, func(l statsLayout, w float32) { s.statsTotals(r, w, l, size) })
+	section(func(l statsLayout) any { return l.cols }, func(l statsLayout, _ float32) {
+		if n := min(len(o.Artists), l.cols); n > 0 {
+			s.statsSection(history.KindArtists, "Top artists", "", 16, o.Totals.Artists, n, func() {
+				s.statsCardRow("stats-artists", l.cols, n, func(i int) { s.statsArtistCard(&o.Artists[i], i+1, by) })
+			})
+		}
+	})
+	section(func(l statsLayout) any { return l.per }, func(_ statsLayout, w float32) {
+		if n := min(len(o.Tracks), statsTrackRows); n > 0 {
+			s.statsSection(history.KindTracks, "Top tracks", "", 10, o.Totals.Tracks, n, func() { s.statsTracks(o, by, n, w) })
+		}
+	})
+	section(func(l statsLayout) any { return l.cols }, func(l statsLayout, _ float32) {
+		if n := min(len(o.Albums), l.cols); n > 0 {
+			s.statsSection(history.KindAlbums, "Top albums", "", 16, o.Totals.Albums, n, func() {
+				s.statsCardRow("stats-albums", l.cols, n, func(i int) { s.statsAlbumCard(&o.Albums[i], i+1, by) })
+			})
+		}
+	})
+	type chartsKey struct{ md, full bool }
+	section(func(l statsLayout) any { return chartsKey{l.md, l.calFull} }, func(l statsLayout, w float32) {
+		s.statsCharts(o, r.cur, today, w, l)
+	})
 }
 
 // statsSection is one of the Overview's top lists under its heading, with
