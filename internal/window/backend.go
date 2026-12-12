@@ -1,6 +1,8 @@
 package window
 
 import (
+	"time"
+
 	"aria.fm/app"
 	"aria.fm/internal/audio/eq"
 	"aria.fm/internal/history"
@@ -101,6 +103,8 @@ type Backend interface {
 	SignOut() error
 	StartRadio(seedURI string) error
 	StatsOverview(q history.OverviewQuery) (*history.Overview, error)
+	StatsRecents(q history.Query, loc *time.Location) (*history.RecentsPage, error)
+	RemoveFromHistory(playID int64) error
 	UnfollowArtists(ids []string) error
 	UnfollowPlaylist(playlistID string) error
 	UpdateCacheLimit(bytes uint64) error

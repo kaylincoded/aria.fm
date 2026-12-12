@@ -301,6 +301,10 @@ The UI reads stats through App, never the store: `App.StatsOverview`
 `history.Overview` (totals beside the range before, the top of each list,
 the clocks and the days). The stats are readable while recording is switched
 off, and `app.ErrNoHistory` says no log is connected at all.
+`App.StatsRecents` pages through the plays themselves, newest first, with
+what each of their days came to, and `App.RemoveFromHistory` takes one play
+out of aria.fm's copy (`history.Recents`, `history.Delete`).
+
 The Stats page (`internal/window/page_stats.go`) draws that one answer and
 asks again on each visit, so a play recorded meanwhile is counted. The
 fixture answers from a real play log held in memory
