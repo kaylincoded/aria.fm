@@ -18,8 +18,8 @@ func init() { registerPage("stats", (*Shell).statsPage) }
 
 // The Stats page has no TSX behind it: the 0.8.x app had no such page. Its
 // source is the canvas the owner approved on 2026-12-11 (aria.fm-wl67.4),
-// drawn with this package's own parts: the Library's header and pills, the
-// card grid, the track row.
+// drawn with this package's own parts: the Library's header, tabs and
+// filter (statsFrame, aria.fm-wl67.21), the card grid, the track row.
 
 // statsState is what the Stats page keeps between frames.
 type statsState struct {
@@ -121,47 +121,48 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 	}
 	o = st.shown
 
-	ui.Scroll(c.Key("stats-scroll")).TrackScroll(&st.scroll).Grow(1).MinHeight(0).
-		Padding(24, px+scrollGutter, 48, px).Children(func() {
-		ui.Column(c.Key("stats")).Gap(40).Children(func() {
-			s.statsHeader(c, st, func() {
-				s.statsGroup(c, "period", func() {
-					for _, sp := range statsSpans {
-						if s.statsChoice(c, "span-"+itoa(int(sp.span)), sp.label, st.span == sp.span) {
-							st.span = sp.span
-							st.scroll.Y = 0
-						}
-					}
-				})
-				s.statsGroup(c, "rank-by", func() {
-					if s.statsChoice(c, "by-plays", "Plays", st.by == history.ByCount) {
-						st.by = history.ByCount
-					}
-					if s.statsChoice(c, "by-time", "Time", st.by == history.ByTime) {
-						st.by = history.ByTime
-					}
-				})
-				var tracks []history.TopItem
-				if o != nil {
-					tracks = o.Tracks
+	var tracks []history.TopItem
+	if o != nil {
+		tracks = o.Tracks
+	}
+	s.statsFrame(c, st, w, func() { s.statsPlayButton(c, tracks) }, func() {
+		// Neither choice moves the page: the header stays where it is, so
+		// a list can be watched as its period or its order changes.
+		s.statsGroup(c, "period", func() {
+			for _, sp := range statsSpans {
+				if s.statsChoice(c, w, "span-"+itoa(int(sp.span)), sp.label, st.span == sp.span) {
+					st.span = sp.span
 				}
-				s.statsPlayButton(c, tracks)
-			})
-			switch {
-			case o == nil && done && err != nil:
-				s.emptyState(c, "stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
-					"Couldn't read your listening history", formatError(err, "Could not read the history"), nil)
-			case o == nil:
-				s.skeletonRows(c, 8)
-			case o.Held == 0:
-				s.emptyState(c, "stats-empty", thinIcon("chart-no-axes-column", 1.25), 40,
-					"Nothing here yet.", "Play a song and it appears when it ends.", nil)
-			case o.Totals.Count == 0:
-				s.emptyState(c, "stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
-					"Nothing played "+statsSpans[st.span].quiet+".", "A longer period has more.", nil)
-			default:
-				s.statsOverview(c, st, o, cur, today, w)
 			}
+		})
+		s.statsGroup(c, "rank-by", func() {
+			if s.statsChoice(c, w, "by-plays", "Plays", st.by == history.ByCount) {
+				st.by = history.ByCount
+			}
+			if s.statsChoice(c, w, "by-time", "Time", st.by == history.ByTime) {
+				st.by = history.ByTime
+			}
+		})
+	}, func() {
+		ui.Scroll(c.Key("stats-scroll")).TrackScroll(&st.scroll).Grow(1).MinHeight(0).
+			Padding(statsBodyTop, px+scrollGutter, 48, px).Children(func() {
+			ui.Column(c.Key("stats")).Gap(40).Children(func() {
+				switch {
+				case o == nil && done && err != nil:
+					s.emptyState(c, "stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
+						"Couldn't read your listening history", formatError(err, "Could not read the history"), nil)
+				case o == nil:
+					s.skeletonRows(c, 8)
+				case o.Held == 0:
+					s.emptyState(c, "stats-empty", thinIcon("chart-no-axes-column", 1.25), 40,
+						"Nothing here yet.", "Play a song and it appears when it ends.", nil)
+				case o.Totals.Count == 0:
+					s.emptyState(c, "stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
+						"Nothing played "+statsSpans[st.span].quiet+".", "A longer period has more.", nil)
+				default:
+					s.statsOverview(c, st, o, cur, today, w)
+				}
+			})
 		})
 	})
 }
@@ -191,56 +192,92 @@ func (st *statsState) refresh(s *Shell) {
 	st.recents.pages = 1
 }
 
-// statsHeader is the top of every tab: the title, the tabs, and to their
-// right the controls of the tab in front.
-func (s *Shell) statsHeader(c *ui.Context, st *statsState, controls func()) {
-	ui.Column(c.Key("stats-header")).Gap(20).Children(func() {
-		text5XL.on(ui.Text(c, "Stats")).FontWeight(300)
-		ui.Row(c.Key("stats-controls")).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Row(c.Key("stats-tabs")).Shrink(0).Gap(22).Margin(0, 12, 0, 0).Children(func() {
-				if s.statsTab(c, "Overview", st.tab == statsTabOverview) {
-					st.tab = statsTabOverview
-				}
-				// Recents opens on now, and returns to it when asked again.
-				if s.statsTab(c, "Recents", st.tab == statsTabRecents) {
-					st.openRecents(s, 0)
-				}
-				if s.statsTab(c, "Recap", st.tab == statsTabRecap) {
-					st.tab = statsTabRecap
+// statsBodyTop is the room between the header and what scrolls under it.
+const statsBodyTop = 8
+
+// statsControl is the height of every control in the header: the groups,
+// the Recap's stepper and the play button stand level.
+const statsControl = 36
+
+// statsFrame is the page every tab draws into. Its header is the
+// Library's (aria.fm-wl67.21): the title at the Library's size with the
+// tab's button beside it where the Library has Shuffle, then the tabs as
+// the Library's pills with the tab's controls to their right, or under
+// them on a narrow window. The header is not part of what scrolls, so the
+// period, the order, the tabs and the filter are in reach from anywhere
+// down the page. side and controls are the tab's own; body is what
+// scrolls.
+func (s *Shell) statsFrame(c *ui.Context, st *statsState, w float32, side, controls, body func()) {
+	k := &s.k
+	px := libraryPadX(w)
+	ui.Column(c.Key("stats-page")).Grow(1).MinHeight(0).Children(func() {
+		ui.Column(c.Key("stats-header")).Shrink(0).Padding(24, px+scrollGutter, 16, px).Background(k.Background).Children(func() {
+			// As high with a button beside the title as without: the
+			// tabs under it are where they were on every tab. The title
+			// stands at the row's top, where the Library's does.
+			ui.Row(c.Key("stats-title")).Height(statsControl).Margin(0, 0, 24, 0).AlignItems(ui.Start).
+				Justify(ui.SpaceBetween).Gap(16).Children(func() {
+				text2XL.on(ui.Text(c, "Stats")).FontWeight(300)
+				if side != nil {
+					side()
 				}
 			})
-			ui.Spacer(c)
-			controls()
+			tabs := func() {
+				row := ui.Row(c.Key("stats-tabs")).Shrink(0).Gap(4).AlignItems(ui.Center)
+				if w >= bpSM {
+					// Beside controls of any height, the tabs are level.
+					row.Height(statsControl)
+				}
+				row.Children(func() {
+					if s.tabPill(c, "stats-tab-overview", "Overview", st.tab == statsTabOverview, w).Clicked() {
+						st.tab = statsTabOverview
+					}
+					// Recents opens on now, and returns to it when asked again.
+					if s.tabPill(c, "stats-tab-recents", "Recents", st.tab == statsTabRecents, w).Clicked() {
+						st.openRecents(s, 0)
+					}
+					if s.tabPill(c, "stats-tab-recap", "Recap", st.tab == statsTabRecap, w).Clicked() {
+						st.tab = statsTabRecap
+					}
+				})
+			}
+			if w < bpSM {
+				ui.Column(c.Key("stats-controls")).Gap(8).Children(func() {
+					tabs()
+					ui.Row(c.Key("stats-own")).Wrap().Gap(8).AlignItems(ui.Center).Children(controls)
+				})
+				return
+			}
+			// The tab's controls go under the tabs together where they do
+			// not fit beside them.
+			ui.Row(c.Key("stats-controls")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+				tabs()
+				ui.Spacer(c)
+				ui.Row(c.Key("stats-own")).Wrap().Gap(8).AlignItems(ui.Center).Children(controls)
+			})
 		})
+		body()
 	})
-}
-
-// statsTab is one tab: the one in front is underlined. It reports a click.
-func (s *Shell) statsTab(c *ui.Context, label string, on bool) bool {
-	k := &s.k
-	b := ui.ButtonBase(c.Key("stats-tab-"+label)).Shrink(0).PaddingY(8).Label(label).BorderWidth(0, 0, 1, 0)
-	ink, line := k.MutedForeground, ui.Color{}
-	switch {
-	case on:
-		ink, line = k.Foreground, k.Foreground
-	case b.Hovered():
-		ink = k.Foreground
-	}
-	b.BorderColor(line).Children(func() { text15.on(ui.Text(c, label)).TextColor(ink).NoWrap() })
-	return b.Clicked()
 }
 
 // statsGroup is a bordered set of choices of which one is on.
 func (s *Shell) statsGroup(c *ui.Context, key string, choices func()) {
-	ui.Row(c.Key("stats-" + key)).Shrink(0).Padding(3).Gap(2).Radius(roundMD).
-		BorderWidth(1).BorderColor(s.k.Border).Children(choices)
+	ui.Row(c.Key("stats-" + key)).Shrink(0).Height(statsControl).Padding(3).Gap(2).Radius(roundMD).
+		BorderWidth(1).BorderColor(s.k.Border).AlignItems(ui.Stretch).Children(choices)
 }
 
 // statsChoice is one choice in a statsGroup, and reports a click that
 // changes the group.
-func (s *Shell) statsChoice(c *ui.Context, key, label string, on bool) bool {
+func (s *Shell) statsChoice(c *ui.Context, w float32, key, label string, on bool) bool {
 	k := &s.k
-	b := ui.ButtonBase(c.Key("stats-" + key)).Shrink(0).PaddingX(12).PaddingY(7).Radius(roundSM).Label(label)
+	// Closer together on a narrow window, as the tabs are: the periods
+	// and the order share a line at 420.
+	pad := float32(12)
+	if w < bpSM {
+		pad = 8
+	}
+	b := ui.ButtonBase(c.Key("stats-" + key)).Shrink(0).PaddingX(pad).Radius(roundSM).
+		Justify(ui.Center).AlignItems(ui.Center).Label(label)
 	ink := k.MutedForeground
 	switch {
 	case on:
@@ -259,7 +296,7 @@ func (s *Shell) statsChoice(c *ui.Context, key, label string, on bool) bool {
 // the next (aria.fm-wl67.20).
 func (s *Shell) statsPlayButton(c *ui.Context, tracks []history.TopItem) {
 	k := &s.k
-	const padL, padR, glyph, gap, high = 14, 18, 12, 8, 36
+	const padL, padR, glyph, gap, high = 14, 18, 12, 8, statsControl
 	words, _ := c.MeasureText(0, ui.Span{Text: "Play top 00", Font: fontSans, Size: text13.px, LetterSpacing: bodyTracking})
 	words = float32(math.Ceil(float64(words))) + 2
 	width := padL + glyph + gap + words + padR
