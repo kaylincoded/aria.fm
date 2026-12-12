@@ -3,6 +3,7 @@ package window
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -796,6 +797,17 @@ func TestTheOverviewsGenresAreInThePagesOrder(t *testing.T) {
 		t.Fatalf("the test needs another genre to lead by time: %s leads both", byTime.Items[0].Name)
 	}
 	leads(byTime, history.ByTime)
+	// The one that led by plays now stands after the one that leads by
+	// time, wherever in the list it is.
+	was := slices.IndexFunc(byTime.Items, func(it history.TopItem) bool { return it.Name == byPlays.Items[0].Name })
+	if was < 1 || was >= statsGenreRows {
+		t.Fatalf("the test needs %s among the genres shown by time: it is at %d", byPlays.Items[0].Name, was)
+	}
+	first, _ := genreRow(t, tt, &byTime.Items[0], history.ByTime)
+	old, _ := genreRow(t, tt, &byTime.Items[was], history.ByTime)
+	if first.Y > old.Y || first.Y == old.Y && first.X >= old.X {
+		t.Errorf("by time %s's row is at %+v and %s's at %+v: the leader by plays still stands first", byTime.Items[0].Name, first, byTime.Items[was].Name, old)
+	}
 }
 
 // The card of a genre's months keeps to its width on a wide page: twelve
