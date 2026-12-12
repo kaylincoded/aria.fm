@@ -1,0 +1,175 @@
+package window
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/settings"
+	"aria.fm/internal/theme"
+	"aria.fm/pkg/types"
+)
+
+// Songs that will not play (aria.fm-0hrx.14): one marked explicit while
+// "Allow explicit content" is off, and one the service says cannot be
+// played. Its row is dimmed, and pressing it says why instead of starting
+// it. The skipping itself is App's (app/explicit.go), so it holds for the
+// queue and autoplay too; a row only spares the press.
+
+// explicitPrefs is whether explicit content is off, as every track row
+// reads it. It seeds itself from the stored setting the first time that
+// lands, as hintPrefs does; Preferences sets it after that.
+type explicitPrefs struct{ off, set bool }
+
+func (s *Shell) explicitOff() bool {
+	p := featureState(s, "explicit-prefs", func() *explicitPrefs { return &explicitPrefs{} })
+	if !p.set {
+		cfg, done, err := load(s, "settings", func(b Backend) (settings.Settings, error) {
+			return b.GetSettings(), nil
+		})
+		if done && err == nil {
+			p.off, p.set = cfg.Playback.ExplicitOff, true
+		}
+	}
+	return p.off
+}
+
+// setExplicitOff applies a Preferences change to the rows on screen.
+func (s *Shell) setExplicitOff(off bool) {
+	p := featureState(s, "explicit-prefs", func() *explicitPrefs { return &explicitPrefs{} })
+	p.off, p.set = off, true
+}
+
+// Why a track will not play.
+const (
+	playable        = ""
+	blockedExplicit = "explicit" // marked explicit, and aria.fm's switch is off
+	blockedAccount  = "account"  // marked explicit, and the account's own filter is on
+	blockedCountry  = "country"
+	blockedPlan     = "plan"
+	blockedOther    = "other"
+)
+
+// blocked is why t will not play, playable when it will. The service's
+// word comes first: it holds whatever the switch says.
+func (s *Shell) blocked(t *types.Track) string {
+	if t.Unplayable() {
+		reason := ""
+		if t.Restrictions != nil {
+			reason = t.Restrictions.Reason
+		}
+		switch reason {
+		case "market":
+			return blockedCountry
+		case "explicit":
+			return blockedAccount
+		case "product":
+			return blockedPlan
+		}
+		return blockedOther
+	}
+	if t.Explicit && s.explicitOff() {
+		return blockedExplicit
+	}
+	return playable
+}
+
+// blockedLine is what a song that will not play says. Each reason is one
+// the service or the switch gave; with none, the line claims none.
+func blockedLine(name, why string) string {
+	song := "This song"
+	if name != "" {
+		song = "“" + name + "”"
+	}
+	switch why {
+	case blockedExplicit:
+		return song + " is marked explicit, and explicit content is off."
+	case blockedAccount:
+		return song + " is marked explicit, and your account has explicit content off."
+	case blockedCountry:
+		return song + " cannot be played in your country."
+	case blockedPlan:
+		return song + " is not part of your plan."
+	}
+	return song + " cannot be played."
+}
+
+// sayBlocked is the toast for a song that did not play. Explicit content
+// being off is the one reason the listener can change here, so that toast
+// offers the switch.
+func (s *Shell) sayBlocked(name, why string) {
+	msg := blockedLine(name, why)
+	if why == blockedExplicit {
+		s.toastAction(msg, toastInfo, "warn", "Preferences", s.showPlaybackPrefs)
+		return
+	}
+	s.toast(msg, toastInfo, "warn")
+}
+
+// showPlaybackPrefs opens Preferences on Playback.
+func (s *Shell) showPlaybackPrefs() {
+	s.prefs().tab = "playback"
+	s.preferencesOpen = true
+}
+
+// explicitTag is the small E on a song marked explicit, read aloud as
+// "explicit".
+func (s *Shell) explicitTag(c *ui.Context) {
+	k := &s.k
+	ui.Row(c).Key("explicit").Size(14, 14).Shrink(0).Radius(2).Justify(ui.Center).AlignItems(ui.Center).
+		Background(theme.WithAlpha(k.MutedForeground, 0.25)).Role(ui.RoleImage).Label("explicit").Children(func() {
+		textPx(9).on(ui.Text(c, "E")).LineHeight(1).FontWeight(700).TextColor(k.MutedForeground)
+	})
+}
+
+// playerUnavailable is the player library's word that it could not play a
+// song and moved on (player:unavailable, whose payload names it by id).
+// The library gives no reason, so the line gives the service's when the
+// song is one the window knows, and otherwise only says it did not play.
+func (s *Shell) playerUnavailable(payload string) {
+	var ev struct {
+		Track string `json:"track"`
+	}
+	_ = json.Unmarshal([]byte(payload), &ev)
+	t := s.knownTrack(ev.Track)
+	if t == nil {
+		s.sayBlocked("", blockedOther)
+		return
+	}
+	why := s.blocked(t)
+	if why == playable || why == blockedExplicit {
+		// aria.fm's own switch skips in App and says so there; this is the
+		// library's refusal, for a reason it kept.
+		why = blockedOther
+	}
+	s.sayBlocked(t.Name, why)
+}
+
+// knownTrack is the song with this id among those the window holds as
+// playing or next, nil when it is neither. id is the bare id or a URI.
+func (s *Shell) knownTrack(id string) *types.Track {
+	id = id[strings.LastIndexByte(id, ':')+1:]
+	if id == "" {
+		return nil
+	}
+	is := func(t *types.Track) bool {
+		return t != nil && (t.ID == id || strings.HasSuffix(t.URI, ":"+id))
+	}
+	if is(s.st.track) {
+		return s.st.track
+	}
+	q := queueState(s).q
+	if q == nil {
+		return nil
+	}
+	if is(q.CurrentlyPlaying) {
+		return q.CurrentlyPlaying
+	}
+	for i := range q.Queue {
+		if is(&q.Queue[i]) {
+			return &q.Queue[i]
+		}
+	}
+	return nil
+}

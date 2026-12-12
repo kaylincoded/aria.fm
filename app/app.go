@@ -976,6 +976,13 @@ func (a *App) pollPlayback() {
 
 	ps := in.ps
 
+	// A song marked explicit, with explicit content switched off, is moved
+	// off before it is anything else: it is not logged as a play, and the
+	// bar never names it (aria.fm-0hrx.14).
+	if a.skipExplicit(ps) {
+		return
+	}
+
 	// The play log sees every poll, not only the ones that change the
 	// state: listening time accrues on the ticks where nothing else moved
 	// (aria.fm-wl67.13).
@@ -1224,6 +1231,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// EventPlaybackEnded). Logged only, for aria.fm-2ve.
 	case librespot.EventPlayerTrackChanged:
 		a.setPlayerStopped(false)
+		a.explicitOnTrackChange(payload)
 	case librespot.EventPlayerOther:
 	case librespot.EventPlaybackEnded:
 		// A credential-started session that never connected means the

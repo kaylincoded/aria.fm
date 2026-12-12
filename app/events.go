@@ -54,6 +54,11 @@ type UpdateAvailable struct{ Info *updater.UpdateInfo }
 // the listener: connect:revoked.
 type SessionRevoked struct{ Message string }
 
+// ExplicitSkipped is a song marked explicit that playback was moved off,
+// because explicit content is switched off: playback:explicit-skipped
+// (aria.fm-0hrx.14).
+type ExplicitSkipped struct{ Track types.Track }
+
 // PlayerReported is an event from the player library, passed through under
 // its own name (player:playing, connect:connected and the rest) with its
 // payload already redacted (safePayload, aria.fm-d15g).
@@ -68,6 +73,7 @@ func (RadioStopped) EventName() string    { return "radio:stopped" }
 func (VolumeChanged) EventName() string   { return "volume:local" }
 func (UpdateAvailable) EventName() string { return "update:available" }
 func (SessionRevoked) EventName() string  { return "connect:revoked" }
+func (ExplicitSkipped) EventName() string { return "playback:explicit-skipped" }
 func (e PlayerReported) EventName() string {
 	return e.Name
 }
@@ -81,6 +87,7 @@ func (RadioStopped) Payload() any      { return nil }
 func (e VolumeChanged) Payload() any   { return e.Percent }
 func (e UpdateAvailable) Payload() any { return e.Info }
 func (e SessionRevoked) Payload() any  { return e.Message }
+func (e ExplicitSkipped) Payload() any { return e.Track }
 func (e PlayerReported) Payload() any  { return e.Data }
 
 // WireEvent is the typed event for a name and payload as the rig log
@@ -115,6 +122,9 @@ func WireEvent(name string, data any) Event {
 	case "connect:revoked":
 		m, _ := data.(string)
 		return SessionRevoked{m}
+	case "playback:explicit-skipped":
+		t, _ := data.(types.Track)
+		return ExplicitSkipped{t}
 	}
 	p, _ := data.(string)
 	return PlayerReported{Name: name, Data: p}

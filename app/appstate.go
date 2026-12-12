@@ -46,8 +46,10 @@ type playbackTrack struct {
 	// lastStateJSON is lastState's encoding, so the change check marshals
 	// only the new snapshot (aria.fm-lsf). Write both via setLastStateLocked.
 	lastStateJSON []byte
-	lastTrackURI  string
-	ariaDeviceID  string
+	// explicit is the skipping of songs marked explicit (explicit.go).
+	explicit     explicitState
+	lastTrackURI string
+	ariaDeviceID string
 	// cloudActive is whether Spotify reports a live playback session on THIS
 	// device. Not derived from lastState, which survives a freeze
 	// (aria.fm-2ve) exactly when the session is gone. Guarded by mu.

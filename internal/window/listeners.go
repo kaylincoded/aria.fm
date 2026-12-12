@@ -88,6 +88,14 @@ func listenAll() listenerTable {
 		e.s.applySession(ev.SessionStatePayload, at)
 		e.s.acct.signedIn = e.a.IsSignedIn()
 	})
+	// A song marked explicit was moved off, with explicit content off; and
+	// the player library could not play one (aria.fm-0hrx.14).
+	on(t, func(e *emitter, ev app.ExplicitSkipped, _ time.Time) {
+		e.s.sayBlocked(ev.Track.Name, blockedExplicit)
+	})
+	onPlayer(t, func(e *emitter, ev app.PlayerReported, _ time.Time) {
+		e.s.playerUnavailable(ev.Data)
+	}, "player:unavailable")
 	on(t, func(e *emitter, ev app.ReachChanged, _ time.Time) {
 		e.s.conn.reach = ev.ReachStatePayload
 	})

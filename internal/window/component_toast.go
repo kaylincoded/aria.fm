@@ -30,6 +30,10 @@ type toastItem struct {
 	kind   toastKind
 	icon   string
 	sticky bool
+	// action names a button after the message, and do is what it does; the
+	// toast leaves when it is pressed (aria.fm-0hrx.14). "" is no button.
+	action string
+	do     func()
 	// until is when it leaves, on the frame clock: the frame that first
 	// draws a toast starts its countdown, so the end is told by the clock it
 	// was set from (aria.fm-i24e.26). Zero before that frame, and while a
@@ -54,6 +58,18 @@ func (s *Shell) toast(msg string, kind toastKind, icon string) int {
 // countdown starts.
 func (s *Shell) toastSticky(msg string, kind toastKind, icon string) int {
 	return s.addToast(msg, kind, icon, true)
+}
+
+// toastAction is toast with a button after the message: one thing the
+// listener can do about what it says.
+func (s *Shell) toastAction(msg string, kind toastKind, icon, action string, do func()) int {
+	id := s.addToast(msg, kind, icon, false)
+	for i := range s.toasts.items {
+		if t := &s.toasts.items[i]; t.id == id {
+			t.action, t.do = action, do
+		}
+	}
+	return id
 }
 
 func (s *Shell) addToast(msg string, kind toastKind, icon string, sticky bool) int {
@@ -170,6 +186,22 @@ func (s *Shell) drawToasts(c *ui.Context) {
 					glyph, color := s.toastGlyph(t.icon)
 					toastGlyphEl(c, glyph, color).Margin(2, 0, 0, 0)
 					textXS.on(ui.Text(c, t.msg)).TextColor(ink).Grow(1).Basis(0).MinWidth(0)
+					if t.action != "" {
+						do := t.do
+						a := ui.ButtonBase(c.Key("action")).Shrink(0).Label(t.action)
+						if a.Clicked() {
+							s.dismissToast(id)
+							if do != nil {
+								do()
+							}
+						}
+						a.Children(func() {
+							l := textXS.on(ui.Text(c, t.action)).FontWeight(600).TextColor(k.Foreground)
+							if a.Hovered() {
+								l.Underline()
+							}
+						})
+					}
 					x := ui.ButtonBase(c.Key("dismiss")).Padding(2).Margin(-2).Label("Dismiss")
 					op := float32(0.7)
 					if x.Hovered() {
