@@ -1,6 +1,7 @@
 package webapi
 
 import (
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -160,6 +161,10 @@ func SDKPlaylist(p *types.Playlist, listenerID string) *sdk.Playlist {
 
 // SDKSearch maps search results: tracks, then albums, artists and
 // playlists, each in the service's order. listenerID is as for SDKPlaylist.
+//
+// A search of one kind is one list, and the answer says how to read on in
+// it (searchPage). A search of several kinds is several lists, which one
+// PageInfo cannot speak for: it carries none (aria.fm-0hrx.6).
 func SDKSearch(r *types.SearchResults, listenerID string) *sdk.SearchResponse {
 	out := &sdk.SearchResponse{}
 	if r == nil {
@@ -185,5 +190,42 @@ func SDKSearch(r *types.SearchResults, listenerID string) *sdk.SearchResponse {
 			out.Items = append(out.Items, &sdk.MediaItem{Item: &sdk.MediaItem_Playlist{Playlist: SDKPlaylist(&r.Playlists.Items[i], listenerID)}})
 		}
 	}
+	out.Page = searchPage(r)
 	return out
+}
+
+// searchPage is where a search of one kind goes on, and how long its list
+// is: the cursor is the offset of the next page as the service names it,
+// not this page's offset plus what was asked for, since the service may
+// serve fewer to a page than it was asked for and drops the entries it has
+// nothing for. Empty is the last page. nil for a search of several kinds.
+func searchPage(r *types.SearchResults) *sdk.PageInfo {
+	var (
+		lists int
+		next  string
+		total int
+	)
+	if r.Tracks != nil {
+		lists, next, total = lists+1, r.Tracks.Next, r.Tracks.Total
+	}
+	if r.Albums != nil {
+		lists, next, total = lists+1, r.Albums.Next, r.Albums.Total
+	}
+	if r.Artists != nil {
+		lists, next, total = lists+1, r.Artists.Next, r.Artists.Total
+	}
+	if r.Playlists != nil {
+		lists, next, total = lists+1, r.Playlists.Next, r.Playlists.Total
+	}
+	if lists != 1 {
+		return nil
+	}
+	n := uint32(max(total, 0))
+	page := &sdk.PageInfo{Total: &n}
+	if u, err := url.Parse(next); err == nil && next != "" {
+		if offset, err := strconv.Atoi(u.Query().Get("offset")); err == nil && offset > 0 {
+			page.NextCursor = strconv.Itoa(offset)
+		}
+	}
+	return page
 }

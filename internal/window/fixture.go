@@ -64,6 +64,11 @@ type fixture struct {
 	// A test sets them before the page asks (fixture_albumplaylist.go).
 	albumDiscs    map[string]int
 	albumReleased map[string]string
+	// searchServes, when set, is the most results of a kind Search serves
+	// to a page, whatever it was asked for; searchErr fails every page of
+	// a search but its first (fixture_search.go).
+	searchServes int
+	searchErr    error
 }
 
 func newFixture() *fixture {
