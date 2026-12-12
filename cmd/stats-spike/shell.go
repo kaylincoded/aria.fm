@@ -47,6 +47,8 @@ type Shell struct {
 	// cardMin is the narrowest an artist's or album's card may be, which
 	// the owner tunes while the spike runs (aria.fm-gt8g.1).
 	cardMin *ui.Signal[float32]
+	// anchor keeps the Overview's place as the window resizes.
+	anchor *scrollAnchor
 	// wanted is the key the Overview was last asked for and drawn the key
 	// of the answer it shows, for the spike's tests to wait on.
 	wanted, drawn statsKey

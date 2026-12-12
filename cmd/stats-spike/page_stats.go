@@ -211,6 +211,9 @@ func (s *Shell) statsPage() {
 		return s.statsOverviewOf(k, today)
 	})
 	scroll := ui.NewScrollState()
+	// What the user looks at stays where it is as the window resizes
+	// (scroll_anchor.go); the Overview marks its candidates.
+	s.anchor = newScrollAnchor(scroll)
 	s.statsCardKeys()
 	// The page as a whole is made anew only where its frame changes, at
 	// sm (padding, the period's custom choice). Below it every step of the
@@ -227,8 +230,9 @@ func (s *Shell) statsPage() {
 		}, func() {
 			s.statsChoices(w, today)
 		}, func() {
-			ui.ScrollView().Key("stats-scroll").TrackScroll(scroll).Style(style.Grow(1), style.MinHeight(0), style.Padding(statsBodyTop, px+scrollGutter, 48, px)).Children(func() {
-				ui.Column().Key("stats").Style(style.Gap(40)).Children(func() {
+			view := ui.ScrollView().Key("stats-scroll").TrackScroll(scroll).Style(style.Grow(1), style.MinHeight(0), style.Padding(statsBodyTop, px+scrollGutter, 48, px))
+			view.Children(func() {
+				content := ui.Column().Key("stats").Style(style.Gap(40)).Children(func() {
 					ui.Errored(func(err error, _ func()) {
 						s.emptyState("stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
 							"Couldn't read your listening history", err.Error(), nil)
@@ -255,6 +259,7 @@ func (s *Shell) statsPage() {
 						})
 					})
 				})
+				s.anchor.Bind(view, content, statsBodyTop)
 			})
 		})
 	})
@@ -501,7 +506,7 @@ func (s *Shell) statsOverview(r *statsResult, today time.Time, w float32, size u
 func (s *Shell) statsSection(kind history.TopKind, title, note string, gap float32, total int, shown func() int, body func()) {
 	k := &s.k
 	ui.Column().Key("stats-section-" + string(kind)).Style(style.Gap(gap)).Children(func() {
-		ui.Row().Key("stats-heading").Style(style.Height(textLG.line), style.Gap(16), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+		s.anchor.Mark(ui.Row().Key("stats-heading")).Style(style.Height(textLG.line), style.Gap(16), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 			if note == "" {
 				textLG.on(ui.Text(title)).Style(style.SingleLine(true), style.MinWidth(0))
 			} else {
@@ -527,7 +532,7 @@ func (s *Shell) statsSection(kind history.TopKind, title, note string, gap float
 // all n cards and shows the first cols of them, so a change of cols shows
 // or hides the ones at the end rather than making the row anew.
 func (s *Shell) statsCardRow(key string, cols *ui.Memo[int], n int, card func(i int)) {
-	ui.Column().Key(key).Style(style.Columns(func() style.TrackList { return style.Repeat(cols.Get(), style.Fr(1)) }), style.Gap(20), style.Align(style.Start)).Children(func() {
+	s.anchor.Mark(ui.Column().Key(key)).Style(style.Columns(func() style.TrackList { return style.Repeat(cols.Get(), style.Fr(1)) }), style.Gap(20), style.Align(style.Start)).Children(func() {
 		for i := range n {
 			ui.Show(func() bool { return i < cols.Get() }, func() {
 				ui.Column().Key(i).Style(style.MinWidth(0)).Children(func() { card(i) })
@@ -629,7 +634,7 @@ func (s *Shell) statsBand(key string, size ui.Reader[ui.Size], cells []statsTota
 		}
 	}
 	cell := func(i int, ce statsTotal) {
-		ui.Column().Key(ce.label).Style(style.Grow(1), style.Basis(basis(i)), style.MinWidth(0), style.Padding(18, padX, 18, padX), style.Gap(6), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border)).Children(func() {
+		s.anchor.Mark(ui.Column().Key(ce.label)).Style(style.Grow(1), style.Basis(basis(i)), style.MinWidth(0), style.Padding(18, padX, 18, padX), style.Gap(6), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border)).Children(func() {
 			text10.on(ui.Text(strings.ToUpper(ce.label))).Style(style.LetterSpacing(0.1*text10.px), style.Font(fontMono), style.TextColor(k.MutedForeground))
 			ui.Text(comma(int(ce.value))).Style(style.FontSize(px), style.LineHeight(func() float32 { return 44 / px.Get() }),
 				style.FontWeight(300), style.FontFeatures("tnum"), style.SingleLine(true))
@@ -801,7 +806,7 @@ func (s *Shell) statsTrackItem(items []history.TopItem, i int, by history.Order,
 	}
 	it := &items[i]
 	t := statsTrack(it)
-	ui.Row().Key(i).Style(style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
+	s.anchor.Mark(ui.Row().Key(i)).Style(style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
 		text11.on(ui.Text(itoa(i+1))).Style(style.Width(rank), style.TextAlign(style.End), style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.NoShrink(true))
 		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
 			s.trackRow("stats-track-"+itoa(i), t, trackRowOpts{
@@ -900,7 +905,7 @@ const (
 // statsChartCard is a bordered card: its title, what stands out, a chart.
 func (s *Shell) statsChartCard(key, title, note string, chart func()) ui.Element {
 	k := &s.k
-	return ui.Column().Key("stats-chart-"+key).Style(style.MinWidth(0), style.Padding(statsCardPad), style.Gap(statsCardGap), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border)).Children(func() {
+	return s.anchor.Mark(ui.Column().Key("stats-chart-"+key)).Style(style.MinWidth(0), style.Padding(statsCardPad), style.Gap(statsCardGap), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border)).Children(func() {
 		text15.on(ui.RichText(func() {
 			ui.Text(title).Style(style.TextColor(k.Foreground))
 			ui.Text(" · " + note).Style(style.TextColor(k.MutedForeground))

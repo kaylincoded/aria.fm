@@ -166,7 +166,7 @@ func (s *Shell) statsCalendarOf(d statsSpan, full func() bool, whole bool, back 
 		return textXS.px
 	}), style.When(narrow, style.LineHeight(textXS.line/textXS.px)))
 	ui.Column().Key("stats-calendar").Style(style.Gap(gap)).Children(func() {
-		ui.Row().Key("stats-weekdays").Style(style.Gap(gap)).Children(func() {
+		s.anchor.Mark(ui.Row().Key("stats-weekdays")).Style(style.Gap(gap)).Children(func() {
 			for i, head := range heads {
 				label := func() string {
 					if full() {
@@ -180,7 +180,7 @@ func (s *Shell) statsCalendarOf(d statsSpan, full func() bool, whole bool, back 
 		})
 		ui.Column().Key("stats-days").Style(style.Height(high), style.Gap(gap)).Children(func() {
 			for week := range weeks {
-				ui.Row().Key(week).Style(style.Grow(1), style.Basis(0), style.MinHeight(0), style.Gap(gap), style.Align(style.Stretch)).Children(func() {
+				s.anchor.Mark(ui.Row().Key(week)).Style(style.Grow(1), style.Basis(0), style.MinHeight(0), style.Gap(gap), style.Align(style.Stretch)).Children(func() {
 					for i := range 7 {
 						day := from.AddDate(0, 0, week*7+i)
 						date := day.Format(time.DateOnly)
