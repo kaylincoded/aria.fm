@@ -86,7 +86,7 @@ func (s *Shell) lyricsPage(c *ui.Context, _ route, w float32) {
 			b.Background(theme.WithAlpha(k.Secondary, 0.6))
 		}
 		if b.Clicked() {
-			s.lyricsOpen = false
+			s.closeLyrics()
 		}
 		b.Children(func() { ui.Icon(c, icon("x")).FontSize(18).TextColor(ink) })
 	})
@@ -384,4 +384,20 @@ func abs(n int) int {
 		return -n
 	}
 	return n
+}
+
+// openLyrics shows the lyrics in the side panel's place, remembering the
+// panel, so closing them goes back to what was showing (aria.fm-0hrx.28).
+func (s *Shell) openLyrics() {
+	s.lyricsFrom = s.openPanel()
+	s.lyricsOpen = true
+	s.showPanel("")
+}
+
+// closeLyrics leaves the lyrics for what was showing before them: the page
+// under them, and the side panel they were opened from.
+func (s *Shell) closeLyrics() {
+	s.lyricsOpen = false
+	s.showPanel(s.lyricsFrom)
+	s.lyricsFrom = ""
 }

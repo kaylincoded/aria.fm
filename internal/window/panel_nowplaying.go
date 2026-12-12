@@ -259,8 +259,7 @@ func (s *Shell) nowLyrics(c *ui.Context, st *nowPanel) {
 		return
 	}
 	s.nowCard(c, "now-lyrics", "Lyrics", "Show lyrics", "Show lyrics", func() {
-		s.lyricsOpen = true
-		s.showPanel("")
+		s.openLyrics()
 	}, func() {
 		ui.Column(c.Key("lines")).Height(nowLyricLines * nowLyricSize.line).Children(func() {
 			for i, line := range lines {

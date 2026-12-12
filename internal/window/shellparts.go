@@ -143,9 +143,12 @@ type chromeView struct {
 	queueOpen      bool
 	// The queue's neighbors in its place (panels.go): showPanel keeps one
 	// of the three open at most.
-	devicesOpen     bool
-	nowPlayingOpen  bool
-	lyricsOpen      bool
+	devicesOpen    bool
+	nowPlayingOpen bool
+	lyricsOpen     bool
+	// lyricsFrom is the side panel that was open when lyrics opened, which
+	// closing them with their X or Escape opens again (aria.fm-0hrx.28).
+	lyricsFrom      string
 	paletteOpen     bool
 	preferencesOpen bool
 	confirmSignOut  bool

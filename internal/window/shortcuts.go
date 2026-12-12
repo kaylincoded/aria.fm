@@ -167,7 +167,7 @@ func (s *Shell) keymap(c *ui.Context) {
 	if bare(c, ui.KeyEscape) && !s.menu.open && !s.dates.open && !s.preferencesOpen && !s.whatsNewOpen() {
 		switch {
 		case s.lyricsOpen:
-			s.lyricsOpen = false
+			s.closeLyrics()
 		case s.nav.canBack() && s.openPanel() == "":
 			s.nav.back()
 		}

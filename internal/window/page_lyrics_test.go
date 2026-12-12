@@ -258,3 +258,32 @@ func TestLyricsScreenshots(t *testing.T) {
 	settle(tt)
 	shot(t, tt, "lyrics-idle")
 }
+
+// Lyrics opened from the Now playing panel go back to it when closed, by
+// their X or by Escape; the page under them is as it was (aria.fm-0hrx.28).
+func TestClosingLyricsBringsBackThePanelTheyCameFrom(t *testing.T) {
+	for _, close := range []string{"x", "escape"} {
+		t.Run(close, func(t *testing.T) {
+			s, tt, _ := newTestShell(t, 1280, 800, false)
+			page := s.nav.current().kind
+			openLyrics(t, tt)
+			if !s.lyricsOpen || s.openPanel() != "" {
+				t.Fatalf("after Show lyrics: lyrics %v, panel %q", s.lyricsOpen, s.openPanel())
+			}
+			if close == "x" {
+				if err := tt.Click("Close lyrics"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				tt.Key(0, ui.KeyEscape)
+			}
+			arrive(tt)
+			if s.lyricsOpen || s.openPanel() != panelNowPlaying || s.nav.current().kind != page {
+				t.Errorf("after closing: lyrics %v, panel %q, page %q (was %q)", s.lyricsOpen, s.openPanel(), s.nav.current().kind, page)
+			}
+			if !tt.HasText("Close now playing") {
+				t.Error("the Now playing panel is not drawn again")
+			}
+		})
+	}
+}
