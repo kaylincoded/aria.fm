@@ -296,6 +296,12 @@ Lines back: checked whole before anything is stored, and adding only the plays
 the log does not have, so a history can move between machines. A provider's
 own export format is not read here.
 
+The UI reads stats through App, never the store: `App.StatsOverview`
+(`app/stats.go`) answers the Stats page's Overview with one
+`history.Overview` (totals beside the range before, the top of each list,
+the clocks and the days). The stats are readable while recording is switched
+off, and `app.ErrNoHistory` says no log is connected at all.
+
 ### Self-update
 `internal/updater` checks the GitLab releases API, picks the asset for this
 platform and architecture, and verifies its minisign signature against
