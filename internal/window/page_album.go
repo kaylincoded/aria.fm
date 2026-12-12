@@ -42,6 +42,11 @@ type albumState struct {
 	// restSaid keeps the second fetch's failure to one toast, as the
 	// effect that toasts it runs once.
 	restSaid bool
+	// moreWaited is whether the page stood without the artist's other
+	// releases, and moreAt when they came: "More by" fades in from then,
+	// and is simply there when they were in hand as the page opened.
+	moreWaited bool
+	moreAt     time.Time
 }
 
 // albumPage is AlbumPage.tsx: the cover and its hero, then every track of
@@ -186,6 +191,24 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 		// An album with no tracks keeps its empty card.
 		tail = func() { s.albumPanel(c, st, true, true, func() {}) }
 	}
+	// The last track closes the panel unless one of those tails does, and
+	// "More by" stands under the closed panel (aria.fm-0hrx.16).
+	closes := tail == nil
+	if closes && len(a.Artists) > 0 {
+		by := &a.Artists[0]
+		all, moreDone, _ := load(s, "artist:albums:"+by.ID, artistAlbums(by.ID))
+		switch {
+		case !moreDone:
+			st.moreWaited = true
+		case st.moreWaited && st.moreAt.IsZero():
+			st.moreAt = c.Now()
+		}
+		if shown, more := moreBy(all, a, gridColumns(w)); len(shown) > 0 {
+			tail = func() { s.moreByShelf(c, st, by, shown, more, w) }
+		}
+	}
+	// Where each disc of an album of several begins.
+	heads := discHeads(tracks)
 	list := s.headedList(c, &st.list, n,
 		func(i int) string { return albumRowKey(&tracks[i]) },
 		func() {
@@ -206,7 +229,10 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 			if num == 0 {
 				num = i + 1
 			}
-			s.albumPanel(c, st, i == 0, i == n-1 && tail == nil, func() {
+			s.albumPanel(c, st, i == 0, i == n-1 && closes, func() {
+				if heads != nil && heads[i] > 0 {
+					s.discHeading(c, heads[i], i == 0)
+				}
 				row := ui.Column(c).Key("track")
 				row.Children(func() {
 					s.trackRow(c, "row", t, trackRowOpts{
@@ -232,6 +258,82 @@ func (s *Shell) albumPage(c *ui.Context, r route, w float32) {
 	if st.aim.view.W > 0 {
 		st.frostView = st.aim.view
 	}
+}
+
+// discHeads says, for each track of an album of more than one disc, the
+// disc that begins at it, and 0 where none does. An album of one disc has
+// no headings, so it answers nil. A track that does not say its disc
+// begins none.
+func discHeads(tracks []types.Track) []int {
+	if !slices.ContainsFunc(tracks, func(t types.Track) bool { return t.DiscNumber > 1 }) {
+		return nil
+	}
+	heads := make([]int, len(tracks))
+	on := 0
+	for i := range tracks {
+		if d := tracks[i].DiscNumber; d > 0 && d != on {
+			heads[i], on = d, d
+		}
+	}
+	return heads
+}
+
+// discHeading is the label over a disc's first track, inside that row's
+// slice of the panel: the queue panel's heading, at the rows' own inset.
+// The first stands under the panel's top; the others take a little air
+// from the disc before.
+func (s *Shell) discHeading(c *ui.Context, disc int, first bool) {
+	top := float32(16)
+	if first {
+		top = 6
+	}
+	text10.on(ui.Text(c.Key("disc"), "DISC "+itoa(disc))).Padding(top, 12, 6, 12).
+		LetterSpacing(1).TextColor(theme.WithAlpha(s.k.MutedForeground, 0.8))
+}
+
+// moreBy is what "More by" shows of an artist's releases, which come
+// newest first: one row of the albums other than a, or, of an artist with
+// no other album, of the other releases. more is whether the artist's
+// page has releases the row does not show. A release named as a is, under
+// another id, is the same album in another market.
+func moreBy(all []types.Album, a *types.Album, cols int) (shown []types.Album, more bool) {
+	var albums, rest []types.Album
+	for i := range all {
+		o := &all[i]
+		switch {
+		case o.ID == a.ID || strings.EqualFold(o.Name, a.Name):
+		case o.AlbumType == "single" || o.AlbumType == "compilation":
+			rest = append(rest, *o)
+		default:
+			albums = append(albums, *o)
+		}
+	}
+	others := len(albums) + len(rest)
+	shown = albums
+	if len(shown) == 0 {
+		shown = rest
+	}
+	shown = shown[:min(len(shown), cols)]
+	return shown, others > len(shown)
+}
+
+// moreByShelf is the row under an album's tracks: the artist's other
+// albums as the artist page's cards, and "Show all" opening that page.
+func (s *Shell) moreByShelf(c *ui.Context, st *albumState, by *types.Artist, shown []types.Album, more bool, w float32) {
+	sectionFade(c, ui.Column(c.Key("more-by")), st.moreAt, 0).Padding(40, 0, 0, 0).Gap(16).Children(func() {
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			textLG.on(ui.Text(c, "More by "+by.Name)).FontWeight(300).SingleLine().Grow(1).Basis(0).MinWidth(0)
+			if more && s.outlinePill(c, "more-by-all", "Show all").AlignSelf(ui.Center).Shrink(0).Clicked() {
+				s.hintArtist(by)
+				s.navArtist(by.ID)
+			}
+		})
+		ui.Grid(c).Columns(gridColumns(w)).Gap(16).Children(func() {
+			for i := range shown {
+				s.artistAlbumCard(c, "more-"+shown[i].ID, &shown[i])
+			}
+		})
+	})
 }
 
 // albumPanel is one row's slice of the card the album's rows sit on:
@@ -340,6 +442,11 @@ func (s *Shell) albumHero(c *ui.Context, a *types.Album, totalMs, count int, own
 			kind := a.AlbumType
 			if kind == "" {
 				kind = "album"
+			}
+			// A release of this week, or with a birthday today, says so
+			// here (aria.fm-0hrx.16).
+			if note := releaseNote(a.ReleaseDate, a.ReleaseDatePrecision, c.Now()); note != "" {
+				kind += " · " + note
 			}
 			text10.on(ui.Text(c, strings.ToUpper(kind))).LetterSpacing(1).
 				TextColor(theme.WithAlpha(k.Foreground, 0.55))

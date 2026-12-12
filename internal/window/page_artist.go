@@ -80,13 +80,7 @@ func (s *Shell) artistPage(c *ui.Context, r route, w float32) {
 		artist = s.peekHintArtist(id)
 	}
 	top, topDone, topErr := load(s, "artist:top:"+id, func(b Backend) ([]types.Track, error) { return b.GetArtistTopTracks(id) })
-	albums, albumsDone, albumsErr := load(s, "artist:albums:"+id, func(b Backend) ([]types.Album, error) {
-		page, err := b.GetArtistAlbums(id, "album,single,compilation", albumPageSize, 0)
-		if err != nil {
-			return nil, err
-		}
-		return dedupeAlbums(page.Items), nil
-	})
+	albums, albumsDone, albumsErr := load(s, "artist:albums:"+id, artistAlbums(id))
 	related, _, _ := load(s, "artist:related:"+id, func(b Backend) ([]types.Artist, error) { return b.GetArtistRelated(id), nil })
 	// Monthly listeners (never followers) come from the pathfinder GraphQL,
 	// which needs a live librespot session; on failure the genres stand
@@ -182,6 +176,19 @@ func (s *Shell) artistPage(c *ui.Context, r route, w float32) {
 	// and the popular panel lost its frost to a dark flash (aria.fm-6hos).
 	if b := list.Bounds(); b.W > 0 {
 		st.view = b
+	}
+}
+
+// artistAlbums reads an artist's releases of every group, the duplicates
+// collapsed and the newest first. The artist page and an album page's
+// "More by" ask under one key, so either finds what the other read.
+func artistAlbums(id string) func(b Backend) ([]types.Album, error) {
+	return func(b Backend) ([]types.Album, error) {
+		page, err := b.GetArtistAlbums(id, "album,single,compilation", albumPageSize, 0)
+		if err != nil {
+			return nil, err
+		}
+		return dedupeAlbums(page.Items), nil
 	}
 }
 

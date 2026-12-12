@@ -59,6 +59,11 @@ type fixture struct {
 	lastPlay atomic.Pointer[types.PlayRequest]
 	// lastVolume is the last volume SetVolume was given.
 	lastVolume atomic.Int64
+	// albumDiscs is how many tracks the first disc of an album holds, the
+	// rest being its second; albumReleased is the day an album came out.
+	// A test sets them before the page asks (fixture_albumplaylist.go).
+	albumDiscs    map[string]int
+	albumReleased map[string]string
 }
 
 func newFixture() *fixture {
