@@ -51,7 +51,7 @@ func (s *Shell) playlistPage(c *ui.Context, r route, w float32) {
 				s.detailSkeleton(c, w)
 				return
 			}
-			s.emptyState(c, "error", nil, 0, "Couldn't load playlist", formatError(err, ""), nil)
+			s.pageFault(c, err, func() { s.forget("playlist:" + r.id); s.forget("playlist-rest:" + r.id) })
 		})
 		return
 	}

@@ -3,6 +3,7 @@ package window
 import (
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -114,14 +115,20 @@ func TestAlbumFocusTrackScrolls(t *testing.T) {
 	}
 }
 
-// An album the backend doesn't have shows EmptyState with the reason.
+// An album the backend doesn't have shows EmptyState saying so, and not
+// the error's own text.
 func TestAlbumLoadFailure(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "album", id: "al-nope"})
 	settle(tt)
-	for _, want := range []string{"Couldn't load album", "no album al-nope"} {
+	for _, want := range []string{"Nothing here.", "The link may be wrong, or what it led to was removed."} {
 		if !tt.HasText(want) {
 			t.Errorf("no %q among %q", want, tt.Texts())
+		}
+	}
+	for _, text := range tt.Texts() {
+		if strings.Contains(text, "al-nope") {
+			t.Errorf("the page shows the error's own text: %q", text)
 		}
 	}
 }

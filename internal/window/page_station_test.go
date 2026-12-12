@@ -84,7 +84,7 @@ func TestStationRowKeepsTheStation(t *testing.T) {
 
 func TestStationErrorRetries(t *testing.T) {
 	s, h := openStation(t, "spotify:artist:nope", 1280, 800)
-	if !h.tt.HasText("Couldn't load this radio") {
+	if !h.tt.HasText("This page could not be loaded.") {
 		t.Fatalf("a bad seed: %q", h.tt.Texts())
 	}
 	shot(t, h.tt, "station-error-1280")
@@ -102,7 +102,7 @@ func TestStationErrorRetries(t *testing.T) {
 	if again := s.cache[key]; again == first {
 		t.Error("Try again reused the failed fetch")
 	}
-	if !h.tt.HasText("Couldn't load this radio") {
+	if !h.tt.HasText("This page could not be loaded.") {
 		t.Errorf("after the retry: %q", h.tt.Texts())
 	}
 }
@@ -125,7 +125,7 @@ func TestStationFromTrackMenu(t *testing.T) {
 	}
 	// No station for that seed in the fixture, so the page says so rather
 	// than spinning forever.
-	if !tt.HasText("Couldn't load this radio") {
+	if !tt.HasText("This page could not be loaded.") {
 		t.Errorf("an unknown seed: %q", tt.Texts())
 	}
 }

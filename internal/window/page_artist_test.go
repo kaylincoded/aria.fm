@@ -197,7 +197,7 @@ func TestArtistLoadFailure(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	s.navigate(route{kind: "artist", id: "ar-nope"})
 	settle(tt)
-	if !tt.HasText("Couldn't load artist") {
+	if !tt.HasText("Nothing here.") {
 		t.Errorf("a missing artist: %q", tt.Texts())
 	}
 	shot(t, tt, "artist-error-1280")

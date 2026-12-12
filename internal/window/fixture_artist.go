@@ -6,8 +6,11 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"net/http"
+	"strings"
 
 	"aria.fm/internal/theme"
+	"aria.fm/internal/webapi"
 	"aria.fm/pkg/types"
 )
 
@@ -32,7 +35,7 @@ func (f *fixture) artistTrackArtist(id string) (*types.Artist, error) {
 		if a, ok := fixtureRelated[id]; ok {
 			return &a, nil
 		}
-		return nil, errors.New("spotify 404: artist not found")
+		return nil, fixtureMissing("spotify 404: artist not found")
 	}
 	return &types.Artist{
 		ID:   fixtureArtistID,
@@ -95,7 +98,7 @@ func (f *fixture) artistTrackAlbum(id string) (*types.Album, error) {
 			return &a, nil
 		}
 	}
-	return nil, errors.New("spotify 404: album not found")
+	return nil, fixtureMissing("spotify 404: album not found")
 }
 
 const fixtureStationSeed = "spotify:artist:" + fixtureArtistID
@@ -188,4 +191,12 @@ func fixtureHeroImage() image.Image {
 		}
 	}
 	return img
+}
+
+// fixtureMissing is the answer for something the fixture does not have: the
+// 404 a page reads as nothing being there (aria.fm-0hrx.11). said is the
+// error as it reads, its status first.
+func fixtureMissing(said string) error {
+	_, msg, _ := strings.Cut(said, ": ")
+	return &webapi.APIError{Status: http.StatusNotFound, Message: msg}
 }

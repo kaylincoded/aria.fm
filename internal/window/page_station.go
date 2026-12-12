@@ -34,32 +34,11 @@ func (s *Shell) stationPage(c *ui.Context, r route, w float32) {
 	loading := !done
 
 	if done && err != nil {
-		ui.Scroll(c).Grow(1).MinHeight(0).Padding(0, scrollGutter, 0, 0).Children(func() {
-			ui.Column(c.Key("station-error")).PaddingX(24).PaddingY(96).Gap(16).
-				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Box(c).Size(64, 64).Radius(roundFull).Background(k.Secondary).
-					Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, thinIcon("radio", 1.25)).FontSize(28).TextColor(theme.WithAlpha(k.MutedForeground, 0.5))
-				})
-				ui.Column(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					textSM.on(ui.Text(c, "Couldn't load this radio")).FontWeight(500).TextColor(k.Foreground)
-					textXS.on(ui.Text(c, formatError(err, "Could not load radio"))).
-						TextColor(theme.WithAlpha(k.MutedForeground, 0.7)).TextAlign(ui.Center)
-				})
-				b := ui.ButtonBase(c.Key("retry")).PaddingX(16).PaddingY(8).Radius(roundFull).Label("Try again")
-				bg := k.Secondary
-				if b.Hovered() {
-					bg = theme.WithAlpha(k.Secondary, 0.8)
-				}
-				// Re-run the fetch for the same seed, as reloadKey does. The
-				// station that lands is a new one, which the centering reads.
-				if b.Clicked() {
-					s.forget(key)
-				}
-				b.Background(bg).Children(func() {
-					textSM.on(ui.Text(c, "Try again")).TextColor(k.Foreground)
-				})
-			})
+		ui.Scroll(c).Grow(1).MinHeight(0).Padding(32, scrollGutter, 32, 0).Children(func() {
+			// Try again runs the fetch for the same seed again, as
+			// reloadKey does. The station that lands is a new one, which
+			// the centering reads.
+			s.pageFault(c, err, func() { s.forget(key) })
 		})
 		return
 	}
