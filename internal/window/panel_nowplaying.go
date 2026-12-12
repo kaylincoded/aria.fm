@@ -1,0 +1,421 @@
+package window
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
+	"aria.fm/pkg/types"
+)
+
+func init() { registerPanel(panelNowPlaying, (*Shell).nowPlayingPanel) }
+
+// The panel about the song that is playing (aria.fm-0hrx.7): its artwork,
+// name and heart, then a card for each thing there is to say about it: the
+// lyrics' current lines, its artist, its credits, and what plays next. It
+// stands in the queue panel's place (panels.go) and is built from that
+// panel's parts. A card with nothing to say is not drawn.
+
+const (
+	// nowLyricLines is how many lines of the lyrics the card holds: the one
+	// being sung and the three after it.
+	nowLyricLines = 4
+	// nowCredits is how many people the credits card names before "Show
+	// all".
+	nowCredits = 3
+)
+
+// nowLyricSize is a line of the lyrics card: 15px in a line 1.7 of that.
+var nowLyricSize = textSize{15, 25.5}
+
+// nowPanel is what the panel keeps between frames.
+type nowPanel struct {
+	// fetched is whether the queue has been read for this opening, as the
+	// queue panel reads it once when it opens: the last card is its first
+	// row.
+	fetched bool
+	// uri is the song the rest was read for. ready is whether its lyrics
+	// and credits are both known, which is when the cards are drawn; a
+	// failed read is known as nothing. What was read stands while it is
+	// read again: closing the credits dialog forgets the credits.
+	uri     string
+	ready   bool
+	ly      *types.Lyrics
+	credits *types.TrackCredits
+	// startMs is when each line of ly starts, and synced whether they are
+	// times a line can be followed by.
+	startMs []int
+	synced  bool
+}
+
+func nowPanelState(s *Shell) *nowPanel {
+	return featureState(s, "now-playing", func() *nowPanel { return &nowPanel{} })
+}
+
+func (s *Shell) nowPlayingPanel(c *ui.Context, w float32) {
+	k := &s.k
+	st := nowPanelState(s)
+	// The panel is found at the next launch as it was left: open or shut,
+	// whoever opened or shut it.
+	if p := s.uiPrefs; p != nil && p.file.NowPlayingOpen != s.nowPlayingOpen {
+		s.saveUIPrefs()
+	}
+	if !s.nowPlayingOpen {
+		st.fetched = false
+		return
+	}
+	if !st.fetched {
+		st.fetched = true
+		// Read as the launch reads it, without a word if it can't be: a
+		// queue that can't be read is a card with nothing to say.
+		s.seedQueue()
+	}
+	// A link in the panel that opens a page closes the panel, which lies
+	// over the page it opened.
+	moves := s.nav.gen
+	ui.Column(c.Key("now-playing-panel")).Absolute().Top(0).Right(0).Bottom(0).Width(320).Background(k.Card).
+		BorderWidth(0, 0, 0, 1).BorderColor(k.Border).
+		Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
+		ui.Row(c).Shrink(0).PaddingX(16).PaddingY(12).Justify(ui.SpaceBetween).AlignItems(ui.Center).
+			BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, icon("panel-right")).FontSize(14).TextColor(theme.WithAlpha(k.Foreground, 0.9))
+				textSM.on(ui.Text(c, "Now playing")).FontWeight(500).TextColor(theme.WithAlpha(k.Foreground, 0.9))
+			})
+			b := ui.ButtonBase(c.Key("close-now-playing")).Padding(4).Radius(rounded).Label("Close now playing")
+			ink := theme.WithAlpha(k.MutedForeground, 0.8)
+			if b.Hovered() {
+				ink = k.Foreground
+			}
+			if b.Clicked() {
+				s.showPanel("")
+			}
+			b.Children(func() { ui.Icon(c, icon("x")).FontSize(16).TextColor(ink) })
+		})
+		body := ui.Scroll(c.Key("now-playing-body")).Grow(1).MinHeight(0).Padding(16, 16, 16, 16)
+		body.PaddingEnd(16 + s.gutterWhileOverflowing(c, "now-playing-body", body))
+		t := s.st.track
+		if t == nil {
+			body.Children(func() {
+				s.emptyState(c, "now-playing-empty", nil, 0, "Nothing playing.", "", func() {
+					b := ui.ButtonBase(c.Key("find")).PaddingX(16).PaddingY(8).Radius(roundFull).
+						Background(k.Card).BorderWidth(1).Label("Find something to play")
+					border := k.Border
+					if b.Hovered() {
+						border = theme.WithAlpha(k.MutedForeground, 0.4)
+					}
+					if b.Clicked() {
+						s.lyricsOpen = false
+						s.nav.reset("search")
+					}
+					b.BorderColor(border).Children(func() {
+						textSM.on(ui.Text(c, "Find something to play")).TextColor(k.Foreground)
+					})
+				})
+			})
+			return
+		}
+		body.Children(func() { s.nowPlayingSong(c, st, t, w) })
+	})
+	if s.nav.gen != moves {
+		s.showPanel("")
+	}
+}
+
+// nowPlayingSong is the panel with a song in it.
+func (s *Shell) nowPlayingSong(c *ui.Context, st *nowPanel, t *types.Track, w float32) {
+	k := &s.k
+	ui.Column(c.Key("now-song")).Children(func() {
+		art := ui.Box(c.Key("now-art")).FillWidth().AspectRatio(1).Radius(roundSM).Clip().Background(k.Secondary)
+		bmp := s.art.get(artURL(t.Album.Images, "large"))
+		o := imgFade(c, art, bmp != nil)
+		art.Children(func() {
+			if bmp != nil {
+				ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).Fit(ui.Cover).Opacity(o)
+			}
+		})
+		ui.Row(c.Key("now-title")).Margin(14, 0, 0, 0).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
+				textLG.on(ui.Text(c, t.Name)).TextColor(k.Foreground).SingleLine().MinWidth(0)
+				s.artistLinks(c, "now-artists", t.Artists, k.MutedForeground, "", s.openArtistMenu)
+			})
+			s.likeButton(c, "now-like", t.ID, 16, 4)
+		})
+		// The cards arrive together, once what each has to say is known:
+		// one coming in after another would push the rest down the panel
+		// as it did.
+		ly, lyDone, lyErr := load(s, "lyrics:"+t.URI, func(b Backend) (*types.Lyrics, error) { return b.GetLyrics(t.URI) })
+		credits, crDone, crErr := load(s, "credits:"+t.URI, func(b Backend) (*types.TrackCredits, error) {
+			return b.GetTrackCredits(t.URI)
+		})
+		if st.uri != t.URI {
+			*st = nowPanel{fetched: st.fetched, uri: t.URI}
+		}
+		if lyDone && crDone {
+			if lyErr != nil {
+				ly = nil
+			}
+			if crErr != nil {
+				credits = nil
+			}
+			if st.ly != ly {
+				st.ly = ly
+				st.startMs, st.synced = lyricTimes(ly)
+			}
+			st.credits, st.ready = credits, true
+		}
+		if !st.ready {
+			return
+		}
+		if st.ly != nil {
+			s.nowLyrics(c, st)
+		}
+		if len(t.Artists) > 0 {
+			s.nowArtist(c, &t.Artists[0])
+		}
+		if st.credits != nil {
+			s.nowCredits(c, t, st.credits)
+		}
+		if q := queueState(s).q; q != nil && len(q.Queue) > 0 {
+			s.nowCard(c, "now-next", "Next in queue", "Open queue", "Open queue", func() { s.showPanel(panelQueue) }, func() {
+				textSM.on(ui.Column(c)).Children(func() {
+					s.trackRow(c, "next-row", &q.Queue[0], trackRowOpts{dense: true, onPlay: s.playQueueAt}, w)
+				})
+			})
+		}
+	})
+}
+
+// nowCard is one card of the panel: what it is about, in the small capitals
+// the panels head their sections with, the link to the whole of it, and the
+// card's own lines.
+func (s *Shell) nowCard(c *ui.Context, key, title, link, linkLabel string, onLink func(), body func()) {
+	k := &s.k
+	ui.Column(c.Key(key)).Margin(12, 0, 0, 0).Padding(14).Radius(roundMD).BorderWidth(1).BorderColor(k.Border).Children(func() {
+		ui.Row(c.Key("head")).Margin(0, 0, 10, 0).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+			text10.on(ui.Text(c, strings.ToUpper(title))).LetterSpacing(1).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
+			b := ui.ButtonBase(c.Key("link")).Shrink(0).Label(linkLabel)
+			ink := k.MutedForeground
+			if b.Hovered() {
+				ink = k.Foreground
+			}
+			if b.Clicked() {
+				onLink()
+			}
+			b.Children(func() {
+				l := textXS.on(ui.Text(c, link)).TextColor(ink)
+				if b.Hovered() {
+					l.Underline()
+				}
+			})
+		})
+		body()
+	})
+}
+
+// nowLyrics is the lyrics card: the line being sung and the ones after it,
+// or the song's first lines where the lyrics are not timed. The card keeps
+// the height of its four lines whatever it holds, and each line is one
+// line long, so a long one does not move what is under the card.
+func (s *Shell) nowLyrics(c *ui.Context, st *nowPanel) {
+	k := &s.k
+	ly := st.ly
+	now := c.Now()
+	active := -1
+	if st.synced {
+		pos := s.st.positionMs(now)
+		active = findActiveLine(st.startMs, pos)
+		// The card changes when the next line starts, and not before.
+		if next := active + 1; s.st.playing && next < len(st.startMs) {
+			c.After(max(time.Duration(st.startMs[next]-pos)*time.Millisecond, lyricsTick))
+		}
+	}
+	lines, sung := nowLyricWindow(ly.Lines, active)
+	if len(lines) == 0 {
+		return
+	}
+	s.nowCard(c, "now-lyrics", "Lyrics", "Show lyrics", "Show lyrics", func() {
+		s.lyricsOpen = true
+		s.showPanel("")
+	}, func() {
+		ui.Column(c.Key("lines")).Height(nowLyricLines * nowLyricSize.line).Children(func() {
+			for i, line := range lines {
+				ink := k.MutedForeground
+				if sung && i == 0 {
+					ink = k.Foreground
+				}
+				nowLyricSize.on(ui.Text(c.Key(i), line)).TextColor(ink).SingleLine().MinWidth(0)
+			}
+		})
+	})
+}
+
+// lyricTimes is when each of ly's lines starts, and whether those are times
+// a line can be followed by: the lyrics say they are timed by the line and
+// a line after the first has one, as the lyrics view asks (page_lyrics.go).
+func lyricTimes(ly *types.Lyrics) (startMs []int, synced bool) {
+	if ly == nil {
+		return nil, false
+	}
+	startMs = make([]int, len(ly.Lines))
+	for i := range ly.Lines {
+		ms, _ := strconv.Atoi(ly.Lines[i].StartTimeMs)
+		startMs[i] = ms
+		synced = synced || i > 0 && ms > 0
+	}
+	return startMs, synced && ly.SyncType == "LINE_SYNCED"
+}
+
+// nowLyricWindow is the lines the lyrics card shows: from the active line
+// on, leaving out the blank ones, four at most. sung says the first of
+// them is the line being sung. Before the first line starts, and for lyrics
+// with no times, they are the song's first lines and none is being sung.
+func nowLyricWindow(all []types.LyricsLine, active int) (lines []string, sung bool) {
+	for i := max(active, 0); i < len(all) && len(lines) < nowLyricLines; i++ {
+		words := strings.TrimSpace(all[i].Words)
+		if words == "" {
+			continue
+		}
+		if len(lines) == 0 {
+			sung = i == active
+		}
+		lines = append(lines, words)
+	}
+	return lines, sung
+}
+
+// nowArtist is the card about the song's first artist: the picture, the
+// name, and how many listen in a month once that is known. The line for
+// the number keeps its room while it is not.
+func (s *Shell) nowArtist(c *ui.Context, a *types.Artist) {
+	k := &s.k
+	if a.ID == "" {
+		return
+	}
+	id := a.ID
+	full, _, _ := load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
+	listeners, _, _ := load(s, "artist:listeners:"+id, func(b Backend) (int64, error) { return b.GetArtistMonthlyListeners(id) })
+	s.nowCard(c, "now-artist", "About the artist", "Open artist", "Open artist "+a.Name, func() {
+		s.hintArtist(a)
+		s.navArtist(id)
+	}, func() {
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			pic := ui.Box(c.Key("pic")).Size(48, 48).Shrink(0).Radius(roundFull).Clip().Background(k.Secondary)
+			var bmp *ui.Bitmap
+			if full != nil {
+				bmp = s.art.get(artURL(full.Images, "small"))
+			}
+			o := imgFade(c, pic, bmp != nil)
+			pic.Children(func() {
+				if bmp != nil {
+					ui.Image(c, bmp).Size(48, 48).Fit(ui.Cover).Opacity(o)
+				}
+			})
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
+				textSM.on(ui.Text(c, a.Name)).TextColor(k.Foreground).SingleLine().MinWidth(0)
+				said := ""
+				if listeners > 0 {
+					said = comma(int(listeners)) + " monthly listeners"
+				}
+				text11.on(ui.Text(c.Key("listeners"), said)).Font(fontMono).FontFeatures("tnum").LineHeight(16 / text11.px).
+					TextColor(k.MutedForeground).SingleLine().MinWidth(0).Height(16)
+			})
+		})
+	})
+}
+
+// nowCredit is one person on the credits card and what they did.
+type nowCredit struct{ name, did string }
+
+// nowCreditsOf is the people the credits card names: the first under each
+// heading, in the headings' order, then the rest in theirs, three in all.
+// What one did is the narrower word where the credits have it ("vocal
+// producer") and the heading where they do not.
+func nowCreditsOf(credits *types.TrackCredits) []nowCredit {
+	var first, rest []nowCredit
+	for _, role := range credits.Roles {
+		for i, a := range role.Artists {
+			if a.Name == "" {
+				continue
+			}
+			did := role.Title
+			if len(a.Subroles) > 0 {
+				did = strings.Join(a.Subroles, ", ")
+			}
+			if did != "" {
+				did = strings.ToUpper(did[:1]) + did[1:]
+			}
+			if i == 0 {
+				first = append(first, nowCredit{a.Name, did})
+			} else {
+				rest = append(rest, nowCredit{a.Name, did})
+			}
+		}
+	}
+	all := append(first, rest...)
+	return all[:min(len(all), nowCredits)]
+}
+
+// nowCredits is the credits card. "Show all" opens the credits dialog.
+func (s *Shell) nowCredits(c *ui.Context, t *types.Track, credits *types.TrackCredits) {
+	k := &s.k
+	people := nowCreditsOf(credits)
+	if len(people) == 0 {
+		return
+	}
+	s.nowCard(c, "now-credits", "Credits", "Show all", "Show all credits", func() { s.requestCredits(t) }, func() {
+		ui.Column(c).Gap(8).Children(func() {
+			for i, p := range people {
+				ui.Column(c.Key(i)).Gap(2).Children(func() {
+					text13.on(ui.Text(c, p.name)).TextColor(k.Foreground).SingleLine().MinWidth(0)
+					if p.did != "" {
+						textXS.on(ui.Text(c, p.did)).TextColor(k.MutedForeground).SingleLine().MinWidth(0)
+					}
+				})
+			}
+		})
+	})
+}
+
+// nowPlayingButton opens and closes the panel: the last of the bar's panel
+// buttons.
+func (s *Shell) nowPlayingButton(c *ui.Context, key string, size, pad float32) {
+	k := &s.k
+	b := ui.ButtonBase(c.Key(key)).Padding(pad).Radius(rounded).Shrink(0).Label("Toggle now playing").Tooltip("Now playing")
+	ink := k.MutedForeground
+	if b.Hovered() {
+		ink = k.Foreground
+	}
+	if b.Clicked() {
+		s.togglePanel(panelNowPlaying)
+		s.moreOpen = false
+	}
+	b.Children(func() { ui.Icon(c, icon("panel-right")).FontSize(size).TextColor(ink) })
+}
+
+// playStarted is a play asked for in this window becoming the song that
+// plays. With the preference on it opens the panel, unless another panel
+// is open: the queue is not taken away from whoever is playing from it.
+// Nothing else opens the panel but its button, so one shut by hand stays
+// shut through a pause and through the songs that follow on their own.
+func (s *Shell) playStarted() {
+	if s.openNowOnPlay && s.openPanel() == "" {
+		s.showPanel(panelNowPlaying)
+	}
+}
+
+// openNowPlayingRow is the preference playStarted reads, in Preferences,
+// General. It is the window's own, so it is kept with the sidebar and the
+// zoom (uiprefs.go) and waits on no read of the backend's settings.
+func (s *Shell) openNowPlayingRow(c *ui.Context) {
+	s.prefsRow(c, "open-now-playing", "Open Now playing when playback starts",
+		"Off by default. The panel also opens from its button in the bar, and stays as you left it.", func() {
+			if s.toggleSwitch(c, "open-now-playing-toggle", s.openNowOnPlay, "Open Now playing when playback starts") {
+				s.openNowOnPlay = !s.openNowOnPlay
+				s.saveUIPrefs()
+			}
+		})
+}

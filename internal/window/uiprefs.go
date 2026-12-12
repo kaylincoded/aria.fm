@@ -27,6 +27,11 @@ type uiPrefsFile struct {
 	// OldInstallNoticed: the listener has been told that the 0.8.x install
 	// is still on the machine (oldinstall.go), which is said once.
 	OldInstallNoticed bool `json:"oldInstallNoticed,omitempty"`
+	// The Now playing panel (aria.fm-0hrx.7): whether it was open, which
+	// the next launch finds as it was left, and whether it opens when
+	// playback starts, which is off unless asked for.
+	NowPlayingOpen bool `json:"nowPlayingOpen,omitempty"`
+	OpenNowPlaying bool `json:"openNowPlaying,omitempty"`
 }
 
 // loadUIPrefs reads path; a missing or unreadable file is no preference.
@@ -63,6 +68,7 @@ func (s *Shell) applyUIPrefs() {
 	if z := s.uiPrefs.file.Zoom; z > 0 {
 		s.zoom().factor = nearestZoomStep(z)
 	}
+	s.nowPlayingOpen, s.openNowOnPlay = s.uiPrefs.file.NowPlayingOpen, s.uiPrefs.file.OpenNowPlaying
 }
 
 // saveUIPrefs writes the sidebar and zoom as they are now. Best-effort, as
@@ -74,6 +80,7 @@ func (s *Shell) saveUIPrefs() {
 	}
 	// What isn't the shell's to restate is carried over as it was.
 	p.file = uiPrefsFile{OldInstallNoticed: p.file.OldInstallNoticed}
+	p.file.NowPlayingOpen, p.file.OpenNowPlaying = s.nowPlayingOpen, s.openNowOnPlay
 	if s.sidebarMode != "auto" {
 		p.file.SidebarMode = s.sidebarMode
 	}

@@ -128,7 +128,7 @@ func TestBarRightSideHoldsTheDevicesButton(t *testing.T) {
 		if right := vol.X + vol.W; right != float32(w)-16 {
 			t.Errorf("%d wide: the volume ends at %.1f, the bar's padding at %d", w, right, w-16)
 		}
-		side := float32(224)
+		side := float32(barSideMD)
 		first := place(t, tt, "Lyrics")
 		if w >= bpLG {
 			side = barSideLG
@@ -507,7 +507,7 @@ func TestTheDevicesButtonNamesTheDevice(t *testing.T) {
 			if n.X < btn.X || n.X+n.W > btn.X+btn.W || n.W > deviceNameMax {
 				t.Errorf("%d wide, %q: the name at %+v, the button at %+v", w, name, n, btn)
 			}
-			side := float32(224)
+			side := float32(barSideMD)
 			if w >= bpLG {
 				side = barSideLG
 			}

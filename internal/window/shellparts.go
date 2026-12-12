@@ -141,6 +141,10 @@ type chromeView struct {
 	paletteOpen     bool
 	preferencesOpen bool
 	confirmSignOut  bool
+	// openNowOnPlay: the Now playing panel opens when a play asked for
+	// here starts (panel_nowplaying.go, aria.fm-0hrx.7). A preference of
+	// the window's, kept in ui.json.
+	openNowOnPlay bool
 	// newPlaylistOpen asks playlistOps' dialog to create a playlist holding
 	// newPlaylistURIs; creditsFor asks the credits modal for a track.
 	newPlaylistOpen bool

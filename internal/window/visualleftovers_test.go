@@ -56,8 +56,10 @@ func TestThemeTileIsTheFrontendsHeight(t *testing.T) {
 // 1px border and p-3 each side). The first three were the transport's p-1
 // here, 24 square: smaller to hit, and each a few pixels off its place.
 //
-// The devices button is a fifth, before the queue's, which the 0.8.x app
-// did not have (aria.fm-0hrx.5): the same size, in the same spread.
+// The devices button (aria.fm-0hrx.5) and the Now playing button
+// (aria.fm-0hrx.7), which the 0.8.x app did not have, join them: devices
+// before the queue's and Now playing last, as the bar has them. Six share
+// the room, each the same size, in the same spread.
 func TestMoreSheetButtonsAreTheFrontendsSize(t *testing.T) {
 	s, tt, _ := newTestShell(t, 420, 800, false)
 	s.moreOpen = true
@@ -67,7 +69,7 @@ func TestMoreSheetButtonsAreTheFrontendsSize(t *testing.T) {
 	// right-2, w-60, then the border and the padding.
 	inner := float32(420 - 8 - 240 + 1 + 12)
 	const room, button = 240 - 2 - 24, 32
-	labels := []string{"Enable shuffle", "Repeat off", "Toggle lyrics", "Toggle devices", "Toggle queue"}
+	labels := []string{"Enable shuffle", "Repeat off", "Toggle lyrics", "Toggle devices", "Toggle queue", "Toggle now playing"}
 	around := float32(room-len(labels)*button) / float32(len(labels))
 	for i, label := range labels {
 		b := found(t, tt, label)

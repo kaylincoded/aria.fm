@@ -71,7 +71,7 @@ func (s *Shell) nowPlayingBar(c *ui.Context, w float32) {
 		case lg:
 			left.Width(barSideLG).Shrink(0)
 		case md:
-			left.Width(224).Shrink(0)
+			left.Width(barSideMD).Shrink(0)
 		default:
 			left.Grow(1).Basis(0)
 		}
@@ -176,9 +176,9 @@ func (s *Shell) nowPlayingBar(c *ui.Context, w float32) {
 			case lg:
 				right.Width(barSideLG)
 			case md:
-				// From md to lg the cell is 224 and holds four buttons
-				// and the slider only 4 apart (aria.fm-0hrx.5).
-				right.Width(224).Gap(barGapMD)
+				// From md to lg the cell holds five buttons and the
+				// slider only 4 apart (aria.fm-0hrx.5, aria.fm-0hrx.7).
+				right.Width(barSideMD).Gap(barGapMD)
 			}
 			right.Children(func() {
 				if lg && t != nil {
@@ -203,6 +203,7 @@ func (s *Shell) nowPlayingBar(c *ui.Context, w float32) {
 				// The device's name fits beside the glyph from lg only.
 				s.devicesButton(c, "devices", 14, 6, lg)
 				s.queueButton(c, "queue", 14, 6)
+				s.nowPlayingButton(c, "now-playing", 14, 6)
 				s.muteButton(c, 6)
 				s.volume(c, 96)
 			})
@@ -243,14 +244,21 @@ func (s *Shell) barArtwork(c *ui.Context, t *types.Track, idle bool) {
 
 // barSideLG is the width of the bar's two side cells from lg up, the same
 // on both sides so the transport stays in the middle. It was w-72, 288,
-// until the devices button joined the time, lyrics, queue, speaker and
-// volume on the right, which together need 313 (aria.fm-0hrx.5).
-const barSideLG = 320
+// until the devices (aria.fm-0hrx.5) and Now playing (aria.fm-0hrx.7)
+// buttons joined the time, lyrics, queue, speaker and volume on the right,
+// which together need 347: 352 is that and leaves the transport its 192
+// with 32 to spare on each side at 1024.
+const barSideLG = 352
+
+// barSideMD is the side cells' width from md to lg. It was w-56, 224,
+// until the devices and Now playing buttons joined the lyrics, queue,
+// speaker and volume: at barGapMD apart they take 246. At 768 that leaves
+// the transport its 192 with 8 to spare on each side; at the lg's 8 apart
+// they would take 266, more than 768 has room for.
+const barSideMD = 248
 
 // barGapMD is the space between the right cluster's controls from md to
-// lg, where its cell is narrower: the lyrics, devices and queue buttons,
-// the speaker and the slider take 216 of its 224 at 4 apart, and would
-// take 232 at the lg's 8 (aria.fm-0hrx.5).
+// lg, where its cell is narrower (aria.fm-0hrx.5).
 const barGapMD = 4
 
 // queueButton toggles the queue panel, with QueueBadge's count of what is
@@ -375,6 +383,7 @@ func (s *Shell) moreSheet(c *ui.Context, parked bool) {
 			}
 			s.devicesButton(c, "sheet-devices", 16, 8, false)
 			s.queueButton(c, "sheet-queue", 16, 8)
+			s.nowPlayingButton(c, "sheet-now-playing", 16, 8)
 		})
 		ui.Row(c).PaddingX(4).Gap(8).AlignItems(ui.Center).Children(func() {
 			// p-[5px]: the row stays the slider's 24 tall.
@@ -820,6 +829,7 @@ func (s *Shell) settlePendingPlay() {
 	matched := cur == s.pendingPlayURI && s.st.playing
 	if matched || transitioned {
 		s.pendingPlayURI = ""
+		s.playStarted()
 	}
 }
 

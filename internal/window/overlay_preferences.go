@@ -562,6 +562,8 @@ func (s *Shell) generalTab(c *ui.Context, p *prefs) {
 			})
 
 		s.mediaControlsRow(c, p)
+		// Above the hotkey hints, which stay the tab's last row.
+		s.openNowPlayingRow(c)
 
 		s.prefsRow(c, "hotkey-hints", "Hotkey hints",
 			"The key caps next to Library and Search, and in the command palette.", func() {
