@@ -80,7 +80,8 @@ func (s *Shell) resetSession() {
 	s.queued = 0
 	s.radioOn, s.radioSeed = false, ""
 	// Everything open over the page.
-	s.navOpen, s.moreOpen, s.queueOpen, s.lyricsOpen = false, false, false, false
+	s.navOpen, s.moreOpen, s.lyricsOpen = false, false, false
+	s.showPanel("")
 	s.paletteOpen, s.preferencesOpen, s.confirmSignOut = false, false, false
 	s.newPlaylistOpen, s.newPlaylistURIs, s.creditsFor = false, nil, nil
 	s.menu = menuState{}

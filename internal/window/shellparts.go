@@ -112,10 +112,14 @@ type chromeView struct {
 	// holds at every width — so the rail's expand button expands even a
 	// narrow window (aria.fm-b0a4). Kept in ui.json (uiprefs.go), where
 	// the 0.8.x app kept it in localStorage (aria.fm-epux.12).
-	sidebarMode     string
-	navOpen         bool
-	moreOpen        bool
-	queueOpen       bool
+	sidebarMode string
+	navOpen     bool
+	moreOpen    bool
+	queueOpen   bool
+	// The queue's neighbors in its place (panels.go): showPanel keeps one
+	// of the three open at most.
+	devicesOpen     bool
+	nowPlayingOpen  bool
 	lyricsOpen      bool
 	paletteOpen     bool
 	preferencesOpen bool

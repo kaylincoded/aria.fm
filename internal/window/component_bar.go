@@ -246,7 +246,7 @@ func (s *Shell) queueButton(c *ui.Context, key string, size, pad float32) {
 		ink = k.Foreground
 	}
 	if b.Clicked() {
-		s.queueOpen = !s.queueOpen
+		s.togglePanel(panelQueue)
 		s.moreOpen = false
 	}
 	b.Children(func() {
