@@ -204,6 +204,9 @@ func (s *Store) DeleteRange(fromMs, toMs int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	if err := s.forgetGenres(); err != nil {
+		return n, err
+	}
 	return n, s.compact()
 }
 
@@ -211,6 +214,9 @@ func (s *Store) DeleteRange(fromMs, toMs int64) (int64, error) {
 func (s *Store) DeleteAll() error {
 	if _, err := s.db.Exec(`DELETE FROM plays`); err != nil {
 		return fmt.Errorf("history: delete all: %w", err)
+	}
+	if err := s.forgetGenres(); err != nil {
+		return err
 	}
 	return s.compact()
 }
