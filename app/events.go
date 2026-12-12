@@ -59,6 +59,11 @@ type SessionRevoked struct{ Message string }
 // (aria.fm-0hrx.14).
 type ExplicitSkipped struct{ Track types.Track }
 
+// PlayRecorded is a play written to the listening history:
+// history:recorded. The Stats page reads the history again on it
+// (aria.fm-wl67.26).
+type PlayRecorded struct{}
+
 // PlayerReported is an event from the player library, passed through under
 // its own name (player:playing, connect:connected and the rest) with its
 // payload already redacted (safePayload, aria.fm-d15g).
@@ -74,6 +79,7 @@ func (VolumeChanged) EventName() string   { return "volume:local" }
 func (UpdateAvailable) EventName() string { return "update:available" }
 func (SessionRevoked) EventName() string  { return "connect:revoked" }
 func (ExplicitSkipped) EventName() string { return "playback:explicit-skipped" }
+func (PlayRecorded) EventName() string    { return "history:recorded" }
 func (e PlayerReported) EventName() string {
 	return e.Name
 }
@@ -88,6 +94,7 @@ func (e VolumeChanged) Payload() any   { return e.Percent }
 func (e UpdateAvailable) Payload() any { return e.Info }
 func (e SessionRevoked) Payload() any  { return e.Message }
 func (e ExplicitSkipped) Payload() any { return e.Track }
+func (PlayRecorded) Payload() any      { return nil }
 func (e PlayerReported) Payload() any  { return e.Data }
 
 // WireEvent is the typed event for a name and payload as the rig log
@@ -125,6 +132,8 @@ func WireEvent(name string, data any) Event {
 	case "playback:explicit-skipped":
 		t, _ := data.(types.Track)
 		return ExplicitSkipped{t}
+	case "history:recorded":
+		return PlayRecorded{}
 	}
 	p, _ := data.(string)
 	return PlayerReported{Name: name, Data: p}

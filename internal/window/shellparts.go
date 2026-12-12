@@ -96,6 +96,10 @@ type contentView struct {
 	// statsView is the period and the order the Stats pages show
 	// (page_stats.go).
 	statsView statsView
+	// recorded counts the plays written to the history since the window
+	// opened: a page that shows the history reads it again when this moves
+	// (aria.fm-wl67.26).
+	recorded int
 	// dates is the calendar that chooses dates (component_datepicker.go).
 	dates datePicker
 	// gutters are the scrollers gutterWhileOverflowing keeps (component_chrome.go).

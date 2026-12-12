@@ -23,6 +23,7 @@ func TestEveryEventRoundTripsThroughTheWire(t *testing.T) {
 		UpdateAvailable{&updater.UpdateInfo{Version: "0.9.2"}},
 		SessionRevoked{"sign in again"},
 		ExplicitSkipped{types.Track{URI: "track:x", Name: "X", Explicit: true}},
+		PlayRecorded{},
 		PlayerReported{Name: "player:playing", Data: `{"a":1}`},
 	} {
 		got := WireEvent(ev.EventName(), ev.Payload())
@@ -46,6 +47,7 @@ func TestEventNamesAreTheWireNames(t *testing.T) {
 		"update:available":          UpdateAvailable{},
 		"connect:revoked":           SessionRevoked{},
 		"playback:explicit-skipped": ExplicitSkipped{},
+		"history:recorded":          PlayRecorded{},
 	} {
 		if got := ev.EventName(); got != want {
 			t.Errorf("%T is %q, want %q", ev, got, want)

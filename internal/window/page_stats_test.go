@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"aria.fm/app"
 	"aria.fm/internal/history"
 	"aria.fm/pkg/types"
 )
@@ -474,6 +475,34 @@ func TestStatsAreReadAgainOnEachVisit(t *testing.T) {
 	tap(t, tt, "Stats")
 	if got := after(t, tt, "PLAYS", 1)[0]; got != "6" {
 		t.Errorf("back on Stats the plays read %q, want the new one counted", got)
+	}
+}
+
+// A play recorded while the Overview is open is counted there, without
+// leaving the page (aria.fm-wl67.26).
+func TestAPlayRecordedWhileStatsIsOpenIsCounted(t *testing.T) {
+	s, tt, f := statsShell(t, 1600, statsWeek)
+	if got := after(t, tt, "PLAYS", 1)[0]; got != "5" {
+		t.Fatalf("plays read %q", got)
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := statsWeek(tt.Now())[0]
+	again.PlayedAtMs += 5 * 60_000
+	if ok, err := log.Record(again); err != nil || !ok {
+		t.Fatalf("recording another play: %v, %v", ok, err)
+	}
+	arrive(tt)
+	if got := after(t, tt, "PLAYS", 1)[0]; got != "5" {
+		t.Fatalf("the page read the log with nothing said: %q", got)
+	}
+	e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
+	e.Emit(app.PlayRecorded{})
+	arrive(tt)
+	if got := after(t, tt, "PLAYS", 1)[0]; got != "6" {
+		t.Errorf("after the play was recorded the plays read %q, want 6", got)
 	}
 }
 

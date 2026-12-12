@@ -96,6 +96,11 @@ func listenAll() listenerTable {
 	onPlayer(t, func(e *emitter, ev app.PlayerReported, _ time.Time) {
 		e.s.playerUnavailable(ev.Data)
 	}, "player:unavailable")
+	// A play was written to the history: what shows it reads it again
+	// (aria.fm-wl67.26).
+	on(t, func(e *emitter, _ app.PlayRecorded, _ time.Time) {
+		e.s.recorded++
+	})
 	on(t, func(e *emitter, ev app.ReachChanged, _ time.Time) {
 		e.s.conn.reach = ev.ReachStatePayload
 	})

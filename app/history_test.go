@@ -153,6 +153,32 @@ func TestPollingThroughTwoTracksRecordsTwoPlays(t *testing.T) {
 	}
 }
 
+// Each play written to the history is said, once, so a page showing the
+// history can read it again (aria.fm-wl67.26).
+func TestEachRecordedPlayIsSaid(t *testing.T) {
+	r := newHistoryRig(t)
+	said := func() int {
+		r.em.mu.Lock()
+		defer r.em.mu.Unlock()
+		n := 0
+		for _, e := range r.em.events {
+			if e.name == "history:recorded" {
+				n++
+			}
+		}
+		return n
+	}
+	r.listen(historyTrack("a"), 200_000)
+	if n := said(); n != 0 {
+		t.Fatalf("%d plays said before any ended", n)
+	}
+	r.listen(historyTrack("b"), 30_000)
+	r.poll(2*time.Second, nil, 0)
+	if n, plays := said(), len(r.plays(t)); n != plays || n != 2 {
+		t.Errorf("%d plays said for %d recorded, want 2 and 2", n, plays)
+	}
+}
+
 // Playback moving to another device ends the play here: what is heard there
 // is not this app's to time.
 func TestPlaybackMovingToAnotherDeviceEndsThePlay(t *testing.T) {
