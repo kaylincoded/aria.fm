@@ -96,6 +96,11 @@ type UISettings struct {
 	// rejecting an unknown name would make the file unloadable after a
 	// downgrade.
 	Theme string `json:"theme"`
+	// MediaControls is whether the app shows in the system's media
+	// controls and answers its media keys (Preferences > General,
+	// aria.fm-0hrx.22). On unless switched off: false is a real setting,
+	// so only an absent key gets the default.
+	MediaControls bool `json:"media_controls"`
 }
 
 // UpdateSettings holds self-update preferences.
@@ -197,8 +202,9 @@ func Defaults() Settings {
 			WhatsNewAutoShow: true,
 		},
 		UI: UISettings{
-			HotkeyHints: "hold",
-			Theme:       "aria",
+			HotkeyHints:   "hold",
+			Theme:         "aria",
+			MediaControls: true,
 		},
 	}
 }
@@ -453,6 +459,10 @@ func (s *Store) load() error {
 	// absent key gets the default.
 	if !next.Update.WhatsNewAutoShow && !hasJSONKey(data, "update", "whats_new_auto_show") {
 		next.Update.WhatsNewAutoShow = true
+	}
+	// ui.media_controls: the same, for files from before the switch.
+	if !next.UI.MediaControls && !hasJSONKey(data, "ui", "media_controls") {
+		next.UI.MediaControls = true
 	}
 	s.settings = next
 

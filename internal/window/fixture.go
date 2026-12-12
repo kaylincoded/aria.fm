@@ -32,6 +32,9 @@ type fixture struct {
 	settings *settings.Settings
 	// failSet makes the Preferences setters fail, for the rollback path.
 	failSet bool
+	// noMediaControls stands for a platform with no bridge to the system's
+	// media controls (aria.fm-0hrx.22).
+	noMediaControls bool
 	// holdEQ, when set, keeps SetEQ from answering until it is closed.
 	holdEQ chan struct{}
 	// source is who installed this copy, for the update channel row.

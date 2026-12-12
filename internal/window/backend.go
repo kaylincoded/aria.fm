@@ -72,6 +72,7 @@ type Backend interface {
 	GetTrackCredits(trackURI string) (*types.TrackCredits, error)
 	GetVersion() string
 	GetWhatsNew() *whatsnew.Notes
+	HasMediaControls() bool
 	IsManagedInstall() bool
 	IsSignedIn() bool
 	Next() error
@@ -102,6 +103,7 @@ type Backend interface {
 	// SetMonoAudio plays the mean of the two channels in both
 	// (aria.fm-0hrx.17).
 	SetMonoAudio(on bool) error
+	SetMediaControls(on bool) error
 	SetNormalisation(mode string) error
 	SetRepeat(state string) error
 	SetShuffle(on bool) error

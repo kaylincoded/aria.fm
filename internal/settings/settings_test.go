@@ -191,3 +191,36 @@ func TestEQPersistsAcrossReload(t *testing.T) {
 		t.Errorf("EQ gains after reload = %v; want rock vector", got.Gains)
 	}
 }
+
+// ui.media_controls is on for a file from before the switch, and a stored
+// off is kept (aria.fm-0hrx.22).
+func TestMediaControlsDefaultOnAndOffIsKept(t *testing.T) {
+	if !Defaults().UI.MediaControls {
+		t.Error("a fresh install is out of the system's media controls")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, []byte(`{"ui":{"hotkey_hints":"always","theme":"aria"}}`), 0o644); err != nil {
+		t.Fatalf("seed file: %v", err)
+	}
+	s, err := NewStore(dir)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	if !s.Get().UI.MediaControls {
+		t.Error("a file with no ui.media_controls reads as off; want on")
+	}
+	if err := s.Update(func(s *Settings) { s.UI.MediaControls = false }); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	again, err := NewStore(dir)
+	if err != nil {
+		t.Fatalf("NewStore re-open: %v", err)
+	}
+	if again.Get().UI.MediaControls {
+		t.Error("a stored off read back as on")
+	}
+	if got := again.Get().UI.HotkeyHints; got != "always" {
+		t.Errorf("the rest of ui was not kept: hotkey hints %q", got)
+	}
+}

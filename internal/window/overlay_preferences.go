@@ -52,6 +52,9 @@ type prefs struct {
 	settings settings.Settings
 	loaded   bool
 	wasOpen  bool
+	// mediaControls is that this platform has a bridge to the system's
+	// media controls for General's switch to turn (aria.fm-0hrx.22).
+	mediaControls bool
 
 	// Cache: the slider is in GiB integers, where 0 is Unlimited; values
 	// are persisted in bytes.
@@ -251,10 +254,12 @@ func (s *Shell) settleSettings(p *prefs) {
 	cfg, done, _ := load(s, "settings", func(b Backend) (settings.Settings, error) {
 		return b.GetSettings(), nil
 	})
-	if !done {
+	bridge, bridgeDone, _ := load(s, "media-controls", func(b Backend) (bool, error) { return b.HasMediaControls(), nil })
+	if !done || !bridgeDone {
 		return
 	}
 	p.loaded = true
+	p.mediaControls = bridge
 	p.settings = cfg
 	p.gains = eqGains(cfg.Audio.EQ.Gains)
 	p.draftGiB = bytesToGiB(cfg.Cache.AudioLimitBytes)
@@ -555,6 +560,8 @@ func (s *Shell) generalTab(c *ui.Context, p *prefs) {
 						func() error { return s.b.SetWhatsNewAutoShow(!whatsNewAuto) })
 				}
 			})
+
+		s.mediaControlsRow(c, p)
 
 		s.prefsRow(c, "hotkey-hints", "Hotkey hints",
 			"The key caps next to Library and Search, and in the command palette.", func() {

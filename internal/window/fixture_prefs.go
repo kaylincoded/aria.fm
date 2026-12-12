@@ -30,7 +30,7 @@ var fixtureSettings = settings.Settings{
 		EQ:            settings.EQSettings{Enabled: false, Preset: "flat", Gains: make([]float64, 10)},
 	},
 	Update:   settings.UpdateSettings{AutoCheck: true, WhatsNewAutoShow: true, LastSeenVersion: "v0.5.0"},
-	UI:       settings.UISettings{HotkeyHints: "hold", Theme: "aria"},
+	UI:       settings.UISettings{HotkeyHints: "hold", Theme: "aria", MediaControls: true},
 	Playback: settings.PlaybackSettings{Autoplay: "", Normalisation: "off"},
 }
 
@@ -66,6 +66,25 @@ func (f *fixture) SetHotkeyHints(mode string) error {
 	f.record("set-hotkey-hints:" + mode)
 	f.GetSettings()
 	f.settings.UI.HotkeyHints = mode
+	return nil
+}
+
+// HasMediaControls and SetMediaControls are the switch over the system's
+// media controls (aria.fm-0hrx.22). The fixture has a bridge to switch
+// unless noMediaControls says it stands for a platform without one.
+func (f *fixture) HasMediaControls() bool { return !f.noMediaControls }
+
+func (f *fixture) SetMediaControls(on bool) error {
+	if on {
+		f.record("set-media-controls:on")
+	} else {
+		f.record("set-media-controls:off")
+	}
+	if f.failSet {
+		return errFixtureSet
+	}
+	f.GetSettings()
+	f.settings.UI.MediaControls = on
 	return nil
 }
 

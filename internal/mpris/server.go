@@ -30,6 +30,9 @@ type Server struct {
 	mu    sync.Mutex
 }
 
+// Supported is whether this build has a bridge to publish.
+const Supported = true
+
 // NewServer connects to the session bus, requests the MPRIS bus name, and
 // exports the MediaPlayer2 + .Player interfaces. identity is the
 // human-readable name shown in MPRIS clients (e.g. "aria.fm"). busSuffix is

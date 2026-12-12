@@ -9,6 +9,9 @@ import "errors"
 // app startup degrades to "mpris: disabled" (bead aria.fm-hj7).
 type Server struct{}
 
+// Supported is whether this build has a bridge to publish.
+const Supported = false
+
 func NewServer(busSuffix, identity string, initial State, cbs Callbacks) (*Server, error) {
 	return nil, errors.New("mpris: unsupported platform")
 }

@@ -6,6 +6,7 @@ import (
 
 	"aria.fm/internal/mpris"
 	"aria.fm/internal/nowplaying"
+	"aria.fm/internal/settings"
 	"aria.fm/internal/webapi"
 	"aria.fm/internal/work"
 	"aria.fm/pkg/types"
@@ -17,12 +18,16 @@ import (
 // Now Playing presenter, and pushes to both.
 // The state mapping lives in mpris_state.go.
 
+// mprisOpen publishes the bridge. A variable so that a test can stand in
+// for the session bus.
+var mprisOpen = mpris.NewServer
+
 // startMPRIS brings up the MPRIS D-Bus service for media keys and lockscreen
 // widgets. Linux-only; failure (no D-Bus session, headless tests) is logged
-// and non-fatal.
+// and non-fatal. Called with mprisMu held.
 func (a *App) startMPRIS() {
 	cbs := a.mprisCallbacks()
-	server, err := mpris.NewServer("aria", "aria.fm", mpris.State{
+	server, err := mprisOpen("aria", "aria.fm", mpris.State{
 		PlaybackStatus: "Stopped",
 		LoopStatus:     "None",
 		Volume:         1.0,
@@ -93,6 +98,56 @@ func (a *App) mprisCallbacks() mpris.Callbacks {
 	return cbs
 }
 
+// mediaControlsOn is the listener's choice of showing in the system's media
+// controls: on unless the settings say otherwise, and on with no settings.
+func (a *App) mediaControlsOn() bool {
+	if a.settings == nil {
+		return true
+	}
+	return a.settings.Get().UI.MediaControls
+}
+
+// HasMediaControls reports whether this build has a bridge the switch
+// turns: the MPRIS one, on Linux. macOS's Now Playing is the window
+// toolkit's and stays as it is; Windows has neither.
+func (a *App) HasMediaControls() bool { return mpris.Supported }
+
+// SetMediaControls keeps the listener's choice and makes it so at once
+// (Preferences ▸ General, aria.fm-0hrx.22).
+func (a *App) SetMediaControls(on bool) error {
+	if err := a.updateSettings(func(s *settings.Settings) { s.UI.MediaControls = on }); err != nil {
+		return err
+	}
+	a.applyMediaControls(on)
+	return nil
+}
+
+// applyMediaControls publishes the bridge or takes it down. One coming up
+// is told what is playing, so the desktop's panel does not wait for the
+// next change to show it; one going down releases its name on the bus, and
+// the desktop forgets the player.
+func (a *App) applyMediaControls(on bool) {
+	a.mu.RLock()
+	ps := a.lastState
+	a.mu.RUnlock()
+	var volume int
+	if on {
+		volume = a.GetLocalVolume()
+	}
+	a.mprisMu.Lock()
+	defer a.mprisMu.Unlock()
+	switch {
+	case on && a.mpris == nil:
+		a.startMPRIS()
+		if a.mpris != nil && ps != nil {
+			a.mpris.UpdateState(mprisStateFor(ps, volume))
+		}
+	case !on && a.mpris != nil:
+		_ = a.mpris.Close()
+		a.mpris = nil
+	}
+}
+
 // ConnectWindow gives the app the host's window, for an MPRIS client's
 // Raise and Quit: raise brings it to the front, quit ends the app as its own
 // Quit does. Call before Startup. A function, not a method, as ConnectSignIn
@@ -142,10 +197,13 @@ func (a *App) pushMPRISState(ps *types.PlaybackState) {
 	// Do it before the MPRIS nil-guard: on darwin a.mpris is always nil
 	// (MPRIS is linux-only), so anything after the guard never runs there.
 	a.pushNowPlayingState(ps)
+	volume := a.GetLocalVolume()
+	a.mprisMu.Lock()
+	defer a.mprisMu.Unlock()
 	if a.mpris == nil {
 		return
 	}
-	a.mpris.UpdateState(mprisStateFor(ps, a.GetLocalVolume()))
+	a.mpris.UpdateState(mprisStateFor(ps, volume))
 }
 
 // pushNowPlayingState translates the latest Spotify playback snapshot into
@@ -190,7 +248,10 @@ func (a *App) pushNowPlayingState(ps *types.PlaybackState) {
 func (a *App) pushMPRISFromLocal(playing bool) {
 	// Either media surface (MPRIS on linux, Now Playing on darwin) wants the
 	// fast local update; pushMPRISState fans out to both.
-	if a.mpris == nil && a.nowplaying.Load() == nil {
+	a.mprisMu.Lock()
+	off := a.mpris == nil
+	a.mprisMu.Unlock()
+	if off && a.nowplaying.Load() == nil {
 		return
 	}
 	a.mu.RLock()
