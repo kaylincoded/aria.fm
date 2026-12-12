@@ -253,10 +253,25 @@ func TestARankingChangesItsKind(t *testing.T) {
 	if !shows(tt, "Top albums") || !shows(tt, "Album 00") || shows(tt, "Track 000") || top(s).total != 50 {
 		t.Fatalf("Albums: %d: %q", top(s).total, tt.Texts())
 	}
+	// An album's card is an album's: it opens the album, and Back is the
+	// ranking of albums again.
+	tap(t, tt, "Album 03")
+	if got := s.nav.current(); got.kind != "album" {
+		t.Fatalf("an album's card opened %+v", got)
+	}
+	tap(t, tt, "Back")
+	if got := s.nav.current(); got.kind != "stats-top" || top(s).kind != history.KindAlbums || !shows(tt, "Album 03") {
+		t.Fatalf("Back from the album went to %+v: %q", got, tt.Texts())
+	}
 	tap(t, tt, "Artists")
 	if !shows(tt, "Top artists") || !shows(tt, "Artist 00") {
 		t.Fatalf("Artists again: %q", tt.Texts())
 	}
+	tap(t, tt, "Artist 03")
+	if got := s.nav.current(); got.kind != "artist" {
+		t.Fatalf("an artist's card opened %+v", got)
+	}
+	tap(t, tt, "Back")
 	// It is still the one page: Back is the Overview.
 	tap(t, tt, "Back")
 	if got := s.nav.current(); got.kind != "stats" {
@@ -360,6 +375,33 @@ func TestARankingIsReadAgainOnEachVisit(t *testing.T) {
 	arrive(tt)
 	if got := top(s).total; got != 51 {
 		t.Errorf("opened again after a play by a new artist, the ranking holds %d artists, want 51", got)
+	}
+}
+
+// The ranking is in the page's order: by time, one long play outranks
+// many short ones.
+func TestARankingIsInThePagesOrder(t *testing.T) {
+	s, tt, f := ranking(t, 1600, "artists", 50)
+	tap(t, tt, "Back")
+	log, err := f.statsLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added, err := log.Record(history.Play{
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: 20 * 3_600_000, PlayedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
+		TrackRef: "fixture:track:long", TrackName: "Long", Artists: []history.Artist{{Ref: "fixture:artist:long", Name: "Longplayer"}},
+	}); err != nil || !added {
+		t.Fatalf("one long play: %v, %v", added, err)
+	}
+	s.navigate(route{kind: "stats-top", id: "artists"})
+	arrive(tt)
+	st := top(s)
+	if n := len(st.items); n != 51 || st.items[0].Name != "Artist 00" || st.items[n-1].Name != "Longplayer" {
+		t.Fatalf("by plays: %d artists, first %q", n, st.items[0].Name)
+	}
+	tap(t, tt, "Time")
+	if st := top(s); st.items[0].Name != "Longplayer" || st.items[1].Name != "Artist 00" || !tt.HasText("20 h 0 min") {
+		t.Errorf("by time the first two are %q and %q: %q", st.items[0].Name, st.items[1].Name, tt.Texts())
 	}
 }
 

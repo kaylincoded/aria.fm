@@ -177,15 +177,8 @@ func (s *Shell) statsTopPage(c *ui.Context, r route, w float32) {
 					}
 				})
 			}
-			if w < bpSM {
-				ui.Column(c.Key("stats-top-controls")).Gap(8).Children(func() {
-					ui.Row(c.Key("stats-top-kinds")).Children(kinds)
-					ui.Row(c.Key("stats-top-own")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-						s.statsChoices(c, v, w, today)
-					})
-				})
-				return
-			}
+			// The period and the order go under the kinds where they do
+			// not fit beside them.
 			ui.Row(c.Key("stats-top-controls")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 				kinds()
 				ui.Spacer(c)
