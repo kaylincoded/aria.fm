@@ -434,37 +434,43 @@ func (s *Shell) statsStep(key, label, glyph string, size float32, off bool, step
 // lists, and when the listening happened.
 func (s *Shell) statsOverview(r *statsResult, l statsLayout, today time.Time, w float32, size ui.Reader[ui.Size]) {
 	o, by := r.o, r.key.by
-	// section makes body anew only when its own step of the layout, key,
-	// changes; what follows the width between steps is bound inside.
-	section := func(key func(l statsLayout) any, body func(l statsLayout, w float32)) {
-		ui.DynamicOn(func() any { return key(statsLayoutOf(size.Get().Width)) }, func(any) {
-			s.sections++
-			w := size.Peek().Width
-			body(statsLayoutOf(w), w)
+	// Each section is made anew only when its own step of the layout
+	// changes; what follows the width between steps is bound inside. Each
+	// has its own DynamicOn, so mygo, which counts remakes by the line that
+	// made the boundary, tells one section from another (aria.fm-gt8g.1).
+	now := func() (statsLayout, float32) {
+		s.sections++
+		w := size.Peek().Width
+		return statsLayoutOf(w), w
+	}
+	ui.DynamicOn(func() bool { return statsLayoutOf(size.Get().Width).bandNarrow }, func(bool) {
+		l, w := now()
+		s.statsTotals(r, w, l, size)
+	})
+	// The artists' and albums' rows keep every card they can hold; a step
+	// of their column count shows or hides the cards at the end, and the
+	// rest stay as they are (aria.fm-gt8g.1). Made anew on each step, a row
+	// was 146 nodes a few frames apart in a quick drag.
+	cols := ui.NewMemo(func() int { return statsColumns(size.Get().Width) })
+	if len(o.Artists) > 0 {
+		s.statsSection(history.KindArtists, "Top artists", "", 16, o.Totals.Artists, func() int { return min(len(o.Artists), cols.Get()) }, func() {
+			s.statsCardRow("stats-artists", cols, len(o.Artists), func(i int) { s.statsArtistCard(&o.Artists[i], i+1, by) })
 		})
 	}
-	section(func(l statsLayout) any { return l.bandNarrow }, func(l statsLayout, w float32) { s.statsTotals(r, w, l, size) })
-	section(func(l statsLayout) any { return l.cols }, func(l statsLayout, _ float32) {
-		if n := min(len(o.Artists), l.cols); n > 0 {
-			s.statsSection(history.KindArtists, "Top artists", "", 16, o.Totals.Artists, n, func() {
-				s.statsCardRow("stats-artists", l.cols, n, func(i int) { s.statsArtistCard(&o.Artists[i], i+1, by) })
-			})
-		}
-	})
-	section(func(l statsLayout) any { return l.per }, func(_ statsLayout, w float32) {
+	ui.DynamicOn(func() int { return statsTracksPer(size.Get().Width) }, func(int) {
+		_, w := now()
 		if n := min(len(o.Tracks), statsTrackRows); n > 0 {
-			s.statsSection(history.KindTracks, "Top tracks", "", 10, o.Totals.Tracks, n, func() { s.statsTracks(o, by, n, w) })
+			s.statsSection(history.KindTracks, "Top tracks", "", 10, o.Totals.Tracks, func() int { return n }, func() { s.statsTracks(o, by, n, w) })
 		}
 	})
-	section(func(l statsLayout) any { return l.cols }, func(l statsLayout, _ float32) {
-		if n := min(len(o.Albums), l.cols); n > 0 {
-			s.statsSection(history.KindAlbums, "Top albums", "", 16, o.Totals.Albums, n, func() {
-				s.statsCardRow("stats-albums", l.cols, n, func(i int) { s.statsAlbumCard(&o.Albums[i], i+1, by) })
-			})
-		}
-	})
+	if len(o.Albums) > 0 {
+		s.statsSection(history.KindAlbums, "Top albums", "", 16, o.Totals.Albums, func() int { return min(len(o.Albums), cols.Get()) }, func() {
+			s.statsCardRow("stats-albums", cols, len(o.Albums), func(i int) { s.statsAlbumCard(&o.Albums[i], i+1, by) })
+		})
+	}
 	type chartsKey struct{ md, full bool }
-	section(func(l statsLayout) any { return chartsKey{l.md, l.calFull} }, func(l statsLayout, w float32) {
+	ui.DynamicOn(func() chartsKey { l := statsLayoutOf(size.Get().Width); return chartsKey{l.md, l.calFull} }, func(chartsKey) {
+		l, w := now()
 		s.statsCharts(o, r.cur, today, w, l)
 	})
 }
@@ -472,7 +478,7 @@ func (s *Shell) statsOverview(r *statsResult, l statsLayout, today time.Time, w 
 // statsSection is one of the Overview's top lists under its heading, with
 // "Show all" where the ranking is longer than the list. The spike opens
 // no ranking.
-func (s *Shell) statsSection(kind history.TopKind, title, note string, gap float32, total, shown int, body func()) {
+func (s *Shell) statsSection(kind history.TopKind, title, note string, gap float32, total int, shown func() int, body func()) {
 	k := &s.k
 	ui.Column().Key("stats-section-" + string(kind)).Style(style.Gap(gap)).Children(func() {
 		ui.Row().Key("stats-heading").Style(style.Height(textLG.line), style.Gap(16), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
@@ -484,13 +490,12 @@ func (s *Shell) statsSection(kind history.TopKind, title, note string, gap float
 					text13.on(ui.Text(" · "+note)).Style(style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.SingleLine(true), style.MinWidth(0))
 				})
 			}
-			if total <= shown {
-				return
-			}
 			words := "Show all " + comma(total)
-			ui.ButtonBase().Key("stats-all").Group().Style(style.NoShrink(true), style.Height(textLG.line), style.Justify(style.Center), style.Align(style.Center), style.Cursor(style.CursorPointer)).
-				Label(words + " " + string(kind)).Children(func() {
-				text13.on(ui.Text(words)).Style(style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.GroupHover(style.TextColor(k.Foreground)), style.NoWrap(true))
+			ui.Show(func() bool { return total > shown() }, func() {
+				ui.ButtonBase().Key("stats-all").Group().Style(style.NoShrink(true), style.Height(textLG.line), style.Justify(style.Center), style.Align(style.Center), style.Cursor(style.CursorPointer)).
+					Label(words + " " + string(kind)).Children(func() {
+					text13.on(ui.Text(words)).Style(style.FontFeatures("tnum"), style.TextColor(k.MutedForeground), style.GroupHover(style.TextColor(k.Foreground)), style.NoWrap(true))
+				})
 			})
 		})
 		body()
@@ -498,14 +503,18 @@ func (s *Shell) statsSection(kind history.TopKind, title, note string, gap float
 }
 
 // statsCardRow is one row of cards, cols wide: a row the period cannot
-// fill keeps its columns' width.
-func (s *Shell) statsCardRow(key string, cols, n int, card func(i int)) {
+// fill keeps its columns' width. It holds statsCards columns and shows the
+// first cols of them, so a change of cols shows or hides the ones at the
+// end rather than making the row anew.
+func (s *Shell) statsCardRow(key string, cols *ui.Memo[int], n int, card func(i int)) {
 	ui.Row().Key(key).Style(style.Gap(20), style.Align(style.Start)).Children(func() {
-		for col := range cols {
-			ui.Column().Key(col).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
-				if col < n {
-					card(col)
-				}
+		for col := range statsCards {
+			ui.Show(func() bool { return col < cols.Get() }, func() {
+				ui.Column().Key(col).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+					if col < n {
+						card(col)
+					}
+				})
 			})
 		}
 	})

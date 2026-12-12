@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -241,5 +242,66 @@ func TestAResizeRemakesOnlyAtBreakpoints(t *testing.T) {
 	t.Logf("sections made anew: %d", s.sections-sections)
 	if made := s.sections - sections; made > 12 {
 		t.Errorf("sections were made anew %d times over %d resize steps", made, steps)
+	}
+}
+
+// churn is mygo's own warning, asked of a Tester: a place whose Dynamic or
+// DynamicOn made over 100 nodes anew three times in a row, each within
+// 250ms of the one before, at 144 frames a second. mygo only logs it in a
+// window; here it fails the test, so the port's tests catch what a
+// dragged resize would show (aria.fm-gt8g.1).
+func churn(tt *ui.Tester) []string {
+	const budget, streak, window = 100, 3, 36 // window: frames in 250ms at 144 a second
+	type site struct{ run, last int }
+	sites := map[string]*site{}
+	var out []string
+	for _, rm := range tt.Remakes() {
+		if !rm.Remade() || rm.Inside != "" || rm.Made <= budget {
+			continue
+		}
+		st := sites[rm.At]
+		if st == nil {
+			st = &site{last: -window - 1}
+			sites[rm.At] = st
+		}
+		if rm.Frame-st.last <= window {
+			st.run++
+		} else {
+			st.run = 1
+		}
+		st.last = rm.Frame
+		if st.run == streak {
+			out = append(out, fmt.Sprintf("%s made %d nodes anew, %d times in a row", rm.At, rm.Made, streak))
+		}
+	}
+	return out
+}
+
+// A resize at any speed, scrolled to the calendar as the owner was, trips
+// none of mygo's churn warnings. A window draws a frame as the pointer
+// moves, so a quick drag crosses tens of pixels a frame: 700px in half a
+// second is 24px a frame at 60 a second.
+func TestAQuickResizeChurnsNothing(t *testing.T) {
+	for _, step := range []float32{4, 24, 60} {
+		t.Run(fmt.Sprintf("%vpx a frame", step), func(t *testing.T) {
+			s := spikeShell(t)
+			tt := ui.NewTester(s.root, 1600, 1000)
+			settle(t, tt, s, "")
+			tt.Wheel(ui.Point{X: 800, Y: 600}, 0, 2000, true, 0)
+			tt.Frame()
+			for range 2 {
+				for w := float32(1600); w >= 700; w -= step {
+					tt.Resize(w, 1000)
+					tt.Frame()
+				}
+				for w := float32(700); w <= 1600; w += step {
+					tt.Resize(w, 1000)
+					tt.Frame()
+				}
+			}
+			for _, c := range churn(tt) {
+				t.Error(c)
+			}
+		})
 	}
 }
