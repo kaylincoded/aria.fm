@@ -314,7 +314,9 @@ func (s *Shell) artistHeader(c *ui.Context, a *types.Artist, listeners int64, ow
 		// The listener's own plays, under what the provider says of the
 		// artist (aria.fm-wl67.8).
 		ui.Column(c).Margin(artistOwnGap, 0, 0, 0).Children(func() {
-			s.ownRow(c, own, a.Name, s.pageWidth(w)-48)
+			// The header's padding either side, and the gutter the list
+			// keeps for its scrollbar.
+			s.ownRow(c, own, a.Name, s.pageWidth(w)-48-scrollGutter)
 		})
 	})
 }
@@ -343,9 +345,6 @@ func (s *Shell) artistHeaderSkeleton(c *ui.Context, w float32) {
 		ui.Row(c).Height(16).AlignItems(ui.Center).Margin(8, 0, 0, 0).Children(func() {
 			ui.Box(c).Size(160, 12).Radius(rounded).Background(theme.WithAlpha(k.Secondary, 0.4))
 		})
-		// The room of the listener's own plays, which the loaded header
-		// keeps whether or not there are any.
-		ui.Box(c).Height(textXS.line).Margin(artistOwnGap, 0, 0, 0)
 	})
 }
 
