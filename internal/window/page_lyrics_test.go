@@ -17,10 +17,27 @@ func lyricsStateOf(s *Shell) *lyricsState {
 	return featureState(s, "lyrics", func() *lyricsState { return &lyricsState{active: -1, lastFocus: -1} })
 }
 
-// openLyrics is the transport's mic toggle.
+// openLyrics opens the lyrics view the way the window offers it: the
+// Now playing panel's lyrics card, "Show lyrics" (aria.fm-0hrx.27; it was
+// a mic button in the bar).
 func openLyrics(t *testing.T, tt *ui.Tester) {
 	t.Helper()
-	if err := tt.Click("Lyrics"); err != nil {
+	if err := tt.Click("Toggle now playing"); err != nil {
+		t.Fatal(err)
+	}
+	arrive(tt)
+	// In a short window the card is further down the panel than it shows:
+	// the panel is scrolled to it, as a listener would.
+	closer := found(t, tt, "Close now playing")
+	for range 20 {
+		if err := tt.Click("Show lyrics"); err == nil {
+			settle(tt)
+			return
+		}
+		tt.Scroll(closer.X-100, closer.Y+closer.H+40, 0, 60)
+		settle(tt)
+	}
+	if err := tt.Click("Show lyrics"); err != nil {
 		t.Fatal(err)
 	}
 	settle(tt)
@@ -38,10 +55,11 @@ func TestLyricsFollowProgress(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	openLyrics(t, tt)
 	if !s.lyricsOpen {
-		t.Fatal("the mic toggle didn't open lyrics")
+		t.Fatal("the Now playing panel's Show lyrics didn't open lyrics")
 	}
-	if got := next(t, calls); got != "lyrics" {
-		t.Errorf("opening lyrics called %q", got)
+	// The panel's card read them, and the view shows what was read.
+	if got := pbQuiet(calls); !hasCall(got, "lyrics") {
+		t.Errorf("opening lyrics called %q, no lyrics among them", got)
 	}
 	for _, want := range []string{"Pale moonlight on the water", "Counting all the ways I lost you", "MUSIXMATCH · SYNCED"} {
 		if !tt.HasText(want) {
@@ -227,9 +245,11 @@ func TestLyricsScreenshots(t *testing.T) {
 	settle(tt)
 	shot(t, tt, "lyrics-unsynced")
 
+	// Lyrics that can't be read put no card in the panel, so the view is
+	// opened as it is when the song changes under it.
 	s, tt, _ = newTestShell(t, 1100, 760, false)
 	playing(s, tt, &fixtureSongs[5], 1_000)
-	openLyrics(t, tt)
+	s.lyricsOpen = true
 	settle(tt)
 	shot(t, tt, "lyrics-error")
 

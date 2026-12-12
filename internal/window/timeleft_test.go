@@ -129,13 +129,18 @@ func TestTheWidestReadoutMovesNothing(t *testing.T) {
 	long.DurationMs = 100 * 60_000
 	s.st.apply(&types.PlaybackState{Item: &long, IsPlaying: false, ProgressMs: 12 * 60_000}, tt.Now())
 	settle(tt)
-	lyrics, queue, speaker, slider := found(t, tt, "Lyrics"), found(t, tt, "Toggle queue"), found(t, tt, "Mute"), found(t, tt, "Volume")
+	devices, queue, speaker, slider := found(t, tt, "Toggle devices"), found(t, tt, "Toggle queue"), found(t, tt, "Mute"), found(t, tt, "Volume")
 	tap(t, tt, "Show time left")
 	if got := barTime(tt); got != "12:00 / −88:00" {
 		t.Fatalf("setup: the readout is %q", got)
 	}
-	if found(t, tt, "Lyrics") != lyrics || found(t, tt, "Toggle queue") != queue || found(t, tt, "Mute") != speaker || found(t, tt, "Volume") != slider {
-		t.Errorf("the widest readout moved the controls: lyrics %+v to %+v, queue %+v to %+v", lyrics, found(t, tt, "Lyrics"), queue, found(t, tt, "Toggle queue"))
+	if found(t, tt, "Toggle devices") != devices || found(t, tt, "Toggle queue") != queue || found(t, tt, "Mute") != speaker || found(t, tt, "Volume") != slider {
+		t.Errorf("the widest readout moved the controls: devices %+v to %+v, queue %+v to %+v", devices, found(t, tt, "Toggle devices"), queue, found(t, tt, "Toggle queue"))
+	}
+	// The cell is no wider than what it holds needs (aria.fm-0hrx.27), and
+	// the widest readout is still inside it.
+	if r := found(t, tt, "Show total time"); r.X < 1024-16-barSideLG {
+		t.Errorf("the readout at %+v starts outside the bar's right cell, from %d", r, 1024-16-barSideLG)
 	}
 	if r := found(t, tt, "Show total time"); r.X < found(t, tt, "Next").X+found(t, tt, "Next").W {
 		t.Errorf("the readout at %+v runs into the transport", r)

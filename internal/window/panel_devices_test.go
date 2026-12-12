@@ -91,10 +91,9 @@ func TestDevicesButtonStandsBeforeTheQueues(t *testing.T) {
 		_, tt, _ := newTestShell(t, w, 800, false)
 		arrive(tt)
 		d, q := place(t, tt, "Toggle devices"), place(t, tt, "Toggle queue")
-		gap := float32(8)
-		if w < bpLG {
-			gap = barGapMD
-		}
+		// 8 apart at every width: with no lyrics button in the bar the
+		// cell from md to lg has room for the lg's gap (aria.fm-0hrx.27).
+		const gap = 8
 		if d.X+d.W+gap != q.X || d.Y != q.Y || d.W != q.W || d.H != q.H {
 			t.Errorf("%d wide: devices at %+v, the queue's at %+v", w, d, q)
 		}
@@ -129,7 +128,7 @@ func TestBarRightSideHoldsTheDevicesButton(t *testing.T) {
 			t.Errorf("%d wide: the volume ends at %.1f, the bar's padding at %d", w, right, w-16)
 		}
 		side := float32(barSideMD)
-		first := place(t, tt, "Lyrics")
+		first := place(t, tt, "Toggle devices")
 		if w >= bpLG {
 			side = barSideLG
 			first = place(t, tt, "2:31 /")

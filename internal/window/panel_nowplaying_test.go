@@ -128,13 +128,17 @@ func TestNowPlayingButtonFollowsTheQueues(t *testing.T) {
 // The bar's right cell, as the frame draws it: the time, then the panel
 // buttons with Now playing last of the three, the speaker and the slider,
 // left to right on one line and none over another, all inside the cell
-// and clear of the transport. The lyrics button stands before the panel
-// buttons, as it did before them. From md to lg the cell has no time.
+// and clear of the transport. Lyrics have no button there: they open from
+// the Now playing panel (aria.fm-0hrx.27). From md to lg the cell has no
+// time, and the buttons stand 8 apart at every width.
 func TestTheBarsRightCellInOrder(t *testing.T) {
 	for _, w := range []int{1600, 1280, 1024, 1023, 900, 768} {
 		_, tt, _ := newTestShell(t, w, 800, false)
 		arrive(tt)
-		labels := []string{"Lyrics", "Toggle devices", "Toggle queue", "Toggle now playing", "Mute", "Volume"}
+		if _, ok := tt.Find("Lyrics"); ok {
+			t.Errorf("%d wide: the bar has a lyrics button", w)
+		}
+		labels := []string{"Toggle devices", "Toggle queue", "Toggle now playing", "Mute", "Volume"}
 		side := float32(barSideMD)
 		if w >= bpLG {
 			labels = append([]string{"2:31 /", "Show time left"}, labels...)
@@ -153,6 +157,9 @@ func TestTheBarsRightCellInOrder(t *testing.T) {
 			}
 			if c := r.Y + r.H/2; c < mid-1 || c > mid+1 {
 				t.Errorf("%d wide: %q is centered at y=%.1f, the transport at %.1f", w, label, c, mid)
+			}
+			if i > 0 && strings.HasPrefix(labels[i-1], "Toggle ") && r.X != prev.X+prev.W+8 {
+				t.Errorf("%d wide: %q is at %.1f, not 8 after what stands before it, ending at %.1f", w, label, r.X, prev.X+prev.W)
 			}
 			prev = r
 		}
