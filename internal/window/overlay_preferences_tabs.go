@@ -612,14 +612,34 @@ func (s *Shell) playbackTab(c *ui.Context, p *prefs) {
 				}
 			})
 
-		if !enabled {
-			return
+		if enabled {
+			ui.Row(c).Gap(16).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				textSM.on(ui.Text(c, "Preset")).TextColor(theme.WithAlpha(s.k.Foreground, 0.9))
+				s.presetSelect(c, p, presets)
+			})
+			s.eqStrip(c, p, bands)
 		}
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			textSM.on(ui.Text(c, "Preset")).TextColor(theme.WithAlpha(s.k.Foreground, 0.9))
-			s.presetSelect(c, p, presets)
-		})
-		s.eqStrip(c, p, bands)
+
+		s.prefsRule(c, "equalizer-rule")
+
+		// Stored as "off" so a file from before the switch plays everything
+		// (aria.fm-0hrx.14). The rows on screen follow at once.
+		allow := !p.settings.Playback.ExplicitOff
+		s.prefsRow(c, "explicit", "Allow explicit content",
+			"Off skips songs marked explicit, and says so when it does.",
+			func() {
+				if s.toggleSwitch(c, "explicit-toggle", allow, "Allow explicit content") && p.loaded {
+					next := !allow
+					p.settings.Playback.ExplicitOff = !next
+					s.setExplicitOff(!next)
+					s.prefsSave("SetAllowExplicit", "Couldn't save setting",
+						func() {
+							p.settings.Playback.ExplicitOff = next
+							s.setExplicitOff(next)
+						},
+						func() error { return s.b.SetAllowExplicit(next) })
+				}
+			})
 	})
 }
 

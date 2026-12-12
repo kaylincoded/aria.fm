@@ -57,6 +57,10 @@ type fakePlayer struct {
 	creditsCalls  int
 	lastCreditsID string
 
+	// nextCalls and pauseCalls count the transport calls a test asserts on
+	// (aria.fm-0hrx.14); read them through moves.
+	nextCalls, pauseCalls int
+
 	normSetCalls int
 	lastNormSet  librespot.Normalisation
 	normSetErr   error
@@ -85,6 +89,19 @@ func (p *fakePlayer) trackLoads() []trackLoad {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]trackLoad(nil), p.loads...)
+}
+
+func (f *fakePlayer) count(n *int) {
+	f.mu.Lock()
+	*n++
+	f.mu.Unlock()
+}
+
+// moves is how many times the player was told to skip and to pause.
+func (f *fakePlayer) moves() (next, pause int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.nextCalls, f.pauseCalls
 }
 
 func (f *fakePlayer) Init() error { return nil }
@@ -117,8 +134,8 @@ func (f *fakePlayer) StartWithCredentials(_, credentials, _ string, _ uint64, no
 func (f *fakePlayer) Stop() error { f.stopCalls++; return f.stopErr }
 
 func (f *fakePlayer) Play() error                              { return nil }
-func (f *fakePlayer) Pause() error                             { return nil }
-func (f *fakePlayer) Next() error                              { return nil }
+func (f *fakePlayer) Pause() error                             { f.count(&f.pauseCalls); return nil }
+func (f *fakePlayer) Next() error                              { f.count(&f.nextCalls); return nil }
 func (f *fakePlayer) Prev() error                              { return nil }
 func (f *fakePlayer) Seek(int) error                           { return nil }
 func (f *fakePlayer) SetVolume(int) error                      { return nil }

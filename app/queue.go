@@ -36,6 +36,7 @@ func (a *App) GetQueue() (*types.Queue, error) {
 	if err != nil {
 		return nil, err
 	}
+	a.noteExplicitAhead(q)
 	return a.withContext(a.withCounts(a.withPending(q))), nil
 }
 

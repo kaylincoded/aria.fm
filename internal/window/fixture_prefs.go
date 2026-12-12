@@ -50,6 +50,16 @@ func (f *fixture) SetTheme(ref string) error {
 	return nil
 }
 
+func (f *fixture) SetAllowExplicit(on bool) error {
+	f.record("set-allow-explicit:" + map[bool]string{true: "on", false: "off"}[on])
+	if f.failSet {
+		return errFixtureSet
+	}
+	f.GetSettings()
+	f.settings.Playback.ExplicitOff = !on
+	return nil
+}
+
 func (f *fixture) SetHotkeyHints(mode string) error {
 	f.record("set-hotkey-hints:" + mode)
 	f.GetSettings()

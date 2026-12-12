@@ -65,6 +65,9 @@ type Backend interface {
 	GetSavedTracksAll() ([]types.SavedTrack, error)
 	GetSessionState() app.SessionStatePayload
 	GetSettings() settings.Settings
+	// SetAllowExplicit stores whether songs marked explicit are played
+	// (aria.fm-0hrx.14).
+	SetAllowExplicit(on bool) error
 	GetStation(seedURI string) (*types.StationView, error)
 	GetTrackCredits(trackURI string) (*types.TrackCredits, error)
 	GetVersion() string

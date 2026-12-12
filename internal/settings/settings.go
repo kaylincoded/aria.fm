@@ -64,9 +64,15 @@ type HistorySettings struct {
 //     off, so older files need no migration (aria.fm-ny3l). Off rather than
 //     the Spotify clients' "auto" so the default sound didn't change in the
 //     same release as an ABI break.
+//
+//   - ExplicitOff: skip songs the service marks explicit. The zero value
+//     plays them, so older files need no migration and nothing changes
+//     for anyone who has not asked (aria.fm-0hrx.14). This is aria.fm's
+//     own switch, apart from the account's.
 type PlaybackSettings struct {
 	Autoplay      string `json:"autoplay"`
 	Normalisation string `json:"normalisation"`
+	ExplicitOff   bool   `json:"explicit_off,omitempty"`
 }
 
 // UISettings holds interface preferences.

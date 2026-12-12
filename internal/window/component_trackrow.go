@@ -46,6 +46,21 @@ func (s *Shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 		padX = 8
 	}
 	row := ui.ButtonBase(c.Key(key)).PaddingX(padX).PaddingY(padY).Radius(rounded).Label(t.Name)
+	// A song that will not play is dimmed, and a press says why
+	// (aria.fm-0hrx.14). The one playing is left as it is: App moves off it.
+	if t.Explicit {
+		// A row is one button to a screen reader, which reads its name and
+		// nothing drawn inside it: the name carries the E.
+		row.Label(t.Name + ", explicit")
+	}
+	why := playable
+	if !o.current {
+		why = s.blocked(t)
+	}
+	if why != playable {
+		o.onPlay = nil
+		row.Opacity(blockedDim).Cursor(ui.CursorPointer)
+	}
 	if o.onPlay != nil || o.current {
 		row.Cursor(ui.CursorPointer)
 	}
@@ -62,6 +77,8 @@ func (s *Shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 		switch {
 		case o.current:
 			s.togglePlay()
+		case why != playable:
+			s.sayBlocked(t.Name, why)
 		case o.onPlay != nil:
 			o.onPlay(t.URI)
 		}
@@ -132,7 +149,16 @@ func (s *Shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 				} else {
 					s.rowTitle(c, t.Name, o, titleInk, false)
 				}
-				if !o.hideArtists {
+				if !o.hideArtists && t.Explicit {
+					// The E stands before the artists (aria.fm-0hrx.14).
+					ui.Row(c).Key("byline").Gap(6).AlignItems(ui.Center).Children(func() {
+						s.explicitTag(c)
+						ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+							s.artistLinks(c, "artists", t.Artists, k.MutedForeground, o.highlight,
+								func(el ui.Element, _ *types.Artist) { s.openTrackMenu(el, t) })
+						})
+					})
+				} else if !o.hideArtists {
 					// The row's menu, as a right-click on a link bubbles to the row.
 					s.artistLinks(c, "artists", t.Artists, k.MutedForeground, o.highlight,
 						func(el ui.Element, _ *types.Artist) { s.openTrackMenu(el, t) })
@@ -165,6 +191,11 @@ func (s *Shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 						}
 					})
 				})
+			}
+			if o.hideArtists && t.Explicit {
+				// No artist line to stand before: the E keeps a place of
+				// its own ahead of the heart (aria.fm-0hrx.14).
+				s.explicitTag(c)
 			}
 			// A right-click on the row's own buttons is the row's, as the
 			// contextmenu event bubbles to it (aria.fm-i24e.19.48).
@@ -214,6 +245,9 @@ func (s *Shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 		})
 	})
 }
+
+// blockedDim is how far a row that will not play is dimmed.
+const blockedDim = 0.45
 
 // leadGlyph is the width of what a numbered row's lead square shows at
 // rest: a track number, which the duration mirrors.

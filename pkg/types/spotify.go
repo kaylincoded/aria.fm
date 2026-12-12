@@ -62,7 +62,24 @@ type Track struct {
 	Album       Album    `json:"album"`
 	PreviewURL  string   `json:"preview_url,omitempty"`
 	TrackNumber int      `json:"track_number"`
+	// IsPlayable is the service's word on whether the track can be played
+	// where the account is, when it gives one. Nil is no word, which reads
+	// as playable (aria.fm-0hrx.14).
+	IsPlayable *bool `json:"is_playable,omitempty"`
+	// Restrictions is why not, when it is not.
+	Restrictions *Restrictions `json:"restrictions,omitempty"`
 }
+
+// Restrictions is the service's reason a track cannot be played: "market"
+// (not licensed where the account is), "explicit" (the account has
+// explicit content switched off) or "product" (not on the account's plan).
+type Restrictions struct {
+	Reason string `json:"reason"`
+}
+
+// Unplayable reports whether the service has said the track cannot be
+// played. No word is playable.
+func (t *Track) Unplayable() bool { return t.IsPlayable != nil && !*t.IsPlayable }
 
 // SavedTrack pairs a track with the timestamp the user saved it.
 type SavedTrack struct {

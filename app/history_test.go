@@ -43,6 +43,10 @@ type historyRig struct {
 	api  *scriptedPlayback
 	now  time.Time
 	path string
+	// em and player are what the App emits to and plays through, for the
+	// tests that watch them (aria.fm-0hrx.14).
+	em     *recordingEmitter
+	player *fakePlayer
 }
 
 func newHistoryRig(t *testing.T) *historyRig {
@@ -54,7 +58,7 @@ func newHistoryRig(t *testing.T) *historyRig {
 	}
 	// lifecycleApp is signed in and has a local player, so playback on
 	// another device is told apart from playback here.
-	r.a, _, _, _ = lifecycleApp(t)
+	r.a, _, r.em, r.player = lifecycleApp(t)
 	r.a.api = r.api
 	r.a.nowFn = func() time.Time { return r.now }
 	r.a.sessionState = SessionConnected

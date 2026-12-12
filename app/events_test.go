@@ -22,6 +22,7 @@ func TestEveryEventRoundTripsThroughTheWire(t *testing.T) {
 		VolumeChanged{42},
 		UpdateAvailable{&updater.UpdateInfo{Version: "0.9.2"}},
 		SessionRevoked{"sign in again"},
+		ExplicitSkipped{types.Track{URI: "track:x", Name: "X", Explicit: true}},
 		PlayerReported{Name: "player:playing", Data: `{"a":1}`},
 	} {
 		got := WireEvent(ev.EventName(), ev.Payload())
@@ -35,15 +36,16 @@ func TestEveryEventRoundTripsThroughTheWire(t *testing.T) {
 // used; a rename here would orphan those recordings.
 func TestEventNamesAreTheWireNames(t *testing.T) {
 	for want, ev := range map[string]Event{
-		"playback:state":   PlaybackChanged{},
-		"session:state":    SessionChanged{},
-		"reach:state":      ReachChanged{},
-		"queue:state":      QueueChanged{},
-		"radio:started":    RadioStarted{},
-		"radio:stopped":    RadioStopped{},
-		"volume:local":     VolumeChanged{},
-		"update:available": UpdateAvailable{},
-		"connect:revoked":  SessionRevoked{},
+		"playback:state":            PlaybackChanged{},
+		"session:state":             SessionChanged{},
+		"reach:state":               ReachChanged{},
+		"queue:state":               QueueChanged{},
+		"radio:started":             RadioStarted{},
+		"radio:stopped":             RadioStopped{},
+		"volume:local":              VolumeChanged{},
+		"update:available":          UpdateAvailable{},
+		"connect:revoked":           SessionRevoked{},
+		"playback:explicit-skipped": ExplicitSkipped{},
 	} {
 		if got := ev.EventName(); got != want {
 			t.Errorf("%T is %q, want %q", ev, got, want)
