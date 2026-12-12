@@ -121,29 +121,37 @@ func (s *Shell) editDetailsDialog(c *ui.Context, op *playlistOps, w float32) {
 	}
 }
 
-// deleteConfirmDialog is DeleteConfirm: unfollowing a playlist the
-// listener owns, which is as close to deleting as Spotify allows.
+// deleteConfirmDialog is the one removal that asks first: a playlist of
+// the listener's own does not come back from here (aria.fm-0hrx.21). The
+// question names it, and under it is what deleting does: how many songs it
+// has, where the list said, and that the people who follow it keep it,
+// since deleting is the owner leaving the playlist (app.UnfollowPlaylist).
 func (s *Shell) deleteConfirmDialog(c *ui.Context, op *playlistOps, w float32) {
 	k := &s.k
 	open := true
-	name := op.deleting.Name
-	s.dialog(c, &open, "Delete playlist", 400, w, func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon("trash-2")).FontSize(16).TextColor(k.Destructive)
-			textSM.on(ui.Text(c, "Delete playlist")).FontWeight(500).TextColor(k.Destructive)
-		})
-		textSM.on(ui.RichText(c,
-			ui.Span{Text: "Delete ", Color: theme.WithAlpha(k.MutedForeground, 0.9)},
-			ui.Span{Text: name, Color: k.Foreground},
-			ui.Span{Text: "? This removes it from your library. Spotify keeps it recoverable for a while from the web player.", Color: theme.WithAlpha(k.MutedForeground, 0.9)},
-		))
-		s.dialogButtons(c, op, "Delete", "Deleting…", false, false,
+	// The panel is named by its question, and "Delete playlist" is the
+	// button's alone.
+	title := "Delete " + quoted(op.deleting.Name) + "?"
+	s.dialog(c, &open, title, 400, w, func() {
+		s.dialogTitle(c, title)
+		textXS.on(ui.Text(c, deleteWords(op.deleting))).LineHeight(1.5).
+			TextColor(theme.WithAlpha(k.MutedForeground, 0.9))
+		s.dialogButtons(c, op, "Delete playlist", "Deleting…", false, false,
 			func() { op.deleting = nil },
 			func() { s.confirmDeletePlaylist(op) })
 	})
 	if !open {
 		op.deleting = nil
 	}
+}
+
+// deleteWords is what the delete question says under the name.
+func deleteWords(p *types.Playlist) string {
+	const kept = "People who follow it keep their copy."
+	if p.Tracks == nil || p.Tracks.Total <= 0 {
+		return kept
+	}
+	return "It has " + plural(p.Tracks.Total, "song") + ". " + kept
 }
 
 // dialog is playlistOps' modal shell: the scrim over the window, and the
@@ -228,7 +236,7 @@ func (s *Shell) dialogButtons(c *ui.Context, op *playlistOps, label, busyLabel s
 			text = busyLabel
 		}
 		ink2, bg := k.PrimaryFg, k.Primary
-		if label == "Delete" {
+		if strings.HasPrefix(label, "Delete") {
 			ink2, bg = k.DestructiveFg, k.Destructive
 		}
 		d := ui.ButtonBase(c.Key("confirm")).PaddingX(16).PaddingY(6).Radius(roundFull).

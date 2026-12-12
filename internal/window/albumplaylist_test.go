@@ -233,10 +233,10 @@ func TestPlaylistDelete(t *testing.T) {
 	s.deletePlaylist(&types.Playlist{ID: "pl-1", Name: "Late Night Drive"})
 	settle(tt)
 	shot(t, tt, "playlist-delete-1280")
-	if !tt.HasText("Delete playlist") || !tt.HasText("Delete") {
+	if !tt.HasText("Delete “Late Night Drive”?") || !tt.HasText("Delete playlist") {
 		t.Errorf("the confirm lacks its copy: %q", tt.Texts())
 	}
-	if err := tt.Click("Delete"); err != nil {
+	if err := tt.Click("Delete playlist"); err != nil {
 		t.Fatal(err)
 	}
 	awaitCall(t, calls, "unfollow-playlist")

@@ -1,6 +1,9 @@
 package window
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // libKind is what a saved or followed id is: a track, album, artist or
 // playlist (librarySet.ts's LibraryKind).
@@ -194,12 +197,56 @@ func (s *Shell) flushTrackChecks() {
 	})
 }
 
-// toggleSaved flips id optimistically and tells the backend, putting it
-// back and toasting failMsg if that fails.
+// saveOrRemove is a menu's Save and Remove, Follow and Unfollow, for an
+// album, an artist and a playlist someone else made (aria.fm-0hrx.21).
+// Removing is not a question, since it can be put back: it happens, and
+// once the backend has done it a toast says what left and offers Undo,
+// which saves it again with the call that saves it. name is what the
+// toast calls it.
+func (s *Shell) saveOrRemove(k libKind, id, name string) {
+	failMsg := "Could not update library"
+	if k == libArtist {
+		failMsg = "Could not update follow"
+	}
+	if saved, _ := s.isSaved(k, id); !saved {
+		s.toggleSaved(k, id, failMsg)
+		return
+	}
+	s.toggleSavedThen(k, id, failMsg, func() {
+		s.toastAction(removedWords(k, name), toastInfo, "", "Undo", func() {
+			// Saved again since, by a menu: there is nothing to put back,
+			// and a toggle would take it out again.
+			if saved, _ := s.isSaved(k, id); !saved {
+				s.toggleSaved(k, id, failMsg)
+			}
+		})
+	})
+}
+
+// removedWords is the toast for what saveOrRemove took out.
+func removedWords(k libKind, name string) string {
+	name = strings.TrimSpace(name)
+	switch {
+	case k == libArtist && name == "":
+		return "Unfollowed."
+	case k == libArtist:
+		return "Unfollowed " + name + "."
+	case name == "":
+		return "Removed from your library."
+	}
+	return "Removed " + quoted(name) + " from your library."
+}
+
 // toggleSaved flips k's saved state for id at once and asks the backend,
 // rolling back on a failure, which toasts under failMsg, or quietly (as
 // runQuiet) when failMsg is "".
 func (s *Shell) toggleSaved(k libKind, id, failMsg string) {
+	s.toggleSavedThen(k, id, failMsg, nil)
+}
+
+// toggleSavedThen is toggleSaved, and runs then on the main thread once
+// the backend has done what was asked.
+func (s *Shell) toggleSavedThen(k libKind, id, failMsg string, then func()) {
 	cur, _ := s.isSaved(k, id)
 	s.setSaved(k, id, !cur)
 	b := s.b
@@ -242,6 +289,8 @@ func (s *Shell) toggleSaved(k libKind, id, failMsg string) {
 				}
 				s.toast(formatError(err, failMsg), toastError, "")
 			})
+		} else if then != nil {
+			s.update(then)
 		}
 		return err
 	})
