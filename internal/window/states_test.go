@@ -175,7 +175,7 @@ func TestBannerUnreachable(t *testing.T) {
 // and parks every control that needs the player.
 func TestTransportParksWhenStale(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1600, 900, false)
-	if !tt.HasText("2:30 / 3:40") {
+	if barTime(tt) != "2:30 / 3:40" {
 		t.Fatalf("live, texts %q", tt.Texts())
 	}
 	s.conn.reach = app.ReachStatePayload{State: app.ReachLost, LastOKUnixMs: tt.Now().UnixMilli() - 20_000}
@@ -183,7 +183,7 @@ func TestTransportParksWhenStale(t *testing.T) {
 	if s.transportMode() != transportStale {
 		t.Fatalf("transport is %q", s.transportMode())
 	}
-	if !tt.HasText(unvouchedTime+" / 3:40") || tt.HasText("2:30 / 3:40") {
+	if !tt.HasText(unvouchedTime+" / 3:40") || barTime(tt) != "" {
 		t.Errorf("stale, texts %q", tt.Texts())
 	}
 	if err := tt.Click("Next"); err != nil {

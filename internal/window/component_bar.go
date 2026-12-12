@@ -177,7 +177,7 @@ func (s *Shell) nowPlayingBar(c *ui.Context, w float32) {
 					// positionReadout withholds the time when nothing can
 					// vouch for it (aria.fm-a8t); the cell carries it in
 					// and out with the rest of the transient chrome.
-					read := ui.Row(c).Key("bar-time").Shrink(0)
+					read := ui.Row(c).Key("bar-time").Shrink(0).Margin(0, 4, 0, 0)
 					barCell(c, read, idle, 140*time.Millisecond)
 					read.Children(func() { s.positionReadout(c, t) })
 				}
@@ -358,6 +358,12 @@ func (s *Shell) moreSheet(c *ui.Context, parked bool) {
 			s.muteButton(c, 5)
 			s.volume(c, 0)
 		})
+		// The bar has room for its readout only from lg. Here there is a
+		// line to spare, and a narrow window is told the time too
+		// (aria.fm-0hrx.18).
+		if t := s.st.track; t != nil {
+			ui.Row(c).Key("sheet-time").Justify(ui.Center).Children(func() { s.positionReadout(c, t) })
+		}
 	})
 }
 

@@ -65,6 +65,10 @@ type playingView struct {
 	pendingPlay    pendingPlay
 	// playTog is the play/pause toggle's in-flight guard (component_playtoggle.go).
 	playTog playToggle
+	// timeLeft is the bar's readout counting down to the end where it
+	// would show the duration, for as long as the window is open
+	// (positionReadout, aria.fm-0hrx.18).
+	timeLeft bool
 	// wheelMS and wheelAt are the seek a wheel over the seek line will
 	// send, and when (wheelSeek); wheelAt is zero with none pending.
 	wheelMS int

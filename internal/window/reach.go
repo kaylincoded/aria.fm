@@ -182,21 +182,41 @@ func (s *Shell) parked() bool { return s.transportMode() != transportLive }
 // positionReadout is the bar's elapsed/duration. Withheld, it goes italic
 // and dimmer, and names the last confirmed position in its tooltip
 // (aria.fm-a8t, aria.fm-tebo).
+//
+// The duration is a button: pressed, it is the time left, and pressed again
+// the duration (aria.fm-0hrx.18). A withheld position has no time left to
+// count from, so that readout stays as it was, a text and no button.
 func (s *Shell) positionReadout(c *ui.Context, t *types.Track) {
 	k := &s.k
 	ms, lastKnown, vouched := progressReading(s.st.positionMs(c.Now()), s.transportMode())
-	label, ink := fmtTime(ms), theme.WithAlpha(k.MutedForeground, 0.8)
-	if !vouched {
-		label, ink = unvouchedTime, theme.WithAlpha(k.MutedForeground, 0.45)
+	mono := func(text string, ink ui.Color) ui.Element {
+		return text10.on(ui.Text(c, text).Font(fontMono)).FontFeatures("tnum").TextColor(ink).SingleLine()
 	}
-	readout := label + " / " + fmtTime(t.DurationMs)
-	s.rig.readout(readout)
-	el := text10.on(ui.Text(c, readout).Font(fontMono)).
-		FontFeatures("tnum").TextColor(ink).Margin(0, 4, 0, 0).SingleLine()
 	if !vouched {
+		readout := unvouchedTime + " / " + fmtTime(t.DurationMs)
+		s.rig.readout(readout)
 		// App.tsx passes no age here, so the tooltip names the position
 		// alone rather than how long it has gone unconfirmed.
-		el.Italic().Tooltip(progressTitle(lastKnown, 0, false, fmtTime))
+		mono(readout, theme.WithAlpha(k.MutedForeground, 0.45)).Italic().
+			Tooltip(progressTitle(lastKnown, 0, false, fmtTime))
+		return
+	}
+	end, label := fmtTime(t.DurationMs), "Show time left"
+	if s.timeLeft {
+		end, label = fmtTimeLeft(ms, t.DurationMs), "Show total time"
+	}
+	s.rig.readout(fmtTime(ms) + " / " + end)
+	ink := theme.WithAlpha(k.MutedForeground, 0.8)
+	mono(fmtTime(ms)+" /", ink)
+	// The space after the stroke is the button's, so the pointer has no
+	// gap to fall into between the two.
+	b := ui.ButtonBase(c.Key("time-end")).Label(label).Tooltip(label).KeepFocus()
+	if b.Hovered() {
+		ink = k.Foreground
+	}
+	b.Children(func() { mono(" "+end, ink) })
+	if b.Clicked() {
+		s.timeLeft = !s.timeLeft
 	}
 }
 
