@@ -88,7 +88,7 @@ func TestHistoryTabSaysWhoseHistoryItIs(t *testing.T) {
 		"Export",
 		"Everything aria.fm has recorded, as one file you can open anywhere.",
 		"Delete history",
-		"All of it, from aria.fm's copy. The record your music service keeps is not affected. This cannot be undone.",
+		"All of it or a range of dates, from aria.fm's copy. The record your music service keeps is not affected. This cannot be undone.",
 	} {
 		if !tt.HasText(want) {
 			t.Errorf("the History tab lacks %q", want)
@@ -189,12 +189,14 @@ func TestDeleteHistoryAsksFirst(t *testing.T) {
 	s, tt, calls, to := historyPrefs(t, 1280, 800)
 	n := held(t, s)
 	ask := "Delete all " + plural(n, "play") + " from the listening history?"
-	if tt.HasText(ask) || tt.HasText("Delete all") {
+	// The red button says how many plays go (aria.fm-wl67.24).
+	red := "Delete " + plural(n, "play")
+	if tt.HasText(ask) || tt.HasText(red) {
 		t.Fatalf("the question is up before anyone asked: %q", tt.Texts())
 	}
 	tap(t, tt, "Delete")
 	settle(tt)
-	if !tt.HasText(ask) || !tt.HasText("Delete all") || !tt.HasText("Cancel") {
+	if !tt.HasText(ask) || !tt.HasText(red) || !tt.HasText("Cancel") {
 		t.Fatalf("Delete did not ask %q: %q", ask, tt.Texts())
 	}
 	called(calls)
@@ -216,6 +218,7 @@ func TestDeleteHistoryAsksFirst(t *testing.T) {
 		t.Fatalf("one more play: %v, %v", added, err)
 	}
 	ask = "Delete all " + plural(n+1, "play") + " from the listening history?"
+	red = "Delete " + plural(n+1, "play")
 	// Asked again and confirmed, it all goes, and the pages that had read
 	// it read again.
 	s.cache["stats:probe"] = &loaded{done: true}
@@ -225,14 +228,14 @@ func TestDeleteHistoryAsksFirst(t *testing.T) {
 	if !tt.HasText(ask) {
 		t.Fatalf("asked again with one more play, want %q: %q", ask, tt.Texts())
 	}
-	tap(t, tt, "Delete all")
+	tap(t, tt, red)
 	awaitCall(t, calls, "delete-history")
 	settle(tt)
 	if held(t, s) != 0 || !tt.HasText("Listening history deleted") {
 		t.Errorf("confirmed, %d plays are left: %q", held(t, s), tt.Texts())
 	}
 	// The question is answered, and gone: nothing stands under the row.
-	for _, gone := range []string{"Delete all", "Cancel", "The listening history is empty."} {
+	for _, gone := range []string{red, "A range of dates", "Cancel", "The listening history is empty."} {
 		if tt.HasText(gone) {
 			t.Errorf("after the delete %q still stands: %q", gone, tt.Texts())
 		}
@@ -259,7 +262,7 @@ func TestDeleteHistoryAsksFirst(t *testing.T) {
 	settle(tt)
 	tap(t, tt, "Delete")
 	settle(tt)
-	if !tt.HasText("The listening history is empty.") || tt.HasText("Delete all") || tt.HasText("Cancel") {
+	if !tt.HasText("The listening history is empty.") || tt.HasText("Delete 0 plays") || tt.HasText("A range of dates") || tt.HasText("Cancel") {
 		t.Fatalf("asked to delete an empty history: %q", tt.Texts())
 	}
 	// The line's own Close, at its right end: the dialog has one too.
@@ -275,22 +278,263 @@ func TestADeleteThatFailsSaysSo(t *testing.T) {
 	s, tt, _, _ := historyPrefs(t, 1280, 800)
 	tap(t, tt, "Delete")
 	settle(tt)
+	red := "Delete " + plural(held(t, s), "play")
 	s.b.(*fixture).statsErr = errors.New("disk I/O error")
-	tap(t, tt, "Delete all")
+	tap(t, tt, red)
 	settle(tt)
-	if !tt.HasText("Couldn't delete the history: disk I/O error") || !tt.HasText("Delete all") {
+	if !tt.HasText("Couldn't delete the history: disk I/O error") || !tt.HasText(red) {
 		t.Errorf("after a failed delete: %q", tt.Texts())
 	}
 }
 
 // On a narrow window the rows and the question stay inside the dialog.
 func TestHistoryTabFitsANarrowWindow(t *testing.T) {
-	_, tt, _, _ := historyPrefs(t, 420, 800)
+	s, tt, _, _ := historyPrefs(t, 420, 800)
 	tap(t, tt, "Delete")
 	settle(tt)
-	for _, mark := range []string{"Export", "Delete all", "Cancel"} {
+	for _, mark := range []string{"Export", "Delete " + plural(held(t, s), "play"), "Cancel", "All of it", "A range of dates"} {
 		if r := place(t, tt, mark); r.X < 20 || r.X+r.W > 400 {
 			t.Errorf("%q is at %+v, outside a dialog of 420", mark, r)
+		}
+	}
+}
+
+// aria.fm-wl67.24: a range of dates.
+
+// rangePrefs is Preferences ▸ History over statsWeek's seven plays: two
+// yesterday (one of twelve seconds), two the day before, one three days
+// ago, one four days ago and one forty days ago.
+func rangePrefs(t *testing.T, w int) (*Shell, *ui.Tester, chan string) {
+	t.Helper()
+	s, tt, calls := newTestShell(t, w, 800, false)
+	s.b.(*fixture).stats.plays = statsWeek
+	s.preferencesOpen = true
+	settle(tt)
+	tap(t, tt, "History")
+	settle(tt)
+	if n := held(t, s); n != 7 {
+		t.Fatalf("the history holds %d plays, want statsWeek's 7", n)
+	}
+	return s, tt, calls
+}
+
+// chooseDays opens the calendar from the button named open and shows the
+// period from one day to another.
+func chooseDays(t *testing.T, tt *ui.Tester, open string, from, to int) {
+	t.Helper()
+	tap(t, tt, open)
+	settle(tt)
+	cal := &calendar{t: t, tt: tt, shown: monthOf(ago(0))}
+	if _, ok := tt.Find(ago(to).Format("Mon, Jan 2") + ", chosen"); ok {
+		// It opened on the period already chosen.
+		cal.shown = monthOf(ago(to))
+	}
+	cal.pick(ago(from))
+	cal.pick(ago(to))
+	tap(t, tt, "Show")
+	settle(tt)
+}
+
+// between counts the plays the log holds on the days from one to another.
+func between(t *testing.T, s *Shell, from, to int) int {
+	t.Helper()
+	log, err := s.b.(*fixture).statsLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := log.CountRange(dayStart(ago(from)), dayEnd(ago(to)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestDeleteARangeOfDates(t *testing.T) {
+	s, tt, calls := rangePrefs(t, 1280)
+	today := ago(0)
+	tap(t, tt, "Delete")
+	settle(tt)
+	// All of it is asked at once, and the button says how many go.
+	if !tt.HasText("Delete all 7 plays from the listening history?") || !tt.HasText("Delete 7 plays") || !tt.HasText("A range of dates") {
+		t.Fatalf("Delete asked %q", tt.Texts())
+	}
+	// A range waits for its days: nothing can be deleted yet.
+	tap(t, tt, "A range of dates")
+	settle(tt)
+	if !tt.HasText("Choose the first and the last day to delete.") || !tt.HasText("Choose dates") || tt.HasText("Delete 7 plays") || !tt.HasText("Cancel") {
+		t.Fatalf("a range with no days asks %q", tt.Texts())
+	}
+	chooseDays(t, tt, "Choose dates", 3, 2)
+	name := periodWords(ago(3), ago(2), today)
+	ask := "Delete the 3 plays from " + dayWords(ago(3), today) + " to " + dayWords(ago(2), today) + " from the listening history?"
+	if !tt.HasText(name) || !tt.HasText(ask) || !tt.HasText("Delete 3 plays") || tt.HasText("Choose dates") {
+		t.Fatalf("with its days the range asks %q; want %q under %q", tt.Texts(), ask, name)
+	}
+	if !s.preferencesOpen {
+		t.Fatal("choosing the days closed Preferences")
+	}
+	// Nothing has gone yet.
+	if got := called(calls); slices.Contains(got, "delete-history-between") || slices.Contains(got, "delete-history") || held(t, s) != 7 {
+		t.Fatalf("before it was confirmed: %d plays, calls %q", held(t, s), got)
+	}
+	s.cache["stats:probe"] = &loaded{done: true}
+	s.cache["own:probe"] = &loaded{done: true}
+	tap(t, tt, "Delete 3 plays")
+	awaitCall(t, calls, "delete-history-between")
+	settle(tt)
+	// Both days went, whole, and the days either side of them stayed.
+	if held(t, s) != 4 || between(t, s, 3, 2) != 0 || between(t, s, 1, 1) != 2 || between(t, s, 4, 4) != 1 {
+		t.Errorf("after the delete: %d plays, %d in the range, %d the day after, %d the day before",
+			held(t, s), between(t, s, 3, 2), between(t, s, 1, 1), between(t, s, 4, 4))
+	}
+	if !tt.HasText("Deleted 3 plays") || tt.HasText("Listening history deleted") {
+		t.Errorf("nothing says three plays went: %q", tt.Texts())
+	}
+	for _, gone := range []string{"Delete 3 plays", "A range of dates", "Cancel", name} {
+		if tt.HasText(gone) {
+			t.Errorf("after the delete %q still stands: %q", gone, tt.Texts())
+		}
+	}
+	if _, kept := s.cache["stats:probe"]; kept {
+		t.Errorf("what Stats had read of the history was kept")
+	}
+	if _, kept := s.cache["own:probe"]; kept {
+		t.Errorf("what the pages had read of the listener's plays was kept")
+	}
+	// Asked again it starts over: all of it, of what is left.
+	tap(t, tt, "Delete")
+	settle(tt)
+	if !tt.HasText("Delete all 4 plays from the listening history?") || !tt.HasText("Delete 4 plays") || tt.HasText(name) {
+		t.Errorf("asked again: %q", tt.Texts())
+	}
+}
+
+// What a range says of itself: a day alone, a range with nothing in it,
+// and all of it again.
+func TestADeleteRangeSaysWhatItHolds(t *testing.T) {
+	s, tt, calls := rangePrefs(t, 1280)
+	today := ago(0)
+	tap(t, tt, "Delete")
+	settle(tt)
+	tap(t, tt, "A range of dates")
+	settle(tt)
+	// One day, and every play of it: the twelve seconds too, which Stats
+	// does not count and the history holds.
+	chooseDays(t, tt, "Choose dates", 1, 1)
+	day := dayWords(ago(1), today)
+	if ask := "Delete the 2 plays on " + day + " from the listening history?"; !tt.HasText(ask) || !tt.HasText("Delete 2 plays") || !tt.HasText(day) {
+		t.Errorf("one day asks %q, want %q", tt.Texts(), ask)
+	}
+	// A range nothing was played in has nothing to delete.
+	chooseDays(t, tt, day, 20, 10)
+	quiet := "Nothing was played from " + dayWords(ago(20), today) + " to " + dayWords(ago(10), today) + "."
+	if !tt.HasText(quiet) || tt.HasText("Delete 0 plays") || tt.HasText("Delete 2 plays") || !tt.HasText("Cancel") {
+		t.Errorf("a quiet range asks %q, want %q and no button", tt.Texts(), quiet)
+	}
+	// All of it again asks of all of it.
+	tap(t, tt, "All of it")
+	settle(tt)
+	if !tt.HasText("Delete all 7 plays from the listening history?") || !tt.HasText("Delete 7 plays") || tt.HasText(quiet) {
+		t.Errorf("back on all of it: %q", tt.Texts())
+	}
+	// And the range is as it was left.
+	tap(t, tt, "A range of dates")
+	settle(tt)
+	if !tt.HasText(quiet) {
+		t.Errorf("back on the range: %q", tt.Texts())
+	}
+	// Cancel deletes nothing, and the next question starts over.
+	called(calls)
+	tap(t, tt, "Cancel")
+	settle(tt)
+	if got := called(calls); slices.Contains(got, "delete-history-between") || slices.Contains(got, "delete-history") || held(t, s) != 7 {
+		t.Errorf("Cancel left %d plays, calls %q", held(t, s), got)
+	}
+	tap(t, tt, "Delete")
+	settle(tt)
+	if !tt.HasText("Delete all 7 plays from the listening history?") || tt.HasText(quiet) {
+		t.Errorf("asked again after Cancel: %q", tt.Texts())
+	}
+}
+
+// Escape with the calendar open closes the calendar and leaves Preferences
+// and its question; a press outside the calendar does the same.
+func TestTheDeleteCalendarClosesAlone(t *testing.T) {
+	s, tt, _ := rangePrefs(t, 1280)
+	tap(t, tt, "Delete")
+	settle(tt)
+	tap(t, tt, "A range of dates")
+	settle(tt)
+	for how, leave := range map[string]func(){
+		"Escape":          func() { tt.Key(0, ui.KeyEscape) },
+		"a press outside": func() { tt.ClickAt(30, 30) },
+	} {
+		tap(t, tt, "Choose dates")
+		settle(tt)
+		if !tt.HasText("Choose the first day.") {
+			t.Fatalf("no calendar: %q", tt.Texts())
+		}
+		leave()
+		settle(tt)
+		if tt.HasText("Choose the first day.") || !s.preferencesOpen || !tt.HasText("Choose the first and the last day to delete.") {
+			t.Fatalf("after %s: the calendar up %v, Preferences open %v: %q", how, tt.HasText("Choose the first day."), s.preferencesOpen, tt.Texts())
+		}
+	}
+	// The calendar stands inside the window, under its button.
+	tap(t, tt, "Choose dates")
+	settle(tt)
+	at, panel := place(t, tt, "Choose dates"), place(t, tt, "Choose a date")
+	if panel.X < 8 || panel.X+panel.W > 1280-8 || panel.Y+panel.H > 800-8 || panel.Y < 8 {
+		t.Errorf("the calendar is at %+v, its button at %+v", panel, at)
+	}
+}
+
+// A range that cannot be counted says so and offers nothing to press; one
+// that cannot be deleted says so and stays asked.
+func TestADeleteRangeThatFails(t *testing.T) {
+	s, tt, _ := rangePrefs(t, 1280)
+	tap(t, tt, "Delete")
+	settle(tt)
+	tap(t, tt, "A range of dates")
+	settle(tt)
+	chooseDays(t, tt, "Choose dates", 3, 2)
+	s.b.(*fixture).statsErr = errors.New("disk I/O error")
+	tap(t, tt, "Delete 3 plays")
+	settle(tt)
+	if !tt.HasText("Couldn't delete the history: disk I/O error") || !tt.HasText("Delete 3 plays") || held(t, s) != 7 {
+		t.Errorf("after a failed delete, %d plays: %q", held(t, s), tt.Texts())
+	}
+	// Another range is counted afresh, and cannot be.
+	chooseDays(t, tt, periodWords(ago(3), ago(2), ago(0)), 4, 1)
+	if !tt.HasText("Couldn't read the listening history: disk I/O error") || tt.HasText("Delete 3 plays") || !tt.HasText("Cancel") {
+		t.Errorf("a range that cannot be counted: %q", tt.Texts())
+	}
+}
+
+// The question keeps to the dialog at every width, and its line stays
+// where it is as the range is chosen.
+func TestTheDeleteRangeFits(t *testing.T) {
+	for _, w := range []int{340, 420, 640, 1280} {
+		_, tt, _ := rangePrefs(t, w)
+		tap(t, tt, "Delete")
+		settle(tt)
+		all := place(t, tt, "Cancel")
+		tap(t, tt, "A range of dates")
+		settle(tt)
+		shot(t, tt, "prefs-history-range-"+strconv.Itoa(w))
+		chooseDays(t, tt, "Choose dates", 3, 2)
+		shot(t, tt, "prefs-history-range-chosen-"+strconv.Itoa(w))
+		dialog := place(t, tt, "Preferences")
+		_ = dialog
+		for _, mark := range []string{"All of it", "A range of dates", periodWords(ago(3), ago(2), ago(0)), "Delete 3 plays", "Cancel"} {
+			if r := place(t, tt, mark); r.X < 8 || r.X+r.W > float32(w)-8 {
+				t.Errorf("at %d, %q is at %+v", w, mark, r)
+			}
+		}
+		if w >= bpSM {
+			if got := place(t, tt, "Cancel"); got.Y != all.Y {
+				t.Errorf("at %d, Cancel moved from %v to %v as the range was chosen", w, all.Y, got.Y)
+			}
 		}
 	}
 }

@@ -13,6 +13,13 @@ import (
 
 // The calendar that chooses dates (aria.fm-wl67.18).
 
+// shows reports whether the frame has a text or a label that is exactly
+// text: HasText is satisfied by any text that contains it.
+func shows(tt *ui.Tester, text string) bool {
+	_, ok := tt.Find(text)
+	return ok
+}
+
 // datesShell is a shell on the Stats page, w wide and 800 high, with the
 // fixture's own history.
 func datesShell(t *testing.T, w int) (*Shell, *ui.Tester) {
@@ -95,12 +102,12 @@ func TestACustomPeriodIsTwoDaysAndShow(t *testing.T) {
 	_, tt, _ := statsShell(t, 1600, statsWeek)
 	today := ago(0)
 	cal := openCustom(t, tt)
-	if tt.HasText("Show") || !tt.HasText("Cancel") {
+	if shows(tt, "Show") || !shows(tt, "Cancel") {
 		t.Errorf("with no day chosen the calendar reads %q", tt.Texts())
 	}
 	// The later day first: the two are a period whichever is chosen first.
 	cal.pick(ago(2))
-	if want := dayWords(ago(2), today) + " to …"; !tt.HasText(want) || !tt.HasText("Choose the last day.") || tt.HasText("Show") {
+	if want := dayWords(ago(2), today) + " to …"; !tt.HasText(want) || !tt.HasText("Choose the last day.") || shows(tt, "Show") {
 		t.Errorf("with one day chosen, want %q and no Show: %q", want, tt.Texts())
 	}
 	// Nothing has changed under it yet.
@@ -117,13 +124,13 @@ func TestACustomPeriodIsTwoDaysAndShow(t *testing.T) {
 		}
 	}
 	tap(t, tt, "Show")
-	if tt.HasText("Cancel") || tt.HasText("Choose the first day.") {
+	if shows(tt, "Cancel") || tt.HasText("Choose the first day.") {
 		t.Fatalf("Show left the calendar up: %q", tt.Texts())
 	}
 	// The control names the period, and the page is that period's,
 	// compared with as many days before it.
 	name := periodWords(ago(3), ago(2), today)
-	if !tt.HasText(name) || tt.HasText("Custom") {
+	if !tt.HasText(name) || shows(tt, "Custom") {
 		t.Errorf("the control should read %q: %q", name, tt.Texts())
 	}
 	for label, want := range map[string]string{"MINUTES": "7", "PLAYS": "3", "TRACKS": "2"} {
@@ -136,13 +143,13 @@ func TestACustomPeriodIsTwoDaysAndShow(t *testing.T) {
 	}
 	// Pressed again it opens on what is chosen, to change it.
 	tap(t, tt, name)
-	if _, ok := tt.Find(ago(3).Format("Mon, Jan 2") + ", chosen"); !ok || !tt.HasText("Show") {
+	if _, ok := tt.Find(ago(3).Format("Mon, Jan 2") + ", chosen"); !ok || !shows(tt, "Show") {
 		t.Fatalf("the period's control did not open the calendar on it: %q", tt.Texts())
 	}
 	tap(t, tt, "Cancel")
 	// A preset takes the page back, and the control its own name.
 	tap(t, tt, "4 weeks")
-	if got := after(t, tt, "PLAYS", 1)[0]; got != "5" || !tt.HasText("Custom") || tt.HasText(name) {
+	if got := after(t, tt, "PLAYS", 1)[0]; got != "5" || !shows(tt, "Custom") || tt.HasText(name) {
 		t.Errorf("back on 4 weeks: %q plays, control %q", got, tt.Texts())
 	}
 }
@@ -159,7 +166,7 @@ func TestACustomPeriodStartsOverAndCanBeOneDay(t *testing.T) {
 		t.Errorf("a day between the two does not read as in the period: %q", tt.Texts())
 	}
 	cal.pick(ago(2))
-	if want := dayWords(ago(2), today) + " to …"; !tt.HasText(want) || tt.HasText("Show") {
+	if want := dayWords(ago(2), today) + " to …"; !tt.HasText(want) || shows(tt, "Show") {
 		t.Fatalf("a third day should start over at it, want %q: %q", want, tt.Texts())
 	}
 	cal.pick(ago(2))
@@ -191,10 +198,10 @@ func TestLeavingTheCalendarChoosesNothing(t *testing.T) {
 		cal.pick(ago(3))
 		cal.pick(ago(2))
 		do()
-		if tt.HasText("Show") || tt.HasText("Choose the first day.") {
+		if shows(tt, "Show") || tt.HasText("Choose the first day.") {
 			t.Fatalf("%s left the calendar up: %q", how, tt.Texts())
 		}
-		if got := after(t, tt, "PLAYS", 1)[0]; got != "5" || !tt.HasText("Custom") || s.nav.current().kind != "stats" {
+		if got := after(t, tt, "PLAYS", 1)[0]; got != "5" || !shows(tt, "Custom") || s.nav.current().kind != "stats" {
 			t.Errorf("after %s: %q plays, on %q: %q", how, got, s.nav.current().kind, tt.Texts())
 		}
 	}
@@ -291,7 +298,7 @@ func TestACustomPeriodWithNothingInIt(t *testing.T) {
 func openCustom2(t *testing.T, tt *ui.Tester, name string, last time.Time) *calendar {
 	t.Helper()
 	tap(t, tt, name)
-	if !tt.HasText("Show") {
+	if !shows(tt, "Show") {
 		t.Fatalf("%q opened no calendar: %q", name, tt.Texts())
 	}
 	return &calendar{t: t, tt: tt, shown: monthOf(last)}
@@ -353,6 +360,23 @@ func TestThePeriodsFitWhateverThePeriodIsCalled(t *testing.T) {
 	}
 }
 
+// A window too short for the calendar under its control has it higher,
+// whole and inside the window.
+func TestTheCalendarFitsAShortWindow(t *testing.T) {
+	for _, w := range []int{420, 1280} {
+		s, tt, _ := newTestShell(t, w, 560, false)
+		s.nav.reset("stats")
+		arrive(tt)
+		tap(t, tt, "Custom")
+		settle(tt)
+		panel := place(t, tt, "Choose a date")
+		foot := place(t, tt, "Cancel")
+		if panel.Y < 8 || panel.Y+panel.H > 560-8 || foot.Y+foot.H > panel.Y+panel.H {
+			t.Errorf("at %d wide and 560 high the calendar is at %+v, its last line at %+v", w, panel, foot)
+		}
+	}
+}
+
 func TestDateWords(t *testing.T) {
 	zone := time.FixedZone("test", -5*3600)
 	day := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 12, 0, 0, 0, zone) }
@@ -393,7 +417,7 @@ func TestRecentsJumpsToADate(t *testing.T) {
 	today := ago(0)
 	tap(t, tt, "Jump to a date")
 	// One day is one press: no period's words, no Show.
-	if tt.HasText("Choose the first day.") || tt.HasText("Show") || tt.HasText("Cancel") {
+	if tt.HasText("Choose the first day.") || shows(tt, "Show") || shows(tt, "Cancel") {
 		t.Fatalf("the calendar for one day reads %q", tt.Texts())
 	}
 	cal := &calendar{t: t, tt: tt, shown: monthOf(today)}

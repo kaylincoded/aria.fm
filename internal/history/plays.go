@@ -193,6 +193,14 @@ func (s *Store) Span() (firstMs, lastMs int64, ok bool, err error) {
 	return lo.Int64, hi.Int64, lo.Valid, nil
 }
 
+// CountRange is how many plays started in [fromMs, toMs), counted or not:
+// what DeleteRange over the same bounds would remove.
+func (s *Store) CountRange(fromMs, toMs int64) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM plays WHERE played_at_ms >= ? AND played_at_ms < ?`, fromMs, toMs).Scan(&n)
+	return n, err
+}
+
 // DeleteRange removes the plays that started in [fromMs, toMs) and returns
 // how many went.
 func (s *Store) DeleteRange(fromMs, toMs int64) (int64, error) {

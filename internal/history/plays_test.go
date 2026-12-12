@@ -168,6 +168,13 @@ func TestDeleteRangeTakesOnlyItsRangeAndItsArtists(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// What a delete would take is counted first, over the same bounds.
+	if n, err := s.CountRange(base+1000, base+3000); err != nil || n != 2 {
+		t.Fatalf("CountRange: %d, err=%v; want the 2 DeleteRange takes", n, err)
+	}
+	if n, err := s.CountRange(base, base+4000); err != nil || n != 4 {
+		t.Fatalf("CountRange of everything: %d, err=%v", n, err)
+	}
 	n, err := s.DeleteRange(base+1000, base+3000) // the end is exclusive
 	if err != nil || n != 2 {
 		t.Fatalf("DeleteRange: %d rows, err=%v", n, err)

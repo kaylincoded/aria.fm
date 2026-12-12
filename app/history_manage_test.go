@@ -134,6 +134,33 @@ func TestDeleteHistoryRemovesEveryPlay(t *testing.T) {
 	}
 }
 
+// aria.fm-wl67.24. A range is counted and deleted over the same bounds,
+// its end not included, and the rest stays.
+func TestDeleteHistoryBetweenTakesOnlyItsRange(t *testing.T) {
+	r := newHistoryRig(t)
+	threePlays(t, r)
+	// The plays begin at now, five minutes apart: the first two.
+	from, to := r.now.UnixMilli(), r.now.UnixMilli()+600_000
+	if n, err := r.a.HistoryCountBetween(from, to); err != nil || n != 2 {
+		t.Fatalf("counted %d, %v; want 2", n, err)
+	}
+	if n, err := r.a.HistoryCountBetween(to+1, to+2); err != nil || n != 0 {
+		t.Errorf("an empty range counts %d, %v", n, err)
+	}
+	if n, err := r.a.DeleteHistoryBetween(from, to); err != nil || n != 2 {
+		t.Fatalf("deleted %d, %v; want the 2 counted", n, err)
+	}
+	if n, err := r.a.HistoryCount(); err != nil || n != 1 {
+		t.Errorf("after the delete the log holds %d, %v; want the third play", n, err)
+	}
+	if n, err := r.a.HistoryCountBetween(to, to+1); err != nil || n != 1 {
+		t.Errorf("the play at the range's end went with it: %d, %v", n, err)
+	}
+	if !r.a.HistoryEnabled() {
+		t.Errorf("the delete turned recording off")
+	}
+}
+
 func TestManagingHistoryWithoutAPlayLog(t *testing.T) {
 	a, _, _, _ := lifecycleApp(t)
 	if n, err := a.HistoryCount(); !errors.Is(err, ErrNoHistory) || n != 0 {
@@ -148,5 +175,11 @@ func TestManagingHistoryWithoutAPlayLog(t *testing.T) {
 	}
 	if err := a.DeleteHistory(); !errors.Is(err, ErrNoHistory) {
 		t.Errorf("delete: %v", err)
+	}
+	if n, err := a.HistoryCountBetween(0, 1); !errors.Is(err, ErrNoHistory) || n != 0 {
+		t.Errorf("count between: %d, %v", n, err)
+	}
+	if n, err := a.DeleteHistoryBetween(0, 1); !errors.Is(err, ErrNoHistory) || n != 0 {
+		t.Errorf("delete between: %d, %v", n, err)
 	}
 }
