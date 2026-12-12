@@ -168,6 +168,14 @@ func TestALongerPeriodStandsAMonthAtATime(t *testing.T) {
 	if want := first.AddDate(0, 1, -1).Day(); len(seen) != want || days == 0 {
 		t.Errorf("%s has %d days to choose, want %d: %q", month(1), len(seen), want, tt.Texts())
 	}
+	// The weeks it begins and ends in show nothing of the months beside it.
+	for _, other := range []time.Time{first.AddDate(0, 0, -1), first.AddDate(0, 1, 0)} {
+		for _, text := range tt.Texts() {
+			if strings.Contains(text, other.Format(", Jan ")) && strings.HasSuffix(text, " min") {
+				t.Errorf("%s shows a day of another month: %q", month(1), text)
+			}
+		}
+	}
 	// The period reaches six months back and the calendar no further.
 	for range 12 {
 		if err := tt.Click("Earlier month"); err != nil {
@@ -297,7 +305,9 @@ func TestADaysPageStepsFromDayToDay(t *testing.T) {
 	before, after := place(t, tt, "The day before"), place(t, tt, "The day after")
 	_ = day
 	tap(t, tt, "The day after")
-	if !inOrder(tt.Texts(), []string{"1 PLAY · 1 MIN", name(1), "9:00 PM", "Pale Moonlight"}) || tt.HasText("Afterlife") {
+	// Yesterday's twelve seconds of Just Pretend do not count, and are
+	// not listed.
+	if !inOrder(tt.Texts(), []string{"1 PLAY · 1 MIN", name(1), "9:00 PM", "Pale Moonlight"}) || tt.HasText("Afterlife") || tt.HasText("Just Pretend") {
 		t.Errorf("the day after reads %q", tt.Texts())
 	}
 	tap(t, tt, "The day after")
