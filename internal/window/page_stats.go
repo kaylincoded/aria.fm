@@ -74,6 +74,10 @@ var (
 	text15 = textPx(15)
 )
 
+// statsTotalMin is the narrowest a card of the totals is in a row of five:
+// room for 12,345 at full size.
+const statsTotalMin = 160
+
 // statsColumns is how many artist or album cards stand in a row: six on a
 // wide window, as the canvas has, and the Library's count below that.
 func statsColumns(w float32) int {
@@ -309,8 +313,19 @@ func (s *Shell) statsCardRow(c *ui.Context, key string, cols, n int, card func(i
 	})
 }
 
-// statsTotals is the band of five numbers, each beside how it moved against
+// statsTotals is the band of five numbers, each over how it moved against
 // the range before.
+//
+// The cards are one height whatever the period and whatever moved
+// (aria.fm-wl67.20): the line under a number is always there and is one
+// line. A number that did not move, or has nothing before it, leaves the
+// line empty: nothing to report is not reported. Where the narrowest card
+// cannot hold "+18% vs the 4 weeks before" on one line, every card gives
+// the change alone and says the rest when pointed at.
+//
+// How many stand in a row follows the room the page has, not the numbers,
+// so a period with longer numbers is laid out as any other; a number too
+// long for its card is set smaller on the same line, never cut short.
 func (s *Shell) statsTotals(c *ui.Context, st *statsState, o *history.Overview, w float32) {
 	k := &s.k
 	t, p := o.Totals, o.Previous
@@ -324,30 +339,74 @@ func (s *Shell) statsTotals(c *ui.Context, st *statsState, o *history.Overview, 
 		{"Artists", int64(t.Artists), int64(p.Artists)},
 		{"Albums", int64(t.Albums), int64(p.Albums)},
 	}
+	// One row of five where each card is statsTotalMin wide or more;
+	// below that two rows, each complete.
+	const gap, padX = 12, 20
+	inner := s.pageWidth(w) - 2*libraryPadX(w) - scrollGutter
+	rows := [][]int{{0, 1, 2, 3, 4}}
+	if inner < 5*statsTotalMin+4*gap {
+		rows = [][]int{{0, 1}, {2, 3, 4}}
+	}
+	across := float32(len(rows[len(rows)-1]))
+	room := (inner-gap*(across-1))/across - 2*padX - 2
+	// The numbers share one size: the largest at which the longest fits.
+	// Their line is the one text-4xl is drawn on here, the font's own
+	// height at 36, whatever the size: a smaller number leaves the card
+	// as tall.
+	size := textSize{line: 44}
+	size.px = statsFit(room, func(px float32) float32 {
+		var widest float32
+		for _, ce := range cells {
+			need, _ := c.MeasureText(0, ui.Span{Text: comma(int(ce.now)), Font: fontSans, Size: px, Weight: 300, LetterSpacing: bodyTracking})
+			widest = max(widest, need)
+		}
+		return widest
+	})
+	before := " " + statsSpans[st.span].before
+	words := make([]string, len(cells))
+	spelled := true
+	for i, ce := range cells {
+		change, ok := history.Change(ce.now, ce.before)
+		if !ok || !o.HasPrevious {
+			continue
+		}
+		words[i] = statsChange(change)
+		if words[i] == "" {
+			continue
+		}
+		need, _ := c.MeasureText(0, ui.Span{Text: words[i] + before, Font: fontSans, Size: textXS.px, LetterSpacing: bodyTracking})
+		spelled = spelled && need <= room
+	}
 	cell := func(i int) {
 		ce := cells[i]
-		ui.Column(c).Key(ce.label).Grow(1).Basis(0).MinWidth(0).Padding(18, 20, 18, 20).Gap(6).Radius(roundMD).
+		ui.Column(c).Key(ce.label).Grow(1).Basis(0).MinWidth(0).Padding(18, padX, 18, padX).Gap(6).Radius(roundMD).
 			BorderWidth(1).BorderColor(k.Border).Children(func() {
 			text10.on(ui.Text(c, strings.ToUpper(ce.label))).LetterSpacing(0.1 * text10.px).
 				Font(fontMono).TextColor(k.MutedForeground)
-			text4XL.on(ui.Text(c, comma(int(ce.now)))).FontWeight(300).FontFeatures("tnum").SingleLine()
-			if change, ok := history.Change(ce.now, ce.before); ok && o.HasPrevious {
-				word, ink := statsChange(change)
-				textXS.on(ui.RichText(c,
-					ui.Span{Text: word, Color: ink(k)},
-					ui.Span{Text: " " + statsSpans[st.span].before, Color: k.MutedForeground},
-				)).FontFeatures("tnum")
-			}
+			size.on(ui.Text(c, comma(int(ce.now)))).FontWeight(300).FontFeatures("tnum").SingleLine()
+			ui.Row(c).Key("moved").Height(textXS.line).MinWidth(0).Children(func() {
+				word := words[i]
+				if word == "" {
+					return
+				}
+				ink := k.MutedForeground
+				if word[0] == '+' {
+					ink = k.Foreground
+				}
+				spans := []ui.Span{{Text: word, Color: ink}}
+				if spelled {
+					spans = append(spans, ui.Span{Text: before, Color: k.MutedForeground})
+				}
+				line := textXS.on(ui.RichText(c, spans...)).FontFeatures("tnum").SingleLine().MinWidth(0)
+				if !spelled {
+					line.Tooltip(word + before)
+				}
+			})
 		})
 	}
-	// One row of five from md; below it two rows, each complete.
-	rows := [][]int{{0, 1, 2, 3, 4}}
-	if w < bpMD {
-		rows = [][]int{{0, 1}, {2, 3, 4}}
-	}
-	ui.Column(c.Key("stats-totals")).Gap(12).Children(func() {
+	ui.Column(c.Key("stats-totals")).Gap(gap).Children(func() {
 		for ri, row := range rows {
-			ui.Row(c).Key(ri).Gap(12).AlignItems(ui.Stretch).Children(func() {
+			ui.Row(c).Key(ri).Gap(gap).AlignItems(ui.Stretch).Children(func() {
 				for _, i := range row {
 					cell(i)
 				}
@@ -356,19 +415,29 @@ func (s *Shell) statsTotals(c *ui.Context, st *statsState, o *history.Overview, 
 	})
 }
 
-// statsChange is a change as the page writes it, and its ink: +18% in the
-// foreground, −6% and "No change" muted.
-func statsChange(fraction float64) (string, func(k *theme.Tokens) ui.Color) {
-	fg := func(k *theme.Tokens) ui.Color { return k.Foreground }
-	muted := func(k *theme.Tokens) ui.Color { return k.MutedForeground }
+// statsFit is the largest of the totals' sizes at which what is measured
+// fits the room, and the smallest where none does.
+func statsFit(room float32, measure func(px float32) float32) float32 {
+	sizes := []float32{36, 30, 24, 20, 16}
+	for _, px := range sizes {
+		if measure(px) <= room {
+			return px
+		}
+	}
+	return sizes[len(sizes)-1]
+}
+
+// statsChange is a change as the page writes it: +18%, −6%, and nothing
+// for a number that did not move by a whole percent.
+func statsChange(fraction float64) string {
 	pct := int(math.Round(fraction * 100))
 	switch {
 	case pct > 0:
-		return "+" + comma(pct) + "%", fg
+		return "+" + comma(pct) + "%"
 	case pct < 0:
-		return "−" + comma(-pct) + "%", muted
+		return "−" + comma(-pct) + "%"
 	}
-	return "No change", muted
+	return ""
 }
 
 // statsStat is an item's number under the page's ranking: its plays, or the
