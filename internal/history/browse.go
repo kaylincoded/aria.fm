@@ -41,7 +41,7 @@ const findChunk = 500
 func (s *Store) Find(q Query) (plays []Play, next Cursor, more bool, err error) {
 	limit := pageSize(q.Limit)
 	words := strings.Fields(fold(q.Text))
-	where, args := q.Filter.where()
+	where, args := q.where()
 	at := q.After
 	chunk := limit + 1
 	if len(words) > 0 {
