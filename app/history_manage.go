@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"strings"
@@ -54,19 +53,11 @@ func (a *App) ExportHistory(path string) (n int, err error) {
 			_ = os.Remove(path)
 		}
 	}()
-	w := bufio.NewWriter(f)
+	// Both writers buffer what they write and flush it themselves.
 	if strings.EqualFold(pathExt(path), ".csv") {
-		n, err = h.ExportCSV(w)
-	} else {
-		n, err = h.Export(w)
+		return h.ExportCSV(f)
 	}
-	if err != nil {
-		return 0, err
-	}
-	if err := w.Flush(); err != nil {
-		return 0, fmt.Errorf("export history: %w", err)
-	}
-	return n, nil
+	return h.Export(f)
 }
 
 // pathExt is the extension of path's last element, dot included.

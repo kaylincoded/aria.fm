@@ -77,25 +77,33 @@ func (s *Shell) historyTab(c *ui.Context, p *prefs) {
 		if p.confirmingDelete {
 			// How much goes, read when the question is put.
 			n, counted, err := load(s, "history-count", func(b Backend) (int, error) { return b.HistoryCount() })
-			ask := "Delete the whole listening history?"
-			if counted && err == nil {
+			// With nothing there, there is nothing to ask: it says so, and
+			// offers only the way out.
+			empty := counted && err == nil && n == 0
+			ask, out := "Delete the whole listening history?", "Cancel"
+			switch {
+			case empty:
+				ask, out = "The listening history is empty.", "Close"
+			case counted && err == nil:
 				ask = "Delete all " + plural(n, "play") + " from the listening history?"
 			}
 			ui.Row(c.Key("delete-history-confirm")).Gap(8).AlignItems(ui.Center).Children(func() {
 				textXS.on(ui.Text(c, ask)).TextColor(theme.WithAlpha(k.Foreground, 0.8)).Grow(1).Basis(0).MinWidth(0)
-				confirm := ui.ButtonBase(c.Key("history-delete-confirm")).PaddingX(12).PaddingY(4).Radius(rounded).
-					Label("Delete all").Disabled(p.historyBusy)
-				bg := k.Destructive
-				if confirm.Hovered() {
-					bg = theme.WithAlpha(k.Destructive, 0.9)
+				if !empty {
+					confirm := ui.ButtonBase(c.Key("history-delete-confirm")).PaddingX(12).PaddingY(4).Radius(rounded).
+						Label("Delete all").Disabled(p.historyBusy)
+					bg := k.Destructive
+					if confirm.Hovered() {
+						bg = theme.WithAlpha(k.Destructive, 0.9)
+					}
+					if confirm.Clicked() && !p.historyBusy {
+						s.deleteHistory(p)
+					}
+					confirm.Background(bg).Opacity(dim(p.historyBusy, 0.3)).Children(func() {
+						textXS.on(ui.Text(c, "Delete all")).TextColor(k.DestructiveFg)
+					})
 				}
-				if confirm.Clicked() && !p.historyBusy {
-					s.deleteHistory(p)
-				}
-				confirm.Background(bg).Opacity(dim(p.historyBusy, 0.3)).Children(func() {
-					textXS.on(ui.Text(c, "Delete all")).TextColor(k.DestructiveFg)
-				})
-				cancel := ui.ButtonBase(c.Key("history-delete-cancel")).PaddingX(12).PaddingY(4).Label("Cancel").
+				cancel := ui.ButtonBase(c.Key("history-delete-cancel")).PaddingX(12).PaddingY(4).Label(out).
 					Disabled(p.historyBusy)
 				ink := theme.WithAlpha(k.MutedForeground, 0.8)
 				if cancel.Hovered() {
@@ -104,7 +112,7 @@ func (s *Shell) historyTab(c *ui.Context, p *prefs) {
 				if cancel.Clicked() {
 					p.confirmingDelete = false
 				}
-				cancel.Children(func() { textXS.on(ui.Text(c, "Cancel")).TextColor(ink) })
+				cancel.Children(func() { textXS.on(ui.Text(c, out)).TextColor(ink) })
 			})
 		}
 	})
