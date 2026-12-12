@@ -866,9 +866,14 @@ func (s *Shell) statsDayGrid(c *ui.Context, st *statsState, days []statsDay) {
 		label := d.date.Format("Mon, Jan 2") + " · " + statsMinutes(d.ms)
 		b := ui.ButtonBase(c.Key("stats-day-" + d.date.Format(time.DateOnly))).Grow(1).Basis(0).Height(high).
 			Radius(4).Background(ink).Label(label).Tooltip(label).Cursor(ui.CursorPointer)
+		// The outline is always there and shows under the pointer: one
+		// that came with the pointer took its width from the days beside
+		// it, and the row shifted (aria.fm-wl67.22).
+		edge := ui.Color{}
 		if b.Hovered() {
-			b.BorderWidth(1).BorderColor(k.Foreground)
+			edge = k.Foreground
 		}
+		b.BorderWidth(1).BorderColor(edge)
 		if b.Clicked() {
 			day := d.date
 			st.openRecents(s, time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, day.Location()).UnixMilli())
