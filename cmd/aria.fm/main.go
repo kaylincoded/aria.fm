@@ -53,6 +53,7 @@ func main() {
 	}
 	window.RegisterFonts()
 	window.EnableNotices()
+	window.EnableFileDialogs()
 	mygo.App.WhenReady(func() { bootstrap(args) })
 	if err := mygo.App.Run(); err != nil {
 		appLog.Error("run", "err", err)

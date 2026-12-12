@@ -1,6 +1,7 @@
 package window
 
 import (
+	"os"
 	"sync"
 	"time"
 
@@ -211,6 +212,64 @@ func (f *fixture) StatsTrackPlays(refs []string) (map[string]int, error) {
 		return nil, err
 	}
 	return log.TrackPlays(refs)
+}
+
+// SetKeepHistory turns the fixture's recording on or off.
+func (f *fixture) SetKeepHistory(on bool) error {
+	f.record("set-keep-history")
+	if f.failSet {
+		return errFixtureSet
+	}
+	f.GetSettings()
+	f.settings.History.Off = !on
+	return nil
+}
+
+// HistoryCount counts the fixture's play log.
+func (f *fixture) HistoryCount() (int, error) {
+	f.record("history-count")
+	if f.statsErr != nil {
+		return 0, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return 0, err
+	}
+	return log.Count()
+}
+
+// ExportHistory writes the fixture's play log to path as CSV.
+func (f *fixture) ExportHistory(path string) (int, error) {
+	f.record("export-history:" + path)
+	if f.statsErr != nil {
+		return 0, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return 0, err
+	}
+	out, err := os.Create(path)
+	if err != nil {
+		return 0, err
+	}
+	n, err := log.ExportCSV(out)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return n, err
+}
+
+// DeleteHistory empties the fixture's play log.
+func (f *fixture) DeleteHistory() error {
+	f.record("delete-history")
+	if f.statsErr != nil {
+		return f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return err
+	}
+	return log.DeleteAll()
 }
 
 // StatsRecents answers from the fixture's play log.

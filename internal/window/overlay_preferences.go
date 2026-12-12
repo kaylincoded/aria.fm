@@ -24,6 +24,7 @@ var prefsTabs = []struct{ id, glyph, label string }{
 	{"general", "sliders", "General"},
 	{"appearance", "palette", "Appearance"},
 	{"playback", "music", "Playback"},
+	{"history", "database", "History"},
 	{"account", "user", "Account"},
 	{"cache", "hard-drive", "Cache"},
 	{"about", "info", "About"},
@@ -57,6 +58,11 @@ type prefs struct {
 	draftGiB        float64
 	confirmingClear bool
 	busy            bool
+
+	// History: the question before a delete, and that an export or a
+	// delete is under way.
+	confirmingDelete bool
+	historyBusy      bool
 
 	// Playback: the EQ's presets and band frequencies come from Go, and a
 	// slider drag persists on a trailing-edge debounce, since SetEQ writes
@@ -175,6 +181,8 @@ func (s *Shell) preferences(c *ui.Context, w float32) {
 							s.appearanceTab(c, p, w)
 						case "playback":
 							s.playbackTab(c, p)
+						case "history":
+							s.historyTab(c, p)
 						case "account":
 							s.accountTab(c, p)
 						case "cache":
