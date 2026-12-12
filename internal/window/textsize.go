@@ -45,6 +45,7 @@ var (
 	textXL   = textSize{20, 28}
 	text2XL  = textSize{24, 32}
 	text4XL  = textSize{36, 40}
+	text5XL  = textSize{48, 48}
 	text6XL  = textSize{60, 60}
 )
 

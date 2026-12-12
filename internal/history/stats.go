@@ -132,6 +132,11 @@ type TopItem struct {
 	Name string `json:"name"`
 	// Artists is filled for tracks: the credits of the most recent play.
 	Artists []Artist `json:"artists,omitempty"`
+	// AlbumRef, AlbumName and DurationMs are filled for tracks too, from
+	// the same play: enough to draw the track's row and find its cover.
+	AlbumRef   string `json:"album_ref,omitempty"`
+	AlbumName  string `json:"album_name,omitempty"`
+	DurationMs int64  `json:"duration_ms,omitempty"`
 	Stat
 	// LastMs is when the item was last played.
 	LastMs int64 `json:"last_ms"`
@@ -141,11 +146,16 @@ type TopItem struct {
 func (s *Store) TopTracks(f Filter, by Order, limit, offset int) ([]TopItem, error) {
 	where, args := f.where()
 	return s.tracks("top tracks",
-		`SELECT p.track_ref, p.track_name, p.id, COUNT(*) AS n, SUM(p.ms_played) AS ms, MAX(p.played_at_ms) AS last
+		`SELECT `+trackColumns+`
 		 FROM plays p WHERE `+where+`
 		 GROUP BY p.track_ref ORDER BY `+by.sql()+`, p.track_ref LIMIT ? OFFSET ?`,
 		append(args, pageSize(limit), max(offset, 0)))
 }
+
+// trackColumns is what a query for a list of tracks selects, grouped by
+// p.track_ref.
+const trackColumns = `p.track_ref, p.track_name, p.id, p.album_ref, p.album_name, p.duration_ms,
+		        COUNT(*) AS n, SUM(p.ms_played) AS ms, MAX(p.played_at_ms) AS last`
 
 // tracks runs a query for a list of tracks and adds each one's credits.
 // With one MAX() in the list, SQLite takes the bare columns from the row
@@ -162,7 +172,7 @@ func (s *Store) tracks(what, query string, args []any) ([]TopItem, error) {
 	for rows.Next() {
 		var it TopItem
 		var id int64
-		if err := rows.Scan(&it.Ref, &it.Name, &id, &it.Count, &it.Ms, &it.LastMs); err != nil {
+		if err := rows.Scan(&it.Ref, &it.Name, &id, &it.AlbumRef, &it.AlbumName, &it.DurationMs, &it.Count, &it.Ms, &it.LastMs); err != nil {
 			return nil, err
 		}
 		index[id] = len(out)

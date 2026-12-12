@@ -59,7 +59,7 @@ func (s *Store) Firsts(f Filter) (Firsts, error) {
 func (s *Store) NewTracks(f Filter, by Order, limit, offset int) ([]TopItem, error) {
 	cond, args := f.firstCond()
 	return s.tracks("new tracks",
-		`SELECT p.track_ref, p.track_name, p.id, COUNT(*) AS n, SUM(p.ms_played) AS ms, MAX(p.played_at_ms) AS last
+		`SELECT `+trackColumns+`
 		 FROM plays p WHERE `+cond+`
 		 GROUP BY p.track_ref HAVING `+firstHaving+`
 		 ORDER BY `+by.sql()+`, p.track_ref LIMIT ? OFFSET ?`,

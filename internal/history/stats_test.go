@@ -157,6 +157,7 @@ func TestTopItemsCarryRefsCreditsAndTheLastPlay(t *testing.T) {
 	s := statsFixture(t)
 	tracks, _ := s.TopTracks(counted, ByCount, 1, 0)
 	want := TopItem{Ref: "track:one", Name: "one", Artists: []Artist{artistA, artistB},
+		AlbumRef: "album:x", AlbumName: "X",
 		Stat: Stat{3, 450_000}, LastMs: ny(2026, 3, 10, 10, 0)}
 	if len(tracks) != 1 || !reflect.DeepEqual(tracks[0], want) {
 		t.Errorf("top track\n got %+v\nwant %+v", tracks, want)
@@ -302,5 +303,26 @@ func TestStatsOfAListOfTracks(t *testing.T) {
 	}
 	if got, err := s.Totals(Filter{}); err != nil || got.Count != 8 {
 		t.Errorf("no list: %+v err=%v, want all eight", got, err)
+	}
+}
+
+// aria.fm-wl67.4. A top track carries the album and the length of its
+// latest play, which a row is drawn from: here the track moved to another
+// album between two plays.
+func TestATopTrackCarriesItsLatestAlbumAndLength(t *testing.T) {
+	s := open(t)
+	older, newer := play("moved", ny(2026, 3, 3, 9, 0)), play("moved", ny(2026, 3, 4, 9, 0))
+	newer.AlbumRef, newer.AlbumName, newer.DurationMs = "album:deluxe", "Deluxe", 215_000
+	if _, err := s.RecordBatch([]Play{newer, older}); err != nil {
+		t.Fatal(err)
+	}
+	for name, list := range map[string]func() ([]TopItem, error){
+		"top": func() ([]TopItem, error) { return s.TopTracks(counted, ByCount, 0, 0) },
+		"new": func() ([]TopItem, error) { return s.NewTracks(counted, ByCount, 0, 0) },
+	} {
+		got, err := list()
+		if err != nil || len(got) != 1 || got[0].AlbumRef != "album:deluxe" || got[0].AlbumName != "Deluxe" || got[0].DurationMs != 215_000 {
+			t.Errorf("%s tracks: %+v err=%v, want the album and length of the later play", name, got, err)
+		}
 	}
 }

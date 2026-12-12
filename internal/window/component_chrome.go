@@ -95,6 +95,11 @@ func (s *Shell) sidebar(c *ui.Context, rail, drawer bool) {
 				s.navOpen = false
 				s.openPalette()
 			}
+			// Stats is the third primary (aria.fm-wl67.4).
+			if s.navRow(c, "Stats", "chart-no-axes-column", "", rail, s.nav.primary() == "stats" && !deep, s.nav.primary() == "stats" && deep) {
+				s.lyricsOpen, s.navOpen = false, false
+				s.nav.reset("stats")
+			}
 		})
 
 		foot := ui.Column(c).PaddingY(12).Gap(8).BorderWidth(1, 0, 0, 0).BorderColor(k.Border)
@@ -214,8 +219,11 @@ func (s *Shell) navRow(c *ui.Context, label, glyph string, caps shortcutID, rail
 				ui.Text(c, label).TextColor(ink)
 				// The hotkey hint belongs to the labeled layouts: the rail
 				// has no room for it (aria.fm-b0a4).
-				ui.Spacer(c)
-				s.keyCaps(c, "caps", caps)
+				// Stats has no hotkey, and so no caps (aria.fm-wl67.4).
+				if caps != "" {
+					ui.Spacer(c)
+					s.keyCaps(c, "caps", caps)
+				}
 			}
 		})
 	})

@@ -1,0 +1,709 @@
+package window
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/history"
+	"aria.fm/internal/theme"
+	"aria.fm/pkg/types"
+)
+
+func init() { registerPage("stats", (*Shell).statsPage) }
+
+// The Stats page has no TSX behind it: the 0.8.x app had no such page. Its
+// source is the canvas the owner approved on 2026-12-11 (aria.fm-wl67.4),
+// drawn with this package's own parts: the Library's header and pills, the
+// card grid, the track row.
+
+// statsState is what the Stats page keeps between frames.
+type statsState struct {
+	span history.Span
+	by   history.Order
+	// shown is the last Overview that arrived: it stays up while the next
+	// one loads, so changing the period or coming back to the page does
+	// not blank it.
+	shown *history.Overview
+	// gen is the nav's move count at the last frame. A new visit reads the
+	// log again: plays have been recorded since.
+	gen    int
+	scroll ui.ScrollState
+}
+
+// statsSpans are the period choices, in order.
+var statsSpans = []struct {
+	span   history.Span
+	label  string
+	before string // what the totals are compared with
+	quiet  string // the range named in "Nothing played …"
+}{
+	{history.SpanFourWeeks, "4 weeks", "vs the 4 weeks before", "in these 4 weeks"},
+	{history.SpanSixMonths, "6 months", "vs the 6 months before", "in these 6 months"},
+	{history.SpanThisYear, "This year", "vs this time last year", "this year"},
+	{history.SpanAllTime, "All time", "", ""},
+}
+
+const (
+	// statsTopTracks is how many top tracks the page asks for: the ten it
+	// lists, and the rest of the fifty its Play button plays.
+	statsTopTracks = 50
+	statsTrackRows = 10
+	// statsCards is the widest row of artist or album cards.
+	statsCards = 6
+	// statsBars is the height of a bar chart's tallest bar.
+	statsBars = 120
+	// statsWeeks is the most weeks the day chart shows: a year of them.
+	statsWeeks = 53
+)
+
+// Sizes the canvas uses between Tailwind's steps.
+var (
+	text11 = textPx(11)
+	text13 = textPx(13)
+	text15 = textPx(15)
+)
+
+// statsColumns is how many artist or album cards stand in a row: six on a
+// wide window, as the canvas has, and the Library's count below that.
+func statsColumns(w float32) int {
+	if w >= 1280 {
+		return statsCards
+	}
+	return gridColumns(w)
+}
+
+func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
+	st := pageState(s, r, func() *statsState { return &statsState{} })
+	px := libraryPadX(w)
+	// The listener's calendar is the clock's own zone.
+	today := c.Now()
+	loc := today.Location()
+	cur, prev, hasPrev := history.SpanRange(st.span, today, loc)
+	// The day is in the key: a page left open past midnight asks again.
+	key := fmt.Sprintf("stats:overview:%d:%d:%s", st.span, st.by, today.Format(time.DateOnly))
+	if st.gen != s.nav.gen {
+		st.gen = s.nav.gen
+		s.forget(key)
+	}
+	q := history.OverviewQuery{
+		Range: cur, Prev: prev, HasPrev: hasPrev, By: st.by, Loc: loc,
+		Artists: statsCards, Tracks: statsTopTracks, Albums: statsCards,
+	}
+	o, done, err := load(s, key, func(b Backend) (*history.Overview, error) { return b.StatsOverview(q) })
+	if done && err == nil && o != nil {
+		st.shown = o
+	}
+	o = st.shown
+
+	ui.Scroll(c.Key("stats-scroll")).TrackScroll(&st.scroll).Grow(1).MinHeight(0).
+		Padding(24, px+scrollGutter, 48, px).Children(func() {
+		ui.Column(c.Key("stats")).Gap(40).Children(func() {
+			ui.Column(c.Key("stats-header")).Gap(20).Children(func() {
+				text5XL.on(ui.Text(c, "Stats")).FontWeight(300)
+				ui.Row(c.Key("stats-controls")).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
+					s.statsGroup(c, "period", func() {
+						for _, sp := range statsSpans {
+							if s.statsChoice(c, "span-"+itoa(int(sp.span)), sp.label, st.span == sp.span) {
+								st.span = sp.span
+								st.scroll.Y = 0
+							}
+						}
+					})
+					s.statsGroup(c, "rank-by", func() {
+						if s.statsChoice(c, "by-plays", "Plays", st.by == history.ByCount) {
+							st.by = history.ByCount
+						}
+						if s.statsChoice(c, "by-time", "Time", st.by == history.ByTime) {
+							st.by = history.ByTime
+						}
+					})
+					ui.Spacer(c)
+					s.statsPlayButton(c, o)
+				})
+			})
+			switch {
+			case o == nil && done && err != nil:
+				s.emptyState(c, "stats-error", thinIcon("chart-no-axes-column", 1.25), 40,
+					"Couldn't read your listening history", formatError(err, "Could not read the history"), nil)
+			case o == nil:
+				s.skeletonRows(c, 8)
+			case o.Held == 0:
+				s.emptyState(c, "stats-empty", thinIcon("chart-no-axes-column", 1.25), 40,
+					"Nothing here yet.", "Play a song and it appears when it ends.", nil)
+			case o.Totals.Count == 0:
+				s.emptyState(c, "stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
+					"Nothing played "+statsSpans[st.span].quiet+".", "A longer period has more.", nil)
+			default:
+				s.statsOverview(c, st, o, cur, today, w)
+			}
+		})
+	})
+}
+
+// statsGroup is a bordered set of choices of which one is on.
+func (s *Shell) statsGroup(c *ui.Context, key string, choices func()) {
+	ui.Row(c.Key("stats-" + key)).Shrink(0).Padding(3).Gap(2).Radius(roundMD).
+		BorderWidth(1).BorderColor(s.k.Border).Children(choices)
+}
+
+// statsChoice is one choice in a statsGroup, and reports a click that
+// changes the group.
+func (s *Shell) statsChoice(c *ui.Context, key, label string, on bool) bool {
+	k := &s.k
+	b := ui.ButtonBase(c.Key("stats-" + key)).Shrink(0).PaddingX(12).PaddingY(7).Radius(roundSM).Label(label)
+	ink := k.MutedForeground
+	switch {
+	case on:
+		b.Background(k.Accent)
+		ink = k.Foreground
+	case b.Hovered():
+		ink = k.Foreground
+	}
+	b.Children(func() { text13.on(ui.Text(c, label)).TextColor(ink).NoWrap() })
+	return b.Clicked() && !on
+}
+
+// statsPlayButton plays the period's top tracks, in rank order.
+func (s *Shell) statsPlayButton(c *ui.Context, o *history.Overview) {
+	k := &s.k
+	if o == nil || len(o.Tracks) == 0 {
+		return
+	}
+	label := "Play top " + itoa(len(o.Tracks))
+	b := ui.ButtonBase(c.Key("stats-play")).Shrink(0).Padding(9, 18, 9, 14).Radius(roundFull).Label(label)
+	bg := k.Primary
+	if b.Hovered() {
+		bg = theme.WithAlpha(k.Primary, 0.9)
+	}
+	if b.Clicked() {
+		s.playTrackList(statsTrackURIs(o.Tracks), "")
+	}
+	b.Background(bg).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, solidIcon("play")).FontSize(12).TextColor(k.PrimaryFg)
+			text13.on(ui.Text(c, label)).TextColor(k.PrimaryFg).NoWrap()
+		})
+	})
+}
+
+func statsTrackURIs(tracks []history.TopItem) []string {
+	uris := make([]string, 0, len(tracks))
+	for i := range tracks {
+		uris = append(uris, tracks[i].Ref)
+	}
+	return uris
+}
+
+// statsOverview is the page under its header: the totals, the three top
+// lists, and when the listening happened.
+func (s *Shell) statsOverview(c *ui.Context, st *statsState, o *history.Overview, cur history.Range, today time.Time, w float32) {
+	cols := statsColumns(w)
+	s.statsTotals(c, st, o, w)
+	if n := min(len(o.Artists), cols); n > 0 {
+		s.statsSection(c, "artists", "Top artists", 16, func() {
+			s.statsCardRow(c, "stats-artists", cols, n, func(i int) { s.statsArtistCard(c, &o.Artists[i], i+1, st.by) })
+		})
+	}
+	if n := min(len(o.Tracks), statsTrackRows); n > 0 {
+		s.statsSection(c, "tracks", "Top tracks", 10, func() { s.statsTracks(c, st, o, n, w) })
+	}
+	if n := min(len(o.Albums), cols); n > 0 {
+		s.statsSection(c, "albums", "Top albums", 16, func() {
+			s.statsCardRow(c, "stats-albums", cols, n, func(i int) { s.statsAlbumCard(c, &o.Albums[i], i+1, st.by) })
+		})
+	}
+	s.statsCharts(c, o, cur, today, w)
+}
+
+// statsSection is a titled part of the page.
+func (s *Shell) statsSection(c *ui.Context, key, title string, gap float32, body func()) {
+	ui.Column(c.Key("stats-section-" + key)).Gap(gap).Children(func() {
+		textLG.on(ui.Text(c, title))
+		body()
+	})
+}
+
+// statsCardRow is one row of cards, cols wide: a row the period cannot
+// fill keeps its columns' width.
+func (s *Shell) statsCardRow(c *ui.Context, key string, cols, n int, card func(i int)) {
+	ui.Row(c.Key(key)).Gap(20).AlignItems(ui.Start).Children(func() {
+		for col := range cols {
+			ui.Column(c).Key(col).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				if col < n {
+					card(col)
+				}
+			})
+		}
+	})
+}
+
+// statsTotals is the band of five numbers, each beside how it moved against
+// the range before.
+func (s *Shell) statsTotals(c *ui.Context, st *statsState, o *history.Overview, w float32) {
+	k := &s.k
+	t, p := o.Totals, o.Previous
+	cells := []struct {
+		label       string
+		now, before int64
+	}{
+		{"Minutes", t.Ms / 60_000, p.Ms / 60_000},
+		{"Plays", int64(t.Count), int64(p.Count)},
+		{"Tracks", int64(t.Tracks), int64(p.Tracks)},
+		{"Artists", int64(t.Artists), int64(p.Artists)},
+		{"Albums", int64(t.Albums), int64(p.Albums)},
+	}
+	cell := func(i int) {
+		ce := cells[i]
+		ui.Column(c).Key(ce.label).Grow(1).Basis(0).MinWidth(0).Padding(18, 20, 18, 20).Gap(6).Radius(roundMD).
+			BorderWidth(1).BorderColor(k.Border).Children(func() {
+			text10.on(ui.Text(c, strings.ToUpper(ce.label))).LetterSpacing(0.1 * text10.px).
+				Font(fontMono).TextColor(k.MutedForeground)
+			text4XL.on(ui.Text(c, comma(int(ce.now)))).FontWeight(300).FontFeatures("tnum").SingleLine()
+			if change, ok := history.Change(ce.now, ce.before); ok && o.HasPrevious {
+				word, ink := statsChange(change)
+				textXS.on(ui.RichText(c,
+					ui.Span{Text: word, Color: ink(k)},
+					ui.Span{Text: " " + statsSpans[st.span].before, Color: k.MutedForeground},
+				)).FontFeatures("tnum")
+			}
+		})
+	}
+	// One row of five from md; below it two rows, each complete.
+	rows := [][]int{{0, 1, 2, 3, 4}}
+	if w < bpMD {
+		rows = [][]int{{0, 1}, {2, 3, 4}}
+	}
+	ui.Column(c.Key("stats-totals")).Gap(12).Children(func() {
+		for ri, row := range rows {
+			ui.Row(c).Key(ri).Gap(12).AlignItems(ui.Stretch).Children(func() {
+				for _, i := range row {
+					cell(i)
+				}
+			})
+		}
+	})
+}
+
+// statsChange is a change as the page writes it, and its ink: +18% in the
+// foreground, −6% and "No change" muted.
+func statsChange(fraction float64) (string, func(k *theme.Tokens) ui.Color) {
+	fg := func(k *theme.Tokens) ui.Color { return k.Foreground }
+	muted := func(k *theme.Tokens) ui.Color { return k.MutedForeground }
+	pct := int(math.Round(fraction * 100))
+	switch {
+	case pct > 0:
+		return "+" + comma(pct) + "%", fg
+	case pct < 0:
+		return "−" + comma(-pct) + "%", muted
+	}
+	return "No change", muted
+}
+
+// statsStat is an item's number under the page's ranking: its plays, or the
+// time they lasted.
+func statsStat(it *history.TopItem, by history.Order) string {
+	if by == history.ByTime {
+		return statsListened(it.Ms)
+	}
+	return plural(it.Count, "play")
+}
+
+// statsListened is a listening time in words: 48 min, 5 h 12 min.
+func statsListened(ms int64) string {
+	min := int(ms / 60_000)
+	if min < 60 {
+		return itoa(min) + " min"
+	}
+	return comma(min/60) + " h " + itoa(min%60) + " min"
+}
+
+// refID is the id at the end of a ref, which the pages are opened by.
+func refID(ref string) string {
+	if i := strings.LastIndex(ref, ":"); i >= 0 {
+		return ref[i+1:]
+	}
+	return ref
+}
+
+// statsCardLines are a card's two lines: the rank and the name, and under
+// the name the plays.
+func (s *Shell) statsCardLines(c *ui.Context, rank int, name, stat string) {
+	k := &s.k
+	ui.Row(c).Margin(10, 0, 0, 0).Gap(8).AlignItems(ui.Baseline).Children(func() {
+		text11.on(ui.Text(c, itoa(rank))).Font(fontMono).FontFeatures("tnum").TextColor(k.MutedForeground).Shrink(0)
+		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
+			textSM.on(ui.Text(c, name)).SingleLine().MinWidth(0)
+			text11.on(ui.Text(c, stat)).Font(fontMono).FontFeatures("tnum").TextColor(k.MutedForeground).SingleLine().MinWidth(0)
+		})
+	})
+}
+
+// statsArtistCard is one of the top artists: the picture the artist page
+// has, the rank and name, and the plays. An artist the log only has a name
+// for has no page to open.
+func (s *Shell) statsArtistCard(c *ui.Context, it *history.TopItem, rank int, by history.Order) {
+	k := &s.k
+	id := refID(it.Ref)
+	var ar *types.Artist
+	if id != "" {
+		ar, _, _ = load(s, "artist:"+id, func(b Backend) (*types.Artist, error) { return b.GetArtist(id) })
+	}
+	b := ui.ButtonBase(c.Key("stats-artist-" + itoa(rank))).Justify(ui.Start).Label(it.Name).Disabled(id == "")
+	if id != "" {
+		b.Cursor(ui.CursorPointer)
+		if b.Clicked() {
+			if ar != nil {
+				s.hintArtist(ar)
+			}
+			s.navArtist(id)
+		}
+		if ar != nil && b.RightClicked() {
+			s.openArtistMenu(b, ar)
+		}
+	}
+	url := ""
+	if ar != nil {
+		url = artURL(ar.Images, "large")
+	}
+	b.Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			s.cardCover(c, url, it.Name, roundFull, false, false, func() {
+				ui.Icon(c, thinIcon("user", 1.25)).FontSize(28).TextColor(theme.WithAlpha(k.MutedForeground, 0.4))
+			})
+			s.statsCardLines(c, rank, it.Name, statsStat(it, by))
+		})
+	})
+}
+
+// statsAlbumCard is one of the top albums.
+func (s *Shell) statsAlbumCard(c *ui.Context, it *history.TopItem, rank int, by history.Order) {
+	k := &s.k
+	id := refID(it.Ref)
+	var al *types.Album
+	if id != "" {
+		al, _, _ = load(s, "album:"+id, func(b Backend) (*types.Album, error) { return b.GetAlbum(id) })
+	}
+	b := ui.ButtonBase(c.Key("stats-album-" + itoa(rank))).Justify(ui.Start).Label(it.Name).Disabled(id == "")
+	if id != "" {
+		b.Cursor(ui.CursorPointer)
+		if b.Clicked() {
+			if al != nil {
+				s.hintAlbum(al)
+			}
+			s.navAlbum(id)
+		}
+		if al != nil && b.RightClicked() {
+			s.openAlbumMenu(b, al)
+		}
+	}
+	url := ""
+	if al != nil {
+		url = artURL(al.Images, "large")
+	}
+	b.Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			s.cardCover(c, url, it.Name, roundSM, false, false, func() {
+				ui.Icon(c, thinIcon("disc-3", 1.25)).FontSize(28).TextColor(theme.WithAlpha(k.MutedForeground, 0.4))
+			})
+			s.statsCardLines(c, rank, it.Name, statsStat(it, by))
+		})
+	})
+}
+
+// statsTracks is the top ten as track rows, each behind its rank and
+// showing its plays where a track list shows the length. From lg they
+// stand two to a row, read across, as the canvas has them.
+func (s *Shell) statsTracks(c *ui.Context, st *statsState, o *history.Overview, n int, w float32) {
+	k := &s.k
+	uris := statsTrackURIs(o.Tracks)
+	cur := ""
+	if s.st.track != nil {
+		cur = s.st.track.URI
+	}
+	row := func(i int) {
+		it := &o.Tracks[i]
+		t := statsTrack(s, it)
+		ui.Row(c).Key(i).Grow(1).Basis(0).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+			text11.on(ui.Text(c, itoa(i+1))).Width(18).TextAlign(ui.End).Font(fontMono).FontFeatures("tnum").
+				TextColor(k.MutedForeground).Shrink(0)
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				s.trackRow(c, "stats-track-"+itoa(i), t, trackRowOpts{
+					current:   cur == t.URI,
+					playing:   cur == t.URI && s.st.playing,
+					pending:   s.pendingPlayURI == t.URI,
+					hideAlbum: true,
+					trailing:  statsStat(it, st.by),
+					onPlay:    func(uri string) { s.playTrackList(uris, uri) },
+				}, w)
+			})
+		})
+	}
+	per := 2
+	if w < bpLG {
+		per = 1
+	}
+	ui.Column(c.Key("stats-tracks")).Gap(2).Children(func() {
+		for i := 0; i < n; i += per {
+			ui.Row(c).Key(i).Gap(40).AlignItems(ui.Center).Children(func() {
+				for j := i; j < i+per; j++ {
+					if j < n {
+						row(j)
+					} else {
+						ui.Column(c).Key(j).Grow(1).Basis(0)
+					}
+				}
+			})
+		}
+	})
+}
+
+// statsTrack is a top track as the track row takes one. Its cover is its
+// album's, which the album page's cache has or fetches.
+func statsTrack(s *Shell, it *history.TopItem) *types.Track {
+	t := &types.Track{ID: refID(it.Ref), URI: it.Ref, Name: it.Name, DurationMs: int(it.DurationMs)}
+	for _, a := range it.Artists {
+		t.Artists = append(t.Artists, types.Artist{ID: refID(a.Ref), URI: a.Ref, Name: a.Name})
+	}
+	t.Album = types.Album{ID: refID(it.AlbumRef), URI: it.AlbumRef, Name: it.AlbumName}
+	if id := t.Album.ID; id != "" {
+		if al, _, _ := load(s, "album:"+id, func(b Backend) (*types.Album, error) { return b.GetAlbum(id) }); al != nil {
+			t.Album.Images = al.Images
+		}
+	}
+	return t
+}
+
+// statsCharts are the three cards on when the listening happened: the hour
+// of the day, the day of the week, and each day of the period. The first
+// two count plays; the days are shaded by the time listened.
+func (s *Shell) statsCharts(c *ui.Context, o *history.Overview, cur history.Range, today time.Time, w float32) {
+	hours := make([]int, 24)
+	for h := range hours {
+		hours[h] = o.Dates.Hours[h].Count
+	}
+	// The week reads Monday to Sunday.
+	week := make([]int, 7)
+	for i := range week {
+		week[i] = o.Dates.Weekdays[(i+1)%7].Count
+	}
+	days, capped := statsDays(o, cur, today)
+	byHour := func(abreast bool) {
+		s.statsChartCard(c, "hours", "Time of day", "most at "+statsHour(statsPeak(hours)), abreast, func() {
+			s.statsBars(c, "Plays by hour of day", hours, 3, statsHour)
+			s.statsAxis(c, ui.SpaceBetween, "12 AM", "6 AM", "12 PM", "6 PM", "11 PM")
+		})
+	}
+	byWeekday := func(abreast bool) {
+		s.statsChartCard(c, "weekdays", "Day of week", "most on "+statsWeekday(statsPeak(week)), abreast, func() {
+			s.statsBars(c, "Plays by weekday", week, 10, statsWeekday)
+			s.statsAxis(c, ui.SpaceAround, "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+		})
+	}
+	byDay := func(abreast bool) {
+		s.statsChartCard(c, "days", "Each day", statsMinutes(int64(o.PerDay.AverageMs))+" on average", abreast, func() {
+			s.statsDayGrid(c, days)
+			if capped {
+				textXS.on(ui.Text(c, "The most recent "+itoa(statsWeeks)+" weeks.")).TextColor(s.k.MutedForeground)
+			}
+		})
+	}
+	// Three cards abreast, as the canvas has four weeks. A longer period
+	// has more days than a third of the page can show, and a narrow
+	// window less room: the days then take a row of their own.
+	wide := len(days) <= 5*7 && w >= bpLG
+	ui.Column(c.Key("stats-charts")).Gap(12).Children(func() {
+		if w < bpMD {
+			byHour(false)
+			byWeekday(false)
+			byDay(false)
+			return
+		}
+		ui.Row(c).Key("clocks").Gap(12).AlignItems(ui.Stretch).Children(func() {
+			byHour(true)
+			byWeekday(true)
+			if wide {
+				byDay(true)
+			}
+		})
+		if !wide {
+			byDay(false)
+		}
+	})
+}
+
+// statsChartCard is a bordered card: its title, what stands out, a chart.
+func (s *Shell) statsChartCard(c *ui.Context, key, title, note string, abreast bool, chart func()) {
+	k := &s.k
+	card := ui.Column(c.Key("stats-chart-" + key)).MinWidth(0).Padding(20).Gap(14).Radius(roundMD).
+		BorderWidth(1).BorderColor(k.Border)
+	// Beside the others a card takes an equal share of the row; alone it
+	// is as tall as what it holds.
+	if abreast {
+		card.Grow(1).Basis(0)
+	}
+	card.Children(func() {
+		text15.on(ui.RichText(c,
+			ui.Span{Text: title, Color: k.Foreground},
+			ui.Span{Text: " · " + note, Color: k.MutedForeground},
+		)).FontFeatures("tnum")
+		chart()
+	})
+}
+
+// statsBars is a bar chart of counts: the tallest bar in the foreground,
+// the rest behind it, and each bar's own number in its tooltip.
+func (s *Shell) statsBars(c *ui.Context, label string, counts []int, gap float32, name func(i int) string) {
+	k := &s.k
+	top := counts[statsPeak(counts)]
+	ui.Row(c).Height(statsBars).Gap(gap).AlignItems(ui.End).Label(label).Children(func() {
+		for i, n := range counts {
+			high := float32(2)
+			ink := theme.WithAlpha(k.Foreground, 0.45)
+			if top > 0 {
+				high = max(2, float32(math.Round(float64(n)/float64(top)*statsBars)))
+			}
+			if n == top && top > 0 {
+				ink = k.Foreground
+			}
+			ui.Box(c).Key(i).Grow(1).Basis(0).Height(high).Radius(2).Background(ink).
+				Tooltip(name(i) + " · " + plural(n, "play"))
+		}
+	})
+}
+
+// statsAxis is the row of labels under a bar chart.
+func (s *Shell) statsAxis(c *ui.Context, justify ui.Align, labels ...string) {
+	ui.Row(c).Justify(justify).Children(func() {
+		for _, l := range labels {
+			text10.on(ui.Text(c, l)).Font(fontMono).TextColor(s.k.MutedForeground)
+		}
+	})
+}
+
+// statsDay is one cell of the day chart.
+type statsDay struct {
+	date time.Time
+	ms   int64
+}
+
+// statsDays are the days the day chart shows, oldest first: every day of
+// the period, played or not, back to its first play when the period has
+// no beginning. A period longer than statsWeeks shows its most recent
+// statsWeeks, and capped says so.
+func statsDays(o *history.Overview, cur history.Range, today time.Time) (days []statsDay, capped bool) {
+	loc := today.Location()
+	end := time.Date(today.Year(), today.Month(), today.Day(), 12, 0, 0, 0, loc)
+	first := end
+	switch {
+	case cur.FromMs > 0:
+		f := time.UnixMilli(cur.FromMs).In(loc)
+		first = time.Date(f.Year(), f.Month(), f.Day(), 12, 0, 0, 0, loc)
+	case len(o.PerDay.Days) > 0:
+		if f, err := time.ParseInLocation(time.DateOnly, o.PerDay.Days[0].Date, loc); err == nil {
+			first = time.Date(f.Year(), f.Month(), f.Day(), 12, 0, 0, 0, loc)
+		}
+	}
+	// Noon to noon is a whole number of days through a clock change.
+	n := int(math.Round(end.Sub(first).Hours()/24)) + 1
+	if n > statsWeeks*7 {
+		n, capped = statsWeeks*7, true
+	}
+	played := make(map[string]int64, len(o.PerDay.Days))
+	for _, d := range o.PerDay.Days {
+		played[d.Date] = d.Ms
+	}
+	days = make([]statsDay, n)
+	for i := range days {
+		d := end.AddDate(0, 0, i-(n-1))
+		days[i] = statsDay{date: d, ms: played[d.Format(time.DateOnly)]}
+	}
+	return days, capped
+}
+
+// statsDayGrid is the day chart: a cell for each day, brighter the more
+// was listened to. Up to five weeks stand as rows of seven, as the canvas
+// has four; more stand as columns of seven, a week to a column, so a year
+// fits the page's width.
+func (s *Shell) statsDayGrid(c *ui.Context, days []statsDay) {
+	k := &s.k
+	var top int64
+	for _, d := range days {
+		top = max(top, d.ms)
+	}
+	cell := func(i int, high float32) {
+		d := days[i]
+		ink := k.Muted
+		if d.ms > 0 {
+			ink = theme.WithAlpha(k.Foreground, 0.1+0.8*float32(d.ms)/float32(top))
+		}
+		ui.Box(c).Key(i).Grow(1).Basis(0).Height(high).Radius(4).Background(ink).
+			Tooltip(d.date.Format("Mon, Jan 2") + " · " + statsMinutes(d.ms))
+	}
+	blank := func(i int, high float32) { ui.Box(c).Key(i).Grow(1).Basis(0).Height(high) }
+	n := len(days)
+	if n <= 5*7 {
+		ui.Column(c.Key("stats-days")).Gap(6).Children(func() {
+			for at := 0; at < n; at += 7 {
+				ui.Row(c).Key(at).Gap(6).Children(func() {
+					for i := at; i < at+7; i++ {
+						if i < n {
+							cell(i, 25)
+						} else {
+							blank(i, 25)
+						}
+					}
+				})
+			}
+		})
+		return
+	}
+	// The last column ends today; the first may begin partway down.
+	lead := (7 - n%7) % 7
+	ui.Row(c.Key("stats-days")).Gap(3).Children(func() {
+		for at := -lead; at < n; at += 7 {
+			ui.Column(c).Key(at).Grow(1).Basis(0).MinWidth(0).Gap(3).Children(func() {
+				for i := at; i < at+7; i++ {
+					if i >= 0 {
+						ui.Row(c).Key(i).Children(func() { cell(i, 12) })
+					} else {
+						ui.Row(c).Key(i).Children(func() { blank(i, 12) })
+					}
+				}
+			})
+		}
+	})
+}
+
+// statsPeak is the index of the largest count, the earliest of equals.
+func statsPeak(counts []int) int {
+	at := 0
+	for i, n := range counts {
+		if n > counts[at] {
+			at = i
+		}
+	}
+	return at
+}
+
+// statsHour is an hour of the day as the charts name it: 9 pm.
+func statsHour(h int) string {
+	switch {
+	case h == 0:
+		return "12 am"
+	case h < 12:
+		return itoa(h) + " am"
+	case h == 12:
+		return "12 pm"
+	}
+	return itoa(h-12) + " pm"
+}
+
+// statsWeekday names a day of the Monday-first week.
+func statsWeekday(i int) string { return time.Weekday((i + 1) % 7).String() }
+
+// statsMinutes is a listening time in minutes: 87 min.
+func statsMinutes(ms int64) string { return comma(int(ms/60_000)) + " min" }

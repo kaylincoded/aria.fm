@@ -1,0 +1,156 @@
+package window
+
+import (
+	"sync"
+	"time"
+
+	"aria.fm/internal/history"
+	"aria.fm/pkg/types"
+)
+
+// The fixture's listening history (aria.fm-wl67.4): fourteen months of
+// plays in a real play log held in memory, so the Stats page asks the
+// queries the live app asks and every period has its own answer.
+
+// fixtureStats is that log, filled the first time it is asked for.
+type fixtureStats struct {
+	once  sync.Once
+	store *history.Store
+	err   error
+	// end is the day the history runs to: the fixture's "now".
+	end time.Time
+	// plays, when set, are the log's plays in place of fixturePlays: none
+	// at all is the first day's state.
+	plays func(end time.Time) []history.Play
+}
+
+// fixtureListened is what the history plays, most played first. Each
+// artist beyond the fixture's own has an album of theirs.
+var fixtureListened = func() []types.Track {
+	by := func(artist int, t types.Track) types.Track {
+		a := fixtureRelatedOrder[artist]
+		t.Artists = []types.Artist{{ID: a.ID, URI: a.URI, Name: a.Name}}
+		return t
+	}
+	return []types.Track{
+		fixtureTrack("Pale Moonlight", "Creature In The Black Night", 220_000, 1),
+		fixtureTrack("Sleeptalk", "Sleeptalk (Deluxe)", 223_000, 0),
+		by(0, fixtureTrack("Afterlife", "The Greatest Mistake of My Life", 247_000, 3)),
+		fixtureTrack("Without Me", "Dark Sun", 224_000, 2),
+		by(1, fixtureTrack("Just Pretend", "The Death of Peace of Mind", 205_000, 4)),
+		by(2, fixtureTrack("Snowblood", "ERRA", 236_000, 5)),
+		fixtureTrack("Neon Grave", "Dark Sun", 240_000, 2),
+		by(3, fixtureTrack("Remember Me", "The Death We Seek", 231_000, 6)),
+		by(0, fixtureTrack("Coffin", "The Greatest Mistake of My Life", 262_000, 3)),
+		by(4, fixtureTrack("Shade Astray", "Heavener", 244_000, 7)),
+		fixtureTrack("Burial Plot", "Sleeptalk (Deluxe)", 205_000, 0),
+		by(5, fixtureTrack("Doomswitch", "Make Them Suffer", 215_000, 8)),
+		by(1, fixtureTrack("Like a Villain", "The Death of Peace of Mind", 209_000, 4)),
+		fixtureTrack("Midnight Lucidity", "Creature In The Black Night", 231_000, 1),
+		by(2, fixtureTrack("Gungrave", "ERRA", 251_000, 5)),
+		by(6, fixtureTrack("Trilogy", "Iridescent", 228_000, 9)),
+	}
+}()
+
+// fixtureStatsAlbums are the albums of fixtureListened the Album page's
+// fixture does not already have, for their covers.
+var fixtureStatsAlbums = func() map[string]*types.Album {
+	m := map[string]*types.Album{}
+	for _, t := range fixtureListened {
+		if _, known := fixtureAlbumMeta[t.Album.ID]; known || m[t.Album.ID] != nil {
+			continue
+		}
+		a := t.Album
+		a.Artists = t.Artists
+		m[a.ID] = &a
+	}
+	return m
+}()
+
+// statsLog is the fixture's play log, filled on first use.
+func (f *fixture) statsLog() (*history.Store, error) {
+	st := &f.stats
+	st.once.Do(func() {
+		if st.store, st.err = history.Open(":memory:"); st.err != nil {
+			return
+		}
+		plays := fixturePlays
+		if st.plays != nil {
+			plays = st.plays
+		}
+		_, st.err = st.store.RecordBatch(plays(st.end))
+	})
+	return st.store, st.err
+}
+
+// fixturePlays are the history's plays, up to end: more in the evening
+// than the morning and on a Saturday than a Monday, a day off now and
+// then, and one play in eight skipped before it counts. The same end gives
+// the same plays.
+func fixturePlays(end time.Time) []history.Play {
+	if end.IsZero() {
+		end = time.Now()
+	}
+	loc := end.Location()
+	// A small generator of its own, so the plays do not move with the
+	// standard library's.
+	seed := uint32(20261211)
+	next := func(n int) int {
+		seed = seed*1664525 + 1013904223
+		return int(seed>>8) % n
+	}
+	hours := []int{7, 8, 9, 9, 12, 13, 16, 17, 18, 18, 19, 19, 20, 20, 20, 21, 21, 21, 21, 22, 22, 23}
+	byWeekday := [7]int{9, 5, 6, 6, 7, 8, 12} // Sunday first
+	// The catalog's head is drawn more often than its tail.
+	pick := func() *types.Track {
+		i := min(next(len(fixtureListened)), next(len(fixtureListened)))
+		return &fixtureListened[i]
+	}
+	var plays []history.Play
+	for back := range 425 {
+		day := end.AddDate(0, 0, -back)
+		if next(9) == 0 {
+			continue
+		}
+		n := byWeekday[day.Weekday()] + next(5) - 2
+		for range n {
+			at := time.Date(day.Year(), day.Month(), day.Day(), hours[next(len(hours))], next(60), next(60), 0, loc)
+			if at.After(end) {
+				continue
+			}
+			t := pick()
+			p := history.Play{
+				Source: history.SourceApp, Provider: "fixture",
+				PlayedAtMs: at.UnixMilli(), MsPlayed: int64(t.DurationMs),
+				TrackRef: t.URI, TrackName: t.Name,
+				AlbumRef: t.Album.URI, AlbumName: t.Album.Name, DurationMs: int64(t.DurationMs),
+				Skipped: history.Known(false),
+			}
+			if next(8) == 0 {
+				p.MsPlayed, p.Skipped = 12_000, history.Known(true)
+			}
+			for _, a := range t.Artists {
+				p.Artists = append(p.Artists, history.Artist{Ref: a.URI, Name: a.Name})
+			}
+			plays = append(plays, p)
+		}
+	}
+	return plays
+}
+
+// StatsOverview answers from the fixture's play log.
+func (f *fixture) StatsOverview(q history.OverviewQuery) (*history.Overview, error) {
+	f.record("stats-overview")
+	if f.statsErr != nil {
+		return nil, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return nil, err
+	}
+	o, err := log.Overview(q)
+	if err != nil {
+		return nil, err
+	}
+	return &o, nil
+}
