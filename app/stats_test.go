@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"aria.fm/internal/history"
 	"aria.fm/internal/settings"
@@ -64,6 +65,45 @@ func TestStatsOverviewWithoutAPlayLog(t *testing.T) {
 	a, _, _, _ := lifecycleApp(t)
 	if o, err := a.StatsOverview(history.OverviewQuery{}); !errors.Is(err, ErrNoHistory) || o != nil {
 		t.Errorf("%+v, %v; want ErrNoHistory", o, err)
+	}
+}
+
+// aria.fm-wl67.9.
+
+func TestStatsRecapReadsThePlayLog(t *testing.T) {
+	r := newHistoryRig(t)
+	h, err := r.a.playLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := r.now.UnixMilli()
+	for i, ms := range []int64{200_000, 40_000, 5_000} { // the last is too short to count
+		if _, err := h.Record(history.Play{
+			Source: history.SourceApp, Provider: "test", PlayedAtMs: at + int64(i)*300_000, MsPlayed: ms,
+			TrackRef: "track:a", TrackName: "A",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	week := history.PeriodAt(history.Week, r.now, r.now.Location(), time.Monday)
+	got, err := r.a.StatsRecap(history.RecapQuery{Period: week, Now: r.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Totals.Count != 2 || got.Totals.Ms != 240_000 || got.Held != 3 || !got.Running || len(got.Days) != 7 {
+		t.Errorf("recap %+v, want 2 counted plays of 240 s in a running week of 7 days, 3 held", got)
+	}
+	// The week before had none of it.
+	got, err = r.a.StatsRecap(history.RecapQuery{Period: week.Prev(), Now: r.now})
+	if err != nil || got.Totals.Count != 0 || got.Running || got.Held != 3 {
+		t.Errorf("the week before: %+v, %v", got, err)
+	}
+}
+
+func TestStatsRecapWithoutAPlayLog(t *testing.T) {
+	a, _, _, _ := lifecycleApp(t)
+	if got, err := a.StatsRecap(history.RecapQuery{}); !errors.Is(err, ErrNoHistory) || got != nil {
+		t.Errorf("%+v, %v; want ErrNoHistory", got, err)
 	}
 }
 

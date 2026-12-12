@@ -37,6 +37,20 @@ func (a *App) StatsOverview(q history.OverviewQuery) (*history.Overview, error) 
 	return &o, nil
 }
 
+// StatsRecap is the Stats page's Recap of one week, month or year
+// (aria.fm-wl67.9).
+func (a *App) StatsRecap(q history.RecapQuery) (*history.Recap, error) {
+	h, err := a.playLog()
+	if err != nil {
+		return nil, err
+	}
+	r, err := h.Recap(q)
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
 // StatsRecents is one page of the Stats page's Recents tab: the plays q
 // selects, newest first, and what each of their days came to on the clock
 // of loc (aria.fm-wl67.7).
