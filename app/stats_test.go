@@ -161,3 +161,43 @@ func TestRecentsAndRemovingWithoutAPlayLog(t *testing.T) {
 		t.Errorf("removing with no log: %v", err)
 	}
 }
+
+// aria.fm-wl67.8.
+
+func TestStatsOwnAndTrackPlaysReadThePlayLog(t *testing.T) {
+	r := newHistoryRig(t)
+	h, err := r.a.playLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := r.now.UnixMilli()
+	for i, ms := range []int64{200_000, 40_000, 5_000} { // the last is too short to count
+		if _, err := h.Record(history.Play{
+			Source: history.SourceApp, Provider: "test", PlayedAtMs: at + int64(i)*300_000, MsPlayed: ms,
+			TrackRef: "track:a", TrackName: "A", AlbumRef: "album:x", AlbumName: "X",
+			Artists: []history.Artist{{Ref: "artist:a", Name: "Ay"}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []history.OwnQuery{{ArtistRef: "artist:a"}, {AlbumRef: "album:x"}} {
+		got, err := r.a.StatsOwn(q)
+		if err != nil || got == nil || got.Count != 2 || got.Ms != 240_000 || got.FirstMs != at || got.Rank != 1 {
+			t.Errorf("%+v: %+v, %v; want 2 counted plays of 240 s from the first, ranked first", q, got, err)
+		}
+	}
+	plays, err := r.a.StatsTrackPlays([]string{"track:a", "track:b"})
+	if err != nil || len(plays) != 1 || plays["track:a"] != 2 {
+		t.Errorf("track plays %v, %v; want track a twice and nothing else", plays, err)
+	}
+}
+
+func TestStatsOwnWithoutAPlayLog(t *testing.T) {
+	a, _, _, _ := lifecycleApp(t)
+	if got, err := a.StatsOwn(history.OwnQuery{ArtistRef: "artist:a"}); !errors.Is(err, ErrNoHistory) || got != nil {
+		t.Errorf("%+v, %v; want ErrNoHistory", got, err)
+	}
+	if got, err := a.StatsTrackPlays([]string{"track:a"}); !errors.Is(err, ErrNoHistory) || got != nil {
+		t.Errorf("%v, %v; want ErrNoHistory", got, err)
+	}
+}
