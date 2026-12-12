@@ -1,6 +1,7 @@
 package window
 
 import (
+	"image/color"
 	"slices"
 	"strings"
 	"testing"
@@ -178,6 +179,67 @@ func TestHoveringADayMovesNoDay(t *testing.T) {
 		for _, day := range days {
 			if now := place(t, tt, day); now != before[day] {
 				t.Errorf("%s: with the pointer on %q, %q went from %+v to %+v", period, days[len(days)/2], day, before[day], now)
+			}
+		}
+	}
+}
+
+// What scrolls under the header stands in the header's own margins: a
+// Recents day begins where the tabs do, in from them by a row's padding.
+func TestTheFeedStandsUnderItsHeader(t *testing.T) {
+	for _, w := range []int{1280, 420} {
+		_, tt := statsShort(t, w, 900)
+		tap(t, tt, "Recents")
+		texts := feed(t, tt)
+		i := slices.IndexFunc(texts, func(text string) bool { return strings.Contains(text, " PLAY") })
+		if i < 1 {
+			t.Fatalf("%d wide: no day in %q", w, texts)
+		}
+		tab, day := place(t, tt, "Overview"), place(t, tt, texts[i-1])
+		if day.X != tab.X+8 {
+			t.Errorf("%d wide: the first day begins at %v and the tabs at %v, want the day 8 in from them", w, day.X, tab.X)
+		}
+	}
+}
+
+// The filter is the Library's 208 beside the tabs, and as wide as the page
+// under them.
+func TestTheHistoryFilterFillsANarrowPage(t *testing.T) {
+	for _, w := range []int{1280, 420} {
+		_, tt := statsShort(t, w, 900)
+		tap(t, tt, "Recents")
+		field, tab := place(t, tt, "Filter history"), place(t, tt, "Overview")
+		// The field's text stands inside its pill: the icon, the padding
+		// and the key cap take the rest.
+		switch {
+		case w >= bpSM && field.W >= 208:
+			t.Errorf("%d wide: the filter's text is %v across, in a pill of 208", w, field.W)
+		case w < bpSM && field.X+field.W < float32(w)-90:
+			t.Errorf("%d wide: the filter ends at %v, and the page is %d wide", w, field.X+field.W, w)
+		}
+		if w < bpSM && field.Y < tab.Y+tab.H {
+			t.Errorf("%d wide: the filter is at %+v, beside the tabs at %+v", w, field, tab)
+		}
+	}
+}
+
+// The tab in front has a ground behind its name, and the others none.
+func TestTheTabInFrontHasAGround(t *testing.T) {
+	_, tt := statsShort(t, 1280, 900)
+	ground := func(tab string) color.RGBA {
+		t.Helper()
+		r := place(t, tt, tab)
+		// Inside the pill's padding, left of its name.
+		return tt.Image().RGBAAt(int(r.X)+4, int(r.Y+r.H/2))
+	}
+	for _, front := range []string{"Overview", "Recents", "Recap"} {
+		tap(t, tt, front)
+		// The pointer is on the tab it pressed, which does not change its
+		// ground.
+		lit := ground(front)
+		for _, other := range []string{"Overview", "Recents", "Recap"} {
+			if other != front && ground(other) == lit {
+				t.Errorf("with %s in front, %s has the same ground (%v)", front, other, lit)
 			}
 		}
 	}
