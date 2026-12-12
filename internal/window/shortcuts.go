@@ -141,6 +141,11 @@ func (s *Shell) keymap(c *ui.Context) {
 		s.nav.back()
 		return
 	}
+	// Alt+Right goes forward again, under the same rule (aria.fm-0hrx.11).
+	if c.Shortcut(ui.Alt, ui.KeyRight) && s.nav.canForward() && !s.overlaid() {
+		s.nav.forward()
+		return
+	}
 	// The compact bar's More sheet takes Escape before anything else does,
 	// and alone: NowPlayingBar's listener captures the key and stops it, or
 	// the press would also close lyrics or pop the page under the sheet

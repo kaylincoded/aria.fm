@@ -370,7 +370,7 @@ func (s *Shell) dropPlaylist(id string) {
 	s.forget("playlist-rest:" + id)
 	s.invalidateSaved(libPlaylist, id)
 	if r := s.nav.current(); r.kind == "playlist" && r.id == id {
-		s.nav.back()
+		s.nav.drop()
 	}
 }
 

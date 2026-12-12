@@ -10,11 +10,14 @@ import (
 
 // sidebar is Sidebar.tsx: 224px with labels, a 56px rail of icons, or the
 // drawer below xs.
-func (s *Shell) sidebar(c *ui.Context, rail, drawer bool) {
+func (s *Shell) sidebar(c *ui.Context, w float32, rail, drawer bool) {
 	k := &s.k
 	width := float32(sidebarW)
-	if rail {
+	switch {
+	case rail:
 		width = railW
+	case !drawer:
+		width = s.sidebarWidth(w)
 	}
 	ui.Column(c).Width(width).Shrink(0).Background(k.Card).BorderWidth(0, 1, 0, 0).BorderColor(k.Border).Children(func() {
 		// Brand band: BackBar's geometry, so both share one rule.
@@ -168,6 +171,45 @@ func (s *Shell) sidebar(c *ui.Context, rail, drawer bool) {
 				})
 			})
 		})
+	})
+}
+
+// backForward is the strip's pair: Back with its word, as it has always
+// read, and Forward as its chevron.
+func (s *Shell) backForward(c *ui.Context) {
+	k := &s.k
+	step := func(key, label, tip string, can bool) ui.Element {
+		b := ui.ButtonBase(c.Key(key)).PaddingY(4).Radius(rounded).Label(label).Disabled(!can)
+		if can {
+			b.Tooltip(tip)
+		} else {
+			b.Opacity(0.3)
+		}
+		return b
+	}
+	ink := func(b ui.Element, can bool) ui.Color {
+		if can && b.Hovered() {
+			return k.Foreground
+		}
+		return k.MutedForeground
+	}
+	back := step("back", "Back", "Back (Esc)", s.nav.canBack()).PaddingX(8).MarginStart(-4)
+	if back.Clicked() {
+		s.nav.back()
+	}
+	back.Children(func() {
+		at := ink(back, s.nav.canBack())
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, icon("chevron-left")).FontSize(16).TextColor(at)
+			textXS.on(ui.Text(c, "Back")).TextColor(at)
+		})
+	})
+	fwd := step("forward", "Forward", "Forward (Alt+Right)", s.nav.canForward()).PaddingX(4)
+	if fwd.Clicked() {
+		s.nav.forward()
+	}
+	fwd.Children(func() {
+		ui.Icon(c, icon("chevron-right")).FontSize(16).TextColor(ink(fwd, s.nav.canForward()))
 	})
 }
 
@@ -326,22 +368,12 @@ func (s *Shell) backBar(c *ui.Context, w float32, controls bool) {
 				s.navOpen = true
 			}
 		}
-		if s.nav.canBack() {
-			b := ui.ButtonBase(c.Key("back")).PaddingX(8).PaddingY(4).MarginStart(-4).Radius(rounded).Label("Back").Tooltip("Back (Esc)")
-			ink := k.MutedForeground
-			if b.Hovered() {
-				ink = k.Foreground
-			}
-			if b.Clicked() {
-				s.nav.back()
-			}
-			b.Children(func() {
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, icon("chevron-left")).FontSize(16).TextColor(ink)
-					textXS.on(ui.Text(c, "Back")).TextColor(ink)
-				})
-			})
-		}
+		// Back and Forward stand in the strip whatever the page, dimmed
+		// with nowhere to go, so neither moves as pages come and go
+		// (aria.fm-0hrx.11). They are the strip's and not the sidebar's:
+		// the strip is there at every width and beside the rail, and a
+		// second Back in the sidebar would say the same thing twice.
+		s.backForward(c)
 		if w < bpXS {
 			ui.Spacer(c)
 			if s.glyphPad(c, "bar-search", "search", "Search", 16, 4, k.MutedForeground).Clicked() {

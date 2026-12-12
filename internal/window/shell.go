@@ -34,6 +34,15 @@ const (
 	bandH     = 40 // BackBar's h-10, which the sidebar's brand band matches
 	sidebarW  = 224
 	railW     = 56
+	// The labeled sidebar's width is the listener's, between these
+	// (aria.fm-0hrx.11): under the first its footer's readouts no longer
+	// fit, and over the second it is wider than anything in it. What they
+	// add to it gives way before the page is left less than
+	// sidebarPageMin, and a press of the arrows moves it by sidebarStep.
+	sidebarMin     = 200
+	sidebarMax     = 360
+	sidebarPageMin = 480
+	sidebarStep    = 16
 )
 
 // Shell is App.tsx: the signed-in layout — Sidebar | BackBar over the page
@@ -198,7 +207,10 @@ func (s *Shell) view(c *ui.Context) {
 		// (aria.fm-i24e.19.41).
 		ui.Row(c.Key("content-row")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			if w >= bpXS {
-				s.sidebar(c, s.sidebarCollapsed(w), false)
+				s.sidebar(c, w, s.sidebarCollapsed(w), false)
+				// Placed by hand, the sidebar's edge stands over the column
+				// beside it, so the edge is pressed and not what is under.
+				s.sidebarEdge(c, w)
 			}
 			ui.Column(c.Key("content")).Grow(1).MinWidth(0).Children(func() {
 				s.connectionBanner(c, w)
@@ -493,7 +505,7 @@ func (s *Shell) pageWidth(w float32) float32 {
 	case s.sidebarCollapsed(w):
 		return w - railW
 	}
-	return w - sidebarW
+	return w - s.sidebarWidth(w)
 }
 
 // navDrawer is App.tsx's off-canvas nav below xs: the full sidebar over the
@@ -527,7 +539,7 @@ func (s *Shell) navDrawer(c *ui.Context, w float32) {
 		// top and bottom.
 		ui.Row(c).Key("drawer").Absolute().Top(0).Left(0).Bottom(0).AlignItems(ui.Stretch).
 			Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
-			s.sidebar(c, false, true)
+			s.sidebar(c, w, false, true)
 		})
 	})
 }

@@ -51,6 +51,9 @@ type nav struct {
 	// left are the slots of the pages that have left the stack and whose
 	// state the shell has yet to drop (dropLeftPages).
 	left []string
+	// ahead are the pages Back has left, the nearest last: Forward opens
+	// them again, until a page is opened some other way (aria.fm-0hrx.11).
+	ahead []route
 }
 
 func newNav() nav { return nav{stack: []route{{kind: "library"}}} }
@@ -58,6 +61,7 @@ func newNav() nav { return nav{stack: []route{{kind: "library"}}} }
 func (n *nav) current() route   { return n.stack[len(n.stack)-1] }
 func (n *nav) primary() string  { return n.stack[0].kind }
 func (n *nav) canBack() bool    { return len(n.stack) > 1 }
+func (n *nav) canForward() bool { return len(n.ahead) > 0 }
 func (n *nav) details() []route { return n.stack[1:] }
 
 // navigate pushes r, unless it is the page already in front: clicking the
@@ -68,6 +72,14 @@ func (n *nav) navigate(r route) {
 	if len(n.stack) > 0 && n.stack[len(n.stack)-1].key() == r.key() {
 		return
 	}
+	// A page opened by hand is a new way on: the old one is gone, as a
+	// browser's is.
+	n.ahead = nil
+	n.push(r)
+}
+
+// push puts r in front of the stack.
+func (n *nav) push(r route) {
 	n.dir, n.gen = "push", n.gen+1
 	r.dup = 0
 	for _, below := range n.stack {
@@ -78,14 +90,34 @@ func (n *nav) navigate(r route) {
 	n.stack = append(n.stack, r)
 }
 
-// back pops the front page. PageStack unmounts a popped card, so what the
-// page kept goes with it (aria.fm-i24e.19.27).
+// back pops the front page, which Forward then opens again. PageStack
+// unmounts a popped card, so what the page kept goes with it
+// (aria.fm-i24e.19.27): the page Forward opens starts fresh.
 func (n *nav) back() {
+	if len(n.stack) > 1 {
+		n.ahead = append(n.ahead, n.stack[len(n.stack)-1])
+	}
+	n.drop()
+}
+
+// drop pops the front page for good: a page whose subject is gone, as a
+// deleted playlist's, is not one to go forward to.
+func (n *nav) drop() {
 	n.dir, n.gen = "pop", n.gen+1
 	if len(n.stack) > 1 {
 		n.left = append(n.left, n.stack[len(n.stack)-1].slot())
 		n.stack = n.stack[:len(n.stack)-1]
 	}
+}
+
+// forward opens the page Back last left.
+func (n *nav) forward() {
+	if len(n.ahead) == 0 {
+		return
+	}
+	r := n.ahead[len(n.ahead)-1]
+	n.ahead = n.ahead[:len(n.ahead)-1]
+	n.push(r)
 }
 
 // reset returns to a primary route, dropping every detail page.
@@ -94,6 +126,8 @@ func (n *nav) reset(kind string) {
 	if len(n.stack) == 1 && n.stack[0].kind == kind {
 		return
 	}
+	// Another section, or its top from a page inside it, is a new way on.
+	n.ahead = nil
 	for _, r := range n.stack[1:] {
 		n.left = append(n.left, r.slot())
 	}
