@@ -65,6 +65,11 @@ type HistorySettings struct {
 //     the Spotify clients' "auto" so the default sound didn't change in the
 //     same release as an ABI break.
 //
+//   - VolumeLevel: how loud normalization aims, "loud" or "quiet"; empty
+//     and anything else is normal, the level a file from before the choice
+//     already played at (aria.fm-0hrx.17). It does nothing while
+//     Normalisation is off.
+//
 //   - ExplicitOff: skip songs the service marks explicit. The zero value
 //     plays them, so older files need no migration and nothing changes
 //     for anyone who has not asked (aria.fm-0hrx.14). This is aria.fm's
@@ -73,6 +78,7 @@ type PlaybackSettings struct {
 	Autoplay      string `json:"autoplay"`
 	Normalisation string `json:"normalisation"`
 	ExplicitOff   bool   `json:"explicit_off,omitempty"`
+	VolumeLevel   string `json:"volume_level,omitempty"`
 }
 
 // UISettings holds interface preferences.
@@ -134,9 +140,12 @@ type CacheSettings struct {
 //     volume is pinned to 100%; this value attenuates locally only.
 //
 //   - EQ: the optional 10-band parametric equalizer (see internal/audio/eq).
+//
+//   - Mono: play the mean of the two channels in both (aria.fm-0hrx.17).
 type AudioSettings struct {
 	VolumePercent int        `json:"volume_percent"`
 	EQ            EQSettings `json:"eq"`
+	Mono          bool       `json:"mono,omitempty"`
 }
 
 // EQSettings holds the parametric-EQ preference (aria.fm-q47y).

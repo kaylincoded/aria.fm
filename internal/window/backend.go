@@ -95,10 +95,16 @@ type Backend interface {
 	SetAutoplay(mode string) error
 	SetEQ(enabled bool, preset string, gains []float64) error
 	SetHotkeyHints(mode string) error
+	// SetMonoAudio plays the mean of the two channels in both
+	// (aria.fm-0hrx.17).
+	SetMonoAudio(on bool) error
 	SetNormalisation(mode string) error
 	SetRepeat(state string) error
 	SetShuffle(on bool) error
 	SetTheme(ref string) error
+	// SetVolumeLevel is how loud normalization aims: "loud", "normal" or
+	// "quiet" (aria.fm-0hrx.17).
+	SetVolumeLevel(level string) error
 	SetVolume(percent int) error
 	SetWhatsNewAutoShow(on bool) error
 	SettingsPath() string

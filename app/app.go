@@ -138,7 +138,9 @@ type App struct {
 	audio     *audio.Player
 	// liveEQ takes the EQ in place of audio's; a field so a test can see
 	// what the player is handed without an audio device.
-	liveEQ    func(gains []float64)
+	liveEQ func(gains []float64)
+	// liveMono takes mono audio in place of audio's, as liveEQ does.
+	liveMono  func(on bool)
 	cacheRoot string
 	settings  *settings.Store
 	metaStore *store.Store
@@ -261,7 +263,9 @@ func (a *App) autoplayPreference() string {
 // written by a newer build should not change what this one sounds like.
 func (a *App) normalisationPreference() librespot.Normalisation {
 	mode := librespot.NormalisationOff
+	pregain := pregainNormal
 	if a.settings != nil {
+		pregain = pregainFor(a.settings.Get().Playback.VolumeLevel)
 		switch a.settings.Get().Playback.Normalisation {
 		case "auto":
 			mode = librespot.NormalisationAuto
@@ -273,7 +277,7 @@ func (a *App) normalisationPreference() librespot.Normalisation {
 	}
 	return librespot.Normalisation{
 		Mode:          mode,
-		PregainDB:     librespot.NormalisationPregainDefault,
+		PregainDB:     pregain,
 		ThresholdDBFS: librespot.NormalisationThresholdDefault,
 	}
 }
@@ -311,6 +315,7 @@ func (a *App) Startup() {
 		s := a.settings.Get()
 		a.audio.SetVolume(float64(s.Audio.VolumePercent) / 100.0)
 		a.applyEQ(s.Audio.EQ)
+		a.applyMono(s.Audio.Mono)
 	}
 	a.startMPRIS()
 	// The loops live as long as the app: a panic in one ends it rather

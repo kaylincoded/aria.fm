@@ -15,6 +15,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
 
 	"aria.fm/internal/audio/eq"
 )
@@ -34,6 +35,8 @@ type Player struct {
 	be    backend
 	pipeW *io.PipeWriter
 	eq    *eq.Equalizer
+	// mono is whether Write folds the two channels into one (mono.go).
+	mono atomic.Bool
 
 	mu     sync.Mutex
 	closed bool
@@ -53,11 +56,14 @@ func New() (*Player, error) {
 }
 
 // Write pushes PCM bytes through the EQ (a bypass when all bands are flat)
-// into the pipe the backend reads from. Blocks until the backend drains
+// and, with mono on, the downmix, into the pipe the backend reads from. Blocks until the backend drains
 // enough space. Returns io.ErrClosedPipe after Close. Safe to call from any
 // goroutine.
 func (p *Player) Write(b []byte) (int, error) {
 	p.eq.ProcessS16LE(b)
+	if p.mono.Load() {
+		downmixS16LE(b)
+	}
 	return p.pipeW.Write(b)
 }
 
