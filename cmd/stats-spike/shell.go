@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strconv"
 	"time"
 
@@ -43,6 +44,9 @@ type Shell struct {
 	// clock sets at midnight, which the spike leaves out.
 	today time.Time
 	statsView
+	// cardMin is the narrowest an artist's or album's card may be, which
+	// the owner tunes while the spike runs (aria.fm-gt8g.1).
+	cardMin *ui.Signal[float32]
 	// wanted is the key the Overview was last asked for and drawn the key
 	// of the answer it shows, for the spike's tests to wait on.
 	wanted, drawn statsKey
@@ -51,6 +55,7 @@ type Shell struct {
 func newShell(store *history.Store, today time.Time) *Shell {
 	return &Shell{
 		k: theme.AriaTokens, store: store, today: today,
+		cardMin: ui.NewSignal(statsCardMinOf(os.Getenv("STATS_SPIKE_CARD_MIN"))),
 		statsView: statsView{
 			span: ui.NewSignal(history.SpanFourWeeks),
 			by:   ui.NewSignal(history.ByCount),

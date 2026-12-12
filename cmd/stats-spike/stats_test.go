@@ -307,3 +307,67 @@ func TestAQuickResizeChurnsNothing(t *testing.T) {
 		})
 	}
 }
+
+// The artists' and albums' cards are as many to a row as fit at least
+// cardMin wide each, two at the least, and keep their column's width at
+// the left when the period has fewer than fit. ']' and '[' change the
+// least width by 10, which the header reads out (aria.fm-gt8g.1).
+func TestStatsCardsSizeByAMinimumWidth(t *testing.T) {
+	s := spikeShell(t)
+	tt := ui.NewTester(s.root, 2410, 1000)
+	defer tt.Close()
+	settle(t, tt, s, "Top artists")
+	first, ok := tt.Find("Dayseeker")
+	second, ok2 := tt.Find("Holding Absence")
+	if !ok || !ok2 {
+		t.Fatalf("no artist cards; texts %q", tt.Texts())
+	}
+	if first.W < 180 || first.W > 210 {
+		t.Errorf("at 2410 a card is %.1f wide, want 180 to 210", first.W)
+	}
+	if gap := second.X - first.X - first.W; gap < 19.5 || gap > 20.5 {
+		t.Errorf("cards %.1f apart, want 20", gap)
+	}
+	if left := first.X; left != libraryPadX(2410) {
+		t.Errorf("the first card is at %.1f, want the page's padding %v", left, libraryPadX(2410))
+	}
+	if !tt.HasText("card ≥ 180 px") {
+		t.Errorf("no readout of the cards' least width; texts %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyBracketRight)
+	tt.Key(0, ui.KeyBracketRight)
+	if v := s.cardMin.Peek(); v != 200 || !tt.HasText("card ≥ 200 px") {
+		t.Errorf("']' twice: least %v, want 200", v)
+	}
+	if w, _ := tt.Find("Dayseeker"); w.W < 200 {
+		t.Errorf("at least 200, a card is %.1f wide", w.W)
+	}
+	for range 30 {
+		tt.Key(0, ui.KeyBracketLeft)
+	}
+	if v := s.cardMin.Peek(); v != statsCardLeast {
+		t.Errorf("'[' 30 times: least %v, want %v", v, float32(statsCardLeast))
+	}
+	save(t, tt, "cards-2410.png")
+
+	for _, c := range []struct {
+		w    float32
+		cols int
+	}{{420, 2}, {2410, 11}, {3840, 19}} {
+		if n := statsColumns(c.w, statsCardMin); n != c.cols {
+			t.Errorf("at %v, %d columns, want %d", c.w, n, c.cols)
+		}
+	}
+	tt.Resize(420, 1000)
+	s.cardMin.Set(statsCardMin)
+	settle(t, tt, s, "Top artists")
+	a, _ := tt.Find("Dayseeker")
+	b, _ := tt.Find("Holding Absence")
+	if b.X <= a.X {
+		t.Errorf("at 420: cards at %v and %v", a, b)
+	}
+	if per := (statsInner(420) - 20) / 2; a.W < per-1 || a.W > per+1 {
+		t.Errorf("at 420 a card is %.1f wide, want two to a row, %.1f", a.W, per)
+	}
+	save(t, tt, "cards-420.png")
+}

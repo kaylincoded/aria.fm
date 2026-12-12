@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -94,8 +95,9 @@ const (
 	// lists, and the rest of the fifty its Play button plays.
 	statsTopTracks = 50
 	statsTrackRows = 10
-	// statsCards is the widest row of artist or album cards.
-	statsCards = 6
+	// statsCards is how many artists and albums the page asks for: as
+	// many cards as a row of the narrowest stands in at 3840 wide.
+	statsCards = 24
 	// statsBars is the height of a bar chart's tallest bar.
 	statsBars = 120
 )
@@ -115,12 +117,48 @@ const statsTotalMin = 160
 // bar (component_chrome.go).
 const scrollGutter = 10
 
-// statsColumns is how many artist or album cards stand in a row.
-func statsColumns(w float32) int {
-	if w >= 1280 {
-		return statsCards
+// statsColumns is how many artist or album cards stand in a row: as many
+// as fit with each card least wide or more, 20 apart, and two at the
+// least. A card is then between least and about least·(n+1)/n wide
+// (aria.fm-gt8g.1: six at most made each card some 375 wide at 2410).
+func statsColumns(w, least float32) int {
+	const gap = 20
+	return max(2, int((statsInner(w)+gap)/(least+gap)))
+}
+
+// The narrowest a card may be, which ']' and '[' change in steps while the
+// spike runs, within these limits.
+const (
+	statsCardMin                  = 180
+	statsCardLeast, statsCardMost = 120, 320
+	statsCardStep                 = 10
+)
+
+// statsCardMinOf is the narrowest a card may be as STATS_SPIKE_CARD_MIN
+// says, within the limits, or statsCardMin.
+func statsCardMinOf(env string) float32 {
+	v, err := strconv.ParseFloat(strings.TrimSpace(env), 32)
+	if err != nil {
+		return statsCardMin
 	}
-	return gridColumns(w)
+	return min(max(float32(v), statsCardLeast), statsCardMost)
+}
+
+// statsCardKeys are ']' and '[', which widen and narrow the cards'
+// least width while the spike runs, and the readout of it in the header.
+func (s *Shell) statsCardKeys() {
+	step := func(by float32) func() {
+		return func() {
+			s.cardMin.Update(func(v float32) float32 { return min(max(v+by, statsCardLeast), statsCardMost) })
+		}
+	}
+	ui.Shortcut(0, ui.KeyBracketRight, step(statsCardStep))
+	ui.Shortcut(0, ui.KeyBracketLeft, step(-statsCardStep))
+}
+
+func (s *Shell) statsCardReadout() {
+	text11.on(ui.Text(func() string { return "card ≥ " + itoa(int(s.cardMin.Get())) + " px" })).Key("stats-card-min").
+		Style(style.Font(fontMono), style.FontFeatures("tnum"), style.TextColor(theme.WithAlpha(s.k.MutedForeground, 0.6)), style.NoWrap(true), style.AlignSelf(style.Center))
 }
 
 // The page's layout follows the window's width. Only the page's frame is
@@ -173,6 +211,7 @@ func (s *Shell) statsPage() {
 		return s.statsOverviewOf(k, today)
 	})
 	scroll := ui.NewScrollState()
+	s.statsCardKeys()
 	// The page as a whole is made anew only where its frame changes, at
 	// sm (padding, the period's custom choice). Below it every step of the
 	// layout is a binding, so a breakpoint remakes nothing (aria.fm-gt8g.1).
@@ -180,7 +219,12 @@ func (s *Shell) statsPage() {
 		s.layouts++
 		w := size.Peek().Width
 		px := libraryPadX(w)
-		s.statsFrame(w, func() { s.statsPlayButton(res) }, func() {
+		s.statsFrame(w, func() {
+			ui.Row().Key("stats-side").Style(style.Gap(16), style.Align(style.Center)).Children(func() {
+				s.statsCardReadout()
+				s.statsPlayButton(res)
+			})
+		}, func() {
 			s.statsChoices(w, today)
 		}, func() {
 			ui.ScrollView().Key("stats-scroll").TrackScroll(scroll).Style(style.Grow(1), style.MinHeight(0), style.Padding(statsBodyTop, px+scrollGutter, 48, px)).Children(func() {
@@ -433,7 +477,7 @@ func (s *Shell) statsOverview(r *statsResult, today time.Time, w float32, size u
 	// The artists' and albums' rows hold every card they have; a step of
 	// their column count shows or hides the cards at the end, and the rest
 	// stay as they are (aria.fm-gt8g.1).
-	cols := ui.NewMemo(func() int { return statsColumns(width()) })
+	cols := ui.NewMemo(func() int { return statsColumns(width(), s.cardMin.Get()) })
 	if len(o.Artists) > 0 {
 		s.statsSection(history.KindArtists, "Top artists", "", 16, o.Totals.Artists, func() int { return min(len(o.Artists), cols.Get()) }, func() {
 			s.statsCardRow("stats-artists", cols, len(o.Artists), func(i int) { s.statsArtistCard(&o.Artists[i], i+1, by) })
