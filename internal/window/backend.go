@@ -107,6 +107,7 @@ type Backend interface {
 	StatsRecap(q history.RecapQuery) (*history.Recap, error)
 	StatsOwn(q history.OwnQuery) (*history.Own, error)
 	StatsTrackPlays(refs []string) (map[string]int, error)
+	StatsFirstPlay() (int64, error)
 	SetKeepHistory(on bool) error
 	HistoryCount() (int, error)
 	ExportHistory(path string) (int, error)

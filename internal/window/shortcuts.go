@@ -153,7 +153,7 @@ func (s *Shell) keymap(c *ui.Context) {
 	// Lyrics takes Escape before the nav stack, except under overlays that
 	// handle Escape themselves, so one press never closes two things
 	// (aria.fm-df1h).
-	if bare(c, ui.KeyEscape) && !s.menu.open && !s.preferencesOpen && !s.whatsNewOpen() {
+	if bare(c, ui.KeyEscape) && !s.menu.open && !s.dates.open && !s.preferencesOpen && !s.whatsNewOpen() {
 		switch {
 		case s.lyricsOpen:
 			s.lyricsOpen = false

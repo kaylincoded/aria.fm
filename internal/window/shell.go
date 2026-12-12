@@ -235,6 +235,7 @@ func (s *Shell) view(c *ui.Context) {
 				s.drawToasts(c)
 			}
 		}
+		s.drawDates(c)
 		s.drawMenu(c)
 	})
 }

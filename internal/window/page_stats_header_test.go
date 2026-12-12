@@ -97,6 +97,7 @@ func TestStatsAndTheLibraryShareAHeader(t *testing.T) {
 		s, tt := statsShort(t, w, 900)
 		tap(t, tt, "Recents")
 		title, tab, filter := place(t, tt, "Stats"), place(t, tt, "Overview"), place(t, tt, "Filter history")
+		jump := place(t, tt, "Jump to a date")
 		s.nav.reset("library")
 		arrive(tt)
 		libTitle, libTab, libFilter := place(t, tt, "Library"), place(t, tt, "Songs"), place(t, tt, "Filter library")
@@ -107,7 +108,21 @@ func TestStatsAndTheLibraryShareAHeader(t *testing.T) {
 		if tab.H != libTab.H || tab.X != libTab.X {
 			t.Errorf("%d wide: the first Stats tab is at %+v and the Library's at %+v", w, tab, libTab)
 		}
-		if filter.W != libFilter.W || filter.H != libFilter.H || filter.X != libFilter.X {
+		// The history's filter has the way to a date beside it
+		// (aria.fm-wl67.18): the two end where the Library's filter ends.
+		// Beside the tabs the filter is the Library's size; under them the
+		// two share the Library's line, the filter from where the
+		// Library's begins.
+		// A filter's words end short of its field by the same room in
+		// both; the button's are a line inside its pill, a gap from the
+		// field.
+		const line, gap = 1, 8
+		room := jump.X - line - gap - (filter.X + filter.W)
+		end, libEnd := jump.X+jump.W+line, libFilter.X+libFilter.W+room
+		if filter.H != libFilter.H || room < 0 || end < libEnd-0.5 || end > libEnd+0.5 {
+			t.Errorf("%d wide: the history filter is at %+v with the way to a date at %+v, and the Library's at %+v", w, filter, jump, libFilter)
+		}
+		if w >= bpSM && filter.W != libFilter.W || w < bpSM && filter.X != libFilter.X {
 			t.Errorf("%d wide: the history filter is at %+v and the Library's at %+v", w, filter, libFilter)
 		}
 	}
@@ -202,8 +217,9 @@ func TestTheFeedStandsUnderItsHeader(t *testing.T) {
 	}
 }
 
-// The filter is the Library's 208 beside the tabs, and as wide as the page
-// under them.
+// The filter is the Library's 208 beside the tabs. Under them it takes the
+// page's width with the way to a date (aria.fm-wl67.18): the filter all of
+// it that the button leaves.
 func TestTheHistoryFilterFillsANarrowPage(t *testing.T) {
 	for _, w := range []int{1280, 420} {
 		_, tt := statsShort(t, w, 900)
@@ -214,8 +230,14 @@ func TestTheHistoryFilterFillsANarrowPage(t *testing.T) {
 		switch {
 		case w >= bpSM && field.W >= 208:
 			t.Errorf("%d wide: the filter's text is %v across, in a pill of 208", w, field.W)
-		case w < bpSM && field.X+field.W < float32(w)-90:
-			t.Errorf("%d wide: the filter ends at %v, and the page is %d wide", w, field.X+field.W, w)
+		case w < bpSM:
+			jump := place(t, tt, "Jump to a date")
+			// The button ends where the page does, and the filter's pill
+			// a gap before the button.
+			right := float32(w) - libraryPadX(float32(w)) - scrollGutter
+			if end := jump.X + jump.W + 1; end < right-0.5 || end > right+0.5 || field.X+field.W < jump.X-60 {
+				t.Errorf("%d wide: the filter ends at %v and the way to a date is at %+v; the page ends at %v", w, field.X+field.W, jump, right)
+			}
 		}
 		if w < bpSM && field.Y < tab.Y+tab.H {
 			t.Errorf("%d wide: the filter is at %+v, beside the tabs at %+v", w, field, tab)

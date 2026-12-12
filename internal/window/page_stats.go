@@ -42,6 +42,11 @@ type statsState struct {
 	// month is how many months before this one the day calendar shows,
 	// where it shows a month at a time (page_stats_calendar.go).
 	month int
+	// custom is that the period is the listener's own, from and to its
+	// first and last days at noon (aria.fm-wl67.18). span is kept under
+	// it: it is the preset the page returns to.
+	custom   bool
+	from, to time.Time
 	// asked is that the name the page was opened for has been put in the
 	// Recents filter, which is the reader's to change from then on.
 	asked bool
@@ -120,8 +125,16 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 	today := c.Now()
 	loc := today.Location()
 	cur, prev, hasPrev := history.SpanRange(st.span, today, loc)
+	period := fmt.Sprint(int(st.span))
+	if st.custom {
+		// A period chosen by hand, both days whole, compared with as
+		// many days before it.
+		cur = history.Range{FromMs: dayStart(st.from), ToMs: dayEnd(st.to)}
+		prev, hasPrev = cur.Before()
+		period = st.from.Format(time.DateOnly) + ":" + st.to.Format(time.DateOnly)
+	}
 	// The day is in the key: a page left open past midnight asks again.
-	key := st.asks(fmt.Sprintf("stats:overview:%d:%d:%s", st.span, st.by, today.Format(time.DateOnly)))
+	key := st.asks(fmt.Sprintf("stats:overview:%s:%d:%s", period, st.by, today.Format(time.DateOnly)))
 	q := history.OverviewQuery{
 		Range: cur, Prev: prev, HasPrev: hasPrev, By: st.by, Loc: loc,
 		Artists: statsCards, Tracks: statsTopTracks, Albums: statsCards,
@@ -141,11 +154,21 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 		// a list can be watched as its period or its order changes.
 		s.statsGroup(c, "period", func() {
 			for _, sp := range statsSpans {
-				if s.statsChoice(c, w, "span-"+itoa(int(sp.span)), sp.label, st.span == sp.span) {
-					st.span, st.month = sp.span, 0
+				if s.statsChoice(c, w, "span-"+itoa(int(sp.span)), sp.label, !st.custom && st.span == sp.span) {
+					st.span, st.month, st.custom = sp.span, 0, false
 				}
 			}
+			// The fifth choice, where the five fit in one group.
+			if w >= bpSM {
+				s.statsCustom(c, st, w, today)
+			}
 		})
+		// A narrow window has no room for five, less still for a period's
+		// name: there the fifth stands beside the group, in one of its
+		// own, and goes under it when it must.
+		if w < bpSM {
+			s.statsGroup(c, "period-own", func() { s.statsCustom(c, st, w, today) })
+		}
 		s.statsGroup(c, "rank-by", func() {
 			if s.statsChoice(c, w, "by-plays", "Plays", st.by == history.ByCount) {
 				st.by = history.ByCount
@@ -169,13 +192,72 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 						"Nothing here yet.", "Play a song and it appears when it ends.", nil)
 				case o.Totals.Count == 0:
 					s.emptyState(c, "stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
-						"Nothing played "+statsSpans[st.span].quiet+".", "A longer period has more.", nil)
+						"Nothing played "+st.quiet(today)+".", "A longer period has more.", nil)
 				default:
 					s.statsOverview(c, st, o, cur, today, w)
 				}
 			})
 		})
 	})
+}
+
+// statsCustom is the period group's last choice: a period of the
+// listener's own. It opens the calendar, and once a period is shown it
+// reads as that period and opens the calendar on it again.
+func (s *Shell) statsCustom(c *ui.Context, st *statsState, w float32, today time.Time) {
+	k := &s.k
+	label := "Custom"
+	if st.custom {
+		label = periodWords(st.from, st.to, today)
+	}
+	pad := float32(12)
+	if w < bpSM {
+		pad = 8
+	}
+	b := ui.ButtonBase(c.Key("stats-span-custom")).Shrink(0).PaddingX(pad).Radius(roundSM).
+		Justify(ui.Center).AlignItems(ui.Center).Label(label)
+	ink := k.MutedForeground
+	// Lit once it is the period shown; while its calendar is open and a
+	// preset still is, it is only brighter.
+	switch {
+	case st.custom:
+		b.Background(k.Accent)
+		ink = k.Foreground
+	case b.Hovered() || s.datesOpenFor("stats-custom"):
+		ink = k.Foreground
+	}
+	b.Children(func() { text13.on(ui.Text(c, label)).FontFeatures("tnum").TextColor(ink).NoWrap() })
+	if b.Clicked() {
+		var from, to time.Time
+		if st.custom {
+			from, to = st.from, st.to
+		}
+		s.openDates(b, "stats-custom", true, from, to, func(from, to time.Time) {
+			st.custom, st.from, st.to, st.month = true, from, to, 0
+		})
+	}
+}
+
+// before is what the period's totals are compared with, and quiet the
+// period as "Nothing played …" names it.
+func (st *statsState) before() string {
+	if !st.custom {
+		return statsSpans[st.span].before
+	}
+	if st.from.Equal(st.to) {
+		return "vs the day before"
+	}
+	return "vs the " + plural(statsDaysBetween(st.from, st.to)+1, "day") + " before"
+}
+
+func (st *statsState) quiet(today time.Time) string {
+	switch {
+	case !st.custom:
+		return statsSpans[st.span].quiet
+	case st.from.Equal(st.to):
+		return "on " + dayWords(st.from, today)
+	}
+	return "from " + dayWords(st.from, today) + " to " + dayWords(st.to, today)
 }
 
 // The page's tabs.
@@ -444,7 +526,7 @@ type statsTotal struct {
 // moved against the range before.
 func (s *Shell) statsTotals(c *ui.Context, st *statsState, o *history.Overview, w float32) {
 	t, p := o.Totals, o.Previous
-	before := " " + statsSpans[st.span].before
+	before := " " + st.before()
 	moved := func(label string, now, was int64) statsTotal {
 		cell := statsTotal{label: label, value: now, rest: before}
 		if change, ok := history.Change(now, was); ok && o.HasPrevious {

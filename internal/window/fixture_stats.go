@@ -225,6 +225,23 @@ func (f *fixture) SetKeepHistory(on bool) error {
 	return nil
 }
 
+// StatsFirstPlay is when the fixture's oldest play started.
+func (f *fixture) StatsFirstPlay() (int64, error) {
+	f.record("stats-first-play")
+	if f.statsErr != nil {
+		return 0, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return 0, err
+	}
+	first, _, ok, err := log.Span()
+	if err != nil || !ok {
+		return 0, err
+	}
+	return first, nil
+}
+
 // HistoryCount counts the fixture's play log.
 func (f *fixture) HistoryCount() (int, error) {
 	f.record("history-count")
