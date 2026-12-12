@@ -151,11 +151,11 @@ func statsGenresNote(g *history.Genres) string {
 
 // statsGenres is the Overview's list of genres.
 func (s *Shell) statsGenres(c *ui.Context, g *history.Genres, by history.Order, w float32) {
-	n := min(len(g.Items), statsGenreRows)
+	// The page asked for statsGenreRows of them, and draws what came.
+	items, n := g.Items, len(g.Items)
 	if n == 0 {
 		return
 	}
-	items := g.Items[:n]
 	per := statsTracksPer(w)
 	l := statsGenreListOf(c, items, by, s.statsGenreCell(w, per))
 	s.statsSection(c, history.KindGenres, "Top genres", statsGenresNote(g), 10, g.Total, n, func() {

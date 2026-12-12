@@ -293,6 +293,10 @@ func TestGenreCountAndPending(t *testing.T) {
 	if n, err := fresh.GenreCount(counted); err != nil || n != 0 {
 		t.Errorf("genres with nobody asked: %d err=%v", n, err)
 	}
+	// The ranking says so too: it is what the page reads.
+	if g, err := fresh.Genres(GenresQuery{Filter: counted}); err != nil || g.Pending != 5 || g.Total != 0 || len(g.Items) != 0 {
+		t.Errorf("the ranking with nobody asked: %+v err=%v, want 5 pending and no genres", g, err)
+	}
 	// A asked about: B's four still wait, three of them A's too.
 	if err := fresh.SetArtistGenres("artist:a", []string{"rock"}, time.Now()); err != nil {
 		t.Fatal(err)
@@ -356,6 +360,35 @@ func TestAGenresPage(t *testing.T) {
 	none, err := s.Genre(GenreQuery{Genre: "drone", Now: now, Loc: newYork})
 	if err != nil || none.Totals != (Totals{}) || none.Plays != 7 || len(none.Artists) != 0 || len(none.Tracks) != 0 || none.Months != [GenreMonths]Stat{} {
 		t.Errorf("a genre of nobody's: %+v err=%v", none, err)
+	}
+	// A month counts what the totals count: the twenty seconds of A's
+	// sixth play are in neither.
+	rock, err := s.Genre(GenreQuery{Genre: "rock", Range: inMarch, Now: now, Loc: newYork})
+	if err != nil || rock.Totals.Stat != (Stat{4, 550_000}) || rock.Months[11] != (Stat{4, 550_000}) {
+		t.Errorf("rock in March: totals %+v, the month %+v, err=%v; want 4 plays of 550 s in both", rock.Totals.Stat, rock.Months[11], err)
+	}
+	// One long play of a fourth artist filed under pop: last by plays,
+	// first by time. Its track leads by time and gives way to the
+	// one played three times by plays.
+	if _, err := s.Record(Play{
+		Source: SourceApp, Provider: testProvider, PlayedAtMs: ny(2026, 3, 12, 9, 0), MsPlayed: 1_000_000,
+		TrackRef: "track:five", TrackName: "five", Artists: []Artist{{Ref: "artist:d", Name: "D"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetArtistGenres("artist:d", []string{"pop"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	byTime, err1 := s.Genre(GenreQuery{Genre: "pop", By: ByTime, Now: now, Loc: newYork})
+	byCount, err2 := s.Genre(GenreQuery{Genre: "pop", By: ByCount, Now: now, Loc: newYork})
+	if err1 != nil || err2 != nil || len(byTime.Artists) != 3 || len(byCount.Artists) != 3 {
+		t.Fatalf("pop with a fourth artist: %+v (%v), %+v (%v)", byTime.Artists, err1, byCount.Artists, err2)
+	}
+	if byTime.Artists[0].Name != "D" || byCount.Artists[2].Name != "D" {
+		t.Errorf("pop's artists by time %v, by plays %v; want D first, then last", names(byTime.Artists), names(byCount.Artists))
+	}
+	if byTime.Tracks[0].Name != "five" || byCount.Tracks[0].Name != "one" {
+		t.Errorf("pop's tracks by time %v, by plays %v; want five first, then one", names(byTime.Tracks), names(byCount.Tracks))
 	}
 }
 

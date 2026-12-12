@@ -657,3 +657,208 @@ func TestTheRankingOfGenres(t *testing.T) {
 		t.Errorf("Back went to %+v on %v", got, top(s).kind)
 	}
 }
+
+// The column of stats is as wide as the longest of them: a long listening
+// time is not cut, and a list of plays keeps the width the others have.
+func TestAGenresStatsKeepTheirRoom(t *testing.T) {
+	items := []history.TopItem{
+		{Name: "emo", Count: 3, Ms: 5 * 60_000},
+		{Name: "polka", Count: 2, Ms: 1234*3_600_000 + 56*60_000},
+	}
+	var plays, hours statsGenreList
+	var wide float32
+	tt := ui.NewTester(func(c *ui.Context) {
+		plays = statsGenreListOf(c, items, history.ByCount, 400)
+		hours = statsGenreListOf(c, items, history.ByTime, 400)
+		wide, _ = c.MeasureText(0, ui.Span{Text: statsStat(&items[1], history.ByTime), Font: fontMono, Size: text11.px})
+	}, 800, 600)
+	tt.Frame()
+	if wide <= 64 {
+		t.Fatalf("%q is %v wide: the test needs a stat longer than the column's 64", statsStat(&items[1], history.ByTime), wide)
+	}
+	if plays.stat != 64 {
+		t.Errorf("a list of plays keeps %v for its stats, want 64", plays.stat)
+	}
+	if hours.stat < wide || hours.stat > wide+3 {
+		t.Errorf("a list of long times keeps %v for its stats; the longest is %v wide", hours.stat, wide)
+	}
+}
+
+// A genre's page ranks its artists and tracks in the order the page is
+// in: one long play of a new track is last of them by plays and first by
+// time.
+func TestAGenresPageIsInThePagesOrder(t *testing.T) {
+	s, tt, f := genrePage(t, 1280, "emo")
+	tap(t, tt, "All time")
+	artist := genreNow(t, s, tt, f, "emo").Artists[0]
+	log, err := f.statsLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added, err := log.Record(history.Play{
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: 20 * 3_600_000, PlayedAtMs: tt.Now().Add(-time.Minute).UnixMilli(),
+		TrackRef: "fixture:track:long", TrackName: "Long", Artists: []history.Artist{{Ref: artist.Ref, Name: artist.Name}},
+	}); err != nil || !added {
+		t.Fatalf("one long play: %v, %v", added, err)
+	}
+	tap(t, tt, "Back")
+	s.navigate(route{kind: "stats-genre", id: "emo"})
+	arrive(tt)
+	shown := func() []history.TopItem {
+		t.Helper()
+		st := pageState(s, s.nav.current(), func() *statsGenreState { return nil })
+		if st == nil || st.shown == nil || len(st.shown.Tracks) < 2 {
+			t.Fatalf("emo's page has no tracks to show: %+v", st)
+		}
+		return st.shown.Tracks
+	}
+	byPlays := genreNow(t, s, tt, f, "emo")
+	if got := shown(); got[0].Name == "Long" || got[0].Name != byPlays.Tracks[0].Name {
+		t.Errorf("by plays the page starts with %q; the log says %q", got[0].Name, byPlays.Tracks[0].Name)
+	}
+	tap(t, tt, "Time")
+	got := shown()
+	if got[0].Name != "Long" {
+		t.Fatalf("by time the page starts %q, %q; want the long play first", got[0].Name, got[1].Name)
+	}
+	first, second := place(t, tt, "Long"), place(t, tt, got[1].Name)
+	if first.Y > second.Y || first.Y == second.Y && first.X >= second.X {
+		t.Errorf("by time Long is at %+v and %q at %+v: the first stands after the second", first, got[1].Name, second)
+	}
+}
+
+// Where a genre's name stands, and how big: beside the play button while
+// it fits there, on its own line while the line holds it, and smaller
+// when not even that.
+func TestWhereAGenresNameStands(t *testing.T) {
+	for _, c := range []struct {
+		room, button, name float32
+		size               textSize
+		beside             bool
+	}{
+		{600, 140, 300, text4XL, true},
+		{600, 140, 460, text4XL, true},
+		{600, 140, 461, text4XL, false},
+		{600, 140, 600, text4XL, false},
+		{600, 140, 601, text2XL, false},
+		{300, 140, 900, text2XL, false},
+	} {
+		wide := func(size textSize) float32 {
+			if size != text4XL {
+				t.Errorf("a name %v wide was measured at %v, not at the title's size", c.name, size.px)
+			}
+			return c.name
+		}
+		if size, beside := statsGenreNameFit(c.room, c.button, wide); size != c.size || beside != c.beside {
+			t.Errorf("a name %v wide in %v with a %v button: size %v beside=%v, want %v beside=%v",
+				c.name, c.room, c.button, size.px, beside, c.size.px, c.beside)
+		}
+	}
+}
+
+// The Overview ranks its genres in the order the page is in: one long
+// play under genres of few plays puts another first by time than by
+// plays.
+func TestTheOverviewsGenresAreInThePagesOrder(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 2600, false)
+	f := s.b.(*fixture)
+	log, err := f.statsLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := log.Genre(history.GenreQuery{Genre: "ambient", Artists: 1, Now: tt.Now(), Loc: tt.Now().Location()})
+	if err != nil || len(page.Artists) == 0 {
+		t.Fatalf("nobody is filed under ambient: %+v, %v", page, err)
+	}
+	artist := page.Artists[0]
+	if added, err := log.Record(history.Play{
+		Source: history.SourceApp, Provider: "fixture", MsPlayed: 900 * 3_600_000, PlayedAtMs: tt.Now().Add(-time.Minute).UnixMilli(),
+		TrackRef: "fixture:track:long", TrackName: "Long", Artists: []history.Artist{{Ref: artist.Ref, Name: artist.Name}},
+	}); err != nil || !added {
+		t.Fatalf("one long play: %v, %v", added, err)
+	}
+	s.nav.reset("stats")
+	arrive(tt)
+	tap(t, tt, "All time")
+	byPlays := genresNow(t, s, tt, f)
+	leads := func(g history.Genres, by history.Order) {
+		t.Helper()
+		first, _ := genreRow(t, tt, &g.Items[0], by)
+		second, _ := genreRow(t, tt, &g.Items[1], by)
+		if first.Y > second.Y || first.Y == second.Y && first.X >= second.X {
+			t.Errorf("by %v %s's row is at %+v and %s's at %+v: the first stands after the second", by, g.Items[0].Name, first, g.Items[1].Name, second)
+		}
+	}
+	leads(byPlays, history.ByCount)
+	tap(t, tt, "Time")
+	byTime := genresNow(t, s, tt, f)
+	if byTime.Items[0].Name == byPlays.Items[0].Name {
+		t.Fatalf("the test needs another genre to lead by time: %s leads both", byTime.Items[0].Name)
+	}
+	leads(byTime, history.ByTime)
+}
+
+// The card of a genre's months keeps to its width on a wide page: twelve
+// bars do not spread across it.
+func TestAGenresMonthsKeepTheirWidth(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1920, 2600, false)
+	s.nav.reset("stats")
+	arrive(tt)
+	s.navigate(route{kind: "stats-genre", id: "post-hardcore"})
+	arrive(tt)
+	if card := titled(t, tt, "Each month"); card.W > statsMonthsWide+0.5 || card.W < statsMonthsWide/2 {
+		t.Errorf("the months' card is %v wide on a page of 1920, want %v at most", card.W, statsMonthsWide)
+	}
+}
+
+// On a narrow page the words after "Top genres" give way to the link
+// that ends their line: they are cut before it, and it stays in the page.
+func TestTheGenresNoteGivesWayWhenNarrow(t *testing.T) {
+	known := map[string][]string{}
+	for name, genres := range fixtureGenres {
+		if name != "Make Them Suffer" {
+			known[name] = genres
+		}
+	}
+	const w = 340
+	s, tt, f := genresShell(t, w, known)
+	tap(t, tt, "All time")
+	g := genresNow(t, s, tt, f)
+	if g.Pending == 0 || g.Total <= statsGenreRows {
+		t.Fatalf("the test wants a history partly asked about with more genres than the list shows: %+v", g)
+	}
+	note := " · from " + comma(g.Known) + " of " + plural(g.Plays, "play") + " so far"
+	head, words := place(t, tt, "Top genres"), place(t, tt, note)
+	link := place(t, tt, "Show all "+itoa(g.Total)+" genres")
+	right := float32(w) - libraryPadX(w) - scrollGutter
+	if link.X+link.W > right+0.5 || words.X < head.X+head.W || words.X+words.W > link.X+0.5 {
+		t.Errorf("at %d the heading is at %+v, its note at %+v and the link at %+v; the page ends at %v", w, head, words, link, right)
+	}
+	natural := float32(0)
+	probe := ui.NewTester(func(c *ui.Context) {
+		natural, _ = c.MeasureText(0, ui.Span{Text: note, Font: fontSans, Size: text13.px})
+	}, 800, 600)
+	probe.Frame()
+	if head.X+head.W+natural+link.W <= right {
+		t.Fatalf("the test needs a note too long for its line: %v after %v and before a link of %v fits in %v", natural, head.X+head.W, link.W, right)
+	}
+}
+
+// A genre opened while another's page is still being read shows its own
+// plays, not the other's.
+func TestAGenreOpenedOverAnotherShowsItsOwn(t *testing.T) {
+	s, tt, f := genrePage(t, 1280, "emo")
+	emo := strings.Join(statsGenreSum(ptr(genreNow(t, s, tt, f, "emo"))), " · ")
+	tap(t, tt, "Back")
+	s.navigate(route{kind: "stats-genre", id: "emo"})
+	tt.Frame()
+	s.navigate(route{kind: "stats-genre", id: "metalcore"})
+	arrive(tt)
+	metalcore := strings.Join(statsGenreSum(ptr(genreNow(t, s, tt, f, "metalcore"))), " · ")
+	if emo == metalcore {
+		t.Fatalf("the test needs two genres of different sums: both %q", emo)
+	}
+	if !shows(tt, metalcore) || shows(tt, emo) {
+		t.Errorf("metalcore's page, want %q and not %q: %q", metalcore, emo, tt.Texts())
+	}
+}
