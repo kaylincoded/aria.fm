@@ -225,6 +225,23 @@ func (f *fixture) SetKeepHistory(on bool) error {
 	return nil
 }
 
+// StatsTop answers from the fixture's play log.
+func (f *fixture) StatsTop(q history.TopQuery) (*history.TopPage, error) {
+	f.record("stats-top:" + string(q.Kind) + ":" + itoa(q.Offset))
+	if f.statsErr != nil {
+		return nil, f.statsErr
+	}
+	log, err := f.statsLog()
+	if err != nil {
+		return nil, err
+	}
+	page, err := log.Top(q)
+	if err != nil {
+		return nil, err
+	}
+	return &page, nil
+}
+
 // StatsFirstPlay is when the fixture's oldest play started.
 func (f *fixture) StatsFirstPlay() (int64, error) {
 	f.record("stats-first-play")

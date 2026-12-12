@@ -21,10 +21,42 @@ func init() { registerPage("stats", (*Shell).statsPage) }
 // drawn with this package's own parts: the Library's header, tabs and
 // filter (statsFrame, aria.fm-wl67.21), the card grid, the track row.
 
-// statsState is what the Stats page keeps between frames.
-type statsState struct {
+// statsView is the period and the order the Stats pages show. The
+// Overview and the rankings opened from it share one (aria.fm-wl67.19):
+// changed on either, it is changed on both. It lasts as long as the
+// window does, so Stats opens on the period it was left on.
+type statsView struct {
 	span history.Span
 	by   history.Order
+	// custom is that the period is the listener's own, from and to its
+	// first and last days at noon (aria.fm-wl67.18). span is kept under
+	// it: it is the preset the page returns to.
+	custom   bool
+	from, to time.Time
+	// rev counts the changes of period, for what a page keeps of one.
+	rev int
+}
+
+// ranges are the view's period, the one it is compared with when there
+// is one, and the period's name in a cache key.
+func (v *statsView) ranges(today time.Time) (cur, prev history.Range, hasPrev bool, period string) {
+	if v.custom {
+		// A period chosen by hand, both days whole, compared with as
+		// many days before it.
+		cur = history.Range{FromMs: dayStart(v.from), ToMs: dayEnd(v.to)}
+		prev, hasPrev = cur.Before()
+		return cur, prev, hasPrev, v.from.Format(time.DateOnly) + ":" + v.to.Format(time.DateOnly)
+	}
+	cur, prev, hasPrev = history.SpanRange(v.span, today, today.Location())
+	return cur, prev, hasPrev, itoa(int(v.span))
+}
+
+// statsState is what the Stats page keeps between frames.
+type statsState struct {
+	// The period and the order are the window's (statsView).
+	*statsView
+	// seen is the view's rev the page last drew.
+	seen int
 	// shown is the last Overview that arrived: it stays up while the next
 	// one loads, so changing the period or coming back to the page does
 	// not blank it.
@@ -42,11 +74,6 @@ type statsState struct {
 	// month is how many months before this one the day calendar shows,
 	// where it shows a month at a time (page_stats_calendar.go).
 	month int
-	// custom is that the period is the listener's own, from and to its
-	// first and last days at noon (aria.fm-wl67.18). span is kept under
-	// it: it is the preset the page returns to.
-	custom   bool
-	from, to time.Time
 	// asked is that the name the page was opened for has been put in the
 	// Recents filter, which is the reader's to change from then on.
 	asked bool
@@ -99,7 +126,11 @@ func statsColumns(w float32) int {
 }
 
 func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
-	st := pageState(s, r, func() *statsState { return &statsState{} })
+	st := pageState(s, r, func() *statsState { return &statsState{statsView: &s.statsView} })
+	// A new period starts the day calendar at its latest month.
+	if st.seen != st.rev {
+		st.seen, st.month = st.rev, 0
+	}
 	// Opened from another page for one name, an artist's or an album's:
 	// Recents, narrowed to it (aria.fm-wl67.8).
 	if r.id != "" && !st.asked {
@@ -124,15 +155,7 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 	// The listener's calendar is the clock's own zone.
 	today := c.Now()
 	loc := today.Location()
-	cur, prev, hasPrev := history.SpanRange(st.span, today, loc)
-	period := fmt.Sprint(int(st.span))
-	if st.custom {
-		// A period chosen by hand, both days whole, compared with as
-		// many days before it.
-		cur = history.Range{FromMs: dayStart(st.from), ToMs: dayEnd(st.to)}
-		prev, hasPrev = cur.Before()
-		period = st.from.Format(time.DateOnly) + ":" + st.to.Format(time.DateOnly)
-	}
+	cur, prev, hasPrev, period := st.ranges(today)
 	// The day is in the key: a page left open past midnight asks again.
 	key := st.asks(fmt.Sprintf("stats:overview:%s:%d:%s", period, st.by, today.Format(time.DateOnly)))
 	q := history.OverviewQuery{
@@ -152,31 +175,7 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 	s.statsFrame(c, st, w, func() { s.statsPlayButton(c, tracks) }, func() {
 		// Neither choice moves the page: the header stays where it is, so
 		// a list can be watched as its period or its order changes.
-		s.statsGroup(c, "period", func() {
-			for _, sp := range statsSpans {
-				if s.statsChoice(c, w, "span-"+itoa(int(sp.span)), sp.label, !st.custom && st.span == sp.span) {
-					st.span, st.month, st.custom = sp.span, 0, false
-				}
-			}
-			// The fifth choice, where the five fit in one group.
-			if w >= bpSM {
-				s.statsCustom(c, st, w, today)
-			}
-		})
-		// A narrow window has no room for five, less still for a period's
-		// name: there the fifth stands beside the group, in one of its
-		// own, and goes under it when it must.
-		if w < bpSM {
-			s.statsGroup(c, "period-own", func() { s.statsCustom(c, st, w, today) })
-		}
-		s.statsGroup(c, "rank-by", func() {
-			if s.statsChoice(c, w, "by-plays", "Plays", st.by == history.ByCount) {
-				st.by = history.ByCount
-			}
-			if s.statsChoice(c, w, "by-time", "Time", st.by == history.ByTime) {
-				st.by = history.ByTime
-			}
-		})
+		s.statsChoices(c, st.statsView, w, today)
 	}, func() {
 		ui.Scroll(c.Key("stats-scroll")).TrackScroll(&st.scroll).Grow(1).MinHeight(0).
 			Padding(statsBodyTop, px+scrollGutter, 48, px).Children(func() {
@@ -201,10 +200,41 @@ func (s *Shell) statsPage(c *ui.Context, r route, w float32) {
 	})
 }
 
+// statsChoices are the period's choices and the order's: the controls of
+// the Overview, and of a ranking opened from it.
+func (s *Shell) statsChoices(c *ui.Context, v *statsView, w float32, today time.Time) {
+	s.statsGroup(c, "period", func() {
+		for _, sp := range statsSpans {
+			if s.statsChoice(c, w, "span-"+itoa(int(sp.span)), sp.label, !v.custom && v.span == sp.span) {
+				v.span, v.custom = sp.span, false
+				v.rev++
+			}
+		}
+		// The fifth choice, where the five fit in one group.
+		if w >= bpSM {
+			s.statsCustom(c, v, w, today)
+		}
+	})
+	// A narrow window has no room for five, less still for a period's
+	// name: there the fifth stands beside the group, in one of its
+	// own, and goes under it when it must.
+	if w < bpSM {
+		s.statsGroup(c, "period-own", func() { s.statsCustom(c, v, w, today) })
+	}
+	s.statsGroup(c, "rank-by", func() {
+		if s.statsChoice(c, w, "by-plays", "Plays", v.by == history.ByCount) {
+			v.by = history.ByCount
+		}
+		if s.statsChoice(c, w, "by-time", "Time", v.by == history.ByTime) {
+			v.by = history.ByTime
+		}
+	})
+}
+
 // statsCustom is the period group's last choice: a period of the
 // listener's own. It opens the calendar, and once a period is shown it
 // reads as that period and opens the calendar on it again.
-func (s *Shell) statsCustom(c *ui.Context, st *statsState, w float32, today time.Time) {
+func (s *Shell) statsCustom(c *ui.Context, st *statsView, w float32, today time.Time) {
 	k := &s.k
 	label := "Custom"
 	if st.custom {
@@ -233,14 +263,15 @@ func (s *Shell) statsCustom(c *ui.Context, st *statsState, w float32, today time
 			from, to = st.from, st.to
 		}
 		s.openDates(b, "stats-custom", true, from, to, func(from, to time.Time) {
-			st.custom, st.from, st.to, st.month = true, from, to, 0
+			st.custom, st.from, st.to = true, from, to
+			st.rev++
 		})
 	}
 }
 
 // before is what the period's totals are compared with, and quiet the
 // period as "Nothing played …" names it.
-func (st *statsState) before() string {
+func (st *statsView) before() string {
 	if !st.custom {
 		return statsSpans[st.span].before
 	}
@@ -250,7 +281,7 @@ func (st *statsState) before() string {
 	return "vs the " + plural(statsDaysBetween(st.from, st.to)+1, "day") + " before"
 }
 
-func (st *statsState) quiet(today time.Time) string {
+func (st *statsView) quiet(today time.Time) string {
 	switch {
 	case !st.custom:
 		return statsSpans[st.span].quiet
@@ -472,26 +503,49 @@ func statsTrackURIs(tracks []history.TopItem) []string {
 func (s *Shell) statsOverview(c *ui.Context, st *statsState, o *history.Overview, cur history.Range, today time.Time, w float32) {
 	cols := statsColumns(w)
 	s.statsTotals(c, st, o, w)
+	// Each list is the head of a ranking: where there is more of it, its
+	// heading ends with the way to all of it (aria.fm-wl67.19).
 	if n := min(len(o.Artists), cols); n > 0 {
-		s.statsSection(c, "artists", "Top artists", 16, func() {
+		s.statsSection(c, history.KindArtists, "Top artists", 16, o.Totals.Artists, n, func() {
 			s.statsCardRow(c, "stats-artists", cols, n, func(i int) { s.statsArtistCard(c, &o.Artists[i], i+1, st.by) })
 		})
 	}
 	if n := min(len(o.Tracks), statsTrackRows); n > 0 {
-		s.statsSection(c, "tracks", "Top tracks", 10, func() { s.statsTracks(c, st, o, n, w) })
+		s.statsSection(c, history.KindTracks, "Top tracks", 10, o.Totals.Tracks, n, func() { s.statsTracks(c, st, o, n, w) })
 	}
 	if n := min(len(o.Albums), cols); n > 0 {
-		s.statsSection(c, "albums", "Top albums", 16, func() {
+		s.statsSection(c, history.KindAlbums, "Top albums", 16, o.Totals.Albums, n, func() {
 			s.statsCardRow(c, "stats-albums", cols, n, func(i int) { s.statsAlbumCard(c, &o.Albums[i], i+1, st.by) })
 		})
 	}
 	s.statsCharts(c, st, o, cur, today, w)
 }
 
-// statsSection is a titled part of the page.
-func (s *Shell) statsSection(c *ui.Context, key, title string, gap float32, body func()) {
-	ui.Column(c.Key("stats-section-" + key)).Gap(gap).Children(func() {
-		textLG.on(ui.Text(c, title))
+// statsSection is one of the Overview's top lists under its heading: the
+// shown first of a ranking of total. With more of the ranking than the
+// list shows, the heading ends with "Show all" and how long the ranking
+// is, which opens it as a page.
+func (s *Shell) statsSection(c *ui.Context, kind history.TopKind, title string, gap float32, total, shown int, body func()) {
+	k := &s.k
+	ui.Column(c.Key("stats-section-" + string(kind))).Gap(gap).Children(func() {
+		ui.Row(c.Key("stats-heading")).Height(textLG.line).Gap(16).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			textLG.on(ui.Text(c, title)).SingleLine().MinWidth(0)
+			if total <= shown {
+				return
+			}
+			words := "Show all " + comma(total)
+			// The link says of what, for whoever cannot see where it stands.
+			b := ui.ButtonBase(c.Key("stats-all")).Shrink(0).Height(textLG.line).Justify(ui.Center).AlignItems(ui.Center).
+				Label(words + " " + string(kind)).Cursor(ui.CursorPointer)
+			ink := k.MutedForeground
+			if b.Hovered() {
+				ink = k.Foreground
+			}
+			b.Children(func() { text13.on(ui.Text(c, words)).FontFeatures("tnum").TextColor(ink).NoWrap() })
+			if b.Clicked() {
+				s.navigate(route{kind: "stats-top", id: string(kind)})
+			}
+		})
 		body()
 	})
 }
@@ -771,44 +825,58 @@ func (s *Shell) statsAlbumCard(c *ui.Context, it *history.TopItem, rank int, by 
 // showing its plays where a track list shows the length. From lg they
 // stand two to a row, read across, as the canvas has them.
 func (s *Shell) statsTracks(c *ui.Context, st *statsState, o *history.Overview, n int, w float32) {
-	k := &s.k
 	uris := statsTrackURIs(o.Tracks)
+	per := statsTracksPer(w)
+	ui.Column(c.Key("stats-tracks")).Gap(2).Children(func() {
+		for i := 0; i < n; i += per {
+			s.statsTrackLine(c, o.Tracks[:n], uris, i, per, st.by, w)
+		}
+	})
+}
+
+// statsTracksPer is how many ranked tracks stand in a line.
+func statsTracksPer(w float32) int {
+	if w < bpLG {
+		return 1
+	}
+	return 2
+}
+
+// statsTrackLine is one line of a ranking of tracks: the per from
+// items[from], side by side, each behind its rank. A line the ranking
+// cannot fill keeps its columns' width. A row plays uris from itself.
+func (s *Shell) statsTrackLine(c *ui.Context, items []history.TopItem, uris []string, from, per int, by history.Order, w float32) {
+	k := &s.k
 	cur := ""
 	if s.st.track != nil {
 		cur = s.st.track.URI
 	}
-	row := func(i int) {
-		it := &o.Tracks[i]
-		t := statsTrack(s, it)
-		ui.Row(c).Key(i).Grow(1).Basis(0).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
-			text11.on(ui.Text(c, itoa(i+1))).Width(18).TextAlign(ui.End).Font(fontMono).FontFeatures("tnum").
-				TextColor(k.MutedForeground).Shrink(0)
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				s.trackRow(c, "stats-track-"+itoa(i), t, trackRowOpts{
-					current:   cur == t.URI,
-					playing:   cur == t.URI && s.st.playing,
-					pending:   s.pendingPlayURI == t.URI,
-					hideAlbum: true,
-					trailing:  statsStat(it, st.by),
-					onPlay:    func(uri string) { s.playTrackList(uris, uri) },
-				}, w)
-			})
-		})
+	// As wide as the longest rank the ranking reaches.
+	rank := float32(18)
+	if len(items) > 99 {
+		rank = 24
 	}
-	per := 2
-	if w < bpLG {
-		per = 1
-	}
-	ui.Column(c.Key("stats-tracks")).Gap(2).Children(func() {
-		for i := 0; i < n; i += per {
-			ui.Row(c).Key(i).Gap(40).AlignItems(ui.Center).Children(func() {
-				for j := i; j < i+per; j++ {
-					if j < n {
-						row(j)
-					} else {
-						ui.Column(c).Key(j).Grow(1).Basis(0)
-					}
-				}
+	ui.Row(c).Key(from).Gap(40).AlignItems(ui.Center).Children(func() {
+		for i := from; i < from+per; i++ {
+			if i >= len(items) {
+				ui.Column(c).Key(i).Grow(1).Basis(0)
+				continue
+			}
+			it := &items[i]
+			t := statsTrack(s, it)
+			ui.Row(c).Key(i).Grow(1).Basis(0).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+				text11.on(ui.Text(c, itoa(i+1))).Width(rank).TextAlign(ui.End).Font(fontMono).FontFeatures("tnum").
+					TextColor(k.MutedForeground).Shrink(0)
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					s.trackRow(c, "stats-track-"+itoa(i), t, trackRowOpts{
+						current:   cur == t.URI,
+						playing:   cur == t.URI && s.st.playing,
+						pending:   s.pendingPlayURI == t.URI,
+						hideAlbum: true,
+						trailing:  statsStat(it, by),
+						onPlay:    func(uri string) { s.playTrackList(uris, uri) },
+					}, w)
+				})
 			})
 		}
 	})

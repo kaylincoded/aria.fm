@@ -226,3 +226,35 @@ func TestStatsFirstPlay(t *testing.T) {
 		t.Errorf("no play log: %d, %v; want ErrNoHistory", got, err)
 	}
 }
+
+// aria.fm-wl67.19. A ranking is read from the play log a page at a time.
+func TestStatsTop(t *testing.T) {
+	r := newHistoryRig(t)
+	h, err := r.a.playLog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, track := range []string{"a", "b", "a", "c", "a", "b"} {
+		if _, err := h.Record(history.Play{
+			Source: history.SourceApp, Provider: "test", PlayedAtMs: 1_700_000_000_000 + int64(i)*300_000, MsPlayed: 200_000,
+			TrackRef: "track:" + track, TrackName: track,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := r.a.StatsTop(history.TopQuery{Kind: history.KindTracks, Limit: 2})
+	if err != nil || page == nil || page.Total != 3 || len(page.Items) != 2 || page.Items[0].Name != "a" || page.Items[1].Name != "b" {
+		t.Fatalf("the first page: %+v, %v; want a then b of 3", page, err)
+	}
+	page, err = r.a.StatsTop(history.TopQuery{Kind: history.KindTracks, Limit: 2, Offset: 2})
+	if err != nil || page == nil || page.Total != 3 || len(page.Items) != 1 || page.Items[0].Name != "c" {
+		t.Fatalf("the second page: %+v, %v; want c of 3", page, err)
+	}
+	if page, err := r.a.StatsTop(history.TopQuery{Kind: "moods"}); err == nil || page != nil {
+		t.Errorf("a ranking nobody keeps: %+v, %v", page, err)
+	}
+	a, _, _, _ := lifecycleApp(t)
+	if page, err := a.StatsTop(history.TopQuery{Kind: history.KindTracks}); !errors.Is(err, ErrNoHistory) || page != nil {
+		t.Errorf("no play log: %+v, %v; want ErrNoHistory", page, err)
+	}
+}
