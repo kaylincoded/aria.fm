@@ -3,6 +3,7 @@ package window
 import (
 	"aria.fm/app"
 	"aria.fm/internal/audio/eq"
+	"aria.fm/internal/history"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/updater"
 	"aria.fm/internal/webapi"
@@ -99,6 +100,7 @@ type Backend interface {
 	SignIn() error
 	SignOut() error
 	StartRadio(seedURI string) error
+	StatsOverview(q history.OverviewQuery) (*history.Overview, error)
 	UnfollowArtists(ids []string) error
 	UnfollowPlaylist(playlistID string) error
 	UpdateCacheLimit(bytes uint64) error
