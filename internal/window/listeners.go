@@ -4,7 +4,10 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/pkg/browser"
+
 	"aria.fm/app"
+	"aria.fm/internal/work"
 )
 
 // The window's side of App's events (aria.fm-supe.5): what each event
@@ -99,7 +102,8 @@ func listenAll() listenerTable {
 	// Song after song would not load, so App paused instead of letting the
 	// library skip on through the list (aria.fm-onez).
 	on(t, func(e *emitter, _ app.PlaybackHeld, _ time.Time) {
-		e.s.toast("Spotify is having trouble serving songs right now, so playback paused.", toastInfo, "warn")
+		e.s.toastAction("Spotify isn't loading songs right now, so playback paused.", toastInfo, "warn",
+			"Check for outages", func() { openLink(outageStatusURL) })
 	})
 	// A play was written to the history: what shows it reads it again
 	// (aria.fm-wl67.26).
@@ -173,4 +177,18 @@ func listenAll() listenerTable {
 		e.s.setElsewhere(ev.Device)
 	})
 	return t
+}
+
+// outageStatusURL is where the held-playback toast sends the listener to see
+// whether the service is down for everyone (aria.fm-onez).
+const outageStatusURL = "https://downdetector.com/status/spotify/"
+
+// openLink opens u in the system browser, beside the main thread: xdg-open
+// can block until the browser exits. A variable so tests see what opened.
+var openLink = func(u string) {
+	work.Go(uiLog, "open link", func() {
+		if err := browser.OpenURL(u); err != nil {
+			uiLog.Warn("open link", "url", u, "err", err)
+		}
+	})
 }

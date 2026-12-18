@@ -302,15 +302,25 @@ func TestARefusedPlayFromAListNamesTheSongAskedFor(t *testing.T) {
 }
 
 // App paused because song after song would not load (aria.fm-onez): the
-// toast says so, and why it is not the listener's doing.
+// toast says so, and why it is not the listener's doing, with a way to see
+// whether the service is down for everyone.
 func TestHeldPlaybackSaysWhy(t *testing.T) {
+	var opened []string
+	old := openLink
+	openLink = func(u string) { opened = append(opened, u) }
+	t.Cleanup(func() { openLink = old })
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
 	e.Emit(app.PlaybackHeld{})
 	settle(tt)
-	const want = "Spotify is having trouble serving songs right now, so playback paused."
+	const want = "Spotify isn't loading songs right now, so playback paused."
 	if !tt.HasText(want) {
-		t.Errorf("want %q, toasts %+v", want, s.toasts.items)
+		t.Fatalf("want %q, toasts %+v", want, s.toasts.items)
+	}
+	shot(t, tt, "held-playback")
+	tap(t, tt, "Check for outages")
+	if len(opened) != 1 || opened[0] != outageStatusURL {
+		t.Errorf("opened %q, want the outage page", opened)
 	}
 }
 
