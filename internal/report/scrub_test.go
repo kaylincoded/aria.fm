@@ -33,6 +33,11 @@ func TestScrubRemovesWhatIdentifiesTheListener(t *testing.T) {
 		{"ipv4", `dial tcp 203.0.113.45:4070: connection refused`, []string{"203.0.113.45"}},
 		{"ipv6", `dial tcp [2001:db8:85a3::8a2e:370:7334]:443`, []string{"2001:db8:85a3::8a2e:370:7334"}},
 		{"mac address", `iface wlan0 hw a4:5e:60:d2:1f:0b`, []string{"a4:5e:60:d2:1f:0b"}},
+		// A device id is the same in every report from one machine: an
+		// install id in all but name (aria.fm-gxdu.5, found in a live run).
+		{"device id in a url", `PUT /v1/me/player/play?device_id=4a916840-8326-4c67-9d76-4ae9721c352c  status=204`, []string{"4a916840-8326-4c67-9d76-4ae9721c352c"}},
+		{"device id in json", `{"device_id":"0d1c7e5a9b8f4e2d3c4b5a6978f8e9d0c1b2a3f4","volume":50}`, []string{"0d1c7e5a9b8f4e2d3c4b5a6978f8e9d0c1b2a3f4"}},
+		{"device id in a log field", `resolveAriaDeviceID: cached device=<device> id=0d1c7e5a9b8f4e2d3c4b5a6978f8e9d0c1b2a3f4`, []string{"0d1c7e5a9b8f4e2d3c4b5a6978f8e9d0c1b2a3f4"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

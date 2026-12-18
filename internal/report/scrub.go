@@ -23,7 +23,7 @@ var (
 	// key=value or "key":"value" for anything that names a secret. The key
 	// must start a word ("hasCode=true" is not a code). The value ends at a
 	// quote, &, whitespace or a closing bracket.
-	secretField = regexp.MustCompile(`(?i)((?:^|[^A-Za-z0-9_])"?(?:access_token|refresh_token|id_token|client_token|client-token|token|auth_data|code|state|password|secret|client_secret)"?\s*[:=]\s*"?)([^"&\s,}\]]+)`)
+	secretField = regexp.MustCompile(`(?i)((?:^|[^A-Za-z0-9_])"?(?:access_token|refresh_token|id_token|client_token|client-token|token|auth_data|code|state|password|secret|client_secret|device_id|deviceid|device-id)"?\s*[:=]\s*"?)([^"&\s,}\]]+)`)
 	bearer      = regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+`)
 	userURI     = regexp.MustCompile(`spotify:user:[^:\s"']+`)
 	email       = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}`)
@@ -32,6 +32,11 @@ var (
 	// (22:55:07) and log areas never match.
 	ipv6 = regexp.MustCompile(`(?i)\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b|(?i)\b(?:[0-9a-f]{1,4}:){1,6}:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4}\b`)
 	mac  = regexp.MustCompile(`(?i)\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b`)
+	// The player's device id is a SHA-1 of the device name, 40 hex digits,
+	// the same in every report from one machine: an install id in all but
+	// name (aria.fm-gxdu.5). A named device_id is caught above, whatever
+	// its shape.
+	hexID = regexp.MustCompile(`(?i)\b[0-9a-f]{40}\b`)
 )
 
 // Scrub returns in with secrets and identifiers replaced by placeholders.
@@ -46,6 +51,7 @@ func (s Scrubber) Scrub(in string) string {
 	out = userURI.ReplaceAllString(out, "spotify:user:<user>")
 	out = email.ReplaceAllString(out, "<email>")
 	out = mac.ReplaceAllString(out, "<mac>")
+	out = hexID.ReplaceAllString(out, "<device-id>")
 	out = ipv6.ReplaceAllString(out, "<ip>")
 	out = ipv4.ReplaceAllStringFunc(out, func(ip string) string {
 		if strings.HasPrefix(ip, "127.") || ip == "0.0.0.0" {

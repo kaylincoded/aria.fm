@@ -304,7 +304,8 @@ func (s *Shell) reportAttachments(c *ui.Context, f *reportForm) {
 		sys := f.att.System
 		s.reportAttachment(c, f, "system", "App version and system",
 			sys.Version+" · "+sys.OS+" "+sys.OSVersion+" · "+sys.Arch, "Always included.", nil, reportSystemText(sys))
-		logDesc := "The last 200 KB of aria.log, with your account, computer and addresses taken out."
+		// It names the songs played, so it says so, as "What was playing" does.
+		logDesc := "The last 200 KB of aria.log, songs played included. Your account, computer and addresses are taken out."
 		if f.att.LogErr != nil || f.att.Log == "" {
 			logDesc = "No log was found on this computer."
 		}
