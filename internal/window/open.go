@@ -2,6 +2,7 @@ package window
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -57,6 +58,14 @@ func OpenLive(ctx context.Context, front *Front) (a *app.App, s *Shell, rigEvent
 	}
 	if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 		s.reportDraftPath = filepath.Join(dir, report.DraftName)
+	}
+	s.captureWindow = func() ([]byte, error) {
+		if b := front.cur.Load(); b != nil {
+			if w, ok := b.w.(interface{ CapturePage() ([]byte, error) }); ok && !b.w.IsDestroyed() {
+				return w.CapturePage()
+			}
+		}
+		return nil, errors.New("no window to capture")
 	}
 	if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 		s.uiPrefs = loadUIPrefs(filepath.Join(dir, "ui.json"))

@@ -176,6 +176,10 @@ type chromeView struct {
 	// draft file (overlay_report.go); empty, there is no log to attach and
 	// no draft is kept.
 	reportLogPath, reportDraftPath string
+	// captureWindow takes a PNG of the window as it is, for the report's
+	// screenshot; nil, there is none to offer. It blocks, so it is called
+	// beside the main thread.
+	captureWindow func() ([]byte, error)
 	// windowBlurred is whether the window has lost the keyboard focus, as
 	// its OnBlur and OnFocus say (watchWindowFocus): what moves only to be
 	// looked at stops for it (shader.go).

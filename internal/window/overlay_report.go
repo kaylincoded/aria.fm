@@ -1,8 +1,11 @@
 package window
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/png"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -48,6 +51,12 @@ type reportForm struct {
 	contact  bool   // "You can email me about this report"
 	copied   bool
 	draftSet bool // the draft file has been read for this opening
+	// shot is the window as it was when the form was asked for, fitted to
+	// the service's limit, and shotBmp its preview; shotErr says why there
+	// is none (aria.fm-gxdu.6).
+	shot    []byte
+	shotBmp *ui.Bitmap
+	shotErr error
 }
 
 func reportState(s *Shell) *reportForm {
@@ -58,11 +67,41 @@ func (s *Shell) reportOpen() bool { return reportState(s).open }
 
 // openReport opens the form; a category, when given, is chosen for the
 // listener (the held-playback toast's Playback).
+//
+// The window is captured first, so the screenshot is what the listener was
+// looking at and not the form; the form opens once it is taken.
 func (s *Shell) openReport(category string) {
-	f := reportState(s)
-	*f = reportForm{open: true}
-	f.draft.Category = category
 	s.preferencesOpen = false
+	capture := s.captureWindow
+	if capture == nil {
+		s.showReport(category, nil, nil, errors.New("no window to capture"))
+		return
+	}
+	background(func() {
+		var img image.Image
+		raw, err := capture()
+		var fitted []byte
+		if err == nil {
+			fitted, err = report.FitScreenshot(raw, report.LimitScreenshot)
+		}
+		if err == nil {
+			img, err = png.Decode(bytes.NewReader(fitted))
+		}
+		if err != nil {
+			logQuiet("report screenshot", err)
+			fitted, img = nil, nil
+		}
+		s.update(func() { s.showReport(category, fitted, img, err) })
+	})
+}
+
+func (s *Shell) showReport(category string, shot []byte, img image.Image, shotErr error) {
+	f := reportState(s)
+	*f = reportForm{open: true, shot: shot, shotErr: shotErr}
+	if img != nil {
+		f.shotBmp = ui.NewBitmap(img)
+	}
+	f.draft.Category = category
 	logPath, draftPath := s.reportLogPath, s.reportDraftPath
 	background(func() {
 		att := s.b.GatherReport(logPath)
@@ -103,6 +142,7 @@ func mergeDraft(now, saved report.Draft) report.Draft {
 		now.Category = saved.Category
 	}
 	now.Log = now.Log || saved.Log
+	now.Screenshot = now.Screenshot || saved.Screenshot
 	now.Playing = now.Playing || saved.Playing
 	return now
 }
@@ -154,6 +194,9 @@ func (s *Shell) sendReport() {
 	}
 	if f.draft.Playing {
 		r.Playing = f.att.Playing
+	}
+	if f.draft.Screenshot && f.shot != nil {
+		r.Screenshot = f.shot
 	}
 	// The checks the service makes, made here first, so a short description
 	// says so at once rather than after the proof of work.
@@ -315,6 +358,63 @@ func (s *Shell) reportAttachments(c *ui.Context, f *reportForm) {
 			playDesc = "Nothing is playing."
 		}
 		s.reportAttachment(c, f, "playing", "What was playing", "", playDesc, &f.draft.Playing, f.att.Playing)
+		s.reportScreenshot(c, f)
+	})
+}
+
+// reportScreenshot is the screenshot's row: the window as it was when the
+// form was asked for, previewed by View, sent only when switched on.
+func (s *Shell) reportScreenshot(c *ui.Context, f *reportForm) {
+	k := &s.k
+	desc := "aria.fm's window as it was when you opened this form. It can show what you were playing."
+	if f.shot == nil {
+		desc = "Couldn't capture the window."
+		f.draft.Screenshot = false
+	}
+	ui.Column(c).Key("att-screenshot").Gap(6).Children(func() {
+		ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					textSM.on(ui.Text(c, "Screenshot of this window")).TextColor(theme.WithAlpha(k.Foreground, 0.9))
+					if f.shotBmp != nil {
+						s.reportViewButton(c, f, "screenshot")
+					}
+				})
+				textXS.on(ui.Text(c, desc)).TextColor(theme.WithAlpha(k.MutedForeground, 0.7))
+			})
+			if f.shot == nil {
+				ui.Box(c).Opacity(0.4).Children(func() { _ = s.toggleSwitch(c, "sw-screenshot", false, "Include the screenshot") })
+			} else if s.toggleSwitch(c, "sw-screenshot", f.draft.Screenshot, "Include the screenshot") {
+				f.draft.Screenshot = !f.draft.Screenshot
+			}
+		})
+		if f.view == "screenshot" && f.shotBmp != nil {
+			ui.Image(c, f.shotBmp).Height(220).Fit(ui.Contain).Radius(roundSM).
+				BorderWidth(1).BorderColor(k.Border).Label("The screenshot that would be sent")
+		}
+	})
+}
+
+// reportViewButton is an attachment's View / Hide.
+func (s *Shell) reportViewButton(c *ui.Context, f *reportForm, id string) {
+	k := &s.k
+	label := "View"
+	if f.view == id {
+		label = "Hide"
+	}
+	b := ui.ButtonBase(c.Key("view-" + id)).Label(reportViewLabel(id, f.view == id))
+	if b.Clicked() {
+		if f.view == id {
+			f.view = ""
+		} else {
+			f.view = id
+		}
+	}
+	b.Children(func() {
+		l := textXS.on(ui.Text(c, label)).TextColor(k.Primary)
+		if b.Hovered() {
+			l.Underline()
+		}
 	})
 }
 
@@ -333,24 +433,7 @@ func (s *Shell) reportAttachment(c *ui.Context, f *reportForm, id, title, value,
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 					textSM.on(ui.Text(c, title)).TextColor(theme.WithAlpha(k.Foreground, 0.9))
 					if content != "" {
-						label := "View"
-						if f.view == id {
-							label = "Hide"
-						}
-						b := ui.ButtonBase(c.Key("view-" + id)).Label(reportViewLabel(id, f.view == id))
-						if b.Clicked() {
-							if f.view == id {
-								f.view = ""
-							} else {
-								f.view = id
-							}
-						}
-						b.Children(func() {
-							l := textXS.on(ui.Text(c, label)).TextColor(k.Primary)
-							if b.Hovered() {
-								l.Underline()
-							}
-						})
+						s.reportViewButton(c, f, id)
 					}
 				})
 				if value != "" {
@@ -379,7 +462,7 @@ func (s *Shell) reportAttachment(c *ui.Context, f *reportForm, id, title, value,
 }
 
 func reportViewLabel(id string, open bool) string {
-	what := map[string]string{"system": "the app version and system", "log": "the recent log", "playing": "what was playing"}[id]
+	what := map[string]string{"system": "the app version and system", "log": "the recent log", "playing": "what was playing", "screenshot": "the screenshot"}[id]
 	if open {
 		return "Hide " + what
 	}

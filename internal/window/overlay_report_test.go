@@ -1,6 +1,10 @@
 package window
 
 import (
+	"bytes"
+	"errors"
+	"image"
+	"image/png"
 	"path/filepath"
 	"testing"
 
@@ -122,6 +126,10 @@ func TestTheEmailGoesOnlyWhenTheListenerSaysSo(t *testing.T) {
 	if tt.HasText("Email address") {
 		t.Fatal("the email field shows before it is asked for")
 	}
+	// The contact choice sits below the attachments; at 800 tall the
+	// listener scrolls the form to reach it.
+	tt.Scroll(640, 400, 0, 600)
+	settle(tt)
 	tap(t, tt, "You can email me about this report")
 	typeInto(t, tt, "Email address", "me@example.com")
 	if !tt.HasText("Your email is kept only with this report") {
@@ -218,5 +226,67 @@ func TestTheFormFitsANarrowWindow(t *testing.T) {
 		if !tt.HasText(want) {
 			t.Errorf("no %q at 420", want)
 		}
+	}
+}
+
+func tinyPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 40, 25))
+	for i := range img.Pix {
+		img.Pix[i] = 200
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestTheScreenshotIsTheWindowAsItWasAndGoesOnlyWhenSwitchedOn(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.reportDraftPath = filepath.Join(t.TempDir(), report.DraftName)
+	shotPNG := tinyPNG(t)
+	var formUpWhenTaken []bool
+	s.captureWindow = func() ([]byte, error) {
+		formUpWhenTaken = append(formUpWhenTaken, s.reportOpen())
+		return shotPNG, nil
+	}
+	f := s.b.(*fixture)
+	s.openReport("")
+	settleUntil(tt, func() bool { return tt.HasText("Screenshot of this window") })
+	if len(formUpWhenTaken) != 1 || formUpWhenTaken[0] {
+		t.Fatalf("captures %v; want one, taken before the form was up", formUpWhenTaken)
+	}
+	tap(t, tt, "Looks wrong")
+	typeInto(t, tt, "What happened?", "The lyrics card is half empty.")
+	tap(t, tt, "View the screenshot")
+	settle(tt)
+	shot(t, tt, "report-view-screenshot-1280")
+	tap(t, tt, "Send")
+	settleUntil(tt, func() bool { return len(f.reportsSent()) == 1 })
+	if got := f.reportsSent()[0].Screenshot; got != nil {
+		t.Errorf("a screenshot went with the switch off (%d bytes)", len(got))
+	}
+
+	s.openReport("")
+	settleUntil(tt, func() bool { return tt.HasText("Screenshot of this window") })
+	tap(t, tt, "Looks wrong")
+	typeInto(t, tt, "What happened?", "The lyrics card is half empty.")
+	tap(t, tt, "Include the screenshot")
+	tap(t, tt, "Send")
+	settleUntil(tt, func() bool { return len(f.reportsSent()) == 2 })
+	if got := f.reportsSent()[1].Screenshot; !bytes.Equal(got, shotPNG) {
+		t.Errorf("sent %d bytes, want the window's %d", len(got), len(shotPNG))
+	}
+}
+
+func TestAFailedCaptureSaysSoAndCannotBeSent(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.reportDraftPath = filepath.Join(t.TempDir(), report.DraftName)
+	s.captureWindow = func() ([]byte, error) { return nil, errors.New("window closed") }
+	s.openReport("")
+	settleUntil(tt, func() bool { return tt.HasText("Couldn't capture the window.") })
+	if tt.HasText("View the screenshot") {
+		t.Error("View offered with no screenshot")
 	}
 }
