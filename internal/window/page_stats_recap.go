@@ -32,6 +32,8 @@ type statsRecapState struct {
 	// stays up, under its own period's words, while the next one loads.
 	shown *history.Recap
 	of    history.Period
+	// newAll is whether New to you shows every new artist, not a row.
+	newAll bool
 }
 
 // statsKinds are the lengths a Recap can be of, in order.
@@ -49,6 +51,11 @@ var statsKinds = []struct {
 // statsTopMin is the narrowest a card of the three tops is beside the
 // others: its picture and a name.
 const statsTopMin = 260
+
+// statsNewMin is the narrowest a picture of New to you is: smaller than a
+// card, so a wide window holds a row of them and their names in its
+// height (aria.fm-9y11; a page column each made them 240 across at 1689).
+const statsNewMin = 140
 
 func (s *Shell) statsRecap(c *ui.Context, st *statsState, w float32) {
 	rs := &st.recap
@@ -99,7 +106,7 @@ func (s *Shell) statsRecap(c *ui.Context, st *statsState, w float32) {
 					s.emptyState(c, "stats-quiet", thinIcon("chart-no-axes-column", 1.25), 40,
 						statsQuiet(r, of), "Earlier "+statsKinds[of.Kind].one+"s may have more.", nil)
 				default:
-					s.statsRecapBody(c, r, of, w)
+					s.statsRecapBody(c, rs, r, of, w)
 				}
 			})
 		})
@@ -128,8 +135,7 @@ func (s *Shell) statsStepper(c *ui.Context, rs *statsRecapState, p history.Perio
 }
 
 // statsRecapBody is the tab under its header.
-func (s *Shell) statsRecapBody(c *ui.Context, r *history.Recap, p history.Period, w float32) {
-	k := &s.k
+func (s *Shell) statsRecapBody(c *ui.Context, rs *statsRecapState, r *history.Recap, p history.Period, w float32) {
 	lead := textSize{30, 39}
 	if w < bpMD {
 		lead = textSize{22, 30}
@@ -163,20 +169,58 @@ func (s *Shell) statsRecapBody(c *ui.Context, r *history.Recap, p history.Period
 
 	s.statsRecapChart(c, r, p)
 
-	if n := min(len(r.New), s.statsColumns(w)); n > 0 {
-		ui.Column(c.Key("stats-section-new")).Gap(14).Children(func() {
+	s.statsNewToYou(c, rs, r, w)
+}
+
+// statsNewToYou is the artists heard for the first time in the period: a
+// row of them, and with more than a row "Show all", which opens the rest
+// in place and turns to "Show less" (aria.fm-9y11).
+func (s *Shell) statsNewToYou(c *ui.Context, rs *statsRecapState, r *history.Recap, w float32) {
+	k := &s.k
+	if len(r.New) == 0 {
+		return
+	}
+	room := s.pageWidth(w) - 2*libraryPadX(w) - scrollGutter
+	cols := max(s.statsColumns(w), int((room+statsRowGap)/(statsNewMin+statsRowGap)))
+	shown := min(len(r.New), cols)
+	if rs.newAll {
+		shown = len(r.New)
+	}
+	ui.Column(c.Key("stats-section-new")).Gap(14).Children(func() {
+		ui.Row(c.Key("stats-new-heading")).Gap(16).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			textLG.on(ui.RichText(c,
 				ui.Span{Text: "New to you", Color: k.Foreground},
 				ui.Span{Text: " · " + plural(r.Firsts.Artists, "artist") + " you had not played before", Color: k.MutedForeground},
-			)).FontFeatures("tnum")
-			s.statsCardRow(c, "stats-new", s.statsColumns(w), n, func(i int) {
-				it := &r.New[i]
-				s.statsArtist(c, "stats-new-"+itoa(i), it, func() {
-					textSM.on(ui.Text(c, it.Name)).Margin(10, 0, 0, 0).SingleLine().MinWidth(0)
-				})
-			})
+			)).FontFeatures("tnum").MinWidth(0)
+			if len(r.New) <= cols {
+				return
+			}
+			words, label := "Show all "+comma(len(r.New)), "Show all "+comma(len(r.New))+" new artists"
+			if rs.newAll {
+				words, label = "Show less", "Show less"
+			}
+			b := ui.ButtonBase(c.Key("stats-new-all")).Shrink(0).Label(label).Cursor(ui.CursorPointer)
+			ink := k.MutedForeground
+			if b.Hovered() {
+				ink = k.Foreground
+			}
+			if b.Clicked() {
+				rs.newAll = !rs.newAll
+			}
+			b.Children(func() { text13.on(ui.Text(c, words)).FontFeatures("tnum").TextColor(ink).NoWrap() })
 		})
-	}
+		ui.Column(c.Key("stats-new-rows")).Gap(statsRowGap).Children(func() {
+			for row := 0; row*cols < shown; row++ {
+				from := row * cols
+				s.statsCardRow(c, "stats-new-"+itoa(row), cols, min(cols, shown-from), func(i int) {
+					it := &r.New[from+i]
+					s.statsArtist(c, "stats-new-"+itoa(from+i), it, func() {
+						textSM.on(ui.Text(c, it.Name)).Margin(10, 0, 0, 0).SingleLine().MinWidth(0)
+					})
+				})
+			}
+		})
+	})
 }
 
 // statsTops are the period's first artist, track and album, each with its

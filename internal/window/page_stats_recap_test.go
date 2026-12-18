@@ -513,3 +513,68 @@ func TestRecapLead(t *testing.T) {
 		}
 	}
 }
+
+// manyNew is seventeen artists heard for the first time as this month
+// began, one play each.
+func manyNew(end time.Time) []history.Play {
+	month := history.PeriodAt(history.Month, end, end.Location(), time.Monday)
+	var plays []history.Play
+	for i := range 17 {
+		plays = append(plays, history.Play{
+			Source: history.SourceApp, Provider: "fixture", PlayedAtMs: month.Start.Add(time.Duration(i) * time.Minute).UnixMilli(),
+			MsPlayed: 60_000, DurationMs: 180_000,
+			TrackRef: "fixture:track:new-" + itoa(i), TrackName: "Song " + itoa(i),
+			AlbumRef: "fixture:album:new-" + itoa(i), AlbumName: "Album " + itoa(i),
+			Artists: []history.Artist{{Ref: "fixture:artist:new-" + itoa(i), Name: "Newcomer " + itoa(i)}},
+		})
+	}
+	return plays
+}
+
+// New to you, wide: the pictures are small enough that a row and its
+// names show in a window's height, and the artists past the first row
+// are a "Show all" away, in place (aria.fm-9y11: at 1689 wide six
+// pictures 240 across pushed the names below the fold, and 11 of 17 new
+// artists had no way to be seen).
+func TestNewToYouFitsAndShowsAll(t *testing.T) {
+	_, tt, _, _ := recapShell(t, 1689, manyNew)
+	shot(t, tt, "recap-new-to-you")
+	names := func() int {
+		n := 0
+		for i := range 17 {
+			if tt.HasText("Newcomer " + itoa(i)) {
+				n++
+			}
+		}
+		return n
+	}
+	first := names()
+	if first < 8 || first >= 17 {
+		t.Fatalf("the first row names %d of 17 new artists at 1689 wide, want 8 or more and not all", first)
+	}
+	// The first, newest, is also the top artist: its card in New to you
+	// is the last element of that name, as wide as its column.
+	var pic ui.Rect
+	for _, a := range tt.AccessAll() {
+		if a.Name == "Newcomer 16" {
+			pic = a.Bounds
+		}
+	}
+	if pic.W == 0 || pic.W > 175 {
+		t.Errorf("a picture is %v wide at 1689, want at most 175", pic.W)
+	}
+	if !tt.HasText("Show all 17") {
+		t.Fatalf("no Show all for 17 new artists: %q", tt.Texts())
+	}
+	tap(t, tt, "Show all 17 new artists")
+	arrive(tt)
+	if got := names(); got != 17 {
+		t.Errorf("Show all names %d of 17", got)
+	}
+	shot(t, tt, "recap-new-to-you-all")
+	tap(t, tt, "Show less")
+	arrive(tt)
+	if got := names(); got != first {
+		t.Errorf("Show less names %d, want the first row's %d", got, first)
+	}
+}
