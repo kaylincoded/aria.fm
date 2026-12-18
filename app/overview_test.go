@@ -277,6 +277,12 @@ const overviewServerError = `{"errors":[{"message":"Exception while fetching dat
 
 const overviewOK = `{"data":{"artistUnion":{"stats":{"monthlyListeners":4885257}}}}`
 
+func overviewApp(t *testing.T, p *overviewPlayer) *App {
+	a := newTestApp(t)
+	a.librespot = p
+	return a
+}
+
 func fastOverviewRetries(t *testing.T) {
 	t.Helper()
 	old := overviewRetryWaits
@@ -289,8 +295,7 @@ func fastOverviewRetries(t *testing.T) {
 func TestArtistOverviewAsksAgainAfterAServerError(t *testing.T) {
 	fastOverviewRetries(t)
 	p := &overviewPlayer{bodies: []string{overviewServerError, overviewOK}}
-	a := newTestApp(t)
-	a.librespot = p
+	a := overviewApp(t, p)
 	n, err := a.GetArtistMonthlyListeners("3zxKH0qp3nBCuPZCZT5Vaf")
 	if err != nil || n != 4885257 {
 		t.Fatalf("got %d, %v; want 4885257 after a second ask", n, err)
@@ -304,8 +309,7 @@ func TestArtistOverviewAsksAgainAfterAGatewayTimeout(t *testing.T) {
 		errs:   []error{errors.New("Deadline expired before operation could complete { Response status code: 504 Gateway Timeout }")},
 		bodies: []string{"", overviewOK},
 	}
-	a := newTestApp(t)
-	a.librespot = p
+	a := overviewApp(t, p)
 	if n, err := a.GetArtistMonthlyListeners("x"); err != nil || n != 4885257 {
 		t.Fatalf("got %d, %v; want 4885257 after a second ask", n, err)
 	}
@@ -315,8 +319,7 @@ func TestArtistOverviewAsksAgainAfterAGatewayTimeout(t *testing.T) {
 func TestArtistOverviewGivesUpAfterThreeServerErrors(t *testing.T) {
 	fastOverviewRetries(t)
 	p := &overviewPlayer{bodies: []string{overviewServerError, overviewServerError, overviewServerError, overviewOK}}
-	a := newTestApp(t)
-	a.librespot = p
+	a := overviewApp(t, p)
 	if _, err := a.GetArtistMonthlyListeners("x"); err == nil {
 		t.Fatal("want an error after three server errors")
 	}
@@ -329,8 +332,7 @@ func TestArtistOverviewGivesUpAfterThreeServerErrors(t *testing.T) {
 func TestArtistOverviewDoesNotAskAgainForAStaleHash(t *testing.T) {
 	fastOverviewRetries(t)
 	p := &overviewPlayer{bodies: []string{`{"data":null,"errors":[{"message":"PersistedQueryNotFound"}]}`, overviewOK}}
-	a := newTestApp(t)
-	a.librespot = p
+	a := overviewApp(t, p)
 	if _, err := a.GetArtistMonthlyListeners("x"); err == nil {
 		t.Fatal("want the stale-hash error")
 	}
@@ -346,8 +348,7 @@ func TestArtistOverviewDoesNotAskAgainForAStaleHash(t *testing.T) {
 func TestListenersAskTheQueryWithoutTheDiscography(t *testing.T) {
 	fastOverviewRetries(t)
 	p := &overviewPlayer{bodies: []string{overviewOK}}
-	a := newTestApp(t)
-	a.librespot = p
+	a := overviewApp(t, p)
 	if n, err := a.GetArtistMonthlyListeners("5aYyPjAsLj7UzANzdupwnS"); err != nil || n != 4885257 {
 		t.Fatalf("got %d, %v", n, err)
 	}

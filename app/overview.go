@@ -24,9 +24,9 @@ import (
 //     null propagation empties the entire answer. Listeners used to come from
 //     here too and went missing with it (aria.fm-dd0e).
 //
-// Spotify rotates these hashes; a stale one makes the fetch fail and the UI
-// fall back. The current ones are in the web player bundle
-// (open.spotify.com, web-player.*.js: `"queryArtistOverview","query","<hash>"`).
+// The service rotates these hashes; a stale one makes the fetch fail and the
+// UI fall back. The current ones are in its web player bundle
+// (web-player.*.js: `"queryArtistOverview","query","<hash>"`).
 const (
 	artistOverviewHash = "eafb1620d783ece118e72fbfede2b0064483e029d3c1aafafa1c2de0e25a89e7"
 	npvArtistHash      = "79984b3f170e702f3bcb165fd9a615909969bf765c16d5cbed2a85ee8cc5abfa"

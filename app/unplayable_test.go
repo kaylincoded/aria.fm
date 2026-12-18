@@ -12,6 +12,15 @@ import (
 // list. Two in a row pause playback and say why; a song that plays between
 // them starts the count again.
 
+// unavailable and playing are the player library's reports for track id.
+func (r *explicitRig) unavailable(id string) {
+	r.a.handleLibrespotEvent(librespot.EventPlayerUnavailable, `{"track":"`+trackURI(id)+`"}`)
+}
+
+func (r *explicitRig) playing(id string) {
+	r.a.handleLibrespotEvent(librespot.EventPlayerPlaying, `{"track":"`+trackURI(id)+`","position_ms":"0"}`)
+}
+
 // held is how many times the window was told playback was held.
 func (r *explicitRig) held() int {
 	r.em.mu.Lock()
@@ -41,25 +50,27 @@ func (r *explicitRig) pausesSoon(want int) int {
 func TestTwoSongsInARowThatCannotLoadPausePlayback(t *testing.T) {
 	r := newExplicitRig(t, true)
 	r.poll(2*time.Second, historyTrack("a"), 0)
-	r.a.handleLibrespotEvent(librespot.EventPlayerUnavailable, `{"track":"spotify:track:b"}`)
+	r.unavailable("b")
 	time.Sleep(50 * time.Millisecond)
 	if _, pause := r.player.moves(); pause != 0 || r.held() != 0 {
 		t.Fatalf("one song that would not load: %d pauses, held %d times", pause, r.held())
 	}
-	r.a.handleLibrespotEvent(librespot.EventPlayerUnavailable, `{"track":"spotify:track:c"}`)
+	r.unavailable("c")
 	if pause := r.pausesSoon(1); pause != 1 || r.held() != 1 {
 		t.Fatalf("two in a row: %d pauses, held %d times, want one of each", pause, r.held())
 	}
 	// A song that plays starts the count again.
-	r.a.handleLibrespotEvent(librespot.EventPlayerPlaying, `{"track":"spotify:track:d","position_ms":"0"}`)
-	r.a.handleLibrespotEvent(librespot.EventPlayerUnavailable, `{"track":"spotify:track:e"}`)
+	r.playing("d")
+	r.unavailable("e")
 	time.Sleep(50 * time.Millisecond)
 	if _, pause := r.player.moves(); pause != 1 || r.held() != 1 {
 		t.Errorf("one more after a song played: %d pauses, held %d times", pause, r.held())
 	}
 	// Two more in a row, as when it is started again by hand, pause again.
-	r.a.handleLibrespotEvent(librespot.EventPlayerUnavailable, `{"track":"spotify:track:f"}`)
+	r.unavailable("f")
 	if pause := r.pausesSoon(2); pause != 2 || r.held() != 2 {
 		t.Errorf("failing again: %d pauses, held %d times, want two of each", pause, r.held())
 	}
 }
+
+func trackURI(id string) string { return "spotify:track:" + id }
