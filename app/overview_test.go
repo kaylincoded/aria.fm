@@ -2,8 +2,10 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"net/url"
 	"testing"
+	"time"
 
 	"aria.fm/internal/store"
 	"aria.fm/pkg/types"
@@ -243,5 +245,94 @@ func TestStoreAcceptsArtistListenersKind(t *testing.T) {
 	}
 	if _, ok, err := a.metaStore.GetEntity("artist_listeners", "x"); err != nil || !ok {
 		t.Fatalf("GetEntity(artist_listeners): ok=%v err=%v", ok, err)
+	}
+}
+
+// overviewPlayer answers AuthedGet from a queue, one body or error per call.
+type overviewPlayer struct {
+	fakePlayer
+	bodies []string
+	errs   []error
+	calls  int
+}
+
+func (p *overviewPlayer) AuthedGet(string) ([]byte, error) {
+	i := p.calls
+	p.calls++
+	if i < len(p.errs) && p.errs[i] != nil {
+		return nil, p.errs[i]
+	}
+	if i < len(p.bodies) {
+		return []byte(p.bodies[i]), nil
+	}
+	return nil, errors.New("no more answers")
+}
+
+// The answer pathfinder gives when its discography backend fails: GraphQL
+// null propagation takes the whole of data with it (aria.fm-dd0e).
+const overviewServerError = `{"errors":[{"message":"Exception while fetching data (/artistUnion/discography/popularReleasesAlbums) : Server error",` +
+	`"path":["artistUnion","discography","popularReleasesAlbums"],"extensions":{"classification":"DataFetchingException","service":"pathfinder"}}],"data":null}`
+
+const overviewOK = `{"data":{"artistUnion":{"stats":{"monthlyListeners":4885257}}}}`
+
+func fastOverviewRetries(t *testing.T) {
+	t.Helper()
+	old := overviewRetryWaits
+	overviewRetryWaits = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { overviewRetryWaits = old })
+}
+
+// One failed answer from pathfinder's backend used to leave the artist with
+// no listener count until the page was opened again (aria.fm-dd0e).
+func TestArtistOverviewAsksAgainAfterAServerError(t *testing.T) {
+	fastOverviewRetries(t)
+	p := &overviewPlayer{bodies: []string{overviewServerError, overviewOK}}
+	a := newTestApp(t)
+	a.librespot = p
+	n, err := a.GetArtistMonthlyListeners("3zxKH0qp3nBCuPZCZT5Vaf")
+	if err != nil || n != 4885257 {
+		t.Fatalf("got %d, %v; want 4885257 after a second ask", n, err)
+	}
+}
+
+// A gateway timeout on the request itself is asked again too.
+func TestArtistOverviewAsksAgainAfterAGatewayTimeout(t *testing.T) {
+	fastOverviewRetries(t)
+	p := &overviewPlayer{
+		errs:   []error{errors.New("Deadline expired before operation could complete { Response status code: 504 Gateway Timeout }")},
+		bodies: []string{"", overviewOK},
+	}
+	a := newTestApp(t)
+	a.librespot = p
+	if n, err := a.GetArtistMonthlyListeners("x"); err != nil || n != 4885257 {
+		t.Fatalf("got %d, %v; want 4885257 after a second ask", n, err)
+	}
+}
+
+// The asking stops: three answers, then the failure is reported.
+func TestArtistOverviewGivesUpAfterThreeServerErrors(t *testing.T) {
+	fastOverviewRetries(t)
+	p := &overviewPlayer{bodies: []string{overviewServerError, overviewServerError, overviewServerError, overviewOK}}
+	a := newTestApp(t)
+	a.librespot = p
+	if _, err := a.GetArtistMonthlyListeners("x"); err == nil {
+		t.Fatal("want an error after three server errors")
+	}
+	if p.calls != 3 {
+		t.Fatalf("asked %d times, want 3", p.calls)
+	}
+}
+
+// A stale hash will not fix itself; asking again only adds load.
+func TestArtistOverviewDoesNotAskAgainForAStaleHash(t *testing.T) {
+	fastOverviewRetries(t)
+	p := &overviewPlayer{bodies: []string{`{"data":null,"errors":[{"message":"PersistedQueryNotFound"}]}`, overviewOK}}
+	a := newTestApp(t)
+	a.librespot = p
+	if _, err := a.GetArtistMonthlyListeners("x"); err == nil {
+		t.Fatal("want the stale-hash error")
+	}
+	if p.calls != 1 {
+		t.Fatalf("asked %d times, want 1", p.calls)
 	}
 }

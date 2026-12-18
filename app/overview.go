@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"sort"
+	"time"
 
 	"aria.fm/internal/work"
 	"aria.fm/pkg/types"
@@ -22,6 +24,9 @@ import (
 // go run ./cmd/spclient-probe -hash <new> <artist>.
 const artistOverviewHash = "79a4a9d7c3a3781d801e62b62ef11c7ee56fce2626772eb26cd20c69f84b3f49"
 
+// overviewRetryWaits are the pauses before asking pathfinder again.
+var overviewRetryWaits = []time.Duration{500 * time.Millisecond, 1500 * time.Millisecond}
+
 // artistOverview is the slice of the queryArtistOverview response we consume.
 type artistOverview struct {
 	MonthlyListeners int64
@@ -36,17 +41,58 @@ func (a *App) fetchArtistOverview(id string) (*artistOverview, error) {
 		return nil, errors.New("app: librespot not loaded")
 	}
 	v, err, _ := a.overviewFlight.Do(id, func() (any, error) {
-		raw, err := a.librespot.AuthedGet(buildOverviewURL(id))
-		if err != nil {
-			return nil, err
+		u := buildOverviewURL(id)
+		for attempt := 0; ; attempt++ {
+			ov, err := a.askArtistOverview(u)
+			if err == nil || !overviewTransient(err) || attempt >= len(overviewRetryWaits) {
+				return ov, err
+			}
+			wait := overviewRetryWaits[attempt]
+			appLog.Warn("artist overview failed, asking again", "artist", id, "in", wait, "err", err)
+			time.Sleep(wait)
 		}
-		return parseArtistOverview(raw)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return v.(*artistOverview), nil
 }
+
+func (a *App) askArtistOverview(u string) (*artistOverview, error) {
+	raw, err := a.librespot.AuthedGet(u)
+	if err != nil {
+		return nil, err
+	}
+	return parseArtistOverview(raw)
+}
+
+// errOverviewServer marks pathfinder failing on its own side: a backend it
+// calls (often discography/popularReleasesAlbums) erred, and GraphQL null
+// propagation emptied the whole answer. It comes and goes, sometimes for a
+// burst of artists in a row, so it is worth asking again (aria.fm-dd0e).
+var errOverviewServer = errors.New("pathfinder server error")
+
+// overviewTransient says whether asking again could get a different answer:
+// a server-side GraphQL failure, or a request failure that is not a 4xx
+// (a 504 from the gateway, a dropped connection). A stale hash or a refused
+// request will answer the same way every time.
+func overviewTransient(err error) bool {
+	if errors.Is(err, errOverviewServer) {
+		return true
+	}
+	var parse *overviewParseError
+	if errors.As(err, &parse) {
+		return false
+	}
+	return !overview4xx.MatchString(err.Error())
+}
+
+var overview4xx = regexp.MustCompile(`status code: 4\d\d`)
+
+// overviewParseError is an answer that came back but said no for good.
+type overviewParseError struct{ msg string }
+
+func (e *overviewParseError) Error() string { return e.msg }
 
 // buildOverviewURL marshals the variables (not string-interpolated) so an id
 // can't break out of the JSON and alter the query (aria.fm-2nn).
@@ -96,14 +142,20 @@ func parseArtistOverview(raw []byte) (*artistOverview, error) {
 			} `json:"artistUnion"`
 		} `json:"data"`
 		Errors []struct {
-			Message string `json:"message"`
+			Message    string `json:"message"`
+			Extensions struct {
+				Classification string `json:"classification"`
+			} `json:"extensions"`
 		} `json:"errors"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("app: parse artist overview: %w", err)
+		return nil, &overviewParseError{fmt.Sprintf("app: parse artist overview: %v", err)}
 	}
 	if len(resp.Errors) > 0 {
-		return nil, fmt.Errorf("app: pathfinder: %s", resp.Errors[0].Message)
+		if resp.Errors[0].Extensions.Classification == "DataFetchingException" {
+			return nil, fmt.Errorf("app: pathfinder: %s: %w", resp.Errors[0].Message, errOverviewServer)
+		}
+		return nil, &overviewParseError{"app: pathfinder: " + resp.Errors[0].Message}
 	}
 
 	items := resp.Data.ArtistUnion.RelatedContent.RelatedArtists.Items
