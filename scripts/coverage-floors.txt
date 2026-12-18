@@ -107,6 +107,7 @@ aria.fm/internal/librespot	12
 # third time the two toolchains have disagreed on statement counts.
 aria.fm/internal/mpris	13
 aria.fm/internal/radio	91
+aria.fm/internal/report	75
 aria.fm/internal/settings	77
 aria.fm/internal/store	34.9
 # 30.4 -> 38 with the manifest consumer (aria.fm-x6ja).
