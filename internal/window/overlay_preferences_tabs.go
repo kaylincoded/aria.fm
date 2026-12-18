@@ -416,6 +416,27 @@ func (s *Shell) aboutTab(c *ui.Context, p *prefs) {
 			s.definitionRow(c, "license", "License", "MIT", "")
 			s.noticesRow(c)
 			s.definitionLink(c, "privacy", "Privacy", "aria.fm/privacy", prefsPrivacyURL)
+			s.reportProblemRow(c)
+		})
+	})
+}
+
+// reportProblemRow is About's way to the bug report (aria.fm-gxdu.5), set
+// out as the rows above it are.
+func (s *Shell) reportProblemRow(c *ui.Context) {
+	k := &s.k
+	ui.Row(c).Key("report").PaddingY(8).Justify(ui.SpaceBetween).Gap(16).
+		BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
+		textSM.on(ui.Text(c, "Something wrong?")).TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
+		b := ui.ButtonBase(c.Key("report-problem")).Label("Report a problem")
+		if b.Clicked() {
+			s.openReport("")
+		}
+		b.Children(func() {
+			l := textSM.on(ui.Text(c, "Report a problem")).TextColor(k.Primary)
+			if b.Hovered() {
+				l.Underline()
+			}
 		})
 	})
 }

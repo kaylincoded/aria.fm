@@ -24,6 +24,9 @@ type fixture struct {
 	Backend
 	calls chan string
 	saved map[string]bool
+	// rep is the bug report service the fixture stands in for
+	// (fixture_report.go).
+	rep fixtureReport
 	// conn is the account and connectivity the fixture reports, which a
 	// test sets before the shell asks (fixture_states.go).
 	conn fixtureConn

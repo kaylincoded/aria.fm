@@ -172,6 +172,10 @@ type chromeView struct {
 	// pendingClipboard is written to the clipboard at the next frame: menu
 	// actions run without the frame's context.
 	pendingClipboard string
+	// reportLogPath and reportDraftPath are aria.log and the bug report's
+	// draft file (overlay_report.go); empty, there is no log to attach and
+	// no draft is kept.
+	reportLogPath, reportDraftPath string
 	// windowBlurred is whether the window has lost the keyboard focus, as
 	// its OnBlur and OnFocus say (watchWindowFocus): what moves only to be
 	// looked at stops for it (shader.go).

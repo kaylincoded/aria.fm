@@ -318,7 +318,7 @@ func (s *Shell) takeListFocus(c *ui.Context) {
 // textEntryOpen reports whether something over the page is taking text, so
 // the filter's unchorded "/" stays out of it.
 func (s *Shell) textEntryOpen() bool {
-	return s.paletteOpen || s.preferencesOpen || s.newPlaylistOpen || s.confirmSignOut || s.creditsFor != nil
+	return s.paletteOpen || s.preferencesOpen || s.newPlaylistOpen || s.confirmSignOut || s.creditsFor != nil || s.reportOpen()
 }
 
 // songsTab is the Songs tab: a TrackRow for each liked track, windowed, so

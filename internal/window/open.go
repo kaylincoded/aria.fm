@@ -12,6 +12,7 @@ import (
 	"aria.fm/internal/boot"
 	"aria.fm/internal/migrate/electron"
 	"aria.fm/internal/platform"
+	"aria.fm/internal/report"
 )
 
 // The steps bootstrap runs, in its order (cmd/aria.fm/bootstrap.go,
@@ -50,6 +51,13 @@ func OpenLive(ctx context.Context, front *Front) (a *app.App, s *Shell, rigEvent
 	s.art.images = images
 	s.relaunch = platform.RestartNow(app.RunningAppImage(), func() { mygo.App.Relaunch() },
 		func(fn func()) { mygo.App.OnQuit(fn) }, mygo.App.Quit, platform.StartProcess)
+	// The bug report's log and draft (overlay_report.go, aria.fm-gxdu.5).
+	if dir, err := mygo.App.Path(mygo.PathLogs); err == nil {
+		s.reportLogPath = filepath.Join(dir, platform.LogName)
+	}
+	if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
+		s.reportDraftPath = filepath.Join(dir, report.DraftName)
+	}
 	if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 		s.uiPrefs = loadUIPrefs(filepath.Join(dir, "ui.json"))
 		s.applyUIPrefs()

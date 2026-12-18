@@ -1,11 +1,13 @@
 package window
 
 import (
+	"context"
 	"time"
 
 	"aria.fm/app"
 	"aria.fm/internal/audio/eq"
 	"aria.fm/internal/history"
+	"aria.fm/internal/report"
 	"aria.fm/internal/settings"
 	"aria.fm/internal/updater"
 	"aria.fm/internal/webapi"
@@ -140,6 +142,10 @@ type Backend interface {
 	UnfollowArtists(ids []string) error
 	UnfollowPlaylist(playlistID string) error
 	UpdateCacheLimit(bytes uint64) error
+	// The bug report (aria.fm-gxdu): what it can carry, scrubbed, and
+	// sending it.
+	GatherReport(logPath string) app.ReportAttachments
+	SendReport(ctx context.Context, r report.Report) (report.Receipt, error)
 }
 
 var _ Backend = (*app.App)(nil)

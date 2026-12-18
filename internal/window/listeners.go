@@ -102,8 +102,16 @@ func listenAll() listenerTable {
 	// Song after song would not load, so App paused instead of letting the
 	// library skip on through the list (aria.fm-onez).
 	on(t, func(e *emitter, _ app.PlaybackHeld, _ time.Time) {
-		e.s.toastAction("Spotify isn't loading songs right now, so playback paused.", toastInfo, "warn",
-			"Check for outages", func() { openLink(outageStatusURL) })
+		s := e.s
+		s.toastAction("Spotify isn't loading songs right now, so playback paused.", toastInfo, "warn",
+			"Check for outages", func() {
+				openLink(outageStatusURL)
+				// Only once the outage page has been looked at: the first
+				// thing someone whose music stopped needs is one obvious
+				// step (docs/bug-reports.md, aria.fm-gxdu.5).
+				s.toastAction("Spotify looks fine?", toastInfo, "warn",
+					"Report a problem", func() { s.openReport("playback") })
+			})
 	})
 	// A play was written to the history: what shows it reads it again
 	// (aria.fm-wl67.26).

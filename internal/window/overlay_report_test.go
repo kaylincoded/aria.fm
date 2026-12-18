@@ -1,0 +1,222 @@
+package window
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"aria.fm/app"
+	"aria.fm/internal/report"
+)
+
+// openReportForm opens the form the way Preferences → About does.
+func openReportForm(t *testing.T, w, h int) (*Shell, *ui.Tester, *fixture) {
+	t.Helper()
+	s, tt, _ := newTestShell(t, w, h, false)
+	s.reportDraftPath = filepath.Join(t.TempDir(), report.DraftName)
+	s.openReport("")
+	settle(tt)
+	return s, tt, s.b.(*fixture)
+}
+
+func typeInto(t *testing.T, tt *ui.Tester, label, text string) {
+	t.Helper()
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type(text)
+	settle(tt)
+}
+
+func TestAboutOpensTheReportForm(t *testing.T) {
+	s, tt, _ := openPrefs(t, 1280, 800)
+	s.prefs().tab = "about"
+	settle(tt)
+	tap(t, tt, "Report a problem")
+	settle(tt)
+	for _, want := range []string{"What happened?", "What were you doing?", "INCLUDE WITH THIS REPORT", "Send anonymously"} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q in the form: %q", want, tt.Texts())
+		}
+	}
+	if s.preferencesOpen {
+		t.Error("Preferences stayed open under the form")
+	}
+	shot(t, tt, "report-empty-1280")
+}
+
+func TestSendIsHeldUntilThereIsEnoughToRead(t *testing.T) {
+	_, tt, f := openReportForm(t, 1280, 800)
+	tap(t, tt, "Playback")
+	typeInto(t, tt, "What happened?", "short")
+	tap(t, tt, "Send")
+	settle(tt)
+	if len(f.reportsSent()) != 0 {
+		t.Fatal("a 5-character report was sent")
+	}
+	if !tt.HasText("Describe what happened in at least 10 characters.") {
+		t.Errorf("no word on why it did not send: %q", tt.Texts())
+	}
+}
+
+func TestAReportIsSentAndItsReferenceShown(t *testing.T) {
+	_, tt, f := openReportForm(t, 1280, 800)
+	tap(t, tt, "Playback")
+	typeInto(t, tt, "What happened?", "Songs skip after a second.")
+	typeInto(t, tt, "What were you doing?", "Playing an album")
+	shot(t, tt, "report-filled-1280")
+	tap(t, tt, "Send")
+	settleUntil(tt, func() bool { return tt.HasText("R-7KQ2M") })
+	sent := f.reportsSent()
+	if len(sent) != 1 {
+		t.Fatalf("%d reports sent", len(sent))
+	}
+	r := sent[0]
+	if r.Category != "playback" || r.What != "Songs skip after a second." || r.Doing != "Playing an album" {
+		t.Errorf("sent %+v", r)
+	}
+	// Off by default: what reveals listening or the machine goes only when asked.
+	if r.Log != "" || r.Playing != "" || r.Email != "" {
+		t.Errorf("sent what was not asked for: log %q playing %q email %q", r.Log, r.Playing, r.Email)
+	}
+	if r.System.Version == "" {
+		t.Error("no system with the report")
+	}
+	shot(t, tt, "report-sent-1280")
+	tap(t, tt, "Copy reference")
+	if got := tt.Clipboard(); got != "R-7KQ2M" {
+		t.Errorf("clipboard %q", got)
+	}
+	tap(t, tt, "Done")
+	settle(tt)
+	if tt.HasText("What happened?") || tt.HasText("R-7KQ2M") {
+		t.Error("the form is still up after Done")
+	}
+}
+
+func TestTheLogAndWhatWasPlayingGoOnlyWhenSwitchedOn(t *testing.T) {
+	_, tt, f := openReportForm(t, 1280, 800)
+	tap(t, tt, "Something else")
+	typeInto(t, tt, "What happened?", "The window went blank.")
+	tap(t, tt, "View the recent log")
+	settle(tt)
+	if !tt.HasText(fixtureReportLog) {
+		t.Errorf("View does not show the log that would go: %q", tt.Texts())
+	}
+	shot(t, tt, "report-view-log-1280")
+	tap(t, tt, "Include the recent log")
+	tap(t, tt, "Include what was playing")
+	tap(t, tt, "Send")
+	settleUntil(tt, func() bool { return len(f.reportsSent()) == 1 })
+	r := f.reportsSent()[0]
+	if r.Log != fixtureReportLog || r.Playing != fixtureReportPlaying {
+		t.Errorf("log %q, playing %q", r.Log, r.Playing)
+	}
+}
+
+func TestTheEmailGoesOnlyWhenTheListenerSaysSo(t *testing.T) {
+	_, tt, f := openReportForm(t, 1280, 800)
+	tap(t, tt, "Library")
+	typeInto(t, tt, "What happened?", "Liked songs are missing.")
+	if tt.HasText("Email address") {
+		t.Fatal("the email field shows before it is asked for")
+	}
+	tap(t, tt, "You can email me about this report")
+	typeInto(t, tt, "Email address", "me@example.com")
+	if !tt.HasText("Your email is kept only with this report") {
+		t.Errorf("no word on how the address is kept: %q", tt.Texts())
+	}
+	shot(t, tt, "report-email-1280")
+	tap(t, tt, "Send anonymously")
+	tap(t, tt, "Send")
+	settleUntil(tt, func() bool { return len(f.reportsSent()) == 1 })
+	if e := f.reportsSent()[0].Email; e != "" {
+		t.Errorf("anonymous report carried %q", e)
+	}
+}
+
+func TestAFailedSendSaysWhyAndKeepsEverything(t *testing.T) {
+	s, tt, f := openReportForm(t, 1280, 800)
+	f.setReportErr(&report.Failure{Kind: report.FailRateLimited})
+	tap(t, tt, "Looks wrong")
+	typeInto(t, tt, "What happened?", "The lyrics card is half empty.")
+	tap(t, tt, "Send")
+	msg := (&report.Failure{Kind: report.FailRateLimited}).Message()
+	settleUntil(tt, func() bool { return tt.HasText(msg) })
+	// A text area's contents are its value, not a text node: read it there.
+	if got := reportState(s).draft.What; got != "The lyrics card is half empty." || !tt.HasText("Retry") {
+		t.Errorf("after a failure: typed %q, retry shown %v", got, tt.HasText("Retry"))
+	}
+	shot(t, tt, "report-failed-1280")
+	f.setReportErr(nil)
+	tap(t, tt, "Retry")
+	settleUntil(tt, func() bool { return tt.HasText("R-7KQ2M") })
+}
+
+func TestADraftSurvivesClosingTheForm(t *testing.T) {
+	s, tt, _ := openReportForm(t, 1280, 800)
+	path := s.reportDraftPath
+	tap(t, tt, "Sign-in")
+	typeInto(t, tt, "What happened?", "Sign-in loops back to the start.")
+	tt.Key(0, ui.KeyEscape)
+	settle(tt)
+	if tt.HasText("What happened?") {
+		t.Fatal("Escape left the form up")
+	}
+	settleUntil(tt, func() bool { d, ok := report.LoadDraft(path); return ok && d.What != "" })
+
+	s2, tt2, _ := newTestShell(t, 1280, 800, false)
+	s2.reportDraftPath = path
+	s2.openReport("")
+	settleUntil(tt2, func() bool { return reportState(s2).draft.What == "Sign-in loops back to the start." })
+	if got := reportState(s2).draft.Category; got != "signin" {
+		t.Errorf("category %q came back, want signin", got)
+	}
+}
+
+func TestASentReportLeavesNoDraft(t *testing.T) {
+	s, tt, _ := openReportForm(t, 1280, 800)
+	tap(t, tt, "Playback")
+	typeInto(t, tt, "What happened?", "Songs skip after a second.")
+	tap(t, tt, "Send")
+	settleUntil(tt, func() bool { return tt.HasText("R-7KQ2M") })
+	settleUntil(tt, func() bool { _, ok := report.LoadDraft(s.reportDraftPath); return !ok })
+}
+
+func TestTheHeldPlaybackToastOffersAReportAfterTheOutageCheck(t *testing.T) {
+	old := openLink
+	openLink = func(string) {}
+	t.Cleanup(func() { openLink = old })
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.reportDraftPath = filepath.Join(t.TempDir(), report.DraftName)
+	e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
+	e.Emit(app.PlaybackHeld{})
+	settle(tt)
+	if tt.HasText("Report a problem") {
+		t.Fatal("the report is offered before the outage check")
+	}
+	tap(t, tt, "Check for outages")
+	if !tt.HasText("Spotify looks fine?") {
+		t.Fatalf("no follow-up toast: %+v", s.toasts.items)
+	}
+	shot(t, tt, "report-toast-followup")
+	tap(t, tt, "Report a problem")
+	settle(tt)
+	if !tt.HasText("What happened?") {
+		t.Fatal("the form did not open")
+	}
+	if got := reportState(s).draft.Category; got != "playback" {
+		t.Errorf("category %q, want playback prefilled", got)
+	}
+}
+
+func TestTheFormFitsANarrowWindow(t *testing.T) {
+	_, tt, _ := openReportForm(t, 420, 760)
+	shot(t, tt, "report-empty-420")
+	for _, want := range []string{"What happened?", "Send"} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q at 420", want)
+		}
+	}
+}
