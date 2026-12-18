@@ -329,7 +329,7 @@ func (s *Shell) reportHeader(c *ui.Context) {
 		BorderWidth(0, 0, 1, 0).BorderColor(k.Border).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			textSM.on(ui.Text(c, "Report a problem")).FontWeight(500).TextColor(theme.WithAlpha(k.Foreground, 0.9))
-			textXS.on(ui.Text(c, "It goes to aria.fm's maintainer and nowhere else. No account needed.")).
+			textXS.on(ui.Text(c, "It goes to aria.fm's issue tracker and nowhere else. No account needed.")).
 				TextColor(theme.WithAlpha(k.MutedForeground, 0.8))
 		})
 		if s.glyphPad(c, "report-close", "x", "Close the report", 16, 4, theme.WithAlpha(k.MutedForeground, 0.8)).Clicked() {

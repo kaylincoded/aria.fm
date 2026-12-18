@@ -1,8 +1,9 @@
 package report
 
 import (
-	"bufio"
+	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"regexp"
@@ -55,25 +56,71 @@ func ThisSystem(version string) System {
 func osVersion() string {
 	switch runtime.GOOS {
 	case "linux":
-		f, err := os.Open("/etc/os-release")
-		if err != nil {
-			return ""
-		}
-		defer func() { _ = f.Close() }()
-		sc := bufio.NewScanner(f)
-		for sc.Scan() {
-			if v, ok := strings.CutPrefix(sc.Text(), "PRETTY_NAME="); ok {
-				return strings.Trim(v, `"'`)
-			}
-		}
+		rel, _ := os.ReadFile("/etc/os-release")
+		kernel, _ := os.ReadFile("/proc/sys/kernel/osrelease")
+		return linuxVersion(string(rel), string(kernel))
 	case "darwin":
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		if out, err := exec.CommandContext(ctx, "sw_vers", "-productVersion").Output(); err == nil {
-			return "macOS " + strings.TrimSpace(string(out))
+		out, err := exec.CommandContext(ctx, "sw_vers", "-productVersion").Output()
+		if err != nil {
+			return "macOS"
 		}
+		v := "macOS " + strings.TrimSpace(string(out))
+		if b, err := exec.CommandContext(ctx, "sw_vers", "-buildVersion").Output(); err == nil && len(bytes.TrimSpace(b)) > 0 {
+			v += " (" + strings.TrimSpace(string(b)) + ")"
+		}
+		return v
 	case "windows":
-		return "Windows"
+		return windowsOSVersion()
 	}
 	return ""
+}
+
+// linuxVersion names the distribution with its release, and the kernel:
+// "Omarchy 4.6.1 (kernel 7.3.6-17-omarchy)". PRETTY_NAME alone can be the
+// bare name (Omarchy's is), so VERSION_ID is added when it does not carry
+// it; a rolling release has none, and the kernel says the rest.
+func linuxVersion(osRelease, kernel string) string {
+	field := map[string]string{}
+	for _, line := range strings.Split(osRelease, "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
+			field[k] = strings.Trim(v, `"'`)
+		}
+	}
+	name := field["PRETTY_NAME"]
+	if name == "" {
+		name = field["NAME"]
+	}
+	if name == "" {
+		name = "Linux"
+	}
+	if v := field["VERSION_ID"]; v != "" && !strings.Contains(name, v) {
+		name += " " + v
+	}
+	if k := strings.TrimSpace(kernel); k != "" {
+		name += " (kernel " + k + ")"
+	}
+	return name
+}
+
+// windowsVersion names the release, its feature update and build:
+// "Windows 11 24H2 (build 26100.2894)". Windows 11 still reports 10.0,
+// and is told by its build, 22000 and later.
+func windowsVersion(major, minor, build uint32, display string, ubr uint32) string {
+	name := fmt.Sprintf("Windows %d.%d", major, minor)
+	if major == 10 && minor == 0 {
+		name = "Windows 10"
+		if build >= 22000 {
+			name = "Windows 11"
+		}
+	}
+	if display != "" {
+		name += " " + display
+	}
+	b := fmt.Sprint(build)
+	if ubr != 0 {
+		b += fmt.Sprintf(".%d", ubr)
+	}
+	return name + " (build " + b + ")"
 }

@@ -2,9 +2,9 @@ package platform
 
 import (
 	"net/url"
-	"runtime"
 
 	"aria.fm/app"
+	"aria.fm/internal/report"
 )
 
 // BootFailed is what happens when the backend can't be built (boot.Open):
@@ -17,12 +17,13 @@ import (
 func BootFailed(err error, logPath string, show func(title, detail string), exit func(int)) {
 	appLog.Error("boot failed", "err", err)
 	detail := "The player could not be started, so the app will not open.\n\nDetails: " + err.Error()
-	report := BootReportURL(app.Version(), runtime.GOOS, runtime.GOARCH)
+	sys := report.ThisSystem(app.Version())
+	link := BootReportURL(sys.Version, sys.OS, sys.OSVersion, sys.Arch)
 	if logPath != "" {
 		detail += "\n\nThe log is at " + logPath
-		detail += "\n\nTo report this, open " + report + " and attach the log."
+		detail += "\n\nTo report this, open " + link + " and attach the log."
 	} else {
-		detail += "\n\nTo report this, open " + report
+		detail += "\n\nTo report this, open " + link
 	}
 	show("aria.fm could not start", detail)
 	exit(1)
@@ -30,7 +31,9 @@ func BootFailed(err error, logPath string, show func(title, detail string), exit
 
 // BootReportURL is the web report form with what the app knows about itself
 // in the fragment, which the browser never sends to the server; the form
-// fills its fields from it (aria.fm-gxdu.10).
-func BootReportURL(version, goos, goarch string) string {
-	return "https://report.aria.fm/#v=" + url.QueryEscape(version) + "&os=" + url.QueryEscape(goos) + "&arch=" + url.QueryEscape(goarch)
+// fills its fields from it (aria.fm-gxdu.10), the OS version among them,
+// which a web page cannot read for itself (aria.fm-gxdu.5).
+func BootReportURL(version, goos, osVersion, goarch string) string {
+	return "https://report.aria.fm/#v=" + url.QueryEscape(version) + "&os=" + url.QueryEscape(goos) +
+		"&osv=" + url.QueryEscape(osVersion) + "&arch=" + url.QueryEscape(goarch)
 }
