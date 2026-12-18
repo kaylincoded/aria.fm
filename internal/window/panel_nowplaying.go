@@ -34,6 +34,9 @@ var nowLyricSize = textSize{15, 25.5}
 
 // nowPanel is what the panel keeps between frames.
 type nowPanel struct {
+	// lyricRoom is the width the lyrics card's lines were laid out at,
+	// 0 before the first layout (aria.fm-f9em).
+	lyricRoom float32
 	// fetched is whether the queue has been read for this opening, as the
 	// queue panel reads it once when it opens: the last card is its first
 	// row.
@@ -257,21 +260,25 @@ func (s *Shell) nowLyrics(c *ui.Context, st *nowPanel) {
 		}
 	}
 	lines, sung := nowLyricWindow(ly.Lines, active)
-	// A line's rows are its height wrapped to the card's width over the
-	// height of one row, both at the font's own line height.
-	span := func(text string) ui.Span { return ui.Span{Text: text, Font: fontSans, Size: nowLyricSize.px} }
-	_, row := c.MeasureText(0, span("Ag"))
-	lines = nowLyricFit(lines, func(line string) int {
-		_, h := c.MeasureText(nowLyricRoom, span(line))
-		return max(1, int(math.Round(float64(h/max(row, 1)))))
-	})
+	// The width the lines were given last frame: more than nowLyricRoom
+	// when the panel has no scroll bar (aria.fm-f9em).
+	room := st.lyricRoom
+	if room <= 0 {
+		room = nowLyricRoom
+	}
+	lines = nowLyricFit(lines, func(line string) int { return nowLyricRows(c, line, room) })
 	if len(lines) == 0 {
 		return
 	}
 	s.nowCard(c, "now-lyrics", "Lyrics", "Show lyrics", "Show lyrics", func() {
 		s.openLyrics()
 	}, func() {
-		ui.Column(c.Key("lines")).Height(nowLyricLines * nowLyricSize.line).Children(func() {
+		col := ui.Column(c.Key("lines")).Height(nowLyricLines * nowLyricSize.line)
+		if b := col.Bounds(); b.W > 0 && b.W != st.lyricRoom {
+			st.lyricRoom = b.W
+			c.Invalidate()
+		}
+		col.Children(func() {
 			for i, line := range lines {
 				ink := k.MutedForeground
 				if sung && i == 0 {
@@ -281,6 +288,18 @@ func (s *Shell) nowLyrics(c *ui.Context, st *nowPanel) {
 			}
 		})
 	})
+}
+
+// nowLyricRows is how many rows line wraps to in the lyrics card, room
+// wide: its height wrapped over its height on one row, both measured as
+// the line is drawn, in the body's tracking. A row is the line's own, not
+// a Latin "Ag"'s: a fallback font's (Hangul, say) is taller, and over the
+// Latin one it counted a line in two rows as three (aria.fm-f9em).
+func nowLyricRows(c *ui.Context, line string, room float32) int {
+	span := ui.Span{Text: line, Font: fontSans, Size: nowLyricSize.px, LetterSpacing: bodyTracking}
+	_, row := c.MeasureText(0, span)
+	_, h := c.MeasureText(room, span)
+	return max(1, int(math.Round(float64(h/max(row, 1)))))
 }
 
 // lyricTimes is when each of ly's lines starts, and whether those are times

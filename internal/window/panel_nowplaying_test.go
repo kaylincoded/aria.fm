@@ -720,3 +720,51 @@ func TestNowLyricFit(t *testing.T) {
 		}
 	}
 }
+
+// The card counts a line's rows at the width its lines are given, which is
+// more than nowLyricRoom when the panel has no scroll bar: 257 against
+// 247 (aria.fm-f9em). Counted at nowLyricRoom, a line between the two
+// counted two rows, drawn in one, and the card held half its lines with
+// room to spare.
+func TestNowLyricsCountRowsAtTheirOwnWidth(t *testing.T) {
+	s, _, _ := newTestShell(t, 900, 500, false)
+	const wide = nowLyricRoom + 10
+	span := func(text string) ui.Span {
+		return ui.Span{Text: text, Font: fontSans, Size: nowLyricSize.px, LetterSpacing: bodyTracking}
+	}
+	// A line too wide for nowLyricRoom and narrow enough for wide.
+	between := ""
+	probe := ui.NewTester(func(c *ui.Context) {
+		for _, filler := range []string{"la", "na", "o", "mmm", "hey"} {
+			line := "Called a problem child"
+			for {
+				w, _ := c.MeasureText(0, span(line))
+				if w > nowLyricRoom+1 && w < wide-1 {
+					between = line
+					return
+				}
+				if w >= wide-1 {
+					break
+				}
+				line += " " + filler
+			}
+		}
+	}, 900, 500)
+	probe.Frame()
+	if between == "" {
+		t.Fatal("no line between the two widths in this font")
+	}
+	st := &nowPanel{ly: &types.Lyrics{Lines: []types.LyricsLine{
+		{Words: between}, {Words: "one"}, {Words: "two"}, {Words: "three"},
+	}}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		// The card's border and padding round the lines' width.
+		s.body(ui.Column(c)).Width(wide + 2*14 + 2).Children(func() { s.nowLyrics(c, st) })
+	}, 900, 500)
+	settle(tt)
+	for _, want := range []string{between, "one", "two", "three"} {
+		if !tt.HasText(want) {
+			t.Errorf("the card leaves out %q, holding %q", want, tt.Texts())
+		}
+	}
+}
