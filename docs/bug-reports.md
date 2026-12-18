@@ -98,11 +98,14 @@ POST https://report.aria.fm/v1/reports     <- {challenge, sig, nonce, report}
 **Abuse and DDoS, from the outside in**
 
 1. Cloudflare's network absorbs volumetric attacks before the Worker runs.
-2. A WAF rate-limiting rule on `report.aria.fm` per IP (60 requests a
-   minute) as the outer fence.
-3. Workers rate-limiting bindings inside: per IP and Cloudflare location,
-   10 challenges and 2 reports a minute (the bindings only count over 10 or
-   60 seconds; anything longer is the daily cap's job).
+2. A WAF rate-limiting rule on `/v1/` per IP (20 requests in 10 seconds,
+   then blocked for 10 seconds) as the outer fence.
+3. Per-address limits inside, counted exactly by the ledger Durable Object:
+   10 challenges and 2 reports a minute. The ledger keys them by an HMAC of
+   the address, never the address, and drops them after two minutes.
+   Cloudflare's rate-limit bindings were tried first and dropped: they
+   count per location and eventually, and let 30 challenges in a second
+   through (aria.fm-gxdu.9).
 4. Proof of work on every report, single-use.
 5. A global cap (a Durable Object counter): past 500 reports in a day the
    Worker answers 503 and stops calling GitLab, so a flood cannot exhaust the
