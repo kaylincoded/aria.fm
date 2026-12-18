@@ -13,16 +13,29 @@ import (
 	"aria.fm/pkg/types"
 )
 
-// One queryArtistOverview response carries both the monthly-listener count
-// and the related artists, so GetArtistMonthlyListeners and GetArtistRelated
-// share a single singleflight request.
+// Two pathfinder queries serve the artist page, because the public Web API
+// has neither monthly listeners nor related artists:
+//
+//   - queryNpvArtist (the web player's now-playing artist card) for the
+//     listener count. It does not fetch the discography.
+//   - queryArtistOverview for the related artists. It also fetches the
+//     discography, and when that backend fails (discography/
+//     popularReleasesAlbums: Server error, often for whole stretches) GraphQL
+//     null propagation empties the entire answer. Listeners used to come from
+//     here too and went missing with it (aria.fm-dd0e).
+//
+// Spotify rotates these hashes; a stale one makes the fetch fail and the UI
+// fall back. The current ones are in the web player bundle
+// (open.spotify.com, web-player.*.js: `"queryArtistOverview","query","<hash>"`).
+const (
+	artistOverviewHash = "eafb1620d783ece118e72fbfede2b0064483e029d3c1aafafa1c2de0e25a89e7"
+	npvArtistHash      = "79984b3f170e702f3bcb165fd9a615909969bf765c16d5cbed2a85ee8cc5abfa"
+)
 
-// artistOverviewHash is the persisted-query hash for pathfinder
-// `queryArtistOverview`, the only source for monthly listeners and related
-// artists (the public Web API has neither). Spotify rotates these hashes; a
-// stale one makes the fetch fail and the UI fall back. Re-discover with:
-// go run ./cmd/spclient-probe -hash <new> <artist>.
-const artistOverviewHash = "79a4a9d7c3a3781d801e62b62ef11c7ee56fce2626772eb26cd20c69f84b3f49"
+// npvPlaceholderTrack fills queryNpvArtist's required track argument. The
+// track only feeds the card's credits section, which comes back NotFound;
+// the artist half answers the same for any track (probed live, aria.fm-dd0e).
+const npvPlaceholderTrack = "spotify:track:0000000000000000000000"
 
 // overviewRetryWaits are the pauses before asking pathfinder again.
 var overviewRetryWaits = []time.Duration{500 * time.Millisecond, 1500 * time.Millisecond}
@@ -37,18 +50,29 @@ type artistOverview struct {
 // because spclient's typed API can't target the api-partner host. Requires a
 // live session. Concurrent calls for the same artist share one flight.
 func (a *App) fetchArtistOverview(id string) (*artistOverview, error) {
+	return a.fetchPathfinder("overview:"+id, id, buildOverviewURL(id))
+}
+
+// fetchArtistListeners asks the query that answers the listener count
+// without the discography (aria.fm-dd0e).
+func (a *App) fetchArtistListeners(id string) (*artistOverview, error) {
+	return a.fetchPathfinder("npv:"+id, id, buildNpvArtistURL(id))
+}
+
+// fetchPathfinder asks u, again after a transient failure. Both queries put
+// the count at data.artistUnion.stats, so one parser reads either.
+func (a *App) fetchPathfinder(key, id, u string) (*artistOverview, error) {
 	if a.librespot == nil {
 		return nil, errors.New("app: librespot not loaded")
 	}
-	v, err, _ := a.overviewFlight.Do(id, func() (any, error) {
-		u := buildOverviewURL(id)
+	v, err, _ := a.overviewFlight.Do(key, func() (any, error) {
 		for attempt := 0; ; attempt++ {
 			ov, err := a.askArtistOverview(u)
 			if err == nil || !overviewTransient(err) || attempt >= len(overviewRetryWaits) {
 				return ov, err
 			}
 			wait := overviewRetryWaits[attempt]
-			appLog.Warn("artist overview failed, asking again", "artist", id, "in", wait, "err", err)
+			appLog.Warn("pathfinder failed, asking again", "query", key, "artist", id, "in", wait, "err", err)
 			time.Sleep(wait)
 		}
 	})
@@ -94,21 +118,37 @@ type overviewParseError struct{ msg string }
 
 func (e *overviewParseError) Error() string { return e.msg }
 
+func buildNpvArtistURL(id string) string {
+	return pathfinderURL("queryNpvArtist", npvArtistHash, map[string]any{
+		"artistUri":                "spotify:artist:" + id,
+		"trackUri":                 npvPlaceholderTrack,
+		"contributorsLimit":        0,
+		"contributorsOffset":       0,
+		"enableRelatedVideos":      false,
+		"enableRelatedAudioTracks": false,
+		"enableAiDisclosure":       false,
+	})
+}
+
 // buildOverviewURL marshals the variables (not string-interpolated) so an id
 // can't break out of the JSON and alter the query (aria.fm-2nn).
 func buildOverviewURL(id string) string {
-	vars, _ := json.Marshal(map[string]any{
+	return pathfinderURL("queryArtistOverview", artistOverviewHash, map[string]any{
 		"uri":               "spotify:artist:" + id,
 		"locale":            "",
 		"includePrerelease": true,
 	})
+}
+
+func pathfinderURL(op, hash string, variables map[string]any) string {
+	vars, _ := json.Marshal(variables)
 	ext, _ := json.Marshal(map[string]any{
 		"persistedQuery": map[string]any{
 			"version":    1,
-			"sha256Hash": artistOverviewHash,
+			"sha256Hash": hash,
 		},
 	})
-	return "https://api-partner.spotify.com/pathfinder/v1/query?operationName=queryArtistOverview" +
+	return "https://api-partner.spotify.com/pathfinder/v1/query?operationName=" + url.QueryEscape(op) +
 		"&variables=" + url.QueryEscape(string(vars)) +
 		"&extensions=" + url.QueryEscape(string(ext))
 }
@@ -204,7 +244,7 @@ func (a *App) GetArtistMonthlyListeners(id string) (int64, error) {
 // returned but never cached, for the same reason GetArtistRelated skips
 // empty results: a silent schema drift must not pin a bad value forever.
 func (a *App) refreshArtistListeners(id string) (int64, error) {
-	ov, err := a.fetchArtistOverview(id)
+	ov, err := a.fetchArtistListeners(id)
 	if err != nil {
 		return 0, err
 	}

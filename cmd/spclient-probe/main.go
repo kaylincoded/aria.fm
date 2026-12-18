@@ -29,7 +29,7 @@ import (
 var base62 = regexp.MustCompile(`^[0-9A-Za-z]{22}$`)
 
 func main() {
-	hash := flag.String("hash", "79a4a9d7c3a3781d801e62b62ef11c7ee56fce2626772eb26cd20c69f84b3f49",
+	hash := flag.String("hash", "eafb1620d783ece118e72fbfede2b0064483e029d3c1aafafa1c2de0e25a89e7",
 		"queryArtistOverview persisted-query sha256Hash")
 	flag.Parse()
 	arg := flag.Arg(0)

@@ -254,9 +254,11 @@ type overviewPlayer struct {
 	bodies []string
 	errs   []error
 	calls  int
+	urls   []string
 }
 
-func (p *overviewPlayer) AuthedGet(string) ([]byte, error) {
+func (p *overviewPlayer) AuthedGet(u string) ([]byte, error) {
+	p.urls = append(p.urls, u)
 	i := p.calls
 	p.calls++
 	if i < len(p.errs) && p.errs[i] != nil {
@@ -334,5 +336,33 @@ func TestArtistOverviewDoesNotAskAgainForAStaleHash(t *testing.T) {
 	}
 	if p.calls != 1 {
 		t.Fatalf("asked %d times, want 1", p.calls)
+	}
+}
+
+// The listener count comes from the now-playing artist query, which does not
+// fetch the discography whose backend fails the overview query for whole
+// stretches (aria.fm-dd0e). Probed live: Good Charlotte answered 10 of 10
+// there and 1 of 6 through the overview.
+func TestListenersAskTheQueryWithoutTheDiscography(t *testing.T) {
+	fastOverviewRetries(t)
+	p := &overviewPlayer{bodies: []string{overviewOK}}
+	a := newTestApp(t)
+	a.librespot = p
+	if n, err := a.GetArtistMonthlyListeners("5aYyPjAsLj7UzANzdupwnS"); err != nil || n != 4885257 {
+		t.Fatalf("got %d, %v", n, err)
+	}
+	u, err := url.Parse(p.urls[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if op := u.Query().Get("operationName"); op != "queryNpvArtist" {
+		t.Fatalf("asked %q, want queryNpvArtist", op)
+	}
+	var vars map[string]any
+	if err := json.Unmarshal([]byte(u.Query().Get("variables")), &vars); err != nil {
+		t.Fatal(err)
+	}
+	if vars["artistUri"] != "spotify:artist:5aYyPjAsLj7UzANzdupwnS" {
+		t.Fatalf("variables = %v", vars)
 	}
 }
