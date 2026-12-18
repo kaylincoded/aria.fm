@@ -1193,6 +1193,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		}
 		a.pushMPRISFromLocal(false)
 	case librespot.EventPlayerPlaying:
+		a.noteLoaded()
 		a.setPlayerStopped(false)
 		a.notePlaybackStarted()
 		// The point playback resumed from; it advances from here until the
@@ -1240,6 +1241,7 @@ func (a *App) handleLibrespotEvent(eventType int, payload string) {
 		// Whatever happens next — another track, or nothing — was asked for.
 		a.noteAdvance()
 	case librespot.EventPlayerUnavailable:
+		a.noteUnplayable()
 	case librespot.EventSessionDisconnected:
 		// Does not necessarily kill spirc (that arrives as
 		// EventPlaybackEnded). Logged only, for aria.fm-2ve.

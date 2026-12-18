@@ -126,7 +126,9 @@ func (s *Shell) explicitTag(c *ui.Context) {
 // playerUnavailable is the player library's word that it could not play a
 // song and moved on (player:unavailable, whose payload names it by id).
 // The library gives no reason, so the line gives the service's when the
-// song is one the window knows, and otherwise only says it did not play.
+// song is one the window knows, and otherwise says it was skipped: the
+// library's refusal can pass, so "cannot be played" would claim too much
+// (aria.fm-aziy).
 func (s *Shell) playerUnavailable(payload string) {
 	var ev struct {
 		Track string `json:"track"`
@@ -134,16 +136,26 @@ func (s *Shell) playerUnavailable(payload string) {
 	_ = json.Unmarshal([]byte(payload), &ev)
 	t := s.knownTrack(ev.Track)
 	if t == nil {
-		s.sayBlocked("", blockedOther)
+		s.toast(skippedLine(""), toastInfo, "warn")
 		return
 	}
 	why := s.blocked(t)
-	if why == playable || why == blockedExplicit {
+	if why == playable || why == blockedExplicit || why == blockedOther {
 		// aria.fm's own switch skips in App and says so there; this is the
 		// library's refusal, for a reason it kept.
-		why = blockedOther
+		s.toast(skippedLine(t.Name), toastInfo, "warn")
+		return
 	}
 	s.sayBlocked(t.Name, why)
+}
+
+// skippedLine is the toast for a song the player library refused, for no
+// reason given, and went past.
+func skippedLine(name string) string {
+	if name == "" {
+		return "Couldn't play a song, so it was skipped."
+	}
+	return "Couldn't play “" + name + "”, so it was skipped."
 }
 
 // knownTrack is the song with this id among those the window holds as
@@ -158,6 +170,9 @@ func (s *Shell) knownTrack(id string) *types.Track {
 	}
 	if is(s.st.track) {
 		return s.st.track
+	}
+	if is(s.askedTrack) {
+		return s.askedTrack
 	}
 	q := queueState(s).q
 	if q == nil {

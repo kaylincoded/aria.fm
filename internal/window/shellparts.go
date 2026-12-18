@@ -68,6 +68,10 @@ type playingView struct {
 	// which shows a spinner; pendingPlay is what clears it (component_bar.go).
 	pendingPlayURI string
 	pendingPlay    pendingPlay
+	// askedTrack is the song a list row's play was last pressed for. The
+	// player can refuse it before any playback state or queue names it, and
+	// the toast still names it (aria.fm-aziy).
+	askedTrack *types.Track
 	// playTog is the play/pause toggle's in-flight guard (component_playtoggle.go).
 	playTog playToggle
 	// timeLeft is the bar's readout counting down to the end where it

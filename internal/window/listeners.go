@@ -96,6 +96,11 @@ func listenAll() listenerTable {
 	onPlayer(t, func(e *emitter, ev app.PlayerReported, _ time.Time) {
 		e.s.playerUnavailable(ev.Data)
 	}, "player:unavailable")
+	// Song after song would not load, so App paused instead of letting the
+	// library skip on through the list (aria.fm-onez).
+	on(t, func(e *emitter, _ app.PlaybackHeld, _ time.Time) {
+		e.s.toast("Spotify is having trouble serving songs right now, so playback paused.", toastInfo, "warn")
+	})
 	// A play was written to the history: what shows it reads it again
 	// (aria.fm-wl67.26).
 	on(t, func(e *emitter, _ app.PlayRecorded, _ time.Time) {

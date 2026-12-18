@@ -69,6 +69,11 @@ type SessionRevoked struct{ Message string }
 // (aria.fm-0hrx.14).
 type ExplicitSkipped struct{ Track types.Track }
 
+// PlaybackHeld is playback paused because song after song would not load,
+// instead of the player library skipping on through the list:
+// playback:held (aria.fm-onez).
+type PlaybackHeld struct{}
+
 // PlayRecorded is a play written to the listening history:
 // history:recorded. The Stats page reads the history again on it
 // (aria.fm-wl67.26).
@@ -92,6 +97,7 @@ func (UpdateAvailable) EventName() string { return "update:available" }
 func (SessionRevoked) EventName() string  { return "connect:revoked" }
 func (ExplicitSkipped) EventName() string { return "playback:explicit-skipped" }
 func (PlayRecorded) EventName() string    { return "history:recorded" }
+func (PlaybackHeld) EventName() string    { return "playback:held" }
 func (e PlayerReported) EventName() string {
 	return e.Name
 }
@@ -109,6 +115,7 @@ func (e UpdateAvailable) Payload() any { return e.Info }
 func (e SessionRevoked) Payload() any  { return e.Message }
 func (e ExplicitSkipped) Payload() any { return e.Track }
 func (PlayRecorded) Payload() any      { return nil }
+func (PlaybackHeld) Payload() any      { return nil }
 func (e PlayerReported) Payload() any  { return e.Data }
 
 // WireEvent is the typed event for a name and payload as the rig log
@@ -153,6 +160,8 @@ func WireEvent(name string, data any) Event {
 		return ExplicitSkipped{t}
 	case "history:recorded":
 		return PlayRecorded{}
+	case "playback:held":
+		return PlaybackHeld{}
 	case "playback:elsewhere":
 		d, _ := data.(*types.Device)
 		return PlayingElsewhere{d}

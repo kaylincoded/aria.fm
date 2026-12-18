@@ -80,6 +80,7 @@ func (s *Shell) trackRow(c *ui.Context, key string, t *types.Track, o trackRowOp
 		case why != playable:
 			s.sayBlocked(t.Name, why)
 		case o.onPlay != nil:
+			s.askedTrack = t
 			o.onPlay(t.URI)
 		}
 	}

@@ -261,10 +261,10 @@ func TestThePlayersRefusalIsSaidWithWhatIsKnown(t *testing.T) {
 	plain.ID, plain.URI = "tril1", "provider:track:tril1"
 	for payload, want := range map[string]string{
 		`{"track":"snow1"}`:                "“Snowblood” cannot be played in your country.",
-		`{"track":"provider:track:tril1"}`: "“Trilogy” cannot be played.",
-		`{"track":"nobody"}`:               "This song cannot be played.",
-		`{}`:                               "This song cannot be played.",
-		`garbled`:                          "This song cannot be played.",
+		`{"track":"provider:track:tril1"}`: "Couldn't play “Trilogy”, so it was skipped.",
+		`{"track":"nobody"}`:               "Couldn't play a song, so it was skipped.",
+		`{}`:                               "Couldn't play a song, so it was skipped.",
+		`garbled`:                          "Couldn't play a song, so it was skipped.",
 	} {
 		s, tt, _ := newTestShell(t, 1280, 800, false)
 		// Explicit content off must not turn the library's refusal into
@@ -277,6 +277,40 @@ func TestThePlayersRefusalIsSaidWithWhatIsKnown(t *testing.T) {
 		if !tt.HasText(want) {
 			t.Errorf("%s: want %q, toasts %+v", payload, want, s.toasts.items)
 		}
+	}
+}
+
+// A play pressed in a list fails before the window's playback state or
+// queue holds the song (aria.fm-aziy): the line still names the song that
+// was asked for, and says the player went on without it.
+func TestARefusedPlayFromAListNamesTheSongAskedFor(t *testing.T) {
+	asked := song("Snowblood", nil)
+	asked.ID, asked.URI = "snow1", "provider:track:snow1"
+	s, tt, played := rowStage(t, trackRowOpts{}, song("Quiet Room", nil), asked)
+	pressRow(t, tt, "Snowblood")
+	if len(*played) != 1 {
+		t.Fatalf("pressing the row made %d plays", len(*played))
+	}
+	e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
+	e.Emit(app.WireEvent("player:unavailable", `{"track":"provider:track:snow1"}`))
+	settle(tt)
+	const want = "Couldn't play “Snowblood”, so it was skipped."
+	if !tt.HasText(want) {
+		t.Errorf("want %q, toasts %+v", want, s.toasts.items)
+	}
+	shot(t, tt, "unavailable-asked-for")
+}
+
+// App paused because song after song would not load (aria.fm-onez): the
+// toast says so, and why it is not the listener's doing.
+func TestHeldPlaybackSaysWhy(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	e := &emitter{update: func(fn func()) { testUpdates <- fn }, s: s}
+	e.Emit(app.PlaybackHeld{})
+	settle(tt)
+	const want = "Spotify is having trouble serving songs right now, so playback paused."
+	if !tt.HasText(want) {
+		t.Errorf("want %q, toasts %+v", want, s.toasts.items)
 	}
 }
 
