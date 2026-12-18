@@ -1,5 +1,12 @@
 package platform
 
+import (
+	"net/url"
+	"runtime"
+
+	"aria.fm/app"
+)
+
 // BootFailed is what happens when the backend can't be built (boot.Open):
 // the error goes to the log, the user is told, and the process ends with
 // status 1. It was log.Fatalf alone, which from a desktop entry shows
@@ -10,9 +17,20 @@ package platform
 func BootFailed(err error, logPath string, show func(title, detail string), exit func(int)) {
 	appLog.Error("boot failed", "err", err)
 	detail := "The player could not be started, so the app will not open.\n\nDetails: " + err.Error()
+	report := BootReportURL(app.Version(), runtime.GOOS, runtime.GOARCH)
 	if logPath != "" {
 		detail += "\n\nThe log is at " + logPath
+		detail += "\n\nTo report this, open " + report + " and attach the log."
+	} else {
+		detail += "\n\nTo report this, open " + report
 	}
 	show("aria.fm could not start", detail)
 	exit(1)
+}
+
+// BootReportURL is the web report form with what the app knows about itself
+// in the fragment, which the browser never sends to the server; the form
+// fills its fields from it (aria.fm-gxdu.10).
+func BootReportURL(version, goos, goarch string) string {
+	return "https://report.aria.fm/#v=" + url.QueryEscape(version) + "&os=" + url.QueryEscape(goos) + "&arch=" + url.QueryEscape(goarch)
 }

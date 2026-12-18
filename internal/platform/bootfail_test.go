@@ -36,3 +36,24 @@ func TestBootFailureIsShown(t *testing.T) {
 		t.Errorf("no log path, and the box mentions one: %q", detail)
 	}
 }
+
+// The box says where to report it, with what the app knows in the link's
+// fragment, which the browser keeps to itself (aria.fm-gxdu.10).
+func TestBootFailureSaysWhereToReportIt(t *testing.T) {
+	u := BootReportURL("v0.9.1", "linux", "amd64")
+	if u != "https://report.aria.fm/#v=v0.9.1&os=linux&arch=amd64" {
+		t.Errorf("report link %q", u)
+	}
+	var detail string
+	BootFailed(errors.New("boom"), "/home/listener/.config/aria.fm/logs/aria.log", func(_, d string) { detail = d }, func(int) {})
+	if !strings.Contains(detail, "https://report.aria.fm/#v=") || !strings.Contains(detail, "attach the log") {
+		t.Errorf("the box doesn't say where to report it:\n%s", detail)
+	}
+	BootFailed(errors.New("boom"), "", func(_, d string) { detail = d }, func(int) {})
+	if !strings.Contains(detail, "https://report.aria.fm/") {
+		t.Errorf("without a log the box still says where to report it:\n%s", detail)
+	}
+	if got := BootReportURL("v1 &x=<y>", "linux", "amd64"); strings.ContainsAny(got[len("https://report.aria.fm/#"):], " <>") {
+		t.Errorf("an odd version is not escaped: %q", got)
+	}
+}
