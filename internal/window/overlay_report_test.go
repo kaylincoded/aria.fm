@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -288,5 +289,113 @@ func TestAFailedCaptureSaysSoAndCannotBeSent(t *testing.T) {
 	settleUntil(tt, func() bool { return tt.HasText("Couldn't capture the window.") })
 	if tt.HasText("View the screenshot") {
 		t.Error("View offered with no screenshot")
+	}
+}
+
+// The receipt's Done and Copy answer the pointer like every other button
+// in the app: the brand pill fades, the outline pill lights its edge.
+func TestTheReceiptButtonsAnswerHover(t *testing.T) {
+	_, tt, _ := openReportForm(t, 1280, 800)
+	tap(t, tt, "Playback")
+	typeInto(t, tt, "What happened?", "Songs skip after a second.")
+	tap(t, tt, "Send")
+	settleUntil(tt, func() bool { return tt.HasText("R-7KQ2M") })
+	for _, label := range []string{"Done", "Copy reference"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("no %q on the receipt: %q", label, tt.Texts())
+		}
+		// The button's own box (its accessible label), inside its
+		// padding and clear of the text.
+		x, y := int(r.X)+5, int(r.Y+r.H/2)
+		tt.Move(20, 20)
+		settle(tt)
+		rest := tt.Image().RGBAAt(x, y)
+		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		settle(tt)
+		shot(t, tt, "report-sent-hover-"+label)
+		hover := tt.Image().RGBAAt(x, y)
+		d := absDiff(rest.R, hover.R) + absDiff(rest.G, hover.G) + absDiff(rest.B, hover.B)
+		t.Logf("%s at rest %v, hovered %v", label, rest, hover)
+		if d < 9 {
+			t.Errorf("%s looks the same hovered (%v) as at rest (%v)", label, hover, rest)
+		}
+	}
+}
+
+// From Preferences, the form takes Preferences' place with no frame drawn
+// between them: the first build showed the bare window, unblurred, for
+// three frames while the capture ran (aria.fm-gxdu.6, from a recording).
+// The updates are drained as MyGo's main loop drains them, every one
+// posted (those posted while draining too) before the next frame.
+func TestTheFormTakesPreferencesPlaceWithNoBareFrame(t *testing.T) {
+	s, tt, _ := openPrefs(t, 1280, 800)
+	s.reportDraftPath = filepath.Join(t.TempDir(), report.DraftName)
+	s.prefs().tab = "about"
+	settle(tt)
+	type seen struct{ prefs, form bool }
+	var atCapture []seen
+	s.captureWindow = func() ([]byte, error) {
+		atCapture = append(atCapture, seen{s.preferencesOpen, s.reportOpen()})
+		// A real capture renders the window and encodes it: tens of
+		// milliseconds, several frames at 60 Hz.
+		time.Sleep(50 * time.Millisecond)
+		return tinyPNG(t), nil
+	}
+	if err := tt.Click("Report a problem"); err != nil {
+		t.Fatal(err)
+	}
+	for frame := 0; frame < 6; frame++ {
+		for drained := false; !drained; {
+			select {
+			case fn := <-testUpdates:
+				fn()
+			default:
+				drained = true
+			}
+		}
+		tt.Frame()
+		if !s.preferencesOpen && !s.reportOpen() {
+			t.Fatalf("frame %d after the click drew the window with neither Preferences nor the form over it", frame)
+		}
+		if !tt.HasText("Preferences") && !tt.HasText("Report a problem") {
+			t.Fatalf("frame %d shows no overlay: %q", frame, tt.Texts())
+		}
+	}
+	if len(atCapture) != 1 || atCapture[0].prefs || atCapture[0].form {
+		t.Fatalf("captures %+v; want one, of the window with nothing over it", atCapture)
+	}
+	settle(tt)
+}
+
+// The form opens at the height it keeps: the first build opened it short,
+// "Gathering…", and it grew a third taller in one frame when the
+// attachments came (aria.fm-gxdu.6, from a recording).
+func TestTheFormDoesNotGrowWhenTheAttachmentsArrive(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	s.reportDraftPath = filepath.Join(t.TempDir(), report.DraftName)
+	s.showReport("", tinyPNG(t), nil, nil)
+	tt.Frame() // GatherReport has not answered
+	if reportState(s).att != nil {
+		t.Fatal("the attachments were there before the first frame; nothing measured")
+	}
+	place := func() (top, cancel float32) {
+		h, ok := tt.Find("Report a problem")
+		c, ok2 := tt.Find("Cancel")
+		if !ok || !ok2 {
+			t.Fatalf("no title or Cancel: %q", tt.Texts())
+		}
+		return h.Y, c.Y
+	}
+	top0, cancel0 := place()
+	shot(t, tt, "report-gathering-1280")
+	settle(tt)
+	if reportState(s).att == nil {
+		t.Fatal("the attachments never came")
+	}
+	top1, cancel1 := place()
+	t.Logf("title %v→%v, Cancel %v→%v", top0, top1, cancel0, cancel1)
+	if d := cancel1 - top1 - (cancel0 - top0); d > 1 || d < -1 {
+		t.Errorf("the form changed height by %v when the attachments arrived", d)
 	}
 }

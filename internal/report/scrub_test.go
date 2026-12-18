@@ -38,6 +38,10 @@ func TestScrubRemovesWhatIdentifiesTheListener(t *testing.T) {
 		{"device id in a url", `PUT /v1/me/player/play?device_id=4a916840-8326-4c67-9d76-4ae9721c352c  status=204`, []string{"4a916840-8326-4c67-9d76-4ae9721c352c"}},
 		{"device id in json", `{"device_id":"0d1c7e5a9b8f4e2d3c4b5a6978f8e9d0c1b2a3f4","volume":50}`, []string{"0d1c7e5a9b8f4e2d3c4b5a6978f8e9d0c1b2a3f4"}},
 		{"device id in a log field", `resolveAriaDeviceID: cached device=<device> id=0d1c7e5a9b8f4e2d3c4b5a6978f8e9d0c1b2a3f4`, []string{"0d1c7e5a9b8f4e2d3c4b5a6978f8e9d0c1b2a3f4"}},
+		// The Web API names the same device by a UUID, and logs it under a
+		// bare "id" no key rule can safely catch; R-3HGKY carried one.
+		{"web api device id in a log field", `resolveAriaDeviceID: cached  device="<device>" id=1f0e2d3c-4b5a-4697-8877-a6b5c4d3e2f1`, []string{"1f0e2d3c-4b5a-4697-8877-a6b5c4d3e2f1"}},
+		{"web api device id in json", `{"id":"1F0E2D3C-4B5A-4697-8877-A6B5C4D3E2F1","is_active":true}`, []string{"1F0E2D3C-4B5A-4697-8877-A6B5C4D3E2F1"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

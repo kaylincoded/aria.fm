@@ -37,6 +37,10 @@ var (
 	// name (aria.fm-gxdu.5). A named device_id is caught above, whatever
 	// its shape.
 	hexID = regexp.MustCompile(`(?i)\b[0-9a-f]{40}\b`)
+	// The Web API names the same device by a UUID, logged under a bare "id"
+	// (R-3HGKY, aria.fm-gxdu.5). Any UUID goes: none in aria.log helps a
+	// bug report, and one that names this install would follow it.
+	uuid = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
 )
 
 // Scrub returns in with secrets and identifiers replaced by placeholders.
@@ -52,6 +56,7 @@ func (s Scrubber) Scrub(in string) string {
 	out = email.ReplaceAllString(out, "<email>")
 	out = mac.ReplaceAllString(out, "<mac>")
 	out = hexID.ReplaceAllString(out, "<device-id>")
+	out = uuid.ReplaceAllString(out, "<device-id>")
 	out = ipv6.ReplaceAllString(out, "<ip>")
 	out = ipv4.ReplaceAllStringFunc(out, func(ip string) string {
 		if strings.HasPrefix(ip, "127.") || ip == "0.0.0.0" {

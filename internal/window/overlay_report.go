@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/png"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -57,6 +58,9 @@ type reportForm struct {
 	shot    []byte
 	shotBmp *ui.Bitmap
 	shotErr error
+	// shotPending: the window is captured and being fitted; the row keeps
+	// its place and its words meanwhile.
+	shotPending bool
 }
 
 func reportState(s *Shell) *reportForm {
@@ -69,29 +73,57 @@ func (s *Shell) reportOpen() bool { return reportState(s).open }
 // listener (the held-playback toast's Playback).
 //
 // The window is captured first, so the screenshot is what the listener was
-// looking at and not the form; the form opens once it is taken.
+// looking at and not the form. It must never be shown bare on the way
+// (aria.fm-gxdu.6): the recording of the first build had Preferences and
+// its blur vanish for three frames while the capture ran. So Preferences
+// stays up until one turn of the main loop, which drains the updates
+// posted during it before any frame is drawn, closes it, captures (MyGo
+// builds the frame the capture reads without drawing it) and opens the
+// form. The next frame drawn has the form where Preferences was. Fitting
+// and decoding the capture run in the background after.
 func (s *Shell) openReport(category string) {
-	s.preferencesOpen = false
 	capture := s.captureWindow
 	if capture == nil {
+		s.preferencesOpen = false
 		s.showReport(category, nil, nil, errors.New("no window to capture"))
 		return
 	}
-	background(func() {
-		var img image.Image
-		raw, err := capture()
-		var fitted []byte
-		if err == nil {
-			fitted, err = report.FitScreenshot(raw, report.LimitScreenshot)
-		}
-		if err == nil {
-			img, err = png.Decode(bytes.NewReader(fitted))
-		}
-		if err != nil {
-			logQuiet("report screenshot", err)
-			fitted, img = nil, nil
-		}
-		s.update(func() { s.showReport(category, fitted, img, err) })
+	s.update(func() {
+		s.preferencesOpen = false
+		s.update(func() {
+			start := time.Now()
+			raw, err := capture()
+			// On the main thread: how long the form waited for it.
+			uiLog.Info("report screenshot", "took", time.Since(start).Round(time.Millisecond))
+			s.showReport(category, nil, nil, nil)
+			f := reportState(s)
+			if err != nil {
+				logQuiet("report screenshot", err)
+				f.shotErr = err
+				return
+			}
+			f.shotPending = true
+			background(func() {
+				var img image.Image
+				fitted, err := report.FitScreenshot(raw, report.LimitScreenshot)
+				if err == nil {
+					img, err = png.Decode(bytes.NewReader(fitted))
+				}
+				if err != nil {
+					logQuiet("report screenshot", err)
+					fitted, img = nil, nil
+				}
+				s.update(func() {
+					if !f.open {
+						return
+					}
+					f.shotPending, f.shot, f.shotErr = false, fitted, err
+					if img != nil {
+						f.shotBmp = ui.NewBitmap(img)
+					}
+				})
+			})
+		})
 	})
 }
 
@@ -340,24 +372,30 @@ func (s *Shell) reportFields(c *ui.Context, f *reportForm, w float32) {
 func (s *Shell) reportAttachments(c *ui.Context, f *reportForm) {
 	ui.Column(c).Key("include").Gap(10).Children(func() {
 		s.dialogLabel(c, "Include with this report")
-		if f.att == nil {
-			textXS.on(ui.Text(c, "Gathering…")).TextColor(theme.WithAlpha(s.k.MutedForeground, 0.7))
-			return
+		// Until GatherReport answers, the rows stand in their places with
+		// their usual words, so the form does not grow when it does
+		// (aria.fm-gxdu.6).
+		att, loading := f.att, f.att == nil
+		if loading {
+			att = &app.ReportAttachments{}
 		}
-		sys := f.att.System
-		s.reportAttachment(c, f, "system", "App version and system",
-			sys.Version+" · "+sys.OS+" "+sys.OSVersion+" · "+sys.Arch, "Always included.", nil, reportSystemText(sys))
+		sys := att.System
+		sysText, sysValue := reportSystemText(sys), sys.Version+" · "+sys.OS+" "+sys.OSVersion+" · "+sys.Arch
+		if loading {
+			sysText, sysValue = "", "Reading…"
+		}
+		s.reportAttachment(c, f, "system", "App version and system", sysValue, "Always included.", nil, sysText)
 		// It names the songs played, so it says so, as "What was playing" does.
 		logDesc := "The last 200 KB of aria.log, songs played included. Your account, computer and addresses are taken out."
-		if f.att.LogErr != nil || f.att.Log == "" {
+		if !loading && (att.LogErr != nil || att.Log == "") {
 			logDesc = "No log was found on this computer."
 		}
-		s.reportAttachment(c, f, "log", "Recent log", "", logDesc, &f.draft.Log, f.att.Log)
+		s.reportAttachment(c, f, "log", "Recent log", "", logDesc, &f.draft.Log, att.Log)
 		playDesc := "The song and where it was playing from. It shows what you listen to, so it is off."
-		if f.att.Playing == "" {
+		if !loading && att.Playing == "" {
 			playDesc = "Nothing is playing."
 		}
-		s.reportAttachment(c, f, "playing", "What was playing", "", playDesc, &f.draft.Playing, f.att.Playing)
+		s.reportAttachment(c, f, "playing", "What was playing", "", playDesc, &f.draft.Playing, att.Playing)
 		s.reportScreenshot(c, f)
 	})
 }
@@ -367,7 +405,7 @@ func (s *Shell) reportAttachments(c *ui.Context, f *reportForm) {
 func (s *Shell) reportScreenshot(c *ui.Context, f *reportForm) {
 	k := &s.k
 	desc := "aria.fm's window as it was when you opened this form. It can show what you were playing."
-	if f.shot == nil {
+	if f.shot == nil && !f.shotPending {
 		desc = "Couldn't capture the window."
 		f.draft.Screenshot = false
 	}
@@ -579,22 +617,27 @@ func (s *Shell) reportSent(c *ui.Context, f *reportForm) {
 				label = "Copied"
 			}
 			b := ui.ButtonBase(c.Key("copy-ref")).PaddingX(12).PaddingY(4).Radius(roundFull).
-				BorderWidth(1).BorderColor(k.Border).Label("Copy reference")
+				BorderWidth(1).Label("Copy reference")
+			// The outline pill's hover, with a faint fill so the small pill
+			// reads as answering (aria.fm-gxdu.5).
+			ink, edge, fill := theme.WithAlpha(k.Foreground, 0.85), k.Border, ui.Color{}
+			if b.Hovered() {
+				ink, edge, fill = k.Foreground, theme.WithAlpha(k.MutedForeground, 0.6), theme.WithAlpha(k.Foreground, 0.05)
+			}
 			if b.Clicked() {
 				s.pendingClipboard, f.copied = f.receipt.Reference, true
 			}
-			b.Children(func() { textXS.on(ui.Text(c, label)).TextColor(theme.WithAlpha(k.Foreground, 0.85)) })
+			b.BorderColor(edge).Background(fill).Children(func() { textXS.on(ui.Text(c, label)).TextColor(ink) })
 		})
 		if f.contact && !f.receipt.EmailSaved {
 			textXS.on(ui.Text(c, "Your report was filed, but your email address could not be kept with it, so we can't reply.")).
 				LineHeight(1.5).TextColor(theme.WithAlpha(k.MutedForeground, 0.9))
 		}
 		ui.Row(c).Justify(ui.End).Children(func() {
-			done := ui.ButtonBase(c.Key("report-done")).PaddingX(16).PaddingY(6).Radius(roundFull).Label("Done").AutoFocus()
+			done := s.primaryButton(c, "report-done", "Done", textXS, roundFull, false).AutoFocus()
 			if done.Clicked() {
 				s.closeReport()
 			}
-			done.Background(k.Primary).Children(func() { textXS.on(ui.Text(c, "Done")).TextColor(k.PrimaryFg) })
 		})
 	})
 }
