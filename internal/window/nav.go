@@ -54,14 +54,26 @@ type nav struct {
 	// ahead are the pages Back has left, the nearest last: Forward opens
 	// them again, until a page is opened some other way (aria.fm-0hrx.11).
 	ahead []route
+	// behind are the stacks a section switch left, the nearest last: Back
+	// on a section's top returns to them, as a browser's history does
+	// (aria.fm-hjy1). At most navHistory are kept.
+	behind [][]route
 }
+
+// navHistory is how many section switches Back can undo.
+const navHistory = 50
 
 func newNav() nav { return nav{stack: []route{{kind: "library"}}} }
 
 func (n *nav) current() route   { return n.stack[len(n.stack)-1] }
 func (n *nav) primary() string  { return n.stack[0].kind }
-func (n *nav) canBack() bool    { return len(n.stack) > 1 }
+func (n *nav) canBack() bool    { return len(n.stack) > 1 || len(n.behind) > 0 }
 func (n *nav) canForward() bool { return len(n.ahead) > 0 }
+
+// inside is whether a detail page is open over the section: what the
+// sidebar's rows read, which canBack no longer says since a section's top
+// can go Back too (aria.fm-hjy1).
+func (n *nav) inside() bool     { return len(n.stack) > 1 }
 func (n *nav) details() []route { return n.stack[1:] }
 
 // navigate pushes r, unless it is the page already in front: clicking the
@@ -92,8 +104,17 @@ func (n *nav) push(r route) {
 
 // back pops the front page, which Forward then opens again. PageStack
 // unmounts a popped card, so what the page kept goes with it
-// (aria.fm-i24e.19.27): the page Forward opens starts fresh.
+// (aria.fm-i24e.19.27): the page Forward opens starts fresh. On a
+// section's top, Back returns to the stack the switch left, whose detail
+// pages start fresh the same way (aria.fm-hjy1).
 func (n *nav) back() {
+	if len(n.stack) == 1 && len(n.behind) > 0 {
+		n.dir, n.gen = "pop", n.gen+1
+		n.ahead = append(n.ahead, n.stack[0])
+		n.stack = n.behind[len(n.behind)-1]
+		n.behind = n.behind[:len(n.behind)-1]
+		return
+	}
 	if len(n.stack) > 1 {
 		n.ahead = append(n.ahead, n.stack[len(n.stack)-1])
 	}
@@ -117,6 +138,11 @@ func (n *nav) forward() {
 	}
 	r := n.ahead[len(n.ahead)-1]
 	n.ahead = n.ahead[:len(n.ahead)-1]
+	if r.primary() {
+		n.switchTo(r.kind)
+		n.dir = "push"
+		return
+	}
 	n.push(r)
 }
 
@@ -126,10 +152,23 @@ func (n *nav) reset(kind string) {
 	if len(n.stack) == 1 && n.stack[0].kind == kind {
 		return
 	}
-	// Another section, or its top from a page inside it, is a new way on.
+	// Another section, or its top from a page inside it, is a new way on,
+	// and a step Back can undo (aria.fm-hjy1).
 	n.ahead = nil
+	n.switchTo(kind)
+}
+
+// switchTo puts the section kind alone on the stack, keeping the stack it
+// leaves for Back. The detail pages leave as Back's do: their state goes,
+// and they start fresh if Back brings them again.
+func (n *nav) switchTo(kind string) {
+	n.dir, n.gen = "pop", n.gen+1
 	for _, r := range n.stack[1:] {
 		n.left = append(n.left, r.slot())
+	}
+	n.behind = append(n.behind, n.stack)
+	if len(n.behind) > navHistory {
+		n.behind = n.behind[len(n.behind)-navHistory:]
 	}
 	n.stack = []route{{kind: kind}}
 }

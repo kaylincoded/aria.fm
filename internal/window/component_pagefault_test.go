@@ -103,8 +103,16 @@ func TestAMissingPageOffersBackAndTheLibrary(t *testing.T) {
 			pills = faultPills(t, tt, "The link may be wrong, or what it led to was removed.", 2)
 			tt.ClickAt(pills[1][0], pills[1][1])
 			settleMotion(tt)
-			if got := s.nav.current(); got.kind != "library" || s.nav.canBack() {
-				t.Errorf("the page's Library went to %+v, with a way back: %v", got, s.nav.canBack())
+			if got := s.nav.current(); got.kind != "library" {
+				t.Errorf("the page's Library went to %+v", got)
+			}
+			// Back returns to the page before the missing one, never to
+			// it (aria.fm-hjy1: a section switch is a step Back undoes;
+			// it used to leave no way back at all).
+			s.nav.back()
+			settleMotion(tt)
+			if got := s.nav.current(); got.kind != "album" || got.id != "al-1" {
+				t.Errorf("Back from the Library went to %+v, not the page before the missing one", got)
 			}
 		})
 	}

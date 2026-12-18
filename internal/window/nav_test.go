@@ -261,8 +261,10 @@ func TestNavRecordsThePagesThatLeft(t *testing.T) {
 	if want := []string{"album:al-1", "artist:ar-1"}; !slices.Equal(n.left, want) {
 		t.Errorf("after a reset, left %q, want %q", n.left, want)
 	}
-	// Back on a bare primary leaves nothing.
-	n.left = nil
+	// Back on a bare primary with no history behind it leaves nothing.
+	// (Back on a section's top now returns to the stack a switch left,
+	// aria.fm-hjy1, so that history is cleared to ask this.)
+	n.left, n.behind = nil, nil
 	n.back()
 	n.reset("search")
 	if len(n.left) != 0 {
@@ -474,18 +476,19 @@ func TestForwardOpensWhatBackLeft(t *testing.T) {
 	if n.canForward() {
 		t.Errorf("another section left %+v ahead", n.ahead)
 	}
-	// The top of a section from a page inside it is a new way on too.
+	// The top of a section from a page inside it is a new way on too,
+	// and Back can undo it (aria.fm-hjy1: it used to be no way back).
 	n.navigate(album)
 	n.navigate(artist)
 	n.back()
 	n.reset("stats")
-	if n.canForward() || n.canBack() {
-		t.Errorf("the section's top from inside it: stack %+v, ahead %+v", n.stack, n.ahead)
+	if n.canForward() || !n.canBack() || len(n.stack) != 1 {
+		t.Errorf("the section's top from inside it: stack %+v, ahead %+v, behind %+v", n.stack, n.ahead, n.behind)
 	}
 	// A page dropped for good is not one to go forward to.
 	n.navigate(album)
 	n.drop()
-	if n.canForward() || n.canBack() {
+	if n.canForward() || len(n.stack) != 1 {
 		t.Errorf("a dropped page: stack %+v, ahead %+v", n.stack, n.ahead)
 	}
 }
@@ -547,5 +550,76 @@ func TestBackAndForwardStandInTheStrip(t *testing.T) {
 	settle(tt)
 	if b, f := found(t, tt, "Back"), found(t, tt, "Forward"); !near1(b.X, 32) || f.X < b.X+b.W {
 		t.Errorf("below xs Back is at %+v and Forward at %+v", b, f)
+	}
+}
+
+// Another section is a step in the history, as in a browser and the
+// desktop client: from an artist page, Stats, then Back returns to the
+// artist, over the Library it was opened from, and Forward to Stats again
+// (aria.fm-hjy1; the section's row had wiped the history, and Back
+// stood dimmed with the artist out of reach).
+func TestASectionSwitchIsAStepBack(t *testing.T) {
+	n := newNav()
+	artist := route{kind: "artist", id: "ar-sombr"}
+	n.navigate(artist)
+	n.reset("stats")
+	if !n.canBack() {
+		t.Fatalf("Stats from an artist page left nothing to go back to: stack %+v", n.stack)
+	}
+	n.back()
+	if got := n.current(); got.key() != artist.key() || n.primary() != "library" || len(n.stack) != 2 {
+		t.Fatalf("Back from Stats came to %+v", n.stack)
+	}
+	if n.dir != "pop" {
+		t.Errorf("Back moved %q", n.dir)
+	}
+	if !n.canForward() {
+		t.Fatal("nothing ahead after Back from Stats")
+	}
+	n.forward()
+	if n.primary() != "stats" || len(n.stack) != 1 {
+		t.Fatalf("Forward came to %+v, not Stats", n.stack)
+	}
+	// Inside Stats, Back steps out of Stats' own pages first, then to
+	// where Stats was opened from.
+	album := route{kind: "album", id: "al-1"}
+	n.navigate(album)
+	n.back()
+	if n.primary() != "stats" || len(n.stack) != 1 {
+		t.Fatalf("Back from Stats' album came to %+v", n.stack)
+	}
+	n.back()
+	if n.current().key() != artist.key() {
+		t.Fatalf("the second Back came to %+v", n.stack)
+	}
+	// The history is bounded: a long run of section switches keeps the
+	// latest of them.
+	for i := range 500 {
+		n.reset([]string{"library", "stats", "search"}[i%3])
+	}
+	if len(n.behind) > navHistory {
+		t.Errorf("%d section switches kept, more than %d", len(n.behind), navHistory)
+	}
+}
+
+// The sidebar's row for the section is lit as its top, not as a page
+// inside it, when the only way Back is a section switch (aria.fm-hjy1).
+func TestTheSectionRowIsTheTopAfterASwitch(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 900, false)
+	s.nav.navigate(route{kind: "artist", id: "ar-1"})
+	settle(tt)
+	tap(t, tt, "Stats")
+	settleMotion(tt)
+	if !s.nav.canBack() || s.nav.inside() {
+		t.Fatalf("after Stats from an artist: canBack %v, inside %v", s.nav.canBack(), s.nav.inside())
+	}
+	r, ok := tt.Find("Back")
+	if !ok {
+		t.Fatal("no Back in the strip")
+	}
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	settleMotion(tt)
+	if got := s.nav.current(); got.kind != "artist" {
+		t.Errorf("Back from Stats went to %+v", got)
 	}
 }

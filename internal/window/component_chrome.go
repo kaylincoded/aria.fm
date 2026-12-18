@@ -93,7 +93,7 @@ func (s *Shell) sidebar(c *ui.Context, w float32, rail, drawer bool) {
 		} else {
 			nav.PaddingX(8)
 		}
-		deep := s.nav.canBack()
+		deep := s.nav.inside()
 		nav.Children(func() {
 			if s.navRow(c, "Library", "library", scLibrary, rail, s.nav.primary() == "library" && !deep, s.nav.primary() == "library" && deep) {
 				s.lyricsOpen, s.navOpen = false, false

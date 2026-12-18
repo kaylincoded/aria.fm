@@ -154,7 +154,7 @@ func inOrder(texts, want []string) bool {
 
 func TestTheSidebarOpensStats(t *testing.T) {
 	s, tt, _ := statsShell(t, 1600, statsWeek)
-	if s.nav.primary() != "stats" || s.nav.canBack() {
+	if s.nav.primary() != "stats" || s.nav.inside() { // its top; a way Back is history (aria.fm-hjy1)
 		t.Fatalf("the stack is %+v, want Stats alone", s.nav.stack)
 	}
 	// Stats is a primary beside Library and Search: its state and scroll

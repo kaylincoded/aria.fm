@@ -88,6 +88,10 @@ func (s *Shell) pageFault(c *ui.Context, err error, retry func()) {
 			}
 			if fault == faultMissing && s.faultButton(c, "fault-library", "Library") {
 				s.lyricsOpen, s.navOpen = false, false
+				// A missing page is not one to come back to: it leaves for
+				// good, and Back from the Library returns to the page
+				// before it (aria.fm-hjy1).
+				s.nav.drop()
 				s.nav.reset("library")
 			}
 		})

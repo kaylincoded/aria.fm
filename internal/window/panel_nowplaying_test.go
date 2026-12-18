@@ -504,7 +504,7 @@ func TestNowPlayingNothingPlaying(t *testing.T) {
 	}
 	shot(t, tt, "now-playing-idle")
 	tap(t, tt, "Find something to play")
-	if s.nav.primary() != "search" || s.nav.canBack() {
+	if s.nav.primary() != "search" || s.nav.inside() { // its top; a way Back is history (aria.fm-hjy1)
 		t.Errorf("the page is %+v, want Search", s.nav.current())
 	}
 	if s.nowPlayingOpen {
