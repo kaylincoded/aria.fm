@@ -29,8 +29,9 @@
 
 set -uo pipefail
 
-ID="${ARIA_SIGNING_IDENTITY:-Developer ID Application: … (JUY86U46YQ)}"
-REQ="=anchor apple generic and certificate leaf[subject.CN] = \"$ID\""
+# shellcheck source=scripts/mac-identity.sh
+. "$(dirname "$0")/mac-identity.sh"
+REQ="$DEVID_REQ"
 
 fail=0
 ok()   { printf '  ok    %s\n' "$1"; }

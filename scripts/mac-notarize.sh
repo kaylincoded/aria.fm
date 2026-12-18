@@ -19,8 +19,10 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 VER="${1:?usage: mac-notarize.sh <version-string>}"
-ID="${ARIA_SIGNING_IDENTITY:-Developer ID Application: … (JUY86U46YQ)}"
 KC="${ARIA_SIGNING_KEYCHAIN:-$HOME/Library/Keychains/aria-signing.keychain-db}"
+# shellcheck source=scripts/mac-identity.sh
+. scripts/mac-identity.sh
+ID="$(mac_signing_identity "$KC")" || exit 1
 PROFILE="${ARIA_NOTARY_PROFILE:-aria-notary}"
 OUT="${ARIA_MAC_OUT:-dist/mac}"
 

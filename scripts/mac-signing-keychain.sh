@@ -41,7 +41,8 @@ KEYCHAIN="${ARIA_SIGNING_KEYCHAIN:-$HOME/Library/Keychains/aria-signing.keychain
 KEYCHAIN_NAME="$(basename "$KEYCHAIN")"
 PASSFILE="${ARIA_SIGNING_PASSFILE:-$HOME/.config/aria/signing-keychain.pass}"
 SRC="${ARIA_SIGNING_SRC:-$HOME/aria-signing}"
-IDENTITY="${ARIA_SIGNING_IDENTITY:-Developer ID Application: … (JUY86U46YQ)}"
+# shellcheck source=scripts/mac-identity.sh
+. "$(dirname "$0")/mac-identity.sh"
 
 die() { printf 'mac-signing-keychain: %s\n' "$1" >&2; exit 1; }
 
@@ -109,7 +110,8 @@ cmd_unlock() {
 cmd_sign() {
   local target="${1:?usage: sign <path>}"
   cmd_unlock || exit 1
-  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$target"
+  local identity; identity="$(mac_signing_identity "$KEYCHAIN")" || exit 1
+  codesign --force --options runtime --timestamp --sign "$identity" "$target"
   local rc=$?
   [ "$rc" -eq 0 ] || die "codesign exited $rc"
   echo "ok    signed $target"
@@ -120,7 +122,7 @@ cmd_sign() {
 # naming the leaf refuses ad-hoc and differently-signed artifacts.
 cmd_verify() {
   local target="${1:?usage: verify <path>}"
-  local req="=anchor apple generic and certificate leaf[subject.CN] = \"$IDENTITY\""
+  local req="$DEVID_REQ"
   if codesign --verify --strict -R "$req" "$target" 2>/dev/null; then
     echo "ok    $target satisfies the Developer ID requirement"
   else

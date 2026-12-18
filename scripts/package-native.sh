@@ -238,7 +238,9 @@ fi
 # ID, notarized by scripts/mac-notarize.sh, checked by
 # scripts/verify-mac-signature.sh.
 [ "$(uname -s)" = "Darwin" ] || { echo "package-native: mac builds run on a Mac" >&2; exit 2; }
-ID="${ARIA_SIGNING_IDENTITY:-Developer ID Application: … (JUY86U46YQ)}"
+# shellcheck source=scripts/mac-identity.sh
+. scripts/mac-identity.sh
+ID="$(mac_signing_identity "${ARIA_SIGNING_KEYCHAIN:-$HOME/Library/Keychains/aria-signing.keychain-db}")" || exit 1
 MAC="dist/mac"
 rm -rf "$MAC"; mkdir -p "$MAC"
 # A locked keychain fails codesign with an errSecInternalComponent that never
