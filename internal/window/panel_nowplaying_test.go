@@ -270,20 +270,23 @@ func TestNowPlayingLyricsWithoutTimes(t *testing.T) {
 	}
 }
 
-// A card with nothing to say is not drawn: no lyrics, lyrics that failed,
-// no credits, credits that failed, nothing queued. The others stand, and
-// nothing is said of the one that isn't there.
-func TestNowPlayingCardWithNothingToSayIsNotDrawn(t *testing.T) {
+// A card with nothing to say stays, and says so: no lyrics, lyrics that
+// failed, no credits, credits that failed, nothing queued. Its link is
+// grayed and opens nothing. This replaced "a card with nothing to say is
+// not drawn", deliberately: the card coming and going with the track was
+// reported in-app as jarring.
+func TestNowPlayingCardWithNothingToSaySaysSo(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		arrange func(f *fixture)
 		song    *types.Track
-		without string
+		says    string
+		link    string
 	}{
-		{"a song with no lyrics", nil, &fixtureSongs[4], "LYRICS"},
-		{"lyrics that could not be read", nil, &fixtureSongs[5], "LYRICS"},
-		{"a song with no credits", func(f *fixture) { f.conn.creditsNone = true }, &fixtureSongs[3], "CREDITS"},
-		{"credits that could not be read", func(f *fixture) { f.conn.creditsFail = true }, &fixtureSongs[3], "CREDITS"},
+		{"a song with no lyrics", nil, &fixtureSongs[4], "Lyrics aren't available for this song.", "Show lyrics"},
+		{"lyrics that could not be read", nil, &fixtureSongs[5], "Lyrics aren't available for this song.", "Show lyrics"},
+		{"a song with no credits", func(f *fixture) { f.conn.creditsNone = true }, &fixtureSongs[3], "No credits for this song.", "Show all credits"},
+		{"credits that could not be read", func(f *fixture) { f.conn.creditsFail = true }, &fixtureSongs[3], "No credits for this song.", "Show all credits"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, tt, _ := newTestShell(t, 1280, 1100, false)
@@ -293,9 +296,18 @@ func TestNowPlayingCardWithNothingToSayIsNotDrawn(t *testing.T) {
 			playing(s, tt, tc.song, 1_000)
 			openNowPlaying(t, s, tt)
 			for _, card := range nowCards {
-				if got := shows(tt, card); got != (card != tc.without) {
-					t.Errorf("the %s card drawn: %v, among %q", card, got, tt.Texts())
+				if !shows(tt, card) {
+					t.Errorf("no %s card among %q", card, tt.Texts())
 				}
+			}
+			if !tt.HasText(tc.says) {
+				t.Errorf("no %q among %q", tc.says, tt.Texts())
+			}
+			r := inNowPanel(t, tt, tc.link)
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			settle(tt)
+			if s.lyricsOpen || s.creditsFor != nil {
+				t.Errorf("the grayed %q opened something", tc.link)
 			}
 			if len(s.toasts.items) != 0 {
 				t.Errorf("the panel toasted %+v for a card it had nothing to put in", s.toasts.items)
@@ -307,10 +319,8 @@ func TestNowPlayingCardWithNothingToSayIsNotDrawn(t *testing.T) {
 		openNowPlaying(t, s, tt)
 		s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]})
 		settle(tt)
-		for _, card := range nowCards {
-			if got := shows(tt, card); got != (card != "NEXT IN QUEUE") {
-				t.Errorf("the %s card drawn: %v, among %q", card, got, tt.Texts())
-			}
+		if !shows(tt, "NEXT IN QUEUE") || !tt.HasText("Nothing is queued after this song.") {
+			t.Errorf("the queue card doesn't say it's empty: %q", tt.Texts())
 		}
 	})
 	// An artist whose listeners aren't known keeps the card, which has the
@@ -343,38 +353,47 @@ func (b *slowLyrics) GetLyrics(uri string) (*types.Lyrics, error) {
 	return b.Backend.GetLyrics(uri)
 }
 
-// The cards come together, when the lyrics and the credits are both known:
-// one arriving after another would push the rest down the panel.
-func TestNowPlayingCardsArriveTogether(t *testing.T) {
+// The cards stand while what they say is read, in their places: the lyrics
+// card a skeleton of its four lines, and nothing under it moves when the
+// lyrics come. This replaced "the cards come together once the lyrics and
+// credits are known", deliberately: they vanished at every track and
+// flashed back, reported in-app.
+func TestNowPlayingCardsStandWhileTheyLoad(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 1100, false)
 	gate := make(chan struct{})
 	s.b = &slowLyrics{Backend: s.b, gate: gate}
 	openNowPlaying(t, s, tt)
 	for _, card := range nowCards {
-		if shows(tt, card) {
-			t.Errorf("the %s card is drawn while the lyrics are still out", card)
+		if !shows(tt, card) {
+			t.Errorf("no %s card while the lyrics are still out: %q", card, tt.Texts())
 		}
 	}
-	if !tt.HasText("Pale Moonlight") {
-		t.Errorf("the song's name waits on the reads: %q", tt.Texts())
+	if got := nowLines(t, tt); len(got) != 0 {
+		t.Errorf("the lyrics card holds %q before the lyrics came", got)
 	}
+	shot(t, tt, "now-playing-loading")
+	credits := place(t, tt, "CREDITS")
 	openGate(gate)
 	arrive(tt)
-	for _, card := range nowCards {
-		if !shows(tt, card) {
-			t.Errorf("no %s card once the lyrics were back", card)
-		}
+	if got := nowLines(t, tt); len(got) == 0 {
+		t.Error("no lines once the lyrics were back")
+	}
+	if after := place(t, tt, "CREDITS"); after.Y != credits.Y {
+		t.Errorf("the credits card moved from %v to %v when the lyrics came", credits.Y, after.Y)
 	}
 
-	// The next song's cards wait the same way, and the last song's are
-	// not left standing under its name meanwhile.
+	// The next song's cards stand the same way, and the last song's lines
+	// are not left under its name meanwhile.
 	gate = make(chan struct{})
 	s.b = &slowLyrics{Backend: s.b, gate: gate}
 	playing(s, tt, &fixtureSongs[0], 0)
 	for _, card := range nowCards {
-		if shows(tt, card) {
-			t.Errorf("the %s card is the last song's, under the next one's name", card)
+		if !shows(tt, card) {
+			t.Errorf("the %s card went with the last song", card)
 		}
+	}
+	if got := nowLines(t, tt); len(got) != 0 {
+		t.Errorf("the last song's lines %q under the next one's name", got)
 	}
 	openGate(gate)
 	arrive(tt)
