@@ -29,7 +29,7 @@ func pbQuiet(calls chan string) []string {
 		case c := <-calls:
 			got = append(got, c)
 		case fn := <-testUpdates:
-			fn()
+			landUpdate(fn)
 		case <-time.After(60 * time.Millisecond):
 			return got
 		}
@@ -41,7 +41,7 @@ func pbQuiet(calls chan string) []string {
 // is the one playing.
 func TestContextPlaySpinnerClears(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
-	s.navAlbum("al-2")
+	edit(s, tt, func() { s.navAlbum("al-2") })
 	settle(tt)
 	drain(calls)
 	if err := tt.Click("Play"); err != nil {
@@ -76,7 +76,7 @@ func TestArtistAlbumCardSpinnerClears(t *testing.T) {
 		t.Fatal(err)
 	}
 	album := a.URI
-	s.playInContext(album, "")
+	edit(s, tt, func() { s.playInContext(album, "") })
 	settle(tt)
 	if s.pendingPlayURI != album {
 		t.Fatalf("pending %q, want the album's URI", s.pendingPlayURI)
@@ -95,7 +95,7 @@ func TestPendingPlayEvictsAfterThreeSeconds(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	drain(calls)
 	uri := fixtureSongs[0].URI
-	s.playURI(uri, func() error { return nil })
+	edit(s, tt, func() { s.playURI(uri, func() error { return nil }) })
 	settle(tt)
 	tt.Advance(2900 * time.Millisecond)
 	settle(tt)
@@ -113,11 +113,11 @@ func TestPendingPlayEvictsAfterThreeSeconds(t *testing.T) {
 // ask for the one it needs.
 func TestPendingPlayEvictsWhilePaused(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
-	s.st.playerEvent(false, ttNow(tt))
+	edit(s, tt, func() { s.st.playerEvent(false, ttNow(tt)) })
 	settleMotion(tt)
 	drain(calls)
 	uri := fixtureSongs[0].URI
-	s.playURI(uri, func() error { return nil })
+	edit(s, tt, func() { s.playURI(uri, func() error { return nil }) })
 	settle(tt)
 	tt.Advance(4 * time.Second)
 	if s.pendingPlayURI != "" {
@@ -140,7 +140,7 @@ func TestPendingPlayRules(t *testing.T) {
 	e := pbEmitter(s)
 
 	// Another poll of the same item is no transition.
-	s.playURI(other.URI, func() error { return nil })
+	edit(s, tt, func() { s.playURI(other.URI, func() error { return nil }) })
 	settle(tt)
 	e.Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &cur, IsPlaying: true, ProgressMs: 5000}))
 	settle(tt)
@@ -155,7 +155,7 @@ func TestPendingPlayRules(t *testing.T) {
 	}
 
 	// The playing row clicked again: it matches at once.
-	s.playURI(other.URI, func() error { return nil })
+	edit(s, tt, func() { s.playURI(other.URI, func() error { return nil }) })
 	settle(tt)
 	if s.pendingPlayURI != "" {
 		t.Errorf("a play of the playing item stays pending: %q", s.pendingPlayURI)
@@ -165,7 +165,7 @@ func TestPendingPlayRules(t *testing.T) {
 	e.Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &other, IsPlaying: false}))
 	settle(tt)
 	tt.Advance(6 * time.Second) // out of the player's authority window
-	s.playURI(other.URI, func() error { return nil })
+	edit(s, tt, func() { s.playURI(other.URI, func() error { return nil }) })
 	settle(tt)
 	if s.pendingPlayURI != other.URI {
 		t.Errorf("paused on the item, a play of it isn't pending: %q", s.pendingPlayURI)

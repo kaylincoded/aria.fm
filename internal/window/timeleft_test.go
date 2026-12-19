@@ -94,12 +94,12 @@ func TestTheTimeLeftCountsDownAndOutlivesTheTrack(t *testing.T) {
 		t.Errorf("three seconds on, the readout went from %q to %q", was, now)
 	}
 	next := fixtureSongs[1]
-	s.st.apply(&types.PlaybackState{Item: &next, IsPlaying: false, ProgressMs: 1_000}, ttNow(tt))
+	edit(s, tt, func() { s.st.apply(&types.PlaybackState{Item: &next, IsPlaying: false, ProgressMs: 1_000}, ttNow(tt)) })
 	settle(tt)
 	if got, want := barTime(tt), "0:01 / "+fmtTimeLeft(1_000, next.DurationMs); got != want {
 		t.Errorf("on the next track the readout is %q, want %q", got, want)
 	}
-	s.st.apply(nil, ttNow(tt))
+	edit(s, tt, func() { s.st.apply(nil, ttNow(tt)) })
 	settle(tt)
 	if !s.timeLeft {
 		t.Error("the player going idle forgot that the readout counts down")
@@ -111,7 +111,9 @@ func TestTheTimeLeftCountsDownAndOutlivesTheTrack(t *testing.T) {
 func TestAWithheldPositionShowsNoTimeLeft(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	tap(t, tt, "Show time left")
-	s.conn.reach = app.ReachStatePayload{State: app.ReachLost, LastOKUnixMs: ttNow(tt).UnixMilli() - 12_000}
+	edit(s, tt, func() {
+		s.conn.reach = app.ReachStatePayload{State: app.ReachLost, LastOKUnixMs: ttNow(tt).UnixMilli() - 12_000}
+	})
 	settle(tt)
 	if !shows(tt, unvouchedTime+" / 3:40") {
 		t.Errorf("withheld, the texts are %q", tt.Texts())
@@ -127,7 +129,9 @@ func TestTheWidestReadoutMovesNothing(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1024, 800, false)
 	long := fixtureSongs[0]
 	long.DurationMs = 100 * 60_000
-	s.st.apply(&types.PlaybackState{Item: &long, IsPlaying: false, ProgressMs: 12 * 60_000}, ttNow(tt))
+	edit(s, tt, func() {
+		s.st.apply(&types.PlaybackState{Item: &long, IsPlaying: false, ProgressMs: 12 * 60_000}, ttNow(tt))
+	})
 	settle(tt)
 	devices, queue, speaker, slider := found(t, tt, "Toggle devices"), found(t, tt, "Toggle queue"), found(t, tt, "Mute"), found(t, tt, "Volume")
 	tap(t, tt, "Show time left")

@@ -15,7 +15,7 @@ func TestWheelVolume(t *testing.T) {
 	if !ok {
 		t.Fatal("no volume slider")
 	}
-	s.st.volume = 50
+	edit(s, tt, func() { s.st.volume = 50 })
 	tt.Frame()
 	drain(calls)
 	scroll := func(dy float32) {
@@ -40,12 +40,12 @@ func TestWheelVolume(t *testing.T) {
 	if n != 3 {
 		t.Errorf("%d volume calls for three notches, want 3", n)
 	}
-	s.st.volume = 98
+	edit(s, tt, func() { s.st.volume = 98 })
 	scroll(-100)
 	if s.st.volume != 100 {
 		t.Errorf("a notch up from 98: volume %v, want 100 (clamped)", s.st.volume)
 	}
-	s.st.volume = 3
+	edit(s, tt, func() { s.st.volume = 3 })
 	scroll(100)
 	if s.st.volume != 0 {
 		t.Errorf("a notch down from 3: volume %v, want 0 (clamped)", s.st.volume)

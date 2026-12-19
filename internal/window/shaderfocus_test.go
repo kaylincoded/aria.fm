@@ -29,6 +29,10 @@ func fieldProbe(t *testing.T) (*Shell, *ui.Tester, *shaderField) {
 	newFlight()
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 	tt := ui.NewTester(func() {
+		// What a listener hands to update lands in this window
+		// (landUpdate), as the Shell's own view would arrange.
+		s.post = ui.Current().Post
+		testPost = s.post
 		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(0, 0, 0))).Children(func() {
 			s.shaderBackdrop("probe", fixedPalette, true, 0.5)
 		})
@@ -52,7 +56,7 @@ func land(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	select {
 	case fn := <-testUpdates:
-		fn()
+		landUpdate(fn)
 	case <-time.After(time.Second):
 		t.Fatal("the listener updated nothing")
 	}
@@ -115,7 +119,7 @@ func TestShaderFieldStopsWhileTheWindowIsUnfocused(t *testing.T) {
 // The colors don't ease while it is stopped either: no tick runs.
 func TestShaderFieldHoldsItsColorsWhileUnfocused(t *testing.T) {
 	s, tt, st := fieldProbe(t)
-	s.windowBlurred = true
+	edit(s, tt, func() { s.windowBlurred = true })
 	tt.Frame()
 	// Still on its way from the default palette to the cover's.
 	before := st.cur
@@ -164,12 +168,11 @@ func TestShaderFieldKeepsClearOfTheSeekLine(t *testing.T) {
 	for _, size := range [][2]int{{1600, 900}, {1280, 800}, {700, 500}, {420, 700}} {
 		rec := recordField(t)
 		s, tt, _ := newCountingShell(t, size[0], size[1])
-		s.navigate(route{kind: "album", id: "al-2"})
+		edit(s, tt, func() { s.navigate(route{kind: "album", id: "al-2"}) })
 		settle(tt)
 		for _, blurred := range []bool{false, true} {
-			s.windowBlurred = blurred
 			rec.n = 0
-			tt.Frame()
+			edit(s, tt, func() { s.windowBlurred = blurred }) // and the frame after
 			if rec.n == 0 {
 				t.Fatalf("%v blurred=%v: the field wasn't drawn", size, blurred)
 			}
@@ -258,9 +261,9 @@ func TestShaderFieldCutShortPaintsTheSameField(t *testing.T) {
 func TestUnfocusedPlaybackPaintsTheSeekLineNotTheField(t *testing.T) {
 	rec := recordField(t)
 	s, tt, builds := newCountingShell(t, 1280, 800)
-	s.navigate(route{kind: "album", id: "al-2"}) // no row of it is playing
+	edit(s, tt, func() { s.navigate(route{kind: "album", id: "al-2"}) }) // no row of it is playing
 	settle(tt)
-	s.windowBlurred = true
+	edit(s, tt, func() { s.windowBlurred = true })
 	tt.Frame()
 	tt.Advance(time.Second) // the slide and the hero's fade are over
 	*builds, rec.n = 0, 0
@@ -270,7 +273,7 @@ func TestUnfocusedPlaybackPaintsTheSeekLineNotTheField(t *testing.T) {
 		if tt.FrameRequested() {
 			frames++
 		}
-		tt.Advance(time.Second / 60)
+		advance(tt, time.Second/60)
 	}
 	if frames < 110 {
 		t.Errorf("unfocused, the window painted %d frames in 2s: the seek line stopped gliding", frames)

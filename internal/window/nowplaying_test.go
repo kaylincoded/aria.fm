@@ -203,3 +203,24 @@ func init() {
 // frame a context's Now is its window's clock, which every tester step
 // leaves at its last frame (aria.fm-gt8g).
 func ttNow(_ *ui.Tester) time.Time { return testCtx.Now() }
+
+// edit runs fn as a handler in s's window, as a click's would, and the
+// frame after: a test's write straight to the Shell's fields is seen
+// through the revision then, where in v0.11 the next frame built read it
+// (aria.fm-gt8g).
+func edit(s *Shell, tt *ui.Tester, fn func()) {
+	s.post(s.act(fn))
+	tt.Frame()
+}
+
+// advance moves the tester's clock by d in all, as v0.11's Advance did:
+// 1.0's Advance moves it by d and then runs a frame, 16 ms more, which a
+// loop of small steps adds up (aria.fm-gt8g).
+func advance(tt *ui.Tester, d time.Duration) {
+	const frame = 16 * time.Millisecond
+	if d <= frame {
+		tt.Frame()
+		return
+	}
+	tt.Advance(d - frame)
+}

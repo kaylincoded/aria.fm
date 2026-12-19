@@ -43,7 +43,7 @@ func TestVolumeEchoAfterALaterNotch(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	e := pbEmitter(s)
 	r, _ := tt.Find("Volume")
-	s.st.volume = 50
+	edit(s, tt, func() { s.st.volume = 50 })
 	tt.Frame()
 	drain(calls)
 	notch := func() {
@@ -53,14 +53,14 @@ func TestVolumeEchoAfterALaterNotch(t *testing.T) {
 	notch() // 55; the backend echoes 55
 	notch() // 60; the backend echoes 60
 	e.Emit(app.WireEvent("volume:local", 55))
-	(<-testUpdates)() // the first echo lands here, after the second notch
+	landUpdate(<-testUpdates) // the first echo lands here, after the second notch
 	tt.Frame()
 	if s.st.volume != 60 {
 		t.Errorf("a late echo of 55 stepped the slider back from 60 to %v", s.st.volume)
 	}
 	notch() // the third notch
 	e.Emit(app.WireEvent("volume:local", 60))
-	(<-testUpdates)()
+	landUpdate(<-testUpdates)
 	tt.Frame()
 	if s.st.volume != 65 {
 		t.Errorf("three notches up from 50 end at %v, want 65 (TSX ignores its own echo for 1s)", s.st.volume)
@@ -86,7 +86,7 @@ func TestVolumeEventAfterTheWindow(t *testing.T) {
 		t.Errorf("an event inside the second after a click moved the slider %v → %v", set, s.st.volume)
 	}
 	// The second passes.
-	s.st.volumeTouched = s.st.volumeTouched.Add(-volumeEchoWindow)
+	edit(s, tt, func() { s.st.volumeTouched = s.st.volumeTouched.Add(-volumeEchoWindow) })
 	e.Emit(app.WireEvent("volume:local", 90))
 	settle(tt)
 	if s.st.volume != 90 {

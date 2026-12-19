@@ -35,7 +35,7 @@ func TestPlayFailureCopy(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	err := errors.New("502: bad gateway")
 	s.b = &pbFailingPlay{Backend: s.b, err: err}
-	s.playInContext(fixtureSongs[2].Album.URI, "")
+	edit(s, tt, func() { s.playInContext(fixtureSongs[2].Album.URI, "") })
 	settle(tt)
 	got := toastMessages(s)
 	if len(got) != 1 || got[0] != formatError(err, "") {
@@ -67,8 +67,8 @@ func TestPlayFailureIsQuietWhenTheBannerCoversIt(t *testing.T) {
 		s.b = &pbFailingPlay{Backend: s.b, err: tc.err}
 		tc.set(s)
 		settle(tt)
-		s.toasts.items = nil
-		s.playTrackList([]string{fixtureSongs[0].URI, fixtureSongs[1].URI}, "")
+		edit(s, tt, func() { s.toasts.items = nil })
+		edit(s, tt, func() { s.playTrackList([]string{fixtureSongs[0].URI, fixtureSongs[1].URI}, "") })
 		settle(tt)
 		if got := toastMessages(s); len(got) != 0 {
 			t.Errorf("%s: a failed play toasts %q; runQuiet says nothing", tc.name, got)

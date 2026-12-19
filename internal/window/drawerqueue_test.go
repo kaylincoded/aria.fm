@@ -12,13 +12,13 @@ import (
 // the queue after the row, over the scrim (aria.fm-i24e.19.47).
 func TestNavDrawerCoversTheQueue(t *testing.T) {
 	s, tt, calls := newTestShell(t, 500, 800, false)
-	s.queueOpen = true
+	edit(s, tt, func() { s.queueOpen = true })
 	settle(tt)
 	closeQueue, ok := tt.Find("Close queue")
 	if !ok {
 		t.Fatal("setup: no queue panel")
 	}
-	s.navOpen = true
+	edit(s, tt, func() { s.navOpen = true })
 	settle(tt)
 	shot(t, tt, "drawer-over-queue")
 	drain(calls)
@@ -37,7 +37,7 @@ func TestNavDrawerCoversTheQueue(t *testing.T) {
 // under it; over the bar the queue panel is still the one on top.
 func TestNavDrawerStopsAtTheBar(t *testing.T) {
 	s, tt, calls := newTestShell(t, 500, 800, false)
-	s.navOpen = true
+	edit(s, tt, func() { s.navOpen = true })
 	settle(tt)
 	drain(calls)
 	if err := tt.Click("Pause"); err != nil {

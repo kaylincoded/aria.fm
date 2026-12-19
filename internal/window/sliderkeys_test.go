@@ -31,7 +31,7 @@ var sliderArrows = []struct {
 func TestEveryModifiedArrowStepsTheVolume(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	// A page to go back to, so that Alt+← has something it could do.
-	s.navigate(route{kind: "album", id: "al-1"})
+	edit(s, tt, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	settleMotion(tt)
 	r := found(t, tt, "Volume")
 	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
@@ -86,7 +86,7 @@ func focusAt(t *testing.T, tt *ui.Tester, r ui.Rect, name string) {
 
 func TestEveryModifiedArrowStepsTheCacheLimit(t *testing.T) {
 	s, tt, _ := openPrefs(t, 1280, 800)
-	s.prefs().tab = "cache"
+	edit(s, tt, func() { s.prefs().tab = "cache" })
 	settle(tt)
 	focusAt(t, tt, cacheSliderBox(t, tt), "Audio cache limit")
 	p := s.prefs()

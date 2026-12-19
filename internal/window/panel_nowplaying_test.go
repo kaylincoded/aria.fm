@@ -114,12 +114,12 @@ func TestNowPlayingButtonFollowsTheQueues(t *testing.T) {
 	// The bar's buttons are under whichever panel is up, as they are under
 	// the queue's: the keyboard and the other panel's own links are what
 	// reach across.
-	s.togglePanel(panelNowPlaying)
+	edit(s, tt, func() { s.togglePanel(panelNowPlaying) })
 	arrive(tt)
 	if s.queueOpen || !s.nowPlayingOpen || !shows(tt, "ABOUT THE ARTIST") || tt.HasText("NEXT IN QUEUE (2)") {
 		t.Errorf("now playing over the queue: queue open %v, now playing open %v", s.queueOpen, s.nowPlayingOpen)
 	}
-	s.togglePanel(panelQueue)
+	edit(s, tt, func() { s.togglePanel(panelQueue) })
 	arrive(tt)
 	if !s.queueOpen || s.nowPlayingOpen || shows(tt, "ABOUT THE ARTIST") {
 		t.Errorf("the queue over now playing: queue open %v, now playing open %v", s.queueOpen, s.nowPlayingOpen)
@@ -318,7 +318,7 @@ func TestNowPlayingCardWithNothingToSaySaysSo(t *testing.T) {
 	t.Run("nothing queued", func(t *testing.T) {
 		s, tt, _ := newTestShell(t, 1280, 1100, false)
 		openNowPlaying(t, s, tt)
-		s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]})
+		edit(s, tt, func() { s.setQueue(&types.Queue{CurrentlyPlaying: &fixtureSongs[3]}) })
 		settle(tt)
 		if !shows(tt, "NEXT IN QUEUE") || !tt.HasText("Nothing is queued after this song.") {
 			t.Errorf("the queue card doesn't say it's empty: %q", tt.Texts())
@@ -444,7 +444,7 @@ func TestNowPlayingLinks(t *testing.T) {
 		}
 		// Shutting it forgets the credits it read; the card keeps its own
 		// while they are read again.
-		s.creditsFor = nil
+		edit(s, tt, func() { s.creditsFor = nil })
 		tt.Frame()
 		for _, card := range nowCards {
 			if !shows(tt, card) {
@@ -521,7 +521,7 @@ func TestNowPlayingFitsANarrowWindow(t *testing.T) {
 	song.Name = "A Song Whose Name Goes On For A Good Deal Longer Than The Panel Is Wide"
 	song.Artists = []types.Artist{{ID: fixtureSongs[3].Artists[0].ID, Name: "An Artist Whose Name Is Every Bit As Long As The Song's Own Name Was"}}
 	playing(s, tt, &song, 150_000)
-	s.showPanel(panelNowPlaying)
+	edit(s, tt, func() { s.showPanel(panelNowPlaying) })
 	arrive(tt)
 	for _, text := range []string{
 		"Now playing", "Close now playing", "LYRICS", "Show lyrics", "ABOUT THE ARTIST", "Open artist",
@@ -548,12 +548,12 @@ func TestOpenNowPlayingPreference(t *testing.T) {
 		t.Fatal("the preference is on in a window nobody set it in")
 	}
 	// Off: a play that starts leaves the panel shut.
-	s.markPending(fixtureSongs[0].URI)
+	edit(s, tt, func() { s.markPending(fixtureSongs[0].URI) })
 	playing(s, tt, &fixtureSongs[0], 0)
 	if s.nowPlayingOpen {
 		t.Fatal("the panel opened on a play with the preference off")
 	}
-	s.preferencesOpen = true
+	edit(s, tt, func() { s.preferencesOpen = true })
 	arrive(tt)
 	if !shows(tt, "Off by default. The panel also opens from its button in the bar, and stays as you left it.") {
 		t.Fatalf("no row for it in General: %q", tt.Texts())
@@ -563,12 +563,12 @@ func TestOpenNowPlayingPreference(t *testing.T) {
 	if !s.openNowOnPlay {
 		t.Fatal("the switch didn't turn the preference on")
 	}
-	s.preferencesOpen = false
+	edit(s, tt, func() { s.preferencesOpen = false })
 	settle(tt)
 
 	// On: the play asked for here opens the panel when it starts, and not
 	// before.
-	s.markPending(fixtureSongs[4].URI)
+	edit(s, tt, func() { s.markPending(fixtureSongs[4].URI) })
 	settle(tt)
 	if s.nowPlayingOpen {
 		t.Fatal("the panel opened before the song started")
@@ -583,7 +583,9 @@ func TestOpenNowPlayingPreference(t *testing.T) {
 	// own and through a pause.
 	tap(t, tt, "Close now playing")
 	playing(s, tt, &fixtureSongs[5], 0)
-	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[5], IsPlaying: false, ProgressMs: 5_000, RepeatState: "off"}, ttNow(tt))
+	edit(s, tt, func() {
+		s.st.apply(&types.PlaybackState{Item: &fixtureSongs[5], IsPlaying: false, ProgressMs: 5_000, RepeatState: "off"}, ttNow(tt))
+	})
 	settle(tt)
 	playing(s, tt, &fixtureSongs[5], 5_000)
 	if s.nowPlayingOpen {
@@ -591,9 +593,9 @@ func TestOpenNowPlayingPreference(t *testing.T) {
 	}
 
 	// The queue panel is not taken from whoever is playing from it.
-	s.showPanel(panelQueue)
+	edit(s, tt, func() { s.showPanel(panelQueue) })
 	settle(tt)
-	s.markPending(fixtureSongs[2].URI)
+	edit(s, tt, func() { s.markPending(fixtureSongs[2].URI) })
 	playing(s, tt, &fixtureSongs[2], 0)
 	if !s.queueOpen || s.nowPlayingOpen {
 		t.Errorf("a play from the queue: queue open %v, now playing open %v", s.queueOpen, s.nowPlayingOpen)
@@ -606,13 +608,13 @@ func TestOpenNowPlayingPreference(t *testing.T) {
 func TestNowPlayingSurvivesARestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ui.json")
 	s, tt, _ := newTestShell(t, 1280, 900, false)
-	s.uiPrefs = loadUIPrefs(path)
-	s.applyUIPrefs()
-	s.preferencesOpen = true
+	edit(s, tt, func() { s.uiPrefs = loadUIPrefs(path) })
+	edit(s, tt, func() { s.applyUIPrefs() })
+	edit(s, tt, func() { s.preferencesOpen = true })
 	arrive(tt)
 	clickToggle(t, tt, 1280, "Open Now playing when playback starts")
 	settle(tt)
-	s.preferencesOpen = false
+	edit(s, tt, func() { s.preferencesOpen = false })
 	settle(tt)
 	openNowPlaying(t, s, tt)
 
@@ -709,7 +711,7 @@ func TestNowPlayingSaysWhatAutoplayIsBasedOn(t *testing.T) {
 // A long name is cut at the panel's edge and leaves the heart where it was.
 func TestNowPlayingAutoplayNameFits(t *testing.T) {
 	s, tt, _ := newTestShell(t, 420, 1100, false)
-	s.showPanel(panelNowPlaying)
+	edit(s, tt, func() { s.showPanel(panelNowPlaying) })
 	arrive(tt)
 	heart := inNowPanel(t, tt, "Remove from Liked Songs")
 	long := "A Playlist Whose Name Goes On For A Good Deal Longer Than The Panel Is Wide"

@@ -68,7 +68,7 @@ func TestSeekHeldWhileParking(t *testing.T) {
 	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Frame()
-	s.conn.reach = lostReach(tt)
+	edit(s, tt, func() { s.conn.reach = lostReach(tt) })
 	settle(tt)
 	for i := 0; i < 20; i++ {
 		tt.MoveTo(ui.Point{X: x + float32(i), Y: y})

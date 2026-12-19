@@ -19,7 +19,7 @@ func TestQueueCountIsSeededOnArrival(t *testing.T) {
 	if err != nil || q == nil || q.Queued != 2 {
 		t.Fatalf("setup: the fixture's queue is %+v, %v", q, err)
 	}
-	s.seedQueue()
+	edit(s, tt, func() { s.seedQueue() })
 	settle(tt)
 	shot(t, tt, "queue-count-on-arrival")
 	if s.queueCount() != 2 {

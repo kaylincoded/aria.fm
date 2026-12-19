@@ -53,7 +53,9 @@ func openLyrics(t *testing.T, tt *ui.Tester) {
 
 // playing puts a track on the player at ms, as a playback:state would.
 func playing(s *Shell, tt *ui.Tester, track *types.Track, ms int) {
-	s.st.apply(&types.PlaybackState{Item: track, IsPlaying: true, ProgressMs: ms, RepeatState: "off"}, ttNow(tt))
+	edit(s, tt, func() {
+		s.st.apply(&types.PlaybackState{Item: track, IsPlaying: true, ProgressMs: ms, RepeatState: "off"}, ttNow(tt))
+	})
 	settle(tt)
 }
 
@@ -133,8 +135,10 @@ func TestLyricsManualScrollPausesFollow(t *testing.T) {
 func TestLyricsResumeRecenters(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	// Paused, so no line boundary comes along to do the recentering.
-	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: false, ProgressMs: 150_000, RepeatState: "off"}, ttNow(tt))
-	s.lyricsOpen = true
+	edit(s, tt, func() {
+		s.st.apply(&types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: false, ProgressMs: 150_000, RepeatState: "off"}, ttNow(tt))
+	})
+	edit(s, tt, func() { s.lyricsOpen = true })
 	settle(tt)
 	st := lyricsStateOf(s)
 	tt.Advance(2 * time.Second)
@@ -185,7 +189,7 @@ func TestLyricsUnsynced(t *testing.T) {
 // Retry fetches again.
 func TestLyricsEmptyStates(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, true)
-	s.lyricsOpen = true
+	edit(s, tt, func() { s.lyricsOpen = true })
 	settle(tt)
 	if !tt.HasText("Nothing playing") || !tt.HasText("Start a track to see its lyrics here.") {
 		t.Errorf("idle, texts %q", tt.Texts())
@@ -241,7 +245,7 @@ func TestLyricsScreenshots(t *testing.T) {
 		s, tt, _ := newTestShell(t, sz.w, sz.h, false)
 		// Below md the mic moves into the bar's More sheet; the toggle it
 		// sets is the same one.
-		s.lyricsOpen = true
+		edit(s, tt, func() { s.lyricsOpen = true })
 		tt.Advance(time.Second)
 		settle(tt)
 		shot(t, tt, fmt.Sprintf("lyrics-%dx%d", sz.w, sz.h))
@@ -257,12 +261,12 @@ func TestLyricsScreenshots(t *testing.T) {
 	// opened as it is when the song changes under it.
 	s, tt, _ = newTestShell(t, 1100, 760, false)
 	playing(s, tt, &fixtureSongs[5], 1_000)
-	s.lyricsOpen = true
+	edit(s, tt, func() { s.lyricsOpen = true })
 	settle(tt)
 	shot(t, tt, "lyrics-error")
 
 	s, tt, _ = newTestShell(t, 1100, 760, true)
-	s.lyricsOpen = true
+	edit(s, tt, func() { s.lyricsOpen = true })
 	settle(tt)
 	shot(t, tt, "lyrics-idle")
 }

@@ -37,7 +37,7 @@ func TestSidePanelsStopAtTheBar(t *testing.T) {
 				t.Run(fmt.Sprintf("%s-%d-idle=%v", p.name, w, idle), func(t *testing.T) {
 					const h = 800
 					s, tt, _ := newTestShell(t, w, h, idle)
-					s.showPanel(p.name)
+					edit(s, tt, func() { s.showPanel(p.name) })
 					arrive(tt)
 					want := float32(barH)
 					if idle {

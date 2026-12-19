@@ -13,7 +13,7 @@ import (
 func TestTheSpeakerMutesAndUnmutes(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	f := s.b.(*fixture)
-	s.st.volume = 70
+	edit(s, tt, func() { s.st.volume = 70 })
 	settle(tt)
 	pbQuiet(calls)
 	if _, ok := tt.Find("Unmute"); ok {
@@ -46,18 +46,18 @@ func TestTheSpeakerMutesAndUnmutes(t *testing.T) {
 func TestAMuteOutlivesTheEchoOfTheVolumeBefore(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	e := pbEmitter(s)
-	s.st.volume = 70
+	edit(s, tt, func() { s.st.volume = 70 })
 	settle(tt)
 	tap(t, tt, "Mute")
 	pbQuiet(calls)
 	e.Emit(app.WireEvent("volume:local", 70))
-	(<-testUpdates)()
+	landUpdate(<-testUpdates)
 	tt.Frame()
 	if s.st.volume != 0 {
 		t.Fatalf("an echo of 70 unmuted: the slider is at %v", s.st.volume)
 	}
 	e.Emit(app.WireEvent("volume:local", 0))
-	(<-testUpdates)()
+	landUpdate(<-testUpdates)
 	tt.Frame()
 	tap(t, tt, "Unmute")
 	if s.st.volume != 70 {
@@ -70,7 +70,7 @@ func TestAMuteOutlivesTheEchoOfTheVolumeBefore(t *testing.T) {
 // left it.
 func TestRaisingTheVolumeUnmutes(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
-	s.st.volume = 70
+	edit(s, tt, func() { s.st.volume = 70 })
 	settle(tt)
 	tap(t, tt, "Mute")
 	tt.Key(ui.Ctrl, ui.KeyUp)
@@ -91,7 +91,7 @@ func TestRaisingTheVolumeUnmutes(t *testing.T) {
 // come back to; a window that opened at nothing comes back to the middle.
 func TestUnmutingAVolumeDraggedToNothing(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
-	s.st.volume = 60
+	edit(s, tt, func() { s.st.volume = 60 })
 	settle(tt)
 	r := found(t, tt, "Volume")
 	y := r.Y + r.H/2
@@ -125,8 +125,8 @@ func TestUnmutingAVolumeDraggedToNothing(t *testing.T) {
 // button works there as it does in the bar.
 func TestTheSpeakerInTheMoreSheet(t *testing.T) {
 	s, tt, calls := newTestShell(t, 600, 800, false)
-	s.st.volume = 40
-	s.moreOpen = true
+	edit(s, tt, func() { s.st.volume = 40 })
+	edit(s, tt, func() { s.moreOpen = true })
 	settle(tt)
 	pbQuiet(calls)
 	tap(t, tt, "Mute")
@@ -143,7 +143,7 @@ func TestTheSpeakerInTheMoreSheet(t *testing.T) {
 func TestBarShots(t *testing.T) {
 	for _, w := range []int{1280, 800} {
 		s, tt, _ := newTestShell(t, w, 400, false)
-		s.st.volume = 66
+		edit(s, tt, func() { s.st.volume = 66 })
 		settle(tt)
 		shot(t, tt, "bar-"+itoa(w))
 		tap(t, tt, "Mute")

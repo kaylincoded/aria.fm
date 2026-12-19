@@ -97,7 +97,7 @@ func TestStaleSeekLineFreezes(t *testing.T) {
 // backend, but the glide still has nothing to vouch for it.
 func TestStaleSeekLineStaysFrozenThroughPlayAndPolls(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
-	s.conn.reach = lostReach(tt)
+	edit(s, tt, func() { s.conn.reach = lostReach(tt) })
 	settle(tt)
 	drain(calls)
 	pos := s.st.positionMs(ttNow(tt))
