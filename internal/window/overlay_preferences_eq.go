@@ -63,35 +63,44 @@ func curveName(typed string) string { return strings.Join(strings.Fields(typed),
 
 // curveControl stands before the preset list: "Save as…" while the faders
 // are a curve nobody kept, Delete while they are one of the listener's.
+// Which one, if either, follows the choice: the control is made anew when
+// it changes.
 func (s *Shell) curveControl(p *prefs) {
 	k := &s.k
-	value := p.settings.Audio.EQ.Preset
-	link := func(key, label string) bool {
+	link := func(key, label string, press func()) {
 		b := ui.ButtonBase().Key(key).Style(style.Padding(4, 6, 4, 6), style.Radius(rounded)).Label(label)
-		ink := k.MutedForeground
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if b.Hovered() {
-			ink = k.Foreground
-		}
+		b.Style(s.inkHover(func() style.Color { return k.MutedForeground }, func() style.Color { return k.Foreground }))
+		b.OnClick(s.act(func() {
+			if p.loaded {
+				press()
+			}
+		}))
 		b.Children(func() {
-			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textXS.on(ui.Text(label)).Style(style.TextColor(ink), style.NoWrap(true))
+			textXS.on(ui.Text(label)).Style(style.NoWrap(true))
 		})
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		return b.Clicked() && p.loaded
 	}
-	if kept, ok := eqCurve(p.settings.Audio.EQCurves, value); ok {
-		if link("curve-delete", "Delete") {
-			s.deleteCurve(p, kept.Name)
+	ui.DynamicOn(bind(s, func() string {
+		value := p.settings.Audio.EQ.Preset
+		if kept, ok := eqCurve(p.settings.Audio.EQCurves, value); ok {
+			return "delete:" + kept.Name
 		}
-		return
-	}
-	if _, preset := eqPresetNamed(value); preset || p.curveNaming {
-		return
-	}
-	if link("curve-save-as", "Save as…") {
-		p.curveNaming, p.curveName = true, ""
-	}
+		if _, preset := eqPresetNamed(value); preset || p.curveNaming {
+			return ""
+		}
+		return "save"
+	}), func(mode string) {
+		switch {
+		case mode == "save":
+			link("curve-save-as", "Save as…", func() {
+				p.curveNaming, p.curveName = true, ""
+			})
+		case strings.HasPrefix(mode, "delete:"):
+			name := strings.TrimPrefix(mode, "delete:")
+			link("curve-delete", "Delete", func() {
+				s.deleteCurve(p, name)
+			})
+		}
+	})
 }
 
 // eqPresetNamed reports whether name is one of the presets.
@@ -105,55 +114,44 @@ func eqPresetNamed(name string) (eq.Preset, bool) {
 }
 
 // curveNameRow is the name being asked for: a field, Save and Cancel, on a
-// line of their own under the preset list. Enter saves.
+// line of their own under the preset list, shown while it is asked for.
+// Enter saves.
 func (s *Shell) curveNameRow(p *prefs) {
-	if !p.curveNaming {
-		return
-	}
 	k := &s.k
-	name := curveName(p.curveName)
-	ui.Row().Key("curve-name-row").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-		// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep p.curveName in a *ui.Signal and pass it
-		in := s.dialogInput(textSM.on(ui.TextInputBase(&p.curveName).
-			Placeholder("Name this curve").Key("curve-name").
-			Label("Curve name"))).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).AutoFocus()
-		// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-		save := in.Submitted()
-		cancel := ui.ButtonBase().Key("curve-cancel").Style(style.Padding(6, 12, 6, 12)).Label("Cancel")
-		ink := theme.WithAlpha(k.MutedForeground, 0.8)
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if cancel.Hovered() {
-			ink = k.Foreground
-		}
-		// TODO(mygo 1.0): this handler changes p.curveNaming, p.curveName, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-		cancel.OnClick(func() {
-			p.curveNaming, p.curveName = false, ""
+	ui.Show(s.when(func() bool { return p.curveNaming }), func() {
+		name := s.text(func() string { return curveName(p.curveName) })
+		save := s.act(func() {
+			if n := curveName(p.curveName); n != "" && p.loaded {
+				s.saveCurve(p, n)
+			}
 		})
-		cancel.Children(func() {
-			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textXS.on(ui.Text("Cancel")).Style(style.TextColor(ink))
+		typed := fieldSignal(s, &p.curveName)
+		ui.Row().Key("curve-name-row").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			s.dialogInput(textSM.on(ui.TextInputBase(typed).
+				Placeholder("Name this curve").OnSubmit(save).Key("curve-name").
+				Label("Curve name"))).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).AutoFocus()
+			cancel := ui.ButtonBase().Key("curve-cancel").Style(style.Padding(6, 12, 6, 12)).Label("Cancel")
+			cancel.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }, func() style.Color { return k.Foreground }))
+			cancel.OnClick(s.act(func() {
+				p.curveNaming, p.curveName = false, ""
+			}))
+			cancel.Children(func() {
+				textXS.on(ui.Text("Cancel"))
+			})
+			// Not the brand pill: rose is playback's, and this keeps a name.
+			empty := func() bool { return name() == "" }
+			keep := ui.ButtonBase().Key("curve-save").Style(style.Padding(6, 14, 6, 14), style.Radius(roundFull), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border }))).
+				Label("Save").Disabled(empty).DimDisabled(false)
+			keep.Style(s.restyle(func() style.Attr {
+				return style.Of(style.Background(k.Secondary), style.TextColor(k.Foreground),
+					style.Hover(style.Background(theme.WithAlpha(k.Foreground, 0.12))),
+					style.Disabled(style.Background(k.Secondary)))
+			}))
+			keep.OnClick(save)
+			keep.Style(ui.LiveOpacity(func() float32 { return dim(empty(), 0.4) })).Children(func() {
+				textXS.on(ui.Text("Save"))
+			})
 		})
-		// Not the brand pill: rose is playback's, and this keeps a name.
-		// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		keep := ui.ButtonBase().Key("curve-save").Style(style.Padding(6, 14, 6, 14), style.Radius(roundFull), style.BorderWidth(1), style.BorderColor(k.Border)).Label("Save").Disabled(name == "")
-		bg := k.Secondary
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if keep.Hovered() && name != "" {
-			bg = theme.WithAlpha(k.Foreground, 0.12)
-		}
-		// TODO(mygo 1.0): this handler changes save, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-		keep.OnClick(func() {
-			save = true
-		})
-		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		keep.Background(bg).Style(ui.LiveOpacity(dim(name == "", 0.4))).Children(func() {
-			// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textXS.on(ui.Text("Save")).Style(style.TextColor(k.Foreground))
-		})
-		if save && name != "" && p.loaded {
-			s.saveCurve(p, name)
-		}
 	})
 }
 
