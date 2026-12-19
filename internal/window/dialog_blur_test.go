@@ -36,7 +36,7 @@ func TestDialogsBackdropBlurIsEight(t *testing.T) {
 			if !ok {
 				t.Fatal("no Shuffle button to blur")
 			}
-			d.open(s)
+			handled(s, tt, func() { d.open(s) })
 			settle(tt)
 			tt.Advance(400 * time.Millisecond)
 			settle(tt)

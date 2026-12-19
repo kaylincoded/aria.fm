@@ -2,6 +2,8 @@ package window
 
 import (
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // Below sm the tab rail is a strip across the top of the dialog. At 360
@@ -22,8 +24,12 @@ func TestEveryPreferencesTabCanBeReachedBelowSm(t *testing.T) {
 		dialog := found(t, tt, "Preferences")
 		inside := func(label string) (float32, float32, bool) {
 			// The tab's accessible name; below sm only the active one
-			// draws its label as text as well.
-			r, ok := tt.Find(label)
+			// draws its label as text as well. What shows of it, cut by
+			// the strip's scroller as paint cuts it, as v0.11's Find gave
+			// it: 1.0's Find is the whole box, out past the scroller's
+			// edge (aria.fm-gt8g).
+			a, ok := tt.AccessNamed(label)
+			r := a.Bounds
 			if !ok || r.W < 4 || r.X < dialog.X || r.X+r.W > dialog.X+dialog.W {
 				return 0, 0, false
 			}
@@ -34,13 +40,13 @@ func TestEveryPreferencesTabCanBeReachedBelowSm(t *testing.T) {
 			// Scroll the strip toward the end until the tab shows.
 			for i := 0; !ok && i < 20; i++ {
 				strip, _ := tt.Find("General")
-				tt.Scroll(dialog.X+dialog.W/2, strip.Y+strip.H/2, 60, 0)
+				tt.Scroll(ui.Point{X: dialog.X + dialog.W/2, Y: strip.Y + strip.H/2}, 60, 0)
 				settle(tt)
 				x, y, ok = inside(tab.label)
 			}
 			for i := 0; !ok && i < 20; i++ {
 				strip, _ := tt.Find("General")
-				tt.Scroll(dialog.X+dialog.W/2, strip.Y+strip.H/2, -60, 0)
+				tt.Scroll(ui.Point{X: dialog.X + dialog.W/2, Y: strip.Y + strip.H/2}, -60, 0)
 				settle(tt)
 				x, y, ok = inside(tab.label)
 			}
@@ -50,7 +56,7 @@ func TestEveryPreferencesTabCanBeReachedBelowSm(t *testing.T) {
 					c.w, c.zoom, tab.label, dialog.X, dialog.X+dialog.W, r.X, r.X+r.W)
 				continue
 			}
-			tt.ClickAt(x, y)
+			tt.ClickAt(ui.Point{X: x, Y: y})
 			settle(tt)
 			if p.tab != tab.id {
 				t.Errorf("%d wide at %v: a click on the %s tab chose %q", c.w, c.zoom, tab.label, p.tab)

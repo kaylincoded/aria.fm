@@ -459,7 +459,7 @@ func (s *Shell) reportScreenshot(f *reportForm) {
 			})
 		})
 		ui.Show(s.when(func() bool { return f.view == "screenshot" && f.shotBmp != nil }), func() {
-			ui.Image(f.shotBmp).Fit(ui.Contain).Style(style.Height(220), style.Radius(roundSM), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border }))).Label("The screenshot that would be sent")
+			ui.Image(f.shotBmp).Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(220), style.Radius(roundSM), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border }))).Label("The screenshot that would be sent")
 		})
 	})
 }
