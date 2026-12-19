@@ -122,7 +122,12 @@ func (s *Shell) nowPlayingOpened(st *nowPanel) {
 				s.panelClose("close-now-playing", "Close now playing", func() { s.showPanel("") })
 			})
 			body := ui.ScrollView().Key("now-playing-body")
-			gutter := s.nowGutter(body)
+			gutter := s.gutterWhileOverflowing("now-playing-body", body, bind(s, func() any {
+				if t := s.st.track; t != nil {
+					return t.URI
+				}
+				return ""
+			}))
 			body.Style(style.Grow(1), style.MinHeight(0), style.Padding(16, 16, 16, 16),
 				style.PaddingRight(func() float32 { return 16 + gutter() }))
 			body.Children(func() {
@@ -667,36 +672,4 @@ func (s *Shell) openNowPlayingRow() {
 				s.saveUIPrefs()
 			}))
 		})
-}
-
-// nowGutter is gutterWhileOverflowing for the Now playing panel, held once
-// the panel overflows for as long as the song and the panel's size stay:
-// the cover is square, so the gutter narrows it and shortens the panel by
-// as much, and a panel that overflowed by less than that fit once the
-// gutter came, lost it, overflowed again, and flipped between the two on
-// every frame (TestNowPlayingLyricsFollowTheSong, aria.fm-gt8g). Chromium
-// keeps the bar it laid out in that case, as v0.11's frame did.
-func (s *Shell) nowGutter(body ui.Element) func() float32 {
-	sc := ui.NewScrollState()
-	body.TrackScroll(sc)
-	size := body.Size()
-	var held bool
-	var heldAt ui.Size
-	var heldFor string
-	return bind(s, func() float32 {
-		uri := ""
-		if t := s.st.track; t != nil {
-			uri = t.URI
-		}
-		if sz := size.Get(); sz != heldAt || uri != heldFor {
-			held, heldAt, heldFor = false, sz, uri
-		}
-		if sc.MaxY() > 0.5 {
-			held = true
-		}
-		if held {
-			return scrollGutter
-		}
-		return 0
-	})
 }
