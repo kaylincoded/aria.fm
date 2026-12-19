@@ -219,10 +219,26 @@ var artSurfaces = []struct {
 // windowed now: it built all 63 of its cards' bitmaps (19.5 MiB at one pixel
 // a DIP, 30.8 at two, where its cards are drawn larger than the 300px
 // rendition they ask for and are whole), and builds the 18 near the window.
-var artHeldMiB = map[string]map[float32]struct{ was, now float64 }{
-	"Library > Albums":       {1: {52.1, 7.0}, 2: {52.1, 28.1}},
-	"an artist page":         {1: {30.8, 6.9}, 2: {30.8, 9.6}},
-	"the palette, searching": {1: {41.7, 0.4}, 2: {41.7, 0.4}},
+//
+// The Albums grid at 1600×900 shows two rows of five, and MyGo 1.0's List
+// builds the two rows past them (Overscan's default), 20 covers, where
+// v0.11's built 25 at either height: the same layout and the same cost a
+// cover, one row fewer (aria.fm-gt8g). At 1600×1000 the third row is in
+// view and both build 25. So that one surface is told by the window's
+// height (0 is any height).
+var artHeldMiB = map[string]map[artHeldAt]struct{ was, now float64 }{
+	"Library > Albums": {
+		{900, 1}: {52.1, 5.6}, {900, 2}: {52.1, 22.5},
+		{1000, 1}: {52.1, 7.0}, {1000, 2}: {52.1, 28.1},
+	},
+	"an artist page":         {{0, 1}: {30.8, 6.9}, {0, 2}: {30.8, 9.6}},
+	"the palette, searching": {{0, 1}: {41.7, 0.4}, {0, 2}: {41.7, 0.4}},
+}
+
+// artHeldAt is a window's height and its scale, for artHeldMiB.
+type artHeldAt struct {
+	h     int
+	scale float32
 }
 
 // One screen of each surface at 1600 wide fits what the cache keeps room
@@ -231,7 +247,8 @@ var artHeldMiB = map[string]map[float32]struct{ was, now float64 }{
 // three, a 640px cover being 2.2 MiB decoded, the Albums grid building 24
 // of them (52 MiB) and the palette 19 for its 32px thumbnails (42 MiB), and
 // 64 held each with 12 over. A screen now costs what its pixels do, 7 MiB of
-// Albums at one pixel a DIP and 28 at two, and the room follows it: 16 MiB
+// Albums at one pixel a DIP and 28 at two (5.6 and 22.5 where 1.0 builds a
+// row fewer), and the room follows it: 16 MiB
 // (artCacheFloor) where 64 was kept before, twice the screen where that is
 // more, and never over the 64 (artCacheLimit).
 func TestArtCacheLimitHoldsAScreenOfEachSurface(t *testing.T) {
@@ -252,7 +269,10 @@ func TestArtCacheLimitHoldsAScreenOfEachSurface(t *testing.T) {
 				if n < 5 {
 					t.Errorf("%s shows %d bitmaps: the surface didn't come up, so nothing is measured", at, n)
 				}
-				want := artHeldMiB[surface.name][scale]
+				want, ok := artHeldMiB[surface.name][artHeldAt{size[1], scale}]
+				if !ok {
+					want = artHeldMiB[surface.name][artHeldAt{0, scale}]
+				}
 				if got := mib(cost); got > want.now+0.3 || got < want.now-0.3 {
 					t.Errorf("%s holds %.1f MiB on screen: it is %.1f with each cover at the size it is drawn, and was %.1f with each kept whole",
 						at, got, want.now, want.was)
