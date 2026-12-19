@@ -164,10 +164,6 @@ var settleStuck = func(msg string) {
 	panic(msg)
 }
 
-// settleSteps caps the clock walk below at a page transition and a little:
-// a stale flag must not hang a test.
-const settleSteps = 20
-
 // flight counts the background work (background, shell.go) one shell
 // started and not yet ended. Each newTestShell starts a count of its own,
 // so work an earlier test left held is not waited on by the next.
@@ -294,7 +290,7 @@ func letOne(gate chan struct{}) {
 // as that is drained (aria.fm-lbce). Work started with plain go is not
 // waited on.
 //
-// The walk is bounded by navTransitioning, not by FramePending: a playing
+// The walk is bounded by a move of the page stack, not by Animating: a playing
 // bar asks for frames for ever, so a wall-clock cap would run on every
 // call and every test reading a clock of its own — a reconnect countdown,
 // a timestamp — would drift by it. A test with nothing sliding pays no
@@ -370,12 +366,27 @@ func settle(tt *ui.Tester) {
 			return
 		}
 	}
-	// A page transition or a fade still moving is let finish, so what a
-	// test reads is the window at rest.
-	for i := 0; i < settleSteps && tt.Animating(); i++ {
-		tt.Advance(16 * time.Millisecond)
+	// A page transition still moving is let finish, so what a test reads
+	// is the window at rest. Only a move of the stack since the last
+	// settle walks the clock, and no further than the transition: a
+	// playing bar animates for ever, so walking while anything animates
+	// would drift every test that reads a clock of its own (a reconnect
+	// countdown, a timestamp) by the walk on every settle (aria.fm-gt8g;
+	// v0.11 walked while navTransitioning, which 1.0's stack no longer
+	// sets).
+	if sh := testShell; sh != nil && (settledNav.s != sh || settledNav.gen != sh.nav.gen) {
+		settledNav.s, settledNav.gen = sh, sh.nav.gen
+		for walked := time.Duration(0); walked < pageDur+32*time.Millisecond && tt.Animating(); walked += 16 * time.Millisecond {
+			tt.Advance(16 * time.Millisecond)
+		}
 	}
 	tt.Frame()
+}
+
+// settledNav is the stack move the last settle let finish.
+var settledNav struct {
+	s   *Shell
+	gen int
 }
 
 // next is the next call the UI made of the fixture.
