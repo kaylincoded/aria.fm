@@ -58,6 +58,16 @@ func (s *Shell) frostPanel(key, heroURL string, stage func() ui.Rect, pad float3
 		size.Get()
 		panel.Repaint()
 	})
+	// A drawing is replayed where a pose moves it, so while the panel is
+	// posed (from its mount, as its section enters) it is painted again
+	// on each frame, until it rests where its layout put it (aria.fm-gt8g).
+	frames := 0
+	ui.OnFrame(func(ui.Frame) bool {
+		frames++
+		laid := panel.LayoutBounds()
+		panel.Repaint()
+		return frames < 120 && (laid.W == 0 || panel.Bounds() != laid)
+	})
 	// Painted as the panel's background, under its rows, as the TSX's
 	// <img> sits under the relative content div: an element for it would
 	// paint over the rows and take their clicks and hover, since MyGo
@@ -68,7 +78,7 @@ func (s *Shell) frostPanel(key, heroURL string, stage func() ui.Rect, pad float3
 			return
 		}
 		sz := size.Peek()
-		at, ok := frostPlacer(b, stage(), sz.Width, sz.Height)(p)
+		at, ok := frostIn(p, b, stage(), sz.Width, sz.Height, r, panel)
 		if !ok {
 			return
 		}
@@ -170,6 +180,29 @@ func (a *artwork) renderFrost(url string) (bmp *ui.Bitmap, none bool) {
 		return nil, false
 	}
 	return bmp, false
+}
+
+// frostIn is where the frost of bmp goes in the panel's paint, r being
+// the panel's box as the painter has it: placed by the scroller's box in
+// the window and carried into the painter's DIPs by the panel's own box,
+// so it holds under whatever the painter's DIPs are — a layer of an
+// ancestor's fade (where the window's DIPs are not the painter's, and the
+// frost was drawn off the panel until the fade ended) or a pose sliding
+// the panel in, against which it stays still (aria.fm-gt8g). Reading the
+// visible part has the panel painted anew as it moves, not replayed.
+func frostIn(p *ui.Painter, bmp *ui.Bitmap, stage ui.Rect, ww, wh float32, r ui.Rect, panel ui.Element) (ui.Rect, bool) {
+	if v := p.Visible(); v.W <= 0 || v.H <= 0 {
+		return ui.Rect{}, false
+	}
+	if stage.W <= 0 || stage.H <= 0 {
+		return frostPlacer(bmp, stage, ww, wh)(p)
+	}
+	iw, ih := bmp.Size()
+	at := coverAnchored(ui.Rect{X: stage.X, Y: stage.Y, W: stage.W, H: wh}, iw, ih, 0.2)
+	laid, shown := panel.LayoutBounds(), panel.Bounds()
+	at.X += r.X - laid.X - (shown.X - laid.X)
+	at.Y += r.Y - laid.Y - (shown.Y - laid.Y)
+	return at, true
 }
 
 // frostPlacer returns where the frost of bmp goes as a painter draws it: the
