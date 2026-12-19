@@ -191,7 +191,11 @@ func (s *Shell) devicesOpened() {
 			s.panelClose("close-devices", "Close devices", func() { s.devicesOpen = false })
 		})
 		body := textSM.on(ui.ScrollView().Key("devices-body")).Style(style.Grow(1), style.MinHeight(0), style.Padding(12, 16, 12, 16))
-		gutter := s.gutterWhileOverflowing("devices-body", body)
+		// The gutter an overflow brought is let go when what the panel
+		// shows changes, as the Preferences pane's is with its tab: a list
+		// that shrinks to fit in a panel of the same size kept it
+		// (aria.fm-gt8g.19).
+		gutter := s.gutterWhileOverflowing("devices-body", body, bind(s, func() any { return s.devicesShown(st) }))
 		body.Style(style.PaddingRight(func() float32 { return 16 + gutter() }))
 		body.Children(func() {
 			ui.DynamicOn(phase, func(ph devicesPhase) {
