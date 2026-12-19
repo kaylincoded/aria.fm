@@ -57,7 +57,10 @@ type lyricsState struct {
 	lastSize ui.Size
 
 	programmaticUntil time.Time
-	autoPaused        bool
+	// glideTo is where our last ScrollTo was headed, within the scroll's
+	// range: a glide that stops anywhere else was stopped by the listener.
+	glideTo    float32
+	autoPaused bool
 	resumeAt          time.Time
 	resume            func()
 	placed            bool
@@ -300,11 +303,15 @@ func (s *Shell) lyricsLines(ly *types.Lyrics) {
 	// The listener scrolling pauses the auto-follow. A change of Y while our
 	// own ScrollTo glides, or in the moment after an instant one, is ours;
 	// the user scrolling stops a ScrollTo, and the next change of Y then
-	// reads as theirs.
+	// reads as theirs. A wheel's step moves Y as it stops the glide, in
+	// the same change, so a glide that stops short of where it was headed
+	// was stopped by the listener, and that change is theirs (aria.fm-gt8g).
 	ui.Watch(func() lyricsScroll { return lyricsScroll{st.scroll.Y(), st.scroll.Scrolling()} }, func(v, prev lyricsScroll) {
 		if prev.gliding && !v.gliding {
 			st.programmaticUntil = time.Time{}
-			return
+			if d := v.y - st.glideTo; d < 1 && d > -1 {
+				return
+			}
 		}
 		now := c.Now()
 		if v.y == prev.y || v.gliding || !now.After(st.programmaticUntil) {
@@ -367,6 +374,7 @@ func (st *lyricsState) recenter(focus int, now time.Time, instant bool) {
 	}
 	delta := t.Y + t.H/2 - (v.Y + v.H/2)
 	y := ui.Untrack(st.scroll.Y)
+	st.glideTo = min(max(y+delta, 0), ui.Untrack(st.scroll.MaxY))
 	if instant {
 		st.programmaticUntil = now.Add(100 * time.Millisecond)
 		st.scroll.ScrollTo(0, y+delta)

@@ -97,6 +97,28 @@ func TestLyricsFollowProgress(t *testing.T) {
 	}
 }
 
+// A wheel while our own recentering glides is the listener's: it stops
+// the glide and moves the page in one change, and pauses auto-follow as a
+// wheel at rest does (aria.fm-gt8g).
+func TestLyricsWheelMidGlidePausesFollow(t *testing.T) {
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	openLyrics(t, tt)
+	st := lyricsStateOf(s)
+	for i := 0; i < 400 && !ui.Untrack(st.scroll.Scrolling); i++ {
+		tt.Advance(16 * time.Millisecond)
+	}
+	// Partway through it.
+	tt.Advance(lyricsScrollDur / 3)
+	if !ui.Untrack(st.scroll.Scrolling) {
+		t.Fatal("no line change glided the page in 6s")
+	}
+	tt.Scroll(ui.Point{X: 640, Y: 400}, 0, -240)
+	settle(tt)
+	if !st.autoPaused {
+		t.Errorf("a wheel mid-glide didn't pause auto-follow (Y %v)", scrollY(st))
+	}
+}
+
 // A manual scroll pauses auto-follow for AUTO_RESUME_MS, then it resumes.
 func TestLyricsManualScrollPausesFollow(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
