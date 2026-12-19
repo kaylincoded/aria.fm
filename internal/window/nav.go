@@ -215,3 +215,11 @@ func (s *Shell) dropLeftPages() {
 func featureState[T any](s *Shell, name string, mk func() *T) *T {
 	return pageState(s, route{kind: "feature:" + name}, mk)
 }
+
+// peekFeature is featureState's state when it is held, and nil when it is
+// not: for a reader that must not make it, as one that runs after a
+// session's end (aria.fm-gt8g).
+func peekFeature[T any](s *Shell, name string) *T {
+	v, _ := s.pageStates[route{kind: "feature:" + name}.slot()].(*T)
+	return v
+}

@@ -246,17 +246,24 @@ type dialogsUnder struct {
 	newPlaylist, editPlaylist, delPlaylist bool
 }
 
+// It reads the dialogs' states without making them: the toasts outlive a
+// session, and what a session held must not come back with them.
 func (s *Shell) dialogsUnderToasts() dialogsUnder {
-	op := featureState(s, "playlistops", newPlaylistOps)
-	return dialogsUnder{
-		preferences:  s.preferencesOpen,
-		report:       s.reportOpen(),
-		credits:      s.creditsFor != nil,
-		whatsNew:     s.whatsNewOpen(),
-		newPlaylist:  s.newPlaylistOpen,
-		editPlaylist: op.editing != nil,
-		delPlaylist:  op.deleting != nil,
+	d := dialogsUnder{
+		preferences: s.preferencesOpen,
+		credits:     s.creditsFor != nil,
+		newPlaylist: s.newPlaylistOpen,
 	}
+	if f := peekFeature[reportForm](s, "report"); f != nil {
+		d.report = f.open
+	}
+	if w := peekFeature[whatsNew](s, "whats-new"); w != nil {
+		d.whatsNew = w.open
+	}
+	if op := peekFeature[playlistOps](s, "playlistops"); op != nil {
+		d.editPlaylist, d.delPlaylist = op.editing != nil, op.deleting != nil
+	}
+	return d
 }
 
 // toastBox is one toast.
