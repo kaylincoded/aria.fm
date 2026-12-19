@@ -608,12 +608,29 @@ func (s *Shell) toggleSwitch(key string, checked func() bool, label string, togg
 		}
 		return k.Secondary
 	})
-	knob := animateBy(func() float32 { return at(on(), 18, 3) }, func(float32) ui.Animation { return toggleMotion })
-	if reduceMotion() {
-		b.Style(style.Background(fill))
-	} else {
-		b.Style(style.Background(ui.AnimateColorTo(fill, toggleMotion).Get))
-	}
+	// Whether the desktop asks for less motion is asked at each change,
+	// not once as the switch mounts: turned on while the switch shows, the
+	// next press is instant (aria.fm-gt8g).
+	c := ui.Current()
+	still := func() bool { return ui.Untrack(c.Preferences).ReduceMotion }
+	place := func() float32 { return at(on(), 18, 3) }
+	knob := ui.NewAnimated(ui.Untrack(place), toggleMotion)
+	ui.Watch(place, func(x, _ float32) {
+		if still() {
+			knob.Jump(x)
+			return
+		}
+		knob.Animate(x, toggleMotion)
+	})
+	pill := ui.NewAnimatedColor(ui.Untrack(fill), toggleMotion)
+	ui.Watch(fill, func(col, _ style.Color) {
+		if still() {
+			pill.Jump(col)
+			return
+		}
+		pill.Animate(col, toggleMotion)
+	})
+	b.Style(style.Background(pill.Get))
 	b.OnClick(s.act(toggle))
 	b.Children(func() {
 		ui.Box().Style(style.Position(style.Absolute), style.Left(knob.Get), style.Top(3), style.Width(14), style.Height(14), style.Radius(roundFull), style.Background(s.color(func() style.Color { return k.PrimaryFg })), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: style.RGBA(0, 0, 0, 0.3)}))
