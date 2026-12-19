@@ -120,7 +120,7 @@ func TestVolumeByKeyboardAndWhatIsOpen(t *testing.T) {
 func TestVolumeByKeyboardLeavesAFocusedSliderItsArrows(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
 	r := found(t, tt, "Volume")
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	settle(tt)
 	if !tt.Focused("Volume") {
 		t.Fatal("setup: the volume slider doesn't have the focus")

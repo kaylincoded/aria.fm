@@ -14,8 +14,16 @@ import (
 // there: the active line, where the scroller is, and whether auto-follow is
 // paused.
 func lyricsStateOf(s *Shell) *lyricsState {
-	return featureState(s, "lyrics", func() *lyricsState { return &lyricsState{active: -1, lastFocus: -1} })
+	st := featureState(s, "lyrics", func() *lyricsShowing { return &lyricsShowing{} }).cur
+	if st == nil {
+		return &lyricsState{scroll: ui.NewScrollState(), active: func() int { return -1 }}
+	}
+	return st
 }
+
+// activeOf and scrollY read the lines' bindings from outside a frame.
+func activeOf(st *lyricsState) int    { return ui.Untrack(st.active) }
+func scrollY(st *lyricsState) float32 { return ui.Untrack(st.scroll.Y) }
 
 // openLyrics opens the lyrics view the way the window offers it: the
 // Now playing panel's lyrics card, "Show lyrics" (aria.fm-0hrx.27; it was
@@ -34,7 +42,7 @@ func openLyrics(t *testing.T, tt *ui.Tester) {
 			settle(tt)
 			return
 		}
-		tt.Scroll(closer.X-100, closer.Y+closer.H+40, 0, 60)
+		tt.Scroll(ui.Point{X: closer.X - 100, Y: closer.Y + closer.H + 40}, 0, 60)
 		settle(tt)
 	}
 	if err := tt.Click("Show lyrics"); err != nil {
@@ -45,7 +53,7 @@ func openLyrics(t *testing.T, tt *ui.Tester) {
 
 // playing puts a track on the player at ms, as a playback:state would.
 func playing(s *Shell, tt *ui.Tester, track *types.Track, ms int) {
-	s.st.apply(&types.PlaybackState{Item: track, IsPlaying: true, ProgressMs: ms, RepeatState: "off"}, tt.Now())
+	s.st.apply(&types.PlaybackState{Item: track, IsPlaying: true, ProgressMs: ms, RepeatState: "off"}, ttNow(tt))
 	settle(tt)
 }
 
@@ -73,17 +81,17 @@ func TestLyricsFollowProgress(t *testing.T) {
 	}
 	st := lyricsStateOf(s)
 	// 2:30 into the fixture's track: the line that started at 2:24.5.
-	if st.active != 23 {
-		t.Fatalf("at 2:30 the active line is %d, want 23", st.active)
+	if activeOf(st) != 23 {
+		t.Fatalf("at 2:30 the active line is %d, want 23", activeOf(st))
 	}
-	was := st.scroll.Y
+	was := scrollY(st)
 	tt.Advance(20 * time.Second)
 	settle(tt)
-	if st.active <= 23 {
-		t.Errorf("twenty seconds on the active line is still %d", st.active)
+	if activeOf(st) <= 23 {
+		t.Errorf("twenty seconds on the active line is still %d", activeOf(st))
 	}
-	if st.scroll.Y == was {
-		t.Errorf("the lyrics didn't follow: still at %v", st.scroll.Y)
+	if scrollY(st) == was {
+		t.Errorf("the lyrics didn't follow: still at %v", scrollY(st))
 	}
 }
 
@@ -96,20 +104,20 @@ func TestLyricsManualScrollPausesFollow(t *testing.T) {
 	// listener's rather than as our own scroll.
 	tt.Advance(2 * time.Second)
 	settle(tt)
-	tt.Scroll(640, 400, 0, -240)
+	tt.Scroll(ui.Point{X: 640, Y: 400}, 0, -240)
 	settle(tt)
 	if !st.autoPaused {
-		t.Fatalf("scrolling didn't pause auto-follow (Y %v)", st.scroll.Y)
+		t.Fatalf("scrolling didn't pause auto-follow (Y %v)", scrollY(st))
 	}
-	parked := st.scroll.Y
+	parked := scrollY(st)
 	// The line changes while paused, and the page stays where it was put.
 	tt.Advance(lyricsAutoResume / 2)
 	settle(tt)
 	if !st.autoPaused {
 		t.Error("auto-follow resumed early")
 	}
-	if st.scroll.Y != parked {
-		t.Errorf("paused, the page moved from %v to %v", parked, st.scroll.Y)
+	if scrollY(st) != parked {
+		t.Errorf("paused, the page moved from %v to %v", parked, scrollY(st))
 	}
 	tt.Advance(lyricsAutoResume)
 	settle(tt)
@@ -125,19 +133,19 @@ func TestLyricsManualScrollPausesFollow(t *testing.T) {
 func TestLyricsResumeRecenters(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	// Paused, so no line boundary comes along to do the recentering.
-	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: false, ProgressMs: 150_000, RepeatState: "off"}, tt.Now())
+	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: false, ProgressMs: 150_000, RepeatState: "off"}, ttNow(tt))
 	s.lyricsOpen = true
 	settle(tt)
 	st := lyricsStateOf(s)
 	tt.Advance(2 * time.Second)
 	settle(tt)
-	home := st.scroll.Y
-	tt.Scroll(640, 400, 0, -300)
+	home := scrollY(st)
+	tt.Scroll(ui.Point{X: 640, Y: 400}, 0, -300)
 	settle(tt)
 	if !st.autoPaused {
-		t.Fatalf("the wheel didn't pause auto-follow (Y %.0f, then %.0f)", home, st.scroll.Y)
+		t.Fatalf("the wheel didn't pause auto-follow (Y %.0f, then %.0f)", home, scrollY(st))
 	}
-	away := st.scroll.Y
+	away := scrollY(st)
 	if d := away - home; d < 100 && d > -100 {
 		t.Fatalf("the wheel moved the page from %.0f to %.0f only", home, away)
 	}
@@ -149,8 +157,8 @@ func TestLyricsResumeRecenters(t *testing.T) {
 	if st.autoPaused {
 		t.Fatal("auto-follow never resumed")
 	}
-	if d := st.scroll.Y - home; d > 2 || d < -2 {
-		t.Errorf("auto-follow resumed and the page stayed where the listener left it (Y %.0f, home %.0f): it waits for the next line, which never comes while paused", st.scroll.Y, home)
+	if d := scrollY(st) - home; d > 2 || d < -2 {
+		t.Errorf("auto-follow resumed and the page stayed where the listener left it (Y %.0f, home %.0f): it waits for the next line, which never comes while paused", scrollY(st), home)
 	}
 	// Going back is our own scroll, not a new manual one.
 	if st.autoPaused {

@@ -30,7 +30,7 @@ func fieldProbe(t *testing.T) (*Shell, *ui.Tester, *shaderField) {
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 	tt := ui.NewTester(func() {
 		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(0, 0, 0))).Children(func() {
-			s.shaderBackdrop("probe", &fixturePalette, true, 0.5)
+			s.shaderBackdrop("probe", fixedPalette, true, 0.5)
 		})
 	}, 64, 36)
 	tt.Frame()
@@ -65,7 +65,7 @@ func TestShaderFieldStopsWhileTheWindowIsUnfocused(t *testing.T) {
 	watchWindowFocus(win, s, s.update)
 
 	// Focused, it runs: a frame asked for on every paint, its clock moving.
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Fatal("setup: focused, the field asks for no frames")
 	}
 	t0 := st.time
@@ -80,7 +80,7 @@ func TestShaderFieldStopsWhileTheWindowIsUnfocused(t *testing.T) {
 	if !s.windowBlurred {
 		t.Fatal("OnBlur didn't reach the shell")
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Errorf("unfocused, the field still asks for frames")
 	}
 	frozen := st.time
@@ -90,7 +90,7 @@ func TestShaderFieldStopsWhileTheWindowIsUnfocused(t *testing.T) {
 	if st.time != frozen {
 		t.Errorf("unfocused, the field's clock moved %vs", st.time-frozen)
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Errorf("unfocused and repainted, the field asks for frames again")
 	}
 
@@ -100,7 +100,7 @@ func TestShaderFieldStopsWhileTheWindowIsUnfocused(t *testing.T) {
 	if s.windowBlurred {
 		t.Fatal("OnFocus didn't reach the shell")
 	}
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Errorf("focused again, the field asks for no frames")
 	}
 	if jump := st.time - frozen; jump > 0.02 {
@@ -217,13 +217,11 @@ func TestShaderFieldCutShortPaintsTheSameField(t *testing.T) {
 			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(0, 0, 0))).Children(func() {
 				hold := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(w), style.Height(h))
 				if clipped {
-					// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-					hold.Height(cut).Clip()
+					hold.Style(style.Height(cut), style.Overflow(style.Clip))
 				}
 				hold.Children(func() {
 					ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(w), style.Height(h)).Children(func() {
-						s.shaderBackdrop("probe", &fixturePalette, true, 0.5)
+						s.shaderBackdrop("probe", fixedPalette, true, 0.5)
 					})
 				})
 			})
@@ -269,7 +267,7 @@ func TestUnfocusedPlaybackPaintsTheSeekLineNotTheField(t *testing.T) {
 	was := seekFill(t, tt)
 	frames := 0
 	for range 120 {
-		if tt.FramePending() {
+		if tt.FrameRequested() {
 			frames++
 		}
 		tt.Advance(time.Second / 60)

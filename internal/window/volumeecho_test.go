@@ -1,6 +1,8 @@
 package window
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"testing"
 	"time"
 
@@ -19,15 +21,15 @@ func TestVolumeEventDuringASeekDrag(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	r, _ := tt.Find("Seek")
 	y := r.Y + r.H/2
-	tt.Move(r.X+r.W*0.5, y)
-	tt.Press(r.X+r.W*0.5, y)
+	tt.MoveTo(ui.Point{X: r.X + r.W*0.5, Y: y})
+	tt.Press(ui.Point{X: r.X + r.W*0.5, Y: y}, 0)
 	tt.Frame()
 	if !s.st.dragging {
 		t.Fatal("setup: the seek line isn't held")
 	}
 	pbEmitter(s).Emit(app.WireEvent("volume:local", 30))
 	settle(tt)
-	tt.Release(r.X+r.W*0.5, y)
+	tt.Release(ui.Point{X: r.X + r.W*0.5, Y: y})
 	settle(tt)
 	if s.st.volume != 30 {
 		t.Errorf("a media-key volume change during a seek drag was dropped: slider at %v, player at 30", s.st.volume)
@@ -45,7 +47,7 @@ func TestVolumeEchoAfterALaterNotch(t *testing.T) {
 	tt.Frame()
 	drain(calls)
 	notch := func() {
-		tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, -100)
+		tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, -100)
 		tt.Frame()
 	}
 	notch() // 55; the backend echoes 55
@@ -72,7 +74,7 @@ func TestVolumeEventAfterTheWindow(t *testing.T) {
 	e := pbEmitter(s)
 	r, _ := tt.Find("Volume")
 	drain(calls)
-	tt.ClickAt(r.X+r.W*0.25, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W*0.25, Y: r.Y + r.H/2})
 	settle(tt)
 	set := s.st.volume
 	if set > 40 {

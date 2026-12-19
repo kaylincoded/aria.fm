@@ -34,7 +34,7 @@ func TestEveryModifiedArrowStepsTheVolume(t *testing.T) {
 	s.navigate(route{kind: "album", id: "al-1"})
 	settleMotion(tt)
 	r := found(t, tt, "Volume")
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	settle(tt)
 	pbQuiet(calls)
 	if !tt.Focused("Volume") || !s.nav.canBack() {
@@ -63,7 +63,7 @@ func TestEveryModifiedArrowStepsTheSeekLine(t *testing.T) {
 		s.b = rec
 		focusSeek(t, tt)
 		pbQuiet(calls)
-		at := s.st.positionMs(tt.Now())
+		at := s.st.positionMs(ttNow(tt))
 		tt.Key(m.mods, ui.KeyRight)
 		settle(tt)
 		pbQuiet(calls)
@@ -77,7 +77,7 @@ func TestEveryModifiedArrowStepsTheSeekLine(t *testing.T) {
 // the focus after it.
 func focusAt(t *testing.T, tt *ui.Tester, r ui.Rect, name string) {
 	t.Helper()
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	settle(tt)
 	if !tt.Focused(name) {
 		t.Fatalf("setup: %q doesn't have the focus", name)
@@ -137,12 +137,12 @@ func TestSeekLineCommitsOnTheArrowGoingUp(t *testing.T) {
 	s.b = rec
 	focusSeek(t, tt)
 	pbQuiet(calls)
-	at := s.st.positionMs(tt.Now())
-	tt.KeyDown(ui.KeyRight)
+	at := s.st.positionMs(ttNow(tt))
+	tt.KeyPress(0, ui.KeyRight)
 	settle(tt)
 	// Another key goes up while the arrow is held.
-	tt.KeyDown(ui.KeyA)
-	tt.KeyUp(ui.KeyA)
+	tt.KeyPress(0, ui.KeyA)
+	tt.KeyRelease(0, ui.KeyA)
 	settle(tt)
 	pbQuiet(calls)
 	if len(rec.seeks) != 0 {
@@ -151,7 +151,7 @@ func TestSeekLineCommitsOnTheArrowGoingUp(t *testing.T) {
 	if !s.st.dragging {
 		t.Fatal("the held step is no longer held")
 	}
-	tt.KeyUp(ui.KeyRight)
+	tt.KeyRelease(0, ui.KeyRight)
 	settle(tt)
 	pbQuiet(calls)
 	if len(rec.seeks) != 1 || rec.seeks[0] < at+1000 || rec.seeks[0] >= at+2000 {

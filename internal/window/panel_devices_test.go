@@ -227,8 +227,8 @@ func TestDeviceRowsSayWhatTheyAre(t *testing.T) {
 		}
 	}
 	drain(calls)
-	tt.ClickAt(held.X+held.W/2, held.Y+held.H/2)
-	tt.ClickAt(on.X+on.W/2, on.Y+on.H/2)
+	tt.ClickAt(ui.Point{X: held.X + held.W/2, Y: held.Y + held.H/2})
+	tt.ClickAt(ui.Point{X: on.X + on.W/2, Y: on.Y + on.H/2})
 	arrive(tt)
 	if got := called(calls); len(got) != 0 {
 		t.Errorf("rows that are no buttons called %q", got)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"aria.fm/internal/nowplaying"
 	"aria.fm/internal/srctest"
@@ -183,3 +184,22 @@ func TestNowPlayingIsMountedWithoutItsOwnRunLoop(t *testing.T) {
 		}
 	}
 }
+
+// testCtx is the root context of the last Shell's view, which ttNow reads
+// the tester's clock through.
+var testCtx *ui.Context
+
+func init() {
+	made := viewMade
+	viewMade = func(s *Shell) {
+		if made != nil {
+			made(s)
+		}
+		testCtx = ui.Current()
+	}
+}
+
+// ttNow is the tester's clock, what v0.11's tt.Now() read: outside a
+// frame a context's Now is its window's clock, which every tester step
+// leaves at its last frame (aria.fm-gt8g).
+func ttNow(_ *ui.Tester) time.Time { return testCtx.Now() }

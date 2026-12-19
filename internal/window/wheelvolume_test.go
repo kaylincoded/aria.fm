@@ -1,6 +1,10 @@
 package window
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // NowPlayingBar's wheelVolume (aria.fm-cb0f.23): a wheel event on the volume
 // slider is 5 points, up louder, clamped to 0..100, and goes out at once —
@@ -15,7 +19,7 @@ func TestWheelVolume(t *testing.T) {
 	tt.Frame()
 	drain(calls)
 	scroll := func(dy float32) {
-		tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, dy)
+		tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, dy)
 		tt.Frame()
 	}
 	scroll(-100) // up: louder

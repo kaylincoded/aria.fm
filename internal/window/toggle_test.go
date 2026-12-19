@@ -16,13 +16,10 @@ func TestToggleKnobSlides(t *testing.T) {
 	for _, reduced := range []bool{false, true} {
 		for _, start := range []bool{false, true} {
 			s, _, _ := newTestShell(t, 400, 300, false)
-			on := start
+			on := ui.NewSignal(start)
 			tt := ui.NewTester(func() {
-				// TODO(mygo 1.0): .Background(s.k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(s.k.Background)).Children(func() {
-					if s.toggleSwitch("toggle", on, "Toggle") {
-						on = !on
-					}
+					s.toggleSwitch("toggle", on.Get, "Toggle", func() { on.Set(!on.Peek()) })
 				})
 			}, 60, 30)
 			if reduced {
@@ -57,7 +54,7 @@ func TestToggleKnobSlides(t *testing.T) {
 			mid, midFill := knob(), fill()
 			tt.Advance(time.Second)
 			tt.Frame()
-			if on == start {
+			if on.Peek() == start {
 				t.Fatal("the click did not toggle")
 			}
 			if !knob() {

@@ -1,6 +1,8 @@
 package window
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"fmt"
 	"testing"
 
@@ -120,7 +122,7 @@ func TestQueuePanelLeavesTheBarLive(t *testing.T) {
 	s.queueOpen = true
 	settle(tt)
 	shot(t, tt, "queue-over-bar")
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	settle(tt)
 	if s.queueOpen {
 		t.Error("the bar's toggle took no click with the panel open: the panel covers the bar")

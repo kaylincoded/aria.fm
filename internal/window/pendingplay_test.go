@@ -113,7 +113,7 @@ func TestPendingPlayEvictsAfterThreeSeconds(t *testing.T) {
 // ask for the one it needs.
 func TestPendingPlayEvictsWhilePaused(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
-	s.st.playerEvent(false, tt.Now())
+	s.st.playerEvent(false, ttNow(tt))
 	settleMotion(tt)
 	drain(calls)
 	uri := fixtureSongs[0].URI

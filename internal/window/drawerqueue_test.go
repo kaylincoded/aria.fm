@@ -1,6 +1,8 @@
 package window
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"testing"
 )
 
@@ -21,7 +23,7 @@ func TestNavDrawerCoversTheQueue(t *testing.T) {
 	shot(t, tt, "drawer-over-queue")
 	drain(calls)
 	// Where the queue's close button is, the scrim is now.
-	tt.ClickAt(closeQueue.X+closeQueue.W/2, closeQueue.Y+closeQueue.H/2)
+	tt.ClickAt(ui.Point{X: closeQueue.X + closeQueue.W/2, Y: closeQueue.Y + closeQueue.H/2})
 	settle(tt)
 	if !s.queueOpen {
 		t.Errorf("a click through the drawer's scrim closed the queue under it")

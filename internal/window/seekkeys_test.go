@@ -16,17 +16,17 @@ func TestHeldArrowOnTheFocusedSeekLineSeeksOnce(t *testing.T) {
 	s.b = rec
 	focusSeek(t, tt)
 	pbQuiet(calls)
-	at := s.st.positionMs(tt.Now())
+	at := s.st.positionMs(ttNow(tt))
 	// The key held: five presses and no release, as a keyboard repeats.
 	for range 5 {
-		tt.KeyDown(ui.KeyRight)
+		tt.KeyPress(0, ui.KeyRight)
 		tt.Frame()
 	}
 	pbQuiet(calls)
 	if len(rec.seeks) != 0 {
 		t.Errorf("with the arrow still held, %d seeks have gone out: %v", len(rec.seeks), rec.seeks)
 	}
-	tt.KeyUp(ui.KeyRight)
+	tt.KeyRelease(0, ui.KeyRight)
 	settle(tt)
 	pbQuiet(calls)
 	if len(rec.seeks) != 1 {
@@ -39,7 +39,7 @@ func TestHeldArrowOnTheFocusedSeekLineSeeksOnce(t *testing.T) {
 	if s.st.dragging {
 		t.Errorf("after key-up the line is still held")
 	}
-	if pos := s.st.positionMs(tt.Now()); pos < at+5000 || pos >= at+6000 {
+	if pos := s.st.positionMs(ttNow(tt)); pos < at+5000 || pos >= at+6000 {
 		t.Errorf("the clock is at %d after the seek", pos)
 	}
 }
@@ -52,7 +52,7 @@ func TestArrowHeldOnTheSeekLineThenTabbedAway(t *testing.T) {
 	s.b = rec
 	focusSeek(t, tt)
 	pbQuiet(calls)
-	tt.KeyDown(ui.KeyRight)
+	tt.KeyPress(0, ui.KeyRight)
 	tt.Frame()
 	tt.Key(ui.Shift, ui.KeyTab)
 	settle(tt)
@@ -74,10 +74,9 @@ func TestArrowTappedBetweenFrames(t *testing.T) {
 	s.b = rec
 	focusSeek(t, tt)
 	pbQuiet(calls)
-	// What the line's handler does with the key-up, ahead of the frame the
-	// tester builds for the key-down.
-	s.st.keyUp = true
-	tt.KeyDown(ui.KeyRight)
+	// The key down and up in one step, before any frame between them:
+	// 1.0 hands both to the line's handler at once (aria.fm-gt8g).
+	tt.Key(0, ui.KeyRight)
 	settle(tt)
 	pbQuiet(calls)
 	if len(rec.seeks) != 1 || s.st.dragging {

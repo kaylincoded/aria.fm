@@ -305,7 +305,7 @@ func TestNowPlayingCardWithNothingToSaySaysSo(t *testing.T) {
 				t.Errorf("no %q among %q", tc.says, tt.Texts())
 			}
 			r := inNowPanel(t, tt, tc.link)
-			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 			settle(tt)
 			if s.lyricsOpen || s.creditsFor != nil {
 				t.Errorf("the grayed %q opened something", tc.link)
@@ -466,7 +466,7 @@ func TestNowPlayingLinks(t *testing.T) {
 		drain(calls)
 		// On its artwork: the name is a link to the album.
 		row := inNowPanel(t, tt, "Neon Grave")
-		tt.ClickAt(row.X+24, row.Y+row.H/2)
+		tt.ClickAt(ui.Point{X: row.X + 24, Y: row.Y + row.H/2})
 		if got := next(t, calls); got != "play-queue-at" {
 			t.Errorf("the row called %q", got)
 		}
@@ -484,7 +484,7 @@ func TestNowPlayingHeart(t *testing.T) {
 	if lyrics := place(t, tt, "LYRICS"); heart.Y > lyrics.Y {
 		t.Fatalf("no heart beside the song's name: the first is at %+v, under the lyrics at %+v", heart, lyrics)
 	}
-	tt.ClickAt(heart.X+heart.W/2, heart.Y+heart.H/2)
+	tt.ClickAt(ui.Point{X: heart.X + heart.W/2, Y: heart.Y + heart.H/2})
 	settle(tt)
 	if saved, _ := s.isSaved(libTrack, fixtureSongs[3].ID); saved {
 		t.Error("the heart left the song in Liked Songs")
@@ -583,7 +583,7 @@ func TestOpenNowPlayingPreference(t *testing.T) {
 	// own and through a pause.
 	tap(t, tt, "Close now playing")
 	playing(s, tt, &fixtureSongs[5], 0)
-	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[5], IsPlaying: false, ProgressMs: 5_000, RepeatState: "off"}, tt.Now())
+	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[5], IsPlaying: false, ProgressMs: 5_000, RepeatState: "off"}, ttNow(tt))
 	settle(tt)
 	playing(s, tt, &fixtureSongs[5], 5_000)
 	if s.nowPlayingOpen {
@@ -754,13 +754,12 @@ func TestNowLyricsCountRowsAtTheirOwnWidth(t *testing.T) {
 	}
 	// A line too wide for nowLyricRoom and narrow enough for wide.
 	between := ""
-	probe := ui.NewTester(func() {
-		c := ui.Current()
+	// ui.ShapeRichText measures as v0.11's c.MeasureText did.
+	func() {
 		for _, filler := range []string{"la", "na", "o", "mmm", "hey"} {
 			line := "Called a problem child"
 			for {
-				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-				w, _ := c.MeasureText(0, span(line))
+				w := ui.ShapeRichText([]ui.Span{span(line)}, style.Of(), 0).Width
 				if w > nowLyricRoom+1 && w < wide-1 {
 					between = line
 					return
@@ -771,17 +770,20 @@ func TestNowLyricsCountRowsAtTheirOwnWidth(t *testing.T) {
 				line += " " + filler
 			}
 		}
-	}, 900, 500)
-	probe.Frame()
+	}()
 	if between == "" {
 		t.Fatal("no line between the two widths in this font")
 	}
-	st := &nowPanel{ly: &types.Lyrics{Lines: []types.LyricsLine{
+	// In 1.0 the card reads the song's lyrics itself (nowRead): the backend
+	// answers these for it.
+	s.b = fixedLyrics{Backend: s.b, ly: &types.Lyrics{Lines: []types.LyricsLine{
 		{Words: between}, {Words: "one"}, {Words: "two"}, {Words: "three"},
 	}}}
+	st := &nowPanel{}
+	song := &types.Track{ID: "between", URI: "track:between", Name: "Between"}
 	tt := ui.NewTester(func() {
 		// The card's border and padding round the lines' width.
-		s.body(ui.Column()).Style(style.Width(wide + 2*14 + 2)).Children(func() { s.nowLyrics(st) })
+		s.body(ui.Column()).Style(style.Width(wide + 2*14 + 2)).Children(func() { s.nowLyrics(st, song) })
 	}, 900, 500)
 	settle(tt)
 	for _, want := range []string{between, "one", "two", "three"} {
@@ -790,3 +792,11 @@ func TestNowLyricsCountRowsAtTheirOwnWidth(t *testing.T) {
 		}
 	}
 }
+
+// fixedLyrics is a backend answering ly for every song's lyrics.
+type fixedLyrics struct {
+	Backend
+	ly *types.Lyrics
+}
+
+func (b fixedLyrics) GetLyrics(string) (*types.Lyrics, error) { return b.ly, nil }

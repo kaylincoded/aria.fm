@@ -15,17 +15,18 @@ func TestBalancedWidth(t *testing.T) {
 	const size = 50
 	span := ui.Span{Text: signInHeadline, Style: s.Of(s.Font(fontSans), s.FontSize(size), s.FontWeight(300), s.LetterSpacing(-0.028*size))}
 	var avail, got, hAvail, hGot, hOne float32
-	tt := ui.NewTester(func() {
-		c := ui.Current()
-		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		w1, h1 := c.MeasureText(0, span)
-		hOne = h1
-		avail = w1 * 0.85 // too narrow for one line: it wraps once
-		_, hAvail = c.MeasureText(avail, span)
-		got = balancedWidth(avail, span)
-		_, hGot = c.MeasureText(got, span)
-	}, 800, 600)
-	tt.Frame()
+	// ui.ShapeRichText lays the text out as v0.11's c.MeasureText did, with
+	// no window needed.
+	measure := func(width float32) (w, h float32) {
+		l := ui.ShapeRichText([]ui.Span{span}, s.Of(), width)
+		return l.Width, l.Height
+	}
+	w1, h1 := measure(0)
+	hOne = h1
+	avail = w1 * 0.85 // too narrow for one line: it wraps once
+	_, hAvail = measure(avail)
+	got = balancedWidth(avail, span)
+	_, hGot = measure(got)
 	if hAvail <= hOne {
 		t.Fatalf("the headline doesn't wrap at %v", avail)
 	}

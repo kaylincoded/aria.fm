@@ -1,6 +1,8 @@
 package window
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"testing"
 	"time"
 
@@ -31,8 +33,8 @@ func TestSeekHeldWhilePlaybackEnds(t *testing.T) {
 	s.b = rec
 	r, _ := tt.Find("Seek")
 	x, y := r.X+r.W*0.5, r.Y+r.H/2
-	tt.Move(x, y)
-	tt.Press(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Frame()
 	pbEmitter(s).Emit(app.WireEvent("playback:state", &types.PlaybackState{}))
 	settle(tt)
@@ -41,11 +43,11 @@ func TestSeekHeldWhilePlaybackEnds(t *testing.T) {
 	pbQuiet(calls)
 	// The pointer wanders while held, as a hand does.
 	for i := 0; i < 20; i++ {
-		tt.Move(x+float32(i), y)
+		tt.MoveTo(ui.Point{X: x + float32(i), Y: y})
 		tt.Frame()
 	}
 	pbQuiet(calls)
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	settle(tt)
 	pbQuiet(calls)
 	if len(rec.seeks) != 0 {
@@ -63,16 +65,16 @@ func TestSeekHeldWhileParking(t *testing.T) {
 	s.b = rec
 	r, _ := tt.Find("Seek")
 	x, y := r.X+r.W*0.5, r.Y+r.H/2
-	tt.Move(x, y)
-	tt.Press(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Frame()
 	s.conn.reach = lostReach(tt)
 	settle(tt)
 	for i := 0; i < 20; i++ {
-		tt.Move(x+float32(i), y)
+		tt.MoveTo(ui.Point{X: x + float32(i), Y: y})
 		tt.Frame()
 	}
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	settle(tt)
 	pbQuiet(calls)
 	if len(rec.seeks) != 0 {
@@ -91,14 +93,14 @@ func TestSeekHeldAcrossATrackChange(t *testing.T) {
 	s.b = rec
 	r, _ := tt.Find("Seek")
 	x, y := r.X+r.W*0.9, r.Y+r.H/2
-	tt.Move(x, y)
-	tt.Press(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Frame()
 	short := fixtureSongs[0]
 	short.DurationMs = 60_000
 	pbEmitter(s).Emit(app.WireEvent("playback:state", &types.PlaybackState{Item: &short, IsPlaying: true, ProgressMs: 1000}))
 	settle(tt)
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	settle(tt)
 	pbQuiet(calls)
 	if len(rec.seeks) != 1 || rec.seeks[0] > 60_000 {

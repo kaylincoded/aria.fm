@@ -95,14 +95,14 @@ func TestUnmutingAVolumeDraggedToNothing(t *testing.T) {
 	settle(tt)
 	r := found(t, tt, "Volume")
 	y := r.Y + r.H/2
-	tt.Move(r.X+r.W*0.6, y)
-	tt.Press(r.X+r.W*0.6, y)
+	tt.MoveTo(ui.Point{X: r.X + r.W*0.6, Y: y})
+	tt.Press(ui.Point{X: r.X + r.W*0.6, Y: y}, 0)
 	tt.Frame()
 	for _, at := range []float32{0.4, 0.2, 0.05, -0.2} {
-		tt.Move(r.X+r.W*at, y)
+		tt.MoveTo(ui.Point{X: r.X + r.W*at, Y: y})
 		tt.Frame()
 	}
-	tt.Release(r.X-r.W*0.2, y)
+	tt.Release(ui.Point{X: r.X - r.W*0.2, Y: y})
 	settle(tt)
 	pbQuiet(calls)
 	if s.st.volume != 0 {
