@@ -167,9 +167,12 @@ func (s *Shell) view() {
 	s.housekeep()
 	// After each frame the window presents, the bookkeeping that v0.11 did
 	// as a frame began and ended: the rig log's readings become the last
-	// frame drawn (rig.go), and the artwork cache says what it holds when
-	// ARIA_ART_LOG asks (artlog.go). It asks for no frames itself.
+	// frame drawn (rig.go), the artwork cache says what it holds when
+	// ARIA_ART_LOG asks (artlog.go), and the count of presented frames that
+	// tells a failed load's holders apart moves on (load.go). It asks for
+	// no frames itself.
 	ui.AfterFrame(func() {
+		s.presented++
 		s.rig.frame(c.Now(), s.acct.signedIn)
 		s.art.report()
 	})

@@ -3,6 +3,8 @@ package window
 import (
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"aria.fm/app"
 )
 
@@ -26,28 +28,31 @@ func TestSessionDropsKeepTheLibrary(t *testing.T) {
 			f := s.b.(*fixture)
 			r, _ := tt.Find("Sleeptalk")
 			for range 6 {
-				tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, 200)
+				tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, 200)
 				settle(tt)
 			}
-			first, _ := s.songs.list.Visible()
+			// The list's scroll offset stands for the row v0.11's
+			// ListState named first: MyGo 1.0's ScrollState says where
+			// the list is scrolled to, not which row (aria.fm-gt8g).
+			first := s.songs.list.Y()
 			if first == 0 {
 				t.Fatal("the list didn't scroll")
 			}
 			fetched := f.savedFetches.Load()
 			for _, st := range tc.states {
-				s.acct.session = st
+				poke(s, func() { s.acct.session = st })
 				settle(tt)
 			}
 			if !tt.HasText(tc.shows) {
 				t.Errorf("no %q during the drop: %q", tc.shows, tt.Texts())
 			}
-			s.acct.session = string(app.SessionConnected)
+			poke(s, func() { s.acct.session = string(app.SessionConnected) })
 			settle(tt)
 			if got := f.savedFetches.Load(); got != fetched {
 				t.Errorf("the library fetched %d more pages: it remounted", got-fetched)
 			}
-			if again, _ := s.songs.list.Visible(); again != first {
-				t.Errorf("scrolled to row %d, back at %d after the drop", first, again)
+			if again := s.songs.list.Y(); again != first {
+				t.Errorf("scrolled to %v, back at %v after the drop", first, again)
 			}
 		})
 	}

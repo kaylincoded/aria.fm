@@ -41,7 +41,7 @@ func TestScrollersGiveTheirBarRoomOnlyWhileTheyOverflow(t *testing.T) {
 				h = 330
 			}
 			s, tt, _ := newTestShell(t, 1280, h, false)
-			s.queueOpen = true
+			poke(s, func() { s.queueOpen = true })
 			settle(tt)
 			return s, tt
 		}, false},
@@ -57,7 +57,7 @@ func TestScrollersGiveTheirBarRoomOnlyWhileTheyOverflow(t *testing.T) {
 			// fits: that is the General that fits here.
 			s, tt, _ := newTestShell(t, 1280, h, false)
 			s.b.(*fixture).noMediaControls = !overflow
-			s.preferencesOpen = true
+			poke(s, func() { s.preferencesOpen = true })
 			settle(tt)
 			return s, tt
 		}, false},
@@ -74,8 +74,10 @@ func TestScrollersGiveTheirBarRoomOnlyWhileTheyOverflow(t *testing.T) {
 				n = 6
 			}
 			s, tt, _ := newTestShell(t, 1280, 400, false)
-			s.cache["user:playlists"] = &loaded{v: playlists(n), done: true}
-			s.openPalette()
+			poke(s, func() {
+				s.cache["user:playlists"] = &loaded{v: playlists(n), done: true}
+				s.openPalette()
+			})
 			settle(tt)
 			tt.Type("wintering")
 			settle(tt)
@@ -90,7 +92,7 @@ func TestScrollersGiveTheirBarRoomOnlyWhileTheyOverflow(t *testing.T) {
 			}
 			s, tt, _ := newTestShell(t, 1280, h, false)
 			tr := fixtureSongs[0]
-			s.creditsFor = &tr
+			poke(s, func() { s.creditsFor = &tr })
 			settle(tt)
 			return s, tt
 		}, false},
@@ -108,17 +110,27 @@ func TestScrollersGiveTheirBarRoomOnlyWhileTheyOverflow(t *testing.T) {
 	} {
 		var width, center [2]float32
 		for i, overflow := range []bool{false, true} {
-			s, tt := c.open(t, overflow)
-			g := s.gutters[c.key]
-			if g == nil || (g.scroll.MaxY > 0) != overflow {
-				t.Fatalf("setup, %s: overflowing is %v, want %v (%+v)", c.surface, g != nil && g.scroll.MaxY > 0, overflow, g)
-			}
+			_, tt := c.open(t, overflow)
 			r, ok := tt.Find(c.label)
 			if !ok {
 				t.Fatalf("%s: no %q: %q", c.surface, c.label, tt.Texts())
 			}
 			width[i], center[i] = r.W, r.X+r.W/2
 			shot(t, tt, "gutter-"+c.key+map[bool]string{false: "-fits", true: "-overflows"}[overflow])
+			// Whether the surface overflows: v0.11 read the scroller's
+			// state the Shell kept under c.key, which a 1.0 scroller
+			// keeps itself (gutterWhileOverflowing). A scroll over the
+			// label moves it only where there is something to scroll
+			// (aria.fm-gt8g).
+			tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, 40)
+			settle(tt)
+			moved := false
+			if r2, ok := tt.Find(c.label); !ok || r2.Y != r.Y {
+				moved = true
+			}
+			if moved != overflow {
+				t.Fatalf("setup, %s: overflowing is %v, want %v", c.surface, moved, overflow)
+			}
 		}
 		if c.centered {
 			if !near1(center[1], center[0]-scrollGutter/2) || !near1(width[1], width[0]) {

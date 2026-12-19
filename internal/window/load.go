@@ -3,6 +3,8 @@ package window
 import (
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // loaded is one value fetched from the backend: what lib/entityCache and the
@@ -12,11 +14,15 @@ type loaded struct {
 	err     error
 	done    bool
 	started time.Time
-	// asked is the frame each asker last asked for this entry on, kept while
-	// it loads and after it failed (never for a value in hand): what tells a
-	// page still showing a failure from one that has just mounted
-	// (aria.fm-i24e.19.1).
-	asked map[string]uint64
+	// held counts, by asker, the scopes holding this entry on screen while
+	// it loads or after it failed: a binding or a component that asked for
+	// it and has not gone or run again since. freed is the presented frame
+	// (Shell.presented) each asker's count last fell to nothing. Together
+	// they tell a page still showing a failure from one that has just
+	// mounted (aria.fm-i24e.19.1, aria.fm-gt8g). A fetch made again for a
+	// new asker shares both with the entry it replaces.
+	held  map[string]int
+	freed map[string]uint64
 }
 
 // load returns the value under key, fetching it beside the main thread the
@@ -26,41 +32,49 @@ type loaded struct {
 //
 // A value is kept for the session. A failure is not (aria.fm-i24e.19.1): it
 // is shown to whoever was asking when it landed, for as long as they go on
-// asking, and anyone else fetches again — a page opened anew, a tab picked
-// again, a menu or the palette opened again, a link hovered again, each of
-// which was a mount in the 0.8.x app, where lib/entityCache evicted a
-// rejection "so subsequent visits retry" and lib/userContext left a failed
-// list unloaded "so a later ensure retries". The frame loop is never the retry
-// timer: whoever asks on every frame sees one failure until they stop.
+// showing it, and anyone else fetches again — a page opened anew, a tab
+// picked again, a menu or the palette opened again, a link hovered again,
+// each of which was a mount in the 0.8.x app, where lib/entityCache evicted
+// a rejection "so subsequent visits retry" and lib/userContext left a
+// failed list unloaded "so a later ensure retries". Nothing on a timer
+// retries: whoever goes on showing a failure sees it until they go.
+//
+// v0.11 told the two apart by frames: an asker that asked a frame ago was
+// still drawn. A 1.0 view asks from a binding, which runs again after each
+// write, or a component, made once: so an asker holds what it asked for
+// from the scope it asked in until that scope goes or runs again
+// (ui.OnCleanup), and one whose hold ended in an earlier presented frame
+// is a new asker. A binding running again lets go and asks again in the
+// same frame, and keeps its failure. An ask from outside any scope (a
+// handler, as a hover's warm or a menu built as it opens) holds nothing,
+// and is a new asker every time (aria.fm-gt8g).
 func load[T any](s *Shell, key string, fetch func(b Backend) (T, error)) (v T, done bool, err error) {
-	var asked map[string]uint64
+	var held map[string]int
+	var freed map[string]uint64
 	if e, ok := s.cache[key]; ok {
 		switch {
-		case !e.done:
-			if e.asked != nil {
-				e.asked[s.asker] = s.frame
-			}
-			return v, false, nil
-		case e.err == nil:
+		case e.done && e.err == nil:
 			if t, ok := e.v.(T); ok {
 				v = t
 			}
 			return v, true, nil
-		}
-		if last, seen := e.asked[s.asker]; seen && last+1 >= s.frame {
-			e.asked[s.asker] = s.frame
+		case !e.done:
+			s.hold(e)
+			return v, false, nil
+		case s.holding(e):
+			s.hold(e)
 			return v, true, e.err
 		}
-		// The askers still showing the failure keep their place, so the
+		// The askers still showing the failure keep their holds, so the
 		// fetch this asker starts isn't started again by each of them.
-		asked = e.asked
+		held, freed = e.held, e.freed
 	}
-	if asked == nil {
-		asked = map[string]uint64{}
+	if held == nil {
+		held, freed = map[string]int{}, map[string]uint64{}
 	}
-	asked[s.asker] = s.frame
-	e := &loaded{started: time.Now(), asked: asked}
+	e := &loaded{started: time.Now(), held: held, freed: freed}
 	s.cache[key] = e
+	s.hold(e)
 	b := s.b
 	background(func() {
 		got, err := fetch(b)
@@ -72,12 +86,50 @@ func load[T any](s *Shell, key string, fetch func(b Backend) (T, error)) (v T, d
 				return // forgotten meanwhile
 			}
 			e.v, e.err, e.done = got, err, true
-			if err == nil {
-				e.asked = nil
-			}
 		})
 	})
 	return v, false, nil
+}
+
+// holding reports whether the asker asking now holds e: a scope of its
+// still asks for it, or let go of it in the frame being made, as a binding
+// running again does just before it asks again.
+func (s *Shell) holding(e *loaded) bool {
+	if e.held[s.asker] > 0 {
+		return true
+	}
+	at, ok := e.freed[s.asker]
+	return ok && at == s.presented
+}
+
+// hold has the scope being made or run hold e for the asker asking now,
+// until it goes or runs again. Outside any scope it holds nothing.
+func (s *Shell) hold(e *loaded) {
+	if !inScope() {
+		return
+	}
+	who, held, freed := s.asker, e.held, e.freed
+	held[who]++
+	ui.OnCleanup(func() {
+		if held[who]--; held[who] <= 0 {
+			delete(held, who)
+			freed[who] = s.presented
+		}
+	})
+}
+
+// inScope reports whether a scope is being made or run that a cleanup can
+// belong to: a component's body, a binding, an effect, a watch's apply.
+// A handler has none, and MyGo says so only by refusing what needs one,
+// as an AsyncSource (aria.fm-gt8g).
+func inScope() (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	ui.NewAsyncSource[struct{}]()
+	return true
 }
 
 // renew fetches the value under key again and puts what comes back in its
@@ -107,7 +159,7 @@ func renew[T any](s *Shell, key string, fetch func(b Backend) (T, error)) {
 
 // asking names who asks for the loads made until the func it returns runs:
 // a page's slot in the stack, a Library tab, a menu, a hover. A failed load
-// is fetched again for an asker that wasn't asking a frame ago (load).
+// is fetched again for an asker that holds it no longer (load).
 func (s *Shell) asking(who string) (done func()) {
 	prev := s.asker
 	s.asker = who

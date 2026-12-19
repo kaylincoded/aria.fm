@@ -202,11 +202,15 @@ type frameView struct {
 	// now is the clock of the frame being built, which the handlers that
 	// run inside it anchor to.
 	now time.Time
-	// frame counts the views built and asker names who is asking load for
-	// what, which together tell a failed fetch's new askers from the ones
-	// still showing it (load.go, aria.fm-i24e.19.1).
+	// frame is v0.11's count of the views built, which 1.0 no longer has:
+	// it stays 0, and libset.go still reads it. asker names who is asking
+	// load for what (load.go, aria.fm-i24e.19.1).
 	frame uint64
 	asker string
+	// presented counts the frames the window has presented (ui.AfterFrame,
+	// shell.go): what tells a failed load's holder that let go in an
+	// earlier frame, gone, from one running again in this one (load.go).
+	presented uint64
 	// lightsOn and lightsLeft are this frame's traffic lights (readLights).
 	lightsOn   bool
 	lightsLeft float32
