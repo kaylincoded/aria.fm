@@ -259,17 +259,29 @@ var springEase = ui.CubicBezier(0.34, 1.56, 0.64, 1)
 // spring, and neither does anything while the desktop asks for less
 // motion. In 1.0 it is style states, which update without running any
 // binding.
+//
+// The desktop's setting is followed as it changes, as the 0.8.x app's
+// media query was: read once as the control was made, a control made
+// before it was switched on kept springing (aria.fm-gt8g).
 func controlSpring() s.Attr {
-	if reduceMotion() {
-		return s.Of()
-	}
-	return s.Of(
+	c := ui.Current()
+	return s.Dynamic(func() s.Attr {
+		if c.Preferences().ReduceMotion {
+			return springStill
+		}
+		return springing
+	})
+}
+
+var (
+	springing = s.Of(
 		s.Hover(s.Scale(1.15)),
 		s.Pressed(s.Scale(1.05)),
 		s.Disabled(s.Scale(1)),
 		ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: springDur, Ease: springEase}}),
 	)
-}
+	springStill = s.Of()
+)
 
 // imgFade is FadeImg.tsx: artwork fades in when its bytes arrive, but
 // paints at once if it was already decoded when the element was first

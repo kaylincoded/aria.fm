@@ -15,17 +15,25 @@ import (
 
 // newCountingShell is newTestShell with the view builds counted, which is
 // how the seek line's claim — that it glides from the painter and leaves
-// the view alone — is read from outside (aria.fm-epux.9).
+// the view alone — is read from outside (aria.fm-epux.9). A 1.0 view is
+// made once; what v0.11 built a view for, 1.0 does by bumping the
+// revision, which every binding on the Shell's state runs again after. So
+// a build here is a revision (aria.fm-gt8g).
 func newCountingShell(t *testing.T, w, h int) (*Shell, *ui.Tester, *int) {
 	t.Helper()
 	RegisterFonts()
 	newFlight()
 	s := newShell(newFixture(), func(fn func()) { testUpdates <- fn })
 	testShell = s
+	settlesFor(t)
 	builds := 0
-	tt := ui.NewTester(func() { builds++; s.view() }, w, h)
-	loadFixture(s, tt.Now(), false)
+	tt, start := newTesterNow(func() {
+		s.view()
+		ui.Watch(s.rev.Get, func(_, _ uint64) { builds++ })
+	}, w, h)
+	fixtureOn(s, start, false)
 	settle(tt)
+	checksReactivity(t, tt)
 	return s, tt, &builds
 }
 
@@ -37,7 +45,7 @@ func newCountingShell(t *testing.T, w, h int) (*Shell, *ui.Tester, *int) {
 // longest transition in the app, the bar's collapse (OUT_MS + SHRINK_MS).
 func settleMotion(tt *ui.Tester) {
 	settle(tt)
-	for i := 0; i < 30 && tt.FramePending(); i++ {
+	for i := 0; i < 30 && tt.FrameRequested(); i++ {
 		tt.Advance(16 * time.Millisecond)
 	}
 	tt.Frame()
@@ -141,7 +149,7 @@ func TestSeekLineGlidesWithoutBuildingTheView(t *testing.T) {
 // Paused, the window asks for nothing at all: no frame loop, no timer.
 func TestPausedAsksForNoFrames(t *testing.T) {
 	_, tt, builds := newCountingShell(t, 1280, 800)
-	if !tt.FramePending() {
+	if !tt.FrameRequested() {
 		t.Fatal("playing, nothing asked for a frame")
 	}
 	if err := tt.Click("Pause"); err != nil {
@@ -151,7 +159,7 @@ func TestPausedAsksForNoFrames(t *testing.T) {
 	// settling; let it.
 	tt.Advance(time.Second)
 	*builds = 0
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Error("paused, the window still asks for frames")
 	}
 	was := seekFill(t, tt)
@@ -208,7 +216,7 @@ func TestPageStackSlidesAndFades(t *testing.T) {
 	settle(tt)
 	baseLum := contentLum(t, tt)
 
-	s.navigate(route{kind: "playlist", id: "pl-1"})
+	poke(s, func() { s.navigate(route{kind: "playlist", id: "pl-1"}) })
 	tt.Frame()
 	tt.Advance(30 * time.Millisecond)
 	tt.Frame()
@@ -238,7 +246,7 @@ func TestPageStackSlidesAndFades(t *testing.T) {
 		t.Errorf("mid-push the page reads %.2f between the base's %.2f and the card's %.2f: that is a cut, not a cross-fade", pushLum, baseLum, cardLum)
 	}
 
-	s.nav.back()
+	poke(s, func() { s.nav.back() })
 	tt.Frame()
 	tt.Advance(30 * time.Millisecond)
 	tt.Frame()
@@ -275,7 +283,7 @@ func TestReducedMotionPageChangeIsInstant(t *testing.T) {
 	s.nav.back()
 	settle(tt)
 
-	s.navigate(route{kind: "album", id: "al-1"})
+	poke(s, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	tt.Frame()
 	tt.Advance(16 * time.Millisecond)
 	tt.Frame()
@@ -293,7 +301,7 @@ func TestReducedMotionPageChangeIsInstant(t *testing.T) {
 	}
 
 	// And the leaving card, which MyGo would otherwise fade in place.
-	s.nav.back()
+	poke(s, func() { s.nav.back() })
 	tt.Frame()
 	tt.Advance(16 * time.Millisecond)
 	tt.Frame()
@@ -375,11 +383,14 @@ func TestBarCollapseWaitsForItsContent(t *testing.T) {
 	if h := barHeight(t, tt); h < barH-2 || h > barH+2 {
 		t.Fatalf("the loaded bar is %dpx, want %d", h, barH)
 	}
-	s.st.apply(nil, tt.Now())
+	poke(s, func() { s.st.apply(nil, testNow(tt)) })
 	tt.Frame()
-	// OUT_MS is the whole departure; the height has not begun.
-	tt.Advance(outDur - 20*time.Millisecond)
-	tt.Frame()
+	// OUT_MS is the whole departure; the height has not begun. Read
+	// 20ms before its end, as v0.11 read it: 1.0 times an animation a
+	// handler starts from the frame before the handler's (the poke's
+	// Frame is 16ms into it), and Advance ends on a frame of its own,
+	// 16ms on (aria.fm-gt8g).
+	tt.Advance(outDur - 20*time.Millisecond - 32*time.Millisecond)
 	if h := barHeight(t, tt); h < barH-2 {
 		t.Errorf("the height began at %dpx before the content had left", h)
 	}
@@ -400,7 +411,9 @@ func TestBarGrowsBeforeItsContent(t *testing.T) {
 	if h := barHeight(t, tt); h < stripH-2 || h > stripH+2 {
 		t.Fatalf("the idle strip is %dpx, want %d", h, stripH)
 	}
-	s.st.apply(&types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: true, ProgressMs: 150_000, RepeatState: "off"}, tt.Now())
+	poke(s, func() {
+		s.st.apply(&types.PlaybackState{Item: &fixtureSongs[3], IsPlaying: true, ProgressMs: 150_000, RepeatState: "off"}, testNow(tt))
+	})
 	tt.Frame()
 	tt.Advance(40 * time.Millisecond)
 	tt.Frame()
@@ -418,7 +431,7 @@ func TestBarGrowsBeforeItsContent(t *testing.T) {
 func TestReducedMotionBarIsInstant(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	reduce(tt)
-	s.st.apply(nil, tt.Now())
+	poke(s, func() { s.st.apply(nil, testNow(tt)) })
 	tt.Frame()
 	tt.Advance(16 * time.Millisecond)
 	tt.Frame()
@@ -435,14 +448,14 @@ func TestControlSpringGrowsUnderThePointer(t *testing.T) {
 	if !ok {
 		t.Fatal("no transport")
 	}
-	tt.Move(rest.X+rest.W/2, rest.Y+rest.H/2)
+	tt.MoveTo(ui.Point{X: rest.X + rest.W/2, Y: rest.Y + rest.H/2})
 	tt.Advance(springDur)
 	tt.Frame()
 	grown, _ := tt.Find("Pause")
 	if grown.W <= rest.W*1.1 {
 		t.Errorf("hovered, the button is %v wide against %v at rest; CONTROL_SPRING grows it to 1.15", grown.W, rest.W)
 	}
-	tt.Move(0, 0)
+	tt.MoveTo(ui.Point{X: 0, Y: 0})
 	tt.Advance(springDur)
 	tt.Frame()
 	back, _ := tt.Find("Pause")
@@ -455,7 +468,7 @@ func TestReducedMotionControlDoesNotSpring(t *testing.T) {
 	_, tt, _ := newTestShell(t, 1280, 800, false)
 	reduce(tt)
 	rest, _ := tt.Find("Pause")
-	tt.Move(rest.X+rest.W/2, rest.Y+rest.H/2)
+	tt.MoveTo(ui.Point{X: rest.X + rest.W/2, Y: rest.Y + rest.H/2})
 	tt.Advance(springDur)
 	tt.Frame()
 	if got, _ := tt.Find("Pause"); math.Abs(float64(got.W-rest.W)) > 0.5 {
