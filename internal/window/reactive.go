@@ -41,11 +41,29 @@ func (s *Shell) housekeep() {
 		s.songs.visible = false
 	}
 	s.warmAccount()
-	s.evictPendingPlay()
+	// The steps below need the window: its clock and timers, its
+	// clipboard. win.Update runs a write with no window current when its
+	// window is not connected, as on the way out, and ui.Current panics
+	// there (aria.fm-gt8g.30). They wait for the next write that has one.
+	c, ok := currentWindow()
+	if !ok {
+		return
+	}
+	s.evictPendingPlay(c)
 	if s.pendingClipboard != "" {
-		ui.Current().WriteClipboard(s.pendingClipboard)
+		c.WriteClipboard(s.pendingClipboard)
 		s.pendingClipboard = ""
 	}
+}
+
+// currentWindow is ui.Current, or false where no window is current.
+func currentWindow() (c *ui.Context, ok bool) {
+	defer func() {
+		if recover() != nil {
+			c, ok = nil, false
+		}
+	}()
+	return ui.Current(), true
 }
 
 // act wraps a handler that changes Shell state, so the change is seen:

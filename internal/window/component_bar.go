@@ -1043,8 +1043,7 @@ func (s *Shell) settlePendingPlay() {
 // item or is_playing moves without settling it. It runs after every write
 // (reactive.go's housekeep), so it changes fields and never touches; the
 // timer it arms is a handler of its own, whose write runs it again then.
-func (s *Shell) evictPendingPlay() {
-	c := ui.Current()
+func (s *Shell) evictPendingPlay(c *ui.Context) {
 	s.settlePendingPlay()
 	p := &s.pendingPlay
 	if s.pendingPlayURI == "" {
