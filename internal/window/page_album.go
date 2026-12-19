@@ -82,11 +82,16 @@ func (s *Shell) detailPadX() style.Edges {
 type detailHead struct {
 	entity          any
 	hinted, waiting bool
-	count, totalMs  int
-	own             *history.Own
-	sm              bool
-	room            int
-	released        string
+	// name, desc and public are a playlist's details as they stand: Edit
+	// details changes them in place, under the same pointer, and the
+	// header is made again for the new ones (aria.fm-gt8g).
+	name, desc     string
+	public         bool
+	count, totalMs int
+	own            *history.Own
+	sm             bool
+	room           int
+	released       string
 }
 
 // albumState is AlbumPage's per-route state: where the list is scrolled,

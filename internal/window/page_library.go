@@ -265,7 +265,7 @@ func (s *Shell) tabPill(key, label string, on func() bool, width ...func() float
 			if on() {
 				return k.Secondary
 			}
-			return style.Color{}
+			return style.Transparent
 		}))).Label(label)
 	b.Children(func() {
 		// The ink under the pointer is a state of the label's style,
@@ -376,7 +376,7 @@ func (s *Shell) filterField(id, name, hint string, text *string, at *ui.Element,
 		ui.Icon(icon("search")).Style(style.FontSize(13), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) })))
 		in = ui.TextInput(val).Placeholder(hint)
 		in.Key(name).Label(hint).Ref(at)
-		textPx(13).on(in.Element).Style(style.Grow(1), style.Background(style.Color{}), style.BorderWidth(0), style.Padding(0))
+		textPx(13).on(in.Element).Style(style.Grow(1), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0), style.MinHeight(0))
 		// Escape in the input is two-stage: the first press clears the
 		// query (results snap back), the second is the caller's.
 		in.OnKey(func(e ui.KeyEvent) bool {
@@ -446,6 +446,9 @@ func (s *Shell) takeListFocus() {
 // Escape hands them (takeListFocus). The grid is the tab's card grid.
 type libraryLists struct {
 	songs, filtered, grid ui.Element
+	// songsList is the Songs tab's list itself, which the tests scroll
+	// by row, as v0.11's ListState did (aria.fm-gt8g).
+	songsList *ui.ListElement[libTrackItem, string]
 }
 
 func (s *Shell) libraryLists() *libraryLists {
@@ -527,8 +530,8 @@ func (s *Shell) songsTab(filtering bool, q func() string) {
 			}
 		})
 	})
-	lists.songs = list.Element
-	ui.OnCleanup(func() { lists.songs = ui.Element{} })
+	lists.songs, lists.songsList = list.Element, list
+	ui.OnCleanup(func() { lists.songs, lists.songsList = ui.Element{}, nil })
 	// The list is asked for more when its end comes into view, as
 	// Virtuoso's endReached is: on the edge, once, and again only when the
 	// list or the cursor has moved under an end still in view (the next

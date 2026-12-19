@@ -144,6 +144,7 @@ func (s *Shell) playlistBody(st *playlistState, dm *ui.Memo[*playlistData]) {
 		out := make([]detailRow, 0, len(d.visible)+2)
 		out = append(out, detailRow{key: "head", i: -1, ver: detailHead{
 			entity: d.p, hinted: d.hinted, count: d.count, totalMs: d.totalMs, sm: s.winW >= bpSM,
+			name: d.p.Name, desc: d.p.Description, public: d.p.Public,
 		}})
 		for i, t := range d.visible {
 			out = append(out, detailRow{key: t.URI + "#" + itoa(i), i: i, ver: s.trackVer(t, "")})
