@@ -140,9 +140,6 @@ var pageCard = s.Of(
 	}),
 )
 
-// pageFade is the page stack's whole beat, for what rides along with it.
-var pageFade = ui.Animation{Duration: pageDur, Ease: pageEase}
-
 // navFill is .nav-row: the sidebar's selected fill and its glyph move on
 // the page stack's clock rather than Tailwind's default 150ms.
 var navFill = ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: pageDur, Ease: pageEase}})

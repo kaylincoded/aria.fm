@@ -497,10 +497,9 @@ func (s *Shell) statsCustom(st *statsView, sm bool) {
 	if !sm {
 		pad = 8
 	}
-	var b ui.Element
 	// Lit once it is the period shown; while its calendar is open and a
 	// preset still is, it is only brighter.
-	b = ui.ButtonBase().Key("stats-span-custom").Group().Style(style.NoShrink(true), style.Padding(0, pad, 0, pad), style.Radius(roundSM), style.Justify(style.Center), style.Align(style.Center),
+	b := ui.ButtonBase().Key("stats-span-custom").Group().Style(style.NoShrink(true), style.Padding(0, pad, 0, pad), style.Radius(roundSM), style.Justify(style.Center), style.Align(style.Center),
 		style.Background(s.color(func() style.Color {
 			if st.custom {
 				return k.Accent

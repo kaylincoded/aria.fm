@@ -513,8 +513,7 @@ func (s *Shell) statsPlayRow(rows func() []statsRow, lr ui.ListRow, p *history.P
 					// still plays the row; a button keeps its size by
 					// default, and this one shrinks with its cell.
 					hovered := ui.NewSignal(false)
-					var b ui.Element
-					b = ui.ButtonBase().Key("title").Style(style.AlignSelf(style.Start), style.Justify(style.Start), style.MinWidth(0), style.NoShrink(false), style.Shrink(1), style.MaxWidth(style.Percent(
+					b := ui.ButtonBase().Key("title").Style(style.AlignSelf(style.Start), style.Justify(style.Start), style.MinWidth(0), style.NoShrink(false), style.Shrink(1), style.MaxWidth(style.Percent(
 						100))).Label(p.TrackName).Tooltip(p.TrackName).
 						OnClick(s.act(func() {
 							t := track()

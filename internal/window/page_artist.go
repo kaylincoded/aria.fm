@@ -138,8 +138,7 @@ func (s *Shell) artistPage(r route) {
 		}
 		return items
 	})
-	var list *ui.ListElement[detailRow, string]
-	list = s.detailList(st.scroll, rows, func(row detailRow) {
+	list := s.detailList(st.scroll, rows, func(row detailRow) {
 		if build := builds[row.key]; build != nil {
 			build()
 		}

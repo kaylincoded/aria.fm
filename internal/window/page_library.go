@@ -160,7 +160,7 @@ func (s *Shell) shuffleButton(q func() string) {
 			return false
 		}
 		f := q()
-		return !(f != "" && len(p.matches) == 0 || f == "" && len(p.tracks) == 0)
+		return (f == "" || len(p.matches) != 0) && (f != "" || len(p.tracks) != 0)
 	})
 	label := s.text(func() string {
 		if q() != "" {

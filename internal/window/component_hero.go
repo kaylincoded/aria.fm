@@ -125,7 +125,7 @@ func (s *Shell) heroBackdrop(r func() route) {
 		}
 		at := f.at
 		c.After(again, s.act(func() {
-			if f.at == at {
+			if f.at.Equal(at) {
 				step()
 			}
 		}))
