@@ -56,6 +56,7 @@ func (s *Shell) whatsNewModal() {
 		}
 	})
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		s.opened(underToasts)
 		notes := st.notes
 		if notes == nil {
 			return

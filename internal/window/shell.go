@@ -80,6 +80,7 @@ func newShell(b Backend, update func(func())) *Shell {
 	s := &Shell{
 		b:          b,
 		rev:        newRev(),
+		layerOpens: newLayerOpens(),
 		k:          theme.AriaTokens,
 		nav:        newNav(),
 		cache:      map[string]*loaded{},
@@ -194,19 +195,18 @@ func (s *Shell) view() {
 	root.Children(func() {
 		// Signed out the stage takes the whole window with no chrome
 		// (stages.go). Toasts live above App, so they survive, and zoom
-		// works before sign-in, its chords and its readout too.
-		ui.Show(s.when(func() bool { return !s.acct.signedIn }), func() {
-			s.signInStage()
-			s.drawToasts()
-			s.zoomHud()
-		}, s.signedInView)
+		// works before sign-in, its chords and its readout too: both are
+		// the shell's own layers, over either (layers.go).
+		ui.Show(s.when(func() bool { return !s.acct.signedIn }), s.signInStage, s.signedInView)
+		s.shellLayers()
 	})
 }
 
 // signedInView is App.tsx's shell: the title strip or back bar, the
 // sidebar beside the content column, the bar under both, then the panels,
-// the drawer, the dialogs, toasts and menus over them, in that order,
-// which is the order MyGo stacks them in.
+// the drawer, the dialogs and menus over them. The toasts and the zoom
+// readout are the root's, and stack among the dialogs by their ranks
+// (layers.go).
 func (s *Shell) signedInView() {
 	// On macOS with the rail, the back bar is one title strip across the
 	// top, clear of the traffic lights (darwin.go).
@@ -253,17 +253,11 @@ func (s *Shell) signedInView() {
 	// The off-canvas nav is z-50 over the queue's z-20, so it is made
 	// after it (aria.fm-i24e.19.47).
 	s.navDrawer()
-	// Toast.tsx's stack is z-50: over the dialogs, and under the palette
-	// (z-60), the sign-out confirm and the zoom readout (z-70) and the
-	// context menu (z-60), which dim it or cover it (aria.fm-i24e.19.50).
-	for _, over := range []bool{false, true} {
-		for _, name := range overlayOrder {
-			if fn := overlays[name]; fn != nil && overToasts[name] == over {
-				fn(s)
-			}
-		}
-		if !over {
-			s.drawToasts()
+	// The dialogs, each stacked by its rank among the toasts and the zoom
+	// readout, which the root makes (layers.go, aria.fm-i24e.19.50).
+	for _, name := range overlayOrder {
+		if fn := overlays[name]; fn != nil {
+			fn(s)
 		}
 	}
 	s.drawDates()
@@ -273,9 +267,6 @@ func (s *Shell) signedInView() {
 // viewMade hears each Shell's root made; nil but in tests, whose harness
 // lands background work through the window's post.
 var viewMade func(s *Shell)
-
-// overToasts names the overlays drawn after the toasts.
-var overToasts = map[string]bool{"palette": true, "sign-out": true, "zoom-hud": true}
 
 // panels are side panels beside the page (the queue); overlays are the
 // dialogs and stages drawn over everything (preferences, credits, sign-out,

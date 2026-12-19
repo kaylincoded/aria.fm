@@ -318,3 +318,133 @@ func TestToastsDrawUnderTheMenuAndTheZoomReadout(t *testing.T) {
 		}
 	}
 }
+
+// A toast that arrives while the palette or the sign-out confirm is already
+// open stays under it, as Toast.tsx's z-50 is under their z-60 and z-70
+// whichever came first: MyGo stacks overlays in the order they open
+// (aria.fm-gt8g.18).
+func TestToastsArrivingUnderAnOpenPaletteOrSignOutConfirm(t *testing.T) {
+	const msg = "Could not play: nope"
+	edge := func(tt *ui.Tester) uint8 {
+		box := toastBox(t, tt, msg)
+		return tt.Image().RGBAAt(int(box.X+box.W/2), int(box.Y)).R
+	}
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	onShell(s, tt, func() { s.toast(msg, toastError, "") })
+	settle(tt)
+	plainR := edge(tt)
+	if plainR < 100 {
+		t.Fatalf("the toast's edge reads red %d with nothing over it: the probe is off the border", plainR)
+	}
+	for _, over := range []struct {
+		name string
+		open func(s *Shell)
+	}{
+		{"palette", func(s *Shell) { s.openPalette() }},
+		{"sign-out", func(s *Shell) { s.confirmSignOut = true }},
+	} {
+		s, tt, _ := newTestShell(t, 1280, 800, false)
+		onShell(s, tt, func() { over.open(s) })
+		settle(tt)
+		tt.Advance(400 * time.Millisecond)
+		settle(tt)
+		onShell(s, tt, func() { s.toast(msg, toastError, "") })
+		settle(tt)
+		shot(t, tt, "toast-after-"+over.name)
+		if r := edge(tt); r > plainR/2 {
+			t.Errorf("a toast arriving with the %s open draws its edge red %d of %d: it is over the scrim, where Toast.tsx's z-50 is under it", over.name, r, plainR)
+		}
+	}
+}
+
+// The zoom readout is over a toast that arrives while it shows, as
+// ZoomHud.tsx's z-70 is over Toast.tsx's z-50 (aria.fm-gt8g.25).
+func TestZoomReadoutStaysOverAToastArrivingAfterIt(t *testing.T) {
+	const msg = "Couldn't save setting: write settings.json.tmp: permission denied"
+	s, tt, _ := newTestShell(t, 590, 640, false)
+	onShell(s, tt, func() { s.setZoom(1.5, testNow(tt)) })
+	settle(tt)
+	onShell(s, tt, func() { s.toast(msg, toastError, "") })
+	settle(tt)
+	shot(t, tt, "zoom-hud-over-later-toast")
+	if toast, hud := textIndex(tt, msg), textIndex(tt, "Scale:"); toast < 0 || hud < 0 || toast > hud {
+		t.Errorf("the toast is built at %d and the zoom readout at %d: ZoomHud.tsx is z-70, over a toast that came after it", toast, hud)
+	}
+	if n := scaleInk(tt); n < 10 {
+		t.Errorf("\"Scale:\" shows %d pixels of its gray ink: the toast covers the readout", n)
+	}
+
+	// And over the palette and the sign-out confirm opened after it,
+	// whose scrims would dim its ink (ZoomHud.tsx is z-70, later in the
+	// tree than both).
+	for _, over := range []struct {
+		name string
+		open func(s *Shell)
+	}{
+		{"palette", func(s *Shell) { s.openPalette() }},
+		{"sign-out", func(s *Shell) { s.confirmSignOut = true }},
+	} {
+		s, tt, _ := newTestShell(t, 1280, 800, false)
+		onShell(s, tt, func() { s.setZoom(1.1, testNow(tt)) })
+		settle(tt)
+		onShell(s, tt, func() { over.open(s) })
+		settle(tt)
+		tt.Advance(400 * time.Millisecond)
+		settle(tt)
+		shot(t, tt, "zoom-hud-over-later-"+over.name)
+		if n := scaleInk(tt); n < 10 {
+			t.Errorf("with the %s opened after the zoom readout, \"Scale:\" shows %d pixels of its gray ink: the %s's scrim is over it", over.name, n, over.name)
+		}
+	}
+}
+
+// scaleInk counts the pixels of "Scale:"'s muted-foreground ink, a gray,
+// in its rect: none where something covers or dims the readout.
+func scaleInk(tt *ui.Tester) int {
+	hud, ok := tt.Find("Scale:")
+	if !ok {
+		return 0
+	}
+	img := tt.Image()
+	gray := 0
+	for y := int(hud.Y); y < int(hud.Y+hud.H); y++ {
+		for x := int(hud.X); x < int(hud.X+hud.W); x++ {
+			px := img.RGBAAt(x, y)
+			hi, lo := max(px.R, px.G, px.B), min(px.R, px.G, px.B)
+			if hi > 90 && hi-lo < 20 {
+				gray++
+			}
+		}
+	}
+	return gray
+}
+
+// The toasts outlive the sign-in stage, and keep their place over a dialog
+// the signed-in view opens after it (layers.go, aria.fm-gt8g.18).
+func TestToastsStayOverADialogOpenedAfterSignIn(t *testing.T) {
+	const msg = "Could not play: nope"
+	edge := func(tt *ui.Tester) uint8 {
+		box := toastBox(t, tt, msg)
+		return tt.Image().RGBAAt(int(box.X+box.W/2), int(box.Y)).R
+	}
+	s, tt, _ := newTestShell(t, 1280, 800, false)
+	onShell(s, tt, func() { s.toast(msg, toastError, "") })
+	settle(tt)
+	plainR := edge(tt)
+
+	s, tt, _ = newTestShell(t, 1280, 800, false)
+	onShell(s, tt, func() { s.acct.signedIn = false })
+	settle(tt)
+	onShell(s, tt, func() { s.toast(msg, toastError, "") })
+	settle(tt)
+	onShell(s, tt, func() { s.acct.signedIn = true })
+	settle(tt)
+	onShell(s, tt, func() { s.preferencesOpen = true })
+	settle(tt)
+	tt.Advance(400 * time.Millisecond)
+	settle(tt)
+	shot(t, tt, "toast-over-preferences-after-sign-in")
+	if r := edge(tt); r != plainR {
+		t.Errorf("with Preferences opened after signing in, the toast's edge is red %d, want %d: the dialog covers the toast", r, plainR)
+	}
+}

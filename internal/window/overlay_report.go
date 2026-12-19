@@ -289,6 +289,7 @@ func (s *Shell) reportOverlay() {
 	k := &s.k
 	ui.Show(s.when(func() bool { return f.open }), func() {
 		ui.Overlay(func() {
+			s.opened(underToasts)
 			// The scrim and the centered dialog, as Preferences draws them.
 			scrim := ui.ButtonBase().Key("report-scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).
 				Label("Close the report")

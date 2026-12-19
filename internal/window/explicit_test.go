@@ -35,7 +35,7 @@ func rowStage(t *testing.T, o trackRowOpts, tracks ...*types.Track) (*Shell, *ui
 				s.trackRow("row-"+itoa(i), tr, o)
 			}
 		})
-		s.drawToasts()
+		s.toastStack()()
 	}, 900, 500)
 	checksReactivity(t, tt)
 	settle(tt)

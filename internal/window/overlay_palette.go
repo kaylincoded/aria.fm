@@ -177,6 +177,7 @@ func (s *Shell) paletteView(p *paletteState) {
 	})
 
 	ui.Overlay(func() {
+		s.opened(overToasts)
 		// The scrim: bg-scrim/70 over a backdrop-blur-sm, which is 8px in
 		// Tailwind v4 (backdropblur.go).
 		back := s.body(ui.Column()).Key("palette").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Modal()
