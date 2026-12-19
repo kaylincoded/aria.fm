@@ -24,97 +24,119 @@ func init() {
 	libraryTabs["playlists"] = (*Shell).playlistsTab
 }
 
-func (s *Shell) albumsTab(w float32, q string) {
-	defer s.asking("tab:albums")()
-	all, loaded := s.savedAlbums()
-	items := all
-	if q != "" {
-		items = pick(all, s.songs.picks["albums"])
-	}
-	s.cardGrid(s.tabList("albums"), w, len(items), func(i int) {
-		s.albumCard(&items[i], q)
-	}, func() {
-		switch {
-		case q != "":
-			s.noMatches()
-		case !loaded:
-			s.librarySkeleton(w, false)
-		default:
-			s.emptyState("empty", thinIcon("disc-3", 1.25), 40, "No saved albums",
-				"Save an album from its page or right-click menu and it'll show up here.", nil)
+// libraryGrid is what a grid tab is made for: the items it shows (the
+// first's address tells a list read again from the one before), whether
+// its cache is in, the query, and the columns, which cardGrid lays out
+// once. A change of any remakes the grid; its ScrollState keeps its place
+// (aria.fm-gt8g).
+type libraryGrid struct {
+	n      int
+	first  any
+	loaded bool
+	q      string
+	cols   int
+}
+
+// gridTab is a grid tab: the tab's items under the filter, as a card grid,
+// with what shows while there are none. items reads the tab's cache and
+// returns its items and the address of the first, under the tab's name as
+// the asker.
+func gridTab[T any](s *Shell, name string, q func() string, items func(q string) ([]T, bool), card func(it *T, q string), empty func(loaded bool)) {
+	key := bind(s, func() libraryGrid {
+		defer s.asking("tab:" + name)()
+		f := q()
+		its, loaded := items(f)
+		g := libraryGrid{n: len(its), loaded: loaded, q: f, cols: s.pageColumns()}
+		if len(its) > 0 {
+			g.first = &its[0]
 		}
+		return g
+	})
+	ui.DynamicOn(key, func(g libraryGrid) {
+		defer s.asking("tab:" + name)()
+		its, _ := items(g.q)
+		s.cardGrid(s.tabList(name), len(its), func(i int) { card(&its[i], g.q) }, func() {
+			if g.q != "" {
+				s.noMatches()
+				return
+			}
+			empty(g.loaded)
+		})
 	})
 }
 
-func (s *Shell) artistsTab(w float32, q string) {
-	defer s.asking("tab:artists")()
-	all, loaded := s.followedArtists()
-	items := all
-	if q != "" {
-		items = pick(all, s.songs.picks["artists"])
-	}
-	s.cardGrid(s.tabList("artists"), w, len(items), func(i int) {
-		s.artistCard(&items[i], q)
-	}, func() {
-		switch {
-		case q != "":
-			s.noMatches()
-		case !loaded:
-			s.librarySkeleton(w, true)
-		default:
-			s.emptyState("empty", thinIcon("mic-2", 1.25), 40, "Not following anyone yet",
-				"Follow an artist from their page or right-click menu to see them here.", nil)
+func (s *Shell) albumsTab(q func() string) {
+	gridTab(s, "albums", q, func(q string) ([]types.Album, bool) {
+		all, loaded := s.savedAlbums()
+		if q != "" {
+			return pick(all, s.songs.picks["albums"]), loaded
 		}
+		return all, loaded
+	}, s.albumCard, func(loaded bool) {
+		if !loaded {
+			s.librarySkeleton(false)
+			return
+		}
+		s.emptyState("empty", thinIcon("disc-3", 1.25), 40, "No saved albums",
+			"Save an album from its page or right-click menu and it'll show up here.", nil)
 	})
 }
 
-func (s *Shell) playlistsTab(w float32, q string) {
-	defer s.asking("tab:playlists")()
-	_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
-	all, loaded := s.userPlaylists()
-	items := all
-	if q != "" {
-		items = pick(all, s.songs.picks["playlists"])
-	}
-	s.cardGrid(s.tabList("playlists"), w, len(items), func(i int) {
-		s.playlistCard(&items[i], q)
-	}, func() {
-		switch {
-		case q != "":
-			s.noMatches()
-		case !loaded:
-			s.librarySkeleton(w, false)
-		default:
-			s.emptyState("empty", thinIcon("list-music", 1.25), 40, "No playlists",
-				"Create one from any track's "+quoted("Add to playlist")+" menu.", nil)
+func (s *Shell) artistsTab(q func() string) {
+	gridTab(s, "artists", q, func(q string) ([]types.Artist, bool) {
+		all, loaded := s.followedArtists()
+		if q != "" {
+			return pick(all, s.songs.picks["artists"]), loaded
 		}
+		return all, loaded
+	}, s.artistCard, func(loaded bool) {
+		if !loaded {
+			s.librarySkeleton(true)
+			return
+		}
+		s.emptyState("empty", thinIcon("mic-2", 1.25), 40, "Not following anyone yet",
+			"Follow an artist from their page or right-click menu to see them here.", nil)
+	})
+}
+
+func (s *Shell) playlistsTab(q func() string) {
+	gridTab(s, "playlists", q, func(q string) ([]types.Playlist, bool) {
+		_, _, _ = load(s, "user:id", func(b Backend) (string, error) { return b.GetCurrentUserID() })
+		all, loaded := s.userPlaylists()
+		if q != "" {
+			return pick(all, s.songs.picks["playlists"]), loaded
+		}
+		return all, loaded
+	}, s.playlistCard, func(loaded bool) {
+		if !loaded {
+			s.librarySkeleton(false)
+			return
+		}
+		s.emptyState("empty", thinIcon("list-music", 1.25), 40, "No playlists",
+			"Create one from any track's "+quoted("Add to playlist")+" menu.", nil)
 	})
 }
 
 // noMatches is LibraryPage's NoMatches: zero matches is a fork, not a dead
 // end — the query goes to the catalog Search page so the listener never
-// retypes what the library didn't have.
+// retypes what the library didn't have. It follows the filter's text.
 func (s *Shell) noMatches() {
 	k := &s.k
-	query := strings.TrimSpace(s.songs.filter)
-	s.emptyState("empty", thinIcon("search-x", 1.25), 40, "Nothing in your library for "+quoted(query),
-		"It might still be out there — the catalog is a bigger room.", func() {
-			// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			b := ui.ButtonBase().Key("search-catalog").Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull), style.Background(k.Card), style.BorderWidth(1)).Label("Search the catalog instead")
-			border := k.Border
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if b.Hovered() {
-				border = theme.WithAlpha(k.MutedForeground, 0.4)
-			}
-			b.OnClick(func() {
-				s.searchCatalog(query)
+	ui.DynamicOn(bind(s, func() string { return strings.TrimSpace(s.songs.filter) }), func(query string) {
+		s.emptyState("empty", thinIcon("search-x", 1.25), 40, "Nothing in your library for "+quoted(query),
+			"It might still be out there — the catalog is a bigger room.", func() {
+				ui.ButtonBase().Key("search-catalog").Style(style.Padding(8, 16, 8, 16), style.Radius(roundFull), style.BorderWidth(1),
+					style.Background(s.color(func() style.Color { return k.Card })),
+					style.Dynamic(bind(s, func() style.Attr {
+						return style.Of(style.BorderColor(k.Border), style.Hover(style.BorderColor(theme.WithAlpha(k.MutedForeground, 0.4))))
+					}))).
+					Label("Search the catalog instead").
+					OnClick(s.act(func() { s.searchCatalog(query) })).
+					Children(func() {
+						textSM.on(ui.Text("Search the catalog instead")).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })))
+					})
 			})
-			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			b.BorderColor(border).Children(func() {
-				// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textSM.on(ui.Text("Search the catalog instead")).Style(style.TextColor(k.Foreground))
-			})
-		})
+	})
 }
 
 // searchCatalog is App.tsx's handleSearchCatalog: the Search page takes
@@ -155,15 +177,15 @@ func (s *Shell) warmLibraryTabs() {
 	s.userPlaylists()
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-// tabList is the ListState a tab keeps its place and its rows' state in.
-func (s *Shell) tabList(name string) *ui.ListState {
+// tabList is the ScrollState a tab keeps its place in, across the remakes
+// of its grid and the tab's coming and going.
+func (s *Shell) tabList(name string) *ui.ScrollState {
 	if s.songs.grids == nil {
-		s.songs.grids = map[string]*ui.ListState{}
+		s.songs.grids = map[string]*ui.ScrollState{}
 	}
 	st, ok := s.songs.grids[name]
 	if !ok {
-		st = &ui.ListState{}
+		st = ui.NewScrollState()
 		s.songs.grids[name] = st
 	}
 	return st
@@ -175,7 +197,8 @@ func (s *Shell) tabList(name string) *ui.ListState {
 // normalized query 120ms after the last keystroke, and the one-shot
 // whole-library fetch the pools match against, kicked on first use. The
 // pause is the 0.8.x app's: matching the whole library on every keystroke
-// is work nobody asked for.
+// is work nobody asked for. It is read in a binding (libraryPage); the
+// pause ends in a timer whose revision reads it again (aria.fm-gt8g).
 func (s *Shell) filterQuery() string {
 	c := ui.Current()
 	p := &s.songs
@@ -191,12 +214,11 @@ func (s *Shell) filterQuery() string {
 		// ensureAllSavedTracks runs on every change of the text, so a
 		// fetch that failed is asked for again by the next keystroke.
 		s.retry("user:tracks")
+		c.After(filterDebounce, s.act(func() {}))
 	}
 	_, _, _ = load(s, "user:tracks", func(b Backend) ([]types.SavedTrack, error) { return b.GetSavedTracksAll() })
 	if q != p.filterQ {
-		if wait := p.filterAt.Sub(c.Now()); wait > 0 {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(wait)
+		if c.Now().Before(p.filterAt) {
 			return p.filterQ
 		}
 		p.filterQ = q
@@ -447,7 +469,7 @@ func (h *entityHints) trim(kind, id string, limit int, drop func(string)) {
 
 // librarySkeleton is a tab's SkeletonGrid: two whole rows of placeholder
 // cards, as many to a row as the tab's grid has (aria.fm-0hrx.34).
-func (s *Shell) librarySkeleton(w float32, round bool) {
-	cols := s.pageColumns(w)
+func (s *Shell) librarySkeleton(round bool) {
+	cols := s.pageColumns()
 	s.skeletonGrid(cols, 2*cols, round)
 }
