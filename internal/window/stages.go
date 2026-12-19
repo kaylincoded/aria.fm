@@ -20,16 +20,6 @@ import (
 // window with no credential for the aria-server process, has nothing to
 // guard in-process (aria.fm-i24e.34).
 
-// stage draws the signed-out window and reports that it took it. Toasts
-// live above App, so the caller still draws them.
-func (s *Shell) stage(w float32) bool {
-	if s.acct.signedIn {
-		return false
-	}
-	s.signInStage(w)
-	return true
-}
-
 // The sub sets the Premium expectation before someone spends a captcha and
 // an emailed code discovering the block. It deliberately says nothing about
 // Connect or devices.
@@ -43,62 +33,97 @@ const (
 // signInStage is one composed surface with no app chrome, since a disabled
 // shell reads as a broken app. The brand band matches the Sidebar's geometry
 // exactly, so when sign-in lands the sidebar unfolds beneath a mark that has
-// not moved.
-func (s *Shell) signInStage(w float32) {
+// not moved. What follows the window's width does so in bindings: the
+// gutters pixel by pixel, the headline's lines as their wrap changes
+// (aria.fm-gt8g).
+func (s *Shell) signInStage() {
 	k := &s.k
-	px := clampF(32, 0.10*w, 132)
+	px := bind(s, func() float32 { return stageGutter(s.winW) })
+	gutters := func(bottom float32) func() style.Edges {
+		return func() style.Edges { p := px(); return style.Pad(0, p, bottom, p) }
+	}
+	col := chWidth(46, textBase.px)
 	s.stageRoot().Children(func() {
 		s.stageBand()
-		ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip)).Draw(s.signInMark).Children(func() {
-			// TODO(mygo 1.0): .PaddingX(px) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(style.Grow(1), style.Padding(0, px, 0, px), style.Align(style.Center)).Children(func() {
-				col := chWidth(46, textBase.px)
-				// TODO(mygo 1.0): .MaxWidth(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		mark := ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip)).Draw(s.signInMark)
+		repaintOnTokens(mark, bind(s, func() [2]style.Color { return [2]style.Color{k.Mark, k.MarkDot} }))
+		mark.Children(func() {
+			ui.Row().Style(style.Grow(1), style.Padding(gutters(0)), style.Align(style.Center)).Children(func() {
 				ui.Column().Style(style.MaxWidth(col)).Children(func() {
 					// text-[clamp(30px,3.9vw,50px)] leading-[1.04], set a line
 					// at a time: MyGo's own line is taller than the leading
-					// (setLines).
-					size := clampF(30, 0.039*w, 50)
-					headline := ui.Span{Style: style.Of(style.Font(fontSans), style.FontWeight(300), style.LetterSpacing(-0.028*size), style.TextColor(k.Foreground))}
-					measured := headline
-					measured.Text, measured.Size = signInHeadline, size
-					// text-balance: wrapped, the lines come out near equal.
-					balanced := balancedWidth(min(col, w-2*px), measured)
-					textSize{size, 1.04 * size}.setLines(signInHeadline, balanced, headline).Style(style.Margin(0, 0, 18, 0))
-					textPx(15).on(ui.Text(signInSub)).LineHeight(1.55).TextColor(k.MutedForeground).
-						MaxWidth(chWidth(44, 15)).Margin(0, 0, 30, 0)
+					// (setLines). Its lines are made again only when the
+					// size, the wrap or the ink changes.
+					ui.DynamicOn(s.headlineSetting(col), func(h headlineSet) {
+						headline := ui.Span{Style: style.Of(style.Font(fontSans), style.FontWeight(300), style.LetterSpacing(-0.028*h.size), style.TextColor(h.ink))}
+						textSize{h.size, 1.04 * h.size}.setLines(signInHeadline, h.wrap, headline).Style(style.Margin(0, 0, 18, 0))
+					})
+					textPx(15).on(ui.Text(signInSub)).Style(style.LineHeight(1.55), style.TextColor(s.color(func() style.Color { return k.MutedForeground })),
+						style.MaxWidth(chWidth(44, 15)), style.Margin(0, 0, 30, 0))
 					// inline-flex: the button hugs its label rather than
 					// taking the column's width.
-					b := ui.ButtonBase().Key("sign-in").Style(style.Height(bandH), style.Padding(0, 20, 0, 18), style.Radius(roundFull), style.AlignSelf(style.Start)).Label(signInPrimary).Disabled(s.conn.busy)
-					bg := k.Primary
-					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-					if b.Hovered() {
-						bg = k.PrimaryHover
-					}
-					b.OnClick(func() {
-						s.signIn()
-					})
-					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					b.Background(bg).Style(ui.LiveOpacity(dim(s.conn.busy, 0.4))).Children(func() {
+					busy := s.when(func() bool { return s.conn.busy })
+					b := ui.ButtonBase().Key("sign-in").Label(signInPrimary).Disabled(busy)
+					b.OnClick(s.act(s.signIn))
+					b.Style(style.Height(bandH), style.Padding(0, 20, 0, 18), style.Radius(roundFull), style.AlignSelf(style.Start),
+						s.chromeFill(func() style.Color { return k.Primary }, func() style.Color { return k.PrimaryHover }),
+						style.Opacity(bind(s, func() float32 { return dim(s.conn.busy, 0.4) }))).Children(func() {
 						ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-							// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Icon(icon("log-in")).Style(style.FontSize(15), style.TextColor(k.PrimaryFg))
-							// TODO(mygo 1.0): .TextColor(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							textSM.on(ui.Text(signInPrimary)).Style(style.FontWeight(500), style.LetterSpacing(-0.01*textSM.px), style.TextColor(k.PrimaryFg))
+							ui.Icon(icon("log-in")).Style(style.FontSize(15), style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
+							textSM.on(ui.Text(signInPrimary)).Style(style.FontWeight(500), style.LetterSpacing(-0.01*textSM.px), style.TextColor(s.color(func() style.Color { return k.PrimaryFg })))
 						})
 					})
-					// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .MaxWidth(chWidth(42, textXS.px)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					textXS.on(ui.Text(signInFine)).Style(style.LineHeight(1.5), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.7)), style.MaxWidth(chWidth(42, textXS.px)), style.Margin(16, 0, 0, 0))
-					s.signInFault(min(col, w-2*px))
+					textXS.on(ui.Text(signInFine)).Style(style.LineHeight(1.5), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })), style.MaxWidth(chWidth(42, textXS.px)), style.Margin(16, 0, 0, 0))
+					s.signInFault(bind(s, func() float32 { return min(col, s.winW-2*stageGutter(s.winW)) }))
 				})
 			})
 		})
-		// TODO(mygo 1.0): .Padding(px) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(style.NoShrink(true), style.Padding(0, px, 22, px), style.Align(style.Center)).Children(func() {
-			textPx(11.5).on(ui.Text(s.acct.version)).TextColor(theme.WithAlpha(k.MutedForeground, 0.55))
+		ui.Row().Style(style.NoShrink(true), style.Padding(gutters(22)), style.Align(style.Center)).Children(func() {
+			textPx(11.5).on(ui.Text(s.text(func() string { return s.acct.version }))).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.55) })))
 		})
+	})
+}
+
+// stageGutter is the stage's px: clamp(32px, 10vw, 132px).
+func stageGutter(w float32) float32 { return clampF(32, 0.10*w, 132) }
+
+// headlineSet is what the headline's lines are set from: its size, the
+// width it wraps at and its ink.
+type headlineSet struct {
+	size, wrap float32
+	ink        style.Color
+}
+
+// headlineSetting follows the window's width and the theme into the headline's
+// setting, measuring the balanced wrap only when the width or the column
+// changes, not on every revision.
+func (s *Shell) headlineSetting(col float32) func() headlineSet {
+	var lastW float32 = -1
+	var last headlineSet
+	return bind(s, func() headlineSet {
+		w := s.winW
+		if w != lastW {
+			lastW = w
+			size := clampF(30, 0.039*w, 50)
+			measured := ui.Span{Text: signInHeadline, Style: style.Of(style.Font(fontSans), style.FontSize(size), style.FontWeight(300), style.LetterSpacing(-0.028*size))}
+			// text-balance: wrapped, the lines come out near equal.
+			last.size, last.wrap = size, balancedWidth(min(col, w-2*stageGutter(w)), measured)
+		}
+		last.ink = s.k.Foreground
+		return last
+	})
+}
+
+// repaintOnTokens repaints el, whose Draw paints in the tokens, when the
+// colors key reads change: a Draw reads them as it paints and follows
+// nothing.
+func repaintOnTokens[K comparable](el ui.Element, key func() K) {
+	made := false
+	ui.Watch(key, func(K, K) {
+		if made {
+			el.Repaint()
+		}
+		made = true
 	})
 }
 
@@ -107,11 +132,10 @@ func (s *Shell) signInStage(w float32) {
 // window.
 func (s *Shell) stageBand() {
 	k := &s.k
-	s.brandBand(ui.Row().Style(style.NoShrink(true), style.Align(style.Center)), 16, true).Children(func() {
+	s.brandBand(ui.Row().Style(style.NoShrink(true), style.Align(style.Center)), 16, func() bool { return true }).Children(func() {
 		ui.Row().Children(func() {
 			textXL.on(ui.Text("aria").Style(style.Font(fontWordmark))).Style(style.LetterSpacing(-0.5))
-			// TODO(mygo 1.0): .TextColor(k.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textXL.on(ui.Text(".fm").Style(style.Font(fontWordmark))).Style(style.LetterSpacing(-0.5), style.TextColor(k.Primary))
+			textXL.on(ui.Text(".fm").Style(style.Font(fontWordmark))).Style(style.LetterSpacing(-0.5), style.TextColor(s.color(func() style.Color { return k.Primary })))
 		})
 	})
 }
@@ -124,12 +148,13 @@ func (s *Shell) stageBand() {
 // target of its own, as CSS's pointer-events: none does.
 func (s *Shell) stageRoot() ui.Element {
 	k := &s.k
-	// TODO(mygo 1.0): .Background(k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	return ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip), style.Background(k.Background), style.TextColor(k.Foreground)).
+	root := ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip),
+		style.Background(s.color(func() style.Color { return k.Background })), style.TextColor(s.color(func() style.Color { return k.Foreground }))).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Image(signInLightMap(k, r.W, r.H), r, ui.FillBox)
 		})
+	repaintOnTokens(root, bind(s, func() [2]style.Color { return [2]style.Color{k.Background, k.Primary} }))
+	return root
 }
 
 // signInLightMap is globals.css's .signin-light: the stage's one light
@@ -297,33 +322,21 @@ func (s *Shell) accountBlocked(state string) {
 			"aria.fm is in Spotify's limited-access mode, so each account has to be added to its allowlist first. Ask the maintainer to add your Spotify account, then sign in again."
 	}
 	// EmptyState.tsx's geometry, centered in the pane it covers.
-	// TODO(mygo 1.0): .Background(k.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(k.Background), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+	ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Background(s.color(func() style.Color { return k.Background })), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 		ui.Column().Style(style.Padding(64, 24, 64, 24), style.Gap(12), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Icon(thinIcon("alert-triangle", 1.25)).Style(style.FontSize(48), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.4)))
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textSM.on(ui.Text(title)).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.8)), style.TextAlign(style.Center))
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textXS.on(ui.Text(hint)).Style(style.LineHeight(1.625), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)), style.MaxWidth(384), style.TextAlign(style.Center))
-			b := ui.ButtonBase().Key("blocked-sign-out").Style(style.Padding(8, 16, 8, 16), style.Radius(roundMD), style.Margin(4, 0, 0, 0)).Label("Sign out").Disabled(s.conn.busy)
-			bg := k.Secondary
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if b.Hovered() {
-				bg = theme.WithAlpha(k.Secondary, 0.8)
-			}
-			// TODO(mygo 1.0): this handler changes s.confirmSignOut, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			b.OnClick(func() {
+			ui.Icon(thinIcon("alert-triangle", 1.25)).Style(style.FontSize(48), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.4) })))
+			textSM.on(ui.Text(title)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) })), style.TextAlign(style.Center))
+			textXS.on(ui.Text(hint)).Style(style.LineHeight(1.625), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })), style.MaxWidth(384), style.TextAlign(style.Center))
+			b := ui.ButtonBase().Key("blocked-sign-out").Label("Sign out").Disabled(s.when(func() bool { return s.conn.busy }))
+			b.OnClick(s.act(func() {
 				s.confirmSignOut = true
-			})
-			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			b.Background(bg).Style(ui.LiveOpacity(dim(s.conn.busy, 0.4))).Children(func() {
+			}))
+			b.Style(style.Padding(8, 16, 8, 16), style.Radius(roundMD), style.Margin(4, 0, 0, 0),
+				s.chromeFill(func() style.Color { return k.Secondary }, func() style.Color { return theme.WithAlpha(k.Secondary, 0.8) }),
+				style.Opacity(bind(s, func() float32 { return dim(s.conn.busy, 0.4) }))).Children(func() {
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Icon(icon("log-out")).Style(style.FontSize(14), style.TextColor(k.Foreground))
-					// TODO(mygo 1.0): .TextColor(k.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					textSM.on(ui.Text("Sign out")).Style(style.TextColor(k.Foreground))
+					ui.Icon(icon("log-out")).Style(style.FontSize(14), style.TextColor(s.color(func() style.Color { return k.Foreground })))
+					textSM.on(ui.Text("Sign out")).Style(style.TextColor(s.color(func() style.Color { return k.Foreground })))
 				})
 			})
 		})
@@ -419,10 +432,7 @@ const (
 // chWidth is CSS's ch unit: n times the advance of "0" in the app's sans at
 // that size, which the stage's max-w-[46ch] and its siblings measure with.
 func chWidth(n int, size float32) float32 {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	w, _ := c.MeasureText(0, ui.Span{Text: strings.Repeat("0", n), Style: style.Of(style.Font(fontSans), style.FontSize(size))})
-	return w
+	return ui.ShapeText(strings.Repeat("0", n), style.Of(style.Font(fontSans), style.FontSize(size)), 0).Width
 }
 
 // clampF is CSS's clamp().
@@ -431,26 +441,29 @@ func clampF(lo, v, hi float32) float32 { return min(max(v, lo), hi) }
 // balancedWidth is CSS's text-wrap: balance for text set as spans in avail
 // DIPs: the narrowest width that wraps it into no more lines than avail
 // does, so the lines come out near equal rather than a full one and an
-// orphan. Text that fits on one line keeps avail.
+// orphan. Text that fits on one line keeps avail. The spans carry their
+// own font and size.
 //
 // Whether it fits is its own measure against avail, as CSS decides it. The
 // engine's line breaker allows a line a little past its measure (a 460.86
 // headline still sets on one line at 459.5), so asking it at avail would
 // call a headline that is a pixel too wide a fit (aria.fm-i24e.19.50).
 func balancedWidth(avail float32, spans ...ui.Span) float32 {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	natural, one := c.MeasureText(0, spans...)
+	measure := func(width float32) (w, h float32) {
+		l := ui.ShapeRichText(spans, style.Of(), width)
+		return l.Width, l.Height
+	}
+	natural, one := measure(0)
 	if natural <= avail {
 		return avail
 	}
 	// The height it wraps to at avail: asked a little under, until the
 	// breaker agrees that it wraps.
 	wrapAt := avail
-	_, h := c.MeasureText(wrapAt, spans...)
+	_, h := measure(wrapAt)
 	for i := 0; h <= one && i < 16; i++ {
 		wrapAt -= 0.5
-		_, h = c.MeasureText(wrapAt, spans...)
+		_, h = measure(wrapAt)
 	}
 	if h <= one {
 		return avail
@@ -458,7 +471,7 @@ func balancedWidth(avail float32, spans ...ui.Span) float32 {
 	lo, hi := float32(0), wrapAt
 	for hi-lo > 0.5 {
 		mid := (lo + hi) / 2
-		if _, mh := c.MeasureText(mid, spans...); mh <= h {
+		if _, mh := measure(mid); mh <= h {
 			hi = mid
 		} else {
 			lo = mid
