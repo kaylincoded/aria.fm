@@ -18,8 +18,10 @@ import (
 func sidebarShell(t *testing.T, w int, path string) (*Shell, *ui.Tester) {
 	t.Helper()
 	s, tt, _ := newTestShell(t, w, 800, false)
-	s.uiPrefs = loadUIPrefs(path)
-	s.applyUIPrefs()
+	s.update(func() {
+		s.uiPrefs = loadUIPrefs(path)
+		s.applyUIPrefs()
+	})
 	settle(tt)
 	return s, tt
 }
@@ -37,7 +39,7 @@ func TestTheSidebarsWidthAndItsLimits(t *testing.T) {
 		{360, 600, sidebarW},    // down to the width it came with
 	} {
 		s.sidebarWide = c.wide
-		if got := s.sidebarWidth(c.window); got != c.want {
+		if got := sidebarWidthAt(s, c.window); got != c.want {
 			t.Errorf("a sidebar left %v wide in a window of %v stands %v wide, want %v", c.wide, c.window, got, c.want)
 		}
 	}
@@ -68,24 +70,24 @@ func TestTheSidebarsEdgeDrags(t *testing.T) {
 	x, y := edge.X+edge.W/2, float32(400)
 	pull := func(to float32) {
 		t.Helper()
-		tt.Move(to, y)
+		tt.MoveTo(ui.Point{X: to, Y: y})
 		settle(tt)
 	}
 	stands := func(what string, wide float32) {
 		t.Helper()
 		back, edge := found(t, tt, "Back"), found(t, tt, "Resize sidebar")
-		if got := s.sidebarWidth(1280); got != wide || s.sidebarCollapsed(1280) || !near1(back.X, wide+8) || !near1(edge.X+4, wide) {
-			t.Errorf("%s: the sidebar is %v wide (rail=%v), Back at %v and the edge at %v; want %v wide", what, got, s.sidebarCollapsed(1280), back.X, edge.X, wide)
+		if got := sidebarWidthAt(s, 1280); got != wide || collapsedAt(s, 1280) || !near1(back.X, wide+8) || !near1(edge.X+4, wide) {
+			t.Errorf("%s: the sidebar is %v wide (rail=%v), Back at %v and the edge at %v; want %v wide", what, got, collapsedAt(s, 1280), back.X, edge.X, wide)
 		}
-		if got := s.pageWidth(1280); got != 1280-wide {
+		if got := pageWidthAt(s, 1280); got != 1280-wide {
 			t.Errorf("%s: the page is drawn for %v, want %v", what, got, 1280-wide)
 		}
 	}
 
 	// A press that barely moves is a click, and changes nothing.
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	pull(x + 2)
-	tt.Release(x+2, y)
+	tt.Release(ui.Point{X: x + 2, Y: y})
 	settle(tt)
 	if s.sidebarWide != 0 || s.sidebarMode != "auto" {
 		t.Fatalf("a click on the edge left the sidebar %v wide, %q", s.sidebarWide, s.sidebarMode)
@@ -96,7 +98,7 @@ func TestTheSidebarsEdgeDrags(t *testing.T) {
 
 	// Later, so that the press is not the second of a double click.
 	tt.Advance(2 * time.Second)
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	pull(x + 60)
 	stands("pulled out by 60", sidebarW+60)
 	pull(x + 900)
@@ -104,7 +106,7 @@ func TestTheSidebarsEdgeDrags(t *testing.T) {
 	pull(x - 60)
 	stands("pulled in under the narrowest", sidebarMin)
 	pull(100)
-	if !s.sidebarCollapsed(1280) || s.sidebarMode != "rail" {
+	if !collapsedAt(s, 1280) || s.sidebarMode != "rail" {
 		t.Errorf("pulled in to 100 the sidebar is %q, want the rail", s.sidebarMode)
 	}
 	if edge := found(t, tt, "Resize sidebar"); !near1(edge.X+4, railW) {
@@ -115,7 +117,7 @@ func TestTheSidebarsEdgeDrags(t *testing.T) {
 	if _, err := os.Stat(path); err == nil {
 		t.Error("the width was written while the pointer still held the edge")
 	}
-	tt.Release(x+76, y)
+	tt.Release(ui.Point{X: x + 76, Y: y})
 	settle(tt)
 	stands("let go", sidebarW+76)
 
@@ -135,12 +137,14 @@ func TestTheSidebarsEdgeDrags(t *testing.T) {
 func TestADoubleClickOnTheSidebarsEdge(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ui.json")
 	s, tt := sidebarShell(t, 1280, path)
-	s.sidebarWide = 300
+	s.update(func() { s.sidebarWide = 300 })
 	settle(tt)
 	edge := found(t, tt, "Resize sidebar")
 	x, y := edge.X+edge.W/2, float32(400)
-	tt.ClickAt(x, y)
-	tt.ClickAt(x, y)
+	// The second press of the pair, as the platform counts it: 1.0's
+	// tester counts no clicks of its own (aria.fm-gt8g).
+	tt.ClickAt(ui.Point{X: x, Y: y})
+	tt.ClickCount(ui.Point{X: x, Y: y}, 2)
 	settle(tt)
 	if s.sidebarMode != "rail" || s.sidebarWide != 300 {
 		t.Fatalf("a double click on the edge of the labels: %q, %v wide", s.sidebarMode, s.sidebarWide)
@@ -152,7 +156,7 @@ func TestADoubleClickOnTheSidebarsEdge(t *testing.T) {
 		t.Errorf("the rail has an edge to resize it at %+v", r)
 	}
 	for _, x := range []float32{railW - 4, railW - 1, railW, railW + 2} {
-		tt.Move(x, y)
+		tt.MoveTo(ui.Point{X: x, Y: y})
 		settle(tt)
 		if got := tt.Cursor(); got == style.CursorResizeColumn {
 			t.Errorf("at x=%v beside the rail the pointer is the resize cursor", x)
@@ -160,17 +164,17 @@ func TestADoubleClickOnTheSidebarsEdge(t *testing.T) {
 	}
 	// The rail's edge pressed and pulled moves nothing.
 	tt.Advance(2 * time.Second)
-	tt.Press(railW-1, y)
-	tt.Move(railW+120, y)
+	tt.Press(ui.Point{X: railW - 1, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: railW + 120, Y: y})
 	settle(tt)
-	tt.Release(railW+120, y)
+	tt.Release(ui.Point{X: railW + 120, Y: y})
 	settle(tt)
 	if s.sidebarMode != "rail" {
 		t.Errorf("a pull at the rail's edge left the sidebar %q", s.sidebarMode)
 	}
 	tap(t, tt, "Expand sidebar")
-	if s.sidebarMode != "expanded" || s.sidebarWidth(1280) != 300 {
-		t.Errorf("expanded from the rail: %q, %v wide; want the labels at 300", s.sidebarMode, s.sidebarWidth(1280))
+	if s.sidebarMode != "expanded" || sidebarWidthAt(s, 1280) != 300 {
+		t.Errorf("expanded from the rail: %q, %v wide; want the labels at 300", s.sidebarMode, sidebarWidthAt(s, 1280))
 	}
 }
 
@@ -185,7 +189,7 @@ func TestTheSidebarsEdgeIsQuiet(t *testing.T) {
 	px := func(x int) color.RGBA { return tt.Image().RGBAAt(x, 400) }
 	line, beside := int(sidebarW)-1, int(sidebarW)
 	restLine, restBeside := px(line), px(beside)
-	tt.Move(edge.X+edge.W/2, 400)
+	tt.MoveTo(ui.Point{X: edge.X + edge.W/2, Y: 400})
 	settle(tt)
 	if got := tt.Cursor(); got != style.CursorResizeColumn {
 		t.Errorf("on the edge the cursor is %v, want the column-resize cursor", got)
@@ -202,7 +206,7 @@ func TestTheSidebarsEdgeIsQuiet(t *testing.T) {
 	if inkIn(tt, edge, k.Foreground) {
 		t.Error("the hovered edge is drawn in the foreground's white")
 	}
-	tt.Move(600, 400)
+	tt.MoveTo(ui.Point{X: 600, Y: 400})
 	settle(tt)
 	if got := px(line); got != restLine {
 		t.Errorf("with the pointer gone the line is %v, want %v as at rest", got, restLine)
@@ -224,32 +228,32 @@ func TestTheSidebarsEdgeFollowsThePointer(t *testing.T) {
 	s, tt := sidebarShell(t, 1280, path)
 	y := float32(500)
 	grab := float32(sidebarW + 2) // over the page, right of the border
-	tt.Move(grab-30, y)
+	tt.MoveTo(ui.Point{X: grab - 30, Y: y})
 	settle(tt)
-	tt.Move(grab, y)
+	tt.MoveTo(ui.Point{X: grab, Y: y})
 	settle(tt)
-	tt.Press(grab, y)
+	tt.Press(ui.Point{X: grab, Y: y}, 0)
 	tt.Advance(16 * time.Millisecond)
 	x := grab
 	for range 20 {
 		x++
-		tt.Move(x, y)
+		tt.MoveTo(ui.Point{X: x, Y: y})
 		tt.Advance(16 * time.Millisecond)
 	}
 	for range 10 {
 		for range 4 {
 			x += 1.5
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 		}
 		tt.Advance(16 * time.Millisecond)
 	}
 	x += 40 // further than the edge, in one move
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	settle(tt)
-	if want := x - 2; s.sidebarWidth(1280) != want {
-		t.Errorf("pulled to x=%v from 2 right of the border, the sidebar is %v wide, want %v", x, s.sidebarWidth(1280), want)
+	if want := x - 2; sidebarWidthAt(s, 1280) != want {
+		t.Errorf("pulled to x=%v from 2 right of the border, the sidebar is %v wide, want %v", x, sidebarWidthAt(s, 1280), want)
 	}
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	settle(tt)
 	if p := loadUIPrefs(path); p.file.SidebarWidth != x-2 {
 		t.Errorf("let go at %v, stored %+v", x, p.file)
@@ -264,7 +268,7 @@ func TestTheArrowsMoveTheSidebarsEdge(t *testing.T) {
 	// A press on the edge is no move of the keyboard: the arrows go on
 	// seeking after a drag.
 	edge := found(t, tt, "Resize sidebar")
-	tt.ClickAt(edge.X+edge.W/2, 400)
+	tt.ClickAt(ui.Point{X: edge.X + edge.W/2, Y: 400})
 	settle(tt)
 	if tt.Focused("Resize sidebar") {
 		t.Fatal("a click on the edge took the keyboard's focus")
@@ -357,20 +361,20 @@ func TestTheSidebarGivesWayToThePage(t *testing.T) {
 		{"rail", 1280, true},
 	} {
 		s.sidebarMode = tc.mode
-		if got := s.sidebarCollapsed(tc.w); got != tc.rail {
+		if got := collapsedAt(s, tc.w); got != tc.rail {
 			t.Errorf("%s at %v: rail %v, want %v", tc.mode, tc.w, got, tc.rail)
 		}
 	}
 	// A sidebar pulled wider folds sooner: the page keeps its room.
 	s.sidebarMode, s.sidebarWide = "expanded", 300
-	if !s.sidebarCollapsed(bpMD + 40) {
-		t.Errorf("a 300px sidebar stands beside a page of %v", bpMD+40-s.sidebarWidth(bpMD+40))
+	if !collapsedAt(s, bpMD+40) {
+		t.Errorf("a 300px sidebar stands beside a page of %v", bpMD+40-sidebarWidthAt(s, bpMD+40))
 	}
 }
 
 func TestExpandWhereTheLabelsDontFitOpensTheDrawer(t *testing.T) {
 	s, tt, _ := newTestShell(t, 590, 900, false)
-	s.sidebarMode = "rail"
+	s.update(func() { s.sidebarMode = "rail" })
 	settle(tt)
 	if err := tt.Click("Expand sidebar"); err != nil {
 		t.Fatal(err)
@@ -379,8 +383,8 @@ func TestExpandWhereTheLabelsDontFitOpensTheDrawer(t *testing.T) {
 	if !s.navOpen || s.sidebarMode != "expanded" {
 		t.Fatalf("after Expand at 590: drawer %v, mode %q", s.navOpen, s.sidebarMode)
 	}
-	if s.pageWidth(590) != 590-railW {
-		t.Errorf("the page is %v wide under the drawer, want the rail's %v", s.pageWidth(590), 590-railW)
+	if pageWidthAt(s, 590) != 590-railW {
+		t.Errorf("the page is %v wide under the drawer, want the rail's %v", pageWidthAt(s, 590), 590-railW)
 	}
 	if err := tt.Click("Close navigation"); err != nil {
 		t.Fatal(err)
@@ -389,4 +393,25 @@ func TestExpandWhereTheLabelsDontFitOpensTheDrawer(t *testing.T) {
 	if s.navOpen {
 		t.Error("the drawer stayed open")
 	}
+}
+
+// sidebarWidthAt, collapsedAt and pageWidthAt ask the sidebar's sums for a
+// window w wide: in 1.0 the width is Shell state (s.winW), not a parameter
+// (aria.fm-gt8g). Each puts the window's own width back.
+func sidebarWidthAt(s *Shell, w float32) float32 {
+	defer func(was float32) { s.winW = was }(s.winW)
+	s.winW = w
+	return s.sidebarWidth()
+}
+
+func collapsedAt(s *Shell, w float32) bool {
+	defer func(was float32) { s.winW = was }(s.winW)
+	s.winW = w
+	return s.sidebarCollapsed()
+}
+
+func pageWidthAt(s *Shell, w float32) float32 {
+	defer func(was float32) { s.winW = was }(s.winW)
+	s.winW = w
+	return s.pageWidth()
 }

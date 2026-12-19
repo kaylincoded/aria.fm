@@ -29,7 +29,7 @@ func TestDrawerPreferencesClosesTheDrawer(t *testing.T) {
 	if s.navOpen {
 		t.Error("the nav drawer is still open under Preferences")
 	}
-	s.closePreferences()
+	s.update(func() { s.closePreferences() })
 	settle(tt)
 	if _, ok := tt.Find("Close navigation"); ok {
 		t.Error("with Preferences closed again, the drawer's scrim covers the page")

@@ -45,11 +45,13 @@ func launchWithOldInstall(t *testing.T, dir string, read func(string) (map[strin
 	t.Helper()
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	if dir != "" {
-		s.uiPrefs = loadUIPrefs(filepath.Join(dir, "ui.json"))
-		s.applyUIPrefs()
+		s.update(func() {
+			s.uiPrefs = loadUIPrefs(filepath.Join(dir, "ui.json"))
+			s.applyUIPrefs()
+		})
 	}
 	old, found := findOldInstall(read)
-	s.noticeOldInstall(old, found)
+	s.update(func() { s.noticeOldInstall(old, found) })
 	settle(tt)
 	return s, tt
 }
@@ -92,7 +94,8 @@ func TestTheOldWindowsInstallIsAnnouncedOnce(t *testing.T) {
 	if n := len(toastTexts(tt2, "The old aria.fm")); n != 0 || len(s2.toasts.items) != 0 {
 		t.Errorf("the second launch raised the notice again: %q", tt2.Texts())
 	}
-	s2.zoomStep(+1, tt2.Now())
+	s2.update(func() { s2.zoomStep(+1, ui.Current().Now()) })
+	settle(tt2)
 	s3, tt3 := launchWithOldInstall(t, dir, read)
 	if len(s3.toasts.items) != 0 || s3.zoom().factor != 1.1 {
 		t.Errorf("after a zoom change: %d notices and zoom %v, want none and 1.1: %q", len(s3.toasts.items), s3.zoom().factor, tt3.Texts())

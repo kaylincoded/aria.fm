@@ -82,7 +82,8 @@ func TestShuffleClicksWithStalePollsBetween(t *testing.T) {
 			t.Fatal(err)
 		}
 		settle(tt)
-		s.st.apply(pollWith(before, "off"), time.Now()) // the poll hasn't caught up
+		// The poll hasn't caught up.
+		s.update(func() { s.st.apply(pollWith(before, "off"), time.Now()) })
 		settle(tt)
 		if s.st.shuffle == before {
 			t.Fatalf("click %d: a stale poll put shuffle back to %v", i+1, before)
