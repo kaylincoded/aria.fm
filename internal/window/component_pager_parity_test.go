@@ -1,6 +1,8 @@
 package window
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"errors"
 	"slices"
 	"testing"
@@ -59,6 +61,11 @@ type pagerHarness struct {
 	s   *Shell
 	srv *pagerServer
 	ups chan func()
+	// tt is a window for what comes back to land in, as a handler, and
+	// post its main thread: an update's write runs the shell's
+	// housekeeping, which asks the window (aria.fm-gt8g).
+	tt   *ui.Tester
+	post func(func())
 }
 
 func newPagerHarness(t *testing.T) *pagerHarness {
@@ -66,7 +73,16 @@ func newPagerHarness(t *testing.T) *pagerHarness {
 	srv := &pagerServer{fixture: newFixture(), calls: make(chan pagerCall, 8)}
 	ups := make(chan func(), 8)
 	newFlight()
-	return &pagerHarness{t: t, s: newShell(srv, func(fn func()) { ups <- fn }), srv: srv, ups: ups}
+	h := &pagerHarness{t: t, s: newShell(srv, func(fn func()) { ups <- fn }), srv: srv, ups: ups}
+	h.tt = ui.NewTester(func() { h.post = ui.Current().Post }, 100, 100)
+	checksReactivity(t, h.tt)
+	return h
+}
+
+// run runs fn on the window's main thread, as a handler.
+func (h *pagerHarness) run(fn func()) {
+	h.post(fn)
+	h.tt.Frame()
 }
 
 // call is the next fetch the store made.
@@ -96,7 +112,7 @@ func (h *pagerHarness) land() {
 	h.t.Helper()
 	select {
 	case fn := <-h.ups:
-		fn()
+		h.run(fn)
 	case <-time.After(time.Second):
 		h.t.Fatal("the fetch never came back")
 	}
@@ -107,7 +123,7 @@ func (h *pagerHarness) noLand() {
 	h.t.Helper()
 	select {
 	case fn := <-h.ups:
-		fn()
+		h.run(fn)
 		h.t.Fatal("a failed background fetch wrote to the store")
 	case <-time.After(50 * time.Millisecond):
 	}

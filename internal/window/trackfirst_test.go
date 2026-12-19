@@ -36,7 +36,7 @@ func TestTrackListAsksOnlyForTheCoversItShows(t *testing.T) {
 	s.b = b
 	s.art.images = &sizedCovers{}
 	s.art.client = &http.Client{Transport: offline{}}
-	s.navigate(route{kind: "playlist", id: "big"})
+	onShell(s, tt, func() { s.navigate(route{kind: "playlist", id: "big"}) })
 	restPage(tt)
 	coversIn(t, tt, s.art)
 	built := longRows(tt)

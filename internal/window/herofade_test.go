@@ -56,14 +56,14 @@ func TestHeroFade(t *testing.T) {
 // only the new one, with the outgoing layer dropped.
 func TestHeroCrossfadesBetweenArtists(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	onShell(s, tt, func() { s.navigate(route{kind: "artist", id: fixtureArtistID}) })
 	settle(tt)
 	tt.Advance(time.Second)
 	old := heroTint(tt)
 	// ERRA's cover is orange where Dayseeker's hero is pink. The fade
 	// starts with the push, so the clock must not walk through the slide
 	// (settle would) before the switch is looked at.
-	s.navigate(route{kind: "artist", id: "ar-erra"})
+	onShell(s, tt, func() { s.navigate(route{kind: "artist", id: "ar-erra"}) })
 	frameWithoutClock(tt)
 	h := s.hero()
 	if h.fade.from != fixtureHeroURL || h.fade.to == "" || h.fade.to == fixtureHeroURL {
@@ -95,7 +95,7 @@ func frameWithoutClock(tt *ui.Tester) {
 	for quiet := 0; quiet < 3; {
 		select {
 		case fn := <-testUpdates:
-			fn()
+			landUpdate(fn)
 			tt.Frame()
 			quiet = 0
 		case <-time.After(20 * time.Millisecond):
@@ -142,14 +142,14 @@ func TestCoverAnchored(t *testing.T) {
 // takes undefined from a route that registers none).
 func TestHeroDoesNotOutliveThePrimaryRoute(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	onShell(s, tt, func() { s.navigate(route{kind: "artist", id: fixtureArtistID}) })
 	settle(tt)
 	tt.Advance(time.Second)
-	s.nav.back()
+	onShell(s, tt, func() { s.nav.back() })
 	settle(tt)
 	tt.Advance(time.Second)
 	settle(tt)
-	s.navigate(route{kind: "artist", id: "ar-erra"})
+	onShell(s, tt, func() { s.navigate(route{kind: "artist", id: "ar-erra"}) })
 	frameWithoutClock(tt)
 	h := s.hero()
 	if h.fade.from == fixtureHeroURL {

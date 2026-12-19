@@ -39,7 +39,7 @@ func TestToastStaysInsideANarrowWindow(t *testing.T) {
 	const msg = "Couldn't save setting: write settings.json.tmp: permission denied"
 	for _, w := range []int{360, 400, 420} {
 		s, tt, _ := newTestShell(t, w, 640, false)
-		s.toast(msg, toastError, "")
+		onShell(s, tt, func() { s.toast(msg, toastError, "") })
 		settle(tt)
 		shot(t, tt, "toast-long-"+itoa(w))
 		box := toastBox(t, tt, msg)
@@ -58,8 +58,8 @@ func TestToastStaysInsideANarrowWindow(t *testing.T) {
 func TestToastStaysInsideAZoomedWindow(t *testing.T) {
 	const msg = "Couldn't save setting: write settings.json.tmp: permission denied"
 	s, tt, _ := newTestShell(t, 590, 640, false)
-	s.setZoom(1.5, tt.Now())
-	s.toast(msg, toastError, "")
+	onShell(s, tt, func() { s.setZoom(1.5, testNow(tt)) })
+	onShell(s, tt, func() { s.toast(msg, toastError, "") })
 	settle(tt)
 	shot(t, tt, "toast-long-590-at-150")
 	box := toastBoxAt(t, tt, msg, 1.5)
@@ -74,7 +74,7 @@ func TestToastStaysInsideAZoomedWindow(t *testing.T) {
 
 func TestShortToastHugsItsText(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.toast("Cache cleared", toastInfo, "cache")
+	onShell(s, tt, func() { s.toast("Cache cleared", toastInfo, "cache") })
 	settle(tt)
 	shot(t, tt, "toast-short-1280")
 	box := toastBox(t, tt, "Cache cleared")
@@ -86,7 +86,7 @@ func TestShortToastHugsItsText(t *testing.T) {
 	}
 	// Hugging: a shorter message is a narrower toast.
 	s2, tt2, _ := newTestShell(t, 1280, 800, false)
-	s2.toast("Saved", toastInfo, "")
+	onShell(s2, tt2, func() { s2.toast("Saved", toastInfo, "") })
 	settle(tt2)
 	if shorter := toastBox(t, tt2, "Saved"); shorter.W >= box.W {
 		t.Errorf("\"Saved\" is %v wide and \"Cache cleared\" %v: the toast does not follow its text", shorter.W, box.W)
@@ -97,14 +97,14 @@ func TestShortToastHugsItsText(t *testing.T) {
 func TestToastStackSharesTheWidestToastsWidth(t *testing.T) {
 	const long = "Could not play: the track is not available in your market and the fallback also failed to resolve"
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.toast("Added to queue", toastInfo, "queue")
-	s.toast("Link copied", toastInfo, "link")
+	onShell(s, tt, func() { s.toast("Added to queue", toastInfo, "queue") })
+	onShell(s, tt, func() { s.toast("Link copied", toastInfo, "link") })
 	settle(tt)
 	a, b := toastBox(t, tt, "Added to queue"), toastBox(t, tt, "Link copied")
 	if a.X != b.X || a.W != b.W || a.W >= 384 {
 		t.Errorf("two short toasts: %v and %v, want one width, the wider one's text", a, b)
 	}
-	s.toast(long, toastError, "")
+	onShell(s, tt, func() { s.toast(long, toastError, "") })
 	settle(tt)
 	shot(t, tt, "toast-stack-1280")
 	for _, msg := range []string{"Added to queue", "Link copied", long} {
@@ -123,9 +123,9 @@ func TestToastStackSharesTheWidestToastsWidth(t *testing.T) {
 // two elements under one key, which is what the app logged.
 func TestDismissingAToastLeavesTheOthersWhole(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.toast("one", toastInfo, "")
-	s.toast("two", toastError, "")
-	s.toast("three", toastWarn, "")
+	onShell(s, tt, func() { s.toast("one", toastInfo, "") })
+	onShell(s, tt, func() { s.toast("two", toastError, "") })
+	onShell(s, tt, func() { s.toast("three", toastWarn, "") })
 	settle(tt)
 	func() {
 		defer func() {
@@ -147,10 +147,10 @@ func TestDismissingAToastLeavesTheOthersWhole(t *testing.T) {
 		t.Errorf("the toast left on top sits at y=%v, want top-4", box.Y)
 	}
 	// And the middle one of the two, from the middle of the list.
-	s.toast("four", toastInfo, "")
+	onShell(s, tt, func() { s.toast("four", toastInfo, "") })
 	settle(tt)
 	three, _ := tt.Find("three")
-	tt.ClickAt(1280-16-1-12-6, three.Y+three.H/2)
+	tt.ClickAt(ui.Point{X: 1280 - 16 - 1 - 12 - 6, Y: three.Y + three.H/2})
 	settle(tt)
 	if got := labeledCount(tt, "Dismiss"); tt.HasText("three") || got != 2 {
 		t.Errorf("after dismissing the middle toast: %d left, %+v", got, s.toasts.items)
@@ -164,7 +164,8 @@ func TestDismissingAToastLeavesTheOthersWhole(t *testing.T) {
 func TestRepeatedToastKeepsItsCountdown(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	const msg = "upstream 503: try again"
-	id := s.toast(msg, toastError, "")
+	var id int
+	onShell(s, tt, func() { id = s.toast(msg, toastError, "") })
 	settle(tt)
 	until := s.toasts.items[0].until
 	if until.IsZero() {
@@ -207,7 +208,7 @@ func TestToastsDrawUnderThePaletteAndTheSignOutConfirm(t *testing.T) {
 		return px.R, px.G, px.B
 	}
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.toast(msg, toastError, "")
+	onShell(s, tt, func() { s.toast(msg, toastError, "") })
 	settle(tt)
 	plainR, _, _ := edge(tt)
 	if plainR < 100 {
@@ -222,8 +223,8 @@ func TestToastsDrawUnderThePaletteAndTheSignOutConfirm(t *testing.T) {
 		{"sign-out", func(s *Shell) { s.confirmSignOut = true }},
 	} {
 		s, tt, _ := newTestShell(t, 1280, 800, false)
-		s.toast(msg, toastError, "")
-		over.open(s)
+		onShell(s, tt, func() { s.toast(msg, toastError, "") })
+		onShell(s, tt, func() { over.open(s) })
 		settle(tt)
 		tt.Advance(400 * time.Millisecond)
 		settle(tt)
@@ -237,8 +238,8 @@ func TestToastsDrawUnderThePaletteAndTheSignOutConfirm(t *testing.T) {
 
 	// A dialog below z-50 leaves the toast on top.
 	s, tt, _ = newTestShell(t, 1280, 800, false)
-	s.toast(msg, toastError, "")
-	s.preferencesOpen = true
+	onShell(s, tt, func() { s.toast(msg, toastError, "") })
+	onShell(s, tt, func() { s.preferencesOpen = true })
 	settle(tt)
 	if r, _, _ := edge(tt); r != plainR {
 		t.Errorf("with Preferences open the toast's edge is red %d, want %d: Preferences is z-30, under the toasts", r, plainR)
@@ -259,7 +260,7 @@ func textIndex(tt *ui.Tester, s string) int {
 func TestToastsDrawUnderTheMenuAndTheZoomReadout(t *testing.T) {
 	const msg = "Could not play: nope"
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.toast(msg, toastError, "")
+	onShell(s, tt, func() { s.toast(msg, toastError, "") })
 	if err := tt.RightClick("Neon Grave"); err != nil {
 		t.Fatal(err)
 	}
@@ -270,9 +271,9 @@ func TestToastsDrawUnderTheMenuAndTheZoomReadout(t *testing.T) {
 
 	for _, signedIn := range []bool{true, false} {
 		s, tt, _ = newTestShell(t, 360, 640, false)
-		s.acct.signedIn = signedIn
-		s.toast(msg, toastError, "")
-		s.setZoom(1.1, tt.Now())
+		onShell(s, tt, func() { s.acct.signedIn = signedIn })
+		onShell(s, tt, func() { s.toast(msg, toastError, "") })
+		onShell(s, tt, func() { s.setZoom(1.1, testNow(tt)) })
 		settle(tt)
 		shot(t, tt, fmt.Sprintf("toast-under-zoom-hud-%v", signedIn))
 		if toast, hud := textIndex(tt, msg), textIndex(tt, "Scale:"); toast < 0 || hud < 0 || toast > hud {

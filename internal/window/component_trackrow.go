@@ -680,7 +680,18 @@ func artistsThatFit(names []float32, avail, space float32) artistsFit {
 // for the caller whose right-click it is.
 func (s *Shell) likeButton(key, trackID string, size, pad float32) ui.Element {
 	k := &s.k
-	s.ensureKnown(libTrack, trackID)
+	// LikeButton's effect: ask whether the track is saved as the heart
+	// mounts, and again whenever its state goes unknown under it (a
+	// failed check, invalidateSaved), under the asker it mounted under
+	// (aria.fm-gt8g).
+	asker := s.asker
+	ui.Watch(s.when(func() bool { _, known := s.isSaved(libTrack, trackID); return known }), func(known, _ bool) {
+		if known {
+			return
+		}
+		defer s.asking(asker)()
+		s.ensureKnown(libTrack, trackID)
+	})
 	saved := s.when(func() bool { v, _ := s.isSaved(libTrack, trackID); return v })
 	label := func() string {
 		if saved() {

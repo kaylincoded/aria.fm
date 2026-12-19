@@ -73,9 +73,21 @@ type artwork struct {
 	tick  uint64
 	refs  map[string]int
 	live  bool
-	shown int64
-	peak  int64
-	frame uint64
+	// post runs a function on the window's main thread at its next turn,
+	// taken from the first element that takes a reference (onScreen); and
+	// sweeping that a sweep of what was given back waits there. An element
+	// made again in the same turn (a list row rebuilt, a Dynamic's remake)
+	// gives its reference back and takes it again at once: that is one
+	// mount, as v0.11's frame-to-frame asking made it, and the sweep after
+	// the turn finds it still drawn (aria.fm-gt8g).
+	// left are the keys given back since the last sweep, which a take
+	// before it continues rather than mounts anew.
+	post     func(func())
+	sweeping bool
+	left     map[string]bool
+	shown    int64
+	peak     int64
+	frame    uint64
 	// scale is how many of the window's pixels a DIP is, which the painter
 	// tells (watch); 0 before the first frame is painted. growing are the
 	// covers being decoded again for a larger box than the one in hand
@@ -123,6 +135,7 @@ func newArtwork(update func(func())) *artwork {
 		limit:        artCacheLimit,
 		growing:      map[string]int{},
 		refs:         map[string]int{},
+		left:         map[string]bool{},
 		failed:       map[string]*artFail{},
 		asked:        map[string]uint64{},
 		noFrost:      map[string]bool{},
@@ -190,10 +203,11 @@ func (a *artwork) take(key string) (release func()) {
 			a.shown += h.cost
 			a.peak = max(a.peak, a.shown)
 		}
-		if f := a.failed[key]; f != nil {
+		if f := a.failed[key]; f != nil && !a.left[key] {
 			delete(a.failed, key)
 			a.start(key, f.job)
 		}
+		delete(a.left, key)
 	}
 	done := false
 	return func() {
@@ -208,20 +222,53 @@ func (a *artwork) take(key string) (release func()) {
 		if h := a.held[key]; h != nil {
 			a.shown -= h.cost
 		}
+		if a.post != nil {
+			a.left[key] = true
+		}
 		a.trim()
+		a.sweep()
+	}
+}
+
+// sweep drops the palettes over their limit and the failures nothing draws
+// (forget), at the window's next turn when there is a window to wait on:
+// what was given back and taken again in the meantime is still drawn.
+func (a *artwork) sweep() {
+	if a.post == nil {
 		a.trimPalettes()
 		a.forget()
+		return
 	}
+	if a.sweeping {
+		return
+	}
+	a.sweeping = true
+	a.post(func() {
+		a.sweeping = false
+		clear(a.left)
+		a.trimPalettes()
+		a.forget()
+	})
 }
 
 // onScreen takes url for the element being made, until its cleanup.
 func (a *artwork) onScreen(url string) {
+	a.window()
 	ui.OnCleanup(a.take(url))
+}
+
+// window takes the post of the window the element being made is in, the
+// first time: what sweep waits on.
+func (a *artwork) window() {
+	if a.post == nil {
+		a.post = ui.Current().Post
+	}
 }
 
 // onScreenAt is onScreen for a URL that changes: the reference moves to
 // each new one, and goes with the element.
 func (a *artwork) onScreenAt(url func() string) {
+	a.window()
 	release := func() {}
 	ui.Watch(url, func(u, _ string) {
 		next := a.take(u)

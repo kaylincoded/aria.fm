@@ -74,14 +74,14 @@ func measureLongList(t *testing.T, n int, limit time.Duration) longList {
 	testShell = s
 	var builds atomic.Int64
 	tt := ui.NewTester(func() { builds.Add(1); s.view() }, 1280, 800)
-	loadFixture(s, tt.Now(), true)
+	loadFixture(s, testNow(tt), true)
 	settle(tt)
 	frame := func() time.Duration {
 		var best time.Duration
 		for i := range 3 {
 			before := builds.Load()
 			start := time.Now()
-			tt.Move(float32(600+i), 400) // the cheapest thing that builds the view
+			tt.MoveTo(ui.Point{X: float32(600 + i), Y: 400}) // the cheapest thing that builds the view
 			d := time.Since(start)
 			if k := builds.Load() - before; k > 0 {
 				d /= time.Duration(k)
@@ -95,13 +95,13 @@ func measureLongList(t *testing.T, n int, limit time.Duration) longList {
 	out := longList{n: n, base: frame()}
 	// Open it, and time until the page has stopped asking for work.
 	start, b0 := time.Now(), builds.Load()
-	s.navigate(route{kind: "playlist", id: "big"})
+	onShell(s, tt, func() { s.navigate(route{kind: "playlist", id: "big"}) })
 	tt.Frame()
 	quiet, deadline := 0, time.Now().Add(limit)
 	for quiet < 3 && time.Now().Before(deadline) {
 		select {
 		case fn := <-testUpdates:
-			fn()
+			landUpdate(fn)
 			tt.Frame()
 			quiet = 0
 		case <-time.After(60 * time.Millisecond):
@@ -116,7 +116,7 @@ func measureLongList(t *testing.T, n int, limit time.Duration) longList {
 			out.rows++
 		}
 	}
-	s.navigate(route{kind: "artist", id: "ar-dayseeker"})
+	onShell(s, tt, func() { s.navigate(route{kind: "artist", id: "ar-dayseeker"}) })
 	settle(tt)
 	tt.Advance(time.Second)
 	settle(tt)
@@ -178,7 +178,7 @@ func openLong(t *testing.T, n int) (*Shell, *ui.Tester, *longBackend, *playlistS
 	b.calls = make(chan string, 256)
 	s.b = b
 	r := route{kind: "playlist", id: "big"}
-	s.navigate(r)
+	onShell(s, tt, func() { s.navigate(r) })
 	restPage(tt)
 	return s, tt, b, pageState(s, r, func() *playlistState { return nil })
 }
@@ -208,13 +208,13 @@ func TestWindowedRowsKeepTheirBehavior(t *testing.T) {
 	}
 	// Somewhere in the middle, by the wheel.
 	for range 12 {
-		tt.Wheel(900, 400, 0, 1000)
+		tt.Wheel(ui.Point{X: 900, Y: 400}, 0, 1000, false, 0)
 		settle(tt)
 	}
 	restPage(tt)
 	rows := longRows(tt)
 	if len(rows) == 0 || len(rows) > 40 || rows[0] < 100 {
-		t.Fatalf("after scrolling the list built rows %v (Y %v)", rows, st.scroll.Y)
+		t.Fatalf("after scrolling the list built rows %v (Y %v)", rows, st.scroll.Y())
 	}
 	// A row in the middle of the window: the built ones run two past each
 	// edge.
@@ -227,21 +227,21 @@ func TestWindowedRowsKeepTheirBehavior(t *testing.T) {
 	}
 	drain(b.calls)
 	// Beside the title, where a click plays the row.
-	tt.ClickAt(row.X+0.4*row.W, row.Y+row.H/2)
+	tt.ClickAt(ui.Point{X: row.X + 0.4*row.W, Y: row.Y + row.H/2})
 	if got := takeCalls(tt, b.calls); !hasCall(got, "play-context") {
 		t.Errorf("a click on %q called %q", name, got)
 	}
 	if s.pendingPlayURI != uri {
 		t.Errorf("a click on %q marked %q pending", name, s.pendingPlayURI)
 	}
-	tt.RightClickAt(row.X+0.4*row.W, row.Y+row.H/2)
+	tt.RightClickAt(ui.Point{X: row.X + 0.4*row.W, Y: row.Y + row.H/2})
 	settle(tt)
 	for _, want := range []string{"Add to playlist", "Go to radio", "View credits"} {
 		if !tt.HasText(want) {
 			t.Errorf("the menu of %q lacks %q", name, want)
 		}
 	}
-	s.closeMenu()
+	onShell(s, tt, func() { s.closeMenu() })
 	settle(tt)
 	// The heart of that row, and no other.
 	hearts := 0
@@ -254,13 +254,13 @@ func TestWindowedRowsKeepTheirBehavior(t *testing.T) {
 		t.Fatalf("%d rows are liked before any was", hearts)
 	}
 	// The heart, left of the duration and its margin (aria.fm-kifv).
-	tt.ClickAt(row.X+row.W-126, row.Y+row.H/2)
+	tt.ClickAt(ui.Point{X: row.X + row.W - 126, Y: row.Y + row.H/2})
 	settle(tt)
 	if saved, _ := s.isSaved(libTrack, fmt.Sprintf("big-%d", mid)); !saved {
 		t.Errorf("the heart of %q did not save it", name)
 	}
 	// The end of the list.
-	st.scroll.Y = math.MaxFloat32
+	st.scroll.ScrollTo(0, math.MaxFloat32)
 	restPage(tt)
 	rows = longRows(tt)
 	if len(rows) == 0 || rows[len(rows)-1] != n-1 || len(rows) > 40 {
@@ -276,17 +276,14 @@ func TestWindowedRowsKeepTheirBehavior(t *testing.T) {
 // share their state, and a click fires both.)
 func TestHeadedListKeysCarryThePosition(t *testing.T) {
 	RegisterFonts()
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-	var st ui.ListState
 	s := &Shell{art: newArtwork(func(func()) {})}
 	clicked := map[int]int{}
+	same := func(int) string { return "track:same" }
 	tt := ui.NewTester(func() {
-		s.headedList(&st, 5,
-			func(int) string { return "track:same" },
+		s.headedList(func() int { return 5 }, same,
 			func() { ui.Text("head") },
 			func(i int) {
 				b := ui.ButtonBase().Key("row").Label(fmt.Sprintf("row %d", i))
-				// TODO(mygo 1.0): this handler changes clicked[i], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				b.OnClick(func() {
 					clicked[i]++
 				})
@@ -294,6 +291,7 @@ func TestHeadedListKeysCarryThePosition(t *testing.T) {
 			},
 			func() { ui.Text("tail") }).Style(style.Grow(1))
 	}, 400, 600)
+	checksReactivity(t, tt)
 	tt.Frame()
 	for _, want := range []string{"head", "row 0", "row 4", "tail"} {
 		if !tt.HasText(want) {
@@ -307,13 +305,17 @@ func TestHeadedListKeysCarryThePosition(t *testing.T) {
 	if len(clicked) != 1 || clicked[3] != 1 {
 		t.Errorf("a click on row 3 fired %v", clicked)
 	}
-	keys := map[any]bool{}
-	for i := range 7 {
-		k := st.Key(i)
-		if keys[k] {
-			t.Errorf("row %d shares the key %v", i, k)
+	// The list's keys, which mygo 1.0's List keeps to itself where v0.11's
+	// ListState told them (st.Key): the slots headedList keys its rows by.
+	keys := map[string]bool{}
+	for i, sl := range headedSlots(5, same, true) {
+		if keys[sl.key] {
+			t.Errorf("row %d shares the key %v", i, sl.key)
 		}
-		keys[k] = true
+		keys[sl.key] = true
+	}
+	if len(keys) != 7 {
+		t.Errorf("%d keys for a head, five rows and a tail", len(keys))
 	}
 }
 
@@ -332,28 +334,28 @@ func TestCoveredPageIsNotBuiltAndKeepsItsPlace(t *testing.T) {
 		s, tt, _ := newTestShell(t, 1100, 420, true)
 		builds := 0
 		draw := pages[c.r.kind]
-		pages[c.r.kind] = func(s *Shell, r route, w float32) { builds++; draw(s, r, w) }
+		pages[c.r.kind] = func(s *Shell, r route) { builds++; draw(s, r) }
 		t.Cleanup(func() { pages[c.r.kind] = draw })
-		s.navigate(c.r)
+		onShell(s, tt, func() { s.navigate(c.r) })
 		restPage(tt)
-		tt.Wheel(700, 250, 0, 300)
+		tt.Wheel(ui.Point{X: 700, Y: 250}, 0, 300, false, 0)
 		restPage(tt)
 		was, ok := tt.Find(c.mark)
 		if !ok {
 			t.Fatalf("%s: no %q once scrolled: %q", c.r.kind, c.mark, tt.Texts())
 		}
-		s.navigate(route{kind: "show", id: "placeholder"})
+		onShell(s, tt, func() { s.navigate(route{kind: "show", id: "placeholder"}) })
 		restPage(tt)
 		before := builds
 		for range 10 {
-			tt.Move(600, 200)
-			tt.Move(601, 201)
+			tt.MoveTo(ui.Point{X: 600, Y: 200})
+			tt.MoveTo(ui.Point{X: 601, Y: 201})
 		}
 		tt.Advance(time.Second)
 		if builds != before {
 			t.Errorf("%s: built %d times while it lay under another page", c.r.kind, builds-before)
 		}
-		s.nav.back()
+		onShell(s, tt, func() { s.nav.back() })
 		restPage(tt)
 		now, ok := tt.Find(c.mark)
 		if !ok || now != was {
@@ -380,7 +382,7 @@ func TestQueueListIsWindowedAndReopensAtTheTop(t *testing.T) {
 		q.Queue = append(q.Queue, longTrack(i))
 	}
 	s.b = &longQueue{fixture: s.b.(*fixture), q: q}
-	s.queueOpen = true
+	onShell(s, tt, func() { s.queueOpen = true })
 	restPage(tt)
 	for _, want := range []string{"NOW PLAYING", "NEXT UP", "Track 0"} {
 		if !tt.HasText(want) {
@@ -390,14 +392,14 @@ func TestQueueListIsWindowedAndReopensAtTheTop(t *testing.T) {
 	if rows := longRows(tt); len(rows) > 40 {
 		t.Errorf("the queue built %d of its 2,000 rows", len(rows))
 	}
-	tt.Wheel(1200, 400, 0, 3000)
+	tt.Wheel(ui.Point{X: 1200, Y: 400}, 0, 3000, false, 0)
 	restPage(tt)
 	if rows := longRows(tt); len(rows) == 0 || rows[0] == 0 || len(rows) > 40 {
 		t.Fatalf("the wheel did not move the queue: rows %v", rows)
 	}
-	s.queueOpen = false
+	onShell(s, tt, func() { s.queueOpen = false })
 	restPage(tt)
-	s.queueOpen = true
+	onShell(s, tt, func() { s.queueOpen = true })
 	restPage(tt)
 	if rows := longRows(tt); len(rows) == 0 || rows[0] != 0 || !tt.HasText("NOW PLAYING") {
 		t.Errorf("the reopened queue is not at its top: rows %v", rows)
@@ -424,7 +426,7 @@ func (m *manyResults) Search(string, []string, int, int) (*sdk.SearchResponse, e
 func TestSearchFieldFocusesAsThePageAppearsOnly(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 420, false)
 	s.b = &manyResults{fixture: s.b.(*fixture)}
-	s.nav.reset("search")
+	onShell(s, tt, func() { s.nav.reset("search") })
 	settle(tt)
 	typeSearch(tt, "da", searchDebounce)
 	restPage(tt)
@@ -440,15 +442,15 @@ func TestSearchFieldFocusesAsThePageAppearsOnly(t *testing.T) {
 	if !ok {
 		t.Fatalf("no row for %q", p.results.tracks[1].Name)
 	}
-	tt.ClickAt(row.X+0.4*row.W, row.Y+row.H/2)
+	tt.ClickAt(ui.Point{X: row.X + 0.4*row.W, Y: row.Y + row.H/2})
 	restPage(tt)
 	// Down past the field, and back.
-	tt.Wheel(900, 300, 0, 5000)
+	tt.Wheel(ui.Point{X: 900, Y: 300}, 0, 5000, false, 0)
 	restPage(tt)
 	if tt.HasText("Search") && func() bool { _, ok := tt.Find("Artists, albums, tracks, playlists…"); return ok }() {
 		t.Fatalf("the field is still built at the end of the list; nothing to check")
 	}
-	tt.Wheel(900, 300, 0, -5000)
+	tt.Wheel(ui.Point{X: 900, Y: 300}, 0, -5000, false, 0)
 	restPage(tt)
 	tt.Type("x")
 	restPage(tt)
@@ -464,7 +466,7 @@ func TestSearchFieldFocusesAsThePageAppearsOnly(t *testing.T) {
 func TestSearchRefocusesOnReturnFromFarDownTheList(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 420, false)
 	s.b = &manyResults{fixture: s.b.(*fixture)}
-	s.nav.reset("search")
+	onShell(s, tt, func() { s.nav.reset("search") })
 	settle(tt)
 	typeSearch(tt, "da", searchDebounce)
 	restPage(tt)
@@ -473,16 +475,16 @@ func TestSearchRefocusesOnReturnFromFarDownTheList(t *testing.T) {
 	if !ok {
 		t.Fatalf("no row for %q", p.results.tracks[1].Name)
 	}
-	tt.ClickAt(row.X+0.4*row.W, row.Y+row.H/2) // the focus leaves the field
+	tt.ClickAt(ui.Point{X: row.X + 0.4*row.W, Y: row.Y + row.H/2}) // the focus leaves the field
 	restPage(tt)
-	tt.Wheel(900, 300, 0, 5000)
+	tt.Wheel(ui.Point{X: 900, Y: 300}, 0, 5000, false, 0)
 	restPage(tt)
 	if _, ok := tt.Find("Artists, albums, tracks, playlists…"); ok || p.focused {
 		t.Fatalf("the field is still built or focused at the end of the list; nothing to check")
 	}
-	s.navigate(route{kind: "album", id: "al-1"})
+	onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	restPage(tt)
-	s.nav.back()
+	onShell(s, tt, func() { s.nav.back() })
 	restPage(tt)
 	if !p.focused {
 		t.Errorf("back on Search, the field did not take the focus")

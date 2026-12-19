@@ -17,7 +17,7 @@ import (
 // the context menu's item through its own handler, which confirms.
 func TestQueueingConfirmsOnlyFromTheMenu(t *testing.T) {
 	s, tt, calls := newTestShell(t, 1280, 800, false)
-	s.addToQueue("spotify:track:x")
+	onShell(s, tt, func() { s.addToQueue("spotify:track:x") })
 	if got := next(t, calls); got != "queue" {
 		t.Fatalf("called %q", got)
 	}
@@ -203,7 +203,7 @@ func rowsItem(items []menuItem, label string) *menuItem {
 func TestOpenAlbumMenuFollowsTheSavedCheck(t *testing.T) {
 	s, tt, calls, rb := rowsShell(t, 1280, 800, false)
 	rb.albumsSaved = true // the listener HAS this album
-	s.navigate(route{kind: "album", id: "al-2"})
+	onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-2"}) })
 	settle(tt)
 	if err := tt.RightClick("Dark Sun"); err != nil {
 		t.Fatal(err)
@@ -241,7 +241,7 @@ func TestOpenAlbumMenuFollowsTheSavedCheck(t *testing.T) {
 func TestOpenArtistMenuFollowsTheFollowCheck(t *testing.T) {
 	s, tt, calls, rb := rowsShell(t, 1280, 800, false)
 	rb.artistsFollowed = true
-	s.navigate(route{kind: "artist", id: fixtureArtistID})
+	onShell(s, tt, func() { s.navigate(route{kind: "artist", id: fixtureArtistID}) })
 	settle(tt)
 	if err := tt.RightClick("ARTIST"); err != nil {
 		t.Fatal(err)
@@ -270,7 +270,7 @@ func TestOpenArtistMenuFollowsTheFollowCheck(t *testing.T) {
 // session's first track menu opens before the playlists are listed.
 func TestOpenTrackMenuFillsItsPlaylists(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.forget("user:playlists") // a session whose first menu this is
+	onShell(s, tt, func() { s.forget("user:playlists") }) // a session whose first menu this is
 	if err := tt.RightClick("Neon Grave"); err != nil {
 		t.Fatal(err)
 	}
@@ -292,9 +292,9 @@ func TestOpenTrackMenuFillsItsPlaylists(t *testing.T) {
 // userContext's notify re-runs the factory.
 func TestOpenPlaylistMenuLearnsItIsTheListeners(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
-	s.navigate(route{kind: "playlist", id: "pl-1"})
+	onShell(s, tt, func() { s.navigate(route{kind: "playlist", id: "pl-1"}) })
 	settle(tt)
-	s.forget("user:id") // a session that hasn't asked who the listener is
+	onShell(s, tt, func() { s.forget("user:id") }) // a session that hasn't asked who the listener is
 	if err := tt.RightClick("Late Night Drive"); err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func TestOpenPlaylistMenuLearnsItIsTheListeners(t *testing.T) {
 func TestOpenMenuDoesNotRepeatAFailedCheck(t *testing.T) {
 	s, tt, _, rb := rowsShell(t, 1280, 800, false)
 	rb.checkErr = errors.New("429: slow down")
-	s.navigate(route{kind: "album", id: "al-2"})
+	onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-2"}) })
 	settle(tt)
 	if err := tt.RightClick("Dark Sun"); err != nil {
 		t.Fatal(err)
@@ -326,7 +326,7 @@ pump:
 	for {
 		select {
 		case fn := <-testUpdates:
-			fn()
+			landUpdate(fn)
 			tt.Frame()
 		case <-deadline:
 			break pump

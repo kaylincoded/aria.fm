@@ -46,18 +46,7 @@ type listSlot struct {
 // back the covers of the rows its first frame built (firstRows); give the
 // list .EstimatedRowHeight(56) where its rows are tracks.
 func (s *Shell) headedList(n func() int, key func(i int) string, head func(), row func(i int), tail func()) *ui.ListElement[listSlot, string] {
-	slots := bind(s, func() []listSlot {
-		count := n()
-		out := make([]listSlot, 0, count+2)
-		out = append(out, listSlot{i: -1, key: "head"})
-		for i := range count {
-			out = append(out, listSlot{i: i, key: key(i) + "#" + itoa(i)})
-		}
-		if tail != nil {
-			out = append(out, listSlot{i: -2, key: "tail"})
-		}
-		return out
-	})
+	slots := bind(s, func() []listSlot { return headedSlots(n(), key, tail != nil) })
 	return ui.List(slots, func(sl listSlot) string { return sl.key }, func(sl listSlot, _ ui.ListRow) {
 		switch sl.i {
 		case -1:
@@ -68,6 +57,20 @@ func (s *Shell) headedList(n func() int, key func(i int) string, head func(), ro
 			row(sl.i)
 		}
 	})
+}
+
+// headedSlots are a headedList's rows: the header, n rows under their
+// item's key and position, and the tail when there is one.
+func headedSlots(n int, key func(i int) string, tail bool) []listSlot {
+	out := make([]listSlot, 0, n+2)
+	out = append(out, listSlot{i: -1, key: "head"})
+	for i := range n {
+		out = append(out, listSlot{i: i, key: key(i) + "#" + itoa(i)})
+	}
+	if tail {
+		out = append(out, listSlot{i: -2, key: "tail"})
+	}
+	return out
 }
 
 // skeletonList is SkeletonRows in a track list's place, spaced as its rows

@@ -95,7 +95,7 @@ func TestLineBoxesMatchTheFrontend(t *testing.T) {
 
 	t.Run("palette", func(t *testing.T) {
 		s, tt, _ := newTestShell(t, 1280, 800, false)
-		s.openPalette()
+		onShell(s, tt, func() { s.openPalette() })
 		settleMotion(tt)
 		panel := found(t, tt, "Command palette")
 		check("a command row (py-2.5 text-sm), was 38:", found(t, tt, "Go to Library").H, 40)
@@ -116,7 +116,7 @@ func TestLineBoxesMatchTheFrontend(t *testing.T) {
 
 	t.Run("album", func(t *testing.T) {
 		s, tt, _ := newTestShell(t, 1280, 800, false)
-		s.navigate(route{kind: "album", id: "al-1"})
+		onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 		settleMotion(tt)
 		check("the hero's Play (py-2 text-sm), was 34:", found(t, tt, "Play").H, 36)
 	})
@@ -128,13 +128,7 @@ func TestLineBoxesMatchTheFrontend(t *testing.T) {
 // wide, aria.fm-i24e.19.38).
 func TestTextIsTrackedAsTheBody(t *testing.T) {
 	plain := func(text string, size float32) float32 {
-		var w float32
-		tt := ui.NewTester(func() {
-			c := ui.Current()
-			// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-			w, _ = c.MeasureText(0, ui.Span{Text: text, Style: style.Of(style.Font(fontSans), style.FontSize(size))})
-		}, 100, 100)
-		tt.Frame()
+		w := ui.ShapeText(text, style.Of(style.Font(fontSans), style.FontSize(size)), 0).Width
 		return w
 	}
 	_, tt, _ := newTestShell(t, 1100, 800, false)
@@ -149,7 +143,7 @@ func TestTextIsTrackedAsTheBody(t *testing.T) {
 	// (aria.fm-0hrx.34): two at 360 wide are about as wide as the 0.8.x
 	// app's five at 1100, which cut the name.
 	s, tt, _ := newTestShell(t, 360, 1200, false)
-	s.tab = "albums"
+	onShell(s, tt, func() { s.tab = "albums" })
 	settleMotion(tt)
 	const name = "Nothing Lasts Forever"
 	// The card, less its p-2, is the room the name has.
@@ -367,13 +361,7 @@ func TestStageHeadlinesStandInTheFrontendsLines(t *testing.T) {
 					t.Errorf("the headline is %.2f tall: %d lines of %.2f are %.2f", box.H, len(lines), z.line, want)
 				}
 				width := func(text string) float32 {
-					var w float32
-					m := ui.NewTester(func() {
-						c := ui.Current()
-						// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-						w, _ = c.MeasureText(0, ui.Span{Text: text, Style: style.Of(style.Font(fontSans), style.FontSize(css.px), style.FontWeight(style.Weight(st.weight)), style.LetterSpacing(st.tracking*css.px))})
-					}, 100, 100)
-					m.Frame()
+					w := ui.ShapeText(text, style.Of(style.Font(fontSans), style.FontSize(css.px), style.FontWeight(style.Weight(st.weight)), style.LetterSpacing(st.tracking*css.px)), 0).Width
 					return w * win.zoom
 				}
 				lum := func(c style.Color) float32 { return 0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B) }

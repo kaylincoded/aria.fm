@@ -98,6 +98,8 @@ func (s *Shell) cardGrid(n func() int, key func(i int) string, card func(i int),
 	}).Style(style.Grow(1), pad, style.Gap(cardGap))
 	if st != nil {
 		list.TrackScroll(st)
+		gridRows[st] = list.Visible
+		ui.OnCleanup(func() { delete(gridRows, st) })
 	}
 	list.Focusable().Children(func() {
 		if empty != nil {
@@ -105,6 +107,21 @@ func (s *Shell) cardGrid(n func() int, key func(i int) string, card func(i int),
 		}
 	})
 	return list.Element
+}
+
+// gridRows answers, for a grid's scroll state, the rows its list has in
+// view, first to last: what v0.11's ui.ListState told of itself, which the
+// tests of the covers a grid asks for read (aria.fm-gt8g). Main thread
+// only, as the grids are.
+var gridRows = map[*ui.ScrollState]func() (first, last int){}
+
+// visibleRows is the rows the grid kept by st has in view, first to last;
+// last < first while it shows none or is not mounted.
+func visibleRows(st *ui.ScrollState) (first, last int) {
+	if f := gridRows[st]; f != nil {
+		return f()
+	}
+	return 0, -1
 }
 
 // cardRows is Grid for a page that holds its own scroll and knows its

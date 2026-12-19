@@ -186,9 +186,10 @@ func newRoomyShell(t *testing.T, w, h int) (*Shell, *ui.Tester) {
 	settlesFor(t)
 	s.art.images = &sizedCovers{}
 	s.art.client = &http.Client{Transport: offline{}}
-	tt := ui.NewTester(s.view, w, h)
-	loadFixture(s, tt.Now(), false)
+	tt, start := newTesterNow(s.view, w, h)
+	fixtureOn(s, start, false)
 	settle(tt)
+	checksReactivity(t, tt)
 	return s, tt
 }
 
@@ -197,8 +198,10 @@ var artSurfaces = []struct {
 	name string
 	show func(t *testing.T, s *Shell, tt *ui.Tester)
 }{
-	{"Library > Albums", func(_ *testing.T, s *Shell, _ *ui.Tester) { s.selectTab("albums") }},
-	{"an artist page", func(_ *testing.T, s *Shell, _ *ui.Tester) { s.navigate(route{kind: "artist", id: fixtureArtistID}) }},
+	{"Library > Albums", func(_ *testing.T, s *Shell, tt *ui.Tester) { onShell(s, tt, func() { s.selectTab("albums") }) }},
+	{"an artist page", func(_ *testing.T, s *Shell, tt *ui.Tester) {
+		onShell(s, tt, func() { s.navigate(route{kind: "artist", id: fixtureArtistID}) })
+	}},
 	{"the palette, searching", func(t *testing.T, s *Shell, tt *ui.Tester) {
 		if err := tt.Click("Search"); err != nil {
 			t.Fatal(err)

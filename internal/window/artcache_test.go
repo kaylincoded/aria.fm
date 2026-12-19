@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"aria.fm/pkg/types"
@@ -205,8 +204,10 @@ func coverAlbums(n int) []types.Album {
 
 // onScreen is what the cache counts for the bitmaps the last frames used.
 func onScreen(a *artwork) (cost int64, n int) {
-	for _, h := range a.held {
-		if !h.pinned && h.frame+1 >= a.frame {
+	// On screen is what a mounted element holds a reference to (take),
+	// where v0.11 went by the frame a bitmap was last used on (aria.fm-gt8g).
+	for key, h := range a.held {
+		if !h.pinned && a.refs[key] > 0 {
 			cost += h.cost
 			n++
 		}
@@ -249,7 +250,7 @@ func TestArtCacheKeepsWhatIsOnScreenAndDropsTheRest(t *testing.T) {
 	src := serveCovers(s.art, 640)
 	s.art.limit = 4 * coverCost(171) // a row's worth: less than the window shows
 	before := heapMiB()
-	s.selectTab("albums")
+	onShell(s, tt, func() { s.selectTab("albums") })
 	coversIn(t, tt, s.art)
 	shown, cards := onScreen(s.art)
 	if cards < 8 || shown <= s.art.limit {
@@ -273,7 +274,7 @@ func TestArtCacheKeepsWhatIsOnScreenAndDropsTheRest(t *testing.T) {
 
 	// To the end of the grid: all of it fetched, little of it kept.
 	for range 60 {
-		tt.Scroll(640, 500, 0, 600)
+		tt.Scroll(ui.Point{X: 640, Y: 500}, 0, 600)
 		alive(tt, 30*time.Millisecond)
 	}
 	coversIn(t, tt, s.art)
@@ -296,7 +297,7 @@ func TestArtCacheKeepsWhatIsOnScreenAndDropsTheRest(t *testing.T) {
 	if s.art.m[first] != nil {
 		t.Fatal("the first cover is still decoded at the end of the grid")
 	}
-	s.tabList("albums").ScrollTo(0, style.Start)
+	s.tabList("albums").ScrollTo(0, 0)
 	coversIn(t, tt, s.art)
 	shot(t, tt, "artcache-grid-back-at-the-top")
 	if s.art.m[first] == nil || src.fetches(first) != 2 {
@@ -323,9 +324,9 @@ func TestArtCacheHoldsHoverWarmsToTheLimit(t *testing.T) {
 	const n = 60
 	for i := range n {
 		id := fmt.Sprintf("hover-%d", i)
-		s.warmAlbum(id) // the hovered frame
+		onShell(s, tt, func() { s.warmAlbum(id) }) // the hovered frame
 		settle(tt)
-		s.warmAlbum(id) // the frame after the album landed
+		onShell(s, tt, func() { s.warmAlbum(id) }) // the frame after the album landed
 		settle(tt)
 	}
 	if got := len(s.cache); got < n {
@@ -347,11 +348,11 @@ const gridOverscan = 2
 // one the albums grid shows hold, and how many with the overscan after it.
 func gridCovers(t *testing.T, s *Shell, src *coverSource, n int) (fetched, shown, built int) {
 	t.Helper()
-	first, last := s.tabList("albums").Visible()
+	first, last := visibleRows(s.tabList("albums"))
 	if last < first {
 		t.Fatal("the grid shows no row")
 	}
-	cols := s.pageColumns(1280)
+	cols := s.pageColumns()
 	src.mu.Lock()
 	defer src.mu.Unlock()
 	return len(src.n), min(n, (last+1)*cols), min(n, (last+1+gridOverscan)*cols)
@@ -366,7 +367,7 @@ func TestGridAsksOnlyForTheCoversOfTheRowsItShows(t *testing.T) {
 	const n = 120
 	s, tt, _ := newFlakyShell(t, 1280, 800, true, func(b *flaky) { b.albums = coverAlbums(n) })
 	src := serveCovers(s.art, 64)
-	s.selectTab("albums")
+	onShell(s, tt, func() { s.selectTab("albums") })
 	coversIn(t, tt, s.art)
 	fetched, shown, built := gridCovers(t, s, src, n)
 	if fetched < shown || fetched > built {
@@ -379,7 +380,7 @@ func TestGridAsksOnlyForTheCoversOfTheRowsItShows(t *testing.T) {
 	}
 
 	// A notch of the wheel: the rows that came into the overscan, no more.
-	tt.Scroll(640, 500, 0, 300)
+	tt.Scroll(ui.Point{X: 640, Y: 500}, 0, 300)
 	coversIn(t, tt, s.art)
 	before := built
 	fetched, shown, built = gridCovers(t, s, src, n)
@@ -400,15 +401,15 @@ func TestGridOpenedBeforeItsAlbumsLandAsksOnlyForItsRows(t *testing.T) {
 		b.down["GetSavedAlbumsAll"] = true
 	})
 	src := serveCovers(s.art, 64)
-	s.selectTab("albums")
+	onShell(s, tt, func() { s.selectTab("albums") })
 	settle(tt)
 	if all, loaded := s.savedAlbums(); loaded || len(all) > 0 {
 		t.Fatal("the albums loaded with their call down")
 	}
 	b.fail(false, "GetSavedAlbumsAll")
-	s.selectTab("songs")
+	onShell(s, tt, func() { s.selectTab("songs") })
 	settle(tt)
-	s.selectTab("albums") // a new mount asks again
+	onShell(s, tt, func() { s.selectTab("albums") }) // a new mount asks again
 	coversIn(t, tt, s.art)
 	fetched, shown, built := gridCovers(t, s, src, n)
 	if fetched < shown || fetched > built {
@@ -529,7 +530,7 @@ func TestPalettesDropTheLeastRecentlyUsed(t *testing.T) {
 func TestHeroPaletteStaysWhileOthersAreWalked(t *testing.T) {
 	s, tt, _ := newTestShell(t, 1280, 800, false)
 	serveCovers(s.art, 16)
-	s.navigate(route{kind: "album", id: "al-1"})
+	onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	settle(tt)
 	hero := s.hero().shown
 	if hero == "" || s.art.palettes[hero].p == nil {

@@ -2,11 +2,10 @@ package window
 
 import (
 	"fmt"
+	"math"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/style"
 
 	"aria.fm/pkg/types"
 )
@@ -65,7 +64,7 @@ func TestPagerFailedPageIsAskedForOncePerArrival(t *testing.T) {
 	}
 	down.Store(true)
 	before := b.count("GetSavedTracks")
-	s.songs.list.ScrollTo(len(s.songs.tracks)-1, style.End)
+	s.songs.list.ScrollTo(0, math.MaxFloat32)
 	alive(tt, time.Second)
 	if n := b.count("GetSavedTracks") - before; n != 1 {
 		t.Fatalf("a failed page was asked for %d times in a second with the end in view, want 1", n)
@@ -74,18 +73,18 @@ func TestPagerFailedPageIsAskedForOncePerArrival(t *testing.T) {
 		t.Errorf("failed=%v with %d error toasts, want one of each", s.songs.failed, errorToasts(s))
 	}
 	// Up and back down, still failing: one more, not a loop.
-	s.songs.list.ScrollTo(0, style.Start)
+	s.songs.list.ScrollTo(0, 0)
 	alive(tt, 200*time.Millisecond)
-	s.songs.list.ScrollTo(len(s.songs.tracks)-1, style.End)
+	s.songs.list.ScrollTo(0, math.MaxFloat32)
 	alive(tt, time.Second)
 	if n := b.count("GetSavedTracks") - before; n != 2 {
 		t.Fatalf("returning to the end made %d requests in all, want 2", n)
 	}
 	// The backend recovers; the next arrival loads the page.
 	down.Store(false)
-	s.songs.list.ScrollTo(0, style.Start)
+	s.songs.list.ScrollTo(0, 0)
 	settle(tt)
-	s.songs.list.ScrollTo(len(s.songs.tracks)-1, style.End)
+	s.songs.list.ScrollTo(0, math.MaxFloat32)
 	settle(tt)
 	if len(s.songs.tracks) != 2*savedTracksPageSize || s.songs.failed {
 		t.Errorf("after recovery the list holds %d tracks (failed=%v), want %d", len(s.songs.tracks), s.songs.failed, 2*savedTracksPageSize)

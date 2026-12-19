@@ -92,7 +92,7 @@ func TestMenuTakesTheKeyboardOnAPage(t *testing.T) {
 	for _, page := range []string{"library", "album"} {
 		s, tt, _ := newTestShell(t, 1280, 800, false)
 		if page == "album" {
-			s.navigate(route{kind: "album", id: "al-2"})
+			onShell(s, tt, func() { s.navigate(route{kind: "album", id: "al-2"}) })
 			settle(tt)
 		}
 		openRowMenu(t, s, tt, "Neon Grave")
@@ -212,7 +212,7 @@ func TestMenuRestingPointerDoesNotPinTheActiveRow(t *testing.T) {
 	openRowMenu(t, s, tt, "Neon Grave")
 	queue := menuRowIndex(t, s, "Add to queue")
 	r := menuRowRect(t, s, tt, "Add to queue")
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	settle(tt)
 	if s.menu.active != queue {
 		t.Fatalf("the pointer on Add to queue made row %d active, want %d", s.menu.active, queue)
@@ -238,7 +238,7 @@ func glide(tt *ui.Tester, x0, y0, x1, y1 float32) {
 	for i := 1; i <= steps; i++ {
 		f := float32(i) / steps
 		tt.Advance(20 * time.Millisecond)
-		tt.Move(x0+(x1-x0)*f, y0+(y1-y0)*f)
+		tt.MoveTo(ui.Point{X: x0 + (x1-x0)*f, Y: y0 + (y1-y0)*f})
 	}
 	settle(tt)
 }
@@ -256,7 +256,7 @@ func TestMenuSubmenuHoverGrace(t *testing.T) {
 	by := below.Y + below.H/2
 	hoverParent := func() {
 		t.Helper()
-		tt.Move(x-40, y)
+		tt.MoveTo(ui.Point{X: x - 40, Y: y})
 		settle(tt)
 		if tt.HasText("+ New playlist") {
 			t.Fatal("the submenu opened the moment the pointer reached its row; the TSX waits 120ms")
@@ -297,7 +297,7 @@ func TestMenuSubmenuHoverGrace(t *testing.T) {
 	}
 	// The pointer arrives in the submenu inside the grace: it stays.
 	first, _ := tt.Find("+ New playlist")
-	tt.Move(first.X+first.W/2, first.Y+first.H/2)
+	tt.MoveTo(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2})
 	settle(tt)
 	tt.Advance(400 * time.Millisecond)
 	settle(tt)
@@ -308,7 +308,7 @@ func TestMenuSubmenuHoverGrace(t *testing.T) {
 
 	// Out of the menu altogether, from the submenu: gone 220ms later, and
 	// not before.
-	tt.Move(first.X+first.W+200, first.Y+first.H/2)
+	tt.MoveTo(ui.Point{X: first.X + first.W + 200, Y: first.Y + first.H/2})
 	settle(tt)
 	tt.Advance(150 * time.Millisecond)
 	settle(tt)
@@ -337,7 +337,7 @@ func TestMenuKeysBeatAFocusedRow(t *testing.T) {
 	if !ok {
 		t.Fatalf("no Sleeptalk duration: %q", tt.Texts())
 	}
-	tt.ClickAt(dur.X-200, dur.Y+dur.H/2)
+	tt.ClickAt(ui.Point{X: dur.X - 200, Y: dur.Y + dur.H/2})
 	awaitCall(t, calls, "play-library")
 	settle(tt)
 	openRowMenu(t, s, tt, "Neon Grave")
@@ -427,7 +427,7 @@ func TestMenuSubmenuScrollsToItsLastPlaylist(t *testing.T) {
 			Owner: types.UserRef{ID: "listener", DisplayName: "Kaylin"},
 		})
 	}
-	s.forget("user:playlists")
+	onShell(s, tt, func() { s.forget("user:playlists") })
 	openRowMenu(t, s, tt, "Neon Grave")
 	if err := tt.Click("Add to playlist"); err != nil {
 		t.Fatal(err)
@@ -452,7 +452,7 @@ func TestMenuSubmenuScrollsToItsLastPlaylist(t *testing.T) {
 		if inWindow() {
 			break
 		}
-		tt.Scroll(first.X+first.W/2, 400, 0, 120)
+		tt.Scroll(ui.Point{X: first.X + first.W/2, Y: 400}, 0, 120)
 		settle(tt)
 	}
 	if !inWindow() {
@@ -511,7 +511,7 @@ func TestRootMenuIsKeptInsideTheWindowAsMeasured(t *testing.T) {
 		if at.y+(bottom-top) > 800-4 && !near1(bottom, 800-4) {
 			t.Errorf("%s: the menu's bottom edge is at y=%.1f of 800; the 0.8.x app keeps it 4 inside, at 796", at.where, bottom)
 		}
-		s.closeMenu()
+		onShell(s, tt, func() { s.closeMenu() })
 		settle(tt)
 	}
 	// Between its minimum and its maximum the card is as wide as its widest
@@ -535,7 +535,7 @@ func TestRootMenuIsKeptInsideTheWindowAsMeasured(t *testing.T) {
 	if right := row.X + row.W + 7; !near1(right, 1280-4) {
 		t.Errorf("a menu %.1f wide ends at x=%.1f of 1280; the 0.8.x app keeps it 4 inside, at 1276", row.W+14, right)
 	}
-	s.closeMenu()
+	onShell(s, tt, func() { s.closeMenu() })
 	settle(tt)
 	// One that fits stays at the pointer.
 	wideMenu(s, 300, 200)

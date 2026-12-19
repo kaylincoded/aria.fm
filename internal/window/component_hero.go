@@ -3,7 +3,6 @@ package window
 import (
 	"image"
 	"math"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -114,23 +113,29 @@ func (s *Shell) heroBackdrop(r func() route) {
 	// A new hero starts a fade from the one up; the outgoing one is dropped
 	// once the fade and its 80ms of slack are over. Reduced motion has no
 	// transition.
+	f := &h.fade
+	// step asks the fade's schedule (herofade.go) and asks again when it
+	// says to, until the outgoing hero is dropped; a newer change makes the
+	// waits of the one before it moot.
+	var step func()
+	step = func() {
+		_, _, again := f.poses(c.Now(), reduceMotion())
+		if again <= 0 {
+			return
+		}
+		at := f.at
+		c.After(again, s.act(func() {
+			if f.at == at {
+				step()
+			}
+		}))
+	}
 	ui.Watch(url, func(u, _ string) {
-		f := &h.fade
 		if u == f.to {
 			return
 		}
 		f.want(u, c.Now())
-		switch {
-		case reduceMotion():
-			f.from = ""
-		case f.from != "":
-			at := f.at
-			c.After(heroCrossfade+80*time.Millisecond, s.act(func() {
-				if f.at == at {
-					f.from = ""
-				}
-			}))
-		}
+		step()
 		s.touch()
 	})
 	layers := bind(s, func() []string {

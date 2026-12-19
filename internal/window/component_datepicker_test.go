@@ -1,6 +1,7 @@
 package window
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -25,7 +26,7 @@ func shows(tt *ui.Tester, text string) bool {
 func datesShell(t *testing.T, w int) (*Shell, *ui.Tester) {
 	t.Helper()
 	s, tt, _ := newTestShell(t, w, 800, false)
-	s.nav.reset("stats")
+	onShell(s, tt, func() { s.nav.reset("stats") })
 	arrive(tt)
 	return s, tt
 }
@@ -199,7 +200,7 @@ func TestLeavingTheCalendarChoosesNothing(t *testing.T) {
 	leave := map[string]func(){
 		"Cancel":          func() { tap(t, tt, "Cancel") },
 		"Escape":          func() { tt.Key(0, ui.KeyEscape); arrive(tt) },
-		"a press outside": func() { tt.ClickAt(300, 700); arrive(tt) },
+		"a press outside": func() { tt.ClickAt(ui.Point{X: 300, Y: 700}); arrive(tt) },
 	}
 	for how, do := range leave {
 		cal := openCustom(t, tt)
@@ -310,7 +311,7 @@ func TestAJumpReadsFromItsDayAlone(t *testing.T) {
 	tap(t, tt, "Stats")
 	tap(t, tt, "Recents")
 	st := pageState(s, route{kind: "stats"}, func() *statsState { return nil })
-	st.recents.list.ScrollToEnd()
+	st.recents.scroll.ScrollTo(0, math.MaxFloat32)
 	arrive(tt)
 	if st.recents.pages != 2 {
 		t.Fatalf("read on, the feed holds %d pages, want 2", st.recents.pages)
@@ -445,7 +446,7 @@ func TestThePeriodsFitWhateverThePeriodIsCalled(t *testing.T) {
 func TestTheCalendarFitsAShortWindow(t *testing.T) {
 	for _, w := range []int{420, 1280} {
 		s, tt, _ := newTestShell(t, w, 560, false)
-		s.nav.reset("stats")
+		onShell(s, tt, func() { s.nav.reset("stats") })
 		arrive(tt)
 		tap(t, tt, "Custom")
 		settle(tt)
@@ -463,7 +464,9 @@ func TestTheCalendarFitsAShortWindow(t *testing.T) {
 // window does. It begins at the window's edge.
 func TestTheCalendarOfAControlInAWindowsMiddle(t *testing.T) {
 	s, tt := datesShell(t, 560)
-	s.dates = datePicker{open: true, owner: "test", month: monthOf(dayNoon(tt.Now())), anchor: ui.Rect{X: 250, Y: 120, W: 60, H: 36}}
+	onShell(s, tt, func() {
+		s.dates = datePicker{open: true, owner: "test", month: monthOf(dayNoon(testNow(tt))), anchor: ui.Rect{X: 250, Y: 120, W: 60, H: 36}}
+	})
 	arrive(tt)
 	if panel := place(t, tt, "Choose a date"); panel.X != 8 || panel.W != datesWidth || panel.Y != 120+36+datesBelow {
 		t.Errorf("the calendar is at %+v, want it %v wide from 8, under the control", panel, datesWidth)
@@ -568,7 +571,7 @@ func TestRecentsJumpsToADate(t *testing.T) {
 func TestTheJumpButtonFitsTheHeader(t *testing.T) {
 	for _, w := range []int{340, 420, 640, 900, 1280} {
 		s, tt, _ := newTestShell(t, w, 800, false)
-		s.nav.reset("stats")
+		onShell(s, tt, func() { s.nav.reset("stats") })
 		arrive(tt)
 		tap(t, tt, "Recents")
 		field, jump := place(t, tt, "Filter history"), place(t, tt, "Jump to a date")

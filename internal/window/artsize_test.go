@@ -165,7 +165,7 @@ func TestCoversAreDecodedToTheSizeDrawn(t *testing.T) {
 	// (aria.fm-0hrx.34), and a picture 4 or 2 times the side drawn is
 	// one whose stripes average out to an even gray.
 	src := servePicture(t, s.art, 820)
-	s.selectTab("albums")
+	onShell(s, tt, func() { s.selectTab("albums") })
 	coversIn(t, tt, s.art)
 	url := func(i int) string { return fmt.Sprintf("cover://640/grid-%03d", i) }
 
@@ -226,12 +226,12 @@ func TestZoomStepLeavesNoCoverSmallerThanItIsDrawn(t *testing.T) {
 	const n = 12
 	s, tt, _ := newFlakyShell(t, 1280, 800, true, func(b *flaky) { b.albums = coverAlbums(n) })
 	src := servePicture(t, s.art, 820) // as TestCoversAreDecodedToTheSizeDrawn
-	s.selectTab("albums")
+	onShell(s, tt, func() { s.selectTab("albums") })
 	coversIn(t, tt, s.art)
 	url := func(i int) string { return fmt.Sprintf("cover://640/grid-%03d", i) }
 	before := gridCoverBox(t, tt, s).Dx()
 
-	s.setZoom(1.5, tt.Now())
+	onShell(s, tt, func() { s.setZoom(1.5, testNow(tt)) })
 	settle(tt)
 	if s.art.scale != 1.5 {
 		t.Fatalf("at 150%% the cache takes a DIP for %v pixels", s.art.scale)
@@ -245,8 +245,8 @@ func TestZoomStepLeavesNoCoverSmallerThanItIsDrawn(t *testing.T) {
 		t.Error("the zoom step left the first cover undrawn while it is decoded again")
 	}
 	sharp := func() bool {
-		first, last := s.tabList("albums").Visible()
-		for i := first * s.pageColumns(1280/1.5); i < min(n, (last+1)*s.pageColumns(1280/1.5)); i++ {
+		first, last := visibleRows(s.tabList("albums"))
+		for i := first * s.pageColumns(); i < min(n, (last+1)*s.pageColumns()); i++ {
 			if coverSide(s.art, url(i)) < box.Dx() {
 				return false
 			}
@@ -265,7 +265,7 @@ func TestZoomStepLeavesNoCoverSmallerThanItIsDrawn(t *testing.T) {
 
 	fetched := src.fetches(url(0))
 	kept := s.art.m[url(0)]
-	s.setZoom(1, tt.Now())
+	onShell(s, tt, func() { s.setZoom(1, testNow(tt)) })
 	coversIn(t, tt, s.art)
 	if s.art.m[url(0)] != kept || src.fetches(url(0)) != fetched {
 		t.Errorf("zooming back out decoded the first cover again (%d fetches, were %d)", src.fetches(url(0)), fetched)
@@ -337,10 +337,15 @@ func TestArtStep(t *testing.T) {
 	}
 }
 
-// A box with no size yet, one built this frame, starts no load and asks for
-// one more frame, once; with the size the frame after gives it, the cover
-// loads. And before a frame has been painted nothing is known of the
-// window's pixels, so nothing is decoded for a guess.
+// A box with no size yet starts no load; with the size its layout gives
+// it, the cover loads. And before a frame has been painted nothing is
+// known of the window's pixels, so nothing is decoded for a guess.
+//
+// v0.11 had such a box ask for one more frame, once, to come back with its
+// size. In mygo 1.0 the binding that asks reads the box's size and runs
+// again when it has one (artsize.go's sized), so no box asks for a frame
+// at all: the assertion that two new boxes asked for exactly one is now
+// that they ask for none (aria.fm-gt8g).
 func TestCoverInABoxNotLaidOutYetWaitsAFrame(t *testing.T) {
 	updates := make(chan func(), 64)
 	a := newArtwork(func(fn func()) { updates <- fn })
@@ -352,8 +357,6 @@ func TestCoverInABoxNotLaidOutYetWaitsAFrame(t *testing.T) {
 	}
 	a.scale = 1
 	a.begin(2)
-	clear(a.waited[0])
-	clear(a.waited[1])
 	drain := func() int {
 		n := 0
 		for {
@@ -372,11 +375,10 @@ func TestCoverInABoxNotLaidOutYetWaitsAFrame(t *testing.T) {
 	if src.fetches(url) != 0 || len(a.m) != 0 {
 		t.Error("a box with no size started a load")
 	}
-	if got := drain(); got != 1 {
-		t.Errorf("two new boxes asked for %d frames, want one", got)
+	if got := drain(); got != 0 {
+		t.Errorf("two new boxes asked for %d frames, want none: their bindings run again with the size", got)
 	}
-	// The frame after, and one more: a box that still has no size asks for
-	// no frame of its own.
+	// A box that never gets a size asks for nothing, however long it waits.
 	for frame := uint64(3); frame < 6; frame++ {
 		a.begin(frame)
 		a.sized(other, 0)

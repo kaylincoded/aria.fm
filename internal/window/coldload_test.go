@@ -15,7 +15,7 @@ func TestColdLoadSeedsTheBar(t *testing.T) {
 		URI: "spotify:track:abc", Name: "A Track That Is Playing", DurationMs: 210_000,
 		Artists: []types.Artist{{URI: "spotify:artist:a", Name: "An Artist"}},
 	}}
-	s.seedPlayback(ps, tt.Now())
+	onShell(s, tt, func() { s.seedPlayback(ps, testNow(tt)) })
 	settle(tt)
 	for _, want := range []string{"A Track That Is Playing", "An Artist"} {
 		if !tt.HasText(want) {
@@ -31,8 +31,8 @@ func TestColdLoadSeedsTheBar(t *testing.T) {
 	item := *ps.Item
 	item.Name = "The Fresher Event Track"
 	fresh.Item = &item
-	s.st.apply(&fresh, tt.Now())
-	s.seedPlayback(ps, tt.Now())
+	onShell(s, tt, func() { s.st.apply(&fresh, testNow(tt)) })
+	onShell(s, tt, func() { s.seedPlayback(ps, testNow(tt)) })
 	settle(tt)
 	if !tt.HasText("The Fresher Event Track") {
 		t.Errorf("the seed overwrote the event: %q", tt.Texts())
