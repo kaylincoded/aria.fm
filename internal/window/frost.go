@@ -29,47 +29,54 @@ const frostOpacity = 0.12
 
 // frostPanel draws fn inside the panel. heroURL is the same images[0] the
 // page registers as its backdrop, so the frost always matches it, and
-// stage the box of the page's scroll container, which the hero layer is
-// aligned to.
+// stage gives the box of the page's scroll container, which the hero layer
+// is aligned to; it is read as the panel paints (aria.fm-gt8g).
 // pad is the panel's own padding (the className's p-2 and the like).
-func (s *Shell) frostPanel(key, heroURL string, stage ui.Rect, pad float32, fn func()) {
+func (s *Shell) frostPanel(key, heroURL string, stage func() ui.Rect, pad float32, fn func()) {
 	c := ui.Current()
 	k := &s.k
-	// TODO(mygo 1.0): .BorderColor(theme.WithAlpha(k.Border, 0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Card, 0.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	panel := ui.Column().Key("frost-"+key).Style(style.Overflow(style.Clip), style.Radius(rounded), style.BorderWidth(1), style.BorderColor(theme.WithAlpha(k.Border, 0.5)), style.Background(theme.WithAlpha(k.Card, 0.4)))
+	panel := ui.Column().Key("frost-"+key).Style(style.Overflow(style.Clip), style.Radius(rounded), style.BorderWidth(1),
+		style.BorderColor(s.color(func() style.Color { return theme.WithAlpha(k.Border, 0.5) })),
+		style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Card, 0.4) })))
 	// The scroller's box, not the panel's: the frost is the hero layer
 	// seen through the panel, so it stays where the scroller is while the
 	// panel scrolls across it, as FrostPanel's translate(-left, scrollTop -
 	// top) keeps it. The scroller's box doesn't move as its content
-	// scrolls, so the last frame's is this frame's; the panel's moves
-	// every frame of a scroll, and placing the frost from it drew it a
-	// frame behind — the flicker on scroll.
-	bmp := s.art.frost(heroURL)
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	ww, wh := c.Size()
+	// scrolls; the panel's moves on every frame of a scroll, and placing
+	// the frost from it drew it a frame behind — the flicker on scroll.
+	s.art.onScreen("frost:" + heroURL)
+	bmp := bind(s, func() *ui.Bitmap { return s.art.frost(heroURL) })
+	size := c.Size()
 	// FrostPanel fades its copy in over 300ms once it has loaded. The fade
 	// follows the bitmap alone: a frost already in hand, as on a page
 	// visited before, starts whole rather than fading in again behind a
-	// first frame that has no scroller box to place it by (aria.fm-9qcw).
-	fade := imgFade(panel, bmp != nil)
-	if bmp != nil {
-		// Painted as the panel's background, under its rows, as the
-		// TSX's <img> sits under the relative content div: an element
-		// for it would paint over the rows and take their clicks and
-		// hover, since MyGo stacks absolute children above the flow.
-		place := frostPlacer(bmp, stage, ww, wh)
-		tint := style.RGBA(255, 255, 255, frostOpacity*fade)
-		panel.Draw(func(p *ui.Painter, r ui.Rect) {
-			at, ok := place(p)
-			if !ok {
-				return
-			}
-			p.Clip(r, rounded, func() {
-				p.ImageRegion(bmp, ui.Rect{}, at, ui.ImageOptions{Tint: tint})
-			})
+	// first paint that has no scroller box to place it by (aria.fm-9qcw).
+	fade := imgFade(func() bool { return bmp() != nil })
+	ui.Effect(func() {
+		bmp()
+		fade.Get()
+		size.Get()
+		panel.Repaint()
+	})
+	// Painted as the panel's background, under its rows, as the TSX's
+	// <img> sits under the relative content div: an element for it would
+	// paint over the rows and take their clicks and hover, since MyGo
+	// stacks absolute children above the flow.
+	panel.Draw(func(p *ui.Painter, r ui.Rect) {
+		b := ui.Untrack(bmp)
+		if b == nil {
+			return
+		}
+		sz := size.Peek()
+		at, ok := frostPlacer(b, stage(), sz.Width, sz.Height)(p)
+		if !ok {
+			return
+		}
+		tint := style.RGBA(255, 255, 255, frostOpacity*fade.Peek())
+		p.Clip(r, rounded, func() {
+			p.ImageRegion(b, ui.Rect{}, at, ui.ImageOptions{Tint: tint})
 		})
-	}
+	})
 	panel.Children(func() {
 		ui.Column().Key("content").Style(style.Padding(pad)).Children(fn)
 	})
@@ -183,9 +190,8 @@ func (a *artwork) renderFrost(url string) (bmp *ui.Bitmap, none bool) {
 // moment before the frost (aria.fm-6hos).
 //
 // Only the painter is read when placing: the Draw callback also runs in
-// frames that paint the panel without building it, as a page leaving on
-// Back, where its Element is a past pass's and MyGo ends the app for a read
-// of it (aria.fm-3jw4).
+// paints of a panel on its way out, as a page leaving on Back, where v0.11
+// ended the app for a read of its Element (aria.fm-3jw4).
 func frostPlacer(bmp *ui.Bitmap, stage ui.Rect, ww, wh float32) func(p *ui.Painter) (ui.Rect, bool) {
 	iw, ih := bmp.Size()
 	if stage.W <= 0 || stage.H <= 0 {
