@@ -535,14 +535,19 @@ func (s *Shell) songsTab(filtering bool, q func() string) {
 	// page landed). Asked on every frame the end showed, a page that failed
 	// was fetched again by the frame its own failure drew, without end, and
 	// so was an empty page under a total the server never fills
-	// (aria.fm-i24e.19.2). Leaving the end and coming back asks again. The
-	// list's scroll wakes this as it moves or grows; what is in view is the
-	// last frame's.
+	// (aria.fm-i24e.19.2). Leaving the end and coming back asks again.
+	// What is in view is read after each frame is laid out: a page that
+	// lands with the end still in view moves no scroll, and the rows it
+	// added are in view only once the frame after it has laid them out
+	// (aria.fm-gt8g). Setting the value it has asks for no frame.
+	shownTo := ui.NewSignal(0)
+	ui.AfterFrame(func() {
+		_, last := list.Visible()
+		shownTo.Set(last)
+	})
 	ui.Watch(bind(s, func() endMark {
-		st.Y()
-		st.MaxY()
 		n := len(p.tracks)
-		if _, last := list.Visible(); n == 0 || last < n {
+		if last := shownTo.Get(); n == 0 || last < n {
 			return endMark{}
 		}
 		return endMark{rows: n, offset: p.offset, at: true}
