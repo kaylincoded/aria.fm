@@ -3,6 +3,8 @@ package window
 import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"aria.fm/internal/theme"
 	// The side panels stand in one place, the queue's, so one is open at a
 	// time: opening another closes it (aria.fm-0hrx.24).
 )
@@ -71,13 +73,24 @@ const (
 // bar whole (aria.fm-0hrx.25): the TSX's fixed h-full ran it over the bar.
 // Its shadow falls on the page beside it and is cut at the bar, which it
 // does not darken; the room the shadow is drawn in lets the pointer
-// through. The shell draws it after the bar, which sets barNow.
+// through. The shell draws it after the bar, whose height as it moves it
+// follows (barTop).
 func (s *Shell) sidePanel(key string, fn func()) {
 	k := &s.k
-	// TODO(mygo 1.0): .Bottom(s.barNow) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Bottom(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Box().Key(key+"-frame").Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(s.barNow), style.Width(panelW+panelShade), style.Overflow(style.Clip)).PassThrough(true).Children(func() {
-		// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Key(key).Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Width(panelW), style.Background(k.Card), style.BorderColor(k.Border), style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}), style.BorderWidth(0, 0, 0, 1)).Children(fn)
+	ui.Box().Key(key+"-frame").Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(s.barTop), style.Width(panelW+panelShade), style.Overflow(style.Clip)).PassThrough(true).Children(func() {
+		ui.Column().Key(key).Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Width(panelW),
+			style.Background(s.color(func() style.Color { return k.Card })), style.BorderColor(s.color(func() style.Color { return k.Border })),
+			style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}), style.BorderWidth(0, 0, 0, 1)).Children(fn)
+	})
+}
+
+// panelClose is a side panel's close button, the x at its header's end,
+// brightening under the pointer; close is what it does, as a handler.
+func (s *Shell) panelClose(key, label string, close func()) {
+	k := &s.k
+	b := ui.ButtonBase().Key(key).Group().Style(style.Padding(4), style.Radius(rounded)).Label(label)
+	b.OnClick(s.act(close))
+	b.Children(func() {
+		ui.Icon(icon("x")).Style(style.FontSize(16), s.inkOf(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.8) }, func() style.Color { return k.Foreground }))
 	})
 }
