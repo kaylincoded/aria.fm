@@ -36,23 +36,20 @@ const (
 	prefsPrivacyURL = "https://aria.fm/privacy.html"
 )
 
-// prefs is everything the modal keeps between frames. The tab survives a
+// prefs is everything the modal keeps while the app runs. The tab survives a
 // close, as the 0.8.x app's did: its component stayed mounted and only its
 // `open` prop moved.
 type prefs struct {
 	tab string
-	// shownTab is the tab the last frame drew, so that a change of tab,
-	// however it was made, is seen (forgetTabState).
-	shownTab string
-	// overrun is how far the furthest row's control reaches from the
-	// pane's left edge in the frame being built, and overran what it came
-	// to in the last one, which the pane scrolls sideways to (prefsPane).
-	overrun, overran float32
+	// reach is how far each row shown reaches from the pane's left edge,
+	// its control included, and overran the furthest of them, which the
+	// pane scrolls sideways to (prefsPane).
+	reach   map[string]float32
+	overran float32
 	// settings is the local copy every row edits optimistically, seeded
 	// from the backend each time the modal opens.
 	settings settings.Settings
 	loaded   bool
-	wasOpen  bool
 	// mediaControls is that this platform has a bridge to the system's
 	// media controls for General's switch to turn (aria.fm-0hrx.22).
 	mediaControls bool
@@ -113,110 +110,164 @@ func (s *Shell) prefs() *prefs {
 	return featureState(s, "preferences", func() *prefs { return &prefs{tab: "general"} })
 }
 
-// preferences draws the modal, and owns the chord that opens it. It runs
-// every frame the shell is drawn, open or not.
-func (s *Shell) preferences(w float32) {
+// The helpers every overlay in this group dresses its parts with
+// (aria.fm-gt8g). The theme's tokens move while a theme fades in, so a
+// color is a binding, never a value read as the view is made.
+
+// restyle is a style that follows the Shell's state: fn runs again on every
+// revision and returns the attributes to wear, states (s.Hover) included.
+func (s *Shell) restyle(fn func() style.Attr) style.Attr {
+	return style.Dynamic(bind(s, fn))
+}
+
+// inkHover is a control's ink at rest and under the pointer, given on the
+// control itself so the text and the glyphs inside inherit it. A disabled
+// control keeps its rest ink, as the 0.8.x app's `hover:` under
+// `disabled:` did.
+func (s *Shell) inkHover(rest, hover func() style.Color) style.Attr {
+	return s.restyle(func() style.Attr {
+		return style.Of(style.TextColor(rest()), style.Hover(style.TextColor(hover())), style.Disabled(style.TextColor(rest())))
+	})
+}
+
+// fieldSignal is a signal for an editing control or a dialog, kept in step
+// with the Shell field it stands for: a write to the field (a handler, a
+// draft read in the background, a session ending) shows in the control, and
+// the control's edits, Escape or a click outside a dialog included, are
+// written back through a revision, so every reader of the field keeps
+// working (aria.fm-gt8g).
+func fieldSignal[T comparable](s *Shell, field *T) *ui.Signal[T] {
+	sig := ui.NewSignal(*field)
+	ui.Watch(bind(s, func() T { return *field }), func(v, _ T) { sig.Set(v) })
+	ui.Watch(sig.Get, func(v, _ T) {
+		if *field != v {
+			*field = v
+			s.touch()
+		}
+	})
+	return sig
+}
+
+// preferences draws the modal, and owns the chord that opens it. It is made
+// once with the shell; the modal shows while s.preferencesOpen holds.
+func (s *Shell) preferences() {
 	c := ui.Current()
 	k := &s.k
 	p := s.prefs()
 	// Cmd/Ctrl+, opens Preferences — Spotify/macOS standard. It toggles,
 	// as the 0.8.x app's did.
-	// TODO(mygo 1.0): this handler changes s.preferencesOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyComma, s.act(func() {
 		s.preferencesOpen = !s.preferencesOpen
+	}))
+	// However it was opened, the modal re-reads what it shows; however it
+	// was closed, the EQ's debounced save ends its wait: the save belongs
+	// to the change, not to the tab it was made on (aria.fm-i24e.19.42).
+	ui.Watch(s.when(func() bool { return s.preferencesOpen }), func(open, was bool) {
+		switch {
+		case open && !was:
+			s.openPreferences(p)
+			s.touch()
+		case !open && was:
+			s.saveEQ(p)
+		}
 	})
-	if s.preferencesOpen && !p.wasOpen {
-		s.openPreferences(p)
-	}
-	// The EQ's debounced save belongs to the change, not to the tab it was
-	// made on: it runs out here whichever tab is drawn, and a close, however
-	// it was asked for, ends the wait (aria.fm-i24e.19.42).
-	if !s.preferencesOpen && p.wasOpen {
-		s.saveEQ(p)
-	}
-	s.flushEQ(p)
-	p.wasOpen = s.preferencesOpen
-	if !s.preferencesOpen {
-		return
-	}
-	if p.tab != p.shownTab {
-		p.forgetTabState()
-		p.shownTab = p.tab
-	}
-	s.settleSettings(p)
+	// The local copy is seeded once its fetches land (settleSettings).
+	ui.Watch(s.when(func() bool { return s.preferencesOpen && !p.loaded && s.settingsReady() }), func(ready, _ bool) {
+		if ready {
+			s.settleSettings(p)
+			s.touch()
+		}
+	})
 
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	_, h := c.Size()
-	ui.Overlay(func() {
-		// The scrim is its own element under the dialog rather than its
-		// parent: a background paints over its children here. It blurs the
-		// app behind it as the command palette's does, backdrop-blur-sm's
-		// 8px (backdropblur.go); PreferencesModal.tsx had the tint alone
-		// (aria.fm-owz3).
-		scrim := ui.ButtonBase().Key("prefs-scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).
-			Label("Close preferences")
-		backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
-		scrim.OnClick(func() {
-			s.closePreferences()
-		})
-		// TODO(mygo 1.0): this handler changes p.presetOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-		scrim.OverlayShortcut(0, ui.KeyEscape, func() {
-			// Escape closes the preset listbox before the modal, as the
-			// 0.8.x app captured it there.
-			if p.presetOpen {
-				p.presetOpen = false
-			} else {
-				s.closePreferences()
-			}
-		})
-		// PassThrough so a press beside the dialog reaches the scrim under
-		// it, which closes.
-		s.body(ui.Row()).Key("prefs-center").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
-			// Below sm the rail becomes a strip across the top, leaving the
-			// content full width on a phone (aria.fm-b0a4).
-			stack := ui.Row
-			if w < bpSM {
-				stack = ui.Column
-			}
-			stack().Key("prefs").Label("Preferences").Width(min(720, w*0.9)).Height(min(520, h*0.9)).
-				AlignItems(style.Stretch).Radius(rounded).Background(k.Card).
-				BorderWidth(1).BorderColor(k.Border).
-				Shadow(0, 25, 50, -12, style.RGBA(0, 0, 0, 0.25)).Clip().Children(func() {
-				s.prefsRail(p, w)
-				// MinHeight(0) as well as MinWidth(0): below sm the dialog
-				// is a COLUMN, and without it a tall tab (Playback's EQ)
-				// overflows and the settings-path footer gets cut off
-				// (aria.fm-34hv).
-				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
-					s.prefsHeader(p, w)
-					s.prefsPane(p, w, func() {
-						switch p.tab {
-						case "general":
-							s.generalTab(p)
-						case "appearance":
-							s.appearanceTab(p, w)
-						case "playback":
-							s.playbackTab(p)
-						case "history":
-							s.historyTab(p)
-						case "account":
-							s.accountTab(p)
-						case "cache":
-							s.cacheTab(p)
-						case "about":
-							s.aboutTab(p)
-						}
-					})
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if path, done, _ := load(s, "settings-path", func(b Backend) (string, error) {
-						return b.SettingsPath(), nil
-					}); done && path != "" {
-						// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Row().Style(style.NoShrink(true), style.Padding(8, 20, 8, 20), style.BorderColor(k.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-							// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							text10.on(ui.Text(strings.ToUpper(path)).Style(style.Font(fontMono))).Style(style.LetterSpacing(1), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.5)), style.SingleLine(true), style.MinWidth(0))
-						})
+	ui.Show(s.when(func() bool { return s.preferencesOpen }), func() {
+		ui.Overlay(func() {
+			// The scrim is its own element under the dialog rather than its
+			// parent: a background paints over its children here. It blurs the
+			// app behind it as the command palette's does, backdrop-blur-sm's
+			// 8px (backdropblur.go); PreferencesModal.tsx had the tint alone
+			// (aria.fm-owz3).
+			scrim := ui.ButtonBase().Key("prefs-scrim").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).
+				Label("Close preferences")
+			backdropBlur(scrim, 8, theme.WithAlpha(k.Scrim, 0.75), 0)
+			scrim.OnClick(s.act(s.closePreferences))
+			scrim.OverlayShortcut(0, ui.KeyEscape, s.act(func() {
+				// Escape closes the preset listbox before the modal, as the
+				// 0.8.x app captured it there.
+				if p.presetOpen {
+					p.presetOpen = false
+				} else {
+					s.closePreferences()
+				}
+			}))
+			// PassThrough so a press beside the dialog reaches the scrim under
+			// it, which closes.
+			s.body(ui.Row()).Key("prefs-center").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.Center)).PassThrough(true).Children(func() {
+				// Below sm the rail becomes a strip across the top, leaving the
+				// content full width on a phone (aria.fm-b0a4). Crossing sm
+				// makes the dialog anew; a resize within it only resizes.
+				ui.DynamicOn(bind(s, func() bool { return s.winW >= bpSM }), func(sm bool) {
+					stack := ui.Column
+					if sm {
+						stack = ui.Row
 					}
+					stack().Key("prefs").Label("Preferences").Style(
+						style.Width(bind(s, func() float32 { return min(720, s.winW*0.9) })),
+						style.Height(func() float32 { return min(520, c.Size().Get().Height*0.9) }),
+						style.Align(style.Stretch), style.Radius(rounded),
+						style.Background(s.color(func() style.Color { return k.Card })),
+						style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })),
+						style.Shadow(style.BoxShadow{X: 0, Y: 25, Blur: 50, Spread: -12, Color: style.RGBA(0, 0, 0, 0.25)}),
+						style.Overflow(style.Clip)).Children(func() {
+						s.prefsRail(p, sm)
+						// MinHeight(0) as well as MinWidth(0): below sm the dialog
+						// is a COLUMN, and without it a tall tab (Playback's EQ)
+						// overflows and the settings-path footer gets cut off
+						// (aria.fm-34hv).
+						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+							if sm {
+								s.prefsHeader(p)
+							}
+							s.prefsPane(p, sm, func() {
+								// A tab is made anew each time it is chosen, and
+								// what it kept to itself goes with the last one,
+								// as each pane unmounted in the 0.8.x app
+								// (forgetTabState).
+								ui.DynamicOn(bind(s, func() string { return p.tab }), func(tab string) {
+									p.forgetTabState()
+									switch tab {
+									case "general":
+										s.generalTab(p)
+									case "appearance":
+										s.appearanceTab(p)
+									case "playback":
+										s.playbackTab(p)
+									case "history":
+										s.historyTab(p)
+									case "account":
+										s.accountTab(p)
+									case "cache":
+										s.cacheTab(p)
+									case "about":
+										s.aboutTab(p)
+									}
+								})
+							})
+							path := s.text(func() string {
+								path, done, _ := load(s, "settings-path", func(b Backend) (string, error) {
+									return b.SettingsPath(), nil
+								})
+								if !done {
+									return ""
+								}
+								return path
+							})
+							ui.Show(func() bool { return path() != "" }, func() {
+								ui.Row().Style(style.NoShrink(true), style.Padding(8, 20, 8, 20), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+									text10.on(ui.Text(func() string { return strings.ToUpper(path()) }).Style(style.Font(fontMono))).Style(style.LetterSpacing(1), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.5) })), style.SingleLine(true), style.MinWidth(0))
+								})
+							})
+						})
+					})
 				})
 			})
 		})
@@ -249,6 +300,16 @@ func (p *prefs) forgetTabState() {
 	p.confirmingClear, p.showNotes, p.presetOpen = false, false, false
 	p.curveNaming, p.curveName = false, ""
 	p.copiedUntil = time.Time{}
+}
+
+// settingsReady is that the fetches settleSettings seeds from have landed,
+// asking for them until they have.
+func (s *Shell) settingsReady() bool {
+	_, done, _ := load(s, "settings", func(b Backend) (settings.Settings, error) {
+		return b.GetSettings(), nil
+	})
+	_, bridgeDone, _ := load(s, "media-controls", func(b Backend) (bool, error) { return b.HasMediaControls(), nil })
+	return done && bridgeDone
 }
 
 // settleSettings seeds the local copy once the fetch lands. Every row edits
@@ -294,63 +355,62 @@ func (s *Shell) prefsSave(name, failMsg string, revert func(), call func() error
 
 // prefsRail is the tab rail: a column at sm and up, a strip across the top
 // of the dialog below it.
-func (s *Shell) prefsRail(p *prefs, w float32) {
+func (s *Shell) prefsRail(p *prefs, sm bool) {
 	k := &s.k
-	sm := w >= bpSM
 	// items-center is the strip's only: in the column, stretched tabs
 	// share one icon axis and the active fill spans the row (aria.fm-p5no).
 	stack := ui.Row
 	if sm {
 		stack = ui.Column
 	}
-	rail := stack().Key("rail").Shrink(0).PaddingX(8).
-		Background(theme.WithAlpha(k.Secondary, 0.3))
+	rail := stack().Key("rail").Style(style.NoShrink(true), style.Padding(0, 8, 0, 8),
+		style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Secondary, 0.3) })),
+		style.BorderColor(s.color(func() style.Color { return k.Border })))
 	if sm {
-		rail.Width(176).Gap(2).AlignItems(style.Stretch).PaddingY(12).
-			BorderWidth(0, 1, 0, 0).BorderColor(k.Border)
+		rail.Style(style.Width(176), style.Gap(2), style.Align(style.Stretch), style.Padding(12, 8, 12, 8), style.BorderWidth(0, 1, 0, 0))
 	} else {
-		rail.Gap(4).AlignItems(style.Center).PaddingY(8).
-			BorderWidth(0, 0, 1, 0).BorderColor(k.Border)
+		rail.Style(style.Gap(4), style.Align(style.Center), style.Padding(8, 8, 8, 8), style.BorderWidth(0, 0, 1, 0))
 	}
 	tabs := func() {
 		for _, t := range prefsTabs {
-			active := p.tab == t.id
+			active := s.when(func() bool { return p.tab == t.id })
 			b := ui.ButtonBase().Key("tab-"+t.id).Style(style.Padding(6, 12, 6, 12), style.Radius(rounded)).
 				Label(t.label).Tooltip(t.label)
-			ink := k.MutedForeground
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			switch {
-			case active:
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				b.Background(k.Secondary)
-				ink = k.Foreground
-			case b.Hovered():
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				b.Background(theme.WithAlpha(k.Secondary, 0.6))
-				ink = k.Foreground
-			}
-			// TODO(mygo 1.0): this handler changes p.tab, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			b.OnClick(func() {
+			// The chosen tab is filled; the others brighten and take a
+			// fainter fill under the pointer. The glyph and the label inherit
+			// the ink.
+			b.Style(s.restyle(func() style.Attr {
+				if p.tab == t.id {
+					return style.Of(style.Background(k.Secondary), style.TextColor(k.Foreground))
+				}
+				return style.Of(style.TextColor(k.MutedForeground),
+					style.Hover(style.Background(theme.WithAlpha(k.Secondary, 0.6)), style.TextColor(k.Foreground)))
+			}))
+			b.OnClick(s.act(func() {
 				p.tab = t.id
-			})
+			}))
 			// The strip scrolls: the tab chosen, by a click or from
 			// elsewhere (What's New opens About), is brought into view
 			// once (aria.fm-i24e.33).
-			if active && !sm && p.railShown != t.id {
-				// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
-				b.ScrollIntoView()
-				p.railShown = t.id
+			if !sm {
+				ui.Watch(active, func(on, _ bool) {
+					if on && p.railShown != t.id {
+						b.ScrollIntoView(ui.ScrollIntoViewOptions{})
+						p.railShown = t.id
+					}
+				})
 			}
 			b.Children(func() {
 				ui.Row().Style(style.Grow(1), style.Gap(10), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Icon(icon(t.glyph)).Style(style.FontSize(14), style.TextColor(ink))
+					ui.Icon(icon(t.glyph)).Style(style.FontSize(14))
 					// Only the active tab is labeled below sm: five labels
 					// don't fit across a phone, and the one label doubles
 					// as the pane title.
-					if active || sm {
-						// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						textSM.on(ui.Text(t.label)).Style(style.TextColor(ink))
+					label := func() { textSM.on(ui.Text(t.label)) }
+					if sm {
+						label()
+					} else {
+						ui.Show(active, label)
 					}
 				})
 			})
@@ -359,13 +419,11 @@ func (s *Shell) prefsRail(p *prefs, w float32) {
 	rail.Children(func() {
 		// The rail's own caption. A horizontal strip is self-evident and
 		// the pane's name is already in the header beside it.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if sm {
-			ui.Row().Style(style.Padding(8, 12, 8, 12), style.Margin(0, 0, 4, 0), style.Gap(8), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(icon("settings")).Style(style.FontSize(12), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				text10.on(ui.Text("PREFERENCES").Style(style.Font(fontMono))).Style(style.LetterSpacing(1), style.TextColor(theme.WithAlpha(k.MutedForeground, 0.6)))
+			ui.Row().Style(style.Padding(8, 12, 8, 12), style.Margin(0, 0, 4, 0), style.Gap(8), style.Align(style.Center),
+				style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) }))).Children(func() {
+				ui.Icon(icon("settings")).Style(style.FontSize(12))
+				text10.on(ui.Text("PREFERENCES").Style(style.Font(fontMono))).Style(style.LetterSpacing(1))
 			})
 			tabs()
 			return
@@ -377,27 +435,18 @@ func (s *Shell) prefsRail(p *prefs, w float32) {
 		// so close lives here, outside the scroller; at sm+ the header
 		// carries it.
 		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinWidth(0), style.Gap(4), style.Align(style.Center)).Key("rail-tabs").Children(tabs)
-		s.prefsClose("close-strip").OnClick(func() {
-			s.closePreferences()
-		})
+		s.prefsClose("close-strip").OnClick(s.act(s.closePreferences))
 	})
 }
 
-// prefsHeader is the pane's title row. Hidden below sm: the active tab
-// names itself in the strip, so this would repeat it and cost 44px of a
-// phone's height.
-func (s *Shell) prefsHeader(p *prefs, w float32) {
-	if w < bpSM {
-		return
-	}
+// prefsHeader is the pane's title row. The dialog draws it at sm and up
+// only: below sm the active tab names itself in the strip, so this would
+// repeat it and cost 44px of a phone's height.
+func (s *Shell) prefsHeader(p *prefs) {
 	k := &s.k
-	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(style.NoShrink(true), style.Padding(12, 20, 12, 20), style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderColor(k.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		textSM.on(ui.Text(prefsTabTitle(p.tab))).Style(style.FontWeight(500), style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
-		s.prefsClose("close-header").OnClick(func() {
-			s.closePreferences()
-		})
+	ui.Row().Style(style.NoShrink(true), style.Padding(12, 20, 12, 20), style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderColor(s.color(func() style.Color { return k.Border })), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		textSM.on(ui.Text(s.text(func() string { return prefsTabTitle(p.tab) }))).Style(style.FontWeight(500), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
+		s.prefsClose("close-header").OnClick(s.act(s.closePreferences))
 	})
 }
 
@@ -424,45 +473,37 @@ func (s *Shell) prefsClose(key string) ui.Element {
 // MyGo's two-way scroller lays its children out as wide as they like, which
 // would unwrap every sentence in the pane. So the tab is built in a column
 // of the pane's own width, and what scrolls sideways is a strut beside it,
-// as wide as the furthest control ran in the last frame.
-func (s *Shell) prefsPane(p *prefs, w float32, tab func()) {
-	c := ui.Current()
+// as wide as the furthest control reaches, which each row reports as its
+// control is laid out.
+func (s *Shell) prefsPane(p *prefs, sm bool, tab func()) {
 	const px = 20
 	pane := ui.ScrollView().Style(style.Overflow(style.ScrollBoth), style.Grow(1), style.MinHeight(0), style.Padding(16, px, 16, px))
 	gutter := s.gutterWhileOverflowing("prefs-pane", pane)
-	// TODO(mygo 1.0): .PaddingEnd is an attribute now: put s.PaddingEnd(…) in the element's Style, given a signal or a function of the state
-	pane.PaddingEnd(px + gutter)
-	// The pane's content width: the last frame's, or on the first frame
-	// what the dialog's classes come to (max-w-[90vw] less its border, and
-	// from sm the w-44 rail).
-	room := pane.LayoutBounds().W - 2*px - gutter
-	if room <= 0 {
-		room = min(720, w*0.9) - 2
-		if w >= bpSM {
-			room -= 176
+	pane.Style(style.PaddingEnd(func() float32 { return px + gutter() }))
+	// The pane's content width: as laid out, or before it is what the
+	// dialog's classes come to (max-w-[90vw] less its border, and from sm
+	// the w-44 rail).
+	size := pane.Size()
+	room := bind(s, func() float32 {
+		if r := size.Get().Width - 2*px - gutter(); r > 0 {
+			return r
 		}
-		room -= 2 * px
-	}
-	p.overran, p.overrun = p.overrun, 0
+		r := min(720, s.winW*0.9) - 2
+		if sm {
+			r -= 176
+		}
+		return r - 2*px
+	})
 	pane.Children(func() {
-		// TODO(mygo 1.0): .Width(room) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Key("tab").Style(style.Width(room)).Children(tab)
 		// What overflows a scroller's content box has none of its padding
 		// after it: at the end of the scroll the furthest control is flush
 		// with the pane's edge, and one that ends inside the right padding
 		// scrolls nothing (Chromium, run headless on this markup).
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if p.overran > room+px+0.5 {
-			// TODO(mygo 1.0): .Width(p.overran - px) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Key("overrun").Style(style.Width(p.overran-px), style.Height(0))
-		}
+		ui.Show(s.when(func() bool { return p.overran > room()+px+0.5 }), func() {
+			ui.Box().Key("overrun").Style(style.Width(bind(s, func() float32 { return p.overran - px })), style.Height(0))
+		})
 	})
-	if p.overrun != p.overran {
-		// The rows have a new furthest edge (another tab, another zoom):
-		// the next frame scrolls to it.
-		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
-		c.Invalidate()
-	}
 }
 
 // prefsRow is the shape of a preference: its name and a sentence under it
@@ -474,32 +515,58 @@ func (s *Shell) prefsPane(p *prefs, w float32, tab func()) {
 // label squeezed to nothing set one letter a line (aria.fm-i24e.19.50).
 func (s *Shell) prefsRow(key, title, desc string, control func()) {
 	k := &s.k
+	floor := prefsLabelFloor(title, desc)
 	row := ui.Row().Key(key).Style(style.Gap(16), style.Align(style.Start), style.Justify(style.SpaceBetween))
 	var ctl ui.Element
 	row.Children(func() {
-		// TODO(mygo 1.0): .MinWidth(prefsLabelFloor(title, desc)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(prefsLabelFloor(title, desc))).Children(func() {
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textSM.on(ui.Text(title)).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textXS.on(ui.Text(desc)).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.7)))
+		ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(floor)).Children(func() {
+			textSM.on(ui.Text(title)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
+			textXS.on(ui.Text(desc)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })))
 		})
 		ctl = ui.Row().Style(style.NoShrink(true), style.Margin(2, 0, 0, 0))
 		ctl.Children(control)
 	})
 	// How far the control reaches from the row's left edge, which is the
-	// pane's: past the pane's width, it is what the pane scrolls sideways
-	// to (prefsPane).
-	if at, in := ctl.LayoutBounds(), row.LayoutBounds(); at.W > 0 {
-		p := s.prefs()
-		p.overrun = max(p.overrun, at.X+at.W-in.X)
+	// pane's: the label at its floor, the gap and the control. Past the
+	// pane's width, it is what the pane scrolls sideways to (prefsPane).
+	p := s.prefs()
+	size := ctl.Size()
+	ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) {
+		if p.reach == nil {
+			p.reach = map[string]float32{}
+		}
+		if w > 0 {
+			p.reach[key] = floor + 16 + w
+		} else {
+			delete(p.reach, key)
+		}
+		if p.settleReach() {
+			s.touch()
+		}
+	})
+	ui.OnCleanup(func() {
+		delete(p.reach, key)
+		p.settleReach()
+	})
+}
+
+// settleReach puts the furthest reach of the rows shown in overran, and says
+// whether it moved.
+func (p *prefs) settleReach() bool {
+	var far float32
+	for _, r := range p.reach {
+		far = max(far, r)
 	}
+	if far == p.overran {
+		return false
+	}
+	p.overran = far
+	return true
 }
 
 // prefsLabelFloor is a row label's min-content width: its widest word, the
 // name's at text-sm or the sentence's at text-xs. Measured once per label.
 func prefsLabelFloor(title, desc string) float32 {
-	c := ui.Current()
 	key := title + "\x00" + desc
 	if w, ok := prefsLabelFloors[key]; ok {
 		return w
@@ -510,9 +577,8 @@ func prefsLabelFloor(title, desc string) float32 {
 		size float32
 	}{{title, textSM.px}, {desc, textXS.px}} {
 		for _, word := range strings.Fields(part.text) {
-			// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-			w, _ := c.MeasureText(0, ui.Span{Text: word, Style: style.Of(style.Font(fontSans), style.FontSize(part.size), style.LetterSpacing(bodyTracking))})
-			floor = max(floor, w)
+			l := ui.ShapeText(word, style.Of(style.Font(fontSans), style.FontSize(part.size), style.LetterSpacing(bodyTracking)), 0)
+			floor = max(floor, l.Width)
 		}
 	}
 	prefsLabelFloors[key] = floor
@@ -523,42 +589,42 @@ var prefsLabelFloors = map[string]float32{}
 
 // prefsRule is the <hr className="border-border"> between sections.
 func (s *Shell) prefsRule(key string) {
-	// TODO(mygo 1.0): .Background(s.k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Box().Key(key).Style(style.Height(1), style.NoShrink(true), style.Background(s.k.Border))
+	k := &s.k
+	ui.Box().Key(key).Style(style.Height(1), style.NoShrink(true), style.Background(s.color(func() style.Color { return k.Border })))
 }
 
 // toggleSwitch is Toggle.tsx: a 36×20 pill whose 14px knob slides. It
-// stands in for a checkbox anywhere a boolean preference shows up.
+// stands in for a checkbox anywhere a boolean preference shows up. checked
+// is read in bindings, so the pill follows it; a press runs toggle as a
+// handler that changes Shell state (s.act).
 //
 // The pill's color and the knob move on Tailwind's default transition,
 // as the TSX's transition-colors and transition-transform do, and are
 // instant while the desktop asks for less motion (motion.go).
-func (s *Shell) toggleSwitch(key string, checked bool, label string) bool {
+func (s *Shell) toggleSwitch(key string, checked func() bool, label string, toggle func()) ui.Element {
 	k := &s.k
+	on := s.when(checked)
 	b := ui.ButtonBase().Key(key).Style(style.Width(36), style.Height(20), style.NoShrink(true), style.Radius(roundFull)).
 		Label(label)
-	x, fill := float32(3), k.Secondary
-	if checked {
-		x, fill = 18, k.Primary
-	} else {
-		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-		b.BorderWidth(1).BorderColor(k.Border)
-	}
-	if !reduceMotion() {
-		// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-		x = b.AnimateTo("knob", x, toggleMotion)
-		// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-		fill = b.AnimateColor("fill", fill, toggleMotion)
-	}
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	b.Background(fill)
-	b.Children(func() {
-		// TODO(mygo 1.0): .Background(k.PrimaryFg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(style.Position(style.Absolute), style.Left(x), style.Top(3), style.Width(14), style.Height(14), style.Radius(roundFull), style.Background(k.PrimaryFg), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: style.RGBA(0, 0, 0, 0.3)}))
+	// Off, the pill has a hairline; on, none.
+	b.Style(style.BorderWidth(func() float32 { return at(on(), 0, 1) }), style.BorderColor(s.color(func() style.Color { return k.Border })))
+	fill := s.color(func() style.Color {
+		if on() {
+			return k.Primary
+		}
+		return k.Secondary
 	})
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	return b.Clicked()
+	knob := animateBy(func() float32 { return at(on(), 18, 3) }, func(float32) ui.Animation { return toggleMotion })
+	if reduceMotion() {
+		b.Style(style.Background(fill))
+	} else {
+		b.Style(style.Background(ui.AnimateColorTo(fill, toggleMotion).Get))
+	}
+	b.OnClick(s.act(toggle))
+	b.Children(func() {
+		ui.Box().Style(style.Position(style.Absolute), style.Left(knob.Get), style.Top(3), style.Width(14), style.Height(14), style.Radius(roundFull), style.Background(s.color(func() style.Color { return k.PrimaryFg })), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: style.RGBA(0, 0, 0, 0.3)}))
+	})
+	return b
 }
 
 // toggleMotion is Tailwind's default transition: 150ms on
@@ -571,31 +637,39 @@ func (s *Shell) generalTab(p *prefs) {
 	ui.Column().Style(style.Gap(16)).Children(func() {
 		s.displayScaleRow()
 
-		autoCheck := p.settings.Update.AutoCheck
 		s.prefsRow("auto-check", "Check for updates on launch",
 			"Quietly checks GitLab releases when aria.fm starts. Manual checks in About work either way.", func() {
-				if s.toggleSwitch("auto-check-toggle", autoCheck, "Check for updates on launch") && p.loaded {
+				s.toggleSwitch("auto-check-toggle", func() bool { return p.settings.Update.AutoCheck }, "Check for updates on launch", func() {
+					if !p.loaded {
+						return
+					}
+					autoCheck := p.settings.Update.AutoCheck
 					p.settings.Update.AutoCheck = !autoCheck
 					s.prefsSave("SetAutoCheckUpdates", "Couldn't save setting",
 						func() { p.settings.Update.AutoCheck = autoCheck },
 						func() error { return s.b.SetAutoCheckUpdates(!autoCheck) })
-				}
+				})
 			})
 
 		s.updateChannelRow(p)
 
-		whatsNewAuto := p.settings.Update.WhatsNewAutoShow
 		s.prefsRow("whats-new-auto", "Show What's New after updates",
 			"A short summary of what changed, once per version. Always reachable from About.", func() {
-				if s.toggleSwitch("whats-new-toggle", whatsNewAuto, "Show What's New after updates") && p.loaded {
+				s.toggleSwitch("whats-new-toggle", func() bool { return p.settings.Update.WhatsNewAutoShow }, "Show What's New after updates", func() {
+					if !p.loaded {
+						return
+					}
+					whatsNewAuto := p.settings.Update.WhatsNewAutoShow
 					p.settings.Update.WhatsNewAutoShow = !whatsNewAuto
 					s.prefsSave("SetWhatsNewAutoShow", "Couldn't save setting",
 						func() { p.settings.Update.WhatsNewAutoShow = whatsNewAuto },
 						func() error { return s.b.SetWhatsNewAutoShow(!whatsNewAuto) })
-				}
+				})
 			})
 
-		s.mediaControlsRow(p)
+		// The bridge is known once the settings have loaded, which the tab
+		// may be made before (settleSettings).
+		ui.DynamicOn(bind(s, func() bool { return p.mediaControls }), func(bool) { s.mediaControlsRow(p) })
 		// Above the hotkey hints, which stay the tab's last row.
 		s.openNowPlayingRow()
 
@@ -620,60 +694,83 @@ const copiedFor = 1500 * time.Millisecond
 
 const betaElsewhere = "Beta builds come as the AppImage, the macOS app and the Windows installer."
 
+// channelSource is what the update channel row is made from: nothing until
+// both fetches land, then the install it describes.
+type channelSource struct {
+	ready bool
+	src   updater.InstallSource
+}
+
 // updateChannelRow is the update channel, as the 0.8.x app's Preferences
 // shipped it (aria.fm-pekr.3, aria.fm-pekr.4). A self-updating install gets
 // Stable / Beta; a package manager's install cannot follow that, so it gets
 // who installed it and, where the manager has a beta package, the command
 // that swaps it in, to copy and run in a terminal: the app never runs it.
 func (s *Shell) updateChannelRow(p *prefs) {
-	channel, chDone, _ := load(s, "update-channel", func(b Backend) (string, error) { return b.GetUpdateChannel(), nil })
-	src, srcDone, _ := load(s, "install-source", func(b Backend) (updater.InstallSource, error) { return b.GetInstallSource(), nil })
-	if !chDone || !srcDone {
-		return
-	}
-	if p.channel == "" {
-		p.channel = channel
-	}
+	ui.DynamicOn(bind(s, func() channelSource {
+		_, chDone, _ := load(s, "update-channel", func(b Backend) (string, error) { return b.GetUpdateChannel(), nil })
+		src, srcDone, _ := load(s, "install-source", func(b Backend) (updater.InstallSource, error) { return b.GetInstallSource(), nil })
+		if !chDone || !srcDone {
+			return channelSource{}
+		}
+		return channelSource{ready: true, src: src}
+	}), func(cs channelSource) {
+		if !cs.ready {
+			return
+		}
+		if p.channel == "" {
+			channel, _, _ := load(s, "update-channel", func(b Backend) (string, error) { return b.GetUpdateChannel(), nil })
+			p.channel = channel
+		}
+		if cs.src.Manager != "" {
+			s.managedChannelRow(p, cs.src)
+			return
+		}
+		s.prefsRow("update-channel", "Update channel",
+			"Beta gets new versions early, while they're still being tested, so you may run into a bug first. Switching back to Stable keeps the version you have until the next regular update.",
+			func() { s.channelChoice(p) })
+	})
+}
 
-	if src.Manager != "" {
-		s.managedChannelRow(p, src)
-		return
-	}
-	s.prefsRow("update-channel", "Update channel",
-		"Beta gets new versions early, while they're still being tested, so you may run into a bug first. Switching back to Stable keeps the version you have until the next regular update.",
-		func() { s.channelChoice(p) })
+// segmentStyle is a segmented control's option: the chosen one filled and
+// bright, the rest muted and brightening under the pointer.
+func (s *Shell) segmentStyle(chosen func() bool) style.Attr {
+	k := &s.k
+	return s.restyle(func() style.Attr {
+		if chosen() {
+			return style.Of(style.Background(k.Secondary), style.TextColor(k.Foreground))
+		}
+		return style.Of(style.TextColor(k.MutedForeground), style.Hover(style.TextColor(k.Foreground)))
+	})
+}
+
+// segmentTrack is the recessed track a segmented control's options sit in.
+func (s *Shell) segmentTrack() style.Attr {
+	k := &s.k
+	return style.Of(style.Padding(2), style.Radius(rounded), style.BorderWidth(1),
+		style.BorderColor(s.color(func() style.Color { return k.Border })),
+		style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Background, 0.6) })))
 }
 
 // channelChoice is the Stable / Beta segmented control, hintModes' grammar.
 func (s *Shell) channelChoice(p *prefs) {
-	k := &s.k
-	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Background, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("update-channel-choice").Style(style.NoShrink(true), style.Padding(2), style.Radius(rounded), style.BorderWidth(1), style.BorderColor(k.Border), style.Background(theme.WithAlpha(k.Background, 0.6))).Children(func() {
+	ui.Row().Key("update-channel-choice").Style(style.NoShrink(true), s.segmentTrack()).Children(func() {
 		for _, ch := range []struct{ value, label string }{{"stable", "Stable"}, {"beta", "Beta"}} {
 			b := ui.ButtonBase().Key("channel-"+ch.value).Style(style.Padding(4, 10, 4, 10), style.Radius(roundMD)).
 				Label(ch.label)
-			ink := k.MutedForeground
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			switch {
-			case p.channel == ch.value:
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				b.Background(k.Secondary)
-				ink = k.Foreground
-			case b.Hovered():
-				ink = k.Foreground
-			}
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			if b.Clicked() && p.channel != ch.value {
+			b.Style(s.segmentStyle(func() bool { return p.channel == ch.value }))
+			b.OnClick(s.act(func() {
+				if p.channel == ch.value {
+					return
+				}
 				prev, next := p.channel, ch.value
 				p.channel = next
 				s.prefsSave("SetUpdateChannel", "Couldn't save setting",
 					func() { p.channel = prev },
 					func() error { return s.b.SetUpdateChannel(next) })
-			}
+			}))
 			b.Children(func() {
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(ch.label)).Style(style.TextColor(ink), style.NoWrap(true))
+				textXS.on(ui.Text(ch.label)).Style(style.NoWrap(true))
 			})
 		}
 	})
@@ -703,46 +800,37 @@ func (s *Shell) managedChannelRow(p *prefs, src updater.InstallSource) {
 	ui.Column().Key("update-channel").Style(style.Gap(6)).Children(func() {
 		// Title and description as prefsRow sets them, with no gap between.
 		ui.Column().Children(func() {
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textSM.on(ui.Text("Update channel")).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textXS.on(ui.Text(detail)).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.7)))
+			textSM.on(ui.Text("Update channel")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
+			textXS.on(ui.Text(detail)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })))
 		})
 		if src.SwitchCommand == "" {
 			return
 		}
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Background, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Padding(4, 10, 4, 10), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(k.Border), style.Background(theme.WithAlpha(k.Background, 0.6))).Children(func() {
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Padding(4, 10, 4, 10), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border })), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Background, 0.6) }))).Children(func() {
 				textXS.on(ui.Text(src.SwitchCommand).Style(style.Font(fontMono))).
-					Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.9)), style.MaxLines(1), style.Ellipsis("…"))
+					Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })), style.MaxLines(1), style.Ellipsis("…"))
 			})
 			// The button says it was copied, for 1.5s, and nothing else
 			// does: `{copied ? "Copied" : "Copy"}`. A failed copy toasted in
-			// the 0.8.x app; a native clipboard write cannot fail.
-			label := "Copy"
-			if left := p.copiedUntil.Sub(c.Now()); left > 0 {
-				label = "Copied"
-				// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-				c.After(left)
-			}
-			// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			b := ui.ButtonBase().Key("copy-switch-command").Style(style.Padding(4, 12, 4, 12), style.Radius(rounded), style.BorderWidth(1), style.BorderColor(k.Border)).Label(label)
-			ink := theme.WithAlpha(k.MutedForeground, 0.9)
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if b.Hovered() {
-				ink = k.Foreground
-			}
-			// TODO(mygo 1.0): this handler changes s.pendingClipboard, p.copiedUntil, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			b.OnClick(func() {
-				s.pendingClipboard = src.SwitchCommand
-				p.copiedUntil = c.Now().Add(copiedFor)
+			// the 0.8.x app; a native clipboard write cannot fail. The
+			// clock the label reads is the Shell's, which every handler
+			// moves, and a timer moves it again when the 1.5s are up.
+			label := s.text(func() string {
+				if p.copiedUntil.After(s.now) {
+					return "Copied"
+				}
+				return "Copy"
 			})
+			b := ui.ButtonBase().Key("copy-switch-command").Style(style.Padding(4, 12, 4, 12), style.Radius(rounded), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return k.Border }))).Label(label)
+			b.Style(s.inkHover(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.9) }, func() style.Color { return k.Foreground }))
+			b.OnClick(s.act(func() {
+				s.pendingClipboard = src.SwitchCommand
+				p.copiedUntil = s.now.Add(copiedFor)
+				c.After(copiedFor, s.act(func() {}))
+			}))
 			b.Children(func() {
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(label)).Style(style.TextColor(ink), style.NoWrap(true))
+				textXS.on(ui.Text(label)).Style(style.NoWrap(true))
 			})
 		})
 	})
@@ -752,12 +840,7 @@ func (s *Shell) managedChannelRow(p *prefs, src updater.InstallSource) {
 // grammar as the Toggle above; loose text options would read as a tab
 // strip.
 func (s *Shell) hintModes(p *prefs) {
-	k := &s.k
-	current := hintMode(p.settings.UI.HotkeyHints)
-	// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Background, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(style.NoShrink(true), style.Padding(2), style.Radius(rounded), style.BorderWidth(1), style.BorderColor(k.Border), style.Background(theme.WithAlpha(k.Background, 0.6))).Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	ui.Row().Style(style.NoShrink(true), s.segmentTrack()).Children(func() {
 		for _, m := range []struct{ mode, label string }{
 			{"always", "Always"},
 			{"hold", "While holding " + modKeyName()},
@@ -765,28 +848,21 @@ func (s *Shell) hintModes(p *prefs) {
 		} {
 			b := ui.ButtonBase().Key("hint-"+m.mode).Style(style.Padding(4, 10, 4, 10), style.Radius(roundMD)).
 				Label(m.label)
-			ink := k.MutedForeground
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			switch {
-			case current == m.mode:
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				b.Background(k.Secondary)
-				ink = k.Foreground
-			case b.Hovered():
-				ink = k.Foreground
-			}
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			if b.Clicked() && p.loaded && current != m.mode {
+			b.Style(s.segmentStyle(func() bool { return hintMode(p.settings.UI.HotkeyHints) == m.mode }))
+			b.OnClick(s.act(func() {
+				current := hintMode(p.settings.UI.HotkeyHints)
+				if !p.loaded || current == m.mode {
+					return
+				}
 				next := m.mode
 				p.settings.UI.HotkeyHints = next
 				s.setHintMode(next) // live — every KeyCaps reacts at once
 				s.prefsSave("SetHotkeyHints", "Couldn't save setting",
 					func() { p.settings.UI.HotkeyHints = current; s.setHintMode(current) },
 					func() error { return s.b.SetHotkeyHints(next) })
-			}
+			}))
 			b.Children(func() {
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(m.label)).Style(style.TextColor(ink), style.NoWrap(true))
+				textXS.on(ui.Text(m.label)).Style(style.NoWrap(true))
 			})
 		}
 	})
@@ -825,63 +901,48 @@ func (s *Shell) displayScaleRow() {
 	s.prefsRow("display-scale", "Display scale", desc, func() {
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Row().Style(style.Width(56), style.Justify(style.End)).Children(func() {
-				if z.factor == defaultZoom {
-					return
-				}
-				b := ui.ButtonBase().Key("zoom-reset").Label("Reset")
-				ink := k.MutedForeground
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if b.Hovered() {
-					ink = k.Foreground
-				}
-				b.OnClick(func() {
-					s.zoomReset(c.Now())
-				})
-				b.Children(func() {
-					// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					textXS.on(ui.Text("Reset")).Style(style.TextColor(ink))
+				ui.Show(s.when(func() bool { return z.factor != defaultZoom }), func() {
+					b := ui.ButtonBase().Key("zoom-reset").Label("Reset")
+					b.Style(s.inkHover(func() style.Color { return k.MutedForeground }, func() style.Color { return k.Foreground }))
+					b.OnClick(s.act(func() {
+						s.zoomReset(c.Now())
+					}))
+					b.Children(func() {
+						textXS.on(ui.Text("Reset"))
+					})
 				})
 			})
 			// Same recessed track as the hotkey-hint segmented control,
 			// holding a stepper instead of options: minus, the live value,
 			// plus.
-			// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Background, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(style.Padding(2), style.Radius(rounded), style.BorderWidth(1), style.BorderColor(k.Border), style.Background(theme.WithAlpha(k.Background, 0.6)), style.Align(style.Center)).Children(func() {
-				s.zoomStepButton("zoom-out", "minus", "Decrease display scale", -1, z.factor <= zoomSteps[0])
+			ui.Row().Style(s.segmentTrack(), style.Align(style.Center)).Children(func() {
+				s.zoomStepButton("zoom-out", "minus", "Decrease display scale", -1, func() bool { return z.factor <= zoomSteps[0] })
 				// Tabular width so the buttons don't re-center on every step.
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(zoomLabel(z.factor)).Style(style.Width(44), style.TextAlign(style.Center))).
-					Style(style.FontFeatures("tnum"), style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
-				s.zoomStepButton("zoom-in", "plus", "Increase display scale", 1, z.factor >= zoomSteps[len(zoomSteps)-1])
+				textXS.on(ui.Text(s.text(func() string { return zoomLabel(z.factor) })).Style(style.Width(44), style.TextAlign(style.Center))).
+					Style(style.FontFeatures("tnum"), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
+				s.zoomStepButton("zoom-in", "plus", "Increase display scale", 1, func() bool { return z.factor >= zoomSteps[len(zoomSteps)-1] })
 			})
 		})
 	})
 }
 
-func (s *Shell) zoomStepButton(key, glyph, label string, direction int, atEnd bool) {
+func (s *Shell) zoomStepButton(key, glyph, label string, direction int, atEnd func() bool) {
 	c := ui.Current()
 	k := &s.k
-	disabled := atEnd
+	disabled := s.when(atEnd)
 	// px-2 py-1 around `.press`, which stands on the baseline of the
 	// button's line: 24 and the padding tall, not the 13px glyph's 21.
 	above, below := textBase.standing(13)
-	// TODO(mygo 1.0): .Padding(4 + above) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	b := ui.ButtonBase().Key(key).Style(style.Padding(4+above, 8, 4+below, 8), style.Radius(roundMD)).Label(label).
-		Disabled(disabled)
-	ink := k.MutedForeground
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() && !disabled {
-		ink = k.Foreground
-	}
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	if b.Clicked() && !disabled {
-		s.zoomStep(direction, c.Now())
-	}
-	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-	b.Style(ui.LiveOpacity(dim(disabled, 0.3))).Children(func() {
-		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(icon(glyph)).Style(style.FontSize(13), style.TextColor(ink))
+		Disabled(disabled).DimDisabled(false)
+	b.Style(s.inkHover(func() style.Color { return k.MutedForeground }, func() style.Color { return k.Foreground }))
+	b.OnClick(s.act(func() {
+		if !atEnd() {
+			s.zoomStep(direction, c.Now())
+		}
+	}))
+	b.Style(ui.LiveOpacity(func() float32 { return dim(disabled(), 0.3) })).Children(func() {
+		ui.Icon(icon(glyph)).Style(style.FontSize(13))
 	})
 }
 
@@ -890,103 +951,86 @@ func (s *Shell) zoomStepButton(key, glyph, label string, direction int, atEnd bo
 // The list: aria.fm first, then the built-ins, then anything the user
 // authored, then Omarchy only when a desktop theme was detected
 // (docs/theming.md). Selecting applies immediately, with no Save button.
-func (s *Shell) appearanceTab(p *prefs, w float32) {
+func (s *Shell) appearanceTab(p *prefs) {
 	k := &s.k
 	t := s.theme()
-	current := p.settings.UI.Theme
-	if current == "" {
-		current = nativeTheme
+	current := func() string {
+		if p.settings.UI.Theme == "" {
+			return nativeTheme
+		}
+		return p.settings.UI.Theme
 	}
 	ui.Column().Style(style.Gap(16)).Children(func() {
 		ui.Column().Children(func() {
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textSM.on(ui.Text("Theme")).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.9)))
-			// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.MutedForeground, 0.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			textXS.on(ui.Text("Pick the vibe that matches your personality (or desktop theme).")).Style(style.TextColor(theme.WithAlpha(k.MutedForeground, 0.7)))
+			textSM.on(ui.Text("Theme")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })))
+			textXS.on(ui.Text("Pick the vibe that matches your personality (or desktop theme).")).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.7) })))
 		})
 		// A stored theme this build cannot resolve already fell back at
 		// startup. Say so here rather than leaving the list looking like
 		// nothing is selected.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if t.fallback != "" {
-			// TODO(mygo 1.0): .BorderColor(theme.WithAlpha(k.Warning, 0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(theme.WithAlpha(k.Warning, 0.1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(style.Padding(8, 12, 8, 12), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(theme.WithAlpha(k.Warning, 0.5)), style.Background(theme.WithAlpha(k.Warning, 0.1))).Children(func() {
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(t.fallback)).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.8)), style.Grow(1), style.MinWidth(0))
+		ui.Show(s.when(func() bool { return t.fallback != "" }), func() {
+			ui.Row().Style(style.Padding(8, 12, 8, 12), style.Radius(roundMD), style.BorderWidth(1), style.BorderColor(s.color(func() style.Color { return theme.WithAlpha(k.Warning, 0.5) })), style.Background(s.color(func() style.Color { return theme.WithAlpha(k.Warning, 0.1) }))).Children(func() {
+				textXS.on(ui.Text(s.text(func() string { return t.fallback }))).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.8) })), style.Grow(1), style.MinWidth(0))
 			})
-		}
+		})
 		// A grid of tiles, each a miniature aria.fm (aria.fm-gqjo): the
 		// ground carrying text and the rose tells palettes apart, where the
 		// near-invisible surface ramp didn't.
-		columns := 2
-		if w >= bpSM {
-			columns = 3
-		}
-		ui.Box().Style(style.Columns(style.Repeat(columns, style.Fr(1))), style.Gap(12)).Children(func() {
-			for _, choice := range themeChoices(t.ctx) {
-				s.themeTile(p, choice, choice.ref == current)
+		columns := bind(s, func() style.TrackList {
+			if s.winW >= bpSM {
+				return style.Repeat(3, style.Fr(1))
 			}
+			return style.Repeat(2, style.Fr(1))
+		})
+		ui.Box().Style(style.Columns(columns), style.Gap(12)).Children(func() {
+			// Keyed by the whole choice, so a desktop theme whose colors
+			// changed is drawn again.
+			ui.For(bind(s, func() []themeChoice { return themeChoices(t.ctx) }), func(c themeChoice) themeChoice { return c }, func(choice themeChoice) {
+				s.themeTile(p, choice, func() bool { return choice.ref == current() })
+			})
 		})
 	})
 }
 
-func (s *Shell) themeTile(p *prefs, choice themeChoice, active bool) {
+func (s *Shell) themeTile(p *prefs, choice themeChoice, active func() bool) {
 	k := &s.k
-	b := ui.ButtonBase().Key("theme-" + choice.ref).Label(choice.name)
-	b.OnClick(func() {
+	on := s.when(active)
+	b := ui.ButtonBase().Key("theme-" + choice.ref).Label(choice.name).Group()
+	b.OnClick(s.act(func() {
 		s.chooseTheme(p, choice.ref)
-	})
+	}))
 	b.Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 			// flex h-[74px]: the sidebar and the page both run the tile's
 			// height. The 74 is inside the 1px border of the span around
 			// it, so the border box is 76 (aria.fm-i24e.23).
-			// TODO(mygo 1.0): .Background(choice.preview.background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			tile := ui.Row().Style(style.Height(74+2), style.Align(style.Stretch), style.Radius(rounded), style.Overflow(style.Clip), style.BorderWidth(1), style.Background(choice.preview.background))
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			switch {
-			case active:
-				// border-primary ring-1 ring-primary: the ring is a 1px
-				// shadow outside the border, which takes no room.
-				// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-				// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-				tile.BorderColor(k.Primary).Shadow(0, 0, 0, 1, k.Primary)
-			case b.Hovered():
-				// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-				tile.BorderColor(k.BorderHover)
-			default:
-				// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-				tile.BorderColor(k.Border)
-			}
+			tile.Style(s.restyle(func() style.Attr {
+				if on() {
+					// border-primary ring-1 ring-primary: the ring is a 1px
+					// shadow outside the border, which takes no room.
+					return style.Of(style.BorderColor(k.Primary), style.Shadow(style.BoxShadow{Spread: 1, Color: k.Primary}))
+				}
+				return style.Of(style.BorderColor(k.Border), style.GroupHover(style.BorderColor(k.BorderHover)))
+			}))
 			tile.Children(func() {
 				// the sidebar
-				// TODO(mygo 1.0): .Background(choice.preview.card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .BorderColor(choice.preview.border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Column().Style(style.Width(style.Percent(30)), style.Gap(6), style.Padding(8), style.Background(choice.preview.card), style.BorderColor(choice.preview.border), style.BorderWidth(0, 1, 0, 0)).Children(func() {
-					// TODO(mygo 1.0): .Background(theme.WithAlpha(choice.preview.foreground, 0.85)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(style.Width(32), style.Height(4), style.Radius(roundFull), style.Background(theme.WithAlpha(choice.preview.foreground, 0.85)))
-					// TODO(mygo 1.0): .Background(theme.WithAlpha(choice.preview.mutedForeground, 0.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(style.Width(24), style.Height(4), style.Radius(roundFull), style.Background(theme.WithAlpha(choice.preview.mutedForeground, 0.6)))
-					// TODO(mygo 1.0): .Background(theme.WithAlpha(choice.preview.mutedForeground, 0.35)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(style.Width(28), style.Height(4), style.Radius(roundFull), style.Background(theme.WithAlpha(choice.preview.mutedForeground, 0.35)))
 				})
 				// the page
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Padding(8)).Children(func() {
 					ui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						// TODO(mygo 1.0): .Background(theme.WithAlpha(choice.preview.foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(style.Width(40), style.Height(6), style.Radius(roundFull), style.Background(theme.WithAlpha(choice.preview.foreground, 0.9)))
 						// the rose is in every tile, because it is in every theme
-						// TODO(mygo 1.0): .Background(choice.preview.primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(style.Width(28), style.Height(10), style.Radius(roundFull), style.Background(choice.preview.primary))
 					})
 					ui.Column().Style(style.Margin(2, 0, 0, 0), style.Gap(4)).Children(func() {
 						for i, o := range []float32{0.8, 0.55, 0.4} {
 							ui.Row().Key(i).Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-								// TODO(mygo 1.0): .Background(choice.preview.secondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Box().Style(style.Width(8), style.Height(8), style.Radius(2), style.Background(choice.preview.secondary))
-								// TODO(mygo 1.0): .WidthPercent(float32(72 - i*14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								// TODO(mygo 1.0): .Background(theme.WithAlpha(choice.preview.mutedForeground, o)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Box().Style(style.Height(4), style.Width(style.Percent(float32(72-i*14))), style.Radius(roundFull), style.Background(theme.WithAlpha(choice.preview.mutedForeground, o)))
 							})
 						}
@@ -994,16 +1038,14 @@ func (s *Shell) themeTile(p *prefs, choice themeChoice, active bool) {
 				})
 			})
 			ui.Row().Style(style.Margin(6, 0, 0, 0), style.Gap(6), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(theme.WithAlpha(k.Foreground, 0.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				textXS.on(ui.Text(choice.name)).Style(style.TextColor(theme.WithAlpha(k.Foreground, 0.9)), style.SingleLine(true), style.MinWidth(0))
+				textXS.on(ui.Text(choice.name)).Style(style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.Foreground, 0.9) })), style.SingleLine(true), style.MinWidth(0))
 				if choice.mode == "light" {
-					textPx(9).on(ui.Text("LIGHT")).LetterSpacing(0.9).TextColor(theme.WithAlpha(k.MutedForeground, 0.6))
+					textPx(9).on(ui.Text("LIGHT")).Style(style.LetterSpacing(0.9), style.TextColor(s.color(func() style.Color { return theme.WithAlpha(k.MutedForeground, 0.6) })))
 				}
-				if active {
+				ui.Show(on, func() {
 					ui.Spacer()
-					// TODO(mygo 1.0): .TextColor(k.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Icon(icon("check")).Style(style.FontSize(12), style.NoShrink(true), style.TextColor(k.Primary))
-				}
+					ui.Icon(icon("check")).Style(style.FontSize(12), style.NoShrink(true), style.TextColor(s.color(func() style.Color { return k.Primary })))
+				})
 			})
 		})
 	})
