@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"aria.fm/internal/theme"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -467,5 +469,100 @@ func TestSearchRowsSettle(t *testing.T) {
 				t.Errorf("%d nodes made with nothing happening", n)
 			}
 		})
+	}
+}
+
+// sign is -1, 0 or 1 as n is negative, zero or positive.
+func sign(n int) int {
+	switch {
+	case n < 0:
+		return -1
+	case n > 0:
+		return 1
+	}
+	return 0
+}
+
+// searchInput is the Search field's input, clipped to what shows.
+func searchInput(t *testing.T, tt *ui.Tester) ui.Rect {
+	t.Helper()
+	a, ok := tt.AccessByRole(ui.RoleTextField, "Search")
+	if !ok {
+		t.Fatal("no Search input")
+	}
+	return a.Bounds
+}
+
+// The Search field's placeholder is `placeholder:text-muted-foreground/60`
+// over its bg-card, as the Library filter's (TestPlaceholderInkIsTheAppsMuted):
+// no pixel of it inks past that color where its glyphs overlap
+// (aria.fm-gt8g.23).
+func TestSearchPlaceholderInkIsTheAppsMuted(t *testing.T) {
+	for _, d := range desktops[:2] {
+		t.Run(d.name, func(t *testing.T) {
+			s, tt := onDesktop(t, d, 1280, 800)
+			asHandler(s, func() { s.nav.reset("search") })
+			settle(tt)
+			// Blurred, so the caret is not in the field.
+			if err := tt.Click("ALBUMS"); err != nil {
+				t.Fatal(err)
+			}
+			settle(tt)
+			r := searchInput(t, tt)
+			img := tt.Image()
+			ground := luma(toRGBA(s.k.Card))
+			want := luma(toRGBA(over(theme.WithAlpha(s.k.MutedForeground, 0.6), s.k.Card)))
+			// The pixel farthest from the card, toward the ink.
+			peak := ground
+			for y := int(r.Y); y < int(r.Y+r.H); y++ {
+				for x := int(r.X); x < int(r.X+r.W); x++ {
+					l := luma(img.RGBAAt(x, y))
+					if (want > ground && l > peak) || (want < ground && l < peak) {
+						peak = l
+					}
+				}
+			}
+			// Past the full-coverage ink by more than rounding is over-ink:
+			// v0.11 peaked at 98 over a 98, 1.0's translucent ink at 104.
+			// Short of it by a little is a glyph stem's antialiasing.
+			if d := (peak - want) * sign(want-ground); d < -6 || d > 2 {
+				t.Errorf("the placeholder's strongest pixel is %d, want muted-foreground at 60%% over the card, %d (card %d)", peak, want, ground)
+			}
+		})
+	}
+}
+
+// Focused and empty, the Search field's caret stands the height of its
+// text-sm line, as v0.11's did (14px, y124–137 in search-field-focused),
+// not 1.0's 28px input floor (aria.fm-gt8g.23).
+func TestSearchCaretIsTheLinesHeight(t *testing.T) {
+	s, tt, _ := openSearch(t, 1280, 800)
+	p := pageState(s, route{kind: "search"}, func() *searchState { return nil })
+	if !p.focused {
+		t.Fatal("the field isn't focused on arrival")
+	}
+	settle(tt)
+	r := searchInput(t, tt)
+	img := tt.Image()
+	// The caret is the tallest run of foreground-bright pixels in the
+	// input's first few columns, left of the placeholder's first glyph.
+	fg := luma(toRGBA(s.k.Foreground))
+	tallest := 0
+	for x := int(r.X); x < int(r.X)+4; x++ {
+		run := 0
+		for y := int(r.Y) - 8; y < int(r.Y+r.H)+8; y++ {
+			if l := luma(img.RGBAAt(x, y)); l >= fg-40 {
+				run++
+				tallest = max(tallest, run)
+			} else {
+				run = 0
+			}
+		}
+	}
+	if tallest == 0 {
+		t.Fatalf("no caret in the input's first columns (input %v)", r)
+	}
+	if tallest > 16 {
+		t.Errorf("the caret is %dpx tall; the text-sm line's is about 14 (input %v)", tallest, r)
 	}
 }

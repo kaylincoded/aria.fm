@@ -536,7 +536,15 @@ func (s *Shell) searchField(p *searchState, query *ui.Signal[string], autoFocus 
 		}))
 		field = textSM.on(in.Key("search-query").
 			Label("Search").
-			Style(style.Grow(1), style.MinWidth(0))).Style(style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0))
+			Style(style.Grow(1), style.MinWidth(0))).Style(style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0),
+			// 1.0's input stands at least 28 tall and its caret with it;
+			// v0.11's stood its text-sm line, and so does its caret here
+			// (aria.fm-gt8g.23).
+			style.MinHeight(0),
+			// muted/60 mixed over the field's card, opaque: 1.0 over-inks a
+			// translucent placeholder where glyphs overlap, as the Library
+			// filter's (aria.fm-gt8g.23).
+			style.PlaceholderColor(s.color(func() style.Color { return lerpColor(k.Card, k.MutedForeground, 0.6) })))
 		field.OnFocus(func(on bool) {
 			s.act(func() { p.focused = on })()
 		})
