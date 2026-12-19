@@ -76,7 +76,7 @@ func TestSearchLandsOnAll(t *testing.T) {
 	if artists.Y <= card.Y+card.H || albums.Y <= artists.Y {
 		t.Errorf("artists at %+v and albums at %+v, the card at %+v: want them under it in that order", artists, albums, card)
 	}
-	cols := s.cardColumns(1280, 24, cardGap)
+	cols := s.cardColumns(24, cardGap)
 	if !shows(tt, fmt.Sprintf("Lumen Atlas %02d", cols)) || shows(tt, fmt.Sprintf("Lumen Atlas %02d", cols+1)) {
 		t.Errorf("All's albums are not one line of %d: %q", cols, tt.Texts())
 	}
@@ -120,8 +120,10 @@ func TestSearchShowAllIsTheKindsTab(t *testing.T) {
 	field := place(t, tt, "Clear search")
 	p.list.ScrollToEnd()
 	settle(tt)
-	// Out of view, a thing has no area.
-	if at := place(t, tt, "Clear search"); at.H != 0 {
+	// Out of view: v0.11 gave a thing scrolled away no area; a 1.0 list
+	// keeps a few rows made past its edges, where they stand above the
+	// window (aria.fm-gt8g).
+	if at := place(t, tt, "Clear search"); at.H != 0 && at.Y+at.H > 0 {
 		t.Fatalf("All is not scrolled away from its top: the field is at %+v", at)
 	}
 	tap(t, tt, "Show all albums")
@@ -192,7 +194,7 @@ func TestSearchTopResultOpens(t *testing.T) {
 	if !tt.HasText("Copy link to artist") {
 		t.Errorf("the top result's menu is not the artist's: %q", tt.Texts())
 	}
-	s.closeMenu()
+	asHandler(s, func() { s.closeMenu() })
 	settle(tt)
 	tap(t, tt, "Top result: Night Verses")
 	if r := s.nav.current(); r.kind != "artist" || r.id != "ar-nightverses" {
@@ -297,7 +299,7 @@ func TestSearchEnterOpensTheTopResult(t *testing.T) {
 		}
 		settle(tt)
 	}
-	p.refocus = true
+	asHandler(s, func() { p.refocus = true })
 	settle(tt)
 	tt.Advance(searchDebounce + 20*time.Millisecond)
 	settle(tt)
@@ -315,7 +317,7 @@ func TestSearchEnterOpensTheTopResult(t *testing.T) {
 	if p.focused {
 		t.Fatal("Tab left the focus in the field")
 	}
-	p.refocus = true
+	asHandler(s, func() { p.refocus = true })
 	settle(tt)
 	tt.Advance(searchDebounce + 20*time.Millisecond)
 	settle(tt)
@@ -328,11 +330,11 @@ func TestSearchEnterOpensTheTopResult(t *testing.T) {
 	tt.Type("night")
 	settle(tt)
 	press(tt, ui.KeyEnter)
-	s.nav.reset("library")
+	asHandler(s, func() { s.nav.reset("library") })
 	settle(tt)
 	tt.Advance(searchDebounce + 20*time.Millisecond)
 	settle(tt)
-	s.nav.reset("search")
+	asHandler(s, func() { s.nav.reset("search") })
 	settle(tt)
 	tt.Advance(searchDebounce + 20*time.Millisecond)
 	settle(tt)
@@ -345,7 +347,7 @@ func TestSearchEnterOpensTheTopResult(t *testing.T) {
 	tt.Type("night")
 	settle(tt)
 	press(tt, ui.KeyEnter)
-	s.navigate(route{kind: "album", id: "al-1"})
+	asHandler(s, func() { s.navigate(route{kind: "album", id: "al-1"}) })
 	settle(tt)
 	tt.Advance(searchDebounce + 20*time.Millisecond)
 	settle(tt)
@@ -353,7 +355,7 @@ func TestSearchEnterOpensTheTopResult(t *testing.T) {
 	if r := s.nav.current(); r.kind != "album" {
 		t.Errorf("Enter opened %+v from under the album's page", r)
 	}
-	s.nav.back()
+	asHandler(s, func() { s.nav.back() })
 	settle(tt)
 	tt.Advance(searchDebounce + 20*time.Millisecond)
 	settle(tt)
@@ -384,7 +386,7 @@ func TestSearchEnterOpensTheTopResult(t *testing.T) {
 	typeSearch(tt, "night", searchDebounce)
 	tap(t, tt, "ARTISTS")
 	p = searchOf(s)
-	p.refocus = true
+	asHandler(s, func() { p.refocus = true })
 	settle(tt)
 	if !p.focused {
 		t.Fatal("the field did not take the focus back")
@@ -404,7 +406,7 @@ func TestSearchEnterOpensTheTopResult(t *testing.T) {
 // next one that works.
 func TestSearchEnterIsDroppedWhenTheSearchFails(t *testing.T) {
 	s, tt, _ := newFlakyShell(t, 1280, 800, false, func(b *flaky) { b.fail(true, "Search") })
-	s.nav.reset("search")
+	asHandler(s, func() { s.nav.reset("search") })
 	settle(tt)
 	tt.Type("night")
 	settle(tt)
@@ -510,7 +512,7 @@ func TestSearchTabReadsOnAsItIsScrolled(t *testing.T) {
 		t.Fatalf("%d albums at the end, want all 27 in order", len(albums))
 	}
 	// The last line is short and keeps its columns.
-	cols := s.cardColumns(1280, 24, cardGap)
+	cols := s.cardColumns(24, cardGap)
 	last, over := place(t, tt, "Lumen Atlas 27"), place(t, tt, fmt.Sprintf("Lumen Atlas %02d", 27-cols))
 	if last.X != over.X || last.W != over.W || last.Y <= over.Y {
 		t.Errorf("the last album is at %+v, the one over it at %+v", last, over)
@@ -609,7 +611,7 @@ func TestSearchNewQueryStartsItsListsOver(t *testing.T) {
 	}
 	p.list.ScrollTo(0, style.Start)
 	settle(tt)
-	p.refocus = true
+	asHandler(s, func() { p.refocus = true })
 	settle(tt)
 	called(calls)
 	// What is typed is not asked for until the typing stops, of the
@@ -654,7 +656,7 @@ func TestSearchTabLearnsWhoseThePlaylistsAre(t *testing.T) {
 	own.OwnedByListener = true
 	t.Cleanup(func() { own.OwnedByListener = false })
 	s, tt, b := newFlakyShell(t, 1280, 800, false, func(b *flaky) { b.fail(true, "GetCurrentUserID") })
-	s.nav.reset("search")
+	asHandler(s, func() { s.nav.reset("search") })
 	settle(tt)
 	typeSearch(tt, "night", searchDebounce)
 	tap(t, tt, "PLAYLISTS")
@@ -663,7 +665,7 @@ func TestSearchTabLearnsWhoseThePlaylistsAre(t *testing.T) {
 		t.Fatalf("with no listener known the tab read %+v", rd)
 	}
 	b.fail(false, "GetCurrentUserID")
-	s.forget("user:id")
+	asHandler(s, func() { s.forget("user:id") })
 	arrive(tt)
 	rd := p.read["playlist"]
 	if rd == nil || rd.pages != 1 || len(rd.res.playlists) != 1 || rd.res.playlists[0].Owner.ID != "listener" {

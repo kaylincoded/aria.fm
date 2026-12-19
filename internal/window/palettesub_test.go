@@ -22,8 +22,8 @@ func TestPalettePlaylistSubtitleEndsWithAnEllipsis(t *testing.T) {
 	}{{1280, 1, false}, {360, 1, false}, {360, 2, true}} {
 		s, tt, _ := newTestShell(t, c.w, 800, false)
 		tt.SetZoom(c.zoom)
-		s.cache["user:playlists"] = &loaded{v: []types.Playlist{pl}, done: true}
-		s.openPalette()
+		asHandler(s, func() { s.cache["user:playlists"] = &loaded{v: []types.Playlist{pl}, done: true} })
+		asHandler(s, s.openPalette)
 		settle(tt)
 		tt.Type("wintering list")
 		settle(tt)

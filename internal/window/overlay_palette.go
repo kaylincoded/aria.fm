@@ -262,7 +262,7 @@ func (s *Shell) paletteInput(p *paletteState, query *ui.Signal[string]) {
 			Label("Command palette").
 			// The dialog's visually hidden Description (aria.fm-135s).
 			Description("Search tracks, artists, albums and playlists, or jump to a page.").
-			Style(style.Grow(1), style.MinWidth(0))).Style(style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0)).AutoFocus()
+			Style(style.Grow(1), style.MinWidth(0))).Style(style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0), style.MinHeight(0)).AutoFocus()
 		ui.Show(s.when(func() bool { return p.query != "" }), func() {
 			// right-2.5 against the field's pr-10, and absolute: its 22px
 			// are over the field's 20px line, not a reason for the band to
@@ -556,9 +556,11 @@ func (s *Shell) paletteRowText(r *paletteRow, q string) {
 			// itself, and ends with an ellipsis where it doesn't fit
 			// (aria.fm-i24e.33); ahead of the names it keeps its width and
 			// they give way.
-			sub := textXS.on(ui.Text(strings.TrimRight(r.subtitle, " "))).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.SingleLine(true), style.NoShrink(true))
+			sub := textXS.on(ui.Text(strings.TrimRight(r.subtitle, " "))).Style(style.TextColor(s.color(func() style.Color { return k.MutedForeground })), style.SingleLine(true))
 			if len(r.artists) == 0 {
 				sub.Style(style.Shrink(1), style.MinWidth(0), style.Ellipsis("…"))
+			} else {
+				sub.Style(style.NoShrink(true))
 			}
 			if strings.HasSuffix(r.subtitle, " ") {
 				sub.Style(style.Margin(0, spaceWidth(textXS.px), 0, 0))
