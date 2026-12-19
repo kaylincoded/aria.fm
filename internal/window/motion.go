@@ -48,7 +48,13 @@ func at(on bool, yes, no float32) float32 {
 // target, so what was already in place when it was made does not animate
 // in (aria.fm-gt8g).
 func animateBy(target func() float32, anim func(to float32) ui.Animation) *ui.Animated {
-	from := ui.Untrack(target)
+	return animateFrom(ui.Untrack(target), target, anim)
+}
+
+// animateFrom is animateBy for a value that starts at from, wherever it
+// heads, and animates from there to its target as it is made: what
+// arrives with its element, as a pushed page's card fades in.
+func animateFrom(from float32, target func() float32, anim func(to float32) ui.Animation) *ui.Animated {
 	first := ui.Untrack(func() ui.Animation { return anim(from) })
 	x := ui.NewAnimated(from, first)
 	still := reduceMotion()
@@ -97,12 +103,20 @@ var (
 // after what leaves has gone, out at once. Its Settled says when it has
 // arrived.
 func stackFade(shown func() bool) *ui.Animated {
-	return animateBy(func() float32 { return at(shown(), 1, 0) }, func(to float32) ui.Animation {
-		if to == 1 {
-			return pageFadeIn
-		}
-		return pageFadeOut
-	})
+	return animateBy(func() float32 { return at(shown(), 1, 0) }, stackAnim)
+}
+
+// cardFade is stackFade for a card, which arrives faded out and fades in
+// as it is pushed, as PageStack's entering card does (aria.fm-gt8g).
+func cardFade(shown func() bool) *ui.Animated {
+	return animateFrom(0, func() float32 { return at(shown(), 1, 0) }, stackAnim)
+}
+
+func stackAnim(to float32) ui.Animation {
+	if to == 1 {
+		return pageFadeIn
+	}
+	return pageFadeOut
 }
 
 // pageCard is how a card comes and goes. PageStack keeps a leaving card

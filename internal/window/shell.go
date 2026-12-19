@@ -222,9 +222,6 @@ func (s *Shell) signedInView() {
 	ui.Row().Key("content-row").Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 		ui.Show(s.when(func() bool { return s.winW >= bpXS }), func() {
 			s.sidebar(s.when(func() bool { return s.sidebarCollapsed() }), false)
-			// Placed by hand, the sidebar's edge stands over the column
-			// beside it, so the edge is pressed and not what is under.
-			s.sidebarEdge()
 		})
 		ui.Column().Key("content").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 			s.connectionBanner()
@@ -239,6 +236,11 @@ func (s *Shell) signedInView() {
 				}
 			})
 		})
+		// Placed by hand, the sidebar's edge stands over the column beside
+		// it, so the edge is pressed and not what is under. Made after the
+		// column, it comes after the page in Tab order, as the 0.8.x app's
+		// handle did, not before it (aria.fm-gt8g).
+		ui.Show(s.when(func() bool { return s.winW >= bpXS }), s.sidebarEdge)
 	})
 	s.nowPlayingBar()
 	// The side panels stand over the page down to the bar's top, under the
@@ -367,13 +369,13 @@ func (s *Shell) pageStack() {
 				if !reduceMotion() {
 					card.Style(pageCard)
 				}
-				cardFade := stackFade(front)
-				card.Style(ui.LiveOpacity(cardFade))
+				fade := cardFade(front)
+				card.Style(ui.LiveOpacity(fade))
 				// A card that has faded out under another is hidden, and
 				// takes no input; it keeps its page, scroll and all, so it
 				// comes back as it was left (aria.fm-i24e.19.9).
 				card.Disabled(func() bool { return !front() }).DimDisabled(false).
-					Hidden(func() bool { return !front() && cardFade.Settled() }).
+					Hidden(func() bool { return !front() && fade.Settled() }).
 					Children(func() { s.page(r) })
 			})
 		})
