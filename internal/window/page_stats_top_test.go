@@ -52,12 +52,12 @@ func ranking(t *testing.T, w int, kind string, total int) (*Shell, *ui.Tester, *
 	s, tt, _ := newTestShell(t, w, 900, false)
 	f := s.b.(*fixture)
 	f.stats.plays = statsMany
-	s.nav.reset("stats")
+	poke(s, func() { s.nav.reset("stats") })
 	arrive(tt)
 	if link := "Show all " + itoa(total) + " " + kind; !shows(tt, link) {
 		t.Fatalf("no %q on the Overview: %q", link, tt.Texts())
 	}
-	s.navigate(route{kind: "stats-top", id: kind})
+	poke(s, func() { s.navigate(route{kind: "stats-top", id: kind}) })
 	arrive(tt)
 	return s, tt, f
 }
@@ -71,12 +71,12 @@ func top(s *Shell) *statsTopState {
 func TestStatsTopShots(t *testing.T) {
 	for _, w := range []int{1280, 420} {
 		s, tt, _ := newTestShell(t, w, 800, false)
-		s.nav.reset("stats")
+		poke(s, func() { s.nav.reset("stats") })
 		arrive(tt)
 		shot(t, tt, "top-overview-"+itoa(w))
 		for _, kind := range []string{"artists", "tracks", "albums"} {
-			s.nav.reset("stats")
-			s.navigate(route{kind: "stats-top", id: kind})
+			poke(s, func() { s.nav.reset("stats") })
+			poke(s, func() { s.navigate(route{kind: "stats-top", id: kind}) })
 			arrive(tt)
 			shot(t, tt, "top-"+kind+"-"+itoa(w))
 		}
@@ -130,7 +130,7 @@ func TestARankingReadsOnAsItIsScrolled(t *testing.T) {
 		t.Fatalf("at the top: %d of %d artists in %d pages, want one page of %d", len(st.items), st.total, st.pages, statsTopSize)
 	}
 	// As many to a line as on the Overview, the line after under the first.
-	per := s.statsColumns(1600)
+	per := s.statsColumns()
 	for rank, name := range map[string]string{"1": "Artist 00", "7": "Artist 06", "12": "Artist 11"} {
 		if !shows(tt, rank) || !shows(tt, name) {
 			t.Errorf("no rank %s, %s: %q", rank, name, tt.Texts())
@@ -145,12 +145,12 @@ func TestARankingReadsOnAsItIsScrolled(t *testing.T) {
 		t.Errorf("the cards do not count plays: %q", tt.Texts())
 	}
 	called(f.calls)
-	st.list.ScrollToEnd()
+	scrollToEnd(tt, st.scroll)
 	arrive(tt)
 	if len(st.items) != 65 || st.pages != 2 {
 		t.Fatalf("at the end of the first page: %d artists in %d pages, want all 65 in 2", len(st.items), st.pages)
 	}
-	st.list.ScrollToEnd()
+	scrollToEnd(tt, st.scroll)
 	arrive(tt)
 	// The last line keeps its columns, short or not, and the line over it
 	// ends at the page's edge.
@@ -166,7 +166,7 @@ func TestARankingReadsOnAsItIsScrolled(t *testing.T) {
 			t.Fatalf("item %d is %q, want %q", i, it.Name, want)
 		}
 	}
-	st.list.ScrollToEnd()
+	scrollToEnd(tt, st.scroll)
 	arrive(tt)
 	var asked []string
 	for _, call := range called(f.calls) {
@@ -319,7 +319,7 @@ func TestARankingWithNothingToShow(t *testing.T) {
 		t.Errorf("a ranking that cannot be read: %q", tt.Texts())
 	}
 	f.statsErr = nil
-	s.statsView.custom, s.statsView.from, s.statsView.to = true, ago(400), ago(390)
+	poke(s, func() { s.statsView.custom, s.statsView.from, s.statsView.to = true, ago(400), ago(390) })
 	arrive(tt)
 	want := "Nothing played from " + dayWords(ago(400), ago(0)) + " to " + dayWords(ago(390), ago(0)) + "."
 	if !tt.HasText(want) || shows(tt, "Artist 00") || tt.HasText("Play top") {
@@ -340,7 +340,7 @@ func TestARankingFits(t *testing.T) {
 		}
 		// The first line of the ranking is whole, under the header.
 		first, order := place(t, tt, "Artist 00"), place(t, tt, "Time")
-		cols := s.statsColumns(float32(w))
+		cols := s.statsColumns()
 		last := place(t, tt, fmt.Sprintf("Artist %02d", cols-1))
 		if first.Y < order.Y+order.H || last.Y != first.Y || last.X+last.W > right+0.5 || first.H <= 0 {
 			t.Errorf("at %d the first line runs from %+v to %+v under controls at %+v", w, first, last, order)
@@ -374,7 +374,7 @@ func TestARankingIsReadAgainOnEachVisit(t *testing.T) {
 	}); err != nil || !added {
 		t.Fatalf("one more play: %v, %v", added, err)
 	}
-	s.navigate(route{kind: "stats-top", id: "artists"})
+	poke(s, func() { s.navigate(route{kind: "stats-top", id: "artists"}) })
 	arrive(tt)
 	if got := top(s).total; got != 51 {
 		t.Errorf("opened again after a play by a new artist, the ranking holds %d artists, want 51", got)
@@ -396,7 +396,7 @@ func TestARankingIsInThePagesOrder(t *testing.T) {
 	}); err != nil || !added {
 		t.Fatalf("one long play: %v, %v", added, err)
 	}
-	s.navigate(route{kind: "stats-top", id: "artists"})
+	poke(s, func() { s.navigate(route{kind: "stats-top", id: "artists"}) })
 	arrive(tt)
 	st := top(s)
 	if n := len(st.items); n != 51 || st.items[0].Name != "Artist 00" || st.items[n-1].Name != "Longplayer" {
@@ -413,7 +413,7 @@ func TestARankingIsInThePagesOrder(t *testing.T) {
 func TestARankingChangedIsReadFromItsTop(t *testing.T) {
 	s, tt, _ := ranking(t, 900, "tracks", 100)
 	st := top(s)
-	st.list.ScrollToEnd()
+	scrollToEnd(tt, st.scroll)
 	arrive(tt)
 	if shows(tt, "Track 000") || st.pages < 2 {
 		t.Fatalf("scrolled to its end the ranking still shows its first: %d pages", st.pages)

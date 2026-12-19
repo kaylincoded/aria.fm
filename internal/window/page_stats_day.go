@@ -293,6 +293,7 @@ func (s *Shell) statsDayPage(r route) {
 			})
 		})
 		list.Style(style.Grow(1), style.MinHeight(0), style.Padding(s.statsPad(statsBodyTop, 48)), style.Gap(listGap))
+		list.KeepOffset(statsAtTop(st.scroll))
 		list.TrackScroll(st.scroll)
 	})
 }

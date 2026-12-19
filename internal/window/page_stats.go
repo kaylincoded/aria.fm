@@ -1345,8 +1345,10 @@ func (s *Shell) statsAlbumCard(it *history.TopItem, rank int, by history.Order) 
 // columns follow the width, so a step across lg moves the rows and makes
 // none anew.
 func (s *Shell) statsTracks(items []history.TopItem, n int, by history.Order) {
-	items = items[:n]
+	// A row plays every track the page has from itself, not only the n
+	// shown, as v0.11's did.
 	uris := statsTrackURIs(items)
+	items = items[:n]
 	per := ui.NewMemo(bind(s, func() int { return statsTracksPer(s.winW) }))
 	ui.Column().Key("stats-tracks").Style(
 		style.Columns(func() style.TrackList { return style.Repeat(per.Get(), style.Fr(1)) }),
@@ -1608,23 +1610,41 @@ func statsReadOn[T any, K comparable](s *Shell, l *ui.ListElement[T, K], scroll 
 			}
 		})()
 	})
-	first := true
+	// The check waits for the list to be laid out: rows that just came are
+	// in the revision that wakes this watch, and the scroll's extent
+	// follows them only once a frame has laid them out. A frame loop's
+	// first run can be the frame that lays them out (a handler run from a
+	// post, as an answer landing, runs before the frame it is drawn in),
+	// so the check is its second. Read before then (as a timer or a post
+	// would, in the same frame, before its layout), a page that fills the
+	// list looked short and asked for the next at once (aria.fm-gt8g).
 	ui.Watch(bind(s, func() bool { return scroll.MaxY() <= 0 && can() }), func(short, _ bool) {
 		if !short {
-			first = false
 			return
 		}
-		if first {
-			// As the list is made: once it has been laid out.
-			first = false
-			ui.Current().After(0, s.act(func() {
+		laid := false
+		ui.OnFrame(func(ui.Frame) bool {
+			if !laid {
+				// This frame lays the rows out; the next reads them.
+				laid = true
+				return true
+			}
+			s.act(func() {
 				if scroll.MaxY() <= 0 && can() {
 					more()
 				}
-			}))
-			return
-		}
-		more()
-		s.touch()
+			})()
+			return false
+		})
 	})
+}
+
+// statsAtTop is whether a list shows its top, for KeepOffset: a list of
+// the newest first, or one whose rows come in under the tail it showed
+// while they were on their way, stays at its top as they come. A 1.0 list
+// otherwise keeps the item at its top where it is, and the tail, at the
+// top of an empty list, kept its place as the rows came above it: the
+// list opened at its end (aria.fm-gt8g).
+func statsAtTop(scroll *ui.ScrollState) func() bool {
+	return func() bool { return scroll.Y() <= 0 }
 }
